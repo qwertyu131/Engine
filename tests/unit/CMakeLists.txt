@@ -197,7 +197,9 @@ if(TARGET shaders)
         rhi/test_texture_upload.cpp
         rhi/test_subresource.cpp
         rhi/test_depth_sample.cpp
-        rhi/SceneProbes.h)
+        rhi/SceneProbes.h
+        common/CrashReport.h
+        common/CrashReport.cpp)
     target_link_libraries(rhi_unit_tests PRIVATE engine::rhi engine::renderer golden_core nlohmann_json::nlohmann_json doctest::doctest
     eng_bcdec)
     if(ENG_RHI_VULKAN)
@@ -246,7 +248,8 @@ endif()
 # renderer_unit_tests links only engine::facade (include/engine/*.h, spec K-D) + nlohmann/json + doctest: no
 # engine-internal include path. One ctest entry per backend; an absent backend is exit 77 = ctest Skipped.
 if(TARGET shaders)
-    add_executable(renderer_unit_tests renderer/test_facade.cpp renderer/test_lights.cpp renderer/FacadeTestUtil.h)
+    add_executable(renderer_unit_tests renderer/test_facade.cpp renderer/test_lights.cpp renderer/FacadeTestUtil.h
+        common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_unit_tests PRIVATE engine::facade nlohmann_json::nlohmann_json doctest::doctest)
     # doctest's implementation + main live in test_facade.cpp only (test_lights.cpp shares FacadeTestUtil.h).
     set_source_files_properties(renderer/test_facade.cpp PROPERTIES COMPILE_DEFINITIONS DOCTEST_CONFIG_IMPLEMENT)
@@ -271,7 +274,7 @@ if(TARGET shaders)
 
     # Reference mode (F3 Task 5): the IBL port (CPU vs GPU, engine/renderer internals) and the reference-mode cvars,
     # plus facade renders of degenerate scenes (Review Focus 5). Links the engine-internal renderer library as well.
-    add_executable(renderer_reference_tests renderer/test_reference_mode.cpp)
+    add_executable(renderer_reference_tests renderer/test_reference_mode.cpp common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_reference_tests PRIVATE engine::facade engine::renderer nlohmann_json::nlohmann_json
         doctest::doctest)
     target_compile_definitions(renderer_reference_tests PRIVATE DOCTEST_CONFIG_IMPLEMENT
@@ -296,6 +299,22 @@ if(TARGET shaders)
                  COMMAND renderer_reference_tests --backend=${b} --no-version=true --no-skip=true
                          "--test-case=*at the default r.IBL.Resolution*")
         set_tests_properties(unit.reference.prefilter_default.${b} PROPERTIES
+            LABELS slow
+            TIMEOUT 3600
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+    # Carry-over 9 evidence (f04.t01 review): the LUT's grazing column, GPU vs CPU float vs float64, per backend and on
+    # D3D11 WARP (doctest::skip in the source; label `slow`).
+    set(lut_grazing_backends ${ENG_BUILT_RHI_BACKENDS})
+    if(ENG_RHI_D3D11)
+        list(APPEND lut_grazing_backends d3d11-warp)
+    endif()
+    foreach(b IN LISTS lut_grazing_backends)
+        add_test(NAME unit.reference.lut_grazing.${b}
+                 COMMAND renderer_reference_tests --backend=${b} --no-version=true --no-skip=true
+                         "--test-case=LUT grazing column*")
+        set_tests_properties(unit.reference.lut_grazing.${b} PROPERTIES
             LABELS slow
             TIMEOUT 3600
             SKIP_RETURN_CODE 77

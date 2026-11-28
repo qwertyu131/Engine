@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "RhiTestEnv.h"
+#include "../common/CrashReport.h"
 
 namespace eng::rhi::test {
 namespace {
@@ -35,6 +36,7 @@ const std::string& capsJsonPath() {
 } // namespace eng::rhi::test
 
 int main(int argc, char** argv) {
+    eng::test::installCrashReport(); // first-chance crash stack + minidump (tests/unit/common/CrashReport.h)
     using namespace eng::rhi;
     std::vector<char*> args;
     std::string backend;

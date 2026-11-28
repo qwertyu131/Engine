@@ -24,6 +24,7 @@
 #include "renderer/Shadows.h"
 
 #include <doctest/doctest.h>
+#include "../common/CrashReport.h"
 #include <nlohmann/json.hpp>
 
 #include <cmath>
@@ -285,7 +286,9 @@ namespace {
 //     D3D11 WARP gives exactly the CPU values in rows 0 .. 12 (0.997559, 0.995821, 0.954125: the HLSL port and the C++
 //     twin agree), so the RTX gap there is its float arithmetic; from row ~20 the reflected L.z of some samples is within
 //     1e-6 of 0 (in or out of the NdotL > 0 sum by rounding): CPU 0.88412, WARP 0.87120, RTX 0.87475 and a float64
-//     evaluation 0.87730 at row 21 all differ. Those 32 texels get 5 / 255;
+//     evaluation 0.87730 at row 21 all differ. Those 32 texels get 5 / 255. Per-row evidence (GPU / CPU / float64,
+//     every backend and WARP): the case "LUT grazing column ..." below (ctest unit.reference.lut_grazing.*). This
+//     exemption is NOT the plan's bound (plan F4 Task 1 carry-over 9): it waits for the plan owner's decision;
 //   - GGX: on D3D11 (FXC) 2 level-0 texels near the sun at 2.2 / 255 (Vulkan worst 0.92 / 255): at most 4 texels over
 //     2 / 255, none over 3 / 255.
 // Every other texel keeps the 2 / 255 bound.
@@ -409,6 +412,121 @@ TEST_CASE("CPU and GPU IBL prefilter agree within 2 / 255 at the default r.IBL.R
     comparePrefilter(p, /*measuredGpuPrecision=*/true);
 }
 
+namespace {
+
+// ibl_filtering.frag LUT() for one texel in float64 (the same formula as IblCpu.cpp sampleGGXLut and brdf_lut.hlsl, every
+// operation in double): the reference the float paths are measured against.
+std::pair<double, double> lutTexelF64(uint32_t row, uint32_t x, uint32_t res, uint32_t n) {
+    const double pi = 3.14159265358979323846;
+    const double roughness = (double(row) + 0.5) / double(res), NdotV = (double(x) + 0.5) / double(res);
+    const double alpha = roughness * roughness, a2 = std::pow(roughness, 4.0);
+    const double V[3] = {std::sqrt(1.0 - NdotV * NdotV), 0.0, NdotV};
+    double A = 0.0, B = 0.0;
+    for (uint32_t i = 0; i < n; ++i) {
+        uint32_t bits = i;
+        bits = (bits << 16u) | (bits >> 16u);
+        bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
+        bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
+        bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
+        bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
+        const double xiX = double(i) / double(n), xiY = double(bits) * 2.3283064365386963e-10;
+        const double cosT = std::clamp(std::sqrt((1.0 - xiY) / (1.0 + (alpha * alpha - 1.0) * xiY)), 0.0, 1.0);
+        const double sinT = std::sqrt(1.0 - cosT * cosT), phi = 2.0 * pi * xiX;
+        double H[3] = {sinT * std::cos(phi), sinT * std::sin(phi), cosT};
+        const double hl = std::sqrt(H[0] * H[0] + H[1] * H[1] + H[2] * H[2]);
+        for (double& h : H) {
+            h /= hl;
+        }
+        const double VdH = V[0] * H[0] + V[1] * H[1] + V[2] * H[2];
+        double L[3] = {2.0 * VdH * H[0] - V[0], 2.0 * VdH * H[1] - V[1], 2.0 * VdH * H[2] - V[2]};
+        const double ll = std::sqrt(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]);
+        const double NdotL = std::clamp(L[2] / ll, 0.0, 1.0), NdotH = std::clamp(H[2], 0.0, 1.0),
+                     VdotH = std::clamp(VdH, 0.0, 1.0);
+        if (NdotL > 0.0) {
+            const double vis = 0.5 / (NdotL * std::sqrt(NdotV * NdotV * (1.0 - a2) + a2) +
+                                      NdotV * std::sqrt(NdotL * NdotL * (1.0 - a2) + a2));
+            const double vPdf = vis * VdotH * NdotL / NdotH, fc = std::pow(1.0 - VdotH, 5.0);
+            A += (1.0 - fc) * vPdf;
+            B += fc * vPdf;
+        }
+    }
+    return {4.0 * A / double(n), 4.0 * B / double(n)};
+}
+
+} // namespace
+
+// Plan F4 Task 1 carry-over 9, the evidence for the LUT's grazing column (review of f04.t01): at the default LUT size
+// (1024, 512 samples), column x = 0 (N.V = 0.5 / 1024), rows 0 .. 31 (roughness < 0.032), the GPU LUT of this backend
+// vs the CPU LUT (IblCpu.cpp, float) vs a float64 evaluation of the same formula. Prints one line per row; the
+// committed checks are the measured relations listed at the end of the case. Run by
+// unit.reference.lut_grazing.<backend> (ctest label `slow`, `--no-skip`), d3d11-warp included.
+TEST_CASE("LUT grazing column at the default size: GPU vs CPU float vs float64 (carry-over 9 evidence)" * doctest::skip()) {
+    if (g_backendName == "d3d11-fl10_0") {
+        MESSAGE("T0: no GPU LUT (the CPU path is the only one)");
+        return;
+    }
+    namespace ibl = eng::renderer::ibl;
+    ibl::Params p; // default LUT: 1024 x 1024, 512 samples; a small cube (the LUT pass does not read it)
+    REQUIRE(p.lutResolution == 1024);
+    REQUIRE(p.lutSampleCount == 512);
+    p.textureSize = 16;
+    p.ggxSampleCount = 16;
+    p.lambertianSampleCount = 16;
+    auto pano = ibl::loadHdr(cannon());
+    REQUIRE(pano.has_value());
+    const std::vector<float> cpu = ibl::sampleGGXLut(p);
+    eng::rhi::DeviceDesc dd;
+    dd.backend = g_desc.backend;
+    dd.validation = g_desc.validation;
+    dd.warp = g_desc.warp;
+    auto dev = eng::rhi::createDevice(dd);
+    REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
+    MESSAGE("adapter: " << (*dev)->caps().adapterName);
+    auto gpu = ibl::buildGpu(**dev, u8(ENG_TEST_SHADER_LIB_DIR), *pano, p, /*copySrc=*/true);
+    REQUIRE_MESSAGE(gpu.has_value(), (gpu ? std::string() : gpu.error().message));
+    auto bytes = (*dev)->readbackSubresource(gpu->lut, 0, 0);
+    REQUIRE(bytes.has_value());
+    const std::vector<float> g = floats(*bytes);
+    REQUIRE(g.size() == cpu.size());
+    double worstGpuCpu = 0.0, worstGpuF64 = 0.0, worstCpuF64 = 0.0;
+    for (uint32_t row = 0; row < 32; ++row) {
+        const size_t t = size_t(row) * p.lutResolution * 4;
+        const auto [a64, b64] = lutTexelF64(row, 0, p.lutResolution, p.lutSampleCount);
+        const double gc = std::max(std::abs(g[t] - double(cpu[t])), std::abs(g[t + 1] - double(cpu[t + 1])));
+        const double gf = std::max(std::abs(g[t] - a64), std::abs(g[t + 1] - b64));
+        const double cf = std::max(std::abs(cpu[t] - a64), std::abs(cpu[t + 1] - b64));
+        worstGpuCpu = std::max(worstGpuCpu, gc);
+        worstGpuF64 = std::max(worstGpuF64, gf);
+        worstCpuF64 = std::max(worstCpuF64, cf);
+        char buf[256];
+        std::snprintf(buf, sizeof(buf),
+                      "row %2u: GPU (%.5f, %.5f) CPU (%.5f, %.5f) f64 (%.5f, %.5f) | x 255: GPU-CPU %.2f GPU-f64 %.2f "
+                      "CPU-f64 %.2f",
+                      row, g[t], g[t + 1], cpu[t], cpu[t + 1], a64, b64, gc * 255.0, gf * 255.0, cf * 255.0);
+        MESSAGE(buf);
+    }
+    MESSAGE("worst x 255 over rows 0 .. 31: GPU-CPU " << worstGpuCpu * 255.0 << ", GPU-f64 " << worstGpuF64 * 255.0
+                                                      << ", CPU-f64 " << worstCpuF64 * 255.0);
+    // Measured 2026-11-29 (RTX 3070 Ti driver 32.0.16.2140, WARP of Windows 11 28000), committed as checks:
+    //   - the column is ill-conditioned in float32: the CPU float LUT is itself up to 9.43 / 255 from float64 (row 13),
+    //     so float64 is no reference the RTX meets within 2 / 255 either (RTX - f64 up to 6.35 / 255, rows 0 .. 9 all
+    //     about 3.4); if this check fails, the LUT formula changed and carry-over 9 is to be re-measured;
+    //   - D3D11 WARP equals the CPU float values in rows 0 .. 12 (0.00 / 255): the HLSL port and the C++ twin compute the
+    //     same thing where the arithmetic is IEEE-exact enough; rows 13 .. 31 differ on WARP too (up to 4.07 / 255).
+    CHECK(worstCpuF64 > 2.0 / 255.0);
+    if (g_backendName == "d3d11-warp") {
+        for (uint32_t row = 0; row <= 12; ++row) {
+            const size_t t = size_t(row) * p.lutResolution * 4;
+            CAPTURE(row);
+            CHECK(std::abs(g[t] - cpu[t]) <= 1e-5f);
+            CHECK(std::abs(g[t + 1] - cpu[t + 1]) <= 1e-5f);
+        }
+    }
+    ibl::destroy(**dev, *gpu);
+    REQUIRE((*dev)->submitAndWait().has_value());
+    CHECK((*dev)->validationErrorCount() == 0);
+}
+
 // Plan F4 Task 1 carry-over 8: r.Shadow.CascadeCount / MapResolution / Distance through planShadows (Shadows.h).
 // One directional light, a camera at z = 10 looking down -Z, a scene box [-5, 5]^3 (view depths 5 .. 15).
 TEST_CASE("planShadows: cascade count = tile count, map resolution = tile size, distance = last cascade's far") {
@@ -474,6 +592,7 @@ TEST_CASE("Review Focus 5: degenerate scenes give a finite fit camera and a back
 }
 
 int main(int argc, char** argv) {
+    eng::test::installCrashReport(); // first-chance crash stack + minidump (tests/unit/common/CrashReport.h)
     std::vector<char*> args;
     std::string backend;
     for (int i = 0; i < argc; ++i) {
@@ -483,12 +602,13 @@ int main(int argc, char** argv) {
             args.push_back(argv[i]);
         }
     }
-    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d11-fl10_0") {
-        std::printf("usage: renderer_reference_tests --backend=vulkan|d3d11|d3d11-fl10_0 [doctest options]\n");
+    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d11-warp" && backend != "d3d11-fl10_0") {
+        std::printf("usage: renderer_reference_tests --backend=vulkan|d3d11|d3d11-warp|d3d11-fl10_0 [doctest options]\n");
         return 2;
     }
     g_backendName = backend;
     g_desc.backend = backend == "vulkan" ? eng::rhi::Backend::Vulkan : eng::rhi::Backend::D3D11;
+    g_desc.warp = backend == "d3d11-warp"; // the LUT grazing-column evidence case (unit.reference.lut_grazing.d3d11-warp)
     g_desc.d3d11FeatureLevelCap = backend == "d3d11-fl10_0" ? 0xa000 : 0;
     {
         eng::RendererDesc d = g_desc;

@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+project(vkrepro CXX)
+set(CMAKE_CXX_STANDARD 20)
+find_package(Vulkan REQUIRED)
+add_executable(vkrepro main.cpp)
+target_link_libraries(vkrepro PRIVATE Vulkan::Vulkan)

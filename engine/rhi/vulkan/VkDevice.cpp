@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstring>
 #include <format>
+#include <mutex>
 
 namespace eng::rhi {
 Result<std::unique_ptr<IDevice>> createVulkanDevice(const DeviceDesc& desc) {
@@ -28,6 +29,27 @@ std::string versionString(uint32_t v) {
 bool hasExtension(const std::vector<VkExtensionProperties>& exts, const char* name) {
     return std::any_of(exts.begin(), exts.end(),
                        [&](const VkExtensionProperties& e) { return std::strcmp(e.extensionName, name) == 0; });
+}
+
+// Driver workaround (plan F4 Task 2 review, worklist f04.t02): one bare VkInstance (no layer, no extension) per process,
+// created before the first device and never destroyed, so the ICD never runs its "last instance destroyed" teardown
+// between two devices. Measured on NVIDIA 32.0.16.2140 (nvoglv64.dll, RTX 3070 Ti): a worker thread of the driver calls
+// through a freed parameter block (nvoglv64+0xa3b745 `call [rbx+10h]`, the target 0 / garbage) while the main thread is
+// in vkCreateInstance or in vkDestroyInstance's teardown; reproduced without any engine code by a loop of
+// vkCreateInstance -> vkCreateDevice -> vkDestroyDevice -> vkDestroyInstance in parallel processes (with or without the
+// validation layer, with VK_LAYER_NV_optimus / VK_LAYER_NV_present disabled too), and gone with such a kept instance.
+// Best effort: a failure here changes nothing (the real instance reports its own error).
+void keepIcdLoaded() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+        app.pApplicationName = "eng (ICD keep-alive)";
+        app.apiVersion = VK_API_VERSION_1_0;
+        VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+        ci.pApplicationInfo = &app;
+        VkInstance keep = VK_NULL_HANDLE;
+        (void)vkCreateInstance(&ci, nullptr, &keep); // intentionally never destroyed (process lifetime)
+    });
 }
 
 } // namespace
@@ -475,6 +497,7 @@ Result<void> VulkanDevice::init(const DeviceDesc& desc) {
     if (const VkResult r = volkInitialize(); r != VK_SUCCESS) {
         return std::unexpected(Error{kExitNoBackend, "vulkan: Vulkan loader not found (" + vkResultString(r) + ")"});
     }
+    keepIcdLoaded();
     if (auto r = createInstance(desc); !r) {
         return r;
     }

@@ -42,10 +42,12 @@
 #include <string>
 
 #include "FacadeTestUtil.h"
+#include "../common/CrashReport.h"
 
 using namespace facade_test;
 
 int main(int argc, char** argv) {
+    eng::test::installCrashReport(); // first-chance crash stack + minidump (tests/unit/common/CrashReport.h)
     std::vector<char*> args;
     std::string backend;
     for (int i = 0; i < argc; ++i) {
@@ -475,6 +477,64 @@ TEST_CASE("r.Asset.MaxAnimationKeys / MaxJoints / MaxMorphTargets: the asset loa
         MESSAGE(c.model << " with " << c.cvar << "=" << c.value << ": " << drawn << " sampled pixels drawn");
         CHECK(drawn > 0);
         done(f);
+    }
+}
+
+TEST_CASE("r.Asset.MaxJoints = 1 draws the skin unskinned; r.Asset.MaxMorphTargets = 1 draws the first target only") {
+    // Plan F4 Task 2 (review): the caps' effect on the drawn geometry, at the facade, with and without the cap.
+    //   - f04/skin_no_ibm.gltf (2 joints, see the case below): skinned, (2.2, 0.3) is covered and (0.2, 0.7) is not;
+    //     with MaxJoints = 1 the skin is ignored and the rest-pose triangle (0,0,0) (1,0,0) (0,1,0) is drawn: the
+    //     reverse.
+    //   - f04/morph_two_targets.gltf (scripts/make_f04_assets.py; SimpleMorph's animation sets its weights to 0 at
+    //     t = 0, so it cannot show this before f04.t03's setTime): base (0,0) (1,0) (0,1), mesh weights (1, 1), target 0
+    //     moves vertex 1 by (+1, 0), target 1 moves vertex 2 by (+1, 0). Both targets: (0,0) (2,0) (1,1), so
+    //     (1.2, 0.7) is covered and (0.15, 0.7) is not; with MaxMorphTargets = 1 only target 0: (0,0) (2,0) (0,1), the
+    //     reverse.
+    struct Case {
+        const char* cvar;
+        const char* fallback;
+        std::filesystem::path file;
+        std::array<double, 3> eye, capOnly, uncappedOnly;
+    };
+    const Case cases[] = {
+        {"r.Asset.MaxJoints", "4096", u8(ENG_TEST_ASSET_DIR) / "f04" / "skin_no_ibm.gltf", {1.5, 0.5, 6.0},
+         {0.2, 0.7, 0.0}, {2.2, 0.3, 0.0}},
+        {"r.Asset.MaxMorphTargets", "256", u8(ENG_TEST_ASSET_DIR) / "f04" / "morph_two_targets.gltf", {1.0, 0.5, 6.0},
+         {0.15, 0.7, 0.0}, {1.2, 0.7, 0.0}},
+    };
+    for (const Case& c : cases) {
+        for (const bool capped : {false, true}) {
+            CAPTURE(std::string(c.cvar));
+            CAPTURE(capped);
+            eng::RendererDesc d = g_desc;
+            d.width = d.height = kSize;
+            d.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
+            d.assetDir = u8(ENG_TEST_ASSET_DIR);
+            auto r = eng::Renderer::create(d);
+            REQUIRE(r.has_value());
+            REQUIRE((*r)->settings().set(c.cvar, capped ? "1" : c.fallback));
+            auto a = (*r)->loadAsset(c.file);
+            REQUIRE((*r)->settings().set(c.cvar, c.fallback)); // process-wide registry: back to the default
+            REQUIRE_MESSAGE(a.has_value(), (a ? std::string() : a.error().message));
+            Fixture f{std::move(*r), {}, {}, *a};
+            REQUIRE(f.r->settings().set("r.Background", "Color"));
+            REQUIRE(f.r->settings().set("r.Background.Color", "1,0,1"));
+            auto s = f.r->instantiate(*a);
+            REQUIRE(s.has_value());
+            f.scene = *s;
+            f.camera.position = {float(c.eye[0]), float(c.eye[1]), float(c.eye[2])};
+            f.camera.target = {float(c.eye[0]), float(c.eye[1]), 0.0f};
+            f.camera.yfov = 0.785398163f;
+            f.camera.znear = 0.1f;
+            f.camera.zfar = 100.0f;
+            f.r->setCamera(f.camera);
+            const eng::Image img = render(f);
+            const M4 vp = viewProj(f.camera, 1.0);
+            const auto pc = project(vp, c.capOnly), pu = project(vp, c.uncappedOnly);
+            CHECK(isBackground(pixel(img, pc[0], pc[1])) == !capped);
+            CHECK(isBackground(pixel(img, pu[0], pu[1])) == capped);
+            done(f);
+        }
     }
 }
 

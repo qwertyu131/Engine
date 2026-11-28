@@ -11,7 +11,8 @@ Layout:
     *.gltf     valid files the loader must load (with a warning where a cap or a malformed pointer applies):
                skin_no_ibm (a skin without inverseBindMatrices: identity, renders), anim_keys_over_cap (a 5-key
                sampler: dropped with LoadOptions::maxAnimationKeys = 4), anim_no_target (a channel with neither a
-               node nor a pointer: info, ignored).
+               node nor a pointer: info, ignored), morph_two_targets (2 targets, mesh weights (1, 1), no animation:
+               the r.Asset.MaxMorphTargets = 1 facade case).
 
 Every fixture is one triangle (POSITION (0,0,0) (1,0,0) (0,1,0), uint16 indices 0 1 2) on node 0 plus the data of the
 case, all in one data-URI buffer (NaN / Inf keys live in the binary payload: JSON has no NaN). Stdlib only.
@@ -223,6 +224,15 @@ def fixtures() -> dict[str, bytes]:
     skinned(d, [(0, 0, 0, 0), (1, 0, 0, 0), (1, 0, 0, 0)], 2, ibm=False)
     d.doc["nodes"][2]["translation"] = [2.0, 0.0, 0.0]  # joint1 moves vertices 1 and 2 by +2 in x
     files["skin_no_ibm.gltf"] = d.bytes()
+
+    # Two morph targets, mesh weights (1, 1), no animation: target 0 moves vertex 1 by (+1, 0, 0), target 1 moves
+    # vertex 2 by (+1, 0, 0). Both: (0,0) (2,0) (1,1); with r.Asset.MaxMorphTargets = 1 only target 0: (0,0) (2,0) (0,1).
+    d = Doc()
+    t0 = d.add(f32([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]), "VEC3", 3, minmax=([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]))
+    t1 = d.add(f32([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]), "VEC3", 3, minmax=([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]))
+    d.prim["targets"] = [{"POSITION": t0}, {"POSITION": t1}]
+    d.doc["meshes"][0]["weights"] = [1.0, 1.0]
+    files["morph_two_targets.gltf"] = d.bytes()
 
     d = Doc()
     translation_anim(d, [0.0, 0.25, 0.5, 0.75, 1.0], [0.0] * 15)
