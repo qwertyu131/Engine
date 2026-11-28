@@ -482,8 +482,8 @@ Result<ModelData> convert(Context& c) {
 
     // Skin caps and the JOINTS check (plan F4 Task 2, Review Focus 1). A skin with more than r.Asset.MaxJoints joints is
     // ignored: its nodes draw unskinned (warning). For every node with a (kept) skin and a mesh, every JOINTS_0 / 1
-    // value whose weight is non-zero must index one of the skin's joints (glTF-Validator ACCESSOR_JOINTS_INDEX_OOB):
-    // an out-of-range index never reaches the GPU.
+    // value must index one of the skin's joints, whatever its weight (glTF-Validator ACCESSOR_JOINTS_INDEX_OOB checks
+    // every value, also those with weight 0): an out-of-range index never reaches the GPU.
     std::vector<uint8_t> skinIgnored(m.skins.size(), 0);
     for (size_t i = 0; i < m.skins.size(); ++i) {
         if (m.skins[i].joints.size() > c.options.maxJoints) {
@@ -509,11 +509,9 @@ Result<ModelData> convert(Context& c) {
         for (const Primitive& prim : m.meshes[node.mesh].primitives) {
             for (size_t set = 0; set < 2; ++set) {
                 const auto& joints = prim.joints[set];
-                const auto& weights = prim.weights[set];
                 for (size_t v = 0; v < joints.size(); ++v) {
                     for (size_t k = 0; k < 4; ++k) {
-                        const float w = v < weights.size() ? weights[v][k] : 1.0f;
-                        if (w != 0.0f && joints[v][k] >= count) {
+                        if (joints[v][k] >= count) {
                             return std::unexpected(fail(std::format("node {}: JOINTS index {} >= skin {} joint count {}",
                                                                     n, joints[v][k], node.skin, count)));
                         }

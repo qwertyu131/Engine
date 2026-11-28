@@ -478,4 +478,24 @@ TEST_CASE("r.Asset.MaxAnimationKeys / MaxJoints / MaxMorphTargets: the asset loa
     }
 }
 
+TEST_CASE("a skin without inverseBindMatrices renders with identity matrices (f04/skin_no_ibm)") {
+    // Plan F4 Task 2 / Review Focus 1. tests/assets/f04/skin_no_ibm.gltf (scripts/make_f04_assets.py): the triangle
+    // (0,0,0) (1,0,0) (0,1,0); vertex 0 on joint 0, vertices 1 and 2 on joint 1, which is translated +2 in x; no
+    // inverseBindMatrices (identity). Drawn triangle (0,0,0) (3,0,0) (2,1,0): (2.2, 0.3) is covered, (0.2, 0.7) of the
+    // rest-pose triangle is not.
+    Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f04" / "skin_no_ibm.gltf");
+    f.camera.position = {1.5f, 0.5f, 6.0f};
+    f.camera.target = {1.5f, 0.5f, 0.0f};
+    f.camera.yfov = 0.785398163f;
+    f.camera.znear = 0.1f;
+    f.camera.zfar = 100.0f;
+    f.r->setCamera(f.camera);
+    const eng::Image img = render(f);
+    const M4 vp = viewProj(f.camera, 1.0);
+    const auto moved = project(vp, {2.2, 0.3, 0.0}), rest = project(vp, {0.2, 0.7, 0.0});
+    CHECK_FALSE(isBackground(pixel(img, moved[0], moved[1])));
+    CHECK(isBackground(pixel(img, rest[0], rest[1])));
+    done(f);
+}
+
 } // TEST_SUITE

@@ -192,6 +192,13 @@ def fixtures() -> dict[str, bytes]:
     bad("skin_joints_oob.gltf", d, "node 0: JOINTS index 2 >= skin 0 joint count 2",
         "a JOINTS_0 value (weight 1) past the skin's 2 joints", "ACCESSOR_JOINTS_INDEX_OOB")
 
+    # The same with the out-of-range index (5) at weight 0: the validator still reports ACCESSOR_JOINTS_INDEX_OOB (it
+    # checks every JOINTS value), so the loader rejects it too; no index >= the joint count can reach the GPU.
+    d = Doc()
+    skinned(d, [(0, 0, 0, 0), (1, 5, 0, 0), (1, 0, 0, 0)], 2, ibm=True)
+    bad("skin_joints_oob_zero_weight.gltf", d, "node 0: JOINTS index 5 >= skin 0 joint count 2",
+        "a JOINTS_0 value past the skin's 2 joints whose weight is 0", "ACCESSOR_JOINTS_INDEX_OOB")
+
     # KHR_animation_pointer: a pointer without the leading '/' and one with a '~' escape other than ~0 / ~1. The
     # validator rejects both (PATTERN_MISMATCH against the extension schema's pointer pattern), so the loader does
     # too (plan F4 Task 2 validator parity; the plan's "warning, channel ignored" is kept for pointers the validator

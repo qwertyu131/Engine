@@ -290,8 +290,8 @@ class ExpectedFailTest(unittest.TestCase):
                 rg.load_manifest(write_cases(self.tmp, [render_case(set=bad)]))
 
     def test_failing_expected_fail_case_is_xfail_and_a_passing_one_is_xpass(self):
-        results = {"cases": [{"name": "a", "status": "FAIL", "reason": "flip-above-threshold"},
-                             {"name": "b", "status": "FAIL", "reason": "flip-above-threshold"},
+        results = {"cases": [{"name": "a", "status": "FAIL", "reason": "over-threshold"},
+                             {"name": "b", "status": "FAIL", "reason": "over-threshold"},
                              {"name": "c", "status": "PASS"}]}
         cases = [render_case("a", expectedFail="known: x", set="s"), render_case("b"),
                  render_case("c", expectedFail="y", set="s")]
@@ -322,6 +322,17 @@ class ExpectedFailTest(unittest.TestCase):
         self.assertIn("a: headless exited 4", st["a_vs_b"]["detail"])
         self.assertEqual(st["b"]["status"], "PASS")
         self.assertEqual(failed, 2)
+
+    def test_only_an_image_or_probe_fail_becomes_xfail(self):
+        # plan F4 Task 1: XFAIL is a whitelist (golden "over-threshold", run_golden "probe-failed"); a missing reference,
+        # a size mismatch or any other reason stays FAIL even on an expectedFail case
+        reasons = ["over-threshold", "probe-failed", "missing-reference", "missing-test", "size-mismatch", "other"]
+        results = {"cases": [{"name": f"c{i}", "status": "FAIL", "reason": r} for i, r in enumerate(reasons)]}
+        cases = [render_case(f"c{i}", expectedFail="known", set="s") for i in range(len(reasons))]
+        failed = rg.apply_expected_fail(results, cases)
+        st = [c["status"] for c in results["cases"]]
+        self.assertEqual(st, ["XFAIL", "XFAIL", "FAIL", "FAIL", "FAIL", "FAIL"])
+        self.assertEqual(failed, 4)
 
     def test_expected_fail_cap_is_10_percent_of_the_render_cases_of_each_set(self):
         cases = [render_case(f"c{i}", set="big") for i in range(20)] + [render_case(f"n{i}") for i in range(20)]
@@ -369,7 +380,7 @@ class FakeRun:
             for c in man["cases"]:
                 st = self.statuses.get(c["name"], "PASS")
                 res["cases"].append({"name": c["name"], "status": st, "reason": "ok" if st == "PASS" else
-                                     "flip-above-threshold", "detail": ""})
+                                     "over-threshold", "detail": ""})
             Path(cmd[cmd.index("--out") + 1], "results.json").write_text(json.dumps(res), encoding="utf-8")
             return types.SimpleNamespace(returncode=0 if all(c["status"] == "PASS" for c in res["cases"]) else 1,
                                          stdout="", stderr="")

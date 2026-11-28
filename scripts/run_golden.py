@@ -87,6 +87,10 @@ EXPECTED_FAIL_CAP = 0.10  # plan F3 Task 6 / F4 Task 1: expected-fail cases <= 1
 ANIMATION_WORDS = ("default", "all", "none")
 D3D11_FEATURE_LEVELS = ("10_0", "10_1", "11_0", "11_1")
 XPASS_MESSAGE = "passes although marked expectedFail: remove the mark"
+# The FAIL reasons an expectedFail case may turn into XFAIL (plan F4 Task 1: an image or a probe FAIL only): golden's
+# FLIP over the threshold and run_golden's failed probe. Anything else (missing render / reference, size mismatch, a
+# headless failure) stays FAIL.
+XFAIL_REASONS = ("over-threshold", "probe-failed")
 FRAME_MS_AVG = re.compile(r"frame_ms_avg=([0-9.eE+-]+)")
 
 
@@ -275,8 +279,9 @@ def apply_headless_status(results: dict, cases: list[dict], headless: dict[str, 
 
 
 def apply_expected_fail(results: dict, cases: list[dict]) -> int:
-    """FAIL of an expectedFail case -> XFAIL (detail names the reason), except a headless failure (reason
-    "headless-failed", apply_headless_status), which stays FAIL; an expectedFail case that passes -> XPASS. Returns
+    """An image / probe FAIL (reason in XFAIL_REASONS) of an expectedFail case -> XFAIL (detail names the reason); any
+    other FAIL (a headless failure, apply_headless_status; a missing reference; a size mismatch) stays FAIL; an
+    expectedFail case that passes -> XPASS. Returns
     the number of cases that are neither PASS nor XFAIL (FAIL and XPASS fail the run)."""
     reasons = {c["name"]: c["expectedFail"] for c in cases if c.get("expectedFail")}
     for case in results.get("cases", []):
@@ -286,7 +291,7 @@ def apply_expected_fail(results: dict, cases: list[dict]) -> int:
         if case.get("status") == "PASS":
             case["status"] = "XPASS"
             case["detail"] = (case.get("detail") + "; " if case.get("detail") else "") + f"{XPASS_MESSAGE} ({why})"
-        elif case.get("reason") != "headless-failed":
+        elif case.get("reason") in XFAIL_REASONS:
             case["status"] = "XFAIL"
             case["detail"] = (case.get("detail") + "; " if case.get("detail") else "") + f"expected fail: {why}"
     return sum(1 for c in results.get("cases", []) if c.get("status") not in ("PASS", "XFAIL"))

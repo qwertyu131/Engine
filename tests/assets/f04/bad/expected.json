@@ -68,6 +68,12 @@
    "validator": "ACCESSOR_JOINTS_INDEX_OOB"
   },
   {
+   "file": "skin_joints_oob_zero_weight.gltf",
+   "message": "node 0: JOINTS index 5 >= skin 0 joint count 2",
+   "reviewFocus": "a JOINTS_0 value past the skin's 2 joints whose weight is 0",
+   "validator": "ACCESSOR_JOINTS_INDEX_OOB"
+  },
+  {
    "file": "anim_pointer_no_slash.gltf",
    "message": "must start with '/'",
    "reviewFocus": "KHR_animation_pointer pointer 'nodes/0/translation'",

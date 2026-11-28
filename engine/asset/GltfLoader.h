@@ -11,8 +11,8 @@
 // Animations and skins (plan F4 Task 2, exit 2; the glTF-Validator rejects each): sampler input not SCALAR, input
 // times negative or not strictly increasing, a non-finite input / output value, a channel output of the wrong type
 // ("<path> output must be VEC3|VEC4|SCALAR") or element count ("output has <N> elements, expected <M>", M = keys x
-// (CUBICSPLINE ? 3 : 1) x (weights ? morph targets of the node's mesh : 1)), a JOINTS_0 / 1 index with a non-zero
-// weight >= the skin's joint count, a KHR_animation_pointer pointer without a leading '/' or with a '~' escape other
+// (CUBICSPLINE ? 3 : 1) x (weights ? morph targets of the node's mesh : 1)), a JOINTS_0 / 1 index (any weight) >=
+// the skin's joint count, a KHR_animation_pointer pointer without a leading '/' or with a '~' escape other
 // than ~0 / ~1. Channel targets come from the raw JSON target.path; a channel with neither a node nor a pointer is
 // ignored (info).
 // Diagnostics (Warning / Info, Extensions.cpp): an unknown extension in extensionsUsed is a warning and ignored;

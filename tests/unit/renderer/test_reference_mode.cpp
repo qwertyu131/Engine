@@ -280,10 +280,12 @@ namespace {
 //
 // `measuredGpuPrecision` (the default-size case, plan F4 Task 1 carry-over 9): two places where the GPU's float
 // arithmetic, not a formula, sets the difference, with their measured bounds (RTX 3070 Ti, 2026-11-28):
-//   - the LUT's first column (N.V = 0.5 / 1024, the most grazing view) at roughness < 0.03: GPU B = 0.98440 vs CPU
-//     0.99756 at texel 0 (4.18 / 255 worst, the same on Vulkan and D3D11); a float64 evaluation of the same formula
-//     and samples gives 0.99757 (the CPU value): the grazing V / low-roughness lobe is ill-conditioned in float32 on the
-//     GPU. That column gets 5 / 255;
+//   - the LUT's first column (N.V = 0.5 / 1024, the most grazing view), rows 0 .. 31 (roughness < 0.032): RTX GPU
+//     B = 0.98440 vs CPU 0.99756 at texel 0 (4.18 / 255 worst, 22 texels over 2 / 255, the same on Vulkan and D3D11).
+//     D3D11 WARP gives exactly the CPU values in rows 0 .. 12 (0.997559, 0.995821, 0.954125: the HLSL port and the C++
+//     twin agree), so the RTX gap there is its float arithmetic; from row ~20 the reflected L.z of some samples is within
+//     1e-6 of 0 (in or out of the NdotL > 0 sum by rounding): CPU 0.88412, WARP 0.87120, RTX 0.87475 and a float64
+//     evaluation 0.87730 at row 21 all differ. Those 32 texels get 5 / 255;
 //   - GGX: on D3D11 (FXC) 2 level-0 texels near the sun at 2.2 / 255 (Vulkan worst 0.92 / 255): at most 4 texels over
 //     2 / 255, none over 3 / 255.
 // Every other texel keeps the 2 / 255 bound.
@@ -339,14 +341,15 @@ void comparePrefilter(const eng::renderer::ibl::Params& p, bool measuredGpuPreci
         const std::vector<float> g = floats(*lutBytes);
         std::vector<float> gRest, cRest, gCol, cCol;
         for (size_t t = 0; t < lut.size() / 4; ++t) {
-            auto& gd = t % p.lutResolution == 0 ? gCol : gRest;
-            auto& cd = t % p.lutResolution == 0 ? cCol : cRest;
+            const bool grazing = t % p.lutResolution == 0 && t / p.lutResolution < 32;
+            auto& gd = grazing ? gCol : gRest;
+            auto& cd = grazing ? cCol : cRest;
             gd.insert(gd.end(), g.begin() + t * 4, g.begin() + t * 4 + 4);
             cd.insert(cd.end(), lut.begin() + t * 4, lut.begin() + t * 4 + 4);
         }
         accumulate(lutDiff, gRest, cRest, kTol);
         accumulate(lutGrazing, gCol, cCol, 5.0 / 255.0);
-        MESSAGE("LUT column N.V = 0.5 / " << p.lutResolution << ": worst " << lutGrazing.worst * 255.0 << " / 255, "
+        MESSAGE("LUT column N.V = 0.5 / " << p.lutResolution << ", rows 0 .. 31: worst " << lutGrazing.worst * 255.0 << " / 255, "
                                           << lutGrazing.over << " texels over 5 / 255");
     } else {
         accumulate(lutDiff, floats(*lutBytes), lut, kTol);
