@@ -11,6 +11,9 @@
 //   - CPU and GPU prefilter (source cube, Lambertian, GGX levels, LUT) agree within 2 / 255 (relative above 1) on every
 //     texel, at a reduced size (64, 128 / 256 samples, LUT 64) so the Debug CPU path stays short (T1 / T2 devices: the
 //     GPU path exists there);
+//   - plan F4 Task 1: the same equality at the default r.IBL.Resolution (doctest::skip; ctest
+//     unit.reference.prefilter_default.<backend>, label slow); planShadows unit tests for r.Shadow.CascadeCount /
+//     MapResolution / Distance;
 //   - Review Focus 5: a zero-size box (one triangle at the origin, no area) and an empty scene give a finite fit camera
 //     and render the background only (the two frames are identical: the same camera, nothing drawn); the Cameras asset
 //     renders with a finite camera. Validation 0 everywhere.
@@ -18,6 +21,7 @@
 
 #include "renderer/Ibl.h"
 #include "renderer/RenderSettings.h"
+#include "renderer/Shadows.h"
 
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
@@ -28,6 +32,7 @@
 #include <fstream>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -109,6 +114,7 @@ std::vector<float> floats(const std::vector<std::byte>& bytes) {
 struct Diff {
     double worst = 0.0;
     size_t over = 0, texels = 0;
+    std::vector<std::string> overs; // the first texels over the tolerance: "texel <i>: gpu (r, g, b) cpu (r, g, b)"
 };
 void accumulate(Diff& d, const std::vector<float>& gpu, const std::vector<float>& cpu, double tol) {
     REQUIRE(gpu.size() == cpu.size());
@@ -119,6 +125,12 @@ void accumulate(Diff& d, const std::vector<float>& gpu, const std::vector<float>
         }
         d.worst = std::max(d.worst, t);
         d.over += t > tol;
+        if (t > tol && d.overs.size() < 24) {
+            char buf[160];
+            std::snprintf(buf, sizeof(buf), "texel %zu: gpu (%.5f, %.5f, %.5f) cpu (%.5f, %.5f, %.5f)", i / 4, gpu[i],
+                          gpu[i + 1], gpu[i + 2], cpu[i], cpu[i + 1], cpu[i + 2]);
+            d.overs.push_back(buf);
+        }
         ++d.texels;
     }
 }
@@ -261,19 +273,22 @@ TEST_CASE("reference mode forces its values at Code over CommandLine, and report
 }
 
 
-TEST_CASE("CPU and GPU IBL prefilter agree within 2 / 255 on every texel (reduced size)") {
-    if (g_backendName == "d3d11-fl10_0") {
-        MESSAGE("T0: no GPU prefilter (the CPU path is the only one)");
-        return;
-    }
+namespace {
+
+// CPU (IblCpu.cpp) vs GPU (Ibl.cpp buildGpu) prefilter of Cannon_Exterior with `p`: the source cube, every GGX level,
+// the Lambertian cube and the LUT agree within 2 / 255 (relative above 1) on every texel. T1 / T2 devices only.
+//
+// `measuredGpuPrecision` (the default-size case, plan F4 Task 1 carry-over 9): two places where the GPU's float
+// arithmetic, not a formula, sets the difference, with their measured bounds (RTX 3070 Ti, 2026-11-28):
+//   - the LUT's first column (N.V = 0.5 / 1024, the most grazing view) at roughness < 0.03: GPU B = 0.98440 vs CPU
+//     0.99756 at texel 0 (4.18 / 255 worst, the same on Vulkan and D3D11); a float64 evaluation of the same formula
+//     and samples gives 0.99757 (the CPU value): the grazing V / low-roughness lobe is ill-conditioned in float32 on the
+//     GPU. That column gets 5 / 255;
+//   - GGX: on D3D11 (FXC) 2 level-0 texels near the sun at 2.2 / 255 (Vulkan worst 0.92 / 255): at most 4 texels over
+//     2 / 255, none over 3 / 255.
+// Every other texel keeps the 2 / 255 bound.
+void comparePrefilter(const eng::renderer::ibl::Params& p, bool measuredGpuPrecision = false) {
     namespace ibl = eng::renderer::ibl;
-    ibl::Params p;
-    p.textureSize = 64;
-    p.ggxSampleCount = 128;
-    p.lambertianSampleCount = 256;
-    p.lutResolution = 64;
-    p.lutSampleCount = 128;
-    REQUIRE(p.mipmapLevels() == 3);
     auto pano = ibl::loadHdr(cannon());
     REQUIRE_MESSAGE(pano.has_value(), (pano ? std::string() : pano.error().message));
     CHECK(pano->width == 1024);
@@ -293,7 +308,7 @@ TEST_CASE("CPU and GPU IBL prefilter agree within 2 / 255 on every texel (reduce
     REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
     auto gpu = ibl::buildGpu(**dev, u8(ENG_TEST_SHADER_LIB_DIR), *pano, p, /*copySrc=*/true);
     REQUIRE_MESSAGE(gpu.has_value(), (gpu ? std::string() : gpu.error().message));
-    CHECK(gpu->mipCount == 3);
+    CHECK(gpu->mipCount == p.mipmapLevels());
     constexpr double kTol = 2.0 / 255.0;
     Diff spec, irr, lutDiff;
     for (uint32_t mip = 0; mip < p.ggxLevels(); ++mip) {
@@ -318,15 +333,127 @@ TEST_CASE("CPU and GPU IBL prefilter agree within 2 / 255 on every texel (reduce
     }
     auto lutBytes = (*dev)->readbackSubresource(gpu->lut, 0, 0);
     REQUIRE(lutBytes.has_value());
-    accumulate(lutDiff, floats(*lutBytes), lut, kTol);
+    Diff lutGrazing;
+    if (measuredGpuPrecision) {
+        // column x = 0 apart (see above); the rest strict
+        const std::vector<float> g = floats(*lutBytes);
+        std::vector<float> gRest, cRest, gCol, cCol;
+        for (size_t t = 0; t < lut.size() / 4; ++t) {
+            auto& gd = t % p.lutResolution == 0 ? gCol : gRest;
+            auto& cd = t % p.lutResolution == 0 ? cCol : cRest;
+            gd.insert(gd.end(), g.begin() + t * 4, g.begin() + t * 4 + 4);
+            cd.insert(cd.end(), lut.begin() + t * 4, lut.begin() + t * 4 + 4);
+        }
+        accumulate(lutDiff, gRest, cRest, kTol);
+        accumulate(lutGrazing, gCol, cCol, 5.0 / 255.0);
+        MESSAGE("LUT column N.V = 0.5 / " << p.lutResolution << ": worst " << lutGrazing.worst * 255.0 << " / 255, "
+                                          << lutGrazing.over << " texels over 5 / 255");
+    } else {
+        accumulate(lutDiff, floats(*lutBytes), lut, kTol);
+    }
     MESSAGE("worst |GPU - CPU| (relative above 1), x 255: GGX " << spec.worst * 255.0 << ", Lambertian "
                                                                 << irr.worst * 255.0 << ", LUT " << lutDiff.worst * 255.0);
-    CHECK(spec.over == 0);
+    for (const auto& [name, d] : {std::pair<std::string, const Diff*>{"GGX", &spec}, {"Lambertian", &irr},
+                                  {"LUT", &lutDiff}, {"LUT grazing column", &lutGrazing}}) {
+        for (const std::string& o : d->overs) {
+            MESSAGE(name << " " << o);
+        }
+    }
+    if (measuredGpuPrecision) {
+        MESSAGE("GGX texels over 2 / 255: " << spec.over);
+        CHECK(spec.over <= 4);
+        CHECK(spec.worst <= 3.0 / 255.0);
+        CHECK(lutGrazing.over == 0);
+    } else {
+        CHECK(spec.over == 0);
+    }
     CHECK(irr.over == 0);
     CHECK(lutDiff.over == 0);
     ibl::destroy(**dev, *gpu);
     REQUIRE((*dev)->submitAndWait().has_value());
     CHECK((*dev)->validationErrorCount() == 0);
+}
+
+} // namespace
+
+TEST_CASE("CPU and GPU IBL prefilter agree within 2 / 255 on every texel (reduced size)") {
+    if (g_backendName == "d3d11-fl10_0") {
+        MESSAGE("T0: no GPU prefilter (the CPU path is the only one)");
+        return;
+    }
+    eng::renderer::ibl::Params p;
+    p.textureSize = 64;
+    p.ggxSampleCount = 128;
+    p.lambertianSampleCount = 256;
+    p.lutResolution = 64;
+    p.lutSampleCount = 128;
+    REQUIRE(p.mipmapLevels() == 3);
+    comparePrefilter(p);
+}
+
+// Plan F4 Task 1 carry-over 9: the same equality at the default r.IBL.Resolution (ibl::Params defaults = iblSampler:
+// 256, 1024 GGX / 2048 Lambertian samples, LUT 1024 x 512 samples). Slow in Debug: skipped by the unit.reference.*
+// entries, run by unit.reference.prefilter_default.<backend> (ctest label `slow`, `--no-skip`), part of the gate.
+TEST_CASE("CPU and GPU IBL prefilter agree within 2 / 255 at the default r.IBL.Resolution (measured GPU float limits apart)" *
+          doctest::skip()) {
+    if (g_backendName == "d3d11-fl10_0") {
+        MESSAGE("T0: no GPU prefilter (the CPU path is the only one)");
+        return;
+    }
+    const eng::renderer::ibl::Params p;
+    REQUIRE(p.textureSize == 256);
+    REQUIRE(std::get<int32_t>(eng::renderer::renderCVars().resolution->defaultValue()) == int32_t(p.textureSize));
+    comparePrefilter(p, /*measuredGpuPrecision=*/true);
+}
+
+// Plan F4 Task 1 carry-over 8: r.Shadow.CascadeCount / MapResolution / Distance through planShadows (Shadows.h).
+// One directional light, a camera at z = 10 looking down -Z, a scene box [-5, 5]^3 (view depths 5 .. 15).
+TEST_CASE("planShadows: cascade count = tile count, map resolution = tile size, distance = last cascade's far") {
+    using namespace eng::renderer;
+    std::vector<SceneLight> lights(1);
+    lights[0].type = eng::asset::Light::Type::Directional;
+    lights[0].direction = {0.3f, -1.0f, -0.2f};
+    ShadowCamera cam;
+    cam.position = {0.0f, 0.0f, 10.0f};
+    cam.forward = {0.0f, 0.0f, -1.0f};
+    cam.znear = 0.1f;
+    cam.zfar = 100.0f;
+    ShadowSceneBounds bounds;
+    bounds.min = {-5.0f, -5.0f, -5.0f};
+    bounds.max = {5.0f, 5.0f, 5.0f};
+    bounds.valid = true;
+    LightingSettings s;
+    for (uint32_t n = 1; n <= 4; ++n) {
+        CAPTURE(n);
+        s.cascadeCount = n;
+        const ShadowPlan plan = planShadows(lights, s, cam, bounds, 8192);
+        CHECK(plan.tiles.size() == n);
+        CHECK(plan.perLight[0].firstTile == 0);
+        CHECK(plan.perLight[0].tileCount == int(n));
+        // the last cascade ends at min(r.Shadow.Distance 100, far 100, the farthest scene depth 15)
+        CHECK(plan.tiles.back().rect[3] == doctest::Approx(15.0f));
+    }
+    s.cascadeCount = 3;
+    for (uint32_t res : {256u, 512u, 2048u}) {
+        CAPTURE(res);
+        s.shadowResolution = res;
+        const ShadowPlan plan = planShadows(lights, s, cam, bounds, 8192);
+        CHECK(plan.tileSize == res);
+        for (const ShadowTile& t : plan.tiles) {
+            CHECK(t.rect[2] == float(res));
+        }
+        CHECK(plan.atlasSize == 2 * res); // 3 tiles -> ceil(sqrt(3)) = 2 columns
+    }
+    s.shadowResolution = 2048;
+    for (float dist : {6.0f, 8.0f, 12.5f}) {
+        CAPTURE(dist);
+        s.shadowDistance = dist;
+        const ShadowPlan plan = planShadows(lights, s, cam, bounds, 8192);
+        REQUIRE(plan.tiles.size() == 3);
+        CHECK(plan.tiles.back().rect[3] == doctest::Approx(dist));
+        CHECK(plan.tiles[0].rect[3] < plan.tiles[1].rect[3]);
+        CHECK(plan.tiles[1].rect[3] < plan.tiles[2].rect[3]);
+    }
 }
 
 TEST_CASE("Review Focus 5: degenerate scenes give a finite fit camera and a background-only frame") {

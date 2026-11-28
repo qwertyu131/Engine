@@ -47,7 +47,7 @@ values are applied through the 1.1.0 API.
 | Setting | Value |
 |---|---|
 | Renderer | `@khronosgroup/gltf-viewer` 1.1.0 (= glTF-Sample-Renderer tag v1.1.0, `d59d1d6`), draco3d 1.5.7 |
-| Browser | Firefox 160.0.1 (installed) via Puppeteer 25.17.0; mode `firefox-headed-offscreen` (headless Firefox fails to start on this machine: exit code 0, `*** You are running in headless mode.`). Output is bit-identical to the earlier Chrome 157 render (same sha256 for all 5 PNGs, both via ANGLE D3D11 on the RTX 3070 Ti). Firefox reports a sanitised WebGL renderer string. |
+| Browser | Firefox 161.0 (installed; `firefox.exe` ProductVersion 161.0, checked 2026-11-28) via Puppeteer 25.17.0; mode `firefox-headless`: headless Firefox works on this machine (`settings.json` `browser.launchMode` = `firefox-headless`, `launchAttempts` = `[{mode: firefox-headless, ok: true}]`, in both `sample-viewer/` and `sample-viewer-punctual/`). An earlier Firefox 160.0.1 run failed to start headless (exit code 0, `*** You are running in headless mode.`) and used `firefox-headed-offscreen`; `--mode auto` still falls back to it. Output is bit-identical to the earlier Chrome 157 render (same sha256 for all 5 PNGs, both via ANGLE D3D11 on the RTX 3070 Ti). Firefox reports a sanitised WebGL renderer string. |
 | Environment | `Cannon_Exterior.hdr` (Sample-Viewer default, index 0) from glTF-Sample-Environments `low_resolution_hdrs` @ `3a030b5`, sha256-checked |
 | Environment rotation | 90 deg ("+Z") |
 | Background | environment map rendered and blurred (Sample-Viewer default) |

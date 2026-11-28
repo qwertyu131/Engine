@@ -12,9 +12,17 @@ Render case (rendered by headless, compared against a reference PNG):
     "width": int, "height": int,
     "cvars": ["name=value", ...],      # optional, headless --cvar (CommandLine source)
     "bench": int,                      # optional, headless --bench N -> frameTimeMs = frame_ms_avg
-    "expectedFail": str,               # optional (plan F3 Task 6): the reason a case still fails; its FAIL is reported
-                                       #   XFAIL and does not fail the run; at most 10 % of the render cases may
-                                       #   carry it (EXPECTED_FAIL_CAP), otherwise the run fails
+    "expectedFail": str,               # optional (plan F3 Task 6, F4 Task 1): the reason a case still fails. Needs
+                                       #   "set". Only an image / probe FAIL of a case whose headless exited 0 and
+                                       #   wrote its PNG becomes XFAIL (not a run failure); a non-zero headless exit
+                                       #   or a missing PNG stays FAIL "headless exited <N>"; a passing case is XPASS,
+                                       #   which fails the run. At most floor(10 % of the render cases of its set)
+                                       #   cases of a set may carry it (EXPECTED_FAIL_CAP), otherwise the run fails
+    "set": str,                        # optional (plan F4 Task 1): the case set the expectedFail cap counts in
+    "time": number,                    # optional (plan F4 Task 1): headless --time <seconds> (finite)
+    "animations": "default" | "all" | "none" | [int, ...],   # optional: headless --animations (a list: i,j,...)
+    "d3d11FeatureLevel": "10_0" | "10_1" | "11_0" | "11_1",  # optional, backend d3d11 only:
+                                       #   headless --d3d11-feature-level
     "pngChannels": 3 | 4,              # optional, headless --png-channels (3: an RGB render for an RGB reference,
                                        #   e.g. the Sample-Viewer references, whose canvas has no alpha)
     "ref": str,                        # reference PNG, relative to the manifest directory
@@ -50,13 +58,19 @@ Writes into the output directory (default tests/golden/out/<phase>/):
 Outputs of a previous run are deleted first, so a stale render can never mask a headless failure:
 a case whose render fails shows up as FAIL / missing-test (and its probes fail).
 
-Exit code: 0 all PASS; 1 at least one FAIL (golden FAIL or a failed probe); 2 usage / IO error (also when
-golden, the report or the manifest cannot be produced). Stdlib only.
+Statuses (results.json "status"): PASS; FAIL; XFAIL (an expectedFail case's image / probe FAIL, its headless exited 0
+and wrote the PNG); XPASS (an expectedFail case that passes: "passes although marked expectedFail: remove the mark").
+A compare case's headless check covers both of its render cases. "set" and "expectedFail" may also be given on a
+compare case (its mark counts in its set; the cap is 10 % of the set's render cases).
+
+Exit code: 0 all PASS / XFAIL; 1 at least one FAIL or XPASS, or an expectedFail cap exceeded; 2 usage / IO error (also
+when golden, the report or the manifest cannot be produced). Stdlib only.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -69,7 +83,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 EXIT_ERROR = 2
 CASE_NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
-EXPECTED_FAIL_CAP = 0.10  # plan F3 Task 6: expected-fail cases <= 10 % of the render cases
+EXPECTED_FAIL_CAP = 0.10  # plan F3 Task 6 / F4 Task 1: expected-fail cases <= 10 % of the render cases of their set
+ANIMATION_WORDS = ("default", "all", "none")
+D3D11_FEATURE_LEVELS = ("10_0", "10_1", "11_0", "11_1")
+XPASS_MESSAGE = "passes although marked expectedFail: remove the mark"
 FRAME_MS_AVG = re.compile(r"frame_ms_avg=([0-9.eE+-]+)")
 
 
@@ -176,6 +193,13 @@ def load_manifest(path: Path) -> dict:
                 raise DriverError(f"case '{name}': 'thresholdFlip' must be a number >= 0")
             if "thresholdReason" in c and (not isinstance(c["thresholdReason"], str) or not c["thresholdReason"].strip()):
                 raise DriverError(f"case '{name}': 'thresholdReason' must be a non-empty string")
+        if "set" in c and (not isinstance(c["set"], str) or not CASE_NAME.match(c["set"])):
+            raise DriverError(f"case '{name}': 'set' must be a case-set name ([A-Za-z0-9_.-]+)")
+        if "expectedFail" in c:
+            if not isinstance(c["expectedFail"], str) or not c["expectedFail"].strip():
+                raise DriverError(f"case '{name}': 'expectedFail' must be a non-empty reason string")
+            if "set" not in c:
+                raise DriverError(f"case '{name}': 'expectedFail' needs a 'set' (the 10 % cap is per case set)")
         if "compareWith" in c:
             for key in ("test", "compareWith"):
                 if not isinstance(c.get(key), str):
@@ -196,8 +220,24 @@ def load_manifest(path: Path) -> dict:
         bench = c.get("bench")
         if bench is not None and (not _int(bench) or bench < 1):
             raise DriverError(f"case '{name}': 'bench' must be a positive integer")
-        if "expectedFail" in c and (not isinstance(c["expectedFail"], str) or not c["expectedFail"].strip()):
-            raise DriverError(f"case '{name}': 'expectedFail' must be a non-empty reason string")
+        if "time" in c and (not isinstance(c["time"], (int, float)) or isinstance(c["time"], bool) or
+                            not math.isfinite(c["time"])):
+            raise DriverError(f"case '{name}': 'time' must be a finite number (seconds)")
+        if "animations" in c:
+            an = c["animations"]
+            if isinstance(an, list):
+                if not an or not all(_int(i) and i >= 0 for i in an):
+                    raise DriverError(f"case '{name}': 'animations' must be \"default\", \"all\", \"none\" or a "
+                                      f"non-empty list of animation indices >= 0")
+            elif an not in ANIMATION_WORDS:
+                raise DriverError(f"case '{name}': 'animations' must be \"default\", \"all\", \"none\" or a list "
+                                  f"of animation indices")
+        if "d3d11FeatureLevel" in c:
+            if c["d3d11FeatureLevel"] not in D3D11_FEATURE_LEVELS:
+                raise DriverError(f"case '{name}': 'd3d11FeatureLevel' must be one of "
+                                  f"{', '.join(D3D11_FEATURE_LEVELS)}")
+            if c["backend"] != "d3d11":
+                raise DriverError(f"case '{name}': 'd3d11FeatureLevel' needs backend d3d11")
         if "pngChannels" in c and c["pngChannels"] not in (3, 4):
             raise DriverError(f"case '{name}': 'pngChannels' must be 3 or 4")
         if "out" in c and (not isinstance(c["out"], str) or not c["out"].lower().endswith(".png")):
@@ -217,29 +257,57 @@ def load_manifest(path: Path) -> dict:
     return data
 
 
+def apply_headless_status(results: dict, cases: list[dict], headless: dict[str, str | None]) -> None:
+    """A render case whose headless exited non-zero or wrote no PNG (`headless[name]` = that reason) is FAIL
+    "headless-failed" whatever golden said; a compare case is FAIL when either of its render cases is."""
+    by_name = {c["name"]: c for c in cases}
+    for case in results.get("cases", []):
+        c = by_name.get(case.get("name"))
+        if c is None:
+            continue
+        compare = "compareWith" in c
+        names = [c["test"], c["compareWith"]] if compare else [c["name"]]
+        why = [f"{n}: {headless[n]}" if compare else headless[n] for n in names if headless.get(n)]
+        if why:
+            case["status"] = "FAIL"
+            case["reason"] = "headless-failed"
+            case["detail"] = (case.get("detail") + "; " if case.get("detail") else "") + "; ".join(why)
+
+
 def apply_expected_fail(results: dict, cases: list[dict]) -> int:
-    """FAIL of an expectedFail case -> XFAIL (detail names the reason); an expectedFail case that passes is flagged in
-    its detail. Returns the number of cases that are neither PASS nor XFAIL."""
+    """FAIL of an expectedFail case -> XFAIL (detail names the reason), except a headless failure (reason
+    "headless-failed", apply_headless_status), which stays FAIL; an expectedFail case that passes -> XPASS. Returns
+    the number of cases that are neither PASS nor XFAIL (FAIL and XPASS fail the run)."""
     reasons = {c["name"]: c["expectedFail"] for c in cases if c.get("expectedFail")}
     for case in results.get("cases", []):
         why = reasons.get(case.get("name"))
         if why is None:
             continue
-        if case.get("status") != "PASS":
+        if case.get("status") == "PASS":
+            case["status"] = "XPASS"
+            case["detail"] = (case.get("detail") + "; " if case.get("detail") else "") + f"{XPASS_MESSAGE} ({why})"
+        elif case.get("reason") != "headless-failed":
             case["status"] = "XFAIL"
             case["detail"] = (case.get("detail") + "; " if case.get("detail") else "") + f"expected fail: {why}"
-        else:
-            case["detail"] = (case.get("detail") + "; " if case.get("detail") else "") + \
-                f"passes although marked expectedFail ({why})"
     return sum(1 for c in results.get("cases", []) if c.get("status") not in ("PASS", "XFAIL"))
 
 
-def expected_fail_within_cap(cases: list[dict]) -> tuple[int, int, bool]:
-    """(expected-fail render cases, the cap = floor(10 % of the render cases), within the cap)."""
-    renders = [c for c in cases if "compareWith" not in c]
-    count = sum(1 for c in renders if c.get("expectedFail"))
-    cap = int(len(renders) * EXPECTED_FAIL_CAP + 1e-9)
-    return count, cap, count <= cap
+def expected_fail_caps(cases: list[dict]) -> list[tuple[str, int, int, bool]]:
+    """Per case set, sorted by name: (set, expectedFail cases of the set, cap = floor(10 % of the set's render
+    cases), within the cap). Only sets that have at least one case."""
+    sets: dict[str, list[int]] = {}
+    for c in cases:
+        if "set" not in c:
+            continue
+        counts = sets.setdefault(c["set"], [0, 0])
+        counts[0] += 1 if c.get("expectedFail") else 0
+        counts[1] += 0 if "compareWith" in c else 1
+    out = []
+    for name in sorted(sets):
+        count, renders = sets[name]
+        cap = int(renders * EXPECTED_FAIL_CAP + 1e-9)
+        out.append((name, count, cap, count <= cap))
+    return out
 
 
 def case_output(case: dict, out_dir: Path) -> Path:
@@ -379,21 +447,32 @@ def headless_command(headless: Path, case: dict, png: Path) -> list[str]:
         cmd += ["--bench", str(case["bench"])]
     if case.get("pngChannels") is not None:
         cmd += ["--png-channels", str(case["pngChannels"])]
+    if case.get("d3d11FeatureLevel") is not None:
+        cmd += ["--d3d11-feature-level", case["d3d11FeatureLevel"]]
+    if case.get("time") is not None:
+        cmd += ["--time", repr(case["time"])]
+    if case.get("animations") is not None:
+        an = case["animations"]
+        cmd += ["--animations", ",".join(str(i) for i in an) if isinstance(an, list) else an]
     return cmd
 
 
-def render_case(headless: Path, case: dict, png: Path) -> float | None:
-    """Runs headless for one case. Returns frame_ms_avg (when benchmarked), None otherwise."""
+def render_case(headless: Path, case: dict, png: Path) -> tuple[float | None, str | None]:
+    """Runs headless for one case. Returns (frame_ms_avg when benchmarked, else None; None when headless exited 0 and
+    wrote the PNG, else the failure: "headless exited <N>" / "headless wrote no PNG")."""
     cmd = headless_command(headless, case, png)
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    sys.stdout.write(proc.stdout)
-    sys.stderr.write(proc.stderr)
+    sys.stdout.write(proc.stdout or "")
+    sys.stderr.write(proc.stderr or "")
     if proc.returncode != 0:
-        print(f"run_golden: case '{case['name']}': headless exited {proc.returncode} "
-              f"(reported as missing-test)", file=sys.stderr)
-        return None
-    m = FRAME_MS_AVG.search(proc.stdout)
-    return float(m.group(1)) if m else None
+        print(f"run_golden: case '{case['name']}': headless exited {proc.returncode} (FAIL, also when expectedFail)",
+              file=sys.stderr)
+        return None, f"headless exited {proc.returncode}"
+    if not png.is_file():
+        print(f"run_golden: case '{case['name']}': headless exited 0 but wrote no PNG {png}", file=sys.stderr)
+        return None, "headless wrote no PNG"
+    m = FRAME_MS_AVG.search(proc.stdout or "")
+    return (float(m.group(1)) if m else None), None
 
 
 def read_rgba(png: Path) -> tuple[int, int, bytes]:
@@ -422,11 +501,12 @@ def run(args: argparse.Namespace) -> int:
     (out_dir / "render").mkdir()
 
     frame_ms: dict[str, float | None] = {}
+    headless_failed: dict[str, str | None] = {}
     extra: dict[str, dict] = {}
     for case in renders.values():
         png = case_output(case, out_dir)
         png.parent.mkdir(parents=True, exist_ok=True)
-        frame_ms[case["name"]] = render_case(headless, case, png)
+        frame_ms[case["name"]], headless_failed[case["name"]] = render_case(headless, case, png)
         info: dict = {"backend": case["backend"], "scene": case["scene"]}
         if case.get("probes"):
             info["probes"] = check_probes(*read_rgba(png), case["probes"])
@@ -471,6 +551,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"run_golden: cannot read {results}: {e}", file=sys.stderr)
         return EXIT_ERROR
     merge_case_info(res, extra)
+    apply_headless_status(res, cases, headless_failed)
     failed = apply_expected_fail(res, cases)
     results.write_text(json.dumps(res, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for c in res.get("cases", []):
@@ -484,12 +565,15 @@ def run(args: argparse.Namespace) -> int:
     rc = 1 if failed else 0
     if golden_rc == 1 and failed:
         rc = 1
-    xf_count, xf_cap, xf_ok = expected_fail_within_cap(cases)
-    if xf_count:
-        print(f"run_golden: {xf_count} expected-fail case(s), cap {xf_cap} (10 % of the render cases)")
-    if not xf_ok:
-        print(f"run_golden: {xf_count} expected-fail cases exceed the cap of {xf_cap}", file=sys.stderr)
-        rc = 1
+    for c in res.get("cases", []):
+        if c.get("status") == "XPASS":
+            print(f"run_golden: case '{c['name']}': {XPASS_MESSAGE}", file=sys.stderr)
+    for set_name, xf_count, xf_cap, xf_ok in expected_fail_caps(cases):
+        print(f"run_golden: expectedFail cap: {set_name} {xf_count}/{xf_cap} (10 % of the set's render cases)")
+        if not xf_ok:
+            print(f"run_golden: set {set_name}: {xf_count} expected-fail cases exceed the cap of {xf_cap}",
+                  file=sys.stderr)
+            rc = 1
 
     report = out_dir / "report.html"
     rep = subprocess.run([sys.executable, str(REPO / "tools" / "golden" / "report.py"),

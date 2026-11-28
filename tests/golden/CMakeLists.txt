@@ -127,7 +127,19 @@ endif()
 # GPU CLI entries: a backend absent on the machine is ctest Skipped, not Failed, as the unit.rhi.* / viewer.*
 # entries. Only the backend-absent text of device creation skips (cmake/TestSkip.cmake, plan F3 Task 1): any
 # other exit 3 on a present backend (e.g. "pipeline needs TIER 1, device is TIER 0") is a failure.
-foreach(t dump_caps_d3d11_fl10_0 dump_caps_d3d11_warp dump_caps_vulkan bench_gpu_d3d11 bench_gpu_vulkan light_gpu_d3d11)
+# Plan F4 Task 1 carry-over 4: on a T0 device the renderer's r.Lighting.MaxLights default is 8 (PlatformIni); a
+# command-line 64 outranks it (reads 64) and the T0 light loop still clamps it to 8 with a warning.
+if(ENG_RHI_D3D11)
+    headless_cli_test(maxlights_t0_cmdline 0
+                      EXPECT_IN_OUTPUT "r.Lighting.MaxLights 64: this tier (T0) draws at most 8 lights per object"
+                      EXPECT_FILE @WORK@/m.png
+                      ARGS --backend d3d11 --d3d11-feature-level 10_0
+                           --scene ${PROJECT_SOURCE_DIR}/tests/assets/f03/lights/spot.gltf --width 64 --height 64
+                           --cvar r.Lighting.MaxLights=64 --out @WORK@/m.png)
+endif()
+
+foreach(t dump_caps_d3d11_fl10_0 dump_caps_d3d11_warp dump_caps_vulkan bench_gpu_d3d11 bench_gpu_vulkan light_gpu_d3d11
+          maxlights_t0_cmdline)
     if(TEST headless.cli.${t})
         set_tests_properties(headless.cli.${t} PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
     endif()

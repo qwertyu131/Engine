@@ -284,4 +284,17 @@ if(TARGET shaders)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+    # Plan F4 Task 1 carry-over 9: CPU vs GPU prefilter at the default r.IBL.Resolution (doctest::skip in the source,
+    # so the unit.reference.* entries above leave it out). Label `slow`: part of the gate; T1 / T2 only (T0 has no
+    # GPU prefilter).
+    foreach(b IN LISTS ENG_BUILT_RHI_BACKENDS)
+        add_test(NAME unit.reference.prefilter_default.${b}
+                 COMMAND renderer_reference_tests --backend=${b} --no-version=true --no-skip=true
+                         "--test-case=*at the default r.IBL.Resolution*")
+        set_tests_properties(unit.reference.prefilter_default.${b} PROPERTIES
+            LABELS slow
+            TIMEOUT 3600
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
 endif()

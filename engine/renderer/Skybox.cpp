@@ -1,4 +1,18 @@
 // Environment background pass (plan F3 Task 5). See Skybox.h and shaders/ibl/background.hlsl.
+//
+// Source (plan F4 Task 1 citation): glTF-Sample-Renderer 1.1.0 as shipped in @khronosgroup/gltf-viewer 1.1.0,
+// tools/refgen/node_modules/@khronosgroup/gltf-viewer/dist/gltf-viewer.js:
+//   - class EnvironmentRenderer (Sample-Renderer source file source/Renderer/environment_renderer.js), function
+//     drawEnvironmentMap: the 36-index unit cube, u_MipCount = environment.mipCount, u_EnvBlurNormalized =
+//     blurEnvironmentMap ? 0.6 : 0.0, u_EnvIntensity = iblIntensity x iblIntensityScale, u_EnvRotation = rotateY
+//     (environmentRotation / 180 x pi) as a mat3, depth test off, blending off. It enables CULL_FACE with CCW front
+//     faces; this pass draws without culling (from the cube's centre every visible triangle faces inwards, so the
+//     covered pixels are the same);
+//   - cubemapVertShader ("cubemap.vert"): v_TexCoords = u_EnvRotation x a_position, the view-projection with its
+//     translation column replaced by (0, 0, 0, 0.1), gl_Position = pos.xyww (on the far plane);
+//   - cubemapFragShader ("cubemap.frag"): textureLod(u_GGXEnvSampler, v_TexCoords, u_EnvBlurNormalized x
+//     (u_MipCount - 1)) x u_EnvIntensity, then toneMap (tonemapping.glsl) unless LINEAR_OUTPUT.
+// BackgroundParams::lod is that LOD; BackgroundCB carries exposure, intensity and the tonemap operator.
 #include "Skybox.h"
 
 #include "rhi/ShaderLibrary.h"

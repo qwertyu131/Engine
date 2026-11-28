@@ -19,13 +19,16 @@ std::filesystem::path lightsScene(const char* kind) {
     return u8(ENG_TEST_ASSET_DIR) / "f03" / "lights" / (std::string(kind) + ".gltf");
 }
 
-// Sets `name` at Scalability for the lifetime of the object, then restores the previous value at Scalability.
+// Sets `name` at Scalability (or at its current source when that is higher, e.g. the T0 PlatformIni default of
+// r.Lighting.MaxLights, plan F4 Task 1) for the lifetime of the object, then restores the previous value there.
 struct ScopedCVar {
     eng::Settings& s;
     std::string name, previous;
+    eng::CVarSource source = eng::CVarSource::Scalability;
     ScopedCVar(eng::Settings& settings, std::string n, const std::string& value) : s(settings), name(std::move(n)) {
         eng::CVar* c = s.find(name);
         REQUIRE_MESSAGE(c != nullptr, name);
+        source = std::max(eng::CVarSource::Scalability, c->source());
         const eng::CVarValue& v = c->value();
         if (const bool* b = std::get_if<bool>(&v)) {
             previous = *b ? "1" : "0";
@@ -38,9 +41,9 @@ struct ScopedCVar {
         } else {
             previous = std::get<std::string>(v);
         }
-        REQUIRE_MESSAGE(s.set(name, value, eng::CVarSource::Scalability), name << "=" << value);
+        REQUIRE_MESSAGE(s.set(name, value, source), name << "=" << value);
     }
-    ~ScopedCVar() { (void)s.set(name, previous, eng::CVarSource::Scalability); }
+    ~ScopedCVar() { (void)s.set(name, previous, source); }
 };
 
 struct Probes {
@@ -263,6 +266,97 @@ TEST_CASE("the asset info lists each extension used as loaded or ignored with th
     }
     CHECK(lights);
     CHECK(transmission);
+    done(f);
+}
+
+TEST_CASE("T0 renderers default r.Lighting.MaxLights to 8 at PlatformIni; T1 / T2 keep 64") {
+    // Plan F4 Task 1 carry-over 4. Nothing sets the cvar here: Renderer::create on a T0 device sets 8 at
+    // CVarSource::PlatformIni (a user / command-line value outranks it: headless.cli.maxlights_t0_cmdline).
+    Fixture f = open(lightsScene("spot"));
+    const eng::CVar* c = f.r->settings().find("r.Lighting.MaxLights");
+    REQUIRE(c != nullptr);
+    MESSAGE("tier " << f.r->caps().tier << ": r.Lighting.MaxLights " << c->getInt() << " ("
+                    << std::string(eng::cvarSourceName(c->source())) << ")");
+    if (f.r->caps().tier == 0) {
+        CHECK(c->getInt() == 8);
+        CHECK(c->source() == eng::CVarSource::PlatformIni);
+    } else {
+        CHECK(c->getInt() == 64);
+        CHECK(c->source() < eng::CVarSource::PlatformIni);
+    }
+    done(f);
+}
+
+TEST_CASE("r.Lighting.Specular=0 darkens the box's highlight by >= 30 (R+G+B)") {
+    // Plan F4 Task 1 carry-over 5 (strict): the asset's point light is off; an added point light sits on the mirror
+    // direction of the camera about the box's front face (z = 1.1, roughness 0.6), so the specular peak is at the
+    // face centre H = (0, 0, 1.1), the probe.
+    Fixture f = open(lightsScene("point"));
+    ScopedCVar ibl(f.r->settings(), "r.IBL.Intensity", "0.3");
+    REQUIRE(f.r->setLightEnabled(f.scene, 0, false));
+    const V3 h{0.0, 0.0, 1.1};
+    const V3 toCam = norm(sub({f.camera.position[0], f.camera.position[1], f.camera.position[2]}, h));
+    eng::LightInfo l;
+    l.type = eng::LightType::Point;
+    l.intensity = 8.0f;
+    l.position = {float(h[0] - 2.0 * toCam[0]), float(h[1] - 2.0 * toCam[1]), float(h[2] + 2.0 * toCam[2])};
+    REQUIRE(f.r->addLight(f.scene, l).has_value());
+    const M4 vp = viewProj(f.camera, 1.0);
+    const auto px = project(vp, h);
+    const std::array<int, 3> on = pixel(render(f), px[0], px[1]);
+    std::array<int, 3> off;
+    {
+        ScopedCVar sp(f.r->settings(), "r.Lighting.Specular", "0");
+        off = pixel(render(f), px[0], px[1]);
+    }
+    const int sOn = on[0] + on[1] + on[2], sOff = off[0] + off[1] + off[2];
+    MESSAGE("highlight probe (" << px[0] << ", " << px[1] << "): specular on " << str(on) << " (sum " << sOn
+                                << "), off " << str(off) << " (sum " << sOff << "), margin " << sOn - sOff);
+    CHECK_FALSE(isBackground(on));
+    CHECK(sOff + 30 <= sOn);
+    done(f);
+}
+
+TEST_CASE("r.Shadow.Filter Hard vs PCF: the penumbra pixel at the shadow edge differs by >= 10 (R+G+B)") {
+    // Plan F4 Task 1 carry-over 8 (render pair). spot.gltf, r.Shadow.MapResolution 256 so the 3 x 3 PCF penumbra spans
+    // several pixels; the penumbra probe is the pixel of the Hard render's largest step along the row of the shadow
+    // point (wall x 0.45 .. 1.6, right of the box's silhouette).
+    Fixture f = open(lightsScene("spot"));
+    ScopedCVar ibl(f.r->settings(), "r.IBL.Intensity", "0.3");
+    ScopedCVar res(f.r->settings(), "r.Shadow.MapResolution", "256");
+    eng::Image hard, pcf;
+    {
+        ScopedCVar flt(f.r->settings(), "r.Shadow.Filter", "Hard");
+        hard = render(f);
+    }
+    {
+        ScopedCVar flt(f.r->settings(), "r.Shadow.Filter", "PCF");
+        pcf = render(f);
+    }
+    const M4 vp = viewProj(f.camera, 1.0);
+    const auto a = project(vp, {0.45, 0.0, 0.0}), b = project(vp, {1.6, 0.0, 0.0});
+    const auto sum = [](const std::array<int, 3>& p) { return p[0] + p[1] + p[2]; };
+    int edge = a[0], step = -1;
+    for (int x = a[0]; x < b[0]; ++x) {
+        const int d = std::abs(sum(pixel(hard, x + 1, a[1])) - sum(pixel(hard, x, a[1])));
+        if (d > step) {
+            step = d;
+            edge = x;
+        }
+    }
+    int best = 0, bestX = edge;
+    for (int x = edge - 1; x <= edge + 2; ++x) {
+        const int d = std::abs(sum(pixel(hard, x, a[1])) - sum(pixel(pcf, x, a[1])));
+        if (d > best) {
+            best = d;
+            bestX = x;
+        }
+    }
+    MESSAGE("Hard edge at x " << edge << " (step " << step << "), penumbra probe (" << bestX << ", " << a[1]
+                              << "): Hard " << str(pixel(hard, bestX, a[1])) << ", PCF " << str(pixel(pcf, bestX, a[1]))
+                              << ", |diff| " << best);
+    CHECK(step >= 30); // the Hard render has a shadow edge on that row
+    CHECK(best >= 10);
     done(f);
 }
 

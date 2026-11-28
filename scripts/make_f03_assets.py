@@ -9,7 +9,8 @@ Layout:
                bad/expected.json lists every fixture with the message substring the test requires.
     missing/   valid files with missing attributes / material (Review Focus 4) and extension handling.
     colorspace/ the crafted TextureLinearInterpolationTest variant of the Review Focus 3 colour-space probe (Task 3).
-    limits/    files within the structural checks but over a decode limit: they load with a warning.
+    limits/    files within the structural checks but over a decode limit: they load with a warning; also
+               accessor_minmax.gltf (JSON POSITION min / max larger than the data: the fit bounds use the JSON box).
     alpha/     MASK and BLEND quads over the bare background (Task 4 facade probes).
     rest/      a quad displaced +2 in x by a skin or by a morph target at rest pose (Task 4 facade probes).
     lights/    a wall + box lit by one KHR_lights_punctual light (directional / spot / point) whose shadow falls on
@@ -617,18 +618,20 @@ def fixtures() -> dict[str, bytes]:
     # --- colorspace/mr_normal_views.gltf (the slot -> view table for metallicRoughness and normal: both linear) -------
     # The slot_views.gltf layout (four 1 x 1 quads, normal +z, every UV = (0.5, 0.5), LINEAR clamp sampler) plus a
     # TANGENT (1, 0, 0, 1) on every vertex (constant UVs give MikkTSpace nothing to work with):
-    #   top row, metallicFactor 1, roughnessFactor 1, a dark coloured base (0.3, 0.15, 0.03) so the sun's reflection
-    #     does not saturate: quad A has the 1 x 1 metallicRoughness texture (0, 127, 127), quad B the 2 x 1 texture
-    #     (0, 0, 0) - (0, 254, 254) sampled midway. Linear views: roughness = metallic = 127 / 255 on both. sRGB
-    #     views: A srgbToLinear(127 / 255) = 0.212, B srgbToLinear(254 / 255) / 2 = 0.496, so the pair splits (roughness widens the sun's
-    #     reflection, the sun disk of the IBL is 18 degrees around a direction 10 degrees off +z).
-    #     (An earlier 94 / (0 .. 188) pair with a bright base could not see the swap: both lobes stay inside the sun
-    #     disk and the pixel saturates.)
+    #   top row, metallicFactor 1, roughnessFactor 1, an orange base (0.9, 0.5, 0.1): quad A has the 1 x 1
+    #     metallicRoughness texture (0, 127, 255), quad B the 2 x 1 texture (0, 0, 255) - (0, 254, 255) sampled midway
+    #     (metallic = blue = 1 on every texel, sRGB-decoded or not). Linear views: roughness = 127 / 255 on both. sRGB
+    #     views: A srgbToLinear(127 / 255) = 0.212, B srgbToLinear(254 / 255) / 2 = 0.496, so the pair splits.
+    #     Plan F4 Task 1 carry-over 6 chose this texel / base: the correct and the swapped-colour-space renders of quad A
+    #     differ by >= 3 x the test's tolerance (3) in red (values in the test case name, tests/unit/renderer/
+    #     test_facade.cpp). Earlier choices: (0, 127, 127) with a dark base (0.3, 0.15, 0.03) moved quad A by only 7
+    #     (blue) under the swap; a 94 / (0 .. 188) pair with a bright base could not see it at all (both lobes inside
+    #     the IBL's sun disk, saturated).
     #   bottom row, white base, metallic 0, roughness 1: quad C has the 1 x 1 normal texture (94, 128, 255), quad D
     #     the 2 x 1 normal texture (0, 128, 255) - (188, 128, 255) sampled midway. Linear views: the same tilted
     #     normal (x = 2 * 94 / 255 - 1); sRGB views: x = -0.78 on C, -0.50 on D.
-    mr_mid_png = png_bytes(1, 1, bytes([0, 127, 127, 255]))
-    mr_png = png_bytes(2, 1, bytes([0, 0, 0, 255, 0, 254, 254, 255]))
+    mr_mid_png = png_bytes(1, 1, bytes([0, 127, 255, 255]))
+    mr_png = png_bytes(2, 1, bytes([0, 0, 255, 255, 0, 254, 255, 255]))
     n_mid_png = png_bytes(1, 1, bytes([94, 128, 255, 255]))
     n_png = png_bytes(2, 1, bytes([0, 128, 255, 255, 188, 128, 255, 255]))
     mn_blob = sv_blob + f32([(1.0, 0.0, 0.0, 1.0)] * 16)  # TANGENT at byte 560
@@ -639,7 +642,7 @@ def fixtures() -> dict[str, bytes]:
         mn_acc.append({"bufferView": 4, "byteOffset": 64 * q, "componentType": 5126, "count": 4, "type": "VEC4"})
         attrs = {"POSITION": 5 * q, "NORMAL": 5 * q + 1, "TEXCOORD_0": 5 * q + 2, "TANGENT": 5 * q + 4}
         mn_meshes.append({"primitives": [{"attributes": attrs, "indices": 5 * q + 3, "material": q}]})
-    coloured = [0.3, 0.15, 0.03, 1.0]
+    coloured = [0.9, 0.5, 0.1, 1.0]
     mn_doc = {
         "asset": {"version": "2.0", "generator": "scripts/make_f03_assets.py"},
         "scene": 0, "scenes": [{"nodes": [0, 1, 2, 3]}], "nodes": [{"mesh": q} for q in range(4)],
@@ -692,6 +695,17 @@ def fixtures() -> dict[str, bytes]:
         "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
                        "min": [0.0, 0.0, 0.0], "max": [0.0, 0.0, 0.0]},
                       {"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"}]})
+    # limits/accessor_minmax.gltf (plan F4 Task 1 carry-over 7): the triangle (data box (0, 0, 0) - (1, 1, 0)) whose
+    # POSITION accessor declares a larger JSON box min (-2, -3, -1), max (4, 5, 1). Sample-Renderer's
+    # getExtentsFromAccessor reads the JSON min / max, so the fit bounds (SceneInfo extents) come from the JSON box, not
+    # from the decoded data. The glTF-Validator reports the mismatch (ACCESSOR_MIN_MISMATCH / ACCESSOR_MAX_MISMATCH);
+    # the loader loads it (it does not re-check JSON min / max against the data), as for any file outside f03/bad.
+    tri0, layout0 = triangle_buffer(normals=False, uvs=False)
+    mm_layout = json.loads(json.dumps(layout0))
+    mm_layout["accessors"][mm_layout["attributes"]["POSITION"]]["min"] = [-2.0, -3.0, -1.0]
+    mm_layout["accessors"][mm_layout["attributes"]["POSITION"]]["max"] = [4.0, 5.0, 1.0]
+    files["limits/accessor_minmax.gltf"] = dumps(
+        gltf_doc(mm_layout, data_uri("application/octet-stream", tri0), len(tri0)))
     # --- lights/ (plan F3 Task 7): one punctual light, a box casting its shadow onto a wall ---------------------------
     # Wall: x, y in [-2, 2] at z = 0, facing +Z (towards the fit camera at (0, 0, 6.83)); box: x, y in [-0.3, 0.3],
     # z in [0.5, 1.1]. Both white-ish dielectrics (roughness 1). The light comes from -x / +z so the box's shadow falls

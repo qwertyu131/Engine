@@ -19,7 +19,8 @@
 //   r.ReferenceMode.Punctual bool  0     reference mode draws KHR_lights_punctual only when 1 (the settings.json
 //                                        usePunctual of the references it is compared with)
 //   r.Lighting.Punctual   bool    1     normal mode: draw the scene's punctual lights
-//   r.Lighting.MaxLights  int     64    lights per object (forward light loop); T0 caps it at 8, T1 / T2 at 64
+//   r.Lighting.MaxLights  int     64    lights per object (forward light loop); T0 caps it at 8, T1 / T2 at 64; on a
+//                                       T0 device Renderer::create sets 8 at CVarSource::PlatformIni (plan F4 Task 1)
 //   r.Lighting.Specular   bool    1     punctual specular lobe (0: diffuse only)
 //   r.Shadow.Enable       bool    1     normal-mode shadows (reference mode never draws shadows: Sample-Viewer has none)
 //   r.Shadow.CascadeCount int     3     directional light cascades, 1..4

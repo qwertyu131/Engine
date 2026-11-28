@@ -77,7 +77,12 @@ class CoreSubsetTest(unittest.TestCase):
                 self.assertTrue(c["expectedFail"].strip(), c["name"])
                 xfail_entries.add(c["name"].rsplit(".", 1)[0])
         self.assertLessEqual(len(xfail_entries), entries // 10, f"{len(xfail_entries)} of {entries} entries")
-        self.assertTrue(rg.expected_fail_within_cap(list(self.cases.values()))[2])
+        # plan F4 Task 1: the cap is per case set; every subset case is in "core-subset"
+        caps = {name: ok for name, _, _, ok in rg.expected_fail_caps(list(self.cases.values()))}
+        self.assertTrue(caps.get("core-subset"))
+        for c in self.cases.values():
+            if c["name"].count(".") == 2 and not c["name"].startswith("lights."):
+                self.assertEqual(c.get("set"), "core-subset", c["name"])
 
     def test_case_names_are_valid_for_non_ascii_and_spaced_models(self):
         self.assertEqual(gen.case_name("Box With Spaces"), "Box_With_Spaces")

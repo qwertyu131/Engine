@@ -16,8 +16,9 @@ listed under "otherExtensions" (they belong to later phases), with the extension
 Cases (--cases): per subset entry one case per backend (vulkan, d3d11), names <case>.<variant>.<backend> with <case> the
 model name with every character outside [A-Za-z0-9_.-] replaced by '_'. The reference is the model's
 tests/golden/ref/sample-viewer/<model>.png (refgen renders glTF-Binary when it exists, else glTF). Per-case thresholds,
-reasons and expectedFail entries are kept from the existing cases.json (THRESHOLDS below seeds new cases). The plan
-F3 Task 5 cases (<asset>.<backend>, without a variant part) are kept as they are.
+reasons and expectedFail entries are kept from the existing cases.json (THRESHOLDS below seeds new cases). Every subset
+case carries "set": "core-subset" (plan F4 Task 1: run_golden caps expectedFail per set). The plan F3 Task 5 cases
+(<asset>.<backend>, without a variant part) are kept as they are (no set).
 
 Stdlib only. Output is UTF-8 (model names are not all ASCII).
 """
@@ -49,6 +50,7 @@ EXCLUDED: dict[str, str] = {
                      "tools/refgen refuses it (tests/golden/ref/sample-viewer/settings.json models[TwoSidedPlane]: "
                      "status FAIL, 'model not visible: 0.000% of pixels differ from the environment-only frame')",
 }
+CASE_SET = "core-subset"  # plan F4 Task 1: run_golden's expectedFail cap is per set (172 cases -> 17)
 DEFAULT_THRESHOLD = 0.05
 DEFAULT_REASON = "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
 CASE_CHARS = re.compile(r"[^A-Za-z0-9_.-]")
@@ -145,7 +147,7 @@ def subset_cases(subset: dict, previous: dict[str, dict]) -> list[dict]:
                 name = f"{m['case']}.{variant}.{b}"
                 c = {"name": name, "backend": b, "scene": file, "width": 512, "height": 512,
                      "cvars": ["r.ReferenceMode=1"], "pngChannels": 3, "ref": ref,
-                     "thresholdFlip": DEFAULT_THRESHOLD, "thresholdReason": DEFAULT_REASON}
+                     "thresholdFlip": DEFAULT_THRESHOLD, "thresholdReason": DEFAULT_REASON, "set": CASE_SET}
                 old = previous.get(name)
                 if old:
                     for k in ("thresholdFlip", "thresholdReason", "expectedFail"):

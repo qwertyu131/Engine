@@ -157,7 +157,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/AlphaBlendModeTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "AlphaBlendModeTest.glTF.d3d11",
@@ -171,7 +172,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/AlphaBlendModeTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "AnimatedCube.glTF.vulkan",
@@ -185,7 +187,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/AnimatedCube.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "AnimatedCube.glTF.d3d11",
@@ -199,7 +202,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/AnimatedCube.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "AnimatedMorphCube.glTF.vulkan",
@@ -213,7 +217,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/AnimatedMorphCube.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "AnimatedMorphCube.glTF.d3d11",
@@ -227,7 +232,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/AnimatedMorphCube.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "AnimatedMorphCube.glTF-Quantized.vulkan",
@@ -241,7 +247,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/AnimatedMorphCube.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "AnimatedMorphCube.glTF-Quantized.d3d11",
@@ -255,7 +262,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/AnimatedMorphCube.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "AnimatedTriangle.glTF.vulkan",
@@ -269,7 +277,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/AnimatedTriangle.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "AnimatedTriangle.glTF.d3d11",
@@ -283,7 +292,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/AnimatedTriangle.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "AntiqueCamera.glTF.vulkan",
@@ -297,7 +307,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/AntiqueCamera.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "AntiqueCamera.glTF.d3d11",
@@ -311,7 +322,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/AntiqueCamera.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Avocado.glTF.vulkan",
@@ -325,7 +337,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Avocado.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Avocado.glTF.d3d11",
@@ -339,7 +352,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Avocado.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Avocado.glTF-Draco.vulkan",
@@ -353,7 +367,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Avocado.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Avocado.glTF-Draco.d3d11",
@@ -367,7 +382,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Avocado.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BarramundiFish.glTF.vulkan",
@@ -381,7 +397,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BarramundiFish.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BarramundiFish.glTF.d3d11",
@@ -395,7 +412,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BarramundiFish.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BarramundiFish.glTF-Draco.vulkan",
@@ -409,7 +427,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BarramundiFish.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BarramundiFish.glTF-Draco.d3d11",
@@ -423,7 +442,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BarramundiFish.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoomBox.glTF.vulkan",
@@ -437,7 +457,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoomBox.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoomBox.glTF.d3d11",
@@ -451,7 +472,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoomBox.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoomBox.glTF-Draco.vulkan",
@@ -465,7 +487,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoomBox.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoomBox.glTF-Draco.d3d11",
@@ -479,7 +502,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoomBox.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoomBoxWithAxes.glTF.vulkan",
@@ -493,7 +517,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoomBoxWithAxes.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoomBoxWithAxes.glTF.d3d11",
@@ -507,7 +532,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoomBoxWithAxes.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Box.glTF.vulkan",
@@ -521,7 +547,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Box.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Box.glTF.d3d11",
@@ -535,7 +562,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Box.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Box.glTF-Draco.vulkan",
@@ -549,7 +577,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Box.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Box.glTF-Draco.d3d11",
@@ -563,7 +592,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Box.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Box_With_Spaces.glTF.vulkan",
@@ -577,7 +607,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Box With Spaces.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Box_With_Spaces.glTF.d3d11",
@@ -591,7 +622,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Box With Spaces.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoxAnimated.glTF.vulkan",
@@ -605,7 +637,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoxAnimated.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoxAnimated.glTF.d3d11",
@@ -619,7 +652,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoxAnimated.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoxInterleaved.glTF.vulkan",
@@ -633,7 +667,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoxInterleaved.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoxInterleaved.glTF.d3d11",
@@ -647,7 +682,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoxInterleaved.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoxTextured.glTF.vulkan",
@@ -661,7 +697,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoxTextured.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoxTextured.glTF.d3d11",
@@ -675,7 +712,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoxTextured.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoxTexturedNonPowerOfTwo.glTF.vulkan",
@@ -689,7 +727,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoxTexturedNonPowerOfTwo.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoxTexturedNonPowerOfTwo.glTF.d3d11",
@@ -703,7 +742,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoxTexturedNonPowerOfTwo.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoxVertexColors.glTF.vulkan",
@@ -717,7 +757,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoxVertexColors.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BoxVertexColors.glTF.d3d11",
@@ -731,7 +772,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BoxVertexColors.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BrainStem.glTF.vulkan",
@@ -745,7 +787,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BrainStem.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BrainStem.glTF.d3d11",
@@ -759,7 +802,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BrainStem.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BrainStem.glTF-Draco.vulkan",
@@ -773,7 +817,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BrainStem.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BrainStem.glTF-Draco.d3d11",
@@ -787,7 +832,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/BrainStem.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "BrainStem.glTF-Meshopt-EXT.vulkan",
@@ -802,6 +848,7 @@
       "ref": "../ref/sample-viewer/BrainStem.png",
       "thresholdFlip": 0.05,
       "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset",
       "expectedFail": "file-specific fit camera: this variant is a different mesh partition (49 POSITION accessors vs 59 in the plain glTF, all FLOAT, no node scales), and getExtentsFromAccessor over its JSON min / max (which the renderer ports) gives a larger box, (-1.62, -0.47, -1.36) .. (1.26, 2.27, 1.30) vs the plain file's (-1.26, -0.11, -0.99) .. (1.21, 2.27, 0.91) (computed from the JSON); the reference frames the plain file, so the model is drawn smaller and lower. Framing-only rests on that arithmetic and a visual side-by-side, not on a same-camera render. Mean FLIP 0.129 (plan F3 Task 6 run); the plain BrainStem cases pass."
     },
     {
@@ -817,6 +864,7 @@
       "ref": "../ref/sample-viewer/BrainStem.png",
       "thresholdFlip": 0.05,
       "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset",
       "expectedFail": "file-specific fit camera: this variant is a different mesh partition (49 POSITION accessors vs 59 in the plain glTF, all FLOAT, no node scales), and getExtentsFromAccessor over its JSON min / max (which the renderer ports) gives a larger box, (-1.62, -0.47, -1.36) .. (1.26, 2.27, 1.30) vs the plain file's (-1.26, -0.11, -0.99) .. (1.21, 2.27, 0.91) (computed from the JSON); the reference frames the plain file, so the model is drawn smaller and lower. Framing-only rests on that arithmetic and a visual side-by-side, not on a same-camera render. Mean FLIP 0.129 (plan F3 Task 6 run); the plain BrainStem cases pass."
     },
     {
@@ -831,7 +879,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Cameras.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Cameras.glTF.d3d11",
@@ -845,7 +894,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Cameras.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CesiumMan.glTF.vulkan",
@@ -859,7 +909,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CesiumMan.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CesiumMan.glTF.d3d11",
@@ -873,7 +924,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CesiumMan.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CesiumMan.glTF-Draco.vulkan",
@@ -887,7 +939,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CesiumMan.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CesiumMan.glTF-Draco.d3d11",
@@ -901,7 +954,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CesiumMan.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CesiumMilkTruck.glTF.vulkan",
@@ -915,7 +969,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CesiumMilkTruck.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CesiumMilkTruck.glTF.d3d11",
@@ -929,7 +984,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CesiumMilkTruck.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CesiumMilkTruck.glTF-Draco.vulkan",
@@ -943,7 +999,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CesiumMilkTruck.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CesiumMilkTruck.glTF-Draco.d3d11",
@@ -957,7 +1014,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CesiumMilkTruck.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CompareAlphaCoverage.glTF.vulkan",
@@ -971,7 +1029,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CompareAlphaCoverage.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CompareAlphaCoverage.glTF.d3d11",
@@ -985,7 +1044,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CompareAlphaCoverage.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CompareAmbientOcclusion.glTF.vulkan",
@@ -999,7 +1059,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CompareAmbientOcclusion.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CompareAmbientOcclusion.glTF.d3d11",
@@ -1013,7 +1074,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CompareAmbientOcclusion.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CompareMetallic.glTF.vulkan",
@@ -1027,7 +1089,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CompareMetallic.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CompareMetallic.glTF.d3d11",
@@ -1041,7 +1104,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CompareMetallic.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CompareNormal.glTF.vulkan",
@@ -1055,7 +1119,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CompareNormal.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CompareNormal.glTF.d3d11",
@@ -1069,7 +1134,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CompareNormal.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CompareRoughness.glTF.vulkan",
@@ -1083,7 +1149,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CompareRoughness.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "CompareRoughness.glTF.d3d11",
@@ -1097,7 +1164,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/CompareRoughness.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Corset.glTF.vulkan",
@@ -1111,7 +1179,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Corset.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Corset.glTF.d3d11",
@@ -1125,7 +1194,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Corset.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Corset.glTF-Draco.vulkan",
@@ -1139,7 +1209,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Corset.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Corset.glTF-Draco.d3d11",
@@ -1153,7 +1224,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Corset.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Cube.glTF.vulkan",
@@ -1167,7 +1239,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Cube.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Cube.glTF.d3d11",
@@ -1181,7 +1254,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Cube.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "DamagedHelmet.glTF.vulkan",
@@ -1195,7 +1269,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/DamagedHelmet.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "DamagedHelmet.glTF.d3d11",
@@ -1209,7 +1284,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/DamagedHelmet.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "DirectionalLight.glTF.vulkan",
@@ -1223,7 +1299,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/DirectionalLight.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "DirectionalLight.glTF.d3d11",
@@ -1237,7 +1314,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/DirectionalLight.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Duck.glTF.vulkan",
@@ -1251,7 +1329,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Duck.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Duck.glTF.d3d11",
@@ -1265,7 +1344,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Duck.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Duck.glTF-Draco.vulkan",
@@ -1279,7 +1359,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Duck.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Duck.glTF-Draco.d3d11",
@@ -1293,7 +1374,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Duck.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "EnvironmentTest.glTF.vulkan",
@@ -1307,7 +1389,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/EnvironmentTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "EnvironmentTest.glTF.d3d11",
@@ -1321,7 +1404,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/EnvironmentTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Fox.glTF.vulkan",
@@ -1335,7 +1419,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Fox.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Fox.glTF.d3d11",
@@ -1349,7 +1434,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Fox.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "InterpolationTest.glTF.vulkan",
@@ -1363,7 +1449,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/InterpolationTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "InterpolationTest.glTF.d3d11",
@@ -1377,7 +1464,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/InterpolationTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Lantern.glTF.vulkan",
@@ -1391,7 +1479,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Lantern.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Lantern.glTF.d3d11",
@@ -1405,7 +1494,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Lantern.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Lantern.glTF-Draco.vulkan",
@@ -1419,7 +1509,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Lantern.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Lantern.glTF-Draco.d3d11",
@@ -1433,7 +1524,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Lantern.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MeshPrimitiveModes.glTF.vulkan",
@@ -1447,7 +1539,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MeshPrimitiveModes.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MeshPrimitiveModes.glTF.d3d11",
@@ -1461,7 +1554,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MeshPrimitiveModes.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MetalRoughSpheres.glTF.vulkan",
@@ -1475,7 +1569,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MetalRoughSpheres.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MetalRoughSpheres.glTF.d3d11",
@@ -1489,7 +1584,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MetalRoughSpheres.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MetalRoughSpheresNoTextures.glTF.vulkan",
@@ -1503,7 +1599,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MetalRoughSpheresNoTextures.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MetalRoughSpheresNoTextures.glTF.d3d11",
@@ -1517,7 +1614,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MetalRoughSpheresNoTextures.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MorphPrimitivesTest.glTF.vulkan",
@@ -1531,7 +1629,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MorphPrimitivesTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MorphPrimitivesTest.glTF.d3d11",
@@ -1545,7 +1644,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MorphPrimitivesTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MorphPrimitivesTest.glTF-Draco.vulkan",
@@ -1559,7 +1659,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MorphPrimitivesTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MorphPrimitivesTest.glTF-Draco.d3d11",
@@ -1573,7 +1674,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MorphPrimitivesTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MorphStressTest.glTF.vulkan",
@@ -1587,7 +1689,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MorphStressTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MorphStressTest.glTF.d3d11",
@@ -1601,7 +1704,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MorphStressTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MultiUVTest.glTF.vulkan",
@@ -1615,7 +1719,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MultiUVTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MultiUVTest.glTF.d3d11",
@@ -1629,7 +1734,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MultiUVTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MultipleScenes.glTF.vulkan",
@@ -1643,7 +1749,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MultipleScenes.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "MultipleScenes.glTF.d3d11",
@@ -1657,7 +1764,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/MultipleScenes.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "NegativeScaleTest.glTF.vulkan",
@@ -1671,7 +1779,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/NegativeScaleTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "NegativeScaleTest.glTF.d3d11",
@@ -1685,7 +1794,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/NegativeScaleTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "NodePerformanceTest.glTF.vulkan",
@@ -1699,7 +1809,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/NodePerformanceTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "NodePerformanceTest.glTF.d3d11",
@@ -1713,7 +1824,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/NodePerformanceTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "NormalTangentMirrorTest.glTF.vulkan",
@@ -1727,7 +1839,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/NormalTangentMirrorTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "NormalTangentMirrorTest.glTF.d3d11",
@@ -1741,7 +1854,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/NormalTangentMirrorTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "NormalTangentTest.glTF.vulkan",
@@ -1755,7 +1869,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/NormalTangentTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "NormalTangentTest.glTF.d3d11",
@@ -1769,7 +1884,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/NormalTangentTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "OrientationTest.glTF.vulkan",
@@ -1783,7 +1899,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/OrientationTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "OrientationTest.glTF.d3d11",
@@ -1797,7 +1914,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/OrientationTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "PrimitiveModeNormalsTest.glTF.vulkan",
@@ -1811,7 +1929,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/PrimitiveModeNormalsTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "PrimitiveModeNormalsTest.glTF.d3d11",
@@ -1825,7 +1944,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/PrimitiveModeNormalsTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "RecursiveSkeletons.glTF.vulkan",
@@ -1839,7 +1959,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/RecursiveSkeletons.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "RecursiveSkeletons.glTF.d3d11",
@@ -1853,7 +1974,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/RecursiveSkeletons.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "RiggedFigure.glTF.vulkan",
@@ -1867,7 +1989,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/RiggedFigure.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "RiggedFigure.glTF.d3d11",
@@ -1881,7 +2004,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/RiggedFigure.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "RiggedFigure.glTF-Draco.vulkan",
@@ -1895,7 +2019,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/RiggedFigure.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "RiggedFigure.glTF-Draco.d3d11",
@@ -1909,7 +2034,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/RiggedFigure.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "RiggedSimple.glTF.vulkan",
@@ -1923,7 +2049,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/RiggedSimple.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "RiggedSimple.glTF.d3d11",
@@ -1937,7 +2064,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/RiggedSimple.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "RiggedSimple.glTF-Draco.vulkan",
@@ -1951,7 +2079,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/RiggedSimple.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "RiggedSimple.glTF-Draco.d3d11",
@@ -1965,7 +2094,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/RiggedSimple.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "SciFiHelmet.glTF.vulkan",
@@ -1979,7 +2109,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/SciFiHelmet.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "SciFiHelmet.glTF.d3d11",
@@ -1993,7 +2124,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/SciFiHelmet.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "SimpleMaterial.glTF.vulkan",
@@ -2007,7 +2139,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/SimpleMaterial.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "SimpleMaterial.glTF.d3d11",
@@ -2021,7 +2154,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/SimpleMaterial.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "SimpleMeshes.glTF.vulkan",
@@ -2035,7 +2169,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/SimpleMeshes.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "SimpleMeshes.glTF.d3d11",
@@ -2049,7 +2184,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/SimpleMeshes.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "SimpleMorph.glTF.vulkan",
@@ -2063,7 +2199,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/SimpleMorph.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "SimpleMorph.glTF.d3d11",
@@ -2077,7 +2214,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/SimpleMorph.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "SimpleSkin.glTF.vulkan",
@@ -2091,7 +2229,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/SimpleSkin.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "SimpleSkin.glTF.d3d11",
@@ -2105,7 +2244,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/SimpleSkin.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "SimpleSparseAccessor.glTF.vulkan",
@@ -2119,7 +2259,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/SimpleSparseAccessor.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "SimpleSparseAccessor.glTF.d3d11",
@@ -2133,7 +2274,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/SimpleSparseAccessor.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "SimpleTexture.glTF.vulkan",
@@ -2147,7 +2289,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/SimpleTexture.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "SimpleTexture.glTF.d3d11",
@@ -2161,7 +2304,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/SimpleTexture.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Sponza.glTF.vulkan",
@@ -2175,7 +2319,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Sponza.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Sponza.glTF.d3d11",
@@ -2189,7 +2334,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Sponza.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Suzanne.glTF.vulkan",
@@ -2203,7 +2349,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Suzanne.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Suzanne.glTF.d3d11",
@@ -2217,7 +2364,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Suzanne.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "TextureCoordinateTest.glTF.vulkan",
@@ -2231,7 +2379,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/TextureCoordinateTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "TextureCoordinateTest.glTF.d3d11",
@@ -2245,7 +2394,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/TextureCoordinateTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "TextureEncodingTest.glTF.vulkan",
@@ -2259,7 +2409,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/TextureEncodingTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "TextureEncodingTest.glTF.d3d11",
@@ -2273,7 +2424,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/TextureEncodingTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "TextureLinearInterpolationTest.glTF.vulkan",
@@ -2287,7 +2439,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/TextureLinearInterpolationTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "TextureLinearInterpolationTest.glTF.d3d11",
@@ -2301,7 +2454,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/TextureLinearInterpolationTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "TextureSettingsTest.glTF.vulkan",
@@ -2315,7 +2469,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/TextureSettingsTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "TextureSettingsTest.glTF.d3d11",
@@ -2329,7 +2484,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/TextureSettingsTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Triangle.glTF.vulkan",
@@ -2343,7 +2499,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Triangle.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Triangle.glTF.d3d11",
@@ -2357,7 +2514,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Triangle.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "TriangleWithoutIndices.glTF.vulkan",
@@ -2371,7 +2529,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/TriangleWithoutIndices.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "TriangleWithoutIndices.glTF.d3d11",
@@ -2385,7 +2544,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/TriangleWithoutIndices.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Unicode__Test.glTF.vulkan",
@@ -2399,7 +2559,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Unicode❤♻Test.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "Unicode__Test.glTF.d3d11",
@@ -2413,7 +2574,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/Unicode❤♻Test.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "VertexColorTest.glTF.vulkan",
@@ -2427,7 +2589,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/VertexColorTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "VertexColorTest.glTF.d3d11",
@@ -2441,7 +2604,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/VertexColorTest.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "VirtualCity.glTF.vulkan",
@@ -2456,6 +2620,7 @@
       "ref": "../ref/sample-viewer/VirtualCity.png",
       "thresholdFlip": 0.05,
       "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset",
       "expectedFail": "Sample-Viewer limit (reference only): image 0 (001.jpg) is both baseColorTexture (sRGB) and occlusionTexture (linear) of the same materials; webgl.js setTexture uploads a glTF texture once, with the format of its first binding (gltfTex.initialized), and material.js initGl binds occlusion before baseColor, so the reference samples the base colour without the sRGB decode (washed-out yellow dome). The renderer decodes per slot (glTF 2.0, Review Focus 3): mean FLIP 0.115 vulkan / d3d11 (plan F3 Task 6 run). Not lowered into a threshold: above 0.10."
     },
     {
@@ -2471,6 +2636,7 @@
       "ref": "../ref/sample-viewer/VirtualCity.png",
       "thresholdFlip": 0.05,
       "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset",
       "expectedFail": "Sample-Viewer limit (reference only): image 0 (001.jpg) is both baseColorTexture (sRGB) and occlusionTexture (linear) of the same materials; webgl.js setTexture uploads a glTF texture once, with the format of its first binding (gltfTex.initialized), and material.js initGl binds occlusion before baseColor, so the reference samples the base colour without the sRGB decode (washed-out yellow dome). The renderer decodes per slot (glTF 2.0, Review Focus 3): mean FLIP 0.115 vulkan / d3d11 (plan F3 Task 6 run). Not lowered into a threshold: above 0.10."
     },
     {
@@ -2486,6 +2652,7 @@
       "ref": "../ref/sample-viewer/VirtualCity.png",
       "thresholdFlip": 0.05,
       "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset",
       "expectedFail": "Sample-Viewer limit (reference only): image 0 (001.jpg) is both baseColorTexture (sRGB) and occlusionTexture (linear) of the same materials; webgl.js setTexture uploads a glTF texture once, with the format of its first binding (gltfTex.initialized), and material.js initGl binds occlusion before baseColor, so the reference samples the base colour without the sRGB decode (washed-out yellow dome). The renderer decodes per slot (glTF 2.0, Review Focus 3): mean FLIP 0.115 vulkan / d3d11 (plan F3 Task 6 run). Not lowered into a threshold: above 0.10."
     },
     {
@@ -2501,6 +2668,7 @@
       "ref": "../ref/sample-viewer/VirtualCity.png",
       "thresholdFlip": 0.05,
       "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset",
       "expectedFail": "Sample-Viewer limit (reference only): image 0 (001.jpg) is both baseColorTexture (sRGB) and occlusionTexture (linear) of the same materials; webgl.js setTexture uploads a glTF texture once, with the format of its first binding (gltfTex.initialized), and material.js initGl binds occlusion before baseColor, so the reference samples the base colour without the sRGB decode (washed-out yellow dome). The renderer decodes per slot (glTF 2.0, Review Focus 3): mean FLIP 0.115 vulkan / d3d11 (plan F3 Task 6 run). Not lowered into a threshold: above 0.10."
     },
     {
@@ -2515,7 +2683,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/WaterBottle.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "WaterBottle.glTF.d3d11",
@@ -2529,7 +2698,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/WaterBottle.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "WaterBottle.glTF-Draco.vulkan",
@@ -2543,7 +2713,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/WaterBottle.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     },
     {
       "name": "WaterBottle.glTF-Draco.d3d11",
@@ -2557,7 +2728,8 @@
       "pngChannels": 3,
       "ref": "../ref/sample-viewer/WaterBottle.png",
       "thresholdFlip": 0.05,
-      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)"
+      "thresholdReason": "plan F3 Task 6 default gate (mean FLIP <= 0.05)",
+      "set": "core-subset"
     }
   ]
 }

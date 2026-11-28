@@ -276,33 +276,239 @@ class ExpectedFailTest(unittest.TestCase):
 
     def test_expected_fail_needs_a_reason(self):
         with self.assertRaisesRegex(rg.DriverError, "expectedFail"):
-            rg.load_manifest(write_cases(self.tmp, [render_case(expectedFail="")]))
+            rg.load_manifest(write_cases(self.tmp, [render_case(expectedFail="", set="s")]))
         with self.assertRaisesRegex(rg.DriverError, "expectedFail"):
-            rg.load_manifest(write_cases(self.tmp, [render_case(expectedFail=True)]))
-        rg.load_manifest(write_cases(self.tmp, [render_case(expectedFail="KHR_x not drawn")]))
+            rg.load_manifest(write_cases(self.tmp, [render_case(expectedFail=True, set="s")]))
+        rg.load_manifest(write_cases(self.tmp, [render_case(expectedFail="KHR_x not drawn", set="s")]))
 
-    def test_failing_expected_fail_case_is_xfail_and_not_counted(self):
+    def test_expected_fail_needs_a_set(self):
+        # plan F4 Task 1: the cap is per case set, so a mark outside a set is a manifest error
+        with self.assertRaisesRegex(rg.DriverError, "'expectedFail' needs a 'set'"):
+            rg.load_manifest(write_cases(self.tmp, [render_case(expectedFail="KHR_x not drawn")]))
+        for bad in ("", 3, "a b"):
+            with self.assertRaisesRegex(rg.DriverError, "'set'"):
+                rg.load_manifest(write_cases(self.tmp, [render_case(set=bad)]))
+
+    def test_failing_expected_fail_case_is_xfail_and_a_passing_one_is_xpass(self):
         results = {"cases": [{"name": "a", "status": "FAIL", "reason": "flip-above-threshold"},
                              {"name": "b", "status": "FAIL", "reason": "flip-above-threshold"},
                              {"name": "c", "status": "PASS"}]}
-        cases = [render_case("a", expectedFail="known: x"), render_case("b"), render_case("c", expectedFail="y")]
+        cases = [render_case("a", expectedFail="known: x", set="s"), render_case("b"),
+                 render_case("c", expectedFail="y", set="s")]
         failed = rg.apply_expected_fail(results, cases)
         st = {c["name"]: c for c in results["cases"]}
         self.assertEqual(st["a"]["status"], "XFAIL")
         self.assertIn("known: x", st["a"]["detail"])
         self.assertEqual(st["b"]["status"], "FAIL")
-        self.assertEqual(st["c"]["status"], "PASS")
-        self.assertIn("expectedFail", st["c"]["detail"])  # an expected-fail case that passes is flagged
-        self.assertEqual(failed, 1)
+        # plan F4 Task 1 carry-over 2: a passing expectedFail case is XPASS and fails the run
+        self.assertEqual(st["c"]["status"], "XPASS")
+        self.assertIn("passes although marked expectedFail: remove the mark", st["c"]["detail"])
+        self.assertEqual(failed, 2)
 
-    def test_expected_fail_cap_is_10_percent_of_render_cases(self):
-        cases = [render_case(f"c{i}") for i in range(20)]
+    def test_headless_failure_is_never_masked(self):
+        # plan F4 Task 1 carry-over 1: a non-zero headless exit / missing PNG stays FAIL, also for expectedFail
+        results = {"cases": [{"name": "a", "status": "FAIL", "reason": "missing-test"},
+                             {"name": "b", "status": "PASS"},
+                             {"name": "a_vs_b", "status": "FAIL", "reason": "missing-test"}]}
+        cases = [render_case("a", expectedFail="known", set="s"), render_case("b"),
+                 {"name": "a_vs_b", "test": "a", "compareWith": "b", "thresholdFlip": 0.01, "thresholdReason": "x",
+                  "expectedFail": "known", "set": "s"}]
+        rg.apply_headless_status(results, cases, {"a": "headless exited 4", "b": None})
+        failed = rg.apply_expected_fail(results, cases)
+        st = {c["name"]: c for c in results["cases"]}
+        self.assertEqual((st["a"]["status"], st["a"]["reason"]), ("FAIL", "headless-failed"))
+        self.assertIn("headless exited 4", st["a"]["detail"])
+        self.assertEqual(st["a_vs_b"]["status"], "FAIL")
+        self.assertIn("a: headless exited 4", st["a_vs_b"]["detail"])
+        self.assertEqual(st["b"]["status"], "PASS")
+        self.assertEqual(failed, 2)
+
+    def test_expected_fail_cap_is_10_percent_of_the_render_cases_of_each_set(self):
+        cases = [render_case(f"c{i}", set="big") for i in range(20)] + [render_case(f"n{i}") for i in range(20)]
         for c in cases[:2]:
             c["expectedFail"] = "r"
-        self.assertTrue(rg.expected_fail_within_cap(cases)[2])
+        self.assertEqual(rg.expected_fail_caps(cases), [("big", 2, 2, True)])
         cases[2]["expectedFail"] = "r"
-        count, cap, ok = rg.expected_fail_within_cap(cases)
-        self.assertEqual((count, cap, ok), (3, 2, False))
+        self.assertEqual(rg.expected_fail_caps(cases), [("big", 3, 2, False)])
+        # the 20 cases without a set do not raise the cap of "big"; a second set has its own cap
+        cases += [render_case(f"o{i}", set="other", expectedFail="r") for i in range(1)]
+        self.assertEqual(rg.expected_fail_caps(cases), [("big", 3, 2, False), ("other", 1, 0, False)])
+
+    def test_core_subset_cap_is_17(self):
+        # plan F4 Task 1 carry-over 3: 172 core-subset cases -> cap 17; 18 marks fail
+        cases = [render_case(f"c{i}", set="core-subset") for i in range(172)] + \
+                [render_case(f"t{i}") for i in range(20)]
+        for c in cases[:17]:
+            c["expectedFail"] = "r"
+        self.assertEqual(rg.expected_fail_caps(cases), [("core-subset", 17, 17, True)])
+        cases[17]["expectedFail"] = "r"
+        self.assertEqual(rg.expected_fail_caps(cases), [("core-subset", 18, 17, False)])
+
+
+class FakeRun:
+    """Stands in for subprocess.run inside run_golden.run (plan F4 Task 1): headless writes a 4 x 4 PNG and exits with
+    `exits[case]` (default 0; `nopng` cases write nothing), golden writes results.json with `statuses[case]`
+    (default PASS), the report writes report.html."""
+
+    def __init__(self, exits: dict[str, int], statuses: dict[str, str], nopng: set[str] = frozenset()):
+        self.exits, self.statuses, self.nopng = exits, statuses, nopng
+        self.headless_calls: list[list[str]] = []
+
+    def __call__(self, cmd, **kw):
+        import types
+        if cmd[0] == "headless":
+            self.headless_calls.append(cmd)
+            out = Path(cmd[cmd.index("--out") + 1])
+            name = out.stem
+            if name not in self.nopng:
+                out.write_bytes(png_rgba(4, 4, bytes(64)))
+            return types.SimpleNamespace(returncode=self.exits.get(name, 0), stdout="", stderr="")
+        if cmd[0] == "golden":
+            man = json.loads(Path(cmd[cmd.index("--manifest") + 1]).read_text(encoding="utf-8"))
+            res = {"phase": man["phase"], "cases": []}
+            for c in man["cases"]:
+                st = self.statuses.get(c["name"], "PASS")
+                res["cases"].append({"name": c["name"], "status": st, "reason": "ok" if st == "PASS" else
+                                     "flip-above-threshold", "detail": ""})
+            Path(cmd[cmd.index("--out") + 1], "results.json").write_text(json.dumps(res), encoding="utf-8")
+            return types.SimpleNamespace(returncode=0 if all(c["status"] == "PASS" for c in res["cases"]) else 1,
+                                         stdout="", stderr="")
+        out = Path(cmd[cmd.index("--out") + 1])
+        out.write_text("<html></html>", encoding="utf-8")
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+
+class RunTest(unittest.TestCase):
+    """run_golden.run end to end with a fake headless / golden (plan F4 Task 1 carry-overs 1-3)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="eng-rg-"))
+        self.golden_dir = self.tmp / "golden"
+        (self.golden_dir / "fx").mkdir(parents=True)
+        self._orig = (rg.find_exe, rg.subprocess.run, rg.manifest_path)
+        rg.find_exe = lambda build_dir, subdir, name, config: Path(name)
+        rg.manifest_path = lambda golden_dir, phase: self.golden_dir / "fx" / "cases.json"
+
+    def tearDown(self):
+        rg.find_exe, rg.subprocess.run, rg.manifest_path = self._orig
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_cases(self, cases: list[dict], fake: FakeRun) -> tuple[int, dict]:
+        (self.golden_dir / "fx" / "cases.json").write_text(json.dumps({"phase": "fx", "cases": cases}),
+                                                           encoding="utf-8")
+        rg.subprocess.run = fake
+        out = self.tmp / "out"
+        import argparse
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            rc = rg.run(argparse.Namespace(build_dir=str(self.tmp), phase="fx", config="Debug", out_dir=str(out)))
+        res = json.loads((out / "results.json").read_text(encoding="utf-8"))
+        return rc, {c["name"]: c for c in res["cases"]}
+
+    def test_expected_fail_case_whose_headless_exits_4_fails_the_run(self):
+        cases = [render_case(f"c{i}", set="s") for i in range(10)]
+        cases[0]["expectedFail"] = "known"
+        rc, st = self.run_cases(cases, FakeRun({"c0": 4}, {"c0": "FAIL"}))
+        self.assertEqual(rc, 1)
+        self.assertEqual(st["c0"]["status"], "FAIL")
+        self.assertIn("headless exited 4", st["c0"]["detail"])
+
+    def test_expected_fail_case_without_png_fails_the_run(self):
+        cases = [render_case(f"c{i}", set="s") for i in range(10)]
+        cases[0]["expectedFail"] = "known"
+        rc, st = self.run_cases(cases, FakeRun({}, {"c0": "FAIL"}, nopng={"c0"}))
+        self.assertEqual(rc, 1)
+        self.assertEqual(st["c0"]["status"], "FAIL")
+        self.assertIn("headless wrote no PNG", st["c0"]["detail"])
+
+    def test_image_fail_of_an_expected_fail_case_is_xfail_and_the_run_passes(self):
+        cases = [render_case(f"c{i}", set="s") for i in range(10)]
+        cases[0]["expectedFail"] = "known"
+        rc, st = self.run_cases(cases, FakeRun({}, {"c0": "FAIL"}))
+        self.assertEqual(rc, 0)
+        self.assertEqual(st["c0"]["status"], "XFAIL")
+
+    def test_xpass_fails_the_run(self):
+        cases = [render_case(f"c{i}", set="s") for i in range(10)]
+        cases[0]["expectedFail"] = "known"
+        rc, st = self.run_cases(cases, FakeRun({}, {}))
+        self.assertEqual(rc, 1)
+        self.assertEqual(st["c0"]["status"], "XPASS")
+
+    def test_eighteen_marks_in_a_172_case_set_fail_the_run(self):
+        cases = [render_case(f"c{i}", set="core-subset") for i in range(172)]
+        for c in cases[:18]:
+            c["expectedFail"] = "known"
+        rc, _ = self.run_cases(cases, FakeRun({}, {c["name"]: "FAIL" for c in cases[:18]}))
+        self.assertEqual(rc, 1)
+        del cases[17]["expectedFail"]
+        rc, _ = self.run_cases(cases, FakeRun({}, {c["name"]: "FAIL" for c in cases[:17]}))
+        self.assertEqual(rc, 0)
+
+
+class AnimationCaseKeysTest(unittest.TestCase):
+    """plan F4 Task 1: "time", "animations", "d3d11FeatureLevel", "set" (validated; passed to headless)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="eng-rg-"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def argv(self, **kw) -> list[str]:
+        c = render_case(**kw)
+        rg.load_manifest(write_cases(self.tmp, [c]))
+        return rg.headless_command(Path("headless"), c, Path("o.png"))
+
+    def test_time(self):
+        cmd = self.argv(time=0.5)
+        self.assertEqual(cmd[cmd.index("--time") + 1], "0.5")
+        cmd = self.argv(time=2)
+        self.assertEqual(cmd[cmd.index("--time") + 1], "2")
+        self.assertNotIn("--time", self.argv())
+        for bad in ("0.5", True, None, float("nan"), float("inf")):
+            with self.assertRaisesRegex(rg.DriverError, "'time' must be a finite number"):
+                rg.load_manifest(write_cases(self.tmp, [render_case(time=bad)]))
+
+    def test_animations(self):
+        for word in ("default", "all", "none"):
+            cmd = self.argv(animations=word)
+            self.assertEqual(cmd[cmd.index("--animations") + 1], word)
+        cmd = self.argv(animations=[0, 2, 5])
+        self.assertEqual(cmd[cmd.index("--animations") + 1], "0,2,5")
+        self.assertNotIn("--animations", self.argv())
+        for bad in ("some", [], [-1], [0.5], [True], 3, None):
+            with self.assertRaisesRegex(rg.DriverError, "'animations'"):
+                rg.load_manifest(write_cases(self.tmp, [render_case(animations=bad)]))
+
+    def test_d3d11_feature_level(self):
+        for fl in ("10_0", "10_1", "11_0", "11_1"):
+            cmd = self.argv(backend="d3d11", d3d11FeatureLevel=fl)
+            self.assertEqual(cmd[cmd.index("--d3d11-feature-level") + 1], fl)
+        self.assertNotIn("--d3d11-feature-level", self.argv(backend="d3d11"))
+        for bad in ("9_3", "10", 10, None):
+            with self.assertRaisesRegex(rg.DriverError, "'d3d11FeatureLevel'"):
+                rg.load_manifest(write_cases(self.tmp, [render_case(backend="d3d11", d3d11FeatureLevel=bad)]))
+        with self.assertRaisesRegex(rg.DriverError, "'d3d11FeatureLevel' needs backend d3d11"):
+            rg.load_manifest(write_cases(self.tmp, [render_case(backend="vulkan", d3d11FeatureLevel="10_0")]))
+
+    def test_set_is_not_a_headless_argument(self):
+        cmd = self.argv(set="anim")
+        self.assertNotIn("anim", cmd)
+
+    def test_f03_core_subset_cases_carry_the_set(self):
+        # gen_core_subset.py --cases writes "set": "core-subset" on the 172 subset cases; the F3 Task 5 cases and the
+        # lights cases have no set, so the core-subset cap is 17
+        m = rg.load_manifest(REPO / "tests" / "golden" / "f03" / "cases.json")
+        sets = {}
+        for c in m["cases"]:
+            sets.setdefault(c.get("set"), []).append(c)
+        self.assertEqual(len(sets["core-subset"]), 172)
+        self.assertEqual(len(sets[None]), 20)
+        self.assertTrue(all(c["name"].count(".") == 1 or c["name"].startswith("lights.") for c in sets[None]))
+        caps = {s: (n, cap) for s, n, cap, ok in rg.expected_fail_caps(m["cases"])}
+        self.assertEqual(caps["core-subset"], (6, 17))
 
 
 class ScenePathTest(unittest.TestCase):

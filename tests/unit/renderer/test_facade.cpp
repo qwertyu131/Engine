@@ -367,7 +367,11 @@ TEST_CASE("Review Focus 3 in the renderer: baseColor is an sRGB view, occlusion 
     done(f);
 }
 
-TEST_CASE("Review Focus 3 in the renderer: metallicRoughness and normal are linear views") {
+// Plan F4 Task 1 carry-over 6: quad A's metallicRoughness texel / base colour (make_f03_assets.py) make the swap
+// visible: correct (linear) view 183,141,49; with GpuModel's srgbSlot[metallicRoughness] mutated to sRGB 173,142,55
+// (red 10 >= 3 x the tolerance 3; vulkan, d3d11 and d3d11-fl10_0 alike, 2026-11-28).
+TEST_CASE("Review Focus 3 in the renderer: metallicRoughness and normal are linear views (MR quad A linear 183,141,49 "
+          "vs sRGB-view 173,142,55)") {
     // f03/colorspace/mr_normal_views.gltf (scripts/make_f03_assets.py): top row = 1 x 1 metallicRoughness quad A vs
     // 2 x 1 metallicRoughness midpoint quad B (metallic 1, coloured base), bottom row = 1 x 1 normal quad C vs 2 x 1
     // normal midpoint quad D; each pair matches only when GpuModel's slot table gives the slot a linear (UNORM)
@@ -399,6 +403,26 @@ TEST_CASE("Review Focus 3 in the renderer: metallicRoughness and normal are line
         CHECK(std::abs(a[ch] - b[ch]) <= 3);
         CHECK(std::abs(cq[ch] - d[ch]) <= 3);
     }
+    done(f);
+}
+
+TEST_CASE("fit bounds come from the JSON POSITION min / max, not from the decoded data") {
+    // Plan F4 Task 1 carry-over 7. f03/limits/accessor_minmax.gltf (scripts/make_f03_assets.py): the triangle's data
+    // box is (0, 0, 0) - (1, 1, 0), its accessor declares min (-2, -3, -1), max (4, 5, 1) (glTF-Validator: 3 x
+    // ACCESSOR_MIN_MISMATCH + 3 x ACCESSOR_MAX_MISMATCH errors; it loads, outside f03/bad). Sample-Renderer
+    // getExtentsFromAccessor: the JSON box -> centre +- |half diagonal| = (1, 1, 0) +- sqrt(26).
+    Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f03" / "limits" / "accessor_minmax.gltf");
+    const eng::SceneInfo info = f.r->sceneInfo(f.scene);
+    REQUIRE(info.extentsValid);
+    const float r = std::sqrt(26.0f);
+    const std::array<float, 3> centre{1.0f, 1.0f, 0.0f};
+    for (int k = 0; k < 3; ++k) {
+        CAPTURE(k);
+        CHECK(info.extentMin[k] == doctest::Approx(centre[k] - r).epsilon(1e-5));
+        CHECK(info.extentMax[k] == doctest::Approx(centre[k] + r).epsilon(1e-5));
+    }
+    // the decoded box would give (0.5, 0.5, 0) +- sqrt(0.5)
+    CHECK(info.extentMax[0] > 2.0f);
     done(f);
 }
 

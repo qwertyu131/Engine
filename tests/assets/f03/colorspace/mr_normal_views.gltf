@@ -90,9 +90,9 @@
   {
    "pbrMetallicRoughness": {
     "baseColorFactor": [
-     0.3,
-     0.15,
-     0.03,
+     0.9,
+     0.5,
+     0.1,
      1.0
     ],
     "metallicRoughnessTexture": {
@@ -105,9 +105,9 @@
   {
    "pbrMetallicRoughness": {
     "baseColorFactor": [
-     0.3,
-     0.15,
-     0.03,
+     0.9,
+     0.5,
+     0.1,
      1.0
     ],
     "metallicRoughnessTexture": {
@@ -150,10 +150,10 @@
  ],
  "images": [
   {
-   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgqK//DwADfwH+TS2LPwAAAABJRU5ErkJggg=="
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgqP//HwAEfwJ+QJ+SOAAAAABJRU5ErkJggg=="
   },
   {
-   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR42mNgYGD4z/Dv338ACvkD+2+f7eEAAAAASUVORK5CYII="
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR42mNgYPj/n+Hf//8AEPUE+wPnepsAAAAASUVORK5CYII="
   },
   {
    "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mOIa/j/HwAF+gLd/7ildQAAAABJRU5ErkJggg=="

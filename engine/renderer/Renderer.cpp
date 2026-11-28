@@ -1,6 +1,7 @@
 // eng::Renderer facade (plan F3 Task 4, spec K-D). See include/engine/Renderer.h and docs/facade-changelog.md.
 #include <engine/Renderer.h>
 
+#include "Lights.h"
 #include "Passes.h"
 #include "RenderSettings.h"
 #include "asset/Extensions.h"
@@ -302,6 +303,13 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
         return std::unexpected(dev.error());
     }
     impl->dev = std::move(*dev);
+    // Plan F4 Task 1 (spec K-E): a T0 device defaults r.Lighting.MaxLights to its light-loop limit (8) at
+    // CVarSource::PlatformIni, so it outranks the sg.LightingQuality row (Scalability) while a user ini / command-line
+    // / Code / Console value still wins (set only when nothing above PlatformIni set it: no rejection warning). Values
+    // above 8 still clamp to 8 in the T0 light loop with a warning (Passes.cpp).
+    if (impl->dev->caps().tier == 0 && rc.maxLights->source() <= CVarSource::PlatformIni) {
+        (void)rc.maxLights->set(int32_t(renderer::kMaxLightsT0), CVarSource::PlatformIni);
+    }
     if (impl->windowed()) {
         SwapchainDesc sd;
         sd.nativeWindow = desc.window.handle;
