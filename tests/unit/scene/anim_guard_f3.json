@@ -1,0 +1,112 @@
+{
+ "AnimatedColorsCube/glTF": {
+  "draws": 4,
+  "hash": "deabba2fe9e64fd3",
+  "nodes": 4
+ },
+ "AnimatedCube/glTF": {
+  "draws": 1,
+  "hash": "de64a58d1ea5d6e3",
+  "nodes": 1
+ },
+ "AnimatedMorphCube/glTF": {
+  "draws": 1,
+  "hash": "f694614ad18de16f",
+  "nodes": 1
+ },
+ "AnimatedTriangle/glTF": {
+  "draws": 1,
+  "hash": "de64a58d1ea5d6e3",
+  "nodes": 1
+ },
+ "BoxAnimated/glTF": {
+  "draws": 2,
+  "hash": "07c4661b1f071204",
+  "nodes": 4
+ },
+ "BrainStem/glTF": {
+  "draws": 1,
+  "hash": "2c155b531f653d2e",
+  "nodes": 22
+ },
+ "CesiumMan/glTF": {
+  "draws": 1,
+  "hash": "920fa1e3cd00d87d",
+  "nodes": 22
+ },
+ "CesiumMilkTruck/glTF": {
+  "draws": 3,
+  "hash": "c21668fbb47fea37",
+  "nodes": 6
+ },
+ "ChronographWatch/glTF": {
+  "draws": 13,
+  "hash": "068d28e857ae41ee",
+  "nodes": 14
+ },
+ "DiffuseTransmissionPlant/glTF": {
+  "draws": 9,
+  "hash": "23cf33e159db666b",
+  "nodes": 17
+ },
+ "Fox/glTF": {
+  "draws": 1,
+  "hash": "311f40edbb357917",
+  "nodes": 26
+ },
+ "InterpolationTest/glTF": {
+  "draws": 10,
+  "hash": "6ad20ad079dbc2cf",
+  "nodes": 10
+ },
+ "IridescentDishWithOlives/glTF": {
+  "draws": 4,
+  "hash": "8ce4e96343cd96ae",
+  "nodes": 6
+ },
+ "MeshoptCubeTest/glTF": {
+  "draws": 35,
+  "hash": "524df718e52ba00a",
+  "nodes": 35
+ },
+ "MorphStressTest/glTF": {
+  "draws": 1,
+  "hash": "b76c4563a200dd6b",
+  "nodes": 1
+ },
+ "RecursiveSkeletons/glTF": {
+  "draws": 84,
+  "hash": "dbc7f8635c356602",
+  "nodes": 924
+ },
+ "RiggedFigure/glTF": {
+  "draws": 1,
+  "hash": "5a51f663d483d77d",
+  "nodes": 22
+ },
+ "RiggedSimple/glTF": {
+  "draws": 1,
+  "hash": "deb2dd2e9eb68ed5",
+  "nodes": 5
+ },
+ "ScatterPlant/glTF": {
+  "draws": 9,
+  "hash": "03df74f34ce87e7b",
+  "nodes": 17
+ },
+ "SimpleMorph/glTF": {
+  "draws": 1,
+  "hash": "a85710b0394120c1",
+  "nodes": 1
+ },
+ "SimpleSkin/glTF": {
+  "draws": 1,
+  "hash": "3327c53d8a15b348",
+  "nodes": 3
+ },
+ "VirtualCity/glTF": {
+  "draws": 135,
+  "hash": "2782c68e1dc76789",
+  "nodes": 234
+ }
+}

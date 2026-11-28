@@ -63,7 +63,8 @@ struct Case {
 bool supportedRequired(const std::string& e) {
     return e == "KHR_lights_punctual" || e == "KHR_xmp_json_ld" || e == "KHR_draco_mesh_compression" ||
            e == "EXT_meshopt_compression" || e == "KHR_meshopt_compression" || e == "KHR_mesh_quantization" ||
-           e == "KHR_texture_basisu" || e == "EXT_texture_webp";
+           e == "KHR_texture_basisu" || e == "EXT_texture_webp" ||
+           e == "KHR_animation_pointer"; // plan F4 Task 2
 }
 
 // Extensions with a planned phase F4..F16 (spec §11 / §7.2): in extensionsUsed they must give an info message.
@@ -74,7 +75,7 @@ bool laterPhase(const std::string& e) {
     if (e.rfind("KHR_materials_", 0) == 0) {
         return true; // F6
     }
-    return e == "KHR_animation_pointer" || e == "KHR_texture_transform" || e == "EXT_mesh_gpu_instancing" ||
+    return e == "KHR_texture_transform" || e == "EXT_mesh_gpu_instancing" ||
            e == "KHR_node_visibility" || e == "KHR_interactivity" || e == "KHR_node_hoverability" ||
            e == "KHR_node_selectability" || e == "KHR_gaussian_splatting" || e == "EXT_lights_image_based";
 }
@@ -190,18 +191,21 @@ TEST_CASE("glTF-Sample-Assets glTF / glTF-Binary / glTF-Embedded: loader result 
     // fail to load (all Sample-Assets files are validator-clean at the pinned commit, so these are the cases that
     // exercise "validator error = loader error").
     const size_t sampleCases = cases.size();
-    {
+    // Plan F4 Task 2: also tests/assets/f04/bad (hostile animation / skin data, every file a validator error) and the
+    // valid tests/assets/f04 fixtures (validator-clean, must load).
+    for (const auto& [dir, model] : {std::pair<fs::path, std::string>{f03Dir() / "bad", "f03/bad"},
+                                     {f04Dir() / "bad", "f04/bad"}, {f04Dir(), "f04"}}) {
         std::vector<fs::path> bad;
-        for (const auto& f : fs::directory_iterator(f03Dir() / "bad")) {
+        for (const auto& f : fs::directory_iterator(dir)) {
             const auto ext = f.path().extension();
-            if (ext == ".gltf" || ext == ".glb") {
+            if (f.is_regular_file() && (ext == ".gltf" || ext == ".glb")) {
                 bad.push_back(f.path());
             }
         }
         std::sort(bad.begin(), bad.end());
         for (const fs::path& f : bad) {
             Case c;
-            c.model = "f03/bad";
+            c.model = model;
             c.variant = "fixture";
             c.file = f;
             const nlohmann::json j = readJson(f);
@@ -248,10 +252,10 @@ TEST_CASE("glTF-Sample-Assets glTF / glTF-Binary / glTF-Embedded: loader result 
         }
         const auto unsupported = std::find_if(c.required.begin(), c.required.end(),
                                               [](const std::string& e) { return !supportedRequired(e); });
-        if (c.model == "f03/bad") {
+        if (c.model == "f03/bad" || c.model == "f04/bad") {
             // Every malformed fixture must be rejected (test_bad_files checks the messages).
             c.expected = "exit2";
-            c.expectedReason = "malformed fixture (tests/assets/f03/bad)";
+            c.expectedReason = "malformed fixture (tests/assets/" + c.model + ")";
             c.pass = !c.loaded && r.error().exitCode == 2;
             if (!c.pass) {
                 c.why = "a malformed fixture loaded";

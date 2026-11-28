@@ -4,6 +4,8 @@ add_library(engine_scene STATIC
     Math.h
     Scene.h
     Scene.cpp
+    Animation.h
+    Animation.cpp
     FitCamera.cpp)
 add_library(engine::scene ALIAS engine_scene)
 target_compile_features(engine_scene PUBLIC cxx_std_23)

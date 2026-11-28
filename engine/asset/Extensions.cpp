@@ -4,7 +4,8 @@
 //               KHR_draco_mesh_compression (Draco.cpp), EXT_meshopt_compression / KHR_meshopt_compression
 //               (Meshopt.cpp), KHR_mesh_quantization (Accessors.cpp), KHR_texture_basisu (Ktx2.cpp),
 //               EXT_texture_webp (Webp.cpp);
-//   F4          KHR_animation_pointer (animation, spec §11 F4);
+//   F4          KHR_animation_pointer (plan F4 Task 2: channel pointers parsed and validated, GltfLoader.cpp; the
+//               targets are resolved in Task 5);
 //   F6          every KHR_materials_* of §7.2, KHR_texture_transform, KHR_materials_variants (§11 F6), and the
 //               render extensions §11 gives no own phase: EXT_mesh_gpu_instancing, KHR_node_visibility,
 //               EXT_lights_image_based (optional);
@@ -38,7 +39,7 @@ constexpr std::array kTable = {
     Entry{"KHR_mesh_quantization", {S::Supported, "F3", "quantized vertex attributes"}},
     Entry{"KHR_texture_basisu", {S::Supported, "F3", "KTX2 / Basis Universal textures"}},
     Entry{"EXT_texture_webp", {S::Supported, "F3", "WebP textures"}},
-    Entry{"KHR_animation_pointer", {S::LaterPhase, "F4", "animation of arbitrary properties"}},
+    Entry{"KHR_animation_pointer", {S::Supported, "F4", "animation of arbitrary properties"}},
     Entry{"KHR_materials_anisotropy", {S::LaterPhase, "F6", "material extension"}},
     Entry{"KHR_materials_clearcoat", {S::LaterPhase, "F6", "material extension"}},
     Entry{"KHR_materials_diffuse_transmission", {S::LaterPhase, "F6", "material extension"}},

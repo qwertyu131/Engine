@@ -426,4 +426,56 @@ TEST_CASE("fit bounds come from the JSON POSITION min / max, not from the decode
     done(f);
 }
 
+TEST_CASE("r.Asset.MaxAnimationKeys / MaxJoints / MaxMorphTargets: the asset loads, its messages name the cap") {
+    // Plan F4 Task 2. BoxAnimated's samplers have 2 and 4 keys, so the cap is 3 here (the plan's 4 is not exceeded by
+    // any of them). SimpleSkin with 1 joint allowed draws unskinned; SimpleMorph with 1 target uses the first.
+    struct Cap {
+        const char* cvar;
+        const char* value;
+        const char* fallback;
+        const char* model;
+    };
+    for (const Cap& c : {Cap{"r.Asset.MaxAnimationKeys", "3", "1048576", "BoxAnimated"},
+                         Cap{"r.Asset.MaxJoints", "1", "4096", "SimpleSkin"},
+                         Cap{"r.Asset.MaxMorphTargets", "1", "256", "SimpleMorph"}}) {
+        CAPTURE(std::string(c.cvar));
+        eng::RendererDesc d = g_desc;
+        d.width = d.height = kSize;
+        d.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
+        d.assetDir = u8(ENG_TEST_ASSET_DIR);
+        auto r = eng::Renderer::create(d);
+        REQUIRE(r.has_value());
+        REQUIRE((*r)->settings().find(c.cvar) != nullptr);
+        REQUIRE((*r)->settings().set(c.cvar, c.value));
+        auto a = (*r)->loadAsset(sample(c.model));
+        REQUIRE((*r)->settings().set(c.cvar, c.fallback)); // process-wide registry: back to the default
+        REQUIRE_MESSAGE(a.has_value(), (a ? std::string() : a.error().message));
+        const eng::AssetInfo* info = (*r)->assetInfo(*a);
+        REQUIRE(info != nullptr);
+        bool named = false;
+        for (const std::string& m : info->messages) {
+            named = named || (m.find(c.cvar) != std::string::npos && m.find("[warning]") != std::string::npos);
+        }
+        CHECK(named);
+        Fixture f{std::move(*r), {}, {}, *a};
+        REQUIRE(f.r->settings().set("r.Background", "Color"));
+        REQUIRE(f.r->settings().set("r.Background.Color", "1,0,1"));
+        auto s = f.r->instantiate(*a);
+        REQUIRE(s.has_value());
+        f.scene = *s;
+        f.camera = f.r->fitCamera(f.scene, 1.0f);
+        f.r->setCamera(f.camera);
+        const eng::Image img = render(f);
+        size_t drawn = 0;
+        for (uint32_t y = 0; y < img.height; y += 4) {
+            for (uint32_t x = 0; x < img.width; x += 4) {
+                drawn += isBackground(pixel(img, int(x), int(y))) ? 0 : 1;
+            }
+        }
+        MESSAGE(c.model << " with " << c.cvar << "=" << c.value << ": " << drawn << " sampled pixels drawn");
+        CHECK(drawn > 0);
+        done(f);
+    }
+}
+
 } // TEST_SUITE

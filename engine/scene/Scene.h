@@ -16,7 +16,7 @@
 //   animation  plan F3 Task 6 (refgen, settings.json "animation"): every animation not overlapping an earlier one
 //              (gltf.js nonDisjointAnimations) sampled at t = 0 (interpolator.js interpolate: t clamped to the first
 //              key) gives the drawn pose: world, joints and morph weights; the extents (fit camera) use the rest pose.
-//              Playback is F4.
+//              The sampler is engine/scene/Animation.h (plan F4 Task 2); playback at other times is F4 Task 3.
 // Every node is reached once (the loader rejects cycles and multi-parent nodes).
 #include "Math.h"
 #include "asset/ModelData.h"
@@ -72,5 +72,9 @@ struct FitCamera {
     float zfar = 100.0f;
 };
 FitCamera fitCamera(const SceneInstance& scene, float aspect, float yfov = 0.785398163f);
+
+// World matrices of every node (scene.js applyTransformHierarchy: world = parent world * local, TRS or matrix),
+// iterative (deep chains). The nodes must form a forest (the loader checks it).
+std::vector<Mat4> worldMatrices(const std::vector<asset::Node>& nodes);
 
 } // namespace eng::scene

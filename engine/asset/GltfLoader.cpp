@@ -16,6 +16,7 @@
 #include "core/CVar.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <format>
 #include <fstream>
@@ -479,31 +480,127 @@ Result<ModelData> convert(Context& c) {
         m.skins.push_back(std::move(o));
     }
 
-    // Animations (parsed for F4; outputs decoded to float, normalized integers resolved).
+    // Skin caps and the JOINTS check (plan F4 Task 2, Review Focus 1). A skin with more than r.Asset.MaxJoints joints is
+    // ignored: its nodes draw unskinned (warning). For every node with a (kept) skin and a mesh, every JOINTS_0 / 1
+    // value whose weight is non-zero must index one of the skin's joints (glTF-Validator ACCESSOR_JOINTS_INDEX_OOB):
+    // an out-of-range index never reaches the GPU.
+    std::vector<uint8_t> skinIgnored(m.skins.size(), 0);
+    for (size_t i = 0; i < m.skins.size(); ++i) {
+        if (m.skins[i].joints.size() > c.options.maxJoints) {
+            skinIgnored[i] = 1;
+            c.warn(std::format("skin {}: {} joints exceed r.Asset.MaxJoints ({}): the skin is ignored, its nodes draw "
+                               "unskinned",
+                               i, m.skins[i].joints.size(), c.options.maxJoints));
+        }
+    }
+    for (size_t n = 0; n < m.nodes.size(); ++n) {
+        Node& node = m.nodes[n];
+        if (node.skin < 0) {
+            continue;
+        }
+        if (skinIgnored[node.skin]) {
+            node.skin = -1;
+            continue;
+        }
+        if (node.mesh < 0) {
+            continue;
+        }
+        const size_t count = m.skins[node.skin].joints.size();
+        for (const Primitive& prim : m.meshes[node.mesh].primitives) {
+            for (size_t set = 0; set < 2; ++set) {
+                const auto& joints = prim.joints[set];
+                const auto& weights = prim.weights[set];
+                for (size_t v = 0; v < joints.size(); ++v) {
+                    for (size_t k = 0; k < 4; ++k) {
+                        const float w = v < weights.size() ? weights[v][k] : 1.0f;
+                        if (w != 0.0f && joints[v][k] >= count) {
+                            return std::unexpected(fail(std::format("node {}: JOINTS index {} >= skin {} joint count {}",
+                                                                    n, joints[v][k], node.skin, count)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Animations (plan F4 Task 2). Channel targets come from the raw JSON (fastgltf v1.0.1 leaves AnimationChannel::path
+    // uninitialised for "pointer"), samplers are checked before and after decoding (exit 2 = what the glTF-Validator
+    // rejects; caps give a warning):
+    //   bounds of both accessors (no allocation) -> r.Asset.MaxAnimationKeys (the sampler and its channels dropped) ->
+    //   decode -> input SCALAR, finite, >= 0, strictly increasing; output finite -> per channel: the output type of
+    //   the path and its element count (keys x (CUBICSPLINE ? 3 : 1) x (weights ? morph targets : 1)).
+    const nlohmann::json* janims = arrayAt(c.json, "animations");
+    if (!a.animations.empty() && (!janims || janims->size() != a.animations.size())) {
+        return std::unexpected(fail("animations: the JSON and the parsed document disagree"));
+    }
     for (size_t i = 0; i < a.animations.size(); ++i) {
         const fastgltf::Animation& s = a.animations[i];
         const std::string what = std::format("animation {}", i);
+        const nlohmann::json* jch = arrayAt((*janims)[i], "channels");
+        if (s.channels.size() != (jch ? jch->size() : 0)) {
+            return std::unexpected(fail(what + ": the JSON and the parsed channel lists disagree"));
+        }
         Animation o;
         o.name = s.name;
+        std::vector<uint8_t> dropped(s.samplers.size(), 0);
+        std::vector<uint32_t> keys(s.samplers.size(), 0);
         for (size_t k = 0; k < s.samplers.size(); ++k) {
             const fastgltf::AnimationSampler& sm = s.samplers[k];
+            const std::string ws = std::format("{} sampler {}", what, k);
             AnimationSampler os;
             os.interpolation = sm.interpolation == fastgltf::AnimationInterpolation::Step ? AnimationSampler::Interpolation::Step
                                : sm.interpolation == fastgltf::AnimationInterpolation::CubicSpline
                                    ? AnimationSampler::Interpolation::CubicSpline
                                    : AnimationSampler::Interpolation::Linear;
+            if (sm.inputAccessor >= a.accessors.size() || sm.outputAccessor >= a.accessors.size()) {
+                return std::unexpected(fail(ws + ": accessor does not exist"));
+            }
+            if (a.accessors[sm.inputAccessor].type != fastgltf::AccessorType::Scalar) {
+                return std::unexpected(fail(ws + ": input must be SCALAR"));
+            }
+            for (const size_t acc : {sm.inputAccessor, sm.outputAccessor}) {
+                if (auto r = validateAccessor(c, acc); !r) {
+                    return std::unexpected(r.error());
+                }
+            }
+            const uint64_t n = a.accessors[sm.inputAccessor].count;
+            if (n > c.options.maxAnimationKeys) {
+                dropped[k] = 1;
+                c.warn(std::format("{}: {} keys exceed r.Asset.MaxAnimationKeys ({}): the sampler and its channels are "
+                                   "dropped",
+                                   ws, n, c.options.maxAnimationKeys));
+                o.samplers.push_back(std::move(os));
+                continue;
+            }
             uint32_t comps = 0;
             auto in = readFloats(c, sm.inputAccessor, comps);
             if (!in) {
                 return std::unexpected(in.error());
             }
-            if (comps != 1) {
-                return std::unexpected(fail(std::format("{} sampler {}: input must be SCALAR", what, k)));
-            }
             auto out = readFloats(c, sm.outputAccessor, comps);
             if (!out) {
                 return std::unexpected(out.error());
             }
+            for (size_t t = 0; t < in->size(); ++t) {
+                const float v = (*in)[t];
+                if (!std::isfinite(v)) {
+                    return std::unexpected(fail(std::format("{}: non-finite value in input (key {})", ws, t)));
+                }
+                if (v < 0.0f) {
+                    return std::unexpected(fail(std::format("{}: input time < 0 (key {}: {})", ws, t, v)));
+                }
+                if (t > 0 && !(v > (*in)[t - 1])) {
+                    return std::unexpected(fail(std::format("{}: input times must be strictly increasing (key {}: {} after "
+                                                            "{})",
+                                                            ws, t, v, (*in)[t - 1])));
+                }
+            }
+            for (size_t t = 0; t < out->size(); ++t) {
+                if (!std::isfinite((*out)[t])) {
+                    return std::unexpected(fail(std::format("{}: non-finite value in output (element {})", ws, t / comps)));
+                }
+            }
+            keys[k] = static_cast<uint32_t>(in->size());
             os.input = std::move(*in);
             os.output = std::move(*out);
             os.outputComponents = comps;
@@ -511,24 +608,117 @@ Result<ModelData> convert(Context& c) {
         }
         for (size_t k = 0; k < s.channels.size(); ++k) {
             const fastgltf::AnimationChannel& ch = s.channels[k];
+            const std::string wc = std::format("{} channel {}", what, k);
+            const nlohmann::json& jc = (*jch)[k];
             AnimationChannel oc;
-            if (auto r = checkIndex(ch.samplerIndex, s.samplers.size(), std::format("{} channel {}: sampler", what, k)); !r) {
+            if (auto r = checkIndex(ch.samplerIndex, s.samplers.size(), wc + ": sampler"); !r) {
                 return std::unexpected(r.error());
             }
             oc.sampler = static_cast<int>(ch.samplerIndex);
-            if (ch.nodeIndex) {
-                if (auto r = checkIndex(*ch.nodeIndex, a.nodes.size(), std::format("{} channel {}: node", what, k)); !r) {
+            const nlohmann::json* target = jc.contains("target") && jc["target"].is_object() ? &jc["target"] : nullptr;
+            const std::string path =
+                target && target->contains("path") && (*target)["path"].is_string() ? (*target)["path"].get<std::string>() : "";
+            if (path == "translation") {
+                oc.path = AnimationChannel::Path::Translation;
+            } else if (path == "rotation") {
+                oc.path = AnimationChannel::Path::Rotation;
+            } else if (path == "scale") {
+                oc.path = AnimationChannel::Path::Scale;
+            } else if (path == "weights") {
+                oc.path = AnimationChannel::Path::Weights;
+            } else if (path == "pointer") {
+                oc.path = AnimationChannel::Path::Pointer;
+            } else {
+                c.warn(std::format("{}: target.path '{}' is not supported: the channel is ignored", wc, path));
+                continue;
+            }
+            if (ch.nodeIndex && oc.path != AnimationChannel::Path::Pointer) {
+                if (auto r = checkIndex(*ch.nodeIndex, a.nodes.size(), wc + ": node"); !r) {
                     return std::unexpected(r.error());
                 }
                 oc.node = static_cast<int>(*ch.nodeIndex);
             }
-            oc.path = ch.path == fastgltf::AnimationPath::Rotation  ? AnimationChannel::Path::Rotation
-                      : ch.path == fastgltf::AnimationPath::Scale   ? AnimationChannel::Path::Scale
-                      : ch.path == fastgltf::AnimationPath::Weights ? AnimationChannel::Path::Weights
-                                                                    : AnimationChannel::Path::Translation;
+            if (oc.path == AnimationChannel::Path::Pointer) {
+                // KHR_animation_pointer: target.extensions.KHR_animation_pointer.pointer, a JSON pointer (RFC 6901):
+                // a leading '/', '~' only as ~0 / ~1 (the extension schema's pattern; the validator's PATTERN_MISMATCH).
+                // Kept as written (escaped); the property is resolved in plan F4 Task 5.
+                const nlohmann::json* ext = target->contains("extensions") && (*target)["extensions"].is_object() &&
+                                                    (*target)["extensions"].contains("KHR_animation_pointer")
+                                                ? &(*target)["extensions"]["KHR_animation_pointer"]
+                                                : nullptr;
+                if (ext && ext->is_object() && ext->contains("pointer") && (*ext)["pointer"].is_string()) {
+                    oc.pointer = (*ext)["pointer"].get<std::string>();
+                }
+            }
+            if (oc.node < 0 && oc.pointer.empty()) {
+                c.info(std::format("{}: neither a node nor a pointer: the channel is ignored", wc));
+                continue;
+            }
+            if (oc.path == AnimationChannel::Path::Pointer) {
+                const std::string& ptr = oc.pointer;
+                if (ptr.front() != '/') {
+                    return std::unexpected(fail(std::format("{}: KHR_animation_pointer pointer '{}' must start with '/'",
+                                                            wc, ptr)));
+                }
+                for (size_t q = 0; q < ptr.size(); ++q) {
+                    if (ptr[q] == '~' && (q + 1 >= ptr.size() || (ptr[q + 1] != '0' && ptr[q + 1] != '1'))) {
+                        return std::unexpected(fail(std::format("{}: KHR_animation_pointer pointer '{}': bad '~' escape "
+                                                                "(only ~0 and ~1)",
+                                                                wc, ptr)));
+                    }
+                }
+            }
+            if (dropped[oc.sampler]) {
+                continue; // warned with the sampler
+            }
+            if (oc.path != AnimationChannel::Path::Pointer) {
+                // Output type of the path and the element count (glTF 2.0 §3.11; validator
+                // ANIMATION_SAMPLER_OUTPUT_ACCESSOR_INVALID_FORMAT / _INVALID_COUNT).
+                const fastgltf::Accessor& out = a.accessors[s.samplers[oc.sampler].outputAccessor];
+                const bool rot = oc.path == AnimationChannel::Path::Rotation;
+                const bool wts = oc.path == AnimationChannel::Path::Weights;
+                const fastgltf::AccessorType want = rot   ? fastgltf::AccessorType::Vec4
+                                                    : wts ? fastgltf::AccessorType::Scalar
+                                                          : fastgltf::AccessorType::Vec3;
+                if (out.type != want) {
+                    return std::unexpected(fail(std::format("{}: {} output must be {}", wc, path,
+                                                            rot ? "VEC4" : wts ? "SCALAR" : "VEC3")));
+                }
+                uint64_t targets = 1;
+                if (wts) {
+                    const int mesh = m.nodes[oc.node].mesh;
+                    targets = 0;
+                    if (mesh >= 0) {
+                        for (const fastgltf::Primitive& fp : a.meshes[mesh].primitives) {
+                            targets = std::max<uint64_t>(targets, fp.targets.size());
+                        }
+                    }
+                }
+                const bool cubic = o.samplers[oc.sampler].interpolation == AnimationSampler::Interpolation::CubicSpline;
+                const uint64_t expected = uint64_t(keys[oc.sampler]) * (cubic ? 3u : 1u) * targets;
+                if (out.count != expected) {
+                    return std::unexpected(fail(std::format("{}: output has {} elements, expected {}", wc, out.count,
+                                                            expected)));
+                }
+            }
             o.channels.push_back(std::move(oc));
         }
         m.animations.push_back(std::move(o));
+    }
+
+    // Morph target cap (plan F4 Task 2, after the weights counts above, which use the file's target count): a
+    // primitive with more than r.Asset.MaxMorphTargets targets keeps the first ones (warning). node / mesh weights keep
+    // the file's length (animation outputs are laid out by it); the renderer uses the first targets' weights.
+    for (size_t i = 0; i < m.meshes.size(); ++i) {
+        for (size_t p = 0; p < m.meshes[i].primitives.size(); ++p) {
+            Primitive& prim = m.meshes[i].primitives[p];
+            if (prim.targets.size() > c.options.maxMorphTargets) {
+                c.warn(std::format("mesh {} primitive {}: {} morph targets exceed r.Asset.MaxMorphTargets ({}): the first "
+                                   "{} are used",
+                                   i, p, prim.targets.size(), c.options.maxMorphTargets, c.options.maxMorphTargets));
+                prim.targets.resize(c.options.maxMorphTargets);
+            }
+        }
     }
     return m;
 }
@@ -722,6 +912,17 @@ LoadOptions loadOptionsFromCVars() {
                                 "Largest glTF primitive vertex count; larger primitives are skipped with a warning",
                                 CVarFlags::None, 1, INT32_MAX);
     }
+    // Plan F4 Task 2 caps (a larger count is a warning, never a crash; GltfLoader.h LoadOptions).
+    const auto capInt = [&](const char* name, int32_t def, const char* help) {
+        CVar* v = reg.find(name);
+        return v ? v : reg.registerInt(name, def, help, CVarFlags::None, 1, INT32_MAX);
+    };
+    CVar* keys = capInt("r.Asset.MaxAnimationKeys", static_cast<int32_t>(def.maxAnimationKeys),
+                        "Most keys per animation sampler; a larger sampler and its channels are dropped with a warning");
+    CVar* joints = capInt("r.Asset.MaxJoints", static_cast<int32_t>(def.maxJoints),
+                          "Most joints per skin; a larger skin is ignored (its nodes draw unskinned) with a warning");
+    CVar* targets = capInt("r.Asset.MaxMorphTargets", static_cast<int32_t>(def.maxMorphTargets),
+                           "Most morph targets per primitive; the first ones are used, with a warning");
     CVar* mib = reg.find("r.Asset.MaxFileBytes");
     if (!mib) {
         mib = reg.registerInt("r.Asset.MaxFileBytes", static_cast<int32_t>(def.maxFileBytes >> 20),
@@ -732,6 +933,9 @@ LoadOptions loadOptionsFromCVars() {
     o.maxTextureSize = static_cast<uint32_t>(tex->getInt());
     o.maxVertices = static_cast<uint64_t>(verts->getInt());
     o.maxFileBytes = static_cast<uint64_t>(mib->getInt()) << 20;
+    o.maxAnimationKeys = static_cast<uint64_t>(keys->getInt());
+    o.maxJoints = static_cast<uint32_t>(joints->getInt());
+    o.maxMorphTargets = static_cast<uint32_t>(targets->getInt());
     return o;
 }
 

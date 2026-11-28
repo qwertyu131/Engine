@@ -181,4 +181,126 @@ TEST_CASE("every truncation of a valid .glb: exit 2 or a complete model, never a
     CHECK(rejected == (bytes.size() + 6) / 7); // every proper prefix is malformed
 }
 
+// --- plan F4 Task 2: hostile animation / skin data (Review Focus 1), tests/assets/f04 (scripts/make_f04_assets.py) ---
+
+TEST_CASE("every f04 bad/ fixture: exit 2 with its message; each is a glTF-Validator error") {
+    const std::filesystem::path dir = f04Dir() / "bad";
+    std::ifstream in(dir / "expected.json", std::ios::binary);
+    REQUIRE_MESSAGE(in.good(), "missing " << toUtf8(dir / "expected.json") << " (run python scripts/make_f04_assets.py)");
+    const nlohmann::json manifest = nlohmann::json::parse(in);
+    const auto& fixtures = manifest.at("fixtures");
+    std::set<std::string> listed;
+    for (const auto& f : fixtures) {
+        const std::string file = f.at("file").get<std::string>();
+        const std::string message = f.at("message").get<std::string>();
+        CAPTURE(file);
+        CHECK_FALSE(f.at("validator").get<std::string>().empty()); // the validator's error code, recorded
+        listed.insert(file);
+        std::vector<Diagnostic> diags;
+        const Result<ModelData> r = loadGltf(dir / u8path(file), LoadOptions{}, &diags);
+        REQUIRE_FALSE_MESSAGE(r.has_value(), "loaded although it is malformed");
+        CAPTURE(r.error().message);
+        CHECK(r.error().exitCode == 2);
+        CHECK(r.error().message.find(message) != std::string::npos);
+    }
+    for (const auto& e : std::filesystem::directory_iterator(dir)) {
+        const std::string name = toUtf8(e.path().filename());
+        if (name != "expected.json") {
+            CHECK_MESSAGE(listed.count(name) == 1, name << " is not in expected.json");
+        }
+    }
+    // the Review Focus 1 list of plan F4 has a fixture each
+    for (const char* kind : {"anim_output_count.gltf", "anim_output_count_cubic.gltf", "anim_output_count_weights.gltf",
+                             "anim_input_not_increasing.gltf", "anim_input_negative.gltf", "anim_input_nan.gltf",
+                             "anim_output_inf.gltf", "anim_rotation_vec3.gltf", "anim_count_2e31.gltf",
+                             "skin_joints_oob.gltf", "anim_input_not_scalar.gltf"}) {
+        CHECK_MESSAGE(listed.count(kind) == 1, kind);
+    }
+}
+
+TEST_CASE("a skin without inverseBindMatrices loads with identity matrices") {
+    std::vector<Diagnostic> diags;
+    const Result<ModelData> r = loadGltf(f04Dir() / "skin_no_ibm.gltf", LoadOptions{}, &diags);
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    REQUIRE(r->skins.size() == 1);
+    REQUIRE(r->skins[0].inverseBindMatrices.size() == 2);
+    const Mat4 identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    CHECK(r->skins[0].inverseBindMatrices[0] == identity);
+    CHECK(r->skins[0].inverseBindMatrices[1] == identity);
+    CHECK(r->nodes[0].skin == 0);
+}
+
+TEST_CASE("r.Asset caps: a sampler over maxAnimationKeys is dropped with its channel, with a warning") {
+    LoadOptions o;
+    o.maxAnimationKeys = 4;
+    std::vector<Diagnostic> diags;
+    const Result<ModelData> r = loadGltf(f04Dir() / "anim_keys_over_cap.gltf", o, &diags);
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    REQUIRE(r->animations.size() == 1);
+    // sampler 0 (5 keys) is dropped with its translation channel; the 2-key scale channel stays
+    REQUIRE(r->animations[0].channels.size() == 1);
+    CHECK(r->animations[0].channels[0].path == AnimationChannel::Path::Scale);
+    CHECK(r->animations[0].samplers[0].input.empty());
+    CHECK(r->animations[0].samplers[1].input.size() == 2);
+    bool warned = false;
+    for (const Diagnostic& d : diags) {
+        warned = warned || (d.level == Diagnostic::Warning && d.message.find("r.Asset.MaxAnimationKeys") != std::string::npos);
+    }
+    CHECK(warned);
+    // under the default cap both channels load
+    const Result<ModelData> all = loadGltf(f04Dir() / "anim_keys_over_cap.gltf", LoadOptions{}, nullptr);
+    REQUIRE(all.has_value());
+    CHECK(all->animations[0].channels.size() == 2);
+}
+
+TEST_CASE("r.Asset caps: a skin over maxJoints is ignored (unskinned), morph targets over maxMorphTargets truncated") {
+    LoadOptions o;
+    o.maxJoints = 1;
+    std::vector<Diagnostic> diags;
+    const Result<ModelData> r = loadGltf(f04Dir() / "skin_no_ibm.gltf", o, &diags);
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    CHECK(r->nodes[0].skin == -1);
+    bool warned = false;
+    for (const Diagnostic& d : diags) {
+        warned = warned || (d.level == Diagnostic::Warning && d.message.find("r.Asset.MaxJoints") != std::string::npos);
+    }
+    CHECK(warned);
+    LoadOptions m;
+    m.maxMorphTargets = 1;
+    std::vector<Diagnostic> mdiags;
+    const Result<ModelData> morph = loadGltf(sampleFile("SimpleMorph", "glTF"), m, &mdiags);
+    REQUIRE_MESSAGE(morph.has_value(), (morph ? std::string() : morph.error().message));
+    CHECK(morph->meshes[0].primitives[0].targets.size() == 1);
+    CHECK(morph->meshes[0].weights.size() == 2); // the weights keep the file's layout (animation outputs use it)
+    warned = false;
+    for (const Diagnostic& d : mdiags) {
+        warned = warned || (d.level == Diagnostic::Warning && d.message.find("r.Asset.MaxMorphTargets") != std::string::npos);
+    }
+    CHECK(warned);
+}
+
+TEST_CASE("channel targets come from the JSON: pointer channels carry their pointer, targetless ones are ignored") {
+    // AnimatedColorsCube: translation, rotation, then a KHR_animation_pointer channel (fastgltf v1.0.1 leaves its
+    // path enum uninitialised for "pointer"; the loader reads target.path from the JSON).
+    const Result<ModelData> cube = loadGltf(sampleFile("AnimatedColorsCube", "glTF"), LoadOptions{}, nullptr);
+    REQUIRE_MESSAGE(cube.has_value(), (cube ? std::string() : cube.error().message));
+    const auto& ch = cube->animations.at(0).channels;
+    REQUIRE(ch.size() == 3);
+    CHECK(ch[0].path == AnimationChannel::Path::Translation);
+    CHECK(ch[1].path == AnimationChannel::Path::Rotation);
+    CHECK(ch[2].path == AnimationChannel::Path::Pointer);
+    CHECK(ch[2].node == -1);
+    CHECK(ch[2].pointer == "/materials/0/pbrMetallicRoughness/baseColorFactor");
+    std::vector<Diagnostic> diags;
+    const Result<ModelData> none = loadGltf(f04Dir() / "anim_no_target.gltf", LoadOptions{}, &diags);
+    REQUIRE_MESSAGE(none.has_value(), (none ? std::string() : none.error().message));
+    REQUIRE(none->animations[0].channels.size() == 1); // the channel without node / pointer is dropped
+    CHECK(none->animations[0].channels[0].node == 0);
+    bool info = false;
+    for (const Diagnostic& d : diags) {
+        info = info || (d.level == Diagnostic::Info && d.message.find("neither a node nor a pointer") != std::string::npos);
+    }
+    CHECK(info);
+}
+
 } // TEST_SUITE

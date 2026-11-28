@@ -43,6 +43,7 @@ add_executable(asset_unit_tests
 target_link_libraries(asset_unit_tests PRIVATE engine::asset nlohmann_json::nlohmann_json doctest::doctest eng_draco meshoptimizer eng_bcdec)
 target_compile_definitions(asset_unit_tests PRIVATE
     ENG_TEST_F03_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f03"
+    ENG_TEST_F04_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f04"
     ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models"
     ENG_TEST_GLTF_VALIDATOR="${ENG_GLTF_VALIDATOR}"
     ENG_TEST_CONFORMANCE_OUT="${PROJECT_SOURCE_DIR}/build/f03/conformance.json")
@@ -66,6 +67,9 @@ if(ENG_ASAN AND MSVC)
         set_tests_properties(unit.asset.${suite} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
     endforeach()
 endif()
+
+# --- scene (F4 Task 2) ------------------------------------------------------------------------------
+add_subdirectory(scene)
 
 # --- shaderc (F1) ------------------------------------------------------------------------------
 # Separate binary: it needs the offline toolchain. Missing tool -> exit 77 -> ctest "Skipped" with

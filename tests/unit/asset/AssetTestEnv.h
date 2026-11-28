@@ -25,6 +25,11 @@ inline std::filesystem::path f03Dir() {
     return u8path(ENG_TEST_F03_ASSETS);
 }
 
+// tests/assets/f04 (fixtures of scripts/make_f04_assets.py, plan F4 Task 2).
+inline std::filesystem::path f04Dir() {
+    return u8path(ENG_TEST_F04_ASSETS);
+}
+
 // tests/assets/glTF-Sample-Assets/Models (scripts/fetch_assets.py). A missing checkout fails the test (never a skip).
 inline std::filesystem::path sampleModels() {
     const std::filesystem::path p = u8path(ENG_TEST_SAMPLE_MODELS);

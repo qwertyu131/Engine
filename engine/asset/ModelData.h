@@ -184,7 +184,9 @@ struct AnimationChannel {
     int sampler = -1;
     int node = -1;
     Path path = Path::Translation;
-    std::string pointer; // KHR_animation_pointer (F4)
+    // KHR_animation_pointer (plan F4 Task 2): the JSON pointer as written (RFC 6901, ~0 / ~1 still escaped; validated
+    // by the loader); set only for Path::Pointer. `path` comes from the raw JSON target.path.
+    std::string pointer;
 };
 
 struct Animation {
@@ -214,7 +216,7 @@ struct ModelData {
     std::vector<Sampler> samplers;
     std::vector<Camera> cameras;
     std::vector<Skin> skins;
-    std::vector<Animation> animations; // parsed, played in F4
+    std::vector<Animation> animations; // plan F4: engine/scene/Animation.h plays them
     std::vector<Light> lights;         // KHR_lights_punctual
     std::vector<std::string> extensionsUsed;
     std::vector<std::string> extensionsRequired;
