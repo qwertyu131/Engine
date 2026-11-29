@@ -38,7 +38,12 @@ bool hasExtension(const std::vector<VkExtensionProperties>& exts, const char* na
 // in vkCreateInstance or in vkDestroyInstance's teardown; reproduced without any engine code by a loop of
 // vkCreateInstance -> vkCreateDevice -> vkDestroyDevice -> vkDestroyInstance in parallel processes (with or without the
 // validation layer, with VK_LAYER_NV_optimus / VK_LAYER_NV_present disabled too), and gone with such a kept instance.
-// Best effort: a failure here changes nothing (the real instance reports its own error).
+// Only when an NVIDIA (PCI vendor 0x10DE) physical device is present: on other systems the bare instance is destroyed
+// right away, before any other instance exists, so no instance outlives its use there (review of f04.t02).
+// Best effort: a failure here changes nothing (the real instance reports its own error). The bare instance's own
+// entry points come from vkGetInstanceProcAddr, so volk's global table (loaded for the real instance) is untouched.
+constexpr uint32_t kVendorNvidia = 0x10DE;
+
 void keepIcdLoaded() {
     static std::once_flag once;
     std::call_once(once, [] {
@@ -48,7 +53,31 @@ void keepIcdLoaded() {
         VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
         ci.pApplicationInfo = &app;
         VkInstance keep = VK_NULL_HANDLE;
-        (void)vkCreateInstance(&ci, nullptr, &keep); // intentionally never destroyed (process lifetime)
+        if (vkCreateInstance(&ci, nullptr, &keep) != VK_SUCCESS || keep == VK_NULL_HANDLE) {
+            return;
+        }
+        const auto destroy =
+            reinterpret_cast<PFN_vkDestroyInstance>(vkGetInstanceProcAddr(keep, "vkDestroyInstance"));
+        const auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(
+            vkGetInstanceProcAddr(keep, "vkEnumeratePhysicalDevices"));
+        const auto properties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
+            vkGetInstanceProcAddr(keep, "vkGetPhysicalDeviceProperties"));
+        bool nvidia = false;
+        uint32_t count = 0;
+        if (enumerate != nullptr && properties != nullptr && enumerate(keep, &count, nullptr) == VK_SUCCESS) {
+            std::vector<VkPhysicalDevice> gpus(count);
+            if (count > 0 && enumerate(keep, &count, gpus.data()) >= VK_SUCCESS) {
+                for (uint32_t i = 0; i < count; ++i) {
+                    VkPhysicalDeviceProperties p{};
+                    properties(gpus[i], &p);
+                    nvidia = nvidia || p.vendorID == kVendorNvidia;
+                }
+            }
+        }
+        if (!nvidia && destroy != nullptr) {
+            destroy(keep, nullptr);
+        }
+        // NVIDIA: intentionally never destroyed (process lifetime).
     });
 }
 

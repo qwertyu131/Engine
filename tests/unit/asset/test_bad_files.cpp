@@ -8,7 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include <chrono>
+#include <algorithm>
 #include <fstream>
 #include <set>
 #include <string>
@@ -19,11 +19,33 @@
 #include <windows.h>
 // windows.h first: psapi.h needs its types.
 #include <psapi.h>
+#else
+#include <ctime>
 #endif
 
 using namespace eng::asset;
 using namespace eng::asset::test;
 using eng::Result;
+
+namespace {
+
+// CPU seconds used by this process so far (user + kernel, every thread). Unlike the wall clock it does not grow while
+// the process waits for a core, so the ratio below holds under `ctest -j 8` next to CPU-heavy tests (review of
+// f04.t02: a wall-clock ratio of 9.05 / 7.0 s failed there once).
+double processCpuSeconds() {
+#if defined(_WIN32)
+    FILETIME created{}, exited{}, kernel{}, user{};
+    GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+    const auto ticks = [](FILETIME f) { return (ULONGLONG(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+    return double(ticks(kernel) + ticks(user)) * 1e-7;
+#else
+    timespec ts{};
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+    return double(ts.tv_sec) + double(ts.tv_nsec) * 1e-9;
+#endif
+}
+
+} // namespace
 
 TEST_SUITE("asset.bad") {
 
@@ -121,7 +143,9 @@ TEST_CASE("every bad/ fixture: exit 2 with its message, no diagnostics claim suc
 TEST_CASE("a long parent chain loads in linear time (no quadratic cycle check)") {
     // Chains of 50000 and 100000 nodes generated here (not committed): node i has child i + 1, the triangle hangs off
     // the last node. Doubling the chain must not quadruple the load time (a per-node walk up the chain would); the
-    // ratio is checked instead of an absolute time so Debug, Release and ASan builds use the same bound.
+    // ratio is checked instead of an absolute time so Debug, Release and ASan builds use the same bound. The time is
+    // process CPU time, the best of 3 loads per size (cache and frequency noise), and ctest runs unit.asset.bad
+    // RUN_SERIAL (tests/unit/CMakeLists.txt), so other tests cannot share its cores.
     std::ifstream in(f03Dir() / "missing" / "no_material.gltf", std::ios::binary);
     const nlohmann::json base = nlohmann::json::parse(in);
     const auto loadChain = [&](size_t count) {
@@ -134,15 +158,19 @@ TEST_CASE("a long parent chain loads in linear time (no quadratic cycle check)")
         doc["nodes"] = nlohmann::json::parse("[" + nodes + "]");
         const std::filesystem::path tmp = std::filesystem::temp_directory_path() / u8path("eng_f03_chain ğ.gltf");
         std::ofstream(tmp, std::ios::binary) << doc.dump();
-        const auto t0 = std::chrono::steady_clock::now();
-        const Result<ModelData> r = loadGltf(tmp, LoadOptions{}, nullptr);
-        const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        double best = 0.0;
+        for (int run = 0; run < 3; ++run) {
+            const double t0 = processCpuSeconds();
+            const Result<ModelData> r = loadGltf(tmp, LoadOptions{}, nullptr);
+            const double s = processCpuSeconds() - t0;
+            REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+            CHECK(r->nodes.size() == count);
+            CHECK(r->nodes.back().parent == static_cast<int>(count - 2));
+            best = run == 0 ? s : std::min(best, s);
+        }
         std::filesystem::remove(tmp);
-        REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
-        CHECK(r->nodes.size() == count);
-        CHECK(r->nodes.back().parent == static_cast<int>(count - 2));
-        MESSAGE(count << "-node chain: " << s << " s");
-        return s;
+        MESSAGE(count << "-node chain: best of 3 " << best << " CPU s");
+        return best;
     };
     const double t1 = loadChain(50000);
     const double t2 = loadChain(100000);

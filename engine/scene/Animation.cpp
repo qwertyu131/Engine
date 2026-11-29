@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <unordered_set>
 
 namespace eng::scene {
 
@@ -58,23 +59,23 @@ double animationDuration(const asset::Animation& anim) {
 
 std::vector<uint32_t> defaultAnimationSet(const asset::ModelData& model) {
     // glTF.nonDisjointAnimations as refgen / the Sample-Viewer app call it: animation i joins the set unless one of its
-    // channel properties equals a property of a member already in the set.
-    const size_t n = model.animations.size();
-    std::vector<std::vector<std::string>> props(n);
-    for (size_t a = 0; a < n; ++a) {
-        for (const asset::AnimationChannel& c : model.animations[a].channels) {
-            props[a].push_back(propertyOf(model, c));
-        }
-    }
+    // channel properties equals a property of a member already in the set. The union of the members' properties is
+    // one hash set, so the check is linear in the channel count (Review Focus 1: no hang on hostile channel counts).
+    std::unordered_set<std::string> taken;
     std::vector<uint32_t> set;
-    for (size_t i = 0; i < n; ++i) {
+    std::vector<std::string> props;
+    for (size_t i = 0; i < model.animations.size(); ++i) {
+        props.clear();
         bool disjoint = true;
-        for (const uint32_t k : set) {
-            for (const std::string& pi : props[i]) {
-                disjoint = disjoint && std::find(props[k].begin(), props[k].end(), pi) == props[k].end();
+        for (const asset::AnimationChannel& c : model.animations[i].channels) {
+            props.push_back(propertyOf(model, c));
+            if (taken.contains(props.back())) {
+                disjoint = false;
+                break;
             }
         }
         if (disjoint) {
+            taken.insert(props.begin(), props.end());
             set.push_back(static_cast<uint32_t>(i));
         }
     }

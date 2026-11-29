@@ -55,6 +55,9 @@ foreach(suite loader missing paths bad conformance decoders)
     set_tests_properties(unit.asset.${suite} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endforeach()
 set_tests_properties(unit.asset.conformance unit.asset.decoders PROPERTIES TIMEOUT 1200)
+# unit.asset.bad compares the CPU time of two loads (linear parent chain): alone, so no other test shares its cores
+# (review of f04.t02: the ratio failed once under `ctest -j 8`).
+set_tests_properties(unit.asset.bad PROPERTIES RUN_SERIAL TRUE)
 if(ENG_ASAN)
     # Every Sample-Assets decoder variant under ASan: ~980 s Debug on the dev machine (review of f03.t03), too close to
     # 1200 s; 3600 s leaves a 3.5x margin.

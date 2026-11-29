@@ -15,8 +15,10 @@ target_compile_definitions(scene_unit_tests PRIVATE
 if(MSVC)
     target_compile_options(scene_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 endif()
-foreach(suite animation guard)
+foreach(suite animation guard hostile)
     add_test(NAME unit.scene.${suite} COMMAND scene_unit_tests --test-suite=scene.${suite} --no-version=true)
     set_tests_properties(unit.scene.${suite} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endforeach()
 set_tests_properties(unit.scene.guard PROPERTIES TIMEOUT 1200)
+# Review Focus 1: a quadratic default-set check on 2 x 200000 channels cannot finish in 120 s (the linear one: < 1 s).
+set_tests_properties(unit.scene.hostile PROPERTIES TIMEOUT 120)

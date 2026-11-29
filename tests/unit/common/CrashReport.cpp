@@ -48,7 +48,6 @@ DOCTEST_REGISTER_LISTENER("eng_crash_report_current_test", 0, CurrentTestListene
 #ifdef _WIN32
 std::atomic<int> g_reports{0};
 constexpr int kMaxReports = 3; // a driver may raise and handle a first-chance AV itself: keep the next ones too
-std::mutex g_symLock;
 // One report at a time: two threads inside MiniDumpWriteDump suspend each other (seen: two nvoglv64 worker threads
 // faulting together deadlocked rhi_unit_tests). A second faulting thread waits here until the first report is done.
 CRITICAL_SECTION g_reportLock;
@@ -64,20 +63,41 @@ const char* codeName(DWORD code) {
     }
 }
 
+// "<module>+0x<offset>" without taking a loader lock: RtlPcToFileHeader (the exception dispatcher's own lookup) gives
+// the image base, the name comes from the mapped image: its export directory (a DLL's own name), else its CodeView
+// PDB name (an .exe), else its base address.
 void moduleOf(DWORD64 addr, char* out, size_t n) {
-    HMODULE m = nullptr;
-    out[0] = '\0';
-    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           reinterpret_cast<LPCSTR>(addr), &m) &&
-        m != nullptr) {
-        char path[MAX_PATH] = {};
-        GetModuleFileNameA(m, path, MAX_PATH);
-        const char* base = std::strrchr(path, '\\');
-        std::snprintf(out, n, "%s+0x%llx", base != nullptr ? base + 1 : path,
-                      static_cast<unsigned long long>(addr - reinterpret_cast<DWORD64>(m)));
-    } else {
+    void* base = nullptr;
+    RtlPcToFileHeader(reinterpret_cast<PVOID>(addr), &base);
+    if (base == nullptr) {
         std::snprintf(out, n, "?");
+        return;
     }
+    const auto* bytes = static_cast<const unsigned char*>(base);
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(bytes);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(bytes + dos->e_lfanew);
+    const IMAGE_DATA_DIRECTORY& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+    const unsigned long long offset = addr - reinterpret_cast<DWORD64>(base);
+    if (dir.VirtualAddress != 0 && dir.Size >= sizeof(IMAGE_EXPORT_DIRECTORY)) {
+        const auto* exp = reinterpret_cast<const IMAGE_EXPORT_DIRECTORY*>(bytes + dir.VirtualAddress);
+        std::snprintf(out, n, "%.64s+0x%llx", reinterpret_cast<const char*>(bytes + exp->Name), offset);
+        return;
+    }
+    // No exports (an .exe): the CodeView record's PDB name names the image.
+    const IMAGE_DATA_DIRECTORY& dbg = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG];
+    const auto* entries = reinterpret_cast<const IMAGE_DEBUG_DIRECTORY*>(bytes + dbg.VirtualAddress);
+    for (size_t i = 0; dbg.VirtualAddress != 0 && i < dbg.Size / sizeof(IMAGE_DEBUG_DIRECTORY); ++i) {
+        const unsigned char* cv = bytes + entries[i].AddressOfRawData;
+        if (entries[i].Type == IMAGE_DEBUG_TYPE_CODEVIEW && entries[i].AddressOfRawData != 0 &&
+            entries[i].SizeOfData > 24 && std::memcmp(cv, "RSDS", 4) == 0) {
+            const char* pdb = reinterpret_cast<const char*>(cv + 24); // RSDS, GUID (16), age (4), path
+            const char* slash = std::strrchr(pdb, '\\');
+            std::snprintf(out, n, "%.64s+0x%llx", slash != nullptr ? slash + 1 : pdb, offset);
+            return;
+        }
+    }
+    std::snprintf(out, n, "image@0x%llx+0x%llx", static_cast<unsigned long long>(reinterpret_cast<DWORD64>(base)),
+                  offset);
 }
 
 void writeDump(EXCEPTION_POINTERS* ep, int index) {
@@ -116,12 +136,12 @@ void writeDump(EXCEPTION_POINTERS* ep, int index) {
     }
 }
 
+// The faulting thread's stack as raw module+offset frames, unwound with the x64 unwind tables (RtlLookupFunctionEntry /
+// RtlVirtualUnwind, what the exception dispatcher itself uses). No symbolization in the faulting process: dbghelp's
+// SymInitialize / StackWalk64 can block on the loader lock a suspended driver thread holds (review of f04.t02).
+// Symbolize offline: `llvm-symbolizer --obj=<module> <offset>` or `cdb -z <dmp>` (ENG_CRASH_DUMP_DIR).
 void printStack(const CONTEXT& faultCtx) {
-    std::lock_guard<std::mutex> lock(g_symLock);
-    HANDLE proc = GetCurrentProcess();
-    HANDLE thread = GetCurrentThread();
-    SymSetOptions(SymGetOptions() | SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
-    SymInitialize(proc, nullptr, TRUE);
+#if defined(_M_X64)
     CONTEXT ctx = faultCtx;
     if (ctx.Rip == 0) {
         // A call through a null pointer: no frame at 0; the caller's return address is on top of the stack.
@@ -129,37 +149,26 @@ void printStack(const CONTEXT& faultCtx) {
         ctx.Rip = *reinterpret_cast<const DWORD64*>(ctx.Rsp);
         ctx.Rsp += 8;
     }
-    STACKFRAME64 sf{};
-    sf.AddrPC.Offset = ctx.Rip;
-    sf.AddrPC.Mode = AddrModeFlat;
-    sf.AddrFrame.Offset = ctx.Rbp;
-    sf.AddrFrame.Mode = AddrModeFlat;
-    sf.AddrStack.Offset = ctx.Rsp;
-    sf.AddrStack.Mode = AddrModeFlat;
-    alignas(SYMBOL_INFO) char symBuf[sizeof(SYMBOL_INFO) + 512] = {};
-    for (int i = 0; i < 64; ++i) {
-        if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, thread, &sf, &ctx, nullptr, SymFunctionTableAccess64,
-                         SymGetModuleBase64, nullptr) ||
-            sf.AddrPC.Offset == 0) {
-            break;
-        }
-        const DWORD64 pc = sf.AddrPC.Offset;
+    for (int i = 0; i < 64 && ctx.Rip != 0; ++i) {
         char mod[MAX_PATH + 32];
-        moduleOf(pc, mod, sizeof(mod));
-        auto* sym = reinterpret_cast<SYMBOL_INFO*>(symBuf);
-        sym->SizeOfStruct = sizeof(SYMBOL_INFO);
-        sym->MaxNameLen = 511;
-        DWORD64 symDisp = 0;
-        const bool haveSym = SymFromAddr(proc, pc, &symDisp, sym) != FALSE;
-        IMAGEHLP_LINE64 line{};
-        line.SizeOfStruct = sizeof(line);
-        DWORD lineDisp = 0;
-        const bool haveLine = SymGetLineFromAddr64(proc, pc, &lineDisp, &line) != FALSE;
-        std::printf("[crash]   #%02d %s %s+0x%llx %s(%lu)\n", i, mod, haveSym ? sym->Name : "?",
-                    static_cast<unsigned long long>(symDisp), haveLine ? line.FileName : "",
-                    haveLine ? line.LineNumber : 0ul);
+        moduleOf(ctx.Rip, mod, sizeof(mod));
+        std::printf("[crash]   #%02d 0x%llx %s\n", i, static_cast<unsigned long long>(ctx.Rip), mod);
+        DWORD64 imageBase = 0;
+        PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Rip, &imageBase, nullptr);
+        if (fn == nullptr) {
+            // A leaf function (no unwind data): the return address is on top of the stack.
+            ctx.Rip = *reinterpret_cast<const DWORD64*>(ctx.Rsp);
+            ctx.Rsp += 8;
+        } else {
+            void* handlerData = nullptr;
+            DWORD64 establisherFrame = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, ctx.Rip, fn, &ctx, &handlerData, &establisherFrame, nullptr);
+        }
     }
-    SymCleanup(proc);
+#else
+    (void)faultCtx;
+    std::printf("[crash]   (stack walk: x64 only)\n");
+#endif
 }
 
 LONG CALLBACK onException(EXCEPTION_POINTERS* ep) {

@@ -215,3 +215,33 @@ TEST_CASE("applyAnimations at t = 0 equals instantiate on every animated Sample-
 }
 
 } // TEST_SUITE
+
+TEST_SUITE("scene.hostile") {
+
+// Review Focus 1 (no hang on hostile animation data): the default-set overlap check is linear in the channel count.
+// 2 x 200000 distinct channels: a pairwise comparison (4e10 string compares) cannot finish inside the ctest TIMEOUT of
+// unit.scene.hostile (120 s); one hash set of the set's properties takes well under a second. No clock is read here.
+TEST_CASE("defaultAnimationSet: many channels in several animations, no pairwise comparison") {
+    constexpr size_t kChannels = 200000;
+    asset::ModelData m;
+    m.nodes.resize(1);
+    const auto anim = [&](const std::string& prefix, size_t count) {
+        asset::Animation a;
+        a.samplers.push_back(sampler({0.0f}, {1.0f}, 1));
+        a.channels.reserve(count);
+        for (size_t i = 0; i < count; ++i) {
+            a.channels.push_back({0, -1, asset::AnimationChannel::Path::Pointer,
+                                  prefix + std::to_string(i) + "/emissiveStrength"});
+        }
+        return a;
+    };
+    m.animations.push_back(anim("/materials/a", kChannels));
+    m.animations.push_back(anim("/materials/b", kChannels));
+    asset::Animation overlap = anim("/materials/c", 10);
+    overlap.channels.push_back({0, -1, asset::AnimationChannel::Path::Pointer, "/materials/b199999/emissiveStrength"});
+    m.animations.push_back(overlap);                    // shares one property with animation 1: left out
+    m.animations.push_back(anim("/materials/c", 10));   // disjoint from 0, 1 (2 is not in the set)
+    CHECK(scene::defaultAnimationSet(m) == std::vector<uint32_t>{0, 1, 3});
+}
+
+} // TEST_SUITE
