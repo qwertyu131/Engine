@@ -21,6 +21,7 @@
 #include <format>
 #include <fstream>
 #include <new>
+#include <optional>
 #include <system_error>
 
 namespace eng::asset {
@@ -483,7 +484,10 @@ Result<ModelData> convert(Context& c) {
     // Skin caps and the JOINTS check (plan F4 Task 2, Review Focus 1). A skin with more than r.Asset.MaxJoints joints is
     // ignored: its nodes draw unskinned (warning). For every node with a (kept) skin and a mesh, every JOINTS_0 / 1
     // value must index one of the skin's joints, whatever its weight (glTF-Validator ACCESSOR_JOINTS_INDEX_OOB checks
-    // every value, also those with weight 0): an out-of-range index never reaches the GPU.
+    // every value, also those with weight 0): an out-of-range index never reaches the GPU. The largest JOINTS value of
+    // a mesh is computed once (on the first skinned node that uses it) and each node compares that one number with its
+    // skin's joint count, so many nodes sharing one large mesh stay linear (f04.t02 review round 3: a per-node scan was
+    // nodes x vertices). Only a failing node rescans its mesh once, for the first offending value, then the load stops.
     std::vector<uint8_t> skinIgnored(m.skins.size(), 0);
     for (size_t i = 0; i < m.skins.size(); ++i) {
         if (m.skins[i].joints.size() > c.options.maxJoints) {
@@ -493,6 +497,7 @@ Result<ModelData> convert(Context& c) {
                                i, m.skins[i].joints.size(), c.options.maxJoints));
         }
     }
+    std::vector<std::optional<int64_t>> maxJointValue(m.meshes.size()); // per mesh: largest JOINTS value, -1 = none
     for (size_t n = 0; n < m.nodes.size(); ++n) {
         Node& node = m.nodes[n];
         if (node.skin < 0) {
@@ -506,14 +511,32 @@ Result<ModelData> convert(Context& c) {
             continue;
         }
         const size_t count = m.skins[node.skin].joints.size();
-        for (const Primitive& prim : m.meshes[node.mesh].primitives) {
+        const std::vector<Primitive>& prims = m.meshes[node.mesh].primitives;
+        if (!maxJointValue[node.mesh]) {
+            uint32_t mx = 0;
+            bool any = false;
+            for (const Primitive& prim : prims) {
+                for (size_t set = 0; set < 2; ++set) {
+                    for (const auto& j : prim.joints[set]) {
+                        for (size_t k = 0; k < 4; ++k) {
+                            mx = std::max<uint32_t>(mx, j[k]);
+                            any = true;
+                        }
+                    }
+                }
+            }
+            maxJointValue[node.mesh] = any ? int64_t(mx) : -1;
+        }
+        if (*maxJointValue[node.mesh] < 0 || uint64_t(*maxJointValue[node.mesh]) < count) {
+            continue;
+        }
+        for (const Primitive& prim : prims) {
             for (size_t set = 0; set < 2; ++set) {
-                const auto& joints = prim.joints[set];
-                for (size_t v = 0; v < joints.size(); ++v) {
+                for (const auto& j : prim.joints[set]) {
                     for (size_t k = 0; k < 4; ++k) {
-                        if (joints[v][k] >= count) {
+                        if (j[k] >= count) {
                             return std::unexpected(fail(std::format("node {}: JOINTS index {} >= skin {} joint count {}",
-                                                                    n, joints[v][k], node.skin, count)));
+                                                                    n, j[k], node.skin, count)));
                         }
                     }
                 }
@@ -527,6 +550,14 @@ Result<ModelData> convert(Context& c) {
     //   bounds of both accessors (no allocation) -> r.Asset.MaxAnimationKeys (the sampler and its channels dropped) ->
     //   decode -> input SCALAR, finite, >= 0, strictly increasing; output finite -> per channel: the output type of
     //   the path and its element count (keys x (CUBICSPLINE ? 3 : 1) x (weights ? morph targets : 1)).
+    // The morph target count of each mesh (its largest primitive's), once: a weights channel reads it instead of
+    // walking the mesh's primitives (channels x primitives otherwise, f04.t02 review round 3).
+    std::vector<uint64_t> meshTargets(a.meshes.size(), 0);
+    for (size_t i = 0; i < a.meshes.size(); ++i) {
+        for (const fastgltf::Primitive& fp : a.meshes[i].primitives) {
+            meshTargets[i] = std::max<uint64_t>(meshTargets[i], fp.targets.size());
+        }
+    }
     const nlohmann::json* janims = arrayAt(c.json, "animations");
     if (!a.animations.empty() && (!janims || janims->size() != a.animations.size())) {
         return std::unexpected(fail("animations: the JSON and the parsed document disagree"));
@@ -555,6 +586,10 @@ Result<ModelData> convert(Context& c) {
             }
             if (a.accessors[sm.inputAccessor].type != fastgltf::AccessorType::Scalar) {
                 return std::unexpected(fail(ws + ": input must be SCALAR"));
+            }
+            // glTF 2.0 section 3.11: key times are FLOAT (validator ANIMATION_SAMPLER_INPUT_ACCESSOR_INVALID_FORMAT).
+            if (a.accessors[sm.inputAccessor].componentType != fastgltf::ComponentType::Float) {
+                return std::unexpected(fail(ws + ": input must be FLOAT"));
             }
             for (const size_t acc : {sm.inputAccessor, sm.outputAccessor}) {
                 if (auto r = validateAccessor(c, acc); !r) {
@@ -682,15 +717,24 @@ Result<ModelData> convert(Context& c) {
                     return std::unexpected(fail(std::format("{}: {} output must be {}", wc, path,
                                                             rot ? "VEC4" : wts ? "SCALAR" : "VEC3")));
                 }
+                // Component type (glTF 2.0 section 3.11, validator ANIMATION_SAMPLER_OUTPUT_ACCESSOR_INVALID_FORMAT;
+                // f04.t02 review round 3): translation / scale FLOAT only; rotation / weights FLOAT or a normalized
+                // BYTE / UNSIGNED_BYTE / SHORT / UNSIGNED_SHORT (pinned validator measured on each combination).
+                const fastgltf::ComponentType ct = out.componentType;
+                const bool normInt = out.normalized && (ct == fastgltf::ComponentType::Byte ||
+                                                        ct == fastgltf::ComponentType::UnsignedByte ||
+                                                        ct == fastgltf::ComponentType::Short ||
+                                                        ct == fastgltf::ComponentType::UnsignedShort);
+                if (ct != fastgltf::ComponentType::Float && !((rot || wts) && normInt)) {
+                    return std::unexpected(fail(std::format("{}: {} output must be FLOAT{}", wc, path,
+                                                            rot || wts ? " or a normalized BYTE / UNSIGNED_BYTE / SHORT / "
+                                                                         "UNSIGNED_SHORT"
+                                                                       : "")));
+                }
                 uint64_t targets = 1;
                 if (wts) {
                     const int mesh = m.nodes[oc.node].mesh;
-                    targets = 0;
-                    if (mesh >= 0) {
-                        for (const fastgltf::Primitive& fp : a.meshes[mesh].primitives) {
-                            targets = std::max<uint64_t>(targets, fp.targets.size());
-                        }
-                    }
+                    targets = mesh >= 0 ? meshTargets[mesh] : 0;
                 }
                 const bool cubic = o.samplers[oc.sampler].interpolation == AnimationSampler::Interpolation::CubicSpline;
                 const uint64_t expected = uint64_t(keys[oc.sampler]) * (cubic ? 3u : 1u) * targets;

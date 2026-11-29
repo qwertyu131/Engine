@@ -12,7 +12,8 @@ Layout:
                skin_no_ibm (a skin without inverseBindMatrices: identity, renders), anim_keys_over_cap (a 5-key
                sampler: dropped with LoadOptions::maxAnimationKeys = 4), anim_no_target (a channel with neither a
                node nor a pointer: info, ignored), morph_two_targets (2 targets, mesh weights (1, 1), no animation:
-               the r.Asset.MaxMorphTargets = 1 facade case).
+               the r.Asset.MaxMorphTargets = 1 facade case), anim_rotation_short (a rotation output stored as
+               normalized SHORT VEC4: loads, decoded to float).
 
 Every fixture is one triangle (POSITION (0,0,0) (1,0,0) (0,1,0), uint16 indices 0 1 2) on node 0 plus the data of the
 case, all in one data-URI buffer (NaN / Inf keys live in the binary payload: JSON has no NaN). Stdlib only.
@@ -124,6 +125,16 @@ def skinned(doc: Doc, joints: list[tuple[int, int, int, int]], joint_count: int,
     doc.doc["scenes"][0]["nodes"] = [0, 1]
 
 
+ROTATION_SHORT = [(0, 0, 0, 32767), (0, 0, -32768, 0), (23170, 0, 0, 23170)]
+
+
+def rotation_short(doc: Doc, normalized: bool) -> None:
+    """Node 0: a 3-key LINEAR rotation channel whose output is SHORT VEC4 (ROTATION_SHORT)."""
+    i = doc.times([0.0, 0.5, 1.0])
+    o = doc.add(b"".join(struct.pack("<4h", *q) for q in ROTATION_SHORT), "VEC4", 3, 5122, normalized=normalized)
+    doc.animation([{"input": i, "output": o}], [{"sampler": 0, "target": {"node": 0, "path": "rotation"}}])
+
+
 def fixtures() -> dict[str, bytes]:
     """Relative path under tests/assets/f04 -> file bytes."""
     files: dict[str, bytes] = {}
@@ -180,6 +191,30 @@ def fixtures() -> dict[str, bytes]:
     translation_anim(d, [0.0, 1.0], [0.0] * 6, path="rotation")
     bad("anim_rotation_vec3.gltf", d, "rotation output must be VEC4", "a rotation output that is VEC3",
         "ANIMATION_SAMPLER_OUTPUT_ACCESSOR_INVALID_FORMAT")
+
+    # Component types (glTF 2.0 section 3.11, f04.t02 review round 3): the input must be FLOAT; a translation / scale
+    # output FLOAT; rotation / weights FLOAT or a normalized BYTE / UNSIGNED_BYTE / SHORT / UNSIGNED_SHORT. The pinned
+    # validator reports both below as errors (measured; also with KHR_mesh_quantization, which leaves animation alone).
+    d = Doc()
+    i = d.add(struct.pack("<2H", 0, 1), "SCALAR", 2, 5123, minmax=([0], [1]))  # increasing, so only the type is wrong
+    o = d.values([0.0] * 6, "VEC3")
+    d.animation([{"input": i, "output": o}], [{"sampler": 0, "target": {"node": 0, "path": "translation"}}])
+    bad("anim_input_not_float.gltf", d, "input must be FLOAT", "an UNSIGNED_SHORT input with increasing keys",
+        "ANIMATION_SAMPLER_INPUT_ACCESSOR_INVALID_FORMAT")
+
+    d = Doc()
+    i = d.times([0.0, 1.0])
+    o = d.add(struct.pack("<6b", 1, 1, 1, 2, 2, 2), "VEC3", 2, 5120)
+    d.animation([{"input": i, "output": o}], [{"sampler": 0, "target": {"node": 0, "path": "scale"}}])
+    bad("anim_scale_byte.gltf", d, "scale output must be FLOAT", "a scale output stored as non-normalized BYTE VEC3",
+        "ANIMATION_SAMPLER_OUTPUT_ACCESSOR_INVALID_FORMAT")
+
+    # The rotation data of the valid anim_rotation_short.gltf below, but not normalized: integer SHORT is not a
+    # rotation output type (only normalized integers are).
+    d = Doc()
+    rotation_short(d, normalized=False)
+    bad("anim_rotation_short_not_normalized.gltf", d, "rotation output must be FLOAT or a normalized",
+        "a rotation output stored as non-normalized SHORT VEC4", "ANIMATION_SAMPLER_OUTPUT_ACCESSOR_INVALID_FORMAT")
 
     d = Doc()
     translation_anim(d, [0.0, 1.0], [0.0] * 6)
@@ -250,6 +285,12 @@ def fixtures() -> dict[str, bytes]:
     d.animation([{"input": i, "output": o}], [{"sampler": 0, "target": {"path": "translation"}},
                                               {"sampler": 0, "target": {"node": 0, "path": "translation"}}])
     files["anim_no_target.gltf"] = d.bytes()
+
+    # A rotation output stored as normalized SHORT VEC4 (glTF 2.0 section 3.11 allows it): 3 keys, decoded by
+    # max(v / 32767, -1): (0, 0, 0, 1), (0, 0, -1, 0) (-32768 clamps to -1), (23170 / 32767, 0, 0, 23170 / 32767).
+    d = Doc()
+    rotation_short(d, normalized=True)
+    files["anim_rotation_short.gltf"] = d.bytes()
     return files
 
 

@@ -54,13 +54,17 @@ foreach(suite loader missing paths bad conformance decoders)
     add_test(NAME unit.asset.${suite} COMMAND asset_unit_tests --test-suite=asset.${suite} --no-version=true)
     set_tests_properties(unit.asset.${suite} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endforeach()
-set_tests_properties(unit.asset.conformance unit.asset.decoders PROPERTIES TIMEOUT 1200)
+# Every Sample-Assets variant: ~610 s (decoders) / ~350 s (conformance) Debug alone on the dev machine. Under
+# `ctest -j 8` the review tree measured decoders > 1200 s twice (f04.t02 review round 3), so 3600 s as under ASan.
+# After TIMEOUT 3600 + PROCESSORS 4 (main tree, `ctest -j 8`, 92/92, build/f4_r5/ctest.txt): decoders 619.8 s,
+# conformance 325.7 s. The cause of the > 1200 s runs is inferred (CPU contention from the CPU-IBL tests), not measured.
+set_tests_properties(unit.asset.conformance unit.asset.decoders PROPERTIES TIMEOUT 3600)
 # unit.asset.bad compares the CPU time of two loads (linear parent chain): alone, so no other test shares its cores
 # (review of f04.t02: the ratio failed once under `ctest -j 8`).
 set_tests_properties(unit.asset.bad PROPERTIES RUN_SERIAL TRUE)
 if(ENG_ASAN)
-    # Every Sample-Assets decoder variant under ASan: ~980 s Debug on the dev machine (review of f03.t03), too close to
-    # 1200 s; 3600 s leaves a 3.5x margin.
+    # Every Sample-Assets decoder variant under ASan: ~980 s Debug on the dev machine (review of f03.t03); 3600 s
+    # leaves a 3.5x margin (the same TIMEOUT as the Debug build above).
     set_tests_properties(unit.asset.conformance unit.asset.decoders PROPERTIES TIMEOUT 3600)
 endif()
 if(ENG_ASAN AND MSVC)
@@ -274,6 +278,12 @@ if(TARGET shaders)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+    if(TEST unit.renderer.d3d11-fl10_0)
+        # T0 builds the IBL on the CPU (IblCpu.cpp parallelFor: one thread per hardware thread). PROCESSORS keeps at
+        # most two such tests side by side under `ctest -j 8` (f04.t02 review round 3: the long tests ran 2-6x
+        # slower when five of them started together).
+        set_tests_properties(unit.renderer.d3d11-fl10_0 PROPERTIES PROCESSORS 4)
+    endif()
 
     # Reference mode (F3 Task 5): the IBL port (CPU vs GPU, engine/renderer internals) and the reference-mode cvars,
     # plus facade renders of degenerate scenes (Review Focus 5). Links the engine-internal renderer library as well.
@@ -294,6 +304,9 @@ if(TARGET shaders)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+    if(TEST unit.reference.d3d11-fl10_0)
+        set_tests_properties(unit.reference.d3d11-fl10_0 PROPERTIES PROCESSORS 4) # CPU IBL, see unit.renderer above
+    endif()
     # Plan F4 Task 1 carry-over 9: CPU vs GPU prefilter at the default r.IBL.Resolution (doctest::skip in the source,
     # so the unit.reference.* entries above leave it out). Label `slow`: part of the gate; T1 / T2 only (T0 has no
     # GPU prefilter).
@@ -304,6 +317,7 @@ if(TARGET shaders)
         set_tests_properties(unit.reference.prefilter_default.${b} PROPERTIES
             LABELS slow
             TIMEOUT 3600
+            PROCESSORS 4
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
@@ -320,6 +334,7 @@ if(TARGET shaders)
         set_tests_properties(unit.reference.lut_grazing.${b} PROPERTIES
             LABELS slow
             TIMEOUT 3600
+            PROCESSORS 4
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()

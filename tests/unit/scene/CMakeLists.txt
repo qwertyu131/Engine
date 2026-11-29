@@ -20,5 +20,6 @@ foreach(suite animation guard hostile)
     set_tests_properties(unit.scene.${suite} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endforeach()
 set_tests_properties(unit.scene.guard PROPERTIES TIMEOUT 1200)
-# Review Focus 1: a quadratic default-set check on 2 x 200000 channels cannot finish in 120 s (the linear one: < 1 s).
+# Review Focus 1: a quadratic default-set check on 2 x 200000 channels cannot finish in 120 s (the linear one: 3.4 - 3.9 s
+# Debug alone, 17 - 22 s measured in the review tree under `ctest -j 8`).
 set_tests_properties(unit.scene.hostile PROPERTIES TIMEOUT 120)

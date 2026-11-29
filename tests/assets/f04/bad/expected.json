@@ -56,6 +56,24 @@
    "validator": "ANIMATION_SAMPLER_OUTPUT_ACCESSOR_INVALID_FORMAT"
   },
   {
+   "file": "anim_input_not_float.gltf",
+   "message": "input must be FLOAT",
+   "reviewFocus": "an UNSIGNED_SHORT input with increasing keys",
+   "validator": "ANIMATION_SAMPLER_INPUT_ACCESSOR_INVALID_FORMAT"
+  },
+  {
+   "file": "anim_scale_byte.gltf",
+   "message": "scale output must be FLOAT",
+   "reviewFocus": "a scale output stored as non-normalized BYTE VEC3",
+   "validator": "ANIMATION_SAMPLER_OUTPUT_ACCESSOR_INVALID_FORMAT"
+  },
+  {
+   "file": "anim_rotation_short_not_normalized.gltf",
+   "message": "rotation output must be FLOAT or a normalized",
+   "reviewFocus": "a rotation output stored as non-normalized SHORT VEC4",
+   "validator": "ANIMATION_SAMPLER_OUTPUT_ACCESSOR_INVALID_FORMAT"
+  },
+  {
    "file": "anim_count_2e31.gltf",
    "message": "accessor 2",
    "reviewFocus": "a 2^31 key count (input accessor past its bufferView)",

@@ -136,6 +136,8 @@ if(ENG_RHI_D3D11)
                       ARGS --backend d3d11 --d3d11-feature-level 10_0
                            --scene ${PROJECT_SOURCE_DIR}/tests/assets/f03/lights/spot.gltf --width 64 --height 64
                            --cvar r.Lighting.MaxLights=64 --out @WORK@/m.png)
+    # T0: the CPU IBL takes every hardware thread (see unit.renderer.d3d11-fl10_0 in tests/unit/CMakeLists.txt).
+    set_tests_properties(headless.cli.maxlights_t0_cmdline PROPERTIES PROCESSORS 4)
 endif()
 
 foreach(t dump_caps_d3d11_fl10_0 dump_caps_d3d11_warp dump_caps_vulkan bench_gpu_d3d11 bench_gpu_vulkan light_gpu_d3d11

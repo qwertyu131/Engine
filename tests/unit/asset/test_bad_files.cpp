@@ -9,9 +9,13 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
+#include <functional>
 #include <set>
 #include <string>
+#include <system_error>
+#include <utility>
 
 #if defined(_WIN32)
 #define NOMINMAX
@@ -21,6 +25,7 @@
 #include <psapi.h>
 #else
 #include <ctime>
+#include <unistd.h>
 #endif
 
 using namespace eng::asset;
@@ -241,7 +246,8 @@ TEST_CASE("every f04 bad/ fixture: exit 2 with its message; each is a glTF-Valid
     for (const char* kind : {"anim_output_count.gltf", "anim_output_count_cubic.gltf", "anim_output_count_weights.gltf",
                              "anim_input_not_increasing.gltf", "anim_input_negative.gltf", "anim_input_nan.gltf",
                              "anim_output_inf.gltf", "anim_rotation_vec3.gltf", "anim_count_2e31.gltf",
-                             "skin_joints_oob.gltf", "anim_input_not_scalar.gltf"}) {
+                             "skin_joints_oob.gltf", "anim_input_not_scalar.gltf", "anim_input_not_float.gltf",
+                             "anim_scale_byte.gltf", "anim_rotation_short_not_normalized.gltf"}) {
         CHECK_MESSAGE(listed.count(kind) == 1, kind);
     }
 }
@@ -256,6 +262,141 @@ TEST_CASE("a skin without inverseBindMatrices loads with identity matrices") {
     CHECK(r->skins[0].inverseBindMatrices[0] == identity);
     CHECK(r->skins[0].inverseBindMatrices[1] == identity);
     CHECK(r->nodes[0].skin == 0);
+}
+
+// Review Focus 1 (no hang on hostile data), f04.t02 review round 3: the per-node JOINTS check must not rescan the
+// mesh. The case compares process CPU time (best of 3, unit.asset.bad runs RUN_SERIAL) of two generated files that
+// differ only in the number of nodes sharing the mesh, so Debug, Release and ASan use the same bound.
+namespace {
+
+// Writes <stem>.gltf + <stem>.bin into the temp directory and returns the .gltf path.
+std::filesystem::path writeGenerated(const std::string& stem, nlohmann::json doc, const std::string& bin) {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path();
+    doc["buffers"] = nlohmann::json::array({{{"byteLength", bin.size()}, {"uri", stem + ".bin"}}});
+    std::ofstream(dir / u8path(stem + ".bin"), std::ios::binary) << bin;
+    std::ofstream(dir / u8path(stem + ".gltf"), std::ios::binary) << doc.dump();
+    return dir / u8path(stem + ".gltf");
+}
+
+// Removes <stem>.gltf + <stem>.bin when it goes out of scope, also when a REQUIRE throws first.
+struct GeneratedFile {
+    std::filesystem::path gltf;
+    explicit GeneratedFile(std::filesystem::path p) : gltf(std::move(p)) {}
+    GeneratedFile(const GeneratedFile&) = delete;
+    GeneratedFile& operator=(const GeneratedFile&) = delete;
+    ~GeneratedFile() {
+        std::filesystem::path bin = gltf;
+        bin.replace_extension(".bin");
+        std::error_code ec;
+        std::filesystem::remove(gltf, ec);
+        std::filesystem::remove(bin, ec);
+    }
+};
+
+// The process id in the name: the win-msvc and ASan unit.asset.bad runs may overlap.
+std::string generatedStem(const char* name) {
+#if defined(_WIN32)
+    const unsigned long pid = GetCurrentProcessId();
+#else
+    const unsigned long pid = static_cast<unsigned long>(getpid());
+#endif
+    return std::string(name) + "_" + std::to_string(pid);
+}
+
+double bestCpuLoad(const std::filesystem::path& file, const std::function<void(const ModelData&)>& check) {
+    double best = 0.0;
+    for (int run = 0; run < 3; ++run) {
+        const double t0 = processCpuSeconds();
+        const Result<ModelData> r = loadGltf(file, LoadOptions{}, nullptr);
+        const double s = processCpuSeconds() - t0;
+        REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+        check(*r);
+        best = run == 0 ? s : std::min(best, s);
+    }
+    return best;
+}
+
+template <class T> void appendPod(std::string& bin, const T& v) {
+    bin.append(reinterpret_cast<const char*>(&v), sizeof(T));
+}
+
+} // namespace
+
+TEST_CASE("many nodes sharing one large skinned mesh: the JOINTS check is linear (one scan per mesh)") {
+    // One mesh of 199998 non-indexed vertices (POSITION, JOINTS_0 = 0 as UNSIGNED_BYTE, WEIGHTS_0 = (1, 0, 0, 0)), a
+    // one-joint skin (node 0). File A: 1 skinned node uses the mesh; file B: 2000 skinned nodes use it. A per-node scan
+    // of the mesh's JOINTS (2000 x 199998 values) takes seconds in Debug; one scan per mesh leaves B ~ A.
+    constexpr uint32_t verts = 199998;
+    std::string bin;
+    bin.reserve(size_t(verts) * (12 + 4 + 16));
+    for (uint32_t v = 0; v < verts; ++v) {
+        const float p[3] = {float(v % 3 == 1), float(v % 3 == 2), 0.0f};
+        for (const float f : p) {
+            appendPod(bin, f);
+        }
+    }
+    const size_t jointsOff = bin.size();
+    bin.append(size_t(verts) * 4, '\0');
+    const size_t weightsOff = bin.size();
+    for (uint32_t v = 0; v < verts; ++v) {
+        for (const float f : {1.0f, 0.0f, 0.0f, 0.0f}) {
+            appendPod(bin, f);
+        }
+    }
+    const auto makeDoc = [&](size_t skinnedNodes) {
+        nlohmann::json doc;
+        doc["asset"] = {{"version", "2.0"}};
+        doc["bufferViews"] = nlohmann::json::array({
+            {{"buffer", 0}, {"byteOffset", 0}, {"byteLength", jointsOff}, {"target", 34962}},
+            {{"buffer", 0}, {"byteOffset", jointsOff}, {"byteLength", weightsOff - jointsOff}, {"target", 34962}},
+            {{"buffer", 0}, {"byteOffset", weightsOff}, {"byteLength", bin.size() - weightsOff}, {"target", 34962}}});
+        doc["accessors"] = nlohmann::json::array({
+            {{"bufferView", 0}, {"componentType", 5126}, {"count", verts}, {"type", "VEC3"},
+             {"min", {0.0, 0.0, 0.0}}, {"max", {1.0, 1.0, 0.0}}},
+            {{"bufferView", 1}, {"componentType", 5121}, {"count", verts}, {"type", "VEC4"}},
+            {{"bufferView", 2}, {"componentType", 5126}, {"count", verts}, {"type", "VEC4"}}});
+        doc["meshes"] = nlohmann::json::array(
+            {{{"primitives", nlohmann::json::array({{{"attributes", {{"POSITION", 0}, {"JOINTS_0", 1}, {"WEIGHTS_0", 2}}}}})}}});
+        doc["skins"] = nlohmann::json::array({{{"joints", {0}}}});
+        nlohmann::json nodes = nlohmann::json::array({{{"name", "joint"}}});
+        nlohmann::json roots = nlohmann::json::array({0});
+        for (size_t n = 0; n < skinnedNodes; ++n) {
+            nodes.push_back({{"mesh", 0}, {"skin", 0}});
+            roots.push_back(n + 1);
+        }
+        doc["nodes"] = nodes;
+        doc["scenes"] = nlohmann::json::array({{{"nodes", roots}}});
+        doc["scene"] = 0;
+        return doc;
+    };
+    const GeneratedFile a{writeGenerated(generatedStem("eng_f04_joints_1"), makeDoc(1), bin)};
+    const GeneratedFile b{writeGenerated(generatedStem("eng_f04_joints_2000"), makeDoc(2000), bin)};
+    const double t1 = bestCpuLoad(a.gltf, [](const ModelData& m) { CHECK(m.nodes.size() == 2); });
+    const double t2 = bestCpuLoad(b.gltf, [](const ModelData& m) {
+        CHECK(m.nodes.size() == 2001);
+        CHECK(m.nodes.back().skin == 0);
+    });
+    MESSAGE("1 skinned node: best of 3 " << t1 << " CPU s; 2000 skinned nodes: " << t2 << " CPU s");
+    CHECK(t2 < 3.0 * t1 + 0.05);
+}
+
+TEST_CASE("a rotation output stored as normalized SHORT VEC4 loads, decoded to float (glTF 2.0 section 3.11)") {
+    // scripts/make_f04_assets.py ROTATION_SHORT: (0, 0, 0, 32767), (0, 0, -32768, 0), (23170, 0, 0, 23170); the
+    // normalized SHORT decode is max(v / 32767, -1). bad/anim_rotation_short_not_normalized.gltf (the same data, not
+    // normalized) gives exit 2 (the expected.json case above).
+    const Result<ModelData> r = loadGltf(f04Dir() / "anim_rotation_short.gltf", LoadOptions{}, nullptr);
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    REQUIRE(r->animations.size() == 1);
+    REQUIRE(r->animations[0].channels.size() == 1);
+    CHECK(r->animations[0].channels[0].path == AnimationChannel::Path::Rotation);
+    const AnimationSampler& s = r->animations[0].samplers.at(0);
+    CHECK(s.outputComponents == 4);
+    REQUIRE(s.output.size() == 12);
+    const float h = 23170.0f / 32767.0f;
+    const float want[12] = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, -1.0f, 0.0f, h, 0.0f, 0.0f, h};
+    for (size_t i = 0; i < 12; ++i) {
+        CHECK_MESSAGE(s.output[i] == doctest::Approx(want[i]).epsilon(1e-6), i);
+    }
 }
 
 TEST_CASE("r.Asset caps: a sampler over maxAnimationKeys is dropped with its channel, with a warning") {
