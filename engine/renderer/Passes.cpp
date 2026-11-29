@@ -4,6 +4,7 @@
 #include "builtin/Ibl.h"
 #include "core/Log.h"
 #include "rhi/ShaderLibrary.h"
+#include "scene/Animation.h"
 
 #include <algorithm>
 #include <cmath>
@@ -86,7 +87,7 @@ ModelRenderer::~ModelRenderer() {
 
 Result<std::unique_ptr<ModelRenderer>> ModelRenderer::create(IDevice& device, const std::filesystem::path& shaderDir,
                                                              Format colorFormat, const asset::ModelData& model,
-                                                             const scene::SceneInstance& scene,
+                                                             scene::SceneInstance& scene,
                                                              const EnvironmentDesc& environment,
                                                              std::vector<asset::Diagnostic>& diags) {
     std::unique_ptr<ModelRenderer> r(new ModelRenderer(device, model, scene));
@@ -122,38 +123,8 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     // (per-object light selection, shadow-tile culling) and the scene box (shadow ranges).
     lights_ = sceneLights(model_, scene_);
     tierMaxLights_ = tier_ == "T0" ? kMaxLightsT0 : kMaxLightsT12;
-    for (uint32_t d = 0; d < scene_.draws.size(); ++d) {
-        const scene::DrawNode& dn = scene_.draws[d];
-        const auto& prims = gpu_->meshes()[dn.mesh];
-        for (uint32_t p = 0; p < prims.size(); ++p) {
-            const asset::Bounds& b = prims[p].bounds;
-            if (!b.valid) {
-                continue;
-            }
-            scene::Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
-            for (int c = 0; c < 8; ++c) {
-                const scene::Vec3 corner{(c & 1) ? b.max[0] : b.min[0], (c & 2) ? b.max[1] : b.min[1],
-                                         (c & 4) ? b.max[2] : b.min[2]};
-                const scene::Vec3 w = scene::transformPoint(dn.world, corner);
-                for (int k = 0; k < 3; ++k) {
-                    lo[k] = std::min(lo[k], w[k]);
-                    hi[k] = std::max(hi[k], w[k]);
-                }
-            }
-            if (!(std::isfinite(lo[0]) && std::isfinite(lo[1]) && std::isfinite(lo[2]) && std::isfinite(hi[0]) &&
-                  std::isfinite(hi[1]) && std::isfinite(hi[2]))) {
-                continue;
-            }
-            const scene::Vec3 centre{(lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f};
-            const scene::Vec3 half = scene::sub(hi, centre);
-            drawSpheres_[{d, p}] = {centre, std::sqrt(scene::dot(half, half))};
-            for (int k = 0; k < 3; ++k) {
-                sceneBounds_.min[k] = sceneBounds_.valid ? std::min(sceneBounds_.min[k], lo[k]) : lo[k];
-                sceneBounds_.max[k] = sceneBounds_.valid ? std::max(sceneBounds_.max[k], hi[k]) : hi[k];
-            }
-            sceneBounds_.valid = true;
-        }
-    }
+    refreshBounds();
+    active_ = scene::defaultAnimationSet(model_); // instantiate posed the scene with it at t = 0
     {
         const uint8_t white[4] = {255, 255, 255, 255};
         const SubresourceData init{std::as_bytes(std::span(white)), 0};
@@ -299,30 +270,147 @@ Result<void> ModelRenderer::makeIbl(const EnvironmentDesc& environment) {
     return {};
 }
 
+void ModelRenderer::refreshBounds() {
+    drawSpheres_.clear();
+    sceneBounds_ = {};
+    for (uint32_t d = 0; d < scene_.draws.size(); ++d) {
+        const scene::DrawNode& dn = scene_.draws[d];
+        if (!dn.visible) {
+            continue;
+        }
+        const auto& prims = gpu_->meshes()[dn.mesh];
+        for (uint32_t p = 0; p < prims.size(); ++p) {
+            const asset::Bounds& b = prims[p].bounds;
+            if (!b.valid) {
+                continue;
+            }
+            scene::Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+            for (int c = 0; c < 8; ++c) {
+                const scene::Vec3 corner{(c & 1) ? b.max[0] : b.min[0], (c & 2) ? b.max[1] : b.min[1],
+                                         (c & 4) ? b.max[2] : b.min[2]};
+                const scene::Vec3 w = scene::transformPoint(dn.world, corner);
+                for (int k = 0; k < 3; ++k) {
+                    lo[k] = std::min(lo[k], w[k]);
+                    hi[k] = std::max(hi[k], w[k]);
+                }
+            }
+            if (!(std::isfinite(lo[0]) && std::isfinite(lo[1]) && std::isfinite(lo[2]) && std::isfinite(hi[0]) &&
+                  std::isfinite(hi[1]) && std::isfinite(hi[2]))) {
+                continue;
+            }
+            const scene::Vec3 centre{(lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f};
+            const scene::Vec3 half = scene::sub(hi, centre);
+            drawSpheres_[{d, p}] = {centre, std::sqrt(scene::dot(half, half))};
+            for (int k = 0; k < 3; ++k) {
+                sceneBounds_.min[k] = sceneBounds_.valid ? std::min(sceneBounds_.min[k], lo[k]) : lo[k];
+                sceneBounds_.max[k] = sceneBounds_.valid ? std::max(sceneBounds_.max[k], hi[k]) : hi[k];
+            }
+            sceneBounds_.valid = true;
+        }
+    }
+}
+
+ObjectCB ModelRenderer::objectData(uint32_t d, const GpuPrimitive& g) const {
+    const scene::DrawNode& dn = scene_.draws[d];
+    ObjectCB ob{};
+    copyMat(ob.world, dn.world);
+    copyMat(ob.normalMatrix, dn.normalMatrix);
+    ob.morphInfo[0] = std::min<uint32_t>(g.targetCount, static_cast<uint32_t>(dn.morphWeights.size()));
+    ob.morphInfo[1] = g.vertexCount;
+    ob.morphInfo[2] = g.tangentDeltas ? 1u : 0u;
+    ob.morphInfo[3] = (g.unlitNoNormal ? kObjectUnlit : 0u) | (g.ignoreNormalMap ? kObjectNoNormalMap : 0u);
+    for (uint32_t t = 0; t < 8 && t < dn.morphWeights.size(); ++t) {
+        ob.morphWeights[t / 4][t % 4] = dn.morphWeights[t];
+    }
+    return ob;
+}
+
+// T0: the cbuffer array of T0_MAX_JOINTS pairs (the first 64 joints; zeros after the skin's); T1/T2: every joint.
+std::vector<float> ModelRenderer::jointData(uint32_t d) const {
+    const scene::DrawNode& dn = scene_.draws[d];
+    std::vector<float> j(dn.joints.size() * 16, 0.0f);
+    size_t count = dn.joints.size();
+    if (tier_ == "T0") {
+        count = std::min<size_t>(count, 2 * kT0MaxJoints);
+        j.assign(2 * kT0MaxJoints * 16, 0.0f);
+    }
+    for (size_t i = 0; i < count; ++i) {
+        std::memcpy(&j[i * 16], dn.joints[i].m.data(), 64);
+    }
+    return j;
+}
+
+std::vector<float> ModelRenderer::weightData(uint32_t d, const GpuPrimitive& g) const {
+    const scene::DrawNode& dn = scene_.draws[d];
+    std::vector<float> w(std::max<size_t>(g.targetCount, 4), 0.0f);
+    for (uint32_t t = 0; t < g.targetCount && t < dn.morphWeights.size(); ++t) {
+        w[t] = dn.morphWeights[t];
+    }
+    return w;
+}
+
 Result<void> ModelRenderer::makeDrawResources() {
     const bool t0 = tier_ == "T0";
+    // Plan F4 Task 3: which draws an animation of the model can change, over every animation (the active set changes
+    // at run time). A node is animated when a translation / rotation / scale channel targets it or an ancestor; a mesh
+    // when a weights channel targets a node that draws it (node.weights or the shared mesh.weights).
+    std::vector<char> nodeAnimated(model_.nodes.size(), 0), meshWeightsAnimated(model_.meshes.size(), 0);
+    for (const asset::Animation& a : model_.animations) {
+        for (const asset::AnimationChannel& c : a.channels) {
+            if (c.path == asset::AnimationChannel::Path::Pointer || c.node < 0 ||
+                static_cast<size_t>(c.node) >= model_.nodes.size()) {
+                continue;
+            }
+            if (c.path == asset::AnimationChannel::Path::Weights) {
+                const int m = model_.nodes[c.node].mesh;
+                if (m >= 0 && static_cast<size_t>(m) < model_.meshes.size()) {
+                    meshWeightsAnimated[m] = 1;
+                }
+            } else {
+                nodeAnimated[c.node] = 1;
+            }
+        }
+    }
+    {
+        // Top-down over every hierarchy (iterative: deep chains).
+        std::vector<int> stack;
+        for (size_t n = 0; n < model_.nodes.size(); ++n) {
+            if (model_.nodes[n].parent < 0) {
+                stack.push_back(static_cast<int>(n));
+            }
+        }
+        while (!stack.empty()) {
+            const int n = stack.back();
+            stack.pop_back();
+            for (const int c : model_.nodes[n].children) {
+                nodeAnimated[c] = nodeAnimated[c] || nodeAnimated[n];
+                stack.push_back(c);
+            }
+        }
+    }
     for (uint32_t d = 0; d < scene_.draws.size(); ++d) {
         const scene::DrawNode& dn = scene_.draws[d];
         const auto& prims = gpu_->meshes()[dn.mesh];
+        const asset::Node& node = model_.nodes[dn.node];
+        bool jointsAnimated = nodeAnimated[dn.node] != 0;
+        if (node.skin >= 0) {
+            for (const int j : model_.skins[node.skin].joints) {
+                jointsAnimated = jointsAnimated || nodeAnimated[j] != 0;
+            }
+        }
+        const bool weightsAnimated = meshWeightsAnimated[dn.mesh] != 0;
         for (uint32_t p = 0; p < prims.size(); ++p) {
             const GpuPrimitive& g = prims[p];
             if (g.indexCount == 0) {
                 continue;
             }
             DrawResources res;
-            ObjectCB ob{};
-            copyMat(ob.world, dn.world);
-            copyMat(ob.normalMatrix, dn.normalMatrix);
-            ob.morphInfo[0] = std::min<uint32_t>(g.targetCount, static_cast<uint32_t>(dn.morphWeights.size()));
-            ob.morphInfo[1] = g.vertexCount;
-            ob.morphInfo[2] = g.tangentDeltas ? 1u : 0u;
-            ob.morphInfo[3] = (g.unlitNoNormal ? kObjectUnlit : 0u) | (g.ignoreNormalMap ? kObjectNoNormalMap : 0u);
-            for (uint32_t t = 0; t < 8 && t < dn.morphWeights.size(); ++t) {
-                ob.morphWeights[t / 4][t % 4] = dn.morphWeights[t];
-            }
+            res.objectDynamic = nodeAnimated[dn.node] != 0 || (t0 && g.targetCount > 0 && weightsAnimated);
+            const ObjectCB ob = objectData(d, g);
             BufferDesc bd;
             bd.size = sizeof(ob);
             bd.usage = BufferUsage::Uniform;
+            bd.dynamic = res.objectDynamic;
             bd.debugName = std::format("draw {} primitive {} object", d, p);
             auto ob_ = dev_.createBuffer(bd, std::as_bytes(std::span(&ob, 1)));
             if (!ob_) {
@@ -330,18 +418,12 @@ Result<void> ModelRenderer::makeDrawResources() {
             }
             res.object = keep(*ob_);
             if (!dn.joints.empty() && g.skinned) {
-                std::vector<float> j(dn.joints.size() * 16, 0.0f);
-                size_t count = dn.joints.size();
-                if (t0) {
-                    count = std::min<size_t>(count, 2 * kT0MaxJoints);
-                    j.assign(2 * kT0MaxJoints * 16, 0.0f);
-                }
-                for (size_t i = 0; i < count; ++i) {
-                    std::memcpy(&j[i * 16], dn.joints[i].m.data(), 64);
-                }
+                res.jointsDynamic = jointsAnimated;
+                const std::vector<float> j = jointData(d);
                 BufferDesc jd;
                 jd.size = j.size() * sizeof(float);
                 jd.usage = t0 ? BufferUsage::Uniform : BufferUsage::Storage;
+                jd.dynamic = res.jointsDynamic;
                 jd.debugName = std::format("draw {} joints", d);
                 auto jb = dev_.createBuffer(jd, std::as_bytes(std::span(j)));
                 if (!jb) {
@@ -350,13 +432,12 @@ Result<void> ModelRenderer::makeDrawResources() {
                 res.joints = keep(*jb);
             }
             if (g.targetCount > 0 && !t0) {
-                std::vector<float> w(std::max<size_t>(g.targetCount, 4), 0.0f);
-                for (uint32_t t = 0; t < g.targetCount && t < dn.morphWeights.size(); ++t) {
-                    w[t] = dn.morphWeights[t];
-                }
+                res.weightsDynamic = weightsAnimated;
+                const std::vector<float> w = weightData(d, g);
                 BufferDesc wd;
                 wd.size = w.size() * sizeof(float);
                 wd.usage = BufferUsage::Storage;
+                wd.dynamic = res.weightsDynamic;
                 wd.debugName = std::format("draw {} morph weights", d);
                 auto wb = dev_.createBuffer(wd, std::as_bytes(std::span(w)));
                 if (!wb) {
@@ -366,6 +447,57 @@ Result<void> ModelRenderer::makeDrawResources() {
             }
             drawRes_[{d, p}] = res;
         }
+    }
+    return {};
+}
+
+void ModelRenderer::setActiveAnimations(std::vector<uint32_t> active) {
+    if (active != active_) {
+        active_ = std::move(active);
+        poseDirty_ = true;
+    }
+}
+
+Result<void> ModelRenderer::update(double time, bool loop) {
+    const bool moved = !active_.empty() && (time != posedTime_ || loop != posedLoop_);
+    if (!poseDirty_ && !moved) {
+        return {};
+    }
+    // Always from the rest pose (a property no active animation drives returns to its rest value).
+    scene::Pose pose = scene::restPose(model_);
+    scene::applyAnimations(model_, active_, time, loop, pose);
+    scene::updatePose(model_, pose, scene_);
+    poseDirty_ = false;
+    posedTime_ = time;
+    posedLoop_ = loop;
+    for (const auto& [key, res] : drawRes_) {
+        const auto [d, p] = key;
+        const GpuPrimitive& g = gpu_->meshes()[scene_.draws[d].mesh][p];
+        if (res.objectDynamic) {
+            const ObjectCB ob = objectData(d, g);
+            if (auto r = dev_.updateBuffer(res.object, std::as_bytes(std::span(&ob, 1))); !r) {
+                return r;
+            }
+        }
+        if (res.jointsDynamic) {
+            const std::vector<float> j = jointData(d);
+            if (auto r = dev_.updateBuffer(res.joints, std::as_bytes(std::span(j))); !r) {
+                return r;
+            }
+        }
+        if (res.weightsDynamic) {
+            const std::vector<float> w = weightData(d, g);
+            if (auto r = dev_.updateBuffer(res.morphWeights, std::as_bytes(std::span(w))); !r) {
+                return r;
+            }
+        }
+    }
+    refreshBounds();
+    // Asset lights follow their nodes (the facade's enabled flags and the added lights stay).
+    const std::vector<SceneLight> fresh = sceneLights(model_, scene_);
+    for (size_t i = 0; i < fresh.size() && i < lights_.size(); ++i) {
+        lights_[i].position = fresh[i].position;
+        lights_[i].direction = fresh[i].direction;
     }
     return {};
 }

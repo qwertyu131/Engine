@@ -89,12 +89,74 @@ StateInfo stateInfo(ResourceState s, bool depth) {
     return {VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0};
 }
 
+// Plan F4 Task 3 (Rhi.h updateBuffer): the shadow copy takes the data (zero-padded to the buffer size), the open frame
+// slot's copy is written at once; the other slot's copy is refreshed when its frame binds the buffer (resolveBuffer).
+Result<void> VulkanDevice::updateBuffer(BufferHandle handle, std::span<const std::byte> data) {
+    Buffer* b = buffers_.tryGet(handle.id);
+    if (!b) {
+        return std::unexpected(Error{kExitUsage, "vulkan: updateBuffer of an unknown buffer"});
+    }
+    if (!b->dynamic) {
+        return std::unexpected(Error{kExitUsage, "vulkan: updateBuffer of a buffer without BufferDesc::dynamic"});
+    }
+    if (!recording_) {
+        return std::unexpected(Error{kExitUsage, "vulkan: updateBuffer outside a frame (call it after beginFrame)"});
+    }
+    if (b->updatedEpoch == frameEpoch_) {
+        return std::unexpected(Error{kExitUsage, "vulkan: updateBuffer called twice for one buffer in one frame"});
+    }
+    if (data.size() > b->size) {
+        return std::unexpected(Error{kExitUsage, std::format("vulkan: updateBuffer of {} bytes into a {}-byte buffer",
+                                                             data.size(), b->size)});
+    }
+    std::copy(data.begin(), data.end(), b->shadow.begin());
+    std::fill(b->shadow.begin() + static_cast<std::ptrdiff_t>(data.size()), b->shadow.end(), std::byte{0});
+    ++b->version;
+    b->updatedEpoch = frameEpoch_;
+    (void)resolveBuffer(*b);
+    return {};
+}
+
+VkBuffer VulkanDevice::resolveBuffer(Buffer& b) {
+    if (!b.dynamic) {
+        return b.buffer;
+    }
+    Buffer::Copy& c = b.copies[frameIndex_];
+    if (c.version != b.version) {
+        // The GPU is done with this slot's copy: beginFrame waited for the frame that last used the slot.
+        std::memcpy(c.mapped, b.shadow.data(), b.shadow.size());
+        vmaFlushAllocation(allocator_, c.allocation, 0, b.shadow.size());
+        c.version = b.version;
+    }
+    b.buffer = c.buffer;
+    b.allocation = c.allocation;
+    b.mapped = c.mapped;
+    return b.buffer;
+}
+
+void VulkanDevice::destroyBufferObjects(const Buffer& b) {
+    if (b.dynamic) {
+        for (const Buffer::Copy& c : b.copies) {
+            if (c.buffer) {
+                vmaDestroyBuffer(allocator_, c.buffer, c.allocation);
+            }
+        }
+        return;
+    }
+    vmaDestroyBuffer(allocator_, b.buffer, b.allocation);
+}
+
 Result<BufferHandle> VulkanDevice::createBuffer(const BufferDesc& desc, std::span<const std::byte> init) {
     if (desc.size == 0) {
         return std::unexpected(Error{kExitUsage, "vulkan: createBuffer with size 0"});
     }
     if (init.size() > desc.size) {
         return std::unexpected(Error{kExitUsage, "vulkan: createBuffer: initial data larger than the buffer"});
+    }
+    if (desc.dynamic &&
+        (any(desc.usage, BufferUsage::Index | BufferUsage::CopySrc | BufferUsage::CopyDst) ||
+         !any(desc.usage, BufferUsage::Uniform | BufferUsage::Storage | BufferUsage::Vertex))) {
+        return std::unexpected(Error{kExitUsage, "vulkan: a dynamic buffer must be Uniform, Storage and / or Vertex"});
     }
     VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bci.size = desc.size;
@@ -131,6 +193,41 @@ Result<BufferHandle> VulkanDevice::createBuffer(const BufferDesc& desc, std::spa
     Buffer b;
     b.size = desc.size;
     b.usage = desc.usage;
+    if (desc.dynamic) {
+        // Plan F4 Task 3: one host-visible mapped copy per frame slot, each initialised with `init` (zero-padded).
+        aci = {};
+        aci.usage = VMA_MEMORY_USAGE_AUTO;
+        aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        b.dynamic = true;
+        b.shadow.assign(desc.size, std::byte{0});
+        std::copy(init.begin(), init.end(), b.shadow.begin());
+        b.version = 1;
+        for (uint32_t k = 0; k < kFramesInFlight; ++k) {
+            Buffer::Copy& c = b.copies[k];
+            VmaAllocationInfo ci{};
+            if (const VkResult r = vmaCreateBuffer(allocator_, &bci, &aci, &c.buffer, &c.allocation, &ci);
+                r != VK_SUCCESS) {
+                destroyBufferObjects(b);
+                return std::unexpected(vkError("vmaCreateBuffer (dynamic)", r));
+            }
+            c.mapped = ci.pMappedData;
+            std::memcpy(c.mapped, b.shadow.data(), b.shadow.size());
+            vmaFlushAllocation(allocator_, c.allocation, 0, b.shadow.size());
+            c.version = b.version;
+            if (!desc.debugName.empty() && vkSetDebugUtilsObjectNameEXT) {
+                const std::string name = std::format("{} (frame copy {})", desc.debugName, k);
+                VkDebugUtilsObjectNameInfoEXT ni{VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT};
+                ni.objectType = VK_OBJECT_TYPE_BUFFER;
+                ni.objectHandle = reinterpret_cast<uint64_t>(c.buffer);
+                ni.pObjectName = name.c_str();
+                vkSetDebugUtilsObjectNameEXT(device_, &ni);
+            }
+        }
+        b.buffer = b.copies[0].buffer;
+        b.allocation = b.copies[0].allocation;
+        b.mapped = b.copies[0].mapped;
+        return BufferHandle{buffers_.add(std::move(b))};
+    }
     VmaAllocationInfo info{};
     if (const VkResult r = vmaCreateBuffer(allocator_, &bci, &aci, &b.buffer, &b.allocation, &info); r != VK_SUCCESS) {
         return std::unexpected(vkError("vmaCreateBuffer", r));

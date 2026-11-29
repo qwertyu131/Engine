@@ -31,6 +31,8 @@ struct Buffer {
     uint64_t size = 0;       // BufferDesc::size
     uint64_t allocBytes = 0; // D3D11_BUFFER_DESC::ByteWidth (uniform buffers: whole 256-byte blocks)
     BufferUsage usage = BufferUsage::None;
+    bool dynamic = false;     // plan F4 Task 3: USAGE_DYNAMIC, written with updateBuffer (Map WRITE_DISCARD)
+    uint64_t updatedFrame = 0; // frameSerial_ of the last updateBuffer (at most one per frame)
 };
 
 struct Sampler {
@@ -142,6 +144,7 @@ public:
 
     const DeviceCaps& caps() const override { return caps_; }
     Result<BufferHandle> createBuffer(const BufferDesc& desc, std::span<const std::byte> init) override;
+    Result<void> updateBuffer(BufferHandle buffer, std::span<const std::byte> data) override; // plan F4 Task 3
     Result<TextureHandle> createTexture(const TextureDesc& desc, std::span<const SubresourceData> init) override;
     Result<SamplerHandle> createSampler(const SamplerDesc& desc) override;
     Result<ShaderHandle> createShader(const ShaderBlob& blob) override;
@@ -195,6 +198,7 @@ private:
     ComPtr<ID3D11Query> eventQuery_;
     std::unique_ptr<D3D11CommandList> cmdList_;
     bool recording_ = false;
+    uint64_t frameSerial_ = 0; // incremented by every beginFrame (updateBuffer: once per buffer per frame)
 
     HandlePool<Buffer> buffers_;
     HandlePool<Texture> textures_;

@@ -267,12 +267,13 @@ VkDescriptorSet VulkanDevice::descriptorSetFor(BindGroup& g, const Pipeline& p) 
         w.descriptorType = toVkDescriptorType(e.kind);
         const auto& res = g.resources[i];
         if (const auto* bb = std::get_if<BufferBinding>(&res)) {
-            const Buffer* b = buffers_.tryGet(bb->buffer.id);
+            Buffer* b = buffers_.tryGet(bb->buffer.id);
             if (!b) {
                 ENG_LOG_ERROR("vulkan: setBindGroup space {}: buffer of {} was destroyed", g.space, e.name);
                 return VK_NULL_HANDLE;
             }
-            bufferInfos[i] = {b->buffer, bb->offset, bb->size ? bb->size : b->size - bb->offset};
+            // A dynamic buffer resolves to this frame's copy (plan F4 Task 3); the set is rewritten every frame.
+            bufferInfos[i] = {resolveBuffer(*b), bb->offset, bb->size ? bb->size : b->size - bb->offset};
             w.pBufferInfo = &bufferInfos[i];
         } else if (const auto* th = std::get_if<TextureHandle>(&res)) {
             const Texture* t = textures_.tryGet(th->id);

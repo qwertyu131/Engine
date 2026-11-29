@@ -190,6 +190,23 @@ endif()
 # per backend configuration; a backend that is compiled in but absent on the machine reports ctest
 # "Skipped" with the reason (exit 77), a missing validation layer is a failure (tests/unit/rhi/test_main.cpp).
 if(TARGET shaders)
+    # RHI-only test shaders (plan F4 Task 3: test_dynamic_buffer), outside shaders/library.json so the engine library's
+    # compile_shaders counts stay as F3. Same layout as the `shaders` step (ShaderLibrary).
+    set(ENG_RHI_TEST_SHADER_DIR "${CMAKE_BINARY_DIR}/shaders_rhi_test")
+    file(GLOB ENG_RHI_TEST_SHADER_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/*")
+    add_custom_command(
+        OUTPUT "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+        COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+        COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
+                --library "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/library.json" --targets spirv,dxbc
+                --out "${ENG_RHI_TEST_SHADER_DIR}" --shaderc "$<TARGET_FILE:shaderc>"
+        COMMAND "${CMAKE_COMMAND}" -E touch "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+        DEPENDS shaderc ${ENG_RHI_TEST_SHADER_INPUTS} "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        COMMENT "Compiling RHI test shaders (tests/unit/rhi/shaders/library.json -> ${ENG_RHI_TEST_SHADER_DIR})"
+        VERBATIM)
+    add_custom_target(rhi_test_shaders DEPENDS "${ENG_RHI_TEST_SHADER_DIR}/.stamp")
+
     add_executable(rhi_unit_tests
         rhi/test_main.cpp
         rhi/RhiTestEnv.h
@@ -204,6 +221,7 @@ if(TARGET shaders)
         rhi/test_texture_upload.cpp
         rhi/test_subresource.cpp
         rhi/test_depth_sample.cpp
+        rhi/test_dynamic_buffer.cpp
         rhi/SceneProbes.h
         common/CrashReport.h
         common/CrashReport.cpp)
@@ -214,8 +232,9 @@ if(TARGET shaders)
         target_link_libraries(rhi_unit_tests PRIVATE eng_volk)
     endif()
     target_compile_definitions(rhi_unit_tests PRIVATE ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_RHI_SHADER_DIR="${ENG_RHI_TEST_SHADER_DIR}"
         ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
-    add_dependencies(rhi_unit_tests shaders)
+    add_dependencies(rhi_unit_tests shaders rhi_test_shaders)
     if(MSVC)
         target_compile_options(rhi_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
@@ -283,6 +302,31 @@ if(TARGET shaders)
         # most two such tests side by side under `ctest -j 8` (f04.t02 review round 3: the long tests ran 2-6x
         # slower when five of them started together).
         set_tests_properties(unit.renderer.d3d11-fl10_0 PROPERTIES PROCESSORS 4)
+    endif()
+
+    # Animation through the facade (plan F4 Task 3): the CPU sampler (engine internals) gives the expected poses. ctest
+    # names unit.renderer.anim.<backend> (matched by -R unit.renderer).
+    add_executable(renderer_animation_tests renderer/test_animation_facade.cpp
+        renderer/FacadeTestUtil.h
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_animation_tests PRIVATE engine::facade engine::renderer engine::scene engine::asset
+        nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_animation_tests PRIVATE DOCTEST_CONFIG_IMPLEMENT
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_animation_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_animation_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b IN LISTS renderer_backends)
+        add_test(NAME unit.renderer.anim.${b} COMMAND renderer_animation_tests --backend=${b} --no-version=true)
+        set_tests_properties(unit.renderer.anim.${b} PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+    if(TEST unit.renderer.anim.d3d11-fl10_0)
+        set_tests_properties(unit.renderer.anim.d3d11-fl10_0 PROPERTIES PROCESSORS 4) # CPU IBL, see unit.renderer above
     endif()
 
     # Reference mode (F3 Task 5): the IBL port (CPU vs GPU, engine/renderer internals) and the reference-mode cvars,

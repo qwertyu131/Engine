@@ -72,6 +72,7 @@ struct RenderCVars {
     CVar* shadowDistance;
     CVar* sgShadowQuality;
     CVar* sgLightingQuality;
+    CVar* animationLoop; // r.Animation.Loop (plan F4 Task 3): 1 = t % duration (Sample-Viewer), 0 = clamped
 };
 // Registers the cvars on the first call (process-wide registry).
 const RenderCVars& renderCVars();

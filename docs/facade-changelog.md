@@ -72,3 +72,16 @@ values at `CVarSource::Code` (each change logged). The engine-internal `rhi::IDe
 | `Scene.h`: `ExtensionStatus`, `AssetInfo::extensions` | the viewer's asset panel: each extension used, loaded or ignored with the reason (engine/asset extension table) |
 | `destroyScene(SceneHandle)`, `releaseAsset(AssetHandle)` | drag-and-drop replaces the viewer's scene without keeping the previous one's GPU objects |
 | `Window.h`: `Window::takeDroppedFiles()`, `Key::F` | drag-and-drop of a file onto the viewer window; `F` = fit camera |
+
+## F4 (plan F4 Task 3): animation playback
+
+| Change | Why |
+|---|---|
+| `setTime(float)` -> `setTime(double seconds)`: every scene is posed at `seconds` on the next `renderFrame` (was: built-in scenes only); a non-finite value is ignored with a warning | animation playback at an explicit time (headless `--time`, the viewer timeline in Task 7); `double` because the plan's time arithmetic is in double (Sample-Renderer semantics). Callers passing a `float` still compile |
+| `Scene.h`: `AnimationInfo` (`name`, `duration`, `channels`, `ignoredChannels`) | what the host lists per animation (viewer checkboxes, Task 7) |
+| `animations(SceneHandle)` | the asset's glTF animations |
+| `setActiveAnimations(SceneHandle, std::span<const uint32_t>)` (Error{2} for a bad index or a non-glTF scene, the set is then unchanged) | the played set (headless `--animations`, viewer checkboxes); an empty set = the rest pose |
+| `activeAnimations(SceneHandle)` | the current set; starts as the Sample-Viewer default set (`nonDisjointAnimations`) |
+
+Renderer cvar `r.Animation.Loop` (bool, default 1: `t % duration` as Sample-Viewer; 0: clamped to the duration). The
+engine-internal RHI gained `BufferDesc::dynamic` and `IDevice::updateBuffer` (per-frame buffers; not part of the facade).

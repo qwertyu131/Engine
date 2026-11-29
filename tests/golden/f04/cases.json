@@ -1,0 +1,8 @@
+{
+  "phase": "f04",
+  "comment": "Plan F4 golden phase. Task 3 creates it with the smoke manifest (the plan lists cases.json under Task 6, which adds the animated Sample-Viewer cases; Task 4 adds deform_cases.json).",
+  "include": [
+    "smoke_cases.json"
+  ],
+  "cases": []
+}

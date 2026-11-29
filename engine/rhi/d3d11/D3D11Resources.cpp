@@ -4,9 +4,44 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <format>
 
 namespace eng::rhi::d3d11 {
+
+// Plan F4 Task 3 (Rhi.h updateBuffer): Map WRITE_DISCARD of the whole allocation (the bytes after data.size() are
+// written as 0: a discarded buffer's old contents are undefined). The immediate context has already consumed the
+// commands recorded before this call with the old contents.
+Result<void> D3D11Device::updateBuffer(BufferHandle handle, std::span<const std::byte> data) {
+    Buffer* b = buffers_.tryGet(handle.id);
+    if (!b) {
+        return std::unexpected(Error{kExitUsage, "d3d11: updateBuffer of an unknown buffer"});
+    }
+    if (!b->dynamic) {
+        return std::unexpected(Error{kExitUsage, "d3d11: updateBuffer of a buffer without BufferDesc::dynamic"});
+    }
+    if (!recording_) {
+        return std::unexpected(Error{kExitUsage, "d3d11: updateBuffer outside a frame (call it after beginFrame)"});
+    }
+    if (b->updatedFrame == frameSerial_) {
+        return std::unexpected(Error{kExitUsage, "d3d11: updateBuffer called twice for one buffer in one frame"});
+    }
+    if (data.size() > b->size) {
+        return std::unexpected(Error{kExitUsage, std::format("d3d11: updateBuffer of {} bytes into a {}-byte buffer",
+                                                             data.size(), b->size)});
+    }
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (HRESULT hr = context_->Map(b->buffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m); FAILED(hr)) {
+        return std::unexpected(hrError("Map (updateBuffer)", hr));
+    }
+    auto* dst = static_cast<std::byte*>(m.pData);
+    std::memcpy(dst, data.data(), data.size());
+    std::memset(dst + data.size(), 0, static_cast<size_t>(b->allocBytes - data.size()));
+    context_->Unmap(b->buffer.Get(), 0);
+    b->updatedFrame = frameSerial_;
+    drainMessages();
+    return {};
+}
 
 Result<BufferHandle> D3D11Device::createBuffer(const BufferDesc& desc, std::span<const std::byte> init) {
     if (desc.size == 0 || desc.size > UINT32_MAX) {
@@ -15,9 +50,15 @@ Result<BufferHandle> D3D11Device::createBuffer(const BufferDesc& desc, std::span
     if (init.size() > desc.size) {
         return std::unexpected(Error{kExitUsage, "d3d11: createBuffer: initial data larger than the buffer"});
     }
+    if (desc.dynamic &&
+        (any(desc.usage, BufferUsage::Index | BufferUsage::CopySrc | BufferUsage::CopyDst) ||
+         !any(desc.usage, BufferUsage::Uniform | BufferUsage::Storage | BufferUsage::Vertex))) {
+        return std::unexpected(Error{kExitUsage, "d3d11: a dynamic buffer must be Uniform, Storage and / or Vertex"});
+    }
     D3D11_BUFFER_DESC bd{};
     bd.ByteWidth = static_cast<UINT>(desc.size);
-    bd.Usage = D3D11_USAGE_DEFAULT;
+    bd.Usage = desc.dynamic ? D3D11_USAGE_DYNAMIC : D3D11_USAGE_DEFAULT;
+    bd.CPUAccessFlags = desc.dynamic ? D3D11_CPU_ACCESS_WRITE : 0u;
     if (any(desc.usage, BufferUsage::Vertex)) {
         bd.BindFlags |= D3D11_BIND_VERTEX_BUFFER;
     }
@@ -36,8 +77,9 @@ Result<BufferHandle> D3D11Device::createBuffer(const BufferDesc& desc, std::span
         bd.BindFlags |= D3D11_BIND_SHADER_RESOURCE;
         bd.MiscFlags |= D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
         bd.ByteWidth = (bd.ByteWidth + 3u) & ~3u;
-        if (caps_.tier >= 1) {
-            bd.BindFlags |= D3D11_BIND_UNORDERED_ACCESS; // pixel-shader UAVs need FL11
+        if (caps_.tier >= 1 && !desc.dynamic) {
+            // Pixel-shader UAVs need FL11; a dynamic buffer cannot be a UAV (read-only storage, Types.h).
+            bd.BindFlags |= D3D11_BIND_UNORDERED_ACCESS;
         }
     }
     std::vector<std::byte> padded;
@@ -51,7 +93,12 @@ Result<BufferHandle> D3D11Device::createBuffer(const BufferDesc& desc, std::span
     b.size = desc.size;
     b.allocBytes = bd.ByteWidth;
     b.usage = desc.usage;
-    if (HRESULT hr = device_->CreateBuffer(&bd, init.empty() ? nullptr : &sd, &b.buffer); FAILED(hr)) {
+    b.dynamic = desc.dynamic;
+    if (desc.dynamic && init.empty()) {
+        padded.assign(bd.ByteWidth, std::byte{0}); // a dynamic buffer starts as zeros (Vulkan: zero-filled copies)
+        sd.pSysMem = padded.data();
+    }
+    if (HRESULT hr = device_->CreateBuffer(&bd, sd.pSysMem ? &sd : nullptr, &b.buffer); FAILED(hr)) {
         return std::unexpected(hrError("CreateBuffer", hr));
     }
     if (storage) {

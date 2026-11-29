@@ -153,7 +153,8 @@ void VulkanCommandList::setVertexBuffer(uint32_t slot, BufferHandle buffer, uint
         return;
     }
     const VkDeviceSize off = offset;
-    vkCmdBindVertexBuffers(cmd_, slot, 1, &b->buffer, &off);
+    const VkBuffer vb = dev_.resolveBuffer(*b); // dynamic: this frame's copy (plan F4 Task 3)
+    vkCmdBindVertexBuffers(cmd_, slot, 1, &vb, &off);
 }
 
 void VulkanCommandList::setIndexBuffer(BufferHandle buffer, IndexType type, uint64_t offset) {

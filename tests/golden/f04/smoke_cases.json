@@ -1,0 +1,122 @@
+{
+  "phase": "f04",
+  "comment": "Plan F4 Task 3 smoke cases (included by cases.json): AnimatedCube (t = 0.5, and 0.25 where the 90 deg turn of t = 0.5 shows another face with the same texture), SimpleSkin and SimpleMorph at t = 0.5 (headless --time), normal mode. Goldens tests/golden/ref/f04/smoke_<Model>@<t>.png are this renderer's D3D11 renders, generated once at Task 3 (spec K-C own goldens); the Vulkan render is compared with the D3D11 golden and with the D3D11 render (<= 0.02). Sample-Viewer references at timestamps are Task 6.",
+  "cases": [
+    {
+      "name": "smoke.AnimatedCube.t0.5.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/AnimatedCube/glTF/AnimatedCube.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/smoke_AnimatedCube@0.5.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at Task 3, plan F4 Task 3); a regression gate"
+    },
+    {
+      "name": "smoke.AnimatedCube.t0.5.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/AnimatedCube/glTF/AnimatedCube.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/smoke_AnimatedCube@0.5.png",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "plan F4 Task 3: Vulkan vs the D3D11 golden <= 0.02"
+    },
+    {
+      "name": "smoke.AnimatedCube.t0.5.vulkan_vs_d3d11",
+      "test": "smoke.AnimatedCube.t0.5.vulkan",
+      "compareWith": "smoke.AnimatedCube.t0.5.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "plan F4 Task 3: the Vulkan render vs the D3D11 render of the same frame <= 0.02"
+    },
+    {
+      "name": "smoke.AnimatedCube.t0.25.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/AnimatedCube/glTF/AnimatedCube.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.25,
+      "ref": "../ref/f04/smoke_AnimatedCube@0.25.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at Task 3, plan F4 Task 3); a regression gate"
+    },
+    {
+      "name": "smoke.AnimatedCube.t0.25.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/AnimatedCube/glTF/AnimatedCube.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.25,
+      "ref": "../ref/f04/smoke_AnimatedCube@0.25.png",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "plan F4 Task 3: Vulkan vs the D3D11 golden <= 0.02"
+    },
+    {
+      "name": "smoke.AnimatedCube.t0.25.vulkan_vs_d3d11",
+      "test": "smoke.AnimatedCube.t0.25.vulkan",
+      "compareWith": "smoke.AnimatedCube.t0.25.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "plan F4 Task 3: the Vulkan render vs the D3D11 render of the same frame <= 0.02"
+    },
+    {
+      "name": "smoke.SimpleSkin.t0.5.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/SimpleSkin/glTF/SimpleSkin.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/smoke_SimpleSkin@0.5.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at Task 3, plan F4 Task 3); a regression gate"
+    },
+    {
+      "name": "smoke.SimpleSkin.t0.5.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/SimpleSkin/glTF/SimpleSkin.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/smoke_SimpleSkin@0.5.png",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "plan F4 Task 3: Vulkan vs the D3D11 golden <= 0.02"
+    },
+    {
+      "name": "smoke.SimpleSkin.t0.5.vulkan_vs_d3d11",
+      "test": "smoke.SimpleSkin.t0.5.vulkan",
+      "compareWith": "smoke.SimpleSkin.t0.5.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "plan F4 Task 3: the Vulkan render vs the D3D11 render of the same frame <= 0.02"
+    },
+    {
+      "name": "smoke.SimpleMorph.t0.5.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/SimpleMorph/glTF/SimpleMorph.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/smoke_SimpleMorph@0.5.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at Task 3, plan F4 Task 3); a regression gate"
+    },
+    {
+      "name": "smoke.SimpleMorph.t0.5.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/SimpleMorph/glTF/SimpleMorph.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/smoke_SimpleMorph@0.5.png",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "plan F4 Task 3: Vulkan vs the D3D11 golden <= 0.02"
+    },
+    {
+      "name": "smoke.SimpleMorph.t0.5.vulkan_vs_d3d11",
+      "test": "smoke.SimpleMorph.t0.5.vulkan",
+      "compareWith": "smoke.SimpleMorph.t0.5.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "plan F4 Task 3: the Vulkan render vs the D3D11 render of the same frame <= 0.02"
+    }
+  ]
+}

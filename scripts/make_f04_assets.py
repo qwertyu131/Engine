@@ -13,7 +13,8 @@ Layout:
                sampler: dropped with LoadOptions::maxAnimationKeys = 4), anim_no_target (a channel with neither a
                node nor a pointer: info, ignored), morph_two_targets (2 targets, mesh weights (1, 1), no animation:
                the r.Asset.MaxMorphTargets = 1 facade case), anim_rotation_short (a rotation output stored as
-               normalized SHORT VEC4: loads, decoded to float).
+               normalized SHORT VEC4: loads, decoded to float), scale_flip (plan F4 Task 3: an animated x scale
+               1 -> 0 -> -1 over t = 0..2).
 
 Every fixture is one triangle (POSITION (0,0,0) (1,0,0) (0,1,0), uint16 indices 0 1 2) on node 0 plus the data of the
 case, all in one data-URI buffer (NaN / Inf keys live in the binary payload: JSON has no NaN). Stdlib only.
@@ -291,7 +292,15 @@ def fixtures() -> dict[str, bytes]:
     d = Doc()
     rotation_short(d, normalized=True)
     files["anim_rotation_short.gltf"] = d.bytes()
+
+    # Plan F4 Task 3, Review Focus 3: the triangle's node scale goes LINEAR from (1, 1, 1) at t = 0 to (-1, 1, 1) at
+    # t = 2 (default material: single-sided). t = 1: x scale 0, a singular world matrix (nothing drawn); t = 2: mirrored
+    # to x in [-1, 0] (negative determinant: the winding flips, the front face stays visible).
+    d = Doc()
+    translation_anim(d, [0.0, 2.0], [1.0, 1.0, 1.0, -1.0, 1.0, 1.0], path="scale")
+    files["scale_flip.gltf"] = d.bytes()
     return files
+
 
 
 def main(argv: list[str] | None = None) -> int:

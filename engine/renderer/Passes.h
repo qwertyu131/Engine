@@ -65,7 +65,7 @@ class ModelRenderer {
 public:
     static Result<std::unique_ptr<ModelRenderer>> create(rhi::IDevice& device, const std::filesystem::path& shaderDir,
                                                          rhi::Format colorFormat, const asset::ModelData& model,
-                                                         const scene::SceneInstance& scene,
+                                                         scene::SceneInstance& scene,
                                                          const EnvironmentDesc& environment,
                                                          std::vector<asset::Diagnostic>& diags);
     ~ModelRenderer();
@@ -83,6 +83,17 @@ public:
     // Shadow tiles drawn by the last record() (0 without shadows).
     uint32_t lastShadowTiles() const { return lastShadowTiles_; }
 
+    // --- animation (plan F4 Task 3) ---
+    // The played animations (indices into ModelData::animations, applied in this order; the caller checks them).
+    // Starts as the default set (scene::defaultAnimationSet); a change re-poses the scene on the next update().
+    void setActiveAnimations(std::vector<uint32_t> active);
+    const std::vector<uint32_t>& activeAnimations() const { return active_; }
+    // Inside a frame, before record(): when the active set is non-empty and the time / loop mode changed, or the set
+    // changed, poses the scene (restPose + applyAnimations + updatePose) and writes the dynamic buffers (Object CB,
+    // joints, morph weights) with updateBuffer, then refreshes the bounds (shadow culling, light selection) and the
+    // asset lights' positions. Otherwise nothing is written (static scenes keep their F3 buffers).
+    Result<void> update(double time, bool loop);
+
 private:
     using Resource = std::variant<rhi::BufferBinding, rhi::TextureHandle, rhi::SamplerHandle>;
     struct Pipeline {
@@ -96,12 +107,17 @@ private:
     };
     using PipelineKey = std::tuple<bool, bool, rhi::CullMode, rhi::FrontFace, bool, rhi::PrimitiveTopology>;
 
-    ModelRenderer(rhi::IDevice& d, const asset::ModelData& m, const scene::SceneInstance& s)
+    ModelRenderer(rhi::IDevice& d, const asset::ModelData& m, scene::SceneInstance& s)
         : dev_(d), model_(m), scene_(s) {}
     Result<void> init(const std::filesystem::path& shaderDir, std::vector<asset::Diagnostic>& diags);
     Result<void> makeIbl(const EnvironmentDesc& environment);
     void releaseIbl();
     Result<void> makeDrawResources();
+    // Per-draw buffer contents (makeDrawResources and update share them).
+    ObjectCB objectData(uint32_t draw, const GpuPrimitive& g) const;
+    std::vector<float> jointData(uint32_t draw) const;
+    std::vector<float> weightData(uint32_t draw, const GpuPrimitive& g) const;
+    void refreshBounds(); // drawSpheres_ / sceneBounds_ from the current draw worlds
     Result<const Permutation*> permutation(bool skin, bool morph);
     Result<const Pipeline*> pipeline(const DrawItem& item);
     Result<rhi::BindGroupHandle> group(const Pipeline& p, uint32_t space, const std::map<std::string, Resource>& res);
@@ -123,7 +139,7 @@ private:
 
     rhi::IDevice& dev_;
     const asset::ModelData& model_;
-    const scene::SceneInstance& scene_;
+    scene::SceneInstance& scene_;
     std::filesystem::path shaderDir_;
     rhi::Format colorFormat_ = rhi::Format::RGBA8_UNORM;
     std::string tier_;
@@ -139,7 +155,13 @@ private:
     // Per node-primitive resources: Object cbuffer, joints (storage or T0 cbuffer), morph weights (storage).
     struct DrawResources {
         rhi::BufferHandle object, joints, morphWeights;
+        // Plan F4 Task 3: `dynamic` buffers, rewritten by update(): an animation of the model can change their contents.
+        bool objectDynamic = false, jointsDynamic = false, weightsDynamic = false;
     };
+    std::vector<uint32_t> active_;     // played animations
+    bool poseDirty_ = false;           // the active set changed since the last pose
+    double posedTime_ = 0.0;           // time / loop mode of the current pose (instantiate: t = 0, loop)
+    bool posedLoop_ = true;
     std::map<std::pair<uint32_t, uint32_t>, DrawResources> drawRes_;
     MaterialGroups materialGroups_;
     DrawGroups drawGroups_;

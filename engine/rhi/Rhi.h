@@ -96,6 +96,13 @@ public:
     virtual ~IDevice() = default;
     virtual const DeviceCaps& caps() const = 0;
     virtual Result<BufferHandle> createBuffer(const BufferDesc& desc, std::span<const std::byte> init = {}) = 0;
+    // Plan F4 Task 3: new contents of a BufferDesc::dynamic buffer for this frame. Inside a frame (after beginFrame),
+    // before the first command that reads the buffer this frame; at most once per buffer per frame. The bytes after
+    // data.size() read as 0. Error{2}: not dynamic, unknown handle, outside a frame, a second call in the same frame,
+    // or data.size() > desc.size. Commands recorded later in the frame (and later frames, until the next update) read
+    // the new contents; frames still in flight keep theirs (Vulkan: one copy per frame in flight, bind groups and
+    // vertex binds resolve the current frame's copy; D3D11: Map WRITE_DISCARD).
+    virtual Result<void> updateBuffer(BufferHandle buffer, std::span<const std::byte> data) = 0;
     // With init (every subresource, SubresourceData order) the texture is uploaded through a staging
     // buffer and is in ResourceState::ShaderRead afterwards; without it, in Undefined.
     virtual Result<TextureHandle> createTexture(const TextureDesc& desc, std::span<const SubresourceData> init = {}) = 0;

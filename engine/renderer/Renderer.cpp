@@ -8,6 +8,7 @@
 #include "asset/GltfLoader.h"
 #include "builtin/Scenes.h"
 #include "core/Log.h"
+#include "scene/Animation.h"
 #include "scene/Scene.h"
 #if defined(_WIN32)
 #include "ui/ImGuiRenderer.h"
@@ -151,7 +152,7 @@ struct Renderer::Impl {
     std::map<uint32_t, SceneEntry> scenes;
     uint32_t nextAsset = 1, nextScene = 1, active = 0;
     Camera camera;
-    float time = 0.0f;
+    double time = 0.0; // setTime (plan F4 Task 3)
 
     bool windowed() const { return desc.window.handle != nullptr; }
 
@@ -252,8 +253,12 @@ struct Renderer::Impl {
         }
         SceneEntry& s = it->second;
         if (s.builtin) {
-            s.builtin->setTime(time);
+            s.builtin->setTime(static_cast<float>(time));
             return s.builtin->record(cmd, color);
+        }
+        // Plan F4 Task 3: the pose at `time` (inside the frame: updateBuffer), before the frame's draw lists.
+        if (auto r = s.model->update(time, renderer::renderCVars().animationLoop->getBool()); !r) {
+            return r;
         }
         renderer::FrameParams fp;
         const scene::Vec3 eye{camera.position[0], camera.position[1], camera.position[2]};
@@ -468,8 +473,60 @@ void Renderer::setCamera(const Camera& camera) {
     impl_->camera = camera;
 }
 
-void Renderer::setTime(float seconds) {
+void Renderer::setTime(double seconds) {
+    if (!std::isfinite(seconds)) {
+        ENG_LOG_WARN("setTime: non-finite time ignored (the time stays {} s)", impl_->time);
+        return;
+    }
     impl_->time = seconds;
+}
+
+std::vector<AnimationInfo> Renderer::animations(SceneHandle handle) const {
+    std::vector<AnimationInfo> out;
+    auto it = impl_->scenes.find(handle.id);
+    if (it == impl_->scenes.end() || !it->second.model) {
+        return out;
+    }
+    const asset::ModelData& model = *impl_->assets.at(it->second.asset).model;
+    for (const asset::Animation& a : model.animations) {
+        AnimationInfo i;
+        i.name = a.name;
+        i.duration = scene::animationDuration(a);
+        i.channels = static_cast<uint32_t>(a.channels.size());
+        for (const asset::AnimationChannel& c : a.channels) {
+            // scene::applyAnimations skips pointer channels (F4 Task 5) and channels without a target node.
+            if (c.path == asset::AnimationChannel::Path::Pointer || c.node < 0 ||
+                static_cast<size_t>(c.node) >= model.nodes.size()) {
+                ++i.ignoredChannels;
+            }
+        }
+        out.push_back(std::move(i));
+    }
+    return out;
+}
+
+Result<void> Renderer::setActiveAnimations(SceneHandle handle, std::span<const uint32_t> indices) {
+    auto it = impl_->scenes.find(handle.id);
+    if (it == impl_->scenes.end() || !it->second.model) {
+        return std::unexpected(Error{2, std::format("setActiveAnimations: scene {} is not a glTF scene", handle.id)});
+    }
+    const size_t count = impl_->assets.at(it->second.asset).model->animations.size();
+    for (const uint32_t i : indices) {
+        if (i >= count) {
+            return std::unexpected(
+                Error{2, std::format("setActiveAnimations: animation {} does not exist ({} animations)", i, count)});
+        }
+    }
+    it->second.model->setActiveAnimations(std::vector<uint32_t>(indices.begin(), indices.end()));
+    return {};
+}
+
+std::vector<uint32_t> Renderer::activeAnimations(SceneHandle handle) const {
+    auto it = impl_->scenes.find(handle.id);
+    if (it == impl_->scenes.end() || !it->second.model) {
+        return {};
+    }
+    return it->second.model->activeAnimations();
 }
 
 Result<void> Renderer::renderFrame() {

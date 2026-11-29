@@ -1,0 +1,6 @@
+{
+  "comment": "RHI test shaders outside shaders/library.json (plan F4 Task 3), compiled by tests/unit/CMakeLists.txt into <build>/shaders_rhi_test with scripts/compile_shaders.py --library (the same layout ShaderLibrary reads). Kept out of the engine library so its compile_shaders counts stay as F3 (plan F4 Global Constraints).",
+  "shaders": [
+    "tests/unit/rhi/shaders/dynamic_buffer.permutations.json"
+  ]
+}

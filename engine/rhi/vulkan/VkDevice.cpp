@@ -565,7 +565,7 @@ VulkanDevice::~VulkanDevice() {
                 vmaDestroyImage(allocator_, t.image, t.allocation);
             }
         });
-        buffers_.clear([&](Buffer& b) { vmaDestroyBuffer(allocator_, b.buffer, b.allocation); });
+        buffers_.clear([&](Buffer& b) { destroyBufferObjects(b); });
         for (Frame& f : frames_) {
             vkDestroyFence(device_, f.fence, nullptr);
             vkDestroyCommandPool(device_, f.pool, nullptr);
@@ -706,7 +706,7 @@ void VulkanDevice::destroy(Handle h) {
     switch (h.type) {
     case HandleType::Buffer:
         if (auto b = buffers_.remove(h.id)) {
-            fn = [this, b = *b] { vmaDestroyBuffer(allocator_, b.buffer, b.allocation); };
+            fn = [this, b = std::move(*b)] { destroyBufferObjects(b); };
         }
         break;
     case HandleType::Texture:

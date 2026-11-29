@@ -313,6 +313,7 @@ NativeHandles D3D11Device::nativeHandles() const {
 ICommandList& D3D11Device::beginFrame() {
     ENG_ASSERT_MSG(!recording_, "beginFrame while a frame is open");
     recording_ = true;
+    ++frameSerial_;
     resetTransient();
     cmdList_->begin();
     return *cmdList_;

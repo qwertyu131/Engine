@@ -140,8 +140,31 @@ if(ENG_RHI_D3D11)
     set_tests_properties(headless.cli.maxlights_t0_cmdline PROPERTIES PROCESSORS 4)
 endif()
 
+# headless --time / --animations (plan F4 Task 3, Review Focus 2): a non-finite time and an unknown animation index are
+# usage errors; a negative time renders the clamped first key (byte-identical to --time 0, BoxAnimated's first keys are
+# at t = 0 and 1.25); a huge time (1e30) wraps (JS remainder) and renders.
+set(box ${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models/BoxAnimated/glTF/BoxAnimated.gltf)
+headless_cli_test(time_nan 2 EXPECT_IN_OUTPUT "--time must be a finite number"
+                  ARGS --backend vulkan --scene ${box} --time nan --out @WORK@/b.png)
+headless_cli_test(time_inf 2 EXPECT_IN_OUTPUT "--time must be a finite number"
+                  ARGS --backend d3d11 --scene ${box} --time -inf --out @WORK@/b.png)
+headless_cli_test(animations_bad 2 EXPECT_IN_OUTPUT "--animations must be default, all, none or a list"
+                  ARGS --backend vulkan --scene ${box} --animations 0,x --out @WORK@/b.png)
+if(ENG_RHI_VULKAN)
+    headless_cli_test(time_huge 0 EXPECT_FILE @WORK@/b.png
+                      ARGS --backend vulkan --scene ${box} --width 64 --height 64 --time 1e30 --out @WORK@/b.png)
+    headless_cli_test(animations_bad_index 2 EXPECT_IN_OUTPUT "animation 5 does not exist (1 animations)"
+                      ARGS --backend vulkan --scene ${box} --width 64 --height 64 --animations 5 --out @WORK@/b.png)
+    add_test(NAME headless.cli.time_negative_equals_zero
+             COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:headless> -DWORK=${work}/headless_time_negative
+                     "-DARGS_A=--backend|vulkan|--scene|${box}|--width|128|--height|128|--time|-5|--out|@WORK@/neg.png"
+                     "-DARGS_B=--backend|vulkan|--scene|${box}|--width|128|--height|128|--time|0|--out|@WORK@/zero.png"
+                     -DOUT_A=@WORK@/neg.png -DOUT_B=@WORK@/zero.png
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/headless_same_png.cmake)
+endif()
+
 foreach(t dump_caps_d3d11_fl10_0 dump_caps_d3d11_warp dump_caps_vulkan bench_gpu_d3d11 bench_gpu_vulkan light_gpu_d3d11
-          maxlights_t0_cmdline)
+          maxlights_t0_cmdline time_huge animations_bad_index time_negative_equals_zero)
     if(TEST headless.cli.${t})
         set_tests_properties(headless.cli.${t} PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
     endif()

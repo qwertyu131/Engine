@@ -162,6 +162,9 @@ struct BufferDesc {
     uint64_t size = 0;
     BufferUsage usage = BufferUsage::None;
     bool hostVisible = false; // CPU-writable (mapped); otherwise device-local, initial data via staging
+    // Plan F4 Task 3: rewritten per frame with IDevice::updateBuffer (Uniform | Storage | Vertex only; read-only in
+    // shaders). Vulkan: one host-visible mapped copy per frame in flight; D3D11: USAGE_DYNAMIC + Map WRITE_DISCARD.
+    bool dynamic = false;
     std::string debugName;
 };
 

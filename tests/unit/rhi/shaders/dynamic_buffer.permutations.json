@@ -1,0 +1,13 @@
+{
+  "comment": "Plan F4 Task 3 test shader (tests/unit/rhi/test_dynamic_buffer.cpp): no permutation axes, key 'default'; the targets of the F2 RHI backends at T1 / T2 (storage buffers).",
+  "source": "tests/unit/rhi/shaders/dynamic_buffer.hlsl",
+  "entries": [
+    { "entry": "VSMain", "stage": "vs" },
+    { "entry": "PSMain", "stage": "fs" }
+  ],
+  "axes": {},
+  "targets": {
+    "spirv": { "backend": "Vulkan" },
+    "dxbc":  { "backend": "D3D11" }
+  }
+}

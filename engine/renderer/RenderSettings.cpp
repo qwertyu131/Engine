@@ -225,6 +225,9 @@ const RenderCVars& renderCVars() {
                                     "Shadow scalability 0..4 (Low..Cinematic): Config/DefaultScalability.ini", 0, 4);
         c.sgLightingQuality = integer("sg.LightingQuality", 3,
                                       "Lighting scalability 0..4 (Low..Cinematic): Config/DefaultScalability.ini", 0, 4);
+        // Animation (plan F4 Task 3).
+        c.animationLoop = boolean("r.Animation.Loop", true,
+                                  "Animation playback: 1 = t % duration (Sample-Viewer), 0 = t clamped to the duration");
         // sg.* -> the table row, now and on every change.
         applyScalability("ShadowQuality", c.sgShadowQuality->getInt());
         applyScalability("LightingQuality", c.sgLightingQuality->getInt());

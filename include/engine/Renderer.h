@@ -76,8 +76,10 @@ public:
     // Sample-Viewer resetView fit camera of the scene (rest pose), for `aspect` = width / height.
     Camera fitCamera(SceneHandle scene, float aspect) const;
     void setCamera(const Camera& camera);
-    // Built-in scenes only (the viewer's spinning cube): animation time in seconds; glTF scenes stay at rest (F4).
-    void setTime(float seconds);
+    // Animation time in seconds (plan F4 Task 3; was float and built-in scenes only): every scene is posed at `seconds`
+    // on the next renderFrame (glTF scenes: their active animations, r.Animation.Loop; built-in scenes: the viewer's
+    // spinning cube). A non-finite value is ignored with a warning.
+    void setTime(double seconds);
     Result<void> renderFrame(); // to the window or the offscreen target
     Result<Image> readback();   // the last frame (offscreen), or the captured one (window, requestCapture)
     Settings& settings();       // cvar access (CVarSource::Code / Console)
@@ -110,6 +112,14 @@ public:
     // validation messages of work in flight and of the teardown are counted (validationErrorCount) before the host
     // picks its exit code. Only validationErrorCount / caps / assetInfo are meaningful afterwards.
     Result<void> finish();
+
+    // Animation (plan F4 Task 3). The asset's glTF animations (empty for a built-in / unknown scene).
+    std::vector<AnimationInfo> animations(SceneHandle scene) const;
+    // The animations the scene plays, in this order (a later one overrides the same property). Error{2} for an index
+    // >= animations().size() or a built-in / unknown scene; the set is then unchanged. An empty set = the rest pose.
+    Result<void> setActiveAnimations(SceneHandle scene, std::span<const uint32_t> indices);
+    // Default: the Sample-Viewer set (every animation not overlapping an earlier one, in index order).
+    std::vector<uint32_t> activeAnimations(SceneHandle scene) const;
 
 private:
     struct Impl;

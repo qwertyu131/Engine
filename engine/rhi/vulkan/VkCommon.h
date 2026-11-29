@@ -37,11 +37,26 @@ namespace eng::rhi::vk {
 inline constexpr uint32_t kFramesInFlight = 2;
 
 struct Buffer {
-    VkBuffer buffer = VK_NULL_HANDLE;
+    VkBuffer buffer = VK_NULL_HANDLE; // dynamic: the copy resolved for the open frame (resolveBuffer)
     VmaAllocation allocation = nullptr;
     uint64_t size = 0;
     BufferUsage usage = BufferUsage::None;
     void* mapped = nullptr;
+    // BufferDesc::dynamic (plan F4 Task 3): one host-visible mapped copy per frame slot. `shadow` holds the latest
+    // contents (version `version`); a copy whose version is older is refreshed from it when the frame of its slot
+    // first binds the buffer (resolveBuffer), so a frame without an update reads the last written values and never a
+    // copy another frame in flight still reads.
+    bool dynamic = false;
+    struct Copy {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VmaAllocation allocation = nullptr;
+        void* mapped = nullptr;
+        uint64_t version = 0;
+    };
+    Copy copies[kFramesInFlight];
+    std::vector<std::byte> shadow;
+    uint64_t version = 0;
+    uint64_t updatedEpoch = 0; // frame epoch of the last updateBuffer (at most one per frame)
 };
 
 struct Texture {
@@ -153,6 +168,7 @@ public:
 
     const DeviceCaps& caps() const override { return caps_; }
     Result<BufferHandle> createBuffer(const BufferDesc& desc, std::span<const std::byte> init) override;
+    Result<void> updateBuffer(BufferHandle buffer, std::span<const std::byte> data) override; // plan F4 Task 3
     Result<TextureHandle> createTexture(const TextureDesc& desc, std::span<const SubresourceData> init) override;
     Result<SamplerHandle> createSampler(const SamplerDesc& desc) override;
     Result<ShaderHandle> createShader(const ShaderBlob& blob) override;
@@ -185,6 +201,10 @@ public:
     // The group's descriptor set for `pipeline`'s layout in the open frame (VkResources.cpp);
     // VK_NULL_HANDLE (logged) if the layouts differ or a resource is gone.
     VkDescriptorSet descriptorSetFor(BindGroup& group, const Pipeline& pipeline);
+    // The VkBuffer of `b` for the open frame (plan F4 Task 3): b.buffer, or for a dynamic buffer the frame slot's copy,
+    // refreshed from the latest contents first when it is older.
+    VkBuffer resolveBuffer(Buffer& b);
+    void destroyBufferObjects(const Buffer& b); // every VkBuffer / allocation of b
     PFN_vkCmdBeginRendering cmdBeginRendering = nullptr;
     PFN_vkCmdEndRendering cmdEndRendering = nullptr;
 

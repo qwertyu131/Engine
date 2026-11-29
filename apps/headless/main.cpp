@@ -4,7 +4,7 @@
 //            [--width N=256] [--height N=256] [--cvar name=value]... [--bench <frames>]
 //            [--warp] [--adapter <index>] [--shader-dir <dir>] [--asset-dir <dir>]
 //            [--d3d11-feature-level 10_0|10_1|11_0|11_1] [--dump-caps <json>] [--png-channels 3|4]
-//            [--light <spec>]...
+//            [--light <spec>]... [--time <seconds>] [--animations default|all|none|<i,j,...>]
 //
 // Backends:
 //   cpu     F0: `--scene builtin:test-pattern` (deterministic CPU pattern, see TestPattern.h).
@@ -26,6 +26,11 @@
 //          space: "type=directional|point|spot:pos=x,y,z:dir=x,y,z:color=r,g,b:intensity=I:range=R:inner=deg:outer=deg:
 //          name=text" (items separated by ':', so the spec passes through shells and CMake lists unquoted) (every key but type optional: pos 0,0,0, dir 0,0,-1, colour 1,1,1, intensity 1, range 0 =
 //          infinite, cones 0 / 45 deg). A malformed spec is a usage error.
+// --time   (plan F4 Task 3) poses glTF scenes at <seconds> (Renderer::setTime; r.Animation.Loop wraps or clamps it):
+//          a finite number, else a usage error "--time must be a finite number". Default 0.
+// --animations  (plan F4 Task 3) the played animations: default (the Sample-Viewer set), all (every animation in index
+//          order, a later one overriding the same property), none (rest pose) or a comma-separated index list. An index
+//          the asset does not have is a usage error.
 // --cvar   applied with CVarSource::CommandLine, in order. An unknown cvar or a rejected value is
 //          a usage error (a test gate must not silently run with a typo'd setting).
 // --bench  renders r.Bench.WarmupFrames untimed frames, then N timed frames, and prints
@@ -84,6 +89,7 @@ void printUsage(std::ostream& os) {
           "           [--d3d11-feature-level 10_0|10_1|11_0|11_1] [--dump-caps <json>] [--png-channels 3|4]\n"
           "           [--light type=directional|point|spot:pos=x,y,z:dir=x,y,z:color=r,g,b:intensity=I:range=R:"
           "inner=deg:outer=deg]...\n"
+          "           [--time <seconds>] [--animations default|all|none|<i,j,...>]\n"
           "  headless --backend <gpu> --dump-caps <json> [--warp] [--adapter <index>] [--d3d11-feature-level ...]\n"
           "backends in this build: cpu";
     for (const eng::rhi::Backend b : eng::Renderer::compiledBackends()) {
@@ -112,7 +118,32 @@ struct Options {
     std::string featureLevelName;
     std::string dumpCaps;
     std::vector<eng::LightInfo> lights; // --light
+    double time = 0.0;                  // --time (plan F4 Task 3)
+    std::string animations = "default"; // --animations: default | all | none | list (animationList)
+    std::vector<uint32_t> animationList;
 };
+
+// "i,j,..." -> indices (each a non-negative integer); nullopt otherwise.
+std::optional<std::vector<uint32_t>> parseIndexList(const std::string& s) {
+    std::vector<uint32_t> out;
+    size_t pos = 0;
+    while (pos <= s.size()) {
+        const size_t end = std::min(s.find(',', pos), s.size());
+        uint32_t v = 0;
+        const char* b = s.data() + pos;
+        const char* e = s.data() + end;
+        const auto [p, ec] = std::from_chars(b, e, v);
+        if (b == e || ec != std::errc() || p != e) {
+            return std::nullopt;
+        }
+        out.push_back(v);
+        if (end >= s.size()) {
+            break;
+        }
+        pos = end + 1;
+    }
+    return out;
+}
 
 // "x,y,z" -> 3 finite floats.
 std::optional<std::array<float, 3>> parseVec3(const std::string& s) {
@@ -309,6 +340,25 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
                 return std::nullopt;
             }
             o.lights.push_back(*l);
+        } else if (key == "--time") {
+            double t = 0.0;
+            const auto [p, ec] = std::from_chars(val.data(), val.data() + val.size(), t);
+            if (val.empty() || ec != std::errc() || p != val.data() + val.size() || !std::isfinite(t)) {
+                std::cerr << "headless: --time must be a finite number (got '" << val << "')\n";
+                return std::nullopt;
+            }
+            o.time = t;
+        } else if (key == "--animations") {
+            if (val == "default" || val == "all" || val == "none") {
+                o.animations = val;
+            } else if (auto list = parseIndexList(val)) {
+                o.animations = "list";
+                o.animationList = std::move(*list);
+            } else {
+                std::cerr << "headless: --animations must be default, all, none or a list of indices i,j,... (got '"
+                          << val << "')\n";
+                return std::nullopt;
+            }
         } else if (key == "--png-channels") {
             if (val != "3" && val != "4") {
                 std::cerr << "headless: --png-channels must be 3 or 4 (got '" << val << "')\n";
@@ -535,6 +585,23 @@ int run(const std::vector<std::string>& args) {
             return scene.error().exitCode;
         }
         renderer->setCamera(renderer->fitCamera(*scene, float(opts->width) / float(opts->height)));
+        // Animation (plan F4 Task 3): the played set and the time (glTF scenes; a built-in scene ignores the set).
+        if (opts->animations != "default" && !renderer->assetInfo(*asset)->builtin) {
+            std::vector<uint32_t> set = opts->animationList;
+            if (opts->animations == "all") {
+                set.clear();
+                for (uint32_t i = 0; i < renderer->animations(*scene).size(); ++i) {
+                    set.push_back(i);
+                }
+            } else if (opts->animations == "none") {
+                set.clear();
+            }
+            if (auto sa = renderer->setActiveAnimations(*scene, set); !sa) {
+                std::cerr << "headless: --animations: " << sa.error().message << "\n";
+                return sa.error().exitCode;
+            }
+        }
+        renderer->setTime(opts->time);
         for (const eng::LightInfo& l : opts->lights) {
             if (auto li = renderer->addLight(*scene, l); !li) {
                 std::cerr << "headless: --light: " << li.error().message << "\n";

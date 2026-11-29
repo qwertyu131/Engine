@@ -44,6 +44,16 @@ struct LightInfo {
     bool fromAsset = true; // false: added with Renderer::addLight (ignored by addLight)
 };
 
+// One glTF animation of an asset (plan F4 Task 3): its name, duration (Sample-Renderer gltfAnimation.maxTime: the
+// largest last key time of its channels), its channels, and how many of them the renderer ignores (no target node, or a
+// KHR_animation_pointer target before F4 Task 5).
+struct AnimationInfo {
+    std::string name;
+    double duration = 0.0;
+    uint32_t channels = 0;
+    uint32_t ignoredChannels = 0;
+};
+
 struct SceneInfo {
     uint32_t drawCount = 0;    // node-primitive draws
     bool extentsValid = false; // false: nothing with bounds (empty scene)

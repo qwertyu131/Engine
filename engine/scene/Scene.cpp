@@ -48,54 +48,27 @@ std::vector<Mat4> worldMatrices(const std::vector<asset::Node>& nodes) {
     return world;
 }
 
-Result<SceneInstance> instantiate(const asset::ModelData& model, int sceneIndex) {
-    SceneInstance s;
-    const int idx = sceneIndex >= 0 ? sceneIndex : (model.defaultScene >= 0 ? model.defaultScene : 0);
-    if (!model.scenes.empty() && (idx < 0 || static_cast<size_t>(idx) >= model.scenes.size())) {
-        return std::unexpected(Error{2, std::format("scene {} does not exist ({} scenes)", idx, model.scenes.size())});
-    }
-    if (model.scenes.empty() && sceneIndex > 0) {
-        return std::unexpected(Error{2, std::format("scene {} does not exist (the model has no scenes)", sceneIndex)});
-    }
-    s.sceneIndex = idx;
-    // Rest pose (the fit camera's extents: refgen calls resetView before the first frame animates), then the pose at
-    // t = 0 that every frame draws (Sample-Viewer advances the played animations at elapsedSec() = 0).
-    const std::vector<Mat4> rest = worldMatrices(model.nodes);
-    // Animation.h (plan F4 Task 2): the default played set at t = 0.
-    Pose pose = restPose(model);
-    applyAnimations(model, defaultAnimationSet(model), 0.0, true, pose);
-    const std::vector<asset::Node>& posed = pose.nodes;
-    const std::vector<std::vector<float>>& meshWeights = pose.meshWeights;
-    s.world = worldMatrices(posed);
-    if (model.scenes.empty()) {
-        return s;
-    }
-    Vec3 lo{std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity(),
-            std::numeric_limits<float>::infinity()};
-    Vec3 hi{-lo[0], -lo[1], -lo[2]};
-    // Depth-first over the scene's roots, in order.
-    std::vector<int> stack(model.scenes[idx].nodes.rbegin(), model.scenes[idx].nodes.rend());
-    while (!stack.empty()) {
-        const int n = stack.back();
-        stack.pop_back();
-        const asset::Node& node = posed[n];
-        for (auto it = node.children.rbegin(); it != node.children.rend(); ++it) {
-            stack.push_back(*it);
-        }
-        if (node.mesh < 0) {
-            continue;
-        }
-        const asset::Mesh& mesh = model.meshes[node.mesh];
-        DrawNode d;
-        d.node = n;
-        d.mesh = node.mesh;
+void updatePose(const asset::ModelData& model, const Pose& pose, SceneInstance& s) {
+    s.world = worldMatrices(pose.nodes);
+    for (DrawNode& d : s.draws) {
+        const int n = d.node;
+        const asset::Node& node = pose.nodes[n];
+        const asset::Mesh& mesh = model.meshes[d.mesh];
         d.world = s.world[n];
-        d.normalMatrix = transpose(inverse(d.world));
-        d.negativeScale = determinant3(d.world) < 0.0f;
+        // Review Focus 3: a singular world matrix (scale 0) is not drawn and uploads no NaN / Inf.
+        d.visible = std::abs(determinant3(d.world)) >= kSingularDeterminant;
+        d.normalMatrix = d.visible ? transpose(inverse(d.world)) : Mat4{};
+        d.negativeScale = d.visible && determinant3(d.world) < 0.0f;
+        d.joints.clear();
         if (node.skin >= 0) {
             const asset::Skin& skin = model.skins[node.skin];
             const Mat4 invMesh = inverse(d.world);
             for (size_t j = 0; j < skin.joints.size(); ++j) {
+                if (!d.visible) {
+                    d.joints.push_back(Mat4{});
+                    d.joints.push_back(Mat4{});
+                    continue;
+                }
                 Mat4 ibm;
                 for (size_t k = 0; k < 16; ++k) {
                     ibm.m[k] = skin.inverseBindMatrices[j][k];
@@ -109,11 +82,56 @@ Result<SceneInstance> instantiate(const asset::ModelData& model, int sceneIndex)
         for (const asset::Primitive& p : mesh.primitives) {
             targets = std::max(targets, p.targets.size());
         }
-        const std::vector<float>& w = !node.weights.empty() ? node.weights : meshWeights[node.mesh];
+        const std::vector<float>& w = !node.weights.empty() ? node.weights : pose.meshWeights[d.mesh];
         d.morphWeights.assign(targets, 0.0f);
         for (size_t t = 0; t < targets && t < w.size(); ++t) {
             d.morphWeights[t] = w[t];
         }
+    }
+    for (LightNode& l : s.lights) {
+        l.world = s.world[l.node];
+    }
+}
+
+Result<SceneInstance> instantiate(const asset::ModelData& model, int sceneIndex) {
+    SceneInstance s;
+    const int idx = sceneIndex >= 0 ? sceneIndex : (model.defaultScene >= 0 ? model.defaultScene : 0);
+    if (!model.scenes.empty() && (idx < 0 || static_cast<size_t>(idx) >= model.scenes.size())) {
+        return std::unexpected(Error{2, std::format("scene {} does not exist ({} scenes)", idx, model.scenes.size())});
+    }
+    if (model.scenes.empty() && sceneIndex > 0) {
+        return std::unexpected(Error{2, std::format("scene {} does not exist (the model has no scenes)", sceneIndex)});
+    }
+    s.sceneIndex = idx;
+    // Rest pose (the fit camera's extents: refgen calls resetView before the first frame animates), then the pose at
+    // t = 0 that every frame draws (Sample-Viewer advances the played animations at elapsedSec() = 0): updatePose below.
+    const std::vector<Mat4> rest = worldMatrices(model.nodes);
+    // Animation.h (plan F4 Task 2): the default played set at t = 0.
+    Pose pose = restPose(model);
+    applyAnimations(model, defaultAnimationSet(model), 0.0, true, pose);
+    if (model.scenes.empty()) {
+        updatePose(model, pose, s);
+        return s;
+    }
+    Vec3 lo{std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity(),
+            std::numeric_limits<float>::infinity()};
+    Vec3 hi{-lo[0], -lo[1], -lo[2]};
+    // Depth-first over the scene's roots, in order.
+    std::vector<int> stack(model.scenes[idx].nodes.rbegin(), model.scenes[idx].nodes.rend());
+    while (!stack.empty()) {
+        const int n = stack.back();
+        stack.pop_back();
+        const asset::Node& node = model.nodes[n];
+        for (auto it = node.children.rbegin(); it != node.children.rend(); ++it) {
+            stack.push_back(*it);
+        }
+        if (node.mesh < 0) {
+            continue;
+        }
+        const asset::Mesh& mesh = model.meshes[node.mesh];
+        DrawNode d;
+        d.node = n;
+        d.mesh = node.mesh;
         // Extents (gltf_utils.js getExtentsFromAccessor): accessor box -> world -> re-box -> centre +- radius.
         for (const asset::Primitive& p : mesh.primitives) {
             // The accessor's JSON min / max as Sample-Renderer reads them; the decoded bounds when the file has none.
@@ -156,7 +174,7 @@ Result<SceneInstance> instantiate(const asset::ModelData& model, int sceneIndex)
         while (!work.empty()) {
             const Item item = work.back();
             work.pop_back();
-            const asset::Node& node = posed[item.node];
+            const asset::Node& node = model.nodes[item.node];
             if (!item.expanded) {
                 work.push_back({item.node, true}); // its own light after every child's
                 for (auto it = node.children.rbegin(); it != node.children.rend(); ++it) {
@@ -165,7 +183,7 @@ Result<SceneInstance> instantiate(const asset::ModelData& model, int sceneIndex)
                 continue;
             }
             if (node.light >= 0 && static_cast<size_t>(node.light) < model.lights.size()) {
-                s.lights.push_back({item.node, node.light, s.world[item.node]});
+                s.lights.push_back({item.node, node.light, Mat4{}});
             }
         }
     }
@@ -175,6 +193,7 @@ Result<SceneInstance> instantiate(const asset::ModelData& model, int sceneIndex)
         s.extentMax = hi;
         s.extentsValid = true;
     }
+    updatePose(model, pose, s);
     return s;
 }
 
