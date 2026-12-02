@@ -176,9 +176,25 @@ if(ENG_RHI_VULKAN)
                       ARGS --backend vulkan --scene ${cameras} --width 64 --height 64 --gltf-camera 2 --out @WORK@/c.png)
 endif()
 
+# headless --layer (plan F4 Task 7): exclusive with --animations and a malformed spec are usage errors before any device
+# exists; an animation / node the asset does not have exits 2 with the field named (needs the asset: a GPU backend).
+headless_cli_test(layer_animations_exclusive 2 EXPECT_IN_OUTPUT "--layer and --animations are exclusive"
+                  ARGS --backend vulkan --scene ${box} --layer anim=0 --animations all --out @WORK@/b.png)
+headless_cli_test(layer_bad_spec 2 EXPECT_IN_OUTPUT "--layer 1: bad value 'x' for time"
+                  ARGS --backend vulkan --scene ${box} --layer anim=0,time=x --out @WORK@/b.png)
+headless_cli_test(layer_no_anim 2 EXPECT_IN_OUTPUT "--layer 2: anim is required"
+                  ARGS --backend vulkan --scene ${box} --layer anim=0 --layer time=1 --out @WORK@/b.png)
+if(ENG_RHI_VULKAN)
+    headless_cli_test(layer_bad 2 EXPECT_IN_OUTPUT "--layer 1: anim=9: no such animation (1 animations)"
+                      ARGS --backend vulkan --scene ${box} --width 64 --height 64 --layer anim=9 --out @WORK@/b.png)
+    headless_cli_test(layer_bad_node 2 EXPECT_IN_OUTPUT "--layer 1: root=nope: no such node"
+                      ARGS --backend vulkan --scene ${box} --width 64 --height 64 --layer anim=0,root=nope
+                           --out @WORK@/b.png)
+endif()
+
 foreach(t dump_caps_d3d11_fl10_0 dump_caps_d3d11_warp dump_caps_vulkan bench_gpu_d3d11 bench_gpu_vulkan light_gpu_d3d11
           maxlights_t0_cmdline time_huge animations_bad_index time_negative_equals_zero gltf_camera_ortho
-          gltf_camera_bad_index)
+          gltf_camera_bad_index layer_bad layer_bad_node)
     if(TEST headless.cli.${t})
         set_tests_properties(headless.cli.${t} PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
     endif()

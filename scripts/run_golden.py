@@ -21,6 +21,8 @@ Render case (rendered by headless, compared against a reference PNG):
     "set": str,                        # optional (plan F4 Task 1): the case set the expectedFail cap counts in
     "time": number,                    # optional (plan F4 Task 1): headless --time <seconds> (finite)
     "animations": "default" | "all" | "none" | [int, ...],   # optional: headless --animations (a list: i,j,...)
+    "layers": [str, ...],              # optional (plan F4 Task 7): headless --layer <spec> per entry, bottom first
+                                       #   (include/engine/LayerSpec.h syntax); exclusive with "animations"
     "d3d11FeatureLevel": "10_0" | "10_1" | "11_0" | "11_1",  # optional, backend d3d11 only:
                                        #   headless --d3d11-feature-level
     "gltfCamera": int,                 # optional (F4 Task 5 review): headless --gltf-camera <index> (>= 0), the
@@ -238,6 +240,12 @@ def load_manifest(path: Path) -> dict:
             elif an not in ANIMATION_WORDS:
                 raise DriverError(f"case '{name}': 'animations' must be \"default\", \"all\", \"none\" or a list "
                                   f"of animation indices")
+        if "layers" in c:
+            ly = c["layers"]
+            if not isinstance(ly, list) or not ly or not all(isinstance(v, str) and v for v in ly):
+                raise DriverError(f"case '{name}': 'layers' must be a non-empty list of --layer specs (strings)")
+            if "animations" in c:
+                raise DriverError(f"case '{name}': 'layers' and 'animations' are exclusive")
         if "d3d11FeatureLevel" in c:
             if c["d3d11FeatureLevel"] not in D3D11_FEATURE_LEVELS:
                 raise DriverError(f"case '{name}': 'd3d11FeatureLevel' must be one of "
@@ -465,6 +473,8 @@ def headless_command(headless: Path, case: dict, png: Path) -> list[str]:
         cmd += ["--animations", ",".join(str(i) for i in an) if isinstance(an, list) else an]
     if case.get("gltfCamera") is not None:
         cmd += ["--gltf-camera", str(case["gltfCamera"])]
+    for spec in case.get("layers") or []:
+        cmd += ["--layer", spec]
     return cmd
 
 

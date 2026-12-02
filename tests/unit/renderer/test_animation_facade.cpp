@@ -1,7 +1,7 @@
-// Animation through the renderer facade (plan F4 Task 3). The facade calls (setTime, animations, setActiveAnimations,
-// activeAnimations, r.Animation.Loop) drive the renders; the expected positions come from the engine's CPU sampler
-// (scene::applyAnimations + scene::worldMatrices, plan F4 Task 2) and the test's own camera model (FacadeTestUtil.h),
-// never from a render. Links engine internals (the sampler), so it is its own target (renderer_animation_tests).
+// Animation through the renderer facade (plan F4 Task 3; plan F4 Task 7 animation layers at the end). The facade
+// calls (setTime, animations, setActiveAnimations, activeAnimations, r.Animation.Loop) drive the renders; the expected
+// positions come from the engine's CPU sampler (scene::applyAnimations + scene::worldMatrices, plan F4 Task 2) and the
+// test's own camera model (FacadeTestUtil.h), never from a render. Links engine internals (the sampler), so it is its own target (renderer_animation_tests).
 //
 //   renderer_animation_tests --backend=vulkan|d3d11|d3d11-fl10_0 [doctest options]
 //
@@ -542,6 +542,272 @@ TEST_CASE("r.Deform.ForceCpu: every tier takes the CPU path, reports it and anim
     CHECK(st->detail.find("r.Deform.ForceCpu") != std::string::npos);
     REQUIRE(r->finish().has_value());
     CHECK(r->validationErrorCount() == 0);
+}
+
+} // TEST_SUITE
+
+// --- plan F4 Task 7 Part A: animation layers with bone-subtree masks ------------------------------------------------
+//   layered_rig.gltf  (scripts/make_f04_assets.py) nodes(), findNode, every Error{2} case of setAnimationLayers (the
+//                     layers stay unchanged), nodeWorldMatrix vs the CPU composition of the layered local transforms
+//                     (walk's pose outside the spine subtree, attack's inside it, both from applyAnimations alone),
+//                     render probes on arm_L and leg_L (layered vs walk alone), and Review Focus 5 churn.
+
+namespace {
+
+constexpr uint32_t kWalk = 0, kAttack = 1;
+
+std::filesystem::path rigPath() {
+    return u8(ENG_TEST_ASSET_DIR) / "f04" / "layered_rig.gltf";
+}
+
+uint32_t rigNode(const eng::asset::ModelData& m, std::string_view name) {
+    for (size_t i = 0; i < m.nodes.size(); ++i) {
+        if (m.nodes[i].name == name) {
+            return static_cast<uint32_t>(i);
+        }
+    }
+    FAIL("no node " << std::string(name));
+    return 0;
+}
+
+eng::scene::Pose posed(const eng::asset::ModelData& m, uint32_t animation, double t) {
+    eng::scene::Pose p = eng::scene::restPose(m);
+    const uint32_t a[] = {animation};
+    eng::scene::applyAnimations(m, a, t, true, p);
+    return p;
+}
+
+// walk full body + attack masked to spine (both at t).
+std::vector<eng::AnimationLayer> walkAttack(uint32_t spine, double t, float attackWeight = 1.0f) {
+    eng::AnimationLayer w;
+    w.animation = kWalk;
+    w.time = t;
+    eng::AnimationLayer a;
+    a.animation = kAttack;
+    a.time = t;
+    a.weight = attackWeight;
+    a.maskRoots = {spine};
+    return {w, a};
+}
+
+bool sameLayers(const std::vector<eng::AnimationLayer>& a, const std::vector<eng::AnimationLayer>& b) {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a[i].animation != b[i].animation || a[i].time != b[i].time || a[i].loop != b[i].loop ||
+            a[i].weight != b[i].weight || a[i].maskRoots != b[i].maskRoots || a[i].maskExclude != b[i].maskExclude) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Front camera on the rig (y 0.1 .. 1.8), far enough for the attack arms (z up to 0.6).
+eng::Camera rigCamera() {
+    eng::Camera c;
+    c.position = {0.0f, 1.0f, 6.0f};
+    c.target = {0.0f, 1.0f, 0.0f};
+    c.yfov = 0.6f;
+    c.znear = 0.5f;
+    c.zfar = 50.0f;
+    return c;
+}
+
+// Error{2} without calling error() on a value (a RED stub returning success must fail the check, not abort).
+template <class R>
+bool isError2(const R& r) {
+    return !r.has_value() && r.error().exitCode == 2;
+}
+
+V3 jointPoint(const eng::scene::Pose& p, uint32_t node, eng::scene::Vec3 local) {
+    const std::vector<eng::scene::Mat4> world = eng::scene::worldMatrices(p.nodes);
+    const eng::scene::Vec3 o = eng::scene::transformPoint(world[node], local);
+    return {o[0], o[1], o[2]};
+}
+
+} // namespace
+
+TEST_SUITE("renderer.layers") {
+
+TEST_CASE("nodes() / findNode on layered_rig; findNode(nope) and built-in scenes give Error{2}") {
+    Fixture f = open(rigPath());
+    const std::vector<eng::NodeInfo> nodes = f.r->nodes(f.scene);
+    REQUIRE(nodes.size() == 8);
+    CHECK(nodes[0].name == "body");
+    CHECK(nodes[0].parent == -1);
+    CHECK(nodes[1].name == "root");
+    CHECK(nodes[1].parent == -1);
+    CHECK(nodes[5].name == "spine");
+    CHECK(nodes[5].parent == 2); // hips
+    CHECK(nodes[6].parent == 5); // arm_L under spine
+    auto spine = f.r->findNode(f.scene, "spine");
+    REQUIRE(spine.has_value());
+    CHECK(*spine == 5u);
+    auto nope = f.r->findNode(f.scene, "nope");
+    REQUIRE_FALSE(nope.has_value());
+    CHECK(nope.error().exitCode == 2);
+    // A built-in scene has no nodes and no layers.
+    auto b = f.r->loadAsset("builtin:triangle");
+    REQUIRE(b.has_value());
+    auto bs = f.r->instantiate(*b);
+    REQUIRE(bs.has_value());
+    CHECK(f.r->nodes(*bs).empty());
+    CHECK(isError2(f.r->findNode(*bs, "spine")));
+    const std::vector<eng::AnimationLayer> one = walkAttack(5, 0.25);
+    CHECK(isError2(f.r->setAnimationLayers(*bs, one)));
+    CHECK(isError2(f.r->nodeWorldMatrix(*bs, 0)));
+    CHECK(isError2(f.r->nodeWorldMatrix(f.scene, 8)));
+    done(f);
+}
+
+TEST_CASE("setAnimationLayers: every Error{2} case leaves animationLayers() unchanged") {
+    Fixture f = open(rigPath());
+    CHECK(f.r->animationLayers(f.scene).empty());
+    const std::vector<eng::AnimationLayer> good = walkAttack(5, 0.25, 0.5f);
+    REQUIRE(f.r->setAnimationLayers(f.scene, good).has_value());
+    REQUIRE(sameLayers(f.r->animationLayers(f.scene), good));
+    const auto rejected = [&](std::vector<eng::AnimationLayer> bad, const char* what) {
+        CAPTURE(what);
+        auto r = f.r->setAnimationLayers(f.scene, bad);
+        REQUIRE_FALSE(r.has_value());
+        CHECK(r.error().exitCode == 2);
+        CHECK(sameLayers(f.r->animationLayers(f.scene), good));
+    };
+    auto bad = good;
+    bad[1].animation = 9;
+    rejected(bad, "animation 9");
+    bad = good;
+    bad[1].maskRoots = {99};
+    rejected(bad, "mask root 99");
+    bad = good;
+    bad[1].maskExclude = {8};
+    rejected(bad, "mask exclude 8");
+    bad = good;
+    bad[0].time = std::nan("");
+    rejected(bad, "NaN time");
+    bad = good;
+    bad[0].time = INFINITY;
+    rejected(bad, "Inf time");
+    bad = good;
+    bad[1].weight = 1.5f;
+    rejected(bad, "weight 1.5");
+    bad = good;
+    bad[1].weight = -0.1f;
+    rejected(bad, "weight -0.1");
+    bad = good;
+    bad[1].weight = std::nanf("");
+    rejected(bad, "NaN weight");
+    // An empty list returns to the active-set mode.
+    REQUIRE(f.r->setAnimationLayers(f.scene, {}).has_value());
+    CHECK(f.r->animationLayers(f.scene).empty());
+    done(f);
+}
+
+TEST_CASE("nodeWorldMatrix(arm_L) with layers = the CPU composition of the layered local transforms (1e-5)") {
+    const eng::asset::ModelData m = loadModel(rigPath());
+    const uint32_t spine = rigNode(m, "spine"), armL = rigNode(m, "arm_L");
+    Fixture f = open(rigPath());
+    // Before any frame: the t = 0 pose of the default set (walk starts at the rest pose).
+    auto w0 = f.r->nodeWorldMatrix(f.scene, armL);
+    REQUIRE(w0.has_value());
+    const eng::scene::Mat4 rest0 = eng::scene::worldMatrices(eng::scene::restPose(m).nodes)[armL];
+    for (int i = 0; i < 16; ++i) {
+        CHECK(std::abs((*w0)[i] - rest0.m[i]) <= 1e-5f);
+    }
+    const double t = 0.3;
+    REQUIRE(f.r->setAnimationLayers(f.scene, walkAttack(spine, t)).has_value());
+    (void)render(f);
+    // Composition: walk's local transforms everywhere, attack's on the spine subtree (spine, arm_L, arm_R).
+    const eng::scene::Pose walk = posed(m, kWalk, t), attack = posed(m, kAttack, t);
+    eng::scene::Pose mixed = walk;
+    for (const char* n : {"spine", "arm_L", "arm_R"}) {
+        mixed.nodes[rigNode(m, n)] = attack.nodes[rigNode(m, n)];
+    }
+    const eng::scene::Mat4 want = eng::scene::worldMatrices(mixed.nodes)[armL];
+    auto got = f.r->nodeWorldMatrix(f.scene, armL);
+    REQUIRE(got.has_value());
+    for (int i = 0; i < 16; ++i) {
+        CAPTURE(i);
+        CHECK(std::abs((*got)[i] - want.m[i]) <= 1e-5f);
+    }
+    // ... and differs from walk alone there (the arm points forward).
+    const eng::scene::Mat4 walkOnly = eng::scene::worldMatrices(walk.nodes)[armL];
+    float d = 0.0f;
+    for (int i = 0; i < 16; ++i) {
+        d = std::max(d, std::abs((*got)[i] - walkOnly.m[i]));
+    }
+    CHECK(d > 0.1f);
+    done(f);
+}
+
+TEST_CASE("render probes: layered differs from walk alone on arm_L and equals it (+-2) on leg_L") {
+    const eng::asset::ModelData m = loadModel(rigPath());
+    const uint32_t spine = rigNode(m, "spine"), armL = rigNode(m, "arm_L"), legL = rigNode(m, "leg_L");
+    Fixture f = open(rigPath());
+    const eng::Camera cam = rigCamera();
+    f.r->setCamera(cam);
+    const M4 vp = viewProj(cam, 1.0);
+    const double t = 0.25;
+    const eng::scene::Pose walk = posed(m, kWalk, t);
+    // The middle of each hanging box in walk's pose (arm_L: down 0.4 of 0.6; leg_L: down 0.4 of 0.8).
+    const auto armProbe = project(vp, jointPoint(walk, armL, {0.0f, -0.4f, 0.0f}));
+    const auto legProbe = project(vp, jointPoint(walk, legL, {0.0f, -0.4f, 0.0f}));
+    const uint32_t walkSet[] = {kWalk};
+    REQUIRE(f.r->setActiveAnimations(f.scene, walkSet).has_value());
+    f.r->setTime(t);
+    const eng::Image walkImg = render(f);
+    REQUIRE(f.r->setAnimationLayers(f.scene, walkAttack(spine, t)).has_value());
+    f.r->setTime(5.0); // ignored in layered mode
+    const eng::Image layImg = render(f);
+    const auto wa = pixel(walkImg, armProbe[0], armProbe[1]), la = pixel(layImg, armProbe[0], armProbe[1]);
+    const auto wl = pixel(walkImg, legProbe[0], legProbe[1]), ll = pixel(layImg, legProbe[0], legProbe[1]);
+    CAPTURE(armProbe[0]);
+    CAPTURE(armProbe[1]);
+    CAPTURE(legProbe[0]);
+    CAPTURE(legProbe[1]);
+    CHECK_FALSE(isBackground(wa)); // walk: the hanging arm
+    CHECK(isBackground(la));       // layered: the arm points forward (attack)
+    CHECK_FALSE(isBackground(wl));
+    for (int c = 0; c < 3; ++c) {
+        CHECK(std::abs(wl[c] - ll[c]) <= 2); // the leg follows walk in both
+    }
+    // Clearing the layers returns to the active set at the current time.
+    REQUIRE(f.r->setAnimationLayers(f.scene, {}).has_value());
+    f.r->setTime(t);
+    const eng::Image back = render(f);
+    CHECK(back.rgba8 == walkImg.rgba8);
+    done(f);
+}
+
+TEST_CASE("Review Focus 5: layers change, are cleared, and the scene is destroyed mid-play; validation 0") {
+    Fixture f = open(rigPath());
+    for (int i = 0; i < 20; ++i) {
+        if (i % 4 == 0) {
+            REQUIRE(f.r->setAnimationLayers(f.scene, walkAttack(5, 0.07 * i, (i % 8) ? 0.5f : 1.0f)).has_value());
+        } else if (i % 4 == 2) {
+            REQUIRE(f.r->setAnimationLayers(f.scene, {}).has_value());
+        }
+        f.r->setTime(0.05 * i);
+        REQUIRE(f.r->renderFrame().has_value());
+    }
+    CHECK(f.r->validationErrorCount() == 0);
+    REQUIRE(f.r->setAnimationLayers(f.scene, walkAttack(5, 0.2)).has_value());
+    REQUIRE(f.r->renderFrame().has_value());
+    f.r->destroyScene(f.scene);
+    REQUIRE(f.r->renderFrame().has_value());
+    CHECK(isError2(f.r->setAnimationLayers(f.scene, walkAttack(5, 0.2)))); // destroyed
+    auto s2 = f.r->instantiate(f.asset);
+    REQUIRE(s2.has_value());
+    CHECK(f.r->animationLayers(*s2).empty()); // a new scene starts without layers
+    for (int i = 0; i < 20; ++i) {
+        REQUIRE(f.r->setAnimationLayers(*s2, walkAttack(5, 0.03 * i)).has_value());
+        REQUIRE(f.r->renderFrame().has_value());
+    }
+    f.r->releaseAsset(f.asset);
+    REQUIRE(f.r->renderFrame().has_value());
+    CHECK(f.r->validationErrorCount() == 0);
+    done(f);
 }
 
 } // TEST_SUITE

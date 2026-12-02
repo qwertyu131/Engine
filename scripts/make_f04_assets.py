@@ -17,7 +17,8 @@ Layout:
                1 -> 0 -> -1 over t = 0..2); plan F4 Task 4: skin8 (JOINTS_1 / WEIGHTS_1), skin100 (100 joints), morph12
                (12 targets), morph_uv_color (TEXCOORD_0 / COLOR_0 deltas), shared_mesh_two_skins (one mesh, two skins);
                skin8 / skin100 cast a shadow on a wall (--probes prints their golden probe pixels); plan F4 Task 5:
-               pointer_light, pointer_camera, pointer_material, pointer_unsupported (KHR_animation_pointer targets).
+               pointer_light, pointer_camera, pointer_material, pointer_unsupported (KHR_animation_pointer targets); plan F4 Task 7:
+               layered_rig (a skinned two-animation rig for animation layers with bone masks).
 
 Every fixture is one triangle (POSITION (0,0,0) (1,0,0) (0,1,0), uint16 indices 0 1 2) on node 0 plus the data of the
 case, all in one data-URI buffer (NaN / Inf keys live in the binary payload: JSON has no NaN). Stdlib only.
@@ -304,6 +305,7 @@ def fixtures() -> dict[str, bytes]:
     files["scale_flip.gltf"] = d.bytes()
     task4_fixtures(files)
     task5_fixtures(files)
+    task7_fixtures(files)
     return files
 
 
@@ -620,6 +622,122 @@ def task5_fixtures(files: dict[str, bytes]) -> None:
     pointer_anim(s, ["/nodes/0/name", "/nodes/0/name",
                      "/materials/0/extensions/KHR_materials_emissive_strength/emissiveStrength"], [0.0, 1.0, 2.0], "SCALAR")
     files["pointer_unsupported.gltf"] = s.bytes()
+
+
+# --- plan F4 Task 7 fixtures (animation layers) --------------------------------------------------------------------------
+# layered_rig: a skinned chain root -> hips -> {leg_L, leg_R} and hips -> spine -> {arm_L, arm_R}, one box per bone
+# (root has none), every vertex on its bone with weight 1, in one mesh drawn by node 0 ("body", skin 0). Rest pose
+# (joint world positions): hips (0, 1, 0), legs (+-0.2, 0.9, 0) hanging down 0.8, spine (0, 1.1, 0) up 0.7, arms
+# (+-0.33, 1.75, 0) hanging down 0.6. Inverse bind matrices = the inverse rest worlds (translations).
+#   animation 0 "walk" (LINEAR, keys 0, 0.25, 0.5, 0.75, 1): about X, leg_L 0 / +30 / 0 / -30 / 0 deg, leg_R the
+#     opposite, arm_L 0 / -20 / 0 / +20 / 0 deg, arm_R the opposite (period 1 s);
+#   animation 1 "attack" (LINEAR, keys 0, 0.25, 0.5): arms about X 0 / -90 / 0 deg (pointing +Z at t = 0.25), legs about
+#     Z 0 / +-45 / 0 deg (outwards). At t = 0.25 no attack value equals a walk value.
+RIG_BONES = [  # name, parent (index into this list, -1 = scene root), local translation, box (min, max) in joint space
+    ("root", -1, (0.0, 0.0, 0.0), None),
+    ("hips", 0, (0.0, 1.0, 0.0), ((-0.3, -0.1, -0.15), (0.3, 0.1, 0.15))),
+    ("leg_L", 1, (0.2, -0.1, 0.0), ((-0.08, -0.8, -0.08), (0.08, 0.0, 0.08))),
+    ("leg_R", 1, (-0.2, -0.1, 0.0), ((-0.08, -0.8, -0.08), (0.08, 0.0, 0.08))),
+    ("spine", 1, (0.0, 0.1, 0.0), ((-0.25, 0.0, -0.12), (0.25, 0.7, 0.12))),
+    ("arm_L", 4, (0.33, 0.65, 0.0), ((-0.06, -0.6, -0.06), (0.06, 0.0, 0.06))),
+    ("arm_R", 4, (-0.33, 0.65, 0.0), ((-0.06, -0.6, -0.06), (0.06, 0.0, 0.06))),
+]
+
+
+def quat_axis(axis: int, degrees: float) -> list[float]:
+    h = math.radians(degrees) / 2
+    q = [0.0, 0.0, 0.0, math.cos(h)]
+    q[axis] = math.sin(h)
+    return q
+
+
+def box_faces(lo: tuple, hi: tuple) -> tuple[list[tuple], list[tuple], list[int]]:
+    """24 vertices (4 per face, outward normals) and 36 counter-clockwise indices of an axis-aligned box."""
+    pos, nrm, idx = [], [], []
+    for axis in range(3):
+        for sign in (-1.0, 1.0):
+            u, v = (axis + 1) % 3, (axis + 2) % 3
+            if sign < 0:
+                u, v = v, u
+            base = len(pos)
+            for du, dv in ((0, 0), (1, 0), (0, 1), (1, 1)):
+                p = [0.0, 0.0, 0.0]
+                p[axis] = hi[axis] if sign > 0 else lo[axis]
+                p[u] = hi[u] if du else lo[u]
+                p[v] = hi[v] if dv else lo[v]
+                pos.append(tuple(p))
+                n = [0.0, 0.0, 0.0]
+                n[axis] = sign
+                nrm.append(tuple(n))
+            idx += [base, base + 1, base + 2, base + 2, base + 1, base + 3]
+    return pos, nrm, idx
+
+
+def layered_rig() -> bytes:
+    s = Scene4()
+    mat = s.material({"name": "grey", "pbrMetallicRoughness": {"baseColorFactor": [0.8, 0.8, 0.8, 1.0],
+                                                               "metallicFactor": 0.0, "roughnessFactor": 0.8}})
+    worlds = []
+    for name, parent, t, _ in RIG_BONES:
+        base = worlds[parent] if parent >= 0 else (0.0, 0.0, 0.0)
+        worlds.append(tuple(base[k] + t[k] for k in range(3)))
+    pos, nrm, joints, idx = [], [], [], []
+    for j, (_, _, _, box) in enumerate(RIG_BONES):
+        if box is None:
+            continue
+        w = worlds[j]
+        bp, bn, bi = box_faces(tuple(box[0][k] + w[k] for k in range(3)), tuple(box[1][k] + w[k] for k in range(3)))
+        idx += [len(pos) + i for i in bi]
+        pos += bp
+        nrm += bn
+        joints += [(j, 0, 0, 0)] * len(bp)
+    prim = {"attributes": {"POSITION": s.vec(pos, "VEC3", minmax=True), "NORMAL": s.vec(nrm, "VEC3"),
+                           "JOINTS_0": s.u16x4(joints),
+                           "WEIGHTS_0": s.vec([(1.0, 0.0, 0.0, 0.0)] * len(pos), "VEC4")},
+            "indices": s.add(struct.pack(f"<{len(idx)}H", *idx), "SCALAR", len(idx), 5123, target=34963),
+            "material": mat}
+    s.doc["meshes"].append({"name": "body", "primitives": [prim]})
+    s.node({"name": "body", "mesh": 0, "skin": 0})
+    first = len(s.doc["nodes"])
+    for j, (name, parent, t, _) in enumerate(RIG_BONES):
+        n: dict = {"name": name}
+        if any(t):
+            n["translation"] = list(t)
+        children = [first + c for c, b in enumerate(RIG_BONES) if b[1] == j]
+        if children:
+            n["children"] = children
+        s.node(n, root=parent < 0)
+    ibm = []
+    for w in worlds:
+        ibm += [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, -w[0], -w[1], -w[2], 1.0]
+    s.doc["skins"] = [{"joints": list(range(first, first + len(RIG_BONES))),
+                       "inverseBindMatrices": s.add(f32(ibm), "MAT4", len(RIG_BONES)), "skeleton": first}]
+    node = {name: first + j for j, (name, _, _, _) in enumerate(RIG_BONES)}
+
+    def rotations(name: str, times: list[float], axis: int, degrees: list[float]) -> tuple[dict, dict]:
+        i = s.add(f32(times), "SCALAR", len(times), minmax=([times[0]], [times[-1]]))
+        o = s.add(f32([c for d in degrees for c in quat_axis(axis, d)]), "VEC4", len(degrees))
+        return {"input": i, "output": o}, {"target": {"node": node[name], "path": "rotation"}}
+
+    for anim, keys, tracks in (
+            ("walk", [0.0, 0.25, 0.5, 0.75, 1.0],
+             [("leg_L", 0, [0, 30, 0, -30, 0]), ("leg_R", 0, [0, -30, 0, 30, 0]),
+              ("arm_L", 0, [0, -20, 0, 20, 0]), ("arm_R", 0, [0, 20, 0, -20, 0])]),
+            ("attack", [0.0, 0.25, 0.5],
+             [("arm_L", 0, [0, -90, 0]), ("arm_R", 0, [0, -90, 0]),
+              ("leg_L", 2, [0, 45, 0]), ("leg_R", 2, [0, -45, 0])])):
+        samplers, channels = [], []
+        for name, axis, degrees in tracks:
+            smp, ch = rotations(name, keys, axis, [float(d) for d in degrees])
+            ch["sampler"] = len(samplers)
+            samplers.append(smp)
+            channels.append(ch)
+        s.animation(samplers, channels, name=anim)
+    return s.bytes()
+
+
+def task7_fixtures(files: dict[str, bytes]) -> None:
+    files["layered_rig.gltf"] = layered_rig()
 
 
 def main(argv: list[str] | None = None) -> int:

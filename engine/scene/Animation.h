@@ -125,4 +125,33 @@ void applyAnimations(const asset::ModelData& model, std::span<const uint32_t> ac
 void applyAnimations(const asset::ModelData& model, const ChannelTargets& targets, std::span<const uint32_t> active,
                      double time, bool loop, Pose& pose);
 
+// --- animation layers (plan F4 Task 7) ----------------------------------------------------------------------------
+// A layer plays one animation at its own clip time on a node mask, blended by `weight` over the layers below it. The
+// facade's eng::AnimationLayer resolved once per Renderer::setAnimationLayers call (the mask as a per-node bit set).
+struct ResolvedLayer {
+    uint32_t animation = 0;
+    double time = 0.0;  // the layer's clip time in seconds (wrapTime with `loop`)
+    bool loop = true;
+    float weight = 1.0f; // [0, 1]
+    // True when the layer has no mask roots (a full-body layer): it also applies the targets bound to no node
+    // (materials, mesh weights through a /meshes pointer, lights / cameras no node references).
+    bool fullBody = true;
+    std::vector<uint8_t> mask; // per node of the model: 1 = the layer drives it
+};
+// The mask: every node when `maskRoots` is empty, else the roots and all their descendants; then the subtrees of
+// `maskExclude` are removed. Node indices >= model.nodes.size() are ignored (the facade rejects them first).
+ResolvedLayer resolveLayer(const asset::ModelData& model, uint32_t animation, double time, bool loop, float weight,
+                           std::span<const uint32_t> maskRoots, std::span<const uint32_t> maskExclude);
+// Applies `layers` bottom (index 0) to top on `pose` (normally restPose). Per channel of a layer's animation whose
+// target lies inside the layer's mask (a node property: that node; a weights channel: its node; a light / camera
+// pointer: the first node, in index order, that references the light / camera; anything else: only a fullBody layer):
+//   translation, scale, morph weights, material / light / camera values: lerp(current, sampled, weight);
+//   rotation: shortest-path slerp from current to sampled by weight, normalized;
+//   weight 1 assigns the sampled value exactly; weight 0 skips the layer. A property the layer does not animate keeps
+//   the value of the layers below. Off and Unsupported channels are skipped, as in applyAnimations.
+void applyLayers(const asset::ModelData& model, std::span<const ResolvedLayer> layers, Pose& pose);
+// The same with the targets resolved in advance (`targets` = channelTargets(model)).
+void applyLayers(const asset::ModelData& model, const ChannelTargets& targets, std::span<const ResolvedLayer> layers,
+                 Pose& pose);
+
 } // namespace eng::scene

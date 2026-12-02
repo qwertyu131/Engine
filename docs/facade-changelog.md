@@ -109,3 +109,23 @@ instantiated. `headless` prints the features as `[info] feature <name>: ON|FALLB
 | `SceneInfo::features`: `KHR_animation_pointer` (On, the animated property kinds) and `KHR_animation_pointer: <extension>` (Off, "renders from F6") | which pointer targets play and which wait for F6 |
 
 Animated materials get a per-scene-instance dynamic Material cbuffer; the shared GPU model stays immutable.
+
+## F4 (plan F4 Task 7 Part A): animation layers with bone-subtree masks
+
+| Addition | Why |
+|---|---|
+| `Scene.h`: `NodeInfo` (`name`, `parent`) | the host lists the asset's nodes (glTF order) to pick layer masks and attachment points |
+| `Scene.h`: `AnimationLayer` (`animation`, `time`, `loop`, `weight`, `maskRoots`, `maskExclude`) | one layer: an animation at its own clip time on a node subtree mask, blended by weight over the layers below (user requirement 2026-12-02: walk on the legs while attacking with the upper body) |
+| `Scene.h`: `Mat4` (`std::array<float, 16>`, column-major) | the return type of `nodeWorldMatrix` |
+| `nodes(SceneHandle)` | the asset's nodes (empty for a built-in / unknown scene) |
+| `findNode(SceneHandle, std::string_view)` (Error{2}: no such name, built-in / unknown scene) | a mask root by name (headless / viewer `--layer root=<name>`) |
+| `setAnimationLayers(SceneHandle, std::span<const AnimationLayer>)` (Error{2}, layers unchanged: built-in / unknown scene, bad animation or node index, non-finite time, weight outside [0, 1] or non-finite) | layered mode: replaces the `setActiveAnimations` / `setTime` evaluation while the list is non-empty; an empty list returns to it |
+| `animationLayers(SceneHandle)` | the current layers, as given |
+| `nodeWorldMatrix(SceneHandle, uint32_t)` (Error{2}: bad index, built-in / unknown scene) | a bone's world matrix at the current pose (the last `renderFrame`; before it the t = 0 pose), to attach objects to a bone |
+| `LayerSpec.h` (header-only): `LayerSpec`, `parseLayerSpec`, `resolveLayerSpec` | the `--layer anim=<i|name>[,time=<s>][,weight=<w>][,root=<node>]...[,exclude=<node>]...[,loop=0|1]` syntax, shared by headless and the viewer through the facade only (K-D: the apps cannot share an app-local header) |
+
+Blend rules (engine-internal `scene::applyLayers`): translation, scale, morph weights and material / light / camera
+values lerp, rotation slerps (shortest path, normalized); weight 1 assigns the sampled value exactly, weight 0 skips
+the layer; a property a layer does not animate keeps the value of the layers below. A light / camera pointer channel is
+masked by the node that references the light / camera; targets bound to no node (materials, `/meshes/*/weights`) are
+applied only by a layer without mask roots.

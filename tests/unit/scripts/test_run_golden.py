@@ -516,6 +516,18 @@ class AnimationCaseKeysTest(unittest.TestCase):
             with self.assertRaisesRegex(rg.DriverError, "'gltfCamera' must be an integer >= 0"):
                 rg.load_manifest(write_cases(self.tmp, [render_case(gltfCamera=bad)]))
 
+    def test_layers(self):
+        # plan F4 Task 7: "layers" = headless --layer <spec>, one per entry, bottom first; exclusive with "animations".
+        cmd = self.argv(layers=["anim=Walk,time=0.4", "anim=Survey,time=1.0,root=b_Spine01_02"])
+        at = [i for i, a in enumerate(cmd) if a == "--layer"]
+        self.assertEqual([cmd[i + 1] for i in at], ["anim=Walk,time=0.4", "anim=Survey,time=1.0,root=b_Spine01_02"])
+        self.assertNotIn("--layer", self.argv())
+        for bad in ([], "anim=0", [""], [1], [None], None):
+            with self.assertRaisesRegex(rg.DriverError, "'layers' must be a non-empty list"):
+                rg.load_manifest(write_cases(self.tmp, [render_case(layers=bad)]))
+        with self.assertRaisesRegex(rg.DriverError, "'layers' and 'animations' are exclusive"):
+            rg.load_manifest(write_cases(self.tmp, [render_case(layers=["anim=0"], animations="all")]))
+
     def test_set_is_not_a_headless_argument(self):
         cmd = self.argv(set="anim")
         self.assertNotIn("anim", cmd)

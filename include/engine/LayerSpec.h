@@ -1,0 +1,147 @@
+#pragma once
+// The --layer option syntax of apps/headless and apps/viewer (plan F4 Task 7), header-only so both hosts parse it the
+// same way through the facade:
+//
+//   anim=<i|name>[,time=<s>][,weight=<w>][,root=<node i|name>]...[,exclude=<node i|name>]...[,loop=0|1]
+//
+// anim is required; time defaults to 0 (seconds, finite), weight to 1 ([0, 1]), loop to 1. root / exclude may repeat
+// (Renderer::AnimationLayer maskRoots / maskExclude; no root = a full-body layer). A value of decimal digits only is an
+// index, anything else a name (the first animation / node with that name, Renderer::findNode).
+#include <engine/Renderer.h>
+
+#include <charconv>
+#include <cmath>
+#include <expected>
+#include <format>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <tuple>
+#include <vector>
+
+namespace eng {
+
+struct LayerSpec {
+    std::string anim;
+    double time = 0.0;
+    float weight = 1.0f;
+    bool loop = true;
+    std::vector<std::string> roots, excludes;
+};
+
+namespace layer_spec_detail {
+inline bool isIndex(std::string_view v) {
+    if (v.empty() || v.size() > 9) {
+        return false;
+    }
+    for (const char c : v) {
+        if (c < '0' || c > '9') {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace layer_spec_detail
+
+// Parses one spec. The error is the message without the host's "--layer <n>: " prefix.
+inline std::expected<LayerSpec, std::string> parseLayerSpec(std::string_view spec) {
+    LayerSpec out;
+    bool haveAnim = false;
+    size_t pos = 0;
+    while (pos <= spec.size()) {
+        const size_t comma = spec.find(',', pos);
+        const std::string_view item = spec.substr(pos, comma == std::string_view::npos ? std::string_view::npos
+                                                                                      : comma - pos);
+        pos = comma == std::string_view::npos ? spec.size() + 1 : comma + 1;
+        const size_t eq = item.find('=');
+        if (eq == std::string_view::npos || eq == 0) {
+            return std::unexpected(std::format("expected key=value (got '{}')", item));
+        }
+        const std::string_view key = item.substr(0, eq), val = item.substr(eq + 1);
+        if (key == "anim") {
+            if (val.empty()) {
+                return std::unexpected(std::string("bad value '' for anim"));
+            }
+            out.anim = std::string(val);
+            haveAnim = true;
+        } else if (key == "time") {
+            double t = 0.0;
+            const auto [p, ec] = std::from_chars(val.data(), val.data() + val.size(), t);
+            if (val.empty() || ec != std::errc() || p != val.data() + val.size() || !std::isfinite(t)) {
+                return std::unexpected(std::format("bad value '{}' for time (a finite number of seconds)", val));
+            }
+            out.time = t;
+        } else if (key == "weight") {
+            float w = 0.0f;
+            const auto [p, ec] = std::from_chars(val.data(), val.data() + val.size(), w);
+            if (val.empty() || ec != std::errc() || p != val.data() + val.size() || !(w >= 0.0f && w <= 1.0f)) {
+                return std::unexpected(std::format("bad value '{}' for weight (a number in [0, 1])", val));
+            }
+            out.weight = w;
+        } else if (key == "loop") {
+            if (val != "0" && val != "1") {
+                return std::unexpected(std::format("bad value '{}' for loop (0 or 1)", val));
+            }
+            out.loop = val == "1";
+        } else if (key == "root" || key == "exclude") {
+            if (val.empty()) {
+                return std::unexpected(std::format("bad value '' for {}", key));
+            }
+            (key == "root" ? out.roots : out.excludes).emplace_back(val);
+        } else {
+            return std::unexpected(std::format("unknown key '{}' (anim, time, weight, root, exclude, loop)", key));
+        }
+    }
+    if (!haveAnim) {
+        return std::unexpected(std::string("anim is required"));
+    }
+    return out;
+}
+
+// Resolves the animation and node names / indices of `spec` on `scene`. The error names the field ("anim=<v>: no such
+// animation (<n> animations)", "root=<v>: no such node", "exclude=<v>: no such node").
+inline std::expected<AnimationLayer, std::string> resolveLayerSpec(const Renderer& renderer, SceneHandle scene,
+                                                                   const LayerSpec& spec) {
+    AnimationLayer l;
+    const std::vector<AnimationInfo> anims = renderer.animations(scene);
+    bool found = false;
+    if (layer_spec_detail::isIndex(spec.anim)) {
+        const auto i = static_cast<uint32_t>(std::stoul(spec.anim));
+        found = i < anims.size();
+        l.animation = i;
+    } else {
+        for (size_t i = 0; i < anims.size() && !found; ++i) {
+            if (anims[i].name == spec.anim) {
+                l.animation = static_cast<uint32_t>(i);
+                found = true;
+            }
+        }
+    }
+    if (!found) {
+        return std::unexpected(std::format("anim={}: no such animation ({} animations)", spec.anim, anims.size()));
+    }
+    const size_t nodeCount = renderer.nodes(scene).size();
+    for (const auto& [key, names, list] : {std::tuple<const char*, const std::vector<std::string>*,
+                                                      std::vector<uint32_t>*>{"root", &spec.roots, &l.maskRoots},
+                                           {"exclude", &spec.excludes, &l.maskExclude}}) {
+        for (const std::string& v : *names) {
+            if (layer_spec_detail::isIndex(v)) {
+                const auto i = static_cast<uint32_t>(std::stoul(v));
+                if (i >= nodeCount) {
+                    return std::unexpected(std::format("{}={}: no such node ({} nodes)", key, v, nodeCount));
+                }
+                list->push_back(i);
+            } else if (auto n = renderer.findNode(scene, v)) {
+                list->push_back(*n);
+            } else {
+                return std::unexpected(std::format("{}={}: no such node", key, v));
+            }
+        }
+    }
+    l.time = spec.time;
+    l.weight = spec.weight;
+    l.loop = spec.loop;
+    return l;
+}
+
+} // namespace eng

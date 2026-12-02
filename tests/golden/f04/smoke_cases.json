@@ -1,6 +1,6 @@
 {
   "phase": "f04",
-  "comment": "Plan F4 Task 3 smoke cases (included by cases.json): AnimatedCube (t = 0.5, and 0.25 where the 90 deg turn of t = 0.5 shows another face with the same texture), SimpleSkin and SimpleMorph at t = 0.5 (headless --time), normal mode. Goldens tests/golden/ref/f04/smoke_<Model>@<t>.png are this renderer's D3D11 renders, generated once at Task 3 (spec K-C own goldens); the Vulkan render is compared with the D3D11 golden and with the D3D11 render (<= 0.02). Sample-Viewer references at timestamps are Task 6. Task 5 review: Cameras through its orthographic camera 1 (headless --gltf-camera 1, case key gltfCamera), r.Background=Color (black): the corner probe is background, the centre probe is the model (plan Task 5 bullet 'Cameras with --gltf-camera 1 (orthographic): the centre probe is not background'); golden tests/golden/ref/f04/smoke_Cameras@camera1.png is this renderer's D3D11 render, generated once in the Task 5/6 review fix.",
+  "comment": "Plan F4 Task 3 smoke cases (included by cases.json): AnimatedCube (t = 0.5, and 0.25 where the 90 deg turn of t = 0.5 shows another face with the same texture), SimpleSkin and SimpleMorph at t = 0.5 (headless --time), normal mode. Goldens tests/golden/ref/f04/smoke_<Model>@<t>.png are this renderer's D3D11 renders, generated once at Task 3 (spec K-C own goldens); the Vulkan render is compared with the D3D11 golden and with the D3D11 render (<= 0.02). Sample-Viewer references at timestamps are Task 6. Task 5 review: Cameras through its orthographic camera 1 (headless --gltf-camera 1, case key gltfCamera), r.Background=Color (black): the corner probe is background, the centre probe is the model (plan Task 5 bullet 'Cameras with --gltf-camera 1 (orthographic): the centre probe is not background'); golden tests/golden/ref/f04/smoke_Cameras@camera1.png is this renderer's D3D11 render, generated once in the Task 5/6 review fix. Plan F4 Task 7 (animation layers): Fox with headless --layer anim=Walk,time=0.4 --layer anim=Survey,time=1.0,root=b_Spine01_02 (case key layers: Walk on the whole body, Survey on the b_Spine01_02 subtree); golden tests/golden/ref/f04/smoke_Fox@layers.png is this renderer's D3D11 render, generated once at Task 7; the Vulkan render is compared with it and with the D3D11 render (<= 0.02).",
   "cases": [
     {
       "name": "smoke.AnimatedCube.t0.5.d3d11",
@@ -200,6 +200,41 @@
       "compareWith": "smoke.Cameras.camera1.d3d11",
       "thresholdFlip": 0.02,
       "thresholdReason": "plan F4 Task 3: the Vulkan render vs the D3D11 render of the same frame <= 0.02"
+    },
+    {
+      "name": "smoke.Fox.layers.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/Fox/glTF/Fox.gltf",
+      "width": 256,
+      "height": 256,
+      "layers": [
+        "anim=Walk,time=0.4",
+        "anim=Survey,time=1.0,root=b_Spine01_02"
+      ],
+      "ref": "../ref/f04/smoke_Fox@layers.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at Task 7, plan F4 Task 7); a regression gate"
+    },
+    {
+      "name": "smoke.Fox.layers.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/Fox/glTF/Fox.gltf",
+      "width": 256,
+      "height": 256,
+      "layers": [
+        "anim=Walk,time=0.4",
+        "anim=Survey,time=1.0,root=b_Spine01_02"
+      ],
+      "ref": "../ref/f04/smoke_Fox@layers.png",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "plan F4 Task 7: Vulkan vs the D3D11 golden <= 0.02"
+    },
+    {
+      "name": "smoke.Fox.layers.vulkan_vs_d3d11",
+      "test": "smoke.Fox.layers.vulkan",
+      "compareWith": "smoke.Fox.layers.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "plan F4 Task 7: the Vulkan render vs the D3D11 render of the same frame <= 0.02"
     }
   ]
 }

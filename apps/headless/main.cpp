@@ -5,7 +5,7 @@
 //            [--warp] [--adapter <index>] [--shader-dir <dir>] [--asset-dir <dir>]
 //            [--d3d11-feature-level 10_0|10_1|11_0|11_1] [--dump-caps <json>] [--png-channels 3|4]
 //            [--light <spec>]... [--time <seconds>] [--animations default|all|none|<i,j,...>]
-//            [--gltf-camera <index>]
+//            [--gltf-camera <index>] [--layer <spec>]...
 //
 // Backends:
 //   cpu     F0: `--scene builtin:test-pattern` (deterministic CPU pattern, see TestPattern.h).
@@ -37,6 +37,11 @@
 //          aspectRatio when set and an infinite far plane for zfar 0, or orthographic) instead of the fit camera.
 //          Not an integer is a usage error; an index the asset does not have exits 2. Prints
 //          `[info] camera <index>: perspective|orthographic`.
+// --layer  (plan F4 Task 7) an animation layer (Renderer::setAnimationLayers), repeatable, bottom first:
+//          anim=<i|name>[,time=<s>][,weight=<w>][,root=<node i|name>]...[,exclude=<node i|name>]...[,loop=0|1]
+//          (include/engine/LayerSpec.h; time defaults to 0, weight to 1, loop to 1). Exclusive with --animations
+//          ("--layer and --animations are exclusive"). A malformed spec, or an animation / node the asset does
+//          not have, is exit 2 naming the layer and the field ("--layer <n>: ...").
 // --cvar   applied with CVarSource::CommandLine, in order. An unknown cvar or a rejected value is
 //          a usage error (a test gate must not silently run with a typo'd setting).
 // --bench  renders r.Bench.WarmupFrames untimed frames, then N timed frames, and prints
@@ -56,6 +61,7 @@
 #include "Image.h"
 #include "Utf8.h"
 
+#include <engine/LayerSpec.h>
 #include <engine/Renderer.h>
 
 #include <algorithm>
@@ -96,6 +102,7 @@ void printUsage(std::ostream& os) {
           "           [--light type=directional|point|spot:pos=x,y,z:dir=x,y,z:color=r,g,b:intensity=I:range=R:"
           "inner=deg:outer=deg]...\n"
           "           [--time <seconds>] [--animations default|all|none|<i,j,...>] [--gltf-camera <index>]\n"
+          "           [--layer anim=<i|name>[,time=<s>][,weight=<w>][,root=<node>]...[,exclude=<node>]...[,loop=0|1]]...\n"
           "  headless --backend <gpu> --dump-caps <json> [--warp] [--adapter <index>] [--d3d11-feature-level ...]\n"
           "backends in this build: cpu";
     for (const eng::rhi::Backend b : eng::Renderer::compiledBackends()) {
@@ -128,6 +135,8 @@ struct Options {
     std::string animations = "default"; // --animations: default | all | none | list (animationList)
     std::vector<uint32_t> animationList;
     int gltfCamera = -1; // --gltf-camera (plan F4 Task 5); -1 = the fit camera
+    bool animationsGiven = false;       // --animations on the command line (exclusive with --layer)
+    std::vector<eng::LayerSpec> layers; // --layer (plan F4 Task 7), bottom first
 };
 
 // "i,j,..." -> indices (each a non-negative integer); nullopt otherwise.
@@ -355,7 +364,15 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
                 return std::nullopt;
             }
             o.time = t;
+        } else if (key == "--layer") {
+            auto spec = eng::parseLayerSpec(val);
+            if (!spec) {
+                std::cerr << "headless: --layer " << o.layers.size() + 1 << ": " << spec.error() << "\n";
+                return std::nullopt;
+            }
+            o.layers.push_back(std::move(*spec));
         } else if (key == "--animations") {
+            o.animationsGiven = true;
             if (val == "default" || val == "all" || val == "none") {
                 o.animations = val;
             } else if (auto list = parseIndexList(val)) {
@@ -392,6 +409,10 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
             std::cerr << "headless: unknown option '" << key << "'\n";
             return std::nullopt;
         }
+    }
+    if (!o.layers.empty() && o.animationsGiven) {
+        std::cerr << "headless: --layer and --animations are exclusive\n";
+        return std::nullopt;
     }
     const bool capsOnly = !o.dumpCaps.empty() && !haveScene && !haveOut;
     if (!haveBackend || (!capsOnly && (!haveScene || !haveOut))) {
@@ -617,6 +638,22 @@ int run(const std::vector<std::string>& args) {
             }
         }
         renderer->setTime(opts->time);
+        if (!opts->layers.empty()) { // plan F4 Task 7: layered mode
+            std::vector<eng::AnimationLayer> layers;
+            for (size_t i = 0; i < opts->layers.size(); ++i) {
+                auto l = eng::resolveLayerSpec(*renderer, *scene, opts->layers[i]);
+                if (!l) {
+                    std::cerr << "headless: --layer " << i + 1 << ": " << l.error() << "\n";
+                    return kExitError;
+                }
+                layers.push_back(std::move(*l));
+            }
+            if (auto sl = renderer->setAnimationLayers(*scene, layers); !sl) {
+                std::cerr << "headless: --layer: " << sl.error().message << "\n";
+                return sl.error().exitCode;
+            }
+            std::cerr << "[info] " << layers.size() << " animation layer(s)\n";
+        }
         if (opts->gltfCamera >= 0) { // plan F4 Task 5: the glTF camera at --time
             auto cam = renderer->sceneCamera(*scene, static_cast<uint32_t>(opts->gltfCamera));
             if (!cam) {

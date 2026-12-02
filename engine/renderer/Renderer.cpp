@@ -147,6 +147,7 @@ struct Renderer::Impl {
         std::unique_ptr<scene::SceneInstance> instance;
         std::unique_ptr<renderer::ModelRenderer> model;
         std::unique_ptr<scenes::Scene> builtin;
+        std::vector<AnimationLayer> layers; // plan F4 Task 7: setAnimationLayers (as given)
     };
     std::map<uint32_t, Asset> assets;
     std::map<uint32_t, SceneEntry> scenes;
@@ -604,6 +605,112 @@ Result<Camera> Renderer::sceneCamera(SceneHandle handle, uint32_t index) const {
         out.aspectRatio = c.aspectRatio;
     }
     return out;
+}
+
+// --- animation layers (plan F4 Task 7) -------------------------------------------------------------------------------
+
+std::vector<NodeInfo> Renderer::nodes(SceneHandle handle) const {
+    std::vector<NodeInfo> out;
+    auto it = impl_->scenes.find(handle.id);
+    if (it == impl_->scenes.end() || !it->second.model) {
+        return out;
+    }
+    const asset::ModelData& model = *impl_->assets.at(it->second.asset).model;
+    out.reserve(model.nodes.size());
+    for (const asset::Node& n : model.nodes) {
+        out.push_back(NodeInfo{n.name, n.parent});
+    }
+    return out;
+}
+
+Result<uint32_t> Renderer::findNode(SceneHandle handle, std::string_view name) const {
+    auto it = impl_->scenes.find(handle.id);
+    if (it == impl_->scenes.end() || !it->second.model) {
+        return std::unexpected(Error{2, std::format("findNode: scene {} is not a glTF scene", handle.id)});
+    }
+    const asset::ModelData& model = *impl_->assets.at(it->second.asset).model;
+    for (size_t n = 0; n < model.nodes.size(); ++n) {
+        if (model.nodes[n].name == name) {
+            return static_cast<uint32_t>(n);
+        }
+    }
+    return std::unexpected(Error{2, std::format("findNode: no node named '{}'", name)});
+}
+
+Result<void> Renderer::setAnimationLayers(SceneHandle handle, std::span<const AnimationLayer> layers) {
+    auto it = impl_->scenes.find(handle.id);
+    if (it == impl_->scenes.end() || !it->second.model) {
+        return std::unexpected(Error{2, std::format("setAnimationLayers: scene {} is not a glTF scene", handle.id)});
+    }
+    Impl::SceneEntry& s = it->second;
+    const asset::ModelData& model = *impl_->assets.at(s.asset).model;
+    for (size_t i = 0; i < layers.size(); ++i) {
+        const AnimationLayer& l = layers[i];
+        if (l.animation >= model.animations.size()) {
+            return std::unexpected(Error{2, std::format("setAnimationLayers: layer {}: animation {} does not exist ({} "
+                                                        "animations)",
+                                                        i, l.animation, model.animations.size())});
+        }
+        for (const auto* list : {&l.maskRoots, &l.maskExclude}) {
+            for (const uint32_t n : *list) {
+                if (n >= model.nodes.size()) {
+                    return std::unexpected(Error{2, std::format("setAnimationLayers: layer {}: node {} does not exist "
+                                                                "({} nodes)",
+                                                                i, n, model.nodes.size())});
+                }
+            }
+        }
+        if (!std::isfinite(l.time)) {
+            return std::unexpected(Error{2, std::format("setAnimationLayers: layer {}: time must be finite", i)});
+        }
+        if (!(l.weight >= 0.0f && l.weight <= 1.0f)) {
+            return std::unexpected(Error{2, std::format("setAnimationLayers: layer {}: weight must be in [0, 1]", i)});
+        }
+    }
+    // The masks are resolved once per call; a layer whose roots / excludes equal the previous call's layer at the same
+    // index keeps its resolved mask (a host advancing the layer times every frame does not rebuild them).
+    const std::vector<scene::ResolvedLayer>& previous = s.model->layers();
+    std::vector<scene::ResolvedLayer> resolved;
+    resolved.reserve(layers.size());
+    for (size_t i = 0; i < layers.size(); ++i) {
+        const AnimationLayer& l = layers[i];
+        if (i < s.layers.size() && i < previous.size() && s.layers[i].maskRoots == l.maskRoots &&
+            s.layers[i].maskExclude == l.maskExclude) {
+            scene::ResolvedLayer r = previous[i];
+            r.animation = l.animation;
+            r.time = l.time;
+            r.loop = l.loop;
+            r.weight = l.weight;
+            resolved.push_back(std::move(r));
+        } else {
+            resolved.push_back(scene::resolveLayer(model, l.animation, l.time, l.loop, l.weight, l.maskRoots,
+                                                   l.maskExclude));
+        }
+    }
+    s.layers.assign(layers.begin(), layers.end());
+    s.model->setLayers(std::move(resolved));
+    return {};
+}
+
+std::vector<AnimationLayer> Renderer::animationLayers(SceneHandle handle) const {
+    auto it = impl_->scenes.find(handle.id);
+    if (it == impl_->scenes.end() || !it->second.model) {
+        return {};
+    }
+    return it->second.layers;
+}
+
+Result<Mat4> Renderer::nodeWorldMatrix(SceneHandle handle, uint32_t node) const {
+    auto it = impl_->scenes.find(handle.id);
+    if (it == impl_->scenes.end() || !it->second.model || !it->second.instance) {
+        return std::unexpected(Error{2, std::format("nodeWorldMatrix: scene {} is not a glTF scene", handle.id)});
+    }
+    const std::vector<scene::Mat4>& world = it->second.instance->world; // the pose of the last update (renderFrame)
+    if (node >= world.size()) {
+        return std::unexpected(
+            Error{2, std::format("nodeWorldMatrix: node {} does not exist ({} nodes)", node, world.size())});
+    }
+    return world[node].m;
 }
 
 Result<void> Renderer::renderFrame() {

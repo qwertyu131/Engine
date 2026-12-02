@@ -25,6 +25,29 @@ void normalize4(std::span<float> q) {
     }
 }
 
+// gltfInterpolator.slerpQuat: normalized q0, q1, glMatrix slerp (shortest path), normalized. q0 / q1 are modified.
+void slerpQuat(float q0[4], float q1[4], float tn, std::span<float> r) {
+    normalize4({q0, 4});
+    normalize4({q1, 4});
+    float cosom = q0[0] * q1[0] + q0[1] * q1[1] + q0[2] * q1[2] + q0[3] * q1[3];
+    if (cosom < 0.0f) {
+        cosom = -cosom;
+        for (int i = 0; i < 4; ++i) {
+            q1[i] = -q1[i];
+        }
+    }
+    float s0 = 1.0f - tn, s1 = tn;
+    if (1.0f - cosom > 0.000001f) {
+        const float omega = std::acos(cosom), sinom = std::sin(omega);
+        s0 = std::sin((1.0f - tn) * omega) / sinom;
+        s1 = std::sin(tn * omega) / sinom;
+    }
+    for (int i = 0; i < 4; ++i) {
+        r[i] = s0 * q0[i] + s1 * q1[i];
+    }
+    normalize4(r);
+}
+
 // gltf.js computeDisjointAnimations getAnimationProperty: the property string a channel animates.
 std::string propertyOf(const asset::ModelData& model, const asset::AnimationChannel& c) {
     const std::string node = c.node >= 0 ? std::to_string(c.node) : std::string("undefined");
@@ -153,31 +176,12 @@ void sampleChannel(const asset::AnimationSampler& smp, bool rotation, uint32_t s
         return;
     }
     if (rotation && stride == 4) {
-        // gltfInterpolator.slerpQuat: normalized q0, q1, glMatrix slerp (shortest path), normalized.
         float q0[4], q1[4];
         for (int i = 0; i < 4; ++i) {
             q0[i] = value(prevKey, i);
             q1[i] = value(nextKey, i);
         }
-        normalize4(q0);
-        normalize4(q1);
-        float cosom = q0[0] * q1[0] + q0[1] * q1[1] + q0[2] * q1[2] + q0[3] * q1[3];
-        if (cosom < 0.0f) {
-            cosom = -cosom;
-            for (float& v : q1) {
-                v = -v;
-            }
-        }
-        float s0 = 1.0f - tn, s1 = tn;
-        if (1.0f - cosom > 0.000001f) {
-            const float omega = std::acos(cosom), sinom = std::sin(omega);
-            s0 = std::sin((1.0f - tn) * omega) / sinom;
-            s1 = std::sin(tn * omega) / sinom;
-        }
-        for (int i = 0; i < 4; ++i) {
-            r[i] = s0 * q0[i] + s1 * q1[i];
-        }
-        normalize4(r);
+        slerpQuat(q0, q1, tn, r);
         return;
     }
     // gltfInterpolator.linear
@@ -591,3 +595,180 @@ void applyAnimations(const asset::ModelData& model, const ChannelTargets& target
 
 } // namespace eng::scene
 
+
+namespace eng::scene {
+
+// --- animation layers (plan F4 Task 7) --------------------------------------------------------------------------------
+
+ResolvedLayer resolveLayer(const asset::ModelData& model, uint32_t animation, double time, bool loop, float weight,
+                           std::span<const uint32_t> maskRoots, std::span<const uint32_t> maskExclude) {
+    ResolvedLayer l;
+    l.animation = animation;
+    l.time = time;
+    l.loop = loop;
+    l.weight = weight;
+    l.fullBody = maskRoots.empty();
+    const size_t n = model.nodes.size();
+    l.mask.assign(n, l.fullBody ? 1 : 0);
+    // Sets the subtree of `root` to `value`, iteratively (deep chains; the loader rejects cycles).
+    std::vector<uint32_t> stack;
+    const auto mark = [&](uint32_t root, uint8_t value) {
+        if (root >= n) {
+            return;
+        }
+        stack.assign(1, root);
+        while (!stack.empty()) {
+            const uint32_t v = stack.back();
+            stack.pop_back();
+            l.mask[v] = value;
+            for (const int c : model.nodes[v].children) {
+                if (c >= 0 && static_cast<size_t>(c) < n) {
+                    stack.push_back(static_cast<uint32_t>(c));
+                }
+            }
+        }
+    };
+    for (const uint32_t r : maskRoots) {
+        mark(r, 1);
+    }
+    for (const uint32_t e : maskExclude) {
+        mark(e, 0);
+    }
+    return l;
+}
+
+namespace {
+
+// The floats of the pose property a target names (contiguous), or an empty span.
+std::span<float> poseField(Pose& pose, const PointerTarget& tg) {
+    const auto i = static_cast<size_t>(tg.index);
+    switch (tg.kind) {
+    case Kind::NodeTranslation: return pose.nodes[i].translation;
+    case Kind::NodeRotation: return pose.nodes[i].rotation;
+    case Kind::NodeScale: return pose.nodes[i].scale;
+    case Kind::NodeWeights: return pose.nodes[i].weights;
+    case Kind::MeshWeights: return pose.meshWeights[i];
+    case Kind::MaterialBaseColorFactor: return pose.materials[i].baseColorFactor;
+    case Kind::MaterialMetallicFactor: return {&pose.materials[i].metallicFactor, 1};
+    case Kind::MaterialRoughnessFactor: return {&pose.materials[i].roughnessFactor, 1};
+    case Kind::MaterialEmissiveFactor: return pose.materials[i].emissiveFactor;
+    case Kind::MaterialAlphaCutoff: return {&pose.materials[i].alphaCutoff, 1};
+    case Kind::MaterialNormalScale: return {&pose.materials[i].normalScale, 1};
+    case Kind::MaterialOcclusionStrength: return {&pose.materials[i].occlusionStrength, 1};
+    case Kind::LightColor: return pose.lights[i].color;
+    case Kind::LightIntensity: return {&pose.lights[i].intensity, 1};
+    case Kind::LightRange: return {&pose.lights[i].range, 1};
+    case Kind::LightSpotInner: return {&pose.lights[i].innerConeAngle, 1};
+    case Kind::LightSpotOuter: return {&pose.lights[i].outerConeAngle, 1};
+    case Kind::CameraYfov: return {&pose.cameras[i].yfov, 1};
+    case Kind::CameraAspectRatio: return {&pose.cameras[i].aspectRatio, 1};
+    case Kind::CameraXmag: return {&pose.cameras[i].xmag, 1};
+    case Kind::CameraYmag: return {&pose.cameras[i].ymag, 1};
+    case Kind::CameraZnear: return {&pose.cameras[i].znear, 1};
+    case Kind::CameraZfar: return {&pose.cameras[i].zfar, 1};
+    default: return {};
+    }
+}
+
+// The node whose mask bit decides whether a layer applies a channel (Animation.h applyLayers); -1 = none.
+int ownerNode(const asset::AnimationChannel& c, const PointerTarget& tg, const std::vector<int>& lightNode,
+              const std::vector<int>& cameraNode) {
+    const auto i = static_cast<size_t>(tg.index);
+    switch (tg.kind) {
+    case Kind::NodeTranslation:
+    case Kind::NodeRotation:
+    case Kind::NodeScale:
+    case Kind::NodeWeights: return tg.index;
+    case Kind::MeshWeights: return c.path == Path::Pointer ? -1 : c.node; // a core weights channel: its node
+    case Kind::LightColor:
+    case Kind::LightIntensity:
+    case Kind::LightRange:
+    case Kind::LightSpotInner:
+    case Kind::LightSpotOuter: return i < lightNode.size() ? lightNode[i] : -1;
+    case Kind::CameraYfov:
+    case Kind::CameraAspectRatio:
+    case Kind::CameraXmag:
+    case Kind::CameraYmag:
+    case Kind::CameraZnear:
+    case Kind::CameraZfar: return i < cameraNode.size() ? cameraNode[i] : -1;
+    default: return -1;
+    }
+}
+
+// One resolved channel of a layer with 0 < weight < 1: sampled as applyChannel does, then blended into the pose
+// (rotation: shortest-path normalized slerp from the current value; everything else: lerp).
+void blendChannel(const asset::Animation& anim, const asset::AnimationChannel& c, const PointerTarget& tg, double t,
+                  float weight, Pose& pose, std::vector<float>& scratch) {
+    const std::span<float> cur = poseField(pose, tg);
+    if (cur.empty()) {
+        return;
+    }
+    const asset::AnimationSampler& smp = anim.samplers[c.sampler];
+    const bool weights = tg.kind == Kind::NodeWeights || tg.kind == Kind::MeshWeights;
+    const auto stride = static_cast<uint32_t>(weights ? cur.size() : tg.components);
+    if (stride == 0 || stride > cur.size()) {
+        return;
+    }
+    scratch.assign(std::max<size_t>(stride, 4), 0.0f);
+    sampleChannel(smp, c.path == Path::Rotation, stride, t, scratch);
+    if (tg.kind == Kind::NodeRotation && stride == 4) {
+        float q0[4] = {cur[0], cur[1], cur[2], cur[3]};
+        float q1[4] = {scratch[0], scratch[1], scratch[2], scratch[3]};
+        slerpQuat(q0, q1, weight, cur);
+        return;
+    }
+    for (uint32_t k = 0; k < stride; ++k) {
+        cur[k] = cur[k] + (scratch[k] - cur[k]) * weight;
+    }
+}
+
+} // namespace
+
+void applyLayers(const asset::ModelData& model, const ChannelTargets& targets, std::span<const ResolvedLayer> layers,
+                 Pose& pose) {
+    // gltfCamera.initGl / the light node: the first node (index order) that references a camera / light.
+    std::vector<int> lightNode(model.lights.size(), -1), cameraNode(model.cameras.size(), -1);
+    for (size_t n = 0; n < model.nodes.size(); ++n) {
+        const asset::Node& node = model.nodes[n];
+        if (node.light >= 0 && static_cast<size_t>(node.light) < lightNode.size() && lightNode[node.light] < 0) {
+            lightNode[node.light] = static_cast<int>(n);
+        }
+        if (node.camera >= 0 && static_cast<size_t>(node.camera) < cameraNode.size() && cameraNode[node.camera] < 0) {
+            cameraNode[node.camera] = static_cast<int>(n);
+        }
+    }
+    std::vector<float> scratch;
+    for (const ResolvedLayer& layer : layers) {
+        if (!(layer.weight > 0.0f) || layer.animation >= model.animations.size() ||
+            layer.animation >= targets.size()) {
+            continue; // weight 0 changes nothing
+        }
+        const asset::Animation& anim = model.animations[layer.animation];
+        const double t = wrapTime(layer.time, animationDuration(anim), layer.loop);
+        const std::vector<PointerTarget>& tgs = targets[layer.animation];
+        for (size_t i = 0; i < anim.channels.size() && i < tgs.size(); ++i) {
+            const PointerTarget& tg = tgs[i];
+            if (tg.kind == Kind::Off || tg.kind == Kind::Unsupported) {
+                continue;
+            }
+            const asset::AnimationChannel& c = anim.channels[i];
+            const int owner = ownerNode(c, tg, lightNode, cameraNode);
+            const bool inside = owner >= 0 ? static_cast<size_t>(owner) < layer.mask.size() && layer.mask[owner] != 0
+                                           : layer.fullBody;
+            if (!inside) {
+                continue;
+            }
+            if (layer.weight >= 1.0f) {
+                applyChannel(anim, c, tg, t, pose); // weight 1: the sampled value exactly
+            } else {
+                blendChannel(anim, c, tg, t, layer.weight, pose, scratch);
+            }
+        }
+    }
+}
+
+void applyLayers(const asset::ModelData& model, std::span<const ResolvedLayer> layers, Pose& pose) {
+    applyLayers(model, channelTargets(model), layers, pose);
+}
+
+} // namespace eng::scene

@@ -136,6 +136,21 @@ public:
     uint32_t sceneCameraCount(SceneHandle scene) const;
     Result<Camera> sceneCamera(SceneHandle scene, uint32_t index) const;
 
+    // Animation layers (plan F4 Task 7). The asset's nodes in glTF order (empty for a built-in / unknown scene).
+    std::vector<NodeInfo> nodes(SceneHandle scene) const;
+    // The first node (index order) named `name`. Error{2} when there is none, or for a built-in / unknown scene.
+    Result<uint32_t> findNode(SceneHandle scene, std::string_view name) const;
+    // Layered mode: the layers are applied bottom (index 0) to top on the rest pose (blend rules: scene::applyLayers,
+    // engine/scene/Animation.h). While the list is non-empty it replaces the setActiveAnimations / setTime evaluation
+    // for this scene (each layer has its own time; r.Animation.Loop is not used); an empty list returns to it. The
+    // masks are resolved once per call. Error{2}, with the layers unchanged: a built-in / unknown scene, an animation
+    // or node index that does not exist, a non-finite time, a weight outside [0, 1] or non-finite.
+    Result<void> setAnimationLayers(SceneHandle scene, std::span<const AnimationLayer> layers);
+    std::vector<AnimationLayer> animationLayers(SceneHandle scene) const;
+    // World matrix of `node` at the current pose: the pose of the last renderFrame, before it the t = 0 pose of the
+    // default set (for attaching objects to a bone). Error{2}: a bad index, or a built-in / unknown scene.
+    Result<Mat4> nodeWorldMatrix(SceneHandle scene, uint32_t node) const;
+
 private:
     struct Impl;
     explicit Renderer(std::unique_ptr<Impl> impl);

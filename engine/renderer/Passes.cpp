@@ -670,8 +670,14 @@ void ModelRenderer::setActiveAnimations(std::vector<uint32_t> active) {
     }
 }
 
+void ModelRenderer::setLayers(std::vector<scene::ResolvedLayer> layers) {
+    layers_ = std::move(layers);
+    poseDirty_ = true;
+}
+
 Result<void> ModelRenderer::update(double time, bool loop) {
-    const bool moved = !active_.empty() && (time != posedTime_ || loop != posedLoop_);
+    // Layered mode (plan F4 Task 7): only setLayers re-poses (the layers carry their own times).
+    const bool moved = layers_.empty() && !active_.empty() && (time != posedTime_ || loop != posedLoop_);
     if (!poseDirty_ && !moved) {
         return {};
     }
@@ -728,7 +734,11 @@ Result<void> ModelRenderer::update(double time, bool loop) {
 
 scene::Pose ModelRenderer::poseAt(double time, bool loop) const {
     scene::Pose pose = scene::restPose(model_);
-    scene::applyAnimations(model_, targets_, active_, time, loop, pose);
+    if (!layers_.empty()) {
+        scene::applyLayers(model_, targets_, layers_, pose);
+    } else {
+        scene::applyAnimations(model_, targets_, active_, time, loop, pose);
+    }
     return pose;
 }
 

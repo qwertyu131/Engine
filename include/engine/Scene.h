@@ -67,6 +67,27 @@ struct FeatureStatus {
     std::string detail;  // e.g. "storage buffer", "uniform array (<= 64 joints)", "CPU skinning: ..."
 };
 
+// Plan F4 Task 7: a node of a glTF asset (glTF node order), for picking animation-layer masks and attachment points.
+struct NodeInfo {
+    std::string name;
+    int32_t parent = -1; // -1 = a scene root (no parent node)
+};
+
+// Plan F4 Task 7: one animation layer (Renderer::setAnimationLayers). Layers are applied bottom (index 0) to top on the
+// rest pose; a layer drives only the nodes inside its mask and blends with the layers below it by `weight`.
+struct AnimationLayer {
+    uint32_t animation = 0;            // index into Renderer::animations()
+    double time = 0.0;                 // this layer's own clip time in seconds (the host advances it)
+    bool loop = true;                  // true: time % duration (as r.Animation.Loop 1); false: clamped to the duration
+    float weight = 1.0f;               // [0, 1]; 1 = replaces the layers below on the masked nodes, 0 = no effect
+    std::vector<uint32_t> maskRoots;   // node indices: the layer drives these nodes and all their descendants;
+                                       // empty = every node (a full-body layer)
+    std::vector<uint32_t> maskExclude; // node indices whose subtrees are removed from the mask
+};
+
+// Plan F4 Task 7: a 4 x 4 matrix, column-major (element row r, column c = m[c * 4 + r]: the glTF layout).
+using Mat4 = std::array<float, 16>;
+
 struct SceneInfo {
     uint32_t drawCount = 0;    // node-primitive draws
     bool extentsValid = false; // false: nothing with bounds (empty scene)
