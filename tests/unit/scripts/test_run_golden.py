@@ -458,6 +458,165 @@ class RunTest(unittest.TestCase):
         self.assertEqual(rc, 0)
 
 
+class HashFakeRun(FakeRun):
+    """FakeRun plus `headless --dump-caps <json>` (plan F5 Task 1): writes a caps JSON with `identity[backend]` =
+    (adapterName, apiVersion). Renders are the FakeRun 4 x 4 black PNG unless `pixels[case]` gives other bytes."""
+
+    def __init__(self, exits=None, statuses=None, identity=None, pixels=None):
+        super().__init__(exits or {}, statuses or {})
+        self.identity = identity or {"vulkan": ("GPU X", "1.4.1"), "d3d11": ("GPU X", "11_1")}
+        self.pixels = pixels or {}
+        self.dump_calls: list[list[str]] = []
+
+    def __call__(self, cmd, **kw):
+        import types
+        if cmd[0] == "headless" and "--dump-caps" in cmd:
+            self.dump_calls.append(cmd)
+            backend = cmd[cmd.index("--backend") + 1]
+            name, ver = self.identity[backend]
+            Path(cmd[cmd.index("--dump-caps") + 1]).write_text(
+                json.dumps({"backend": backend, "adapterName": name, "apiVersion": ver}), encoding="utf-8")
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        res = super().__call__(cmd, **kw)
+        if cmd[0] == "headless":
+            out = Path(cmd[cmd.index("--out") + 1])
+            if out.stem in self.pixels:
+                out.write_bytes(png_rgba(4, 4, self.pixels[out.stem]))
+        return res
+
+
+BLACK_SHA = None  # sha256 of the FakeRun render, computed in HashBaselineTest.setUpClass
+
+
+class HashBaselineTest(unittest.TestCase):
+    """Plan F5 Task 1: tests/golden/<phase>/render_hashes.txt, the sha256 of every render case at default settings.
+    A changed render is FAIL "render changed vs baseline: <old> -> <new>"; a run on another adapter / API version or
+    another config prints "hash baseline not compared: ..." and does not compare; --update-hashes rewrites the file."""
+
+    HEADER = "# adapter: GPU X; vulkan 1.4.1; d3d11 11_1; config Debug; commit abc1234"
+
+    @classmethod
+    def setUpClass(cls):
+        import hashlib
+        global BLACK_SHA
+        BLACK_SHA = hashlib.sha256(png_rgba(4, 4, bytes(64))).hexdigest()
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="eng-rg-"))
+        self.golden_dir = self.tmp / "golden"
+        (self.golden_dir / "fx").mkdir(parents=True)
+        self._orig = (rg.find_exe, rg.subprocess.run, rg.manifest_path, rg.current_commit)
+        rg.find_exe = lambda build_dir, subdir, name, config: Path(name)
+        rg.manifest_path = lambda golden_dir, phase: self.golden_dir / "fx" / "cases.json"
+        rg.current_commit = lambda: "def5678"
+
+    def tearDown(self):
+        rg.find_exe, rg.subprocess.run, rg.manifest_path, rg.current_commit = self._orig
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    @property
+    def hash_file(self) -> Path:
+        return self.golden_dir / "fx" / "render_hashes.txt"
+
+    def write_baseline(self, lines: list[str], header: str | None = None):
+        self.hash_file.write_text("\n".join([header or self.HEADER] + lines) + "\n", encoding="utf-8")
+
+    def run_cases(self, cases, fake, config="Debug", update=False):
+        import argparse
+        import contextlib
+        import io
+        (self.golden_dir / "fx" / "cases.json").write_text(json.dumps({"phase": "fx", "cases": cases}),
+                                                           encoding="utf-8")
+        rg.subprocess.run = fake
+        out = self.tmp / "out"
+        so, se = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se):
+            rc = rg.run(argparse.Namespace(build_dir=str(self.tmp), phase="fx", config=config, out_dir=str(out),
+                                           update_hashes=update))
+        res = json.loads((out / "results.json").read_text(encoding="utf-8"))
+        return rc, {c["name"]: c for c in res["cases"]}, so.getvalue() + se.getvalue()
+
+    def test_unchanged_renders_pass(self):
+        self.write_baseline([f"{BLACK_SHA}  a", f"{BLACK_SHA}  b"])
+        rc, st, log = self.run_cases([render_case("a"), render_case("b")], HashFakeRun())
+        self.assertEqual(rc, 0, log)
+        self.assertEqual({st["a"]["status"], st["b"]["status"]}, {"PASS"})
+        self.assertNotIn("not compared", log)
+        self.assertIn("hash baseline: 2 render(s) compared", log)
+
+    def test_changed_png_fails_with_both_hashes(self):
+        old = "0" * 64
+        self.write_baseline([f"{old}  a", f"{BLACK_SHA}  b"])
+        rc, st, log = self.run_cases([render_case("a"), render_case("b")], HashFakeRun())
+        self.assertEqual(rc, 1)
+        self.assertEqual((st["a"]["status"], st["a"]["reason"]), ("FAIL", "render-changed"))
+        self.assertIn(f"render changed vs baseline: {old} -> {BLACK_SHA}", st["a"]["detail"])
+        self.assertEqual(st["b"]["status"], "PASS")
+
+    def test_changed_render_of_an_expected_fail_case_stays_fail(self):
+        cases = [render_case(f"c{i}", set="s") for i in range(10)]
+        cases[0]["expectedFail"] = "known"
+        self.write_baseline([f"{'1' * 64}  c0"])
+        rc, st, _ = self.run_cases(cases, HashFakeRun(statuses={"c0": "FAIL"}))
+        self.assertEqual(rc, 1)
+        self.assertEqual(st["c0"]["status"], "FAIL")
+        self.assertIn("render changed vs baseline", st["c0"]["detail"])
+
+    def test_adapter_mismatch_prints_the_line_and_does_not_compare(self):
+        self.write_baseline([f"{'0' * 64}  a"], header=self.HEADER.replace("GPU X", "GPU Y"))
+        rc, st, log = self.run_cases([render_case("a")], HashFakeRun())
+        self.assertEqual(rc, 0, log)
+        self.assertEqual(st["a"]["status"], "PASS")
+        self.assertIn("hash baseline not compared: adapter GPU Y; vulkan 1.4.1; d3d11 11_1 != GPU X; vulkan 1.4.1; "
+                      "d3d11 11_1", log)
+        # an API version change is an adapter mismatch too
+        self.write_baseline([f"{'0' * 64}  a"], header=self.HEADER.replace("11_1", "11_0"))
+        rc, _, log = self.run_cases([render_case("a")], HashFakeRun())
+        self.assertEqual(rc, 0)
+        self.assertIn("hash baseline not compared: adapter", log)
+
+    def test_config_mismatch_prints_the_line_and_does_not_compare(self):
+        self.write_baseline([f"{'0' * 64}  a"])
+        rc, st, log = self.run_cases([render_case("a")], HashFakeRun(), config="Release")
+        self.assertEqual(rc, 0, log)
+        self.assertIn("hash baseline not compared: config Debug != Release", log)
+
+    def test_update_hashes_writes_the_sorted_file_with_the_header(self):
+        cases = [render_case("zeta"), render_case("alpha", backend="d3d11"),
+                 {"name": "alpha_vs_zeta", "test": "alpha", "compareWith": "zeta", "thresholdFlip": 0.01,
+                  "thresholdReason": "x"}]
+        fake = HashFakeRun(pixels={"zeta": bytes([7]) * 64})
+        rc, _, log = self.run_cases(cases, fake, update=True)
+        self.assertEqual(rc, 0, log)
+        import hashlib
+        zeta = hashlib.sha256(png_rgba(4, 4, bytes([7]) * 64)).hexdigest()
+        self.assertEqual(self.hash_file.read_text(encoding="utf-8").splitlines(), [
+            "# adapter: GPU X; vulkan 1.4.1; d3d11 11_1; config Debug; commit def5678",
+            f"{BLACK_SHA}  alpha",
+            f"{zeta}  zeta"])
+        # one --dump-caps per backend
+        self.assertEqual(sorted(c[c.index("--backend") + 1] for c in fake.dump_calls), ["d3d11", "vulkan"])
+
+    def test_no_baseline_file_runs_no_dump_caps(self):
+        fake = HashFakeRun()
+        rc, _, log = self.run_cases([render_case("a")], fake)
+        self.assertEqual(rc, 0, log)
+        self.assertEqual(fake.dump_calls, [])
+        self.assertIn("hash baseline: none", log)
+
+    def test_parse_header(self):
+        h = rg.parse_hash_header(self.HEADER)
+        self.assertEqual(h, {"adapter": "GPU X", "vulkan": "1.4.1", "d3d11": "11_1", "config": "Debug",
+                             "commit": "abc1234"})
+        with self.assertRaises(rg.DriverError):
+            rg.parse_hash_header("# nope")
+
+    def test_malformed_baseline_line_is_a_usage_error(self):
+        self.write_baseline(["xyz a"])
+        with self.assertRaisesRegex(rg.DriverError, "render_hashes.txt:2"):
+            rg.read_hashes(self.hash_file)
+
+
 class AnimationCaseKeysTest(unittest.TestCase):
     """plan F4 Task 1: "time", "animations", "d3d11FeatureLevel", "set" (validated; passed to headless)."""
 

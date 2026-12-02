@@ -67,12 +67,24 @@ and wrote the PNG); XPASS (an expectedFail case that passes: "passes although ma
 A compare case's headless check covers both of its render cases. "set" and "expectedFail" may also be given on a
 compare case (its mark counts in its set; the cap is 10 % of the set's render cases).
 
+Render hash baseline (plan F5 Task 1): tests/golden/<phase>/render_hashes.txt, next to the manifest:
+    # adapter: <DeviceCaps::adapterName>; vulkan <apiVersion>; d3d11 <apiVersion>; config <Debug|Release>; commit <sha>
+    <sha256>  <case name>            one line per render case, sorted by name
+The sha256 is of the PNG file headless wrote at default settings (no sg / ini change). When the file exists, every
+listed render case whose headless succeeded is compared: a different sha256 is FAIL "render-changed" with the detail
+"render changed vs baseline: <old> -> <new>" (never XFAIL, also on an expectedFail case). The device identity of this
+run comes from `headless --backend <b> --dump-caps` once per backend (vulkan, d3d11); when it differs from the header
+nothing is compared and the run prints "hash baseline not compared: adapter <header> != <this run>"; when --config
+differs from the header's config: "hash baseline not compared: config <header> != <this run>". --update-hashes rewrites
+the file from this run's renders (only in a commit whose worklist row gives the reason and the before / after values).
+
 Exit code: 0 all PASS / XFAIL; 1 at least one FAIL or XPASS, or an expectedFail cap exceeded; 2 usage / IO error (also
 when golden, the report or the manifest cannot be produced). Stdlib only.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -96,6 +108,11 @@ XPASS_MESSAGE = "passes although marked expectedFail: remove the mark"
 # headless failure) stays FAIL.
 XFAIL_REASONS = ("over-threshold", "probe-failed")
 FRAME_MS_AVG = re.compile(r"frame_ms_avg=([0-9.eE+-]+)")
+HASH_FILE = "render_hashes.txt"
+HASH_BACKENDS = ("vulkan", "d3d11")
+HASH_HEADER = re.compile(r"^# adapter: (?P<adapter>.*); vulkan (?P<vulkan>[^;]*); d3d11 (?P<d3d11>[^;]*); "
+                         r"config (?P<config>[^;]*); commit (?P<commit>\S*)$")
+HASH_LINE = re.compile(r"^(?P<sha>[0-9a-f]{64})  (?P<name>[A-Za-z0-9_.-]+)$")
 
 
 class DriverError(Exception):
@@ -447,6 +464,107 @@ def merge_case_info(results: dict, extra: dict[str, dict]) -> int:
     return sum(1 for c in results.get("cases", []) if c.get("status") != "PASS")
 
 
+# --- render hash baseline (plan F5 Task 1) --------------------------------------------------------
+
+def parse_hash_header(line: str) -> dict:
+    m = HASH_HEADER.match(line.rstrip("\r\n"))
+    if not m:
+        raise DriverError(f"render hash header must be '# adapter: <name>; vulkan <v>; d3d11 <v>; config <c>; "
+                          f"commit <sha>' (got {line.strip()!r})")
+    return m.groupdict()
+
+
+def format_hash_header(ident: dict, config: str, commit: str) -> str:
+    return f"# adapter: {ident['adapter']}; vulkan {ident['vulkan']}; d3d11 {ident['d3d11']}; config {config}; " \
+           f"commit {commit}"
+
+
+def identity_text(h: dict) -> str:
+    return f"{h['adapter']}; vulkan {h['vulkan']}; d3d11 {h['d3d11']}"
+
+
+def read_hashes(path: Path) -> tuple[dict, dict[str, str]]:
+    """(header fields, {case name: sha256}) of a render_hashes.txt. A malformed line is a DriverError naming
+    <file>:<line>."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as e:
+        raise DriverError(f"cannot read '{path}': {e}") from e
+    if not lines:
+        raise DriverError(f"{path.name}:1: empty file (no header)")
+    header = parse_hash_header(lines[0])
+    hashes: dict[str, str] = {}
+    for i, line in enumerate(lines[1:], start=2):
+        if not line.strip():
+            continue
+        m = HASH_LINE.match(line)
+        if not m:
+            raise DriverError(f"{path.name}:{i}: expected '<sha256>  <case name>' (got {line!r})")
+        if m["name"] in hashes:
+            raise DriverError(f"{path.name}:{i}: duplicate case '{m['name']}'")
+        hashes[m["name"]] = m["sha"]
+    return header, hashes
+
+
+def current_commit() -> str:
+    """Short sha of the repository HEAD ("unknown" without git)."""
+    try:
+        p = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+    except OSError:
+        return "unknown"
+    return p.stdout.strip() if p.returncode == 0 and p.stdout.strip() else "unknown"
+
+
+def device_identity(headless: Path, work: Path) -> dict:
+    """{adapter, vulkan, d3d11} of this machine from `headless --backend <b> --dump-caps` (once per backend). A backend
+    whose dump fails has the version "unavailable"; two different adapter names are joined with " | "."""
+    names, versions = [], {}
+    for b in HASH_BACKENDS:
+        out = work / f"caps_{b}.json"
+        out.unlink(missing_ok=True)
+        proc = subprocess.run([str(headless), "--backend", b, "--dump-caps", str(out)], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
+        try:
+            caps = json.loads(out.read_text(encoding="utf-8")) if proc.returncode == 0 else None
+        except (OSError, ValueError):
+            caps = None
+        if not isinstance(caps, dict):
+            versions[b] = "unavailable"
+            continue
+        versions[b] = str(caps.get("apiVersion", "?"))
+        name = str(caps.get("adapterName", "?"))
+        if name not in names:
+            names.append(name)
+    return {"adapter": " | ".join(names) if names else "unavailable", **versions}
+
+
+def file_sha256(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def apply_hash_baseline(results: dict, baseline: dict[str, str], current: dict[str, str | None]) -> int:
+    """Every case listed in `baseline` with a current sha256 that differs -> FAIL "render-changed" (detail names both
+    hashes). Returns the number of renders compared."""
+    compared = 0
+    for case in results.get("cases", []):
+        name = case.get("name")
+        old, new = baseline.get(name), current.get(name)
+        if old is None or new is None:
+            continue
+        compared += 1
+        if old != new:
+            case["status"] = "FAIL"
+            case["reason"] = "render-changed"
+            msg = f"render changed vs baseline: {old} -> {new}"
+            case["detail"] = (case.get("detail") + "; " if case.get("detail") else "") + msg
+            print(f"run_golden: case '{name}': {msg}", file=sys.stderr)
+    return compared
+
+
 def scene_arg(case: dict) -> str:
     """headless --scene: a built-in scene as is, a file path relative to the repository root."""
     scene = case["scene"]
@@ -521,6 +639,24 @@ def run(args: argparse.Namespace) -> int:
     clean_outputs(out_dir, cases)
     (out_dir / "render").mkdir()
 
+    # Render hash baseline (plan F5 Task 1): read before rendering so a malformed file fails early.
+    update_hashes = bool(getattr(args, "update_hashes", False))
+    hash_path = mpath.parent / HASH_FILE
+    baseline: dict[str, str] | None = None
+    ident: dict | None = None
+    if hash_path.is_file() or update_hashes:
+        ident = device_identity(headless, out_dir)
+    if hash_path.is_file() and not update_hashes:
+        header, hashes = read_hashes(hash_path)
+        if identity_text(header) != identity_text(ident):
+            print(f"hash baseline not compared: adapter {identity_text(header)} != {identity_text(ident)}")
+        elif header["config"] != args.config:
+            print(f"hash baseline not compared: config {header['config']} != {args.config}")
+        else:
+            baseline = hashes
+    elif not update_hashes:
+        print(f"run_golden: hash baseline: none ({hash_path} does not exist)")
+
     frame_ms: dict[str, float | None] = {}
     headless_failed: dict[str, str | None] = {}
     extra: dict[str, dict] = {}
@@ -573,6 +709,20 @@ def run(args: argparse.Namespace) -> int:
         return EXIT_ERROR
     merge_case_info(res, extra)
     apply_headless_status(res, cases, headless_failed)
+    current = {name: (None if headless_failed.get(name) else file_sha256(case_output(c, out_dir)))
+               for name, c in renders.items()}
+    if baseline is not None:
+        n = apply_hash_baseline(res, baseline, current)
+        missing = sorted(set(baseline) - set(renders))
+        print(f"run_golden: hash baseline: {n} render(s) compared ({hash_path.name}, {len(baseline)} listed"
+              + (f"; not in the manifest: {', '.join(missing)}" if missing else "") + ")")
+    if update_hashes:
+        lines = [format_hash_header(ident, args.config, current_commit())]
+        skipped = sorted(n for n, sha in current.items() if sha is None)
+        lines += [f"{current[n]}  {n}" for n in sorted(current) if current[n] is not None]
+        hash_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        print(f"run_golden: wrote {hash_path} ({len(lines) - 1} renders)"
+              + (f"; not written (headless failed): {', '.join(skipped)}" if skipped else ""))
     failed = apply_expected_fail(res, cases)
     results.write_text(json.dumps(res, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for c in res.get("cases", []):
@@ -619,6 +769,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--build-dir", required=True, help="CMake binary dir, e.g. build/win-msvc")
     ap.add_argument("--config", default="Debug", help="build configuration (default Debug)")
     ap.add_argument("--out-dir", help="output directory (default tests/golden/out/<phase>)")
+    ap.add_argument("--update-hashes", action="store_true",
+                    help="rewrite tests/golden/<phase>/render_hashes.txt from this run's renders (plan F5 Task 1)")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
