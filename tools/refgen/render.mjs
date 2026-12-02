@@ -8,6 +8,14 @@
 // keeps it off). Write those references into their own directory: its settings.json then records usePunctual: true,
 // and the punctual-off references and their settings.json are left alone.
 //
+//   node tools/refgen/render.mjs --models BoxAnimated,Fox --times "BoxAnimated=1.113,2.596;Fox=0.5" --out tests/golden/ref/sample-viewer-anim
+//
+// --times (plan F4 Task 6) renders the listed models at those times instead of t = 0: the animation timer is set with
+// AnimationTimer.setFixedTime(t) and refgen asserts elapsedSec() === t (1.1.0 returns fixedTime || wall clock, so
+// t = 0 is refused: the default render is the t = 0 one). Output <Model>@<t>.png, t as written; settings.json records
+// per entry the time, the animationIndices and timeMechanism "setFixedTime". A timed render whose two renders differ
+// (deterministicRerender false) is a failure. Models without a --times entry render at t = 0 as before.
+//
 // Drives the official Khronos glTF sample renderer (npm @khronosgroup/gltf-viewer, pinned in
 // package-lock.json) inside the installed Firefox (Puppeteer, WebDriver BiDi; no browser download).
 // Every fixed rendering parameter is written to <out>/settings.json; F3 reference mode must
@@ -19,7 +27,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
-import { parseArgs, rgbaBottomUpToRgbTopDown, encodePngRgb, pixelStats, sha256Hex, differingPixelFraction } from './lib.mjs';
+import { parseArgs, rgbaBottomUpToRgbTopDown, encodePngRgb, pixelStats, sha256Hex, differingPixelFraction, timedName } from './lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
@@ -195,7 +203,7 @@ window.__refgen = {
     version: gl.getParameter(gl.VERSION),
     toneMapConst: p.toneMap,
   },
-  async render(url) {
+  async render(url, time) {
     state.gltf = await loader.loadGltf(url);
     state.sceneIndex = state.gltf.scene ?? 0;
     state.cameraIndex = undefined;
@@ -209,6 +217,11 @@ window.__refgen = {
     state.animationTimer.pause();
     state.animationTimer.reset();
     if (!state.animationTimer.paused || state.animationTimer.elapsedSec() !== 0) throw new Error('animation timer not at t = 0');
+    if (time !== null && time !== undefined) {
+      // Plan F4 Task 6: a fixed time t > 0 (elapsedSec() = fixedTime || wall clock: t = 0 would fall through).
+      state.animationTimer.setFixedTime(time);
+      if (state.animationTimer.elapsedSec() !== time) throw new Error('animation timer at ' + state.animationTimer.elapsedSec() + ', not ' + time);
+    }
     state.variant = undefined;
     // As the Sample-Viewer app does (src/main.js applyLoadedGltf): world transforms first,
     // otherwise the fit camera measures untransformed extents.
@@ -236,7 +249,8 @@ window.__refgen = {
     } finally {
       state.gltf.scenes[state.sceneIndex] = scene;
     }
-    return { pixels: b64(px), background: b64(bg), backgroundStats: bgStats, stats, animationIndices: [...state.animationIndices] };
+    const elapsed = state.animationTimer.elapsedSec();
+    return { pixels: b64(px), background: b64(bg), backgroundStats: bgStats, stats, animationIndices: [...state.animationIndices], elapsed };
   },
 };
 window.__refgenReady = true;
@@ -297,10 +311,10 @@ async function openPage(browser, baseUrl, width, height, errors) {
   return page;
 }
 
-async function renderOne(page, model, width, height, errors) {
+async function renderOne(page, model, width, height, errors, time = null) {
   const before = errors.length;
-  const r1 = await page.evaluate((u) => window.__refgen.render(u), model.urlPath);
-  const r2 = await page.evaluate((u) => window.__refgen.render(u), model.urlPath);
+  const r1 = await page.evaluate((u, t) => window.__refgen.render(u, t), model.urlPath, time);
+  const r2 = await page.evaluate((u, t) => window.__refgen.render(u, t), model.urlPath, time);
   const newErrors = errors.slice(before);
   const rgba1 = Buffer.from(r1.pixels, 'base64');
   const rgba2 = Buffer.from(r2.pixels, 'base64');
@@ -320,6 +334,11 @@ async function renderOne(page, model, width, height, errors) {
     problems.push(`environment-only readback size ${bg.length}`);
   }
   const h1 = sha256Hex(rgba1), h2 = sha256Hex(rgba2);
+  if (time !== null) {
+    // Plan F4 Task 6: a timestamped reference must be reproducible, and taken at the requested time.
+    if (h1 !== h2) problems.push('timed render not deterministic: the two renders differ');
+    if (r1.elapsed !== time || r2.elapsed !== time) problems.push(`elapsedSec() ${r1.elapsed} / ${r2.elapsed} after the capture, not ${time}`);
+  }
   return { rgb, stats: st, sceneStats: r1.stats, coverage, animationIndices: r1.animationIndices, deterministic: h1 === h2, problems };
 }
 
@@ -336,6 +355,11 @@ async function main() {
   if (args.usePunctual) {
     settings.usePunctual = true;
     settings.usePunctualNote = 'refgen --use-punctual (plan F3 Task 7): KHR_lights_punctual on, every light of the scene (renderer.js getVisibleLights), Sample-Viewer has no shadows';
+  }
+  if (args.times) {
+    settings.timesNote = 'refgen --times (plan F4 Task 6): the models listed in models[] with a time render at that time: '
+      + 'AnimationTimer.setFixedTime(t) after the t = 0 setup (pause, reset), elapsedSec() === t asserted before and after the '
+      + 'capture; same played set (nonDisjointAnimations) and fit camera on the rest pose as the t = 0 render';
   }
   const server = await startServer(settings);
   const baseUrl = `http://127.0.0.1:${server.address().port}/`;
@@ -376,22 +400,31 @@ async function main() {
 
     const results = [];
     let failed = 0;
+    // One job per model, or per (model, time) for the models of --times (plan F4 Task 6).
+    const jobs = [];
     for (const m of models) {
-      const r = await renderOne(page, m, args.width, args.height, errors);
+      const times = args.times?.get(m.name);
+      if (!times) jobs.push({ m, name: m.name, time: null, timeText: null });
+      else for (const t of times) jobs.push({ m, name: timedName(m.name, t.text), time: t.value, timeText: t.text });
+    }
+    for (const { m, name, time, timeText } of jobs) {
+      const r = await renderOne(page, m, args.width, args.height, errors, time);
       if (r.problems.length) {
         failed++;
-        console.error(`FAIL ${m.name}: ${r.problems.join(' | ')}`);
-        results.push({ name: m.name, status: 'FAIL', problems: r.problems });
+        console.error(`FAIL ${name}: ${r.problems.join(' | ')}`);
+        results.push({ name, status: 'FAIL', problems: r.problems });
         continue;
       }
       const png = encodePngRgb(r.rgb, args.width, args.height);
-      await fsp.writeFile(path.join(outDir, `${m.name}.png`), png);
-      console.log(`ok   ${m.name}  std-dev=${r.stats.stdDev.toFixed(2)} model-coverage=${(r.coverage * 100).toFixed(2)}% animations=[${r.animationIndices}] deterministic=${r.deterministic}`);
-      results.push({
-        name: m.name, status: 'OK', variant: m.variant, file: m.file, png: `${m.name}.png`, pngSha256: sha256Hex(png),
+      await fsp.writeFile(path.join(outDir, `${name}.png`), png);
+      console.log(`ok   ${name}  std-dev=${r.stats.stdDev.toFixed(2)} model-coverage=${(r.coverage * 100).toFixed(2)}% animations=[${r.animationIndices}] deterministic=${r.deterministic}`);
+      const entry = {
+        name, status: 'OK', variant: m.variant, file: m.file, png: `${name}.png`, pngSha256: sha256Hex(png),
         pixelStdDev: Number(r.stats.stdDev.toFixed(3)), modelCoverage: Number(r.coverage.toFixed(4)), animationIndices: r.animationIndices,
         deterministicRerender: r.deterministic, sceneStats: r.sceneStats,
-      });
+      };
+      if (time !== null) Object.assign(entry, { model: m.name, time, timeText, timeMechanism: 'setFixedTime' });
+      results.push(entry);
     }
 
     const pkgLock = JSON.parse(await fsp.readFile(path.join(HERE, 'package-lock.json'), 'utf8'));

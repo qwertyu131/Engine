@@ -94,6 +94,19 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
     float3 t = normalize(input.tangentW);
     float3 b = normalize(input.bitangentW);
     float3 ng = normalize(input.normalW);
+    // Derivatives in uniform control flow (WGSL / GLSL rule): taken for every draw, used for drawFlags bit 2.
+    const float3 fn = cross(ddx(input.worldPosition), ddy(input.worldPosition));
+    if ((input.drawFlags & 4u) != 0u)
+    {
+        // Skinned / morphed without NORMAL (plan F4 Task 6): getNormalInfo without HAS_NORMAL_VEC3, the deformed face
+        // normal cross(dFdx(v_Position), dFdy(v_Position)), which faces the viewer (GL window y up; here oriented
+        // towards the camera, so the framebuffer's y direction does not matter), then flipped for back faces below.
+        if (dot(fn, fn) > 1e-30)
+        {
+            const float3 f = normalize(fn);
+            ng = dot(f, cameraPosition.xyz - input.worldPosition) < 0.0 ? -f : f;
+        }
+    }
     if (!frontFacing)
     {
         // Double-sided back faces see the flipped frame; single-sided back faces are culled.

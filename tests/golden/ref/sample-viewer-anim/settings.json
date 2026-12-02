@@ -1,0 +1,920 @@
+{
+  "generator": "tools/refgen/render.mjs",
+  "renderer": {
+    "package": "@khronosgroup/gltf-viewer",
+    "version": "1.1.0",
+    "sourceTag": "KhronosGroup/glTF-Sample-Renderer v1.1.0 (d59d1d612ab6a6c242ff561b753fd4623a0ee4bd)",
+    "draco3d": "1.5.7"
+  },
+  "browser": {
+    "puppeteer": "25.17.0",
+    "version": "firefox/161.0",
+    "launchMode": "firefox-headless",
+    "webgl": {
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 980 Direct3D11 vs_5_0 ps_5_0), or similar",
+      "vendor": "Google Inc. (NVIDIA)",
+      "version": "WebGL 2.0",
+      "toneMapConst": "Khronos PBR Neutral"
+    }
+  },
+  "launchAttempts": [
+    {
+      "mode": "firefox-headless",
+      "ok": true
+    }
+  ],
+  "sampleAssets": {
+    "repo": "https://github.com/KhronosGroup/glTF-Sample-Assets",
+    "commit": "e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea",
+    "sparse": [
+      "/Models/",
+      "!/Models/*/screenshot/"
+    ]
+  },
+  "pinnedFiles": {
+    "Cannon_Exterior.hdr": {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Environments/3a030b54c2e4f0f4d469eec2f98f47398c9a2a30/Cannon_Exterior.hdr",
+      "sha256": "7d65926ed2fa41c121738af2addf1fd5f1ae42d12ff77255e2679777f06c984b",
+      "license": "CC0-1.0 (Greg Zaal), see Cannon_Exterior.hdr.license in the same commit"
+    },
+    "lut_sheen_E.png": {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Renderer/d59d1d612ab6a6c242ff561b753fd4623a0ee4bd/assets/images/lut_sheen_E.png",
+      "sha256": "7f21d7754dd3a2a972d9d1298ee3e67e20c5b2f21969095d322a1bc20f8b2f04",
+      "license": "Apache-2.0 (glTF-Sample-Renderer v1.1.0)"
+    }
+  },
+  "settings": {
+    "environment": "Cannon_Exterior",
+    "environmentNote": "first entry (index 0, selectedEnvironment: 0) of the Sample-Viewer environment list, low_resolution_hdrs branch",
+    "environmentRotationDeg": 90,
+    "environmentRotationNote": "Sample-Viewer rotation \"+Z\" == 90 degrees",
+    "toneMap": "Khronos PBR Neutral",
+    "exposure": 1,
+    "exposureNote": "Sample-Viewer UI exposure 0 EV -> factor 1/2^0",
+    "useIBL": true,
+    "iblIntensity": 1,
+    "usePunctual": false,
+    "useDirectionalLightsWithDisabledIBL": true,
+    "renderEnvironmentMap": true,
+    "blurEnvironmentMap": true,
+    "clearColor": [
+      0,
+      0,
+      0,
+      1
+    ],
+    "clearColorNote": "float RGBA passed straight to gl.clearColor; Sample-Viewer app value when no colour is selected (syncClearColor in src/main.js). Not visible while renderEnvironmentMap is true: the environment covers the whole background",
+    "internalMSAA": 4,
+    "morphing": true,
+    "skinning": true,
+    "animation": "as the app (applyLoadedGltf): every animation not overlapping an earlier one (gltf.nonDisjointAnimations), sampled at t = 0 (AnimationTimer paused, elapsedSec() == 0); models without animations render in rest pose",
+    "camera": "scene.applyTransformHierarchy, then UserCamera.resetView(gltf, sceneIndex) default fit camera on the rest pose (before animation is applied, as the app); yfov 45 deg; aspect = width/height; no orbit",
+    "sceneIndex": "gltf.scene ?? 0",
+    "variant": "KHR_materials_variants: none (default materials)",
+    "contextAttributes": {
+      "alpha": false,
+      "antialias": true,
+      "preserveDrawingBuffer": true
+    },
+    "framesBeforeCapture": 3,
+    "width": 512,
+    "height": 512,
+    "timesNote": "refgen --times (plan F4 Task 6): the models listed in models[] with a time render at that time: AnimationTimer.setFixedTime(t) after the t = 0 setup (pause, reset), elapsedSec() === t asserted before and after the capture; same played set (nonDisjointAnimations) and fit camera on the rest pose as the t = 0 render",
+    "modelDiffThreshold": 8,
+    "minModelCoverage": 0.01
+  },
+  "models": [
+    {
+      "name": "AnimatedColorsCube@0.900",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "AnimatedColorsCube.glb",
+      "png": "AnimatedColorsCube@0.900.png",
+      "pngSha256": "a2c004600a893cd397a1dfbcc4647e163d7fc03b2a8daca13f06062f1df80d1c",
+      "pixelStdDev": 49.343,
+      "modelCoverage": 0.2438,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 4,
+        "faceCount": 48,
+        "opaqueMaterialsCount": 4,
+        "transparentMaterialsCount": 0
+      },
+      "model": "AnimatedColorsCube",
+      "time": 0.9,
+      "timeText": "0.900",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "AnimatedColorsCube@2.100",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "AnimatedColorsCube.glb",
+      "png": "AnimatedColorsCube@2.100.png",
+      "pngSha256": "a8e9e2f1a3573e23d4dcdb4b187bd94a95ac7824a9cbcfd562bfe3b9bb26a958",
+      "pixelStdDev": 47.502,
+      "modelCoverage": 0.2449,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 4,
+        "faceCount": 48,
+        "opaqueMaterialsCount": 4,
+        "transparentMaterialsCount": 0
+      },
+      "model": "AnimatedColorsCube",
+      "time": 2.1,
+      "timeText": "2.100",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "AnimatedCube@0.600",
+      "status": "OK",
+      "variant": "glTF",
+      "file": "AnimatedCube.gltf",
+      "png": "AnimatedCube@0.600.png",
+      "pngSha256": "f9099534631af4f3323143c20d2b1047dae12e48de7c929cafee40b06e602a14",
+      "pixelStdDev": 26.4,
+      "modelCoverage": 0.5509,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 12,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "AnimatedCube",
+      "time": 0.6,
+      "timeText": "0.600",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "AnimatedCube@1.400",
+      "status": "OK",
+      "variant": "glTF",
+      "file": "AnimatedCube.gltf",
+      "png": "AnimatedCube@1.400.png",
+      "pngSha256": "910771fae3a63f1de9cb4191011c77dd6ab56c5aed7678fd8e30cbde7cc778a3",
+      "pixelStdDev": 26.551,
+      "modelCoverage": 0.5562,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 12,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "AnimatedCube",
+      "time": 1.4,
+      "timeText": "1.400",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "AnimatedMorphCube@1.260",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "AnimatedMorphCube.glb",
+      "png": "AnimatedMorphCube@1.260.png",
+      "pngSha256": "9f74e459ec9f277567ce0232450343dd95c3b585450f336099c21148f4b43293",
+      "pixelStdDev": 25.738,
+      "modelCoverage": 0.1982,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 12,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "AnimatedMorphCube",
+      "time": 1.26,
+      "timeText": "1.260",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "AnimatedMorphCube@2.940",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "AnimatedMorphCube.glb",
+      "png": "AnimatedMorphCube@2.940.png",
+      "pngSha256": "118100149b3b42cc99e48a598e3d004a3d3635e9f53f97949d650f6632ad364e",
+      "pixelStdDev": 31.6,
+      "modelCoverage": 0.3392,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 12,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "AnimatedMorphCube",
+      "time": 2.94,
+      "timeText": "2.940",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "AnimatedTriangle@0.300",
+      "status": "OK",
+      "variant": "glTF",
+      "file": "AnimatedTriangle.gltf",
+      "png": "AnimatedTriangle@0.300.png",
+      "pngSha256": "d97d7d0c329da9dfa6b089a2a7749f24746c93a87ffb645335c8fff3db18a908",
+      "pixelStdDev": 26.495,
+      "modelCoverage": 0.0369,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 1,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "AnimatedTriangle",
+      "time": 0.3,
+      "timeText": "0.300",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "AnimatedTriangle@0.700",
+      "status": "OK",
+      "variant": "glTF",
+      "file": "AnimatedTriangle.gltf",
+      "png": "AnimatedTriangle@0.700.png",
+      "pngSha256": "3e6abfae323d7df116c91071b4c40c738d877ceb1420da5cd6fee315c5dee2ab",
+      "pixelStdDev": 25.369,
+      "modelCoverage": 0.037,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 1,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "AnimatedTriangle",
+      "time": 0.7,
+      "timeText": "0.700",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "BoxAnimated@1.112",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "BoxAnimated.glb",
+      "png": "BoxAnimated@1.112.png",
+      "pngSha256": "d7a4ba941d4e712c924fd9cc7d0e9232098c87f2c2980ee76e76942689f5b3d9",
+      "pixelStdDev": 31.889,
+      "modelCoverage": 0.5743,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 254,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      },
+      "model": "BoxAnimated",
+      "time": 1.112,
+      "timeText": "1.112",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "BoxAnimated@2.596",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "BoxAnimated.glb",
+      "png": "BoxAnimated@2.596.png",
+      "pngSha256": "d7a4ba941d4e712c924fd9cc7d0e9232098c87f2c2980ee76e76942689f5b3d9",
+      "pixelStdDev": 31.889,
+      "modelCoverage": 0.5743,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 254,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      },
+      "model": "BoxAnimated",
+      "time": 2.596,
+      "timeText": "2.596",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "BrainStem@10.464",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "BrainStem.glb",
+      "png": "BrainStem@10.464.png",
+      "pngSha256": "e44565d15db30cf3ec466e006d3500ce08b39c1fb9b3c84c58c6005029b659f4",
+      "pixelStdDev": 32.455,
+      "modelCoverage": 0.145,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 61666,
+        "opaqueMaterialsCount": 59,
+        "transparentMaterialsCount": 0
+      },
+      "model": "BrainStem",
+      "time": 10.464,
+      "timeText": "10.464",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "BrainStem@24.416",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "BrainStem.glb",
+      "png": "BrainStem@24.416.png",
+      "pngSha256": "8df2f978aae5e87fc3d7c37c3a20df659d2138a34ba401e4297d0575ff8fc17b",
+      "pixelStdDev": 32.352,
+      "modelCoverage": 0.1592,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 61666,
+        "opaqueMaterialsCount": 59,
+        "transparentMaterialsCount": 0
+      },
+      "model": "BrainStem",
+      "time": 24.416,
+      "timeText": "24.416",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "CesiumMan@0.600",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "CesiumMan.glb",
+      "png": "CesiumMan@0.600.png",
+      "pngSha256": "6276213a0defa0d990b2db1f501186d9e16e0d06cd9ab5616d19b1ff0f0c6c81",
+      "pixelStdDev": 30.915,
+      "modelCoverage": 0.098,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 4672,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "CesiumMan",
+      "time": 0.6,
+      "timeText": "0.600",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "CesiumMan@1.400",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "CesiumMan.glb",
+      "png": "CesiumMan@1.400.png",
+      "pngSha256": "9533203a76f2c611fa94fa78daa77f7f06ae0df3f9454c571b1766e5e777e64e",
+      "pixelStdDev": 31.202,
+      "modelCoverage": 0.1046,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 4672,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "CesiumMan",
+      "time": 1.4,
+      "timeText": "1.400",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "CesiumMilkTruck@0.375",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "CesiumMilkTruck.glb",
+      "png": "CesiumMilkTruck@0.375.png",
+      "pngSha256": "a446cb4b872ff0b3322c4f6a5720754c150cf4a57c37a0672aed749adfd54300",
+      "pixelStdDev": 48.736,
+      "modelCoverage": 0.2481,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 3624,
+        "opaqueMaterialsCount": 4,
+        "transparentMaterialsCount": 0
+      },
+      "model": "CesiumMilkTruck",
+      "time": 0.375,
+      "timeText": "0.375",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "CesiumMilkTruck@0.875",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "CesiumMilkTruck.glb",
+      "png": "CesiumMilkTruck@0.875.png",
+      "pngSha256": "fe17ad9120f90213406861f1412f8d51925ab30dce9083f284d185dc64d38003",
+      "pixelStdDev": 48.734,
+      "modelCoverage": 0.2481,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 3624,
+        "opaqueMaterialsCount": 4,
+        "transparentMaterialsCount": 0
+      },
+      "model": "CesiumMilkTruck",
+      "time": 0.875,
+      "timeText": "0.875",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "Fox@1.025",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "Fox.glb",
+      "png": "Fox@1.025.png",
+      "pngSha256": "e77e634bd3e5a1cc89003b28d320acb7e84401f4dfc9373b3ee7be25e1056c75",
+      "pixelStdDev": 30.183,
+      "modelCoverage": 0.0663,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 576,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "Fox",
+      "time": 1.025,
+      "timeText": "1.025",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "Fox@2.392",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "Fox.glb",
+      "png": "Fox@2.392.png",
+      "pngSha256": "14f85af25db6c2f3449c0b2cafb42e9e396d6c9fa0726d146051a734352e9414",
+      "pixelStdDev": 29.714,
+      "modelCoverage": 0.0663,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 576,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "Fox",
+      "time": 2.392,
+      "timeText": "2.392",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "InterpolationTest@0.600",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "InterpolationTest.glb",
+      "png": "InterpolationTest@0.600.png",
+      "pngSha256": "088a4777806fbbf94f1641271291cb73434d6fcc37640bcb3cb82625621be8d9",
+      "pixelStdDev": 28.587,
+      "modelCoverage": 0.0972,
+      "animationIndices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 10,
+        "faceCount": 110,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      },
+      "model": "InterpolationTest",
+      "time": 0.6,
+      "timeText": "0.600",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "InterpolationTest@1.400",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "InterpolationTest.glb",
+      "png": "InterpolationTest@1.400.png",
+      "pngSha256": "c124e333ff311729f266e9c2339f022438648cf66bc9bd7d542899d612410026",
+      "pixelStdDev": 29.215,
+      "modelCoverage": 0.1302,
+      "animationIndices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 10,
+        "faceCount": 110,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      },
+      "model": "InterpolationTest",
+      "time": 1.4,
+      "timeText": "1.400",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "MeshoptCubeTest@0.600",
+      "status": "OK",
+      "variant": "glTF",
+      "file": "MeshoptCubeTest.gltf",
+      "png": "MeshoptCubeTest@0.600.png",
+      "pngSha256": "50c8dff15b04403a9474d6f1917f72efe2eba9c8b28b36338cb1410ae93f48fb",
+      "pixelStdDev": 31.756,
+      "modelCoverage": 0.148,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 35,
+        "faceCount": 320,
+        "opaqueMaterialsCount": 11,
+        "transparentMaterialsCount": 0
+      },
+      "model": "MeshoptCubeTest",
+      "time": 0.6,
+      "timeText": "0.600",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "MeshoptCubeTest@1.400",
+      "status": "OK",
+      "variant": "glTF",
+      "file": "MeshoptCubeTest.gltf",
+      "png": "MeshoptCubeTest@1.400.png",
+      "pngSha256": "50c8dff15b04403a9474d6f1917f72efe2eba9c8b28b36338cb1410ae93f48fb",
+      "pixelStdDev": 31.756,
+      "modelCoverage": 0.148,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 35,
+        "faceCount": 320,
+        "opaqueMaterialsCount": 11,
+        "transparentMaterialsCount": 0
+      },
+      "model": "MeshoptCubeTest",
+      "time": 1.4,
+      "timeText": "1.400",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "MorphStressTest@2.810",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "MorphStressTest.glb",
+      "png": "MorphStressTest@2.810.png",
+      "pngSha256": "6c32f975bb1967a215379733b3a69ba4d275ebec27eb9505c31816bb5e25deec",
+      "pixelStdDev": 33.33,
+      "modelCoverage": 0.1143,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 2412,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      },
+      "model": "MorphStressTest",
+      "time": 2.81,
+      "timeText": "2.810",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "MorphStressTest@6.557",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "MorphStressTest.glb",
+      "png": "MorphStressTest@6.557.png",
+      "pngSha256": "28eb8c3d84b8f10f0fa37a6d08edf85f4480991bc843661df6e5c68fc5228c85",
+      "pixelStdDev": 33.074,
+      "modelCoverage": 0.1111,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 2412,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      },
+      "model": "MorphStressTest",
+      "time": 6.557,
+      "timeText": "6.557",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "RecursiveSkeletons@0.600",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "RecursiveSkeletons.glb",
+      "png": "RecursiveSkeletons@0.600.png",
+      "pngSha256": "f1fc55acc81b9517b6570f73f6c4d862a15b1d4d5b93d14568d8d1a1f079f8b6",
+      "pixelStdDev": 31.43,
+      "modelCoverage": 0.4384,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 84,
+        "faceCount": 6384,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "RecursiveSkeletons",
+      "time": 0.6,
+      "timeText": "0.600",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "RecursiveSkeletons@1.400",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "RecursiveSkeletons.glb",
+      "png": "RecursiveSkeletons@1.400.png",
+      "pngSha256": "f1fc55acc81b9517b6570f73f6c4d862a15b1d4d5b93d14568d8d1a1f079f8b6",
+      "pixelStdDev": 31.43,
+      "modelCoverage": 0.4384,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 84,
+        "faceCount": 6384,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "RecursiveSkeletons",
+      "time": 1.4,
+      "timeText": "1.400",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "RiggedFigure@0.375",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "RiggedFigure.glb",
+      "png": "RiggedFigure@0.375.png",
+      "pngSha256": "4a5e2e4ea41d604a777b81eb3bb4eac626ca13e9cc858f6e80d0f9995d06c184",
+      "pixelStdDev": 27.855,
+      "modelCoverage": 0.0996,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 256,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "RiggedFigure",
+      "time": 0.375,
+      "timeText": "0.375",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "RiggedFigure@0.875",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "RiggedFigure.glb",
+      "png": "RiggedFigure@0.875.png",
+      "pngSha256": "f76d7f5cf0ea0e1f64d7688c3721b7f29380bd18bfed6bd99f211f97f97bb217",
+      "pixelStdDev": 28.066,
+      "modelCoverage": 0.0997,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 256,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "RiggedFigure",
+      "time": 0.875,
+      "timeText": "0.875",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "RiggedSimple@0.625",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "RiggedSimple.glb",
+      "png": "RiggedSimple@0.625.png",
+      "pngSha256": "e47b4b831f8e2e75014624a379b5433a133fa9f8c4d549ee2f5af1464f2561b5",
+      "pixelStdDev": 27.385,
+      "modelCoverage": 0.1271,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 188,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "RiggedSimple",
+      "time": 0.625,
+      "timeText": "0.625",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "RiggedSimple@1.458",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "RiggedSimple.glb",
+      "png": "RiggedSimple@1.458.png",
+      "pngSha256": "fbd3a01d12be3016a87dc8d0cbd67461bee7e3889d135c2607cb505c52d9824d",
+      "pixelStdDev": 27.387,
+      "modelCoverage": 0.127,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 188,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "RiggedSimple",
+      "time": 1.458,
+      "timeText": "1.458",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "SimpleMorph@1.200",
+      "status": "OK",
+      "variant": "glTF",
+      "file": "SimpleMorph.gltf",
+      "png": "SimpleMorph@1.200.png",
+      "pngSha256": "1aa9b91fd0edc5501b7a15c2cb12264cfd4f24a6695d112fb907e209b97d87f3",
+      "pixelStdDev": 41.433,
+      "modelCoverage": 0.4791,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 1,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "SimpleMorph",
+      "time": 1.2,
+      "timeText": "1.200",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "SimpleMorph@2.800",
+      "status": "OK",
+      "variant": "glTF",
+      "file": "SimpleMorph.gltf",
+      "png": "SimpleMorph@2.800.png",
+      "pngSha256": "da9ff3d072a6ab742e4232f24d09af7bccfa5d21b2261905afb4ba26c5b5d808",
+      "pixelStdDev": 40.189,
+      "modelCoverage": 0.479,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 1,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "SimpleMorph",
+      "time": 2.8,
+      "timeText": "2.800",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "SimpleSkin@1.650",
+      "status": "OK",
+      "variant": "glTF",
+      "file": "SimpleSkin.gltf",
+      "png": "SimpleSkin@1.650.png",
+      "pngSha256": "c8e5aaebe3b9d948b41a326f5a2a2bfe4b32a06ba29100f4ff5f6d3aea7d5e6c",
+      "pixelStdDev": 33.252,
+      "modelCoverage": 0.3442,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 8,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "SimpleSkin",
+      "time": 1.65,
+      "timeText": "1.650",
+      "timeMechanism": "setFixedTime"
+    },
+    {
+      "name": "SimpleSkin@3.850",
+      "status": "OK",
+      "variant": "glTF",
+      "file": "SimpleSkin.gltf",
+      "png": "SimpleSkin@3.850.png",
+      "pngSha256": "c57d6f43195d9d364e2836e54efb71d288f2066e0c95fa78c159abc1f20c2f07",
+      "pixelStdDev": 34.064,
+      "modelCoverage": 0.3441,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 8,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "SimpleSkin",
+      "time": 3.85,
+      "timeText": "3.850",
+      "timeMechanism": "setFixedTime"
+    }
+  ]
+}

@@ -42,6 +42,7 @@ struct MaterialCB {
 };
 inline constexpr uint32_t kObjectUnlit = 1u;       // ObjectCB::morphInfo[3] bits (shaders/common/bindings.hlsli)
 inline constexpr uint32_t kObjectNoNormalMap = 2u;
+inline constexpr uint32_t kObjectFlatNormal = 4u; // GpuPrimitive::flatNormal (plan F4 Task 6)
 struct ObjectCB {
     float world[16];
     float normalMatrix[16];
@@ -93,6 +94,11 @@ struct GpuPrimitive {
     // with NORMAL but no TANGENT the normal texture is ignored.
     bool unlitNoNormal = false;
     bool ignoreNormalMap = false;
+    // Plan F4 Task 6: a skinned / morphed triangle primitive without NORMAL (the loader's flat normals are rest-pose
+    // face normals): the pixel stage takes the deformed face normal from screen derivatives, as Sample-Renderer's
+    // getNormalInfo without HAS_NORMAL_VEC3 (cross(dFdx(v_Position), dFdy(v_Position))). Static primitives keep the
+    // loader's flat normals (the same face normal: F2 / F3 renders unchanged).
+    bool flatNormal = false;
     int material = -1;             // -1 = the glTF default material
     asset::Bounds bounds;
 };

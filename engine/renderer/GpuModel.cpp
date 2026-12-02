@@ -244,6 +244,7 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
                                      p.topology == asset::Topology::LineList || p.topology == asset::Topology::LineStrip;
             g.unlitNoNormal = notTriangle && p.normal.empty();
             g.ignoreNormalMap = notTriangle && !p.normal.empty() && p.tangent.empty();
+            g.flatNormal = !notTriangle && p.generatedNormals && (!p.joints[0].empty() || !p.targets.empty());
             g.topology = p.topology == asset::Topology::PointList  ? PrimitiveTopology::PointList
                          : p.topology == asset::Topology::LineList ? PrimitiveTopology::LineList
                                                                    : PrimitiveTopology::TriangleList;

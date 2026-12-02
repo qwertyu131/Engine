@@ -6,10 +6,45 @@ export const MODES = ['auto', 'firefox-headless', 'firefox-headed-offscreen'];
 
 const USAGE = `usage: node tools/refgen/render.mjs --models <A,B,...|all> --out <dir>
        [--width 512] [--height 512] [--mode auto|firefox-headless|firefox-headed-offscreen]
-       [--firefox <firefox.exe>] [--settings <settings.json>] [--use-punctual]`;
+       [--firefox <firefox.exe>] [--settings <settings.json>] [--use-punctual]
+       [--times "<Model>=t1,t2;<Model>=t1"]`;
+
+// --times (plan F4 Task 6): a decimal number > 0 (digits, optional fraction, optional exponent); no hex, NaN or
+// Infinity. Kept as written (file name <Model>@<t>.png) and as its value.
+const TIME_RE = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+
+export function parseTimes(spec) {
+  const out = new Map();
+  for (const entry of spec.split(';')) {
+    const eq = entry.indexOf('=');
+    const model = eq > 0 ? entry.slice(0, eq).trim() : '';
+    if (!model) throw new Error(`--times: entry '${entry}' is not <Model>=t1,t2,...`);
+    if (out.has(model)) throw new Error(`--times: model '${model}' given twice`);
+    const times = [];
+    for (const raw of entry.slice(eq + 1).split(',')) {
+      const text = raw.trim();
+      const value = Number(text);
+      if (!TIME_RE.test(text) || !Number.isFinite(value)) {
+        throw new Error(`--times: '${text}' (model ${model}) is not a finite decimal number`);
+      }
+      if (!(value > 0)) {
+        throw new Error(`--times: ${text} (model ${model}) must be > 0 (t = 0 is the default render: elapsedSec() is fixedTime || wall clock)`);
+      }
+      if (times.some((t) => t.value === value)) throw new Error(`--times: ${text} given twice for model ${model}`);
+      times.push({ text, value });
+    }
+    out.set(model, times);
+  }
+  return out;
+}
+
+// The reference name of a timed render (settings.json entry name and <name>.png).
+export function timedName(model, timeText) {
+  return `${model}@${timeText}`;
+}
 
 export function parseArgs(argv) {
-  const a = { models: null, out: null, width: 512, height: 512, mode: 'auto', settings: null, firefox: null, usePunctual: false };
+  const a = { models: null, out: null, width: 512, height: 512, mode: 'auto', settings: null, firefox: null, usePunctual: false, times: null };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     if (k === '--use-punctual') { a.usePunctual = true; continue; } // plan F3 Task 7: KHR_lights_punctual on
@@ -25,6 +60,7 @@ export function parseArgs(argv) {
       case '--mode': a.mode = v(); break;
       case '--settings': a.settings = v(); break;
       case '--firefox': a.firefox = v(); break;
+      case '--times': a.times = parseTimes(v()); break;
       case '-h': case '--help': throw new Error(USAGE);
       default: throw new Error(`unknown argument '${k}'\n${USAGE}`);
     }
@@ -33,6 +69,11 @@ export function parseArgs(argv) {
     if (!Number.isInteger(a[d]) || a[d] < 1 || a[d] > 8192) throw new Error(`--${d} must be an integer in 1..8192`);
   }
   if (!MODES.includes(a.mode)) throw new Error(`--mode must be one of ${MODES.join(', ')}`);
+  if (a.times && a.models) {
+    for (const m of a.times.keys()) {
+      if (!a.models.includes(m)) throw new Error(`--times: model '${m}' is not in --models`);
+    }
+  }
   return a;
 }
 

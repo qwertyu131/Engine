@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
-import { parseArgs, encodePngRgb, rgbaBottomUpToRgbTopDown, pixelStats, sha256Hex, differingPixelFraction } from '../lib.mjs';
+import { parseArgs, encodePngRgb, rgbaBottomUpToRgbTopDown, pixelStats, sha256Hex, differingPixelFraction, timedName } from '../lib.mjs';
 
 test('parseArgs reads models list, out, size and defaults', () => {
   const a = parseArgs(['--models', 'DamagedHelmet,MetalRoughSpheres', '--out', 'x/y', '--width', '256']);
@@ -73,4 +73,42 @@ test('differingPixelFraction counts RGBA pixels whose max channel delta exceeds 
   // pixel 0: alpha only -> same; pixel 1: delta 8 (not > 8) -> same; pixels 2, 3 differ.
   assert.equal(differingPixelFraction(model, bg, 8), 0.5);
   assert.throws(() => differingPixelFraction(model, bg.subarray(0, 8), 8), /size/);
+});
+
+// --- plan F4 Task 6: timestamped references (--times) ------------------------------------------------------------------
+
+test('parseArgs --times: per-model times, kept as written, default none (t = 0 behaviour)', () => {
+  assert.equal(parseArgs(['--models', 'A', '--out', 'o']).times, null);
+  const a = parseArgs(['--models', 'BoxAnimated,Fox', '--out', 'o', '--times', 'BoxAnimated=1.113,2.596;Fox=0.5']);
+  assert.deepEqual([...a.times.keys()], ['BoxAnimated', 'Fox']);
+  assert.deepEqual(a.times.get('BoxAnimated').map((t) => t.text), ['1.113', '2.596']);
+  assert.deepEqual(a.times.get('BoxAnimated').map((t) => t.value), [1.113, 2.596]);
+  assert.deepEqual(a.times.get('Fox').map((t) => t.text), ['0.5']);
+});
+
+test('parseArgs --times rejects 0, negatives, NaN, Inf, empty and malformed entries', () => {
+  const run = (t) => parseArgs(['--models', 'A', '--out', 'o', '--times', t]);
+  assert.throws(() => run('A=0'), /--times.*> 0/);
+  assert.throws(() => run('A=0.0'), /--times.*> 0/);
+  assert.throws(() => run('A=-1'), /--times.*> 0/);
+  assert.throws(() => run('A=NaN'), /--times/);
+  assert.throws(() => run('A=Infinity'), /--times/);
+  assert.throws(() => run('A=1e999'), /--times/);
+  assert.throws(() => run('A='), /--times/);
+  assert.throws(() => run('A=1,,2'), /--times/);
+  assert.throws(() => run('A=0x10'), /--times/);
+  assert.throws(() => run('=1'), /--times/);
+  assert.throws(() => run('A'), /--times/);
+  assert.throws(() => run('A=1;A=2'), /--times.*twice/);
+  assert.throws(() => run('A=1,1'), /--times.*twice/);
+});
+
+test('parseArgs --times: every timed model must be in --models', () => {
+  assert.throws(() => parseArgs(['--models', 'A', '--out', 'o', '--times', 'B=1']), /--times.*B.*--models/);
+});
+
+test('timedName: <Model>@<t>.png with t printed as given', () => {
+  assert.equal(timedName('BoxAnimated', '1.113'), 'BoxAnimated@1.113');
+  assert.equal(timedName('Fox', '0.5'), 'Fox@0.5');
+  assert.equal(timedName('Fox', '2.000'), 'Fox@2.000');
 });

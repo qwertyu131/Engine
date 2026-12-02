@@ -31,6 +31,22 @@ Options: `--width/--height` (default 512), `--mode auto|firefox-headless|firefox
 (plan F3 Task 7: KHR_lights_punctual on, Sample-Viewer's own default; write those references into their own
 directory, `tests/golden/ref/sample-viewer-punctual`, whose `settings.json` records `usePunctual: true`).
 
+Timestamped references (plan F4 Task 6): `--times "<Model>=t1,t2;<Model>=t1"` renders those models at those times
+instead of t = 0 (models without an entry keep the t = 0 render; every timed model must be in `--models`). Each time
+must be a finite decimal number > 0: the timer is set with `AnimationTimer.setFixedTime(t)` and refgen asserts
+`elapsedSec() === t` before and after the capture (1.1.0 returns `fixedTime || wallclock`, so t = 0 cannot be set this
+way; the t = 0 render pauses the timer instead). Output `<Model>@<t>.png` with `t` as written; the `settings.json`
+entry of that name records `time`, `timeText`, `animationIndices` and `timeMechanism: "setFixedTime"`. A timed render
+whose two renders differ (`deterministicRerender` false) is a failure. The animated set:
+
+```powershell
+node tools/refgen/render.mjs --models "$(python scripts/gen_anim_subset.py --refgen-models)" `
+  --times "$(python scripts/gen_anim_subset.py --refgen-times)" --out tests/golden/ref/sample-viewer-anim
+```
+
+The `sample-viewer/` and `sample-viewer-punctual/` references are not touched by it (a t = 0 re-render of
+DamagedHelmet in the same build of refgen is byte-identical to `sample-viewer/DamagedHelmet.png`).
+
 Exit codes: `0` all models written, `1` at least one model failed (nothing written for it),
 `2` setup error (bad arguments, missing model, download/sha256 failure, no launch mode worked;
 the last case also writes `<out>/refgen-failure.json` with every attempt's error output).

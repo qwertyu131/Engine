@@ -326,7 +326,8 @@ ObjectCB ModelRenderer::objectData(uint32_t d, const GpuPrimitive& g) const {
     ob.morphInfo[0] = std::min<uint32_t>(g.targetCount, static_cast<uint32_t>(dn.morphWeights.size()));
     ob.morphInfo[1] = g.vertexCount;
     ob.morphInfo[2] = g.targetCount > 0 ? g.morphStride : 0u; // T1/T2 delta stride (plan F4 Task 4)
-    ob.morphInfo[3] = (g.unlitNoNormal ? kObjectUnlit : 0u) | (g.ignoreNormalMap ? kObjectNoNormalMap : 0u);
+    ob.morphInfo[3] = (g.unlitNoNormal ? kObjectUnlit : 0u) | (g.ignoreNormalMap ? kObjectNoNormalMap : 0u) |
+                      (g.flatNormal ? kObjectFlatNormal : 0u);
     for (uint32_t t = 0; t < 8 && t < dn.morphWeights.size(); ++t) {
         ob.morphWeights[t / 4][t % 4] = dn.morphWeights[t];
     }

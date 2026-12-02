@@ -137,7 +137,8 @@ cbuffer Object : register(b0, space3)
     uint4 morphInfo;       // x = active morph target count, y = vertex count (T1/T2 delta indexing), z = morph delta
                            // stride (T1/T2 float4s per target vertex: 3, or 5 with TEXCOORD / COLOR_0 deltas; F4 Task 4),
                            // w = bit 0: points / lines without NORMAL, unlit; bit 1: points / lines without TANGENT, no
-                           // normal texture (Sample-Renderer NOT_TRIANGLE)
+                           // normal texture (Sample-Renderer NOT_TRIANGLE); bit 2: skinned / morphed triangles without
+                           // NORMAL, face normal from screen derivatives (F4 Task 6)
     float4 morphWeights[2]; // T0: weights of the <= 8 active targets
 };
 
