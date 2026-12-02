@@ -269,6 +269,8 @@ void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& s
     // Transport: Play / Pause, time slider (scrubbing pauses), Loop, current time.
     if (ImGui::Button(state.playing ? "Pause" : "Play")) {
         state.play(!state.playing);
+        std::printf("viewer: %s\n", state.playing ? "play" : "pause"); // plan F5 Task 1
+        std::fflush(stdout);
     }
     ImGui::SameLine();
     cvarCheckbox("r.Animation.Loop");
@@ -289,6 +291,10 @@ void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& s
     if (ImGui::SliderFloat("time", &t, 0.0f, static_cast<float>(std::max(longest, 0.001)), "%.3f s")) {
         state.clock = t;
         state.play(false);
+        // Plan F5 Task 1: the exact clock (the slider shows 3 decimals; %.9g round-trips the float) so a test can
+        // render the same time with --time.
+        std::printf("viewer: scrub t=%.9g\n", state.clock);
+        std::fflush(stdout);
     }
     ImGui::Text("t = %.3f s%s", state.clock, state.playing ? " (playing)" : "");
     // The active set (disabled while layers are on).

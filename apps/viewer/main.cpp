@@ -359,6 +359,24 @@ int run(const std::vector<std::string>& args) {
         return rr.error().exitCode;
     }
     eng::Renderer& renderer = **rr;
+    // Plan F5 Task 1: every cvar change is logged (tests/viewer/run_viewer.py --check timeline reads the Loop checkbox's
+    // "[info] cvar r.Animation.Loop = 0 (Console)").
+    settings.registry().onChanged([](const eng::CVar& c) {
+        const eng::CVarValue& v = c.value();
+        std::string text;
+        if (const bool* b = std::get_if<bool>(&v)) {
+            text = *b ? "1" : "0";
+        } else if (const int32_t* i = std::get_if<int32_t>(&v)) {
+            text = std::to_string(*i);
+        } else if (const float* f = std::get_if<float>(&v)) {
+            text = std::to_string(*f);
+        } else {
+            text = std::get<std::string>(v);
+        }
+        std::printf("[info] cvar %s = %s (%s)\n", std::string(c.name()).c_str(), text.c_str(),
+                    std::string(eng::cvarSourceName(c.source())).c_str());
+        std::fflush(stdout);
+    });
     if (!applyCVars(settings, opts->cvars)) {
         return kExitError;
     }
@@ -527,6 +545,8 @@ int run(const std::vector<std::string>& args) {
                     orbit.reset(renderer.fitCamera(scene, aspectOf(ws)));
                 } else if (e.type == T::Key && e.key == eng::platform::Key::Space && e.down && !uiKeys) {
                     anim.play(!anim.playing);
+                    std::printf("viewer: %s\n", anim.playing ? "play" : "pause"); // plan F5 Task 1 (timeline check)
+                    std::fflush(stdout);
                 }
             }
             renderer.setCamera(orbit.camera());

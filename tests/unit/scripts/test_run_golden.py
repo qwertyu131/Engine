@@ -617,6 +617,133 @@ class HashBaselineTest(unittest.TestCase):
             rg.read_hashes(self.hash_file)
 
 
+class KeysFakeRun(HashFakeRun):
+    """HashFakeRun whose golden also reports "flipMean" per batch case (`flips[name]`, default 0.0)."""
+
+    def __init__(self, flips=None, **kw):
+        super().__init__(**kw)
+        self.flips = flips or {}
+        self.batch_names: list[str] = []
+
+    def __call__(self, cmd, **kw):
+        res = super().__call__(cmd, **kw)
+        if cmd[0] == "golden":
+            results = Path(cmd[cmd.index("--out") + 1], "results.json")
+            data = json.loads(results.read_text(encoding="utf-8"))
+            for c in data["cases"]:
+                c["flipMean"] = self.flips.get(c["name"], 0.0)
+                self.batch_names.append(c["name"])
+            results.write_text(json.dumps(data), encoding="utf-8")
+        return res
+
+
+class F5CaseKeysTest(unittest.TestCase):
+    """Plan F5 Task 1: "sg", "ini" (headless --sg / --ini), "differsFrom" {case, minMeanFlip} and "sameAs"."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="eng-rg-"))
+        self.golden_dir = self.tmp / "golden"
+        (self.golden_dir / "fx").mkdir(parents=True)
+        self._orig = (rg.find_exe, rg.subprocess.run, rg.manifest_path)
+        rg.find_exe = lambda build_dir, subdir, name, config: Path(name)
+        rg.manifest_path = lambda golden_dir, phase: self.golden_dir / "fx" / "cases.json"
+
+    def tearDown(self):
+        rg.find_exe, rg.subprocess.run, rg.manifest_path = self._orig
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def argv(self, **kw) -> list[str]:
+        c = render_case(**kw)
+        rg.load_manifest(write_cases(self.tmp, [c]))
+        return rg.headless_command(Path("headless"), c, Path("o.png"))
+
+    def bad(self, cases: list[dict], msg: str):
+        with self.assertRaisesRegex(rg.DriverError, msg):
+            rg.load_manifest(write_cases(self.tmp, cases))
+
+    def test_sg_entries_become_sg_options_in_order(self):
+        cmd = self.argv(sg=["2", "ShadowQuality=0"])
+        at = [i for i, a in enumerate(cmd) if a == "--sg"]
+        self.assertEqual([cmd[i + 1] for i in at], ["2", "ShadowQuality=0"])
+        self.assertNotIn("--sg", self.argv())
+        for bad in ("2", [], [2], [""], None):
+            self.bad([render_case(sg=bad)], "'sg' must be a non-empty list")
+
+    def test_ini_entries_become_repo_relative_ini_options(self):
+        cmd = self.argv(ini=["tests/assets/f05/ini/shadow_low.ini"])
+        self.assertEqual(Path(cmd[cmd.index("--ini") + 1]), REPO / "tests" / "assets" / "f05" / "ini" / "shadow_low.ini")
+        self.assertNotIn("--ini", self.argv())
+        for bad in ("x.ini", [], [3], [""], None):
+            self.bad([render_case(ini=bad)], "'ini' must be a non-empty list")
+
+    def test_differs_from_schema(self):
+        ok = [render_case("a"), render_case("b", differsFrom={"case": "a", "minMeanFlip": 0.01})]
+        rg.load_manifest(write_cases(self.tmp, ok))
+        for bad in ("a", {"case": "a"}, {"minMeanFlip": 0.1}, {"case": 3, "minMeanFlip": 0.1},
+                    {"case": "a", "minMeanFlip": "0.1"}, {"case": "a", "minMeanFlip": 0},
+                    {"case": "a", "minMeanFlip": True}, {"case": "a", "minMeanFlip": float("nan")}):
+            self.bad([render_case("a"), render_case("b", differsFrom=bad)], "'differsFrom'")
+        self.bad([render_case("a"), render_case("b", differsFrom={"case": "z", "minMeanFlip": 0.1})],
+                 "differsFrom 'z' is not a render case")
+        self.bad([render_case("b", differsFrom={"case": "b", "minMeanFlip": 0.1})], "differsFrom itself")
+
+    def test_same_as_schema(self):
+        rg.load_manifest(write_cases(self.tmp, [render_case("a"), render_case("b", sameAs="a")]))
+        for bad in (3, "", None, ["a"]):
+            self.bad([render_case("a"), render_case("b", sameAs=bad)], "'sameAs'")
+        self.bad([render_case("a"), render_case("b", sameAs="z")], "sameAs 'z' is not a render case")
+        self.bad([render_case("b", sameAs="b")], "sameAs itself")
+
+    def test_keys_are_not_compare_case_keys(self):
+        self.bad([render_case("a"), render_case("b"),
+                  {"name": "c", "test": "a", "compareWith": "b", "thresholdFlip": 0.1, "thresholdReason": "x",
+                   "sameAs": "a"}], "render-case key")
+
+    def run_cases(self, cases, fake):
+        import argparse
+        import contextlib
+        import io
+        (self.golden_dir / "fx" / "cases.json").write_text(json.dumps({"phase": "fx", "cases": cases}),
+                                                           encoding="utf-8")
+        rg.subprocess.run = fake
+        out = self.tmp / "out"
+        so = io.StringIO()
+        with contextlib.redirect_stdout(so), contextlib.redirect_stderr(so):
+            rc = rg.run(argparse.Namespace(build_dir=str(self.tmp), phase="fx", config="Debug", out_dir=str(out)))
+        res = json.loads((out / "results.json").read_text(encoding="utf-8"))
+        return rc, {c["name"]: c for c in res["cases"]}, so.getvalue()
+
+    def test_same_as_equal_renders_pass_different_fail(self):
+        cases = [render_case("a"), render_case("b", sameAs="a"), render_case("c", sameAs="a")]
+        rc, st, log = self.run_cases(cases, KeysFakeRun(pixels={"c": bytes([9]) * 64}))
+        self.assertEqual(rc, 1, log)
+        self.assertEqual(st["b"]["status"], "PASS")
+        self.assertEqual((st["c"]["status"], st["c"]["reason"]), ("FAIL", "differs-from"))
+        self.assertIn("differs from a", st["c"]["detail"])
+
+    def test_differs_from_needs_the_min_mean_flip(self):
+        cases = [render_case("a"), render_case("b", differsFrom={"case": "a", "minMeanFlip": 0.01}),
+                 render_case("c", differsFrom={"case": "a", "minMeanFlip": 0.01})]
+        fake = KeysFakeRun(flips={"b.differsFrom": 0.05, "c.differsFrom": 0.004})
+        rc, st, log = self.run_cases(cases, fake)
+        self.assertEqual(rc, 1, log)
+        self.assertEqual(st["b"]["status"], "PASS")
+        self.assertAlmostEqual(st["b"]["differsFromFlip"], 0.05)
+        self.assertEqual((st["c"]["status"], st["c"]["reason"]), ("FAIL", "renders-equal"))
+        self.assertIn("renders equal to a", st["c"]["detail"])
+        # the helper comparisons went through golden but are not result cases
+        self.assertIn("b.differsFrom", fake.batch_names)
+        self.assertNotIn("b.differsFrom", st)
+
+    def test_differs_from_fail_is_never_xfail(self):
+        cases = [render_case(f"c{i}", set="s") for i in range(10)]
+        cases[1]["differsFrom"] = {"case": "c0", "minMeanFlip": 0.5}
+        cases[1]["expectedFail"] = "known"
+        rc, st, _ = self.run_cases(cases, KeysFakeRun(flips={"c1.differsFrom": 0.1}))
+        self.assertEqual(rc, 1)
+        self.assertEqual(st["c1"]["status"], "FAIL")
+
+
 class AnimationCaseKeysTest(unittest.TestCase):
     """plan F4 Task 1: "time", "animations", "d3d11FeatureLevel", "set" (validated; passed to headless)."""
 

@@ -34,6 +34,13 @@ Render case (rendered by headless, compared against a reference PNG):
     "thresholdReason": str,            # required when thresholdFlip is given (plan F2 Task 5)
     "out": str,                        # optional: headless --out, repo-relative (Review Focus 5:
                                        #   non-ASCII / spaced paths); default <out-dir>/render/<name>.png
+    "sg": [str, ...],                  # optional (plan F5 Task 1): headless --sg <v> per entry ("2", "ShadowQuality=0")
+    "ini": [str, ...],                 # optional (plan F5 Task 1): headless --ini <repo-relative path> per entry
+    "differsFrom": {"case": str, "minMeanFlip": number > 0},   # optional (plan F5 Task 1): after both renders, mean
+                                       #   FLIP(this, that case) >= minMeanFlip, else FAIL "renders equal to <case>"
+                                       #   (computed by golden as a helper comparison "<name>.differsFrom")
+    "sameAs": str,                     # optional (plan F5 Task 1): this render's sha256 equals that render case's,
+                                       #   else FAIL "differs from <case>"
     "probes": [ ... ]                  # optional absolute pixel checks on the render, each
                                        #   {"x", "y", "rgba": [r,g,b,a], "tol": int}  |max channel diff| <= tol
                                        #   {"x", "y", "darkerThan": {"x", "y"}, "margin": int}
@@ -226,6 +233,9 @@ def load_manifest(path: Path) -> dict:
             if "set" not in c:
                 raise DriverError(f"case '{name}': 'expectedFail' needs a 'set' (the 10 % cap is per case set)")
         if "compareWith" in c:
+            for key in ("sg", "ini", "differsFrom", "sameAs"):
+                if key in c:
+                    raise DriverError(f"case '{name}': '{key}' is a render-case key (not for a compare case)")
             for key in ("test", "compareWith"):
                 if not isinstance(c.get(key), str):
                     raise DriverError(f"case '{name}': '{key}' must be a case name")
@@ -282,11 +292,35 @@ def load_manifest(path: Path) -> dict:
                 _check_probe(name, i, p, c["width"], c["height"])
         if thr is not None and "thresholdReason" not in c:
             raise DriverError(f"case '{name}': 'thresholdFlip' needs a 'thresholdReason' (plan F2 Task 5)")
+        for key in ("sg", "ini"):  # plan F5 Task 1
+            if key in c:
+                v = c[key]
+                if not isinstance(v, list) or not v or not all(isinstance(x, str) and x for x in v):
+                    raise DriverError(f"case '{name}': '{key}' must be a non-empty list of strings")
+        if "differsFrom" in c:
+            d = c["differsFrom"]
+            mmf = d.get("minMeanFlip") if isinstance(d, dict) else None
+            if not isinstance(d, dict) or not isinstance(d.get("case"), str) or \
+                    not isinstance(mmf, (int, float)) or isinstance(mmf, bool) or not math.isfinite(mmf) or mmf <= 0:
+                raise DriverError(f"case '{name}': 'differsFrom' must be {{\"case\": <render case>, "
+                                  f"\"minMeanFlip\": <number > 0>}}")
+        if "sameAs" in c and (not isinstance(c["sameAs"], str) or not c["sameAs"]):
+            raise DriverError(f"case '{name}': 'sameAs' must be a render case name")
         renders.add(name)
     for c in compares:
         for key in ("test", "compareWith"):
             if c[key] not in renders:
                 raise DriverError(f"case '{c['name']}': {key} '{c[key]}' is not a render case")
+    for c in data["cases"]:
+        for key, other in (("differsFrom", (c.get("differsFrom") or {}).get("case")), ("sameAs", c.get("sameAs"))):
+            if other is None:
+                continue
+            if other == c["name"]:
+                raise DriverError(f"case '{c['name']}': {key} itself")
+            if other not in renders:
+                raise DriverError(f"case '{c['name']}': {key} '{other}' is not a render case")
+            if key == "differsFrom" and f"{c['name']}{DIFFERS_SUFFIX}".lower() in seen:
+                raise DriverError(f"case '{c['name']}': the name '{c['name']}.differsFrom' is taken (differsFrom helper)")
     return data
 
 
@@ -358,6 +392,7 @@ def clean_outputs(out_dir: Path, cases: list[dict]) -> None:
         (out_dir / name).unlink(missing_ok=True)
     for c in cases:
         (out_dir / f"{c['name']}.diff.png").unlink(missing_ok=True)
+        (out_dir / f"{c['name']}{DIFFERS_SUFFIX}.diff.png").unlink(missing_ok=True)
         if "out" in c:
             case_output(c, out_dir).unlink(missing_ok=True)
 
@@ -593,7 +628,52 @@ def headless_command(headless: Path, case: dict, png: Path) -> list[str]:
         cmd += ["--gltf-camera", str(case["gltfCamera"])]
     for spec in case.get("layers") or []:
         cmd += ["--layer", spec]
+    for ini in case.get("ini") or []:  # plan F5 Task 1
+        cmd += ["--ini", str(REPO / ini) if not Path(ini).is_absolute() else ini]
+    for sg in case.get("sg") or []:
+        cmd += ["--sg", sg]
     return cmd
+
+
+DIFFERS_SUFFIX = ".differsFrom"
+
+
+def apply_relations(results: dict, cases: list[dict], current: dict[str, str | None]) -> None:
+    """Plan F5 Task 1: removes the "<name>.differsFrom" helper comparisons from results.json and applies "differsFrom"
+    (FAIL "renders-equal" when the helper's mean FLIP < minMeanFlip) and "sameAs" (FAIL "differs-from" when the two
+    sha256 differ). A case whose headless failed is left to apply_headless_status."""
+    helpers = {}
+    kept = []
+    for case in results.get("cases", []):
+        n = case.get("name", "")
+        if n.endswith(DIFFERS_SUFFIX) and n[:-len(DIFFERS_SUFFIX)] in {c["name"] for c in cases if "differsFrom" in c}:
+            helpers[n[:-len(DIFFERS_SUFFIX)]] = case
+        else:
+            kept.append(case)
+    results["cases"] = kept
+
+    def fail(case: dict, reason: str, msg: str) -> None:
+        case["status"] = "FAIL"
+        case["reason"] = reason
+        case["detail"] = (case.get("detail") + "; " if case.get("detail") else "") + msg
+        print(f"run_golden: case '{case['name']}': {msg}", file=sys.stderr)
+
+    by_name = {c["name"]: c for c in cases}
+    for case in kept:
+        c = by_name.get(case.get("name"))
+        if c is None:
+            continue
+        if "differsFrom" in c:
+            other, need = c["differsFrom"]["case"], c["differsFrom"]["minMeanFlip"]
+            flip = (helpers.get(c["name"]) or {}).get("flipMean")
+            case["differsFromFlip"] = flip
+            if current.get(c["name"]) is not None and current.get(other) is not None and \
+                    (not isinstance(flip, (int, float)) or flip < need):
+                fail(case, "renders-equal", f"renders equal to {other} (mean FLIP {flip} < {need})")
+        if "sameAs" in c:
+            a, b = current.get(c["name"]), current.get(c["sameAs"])
+            if a is not None and b is not None and a != b:
+                fail(case, "differs-from", f"differs from {c['sameAs']} (sha256 {a} != {b})")
 
 
 def render_case(headless: Path, case: dict, png: Path) -> tuple[float | None, str | None]:
@@ -687,6 +767,10 @@ def run(args: argparse.Namespace) -> int:
         if case.get("thresholdReason"):
             extra.setdefault(case["name"], {})["thresholdReason"] = case["thresholdReason"]
         batch_cases.append(bc)
+        if "differsFrom" in case:  # plan F5 Task 1: the mean FLIP of the pair, read back by apply_relations
+            other = renders[case["differsFrom"]["case"]]
+            batch_cases.append({"name": case["name"] + DIFFERS_SUFFIX, "test": str(case_output(case, out_dir)),
+                                "ref": str(case_output(other, out_dir)), "frameTimeMs": None, "thresholdFlip": 1.0})
 
     batch_manifest = out_dir / "batch_manifest.json"
     batch_manifest.write_text(json.dumps({"phase": manifest["phase"], "cases": batch_cases}, indent=2,
@@ -707,10 +791,11 @@ def run(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as e:
         print(f"run_golden: cannot read {results}: {e}", file=sys.stderr)
         return EXIT_ERROR
-    merge_case_info(res, extra)
-    apply_headless_status(res, cases, headless_failed)
     current = {name: (None if headless_failed.get(name) else file_sha256(case_output(c, out_dir)))
                for name, c in renders.items()}
+    apply_relations(res, cases, current)
+    merge_case_info(res, extra)
+    apply_headless_status(res, cases, headless_failed)
     if baseline is not None:
         n = apply_hash_baseline(res, baseline, current)
         missing = sorted(set(baseline) - set(renders))

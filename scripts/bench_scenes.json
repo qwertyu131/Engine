@@ -1,0 +1,56 @@
+{
+  "comment": "K-E bench scenes (plan F5 Task 1; the F4 set of worklist f04.t08, build/f4_t8/bench.py). Paths are repo-relative; args follow --scene. Sponza uses the f03.t08 light set: one sun and 8 point lights.",
+  "scenes": [
+    {
+      "name": "DamagedHelmet",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb",
+      "args": ["--cvar", "r.ReferenceMode=1"],
+      "backends": ["vulkan", "d3d11"]
+    },
+    {
+      "name": "Sponza",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/Sponza/glTF/Sponza.gltf",
+      "args": [
+        "--light", "type=directional:dir=0.2,-1,0.25:intensity=3:name=sun",
+        "--light", "type=point:pos=-10,2,-2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=-10,2,2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=-3.5,2,-2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=-3.5,2,2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=3.5,2,-2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=3.5,2,2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=10,2,-2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=10,2,2.5:color=1,0.8,0.6:intensity=20"
+      ],
+      "backends": ["vulkan", "d3d11"]
+    },
+    {
+      "name": "Sponza-noshadow",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/Sponza/glTF/Sponza.gltf",
+      "args": [
+        "--light", "type=directional:dir=0.2,-1,0.25:intensity=3:name=sun",
+        "--light", "type=point:pos=-10,2,-2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=-10,2,2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=-3.5,2,-2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=-3.5,2,2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=3.5,2,-2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=3.5,2,2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=10,2,-2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=10,2,2.5:color=1,0.8,0.6:intensity=20",
+        "--cvar", "r.Shadow.Enable=0"
+      ],
+      "backends": ["vulkan", "d3d11"]
+    },
+    {
+      "name": "pbr-spheres",
+      "scene": "builtin:pbr-spheres",
+      "args": [],
+      "backends": ["vulkan", "d3d11"]
+    },
+    {
+      "name": "fox-x10",
+      "scene": "tests/assets/f04/fox-x10.gltf",
+      "args": [],
+      "backends": ["vulkan", "d3d11"]
+    }
+  ]
+}

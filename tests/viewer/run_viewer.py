@@ -36,7 +36,15 @@ Checks:
             moving inner box is there at t = 0.5; at 2.0 it is above the fit camera's view: background); `--play
             --frames 60` from t = 0 equals `--time 1.0 --frames 1` there (+-2), and (the box visible at the probe)
             `--play --frames 30` equals `--time 0.5 --frames 1` (+-2) and is not the background; every run exits 0 with
-            "validation messages: 0".
+            "validation messages: 0". Plan F5 Task 1 (f04 carry-over): the clock is checked where one frame matters, at
+            the box-edge probe EDGE_PROBE: `--play --frames 6` equals `--time 0.1 --frames 1` (+-2) and the control
+            `--play --frames 5` differs from it there by > 10 (sum of RGB).
+    timeline  plan F5 Task 1: the viewer timeline driven by posted Win32 input, BoxAnimated with the panels on (800x600,
+            blue background, `--time 0` paused): a posted Space key toggles play (log "viewer: play"); a drag on the
+            Animation panel's time slider scrubs and pauses (log "viewer: scrub t=<s>"); a click on the Loop checkbox
+            logs "[info] cvar r.Animation.Loop = 0 (Console)" (the viewer's cvar listener). The final screenshot equals
+            (+-2 at BOX_PROBE, not the background there) a run with `--time <s>` at the logged scrub time. Widget
+            positions: the fixed panel layout at 100 % display scaling (TIMELINE_*).
     dragdrop_anim  plan F4 Task 7: CesiumMan.gltf dropped over a playing BoxAnimated (`--play`, panels on): exit 0,
             "viewer: dropped", "validation messages: 0".
     layers  plan F4 Task 7: tests/assets/f04/layered_rig.gltf (600x600, r.Viewer.ShowUI=0, `--time 0` paused) with
@@ -214,6 +222,25 @@ def post_drag(x0: int, y0: int, x1: int, y1: int, fit: bool, right: bool = False
     return True
 
 
+def post_key(vk: int) -> bool:
+    """Posts WM_KEYDOWN / WM_KEYUP of virtual key `vk` to the viewer window. Windows only."""
+    import ctypes
+    import time
+    user32 = ctypes.windll.user32
+    user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    hwnd = find_viewer_window()
+    if not hwnd:
+        print("key: viewer window not found")
+        return False
+    WM_KEYDOWN, WM_KEYUP = 0x0100, 0x0101
+    user32.PostMessageW(hwnd, WM_KEYDOWN, vk, 0)
+    time.sleep(0.05)
+    user32.PostMessageW(hwnd, WM_KEYUP, vk, 0)
+    time.sleep(0.2)
+    print(f"key: posted vk 0x{vk:02x}", flush=True)
+    return True
+
+
 def run(cmd: list[str], during=None) -> tuple[int | None, str]:
     """Runs the viewer; `during` is called once the viewer logged its first presented frame."""
     import threading
@@ -255,6 +282,17 @@ def pixel(png: Path, x: int, y: int) -> tuple[int, int, int, int]:
 
 
 BOX_PROBE = (400, 40)  # BoxAnimated inner box at t = 0.5 (fit camera, 800x600); background at t = 0, 1.0, 2.0
+# Plan F5 Task 1: the inner box's top edge moves from y = 25 (t = 5/60) to y = 11 (t = 6/60 = 0.1) at x = 400 (fit
+# camera, 800x600, blue background, panels off). Measured 2026-12-03 with the F4 viewer on vulkan and d3d11 alike:
+# --time 0.1 (173, 129, 184) = --play --frames 6; --time 0.0833 (0, 0, 255) = --play --frames 5 (the background).
+EDGE_PROBE = (400, 18)
+# Plan F5 Task 1, viewer timeline: Animation panel widgets at 800x600 (panel at (460, 490), 100 % scaling), measured
+# on a screenshot of the F4 viewer: Play button (467..503, 517..536), Loop checkbox (512..531, 517..536), time slider
+# (468..681, 540..558; BoxAnimated duration 3.708 s: x 502 is about t = 0.5).
+TIMELINE_LOOP = (521, 527)
+TIMELINE_SLIDER_FROM = (560, 549)
+TIMELINE_SLIDER_TO = (502, 549)
+VK_SPACE = 0x20
 
 
 def sample_model(name: str) -> Path:
@@ -306,7 +344,25 @@ def check_animation(check: str, base: list[str], work: Path) -> int:
         if shots["play30"][2] >= 250 and shots["play30"][0] <= 5:
             print("FAIL: --play --frames 30 shows the background at the box probe (the box should be there at 0.5)")
             return 1
+        # Plan F5 Task 1: one frame of the --play clock is visible at the box-edge probe.
+        edge = {}
+        for name, args in (("play6", ["--play", "--frames", "6"]), ("t0.1", ["--time", "0.1", "--frames", "1"]),
+                           ("play5", ["--play", "--frames", "5"])):
+            rc, shot = shot_run(f"edge_{name}", [box, "--size", "800x600"] + noui + blue + args)
+            if rc:
+                return rc
+            edge[name] = pixel(shot, *EDGE_PROBE)
+            print(f"anim {name}: edge probe {EDGE_PROBE} = {edge[name]}")
+        if any(abs(edge["play6"][c] - edge["t0.1"][c]) > 2 for c in range(3)):
+            print("FAIL: --play --frames 6 differs from --time 0.1 at the edge probe (> 2)")
+            return 1
+        if diff(edge["play5"], edge["t0.1"]) <= 10:
+            print("FAIL: the control --play --frames 5 equals --time 0.1 at the edge probe (the probe cannot see one "
+                  "frame)")
+            return 1
         return 0
+    if check == "timeline":
+        return check_timeline(base, work, shot_run, blue)
     if check == "dragdrop_anim":
         rc, _ = shot_run("dragdrop_anim", [str(sample_model("BoxAnimated")), "--play", "--frames", "300", "--size",
                                            "800x600"], during=lambda: post_drop(sample_model("CesiumMan")))
@@ -338,6 +394,60 @@ def check_animation(check: str, base: list[str], work: Path) -> int:
     return 0
 
 
+def check_timeline(base: list[str], work: Path, shot_run, blue: list[str]) -> int:
+    """Plan F5 Task 1: Space toggles play, a slider drag scrubs and pauses, the Loop checkbox sets r.Animation.Loop."""
+    import re
+    import time
+    box = str(sample_model("BoxAnimated"))
+
+    def drive() -> bool:
+        if not post_key(VK_SPACE):
+            return False
+        time.sleep(0.5)
+        if not post_drag(*TIMELINE_SLIDER_FROM, *TIMELINE_SLIDER_TO, False):
+            return False
+        time.sleep(0.5)
+        return post_click(*TIMELINE_LOOP)
+
+    shot = work / "timeline.png"
+    shot.unlink(missing_ok=True)
+    # vsync on: 900 frames take ~15 s, the input lands in the middle of the run
+    rc, out = run(base + [box, "--size", "800x600"] + blue + ["--time", "0", "--frames", "900", "--screenshot",
+                                                                 str(shot)], during=drive)
+    if backend_absent(rc, out):
+        print("SKIP: backend not available on this machine (viewer exit 3)")
+        return SKIP
+    if rc != 0 or "validation messages: 0" not in out:
+        print(f"FAIL: timeline run: exit {rc} (or validation messages)")
+        return 1
+    for needle in ("viewer: play", "[info] cvar r.Animation.Loop = 0 (Console)"):
+        if needle not in out:
+            print(f"FAIL: '{needle}' not in the viewer log")
+            return 1
+    scrubs = re.findall(r"viewer: scrub t=([0-9.eE+-]+)", out)
+    if not scrubs:
+        print("FAIL: 'viewer: scrub t=<s>' not in the viewer log")
+        return 1
+    if out.index("viewer: play") > out.index("viewer: scrub t="):
+        print("FAIL: the scrub was logged before play")
+        return 1
+    t = scrubs[-1]
+    print(f"timeline: scrubbed to t = {t}")
+    got = pixel(shot, *BOX_PROBE)
+    rc, still = shot_run("timeline_still", [box, "--size", "800x600"] + blue + ["--time", t, "--frames", "30"])
+    if rc:
+        return rc
+    want = pixel(still, *BOX_PROBE)
+    print(f"timeline: box probe {BOX_PROBE} after the scrub {got}, --time {t} {want}")
+    if any(abs(got[c] - want[c]) > 2 for c in range(3)):
+        print(f"FAIL: the scrubbed frame differs from --time {t} at the box probe (> 2): the scrub did not pause there")
+        return 1
+    if got[2] >= 250 and got[0] <= 5:
+        print("FAIL: the box probe shows the background (pick a slider position where the box is at the probe)")
+        return 1
+    return 0
+
+
 def layered_rig_probes(mk, rig: Path, size: int) -> dict[str, tuple[int, int]]:
     """Fit-camera pixels of the middle of arm_L / leg_L (0.4 down their box) in walk's pose at t = 0.25: walk turns
     arm_L by -20 deg and leg_L by +30 deg about X (scripts/make_f04_assets.py layered_rig)."""
@@ -363,7 +473,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--viewer", required=True)
     ap.add_argument("--backend", required=True)
     ap.add_argument("--check", required=True, choices=["frames", "resize", "ui", "click", "glb", "dragdrop", "orbit",
-                                                       "anim", "dragdrop_anim", "layers"])
+                                                       "anim", "dragdrop_anim", "layers", "timeline"])
     ap.add_argument("--work", required=True)
     a = ap.parse_args(argv)
     work = Path(a.work)
@@ -391,7 +501,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
 
-    if a.check in ("anim", "dragdrop_anim", "layers"):
+    if a.check in ("anim", "dragdrop_anim", "layers", "timeline"):
         return check_animation(a.check, base, work)
 
     if a.check == "orbit":

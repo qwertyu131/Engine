@@ -1,4 +1,5 @@
-# apps/viewer ctest entries (plan F2 Task 6): viewer.{frames,resize,ui,click}.{vulkan,d3d11} (plan F4 Task 7:
+# apps/viewer ctest entries (plan F2 Task 6): viewer.{frames,resize,ui,click}.{vulkan,d3d11} (plan F5 Task 1:
+# viewer.timeline.{vulkan,d3d11}; plan F4 Task 7:
 # viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers), driven by
 # tests/viewer/run_viewer.py (pixel checks on the screenshots; a run that does not exit within 60 s is
 # reported as a hang, never killed). The viewer opens a real window on the desktop.
@@ -60,4 +61,12 @@ foreach(b IN LISTS eng_viewer_backends)
                      --viewer "${eng_viewer_exe}" --backend ${b} --check anim
                      --work "${CMAKE_CURRENT_BINARY_DIR}/anim_${b}")
     set_tests_properties(viewer.anim.${b} PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+endforeach()
+# Plan F5 Task 1: the timeline (Space play / pause, time-slider scrub, Loop checkbox) driven by posted Win32 input.
+foreach(b IN LISTS eng_viewer_backends)
+    add_test(NAME viewer.timeline.${b}
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend ${b} --check timeline
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/timeline_${b}")
+    set_tests_properties(viewer.timeline.${b} PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
 endforeach()
