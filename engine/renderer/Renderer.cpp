@@ -502,15 +502,16 @@ std::vector<AnimationInfo> Renderer::animations(SceneHandle handle) const {
         return out;
     }
     const asset::ModelData& model = *impl_->assets.at(it->second.asset).model;
-    for (const asset::Animation& a : model.animations) {
+    const scene::ChannelTargets& targets = it->second.model->channelTargets();
+    for (size_t ai = 0; ai < model.animations.size(); ++ai) {
+        const asset::Animation& a = model.animations[ai];
         AnimationInfo i;
         i.name = a.name;
         i.duration = scene::animationDuration(a);
         i.channels = static_cast<uint32_t>(a.channels.size());
-        for (const asset::AnimationChannel& c : a.channels) {
+        for (const scene::PointerTarget& t : targets[ai]) {
             // scene::applyAnimations skips the channels channelTarget does not resolve (plan F4 Task 5): no target node,
-            // KHR_animation_pointer Off (rendered from F6) and Unsupported pointers.
-            const scene::PointerTarget t = scene::channelTarget(model, a, c);
+            // KHR_animation_pointer Off (rendered from F6) and Unsupported pointers (resolved once per asset).
             if (t.kind == scene::PointerTarget::Kind::Off || t.kind == scene::PointerTarget::Kind::Unsupported) {
                 ++i.ignoredChannels;
             }

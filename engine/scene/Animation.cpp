@@ -497,9 +497,66 @@ Pose restPose(const asset::ModelData& model) {
     return p;
 }
 
+namespace {
+
+// One resolved (non-Off, non-Unsupported) channel at the wrapped time `t`.
+void applyChannel(const asset::Animation& anim, const asset::AnimationChannel& c, const PointerTarget& tg, double t,
+                  Pose& pose) {
+    float v[4];
+    const asset::AnimationSampler& smp = anim.samplers[c.sampler];
+    const auto idx = static_cast<size_t>(tg.index);
+    if (tg.kind == Kind::NodeWeights || tg.kind == Kind::MeshWeights) {
+        // gltfAnimation.advance: the stride is the rest value's length.
+        std::vector<float>& w = tg.kind == Kind::NodeWeights ? pose.nodes[idx].weights : pose.meshWeights[idx];
+        if (!w.empty()) {
+            sampleChannel(smp, false, static_cast<uint32_t>(w.size()), t, w);
+        }
+        return;
+    }
+    // gltfInterpolator.interpolate: slerp / normalize only when target.path is "rotation", not for a pointer.
+    sampleChannel(smp, c.path == Path::Rotation, tg.components, t, v);
+    switch (tg.kind) {
+    case Kind::NodeTranslation: pose.nodes[idx].translation = {v[0], v[1], v[2]}; break;
+    case Kind::NodeRotation: pose.nodes[idx].rotation = {v[0], v[1], v[2], v[3]}; break;
+    case Kind::NodeScale: pose.nodes[idx].scale = {v[0], v[1], v[2]}; break;
+    case Kind::MaterialBaseColorFactor: pose.materials[idx].baseColorFactor = {v[0], v[1], v[2], v[3]}; break;
+    case Kind::MaterialMetallicFactor: pose.materials[idx].metallicFactor = v[0]; break;
+    case Kind::MaterialRoughnessFactor: pose.materials[idx].roughnessFactor = v[0]; break;
+    case Kind::MaterialEmissiveFactor: pose.materials[idx].emissiveFactor = {v[0], v[1], v[2]}; break;
+    case Kind::MaterialAlphaCutoff: pose.materials[idx].alphaCutoff = v[0]; break;
+    case Kind::MaterialNormalScale: pose.materials[idx].normalScale = v[0]; break;
+    case Kind::MaterialOcclusionStrength: pose.materials[idx].occlusionStrength = v[0]; break;
+    case Kind::LightColor: pose.lights[idx].color = {v[0], v[1], v[2]}; break;
+    case Kind::LightIntensity: pose.lights[idx].intensity = v[0]; break;
+    case Kind::LightRange: pose.lights[idx].range = v[0]; break;
+    case Kind::LightSpotInner: pose.lights[idx].innerConeAngle = v[0]; break;
+    case Kind::LightSpotOuter: pose.lights[idx].outerConeAngle = v[0]; break;
+    case Kind::CameraYfov: pose.cameras[idx].yfov = v[0]; break;
+    case Kind::CameraAspectRatio: pose.cameras[idx].aspectRatio = v[0]; break;
+    case Kind::CameraXmag: pose.cameras[idx].xmag = v[0]; break;
+    case Kind::CameraYmag: pose.cameras[idx].ymag = v[0]; break;
+    case Kind::CameraZnear: pose.cameras[idx].znear = v[0]; break;
+    case Kind::CameraZfar: pose.cameras[idx].zfar = v[0]; break;
+    default: break;
+    }
+}
+
+} // namespace
+
+ChannelTargets channelTargets(const asset::ModelData& model) {
+    ChannelTargets out(model.animations.size());
+    for (size_t a = 0; a < model.animations.size(); ++a) {
+        const asset::Animation& anim = model.animations[a];
+        out[a].reserve(anim.channels.size());
+        for (const asset::AnimationChannel& c : anim.channels) {
+            out[a].push_back(channelTarget(model, anim, c));
+        }
+    }
+    return out;
+}
+
 void applyAnimations(const asset::ModelData& model, std::span<const uint32_t> active, double time, bool loop,
                      Pose& pose) {
-    float v[4];
     for (const uint32_t a : active) {
         if (a >= model.animations.size()) {
             continue;
@@ -508,44 +565,25 @@ void applyAnimations(const asset::ModelData& model, std::span<const uint32_t> ac
         const double t = wrapTime(time, animationDuration(anim), loop);
         for (const asset::AnimationChannel& c : anim.channels) {
             const PointerTarget tg = channelTarget(model, anim, c);
-            if (tg.kind == Kind::Off || tg.kind == Kind::Unsupported) {
-                continue;
+            if (tg.kind != Kind::Off && tg.kind != Kind::Unsupported) {
+                applyChannel(anim, c, tg, t, pose);
             }
-            const asset::AnimationSampler& smp = anim.samplers[c.sampler];
-            const auto idx = static_cast<size_t>(tg.index);
-            if (tg.kind == Kind::NodeWeights || tg.kind == Kind::MeshWeights) {
-                // gltfAnimation.advance: the stride is the rest value's length.
-                std::vector<float>& w = tg.kind == Kind::NodeWeights ? pose.nodes[idx].weights : pose.meshWeights[idx];
-                if (!w.empty()) {
-                    sampleChannel(smp, false, static_cast<uint32_t>(w.size()), t, w);
-                }
-                continue;
-            }
-            // gltfInterpolator.interpolate: slerp / normalize only when target.path is "rotation", not for a pointer.
-            sampleChannel(smp, c.path == Path::Rotation, tg.components, t, v);
-            switch (tg.kind) {
-            case Kind::NodeTranslation: pose.nodes[idx].translation = {v[0], v[1], v[2]}; break;
-            case Kind::NodeRotation: pose.nodes[idx].rotation = {v[0], v[1], v[2], v[3]}; break;
-            case Kind::NodeScale: pose.nodes[idx].scale = {v[0], v[1], v[2]}; break;
-            case Kind::MaterialBaseColorFactor: pose.materials[idx].baseColorFactor = {v[0], v[1], v[2], v[3]}; break;
-            case Kind::MaterialMetallicFactor: pose.materials[idx].metallicFactor = v[0]; break;
-            case Kind::MaterialRoughnessFactor: pose.materials[idx].roughnessFactor = v[0]; break;
-            case Kind::MaterialEmissiveFactor: pose.materials[idx].emissiveFactor = {v[0], v[1], v[2]}; break;
-            case Kind::MaterialAlphaCutoff: pose.materials[idx].alphaCutoff = v[0]; break;
-            case Kind::MaterialNormalScale: pose.materials[idx].normalScale = v[0]; break;
-            case Kind::MaterialOcclusionStrength: pose.materials[idx].occlusionStrength = v[0]; break;
-            case Kind::LightColor: pose.lights[idx].color = {v[0], v[1], v[2]}; break;
-            case Kind::LightIntensity: pose.lights[idx].intensity = v[0]; break;
-            case Kind::LightRange: pose.lights[idx].range = v[0]; break;
-            case Kind::LightSpotInner: pose.lights[idx].innerConeAngle = v[0]; break;
-            case Kind::LightSpotOuter: pose.lights[idx].outerConeAngle = v[0]; break;
-            case Kind::CameraYfov: pose.cameras[idx].yfov = v[0]; break;
-            case Kind::CameraAspectRatio: pose.cameras[idx].aspectRatio = v[0]; break;
-            case Kind::CameraXmag: pose.cameras[idx].xmag = v[0]; break;
-            case Kind::CameraYmag: pose.cameras[idx].ymag = v[0]; break;
-            case Kind::CameraZnear: pose.cameras[idx].znear = v[0]; break;
-            case Kind::CameraZfar: pose.cameras[idx].zfar = v[0]; break;
-            default: break;
+        }
+    }
+}
+
+void applyAnimations(const asset::ModelData& model, const ChannelTargets& targets, std::span<const uint32_t> active,
+                     double time, bool loop, Pose& pose) {
+    for (const uint32_t a : active) {
+        if (a >= model.animations.size() || a >= targets.size()) {
+            continue;
+        }
+        const asset::Animation& anim = model.animations[a];
+        const double t = wrapTime(time, animationDuration(anim), loop);
+        for (size_t i = 0; i < anim.channels.size() && i < targets[a].size(); ++i) {
+            const PointerTarget& tg = targets[a][i];
+            if (tg.kind != Kind::Off && tg.kind != Kind::Unsupported) {
+                applyChannel(anim, anim.channels[i], tg, t, pose);
             }
         }
     }

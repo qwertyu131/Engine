@@ -112,7 +112,9 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     // Plan F4 Task 4: the deformation path of every draw (T0 uniform / vertex-attribute limits, the CPU fallback beyond
     // them, r.Deform.ForceCpu) and the scene's skinning / morph feature status.
     planDeformation(diags);
-    // Plan F4 Task 5: KHR_animation_pointer channels (warnings for the ones nothing animates, Off features).
+    // Plan F4 Task 5: every channel's target, resolved once (the per-frame pose reuses it: no pointer parsing per
+    // frame); then the KHR_animation_pointer report (warnings for the ones nothing animates, Off features).
+    targets_ = scene::channelTargets(model_);
     reportPointers(diags);
     if (auto r = background_.init(dev_, shaderDir_, colorFormat_, Format::D32_FLOAT, tier_ == "T0"); !r) {
         return r;
@@ -122,7 +124,7 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     // The pose instantiate drew (the default set at t = 0): materials and lights take their animated values from it.
     active_ = scene::defaultAnimationSet(model_);
     pose_ = scene::restPose(model_);
-    scene::applyAnimations(model_, active_, 0.0, true, pose_);
+    scene::applyAnimations(model_, targets_, active_, 0.0, true, pose_);
     lights_ = sceneLights(model_, scene_, &pose_.lights);
     tierMaxLights_ = tier_ == "T0" ? kMaxLightsT0 : kMaxLightsT12;
     refreshBounds();
@@ -379,12 +381,14 @@ void ModelRenderer::reportPointers(std::vector<asset::Diagnostic>& diags) {
     // property). Off: one info line and one SceneInfo::features entry per extension. Animated targets: one On entry.
     using Kind = scene::PointerTarget::Kind;
     std::vector<std::string> warned, offExtensions, kinds;
-    for (const asset::Animation& a : model_.animations) {
-        for (const asset::AnimationChannel& c : a.channels) {
+    for (size_t ai = 0; ai < model_.animations.size(); ++ai) {
+        const asset::Animation& a = model_.animations[ai];
+        for (size_t ci = 0; ci < a.channels.size(); ++ci) {
+            const asset::AnimationChannel& c = a.channels[ci];
             if (c.path != asset::AnimationChannel::Path::Pointer) {
                 continue;
             }
-            const scene::PointerTarget t = scene::channelTarget(model_, a, c);
+            const scene::PointerTarget& t = targets_[ai][ci];
             if (t.kind == Kind::Unsupported) {
                 if (std::find(warned.begin(), warned.end(), c.pointer) == warned.end()) {
                     warned.push_back(c.pointer);
@@ -440,9 +444,8 @@ Result<void> ModelRenderer::makeDrawResources() {
     using Kind = scene::PointerTarget::Kind;
     std::vector<char> nodeAnimated(model_.nodes.size(), 0), meshWeightsAnimated(model_.meshes.size(), 0);
     std::vector<char> materialAnimated(model_.materials.size(), 0);
-    for (const asset::Animation& a : model_.animations) {
-        for (const asset::AnimationChannel& c : a.channels) {
-            const scene::PointerTarget t = scene::channelTarget(model_, a, c);
+    for (const std::vector<scene::PointerTarget>& channels : targets_) {
+        for (const scene::PointerTarget& t : channels) {
             const auto i = static_cast<size_t>(t.index);
             switch (t.kind) {
             case Kind::NodeTranslation:
@@ -725,7 +728,7 @@ Result<void> ModelRenderer::update(double time, bool loop) {
 
 scene::Pose ModelRenderer::poseAt(double time, bool loop) const {
     scene::Pose pose = scene::restPose(model_);
-    scene::applyAnimations(model_, active_, time, loop, pose);
+    scene::applyAnimations(model_, targets_, active_, time, loop, pose);
     return pose;
 }
 

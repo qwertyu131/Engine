@@ -504,6 +504,18 @@ class AnimationCaseKeysTest(unittest.TestCase):
         with self.assertRaisesRegex(rg.DriverError, "'d3d11FeatureLevel' needs backend d3d11"):
             rg.load_manifest(write_cases(self.tmp, [render_case(backend="vulkan", d3d11FeatureLevel="10_0")]))
 
+    def test_gltf_camera(self):
+        # Task 5 review: headless --gltf-camera <index> (Renderer::sceneCamera) from a case, so a golden case can probe
+        # the render through an asset's own camera.
+        cmd = self.argv(gltfCamera=1)
+        self.assertEqual(cmd[cmd.index("--gltf-camera") + 1], "1")
+        cmd = self.argv(gltfCamera=0)
+        self.assertEqual(cmd[cmd.index("--gltf-camera") + 1], "0")
+        self.assertNotIn("--gltf-camera", self.argv())
+        for bad in (-1, 0.5, "1", True, None):
+            with self.assertRaisesRegex(rg.DriverError, "'gltfCamera' must be an integer >= 0"):
+                rg.load_manifest(write_cases(self.tmp, [render_case(gltfCamera=bad)]))
+
     def test_set_is_not_a_headless_argument(self):
         cmd = self.argv(set="anim")
         self.assertNotIn("anim", cmd)

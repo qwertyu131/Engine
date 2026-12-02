@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <set>
 
@@ -297,6 +298,51 @@ TEST_CASE("applyAnimations: material, light and camera pointers; node rotation b
     CHECK(rest.materials[0].baseColorFactor[1] == doctest::Approx(1.0));
     CHECK(rest.lights[0].intensity == doctest::Approx(1.0));
     CHECK(rest.cameras[0].yfov == doctest::Approx(0.5));
+}
+
+TEST_CASE("channelTargets: resolved once per asset; applyAnimations with the cache equals the per-frame resolve") {
+    // Task 5 review: the renderer resolves the channel targets once (ModelRenderer::init) instead of re-splitting and
+    // unescaping every pointer on every frame. The cache must give the same targets and the same pose, bit for bit.
+    asset::ModelData m = model();
+    addPointerChannel(m, "/materials/0/pbrMetallicRoughness/baseColorFactor",
+                      {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f}, 4);
+    addPointerChannel(m, "/extensions/KHR_lights_punctual/lights/0/intensity", {0.0f, 10.0f}, 1);
+    addPointerChannel(m, "/cameras/0/perspective/yfov", {0.4f, 1.2f}, 1);
+    addPointerChannel(m, "/nodes/1/weights", {0.0f, 0.0f, 1.0f, 1.0f}, 2);
+    addPointerChannel(m, "/nodes/0/rotation", {0.0f, 0.0f, 0.70710678f, 0.70710678f, 0.0f, 0.0f, 1.0f, 0.0f}, 4);
+    addPointerChannel(m, "/nodes/0/name", {0.0f, 1.0f}, 1);                                        // Unsupported
+    addPointerChannel(m, "/materials/0/extensions/KHR_materials_sheen/sheenRoughnessFactor", {0.0f, 1.0f}, 1); // Off
+    const scene::ChannelTargets targets = scene::channelTargets(m);
+    REQUIRE(targets.size() == m.animations.size());
+    for (size_t a = 0; a < m.animations.size(); ++a) {
+        REQUIRE(targets[a].size() == m.animations[a].channels.size());
+        for (size_t c = 0; c < m.animations[a].channels.size(); ++c) {
+            const scene::PointerTarget t = scene::channelTarget(m, m.animations[a], m.animations[a].channels[c]);
+            CHECK(targets[a][c].kind == t.kind);
+            CHECK(targets[a][c].index == t.index);
+            CHECK(targets[a][c].components == t.components);
+            CHECK(targets[a][c].reason == t.reason);
+        }
+    }
+    const uint32_t active[] = {0};
+    for (const double t : {0.0, 0.3, 0.5, 1.0, 1.7}) {
+        scene::Pose a = scene::restPose(m), b = scene::restPose(m);
+        scene::applyAnimations(m, active, t, true, a);
+        scene::applyAnimations(m, targets, active, t, true, b);
+        CAPTURE(t);
+        CHECK(std::memcmp(a.materials.data(), b.materials.data(), a.materials.size() * sizeof(a.materials[0])) == 0);
+        CHECK(a.lights[0].intensity == b.lights[0].intensity);
+        CHECK(a.cameras[0].yfov == b.cameras[0].yfov);
+        CHECK(a.nodes[0].rotation == b.nodes[0].rotation);
+        CHECK(a.nodes[1].weights == b.nodes[1].weights);
+    }
+    // The cached overload reads the cache, not the pointer: a channel the cache marks Unsupported is skipped.
+    scene::ChannelTargets skip = targets;
+    skip[0][0] = scene::PointerTarget{};
+    scene::Pose c = scene::restPose(m);
+    scene::applyAnimations(m, skip, active, 0.5, true, c);
+    CHECK(c.materials[0].baseColorFactor[1] == doctest::Approx(1.0)); // rest value, not the animated 0.5
+    CHECK(c.lights[0].intensity == doctest::Approx(5.0));
 }
 
 } // TEST_SUITE

@@ -128,6 +128,11 @@ public:
     // -Z view direction, +Y up; KHR_animation_pointer camera values). The camera's node is the first node (index order)
     // that references it (Sample-Renderer gltfCamera.initGl). Error{2} for a bad index, a camera no node references,
     // or a built-in / unknown scene. Pass it to setCamera to render through it.
+    // The projection values are returned as sampled and are not checked (Task 5 review): KHR_animation_pointer can
+    // animate them past the loader's static camera checks, and Sample-Renderer does not check them either. A degenerate
+    // value (yfov <= 0, znear <= 0, a non-zero zfar <= znear, orthographic xmag or ymag 0, or a non-finite value) gives
+    // an Inf / NaN projection, and the frames rendered through that camera are undefined (measured in the Task 5
+    // review: no crash, no hang, no validation error on Vulkan / D3D11; the image content is not defined).
     uint32_t sceneCameraCount(SceneHandle scene) const;
     Result<Camera> sceneCamera(SceneHandle scene, uint32_t index) const;
 

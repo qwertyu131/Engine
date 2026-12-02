@@ -109,6 +109,8 @@ public:
         std::string detail;
     };
     const std::vector<Feature>& features() const { return features_; }
+    // Every animation channel's target (scene::channelTargets), resolved once at creation.
+    const scene::ChannelTargets& channelTargets() const { return targets_; }
 
 private:
     using Resource = std::variant<rhi::BufferBinding, rhi::TextureHandle, rhi::SamplerHandle>;
@@ -188,6 +190,7 @@ private:
     std::vector<Feature> features_;
     bool forceCpu_ = false;
     std::vector<uint32_t> active_;     // played animations
+    scene::ChannelTargets targets_;    // every channel's target, resolved once in init() (Task 5 review)
     scene::Pose pose_;                 // the current pose (plan F4 Task 5: material / light values of the frame)
     // Plan F4 Task 5: per-scene-instance `dynamic` Material cbuffers of the materials an animation targets (the shared
     // GpuModel stays immutable); bound instead of GpuMaterial::cbuffer by materialGroup.

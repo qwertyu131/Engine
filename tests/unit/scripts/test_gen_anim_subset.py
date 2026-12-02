@@ -5,6 +5,7 @@ Run: python -m unittest tests/unit/scripts/test_gen_anim_subset.py   (needs the 
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import sys
@@ -102,10 +103,10 @@ class AnimSubsetTest(unittest.TestCase):
     def test_cases_per_model_and_time(self):
         anim = [c for c in self.cases.values() if c.get("set") == "anim"]
         t0 = [c for c in self.cases.values() if c.get("set") == "anim-t0"]
-        self.assertEqual(len(anim), 2 * 2 * len(INCLUDED))
-        self.assertEqual(len(t0), 2 * len(T0_MODELS))
+        self.assertEqual(len(anim), 2 * sum(len(gen.all_times(m)) for m in self.subset["models"]))
+        self.assertEqual(len(t0), sum(len(gen.all_times(m)) for m in self.subset["models"] if m["t0"]))
         for m in self.subset["models"]:
-            for t in m["times"]:
+            for t in gen.all_times(m):
                 base = f"anim.{m['case']}.t{t}"
                 ref = f"../ref/sample-viewer-anim/{m['name']}@{t}.png"
                 for b in ("vulkan", "d3d11"):
@@ -132,14 +133,14 @@ class AnimSubsetTest(unittest.TestCase):
         entries = dict(e.split("=") for e in line.split(";"))
         self.assertEqual(sorted(entries), sorted(INCLUDED))
         for m in self.subset["models"]:
-            self.assertEqual(entries[m["name"]], ",".join(m["times"]))
+            self.assertEqual(entries[m["name"]], ",".join(gen.all_times(m)))
 
     def test_references_exist_with_settings(self):
         ref_dir = gen.REF_DIR
         settings = json.loads((ref_dir / "settings.json").read_text(encoding="utf-8"))
         entries = {e["name"]: e for e in settings["models"]}
         for m in self.subset["models"]:
-            for t in m["times"]:
+            for t in gen.all_times(m):
                 name = f"{m['name']}@{t}"
                 self.assertTrue((ref_dir / f"{name}.png").is_file(), name)
                 e = entries[name]
@@ -147,6 +148,34 @@ class AnimSubsetTest(unittest.TestCase):
                 self.assertEqual(e["time"], float(t), name)
                 self.assertTrue(e["deterministicRerender"], name)
                 self.assertEqual(e["animationIndices"], m["defaultSet"], name)
+
+    def test_box_animated_extra_time_and_identical_reference_notes(self):
+        # Task 6 review: BoxAnimated's 0.3 T / 0.7 T references equal its t = 0 reference (the animated inner box is
+        # outside the rest-pose fit frame at both), so its rule cases cannot see an animation regression; one extra
+        # time where the inner box is in frame is added, and the note records it. MeshoptCubeTest and
+        # RecursiveSkeletons: the two rule references are identical (the animation mirrors around T / 2).
+        models = {m["name"]: m for m in self.subset["models"]}
+        sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+        ref = gen.REF_DIR
+        rest = sha(REPO / "tests" / "golden" / "ref" / "sample-viewer" / "BoxAnimated.png")
+        box = models["BoxAnimated"]
+        self.assertEqual(box["extraTimes"], ["0.600"])
+        self.assertIn("t = 0 reference", box["note"])
+        for t in box["times"]:
+            self.assertEqual(sha(ref / f"BoxAnimated@{t}.png"), rest, t)
+        self.assertNotEqual(sha(ref / "BoxAnimated@0.600.png"), rest)
+        for name in ("MeshoptCubeTest", "RecursiveSkeletons"):
+            m = models[name]
+            self.assertIn("identical", m["note"])
+            a, b = (sha(ref / f"{name}@{t}.png") for t in m["times"])
+            self.assertEqual(a, b, name)
+        # RecursiveSkeletons differs from its t = 0 reference (MeshoptCubeTest has none: it is outside the F3 subset).
+        self.assertNotEqual(sha(ref / f"RecursiveSkeletons@{models['RecursiveSkeletons']['times'][0]}.png"),
+                            sha(REPO / "tests" / "golden" / "ref" / "sample-viewer" / "RecursiveSkeletons.png"))
+        for name, m in models.items():
+            if name not in ("BoxAnimated", "MeshoptCubeTest", "RecursiveSkeletons"):
+                self.assertNotIn("note", m, name)
+                self.assertNotIn("extraTimes", m, name)
 
 
 if __name__ == "__main__":

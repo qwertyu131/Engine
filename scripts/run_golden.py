@@ -23,6 +23,8 @@ Render case (rendered by headless, compared against a reference PNG):
     "animations": "default" | "all" | "none" | [int, ...],   # optional: headless --animations (a list: i,j,...)
     "d3d11FeatureLevel": "10_0" | "10_1" | "11_0" | "11_1",  # optional, backend d3d11 only:
                                        #   headless --d3d11-feature-level
+    "gltfCamera": int,                 # optional (F4 Task 5 review): headless --gltf-camera <index> (>= 0), the
+                                       #   asset's own camera at the case's time instead of the fit camera
     "pngChannels": 3 | 4,              # optional, headless --png-channels (3: an RGB render for an RGB reference,
                                        #   e.g. the Sample-Viewer references, whose canvas has no alpha)
     "ref": str,                        # reference PNG, relative to the manifest directory
@@ -242,6 +244,8 @@ def load_manifest(path: Path) -> dict:
                                   f"{', '.join(D3D11_FEATURE_LEVELS)}")
             if c["backend"] != "d3d11":
                 raise DriverError(f"case '{name}': 'd3d11FeatureLevel' needs backend d3d11")
+        if "gltfCamera" in c and (not _int(c["gltfCamera"]) or c["gltfCamera"] < 0):
+            raise DriverError(f"case '{name}': 'gltfCamera' must be an integer >= 0 (a camera index)")
         if "pngChannels" in c and c["pngChannels"] not in (3, 4):
             raise DriverError(f"case '{name}': 'pngChannels' must be 3 or 4")
         if "out" in c and (not isinstance(c["out"], str) or not c["out"].lower().endswith(".png")):
@@ -459,6 +463,8 @@ def headless_command(headless: Path, case: dict, png: Path) -> list[str]:
     if case.get("animations") is not None:
         an = case["animations"]
         cmd += ["--animations", ",".join(str(i) for i in an) if isinstance(an, list) else an]
+    if case.get("gltfCamera") is not None:
+        cmd += ["--gltf-camera", str(case["gltfCamera"])]
     return cmd
 
 

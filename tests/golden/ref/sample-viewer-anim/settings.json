@@ -325,6 +325,30 @@
       "timeMechanism": "setFixedTime"
     },
     {
+      "name": "BoxAnimated@0.600",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "BoxAnimated.glb",
+      "png": "BoxAnimated@0.600.png",
+      "pngSha256": "7980a5f65ade45b4e8470ab0d8584c02e17060b831e130948c7707c3e9569def",
+      "pixelStdDev": 34.091,
+      "modelCoverage": 0.6244,
+      "animationIndices": [
+        0
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 254,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      },
+      "model": "BoxAnimated",
+      "time": 0.6,
+      "timeText": "0.600",
+      "timeMechanism": "setFixedTime"
+    },
+    {
       "name": "BrainStem@10.464",
       "status": "OK",
       "variant": "glTF-Binary",

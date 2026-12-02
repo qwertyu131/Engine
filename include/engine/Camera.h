@@ -3,6 +3,8 @@
 // Plan F4 Task 5 (glTF cameras, Renderer::sceneCamera): perspective (yfov, aspectRatio 0 = the render target's at draw
 // time, zfar 0 = infinite) or orthographic (glTF 2.0 section 3.10.3: xmag / ymag = half the view width / height; as
 // Sample-Renderer 1.1.0 gltfCamera.getProjectionMatrix, the target's aspect ratio is not applied).
+// The values are not validated: a degenerate projection (yfov / znear <= 0, a non-zero zfar <= znear, xmag or ymag 0,
+// non-finite values) renders undefined output (see Renderer::sceneCamera).
 #include <array>
 #include <cstdint>
 

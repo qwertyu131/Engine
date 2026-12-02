@@ -423,6 +423,38 @@
       "set": "anim"
     },
     {
+      "name": "anim.BoxAnimated.t0.600.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/BoxAnimated/glTF/BoxAnimated.gltf",
+      "width": 512,
+      "height": 512,
+      "time": 0.6,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/sample-viewer-anim/BoxAnimated@0.600.png",
+      "thresholdFlip": 0.05,
+      "thresholdReason": "plan F4 Task 6 default gate vs Sample-Viewer at the same timestamp (mean FLIP <= 0.05)",
+      "set": "anim"
+    },
+    {
+      "name": "anim.BoxAnimated.t0.600.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/BoxAnimated/glTF/BoxAnimated.gltf",
+      "width": 512,
+      "height": 512,
+      "time": 0.6,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/sample-viewer-anim/BoxAnimated@0.600.png",
+      "thresholdFlip": 0.05,
+      "thresholdReason": "plan F4 Task 6 default gate vs Sample-Viewer at the same timestamp (mean FLIP <= 0.05)",
+      "set": "anim"
+    },
+    {
       "name": "anim.BrainStem.t10.464.vulkan",
       "backend": "vulkan",
       "scene": "tests/assets/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf",

@@ -21,7 +21,8 @@ Timestamps: T = the largest duration (gltfAnimation.maxTime: the largest input a
 (gltf.js nonDisjointAnimations); times = {0.3 T, 0.7 T}, rounded to 3 decimals. A time within 0.005 s of a key of a STEP
 sampler of the default set (compared with the time wrapped by that animation's duration, t % d) is moved by +0.013 s
 until it is not. The time text (3 decimals) is the refgen --times value, the reference file name <Model>@<t>.png and
-the case "time".
+the case "time". EXTRA_TIMES adds times beyond the rule (models[].extraTimes, Task 6 review: BoxAnimated 0.600, where
+its rule references equal the t = 0 image); NOTES records reference pairs that cannot tell the rule times apart.
 
 Cases (--cases) per included model and time, names anim.<case>.t<t>.<leg>:
   vulkan, d3d11   r.ReferenceMode=1, pngChannels 3, 512 x 512, vs tests/golden/ref/sample-viewer-anim/<Model>@<t>.png,
@@ -66,6 +67,19 @@ THRESHOLD, REASON = 0.05, "plan F4 Task 6 default gate vs Sample-Viewer at the s
 T0_THRESHOLD, T0_REASON = 0.10, "K-C T0 FALLBACK sanity vs Sample-Viewer (mean FLIP <= 0.10)"
 CMP_THRESHOLD, CMP_REASON = 0.01, "K-C T0 regression vs own T1: the FL10_0 render vs the FL11 render (<= 0.01)"
 STEP_NEAR, STEP_MOVE = 0.005, 0.013
+# Task 6 review: times beyond the {0.3 T, 0.7 T} rule, with the reason, and notes on reference pairs that cannot tell
+# the two rule times apart. Both are written into anim_subset.json (models[].extraTimes / models[].note).
+EXTRA_TIMES: dict[str, list[str]] = {"BoxAnimated": ["0.600"]}
+NOTES: dict[str, str] = {
+    "BoxAnimated": "the 0.3 T / 0.7 T references (1.112, 2.596) are sha256-identical to the t = 0 reference "
+                   "sample-viewer/BoxAnimated.png (the animated inner box is outside the rest-pose fit frame at both "
+                   "times), so those cases cannot detect an animation regression; extra time 0.600 s, where the inner "
+                   "box rises into the frame, is added (Task 6 review)",
+    "MeshoptCubeTest": "the 0.3 T and 0.7 T references are sha256-identical (the animation mirrors around T / 2); "
+                       "there is no t = 0 reference (outside the F3 subset)",
+    "RecursiveSkeletons": "the 0.3 T and 0.7 T references are sha256-identical (the animation mirrors around T / 2); "
+                          "both differ from the t = 0 reference sample-viewer/RecursiveSkeletons.png",
+}
 CASE_CHARS = re.compile(r"[^A-Za-z0-9_.-]")
 
 
@@ -264,6 +278,10 @@ def build() -> dict:
                        "animations": len(anims), "defaultSet": dset, "duration": longest,
                        "stepSamplers": len(step), "skin": skin, "morph": morph,
                        "t0": skin or morph or name == T0_CONTROL, "times": pick_times(longest, step)})
+        if name in EXTRA_TIMES:
+            models[-1]["extraTimes"] = EXTRA_TIMES[name]
+        if name in NOTES:
+            models[-1]["note"] = NOTES[name]
     return {
         "generator": "scripts/gen_anim_subset.py",
         "comment": "Plan F4 Task 6 animated reference subset. Generated: do not edit, run the script.",
@@ -280,8 +298,13 @@ def dumps(doc: dict) -> str:
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 
 
+def all_times(model: dict) -> list[str]:
+    """The rule times {0.3 T, 0.7 T}, then the model's extra times (EXTRA_TIMES)."""
+    return model["times"] + model.get("extraTimes", [])
+
+
 def refgen_times(subset: dict) -> str:
-    return ";".join(f"{m['name']}={','.join(m['times'])}" for m in subset["models"])
+    return ";".join(f"{m['name']}={','.join(all_times(m))}" for m in subset["models"])
 
 
 def anim_cases(subset: dict, previous: dict[str, dict]) -> list[dict]:
@@ -296,7 +319,7 @@ def anim_cases(subset: dict, previous: dict[str, dict]) -> list[dict]:
         return c
 
     for m in subset["models"]:
-        for t in m["times"]:
+        for t in all_times(m):
             base = f"anim.{m['case']}.t{t}"
             ref = f"../ref/sample-viewer-anim/{m['name']}@{t}.png"
             common = {"scene": m["file"], "width": 512, "height": 512, "time": float(t), "cvars": ["r.ReferenceMode=1"],

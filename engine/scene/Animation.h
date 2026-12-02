@@ -87,6 +87,11 @@ PointerTarget resolvePointer(const asset::ModelData& model, std::string_view poi
 // 1)) must equal target.components). A channel with neither a node nor a pointer, or a bad sampler, is Unsupported.
 PointerTarget channelTarget(const asset::ModelData& model, const asset::Animation& animation,
                             const asset::AnimationChannel& channel);
+// Every channel's target, resolved once per asset: channelTargets(model)[a][c] = channelTarget(model, animations[a],
+// animations[a].channels[c]). A renderer keeps it for the asset's lifetime (Task 5 review: resolvePointer splits and
+// unescapes the pointer string, and an Unsupported target formats its reason; neither belongs in the per-frame path).
+using ChannelTargets = std::vector<std::vector<PointerTarget>>;
+ChannelTargets channelTargets(const asset::ModelData& model);
 
 // The material values an animation can change (MaterialCB inputs).
 struct MaterialFactors {
@@ -116,5 +121,8 @@ Pose restPose(const asset::ModelData& model);
 // target.path "rotation" is).
 void applyAnimations(const asset::ModelData& model, std::span<const uint32_t> active, double time, bool loop,
                      Pose& pose);
+// The same with the targets resolved in advance (`targets` = channelTargets(model) of this model): no pointer is parsed.
+void applyAnimations(const asset::ModelData& model, const ChannelTargets& targets, std::span<const uint32_t> active,
+                     double time, bool loop, Pose& pose);
 
 } // namespace eng::scene

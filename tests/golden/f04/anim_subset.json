@@ -108,7 +108,11 @@
       "times": [
         "1.112",
         "2.596"
-      ]
+      ],
+      "extraTimes": [
+        "0.600"
+      ],
+      "note": "the 0.3 T / 0.7 T references (1.112, 2.596) are sha256-identical to the t = 0 reference sample-viewer/BoxAnimated.png (the animated inner box is outside the rest-pose fit frame at both times), so those cases cannot detect an animation regression; extra time 0.600 s, where the inner box rises into the frame, is added (Task 6 review)"
     },
     {
       "name": "BrainStem",
@@ -233,7 +237,8 @@
       "times": [
         "0.600",
         "1.400"
-      ]
+      ],
+      "note": "the 0.3 T and 0.7 T references are sha256-identical (the animation mirrors around T / 2); there is no t = 0 reference (outside the F3 subset)"
     },
     {
       "name": "MorphStressTest",
@@ -271,7 +276,8 @@
       "times": [
         "0.600",
         "1.400"
-      ]
+      ],
+      "note": "the 0.3 T and 0.7 T references are sha256-identical (the animation mirrors around T / 2); both differ from the t = 0 reference sample-viewer/RecursiveSkeletons.png"
     },
     {
       "name": "RiggedFigure",
