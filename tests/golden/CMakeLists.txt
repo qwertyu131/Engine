@@ -249,3 +249,16 @@ endif()
 if(TEST headless.cli.dump_cvars)
     set_tests_properties(headless.cli.dump_cvars PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
 endif()
+# Plan F5 Task 2: Renderer::create's own behaviour. After create (markStarted) a RequiresRestart cvar set from the command
+# line keeps its value and is pending; an ini cvar still unregistered after create is logged once.
+if(ENG_BUILT_RHI_BACKENDS)
+    headless_cli_test(restart_pending 0 EXPECT_FILE @WORK@/cvars.json
+                      EXPECT_FILE_REGEX "RHI.PreferredBackend.: ..value.: .., .source.: .Default.[^\n]*.pending.: .d3d11."
+                      ARGS --backend ${eng_cvars_backend} --cvar r.RHI.PreferredBackend=d3d11 --dump-cvars @WORK@/cvars.json)
+    headless_cli_test(ini_unknown_cvar 0 EXPECT_IN_OUTPUT "ini: unknown cvar r.No.Such.CVar ("
+                      ARGS --backend ${eng_cvars_backend} --ini "${PROJECT_SOURCE_DIR}/tests/assets/f05/bad/unknown_cvar.ini"
+                           --dump-cvars @WORK@/cvars.json)
+    foreach(t restart_pending ini_unknown_cvar)
+        set_tests_properties(headless.cli.${t} PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
+    endforeach()
+endif()
