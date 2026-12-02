@@ -225,8 +225,10 @@ TEST_CASE("pbr: one permutation per tier compiles and validates on every target 
                 if (stage == Stage::Vertex) {
                     const size_t inputs = first.at("vertexInputs").size();
                     CHECK(inputs <= 16);
-                    // POSITION NORMAL TANGENT TEXCOORD0/1 COLOR0 + JOINTS/WEIGHTS + (T0) 8 morph positions.
-                    const size_t expected = 6 + (p.skin ? 2 : 0) + (p.morph && tier == 0 ? 8 : 0);
+                    // POSITION NORMAL TANGENT TEXCOORD0/1 COLOR0 + JOINTS_0/1 + WEIGHTS_0/1 (plan F4 Task 4: 8 influences;
+                    // T0 with morph targets keeps set 0 only) + (T0) 8 morph positions.
+                    const size_t skinInputs = p.skin ? (tier == 0 && p.morph ? 2 : 4) : 0;
+                    const size_t expected = 6 + skinInputs + (p.morph && tier == 0 ? 8 : 0);
                     CHECK(inputs == expected);
                 }
             }

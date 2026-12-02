@@ -25,6 +25,7 @@ DrawLists buildDrawLists(const scene::SceneInstance& scene, const asset::ModelDa
             it.draw = d;
             it.primitive = p;
             it.prim = &g;
+            it.vertices = g.vertices;
             it.material = &gpu.material(g.material);
             it.skinned = hasSkin && g.skinned;
             it.morph = g.targetCount > 0;

@@ -86,6 +86,16 @@ bool sphereInTile(const ShadowTile& tile, const Vec3& c, float radius) {
     return true;
 }
 
+std::vector<uint32_t> casterIndicesInTile(const ShadowTile& tile, std::span<const CasterSphere> casters) {
+    std::vector<uint32_t> out;
+    for (uint32_t i = 0; i < casters.size(); ++i) {
+        if (!casters[i].valid || sphereInTile(tile, casters[i].centre, casters[i].radius)) {
+            out.push_back(i);
+        }
+    }
+    return out;
+}
+
 ShadowPlan planShadows(const std::vector<SceneLight>& lights, const LightingSettings& s, const ShadowCamera& cam,
                        const ShadowSceneBounds& bounds, uint32_t maxAtlasSize) {
     ShadowPlan plan;

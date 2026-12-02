@@ -18,6 +18,7 @@ struct DrawItem {
     bool skinned = false;   // the node has a skin and the primitive JOINTS_0 / WEIGHTS_0
     bool morph = false;     // the primitive has morph targets
     bool flipWinding = false; // negative-determinant world transform
+    rhi::BufferHandle vertices; // stream 0: the primitive's, or its CPU-deformed copy (plan F4 Task 4)
     float distance = 0.0f;  // camera -> world bounds centre
 };
 

@@ -14,7 +14,9 @@ Layout:
                node nor a pointer: info, ignored), morph_two_targets (2 targets, mesh weights (1, 1), no animation:
                the r.Asset.MaxMorphTargets = 1 facade case), anim_rotation_short (a rotation output stored as
                normalized SHORT VEC4: loads, decoded to float), scale_flip (plan F4 Task 3: an animated x scale
-               1 -> 0 -> -1 over t = 0..2).
+               1 -> 0 -> -1 over t = 0..2); plan F4 Task 4: skin8 (JOINTS_1 / WEIGHTS_1), skin100 (100 joints), morph12
+               (12 targets), morph_uv_color (TEXCOORD_0 / COLOR_0 deltas), shared_mesh_two_skins (one mesh, two skins);
+               skin8 / skin100 cast a shadow on a wall (--probes prints their golden probe pixels).
 
 Every fixture is one triangle (POSITION (0,0,0) (1,0,0) (0,1,0), uint16 indices 0 1 2) on node 0 plus the data of the
 case, all in one data-URI buffer (NaN / Inf keys live in the binary payload: JSON has no NaN). Stdlib only.
@@ -299,14 +301,270 @@ def fixtures() -> dict[str, bytes]:
     d = Doc()
     translation_anim(d, [0.0, 2.0], [1.0, 1.0, 1.0, -1.0, 1.0, 1.0], path="scale")
     files["scale_flip.gltf"] = d.bytes()
+    task4_fixtures(files)
     return files
 
+
+# --- plan F4 Task 4 fixtures -------------------------------------------------------------------------------------------
+# Scenes with several meshes / nodes (Scene4). The skin8 / skin100 shadow layout copies tests/assets/f03/lights (plan
+# F3 Task 7): a wall x, y in [-2, 2] at z = 0 facing +Z, one directional light rotated about Y by -35 deg (direction
+# (0.574, 0, -0.819)), so an occluder at z = 0.8 shadows the wall 0.8 x 0.574 / 0.819 = 0.561 further in +x. The
+# skinned quad spans x in [-1, -0.5], y in [-0.25, 0.25] at z = 0.8 at rest; its two right vertices follow one joint
+# whose translation goes LINEAR (0, 0, 0) -> (2, 0, 0) over t = 0..2, so at t = 1 the quad spans x in [-1, 0.5] and its
+# shadow x in [-0.44, 1.06] (rest: [-0.44, 0.06]). The wall point (0.75, 0, 0) is shadowed only by the posed quad; the
+# wall point (0.75, 1, 0) (same normal, same light) stays lit. Probe pixels: fit_camera_pixel() below (--probes).
+
+
+class Scene4:
+    def __init__(self):
+        self.data = bytearray()
+        self.views: list[dict] = []
+        self.accessors: list[dict] = []
+        self.doc: dict = {"asset": {"version": "2.0", "generator": GENERATOR}, "scene": 0, "scenes": [{"nodes": []}],
+                          "nodes": [], "meshes": []}
+        self.boxes: list[tuple[int, list, list]] = []  # (node, min, max) of mesh primitives (fit camera)
+
+    def add(self, blob: bytes, type_: str, count: int, component: int = 5126, target: int | None = None,
+            minmax: tuple[list, list] | None = None) -> int:
+        while len(self.data) % 4:
+            self.data.append(0)
+        view = {"buffer": 0, "byteOffset": len(self.data), "byteLength": len(blob)}
+        if target:
+            view["target"] = target
+        self.data.extend(blob)
+        self.views.append(view)
+        acc = {"bufferView": len(self.views) - 1, "componentType": component, "count": count, "type": type_}
+        if minmax:
+            acc["min"], acc["max"] = minmax
+        self.accessors.append(acc)
+        return len(self.accessors) - 1
+
+    def vec(self, values: list[tuple], type_: str, target: int | None = 34962, minmax: bool = False) -> int:
+        flat = [c for v in values for c in v]
+        mm = None
+        if minmax:
+            n = len(values[0])
+            mm = ([min(v[k] for v in values) for k in range(n)], [max(v[k] for v in values) for k in range(n)])
+        return self.add(f32(flat), type_, len(values), target=target, minmax=mm)
+
+    def u16x4(self, values: list[tuple]) -> int:
+        return self.add(b"".join(struct.pack("<4H", *v) for v in values), "VEC4", len(values), 5123, target=34962)
+
+    def mesh(self, positions: list[tuple], indices: list[int], material: int | None = None, attrs: dict | None = None,
+             targets: list[dict] | None = None, weights: list[float] | None = None, name: str = "mesh") -> int:
+        prim = {"attributes": {"POSITION": self.vec(positions, "VEC3", minmax=True),
+                               "NORMAL": self.vec([(0.0, 0.0, 1.0)] * len(positions), "VEC3")},
+                "indices": self.add(struct.pack(f"<{len(indices)}H", *indices), "SCALAR", len(indices), 5123,
+                                    target=34963)}
+        prim["attributes"].update(attrs or {})
+        if material is not None:
+            prim["material"] = material
+        if targets:
+            prim["targets"] = targets
+        m = {"name": name, "primitives": [prim]}
+        if weights is not None:
+            m["weights"] = weights
+        self.doc["meshes"].append(m)
+        self.last_positions = positions
+        return len(self.doc["meshes"]) - 1
+
+    def node(self, n: dict, root: bool = True) -> int:
+        self.doc["nodes"].append(n)
+        idx = len(self.doc["nodes"]) - 1
+        if root:
+            self.doc["scenes"][0]["nodes"].append(idx)
+        if "mesh" in n:
+            pos = [m for m in [self.doc["meshes"][n["mesh"]]]][0]
+            acc = self.accessors[pos["primitives"][0]["attributes"]["POSITION"]]
+            self.boxes.append((idx, acc["min"], acc["max"]))
+        return idx
+
+    def material(self, m: dict) -> int:
+        self.doc.setdefault("materials", []).append(m)
+        return len(self.doc["materials"]) - 1
+
+    def animation(self, samplers: list[dict], channels: list[dict], name: str = "anim") -> None:
+        self.doc.setdefault("animations", []).append({"name": name, "samplers": samplers, "channels": channels})
+
+    def bytes(self) -> bytes:
+        while len(self.data) % 4:
+            self.data.append(0)
+        d = dict(self.doc)
+        d["buffers"] = [{"byteLength": len(self.data),
+                         "uri": "data:application/octet-stream;base64," + base64.b64encode(bytes(self.data)).decode()}]
+        d["bufferViews"] = self.views
+        d["accessors"] = self.accessors
+        return dumps(d)
+
+
+def quad(x0: float, x1: float, y0: float, y1: float, z: float) -> tuple[list[tuple], list[int]]:
+    """4 vertices (bottom-left, bottom-right, top-left, top-right) facing +Z, two counter-clockwise triangles."""
+    return [(x0, y0, z), (x1, y0, z), (x0, y1, z), (x1, y1, z)], [0, 1, 2, 2, 1, 3]
+
+
+IDENTITY = [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0]
+LIGHT_ROT = [0.0, math.sin(math.radians(-35.0) / 2), 0.0, math.cos(math.radians(-35.0) / 2)]
+
+
+def joint_chain(s: Scene4, count: int, moving: int) -> list[int]:
+    """`count` joints in a chain under one root (glTF-Validator: a common root); joint `moving` gets a translation
+    animation (0, 0, 0) -> (2, 0, 0) over t = 0..2 (LINEAR)."""
+    first = len(s.doc["nodes"])
+    for k in range(count):
+        n = {"name": f"joint{k}"}
+        if k + 1 < count:
+            n["children"] = [first + k + 1]
+        s.node(n, root=(k == 0))
+    i = s.add(f32([0.0, 2.0]), "SCALAR", 2, minmax=([0.0], [2.0]))
+    o = s.add(f32([0.0, 0.0, 0.0, 2.0, 0.0, 0.0]), "VEC3", 2)
+    s.animation([{"input": i, "output": o}], [{"sampler": 0, "target": {"node": first + moving, "path": "translation"}}])
+    return list(range(first, first + count))
+
+
+def shadow_skin_doc(joint_count: int, eight: bool) -> bytes:
+    s = Scene4()
+    s.doc["extensionsUsed"] = ["KHR_lights_punctual"]
+    s.doc["extensions"] = {"KHR_lights_punctual": {"lights": [
+        {"name": "sun", "type": "directional", "color": [1.0, 0.95, 0.9], "intensity": 4.0}]}}
+    wall = s.material({"name": "wall", "pbrMetallicRoughness": {"baseColorFactor": [0.8, 0.8, 0.8, 1.0],
+                                                                "metallicFactor": 0.0, "roughnessFactor": 1.0}})
+    red = s.material({"name": "skinned", "pbrMetallicRoughness": {"baseColorFactor": [0.8, 0.3, 0.2, 1.0],
+                                                                  "metallicFactor": 0.0, "roughnessFactor": 0.6}})
+    wp, wi = quad(-2.0, 2.0, -2.0, 2.0, 0.0)
+    s.node({"name": "wall", "mesh": s.mesh(wp, wi, wall, name="wall")})
+    qp, qi = quad(-1.0, -0.5, -0.25, 0.25, 0.8)
+    moving = joint_count - 1 if not eight else 5
+    if eight:
+        # Left vertices: WEIGHTS_0 on joint 0; right vertices: WEIGHTS_1 only (JOINTS_1 = 5, the moving joint).
+        # Zero-weight slots name joint 0 (glTF-Validator ACCESSOR_JOINTS_USED_ZERO_WEIGHT otherwise).
+        one, zero = (1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0)
+        attrs = {"JOINTS_0": s.u16x4([(0, 0, 0, 0)] * 4),
+                 "WEIGHTS_0": s.vec([one, zero, one, zero], "VEC4"),
+                 "JOINTS_1": s.u16x4([(0, 0, 0, 0), (5, 0, 0, 0)] * 2),
+                 "WEIGHTS_1": s.vec([zero, one, zero, one], "VEC4")}
+    else:
+        attrs = {"JOINTS_0": s.u16x4([(0, 0, 0, 0), (moving, 0, 0, 0)] * 2),
+                 "WEIGHTS_0": s.vec([(1.0, 0.0, 0.0, 0.0)] * 4, "VEC4")}
+    mesh = s.mesh(qp, qi, red, attrs=attrs, name="skinned quad")
+    s.node({"name": "light", "rotation": LIGHT_ROT, "extensions": {"KHR_lights_punctual": {"light": 0}}})
+    skinned = s.node({"name": "skinned quad", "mesh": mesh, "skin": 0})
+    joints = joint_chain(s, joint_count, moving)
+    s.doc["skins"] = [{"joints": joints, "inverseBindMatrices": s.add(f32(IDENTITY * joint_count), "MAT4",
+                                                                       joint_count)}]
+    del skinned
+    return s.bytes()
+
+
+def fit_camera_pixel(boxes: list[tuple[list, list]], point: tuple, size: int = 256) -> tuple[int, int]:
+    """engine/scene/FitCamera.cpp (Sample-Renderer resetView) for a scene of untransformed primitive boxes, then the
+    pixel (floor) of a world point in a size x size target: the probe coordinates of tests/golden/f04/deform_cases.json."""
+    lo, hi = [math.inf] * 3, [-math.inf] * 3
+    for mn, mx in boxes:
+        c = [(mn[k] + mx[k]) / 2 for k in range(3)]
+        r = math.sqrt(sum(((mx[k] - mn[k]) / 2) ** 2 for k in range(3)))
+        for k in range(3):
+            lo[k] = min(lo[k], c[k] - r)
+            hi[k] = max(hi[k], c[k] + r)
+    yfov = math.pi / 4
+    dist = max(hi[0] - lo[0], hi[1] - lo[1]) / 2 / math.tan(yfov / 2)
+    target = [(lo[k] + hi[k]) / 2 for k in range(3)]
+    eye_z = target[2] + dist
+    depth = eye_z - point[2]
+    t = 1 / math.tan(yfov / 2)
+    nx = (point[0] - target[0]) * t / depth
+    ny = (point[1] - target[1]) * t / depth
+    return int(math.floor((nx * 0.5 + 0.5) * size)), int(math.floor((0.5 - ny * 0.5) * size))
+
+
+def png_rgba(width: int, height: int, pixels: list[tuple[int, int, int, int]]) -> bytes:
+    import zlib
+    raw = b"".join(b"\0" + b"".join(bytes(p) for p in pixels[y * width:(y + 1) * width]) for y in range(height))
+
+    def chunk(tag: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF)
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def task4_fixtures(files: dict[str, bytes]) -> None:
+    files["skin8.gltf"] = shadow_skin_doc(8, eight=True)
+    files["skin100.gltf"] = shadow_skin_doc(100, eight=False)
+
+    # morph12: a quad x, y in [0, 1]; 12 targets each move the two right vertices by (+0.1, 0, 0); one weights channel
+    # LINEAR from all 0 (t = 0) to all 1 (t = 2): at t = 1 the right edge is at x = 1 + 12 x 0.1 x 0.5 = 1.6.
+    s = Scene4()
+    qp, qi = quad(0.0, 1.0, 0.0, 1.0, 0.0)
+    targets = []
+    for _ in range(12):
+        targets.append({"POSITION": s.vec([(0.0, 0.0, 0.0), (0.1, 0.0, 0.0)] * 2, "VEC3", minmax=True)})
+    s.node({"name": "morph12", "mesh": s.mesh(qp, qi, targets=targets, weights=[0.0] * 12, name="morph12")})
+    i = s.add(f32([0.0, 2.0]), "SCALAR", 2, minmax=([0.0], [2.0]))
+    o = s.add(f32([0.0] * 12 + [1.0] * 12), "SCALAR", 24)
+    s.animation([{"input": i, "output": o}], [{"sampler": 0, "target": {"node": 0, "path": "weights"}}])
+    files["morph12.gltf"] = s.bytes()
+
+    # morph_uv_color: mesh A (x in [-1.1, -0.1]) has COLOR_0 white and one target with a COLOR_0 delta (-1, 0, -1)
+    # (VEC3); mesh B (x in [0.1, 1.1]) samples a 2 x 1 texture (left texel red, right texel blue, nearest / clamp) at
+    # TEXCOORD_0 (0.25, 0.5) and has one target with a TEXCOORD_0 delta (+0.5, 0). Mesh weights 1: A is green, B blue.
+    s = Scene4()
+    img = png_rgba(2, 1, [(255, 0, 0, 255), (0, 0, 255, 255)])
+    s.doc["images"] = [{"uri": "data:image/png;base64," + base64.b64encode(img).decode()}]
+    s.doc["samplers"] = [{"magFilter": 9728, "minFilter": 9728, "wrapS": 33071, "wrapT": 33071}]
+    s.doc["textures"] = [{"source": 0, "sampler": 0}]
+    plain = s.material({"name": "vertex colour", "pbrMetallicRoughness": {"metallicFactor": 0.0, "roughnessFactor": 1.0}})
+    tex = s.material({"name": "uv", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0,
+                                                             "roughnessFactor": 1.0}})
+    ap, ai = quad(-1.1, -0.1, 0.0, 1.0, 0.0)
+    a_attrs = {"COLOR_0": s.vec([(1.0, 1.0, 1.0, 1.0)] * 4, "VEC4")}
+    a_targets = [{"COLOR_0": s.vec([(-1.0, 0.0, -1.0)] * 4, "VEC3")}]
+    s.node({"name": "colour", "mesh": s.mesh(ap, ai, plain, attrs=a_attrs, targets=a_targets, weights=[1.0],
+                                             name="colour morph")})
+    bp, bi = quad(0.1, 1.1, 0.0, 1.0, 0.0)
+    b_attrs = {"TEXCOORD_0": s.vec([(0.25, 0.5)] * 4, "VEC2")}
+    b_targets = [{"TEXCOORD_0": s.vec([(0.5, 0.0)] * 4, "VEC2")}]
+    s.node({"name": "uv", "mesh": s.mesh(bp, bi, tex, attrs=b_attrs, targets=b_targets, weights=[1.0],
+                                         name="uv morph")})
+    files["morph_uv_color.gltf"] = s.bytes()
+
+    # shared_mesh_two_skins (Review Focus 4): one skinned quad mesh (x, y in [0, 1], every vertex on joint 0) drawn by
+    # two nodes with two skins. Skin A = [jointA] (translation (-2, 0, 0)); skin B = [jointB, jointA] (jointB translation
+    # (1, 0, 1), jointA shared). Identity inverse bind matrices: node A draws the quad at x in [-2, -1], node B at
+    # x in [1, 2] (z 1); nothing is drawn at its rest place x in [0, 1].
+    s = Scene4()
+    qp, qi = quad(0.0, 1.0, 0.0, 1.0, 0.0)
+    attrs = {"JOINTS_0": s.u16x4([(0, 0, 0, 0)] * 4), "WEIGHTS_0": s.vec([(1.0, 0.0, 0.0, 0.0)] * 4, "VEC4")}
+    mesh = s.mesh(qp, qi, attrs=attrs, name="shared skinned quad")
+    s.node({"name": "drawn with skin A", "mesh": mesh, "skin": 0})
+    s.node({"name": "drawn with skin B", "mesh": mesh, "skin": 1})
+    rig = len(s.doc["nodes"])
+    s.node({"name": "rig", "children": [rig + 1, rig + 2]})
+    s.node({"name": "jointA", "translation": [-2.0, 0.0, 0.0]}, root=False)
+    s.node({"name": "jointB", "translation": [1.0, 0.0, 1.0]}, root=False)
+    ibm1 = s.add(f32(IDENTITY), "MAT4", 1)
+    ibm2 = s.add(f32(IDENTITY * 2), "MAT4", 2)
+    s.doc["skins"] = [{"joints": [rig + 1], "inverseBindMatrices": ibm1},
+                      {"joints": [rig + 2, rig + 1], "inverseBindMatrices": ibm2}]
+    files["shared_mesh_two_skins.gltf"] = s.bytes()
+
+
+def task4_probes() -> dict[str, tuple[int, int]]:
+    """Probe pixels (256 x 256, fit camera) of the skin8 / skin100 golden cases (tests/golden/f04/deform_cases.json)."""
+    boxes = [([-2.0, -2.0, 0.0], [2.0, 2.0, 0.0]), ([-1.0, -0.25, 0.8], [-0.5, 0.25, 0.8])]
+    return {"shadowed wall (0.75, 0, 0)": fit_camera_pixel(boxes, (0.75, 0.0, 0.0)),
+            "lit wall (0.75, 1, 0)": fit_camera_pixel(boxes, (0.75, 1.0, 0.0)),
+            "posed quad (0.3, 0, 0.8)": fit_camera_pixel(boxes, (0.3, 0.0, 0.8))}
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--check", action="store_true", help="exit 1 if a committed fixture is stale or missing")
+    ap.add_argument("--probes", action="store_true", help="print the Task 4 golden probe pixels (fit camera, 256 x 256)")
     args = ap.parse_args(argv)
+    if args.probes:
+        for name, (x, y) in task4_probes().items():
+            print(f"{name}: x {x} y {y}")
+        return 0
     files = fixtures()
     if args.check:
         stale = [rel for rel, data in files.items() if not (OUT / rel).is_file() or (OUT / rel).read_bytes() != data]

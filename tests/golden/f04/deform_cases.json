@@ -1,0 +1,1017 @@
+{
+  "phase": "f04",
+  "comment": "Plan F4 Task 4 deform cases (included by cases.json): the f04 fixtures (scripts/make_f04_assets.py) and SimpleSkin, BrainStem, MorphStressTest, RecursiveSkeletons at one time each, 256 x 256, normal mode, on vulkan, d3d11 and d3d11 FL10_0 (T0), plus r.Deform.ForceCpu=1 renders. Goldens tests/golden/ref/f04/deform_<Model>@<t>.png are this renderer's D3D11 renders generated once (spec K-C own goldens). Compare cases: GPU vs CPU on the same backend <= 0.01, FL10_0 vs FL11 <= 0.01, BrainStem with r.Skin.T0MaxJoints=16 (CPU skinning) vs the T0 uniform path <= 0.01. skin8 / skin100: a directional light (KHR_lights_punctual) and a wall; probes from make_f04_assets.py --probes: the posed quad covers (143, 128); its shadow makes (161, 128) >= 40 % darker than (161, 82) (ratio 0.6). skin100 at FL10_0 is the CPU path (100 joints > 64).",
+  "cases": [
+    {
+      "name": "deform.skin8.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/skin8.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_skin8@1.0.png",
+      "cvars": [
+        "r.IBL.Intensity=0.3"
+      ],
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F4 Task 4, spec K-C): a regression gate",
+      "probes": [
+        {
+          "name": "posed quad (0.3, 0, 0.8): red over green (the moved skin vertices cover it)",
+          "x": 143,
+          "y": 128,
+          "channelGreater": [
+            0,
+            1
+          ],
+          "margin": 40
+        },
+        {
+          "name": "wall (0.75, 0, 0) in the posed quad's shadow >= 40 % darker than the lit wall (0.75, 1, 0)",
+          "x": 161,
+          "y": 128,
+          "darkerThan": {
+            "x": 161,
+            "y": 82
+          },
+          "ratio": 0.6
+        }
+      ]
+    },
+    {
+      "name": "deform.skin8.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f04/skin8.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_skin8@1.0.png",
+      "cvars": [
+        "r.IBL.Intensity=0.3"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "Vulkan vs the D3D11 golden of the same frame",
+      "probes": [
+        {
+          "name": "posed quad (0.3, 0, 0.8): red over green (the moved skin vertices cover it)",
+          "x": 143,
+          "y": 128,
+          "channelGreater": [
+            0,
+            1
+          ],
+          "margin": 40
+        },
+        {
+          "name": "wall (0.75, 0, 0) in the posed quad's shadow >= 40 % darker than the lit wall (0.75, 1, 0)",
+          "x": 161,
+          "y": 128,
+          "darkerThan": {
+            "x": 161,
+            "y": 82
+          },
+          "ratio": 0.6
+        }
+      ]
+    },
+    {
+      "name": "deform.skin8.d3d11-fl10_0",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/skin8.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_skin8@1.0.png",
+      "cvars": [
+        "r.IBL.Intensity=0.3"
+      ],
+      "d3d11FeatureLevel": "10_0",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "K-C T0 FALLBACK (uniform array / vertex attributes / CPU) vs the FL11 golden; the exact gate is the fl10_0_vs_fl11 compare case (<= 0.01)",
+      "probes": [
+        {
+          "name": "posed quad (0.3, 0, 0.8): red over green (the moved skin vertices cover it)",
+          "x": 143,
+          "y": 128,
+          "channelGreater": [
+            0,
+            1
+          ],
+          "margin": 40
+        },
+        {
+          "name": "wall (0.75, 0, 0) in the posed quad's shadow >= 40 % darker than the lit wall (0.75, 1, 0)",
+          "x": 161,
+          "y": 128,
+          "darkerThan": {
+            "x": 161,
+            "y": 82
+          },
+          "ratio": 0.6
+        }
+      ]
+    },
+    {
+      "name": "deform.skin8.vulkan.cpu",
+      "backend": "vulkan",
+      "scene": "tests/assets/f04/skin8.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_skin8@1.0.png",
+      "cvars": [
+        "r.IBL.Intensity=0.3",
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden",
+      "probes": [
+        {
+          "name": "posed quad (0.3, 0, 0.8): red over green (the moved skin vertices cover it)",
+          "x": 143,
+          "y": 128,
+          "channelGreater": [
+            0,
+            1
+          ],
+          "margin": 40
+        },
+        {
+          "name": "wall (0.75, 0, 0) in the posed quad's shadow >= 40 % darker than the lit wall (0.75, 1, 0)",
+          "x": 161,
+          "y": 128,
+          "darkerThan": {
+            "x": 161,
+            "y": 82
+          },
+          "ratio": 0.6
+        }
+      ]
+    },
+    {
+      "name": "deform.skin8.d3d11.cpu",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/skin8.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_skin8@1.0.png",
+      "cvars": [
+        "r.IBL.Intensity=0.3",
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden",
+      "probes": [
+        {
+          "name": "posed quad (0.3, 0, 0.8): red over green (the moved skin vertices cover it)",
+          "x": 143,
+          "y": 128,
+          "channelGreater": [
+            0,
+            1
+          ],
+          "margin": 40
+        },
+        {
+          "name": "wall (0.75, 0, 0) in the posed quad's shadow >= 40 % darker than the lit wall (0.75, 1, 0)",
+          "x": 161,
+          "y": 128,
+          "darkerThan": {
+            "x": 161,
+            "y": 82
+          },
+          "ratio": 0.6
+        }
+      ]
+    },
+    {
+      "name": "deform.skin8.vulkan.gpu_vs_cpu",
+      "test": "deform.skin8.vulkan",
+      "compareWith": "deform.skin8.vulkan.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.skin8.d3d11.gpu_vs_cpu",
+      "test": "deform.skin8.d3d11",
+      "compareWith": "deform.skin8.d3d11.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.skin8.fl10_0_vs_fl11",
+      "test": "deform.skin8.d3d11-fl10_0",
+      "compareWith": "deform.skin8.d3d11",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4 / K-C: T0 FALLBACK vs the same backend at FL11"
+    },
+    {
+      "name": "deform.skin100.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/skin100.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_skin100@1.0.png",
+      "cvars": [
+        "r.IBL.Intensity=0.3"
+      ],
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F4 Task 4, spec K-C): a regression gate",
+      "probes": [
+        {
+          "name": "posed quad (0.3, 0, 0.8): red over green (the moved skin vertices cover it)",
+          "x": 143,
+          "y": 128,
+          "channelGreater": [
+            0,
+            1
+          ],
+          "margin": 40
+        },
+        {
+          "name": "wall (0.75, 0, 0) in the posed quad's shadow >= 40 % darker than the lit wall (0.75, 1, 0)",
+          "x": 161,
+          "y": 128,
+          "darkerThan": {
+            "x": 161,
+            "y": 82
+          },
+          "ratio": 0.6
+        }
+      ]
+    },
+    {
+      "name": "deform.skin100.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f04/skin100.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_skin100@1.0.png",
+      "cvars": [
+        "r.IBL.Intensity=0.3"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "Vulkan vs the D3D11 golden of the same frame",
+      "probes": [
+        {
+          "name": "posed quad (0.3, 0, 0.8): red over green (the moved skin vertices cover it)",
+          "x": 143,
+          "y": 128,
+          "channelGreater": [
+            0,
+            1
+          ],
+          "margin": 40
+        },
+        {
+          "name": "wall (0.75, 0, 0) in the posed quad's shadow >= 40 % darker than the lit wall (0.75, 1, 0)",
+          "x": 161,
+          "y": 128,
+          "darkerThan": {
+            "x": 161,
+            "y": 82
+          },
+          "ratio": 0.6
+        }
+      ]
+    },
+    {
+      "name": "deform.skin100.d3d11-fl10_0",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/skin100.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_skin100@1.0.png",
+      "cvars": [
+        "r.IBL.Intensity=0.3"
+      ],
+      "d3d11FeatureLevel": "10_0",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "K-C T0 FALLBACK (uniform array / vertex attributes / CPU) vs the FL11 golden; the exact gate is the fl10_0_vs_fl11 compare case (<= 0.01)",
+      "probes": [
+        {
+          "name": "posed quad (0.3, 0, 0.8): red over green (the moved skin vertices cover it)",
+          "x": 143,
+          "y": 128,
+          "channelGreater": [
+            0,
+            1
+          ],
+          "margin": 40
+        },
+        {
+          "name": "wall (0.75, 0, 0) in the posed quad's shadow >= 40 % darker than the lit wall (0.75, 1, 0)",
+          "x": 161,
+          "y": 128,
+          "darkerThan": {
+            "x": 161,
+            "y": 82
+          },
+          "ratio": 0.6
+        }
+      ]
+    },
+    {
+      "name": "deform.skin100.vulkan.cpu",
+      "backend": "vulkan",
+      "scene": "tests/assets/f04/skin100.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_skin100@1.0.png",
+      "cvars": [
+        "r.IBL.Intensity=0.3",
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden",
+      "probes": [
+        {
+          "name": "posed quad (0.3, 0, 0.8): red over green (the moved skin vertices cover it)",
+          "x": 143,
+          "y": 128,
+          "channelGreater": [
+            0,
+            1
+          ],
+          "margin": 40
+        },
+        {
+          "name": "wall (0.75, 0, 0) in the posed quad's shadow >= 40 % darker than the lit wall (0.75, 1, 0)",
+          "x": 161,
+          "y": 128,
+          "darkerThan": {
+            "x": 161,
+            "y": 82
+          },
+          "ratio": 0.6
+        }
+      ]
+    },
+    {
+      "name": "deform.skin100.d3d11.cpu",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/skin100.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_skin100@1.0.png",
+      "cvars": [
+        "r.IBL.Intensity=0.3",
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden",
+      "probes": [
+        {
+          "name": "posed quad (0.3, 0, 0.8): red over green (the moved skin vertices cover it)",
+          "x": 143,
+          "y": 128,
+          "channelGreater": [
+            0,
+            1
+          ],
+          "margin": 40
+        },
+        {
+          "name": "wall (0.75, 0, 0) in the posed quad's shadow >= 40 % darker than the lit wall (0.75, 1, 0)",
+          "x": 161,
+          "y": 128,
+          "darkerThan": {
+            "x": 161,
+            "y": 82
+          },
+          "ratio": 0.6
+        }
+      ]
+    },
+    {
+      "name": "deform.skin100.vulkan.gpu_vs_cpu",
+      "test": "deform.skin100.vulkan",
+      "compareWith": "deform.skin100.vulkan.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.skin100.d3d11.gpu_vs_cpu",
+      "test": "deform.skin100.d3d11",
+      "compareWith": "deform.skin100.d3d11.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.skin100.fl10_0_vs_fl11",
+      "test": "deform.skin100.d3d11-fl10_0",
+      "compareWith": "deform.skin100.d3d11",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4 / K-C: T0 FALLBACK vs the same backend at FL11"
+    },
+    {
+      "name": "deform.morph12.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/morph12.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_morph12@1.0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F4 Task 4, spec K-C): a regression gate"
+    },
+    {
+      "name": "deform.morph12.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f04/morph12.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_morph12@1.0.png",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "Vulkan vs the D3D11 golden of the same frame"
+    },
+    {
+      "name": "deform.morph12.d3d11-fl10_0",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/morph12.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_morph12@1.0.png",
+      "d3d11FeatureLevel": "10_0",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "K-C T0 FALLBACK (uniform array / vertex attributes / CPU) vs the FL11 golden; the exact gate is the fl10_0_vs_fl11 compare case (<= 0.01)"
+    },
+    {
+      "name": "deform.morph12.vulkan.cpu",
+      "backend": "vulkan",
+      "scene": "tests/assets/f04/morph12.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_morph12@1.0.png",
+      "cvars": [
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden"
+    },
+    {
+      "name": "deform.morph12.d3d11.cpu",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/morph12.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_morph12@1.0.png",
+      "cvars": [
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden"
+    },
+    {
+      "name": "deform.morph12.vulkan.gpu_vs_cpu",
+      "test": "deform.morph12.vulkan",
+      "compareWith": "deform.morph12.vulkan.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.morph12.d3d11.gpu_vs_cpu",
+      "test": "deform.morph12.d3d11",
+      "compareWith": "deform.morph12.d3d11.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.morph12.fl10_0_vs_fl11",
+      "test": "deform.morph12.d3d11-fl10_0",
+      "compareWith": "deform.morph12.d3d11",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4 / K-C: T0 FALLBACK vs the same backend at FL11"
+    },
+    {
+      "name": "deform.morph_uv_color.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/morph_uv_color.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.0,
+      "ref": "../ref/f04/deform_morph_uv_color@0.0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F4 Task 4, spec K-C): a regression gate"
+    },
+    {
+      "name": "deform.morph_uv_color.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f04/morph_uv_color.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.0,
+      "ref": "../ref/f04/deform_morph_uv_color@0.0.png",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "Vulkan vs the D3D11 golden of the same frame"
+    },
+    {
+      "name": "deform.morph_uv_color.d3d11-fl10_0",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/morph_uv_color.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.0,
+      "ref": "../ref/f04/deform_morph_uv_color@0.0.png",
+      "d3d11FeatureLevel": "10_0",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "K-C T0 FALLBACK (uniform array / vertex attributes / CPU) vs the FL11 golden; the exact gate is the fl10_0_vs_fl11 compare case (<= 0.01)"
+    },
+    {
+      "name": "deform.morph_uv_color.vulkan.cpu",
+      "backend": "vulkan",
+      "scene": "tests/assets/f04/morph_uv_color.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.0,
+      "ref": "../ref/f04/deform_morph_uv_color@0.0.png",
+      "cvars": [
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden"
+    },
+    {
+      "name": "deform.morph_uv_color.d3d11.cpu",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/morph_uv_color.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.0,
+      "ref": "../ref/f04/deform_morph_uv_color@0.0.png",
+      "cvars": [
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden"
+    },
+    {
+      "name": "deform.morph_uv_color.vulkan.gpu_vs_cpu",
+      "test": "deform.morph_uv_color.vulkan",
+      "compareWith": "deform.morph_uv_color.vulkan.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.morph_uv_color.d3d11.gpu_vs_cpu",
+      "test": "deform.morph_uv_color.d3d11",
+      "compareWith": "deform.morph_uv_color.d3d11.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.morph_uv_color.fl10_0_vs_fl11",
+      "test": "deform.morph_uv_color.d3d11-fl10_0",
+      "compareWith": "deform.morph_uv_color.d3d11",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4 / K-C: T0 FALLBACK vs the same backend at FL11"
+    },
+    {
+      "name": "deform.shared_mesh_two_skins.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/shared_mesh_two_skins.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.0,
+      "ref": "../ref/f04/deform_shared_mesh_two_skins@0.0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F4 Task 4, spec K-C): a regression gate"
+    },
+    {
+      "name": "deform.shared_mesh_two_skins.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f04/shared_mesh_two_skins.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.0,
+      "ref": "../ref/f04/deform_shared_mesh_two_skins@0.0.png",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "Vulkan vs the D3D11 golden of the same frame"
+    },
+    {
+      "name": "deform.shared_mesh_two_skins.d3d11-fl10_0",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/shared_mesh_two_skins.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.0,
+      "ref": "../ref/f04/deform_shared_mesh_two_skins@0.0.png",
+      "d3d11FeatureLevel": "10_0",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "K-C T0 FALLBACK (uniform array / vertex attributes / CPU) vs the FL11 golden; the exact gate is the fl10_0_vs_fl11 compare case (<= 0.01)"
+    },
+    {
+      "name": "deform.shared_mesh_two_skins.vulkan.cpu",
+      "backend": "vulkan",
+      "scene": "tests/assets/f04/shared_mesh_two_skins.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.0,
+      "ref": "../ref/f04/deform_shared_mesh_two_skins@0.0.png",
+      "cvars": [
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden"
+    },
+    {
+      "name": "deform.shared_mesh_two_skins.d3d11.cpu",
+      "backend": "d3d11",
+      "scene": "tests/assets/f04/shared_mesh_two_skins.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.0,
+      "ref": "../ref/f04/deform_shared_mesh_two_skins@0.0.png",
+      "cvars": [
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden"
+    },
+    {
+      "name": "deform.shared_mesh_two_skins.vulkan.gpu_vs_cpu",
+      "test": "deform.shared_mesh_two_skins.vulkan",
+      "compareWith": "deform.shared_mesh_two_skins.vulkan.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.shared_mesh_two_skins.d3d11.gpu_vs_cpu",
+      "test": "deform.shared_mesh_two_skins.d3d11",
+      "compareWith": "deform.shared_mesh_two_skins.d3d11.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.shared_mesh_two_skins.fl10_0_vs_fl11",
+      "test": "deform.shared_mesh_two_skins.d3d11-fl10_0",
+      "compareWith": "deform.shared_mesh_two_skins.d3d11",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4 / K-C: T0 FALLBACK vs the same backend at FL11"
+    },
+    {
+      "name": "deform.SimpleSkin.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/SimpleSkin/glTF/SimpleSkin.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/deform_SimpleSkin@0.5.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F4 Task 4, spec K-C): a regression gate"
+    },
+    {
+      "name": "deform.SimpleSkin.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/SimpleSkin/glTF/SimpleSkin.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/deform_SimpleSkin@0.5.png",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "Vulkan vs the D3D11 golden of the same frame"
+    },
+    {
+      "name": "deform.SimpleSkin.d3d11-fl10_0",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/SimpleSkin/glTF/SimpleSkin.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/deform_SimpleSkin@0.5.png",
+      "d3d11FeatureLevel": "10_0",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "K-C T0 FALLBACK (uniform array / vertex attributes / CPU) vs the FL11 golden; the exact gate is the fl10_0_vs_fl11 compare case (<= 0.01)"
+    },
+    {
+      "name": "deform.SimpleSkin.vulkan.cpu",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/SimpleSkin/glTF/SimpleSkin.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/deform_SimpleSkin@0.5.png",
+      "cvars": [
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden"
+    },
+    {
+      "name": "deform.SimpleSkin.d3d11.cpu",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/SimpleSkin/glTF/SimpleSkin.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/deform_SimpleSkin@0.5.png",
+      "cvars": [
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden"
+    },
+    {
+      "name": "deform.SimpleSkin.vulkan.gpu_vs_cpu",
+      "test": "deform.SimpleSkin.vulkan",
+      "compareWith": "deform.SimpleSkin.vulkan.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.SimpleSkin.d3d11.gpu_vs_cpu",
+      "test": "deform.SimpleSkin.d3d11",
+      "compareWith": "deform.SimpleSkin.d3d11.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.SimpleSkin.fl10_0_vs_fl11",
+      "test": "deform.SimpleSkin.d3d11-fl10_0",
+      "compareWith": "deform.SimpleSkin.d3d11",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4 / K-C: T0 FALLBACK vs the same backend at FL11"
+    },
+    {
+      "name": "deform.BrainStem.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_BrainStem@1.0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F4 Task 4, spec K-C): a regression gate"
+    },
+    {
+      "name": "deform.BrainStem.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_BrainStem@1.0.png",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "Vulkan vs the D3D11 golden of the same frame"
+    },
+    {
+      "name": "deform.BrainStem.d3d11-fl10_0",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_BrainStem@1.0.png",
+      "d3d11FeatureLevel": "10_0",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "K-C T0 FALLBACK (uniform array / vertex attributes / CPU) vs the FL11 golden; the exact gate is the fl10_0_vs_fl11 compare case (<= 0.01)"
+    },
+    {
+      "name": "deform.BrainStem.vulkan.cpu",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_BrainStem@1.0.png",
+      "cvars": [
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden"
+    },
+    {
+      "name": "deform.BrainStem.d3d11.cpu",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_BrainStem@1.0.png",
+      "cvars": [
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden"
+    },
+    {
+      "name": "deform.BrainStem.vulkan.gpu_vs_cpu",
+      "test": "deform.BrainStem.vulkan",
+      "compareWith": "deform.BrainStem.vulkan.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.BrainStem.d3d11.gpu_vs_cpu",
+      "test": "deform.BrainStem.d3d11",
+      "compareWith": "deform.BrainStem.d3d11.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.BrainStem.fl10_0_vs_fl11",
+      "test": "deform.BrainStem.d3d11-fl10_0",
+      "compareWith": "deform.BrainStem.d3d11",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4 / K-C: T0 FALLBACK vs the same backend at FL11"
+    },
+    {
+      "name": "deform.BrainStem.d3d11-fl10_0.t0maxjoints16",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_BrainStem@1.0.png",
+      "d3d11FeatureLevel": "10_0",
+      "cvars": [
+        "r.Skin.T0MaxJoints=16"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Skin.T0MaxJoints=16 (BrainStem: 18 joints, CPU skinning) vs the D3D11 golden"
+    },
+    {
+      "name": "deform.BrainStem.t0maxjoints16_vs_uniform",
+      "test": "deform.BrainStem.d3d11-fl10_0.t0maxjoints16",
+      "compareWith": "deform.BrainStem.d3d11-fl10_0",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the T0 CPU skinning path vs the T0 uniform-array path"
+    },
+    {
+      "name": "deform.MorphStressTest.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/MorphStressTest/glTF/MorphStressTest.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_MorphStressTest@1.0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F4 Task 4, spec K-C): a regression gate"
+    },
+    {
+      "name": "deform.MorphStressTest.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/MorphStressTest/glTF/MorphStressTest.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_MorphStressTest@1.0.png",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "Vulkan vs the D3D11 golden of the same frame"
+    },
+    {
+      "name": "deform.MorphStressTest.d3d11-fl10_0",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/MorphStressTest/glTF/MorphStressTest.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_MorphStressTest@1.0.png",
+      "d3d11FeatureLevel": "10_0",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "K-C T0 FALLBACK (uniform array / vertex attributes / CPU) vs the FL11 golden; the exact gate is the fl10_0_vs_fl11 compare case (<= 0.01)"
+    },
+    {
+      "name": "deform.MorphStressTest.vulkan.cpu",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/MorphStressTest/glTF/MorphStressTest.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_MorphStressTest@1.0.png",
+      "cvars": [
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden"
+    },
+    {
+      "name": "deform.MorphStressTest.d3d11.cpu",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/MorphStressTest/glTF/MorphStressTest.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 1.0,
+      "ref": "../ref/f04/deform_MorphStressTest@1.0.png",
+      "cvars": [
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden"
+    },
+    {
+      "name": "deform.MorphStressTest.vulkan.gpu_vs_cpu",
+      "test": "deform.MorphStressTest.vulkan",
+      "compareWith": "deform.MorphStressTest.vulkan.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.MorphStressTest.d3d11.gpu_vs_cpu",
+      "test": "deform.MorphStressTest.d3d11",
+      "compareWith": "deform.MorphStressTest.d3d11.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.MorphStressTest.fl10_0_vs_fl11",
+      "test": "deform.MorphStressTest.d3d11-fl10_0",
+      "compareWith": "deform.MorphStressTest.d3d11",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4 / K-C: T0 FALLBACK vs the same backend at FL11"
+    },
+    {
+      "name": "deform.RecursiveSkeletons.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/RecursiveSkeletons/glTF/RecursiveSkeletons.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/deform_RecursiveSkeletons@0.5.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F4 Task 4, spec K-C): a regression gate"
+    },
+    {
+      "name": "deform.RecursiveSkeletons.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/RecursiveSkeletons/glTF/RecursiveSkeletons.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/deform_RecursiveSkeletons@0.5.png",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "Vulkan vs the D3D11 golden of the same frame"
+    },
+    {
+      "name": "deform.RecursiveSkeletons.d3d11-fl10_0",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/RecursiveSkeletons/glTF/RecursiveSkeletons.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/deform_RecursiveSkeletons@0.5.png",
+      "d3d11FeatureLevel": "10_0",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "K-C T0 FALLBACK (uniform array / vertex attributes / CPU) vs the FL11 golden; the exact gate is the fl10_0_vs_fl11 compare case (<= 0.01)"
+    },
+    {
+      "name": "deform.RecursiveSkeletons.vulkan.cpu",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/RecursiveSkeletons/glTF/RecursiveSkeletons.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/deform_RecursiveSkeletons@0.5.png",
+      "cvars": [
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden"
+    },
+    {
+      "name": "deform.RecursiveSkeletons.d3d11.cpu",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/RecursiveSkeletons/glTF/RecursiveSkeletons.gltf",
+      "width": 256,
+      "height": 256,
+      "time": 0.5,
+      "ref": "../ref/f04/deform_RecursiveSkeletons@0.5.png",
+      "cvars": [
+        "r.Deform.ForceCpu=1"
+      ],
+      "thresholdFlip": 0.02,
+      "thresholdReason": "r.Deform.ForceCpu=1 vs the D3D11 golden"
+    },
+    {
+      "name": "deform.RecursiveSkeletons.vulkan.gpu_vs_cpu",
+      "test": "deform.RecursiveSkeletons.vulkan",
+      "compareWith": "deform.RecursiveSkeletons.vulkan.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.RecursiveSkeletons.d3d11.gpu_vs_cpu",
+      "test": "deform.RecursiveSkeletons.d3d11",
+      "compareWith": "deform.RecursiveSkeletons.d3d11.cpu",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4: the GPU path vs r.Deform.ForceCpu=1 on the same backend"
+    },
+    {
+      "name": "deform.RecursiveSkeletons.fl10_0_vs_fl11",
+      "test": "deform.RecursiveSkeletons.d3d11-fl10_0",
+      "compareWith": "deform.RecursiveSkeletons.d3d11",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "plan F4 Task 4 / K-C: T0 FALLBACK vs the same backend at FL11"
+    }
+  ]
+}

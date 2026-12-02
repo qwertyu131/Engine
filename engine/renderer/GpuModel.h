@@ -7,10 +7,13 @@
 // Vertex streams (pbr.hlsl VSInput; missing glTF attributes get the shader's documented defaults):
 //   stream 0  PbrVertex: POSITION, NORMAL (lines / points without NORMAL: +Z), TANGENT (none: (1, 0, 0, 1); a normal map
 //             gets MikkTSpace tangents from the loader), TEXCOORD0 / TEXCOORD1 (none: 0), COLOR0 (none: white);
-//   stream 1  skin (FG_SKIN): BLENDINDICES0 = JOINTS_0 (uint16 x 4), BLENDWEIGHT0 = WEIGHTS_0. JOINTS_1 / WEIGHTS_1
-//             (more than 4 influences) are not in the F1 shader: warned, the first four are used;
-//   stream 2  T0 morph (FG_MORPH, TIER 0): MORPH_POSITION0..7 = position deltas of the first 8 targets (more: warned);
-//   storage   T1/T2 morph: morphDeltas = [(t * vertexCount + v) * 3 + {0 position, 1 normal, 2 tangent}] (float4).
+//   stream 1  skin (FG_SKIN): BLENDINDICES0 / 1 = JOINTS_0 / 1 (uint16 x 4 each), BLENDWEIGHT0 / 1 = WEIGHTS_0 / 1
+//             (plan F4 Task 4: 8 influences; zero weights without JOINTS_1; T0 with morph targets binds set 0 only);
+//   stream 2  T0 morph (FG_MORPH, TIER 0): MORPH_POSITION0..7 = position deltas of the first 8 targets (a primitive
+//             with more takes the CPU path, Deform.h);
+//   storage   T1/T2 morph: morphDeltas = [(t * vertexCount + v) * stride + k] (float4), stride 3: k = 0 position,
+//             1 normal, 2 tangent; stride 5 (TEXCOORD / COLOR_0 deltas, plan F4 Task 4): also k = 3 (uv0.xy, uv1.xy),
+//             k = 4 colour.
 // TEXCOORD_2 / TEXCOORD_3 sampled by a material: the F1 shader has two UV sets, so the texture is sampled with
 // TEXCOORD_0 and a warning names the material and slot (never silently).
 #include "TextureUpload.h"
@@ -42,7 +45,7 @@ inline constexpr uint32_t kObjectNoNormalMap = 2u;
 struct ObjectCB {
     float world[16];
     float normalMatrix[16];
-    uint32_t morphInfo[4]; // active targets, vertex count, has tangent deltas, w = kObjectUnlit | kObjectNoNormalMap
+    uint32_t morphInfo[4]; // active targets, vertex count, morph delta stride (3 / 5), w = kObjectUnlit | kObjectNoNormalMap
     float morphWeights[2][4];
 };
 struct FrameCB {
@@ -69,9 +72,10 @@ struct PbrVertex {
     float color[4];
 };
 struct SkinVertex {
-    uint16_t joints[4];
-    float weights[4];
+    uint16_t joints[8]; // JOINTS_0, JOINTS_1 (plan F4 Task 4)
+    float weights[8];   // WEIGHTS_0, WEIGHTS_1 (zeros without JOINTS_1)
 };
+static_assert(sizeof(SkinVertex) == 48);
 inline constexpr uint32_t kT0MaxMorphTargets = 8; // bindings.hlsli T0_MAX_MORPH_TARGETS
 inline constexpr uint32_t kT0MaxJoints = 64;      // bindings.hlsli T0_MAX_JOINTS
 
@@ -84,6 +88,7 @@ struct GpuPrimitive {
     bool skinned = false;          // JOINTS_0 + WEIGHTS_0 present
     uint32_t targetCount = 0;      // morph targets (T0: <= 8 uploaded)
     bool tangentDeltas = false;
+    uint32_t morphStride = 3;      // T1/T2 float4s per target vertex (5 with TEXCOORD / COLOR_0 deltas)
     // POINTS / LINES (Sample-Renderer renderer.js NOT_TRIANGLE): without NORMAL drawn unlit (emissive + base colour),
     // with NORMAL but no TANGENT the normal texture is ignored.
     bool unlitNoNormal = false;

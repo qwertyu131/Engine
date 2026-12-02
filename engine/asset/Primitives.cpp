@@ -77,6 +77,10 @@ void deindex(Primitive& p) {
         gather(m.position, idx);
         gather(m.normal, idx);
         gather(m.tangent, idx);
+        for (auto& t : m.texCoord) {
+            gather(t, idx);
+        }
+        gather(m.color0, idx);
     }
     p.vertexCount = static_cast<uint32_t>(idx.size());
     for (uint32_t i = 0; i < p.vertexCount; ++i) {
@@ -266,17 +270,43 @@ Result<bool> buildPrimitive(const Context& c, const ModelData& model, size_t mes
             c.warn(what + ": unknown attribute ignored");
         }
     }
-    // Morph targets: POSITION / NORMAL / TANGENT deltas (VEC3).
+    // Morph targets: POSITION / NORMAL / TANGENT deltas (VEC3); TEXCOORD_0 / 1 (VEC2) and COLOR_0 (VEC3 / VEC4) deltas
+    // (plan F4 Task 4).
     for (size_t t = 0; t < in.targets.size(); ++t) {
         MorphTarget mt;
         for (const fastgltf::Attribute& a : in.targets[t]) {
             const std::string what = std::format("{} target {} {}", where, t, a.name);
+            if (a.name == "TEXCOORD_0" || a.name == "TEXCOORD_1") {
+                auto s = floatStream<2>(c, a.accessorIndex, vertexCount, what);
+                if (!s) {
+                    return std::unexpected(s.error());
+                }
+                mt.texCoord[a.name.back() - '0'] = std::move(*s);
+                continue;
+            }
+            if (a.name == "COLOR_0") {
+                auto s = floatStream<4>(c, a.accessorIndex, vertexCount, what, 3);
+                if (!s) {
+                    return std::unexpected(s.error());
+                }
+                if (c.asset.accessors[a.accessorIndex].type == fastgltf::AccessorType::Vec3) {
+                    for (Vec4& d : *s) {
+                        d[3] = 0.0f; // a VEC3 colour delta leaves alpha unchanged
+                    }
+                }
+                mt.color0 = std::move(*s);
+                continue;
+            }
+            if (a.name.rfind("TEXCOORD_", 0) == 0) {
+                c.warn(what + ": morph deltas of TEXCOORD_2 / 3 are not used (the shader has two UV sets): ignored");
+                continue;
+            }
             std::vector<Vec3>* dst = a.name == "POSITION" ? &mt.position
                                      : a.name == "NORMAL" ? &mt.normal
                                      : a.name == "TANGENT" ? &mt.tangent
                                                            : nullptr;
             if (!dst) {
-                continue; // TEXCOORD_n / COLOR_n morphs: not used by the renderer (F4 scope)
+                continue; // COLOR_1+ / application-specific morphs: not used by the renderer
             }
             auto s = floatStream<3>(c, a.accessorIndex, vertexCount, what);
             if (!s) {

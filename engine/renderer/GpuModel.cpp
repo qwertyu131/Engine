@@ -1,6 +1,7 @@
 // GPU upload of a ModelData (plan F3 Task 4). See GpuModel.h.
 #include "GpuModel.h"
 
+#include "CpuDeform.h"
 #include "asset/Geometry.h"
 
 #include <algorithm>
@@ -251,31 +252,7 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
                 continue;
             }
             std::vector<PbrVertex> v(p.vertexCount);
-            for (uint32_t i = 0; i < p.vertexCount; ++i) {
-                PbrVertex& o = v[i];
-                std::copy(p.position[i].begin(), p.position[i].end(), o.position);
-                if (!p.normal.empty()) {
-                    std::copy(p.normal[i].begin(), p.normal[i].end(), o.normal);
-                } else {
-                    o.normal[2] = 1.0f; // lines / points without NORMAL
-                }
-                if (!p.tangent.empty()) {
-                    std::copy(p.tangent[i].begin(), p.tangent[i].end(), o.tangent);
-                } else {
-                    o.tangent[0] = 1.0f, o.tangent[3] = 1.0f;
-                }
-                if (!p.texCoord[0].empty()) {
-                    o.uv0[0] = p.texCoord[0][i][0], o.uv0[1] = p.texCoord[0][i][1];
-                }
-                if (!p.texCoord[1].empty()) {
-                    o.uv1[0] = p.texCoord[1][i][0], o.uv1[1] = p.texCoord[1][i][1];
-                }
-                if (!p.color0.empty()) {
-                    std::copy(p.color0[i].begin(), p.color0[i].end(), o.color);
-                } else {
-                    o.color[0] = o.color[1] = o.color[2] = o.color[3] = 1.0f;
-                }
-            }
+            baseVertices(p, v); // CpuDeform.h: the same defaults the CPU deformer starts from
             auto vb = buffer(std::as_bytes(std::span(v)), BufferUsage::Vertex, where + " vertices");
             if (!vb) {
                 return std::unexpected(vb.error());
@@ -288,14 +265,16 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
             g.indices = *ib;
             g.indexCount = static_cast<uint32_t>(p.indices.size());
             if (!p.joints[0].empty() && !p.weights[0].empty()) {
-                if (!p.joints[1].empty()) {
-                    warn(where + ": JOINTS_1 / WEIGHTS_1 (more than 4 influences) are not in the F1 shader: the first 4 "
-                                 "are used");
-                }
-                std::vector<SkinVertex> s(p.vertexCount);
+                // Plan F4 Task 4: 8 influences (JOINTS_1 / WEIGHTS_1; zero weights when absent).
+                const bool eight = !p.joints[1].empty() && !p.weights[1].empty();
+                std::vector<SkinVertex> s(p.vertexCount, SkinVertex{});
                 for (uint32_t i = 0; i < p.vertexCount; ++i) {
                     std::copy(p.joints[0][i].begin(), p.joints[0][i].end(), s[i].joints);
                     std::copy(p.weights[0][i].begin(), p.weights[0][i].end(), s[i].weights);
+                    if (eight) {
+                        std::copy(p.joints[1][i].begin(), p.joints[1][i].end(), s[i].joints + 4);
+                        std::copy(p.weights[1][i].begin(), p.weights[1][i].end(), s[i].weights + 4);
+                    }
                 }
                 auto sb = buffer(std::as_bytes(std::span(s)), BufferUsage::Vertex, where + " skin");
                 if (!sb) {
@@ -307,12 +286,9 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
             if (!p.targets.empty()) {
                 g.targetCount = static_cast<uint32_t>(p.targets.size());
                 if (t0) {
-                    // T0: position deltas of the first 8 targets as MORPH_POSITION0..7.
-                    if (g.targetCount > kT0MaxMorphTargets) {
-                        warn(std::format("{}: {} morph targets, T0 renders the first {}", where, g.targetCount,
-                                         kT0MaxMorphTargets));
-                        g.targetCount = kT0MaxMorphTargets;
-                    }
+                    // T0: position deltas of the first 8 targets as MORPH_POSITION0..7 (the vertex-attribute path;
+                    // a primitive with more targets, or other deltas, takes the CPU path: Deform.h planDeform).
+                    g.targetCount = std::min(g.targetCount, kT0MaxMorphTargets);
                     std::vector<float> a(size_t(p.vertexCount) * kT0MaxMorphTargets * 3, 0.0f);
                     for (uint32_t t = 0; t < g.targetCount; ++t) {
                         if (p.targets[t].position.empty()) {
@@ -330,16 +306,35 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
                     }
                     g.morphAttributes = *mb;
                 } else {
-                    std::vector<float> d(size_t(g.targetCount) * p.vertexCount * 3 * 4, 0.0f);
+                    // Plan F4 Task 4: stride 5 when a target has TEXCOORD_0 / 1 or COLOR_0 deltas (morph.hlsli).
+                    bool extra = false;
+                    for (const asset::MorphTarget& mt : p.targets) {
+                        extra = extra || !mt.texCoord[0].empty() || !mt.texCoord[1].empty() || !mt.color0.empty();
+                    }
+                    g.morphStride = extra ? 5u : 3u;
+                    const size_t stride = g.morphStride;
+                    std::vector<float> d(size_t(g.targetCount) * p.vertexCount * stride * 4, 0.0f);
                     for (uint32_t t = 0; t < g.targetCount; ++t) {
                         const asset::MorphTarget& mt = p.targets[t];
                         g.tangentDeltas = g.tangentDeltas || !mt.tangent.empty();
                         for (uint32_t i = 0; i < p.vertexCount; ++i) {
-                            const size_t base = (size_t(t) * p.vertexCount + i) * 3;
+                            const size_t base = (size_t(t) * p.vertexCount + i) * stride;
                             const std::vector<asset::Vec3>* streams[3] = {&mt.position, &mt.normal, &mt.tangent};
                             for (int k = 0; k < 3; ++k) {
                                 if (!streams[k]->empty()) {
                                     std::copy((*streams[k])[i].begin(), (*streams[k])[i].end(), &d[(base + k) * 4]);
+                                }
+                            }
+                            if (stride == 5) {
+                                float* uv = &d[(base + 3) * 4];
+                                if (!mt.texCoord[0].empty()) {
+                                    uv[0] = mt.texCoord[0][i][0], uv[1] = mt.texCoord[0][i][1];
+                                }
+                                if (!mt.texCoord[1].empty()) {
+                                    uv[2] = mt.texCoord[1][i][0], uv[3] = mt.texCoord[1][i][1];
+                                }
+                                if (!mt.color0.empty()) {
+                                    std::copy(mt.color0[i].begin(), mt.color0[i].end(), &d[(base + 4) * 4]);
                                 }
                             }
                         }

@@ -72,6 +72,9 @@ struct RenderCVars {
     CVar* shadowDistance;
     CVar* sgShadowQuality;
     CVar* sgLightingQuality;
+    CVar* skinT0MaxJoints;   // r.Skin.T0MaxJoints (plan F4 Task 4): T0 uniform-array skinning limit, <= 64
+    CVar* morphT0MaxTargets; // r.Morph.T0MaxTargets: T0 vertex-attribute morph limit, <= 8
+    CVar* deformForceCpu;    // r.Deform.ForceCpu (Cheat): the CPU deformer on any tier (parity tests)
     CVar* animationLoop; // r.Animation.Loop (plan F4 Task 3): 1 = t % duration (Sample-Viewer), 0 = clamped
 };
 // Registers the cvars on the first call (process-wide registry).

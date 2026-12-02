@@ -85,3 +85,13 @@ values at `CVarSource::Code` (each change logged). The engine-internal `rhi::IDe
 
 Renderer cvar `r.Animation.Loop` (bool, default 1: `t % duration` as Sample-Viewer; 0: clamped to the duration). The
 engine-internal RHI gained `BufferDesc::dynamic` and `IDevice::updateBuffer` (per-frame buffers; not part of the facade).
+
+## F4 (plan F4 Task 4): skinning / morph completeness, feature status
+
+| Addition | Why |
+|---|---|
+| `Scene.h`: `FeatureState` (`On`, `Fallback`, `Off`), `FeatureStatus` (`feature`, `state`, `detail`), `SceneInfo::features` | how skinning and morph targets run for a scene (GPU storage buffer, T0 uniform array / vertex attributes, or the CPU fallback with its reason); the viewer lists it (Task 7); F5's resolver absorbs it |
+
+Renderer cvars `r.Skin.T0MaxJoints` (default / max 64), `r.Morph.T0MaxTargets` (default / max 8; values above clamp
+with a warning) and `r.Deform.ForceCpu` (Cheat, default 0: the CPU deformer on every tier). Read when a scene is
+instantiated. `headless` prints the features as `[info] feature <name>: ON|FALLBACK|OFF (<detail>)`.

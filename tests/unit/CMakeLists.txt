@@ -306,12 +306,13 @@ if(TARGET shaders)
 
     # Animation through the facade (plan F4 Task 3): the CPU sampler (engine internals) gives the expected poses. ctest
     # names unit.renderer.anim.<backend> (matched by -R unit.renderer).
-    add_executable(renderer_animation_tests renderer/test_animation_facade.cpp
+    add_executable(renderer_animation_tests renderer/test_animation_facade.cpp renderer/test_deform.cpp
         renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_animation_tests PRIVATE engine::facade engine::renderer engine::scene engine::asset
         nlohmann_json::nlohmann_json doctest::doctest)
-    target_compile_definitions(renderer_animation_tests PRIVATE DOCTEST_CONFIG_IMPLEMENT
+    set_source_files_properties(renderer/test_animation_facade.cpp PROPERTIES COMPILE_DEFINITIONS DOCTEST_CONFIG_IMPLEMENT)
+    target_compile_definitions(renderer_animation_tests PRIVATE
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
         ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
         ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")

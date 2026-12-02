@@ -54,11 +54,21 @@ struct AnimationInfo {
     uint32_t ignoredChannels = 0;
 };
 
+// How a renderer feature runs for a scene (plan F4 Task 4; the spec 6 resolver of F5 absorbs it): On, Fallback (a
+// documented substitute, spec 6.2) or Off; `detail` names the method or the reason. Logged at instantiate.
+enum class FeatureState : uint8_t { On, Fallback, Off };
+struct FeatureStatus {
+    std::string feature; // "skinning", "morph targets" (F4 Task 4); "KHR_animation_pointer" (F4 Task 5)
+    FeatureState state = FeatureState::On;
+    std::string detail;  // e.g. "storage buffer", "uniform array (<= 64 joints)", "CPU skinning: ..."
+};
+
 struct SceneInfo {
     uint32_t drawCount = 0;    // node-primitive draws
     bool extentsValid = false; // false: nothing with bounds (empty scene)
     std::array<float, 3> extentMin{0, 0, 0};
     std::array<float, 3> extentMax{0, 0, 0};
+    std::vector<FeatureStatus> features; // plan F4 Task 4: the features the scene uses (none for a static scene)
 };
 
 } // namespace eng

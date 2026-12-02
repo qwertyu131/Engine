@@ -29,9 +29,9 @@ ShadowVSOutput VSMain(VSInput input)
 #endif
     ShadowVSOutput o;
     o.position = mul(viewProj, mul(world, position));
-    o.uv0 = input.uv0;
-    o.uv1 = input.uv1;
-    o.color = input.color;
+    o.uv0 = input.uv0 + morph.uv0; // the same TEXCOORD / COLOR_0 morph as pbr.hlsl (MASK alpha)
+    o.uv1 = input.uv1 + morph.uv1;
+    o.color = input.color + morph.color;
     return o;
 }
 

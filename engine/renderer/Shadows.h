@@ -20,6 +20,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace eng::renderer {
@@ -60,5 +61,15 @@ ShadowPlan planShadows(const std::vector<SceneLight>& lights, const LightingSett
 
 // True when the sphere (centre, radius) is not fully outside the tile's frustum.
 bool sphereInTile(const ShadowTile& tile, const scene::Vec3& centre, float radius);
+
+// Plan F4 Task 4: a shadow caster's world bounding sphere (from its animated bounds when it is skinned / morphed);
+// valid = false: unbounded (always drawn).
+struct CasterSphere {
+    scene::Vec3 centre{0, 0, 0};
+    float radius = 0.0f;
+    bool valid = false;
+};
+// Indices of the casters drawn into `tile`: those whose sphere touches its frustum, and every invalid one.
+std::vector<uint32_t> casterIndicesInTile(const ShadowTile& tile, std::span<const CasterSphere> casters);
 
 } // namespace eng::renderer

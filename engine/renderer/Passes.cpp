@@ -1,6 +1,7 @@
 // Passes of a glTF scene (plan F3 Task 4). See Passes.h.
 #include "Passes.h"
 
+#include "CpuDeform.h"
 #include "builtin/Ibl.h"
 #include "core/Log.h"
 #include "rhi/ShaderLibrary.h"
@@ -108,14 +109,9 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
         return std::unexpected(gpu.error());
     }
     gpu_ = std::move(*gpu);
-    for (const scene::DrawNode& d : scene_.draws) {
-        const asset::Node& n = model_.nodes[d.node];
-        if (n.skin >= 0 && tier_ == "T0" && d.joints.size() / 2 > kT0MaxJoints) {
-            diags.push_back({asset::Diagnostic::Warning,
-                             std::format("node {}: skin with {} joints, T0 renders the first {}", d.node,
-                                         d.joints.size() / 2, kT0MaxJoints)});
-        }
-    }
+    // Plan F4 Task 4: the deformation path of every draw (T0 uniform / vertex-attribute limits, the CPU fallback beyond
+    // them, r.Deform.ForceCpu) and the scene's skinning / morph feature status.
+    planDeformation(diags);
     if (auto r = background_.init(dev_, shaderDir_, colorFormat_, Format::D32_FLOAT, tier_ == "T0"); !r) {
         return r;
     }
@@ -280,7 +276,14 @@ void ModelRenderer::refreshBounds() {
         }
         const auto& prims = gpu_->meshes()[dn.mesh];
         for (uint32_t p = 0; p < prims.size(); ++p) {
-            const asset::Bounds& b = prims[p].bounds;
+            asset::Bounds b = prims[p].bounds;
+            // Plan F4 Task 4: a skinned / morphed primitive's box at the current pose (Deform.h animatedBounds).
+            if (auto rit = drawRes_.find({d, p}); rit != drawRes_.end() && rit->second.animatedBounds) {
+                const Box ab = animatedBounds(rit->second.bounds, dn.joints, dn.morphWeights);
+                b.valid = ab.valid;
+                b.min = ab.min;
+                b.max = ab.max;
+            }
             if (!b.valid) {
                 continue;
             }
@@ -317,7 +320,7 @@ ObjectCB ModelRenderer::objectData(uint32_t d, const GpuPrimitive& g) const {
     copyMat(ob.normalMatrix, dn.normalMatrix);
     ob.morphInfo[0] = std::min<uint32_t>(g.targetCount, static_cast<uint32_t>(dn.morphWeights.size()));
     ob.morphInfo[1] = g.vertexCount;
-    ob.morphInfo[2] = g.tangentDeltas ? 1u : 0u;
+    ob.morphInfo[2] = g.targetCount > 0 ? g.morphStride : 0u; // T1/T2 delta stride (plan F4 Task 4)
     ob.morphInfo[3] = (g.unlitNoNormal ? kObjectUnlit : 0u) | (g.ignoreNormalMap ? kObjectNoNormalMap : 0u);
     for (uint32_t t = 0; t < 8 && t < dn.morphWeights.size(); ++t) {
         ob.morphWeights[t / 4][t % 4] = dn.morphWeights[t];
@@ -404,8 +407,9 @@ Result<void> ModelRenderer::makeDrawResources() {
             if (g.indexCount == 0) {
                 continue;
             }
-            DrawResources res;
-            res.objectDynamic = nodeAnimated[dn.node] != 0 || (t0 && g.targetCount > 0 && weightsAnimated);
+            DrawResources& res = drawRes_[{d, p}]; // planDeformation made it (plan, bounds)
+            const bool cpu = res.plan.skin == DeformPath::Cpu || res.plan.morph == DeformPath::Cpu;
+            res.objectDynamic = nodeAnimated[dn.node] != 0 || (t0 && !cpu && g.targetCount > 0 && weightsAnimated);
             const ObjectCB ob = objectData(d, g);
             BufferDesc bd;
             bd.size = sizeof(ob);
@@ -417,6 +421,16 @@ Result<void> ModelRenderer::makeDrawResources() {
                 return std::unexpected(ob_.error());
             }
             res.object = keep(*ob_);
+            if (cpu) {
+                // Plan F4 Task 4: CPU-deformed stream 0 (morph then skin, CpuDeform.h), rewritten when an animation
+                // moves the joints / weights; no joint or morph buffers.
+                res.cpuDynamic = (res.plan.skin == DeformPath::Cpu && jointsAnimated) ||
+                                 (res.plan.morph == DeformPath::Cpu && weightsAnimated);
+                if (auto r = writeCpuVertices(d, p, true); !r) {
+                    return r;
+                }
+                continue;
+            }
             if (!dn.joints.empty() && g.skinned) {
                 res.jointsDynamic = jointsAnimated;
                 const std::vector<float> j = jointData(d);
@@ -445,9 +459,95 @@ Result<void> ModelRenderer::makeDrawResources() {
                 }
                 res.morphWeights = keep(*wb);
             }
-            drawRes_[{d, p}] = res;
         }
     }
+    return {};
+}
+
+void ModelRenderer::planDeformation(std::vector<asset::Diagnostic>& diags) {
+    const RenderCVars& rc = renderCVars();
+    forceCpu_ = rc.deformForceCpu->getBool();
+    const int tier = tier_ == "T0" ? 0 : tier_ == "T1" ? 1 : 2;
+    const auto maxJoints = static_cast<uint32_t>(std::max(0, rc.skinT0MaxJoints->getInt()));
+    const auto maxTargets = static_cast<uint32_t>(std::max(0, rc.morphT0MaxTargets->getInt()));
+    bool anySkin = false, anyMorph = false;
+    std::string skinCpu, morphCpu;
+    for (uint32_t d = 0; d < scene_.draws.size(); ++d) {
+        const scene::DrawNode& dn = scene_.draws[d];
+        const asset::Node& node = model_.nodes[dn.node];
+        const auto& prims = gpu_->meshes()[dn.mesh];
+        for (uint32_t p = 0; p < prims.size(); ++p) {
+            const GpuPrimitive& g = prims[p];
+            if (g.indexCount == 0) {
+                continue;
+            }
+            const asset::Primitive& ap = model_.meshes[dn.mesh].primitives[p];
+            const bool skinned = node.skin >= 0 && !dn.joints.empty() && g.skinned;
+            const bool morph = !ap.targets.empty();
+            const auto joints = skinned ? static_cast<uint32_t>(model_.skins[node.skin].joints.size()) : 0u;
+            DrawResources& res = drawRes_[{d, p}];
+            res.plan = planDeform(ap, joints, tier, maxJoints, maxTargets);
+            if (forceCpu_ && (skinned || morph)) {
+                res.plan.skin = skinned ? DeformPath::Cpu : DeformPath::Gpu;
+                res.plan.morph = morph ? DeformPath::Cpu : DeformPath::Gpu;
+                res.plan.reason = "r.Deform.ForceCpu";
+            }
+            res.animatedBounds = skinned || morph;
+            if (res.animatedBounds) {
+                res.bounds = makePrimitiveBounds(ap, skinned);
+            }
+            anySkin = anySkin || skinned;
+            anyMorph = anyMorph || morph;
+            const std::string where = std::format("mesh {} primitive {}", dn.mesh, p);
+            if (skinned && res.plan.skin == DeformPath::Cpu && skinCpu.empty()) {
+                skinCpu = std::format("{} (skin {}, {} joints): {}", where, node.skin, joints, res.plan.reason);
+            }
+            if (morph && res.plan.morph == DeformPath::Cpu && morphCpu.empty()) {
+                morphCpu = std::format("{} ({} targets): {}", where, ap.targets.size(), res.plan.reason);
+            }
+        }
+    }
+    features_.clear();
+    if (anySkin) {
+        features_.push_back(!skinCpu.empty() ? Feature{"skinning", 1, "CPU skinning: " + skinCpu}
+                            : tier == 0      ? Feature{"skinning", 1, std::format("uniform array (<= {} joints)", maxJoints)}
+                                             : Feature{"skinning", 0, "storage buffer"});
+    }
+    if (anyMorph) {
+        features_.push_back(!morphCpu.empty() ? Feature{"morph targets", 1, "CPU morph: " + morphCpu}
+                            : tier == 0
+                                ? Feature{"morph targets", 1,
+                                          std::format("vertex attributes (<= {} position-only targets)", maxTargets)}
+                                : Feature{"morph targets", 0, "storage buffer"});
+    }
+    for (const Feature& f : features_) {
+        diags.push_back({asset::Diagnostic::Info, std::format("feature {}: {} ({})", f.feature,
+                                                              f.state == 0 ? "ON" : f.state == 1 ? "FALLBACK" : "OFF",
+                                                              f.detail)});
+    }
+}
+
+Result<void> ModelRenderer::writeCpuVertices(uint32_t d, uint32_t p, bool create) {
+    DrawResources& res = drawRes_.at({d, p});
+    const scene::DrawNode& dn = scene_.draws[d];
+    const asset::Primitive& ap = model_.meshes[dn.mesh].primitives[p];
+    std::vector<PbrVertex> v(ap.vertexCount);
+    const std::span<const scene::Mat4> joints =
+        res.plan.skin == DeformPath::Cpu ? std::span<const scene::Mat4>(dn.joints) : std::span<const scene::Mat4>{};
+    deformCpu(ap, joints, dn.morphWeights, v);
+    if (!create) {
+        return dev_.updateBuffer(res.cpuVertices, std::as_bytes(std::span(v)));
+    }
+    BufferDesc bd;
+    bd.size = std::max<uint64_t>(v.size() * sizeof(PbrVertex), 16);
+    bd.usage = BufferUsage::Vertex;
+    bd.dynamic = res.cpuDynamic;
+    bd.debugName = std::format("draw {} primitive {} CPU-deformed vertices", d, p);
+    auto b = dev_.createBuffer(bd, std::as_bytes(std::span(v)));
+    if (!b) {
+        return std::unexpected(b.error());
+    }
+    res.cpuVertices = keep(*b);
     return {};
 }
 
@@ -488,6 +588,11 @@ Result<void> ModelRenderer::update(double time, bool loop) {
         if (res.weightsDynamic) {
             const std::vector<float> w = weightData(d, g);
             if (auto r = dev_.updateBuffer(res.morphWeights, std::as_bytes(std::span(w))); !r) {
+                return r;
+            }
+        }
+        if (res.cpuDynamic) {
+            if (auto r = writeCpuVertices(d, p, false); !r) {
                 return r;
             }
         }
@@ -601,6 +706,12 @@ VertexLayout ModelRenderer::vertexLayout(const DrawItem& item) const {
         vl.buffers.push_back({sizeof(SkinVertex), false});
         vl.attributes.push_back({"BLENDINDICES0", Format::RGBA16_UINT, slot, offsetof(SkinVertex, joints)});
         vl.attributes.push_back({"BLENDWEIGHT0", Format::RGBA32_FLOAT, slot, offsetof(SkinVertex, weights)});
+        if (!(tier_ == "T0" && item.morph)) { // vertex.hlsli SKIN_EIGHT_INFLUENCES (plan F4 Task 4)
+            vl.attributes.push_back(
+                {"BLENDINDICES1", Format::RGBA16_UINT, slot, uint32_t(offsetof(SkinVertex, joints) + 8)});
+            vl.attributes.push_back(
+                {"BLENDWEIGHT1", Format::RGBA32_FLOAT, slot, uint32_t(offsetof(SkinVertex, weights) + 16)});
+        }
         ++slot;
     }
     if (item.morph && tier_ == "T0") {
@@ -677,7 +788,7 @@ Result<const ModelRenderer::Pipeline*> ModelRenderer::shadowPipeline(const DrawI
 
 // Shadow atlas pass: one depth-only render pass over the whole atlas (cleared to 1), every tile its viewport / scissor,
 // its Frame cbuffer (viewProj = the tile's) and the casters whose world bounding sphere touches the tile's frustum
-// (skinned / morphed casters are always drawn: their bounds are the base mesh's).
+// (casterIndicesInTile; plan F4 Task 4: skinned / morphed casters by their animated bounds at the current pose).
 Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& plan, const DrawLists& lists,
                                           std::vector<BindGroupHandle>& transient) {
     if (!atlas_ || atlasSize_ != plan.atlasSize) {
@@ -755,19 +866,20 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
     rp.depth.store = StoreOp::Store;
     rp.depth.clearDepth = 1.0f;
     cmd.beginRenderPass(rp);
+    std::vector<CasterSphere> spheres(casters.size());
+    for (size_t i = 0; i < casters.size(); ++i) {
+        if (auto sp = drawSpheres_.find({casters[i].item->draw, casters[i].item->primitive}); sp != drawSpheres_.end()) {
+            spheres[i] = {sp->second.first, sp->second.second, true};
+        }
+    }
     for (size_t t = 0; t < plan.tiles.size(); ++t) {
         const ShadowTile& tile = plan.tiles[t];
         const auto x = static_cast<int32_t>(tile.rect[0]), y = static_cast<int32_t>(tile.rect[1]);
         const auto size = static_cast<uint32_t>(tile.rect[2]);
         cmd.setViewport({float(x), float(y), float(size), float(size), 0.0f, 1.0f});
         cmd.setScissor({x, y, size, size});
-        for (const Caster& c : casters) {
-            if (!c.item->skinned && !c.item->morph) {
-                auto sp = drawSpheres_.find({c.item->draw, c.item->primitive});
-                if (sp != drawSpheres_.end() && !sphereInTile(tile, sp->second.first, sp->second.second)) {
-                    continue;
-                }
-            }
+        for (const uint32_t ci : casterIndicesInTile(tile, spheres)) {
+            const Caster& c = casters[ci];
             cmd.setPipeline(c.pipeline->handle);
             if (BindGroupHandle g = tileGroups[t][c.pipeline]) {
                 cmd.setBindGroup(0, g);
@@ -780,7 +892,7 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
             }
             const GpuPrimitive& g = *c.item->prim;
             uint32_t slot = 0;
-            cmd.setVertexBuffer(slot++, g.vertices, 0);
+            cmd.setVertexBuffer(slot++, c.item->vertices, 0);
             if (c.item->skinned) {
                 cmd.setVertexBuffer(slot++, g.skin, 0);
             }
@@ -901,7 +1013,33 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
     if (!depth_) {
         return std::unexpected(Error{2, "glTF passes: record before resize"});
     }
-    const DrawLists lists = buildDrawLists(scene_, model_, *gpu_, frame.cameraPosition);
+    DrawLists lists = buildDrawLists(scene_, model_, *gpu_, frame.cameraPosition);
+    // Plan F4 Task 4: CPU-deformed primitives draw their own stream 0 with the SKIN0 MORPH0 pipeline; skinned / morphed
+    // primitives sort by their animated bounds' centre.
+    bool resort = false;
+    for (std::vector<DrawItem>* l : {&lists.opaque, &lists.blend}) {
+        for (DrawItem& it : *l) {
+            const DrawResources& r = drawRes_.at({it.draw, it.primitive});
+            if (r.cpuVertices) {
+                it.skinned = false;
+                it.morph = false;
+                it.vertices = r.cpuVertices;
+            }
+            if (r.animatedBounds) {
+                if (auto sp = drawSpheres_.find({it.draw, it.primitive}); sp != drawSpheres_.end()) {
+                    const scene::Vec3 dv = scene::sub(sp->second.first, frame.cameraPosition);
+                    it.distance = std::sqrt(scene::dot(dv, dv));
+                    resort = true;
+                }
+            }
+        }
+    }
+    if (resort) {
+        std::stable_sort(lists.opaque.begin(), lists.opaque.end(),
+                         [](const DrawItem& a, const DrawItem& b) { return a.distance < b.distance; });
+        std::stable_sort(lists.blend.begin(), lists.blend.end(),
+                         [](const DrawItem& a, const DrawItem& b) { return a.distance > b.distance; });
+    }
 
     FrameCB fcb{};
     copyMat(fcb.viewProj, frame.proj * frame.view);
@@ -1129,7 +1267,7 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
         }
         const GpuPrimitive& g = *p.item->prim;
         uint32_t slot = 0;
-        cmd.setVertexBuffer(slot++, g.vertices, 0);
+        cmd.setVertexBuffer(slot++, p.item->vertices, 0);
         if (p.item->skinned) {
             cmd.setVertexBuffer(slot++, g.skin, 0);
         }

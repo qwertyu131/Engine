@@ -306,3 +306,242 @@ TEST_CASE("Review Focus 3: scale_flip.gltf: nothing drawn at scale 0, the mirror
 
 } // TEST_SUITE
 
+// --- plan F4 Task 4 ------------------------------------------------------------------------------------------------
+
+namespace {
+
+bool isT0() {
+    return g_desc.d3d11FeatureLevelCap == 0xa000;
+}
+
+const eng::FeatureStatus* feature(const eng::SceneInfo& info, const char* name) {
+    for (const eng::FeatureStatus& f : info.features) {
+        if (f.feature == name) {
+            return &f;
+        }
+    }
+    return nullptr;
+}
+
+eng::Camera lookAtZ(float x, float y, float distance) {
+    eng::Camera c;
+    c.position = {x, y, distance};
+    c.target = {x, y, 0.0f};
+    c.yfov = 0.785398163f;
+    c.znear = 0.1f;
+    c.zfar = 100.0f;
+    return c;
+}
+
+// Resets the T0 / deform cvars a case changed (the cvar registry is process-wide).
+struct CVarReset {
+    eng::Renderer& r;
+    ~CVarReset() {
+        (void)r.settings().set("r.Skin.T0MaxJoints", "64");
+        (void)r.settings().set("r.Morph.T0MaxTargets", "8");
+        (void)r.settings().set("r.Deform.ForceCpu", "0");
+    }
+};
+
+std::unique_ptr<eng::Renderer> makeRenderer() {
+    eng::RendererDesc d = g_desc;
+    d.width = d.height = kSize;
+    auto r = eng::Renderer::create(d);
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    REQUIRE((*r)->settings().set("r.Background", "Color"));
+    REQUIRE((*r)->settings().set("r.Background.Color", "1,0,1"));
+    return std::move(*r);
+}
+
+struct Opened {
+    eng::AssetHandle asset;
+    eng::SceneHandle scene;
+};
+Opened openIn(eng::Renderer& r, const std::filesystem::path& file) {
+    auto a = r.loadAsset(file);
+    REQUIRE_MESSAGE(a.has_value(), (a ? std::string() : a.error().message));
+    auto s = r.instantiate(*a);
+    REQUIRE_MESSAGE(s.has_value(), (s ? std::string() : s.error().message));
+    r.setCamera(r.fitCamera(*s, 1.0f));
+    return {*a, *s};
+}
+
+} // namespace
+
+TEST_SUITE("renderer.deform.facade") {
+
+TEST_CASE("Review Focus 4: shared_mesh_two_skins: one mesh, two nodes, each drawn at its own skin's pose") {
+    Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f04" / "shared_mesh_two_skins.gltf");
+    const eng::Camera c = lookAtZ(0.0f, 0.5f, 7.0f);
+    f.r->setCamera(c);
+    const M4 vp = viewProj(c, 1.0);
+    const eng::Image img = render(f);
+    const auto a = project(vp, {-1.5, 0.5, 0.0}), b = project(vp, {1.5, 0.5, 1.0}), rest = project(vp, {0.5, 0.5, 0.0});
+    CHECK_FALSE(isBackground(pixel(img, a[0], a[1]))); // skin A: x in [-2, -1]
+    CHECK_FALSE(isBackground(pixel(img, b[0], b[1]))); // skin B: x in [1, 2], z 1
+    CHECK(isBackground(pixel(img, rest[0], rest[1]))); // the mesh's rest place: no node draws there
+    done(f);
+}
+
+TEST_CASE("Review Focus 4: RecursiveSkeletons at t = 0.5 renders, validation 0") {
+    Fixture f = open(sample("RecursiveSkeletons"));
+    const eng::Image img = renderAt(f, 0.5);
+    CHECK(count(img, [](const std::array<int, 3>& p) { return !isBackground(p); }) > 500);
+    done(f);
+}
+
+TEST_CASE("skin8: the vertices driven only by WEIGHTS_1 are at their moved position (t = 1)") {
+    Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f04" / "skin8.gltf");
+    const eng::Camera c = lookAtZ(0.0f, 0.0f, 4.0f);
+    f.r->setCamera(c);
+    const M4 vp = viewProj(c, 1.0);
+    const auto moved = project(vp, {0.3, 0.0, 0.8});
+    const eng::Image at0 = renderAt(f, 0.0);
+    const eng::Image at1 = renderAt(f, 1.0);
+    const auto p0 = pixel(at0, moved[0], moved[1]), p1 = pixel(at1, moved[0], moved[1]);
+    CAPTURE(p1[0]);
+    CAPTURE(p1[1]);
+    CHECK(p1[0] > p1[1] + 40); // the red quad covers x = 0.3 only when JOINTS_1 / WEIGHTS_1 move its right edge
+    CHECK_FALSE(p0[0] > p0[1] + 40);
+    const eng::SceneInfo info1 = f.r->sceneInfo(f.scene);
+    const eng::FeatureStatus* s = feature(info1, "skinning");
+    REQUIRE(s != nullptr);
+    CHECK(s->state == (isT0() ? eng::FeatureState::Fallback : eng::FeatureState::On));
+    CHECK(s->detail == (isT0() ? "uniform array (<= 64 joints)" : "storage buffer"));
+    done(f);
+}
+
+TEST_CASE("morph_uv_color: COLOR_0 and TEXCOORD_0 morph deltas are applied (green quad, blue texel)") {
+    Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f04" / "morph_uv_color.gltf");
+    const eng::Camera c = lookAtZ(0.0f, 0.5f, 4.0f);
+    f.r->setCamera(c);
+    const M4 vp = viewProj(c, 1.0);
+    const eng::Image img = render(f);
+    const auto a = project(vp, {-0.6, 0.5, 0.0}), b = project(vp, {0.6, 0.5, 0.0});
+    const auto pa = pixel(img, a[0], a[1]), pb = pixel(img, b[0], b[1]);
+    CAPTURE(pa[0]);
+    CAPTURE(pa[1]);
+    CAPTURE(pa[2]);
+    CAPTURE(pb[0]);
+    CAPTURE(pb[1]);
+    CAPTURE(pb[2]);
+    CHECK(pa[1] > pa[0] + 40); // white + (-1, 0, -1) = green
+    CHECK(pa[1] > pa[2] + 40);
+    CHECK(pb[2] > pb[0] + 40); // u 0.25 + 0.5 = 0.75: the blue texel
+    const eng::SceneInfo info2 = f.r->sceneInfo(f.scene);
+    const eng::FeatureStatus* m = feature(info2, "morph targets");
+    REQUIRE(m != nullptr);
+    if (isT0()) {
+        CHECK(m->state == eng::FeatureState::Fallback);
+        CHECK(m->detail.rfind("CPU morph", 0) == 0);
+    } else {
+        CHECK(m->state == eng::FeatureState::On);
+    }
+    done(f);
+}
+
+TEST_CASE("skin100 and morph12 report FALLBACK CPU at T0 (SceneInfo::features); ON storage buffer at T1 / T2") {
+    for (const char* name : {"skin100.gltf", "morph12.gltf"}) {
+        const std::string file = name;
+        CAPTURE(file);
+        Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f04" / u8(file));
+        (void)renderAt(f, 1.0);
+        const bool skin = file == "skin100.gltf";
+        const eng::SceneInfo info3 = f.r->sceneInfo(f.scene);
+        const eng::FeatureStatus* s = feature(info3, skin ? "skinning" : "morph targets");
+        REQUIRE(s != nullptr);
+        CAPTURE(s->detail);
+        if (isT0()) {
+            CHECK(s->state == eng::FeatureState::Fallback);
+            CHECK(s->detail.rfind(skin ? "CPU skinning" : "CPU morph", 0) == 0);
+            CHECK(s->detail.find(skin ? "100 joints > r.Skin.T0MaxJoints 64" : "12 targets > r.Morph.T0MaxTargets 8") !=
+                  std::string::npos);
+        } else {
+            CHECK(s->state == eng::FeatureState::On);
+            CHECK(s->detail == "storage buffer");
+        }
+        done(f);
+    }
+}
+
+TEST_CASE("cvars: values above the shader constants clamp; r.Skin.T0MaxJoints / r.Morph.T0MaxTargets move T0 draws "
+          "to the CPU path") {
+    {
+        auto r = makeRenderer();
+        CVarReset reset{*r};
+        REQUIRE(r->settings().set("r.Skin.T0MaxJoints", "100"));
+        CHECK(r->settings().find("r.Skin.T0MaxJoints")->getInt() == 64); // clamped (warning logged)
+        REQUIRE(r->settings().set("r.Morph.T0MaxTargets", "9"));
+        CHECK(r->settings().find("r.Morph.T0MaxTargets")->getInt() == 8);
+    }
+    {
+        // BrainStem's skins have 18 joints: CPU skinning at T0 with a limit of 16, and it still renders.
+        auto r = makeRenderer();
+        CVarReset reset{*r};
+        REQUIRE(r->settings().set("r.Skin.T0MaxJoints", "16"));
+        const Opened o = openIn(*r, sample("BrainStem"));
+        r->setTime(0.5);
+        REQUIRE(r->renderFrame().has_value());
+        auto img = r->readback();
+        REQUIRE(img.has_value());
+        CHECK(count(*img, [](const std::array<int, 3>& p) { return !isBackground(p); }) > 500);
+        const eng::SceneInfo info4 = r->sceneInfo(o.scene);
+        const eng::FeatureStatus* st = feature(info4, "skinning");
+        REQUIRE(st != nullptr);
+        CAPTURE(st->detail);
+        if (isT0()) {
+            CHECK(st->detail.rfind("CPU skinning", 0) == 0);
+            CHECK(st->detail.find("18 joints") != std::string::npos);
+        } else {
+            CHECK(st->detail == "storage buffer");
+        }
+        REQUIRE(r->finish().has_value());
+        CHECK(r->validationErrorCount() == 0);
+    }
+    {
+        // SimpleMorph (2 position targets) with r.Morph.T0MaxTargets = 1: CPU morph at T0.
+        auto r = makeRenderer();
+        CVarReset reset{*r};
+        REQUIRE(r->settings().set("r.Morph.T0MaxTargets", "1"));
+        const Opened o = openIn(*r, sample("SimpleMorph"));
+        REQUIRE(r->renderFrame().has_value());
+        const eng::SceneInfo info5 = r->sceneInfo(o.scene);
+        const eng::FeatureStatus* st = feature(info5, "morph targets");
+        REQUIRE(st != nullptr);
+        CAPTURE(st->detail);
+        CHECK(st->detail.rfind(isT0() ? "CPU morph" : "storage buffer", 0) == 0);
+        REQUIRE(r->finish().has_value());
+        CHECK(r->validationErrorCount() == 0);
+    }
+}
+
+TEST_CASE("r.Deform.ForceCpu: every tier takes the CPU path, reports it and animates it") {
+    auto r = makeRenderer();
+    CVarReset reset{*r};
+    REQUIRE(r->settings().set("r.Deform.ForceCpu", "1"));
+    const Opened o = openIn(*r, sample("SimpleSkin"));
+    std::vector<uint8_t> first;
+    bool changed = false;
+    for (int i = 0; i < 5; ++i) {
+        r->setTime(0.4 * i);
+        REQUIRE(r->renderFrame().has_value());
+        auto img = r->readback();
+        REQUIRE(img.has_value());
+        if (i == 0) {
+            first = img->rgba8;
+        } else {
+            changed = changed || img->rgba8 != first;
+        }
+    }
+    CHECK(changed); // the CPU-deformed stream follows the animation
+    const eng::SceneInfo info6 = r->sceneInfo(o.scene);
+    const eng::FeatureStatus* st = feature(info6, "skinning");
+    REQUIRE(st != nullptr);
+    CHECK(st->state == eng::FeatureState::Fallback);
+    CHECK(st->detail.rfind("CPU skinning", 0) == 0);
+    CHECK(st->detail.find("r.Deform.ForceCpu") != std::string::npos);
+    REQUIRE(r->finish().has_value());
+    CHECK(r->validationErrorCount() == 0);
+}
+
+} // TEST_SUITE

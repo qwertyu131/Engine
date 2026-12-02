@@ -19,6 +19,7 @@
 // determinant flips it to clockwise, glTF 2.0 §3.7.4), blend and topology. Bind groups: space0 frame (per frame),
 // space2 material (per material and permutation), space3 draw (per node-primitive and permutation: world, normal
 // matrix, joint matrices, morph weights / deltas).
+#include "Deform.h"
 #include "DrawList.h"
 #include "GpuModel.h"
 #include "Ibl.h"
@@ -94,6 +95,16 @@ public:
     // asset lights' positions. Otherwise nothing is written (static scenes keep their F3 buffers).
     Result<void> update(double time, bool loop);
 
+    // Plan F4 Task 4: how skinning and morph targets run for this scene (empty entries are not listed), fixed at
+    // creation (r.Skin.T0MaxJoints, r.Morph.T0MaxTargets, r.Deform.ForceCpu are read then). state: 0 On, 1 Fallback,
+    // 2 Off (eng::FeatureState).
+    struct Feature {
+        std::string feature;
+        uint8_t state = 0;
+        std::string detail;
+    };
+    const std::vector<Feature>& features() const { return features_; }
+
 private:
     using Resource = std::variant<rhi::BufferBinding, rhi::TextureHandle, rhi::SamplerHandle>;
     struct Pipeline {
@@ -117,7 +128,9 @@ private:
     ObjectCB objectData(uint32_t draw, const GpuPrimitive& g) const;
     std::vector<float> jointData(uint32_t draw) const;
     std::vector<float> weightData(uint32_t draw, const GpuPrimitive& g) const;
-    void refreshBounds(); // drawSpheres_ / sceneBounds_ from the current draw worlds
+    void refreshBounds(); // drawSpheres_ / sceneBounds_ from the current draw worlds and animated bounds
+    void planDeformation(std::vector<asset::Diagnostic>& diags); // deform plans of every draw + features_
+    Result<void> writeCpuVertices(uint32_t draw, uint32_t primitive, bool create); // CpuDeform.h
     Result<const Permutation*> permutation(bool skin, bool morph);
     Result<const Pipeline*> pipeline(const DrawItem& item);
     Result<rhi::BindGroupHandle> group(const Pipeline& p, uint32_t space, const std::map<std::string, Resource>& res);
@@ -157,7 +170,16 @@ private:
         rhi::BufferHandle object, joints, morphWeights;
         // Plan F4 Task 3: `dynamic` buffers, rewritten by update(): an animation of the model can change their contents.
         bool objectDynamic = false, jointsDynamic = false, weightsDynamic = false;
+        // Plan F4 Task 4: the deformation path; Cpu = a per-draw stream-0 vertex buffer written by CpuDeform.h
+        // (dynamic when an animation moves its joints / weights), drawn with the SKIN0 MORPH0 pipeline.
+        DeformPlan plan;
+        rhi::BufferHandle cpuVertices;
+        bool cpuDynamic = false;
+        bool animatedBounds = false; // skinned / morphed: `bounds` give the current box (Deform.h)
+        PrimitiveBounds bounds;
     };
+    std::vector<Feature> features_;
+    bool forceCpu_ = false;
     std::vector<uint32_t> active_;     // played animations
     bool poseDirty_ = false;           // the active set changed since the last pose
     double posedTime_ = 0.0;           // time / loop mode of the current pose (instantiate: t = 0, loop)

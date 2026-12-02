@@ -41,9 +41,9 @@ VSOutput VSMain(VSInput input)
     o.normalW = normalize(mul(normalMatrix, float4(normal, 0.0)).xyz);
     o.tangentW = normalize(mul(world, float4(tangent, 0.0)).xyz);
     o.bitangentW = cross(o.normalW, o.tangentW) * input.tangent.w;
-    o.uv0 = input.uv0;
-    o.uv1 = input.uv1;
-    o.color = input.color;
+    o.uv0 = input.uv0 + morph.uv0; // plan F4 Task 4: TEXCOORD_0 / 1 and COLOR_0 morph deltas (zero without them)
+    o.uv1 = input.uv1 + morph.uv1;
+    o.color = input.color + morph.color;
     o.drawFlags = morphInfo.w;
     return o;
 }

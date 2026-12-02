@@ -602,6 +602,12 @@ int run(const std::vector<std::string>& args) {
             }
         }
         renderer->setTime(opts->time);
+        // Plan F4 Task 4: how skinning / morph targets run (SceneInfo::features).
+        for (const eng::FeatureStatus& f : renderer->sceneInfo(*scene).features) {
+            std::cerr << "[info] feature " << f.feature << ": "
+                      << (f.state == eng::FeatureState::On ? "ON" : f.state == eng::FeatureState::Fallback ? "FALLBACK" : "OFF")
+                      << " (" << f.detail << ")" << std::endl;
+        }
         for (const eng::LightInfo& l : opts->lights) {
             if (auto li = renderer->addLight(*scene, l); !li) {
                 std::cerr << "headless: --light: " << li.error().message << "\n";

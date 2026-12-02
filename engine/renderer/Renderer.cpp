@@ -701,6 +701,9 @@ SceneInfo Renderer::sceneInfo(SceneHandle handle) const {
     info.extentsValid = s.extentsValid;
     info.extentMin = s.extentMin;
     info.extentMax = s.extentMax;
+    for (const renderer::ModelRenderer::Feature& f : it->second.model->features()) { // plan F4 Task 4
+        info.features.push_back({f.feature, static_cast<FeatureState>(f.state), f.detail});
+    }
     return info;
 }
 

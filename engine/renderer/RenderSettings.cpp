@@ -225,6 +225,25 @@ const RenderCVars& renderCVars() {
                                     "Shadow scalability 0..4 (Low..Cinematic): Config/DefaultScalability.ini", 0, 4);
         c.sgLightingQuality = integer("sg.LightingQuality", 3,
                                       "Lighting scalability 0..4 (Low..Cinematic): Config/DefaultScalability.ini", 0, 4);
+        // T0 deformation limits and the CPU deformer (plan F4 Task 4, spec K-E). A value above the shader constant
+        // (T0_MAX_JOINTS 64, T0_MAX_MORPH_TARGETS 8) is clamped with a warning (CVar range).
+        c.skinT0MaxJoints = r.find("r.Skin.T0MaxJoints")
+                                ? r.find("r.Skin.T0MaxJoints")
+                                : r.registerInt("r.Skin.T0MaxJoints", 64,
+                                                "T0 skinning: skins with more joints take the CPU path (max 64 = "
+                                                "T0_MAX_JOINTS)",
+                                                CVarFlags::None, 0, 64);
+        c.morphT0MaxTargets = r.find("r.Morph.T0MaxTargets")
+                                  ? r.find("r.Morph.T0MaxTargets")
+                                  : r.registerInt("r.Morph.T0MaxTargets", 8,
+                                                  "T0 morph targets: primitives with more targets take the CPU path "
+                                                  "(max 8 = T0_MAX_MORPH_TARGETS)",
+                                                  CVarFlags::None, 0, 8);
+        c.deformForceCpu = r.find("r.Deform.ForceCpu")
+                               ? r.find("r.Deform.ForceCpu")
+                               : r.registerBool("r.Deform.ForceCpu", false,
+                                                "1 = skinning and morph targets on the CPU on every tier (parity tests)",
+                                                CVarFlags::Cheat);
         // Animation (plan F4 Task 3).
         c.animationLoop = boolean("r.Animation.Loop", true,
                                   "Animation playback: 1 = t % duration (Sample-Viewer), 0 = t clamped to the duration");

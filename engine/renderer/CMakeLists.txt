@@ -22,6 +22,10 @@ add_library(engine_renderer STATIC
     Lights.cpp
     Shadows.h
     Shadows.cpp
+    Deform.h
+    Deform.cpp
+    CpuDeform.h
+    CpuDeform.cpp
     builtin/Scenes.h
     builtin/Scenes.cpp
     builtin/SceneUtil.h
