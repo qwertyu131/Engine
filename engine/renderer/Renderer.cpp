@@ -154,6 +154,7 @@ struct Renderer::Impl {
     uint32_t nextAsset = 1, nextScene = 1, active = 0;
     Camera camera;
     double time = 0.0; // setTime (plan F4 Task 3)
+    FrameStats stats;  // plan F4 Task 7: the last renderFrame
 
     bool windowed() const { return desc.window.handle != nullptr; }
 
@@ -240,6 +241,7 @@ struct Renderer::Impl {
     }
 
     Result<void> recordScene(ICommandList& cmd, TextureHandle color, Format f) {
+        stats = {};
         auto it = scenes.find(active);
         if (it == scenes.end()) {
             // No scene: the background colour only.
@@ -261,6 +263,7 @@ struct Renderer::Impl {
         if (auto r = s.model->update(time, renderer::renderCVars().animationLoop->getBool()); !r) {
             return r;
         }
+        stats.animationCpuMs = s.model->lastUpdateMs(); // plan F4 Task 7
         renderer::FrameParams fp;
         const scene::Vec3 eye{camera.position[0], camera.position[1], camera.position[2]};
         fp.view = scene::lookAt(eye, {camera.target[0], camera.target[1], camera.target[2]},
@@ -698,6 +701,10 @@ std::vector<AnimationLayer> Renderer::animationLayers(SceneHandle handle) const 
         return {};
     }
     return it->second.layers;
+}
+
+FrameStats Renderer::frameStats() const {
+    return impl_->stats;
 }
 
 Result<Mat4> Renderer::nodeWorldMatrix(SceneHandle handle, uint32_t node) const {

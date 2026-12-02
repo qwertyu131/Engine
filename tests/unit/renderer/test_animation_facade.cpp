@@ -811,3 +811,43 @@ TEST_CASE("Review Focus 5: layers change, are cleared, and the scene is destroye
 }
 
 } // TEST_SUITE
+
+// --- plan F4 Task 7 Part B: the bench scene and FrameStats ----------------------------------------------------------
+
+TEST_SUITE("renderer.anim.bench") {
+
+TEST_CASE("fox-x10: 20 animations, the default set has 10; frameStats().animationCpuMs > 0 after an animated frame") {
+    Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f04" / "fox-x10.gltf");
+    CHECK(f.r->animations(f.scene).size() == 20); // 10 Survey copies, then 10 Walk copies
+    CHECK(f.r->activeAnimations(f.scene).size() == 10);
+    CHECK(f.r->frameStats().animationCpuMs == 0.0); // before the first frame
+    f.r->setTime(0.5);
+    (void)render(f);
+    CHECK(f.r->frameStats().animationCpuMs > 0.0);
+    (void)render(f); // same time: nothing re-posed
+    CHECK(f.r->frameStats().animationCpuMs == 0.0);
+    // Layered (Walk on copy 0, Survey on its spine): an animated frame again.
+    auto spine = f.r->findNode(f.scene, "b_Spine01_02_c0");
+    REQUIRE(spine.has_value());
+    eng::AnimationLayer walk, survey;
+    walk.animation = 10;
+    walk.time = 0.4;
+    survey.animation = 0;
+    survey.time = 1.0;
+    survey.maskRoots = {*spine};
+    const eng::AnimationLayer layers[] = {walk, survey};
+    REQUIRE(f.r->setAnimationLayers(f.scene, layers).has_value());
+    (void)render(f);
+    CHECK(f.r->frameStats().animationCpuMs > 0.0);
+    done(f);
+}
+
+TEST_CASE("a static scene: frameStats().animationCpuMs is 0") {
+    Fixture f = open(sample("Box"));
+    f.r->setTime(1.0);
+    (void)render(f);
+    CHECK(f.r->frameStats().animationCpuMs == 0.0);
+    done(f);
+}
+
+} // TEST_SUITE

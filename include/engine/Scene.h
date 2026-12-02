@@ -88,6 +88,14 @@ struct AnimationLayer {
 // Plan F4 Task 7: a 4 x 4 matrix, column-major (element row r, column c = m[c * 4 + r]: the glTF layout).
 using Mat4 = std::array<float, 16>;
 
+// Plan F4 Task 7 (Renderer::frameStats): timings of the last renderFrame.
+struct FrameStats {
+    // CPU time of the active scene's animation update: pose evaluation, CPU deformation, animated bounds and the
+    // dynamic buffer writes (updateBuffer). 0 when the frame re-posed nothing (a static or built-in scene, or no
+    // change since the last pose).
+    double animationCpuMs = 0.0;
+};
+
 struct SceneInfo {
     uint32_t drawCount = 0;    // node-primitive draws
     bool extentsValid = false; // false: nothing with bounds (empty scene)

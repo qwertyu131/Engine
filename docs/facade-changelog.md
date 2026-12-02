@@ -129,3 +129,10 @@ values lerp, rotation slerps (shortest path, normalized); weight 1 assigns the s
 the layer; a property a layer does not animate keeps the value of the layers below. A light / camera pointer channel is
 masked by the node that references the light / camera; targets bound to no node (materials, `/meshes/*/weights`) are
 applied only by a layer without mask roots.
+
+## F4 (plan F4 Task 7 Part B): frame statistics
+
+| Addition | Why |
+|---|---|
+| `Scene.h`: `FrameStats` (`animationCpuMs`) | the CPU cost of the last frame's animation update (pose, CPU deformation, animated bounds, dynamic buffer writes); 0 when nothing was re-posed |
+| `frameStats()` | headless `--bench` prints `anim_cpu_ms_avg` on an animated scene (the K-E animated baseline, Task 8) |

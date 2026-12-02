@@ -7,6 +7,7 @@
 # EXPECT_IN_RESULTS is searched in WORK/out/results.json.
 # Optional: -DTOOL=<exe> runs another CLI (e.g. headless) instead of GOLDEN;
 # -DEXPECT_IN_OUTPUT=<substring> must appear in stdout or stderr;
+# -DEXPECT_REGEX=<regex> must match stdout or stderr (plan F4 Task 7: a finite number after a key);
 # -DEXPECT_FILE=<path> (may contain @WORK@ / @UTF8DIR@) must exist after the run.
 cmake_minimum_required(VERSION 3.28)
 
@@ -53,6 +54,12 @@ if(DEFINED EXPECT_IN_OUTPUT)
     string(FIND "${out}${err}" "${EXPECT_IN_OUTPUT}" pos)
     if(pos EQUAL -1)
         message(FATAL_ERROR "output does not contain '${EXPECT_IN_OUTPUT}'")
+    endif()
+endif()
+
+if(DEFINED EXPECT_REGEX)
+    if(NOT "${out}${err}" MATCHES "${EXPECT_REGEX}")
+        message(FATAL_ERROR "output does not match '${EXPECT_REGEX}'")
     endif()
 endif()
 

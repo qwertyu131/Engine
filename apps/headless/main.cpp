@@ -51,6 +51,10 @@
 //          the scene and one target are created once; a timed frame = record + submit + GPU wait
 //          (renderFrameInto, frames serialised, validation on as in every gate run), no readback; the last
 //          frame is read back once after the timing.
+//          Plan F4 Task 7: on a glTF scene with animations every frame (warm-up and timed) advances the time to
+//          --time + i / 60 (i = the frame's index; with --layer every layer's time= advances the same way), and a second
+//          line `anim_cpu_ms_avg=<float>` gives the average Renderer::frameStats().animationCpuMs of the timed frames
+//          (pose, CPU deformation, bounds, dynamic buffer writes). A static scene keeps --time (the F3 bench).
 //
 // Exit codes: 0 = image written, 2 = usage / IO error, 3 = backend not available in this build or on
 // this machine, 4 = validation error (also: validation layer missing), 5 = device lost / GPU error.
@@ -554,6 +558,7 @@ int run(const std::vector<std::string>& args) {
 
     // GPU: everything through the facade (spec K-D, plan F3 Task 4).
     std::unique_ptr<eng::Renderer> renderer;
+    eng::SceneHandle benchScene{}; // the scene rendered (plan F4 Task 7: --bench)
     if (gpu) {
         if (!capsOnly && opts->scene.rfind("builtin:", 0) == 0) {
             bool known = false;
@@ -620,6 +625,7 @@ int run(const std::vector<std::string>& args) {
             std::cerr << "headless: " << scene.error().message << "\n";
             return scene.error().exitCode;
         }
+        benchScene = *scene;
         renderer->setCamera(renderer->fitCamera(*scene, float(opts->width) / float(opts->height)));
         // Animation (plan F4 Task 3): the played set and the time (glTF scenes; a built-in scene ignores the set).
         if (opts->animations != "default" && !renderer->assetInfo(*asset)->builtin) {
@@ -696,6 +702,29 @@ int run(const std::vector<std::string>& args) {
         }
     };
     eng::Image8 frame;
+    // Plan F4 Task 7: an animated bench advances the time by 1/60 s per frame.
+    std::vector<eng::AnimationLayer> benchLayers;
+    bool animatedBench = false;
+    if (renderer && opts->benchFrames) {
+        animatedBench = !renderer->animations(benchScene).empty();
+        benchLayers = renderer->animationLayers(benchScene);
+    }
+    int benchIndex = 0;
+    const auto advance = [&]() {
+        if (!animatedBench) {
+            return;
+        }
+        const double dt = static_cast<double>(benchIndex++) / 60.0;
+        renderer->setTime(opts->time + dt);
+        if (!benchLayers.empty()) {
+            std::vector<eng::AnimationLayer> at = benchLayers;
+            for (eng::AnimationLayer& l : at) {
+                l.time += dt;
+            }
+            (void)renderer->setAnimationLayers(benchScene, at); // validated at the first call (same values + dt)
+        }
+    };
+    double animMs = 0.0;
     if (opts->benchFrames) {
         if (renderer) {
             std::cout << "bench: " << opts->backend << " " << opts->scene << " " << opts->width << "x" << opts->height
@@ -705,6 +734,7 @@ int run(const std::vector<std::string>& args) {
         }
         for (int i = 0; i < warmup->getInt(); ++i) {
             if (renderer) {
+                advance();
                 gpuFrame();
             } else {
                 frame = eng::makeTestPattern(opts->width, opts->height);
@@ -713,9 +743,13 @@ int run(const std::vector<std::string>& args) {
         std::vector<double> ms;
         ms.reserve(static_cast<size_t>(*opts->benchFrames));
         for (int i = 0; i < *opts->benchFrames; ++i) {
+            if (renderer) {
+                advance(); // outside the timed span (a host call, not frame work)
+            }
             const auto t0 = std::chrono::steady_clock::now();
             if (renderer) {
                 gpuFrame();
+                animMs += renderer->frameStats().animationCpuMs;
             } else {
                 frame = eng::makeTestPattern(opts->width, opts->height);
             }
@@ -723,6 +757,11 @@ int run(const std::vector<std::string>& args) {
             ms.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
         }
         printBenchLine(ms);
+        if (animatedBench) {
+            char line[64];
+            std::snprintf(line, sizeof(line), "anim_cpu_ms_avg=%.6f", animMs / static_cast<double>(ms.size()));
+            std::cout << line << "\n";
+        }
     } else if (renderer) {
         gpuFrame();
     } else {

@@ -105,6 +105,8 @@ public:
     // Any call re-poses the scene on the next update(); an empty list returns to the active set.
     void setLayers(std::vector<scene::ResolvedLayer> layers);
     const std::vector<scene::ResolvedLayer>& layers() const { return layers_; }
+    // CPU milliseconds of the last update() (pose, deformation, bounds, updateBuffer); 0 when it re-posed nothing.
+    double lastUpdateMs() const { return lastUpdateMs_; }
 
     // Plan F4 Task 4: how skinning and morph targets run for this scene (empty entries are not listed), fixed at
     // creation (r.Skin.T0MaxJoints, r.Morph.T0MaxTargets, r.Deform.ForceCpu are read then). state: 0 On, 1 Fallback,
@@ -197,6 +199,7 @@ private:
     bool forceCpu_ = false;
     std::vector<uint32_t> active_;     // played animations
     std::vector<scene::ResolvedLayer> layers_; // plan F4 Task 7: non-empty = layered mode
+    double lastUpdateMs_ = 0.0;                 // plan F4 Task 7: FrameStats::animationCpuMs
     scene::ChannelTargets targets_;    // every channel's target, resolved once in init() (Task 5 review)
     scene::Pose pose_;                 // the current pose (plan F4 Task 5: material / light values of the frame)
     // Plan F4 Task 5: per-scene-instance `dynamic` Material cbuffers of the materials an animation targets (the shared

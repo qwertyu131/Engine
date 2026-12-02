@@ -41,10 +41,13 @@ golden_cli_test(batch_bad_manifest 2 ARGS batch --manifest ${fx}/no_such_manifes
 
 # headless CLI exit codes (plan F0 Task 5): 0 = ok, 2 = usage / IO, 3 = backend not available.
 function(headless_cli_test name expect)
-    cmake_parse_arguments(PARSE_ARGV 2 T "" "EXPECT_IN_OUTPUT;EXPECT_FILE" "ARGS")
+    cmake_parse_arguments(PARSE_ARGV 2 T "" "EXPECT_IN_OUTPUT;EXPECT_FILE;EXPECT_REGEX" "ARGS")
     set(defs -DTOOL=$<TARGET_FILE:headless> -DEXPECT=${expect} -DWORK=${work}/headless_${name})
     if(T_EXPECT_IN_OUTPUT)
         list(APPEND defs "-DEXPECT_IN_OUTPUT=${T_EXPECT_IN_OUTPUT}")
+    endif()
+    if(T_EXPECT_REGEX)
+        list(APPEND defs "-DEXPECT_REGEX=${T_EXPECT_REGEX}")
     endif()
     if(T_EXPECT_FILE)
         list(APPEND defs "-DEXPECT_FILE=${T_EXPECT_FILE}")
@@ -190,11 +193,16 @@ if(ENG_RHI_VULKAN)
     headless_cli_test(layer_bad_node 2 EXPECT_IN_OUTPUT "--layer 1: root=nope: no such node"
                       ARGS --backend vulkan --scene ${box} --width 64 --height 64 --layer anim=0,root=nope
                            --out @WORK@/b.png)
+    # --bench on an animated scene (plan F4 Task 7 Part B): time = --time + i / 60 per frame, and the average
+    # FrameStats::animationCpuMs as a finite number.
+    headless_cli_test(bench_anim 0 EXPECT_REGEX "anim_cpu_ms_avg=[0-9]+\\.[0-9]+" EXPECT_FILE @WORK@/fox.png
+                      ARGS --backend vulkan --scene ${PROJECT_SOURCE_DIR}/tests/assets/f04/fox-x10.gltf --width 64
+                           --height 64 --bench 5 --out @WORK@/fox.png)
 endif()
 
 foreach(t dump_caps_d3d11_fl10_0 dump_caps_d3d11_warp dump_caps_vulkan bench_gpu_d3d11 bench_gpu_vulkan light_gpu_d3d11
           maxlights_t0_cmdline time_huge animations_bad_index time_negative_equals_zero gltf_camera_ortho
-          gltf_camera_bad_index layer_bad layer_bad_node)
+          gltf_camera_bad_index layer_bad layer_bad_node bench_anim)
     if(TEST headless.cli.${t})
         set_tests_properties(headless.cli.${t} PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
     endif()

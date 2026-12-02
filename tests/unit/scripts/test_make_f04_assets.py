@@ -46,6 +46,21 @@ class Fixtures(unittest.TestCase):
         for valid in ("skin_no_ibm", "anim_keys_over_cap", "anim_no_target"):
             self.assertIn(f"{valid}.gltf", names)
 
+    def test_task7_fixtures(self):
+        # plan F4 Task 7: --check covers the layered rig and the bench scene.
+        files = mk.fixtures()
+        rig = json.loads(files["layered_rig.gltf"])
+        self.assertEqual([a["name"] for a in rig["animations"]], ["walk", "attack"])
+        self.assertEqual([n["name"] for n in rig["nodes"]],
+                         ["body", "root", "hips", "leg_L", "leg_R", "spine", "arm_L", "arm_R"])
+        fox = json.loads(files["fox-x10.gltf"])
+        self.assertEqual(len(fox["skins"]), 10)
+        self.assertEqual(len(fox["animations"]), 20)
+        self.assertEqual(fox["animations"][0]["name"], "Survey_c0")
+        self.assertEqual(fox["animations"][10]["name"], "Walk_c0")
+        self.assertTrue(all(b["uri"].startswith("../glTF-Sample-Assets/Models/Fox/glTF/") for b in fox["buffers"]))
+        self.assertIn("b_Spine01_02_c9", {n.get("name") for n in fox["nodes"]})
+
 
 if __name__ == "__main__":
     unittest.main()

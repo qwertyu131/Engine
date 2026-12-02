@@ -18,7 +18,8 @@ Layout:
                (12 targets), morph_uv_color (TEXCOORD_0 / COLOR_0 deltas), shared_mesh_two_skins (one mesh, two skins);
                skin8 / skin100 cast a shadow on a wall (--probes prints their golden probe pixels); plan F4 Task 5:
                pointer_light, pointer_camera, pointer_material, pointer_unsupported (KHR_animation_pointer targets); plan F4 Task 7:
-               layered_rig (a skinned two-animation rig for animation layers with bone masks).
+               layered_rig (a skinned two-animation rig for animation layers with bone masks), fox-x10 (the
+               animation bench scene: 10 Fox copies, buffers / images by relative URI into glTF-Sample-Assets).
 
 Every fixture is one triangle (POSITION (0,0,0) (1,0,0) (0,1,0), uint16 indices 0 1 2) on node 0 plus the data of the
 case, all in one data-URI buffer (NaN / Inf keys live in the binary payload: JSON has no NaN). Stdlib only.
@@ -736,8 +737,64 @@ def layered_rig() -> bytes:
     return s.bytes()
 
 
+FOX_DIR = "../glTF-Sample-Assets/Models/Fox/glTF/"  # relative to tests/assets/f04
+
+
+def fox_x10() -> bytes:
+    """Plan F4 Task 7 bench scene: 10 copies of Fox's node hierarchy and skin in a 5 x 2 grid (60 units apart in X, 180
+    in Z; Fox's POSITION box is about 25 x 79 x 155), sharing Fox's mesh, material, texture and buffer (relative URIs
+    to the Sample-Assets copy, which is read here). Copy k's joint root and skinned mesh node (both scene roots, as in
+    Fox) carry its grid translation (glTF-Validator warns that the mesh node's own transform does not move a skinned
+    mesh: it is there for the scene bounds / fit camera), and every node / animation name gets the suffix "_c<k>". Animations: 0..9 = each copy's Survey (Fox animation 0, the
+    default set: 10 entries), 10..19 = each copy's Walk (Fox animation 1; each overlaps its copy's Survey, so the default
+    set stays at 10), for the layered bench (Walk full body + Survey masked to b_Spine01_02_c<k>)."""
+    src = json.loads((REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models" / "Fox" / "glTF" / "Fox.gltf")
+                     .read_text(encoding="utf-8"))
+    per = len(src["nodes"])
+    doc: dict = {"asset": {"version": "2.0", "generator": GENERATOR,
+                           "copyright": src["asset"].get("copyright", "") + " (10 copies, scripts/make_f04_assets.py)"},
+                 "scene": 0, "scenes": [{"nodes": []}], "nodes": [], "skins": [], "animations": []}
+    for key in ("accessors", "bufferViews", "materials", "meshes", "samplers", "textures"):
+        doc[key] = src[key]
+    doc["buffers"] = [dict(b, uri=FOX_DIR + b["uri"]) for b in src["buffers"]]
+    doc["images"] = [dict(i, uri=FOX_DIR + i["uri"]) for i in src["images"]]
+    copies = 10
+    roots = src["scenes"][0]["nodes"]  # Fox: the joint hierarchy root and the skinned mesh node, both untransformed
+    assert all(not any(key in src["nodes"][r] for key in ("matrix", "translation", "rotation", "scale")) for r in roots)
+    first = 0  # node k * per + n = copy k of Fox node n
+    for k in range(copies):
+        base = first + k * per
+        x, z = (k % 5 - 2) * 60.0, (k // 5 - 0.5) * 180.0
+        for i, n in enumerate(src["nodes"]):
+            c = dict(n)
+            if i in roots:  # the copy's place: on the joint root and on the mesh node (scene bounds, fit camera)
+                c["translation"] = [x, 0.0, z]
+                doc["scenes"][0]["nodes"].append(base + i)
+            if "name" in c:
+                c["name"] = f"{c['name']}_c{k}"
+            if "children" in c:
+                c["children"] = [base + ch for ch in c["children"]]
+            if "skin" in c:
+                c["skin"] = k
+            doc["nodes"].append(c)
+        skin = dict(src["skins"][0], joints=[base + j for j in src["skins"][0]["joints"]])
+        if "skeleton" in skin:
+            skin["skeleton"] = base + skin["skeleton"]
+        doc["skins"].append(skin)
+    for a in (0, 1):  # Survey copies, then Walk copies
+        anim = src["animations"][a]
+        for k in range(copies):
+            base = first + k * per
+            channels = [{"sampler": c["sampler"], "target": dict(c["target"], node=base + c["target"]["node"])}
+                        for c in anim["channels"]]
+            doc["animations"].append({"name": f"{anim['name']}_c{k}", "samplers": anim["samplers"],
+                                      "channels": channels})
+    return dumps(doc)
+
+
 def task7_fixtures(files: dict[str, bytes]) -> None:
     files["layered_rig.gltf"] = layered_rig()
+    files["fox-x10.gltf"] = fox_x10()
 
 
 def main(argv: list[str] | None = None) -> int:

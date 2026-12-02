@@ -8,6 +8,7 @@
 #include "scene/Animation.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -678,9 +679,16 @@ void ModelRenderer::setLayers(std::vector<scene::ResolvedLayer> layers) {
 Result<void> ModelRenderer::update(double time, bool loop) {
     // Layered mode (plan F4 Task 7): only setLayers re-poses (the layers carry their own times).
     const bool moved = layers_.empty() && !active_.empty() && (time != posedTime_ || loop != posedLoop_);
+    lastUpdateMs_ = 0.0;
     if (!poseDirty_ && !moved) {
         return {};
     }
+    const auto started = std::chrono::steady_clock::now();
+    struct Timer { // FrameStats::animationCpuMs (plan F4 Task 7): every return below is timed
+        double& out;
+        std::chrono::steady_clock::time_point t0;
+        ~Timer() { out = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+    } timer{lastUpdateMs_, started};
     // Always from the rest pose (a property no active animation drives returns to its rest value).
     pose_ = poseAt(time, loop);
     scene::updatePose(model_, pose_, scene_);

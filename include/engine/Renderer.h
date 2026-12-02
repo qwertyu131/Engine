@@ -150,6 +150,8 @@ public:
     // World matrix of `node` at the current pose: the pose of the last renderFrame, before it the t = 0 pose of the
     // default set (for attaching objects to a bone). Error{2}: a bad index, or a built-in / unknown scene.
     Result<Mat4> nodeWorldMatrix(SceneHandle scene, uint32_t node) const;
+    // Plan F4 Task 7: timings of the last renderFrame (FrameStats; zeros before the first frame).
+    FrameStats frameStats() const;
 
 private:
     struct Impl;

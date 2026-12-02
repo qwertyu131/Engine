@@ -2,17 +2,27 @@
 //
 //   viewer --backend vulkan|d3d11 [--warp] [--adapter <index>] [--scene builtin:...|<file.gltf|.glb>] [--cvar n=v]...
 //          [--frames N] [--screenshot <png>] [--script resize] [--size WxH] [--shader-dir <dir>]
-//          [--asset-dir <dir>] [<file.gltf|.glb>]
+//          [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [<file.gltf|.glb>]
 //
 //   <file>           (plan F3 Task 8) the asset to show, as --scene. A .gltf / .glb dropped onto the window replaces the
 //                    scene (the previous one is released); the viewer logs "viewer: dropped <path>".
 //   Camera (glTF scenes): orbit around the fit camera's target. Left mouse drag = rotate, right mouse drag = pan,
 //                    wheel = zoom, F = fit (Sample-Viewer resetView). Input over a panel goes to the panel.
-//   Panels: Device, Frame time, CVars (left), Asset (extensions used: loaded / ignored with the reason) and Lights
-//                    (per-light toggles, sg.ShadowQuality / sg.LightingQuality, r.ReferenceMode[.Punctual]) (right).
+//   Panels: Device, Frame time, CVars (left), Asset (extensions used: loaded / ignored with the reason; plan F4 Task 7:
+//                    SceneInfo::features), Lights (per-light toggles, sg.ShadowQuality / sg.LightingQuality,
+//                    r.ReferenceMode[.Punctual]) and (plan F4 Task 7, glTF scenes with animations) Animation: the
+//                    active-set checkboxes, Play / Pause, a time slider (scrubbing pauses), Loop (r.Animation.Loop),
+//                    the current time and the Layers section (right).
+//   Space            play / pause the animation clock (plan F4 Task 7).
 //
 //   --frames N       renders N frames and exits 0 (fixed 1/60 s animation step, so runs are repeatable);
 //                    without it the viewer runs until the window is closed (real-time animation).
+//   --time <s>       (plan F4 Task 7) the clock's start time; the clock then starts paused unless --play is given.
+//                    Without --time the clock starts at 0 and plays (the F2 spinning cube).
+//   --play           start playing (with --frames: +1/60 s before each frame, so --play --frames 60 from 0 shows 1.0).
+//   --layer <spec>   (plan F4 Task 7) an animation layer, repeatable, bottom first, the headless syntax
+//                    (include/engine/LayerSpec.h); each layer plays at its time= + the clock. A dropped file clears the
+//                    layers.
 //   --screenshot     saves the last frame (read back from the swapchain back buffer before present).
 //   --script resize  drives the window over 60 frames: 800x600 -> 1x1 -> minimise -> restore -> 1280x720
 //                    (12 frames each) and logs the client size the window really got at every step.
@@ -30,6 +40,7 @@
 #include "Image.h"
 #include "Utf8.h"
 
+#include <engine/LayerSpec.h>
 #include <engine/Renderer.h>
 #include <engine/Window.h>
 
@@ -70,13 +81,16 @@ struct Options {
     bool scriptResize = false;
     uint32_t width = 1280, height = 720;
     std::string shaderDir, assetDir;
+    std::optional<double> time;         // --time (plan F4 Task 7)
+    bool play = false;                  // --play
+    std::vector<eng::LayerSpec> layers; // --layer
 };
 
 void printUsage(std::ostream& os) {
     os << "usage:\n"
           "  viewer --backend vulkan|d3d11 [--warp] [--adapter <index>] [--scene builtin:...] [--cvar n=v]...\n"
           "         [--frames N] [--screenshot <png>] [--script resize] [--size WxH] [--shader-dir <dir>]\n"
-          "         [--asset-dir <dir>] [<file.gltf|.glb>]\n"
+          "         [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [<file.gltf|.glb>]\n"
           "scenes: builtin:triangle, builtin:textured-cube (default), builtin:pbr-spheres, <file>.gltf / .glb\n"
           "exit codes: 0 = ok, 2 = usage / IO error, 3 = backend not available, 4 = validation error,\n"
           "            5 = device lost / GPU error\n";
@@ -98,6 +112,10 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
         const std::string& k = args[i];
         if (k == "--warp") {
             o.warp = true;
+            continue;
+        }
+        if (k == "--play") {
+            o.play = true;
             continue;
         }
         if (k.rfind("--", 0) != 0) {
@@ -151,6 +169,21 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
             }
             o.width = static_cast<uint32_t>(*w);
             o.height = static_cast<uint32_t>(*h);
+        } else if (k == "--time") {
+            double t = 0.0;
+            const auto [p, ec] = std::from_chars(v.data(), v.data() + v.size(), t);
+            if (v.empty() || ec != std::errc() || p != v.data() + v.size() || !std::isfinite(t)) {
+                std::cerr << "viewer: --time must be a finite number (got '" << v << "')\n";
+                return std::nullopt;
+            }
+            o.time = t;
+        } else if (k == "--layer") {
+            auto spec = eng::parseLayerSpec(v);
+            if (!spec) {
+                std::cerr << "viewer: --layer " << o.layers.size() + 1 << ": " << spec.error() << "\n";
+                return std::nullopt;
+            }
+            o.layers.push_back(std::move(*spec));
         } else if (k == "--shader-dir") {
             o.shaderDir = v;
         } else if (k == "--asset-dir") {
@@ -363,6 +396,18 @@ int run(const std::vector<std::string>& args) {
         renderer.setCamera(orbit.camera());
         bool dragRotate = false, dragPan = false;
         float mouseX = 0.0f, mouseY = 0.0f;
+        // Plan F4 Task 7: the animation clock and layers.
+        eng::viewer::AnimationState anim;
+        anim.clock = opts->time.value_or(0.0);
+        anim.play(opts->play || !opts->time);
+        for (size_t i = 0; i < opts->layers.size(); ++i) {
+            auto l = eng::resolveLayerSpec(renderer, scene, opts->layers[i]);
+            if (!l) {
+                std::cerr << "viewer: --layer " << i + 1 << ": " << l.error() << "\n";
+                return kExitError;
+            }
+            anim.layers.push_back({std::move(*l)});
+        }
 
         eng::viewer::FrameStats stats;
         const auto start = std::chrono::steady_clock::now();
@@ -430,6 +475,7 @@ int run(const std::vector<std::string>& args) {
                 renderer.setActiveScene(*s);
                 asset = *a;
                 scene = *s;
+                anim.layers.clear(); // node / animation indices of the old asset (plan F4 Task 7)
                 orbit.reset(renderer.fitCamera(scene, aspectOf(win.size())));
             }
             const auto now = std::chrono::steady_clock::now();
@@ -453,9 +499,6 @@ int run(const std::vector<std::string>& args) {
                 renderer.resize(ws.width, ws.height);
                 size = ws;
             }
-            const float t = opts->frames ? static_cast<float>(frame) / 60.0f
-                                         : std::chrono::duration<float>(now - start).count();
-            renderer.setTime(t);
             renderer.beginUi(dt, win.dpiScale(), events);
             // Orbit camera input (not when the UI wants the mouse / keyboard).
             const bool uiMouse = ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse && showUi->getBool();
@@ -482,12 +525,30 @@ int run(const std::vector<std::string>& args) {
                     orbit.zoom(e.y);
                 } else if (e.type == T::Key && e.key == eng::platform::Key::F && e.down && !uiKeys) {
                     orbit.reset(renderer.fitCamera(scene, aspectOf(ws)));
+                } else if (e.type == T::Key && e.key == eng::platform::Key::Space && e.down && !uiKeys) {
+                    anim.play(!anim.playing);
                 }
             }
             renderer.setCamera(orbit.camera());
             if (showUi->getBool()) {
                 eng::viewer::drawPanels(renderer.caps(), stats);
                 eng::viewer::drawScenePanels(renderer, asset, scene, float(ws.width));
+                eng::viewer::drawAnimationPanel(renderer, scene, anim, float(ws.width), float(ws.height));
+            }
+            // The animation clock (plan F4 Task 7): with --frames a fixed 1/60 s per frame, else real time.
+            if (anim.playing) {
+                if (opts->frames) {
+                    anim.clock = anim.playStart + static_cast<double>(++anim.playedFrames) / 60.0;
+                } else {
+                    anim.clock += dt;
+                }
+            }
+            renderer.setTime(anim.clock);
+            if (!anim.layers.empty() || !renderer.animationLayers(scene).empty()) {
+                if (auto r = renderer.setAnimationLayers(scene, anim.layersAtClock()); !r) {
+                    std::cerr << "[error] viewer: " << r.error().message << "\n";
+                    anim.layers.clear();
+                }
             }
             const bool lastFrame = total > 0 && frame == total - 1;
             const bool shoot = (lastFrame && !opts->screenshot.empty()) || f12;

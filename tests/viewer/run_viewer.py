@@ -31,6 +31,19 @@ Checks:
             only the drag; then a right-button drag (pan) and 6 wheel notches out (zoom). Drag, pan and zoom must each
             change the image against the undragged run (centre pixel; zoom: (400, 160), the centre stays on the target);
             F (fit) must bring the centre back (within 3).
+    anim    plan F4 Task 7: BoxAnimated (r.Viewer.ShowUI=0, blue r.Background=Color, 800x600, fit camera):
+            `--frames 30 --time 0.5` and `--frames 30 --time 2.0` (paused clock) differ at the box probe BOX_PROBE (the
+            moving inner box is there at t = 0.5; at 2.0 it is above the fit camera's view: background); `--play
+            --frames 60` from t = 0 equals `--time 1.0 --frames 1` there (+-2), and (the box visible at the probe)
+            `--play --frames 30` equals `--time 0.5 --frames 1` (+-2) and is not the background; every run exits 0 with
+            "validation messages: 0".
+    dragdrop_anim  plan F4 Task 7: CesiumMan.gltf dropped over a playing BoxAnimated (`--play`, panels on): exit 0,
+            "viewer: dropped", "validation messages: 0".
+    layers  plan F4 Task 7: tests/assets/f04/layered_rig.gltf (600x600, r.Viewer.ShowUI=0, `--time 0` paused) with
+            `--layer anim=walk,time=0.25` vs `--layer anim=walk,time=0.25 --layer anim=attack,time=0.25,root=spine`:
+            they differ at the arm_L probe (walk's hanging arm vs attack's arm pointing forward) and are equal (+-2) at
+            the leg_L probe; validation 0. The probes are the fit-camera pixels (scripts/make_f04_assets.py
+            fit_camera_pixel) of the middle of arm_L / leg_L in walk's pose at t = 0.25.
 A viewer that exits 3 AND logs "backend not available:" (device creation failed: the backend is absent on this
 machine) gives exit 77 = ctest Skipped. Any other exit 3 (e.g. a tier rejection on a present backend) is a
 failure (plan F3 Task 1).
@@ -64,6 +77,13 @@ def _decode():
 
 
 decode_png = _decode()
+
+
+def _make_f04():
+    spec = importlib.util.spec_from_file_location("make_f04_assets", REPO / "scripts" / "make_f04_assets.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 BACKEND_ABSENT = "backend not available:"  # the viewer's device-creation message for an absent backend
@@ -234,11 +254,116 @@ def pixel(png: Path, x: int, y: int) -> tuple[int, int, int, int]:
     return tuple(px[i:i + 4])
 
 
+BOX_PROBE = (400, 40)  # BoxAnimated inner box at t = 0.5 (fit camera, 800x600); background at t = 0, 1.0, 2.0
+
+
+def sample_model(name: str) -> Path:
+    return REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models" / name / "glTF" / f"{name}.gltf"
+
+
+def check_animation(check: str, base: list[str], work: Path) -> int:
+    """Plan F4 Task 7 viewer checks (see the module docstring)."""
+    def shot_run(name: str, args: list[str], during=None) -> tuple[int, Path | None]:
+        shot = work / f"{name}.png"
+        shot.unlink(missing_ok=True)
+        rc, out = run(base + args + ["--screenshot", str(shot)], during=during)
+        if backend_absent(rc, out):
+            return SKIP, None
+        if rc != 0 or "validation messages: 0" not in out:
+            print(f"FAIL: {name}: exit {rc} (or validation messages)")
+            return 1, None
+        if check == "dragdrop_anim" and "viewer: dropped" not in out:
+            print("FAIL: the viewer did not log the dropped file")
+            return 1, None
+        return 0, shot
+
+    def diff(p: tuple, q: tuple) -> int:
+        return sum(abs(p[c] - q[c]) for c in range(3))
+
+    noui = ["--cvar", "r.Viewer.ShowUI=0"]
+    blue = ["--cvar", "r.Background=Color", "--cvar", "r.Background.Color=0,0,1"]
+    if check == "anim":
+        box = str(sample_model("BoxAnimated"))
+        shots = {}
+        for name, args in (("t0.5", ["--frames", "30", "--time", "0.5"]), ("t2.0", ["--frames", "30", "--time", "2.0"]),
+                           ("play60", ["--play", "--frames", "60"]), ("t1.0", ["--time", "1.0", "--frames", "1"]),
+                           ("play30", ["--play", "--frames", "30"]), ("t0.5once", ["--time", "0.5", "--frames", "1"])):
+            rc, shot = shot_run(name, [box, "--size", "800x600"] + noui + blue + args)
+            if rc == SKIP:
+                print("SKIP: backend not available on this machine (viewer exit 3)")
+                return SKIP
+            if rc:
+                return 1
+            shots[name] = pixel(shot, *BOX_PROBE)
+            print(f"anim {name}: box probe {BOX_PROBE} = {shots[name]}")
+        if diff(shots["t0.5"], shots["t2.0"]) < 60:
+            print("FAIL: --time 0.5 and --time 2.0 look the same at the box probe")
+            return 1
+        for played, still in (("play60", "t1.0"), ("play30", "t0.5once")):
+            if any(abs(shots[played][c] - shots[still][c]) > 2 for c in range(3)):
+                print(f"FAIL: {played} differs from {still} at the box probe (> 2)")
+                return 1
+        if shots["play30"][2] >= 250 and shots["play30"][0] <= 5:
+            print("FAIL: --play --frames 30 shows the background at the box probe (the box should be there at 0.5)")
+            return 1
+        return 0
+    if check == "dragdrop_anim":
+        rc, _ = shot_run("dragdrop_anim", [str(sample_model("BoxAnimated")), "--play", "--frames", "300", "--size",
+                                           "800x600"], during=lambda: post_drop(sample_model("CesiumMan")))
+        if rc == SKIP:
+            print("SKIP: backend not available on this machine (viewer exit 3)")
+        return rc
+    # layers
+    mk = _make_f04()
+    rig = REPO / "tests" / "assets" / "f04" / "layered_rig.gltf"
+    probes = layered_rig_probes(mk, rig, 600)
+    shots = {}
+    walk = ["--layer", "anim=walk,time=0.25"]
+    for name, extra in (("walk", walk), ("layered", walk + ["--layer", "anim=attack,time=0.25,root=spine"])):
+        rc, shot = shot_run(f"layers_{name}", [str(rig), "--size", "600x600", "--time", "0", "--frames", "10"] + noui +
+                            extra)
+        if rc == SKIP:
+            print("SKIP: backend not available on this machine (viewer exit 3)")
+            return SKIP
+        if rc:
+            return 1
+        shots[name] = {k: pixel(shot, *p) for k, p in probes.items()}
+        print(f"layers {name}: " + ", ".join(f"{k} {probes[k]} = {v}" for k, v in shots[name].items()))
+    if diff(shots["walk"]["arm_L"], shots["layered"]["arm_L"]) < 60:
+        print("FAIL: the layered rig does not differ from walk alone at the arm_L probe")
+        return 1
+    if any(abs(shots["walk"]["leg_L"][c] - shots["layered"]["leg_L"][c]) > 2 for c in range(3)):
+        print("FAIL: the layered rig differs from walk alone at the leg_L probe (> 2)")
+        return 1
+    return 0
+
+
+def layered_rig_probes(mk, rig: Path, size: int) -> dict[str, tuple[int, int]]:
+    """Fit-camera pixels of the middle of arm_L / leg_L (0.4 down their box) in walk's pose at t = 0.25: walk turns
+    arm_L by -20 deg and leg_L by +30 deg about X (scripts/make_f04_assets.py layered_rig)."""
+    import json
+    import math
+    doc = json.loads(rig.read_text(encoding="utf-8"))
+    acc = doc["accessors"][doc["meshes"][0]["primitives"][0]["attributes"]["POSITION"]]
+    worlds = {}
+    for name, parent, t, _ in mk.RIG_BONES:
+        b = worlds[mk.RIG_BONES[parent][0]] if parent >= 0 else (0.0, 0.0, 0.0)
+        worlds[name] = tuple(b[k] + t[k] for k in range(3))
+    out = {}
+    for bone, deg in (("arm_L", -20.0), ("leg_L", 30.0)):
+        a = math.radians(deg)
+        j = worlds[bone]  # joint at rest; the local point (0, -0.4, 0) rotated about X by `a`
+        p = (j[0], j[1] - 0.4 * math.cos(a), j[2] - 0.4 * math.sin(a))
+        out[bone] = mk.fit_camera_pixel([(acc["min"], acc["max"])], p, size)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--viewer", required=True)
     ap.add_argument("--backend", required=True)
-    ap.add_argument("--check", required=True, choices=["frames", "resize", "ui", "click", "glb", "dragdrop", "orbit"])
+    ap.add_argument("--check", required=True, choices=["frames", "resize", "ui", "click", "glb", "dragdrop", "orbit",
+                                                       "anim", "dragdrop_anim", "layers"])
     ap.add_argument("--work", required=True)
     a = ap.parse_args(argv)
     work = Path(a.work)
@@ -265,6 +390,9 @@ def main(argv: list[str] | None = None) -> int:
             print("FAIL: the cube centre shows the background")
             return 1
         return 0
+
+    if a.check in ("anim", "dragdrop_anim", "layers"):
+        return check_animation(a.check, base, work)
 
     if a.check == "orbit":
         helmet = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models" / "DamagedHelmet" / "glTF-Binary" / \

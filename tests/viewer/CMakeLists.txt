@@ -1,4 +1,5 @@
-# apps/viewer ctest entries (plan F2 Task 6): viewer.{frames,resize,ui,click}.{vulkan,d3d11}, driven by
+# apps/viewer ctest entries (plan F2 Task 6): viewer.{frames,resize,ui,click}.{vulkan,d3d11} (plan F4 Task 7:
+# viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers), driven by
 # tests/viewer/run_viewer.py (pixel checks on the screenshots; a run that does not exit within 60 s is
 # reported as a hang, never killed). The viewer opens a real window on the desktop.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -39,4 +40,24 @@ if(eng_viewer_backends)
                      --viewer "${eng_viewer_exe}" --backend ${eng_dragdrop_backend} --check orbit
                      --work "${CMAKE_CURRENT_BINARY_DIR}/orbit")
     set_tests_properties(viewer.orbit PROPERTIES TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+    # Plan F4 Task 7: CesiumMan dropped over a playing BoxAnimated; the layered rig (--layer) vs walk alone.
+    foreach(check dragdrop_anim layers)
+        set(name dragdrop.anim)
+        if(check STREQUAL "layers")
+            set(name anim.layers)
+        endif()
+        add_test(NAME viewer.${name}
+                 COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                         --viewer "${eng_viewer_exe}" --backend ${eng_dragdrop_backend} --check ${check}
+                         --work "${CMAKE_CURRENT_BINARY_DIR}/${check}")
+        set_tests_properties(viewer.${name} PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+    endforeach()
 endif()
+# Plan F4 Task 7: the animation clock (--time paused, --play +1/60 s per frame) on both backends.
+foreach(b IN LISTS eng_viewer_backends)
+    add_test(NAME viewer.anim.${b}
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend ${b} --check anim
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/anim_${b}")
+    set_tests_properties(viewer.anim.${b} PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+endforeach()
