@@ -35,6 +35,9 @@ add_subdirectory(rhi)
 # glTF loader (plan F3 Task 2): separate target, C++23, no GPU types.
 add_subdirectory(asset)
 
+# Settings (plan F5 Task 2): ini layers, scalability groups, console; used by the renderer and the facade.
+add_subdirectory(settings)
+
 # Scene + renderer (plan F3 Tasks 3-4): rest-pose scene graph, GPU upload, draw lists, passes, facade.
 add_subdirectory(scene)
 add_subdirectory(renderer)

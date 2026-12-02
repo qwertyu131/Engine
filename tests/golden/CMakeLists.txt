@@ -41,7 +41,8 @@ golden_cli_test(batch_bad_manifest 2 ARGS batch --manifest ${fx}/no_such_manifes
 
 # headless CLI exit codes (plan F0 Task 5): 0 = ok, 2 = usage / IO, 3 = backend not available.
 function(headless_cli_test name expect)
-    cmake_parse_arguments(PARSE_ARGV 2 T "" "EXPECT_IN_OUTPUT;EXPECT_FILE;EXPECT_REGEX" "ARGS")
+    cmake_parse_arguments(PARSE_ARGV 2 T "" "EXPECT_IN_OUTPUT;EXPECT_FILE;EXPECT_REGEX;EXPECT_FILE_REGEX;EXPECT_FILE_REGEX2"
+                          "ARGS")
     set(defs -DTOOL=$<TARGET_FILE:headless> -DEXPECT=${expect} -DWORK=${work}/headless_${name})
     if(T_EXPECT_IN_OUTPUT)
         list(APPEND defs "-DEXPECT_IN_OUTPUT=${T_EXPECT_IN_OUTPUT}")
@@ -52,6 +53,11 @@ function(headless_cli_test name expect)
     if(T_EXPECT_FILE)
         list(APPEND defs "-DEXPECT_FILE=${T_EXPECT_FILE}")
     endif()
+    foreach(v EXPECT_FILE_REGEX EXPECT_FILE_REGEX2)
+        if(T_${v})
+            list(APPEND defs "-D${v}=${T_${v}}")
+        endif()
+    endforeach()
     string(REPLACE ";" "|" args "${T_ARGS}")
     add_test(NAME headless.cli.${name}
              COMMAND ${CMAKE_COMMAND} ${defs} "-DARGS=${args}" -P ${script})
@@ -221,4 +227,25 @@ if(TARGET rhi_unit_tests)
                 FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
         endif()
     endforeach()
+endif()
+
+# Plan F5 Task 2: settings options. --sg takes 0..4 or <Group>=0..4 (a scalabilityGroupName), anything else is exit 2;
+# --dump-cvars writes every cvar after create and every option: the user ini's r.Shadow.MapResolution keeps its UserIni
+# value over the ShadowQuality=1 row, and sg.ShadowQuality is CommandLine.
+headless_cli_test(sg_bad 2 EXPECT_IN_OUTPUT "--sg expects 0..4 or <Group>=0..4"
+                  ARGS --backend cpu ${tp} --out @WORK@/tp.png --sg 7)
+headless_cli_test(sg_bad_group 2 EXPECT_IN_OUTPUT "--sg expects 0..4 or <Group>=0..4"
+                  ARGS --backend cpu ${tp} --out @WORK@/tp.png --sg Foo=1)
+headless_cli_test(ini_missing 2 EXPECT_IN_OUTPUT "no_such.ini"
+                  ARGS --backend cpu ${tp} --out @WORK@/tp.png --ini "${PROJECT_SOURCE_DIR}/tests/assets/f05/ini/no_such.ini")
+if(ENG_BUILT_RHI_BACKENDS)
+    list(GET ENG_BUILT_RHI_BACKENDS 0 eng_cvars_backend)
+    headless_cli_test(dump_cvars 0 EXPECT_FILE @WORK@/cvars.json
+                      EXPECT_FILE_REGEX "r.Shadow.MapResolution.: ..value.: .1024., .source.: .UserIni."
+                      EXPECT_FILE_REGEX2 "sg.ShadowQuality.: ..value.: .1., .source.: .CommandLine."
+                      ARGS --backend ${eng_cvars_backend} --sg ShadowQuality=1
+                           --ini "${PROJECT_SOURCE_DIR}/tests/assets/f05/ini/user.ini" --dump-cvars @WORK@/cvars.json)
+endif()
+if(TEST headless.cli.dump_cvars)
+    set_tests_properties(headless.cli.dump_cvars PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
 endif()

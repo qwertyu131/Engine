@@ -136,3 +136,31 @@ applied only by a layer without mask roots.
 |---|---|
 | `Scene.h`: `FrameStats` (`animationCpuMs`) | the CPU cost of the last frame's animation update (pose, CPU deformation, animated bounds, dynamic buffer writes); 0 when nothing was re-posed |
 | `frameStats()` | headless `--bench` prints `anim_cpu_ms_avg` on an animated scene (the K-E animated baseline, Task 8) |
+
+## F5 (plan F5 Task 2): settings, ini layers, scalability groups, restart / rebuild flags
+
+| Change | Why |
+|---|---|
+| `CVar.h`: `CVarSource::ProjectIni` = 2, `CVarSource::PlatformIni` = 3 (swapped) | spec §8 priority, plan owner decision 2026-12-02 (Unreal order): the platform ini overrides the project defaults. Default < Scalability < ProjectIni < PlatformIni < UserIni < CommandLine < Code < Console. Source-compatible (names unchanged); the numeric values of the two changed |
+| `CVar::pendingValue()` | a `RequiresRestart` cvar set after `CVarRegistry::markStarted()` keeps its start value; the new value waits here (no listener call), is listed by `Settings::pendingRestart()` and saved to the user ini |
+| `CVarRegistry::setOrDefer(name, value, source, origin)` | an ini may name a cvar before the renderer registers it: the value is kept (highest source wins, then the last one) and applied at registration; false for an empty name or a value a registered cvar rejects |
+| `CVarRegistry::deferredNames()` | the ini names still unregistered, "name (origin)"; `Renderer::create` logs each once as "ini: unknown cvar <name> (<file>:<line>)" |
+| `CVarRegistry::markStarted()`, `started()` | `Renderer::create` calls it last: the start of the `RequiresRestart` rule |
+| `Settings.h`: `ScalabilityGroup` (Shadow, Lighting, PostProcess, Texture, Effects, AntiAliasing, Resolution), `kScalabilityGroupCount`, `scalabilityGroupName` | the seven `sg.*` groups of spec §8 / K-F (`sg.LightingQuality` included) |
+| `Settings.h`: `ConfigPaths` (`configDir`, `platform` = "Windows", `userDir`), `ConfigReport` (`filesLoaded`, `warnings`) | the ini layers: `Config/Default*.ini` ProjectIni, `Config/<Platform>/<Platform>*.ini` PlatformIni, `<userDir>/Engine.ini` UserIni |
+| `Settings::loadConfig(ConfigPaths)`, `Settings::loadIni(path, source)` (Error{2}: an existing file that cannot be read or is over 1 MiB; a NUL byte / invalid UTF-8 skips the file with a warning) | hosts load the layers explicitly (no implicit ini in headless or tests); headless `--config-dir`, `--user-dir`, `--ini` |
+| `Settings::saveUserConfig(userDir)` (Error{2}: cannot create / write) | the viewer's "Save" (Task 7): every UserIni / Console cvar plus the pending restart values, sorted, temp file + rename |
+| `Settings::scalability(g)`, `setScalability(g, level, source)` (false: not 0..4), `setAllScalability(level, source)`, `scalabilityRow(g, level)` | the groups without spelling cvar names; headless `--sg` |
+| `Settings::pendingRestart()` | "name=value" of the values waiting for a restart (viewer Scalability panel, Task 7) |
+| `Settings::execute(line)` | the console grammar (`<name>`, `<name> <value>`, `find`, `sg`, `pending`, `help`) for the viewer console (Task 7) |
+| `Renderer.h`: `create` documentation (deferred warnings, `markStarted`); the "job system comes in F5" comments now say "asynchronous loading: not in F5; scheduled before the F7 facade freeze (worklist open item)" | the plan moved asynchronous loading out of F5 |
+
+New cvars (registered by `engine/settings`, final names and value sets; level 3 of each group = the default):
+`sg.PostProcessQuality`, `sg.TextureQuality`, `sg.EffectsQuality`, `sg.AntiAliasingQuality`, `sg.ResolutionQuality`
+(0..4, default 3), `r.Shadow.MaxPointLights` (0..64, 16) and `r.Shadow.Cache` (0) (implemented in Task 5),
+`r.Lighting.Clustered` (0, effect from F8), `r.IBL.DiffuseMode` (IrradianceMap | SH), `r.AO.Mode` (Material | SSAO),
+`r.Transmission.Quality` (0..3, effect from F6), `r.Bloom.Quality` (0..3, F8), `r.TAA.Enable` (F8),
+`r.ScreenPercentage` (25..200, 100; F8, upscalers F9), `r.Texture.MaxAnisotropy` (1..16, 8; F6), `r.Upscaler.Mode` /
+`r.Upscaler.Quality` (F9, no group), `r.RHI.PreferredBackend` (string, `RequiresRestart`), `r.Scalability.AutoDetected`
+(0). Flag `RequiresPipelineRebuild` on `r.Deform.ForceCpu`, `r.Skin.T0MaxJoints`, `r.Morph.T0MaxTargets` (Task 3
+acts on it).

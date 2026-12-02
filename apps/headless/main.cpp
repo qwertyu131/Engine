@@ -6,6 +6,8 @@
 //            [--d3d11-feature-level 10_0|10_1|11_0|11_1] [--dump-caps <json>] [--png-channels 3|4]
 //            [--light <spec>]... [--time <seconds>] [--animations default|all|none|<i,j,...>]
 //            [--gltf-camera <index>] [--layer <spec>]...
+//            [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...
+//            [--dump-cvars <json>]
 //
 // Backends:
 //   cpu     F0: `--scene builtin:test-pattern` (deterministic CPU pattern, see TestPattern.h).
@@ -42,6 +44,19 @@
 //          (include/engine/LayerSpec.h; time defaults to 0, weight to 1, loop to 1). Exclusive with --animations
 //          ("--layer and --animations are exclusive"). A malformed spec, or an animation / node the asset does
 //          not have, is exit 2 naming the layer and the field ("--layer <n>: ...").
+// Settings (plan F5 Task 2, spec §8). No ini is read unless one of these options names it (no implicit ini):
+// --config-dir <dir>  the project / platform layers: <dir>/Default*.ini (ProjectIni), <dir>/Windows/Windows*.ini
+//          (PlatformIni) (Settings::loadConfig).
+// --user-dir <dir>    the user layer <dir>/Engine.ini (UserIni).
+// --ini <file>        one more ini at UserIni (repeatable, in order, after --config-dir / --user-dir).
+// --sg <0..4> | <Group>=<0..4>  sets every scalability group, or one (Group = ShadowQuality, LightingQuality,
+//          PostProcessQuality, TextureQuality, EffectsQuality, AntiAliasingQuality, ResolutionQuality), at
+//          CommandLine, in order; anything else is exit 2 "--sg expects 0..4 or <Group>=0..4".
+//          The ini layers and --sg apply before the renderer is created (a cvar it registers later takes the
+//          deferred value); an unreadable ini or one over 1 MiB is exit 2.
+// --dump-cvars <json> writes every cvar as {name: {value, source, flags, pending}} after the renderer is created
+//          and every option (including --cvar) is applied. With --dump-caps / --dump-cvars, --scene and --out are
+//          optional (both or neither).
 // --cvar   applied with CVarSource::CommandLine, in order. An unknown cvar or a rejected value is
 //          a usage error (a test gate must not silently run with a typo'd setting).
 // --bench  renders r.Bench.WarmupFrames untimed frames, then N timed frames, and prints
@@ -76,6 +91,7 @@
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -83,6 +99,8 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -107,7 +125,10 @@ void printUsage(std::ostream& os) {
           "inner=deg:outer=deg]...\n"
           "           [--time <seconds>] [--animations default|all|none|<i,j,...>] [--gltf-camera <index>]\n"
           "           [--layer anim=<i|name>[,time=<s>][,weight=<w>][,root=<node>]...[,exclude=<node>]...[,loop=0|1]]...\n"
+          "           [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...\n"
+          "           [--dump-cvars <json>]\n"
           "  headless --backend <gpu> --dump-caps <json> [--warp] [--adapter <index>] [--d3d11-feature-level ...]\n"
+          "  headless --backend <gpu> --dump-cvars <json> [settings options]\n"
           "backends in this build: cpu";
     for (const eng::rhi::Backend b : eng::Renderer::compiledBackends()) {
         os << ", " << eng::rhi::toString(b);
@@ -141,7 +162,32 @@ struct Options {
     int gltfCamera = -1; // --gltf-camera (plan F4 Task 5); -1 = the fit camera
     bool animationsGiven = false;       // --animations on the command line (exclusive with --layer)
     std::vector<eng::LayerSpec> layers; // --layer (plan F4 Task 7), bottom first
+    // Plan F5 Task 2: settings.
+    std::string configDir;
+    std::string userDir;
+    std::vector<std::string> inis;
+    std::vector<std::pair<int, int>> sg; // (group index, or -1 = every group; level)
+    std::string dumpCvars;
 };
+
+// "--sg" value: "<0..4>" (every group) or "<Group>=<0..4>"; nullopt otherwise.
+std::optional<std::pair<int, int>> parseSg(const std::string& v) {
+    const size_t eq = v.find('=');
+    const std::string level = eq == std::string::npos ? v : v.substr(eq + 1);
+    if (level.size() != 1 || level[0] < '0' || level[0] > '4') {
+        return std::nullopt;
+    }
+    if (eq == std::string::npos) {
+        return std::pair{-1, level[0] - '0'};
+    }
+    const std::string group = v.substr(0, eq);
+    for (int g = 0; g < eng::kScalabilityGroupCount; ++g) {
+        if (group == eng::scalabilityGroupName(static_cast<eng::ScalabilityGroup>(g))) {
+            return std::pair{g, level[0] - '0'};
+        }
+    }
+    return std::nullopt;
+}
 
 // "i,j,..." -> indices (each a non-negative integer); nullopt otherwise.
 std::optional<std::vector<uint32_t>> parseIndexList(const std::string& s) {
@@ -352,6 +398,21 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
             o.featureLevelName = val;
         } else if (key == "--dump-caps") {
             o.dumpCaps = val;
+        } else if (key == "--dump-cvars") {
+            o.dumpCvars = val;
+        } else if (key == "--config-dir") {
+            o.configDir = val;
+        } else if (key == "--user-dir") {
+            o.userDir = val;
+        } else if (key == "--ini") {
+            o.inis.push_back(val);
+        } else if (key == "--sg") {
+            auto sg = parseSg(val);
+            if (!sg) {
+                std::cerr << "headless: --sg expects 0..4 or <Group>=0..4 (got '" << val << "')\n";
+                return std::nullopt;
+            }
+            o.sg.push_back(*sg);
         } else if (key == "--cvar") {
             o.cvars.push_back(val);
         } else if (key == "--light") {
@@ -418,10 +479,10 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
         std::cerr << "headless: --layer and --animations are exclusive\n";
         return std::nullopt;
     }
-    const bool capsOnly = !o.dumpCaps.empty() && !haveScene && !haveOut;
+    const bool capsOnly = (!o.dumpCaps.empty() || !o.dumpCvars.empty()) && !haveScene && !haveOut;
     if (!haveBackend || (!capsOnly && (!haveScene || !haveOut))) {
         std::cerr << "headless: --backend, --scene and --out are required (--scene / --out are optional with "
-                     "--dump-caps)\n";
+                     "--dump-caps / --dump-cvars)\n";
         return std::nullopt;
     }
     return o;
@@ -508,6 +569,118 @@ int dumpCaps(const eng::rhi::DeviceCaps& c, const Options& o) {
     return kExitOk;
 }
 
+// The text of a cvar value as an ini writes it: bool 0 / 1, int, float, string.
+std::string cvarText(const eng::CVarValue& v) {
+    if (const bool* b = std::get_if<bool>(&v)) {
+        return *b ? "1" : "0";
+    }
+    if (const int32_t* i = std::get_if<int32_t>(&v)) {
+        return std::to_string(*i);
+    }
+    if (const float* f = std::get_if<float>(&v)) {
+        return std::format("{}", *f);
+    }
+    return std::get<std::string>(v);
+}
+
+std::string jsonString(std::string_view s) {
+    std::string out = "\"";
+    for (const char ch : s) {
+        const auto u = static_cast<unsigned char>(ch);
+        if (ch == '"' || ch == '\\') {
+            out += '\\';
+            out += ch;
+        } else if (u < 0x20) {
+            out += std::format("\\u{:04x}", unsigned(u));
+        } else {
+            out += ch;
+        }
+    }
+    return out + "\"";
+}
+
+// Plan F5 Task 2: --dump-cvars, one cvar per line in name order:
+//   "name": {"value": "...", "source": "...", "flags": [...], "pending": null | "..."}
+int dumpCvars(eng::Settings& settings, const Options& o) {
+    std::string text = "{\n";
+    bool first = true;
+    settings.forEach([&](const eng::CVar& c) {
+        std::string flags;
+        const std::pair<eng::CVarFlags, const char*> names[] = {
+            {eng::CVarFlags::ReadOnly, "ReadOnly"},
+            {eng::CVarFlags::RequiresRestart, "RequiresRestart"},
+            {eng::CVarFlags::RequiresPipelineRebuild, "RequiresPipelineRebuild"},
+            {eng::CVarFlags::Cheat, "Cheat"}};
+        for (const auto& [f, n] : names) {
+            if (eng::hasFlag(c.flags(), f)) {
+                flags += (flags.empty() ? "" : ", ") + jsonString(n);
+            }
+        }
+        text += std::format("{}  {}: {{\"value\": {}, \"source\": {}, \"flags\": [{}], \"pending\": {}}}",
+                            first ? "" : ",\n", jsonString(c.name()), jsonString(cvarText(c.value())),
+                            jsonString(eng::cvarSourceName(c.source())), flags,
+                            c.pendingValue() ? jsonString(cvarText(*c.pendingValue())) : std::string("null"));
+        first = false;
+    });
+    text += "\n}\n";
+    const fs::path path = eng::golden::fromUtf8(o.dumpCvars);
+    if (path.has_parent_path()) {
+        std::error_code ec;
+        fs::create_directories(path.parent_path(), ec);
+    }
+    std::ofstream f(path, std::ios::binary);
+    f.write(text.data(), static_cast<std::streamsize>(text.size()));
+    f.close();
+    if (!f) {
+        std::cerr << "headless: cannot write '" << o.dumpCvars << "'\n";
+        return kExitError;
+    }
+    std::cout << "cvars: -> " << o.dumpCvars << "\n";
+    return kExitOk;
+}
+
+// Plan F5 Task 2: the ini layers, then --sg, before the renderer exists (a cvar registered later takes the deferred
+// value).
+int applySettingsOptions(eng::Settings& settings, const Options& o) {
+    const auto report = [](const eng::Result<eng::ConfigReport>& r) {
+        if (!r) {
+            std::cerr << "headless: " << r.error().message << "\n";
+            return false;
+        }
+        for (const std::string& f : r->filesLoaded) {
+            std::cerr << "[info] ini: loaded " << f << "\n";
+        }
+        return true;
+    };
+    if (!o.configDir.empty() || !o.userDir.empty()) {
+        eng::ConfigPaths paths;
+        paths.configDir = o.configDir.empty() ? fs::path() : eng::golden::fromUtf8(o.configDir);
+        paths.userDir = o.userDir.empty() ? fs::path() : eng::golden::fromUtf8(o.userDir);
+        if (!report(settings.loadConfig(paths))) {
+            return kExitError;
+        }
+    }
+    for (const std::string& ini : o.inis) {
+        if (!report(settings.loadIni(eng::golden::fromUtf8(ini), eng::CVarSource::UserIni))) {
+            return kExitError;
+        }
+    }
+    for (const auto& [group, level] : o.sg) {
+        if (group < 0) {
+            settings.setAllScalability(level, eng::CVarSource::CommandLine);
+            std::cerr << "[info] sg: every group = " << level << " (CommandLine)\n";
+            continue;
+        }
+        const auto g = static_cast<eng::ScalabilityGroup>(group);
+        if (!settings.setScalability(g, level, eng::CVarSource::CommandLine)) {
+            std::cerr << "headless: --sg " << eng::scalabilityGroupName(g) << "=" << level << " rejected\n";
+            return kExitError;
+        }
+        std::cerr << "[info] sg." << eng::scalabilityGroupName(g) << " = " << level << " (CommandLine)\n";
+    }
+    return kExitOk;
+}
+
 int run(const std::vector<std::string>& args) {
     if (args.size() == 2 && (args[1] == "--help" || args[1] == "-h")) {
         printUsage(std::cout);
@@ -533,8 +706,8 @@ int run(const std::vector<std::string>& args) {
         std::cerr << "headless: --light needs a GPU backend and a glTF scene\n";
         return kExitError;
     }
-    if (!gpu && (opts->warp || opts->adapter >= 0 || !opts->dumpCaps.empty())) {
-        std::cerr << "headless: --warp / --adapter / --dump-caps need a GPU backend\n";
+    if (!gpu && (opts->warp || opts->adapter >= 0 || !opts->dumpCaps.empty() || !opts->dumpCvars.empty())) {
+        std::cerr << "headless: --warp / --adapter / --dump-caps / --dump-cvars need a GPU backend\n";
         return kExitError;
     }
     if (opts->d3d11FeatureLevel != 0 && gpu != eng::rhi::Backend::D3D11) {
@@ -547,6 +720,9 @@ int run(const std::vector<std::string>& args) {
     eng::CVar* warmup = settings.registry().registerInt(
         "r.Bench.WarmupFrames", 0, "Untimed frames rendered before --bench timing starts", eng::CVarFlags::None, 0,
         1000);
+    if (const int rc = applySettingsOptions(settings, *opts); rc != kExitOk) {
+        return rc;
+    }
     if (!gpu && !applyCVars(settings, opts->cvars)) {
         return kExitError;
     }
@@ -611,9 +787,14 @@ int run(const std::vector<std::string>& args) {
             if (const int rc = dumpCaps(renderer->caps(), *opts); rc != kExitOk) {
                 return rc;
             }
-            if (capsOnly) {
-                return kExitOk;
+        }
+        if (!opts->dumpCvars.empty()) {
+            if (const int rc = dumpCvars(settings, *opts); rc != kExitOk) {
+                return rc;
             }
+        }
+        if (capsOnly) {
+            return kExitOk;
         }
         auto asset = renderer->loadAsset(eng::golden::fromUtf8(opts->scene));
         if (!asset) {

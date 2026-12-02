@@ -3,8 +3,8 @@
 // applications) use only include/engine/*.h. Frozen from F7; every change before then is logged in
 // docs/facade-changelog.md.
 //
-// Threading: one render thread owns the Renderer (no internal locking). loadAsset is synchronous in F3 (a job system
-// comes in F5).
+// Threading: one render thread owns the Renderer (no internal locking). loadAsset is synchronous (asynchronous
+// loading: not in F5; scheduled before the F7 facade freeze (worklist open item)).
 //
 // Targets:
 //   offscreen (RendererDesc::window null): renderFrame() renders into an RGBA8 target of the current size, submits
@@ -63,12 +63,15 @@ struct RendererDesc {
 
 class Renderer {
 public:
+    // Plan F5 Task 2: load the ini layers (Settings::loadConfig / loadIni) before create. create logs every ini cvar
+    // still unregistered ("ini: unknown cvar <name> (<file>:<line>)", once) and calls CVarRegistry::markStarted() last:
+    // from then on a RequiresRestart cvar (r.RHI.PreferredBackend) keeps its value and the new one is pending.
     static Result<std::unique_ptr<Renderer>> create(const RendererDesc& desc);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
-    // A .gltf / .glb file, or "builtin:<name>" (builtinScenes()). Sync in F3; async job system in F5.
+    // A .gltf / .glb file, or "builtin:<name>" (builtinScenes()). Synchronous; asynchronous loading: not in F5; scheduled before the F7 facade freeze (worklist open item).
     Result<AssetHandle> loadAsset(const std::filesystem::path& path);
     // -1 = gltf.scene ?? 0. The new scene becomes the active one.
     Result<SceneHandle> instantiate(AssetHandle asset, int sceneIndex = -1);

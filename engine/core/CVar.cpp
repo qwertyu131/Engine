@@ -165,6 +165,29 @@ bool clampValue(CVarValue& v, const std::optional<CVarValue>& min, const std::op
     return clamped;
 }
 
+// `text` parsed as the type of `like` (CVarRegistry::set rules).
+std::optional<CVarValue> parseValue(const CVarValue& like, std::string_view text) {
+    switch (like.index()) {
+    case 0:
+        if (auto b = parseBool(text)) {
+            return CVarValue{*b};
+        }
+        return std::nullopt;
+    case 1:
+        if (auto i = parseInt(text)) {
+            return CVarValue{*i};
+        }
+        return std::nullopt;
+    case 2:
+        if (auto f = parseFloat(text)) {
+            return CVarValue{*f};
+        }
+        return std::nullopt;
+    case 3: return CVarValue{std::string(text)};
+    default: return std::nullopt;
+    }
+}
+
 } // namespace
 
 std::string_view cvarSourceName(CVarSource source) {
@@ -239,6 +262,18 @@ bool CVar::set(CVarValue v, CVarSource source) {
         ENG_LOG_WARN("cvar '{}': value from {} clamped to {}", m_name, cvarSourceName(source), valueToString(v));
     }
 
+    if (hasFlag(m_flags, CVarFlags::RequiresRestart) && m_owner.started()) {
+        // Plan F5 Task 2: the running value stays until the next start.
+        if (v == m_value) {
+            m_pending.reset();
+        } else {
+            ENG_LOG_INFO("cvar '{}': '{}' from {} is pending (RequiresRestart: applies at the next start)", m_name,
+                         valueToString(v), cvarSourceName(source));
+            m_pending = std::move(v);
+        }
+        return true;
+    }
+
     m_source = source;
     if (v == m_value) {
         return true;
@@ -261,7 +296,7 @@ CVarRegistry::~CVarRegistry() = default;
 CVar* CVarRegistry::registerImpl(std::string_view name, CVarValue def, std::string_view help, CVarFlags flags,
                                  std::optional<CVarValue> min, std::optional<CVarValue> max) {
     std::string key = foldKey(name);
-    std::lock_guard lock(m_mutex);
+    std::unique_lock lock(m_mutex);
     if (const auto it = m_cvars.find(key); it != m_cvars.end()) {
         CVar* existing = it->second.get();
         if (existing->value().index() != def.index()) {
@@ -278,7 +313,24 @@ CVar* CVarRegistry::registerImpl(std::string_view name, CVarValue def, std::stri
     auto cvar = std::unique_ptr<CVar>(
         new CVar(*this, std::string(name), std::string(help), flags, std::move(def), std::move(min), std::move(max)));
     CVar* raw = cvar.get();
-    m_cvars.emplace(std::move(key), std::move(cvar));
+    m_cvars.emplace(key, std::move(cvar));
+    // Plan F5 Task 2: a value an ini gave before the cvar existed (setOrDefer) applies now.
+    std::optional<Deferred> deferred;
+    if (const auto d = m_deferred.find(key); d != m_deferred.end()) {
+        deferred = std::move(d->second);
+        m_deferred.erase(d);
+    }
+    lock.unlock();
+    if (deferred) {
+        std::optional<CVarValue> parsed = parseValue(raw->value(), deferred->value);
+        if (!parsed) {
+            ENG_LOG_WARN("cvar '{}': cannot parse '{}' from {} ({}) as {}; the default stays", raw->name(),
+                         deferred->value, cvarSourceName(deferred->source), deferred->origin, typeName(raw->value()));
+        } else if (!raw->set(std::move(*parsed), deferred->source)) {
+            ENG_LOG_WARN("cvar '{}': deferred '{}' from {} ({}) rejected", raw->name(), deferred->value,
+                         cvarSourceName(deferred->source), deferred->origin);
+        }
+    }
     return raw;
 }
 
@@ -330,32 +382,55 @@ bool CVarRegistry::set(std::string_view name, std::string_view value, CVarSource
         ENG_LOG_WARN("cvar '{}': not registered (set '{}' from {} ignored)", name, value, cvarSourceName(source));
         return false;
     }
-    std::optional<CVarValue> parsed;
-    switch (cvar->value().index()) {
-    case 0:
-        if (auto b = parseBool(value)) {
-            parsed = CVarValue{*b};
-        }
-        break;
-    case 1:
-        if (auto i = parseInt(value)) {
-            parsed = CVarValue{*i};
-        }
-        break;
-    case 2:
-        if (auto f = parseFloat(value)) {
-            parsed = CVarValue{*f};
-        }
-        break;
-    case 3: parsed = CVarValue{std::string(value)}; break;
-    default: break;
-    }
+    std::optional<CVarValue> parsed = parseValue(cvar->value(), value);
     if (!parsed) {
         ENG_LOG_WARN("cvar '{}': cannot parse '{}' from {} as {}", cvar->name(), value, cvarSourceName(source),
                      typeName(cvar->value()));
         return false;
     }
     return cvar->set(std::move(*parsed), source);
+}
+
+bool CVarRegistry::setOrDefer(std::string_view name, std::string_view value, CVarSource source,
+                              std::string_view origin) {
+    if (name.empty()) {
+        return false;
+    }
+    {
+        std::lock_guard lock(m_mutex);
+        const std::string key = foldKey(name);
+        if (m_cvars.find(key) == m_cvars.end()) {
+            auto [it, inserted] = m_deferred.try_emplace(key);
+            Deferred& d = it->second;
+            if (inserted || static_cast<uint8_t>(source) >= static_cast<uint8_t>(d.source)) {
+                // The first spelling of the name is kept (names are case-insensitive).
+                d = Deferred{inserted ? std::string(name) : std::move(d.name), std::string(value), source,
+                             std::string(origin)};
+            }
+            return true;
+        }
+    }
+    return set(name, value, source);
+}
+
+std::vector<std::string> CVarRegistry::deferredNames() const {
+    std::lock_guard lock(m_mutex);
+    std::vector<std::string> out;
+    out.reserve(m_deferred.size());
+    for (const auto& [key, d] : m_deferred) {
+        out.push_back(d.origin.empty() ? d.name : d.name + " (" + d.origin + ")");
+    }
+    return out;
+}
+
+void CVarRegistry::markStarted() {
+    std::lock_guard lock(m_mutex);
+    m_started = true;
+}
+
+bool CVarRegistry::started() const {
+    std::lock_guard lock(m_mutex);
+    return m_started;
 }
 
 void CVarRegistry::forEach(const std::function<void(const CVar&)>& fn) const {

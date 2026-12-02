@@ -15,7 +15,9 @@
 //   r.Background.Color    string  0,0,0        display colour r,g,b in [0, 1] for r.Background=Color
 //   r.Background.Blur     float   0.6   u_EnvBlurNormalized (Sample-Viewer blurEnvironmentMap: 0.6 on, 0 off)
 //
-// Lighting and shadows (plan F3 Task 7, spec K-F; the sg.* table sets most of them, Config/DefaultScalability.ini):
+// Lighting and shadows (plan F3 Task 7, spec K-F; the sg.* table sets most of them, Config/DefaultScalability.ini).
+// Plan F5 Task 2: the sg.* cvars, the cvars their rows name (below and the K-F / §8 cvars of the groups) and the
+// table itself live in engine/settings (settings/Scalability.h); renderCVars() reads them from there:
 //   r.ReferenceMode.Punctual bool  0     reference mode draws KHR_lights_punctual only when 1 (the settings.json
 //                                        usePunctual of the references it is compared with)
 //   r.Lighting.Punctual   bool    1     normal mode: draw the scene's punctual lights
@@ -29,7 +31,9 @@
 //   r.Shadow.PointLights  bool    1     point lights cast (cube) shadows
 //   r.Shadow.Distance     float   100   directional shadows reach this far from the camera (world units)
 //   sg.ShadowQuality      int     3     0..4, sets the r.Shadow.* row of the scalability table
-//   sg.LightingQuality    int     3     0..4, sets r.Lighting.MaxLights / r.Lighting.Specular
+//   sg.LightingQuality    int     3     0..4, sets r.Lighting.* / r.IBL.Resolution / SpecularSamples / DiffuseMode, r.AO.Mode
+// RequiresPipelineRebuild (plan F5 Task 2; plan Task 3 rebuilds the scene's model renderer): r.Deform.ForceCpu,
+// r.Skin.T0MaxJoints, r.Morph.T0MaxTargets.
 //
 // Reference mode forces the settings.json values (referenceModeValues) at CVarSource::Code; every cvar it changes is
 // logged with its previous value and source. A Console-set value outranks Code (spec §8) and cannot be forced: that is
@@ -107,10 +111,6 @@ struct LightingSettings {
     float shadowDistance = 100.0f;
 };
 LightingSettings effectiveLighting();
-
-// Scalability table (Config/DefaultScalability.ini, embedded): the cvar values of group `group` ("ShadowQuality",
-// "LightingQuality") at `level`. Empty for an unknown group / level.
-std::vector<std::pair<std::string, std::string>> scalabilityRow(std::string_view group, int level);
 
 // With r.ReferenceMode = 1: sets every referenceModeValues() entry at CVarSource::Code. Returns one line per cvar it
 // changed ("r.Exposure 2 (CommandLine) -> 1") or could not change (Console); empty with r.ReferenceMode = 0.

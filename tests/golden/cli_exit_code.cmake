@@ -8,7 +8,8 @@
 # Optional: -DTOOL=<exe> runs another CLI (e.g. headless) instead of GOLDEN;
 # -DEXPECT_IN_OUTPUT=<substring> must appear in stdout or stderr;
 # -DEXPECT_REGEX=<regex> must match stdout or stderr (plan F4 Task 7: a finite number after a key);
-# -DEXPECT_FILE=<path> (may contain @WORK@ / @UTF8DIR@) must exist after the run.
+# -DEXPECT_FILE=<path> (may contain @WORK@ / @UTF8DIR@) must exist after the run;
+# -DEXPECT_FILE_REGEX=<regex> / -DEXPECT_FILE_REGEX2=<regex> must match its content (plan F5 Task 2: --dump-cvars).
 cmake_minimum_required(VERSION 3.28)
 
 string(REPLACE "|" ";" ARGS "${ARGS}")
@@ -66,3 +67,11 @@ endif()
 if(DEFINED EXPECT_FILE AND NOT EXISTS "${EXPECT_FILE}")
     message(FATAL_ERROR "expected file was not written: ${EXPECT_FILE}")
 endif()
+foreach(v EXPECT_FILE_REGEX EXPECT_FILE_REGEX2)
+    if(DEFINED ${v})
+        file(READ "${EXPECT_FILE}" content)
+        if(NOT content MATCHES "${${v}}")
+            message(FATAL_ERROR "${EXPECT_FILE} does not match '${${v}}'")
+        endif()
+    endif()
+endforeach()

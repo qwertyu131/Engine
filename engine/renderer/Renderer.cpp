@@ -21,6 +21,7 @@
 #include <format>
 #include <map>
 #include <optional>
+#include <set>
 
 namespace eng {
 
@@ -355,6 +356,17 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
         }
 #endif
     }
+    // Plan F5 Task 2: an ini cvar still unregistered now names nothing (logged once per name and origin), and from
+    // here on a RequiresRestart cvar keeps its start value (CVar::pendingValue).
+    {
+        static std::set<std::string> logged;
+        for (const std::string& d : CVarRegistry::get().deferredNames()) {
+            if (logged.insert(d).second) {
+                ENG_LOG_WARN("ini: unknown cvar {}", d);
+            }
+        }
+    }
+    CVarRegistry::get().markStarted();
     return std::unique_ptr<Renderer>(new Renderer(std::move(impl)));
 }
 

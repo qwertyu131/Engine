@@ -5,3 +5,6 @@ tests/shaders/msl/*.metal -text
 tests/assets/f03/** -text
 # F4 animation fixtures (scripts/make_f04_assets.py --check compares bytes).
 tests/assets/f04/** -text
+
+# F5 settings fixtures (scripts/make_f05_assets.py --check compares bytes: BOM, CRLF, NUL, invalid UTF-8).
+tests/assets/f05/** -text

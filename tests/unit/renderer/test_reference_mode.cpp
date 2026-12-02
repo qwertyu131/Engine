@@ -22,6 +22,7 @@
 #include "renderer/Ibl.h"
 #include "renderer/RenderSettings.h"
 #include "renderer/Shadows.h"
+#include "settings/Scalability.h"
 
 #include <doctest/doctest.h>
 #include "../common/CrashReport.h"
@@ -195,6 +196,17 @@ TEST_CASE("the reference-mode cvar table reproduces tests/golden/ref/sample-view
     CHECK(j.at("pinnedFiles").contains(table.at("r.IBL.Environment") + ".hdr"));
 }
 
+// Plan F5 Task 2: the table moved to engine/settings (eng::settings::Scalability); the seven-group checks are
+// tests/unit/settings/test_scalability.cpp. This case keeps the F3 check on the process-wide registry with the renderer's
+// cvars registered.
+namespace {
+eng::settings::ScalabilityRow scalabilityRow(const char* group, int level) {
+    const auto g = eng::settings::scalabilityGroupFromName(group);
+    REQUIRE(g.has_value());
+    return eng::settings::globalScalability().row(*g, level);
+}
+} // namespace
+
 TEST_CASE("the sg.* scalability table (Config/DefaultScalability.ini) covers levels 0..4 with registered cvars") {
     (void)eng::renderer::renderCVars();
     eng::CVarRegistry& reg = eng::CVarRegistry::get();
@@ -202,7 +214,7 @@ TEST_CASE("the sg.* scalability table (Config/DefaultScalability.ini) covers lev
         for (int level = 0; level <= 4; ++level) {
             CAPTURE(group);
             CAPTURE(level);
-            const auto row = eng::renderer::scalabilityRow(group, level);
+            const auto row = scalabilityRow(group, level);
             CHECK_FALSE(row.empty());
             for (const auto& [name, value] : row) {
                 CAPTURE(name);
@@ -210,10 +222,10 @@ TEST_CASE("the sg.* scalability table (Config/DefaultScalability.ini) covers lev
             }
         }
     }
-    CHECK(eng::renderer::scalabilityRow("ShadowQuality", 5).empty());
+    CHECK(scalabilityRow("ShadowQuality", 5).empty());
     // The r.* defaults equal the default level (3) of each group.
     for (const char* group : {"ShadowQuality", "LightingQuality"}) {
-        for (const auto& [name, value] : eng::renderer::scalabilityRow(group, 3)) {
+        for (const auto& [name, value] : scalabilityRow(group, 3)) {
             CAPTURE(name);
             eng::CVar* c = reg.find(name);
             REQUIRE(c != nullptr);

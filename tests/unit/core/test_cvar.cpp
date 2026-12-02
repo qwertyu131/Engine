@@ -301,6 +301,96 @@ TEST_SUITE("cvar") {
         CHECK(static_cast<uint32_t>(g) == 4u);
     }
 
+    // Plan F5 Task 2 (Global Constraints §8 priority, owner decision 2026-12-02, Unreal order): the platform ini
+    // overrides the project defaults.
+    TEST_CASE("PlatformIni outranks ProjectIni (Default < Scalability < ProjectIni < PlatformIni < UserIni)") {
+        CVarRegistry reg;
+        CVar* a = reg.registerInt("r.Test.IniOrder", 1, "");
+        CHECK(reg.set("r.Test.IniOrder", "2", CVarSource::ProjectIni));
+        CHECK(reg.set("r.Test.IniOrder", "3", CVarSource::PlatformIni));
+        CHECK(a->getInt() == 3);
+        CHECK(a->source() == CVarSource::PlatformIni);
+        CHECK_FALSE(reg.set("r.Test.IniOrder", "4", CVarSource::ProjectIni));
+        CHECK(a->getInt() == 3);
+        CHECK(reg.set("r.Test.IniOrder", "5", CVarSource::UserIni));
+        CHECK(a->getInt() == 5);
+        CHECK(CVarSource::Default < CVarSource::Scalability);
+        CHECK(CVarSource::Scalability < CVarSource::ProjectIni);
+        CHECK(CVarSource::ProjectIni < CVarSource::PlatformIni);
+        CHECK(CVarSource::PlatformIni < CVarSource::UserIni);
+        CHECK(CVarSource::UserIni < CVarSource::CommandLine);
+        CHECK(CVarSource::CommandLine < CVarSource::Code);
+        CHECK(CVarSource::Code < CVarSource::Console);
+    }
+
+    TEST_CASE("setOrDefer before registration applies at registration, higher source wins") {
+        CVarRegistry reg;
+        CHECK(reg.setOrDefer("r.Test.Late", "5", CVarSource::UserIni, "user.ini:3"));
+        CHECK(reg.setOrDefer("r.Test.Late", "4", CVarSource::ProjectIni, "DefaultEngine.ini:2")); // lower: kept 5
+        CHECK(reg.setOrDefer("R.TEST.LATE", "6", CVarSource::UserIni, "user.ini:9"));            // equal: last wins
+        CHECK(reg.setOrDefer("r.Test.Other", "1", CVarSource::ProjectIni, "a.ini:1"));
+        CHECK_FALSE(reg.setOrDefer("", "1", CVarSource::ProjectIni));
+        CHECK(reg.deferredNames() == std::vector<std::string>{"r.Test.Late (user.ini:9)", "r.Test.Other (a.ini:1)"});
+        CVar* late = reg.registerInt("r.Test.Late", 1, "");
+        REQUIRE(late != nullptr);
+        CHECK(late->getInt() == 6);
+        CHECK(late->source() == CVarSource::UserIni);
+        CHECK(reg.deferredNames() == std::vector<std::string>{"r.Test.Other (a.ini:1)"});
+        // a registered cvar: setOrDefer = set (false when rejected)
+        CHECK(reg.setOrDefer("r.Test.Late", "7", CVarSource::Console));
+        CHECK(late->getInt() == 7);
+        CHECK_FALSE(reg.setOrDefer("r.Test.Late", "8", CVarSource::UserIni));
+        CHECK_FALSE(reg.setOrDefer("r.Test.Late", "abc", CVarSource::Console));
+        CHECK(late->getInt() == 7);
+    }
+
+    TEST_CASE("a deferred value the cvar rejects at registration keeps the default") {
+        LogCapture log;
+        CVarRegistry reg;
+        CHECK(reg.setOrDefer("r.Test.LateBad", "notanumber", CVarSource::UserIni, "u.ini:1"));
+        CVar* c = reg.registerInt("r.Test.LateBad", 2, "");
+        CHECK(c->getInt() == 2);
+        CHECK(c->source() == CVarSource::Default);
+        CHECK(reg.deferredNames().empty());
+        CHECK(log.warnings() >= 1);
+    }
+
+    TEST_CASE("RequiresRestart: before markStarted a set takes effect, after it the value waits as pending") {
+        CVarRegistry reg;
+        CVar* b = reg.registerString("r.Test.Backend", "", "", CVarFlags::RequiresRestart);
+        CHECK(reg.set("r.Test.Backend", "vulkan", CVarSource::UserIni)); // from an ini at start: at once
+        CHECK(b->getString() == "vulkan");
+        CHECK_FALSE(b->pendingValue().has_value());
+        int events = 0;
+        reg.onChanged([&](const CVar&) { ++events; });
+        reg.markStarted();
+        CHECK(reg.set("r.Test.Backend", "d3d11", CVarSource::Console));
+        CHECK(b->getString() == "vulkan");
+        REQUIRE(b->pendingValue().has_value());
+        CHECK(std::get<std::string>(*b->pendingValue()) == "d3d11");
+        CHECK(events == 0);
+        // setting the running value again clears the pending one
+        CHECK(reg.set("r.Test.Backend", "vulkan", CVarSource::Console));
+        CHECK_FALSE(b->pendingValue().has_value());
+        // a cvar without the flag still changes at once after start
+        CVar* n = reg.registerInt("r.Test.NotRestart", 1, "");
+        CHECK(reg.set("r.Test.NotRestart", "2", CVarSource::Console));
+        CHECK(n->getInt() == 2);
+        CHECK_FALSE(n->pendingValue().has_value());
+    }
+
+    TEST_CASE("RequiresRestart set from an ini (setOrDefer) before markStarted takes effect at once") {
+        CVarRegistry reg;
+        CHECK(reg.setOrDefer("r.Test.BackendIni", "d3d11", CVarSource::UserIni, "Engine.ini:2"));
+        CVar* b = reg.registerString("r.Test.BackendIni", "", "", CVarFlags::RequiresRestart);
+        CHECK(b->getString() == "d3d11");
+        CHECK_FALSE(b->pendingValue().has_value());
+        reg.markStarted();
+        CHECK(reg.setOrDefer("r.Test.BackendIni", "vulkan", CVarSource::UserIni, "Engine.ini:2"));
+        CHECK(b->getString() == "d3d11");
+        CHECK(b->pendingValue().has_value());
+    }
+
     TEST_CASE("global registry is a singleton") {
         CHECK(&CVarRegistry::get() == &CVarRegistry::get());
         CVar* g = CVarRegistry::get().registerInt("test.Global.Singleton", 7, "");

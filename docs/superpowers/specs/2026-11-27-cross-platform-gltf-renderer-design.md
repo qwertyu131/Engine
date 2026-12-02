@@ -198,8 +198,24 @@ Registry'de olmayan / taslak extension: `extensionsRequired` içindeyse anlamlı
 
 - **CVar** kayıt sistemi: `r.Shadow.Quality`, `r.Transmission.Enable`, `r.Upscaler.Mode`, `r.Upscaler.Quality`, `r.TAA.Enable`, `r.IBL.Resolution`, `r.Material.Clearcoat` … (her opsiyonel glTF extension + her render özelliği bir cvar).
 - CVar özellikleri: tip (bool/int/float/string/enum), varsayılan, min/max, açıklama, flag'ler (`ReadOnly`, `RequiresRestart`, `RequiresPipelineRebuild`, `Cheat`), değiştirilme kaynağı (öncelik sırası: Default < Scalability < Project ini (`Config/Default*.ini`) < Platform ini (`Config/<Platform>/`) < User ini < CommandLine < Code < Console). Console en yüksek, Unreal'daki gibi (kullanıcının runtime'da yazdığı değeri kod ezemez; karar 2026-11-27; Project/Platform sırası 2026-12-02'de Unreal'daki gibi düzeltildi: platform ini proje varsayılanını ezer).
-- **Scalability grupları** (`sg.ShadowQuality`, `sg.PostProcessQuality`, `sg.TextureQuality`, `sg.EffectsQuality`, `sg.AntiAliasingQuality`, `sg.ResolutionQuality`) — her grup 0..4 (Low/Medium/High/Epic/Cinematic); her seviye bir cvar seti.
-- **ini katmanları**: `Config/Default*.ini`, `Config/<Platform>/<Platform>*.ini`, kullanıcı `Saved/Config/*.ini`.
+- **Scalability grupları** (F5 Task 2: yedi grup) `sg.ShadowQuality`, `sg.LightingQuality` (K-F), `sg.PostProcessQuality`, `sg.TextureQuality`, `sg.EffectsQuality`, `sg.AntiAliasingQuality`, `sg.ResolutionQuality` — her grup 0..4 (Low/Medium/High/Epic/Cinematic); her seviye bir cvar seti (`Config/DefaultScalability.ini` `[<Group>@<N>]` satırları, build'de gömülü; `CVarSource::Scalability` ile uygulanır, tek bir cvar'ın daha yüksek kaynaktan değeri kazanır). Seviye 3 = her cvar'ın kayıtlı varsayılanı (varsayılan ayarda byte-özdeşlik). F5 durum tablosu (henüz uygulanmamış cvar'lar son adlarıyla kayıtlı, görüntüyü değiştirmez; resolver OFF(neden) / FALLBACK(yöntem) gösterir):
+
+  | Grup | Cvar'lar | F5 durumu |
+  |---|---|---|
+  | ShadowQuality | `r.Shadow.Enable`, `CascadeCount`, `MapResolution`, `Filter` (Hard / PCF), `PointLights`, `Distance` | uygulandı (F3) |
+  | ShadowQuality | `r.Shadow.MaxPointLights`, `r.Shadow.Cache` | F5 Task 2'de kayıtlı, Task 5'te uygulanır |
+  | LightingQuality | `r.Lighting.MaxLights`, `r.Lighting.Specular`, `r.IBL.Resolution`, `r.IBL.SpecularSamples` | uygulandı (F3) |
+  | LightingQuality | `r.Lighting.Clustered` | etkisi F8'den; 1 = FALLBACK "forward: clustered lighting from F8" |
+  | LightingQuality | `r.IBL.DiffuseMode` (IrradianceMap \| SH) | IrradianceMap uygulandı; SH = FALLBACK "irradiance map: SH from F8" |
+  | LightingQuality | `r.AO.Mode` (Material \| SSAO) | Material (glTF occlusion) uygulandı; SSAO = FALLBACK "glTF occlusion only: SSAO from F8" |
+  | EffectsQuality | `r.Transmission.Quality` (0..3) | etkisi F6'dan |
+  | PostProcessQuality | `r.Bloom.Quality` (0..3) | etkisi F8'den |
+  | AntiAliasingQuality | `r.TAA.Enable` | etkisi F8'den |
+  | ResolutionQuality | `r.ScreenPercentage` (25..200, varsayılan 100) | etkisi F8'den (upscaler'lar F9) |
+  | TextureQuality | `r.Texture.MaxAnisotropy` (1..16) | etkisi F6'dan |
+
+  `r.Shadow.Filter=PCSS` F3 uyarısı + PCF olarak kalır (hiçbir satır kullanmaz). `r.Upscaler.Mode` / `r.Upscaler.Quality` grupsuz, etkisi F9'dan. `RequiresRestart`: `r.RHI.PreferredBackend`; `RequiresPipelineRebuild`: `r.Deform.ForceCpu`, `r.Skin.T0MaxJoints`, `r.Morph.T0MaxTargets`.
+- **ini katmanları** (F5 Task 2, `Settings::loadConfig`): `Config/Default*.ini` = ProjectIni (`DefaultEngine.ini`, `DefaultScalability.ini`), `Config/<Platform>/<Platform>*.ini` = PlatformIni (bu makinede `Config/Windows/WindowsEngine.ini`; bir `WindowsScalability.ini` scalability satırlarını anahtar anahtar ezer), kullanıcı `<userDir>/Engine.ini` = UserIni (viewer'da `Saved/Config/Engine.ini`; `Settings::saveUserConfig` yazar). `[SystemSettings]` altındaki `name=value` satırları cvar set'leridir; henüz kayıtlı olmayan bir cvar ertelenir ve kaydolunca uygulanır (`CVarRegistry::setOrDefer`). Headless ve testler ini'yi yalnız açık yol ile yükler (`--config-dir` / `--user-dir` / `--ini`); varsayılan olarak `Config/` ve `Saved/Config/` yükleyen tek host etkileşimli viewer'dır.
 - **Runtime değişim**: cvar değişince capability resolver tekrar çalışır; gereken permutation'lar yüklenir/derlenir (Web/GLES) veya pack'ten alınır; `RequiresRestart` olanlar bir sonraki açılışta.
 - **Otomatik preset**: ilk açılışta DeviceCaps + basit GPU benchmark → önerilen scalability seviyesi (Unreal'ın "auto detect" karşılığı).
 - Debug UI (ImGui): cvar konsolu, scalability slider'ları, capability tablosu (özellik × durum × neden).

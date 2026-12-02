@@ -23,11 +23,13 @@ namespace eng {
 // Priority order: a higher value wins. Equal priority overrides too (last writer wins).
 // Console is highest, above Code, as in Unreal (ECVF_SetByConsole > ECVF_SetByCode):
 // a value the user types at runtime is never overwritten by code (user decision 2026-11-27).
+// The platform ini overrides the project defaults, as in Unreal (plan F5 Task 2, owner decision 2026-12-02):
+// Config/Default*.ini = ProjectIni < Config/<Platform>/<Platform>*.ini = PlatformIni < the user ini.
 enum class CVarSource : uint8_t {
     Default = 0,
     Scalability = 1,
-    PlatformIni = 2,
-    ProjectIni = 3,
+    ProjectIni = 2,
+    PlatformIni = 3,
     UserIni = 4,
     CommandLine = 5,
     Code = 6,
@@ -37,7 +39,7 @@ enum class CVarSource : uint8_t {
 enum class CVarFlags : uint32_t {
     None = 0,
     ReadOnly = 1,                // only Default and Code may set it
-    RequiresRestart = 2,         // value takes effect on next start
+    RequiresRestart = 2,         // after CVarRegistry::markStarted() a new value waits (CVar::pendingValue) for the next start
     RequiresPipelineRebuild = 4, // capability resolver must rebuild pipelines
     Cheat = 8,
 };
@@ -70,6 +72,9 @@ public:
     [[nodiscard]] CVarSource source() const { return m_source; }
     [[nodiscard]] const CVarValue& value() const { return m_value; }
     [[nodiscard]] const CVarValue& defaultValue() const { return m_default; }
+    // Plan F5 Task 2: set on a RequiresRestart cvar after CVarRegistry::markStarted(): value() keeps the start value,
+    // the new one waits here (Settings::pendingRestart, saved to the user ini). Empty otherwise.
+    [[nodiscard]] const std::optional<CVarValue>& pendingValue() const { return m_pending; }
 
     // Typed getters return the value if the cvar has that type, otherwise false / 0 / 0.0f / "".
     [[nodiscard]] bool getBool() const;
@@ -81,6 +86,8 @@ public:
     // Returns false (value and source unchanged, warning logged) if the variant type does not match,
     // the source has lower priority than the current one, the cvar is ReadOnly and the source is
     // neither Default nor Code, or a float is not finite. Listeners fire only on an actual change.
+    // A RequiresRestart cvar after markStarted(): an accepted value different from value() becomes pendingValue()
+    // (value and source unchanged, no listener call, info logged); the running value clears the pending one.
     bool set(CVarValue v, CVarSource source);
 
 private:
@@ -97,6 +104,7 @@ private:
     std::optional<CVarValue> m_min;
     std::optional<CVarValue> m_max;
     CVarSource m_source = CVarSource::Default;
+    std::optional<CVarValue> m_pending;
 };
 
 class CVarRegistry {
@@ -137,6 +145,16 @@ public:
     // Returns false if the cvar does not exist or the value is rejected.
     bool set(std::string_view name, std::string_view value, CVarSource source);
 
+    // Plan F5 Task 2 (ini layers): like set(), but an unregistered name is kept (the highest source wins, then the last
+    // one) and applied when it registers; a value it then rejects is a warning and the default stays. `origin` (e.g.
+    // "<file>:<line>") is shown by deferredNames(). False: empty name, or a registered cvar rejected the value.
+    bool setOrDefer(std::string_view name, std::string_view value, CVarSource source, std::string_view origin = {});
+    // The names still unregistered, "name (origin)" sorted by name (the origin of the winning set).
+    [[nodiscard]] std::vector<std::string> deferredNames() const;
+    // Renderer::create calls it last: from then on a RequiresRestart cvar keeps its value (CVar::pendingValue).
+    void markStarted();
+    [[nodiscard]] bool started() const;
+
     // Visits every cvar in case-insensitive name order.
     void forEach(const std::function<void(const CVar&)>& fn) const;
 
@@ -150,7 +168,16 @@ private:
                        std::optional<CVarValue> min, std::optional<CVarValue> max);
     void notifyChanged(const CVar& cvar);
 
+    struct Deferred {
+        std::string name;
+        std::string value;
+        CVarSource source = CVarSource::Default;
+        std::string origin;
+    };
+
     mutable std::mutex m_mutex;
+    std::map<std::string, Deferred> m_deferred; // key: ASCII-lowercased name
+    bool m_started = false;
     std::map<std::string, std::unique_ptr<CVar>> m_cvars; // key: ASCII-lowercased name
     std::vector<std::pair<uint64_t, std::shared_ptr<Listener>>> m_listeners;
     uint64_t m_nextListenerId = 1;
