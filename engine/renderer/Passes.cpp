@@ -112,15 +112,20 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     // Plan F4 Task 4: the deformation path of every draw (T0 uniform / vertex-attribute limits, the CPU fallback beyond
     // them, r.Deform.ForceCpu) and the scene's skinning / morph feature status.
     planDeformation(diags);
+    // Plan F4 Task 5: KHR_animation_pointer channels (warnings for the ones nothing animates, Off features).
+    reportPointers(diags);
     if (auto r = background_.init(dev_, shaderDir_, colorFormat_, Format::D32_FLOAT, tier_ == "T0"); !r) {
         return r;
     }
     // Punctual lights (plan F3 Task 7): the scene's lights, the tier's loop limit, world bounding spheres of the draws
     // (per-object light selection, shadow-tile culling) and the scene box (shadow ranges).
-    lights_ = sceneLights(model_, scene_);
+    // The pose instantiate drew (the default set at t = 0): materials and lights take their animated values from it.
+    active_ = scene::defaultAnimationSet(model_);
+    pose_ = scene::restPose(model_);
+    scene::applyAnimations(model_, active_, 0.0, true, pose_);
+    lights_ = sceneLights(model_, scene_, &pose_.lights);
     tierMaxLights_ = tier_ == "T0" ? kMaxLightsT0 : kMaxLightsT12;
     refreshBounds();
-    active_ = scene::defaultAnimationSet(model_); // instantiate posed the scene with it at t = 0
     {
         const uint8_t white[4] = {255, 255, 255, 255};
         const SubresourceData init{std::as_bytes(std::span(white)), 0};
@@ -352,27 +357,130 @@ std::vector<float> ModelRenderer::weightData(uint32_t d, const GpuPrimitive& g) 
     return w;
 }
 
+MaterialCB ModelRenderer::materialData(int i) const {
+    MaterialCB cb = gpu_->material(i).constants;
+    const scene::MaterialFactors& f = pose_.materials[static_cast<size_t>(i)];
+    std::copy(f.baseColorFactor.begin(), f.baseColorFactor.end(), cb.baseColorFactor);
+    cb.emissiveFactor[0] = f.emissiveFactor[0];
+    cb.emissiveFactor[1] = f.emissiveFactor[1];
+    cb.emissiveFactor[2] = f.emissiveFactor[2];
+    cb.pbrParams[0] = f.metallicFactor;
+    cb.pbrParams[1] = f.roughnessFactor;
+    cb.pbrParams[2] = f.normalScale;
+    cb.pbrParams[3] = f.occlusionStrength;
+    cb.alphaParams[0] = f.alphaCutoff;
+    return cb;
+}
+
+void ModelRenderer::reportPointers(std::vector<asset::Diagnostic>& diags) {
+    // Plan F4 Task 5: every KHR_animation_pointer channel of the asset (any animation: the active set can change).
+    // Unsupported: one warning per pointer ("cannot animate <pointer>", Sample-Renderer's "Cannot animate", once per
+    // property). Off: one info line and one SceneInfo::features entry per extension. Animated targets: one On entry.
+    using Kind = scene::PointerTarget::Kind;
+    std::vector<std::string> warned, offExtensions, kinds;
+    for (const asset::Animation& a : model_.animations) {
+        for (const asset::AnimationChannel& c : a.channels) {
+            if (c.path != asset::AnimationChannel::Path::Pointer) {
+                continue;
+            }
+            const scene::PointerTarget t = scene::channelTarget(model_, a, c);
+            if (t.kind == Kind::Unsupported) {
+                if (std::find(warned.begin(), warned.end(), c.pointer) == warned.end()) {
+                    warned.push_back(c.pointer);
+                    diags.push_back({asset::Diagnostic::Warning,
+                                     std::format("KHR_animation_pointer: {}; the channel is ignored", t.reason)});
+                }
+                continue;
+            }
+            if (t.kind == Kind::Off) {
+                if (std::find(offExtensions.begin(), offExtensions.end(), t.extension) == offExtensions.end()) {
+                    offExtensions.push_back(t.extension);
+                    diags.push_back({asset::Diagnostic::Info,
+                                     std::format("KHR_animation_pointer: {} ({}): the channels are ignored", t.reason,
+                                                 c.pointer)});
+                }
+                continue;
+            }
+            const char* what = t.kind <= Kind::MeshWeights                 ? "node"
+                               : t.kind <= Kind::MaterialOcclusionStrength ? "material"
+                               : t.kind <= Kind::LightSpotOuter            ? "light"
+                                                                           : "camera";
+            if (std::find(kinds.begin(), kinds.end(), what) == kinds.end()) {
+                kinds.push_back(what);
+            }
+        }
+    }
+    std::vector<Feature> added;
+    if (!kinds.empty()) {
+        std::string detail;
+        for (const std::string& k : kinds) {
+            detail += (detail.empty() ? "" : ", ") + k;
+        }
+        added.push_back({"KHR_animation_pointer", 0, detail + " properties"});
+    }
+    for (const std::string& e : offExtensions) {
+        added.push_back({"KHR_animation_pointer: " + e, 2, "renders from F6"});
+    }
+    for (const Feature& f : added) {
+        diags.push_back({asset::Diagnostic::Info,
+                         std::format("feature {}: {} ({})", f.feature,
+                                     f.state == 0 ? "ON" : f.state == 1 ? "FALLBACK" : "OFF", f.detail)});
+        features_.push_back(f);
+    }
+}
+
 Result<void> ModelRenderer::makeDrawResources() {
     const bool t0 = tier_ == "T0";
     // Plan F4 Task 3: which draws an animation of the model can change, over every animation (the active set changes
     // at run time). A node is animated when a translation / rotation / scale channel targets it or an ancestor; a mesh
-    // when a weights channel targets a node that draws it (node.weights or the shared mesh.weights).
+    // when a weights channel targets a node that draws it (node.weights or the shared mesh.weights). Plan F4 Task 5:
+    // the targets come from scene::channelTarget, so KHR_animation_pointer channels to node TRS / node or mesh weights
+    // count too, and a material a pointer animates gets its own dynamic cbuffer.
+    using Kind = scene::PointerTarget::Kind;
     std::vector<char> nodeAnimated(model_.nodes.size(), 0), meshWeightsAnimated(model_.meshes.size(), 0);
+    std::vector<char> materialAnimated(model_.materials.size(), 0);
     for (const asset::Animation& a : model_.animations) {
         for (const asset::AnimationChannel& c : a.channels) {
-            if (c.path == asset::AnimationChannel::Path::Pointer || c.node < 0 ||
-                static_cast<size_t>(c.node) >= model_.nodes.size()) {
-                continue;
-            }
-            if (c.path == asset::AnimationChannel::Path::Weights) {
-                const int m = model_.nodes[c.node].mesh;
+            const scene::PointerTarget t = scene::channelTarget(model_, a, c);
+            const auto i = static_cast<size_t>(t.index);
+            switch (t.kind) {
+            case Kind::NodeTranslation:
+            case Kind::NodeRotation:
+            case Kind::NodeScale: nodeAnimated[i] = 1; break;
+            case Kind::NodeWeights: {
+                const int m = model_.nodes[i].mesh;
                 if (m >= 0 && static_cast<size_t>(m) < model_.meshes.size()) {
                     meshWeightsAnimated[m] = 1;
                 }
-            } else {
-                nodeAnimated[c.node] = 1;
+                break;
+            }
+            case Kind::MeshWeights: meshWeightsAnimated[i] = 1; break;
+            case Kind::MaterialBaseColorFactor:
+            case Kind::MaterialMetallicFactor:
+            case Kind::MaterialRoughnessFactor:
+            case Kind::MaterialEmissiveFactor:
+            case Kind::MaterialAlphaCutoff:
+            case Kind::MaterialNormalScale:
+            case Kind::MaterialOcclusionStrength: materialAnimated[i] = 1; break;
+            default: break;
             }
         }
+    }
+    for (size_t i = 0; i < materialAnimated.size(); ++i) {
+        if (!materialAnimated[i]) {
+            continue;
+        }
+        const MaterialCB cb = materialData(static_cast<int>(i));
+        BufferDesc bd;
+        bd.size = sizeof(cb);
+        bd.usage = BufferUsage::Uniform;
+        bd.dynamic = true;
+        bd.debugName = std::format("material {} constants (animated)", i);
+        auto b = dev_.createBuffer(bd, std::as_bytes(std::span(&cb, 1)));
+        if (!b) {
+            return std::unexpected(b.error());
+        }
+        materialBuffers_[static_cast<int>(i)] = keep(*b);
     }
     {
         // Top-down over every hierarchy (iterative: deep chains).
@@ -564,9 +672,8 @@ Result<void> ModelRenderer::update(double time, bool loop) {
         return {};
     }
     // Always from the rest pose (a property no active animation drives returns to its rest value).
-    scene::Pose pose = scene::restPose(model_);
-    scene::applyAnimations(model_, active_, time, loop, pose);
-    scene::updatePose(model_, pose, scene_);
+    pose_ = poseAt(time, loop);
+    scene::updatePose(model_, pose_, scene_);
     poseDirty_ = false;
     posedTime_ = time;
     posedLoop_ = loop;
@@ -597,14 +704,28 @@ Result<void> ModelRenderer::update(double time, bool loop) {
             }
         }
     }
+    for (const auto& [i, buffer] : materialBuffers_) {
+        const MaterialCB cb = materialData(i);
+        if (auto r = dev_.updateBuffer(buffer, std::as_bytes(std::span(&cb, 1))); !r) {
+            return r;
+        }
+    }
     refreshBounds();
-    // Asset lights follow their nodes (the facade's enabled flags and the added lights stay).
-    const std::vector<SceneLight> fresh = sceneLights(model_, scene_);
+    // Asset lights follow their nodes and their animated values (plan F4 Task 5: colour, intensity, range, cones); the
+    // facade's enabled flags and the added lights stay.
+    const std::vector<SceneLight> fresh = sceneLights(model_, scene_, &pose_.lights);
     for (size_t i = 0; i < fresh.size() && i < lights_.size(); ++i) {
-        lights_[i].position = fresh[i].position;
-        lights_[i].direction = fresh[i].direction;
+        const bool enabled = lights_[i].enabled;
+        lights_[i] = fresh[i];
+        lights_[i].enabled = enabled;
     }
     return {};
+}
+
+scene::Pose ModelRenderer::poseAt(double time, bool loop) const {
+    scene::Pose pose = scene::restPose(model_);
+    scene::applyAnimations(model_, active_, time, loop, pose);
+    return pose;
 }
 
 Result<const ModelRenderer::Permutation*> ModelRenderer::permutation(bool skin, bool morph) {
@@ -937,6 +1058,9 @@ Result<BindGroupHandle> ModelRenderer::materialGroup(const Pipeline& p, const Dr
     const GpuMaterial& m = *item.material;
     BufferBinding cb;
     cb.buffer = m.cbuffer;
+    if (auto it = materialBuffers_.find(item.prim->material); it != materialBuffers_.end()) {
+        cb.buffer = it->second; // plan F4 Task 5: this scene's animated copy
+    }
     cb.size = sizeof(MaterialCB);
     std::map<std::string, Resource> res{{"Material", cb}};
     const char* names[5] = {"baseColor", "metallicRoughness", "normal", "occlusion", "emissive"};

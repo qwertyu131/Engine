@@ -5,6 +5,7 @@
 //            [--warp] [--adapter <index>] [--shader-dir <dir>] [--asset-dir <dir>]
 //            [--d3d11-feature-level 10_0|10_1|11_0|11_1] [--dump-caps <json>] [--png-channels 3|4]
 //            [--light <spec>]... [--time <seconds>] [--animations default|all|none|<i,j,...>]
+//            [--gltf-camera <index>]
 //
 // Backends:
 //   cpu     F0: `--scene builtin:test-pattern` (deterministic CPU pattern, see TestPattern.h).
@@ -31,6 +32,11 @@
 // --animations  (plan F4 Task 3) the played animations: default (the Sample-Viewer set), all (every animation in index
 //          order, a later one overriding the same property), none (rest pose) or a comma-separated index list. An index
 //          the asset does not have is a usage error.
+// --gltf-camera  (plan F4 Task 5) renders through the asset's glTF camera <index> (Renderer::sceneCamera at --time,
+//          with the played animations: node transform and KHR_animation_pointer camera values; perspective with its
+//          aspectRatio when set and an infinite far plane for zfar 0, or orthographic) instead of the fit camera.
+//          Not an integer is a usage error; an index the asset does not have exits 2. Prints
+//          `[info] camera <index>: perspective|orthographic`.
 // --cvar   applied with CVarSource::CommandLine, in order. An unknown cvar or a rejected value is
 //          a usage error (a test gate must not silently run with a typo'd setting).
 // --bench  renders r.Bench.WarmupFrames untimed frames, then N timed frames, and prints
@@ -89,7 +95,7 @@ void printUsage(std::ostream& os) {
           "           [--d3d11-feature-level 10_0|10_1|11_0|11_1] [--dump-caps <json>] [--png-channels 3|4]\n"
           "           [--light type=directional|point|spot:pos=x,y,z:dir=x,y,z:color=r,g,b:intensity=I:range=R:"
           "inner=deg:outer=deg]...\n"
-          "           [--time <seconds>] [--animations default|all|none|<i,j,...>]\n"
+          "           [--time <seconds>] [--animations default|all|none|<i,j,...>] [--gltf-camera <index>]\n"
           "  headless --backend <gpu> --dump-caps <json> [--warp] [--adapter <index>] [--d3d11-feature-level ...]\n"
           "backends in this build: cpu";
     for (const eng::rhi::Backend b : eng::Renderer::compiledBackends()) {
@@ -121,6 +127,7 @@ struct Options {
     double time = 0.0;                  // --time (plan F4 Task 3)
     std::string animations = "default"; // --animations: default | all | none | list (animationList)
     std::vector<uint32_t> animationList;
+    int gltfCamera = -1; // --gltf-camera (plan F4 Task 5); -1 = the fit camera
 };
 
 // "i,j,..." -> indices (each a non-negative integer); nullopt otherwise.
@@ -359,6 +366,14 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
                           << val << "')\n";
                 return std::nullopt;
             }
+        } else if (key == "--gltf-camera") {
+            auto v = parseInt(val, 0, 1 << 20);
+            if (!v) {
+                std::cerr << "headless: --gltf-camera must be an integer in [0, " << (1 << 20) << "] (got '" << val
+                          << "')\n";
+                return std::nullopt;
+            }
+            o.gltfCamera = *v;
         } else if (key == "--png-channels") {
             if (val != "3" && val != "4") {
                 std::cerr << "headless: --png-channels must be 3 or 4 (got '" << val << "')\n";
@@ -602,6 +617,17 @@ int run(const std::vector<std::string>& args) {
             }
         }
         renderer->setTime(opts->time);
+        if (opts->gltfCamera >= 0) { // plan F4 Task 5: the glTF camera at --time
+            auto cam = renderer->sceneCamera(*scene, static_cast<uint32_t>(opts->gltfCamera));
+            if (!cam) {
+                std::cerr << "headless: --gltf-camera: " << cam.error().message << "\n";
+                return cam.error().exitCode;
+            }
+            renderer->setCamera(*cam);
+            std::cerr << "[info] camera " << opts->gltfCamera << ": "
+                      << (cam->projection == eng::Camera::Projection::Orthographic ? "orthographic" : "perspective")
+                      << "\n";
+        }
         // Plan F4 Task 4: how skinning / morph targets run (SceneInfo::features).
         for (const eng::FeatureStatus& f : renderer->sceneInfo(*scene).features) {
             std::cerr << "[info] feature " << f.feature << ": "

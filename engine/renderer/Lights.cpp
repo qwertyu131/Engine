@@ -9,10 +9,12 @@
 
 namespace eng::renderer {
 
-std::vector<SceneLight> sceneLights(const asset::ModelData& model, const scene::SceneInstance& scene) {
+std::vector<SceneLight> sceneLights(const asset::ModelData& model, const scene::SceneInstance& scene,
+                                    const std::vector<asset::Light>* posed) {
     std::vector<SceneLight> out;
     for (const scene::LightNode& ln : scene.lights) {
-        const asset::Light& l = model.lights[ln.light];
+        const asset::Light& l = posed && static_cast<size_t>(ln.light) < posed->size() ? (*posed)[ln.light]
+                                                                                       : model.lights[ln.light];
         SceneLight s;
         s.name = l.name;
         s.type = l.type;

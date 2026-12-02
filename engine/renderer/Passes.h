@@ -27,6 +27,7 @@
 #include "RenderSettings.h"
 #include "Shadows.h"
 #include "Skybox.h"
+#include "scene/Animation.h"
 #include "scene/Scene.h"
 
 #include <filesystem>
@@ -93,7 +94,11 @@ public:
     // changed, poses the scene (restPose + applyAnimations + updatePose) and writes the dynamic buffers (Object CB,
     // joints, morph weights) with updateBuffer, then refreshes the bounds (shadow culling, light selection) and the
     // asset lights' positions. Otherwise nothing is written (static scenes keep their F3 buffers).
+    // Plan F4 Task 5: also the animated materials' cbuffers and the asset lights' colour / intensity / range / cones.
     Result<void> update(double time, bool loop);
+    // Plan F4 Task 5: the pose of the active set at `time` (restPose + applyAnimations), computed on demand (the scene's
+    // own pose changes only in update(), inside a frame): the facade's sceneCamera before the first frame at that time.
+    scene::Pose poseAt(double time, bool loop) const;
 
     // Plan F4 Task 4: how skinning and morph targets run for this scene (empty entries are not listed), fixed at
     // creation (r.Skin.T0MaxJoints, r.Morph.T0MaxTargets, r.Deform.ForceCpu are read then). state: 0 On, 1 Fallback,
@@ -128,6 +133,8 @@ private:
     ObjectCB objectData(uint32_t draw, const GpuPrimitive& g) const;
     std::vector<float> jointData(uint32_t draw) const;
     std::vector<float> weightData(uint32_t draw, const GpuPrimitive& g) const;
+    MaterialCB materialData(int material) const; // GpuModel constants + the pose's factors (plan F4 Task 5)
+    void reportPointers(std::vector<asset::Diagnostic>& diags); // KHR_animation_pointer warnings / info + features_
     void refreshBounds(); // drawSpheres_ / sceneBounds_ from the current draw worlds and animated bounds
     void planDeformation(std::vector<asset::Diagnostic>& diags); // deform plans of every draw + features_
     Result<void> writeCpuVertices(uint32_t draw, uint32_t primitive, bool create); // CpuDeform.h
@@ -181,6 +188,10 @@ private:
     std::vector<Feature> features_;
     bool forceCpu_ = false;
     std::vector<uint32_t> active_;     // played animations
+    scene::Pose pose_;                 // the current pose (plan F4 Task 5: material / light values of the frame)
+    // Plan F4 Task 5: per-scene-instance `dynamic` Material cbuffers of the materials an animation targets (the shared
+    // GpuModel stays immutable); bound instead of GpuMaterial::cbuffer by materialGroup.
+    std::map<int, rhi::BufferHandle> materialBuffers_;
     bool poseDirty_ = false;           // the active set changed since the last pose
     double posedTime_ = 0.0;           // time / loop mode of the current pose (instantiate: t = 0, loop)
     bool posedLoop_ = true;

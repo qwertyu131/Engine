@@ -1,0 +1,302 @@
+// KHR_animation_pointer targets (plan F4 Task 5, engine/scene/Animation.h resolvePointer / channelTarget): every
+// pointer form of the plan, RFC 6901 escapes (split at '/', then ~1 -> '/', ~0 -> '~'), out-of-range indices and wrong
+// component counts (Unsupported: "cannot animate <pointer>", as Sample-Renderer's gltfAnimation.advance "Cannot
+// animate"), the Off rules (recognised, rendered from F6) on the Sample-Assets that use them, and applyAnimations on
+// pointer channels (materials, lights, cameras; a pointer to a node rotation is interpolated component-wise, as
+// gltfInterpolator.interpolate only slerps channels whose target.path is "rotation").
+#include "SceneTestEnv.h"
+
+#include "scene/Animation.h"
+
+#include <nlohmann/json.hpp>
+
+#include <cmath>
+#include <fstream>
+#include <set>
+
+using namespace eng;
+using namespace eng::scene::test;
+using Kind = scene::PointerTarget::Kind;
+
+namespace {
+
+// Two nodes (node 1 has weights (0.25, 0.75)), one mesh with weights (0, 1), material 0 with a normal and an occlusion
+// texture, material 1 without, light 0 point (range 5), light 1 spot (no range), camera 0 perspective (aspectRatio
+// 1.5, zfar 100), camera 1 orthographic.
+asset::ModelData model() {
+    asset::ModelData m;
+    m.nodes.resize(2);
+    m.nodes[1].weights = {0.25f, 0.75f};
+    m.meshes.resize(1);
+    m.meshes[0].weights = {0.0f, 1.0f};
+    m.materials.resize(2);
+    m.materials[0].normal.image = 0;
+    m.materials[0].normal.scale = 0.5f;
+    m.materials[0].occlusion.image = 0;
+    m.materials[0].occlusion.scale = 0.25f;
+    m.lights.resize(2);
+    m.lights[0].type = asset::Light::Type::Point;
+    m.lights[0].range = 5.0f;
+    m.lights[1].type = asset::Light::Type::Spot;
+    m.cameras.resize(2);
+    m.cameras[0].type = asset::Camera::Type::Perspective;
+    m.cameras[0].yfov = 0.5f;
+    m.cameras[0].aspectRatio = 1.5f;
+    m.cameras[0].znear = 0.1f;
+    m.cameras[0].zfar = 100.0f;
+    m.cameras[1].type = asset::Camera::Type::Orthographic;
+    m.cameras[1].xmag = 2.0f;
+    m.cameras[1].ymag = 1.0f;
+    m.cameras[1].znear = 0.01f;
+    m.cameras[1].zfar = 50.0f;
+    return m;
+}
+
+void expect(const asset::ModelData& m, std::string_view ptr, Kind kind, int index, uint32_t components) {
+    const scene::PointerTarget t = scene::resolvePointer(m, ptr);
+    CAPTURE(ptr);
+    CAPTURE(t.reason);
+    CHECK(t.kind == kind);
+    CHECK(t.index == index);
+    CHECK(t.components == components);
+}
+
+void unsupported(const asset::ModelData& m, std::string_view ptr) {
+    const scene::PointerTarget t = scene::resolvePointer(m, ptr);
+    CAPTURE(ptr);
+    CHECK(t.kind == Kind::Unsupported);
+    CHECK(t.reason.find("cannot animate " + std::string(ptr)) != std::string::npos);
+}
+
+// A pointer channel of animation 0 on one sampler (keys 0, 1; `values` = 2 keys of `comps` floats).
+void addPointerChannel(asset::ModelData& m, std::string pointer, std::vector<float> values, uint32_t comps) {
+    if (m.animations.empty()) {
+        m.animations.resize(1);
+    }
+    asset::Animation& a = m.animations[0];
+    asset::AnimationSampler s;
+    s.input = {0.0f, 1.0f};
+    s.output = std::move(values);
+    s.outputComponents = comps;
+    a.samplers.push_back(std::move(s));
+    asset::AnimationChannel c;
+    c.sampler = static_cast<int>(a.samplers.size() - 1);
+    c.path = asset::AnimationChannel::Path::Pointer;
+    c.pointer = std::move(pointer);
+    a.channels.push_back(std::move(c));
+}
+
+} // namespace
+
+TEST_SUITE("scene.pointer") {
+
+TEST_CASE("splitPointer: split at '/', then unescape each segment (~1 -> '/', then ~0 -> '~', RFC 6901)") {
+    CHECK(scene::splitPointer("/nodes/0/translation") == std::vector<std::string>{"nodes", "0", "translation"});
+    CHECK(scene::splitPointer("/a~1b/c~0d/~01") == std::vector<std::string>{"a/b", "c~d", "~1"});
+    CHECK(scene::splitPointer("/") == std::vector<std::string>{""});
+}
+
+TEST_CASE("node and mesh forms") {
+    const asset::ModelData m = model();
+    expect(m, "/nodes/1/translation", Kind::NodeTranslation, 1, 3);
+    expect(m, "/nodes/0/rotation", Kind::NodeRotation, 0, 4);
+    expect(m, "/nodes/1/scale", Kind::NodeScale, 1, 3);
+    expect(m, "/nodes/1/weights", Kind::NodeWeights, 1, 2);
+    expect(m, "/meshes/0/weights", Kind::MeshWeights, 0, 2);
+    unsupported(m, "/nodes/0/weights"); // no rest value (Sample-Renderer skips it)
+    unsupported(m, "/nodes/0/matrix");
+    unsupported(m, "/nodes/0/name");
+}
+
+TEST_CASE("material forms") {
+    const asset::ModelData m = model();
+    expect(m, "/materials/0/pbrMetallicRoughness/baseColorFactor", Kind::MaterialBaseColorFactor, 0, 4);
+    expect(m, "/materials/1/pbrMetallicRoughness/metallicFactor", Kind::MaterialMetallicFactor, 1, 1);
+    expect(m, "/materials/1/pbrMetallicRoughness/roughnessFactor", Kind::MaterialRoughnessFactor, 1, 1);
+    expect(m, "/materials/0/emissiveFactor", Kind::MaterialEmissiveFactor, 0, 3);
+    expect(m, "/materials/1/alphaCutoff", Kind::MaterialAlphaCutoff, 1, 1);
+    expect(m, "/materials/0/normalTexture/scale", Kind::MaterialNormalScale, 0, 1);
+    expect(m, "/materials/0/occlusionTexture/strength", Kind::MaterialOcclusionStrength, 0, 1);
+    unsupported(m, "/materials/1/normalTexture/scale");       // material 1 has no normal texture
+    unsupported(m, "/materials/1/occlusionTexture/strength"); // nor an occlusion texture
+    unsupported(m, "/materials/0/pbrMetallicRoughness/baseColorTexture");
+}
+
+TEST_CASE("light forms") {
+    const asset::ModelData m = model();
+    expect(m, "/extensions/KHR_lights_punctual/lights/0/color", Kind::LightColor, 0, 3);
+    expect(m, "/extensions/KHR_lights_punctual/lights/1/intensity", Kind::LightIntensity, 1, 1);
+    expect(m, "/extensions/KHR_lights_punctual/lights/0/range", Kind::LightRange, 0, 1);
+    expect(m, "/extensions/KHR_lights_punctual/lights/1/spot/innerConeAngle", Kind::LightSpotInner, 1, 1);
+    expect(m, "/extensions/KHR_lights_punctual/lights/1/spot/outerConeAngle", Kind::LightSpotOuter, 1, 1);
+    unsupported(m, "/extensions/KHR_lights_punctual/lights/1/range");             // no range: no rest value
+    unsupported(m, "/extensions/KHR_lights_punctual/lights/0/spot/innerConeAngle"); // a point light
+    unsupported(m, "/extensions/KHR_lights_punctual/lights/2/color");
+}
+
+TEST_CASE("camera forms") {
+    const asset::ModelData m = model();
+    expect(m, "/cameras/0/perspective/yfov", Kind::CameraYfov, 0, 1);
+    expect(m, "/cameras/0/perspective/aspectRatio", Kind::CameraAspectRatio, 0, 1);
+    expect(m, "/cameras/0/perspective/znear", Kind::CameraZnear, 0, 1);
+    expect(m, "/cameras/0/perspective/zfar", Kind::CameraZfar, 0, 1);
+    expect(m, "/cameras/1/orthographic/xmag", Kind::CameraXmag, 1, 1);
+    expect(m, "/cameras/1/orthographic/ymag", Kind::CameraYmag, 1, 1);
+    expect(m, "/cameras/1/orthographic/znear", Kind::CameraZnear, 1, 1);
+    expect(m, "/cameras/1/orthographic/zfar", Kind::CameraZfar, 1, 1);
+    unsupported(m, "/cameras/0/orthographic/xmag"); // camera 0 is perspective
+    unsupported(m, "/cameras/1/perspective/yfov");
+    asset::ModelData noAspect = model();
+    noAspect.cameras[0].aspectRatio = 0.0f;
+    noAspect.cameras[0].zfar = 0.0f;
+    unsupported(noAspect, "/cameras/0/perspective/aspectRatio"); // absent in the file: no rest value
+    unsupported(noAspect, "/cameras/0/perspective/zfar");
+}
+
+TEST_CASE("escapes, bad indices and paths are Unsupported") {
+    const asset::ModelData m = model();
+    unsupported(m, "/materials/0/pbrMetallicRoughness~1baseColorFactor"); // one segment "pbrMetallicRoughness/base..."
+    unsupported(m, "/nodes~10/translation");
+    unsupported(m, "/nodes/~01/translation");
+    unsupported(m, "/nodes/2/translation");
+    unsupported(m, "/nodes/-1/translation");
+    unsupported(m, "/nodes/01/translation"); // RFC 6901 array index: no leading zero
+    unsupported(m, "/nodes/99999999999999999999/translation");
+    unsupported(m, "/materials/2/emissiveFactor");
+    unsupported(m, "/meshes/1/weights");
+    unsupported(m, "/cameras/2/perspective/yfov");
+    unsupported(m, "/nodes/0/translation/0"); // an array element: not a property of the plan's list
+    unsupported(m, "/animations/0/samplers");
+    unsupported(m, "");
+}
+
+TEST_CASE("channelTarget: a pointer channel whose per-key component count differs from the property's is Unsupported") {
+    asset::ModelData m = model();
+    addPointerChannel(m, "/nodes/0/translation", {0.0f, 1.0f}, 1);                         // SCALAR, wants 3
+    addPointerChannel(m, "/nodes/0/translation", {0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f}, 3); // VEC3: fine
+    addPointerChannel(m, "/nodes/1/weights", {0.0f, 1.0f, 0.5f, 0.5f}, 1);                // 2 keys x 2 weights: fine
+    addPointerChannel(m, "/nodes/1/weights", {0.0f, 1.0f, 0.5f}, 1);                      // 3 values for 2 keys
+    const asset::Animation& a = m.animations[0];
+    const scene::PointerTarget t0 = scene::channelTarget(m, a, a.channels[0]);
+    CHECK(t0.kind == Kind::Unsupported);
+    CHECK(t0.reason.find("cannot animate /nodes/0/translation") != std::string::npos);
+    CHECK(scene::channelTarget(m, a, a.channels[1]).kind == Kind::NodeTranslation);
+    CHECK(scene::channelTarget(m, a, a.channels[2]).kind == Kind::NodeWeights);
+    CHECK(scene::channelTarget(m, a, a.channels[3]).kind == Kind::Unsupported);
+}
+
+TEST_CASE("channelTarget: the glTF core paths map to the node / mesh kinds") {
+    asset::ModelData m = model();
+    m.nodes[0].mesh = 0;
+    m.animations.resize(1);
+    asset::Animation& a = m.animations[0];
+    a.samplers.resize(1);
+    a.samplers[0].input = {0.0f};
+    a.samplers[0].output = {0.0f, 0.0f, 0.0f};
+    using Path = asset::AnimationChannel::Path;
+    const std::pair<Path, int> cases[] = {{Path::Translation, 1}, {Path::Rotation, 1}, {Path::Scale, 1},
+                                          {Path::Weights, 1}, {Path::Weights, 0}};
+    const Kind want[] = {Kind::NodeTranslation, Kind::NodeRotation, Kind::NodeScale, Kind::NodeWeights,
+                         Kind::MeshWeights};
+    for (size_t i = 0; i < 5; ++i) {
+        asset::AnimationChannel c;
+        c.sampler = 0;
+        c.path = cases[i].first;
+        c.node = cases[i].second;
+        const scene::PointerTarget t = scene::channelTarget(m, a, c);
+        CAPTURE(i);
+        CHECK(t.kind == want[i]);
+        CHECK(t.index == (want[i] == Kind::MeshWeights ? 0 : cases[i].second));
+    }
+    asset::AnimationChannel none; // neither a node nor a pointer
+    none.sampler = 0;
+    CHECK(scene::channelTarget(m, a, none).kind == Kind::Unsupported);
+}
+
+TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer, CubeVisibility, LightVisibility") {
+    const std::pair<const char*, std::set<std::string>> files[] = {
+        {"AnimationPointerUVs", {"KHR_texture_transform"}},
+        {"PotOfCoalsAnimationPointer", {"KHR_texture_transform"}},
+        {"CubeVisibility", {"KHR_node_visibility"}},
+        {"LightVisibility", {"KHR_node_visibility"}},
+    };
+    // The files' JSON (AnimationPointerUVs requires KHR_materials_unlit, which the loader rejects before F6): a model
+    // with the files' node / material counts, every channel pointer resolved against it.
+    for (const auto& [name, exts] : files) {
+        std::ifstream in(sampleFile(name), std::ios::binary);
+        const nlohmann::json j = nlohmann::json::parse(in);
+        asset::ModelData m;
+        m.nodes.resize(j.value("nodes", nlohmann::json::array()).size());
+        m.materials.resize(j.value("materials", nlohmann::json::array()).size());
+        size_t pointers = 0;
+        std::set<std::string> seen;
+        for (const auto& a : j.at("animations")) {
+            for (const auto& c : a.at("channels")) {
+                const std::string ptr = c.at("target").at("extensions").at("KHR_animation_pointer").at("pointer");
+                ++pointers;
+                const scene::PointerTarget t = scene::resolvePointer(m, ptr);
+                CAPTURE(name);
+                CAPTURE(ptr);
+                CHECK(t.kind == Kind::Off);
+                CHECK(t.reason == t.extension + " renders from F6");
+                seen.insert(t.extension);
+            }
+        }
+        CAPTURE(name);
+        CHECK(pointers > 0);
+        CHECK(seen == exts);
+    }
+    const asset::ModelData m = model();
+    const scene::PointerTarget mat = scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_sheen/sheenRoughnessFactor");
+    CHECK(mat.kind == Kind::Off);
+    CHECK(mat.extension == "KHR_materials_sheen");
+    CHECK(mat.reason == "KHR_materials_sheen renders from F6");
+}
+
+TEST_CASE("applyAnimations: material, light and camera pointers; node rotation by pointer is component-wise") {
+    asset::ModelData m = model();
+    m.materials[0].baseColorFactor = {1.0f, 1.0f, 1.0f, 1.0f};
+    addPointerChannel(m, "/materials/0/pbrMetallicRoughness/baseColorFactor",
+                      {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f}, 4);
+    addPointerChannel(m, "/materials/1/pbrMetallicRoughness/roughnessFactor", {0.0f, 1.0f}, 1);
+    addPointerChannel(m, "/materials/0/emissiveFactor", {0.0f, 0.0f, 0.0f, 1.0f, 0.5f, 0.0f}, 3);
+    addPointerChannel(m, "/extensions/KHR_lights_punctual/lights/0/intensity", {0.0f, 10.0f}, 1);
+    addPointerChannel(m, "/extensions/KHR_lights_punctual/lights/1/color", {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f}, 3);
+    addPointerChannel(m, "/extensions/KHR_lights_punctual/lights/1/spot/outerConeAngle", {0.2f, 0.6f}, 1);
+    addPointerChannel(m, "/cameras/0/perspective/yfov", {0.4f, 1.2f}, 1);
+    addPointerChannel(m, "/cameras/1/orthographic/ymag", {1.0f, 3.0f}, 1);
+    // 90 deg about Z (0, 0, 0.7071, 0.7071) -> 180 deg about Z (0, 0, 1, 0): slerp at 0.5 gives (0, 0, 0.924, 0.383);
+    // the component-wise value is (0, 0, 0.854, 0.354) (not normalized), as Sample-Renderer for a "pointer" path.
+    addPointerChannel(m, "/nodes/0/rotation", {0.0f, 0.0f, 0.70710678f, 0.70710678f, 0.0f, 0.0f, 1.0f, 0.0f}, 4);
+    addPointerChannel(m, "/nodes/0/name", {0.0f, 1.0f}, 1); // Unsupported: ignored
+    scene::Pose pose = scene::restPose(m);
+    REQUIRE(pose.materials.size() == 2);
+    REQUIRE(pose.lights.size() == 2);
+    REQUIRE(pose.cameras.size() == 2);
+    CHECK(pose.materials[0].normalScale == doctest::Approx(0.5));
+    CHECK(pose.materials[0].occlusionStrength == doctest::Approx(0.25));
+    const uint32_t active[] = {0};
+    scene::applyAnimations(m, active, 0.5, true, pose);
+    CHECK(pose.materials[0].baseColorFactor[0] == doctest::Approx(0.5));
+    CHECK(pose.materials[0].baseColorFactor[1] == doctest::Approx(0.5));
+    CHECK(pose.materials[0].baseColorFactor[3] == doctest::Approx(1.0));
+    CHECK(pose.materials[1].roughnessFactor == doctest::Approx(0.5));
+    CHECK(pose.materials[0].emissiveFactor[0] == doctest::Approx(0.5));
+    CHECK(pose.materials[0].emissiveFactor[1] == doctest::Approx(0.25));
+    CHECK(pose.lights[0].intensity == doctest::Approx(5.0));
+    CHECK(pose.lights[1].color[0] == doctest::Approx(0.5));
+    CHECK(pose.lights[1].color[2] == doctest::Approx(0.5));
+    CHECK(pose.lights[1].outerConeAngle == doctest::Approx(0.4));
+    CHECK(pose.cameras[0].yfov == doctest::Approx(0.8));
+    CHECK(pose.cameras[1].ymag == doctest::Approx(2.0));
+    CHECK(pose.nodes[0].rotation[2] == doctest::Approx(0.85355339));
+    CHECK(pose.nodes[0].rotation[3] == doctest::Approx(0.35355339));
+    // The rest pose is untouched by an empty set.
+    scene::Pose rest = scene::restPose(m);
+    scene::applyAnimations(m, {}, 0.5, true, rest);
+    CHECK(rest.materials[0].baseColorFactor[1] == doctest::Approx(1.0));
+    CHECK(rest.lights[0].intensity == doctest::Approx(1.0));
+    CHECK(rest.cameras[0].yfov == doctest::Approx(0.5));
+}
+
+} // TEST_SUITE

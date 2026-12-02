@@ -307,6 +307,7 @@ if(TARGET shaders)
     # Animation through the facade (plan F4 Task 3): the CPU sampler (engine internals) gives the expected poses. ctest
     # names unit.renderer.anim.<backend> (matched by -R unit.renderer).
     add_executable(renderer_animation_tests renderer/test_animation_facade.cpp renderer/test_deform.cpp
+        renderer/test_pointer_facade.cpp
         renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_animation_tests PRIVATE engine::facade engine::renderer engine::scene engine::asset

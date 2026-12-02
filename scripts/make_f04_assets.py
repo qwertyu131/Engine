@@ -16,7 +16,8 @@ Layout:
                normalized SHORT VEC4: loads, decoded to float), scale_flip (plan F4 Task 3: an animated x scale
                1 -> 0 -> -1 over t = 0..2); plan F4 Task 4: skin8 (JOINTS_1 / WEIGHTS_1), skin100 (100 joints), morph12
                (12 targets), morph_uv_color (TEXCOORD_0 / COLOR_0 deltas), shared_mesh_two_skins (one mesh, two skins);
-               skin8 / skin100 cast a shadow on a wall (--probes prints their golden probe pixels).
+               skin8 / skin100 cast a shadow on a wall (--probes prints their golden probe pixels); plan F4 Task 5:
+               pointer_light, pointer_camera, pointer_material, pointer_unsupported (KHR_animation_pointer targets).
 
 Every fixture is one triangle (POSITION (0,0,0) (1,0,0) (0,1,0), uint16 indices 0 1 2) on node 0 plus the data of the
 case, all in one data-URI buffer (NaN / Inf keys live in the binary payload: JSON has no NaN). Stdlib only.
@@ -302,6 +303,7 @@ def fixtures() -> dict[str, bytes]:
     translation_anim(d, [0.0, 2.0], [1.0, 1.0, 1.0, -1.0, 1.0, 1.0], path="scale")
     files["scale_flip.gltf"] = d.bytes()
     task4_fixtures(files)
+    task5_fixtures(files)
     return files
 
 
@@ -554,6 +556,70 @@ def task4_probes() -> dict[str, tuple[int, int]]:
     return {"shadowed wall (0.75, 0, 0)": fit_camera_pixel(boxes, (0.75, 0.0, 0.0)),
             "lit wall (0.75, 1, 0)": fit_camera_pixel(boxes, (0.75, 1.0, 0.0)),
             "posed quad (0.3, 0, 0.8)": fit_camera_pixel(boxes, (0.3, 0.0, 0.8))}
+
+
+# --- plan F4 Task 5 fixtures (KHR_animation_pointer) ---------------------------------------------------------------------
+# A white quad x, y in [-1, 1] at z = 0 facing +Z (metallic 0, roughness 1) and one pointer animation. Every sampler
+# holds its last value from t = 1 to t = 2 (3 keys), so t = 1 is not the wrap point (t % maxTime: maxTime = 2).
+
+
+def pointer_doc(material: dict | None = None) -> Scene4:
+    s = Scene4()
+    s.doc["extensionsUsed"] = ["KHR_animation_pointer"]
+    mat = s.material(material or {"name": "white", "pbrMetallicRoughness": {
+        "baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0}})
+    qp, qi = quad(-1.0, 1.0, -1.0, 1.0, 0.0)
+    s.node({"name": "quad", "mesh": s.mesh(qp, qi, mat, name="quad")})
+    return s
+
+
+def pointer_anim(s: Scene4, pointers: list[str], values: list[float], type_: str) -> None:
+    """One sampler (keys 0, 1, 2; `values` = 3 elements of `type_`) per pointer channel."""
+    i = s.add(f32([0.0, 1.0, 2.0]), "SCALAR", 3, minmax=([0.0], [2.0]))
+    n = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}[type_]
+    o = s.add(f32(values), type_, len(values) // n)
+    s.animation([{"input": i, "output": o}],
+                [{"sampler": 0, "target": {"path": "pointer",
+                                           "extensions": {"KHR_animation_pointer": {"pointer": p}}}} for p in pointers])
+
+
+def task5_fixtures(files: dict[str, bytes]) -> None:
+    # pointer_light: a directional light along -Z (node without rotation), intensity LINEAR 0 (t = 0) -> 10 (t = 1),
+    # 10 until t = 2: t = 0.1 gives 1, t = 1 gives 10.
+    s = pointer_doc()
+    s.doc["extensionsUsed"] = ["KHR_lights_punctual", "KHR_animation_pointer"]
+    s.doc["extensions"] = {"KHR_lights_punctual": {"lights": [{"name": "sun", "type": "directional",
+                                                               "intensity": 1.0}]}}
+    s.node({"name": "light", "translation": [0.0, 0.0, 2.0], "extensions": {"KHR_lights_punctual": {"light": 0}}})
+    pointer_anim(s, ["/extensions/KHR_lights_punctual/lights/0/intensity"], [0.0, 10.0, 10.0], "SCALAR")
+    files["pointer_light.gltf"] = s.bytes()
+
+    # pointer_camera: camera 0 at (0, 0, 5) looking down -Z, yfov LINEAR 0.4 (t = 0) -> 1.2 (t = 1); the quad's width on
+    # screen scales with 1 / tan(yfov / 2): 0.2027 / 0.6841 = 0.30 (t = 1 vs t = 0). The quad is x in [-0.5, 0.5].
+    s = Scene4()
+    s.doc["extensionsUsed"] = ["KHR_animation_pointer"]
+    mat = s.material({"name": "white", "pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+                                                                "metallicFactor": 0.0, "roughnessFactor": 1.0}})
+    qp, qi = quad(-0.5, 0.5, -0.5, 0.5, 0.0)
+    s.node({"name": "quad", "mesh": s.mesh(qp, qi, mat, name="quad")})
+    s.doc["cameras"] = [{"type": "perspective", "perspective": {"yfov": 0.4, "znear": 0.1, "zfar": 100.0}}]
+    s.node({"name": "camera", "translation": [0.0, 0.0, 5.0], "camera": 0})
+    pointer_anim(s, ["/cameras/0/perspective/yfov"], [0.4, 1.2, 1.2], "SCALAR")
+    files["pointer_camera.gltf"] = s.bytes()
+
+    # pointer_material: baseColorFactor LINEAR red (t = 0) -> green (t = 1).
+    s = pointer_doc()
+    pointer_anim(s, ["/materials/0/pbrMetallicRoughness/baseColorFactor"],
+                 [1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0], "VEC4")
+    files["pointer_material.gltf"] = s.bytes()
+
+    # pointer_unsupported: two channels with the same pointer to a property no renderer animates (a node's "name"):
+    # Sample-Renderer's "Cannot animate" (once), here the warning "cannot animate <pointer>" once; and one Off pointer
+    # (KHR_materials_emissive_strength, rendered from F6: an info line and a SceneInfo::features entry). The quad renders.
+    s = pointer_doc()
+    pointer_anim(s, ["/nodes/0/name", "/nodes/0/name",
+                     "/materials/0/extensions/KHR_materials_emissive_strength/emissiveStrength"], [0.0, 1.0, 2.0], "SCALAR")
+    files["pointer_unsupported.gltf"] = s.bytes()
 
 
 def main(argv: list[str] | None = None) -> int:

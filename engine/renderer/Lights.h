@@ -34,8 +34,11 @@ struct SceneLight {
     bool fromAsset = true;
 };
 
-// The scene's lights in getVisibleLights order.
-std::vector<SceneLight> sceneLights(const asset::ModelData& model, const scene::SceneInstance& scene);
+// The scene's lights in getVisibleLights order. `posed` (plan F4 Task 5): the lights' values at the current pose (colour,
+// intensity, range, cones animated by KHR_animation_pointer; scene::Pose::lights, one per ModelData::lights entry);
+// null = the asset's values.
+std::vector<SceneLight> sceneLights(const asset::ModelData& model, const scene::SceneInstance& scene,
+                                    const std::vector<asset::Light>* posed = nullptr);
 
 // Tier limit of the light loop (bindings.hlsli MAX_LIGHTS).
 inline constexpr uint32_t kMaxLightsT0 = 8;

@@ -101,7 +101,9 @@ public:
     void destroyScene(SceneHandle scene);
     void releaseAsset(AssetHandle asset);
     // Punctual lights of a glTF scene (plan F3 Task 7; empty for a built-in scene or an unknown handle): the asset's
-    // KHR_lights_punctual lights in Sample-Renderer's getVisibleLights order, then the added ones.
+    // KHR_lights_punctual lights in Sample-Renderer's getVisibleLights order, then the added ones. World space at the
+    // current pose (plan F4 Task 5): the pose of the last renderFrame (node transforms, and colour / intensity / range /
+    // cones animated by KHR_animation_pointer); before the first frame, the t = 0 pose of the default set.
     std::vector<LightInfo> lights(SceneHandle scene) const;
     // False for an unknown scene / index. A disabled light neither lights nor casts a shadow.
     bool setLightEnabled(SceneHandle scene, uint32_t index, bool enabled);
@@ -120,6 +122,14 @@ public:
     Result<void> setActiveAnimations(SceneHandle scene, std::span<const uint32_t> indices);
     // Default: the Sample-Viewer set (every animation not overlapping an earlier one, in index order).
     std::vector<uint32_t> activeAnimations(SceneHandle scene) const;
+
+    // glTF cameras (plan F4 Task 5): the asset's camera count (0 for a built-in / unknown scene), and camera `index` at
+    // the current pose: the time of setTime, the active animations and r.Animation.Loop (node world matrix: position,
+    // -Z view direction, +Y up; KHR_animation_pointer camera values). The camera's node is the first node (index order)
+    // that references it (Sample-Renderer gltfCamera.initGl). Error{2} for a bad index, a camera no node references,
+    // or a built-in / unknown scene. Pass it to setCamera to render through it.
+    uint32_t sceneCameraCount(SceneHandle scene) const;
+    Result<Camera> sceneCamera(SceneHandle scene, uint32_t index) const;
 
 private:
     struct Impl;

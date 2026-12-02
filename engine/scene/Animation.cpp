@@ -3,7 +3,9 @@
 #include "Animation.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
+#include <format>
 #include <string>
 #include <unordered_set>
 
@@ -184,6 +186,293 @@ void sampleChannel(const asset::AnimationSampler& smp, bool rotation, uint32_t s
     }
 }
 
+// --- KHR_animation_pointer (plan F4 Task 5) --------------------------------------------------------------------------
+
+std::vector<std::string> splitPointer(std::string_view ptr) {
+    std::vector<std::string> out;
+    if (ptr.empty()) {
+        return out;
+    }
+    size_t pos = ptr.front() == '/' ? 1 : 0;
+    while (true) {
+        const size_t end = ptr.find('/', pos);
+        const std::string_view raw = ptr.substr(pos, end == std::string_view::npos ? std::string_view::npos : end - pos);
+        std::string seg;
+        for (size_t i = 0; i < raw.size(); ++i) {
+            if (raw[i] == '~' && i + 1 < raw.size() && (raw[i + 1] == '0' || raw[i + 1] == '1')) {
+                seg.push_back(raw[i + 1] == '1' ? '/' : '~'); // one pass: "~01" -> "~1", never '/'
+                ++i;
+            } else {
+                seg.push_back(raw[i]);
+            }
+        }
+        out.push_back(std::move(seg));
+        if (end == std::string_view::npos) {
+            break;
+        }
+        pos = end + 1;
+    }
+    return out;
+}
+
+namespace {
+
+using Kind = PointerTarget::Kind;
+
+// An RFC 6901 array index: "0" or digits without a leading zero, below `count`.
+int arrayIndex(const std::string& s, size_t count) {
+    if (s.empty() || (s.size() > 1 && s[0] == '0')) {
+        return -1;
+    }
+    uint64_t v = 0;
+    const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+    if (ec != std::errc() || p != s.data() + s.size() || v >= count) {
+        return -1;
+    }
+    return static_cast<int>(v);
+}
+
+PointerTarget unsupported(std::string_view ptr, std::string_view why = {}) {
+    PointerTarget t;
+    t.kind = Kind::Unsupported;
+    t.reason = why.empty() ? std::format("cannot animate {}", ptr) : std::format("cannot animate {}: {}", ptr, why);
+    return t;
+}
+
+PointerTarget target(Kind kind, int index, uint32_t components) {
+    PointerTarget t;
+    t.kind = kind;
+    t.index = index;
+    t.components = components;
+    return t;
+}
+
+PointerTarget off(std::string ext) {
+    PointerTarget t;
+    t.kind = Kind::Off;
+    t.reason = ext + " renders from F6";
+    t.extension = std::move(ext);
+    return t;
+}
+
+PointerTarget nodePointer(const asset::ModelData& m, std::string_view ptr, const std::vector<std::string>& s) {
+    const int n = arrayIndex(s[1], m.nodes.size());
+    if (n < 0) {
+        return unsupported(ptr, "no such node");
+    }
+    if (s[2] == "translation") {
+        return target(Kind::NodeTranslation, n, 3);
+    }
+    if (s[2] == "rotation") {
+        return target(Kind::NodeRotation, n, 4);
+    }
+    if (s[2] == "scale") {
+        return target(Kind::NodeScale, n, 3);
+    }
+    if (s[2] == "weights") {
+        if (m.nodes[n].weights.empty()) {
+            return unsupported(ptr, "the node has no weights (no rest value)");
+        }
+        return target(Kind::NodeWeights, n, static_cast<uint32_t>(m.nodes[n].weights.size()));
+    }
+    return unsupported(ptr);
+}
+
+PointerTarget materialPointer(const asset::ModelData& m, std::string_view ptr, const std::vector<std::string>& s) {
+    const int i = arrayIndex(s[1], m.materials.size());
+    if (i < 0) {
+        return unsupported(ptr, "no such material");
+    }
+    const asset::Material& mat = m.materials[i];
+    if (s.size() == 4 && s[2] == "pbrMetallicRoughness") {
+        if (s[3] == "baseColorFactor") {
+            return target(Kind::MaterialBaseColorFactor, i, 4);
+        }
+        if (s[3] == "metallicFactor") {
+            return target(Kind::MaterialMetallicFactor, i, 1);
+        }
+        if (s[3] == "roughnessFactor") {
+            return target(Kind::MaterialRoughnessFactor, i, 1);
+        }
+    }
+    if (s.size() == 3 && s[2] == "emissiveFactor") {
+        return target(Kind::MaterialEmissiveFactor, i, 3);
+    }
+    if (s.size() == 3 && s[2] == "alphaCutoff") {
+        return target(Kind::MaterialAlphaCutoff, i, 1);
+    }
+    if (s.size() == 4 && s[2] == "normalTexture" && s[3] == "scale") {
+        return mat.normal.valid() ? target(Kind::MaterialNormalScale, i, 1)
+                                  : unsupported(ptr, "the material has no normalTexture");
+    }
+    if (s.size() == 4 && s[2] == "occlusionTexture" && s[3] == "strength") {
+        return mat.occlusion.valid() ? target(Kind::MaterialOcclusionStrength, i, 1)
+                                     : unsupported(ptr, "the material has no occlusionTexture");
+    }
+    return unsupported(ptr);
+}
+
+PointerTarget lightPointer(const asset::ModelData& m, std::string_view ptr, const std::vector<std::string>& s) {
+    const int i = arrayIndex(s[3], m.lights.size());
+    if (i < 0) {
+        return unsupported(ptr, "no such light");
+    }
+    const asset::Light& l = m.lights[i];
+    if (s.size() == 5) {
+        if (s[4] == "color") {
+            return target(Kind::LightColor, i, 3);
+        }
+        if (s[4] == "intensity") {
+            return target(Kind::LightIntensity, i, 1);
+        }
+        if (s[4] == "range") {
+            return l.range > 0.0f ? target(Kind::LightRange, i, 1)
+                                  : unsupported(ptr, "the light has no range (no rest value)");
+        }
+    }
+    if (s.size() == 6 && s[4] == "spot" && (s[5] == "innerConeAngle" || s[5] == "outerConeAngle")) {
+        if (l.type != asset::Light::Type::Spot) {
+            return unsupported(ptr, "not a spot light");
+        }
+        return target(s[5] == "innerConeAngle" ? Kind::LightSpotInner : Kind::LightSpotOuter, i, 1);
+    }
+    return unsupported(ptr);
+}
+
+PointerTarget cameraPointer(const asset::ModelData& m, std::string_view ptr, const std::vector<std::string>& s) {
+    const int i = arrayIndex(s[1], m.cameras.size());
+    if (i < 0) {
+        return unsupported(ptr, "no such camera");
+    }
+    const asset::Camera& c = m.cameras[i];
+    const bool persp = c.type == asset::Camera::Type::Perspective;
+    if (s[2] == "perspective") {
+        if (!persp) {
+            return unsupported(ptr, "an orthographic camera");
+        }
+        if (s[3] == "yfov") {
+            return target(Kind::CameraYfov, i, 1);
+        }
+        if (s[3] == "znear") {
+            return target(Kind::CameraZnear, i, 1);
+        }
+        if (s[3] == "aspectRatio") {
+            return c.aspectRatio > 0.0f ? target(Kind::CameraAspectRatio, i, 1)
+                                        : unsupported(ptr, "no aspectRatio (no rest value)");
+        }
+        if (s[3] == "zfar") {
+            return c.zfar > 0.0f ? target(Kind::CameraZfar, i, 1) : unsupported(ptr, "no zfar (no rest value)");
+        }
+    }
+    if (s[2] == "orthographic") {
+        if (persp) {
+            return unsupported(ptr, "a perspective camera");
+        }
+        if (s[3] == "xmag") {
+            return target(Kind::CameraXmag, i, 1);
+        }
+        if (s[3] == "ymag") {
+            return target(Kind::CameraYmag, i, 1);
+        }
+        if (s[3] == "znear") {
+            return target(Kind::CameraZnear, i, 1);
+        }
+        if (s[3] == "zfar") {
+            return target(Kind::CameraZfar, i, 1);
+        }
+    }
+    return unsupported(ptr);
+}
+
+} // namespace
+
+PointerTarget resolvePointer(const asset::ModelData& m, std::string_view ptr) {
+    const std::vector<std::string> s = splitPointer(ptr);
+    // Off rules first (plan F4 Task 5): recognised, rendered from F6.
+    for (size_t i = 0; i + 1 < s.size(); ++i) {
+        if (s[i] == "extensions" && s[i + 1] == "KHR_texture_transform") {
+            return off("KHR_texture_transform");
+        }
+    }
+    if (s.size() >= 4 && s[0] == "materials" && s[2] == "extensions" && s[3].starts_with("KHR_materials_") &&
+        arrayIndex(s[1], m.materials.size()) >= 0) {
+        return off(s[3]);
+    }
+    if (s.size() == 5 && s[0] == "nodes" && s[2] == "extensions" && s[3] == "KHR_node_visibility" &&
+        s[4] == "visible" && arrayIndex(s[1], m.nodes.size()) >= 0) {
+        return off("KHR_node_visibility");
+    }
+    if (s.size() == 3 && s[0] == "nodes") {
+        return nodePointer(m, ptr, s);
+    }
+    if (s.size() == 3 && s[0] == "meshes" && s[2] == "weights") {
+        const int i = arrayIndex(s[1], m.meshes.size());
+        if (i < 0) {
+            return unsupported(ptr, "no such mesh");
+        }
+        if (m.meshes[i].weights.empty()) {
+            return unsupported(ptr, "the mesh has no weights (no rest value)");
+        }
+        return target(Kind::MeshWeights, i, static_cast<uint32_t>(m.meshes[i].weights.size()));
+    }
+    if (s.size() >= 3 && s[0] == "materials") {
+        return materialPointer(m, ptr, s);
+    }
+    if (s.size() >= 5 && s[0] == "extensions" && s[1] == "KHR_lights_punctual" && s[2] == "lights") {
+        return lightPointer(m, ptr, s);
+    }
+    if (s.size() == 4 && s[0] == "cameras") {
+        return cameraPointer(m, ptr, s);
+    }
+    return unsupported(ptr);
+}
+
+PointerTarget channelTarget(const asset::ModelData& m, const asset::Animation& a, const asset::AnimationChannel& c) {
+    const std::string_view what = c.path == Path::Pointer ? std::string_view(c.pointer) : std::string_view("channel");
+    if (c.sampler < 0 || static_cast<size_t>(c.sampler) >= a.samplers.size()) {
+        return unsupported(what, "no sampler");
+    }
+    if (c.path == Path::Pointer) {
+        PointerTarget t = resolvePointer(m, c.pointer);
+        if (t.kind == Kind::Off || t.kind == Kind::Unsupported) {
+            return t;
+        }
+        const asset::AnimationSampler& smp = a.samplers[c.sampler];
+        const size_t groups = smp.input.size() * (smp.interpolation == Interp::CubicSpline ? 3u : 1u);
+        if (groups == 0 || smp.output.size() != groups * t.components) {
+            return unsupported(c.pointer, std::format("{} values for {} keys, the property has {} component(s)",
+                                                      smp.output.size(), smp.input.size(), t.components));
+        }
+        return t;
+    }
+    if (c.node < 0 || static_cast<size_t>(c.node) >= m.nodes.size()) {
+        return unsupported(what, "no target node");
+    }
+    switch (c.path) {
+    case Path::Translation:
+        return target(Kind::NodeTranslation, c.node, 3);
+    case Path::Rotation:
+        return target(Kind::NodeRotation, c.node, 4);
+    case Path::Scale:
+        return target(Kind::NodeScale, c.node, 3);
+    case Path::Weights: {
+        // gltfAnimation.advance: node.weights when the node has them, else its mesh's (shared by every node of it); a
+        // property without a rest value is skipped.
+        const asset::Node& n = m.nodes[c.node];
+        if (!n.weights.empty()) {
+            return target(Kind::NodeWeights, c.node, static_cast<uint32_t>(n.weights.size()));
+        }
+        if (n.mesh >= 0 && static_cast<size_t>(n.mesh) < m.meshes.size() && !m.meshes[n.mesh].weights.empty()) {
+            return target(Kind::MeshWeights, n.mesh, static_cast<uint32_t>(m.meshes[n.mesh].weights.size()));
+        }
+        return unsupported(std::format("/nodes/{}/weights", c.node), "no rest value");
+    }
+    case Path::Pointer:
+        break;
+    }
+    return unsupported(what);
+}
+
 Pose restPose(const asset::ModelData& model) {
     Pose p;
     p.nodes = model.nodes;
@@ -191,6 +480,20 @@ Pose restPose(const asset::ModelData& model) {
     for (size_t m = 0; m < model.meshes.size(); ++m) {
         p.meshWeights[m] = model.meshes[m].weights;
     }
+    p.materials.resize(model.materials.size());
+    for (size_t i = 0; i < model.materials.size(); ++i) {
+        const asset::Material& src = model.materials[i];
+        MaterialFactors& f = p.materials[i];
+        f.baseColorFactor = src.baseColorFactor;
+        f.metallicFactor = src.metallicFactor;
+        f.roughnessFactor = src.roughnessFactor;
+        f.emissiveFactor = src.emissiveFactor;
+        f.alphaCutoff = src.alphaCutoff;
+        f.normalScale = src.normal.valid() ? src.normal.scale : 1.0f;
+        f.occlusionStrength = src.occlusion.valid() ? src.occlusion.scale : 1.0f;
+    }
+    p.lights = model.lights;
+    p.cameras = model.cameras;
     return p;
 }
 
@@ -204,44 +507,49 @@ void applyAnimations(const asset::ModelData& model, std::span<const uint32_t> ac
         const asset::Animation& anim = model.animations[a];
         const double t = wrapTime(time, animationDuration(anim), loop);
         for (const asset::AnimationChannel& c : anim.channels) {
-            if (c.path == Path::Pointer || c.node < 0 || static_cast<size_t>(c.node) >= pose.nodes.size() ||
-                c.sampler < 0 || static_cast<size_t>(c.sampler) >= anim.samplers.size()) {
+            const PointerTarget tg = channelTarget(model, anim, c);
+            if (tg.kind == Kind::Off || tg.kind == Kind::Unsupported) {
                 continue;
             }
             const asset::AnimationSampler& smp = anim.samplers[c.sampler];
-            asset::Node& node = pose.nodes[c.node];
-            switch (c.path) {
-            case Path::Translation:
-                sampleChannel(smp, false, 3, t, v);
-                node.translation = {v[0], v[1], v[2]};
-                break;
-            case Path::Rotation:
-                sampleChannel(smp, true, 4, t, v);
-                node.rotation = {v[0], v[1], v[2], v[3]};
-                break;
-            case Path::Scale:
-                sampleChannel(smp, false, 3, t, v);
-                node.scale = {v[0], v[1], v[2]};
-                break;
-            case Path::Weights: {
-                // gltfAnimation.advance: node.weights when the node has them, else its mesh's (shared); the stride is
-                // the rest value's length, and a property without one is skipped.
-                const asset::Node& rest = model.nodes[c.node];
-                std::vector<float>* w = nullptr;
-                if (!rest.weights.empty()) {
-                    w = &node.weights;
-                } else if (rest.mesh >= 0 && static_cast<size_t>(rest.mesh) < pose.meshWeights.size()) {
-                    w = &pose.meshWeights[rest.mesh];
+            const auto idx = static_cast<size_t>(tg.index);
+            if (tg.kind == Kind::NodeWeights || tg.kind == Kind::MeshWeights) {
+                // gltfAnimation.advance: the stride is the rest value's length.
+                std::vector<float>& w = tg.kind == Kind::NodeWeights ? pose.nodes[idx].weights : pose.meshWeights[idx];
+                if (!w.empty()) {
+                    sampleChannel(smp, false, static_cast<uint32_t>(w.size()), t, w);
                 }
-                if (w && !w->empty()) {
-                    sampleChannel(smp, false, static_cast<uint32_t>(w->size()), t, *w);
-                }
-                break;
+                continue;
             }
-            case Path::Pointer: break;
+            // gltfInterpolator.interpolate: slerp / normalize only when target.path is "rotation", not for a pointer.
+            sampleChannel(smp, c.path == Path::Rotation, tg.components, t, v);
+            switch (tg.kind) {
+            case Kind::NodeTranslation: pose.nodes[idx].translation = {v[0], v[1], v[2]}; break;
+            case Kind::NodeRotation: pose.nodes[idx].rotation = {v[0], v[1], v[2], v[3]}; break;
+            case Kind::NodeScale: pose.nodes[idx].scale = {v[0], v[1], v[2]}; break;
+            case Kind::MaterialBaseColorFactor: pose.materials[idx].baseColorFactor = {v[0], v[1], v[2], v[3]}; break;
+            case Kind::MaterialMetallicFactor: pose.materials[idx].metallicFactor = v[0]; break;
+            case Kind::MaterialRoughnessFactor: pose.materials[idx].roughnessFactor = v[0]; break;
+            case Kind::MaterialEmissiveFactor: pose.materials[idx].emissiveFactor = {v[0], v[1], v[2]}; break;
+            case Kind::MaterialAlphaCutoff: pose.materials[idx].alphaCutoff = v[0]; break;
+            case Kind::MaterialNormalScale: pose.materials[idx].normalScale = v[0]; break;
+            case Kind::MaterialOcclusionStrength: pose.materials[idx].occlusionStrength = v[0]; break;
+            case Kind::LightColor: pose.lights[idx].color = {v[0], v[1], v[2]}; break;
+            case Kind::LightIntensity: pose.lights[idx].intensity = v[0]; break;
+            case Kind::LightRange: pose.lights[idx].range = v[0]; break;
+            case Kind::LightSpotInner: pose.lights[idx].innerConeAngle = v[0]; break;
+            case Kind::LightSpotOuter: pose.lights[idx].outerConeAngle = v[0]; break;
+            case Kind::CameraYfov: pose.cameras[idx].yfov = v[0]; break;
+            case Kind::CameraAspectRatio: pose.cameras[idx].aspectRatio = v[0]; break;
+            case Kind::CameraXmag: pose.cameras[idx].xmag = v[0]; break;
+            case Kind::CameraYmag: pose.cameras[idx].ymag = v[0]; break;
+            case Kind::CameraZnear: pose.cameras[idx].znear = v[0]; break;
+            case Kind::CameraZfar: pose.cameras[idx].zfar = v[0]; break;
+            default: break;
             }
         }
     }
 }
 
 } // namespace eng::scene
+

@@ -25,6 +25,8 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace eng::scene {
@@ -44,16 +46,74 @@ double wrapTime(double t, double maxTime, bool loop);
 // stride). `rotation` = a rotation channel (stride 4: slerp / normalize). An empty sampler writes zeros.
 void sampleChannel(const asset::AnimationSampler& sampler, bool rotation, uint32_t stride, double t, std::span<float> out);
 
-// Everything an animation can change (plan F4 Task 5 adds materials / lights / cameras).
+// KHR_animation_pointer (plan F4 Task 5). What a channel animates: the glTF core paths (translation / rotation / scale
+// / weights) and the pointer forms
+//   /nodes/{n}/translation|rotation|scale|weights, /meshes/{m}/weights,
+//   /materials/{m}/pbrMetallicRoughness/{baseColorFactor|metallicFactor|roughnessFactor},
+//   /materials/{m}/{emissiveFactor|alphaCutoff}, /materials/{m}/normalTexture/scale,
+//   /materials/{m}/occlusionTexture/strength,
+//   /extensions/KHR_lights_punctual/lights/{l}/{color|intensity|range}, .../lights/{l}/spot/{innerConeAngle|outerConeAngle},
+//   /cameras/{c}/perspective/{yfov|aspectRatio|znear|zfar}, /cameras/{c}/orthographic/{xmag|ymag|znear|zfar}.
+// Off (recognised, rendered from F6): any .../extensions/KHR_texture_transform/..., /materials/*/extensions/KHR_materials_*,
+// /nodes/*/extensions/KHR_node_visibility/visible; `extension` names it, reason "<extension> renders from F6".
+// Unsupported (reason "cannot animate <pointer>"; Sample-Renderer gltfAnimation.advance: console.warn "Cannot animate",
+// the channel is skipped): any other pointer, an index out of range, a property the object does not have (a spot cone of
+// a non-spot light, normalTexture/scale without a normal texture, a perspective value of an orthographic camera), a
+// property without a rest value (node / mesh weights absent, light range absent, perspective aspectRatio or zfar absent:
+// Sample-Renderer skips those, `restValue === undefined`; here the channel is ignored the same way, with the warning),
+// and a pointer channel whose sampler has another component count per key than the property (channelTarget).
+struct PointerTarget {
+    enum class Kind : uint8_t {
+        NodeTranslation, NodeRotation, NodeScale, NodeWeights, MeshWeights,
+        MaterialBaseColorFactor, MaterialMetallicFactor, MaterialRoughnessFactor, MaterialEmissiveFactor,
+        MaterialAlphaCutoff, MaterialNormalScale, MaterialOcclusionStrength,
+        LightColor, LightIntensity, LightRange, LightSpotInner, LightSpotOuter,
+        CameraYfov, CameraAspectRatio, CameraXmag, CameraYmag, CameraZnear, CameraZfar,
+        Off /* recognised, renders in a later phase */, Unsupported
+    };
+    Kind kind = Kind::Unsupported;
+    int index = -1;          // node / mesh / material / light / camera index
+    uint32_t components = 0; // floats per key of the property (weights: the rest value's length)
+    std::string reason;      // Off: "<extension> renders from F6"; Unsupported: "cannot animate <pointer>[: why]"
+    std::string extension;   // Off: the extension the pointer needs
+};
+
+// RFC 6901: split the pointer (as stored, still escaped) at '/', then unescape each segment (~1 -> '/', then ~0 -> '~').
+// Unescaping before the split would turn an escaped ~1 into a separator. "" -> no segment.
+std::vector<std::string> splitPointer(std::string_view pointer);
+PointerTarget resolvePointer(const asset::ModelData& model, std::string_view pointer);
+// The target of one channel: the core paths (node / mesh kinds; weights: node.weights when the node has them, else its
+// mesh's), a pointer through resolvePointer plus the component check (per key = output size / (keys x (CUBICSPLINE ? 3 :
+// 1)) must equal target.components). A channel with neither a node nor a pointer, or a bad sampler, is Unsupported.
+PointerTarget channelTarget(const asset::ModelData& model, const asset::Animation& animation,
+                            const asset::AnimationChannel& channel);
+
+// The material values an animation can change (MaterialCB inputs).
+struct MaterialFactors {
+    asset::Vec4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
+    float metallicFactor = 1.0f;
+    float roughnessFactor = 1.0f;
+    asset::Vec3 emissiveFactor{0.0f, 0.0f, 0.0f};
+    float alphaCutoff = 0.5f;
+    float normalScale = 1.0f;       // normalTexture.scale (1 without a normal texture)
+    float occlusionStrength = 1.0f; // occlusionTexture.strength (1 without an occlusion texture)
+};
+
+// Everything an animation can change.
 struct Pose {
     std::vector<asset::Node> nodes;               // TRS / weights of every node
     std::vector<std::vector<float>> meshWeights;  // mesh.weights of every mesh
+    std::vector<MaterialFactors> materials;       // plan F4 Task 5: every material's factors
+    std::vector<asset::Light> lights;             // KHR_lights_punctual lights (colour, intensity, range, cones)
+    std::vector<asset::Camera> cameras;           // projection values
 };
 Pose restPose(const asset::ModelData& model);
 
 // Applies the animations `active` (indices, in the given order: a later one overrides the same property) at `time`
-// seconds onto `pose` (which holds the rest pose or a previous frame's values). Pointer channels and channels without a
-// node are skipped here (Task 5 resolves pointers).
+// seconds onto `pose` (which holds the rest pose or a previous frame's values). Every channel goes through channelTarget;
+// Off and Unsupported channels are skipped. A pointer channel is interpolated as gltfInterpolator.interpolate does for a
+// target.path of "pointer": component-wise, so a pointer to /nodes/{n}/rotation is not slerped or normalized (only
+// target.path "rotation" is).
 void applyAnimations(const asset::ModelData& model, std::span<const uint32_t> active, double time, bool loop,
                      Pose& pose);
 

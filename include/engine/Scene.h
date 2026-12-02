@@ -45,8 +45,9 @@ struct LightInfo {
 };
 
 // One glTF animation of an asset (plan F4 Task 3): its name, duration (Sample-Renderer gltfAnimation.maxTime: the
-// largest last key time of its channels), its channels, and how many of them the renderer ignores (no target node, or a
-// KHR_animation_pointer target before F4 Task 5).
+// largest last key time of its channels), its channels, and how many of them the renderer ignores (plan F4 Task 5: no
+// target node or property without a rest value, a KHR_animation_pointer pointer it cannot animate ("cannot animate
+// <pointer>", warned once at instantiate), or one rendered from a later phase: Off, listed in SceneInfo::features).
 struct AnimationInfo {
     std::string name;
     double duration = 0.0;
@@ -58,7 +59,10 @@ struct AnimationInfo {
 // documented substitute, spec 6.2) or Off; `detail` names the method or the reason. Logged at instantiate.
 enum class FeatureState : uint8_t { On, Fallback, Off };
 struct FeatureStatus {
-    std::string feature; // "skinning", "morph targets" (F4 Task 4); "KHR_animation_pointer" (F4 Task 5)
+    // "skinning", "morph targets" (F4 Task 4); "KHR_animation_pointer" (F4 Task 5: On, detail "node, material, light,
+    // camera properties" as used) and "KHR_animation_pointer: <extension>" (Off, "renders from F6") per extension a
+    // recognised pointer needs (KHR_texture_transform, KHR_materials_*, KHR_node_visibility)
+    std::string feature;
     FeatureState state = FeatureState::On;
     std::string detail;  // e.g. "storage buffer", "uniform array (<= 64 joints)", "CPU skinning: ..."
 };

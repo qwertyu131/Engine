@@ -163,8 +163,22 @@ if(ENG_RHI_VULKAN)
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/headless_same_png.cmake)
 endif()
 
+# headless --gltf-camera (plan F4 Task 5): renders through the asset's camera <index> (Renderer::sceneCamera at --time);
+# not a number is a usage error, an index the asset does not have exits 2 with the facade's message. Cameras camera 1 is
+# orthographic.
+set(cameras ${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models/Cameras/glTF/Cameras.gltf)
+headless_cli_test(gltf_camera_bad 2 EXPECT_IN_OUTPUT "--gltf-camera must be an integer"
+                  ARGS --backend vulkan --scene ${cameras} --gltf-camera x --out @WORK@/c.png)
+if(ENG_RHI_VULKAN)
+    headless_cli_test(gltf_camera_ortho 0 EXPECT_IN_OUTPUT "camera 1: orthographic" EXPECT_FILE @WORK@/c.png
+                      ARGS --backend vulkan --scene ${cameras} --width 64 --height 64 --gltf-camera 1 --out @WORK@/c.png)
+    headless_cli_test(gltf_camera_bad_index 2 EXPECT_IN_OUTPUT "camera 2 does not exist (2 cameras)"
+                      ARGS --backend vulkan --scene ${cameras} --width 64 --height 64 --gltf-camera 2 --out @WORK@/c.png)
+endif()
+
 foreach(t dump_caps_d3d11_fl10_0 dump_caps_d3d11_warp dump_caps_vulkan bench_gpu_d3d11 bench_gpu_vulkan light_gpu_d3d11
-          maxlights_t0_cmdline time_huge animations_bad_index time_negative_equals_zero)
+          maxlights_t0_cmdline time_huge animations_bad_index time_negative_equals_zero gltf_camera_ortho
+          gltf_camera_bad_index)
     if(TEST headless.cli.${t})
         set_tests_properties(headless.cli.${t} PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
     endif()

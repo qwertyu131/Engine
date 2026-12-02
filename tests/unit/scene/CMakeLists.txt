@@ -1,12 +1,14 @@
 # scene_unit_tests (plan F4 Task 2): the animation sampler (engine/scene/Animation.h) and its refactor guard.
 #   test_anim_guard.cpp  scene::instantiate on every animated Sample-Assets model equals the F3 values
 #                        (anim_guard_f3.json, written by the F3 code: `scene_unit_tests --write-guard=<file>`);
-#   test_animation.cpp   the sampler / pose functions against hand values and Sample-Viewer's rules.
+#   test_animation.cpp   the sampler / pose functions against hand values and Sample-Viewer's rules;
+#   test_pointer.cpp     KHR_animation_pointer targets (plan F4 Task 5): resolvePointer / channelTarget / pointer poses.
 add_executable(scene_unit_tests
     test_main.cpp
     SceneTestEnv.h
     test_anim_guard.cpp
-    test_animation.cpp)
+    test_animation.cpp
+    test_pointer.cpp)
 target_link_libraries(scene_unit_tests PRIVATE engine::scene engine::asset nlohmann_json::nlohmann_json doctest::doctest)
 target_compile_definitions(scene_unit_tests PRIVATE
     ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models"
@@ -15,7 +17,7 @@ target_compile_definitions(scene_unit_tests PRIVATE
 if(MSVC)
     target_compile_options(scene_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 endif()
-foreach(suite animation guard hostile)
+foreach(suite animation guard hostile pointer)
     add_test(NAME unit.scene.${suite} COMMAND scene_unit_tests --test-suite=scene.${suite} --no-version=true)
     set_tests_properties(unit.scene.${suite} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endforeach()

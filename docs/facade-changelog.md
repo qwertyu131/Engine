@@ -95,3 +95,16 @@ engine-internal RHI gained `BufferDesc::dynamic` and `IDevice::updateBuffer` (pe
 Renderer cvars `r.Skin.T0MaxJoints` (default / max 64), `r.Morph.T0MaxTargets` (default / max 8; values above clamp
 with a warning) and `r.Deform.ForceCpu` (Cheat, default 0: the CPU deformer on every tier). Read when a scene is
 instantiated. `headless` prints the features as `[info] feature <name>: ON|FALLBACK|OFF (<detail>)`.
+
+## F4 (plan F4 Task 5): KHR_animation_pointer targets, glTF cameras
+
+| Change | Why |
+|---|---|
+| `Camera.h`: `Camera::Projection` (`Perspective`, `Orthographic`), `projection`, `xmag`, `ymag`, `aspectRatio` (0 = the target's) | glTF cameras: orthographic (glTF 2.0 section 3.10.3, `1 / xmag`, `1 / ymag` as Sample-Renderer's `getProjectionMatrix`), a perspective camera's own aspect ratio, `zfar = 0` = infinite far plane. Defaults keep the F3 camera (perspective, target aspect) |
+| `sceneCameraCount(SceneHandle)` | how many glTF cameras the asset has |
+| `sceneCamera(SceneHandle, uint32_t)` (Error{2}: bad index, a camera no node references, a built-in scene) | the glTF camera at the current pose (`setTime`, the active animations, `r.Animation.Loop`): headless `--gltf-camera <index>`, the pointer_camera tests |
+| `lights(SceneHandle)` documentation | world space at the current pose, with the colour / intensity / range / cones KHR_animation_pointer animates |
+| `AnimationInfo::ignoredChannels` documentation | counts the channels the renderer cannot animate (Unsupported pointers) or renders from a later phase (Off), no longer every pointer channel |
+| `SceneInfo::features`: `KHR_animation_pointer` (On, the animated property kinds) and `KHR_animation_pointer: <extension>` (Off, "renders from F6") | which pointer targets play and which wait for F6 |
+
+Animated materials get a per-scene-instance dynamic Material cbuffer; the shared GPU model stays immutable.

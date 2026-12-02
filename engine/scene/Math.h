@@ -156,6 +156,20 @@ inline Mat4 perspectiveRhZo(float fovY, float aspect, float zNear, float zFar) {
     return x;
 }
 
+// Right-handed perspective with an infinite far plane (glTF 2.0 section 3.10.2: zfar undefined), clip Z in [0, 1]: the
+// limit of perspectiveRhZo for zFar -> infinity.
+inline Mat4 perspectiveInfiniteRhZo(float fovY, float aspect, float zNear) {
+    const float f = 1.0f / std::tan(fovY * 0.5f);
+    Mat4 x;
+    x.m.fill(0.0f);
+    x.at(0, 0) = f / aspect;
+    x.at(1, 1) = f;
+    x.at(2, 2) = -1.0f;
+    x.at(2, 3) = -zNear;
+    x.at(3, 2) = -1.0f;
+    return x;
+}
+
 // Right-handed orthographic projection of the view-space box [l, r] x [b, t] x [-zFar, -zNear], clip Z in [0, 1].
 inline Mat4 orthoRhZo(float l, float r, float b, float t, float zNear, float zFar) {
     Mat4 x;

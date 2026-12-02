@@ -264,9 +264,22 @@ struct Renderer::Impl {
         const scene::Vec3 eye{camera.position[0], camera.position[1], camera.position[2]};
         fp.view = scene::lookAt(eye, {camera.target[0], camera.target[1], camera.target[2]},
                                 {camera.up[0], camera.up[1], camera.up[2]});
-        fp.aspect = float(width) / float(height);
+        // Plan F4 Task 5 (glTF cameras): a perspective camera's own aspectRatio when set (Sample-Renderer
+        // gltfCamera.getProjectionMatrix: aspectRatio ?? the viewport's), zfar 0 = infinite; orthographic: 1 / xmag,
+        // 1 / ymag (glTF 2.0 section 3.10.3; the viewport's aspect is not applied, as Sample-Renderer).
+        fp.aspect = camera.aspectRatio > 0.0f ? camera.aspectRatio : float(width) / float(height);
         fp.yfov = camera.yfov;
-        fp.proj = scene::perspectiveRhZo(camera.yfov, fp.aspect, camera.znear, camera.zfar);
+        if (camera.projection == Camera::Projection::Orthographic) {
+            fp.proj = scene::orthoRhZo(-camera.xmag, camera.xmag, -camera.ymag, camera.ymag, camera.znear, camera.zfar);
+            // The shadow cascades fit a perspective frustum: one whose cross-section at znear already holds the
+            // orthographic view (it over-covers farther slices: coarser shadows, never missing ones).
+            fp.yfov = std::min(3.0f, 2.0f * std::atan(std::abs(camera.ymag) / std::max(camera.znear, 1e-4f)));
+            fp.aspect = camera.ymag != 0.0f ? std::abs(camera.xmag / camera.ymag) : 1.0f;
+        } else if (camera.zfar <= 0.0f) {
+            fp.proj = scene::perspectiveInfiniteRhZo(camera.yfov, fp.aspect, camera.znear);
+        } else {
+            fp.proj = scene::perspectiveRhZo(camera.yfov, fp.aspect, camera.znear, camera.zfar);
+        }
         fp.cameraPosition = eye;
         fp.gammaEncode = !isSrgbFormat(f);
         fp.environmentBackground = background->getString() != "Color";
@@ -277,7 +290,8 @@ struct Renderer::Impl {
         fp.backgroundBlur = rc.backgroundBlur->getFloat();
         fp.tonemap = static_cast<uint32_t>(renderer::tonemapFromCVar());
         fp.znear = camera.znear;
-        fp.zfar = camera.zfar;
+        // An infinite far plane: the shadow cascades get the fit camera's near / far ratio (MaxNearFarRatio 10000).
+        fp.zfar = camera.zfar > 0.0f ? camera.zfar : camera.znear * 10000.0f;
         fp.lighting = renderer::effectiveLighting();
         clearValue(f, fp.clear);
         return s.model->record(cmd, color, fp);
@@ -494,9 +508,10 @@ std::vector<AnimationInfo> Renderer::animations(SceneHandle handle) const {
         i.duration = scene::animationDuration(a);
         i.channels = static_cast<uint32_t>(a.channels.size());
         for (const asset::AnimationChannel& c : a.channels) {
-            // scene::applyAnimations skips pointer channels (F4 Task 5) and channels without a target node.
-            if (c.path == asset::AnimationChannel::Path::Pointer || c.node < 0 ||
-                static_cast<size_t>(c.node) >= model.nodes.size()) {
+            // scene::applyAnimations skips the channels channelTarget does not resolve (plan F4 Task 5): no target node,
+            // KHR_animation_pointer Off (rendered from F6) and Unsupported pointers.
+            const scene::PointerTarget t = scene::channelTarget(model, a, c);
+            if (t.kind == scene::PointerTarget::Kind::Off || t.kind == scene::PointerTarget::Kind::Unsupported) {
                 ++i.ignoredChannels;
             }
         }
@@ -527,6 +542,67 @@ std::vector<uint32_t> Renderer::activeAnimations(SceneHandle handle) const {
         return {};
     }
     return it->second.model->activeAnimations();
+}
+
+uint32_t Renderer::sceneCameraCount(SceneHandle handle) const {
+    auto it = impl_->scenes.find(handle.id);
+    if (it == impl_->scenes.end() || !it->second.model) {
+        return 0;
+    }
+    return static_cast<uint32_t>(impl_->assets.at(it->second.asset).model->cameras.size());
+}
+
+Result<Camera> Renderer::sceneCamera(SceneHandle handle, uint32_t index) const {
+    auto it = impl_->scenes.find(handle.id);
+    if (it == impl_->scenes.end() || !it->second.model) {
+        return std::unexpected(Error{2, std::format("sceneCamera: scene {} is not a glTF scene", handle.id)});
+    }
+    const asset::ModelData& model = *impl_->assets.at(it->second.asset).model;
+    if (index >= model.cameras.size()) {
+        return std::unexpected(
+            Error{2, std::format("sceneCamera: camera {} does not exist ({} cameras)", index, model.cameras.size())});
+    }
+    // gltfCamera.initGl: the camera's node is the first node that references it.
+    int node = -1;
+    for (size_t n = 0; n < model.nodes.size() && node < 0; ++n) {
+        if (model.nodes[n].camera == static_cast<int>(index)) {
+            node = static_cast<int>(n);
+        }
+    }
+    if (node < 0) {
+        return std::unexpected(Error{2, std::format("sceneCamera: camera {} is not used by any node", index)});
+    }
+    // The pose at the current time (the scene's own pose changes only inside renderFrame).
+    const scene::Pose pose = it->second.model->poseAt(impl_->time, renderer::renderCVars().animationLoop->getBool());
+    const scene::Mat4 w = scene::worldMatrices(pose.nodes)[static_cast<size_t>(node)];
+    // gltfCamera.getPosition / getLookDirection: the world translation; the world rotation applied to (0, 0, -1)
+    // (= -column 2 without the scale); up = the rotated +Y (column 1).
+    const scene::Vec3 pos{w.at(0, 3), w.at(1, 3), w.at(2, 3)};
+    scene::Vec3 fwd = scene::normalize({-w.at(0, 2), -w.at(1, 2), -w.at(2, 2)});
+    scene::Vec3 up = scene::normalize({w.at(0, 1), w.at(1, 1), w.at(2, 1)});
+    if (!(scene::dot(fwd, fwd) > 0.0f)) {
+        fwd = {0.0f, 0.0f, -1.0f};
+    }
+    if (!(scene::dot(up, up) > 0.0f)) {
+        up = {0.0f, 1.0f, 0.0f};
+    }
+    const asset::Camera& c = pose.cameras[index];
+    Camera out;
+    out.position = pos;
+    out.target = {pos[0] + fwd[0], pos[1] + fwd[1], pos[2] + fwd[2]};
+    out.up = up;
+    out.znear = c.znear;
+    out.zfar = c.zfar;
+    if (c.type == asset::Camera::Type::Orthographic) {
+        out.projection = Camera::Projection::Orthographic;
+        out.xmag = c.xmag;
+        out.ymag = c.ymag;
+    } else {
+        out.projection = Camera::Projection::Perspective;
+        out.yfov = c.yfov;
+        out.aspectRatio = c.aspectRatio;
+    }
+    return out;
 }
 
 Result<void> Renderer::renderFrame() {
