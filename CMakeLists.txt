@@ -9,6 +9,20 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# No incremental linking on MSVC (Debug / RelWithDebInfo default to /INCREMENTAL). Measured (worklist f04.t06, Task 6
+# review round 2): after a build at 9dde52a, the first build at 1222421 failed with LNK1235 "corrupt or invalid COFF
+# symbol table" on engine_renderer.lib for viewer, headless, renderer_unit_tests and renderer_reference_tests, 2 of 2
+# times, while dumpbin /symbols reads that lib cleanly and a rerun links the same lib; with those four exes' .ilk files
+# moved aside the same transition linked (exit 0). The incremental linker state, not the lib, is what fails.
+if(MSVC)
+    foreach(kind EXE SHARED MODULE)
+        foreach(cfg DEBUG RELWITHDEBINFO)
+            string(REGEX REPLACE "/INCREMENTAL(:YES)?( |$)" "/INCREMENTAL:NO\\2" CMAKE_${kind}_LINKER_FLAGS_${cfg}
+                   "${CMAKE_${kind}_LINKER_FLAGS_${cfg}}")
+        endforeach()
+    endforeach()
+endif()
+
 option(ENG_BUILD_TESTS "Build unit tests" ON)
 # shaderc is an offline Windows build tool (DXC/FXC/Tint toolchain of plan F1); other hosts skip it.
 if(WIN32)
