@@ -7,7 +7,7 @@
 //            [--light <spec>]... [--time <seconds>] [--animations default|all|none|<i,j,...>]
 //            [--gltf-camera <index>] [--layer <spec>]...
 //            [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...
-//            [--dump-cvars <json>]
+//            [--dump-cvars <json>] [--no-validation]
 //
 // Backends:
 //   cpu     F0: `--scene builtin:test-pattern` (deterministic CPU pattern, see TestPattern.h).
@@ -70,6 +70,14 @@
 //          --time + i / 60 (i = the frame's index; with --layer every layer's time= advances the same way), and a second
 //          line `anim_cpu_ms_avg=<float>` gives the average Renderer::frameStats().animationCpuMs of the timed frames
 //          (pose, CPU deformation, bounds, dynamic buffer writes). A static scene keeps --time (the F3 bench).
+//          Plan F5 Task 5: a GPU bench always prints a third line, the averages of Renderer::frameStats() over the
+//          timed frames: `frame_stats draws=<n> shadow_tiles=<n> shadow_tiles_drawn=<n> shadow_draws=<n>
+//          cpu_record_ms=<f> gpu_wait_ms=<f>` (counts rounded to the nearest integer).
+// --no-validation  (plan F5 Task 5, owner decision: a bounded diagnostic) creates the device without validation
+//          layers / debug layer (RendererDesc::validation = false). Accepted only together with --bench (otherwise
+//          exit 2 "--no-validation needs --bench"); prints `bench: validation off (diagnostic)`. Used only for the
+//          K-E absolute-target check and the shadow diagnosis; gate numbers and every golden run keep validation on
+//          (scripts/run_golden.py never passes it).
 //
 // Exit codes: 0 = image written, 2 = usage / IO error, 3 = backend not available in this build or on
 // this machine, 4 = validation error (also: validation layer missing), 5 = device lost / GPU error.
@@ -126,7 +134,7 @@ void printUsage(std::ostream& os) {
           "           [--time <seconds>] [--animations default|all|none|<i,j,...>] [--gltf-camera <index>]\n"
           "           [--layer anim=<i|name>[,time=<s>][,weight=<w>][,root=<node>]...[,exclude=<node>]...[,loop=0|1]]...\n"
           "           [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...\n"
-          "           [--dump-cvars <json>]\n"
+          "           [--dump-cvars <json>] [--no-validation (with --bench only)]\n"
           "  headless --backend <gpu> --dump-caps <json> [--warp] [--adapter <index>] [--d3d11-feature-level ...]\n"
           "  headless --backend <gpu> --dump-cvars <json> [settings options]\n"
           "backends in this build: cpu";
@@ -149,6 +157,7 @@ struct Options {
     int pngChannels = 4; // --png-channels: 3 = RGB (alpha dropped), as the Sample-Viewer references
     std::optional<int> benchFrames;
     bool warp = false;
+    bool noValidation = false; // --no-validation (plan F5 Task 5): bench-only diagnostic
     int adapter = -1;
     std::string shaderDir;
     std::string assetDir;
@@ -353,6 +362,10 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
         const std::string& key = args[i];
         if (key == "--warp") { // flag, no value
             o.warp = true;
+            continue;
+        }
+        if (key == "--no-validation") { // flag, no value (plan F5 Task 5)
+            o.noValidation = true;
             continue;
         }
         if (i + 1 >= args.size()) {
@@ -706,6 +719,10 @@ int run(const std::vector<std::string>& args) {
         std::cerr << "headless: --light needs a GPU backend and a glTF scene\n";
         return kExitError;
     }
+    if (opts->noValidation && !opts->benchFrames) {
+        std::cerr << "headless: --no-validation needs --bench\n";
+        return kExitError;
+    }
     if (!gpu && (opts->warp || opts->adapter >= 0 || !opts->dumpCaps.empty() || !opts->dumpCvars.empty())) {
         std::cerr << "headless: --warp / --adapter / --dump-caps / --dump-cvars need a GPU backend\n";
         return kExitError;
@@ -752,6 +769,7 @@ int run(const std::vector<std::string>& args) {
         eng::RendererDesc rd;
         rd.backend = *gpu;
         rd.warp = opts->warp;
+        rd.validation = !opts->noValidation;
         rd.adapterIndex = opts->adapter;
         rd.d3d11FeatureLevelCap = opts->d3d11FeatureLevel;
         rd.width = static_cast<uint32_t>(opts->width);
@@ -911,7 +929,10 @@ int run(const std::vector<std::string>& args) {
             std::cout << "bench: " << opts->backend << " " << opts->scene << " " << opts->width << "x" << opts->height
                       << ", " << *opts->benchFrames << " timed frames after " << warmup->getInt()
                       << " warm-up, one offscreen target, frame = record + submit + GPU wait (no readback), validation "
-                      << "on (" << renderer->caps().adapterName << ")\n";
+                      << (opts->noValidation ? "off" : "on") << " (" << renderer->caps().adapterName << ")\n";
+            if (opts->noValidation) {
+                std::cout << "bench: validation off (diagnostic)\n";
+            }
         }
         for (int i = 0; i < warmup->getInt(); ++i) {
             if (renderer) {
@@ -923,6 +944,8 @@ int run(const std::vector<std::string>& args) {
         }
         std::vector<double> ms;
         ms.reserve(static_cast<size_t>(*opts->benchFrames));
+        // Plan F5 Task 5: Renderer::frameStats() summed over the timed frames.
+        double cpuRecordMs = 0.0, gpuWaitMs = 0.0, draws = 0.0, tiles = 0.0, tilesDrawn = 0.0, shadowDraws = 0.0;
         for (int i = 0; i < *opts->benchFrames; ++i) {
             if (renderer) {
                 advance(); // outside the timed span (a host call, not frame work)
@@ -930,7 +953,14 @@ int run(const std::vector<std::string>& args) {
             const auto t0 = std::chrono::steady_clock::now();
             if (renderer) {
                 gpuFrame();
-                animMs += renderer->frameStats().animationCpuMs;
+                const eng::FrameStats fs = renderer->frameStats();
+                animMs += fs.animationCpuMs;
+                cpuRecordMs += fs.cpuRecordMs;
+                gpuWaitMs += fs.gpuWaitMs;
+                draws += fs.drawCalls;
+                tiles += fs.shadowTiles;
+                tilesDrawn += fs.shadowTilesDrawn;
+                shadowDraws += fs.shadowDraws;
             } else {
                 frame = eng::makeTestPattern(opts->width, opts->height);
             }
@@ -941,6 +971,15 @@ int run(const std::vector<std::string>& args) {
         if (animatedBench) {
             char line[64];
             std::snprintf(line, sizeof(line), "anim_cpu_ms_avg=%.6f", animMs / static_cast<double>(ms.size()));
+            std::cout << line << "\n";
+        }
+        if (renderer) {
+            const double n = static_cast<double>(ms.size());
+            char line[256];
+            std::snprintf(line, sizeof(line),
+                          "frame_stats draws=%.0f shadow_tiles=%.0f shadow_tiles_drawn=%.0f shadow_draws=%.0f "
+                          "cpu_record_ms=%.6f gpu_wait_ms=%.6f",
+                          draws / n, tiles / n, tilesDrawn / n, shadowDraws / n, cpuRecordMs / n, gpuWaitMs / n);
             std::cout << line << "\n";
         }
     } else if (renderer) {

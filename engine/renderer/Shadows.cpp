@@ -113,6 +113,26 @@ ShadowPlan planShadows(const std::vector<SceneLight>& lights, const LightingSett
     const float csmFar = std::min({s.shadowDistance, cam.zfar, sceneMaxDepth});
     const float csmNear = std::max({cam.znear, sceneMinDepth, csmFar * 1e-3f});
 
+    // Plan F5 Task 5: the point lights allowed to cast (r.Shadow.MaxPointLights), by intensity / max(distance to the
+    // camera, 0.1)^2, ties by index.
+    std::vector<bool> pointCasts(lights.size(), false);
+    if (s.pointShadows) {
+        std::vector<std::pair<float, uint32_t>> rank;
+        for (size_t i = 0; i < lights.size(); ++i) {
+            const SceneLight& l = lights[i];
+            if (l.enabled && l.type == asset::Light::Type::Point) {
+                const Vec3 v = scene::sub(l.position, cam.position);
+                const float d = std::max(std::sqrt(scene::dot(v, v)), 0.1f);
+                rank.emplace_back(l.intensity / (d * d), static_cast<uint32_t>(i));
+            }
+        }
+        std::stable_sort(rank.begin(), rank.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        plan.pointShadowCandidates = static_cast<uint32_t>(rank.size());
+        plan.pointShadowLights = std::min(plan.pointShadowCandidates, s.maxPointShadows);
+        for (uint32_t k = 0; k < plan.pointShadowLights; ++k) {
+            pointCasts[rank[k].second] = true;
+        }
+    }
     // Tile count per light, in light order, within kMaxShadowTiles.
     std::vector<uint32_t> want(lights.size(), 0);
     uint32_t total = 0;
@@ -124,7 +144,7 @@ ShadowPlan planShadows(const std::vector<SceneLight>& lights, const LightingSett
                 n = csmFar > csmNear ? s.cascadeCount : 0;
             } else if (l.type == asset::Light::Type::Spot) {
                 n = 1;
-            } else if (s.pointShadows) {
+            } else if (pointCasts[i]) {
                 n = 6;
             }
         }

@@ -206,7 +206,7 @@ Registry'de olmayan / taslak extension: `extensionsRequired` içindeyse anlamlı
   | Grup | Cvar'lar | F5 durumu |
   |---|---|---|
   | ShadowQuality | `r.Shadow.Enable`, `CascadeCount`, `MapResolution`, `Filter` (Hard / PCF), `PointLights`, `Distance` | uygulandı (F3) |
-  | ShadowQuality | `r.Shadow.MaxPointLights`, `r.Shadow.Cache` | F5 Task 2'de kayıtlı, Task 5'te uygulanır |
+  | ShadowQuality | `r.Shadow.MaxPointLights` (varsayılan 10), `r.Shadow.Cache` | uygulandı (F5 Task 5) |
   | LightingQuality | `r.Lighting.MaxLights`, `r.Lighting.Specular`, `r.IBL.Resolution`, `r.IBL.SpecularSamples` | uygulandı (F3) |
   | LightingQuality | `r.Lighting.Clustered` | etkisi F8'den; 1 = FALLBACK "forward: clustered lighting from F8" |
   | LightingQuality | `r.IBL.DiffuseMode` (IrradianceMap \| SH) | IrradianceMap uygulandı; SH = FALLBACK "irradiance map: SH from F8" |

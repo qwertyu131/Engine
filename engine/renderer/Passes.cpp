@@ -8,6 +8,7 @@
 #include "scene/Animation.h"
 
 #include <algorithm>
+#include <tuple>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -696,8 +697,12 @@ Result<void> ModelRenderer::update(double time, bool loop) {
     poseDirty_ = false;
     posedTime_ = time;
     posedLoop_ = loop;
-    for (const auto& [key, res] : drawRes_) {
+    ++poseVersion_; // plan F5 Task 5: the shadow cache keys of the draws / materials rewritten below
+    for (auto& [key, res] : drawRes_) {
         const auto [d, p] = key;
+        if (res.objectDynamic || res.jointsDynamic || res.weightsDynamic || res.cpuDynamic) {
+            res.poseVersion = poseVersion_;
+        }
         const GpuPrimitive& g = gpu_->meshes()[scene_.draws[d].mesh][p];
         if (res.objectDynamic) {
             const ObjectCB ob = objectData(d, g);
@@ -724,6 +729,7 @@ Result<void> ModelRenderer::update(double time, bool loop) {
         }
     }
     for (const auto& [i, buffer] : materialBuffers_) {
+        materialVersions_[i] = poseVersion_;
         const MaterialCB cb = materialData(i);
         if (auto r = dev_.updateBuffer(buffer, std::as_bytes(std::span(&cb, 1))); !r) {
             return r;
@@ -935,8 +941,14 @@ Result<const ModelRenderer::Pipeline*> ModelRenderer::shadowPipeline(const DrawI
 // Shadow atlas pass: one depth-only render pass over the whole atlas (cleared to 1), every tile its viewport / scissor,
 // its Frame cbuffer (viewProj = the tile's) and the casters whose world bounding sphere touches the tile's frustum
 // (casterIndicesInTile; plan F4 Task 4: skinned / morphed casters by their animated bounds at the current pose).
+// Plan F5 Task 5 (r.Shadow.Cache): every tile gets a key (TileKey) each frame. With the cache on, a tile whose key equals
+// the one stored for its index last frame keeps the atlas depth it has; the pass then loads the atlas, clears only the
+// changed tiles' rects (tile_clear.hlsl: a depth-1 fullscreen triangle in the tile's viewport, compare Always) and
+// redraws them. The first frame, an atlas (re)creation, the cache off, or every tile changed: the whole-atlas clear and
+// every tile, exactly as before. No tile changed: no pass at all (the atlas stays in ShaderRead).
 Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& plan, const DrawLists& lists,
-                                          std::vector<BindGroupHandle>& transient) {
+                                          bool cache, std::vector<BindGroupHandle>& transient) {
+    bool fresh = false; // the atlas holds nothing usable
     if (!atlas_ || atlasSize_ != plan.atlasSize) {
         if (atlas_) {
             dev_.destroy(atlas_);
@@ -949,11 +961,13 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
         td.debugName = std::format("shadow atlas {0}x{0}", plan.atlasSize);
         auto t = dev_.createTexture(td);
         if (!t) {
+            tileKeys_.clear();
             return std::unexpected(t.error());
         }
         atlas_ = *t;
         atlasSize_ = plan.atlasSize;
         atlasState_ = ResourceState::Undefined;
+        fresh = true;
     }
     struct Caster {
         const Pipeline* pipeline;
@@ -967,25 +981,94 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
         }
         auto p = shadowPipeline(it);
         if (!p) {
+            tileKeys_.clear();
             return std::unexpected(p.error());
         }
         auto mg = materialGroup(**p, it, shadowMaterialGroups_);
         if (!mg) {
+            tileKeys_.clear();
             return std::unexpected(mg.error());
         }
         auto dg = drawGroup(**p, it, shadowDrawGroups_);
         if (!dg) {
+            tileKeys_.clear();
             return std::unexpected(dg.error());
         }
         casters.push_back({*p, *mg, *dg, &it});
     }
-    // Per tile and pipeline: the space-0 group with the tile's Frame cbuffer.
+    std::vector<CasterSphere> spheres(casters.size());
+    for (size_t i = 0; i < casters.size(); ++i) {
+        if (auto sp = drawSpheres_.find({casters[i].item->draw, casters[i].item->primitive}); sp != drawSpheres_.end()) {
+            spheres[i] = {sp->second.first, sp->second.second, true};
+        }
+    }
+    // Per tile: its casters and its key. A caster is keyed by (draw, primitive) (the draw lists are re-sorted by camera
+    // distance every frame), its world matrix and the pose version of its dynamic buffers and animated material.
+    // The cache off builds no key (and forgets the stored ones: turning it on starts with every tile drawn).
+    std::vector<std::vector<uint32_t>> tileCasters(plan.tiles.size());
+    std::vector<TileKey> keys(cache ? plan.tiles.size() : 0);
+    for (size_t t = 0; t < plan.tiles.size(); ++t) {
+        const ShadowTile& tile = plan.tiles[t];
+        tileCasters[t] = casterIndicesInTile(tile, spheres);
+        if (!cache) {
+            continue;
+        }
+        TileKey& k = keys[t];
+        k.viewProj = tile.viewProj.m;
+        k.rect = tile.rect;
+        k.casters.reserve(tileCasters[t].size());
+        for (const uint32_t ci : tileCasters[t]) {
+            const DrawItem& it = *casters[ci].item;
+            TileKey::CasterKey ck;
+            ck.draw = it.draw;
+            ck.primitive = it.primitive;
+            ck.world = scene_.draws[it.draw].world.m;
+            if (auto r = drawRes_.find({it.draw, it.primitive}); r != drawRes_.end()) {
+                ck.version = r->second.poseVersion;
+            }
+            if (auto mv = materialVersions_.find(it.prim->material); mv != materialVersions_.end()) {
+                ck.materialVersion = mv->second;
+            }
+            k.casters.push_back(ck);
+        }
+        std::sort(k.casters.begin(), k.casters.end(), [](const TileKey::CasterKey& a, const TileKey::CasterKey& b) {
+            return std::tie(a.draw, a.primitive) < std::tie(b.draw, b.primitive);
+        });
+    }
+    std::vector<bool> dirty(plan.tiles.size(), true);
+    size_t dirtyCount = plan.tiles.size();
+    if (cache && !fresh) {
+        dirtyCount = 0;
+        for (size_t t = 0; t < plan.tiles.size(); ++t) {
+            dirty[t] = t >= tileKeys_.size() || !(keys[t] == tileKeys_[t]);
+            dirtyCount += dirty[t] ? 1 : 0;
+        }
+    }
+    const bool wholeAtlas = dirtyCount == plan.tiles.size(); // the F3 path: clear everything, draw every tile
+    tileKeys_ = std::move(keys);
+    if (dirtyCount == 0) {
+        return {}; // every tile is still in the atlas (ShaderRead since the last pass)
+    }
+    const Pipeline* clear = nullptr;
+    if (!wholeAtlas) {
+        auto c = tileClearPipeline();
+        if (!c) {
+            tileKeys_.clear();
+            return std::unexpected(c.error());
+        }
+        clear = *c;
+    }
+    // Per drawn tile and pipeline: the space-0 group with the tile's Frame cbuffer.
     std::vector<std::map<const Pipeline*, BindGroupHandle>> tileGroups(plan.tiles.size());
     for (size_t t = 0; t < plan.tiles.size(); ++t) {
+        if (!dirty[t]) {
+            continue;
+        }
         FrameCB fcb{};
         copyMat(fcb.viewProj, plan.tiles[t].viewProj);
         const BufferBinding cb = dev_.allocTransient(sizeof(fcb), 256);
         if (!cb.buffer) {
+            tileKeys_.clear();
             return std::unexpected(Error{2, "glTF passes: allocTransient failed (shadow tile)"});
         }
         std::memcpy(cb.cpu, &fcb, sizeof(fcb));
@@ -996,6 +1079,7 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
             }
             auto g = group(*c.pipeline, 0, res);
             if (!g) {
+                tileKeys_.clear();
                 return std::unexpected(g.error());
             }
             tileGroups[t][c.pipeline] = *g;
@@ -1008,23 +1092,24 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
     cmd.barrier({&toDepth, 1});
     RenderPassDesc rp;
     rp.depth.texture = atlas_;
-    rp.depth.load = LoadOp::Clear;
+    rp.depth.load = wholeAtlas ? LoadOp::Clear : LoadOp::Load;
     rp.depth.store = StoreOp::Store;
     rp.depth.clearDepth = 1.0f;
     cmd.beginRenderPass(rp);
-    std::vector<CasterSphere> spheres(casters.size());
-    for (size_t i = 0; i < casters.size(); ++i) {
-        if (auto sp = drawSpheres_.find({casters[i].item->draw, casters[i].item->primitive}); sp != drawSpheres_.end()) {
-            spheres[i] = {sp->second.first, sp->second.second, true};
-        }
-    }
     for (size_t t = 0; t < plan.tiles.size(); ++t) {
+        if (!dirty[t]) {
+            continue;
+        }
         const ShadowTile& tile = plan.tiles[t];
         const auto x = static_cast<int32_t>(tile.rect[0]), y = static_cast<int32_t>(tile.rect[1]);
         const auto size = static_cast<uint32_t>(tile.rect[2]);
         cmd.setViewport({float(x), float(y), float(size), float(size), 0.0f, 1.0f});
         cmd.setScissor({x, y, size, size});
-        for (const uint32_t ci : casterIndicesInTile(tile, spheres)) {
+        if (clear) {
+            cmd.setPipeline(clear->handle);
+            cmd.draw(3, 1, 0, 0); // depth 1 inside the tile's rect only
+        }
+        for (const uint32_t ci : tileCasters[t]) {
             const Caster& c = casters[ci];
             cmd.setPipeline(c.pipeline->handle);
             if (BindGroupHandle g = tileGroups[t][c.pipeline]) {
@@ -1047,13 +1132,61 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
             }
             cmd.setIndexBuffer(g.indices, IndexType::Uint32, 0);
             cmd.drawIndexed(g.indexCount, 1, 0, 0, 0);
+            ++lastShadowDraws_;
         }
+        ++lastShadowTilesDrawn_;
     }
     cmd.endRenderPass();
     const TextureBarrier toRead{atlas_, ResourceState::DepthWrite, ResourceState::ShaderRead};
     cmd.barrier({&toRead, 1});
     atlasState_ = ResourceState::ShaderRead;
     return {};
+}
+
+// Plan F5 Task 5: the r.Shadow.Cache tile clear (shaders/shadow/tile_clear.hlsl): a fullscreen triangle at clip depth 1
+// drawn with the tile's viewport / scissor, depth compare Always + write, no colour target, no resources.
+Result<const ModelRenderer::Pipeline*> ModelRenderer::tileClearPipeline() {
+    if (tileClear_.handle) {
+        return &tileClear_;
+    }
+    const Backend b = dev_.caps().backend;
+    const char* key = tier_ == "T0" ? "default-t0" : "default";
+    auto vsBlob = ShaderLibrary::load(shaderDir_, "tile_clear", "VSMain", b, key);
+    if (!vsBlob) {
+        return std::unexpected(vsBlob.error());
+    }
+    auto psBlob = ShaderLibrary::load(shaderDir_, "tile_clear", "PSMain", b, key);
+    if (!psBlob) {
+        return std::unexpected(psBlob.error());
+    }
+    auto layouts = deriveBindGroupLayouts(vsBlob->reflection, psBlob->reflection);
+    if (!layouts) {
+        return std::unexpected(layouts.error());
+    }
+    auto vs = dev_.createShader(*vsBlob);
+    if (!vs) {
+        return std::unexpected(vs.error());
+    }
+    keep(*vs);
+    auto ps = dev_.createShader(*psBlob);
+    if (!ps) {
+        return std::unexpected(ps.error());
+    }
+    keep(*ps);
+    GraphicsPipelineDesc pd;
+    pd.vs = *vs;
+    pd.ps = *ps;
+    pd.raster.cull = CullMode::None;
+    pd.depth = {true, true, CompareOp::Always};
+    pd.depthFormat = Format::D32_FLOAT;
+    pd.debugName = "shadow tile clear";
+    auto pipe = dev_.createGraphicsPipeline(pd);
+    if (!pipe) {
+        return std::unexpected(pipe.error());
+    }
+    tileClear_.handle = keep(*pipe);
+    tileClear_.layouts = std::move(*layouts);
+    return &tileClear_;
 }
 
 Result<BindGroupHandle> ModelRenderer::group(const Pipeline& p, uint32_t space,
@@ -1246,8 +1379,16 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
             ENG_LOG_WARN("glTF passes: more shadow tiles than {}; some lights cast no shadow", kMaxShadowTiles);
             truncatedWarned_ = true;
         }
+        if (plan.pointShadowLights < plan.pointShadowCandidates && !pointBudgetLogged_) { // plan F5 Task 5
+            ENG_LOG_INFO("glTF passes: r.Shadow.MaxPointLights {}: {} of {} point lights cast shadows (the brightest at "
+                         "the camera); the others light without a shadow",
+                         lighting.maxPointShadows, plan.pointShadowLights, plan.pointShadowCandidates);
+            pointBudgetLogged_ = true;
+        }
     }
     lastShadowTiles_ = static_cast<uint32_t>(plan.tiles.size());
+    lastShadowTilesDrawn_ = 0;
+    lastShadowDraws_ = 0;
     // Shadows cbuffer (per frame) and one Lights cbuffer per distinct per-object light selection.
     const BufferBinding shadowsCb = dev_.allocTransient(sizeof(ShadowsCB), 256);
     if (!shadowsCb.buffer) {
@@ -1316,7 +1457,7 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
     };
     // The atlas texture handle is known only after recordShadows (re)creates it: space-1 groups are made after that.
     if (!plan.tiles.empty()) {
-        if (auto r = recordShadows(cmd, plan, lists, transient); !r) {
+        if (auto r = recordShadows(cmd, plan, lists, lighting.shadowCache, transient); !r) {
             release();
             return r;
         }

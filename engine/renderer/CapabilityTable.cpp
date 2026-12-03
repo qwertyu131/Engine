@@ -312,6 +312,11 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
         } else if (row.detail == Detail::ShadowSpot) {
             out.detail = std::format("{} px tile, {}", l.shadowResolution, filterText(l));
         } else if (row.detail == Detail::ShadowPoint) {
+            if (l.maxPointShadows == 0) { // plan F5 Task 5: the point-shadow budget is empty
+                out.state = S::Off;
+                out.detail = "r.Shadow.MaxPointLights = 0";
+                return;
+            }
             out.detail = std::format("6 x {} px cube tiles, {}", l.shadowResolution, filterText(l));
         } else {
             const std::string& f = c.shadowFilter->getString();

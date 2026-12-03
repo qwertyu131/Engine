@@ -30,6 +30,10 @@
 //   r.Shadow.Filter       string  PCF   Hard | PCF (3 x 3)
 //   r.Shadow.PointLights  bool    1     point lights cast (cube) shadows
 //   r.Shadow.Distance     float   100   directional shadows reach this far from the camera (world units)
+//   r.Shadow.MaxPointLights int   10    (plan F5 Task 5) point lights that cast shadows: the N with the largest
+//                                       intensity / max(distance to the camera, 0.1)^2 (Shadows.h); 0..64
+//   r.Shadow.Cache        bool    0     (plan F5 Task 5) re-render a shadow tile only when its key changes (Passes.h);
+//                                       a cached frame is byte-identical to an uncached one
 //   sg.ShadowQuality      int     3     0..4, sets the r.Shadow.* row of the scalability table
 //   sg.LightingQuality    int     3     0..4, sets r.Lighting.* / r.IBL.Resolution / SpecularSamples / DiffuseMode, r.AO.Mode
 // RequiresPipelineRebuild (plan F5 Task 2; plan Task 3 rebuilds the scene's model renderer): r.Deform.ForceCpu,
@@ -74,6 +78,8 @@ struct RenderCVars {
     CVar* shadowFilter;
     CVar* shadowPointLights;
     CVar* shadowDistance;
+    CVar* shadowMaxPointLights; // r.Shadow.MaxPointLights (plan F5 Task 5)
+    CVar* shadowCache;          // r.Shadow.Cache (plan F5 Task 5)
     CVar* sgShadowQuality;
     CVar* sgLightingQuality;
     CVar* skinT0MaxJoints;   // r.Skin.T0MaxJoints (plan F4 Task 4): T0 uniform-array skinning limit, <= 64
@@ -109,6 +115,8 @@ struct LightingSettings {
     bool pcf = true;
     bool pointShadows = true;
     float shadowDistance = 100.0f;
+    uint32_t maxPointShadows = 10; // r.Shadow.MaxPointLights (plan F5 Task 5)
+    bool shadowCache = false;      // r.Shadow.Cache (plan F5 Task 5)
 };
 LightingSettings effectiveLighting();
 

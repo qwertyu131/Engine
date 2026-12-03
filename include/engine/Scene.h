@@ -104,6 +104,13 @@ struct FrameStats {
     uint32_t pipelineCount = 0;
     // Plan F5 Task 3: glTF scenes rebuilt at the start of this frame (RequiresPipelineRebuild cvar changes).
     uint32_t sceneRebuilds = 0;
+    // Plan F5 Task 5 (the K-E bench breakdown, headless --bench "frame_stats" line):
+    double cpuRecordMs = 0.0;      // renderFrame CPU time up to the submit (rebuilds, environment, recording)
+    double gpuWaitMs = 0.0;        // submit -> fence signalled (offscreen submitAndWait) / present returned (window)
+    uint32_t drawCalls = 0;        // every draw of the frame (shadow tiles, tile clears, background and debug UI included)
+    uint32_t shadowTiles = 0;      // shadow-atlas tiles in the frame's plan
+    uint32_t shadowTilesDrawn = 0; // tiles re-rendered this frame (the rest came from the r.Shadow.Cache cache)
+    uint32_t shadowDraws = 0;      // caster draws over all drawn tiles
 };
 
 struct SceneInfo {

@@ -168,6 +168,76 @@ TEST_CASE("r.Shadow.PointLights=0 removes the point light's shadow, not the ligh
     done(f);
 }
 
+TEST_CASE("r.Shadow.MaxPointLights=2: only the two brightest point lights at the camera cast; 0 casts none") {
+    // Plan F5 Task 5. point.gltf with its bulb off and four added point lights at the same distance from the camera
+    // (0, 0, 6.83): each throws the box's shadow on the wall at its mirror point. Intensities 4 / 1 / 3 / 2, so
+    // intensity / distance^2 ranks lights 0 and 2 first. Shadow probes: light 0 at (-1.2, 0, 3) -> (0.75, 0, 0),
+    // light 1 at (1.2, 0, 3) -> (-0.75, 0, 0), light 2 at (0, 1.2, 3) -> (0, -0.75, 0), light 3 at (0, -1.2, 3) ->
+    // (0, 0.75, 0). A casting light darkens its probe against the render without point shadows; a light without a
+    // shadow leaves its probe unchanged (the other lights' shadows do not reach it).
+    Fixture f = open(lightsScene("point"));
+    ScopedCVar ibl(f.r->settings(), "r.IBL.Intensity", "0.3");
+    REQUIRE(f.r->setLightEnabled(f.scene, 0, false));
+    const std::array<std::array<float, 3>, 4> pos{{{-1.2f, 0.0f, 3.0f}, {1.2f, 0.0f, 3.0f}, {0.0f, 1.2f, 3.0f},
+                                                   {0.0f, -1.2f, 3.0f}}};
+    const std::array<float, 4> intensity{4.0f, 1.0f, 3.0f, 2.0f}; // sum 10: the probes stay below saturation
+    const std::array<V3, 4> probes{{{0.75, 0.0, 0.0}, {-0.75, 0.0, 0.0}, {0.0, -0.75, 0.0}, {0.0, 0.75, 0.0}}};
+    for (size_t i = 0; i < 4; ++i) {
+        eng::LightInfo l;
+        l.type = eng::LightType::Point;
+        l.position = pos[i];
+        l.intensity = intensity[i];
+        REQUIRE(f.r->addLight(f.scene, l).has_value());
+    }
+    const M4 vp = viewProj(f.camera, 1.0);
+    const auto sums = [&](const eng::Image& img) {
+        std::array<int, 4> s{};
+        for (size_t i = 0; i < 4; ++i) {
+            const auto px = project(vp, probes[i]);
+            const auto p = pixel(img, px[0], px[1]);
+            s[i] = p[0] + p[1] + p[2];
+        }
+        return s;
+    };
+    eng::Image none, two, zero, all;
+    uint32_t tilesTwo = 0, tilesZero = 0, tilesAll = 0;
+    {
+        ScopedCVar pl(f.r->settings(), "r.Shadow.PointLights", "0");
+        none = render(f);
+    }
+    {
+        ScopedCVar mp(f.r->settings(), "r.Shadow.MaxPointLights", "2");
+        two = render(f);
+        tilesTwo = f.r->frameStats().shadowTiles;
+    }
+    {
+        ScopedCVar mp(f.r->settings(), "r.Shadow.MaxPointLights", "0");
+        zero = render(f);
+        tilesZero = f.r->frameStats().shadowTiles;
+    }
+    {
+        ScopedCVar mp(f.r->settings(), "r.Shadow.MaxPointLights", "4");
+        all = render(f);
+        tilesAll = f.r->frameStats().shadowTiles;
+    }
+    const auto sNone = sums(none), sTwo = sums(two), sAll = sums(all);
+    for (size_t i = 0; i < 4; ++i) {
+        MESSAGE("light " << i << " probe: no point shadows " << sNone[i] << ", MaxPointLights 2: " << sTwo[i]
+                         << ", 4: " << sAll[i]);
+        CHECK_FALSE(isBackground(pixel(two, project(vp, probes[i])[0], project(vp, probes[i])[1])));
+        CHECK(sAll[i] < sNone[i]); // every light can cast here (sanity: each probe is in its light's shadow)
+    }
+    CHECK(sTwo[0] + 15 <= sNone[0]); // brightest: casts
+    CHECK(sTwo[2] + 15 <= sNone[2]); // second: casts
+    CHECK(std::abs(sTwo[1] - sNone[1]) <= 3); // lights without a shadow
+    CHECK(std::abs(sTwo[3] - sNone[3]) <= 3);
+    CHECK(tilesTwo == 12);
+    CHECK(tilesAll == 24);
+    CHECK(tilesZero == 0);
+    CHECK(zero.rgba8 == none.rgba8); // 0 = no point shadow at all
+    done(f);
+}
+
 TEST_CASE("r.Lighting.MaxLights=0 and r.Lighting.Punctual=0 drop the punctual light; r.Lighting.Specular=0 dims it") {
     Fixture f = open(lightsScene("spot"));
     ScopedCVar ibl(f.r->settings(), "r.IBL.Intensity", "0.3");

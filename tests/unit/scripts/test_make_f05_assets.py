@@ -57,6 +57,64 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(int.from_bytes(packs["count_2_31.shaderpack"][12:16], "little"), 1 << 31)
         self.assertLess(len(packs["truncated.shaderpack"]), len(tiny))
 
+    def test_reference_scene(self):
+        # plan F5 Task 5 (spec K-E): Sponza + 10 skinned Fox copies + 64 point lights + 1 directional, glTF camera 0
+        import json
+        path = REPO / "tests" / "assets" / "f05" / "reference_scene.gltf"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        lights = doc["extensions"]["KHR_lights_punctual"]["lights"]
+        self.assertEqual(sum(1 for lt in lights if lt["type"] == "point"), 64)
+        self.assertEqual(sum(1 for lt in lights if lt["type"] == "directional"), 1)
+        self.assertTrue(all(lt.get("range") == 6.0 for lt in lights if lt["type"] == "point"))
+        self.assertEqual(len({tuple(lt["color"]) for lt in lights if lt["type"] == "point"}), 4)
+        used = [n["extensions"]["KHR_lights_punctual"]["light"] for n in doc["nodes"]
+                if "KHR_lights_punctual" in n.get("extensions", {})]
+        self.assertEqual(sorted(used), list(range(65)))
+        for n in doc["nodes"]:
+            if "KHR_lights_punctual" in n.get("extensions", {}) and \
+                    lights[n["extensions"]["KHR_lights_punctual"]["light"]]["type"] == "point":
+                self.assertAlmostEqual(n["translation"][1], 1.5)
+        self.assertEqual(len(doc["skins"]), 10)
+        self.assertEqual(len(doc["animations"]), 10)  # each copy's Survey: the default set (no overlap) has 10
+        targets = [frozenset(c["target"]["node"] for c in a["channels"]) for a in doc["animations"]]
+        for i in range(10):
+            for j in range(i):
+                self.assertFalse(targets[i] & targets[j], "overlapping animations shrink the default set")
+        self.assertEqual(doc["cameras"][0]["type"], "perspective")
+        self.assertEqual(doc["cameras"][0]["perspective"]["yfov"], 1.0)
+        self.assertTrue(any(n.get("camera") == 0 for n in doc["nodes"]))
+        for key in ("buffers", "images"):
+            for b in doc[key]:
+                self.assertTrue(b["uri"].startswith("../glTF-Sample-Assets/Models/"), b["uri"])
+                self.assertTrue((path.parent / b["uri"]).is_file(), b["uri"])
+        # every index into a top-level array is in range (the generator merges two glTF documents)
+        n = {k: len(doc.get(k, [])) for k in ("accessors", "bufferViews", "buffers", "images", "materials", "meshes",
+                                             "nodes", "samplers", "skins", "textures", "cameras")}
+        for a in doc["accessors"]:
+            self.assertLess(a["bufferView"], n["bufferViews"])
+        for v in doc["bufferViews"]:
+            self.assertLess(v["buffer"], n["buffers"])
+        for t in doc["textures"]:
+            self.assertLess(t["source"], n["images"])
+            self.assertLess(t.get("sampler", 0), max(1, n["samplers"]))
+        for m in doc["meshes"]:
+            for p in m["primitives"]:
+                self.assertLess(p.get("material", 0), n["materials"])
+                for acc in list(p["attributes"].values()) + [p.get("indices", 0)]:
+                    self.assertLess(acc, n["accessors"])
+        for nd in doc["nodes"]:
+            self.assertLess(nd.get("mesh", 0), n["meshes"])
+            self.assertLess(nd.get("skin", 0), max(1, n["skins"]))
+            for c in nd.get("children", []):
+                self.assertLess(c, n["nodes"])
+        for s in doc["skins"]:
+            self.assertTrue(all(j < n["nodes"] for j in s["joints"]))
+            self.assertLess(s["inverseBindMatrices"], n["accessors"])
+        for a in doc["animations"]:
+            for smp in a["samplers"]:
+                self.assertLess(smp["input"], n["accessors"])
+                self.assertLess(smp["output"], n["accessors"])
+
     def test_no_windows_reserved_names(self):
         # "nul.ini" cannot be checked out on Windows (NUL, CON, PRN, AUX, COM1.., LPT1.. with any extension)
         reserved = {"con", "prn", "aux", "nul"} | {f"com{i}" for i in range(10)} | {f"lpt{i}" for i in range(10)}

@@ -188,3 +188,15 @@ prints `SceneInfo::features` as before (more lines now).
 
 Engine-internal: `renderer::PermutationKey` (tier + feature-group bits; `name()` = the `compile_shaders.py` key) replaces
 the `std::format` key sites of `Passes.cpp`; `rhi::ShaderPack` reads the v1 format with bounds checks (spec 5.4).
+
+## F5 (plan F5 Task 5): shadow tile cache, point-shadow budget, bench stats
+
+| Change | Why |
+|---|---|
+| `Scene.h`: `FrameStats::cpuRecordMs`, `gpuWaitMs`, `drawCalls`, `shadowTiles`, `shadowTilesDrawn`, `shadowDraws` | the K-E bench breakdown (headless `--bench` prints them as the `frame_stats` line): CPU time of `renderFrame` up to the submit, submit -> fence (offscreen) / present returned (window), every draw of the frame (counted on the frame's command list: shadow tiles, tile clears, background, lit pass, debug UI), the plan's shadow tiles, the tiles re-rendered (the rest came from the cache) and the caster draws over them |
+| `r.Shadow.MaxPointLights` implemented; registered default 16 -> 10 (rows 0 / 0 / 4 / 10 / 10) | only the N point lights with the largest `intensity / max(distance to the camera, 0.1)^2` (ties by index, enabled lights only) cast; the others light without a shadow; logged once per renderer when it keeps fewer. 10 x 6 point tiles + 4 cascades = the 64-tile atlas limit, so no row truncates; level 3 stays >= every f02 / f03 / f04 case's point-light count (1) and the Sponza bench's 8 |
+| `r.Shadow.Cache` implemented (rows 1, 2, 4 = 1; default 0) | a shadow tile is re-rendered only when its key (light view-projection, tile rect, casters with their world matrix and pose version) changes; a changed tile is cleared inside its rect (`shaders/shadow/tile_clear.hlsl`); the first frame and an atlas resize render every tile. A cached frame is byte-identical to an uncached one (`unit.renderer.shadow.*`) |
+| Resolver row "shadows: point" | Off "r.Shadow.MaxPointLights = 0" when the budget is 0 |
+
+Hosts: headless `--no-validation` (only with `--bench`, otherwise exit 2; prints `bench: validation off (diagnostic)`;
+`run_golden.py` never passes it) and the `frame_stats` bench line.

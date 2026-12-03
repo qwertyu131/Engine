@@ -10,7 +10,9 @@
 //   spot         one perspective tile: the light's cone (2 x outer angle + 2 texels), near = far / 1000, far = range
 //                or the farthest scene corner;
 //   point        six 90-degree perspective tiles (+X, -X, +Y, -Y, +Z, -Z, widened by 2 texels so PCF stays inside the
-//                face), gated by r.Shadow.PointLights.
+//                face), gated by r.Shadow.PointLights. Plan F5 Task 5 (r.Shadow.MaxPointLights = N): only the N enabled
+//                point lights with the largest intensity / max(distance to the camera, 0.1)^2 get tiles (ties: the
+//                lower light index); the others light without a shadow. The tiles stay in light order.
 // Tiles are square, r.Shadow.MapResolution texels, packed in a grid of ceil(sqrt(n)) columns; the atlas is at most
 // min(8192, maxTexture2D) wide, smaller tiles when needed. At most kMaxShadowTiles (64) tiles: lights beyond that cast
 // no shadow (warned once per renderer).
@@ -48,6 +50,11 @@ struct ShadowPlan {
     uint32_t tileSize = 0;
     uint32_t atlasSize = 0;            // square atlas edge; 0 = no tile
     bool truncated = false;            // some light got no tile (kMaxShadowTiles)
+    // Plan F5 Task 5 (r.Shadow.MaxPointLights): enabled point lights that would cast with r.Shadow.PointLights, and
+    // those kept by the budget (the renderer logs "r.Shadow.MaxPointLights <n>: <kept> of <candidates> ..." once when
+    // it keeps fewer).
+    uint32_t pointShadowCandidates = 0;
+    uint32_t pointShadowLights = 0;
 };
 
 // Scene bounds: world AABB of every drawn primitive (valid = false: nothing to shadow).

@@ -258,6 +258,14 @@ class PngChannelsTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--png-channels") + 1], "3")
         self.assertNotIn("--png-channels", rg.headless_command(Path("headless"), render_case(), Path("o.png")))
 
+    def test_never_passes_no_validation(self):
+        # plan F5 Task 5: headless --no-validation is a bench-only diagnostic; a golden run always validates
+        case = render_case(bench=5, cvars=["r.Shadow.Cache=1"], gltfCamera=0, time=0.5, sg=["2"],
+                           noValidation=True, validation=False)
+        cmd = rg.headless_command(Path("headless"), case, Path("o.png"))
+        self.assertNotIn("--no-validation", cmd)
+        self.assertNotIn("--no-validation", (REPO / "scripts" / "run_golden.py").read_text(encoding="utf-8"))
+
     def test_png_channels_must_be_3_or_4(self):
         with self.assertRaisesRegex(rg.DriverError, "pngChannels"):
             rg.load_manifest(write_cases(self.tmp, [render_case(pngChannels=2)]))

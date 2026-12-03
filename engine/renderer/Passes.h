@@ -83,8 +83,11 @@ public:
     Result<void> record(rhi::ICommandList& cmd, rhi::TextureHandle color, const FrameParams& frame);
     // The scene's punctual lights (Lights.h): the asset's, then added ones; the facade toggles / appends them.
     std::vector<SceneLight>& lights() { return lights_; }
-    // Shadow tiles drawn by the last record() (0 without shadows).
+    // Shadow tiles of the last record()'s plan (0 without shadows); plan F5 Task 5: the tiles it re-rendered (the rest
+    // came from the r.Shadow.Cache cache) and the caster draws over those tiles (FrameStats).
     uint32_t lastShadowTiles() const { return lastShadowTiles_; }
+    uint32_t lastShadowTilesDrawn() const { return lastShadowTilesDrawn_; }
+    uint32_t lastShadowDraws() const { return lastShadowDraws_; }
 
     // --- animation (plan F4 Task 3) ---
     // The played animations (indices into ModelData::animations, applied in this order; the caller checks them).
@@ -119,8 +122,10 @@ public:
     void adoptState(const ModelRenderer& old);
     // Plan F5 Task 4: the distinct pbr permutation keys of the scene's draws, sorted (SceneInfo::permutations).
     std::vector<std::string> permutationNames() const;
-    // pbr + shadow pipelines created so far (FrameStats::pipelineCount).
-    uint32_t pipelineCount() const { return static_cast<uint32_t>(pipelines_.size() + shadowPipelines_.size()); }
+    // pbr + shadow pipelines created so far, plus the shadow tile clear once made (FrameStats::pipelineCount).
+    uint32_t pipelineCount() const {
+        return static_cast<uint32_t>(pipelines_.size() + shadowPipelines_.size() + (tileClear_.handle ? 1 : 0));
+    }
     // Every animation channel's target (scene::channelTargets), resolved once at creation.
     const scene::ChannelTargets& channelTargets() const { return targets_; }
 
@@ -165,8 +170,10 @@ private:
     Result<const Permutation*> shadowPermutation(const PermutationKey& key);
     Result<const Pipeline*> shadowPipeline(const DrawItem& item);
     // Depth-only pass of `plan` into the atlas (outside the lit render pass); the atlas ends in ShaderRead.
-    Result<void> recordShadows(rhi::ICommandList& cmd, const ShadowPlan& plan, const DrawLists& lists,
+    // Plan F5 Task 5: `cache` = r.Shadow.Cache (only tiles whose TileKey changed are cleared and redrawn).
+    Result<void> recordShadows(rhi::ICommandList& cmd, const ShadowPlan& plan, const DrawLists& lists, bool cache,
                                std::vector<rhi::BindGroupHandle>& transient);
+    Result<const Pipeline*> tileClearPipeline(); // plan F5 Task 5: shaders/shadow/tile_clear.hlsl
     template <class H>
     H keep(H h) {
         owned_.push_back(h);
@@ -202,6 +209,7 @@ private:
         bool cpuDynamic = false;
         bool animatedBounds = false; // skinned / morphed: `bounds` give the current box (Deform.h)
         PrimitiveBounds bounds;
+        uint64_t poseVersion = 0; // plan F5 Task 5: poseVersion_ of the last update() that rewrote a dynamic buffer
     };
     bool forceCpu_ = false;
     std::vector<uint32_t> active_;     // played animations
@@ -233,7 +241,30 @@ private:
     rhi::ResourceState atlasState_ = rhi::ResourceState::Undefined;
     rhi::TextureHandle noShadowTexture_; // 1 x 1 white, bound when no tile is drawn
     rhi::SamplerHandle shadowSampler_;   // nearest, clamp
+    // Plan F5 Task 5 (r.Shadow.Cache): the key of every tile drawn into the atlas by the last shadow pass (index =
+    // tile index). Two keys are equal when the tile would render the same depth: its light view-projection, its rect
+    // and its casters (draw, primitive, world matrix, pose version of the draw's dynamic buffers and of its animated
+    // material), compared exactly.
+    struct TileKey {
+        struct CasterKey {
+            uint32_t draw = 0, primitive = 0;
+            std::array<float, 16> world{};
+            uint64_t version = 0, materialVersion = 0;
+            bool operator==(const CasterKey&) const = default;
+        };
+        std::array<float, 16> viewProj{};
+        std::array<float, 4> rect{};
+        std::vector<CasterKey> casters;
+        bool operator==(const TileKey&) const = default;
+    };
+    std::vector<TileKey> tileKeys_;
+    uint64_t poseVersion_ = 0;                  // incremented by every update() that re-poses
+    std::map<int, uint64_t> materialVersions_;  // material index -> poseVersion_ of its last animated rewrite
+    Pipeline tileClear_;                        // created on the first partial shadow pass
+    bool pointBudgetLogged_ = false;            // the r.Shadow.MaxPointLights line, once per renderer
     uint32_t lastShadowTiles_ = 0;
+    uint32_t lastShadowTilesDrawn_ = 0;
+    uint32_t lastShadowDraws_ = 0;
     bool truncatedWarned_ = false;
     bool maxLightsWarned_ = false;
     rhi::TextureHandle depth_;

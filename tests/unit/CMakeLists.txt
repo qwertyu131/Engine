@@ -397,6 +397,28 @@ if(TARGET shaders)
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
 
+    # Plan F5 Task 5: the shadow tile cache (r.Shadow.Cache: cached frames byte-equal to uncached ones) and the point
+    # shadow budget (r.Shadow.MaxPointLights: the planner, engine-internal) on Sponza and the K-E reference scene.
+    # Its own process (cvars at Console). ctest unit.renderer.shadow.<backend>.
+    add_executable(renderer_shadow_tests renderer/test_shadow_cache.cpp renderer/FacadeTestUtil.h
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_shadow_tests PRIVATE engine::facade engine::renderer
+        nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_shadow_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_shadow_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_shadow_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b IN LISTS ENG_BUILT_RHI_BACKENDS)
+        add_test(NAME unit.renderer.shadow.${b} COMMAND renderer_shadow_tests --backend=${b} --no-version=true)
+        set_tests_properties(unit.renderer.shadow.${b} PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+
     # Plan F5 Task 4: permutation keys and the packs in use (Vulkan + D3D11 FL10_0 / FL11 in one process: the F5 gate
     # test "a cvar change selects the right permutation", and a render from a packs-only shader dir).
     add_executable(renderer_permutation_tests renderer/test_permutation.cpp common/CrashReport.h common/CrashReport.cpp)

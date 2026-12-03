@@ -1,0 +1,13 @@
+{
+  "comment": "Shadow tile clear (plan F5 Task 5, shaders/shadow/tile_clear.hlsl): r.Shadow.Cache clears a changed tile inside its rect before redrawing it. No permutation axes: key 'default'. dxbc tier0Variant: also SM 4.0 under 'default-t0' for D3D11 FL10_x (T0).",
+  "source": "shaders/shadow/tile_clear.hlsl",
+  "entries": [
+    { "entry": "VSMain", "stage": "vs" },
+    { "entry": "PSMain", "stage": "fs" }
+  ],
+  "axes": {},
+  "targets": {
+    "spirv": { "backend": "Vulkan" },
+    "dxbc":  { "backend": "D3D11", "tier0Variant": true }
+  }
+}

@@ -13,6 +13,7 @@
     "shaders/ibl/brdf_lut.permutations.json",
     "shaders/ibl/background.permutations.json",
     "shaders/test/depth_sample.permutations.json",
-    "shaders/shadow/permutations.json"
+    "shaders/shadow/permutations.json",
+    "shaders/shadow/tile_clear.permutations.json"
   ]
 }

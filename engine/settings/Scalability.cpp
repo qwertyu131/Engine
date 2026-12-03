@@ -165,17 +165,21 @@ void registerSettingsCVars(CVarRegistry& r) {
                           CVarFlags::None, 0, 4);
         }
     }
-    // ShadowQuality (implemented in F3, except MaxPointLights / Cache: plan F5 Task 5).
+    // ShadowQuality (implemented in F3; MaxPointLights / Cache in plan F5 Task 5).
     boolean(r, "r.Shadow.Enable", true, "Normal-mode shadows of punctual lights");
     integer(r, "r.Shadow.CascadeCount", 3, "Directional light shadow cascades", 1, 4);
     integer(r, "r.Shadow.MapResolution", 2048, "Shadow map tile edge in texels", 16, 16384);
     text(r, "r.Shadow.Filter", "PCF", "Shadow filter: Hard | PCF (3 x 3) | PCSS (not implemented: PCF with a warning)");
     boolean(r, "r.Shadow.PointLights", true, "Point lights cast cube shadows");
     real(r, "r.Shadow.Distance", 100.0f, "Directional shadow distance from the camera (world units)", 0.01f);
-    integer(r, "r.Shadow.MaxPointLights", 16,
-            "Point lights that cast shadows (the brightest at the camera), 0..64; implemented in plan F5 Task 5", 0, 64);
+    // Default 10: 10 x 6 point tiles + 4 cascades = kMaxShadowTiles (64), so no row truncates the plan.
+    integer(r, "r.Shadow.MaxPointLights", 10,
+            "Point lights that cast shadows: the N with the largest intensity / max(distance to the camera, 0.1)^2, "
+            "ties by index; the others light without a shadow; 0..64 (plan F5 Task 5)",
+            0, 64);
     boolean(r, "r.Shadow.Cache", false,
-            "Shadow tile cache: re-render a tile only when its key changes; implemented in plan F5 Task 5");
+            "Shadow tile cache: re-render a tile only when its key (light view-projection, tile rect, casters with "
+            "their world matrix and pose version) changes; pixel-neutral (plan F5 Task 5)");
     // LightingQuality (K-F).
     integer(r, "r.Lighting.MaxLights", 64,
             "Punctual lights per object (forward light loop; T0 caps at 8, T1 / T2 at 64)", 0, 1024);

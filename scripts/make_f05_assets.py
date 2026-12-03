@@ -44,12 +44,25 @@ Layout:
                  user.ini        [SystemSettings] r.Shadow.MapResolution=1024 (headless.cli.dump_cvars: --ini)
                  shadow_low.ini  [SystemSettings] sg.ShadowQuality=0 (plan F5 Task 6: sameAs the --sg ShadowQuality=0
                                  render)
+    reference_scene.gltf  the K-E reference scene (spec 14 K-E, plan F5 Task 5): Sponza (scale 0.008, its own root
+                 node) + 10 Fox copies at scale 0.01 on the atrium floor (y = -0.02, the floor's top under the atrium
+                 centre) in a 5 x 2 grid (x = -4 .. 4 step 2, z = -1 / +1), each playing its own Survey copy (the
+                 default set: 10 animations, no two target the same node) + 64 KHR_lights_punctual point lights in an
+                 8 x 8 grid at 1.5 m (x = -10.5 .. 10.5 step 3, z = -2.8 .. 2.8 step 0.8; colours cycling over 4
+                 values; intensity 4 cd, range 6) + 1 directional light (the f03.t08 sun: direction 0.2, -1, 0.25,
+                 intensity 3) + glTF camera 0: perspective yfov 1.0, znear 0.1, zfar 100, at (-11, 1.7, 0) looking
+                 along +X down the atrium at eye height. Buffers and images by relative URI into
+                 ../glTF-Sample-Assets/Models/{Sponza,Fox}/glTF/ (read here: the two documents are merged and every
+                 index is remapped).
 Stdlib only.
 """
 from __future__ import annotations
 
 import argparse
+import copy
 import importlib.util
+import json
+import math
 import sys
 from pathlib import Path
 
@@ -161,11 +174,148 @@ def pack_fixtures() -> dict[str, bytes]:
     }
 
 
+SAMPLE_MODELS = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models"
+FLOOR_Y = -0.02  # Sponza's atrium floor top under (0, 0) / (5, 1) / (-6, -1.5) (triangle hits, worklist f05.t05)
+LIGHT_COLORS = [[1.0, 0.8, 0.6], [0.6, 0.8, 1.0], [1.0, 0.6, 0.6], [0.7, 1.0, 0.7]]
+
+
+def _quat_from_to(a: tuple, b: tuple) -> list[float]:
+    """Shortest-arc unit quaternion (x, y, z, w) rotating unit vector a onto unit vector b (not opposite)."""
+    c = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+    w = 1.0 + sum(x * y for x, y in zip(a, b))
+    n = math.sqrt(sum(x * x for x in c) + w * w)
+    return [c[0] / n, c[1] / n, c[2] / n, w / n]
+
+
+def reference_scene() -> bytes:
+    """The K-E reference scene (module docstring). Sponza's document is the base; Fox's arrays are appended with every
+    index shifted by Sponza's counts, then each copy's 26 nodes, skin and Survey animation are added."""
+    sponza = json.loads((SAMPLE_MODELS / "Sponza" / "glTF" / "Sponza.gltf").read_text(encoding="utf-8"))
+    fox = json.loads((SAMPLE_MODELS / "Fox" / "glTF" / "Fox.gltf").read_text(encoding="utf-8"))
+    doc: dict = {"asset": {"version": "2.0", "generator": "scripts/make_f05_assets.py",
+                           "copyright": "Sponza: " + sponza["asset"].get("copyright", "Crytek / McGuire / glTF-Sample-Assets")
+                           + "; Fox: " + fox["asset"].get("copyright", "glTF-Sample-Assets")},
+                 "extensionsUsed": ["KHR_lights_punctual"], "scene": 0, "scenes": [{"nodes": []}]}
+    keys = ("accessors", "bufferViews", "buffers", "images", "materials", "meshes", "samplers", "textures")
+    for k in keys:
+        doc[k] = copy.deepcopy(sponza.get(k, []))
+    sponza_dir, fox_dir = "../glTF-Sample-Assets/Models/Sponza/glTF/", "../glTF-Sample-Assets/Models/Fox/glTF/"
+    for b in doc["buffers"]:
+        b["uri"] = sponza_dir + b["uri"]
+    for i in doc["images"]:
+        i["uri"] = sponza_dir + i["uri"]
+    off = {k: len(doc[k]) for k in keys}
+    f = copy.deepcopy(fox)
+    for a in f["accessors"]:
+        a["bufferView"] += off["bufferViews"]
+    for v in f["bufferViews"]:
+        v["buffer"] += off["buffers"]
+    for b in f["buffers"]:
+        b["uri"] = fox_dir + b["uri"]
+    for i in f["images"]:
+        i["uri"] = fox_dir + i["uri"]
+    for t in f["textures"]:
+        t["source"] += off["images"]
+        if "sampler" in t:
+            t["sampler"] += off["samplers"]
+
+    def shift_texture_infos(o):
+        if isinstance(o, dict):
+            for key, val in o.items():
+                if key.endswith("Texture") and isinstance(val, dict) and "index" in val:
+                    val["index"] += off["textures"]
+                shift_texture_infos(val)
+        elif isinstance(o, list):
+            for val in o:
+                shift_texture_infos(val)
+
+    for m in f["materials"]:
+        shift_texture_infos(m)
+    for m in f["meshes"]:
+        for p in m["primitives"]:
+            p["attributes"] = {k: v + off["accessors"] for k, v in p["attributes"].items()}
+            if "indices" in p:
+                p["indices"] += off["accessors"]
+            if "material" in p:
+                p["material"] += off["materials"]
+            for t in p.get("targets", []):
+                for k in t:
+                    t[k] += off["accessors"]
+    for k in keys:
+        doc[k] += f.get(k, [])
+    # Nodes: Sponza's (scene root 0), then 10 Fox copies, then the lights, then the camera.
+    doc["nodes"] = copy.deepcopy(sponza["nodes"])
+    for n in doc["nodes"]:
+        if "children" in n or "skin" in n or "camera" in n:
+            raise ValueError("Sponza layout changed: a node with children / skin / camera")
+    doc["scenes"][0]["nodes"] += sponza["scenes"][0]["nodes"]
+    doc["skins"], doc["animations"] = [], []
+    per = len(fox["nodes"])
+    roots = fox["scenes"][0]["nodes"]  # the joint hierarchy root and the skinned mesh node, both untransformed
+    assert all(not any(k in fox["nodes"][r] for k in ("matrix", "translation", "rotation", "scale")) for r in roots)
+    survey = fox["animations"][0]
+    assert survey["name"] == "Survey"
+    for k in range(10):
+        base = len(doc["nodes"])
+        x, z = (k % 5 - 2) * 2.0, (k // 5 - 0.5) * 2.0
+        for i, n in enumerate(fox["nodes"]):
+            c = copy.deepcopy(n)
+            if i in roots:  # a skinned mesh ignores its node's transform: the joint root carries the place and scale
+                c["translation"] = [x, FLOOR_Y, z]
+                c["scale"] = [0.01, 0.01, 0.01]
+                doc["scenes"][0]["nodes"].append(base + i)
+            if "name" in c:
+                c["name"] = f"{c['name']}_c{k}"
+            if "children" in c:
+                c["children"] = [base + ch for ch in c["children"]]
+            if "mesh" in c:
+                c["mesh"] += off["meshes"]
+            if "skin" in c:
+                c["skin"] = k
+            doc["nodes"].append(c)
+        skin = copy.deepcopy(fox["skins"][0])
+        skin["joints"] = [base + j for j in skin["joints"]]
+        skin["inverseBindMatrices"] += off["accessors"]
+        if "skeleton" in skin:
+            skin["skeleton"] += base
+        doc["skins"].append(skin)
+        doc["animations"].append({
+            "name": f"Survey_c{k}",
+            "samplers": [dict(s, input=s["input"] + off["accessors"], output=s["output"] + off["accessors"])
+                         for s in survey["samplers"]],
+            "channels": [{"sampler": c["sampler"], "target": dict(c["target"], node=base + c["target"]["node"])}
+                         for c in survey["channels"]]})
+    lights = []
+    for i in range(8):
+        for j in range(8):
+            li = len(lights)
+            lights.append({"name": f"point_{i}_{j}", "type": "point", "color": LIGHT_COLORS[li % 4],
+                           "intensity": 4.0, "range": 6.0})
+            doc["nodes"].append({"name": f"point_{i}_{j}", "translation": [-10.5 + 3.0 * i, 1.5, -2.8 + 0.8 * j],
+                                 "extensions": {"KHR_lights_punctual": {"light": li}}})
+            doc["scenes"][0]["nodes"].append(len(doc["nodes"]) - 1)
+    sun_dir = (0.2, -1.0, 0.25)
+    norm = math.sqrt(sum(v * v for v in sun_dir))
+    lights.append({"name": "sun", "type": "directional", "color": [1.0, 1.0, 1.0], "intensity": 3.0})
+    doc["nodes"].append({"name": "sun", "rotation": _quat_from_to((0.0, 0.0, -1.0), tuple(v / norm for v in sun_dir)),
+                         "extensions": {"KHR_lights_punctual": {"light": len(lights) - 1}}})
+    doc["scenes"][0]["nodes"].append(len(doc["nodes"]) - 1)
+    doc["extensions"] = {"KHR_lights_punctual": {"lights": lights}}
+    yaw = math.radians(-90.0)  # -Z (the view direction) rotated about +Y by -90 deg = +X
+    doc["cameras"] = [{"name": "atrium", "type": "perspective",
+                       "perspective": {"yfov": 1.0, "znear": 0.1, "zfar": 100.0}}]
+    doc["nodes"].append({"name": "camera", "camera": 0, "translation": [-11.0, 1.7, 0.0],
+                         "rotation": [0.0, math.sin(yaw / 2), 0.0, math.cos(yaw / 2)]})
+    doc["scenes"][0]["nodes"].append(len(doc["nodes"]) - 1)
+    return (json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
+
+
 def fixtures() -> dict[Path, bytes]:
     out = {OUT / "bad" / n: b for n, b in bad_fixtures().items()}
     out.update({OUT / "ini" / n: b for n, b in ini_fixtures().items()})
     out.update({OUT / "bad" / n: b for n, b in pack_fixtures().items()})
     out[OUT / "pack" / "tiny.shaderpack"] = tiny_pack()
+    out[OUT / "reference_scene.gltf"] = reference_scene()  # plan F5 Task 5
     return out
 
 

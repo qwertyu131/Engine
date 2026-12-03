@@ -262,3 +262,17 @@ if(ENG_BUILT_RHI_BACKENDS)
         set_tests_properties(headless.cli.${t} PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
     endforeach()
 endif()
+
+# Plan F5 Task 5: --no-validation is a bench-only diagnostic (exit 2 without --bench, before any device exists); the K-E
+# reference scene (Sponza + 10 Fox + 64 point lights + a sun) benches through its glTF camera 0 with a finite
+# frame_ms_avg and the frame_stats line.
+headless_cli_test(no_validation_needs_bench 2 EXPECT_IN_OUTPUT "--no-validation needs --bench"
+                  ARGS --backend cpu ${tp} --out @WORK@/tp.png --no-validation)
+if(ENG_BUILT_RHI_BACKENDS)
+    headless_cli_test(bench_reference 0 EXPECT_REGEX "frame_ms_avg=[0-9]+\\.[0-9]+ "
+                      EXPECT_IN_OUTPUT "frame_stats draws="
+                      EXPECT_FILE @WORK@/ref.png
+                      ARGS --backend ${eng_cvars_backend} --scene ${PROJECT_SOURCE_DIR}/tests/assets/f05/reference_scene.gltf
+                           --width 160 --height 90 --bench 5 --gltf-camera 0 --out @WORK@/ref.png)
+    set_tests_properties(headless.cli.bench_reference PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
+endif()

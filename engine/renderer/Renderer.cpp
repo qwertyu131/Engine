@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <format>
 #include <map>
@@ -46,6 +47,44 @@ using rhi::createDevice;
 using rhi::isSrgbFormat;
 
 namespace {
+
+// Plan F5 Task 5 (FrameStats::drawCalls): forwards every call to the frame's command list and counts the draws, so
+// every pass of the frame (shadow tiles, tile clears, background, lit pass, built-in scenes, the debug UI) is counted.
+class CountingCommandList final : public ICommandList {
+public:
+    explicit CountingCommandList(ICommandList& inner) : in_(inner) {}
+    uint32_t draws() const { return draws_; }
+    void barrier(std::span<const TextureBarrier> b) override { in_.barrier(b); }
+    void beginRenderPass(const RenderPassDesc& d) override { in_.beginRenderPass(d); }
+    void endRenderPass() override { in_.endRenderPass(); }
+    void setPipeline(rhi::PipelineHandle p) override { in_.setPipeline(p); }
+    void setBindGroup(uint32_t space, rhi::BindGroupHandle g) override { in_.setBindGroup(space, g); }
+    void setVertexBuffer(uint32_t slot, rhi::BufferHandle b, uint64_t offset) override {
+        in_.setVertexBuffer(slot, b, offset);
+    }
+    void setIndexBuffer(rhi::BufferHandle b, rhi::IndexType t, uint64_t offset) override {
+        in_.setIndexBuffer(b, t, offset);
+    }
+    void setViewport(const rhi::Viewport& v) override { in_.setViewport(v); }
+    void setScissor(const rhi::Rect& r) override { in_.setScissor(r); }
+    void draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) override {
+        ++draws_;
+        in_.draw(vertexCount, instanceCount, firstVertex, firstInstance);
+    }
+    void drawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t baseVertex,
+                     uint32_t firstInstance) override {
+        ++draws_;
+        in_.drawIndexed(indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
+    }
+
+private:
+    ICommandList& in_;
+    uint32_t draws_ = 0;
+};
+
+double msSince(std::chrono::steady_clock::time_point t0) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
 
 float srgbToLinear(float c) {
     return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
@@ -375,6 +414,9 @@ struct Renderer::Impl {
         clearValue(f, fp.clear);
         Result<void> r = s.model->record(cmd, color, fp);
         stats.pipelineCount = s.model->pipelineCount(); // plan F5 Task 3
+        stats.shadowTiles = s.model->lastShadowTiles(); // plan F5 Task 5
+        stats.shadowTilesDrawn = s.model->lastShadowTilesDrawn();
+        stats.shadowDraws = s.model->lastShadowDraws();
         return r;
     }
 };
@@ -836,6 +878,7 @@ Result<void> Renderer::renderFrame() {
         return std::unexpected(Error{2, "renderFrame after finish()"});
     }
     m.stats = {};
+    const auto frameStart = std::chrono::steady_clock::now(); // plan F5 Task 5: FrameStats::cpuRecordMs
     // Plan F5 Task 3: scenes marked by a RequiresPipelineRebuild cvar are rebuilt before the frame.
     auto rebuilt = m.rebuildDirty();
     if (!rebuilt) {
@@ -856,14 +899,18 @@ Result<void> Renderer::renderFrame() {
         if (auto r = m.ensureTarget(f); !r) {
             return r;
         }
-        ICommandList& cmd = m.dev->beginFrame();
+        CountingCommandList cmd(m.dev->beginFrame());
         const TextureBarrier toRt{m.target, m.targetState, ResourceState::RenderTarget};
         cmd.barrier({&toRt, 1});
         Result<void> rec = m.recordScene(cmd, m.target, f);
         const TextureBarrier toCopy{m.target, ResourceState::RenderTarget, ResourceState::CopySrc};
         cmd.barrier({&toCopy, 1});
         m.targetState = ResourceState::CopySrc;
+        m.stats.drawCalls = cmd.draws();
+        m.stats.cpuRecordMs = msSince(frameStart);
+        const auto submitStart = std::chrono::steady_clock::now();
         Result<void> sub = m.dev->submitAndWait();
+        m.stats.gpuWaitMs = msSince(submitStart);
         if (!rec) {
             return rec;
         }
@@ -874,7 +921,7 @@ Result<void> Renderer::renderFrame() {
         return {};
     }
     // Window.
-    ICommandList& cmd = m.dev->beginFrame();
+    CountingCommandList cmd(m.dev->beginFrame());
     auto bb = m.dev->acquireNextImage(m.swapchain);
     if (!bb) {
         (void)m.dev->present(m.swapchain);
@@ -903,6 +950,9 @@ Result<void> Renderer::renderFrame() {
     }
 #endif
     Result<void> pres;
+    m.stats.drawCalls = cmd.draws();
+    m.stats.cpuRecordMs = msSince(frameStart);
+    const auto submitStart = std::chrono::steady_clock::now(); // FrameStats::gpuWaitMs: until present returned
     if (rec && m.captureNext) {
         m.captureNext = false;
         const TextureBarrier toCopy{*bb, ResourceState::RenderTarget, ResourceState::CopySrc};
@@ -929,6 +979,7 @@ Result<void> Renderer::renderFrame() {
         cmd.barrier({&toPresent, 1});
         pres = m.dev->present(m.swapchain);
     }
+    m.stats.gpuWaitMs = msSince(submitStart);
     if (!rec) {
         return rec;
     }

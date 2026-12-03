@@ -86,6 +86,8 @@ LightingSettings effectiveLighting() {
     }
     l.pointShadows = c.shadowPointLights->getBool();
     l.shadowDistance = std::max(0.01f, c.shadowDistance->getFloat());
+    l.maxPointShadows = static_cast<uint32_t>(std::clamp(c.shadowMaxPointLights->getInt(), 0, 64));
+    l.shadowCache = c.shadowCache->getBool();
     return l;
 }
 
@@ -151,6 +153,8 @@ const RenderCVars& renderCVars() {
         c.shadowFilter = need("r.Shadow.Filter");
         c.shadowPointLights = need("r.Shadow.PointLights");
         c.shadowDistance = need("r.Shadow.Distance");
+        c.shadowMaxPointLights = need("r.Shadow.MaxPointLights");
+        c.shadowCache = need("r.Shadow.Cache");
         c.sgShadowQuality = need("sg.ShadowQuality");
         c.sgLightingQuality = need("sg.LightingQuality");
         // T0 deformation limits and the CPU deformer (plan F4 Task 4, spec K-E). A value above the shader constant
