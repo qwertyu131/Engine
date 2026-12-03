@@ -822,6 +822,21 @@ class AnimationCaseKeysTest(unittest.TestCase):
         with self.assertRaisesRegex(rg.DriverError, "'layers' and 'animations' are exclusive"):
             rg.load_manifest(write_cases(self.tmp, [render_case(layers=["anim=0"], animations="all")]))
 
+    def test_variant(self):
+        # plan F6 Task 1: "variant" = headless --variant <name|index> (the option itself arrives in F6 Task 8)
+        cmd = self.argv(variant="Carmine Candy")
+        self.assertEqual(cmd[cmd.index("--variant") + 1], "Carmine Candy")
+        cmd = self.argv(variant="0")
+        self.assertEqual(cmd[cmd.index("--variant") + 1], "0")
+        self.assertNotIn("--variant", self.argv())
+        for bad in (0, 1.5, True, None, ["midnight"], ""):
+            with self.assertRaisesRegex(rg.DriverError, "'variant' must be a non-empty string"):
+                rg.load_manifest(write_cases(self.tmp, [render_case(variant=bad)]))
+        with self.assertRaisesRegex(rg.DriverError, "render-case key"):
+            rg.load_manifest(write_cases(self.tmp, [render_case("a"), render_case("b"),
+                                                    {"name": "c", "test": "a", "compareWith": "b", "thresholdFlip": 0.1,
+                                                     "thresholdReason": "x", "variant": "v"}]))
+
     def test_set_is_not_a_headless_argument(self):
         cmd = self.argv(set="anim")
         self.assertNotIn("anim", cmd)

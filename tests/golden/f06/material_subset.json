@@ -1,0 +1,1394 @@
+{
+  "generator": "scripts/gen_material_subset.py",
+  "comment": "Plan F6 Task 1 material subset (spec 7.2 / 7.3). Generated: do not edit, run the script.",
+  "sampleAssetsCommit": "e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea",
+  "taskOfExtension": {
+    "KHR_texture_transform": 2,
+    "KHR_materials_unlit": 3,
+    "KHR_materials_emissive_strength": 3,
+    "KHR_materials_ior": 3,
+    "KHR_node_visibility": 3,
+    "EXT_mesh_gpu_instancing": 3,
+    "KHR_materials_clearcoat": 5,
+    "KHR_materials_specular": 5,
+    "KHR_materials_sheen": 5,
+    "KHR_materials_iridescence": 6,
+    "KHR_materials_anisotropy": 6,
+    "KHR_materials_retroreflection": 6,
+    "KHR_materials_transmission": 7,
+    "KHR_materials_volume": 7,
+    "KHR_materials_dispersion": 7,
+    "KHR_materials_diffuse_transmission": 8
+  },
+  "supportedExtensions": [
+    "EXT_meshopt_compression",
+    "EXT_texture_webp",
+    "KHR_animation_pointer",
+    "KHR_draco_mesh_compression",
+    "KHR_lights_punctual",
+    "KHR_mesh_quantization",
+    "KHR_meshopt_compression",
+    "KHR_texture_basisu",
+    "KHR_xmp_json_ld"
+  ],
+  "ignoredExtensions": {
+    "KHR_materials_scatter": "not in the registry (docs/gltf-extensions.md); ignored on both sides (plan F6 Global Constraints)",
+    "KHR_xmp": "archived metadata extension (docs/gltf-extensions.md), no render effect"
+  },
+  "maxBytes": 67108864,
+  "models": [
+    {
+      "name": "ABeautifulGame",
+      "case": "ABeautifulGame",
+      "file": "tests/assets/glTF-Sample-Assets/Models/ABeautifulGame/glTF/ABeautifulGame.gltf",
+      "extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "AnisotropyBarnLamp",
+      "case": "AnisotropyBarnLamp",
+      "file": "tests/assets/glTF-Sample-Assets/Models/AnisotropyBarnLamp/glTF/AnisotropyBarnLamp.gltf",
+      "extensions": [
+        "KHR_materials_anisotropy",
+        "KHR_materials_clearcoat",
+        "KHR_materials_emissive_strength",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_anisotropy",
+        "KHR_materials_clearcoat",
+        "KHR_materials_emissive_strength",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 9,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "AnisotropyDiscTest",
+      "case": "AnisotropyDiscTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/AnisotropyDiscTest/glTF/AnisotropyDiscTest.gltf",
+      "extensions": [
+        "KHR_materials_anisotropy"
+      ],
+      "f6Extensions": [
+        "KHR_materials_anisotropy"
+      ],
+      "ignoredExtensions": [],
+      "task": 6,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "AnisotropyRotationTest",
+      "case": "AnisotropyRotationTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/AnisotropyRotationTest/glTF/AnisotropyRotationTest.gltf",
+      "extensions": [
+        "KHR_materials_anisotropy"
+      ],
+      "f6Extensions": [
+        "KHR_materials_anisotropy"
+      ],
+      "ignoredExtensions": [],
+      "task": 6,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "AnisotropyStrengthTest",
+      "case": "AnisotropyStrengthTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/AnisotropyStrengthTest/glTF/AnisotropyStrengthTest.gltf",
+      "extensions": [
+        "KHR_materials_anisotropy"
+      ],
+      "f6Extensions": [
+        "KHR_materials_anisotropy"
+      ],
+      "ignoredExtensions": [],
+      "task": 6,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "AttenuationTest",
+      "case": "AttenuationTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/AttenuationTest/glTF/AttenuationTest.gltf",
+      "extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "CarConcept",
+      "case": "CarConcept",
+      "file": "tests/assets/glTF-Sample-Assets/Models/CarConcept/glTF/CarConcept.gltf",
+      "extensions": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_emissive_strength",
+        "KHR_materials_iridescence",
+        "KHR_materials_transmission",
+        "KHR_materials_variants",
+        "KHR_texture_transform"
+      ],
+      "f6Extensions": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_emissive_strength",
+        "KHR_materials_iridescence",
+        "KHR_materials_transmission",
+        "KHR_materials_variants",
+        "KHR_texture_transform"
+      ],
+      "ignoredExtensions": [],
+      "task": 9,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": [
+        "Carmine Candy",
+        "Pearly Swirly",
+        "Torched Graphite"
+      ]
+    },
+    {
+      "name": "CarbonFibre",
+      "case": "CarbonFibre",
+      "file": "tests/assets/glTF-Sample-Assets/Models/CarbonFibre/glTF/CarbonFibre.gltf",
+      "extensions": [
+        "KHR_materials_anisotropy"
+      ],
+      "f6Extensions": [
+        "KHR_materials_anisotropy"
+      ],
+      "ignoredExtensions": [],
+      "task": 6,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "ChairDamaskPurplegold",
+      "case": "ChairDamaskPurplegold",
+      "file": "tests/assets/glTF-Sample-Assets/Models/ChairDamaskPurplegold/glTF/ChairDamaskPurplegold.gltf",
+      "extensions": [
+        "KHR_materials_sheen",
+        "KHR_materials_specular",
+        "KHR_texture_transform"
+      ],
+      "f6Extensions": [
+        "KHR_materials_sheen",
+        "KHR_materials_specular",
+        "KHR_texture_transform"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "ClearCoatCarPaint",
+      "case": "ClearCoatCarPaint",
+      "file": "tests/assets/glTF-Sample-Assets/Models/ClearCoatCarPaint/glTF/ClearCoatCarPaint.gltf",
+      "extensions": [
+        "KHR_materials_clearcoat",
+        "KHR_texture_transform"
+      ],
+      "f6Extensions": [
+        "KHR_materials_clearcoat",
+        "KHR_texture_transform"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "ClearCoatTest",
+      "case": "ClearCoatTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/ClearCoatTest/glTF/ClearCoatTest.gltf",
+      "extensions": [
+        "KHR_materials_clearcoat"
+      ],
+      "f6Extensions": [
+        "KHR_materials_clearcoat"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "ClearcoatWicker",
+      "case": "ClearcoatWicker",
+      "file": "tests/assets/glTF-Sample-Assets/Models/ClearcoatWicker/glTF/ClearcoatWicker.gltf",
+      "extensions": [
+        "KHR_materials_clearcoat"
+      ],
+      "f6Extensions": [
+        "KHR_materials_clearcoat"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "CompareAnisotropy",
+      "case": "CompareAnisotropy",
+      "file": "tests/assets/glTF-Sample-Assets/Models/CompareAnisotropy/glTF/CompareAnisotropy.gltf",
+      "extensions": [
+        "KHR_materials_anisotropy",
+        "KHR_texture_transform"
+      ],
+      "f6Extensions": [
+        "KHR_materials_anisotropy",
+        "KHR_texture_transform"
+      ],
+      "ignoredExtensions": [],
+      "task": 6,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "CompareBaseColor",
+      "case": "CompareBaseColor",
+      "file": "tests/assets/glTF-Sample-Assets/Models/CompareBaseColor/glTF/CompareBaseColor.gltf",
+      "extensions": [
+        "KHR_texture_transform"
+      ],
+      "f6Extensions": [
+        "KHR_texture_transform"
+      ],
+      "ignoredExtensions": [],
+      "task": 2,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "CompareClearcoat",
+      "case": "CompareClearcoat",
+      "file": "tests/assets/glTF-Sample-Assets/Models/CompareClearcoat/glTF/CompareClearcoat.gltf",
+      "extensions": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_ior"
+      ],
+      "f6Extensions": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_ior"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "CompareDispersion",
+      "case": "CompareDispersion",
+      "file": "tests/assets/glTF-Sample-Assets/Models/CompareDispersion/glTF/CompareDispersion.gltf",
+      "extensions": [
+        "KHR_materials_dispersion",
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_dispersion",
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "CompareEmissiveStrength",
+      "case": "CompareEmissiveStrength",
+      "file": "tests/assets/glTF-Sample-Assets/Models/CompareEmissiveStrength/glTF/CompareEmissiveStrength.gltf",
+      "extensions": [
+        "KHR_materials_emissive_strength"
+      ],
+      "f6Extensions": [
+        "KHR_materials_emissive_strength"
+      ],
+      "ignoredExtensions": [],
+      "task": 3,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "CompareIor",
+      "case": "CompareIor",
+      "file": "tests/assets/glTF-Sample-Assets/Models/CompareIor/glTF/CompareIor.gltf",
+      "extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "CompareIridescence",
+      "case": "CompareIridescence",
+      "file": "tests/assets/glTF-Sample-Assets/Models/CompareIridescence/glTF/CompareIridescence.gltf",
+      "extensions": [
+        "KHR_materials_iridescence"
+      ],
+      "f6Extensions": [
+        "KHR_materials_iridescence"
+      ],
+      "ignoredExtensions": [],
+      "task": 6,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "CompareSheen",
+      "case": "CompareSheen",
+      "file": "tests/assets/glTF-Sample-Assets/Models/CompareSheen/glTF/CompareSheen.gltf",
+      "extensions": [
+        "KHR_materials_sheen"
+      ],
+      "f6Extensions": [
+        "KHR_materials_sheen"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "CompareSpecular",
+      "case": "CompareSpecular",
+      "file": "tests/assets/glTF-Sample-Assets/Models/CompareSpecular/glTF/CompareSpecular.gltf",
+      "extensions": [
+        "KHR_materials_specular"
+      ],
+      "f6Extensions": [
+        "KHR_materials_specular"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "CompareTransmission",
+      "case": "CompareTransmission",
+      "file": "tests/assets/glTF-Sample-Assets/Models/CompareTransmission/glTF/CompareTransmission.gltf",
+      "extensions": [
+        "KHR_materials_transmission"
+      ],
+      "f6Extensions": [
+        "KHR_materials_transmission"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "CompareVolume",
+      "case": "CompareVolume",
+      "file": "tests/assets/glTF-Sample-Assets/Models/CompareVolume/glTF/CompareVolume.gltf",
+      "extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "DiffuseTransmissionTeacup",
+      "case": "DiffuseTransmissionTeacup",
+      "file": "tests/assets/glTF-Sample-Assets/Models/DiffuseTransmissionTeacup/glTF/DiffuseTransmissionTeacup.gltf",
+      "extensions": [
+        "KHR_materials_diffuse_transmission"
+      ],
+      "f6Extensions": [
+        "KHR_materials_diffuse_transmission"
+      ],
+      "ignoredExtensions": [],
+      "task": 8,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "DiffuseTransmissionTest",
+      "case": "DiffuseTransmissionTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/DiffuseTransmissionTest/glTF/DiffuseTransmissionTest.gltf",
+      "extensions": [
+        "KHR_lights_punctual",
+        "KHR_materials_diffuse_transmission",
+        "KHR_materials_unlit"
+      ],
+      "f6Extensions": [
+        "KHR_materials_diffuse_transmission",
+        "KHR_materials_unlit"
+      ],
+      "ignoredExtensions": [],
+      "task": 8,
+      "reference": "sample-viewer",
+      "punctual": true,
+      "variants": []
+    },
+    {
+      "name": "DispersionTest",
+      "case": "DispersionTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/DispersionTest/glTF/DispersionTest.gltf",
+      "extensions": [
+        "KHR_materials_dispersion",
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_dispersion",
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "DragonAttenuation",
+      "case": "DragonAttenuation",
+      "file": "tests/assets/glTF-Sample-Assets/Models/DragonAttenuation/glTF/DragonAttenuation.gltf",
+      "extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_variants",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_variants",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": [
+        "Attenuation",
+        "Surface Color"
+      ]
+    },
+    {
+      "name": "DragonDispersion",
+      "case": "DragonDispersion",
+      "file": "tests/assets/glTF-Sample-Assets/Models/DragonDispersion/glTF/DragonDispersion.gltf",
+      "extensions": [
+        "KHR_materials_dispersion",
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_dispersion",
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "EmissiveStrengthTest",
+      "case": "EmissiveStrengthTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/EmissiveStrengthTest/glTF/EmissiveStrengthTest.gltf",
+      "extensions": [
+        "KHR_materials_emissive_strength"
+      ],
+      "f6Extensions": [
+        "KHR_materials_emissive_strength"
+      ],
+      "ignoredExtensions": [],
+      "task": 3,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "FlightHelmet",
+      "case": "FlightHelmet",
+      "file": "tests/assets/glTF-Sample-Assets/Models/FlightHelmet/glTF/FlightHelmet.gltf",
+      "extensions": [
+        "KHR_materials_transmission"
+      ],
+      "f6Extensions": [
+        "KHR_materials_transmission"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "GlamVelvetSofa",
+      "case": "GlamVelvetSofa",
+      "file": "tests/assets/glTF-Sample-Assets/Models/GlamVelvetSofa/glTF/GlamVelvetSofa.gltf",
+      "extensions": [
+        "KHR_lights_punctual",
+        "KHR_materials_sheen",
+        "KHR_materials_specular",
+        "KHR_materials_variants",
+        "KHR_texture_transform"
+      ],
+      "f6Extensions": [
+        "KHR_materials_sheen",
+        "KHR_materials_specular",
+        "KHR_materials_variants",
+        "KHR_texture_transform"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": true,
+      "variants": [
+        "Champagne",
+        "Navy",
+        "Gray",
+        "Black",
+        "Pale Pink"
+      ]
+    },
+    {
+      "name": "GlassBrokenWindow",
+      "case": "GlassBrokenWindow",
+      "file": "tests/assets/glTF-Sample-Assets/Models/GlassBrokenWindow/glTF/GlassBrokenWindow.gltf",
+      "extensions": [
+        "KHR_materials_transmission"
+      ],
+      "f6Extensions": [
+        "KHR_materials_transmission"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "GlassHurricaneCandleHolder",
+      "case": "GlassHurricaneCandleHolder",
+      "file": "tests/assets/glTF-Sample-Assets/Models/GlassHurricaneCandleHolder/glTF/GlassHurricaneCandleHolder.gltf",
+      "extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "GlassVaseFlowers",
+      "case": "GlassVaseFlowers",
+      "file": "tests/assets/glTF-Sample-Assets/Models/GlassVaseFlowers/glTF/GlassVaseFlowers.gltf",
+      "extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "IORTestGrid",
+      "case": "IORTestGrid",
+      "file": "tests/assets/glTF-Sample-Assets/Models/IORTestGrid/glTF/IORTestGrid.gltf",
+      "extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_specular",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_specular",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 9,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "IridescenceAbalone",
+      "case": "IridescenceAbalone",
+      "file": "tests/assets/glTF-Sample-Assets/Models/IridescenceAbalone/glTF/IridescenceAbalone.gltf",
+      "extensions": [
+        "KHR_materials_iridescence"
+      ],
+      "f6Extensions": [
+        "KHR_materials_iridescence"
+      ],
+      "ignoredExtensions": [],
+      "task": 6,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "IridescenceDielectricSpheres",
+      "case": "IridescenceDielectricSpheres",
+      "file": "tests/assets/glTF-Sample-Assets/Models/IridescenceDielectricSpheres/glTF/IridescenceDielectricSpheres.gltf",
+      "extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_iridescence"
+      ],
+      "f6Extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_iridescence"
+      ],
+      "ignoredExtensions": [],
+      "task": 6,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "IridescenceLamp",
+      "case": "IridescenceLamp",
+      "file": "tests/assets/glTF-Sample-Assets/Models/IridescenceLamp/glTF/IridescenceLamp.gltf",
+      "extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_iridescence",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_iridescence",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 9,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "IridescenceMetallicSpheres",
+      "case": "IridescenceMetallicSpheres",
+      "file": "tests/assets/glTF-Sample-Assets/Models/IridescenceMetallicSpheres/glTF/IridescenceMetallicSpheres.gltf",
+      "extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_iridescence"
+      ],
+      "f6Extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_iridescence"
+      ],
+      "ignoredExtensions": [],
+      "task": 6,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "IridescenceSuzanne",
+      "case": "IridescenceSuzanne",
+      "file": "tests/assets/glTF-Sample-Assets/Models/IridescenceSuzanne/glTF/IridescenceSuzanne.gltf",
+      "extensions": [
+        "KHR_lights_punctual",
+        "KHR_materials_ior",
+        "KHR_materials_iridescence",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_iridescence",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 9,
+      "reference": "sample-viewer",
+      "punctual": true,
+      "variants": []
+    },
+    {
+      "name": "LightsPunctualLamp",
+      "case": "LightsPunctualLamp",
+      "file": "tests/assets/glTF-Sample-Assets/Models/LightsPunctualLamp/glTF/LightsPunctualLamp.gltf",
+      "extensions": [
+        "KHR_lights_punctual",
+        "KHR_materials_transmission"
+      ],
+      "f6Extensions": [
+        "KHR_materials_transmission"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": true,
+      "variants": []
+    },
+    {
+      "name": "MandarinOrange",
+      "case": "MandarinOrange",
+      "file": "tests/assets/glTF-Sample-Assets/Models/MandarinOrange/glTF/MandarinOrange.gltf",
+      "extensions": [
+        "KHR_materials_diffuse_transmission"
+      ],
+      "f6Extensions": [
+        "KHR_materials_diffuse_transmission"
+      ],
+      "ignoredExtensions": [],
+      "task": 8,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "MaterialsVariantsShoe",
+      "case": "MaterialsVariantsShoe",
+      "file": "tests/assets/glTF-Sample-Assets/Models/MaterialsVariantsShoe/glTF/MaterialsVariantsShoe.gltf",
+      "extensions": [
+        "KHR_materials_variants"
+      ],
+      "f6Extensions": [
+        "KHR_materials_variants"
+      ],
+      "ignoredExtensions": [],
+      "task": 8,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": [
+        "midnight",
+        "beach",
+        "street"
+      ]
+    },
+    {
+      "name": "MosquitoInAmber",
+      "case": "MosquitoInAmber",
+      "file": "tests/assets/glTF-Sample-Assets/Models/MosquitoInAmber/glTF/MosquitoInAmber.gltf",
+      "extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "NodeVisibilityTest",
+      "case": "NodeVisibilityTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/NodeVisibilityTest/glTF/NodeVisibilityTest.gltf",
+      "extensions": [
+        "KHR_node_visibility"
+      ],
+      "f6Extensions": [
+        "KHR_node_visibility"
+      ],
+      "ignoredExtensions": [],
+      "task": 3,
+      "reference": "own",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "PlaysetLightTest",
+      "case": "PlaysetLightTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/PlaysetLightTest/glTF/PlaysetLightTest.gltf",
+      "extensions": [
+        "KHR_lights_punctual",
+        "KHR_materials_emissive_strength"
+      ],
+      "f6Extensions": [
+        "KHR_materials_emissive_strength"
+      ],
+      "ignoredExtensions": [],
+      "task": 3,
+      "reference": "sample-viewer",
+      "punctual": true,
+      "variants": []
+    },
+    {
+      "name": "PointLightIntensityTest",
+      "case": "PointLightIntensityTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/PointLightIntensityTest/glTF/PointLightIntensityTest.gltf",
+      "extensions": [
+        "KHR_lights_punctual",
+        "KHR_materials_unlit"
+      ],
+      "f6Extensions": [
+        "KHR_materials_unlit"
+      ],
+      "ignoredExtensions": [],
+      "task": 3,
+      "reference": "sample-viewer",
+      "punctual": true,
+      "variants": []
+    },
+    {
+      "name": "PotOfCoals",
+      "case": "PotOfCoals",
+      "file": "tests/assets/glTF-Sample-Assets/Models/PotOfCoals/glTF/PotOfCoals.gltf",
+      "extensions": [
+        "KHR_materials_clearcoat"
+      ],
+      "f6Extensions": [
+        "KHR_materials_clearcoat"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "ScatterTest",
+      "case": "ScatterTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/ScatterTest/glTF/ScatterTest.gltf",
+      "extensions": [
+        "KHR_lights_punctual",
+        "KHR_materials_scatter",
+        "KHR_materials_transmission"
+      ],
+      "f6Extensions": [
+        "KHR_materials_transmission"
+      ],
+      "ignoredExtensions": [
+        "KHR_materials_scatter"
+      ],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": true,
+      "variants": []
+    },
+    {
+      "name": "ScatteringSkull",
+      "case": "ScatteringSkull",
+      "file": "tests/assets/glTF-Sample-Assets/Models/ScatteringSkull/glTF/ScatteringSkull.gltf",
+      "extensions": [
+        "KHR_materials_dispersion",
+        "KHR_materials_ior",
+        "KHR_materials_scatter",
+        "KHR_materials_transmission",
+        "KHR_materials_volume",
+        "KHR_xmp_json_ld"
+      ],
+      "f6Extensions": [
+        "KHR_materials_dispersion",
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [
+        "KHR_materials_scatter"
+      ],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "SheenChair",
+      "case": "SheenChair",
+      "file": "tests/assets/glTF-Sample-Assets/Models/SheenChair/glTF/SheenChair.gltf",
+      "extensions": [
+        "KHR_materials_sheen",
+        "KHR_materials_variants",
+        "KHR_texture_transform"
+      ],
+      "f6Extensions": [
+        "KHR_materials_sheen",
+        "KHR_materials_variants",
+        "KHR_texture_transform"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": [
+        "Mango Velvet",
+        "Peacock Velvet"
+      ]
+    },
+    {
+      "name": "SheenCloth",
+      "case": "SheenCloth",
+      "file": "tests/assets/glTF-Sample-Assets/Models/SheenCloth/glTF/SheenCloth.gltf",
+      "extensions": [
+        "KHR_materials_sheen",
+        "KHR_texture_transform"
+      ],
+      "f6Extensions": [
+        "KHR_materials_sheen",
+        "KHR_texture_transform"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "SheenTestGrid",
+      "case": "SheenTestGrid",
+      "file": "tests/assets/glTF-Sample-Assets/Models/SheenTestGrid/glTF/SheenTestGrid.gltf",
+      "extensions": [
+        "KHR_materials_sheen"
+      ],
+      "f6Extensions": [
+        "KHR_materials_sheen"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "SheenWoodLeatherSofa",
+      "case": "SheenWoodLeatherSofa",
+      "file": "tests/assets/glTF-Sample-Assets/Models/SheenWoodLeatherSofa/glTF/SheenWoodLeatherSofa.gltf",
+      "extensions": [
+        "EXT_texture_webp",
+        "KHR_materials_sheen",
+        "KHR_materials_specular",
+        "KHR_texture_transform"
+      ],
+      "f6Extensions": [
+        "KHR_materials_sheen",
+        "KHR_materials_specular",
+        "KHR_texture_transform"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "SimpleInstancing",
+      "case": "SimpleInstancing",
+      "file": "tests/assets/glTF-Sample-Assets/Models/SimpleInstancing/glTF/SimpleInstancing.gltf",
+      "extensions": [
+        "EXT_mesh_gpu_instancing"
+      ],
+      "f6Extensions": [
+        "EXT_mesh_gpu_instancing"
+      ],
+      "ignoredExtensions": [],
+      "task": 3,
+      "reference": "own",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "SpecularSilkPouf",
+      "case": "SpecularSilkPouf",
+      "file": "tests/assets/glTF-Sample-Assets/Models/SpecularSilkPouf/glTF/SpecularSilkPouf.gltf",
+      "extensions": [
+        "KHR_materials_sheen",
+        "KHR_materials_specular"
+      ],
+      "f6Extensions": [
+        "KHR_materials_sheen",
+        "KHR_materials_specular"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "SpecularTest",
+      "case": "SpecularTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/SpecularTest/glTF/SpecularTest.gltf",
+      "extensions": [
+        "KHR_materials_specular"
+      ],
+      "f6Extensions": [
+        "KHR_materials_specular"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "StainedGlassLamp",
+      "case": "StainedGlassLamp",
+      "file": "tests/assets/glTF-Sample-Assets/Models/StainedGlassLamp/glTF/StainedGlassLamp.gltf",
+      "extensions": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_variants",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_variants",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 9,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": [
+        "Lamp on",
+        "Lamp off"
+      ]
+    },
+    {
+      "name": "SunglassesKhronos",
+      "case": "SunglassesKhronos",
+      "file": "tests/assets/glTF-Sample-Assets/Models/SunglassesKhronos/glTF/SunglassesKhronos.gltf",
+      "extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_iridescence",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_iridescence",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 9,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "TextureTransformMultiTest",
+      "case": "TextureTransformMultiTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/TextureTransformMultiTest/glTF/TextureTransformMultiTest.gltf",
+      "extensions": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_unlit",
+        "KHR_texture_transform"
+      ],
+      "f6Extensions": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_unlit",
+        "KHR_texture_transform"
+      ],
+      "ignoredExtensions": [],
+      "task": 5,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "TextureTransformTest",
+      "case": "TextureTransformTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/TextureTransformTest/glTF/TextureTransformTest.gltf",
+      "extensions": [
+        "KHR_texture_transform"
+      ],
+      "f6Extensions": [
+        "KHR_texture_transform"
+      ],
+      "ignoredExtensions": [],
+      "task": 2,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "ToyCar",
+      "case": "ToyCar",
+      "file": "tests/assets/glTF-Sample-Assets/Models/ToyCar/glTF/ToyCar.gltf",
+      "extensions": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_sheen",
+        "KHR_materials_transmission",
+        "KHR_texture_transform"
+      ],
+      "f6Extensions": [
+        "KHR_materials_clearcoat",
+        "KHR_materials_sheen",
+        "KHR_materials_transmission",
+        "KHR_texture_transform"
+      ],
+      "ignoredExtensions": [],
+      "task": 9,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "TrafficCone",
+      "case": "TrafficCone",
+      "file": "tests/assets/glTF-Sample-Assets/Models/TrafficCone/glTF/TrafficCone.gltf",
+      "extensions": [
+        "KHR_lights_punctual",
+        "KHR_materials_retroreflection",
+        "KHR_materials_specular",
+        "KHR_materials_unlit"
+      ],
+      "f6Extensions": [
+        "KHR_materials_retroreflection",
+        "KHR_materials_specular",
+        "KHR_materials_unlit"
+      ],
+      "ignoredExtensions": [],
+      "task": 9,
+      "reference": "own",
+      "punctual": true,
+      "variants": []
+    },
+    {
+      "name": "TransmissionOrderTest",
+      "case": "TransmissionOrderTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/TransmissionOrderTest/glTF/TransmissionOrderTest.gltf",
+      "extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "TransmissionRoughnessTest",
+      "case": "TransmissionRoughnessTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/TransmissionRoughnessTest/glTF/TransmissionRoughnessTest.gltf",
+      "extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "TransmissionTest",
+      "case": "TransmissionTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/TransmissionTest/glTF/TransmissionTest.gltf",
+      "extensions": [
+        "KHR_materials_transmission",
+        "KHR_xmp"
+      ],
+      "f6Extensions": [
+        "KHR_materials_transmission"
+      ],
+      "ignoredExtensions": [
+        "KHR_xmp"
+      ],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "TransmissionThinwallTestGrid",
+      "case": "TransmissionThinwallTestGrid",
+      "file": "tests/assets/glTF-Sample-Assets/Models/TransmissionThinwallTestGrid/glTF/TransmissionThinwallTestGrid.gltf",
+      "extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_ior",
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "USDShaderBallForGltf",
+      "case": "USDShaderBallForGltf",
+      "file": "tests/assets/glTF-Sample-Assets/Models/USDShaderBallForGltf/glTF/USDShaderBallForGltf.gltf",
+      "extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "f6Extensions": [
+        "KHR_materials_transmission",
+        "KHR_materials_volume"
+      ],
+      "ignoredExtensions": [],
+      "task": 7,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    },
+    {
+      "name": "UnlitTest",
+      "case": "UnlitTest",
+      "file": "tests/assets/glTF-Sample-Assets/Models/UnlitTest/glTF/UnlitTest.gltf",
+      "extensions": [
+        "KHR_materials_unlit"
+      ],
+      "f6Extensions": [
+        "KHR_materials_unlit"
+      ],
+      "ignoredExtensions": [],
+      "task": 3,
+      "reference": "sample-viewer",
+      "punctual": false,
+      "variants": []
+    }
+  ],
+  "excluded": [
+    {
+      "name": "AnimationPointerUVs",
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+    },
+    {
+      "name": "ChronographWatch",
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+    },
+    {
+      "name": "CommercialRefrigerator",
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+    },
+    {
+      "name": "CubeVisibility",
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+    },
+    {
+      "name": "DiffuseTransmissionPlant",
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+    },
+    {
+      "name": "EnvironmentTest",
+      "reason": "EXT_lights_image_based (its glTF-IBL variant; optional, spec §7.2): moved to F8 with the IBL work (plan F6 Global Constraints)"
+    },
+    {
+      "name": "IridescentDishWithOlives",
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+    },
+    {
+      "name": "LightVisibility",
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+    },
+    {
+      "name": "PotOfCoalsAnimationPointer",
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+    },
+    {
+      "name": "ScatterAnemone",
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+    },
+    {
+      "name": "ScatterPlant",
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+    },
+    {
+      "name": "SpecGlossVsMetalRough",
+      "reason": "archived KHR_materials_pbrSpecularGlossiness (not in spec §7.2; docs/gltf-extensions.md Archived)"
+    }
+  ],
+  "otherExtensions": []
+}

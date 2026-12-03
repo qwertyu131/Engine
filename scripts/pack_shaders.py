@@ -7,7 +7,8 @@ Reads <library out>/summary.json (scripts/compile_shaders.py --library) and, for
 listed target, the blob <library out>/<output> and its reflection (<output> with ".refl.json"). Writes
 <out>/<target>.shaderpack (temp file + rename) with the entries sorted by (shader, entry, key), so the bytes are
 reproducible, and prints "pack <target>: <entries> entries, <keys> keys, <bytes> bytes" (keys = distinct
-(shader, key) pairs of the target, for information).
+(shader, key) pairs of the target, for information), then "budget <target>: max <N> keys (<shader>) <= 64": the largest
+key count of one shader of the target and that shader (the first by name on a tie; plan F6 Task 1, F5 carry-over).
 
 Budget (spec K-A): at most 64 permutation keys per shader per target; over it the run exits 1 with
 "<target> <shader>: <n> permutation keys > 64 (K-A)" and writes nothing for that target.
@@ -160,6 +161,14 @@ def budget_errors(target: str, entries: list[Entry]) -> list[str]:
             for shader, k in sorted(keys.items()) if len(k) > MAX_KEYS_PER_SHADER]
 
 
+def budget_line(target: str, entries: list[Entry]) -> str:
+    keys: dict[str, set[str]] = {}
+    for e in entries:
+        keys.setdefault(e.shader, set()).add(e.key)
+    shader, n = max(sorted(keys.items()), key=lambda kv: len(kv[1]), default=("-", set()))
+    return f"budget {target}: max {len(n)} keys ({shader}) <= {MAX_KEYS_PER_SHADER}"
+
+
 def write_atomic(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -202,6 +211,7 @@ def main(argv: list[str] | None = None) -> int:
         write_atomic(Path(args.out) / f"{target}.shaderpack", data)
         keys = len({(e.shader, e.key) for e in entries})
         print(f"pack {target}: {len(entries)} entries, {keys} keys, {len(data)} bytes")
+        print(budget_line(target, entries))
     return status
 
 

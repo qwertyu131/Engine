@@ -13,7 +13,7 @@ Every `sg.<Group>` cvar (0 Low, 1 Medium, 2 High, 3 Epic, 4 Cinematic) sets the 
 | ShadowQuality | `r.Shadow.PointLights` | `0` | `0` | `1` | `1` | `1` |
 | ShadowQuality | `r.Shadow.Distance` | `20` | `30` | `50` | `100` | `200` |
 | ShadowQuality | `r.Shadow.MaxPointLights` | `0` | `0` | `4` | `10` | `10` |
-| ShadowQuality | `r.Shadow.Cache` | `0` | `1` | `1` | `0` | `1` |
+| ShadowQuality | `r.Shadow.Cache` | `0` | `1` | `1` | `1` | `1` |
 | LightingQuality | `r.Lighting.MaxLights` | `8` | `8` | `16` | `64` | `64` |
 | LightingQuality | `r.Lighting.Specular` | `0` | `1` | `1` | `1` | `1` |
 | LightingQuality | `r.Lighting.Clustered` | `0` | `0` | `0` | `0` | `0` |
@@ -27,40 +27,44 @@ Every `sg.<Group>` cvar (0 Low, 1 Medium, 2 High, 3 Epic, 4 Cinematic) sets the 
 | AntiAliasingQuality | `r.TAA.Enable` | `0` | `1` | `1` | `1` | `1` |
 | ResolutionQuality | `r.ScreenPercentage` | `50` | `71` | `87` | `100` | `100` |
 
-Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` effect from F8; `r.Texture.MaxAnisotropy` effect from F6; `r.Transmission.Quality` effect from F6; `r.TAA.Enable` effect from F8; `r.ScreenPercentage` effect from F8. `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1, 2 and 4 use it and row 3 keeps the default 0. T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
+Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` effect from F8; `r.Texture.MaxAnisotropy` effect from F6; `r.Transmission.Quality` effect from F6; `r.TAA.Enable` effect from F8; `r.ScreenPercentage` effect from F8. `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
 
 ## Measured frame times (all groups at one level)
 
-Reference scene `tests/assets/f05/reference_scene.gltf` (Sponza + 10 skinned Fox playing Survey + 64 point lights + a sun), glTF camera 0, 2560x1440, Release headless `--bench 300 --sg <n>`, medians of 5 runs interleaved over every configuration (bench_t5.py, build/f5_fix2/bench_levels.{log,json}), NVIDIA GeForce RTX 3070 Ti, 2026-12-03: one pass of all 24 configurations on the binary with the D3D11 ID3D11Fence GPU wait. The earlier D3D11 numbers were measured with a GetData poll whose one blocking call per frame ended on the 15.6 ms system timer tick (F5 Task 6 review, build/f5_fix2/diag_wait.log); this pass passes the 15.6 ms step check (scripts/bench_compare.py timer_floor_suspects). Validation off = headless `--no-validation` (the K-E absolute check; gate numbers keep validation on). frame = record + submit + GPU wait; cpu / gpu = FrameStats cpuRecordMs / gpuWaitMs; tiles = shadow tiles re-rendered / planned per frame. frame ms is the median of the 5 runs' averages; p95 is the frame_ms_p95 of the median run (not a median of p95 values), so a p95 can be below the frame ms of its row.
+Reference scene `tests/assets/f05/reference_scene.gltf` (Sponza + 10 skinned Fox playing Survey + 64 point lights + a sun), glTF camera 0, 2560x1440, Release headless `--bench 300 --sg <n>`, medians of 5 runs interleaved over every configuration (`scripts/bench_levels.py`, build/f6_t1/levels_pass1.{log,json}), NVIDIA GeForce RTX 3070 Ti, 2026-12-04, plan F6 Task 1 re-measure after `r.Shadow.Cache` became 1 at level 3: one pass of all 24 configurations, idle machine, every configuration max / min <= 1.25 (no noisy pass) and the 15.6 ms timer-floor check passed. Validation off = headless `--no-validation` (the K-E absolute check; gate numbers keep validation on). frame = record + submit + GPU wait; cpu / gpu = FrameStats cpuRecordMs / gpuWaitMs; tiles = shadow tiles re-rendered / planned per frame. frame ms is the median of the 5 runs' averages; p95 is the frame_ms_p95 of the median run (not a median of p95 values), so a p95 can be below the frame ms of its row. The F5 table (2026-12-03, level 3 without the cache) is in git history (`de75f1d`).
 
 | Backend | Validation | Level | frame ms (median) | p95 ms (median run) | cpu record ms | gpu wait ms | draws | tiles drawn / planned | K-E |
 |---|---|---|---|---|---|---|---|---|---|
-| vulkan | on | 0 | 9.146 | 8.925 | 6.523 | 2.622 | 114 | 0 / 0 |  |
-| vulkan | on | 1 | 12.573 | 14.263 | 9.138 | 3.434 | 227 | 1 / 1 |  |
-| vulkan | on | 2 | 18.896 | 20.928 | 12.523 | 6.372 | 491 | 6 / 26 |  |
-| vulkan | on | 3 | 54.565 | 58.705 | 35.223 | 19.341 | 2110 | 63 / 63 |  |
-| vulkan | on | 4 | 32.637 | 33.278 | 18.132 | 14.504 | 909 | 13 / 64 |  |
-| vulkan | off | 0 | 3.175 | 2.951 | 1.119 | 2.055 | 114 | 0 / 0 |  |
-| vulkan | off | 1 | 3.725 | 3.991 | 1.315 | 2.410 | 227 | 1 / 1 |  |
-| vulkan | off | 2 | 5.936 | 6.259 | 1.645 | 4.291 | 491 | 6 / 26 | High >= 120 fps (<= 8.33 ms): met |
-| vulkan | off | 3 | 18.593 | 19.834 | 2.610 | 15.982 | 2110 | 63 / 63 |  |
-| vulkan | off | 4 | 15.677 | 16.319 | 2.032 | 13.644 | 909 | 13 / 64 |  |
-| d3d11 | on | 0 | 4.803 | 4.965 | 2.675 | 2.127 | 114 | 0 / 0 |  |
-| d3d11 | on | 1 | 5.820 | 5.813 | 3.235 | 2.585 | 227 | 1 / 1 |  |
-| d3d11 | on | 2 | 8.938 | 9.298 | 4.796 | 4.141 | 491 | 6 / 26 |  |
-| d3d11 | on | 3 | 31.178 | 31.885 | 13.713 | 17.464 | 2110 | 63 / 63 |  |
-| d3d11 | on | 4 | 23.981 | 24.559 | 7.245 | 16.735 | 909 | 13 / 64 |  |
-| d3d11 | off | 0 | 3.359 | 3.415 | 1.015 | 2.344 | 114 | 0 / 0 |  |
-| d3d11 | off | 1 | 3.517 | 3.432 | 1.110 | 2.407 | 227 | 1 / 1 |  |
-| d3d11 | off | 2 | 5.552 | 5.931 | 1.399 | 4.153 | 491 | 6 / 26 | High >= 120 fps (<= 8.33 ms): met |
-| d3d11 | off | 3 | 19.600 | 20.292 | 2.159 | 17.441 | 2110 | 63 / 63 |  |
-| d3d11 | off | 4 | 19.286 | 19.840 | 1.736 | 17.549 | 909 | 13 / 64 |  |
-| d3d11 FL10_0 | on | 0 | 5.375 | 5.032 | 2.670 | 2.705 | 114 | 0 / 0 | T0 (recorded; the device is the same RTX 3070 Ti) |
-| d3d11 FL10_0 | on | 1 | 6.299 | 5.861 | 3.244 | 3.055 | 227 | 1 / 1 | T0 (recorded; the device is the same RTX 3070 Ti) |
-| d3d11 FL10_0 | off | 0 | 3.548 | 3.240 | 0.986 | 2.561 | 114 | 0 / 0 | T0 (recorded; the device is the same RTX 3070 Ti) |
-| d3d11 FL10_0 | off | 1 | 4.159 | 3.774 | 1.205 | 2.954 | 227 | 1 / 1 | T0 (recorded; the device is the same RTX 3070 Ti) |
+| vulkan | on | 0 | 9.060 | 15.374 | 5.433 | 3.626 | 114 | 0 / 0 |  |
+| vulkan | on | 1 | 11.411 | 12.880 | 8.095 | 3.316 | 227 | 1 / 1 |  |
+| vulkan | on | 2 | 18.209 | 20.017 | 11.957 | 6.251 | 491 | 6 / 26 |  |
+| vulkan | on | 3 | 31.350 | 31.788 | 17.047 | 14.302 | 878 | 13 / 63 |  |
+| vulkan | on | 4 | 31.849 | 32.268 | 17.450 | 14.399 | 909 | 13 / 64 |  |
+| vulkan | off | 0 | 3.228 | 11.527 | 1.118 | 2.110 | 114 | 0 / 0 |  |
+| vulkan | off | 1 | 3.495 | 3.747 | 1.249 | 2.245 | 227 | 1 / 1 |  |
+| vulkan | off | 2 | 5.855 | 6.209 | 1.586 | 4.268 | 491 | 6 / 26 | High >= 120 fps (<= 8.33 ms): met |
+| vulkan | off | 3 | 15.527 | 16.264 | 1.925 | 13.602 | 878 | 13 / 63 |  |
+| vulkan | off | 4 | 15.615 | 16.213 | 1.966 | 13.649 | 909 | 13 / 64 |  |
+| d3d11 | on | 0 | 4.767 | 4.719 | 2.489 | 2.277 | 114 | 0 / 0 |  |
+| d3d11 | on | 1 | 5.409 | 5.500 | 3.109 | 2.300 | 227 | 1 / 1 |  |
+| d3d11 | on | 2 | 8.815 | 9.111 | 4.689 | 4.126 | 491 | 6 / 26 |  |
+| d3d11 | on | 3 | 24.070 | 24.889 | 6.853 | 17.216 | 878 | 13 / 63 |  |
+| d3d11 | on | 4 | 23.894 | 24.666 | 7.210 | 16.682 | 909 | 13 / 64 |  |
+| d3d11 | off | 0 | 3.321 | 3.080 | 0.949 | 2.372 | 114 | 0 / 0 |  |
+| d3d11 | off | 1 | 3.428 | 3.418 | 1.057 | 2.370 | 227 | 1 / 1 |  |
+| d3d11 | off | 2 | 5.450 | 5.842 | 1.320 | 4.129 | 491 | 6 / 26 | High >= 120 fps (<= 8.33 ms): met |
+| d3d11 | off | 3 | 19.416 | 19.926 | 1.656 | 17.760 | 878 | 13 / 63 |  |
+| d3d11 | off | 4 | 19.224 | 19.718 | 1.664 | 17.559 | 909 | 13 / 64 |  |
+| d3d11 FL10_0 | on | 0 | 5.218 | 5.923 | 2.516 | 2.702 | 114 | 0 / 0 | T0 (recorded; the device is the same RTX 3070 Ti) |
+| d3d11 FL10_0 | on | 1 | 5.904 | 5.731 | 3.164 | 2.740 | 227 | 1 / 1 | T0 (recorded; the device is the same RTX 3070 Ti) |
+| d3d11 FL10_0 | off | 0 | 3.636 | 3.373 | 0.965 | 2.671 | 114 | 0 / 0 | T0 (recorded; the device is the same RTX 3070 Ti) |
+| d3d11 FL10_0 | off | 1 | 3.827 | 3.468 | 1.070 | 2.757 | 227 | 1 / 1 | T0 (recorded; the device is the same RTX 3070 Ti) |
 
 K-E targets (spec 14): `High` (2) >= 120 fps at 1440p on this RTX 3070 Ti, validation off (the row marked above); `Low` (0) is the integrated-GPU target (1080p >= 60 fps), not measurable on this machine (no integrated GPU); the mobile / web targets need their backends (later phases). Level 4 may be slower than level 3.
+
+## sg 3 vs sg 4 (plan F6 Task 1, F5 carry-over)
+
+F5 measured level 3 (Epic) slower than level 4 (Cinematic) on the reference scene (18.3 vs 15.5 ms, vulkan, validation off). Hypothesis: `r.Shadow.Cache` was 0 in `[ShadowQuality@3]` (the registered default) and 1 in `@4`, so level 3 re-rendered every shadow tile of the animated scene each frame. Test (`scripts/bench_levels.py --runs 5 --frames 300 --configs ref.vulkan.off.sgall3,ref.vulkan.off.sgall3.cache,ref.vulkan.off.sgall4`, Release, idle machine, build/f6_t1/sg34_pass1.{log,json}): level 3 18.399 ms with 63 / 63 tiles drawn per frame (2110 draws), level 3 + `r.Shadow.Cache=1` 15.440 ms with 13 / 63 tiles (878 draws), level 4 15.561 ms with 13 / 64 tiles (909 draws). Confirmed: the cache alone accounts for the gap. Since the cache is pixel-neutral, its registered default and row 3 are now 1 (level 3 = the registered defaults stays true; every f02..f05 render hash is unchanged). With it, level 3 and level 4 are within 0.6 % on vulkan validation off (15.527 vs 15.615 ms) and within 1 % on d3d11 (level 4 19.224 vs level 3 19.416 ms; a 1 % difference, not investigated further).
 
 ## Auto-detect (Renderer::autoDetectScalability)
 

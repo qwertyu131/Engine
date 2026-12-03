@@ -112,3 +112,35 @@ test('timedName: <Model>@<t>.png with t printed as given', () => {
   assert.equal(timedName('Fox', '0.5'), 'Fox@0.5');
   assert.equal(timedName('Fox', '2.000'), 'Fox@2.000');
 });
+
+// --- plan F6 Task 1: KHR_materials_variants references (--variants) ---------------------------------------------------
+
+test('parseArgs --variants: per-model variant names, kept as written (inner spaces), default none', async () => {
+  const { variantName } = await import('../lib.mjs');
+  assert.equal(parseArgs(['--models', 'A', '--out', 'o']).variants, null);
+  const a = parseArgs(['--models', 'MaterialsVariantsShoe,CarConcept', '--out', 'o',
+    '--variants', 'MaterialsVariantsShoe=midnight,beach,street;CarConcept=Carmine Candy, Pearly Swirly']);
+  assert.deepEqual([...a.variants.keys()], ['MaterialsVariantsShoe', 'CarConcept']);
+  assert.deepEqual(a.variants.get('MaterialsVariantsShoe'), ['midnight', 'beach', 'street']);
+  assert.deepEqual(a.variants.get('CarConcept'), ['Carmine Candy', 'Pearly Swirly']);
+  assert.equal(variantName('CarConcept', 'Carmine Candy'), 'CarConcept@variant=Carmine Candy');
+});
+
+test('parseArgs --variants rejects empty, duplicate, malformed and file-name-unsafe entries', () => {
+  const run = (v) => parseArgs(['--models', 'A,B', '--out', 'o', '--variants', v]);
+  assert.throws(() => run('A='), /--variants/);
+  assert.throws(() => run('A=x,,y'), /--variants/);
+  assert.throws(() => run('=x'), /--variants/);
+  assert.throws(() => run('A'), /--variants/);
+  assert.throws(() => run('A=x;A=y'), /--variants.*twice/);
+  assert.throws(() => run('A=x,x'), /--variants.*twice/);
+  assert.throws(() => run('A=a/b'), /--variants.*file name/);
+  assert.throws(() => run('A=a:b'), /--variants.*file name/);
+  assert.throws(() => run('A=default'), /--variants.*default/);
+  assert.throws(() => parseArgs(['--models', 'A', '--out', 'o', '--variants', 'B=x']), /--variants.*B.*--models/);
+  assert.equal(run('A=x;B=y').variants.size, 2);
+});
+
+test('parseArgs --variants and --times are exclusive per model', () => {
+  assert.throws(() => parseArgs(['--models', 'A', '--out', 'o', '--times', 'A=1', '--variants', 'A=x']), /--variants.*--times/);
+});

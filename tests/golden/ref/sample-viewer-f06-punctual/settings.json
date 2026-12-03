@@ -1,0 +1,234 @@
+{
+  "generator": "tools/refgen/render.mjs",
+  "renderer": {
+    "package": "@khronosgroup/gltf-viewer",
+    "version": "1.1.0",
+    "sourceTag": "KhronosGroup/glTF-Sample-Renderer v1.1.0 (d59d1d612ab6a6c242ff561b753fd4623a0ee4bd)",
+    "draco3d": "1.5.7"
+  },
+  "browser": {
+    "puppeteer": "25.17.0",
+    "version": "firefox/161.0",
+    "launchMode": "firefox-headless",
+    "webgl": {
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 980 Direct3D11 vs_5_0 ps_5_0), or similar",
+      "vendor": "Google Inc. (NVIDIA)",
+      "version": "WebGL 2.0",
+      "toneMapConst": "Khronos PBR Neutral",
+      "maxAnisotropy": 16
+    }
+  },
+  "launchAttempts": [
+    {
+      "mode": "firefox-headless",
+      "ok": true
+    }
+  ],
+  "sampleAssets": {
+    "repo": "https://github.com/KhronosGroup/glTF-Sample-Assets",
+    "commit": "e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea",
+    "sparse": [
+      "/Models/",
+      "!/Models/*/screenshot/"
+    ]
+  },
+  "pinnedFiles": {
+    "Cannon_Exterior.hdr": {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Environments/3a030b54c2e4f0f4d469eec2f98f47398c9a2a30/Cannon_Exterior.hdr",
+      "sha256": "7d65926ed2fa41c121738af2addf1fd5f1ae42d12ff77255e2679777f06c984b",
+      "license": "CC0-1.0 (Greg Zaal), see Cannon_Exterior.hdr.license in the same commit"
+    },
+    "lut_sheen_E.png": {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Renderer/d59d1d612ab6a6c242ff561b753fd4623a0ee4bd/assets/images/lut_sheen_E.png",
+      "sha256": "7f21d7754dd3a2a972d9d1298ee3e67e20c5b2f21969095d322a1bc20f8b2f04",
+      "license": "Apache-2.0 (glTF-Sample-Renderer v1.1.0)"
+    }
+  },
+  "settings": {
+    "environment": "Cannon_Exterior",
+    "environmentNote": "first entry (index 0, selectedEnvironment: 0) of the Sample-Viewer environment list, low_resolution_hdrs branch",
+    "environmentRotationDeg": 90,
+    "environmentRotationNote": "Sample-Viewer rotation \"+Z\" == 90 degrees",
+    "toneMap": "Khronos PBR Neutral",
+    "exposure": 1,
+    "exposureNote": "Sample-Viewer UI exposure 0 EV -> factor 1/2^0",
+    "useIBL": true,
+    "iblIntensity": 1,
+    "usePunctual": true,
+    "useDirectionalLightsWithDisabledIBL": true,
+    "renderEnvironmentMap": true,
+    "blurEnvironmentMap": true,
+    "clearColor": [
+      0,
+      0,
+      0,
+      1
+    ],
+    "clearColorNote": "float RGBA passed straight to gl.clearColor; Sample-Viewer app value when no colour is selected (syncClearColor in src/main.js). Not visible while renderEnvironmentMap is true: the environment covers the whole background",
+    "internalMSAA": 4,
+    "morphing": true,
+    "skinning": true,
+    "animation": "as the app (applyLoadedGltf): every animation not overlapping an earlier one (gltf.nonDisjointAnimations), sampled at t = 0 (AnimationTimer paused, elapsedSec() == 0); models without animations render in rest pose",
+    "camera": "scene.applyTransformHierarchy, then UserCamera.resetView(gltf, sceneIndex) default fit camera on the rest pose (before animation is applied, as the app); yfov 45 deg; aspect = width/height; no orbit",
+    "sceneIndex": "gltf.scene ?? 0",
+    "variant": "KHR_materials_variants: none (default materials)",
+    "contextAttributes": {
+      "alpha": false,
+      "antialias": true,
+      "preserveDrawingBuffer": true
+    },
+    "framesBeforeCapture": 3,
+    "width": 512,
+    "height": 512,
+    "usePunctualNote": "refgen --use-punctual (plan F3 Task 7): KHR_lights_punctual on, every light of the scene (renderer.js getVisibleLights), Sample-Viewer has no shadows",
+    "modelDiffThreshold": 8,
+    "minModelCoverage": 0.01,
+    "maxAnisotropy": 16
+  },
+  "models": [
+    {
+      "name": "DiffuseTransmissionTest",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "DiffuseTransmissionTest.glb",
+      "png": "DiffuseTransmissionTest.png",
+      "pngSha256": "5775e69287d8b40600b62233ff34b7e6ddc2ce1f8718d09ae71c7239ad67124c",
+      "pixelStdDev": 37.755,
+      "modelCoverage": 0.2689,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 33,
+        "faceCount": 4980,
+        "opaqueMaterialsCount": 28,
+        "transparentMaterialsCount": 1
+      }
+    },
+    {
+      "name": "GlamVelvetSofa",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "GlamVelvetSofa.glb",
+      "png": "GlamVelvetSofa.png",
+      "pngSha256": "2c2ed8c7f439b47358cf2ff353de3f7c196c5e162279f3604c6276834946d9b7",
+      "pixelStdDev": 41.323,
+      "modelCoverage": 0.1261,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 4196,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "IridescenceSuzanne",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "IridescenceSuzanne.glb",
+      "png": "IridescenceSuzanne.png",
+      "pngSha256": "85716db300728fc30e27a99432d6ab5f3ca5877bcf1b313fb0a82f00743debca",
+      "pixelStdDev": 29.531,
+      "modelCoverage": 0.0748,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 11808,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "LightsPunctualLamp",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "LightsPunctualLamp.glb",
+      "png": "LightsPunctualLamp.png",
+      "pngSha256": "ccd722384c29b911ccec5a0a13cf6f913887fd41fc8752fd13c0fd46b9c50761",
+      "pixelStdDev": 42.13,
+      "modelCoverage": 0.14,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 6000,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 1
+      }
+    },
+    {
+      "name": "PlaysetLightTest",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "PlaysetLightTest.glb",
+      "png": "PlaysetLightTest.png",
+      "pngSha256": "07d9f88e05ab8a1c313264fefdf1837eea909ad0f84e888dba31bef1c2519aea",
+      "pixelStdDev": 31.317,
+      "modelCoverage": 0.0309,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 6,
+        "faceCount": 129693,
+        "opaqueMaterialsCount": 6,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "PointLightIntensityTest",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "PointLightIntensityTest.glb",
+      "png": "PointLightIntensityTest.png",
+      "pngSha256": "ff7e10c77fdf8e09acef980421a30840a7771dca468f3d33bdfb0521c62984f1",
+      "pixelStdDev": 50.423,
+      "modelCoverage": 0.4971,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 7,
+        "faceCount": 1620,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "ScatterTest",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "ScatterTest.glb",
+      "png": "ScatterTest.png",
+      "pngSha256": "033d1d72db18f2e00eb86d689d55ee288e9db640dbd23c6cf742bf693e2144c0",
+      "pixelStdDev": 41.308,
+      "modelCoverage": 0.2838,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 33,
+        "faceCount": 3592,
+        "opaqueMaterialsCount": 28,
+        "transparentMaterialsCount": 1
+      }
+    },
+    {
+      "name": "TrafficCone",
+      "status": "OK",
+      "variant": "glTF-Binary",
+      "file": "TrafficCone.glb",
+      "png": "TrafficCone.png",
+      "pngSha256": "8431f12f7d8412122b0cb179f6a31e03caabd85c4d63d409c67765bcc40ef9e5",
+      "pixelStdDev": 26.919,
+      "modelCoverage": 0.0174,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 4,
+        "faceCount": 17224,
+        "opaqueMaterialsCount": 4,
+        "transparentMaterialsCount": 0
+      }
+    }
+  ]
+}

@@ -222,3 +222,9 @@ Host (apps/viewer, no further facade change): the CVar panel's tabs Console (`Se
 `Renderer::autoDetectScalability`), Capabilities (`Renderer::capabilityTable`) and Frame (`Renderer::frameStats`);
 the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `--backend` defaults to
 `r.RHI.PreferredBackend`; the first interactive run auto-detects and saves the user ini.
+
+## F6 (plan F6 Task 1): shadow cache default
+
+| Change | Why |
+|---|---|
+| `r.Shadow.Cache` registered default 0 -> 1, `[ShadowQuality@3]` row 0 -> 1 | the F5 sg 3 vs sg 4 diagnosis (plan F6 Task 1): without the cache, level 3 re-rendered all 63 shadow tiles of the animated reference scene every frame (18.40 ms vs 15.44 ms with the cache, vulkan, validation off; `docs/scalability.md`). The cache is pixel-neutral (F5 `unit.renderer.shadow.*`), so every f02..f05 render hash stays identical |

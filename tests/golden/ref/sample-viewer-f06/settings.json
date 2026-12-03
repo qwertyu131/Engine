@@ -1,0 +1,1761 @@
+{
+  "generator": "tools/refgen/render.mjs",
+  "renderer": {
+    "package": "@khronosgroup/gltf-viewer",
+    "version": "1.1.0",
+    "sourceTag": "KhronosGroup/glTF-Sample-Renderer v1.1.0 (d59d1d612ab6a6c242ff561b753fd4623a0ee4bd)",
+    "draco3d": "1.5.7"
+  },
+  "browser": {
+    "puppeteer": "25.17.0",
+    "version": "firefox/161.0",
+    "launchMode": "firefox-headless",
+    "webgl": {
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 980 Direct3D11 vs_5_0 ps_5_0), or similar",
+      "vendor": "Google Inc. (NVIDIA)",
+      "version": "WebGL 2.0",
+      "toneMapConst": "Khronos PBR Neutral",
+      "maxAnisotropy": 16
+    }
+  },
+  "launchAttempts": [
+    {
+      "mode": "firefox-headless",
+      "ok": true
+    }
+  ],
+  "sampleAssets": {
+    "repo": "https://github.com/KhronosGroup/glTF-Sample-Assets",
+    "commit": "e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea",
+    "sparse": [
+      "/Models/",
+      "!/Models/*/screenshot/"
+    ]
+  },
+  "pinnedFiles": {
+    "Cannon_Exterior.hdr": {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Environments/3a030b54c2e4f0f4d469eec2f98f47398c9a2a30/Cannon_Exterior.hdr",
+      "sha256": "7d65926ed2fa41c121738af2addf1fd5f1ae42d12ff77255e2679777f06c984b",
+      "license": "CC0-1.0 (Greg Zaal), see Cannon_Exterior.hdr.license in the same commit"
+    },
+    "lut_sheen_E.png": {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Renderer/d59d1d612ab6a6c242ff561b753fd4623a0ee4bd/assets/images/lut_sheen_E.png",
+      "sha256": "7f21d7754dd3a2a972d9d1298ee3e67e20c5b2f21969095d322a1bc20f8b2f04",
+      "license": "Apache-2.0 (glTF-Sample-Renderer v1.1.0)"
+    }
+  },
+  "settings": {
+    "environment": "Cannon_Exterior",
+    "environmentNote": "first entry (index 0, selectedEnvironment: 0) of the Sample-Viewer environment list, low_resolution_hdrs branch",
+    "environmentRotationDeg": 90,
+    "environmentRotationNote": "Sample-Viewer rotation \"+Z\" == 90 degrees",
+    "toneMap": "Khronos PBR Neutral",
+    "exposure": 1,
+    "exposureNote": "Sample-Viewer UI exposure 0 EV -> factor 1/2^0",
+    "useIBL": true,
+    "iblIntensity": 1,
+    "usePunctual": false,
+    "useDirectionalLightsWithDisabledIBL": true,
+    "renderEnvironmentMap": true,
+    "blurEnvironmentMap": true,
+    "clearColor": [
+      0,
+      0,
+      0,
+      1
+    ],
+    "clearColorNote": "float RGBA passed straight to gl.clearColor; Sample-Viewer app value when no colour is selected (syncClearColor in src/main.js). Not visible while renderEnvironmentMap is true: the environment covers the whole background",
+    "internalMSAA": 4,
+    "morphing": true,
+    "skinning": true,
+    "animation": "as the app (applyLoadedGltf): every animation not overlapping an earlier one (gltf.nonDisjointAnimations), sampled at t = 0 (AnimationTimer paused, elapsedSec() == 0); models without animations render in rest pose",
+    "camera": "scene.applyTransformHierarchy, then UserCamera.resetView(gltf, sceneIndex) default fit camera on the rest pose (before animation is applied, as the app); yfov 45 deg; aspect = width/height; no orbit",
+    "sceneIndex": "gltf.scene ?? 0",
+    "variant": "KHR_materials_variants: none (default materials)",
+    "contextAttributes": {
+      "alpha": false,
+      "antialias": true,
+      "preserveDrawingBuffer": true
+    },
+    "framesBeforeCapture": 3,
+    "width": 512,
+    "height": 512,
+    "variantsNote": "refgen --variants (plan F6 Task 1): the entries <Model>@variant=<name> render with state.variant = <name> (module l. 4303 drawPrimitive: the primitive mapping whose variants contain the index of that name); every other entry keeps state.variant unset (default materials)",
+    "modelDiffThreshold": 8,
+    "minModelCoverage": 0.01,
+    "maxAnisotropy": 16
+  },
+  "models": [
+    {
+      "name": "ABeautifulGame",
+      "status": "OK",
+      "variant": "default",
+      "file": "ABeautifulGame.glb",
+      "png": "ABeautifulGame.png",
+      "pngSha256": "aa067cadf998dbb332de7380a0b15d3535a3030b86c2527a4a9e1f7944b4c899",
+      "pixelStdDev": 34.869,
+      "modelCoverage": 0.0767,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 49,
+        "faceCount": 1499072,
+        "opaqueMaterialsCount": 15,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "AnisotropyBarnLamp",
+      "status": "OK",
+      "variant": "default",
+      "file": "AnisotropyBarnLamp.glb",
+      "png": "AnisotropyBarnLamp.png",
+      "pngSha256": "5d32744e16e1fa02c098fdfa7f53e334253bd736ad1e06f3235d9bf5c72981eb",
+      "pixelStdDev": 31.425,
+      "modelCoverage": 0.1365,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 10203,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "AnisotropyDiscTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "AnisotropyDiscTest.glb",
+      "png": "AnisotropyDiscTest.png",
+      "pngSha256": "d5b5c63cbb43d1ca91a130b399a1be4d1e39246b7fef9c67528552dcf2dd94f5",
+      "pixelStdDev": 34.244,
+      "modelCoverage": 0.253,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 12,
+        "faceCount": 2788,
+        "opaqueMaterialsCount": 12,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "AnisotropyRotationTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "AnisotropyRotationTest.glb",
+      "png": "AnisotropyRotationTest.png",
+      "pngSha256": "70eabdc98edfdde780fbae119cbbebf3b6e041578f18721661f3bfb2d7716a38",
+      "pixelStdDev": 37.402,
+      "modelCoverage": 0.1493,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 11,
+        "faceCount": 13876,
+        "opaqueMaterialsCount": 6,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "AnisotropyStrengthTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "AnisotropyStrengthTest.glb",
+      "png": "AnisotropyStrengthTest.png",
+      "pngSha256": "9e8c828817c9a0ca7cf51101e01eafe6c1a19f262ec1b5dcf062f9c8bfcbf544",
+      "pixelStdDev": 40.829,
+      "modelCoverage": 0.2574,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 50,
+        "faceCount": 97240,
+        "opaqueMaterialsCount": 50,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "AttenuationTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "AttenuationTest.glb",
+      "png": "AttenuationTest.png",
+      "pngSha256": "b864bebdc8b25e682015fa585a032a9f5d38be9bbb69005c914b8b2b20ef06ef",
+      "pixelStdDev": 29.847,
+      "modelCoverage": 0.437,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 23,
+        "faceCount": 292,
+        "opaqueMaterialsCount": 18,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "CarConcept",
+      "status": "OK",
+      "variant": "default",
+      "file": "CarConcept.glb",
+      "png": "CarConcept.png",
+      "pngSha256": "b7fbd16eebd2aedcff47e0aadc358a3ba848c1f5ed7551e83519ff9bb8e63533",
+      "pixelStdDev": 40.714,
+      "modelCoverage": 0.1322,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 97,
+        "faceCount": 213347,
+        "opaqueMaterialsCount": 23,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "CarConcept@variant=Carmine Candy",
+      "status": "OK",
+      "variant": "Carmine Candy",
+      "file": "CarConcept.glb",
+      "png": "CarConcept@variant=Carmine Candy.png",
+      "pngSha256": "b7fbd16eebd2aedcff47e0aadc358a3ba848c1f5ed7551e83519ff9bb8e63533",
+      "pixelStdDev": 40.714,
+      "modelCoverage": 0.1322,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 97,
+        "faceCount": 213347,
+        "opaqueMaterialsCount": 23,
+        "transparentMaterialsCount": 0
+      },
+      "model": "CarConcept",
+      "variantNames": [
+        "Carmine Candy",
+        "Pearly Swirly",
+        "Torched Graphite"
+      ],
+      "sameAsDefault": true
+    },
+    {
+      "name": "CarConcept@variant=Pearly Swirly",
+      "status": "OK",
+      "variant": "Pearly Swirly",
+      "file": "CarConcept.glb",
+      "png": "CarConcept@variant=Pearly Swirly.png",
+      "pngSha256": "f71ca4421035a283f7ff6154b3d0890323d10efbdb91c1eefee288fb30b82e78",
+      "pixelStdDev": 34.406,
+      "modelCoverage": 0.1312,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 97,
+        "faceCount": 213347,
+        "opaqueMaterialsCount": 23,
+        "transparentMaterialsCount": 0
+      },
+      "model": "CarConcept",
+      "variantNames": [
+        "Carmine Candy",
+        "Pearly Swirly",
+        "Torched Graphite"
+      ],
+      "sameAsDefault": false
+    },
+    {
+      "name": "CarConcept@variant=Torched Graphite",
+      "status": "OK",
+      "variant": "Torched Graphite",
+      "file": "CarConcept.glb",
+      "png": "CarConcept@variant=Torched Graphite.png",
+      "pngSha256": "b8276b1853cd09692de027c53837f020d2c455a4c213f5933c5b613fa91cec42",
+      "pixelStdDev": 38.198,
+      "modelCoverage": 0.1322,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 97,
+        "faceCount": 213347,
+        "opaqueMaterialsCount": 23,
+        "transparentMaterialsCount": 0
+      },
+      "model": "CarConcept",
+      "variantNames": [
+        "Carmine Candy",
+        "Pearly Swirly",
+        "Torched Graphite"
+      ],
+      "sameAsDefault": false
+    },
+    {
+      "name": "CarbonFibre",
+      "status": "OK",
+      "variant": "default",
+      "file": "CarbonFibre.glb",
+      "png": "CarbonFibre.png",
+      "pngSha256": "8130d80b20137aa9b7cadfd7fc0aa894a59ac3202945dccc1edc3276f929fc17",
+      "pixelStdDev": 57.042,
+      "modelCoverage": 0.2777,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 3968,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "ChairDamaskPurplegold",
+      "status": "OK",
+      "variant": "default",
+      "file": "ChairDamaskPurplegold.glb",
+      "png": "ChairDamaskPurplegold.png",
+      "pngSha256": "8aa39c3db8050dd1e98641c817d34dcd691373298eedc1a0414ae3749f8cb277",
+      "pixelStdDev": 46.013,
+      "modelCoverage": 0.2303,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 11,
+        "faceCount": 9984,
+        "opaqueMaterialsCount": 4,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "ClearCoatCarPaint",
+      "status": "OK",
+      "variant": "default",
+      "file": "ClearCoatCarPaint.glb",
+      "png": "ClearCoatCarPaint.png",
+      "pngSha256": "8a9ff510af9a698ead4da0fb5d6beea415085b0960717736381ba9eaa7660794",
+      "pixelStdDev": 48.659,
+      "modelCoverage": 0.2754,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 3072,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "ClearCoatTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "ClearCoatTest.glb",
+      "png": "ClearCoatTest.png",
+      "pngSha256": "41d969f1cbdc88f1a7afc8179feb1b3fc4870966780cfcdebca1837e853a1aa3",
+      "pixelStdDev": 57.769,
+      "modelCoverage": 0.384,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 27,
+        "faceCount": 37116,
+        "opaqueMaterialsCount": 18,
+        "transparentMaterialsCount": 1
+      }
+    },
+    {
+      "name": "ClearcoatWicker",
+      "status": "OK",
+      "variant": "default",
+      "file": "ClearcoatWicker.glb",
+      "png": "ClearcoatWicker.png",
+      "pngSha256": "9dab75662c00b103a15337185b111959754071a2679f7eb3346495b4c686307d",
+      "pixelStdDev": 42.015,
+      "modelCoverage": 0.2739,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 3072,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "CompareAnisotropy",
+      "status": "OK",
+      "variant": "default",
+      "file": "CompareAnisotropy.glb",
+      "png": "CompareAnisotropy.png",
+      "pngSha256": "d63bb5b1adbb2a4355ea3fad17cad947724f3dffd52840988ca0ef957375121d",
+      "pixelStdDev": 39.214,
+      "modelCoverage": 0.1879,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 4,
+        "faceCount": 36864,
+        "opaqueMaterialsCount": 4,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "CompareBaseColor",
+      "status": "OK",
+      "variant": "default",
+      "file": "CompareBaseColor.glb",
+      "png": "CompareBaseColor.png",
+      "pngSha256": "4ec99e9d75d0567ddfa2e0d10e11160dc61858fd9bc14cea000a7884c9a0dc26",
+      "pixelStdDev": 38.075,
+      "modelCoverage": 0.1553,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 9216,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "CompareClearcoat",
+      "status": "OK",
+      "variant": "default",
+      "file": "CompareClearcoat.glb",
+      "png": "CompareClearcoat.png",
+      "pngSha256": "6a357dcbaad9e1b7274984cabf4b827e4039974cf8588ec1e299dfcc827c42c6",
+      "pixelStdDev": 42.336,
+      "modelCoverage": 0.1559,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 3840,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "CompareDispersion",
+      "status": "OK",
+      "variant": "default",
+      "file": "CompareDispersion.glb",
+      "png": "CompareDispersion.png",
+      "pngSha256": "d5138f97504ecc0dce7580cba99b412bd03f7c4393613efbcb550a178281b1ef",
+      "pixelStdDev": 37.895,
+      "modelCoverage": 0.3763,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 66,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "CompareEmissiveStrength",
+      "status": "OK",
+      "variant": "default",
+      "file": "CompareEmissiveStrength.glb",
+      "png": "CompareEmissiveStrength.png",
+      "pngSha256": "911c066309299c8c6a3f0740556b7073353515bc2e4fc0a96b0c9099b86bf3a7",
+      "pixelStdDev": 45.173,
+      "modelCoverage": 0.1439,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 2560,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "CompareIor",
+      "status": "OK",
+      "variant": "default",
+      "file": "CompareIor.glb",
+      "png": "CompareIor.png",
+      "pngSha256": "8fada24e9b39a672e50e5f21b5061b0fcb31a389efe0cef667d50cb264d47f07",
+      "pixelStdDev": 36.12,
+      "modelCoverage": 0.3657,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 2562,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "CompareIridescence",
+      "status": "OK",
+      "variant": "default",
+      "file": "CompareIridescence.glb",
+      "png": "CompareIridescence.png",
+      "pngSha256": "a7b3c6c906257a9316396c793a50fd57ff5d665b2a9e340c787ffd225df06c2b",
+      "pixelStdDev": 50.463,
+      "modelCoverage": 0.2022,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 2560,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "CompareSheen",
+      "status": "OK",
+      "variant": "default",
+      "file": "CompareSheen.glb",
+      "png": "CompareSheen.png",
+      "pngSha256": "efff7b8e61a701b502525b63b48a1719db5f75d6becfc5ff64ef9acf30371d8a",
+      "pixelStdDev": 48.348,
+      "modelCoverage": 0.2033,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 2560,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "CompareSpecular",
+      "status": "OK",
+      "variant": "default",
+      "file": "CompareSpecular.glb",
+      "png": "CompareSpecular.png",
+      "pngSha256": "9beb584e4d11a0cc4ced99a109a06aed32268b34b5852ae9ab1efe4050cf5637",
+      "pixelStdDev": 47.712,
+      "modelCoverage": 0.2113,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 10240,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "CompareTransmission",
+      "status": "OK",
+      "variant": "default",
+      "file": "CompareTransmission.glb",
+      "png": "CompareTransmission.png",
+      "pngSha256": "6a7373604434d97dbdadbc1000c465b7f2926bf9bf5e1feeb0145444027a5f1b",
+      "pixelStdDev": 38.167,
+      "modelCoverage": 0.394,
+      "animationIndices": [],
+      "deterministicRerender": false,
+      "sceneStats": {
+        "meshCount": 5,
+        "faceCount": 11778,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 1
+      }
+    },
+    {
+      "name": "CompareVolume",
+      "status": "OK",
+      "variant": "default",
+      "file": "CompareVolume.glb",
+      "png": "CompareVolume.png",
+      "pngSha256": "17c58155f2703a3a6ca2d6f6dc76841c3ba155da84d9e656bc52a12c504c5628",
+      "pixelStdDev": 40.086,
+      "modelCoverage": 0.3988,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 5,
+        "faceCount": 11778,
+        "opaqueMaterialsCount": 4,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "DiffuseTransmissionTeacup",
+      "status": "OK",
+      "variant": "default",
+      "file": "DiffuseTransmissionTeacup.glb",
+      "png": "DiffuseTransmissionTeacup.png",
+      "pngSha256": "615a77977735318805bea41a8d6b6d6f8819e9ab74d439dc9eb4b63a7092e597",
+      "pixelStdDev": 33.364,
+      "modelCoverage": 0.1523,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 28184,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "DiffuseTransmissionTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "DiffuseTransmissionTest.glb",
+      "png": "DiffuseTransmissionTest.png",
+      "pngSha256": "ecbb82ac8f520119f77c79c8ba0a6bbcbbccc4a6ec3c4346824195fb6156c3a2",
+      "pixelStdDev": 37.457,
+      "modelCoverage": 0.2597,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 33,
+        "faceCount": 4980,
+        "opaqueMaterialsCount": 28,
+        "transparentMaterialsCount": 1
+      }
+    },
+    {
+      "name": "DispersionTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "DispersionTest.glb",
+      "png": "DispersionTest.png",
+      "pngSha256": "9c862cc5bed25e641642818877dccd178c0361ff25470d2887ef458a7422867c",
+      "pixelStdDev": 42.798,
+      "modelCoverage": 0.23,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 27,
+        "faceCount": 51827,
+        "opaqueMaterialsCount": 27,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "DragonAttenuation",
+      "status": "OK",
+      "variant": "default",
+      "file": "DragonAttenuation.glb",
+      "png": "DragonAttenuation.png",
+      "pngSha256": "ba3eef811e9dd470b3a26465a23ca63e54fe55eac4ce8395e81223cae28e7faf",
+      "pixelStdDev": 31.585,
+      "modelCoverage": 0.2027,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 134995,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "DragonAttenuation@variant=Attenuation",
+      "status": "OK",
+      "variant": "Attenuation",
+      "file": "DragonAttenuation.glb",
+      "png": "DragonAttenuation@variant=Attenuation.png",
+      "pngSha256": "ba3eef811e9dd470b3a26465a23ca63e54fe55eac4ce8395e81223cae28e7faf",
+      "pixelStdDev": 31.585,
+      "modelCoverage": 0.2027,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 134995,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      },
+      "model": "DragonAttenuation",
+      "variantNames": [
+        "Attenuation",
+        "Surface Color"
+      ],
+      "sameAsDefault": true
+    },
+    {
+      "name": "DragonAttenuation@variant=Surface Color",
+      "status": "OK",
+      "variant": "Surface Color",
+      "file": "DragonAttenuation.glb",
+      "png": "DragonAttenuation@variant=Surface Color.png",
+      "pngSha256": "5c35025ebda82560cc64d9d36fce62f57c0c473398bff9d927c520451a5430bc",
+      "pixelStdDev": 30.452,
+      "modelCoverage": 0.2028,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 134995,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      },
+      "model": "DragonAttenuation",
+      "variantNames": [
+        "Attenuation",
+        "Surface Color"
+      ],
+      "sameAsDefault": false
+    },
+    {
+      "name": "DragonDispersion",
+      "status": "OK",
+      "variant": "default",
+      "file": "DragonDispersion.glb",
+      "png": "DragonDispersion.png",
+      "pngSha256": "c110f261710da40a4674131b38fe6db9c50ac53fc45bcdf736a0fa62cc1c81c3",
+      "pixelStdDev": 41.014,
+      "modelCoverage": 0.2072,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 134995,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "EmissiveStrengthTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "EmissiveStrengthTest.glb",
+      "png": "EmissiveStrengthTest.png",
+      "pngSha256": "5bc7353fc8f0c733c064f8f5c55e78f49ed58357aaab251bfb6b8496e44204bc",
+      "pixelStdDev": 26.508,
+      "modelCoverage": 0.354,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 6,
+        "faceCount": 90,
+        "opaqueMaterialsCount": 6,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "FlightHelmet",
+      "status": "OK",
+      "variant": "default",
+      "file": "FlightHelmet.gltf",
+      "png": "FlightHelmet.png",
+      "pngSha256": "08a08b66898c0c17b67ed991d08f6851f81dc7508965228c6968cb8ccecf2c5c",
+      "pixelStdDev": 44.699,
+      "modelCoverage": 0.2292,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 6,
+        "faceCount": 94722,
+        "opaqueMaterialsCount": 6,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "GlamVelvetSofa",
+      "status": "OK",
+      "variant": "default",
+      "file": "GlamVelvetSofa.glb",
+      "png": "GlamVelvetSofa.png",
+      "pngSha256": "2d28c3242b3a596958472ad1d8344c1fd93620cc0eeb94882acb9f67a97cb2e4",
+      "pixelStdDev": 42.931,
+      "modelCoverage": 0.1262,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 4196,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "GlamVelvetSofa@variant=Champagne",
+      "status": "OK",
+      "variant": "Champagne",
+      "file": "GlamVelvetSofa.glb",
+      "png": "GlamVelvetSofa@variant=Champagne.png",
+      "pngSha256": "6b3e2c6103fa4e2fbd63afde1ae1f489b1752b633d85db875b7ea5814d1b4f38",
+      "pixelStdDev": 37.733,
+      "modelCoverage": 0.1256,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 4196,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      },
+      "model": "GlamVelvetSofa",
+      "variantNames": [
+        "Champagne",
+        "Navy",
+        "Gray",
+        "Black",
+        "Pale Pink"
+      ],
+      "sameAsDefault": false
+    },
+    {
+      "name": "GlamVelvetSofa@variant=Navy",
+      "status": "OK",
+      "variant": "Navy",
+      "file": "GlamVelvetSofa.glb",
+      "png": "GlamVelvetSofa@variant=Navy.png",
+      "pngSha256": "2d28c3242b3a596958472ad1d8344c1fd93620cc0eeb94882acb9f67a97cb2e4",
+      "pixelStdDev": 42.931,
+      "modelCoverage": 0.1262,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 4196,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      },
+      "model": "GlamVelvetSofa",
+      "variantNames": [
+        "Champagne",
+        "Navy",
+        "Gray",
+        "Black",
+        "Pale Pink"
+      ],
+      "sameAsDefault": true
+    },
+    {
+      "name": "GlamVelvetSofa@variant=Gray",
+      "status": "OK",
+      "variant": "Gray",
+      "file": "GlamVelvetSofa.glb",
+      "png": "GlamVelvetSofa@variant=Gray.png",
+      "pngSha256": "caa1df2204fd70dde5a3fe601d75d73b8e03cfe7a195aec93083db4af457ae8b",
+      "pixelStdDev": 28.474,
+      "modelCoverage": 0.1186,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 4196,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      },
+      "model": "GlamVelvetSofa",
+      "variantNames": [
+        "Champagne",
+        "Navy",
+        "Gray",
+        "Black",
+        "Pale Pink"
+      ],
+      "sameAsDefault": false
+    },
+    {
+      "name": "GlamVelvetSofa@variant=Black",
+      "status": "OK",
+      "variant": "Black",
+      "file": "GlamVelvetSofa.glb",
+      "png": "GlamVelvetSofa@variant=Black.png",
+      "pngSha256": "0732bbbd4625ceb4e91c8d1f797059190a1e2f14495a12c320c3fb04c8e764e3",
+      "pixelStdDev": 47.589,
+      "modelCoverage": 0.1262,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 4196,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      },
+      "model": "GlamVelvetSofa",
+      "variantNames": [
+        "Champagne",
+        "Navy",
+        "Gray",
+        "Black",
+        "Pale Pink"
+      ],
+      "sameAsDefault": false
+    },
+    {
+      "name": "GlamVelvetSofa@variant=Pale Pink",
+      "status": "OK",
+      "variant": "Pale Pink",
+      "file": "GlamVelvetSofa.glb",
+      "png": "GlamVelvetSofa@variant=Pale Pink.png",
+      "pngSha256": "2569cc0b216d9837762c9f0091a85eca005d0d3fe40a0cc83fcd342451019ba3",
+      "pixelStdDev": 29.641,
+      "modelCoverage": 0.1261,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 4196,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      },
+      "model": "GlamVelvetSofa",
+      "variantNames": [
+        "Champagne",
+        "Navy",
+        "Gray",
+        "Black",
+        "Pale Pink"
+      ],
+      "sameAsDefault": false
+    },
+    {
+      "name": "GlassBrokenWindow",
+      "status": "OK",
+      "variant": "default",
+      "file": "GlassBrokenWindow.glb",
+      "png": "GlassBrokenWindow.png",
+      "pngSha256": "32601c236fdbd1c8868fcc8c182488bce708ddcd6c2b75d43aad2dc3e2879ec9",
+      "pixelStdDev": 33.53,
+      "modelCoverage": 0.4905,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 987,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "GlassHurricaneCandleHolder",
+      "status": "OK",
+      "variant": "default",
+      "file": "GlassHurricaneCandleHolder.glb",
+      "png": "GlassHurricaneCandleHolder.png",
+      "pngSha256": "34c3138a19314f4cdfb95314cdf4148d014327b1d3d5db35423db19465e87417",
+      "pixelStdDev": 36.7,
+      "modelCoverage": 0.3191,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 4126,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "GlassVaseFlowers",
+      "status": "OK",
+      "variant": "default",
+      "file": "GlassVaseFlowers.glb",
+      "png": "GlassVaseFlowers.png",
+      "pngSha256": "c82d4c6cab3d8150f724e38f1773ea713750abd9c647d7635652d3d0bdefd335",
+      "pixelStdDev": 32.698,
+      "modelCoverage": 0.1267,
+      "animationIndices": [],
+      "deterministicRerender": false,
+      "sceneStats": {
+        "meshCount": 4,
+        "faceCount": 14036,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 1
+      }
+    },
+    {
+      "name": "IORTestGrid",
+      "status": "OK",
+      "variant": "default",
+      "file": "IORTestGrid.glb",
+      "png": "IORTestGrid.png",
+      "pngSha256": "df9a97ac105618d8134fe43c0dfb63338067c2d9cd34b39768feb5a4b1bf307f",
+      "pixelStdDev": 52.767,
+      "modelCoverage": 0.4077,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 23,
+        "faceCount": 30945,
+        "opaqueMaterialsCount": 23,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "IridescenceAbalone",
+      "status": "OK",
+      "variant": "default",
+      "file": "IridescenceAbalone.glb",
+      "png": "IridescenceAbalone.png",
+      "pngSha256": "2dd778a2cc0e2307b1d389fad7e5c5db69c3660dd5df246dcbf60e433a3d51a5",
+      "pixelStdDev": 35.666,
+      "modelCoverage": 0.2649,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 6036,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "IridescenceDielectricSpheres",
+      "status": "OK",
+      "variant": "default",
+      "file": "IridescenceDielectricSpheres.gltf",
+      "png": "IridescenceDielectricSpheres.png",
+      "pngSha256": "2150d818c839bcdc81cf04d8d3eaf414d85b88729c89a240f936dc9ba361b025",
+      "pixelStdDev": 32.576,
+      "modelCoverage": 0.2225,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 346,
+        "faceCount": 617406,
+        "opaqueMaterialsCount": 343,
+        "transparentMaterialsCount": 1
+      }
+    },
+    {
+      "name": "IridescenceLamp",
+      "status": "OK",
+      "variant": "default",
+      "file": "IridescenceLamp.glb",
+      "png": "IridescenceLamp.png",
+      "pngSha256": "7deaa400c15e92b3712191428b39e01a9abc4836ed688e3aa8701976df140710",
+      "pixelStdDev": 46.821,
+      "modelCoverage": 0.2642,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 18866,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "IridescenceMetallicSpheres",
+      "status": "OK",
+      "variant": "default",
+      "file": "IridescenceMetallicSpheres.gltf",
+      "png": "IridescenceMetallicSpheres.png",
+      "pngSha256": "66f062e09e076dff9b0d1dbbe1bb8b21875b51551ced108a8c30a7168b1e4781",
+      "pixelStdDev": 43.407,
+      "modelCoverage": 0.2366,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 346,
+        "faceCount": 617406,
+        "opaqueMaterialsCount": 343,
+        "transparentMaterialsCount": 1
+      }
+    },
+    {
+      "name": "IridescenceSuzanne",
+      "status": "OK",
+      "variant": "default",
+      "file": "IridescenceSuzanne.glb",
+      "png": "IridescenceSuzanne.png",
+      "pngSha256": "0baae5b08a4657e730f636044d304881f44498283ce170b7c087dd8b88788870",
+      "pixelStdDev": 29.49,
+      "modelCoverage": 0.0777,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 11808,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "LightsPunctualLamp",
+      "status": "OK",
+      "variant": "default",
+      "file": "LightsPunctualLamp.glb",
+      "png": "LightsPunctualLamp.png",
+      "pngSha256": "2275fc6ec1817a2f816f9e2bccf0a0edecb903b5f2d4780ccf23d07dca69808e",
+      "pixelStdDev": 40.22,
+      "modelCoverage": 0.1402,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 6000,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 1
+      }
+    },
+    {
+      "name": "MandarinOrange",
+      "status": "OK",
+      "variant": "default",
+      "file": "MandarinOrange.gltf",
+      "png": "MandarinOrange.png",
+      "pngSha256": "b338bfbcb2d935fd052a3ce3ae340af11e0d1f311290909b8b32864777db4e4e",
+      "pixelStdDev": 31.181,
+      "modelCoverage": 0.1587,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 40836,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "MaterialsVariantsShoe",
+      "status": "OK",
+      "variant": "default",
+      "file": "MaterialsVariantsShoe.glb",
+      "png": "MaterialsVariantsShoe.png",
+      "pngSha256": "920db7077274232823b02b2dcec93b0f610519f514bd1bd795f4c3647a3c533f",
+      "pixelStdDev": 41.299,
+      "modelCoverage": 0.2029,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 22700,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "MaterialsVariantsShoe@variant=midnight",
+      "status": "OK",
+      "variant": "midnight",
+      "file": "MaterialsVariantsShoe.glb",
+      "png": "MaterialsVariantsShoe@variant=midnight.png",
+      "pngSha256": "920db7077274232823b02b2dcec93b0f610519f514bd1bd795f4c3647a3c533f",
+      "pixelStdDev": 41.299,
+      "modelCoverage": 0.2029,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 22700,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "MaterialsVariantsShoe",
+      "variantNames": [
+        "midnight",
+        "beach",
+        "street"
+      ],
+      "sameAsDefault": true
+    },
+    {
+      "name": "MaterialsVariantsShoe@variant=beach",
+      "status": "OK",
+      "variant": "beach",
+      "file": "MaterialsVariantsShoe.glb",
+      "png": "MaterialsVariantsShoe@variant=beach.png",
+      "pngSha256": "a1bcd7d79afc59e3e854beea24bf875fa3bfd120a7490a7a4cc44b9b98f1351f",
+      "pixelStdDev": 31.949,
+      "modelCoverage": 0.2025,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 22700,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "MaterialsVariantsShoe",
+      "variantNames": [
+        "midnight",
+        "beach",
+        "street"
+      ],
+      "sameAsDefault": false
+    },
+    {
+      "name": "MaterialsVariantsShoe@variant=street",
+      "status": "OK",
+      "variant": "street",
+      "file": "MaterialsVariantsShoe.glb",
+      "png": "MaterialsVariantsShoe@variant=street.png",
+      "pngSha256": "27cb0b841e7061499f7b11a91c041e64740fdc7bc904997009cc229d7851187d",
+      "pixelStdDev": 47.766,
+      "modelCoverage": 0.2022,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 22700,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      },
+      "model": "MaterialsVariantsShoe",
+      "variantNames": [
+        "midnight",
+        "beach",
+        "street"
+      ],
+      "sameAsDefault": false
+    },
+    {
+      "name": "MosquitoInAmber",
+      "status": "OK",
+      "variant": "default",
+      "file": "MosquitoInAmber.glb",
+      "png": "MosquitoInAmber.png",
+      "pngSha256": "40d25b9526ddfb84a2029ac05bb0c3accf7656fa59182cdac67246e42b7fb0d7",
+      "pixelStdDev": 42.08,
+      "modelCoverage": 0.35,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 14349,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "NodeVisibilityTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "NodeVisibilityTest.glb",
+      "png": "NodeVisibilityTest.png",
+      "pngSha256": "dd498aa1f90d743c52f949691d5a8666245170739c9c152ad92bf8930709512b",
+      "pixelStdDev": 33.481,
+      "modelCoverage": 0.1494,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 8,
+        "faceCount": 16,
+        "opaqueMaterialsCount": 8,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "PlaysetLightTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "PlaysetLightTest.glb",
+      "png": "PlaysetLightTest.png",
+      "pngSha256": "50e87e797236aea6218cbbd82c5e8cf2c1a234a8c59f2e0716d7cded7ea0cf49",
+      "pixelStdDev": 29.11,
+      "modelCoverage": 0.0306,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 6,
+        "faceCount": 129693,
+        "opaqueMaterialsCount": 6,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "PointLightIntensityTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "PointLightIntensityTest.glb",
+      "png": "PointLightIntensityTest.png",
+      "pngSha256": "3e00d1b4b17c1e74543dc1248d99df8abb4b671e3d3a1152407ed4939f662754",
+      "pixelStdDev": 44.312,
+      "modelCoverage": 0.4803,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 7,
+        "faceCount": 1620,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "PotOfCoals",
+      "status": "OK",
+      "variant": "default",
+      "file": "PotOfCoals.glb",
+      "png": "PotOfCoals.png",
+      "pngSha256": "1a659f24a7c649244a1ad6259ed0595755fbbab68d148e5e20d28bc8e642f5bc",
+      "pixelStdDev": 49.609,
+      "modelCoverage": 0.2578,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 18223,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "ScatterTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "ScatterTest.glb",
+      "png": "ScatterTest.png",
+      "pngSha256": "bc903fafa1d8a524aab6443436e21c827e5702c2f429e44d47d83b49f035c988",
+      "pixelStdDev": 42.77,
+      "modelCoverage": 0.2836,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 33,
+        "faceCount": 3592,
+        "opaqueMaterialsCount": 28,
+        "transparentMaterialsCount": 1
+      }
+    },
+    {
+      "name": "ScatteringSkull",
+      "status": "OK",
+      "variant": "default",
+      "file": "ScatteringSkull.glb",
+      "png": "ScatteringSkull.png",
+      "pngSha256": "a34f64e826baf52e244c995e289470000c7a528ba744f134d3628d615a623daa",
+      "pixelStdDev": 54.295,
+      "modelCoverage": 0.2108,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 188871,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "SheenChair",
+      "status": "OK",
+      "variant": "default",
+      "file": "SheenChair.glb",
+      "png": "SheenChair.png",
+      "pngSha256": "4b82d6d4f9a4c53b02ec51e1c48a0cbfefd3b443b95de629a046674710b97eca",
+      "pixelStdDev": 45.511,
+      "modelCoverage": 0.1933,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 4,
+        "faceCount": 39936,
+        "opaqueMaterialsCount": 4,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "SheenChair@variant=Mango Velvet",
+      "status": "OK",
+      "variant": "Mango Velvet",
+      "file": "SheenChair.glb",
+      "png": "SheenChair@variant=Mango Velvet.png",
+      "pngSha256": "4b82d6d4f9a4c53b02ec51e1c48a0cbfefd3b443b95de629a046674710b97eca",
+      "pixelStdDev": 45.511,
+      "modelCoverage": 0.1933,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 4,
+        "faceCount": 39936,
+        "opaqueMaterialsCount": 4,
+        "transparentMaterialsCount": 0
+      },
+      "model": "SheenChair",
+      "variantNames": [
+        "Mango Velvet",
+        "Peacock Velvet"
+      ],
+      "sameAsDefault": true
+    },
+    {
+      "name": "SheenChair@variant=Peacock Velvet",
+      "status": "OK",
+      "variant": "Peacock Velvet",
+      "file": "SheenChair.glb",
+      "png": "SheenChair@variant=Peacock Velvet.png",
+      "pngSha256": "6f8689a72a0849553fa24f65da3394305062d4b3ba24e01e8128bc03d25488d2",
+      "pixelStdDev": 47.257,
+      "modelCoverage": 0.1935,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 4,
+        "faceCount": 39936,
+        "opaqueMaterialsCount": 4,
+        "transparentMaterialsCount": 0
+      },
+      "model": "SheenChair",
+      "variantNames": [
+        "Mango Velvet",
+        "Peacock Velvet"
+      ],
+      "sameAsDefault": false
+    },
+    {
+      "name": "SheenCloth",
+      "status": "OK",
+      "variant": "default",
+      "file": "SheenCloth.gltf",
+      "png": "SheenCloth.png",
+      "pngSha256": "7782ac8027a1f875adb97778c92949a6d62b3012ee8f69c22ebf2a03c7ad7320",
+      "pixelStdDev": 39.365,
+      "modelCoverage": 0.1375,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 115200,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "SheenTestGrid",
+      "status": "OK",
+      "variant": "default",
+      "file": "SheenTestGrid.glb",
+      "png": "SheenTestGrid.png",
+      "pngSha256": "8d235a73958b9d9102fbadbfab16416b4f3f4b9f1b5d4321421ce88d64bdd9bb",
+      "pixelStdDev": 39.522,
+      "modelCoverage": 0.2453,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 20,
+        "faceCount": 21646,
+        "opaqueMaterialsCount": 19,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "SheenWoodLeatherSofa",
+      "status": "OK",
+      "variant": "default",
+      "file": "SheenWoodLeatherSofa.glb",
+      "png": "SheenWoodLeatherSofa.png",
+      "pngSha256": "c56c3fbfd9f38b5e0f92f5c144990d637ec166caa646fe9bc3501a2fa13b9a34",
+      "pixelStdDev": 51.936,
+      "modelCoverage": 0.2833,
+      "animationIndices": [],
+      "deterministicRerender": false,
+      "sceneStats": {
+        "meshCount": 6,
+        "faceCount": 46492,
+        "opaqueMaterialsCount": 5,
+        "transparentMaterialsCount": 1
+      }
+    },
+    {
+      "name": "SimpleInstancing",
+      "status": "OK",
+      "variant": "default",
+      "file": "SimpleInstancing.glb",
+      "png": "SimpleInstancing.png",
+      "pngSha256": "c0aeba214d7c2c199fe3355676ea5877c7291a12f48f97ff5cc1dae1726ab06e",
+      "pixelStdDev": 35.596,
+      "modelCoverage": 0.5802,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 12,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "SpecularSilkPouf",
+      "status": "OK",
+      "variant": "default",
+      "file": "SpecularSilkPouf.glb",
+      "png": "SpecularSilkPouf.png",
+      "pngSha256": "feb58ef0469772b59c76efcf5fcfbf5fc93d78d4a4fa68405d6d30bdc84a345b",
+      "pixelStdDev": 42.897,
+      "modelCoverage": 0.1666,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 81280,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "SpecularTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "SpecularTest.glb",
+      "png": "SpecularTest.png",
+      "pngSha256": "dd790e2d0b15c607e02bafe6bed9ad45211ef1e9ef8f4193504ce64a0b0a2f4a",
+      "pixelStdDev": 57.789,
+      "modelCoverage": 0.3586,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 24,
+        "faceCount": 44828,
+        "opaqueMaterialsCount": 24,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "StainedGlassLamp",
+      "status": "OK",
+      "variant": "default",
+      "file": "StainedGlassLamp.gltf",
+      "png": "StainedGlassLamp.png",
+      "pngSha256": "a656826934729408a495cce25f4adf65c7d5f8ac5f59739296748b99cf5d5708",
+      "pixelStdDev": 41.215,
+      "modelCoverage": 0.1588,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 8,
+        "faceCount": 35132,
+        "opaqueMaterialsCount": 8,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "StainedGlassLamp@variant=Lamp on",
+      "status": "OK",
+      "variant": "Lamp on",
+      "file": "StainedGlassLamp.gltf",
+      "png": "StainedGlassLamp@variant=Lamp on.png",
+      "pngSha256": "a656826934729408a495cce25f4adf65c7d5f8ac5f59739296748b99cf5d5708",
+      "pixelStdDev": 41.215,
+      "modelCoverage": 0.1588,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 8,
+        "faceCount": 35132,
+        "opaqueMaterialsCount": 8,
+        "transparentMaterialsCount": 0
+      },
+      "model": "StainedGlassLamp",
+      "variantNames": [
+        "Lamp on",
+        "Lamp off"
+      ],
+      "sameAsDefault": true
+    },
+    {
+      "name": "StainedGlassLamp@variant=Lamp off",
+      "status": "OK",
+      "variant": "Lamp off",
+      "file": "StainedGlassLamp.gltf",
+      "png": "StainedGlassLamp@variant=Lamp off.png",
+      "pngSha256": "fd021653ba914b4c9e267a5cb4e9782ff93d1b8779880d93f1640b25f9383fbf",
+      "pixelStdDev": 43.838,
+      "modelCoverage": 0.1589,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 8,
+        "faceCount": 35132,
+        "opaqueMaterialsCount": 8,
+        "transparentMaterialsCount": 0
+      },
+      "model": "StainedGlassLamp",
+      "variantNames": [
+        "Lamp on",
+        "Lamp off"
+      ],
+      "sameAsDefault": false
+    },
+    {
+      "name": "SunglassesKhronos",
+      "status": "OK",
+      "variant": "default",
+      "file": "SunglassesKhronos.glb",
+      "png": "SunglassesKhronos.png",
+      "pngSha256": "fc750be55a3669431a49ec74bd7f57cd3a3ccec3c47091a52a7e96bb532590b1",
+      "pixelStdDev": 39.776,
+      "modelCoverage": 0.126,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 8,
+        "faceCount": 13396,
+        "opaqueMaterialsCount": 5,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "TextureTransformMultiTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "TextureTransformMultiTest.glb",
+      "png": "TextureTransformMultiTest.png",
+      "pngSha256": "3d52f9ca64ff4672b83ea98e7bcdf0abfff7e31f75ce89a5a903c6c9feb4fbf6",
+      "pixelStdDev": 58.301,
+      "modelCoverage": 0.4917,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 29,
+        "faceCount": 3956,
+        "opaqueMaterialsCount": 29,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "TextureTransformTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "TextureTransformTest.gltf",
+      "png": "TextureTransformTest.png",
+      "pngSha256": "54a80bf05fdf5e1fca5d0b26ffa32c6462966a9e2a845f3ac2b0eb9ed270c491",
+      "pixelStdDev": 55.598,
+      "modelCoverage": 0.4618,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 12,
+        "faceCount": 24,
+        "opaqueMaterialsCount": 9,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "ToyCar",
+      "status": "OK",
+      "variant": "default",
+      "file": "ToyCar.glb",
+      "png": "ToyCar.png",
+      "pngSha256": "345960924d7e071025b4e7fdf028e157c7bf1285a7c3338e403ac74d619248b3",
+      "pixelStdDev": 42.533,
+      "modelCoverage": 0.1148,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 108936,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "TrafficCone",
+      "status": "OK",
+      "variant": "default",
+      "file": "TrafficCone.glb",
+      "png": "TrafficCone.png",
+      "pngSha256": "ccb5ea4ce5d1801facffcac2cb95fbc41e25e185ee90cd2fdcb7b5e9fe304ea6",
+      "pixelStdDev": 26.554,
+      "modelCoverage": 0.0174,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 4,
+        "faceCount": 17224,
+        "opaqueMaterialsCount": 4,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "TransmissionOrderTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "TransmissionOrderTest.glb",
+      "png": "TransmissionOrderTest.png",
+      "pngSha256": "be4891db2a571611f9dc9d6adcabea17c04c42cdcd80ce226bf30e8cb54735ae",
+      "pixelStdDev": 30.995,
+      "modelCoverage": 0.2039,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 20,
+        "faceCount": 50280,
+        "opaqueMaterialsCount": 5,
+        "transparentMaterialsCount": 1
+      }
+    },
+    {
+      "name": "TransmissionRoughnessTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "TransmissionRoughnessTest.glb",
+      "png": "TransmissionRoughnessTest.png",
+      "pngSha256": "ae5fe594cb658e8183b70d037e5a4be7a4cc09c62309252008e7320fbd63bea8",
+      "pixelStdDev": 31.794,
+      "modelCoverage": 0.3079,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 9,
+        "faceCount": 77792,
+        "opaqueMaterialsCount": 9,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "TransmissionTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "TransmissionTest.glb",
+      "png": "TransmissionTest.png",
+      "pngSha256": "d78edb52175685d40abfa847aecfb32fd4971f6cb0ee4fe74ba5a7edcf48ed19",
+      "pixelStdDev": 32.133,
+      "modelCoverage": 0.2035,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 22,
+        "faceCount": 128775,
+        "opaqueMaterialsCount": 14,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "TransmissionThinwallTestGrid",
+      "status": "OK",
+      "variant": "default",
+      "file": "TransmissionThinwallTestGrid.glb",
+      "png": "TransmissionThinwallTestGrid.png",
+      "pngSha256": "ba7b083fbf3bf5761c8198036b75f6c36d48ddb727aaa55dafc1f809c70dbdb5",
+      "pixelStdDev": 30.894,
+      "modelCoverage": 0.2305,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 14,
+        "faceCount": 13982,
+        "opaqueMaterialsCount": 13,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "USDShaderBallForGltf",
+      "status": "OK",
+      "variant": "default",
+      "file": "USDShaderBallForGltf.glb",
+      "png": "USDShaderBallForGltf.png",
+      "pngSha256": "2dc54d656d3084e9c6cddd6de7cc9b7da6ae5ed7c86f1106bf21c762ed490ff3",
+      "pixelStdDev": 42.481,
+      "modelCoverage": 0.2418,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 4,
+        "faceCount": 32996,
+        "opaqueMaterialsCount": 3,
+        "transparentMaterialsCount": 0
+      }
+    },
+    {
+      "name": "UnlitTest",
+      "status": "OK",
+      "variant": "default",
+      "file": "UnlitTest.glb",
+      "png": "UnlitTest.png",
+      "pngSha256": "5191735e5577f4981c512b78bc21578d6768e7fef71e6c718af3c6b84d8b8900",
+      "pixelStdDev": 50.058,
+      "modelCoverage": 0.2723,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 88,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0
+      }
+    }
+  ]
+}

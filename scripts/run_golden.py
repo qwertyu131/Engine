@@ -36,6 +36,8 @@ Render case (rendered by headless, compared against a reference PNG):
                                        #   non-ASCII / spaced paths); default <out-dir>/render/<name>.png
     "sg": [str, ...],                  # optional (plan F5 Task 1): headless --sg <v> per entry ("2", "ShadowQuality=0")
     "ini": [str, ...],                 # optional (plan F5 Task 1): headless --ini <repo-relative path> per entry
+    "variant": str,                    # optional (plan F6 Task 1): headless --variant <name|index> (a
+                                       #   KHR_materials_variants name or index; the option arrives in F6 Task 8)
     "differsFrom": {"case": str, "minMeanFlip": number > 0},   # optional (plan F5 Task 1): after both renders, mean
                                        #   FLIP(this, that case) >= minMeanFlip, else FAIL "renders equal to <case>"
                                        #   (computed by golden as a helper comparison "<name>.differsFrom")
@@ -233,7 +235,7 @@ def load_manifest(path: Path) -> dict:
             if "set" not in c:
                 raise DriverError(f"case '{name}': 'expectedFail' needs a 'set' (the 10 % cap is per case set)")
         if "compareWith" in c:
-            for key in ("sg", "ini", "differsFrom", "sameAs"):
+            for key in ("sg", "ini", "differsFrom", "sameAs", "variant"):
                 if key in c:
                     raise DriverError(f"case '{name}': '{key}' is a render-case key (not for a compare case)")
             for key in ("test", "compareWith"):
@@ -304,6 +306,8 @@ def load_manifest(path: Path) -> dict:
                     not isinstance(mmf, (int, float)) or isinstance(mmf, bool) or not math.isfinite(mmf) or mmf <= 0:
                 raise DriverError(f"case '{name}': 'differsFrom' must be {{\"case\": <render case>, "
                                   f"\"minMeanFlip\": <number > 0>}}")
+        if "variant" in c and (not isinstance(c["variant"], str) or not c["variant"]):
+            raise DriverError(f"case '{name}': 'variant' must be a non-empty string (a variant name or index)")
         if "sameAs" in c and (not isinstance(c["sameAs"], str) or not c["sameAs"]):
             raise DriverError(f"case '{name}': 'sameAs' must be a render case name")
         renders.add(name)
@@ -632,6 +636,8 @@ def headless_command(headless: Path, case: dict, png: Path) -> list[str]:
         cmd += ["--ini", str(REPO / ini) if not Path(ini).is_absolute() else ini]
     for sg in case.get("sg") or []:
         cmd += ["--sg", sg]
+    if case.get("variant") is not None:  # plan F6 Task 1
+        cmd += ["--variant", case["variant"]]
     return cmd
 
 

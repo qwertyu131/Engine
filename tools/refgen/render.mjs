@@ -16,6 +16,16 @@
 // per entry the time, the animationIndices and timeMechanism "setFixedTime". A timed render whose two renders differ
 // (deterministicRerender false) is a failure. Models without a --times entry render at t = 0 as before.
 //
+//   node tools/refgen/render.mjs --models MaterialsVariantsShoe --variants "MaterialsVariantsShoe=midnight,beach" --out tests/golden/ref/sample-viewer-f06
+//
+// --variants (plan F6 Task 1) also renders the listed KHR_materials_variants of a model: state.variant = <name> (API.md
+// gltfState.variant; module l. 4303 matches the name against gltf.variants), output <Model>@variant=<name>.png. The
+// default render of the model keeps state.variant unset (the default materials). A name the asset does not define is a
+// failure (Sample-Viewer would silently draw the default materials). settings.json records per entry the variant, per
+// variant entry whether its image equals the default render's (sameAsDefault), and maxAnisotropy (the WebGL
+// MAX_TEXTURE_MAX_ANISOTROPY_EXT that Sample-Viewer uses for every LINEAR mag + *_MIPMAP_LINEAR min sampler, l. 2128,
+// 2373-2379).
+//
 // Drives the official Khronos glTF sample renderer (npm @khronosgroup/gltf-viewer, pinned in
 // package-lock.json) inside the installed Firefox (Puppeteer, WebDriver BiDi; no browser download).
 // Every fixed rendering parameter is written to <out>/settings.json; F3 reference mode must
@@ -27,7 +37,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
-import { parseArgs, rgbaBottomUpToRgbTopDown, encodePngRgb, pixelStats, sha256Hex, differingPixelFraction, timedName } from './lib.mjs';
+import { parseArgs, rgbaBottomUpToRgbTopDown, encodePngRgb, pixelStats, sha256Hex, differingPixelFraction, timedName, variantName } from './lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
@@ -170,6 +180,7 @@ canvas.style.width = S.width + 'px'; canvas.style.height = S.height + 'px';
 const gl = canvas.getContext('webgl2', S.contextAttributes);
 if (!gl) throw new Error('webgl2 context unavailable');
 const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
 const view = new GltfView(gl);
 // Same wiring as the Sample-Viewer app: Draco from the draco3d package, wasm served next to it.
 const dracoLib = (opts) => DracoDecoderModule({ ...opts, locateFile: () => '/draco/draco_decoder.wasm' });
@@ -202,8 +213,9 @@ window.__refgen = {
     vendor: dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
     version: gl.getParameter(gl.VERSION),
     toneMapConst: p.toneMap,
+    maxAnisotropy: aniso ? gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : null,
   },
-  async render(url, time) {
+  async render(url, time, variant) {
     state.gltf = await loader.loadGltf(url);
     state.sceneIndex = state.gltf.scene ?? 0;
     state.cameraIndex = undefined;
@@ -223,6 +235,12 @@ window.__refgen = {
       if (state.animationTimer.elapsedSec() !== time) throw new Error('animation timer at ' + state.animationTimer.elapsedSec() + ', not ' + time);
     }
     state.variant = undefined;
+    const variantNames = (state.gltf.variants ?? []).map((v) => v.name);
+    if (variant !== null && variant !== undefined) {
+      // Plan F6 Task 1: KHR_materials_variants by name (drawPrimitive, module l. 4303).
+      if (!variantNames.includes(variant)) throw new Error('variant ' + JSON.stringify(variant) + ' not in gltf.variants ' + JSON.stringify(variantNames));
+      state.variant = variant;
+    }
     // As the Sample-Viewer app does (src/main.js applyLoadedGltf): world transforms first,
     // otherwise the fit camera measures untransformed extents.
     state.gltf.scenes[state.sceneIndex].applyTransformHierarchy(state.gltf);
@@ -250,7 +268,7 @@ window.__refgen = {
       state.gltf.scenes[state.sceneIndex] = scene;
     }
     const elapsed = state.animationTimer.elapsedSec();
-    return { pixels: b64(px), background: b64(bg), backgroundStats: bgStats, stats, animationIndices: [...state.animationIndices], elapsed };
+    return { pixels: b64(px), background: b64(bg), backgroundStats: bgStats, stats, animationIndices: [...state.animationIndices], elapsed, variant: state.variant ?? null, variantNames };
   },
 };
 window.__refgenReady = true;
@@ -311,10 +329,16 @@ async function openPage(browser, baseUrl, width, height, errors) {
   return page;
 }
 
-async function renderOne(page, model, width, height, errors, time = null) {
+async function renderOne(page, model, width, height, errors, time = null, variant = null) {
   const before = errors.length;
-  const r1 = await page.evaluate((u, t) => window.__refgen.render(u, t), model.urlPath, time);
-  const r2 = await page.evaluate((u, t) => window.__refgen.render(u, t), model.urlPath, time);
+  let r1, r2;
+  try {
+    r1 = await page.evaluate((u, t, v) => window.__refgen.render(u, t, v), model.urlPath, time, variant);
+    r2 = await page.evaluate((u, t, v) => window.__refgen.render(u, t, v), model.urlPath, time, variant);
+  } catch (e) {
+    if (variant === null) throw e;
+    return { problems: [String(e.message ?? e)] }; // plan F6 Task 1: an unknown variant name fails that job only
+  }
   const newErrors = errors.slice(before);
   const rgba1 = Buffer.from(r1.pixels, 'base64');
   const rgba2 = Buffer.from(r2.pixels, 'base64');
@@ -339,7 +363,8 @@ async function renderOne(page, model, width, height, errors, time = null) {
     if (h1 !== h2) problems.push('timed render not deterministic: the two renders differ');
     if (r1.elapsed !== time || r2.elapsed !== time) problems.push(`elapsedSec() ${r1.elapsed} / ${r2.elapsed} after the capture, not ${time}`);
   }
-  return { rgb, stats: st, sceneStats: r1.stats, coverage, animationIndices: r1.animationIndices, deterministic: h1 === h2, problems };
+  if (variant !== null && (r1.variant !== variant || r2.variant !== variant)) problems.push(`state.variant ${r1.variant} / ${r2.variant}, not ${variant}`);
+  return { rgb, stats: st, sceneStats: r1.stats, coverage, animationIndices: r1.animationIndices, deterministic: h1 === h2, variantNames: r1.variantNames, problems };
 }
 
 async function main() {
@@ -355,6 +380,11 @@ async function main() {
   if (args.usePunctual) {
     settings.usePunctual = true;
     settings.usePunctualNote = 'refgen --use-punctual (plan F3 Task 7): KHR_lights_punctual on, every light of the scene (renderer.js getVisibleLights), Sample-Viewer has no shadows';
+  }
+  if (args.variants) {
+    settings.variantsNote = 'refgen --variants (plan F6 Task 1): the entries <Model>@variant=<name> render with state.variant = <name> '
+      + '(module l. 4303 drawPrimitive: the primitive mapping whose variants contain the index of that name); every other entry keeps '
+      + 'state.variant unset (default materials)';
   }
   if (args.times) {
     settings.timesNote = 'refgen --times (plan F4 Task 6): the models listed in models[] with a time render at that time: '
@@ -400,15 +430,18 @@ async function main() {
 
     const results = [];
     let failed = 0;
-    // One job per model, or per (model, time) for the models of --times (plan F4 Task 6).
+    // One job per model, or per (model, time) for the models of --times (plan F4 Task 6); plus one per (model, variant)
+    // after the model's default render for the models of --variants (plan F6 Task 1).
     const jobs = [];
     for (const m of models) {
       const times = args.times?.get(m.name);
-      if (!times) jobs.push({ m, name: m.name, time: null, timeText: null });
-      else for (const t of times) jobs.push({ m, name: timedName(m.name, t.text), time: t.value, timeText: t.text });
+      if (!times) jobs.push({ m, name: m.name, time: null, timeText: null, variant: null });
+      else for (const t of times) jobs.push({ m, name: timedName(m.name, t.text), time: t.value, timeText: t.text, variant: null });
+      for (const v of args.variants?.get(m.name) ?? []) jobs.push({ m, name: variantName(m.name, v), time: null, timeText: null, variant: v });
     }
-    for (const { m, name, time, timeText } of jobs) {
-      const r = await renderOne(page, m, args.width, args.height, errors, time);
+    const defaultSha = new Map();
+    for (const { m, name, time, timeText, variant } of jobs) {
+      const r = await renderOne(page, m, args.width, args.height, errors, time, variant);
       if (r.problems.length) {
         failed++;
         console.error(`FAIL ${name}: ${r.problems.join(' | ')}`);
@@ -417,6 +450,7 @@ async function main() {
       }
       const png = encodePngRgb(r.rgb, args.width, args.height);
       await fsp.writeFile(path.join(outDir, `${name}.png`), png);
+      if (variant === null && time === null) defaultSha.set(m.name, sha256Hex(png));
       console.log(`ok   ${name}  std-dev=${r.stats.stdDev.toFixed(2)} model-coverage=${(r.coverage * 100).toFixed(2)}% animations=[${r.animationIndices}] deterministic=${r.deterministic}`);
       const entry = {
         name, status: 'OK', variant: m.variant, file: m.file, png: `${name}.png`, pngSha256: sha256Hex(png),
@@ -424,6 +458,11 @@ async function main() {
         deterministicRerender: r.deterministic, sceneStats: r.sceneStats,
       };
       if (time !== null) Object.assign(entry, { model: m.name, time, timeText, timeMechanism: 'setFixedTime' });
+      if (args.variants) entry.variant = variant ?? 'default';
+      if (variant !== null) {
+        Object.assign(entry, { model: m.name, variantNames: r.variantNames });
+        if (defaultSha.has(m.name)) entry.sameAsDefault = defaultSha.get(m.name) === entry.pngSha256;
+      }
       results.push(entry);
     }
 
@@ -436,7 +475,7 @@ async function main() {
       launchAttempts: attempts,
       sampleAssets: assetsLock['glTF-Sample-Assets'],
       pinnedFiles: PINNED_FILES,
-      settings: { ...settings, modelDiffThreshold: MODEL_DIFF_THRESHOLD, minModelCoverage: MIN_MODEL_COVERAGE },
+      settings: { ...settings, modelDiffThreshold: MODEL_DIFF_THRESHOLD, minModelCoverage: MIN_MODEL_COVERAGE, maxAnisotropy: info.maxAnisotropy },
       models: results,
     };
     // Keep settings.json stable across re-runs that render the same set: merge by model name.

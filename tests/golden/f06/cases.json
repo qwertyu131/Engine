@@ -1,0 +1,6 @@
+{
+  "phase": "f06",
+  "comment": "Plan F6 golden phase. Each task includes its generated t<N>_cases.json (scripts/gen_material_subset.py --cases --task N) here and adds its hand-written cases (T0 own golden + sanity, probes) below.",
+  "include": [],
+  "cases": []
+}

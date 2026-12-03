@@ -177,9 +177,10 @@ void registerSettingsCVars(CVarRegistry& r) {
             "Point lights that cast shadows: the N with the largest intensity / max(distance to the camera, 0.1)^2, "
             "ties by index; the others light without a shadow; 0..64 (plan F5 Task 5)",
             0, 64);
-    boolean(r, "r.Shadow.Cache", false,
+    // Plan F6 Task 1: default 1 (F5 sg 3 vs sg 4 diagnosis: level 3 without the cache redrew every tile each frame).
+    boolean(r, "r.Shadow.Cache", true,
             "Shadow tile cache: re-render a tile only when its key (light view-projection, tile rect, casters with "
-            "their world matrix and pose version) changes; pixel-neutral (plan F5 Task 5)");
+            "their world matrix and pose version) changes; pixel-neutral (plan F5 Task 5; default 1 from F6)");
     // LightingQuality (K-F).
     integer(r, "r.Lighting.MaxLights", 64,
             "Punctual lights per object (forward light loop; T0 caps at 8, T1 / T2 at 64)", 0, 1024);

@@ -7,7 +7,7 @@ export const MODES = ['auto', 'firefox-headless', 'firefox-headed-offscreen'];
 const USAGE = `usage: node tools/refgen/render.mjs --models <A,B,...|all> --out <dir>
        [--width 512] [--height 512] [--mode auto|firefox-headless|firefox-headed-offscreen]
        [--firefox <firefox.exe>] [--settings <settings.json>] [--use-punctual]
-       [--times "<Model>=t1,t2;<Model>=t1"]`;
+       [--times "<Model>=t1,t2;<Model>=t1"] [--variants "<Model>=<name>,<name>;<Model>=<name>"]`;
 
 // --times (plan F4 Task 6): a decimal number > 0 (digits, optional fraction, optional exponent); no hex, NaN or
 // Infinity. Kept as written (file name <Model>@<t>.png) and as its value.
@@ -38,13 +38,44 @@ export function parseTimes(spec) {
   return out;
 }
 
+// --variants (plan F6 Task 1): KHR_materials_variants names per model, kept as written (outer spaces trimmed). A name
+// becomes part of a file name (<Model>@variant=<name>.png), so characters Windows forbids in file names are refused, and
+// so is "default" (Sample-Viewer's state.variant value for the default materials, module l. 4303).
+const UNSAFE_NAME_RE = /[<>:"/\\|?*\x00-\x1f]/;
+
+export function parseVariants(spec) {
+  const out = new Map();
+  for (const entry of spec.split(';')) {
+    const eq = entry.indexOf('=');
+    const model = eq > 0 ? entry.slice(0, eq).trim() : '';
+    if (!model) throw new Error(`--variants: entry '${entry}' is not <Model>=<name>,<name>,...`);
+    if (out.has(model)) throw new Error(`--variants: model '${model}' given twice`);
+    const names = [];
+    for (const raw of entry.slice(eq + 1).split(',')) {
+      const name = raw.trim();
+      if (!name) throw new Error(`--variants: empty variant name (model ${model})`);
+      if (UNSAFE_NAME_RE.test(name) || name.endsWith('.')) throw new Error(`--variants: '${name}' (model ${model}) cannot be part of a file name`);
+      if (name === 'default') throw new Error(`--variants: 'default' (model ${model}) is Sample-Viewer's default-materials value, not a variant`);
+      if (names.includes(name)) throw new Error(`--variants: '${name}' given twice for model ${model}`);
+      names.push(name);
+    }
+    out.set(model, names);
+  }
+  return out;
+}
+
+// The reference name of a variant render (settings.json entry name and <name>.png).
+export function variantName(model, variant) {
+  return `${model}@variant=${variant}`;
+}
+
 // The reference name of a timed render (settings.json entry name and <name>.png).
 export function timedName(model, timeText) {
   return `${model}@${timeText}`;
 }
 
 export function parseArgs(argv) {
-  const a = { models: null, out: null, width: 512, height: 512, mode: 'auto', settings: null, firefox: null, usePunctual: false, times: null };
+  const a = { models: null, out: null, width: 512, height: 512, mode: 'auto', settings: null, firefox: null, usePunctual: false, times: null, variants: null };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     if (k === '--use-punctual') { a.usePunctual = true; continue; } // plan F3 Task 7: KHR_lights_punctual on
@@ -61,6 +92,7 @@ export function parseArgs(argv) {
       case '--settings': a.settings = v(); break;
       case '--firefox': a.firefox = v(); break;
       case '--times': a.times = parseTimes(v()); break;
+      case '--variants': a.variants = parseVariants(v()); break;
       case '-h': case '--help': throw new Error(USAGE);
       default: throw new Error(`unknown argument '${k}'\n${USAGE}`);
     }
@@ -72,6 +104,16 @@ export function parseArgs(argv) {
   if (a.times && a.models) {
     for (const m of a.times.keys()) {
       if (!a.models.includes(m)) throw new Error(`--times: model '${m}' is not in --models`);
+    }
+  }
+  if (a.variants && a.models) {
+    for (const m of a.variants.keys()) {
+      if (!a.models.includes(m)) throw new Error(`--variants: model '${m}' is not in --models`);
+    }
+  }
+  if (a.variants && a.times) {
+    for (const m of a.variants.keys()) {
+      if (a.times.has(m)) throw new Error(`--variants: model '${m}' also has --times (render variants at t = 0 only)`);
     }
   }
   return a;

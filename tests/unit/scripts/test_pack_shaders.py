@@ -113,6 +113,20 @@ class PackShaders(unittest.TestCase):
             self.assertEqual(code, 0, err)  # 64 is inside the budget
             self.assertEqual(parse((Path(tmp) / "o" / "dxbc.shaderpack").read_bytes())["target"], 1)
 
+    def test_budget_line_per_target(self):
+        # plan F6 Task 1 (F5 carry-over): one line per target with the largest key count and its shader
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = Path(tmp) / "lib"
+            fake_library(lib, {"pbr": [f"T2_K{i:02d}" for i in range(20)], "shadow": [f"T2_S{i}" for i in range(8)],
+                               "background": ["default"]})
+            code, out, err = self.run_main(["--in", str(lib), "--out", str(Path(tmp) / "o"), "--targets", "spirv"])
+            self.assertEqual(code, 0, err)
+            self.assertIn("budget spirv: max 20 keys (pbr) <= 64", out.splitlines())
+            fake_library(lib, {"a": ["k1", "k2"], "b": ["k1", "k2"]}, target="dxbc")
+            code, out, err = self.run_main(["--in", str(lib), "--out", str(Path(tmp) / "o"), "--targets", "dxbc"])
+            self.assertEqual(code, 0, err)
+            self.assertIn("budget dxbc: max 2 keys (a) <= 64", out.splitlines())  # a tie names the first shader
+
     def test_usage_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(self.run_main(["--in", tmp, "--out", tmp])[0], 2)  # no summary.json

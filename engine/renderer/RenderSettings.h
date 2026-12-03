@@ -32,7 +32,7 @@
 //   r.Shadow.Distance     float   100   directional shadows reach this far from the camera (world units)
 //   r.Shadow.MaxPointLights int   10    (plan F5 Task 5) point lights that cast shadows: the N with the largest
 //                                       intensity / max(distance to the camera, 0.1)^2 (Shadows.h); 0..64
-//   r.Shadow.Cache        bool    0     (plan F5 Task 5) re-render a shadow tile only when its key changes (Passes.h);
+//   r.Shadow.Cache        bool    1     (plan F5 Task 5; default 1 from plan F6 Task 1) re-render a shadow tile only when its key changes (Passes.h);
 //                                       a cached frame is byte-identical to an uncached one
 //   sg.ShadowQuality      int     3     0..4, sets the r.Shadow.* row of the scalability table
 //   sg.LightingQuality    int     3     0..4, sets r.Lighting.* / r.IBL.Resolution / SpecularSamples / DiffuseMode, r.AO.Mode
@@ -116,7 +116,7 @@ struct LightingSettings {
     bool pointShadows = true;
     float shadowDistance = 100.0f;
     uint32_t maxPointShadows = 10; // r.Shadow.MaxPointLights (plan F5 Task 5)
-    bool shadowCache = false;      // r.Shadow.Cache (plan F5 Task 5)
+    bool shadowCache = true;       // r.Shadow.Cache (plan F5 Task 5; default 1 from plan F6 Task 1)
 };
 LightingSettings effectiveLighting();
 
