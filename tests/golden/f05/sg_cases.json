@@ -1,6 +1,6 @@
 {
   "phase": "f05",
-  "comment": "Plan F5 Task 6 scalability cases (included by cases.json): the K-E reference scene (tests/assets/f05/reference_scene.gltf, glTF camera 0, t = 0.5, 640x360). Goldens tests/golden/ref/f05/*.png are this renderer's D3D11 renders, generated once at Task 6 (spec K-C own goldens). sg.all.<n>: every group at level n (headless --sg n), d3d11 vs its golden, vulkan vs the same golden and vs the d3d11 render (thresholds measured, reasons per case). differsFrom: all 0 / all 2 / ShadowQuality=0 / LightingQuality=0 vs all 3 (minMeanFlip = half the measured mean FLIP). The absolute probes pair a pixel across two renders: the shadowed floor pixel of sg.all.3 vs the same pixel in sg.ShadowQuality0 (>= 30 % brighter there), and the highlight pixel of sg.all.3 vs sg.LightingQuality0 (R+G+B darker by >= 30 there); each render's probe pins its measured value (tol 6). sameAs: the five inert groups at 0 equal the all-3 render byte for byte; the user ini shadow_low.ini equals --sg ShadowQuality=0. Measured at Task 6 (Debug, d3d11): mean FLIP vs all 3: all 0 0.4107, all 2 0.2922, ShadowQuality=0 0.1637, LightingQuality=0 0.4973; vulkan vs d3d11 0.00013-0.00016.",
+  "comment": "Plan F5 Task 6 scalability cases (included by cases.json): the K-E reference scene (tests/assets/f05/reference_scene.gltf, glTF camera 0, t = 0.5, 640x360). Goldens tests/golden/ref/f05/*.png are this renderer's D3D11 renders, generated once at Task 6 (spec K-C own goldens). sg.all.<n>: every group at level n (headless --sg n), d3d11 vs its golden, vulkan vs the same golden and vs the d3d11 render (thresholds measured, reasons per case). differsFrom: all 0 / all 2 / ShadowQuality=0 / LightingQuality=0 vs all 3 (minMeanFlip = half the measured mean FLIP). The absolute probes pair a pixel across two renders: the shadowed floor pixel of sg.all.3 vs the same pixel in sg.ShadowQuality0 (>= 30 % brighter there), and the highlight pixel of sg.all.3 vs sg.LightingQuality0 (R+G+B darker by >= 30 there); each render's probe pins its measured value (tol 2, so the pair keeps the margin: worst case (455 - 6) / (334 + 6) = 1.32, 448 - 6 - (141 + 6) = 295). sameAs: the five inert groups at 0 equal the all-3 render byte for byte; the user ini shadow_low.ini equals --sg ShadowQuality=0. Measured at Task 6 (Debug, d3d11): mean FLIP vs all 3: all 0 0.4107, all 2 0.2922, ShadowQuality=0 0.1637, LightingQuality=0 0.4973; vulkan vs d3d11 0.00013-0.00016.",
   "cases": [
     {
       "name": "sg.all.0.d3d11",
@@ -145,7 +145,7 @@
             96,
             255
           ],
-          "tol": 6,
+          "tol": 2,
           "name": "shadowed floor (all 3); 169,154,132 in sg.ShadowQuality0 (R+G+B x1.36)"
         },
         {
@@ -157,7 +157,7 @@
             129,
             255
           ],
-          "tol": 6,
+          "tol": 2,
           "name": "specular highlight (all 3); 59,49,33 in sg.LightingQuality0 (R+G+B -307)"
         }
       ]
@@ -249,7 +249,7 @@
             132,
             255
           ],
-          "tol": 6,
+          "tol": 2,
           "name": "the floor pixel shadowed at level 3 is >= 30 % brighter without shadows (455 vs 334)"
         }
       ]
@@ -282,7 +282,7 @@
             33,
             255
           ],
-          "tol": 6,
+          "tol": 2,
           "name": "the highlight is darker by >= 30 without specular and with 8 lights (141 vs 448)"
         }
       ]
