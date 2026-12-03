@@ -106,7 +106,14 @@ int main(int argc, char** argv) {
             ctx.setOption("test-suite", ("rhi.device," + std::string(backend == "vulkan" ? "rhi.vulkan" : "rhi.d3d11")).c_str());
         }
     } else {
-        ctx.setOption("test-suite", "rhi.shaderlib,rhi.layout,rhi.ibl,rhi.caps");
+        // Plan F5 Task 3: an explicit --test-suite (ctest unit.rhi.caps) selects within the backend-independent suites.
+        bool explicitSuite = false;
+        for (const char* a : args) {
+            explicitSuite = explicitSuite || std::strncmp(a, "--test-suite=", 13) == 0 || std::strncmp(a, "-ts=", 4) == 0;
+        }
+        if (!explicitSuite) {
+            ctx.setOption("test-suite", "rhi.shaderlib,rhi.layout,rhi.ibl,rhi.caps");
+        }
     }
     return ctx.run();
 }

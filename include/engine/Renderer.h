@@ -57,7 +57,10 @@ struct RendererDesc {
     uint32_t width = 256, height = 256;
     bool vsync = true;            // window only
     bool debugUi = false;         // window only: Dear ImGui overlay (beginUi)
-    std::filesystem::path shaderDir; // the shader library of the `shaders` build step
+    // The shader library of the `shaders` build step. Plan F5 Task 4: <shaderDir>/<target>.shaderpack (spirv for Vulkan,
+    // dxbc for D3D11; scripts/pack_shaders.py) is used when present, else the loose <shader>/<target>/<key>/ files; a
+    // pack that exists but is invalid is an error (Error{2}), never a fallback.
+    std::filesystem::path shaderDir;
     std::filesystem::path assetDir;  // tests/assets (built-in scenes' textures)
 };
 

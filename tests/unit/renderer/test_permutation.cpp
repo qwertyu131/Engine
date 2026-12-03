@@ -1,0 +1,334 @@
+// Permutation keys and the .shaderpack in use (plan F5 Task 4; Review Focus 4 key check; the F5 gate test "a cvar change
+// selects the right permutation").
+//
+//   renderer_permutation_tests [doctest options]      (ctest unit.renderer.permutation; Vulkan + D3D11 FL10_0 / FL11)
+//
+//   name()        every pbr / shadow key of <shaderDir>/summary.json (spirv, dxbc) parses to a PermutationKey whose
+//                 name() gives the same string;
+//   pack keys     every key permutationFor can return at tier 0 / 1 / 2 (each deformation path) exists in the pack of
+//                 that tier's backend (T0 / T1 dxbc, T2 spirv), pbr and shadow, VSMain and PSMain;
+//   gate          after each cvar change and one renderFrame, SceneInfo::permutations follows: SimpleSkin (Vulkan)
+//                 SKIN1 -> r.Deform.ForceCpu = 1 SKIN0 -> back SKIN1; BrainStem (FL10_0) T0 SKIN1 -> r.Skin.T0MaxJoints
+//                 = 16 no SKIN1; SimpleMorph (FL10_0) MORPH1 -> r.Morph.T0MaxTargets = 1 no MORPH1; fine-feature cvars
+//                 (r.Lighting.Specular = 0, sg.LightingQuality = 0) leave the keys unchanged (no rebuild);
+//   packs only    builtin:pbr-spheres and DamagedHelmet rendered from a temp shader dir holding only the two packs are
+//                 byte-equal to the render from a pack-less copy of the loose library (Vulkan and D3D11).
+// Its own process: it sets cvars at Console in the process-wide registry and restores their defaults.
+#define DOCTEST_CONFIG_IMPLEMENT
+#include "renderer/Permutation.h"
+#include "rhi/ShaderLibrary.h"
+#include "rhi/ShaderPack.h"
+
+#include <engine/Renderer.h>
+
+#include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "../common/CrashReport.h"
+
+namespace fs = std::filesystem;
+using eng::renderer::DeformPath;
+using eng::renderer::DeformPlan;
+using eng::renderer::PermutationKey;
+
+namespace {
+
+fs::path u8(std::string_view s) {
+    return fs::path(std::u8string(s.begin(), s.end()));
+}
+fs::path shaderDir() {
+    return u8(ENG_TEST_SHADER_LIB_DIR);
+}
+fs::path sample(const char* model) {
+    return u8(ENG_TEST_SAMPLE_MODELS) / model / "glTF" / (std::string(model) + ".gltf");
+}
+
+eng::RendererDesc desc(eng::rhi::Backend b, int fl = 0, const fs::path& shaders = shaderDir()) {
+    eng::RendererDesc d;
+    d.backend = b;
+    d.d3d11FeatureLevelCap = fl;
+    d.width = d.height = 256;
+    d.shaderDir = shaders;
+    d.assetDir = u8(ENG_TEST_ASSET_DIR);
+    return d;
+}
+
+std::unique_ptr<eng::Renderer> make(const eng::RendererDesc& d) {
+    auto r = eng::Renderer::create(d);
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    REQUIRE((*r)->settings().set("r.Background", "Color"));
+    return std::move(*r);
+}
+
+// Restores every cvar a case set (Console) to its registered default.
+struct Restore {
+    eng::Renderer& r;
+    std::vector<std::string> names;
+    void set(const std::string& n, const std::string& v) {
+        REQUIRE_MESSAGE(r.settings().set(n, v, eng::CVarSource::Console), n << "=" << v);
+        names.push_back(n);
+    }
+    ~Restore() {
+        for (const std::string& n : names) {
+            eng::CVar* c = r.settings().find(n);
+            (void)c->set(c->defaultValue(), eng::CVarSource::Console);
+        }
+    }
+};
+
+struct Opened {
+    eng::SceneHandle scene;
+};
+Opened open(eng::Renderer& r, const fs::path& file) {
+    auto a = r.loadAsset(file);
+    REQUIRE_MESSAGE(a.has_value(), (a ? std::string() : a.error().message));
+    auto s = r.instantiate(*a);
+    REQUIRE_MESSAGE(s.has_value(), (s ? std::string() : s.error().message));
+    r.setCamera(r.fitCamera(*s, 1.0f));
+    return {*s};
+}
+
+std::vector<std::string> keysAfterFrame(eng::Renderer& r, eng::SceneHandle s) {
+    auto f = r.renderFrame();
+    REQUIRE_MESSAGE(f.has_value(), (f ? std::string() : f.error().message));
+    CHECK(r.validationErrorCount() == 0);
+    return r.sceneInfo(s).permutations;
+}
+
+bool hasKey(const std::vector<std::string>& keys, std::string_view k) {
+    return std::find(keys.begin(), keys.end(), k) != keys.end();
+}
+bool anyContains(const std::vector<std::string>& keys, std::string_view part) {
+    return std::any_of(keys.begin(), keys.end(), [&](const std::string& k) { return k.find(part) != std::string::npos; });
+}
+
+std::string join(const std::vector<std::string>& v) {
+    std::string s;
+    for (const std::string& x : v) {
+        s += (s.empty() ? "" : ",") + x;
+    }
+    return s;
+}
+
+std::vector<uint8_t> renderImage(const eng::RendererDesc& d, const fs::path& asset) {
+    auto r = make(d);
+    const Opened o = open(*r, asset);
+    (void)o;
+    REQUIRE(r->renderFrame().has_value());
+    auto img = r->readback();
+    REQUIRE(img.has_value());
+    REQUIRE(r->finish().has_value());
+    CHECK(r->validationErrorCount() == 0);
+    return std::move(img->rgba8);
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    eng::test::installCrashReport();
+    for (const auto& [b, name] : {std::pair{eng::rhi::Backend::Vulkan, "vulkan"}, std::pair{eng::rhi::Backend::D3D11, "d3d11"}}) {
+        auto r = eng::Renderer::create(desc(b));
+        if (!r) {
+            if (r.error().exitCode == 3) {
+                std::printf("SKIP: backend %s not available: %s\n", name, r.error().message.c_str());
+                return 77;
+            }
+            std::printf("FAIL: backend %s: exit %d: %s\n", name, r.error().exitCode, r.error().message.c_str());
+            return 1;
+        }
+    }
+    doctest::Context ctx(argc, argv);
+    return ctx.run();
+}
+
+TEST_SUITE("renderer.permutation") {
+
+TEST_CASE("name(): every pbr / shadow key of summary.json round-trips through PermutationKey") {
+    std::ifstream in(shaderDir() / "summary.json", std::ios::binary);
+    REQUIRE(in.good());
+    const nlohmann::json summary = nlohmann::json::parse(in);
+    size_t checked = 0;
+    for (const auto& it : summary.at("items")) {
+        const std::string shader = it.at("shader"), target = it.at("target"), key = it.at("key");
+        if ((shader != "pbr" && shader != "shadow") || (target != "spirv" && target != "dxbc")) {
+            continue;
+        }
+        CAPTURE(shader);
+        CAPTURE(key);
+        const std::span<const std::string_view> axes =
+            shader == "pbr" ? std::span<const std::string_view>(eng::renderer::kPbrAxes)
+                            : std::span<const std::string_view>(eng::renderer::kShadowAxes);
+        const std::optional<PermutationKey> k = eng::renderer::parsePermutationKey(key, axes);
+        REQUIRE(k.has_value());
+        CHECK(k->name(axes) == key);
+        CHECK(k->tier == (target == "spirv" ? 2 : key[1] - '0'));
+        ++checked;
+    }
+    CHECK(checked == 72); // pbr spirv 16 + dxbc 32, shadow spirv 8 + dxbc 16 (VSMain + PSMain each)
+    CHECK_FALSE(eng::renderer::parsePermutationKey("T2_SKIN1_MORPH0", eng::renderer::kPbrAxes).has_value());
+    CHECK_FALSE(eng::renderer::parsePermutationKey("T2_SKIN1_MORPH0_UNLIT0_X", eng::renderer::kPbrAxes).has_value());
+    CHECK_FALSE(eng::renderer::parsePermutationKey("default", eng::renderer::kShadowAxes).has_value());
+    CHECK(PermutationKey{2, eng::renderer::FG_SKIN}.name(eng::renderer::kPbrAxes) == "T2_SKIN1_MORPH0_UNLIT0");
+    CHECK(PermutationKey{0, eng::renderer::FG_MORPH}.name(eng::renderer::kShadowAxes) == "T0_SKIN0_MORPH1");
+}
+
+TEST_CASE("permutationFor: SKIN / MORPH only off the CPU path; every key it can return exists in the tier's pack") {
+    using eng::renderer::permutationFor;
+    DeformPlan cpu;
+    cpu.skin = cpu.morph = DeformPath::Cpu;
+    DeformPlan t0;
+    t0.skin = DeformPath::T0Uniform;
+    t0.morph = DeformPath::T0VertexAttrib;
+    CHECK(permutationFor(2, DeformPlan{}, true, true).groups == (eng::renderer::FG_SKIN | eng::renderer::FG_MORPH));
+    CHECK(permutationFor(2, DeformPlan{}, false, false).groups == 0);
+    CHECK(permutationFor(0, t0, true, false).groups == eng::renderer::FG_SKIN);
+    CHECK(permutationFor(0, cpu, true, true).groups == 0);
+    CHECK(permutationFor(1, cpu, true, true).tier == 1);
+    auto spirv = eng::rhi::ShaderPack::open(shaderDir() / "spirv.shaderpack");
+    REQUIRE_MESSAGE(spirv.has_value(), (spirv ? std::string() : spirv.error().message));
+    auto dxbc = eng::rhi::ShaderPack::open(shaderDir() / "dxbc.shaderpack");
+    REQUIRE_MESSAGE(dxbc.has_value(), (dxbc ? std::string() : dxbc.error().message));
+    std::set<std::string> checked;
+    for (int tier = 0; tier <= 2; ++tier) {
+        const eng::rhi::ShaderPack& pack = tier == 2 ? *spirv : *dxbc;
+        const DeformPath gpuSkin = tier == 0 ? DeformPath::T0Uniform : DeformPath::Gpu;
+        const DeformPath gpuMorph = tier == 0 ? DeformPath::T0VertexAttrib : DeformPath::Gpu;
+        for (const bool skinned : {false, true}) {
+            for (const bool morphed : {false, true}) {
+                for (const DeformPath sp : {gpuSkin, DeformPath::Cpu}) {
+                    for (const DeformPath mp : {gpuMorph, DeformPath::Cpu}) {
+                        DeformPlan p;
+                        p.skin = sp;
+                        p.morph = mp;
+                        const PermutationKey k = permutationFor(tier, p, skinned, morphed);
+                        CHECK(k.tier == tier);
+                        for (const auto& [shader, axes] :
+                             {std::pair{"pbr", std::span<const std::string_view>(eng::renderer::kPbrAxes)},
+                              std::pair{"shadow", std::span<const std::string_view>(eng::renderer::kShadowAxes)}}) {
+                            const std::string name = k.name(axes);
+                            for (const char* entry : {"VSMain", "PSMain"}) {
+                                CAPTURE(name);
+                                CAPTURE(entry);
+                                auto e = pack.entryBytes(shader, entry, name);
+                                CHECK_MESSAGE(e.has_value(), (e ? std::string() : e.error().message));
+                                checked.insert(std::string(pack.target()) + " " + shader + " " + name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    CHECK(checked.size() == 24); // per tier 4 pbr + 4 shadow keys (SKIN x MORPH)
+}
+
+TEST_CASE("F5 gate: a cvar change selects the right permutation (Vulkan SimpleSkin)") {
+    auto r = make(desc(eng::rhi::Backend::Vulkan));
+    Restore restore{*r};
+    const Opened o = open(*r, sample("SimpleSkin"));
+    const std::vector<std::string> gpu = keysAfterFrame(*r, o.scene);
+    CAPTURE(join(gpu));
+    CHECK(gpu == std::vector<std::string>{"T2_SKIN1_MORPH0_UNLIT0"});
+    restore.set("r.Deform.ForceCpu", "1");
+    const std::vector<std::string> cpu = keysAfterFrame(*r, o.scene);
+    CAPTURE(join(cpu));
+    CHECK(cpu == std::vector<std::string>{"T2_SKIN0_MORPH0_UNLIT0"});
+    REQUIRE(r->settings().set("r.Deform.ForceCpu", "0", eng::CVarSource::Console));
+    CHECK(keysAfterFrame(*r, o.scene) == std::vector<std::string>{"T2_SKIN1_MORPH0_UNLIT0"});
+    // Fine features stay uniform branches: no key change, no rebuild.
+    restore.set("r.Lighting.Specular", "0");
+    CHECK(keysAfterFrame(*r, o.scene) == gpu);
+    CHECK(r->frameStats().sceneRebuilds == 0);
+    REQUIRE(r->settings().setScalability(eng::ScalabilityGroup::Lighting, 0));
+    CHECK(keysAfterFrame(*r, o.scene) == gpu);
+    CHECK(r->frameStats().sceneRebuilds == 0);
+    REQUIRE(r->settings().setScalability(eng::ScalabilityGroup::Lighting, 3));
+    REQUIRE(r->finish().has_value());
+    CHECK(r->validationErrorCount() == 0);
+}
+
+TEST_CASE("F5 gate: D3D11 FL10_0 BrainStem r.Skin.T0MaxJoints = 16 and SimpleMorph r.Morph.T0MaxTargets = 1") {
+    {
+        auto r = make(desc(eng::rhi::Backend::D3D11, 0xa000));
+        Restore restore{*r};
+        const Opened o = open(*r, sample("BrainStem"));
+        r->setTime(0.5);
+        const std::vector<std::string> before = keysAfterFrame(*r, o.scene);
+        CAPTURE(join(before));
+        CHECK(hasKey(before, "T0_SKIN1_MORPH0_UNLIT0"));
+        restore.set("r.Skin.T0MaxJoints", "16");
+        const std::vector<std::string> after = keysAfterFrame(*r, o.scene);
+        CAPTURE(join(after));
+        CHECK_FALSE(anyContains(after, "SKIN1"));
+        CHECK(hasKey(after, "T0_SKIN0_MORPH0_UNLIT0"));
+        CHECK(r->frameStats().sceneRebuilds == 1);
+        REQUIRE(r->finish().has_value());
+        CHECK(r->validationErrorCount() == 0);
+    }
+    {
+        auto r = make(desc(eng::rhi::Backend::D3D11, 0xa000));
+        Restore restore{*r};
+        const Opened o = open(*r, sample("SimpleMorph"));
+        const std::vector<std::string> before = keysAfterFrame(*r, o.scene);
+        CAPTURE(join(before));
+        CHECK(anyContains(before, "MORPH1"));
+        restore.set("r.Morph.T0MaxTargets", "1");
+        const std::vector<std::string> after = keysAfterFrame(*r, o.scene);
+        CAPTURE(join(after));
+        CHECK_FALSE(anyContains(after, "MORPH1"));
+        restore.set("sg.LightingQuality", "0"); // fine feature: unchanged
+        CHECK(keysAfterFrame(*r, o.scene) == after);
+        REQUIRE(r->finish().has_value());
+        CHECK(r->validationErrorCount() == 0);
+    }
+}
+
+TEST_CASE("packs only: builtin:pbr-spheres and DamagedHelmet from the two packs = the loose-file render") {
+    const fs::path root = fs::temp_directory_path() / u8("eng packs only ç");
+    fs::remove_all(root);
+    const fs::path packs = root / "packs", loose = root / "loose";
+    fs::create_directories(packs);
+    for (const char* f : {"spirv.shaderpack", "dxbc.shaderpack"}) {
+        fs::copy_file(shaderDir() / f, packs / f);
+    }
+    // A pack-less copy of the loose library.
+    size_t files = 0;
+    for (const auto& de : fs::recursive_directory_iterator(shaderDir())) {
+        if (!de.is_regular_file() || de.path().extension() == ".shaderpack") {
+            continue;
+        }
+        const fs::path dst = loose / fs::relative(de.path(), shaderDir());
+        fs::create_directories(dst.parent_path());
+        fs::copy_file(de.path(), dst);
+        ++files;
+    }
+    CHECK(files > 100);
+    size_t entriesInPack = 0;
+    for (const auto& de : fs::directory_iterator(packs)) {
+        entriesInPack += de.is_regular_file() ? 1 : 0;
+    }
+    CHECK(entriesInPack == 2); // the dir holds only the packs
+    const fs::path helmet = u8(ENG_TEST_SAMPLE_MODELS) / "DamagedHelmet" / "glTF-Binary" / "DamagedHelmet.glb";
+    for (const auto b : {eng::rhi::Backend::Vulkan, eng::rhi::Backend::D3D11}) {
+        for (const fs::path& asset : {fs::path("builtin:pbr-spheres"), helmet}) {
+            CAPTURE(int(b));
+            CAPTURE(eng::rhi::pathToUtf8(asset));
+            const std::vector<uint8_t> fromPacks = renderImage(desc(b, 0, packs), asset);
+            const std::vector<uint8_t> fromLoose = renderImage(desc(b, 0, loose), asset);
+            CHECK(fromPacks.size() == 256u * 256u * 4u);
+            CHECK(fromPacks == fromLoose);
+        }
+    }
+    std::error_code ec;
+    fs::remove_all(root, ec);
+}
+
+} // TEST_SUITE

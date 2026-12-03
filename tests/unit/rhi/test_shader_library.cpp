@@ -142,13 +142,23 @@ TEST_CASE("reflection carries the DXBC shaderModel: 5_0 by default, 4_0 for the 
 }
 
 TEST_CASE("a missing shader is Error{2, shader not found: <path>}") {
-    const fs::path dir = eng::rhi::test::shaderLibDir();
+    // Plan F5 Task 4: the engine library dir now holds <target>.shaderpack (the pack's message names the pack path,
+    // test_shader_pack.cpp); the loose-file message is checked on the pack-less RHI test shader dir.
+    const fs::path dir = pathFromUtf8(ENG_TEST_RHI_SHADER_DIR);
+    REQUIRE_FALSE(fs::exists(dir / "spirv.shaderpack"));
     auto r = ShaderLibrary::load(dir, "no_such_shader", "VSMain", Backend::Vulkan, "default");
     REQUIRE_FALSE(r.has_value());
     CHECK(r.error().exitCode == 2);
     CHECK(r.error().message ==
           "shader not found: " + pathToUtf8(ShaderLibrary::blobPath(dir, "no_such_shader", "VSMain", Backend::Vulkan,
                                                                     "default")));
+    // With the engine library's pack: the F2 prefix, then the pack path and the entry.
+    const fs::path lib = eng::rhi::test::shaderLibDir();
+    auto p = ShaderLibrary::load(lib, "no_such_shader", "VSMain", Backend::Vulkan, "default");
+    REQUIRE_FALSE(p.has_value());
+    CHECK(p.error().exitCode == 2);
+    CHECK(p.error().message ==
+          "shader not found: " + pathToUtf8(lib / "spirv.shaderpack") + ": no_such_shader.VSMain default");
 }
 
 TEST_CASE("shader directory under a non-ASCII path with spaces") {

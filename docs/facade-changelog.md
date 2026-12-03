@@ -178,3 +178,13 @@ acts on it).
 `AssetInfo::messages` gets one `[info] feature <id>: ON|FALLBACK|OFF (<detail>)` line per used row at `instantiate`
 (F4: only the deformation / pointer rows); a rebuild logs its rows instead of appending to `messages`. `headless`
 prints `SceneInfo::features` as before (more lines now).
+
+## F5 (plan F5 Task 4): permutation keys, `.shaderpack`
+
+| Change | Why |
+|---|---|
+| `Scene.h`: `SceneInfo::permutations` | the distinct pbr permutation keys the scene's draws use, sorted (`T2_SKIN1_MORPH0_UNLIT0`; a CPU-deformed primitive uses SKIN0 MORPH0); follows a `RequiresPipelineRebuild` cvar after the rebuild (the F5 gate test: a cvar change selects the right permutation) |
+| `RendererDesc::shaderDir` rule | `<shaderDir>/<target>.shaderpack` (spirv for Vulkan, dxbc for D3D11; `scripts/pack_shaders.py`, written by the `shaders` build step next to the loose tree) is used when present, else the loose `<shader>/<target>/<key>/` files; a pack that exists but is invalid is Error{2}, never a silent fallback |
+
+Engine-internal: `renderer::PermutationKey` (tier + feature-group bits; `name()` = the `compile_shaders.py` key) replaces
+the `std::format` key sites of `Passes.cpp`; `rhi::ShaderPack` reads the v1 format with bounds checks (spec 5.4).

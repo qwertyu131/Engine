@@ -286,6 +286,28 @@ if(TARGET shaders)
 endif()
 
 
+# --- shader pack (F5 Task 4) -----------------------------------------------------------------------
+# The .shaderpack reader on its own (no GPU, no shaders needed): the hostile fixtures of tests/assets/f05, the byte-flip
+# and truncation sweeps and ShaderLibrary's pack rule; with the shader library of the `shaders` step also every loose
+# entry vs the build's packs. Registered in every tree (build/asan too, where the shaders are not built: there the
+# library case is compiled out, not skipped).
+add_executable(rhi_shader_pack_tests rhi/test_shader_pack.cpp)
+target_link_libraries(rhi_shader_pack_tests PRIVATE engine::rhi nlohmann_json::nlohmann_json doctest::doctest)
+target_compile_definitions(rhi_shader_pack_tests PRIVATE ENG_TEST_F05_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f05")
+if(TARGET shaders AND NOT ENG_ASAN)
+    target_compile_definitions(rhi_shader_pack_tests PRIVATE ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}")
+    add_dependencies(rhi_shader_pack_tests shaders)
+endif()
+if(MSVC)
+    target_compile_options(rhi_shader_pack_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+endif()
+add_test(NAME unit.rhi.shader_pack COMMAND rhi_shader_pack_tests --no-version=true)
+set_tests_properties(unit.rhi.shader_pack PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+if(ENG_ASAN AND MSVC)
+    get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    set_tests_properties(unit.rhi.shader_pack PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
+endif()
+
 # --- renderer facade (F3 Task 4) -----------------------------------------------------------------
 # renderer_unit_tests links only engine::facade (include/engine/*.h, spec K-D) + nlohmann/json + doctest: no
 # engine-internal include path. One ctest entry per backend; an absent backend is exit 77 = ctest Skipped.
@@ -374,6 +396,25 @@ if(TARGET shaders)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+
+    # Plan F5 Task 4: permutation keys and the packs in use (Vulkan + D3D11 FL10_0 / FL11 in one process: the F5 gate
+    # test "a cvar change selects the right permutation", and a render from a packs-only shader dir).
+    add_executable(renderer_permutation_tests renderer/test_permutation.cpp common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_permutation_tests PRIVATE engine::facade engine::renderer engine::rhi
+        nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_permutation_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_permutation_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_permutation_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    add_test(NAME unit.renderer.permutation COMMAND renderer_permutation_tests --no-version=true)
+    set_tests_properties(unit.renderer.permutation PROPERTIES
+        PROCESSORS 4 # FL10_0 scenes build the CPU IBL (see unit.renderer.d3d11-fl10_0)
+        SKIP_RETURN_CODE 77
+        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
     # Reference mode (F3 Task 5): the IBL port (CPU vs GPU, engine/renderer internals) and the reference-mode cvars,
     # plus facade renders of degenerate scenes (Review Focus 5). Links the engine-internal renderer library as well.

@@ -105,6 +105,7 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     shaderDir_ = shaderDir;
     const DeviceCaps& caps = dev_.caps();
     tier_ = caps.backend == Backend::Vulkan ? "T2" : (caps.tier == 0 ? "T0" : "T1");
+    tierIndex_ = tier_ == "T0" ? 0 : tier_ == "T1" ? 1 : 2;
     auto gpu = GpuModel::create(dev_, model_, diags);
     if (!gpu) {
         return std::unexpected(gpu.error());
@@ -595,12 +596,32 @@ void ModelRenderer::planDeformation() {
             res.plan.skinIndex = skinned ? node.skin : -1;
             res.plan.joints = joints;
             res.plan.targets = static_cast<uint32_t>(ap.targets.size());
+            res.key = permutationFor(tierIndex_, res.plan, skinned, morph); // plan F5 Task 4: the one key source
             res.animatedBounds = skinned || morph;
             if (res.animatedBounds) {
                 res.bounds = makePrimitiveBounds(ap, skinned);
             }
         }
     }
+}
+
+std::vector<std::string> ModelRenderer::permutationNames() const {
+    std::vector<std::string> out;
+    for (const auto& [k, res] : drawRes_) {
+        std::string n = res.key.name(kPbrAxes);
+        if (std::find(out.begin(), out.end(), n) == out.end()) {
+            out.push_back(std::move(n));
+        }
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+PermutationKey ModelRenderer::keyOf(const DrawItem& item) const {
+    PermutationKey k;
+    k.tier = static_cast<uint8_t>(tierIndex_);
+    k.groups = static_cast<uint8_t>((item.skinned ? FG_SKIN : 0) | (item.morph ? FG_MORPH : 0));
+    return k;
 }
 
 std::vector<DeformPlan> ModelRenderer::deformPlans() const {
@@ -730,12 +751,12 @@ scene::Pose ModelRenderer::poseAt(double time, bool loop) const {
     return pose;
 }
 
-Result<const ModelRenderer::Permutation*> ModelRenderer::permutation(bool skin, bool morph) {
-    const auto key = std::make_pair(skin, morph);
+Result<const ModelRenderer::Permutation*> ModelRenderer::permutation(const PermutationKey& pk) {
+    const auto key = std::make_pair((pk.groups & FG_SKIN) != 0, (pk.groups & FG_MORPH) != 0);
     if (auto it = permutations_.find(key); it != permutations_.end()) {
         return &it->second;
     }
-    const std::string name = std::format("{}_SKIN{}_MORPH{}_UNLIT0", tier_, skin ? 1 : 0, morph ? 1 : 0);
+    const std::string name = pk.name(kPbrAxes); // plan F5 Task 4: PermutationKey, the compile_shaders.py key
     const Backend b = dev_.caps().backend;
     auto vsBlob = ShaderLibrary::load(shaderDir_, "pbr", "VSMain", b, name);
     if (!vsBlob) {
@@ -787,11 +808,12 @@ Result<const ModelRenderer::Pipeline*> ModelRenderer::pipeline(const DrawItem& i
     if (auto it = pipelines_.find(key); it != pipelines_.end()) {
         return &it->second;
     }
-    auto perm = permutation(item.skinned, item.morph);
+    const PermutationKey pk = keyOf(item);
+    auto perm = permutation(pk);
     if (!perm) {
         return std::unexpected(perm.error());
     }
-    const std::string name = std::format("{}_SKIN{}_MORPH{}_UNLIT0", tier_, item.skinned ? 1 : 0, item.morph ? 1 : 0);
+    const std::string name = pk.name(kPbrAxes);
     GraphicsPipelineDesc pd;
     pd.vs = (*perm)->vs;
     pd.ps = (*perm)->ps;
@@ -847,12 +869,12 @@ VertexLayout ModelRenderer::vertexLayout(const DrawItem& item) const {
     return vl;
 }
 
-Result<const ModelRenderer::Permutation*> ModelRenderer::shadowPermutation(bool skin, bool morph) {
-    const auto key = std::make_pair(skin, morph);
+Result<const ModelRenderer::Permutation*> ModelRenderer::shadowPermutation(const PermutationKey& pk) {
+    const auto key = std::make_pair((pk.groups & FG_SKIN) != 0, (pk.groups & FG_MORPH) != 0);
     if (auto it = shadowPermutations_.find(key); it != shadowPermutations_.end()) {
         return &it->second;
     }
-    const std::string name = std::format("{}_SKIN{}_MORPH{}", tier_, skin ? 1 : 0, morph ? 1 : 0);
+    const std::string name = pk.name(kShadowAxes); // plan F5 Task 4
     const Backend b = dev_.caps().backend;
     auto vsBlob = ShaderLibrary::load(shaderDir_, "shadow", "VSMain", b, name);
     if (!vsBlob) {
@@ -886,7 +908,8 @@ Result<const ModelRenderer::Pipeline*> ModelRenderer::shadowPipeline(const DrawI
     if (auto it = shadowPipelines_.find(key); it != shadowPipelines_.end()) {
         return &it->second;
     }
-    auto perm = shadowPermutation(item.skinned, item.morph);
+    const PermutationKey pk = keyOf(item);
+    auto perm = shadowPermutation(pk);
     if (!perm) {
         return std::unexpected(perm.error());
     }
@@ -898,7 +921,7 @@ Result<const ModelRenderer::Pipeline*> ModelRenderer::shadowPipeline(const DrawI
     pd.raster.cull = CullMode::None;
     pd.depth = {true, true, CompareOp::Less};
     pd.depthFormat = Format::D32_FLOAT;
-    pd.debugName = std::format("glTF shadow {}_SKIN{}_MORPH{}", tier_, item.skinned ? 1 : 0, item.morph ? 1 : 0);
+    pd.debugName = "glTF shadow " + pk.name(kShadowAxes);
     auto pipe = dev_.createGraphicsPipeline(pd);
     if (!pipe) {
         return std::unexpected(pipe.error());
@@ -1146,9 +1169,10 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
     for (std::vector<DrawItem>* l : {&lists.opaque, &lists.blend}) {
         for (DrawItem& it : *l) {
             const DrawResources& r = drawRes_.at({it.draw, it.primitive});
+            // Plan F5 Task 4: the draw's permutation flags from its key (permutationFor: SKIN / MORPH off the CPU path).
+            it.skinned = (r.key.groups & FG_SKIN) != 0;
+            it.morph = (r.key.groups & FG_MORPH) != 0;
             if (r.cpuVertices) {
-                it.skinned = false;
-                it.morph = false;
                 it.vertices = r.cpuVertices;
             }
             if (r.animatedBounds) {

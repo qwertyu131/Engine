@@ -44,6 +44,19 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(b["duplicate_keys.ini"].count(b"r.Test.Int="), 2)
         self.assertEqual(set(b), set(mk.bad_fixtures()))
 
+    def test_review_focus_1_pack_kinds(self):
+        # plan F5 Task 4: one hostile .shaderpack per Review Focus 1 pack item, derived from the valid tiny pack
+        packs = {p.name: p.read_bytes() for p in BAD.glob("*.shaderpack")}
+        self.assertEqual(set(packs), set(mk.pack_fixtures()))
+        tiny = (BAD.parent / "pack" / "tiny.shaderpack").read_bytes()
+        self.assertEqual(tiny[:8], b"ENGSPACK")
+        self.assertEqual(int.from_bytes(tiny[24:32], "little"), len(tiny))
+        for kind in ("truncated_header", "truncated", "bad_magic", "bad_version", "offset_past_end", "size_past_end",
+                     "overlap", "count_2_31", "name_unterminated", "name_too_long", "duplicate", "checksum"):
+            self.assertIn(kind + ".shaderpack", packs)
+        self.assertEqual(int.from_bytes(packs["count_2_31.shaderpack"][12:16], "little"), 1 << 31)
+        self.assertLess(len(packs["truncated.shaderpack"]), len(tiny))
+
     def test_no_windows_reserved_names(self):
         # "nul.ini" cannot be checked out on Windows (NUL, CON, PRN, AUX, COM1.., LPT1.. with any extension)
         reserved = {"con", "prn", "aux", "nul"} | {f"com{i}" for i in range(10)} | {f"lpt{i}" for i in range(10)}

@@ -65,8 +65,9 @@ if(ENG_BUILD_SHADERC)
     add_subdirectory(tools/shaderc)
 
     # Shader build step (plan F2 Task 2): every shader of shaders/library.json for the RHI targets,
-    # into ${ENG_SHADER_LIB_DIR}/<shader>/<target>/<key>/ (engine/rhi ShaderLibrary). The stamp is
-    # written only after compile_shaders.py exits 0, so a failed compile reruns on the next build.
+    # into ${ENG_SHADER_LIB_DIR}/<shader>/<target>/<key>/ (engine/rhi ShaderLibrary), then (plan F5 Task 4)
+    # ${ENG_SHADER_LIB_DIR}/<target>.shaderpack. The stamp is written only after both scripts exit 0, so a
+    # failed compile / pack reruns on the next build.
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(ENG_SHADER_LIB_DIR "${CMAKE_BINARY_DIR}/shaders")
     file(GLOB_RECURSE ENG_SHADER_INPUTS CONFIGURE_DEPENDS
@@ -77,8 +78,12 @@ if(ENG_BUILD_SHADERC)
         COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
                 --library "${PROJECT_SOURCE_DIR}/shaders/library.json" --targets spirv,dxbc
                 --out "${ENG_SHADER_LIB_DIR}" --shaderc "$<TARGET_FILE:shaderc>"
+        # Plan F5 Task 4: <target>.shaderpack per runtime target next to the loose tree (ShaderLibrary prefers it).
+        COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/pack_shaders.py"
+                --in "${ENG_SHADER_LIB_DIR}" --out "${ENG_SHADER_LIB_DIR}" --targets spirv,dxbc
         COMMAND "${CMAKE_COMMAND}" -E touch "${ENG_SHADER_LIB_DIR}/.stamp"
         DEPENDS shaderc ${ENG_SHADER_INPUTS} "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
+                "${PROJECT_SOURCE_DIR}/scripts/pack_shaders.py"
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
         COMMENT "Compiling RHI shaders (shaders/library.json -> ${ENG_SHADER_LIB_DIR})"
         VERBATIM)

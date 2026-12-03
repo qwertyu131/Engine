@@ -1009,6 +1009,7 @@ SceneInfo Renderer::sceneInfo(SceneHandle handle) const {
     info.extentsValid = s.extentsValid;
     info.extentMin = s.extentMin;
     info.extentMax = s.extentMax;
+    info.permutations = it->second.model->permutationNames(); // plan F5 Task 4
     for (FeatureStatus& f : impl_->resolve(handle.id)) { // plan F4 Task 4 / F5 Task 3: the rows the scene uses
         if (f.used) {
             info.features.push_back(std::move(f));

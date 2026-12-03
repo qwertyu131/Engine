@@ -12,7 +12,9 @@ add_library(engine_rhi STATIC
     BindGroupLayout.cpp
     Registry.cpp
     ShaderLibrary.h
-    ShaderLibrary.cpp)
+    ShaderLibrary.cpp
+    ShaderPack.h
+    ShaderPack.cpp)
 add_library(engine::rhi ALIAS engine_rhi)
 target_compile_features(engine_rhi PUBLIC cxx_std_23)
 target_link_libraries(engine_rhi PUBLIC engine::engine PRIVATE nlohmann_json::nlohmann_json)

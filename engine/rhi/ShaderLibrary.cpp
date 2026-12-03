@@ -1,8 +1,13 @@
 #include "ShaderLibrary.h"
 
+#include "ShaderPack.h"
+
 #include <nlohmann/json.hpp>
 
 #include <fstream>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <iterator>
 #include <system_error>
 
@@ -50,28 +55,42 @@ ShaderStage stageOf(const std::string& s) {
     return s == "vs" ? ShaderStage::Vertex : s == "fs" ? ShaderStage::Fragment : ShaderStage::Compute;
 }
 
+// Plan F5 Task 4: one open ShaderPack per file, reopened when its size or write time changes.
+Result<std::shared_ptr<const ShaderPack>> cachedPack(const fs::path& path) {
+    struct Entry {
+        uintmax_t size = 0;
+        fs::file_time_type time;
+        std::shared_ptr<const ShaderPack> pack;
+    };
+    static std::mutex mutex;
+    static std::map<fs::path, Entry> cache;
+    std::error_code ec1, ec2;
+    const uintmax_t size = fs::file_size(path, ec1);
+    const fs::file_time_type time = fs::last_write_time(path, ec2);
+    std::lock_guard lock(mutex);
+    if (auto it = cache.find(path); it != cache.end() && !ec1 && !ec2 && it->second.size == size &&
+                                    it->second.time == time) {
+        return it->second.pack;
+    }
+    cache.erase(path);
+    auto pack = ShaderPack::open(path);
+    if (!pack) {
+        return std::unexpected(pack.error());
+    }
+    auto shared = std::make_shared<const ShaderPack>(std::move(*pack));
+    if (!ec1 && !ec2) {
+        cache[path] = Entry{size, time, shared};
+    }
+    return shared;
+}
+
 } // namespace
 
-Result<ShaderBlob> ShaderLibrary::load(const fs::path& dir, std::string_view shader, std::string_view entry,
-                                       Backend backend, std::string_view key) {
-    const fs::path blob = blobPath(dir, shader, entry, backend, key);
-    fs::path reflPath = blob;
-    reflPath.replace_extension(".refl.json");
-    auto code = readAll(blob);
-    if (!code) {
-        return std::unexpected(code.error());
-    }
-    auto reflBytes = readAll(reflPath);
-    if (!reflBytes) {
-        return std::unexpected(reflBytes.error());
-    }
-    ShaderBlob out;
-    out.backend = backend;
-    out.entry = std::string(entry);
-    out.code = std::move(*code);
+Result<ShaderReflection> parseShaderReflection(std::span<const uint8_t> json, std::string_view entry,
+                                               std::string_view where) {
+    ShaderReflection r;
     try {
-        const nlohmann::json j = nlohmann::json::parse(reflBytes->begin(), reflBytes->end());
-        ShaderReflection& r = out.reflection;
+        const nlohmann::json j = nlohmann::json::parse(json.begin(), json.end());
         r.stage = stageOf(j.at("stage").get<std::string>());
         r.entry = j.at("entry").get<std::string>();
         r.target = j.at("target").get<std::string>();
@@ -105,13 +124,53 @@ Result<ShaderBlob> ShaderLibrary::load(const fs::path& dir, std::string_view sha
             r.vertexInputs.push_back({jv.at("location").get<uint32_t>(), jv.at("semantic").get<std::string>(),
                                       jv.at("format").get<std::string>()});
         }
-        out.stage = r.stage;
         if (r.entry != entry) {
             throw std::runtime_error("entry is '" + r.entry + "'");
         }
     } catch (const std::exception& e) {
-        return std::unexpected(Error{kExitUsage, "invalid shader reflection " + pathToUtf8(reflPath) + ": " + e.what()});
+        return std::unexpected(Error{kExitUsage, "invalid shader reflection " + std::string(where) + ": " + e.what()});
     }
+    return r;
+}
+
+Result<ShaderBlob> ShaderLibrary::load(const fs::path& dir, std::string_view shader, std::string_view entry,
+                                       Backend backend, std::string_view key) {
+    // Plan F5 Task 4: <dir>/<target>.shaderpack wins when present; an invalid pack is an error, never a fallback.
+    const fs::path packPath = dir / pathFromUtf8(targetName(backend) + ".shaderpack");
+    std::error_code packEc;
+    if (fs::exists(packPath, packEc)) {
+        auto pack = cachedPack(packPath);
+        if (!pack) {
+            return std::unexpected(pack.error());
+        }
+        if (!(*pack)->entryBytes(shader, entry, key)) {
+            return std::unexpected(Error{kExitUsage, "shader not found: " + pathToUtf8(packPath) + ": " +
+                                                         std::string(shader) + "." + std::string(entry) + " " +
+                                                         std::string(key)});
+        }
+        return (*pack)->find(shader, entry, key);
+    }
+    const fs::path blob = blobPath(dir, shader, entry, backend, key);
+    fs::path reflPath = blob;
+    reflPath.replace_extension(".refl.json");
+    auto code = readAll(blob);
+    if (!code) {
+        return std::unexpected(code.error());
+    }
+    auto reflBytes = readAll(reflPath);
+    if (!reflBytes) {
+        return std::unexpected(reflBytes.error());
+    }
+    auto refl = parseShaderReflection(*reflBytes, entry, pathToUtf8(reflPath));
+    if (!refl) {
+        return std::unexpected(refl.error());
+    }
+    ShaderBlob out;
+    out.backend = backend;
+    out.entry = std::string(entry);
+    out.code = std::move(*code);
+    out.reflection = std::move(*refl);
+    out.stage = out.reflection.stage;
     return out;
 }
 

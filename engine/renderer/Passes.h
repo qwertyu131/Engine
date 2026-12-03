@@ -24,6 +24,7 @@
 #include "GpuModel.h"
 #include "Ibl.h"
 #include "Lights.h"
+#include "Permutation.h"
 #include "RenderSettings.h"
 #include "Shadows.h"
 #include "Skybox.h"
@@ -116,6 +117,8 @@ public:
     // Plan F5 Task 3: the pipeline rebuild keeps the scene's state: the active set, the layers and the lights (asset
     // and added, with their enabled flags) of `old`; the next update() re-poses.
     void adoptState(const ModelRenderer& old);
+    // Plan F5 Task 4: the distinct pbr permutation keys of the scene's draws, sorted (SceneInfo::permutations).
+    std::vector<std::string> permutationNames() const;
     // pbr + shadow pipelines created so far (FrameStats::pipelineCount).
     uint32_t pipelineCount() const { return static_cast<uint32_t>(pipelines_.size() + shadowPipelines_.size()); }
     // Every animation channel's target (scene::channelTargets), resolved once at creation.
@@ -149,7 +152,9 @@ private:
     void refreshBounds(); // drawSpheres_ / sceneBounds_ from the current draw worlds and animated bounds
     void planDeformation(); // deform plans of every draw
     Result<void> writeCpuVertices(uint32_t draw, uint32_t primitive, bool create); // CpuDeform.h
-    Result<const Permutation*> permutation(bool skin, bool morph);
+    // Plan F5 Task 4: the draw's permutation key (its flags come from DrawResources::key = permutationFor in record()).
+    PermutationKey keyOf(const DrawItem& item) const;
+    Result<const Permutation*> permutation(const PermutationKey& key);
     Result<const Pipeline*> pipeline(const DrawItem& item);
     Result<rhi::BindGroupHandle> group(const Pipeline& p, uint32_t space, const std::map<std::string, Resource>& res);
     using MaterialGroups = std::map<std::tuple<int, bool, bool>, rhi::BindGroupHandle>;
@@ -157,7 +162,7 @@ private:
     Result<rhi::BindGroupHandle> materialGroup(const Pipeline& p, const DrawItem& item, MaterialGroups& cache);
     Result<rhi::BindGroupHandle> drawGroup(const Pipeline& p, const DrawItem& item, DrawGroups& cache);
     rhi::VertexLayout vertexLayout(const DrawItem& item) const;
-    Result<const Permutation*> shadowPermutation(bool skin, bool morph);
+    Result<const Permutation*> shadowPermutation(const PermutationKey& key);
     Result<const Pipeline*> shadowPipeline(const DrawItem& item);
     // Depth-only pass of `plan` into the atlas (outside the lit render pass); the atlas ends in ShaderRead.
     Result<void> recordShadows(rhi::ICommandList& cmd, const ShadowPlan& plan, const DrawLists& lists,
@@ -174,6 +179,7 @@ private:
     std::filesystem::path shaderDir_;
     rhi::Format colorFormat_ = rhi::Format::RGBA8_UNORM;
     std::string tier_;
+    int tierIndex_ = 0; // plan F5 Task 4: 0 / 1 / 2 (Vulkan 2; D3D11 by DeviceCaps::tier), the PermutationKey tier
     std::unique_ptr<GpuModel> gpu_;
     std::vector<rhi::Handle> owned_;
     std::map<std::pair<bool, bool>, Permutation> permutations_;
@@ -191,6 +197,7 @@ private:
         // Plan F4 Task 4: the deformation path; Cpu = a per-draw stream-0 vertex buffer written by CpuDeform.h
         // (dynamic when an animation moves its joints / weights), drawn with the SKIN0 MORPH0 pipeline.
         DeformPlan plan;
+        PermutationKey key; // plan F5 Task 4: permutationFor(tier, plan, skinned, morphed), the draw's pbr / shadow key
         rhi::BufferHandle cpuVertices;
         bool cpuDynamic = false;
         bool animatedBounds = false; // skinned / morphed: `bounds` give the current box (Deform.h)
