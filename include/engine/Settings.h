@@ -38,6 +38,22 @@ inline constexpr int kScalabilityGroupCount = 7;
 // "AntiAliasingQuality", "ResolutionQuality".
 std::string_view scalabilityGroupName(ScalabilityGroup g);
 
+// Plan F5 Task 6: scalability auto-detect (Renderer::autoDetectScalability runs the benchmark and maps it). Input: the
+// device tier (0..2), a software rasterizer (WARP), the benchmark's mean GPU milliseconds per frame. Result: one
+// suggested level (0..3) for every group, the timing, and the rule that decided ("PI 112.3 >= 80 -> 3", "benchmark
+// invalid", "tier 0 clamp", "software rasterizer"). 4 (Cinematic) is never suggested. The host applies it with
+// Settings::setAllScalability(level, CVarSource::UserIni).
+struct AutoDetectInput {
+    int tier = 2;
+    bool software = false;
+    double gpuMsPerFrame = 0.0;
+};
+struct AutoDetectResult {
+    int level = 1;
+    double gpuMsPerFrame = 0.0;
+    std::string reason;
+};
+
 struct ConfigPaths {
     std::filesystem::path configDir; // empty: skip the project and platform layers
     std::string platform = "Windows";

@@ -352,4 +352,23 @@ TEST_CASE("capabilityTable: a glTF scene's rows, a built-in scene's device table
     done(f);
 }
 
+TEST_CASE("autodetect: autoDetectScalability gives a finite timing and leaves the next frame unchanged") {
+    // Plan F5 Task 6 GPU smoke test: the benchmark (builtin:pbr-spheres, 1920 x 1080, 10 + 30 frames, its own target)
+    // does not apply the level, and the host's scene, camera, time and target size render the same image afterwards.
+    Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f03" / "lights" / "point.gltf");
+    const eng::Image before = render(f);
+    auto r = f.r->autoDetectScalability();
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    MESSAGE("autodetect: level " << r->level << ", gpu_ms " << r->gpuMsPerFrame << ", reason " << r->reason);
+    CHECK(std::isfinite(r->gpuMsPerFrame));
+    CHECK(r->gpuMsPerFrame > 0.0);
+    CHECK(r->level >= 0);
+    CHECK(r->level <= 3);
+    CHECK_FALSE(r->reason.empty());
+    CHECK(f.r->settings().scalability(eng::ScalabilityGroup::Shadow) == 3); // not applied
+    const eng::Image after = render(f);
+    CHECK(before.rgba8 == after.rgba8);
+    done(f);
+}
+
 } // TEST_SUITE

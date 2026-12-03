@@ -151,12 +151,19 @@ class BenchCompareTest(unittest.TestCase):
 
 
 class BenchScenesFileTest(unittest.TestCase):
-    """scripts/bench_scenes.json holds the F4 scene set (worklist f04.t08)."""
+    """scripts/bench_scenes.json holds the F4 scene set (worklist f04.t08) and the F5 reference scene at High."""
 
     def test_f4_scene_set(self):
         scenes = bc.load_scenes(REPO / "scripts" / "bench_scenes.json")
         names = {s["name"]: s for s in scenes}
-        self.assertEqual(set(names), {"DamagedHelmet", "Sponza", "Sponza-noshadow", "pbr-spheres", "fox-x10"})
+        # the F4 set plus the plan F5 Task 6 reference scene at High (sg 2 as --cvar: the F4 binary has no --sg)
+        self.assertEqual(set(names), {"DamagedHelmet", "Sponza", "Sponza-noshadow", "pbr-spheres", "fox-x10",
+                                      "reference-sg2"})
+        ref = names["reference-sg2"]["args"]
+        self.assertEqual(ref[:2], ["--gltf-camera", "0"])
+        self.assertIn("sg.ShadowQuality=2", ref)
+        self.assertIn("sg.LightingQuality=2", ref)
+        self.assertNotIn("--sg", ref)
         for s in scenes:
             self.assertEqual(s["backends"], ["vulkan", "d3d11"], s["name"])
         self.assertIn("r.ReferenceMode=1", names["DamagedHelmet"]["args"])

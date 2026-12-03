@@ -1,5 +1,5 @@
 {
-  "comment": "K-E bench scenes (plan F5 Task 1; the F4 set of worklist f04.t08, build/f4_t8/bench.py). Paths are repo-relative; args follow --scene. Sponza uses the f03.t08 light set: one sun and 8 point lights.",
+  "comment": "K-E bench scenes (plan F5 Task 1; the F4 set of worklist f04.t08, build/f4_t8/bench.py). Paths are repo-relative; args follow --scene. Sponza uses the f03.t08 light set: one sun and 8 point lights. Plan F5 Task 6: reference-sg2 = the K-E reference scene (tests/assets/f05/reference_scene.gltf, glTF camera 0) at High: sg.ShadowQuality=2 and sg.LightingQuality=2 as --cvar (the F4 gate binary has these two cvars but not --sg; the other five groups change no image or cost yet).",
   "scenes": [
     {
       "name": "DamagedHelmet",
@@ -50,6 +50,12 @@
       "name": "fox-x10",
       "scene": "tests/assets/f04/fox-x10.gltf",
       "args": [],
+      "backends": ["vulkan", "d3d11"]
+    },
+    {
+      "name": "reference-sg2",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "args": ["--gltf-camera", "0", "--cvar", "sg.ShadowQuality=2", "--cvar", "sg.LightingQuality=2"],
       "backends": ["vulkan", "d3d11"]
     }
   ]

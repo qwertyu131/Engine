@@ -11,6 +11,7 @@
 #include "core/Log.h"
 #include "scene/Animation.h"
 #include "scene/Scene.h"
+#include "settings/AutoDetect.h"
 #if defined(_WIN32)
 #include "ui/ImGuiRenderer.h"
 #include <imgui.h>
@@ -857,6 +858,75 @@ FrameStats Renderer::frameStats() const {
 
 std::vector<FeatureStatus> Renderer::capabilityTable(SceneHandle handle) const {
     return impl_->resolve(handle.id);
+}
+
+// Plan F5 Task 6: the auto-detect benchmark. A private builtin:pbr-spheres scene and its own RGBA8 target (the host's
+// scenes, active scene, camera, time, target and size are not touched), 10 warm-up + 30 timed frames, each
+// beginFrame + record + submitAndWait (scenes::renderFrameInto); the timed value is submit -> fence (as
+// FrameStats::gpuWaitMs), averaged.
+Result<AutoDetectResult> Renderer::autoDetectScalability() {
+    Impl& m = *impl_;
+    if (m.finished) {
+        return std::unexpected(Error{2, "autoDetectScalability after finish()"});
+    }
+    constexpr uint32_t kW = 1920, kH = 1080;
+    constexpr int kWarmup = 10, kTimed = 30;
+    scenes::SceneDesc sd;
+    sd.shaderDir = m.desc.shaderDir;
+    sd.assetDir = m.desc.assetDir;
+    sd.colorFormat = Format::RGBA8_UNORM;
+    sd.width = kW;
+    sd.height = kH;
+    auto scene = scenes::createScene(*m.dev, scenes::kPbrSpheres, sd);
+    if (!scene) {
+        return std::unexpected(scene.error());
+    }
+    TextureDesc td;
+    td.width = kW;
+    td.height = kH;
+    td.format = Format::RGBA8_UNORM;
+    td.usage = TextureUsage::RenderTarget | TextureUsage::CopySrc;
+    td.debugName = "autodetect benchmark target";
+    auto target = m.dev->createTexture(td);
+    if (!target) {
+        return std::unexpected(target.error());
+    }
+    double gpuMs = 0.0, frameMs = 0.0;
+    Result<void> status; // ok until a frame fails
+    for (int i = 0; i < kWarmup + kTimed && status; ++i) {
+        const auto t0 = std::chrono::steady_clock::now();
+        ICommandList& cmd = m.dev->beginFrame();
+        const TextureBarrier toRt{*target, i == 0 ? ResourceState::Undefined : ResourceState::CopySrc,
+                                  ResourceState::RenderTarget};
+        cmd.barrier({&toRt, 1});
+        Result<void> rec = (*scene)->record(cmd, *target);
+        const TextureBarrier toCopy{*target, ResourceState::RenderTarget, ResourceState::CopySrc};
+        cmd.barrier({&toCopy, 1});
+        const auto t1 = std::chrono::steady_clock::now();
+        Result<void> sub = m.dev->submitAndWait();
+        if (i >= kWarmup) {
+            gpuMs += msSince(t1);
+            frameMs += msSince(t0);
+        }
+        status = !rec ? rec : sub;
+    }
+    (void)m.dev->submitAndWait();
+    m.dev->destroy(*target);
+    scene->reset();
+    if (auto r = m.dev->submitAndWait(); !r && status) { // runs the deferred destruction
+        status = r;
+    }
+    if (!status) {
+        return std::unexpected(status.error());
+    }
+    AutoDetectInput in;
+    in.tier = m.dev->caps().tier;
+    in.software = m.dev->caps().software;
+    in.gpuMsPerFrame = gpuMs / kTimed;
+    AutoDetectResult res = settings::suggestLevel(in);
+    ENG_LOG_INFO("autodetect: builtin:pbr-spheres {}x{}, {} timed frames: gpu_ms {:.4f} (frame_ms {:.4f}) -> level {} ({})",
+                 kW, kH, kTimed, in.gpuMsPerFrame, frameMs / kTimed, res.level, res.reason);
+    return res;
 }
 
 Result<Mat4> Renderer::nodeWorldMatrix(SceneHandle handle, uint32_t node) const {

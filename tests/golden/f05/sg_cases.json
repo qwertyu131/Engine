@@ -1,0 +1,387 @@
+{
+  "phase": "f05",
+  "comment": "Plan F5 Task 6 scalability cases (included by cases.json): the K-E reference scene (tests/assets/f05/reference_scene.gltf, glTF camera 0, t = 0.5, 640x360). Goldens tests/golden/ref/f05/*.png are this renderer's D3D11 renders, generated once at Task 6 (spec K-C own goldens). sg.all.<n>: every group at level n (headless --sg n), d3d11 vs its golden, vulkan vs the same golden and vs the d3d11 render (thresholds measured, reasons per case). differsFrom: all 0 / all 2 / ShadowQuality=0 / LightingQuality=0 vs all 3 (minMeanFlip = half the measured mean FLIP). The absolute probes pair a pixel across two renders: the shadowed floor pixel of sg.all.3 vs the same pixel in sg.ShadowQuality0 (>= 30 % brighter there), and the highlight pixel of sg.all.3 vs sg.LightingQuality0 (R+G+B darker by >= 30 there); each render's probe pins its measured value (tol 6). sameAs: the five inert groups at 0 equal the all-3 render byte for byte; the user ini shadow_low.ini equals --sg ShadowQuality=0. Measured at Task 6 (Debug, d3d11): mean FLIP vs all 3: all 0 0.4107, all 2 0.2922, ShadowQuality=0 0.1637, LightingQuality=0 0.4973; vulkan vs d3d11 0.00013-0.00016.",
+  "cases": [
+    {
+      "name": "sg.all.0.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "0"
+      ],
+      "ref": "../ref/f05/sg_all_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F5 Task 6, spec K-C); a regression gate",
+      "differsFrom": {
+        "case": "sg.all.3.d3d11",
+        "minMeanFlip": 0.2053
+      }
+    },
+    {
+      "name": "sg.all.0.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "0"
+      ],
+      "ref": "../ref/f05/sg_all_0.png",
+      "thresholdFlip": 0.002,
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: measured mean FLIP 0.000154 at Task 6 (Debug, RTX 3070 Ti); 0.002 leaves room for driver updates while still catching a real backend divergence (a one-light or shadow change is >= 0.16)"
+    },
+    {
+      "name": "sg.all.0.vulkan_vs_d3d11",
+      "test": "sg.all.0.vulkan",
+      "compareWith": "sg.all.0.d3d11",
+      "thresholdFlip": 0.002,
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: measured mean FLIP 0.000154 at Task 6 (Debug, RTX 3070 Ti); 0.002 leaves room for driver updates while still catching a real backend divergence (a one-light or shadow change is >= 0.16)"
+    },
+    {
+      "name": "sg.all.1.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "1"
+      ],
+      "ref": "../ref/f05/sg_all_1.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F5 Task 6, spec K-C); a regression gate"
+    },
+    {
+      "name": "sg.all.1.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "1"
+      ],
+      "ref": "../ref/f05/sg_all_1.png",
+      "thresholdFlip": 0.002,
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: measured mean FLIP 0.000158 at Task 6 (Debug, RTX 3070 Ti); 0.002 leaves room for driver updates while still catching a real backend divergence (a one-light or shadow change is >= 0.16)"
+    },
+    {
+      "name": "sg.all.1.vulkan_vs_d3d11",
+      "test": "sg.all.1.vulkan",
+      "compareWith": "sg.all.1.d3d11",
+      "thresholdFlip": 0.002,
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: measured mean FLIP 0.000158 at Task 6 (Debug, RTX 3070 Ti); 0.002 leaves room for driver updates while still catching a real backend divergence (a one-light or shadow change is >= 0.16)"
+    },
+    {
+      "name": "sg.all.2.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "2"
+      ],
+      "ref": "../ref/f05/sg_all_2.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F5 Task 6, spec K-C); a regression gate",
+      "differsFrom": {
+        "case": "sg.all.3.d3d11",
+        "minMeanFlip": 0.1461
+      }
+    },
+    {
+      "name": "sg.all.2.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "2"
+      ],
+      "ref": "../ref/f05/sg_all_2.png",
+      "thresholdFlip": 0.002,
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: measured mean FLIP 0.000143 at Task 6 (Debug, RTX 3070 Ti); 0.002 leaves room for driver updates while still catching a real backend divergence (a one-light or shadow change is >= 0.16)"
+    },
+    {
+      "name": "sg.all.2.vulkan_vs_d3d11",
+      "test": "sg.all.2.vulkan",
+      "compareWith": "sg.all.2.d3d11",
+      "thresholdFlip": 0.002,
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: measured mean FLIP 0.000143 at Task 6 (Debug, RTX 3070 Ti); 0.002 leaves room for driver updates while still catching a real backend divergence (a one-light or shadow change is >= 0.16)"
+    },
+    {
+      "name": "sg.all.3.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "3"
+      ],
+      "ref": "../ref/f05/sg_all_3.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F5 Task 6, spec K-C); a regression gate",
+      "probes": [
+        {
+          "x": 19,
+          "y": 283,
+          "rgba": [
+            125,
+            113,
+            96,
+            255
+          ],
+          "tol": 6,
+          "name": "shadowed floor (all 3); 169,154,132 in sg.ShadowQuality0 (R+G+B x1.36)"
+        },
+        {
+          "x": 383,
+          "y": 131,
+          "rgba": [
+            167,
+            152,
+            129,
+            255
+          ],
+          "tol": 6,
+          "name": "specular highlight (all 3); 59,49,33 in sg.LightingQuality0 (R+G+B -307)"
+        }
+      ]
+    },
+    {
+      "name": "sg.all.3.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "3"
+      ],
+      "ref": "../ref/f05/sg_all_3.png",
+      "thresholdFlip": 0.002,
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: measured mean FLIP 0.000134 at Task 6 (Debug, RTX 3070 Ti); 0.002 leaves room for driver updates while still catching a real backend divergence (a one-light or shadow change is >= 0.16)"
+    },
+    {
+      "name": "sg.all.3.vulkan_vs_d3d11",
+      "test": "sg.all.3.vulkan",
+      "compareWith": "sg.all.3.d3d11",
+      "thresholdFlip": 0.002,
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: measured mean FLIP 0.000134 at Task 6 (Debug, RTX 3070 Ti); 0.002 leaves room for driver updates while still catching a real backend divergence (a one-light or shadow change is >= 0.16)"
+    },
+    {
+      "name": "sg.all.4.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "4"
+      ],
+      "ref": "../ref/f05/sg_all_4.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F5 Task 6, spec K-C); a regression gate"
+    },
+    {
+      "name": "sg.all.4.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "4"
+      ],
+      "ref": "../ref/f05/sg_all_4.png",
+      "thresholdFlip": 0.002,
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: measured mean FLIP 0.000137 at Task 6 (Debug, RTX 3070 Ti); 0.002 leaves room for driver updates while still catching a real backend divergence (a one-light or shadow change is >= 0.16)"
+    },
+    {
+      "name": "sg.all.4.vulkan_vs_d3d11",
+      "test": "sg.all.4.vulkan",
+      "compareWith": "sg.all.4.d3d11",
+      "thresholdFlip": 0.002,
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: measured mean FLIP 0.000137 at Task 6 (Debug, RTX 3070 Ti); 0.002 leaves room for driver updates while still catching a real backend divergence (a one-light or shadow change is >= 0.16)"
+    },
+    {
+      "name": "sg.ShadowQuality0.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "ShadowQuality=0"
+      ],
+      "ref": "../ref/f05/sg_shadow0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F5 Task 6, spec K-C); a regression gate",
+      "differsFrom": {
+        "case": "sg.all.3.d3d11",
+        "minMeanFlip": 0.0819
+      },
+      "probes": [
+        {
+          "x": 19,
+          "y": 283,
+          "rgba": [
+            169,
+            154,
+            132,
+            255
+          ],
+          "tol": 6,
+          "name": "the floor pixel shadowed at level 3 is >= 30 % brighter without shadows (455 vs 334)"
+        }
+      ]
+    },
+    {
+      "name": "sg.LightingQuality0.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "LightingQuality=0"
+      ],
+      "ref": "../ref/f05/sg_lighting0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at plan F5 Task 6, spec K-C); a regression gate",
+      "differsFrom": {
+        "case": "sg.all.3.d3d11",
+        "minMeanFlip": 0.2486
+      },
+      "probes": [
+        {
+          "x": 383,
+          "y": 131,
+          "rgba": [
+            59,
+            49,
+            33,
+            255
+          ],
+          "tol": 6,
+          "name": "the highlight is darker by >= 30 without specular and with 8 lights (141 vs 448)"
+        }
+      ]
+    },
+    {
+      "name": "sg.PostProcessQuality0.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "PostProcessQuality=0"
+      ],
+      "ref": "../ref/f05/sg_all_3.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "an inert group (effect from a later phase): sameAs the all-3 render; the golden is the all-3 one",
+      "sameAs": "sg.all.3.d3d11"
+    },
+    {
+      "name": "sg.TextureQuality0.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "TextureQuality=0"
+      ],
+      "ref": "../ref/f05/sg_all_3.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "an inert group (effect from a later phase): sameAs the all-3 render; the golden is the all-3 one",
+      "sameAs": "sg.all.3.d3d11"
+    },
+    {
+      "name": "sg.EffectsQuality0.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "EffectsQuality=0"
+      ],
+      "ref": "../ref/f05/sg_all_3.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "an inert group (effect from a later phase): sameAs the all-3 render; the golden is the all-3 one",
+      "sameAs": "sg.all.3.d3d11"
+    },
+    {
+      "name": "sg.AntiAliasingQuality0.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "AntiAliasingQuality=0"
+      ],
+      "ref": "../ref/f05/sg_all_3.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "an inert group (effect from a later phase): sameAs the all-3 render; the golden is the all-3 one",
+      "sameAs": "sg.all.3.d3d11"
+    },
+    {
+      "name": "sg.ResolutionQuality0.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "ResolutionQuality=0"
+      ],
+      "ref": "../ref/f05/sg_all_3.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "an inert group (effect from a later phase): sameAs the all-3 render; the golden is the all-3 one",
+      "sameAs": "sg.all.3.d3d11"
+    },
+    {
+      "name": "ini.shadow_low.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "ini": [
+        "tests/assets/f05/ini/shadow_low.ini"
+      ],
+      "ref": "../ref/f05/sg_shadow0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "a user ini setting sg.ShadowQuality=0: sameAs the --sg ShadowQuality=0 render (its golden)",
+      "sameAs": "sg.ShadowQuality0.d3d11"
+    }
+  ]
+}

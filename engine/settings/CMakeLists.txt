@@ -11,6 +11,8 @@ add_library(engine_settings STATIC
     Console.h
     Console.cpp
     Settings.cpp
+    AutoDetect.h
+    AutoDetect.cpp
     "${PROJECT_SOURCE_DIR}/include/engine/Settings.h")
 add_library(engine::settings ALIAS engine_settings)
 # Config/DefaultScalability.ini (the sg.* table) embedded as a string: no run-time file lookup without an explicit

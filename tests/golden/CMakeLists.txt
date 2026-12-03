@@ -276,3 +276,15 @@ if(ENG_BUILT_RHI_BACKENDS)
                            --width 160 --height 90 --bench 5 --gltf-camera 0 --out @WORK@/ref.png)
     set_tests_properties(headless.cli.bench_reference PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
 endif()
+
+# Plan F5 Task 6: --autodetect prints the benchmark result and applies the level at UserIni before rendering (the dumped
+# sg.ShadowQuality comes from UserIni); without a GPU backend it is a usage error.
+headless_cli_test(autodetect_needs_gpu 2 EXPECT_IN_OUTPUT "--autodetect needs a GPU backend"
+                  ARGS --backend cpu ${tp} --out @WORK@/tp.png --autodetect)
+if(ENG_BUILT_RHI_BACKENDS)
+    headless_cli_test(autodetect 0 EXPECT_REGEX "autodetect: level=[0-3] gpu_ms=[0-9]+\\.[0-9]+ reason=PI "
+                      EXPECT_FILE @WORK@/cvars.json
+                      EXPECT_FILE_REGEX "sg.ShadowQuality.: ..value.: .[0-3]., .source.: .UserIni."
+                      ARGS --backend ${eng_cvars_backend} --autodetect --dump-cvars @WORK@/cvars.json)
+    set_tests_properties(headless.cli.autodetect PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
+endif()

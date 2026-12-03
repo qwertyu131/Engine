@@ -1,0 +1,25 @@
+{
+  "phase": "f05",
+  "comment": "Plan F5 golden phase (plan Task 6). Includes sg_cases.json (the scalability cases on the K-E reference scene); the case below is T0: D3D11 FL10_0 at level 1 with its own golden.",
+  "include": [
+    "sg_cases.json"
+  ],
+  "cases": [
+    {
+      "name": "t0.sg.all.1.d3d11_fl10_0",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "sg": [
+        "1"
+      ],
+      "ref": "../ref/f05/t0_sg_all_1.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 (D3D11 FL10_0) at level 1 vs its own FL10_0 golden (generated once at plan F5 Task 6, spec K-C (a)); validation 0 is the headless exit code",
+      "d3d11FeatureLevel": "10_0"
+    }
+  ]
+}

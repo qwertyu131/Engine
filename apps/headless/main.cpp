@@ -7,7 +7,7 @@
 //            [--light <spec>]... [--time <seconds>] [--animations default|all|none|<i,j,...>]
 //            [--gltf-camera <index>] [--layer <spec>]...
 //            [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...
-//            [--dump-cvars <json>] [--no-validation]
+//            [--dump-cvars <json>] [--no-validation] [--autodetect]
 //
 // Backends:
 //   cpu     F0: `--scene builtin:test-pattern` (deterministic CPU pattern, see TestPattern.h).
@@ -78,6 +78,10 @@
 //          exit 2 "--no-validation needs --bench"); prints `bench: validation off (diagnostic)`. Used only for the
 //          K-E absolute-target check and the shadow diagnosis; gate numbers and every golden run keep validation on
 //          (scripts/run_golden.py never passes it).
+// --autodetect  (plan F5 Task 6) runs Renderer::autoDetectScalability after the renderer is created (builtin:pbr-spheres
+//          in its own 1920 x 1080 target, 10 + 30 frames), prints `autodetect: level=<n> gpu_ms=<f> reason=<text>` and
+//          applies the level to every sg.* group at CVarSource::UserIni before anything is rendered (a --sg /
+//          --cvar value, CommandLine, still wins). Needs a GPU backend.
 //
 // Exit codes: 0 = image written, 2 = usage / IO error, 3 = backend not available in this build or on
 // this machine, 4 = validation error (also: validation layer missing), 5 = device lost / GPU error.
@@ -134,7 +138,7 @@ void printUsage(std::ostream& os) {
           "           [--time <seconds>] [--animations default|all|none|<i,j,...>] [--gltf-camera <index>]\n"
           "           [--layer anim=<i|name>[,time=<s>][,weight=<w>][,root=<node>]...[,exclude=<node>]...[,loop=0|1]]...\n"
           "           [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...\n"
-          "           [--dump-cvars <json>] [--no-validation (with --bench only)]\n"
+          "           [--dump-cvars <json>] [--no-validation (with --bench only)] [--autodetect]\n"
           "  headless --backend <gpu> --dump-caps <json> [--warp] [--adapter <index>] [--d3d11-feature-level ...]\n"
           "  headless --backend <gpu> --dump-cvars <json> [settings options]\n"
           "backends in this build: cpu";
@@ -158,6 +162,7 @@ struct Options {
     std::optional<int> benchFrames;
     bool warp = false;
     bool noValidation = false; // --no-validation (plan F5 Task 5): bench-only diagnostic
+    bool autodetect = false;   // --autodetect (plan F5 Task 6)
     int adapter = -1;
     std::string shaderDir;
     std::string assetDir;
@@ -366,6 +371,10 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
         }
         if (key == "--no-validation") { // flag, no value (plan F5 Task 5)
             o.noValidation = true;
+            continue;
+        }
+        if (key == "--autodetect") { // flag, no value (plan F5 Task 6)
+            o.autodetect = true;
             continue;
         }
         if (i + 1 >= args.size()) {
@@ -723,6 +732,10 @@ int run(const std::vector<std::string>& args) {
         std::cerr << "headless: --no-validation needs --bench\n";
         return kExitError;
     }
+    if (!gpu && opts->autodetect) {
+        std::cerr << "headless: --autodetect needs a GPU backend\n";
+        return kExitError;
+    }
     if (!gpu && (opts->warp || opts->adapter >= 0 || !opts->dumpCaps.empty() || !opts->dumpCvars.empty())) {
         std::cerr << "headless: --warp / --adapter / --dump-caps / --dump-cvars need a GPU backend\n";
         return kExitError;
@@ -798,6 +811,17 @@ int run(const std::vector<std::string>& args) {
         renderer = std::move(*r);
         std::cerr << "[info] backend " << opts->backend << ": " << renderer->caps().adapterName << " (API "
                   << renderer->caps().apiVersion << ")\n";
+        if (opts->autodetect) { // plan F5 Task 6: before --cvar, so a command-line cvar still wins over the rows
+            auto ad = renderer->autoDetectScalability();
+            if (!ad) {
+                std::cerr << "headless: --autodetect: " << ad.error().message << "\n";
+                return ad.error().exitCode;
+            }
+            char line[96];
+            std::snprintf(line, sizeof(line), "autodetect: level=%d gpu_ms=%.6f reason=", ad->level, ad->gpuMsPerFrame);
+            std::cout << line << ad->reason << "\n";
+            settings.setAllScalability(ad->level, eng::CVarSource::UserIni);
+        }
         if (!applyCVars(settings, opts->cvars)) { // after create: the renderer registers its cvars there
             return kExitError;
         }
