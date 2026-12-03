@@ -1,5 +1,6 @@
 // Viewer panels (plan F2 Task 6): DeviceCaps table (every field + backend + adapter + tier), FPS and the
-// frame-time graph of the last 240 frames, and the CVar list with editing at CVarSource::Console.
+// frame-time graph of the last 240 frames, and the CVar list with editing at CVarSource::Console. Plan F5 Task 7: the
+// CVar panel's tab bar (Console, Scalability, Capabilities, Frame), see Panels.h.
 #include "Panels.h"
 
 #include <engine/CVar.h>
@@ -7,7 +8,7 @@
 #include <imgui.h>
 
 #include <algorithm>
-
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -25,6 +26,34 @@ float FrameStats::averageMs() const {
         s += ms[i];
     }
     return s / static_cast<float>(count);
+}
+
+float FrameStats::minMs() const {
+    return count == 0 ? 0.0f : *std::min_element(ms.begin(), ms.begin() + static_cast<std::ptrdiff_t>(count));
+}
+
+float FrameStats::maxMs() const {
+    return count == 0 ? 0.0f : *std::max_element(ms.begin(), ms.begin() + static_cast<std::ptrdiff_t>(count));
+}
+
+// Nearest-rank percentile (p in 0..100) of the history.
+float FrameStats::percentileMs(float p) const {
+    if (count == 0) {
+        return 0.0f;
+    }
+    std::vector<float> v(ms.begin(), ms.begin() + static_cast<std::ptrdiff_t>(count));
+    std::sort(v.begin(), v.end());
+    const float rank = std::ceil(std::clamp(p, 0.0f, 100.0f) / 100.0f * static_cast<float>(count));
+    const size_t i = static_cast<size_t>(std::max(1.0f, rank)) - 1;
+    return v[std::min(i, count - 1)];
+}
+
+void DebugUi::print(const std::string& line) {
+    log.push_back(line);
+    while (log.size() > 200) {
+        log.pop_front();
+    }
+    scrollToBottom = true;
 }
 
 namespace {
@@ -90,17 +119,10 @@ void statsPanel(const FrameStats& stats) {
     ImGui::End();
 }
 
-void cvarPanel() {
-    ImGui::SetNextWindowPos(ImVec2(10.0f, 320.0f), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(330.0f, 0.0f), ImGuiCond_Always);
-    ImGui::Begin("CVars", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+// One editable row per cvar (Console source).
+void cvarRows(const std::vector<std::string>& names) {
     static std::map<std::string, std::string> edits; // per-cvar text being typed
     CVarRegistry& reg = CVarRegistry::get();
-    std::vector<std::string> names;
-    reg.forEach([&](const CVar& c) { names.emplace_back(c.name()); });
-    // The viewer's own r.Viewer.* cvars first (r.Viewer.ShowUI turns this panel off; it stays at a fixed place, the
-    // ctest viewer.click clicks it), then every other cvar in name order.
-    std::stable_partition(names.begin(), names.end(), [](const std::string& n) { return n.rfind("r.Viewer.", 0) == 0; });
     for (const std::string& name : names) {
         CVar* c = reg.find(name);
         if (!c) {
@@ -142,6 +164,256 @@ void cvarPanel() {
                               std::string(cvarSourceName(c->source())).c_str());
         }
         ImGui::PopID();
+    }
+}
+
+// Plan F5 Task 7, Console tab: the output log (last 200 lines) and the input line; Enter runs Settings::execute.
+int consoleHistory(ImGuiInputTextCallbackData* data) {
+    DebugUi& ui = *static_cast<DebugUi*>(data->UserData);
+    if (data->EventFlag != ImGuiInputTextFlags_CallbackHistory || ui.history.empty()) {
+        return 0;
+    }
+    const int n = static_cast<int>(ui.history.size());
+    if (data->EventKey == ImGuiKey_UpArrow) {
+        ui.historyPos = ui.historyPos < 0 ? n - 1 : std::max(0, ui.historyPos - 1);
+    } else if (data->EventKey == ImGuiKey_DownArrow) {
+        ui.historyPos = ui.historyPos < 0 || ui.historyPos + 1 >= n ? -1 : ui.historyPos + 1;
+    }
+    data->DeleteChars(0, data->BufTextLen);
+    if (ui.historyPos >= 0) {
+        data->InsertChars(0, ui.history[static_cast<size_t>(ui.historyPos)].c_str());
+    }
+    return 0;
+}
+
+void consoleTab(DebugUi& ui) {
+    const float inputHeight = ImGui::GetFrameHeightWithSpacing();
+    ImGui::BeginChild("log", ImVec2(0.0f, 220.0f - inputHeight), ImGuiChildFlags_Borders,
+                      ImGuiWindowFlags_HorizontalScrollbar);
+    for (const std::string& l : ui.log) {
+        ImGui::TextUnformatted(l.c_str());
+    }
+    if (ui.scrollToBottom) {
+        ImGui::SetScrollHereY(1.0f);
+        ui.scrollToBottom = false;
+    }
+    ImGui::EndChild();
+    if (ui.focusConsole) {
+        ImGui::SetKeyboardFocusHere();
+        ui.focusConsole = false;
+    }
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputText("##console", ui.input.data(), ui.input.size(),
+                         ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory, consoleHistory,
+                         &ui)) {
+        const std::string line = ui.input.data();
+        ui.input[0] = '\0';
+        ui.historyPos = -1;
+        if (!line.empty()) {
+            if (ui.history.empty() || ui.history.back() != line) {
+                ui.history.push_back(line);
+                while (ui.history.size() > 32) {
+                    ui.history.pop_front();
+                }
+            }
+            std::printf("viewer: console: %s\n", line.c_str());
+            ui.print("> " + line);
+            const std::string answer = Settings().execute(line);
+            size_t pos = 0;
+            while (pos < answer.size()) {
+                const size_t nl = std::min(answer.find('\n', pos), answer.size());
+                const std::string out = answer.substr(pos, nl - pos);
+                std::printf("viewer: console> %s\n", out.c_str());
+                ui.print(out);
+                pos = nl + 1;
+            }
+            std::fflush(stdout);
+        }
+        ImGui::SetKeyboardFocusHere(-1); // keep typing after Enter
+    }
+}
+
+// Plan F5 Task 7, Scalability tab: one 0..4 slider per group and "All" (Console), Auto detect, Save, pending restart.
+void scalabilityTab(DebugUi& ui) {
+    Settings settings;
+    static const char* const kLevels[] = {"Low", "Medium", "High", "Epic", "Cinematic"};
+    int common = -1;
+    ImGui::PushItemWidth(150.0f); // the group names stay readable in the 330-wide panel
+    for (int g = 0; g < kScalabilityGroupCount; ++g) {
+        const auto group = static_cast<ScalabilityGroup>(g);
+        const std::string name(scalabilityGroupName(group));
+        int level = settings.scalability(group);
+        common = g == 0 ? level : (common == level ? common : -2);
+        if (ImGui::SliderInt(name.c_str(), &level, 0, 4, kLevels[std::clamp(level, 0, 4)],
+                             ImGuiSliderFlags_AlwaysClamp)) {
+            if (settings.setScalability(group, level, CVarSource::Console)) {
+                std::printf("viewer: sg %s=%d\n", name.c_str(), level);
+                std::fflush(stdout);
+            }
+        }
+    }
+    int all = std::max(common, 0);
+    if (ImGui::SliderInt("All", &all, 0, 4, common < 0 ? "(mixed)" : kLevels[std::clamp(all, 0, 4)],
+                         ImGuiSliderFlags_AlwaysClamp)) {
+        settings.setAllScalability(all, CVarSource::Console);
+        std::printf("viewer: sg All=%d\n", all);
+        std::fflush(stdout);
+    }
+    ImGui::PopItemWidth();
+    if (ImGui::Button("Auto detect")) {
+        ui.autoDetectRequested = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Save")) {
+        const std::filesystem::path file = (ui.userDir / "Engine.ini").lexically_normal();
+        if (auto r = settings.saveUserConfig(ui.userDir); r) {
+            ui.lastSave = "saved " + std::string(reinterpret_cast<const char*>(file.u8string().c_str()));
+            std::printf("viewer: saved %s\n", reinterpret_cast<const char*>(file.u8string().c_str()));
+        } else {
+            ui.lastSave = "save failed: " + r.error().message;
+            std::printf("[error] viewer: save failed: %s\n", r.error().message.c_str());
+        }
+        std::fflush(stdout);
+    }
+    if (!ui.lastAutoDetect.empty()) {
+        ImGui::TextWrapped("auto detect: %s", ui.lastAutoDetect.c_str());
+    }
+    if (!ui.lastSave.empty()) {
+        ImGui::TextWrapped("%s", ui.lastSave.c_str());
+    }
+    const std::vector<std::string> pending = settings.pendingRestart();
+    if (!pending.empty()) {
+        ImGui::SeparatorText("restart to apply");
+        for (const std::string& p : pending) {
+            ImGui::BulletText("%s", p.c_str());
+        }
+    }
+}
+
+// Plan F5 Task 7, Capabilities tab: Renderer::capabilityTable(scene) as feature | state | detail | cvar.
+void capabilitiesTab(Renderer& renderer, SceneHandle scene, DebugUi& ui) {
+    const std::vector<FeatureStatus> rows = renderer.capabilityTable(scene);
+    const auto stateName = [](FeatureState s) {
+        return s == FeatureState::On ? "ON" : s == FeatureState::Fallback ? "FALLBACK" : "OFF";
+    };
+    if (rows.size() != ui.loggedRows) {
+        ui.loggedRows = rows.size();
+        std::printf("viewer: capabilities %zu rows\n", rows.size());
+        for (const FeatureStatus& f : rows) {
+            std::printf("viewer: capability %s | %s | %s | %s\n", f.feature.c_str(), stateName(f.state),
+                        f.detail.c_str(), f.cvar.c_str());
+        }
+        std::fflush(stdout);
+    }
+    ImGui::Checkbox("used by scene only", &ui.usedOnly);
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputTextWithHint("##filter", "filter", ui.filter.data(), ui.filter.size());
+    const auto lower = [](std::string v) {
+        for (char& c : v) {
+            c = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+        }
+        return v;
+    };
+    const std::string needle = lower(ui.filter.data());
+    if (ImGui::BeginTable("captable", 4,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX |
+                              ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable,
+                          ImVec2(0.0f, 260.0f))) {
+        ImGui::TableSetupScrollFreeze(1, 1);
+        ImGui::TableSetupColumn("feature", ImGuiTableColumnFlags_WidthFixed, 150.0f);
+        ImGui::TableSetupColumn("state", ImGuiTableColumnFlags_WidthFixed, 64.0f);
+        ImGui::TableSetupColumn("detail", ImGuiTableColumnFlags_WidthFixed, 260.0f);
+        ImGui::TableSetupColumn("cvar", ImGuiTableColumnFlags_WidthFixed, 160.0f);
+        ImGui::TableHeadersRow();
+        size_t shown = 0;
+        for (const FeatureStatus& f : rows) {
+            if (ui.usedOnly && !f.used) {
+                continue;
+            }
+            if (!needle.empty() && lower(f.feature + " " + f.detail + " " + f.cvar).find(needle) == std::string::npos) {
+                continue;
+            }
+            ++shown;
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted(f.feature.c_str());
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", f.feature.c_str());
+            }
+            ImGui::TableSetColumnIndex(1);
+            const ImVec4 colour = f.state == FeatureState::On         ? ImVec4(0.30f, 0.85f, 0.35f, 1.0f)
+                                  : f.state == FeatureState::Fallback ? ImVec4(1.00f, 0.70f, 0.15f, 1.0f)
+                                                                      : ImVec4(1.00f, 0.30f, 0.30f, 1.0f);
+            ImGui::TextColored(colour, "%s", stateName(f.state));
+            ImGui::TableSetColumnIndex(2);
+            ImGui::TextUnformatted(f.detail.c_str());
+            if (!f.detail.empty() && ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", f.detail.c_str());
+            }
+            ImGui::TableSetColumnIndex(3);
+            ImGui::TextUnformatted(f.cvar.c_str());
+        }
+        ImGui::EndTable();
+        if (shown == 0 && ui.usedOnly) {
+            ImGui::TextWrapped("no row used by this scene (a built-in scene lists device rows: clear the checkbox)");
+        }
+    }
+}
+
+// Plan F5 Task 7, Frame tab: the frame-time graph with min / avg / p95 / max, and the last renderFrame's FrameStats.
+void frameTab(const Renderer& renderer, const FrameStats& stats) {
+    const float avg = stats.averageMs();
+    ImGui::Text("min %.3f  avg %.3f  p95 %.3f  max %.3f ms", stats.minMs(), avg, stats.percentileMs(95.0f),
+                stats.maxMs());
+    ImGui::Text("over %zu frames (%.1f fps)", stats.count, avg > 0.0f ? 1000.0f / avg : 0.0f);
+    const int offset = stats.count == kFrameHistory ? static_cast<int>(stats.next) : 0;
+    ImGui::PlotLines("##frame", stats.ms.data(), static_cast<int>(stats.count), offset, "frame ms", 0.0f,
+                     stats.maxMs() * 1.1f + 0.1f, ImVec2(-1.0f, 80.0f));
+    const eng::FrameStats f = renderer.frameStats();
+    ImGui::SeparatorText("last frame");
+    ImGui::Text("draws %u (shadow draws %u)", f.drawCalls, f.shadowDraws);
+    ImGui::Text("shadow tiles %u: drawn %u, cached %u", f.shadowTiles, f.shadowTilesDrawn,
+                f.shadowTiles - std::min(f.shadowTiles, f.shadowTilesDrawn));
+    ImGui::Text("CPU record %.3f ms, GPU wait %.3f ms", f.cpuRecordMs, f.gpuWaitMs);
+    ImGui::Text("animation CPU %.3f ms", f.animationCpuMs);
+    ImGui::Text("pipelines %u, scene rebuilds %u", f.pipelineCount, f.sceneRebuilds);
+}
+
+void cvarPanel(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui) {
+    ImGui::SetNextWindowPos(ImVec2(10.0f, 320.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(330.0f, 0.0f), ImGuiCond_Always);
+    ImGui::Begin("CVars", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+    std::vector<std::string> viewerNames, otherNames;
+    CVarRegistry::get().forEach([&](const CVar& c) {
+        (c.name().rfind("r.Viewer.", 0) == 0 ? viewerNames : otherNames).emplace_back(c.name());
+    });
+    // The viewer's own r.Viewer.* cvars first, above the tab bar (r.Viewer.ShowUI turns this panel off; it stays at a
+    // fixed place, the ctest viewer.click clicks it), then the tabs; the CVars tab (the default) lists every other cvar
+    // in name order.
+    cvarRows(viewerNames);
+    if (ImGui::BeginTabBar("debug", ImGuiTabBarFlags_FittingPolicyShrink)) {
+        if (ImGui::BeginTabItem("CVars")) {
+            cvarRows(otherNames);
+            ImGui::EndTabItem();
+        }
+        // F1 (main.cpp) selects the Console tab; its input takes the focus once the tab is drawn.
+        if (ImGui::BeginTabItem("Console", nullptr, ui.focusConsole ? ImGuiTabItemFlags_SetSelected : 0)) {
+            consoleTab(ui);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Scalability")) {
+            scalabilityTab(ui);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Capabilities")) {
+            capabilitiesTab(renderer, scene, ui);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Frame")) {
+            frameTab(renderer, stats);
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
     }
     ImGui::End();
 }
@@ -399,10 +671,10 @@ void drawScenePanels(Renderer& renderer, AssetHandle asset, SceneHandle scene, f
     lightsPanel(renderer, scene, x);
 }
 
-void drawPanels(const rhi::DeviceCaps& caps, const FrameStats& stats) {
-    capsPanel(caps);
+void drawPanels(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui) {
+    capsPanel(renderer.caps());
     statsPanel(stats);
-    cvarPanel();
+    cvarPanel(renderer, scene, stats, ui);
 }
 
 } // namespace eng::viewer

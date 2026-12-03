@@ -62,6 +62,32 @@ foreach(b IN LISTS eng_viewer_backends)
                      --work "${CMAKE_CURRENT_BINARY_DIR}/anim_${b}")
     set_tests_properties(viewer.anim.${b} PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
 endforeach()
+# Plan F5 Task 7: the debug UI (console, Scalability tab and Save, Capabilities tab, a pending RequiresRestart value),
+# driven by posted Win32 input; every run passes --user-dir <work>/user (never the default Saved/Config).
+foreach(b IN LISTS eng_viewer_backends)
+    add_test(NAME viewer.console.${b}
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend ${b} --check console
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/console_${b}")
+    set_tests_properties(viewer.console.${b} PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+endforeach()
+if(eng_viewer_backends)
+    foreach(check scalability captable)
+        add_test(NAME viewer.${check}
+                 COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                         --viewer "${eng_viewer_exe}" --backend ${eng_dragdrop_backend} --check ${check}
+                         --work "${CMAKE_CURRENT_BINARY_DIR}/${check}")
+        set_tests_properties(viewer.${check} PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+    endforeach()
+endif()
+if(ENG_RHI_VULKAN AND ENG_RHI_D3D11)
+    # A vulkan run sets r.RHI.PreferredBackend d3d11 (pending), saves it, and the next start without --backend is d3d11.
+    add_test(NAME viewer.restart_pending
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend vulkan --check restart_pending
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/restart_pending")
+    set_tests_properties(viewer.restart_pending PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+endif()
 # Plan F5 Task 1: the timeline (Space play / pause, time-slider scrub, Loop checkbox) driven by posted Win32 input.
 foreach(b IN LISTS eng_viewer_backends)
     add_test(NAME viewer.timeline.${b}

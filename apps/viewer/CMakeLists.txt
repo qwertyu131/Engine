@@ -7,6 +7,8 @@ if(TARGET shaders)
     add_dependencies(viewer shaders)
 endif()
 target_compile_definitions(viewer PRIVATE ENG_DEFAULT_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
+# Plan F5 Task 7: the ini layers of an interactive run (--config-dir default: the source tree's Config/).
+target_compile_definitions(viewer PRIVATE ENG_DEFAULT_CONFIG_DIR="${PROJECT_SOURCE_DIR}/Config")
 if(MSVC)
     target_compile_options(viewer PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     target_link_options(viewer PRIVATE /SUBSYSTEM:CONSOLE)

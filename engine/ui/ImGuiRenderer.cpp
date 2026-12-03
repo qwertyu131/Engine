@@ -55,6 +55,7 @@ ImGuiKey toImGuiKey(platform::Key k) {
     case Key::Y: return ImGuiKey_Y;
     case Key::Z: return ImGuiKey_Z;
     case Key::F12: return ImGuiKey_F12;
+    case Key::F1: return ImGuiKey_F1;
     case Key::Ctrl: return ImGuiKey_LeftCtrl;
     case Key::Shift: return ImGuiKey_LeftShift;
     case Key::Alt: return ImGuiKey_LeftAlt;

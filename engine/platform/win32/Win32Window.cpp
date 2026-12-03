@@ -61,6 +61,7 @@ Key mapKey(WPARAM vk) {
     case 'Y': return Key::Y;
     case 'Z': return Key::Z;
     case VK_F12: return Key::F12;
+    case VK_F1: return Key::F1;
     case 'F': return Key::F;
     case VK_CONTROL: return Key::Ctrl;
     case VK_SHIFT: return Key::Shift;

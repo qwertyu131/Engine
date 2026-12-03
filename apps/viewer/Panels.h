@@ -1,10 +1,16 @@
 #pragma once
-// ImGui panels of the viewer (plan F2 Task 6): DeviceCaps table, FPS + frame-time graph, CVar list.
+// ImGui panels of the viewer (plan F2 Task 6): DeviceCaps table, FPS + frame-time graph, CVar list; plan F5 Task 7: the
+// debug UI tabs of the CVar panel (Console, Scalability, Capabilities, Frame).
 #include <engine/Renderer.h>
+#include <engine/Settings.h>
 #include <engine/rhi/DeviceCaps.h>
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <filesystem>
+#include <string>
 #include <vector>
 
 namespace eng::viewer {
@@ -21,11 +27,41 @@ struct FrameStats {
         count = count < kFrameHistory ? count + 1 : kFrameHistory;
     }
     float averageMs() const;
+    // Plan F5 Task 7: min / p95 / max over the history (0 when empty).
+    float minMs() const;
+    float maxMs() const;
+    float percentileMs(float p) const;
+};
+
+// Plan F5 Task 7: the state of the debug UI tabs (Panels.cpp drawPanels), kept by main.cpp across frames.
+struct DebugUi {
+    // Console: Enter runs Settings::execute; the input line and every answer line are logged
+    // ("viewer: console: <line>", "viewer: console> <answer line>"). Up / Down walk the last 32 inputs.
+    std::array<char, 512> input{};
+    std::deque<std::string> history; // newest last, at most 32
+    int historyPos = -1;             // -1 = the line being typed
+    std::deque<std::string> log;     // the last 200 lines shown
+    bool scrollToBottom = false;
+    bool focusConsole = false;       // F1: select the Console tab and focus its input
+    // Scalability: "Save" writes <userDir>/Engine.ini ("viewer: saved <path>"); "Auto detect" sets the request,
+    // main.cpp runs Renderer::autoDetectScalability at the top of the next frame and fills lastAutoDetect.
+    std::filesystem::path userDir;
+    bool autoDetectRequested = false;
+    std::string lastAutoDetect;
+    std::string lastSave;
+    // Capabilities: "used by scene only" (default on) and a text filter; the row count last logged
+    // ("viewer: capabilities <n> rows" plus one "viewer: capability ..." line per row when it changes).
+    bool usedOnly = true;
+    std::array<char, 128> filter{};
+    size_t loggedRows = SIZE_MAX;
+    // Appends one line to the console's log (and stdout with `prefix`).
+    void print(const std::string& line);
 };
 
 // Draws the panels at fixed positions in the top-left area (the cube stays in the centre).
-// CVar edits are applied with CVarSource::Console.
-void drawPanels(const rhi::DeviceCaps& caps, const FrameStats& stats);
+// CVar edits are applied with CVarSource::Console. Plan F5 Task 7: the CVar panel keeps the r.Viewer.* rows on top,
+// then a tab bar: CVars (the other cvars, the default tab), Console, Scalability, Capabilities (of `scene`), Frame.
+void drawPanels(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui);
 
 // Plan F3 Task 8: panels of the loaded scene, along the right edge of a `windowWidth` wide window (so the probes of the
 // viewer tests, the window centre and the bottom-right corner, stay clear):

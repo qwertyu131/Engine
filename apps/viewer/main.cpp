@@ -1,8 +1,9 @@
 // viewer: windowed renderer with an RHI-drawn ImGui (plan F2 Task 6; spec K-G).
 //
-//   viewer --backend vulkan|d3d11 [--warp] [--adapter <index>] [--scene builtin:...|<file.gltf|.glb>] [--cvar n=v]...
+//   viewer [--backend vulkan|d3d11] [--warp] [--adapter <index>] [--scene builtin:...|<file.gltf|.glb>] [--cvar n=v]...
 //          [--frames N] [--screenshot <png>] [--script resize] [--size WxH] [--shader-dir <dir>]
-//          [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [<file.gltf|.glb>]
+//          [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>] [--user-dir <dir>]
+//          [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect] [<file.gltf|.glb>]
 //
 //   <file>           (plan F3 Task 8) the asset to show, as --scene. A .gltf / .glb dropped onto the window replaces the
 //                    scene (the previous one is released); the viewer logs "viewer: dropped <path>".
@@ -14,6 +15,28 @@
 //                    active-set checkboxes, Play / Pause, a time slider (scrubbing pauses), Loop (r.Animation.Loop),
 //                    the current time and the Layers section (right).
 //   Space            play / pause the animation clock (plan F4 Task 7).
+//   Debug UI (plan F5 Task 7): the CVar panel keeps r.Viewer.ShowUI on top and has the tabs CVars (default), Console
+//                    (Enter runs Settings::execute, Up / Down = the last 32 lines, F1 focuses it; logged as
+//                    "viewer: console: <line>" and "viewer: console> <answer>"), Scalability (seven 0..4 group sliders and
+//                    All at CVarSource::Console, logged "viewer: sg <Group>=<n>"; Auto detect; Save =
+//                    Settings::saveUserConfig, logged "viewer: saved <path>"; the pending restart values), Capabilities
+//                    (Renderer::capabilityTable of the scene: feature | state | detail | cvar, "used by scene only", a
+//                    filter; logged "viewer: capabilities <n> rows" and one "viewer: capability ..." line per row when the
+//                    count changes) and Frame (frame-time graph, min / avg / p95 / max, the last FrameStats).
+//
+// Settings (plan F5 Task 7, spec 8): the ini layers load before the renderer exists (Settings::loadConfig), then --ini
+// (UserIni) and --sg (CommandLine), as headless.
+//   --config-dir <dir>  project / platform layers (default: the source tree's Config/, compiled in)
+//   --user-dir <dir>    user layer <dir>/Engine.ini and the "Save" target (default: <cwd>/Saved/Config)
+//   An explicit --config-dir / --user-dir is always loaded. The defaults are loaded only by an interactive run (no
+//   --frames and no --screenshot), so test runs never read an implicit ini (plan F5 Global Constraints); "Save" always
+//   writes the user dir.
+//   --backend           when absent: r.RHI.PreferredBackend (RequiresRestart; e.g. from the user ini) when set, else usage
+//                       error.
+//   First-run auto-detect: an interactive run without <userDir>/Engine.ini and without --no-autodetect runs
+//   Renderer::autoDetectScalability, applies the level to every group at UserIni, sets r.Scalability.AutoDetected=1 and
+//   saves the user ini ("viewer: autodetect level=<n> gpu_ms=<f> reason=<text>", "viewer: saved <path>").
+//   Every cvar change is logged "[info] cvar <name> = <value> (<source>)" (ini values included).
 //
 //   --frames N       renders N frames and exits 0 (fixed 1/60 s animation step, so runs are repeatable);
 //                    without it the viewer runs until the window is closed (real-time animation).
@@ -84,13 +107,21 @@ struct Options {
     std::optional<double> time;         // --time (plan F4 Task 7)
     bool play = false;                  // --play
     std::vector<eng::LayerSpec> layers; // --layer
+    // Plan F5 Task 7: settings options (as headless).
+    std::string configDir, userDir;
+    std::vector<std::string> inis;
+    std::vector<std::pair<int, int>> sg; // (group or -1 = every group, level)
+    bool noAutodetect = false;
 };
 
 void printUsage(std::ostream& os) {
     os << "usage:\n"
-          "  viewer --backend vulkan|d3d11 [--warp] [--adapter <index>] [--scene builtin:...] [--cvar n=v]...\n"
+          "  viewer [--backend vulkan|d3d11] [--warp] [--adapter <index>] [--scene builtin:...] [--cvar n=v]...\n"
           "         [--frames N] [--screenshot <png>] [--script resize] [--size WxH] [--shader-dir <dir>]\n"
-          "         [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [<file.gltf|.glb>]\n"
+          "         [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>]\n"
+          "         [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect]\n"
+          "         [<file.gltf|.glb>]\n"
+          "--backend defaults to r.RHI.PreferredBackend (ini / user ini) when that is set\n"
           "scenes: builtin:triangle, builtin:textured-cube (default), builtin:pbr-spheres, <file>.gltf / .glb\n"
           "exit codes: 0 = ok, 2 = usage / IO error, 3 = backend not available, 4 = validation error,\n"
           "            5 = device lost / GPU error\n";
@@ -105,6 +136,25 @@ std::optional<int> parseInt(const std::string& s, int min, int max) {
     return v;
 }
 
+// "--sg" value: "<0..4>" (every group, -1) or "<Group>=<0..4>"; nullopt otherwise (as headless).
+std::optional<std::pair<int, int>> parseSg(const std::string& v) {
+    const size_t eq = v.find('=');
+    const std::string level = eq == std::string::npos ? v : v.substr(eq + 1);
+    if (level.size() != 1 || level[0] < '0' || level[0] > '4') {
+        return std::nullopt;
+    }
+    if (eq == std::string::npos) {
+        return std::pair{-1, level[0] - '0'};
+    }
+    const std::string group = v.substr(0, eq);
+    for (int g = 0; g < eng::kScalabilityGroupCount; ++g) {
+        if (group == eng::scalabilityGroupName(static_cast<eng::ScalabilityGroup>(g))) {
+            return std::pair{g, level[0] - '0'};
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<Options> parseArgs(const std::vector<std::string>& args) {
     Options o;
     bool positional = false;
@@ -116,6 +166,10 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
         }
         if (k == "--play") {
             o.play = true;
+            continue;
+        }
+        if (k == "--no-autodetect") {
+            o.noAutodetect = true;
             continue;
         }
         if (k.rfind("--", 0) != 0) {
@@ -188,16 +242,92 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
             o.shaderDir = v;
         } else if (k == "--asset-dir") {
             o.assetDir = v;
+        } else if (k == "--config-dir") {
+            o.configDir = v;
+        } else if (k == "--user-dir") {
+            o.userDir = v;
+        } else if (k == "--ini") {
+            o.inis.push_back(v);
+        } else if (k == "--sg") {
+            auto sg = parseSg(v);
+            if (!sg) {
+                std::cerr << "viewer: --sg expects 0..4 or <Group>=0..4 (got '" << v << "')\n";
+                return std::nullopt;
+            }
+            o.sg.push_back(*sg);
         } else {
             std::cerr << "viewer: unknown option '" << k << "'\n";
             return std::nullopt;
         }
     }
-    if (o.backend.empty()) {
-        std::cerr << "viewer: --backend is required\n";
-        return std::nullopt;
-    }
     return o;
+}
+
+// Plan F5 Task 7: the ini layers (loadConfig), --ini (UserIni) and --sg (CommandLine), before the renderer exists.
+bool applySettingsOptions(eng::Settings& settings, const Options& o, const fs::path& configDir,
+                          const fs::path& userDir) {
+    const auto report = [](const eng::Result<eng::ConfigReport>& r) {
+        if (!r) {
+            std::cerr << "viewer: " << r.error().message << "\n";
+            return false;
+        }
+        for (const std::string& f : r->filesLoaded) {
+            std::cerr << "[info] ini: loaded " << f << "\n";
+        }
+        for (const std::string& w : r->warnings) {
+            std::cerr << "[warn] ini: " << w << "\n";
+        }
+        return true;
+    };
+    if (!configDir.empty() || !userDir.empty()) {
+        eng::ConfigPaths paths;
+        paths.configDir = configDir;
+        paths.userDir = userDir;
+        if (!report(settings.loadConfig(paths))) {
+            return false;
+        }
+    }
+    for (const std::string& ini : o.inis) {
+        if (!report(settings.loadIni(eng::golden::fromUtf8(ini), eng::CVarSource::UserIni))) {
+            return false;
+        }
+    }
+    for (const auto& [group, level] : o.sg) {
+        if (group < 0) {
+            settings.setAllScalability(level, eng::CVarSource::CommandLine);
+            continue;
+        }
+        if (!settings.setScalability(static_cast<eng::ScalabilityGroup>(group), level, eng::CVarSource::CommandLine)) {
+            std::cerr << "viewer: --sg " << eng::scalabilityGroupName(static_cast<eng::ScalabilityGroup>(group)) << "="
+                      << level << " rejected\n";
+            return false;
+        }
+    }
+    return true;
+}
+
+// Plan F5 Task 7: Renderer::autoDetectScalability, applied to every group at UserIni. First run: also
+// r.Scalability.AutoDetected=1 and the user ini is saved. Returns the text the Scalability tab shows.
+std::string runAutoDetect(eng::Renderer& renderer, eng::Settings& settings, const fs::path& userDir, bool firstRun) {
+    auto ad = renderer.autoDetectScalability();
+    if (!ad) {
+        std::cerr << "[warn] viewer: auto detect failed: " << ad.error().message << "\n";
+        return "failed: " + ad.error().message;
+    }
+    std::printf("viewer: autodetect level=%d gpu_ms=%.6f reason=%s\n", ad->level, ad->gpuMsPerFrame, ad->reason.c_str());
+    settings.setAllScalability(ad->level, eng::CVarSource::UserIni);
+    if (firstRun) {
+        (void)settings.set("r.Scalability.AutoDetected", "1", eng::CVarSource::UserIni);
+        if (auto r = settings.saveUserConfig(userDir); r) {
+            std::printf("viewer: saved %s\n", eng::golden::toUtf8((userDir / "Engine.ini").lexically_normal()).c_str());
+        } else {
+            std::cerr << "[warn] viewer: " << r.error().message << "\n";
+        }
+    }
+    std::fflush(stdout);
+    char text[96];
+    std::snprintf(text, sizeof(text), "level %d, %.3f ms: ", ad->level, ad->gpuMsPerFrame);
+    return text + ad->reason;
 }
 
 bool applyCVars(eng::Settings& reg, const std::vector<std::string>& cvars) {
@@ -293,6 +423,53 @@ int run(const std::vector<std::string>& args) {
         printUsage(std::cerr);
         return kExitError;
     }
+
+    eng::Settings settings;
+    // Plan F5 Task 1 / Task 7: every cvar change is logged, from the ini layers on (tests/viewer/run_viewer.py reads
+    // "[info] cvar r.Animation.Loop = 0 (Console)" and "[info] cvar sg.ShadowQuality = 0 (UserIni)").
+    settings.registry().onChanged([](const eng::CVar& c) {
+        const eng::CVarValue& v = c.value();
+        std::string text;
+        if (const bool* b = std::get_if<bool>(&v)) {
+            text = *b ? "1" : "0";
+        } else if (const int32_t* i = std::get_if<int32_t>(&v)) {
+            text = std::to_string(*i);
+        } else if (const float* f = std::get_if<float>(&v)) {
+            text = std::to_string(*f);
+        } else {
+            text = std::get<std::string>(v);
+        }
+        std::printf("[info] cvar %s = %s (%s)\n", std::string(c.name()).c_str(), text.c_str(),
+                    std::string(eng::cvarSourceName(c.source())).c_str());
+        std::fflush(stdout);
+    });
+    // Plan F5 Task 7: the ini layers (defaults only in an interactive run), --ini and --sg, then the backend.
+    const bool interactive = !opts->frames && opts->screenshot.empty();
+    fs::path configDir, userDir = fs::current_path() / "Saved" / "Config";
+    if (!opts->configDir.empty()) {
+        configDir = eng::golden::fromUtf8(opts->configDir);
+    } else if (interactive) {
+#if defined(ENG_DEFAULT_CONFIG_DIR)
+        configDir = eng::golden::fromUtf8(ENG_DEFAULT_CONFIG_DIR);
+#endif
+    }
+    if (!opts->userDir.empty()) {
+        userDir = eng::golden::fromUtf8(opts->userDir);
+    }
+    if (!applySettingsOptions(settings, *opts, configDir, interactive || !opts->userDir.empty() ? userDir : fs::path())) {
+        return kExitError;
+    }
+    const bool userIniExisted = fs::exists(userDir / "Engine.ini");
+    if (opts->backend.empty()) {
+        const eng::CVar* preferred = settings.find("r.RHI.PreferredBackend");
+        opts->backend = preferred ? preferred->getString() : std::string();
+        if (opts->backend.empty()) {
+            std::cerr << "viewer: --backend is required (or r.RHI.PreferredBackend in an ini)\n";
+            printUsage(std::cerr);
+            return kExitError;
+        }
+        std::cerr << "[info] viewer: backend from r.RHI.PreferredBackend: " << opts->backend << "\n";
+    }
     std::optional<eng::rhi::Backend> backend;
     for (const eng::rhi::Backend b : eng::Renderer::compiledBackends()) {
         if (opts->backend == eng::rhi::toString(b)) {
@@ -314,7 +491,6 @@ int run(const std::vector<std::string>& args) {
         }
     }
 
-    eng::Settings settings;
     eng::CVar* vsyncVar = settings.registry().registerInt(
         "r.VSync", 1, "Present with vertical sync (1) or as fast as possible (0)", eng::CVarFlags::None, 0, 1);
     eng::CVar* showUi = settings.registry().registerBool("r.Viewer.ShowUI", true, "Draw the viewer's ImGui panels");
@@ -359,24 +535,12 @@ int run(const std::vector<std::string>& args) {
         return rr.error().exitCode;
     }
     eng::Renderer& renderer = **rr;
-    // Plan F5 Task 1: every cvar change is logged (tests/viewer/run_viewer.py --check timeline reads the Loop checkbox's
-    // "[info] cvar r.Animation.Loop = 0 (Console)").
-    settings.registry().onChanged([](const eng::CVar& c) {
-        const eng::CVarValue& v = c.value();
-        std::string text;
-        if (const bool* b = std::get_if<bool>(&v)) {
-            text = *b ? "1" : "0";
-        } else if (const int32_t* i = std::get_if<int32_t>(&v)) {
-            text = std::to_string(*i);
-        } else if (const float* f = std::get_if<float>(&v)) {
-            text = std::to_string(*f);
-        } else {
-            text = std::get<std::string>(v);
-        }
-        std::printf("[info] cvar %s = %s (%s)\n", std::string(c.name()).c_str(), text.c_str(),
-                    std::string(eng::cvarSourceName(c.source())).c_str());
-        std::fflush(stdout);
-    });
+    eng::viewer::DebugUi ui;
+    ui.userDir = userDir;
+    // Plan F5 Task 7: first-run auto-detect (interactive runs only, so test runs never auto-detect).
+    if (interactive && !userIniExisted && !opts->noAutodetect) {
+        ui.lastAutoDetect = runAutoDetect(renderer, settings, userDir, true);
+    }
     if (!applyCVars(settings, opts->cvars)) {
         return kExitError;
     }
@@ -468,6 +632,9 @@ int run(const std::vector<std::string>& args) {
                 if (e.type == eng::platform::InputEvent::Type::Key && e.key == eng::platform::Key::F12 && e.down) {
                     f12 = true;
                 }
+                if (e.type == eng::platform::InputEvent::Type::Key && e.key == eng::platform::Key::F1 && e.down) {
+                    ui.focusConsole = true; // plan F5 Task 7: select the Console tab and focus its input
+                }
             }
             // Drag-and-drop (plan F3 Task 8): the last dropped .gltf / .glb replaces the scene.
             for (const std::string& path : win.takeDroppedFiles()) {
@@ -517,6 +684,11 @@ int run(const std::vector<std::string>& args) {
                 renderer.resize(ws.width, ws.height);
                 size = ws;
             }
+            // Plan F5 Task 7: the Scalability tab's "Auto detect", outside the UI frame (it renders its own frames).
+            if (ui.autoDetectRequested) {
+                ui.autoDetectRequested = false;
+                ui.lastAutoDetect = runAutoDetect(renderer, settings, userDir, false);
+            }
             renderer.beginUi(dt, win.dpiScale(), events);
             // Orbit camera input (not when the UI wants the mouse / keyboard).
             const bool uiMouse = ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse && showUi->getBool();
@@ -551,7 +723,7 @@ int run(const std::vector<std::string>& args) {
             }
             renderer.setCamera(orbit.camera());
             if (showUi->getBool()) {
-                eng::viewer::drawPanels(renderer.caps(), stats);
+                eng::viewer::drawPanels(renderer, scene, stats, ui);
                 eng::viewer::drawScenePanels(renderer, asset, scene, float(ws.width));
                 eng::viewer::drawAnimationPanel(renderer, scene, anim, float(ws.width), float(ws.height));
             }

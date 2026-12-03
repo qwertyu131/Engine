@@ -52,6 +52,21 @@ Checks:
             they differ at the arm_L probe (walk's hanging arm vs attack's arm pointing forward) and are equal (+-2) at
             the leg_L probe; validation 0. The probes are the fit-camera pixels (scripts/make_f04_assets.py
             fit_camera_pixel) of the middle of arm_L / leg_L in walk's pose at t = 0.25.
+    console plan F5 Task 7: tests/assets/f03/lights/directional.gltf (1280x720, panels on, r.IBL.Intensity=0.3, a box
+            shadowing a wall), `--user-dir <work>/user`. A run without input is shadowed at SHADOW_PROBE; a second run
+            gets a posted F1 (focus the console), the text `r.Shadow.Enable 0` as WM_CHAR messages and Enter: the log
+            shows "viewer: console: r.Shadow.Enable 0" and the console's answer "viewer: console> r.Shadow.Enable = 0
+            (Console)", and its final screenshot differs from the first run at SHADOW_PROBE (the shadow is gone).
+    scalability  plan F5 Task 7: built-in cube (800x600), `--user-dir <work>/user` (emptied first). A click on the
+            Scalability tab, on the ShadowQuality slider's level-0 end and on "Save": the log shows
+            "viewer: sg ShadowQuality=0" and "viewer: saved <work>/user/Engine.ini", the file holds sg.ShadowQuality=0.
+            A second run with the same --user-dir starts at level 0: "[info] cvar sg.ShadowQuality = 0 (UserIni)".
+    captable  plan F5 Task 7: DamagedHelmet (800x600). A run with the Capabilities tab opened by a click differs from
+            a run without the click at CAPTABLE_PROBE (inside the CVar panel area), and logs "viewer: capabilities <n>
+            rows" followed by n "viewer: capability <feature> | <state> | <detail> | <cvar>" lines (n > 0).
+    restart_pending  plan F5 Task 7: a vulkan run whose console sets `r.RHI.PreferredBackend d3d11` logs
+            "pending: r.RHI.PreferredBackend=d3d11" and stays on vulkan; "Save" (Scalability tab) writes the pending
+            value to <work>/user/Engine.ini, and a second run without --backend with that --user-dir starts on d3d11.
 A viewer that exits 3 AND logs "backend not available:" (device creation failed: the backend is absent on this
 machine) gives exit 77 = ctest Skipped. Any other exit 3 (e.g. a tier rejection on a present backend) is a
 failure (plan F3 Task 1).
@@ -238,6 +253,25 @@ def post_key(vk: int) -> bool:
     user32.PostMessageW(hwnd, WM_KEYUP, vk, 0)
     time.sleep(0.2)
     print(f"key: posted vk 0x{vk:02x}", flush=True)
+    return True
+
+
+def post_chars(text: str) -> bool:
+    """Posts `text` to the viewer window as WM_CHAR messages (one per character, no key-downs). Windows only."""
+    import ctypes
+    import time
+    user32 = ctypes.windll.user32
+    user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    hwnd = find_viewer_window()
+    if not hwnd:
+        print("chars: viewer window not found")
+        return False
+    WM_CHAR = 0x0102
+    for ch in text:
+        user32.PostMessageW(hwnd, WM_CHAR, ord(ch), 0)
+        time.sleep(0.03)
+    time.sleep(0.2)
+    print(f"chars: posted '{text}'", flush=True)
     return True
 
 
@@ -448,6 +482,189 @@ def check_timeline(base: list[str], work: Path, shot_run, blue: list[str]) -> in
     return 0
 
 
+# Plan F5 Task 7: the shadow of the box on the wall of tests/assets/f03/lights/directional.gltf (fit camera, 1280x720,
+# r.IBL.Intensity=0.3), between the left and right panel columns. Measured 2026-12-03 with the F5 Task 6 viewer on
+# d3d11: (88, 92, 95) with shadows, (238, 234, 230) with r.Shadow.Enable=0.
+SHADOW_PROBE = (730, 360)
+# Plan F5 Task 7: the debug UI's tab bar in the CVar panel (window at (10, 320), 330 wide, 100 % display scaling): the
+# tab centres and the widgets of the Scalability tab, measured on a screenshot of the F5 Task 7 viewer (800x600):
+# tab bar y 371..389 (Scalability x 129..204, Capabilities x 208..284), ShadowQuality slider (18..168, 393..411),
+# Save button (112..146, 578..596).
+TAB_SCALABILITY = (162, 380)
+TAB_CAPABILITIES = (235, 380)
+SCAL_SHADOW_LOW_END = (22, 402)  # the ShadowQuality slider's left (level 0) end
+SCAL_SAVE = (129, 587)           # the "Save" button
+# Inside the Capabilities table (the "IBL diffuse" row right of its name); with the tab closed the CVars tab's input
+# box of r.Asset.MaxJointsPerSkin... is there (blue).
+CAPTABLE_PROBE = (150, 494)
+VK_RETURN, VK_F1 = 0x0D, 0x70
+
+
+def check_console(base: list[str], work: Path) -> int:
+    """Plan F5 Task 7: the console sets r.Shadow.Enable 0 (see the module docstring)."""
+    import time
+    scene = REPO / "tests" / "assets" / "f03" / "lights" / "directional.gltf"
+    user = work / "user"
+    shutil.rmtree(user, ignore_errors=True)
+    common = [str(scene), "--size", "1280x720", "--cvar", "r.IBL.Intensity=0.3", "--user-dir", str(user)]
+    text = "r.Shadow.Enable 0"
+
+    def drive() -> bool:
+        if not post_key(VK_F1):
+            return False
+        time.sleep(0.3)
+        if not post_chars(text):
+            return False
+        return post_key(VK_RETURN)
+
+    px = {}
+    for name, frames, during in (("still", "30", None), ("console", "900", drive)):
+        shot = work / f"console_{name}.png"
+        shot.unlink(missing_ok=True)
+        rc, out = run(base + common + ["--frames", frames, "--screenshot", str(shot)], during=during)
+        if backend_absent(rc, out):
+            print("SKIP: backend not available on this machine (viewer exit 3)")
+            return SKIP
+        if rc != 0 or "validation messages: 0" not in out:
+            print(f"FAIL: {name}: exit {rc} (or validation messages)")
+            return 1
+        if name == "console":
+            for needle in (f"viewer: console: {text}\n", "viewer: console> r.Shadow.Enable = 0 (Console)"):
+                if needle not in out:
+                    print(f"FAIL: '{needle.strip()}' not in the viewer log")
+                    return 1
+        px[name] = pixel(shot, *SHADOW_PROBE)
+        print(f"console {name}: shadow probe {SHADOW_PROBE} = {px[name]}")
+    if sum(px["still"][:3]) > 400:
+        print("FAIL: the run without input is not shadowed at the probe")
+        return 1
+    if sum(px["console"][c] - px["still"][c] for c in range(3)) < 150:
+        print("FAIL: the console's r.Shadow.Enable 0 did not remove the shadow at the probe")
+        return 1
+    return 0
+
+
+def check_scalability(base: list[str], work: Path) -> int:
+    """Plan F5 Task 7: the ShadowQuality slider, Save, and the next start at the saved level."""
+    import time
+    user = work / "user"
+    shutil.rmtree(user, ignore_errors=True)
+
+    def drive() -> bool:
+        for p in (TAB_SCALABILITY, SCAL_SHADOW_LOW_END, SCAL_SAVE):
+            if not post_click(*p):
+                return False
+            time.sleep(0.3)
+        return True
+
+    rc, out = run(base + ["--size", "800x600", "--frames", "900", "--user-dir", str(user)], during=drive)
+    if backend_absent(rc, out):
+        print("SKIP: backend not available on this machine (viewer exit 3)")
+        return SKIP
+    if rc != 0 or "validation messages: 0" not in out:
+        print(f"FAIL: first run: exit {rc} (or validation messages)")
+        return 1
+    ini = user / "Engine.ini"
+    for needle in ("viewer: sg ShadowQuality=0", f"viewer: saved {ini}"):
+        if needle not in out:
+            print(f"FAIL: '{needle}' not in the viewer log")
+            return 1
+    if not ini.is_file() or "sg.ShadowQuality=0\n" not in ini.read_text(encoding="utf-8"):
+        print(f"FAIL: {ini} does not hold sg.ShadowQuality=0")
+        return 1
+    rc, out = run(base + ["--size", "800x600", "--frames", "30", "--user-dir", str(user)])
+    if rc != 0 or "validation messages: 0" not in out:
+        print(f"FAIL: second run: exit {rc} (or validation messages)")
+        return 1
+    if "[info] cvar sg.ShadowQuality = 0 (UserIni)" not in out:
+        print("FAIL: the second run did not start at sg.ShadowQuality = 0 (UserIni)")
+        return 1
+    return 0
+
+
+def check_captable(base: list[str], work: Path) -> int:
+    """Plan F5 Task 7: the Capabilities tab opened by a click shows the table and logs its rows."""
+    import re
+    helmet = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models" / "DamagedHelmet" / "glTF-Binary" / \
+        "DamagedHelmet.glb"
+    px = {}
+    for name, during in (("closed", None), ("open", lambda: post_click(*TAB_CAPABILITIES))):
+        shot = work / f"captable_{name}.png"
+        shot.unlink(missing_ok=True)
+        rc, out = run(base + [str(helmet), "--size", "800x600", "--frames", "600", "--user-dir", str(work / "user"),
+                              "--screenshot", str(shot)], during=during)
+        if backend_absent(rc, out):
+            print("SKIP: backend not available on this machine (viewer exit 3)")
+            return SKIP
+        if rc != 0 or "validation messages: 0" not in out:
+            print(f"FAIL: {name}: exit {rc} (or validation messages)")
+            return 1
+        px[name] = pixel(shot, *CAPTABLE_PROBE)
+        print(f"captable {name}: probe {CAPTABLE_PROBE} = {px[name]}")
+        if name == "open":
+            m = re.findall(r"viewer: capabilities (\d+) rows", out)
+            if not m:
+                print("FAIL: 'viewer: capabilities <n> rows' not in the viewer log")
+                return 1
+            n = int(m[-1])
+            rows = re.findall(r"^viewer: capability .+ \| (ON|FALLBACK|OFF) \| .*$", out, re.M)
+            print(f"captable: {n} rows logged as the table size, {len(rows)} row lines")
+            if n <= 0 or len(rows) < n or len(rows) % n:
+                print("FAIL: the logged row lines do not match the table size")
+                return 1
+    if sum(abs(px["open"][c] - px["closed"][c]) for c in range(3)) < 60:
+        print("FAIL: the panel area looks the same with the Capabilities tab open")
+        return 1
+    return 0
+
+
+def check_restart_pending(viewer: str, work: Path) -> int:
+    """Plan F5 Task 7: a RequiresRestart cvar set from the console is pending, saved, and applied at the next start."""
+    import time
+    user = work / "user"
+    shutil.rmtree(user, ignore_errors=True)
+    text = "r.RHI.PreferredBackend d3d11"
+
+    def drive() -> bool:
+        if not post_key(VK_F1):
+            return False
+        time.sleep(0.3)
+        if not post_chars(text) or not post_key(VK_RETURN):
+            return False
+        time.sleep(0.3)
+        for p in (TAB_SCALABILITY, SCAL_SAVE):
+            if not post_click(*p):
+                return False
+            time.sleep(0.3)
+        return True
+
+    rc, out = run([viewer, "--backend", "vulkan", "--size", "800x600", "--frames", "900", "--user-dir", str(user)],
+                  during=drive)
+    if backend_absent(rc, out):
+        print("SKIP: backend not available on this machine (viewer exit 3)")
+        return SKIP
+    if rc != 0 or "validation messages: 0" not in out:
+        print(f"FAIL: first run: exit {rc} (or validation messages)")
+        return 1
+    for needle in (f"viewer: console: {text}\n", "pending: r.RHI.PreferredBackend=d3d11",
+                   "[info] viewer: backend vulkan:", "(wall clock, vulkan,"):
+        if needle not in out:
+            print(f"FAIL: '{needle.strip()}' not in the viewer log (the run must stay on vulkan)")
+            return 1
+    ini = user / "Engine.ini"
+    if not ini.is_file() or "r.RHI.PreferredBackend=d3d11\n" not in ini.read_text(encoding="utf-8"):
+        print(f"FAIL: {ini} does not hold the pending r.RHI.PreferredBackend=d3d11")
+        return 1
+    rc, out = run([viewer, "--size", "800x600", "--frames", "30", "--user-dir", str(user)])
+    if backend_absent(rc, out):
+        print("SKIP: d3d11 not available on this machine (viewer exit 3)")
+        return SKIP
+    if rc != 0 or "[info] viewer: backend d3d11:" not in out:
+        print(f"FAIL: second run without --backend: exit {rc}, or not started on d3d11 (r.RHI.PreferredBackend)")
+        return 1
+    return 0
+
+
 def layered_rig_probes(mk, rig: Path, size: int) -> dict[str, tuple[int, int]]:
     """Fit-camera pixels of the middle of arm_L / leg_L (0.4 down their box) in walk's pose at t = 0.25: walk turns
     arm_L by -20 deg and leg_L by +30 deg about X (scripts/make_f04_assets.py layered_rig)."""
@@ -473,12 +690,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--viewer", required=True)
     ap.add_argument("--backend", required=True)
     ap.add_argument("--check", required=True, choices=["frames", "resize", "ui", "click", "glb", "dragdrop", "orbit",
-                                                       "anim", "dragdrop_anim", "layers", "timeline"])
+                                                       "anim", "dragdrop_anim", "layers", "timeline", "console",
+                                                       "scalability", "captable", "restart_pending"])
     ap.add_argument("--work", required=True)
     a = ap.parse_args(argv)
     work = Path(a.work)
     work.mkdir(parents=True, exist_ok=True)
     base = [a.viewer, "--backend", a.backend]
+
+    if a.check == "console":
+        return check_console(base, work)
+    if a.check == "scalability":
+        return check_scalability(base, work)
+    if a.check == "captable":
+        return check_captable(base, work)
+    if a.check == "restart_pending":
+        return check_restart_pending(a.viewer, work)
 
     if a.check == "frames":
         shot = work / "çıktı klasörü" / "ekran görüntüsü.png"

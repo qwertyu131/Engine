@@ -23,6 +23,7 @@ enum class Key : uint8_t {
     None, Tab, Left, Right, Up, Down, PageUp, PageDown, Home, End, Insert, Delete, Backspace, Space, Enter, Escape,
     A, C, V, X, Y, Z, F12, Ctrl, Shift, Alt,
     F, // plan F3 Task 8: the viewer's fit-camera key (appended: the earlier values keep their numbers)
+    F1, // plan F5 Task 7: the viewer's console focus key (appended)
 };
 
 struct InputEvent {

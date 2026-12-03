@@ -210,3 +210,15 @@ Hosts: headless `--no-validation` (only with `--bench`, otherwise exit 2; prints
 
 Hosts: headless `--autodetect` (prints `autodetect: level=<n> gpu_ms=<f> reason=<text>`, applies the level at UserIni
 before rendering). `Config/DefaultScalability.ini` rows and their measured frame times: `docs/scalability.md`.
+
+## F5 (plan F5 Task 7): viewer debug UI
+
+| Change | Why |
+|---|---|
+| `Window.h`: `Key::F1` (appended; the earlier values keep their numbers) | the viewer's console focus key (F1 selects the Console tab and focuses its input) |
+
+Host (apps/viewer, no further facade change): the CVar panel's tabs Console (`Settings::execute`), Scalability
+(`Settings::setScalability` / `setAllScalability` at Console, `saveUserConfig`, `pendingRestart`,
+`Renderer::autoDetectScalability`), Capabilities (`Renderer::capabilityTable`) and Frame (`Renderer::frameStats`);
+the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `--backend` defaults to
+`r.RHI.PreferredBackend`; the first interactive run auto-detects and saves the user ini.
