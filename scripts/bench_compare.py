@@ -19,6 +19,11 @@ Exit codes:
     3  noisy pass: some (scene, backend, binary) has max / min of its runs > 1.25. Message
        "noisy pass: rerun the whole pass on an idle machine". There is deliberately no option to rerun a subset:
        a noisy pass is rerun whole (f04 carry-over), never one pair.
+    4  timer floor (F5 Task 6 review): for some (backend, binary), at least 2 scenes and at least half of its scenes sit
+       on 15.6 ms steps (timer_floor_suspects). Message "timer floor: <backend> <A|B>: <n> of <m> configs on 15.6 ms
+       steps (...)". The numbers then measure the 15.625 ms system timer tick, not the frame: a binary whose D3D11
+       GPU wait polls GetData(EVENT) (before the F5 ID3D11Fence wait) blocks on the tick. Checked before the noise and
+       regression rules; a floored pass is not compared.
 Scenes file: {"scenes": [{"name", "scene" (builtin:* or repo-relative path), "args": [...], "backends": [...]}]}.
 Stdlib only.
 """
@@ -37,6 +42,9 @@ EXIT_REGRESSION, EXIT_ERROR, EXIT_NOISY = 1, 2, 3
 NOISE_LIMIT = 1.25
 REGRESSION_PCT = 10.0
 FRAME_MS = re.compile(r"frame_ms_avg=([0-9.eE+-]+)")
+FRAME_P95 = re.compile(r"frame_ms_p95=([0-9.eE+-]+)")
+EXIT_TIMER_FLOOR = 4
+TICK_MS = 15.625  # the default Windows system timer period (64 Hz)
 NOISY_MESSAGE = "noisy pass: rerun the whole pass on an idle machine"
 
 
@@ -81,14 +89,51 @@ def headless_command(exe: str, scene: dict, backend: str, frames: int, size: tup
             "--out", str(out_png)]
 
 
-def run_once(cmd: list[str]) -> float:
+def run_once(cmd: list[str]) -> tuple[float, float | None]:
+    """(frame_ms_avg, frame_ms_p95 or None when the binary does not print it)."""
     p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         raise BenchError(f"exit {p.returncode}: {subprocess.list2cmdline(cmd)}\n{(p.stderr or '')[-2000:]}")
     m = FRAME_MS.search(p.stdout or "")
     if not m:
         raise BenchError(f"no frame_ms_avg in the output of {subprocess.list2cmdline(cmd)}")
-    return float(m.group(1))
+    q = FRAME_P95.search(p.stdout or "")
+    return float(m.group(1)), (float(q.group(1)) if q else None)
+
+
+def _on_tick_step(avg_median: float) -> bool:
+    """A median frame time 0.1 ms below to 0.8 ms above a whole multiple of the 15.625 ms tick."""
+    k = round(avg_median / TICK_MS)
+    return k >= 1 and k * TICK_MS - 0.1 <= avg_median <= k * TICK_MS + 0.8
+
+
+def _light_scene_on_tick(avg: float, p95: float | None) -> bool:
+    """A light scene with its slow frames on the tick: p95 15.9 .. 16.2 ms while the average is under half of it."""
+    return p95 is not None and 15.9 <= p95 <= 16.2 and avg < 0.5 * p95
+
+
+def timer_floor_suspects(groups: dict[str, dict[str, list[tuple[float, float | None]]]]) -> list[str]:
+    """F5 Task 6 review: find (backend, binary) groups whose frame times sit on 15.6 ms steps at any load.
+
+    groups: {"<backend> <binary>": {config name: [(frame_ms_avg, frame_ms_p95 or None) per run]}}. A config is on a
+    step when the median of its averages is within -0.1 .. +0.8 ms of k x 15.625 ms (k >= 1), or when at least half of
+    its runs have the light-scene shape (p95 15.9 .. 16.2 ms, average under half of p95). A group is a suspect when at
+    least 2 of its configs and at least half of them are on a step: the reviewer's "at any load" signature. Derived
+    from build/f5_t6/bench_levels_pass1_d3d11capped.json (13 of 14 D3D11 configs on a step) and the clean
+    build/f5_t6/bench_levels.json (1 of 10 per backend: Vulkan level 4 at 15.70 ms and D3D11 level 3 at 31.18 ms are
+    genuine times near a step, which is why one config is never enough). A group of 1 config cannot be judged.
+    Returns one line per suspect group."""
+    out = []
+    for group, configs in groups.items():
+        hits = []
+        for name, runs in configs.items():
+            med = statistics.median(a for a, _ in runs)
+            light = sum(1 for a, p in runs if _light_scene_on_tick(a, p))
+            if _on_tick_step(med) or 2 * light >= len(runs):
+                hits.append(f"{name} {med:.2f} ms")
+        if len(hits) >= 2 and 2 * len(hits) >= len(configs):
+            out.append(f"{group}: {len(hits)} of {len(configs)} configs on 15.6 ms steps ({', '.join(hits)})")
+    return out
 
 
 def parse_size(text: str) -> tuple[int, int]:
@@ -101,12 +146,14 @@ def parse_size(text: str) -> tuple[int, int]:
 def bench(a: str, b: str, scenes: list[dict], runs: int, frames: int, size: tuple[int, int], out: Path) -> dict:
     keys = [(s, be) for s in scenes for be in s["backends"]]
     times: dict[str, dict[str, list[float]]] = {f"{s['name']}.{be}": {"a": [], "b": []} for s, be in keys}
+    p95s: dict[str, dict[str, list[float | None]]] = {f"{s['name']}.{be}": {"a": [], "b": []} for s, be in keys}
     png = out / "last.png"
     for i in range(runs):
         for s, be in keys:  # fixed interleaved order: A, B per (scene, backend)
             for label, exe in (("a", a), ("b", b)):
-                ms = run_once(headless_command(exe, s, be, frames, size, png))
+                ms, p95 = run_once(headless_command(exe, s, be, frames, size, png))
                 times[f"{s['name']}.{be}"][label].append(ms)
+                p95s[f"{s['name']}.{be}"][label].append(p95)
                 print(f"run {i + 1}/{runs} {s['name']} {be} {label.upper()}: frame_ms_avg {ms:.3f}", flush=True)
     results, noisy = {}, []
     for (s, be) in keys:
@@ -114,12 +161,18 @@ def bench(a: str, b: str, scenes: list[dict], runs: int, frames: int, size: tupl
         ta, tb = times[k]["a"], times[k]["b"]
         ma, mb = statistics.median(ta), statistics.median(tb)
         results[k] = {"scene": s["name"], "backend": be, "a_runs": ta, "b_runs": tb, "a_median": ma, "b_median": mb,
+                      "a_p95": p95s[k]["a"], "b_p95": p95s[k]["b"],
                       "delta_pct": (mb - ma) / ma * 100.0 if ma > 0 else float("inf")}
         for label, t in (("A", ta), ("B", tb)):
             if min(t) <= 0 or max(t) / min(t) > NOISE_LIMIT:
                 noisy.append(f"{k} {label} (max / min {max(t) / min(t) if min(t) > 0 else float('inf'):.3f})")
+    groups: dict[str, dict[str, list[tuple[float, float | None]]]] = {}
+    for (s, be) in keys:
+        k = f"{s['name']}.{be}"
+        for label in ("a", "b"):
+            groups.setdefault(f"{be} {label.upper()}", {})[s["name"]] = list(zip(times[k][label], p95s[k][label]))
     return {"a": a, "b": b, "runs": runs, "frames": frames, "size": f"{size[0]}x{size[1]}", "results": results,
-            "noisy": bool(noisy), "noisyPairs": noisy}
+            "noisy": bool(noisy), "noisyPairs": noisy, "timerFloor": timer_floor_suspects(groups)}
 
 
 def write_reports(res: dict, out: Path) -> None:
@@ -132,6 +185,8 @@ def write_reports(res: dict, out: Path) -> None:
                      f"{r['delta_pct']:+.1f} % |")
     if res["noisy"]:
         lines += ["", f"**{NOISY_MESSAGE}**: " + ", ".join(res["noisyPairs"])]
+    for t in res["timerFloor"]:
+        lines += ["", f"**timer floor**: {t}"]
     (out / "bench.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -166,6 +221,10 @@ def main(argv: list[str] | None = None) -> int:
     for r in res["results"].values():
         print(f"{r['scene']} {r['backend']}: A median {r['a_median']:.3f} ms, B {r['b_median']:.3f} ms "
               f"({r['delta_pct']:+.1f} %)")
+    for t in res["timerFloor"]:
+        print(f"bench_compare: timer floor: {t}", file=sys.stderr)
+    if res["timerFloor"]:
+        return EXIT_TIMER_FLOOR
     if res["noisy"]:
         print(f"bench_compare: {NOISY_MESSAGE}: " + ", ".join(res["noisyPairs"]), file=sys.stderr)
         return EXIT_NOISY

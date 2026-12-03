@@ -206,7 +206,7 @@ Hosts: headless `--no-validation` (only with `--bench`, otherwise exit 2; prints
 | Change | Why |
 |---|---|
 | `Settings.h`: `AutoDetectInput` (`tier`, `software`, `gpuMsPerFrame`), `AutoDetectResult` (`level`, `gpuMsPerFrame`, `reason`) | the value types of the spec 8 auto preset; the mapping (`settings::suggestLevel`, engine-internal) is PI = reference ms / measured ms x 100: >= 80 -> 3, >= 50 -> 2, >= 25 -> 1, else 0; an invalid timing -> 1; tier 0 -> at most 1, WARP -> 0; 4 is never suggested |
-| `Renderer::autoDetectScalability()` -> `Result<AutoDetectResult>` | renders builtin:pbr-spheres into its own 1920 x 1080 target (10 warm-up + 30 timed frames; also on a windowed renderer), maps the mean submit -> fence time; does not apply the level (the host calls `Settings::setAllScalability(level, CVarSource::UserIni)`); the host's scenes, camera, time and target are untouched |
+| `Renderer::autoDetectScalability()` -> `Result<AutoDetectResult>` | renders builtin:pbr-spheres into its own 1920 x 1080 target (10 warm-up + 30 timed frames; also on a windowed renderer), maps the median submit -> fence time of the timed frames (F5 Task 6 review: was the mean); does not apply the level (the host calls `Settings::setAllScalability(level, CVarSource::UserIni)`); the host's scenes, camera, time and target are untouched |
 
 Hosts: headless `--autodetect` (prints `autodetect: level=<n> gpu_ms=<f> reason=<text>`, applies the level at UserIni
 before rendering). `Config/DefaultScalability.ini` rows and their measured frame times: `docs/scalability.md`.

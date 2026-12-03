@@ -255,6 +255,23 @@ Result<void> D3D11Device::init(const DeviceDesc& desc) {
     if (FAILED(device_->CreateQuery(&qd, &eventQuery_))) {
         return std::unexpected(Error{kExitNoBackend, "d3d11: CreateQuery(EVENT) failed"});
     }
+    // The GPU wait (D3D11Common.h): an ID3D11Fence event when the runtime and driver offer it, else the query poll.
+    std::string waitNote = "event query poll (";
+    ComPtr<ID3D11Device5> device5;
+    if (FAILED(device_.As(&device5)) || FAILED(context_.As(&context4_))) {
+        waitNote += "ID3D11Device5 / ID3D11DeviceContext4 not available)";
+        context4_.Reset();
+    } else if (const HRESULT fhr = device5->CreateFence(0, D3D11_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)); FAILED(fhr)) {
+        waitNote += "CreateFence failed, " + hrString(fhr) + ")";
+        context4_.Reset();
+        fence_.Reset();
+    } else if (fenceEvent_ = CreateEventW(nullptr, FALSE, FALSE, nullptr); !fenceEvent_) {
+        waitNote += "CreateEvent failed)";
+        context4_.Reset();
+        fence_.Reset();
+    } else {
+        waitNote = "ID3D11Fence event";
+    }
 
     caps_.backend = Backend::D3D11;
     caps_.tier = got >= D3D_FEATURE_LEVEL_11_0 ? 1 : 0;
@@ -284,6 +301,7 @@ Result<void> D3D11Device::init(const DeviceDesc& desc) {
     ENG_LOG_INFO("d3d11: {} (FL {}){}; ConstantBufferOffsetting={} MapNoOverwriteOnDynamicConstantBuffer={}",
                  caps_.adapterName, caps_.apiVersion, validation_ ? ", debug layer" : "", constantBufferOffsetting_,
                  mapNoOverwriteOnDynamicCb_);
+    ENG_LOG_INFO("d3d11: GPU wait: {}", waitNote);
     return {};
 }
 
@@ -291,6 +309,10 @@ D3D11Device::~D3D11Device() {
     if (context_) {
         context_->ClearState();
         context_->Flush();
+    }
+    if (fenceEvent_) {
+        CloseHandle(fenceEvent_);
+        fenceEvent_ = nullptr;
     }
     bindGroups_.clear([](BindGroup&) {});
     textures_.clear([](Texture&) {}); // back buffers before their swapchains
@@ -325,18 +347,42 @@ Result<void> D3D11Device::submitAndWait() {
     }
     recording_ = false;
     flushTransient();
-    context_->End(eventQuery_.Get());
-    context_->Flush();
-    BOOL done = FALSE;
-    for (;;) {
-        const HRESULT hr = context_->GetData(eventQuery_.Get(), &done, sizeof(done), 0);
-        if (hr == S_OK && done) {
-            break;
+    if (fence_) {
+        // Event wait (D3D11Common.h). A removed device completes the fence with UINT64_MAX; the bounded wait plus
+        // GetDeviceRemovedReason below still returns exit 5 if the event never fires.
+        const uint64_t value = ++fenceValue_;
+        if (const HRESULT shr = context4_->Signal(fence_.Get(), value); FAILED(shr)) {
+            return std::unexpected(hrError("Signal(fence)", shr));
         }
-        if (FAILED(hr)) {
-            return std::unexpected(hrError("GetData(EVENT)", hr));
+        context_->Flush();
+        if (fence_->GetCompletedValue() < value) {
+            if (const HRESULT ehr = fence_->SetEventOnCompletion(value, fenceEvent_); FAILED(ehr)) {
+                return std::unexpected(hrError("SetEventOnCompletion", ehr));
+            }
+            while (fence_->GetCompletedValue() < value) {
+                const DWORD w = WaitForSingleObject(fenceEvent_, 1000);
+                if (w == WAIT_FAILED) {
+                    return std::unexpected(hrError("WaitForSingleObject(fence event)", HRESULT_FROM_WIN32(GetLastError())));
+                }
+                if (w == WAIT_TIMEOUT && FAILED(device_->GetDeviceRemovedReason())) {
+                    break;
+                }
+            }
         }
-        std::this_thread::yield();
+    } else {
+        context_->End(eventQuery_.Get());
+        context_->Flush();
+        BOOL done = FALSE;
+        for (;;) {
+            const HRESULT hr = context_->GetData(eventQuery_.Get(), &done, sizeof(done), 0);
+            if (hr == S_OK && done) {
+                break;
+            }
+            if (FAILED(hr)) {
+                return std::unexpected(hrError("GetData(EVENT)", hr));
+            }
+            std::this_thread::yield();
+        }
     }
     const HRESULT removed = device_->GetDeviceRemovedReason();
     if (FAILED(removed)) {

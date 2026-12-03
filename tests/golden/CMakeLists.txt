@@ -113,6 +113,18 @@ if(ENG_RHI_D3D11)
                       ARGS --backend d3d11 --scene builtin:triangle --width 64 --height 64 --bench 3
                            --cvar r.Bench.WarmupFrames=1 --out @WORK@/tri.png)
 endif()
+# F5 Task 6 review fix: the D3D11 GPU wait is an ID3D11Fence event (Signal + SetEventOnCompletion + wait), not the
+# GetData(EVENT) poll, whose one blocking call per frame ended on the 15.6 ms system timer tick (build/f5_fix2/
+# diag_wait.log). The device logs the wait it uses; hardware at FL 11_1 and FL 10_0 must use the fence.
+if(ENG_RHI_D3D11)
+    headless_cli_test(d3d11_wait_fence 0 EXPECT_IN_OUTPUT "d3d11: GPU wait: ID3D11Fence event"
+                      EXPECT_FILE @WORK@/tri.png
+                      ARGS --backend d3d11 --scene builtin:triangle --width 64 --height 64 --bench 3 --out @WORK@/tri.png)
+    headless_cli_test(d3d11_wait_fence_fl10_0 0 EXPECT_IN_OUTPUT "d3d11: GPU wait: ID3D11Fence event"
+                      EXPECT_FILE @WORK@/tri.png
+                      ARGS --backend d3d11 --d3d11-feature-level 10_0 --scene builtin:triangle --width 64 --height 64
+                           --bench 3 --out @WORK@/tri.png)
+endif()
 if(ENG_RHI_VULKAN)
     headless_cli_test(bench_gpu_vulkan 0
                       EXPECT_IN_OUTPUT "bench: vulkan builtin:triangle 64x64, 3 timed frames after 1 warm-up, one offscreen target"
@@ -207,6 +219,7 @@ if(ENG_RHI_VULKAN)
 endif()
 
 foreach(t dump_caps_d3d11_fl10_0 dump_caps_d3d11_warp dump_caps_vulkan bench_gpu_d3d11 bench_gpu_vulkan light_gpu_d3d11
+          d3d11_wait_fence d3d11_wait_fence_fl10_0
           maxlights_t0_cmdline time_huge animations_bad_index time_negative_equals_zero gltf_camera_ortho
           gltf_camera_bad_index layer_bad layer_bad_node bench_anim)
     if(TEST headless.cli.${t})

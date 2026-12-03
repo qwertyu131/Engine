@@ -31,37 +31,37 @@ Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r
 
 ## Measured frame times (all groups at one level)
 
-Reference scene `tests/assets/f05/reference_scene.gltf` (Sponza + 10 skinned Fox playing Survey + 64 point lights + a sun), glTF camera 0, 2560x1440, Release headless `--bench 300 --sg <n>`, medians of 5 runs interleaved over every configuration (bench_t5.py, build/f5_t6/bench_levels.{log,json}), NVIDIA GeForce RTX 3070 Ti, 2026-12-03. Validation off = headless `--no-validation` (the K-E absolute check; gate numbers keep validation on). frame = record + submit + GPU wait; cpu / gpu = FrameStats cpuRecordMs / gpuWaitMs; tiles = shadow tiles re-rendered / planned per frame.
+Reference scene `tests/assets/f05/reference_scene.gltf` (Sponza + 10 skinned Fox playing Survey + 64 point lights + a sun), glTF camera 0, 2560x1440, Release headless `--bench 300 --sg <n>`, medians of 5 runs interleaved over every configuration (bench_t5.py, build/f5_fix2/bench_levels.{log,json}), NVIDIA GeForce RTX 3070 Ti, 2026-12-03: one pass of all 24 configurations on the binary with the D3D11 ID3D11Fence GPU wait. The earlier D3D11 numbers were measured with a GetData poll whose one blocking call per frame ended on the 15.6 ms system timer tick (F5 Task 6 review, build/f5_fix2/diag_wait.log); this pass passes the 15.6 ms step check (scripts/bench_compare.py timer_floor_suspects). Validation off = headless `--no-validation` (the K-E absolute check; gate numbers keep validation on). frame = record + submit + GPU wait; cpu / gpu = FrameStats cpuRecordMs / gpuWaitMs; tiles = shadow tiles re-rendered / planned per frame. frame ms is the median of the 5 runs' averages; p95 is the frame_ms_p95 of the median run (not a median of p95 values), so a p95 can be below the frame ms of its row.
 
-| Backend | Validation | Level | frame ms (median) | p95 ms | cpu record ms | gpu wait ms | draws | tiles drawn / planned | K-E |
+| Backend | Validation | Level | frame ms (median) | p95 ms (median run) | cpu record ms | gpu wait ms | draws | tiles drawn / planned | K-E |
 |---|---|---|---|---|---|---|---|---|---|
-| vulkan | on | 0 | 9.759 | 17.186 | 5.827 | 3.931 | 114 | 0 / 0 |  |
-| vulkan | on | 1 | 11.997 | 13.995 | 8.699 | 3.297 | 227 | 1 / 1 |  |
-| vulkan | on | 2 | 19.386 | 21.272 | 12.793 | 6.592 | 491 | 6 / 26 |  |
-| vulkan | on | 3 | 55.294 | 59.348 | 36.039 | 19.254 | 2110 | 63 / 63 |  |
-| vulkan | on | 4 | 33.122 | 33.575 | 18.711 | 14.410 | 909 | 13 / 64 |  |
-| vulkan | off | 0 | 3.275 | 3.197 | 1.153 | 2.122 | 114 | 0 / 0 |  |
-| vulkan | off | 1 | 3.845 | 3.900 | 1.262 | 2.583 | 227 | 1 / 1 |  |
-| vulkan | off | 2 | 5.964 | 6.316 | 1.682 | 4.281 | 491 | 6 / 26 | High >= 120 fps (<= 8.33 ms): met |
-| vulkan | off | 3 | 18.610 | 19.723 | 2.601 | 16.008 | 2110 | 63 / 63 |  |
-| vulkan | off | 4 | 15.699 | 16.433 | 2.047 | 13.652 | 909 | 13 / 64 |  |
-| d3d11 | on | 0 | 4.809 | 4.807 | 2.634 | 2.175 | 114 | 0 / 0 |  |
-| d3d11 | on | 1 | 5.961 | 5.834 | 3.309 | 2.652 | 227 | 1 / 1 |  |
-| d3d11 | on | 2 | 9.112 | 9.364 | 4.922 | 4.189 | 491 | 6 / 26 |  |
-| d3d11 | on | 3 | 31.181 | 31.820 | 13.893 | 17.287 | 2110 | 63 / 63 |  |
-| d3d11 | on | 4 | 24.089 | 24.797 | 7.391 | 16.696 | 909 | 13 / 64 |  |
-| d3d11 | off | 0 | 3.252 | 3.231 | 0.950 | 2.302 | 114 | 0 / 0 |  |
-| d3d11 | off | 1 | 3.456 | 3.544 | 1.060 | 2.396 | 227 | 1 / 1 |  |
-| d3d11 | off | 2 | 5.570 | 5.853 | 1.407 | 4.163 | 491 | 6 / 26 | High >= 120 fps (<= 8.33 ms): met |
-| d3d11 | off | 3 | 19.884 | 20.691 | 2.246 | 17.637 | 2110 | 63 / 63 |  |
-| d3d11 | off | 4 | 19.441 | 20.271 | 1.800 | 17.641 | 909 | 13 / 64 |  |
-| d3d11 FL10_0 | on | 0 | 5.254 | 4.862 | 2.512 | 2.742 | 114 | 0 / 0 | T0 (recorded; the device is the same RTX 3070 Ti) |
-| d3d11 FL10_0 | on | 1 | 6.439 | 5.833 | 3.293 | 3.146 | 227 | 1 / 1 | T0 (recorded; the device is the same RTX 3070 Ti) |
-| d3d11 FL10_0 | off | 0 | 3.730 | 3.254 | 1.020 | 2.709 | 114 | 0 / 0 | T0 (recorded; the device is the same RTX 3070 Ti) |
-| d3d11 FL10_0 | off | 1 | 4.136 | 3.534 | 1.167 | 2.968 | 227 | 1 / 1 | T0 (recorded; the device is the same RTX 3070 Ti) |
+| vulkan | on | 0 | 9.146 | 8.925 | 6.523 | 2.622 | 114 | 0 / 0 |  |
+| vulkan | on | 1 | 12.573 | 14.263 | 9.138 | 3.434 | 227 | 1 / 1 |  |
+| vulkan | on | 2 | 18.896 | 20.928 | 12.523 | 6.372 | 491 | 6 / 26 |  |
+| vulkan | on | 3 | 54.565 | 58.705 | 35.223 | 19.341 | 2110 | 63 / 63 |  |
+| vulkan | on | 4 | 32.637 | 33.278 | 18.132 | 14.504 | 909 | 13 / 64 |  |
+| vulkan | off | 0 | 3.175 | 2.951 | 1.119 | 2.055 | 114 | 0 / 0 |  |
+| vulkan | off | 1 | 3.725 | 3.991 | 1.315 | 2.410 | 227 | 1 / 1 |  |
+| vulkan | off | 2 | 5.936 | 6.259 | 1.645 | 4.291 | 491 | 6 / 26 | High >= 120 fps (<= 8.33 ms): met |
+| vulkan | off | 3 | 18.593 | 19.834 | 2.610 | 15.982 | 2110 | 63 / 63 |  |
+| vulkan | off | 4 | 15.677 | 16.319 | 2.032 | 13.644 | 909 | 13 / 64 |  |
+| d3d11 | on | 0 | 4.803 | 4.965 | 2.675 | 2.127 | 114 | 0 / 0 |  |
+| d3d11 | on | 1 | 5.820 | 5.813 | 3.235 | 2.585 | 227 | 1 / 1 |  |
+| d3d11 | on | 2 | 8.938 | 9.298 | 4.796 | 4.141 | 491 | 6 / 26 |  |
+| d3d11 | on | 3 | 31.178 | 31.885 | 13.713 | 17.464 | 2110 | 63 / 63 |  |
+| d3d11 | on | 4 | 23.981 | 24.559 | 7.245 | 16.735 | 909 | 13 / 64 |  |
+| d3d11 | off | 0 | 3.359 | 3.415 | 1.015 | 2.344 | 114 | 0 / 0 |  |
+| d3d11 | off | 1 | 3.517 | 3.432 | 1.110 | 2.407 | 227 | 1 / 1 |  |
+| d3d11 | off | 2 | 5.552 | 5.931 | 1.399 | 4.153 | 491 | 6 / 26 | High >= 120 fps (<= 8.33 ms): met |
+| d3d11 | off | 3 | 19.600 | 20.292 | 2.159 | 17.441 | 2110 | 63 / 63 |  |
+| d3d11 | off | 4 | 19.286 | 19.840 | 1.736 | 17.549 | 909 | 13 / 64 |  |
+| d3d11 FL10_0 | on | 0 | 5.375 | 5.032 | 2.670 | 2.705 | 114 | 0 / 0 | T0 (recorded; the device is the same RTX 3070 Ti) |
+| d3d11 FL10_0 | on | 1 | 6.299 | 5.861 | 3.244 | 3.055 | 227 | 1 / 1 | T0 (recorded; the device is the same RTX 3070 Ti) |
+| d3d11 FL10_0 | off | 0 | 3.548 | 3.240 | 0.986 | 2.561 | 114 | 0 / 0 | T0 (recorded; the device is the same RTX 3070 Ti) |
+| d3d11 FL10_0 | off | 1 | 4.159 | 3.774 | 1.205 | 2.954 | 227 | 1 / 1 | T0 (recorded; the device is the same RTX 3070 Ti) |
 
 K-E targets (spec 14): `High` (2) >= 120 fps at 1440p on this RTX 3070 Ti, validation off (the row marked above); `Low` (0) is the integrated-GPU target (1080p >= 60 fps), not measurable on this machine (no integrated GPU); the mobile / web targets need their backends (later phases). Level 4 may be slower than level 3.
 
 ## Auto-detect (Renderer::autoDetectScalability)
 
-builtin:pbr-spheres at 1920 x 1080 in the renderer's own target, 10 warm-up + 30 timed frames, mean submit -> fence time. Performance index PI = 0.1547 ms / measured x 100 (0.1547 ms = this machine, Release, validation on, median of 10 runs over Vulkan and D3D11: engine/settings/AutoDetect.cpp). PI >= 80 -> 3, >= 50 -> 2, >= 25 -> 1, else 0; an invalid timing (0, negative, NaN, Inf) -> 1; then tier 0 -> at most 1, a software device (WARP) -> 0. 4 is never suggested. A Debug build measures about 1.1 ms here (level 0): the constant is for Release hosts.
+builtin:pbr-spheres at 1920 x 1080 in the renderer's own target, 10 warm-up + 30 timed frames, the median submit -> fence time of the timed frames (settings::benchmarkMs; the earlier mean moved a level with one hiccup). Performance index PI = 0.1897 ms / measured x 100 (0.1897 ms = this machine, Release, validation on, the median of 20 runs, 10 per backend, on the binary with the D3D11 fence wait: engine/settings/AutoDetect.cpp). Repeat check (build/f5_fix2/autodetect_repeat{,2}.log), 2 passes of 20 Release runs per backend: pass 1 39 of 40 at level 3 (one D3D11 run 0.2408 ms, PI 78.8 -> 2), pass 2 40 of 40 (PI 91.0 .. 125.1). At about 0.2 ms the benchmark measures submit / fence latency more than shading, so the margin to the level-2 threshold is small (a larger benchmark load is a plan-owner decision). PI >= 80 -> 3, >= 50 -> 2, >= 25 -> 1, else 0; an invalid timing (0, negative, NaN, Inf) -> 1; then tier 0 -> at most 1, a software device (WARP) -> 0. 4 is never suggested. A Debug build measures about 1.1 ms here (level 0): the constant is for Release hosts.

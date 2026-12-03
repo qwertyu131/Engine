@@ -863,7 +863,8 @@ std::vector<FeatureStatus> Renderer::capabilityTable(SceneHandle handle) const {
 // Plan F5 Task 6: the auto-detect benchmark. A private builtin:pbr-spheres scene and its own RGBA8 target (the host's
 // scenes, active scene, camera, time, target and size are not touched), 10 warm-up + 30 timed frames, each
 // beginFrame + record + submitAndWait (scenes::renderFrameInto); the timed value is submit -> fence (as
-// FrameStats::gpuWaitMs), averaged.
+// FrameStats::gpuWaitMs), the median of the timed frames (settings::benchmarkMs; F5 Task 6 review: the mean of ~0.15 ms
+// frames moved a level with one 3 ms hiccup).
 Result<AutoDetectResult> Renderer::autoDetectScalability() {
     Impl& m = *impl_;
     if (m.finished) {
@@ -891,7 +892,9 @@ Result<AutoDetectResult> Renderer::autoDetectScalability() {
     if (!target) {
         return std::unexpected(target.error());
     }
-    double gpuMs = 0.0, frameMs = 0.0;
+    std::vector<double> gpuMs;
+    double frameMs = 0.0;
+    gpuMs.reserve(kTimed);
     Result<void> status; // ok until a frame fails
     for (int i = 0; i < kWarmup + kTimed && status; ++i) {
         const auto t0 = std::chrono::steady_clock::now();
@@ -905,7 +908,7 @@ Result<AutoDetectResult> Renderer::autoDetectScalability() {
         const auto t1 = std::chrono::steady_clock::now();
         Result<void> sub = m.dev->submitAndWait();
         if (i >= kWarmup) {
-            gpuMs += msSince(t1);
+            gpuMs.push_back(msSince(t1));
             frameMs += msSince(t0);
         }
         status = !rec ? rec : sub;
@@ -922,9 +925,9 @@ Result<AutoDetectResult> Renderer::autoDetectScalability() {
     AutoDetectInput in;
     in.tier = m.dev->caps().tier;
     in.software = m.dev->caps().software;
-    in.gpuMsPerFrame = gpuMs / kTimed;
+    in.gpuMsPerFrame = settings::benchmarkMs(gpuMs);
     AutoDetectResult res = settings::suggestLevel(in);
-    ENG_LOG_INFO("autodetect: builtin:pbr-spheres {}x{}, {} timed frames: gpu_ms {:.4f} (frame_ms {:.4f}) -> level {} ({})",
+    ENG_LOG_INFO("autodetect: builtin:pbr-spheres {}x{}, {} timed frames: gpu_ms {:.4f} (median; mean frame_ms {:.4f}) -> level {} ({})",
                  kW, kH, kTimed, in.gpuMsPerFrame, frameMs / kTimed, res.level, res.reason);
     return res;
 }

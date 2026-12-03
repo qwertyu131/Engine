@@ -418,6 +418,18 @@ if(TARGET shaders)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+    if(ENG_RHI_D3D11)
+        # F5 Task 6 review: the T0 default path. ShadowQuality rows 1 / 2 / 4 enable r.Shadow.Cache and auto-detect
+        # clamps T0 to <= 1, so the partial-cache path (LoadOp::Load + tile_clear 'default-t0') runs on T0; the f05 T0
+        # golden renders one frame (always the whole-atlas path). The animated reference-scene case on D3D11 FL10_0.
+        add_test(NAME unit.renderer.shadow.d3d11-fl10_0
+                 COMMAND renderer_shadow_tests --backend=d3d11-fl10_0 --no-version=true
+                         "--test-case=animated reference scene*")
+        set_tests_properties(unit.renderer.shadow.d3d11-fl10_0 PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|"
+            PROCESSORS 4) # T0 builds the IBL on the CPU (see unit.renderer.d3d11-fl10_0)
+    endif()
 
     # Plan F5 Task 4: permutation keys and the packs in use (Vulkan + D3D11 FL10_0 / FL11 in one process: the F5 gate
     # test "a cvar change selects the right permutation", and a render from a packs-only shader dir).

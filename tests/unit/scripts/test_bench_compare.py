@@ -33,7 +33,8 @@ bc = _load("bench_compare", REPO / "scripts" / "bench_compare.py")
 
 
 class FakeHeadless:
-    """`timings[(exe, scene, backend)]` = list of frame_ms_avg values, consumed in call order. Records every call."""
+    """`timings[(exe, scene, backend)]` = list of frame_ms_avg values (or (avg, p95) pairs; default p95 = avg x 1.1),
+    consumed in call order. Records every call."""
 
     def __init__(self, timings: dict, fail: set = frozenset()):
         self.timings = {k: list(v) for k, v in timings.items()}
@@ -49,7 +50,8 @@ class FakeHeadless:
         if key in self.fail:
             return types.SimpleNamespace(returncode=4, stdout="", stderr="validation")
         ms = self.timings[key].pop(0)
-        return types.SimpleNamespace(returncode=0, stdout=f"bench: ...\nframe_ms_avg={ms:.6f} frame_ms_p95={ms * 1.1:.6f}\n",
+        ms, p95 = ms if isinstance(ms, tuple) else (ms, ms * 1.1)  # a (frame_ms_avg, frame_ms_p95) pair, or avg only
+        return types.SimpleNamespace(returncode=0, stdout=f"bench: ...\nframe_ms_avg={ms:.6f} frame_ms_p95={p95:.6f}\n",
                                      stderr="")
 
 
@@ -148,6 +150,88 @@ class BenchCompareTest(unittest.TestCase):
         for flag, val in (("--width", "2560"), ("--height", "1440"), ("--bench", "300"), ("--cvar", "r.X=1")):
             self.assertEqual(cmd[cmd.index(flag) + 1], val)
         self.assertEqual(Path(cmd[cmd.index("--asset-dir") + 1]), REPO / "tests" / "assets")
+
+
+class TimerFloorTest(unittest.TestCase):
+    """F5 Task 6 review: a pass whose frame times sat on 15.6 ms steps (the system timer tick) at any load must fail.
+    Fixtures are runs (frame_ms_avg, frame_ms_p95) recorded in build/f5_t6/bench_levels_pass1_d3d11capped.json
+    (floored D3D11) and build/f5_t6/bench_levels.json (clean), reference scene, 2560x1440, 5 runs each."""
+
+    FLOORED_D3D11 = {
+        "on.sg0": [(5.0, 4.76), (15.75, 16.08), (15.72, 16.07), (15.79, 16.08), (16.0, 16.09)],
+        "on.sg2": [(8.83, 9.12), (15.82, 16.06), (15.72, 16.08), (15.69, 16.05), (15.73, 16.06)],
+        "on.sg3": [(30.82, 31.36), (46.06, 48.03), (35.37, 47.43), (33.03, 46.5), (31.81, 32.5)],
+        "off.sg3": [(19.7, 21.06), (31.51, 32.07), (31.34, 32.08), (31.54, 32.09), (19.63, 20.85)],
+        "off.sg4": [(19.37, 20.05), (31.46, 32.07), (31.39, 32.04), (31.39, 32.08), (19.3, 20.07)],
+    }
+    # the clean pass, with its two near-collision rows (a genuine time close to one tick multiple)
+    CLEAN_VULKAN = {
+        "off.sg2": [(5.94, 6.28), (5.97, 6.34), (6.09, 6.53), (5.96, 6.32), (5.92, 6.38)],
+        "off.sg3": [(18.61, 19.72), (18.85, 20.2), (18.87, 20.34), (18.6, 20.03), (18.54, 19.78)],
+        "off.sg4": [(15.7, 16.43), (15.79, 16.44), (15.87, 16.57), (15.69, 16.37), (15.66, 16.26)],
+        "on.sg4": [(32.03, 32.59), (33.53, 33.94), (33.68, 34.75), (33.12, 33.57), (32.68, 33.84)],
+    }
+    CLEAN_D3D11 = {
+        "on.sg0": [(4.59, 4.79), (4.9, 4.87), (4.81, 4.81), (4.7, 4.74), (4.93, 12.13)],
+        "on.sg2": [(8.77, 9.01), (9.25, 9.56), (9.11, 9.36), (9.24, 9.48), (8.92, 9.22)],
+        "on.sg3": [(30.82, 31.38), (31.82, 32.52), (31.62, 32.76), (31.18, 31.82), (31.18, 31.82)],
+        "off.sg3": [(19.77, 20.39), (19.65, 20.92), (19.92, 20.96), (19.88, 20.69), (19.99, 20.99)],
+    }
+    # a light scene with some frames on the tick (the reviewer's F4 DamagedHelmet D3D11 run: avg 1.99, p95 15.98)
+    HELMET_SHAPE = [(1.99, 15.98), (2.05, 16.01), (1.97, 15.99), (2.01, 16.02), (1.98, 15.97)]
+
+    def test_floored_pass_is_flagged(self):
+        sus = bc.timer_floor_suspects({"d3d11 A": self.FLOORED_D3D11, "vulkan A": self.CLEAN_VULKAN})
+        self.assertEqual(len(sus), 1, sus)
+        self.assertTrue(sus[0].startswith("d3d11 A: 4 of 5 configs on 15.6 ms steps"), sus)
+
+    def test_clean_pass_with_near_collisions_is_not_flagged(self):
+        self.assertEqual(bc.timer_floor_suspects({"vulkan A": self.CLEAN_VULKAN, "d3d11 A": self.CLEAN_D3D11}), [])
+
+    def test_one_config_on_a_step_is_not_enough(self):
+        cfg = dict(self.CLEAN_D3D11, x=[(15.78, 16.06)] * 5)  # with on.sg3 at 31.2: 2 of 5, under half
+        self.assertEqual(bc.timer_floor_suspects({"d3d11 B": cfg}), [])
+
+    def test_light_scene_shape_counts(self):
+        sus = bc.timer_floor_suspects({"d3d11 A": {"helmet": self.HELMET_SHAPE, "sponza": [(15.8, 16.07)] * 5}})
+        self.assertEqual(len(sus), 1, sus)
+        self.assertIn("helmet", sus[0])
+
+    def test_missing_p95_uses_the_average_only(self):
+        sus = bc.timer_floor_suspects({"d3d11 A": {"a": [(15.8, None)] * 3, "b": [(31.5, None)] * 3}})
+        self.assertEqual(len(sus), 1, sus)
+
+    def test_bench_compare_exits_4_on_a_floored_binary(self):
+        tmp = Path(tempfile.mkdtemp(prefix="eng-bcf-"))
+        try:
+            scenes = tmp / "scenes.json"
+            scenes.write_text(json.dumps({"scenes": [
+                {"name": n, "scene": f"builtin:{n}", "backends": ["d3d11"]} for n in ("light", "mid", "heavy")]}),
+                encoding="utf-8")
+            t = {}
+            for n, floored, clean in (("light", (1.99, 15.98), (1.2, 1.4)), ("mid", (15.78, 16.06), (5.5, 5.9)),
+                                      ("heavy", (31.5, 32.07), (19.6, 20.2))):
+                t[("A.exe", f"builtin:{n}", "d3d11")] = [floored] * 5
+                t[("B.exe", f"builtin:{n}", "d3d11")] = [clean] * 5
+            orig = bc.subprocess.run
+            bc.subprocess.run = FakeHeadless(t)
+            so = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(so), contextlib.redirect_stderr(so):
+                    rc = bc.main(["--a", "A.exe", "--b", "B.exe", "--scenes", str(scenes), "--runs", "5",
+                                  "--frames", "10", "--size", "64x32", "--out", str(tmp / "out")])
+            finally:
+                bc.subprocess.run = orig
+            log = so.getvalue()
+            self.assertEqual(rc, 4, log)
+            self.assertIn("timer floor", log)
+            self.assertIn("d3d11 A: 3 of 3 configs on 15.6 ms steps", log)
+            self.assertNotIn("timer floor: d3d11 B", log)
+            res = json.loads((tmp / "out" / "bench.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(res["timerFloor"]), 1)
+            self.assertEqual(res["results"]["mid.d3d11"]["a_p95"], [16.06] * 5)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 class BenchScenesFileTest(unittest.TestCase):

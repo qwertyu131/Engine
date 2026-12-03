@@ -8,7 +8,7 @@
 #include "rhi/HandlePool.h"
 #include "rhi/Rhi.h"
 
-#include <d3d11_1.h>
+#include <d3d11_4.h> // ID3D11Fence / ID3D11DeviceContext4 (the GPU wait); includes d3d11_1.h
 #include <d3d11sdklayers.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
@@ -196,6 +196,15 @@ private:
     ComPtr<ID3D11DeviceContext1> context_;
     ComPtr<ID3D11InfoQueue> infoQueue_;
     ComPtr<ID3D11Query> eventQuery_;
+    // The GPU wait of submitAndWait (F5 Task 6 review fix). With ID3D11Device5 / ID3D11DeviceContext4 (Windows 10
+    // 1703+ runtime, a WDDM 2 driver): Signal(fence_, ++fenceValue_), Flush, SetEventOnCompletion(fenceEvent_) and a
+    // kernel wait on the event. Without them: the GetData(EVENT) poll of eventQuery_. On this RTX 3070 Ti the poll
+    // made one GetData call per frame block ~14 ms and return on the 15.6 ms system timer tick (every D3D11 frame
+    // sat on a 15.6 ms step); the event wait does not depend on the timer resolution (build/f5_fix2/diag_wait.log).
+    ComPtr<ID3D11DeviceContext4> context4_;
+    ComPtr<ID3D11Fence> fence_;
+    HANDLE fenceEvent_ = nullptr;
+    uint64_t fenceValue_ = 0;
     std::unique_ptr<D3D11CommandList> cmdList_;
     bool recording_ = false;
     uint64_t frameSerial_ = 0; // incremented by every beginFrame (updateBuffer: once per buffer per frame)

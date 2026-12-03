@@ -5,9 +5,11 @@
 // benchmark (builtin:pbr-spheres, 1920 x 1080, 10 warm-up + 30 timed frames).
 #include <engine/Settings.h>
 
+#include <vector>
+
 namespace eng::settings {
 
-// The benchmark's mean GPU milliseconds per frame on the reference machine (RTX 3070 Ti, Release, validation on);
+// The benchmark's median GPU milliseconds per frame on the reference machine (RTX 3070 Ti, Release, validation on);
 // the value, its date and how it was measured are in AutoDetect.cpp.
 extern const double kAutoDetectReferenceMs;
 
@@ -17,5 +19,10 @@ extern const double kAutoDetectReferenceMs;
 //   Then the clamps (applied last, so they also cap an invalid timing): tier 0 -> at most 1; software (WARP) -> 0.
 // Deterministic, never throws; `reason` names the rule that decided (and every clamp applied).
 AutoDetectResult suggestLevel(const AutoDetectInput& in);
+
+// The benchmark statistic: the median of the timed frames' GPU milliseconds (the mean of the middle two for an even
+// count; 0 for no frames, which suggestLevel reads as "benchmark invalid"). A median, not a mean: the frames take about
+// 0.15 ms here, so one 3 ms hiccup moved the mean by 0.1 ms and dropped a level (F5 Task 6 review).
+double benchmarkMs(std::vector<double> frameMs);
 
 } // namespace eng::settings

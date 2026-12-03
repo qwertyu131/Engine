@@ -9,10 +9,12 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <vector>
 
 using eng::AutoDetectInput;
 using eng::AutoDetectResult;
 using eng::settings::kAutoDetectReferenceMs;
+using eng::settings::benchmarkMs;
 using eng::settings::suggestLevel;
 
 namespace {
@@ -94,5 +96,22 @@ TEST_SUITE("settings.autodetect") {
                 }
             }
         }
+    }
+
+    // F5 Task 6 review fix: the benchmark statistic is the median of the timed frames, so one hiccup (a 3 ms frame
+    // among 0.15 ms frames moved the old mean by 0.1 ms and dropped a level) does not change the level.
+    TEST_CASE("benchmarkMs: the median of the timed frames, robust to one hiccup") {
+        std::vector<double> frames(30, 0.15);
+        frames[7] = 3.0; // one hiccup
+        CHECK(benchmarkMs(frames) == doctest::Approx(0.15));
+        CHECK(benchmarkMs({0.3, 0.1, 0.2}) == doctest::Approx(0.2));
+        CHECK(benchmarkMs({0.4, 0.1, 0.2, 0.3}) == doctest::Approx(0.25)); // even count: mean of the middle two
+        CHECK(benchmarkMs({}) == 0.0);                                    // no frames: 0 = "benchmark invalid"
+        AutoDetectInput in;
+        in.gpuMsPerFrame = benchmarkMs(frames);
+        frames[7] = 0.15;
+        AutoDetectInput clean;
+        clean.gpuMsPerFrame = benchmarkMs(frames);
+        CHECK(suggestLevel(in).level == suggestLevel(clean).level);
     }
 }

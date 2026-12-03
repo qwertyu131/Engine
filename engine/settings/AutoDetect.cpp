@@ -4,16 +4,18 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <vector>
 
 namespace eng::settings {
 
-// Measured 2026-12-03 on the reference machine (NVIDIA GeForce RTX 3070 Ti, Windows 11, Release build, validation on):
-// Renderer::autoDetectScalability's mean submit -> fence time of builtin:pbr-spheres at 1920 x 1080 over 30 frames after
-// 10 warm-up frames; the median of 10 runs of headless --autodetect (Vulkan 0.1406 / 0.1483 / 0.1560 / 0.1578 / 0.1563,
-// D3D11 0.1620 / 0.1559 / 0.1451 / 0.1466 / 0.1535 ms; build/f5_t6/autodetect_ref_on.log, worklist f05.t06,
+// Measured 2026-12-03 on the reference machine (NVIDIA GeForce RTX 3070 Ti, Windows 11, Release build, validation on),
+// after the F5 Task 6 review fixes (the D3D11 wait is an ID3D11Fence event, the statistic is the median):
+// Renderer::autoDetectScalability's median submit -> fence time of builtin:pbr-spheres at 1920 x 1080 over 30 frames
+// after 10 warm-up frames; the median of 20 runs of headless --autodetect, 10 per backend, interleaved (Vulkan 0.1527 ..
+// 0.1936, median 0.1684; D3D11 0.1895 .. 0.2024, median 0.1962 ms; build/f5_fix2/autodetect_ref.log, worklist f05.t06,
 // docs/scalability.md). At this load the timing is dominated by submit / fence latency more than by shading, and a
 // Debug build measures about 1.1 ms (level 0 on this machine): the constant is meant for Release hosts.
-const double kAutoDetectReferenceMs = 0.1547;
+const double kAutoDetectReferenceMs = 0.1897;
 
 namespace {
 // The PI thresholds are compared with a 1e-9 slack, so a timing computed as reference x 100 / PI for PI = 80 / 50 / 25
@@ -42,6 +44,15 @@ AutoDetectResult suggestLevel(const AutoDetectInput& in) {
         r.reason += "; software rasterizer (WARP) -> 0";
     }
     return r;
+}
+
+double benchmarkMs(std::vector<double> frameMs) {
+    if (frameMs.empty()) {
+        return 0.0;
+    }
+    std::sort(frameMs.begin(), frameMs.end());
+    const size_t n = frameMs.size();
+    return n % 2 ? frameMs[n / 2] : (frameMs[n / 2 - 1] + frameMs[n / 2]) * 0.5;
 }
 
 } // namespace eng::settings

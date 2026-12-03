@@ -167,7 +167,7 @@ public:
     std::vector<FeatureStatus> capabilityTable(SceneHandle scene) const;
 
     // Plan F5 Task 6 (spec 8 auto preset): renders builtin:pbr-spheres into its own 1920 x 1080 offscreen target (also on
-    // a windowed renderer), 10 warm-up + 30 timed frames, and maps the mean GPU time per frame (submit -> fence, the
+    // a windowed renderer), 10 warm-up + 30 timed frames, and maps the median GPU time per frame (submit -> fence, the
     // FrameStats::gpuWaitMs measure) with the device tier and WARP flag to a level (AutoDetectResult; the rule is in
     // engine/settings/AutoDetect.h). Does not apply it: the host calls Settings::setAllScalability(level, UserIni).
     // The active scene, camera, time, target and size are untouched (the next renderFrame draws the same image).

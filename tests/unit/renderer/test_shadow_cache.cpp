@@ -1,6 +1,6 @@
 // Shadow tile cache and point-shadow budget (plan F5 Task 5): r.Shadow.Cache and r.Shadow.MaxPointLights.
 //
-//   renderer_shadow_tests --backend=vulkan|d3d11 [doctest options]      (ctest unit.renderer.shadow.<backend>)
+//   renderer_shadow_tests --backend=vulkan|d3d11|d3d11-fl10_0 [doctest options]  (ctest unit.renderer.shadow.<backend>)
 //
 //   planner      planShadows (engine internals, no GPU): r.Shadow.MaxPointLights keeps the N point lights with the
 //                largest intensity / max(distance to the camera, 0.1)^2 (ties by index; disabled lights never count),
@@ -16,6 +16,8 @@
 //                re-render (those whose casters include a fox: 0 < drawn < tiles), and a frame at an unchanged time
 //                re-renders none; the default r.Shadow.MaxPointLights gives no kMaxShadowTiles truncation warning, only
 //                the one budget line;
+//                d3d11-fl10_0 (T0, ctest runs only this case): the same checks through the T0 partial-cache path
+//                (LoadOp::Load + tile_clear 'default-t0'), the default path of ShadowQuality rows 1 / 2 / 4 on T0;
 //   validation 0 everywhere (done()).
 // Its own process (cvars at Console in the process-wide registry, restored to their defaults).
 #define DOCTEST_CONFIG_IMPLEMENT
@@ -47,11 +49,12 @@ int main(int argc, char** argv) {
             args.push_back(argv[i]);
         }
     }
-    if (backend != "vulkan" && backend != "d3d11") {
-        std::printf("usage: renderer_shadow_tests --backend=vulkan|d3d11 [doctest options]\n");
+    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d11-fl10_0") {
+        std::printf("usage: renderer_shadow_tests --backend=vulkan|d3d11|d3d11-fl10_0 [doctest options]\n");
         return 2;
     }
     g_desc.backend = backend == "vulkan" ? eng::rhi::Backend::Vulkan : eng::rhi::Backend::D3D11;
+    g_desc.d3d11FeatureLevelCap = backend == "d3d11-fl10_0" ? 0xa000 : 0;
     g_desc.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
     g_desc.assetDir = u8(ENG_TEST_ASSET_DIR);
     {
@@ -266,6 +269,9 @@ TEST_CASE("animated reference scene: tiles with a playing fox re-render, the oth
     std::vector<Frame> off, on;
     for (const bool cache : {false, true}) {
         Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f05" / "reference_scene.gltf");
+        if (g_desc.d3d11FeatureLevelCap != 0) {
+            REQUIRE(f.r->caps().tier == 0); // the T0 path (tile_clear 'default-t0')
+        }
         Restore rs{f.r->settings()};
         rs.set("r.Shadow.Cache", cache ? "1" : "0");
         auto cam = f.r->sceneCamera(f.scene, 0);
