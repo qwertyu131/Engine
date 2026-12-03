@@ -87,7 +87,8 @@ public:
     // the source has lower priority than the current one, the cvar is ReadOnly and the source is
     // neither Default nor Code, or a float is not finite. Listeners fire only on an actual change.
     // A RequiresRestart cvar after markStarted(): an accepted value different from value() becomes pendingValue()
-    // (value and source unchanged, no listener call, info logged); the running value clears the pending one.
+    // (value and source unchanged, no listener call, info logged); the running value clears the pending one. A set
+    // from a source lower than the last accepted set after markStarted is rejected (pending value kept).
     bool set(CVarValue v, CVarSource source);
 
 private:
@@ -105,6 +106,9 @@ private:
     std::optional<CVarValue> m_max;
     CVarSource m_source = CVarSource::Default;
     std::optional<CVarValue> m_pending;
+    // Source of the last accepted set on a RequiresRestart cvar after markStarted (Default otherwise). A later set
+    // from a lower source is rejected, so a pending console value survives a reload of the ini layers.
+    CVarSource m_pendingSource = CVarSource::Default;
 };
 
 class CVarRegistry {

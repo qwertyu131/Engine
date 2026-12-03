@@ -355,6 +355,21 @@ TEST_SUITE("cvar") {
         CHECK(log.warnings() >= 1);
     }
 
+    TEST_CASE("a deferred value clamped at registration warns with its <file>:<line>") {
+        LogCapture log;
+        CVarRegistry reg;
+        CHECK(reg.setOrDefer("r.Test.LateClamp", "999", CVarSource::UserIni, "Engine.ini:4"));
+        CVar* c = reg.registerInt("r.Test.LateClamp", 8, "", CVarFlags::None, 1, 64);
+        CHECK(c->getInt() == 64);
+        CHECK(c->source() == CVarSource::UserIni);
+        bool withOrigin = false;
+        for (const auto& [lvl, text] : log.lines) {
+            withOrigin = withOrigin || (lvl == eng::log::Level::Warn && text.find("Engine.ini:4") != std::string::npos &&
+                                        text.find("clamped to 64") != std::string::npos);
+        }
+        CHECK(withOrigin);
+    }
+
     TEST_CASE("RequiresRestart: before markStarted a set takes effect, after it the value waits as pending") {
         CVarRegistry reg;
         CVar* b = reg.registerString("r.Test.Backend", "", "", CVarFlags::RequiresRestart);

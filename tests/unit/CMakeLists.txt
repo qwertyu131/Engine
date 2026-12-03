@@ -21,6 +21,14 @@ endforeach()
 
 # Catch-all: every case in the binary (guards against cases outside a listed suite).
 add_test(NAME unit.all COMMAND engine_unit_tests --no-version=true)
+if(ENG_ASAN AND MSVC)
+    # The MSVC ASan runtime DLL (clang_rt.asan_dynamic-x86_64.dll) sits next to cl.exe (same as unit.asset.* and
+    # unit.settings.*); without it engine_unit_tests cannot start in build/asan.
+    get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    foreach(suite IN LISTS ENG_UNIT_SUITES ITEMS all)
+        set_tests_properties(unit.${suite} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
+    endforeach()
+endif()
 
 # --- asset (F3 Task 2) -------------------------------------------------------------------------------
 # glTF loader tests: Sample-Assets (tests/assets/glTF-Sample-Assets, scripts/fetch_assets.py), the F3 fixtures

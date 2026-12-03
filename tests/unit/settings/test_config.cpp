@@ -144,6 +144,60 @@ TEST_SUITE("settings.config") {
         CHECK(next.reg.find("r.RHI.PreferredBackend")->getString() == "d3d11");
     }
 
+    TEST_CASE("Review Focus 2: a pending RequiresRestart console value survives a reload of the ini layers") {
+        SUBCASE("user ini repeats the running value") {
+            TempDir user;
+            writeFile(user.path / "Engine.ini", "[SystemSettings]\nr.RHI.PreferredBackend=vulkan\n");
+            TestRegistry t;
+            REQUIRE(loadConfig(*t.scal, {{}, "Windows", user.path}).has_value());
+            eng::CVar* b = t.reg.find("r.RHI.PreferredBackend");
+            REQUIRE(b != nullptr);
+            CHECK(b->getString() == "vulkan");
+            t.reg.markStarted();
+            CHECK(t.reg.set("r.RHI.PreferredBackend", "d3d11", CVarSource::Console));
+            REQUIRE(pendingRestart(t.reg) == std::vector<std::string>{"r.RHI.PreferredBackend=d3d11"});
+            REQUIRE(loadConfig(*t.scal, {{}, "Windows", user.path}).has_value());
+            CHECK(b->getString() == "vulkan");
+            CHECK(b->source() == CVarSource::UserIni);
+            CHECK(pendingRestart(t.reg) == std::vector<std::string>{"r.RHI.PreferredBackend=d3d11"});
+            REQUIRE(saveUserConfig(t.reg, user.path).has_value());
+            CHECK(readAll(user.path / "Engine.ini").find("r.RHI.PreferredBackend=d3d11\n") != std::string::npos);
+        }
+        SUBCASE("project ini gives another value") {
+            TempDir cfg, user;
+            writeFile(cfg.path / "DefaultEngine.ini", "[SystemSettings]\nr.RHI.PreferredBackend=vulkan\n");
+            TestRegistry t;
+            eng::CVar* b = t.reg.find("r.RHI.PreferredBackend");
+            REQUIRE(b != nullptr);
+            t.reg.markStarted(); // start value: the default
+            CHECK(t.reg.set("r.RHI.PreferredBackend", "d3d11", CVarSource::Console));
+            REQUIRE(pendingRestart(t.reg) == std::vector<std::string>{"r.RHI.PreferredBackend=d3d11"});
+            REQUIRE(loadConfig(*t.scal, {cfg.path, "Windows", {}}).has_value());
+            CHECK(b->getString().empty());
+            CHECK(b->source() == CVarSource::Default);
+            CHECK(pendingRestart(t.reg) == std::vector<std::string>{"r.RHI.PreferredBackend=d3d11"});
+            CHECK_FALSE(t.reg.set("r.RHI.PreferredBackend", "vulkan", CVarSource::ProjectIni));
+            CHECK(pendingRestart(t.reg) == std::vector<std::string>{"r.RHI.PreferredBackend=d3d11"});
+            REQUIRE(saveUserConfig(t.reg, user.path).has_value());
+            CHECK(readAll(user.path / "Engine.ini").find("r.RHI.PreferredBackend=d3d11\n") != std::string::npos);
+        }
+        SUBCASE("a source at least the pending one still replaces or clears it") {
+            TestRegistry t;
+            eng::CVar* b = t.reg.find("r.RHI.PreferredBackend");
+            t.reg.markStarted();
+            CHECK(t.reg.set("r.RHI.PreferredBackend", "d3d11", CVarSource::UserIni));
+            CHECK(t.reg.set("r.RHI.PreferredBackend", "vulkan", CVarSource::Console));
+            CHECK(pendingRestart(t.reg) == std::vector<std::string>{"r.RHI.PreferredBackend=vulkan"});
+            CHECK_FALSE(t.reg.set("r.RHI.PreferredBackend", "", CVarSource::UserIni));
+            CHECK(t.reg.set("r.RHI.PreferredBackend", "", CVarSource::Console)); // the running value
+            CHECK(pendingRestart(t.reg).empty());
+            CHECK(b->getString().empty());
+            // the console choice stays the floor: a lower source cannot queue a new pending value
+            CHECK_FALSE(t.reg.set("r.RHI.PreferredBackend", "d3d11", CVarSource::UserIni));
+            CHECK(pendingRestart(t.reg).empty());
+        }
+    }
+
     TEST_CASE("a platform WindowsScalability.ini overrides [ShadowQuality@1] r.Shadow.MapResolution") {
         TempDir cfg;
         writeFile(cfg.path / "Windows" / "WindowsScalability.ini", "[ShadowQuality@1]\nr.Shadow.MapResolution=768\n");

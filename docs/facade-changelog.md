@@ -142,7 +142,7 @@ applied only by a layer without mask roots.
 | Change | Why |
 |---|---|
 | `CVar.h`: `CVarSource::ProjectIni` = 2, `CVarSource::PlatformIni` = 3 (swapped) | spec §8 priority, plan owner decision 2026-12-02 (Unreal order): the platform ini overrides the project defaults. Default < Scalability < ProjectIni < PlatformIni < UserIni < CommandLine < Code < Console. Source-compatible (names unchanged); the numeric values of the two changed |
-| `CVar::pendingValue()` | a `RequiresRestart` cvar set after `CVarRegistry::markStarted()` keeps its start value; the new value waits here (no listener call), is listed by `Settings::pendingRestart()` and saved to the user ini |
+| `CVar::pendingValue()` | a `RequiresRestart` cvar set after `CVarRegistry::markStarted()` keeps its start value; the new value waits here (no listener call), is listed by `Settings::pendingRestart()` and saved to the user ini; a later set from a lower source than that set is rejected, so the pending value survives a reload of the ini layers |
 | `CVarRegistry::setOrDefer(name, value, source, origin)` | an ini may name a cvar before the renderer registers it: the value is kept (highest source wins, then the last one) and applied at registration; false for an empty name or a value a registered cvar rejects |
 | `CVarRegistry::deferredNames()` | the ini names still unregistered, "name (origin)"; `Renderer::create` logs each once as "ini: unknown cvar <name> (<file>:<line>)" |
 | `CVarRegistry::markStarted()`, `started()` | `Renderer::create` calls it last: the start of the `RequiresRestart` rule |

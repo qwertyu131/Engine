@@ -244,9 +244,13 @@ bool CVar::set(CVarValue v, CVarSource source) {
                      cvarSourceName(source), typeName(m_value));
         return false;
     }
-    if (static_cast<uint8_t>(source) < static_cast<uint8_t>(m_source)) {
+    // The floor is the higher of the running value's source and the source of a set after markStarted on a
+    // RequiresRestart cvar (m_pendingSource), so a pending console value survives a reload of the ini layers.
+    const CVarSource floor =
+        static_cast<uint8_t>(m_pendingSource) > static_cast<uint8_t>(m_source) ? m_pendingSource : m_source;
+    if (static_cast<uint8_t>(source) < static_cast<uint8_t>(floor)) {
         ENG_LOG_WARN("cvar '{}': rejected '{}' from {} (lower priority than current source {})", m_name,
-                     valueToString(v), cvarSourceName(source), cvarSourceName(m_source));
+                     valueToString(v), cvarSourceName(source), cvarSourceName(floor));
         return false;
     }
     if (hasFlag(m_flags, CVarFlags::ReadOnly) && source != CVarSource::Default && source != CVarSource::Code) {
@@ -263,7 +267,9 @@ bool CVar::set(CVarValue v, CVarSource source) {
     }
 
     if (hasFlag(m_flags, CVarFlags::RequiresRestart) && m_owner.started()) {
-        // Plan F5 Task 2: the running value stays until the next start.
+        // Plan F5 Task 2: the running value stays until the next start. The source of this set becomes the floor
+        // for later sets (kept also when the running value clears the pending one).
+        m_pendingSource = source;
         if (v == m_value) {
             m_pending.reset();
         } else {
@@ -326,9 +332,19 @@ CVar* CVarRegistry::registerImpl(std::string_view name, CVarValue def, std::stri
         if (!parsed) {
             ENG_LOG_WARN("cvar '{}': cannot parse '{}' from {} ({}) as {}; the default stays", raw->name(),
                          deferred->value, cvarSourceName(deferred->source), deferred->origin, typeName(raw->value()));
-        } else if (!raw->set(std::move(*parsed), deferred->source)) {
-            ENG_LOG_WARN("cvar '{}': deferred '{}' from {} ({}) rejected", raw->name(), deferred->value,
-                         cvarSourceName(deferred->source), deferred->origin);
+        } else {
+            const CVarValue wanted = *parsed;
+            if (!raw->set(std::move(*parsed), deferred->source)) {
+                ENG_LOG_WARN("cvar '{}': deferred '{}' from {} ({}) rejected", raw->name(), deferred->value,
+                             cvarSourceName(deferred->source), deferred->origin);
+            } else {
+                // CVar::set logs the clamp without the ini position; repeat it with <file>:<line>.
+                const CVarValue& stored = raw->pendingValue() ? *raw->pendingValue() : raw->value();
+                if (stored != wanted) {
+                    ENG_LOG_WARN("cvar '{}': deferred '{}' from {} ({}) clamped to {}", raw->name(), deferred->value,
+                                 cvarSourceName(deferred->source), deferred->origin, valueToString(stored));
+                }
+            }
         }
     }
     return raw;
