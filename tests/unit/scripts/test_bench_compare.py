@@ -155,7 +155,8 @@ class BenchCompareTest(unittest.TestCase):
 class TimerFloorTest(unittest.TestCase):
     """F5 Task 6 review: a pass whose frame times sat on 15.6 ms steps (the system timer tick) at any load must fail.
     Fixtures are runs (frame_ms_avg, frame_ms_p95) recorded in build/f5_t6/bench_levels_pass1_d3d11capped.json
-    (floored D3D11) and build/f5_t6/bench_levels.json (clean), reference scene, 2560x1440, 5 runs each."""
+    (floored D3D11) and build/f5_t6/bench_levels.json (clean), reference scene, 2560x1440, 5 runs each; HELMET_SHAPE is
+    synthetic around one reported value."""
 
     FLOORED_D3D11 = {
         "on.sg0": [(5.0, 4.76), (15.75, 16.08), (15.72, 16.07), (15.79, 16.08), (16.0, 16.09)],
@@ -177,7 +178,8 @@ class TimerFloorTest(unittest.TestCase):
         "on.sg3": [(30.82, 31.38), (31.82, 32.52), (31.62, 32.76), (31.18, 31.82), (31.18, 31.82)],
         "off.sg3": [(19.77, 20.39), (19.65, 20.92), (19.92, 20.96), (19.88, 20.69), (19.99, 20.99)],
     }
-    # a light scene with some frames on the tick (the reviewer's F4 DamagedHelmet D3D11 run: avg 1.99, p95 15.98)
+    # a light scene with some frames on the tick: synthetic runs around the one value the F5 Task 6 review reported for
+    # DamagedHelmet on D3D11 (avg 1.99 ms, p95 15.98 ms); the other four pairs are made up near it
     HELMET_SHAPE = [(1.99, 15.98), (2.05, 16.01), (1.97, 15.99), (2.01, 16.02), (1.98, 15.97)]
 
     def test_floored_pass_is_flagged(self):
