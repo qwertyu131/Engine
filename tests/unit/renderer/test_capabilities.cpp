@@ -1,0 +1,552 @@
+// Capability resolver (plan F5 Task 3, spec 6 / 6.2, Review Focus 4). No GPU: the caps come from docs/caps
+// (rhi::capsFromJson):
+//   d3d11-fl10_0-hw.json   = T0 (RTX 3070 Ti capped at FL10_0)
+//   d3d11-fl11_1-hw.json   = T1
+//   vulkan-hw.json         = T2
+//   d3d11-fl10_0-warp.json = WARP (T0, software)
+// plus a copy of T1 without any compressed format (bc = bc6h7 = etc2 = astc = false).
+//
+//   expectation table   one CHECK per (row, tier) at the default cvars with an asset that uses every row (spec 6.2 and
+//                       the plan F5 Task 2 table);
+//   cvar rows           r.Shadow.Enable = 0, reference mode, r.IBL.DiffuseMode = SH, the F4 deformation texts (100-joint
+//                       plan, 24-joint plan, r.Deform.ForceCpu), a later-phase extension (KHR_materials_clearcoat);
+//   device table        usage null: every row used = false, no dynamic rows;
+//   property test       5 caps x every value of each switching cvar (one at a time) x 8 usage fixtures: every Fallback /
+//                       Off row has a non-empty detail, every row id is unique, the table rows are always present.
+//
+//   renderer_capability_tests [doctest options]      (ctest unit.renderer.capabilities)
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "renderer/Capabilities.h"
+#include "renderer/RenderSettings.h"
+#include "settings/Scalability.h"
+
+#include <engine/CVar.h>
+#include <engine/rhi/DeviceCaps.h>
+
+#include <doctest/doctest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+using eng::FeatureState;
+using eng::FeatureStatus;
+using eng::renderer::AssetUsage;
+using eng::renderer::DeformPath;
+using eng::renderer::DeformPlan;
+using eng::renderer::ResolveInput;
+using eng::renderer::resolveCapabilities;
+
+namespace {
+
+eng::rhi::DeviceCaps loadCaps(const char* name) {
+    const std::filesystem::path p =
+        std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(ENG_TEST_CAPS_DIR))) / name;
+    std::ifstream in(p, std::ios::binary);
+    REQUIRE_MESSAGE(in.good(), name);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto c = eng::rhi::capsFromJson(text);
+    REQUIRE_MESSAGE(c.has_value(), (c ? std::string() : c.error().message));
+    return *c;
+}
+
+struct AllCaps {
+    eng::rhi::DeviceCaps t0 = loadCaps("d3d11-fl10_0-hw.json");
+    eng::rhi::DeviceCaps t1 = loadCaps("d3d11-fl11_1-hw.json");
+    eng::rhi::DeviceCaps t2 = loadCaps("vulkan-hw.json");
+    eng::rhi::DeviceCaps warp = loadCaps("d3d11-fl10_0-warp.json");
+    eng::rhi::DeviceCaps t1NoCompression = [this] {
+        eng::rhi::DeviceCaps c = t1;
+        c.bc = c.bc6h7 = c.etc2 = c.astc = false;
+        return c;
+    }();
+};
+const AllCaps& caps() {
+    static const AllCaps c;
+    return c;
+}
+
+// Sets a cvar at Console for one scope and restores the registered default afterwards (process-wide registry).
+struct CVarScope {
+    std::vector<std::string> names;
+    void set(const std::string& name, const std::string& value) {
+        (void)eng::renderer::renderCVars();
+        eng::CVar* c = eng::CVarRegistry::get().find(name);
+        REQUIRE_MESSAGE(c != nullptr, name);
+        REQUIRE_MESSAGE(eng::CVarRegistry::get().set(name, value, eng::CVarSource::Console), name << "=" << value);
+        names.push_back(name);
+    }
+    ~CVarScope() {
+        for (const std::string& n : names) {
+            eng::CVar* c = eng::CVarRegistry::get().find(n);
+            (void)c->set(c->defaultValue(), eng::CVarSource::Console);
+        }
+    }
+};
+
+const FeatureStatus* row(const std::vector<FeatureStatus>& rows, std::string_view id) {
+    for (const FeatureStatus& r : rows) {
+        if (r.feature == id) {
+            return &r;
+        }
+    }
+    return nullptr;
+}
+
+std::string stateName(FeatureState s) {
+    return s == FeatureState::On ? "On" : s == FeatureState::Fallback ? "Fallback" : "Off";
+}
+
+// The asset that uses every table row: a skinned primitive (24 joints, GPU-capable), a morphed one (2 position
+// targets), one light of each type, KTX2, the decoders, transmission and an animated pointer.
+AssetUsage fullUsage() {
+    AssetUsage u;
+    u.skins = u.morphs = u.alphaBlend = u.alphaMask = u.ktx2 = u.pointer = true;
+    u.pointLights = u.spotLights = u.directionalLights = 1;
+    u.extensionsUsed = {"KHR_texture_basisu", "KHR_draco_mesh_compression", "EXT_meshopt_compression",
+                        "KHR_meshopt_compression", "KHR_mesh_quantization", "KHR_lights_punctual",
+                        "KHR_animation_pointer", "KHR_materials_transmission"};
+    u.pointerKinds = {"node", "material"};
+    return u;
+}
+
+DeformPlan skinPlan(uint32_t joints, int tier, uint32_t maxJoints = 64) {
+    DeformPlan p;
+    p.skinned = true;
+    p.mesh = 0;
+    p.primitive = 0;
+    p.skinIndex = 0;
+    p.joints = joints;
+    if (tier == 0) {
+        if (joints > maxJoints) {
+            p.skin = DeformPath::Cpu;
+            p.reason = std::to_string(joints) + " joints > r.Skin.T0MaxJoints " + std::to_string(maxJoints);
+        } else {
+            p.skin = DeformPath::T0Uniform;
+        }
+    }
+    return p;
+}
+
+DeformPlan morphPlan(uint32_t targets, int tier) {
+    DeformPlan p;
+    p.morphed = true;
+    p.mesh = 1;
+    p.primitive = 0;
+    p.targets = targets;
+    if (tier == 0) {
+        if (targets > 8) {
+            p.morph = DeformPath::Cpu;
+            p.reason = std::to_string(targets) + " targets > r.Morph.T0MaxTargets 8";
+        } else {
+            p.morph = DeformPath::T0VertexAttrib;
+        }
+    }
+    return p;
+}
+
+std::vector<FeatureStatus> resolve(const eng::rhi::DeviceCaps& c, const AssetUsage* u,
+                                   const std::vector<DeformPlan>& plans = {}) {
+    return resolveCapabilities(ResolveInput{c, u, plans});
+}
+
+std::vector<FeatureStatus> resolveFull(const eng::rhi::DeviceCaps& c) {
+    const AssetUsage u = fullUsage();
+    const int tier = c.tier;
+    return resolve(c, &u, {skinPlan(24, tier), morphPlan(2, tier)});
+}
+
+void expectRow(const std::vector<FeatureStatus>& rows, const char* tier, std::string_view id, FeatureState state,
+               std::string_view detail) {
+    CAPTURE(tier);
+    CAPTURE(std::string(id));
+    const FeatureStatus* r = row(rows, id);
+    REQUIRE_MESSAGE(r != nullptr, "missing row " << std::string(id));
+    CHECK(stateName(r->state) == stateName(state));
+    CHECK(r->detail == detail);
+}
+
+} // namespace
+
+TEST_SUITE("renderer.capabilities") {
+
+TEST_CASE("expectation table: one check per (row, tier) at the default cvars (spec 6.2, plan F5 Task 2 table)") {
+    using S = FeatureState;
+    struct Expect {
+        const char* id;
+        S state[3];
+        const char* detail[3];
+    };
+    const Expect table[] = {
+        {"core PBR", {S::On, S::On, S::On},
+         {"metallic-roughness, normal, occlusion, emissive", "metallic-roughness, normal, occlusion, emissive",
+          "metallic-roughness, normal, occlusion, emissive"}},
+        {"alpha mask / blend", {S::On, S::On, S::On},
+         {"MASK alpha test, BLEND sorted back to front", "MASK alpha test, BLEND sorted back to front",
+          "MASK alpha test, BLEND sorted back to front"}},
+        {"skinning", {S::Fallback, S::On, S::On}, {"uniform array (<= 64 joints)", "storage buffer", "storage buffer"}},
+        {"morph targets", {S::Fallback, S::On, S::On},
+         {"vertex attributes (<= 8 position-only targets)", "storage buffer", "storage buffer"}},
+        {"KHR_animation_pointer", {S::On, S::On, S::On},
+         {"node, material properties", "node, material properties", "node, material properties"}},
+        {"KHR_lights_punctual", {S::On, S::On, S::On},
+         {"forward, <= 8 lights per object (r.Lighting.MaxLights)",
+          "forward, <= 64 lights per object (r.Lighting.MaxLights)",
+          "forward, <= 64 lights per object (r.Lighting.MaxLights)"}},
+        {"clustered lighting", {S::Off, S::Off, S::Off},
+         {"r.Lighting.Clustered = 0", "r.Lighting.Clustered = 0", "r.Lighting.Clustered = 0"}},
+        {"punctual specular", {S::On, S::On, S::On}, {"GGX specular lobe", "GGX specular lobe", "GGX specular lobe"}},
+        {"IBL", {S::On, S::On, S::On}, {"CPU prefilter", "GPU prefilter", "GPU prefilter"}},
+        {"IBL diffuse", {S::On, S::On, S::On}, {"irradiance map", "irradiance map", "irradiance map"}},
+        {"ambient occlusion", {S::On, S::On, S::On},
+         {"glTF occlusion texture", "glTF occlusion texture", "glTF occlusion texture"}},
+        {"shadows: directional CSM", {S::On, S::On, S::On},
+         {"3 cascades, 2048 px tiles, PCF (3 x 3), 100 m", "3 cascades, 2048 px tiles, PCF (3 x 3), 100 m",
+          "3 cascades, 2048 px tiles, PCF (3 x 3), 100 m"}},
+        {"shadows: spot", {S::On, S::On, S::On},
+         {"2048 px tile, PCF (3 x 3)", "2048 px tile, PCF (3 x 3)", "2048 px tile, PCF (3 x 3)"}},
+        {"shadows: point", {S::On, S::On, S::On},
+         {"6 x 2048 px cube tiles, PCF (3 x 3)", "6 x 2048 px cube tiles, PCF (3 x 3)",
+          "6 x 2048 px cube tiles, PCF (3 x 3)"}},
+        {"shadow filter", {S::On, S::On, S::On}, {"PCF (3 x 3)", "PCF (3 x 3)", "PCF (3 x 3)"}},
+        {"KHR_texture_basisu", {S::On, S::On, S::On}, {"BC1-BC5", "BC7", "BC7"}},
+        {"KHR_draco_mesh_compression", {S::On, S::On, S::On}, {"CPU decode", "CPU decode", "CPU decode"}},
+        {"EXT_meshopt_compression", {S::On, S::On, S::On}, {"CPU decode", "CPU decode", "CPU decode"}},
+        {"KHR_meshopt_compression", {S::On, S::On, S::On}, {"CPU decode", "CPU decode", "CPU decode"}},
+        {"KHR_mesh_quantization", {S::On, S::On, S::On}, {"CPU decode", "CPU decode", "CPU decode"}},
+        {"transmission", {S::Off, S::Off, S::Off}, {"from F6", "from F6", "from F6"}},
+        {"TAA", {S::Off, S::Off, S::Off}, {"from F8", "from F8", "from F8"}},
+        {"bloom", {S::Off, S::Off, S::Off}, {"from F8", "from F8", "from F8"}},
+        {"screen percentage", {S::Off, S::Off, S::Off}, {"from F8", "from F8", "from F8"}},
+        {"upscaler", {S::Off, S::Off, S::Off}, {"from F9", "from F9", "from F9"}},
+        {"texture anisotropy", {S::Off, S::Off, S::Off}, {"from F6", "from F6", "from F6"}},
+        // The later-phase extension the full usage lists (dynamic row after the table).
+        {"KHR_materials_transmission", {S::Off, S::Off, S::Off}, {"renders from F6", "renders from F6", "renders from F6"}},
+    };
+    const eng::rhi::DeviceCaps* tiers[3] = {&caps().t0, &caps().t1, &caps().t2};
+    const char* names[3] = {"T0", "T1", "T2"};
+    for (int t = 0; t < 3; ++t) {
+        const std::vector<FeatureStatus> rows = resolveFull(*tiers[t]);
+        for (const Expect& e : table) {
+            expectRow(rows, names[t], e.id, e.state[t], e.detail[t]);
+        }
+        for (const FeatureStatus& r : rows) {
+            CAPTURE(r.feature);
+            CHECK(r.used); // the full usage uses every row
+        }
+        // Every row the resolver gives is in the expectation table (a new row needs its expectation).
+        CHECK(rows.size() == std::size(table));
+    }
+    // WARP (T0 software): the T0 rows.
+    const std::vector<FeatureStatus> warp = resolveFull(caps().warp);
+    const std::vector<FeatureStatus> t0 = resolveFull(caps().t0);
+    REQUIRE(warp.size() == t0.size());
+    for (size_t i = 0; i < warp.size(); ++i) {
+        CHECK(warp[i].feature == t0[i].feature);
+        CHECK(warp[i].state == t0[i].state);
+        CHECK(warp[i].detail == t0[i].detail);
+    }
+}
+
+TEST_CASE("switching cvars: each row names its cvar") {
+    const std::vector<FeatureStatus> rows = resolveFull(caps().t2);
+    const std::map<std::string, std::string> want = {
+        {"skinning", "r.Deform.ForceCpu"},
+        {"morph targets", "r.Deform.ForceCpu"},
+        {"KHR_lights_punctual", "r.Lighting.Punctual"},
+        {"clustered lighting", "r.Lighting.Clustered"},
+        {"punctual specular", "r.Lighting.Specular"},
+        {"IBL diffuse", "r.IBL.DiffuseMode"},
+        {"ambient occlusion", "r.AO.Mode"},
+        {"shadows: directional CSM", "r.Shadow.Enable"},
+        {"shadows: spot", "r.Shadow.Enable"},
+        {"shadows: point", "r.Shadow.PointLights"},
+        {"shadow filter", "r.Shadow.Filter"},
+        {"transmission", "r.Transmission.Quality"},
+        {"TAA", "r.TAA.Enable"},
+        {"bloom", "r.Bloom.Quality"},
+        {"screen percentage", "r.ScreenPercentage"},
+        {"upscaler", "r.Upscaler.Mode"},
+        {"texture anisotropy", "r.Texture.MaxAnisotropy"},
+        {"core PBR", ""},
+        {"KHR_materials_transmission", ""},
+    };
+    for (const auto& [id, cvar] : want) {
+        CAPTURE(id);
+        const FeatureStatus* r = row(rows, id);
+        REQUIRE(r != nullptr);
+        CHECK(r->cvar == cvar);
+    }
+}
+
+TEST_CASE("r.Shadow.Enable = 0: the three shadow rows are Off \"r.Shadow.Enable = 0\"") {
+    CVarScope s;
+    s.set("r.Shadow.Enable", "0");
+    for (const eng::rhi::DeviceCaps* c : {&caps().t0, &caps().t1, &caps().t2}) {
+        CAPTURE(c->tier);
+        const std::vector<FeatureStatus> rows = resolveFull(*c);
+        for (const char* id : {"shadows: directional CSM", "shadows: spot", "shadows: point"}) {
+            expectRow(rows, "any", id, FeatureState::Off, "r.Shadow.Enable = 0");
+        }
+    }
+}
+
+TEST_CASE("r.Shadow.PointLights = 0 turns only the point shadows off; PCSS is a PCF fallback; Hard is On") {
+    {
+        CVarScope s;
+        s.set("r.Shadow.PointLights", "0");
+        const std::vector<FeatureStatus> rows = resolveFull(caps().t1);
+        expectRow(rows, "T1", "shadows: point", FeatureState::Off, "r.Shadow.PointLights = 0");
+        CHECK(row(rows, "shadows: spot")->state == FeatureState::On);
+    }
+    {
+        CVarScope s;
+        s.set("r.Shadow.Filter", "PCSS");
+        const std::vector<FeatureStatus> rows = resolveFull(caps().t1);
+        expectRow(rows, "T1", "shadow filter", FeatureState::Fallback, "PCF (3 x 3): PCSS not implemented");
+    }
+    {
+        CVarScope s;
+        s.set("r.Shadow.Filter", "Hard");
+        s.set("r.Shadow.CascadeCount", "1");
+        s.set("r.Shadow.MapResolution", "512");
+        s.set("r.Shadow.Distance", "20");
+        const std::vector<FeatureStatus> rows = resolveFull(caps().t1);
+        expectRow(rows, "T1", "shadow filter", FeatureState::On, "Hard");
+        expectRow(rows, "T1", "shadows: directional CSM", FeatureState::On, "1 cascade, 512 px tiles, Hard, 20 m");
+    }
+}
+
+TEST_CASE("reference mode: shadow rows Off with the reference reason; punctual lights Off unless r.ReferenceMode.Punctual") {
+    CVarScope s;
+    s.set("r.ReferenceMode", "1");
+    for (const eng::rhi::DeviceCaps* c : {&caps().t0, &caps().t2}) {
+        const std::vector<FeatureStatus> rows = resolveFull(*c);
+        for (const char* id : {"shadows: directional CSM", "shadows: spot", "shadows: point"}) {
+            expectRow(rows, "any", id, FeatureState::Off, "reference mode: Sample-Viewer has no shadows");
+        }
+        expectRow(rows, "any", "KHR_lights_punctual", FeatureState::Off, "reference mode: r.ReferenceMode.Punctual = 0");
+    }
+    s.set("r.ReferenceMode.Punctual", "1");
+    const std::vector<FeatureStatus> rows = resolveFull(caps().t2);
+    CHECK(row(rows, "KHR_lights_punctual")->state == FeatureState::On);
+    CHECK(row(rows, "shadows: spot")->state == FeatureState::Off);
+}
+
+TEST_CASE("lights: r.Lighting.Punctual = 0 and r.Lighting.MaxLights = 0 are Off; a T0 value above 8 shows 8") {
+    {
+        CVarScope s;
+        s.set("r.Lighting.Punctual", "0");
+        expectRow(resolveFull(caps().t1), "T1", "KHR_lights_punctual", FeatureState::Off, "r.Lighting.Punctual = 0");
+    }
+    {
+        CVarScope s;
+        s.set("r.Lighting.MaxLights", "0");
+        expectRow(resolveFull(caps().t1), "T1", "KHR_lights_punctual", FeatureState::Off, "r.Lighting.MaxLights = 0");
+    }
+    {
+        CVarScope s;
+        s.set("r.Lighting.MaxLights", "4");
+        expectRow(resolveFull(caps().t0), "T0", "KHR_lights_punctual", FeatureState::On,
+                  "forward, <= 4 lights per object (r.Lighting.MaxLights)");
+        s.set("r.Lighting.Clustered", "1");
+        s.set("r.Lighting.Specular", "0");
+        const std::vector<FeatureStatus> rows = resolveFull(caps().t2);
+        expectRow(rows, "T2", "clustered lighting", FeatureState::Fallback, "forward: clustered lighting from F8");
+        expectRow(rows, "T2", "punctual specular", FeatureState::Off, "r.Lighting.Specular = 0");
+    }
+}
+
+TEST_CASE("r.IBL.DiffuseMode = SH and r.AO.Mode = SSAO are Fallbacks; a builtin environment is the CPU gradient") {
+    CVarScope s;
+    s.set("r.IBL.DiffuseMode", "SH");
+    s.set("r.AO.Mode", "SSAO");
+    s.set("r.IBL.Environment", "builtin");
+    const std::vector<FeatureStatus> rows = resolveFull(caps().t2);
+    expectRow(rows, "T2", "IBL diffuse", FeatureState::Fallback, "irradiance map: SH from F8");
+    expectRow(rows, "T2", "ambient occlusion", FeatureState::Fallback, "glTF occlusion only: SSAO from F8");
+    expectRow(rows, "T2", "IBL", FeatureState::On, "builtin gradient, CPU prefilter");
+}
+
+TEST_CASE("future rows: their disabled value names the cvar") {
+    CVarScope s;
+    s.set("r.TAA.Enable", "0");
+    s.set("r.Bloom.Quality", "0");
+    const std::vector<FeatureStatus> rows = resolveFull(caps().t1);
+    expectRow(rows, "T1", "TAA", FeatureState::Off, "r.TAA.Enable = 0");
+    expectRow(rows, "T1", "bloom", FeatureState::Off, "r.Bloom.Quality = 0");
+}
+
+TEST_CASE("deformation rows keep the F4 texts: 100-joint plan CPU, 24-joint plan uniform array, T2 storage buffer") {
+    const AssetUsage u = fullUsage();
+    {
+        const std::vector<FeatureStatus> rows = resolve(caps().t0, &u, {skinPlan(100, 0)});
+        expectRow(rows, "T0", "skinning", FeatureState::Fallback,
+                  "CPU skinning: mesh 0 primitive 0 (skin 0, 100 joints): 100 joints > r.Skin.T0MaxJoints 64");
+        // No morph plan: the morph row is not used by this scene (the device entry).
+        const FeatureStatus* m = row(rows, "morph targets");
+        REQUIRE(m != nullptr);
+        CHECK_FALSE(m->used);
+    }
+    expectRow(resolve(caps().t0, &u, {skinPlan(24, 0)}), "T0", "skinning", FeatureState::Fallback,
+              "uniform array (<= 64 joints)");
+    // The first CPU primitive names the detail (F4: first wins).
+    expectRow(resolve(caps().t0, &u, {skinPlan(24, 0), skinPlan(100, 0), skinPlan(120, 0)}), "T0", "skinning",
+              FeatureState::Fallback,
+              "CPU skinning: mesh 0 primitive 0 (skin 0, 100 joints): 100 joints > r.Skin.T0MaxJoints 64");
+    expectRow(resolve(caps().t2, &u, {skinPlan(100, 2)}), "T2", "skinning", FeatureState::On, "storage buffer");
+    expectRow(resolve(caps().t0, &u, {morphPlan(12, 0)}), "T0", "morph targets", FeatureState::Fallback,
+              "CPU morph: mesh 1 primitive 0 (12 targets): 12 targets > r.Morph.T0MaxTargets 8");
+    {
+        CVarScope s;
+        s.set("r.Skin.T0MaxJoints", "16");
+        expectRow(resolve(caps().t0, &u, {skinPlan(12, 0, 16)}), "T0", "skinning", FeatureState::Fallback,
+                  "uniform array (<= 16 joints)");
+    }
+    {
+        // r.Deform.ForceCpu: the plans say Cpu with that reason (ModelRenderer sets them); the device table names it.
+        CVarScope s;
+        s.set("r.Deform.ForceCpu", "1");
+        DeformPlan p = skinPlan(24, 2);
+        p.skin = DeformPath::Cpu;
+        p.reason = "r.Deform.ForceCpu";
+        expectRow(resolve(caps().t2, &u, {p}), "T2", "skinning", FeatureState::Fallback,
+                  "CPU skinning: mesh 0 primitive 0 (skin 0, 24 joints): r.Deform.ForceCpu");
+        expectRow(resolve(caps().t2, nullptr), "T2", "skinning", FeatureState::Fallback,
+                  "CPU skinning: r.Deform.ForceCpu");
+        expectRow(resolve(caps().t2, nullptr), "T2", "morph targets", FeatureState::Fallback, "CPU morph: r.Deform.ForceCpu");
+    }
+}
+
+TEST_CASE("KHR_texture_basisu: T0 / WARP BC1-BC5, T1 / T2 BC7, no compressed format = Fallback RGBA8") {
+    expectRow(resolveFull(caps().t0), "T0", "KHR_texture_basisu", FeatureState::On, "BC1-BC5");
+    expectRow(resolveFull(caps().warp), "WARP", "KHR_texture_basisu", FeatureState::On, "BC1-BC5");
+    expectRow(resolveFull(caps().t1), "T1", "KHR_texture_basisu", FeatureState::On, "BC7");
+    expectRow(resolveFull(caps().t2), "T2", "KHR_texture_basisu", FeatureState::On, "BC7");
+    expectRow(resolveFull(caps().t1NoCompression), "T1 no BC", "KHR_texture_basisu", FeatureState::Fallback,
+              "RGBA8: no compressed format");
+}
+
+TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; pointer extensions get their own Off rows") {
+    AssetUsage u;
+    u.extensionsUsed = {"KHR_materials_clearcoat", "KHR_animation_pointer", "KHR_interactivity", "EXT_unknown_thing"};
+    u.pointer = true;
+    u.pointerOffExtensions = {"KHR_materials_emissive_strength"};
+    const std::vector<FeatureStatus> rows = resolve(caps().t1, &u);
+    expectRow(rows, "T1", "KHR_materials_clearcoat", FeatureState::Off, "renders from F6");
+    expectRow(rows, "T1", "KHR_interactivity", FeatureState::Off, "renders from F16");
+    expectRow(rows, "T1", "KHR_animation_pointer: KHR_materials_emissive_strength", FeatureState::Off, "renders from F6");
+    CHECK(row(rows, "EXT_unknown_thing") == nullptr); // unknown extensions: the loader warns, no resolver row
+    const FeatureStatus* p = row(rows, "KHR_animation_pointer");
+    REQUIRE(p != nullptr);
+    CHECK_FALSE(p->used); // nothing it animates (F4 Task 5: no "KHR_animation_pointer" feature then)
+    CHECK(row(rows, "KHR_materials_clearcoat")->used);
+}
+
+TEST_CASE("device table (usage null): every row used = false, no dynamic rows") {
+    for (const eng::rhi::DeviceCaps* c : {&caps().t0, &caps().t1, &caps().t2, &caps().warp}) {
+        const std::vector<FeatureStatus> rows = resolve(*c, nullptr);
+        CHECK(rows.size() == 26);
+        for (const FeatureStatus& r : rows) {
+            CAPTURE(r.feature);
+            CHECK_FALSE(r.used);
+            const bool tableRow = r.feature.find(':') == std::string::npos || r.feature.rfind("shadows: ", 0) == 0;
+            CHECK(tableRow);
+        }
+        CHECK(row(rows, "skinning")->detail == (c->tier == 0 ? "uniform array (<= 64 joints)" : "storage buffer"));
+        CHECK(row(rows, "KHR_animation_pointer")->detail == "node, material, light, camera properties");
+    }
+}
+
+TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching cvar x 8 usages") {
+    const eng::rhi::DeviceCaps* all[] = {&caps().t0, &caps().t1, &caps().t2, &caps().warp, &caps().t1NoCompression};
+    std::vector<AssetUsage> usages(8);
+    usages[1] = fullUsage();
+    usages[2].skins = true;
+    usages[3].morphs = true;
+    usages[4].directionalLights = 2;
+    usages[4].extensionsUsed = {"KHR_lights_punctual"};
+    usages[5].ktx2 = true;
+    usages[5].extensionsUsed = {"KHR_texture_basisu"};
+    usages[6].extensionsUsed = {"KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_texture_transform",
+                                "EXT_mesh_gpu_instancing", "KHR_gaussian_splatting"};
+    usages[7].pointer = true;
+    usages[7].pointerKinds = {"camera"};
+    usages[7].pointerOffExtensions = {"KHR_texture_transform", "KHR_node_visibility"};
+    usages[7].spotLights = usages[7].pointLights = 3;
+    // Values per switching cvar: every value of a bool / value-set string, and min, default, max (+ one inside) of a
+    // numeric range.
+    const std::map<std::string, std::vector<std::string>> values = {
+        {"r.Deform.ForceCpu", {"0", "1"}},
+        {"r.Lighting.Punctual", {"0", "1"}},
+        {"r.Lighting.Clustered", {"0", "1"}},
+        {"r.Lighting.Specular", {"0", "1"}},
+        {"r.IBL.DiffuseMode", {"IrradianceMap", "SH"}},
+        {"r.AO.Mode", {"Material", "SSAO"}},
+        {"r.Shadow.Enable", {"0", "1"}},
+        {"r.Shadow.PointLights", {"0", "1"}},
+        {"r.Shadow.Filter", {"Hard", "PCF", "PCSS"}},
+        {"r.Transmission.Quality", {"0", "1", "2", "3"}},
+        {"r.TAA.Enable", {"0", "1"}},
+        {"r.Bloom.Quality", {"0", "1", "2", "3"}},
+        {"r.ScreenPercentage", {"25", "100", "150", "200"}},
+        {"r.Upscaler.Mode", {"None", "FSR1", "FSR", "DLSS", "XeSS", "MetalFX", "Auto"}},
+        {"r.Texture.MaxAnisotropy", {"1", "8", "16"}},
+        {"r.ReferenceMode", {"0", "1"}},
+        {"r.ReferenceMode.Punctual", {"0", "1"}},
+        {"r.Lighting.MaxLights", {"0", "1", "8", "64", "1024"}},
+        {"r.Shadow.CascadeCount", {"1", "4"}},
+        {"r.Shadow.MapResolution", {"16", "16384"}},
+        {"r.Skin.T0MaxJoints", {"0", "64"}},
+        {"r.Morph.T0MaxTargets", {"0", "8"}},
+        {"r.IBL.Environment", {"builtin", "Cannon_Exterior"}},
+    };
+    // Every switching cvar of the table is stepped.
+    for (std::string_view c : eng::renderer::capabilitySwitchCVars()) {
+        CAPTURE(std::string(c));
+        CHECK(values.count(std::string(c)) == 1);
+    }
+    const std::vector<FeatureStatus> device = resolve(caps().t2, nullptr);
+    size_t checked = 0;
+    for (const auto& [cvar, vals] : values) {
+        for (const std::string& v : vals) {
+            CVarScope s;
+            s.set(cvar, v);
+            for (const eng::rhi::DeviceCaps* c : all) {
+                for (size_t ui = 0; ui < usages.size(); ++ui) {
+                    const AssetUsage& u = usages[ui];
+                    std::vector<DeformPlan> plans;
+                    if (u.skins) {
+                        plans.push_back(skinPlan(ui == 1 ? 100 : 24, c->tier));
+                    }
+                    if (u.morphs) {
+                        plans.push_back(morphPlan(ui == 3 ? 12 : 2, c->tier));
+                    }
+                    const std::vector<FeatureStatus> rows = resolve(*c, ui == 0 ? nullptr : &u, plans);
+                    std::set<std::string> ids;
+                    for (const FeatureStatus& r : rows) {
+                        CAPTURE(cvar);
+                        CAPTURE(v);
+                        CAPTURE(ui);
+                        CAPTURE(r.feature);
+                        if (r.state != FeatureState::On) {
+                            CHECK_FALSE(r.detail.empty());
+                        }
+                        CHECK(ids.insert(r.feature).second);
+                        ++checked;
+                    }
+                    for (const FeatureStatus& d : device) { // the table rows are always there
+                        CHECK(ids.count(d.feature) == 1);
+                    }
+                }
+            }
+        }
+    }
+    CHECK(checked > 10000);
+}
+
+} // TEST_SUITE

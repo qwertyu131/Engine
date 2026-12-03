@@ -156,6 +156,13 @@ public:
     // Plan F4 Task 7: timings of the last renderFrame (FrameStats; zeros before the first frame).
     FrameStats frameStats() const;
 
+    // Plan F5 Task 3 (spec 6, capability resolver): every row for a glTF `scene` (used and unused, FeatureStatus::used),
+    // or the device x settings table (every row used = false) for a built-in or unknown scene; resolved now from the
+    // caps, the cvars and the scene's asset use. A cvar flagged RequiresPipelineRebuild (r.Deform.ForceCpu,
+    // r.Skin.T0MaxJoints, r.Morph.T0MaxTargets) rebuilds every glTF scene at the next renderFrame (the active
+    // animations, layers, lights and environment are kept), and the rows follow it.
+    std::vector<FeatureStatus> capabilityTable(SceneHandle scene) const;
+
 private:
     struct Impl;
     explicit Renderer(std::unique_ptr<Impl> impl);

@@ -1,0 +1,355 @@
+// Runtime re-resolve and settings churn through the facade (plan F5 Task 3, Review Focus 3).
+//
+//   renderer_settings_tests --backend=vulkan|d3d11 [doctest options]      (ctest unit.renderer.settings.<backend>)
+//
+//   churn        CesiumMan playing with three added lights (directional, spot, point): every sg.* group stepped
+//                0 -> 4 -> 0 over 60 frames, r.Shadow.MapResolution 16 then 16384, r.Lighting.MaxLights 0, and
+//                r.Deform.ForceCpu toggled every frame for 20 frames (a scene rebuild each frame, FrameStats::
+//                sceneRebuilds); validation 0, FrameStats::pipelineCount bounded;
+//   rebuild      r.Deform.ForceCpu = 1 + one renderFrame: SceneInfo::features skinning is Fallback "CPU skinning: ..."
+//                and the image equals (+-1 per channel) a scene instantiated fresh with the cvar set; back to 0 gives On
+//                "storage buffer" again; the active set, the layers, the added lights (and their enabled flags) survive;
+//   table        Renderer::capabilityTable: a glTF scene's rows (used and unused; SceneInfo::features = the used ones),
+//                a built-in scene's device table (every row unused), a per-frame cvar (r.Shadow.Enable) shown at once.
+// Uses only include/engine/*.h (FacadeTestUtil.h). Its own process: the cvars it sets are restored, but a Console-set
+// cvar keeps the Console source, so no other test shares the registry.
+#define DOCTEST_CONFIG_IMPLEMENT
+#include <engine/Renderer.h>
+
+#include <doctest/doctest.h>
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "../common/CrashReport.h"
+#include "FacadeTestUtil.h"
+
+using namespace facade_test;
+
+int main(int argc, char** argv) {
+    eng::test::installCrashReport();
+    std::vector<char*> args;
+    std::string backend;
+    for (int i = 0; i < argc; ++i) {
+        if (std::strncmp(argv[i], "--backend=", 10) == 0) {
+            backend = argv[i] + 10;
+        } else {
+            args.push_back(argv[i]);
+        }
+    }
+    if (backend != "vulkan" && backend != "d3d11") {
+        std::printf("usage: renderer_settings_tests --backend=vulkan|d3d11 [doctest options]\n");
+        return 2;
+    }
+    g_desc.backend = backend == "vulkan" ? eng::rhi::Backend::Vulkan : eng::rhi::Backend::D3D11;
+    g_desc.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
+    g_desc.assetDir = u8(ENG_TEST_ASSET_DIR);
+    {
+        auto r = eng::Renderer::create(g_desc);
+        if (!r) {
+            if (r.error().exitCode == 3) {
+                std::printf("SKIP: backend %s not available: %s\n", backend.c_str(), r.error().message.c_str());
+                return 77;
+            }
+            std::printf("FAIL: backend %s: exit %d: %s\n", backend.c_str(), r.error().exitCode, r.error().message.c_str());
+            return 1;
+        }
+    }
+    doctest::Context ctx(static_cast<int>(args.size()), args.data());
+    return ctx.run();
+}
+
+namespace {
+
+// Restores every cvar a case set (to its registered default, Console) and every sg.* group to 3.
+struct Restore {
+    eng::Renderer& r;
+    std::vector<std::string> names;
+    void set(const std::string& name, const std::string& value) {
+        REQUIRE_MESSAGE(r.settings().set(name, value, eng::CVarSource::Console), name << "=" << value);
+        names.push_back(name);
+    }
+    ~Restore() {
+        for (const std::string& n : names) {
+            eng::CVar* c = r.settings().find(n);
+            (void)c->set(c->defaultValue(), eng::CVarSource::Console);
+        }
+        r.settings().setAllScalability(3);
+    }
+};
+
+const eng::FeatureStatus* feature(const std::vector<eng::FeatureStatus>& rows, std::string_view name) {
+    for (const eng::FeatureStatus& f : rows) {
+        if (f.feature == name) {
+            return &f;
+        }
+    }
+    return nullptr;
+}
+// The scene's used row `name` (a copy: SceneInfo / capabilityTable return by value). Empty feature = absent.
+eng::FeatureStatus used(eng::Renderer& r, eng::SceneHandle scene, std::string_view name) {
+    const std::vector<eng::FeatureStatus> rows = r.sceneInfo(scene).features;
+    const eng::FeatureStatus* f = feature(rows, name);
+    return f ? *f : eng::FeatureStatus{"", eng::FeatureState::Off, "", "", false};
+}
+
+eng::LightInfo light(eng::LightType type, std::array<float, 3> pos, std::array<float, 3> dir, float intensity) {
+    eng::LightInfo l;
+    l.name = type == eng::LightType::Directional ? "sun" : type == eng::LightType::Spot ? "spot" : "point";
+    l.type = type;
+    l.intensity = intensity;
+    l.position = pos;
+    l.direction = dir;
+    l.outerConeAngle = 0.6f;
+    return l;
+}
+
+void addLights(Fixture& f) {
+    REQUIRE(f.r->addLight(f.scene, light(eng::LightType::Directional, {0, 0, 0}, {-0.3f, -1.0f, -0.4f}, 3.0f)));
+    REQUIRE(f.r->addLight(f.scene, light(eng::LightType::Spot, {0.0f, 2.5f, 1.5f}, {0.0f, -1.0f, -0.6f}, 30.0f)));
+    REQUIRE(f.r->addLight(f.scene, light(eng::LightType::Point, {1.0f, 1.5f, 1.0f}, {0, 0, -1}, 10.0f)));
+}
+
+int maxChannelDiff(const eng::Image& a, const eng::Image& b) {
+    REQUIRE(a.rgba8.size() == b.rgba8.size());
+    int m = 0;
+    for (size_t i = 0; i < a.rgba8.size(); ++i) {
+        m = std::max(m, std::abs(int(a.rgba8[i]) - int(b.rgba8[i])));
+    }
+    return m;
+}
+
+// Pixels whose largest channel difference exceeds `threshold` (GPU vs CPU skinning differ by float rounding at a few
+// edge pixels; a different pose moves thousands).
+size_t countDiff(const eng::Image& a, const eng::Image& b, int threshold) {
+    REQUIRE(a.rgba8.size() == b.rgba8.size());
+    size_t n = 0;
+    for (size_t i = 0; i < a.rgba8.size(); i += 4) {
+        int m = 0;
+        for (size_t k = 0; k < 3; ++k) {
+            m = std::max(m, std::abs(int(a.rgba8[i + k]) - int(b.rgba8[i + k])));
+        }
+        n += m > threshold ? 1 : 0;
+    }
+    return n;
+}
+
+} // namespace
+
+TEST_SUITE("renderer.settings") {
+
+TEST_CASE("Review Focus 3: settings churn while rendering an animated scene; validation 0, bounded pipeline cache") {
+    Fixture f = open(sample("CesiumMan"));
+    addLights(f);
+    Restore restore{*f.r};
+    double t = 0.0;
+    const auto frame = [&] {
+        t += 1.0 / 30.0;
+        f.r->setTime(t);
+        auto rf = f.r->renderFrame();
+        REQUIRE_MESSAGE(rf.has_value(), (rf ? std::string() : rf.error().message));
+        CHECK(f.r->validationErrorCount() == 0);
+    };
+    frame();
+    const uint32_t first = f.r->frameStats().pipelineCount;
+    CHECK(first > 0);
+    uint32_t maxPipelines = first;
+    // Every sg.* group 0 -> 4 -> 0 over 60 frames (one group level per frame, all groups together).
+    for (int i = 0; i < 60; ++i) {
+        const int level = i < 30 ? (i * 4 + 14) / 29 : ((59 - i) * 4 + 14) / 29;
+        CAPTURE(i);
+        CAPTURE(level);
+        f.r->settings().setAllScalability(level);
+        for (int g = 0; g < eng::kScalabilityGroupCount; ++g) {
+            CHECK(f.r->settings().scalability(static_cast<eng::ScalabilityGroup>(g)) == level);
+        }
+        frame();
+        CHECK(f.r->frameStats().sceneRebuilds == 0); // no RequiresPipelineRebuild cvar in any row
+        maxPipelines = std::max(maxPipelines, f.r->frameStats().pipelineCount);
+    }
+    // Extreme shadow resolutions and no lights per object.
+    restore.set("r.Shadow.MapResolution", "16");
+    frame();
+    restore.set("r.Shadow.MapResolution", "16384");
+    frame();
+    restore.set("r.Lighting.MaxLights", "0");
+    frame();
+    maxPipelines = std::max(maxPipelines, f.r->frameStats().pipelineCount);
+    // r.Deform.ForceCpu toggled every frame: a rebuild each frame.
+    for (int i = 0; i < 20; ++i) {
+        CAPTURE(i);
+        restore.set("r.Deform.ForceCpu", i % 2 == 0 ? "1" : "0");
+        frame();
+        CHECK(f.r->frameStats().sceneRebuilds == 1);
+        const eng::FeatureStatus s = used(*f.r, f.scene, "skinning");
+        REQUIRE(s.feature == "skinning");
+        CHECK(s.state == (i % 2 == 0 ? eng::FeatureState::Fallback : eng::FeatureState::On));
+        maxPipelines = std::max(maxPipelines, f.r->frameStats().pipelineCount);
+    }
+    CHECK(f.r->lights(f.scene).size() == 3);
+    // Pipelines are keyed by draw state (skin, morph, cull, winding, blend, topology): settings never add any.
+    CHECK(maxPipelines <= 2 * first);
+    done(f);
+}
+
+TEST_CASE("r.Deform.ForceCpu: the scene is rebuilt at the next renderFrame; image = a fresh scene with the cvar set") {
+    eng::Image rebuilt;
+    {
+        Fixture f = open(sample("CesiumMan"));
+        Restore restore{*f.r};
+        addLights(f);
+        f.r->setTime(0.7);
+        (void)render(f);
+        const eng::FeatureStatus on = used(*f.r, f.scene, "skinning");
+        REQUIRE(on.feature == "skinning");
+        CHECK(on.state == eng::FeatureState::On);
+        CHECK(on.detail == "storage buffer");
+        restore.set("r.Deform.ForceCpu", "1");
+        // The rows follow the rebuild, not the cvar: before the next frame the scene still draws on the GPU.
+        CHECK(used(*f.r, f.scene, "skinning").detail == "storage buffer");
+        rebuilt = render(f);
+        CHECK(f.r->frameStats().sceneRebuilds == 1);
+        const eng::FeatureStatus cpu = used(*f.r, f.scene, "skinning");
+        REQUIRE(cpu.feature == "skinning");
+        CHECK(cpu.state == eng::FeatureState::Fallback);
+        CHECK(cpu.detail.rfind("CPU skinning: ", 0) == 0);
+        CHECK(cpu.detail.find("r.Deform.ForceCpu") != std::string::npos);
+        (void)render(f);
+        CHECK(f.r->frameStats().sceneRebuilds == 0); // once per change
+        REQUIRE(f.r->settings().set("r.Deform.ForceCpu", "0", eng::CVarSource::Console));
+        (void)render(f);
+        const eng::FeatureStatus back = used(*f.r, f.scene, "skinning");
+        REQUIRE(back.feature == "skinning");
+        CHECK(back.state == eng::FeatureState::On);
+        CHECK(back.detail == "storage buffer");
+        done(f);
+    }
+    {
+        // A fresh renderer + scene instantiated with the cvar already set.
+        auto r = eng::Renderer::create([] {
+            eng::RendererDesc d = g_desc;
+            d.width = d.height = kSize;
+            return d;
+        }());
+        REQUIRE(r.has_value());
+        Restore restore{**r};
+        restore.set("r.Deform.ForceCpu", "1");
+        REQUIRE((*r)->settings().set("r.Background", "Color"));
+        REQUIRE((*r)->settings().set("r.Background.Color", "1,0,1"));
+        Fixture f{std::move(*r), {}, {}, {}};
+        auto a = f.r->loadAsset(sample("CesiumMan"));
+        REQUIRE(a.has_value());
+        auto s = f.r->instantiate(*a);
+        REQUIRE(s.has_value());
+        f.scene = *s;
+        f.r->setCamera(f.r->fitCamera(f.scene, 1.0f));
+        addLights(f);
+        f.r->setTime(0.7);
+        const eng::Image fresh = render(f);
+        CHECK(f.r->frameStats().sceneRebuilds == 0);
+        CHECK(maxChannelDiff(rebuilt, fresh) <= 1);
+        done(f);
+    }
+}
+
+TEST_CASE("a rebuild keeps the active set, the layers, the lights and their enabled flags") {
+    Fixture f = open(sample("CesiumMan"));
+    Restore restore{*f.r};
+    addLights(f);
+    REQUIRE(f.r->setLightEnabled(f.scene, 1, false));
+    REQUIRE(f.r->setActiveAnimations(f.scene, {}).has_value());
+    (void)render(f);
+    const eng::Image restPose = render(f);
+    restore.set("r.Deform.ForceCpu", "1");
+    const eng::Image restCpu = render(f);
+    CHECK(f.r->frameStats().sceneRebuilds == 1);
+    CHECK(f.r->activeAnimations(f.scene).empty());
+    // The rest pose, GPU vs CPU skinning (F4: mean FLIP 0.0); the default animation's pose differs widely.
+    const size_t restAny = countDiff(restPose, restCpu, 1), restFar = countDiff(restPose, restCpu, 8);
+    CAPTURE(restAny);
+    CHECK(restFar <= 16);
+    const std::vector<eng::LightInfo> lights = f.r->lights(f.scene);
+    REQUIRE(lights.size() == 3);
+    CHECK(lights[0].enabled);
+    CHECK_FALSE(lights[1].enabled);
+    CHECK(lights[2].enabled);
+    CHECK(lights[1].name == "spot");
+    CHECK_FALSE(lights[1].fromAsset);
+    // Layers survive a rebuild too.
+    eng::AnimationLayer layer;
+    layer.animation = 0;
+    layer.time = 0.5;
+    layer.weight = 0.75f;
+    REQUIRE(f.r->setAnimationLayers(f.scene, std::vector<eng::AnimationLayer>{layer}).has_value());
+    const eng::Image layered = render(f);
+    REQUIRE(f.r->settings().set("r.Deform.ForceCpu", "0", eng::CVarSource::Console));
+    const eng::Image layeredGpu = render(f);
+    CHECK(f.r->frameStats().sceneRebuilds == 1);
+    const std::vector<eng::AnimationLayer> after = f.r->animationLayers(f.scene);
+    REQUIRE(after.size() == 1);
+    CHECK(after[0].time == 0.5);
+    CHECK(after[0].weight == 0.75f);
+    const size_t layeredAny = countDiff(layered, layeredGpu, 1), layeredFar = countDiff(layered, layeredGpu, 8);
+    const size_t moved = countDiff(layered, restPose, 8);
+    CAPTURE(layeredAny);
+    CAPTURE(moved);
+    CHECK(layeredFar <= 16);
+    CHECK(moved > 500); // the layer moved the model
+    done(f);
+}
+
+TEST_CASE("capabilityTable: a glTF scene's rows, a built-in scene's device table; per-frame cvars show at once") {
+    Fixture f = open(sample("CesiumMan"));
+    Restore restore{*f.r};
+    (void)render(f);
+    const std::vector<eng::FeatureStatus> rows = f.r->capabilityTable(f.scene);
+    REQUIRE(rows.size() >= 26);
+    const eng::SceneInfo info = f.r->sceneInfo(f.scene);
+    std::vector<std::string> used;
+    for (const eng::FeatureStatus& r : rows) {
+        CAPTURE(r.feature);
+        if (r.state != eng::FeatureState::On) {
+            CHECK_FALSE(r.detail.empty());
+        }
+        if (r.used) {
+            used.push_back(r.feature);
+        }
+    }
+    std::vector<std::string> features;
+    for (const eng::FeatureStatus& r : info.features) {
+        CHECK(r.used);
+        features.push_back(r.feature);
+    }
+    CHECK(features == used);
+    CHECK(feature(rows, "skinning")->used);
+    CHECK_FALSE(feature(rows, "morph targets")->used);       // CesiumMan has no morph targets
+    CHECK_FALSE(feature(rows, "KHR_lights_punctual")->used); // nor lights
+    CHECK(feature(rows, "core PBR")->used);
+    // A per-frame cvar: the rows resolve on demand (no rebuild needed).
+    CHECK(feature(rows, "shadows: directional CSM")->state == eng::FeatureState::On);
+    restore.set("r.Shadow.Enable", "0");
+    const std::vector<eng::FeatureStatus> after = f.r->capabilityTable(f.scene);
+    const eng::FeatureStatus* off = feature(after, "shadows: directional CSM");
+    REQUIRE(off != nullptr);
+    CHECK(off->state == eng::FeatureState::Off);
+    CHECK(off->detail == "r.Shadow.Enable = 0");
+    CHECK(off->cvar == "r.Shadow.Enable");
+    // A built-in scene: the device x settings table, every row unused.
+    auto b = f.r->loadAsset("builtin:pbr-spheres");
+    REQUIRE(b.has_value());
+    auto bs = f.r->instantiate(*b);
+    REQUIRE(bs.has_value());
+    const std::vector<eng::FeatureStatus> device = f.r->capabilityTable(*bs);
+    CHECK(device.size() == 26);
+    for (const eng::FeatureStatus& r : device) {
+        CAPTURE(r.feature);
+        CHECK_FALSE(r.used);
+    }
+    CHECK(f.r->sceneInfo(*bs).features.empty());
+    CHECK(f.r->capabilityTable(eng::SceneHandle{9999}).size() == 26); // unknown scene: the device table too
+    done(f);
+}
+
+} // TEST_SUITE

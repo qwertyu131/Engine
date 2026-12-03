@@ -41,6 +41,7 @@ struct BindingLimits {
     uint32_t texture = 0;
     uint32_t sampler = 0;
     uint32_t storage = 0;
+    friend bool operator==(const BindingLimits&, const BindingLimits&) = default;
 };
 
 struct DeviceCaps {
@@ -81,6 +82,8 @@ struct DeviceCaps {
     bool rayTracing = false;       // ray tracing pipeline or ray query
     bool bindless = false;         // descriptor indexing (runtime arrays, non-uniform indexing, partially bound)
     bool timestampQueries = false; // GPU timestamps on the graphics queue
+
+    friend bool operator==(const DeviceCaps&, const DeviceCaps&) = default; // plan F5 Task 3 (capsFromJson round trip)
 };
 
 // Value of one field for forEachCapsField: bool, number, string or a format entry.
@@ -97,5 +100,10 @@ std::string toString(const FormatCaps& f);
 // JSON object of every field (dotted names become nested objects, a FormatCaps an object of bools), plus
 // "note" when not empty. Two-space indented, trailing newline.
 std::string capsToJson(const DeviceCaps& caps, std::string_view note);
+
+// Plan F5 Task 3: the inverse of capsToJson (docs/caps/*.json, `headless --dump-caps`): every field present with its
+// type ("note" ignored, formatSupport in file order). Error{2, "caps JSON: <reason>"} for malformed or truncated JSON,
+// a missing or wrongly typed field, a number out of range, or an unknown backend / format name.
+Result<DeviceCaps> capsFromJson(std::string_view json);
 
 } // namespace eng::rhi

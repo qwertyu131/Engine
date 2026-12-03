@@ -26,6 +26,9 @@ add_library(engine_renderer STATIC
     Deform.cpp
     CpuDeform.h
     CpuDeform.cpp
+    Capabilities.h
+    Capabilities.cpp
+    CapabilityTable.cpp
     builtin/Scenes.h
     builtin/Scenes.cpp
     builtin/SceneUtil.h
@@ -39,7 +42,7 @@ target_compile_features(engine_renderer PUBLIC cxx_std_23)
 target_include_directories(engine_renderer PUBLIC "${PROJECT_SOURCE_DIR}/engine")
 # golden_core: PNG loading of builtin:textured-cube's atlas (as in F2).
 target_link_libraries(engine_renderer PUBLIC engine::engine engine::settings engine::asset engine::scene engine::rhi
-    PRIVATE golden_core eng_stb)
+    PRIVATE golden_core eng_stb nlohmann_json::nlohmann_json) # nlohmann: asset/Extensions.h (CapabilityTable.cpp)
 
 # engine_facade: the public library facade (spec K-D): include/engine/*.h, implemented in Renderer.cpp. Hosts link only
 # this target; every engine library is a PRIVATE (link-only) dependency, so a host's include path is include/ (plus

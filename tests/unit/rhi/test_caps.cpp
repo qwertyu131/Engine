@@ -32,7 +32,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <string>
 #include <vector>
@@ -160,6 +162,71 @@ TEST_CASE("capsToJson: nested objects, typed values, note") {
     CHECK_FALSE(nlohmann::json::parse(capsToJson(caps, "")).contains("note"));
     CHECK(toString(rgba) == "sample filter render blend");
     CHECK(toString(FormatCaps{}) == "-");
+}
+
+// Plan F5 Task 3: capsFromJson is the inverse of capsToJson; the resolver tests read docs/caps/*.json with it.
+TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed JSON is Error{2}") {
+    const std::filesystem::path dir = std::filesystem::path(std::u8string(
+        reinterpret_cast<const char8_t*>(ENG_TEST_CAPS_DIR)));
+    int files = 0;
+    for (const char* name : {"d3d11-fl10_0-hw.json", "d3d11-fl10_0-warp.json", "d3d11-fl11_1-hw.json", "vulkan-hw.json"}) {
+        CAPTURE(name);
+        std::ifstream in(dir / name, std::ios::binary);
+        REQUIRE(in.good());
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        auto c = capsFromJson(text);
+        REQUIRE_MESSAGE(c.has_value(), (c ? std::string() : c.error().message));
+        CHECK(c->formatSupport.size() == allFormats().size());
+        CHECK(c->adapterName.empty() == false);
+        auto again = capsFromJson(capsToJson(*c, "round trip"));
+        REQUIRE_MESSAGE(again.has_value(), (again ? std::string() : again.error().message));
+        CHECK(*again == *c);
+        // The file itself is capsToJson output (+ note): re-serialising gives the same fields.
+        CHECK(nlohmann::json::parse(capsToJson(*c, "")) ==
+              [&] { auto j = nlohmann::json::parse(text); j.erase("note"); return j; }());
+        ++files;
+    }
+    CHECK(files == 4);
+    DeviceCaps t1;
+    t1.backend = Backend::D3D11;
+    t1.tier = 1;
+    t1.apiVersion = "11_1";
+    t1.adapterName = "Gerät ç";
+    t1.formatSupport = {{Format::RGBA8_UNORM, FormatCaps{true, true, true, true, false, true}}};
+    t1.maxBindingsPerStage = {14, 128, 16, 8};
+    t1.bc = t1.bc6h7 = true;
+    t1.msaaSampleCounts = 13;
+    auto rt = capsFromJson(capsToJson(t1, ""));
+    REQUIRE(rt.has_value());
+    CHECK(*rt == t1);
+    // Malformed / truncated / wrong types: Error{2}, never an exception.
+    const std::string good = capsToJson(t1, "");
+    nlohmann::json wrongTier = nlohmann::json::parse(good);
+    wrongTier["tier"] = "one";
+    nlohmann::json wrongBackend = nlohmann::json::parse(good);
+    wrongBackend["backend"] = "metal";
+    nlohmann::json missing = nlohmann::json::parse(good);
+    missing.erase("bc");
+    nlohmann::json badFormat = nlohmann::json::parse(good);
+    badFormat["formatSupport"]["NO_SUCH_FORMAT"] = badFormat["formatSupport"]["RGBA8_UNORM"];
+    nlohmann::json negative = nlohmann::json::parse(good);
+    negative["maxTexture2D"] = -1;
+    nlohmann::json huge = nlohmann::json::parse(good);
+    huge["maxCubeSize"] = 1ll << 40;
+    nlohmann::json formatNotObject = nlohmann::json::parse(good);
+    formatNotObject["formatSupport"]["RGBA8_UNORM"] = true;
+    nlohmann::json flagNotBool = nlohmann::json::parse(good);
+    flagNotBool["formatSupport"]["RGBA8_UNORM"]["sample"] = 1;
+    const std::vector<std::string> bad = {
+        "", "{", good.substr(0, good.size() / 2), "[]", "null", "42", wrongTier.dump(), wrongBackend.dump(),
+        missing.dump(), badFormat.dump(), negative.dump(), huge.dump(), formatNotObject.dump(), flagNotBool.dump()};
+    for (const std::string& b : bad) {
+        CAPTURE(b.substr(0, 80));
+        auto r = capsFromJson(b);
+        REQUIRE_FALSE(r.has_value());
+        CHECK(r.error().exitCode == 2);
+        CHECK(r.error().message.rfind("caps JSON: ", 0) == 0);
+    }
 }
 
 #if defined(ENG_RHI_HAS_VULKAN)

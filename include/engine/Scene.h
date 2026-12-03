@@ -55,16 +55,21 @@ struct AnimationInfo {
     uint32_t ignoredChannels = 0;
 };
 
-// How a renderer feature runs for a scene (plan F4 Task 4; the spec 6 resolver of F5 absorbs it): On, Fallback (a
-// documented substitute, spec 6.2) or Off; `detail` names the method or the reason. Logged at instantiate.
+// How a renderer feature runs (plan F4 Task 4; plan F5 Task 3: the spec 6 capability resolver,
+// engine/renderer/CapabilityTable.cpp): On, Fallback (a documented substitute, spec 6.2) or Off; `detail` names the
+// method or the reason (never empty for Fallback / Off). Logged at instantiate and after a pipeline rebuild.
 enum class FeatureState : uint8_t { On, Fallback, Off };
 struct FeatureStatus {
-    // "skinning", "morph targets" (F4 Task 4); "KHR_animation_pointer" (F4 Task 5: On, detail "node, material, light,
-    // camera properties" as used) and "KHR_animation_pointer: <extension>" (Off, "renders from F6") per extension a
-    // recognised pointer needs (KHR_texture_transform, KHR_materials_*, KHR_node_visibility)
+    // Resolver rows (spec 6.2, CapabilityTable.cpp order), e.g. "core PBR", "skinning", "morph targets" (F4 Task 4),
+    // "KHR_animation_pointer" (F4 Task 5: On, detail "node, material, light, camera properties" as used),
+    // "KHR_animation_pointer: <extension>" (Off, "renders from F6") per extension a recognised pointer needs,
+    // "KHR_lights_punctual", "shadows: directional CSM", "KHR_texture_basisu", "TAA", and one Off row per used
+    // extension that renders from a later phase (feature = the extension name, detail "renders from F<n>").
     std::string feature;
     FeatureState state = FeatureState::On;
     std::string detail;  // e.g. "storage buffer", "uniform array (<= 64 joints)", "CPU skinning: ..."
+    std::string cvar;    // plan F5: the cvar that switches it ("" = none)
+    bool used = true;    // plan F5: false = the asset does not use it (Renderer::capabilityTable device rows)
 };
 
 // Plan F4 Task 7: a node of a glTF asset (glTF node order), for picking animation-layer masks and attachment points.
@@ -94,6 +99,11 @@ struct FrameStats {
     // dynamic buffer writes (updateBuffer). 0 when the frame re-posed nothing (a static or built-in scene, or no
     // change since the last pose).
     double animationCpuMs = 0.0;
+    // Plan F5 Task 3: pbr + shadow pipelines the active glTF scene holds after the frame (0 for a built-in scene); its
+    // cache is keyed by draw state, so settings churn keeps it bounded (a pipeline rebuild starts a new cache).
+    uint32_t pipelineCount = 0;
+    // Plan F5 Task 3: glTF scenes rebuilt at the start of this frame (RequiresPipelineRebuild cvar changes).
+    uint32_t sceneRebuilds = 0;
 };
 
 struct SceneInfo {
@@ -101,7 +111,10 @@ struct SceneInfo {
     bool extentsValid = false; // false: nothing with bounds (empty scene)
     std::array<float, 3> extentMin{0, 0, 0};
     std::array<float, 3> extentMax{0, 0, 0};
-    std::vector<FeatureStatus> features; // plan F4 Task 4: the features the scene uses (none for a static scene)
+    // Plan F4 Task 4 / F5 Task 3: the resolver rows the scene uses (FeatureStatus::used), resolved with the current
+    // cvars; the F4 rows keep their names and detail strings. F5: also core PBR, IBL and the render features every
+    // glTF scene goes through (a static scene is no longer empty).
+    std::vector<FeatureStatus> features;
 };
 
 } // namespace eng

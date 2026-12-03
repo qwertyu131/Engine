@@ -1,6 +1,7 @@
 // eng::Renderer facade (plan F3 Task 4, spec K-D). See include/engine/Renderer.h and docs/facade-changelog.md.
 #include <engine/Renderer.h>
 
+#include "Capabilities.h"
 #include "Lights.h"
 #include "Passes.h"
 #include "RenderSettings.h"
@@ -141,6 +142,7 @@ struct Renderer::Impl {
         AssetInfo info;
         std::unique_ptr<asset::ModelData> model; // null for a built-in scene
         std::string builtin;
+        renderer::AssetUsage usage; // plan F5 Task 3: the capability resolver's asset use (glTF assets)
     };
     struct SceneEntry {
         uint32_t asset = 0;
@@ -149,6 +151,7 @@ struct Renderer::Impl {
         std::unique_ptr<renderer::ModelRenderer> model;
         std::unique_ptr<scenes::Scene> builtin;
         std::vector<AnimationLayer> layers; // plan F4 Task 7: setAnimationLayers (as given)
+        bool dirty = false; // plan F5 Task 3: a RequiresPipelineRebuild cvar changed; rebuilt at the next renderFrame
     };
     std::map<uint32_t, Asset> assets;
     std::map<uint32_t, SceneEntry> scenes;
@@ -156,6 +159,7 @@ struct Renderer::Impl {
     Camera camera;
     double time = 0.0; // setTime (plan F4 Task 3)
     FrameStats stats;  // plan F4 Task 7: the last renderFrame
+    uint64_t cvarListener = 0; // plan F5 Task 3: marks the glTF scenes dirty on a RequiresPipelineRebuild change
 
     bool windowed() const { return desc.window.handle != nullptr; }
 
@@ -171,6 +175,9 @@ struct Renderer::Impl {
     }
 
     ~Impl() {
+        if (cvarListener) {
+            CVarRegistry::get().removeListener(cvarListener);
+        }
         if (dev) {
             (void)dev->submitAndWait();
         }
@@ -241,8 +248,75 @@ struct Renderer::Impl {
         }
     }
 
+    // Plan F5 Task 3: the resolver rows of a scene (the device table for a built-in / unknown one), resolved now.
+    std::vector<FeatureStatus> resolve(uint32_t sceneId) const {
+        auto it = scenes.find(sceneId);
+        if (it == scenes.end() || !it->second.model) {
+            return renderer::resolveCapabilities(renderer::ResolveInput{dev->caps()});
+        }
+        const std::vector<renderer::DeformPlan> plans = it->second.model->deformPlans();
+        return renderer::resolveCapabilities(
+            renderer::ResolveInput{dev->caps(), &assets.at(it->second.asset).usage, plans});
+    }
+
+    // "feature <id>: <STATE> (<detail>)" for the rows the scene uses (plan F4 Task 4 log lines).
+    std::vector<std::string> featureLines(uint32_t sceneId) const {
+        std::vector<std::string> lines;
+        for (const FeatureStatus& f : resolve(sceneId)) {
+            if (f.used) {
+                lines.push_back(std::format("feature {}: {} ({})", f.feature, renderer::featureStateName(f.state), f.detail));
+            }
+        }
+        return lines;
+    }
+
+    // Plan F5 Task 3: every dirty glTF scene gets a new ModelRenderer from its asset (after the GPU is idle: the old one's
+    // GPU objects are released as destroyScene does). The scene keeps its instance, active set, layers, lights and
+    // environment; on failure the old one stays and the error is returned. Returns the number of rebuilt scenes.
+    Result<uint32_t> rebuildDirty() {
+        bool any = false;
+        for (const auto& [id, s] : scenes) {
+            any = any || (s.dirty && s.model);
+        }
+        if (!any) {
+            return 0u;
+        }
+        if (auto r = dev->submitAndWait(); !r) {
+            return std::unexpected(r.error());
+        }
+        uint32_t rebuilt = 0;
+        for (auto& [id, s] : scenes) {
+            if (!s.dirty || !s.model) {
+                continue;
+            }
+            s.dirty = false;
+            const Asset& a = assets.at(s.asset);
+            std::vector<asset::Diagnostic> diags;
+            auto mr = renderer::ModelRenderer::create(*dev, desc.shaderDir, s.format, *a.model, *s.instance,
+                                                      s.model->environment(), diags);
+            for (const asset::Diagnostic& d : diags) {
+                if (d.level == asset::Diagnostic::Warning) {
+                    ENG_LOG_WARN("{}: {}", a.info.source, d.message);
+                }
+            }
+            if (!mr) {
+                return std::unexpected(mr.error());
+            }
+            (*mr)->adoptState(*s.model);
+            if (auto r = (*mr)->resize(width, height); !r) {
+                return std::unexpected(r.error());
+            }
+            s.model = std::move(*mr);
+            ++rebuilt;
+            ENG_LOG_INFO("{}: pipeline rebuild (RequiresPipelineRebuild cvar changed)", a.info.source);
+            for (const std::string& line : featureLines(id)) {
+                ENG_LOG_INFO("{}: {}", a.info.source, line);
+            }
+        }
+        return rebuilt;
+    }
+
     Result<void> recordScene(ICommandList& cmd, TextureHandle color, Format f) {
-        stats = {};
         auto it = scenes.find(active);
         if (it == scenes.end()) {
             // No scene: the background colour only.
@@ -299,7 +373,9 @@ struct Renderer::Impl {
         fp.zfar = camera.zfar > 0.0f ? camera.zfar : camera.znear * 10000.0f;
         fp.lighting = renderer::effectiveLighting();
         clearValue(f, fp.clear);
-        return s.model->record(cmd, color, fp);
+        Result<void> r = s.model->record(cmd, color, fp);
+        stats.pipelineCount = s.model->pipelineCount(); // plan F5 Task 3
+        return r;
     }
 };
 
@@ -366,6 +442,18 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
             }
         }
     }
+    // Plan F5 Task 3: a RequiresPipelineRebuild cvar (r.Deform.ForceCpu, r.Skin.T0MaxJoints, r.Morph.T0MaxTargets)
+    // marks every glTF scene for a rebuild at the next renderFrame (the listener is removed in ~Impl).
+    {
+        Impl* p = impl.get();
+        impl->cvarListener = CVarRegistry::get().onChanged([p](const CVar& c) {
+            if (hasFlag(c.flags(), CVarFlags::RequiresPipelineRebuild)) {
+                for (auto& [id, s] : p->scenes) {
+                    s.dirty = s.dirty || s.model != nullptr;
+                }
+            }
+        });
+    }
     CVarRegistry::get().markStarted();
     return std::unique_ptr<Renderer>(new Renderer(std::move(impl)));
 }
@@ -418,6 +506,7 @@ Result<AssetHandle> Renderer::loadAsset(const std::filesystem::path& path) {
             a.info.extensions.push_back(std::move(st));
         }
         a.model = std::make_unique<asset::ModelData>(std::move(*model));
+        a.usage = renderer::assetUsage(*a.model); // plan F5 Task 3: once per asset
     }
     const uint32_t id = m.nextAsset++;
     m.assets[id] = std::move(a);
@@ -474,6 +563,11 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
     const uint32_t id = m.nextScene++;
     m.scenes[id] = std::move(s);
     m.active = id;
+    if (m.scenes[id].model) { // plan F4 Task 4 / F5 Task 3: the rows the scene uses, logged as info lines
+        for (const std::string& line : m.featureLines(id)) {
+            a.info.messages.push_back("[info] " + line);
+        }
+    }
     return SceneHandle{id};
 }
 
@@ -719,6 +813,10 @@ FrameStats Renderer::frameStats() const {
     return impl_->stats;
 }
 
+std::vector<FeatureStatus> Renderer::capabilityTable(SceneHandle handle) const {
+    return impl_->resolve(handle.id);
+}
+
 Result<Mat4> Renderer::nodeWorldMatrix(SceneHandle handle, uint32_t node) const {
     auto it = impl_->scenes.find(handle.id);
     if (it == impl_->scenes.end() || !it->second.model || !it->second.instance) {
@@ -737,6 +835,13 @@ Result<void> Renderer::renderFrame() {
     if (m.finished) {
         return std::unexpected(Error{2, "renderFrame after finish()"});
     }
+    m.stats = {};
+    // Plan F5 Task 3: scenes marked by a RequiresPipelineRebuild cvar are rebuilt before the frame.
+    auto rebuilt = m.rebuildDirty();
+    if (!rebuilt) {
+        return std::unexpected(rebuilt.error());
+    }
+    m.stats.sceneRebuilds = *rebuilt;
     Format f = m.windowed() ? m.swapchainFormat : Format::RGBA8_UNORM;
     if (auto it = m.scenes.find(m.active); it != m.scenes.end()) {
         f = it->second.format;
@@ -904,8 +1009,10 @@ SceneInfo Renderer::sceneInfo(SceneHandle handle) const {
     info.extentsValid = s.extentsValid;
     info.extentMin = s.extentMin;
     info.extentMax = s.extentMax;
-    for (const renderer::ModelRenderer::Feature& f : it->second.model->features()) { // plan F4 Task 4
-        info.features.push_back({f.feature, static_cast<FeatureState>(f.state), f.detail});
+    for (FeatureStatus& f : impl_->resolve(handle.id)) { // plan F4 Task 4 / F5 Task 3: the rows the scene uses
+        if (f.used) {
+            info.features.push_back(std::move(f));
+        }
     }
     return info;
 }

@@ -108,15 +108,16 @@ public:
     // CPU milliseconds of the last update() (pose, deformation, bounds, updateBuffer); 0 when it re-posed nothing.
     double lastUpdateMs() const { return lastUpdateMs_; }
 
-    // Plan F4 Task 4: how skinning and morph targets run for this scene (empty entries are not listed), fixed at
-    // creation (r.Skin.T0MaxJoints, r.Morph.T0MaxTargets, r.Deform.ForceCpu are read then). state: 0 On, 1 Fallback,
-    // 2 Off (eng::FeatureState).
-    struct Feature {
-        std::string feature;
-        uint8_t state = 0;
-        std::string detail;
-    };
-    const std::vector<Feature>& features() const { return features_; }
+    // Plan F4 Task 4 / F5 Task 3: the deformation plan of every skinned / morphed draw (draw, then primitive order),
+    // fixed at creation (r.Skin.T0MaxJoints, r.Morph.T0MaxTargets, r.Deform.ForceCpu are read then; a change of one
+    // rebuilds the ModelRenderer, Renderer.cpp). The capability resolver (Capabilities.h) turns them into the
+    // "skinning" / "morph targets" rows.
+    std::vector<DeformPlan> deformPlans() const;
+    // Plan F5 Task 3: the pipeline rebuild keeps the scene's state: the active set, the layers and the lights (asset
+    // and added, with their enabled flags) of `old`; the next update() re-poses.
+    void adoptState(const ModelRenderer& old);
+    // pbr + shadow pipelines created so far (FrameStats::pipelineCount).
+    uint32_t pipelineCount() const { return static_cast<uint32_t>(pipelines_.size() + shadowPipelines_.size()); }
     // Every animation channel's target (scene::channelTargets), resolved once at creation.
     const scene::ChannelTargets& channelTargets() const { return targets_; }
 
@@ -144,9 +145,9 @@ private:
     std::vector<float> jointData(uint32_t draw) const;
     std::vector<float> weightData(uint32_t draw, const GpuPrimitive& g) const;
     MaterialCB materialData(int material) const; // GpuModel constants + the pose's factors (plan F4 Task 5)
-    void reportPointers(std::vector<asset::Diagnostic>& diags); // KHR_animation_pointer warnings / info + features_
+    void reportPointers(std::vector<asset::Diagnostic>& diags); // KHR_animation_pointer warnings / info
     void refreshBounds(); // drawSpheres_ / sceneBounds_ from the current draw worlds and animated bounds
-    void planDeformation(std::vector<asset::Diagnostic>& diags); // deform plans of every draw + features_
+    void planDeformation(); // deform plans of every draw
     Result<void> writeCpuVertices(uint32_t draw, uint32_t primitive, bool create); // CpuDeform.h
     Result<const Permutation*> permutation(bool skin, bool morph);
     Result<const Pipeline*> pipeline(const DrawItem& item);
@@ -195,7 +196,6 @@ private:
         bool animatedBounds = false; // skinned / morphed: `bounds` give the current box (Deform.h)
         PrimitiveBounds bounds;
     };
-    std::vector<Feature> features_;
     bool forceCpu_ = false;
     std::vector<uint32_t> active_;     // played animations
     std::vector<scene::ResolvedLayer> layers_; // plan F4 Task 7: non-empty = layered mode

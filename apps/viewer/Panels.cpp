@@ -160,11 +160,14 @@ void assetPanel(const Renderer& renderer, AssetHandle asset, SceneHandle scene, 
     if (!info->builtin) {
         const SceneInfo si = renderer.sceneInfo(scene);
         ImGui::Text("scenes %u (default %d), draws %u", info->sceneCount, info->defaultScene, si.drawCount);
-        // Plan F4 Task 7: SceneInfo::features (state + detail).
+        // Plan F4 Task 7: SceneInfo::features (state + detail). Plan F5 Task 3: the resolver lists every row the scene
+        // uses (about 20 for a glTF scene), so they scroll in a fixed-height child; the extension table stays in view.
+        ImGui::BeginChild("features", ImVec2(0.0f, 60.0f), ImGuiChildFlags_Borders);
         for (const FeatureStatus& f : si.features) {
             const char* state = f.state == FeatureState::On ? "ON" : f.state == FeatureState::Fallback ? "FALLBACK" : "OFF";
             ImGui::TextWrapped("%s: %s (%s)", f.feature.c_str(), state, f.detail.c_str());
         }
+        ImGui::EndChild();
     }
     if (info->extensions.empty()) {
         ImGui::TextUnformatted("extensions used: none");

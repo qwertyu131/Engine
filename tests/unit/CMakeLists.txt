@@ -244,12 +244,17 @@ if(TARGET shaders)
     endif()
     target_compile_definitions(rhi_unit_tests PRIVATE ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
         ENG_TEST_RHI_SHADER_DIR="${ENG_RHI_TEST_SHADER_DIR}"
-        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_CAPS_DIR="${PROJECT_SOURCE_DIR}/docs/caps")
     add_dependencies(rhi_unit_tests shaders rhi_test_shaders)
     if(MSVC)
         target_compile_options(rhi_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
     add_test(NAME unit.rhi.shaderlib COMMAND rhi_unit_tests --no-version=true)
+    # Plan F5 Task 3: the backend-independent caps suite on its own (capsFromJson / capsToJson, docs/caps), so
+    # `ctest -R unit.rhi.caps` selects it; unit.rhi.shaderlib runs it too.
+    add_test(NAME unit.rhi.caps COMMAND rhi_unit_tests --no-version=true --test-suite=rhi.caps)
+    set_tests_properties(unit.rhi.caps PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     set(rhi_backends)
     if(ENG_RHI_VULKAN)
         list(APPEND rhi_backends vulkan)
@@ -341,6 +346,34 @@ if(TARGET shaders)
     if(TEST unit.renderer.anim.d3d11-fl10_0)
         set_tests_properties(unit.renderer.anim.d3d11-fl10_0 PROPERTIES PROCESSORS 4) # CPU IBL, see unit.renderer above
     endif()
+
+    # Plan F5 Task 3: the capability resolver without a GPU (caps from docs/caps; engine-internal renderer) and the
+    # settings churn / runtime re-resolve through the facade (vulkan and d3d11: every rebuild at FL10_0 would redo the
+    # CPU IBL). Both are their own processes: they set cvars at Console in the process-wide registry.
+    add_executable(renderer_capability_tests renderer/test_capabilities.cpp)
+    target_link_libraries(renderer_capability_tests PRIVATE engine::facade engine::renderer engine::rhi
+        nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_capability_tests PRIVATE ENG_TEST_CAPS_DIR="${PROJECT_SOURCE_DIR}/docs/caps")
+    add_executable(renderer_settings_tests renderer/test_settings_churn.cpp renderer/FacadeTestUtil.h
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_settings_tests PRIVATE engine::facade nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_settings_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_settings_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_capability_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+        target_compile_options(renderer_settings_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    add_test(NAME unit.renderer.capabilities COMMAND renderer_capability_tests --no-version=true)
+    set_tests_properties(unit.renderer.capabilities PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    foreach(b IN LISTS ENG_BUILT_RHI_BACKENDS)
+        add_test(NAME unit.renderer.settings.${b} COMMAND renderer_settings_tests --backend=${b} --no-version=true)
+        set_tests_properties(unit.renderer.settings.${b} PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
 
     # Reference mode (F3 Task 5): the IBL port (CPU vs GPU, engine/renderer internals) and the reference-mode cvars,
     # plus facade renders of degenerate scenes (Review Focus 5). Links the engine-internal renderer library as well.

@@ -164,3 +164,17 @@ New cvars (registered by `engine/settings`, final names and value sets; level 3 
 `r.Upscaler.Quality` (F9, no group), `r.RHI.PreferredBackend` (string, `RequiresRestart`), `r.Scalability.AutoDetected`
 (0). Flag `RequiresPipelineRebuild` on `r.Deform.ForceCpu`, `r.Skin.T0MaxJoints`, `r.Morph.T0MaxTargets` (Task 3
 acts on it).
+
+## F5 (plan F5 Task 3): capability resolver, runtime re-resolve
+
+| Change | Why |
+|---|---|
+| `Scene.h`: `FeatureStatus::cvar` (the switching cvar, "" = none), `FeatureStatus::used` (false = the asset does not use the row) | spec 6: every resolver row names the cvar that switches it; the device x settings table lists rows no asset uses |
+| `Renderer::capabilityTable(SceneHandle)` | every resolver row of a glTF scene (used and unused), or the device x settings table (every row unused) for a built-in / unknown scene; resolved at the call from the caps, the cvars and the scene's asset use (`engine/renderer/CapabilityTable.cpp`, the executable form of the spec 6.2 table); the viewer's capability table (Task 7) |
+| `SceneInfo::features`: the resolver rows with `used == true` | the F4 rows (`skinning`, `morph targets`, `KHR_animation_pointer`, `KHR_animation_pointer: <extension>`) keep their names and detail strings; a glTF scene now also lists core PBR, IBL, the lights / shadow rows its lights use, the decoders / KTX2 its extensions use, the render features from later phases (Off "from F<n>") and one Off "renders from F<n>" row per used later-phase extension (a static scene is no longer empty). Resolved at the call: a per-frame cvar (`r.Shadow.Enable`) shows at once |
+| `FrameStats::pipelineCount`, `FrameStats::sceneRebuilds` | pbr + shadow pipelines the active glTF scene holds, and the scenes rebuilt at the start of the frame (Review Focus 3: a bounded pipeline cache under settings churn) |
+| Runtime re-resolve (`Renderer.h` `capabilityTable` documentation) | a cvar flagged `RequiresPipelineRebuild` (`r.Deform.ForceCpu`, `r.Skin.T0MaxJoints`, `r.Morph.T0MaxTargets`) rebuilds every glTF scene's GPU model at the next `renderFrame` (after the GPU is idle); the active animations, layers, lights (asset and added, enabled flags) and environment are kept. F4 read these cvars only at `instantiate` |
+
+`AssetInfo::messages` gets one `[info] feature <id>: ON|FALLBACK|OFF (<detail>)` line per used row at `instantiate`
+(F4: only the deformation / pointer rows); a rebuild logs its rows instead of appending to `messages`. `headless`
+prints `SceneInfo::features` as before (more lines now).

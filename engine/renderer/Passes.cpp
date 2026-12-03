@@ -112,7 +112,7 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     gpu_ = std::move(*gpu);
     // Plan F4 Task 4: the deformation path of every draw (T0 uniform / vertex-attribute limits, the CPU fallback beyond
     // them, r.Deform.ForceCpu) and the scene's skinning / morph feature status.
-    planDeformation(diags);
+    planDeformation();
     // Plan F4 Task 5: every channel's target, resolved once (the per-frame pose reuses it: no pointer parsing per
     // frame); then the KHR_animation_pointer report (warnings for the ones nothing animates, Off features).
     targets_ = scene::channelTargets(model_);
@@ -416,23 +416,8 @@ void ModelRenderer::reportPointers(std::vector<asset::Diagnostic>& diags) {
             }
         }
     }
-    std::vector<Feature> added;
-    if (!kinds.empty()) {
-        std::string detail;
-        for (const std::string& k : kinds) {
-            detail += (detail.empty() ? "" : ", ") + k;
-        }
-        added.push_back({"KHR_animation_pointer", 0, detail + " properties"});
-    }
-    for (const std::string& e : offExtensions) {
-        added.push_back({"KHR_animation_pointer: " + e, 2, "renders from F6"});
-    }
-    for (const Feature& f : added) {
-        diags.push_back({asset::Diagnostic::Info,
-                         std::format("feature {}: {} ({})", f.feature,
-                                     f.state == 0 ? "ON" : f.state == 1 ? "FALLBACK" : "OFF", f.detail)});
-        features_.push_back(f);
-    }
+    // Plan F5 Task 3: the "KHR_animation_pointer" / "KHR_animation_pointer: <extension>" rows come from the capability
+    // resolver (Capabilities.h, AssetUsage::pointerKinds / pointerOffExtensions).
 }
 
 Result<void> ModelRenderer::makeDrawResources() {
@@ -577,14 +562,12 @@ Result<void> ModelRenderer::makeDrawResources() {
     return {};
 }
 
-void ModelRenderer::planDeformation(std::vector<asset::Diagnostic>& diags) {
+void ModelRenderer::planDeformation() {
     const RenderCVars& rc = renderCVars();
     forceCpu_ = rc.deformForceCpu->getBool();
     const int tier = tier_ == "T0" ? 0 : tier_ == "T1" ? 1 : 2;
     const auto maxJoints = static_cast<uint32_t>(std::max(0, rc.skinT0MaxJoints->getInt()));
     const auto maxTargets = static_cast<uint32_t>(std::max(0, rc.morphT0MaxTargets->getInt()));
-    bool anySkin = false, anyMorph = false;
-    std::string skinCpu, morphCpu;
     for (uint32_t d = 0; d < scene_.draws.size(); ++d) {
         const scene::DrawNode& dn = scene_.draws[d];
         const asset::Node& node = model_.nodes[dn.node];
@@ -605,39 +588,36 @@ void ModelRenderer::planDeformation(std::vector<asset::Diagnostic>& diags) {
                 res.plan.morph = morph ? DeformPath::Cpu : DeformPath::Gpu;
                 res.plan.reason = "r.Deform.ForceCpu";
             }
+            res.plan.skinned = skinned;
+            res.plan.morphed = morph;
+            res.plan.mesh = dn.mesh;
+            res.plan.primitive = p;
+            res.plan.skinIndex = skinned ? node.skin : -1;
+            res.plan.joints = joints;
+            res.plan.targets = static_cast<uint32_t>(ap.targets.size());
             res.animatedBounds = skinned || morph;
             if (res.animatedBounds) {
                 res.bounds = makePrimitiveBounds(ap, skinned);
             }
-            anySkin = anySkin || skinned;
-            anyMorph = anyMorph || morph;
-            const std::string where = std::format("mesh {} primitive {}", dn.mesh, p);
-            if (skinned && res.plan.skin == DeformPath::Cpu && skinCpu.empty()) {
-                skinCpu = std::format("{} (skin {}, {} joints): {}", where, node.skin, joints, res.plan.reason);
-            }
-            if (morph && res.plan.morph == DeformPath::Cpu && morphCpu.empty()) {
-                morphCpu = std::format("{} ({} targets): {}", where, ap.targets.size(), res.plan.reason);
-            }
         }
     }
-    features_.clear();
-    if (anySkin) {
-        features_.push_back(!skinCpu.empty() ? Feature{"skinning", 1, "CPU skinning: " + skinCpu}
-                            : tier == 0      ? Feature{"skinning", 1, std::format("uniform array (<= {} joints)", maxJoints)}
-                                             : Feature{"skinning", 0, "storage buffer"});
+}
+
+std::vector<DeformPlan> ModelRenderer::deformPlans() const {
+    std::vector<DeformPlan> out;
+    for (const auto& [key, res] : drawRes_) { // (draw, primitive) order, as F4's feature report
+        if (res.plan.skinned || res.plan.morphed) {
+            out.push_back(res.plan);
+        }
     }
-    if (anyMorph) {
-        features_.push_back(!morphCpu.empty() ? Feature{"morph targets", 1, "CPU morph: " + morphCpu}
-                            : tier == 0
-                                ? Feature{"morph targets", 1,
-                                          std::format("vertex attributes (<= {} position-only targets)", maxTargets)}
-                                : Feature{"morph targets", 0, "storage buffer"});
-    }
-    for (const Feature& f : features_) {
-        diags.push_back({asset::Diagnostic::Info, std::format("feature {}: {} ({})", f.feature,
-                                                              f.state == 0 ? "ON" : f.state == 1 ? "FALLBACK" : "OFF",
-                                                              f.detail)});
-    }
+    return out;
+}
+
+void ModelRenderer::adoptState(const ModelRenderer& old) {
+    active_ = old.active_;
+    layers_ = old.layers_;
+    lights_ = old.lights_;
+    poseDirty_ = true;
 }
 
 Result<void> ModelRenderer::writeCpuVertices(uint32_t d, uint32_t p, bool create) {

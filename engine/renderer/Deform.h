@@ -31,6 +31,12 @@ const char* toString(DeformPath p); // "gpu" | "t0-uniform" | "t0-vertex-attrib"
 struct DeformPlan {
     DeformPath skin = DeformPath::Gpu, morph = DeformPath::Gpu;
     std::string reason; // why a path is Cpu (empty otherwise)
+    // Plan F5 Task 3: where the plan applies, for the resolver's F4 detail strings ("mesh <m> primitive <p> (skin <s>,
+    // <n> joints): <reason>", "mesh <m> primitive <p> (<n> targets): <reason>"). Set by the caller (Passes.cpp).
+    bool skinned = false, morphed = false;
+    uint32_t mesh = 0, primitive = 0;
+    int skinIndex = -1;
+    uint32_t joints = 0, targets = 0;
 };
 
 // skinJointCount = the joint count of the node's skin (0: no skin, or the primitive has no JOINTS_0 / WEIGHTS_0).

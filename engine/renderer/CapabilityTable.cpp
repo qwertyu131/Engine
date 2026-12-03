@@ -1,0 +1,401 @@
+// Capability table (plan F5 Task 3): the executable form of the spec 6.2 table (one row per kRows entry, its id first on
+// the line). See Capabilities.h for the evaluation order.
+#include "Capabilities.h"
+
+#include "Lights.h"
+#include "RenderSettings.h"
+#include "TextureUpload.h"
+#include "asset/Extensions.h"
+
+#include <algorithm>
+#include <format>
+
+namespace eng::renderer {
+
+namespace {
+
+using S = FeatureState;
+
+// What the tier entry needs from the device; without it the row takes its `missing` entry.
+enum class CapsReq : uint8_t {
+    None,
+    VertexStorageBuffers, // skin joints / morph deltas in vertex-stage storage buffers (T1 / T2 path)
+    DepthD32,             // the D32_FLOAT shadow atlas
+};
+
+// Which asset use makes the row `used` (a null usage: the device table, never used).
+enum class Use : uint8_t {
+    Always,       // every glTF scene goes through it
+    AlphaModes,   // a MASK or BLEND material
+    SkinPlans,    // a skinned primitive in the scene (ResolveInput::deformPlans)
+    MorphPlans,   // a morphed primitive in the scene
+    PointerKinds, // a KHR_animation_pointer channel the renderer animates
+    AnyLight,     // a KHR_lights_punctual light of any type
+    Directional,
+    Spot,
+    Point,
+    Extension, // CapabilityRow::extension in extensionsUsed
+};
+
+// Computed detail (and, for the shadow / light rows, the reference-mode and r.Shadow.Enable checks).
+enum class Detail : uint8_t {
+    None,
+    Skin,              // F4 texts: "CPU skinning: <where>: <reason>", "uniform array (<= N joints)", "storage buffer"
+    Morph,             // "CPU morph: ...", "vertex attributes (<= N position-only targets)", "storage buffer"
+    Pointer,           // "<kinds> properties"
+    Lights,            // reference mode / r.Lighting.Punctual / r.Lighting.MaxLights, "forward, <= N lights per object"
+    Ibl,               // r.IBL.Environment = builtin: the CPU gradient
+    ShadowDirectional, // "<n> cascades, <res> px tiles, <filter>, <distance> m"
+    ShadowSpot,        // "<res> px tile, <filter>"
+    ShadowPoint,       // "6 x <res> px cube tiles, <filter>"
+    ShadowFilter,      // Hard | PCF (3 x 3) | Fallback PCF for PCSS
+    Basisu,            // the KTX2 transcode target (TextureUpload.cpp transcodeSupport, Ktx2.cpp order)
+};
+
+struct Cell {
+    S state;
+    std::string_view detail;
+};
+
+// A cvar value that overrides the tier entry (e.g. r.IBL.DiffuseMode = SH -> Fallback). An empty text means
+// "<cvar> = <value>".
+struct When {
+    std::string_view value;
+    S state;
+    std::string_view text;
+};
+
+struct CapabilityRow {
+    std::string_view id;
+    Cell tier[3];       // T0, T1, T2
+    CapsReq caps;       // what the T1 / T2 entry needs
+    Cell missing;       // the entry without it
+    std::string_view cvar; // the switching cvar ("" = none)
+    When when;          // its overriding value (value "" = none)
+    Use use;
+    std::string_view extension; // Use::Extension
+    Detail detail;
+};
+
+constexpr Cell kPbr{S::On, "metallic-roughness, normal, occlusion, emissive"};
+constexpr Cell kAlpha{S::On, "MASK alpha test, BLEND sorted back to front"};
+constexpr Cell kStorage{S::On, "storage buffer"};
+constexpr Cell kComputed{S::On, ""};
+constexpr Cell kComputedFallback{S::Fallback, ""};
+constexpr Cell kDecode{S::On, "CPU decode"};
+constexpr Cell kClustered{S::Fallback, "forward: clustered lighting from F8"};
+constexpr Cell kSpecular{S::On, "GGX specular lobe"};
+constexpr Cell kIrradiance{S::On, "irradiance map"};
+constexpr Cell kOcclusion{S::On, "glTF occlusion texture"};
+constexpr Cell kF6{S::Off, "from F6"};
+constexpr Cell kF8{S::Off, "from F8"};
+constexpr Cell kF9{S::Off, "from F9"};
+constexpr Cell kNoDepth{S::Off, "no D32_FLOAT depth attachment"};
+constexpr When kNone{"", S::On, ""};
+
+// clang-format off
+constexpr CapabilityRow kRows[] = {
+    {"core PBR", {kPbr, kPbr, kPbr}, CapsReq::None, kPbr, "", kNone, Use::Always, "", Detail::None},
+    {"alpha mask / blend", {kAlpha, kAlpha, kAlpha}, CapsReq::None, kAlpha, "", kNone, Use::AlphaModes, "", Detail::None},
+    {"skinning", {kComputedFallback, kStorage, kStorage}, CapsReq::VertexStorageBuffers, kComputedFallback,
+        "r.Deform.ForceCpu", kNone, Use::SkinPlans, "", Detail::Skin},
+    {"morph targets", {kComputedFallback, kStorage, kStorage}, CapsReq::VertexStorageBuffers, kComputedFallback,
+        "r.Deform.ForceCpu", kNone, Use::MorphPlans, "", Detail::Morph},
+    {"KHR_animation_pointer", {kComputed, kComputed, kComputed}, CapsReq::None, kComputed, "", kNone, Use::PointerKinds,
+        "", Detail::Pointer},
+    {"KHR_lights_punctual", {kComputed, kComputed, kComputed}, CapsReq::None, kComputed, "r.Lighting.Punctual", kNone,
+        Use::AnyLight, "", Detail::Lights},
+    {"clustered lighting", {kClustered, kClustered, kClustered}, CapsReq::None, kClustered, "r.Lighting.Clustered",
+        {"0", S::Off, ""}, Use::AnyLight, "", Detail::None},
+    {"punctual specular", {kSpecular, kSpecular, kSpecular}, CapsReq::None, kSpecular, "r.Lighting.Specular",
+        {"0", S::Off, ""}, Use::AnyLight, "", Detail::None},
+    {"IBL", {{S::On, "CPU prefilter"}, {S::On, "GPU prefilter"}, {S::On, "GPU prefilter"}}, CapsReq::None,
+        {S::On, "CPU prefilter"}, "", kNone, Use::Always, "", Detail::Ibl},
+    {"IBL diffuse", {kIrradiance, kIrradiance, kIrradiance}, CapsReq::None, kIrradiance, "r.IBL.DiffuseMode",
+        {"SH", S::Fallback, "irradiance map: SH from F8"}, Use::Always, "", Detail::None},
+    {"ambient occlusion", {kOcclusion, kOcclusion, kOcclusion}, CapsReq::None, kOcclusion, "r.AO.Mode",
+        {"SSAO", S::Fallback, "glTF occlusion only: SSAO from F8"}, Use::Always, "", Detail::None},
+    {"shadows: directional CSM", {kComputed, kComputed, kComputed}, CapsReq::DepthD32, kNoDepth, "r.Shadow.Enable",
+        {"0", S::Off, ""}, Use::Directional, "", Detail::ShadowDirectional},
+    {"shadows: spot", {kComputed, kComputed, kComputed}, CapsReq::DepthD32, kNoDepth, "r.Shadow.Enable",
+        {"0", S::Off, ""}, Use::Spot, "", Detail::ShadowSpot},
+    {"shadows: point", {kComputed, kComputed, kComputed}, CapsReq::DepthD32, kNoDepth, "r.Shadow.PointLights",
+        {"0", S::Off, ""}, Use::Point, "", Detail::ShadowPoint},
+    {"shadow filter", {kComputed, kComputed, kComputed}, CapsReq::DepthD32, kNoDepth, "r.Shadow.Filter", kNone,
+        Use::AnyLight, "", Detail::ShadowFilter},
+    {"KHR_texture_basisu", {kComputed, kComputed, kComputed}, CapsReq::None, kComputed, "", kNone, Use::Extension,
+        "KHR_texture_basisu", Detail::Basisu},
+    {"KHR_draco_mesh_compression", {kDecode, kDecode, kDecode}, CapsReq::None, kDecode, "", kNone, Use::Extension,
+        "KHR_draco_mesh_compression", Detail::None},
+    {"EXT_meshopt_compression", {kDecode, kDecode, kDecode}, CapsReq::None, kDecode, "", kNone, Use::Extension,
+        "EXT_meshopt_compression", Detail::None},
+    {"KHR_meshopt_compression", {kDecode, kDecode, kDecode}, CapsReq::None, kDecode, "", kNone, Use::Extension,
+        "KHR_meshopt_compression", Detail::None},
+    {"KHR_mesh_quantization", {kDecode, kDecode, kDecode}, CapsReq::None, kDecode, "", kNone, Use::Extension,
+        "KHR_mesh_quantization", Detail::None},
+    {"transmission", {kF6, kF6, kF6}, CapsReq::None, kF6, "r.Transmission.Quality", kNone, Use::Extension,
+        "KHR_materials_transmission", Detail::None},
+    {"TAA", {kF8, kF8, kF8}, CapsReq::None, kF8, "r.TAA.Enable", {"0", S::Off, ""}, Use::Always, "", Detail::None},
+    {"bloom", {kF8, kF8, kF8}, CapsReq::None, kF8, "r.Bloom.Quality", {"0", S::Off, ""}, Use::Always, "", Detail::None},
+    {"screen percentage", {kF8, kF8, kF8}, CapsReq::None, kF8, "r.ScreenPercentage", kNone, Use::Always, "",
+        Detail::None},
+    {"upscaler", {kF9, kF9, kF9}, CapsReq::None, kF9, "r.Upscaler.Mode", kNone, Use::Always, "", Detail::None},
+    {"texture anisotropy", {kF6, kF6, kF6}, CapsReq::None, kF6, "r.Texture.MaxAnisotropy", kNone, Use::Always, "",
+        Detail::None},
+};
+// clang-format on
+
+std::string valueText(const CVar& c) {
+    const CVarValue& v = c.value();
+    if (const bool* b = std::get_if<bool>(&v)) {
+        return *b ? "1" : "0";
+    }
+    if (const int32_t* i = std::get_if<int32_t>(&v)) {
+        return std::to_string(*i);
+    }
+    if (const float* f = std::get_if<float>(&v)) {
+        return std::format("{}", *f);
+    }
+    return std::get<std::string>(v);
+}
+
+std::string cvarText(std::string_view name) {
+    const CVar* c = CVarRegistry::get().find(name);
+    return c ? valueText(*c) : std::string();
+}
+
+bool capsHave(const rhi::DeviceCaps& caps, CapsReq r) {
+    switch (r) {
+    case CapsReq::None: return true;
+    case CapsReq::VertexStorageBuffers: return caps.tier >= 1 && caps.storageBuffers && caps.vertexStorageBuffers;
+    case CapsReq::DepthD32: return caps.format(rhi::Format::D32_FLOAT).depth;
+    }
+    return true;
+}
+
+bool contains(const std::vector<std::string>& list, std::string_view v) {
+    return std::find(list.begin(), list.end(), v) != list.end();
+}
+
+bool usedBy(const CapabilityRow& row, const ResolveInput& in) {
+    if (!in.usage) {
+        return false;
+    }
+    const AssetUsage& u = *in.usage;
+    switch (row.use) {
+    case Use::Always: return true;
+    case Use::AlphaModes: return u.alphaBlend || u.alphaMask;
+    case Use::SkinPlans:
+        return std::any_of(in.deformPlans.begin(), in.deformPlans.end(), [](const DeformPlan& p) { return p.skinned; });
+    case Use::MorphPlans:
+        return std::any_of(in.deformPlans.begin(), in.deformPlans.end(), [](const DeformPlan& p) { return p.morphed; });
+    case Use::PointerKinds: return !u.pointerKinds.empty();
+    case Use::AnyLight: return u.directionalLights + u.spotLights + u.pointLights > 0;
+    case Use::Directional: return u.directionalLights > 0;
+    case Use::Spot: return u.spotLights > 0;
+    case Use::Point: return u.pointLights > 0;
+    case Use::Extension: return contains(u.extensionsUsed, row.extension);
+    }
+    return false;
+}
+
+std::string filterText(const LightingSettings& l) {
+    return l.pcf ? "PCF (3 x 3)" : "Hard";
+}
+
+// Shadow rows: reference mode first (Sample-Viewer has no shadows), then r.Shadow.Enable. Empty: shadows are drawn.
+std::string shadowsOff() {
+    const RenderCVars& c = renderCVars();
+    if (c.referenceMode->getBool()) {
+        return "reference mode: Sample-Viewer has no shadows";
+    }
+    if (!c.shadowEnable->getBool()) {
+        return "r.Shadow.Enable = 0";
+    }
+    return {};
+}
+
+// Deformation rows (plan F4 Task 4 texts, kept byte for byte): the scene's plans when it has a skinned / morphed
+// primitive (the first CPU one names the detail), else the device entry.
+void deformRow(FeatureStatus& out, const ResolveInput& in, bool skin) {
+    const RenderCVars& c = renderCVars();
+    const bool anyPlan = std::any_of(in.deformPlans.begin(), in.deformPlans.end(),
+                                     [&](const DeformPlan& p) { return skin ? p.skinned : p.morphed; });
+    if (anyPlan) {
+        for (const DeformPlan& p : in.deformPlans) {
+            const bool cpu = skin ? (p.skinned && p.skin == DeformPath::Cpu) : (p.morphed && p.morph == DeformPath::Cpu);
+            if (!cpu) {
+                continue;
+            }
+            out.state = S::Fallback;
+            out.detail = skin ? std::format("CPU skinning: mesh {} primitive {} (skin {}, {} joints): {}", p.mesh,
+                                            p.primitive, p.skinIndex, p.joints, p.reason)
+                              : std::format("CPU morph: mesh {} primitive {} ({} targets): {}", p.mesh, p.primitive,
+                                            p.targets, p.reason);
+            return;
+        }
+    } else if (c.deformForceCpu->getBool()) {
+        out.state = S::Fallback;
+        out.detail = skin ? "CPU skinning: r.Deform.ForceCpu" : "CPU morph: r.Deform.ForceCpu";
+        return;
+    }
+    if (out.state == S::Fallback) { // the T0 entry: uniform array / vertex attributes within the cvar limit
+        out.detail = skin ? std::format("uniform array (<= {} joints)", std::max(0, c.skinT0MaxJoints->getInt()))
+                          : std::format("vertex attributes (<= {} position-only targets)",
+                                        std::max(0, c.morphT0MaxTargets->getInt()));
+    }
+}
+
+void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveInput& in, bool whenApplied) {
+    const RenderCVars& c = renderCVars();
+    switch (row.detail) {
+    case Detail::None: return;
+    case Detail::Skin: deformRow(out, in, true); return;
+    case Detail::Morph: deformRow(out, in, false); return;
+    case Detail::Pointer: {
+        if (!in.usage || in.usage->pointerKinds.empty()) {
+            out.detail = "node, material, light, camera properties";
+            return;
+        }
+        std::string d;
+        for (const std::string& k : in.usage->pointerKinds) {
+            d += (d.empty() ? "" : ", ") + k;
+        }
+        out.detail = d + " properties";
+        return;
+    }
+    case Detail::Lights: {
+        if (c.referenceMode->getBool()) {
+            if (!c.referencePunctual->getBool()) {
+                out = {out.feature, S::Off, "reference mode: r.ReferenceMode.Punctual = 0", out.cvar, out.used};
+                return;
+            }
+        } else if (!c.punctual->getBool()) {
+            out = {out.feature, S::Off, "r.Lighting.Punctual = 0", out.cvar, out.used};
+            return;
+        }
+        const int maxLights = std::max(0, c.maxLights->getInt());
+        if (maxLights == 0) {
+            out = {out.feature, S::Off, "r.Lighting.MaxLights = 0", out.cvar, out.used};
+            return;
+        }
+        const uint32_t tierMax = in.caps.tier == 0 ? kMaxLightsT0 : kMaxLightsT12;
+        out.state = S::On;
+        out.detail = std::format("forward, <= {} lights per object (r.Lighting.MaxLights)",
+                                 std::min<uint32_t>(uint32_t(maxLights), tierMax));
+        return;
+    }
+    case Detail::Ibl:
+        if (c.environment->getString() == "builtin") {
+            out.detail = "builtin gradient, CPU prefilter";
+        }
+        return;
+    case Detail::ShadowDirectional:
+    case Detail::ShadowSpot:
+    case Detail::ShadowPoint:
+    case Detail::ShadowFilter: {
+        if (out.state == S::Off && !whenApplied) { // no D32 depth attachment
+            return;
+        }
+        if (const std::string off = shadowsOff(); !off.empty()) {
+            out.state = S::Off;
+            out.detail = off;
+            return;
+        }
+        if (whenApplied) { // r.Shadow.PointLights = 0
+            return;
+        }
+        const LightingSettings l = effectiveLighting();
+        if (row.detail == Detail::ShadowDirectional) {
+            out.detail = std::format("{} cascade{}, {} px tiles, {}, {} m", l.cascadeCount, l.cascadeCount == 1 ? "" : "s",
+                                     l.shadowResolution, filterText(l), l.shadowDistance);
+        } else if (row.detail == Detail::ShadowSpot) {
+            out.detail = std::format("{} px tile, {}", l.shadowResolution, filterText(l));
+        } else if (row.detail == Detail::ShadowPoint) {
+            out.detail = std::format("6 x {} px cube tiles, {}", l.shadowResolution, filterText(l));
+        } else {
+            const std::string& f = c.shadowFilter->getString();
+            if (f == "Hard" || f == "PCF") {
+                out.detail = filterText(l);
+            } else {
+                out.state = S::Fallback;
+                out.detail = f == "PCSS" ? "PCF (3 x 3): PCSS not implemented"
+                                         : std::format("PCF (3 x 3): '{}' is not Hard or PCF", f);
+            }
+        }
+        return;
+    }
+    case Detail::Basisu: {
+        const asset::TranscodeSupport s = transcodeSupport(in.caps);
+        if (s.bc7) {
+            out = {out.feature, S::On, "BC7", out.cvar, out.used};
+        } else if (s.bc1bc3) {
+            out = {out.feature, S::On, "BC1-BC5", out.cvar, out.used};
+        } else if (s.astc) {
+            out = {out.feature, S::On, "ASTC 4x4", out.cvar, out.used};
+        } else if (s.etc2) {
+            out = {out.feature, S::On, "ETC2", out.cvar, out.used};
+        } else {
+            out = {out.feature, S::Fallback, "RGBA8: no compressed format", out.cvar, out.used};
+        }
+        return;
+    }
+    }
+}
+
+std::string laterPhaseText(std::string_view extension) {
+    const asset::ExtensionInfo e = asset::extensionInfo(extension);
+    return std::format("renders from {}", e.status == asset::ExtensionInfo::Status::LaterPhase ? e.phase : "F6");
+}
+
+} // namespace
+
+std::vector<FeatureStatus> resolveCapabilities(const ResolveInput& in) {
+    (void)renderCVars(); // registers the renderer and settings cvars
+    std::vector<FeatureStatus> out;
+    out.reserve(std::size(kRows) + 8);
+    const int tier = std::clamp(in.caps.tier, 0, 2);
+    for (const CapabilityRow& row : kRows) {
+        const Cell cell = capsHave(in.caps, row.caps) ? row.tier[tier] : row.missing;
+        FeatureStatus f{std::string(row.id), cell.state, std::string(cell.detail), std::string(row.cvar),
+                        usedBy(row, in)};
+        bool whenApplied = false;
+        if (!row.when.value.empty() && capsHave(in.caps, row.caps)) {
+            const std::string v = cvarText(row.cvar);
+            if (v == row.when.value) {
+                f.state = row.when.state;
+                f.detail = row.when.text.empty() ? std::format("{} = {}", row.cvar, v) : std::string(row.when.text);
+                whenApplied = true;
+            }
+        }
+        computeDetail(f, row, in, whenApplied);
+        out.push_back(std::move(f));
+    }
+    if (in.usage) {
+        for (const std::string& e : in.usage->pointerOffExtensions) {
+            out.push_back({"KHR_animation_pointer: " + e, S::Off, laterPhaseText(e), "", true});
+        }
+        for (const std::string& e : in.usage->extensionsUsed) {
+            if (asset::extensionInfo(e).status != asset::ExtensionInfo::Status::LaterPhase) {
+                continue;
+            }
+            if (std::any_of(out.begin(), out.end(), [&](const FeatureStatus& f) { return f.feature == e; })) {
+                continue; // a duplicate extensionsUsed entry
+            }
+            out.push_back({e, S::Off, laterPhaseText(e), "", true});
+        }
+    }
+    return out;
+}
+
+std::vector<std::string_view> capabilitySwitchCVars() {
+    std::vector<std::string_view> out;
+    for (const CapabilityRow& row : kRows) {
+        if (!row.cvar.empty() && std::find(out.begin(), out.end(), row.cvar) == out.end()) {
+            out.push_back(row.cvar);
+        }
+    }
+    return out;
+}
+
+} // namespace eng::renderer
