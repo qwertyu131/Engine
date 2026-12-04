@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -248,6 +249,70 @@ TEST_CASE("every f04 bad/ fixture: exit 2 with its message; each is a glTF-Valid
                              "anim_output_inf.gltf", "anim_rotation_vec3.gltf", "anim_count_2e31.gltf",
                              "skin_joints_oob.gltf", "anim_input_not_scalar.gltf", "anim_input_not_float.gltf",
                              "anim_scale_byte.gltf", "anim_rotation_short_not_normalized.gltf"}) {
+        CHECK_MESSAGE(listed.count(kind) == 1, kind);
+    }
+}
+
+// --- plan F6 Task 2: hostile material-extension data (Review Focus 1), tests/assets/f06 (scripts/make_f06_assets.py) --
+
+TEST_CASE("every f06 bad/ fixture: exit 2 with its message (a validator error) or a warning (no validator error)") {
+    const std::filesystem::path dir = f06Dir() / "bad";
+    std::ifstream in(dir / "expected.json", std::ios::binary);
+    REQUIRE_MESSAGE(in.good(), "missing " << toUtf8(dir / "expected.json") << " (run python scripts/make_f06_assets.py)");
+    const nlohmann::json manifest = nlohmann::json::parse(in);
+    std::set<std::string> listed;
+    for (const auto& f : manifest.at("fixtures")) {
+        const std::string file = f.at("file").get<std::string>();
+        CAPTURE(file);
+        CHECK_FALSE(f.at("validator").get<std::string>().empty()); // the validator's verdict, recorded
+        listed.insert(file);
+        std::vector<Diagnostic> diags;
+        const Result<ModelData> r = loadGltf(dir / u8path(file), LoadOptions{}, &diags);
+        if (f.contains("exit")) {
+            REQUIRE_FALSE_MESSAGE(r.has_value(), "loaded although the validator rejects it");
+            CAPTURE(r.error().message);
+            CHECK(r.error().exitCode == 2);
+            CHECK(r.error().message.find(f.at("message").get<std::string>()) != std::string::npos);
+        } else {
+            REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+            const std::string text = f.at("warning").get<std::string>();
+            const bool warned = std::any_of(diags.begin(), diags.end(), [&](const Diagnostic& d) {
+                return d.level == Diagnostic::Warning && d.message.find(text) != std::string::npos;
+            });
+            std::string all;
+            for (const Diagnostic& d : diags) {
+                all += d.message + "\n";
+            }
+            CHECK_MESSAGE(warned, all);
+            // the safe values: every factor finite and in range, every transform finite
+            for (const Material& m : r->materials) {
+                if (m.retroreflection) {
+                    CHECK(m.retroreflection->retroreflectionFactor >= 0.0f);
+                    CHECK(m.retroreflection->retroreflectionFactor <= 1.0f);
+                }
+                for (const TextureRef* t : {&m.baseColor, &m.metallicRoughness, &m.normal, &m.occlusion, &m.emissive}) {
+                    CHECK(std::isfinite(t->transform.rotation));
+                    CHECK(std::abs(t->transform.rotation) <= 4.0f);
+                }
+            }
+            for (const Node& n : r->nodes) {
+                CHECK(n.instances.size() <= 2); // instancing_count_mismatch: min(3, 2)
+            }
+        }
+    }
+    for (const auto& e : std::filesystem::directory_iterator(dir)) {
+        const std::string name = toUtf8(e.path().filename());
+        if (name != "expected.json") {
+            CHECK_MESSAGE(listed.count(name) == 1, name << " is not in expected.json");
+        }
+    }
+    // the Review Focus 1 list of plan F6 has a fixture each
+    for (const char* kind : {"clearcoat_factor_negative.gltf", "clearcoat_factor_overflow.gltf", "ior_between_0_and_1.gltf",
+                             "iridescence_thickness_min_gt_max.gltf", "attenuation_distance_zero.gltf",
+                             "texture_index_out_of_range.gltf", "texcoord_7.gltf", "transform_scale_zero.gltf",
+                             "transform_scale_overflow.gltf", "transform_rotation_huge.gltf",
+                             "variants_missing_material.gltf", "variants_index_out_of_range.gltf", "variants_twice.gltf",
+                             "visible_not_bool.gltf", "instancing_count_mismatch.gltf"}) {
         CHECK_MESSAGE(listed.count(kind) == 1, kind);
     }
 }

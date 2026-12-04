@@ -60,7 +60,7 @@ AssetUsage assetUsage(const asset::ModelData& model) {
                 continue;
             }
             addOnce(u.pointerKinds, t.kind <= Kind::MeshWeights                 ? "node"
-                                    : t.kind <= Kind::MaterialOcclusionStrength ? "material"
+                                    : t.kind <= Kind::MaterialUvScale           ? "material"
                                     : t.kind <= Kind::LightSpotOuter            ? "light"
                                                                                 : "camera");
         }

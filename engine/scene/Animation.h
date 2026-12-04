@@ -23,6 +23,7 @@
 // t = 0, and a single-key CUBICSPLINE sampler returns its value.
 #include "asset/ModelData.h"
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -54,7 +55,11 @@ void sampleChannel(const asset::AnimationSampler& sampler, bool rotation, uint32
 //   /materials/{m}/occlusionTexture/strength,
 //   /extensions/KHR_lights_punctual/lights/{l}/{color|intensity|range}, .../lights/{l}/spot/{innerConeAngle|outerConeAngle},
 //   /cameras/{c}/perspective/{yfov|aspectRatio|znear|zfar}, /cameras/{c}/orthographic/{xmag|ymag|znear|zfar}.
-// Off (recognised, rendered from F6): any .../extensions/KHR_texture_transform/..., /materials/*/extensions/KHR_materials_*,
+// Plan F6 Task 2: /materials/{m}/pbrMetallicRoughness/{baseColorTexture|metallicRoughnessTexture}/extensions/
+// KHR_texture_transform/{offset|rotation|scale} and /materials/{m}/{normalTexture|occlusionTexture|emissiveTexture}/
+// extensions/KHR_texture_transform/{offset|rotation|scale} (MaterialUvOffset / Rotation / Scale with the slot; the
+// texture must exist and carry the extension, Sample-Renderer's rest value, else Unsupported).
+// Off (recognised, rendered from F6): any other .../extensions/KHR_texture_transform/..., /materials/*/extensions/KHR_materials_*,
 // /nodes/*/extensions/KHR_node_visibility/visible; `extension` names it, reason "<extension> renders from F6".
 // Unsupported (reason "cannot animate <pointer>"; Sample-Renderer gltfAnimation.advance: console.warn "Cannot animate",
 // the channel is skipped): any other pointer, an index out of range, a property the object does not have (a spot cone of
@@ -67,12 +72,14 @@ struct PointerTarget {
         NodeTranslation, NodeRotation, NodeScale, NodeWeights, MeshWeights,
         MaterialBaseColorFactor, MaterialMetallicFactor, MaterialRoughnessFactor, MaterialEmissiveFactor,
         MaterialAlphaCutoff, MaterialNormalScale, MaterialOcclusionStrength,
+        MaterialUvOffset, MaterialUvRotation, MaterialUvScale, // plan F6 Task 2 (KHR_texture_transform, base slots)
         LightColor, LightIntensity, LightRange, LightSpotInner, LightSpotOuter,
         CameraYfov, CameraAspectRatio, CameraXmag, CameraYmag, CameraZnear, CameraZfar,
         Off /* recognised, renders in a later phase */, Unsupported
     };
     Kind kind = Kind::Unsupported;
     int index = -1;          // node / mesh / material / light / camera index
+    int slot = -1;           // MaterialUv*: the texture slot (kUvSlot* below)
     uint32_t components = 0; // floats per key of the property (weights: the rest value's length)
     std::string reason;      // Off: "<extension> renders from F6"; Unsupported: "cannot animate <pointer>[: why]"
     std::string extension;   // Off: the extension the pointer needs
@@ -93,6 +100,10 @@ PointerTarget channelTarget(const asset::ModelData& model, const asset::Animatio
 using ChannelTargets = std::vector<std::vector<PointerTarget>>;
 ChannelTargets channelTargets(const asset::ModelData& model);
 
+// Base texture slots of MaterialFactors::uv (the order of MaterialCB::uvTransform / bindings.hlsli TEX_* slots).
+inline constexpr int kUvSlotBaseColor = 0, kUvSlotMetallicRoughness = 1, kUvSlotNormal = 2, kUvSlotOcclusion = 3,
+                     kUvSlotEmissive = 4, kUvSlots = 5;
+
 // The material values an animation can change (MaterialCB inputs).
 struct MaterialFactors {
     asset::Vec4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
@@ -102,6 +113,7 @@ struct MaterialFactors {
     float alphaCutoff = 0.5f;
     float normalScale = 1.0f;       // normalTexture.scale (1 without a normal texture)
     float occlusionStrength = 1.0f; // occlusionTexture.strength (1 without an occlusion texture)
+    std::array<asset::TextureTransform, kUvSlots> uv{}; // plan F6 Task 2: KHR_texture_transform of the base slots
 };
 
 // Everything an animation can change.

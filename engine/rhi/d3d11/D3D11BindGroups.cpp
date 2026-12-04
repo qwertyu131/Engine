@@ -77,7 +77,13 @@ Result<SamplerHandle> D3D11Device::createSampler(const SamplerDesc& desc) {
     sd.AddressU = toD3D(desc.addressU);
     sd.AddressV = toD3D(desc.addressV);
     sd.AddressW = toD3D(desc.addressW);
-    sd.MaxAnisotropy = 1;
+    // Plan F6 Task 2: anisotropic filtering when maxAnisotropy > 1 (clamped to the caps; D3D11 then ignores the
+    // min / mag / mip bits: the anisotropic filter is linear in all three).
+    const uint32_t aniso = std::clamp<uint32_t>(desc.maxAnisotropy, 1u, std::max(1u, caps_.maxSamplerAnisotropy));
+    if (aniso > 1) {
+        sd.Filter = D3D11_FILTER_ANISOTROPIC;
+    }
+    sd.MaxAnisotropy = aniso;
     sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
     sd.MinLOD = 0.0f;
     sd.MaxLOD = D3D11_FLOAT32_MAX;

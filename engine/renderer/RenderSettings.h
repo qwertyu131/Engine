@@ -53,6 +53,10 @@
 #include <utility>
 #include <vector>
 
+namespace eng::rhi {
+struct DeviceCaps;
+}
+
 namespace eng::renderer {
 
 struct RenderCVars {
@@ -80,6 +84,7 @@ struct RenderCVars {
     CVar* shadowDistance;
     CVar* shadowMaxPointLights; // r.Shadow.MaxPointLights (plan F5 Task 5)
     CVar* shadowCache;          // r.Shadow.Cache (plan F5 Task 5)
+    CVar* textureMaxAnisotropy; // r.Texture.MaxAnisotropy (plan F6 Task 2)
     CVar* sgShadowQuality;
     CVar* sgLightingQuality;
     CVar* skinT0MaxJoints;   // r.Skin.T0MaxJoints (plan F4 Task 4): T0 uniform-array skinning limit, <= 64
@@ -119,6 +124,11 @@ struct LightingSettings {
     bool shadowCache = true;       // r.Shadow.Cache (plan F5 Task 5; default 1 from plan F6 Task 1)
 };
 LightingSettings effectiveLighting();
+
+// Plan F6 Task 2: the sampler anisotropy of glTF samplers with LINEAR mag and *_MIPMAP_LINEAR min (Sample-Viewer
+// gltfWebGl.setSampler, module l. 2373-2379): min(r.Texture.MaxAnisotropy, caps.maxSamplerAnisotropy), 1 = off. Every
+// other sampler (NEAREST mag, no / nearest mip filter, and the renderer's own IBL / LUT / shadow samplers) stays at 1.
+uint32_t effectiveMaxAnisotropy(const rhi::DeviceCaps& caps);
 
 // With r.ReferenceMode = 1: sets every referenceModeValues() entry at CVarSource::Code. Returns one line per cvar it
 // changed ("r.Exposure 2 (CommandLine) -> 1") or could not change (Console); empty with r.ReferenceMode = 0.

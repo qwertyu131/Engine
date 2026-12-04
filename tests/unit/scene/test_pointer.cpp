@@ -215,20 +215,46 @@ TEST_CASE("channelTarget: the glTF core paths map to the node / mesh kinds") {
 }
 
 TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer, CubeVisibility, LightVisibility") {
+    // Plan F6 Task 2: the base texture slots' KHR_texture_transform pointers resolve (MaterialUv*); a material
+    // extension's texture-transform pointer is Off with that extension; node visibility stays Off until Task 3.
     const std::pair<const char*, std::set<std::string>> files[] = {
-        {"AnimationPointerUVs", {"KHR_texture_transform"}},
-        {"PotOfCoalsAnimationPointer", {"KHR_texture_transform"}},
+        {"AnimationPointerUVs",
+         {"KHR_materials_anisotropy", "KHR_materials_clearcoat", "KHR_materials_diffuse_transmission",
+          "KHR_materials_iridescence", "KHR_materials_sheen", "KHR_materials_specular", "KHR_materials_transmission",
+          "KHR_materials_volume"}},
+        {"PotOfCoalsAnimationPointer", {"KHR_materials_volume"}},
         {"CubeVisibility", {"KHR_node_visibility"}},
         {"LightVisibility", {"KHR_node_visibility"}},
     };
-    // The files' JSON (AnimationPointerUVs requires KHR_materials_unlit, which the loader rejects before F6): a model
-    // with the files' node / material counts, every channel pointer resolved against it.
-    for (const auto& [name, exts] : files) {
+    // The files' JSON (AnimationPointerUVs requires KHR_materials_unlit, which the loader rejects before F6 Task 3): a
+    // model with the files' node / material counts and their base textures (with or without KHR_texture_transform),
+    // every channel pointer resolved against it.
+    size_t uvResolved[4] = {0, 0, 0, 0};
+    for (size_t fi = 0; fi < std::size(files); ++fi) {
+        const auto& [name, exts] = files[fi];
         std::ifstream in(sampleFile(name), std::ios::binary);
         const nlohmann::json j = nlohmann::json::parse(in);
         asset::ModelData m;
         m.nodes.resize(j.value("nodes", nlohmann::json::array()).size());
-        m.materials.resize(j.value("materials", nlohmann::json::array()).size());
+        const nlohmann::json mats = j.value("materials", nlohmann::json::array());
+        m.materials.resize(mats.size());
+        for (size_t i = 0; i < mats.size(); ++i) {
+            const auto slot = [&](const nlohmann::json* info, asset::TextureRef& r) {
+                if (info && info->is_object() && info->contains("index")) {
+                    r.image = 0;
+                    r.transform.present = info->contains("extensions") &&
+                                          info->at("extensions").contains("KHR_texture_transform");
+                }
+            };
+            const nlohmann::json& mj = mats[i];
+            const nlohmann::json* pbr = mj.contains("pbrMetallicRoughness") ? &mj["pbrMetallicRoughness"] : nullptr;
+            slot(pbr && pbr->contains("baseColorTexture") ? &(*pbr)["baseColorTexture"] : nullptr, m.materials[i].baseColor);
+            slot(pbr && pbr->contains("metallicRoughnessTexture") ? &(*pbr)["metallicRoughnessTexture"] : nullptr,
+                 m.materials[i].metallicRoughness);
+            slot(mj.contains("normalTexture") ? &mj["normalTexture"] : nullptr, m.materials[i].normal);
+            slot(mj.contains("occlusionTexture") ? &mj["occlusionTexture"] : nullptr, m.materials[i].occlusion);
+            slot(mj.contains("emissiveTexture") ? &mj["emissiveTexture"] : nullptr, m.materials[i].emissive);
+        }
         size_t pointers = 0;
         std::set<std::string> seen;
         for (const auto& a : j.at("animations")) {
@@ -238,6 +264,16 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer, CubeVisibility,
                 const scene::PointerTarget t = scene::resolvePointer(m, ptr);
                 CAPTURE(name);
                 CAPTURE(ptr);
+                const bool baseUv = ptr.find("/extensions/KHR_texture_transform/") != std::string::npos &&
+                                    ptr.find("/extensions/KHR_materials_") == std::string::npos;
+                if (baseUv) {
+                    CHECK((t.kind == Kind::MaterialUvOffset || t.kind == Kind::MaterialUvRotation ||
+                           t.kind == Kind::MaterialUvScale));
+                    CHECK(t.slot >= 0);
+                    CHECK(t.components == (t.kind == Kind::MaterialUvRotation ? 1u : 2u));
+                    ++uvResolved[fi];
+                    continue;
+                }
                 CHECK(t.kind == Kind::Off);
                 CHECK(t.reason == t.extension + " renders from F6");
                 seen.insert(t.extension);
@@ -247,6 +283,8 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer, CubeVisibility,
         CHECK(pointers > 0);
         CHECK(seen == exts);
     }
+    CHECK(uvResolved[0] == 25); // AnimationPointerUVs: base colour 3, metallic-roughness 10, normal 3, occlusion 6, emissive 3
+    CHECK(uvResolved[1] == 1);  // PotOfCoalsAnimationPointer: normalTexture rotation
     const asset::ModelData m = model();
     const scene::PointerTarget mat = scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_sheen/sheenRoughnessFactor");
     CHECK(mat.kind == Kind::Off);

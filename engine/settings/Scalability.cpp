@@ -199,7 +199,13 @@ void registerSettingsCVars(CVarRegistry& r) {
     boolean(r, "r.TAA.Enable", true, "Temporal anti-aliasing; effect from F8");
     integer(r, "r.ScreenPercentage", 100, "Render resolution in % of the output, 25..200; effect from F8 (upscalers F9)",
             25, 200);
-    integer(r, "r.Texture.MaxAnisotropy", 8, "Maximum sampler anisotropy 1..16; effect from F6", 1, 16);
+    // Plan F6 Task 2: implemented. Read when a scene's GPU model is built (instantiate, or a rebuild for another reason):
+    // not RequiresPipelineRebuild, so no scalability row triggers a rebuild (the F5 invariant of test_settings_churn).
+    integer(r, "r.Texture.MaxAnisotropy", 8,
+            "Maximum sampler anisotropy 1..16 of glTF samplers with LINEAR mag and *_MIPMAP_LINEAR min (Sample-Viewer "
+            "rule; implemented in F6 Task 2, applied when a scene is instantiated; reference mode forces the "
+            "Sample-Viewer value)",
+            1, 16);
     // No group.
     text(r, "r.Upscaler.Mode", "None", "Upscaler: None | FSR1 | FSR | DLSS | XeSS | MetalFX | Auto; effect from F9");
     text(r, "r.Upscaler.Quality", "Quality",

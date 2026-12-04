@@ -425,6 +425,10 @@ Result<bool> buildPrimitive(const Context& c, const ModelData& model, size_t mes
         out.material = static_cast<int>(*in.materialIndex);
         mat = &model.materials[*in.materialIndex];
     }
+    // Plan F6 Task 2: KHR_materials_variants mappings (Materials.cpp).
+    if (auto r = convertPrimitiveVariants(c, mesh, index, in, model.materials.size(), out); !r) {
+        return std::unexpected(r.error());
+    }
     const bool triangles = out.topology == Topology::TriangleList || out.topology == Topology::TriangleStrip;
     if (out.normal.empty() && triangles) {
         generateFlatNormals(out);
@@ -436,6 +440,16 @@ Result<bool> buildPrimitive(const Context& c, const ModelData& model, size_t mes
                                    where, out.material, t->texCoord));
                 out.texCoord[t->texCoord].assign(out.vertexCount, Vec2{0.0f, 0.0f});
                 out.generatedTexCoord = true;
+            }
+        }
+        // Plan F6 Task 2: an extension texture on a UV set beyond the kept four that the primitive lacks is a
+        // glTF-Validator error (MESH_PRIMITIVE_TOO_FEW_TEXCOORDS): exit 2. (Sets 0..3 keep the F3 rule above only for
+        // the core slots; the extension slots render from their tasks.)
+        for (const MaterialTextureSlot& slot : extensionTextureSlots(*mat)) {
+            const uint32_t set = slot.ref->texCoord;
+            if (slot.ref->valid() && set >= kMaxTexCoords && !findAttr(in.attributes, std::format("TEXCOORD_{}", set))) {
+                return std::unexpected(fail(std::format("{}: material {} {} uses TEXCOORD_{}, which the primitive lacks",
+                                                        where, out.material, slot.name, set)));
             }
         }
         if (out.tangent.empty() && mat->normal.valid() && triangles && c.options.generateTangents) {

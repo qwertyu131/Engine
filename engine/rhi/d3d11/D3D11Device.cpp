@@ -117,6 +117,7 @@ void D3D11Device::queryCaps(D3D_FEATURE_LEVEL level) {
     caps_.maxVertexAttributes =
         fl11 ? D3D11_IA_VERTEX_INPUT_STRUCTURE_ELEMENT_COUNT : (fl10_1 ? kD3D10_1VertexInputs : kD3D10VertexInputs);
     caps_.maxUniformBufferBytes = uint64_t(D3D11_REQ_CONSTANT_BUFFER_ELEMENT_COUNT) * 16u;
+    caps_.maxSamplerAnisotropy = D3D11_REQ_MAXANISOTROPY; // 16 at every feature level (plan F6 Task 2)
     caps_.maxBindingsPerStage.cbuffer = D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT;
     caps_.maxBindingsPerStage.texture = D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT;
     caps_.maxBindingsPerStage.sampler = D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT;

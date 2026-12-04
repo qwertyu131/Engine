@@ -123,7 +123,8 @@ TEST_CASE("forEachCapsField lists every DeviceCaps field of plan F2 Task 7, once
     const std::vector<std::string> names = fieldNames(caps);
     const std::vector<std::string> expected = {
         "backend", "tier", "apiVersion", "adapterName", "vendorId", "software", "maxTexture2D", "maxCubeSize",
-        "maxColorAttachments", "maxVertexAttributes", "maxUniformBufferBytes", "maxBindingsPerStage.cbuffer",
+        "maxColorAttachments", "maxVertexAttributes", "maxUniformBufferBytes", "maxSamplerAnisotropy",
+        "maxBindingsPerStage.cbuffer",
         "maxBindingsPerStage.texture", "maxBindingsPerStage.sampler", "maxBindingsPerStage.storage", "computeShaders",
         "storageBuffers", "vertexStorageBuffers", "formatSupport.RGBA8_UNORM", "formatSupport.D32_FLOAT", "bc", "bc6h7",
         "etc2", "astc", "msaaSampleCounts", "float16", "waveOps", "rayTracing", "bindless", "timestampQueries"};
@@ -181,6 +182,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         auto again = capsFromJson(capsToJson(*c, "round trip"));
         REQUIRE_MESSAGE(again.has_value(), (again ? std::string() : again.error().message));
         CHECK(*again == *c);
+        CHECK(c->maxSamplerAnisotropy == 16); // plan F6 Task 2: D3D11 16 at every FL, RTX 3070 Ti Vulkan limit 16
         // The file itself is capsToJson output (+ note): re-serialising gives the same fields.
         CHECK(nlohmann::json::parse(capsToJson(*c, "")) ==
               [&] { auto j = nlohmann::json::parse(text); j.erase("note"); return j; }());
@@ -196,6 +198,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
     t1.maxBindingsPerStage = {14, 128, 16, 8};
     t1.bc = t1.bc6h7 = true;
     t1.msaaSampleCounts = 13;
+    t1.maxSamplerAnisotropy = 16; // plan F6 Task 2
     auto rt = capsFromJson(capsToJson(t1, ""));
     REQUIRE(rt.has_value());
     CHECK(*rt == t1);
@@ -283,6 +286,11 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
     CHECK(c.maxBindingsPerStage.sampler >= 16);
     CHECK(c.maxUniformBufferBytes >= 16384);
     CHECK(c.timestampQueries);
+    // Plan F6 Task 2: D3D11 16 at every feature level; Vulkan limits.maxSamplerAnisotropy with samplerAnisotropy.
+    CHECK(c.maxSamplerAnisotropy >= 1);
+    if (c.backend == Backend::D3D11) {
+        CHECK(c.maxSamplerAnisotropy == 16);
+    }
     if (c.backend == Backend::Vulkan) {
         CHECK(c.tier == 2);
         // Vulkan 1.2 required minimums.
@@ -305,6 +313,13 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
         REQUIRE(h.vkQueueFamily < qn);
         CAPTURE(qf[h.vkQueueFamily].queueFlags);
         CHECK(c.computeShaders == ((qf[h.vkQueueFamily].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0));
+        // Plan F6 Task 2: maxSamplerAnisotropy = limits.maxSamplerAnisotropy when samplerAnisotropy is supported, else 1.
+        VkPhysicalDeviceFeatures pf{};
+        vkGetPhysicalDeviceFeatures(pd, &pf);
+        VkPhysicalDeviceProperties pp{};
+        vkGetPhysicalDeviceProperties(pd, &pp);
+        CHECK(c.maxSamplerAnisotropy ==
+              (pf.samplerAnisotropy ? static_cast<uint32_t>(pp.limits.maxSamplerAnisotropy) : 1u));
 #endif
     } else {
         // D3D11 at FL11_x (the FL10_0 configurations run suite rhi.t0): D3D11_* SDK limits.

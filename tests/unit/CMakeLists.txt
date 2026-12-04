@@ -52,6 +52,7 @@ target_link_libraries(asset_unit_tests PRIVATE engine::asset nlohmann_json::nloh
 target_compile_definitions(asset_unit_tests PRIVATE
     ENG_TEST_F03_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f03"
     ENG_TEST_F04_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f04"
+    ENG_TEST_F06_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f06"
     ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models"
     ENG_TEST_GLTF_VALIDATOR="${ENG_GLTF_VALIDATOR}"
     ENG_TEST_CONFORMANCE_OUT="${PROJECT_SOURCE_DIR}/build/f03/conformance.json")

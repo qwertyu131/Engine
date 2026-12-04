@@ -355,6 +355,9 @@ void VulkanDevice::queryCaps(const VkPhysicalDeviceProperties& props) {
     f2.pNext = &f12;
     vkGetPhysicalDeviceFeatures2(physical_, &f2);
     const VkPhysicalDeviceFeatures& f = f2.features;
+    // Plan F6 Task 2: anisotropic filtering needs the samplerAnisotropy feature (createLogicalDevice enables it).
+    caps_.maxSamplerAnisotropy =
+        f.samplerAnisotropy == VK_TRUE ? std::max(1u, static_cast<uint32_t>(l.maxSamplerAnisotropy)) : 1u;
 
     caps_.formatSupport.clear();
     for (const Format fmt : allFormats()) {
@@ -456,6 +459,7 @@ Result<void> VulkanDevice::createLogicalDevice() {
     f2.features.textureCompressionBC = caps_.bc ? VK_TRUE : VK_FALSE;
     f2.features.textureCompressionETC2 = caps_.etc2 ? VK_TRUE : VK_FALSE;
     f2.features.textureCompressionASTC_LDR = caps_.astc ? VK_TRUE : VK_FALSE;
+    f2.features.samplerAnisotropy = caps_.maxSamplerAnisotropy > 1 ? VK_TRUE : VK_FALSE; // plan F6 Task 2
     VkDeviceCreateInfo ci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     ci.pNext = &f2;
     ci.queueCreateInfoCount = 1;

@@ -64,7 +64,8 @@ bool supportedRequired(const std::string& e) {
     return e == "KHR_lights_punctual" || e == "KHR_xmp_json_ld" || e == "KHR_draco_mesh_compression" ||
            e == "EXT_meshopt_compression" || e == "KHR_meshopt_compression" || e == "KHR_mesh_quantization" ||
            e == "KHR_texture_basisu" || e == "EXT_texture_webp" ||
-           e == "KHR_animation_pointer"; // plan F4 Task 2
+           e == "KHR_animation_pointer" || // plan F4 Task 2
+           e == "KHR_texture_transform";   // plan F6 Task 2
 }
 
 // Extensions with a planned phase F4..F16 (spec §11 / §7.2): in extensionsUsed they must give an info message.
@@ -75,7 +76,7 @@ bool laterPhase(const std::string& e) {
     if (e.rfind("KHR_materials_", 0) == 0) {
         return true; // F6
     }
-    return e == "KHR_texture_transform" || e == "EXT_mesh_gpu_instancing" ||
+    return e == "EXT_mesh_gpu_instancing" || // KHR_texture_transform: Supported from plan F6 Task 2
            e == "KHR_node_visibility" || e == "KHR_interactivity" || e == "KHR_node_hoverability" ||
            e == "KHR_node_selectability" || e == "KHR_gaussian_splatting" || e == "EXT_lights_image_based";
 }

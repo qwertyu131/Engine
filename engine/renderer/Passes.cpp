@@ -375,6 +375,10 @@ MaterialCB ModelRenderer::materialData(int i) const {
     cb.pbrParams[2] = f.normalScale;
     cb.pbrParams[3] = f.occlusionStrength;
     cb.alphaParams[0] = f.alphaCutoff;
+    // Plan F6 Task 2: KHR_texture_transform of the base slots from the pose (animatable; the rest value = the file's).
+    for (size_t s = 0; s < f.uv.size(); ++s) {
+        uvTransformRows(f.uv[s], cb.uvTransform[2 * s], cb.uvTransform[2 * s + 1]);
+    }
     return cb;
 }
 
@@ -410,7 +414,7 @@ void ModelRenderer::reportPointers(std::vector<asset::Diagnostic>& diags) {
                 continue;
             }
             const char* what = t.kind <= Kind::MeshWeights                 ? "node"
-                               : t.kind <= Kind::MaterialOcclusionStrength ? "material"
+                               : t.kind <= Kind::MaterialUvScale           ? "material"
                                : t.kind <= Kind::LightSpotOuter            ? "light"
                                                                            : "camera";
             if (std::find(kinds.begin(), kinds.end(), what) == kinds.end()) {
@@ -453,7 +457,10 @@ Result<void> ModelRenderer::makeDrawResources() {
             case Kind::MaterialEmissiveFactor:
             case Kind::MaterialAlphaCutoff:
             case Kind::MaterialNormalScale:
-            case Kind::MaterialOcclusionStrength: materialAnimated[i] = 1; break;
+            case Kind::MaterialOcclusionStrength:
+            case Kind::MaterialUvOffset: // plan F6 Task 2
+            case Kind::MaterialUvRotation:
+            case Kind::MaterialUvScale: materialAnimated[i] = 1; break;
             default: break;
             }
         }

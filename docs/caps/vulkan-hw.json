@@ -10,6 +10,7 @@
   "maxColorAttachments": 8,
   "maxVertexAttributes": 32,
   "maxUniformBufferBytes": 65536,
+  "maxSamplerAnisotropy": 16,
   "maxBindingsPerStage": {
     "cbuffer": 1048576,
     "texture": 1048576,

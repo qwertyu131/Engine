@@ -9,6 +9,7 @@ add_library(engine_asset STATIC
     Geometry.h
     Accessors.cpp
     Primitives.cpp
+    Materials.cpp
     Tangents.cpp
     Images.cpp
     Extensions.h

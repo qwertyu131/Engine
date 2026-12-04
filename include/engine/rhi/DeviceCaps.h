@@ -58,6 +58,9 @@ struct DeviceCaps {
     uint32_t maxColorAttachments = 0; // simultaneous render targets
     uint32_t maxVertexAttributes = 0; // vertex input elements
     uint64_t maxUniformBufferBytes = 0; // one uniform / constant buffer binding
+    // Plan F6 Task 2: D3D11 16 at every feature level; Vulkan limits.maxSamplerAnisotropy when the samplerAnisotropy
+    // feature is enabled, else 1 (no anisotropic filtering).
+    uint32_t maxSamplerAnisotropy = 1;
     BindingLimits maxBindingsPerStage;
 
     // Shader features.

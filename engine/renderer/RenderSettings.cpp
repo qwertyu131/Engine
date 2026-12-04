@@ -4,6 +4,7 @@
 #include "core/Assert.h"
 #include "core/Log.h"
 #include "settings/Scalability.h"
+#include <engine/rhi/DeviceCaps.h>
 
 #include <algorithm>
 #include <charconv>
@@ -61,9 +62,17 @@ constexpr ReferenceValue kReference[] = {
     {"r.IBL.Resolution", "256", "iblSampler.textureSize"},
     {"r.IBL.SpecularSamples", "1024", "iblSampler.ggxSampleCount"},
     {"r.IBL.DiffuseSamples", "2048", "iblSampler.lambertianSampleCount"},
+    // Plan F6 Task 2: Sample-Viewer sets TEXTURE_MAX_ANISOTROPY_EXT to the context's MAX_TEXTURE_MAX_ANISOTROPY_EXT
+    // (module l. 2128, 2373-2379); refgen recorded 16 (tests/golden/ref/sample-viewer-f06/settings.json maxAnisotropy).
+    {"r.Texture.MaxAnisotropy", "16", "settings.maxAnisotropy (MAX_TEXTURE_MAX_ANISOTROPY_EXT of refgen's Firefox)"},
 };
 
 } // namespace
+
+uint32_t effectiveMaxAnisotropy(const rhi::DeviceCaps& caps) {
+    const int32_t v = renderCVars().textureMaxAnisotropy->getInt();
+    return std::clamp<uint32_t>(static_cast<uint32_t>(std::max(1, v)), 1u, std::max(1u, caps.maxSamplerAnisotropy));
+}
 
 LightingSettings effectiveLighting() {
     const RenderCVars& c = renderCVars();
@@ -155,6 +164,7 @@ const RenderCVars& renderCVars() {
         c.shadowDistance = need("r.Shadow.Distance");
         c.shadowMaxPointLights = need("r.Shadow.MaxPointLights");
         c.shadowCache = need("r.Shadow.Cache");
+        c.textureMaxAnisotropy = need("r.Texture.MaxAnisotropy");
         c.sgShadowQuality = need("sg.ShadowQuality");
         c.sgLightingQuality = need("sg.LightingQuality");
         // T0 deformation limits and the CPU deformer (plan F4 Task 4, spec K-E). A value above the shader constant

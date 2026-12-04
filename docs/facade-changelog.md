@@ -228,3 +228,14 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 | Change | Why |
 |---|---|
 | `r.Shadow.Cache` registered default 0 -> 1, `[ShadowQuality@3]` row 0 -> 1 | the F5 sg 3 vs sg 4 diagnosis (plan F6 Task 1): without the cache, level 3 re-rendered all 63 shadow tiles of the animated reference scene every frame (18.40 ms vs 15.44 ms with the cache, vulkan, validation off; `docs/scalability.md`). The cache is pixel-neutral (F5 `unit.renderer.shadow.*`), so every f02..f05 render hash stays identical |
+
+## F6 (plan F6 Task 2): material extension data, KHR_texture_transform, anisotropic filtering
+
+| Change | Why |
+|---|---|
+| `rhi/Types.h`: `SamplerDesc::maxAnisotropy` (default 1; > 1 = anisotropic, clamped to the caps) | `r.Texture.MaxAnisotropy` for glTF samplers with LINEAR mag and `*_MIPMAP_LINEAR` min (Sample-Viewer `gltfWebGl.setSampler`); D3D11 `D3D11_FILTER_ANISOTROPIC`, Vulkan `anisotropyEnable` |
+| `rhi/DeviceCaps.h`: `maxSamplerAnisotropy` (after `maxUniformBufferBytes`; `capsToJson` / `capsFromJson`, `docs/caps/*.json` = 16) | D3D11 16 at every feature level; Vulkan `limits.maxSamplerAnisotropy` when the device has `samplerAnisotropy` (the RHI then enables the feature), else 1 |
+| `r.Texture.MaxAnisotropy` implemented (default 8; reference mode forces 16 = refgen's recorded `maxAnisotropy`) | applied when a scene is instantiated (not `RequiresPipelineRebuild`: no scalability row triggers a rebuild); resolver row "texture anisotropy" ON "<n>x, LINEAR mag + MIPMAP_LINEAR min" / OFF "r.Texture.MaxAnisotropy = 1" / OFF "device has no anisotropic filtering". Changes textured renders (accepted plan-owner decision; per-case evidence in the f06.t02 worklist row) |
+| `r.Asset.MaxInstances` (int, default 65536) | an `EXT_mesh_gpu_instancing` node keeps its first N instances, with a warning (Review Focus 1; rendering in Task 3) |
+| `KHR_texture_transform` Supported; resolver row "KHR_texture_transform" ON (shader-only UV matrix) | base texture slots; the pointer kinds `.../KHR_texture_transform/{offset,rotation,scale}` of the base slots animate (`SceneInfo::features` "material properties"); a material extension's own texture-transform pointer stays Off with that extension until its task |
+| `EXT_lights_image_based` now "supported from F8" | moved with the IBL work (plan F6 Global Constraints) |

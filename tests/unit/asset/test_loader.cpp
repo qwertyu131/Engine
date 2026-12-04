@@ -19,6 +19,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <string>
@@ -429,6 +430,173 @@ TEST_CASE("external .bin / .png: non-ASCII names with spaces, percent-encoded an
         CHECK(m.images[0].rgba8.at(1) == 0);
         CHECK_MESSAGE(l.diags.empty(), l.all());
     }
+}
+
+} // TEST_SUITE
+
+// --- plan F6 Task 2: material extension data, KHR_texture_transform, variants, visibility, instancing ----------------
+
+TEST_SUITE("asset.f06") {
+
+TEST_CASE("ClearCoatTest: clearcoat factors and its texture slots (factor / roughness / normal texture)") {
+    const Loaded l = load(sampleFile("ClearCoatTest", "glTF"));
+    const ModelData& m = ok(l);
+    REQUIRE(m.materials.size() > 16);
+    const Material& partial = m.materials[4]; // Partial_Coated: clearcoatTexture 5
+    REQUIRE(partial.clearcoat.has_value());
+    CHECK(partial.clearcoat->factor == 1.0f);
+    CHECK(partial.clearcoat->roughnessFactor == doctest::Approx(0.03f));
+    CHECK(partial.clearcoat->texture.valid());
+    CHECK_FALSE(partial.clearcoat->roughnessTexture.valid());
+    CHECK(partial.clearcoat->roughnessFactor == doctest::Approx(0.03f));
+    const Material& rough = m.materials[7]; // RoughVariations_Coated: clearcoatRoughnessTexture 1
+    REQUIRE(rough.clearcoat.has_value());
+    CHECK(rough.clearcoat->roughnessTexture.valid());
+    const Material& norm = m.materials[13]; // CoatNorm_Coated: clearcoatNormalTexture 3
+    REQUIRE(norm.clearcoat.has_value());
+    CHECK(norm.clearcoat->normalTexture.valid());
+    CHECK(norm.clearcoat->normalTexture.scale == 1.0f);
+    CHECK(norm.clearcoat->normalTexture.transform.scale == Vec2{1.0f, 1.0f}); // no transform: identity
+    CHECK_FALSE(m.materials[0].clearcoat.has_value());
+    // Extension textures set their image's colour space by usage (all linear here).
+    CHECK(m.images.at(static_cast<size_t>(norm.clearcoat->normalTexture.image)).usedAsLinear);
+    const std::vector<MaterialTextureSlot> slots = extensionTextureSlots(norm);
+    REQUIRE(slots.size() == 3);
+    CHECK(std::string(slots[2].name) == "KHR_materials_clearcoat.clearcoatNormalTexture");
+    CHECK_FALSE(slots[2].srgb);
+}
+
+TEST_CASE("TextureTransformTest: offset / rotation / scale / texCoord of the base colour texture") {
+    const Loaded l = load(sampleFile("TextureTransformTest", "glTF"));
+    const ModelData& m = ok(l);
+    CHECK(m.materials.at(0).baseColor.transform.offset == Vec2{0.5f, 0.0f});
+    CHECK(m.materials.at(1).baseColor.transform.offset == Vec2{0.0f, 0.5f});
+    CHECK(m.materials.at(2).baseColor.transform.offset == Vec2{0.5f, 0.5f});
+    CHECK(m.materials.at(3).baseColor.transform.rotation == doctest::Approx(0.39269908f));
+    CHECK(m.materials.at(3).baseColor.transform.scale == Vec2{1.0f, 1.0f});
+    CHECK(m.materials.at(3).baseColor.transform.texCoord == -1);
+    CHECK_FALSE(l.has(Diagnostic::Info, "KHR_texture_transform")); // Supported from F6 Task 2: no "parsed and ignored"
+    CHECK_FALSE(l.has(Diagnostic::Warning, "KHR_texture_transform"));
+}
+
+TEST_CASE("SheenChair / SpecularTest / IridescenceLamp / AnisotropyStrengthTest / TransmissionTest / "
+          "AttenuationTest / DispersionTest / DiffuseTransmissionTest / UnlitTest / EmissiveStrengthTest: parsed") {
+    {
+        const Loaded l1 = load(sampleFile("SheenChair", "glTF"));
+        const ModelData& m = ok(l1);
+        const auto it = std::find_if(m.materials.begin(), m.materials.end(), [](const Material& x) { return x.sheen.has_value(); });
+        REQUIRE(it != m.materials.end());
+        CHECK(it->sheen->roughnessFactor >= 0.0f);
+        if (it->sheen->colorTexture.valid()) {
+            CHECK(m.images.at(static_cast<size_t>(it->sheen->colorTexture.image)).usedAsSrgb); // sheen colour: sRGB
+        }
+        CHECK(m.variants.size() == 2);
+    }
+    {
+        const Loaded l2 = load(sampleFile("SpecularTest", "glTF"));
+        const ModelData& m = ok(l2);
+        CHECK(std::any_of(m.materials.begin(), m.materials.end(), [](const Material& x) { return x.specular.has_value(); }));
+    }
+    {
+        const Loaded l3 = load(sampleFile("IridescenceLamp", "glTF"));
+        const ModelData& m = ok(l3);
+        const auto it = std::find_if(m.materials.begin(), m.materials.end(),
+                                     [](const Material& x) { return x.iridescence.has_value(); });
+        REQUIRE(it != m.materials.end());
+        CHECK(it->iridescence->thicknessMax >= it->iridescence->thicknessMin);
+        CHECK(std::any_of(m.materials.begin(), m.materials.end(), [](const Material& x) { return x.hasIor; }));
+    }
+    {
+        const Loaded l4 = load(sampleFile("AnisotropyStrengthTest", "glTF"));
+        const ModelData& m = ok(l4);
+        CHECK(std::any_of(m.materials.begin(), m.materials.end(),
+                          [](const Material& x) { return x.anisotropy && x.anisotropy->strength > 0.0f; }));
+    }
+    {
+        const Loaded l5 = load(sampleFile("TransmissionTest", "glTF"));
+        const ModelData& m = ok(l5);
+        CHECK(std::any_of(m.materials.begin(), m.materials.end(),
+                          [](const Material& x) { return x.transmission && x.transmission->factor > 0.0f; }));
+    }
+    {
+        const Loaded l6 = load(sampleFile("AttenuationTest", "glTF"));
+        const ModelData& m = ok(l6);
+        CHECK(std::any_of(m.materials.begin(), m.materials.end(), [](const Material& x) {
+            return x.volume && std::isfinite(x.volume->attenuationDistance) && x.volume->attenuationDistance > 0.0f;
+        }));
+    }
+    {
+        const Loaded l7 = load(sampleFile("DispersionTest", "glTF"));
+        const ModelData& m = ok(l7);
+        CHECK(std::any_of(m.materials.begin(), m.materials.end(), [](const Material& x) { return x.dispersion > 0.0f; }));
+    }
+    {
+        const Loaded l8 = load(sampleFile("DiffuseTransmissionTest", "glTF"));
+        const ModelData& m = ok(l8);
+        CHECK(std::any_of(m.materials.begin(), m.materials.end(),
+                          [](const Material& x) { return x.diffuseTransmission.has_value(); }));
+        CHECK(std::any_of(m.materials.begin(), m.materials.end(), [](const Material& x) { return x.unlit; }));
+    }
+    {
+        const Loaded l9 = load(sampleFile("EmissiveStrengthTest", "glTF"));
+        const ModelData& m = ok(l9);
+        CHECK(std::any_of(m.materials.begin(), m.materials.end(), [](const Material& x) { return x.emissiveStrength > 1.0f; }));
+    }
+}
+
+TEST_CASE("MaterialsVariantsShoe: 3 variants, every primitive maps them") {
+    const Loaded l10 = load(sampleFile("MaterialsVariantsShoe", "glTF"));
+    const ModelData& m = ok(l10);
+    CHECK(m.variants == std::vector<std::string>{"midnight", "beach", "street"});
+    const Primitive& p = m.meshes.at(0).primitives.at(0);
+    CHECK(p.variantMaterials == std::vector<int>{0, 1, 2});
+}
+
+TEST_CASE("CubeVisibility: node 1 visible = false, node 5 visible = true, the others default true") {
+    const Loaded l11 = load(sampleFile("CubeVisibility", "glTF"));
+    const ModelData& m = ok(l11);
+    REQUIRE(m.nodes.size() > 5);
+    CHECK_FALSE(m.nodes[1].visible);
+    CHECK(m.nodes[5].visible);
+    CHECK(m.nodes[0].visible);
+}
+
+TEST_CASE("SimpleInstancing: 125 instances with their TRS; r.Asset.MaxInstances keeps the first N with a warning") {
+    const Loaded l = load(sampleFile("SimpleInstancing", "glTF"));
+    const ModelData& m = ok(l);
+    CHECK(m.nodes.at(0).instances.size() == 125);
+    const Loaded five = load(f06Dir() / "instancing5.gltf");
+    const ModelData& m5 = ok(five);
+    REQUIRE(m5.nodes.at(0).instances.size() == 5);
+    CHECK(m5.nodes[0].instances[3][12] == 6.0f); // TRANSLATION (6, 0, 0)
+    CHECK(m5.nodes[0].instances[3][0] == 1.0f);  // identity rotation / scale
+    LoadOptions o;
+    o.maxInstances = 2;
+    const Loaded capped = load(f06Dir() / "instancing5.gltf", o);
+    CHECK(ok(capped).nodes.at(0).instances.size() == 2);
+    CHECK_MESSAGE(capped.has(Diagnostic::Warning, "5 instances exceed r.Asset.MaxInstances (2)"), capped.all());
+}
+
+TEST_CASE("KHR_materials_retroreflection from the raw JSON: factor and texture with its transform") {
+    const Loaded l = load(f06Dir() / "retroreflection.gltf");
+    const ModelData& m = ok(l);
+    REQUIRE(m.materials.at(0).retroreflection.has_value());
+    const Retroreflection& r = *m.materials[0].retroreflection;
+    CHECK(r.retroreflectionFactor == 0.75f);
+    REQUIRE(r.retroreflectionTexture.valid());
+    CHECK(r.retroreflectionTexture.transform.offset == Vec2{0.25f, 0.5f});
+    CHECK(r.retroreflectionTexture.transform.rotation == 0.5f);
+    CHECK(r.retroreflectionTexture.transform.scale == Vec2{2.0f, 3.0f});
+    CHECK(r.retroreflectionTexture.sampler == 0);
+    CHECK_MESSAGE(l.has(Diagnostic::Info, "KHR_materials_retroreflection"), l.all()); // still LaterPhase (Task 6)
+}
+
+TEST_CASE("Extensions.cpp: KHR_texture_transform Supported (no info line), EXT_lights_image_based from F8") {
+    const Loaded tt = load(sampleFile("TextureTransformTest", "glTF"));
+    CHECK_FALSE(tt.has(Diagnostic::Info, "KHR_texture_transform"));
+    const Loaded ibl = load(sampleFile("EnvironmentTest", "glTF-IBL"));
+    CHECK_MESSAGE(ibl.has(Diagnostic::Info, "EXT_lights_image_based"), ibl.all());
+    CHECK_MESSAGE(ibl.has(Diagnostic::Info, "supported from F8"), ibl.all());
 }
 
 } // TEST_SUITE

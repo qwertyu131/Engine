@@ -82,6 +82,25 @@ Result<void> validateAccessor(const Context& c, size_t accessor);
 // The bytes of a buffer view, range-checked against its buffer.
 Result<std::span<const std::byte>> bufferViewBytes(const Context& c, size_t view, const std::string& what);
 
+// --- GltfLoader.cpp / Materials.cpp (plan F6 Task 2) ---------------------------------------------------------
+// A textureInfo -> TextureRef (texture / image / sampler indices checked: the first error is stored in `err`), with its
+// KHR_texture_transform applied (applyTextureTransform). `what` names the slot in messages.
+TextureRef textureRef(const Context& c, const fastgltf::TextureInfo& t, float scale, const std::string& what,
+                      Result<void>& err);
+// KHR_texture_transform of `t` into r.transform (and the texCoord override into r.texCoord); warnings for a 0 scale
+// component and a huge rotation (reduced modulo 2 pi).
+void applyTextureTransform(const Context& c, const fastgltf::TextureInfo& t, const std::string& what, TextureRef& r);
+// The material extensions of material `index` (fastgltf's parse; KHR_materials_retroreflection and the
+// KHR_materials_ior presence from the raw "extensions" object `ext`, may be null). Exit 2 for schema violations.
+Result<void> convertMaterialExtensions(const Context& c, size_t index, const fastgltf::Material& s,
+                                       const nlohmann::json* ext, Material& o);
+// KHR_materials_variants mappings of one primitive -> out.variantMaterials (material indices checked, a variant mapped
+// twice is exit 2).
+Result<void> convertPrimitiveVariants(const Context& c, size_t mesh, size_t prim, const fastgltf::Primitive& in,
+                                      size_t materialCount, Primitive& out);
+// KHR_node_visibility (visible) and EXT_mesh_gpu_instancing (instances; r.Asset.MaxInstances) of node `index`.
+Result<void> convertNodeExtensions(const Context& c, size_t index, const fastgltf::Node& s, Node& o);
+
 // --- Primitives.cpp --------------------------------------------------------------------------------------
 // The primitive or nothing (dropped with a warning: no POSITION, r.Asset.MaxVertices exceeded).
 Result<bool> buildPrimitive(const Context& c, const ModelData& model, size_t mesh, size_t index,

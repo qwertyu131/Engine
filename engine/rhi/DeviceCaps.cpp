@@ -31,6 +31,7 @@ void forEachCapsField(const DeviceCaps& c, const std::function<void(std::string_
     num("maxColorAttachments", c.maxColorAttachments);
     num("maxVertexAttributes", c.maxVertexAttributes);
     num("maxUniformBufferBytes", c.maxUniformBufferBytes);
+    num("maxSamplerAnisotropy", c.maxSamplerAnisotropy);
     num("maxBindingsPerStage.cbuffer", c.maxBindingsPerStage.cbuffer);
     num("maxBindingsPerStage.texture", c.maxBindingsPerStage.texture);
     num("maxBindingsPerStage.sampler", c.maxBindingsPerStage.sampler);
@@ -185,6 +186,7 @@ Result<DeviceCaps> capsFromJson(std::string_view json) {
         c.maxColorAttachments = u32(j, "maxColorAttachments");
         c.maxVertexAttributes = u32(j, "maxVertexAttributes");
         c.maxUniformBufferBytes = number(j, "maxUniformBufferBytes", std::numeric_limits<int64_t>::max());
+        c.maxSamplerAnisotropy = u32(j, "maxSamplerAnisotropy");
         const nlohmann::json& b = member(j, "maxBindingsPerStage");
         c.maxBindingsPerStage = {u32(b, "cbuffer"), u32(b, "texture"), u32(b, "sampler"), u32(b, "storage")};
         c.computeShaders = boolean(j, "computeShaders");

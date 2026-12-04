@@ -109,7 +109,7 @@ AssetUsage fullUsage() {
     u.pointLights = u.spotLights = u.directionalLights = 1;
     u.extensionsUsed = {"KHR_texture_basisu", "KHR_draco_mesh_compression", "EXT_meshopt_compression",
                         "KHR_meshopt_compression", "KHR_mesh_quantization", "KHR_lights_punctual",
-                        "KHR_animation_pointer", "KHR_materials_transmission"};
+                        "KHR_animation_pointer", "KHR_materials_transmission", "KHR_texture_transform"};
     u.pointerKinds = {"node", "material"};
     return u;
 }
@@ -223,7 +223,14 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
         {"bloom", {S::Off, S::Off, S::Off}, {"from F8", "from F8", "from F8"}},
         {"screen percentage", {S::Off, S::Off, S::Off}, {"from F8", "from F8", "from F8"}},
         {"upscaler", {S::Off, S::Off, S::Off}, {"from F9", "from F9", "from F9"}},
-        {"texture anisotropy", {S::Off, S::Off, S::Off}, {"from F6", "from F6", "from F6"}},
+        // Plan F6 Task 2: r.Texture.MaxAnisotropy default 8, docs/caps maxSamplerAnisotropy 16 at every tier.
+        {"texture anisotropy", {S::On, S::On, S::On},
+         {"8x, LINEAR mag + MIPMAP_LINEAR min", "8x, LINEAR mag + MIPMAP_LINEAR min",
+          "8x, LINEAR mag + MIPMAP_LINEAR min"}},
+        {"KHR_texture_transform", {S::On, S::On, S::On},
+         {"shader-only UV matrix (base texture slots; extension slots with their extension)",
+          "shader-only UV matrix (base texture slots; extension slots with their extension)",
+          "shader-only UV matrix (base texture slots; extension slots with their extension)"}},
         // The later-phase extension the full usage lists (dynamic row after the table).
         {"KHR_materials_transmission", {S::Off, S::Off, S::Off}, {"renders from F6", "renders from F6", "renders from F6"}},
     };
@@ -274,12 +281,48 @@ TEST_CASE("switching cvars: each row names its cvar") {
         {"texture anisotropy", "r.Texture.MaxAnisotropy"},
         {"core PBR", ""},
         {"KHR_materials_transmission", ""},
+        {"KHR_texture_transform", ""},
     };
     for (const auto& [id, cvar] : want) {
         CAPTURE(id);
         const FeatureStatus* r = row(rows, id);
         REQUIRE(r != nullptr);
         CHECK(r->cvar == cvar);
+    }
+}
+
+TEST_CASE("plan F6 Task 2: texture anisotropy row: <n>x, r.Texture.MaxAnisotropy = 1, no device support, clamp to "
+          "the device; KHR_texture_transform used / unused") {
+    for (const eng::rhi::DeviceCaps* c : {&caps().t0, &caps().t1, &caps().t2}) {
+        CAPTURE(c->tier);
+        {
+            CVarScope s;
+            s.set("r.Texture.MaxAnisotropy", "1");
+            expectRow(resolveFull(*c), "any", "texture anisotropy", FeatureState::Off, "r.Texture.MaxAnisotropy = 1");
+        }
+        {
+            CVarScope s;
+            s.set("r.Texture.MaxAnisotropy", "16");
+            expectRow(resolveFull(*c), "any", "texture anisotropy", FeatureState::On, "16x, LINEAR mag + MIPMAP_LINEAR min");
+        }
+        eng::rhi::DeviceCaps none = *c;
+        none.maxSamplerAnisotropy = 1;
+        expectRow(resolveFull(none), "any", "texture anisotropy", FeatureState::Off, "device has no anisotropic filtering");
+        eng::rhi::DeviceCaps four = *c;
+        four.maxSamplerAnisotropy = 4; // clamped to the device
+        expectRow(resolveFull(four), "any", "texture anisotropy", FeatureState::On, "4x, LINEAR mag + MIPMAP_LINEAR min");
+    }
+    const AssetUsage none{};
+    const std::vector<FeatureStatus> rows = resolve(caps().t2, &none, {});
+    const FeatureStatus* tt = row(rows, "KHR_texture_transform");
+    REQUIRE(tt != nullptr);
+    CHECK_FALSE(tt->used);
+    CHECK(row(resolveFull(caps().t2), "KHR_texture_transform")->used);
+    // KHR_texture_transform is Supported: never a "renders from F6" dynamic row.
+    for (const FeatureStatus& r : resolveFull(caps().t2)) {
+        if (r.feature == "KHR_texture_transform") {
+            CHECK(r.state == FeatureState::On);
+        }
     }
 }
 
@@ -450,7 +493,7 @@ TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; pointer ex
 TEST_CASE("device table (usage null): every row used = false, no dynamic rows") {
     for (const eng::rhi::DeviceCaps* c : {&caps().t0, &caps().t1, &caps().t2, &caps().warp}) {
         const std::vector<FeatureStatus> rows = resolve(*c, nullptr);
-        CHECK(rows.size() == 26);
+        CHECK(rows.size() == 27); // plan F6 Task 2: + KHR_texture_transform
         for (const FeatureStatus& r : rows) {
             CAPTURE(r.feature);
             CHECK_FALSE(r.used);

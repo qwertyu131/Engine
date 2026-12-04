@@ -160,6 +160,8 @@ const nlohmann::json* arrayAt(const nlohmann::json& doc, const char* key) {
     return it != doc.end() && it->is_array() ? &*it : nullptr;
 }
 
+} // namespace
+
 TextureRef textureRef(const Context& c, const fastgltf::TextureInfo& t, float scale, const std::string& what,
                       Result<void>& err) {
     TextureRef r;
@@ -190,8 +192,11 @@ TextureRef textureRef(const Context& c, const fastgltf::TextureInfo& t, float sc
         }
         r.sampler = static_cast<int>(*tex.samplerIndex);
     }
+    applyTextureTransform(c, t, what, r); // plan F6 Task 2 (Materials.cpp)
     return r;
 }
+
+namespace {
 
 Mat4 identity() {
     return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -202,6 +207,7 @@ Result<ModelData> convert(Context& c) {
     ModelData m;
     m.extensionsUsed = a.extensionsUsed;
     m.extensionsRequired = a.extensionsRequired;
+    m.variants = a.materialVariants; // KHR_materials_variants (plan F6 Task 2)
     const auto checkIndex = [](size_t i, size_t n, const std::string& what) -> Result<void> {
         if (i >= n) {
             return std::unexpected(fail(std::format("{} {} does not exist ({} available)", what, i, n)));
@@ -271,8 +277,13 @@ Result<ModelData> convert(Context& c) {
                                                                   : AlphaMode::Opaque;
         o.alphaCutoff = s.alphaCutoff;
         o.doubleSided = s.doubleSided;
+        const nlohmann::json* ext = nullptr;
         if (jm && i < jm->size() && (*jm)[i].is_object() && (*jm)[i].contains("extensions")) {
-            o.extensionsJson = (*jm)[i]["extensions"].dump();
+            ext = &(*jm)[i]["extensions"];
+            o.extensionsJson = ext->dump();
+        }
+        if (auto r = convertMaterialExtensions(c, i, s, ext, o); !r) { // plan F6 Task 2 (Materials.cpp)
+            return std::unexpected(r.error());
         }
         m.materials.push_back(std::move(o));
     }
@@ -371,6 +382,9 @@ Result<ModelData> convert(Context& c) {
             o.light = static_cast<int>(*s.lightIndex);
         }
         o.weights.assign(s.weights.begin(), s.weights.end());
+        if (auto r = convertNodeExtensions(c, i, s, o); !r) { // KHR_node_visibility, EXT_mesh_gpu_instancing (F6)
+            return std::unexpected(r.error());
+        }
         if (const auto* trs = std::get_if<fastgltf::TRS>(&s.transform)) {
             o.translation = {trs->translation[0], trs->translation[1], trs->translation[2]};
             o.rotation = {trs->rotation[0], trs->rotation[1], trs->rotation[2], trs->rotation[3]};
@@ -965,6 +979,9 @@ LoadOptions loadOptionsFromCVars() {
                           "Most joints per skin; a larger skin is ignored (its nodes draw unskinned) with a warning");
     CVar* targets = capInt("r.Asset.MaxMorphTargets", static_cast<int32_t>(def.maxMorphTargets),
                            "Most morph targets per primitive; the first ones are used, with a warning");
+    CVar* instances = capInt("r.Asset.MaxInstances", static_cast<int32_t>(def.maxInstances),
+                             "Most EXT_mesh_gpu_instancing instances per node; the first ones are used, with a warning "
+                             "(plan F6 Task 2)");
     CVar* mib = reg.find("r.Asset.MaxFileBytes");
     if (!mib) {
         mib = reg.registerInt("r.Asset.MaxFileBytes", static_cast<int32_t>(def.maxFileBytes >> 20),
@@ -978,6 +995,7 @@ LoadOptions loadOptionsFromCVars() {
     o.maxAnimationKeys = static_cast<uint64_t>(keys->getInt());
     o.maxJoints = static_cast<uint32_t>(joints->getInt());
     o.maxMorphTargets = static_cast<uint32_t>(targets->getInt());
+    o.maxInstances = static_cast<uint32_t>(instances->getInt());
     return o;
 }
 

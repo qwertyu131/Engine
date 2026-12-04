@@ -1,6 +1,41 @@
 {
   "phase": "f06",
-  "comment": "Plan F6 golden phase. Each task includes its generated t<N>_cases.json (scripts/gen_material_subset.py --cases --task N) here and adds its hand-written cases (T0 own golden + sanity, probes) below.",
-  "include": [],
-  "cases": []
+  "comment": "Plan F6 golden phase. Each task includes its generated t<N>_cases.json (scripts/gen_material_subset.py --cases --task N) here and adds its hand-written cases (T0 own golden + sanity, probes) below. Task 2: TextureTransformTest on D3D11 FL10_0 (T0) vs its own FL10_0 golden (K-C (a)) and vs Sample-Viewer (K-C (b) sanity).",
+  "include": [
+    "t2_cases.json"
+  ],
+  "cases": [
+    {
+      "name": "TextureTransformTest.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/TextureTransformTest/glTF/TextureTransformTest.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f06/TextureTransformTest.d3d11_fl10_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 (D3D11 FL10_0) vs its own FL10_0 golden (generated once at plan F6 Task 2, spec K-C (a)); validation 0 is the headless exit code",
+      "set": "f06-t2-t0"
+    },
+    {
+      "name": "TextureTransformTest.d3d11_fl10_0.sanity",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/TextureTransformTest/glTF/TextureTransformTest.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/sample-viewer-f06/TextureTransformTest.png",
+      "thresholdFlip": 0.1,
+      "thresholdReason": "K-C (b) T0 sanity vs Sample-Viewer 1.1.0 (mean FLIP <= 0.10)",
+      "set": "f06-t2-t0"
+    }
+  ]
 }

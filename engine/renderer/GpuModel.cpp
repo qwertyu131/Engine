@@ -2,9 +2,11 @@
 #include "GpuModel.h"
 
 #include "CpuDeform.h"
+#include "RenderSettings.h"
 #include "asset/Geometry.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <format>
 #include <map>
@@ -17,8 +19,11 @@ using namespace rhi;
 
 constexpr int kTexBase = 0, kTexMr = 1, kTexNormal = 2, kTexOcclusion = 3, kTexEmissive = 4;
 
-SamplerDesc samplerOf(const asset::Sampler& s, bool& usesMips) {
+SamplerDesc samplerOf(const asset::Sampler& s, bool& usesMips, uint32_t maxAnisotropy) {
     SamplerDesc d;
+    // Plan F6 Task 2 (Sample-Viewer gltfWebGl.setSampler): anisotropic filtering only for LINEAR mag with
+    // NEAREST_MIPMAP_LINEAR / LINEAR_MIPMAP_LINEAR min.
+    d.maxAnisotropy = s.magFilter == asset::Filter::Linear && s.mipFilter == asset::MipFilter::Linear ? maxAnisotropy : 1u;
     d.magFilter = s.magFilter == asset::Filter::Nearest ? Filter::Nearest : Filter::Linear;
     d.minFilter = s.minFilter == asset::Filter::Nearest ? Filter::Nearest : Filter::Linear;
     usesMips = s.mipFilter != asset::MipFilter::None;
@@ -35,6 +40,26 @@ SamplerDesc samplerOf(const asset::Sampler& s, bool& usesMips) {
     d.addressW = AddressMode::Repeat;
     return d;
 }
+
+} // namespace
+
+void uvTransformRows(const asset::TextureTransform& t, float r0[4], float r1[4]) {
+    r0[0] = 1.0f, r0[1] = 0.0f, r0[2] = 0.0f, r0[3] = 0.0f;
+    r1[0] = 0.0f, r1[1] = 1.0f, r1[2] = 0.0f, r1[3] = 0.0f;
+    if (!t.present) {
+        return;
+    }
+    const double s = std::sin(static_cast<double>(t.rotation));
+    const double c = std::cos(static_cast<double>(t.rotation));
+    r0[0] = static_cast<float>(c * t.scale[0]);
+    r0[1] = static_cast<float>(s * t.scale[1]);
+    r0[2] = t.offset[0];
+    r1[0] = static_cast<float>(-s * t.scale[0]);
+    r1[1] = static_cast<float>(c * t.scale[1]);
+    r1[2] = t.offset[1];
+}
+
+namespace {
 
 void identityUv(MaterialCB& cb) {
     for (int slot = 0; slot < 5; ++slot) {
@@ -90,19 +115,23 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
     const DeviceCaps& caps = dev_.caps();
     const bool t0 = caps.backend == Backend::D3D11 && caps.tier == 0;
 
-    // Samplers: one per glTF sampler, + the default (repeat, linear, mipmapped).
+    // Samplers: one per glTF sampler, + the default (repeat, linear, mipmapped: LINEAR / LINEAR_MIPMAP_LINEAR, so it
+    // gets the anisotropy too, as Sample-Viewer's default gltfSampler).
+    const uint32_t anisotropy = effectiveMaxAnisotropy(caps);
     std::vector<SamplerHandle> samplers;
     std::vector<bool> samplerMips;
     for (const asset::Sampler& s : model.samplers) {
         bool mips = true;
-        auto h = dev_.createSampler(samplerOf(s, mips));
+        auto h = dev_.createSampler(samplerOf(s, mips, anisotropy));
         if (!h) {
             return std::unexpected(h.error());
         }
         samplers.push_back(keep(*h));
         samplerMips.push_back(mips);
     }
-    auto defSampler = dev_.createSampler(SamplerDesc{});
+    SamplerDesc defDesc;
+    defDesc.maxAnisotropy = anisotropy;
+    auto defSampler = dev_.createSampler(defDesc);
     if (!defSampler) {
         return std::unexpected(defSampler.error());
     }
@@ -197,6 +226,7 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
             }
             out.textures[s] = *tex;
             out.samplers[s] = samplerFor(t.sampler);
+            uvTransformRows(t.transform, cb.uvTransform[2 * s], cb.uvTransform[2 * s + 1]); // plan F6 Task 2
             sets[s] = t.texCoord;
             if (t.texCoord > 1) {
                 warn(std::format("material {} {}Texture uses TEXCOORD_{}: the F1 PBR shader has TEXCOORD_0 / 1 only, "

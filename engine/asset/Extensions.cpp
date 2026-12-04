@@ -7,8 +7,10 @@
 //   F4          KHR_animation_pointer (plan F4 Task 2: channel pointers parsed and validated, GltfLoader.cpp; the
 //               targets are resolved in Task 5);
 //   F6          every KHR_materials_* of §7.2, KHR_texture_transform, KHR_materials_variants (§11 F6), and the
-//               render extensions §11 gives no own phase: EXT_mesh_gpu_instancing, KHR_node_visibility,
-//               EXT_lights_image_based (optional);
+//               render extensions §11 gives no own phase: EXT_mesh_gpu_instancing, KHR_node_visibility. Each entry
+//               stays LaterPhase until the plan F6 task that renders it flips it to Supported (KHR_texture_transform:
+//               Task 2), so a used-but-unrendered extension is never silently Supported;
+//   F8          EXT_lights_image_based (optional; plan F6 moved it to F8 with the IBL work);
 //   F6b         KHR_gaussian_splatting;
 //   F16         KHR_interactivity, KHR_node_hoverability, KHR_node_selectability.
 // Not in the table (Unknown): archived KHR_materials_pbrSpecularGlossiness / KHR_xmp / KHR_techniques_webgl,
@@ -54,10 +56,10 @@ constexpr std::array kTable = {
     Entry{"KHR_materials_unlit", {S::LaterPhase, "F6", "material extension"}},
     Entry{"KHR_materials_variants", {S::LaterPhase, "F6", "material variants"}},
     Entry{"KHR_materials_volume", {S::LaterPhase, "F6", "material extension"}},
-    Entry{"KHR_texture_transform", {S::LaterPhase, "F6", "texture coordinate transform"}},
+    Entry{"KHR_texture_transform", {S::Supported, "F6", "texture coordinate transform (plan F6 Task 2)"}},
     Entry{"EXT_mesh_gpu_instancing", {S::LaterPhase, "F6", "GPU instancing"}},
     Entry{"KHR_node_visibility", {S::LaterPhase, "F6", "node visibility"}},
-    Entry{"EXT_lights_image_based", {S::LaterPhase, "F6", "image-based lights (optional)"}},
+    Entry{"EXT_lights_image_based", {S::LaterPhase, "F8", "image-based lights (optional; plan F6: with the F8 IBL work)"}},
     Entry{"KHR_gaussian_splatting", {S::LaterPhase, "F6b", "Gaussian splats"}},
     Entry{"KHR_interactivity", {S::LaterPhase, "F16", "behaviour graphs"}},
     Entry{"KHR_node_hoverability", {S::LaterPhase, "F16", "hover events"}},

@@ -40,6 +40,11 @@ struct MaterialCB {
     uint32_t texCoordSets2[4]; // emissive
     float uvTransform[10][4];
 };
+// KHR_texture_transform (plan F6 Task 2): the two MaterialCB::uvTransform rows of a texture, Sample-Viewer
+// updateTextureTransforms: M = T(offset) * R(rotation) * S(scale) with R = mat3(c, -s, 0, s, c, 0, 0, 0, 1) (gl-matrix,
+// column-major), so uv' = (c sx u + s sy v + ox, -s sx u + c sy v + oy); sin / cos in double as JavaScript. Without the
+// extension the identity rows.
+void uvTransformRows(const asset::TextureTransform& t, float r0[4], float r1[4]);
 inline constexpr uint32_t kObjectUnlit = 1u;       // ObjectCB::morphInfo[3] bits (shaders/common/bindings.hlsli)
 inline constexpr uint32_t kObjectNoNormalMap = 2u;
 inline constexpr uint32_t kObjectFlatNormal = 4u; // GpuPrimitive::flatNormal (plan F4 Task 6)

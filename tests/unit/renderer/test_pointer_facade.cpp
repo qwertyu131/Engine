@@ -153,6 +153,32 @@ TEST_CASE("pointer_material: baseColorFactor red at t = 0.1, green at t = 1") {
     done(f);
 }
 
+// Plan F6 Task 2: tests/assets/f06/pointer_uv_offset.gltf (scripts/make_f06_assets.py): KHR_texture_transform offset of
+// the base colour texture animated (0, 0) -> (1, 0) over 2 s; the quad centre samples the red texel at t = 0.1 and the green
+// one at t = 1; SceneInfo::features lists the material pointer kind On (no Off entry for KHR_texture_transform).
+TEST_CASE("pointer_uv_offset: KHR_texture_transform offset pointer moves the probe from red (t = 0.1) to green (t = 1)") {
+    Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f06" / "pointer_uv_offset.gltf");
+    PointerCVars cv(*f.r);
+    const auto red = pixel(renderAt(f, 0.1), kSize / 2, kSize / 2);
+    const auto green = pixel(renderAt(f, 1.0), kSize / 2, kSize / 2);
+    CAPTURE(red[0]);
+    CAPTURE(red[1]);
+    CAPTURE(green[0]);
+    CAPTURE(green[1]);
+    CHECK(isRed(red));
+    CHECK(isGreen(green));
+    const eng::SceneInfo si = f.r->sceneInfo(f.scene);
+    CHECK(feature(si, "KHR_animation_pointer: KHR_texture_transform") == nullptr);
+    const eng::FeatureStatus* on = feature(si, "KHR_animation_pointer");
+    REQUIRE(on);
+    CHECK(on->state == eng::FeatureState::On);
+    CHECK(on->detail == "material properties");
+    const std::vector<eng::AnimationInfo> anims = f.r->animations(f.scene);
+    REQUIRE(anims.size() == 1);
+    CHECK(anims[0].ignoredChannels == 0);
+    done(f);
+}
+
 TEST_CASE("pointer_unsupported: loads, warns once, the Off pointer is a feature entry, every channel ignored, renders") {
     Fixture f = open(f04("pointer_unsupported.gltf"));
     const eng::AssetInfo* info = f.r->assetInfo(f.asset);

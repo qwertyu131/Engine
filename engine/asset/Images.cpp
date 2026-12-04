@@ -193,6 +193,9 @@ Result<void> loadImages(const Context& c, ModelData& model) {
         use(m.metallicRoughness, false);
         use(m.normal, false);
         use(m.occlusion, false);
+        for (const MaterialTextureSlot& s : extensionTextureSlots(m)) { // plan F6 Task 2
+            use(*s.ref, s.srgb);
+        }
     }
     const nlohmann::json* jimages = nullptr;
     if (const auto it = c.json.find("images"); it != c.json.end() && it->is_array()) {

@@ -40,7 +40,7 @@
       "time": 0.25,
       "ref": "../ref/f04/smoke_AnimatedCube@0.25.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at Task 3, plan F4 Task 3); a regression gate"
+      "thresholdReason": "vs its own D3D11 golden (generated once on D3D11 by this renderer at Task 3, plan F4 Task 3); a regression gate; golden regenerated at plan F6 Task 2 (anisotropic filtering: the F4 golden gave mean FLIP 0.0148 > 0.01)"
     },
     {
       "name": "smoke.AnimatedCube.t0.25.vulkan",

@@ -50,6 +50,7 @@ enum class Detail : uint8_t {
     ShadowPoint,       // "6 x <res> px cube tiles, <filter>"
     ShadowFilter,      // Hard | PCF (3 x 3) | Fallback PCF for PCSS
     Basisu,            // the KTX2 transcode target (TextureUpload.cpp transcodeSupport, Ktx2.cpp order)
+    Anisotropy,        // plan F6 Task 2: "<n>x, LINEAR mag + MIPMAP_LINEAR min" or the reason it is off
 };
 
 struct Cell {
@@ -88,6 +89,7 @@ constexpr Cell kSpecular{S::On, "GGX specular lobe"};
 constexpr Cell kIrradiance{S::On, "irradiance map"};
 constexpr Cell kOcclusion{S::On, "glTF occlusion texture"};
 constexpr Cell kF6{S::Off, "from F6"};
+constexpr Cell kUvTransform{S::On, "shader-only UV matrix (base texture slots; extension slots with their extension)"};
 constexpr Cell kF8{S::Off, "from F8"};
 constexpr Cell kF9{S::Off, "from F9"};
 constexpr Cell kNoDepth{S::Off, "no D32_FLOAT depth attachment"};
@@ -140,8 +142,10 @@ constexpr CapabilityRow kRows[] = {
     {"screen percentage", {kF8, kF8, kF8}, CapsReq::None, kF8, "r.ScreenPercentage", kNone, Use::Always, "",
         Detail::None},
     {"upscaler", {kF9, kF9, kF9}, CapsReq::None, kF9, "r.Upscaler.Mode", kNone, Use::Always, "", Detail::None},
-    {"texture anisotropy", {kF6, kF6, kF6}, CapsReq::None, kF6, "r.Texture.MaxAnisotropy", kNone, Use::Always, "",
-        Detail::None},
+    {"texture anisotropy", {kComputed, kComputed, kComputed}, CapsReq::None, kComputed, "r.Texture.MaxAnisotropy", kNone,
+        Use::Always, "", Detail::Anisotropy},
+    {"KHR_texture_transform", {kUvTransform, kUvTransform, kUvTransform}, CapsReq::None, kUvTransform, "", kNone,
+        Use::Extension, "KHR_texture_transform", Detail::None},
 };
 // clang-format on
 
@@ -328,6 +332,19 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
                                          : std::format("PCF (3 x 3): '{}' is not Hard or PCF", f);
             }
         }
+        return;
+    }
+    case Detail::Anisotropy: {
+        if (in.caps.maxSamplerAnisotropy < 2) {
+            out = {out.feature, S::Off, "device has no anisotropic filtering", out.cvar, out.used};
+            return;
+        }
+        const uint32_t n = effectiveMaxAnisotropy(in.caps);
+        if (n < 2) {
+            out = {out.feature, S::Off, "r.Texture.MaxAnisotropy = 1", out.cvar, out.used};
+            return;
+        }
+        out = {out.feature, S::On, std::format("{}x, LINEAR mag + MIPMAP_LINEAR min", n), out.cvar, out.used};
         return;
     }
     case Detail::Basisu: {

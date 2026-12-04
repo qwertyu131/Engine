@@ -15,6 +15,13 @@
 // the skin's joint count, a KHR_animation_pointer pointer without a leading '/' or with a '~' escape other
 // than ~0 / ~1. Channel targets come from the raw JSON target.path; a channel with neither a node nor a pointer is
 // ignored (info).
+// Material extensions, KHR_texture_transform, KHR_materials_variants, KHR_node_visibility, EXT_mesh_gpu_instancing
+// (plan F6 Task 2, Materials.cpp): a value the pinned glTF-Validator rejects is exit 2 (a factor outside its schema
+// range, ior in (0, 1), attenuationDistance <= 0, a texture / variant / material index out of range, a variant mapped
+// twice in one primitive, an extension texture's TEXCOORD_n >= 4 the primitive lacks, a non-boolean visible); a value
+// it accepts but that cannot render as written is a warning with a safe value (retroreflectionFactor outside [0, 1]
+// clamped, iridescence thickness minimum > maximum, a texture-transform scale with a 0 component, a huge rotation
+// reduced modulo 2 pi, instancing attributes of different counts or over r.Asset.MaxInstances: the first instances).
 // Diagnostics (Warning / Info, Extensions.cpp): an unknown extension in extensionsUsed is a warning and ignored;
 // a known later-phase one is parsed and ignored with an info message; caps exceeded (MaxTextureSize downscales,
 // MaxVertices drops the primitive) are warnings.
@@ -37,6 +44,8 @@ struct LoadOptions {
     uint64_t maxAnimationKeys = 1u << 20; // r.Asset.MaxAnimationKeys: a sampler with more keys is dropped with its channels
     uint32_t maxJoints = 4096;            // r.Asset.MaxJoints: a skin with more joints is ignored (nodes draw unskinned)
     uint32_t maxMorphTargets = 256;       // r.Asset.MaxMorphTargets: a primitive keeps its first targets
+    // Plan F6 Task 2 (Review Focus 1): r.Asset.MaxInstances: an EXT_mesh_gpu_instancing node keeps its first N instances.
+    uint32_t maxInstances = 65536;
 };
 
 struct Diagnostic {
@@ -48,7 +57,7 @@ struct Diagnostic {
 Result<ModelData> loadGltf(const std::filesystem::path& path, const LoadOptions& options, std::vector<Diagnostic>* diags);
 
 // r.Asset.MaxTextureSize / r.Asset.MaxVertices / r.Asset.MaxFileBytes / r.Asset.MaxAnimationKeys / r.Asset.MaxJoints /
-// r.Asset.MaxMorphTargets (registered on first use, CVarFlags::None).
+// r.Asset.MaxMorphTargets / r.Asset.MaxInstances (registered on first use, CVarFlags::None).
 // MaxFileBytes is in MiB (an int cvar). The facade (Task 4) passes this to loadGltf.
 LoadOptions loadOptionsFromCVars();
 

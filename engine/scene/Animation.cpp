@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <optional>
 #include <format>
 #include <string>
 #include <unordered_set>
@@ -316,6 +317,51 @@ PointerTarget materialPointer(const asset::ModelData& m, std::string_view ptr, c
     return unsupported(ptr);
 }
 
+// Plan F6 Task 2: KHR_texture_transform of a base texture slot. `tex` = the textureInfo segment index in s; s[tex + 1..]
+// = extensions / KHR_texture_transform / <property>. nullopt when the pointer is not of this form.
+std::optional<PointerTarget> uvPointer(const asset::ModelData& m, std::string_view ptr, const std::vector<std::string>& s) {
+    if (s.size() < 6 || s[0] != "materials") {
+        return std::nullopt;
+    }
+    const int i = arrayIndex(s[1], m.materials.size());
+    size_t tex = 0;
+    if (s.size() == 7 && s[2] == "pbrMetallicRoughness" && (s[3] == "baseColorTexture" || s[3] == "metallicRoughnessTexture")) {
+        tex = 3;
+    } else if (s.size() == 6 && (s[2] == "normalTexture" || s[2] == "occlusionTexture" || s[2] == "emissiveTexture")) {
+        tex = 2;
+    } else {
+        return std::nullopt;
+    }
+    if (s[tex + 1] != "extensions" || s[tex + 2] != "KHR_texture_transform" || i < 0) {
+        return std::nullopt;
+    }
+    const asset::Material& mat = m.materials[i];
+    const std::string& name = s[tex];
+    const int slot = name == "baseColorTexture"           ? kUvSlotBaseColor
+                     : name == "metallicRoughnessTexture" ? kUvSlotMetallicRoughness
+                     : name == "normalTexture"            ? kUvSlotNormal
+                     : name == "occlusionTexture"         ? kUvSlotOcclusion
+                                                          : kUvSlotEmissive;
+    const asset::TextureRef* refs[kUvSlots] = {&mat.baseColor, &mat.metallicRoughness, &mat.normal, &mat.occlusion,
+                                               &mat.emissive};
+    if (!refs[slot]->valid() || !refs[slot]->transform.present) {
+        return unsupported(ptr, "the texture has no KHR_texture_transform (no rest value)");
+    }
+    const std::string& prop = s[tex + 3];
+    PointerTarget t;
+    if (prop == "offset") {
+        t = target(Kind::MaterialUvOffset, i, 2);
+    } else if (prop == "rotation") {
+        t = target(Kind::MaterialUvRotation, i, 1);
+    } else if (prop == "scale") {
+        t = target(Kind::MaterialUvScale, i, 2);
+    } else {
+        return unsupported(ptr);
+    }
+    t.slot = slot;
+    return t;
+}
+
 PointerTarget lightPointer(const asset::ModelData& m, std::string_view ptr, const std::vector<std::string>& s) {
     const int i = arrayIndex(s[3], m.lights.size());
     if (i < 0) {
@@ -392,15 +438,20 @@ PointerTarget cameraPointer(const asset::ModelData& m, std::string_view ptr, con
 
 PointerTarget resolvePointer(const asset::ModelData& m, std::string_view ptr) {
     const std::vector<std::string> s = splitPointer(ptr);
-    // Off rules first (plan F4 Task 5): recognised, rendered from F6.
+    // Plan F6 Task 2: KHR_texture_transform of the base texture slots renders.
+    if (auto uv = uvPointer(m, ptr, s)) {
+        return *uv;
+    }
+    // Off rules first (plan F4 Task 5): recognised, rendered from F6. A material extension's own texture transform is
+    // Off with that extension (plan F6 Task 2: it renders with the extension's task), before the generic rule.
+    if (s.size() >= 4 && s[0] == "materials" && s[2] == "extensions" && s[3].starts_with("KHR_materials_") &&
+        arrayIndex(s[1], m.materials.size()) >= 0) {
+        return off(s[3]);
+    }
     for (size_t i = 0; i + 1 < s.size(); ++i) {
         if (s[i] == "extensions" && s[i + 1] == "KHR_texture_transform") {
             return off("KHR_texture_transform");
         }
-    }
-    if (s.size() >= 4 && s[0] == "materials" && s[2] == "extensions" && s[3].starts_with("KHR_materials_") &&
-        arrayIndex(s[1], m.materials.size()) >= 0) {
-        return off(s[3]);
     }
     if (s.size() == 5 && s[0] == "nodes" && s[2] == "extensions" && s[3] == "KHR_node_visibility" &&
         s[4] == "visible" && arrayIndex(s[1], m.nodes.size()) >= 0) {
@@ -495,6 +546,8 @@ Pose restPose(const asset::ModelData& model) {
         f.alphaCutoff = src.alphaCutoff;
         f.normalScale = src.normal.valid() ? src.normal.scale : 1.0f;
         f.occlusionStrength = src.occlusion.valid() ? src.occlusion.scale : 1.0f;
+        f.uv = {src.baseColor.transform, src.metallicRoughness.transform, src.normal.transform, src.occlusion.transform,
+                src.emissive.transform};
     }
     p.lights = model.lights;
     p.cameras = model.cameras;
@@ -530,6 +583,9 @@ void applyChannel(const asset::Animation& anim, const asset::AnimationChannel& c
     case Kind::MaterialAlphaCutoff: pose.materials[idx].alphaCutoff = v[0]; break;
     case Kind::MaterialNormalScale: pose.materials[idx].normalScale = v[0]; break;
     case Kind::MaterialOcclusionStrength: pose.materials[idx].occlusionStrength = v[0]; break;
+    case Kind::MaterialUvOffset: pose.materials[idx].uv[static_cast<size_t>(tg.slot)].offset = {v[0], v[1]}; break;
+    case Kind::MaterialUvRotation: pose.materials[idx].uv[static_cast<size_t>(tg.slot)].rotation = v[0]; break;
+    case Kind::MaterialUvScale: pose.materials[idx].uv[static_cast<size_t>(tg.slot)].scale = {v[0], v[1]}; break;
     case Kind::LightColor: pose.lights[idx].color = {v[0], v[1], v[2]}; break;
     case Kind::LightIntensity: pose.lights[idx].intensity = v[0]; break;
     case Kind::LightRange: pose.lights[idx].range = v[0]; break;
@@ -655,6 +711,9 @@ std::span<float> poseField(Pose& pose, const PointerTarget& tg) {
     case Kind::MaterialAlphaCutoff: return {&pose.materials[i].alphaCutoff, 1};
     case Kind::MaterialNormalScale: return {&pose.materials[i].normalScale, 1};
     case Kind::MaterialOcclusionStrength: return {&pose.materials[i].occlusionStrength, 1};
+    case Kind::MaterialUvOffset: return pose.materials[i].uv[static_cast<size_t>(tg.slot)].offset;
+    case Kind::MaterialUvRotation: return {&pose.materials[i].uv[static_cast<size_t>(tg.slot)].rotation, 1};
+    case Kind::MaterialUvScale: return pose.materials[i].uv[static_cast<size_t>(tg.slot)].scale;
     case Kind::LightColor: return pose.lights[i].color;
     case Kind::LightIntensity: return {&pose.lights[i].intensity, 1};
     case Kind::LightRange: return {&pose.lights[i].range, 1};

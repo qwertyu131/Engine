@@ -1,0 +1,306 @@
+"""F6 material-extension test fixtures (plan F6 Task 2; later tasks add theirs) under tests/assets/f06/.
+
+Usage:
+    python scripts/make_f06_assets.py            # (re)writes every fixture
+    python scripts/make_f06_assets.py --check    # exit 1 if a committed fixture differs from what this writes
+
+Layout:
+    bad/       hostile material-extension / texture-transform / variants / visibility / instancing data (plan F6
+               Review Focus 1). bad/expected.json lists every fixture with what the loader must do and the pinned
+               glTF-Validator's verdict (tests/assets/tools/gltf_validator-2.0.0-dev.3.10, measured on each file):
+                 "exit": 2        the loader refuses it with "message" in its error; the validator reports "validator"
+                                  as an error (the F3 parity rule);
+                 "warning": str   the loader loads it with a warning containing the text and a clamped / safe value;
+                                  the validator reports no error for it ("validator": "none" or the info / warning
+                                  code it gives).
+    *.gltf     valid fixtures: retroreflection (KHR_materials_retroreflection read from the raw JSON, factor 0.75, its
+               texture with a KHR_texture_transform), instancing5 (EXT_mesh_gpu_instancing, 5 instances: the
+               r.Asset.MaxInstances cap test).
+
+Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
+one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
+(JSON has no NaN / Infinity), so the "NaN" cases use 1e999, which JSON parsers read as out of range. Stdlib only.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import copy
+import json
+import struct
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+OUT = REPO / "tests" / "assets" / "f06"
+GENERATOR = "scripts/make_f06_assets.py"
+# A 1 x 1 opaque white RGBA PNG (fixed bytes, no zlib-version dependence).
+PNG_1X1 = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4//8/AwAI/AL+XJ/PPwAAAABJRU5ErkJggg==")
+OVERFLOW = "1e999"  # written raw into the JSON text (see the module docstring)
+
+
+def png_stored(w: int, h: int, rgba: bytes) -> bytes:
+    """An RGBA PNG whose zlib stream uses stored (uncompressed) deflate blocks: the bytes do not depend on a zlib
+    build, so --check compares them exactly."""
+    import zlib as _z  # crc32 / adler32 only (fixed functions)
+    raw = b"".join(bytes([0]) + rgba[y * w * 4:(y + 1) * w * 4] for y in range(h))
+    blocks = bytearray([0x78, 0x01])
+    for i in range(0, max(len(raw), 1), 65535):
+        part = raw[i:i + 65535]
+        final = 1 if i + 65535 >= len(raw) else 0
+        blocks += bytes([final]) + struct.pack("<HH", len(part), len(part) ^ 0xFFFF) + part
+    blocks += struct.pack(">I", _z.adler32(raw))
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", _z.crc32(tag + data) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+    return bytes([0x89]) + b"PNG" + bytes([13, 10, 26, 10]) + chunk(b"IHDR", ihdr) + chunk(b"IDAT", bytes(blocks)) + chunk(b"IEND", b"")
+
+
+def f32(values) -> bytes:
+    return b"".join(struct.pack("<f", v) for v in values)
+
+
+class Doc:
+    """A textured quad on node 0; add() appends a blob as a bufferView + accessor and returns the accessor index."""
+
+    def __init__(self):
+        self.data = bytearray()
+        self.views: list[dict] = []
+        self.accessors: list[dict] = []
+        pos = self.add(f32([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), "VEC3", 4, target=34962,
+                       minmax=([-1.0, -1.0, 0.0], [1.0, 1.0, 0.0]))
+        nrm = self.add(f32([0, 0, 1] * 4), "VEC3", 4, target=34962)
+        uv = self.add(f32([0, 1, 1, 1, 1, 0, 0, 0]), "VEC2", 4, target=34962)
+        idx = self.add(struct.pack("<6H", 0, 1, 2, 0, 2, 3), "SCALAR", 6, 5123, target=34963)
+        self.prim: dict = {"attributes": {"POSITION": pos, "NORMAL": nrm, "TEXCOORD_0": uv}, "indices": idx,
+                           "material": 0}
+        self.material: dict = {"name": "m0", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}
+        self.doc: dict = {
+            "asset": {"version": "2.0", "generator": GENERATOR}, "scene": 0, "scenes": [{"nodes": [0]}],
+            "nodes": [{"name": "quad", "mesh": 0}], "meshes": [{"primitives": [self.prim]}],
+            "materials": [self.material],
+            "textures": [{"source": 0, "sampler": 0}],
+            "images": [{"uri": "data:image/png;base64," + base64.b64encode(PNG_1X1).decode()}],
+            "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
+        }
+        self.raw: dict[str, str] = {}  # placeholder string -> raw JSON text (1e999)
+
+    def add(self, blob: bytes, type_: str, count: int, component: int = 5126, target: int | None = None,
+            minmax: tuple[list, list] | None = None) -> int:
+        while len(self.data) % 4:
+            self.data.append(0)
+        view = {"buffer": 0, "byteOffset": len(self.data), "byteLength": len(blob)}
+        if target:
+            view["target"] = target
+        self.data.extend(blob)
+        self.views.append(view)
+        acc = {"bufferView": len(self.views) - 1, "componentType": component, "count": count, "type": type_}
+        if minmax:
+            acc["min"], acc["max"] = minmax
+        self.accessors.append(acc)
+        return len(self.accessors) - 1
+
+    def use(self, *extensions: str) -> "Doc":
+        used = self.doc.setdefault("extensionsUsed", [])
+        for e in extensions:
+            if e not in used:
+                used.append(e)
+        return self
+
+    def ext(self, name: str, value: dict) -> "Doc":
+        self.material.setdefault("extensions", {})[name] = value
+        return self.use(name)
+
+    def overflow(self) -> str:
+        """A placeholder the serialiser replaces with the raw number 1e999."""
+        key = f"__RAW{len(self.raw)}__"
+        self.raw[key] = OVERFLOW
+        return key
+
+    def bytes(self) -> bytes:
+        while len(self.data) % 4:
+            self.data.append(0)
+        d = copy.deepcopy(self.doc)
+        d["buffers"] = [{"byteLength": len(self.data),
+                         "uri": "data:application/octet-stream;base64," + base64.b64encode(bytes(self.data)).decode()}]
+        d["bufferViews"] = self.views
+        d["accessors"] = self.accessors
+        text = json.dumps(d, indent=1, ensure_ascii=False) + "\n"
+        for key, raw in self.raw.items():
+            text = text.replace(f'"{key}"', raw)
+        return text.encode("utf-8")
+
+
+def instanced(doc: Doc, translations: list[tuple[float, float, float]], scales: list[tuple[float, float, float]] | None
+              ) -> Doc:
+    t = doc.add(f32([c for v in translations for c in v]), "VEC3", len(translations))
+    attrs = {"TRANSLATION": t}
+    if scales is not None:
+        attrs["SCALE"] = doc.add(f32([c for v in scales for c in v]), "VEC3", len(scales))
+    doc.doc["nodes"][0]["extensions"] = {"EXT_mesh_gpu_instancing": {"attributes": attrs}}
+    return doc.use("EXT_mesh_gpu_instancing")
+
+
+def variants(doc: Doc, names: list[str], mappings: list[dict]) -> Doc:
+    doc.doc["extensions"] = {"KHR_materials_variants": {"variants": [{"name": n} for n in names]}}
+    doc.prim["extensions"] = {"KHR_materials_variants": {"mappings": mappings}}
+    doc.doc["materials"].append({"name": "m1"})
+    return doc.use("KHR_materials_variants")
+
+
+def fixtures() -> dict[str, bytes]:
+    """Relative path under tests/assets/f06 -> file bytes."""
+    files: dict[str, bytes] = {}
+    expected: list[dict] = []
+
+    def bad(name: str, doc: Doc, focus: str, validator: str, *, message: str | None = None,
+            warning: str | None = None) -> None:
+        assert (message is None) != (warning is None)
+        files[f"bad/{name}"] = doc.bytes()
+        e = {"file": name, "reviewFocus": focus, "validator": validator}
+        if message is not None:
+            e.update(exit=2, message=message)
+        else:
+            e["warning"] = warning
+        expected.append(e)
+
+    # --- factors outside their schema range --------------------------------------------------------------------
+    bad("clearcoat_factor_negative.gltf", Doc().ext("KHR_materials_clearcoat", {"clearcoatFactor": -0.5}),
+        "a negative factor", "VALUE_NOT_IN_RANGE", message="clearcoatFactor -0.5 outside [0, 1]")
+    d = Doc()
+    bad("clearcoat_factor_overflow.gltf", d.ext("KHR_materials_clearcoat", {"clearcoatFactor": d.overflow()}),
+        "a non-finite factor (1e999: JSON has no NaN)", "VALUE_NOT_IN_RANGE", message="invalid JSON")
+    bad("sheen_color_over_one.gltf", Doc().ext("KHR_materials_sheen", {"sheenColorFactor": [2.0, 0.0, 0.0]}),
+        "a colour factor above its maximum", "VALUE_NOT_IN_RANGE", message="sheenColorFactor[0] 2 outside [0, 1]")
+    bad("specular_color_negative.gltf", Doc().ext("KHR_materials_specular", {"specularColorFactor": [-1.0, 0, 0]}),
+        "a negative colour factor", "VALUE_NOT_IN_RANGE", message="specularColorFactor[0] -1 outside [0, inf)")
+    bad("anisotropy_strength_over_one.gltf", Doc().ext("KHR_materials_anisotropy", {"anisotropyStrength": 1.5}),
+        "a factor above its maximum", "VALUE_NOT_IN_RANGE", message="anisotropyStrength 1.5 outside [0, 1]")
+    bad("emissive_strength_negative.gltf", Doc().ext("KHR_materials_emissive_strength", {"emissiveStrength": -2.0}),
+        "a negative emissive strength", "VALUE_NOT_IN_RANGE", message="emissiveStrength -2 outside [0, inf)")
+    bad("ior_between_0_and_1.gltf", Doc().ext("KHR_materials_ior", {"ior": 0.5}),
+        "ior < 1 other than the schema's special value 0", "VALUE_NOT_IN_RANGE",
+        message="ior 0.5 is neither 0 nor >= 1")
+    bad("dispersion_negative.gltf", Doc().ext("KHR_materials_dispersion", {"dispersion": -1.0}).ext(
+        "KHR_materials_transmission", {"transmissionFactor": 1.0}).ext("KHR_materials_volume", {"thicknessFactor": 1.0}),
+        "a negative dispersion", "VALUE_NOT_IN_RANGE", message="dispersion -1 outside [0, inf)")
+    bad("iridescence_thickness_min_gt_max.gltf", Doc().ext("KHR_materials_iridescence", {
+        "iridescenceFactor": 1.0, "iridescenceThicknessMinimum": 500.0, "iridescenceThicknessMaximum": 100.0}),
+        "iridescenceThicknessMinimum > iridescenceThicknessMaximum",
+        "KHR_MATERIALS_IRIDESCENCE_THICKNESS_RANGE_WITHOUT_TEXTURE (info)",
+        warning="iridescenceThicknessMinimum 500 > iridescenceThicknessMaximum 100")
+    bad("attenuation_distance_zero.gltf", Doc().ext("KHR_materials_volume", {"attenuationDistance": 0.0}),
+        "attenuationDistance 0 (schema: > 0)", "VALUE_NOT_IN_RANGE", message="attenuationDistance 0 must be > 0")
+    bad("attenuation_distance_negative.gltf", Doc().ext("KHR_materials_volume", {"attenuationDistance": -1.0}),
+        "a negative attenuationDistance", "VALUE_NOT_IN_RANGE", message="attenuationDistance -1 must be > 0")
+    bad("retroreflection_factor_negative.gltf",
+        Doc().ext("KHR_materials_retroreflection", {"retroreflectionFactor": -1.0}),
+        "a negative factor of an extension the validator does not know", "UNSUPPORTED_EXTENSION (info)",
+        warning="retroreflectionFactor -1 outside [0, 1]: clamped to 0")
+    # --- texture references ----------------------------------------------------------------------------------------
+    bad("texture_index_out_of_range.gltf", Doc().ext("KHR_materials_clearcoat", {
+        "clearcoatFactor": 1.0, "clearcoatTexture": {"index": 5}}),
+        "an extension texture index out of range", "UNRESOLVED_REFERENCE", message="texture 5 does not exist")
+    bad("texcoord_7.gltf", Doc().ext("KHR_materials_clearcoat", {
+        "clearcoatFactor": 1.0, "clearcoatTexture": {"index": 0, "texCoord": 7}}),
+        "an extension texture with texCoord 7", "MESH_PRIMITIVE_TOO_FEW_TEXCOORDS",
+        message="uses TEXCOORD_7, which the primitive lacks")
+    # --- KHR_texture_transform -------------------------------------------------------------------------------------
+    d = Doc()
+    d.material["pbrMetallicRoughness"]["baseColorTexture"]["extensions"] = {
+        "KHR_texture_transform": {"scale": [0.0, 1.0]}}
+    bad("transform_scale_zero.gltf", d.use("KHR_texture_transform"), "transform scale 0", "none (no issue)",
+        warning="KHR_texture_transform scale (0, 1) has a 0 component")
+    d = Doc()
+    d.material["pbrMetallicRoughness"]["baseColorTexture"]["extensions"] = {
+        "KHR_texture_transform": {"scale": [d.overflow(), 1.0]}}
+    bad("transform_scale_overflow.gltf", d.use("KHR_texture_transform"), "transform scale NaN / Inf (1e999)",
+        "VALUE_NOT_IN_RANGE", message="invalid JSON")
+    d = Doc()
+    d.material["pbrMetallicRoughness"]["baseColorTexture"]["extensions"] = {
+        "KHR_texture_transform": {"rotation": 1e30}}
+    bad("transform_rotation_huge.gltf", d.use("KHR_texture_transform"), "transform rotation 1e30", "none (no issue)",
+        warning="KHR_texture_transform rotation 1e+30 reduced to")
+    # --- KHR_materials_variants ------------------------------------------------------------------------------------
+    bad("variants_missing_material.gltf", variants(Doc(), ["a"], [{"material": 9, "variants": [0]}]),
+        "a mapping to a material that does not exist", "UNRESOLVED_REFERENCE",
+        message="KHR_materials_variants mapping material 9 does not exist")
+    bad("variants_index_out_of_range.gltf", variants(Doc(), ["a"], [{"material": 1, "variants": [5]}]),
+        "a variant index out of range", "UNRESOLVED_REFERENCE", message="glTF parse error")
+    bad("variants_twice.gltf", variants(Doc(), ["a", "b"], [{"material": 1, "variants": [0]},
+                                                           {"material": 0, "variants": [0, 1]}]),
+        "the same variant twice in one primitive", "KHR_MATERIALS_VARIANTS_NON_UNIQUE_VARIANT",
+        message="KHR_materials_variants variant 0 is mapped twice")
+    # --- KHR_node_visibility ---------------------------------------------------------------------------------------
+    d = Doc().use("KHR_node_visibility")
+    d.doc["nodes"][0]["extensions"] = {"KHR_node_visibility": {"visible": 1}}
+    # The pinned validator does not check KHR_node_visibility (UNSUPPORTED_EXTENSION, info); the extension schema
+    # requires a boolean and fastgltf refuses the file (InvalidGltf), so the loader gives exit 2.
+    bad("visible_not_bool.gltf", d, "visible not a bool", "UNSUPPORTED_EXTENSION (info; schema: boolean)",
+        message="glTF parse error")
+    # --- EXT_mesh_gpu_instancing -----------------------------------------------------------------------------------
+    bad("instancing_count_mismatch.gltf", instanced(Doc(), [(0, 0, 0), (2, 0, 0), (4, 0, 0)], [(1, 1, 1)] * 2),
+        "instancing accessors with mismatched counts", "UNSUPPORTED_EXTENSION (info)",
+        warning="EXT_mesh_gpu_instancing attributes have different counts (3, 2): the first 2 instances are used")
+
+    files["bad/expected.json"] = (json.dumps({
+        "comment": "Generated by scripts/make_f06_assets.py: every bad/ fixture with the loader outcome (exit 2 + "
+                   "message substring, or a warning substring) and the pinned glTF-Validator's verdict.",
+        "fixtures": expected}, indent=1) + "\n").encode("utf-8")
+
+    # --- valid fixtures --------------------------------------------------------------------------------------------
+    d = Doc()
+    d.ext("KHR_materials_retroreflection", {"retroreflectionFactor": 0.75, "retroreflectionTexture": {
+        "index": 0, "extensions": {"KHR_texture_transform": {"offset": [0.25, 0.5], "rotation": 0.5,
+                                                               "scale": [2.0, 3.0]}}}})
+    files["retroreflection.gltf"] = d.use("KHR_texture_transform").bytes()
+    files["instancing5.gltf"] = instanced(Doc(), [(float(2 * i), 0.0, 0.0) for i in range(5)], None).bytes()
+    # pointer_uv_offset (plan F6 Task 2, test_pointer_facade): a 2 x 1 texture (left red, right green), NEAREST, clamp;
+    # baseColorTexture KHR_texture_transform scale (0.25, 1), offset animated (0, 0) -> (1, 0) over t = 0..2 through
+    # KHR_animation_pointer. The quad centre (UV 0.5, 0.5) samples u = 0.125 + offset.x: red at t = 0.1 (0.175),
+    # green at t = 1 (0.625).
+    d = Doc()
+    d.doc["images"] = [{"uri": "data:image/png;base64," + base64.b64encode(
+        png_stored(2, 1, bytes([255, 0, 0, 255, 0, 255, 0, 255]))).decode()}]
+    d.doc["samplers"] = [{"magFilter": 9728, "minFilter": 9728, "wrapS": 33071, "wrapT": 33071}]
+    d.material["pbrMetallicRoughness"]["baseColorTexture"]["extensions"] = {
+        "KHR_texture_transform": {"offset": [0.0, 0.0], "scale": [0.25, 1.0]}}
+    d.material["pbrMetallicRoughness"]["metallicFactor"] = 0.0
+    t_in = d.add(f32([0.0, 2.0]), "SCALAR", 2, minmax=([0.0], [2.0]))  # 2 s: t = 1 does not wrap to 0 (loop)
+    t_out = d.add(f32([0.0, 0.0, 1.0, 0.0]), "VEC2", 2)
+    d.doc["animations"] = [{"name": "uv", "samplers": [{"input": t_in, "output": t_out}], "channels": [{
+        "sampler": 0, "target": {"path": "pointer", "extensions": {"KHR_animation_pointer": {
+            "pointer": "/materials/0/pbrMetallicRoughness/baseColorTexture/extensions/KHR_texture_transform/offset"}}}}]}]
+    files["pointer_uv_offset.gltf"] = d.use("KHR_texture_transform", "KHR_animation_pointer").bytes()
+    return files
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--check", action="store_true", help="exit 1 if a committed fixture is stale or missing")
+    args = ap.parse_args(argv)
+    files = fixtures()
+    if args.check:
+        stale = [rel for rel, data in files.items() if not (OUT / rel).is_file() or (OUT / rel).read_bytes() != data]
+        extra = sorted(str(p.relative_to(OUT)).replace("\\", "/") for p in OUT.rglob("*")
+                       if p.is_file() and str(p.relative_to(OUT)).replace("\\", "/") not in files)
+        if stale or extra:
+            print("make_f06_assets: stale or missing: " + ", ".join(stale) +
+                  (("; not generated: " + ", ".join(extra)) if extra else "") +
+                  " (run python scripts/make_f06_assets.py)", file=sys.stderr)
+            return 1
+        print(f"make_f06_assets: {len(files)} fixtures up to date")
+        return 0
+    for rel, data in files.items():
+        p = OUT / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    print(f"make_f06_assets: wrote {len(files)} files under {OUT}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

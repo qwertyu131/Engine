@@ -212,6 +212,9 @@ struct SamplerDesc {
     AddressMode addressU = AddressMode::Repeat;
     AddressMode addressV = AddressMode::Repeat;
     AddressMode addressW = AddressMode::Repeat;
+    // Plan F6 Task 2: 1..16; > 1 = anisotropic filtering (D3D11 D3D11_FILTER_ANISOTROPIC, Vulkan anisotropyEnable),
+    // clamped to DeviceCaps::maxSamplerAnisotropy (1 there = plain filtering).
+    uint32_t maxAnisotropy = 1;
 };
 
 // --- shaders --------------------------------------------------------------------------------------

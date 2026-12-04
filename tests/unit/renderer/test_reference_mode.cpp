@@ -196,6 +196,40 @@ TEST_CASE("the reference-mode cvar table reproduces tests/golden/ref/sample-view
     CHECK(j.at("pinnedFiles").contains(table.at("r.IBL.Environment") + ".hdr"));
 }
 
+// Plan F6 Task 2: reference mode forces r.Texture.MaxAnisotropy to the maxAnisotropy refgen recorded (the WebGL
+// MAX_TEXTURE_MAX_ANISOTROPY_EXT Sample-Viewer uses, module l. 2128 / 2373-2379), at Code over a CommandLine value.
+TEST_CASE("reference mode forces r.Texture.MaxAnisotropy to tests/golden/ref/sample-viewer-f06/settings.json maxAnisotropy") {
+    std::ifstream f(assets().parent_path() / "golden" / "ref" / "sample-viewer-f06" / "settings.json");
+    REQUIRE(f);
+    const nlohmann::json j = nlohmann::json::parse(f);
+    const int recorded = j.at("settings").at("maxAnisotropy").get<int>();
+    std::map<std::string, std::string> table;
+    for (const auto& v : eng::renderer::referenceModeValues()) {
+        table[std::string(v.cvar)] = std::string(v.value);
+    }
+    REQUIRE(table.count("r.Texture.MaxAnisotropy") == 1);
+    CHECK(std::stoi(table.at("r.Texture.MaxAnisotropy")) == recorded);
+    eng::CVarRegistry& r = eng::CVarRegistry::get();
+    (void)eng::renderer::renderCVars();
+    eng::CVar* aniso = r.find("r.Texture.MaxAnisotropy");
+    eng::CVar* ref = r.find("r.ReferenceMode");
+    REQUIRE(aniso != nullptr);
+    REQUIRE(ref != nullptr);
+    const eng::CVarValue anisoBefore = aniso->value();
+    const eng::CVarSource anisoSource = aniso->source();
+    REQUIRE(r.set("r.Texture.MaxAnisotropy", "2", eng::CVarSource::CommandLine));
+    REQUIRE(r.set("r.ReferenceMode", "1", eng::CVarSource::CommandLine));
+    (void)eng::renderer::applyReferenceMode();
+    CHECK(aniso->getInt() == recorded);
+    CHECK(aniso->source() == eng::CVarSource::Code);
+    // Restore (process-wide registry): reference mode off at the source that set it; the anisotropy back to its
+    // default value at Code (the source applyReferenceMode left; lower sources cannot change it).
+    REQUIRE(r.set("r.ReferenceMode", "0", eng::CVarSource::CommandLine));
+    REQUIRE(r.set("r.Texture.MaxAnisotropy", "8", eng::CVarSource::Code));
+    CHECK(anisoBefore == eng::CVarValue{int32_t{8}});
+    (void)anisoSource;
+}
+
 // Plan F5 Task 2: the table moved to engine/settings (eng::settings::Scalability); the seven-group checks are
 // tests/unit/settings/test_scalability.cpp. This case keeps the F3 check on the process-wide registry with the renderer's
 // cvars registered.
