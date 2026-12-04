@@ -120,7 +120,7 @@ ShadowPlan planShadows(const std::vector<SceneLight>& lights, const LightingSett
         std::vector<std::pair<float, uint32_t>> rank;
         for (size_t i = 0; i < lights.size(); ++i) {
             const SceneLight& l = lights[i];
-            if (l.enabled && l.type == asset::Light::Type::Point) {
+            if (l.enabled && l.visible && l.type == asset::Light::Type::Point) { // plan F6 Task 3: visible
                 const Vec3 v = scene::sub(l.position, cam.position);
                 const float d = std::max(std::sqrt(scene::dot(v, v)), 0.1f);
                 rank.emplace_back(l.intensity / (d * d), static_cast<uint32_t>(i));
@@ -139,7 +139,7 @@ ShadowPlan planShadows(const std::vector<SceneLight>& lights, const LightingSett
     for (size_t i = 0; i < lights.size(); ++i) {
         const SceneLight& l = lights[i];
         uint32_t n = 0;
-        if (l.enabled) {
+        if (l.enabled && l.visible) { // plan F6 Task 3: KHR_node_visibility
             if (l.type == asset::Light::Type::Directional) {
                 n = csmFar > csmNear ? s.cascadeCount : 0;
             } else if (l.type == asset::Light::Type::Spot) {

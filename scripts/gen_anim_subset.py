@@ -12,7 +12,9 @@ ALLOWED (scripts/gen_core_subset.py) plus KHR_animation_pointer and KHR_meshopt_
 KHR_animation_pointer channels all resolve to a target that is not Off (the Off rules of engine/scene/Animation.cpp
 resolvePointer, mirrored in off_extension()).
 Deferred ("needs <ext>, F6"): a model whose plain variant uses an extension the engine renders from F6
-(engine/asset/Extensions.cpp LaterPhase entries), or one with an Off pointer. Extensions outside the registry (e.g.
+(engine/asset/Extensions.cpp LaterPhase entries), or one with an Off pointer. Plan F6 Task 3: the deferred F4 animated
+assets of plan F6 Task 9 (TASK9_DEFERRED) stay deferred once their extensions render (TASK9_REASON): Task 9 moves them
+into the set with their references. Extensions outside the registry (e.g.
 KHR_materials_scatter, docs/gltf-extensions.md) are ignored with a warning by the loader (§7.2) and are not a reason.
 Excluded with a reason: EXCLUDED below. Not in the set: models with skins / morph targets but no animation
 (MorphPrimitivesTest: F3 covers it; refgen refuses t = 0).
@@ -67,6 +69,12 @@ THRESHOLD, REASON = 0.05, "plan F4 Task 6 default gate vs Sample-Viewer at the s
 T0_THRESHOLD, T0_REASON = 0.10, "K-C T0 FALLBACK sanity vs Sample-Viewer (mean FLIP <= 0.10)"
 CMP_THRESHOLD, CMP_REASON = 0.01, "K-C T0 regression vs own T1: the FL10_0 render vs the FL11 render (<= 0.01)"
 STEP_NEAR, STEP_MOVE = 0.005, 0.013
+# Plan F6 Task 9 ("Deferred F4 animated assets"): these join the animated subset in Task 9, not when an earlier F6 task
+# flips the last extension they need (plan F6 Task 3 flips KHR_node_visibility: CubeVisibility, LightVisibility).
+TASK9_DEFERRED = {"AnimationPointerUVs", "PotOfCoalsAnimationPointer", "CubeVisibility", "LightVisibility",
+                  "ChronographWatch", "CommercialRefrigerator", "DiffuseTransmissionPlant", "IridescentDishWithOlives",
+                  "ScatterAnemone", "ScatterPlant"}
+TASK9_REASON = "renders from plan F6 Task 9 (a deferred F4 animated asset whose extensions render since F6 Task 3)"
 # Task 6 review: times beyond the {0.3 T, 0.7 T} rule, with the reason, and notes on reference pairs that cannot tell
 # the two rule times apart. Both are written into anim_subset.json (models[].extraTimes / models[].note).
 EXTRA_TIMES: dict[str, list[str]] = {"BoxAnimated": ["0.600"]}
@@ -158,16 +166,18 @@ def pointer_of(ch: dict) -> str | None:
 
 def off_extension(pointer: str) -> str | None:
     """engine/scene/Animation.cpp resolvePointer's Off rules: the extension a recognised pointer needs (rendered from
-    F6), else None. Segments split at '/' then unescaped (~1 -> '/', ~0 -> '~')."""
+    F6), else None. Segments split at '/' then unescaped (~1 -> '/', ~0 -> '~'). Plan F6 Task 3: emissive strength,
+    ior and node visibility pointers resolve (a kind or Unsupported), never Off."""
     seg = [s.replace("~1", "/").replace("~0", "~") for s in pointer.split("/")[1:]]
+    if len(seg) >= 4 and seg[2] == "extensions" and (
+            (seg[0] == "materials" and seg[3] in ("KHR_materials_emissive_strength", "KHR_materials_ior")) or
+            (seg[0] == "nodes" and seg[3] == "KHR_node_visibility")):
+        return None
     for i in range(len(seg) - 1):
         if seg[i] == "extensions" and seg[i + 1] == "KHR_texture_transform":
             return "KHR_texture_transform"
     if len(seg) >= 4 and seg[0] == "materials" and seg[2] == "extensions" and seg[3].startswith("KHR_materials_"):
         return seg[3]
-    if len(seg) == 5 and seg[0] == "nodes" and seg[2] == "extensions" and seg[3] == "KHR_node_visibility" and \
-            seg[4] == "visible":
-        return "KHR_node_visibility"
     return None
 
 
@@ -255,6 +265,9 @@ def build() -> dict:
                       for e in [off_extension(p)] if e})
         if off:
             deferred.append({"name": name, "reason": f"needs {', '.join(off)} (KHR_animation_pointer Off), F6"})
+            continue
+        if name in TASK9_DEFERRED:
+            deferred.append({"name": name, "reason": TASK9_REASON})
             continue
         if name in EXCLUDED:
             excluded.append({"name": name, "reason": EXCLUDED[name]})

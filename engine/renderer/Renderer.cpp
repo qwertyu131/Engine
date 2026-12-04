@@ -771,7 +771,7 @@ std::vector<NodeInfo> Renderer::nodes(SceneHandle handle) const {
     const asset::ModelData& model = *impl_->assets.at(it->second.asset).model;
     out.reserve(model.nodes.size());
     for (const asset::Node& n : model.nodes) {
-        out.push_back(NodeInfo{n.name, n.parent});
+        out.push_back(NodeInfo{n.name, n.parent, n.visible}); // plan F6 Task 3: the KHR_node_visibility rest value
     }
     return out;
 }

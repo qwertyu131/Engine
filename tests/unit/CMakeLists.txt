@@ -59,7 +59,8 @@ target_compile_definitions(asset_unit_tests PRIVATE
 if(MSVC)
     target_compile_options(asset_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 endif()
-foreach(suite loader missing paths bad conformance decoders)
+# Plan F6 Task 3: asset.f06 (the test_loader F6 suite of Task 2) was not registered; it runs as unit.asset.f06.
+foreach(suite loader missing paths bad conformance decoders f06)
     add_test(NAME unit.asset.${suite} COMMAND asset_unit_tests --test-suite=asset.${suite} --no-version=true)
     set_tests_properties(unit.asset.${suite} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endforeach()
@@ -79,7 +80,7 @@ endif()
 if(ENG_ASAN AND MSVC)
     # The MSVC ASan runtime DLL (clang_rt.asan_dynamic-x86_64.dll) sits next to cl.exe.
     get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    foreach(suite loader missing paths bad conformance decoders)
+    foreach(suite loader missing paths bad conformance decoders f06)
         set_tests_properties(unit.asset.${suite} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
     endforeach()
 endif()
@@ -394,6 +395,26 @@ if(TARGET shaders)
     foreach(b IN LISTS ENG_BUILT_RHI_BACKENDS)
         add_test(NAME unit.renderer.settings.${b} COMMAND renderer_settings_tests --backend=${b} --no-version=true)
         set_tests_properties(unit.renderer.settings.${b} PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+
+    # Plan F6 Task 3: KHR_node_visibility, EXT_mesh_gpu_instancing and emissive strength through the facade (its own
+    # process: cvars at Console). ctest unit.renderer.scene_ext.<backend> (vulkan, d3d11).
+    add_executable(renderer_scene_ext_tests renderer/test_scene_extensions.cpp renderer/FacadeTestUtil.h
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_scene_ext_tests PRIVATE engine::facade nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_scene_ext_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_scene_ext_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_scene_ext_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b IN LISTS ENG_BUILT_RHI_BACKENDS)
+        add_test(NAME unit.renderer.scene_ext.${b} COMMAND renderer_scene_ext_tests --backend=${b} --no-version=true)
+        set_tests_properties(unit.renderer.scene_ext.${b} PROPERTIES
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()

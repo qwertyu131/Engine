@@ -599,4 +599,28 @@ TEST_CASE("Extensions.cpp: KHR_texture_transform Supported (no info line), EXT_l
     CHECK_MESSAGE(ibl.has(Diagnostic::Info, "supported from F8"), ibl.all());
 }
 
+TEST_CASE("Extensions.cpp (plan F6 Task 3): unlit, emissive_strength, ior, KHR_node_visibility, EXT_mesh_gpu_instancing "
+          "Supported (no info line); a required KHR_node_visibility loads") {
+    const std::pair<const char*, const char*> cases[] = {
+        {"UnlitTest", "KHR_materials_unlit"},
+        {"EmissiveStrengthTest", "KHR_materials_emissive_strength"},
+        {"IORTestGrid", "KHR_materials_ior"},
+        {"NodeVisibilityTest", "KHR_node_visibility"},
+        {"SimpleInstancing", "EXT_mesh_gpu_instancing"},
+    };
+    for (const auto& [model, ext] : cases) {
+        CAPTURE(model);
+        const Loaded l = load(sampleFile(model, "glTF"));
+        (void)ok(l);
+        CHECK_MESSAGE(!l.has(Diagnostic::Info, ext), l.all());
+    }
+    // CubeVisibility lists KHR_node_visibility in extensionsRequired: refused while it was LaterPhase (exit 2).
+    const Loaded cv = load(sampleFile("CubeVisibility", "glTF"));
+    (void)ok(cv);
+    CHECK_MESSAGE(!cv.has(Diagnostic::Info, "KHR_node_visibility"), cv.all());
+    // Still LaterPhase (their tasks flip them): the info line stays.
+    const Loaded cc = load(sampleFile("ClearCoatTest", "glTF"));
+    CHECK_MESSAGE(cc.has(Diagnostic::Info, "KHR_materials_clearcoat"), cc.all());
+}
+
 } // TEST_SUITE

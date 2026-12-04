@@ -39,12 +39,21 @@ struct MaterialCB {
     uint32_t texCoordSets[4];  // base colour, metallic-roughness, normal, occlusion
     uint32_t texCoordSets2[4]; // emissive
     float uvTransform[10][4];
+    // Plan F6 Task 3: x = 1: KHR_materials_ior (getIorInfo) with r.Material.Ior = 1; y..w reserved 0.
+    uint32_t materialFlags2[4];
+    // Plan F6 Task 3: x = KHR_materials_emissive_strength (1 without it or with r.Material.EmissiveStrength = 0),
+    // y = KHR_materials_ior ior (used when materialFlags2.x = 1), z / w reserved 0.
+    float extParams0[4];
 };
 // KHR_texture_transform (plan F6 Task 2): the two MaterialCB::uvTransform rows of a texture, Sample-Viewer
 // updateTextureTransforms: M = T(offset) * R(rotation) * S(scale) with R = mat3(c, -s, 0, s, c, 0, 0, 0, 1) (gl-matrix,
 // column-major), so uv' = (c sx u + s sy v + ox, -s sx u + c sy v + oy); sin / cos in double as JavaScript. Without the
 // extension the identity rows.
 void uvTransformRows(const asset::TextureTransform& t, float r0[4], float r1[4]);
+// Plan F6 Task 3: MaterialCB::materialFlags2 / extParams0 of `m` with its (posed) emissive strength and ior: the
+// strength when the material has KHR_materials_emissive_strength and r.Material.EmissiveStrength = 1, else 1; the ior
+// flag and value when it has KHR_materials_ior and r.Material.Ior = 1, else off (f0 0.04).
+void materialExtensionParams(const asset::Material& m, float emissiveStrength, float ior, MaterialCB& cb);
 inline constexpr uint32_t kObjectUnlit = 1u;       // ObjectCB::morphInfo[3] bits (shaders/common/bindings.hlsli)
 inline constexpr uint32_t kObjectNoNormalMap = 2u;
 inline constexpr uint32_t kObjectFlatNormal = 4u; // GpuPrimitive::flatNormal (plan F4 Task 6)
@@ -67,7 +76,7 @@ struct SkyCB {
     float outputParams[4];
     uint32_t outputFlags[4];
 };
-static_assert(sizeof(MaterialCB) == 272 && sizeof(ObjectCB) == 176 && sizeof(FrameCB) == 176 && sizeof(SkyCB) == 112);
+static_assert(sizeof(MaterialCB) == 304 && sizeof(ObjectCB) == 176 && sizeof(FrameCB) == 176 && sizeof(SkyCB) == 112);
 
 struct PbrVertex {
     float position[3];

@@ -48,13 +48,50 @@ std::vector<Mat4> worldMatrices(const std::vector<asset::Node>& nodes) {
     return world;
 }
 
+namespace {
+
+// Plan F6 Task 3, KHR_node_visibility (README at da88a3b): "a node is visible if and only if its own `visible` property
+// is `true` and all its parents are visible". Top-down over every hierarchy, iteratively (deep chains). `own` = the
+// pose's per-node values (empty: every node visible).
+std::vector<uint8_t> effectiveVisibility(const std::vector<asset::Node>& nodes, const std::vector<uint8_t>& own) {
+    std::vector<uint8_t> out(nodes.size(), 1);
+    std::vector<int> stack;
+    for (size_t r = 0; r < nodes.size(); ++r) {
+        if (nodes[r].parent < 0) {
+            stack.push_back(static_cast<int>(r));
+        }
+    }
+    while (!stack.empty()) {
+        const int n = stack.back();
+        stack.pop_back();
+        const bool parent = nodes[n].parent < 0 || out[static_cast<size_t>(nodes[n].parent)] != 0;
+        out[n] = parent && (static_cast<size_t>(n) >= own.size() || own[n] != 0) ? 1 : 0;
+        for (const int c : nodes[n].children) {
+            stack.push_back(c);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
 void updatePose(const asset::ModelData& model, const Pose& pose, SceneInstance& s) {
     s.world = worldMatrices(pose.nodes);
+    const std::vector<uint8_t> visible = effectiveVisibility(pose.nodes, pose.visible);
     for (DrawNode& d : s.draws) {
         const int n = d.node;
         const asset::Node& node = pose.nodes[n];
         const asset::Mesh& mesh = model.meshes[d.mesh];
+        d.nodeVisible = visible[static_cast<size_t>(n)] != 0;
         d.world = s.world[n];
+        // Plan F6 Task 3, EXT_mesh_gpu_instancing: world = node world x the instance's local TRS.
+        if (d.instance >= 0 && static_cast<size_t>(d.instance) < model.nodes[n].instances.size()) {
+            Mat4 inst;
+            for (size_t k = 0; k < 16; ++k) {
+                inst.m[k] = model.nodes[n].instances[static_cast<size_t>(d.instance)][k];
+            }
+            d.world = s.world[n] * inst;
+        }
         // Review Focus 3: a singular world matrix (scale 0) is not drawn and uploads no NaN / Inf.
         d.visible = std::abs(determinant3(d.world)) >= kSingularDeterminant;
         d.normalMatrix = d.visible ? transpose(inverse(d.world)) : Mat4{};
@@ -90,6 +127,7 @@ void updatePose(const asset::ModelData& model, const Pose& pose, SceneInstance& 
     }
     for (LightNode& l : s.lights) {
         l.world = s.world[l.node];
+        l.visible = visible[static_cast<size_t>(l.node)] != 0; // plan F6 Task 3
     }
 }
 
@@ -129,37 +167,51 @@ Result<SceneInstance> instantiate(const asset::ModelData& model, int sceneIndex)
             continue;
         }
         const asset::Mesh& mesh = model.meshes[node.mesh];
-        DrawNode d;
-        d.node = n;
-        d.mesh = node.mesh;
-        // Extents (gltf_utils.js getExtentsFromAccessor): accessor box -> world -> re-box -> centre +- radius.
-        for (const asset::Primitive& p : mesh.primitives) {
-            // The accessor's JSON min / max as Sample-Renderer reads them; the decoded bounds when the file has none.
-            const asset::Bounds& pb = p.accessorBounds.valid ? p.accessorBounds : p.bounds;
-            if (!pb.valid) {
-                continue;
+        // Plan F6 Task 3, EXT_mesh_gpu_instancing: one draw per instance (instance order); its rest world matrix for
+        // the extents is the node's x the instance's TRS.
+        const size_t instances = std::max<size_t>(1, node.instances.size());
+        for (size_t inst = 0; inst < instances; ++inst) {
+            DrawNode d;
+            d.node = n;
+            d.mesh = node.mesh;
+            Mat4 restWorld = rest[n];
+            if (!node.instances.empty()) {
+                d.instance = static_cast<int>(inst);
+                Mat4 im;
+                for (size_t k = 0; k < 16; ++k) {
+                    im.m[k] = node.instances[inst][k];
+                }
+                restWorld = rest[n] * im;
             }
-            Vec3 bmin{std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity(),
-                      std::numeric_limits<float>::infinity()};
-            Vec3 bmax{-bmin[0], -bmin[1], -bmin[2]};
-            for (int corner = 0; corner < 8; ++corner) {
-                const Vec3 c{(corner & 4) ? pb.max[0] : pb.min[0], (corner & 2) ? pb.max[1] : pb.min[1],
-                             (corner & 1) ? pb.max[2] : pb.min[2]};
-                const Vec3 wc = transformPoint(rest[n], c);
+            // Extents (gltf_utils.js getExtentsFromAccessor): accessor box -> world -> re-box -> centre +- radius.
+            for (const asset::Primitive& p : mesh.primitives) {
+                // The accessor's JSON min / max as Sample-Renderer reads them; the decoded bounds when the file has none.
+                const asset::Bounds& pb = p.accessorBounds.valid ? p.accessorBounds : p.bounds;
+                if (!pb.valid) {
+                    continue;
+                }
+                Vec3 bmin{std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity(),
+                          std::numeric_limits<float>::infinity()};
+                Vec3 bmax{-bmin[0], -bmin[1], -bmin[2]};
+                for (int corner = 0; corner < 8; ++corner) {
+                    const Vec3 c{(corner & 4) ? pb.max[0] : pb.min[0], (corner & 2) ? pb.max[1] : pb.min[1],
+                                 (corner & 1) ? pb.max[2] : pb.min[2]};
+                    const Vec3 wc = transformPoint(restWorld, c);
+                    for (int k = 0; k < 3; ++k) {
+                        bmin[k] = std::min(bmin[k], wc[k]);
+                        bmax[k] = std::max(bmax[k], wc[k]);
+                    }
+                }
+                const Vec3 centre{(bmin[0] + bmax[0]) * 0.5f, (bmin[1] + bmax[1]) * 0.5f, (bmin[2] + bmax[2]) * 0.5f};
+                const Vec3 half = sub(bmax, centre);
+                const float radius = std::sqrt(dot(half, half));
                 for (int k = 0; k < 3; ++k) {
-                    bmin[k] = std::min(bmin[k], wc[k]);
-                    bmax[k] = std::max(bmax[k], wc[k]);
+                    lo[k] = std::min(lo[k], centre[k] - radius);
+                    hi[k] = std::max(hi[k], centre[k] + radius);
                 }
             }
-            const Vec3 centre{(bmin[0] + bmax[0]) * 0.5f, (bmin[1] + bmax[1]) * 0.5f, (bmin[2] + bmax[2]) * 0.5f};
-            const Vec3 half = sub(bmax, centre);
-            const float radius = std::sqrt(dot(half, half));
-            for (int k = 0; k < 3; ++k) {
-                lo[k] = std::min(lo[k], centre[k] - radius);
-                hi[k] = std::max(hi[k], centre[k] + radius);
-            }
+            s.draws.push_back(std::move(d));
         }
-        s.draws.push_back(std::move(d));
     }
     // Lights (renderer.js getVisibleLights, iterative post-order: a deep hierarchy must not overflow the stack).
     {

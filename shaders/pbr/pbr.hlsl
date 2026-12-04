@@ -3,7 +3,8 @@
 // 1.1.0, primitive.vert + pbr.frag) with USE_IBL, TONEMAP_KHR_PBR_NEUTRAL and USE_PUNCTUAL (plan F3 Task 7:
 // shaders/pbr/lights.hlsli; the space-1 light list is empty when punctual lights are off, as for the K-B references).
 //
-// Permutations (shaders/pbr/permutations.json): TIER=0|1|2 x FG_SKIN x FG_MORPH x FG_UNLIT.
+// Permutations (shaders/pbr/permutations.json): TIER=0|1|2 x FG_SKIN x FG_MORPH x FG_UNLIT (plan F6 Task 3: UNLIT1 for a
+// KHR_materials_unlit material, pbrShader MATERIAL_UNLIT).
 // FG_CLEARCOAT_SHEEN_SPEC and FG_TRANSMISSION_VOLUME are reserved (F6) and compile as no-ops.
 // alphaMode, double-sided, texture-coordinate sets and KHR_texture_transform are uniforms
 // (Material cbuffer), not defines, to stay within K-A's <= 64 variants per backend.
@@ -63,6 +64,35 @@ float2 textureUV(VSOutput input, uint slot, uint texCoordSet)
     const float4 r0 = uvTransform[2u * slot];
     const float4 r1 = uvTransform[2u * slot + 1u];
     return float2(dot(r0.xy, uv) + r0.z, dot(r1.xy, uv) + r1.z);
+}
+
+// IBL (USE_IBL) + occlusion + USE_PUNCTUAL of pbr.frag with materialInfo.f0_dielectric = f0Dielectric and
+// specularWeight 1 (plan F6 Task 3: KHR_materials_ior changes f0Dielectric).
+float3 litColor(VSOutput input, float3 n, float3 ng, float3 v, float3 baseColor, float metallic, float perceptualRoughness,
+                float ao, float3 f0Dielectric)
+{
+    const float specularWeight = 1.0;
+    // IBL (USE_IBL).
+    const float3 f_diffuse = getDiffuseLight(n) * baseColor;
+    const float3 f_specular = getIBLRadianceGGX(n, v, perceptualRoughness);
+    const float3 f_metal_fresnel_ibl = getIBLGGXFresnel(n, v, perceptualRoughness, baseColor, 1.0);
+    const float3 f_metal_brdf_ibl = f_metal_fresnel_ibl * f_specular;
+    const float3 f_dielectric_fresnel_ibl = getIBLGGXFresnel(n, v, perceptualRoughness, f0Dielectric, specularWeight);
+    const float3 f_dielectric_brdf_ibl = lerp(f_diffuse, f_specular, f_dielectric_fresnel_ibl);
+    float3 color = lerp(f_dielectric_brdf_ibl, f_metal_brdf_ibl, metallic);
+
+    // Occlusion applies to the IBL term only.
+    color = color * (1.0 + pbrParams.w * (ao - 1.0));
+
+    // USE_PUNCTUAL (pbr.frag): every light of this draw's space-1 list (none in reference mode unless
+    // r.ReferenceMode.Punctual), times its shadow visibility in normal mode (lights.hlsli).
+    const float alphaRoughness = perceptualRoughness * perceptualRoughness;
+    [branch] if (lightInfo.x != 0u)
+    {
+        color += punctualLighting(input.worldPosition, n, ng, v, baseColor, metallic, alphaRoughness, f0Dielectric,
+                                  specularWeight);
+    }
+    return color;
 }
 
 float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
@@ -129,8 +159,6 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
                                                             textureUV(input, TEX_METALLIC_ROUGHNESS, texCoordSets.y));
     const float metallic = clamp(pbrParams.x * mrSample.b, 0.0, 1.0);
     const float perceptualRoughness = clamp(pbrParams.y * mrSample.g, 0.0, 1.0);
-    const float3 f0Dielectric = float3(0.04, 0.04, 0.04); // ior 1.5
-    const float specularWeight = 1.0;
 
 #if FG_CLEARCOAT_SHEEN_SPEC
     // Reserved feature group (F6: KHR_materials_clearcoat / sheen / specular): no-op in F1.
@@ -139,31 +167,28 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
     // Reserved feature group (F6: KHR_materials_transmission / volume): no-op in F1.
 #endif
 
-    // IBL (USE_IBL).
-    const float3 f_diffuse = getDiffuseLight(n) * baseColor.rgb;
-    const float3 f_specular = getIBLRadianceGGX(n, v, perceptualRoughness);
-    const float3 f_metal_fresnel_ibl = getIBLGGXFresnel(n, v, perceptualRoughness, baseColor.rgb, 1.0);
-    const float3 f_metal_brdf_ibl = f_metal_fresnel_ibl * f_specular;
-    const float3 f_dielectric_fresnel_ibl = getIBLGGXFresnel(n, v, perceptualRoughness, f0Dielectric, specularWeight);
-    const float3 f_dielectric_brdf_ibl = lerp(f_diffuse, f_specular, f_dielectric_fresnel_ibl);
-    color = lerp(f_dielectric_brdf_ibl, f_metal_brdf_ibl, metallic);
-
-    // Occlusion applies to the IBL term only.
+    // Occlusion applies to the IBL term only (sampled here, in uniform control flow, for both branches below).
     const float ao = occlusionTexture.Sample(occlusionSampler, textureUV(input, TEX_OCCLUSION, texCoordSets.w)).r;
-    color = color * (1.0 + pbrParams.w * (ao - 1.0));
-
-    // USE_PUNCTUAL (pbr.frag): every light of this draw's space-1 list (none in reference mode unless
-    // r.ReferenceMode.Punctual), times its shadow visibility in normal mode (lights.hlsli).
-    const float alphaRoughness = perceptualRoughness * perceptualRoughness;
-    [branch] if (lightInfo.x != 0u)
+    // materialInfo.f0_dielectric = vec3(0.04) (ior 1.5); plan F6 Task 3: KHR_materials_ior, materialInfoShader
+    // getIorInfo: f0_dielectric = vec3(pow((u_Ior - 1.0) / (u_Ior + 1.0), 2.0)). A uniform branch with the lighting in
+    // both arms: the arm without the extension passes the constant, so its code (and every F2-F5 render) stays as the
+    // compiler folded it before (a variable f0 changed the FXC result of TextureCoordinateTest).
+    [branch] if (materialFlags2.x != 0u)
     {
-        color += punctualLighting(input.worldPosition, n, ng, v, baseColor.rgb, metallic, alphaRoughness, f0Dielectric,
-                                  specularWeight);
+        const float ior = extParams0.y;
+        const float3 f0Ior = pow((ior - 1.0) / (ior + 1.0), 2.0).xxx;
+        color = litColor(input, n, ng, v, baseColor.rgb, metallic, perceptualRoughness, ao, f0Ior);
+    }
+    else
+    {
+        color = litColor(input, n, ng, v, baseColor.rgb, metallic, perceptualRoughness, ao, float3(0.04, 0.04, 0.04));
     }
 
     const float3 emissiveSample =
         emissiveTexture.Sample(emissiveSampler, textureUV(input, TEX_EMISSIVE, texCoordSets2.x)).rgb;
-    const float3 f_emissive = emissiveFactor.rgb * emissiveSample;
+    // pbrShader: f_emissive = u_EmissiveFactor; MATERIAL_EMISSIVE_STRENGTH: f_emissive *= u_EmissiveStrength (plan F6
+    // Task 3; 1 without the extension); HAS_EMISSIVE_MAP: f_emissive *= texture(...).rgb.
+    const float3 f_emissive = emissiveFactor.rgb * extParams0.x * emissiveSample;
     color = f_emissive + color;
     if ((input.drawFlags & 1u) != 0u)
     {

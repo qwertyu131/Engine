@@ -65,7 +65,10 @@ bool supportedRequired(const std::string& e) {
            e == "EXT_meshopt_compression" || e == "KHR_meshopt_compression" || e == "KHR_mesh_quantization" ||
            e == "KHR_texture_basisu" || e == "EXT_texture_webp" ||
            e == "KHR_animation_pointer" || // plan F4 Task 2
-           e == "KHR_texture_transform";   // plan F6 Task 2
+           e == "KHR_texture_transform" || // plan F6 Task 2
+           // plan F6 Task 3
+           e == "KHR_materials_unlit" || e == "KHR_materials_emissive_strength" || e == "KHR_materials_ior" ||
+           e == "KHR_node_visibility" || e == "EXT_mesh_gpu_instancing";
 }
 
 // Extensions with a planned phase F4..F16 (spec §11 / §7.2): in extensionsUsed they must give an info message.
@@ -73,11 +76,15 @@ bool laterPhase(const std::string& e) {
     if (e == "KHR_materials_pbrSpecularGlossiness" || e == "KHR_materials_scatter") {
         return false; // archived / not in the registry: unknown to the loader (warning, not info)
     }
+    // Supported from plan F6 Task 3: unlit, emissive_strength, ior, KHR_node_visibility, EXT_mesh_gpu_instancing.
+    if (e == "KHR_materials_unlit" || e == "KHR_materials_emissive_strength" || e == "KHR_materials_ior") {
+        return false;
+    }
     if (e.rfind("KHR_materials_", 0) == 0) {
         return true; // F6
     }
-    return e == "EXT_mesh_gpu_instancing" || // KHR_texture_transform: Supported from plan F6 Task 2
-           e == "KHR_node_visibility" || e == "KHR_interactivity" || e == "KHR_node_hoverability" ||
+    return // KHR_texture_transform: Supported from plan F6 Task 2
+           e == "KHR_interactivity" || e == "KHR_node_hoverability" ||
            e == "KHR_node_selectability" || e == "KHR_gaussian_splatting" || e == "EXT_lights_image_based";
 }
 

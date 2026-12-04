@@ -22,6 +22,8 @@ struct type_Material
     uint4 texCoordSets;
     uint4 texCoordSets2;
     float4 uvTransform[10];
+    uint4 materialFlags2;
+    float4 extParams0;
 };
 
 constant float4 _99 = {};

@@ -281,7 +281,7 @@ void ModelRenderer::refreshBounds() {
     sceneBounds_ = {};
     for (uint32_t d = 0; d < scene_.draws.size(); ++d) {
         const scene::DrawNode& dn = scene_.draws[d];
-        if (!dn.visible) {
+        if (!dn.visible || !dn.nodeVisible) { // plan F6 Task 3: a hidden draw lights nothing and bounds nothing
             continue;
         }
         const auto& prims = gpu_->meshes()[dn.mesh];
@@ -379,6 +379,8 @@ MaterialCB ModelRenderer::materialData(int i) const {
     for (size_t s = 0; s < f.uv.size(); ++s) {
         uvTransformRows(f.uv[s], cb.uvTransform[2 * s], cb.uvTransform[2 * s + 1]);
     }
+    // Plan F6 Task 3: emissive strength and ior from the pose (animatable), with the r.Material.* cvars.
+    materialExtensionParams(model_.materials[static_cast<size_t>(i)], f.emissiveStrength, f.ior, cb);
     return cb;
 }
 
@@ -460,7 +462,9 @@ Result<void> ModelRenderer::makeDrawResources() {
             case Kind::MaterialOcclusionStrength:
             case Kind::MaterialUvOffset: // plan F6 Task 2
             case Kind::MaterialUvRotation:
-            case Kind::MaterialUvScale: materialAnimated[i] = 1; break;
+            case Kind::MaterialUvScale:
+            case Kind::MaterialEmissiveStrength: // plan F6 Task 3
+            case Kind::MaterialIor: materialAnimated[i] = 1; break;
             default: break;
             }
         }
@@ -604,7 +608,11 @@ void ModelRenderer::planDeformation() {
             res.plan.skinIndex = skinned ? node.skin : -1;
             res.plan.joints = joints;
             res.plan.targets = static_cast<uint32_t>(ap.targets.size());
-            res.key = permutationFor(tierIndex_, res.plan, skinned, morph); // plan F5 Task 4: the one key source
+            // Plan F6 Task 3: the material's key bits (KHR_materials_unlit with r.Material.Unlit = 1).
+            MaterialKeyBits mb;
+            mb.unlit = g.material >= 0 && static_cast<size_t>(g.material) < model_.materials.size() &&
+                       model_.materials[static_cast<size_t>(g.material)].unlit && rc.materialUnlit->getBool();
+            res.key = permutationFor(tierIndex_, res.plan, skinned, morph, mb); // plan F5 Task 4: the one key source
             res.animatedBounds = skinned || morph;
             if (res.animatedBounds) {
                 res.bounds = makePrimitiveBounds(ap, skinned);
@@ -628,7 +636,13 @@ std::vector<std::string> ModelRenderer::permutationNames() const {
 PermutationKey ModelRenderer::keyOf(const DrawItem& item) const {
     PermutationKey k;
     k.tier = static_cast<uint8_t>(tierIndex_);
-    k.groups = static_cast<uint8_t>((item.skinned ? FG_SKIN : 0) | (item.morph ? FG_MORPH : 0));
+    k.groups = item.groups;
+    return k;
+}
+
+PermutationKey ModelRenderer::shadowKeyOf(const DrawItem& item) const {
+    PermutationKey k = keyOf(item);
+    k.groups &= FG_SKIN | FG_MORPH;
     return k;
 }
 
@@ -767,7 +781,7 @@ scene::Pose ModelRenderer::poseAt(double time, bool loop) const {
 }
 
 Result<const ModelRenderer::Permutation*> ModelRenderer::permutation(const PermutationKey& pk) {
-    const auto key = std::make_pair((pk.groups & FG_SKIN) != 0, (pk.groups & FG_MORPH) != 0);
+    const uint8_t key = pk.groups;
     if (auto it = permutations_.find(key); it != permutations_.end()) {
         return &it->second;
     }
@@ -819,7 +833,7 @@ Result<const ModelRenderer::Pipeline*> ModelRenderer::pipeline(const DrawItem& i
     const CullMode cull = m.doubleSided || !item.prim->triangles ? CullMode::None : CullMode::Back;
     // glTF front faces are counter-clockwise as seen on screen; a negative determinant flips them.
     const FrontFace front = item.flipWinding ? FrontFace::Clockwise : FrontFace::CounterClockwise;
-    const PipelineKey key{item.skinned, item.morph, cull, front, blend, item.prim->topology};
+    const PipelineKey key{item.groups, cull, front, blend, item.prim->topology};
     if (auto it = pipelines_.find(key); it != pipelines_.end()) {
         return &it->second;
     }
@@ -923,7 +937,7 @@ Result<const ModelRenderer::Pipeline*> ModelRenderer::shadowPipeline(const DrawI
     if (auto it = shadowPipelines_.find(key); it != shadowPipelines_.end()) {
         return &it->second;
     }
-    const PermutationKey pk = keyOf(item);
+    const PermutationKey pk = shadowKeyOf(item);
     auto perm = shadowPermutation(pk);
     if (!perm) {
         return std::unexpected(perm.error());
@@ -1218,7 +1232,7 @@ Result<BindGroupHandle> ModelRenderer::group(const Pipeline& p, uint32_t space,
 }
 
 Result<BindGroupHandle> ModelRenderer::materialGroup(const Pipeline& p, const DrawItem& item, MaterialGroups& cache) {
-    const auto key = std::make_tuple(item.prim->material, item.skinned, item.morph);
+    const auto key = std::make_tuple(item.prim->material, item.groups);
     if (auto it = cache.find(key); it != cache.end()) {
         return it->second;
     }
@@ -1314,6 +1328,7 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
             // Plan F5 Task 4: the draw's permutation flags from its key (permutationFor: SKIN / MORPH off the CPU path).
             it.skinned = (r.key.groups & FG_SKIN) != 0;
             it.morph = (r.key.groups & FG_MORPH) != 0;
+            it.groups = r.key.groups; // plan F6 Task 3: UNLIT (and later LAYER / TRANS) too
             if (r.cpuVertices) {
                 it.vertices = r.cpuVertices;
             }

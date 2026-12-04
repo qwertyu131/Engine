@@ -59,8 +59,16 @@ void sampleChannel(const asset::AnimationSampler& sampler, bool rotation, uint32
 // KHR_texture_transform/{offset|rotation|scale} and /materials/{m}/{normalTexture|occlusionTexture|emissiveTexture}/
 // extensions/KHR_texture_transform/{offset|rotation|scale} (MaterialUvOffset / Rotation / Scale with the slot; the
 // texture must exist and carry the extension, Sample-Renderer's rest value, else Unsupported).
-// Off (recognised, rendered from F6): any other .../extensions/KHR_texture_transform/..., /materials/*/extensions/KHR_materials_*,
-// /nodes/*/extensions/KHR_node_visibility/visible; `extension` names it, reason "<extension> renders from F6".
+// Plan F6 Task 3: /materials/{m}/extensions/KHR_materials_emissive_strength/emissiveStrength and
+// /materials/{m}/extensions/KHR_materials_ior/ior (the material must have the extension: Sample-Renderer's rest value
+// material.extensions?.KHR_materials_*?.<property>, else Unsupported), and /nodes/{n}/extensions/KHR_node_visibility/
+// visible (NodeVisible; every node has the rest value, default true). A bool property is sampled as a float and
+// converted by the KHR_animation_pointer rule (README at da88a3b: "If the Object Model Data Type is `bool`, the output
+// accessor component type **MUST** be _unsigned byte_; `0` is converted to `false`, any other value is converted to
+// `true`." and "Animation samplers used with `int` or `bool` Object Model Data Types **MUST** use `STEP`
+// interpolation."): visible = (sampled value != 0); the sampler's own interpolation is used as given.
+// Off (recognised, rendered from F6): any other .../extensions/KHR_texture_transform/..., any other
+// /materials/*/extensions/KHR_materials_*; `extension` names it, reason "<extension> renders from F6".
 // Unsupported (reason "cannot animate <pointer>"; Sample-Renderer gltfAnimation.advance: console.warn "Cannot animate",
 // the channel is skipped): any other pointer, an index out of range, a property the object does not have (a spot cone of
 // a non-spot light, normalTexture/scale without a normal texture, a perspective value of an orthographic camera), a
@@ -69,9 +77,12 @@ void sampleChannel(const asset::AnimationSampler& sampler, bool rotation, uint32
 // and a pointer channel whose sampler has another component count per key than the property (channelTarget).
 struct PointerTarget {
     enum class Kind : uint8_t {
-        NodeTranslation, NodeRotation, NodeScale, NodeWeights, MeshWeights,
+        // Order matters: node kinds up to MeshWeights, material kinds up to MaterialUvScale, light kinds up to
+        // LightSpotOuter (Capabilities.cpp / Passes.cpp group them by range).
+        NodeTranslation, NodeRotation, NodeScale, NodeWeights, NodeVisible /* plan F6 Task 3 */, MeshWeights,
         MaterialBaseColorFactor, MaterialMetallicFactor, MaterialRoughnessFactor, MaterialEmissiveFactor,
         MaterialAlphaCutoff, MaterialNormalScale, MaterialOcclusionStrength,
+        MaterialEmissiveStrength, MaterialIor, // plan F6 Task 3
         MaterialUvOffset, MaterialUvRotation, MaterialUvScale, // plan F6 Task 2 (KHR_texture_transform, base slots)
         LightColor, LightIntensity, LightRange, LightSpotInner, LightSpotOuter,
         CameraYfov, CameraAspectRatio, CameraXmag, CameraYmag, CameraZnear, CameraZfar,
@@ -114,6 +125,8 @@ struct MaterialFactors {
     float normalScale = 1.0f;       // normalTexture.scale (1 without a normal texture)
     float occlusionStrength = 1.0f; // occlusionTexture.strength (1 without an occlusion texture)
     std::array<asset::TextureTransform, kUvSlots> uv{}; // plan F6 Task 2: KHR_texture_transform of the base slots
+    float emissiveStrength = 1.0f; // plan F6 Task 3: KHR_materials_emissive_strength (1 without the extension)
+    float ior = 1.5f;              // plan F6 Task 3: KHR_materials_ior (1.5 without the extension)
 };
 
 // Everything an animation can change.
@@ -123,6 +136,9 @@ struct Pose {
     std::vector<MaterialFactors> materials;       // plan F4 Task 5: every material's factors
     std::vector<asset::Light> lights;             // KHR_lights_punctual lights (colour, intensity, range, cones)
     std::vector<asset::Camera> cameras;           // projection values
+    // Plan F6 Task 3: KHR_node_visibility `visible` of every node (its own value; scene::updatePose propagates the
+    // ancestors' rule). 1 = visible.
+    std::vector<uint8_t> visible;
 };
 Pose restPose(const asset::ModelData& model);
 
@@ -159,8 +175,10 @@ ResolvedLayer resolveLayer(const asset::ModelData& model, uint32_t animation, do
 // pointer: the first node, in index order, that references the light / camera; anything else: only a fullBody layer):
 //   translation, scale, morph weights, material / light / camera values: lerp(current, sampled, weight);
 //   rotation: shortest-path slerp from current to sampled by weight, normalized;
-//   weight 1 assigns the sampled value exactly; weight 0 skips the layer. A property the layer does not animate keeps
-//   the value of the layers below. Off and Unsupported channels are skipped, as in applyAnimations.
+//   weight 1 assigns the sampled value exactly; weight 0 skips the layer; a bool (KHR_node_visibility visible, plan
+//   F6 Task 3) cannot be interpolated: a layer assigns it when its weight is >= 0.5 and keeps the value below
+//   otherwise. A property the layer does not animate keeps the value of the layers below. Off and Unsupported
+//   channels are skipped, as in applyAnimations.
 void applyLayers(const asset::ModelData& model, std::span<const ResolvedLayer> layers, Pose& pose);
 // The same with the targets resolved in advance (`targets` = channelTargets(model)).
 void applyLayers(const asset::ModelData& model, const ChannelTargets& targets, std::span<const ResolvedLayer> layers,

@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <set>
 #include <string>
 #include <system_error>
@@ -399,6 +400,56 @@ TEST_CASE("KHR_node_visibility: a non-boolean visible warns and stays visible; a
                                                           std::string::npos;
     }
     CHECK(warnings == 2); // nodes 0 and 2
+}
+
+// Plan F6 Task 3: a .glb whose KHR_node_visibility is required and one `visible` is not a boolean. fastgltf parses a
+// copy with that value replaced by true (a rebuilt JSON chunk in front of the original BIN chunk): it loads with the
+// warning, its BIN data intact.
+TEST_CASE("KHR_node_visibility: a required extension with a non-boolean visible in a .glb loads with the warning") {
+    const std::filesystem::path src = sampleFile("CubeVisibility", "glTF");
+    nlohmann::json doc = nlohmann::json::parse(std::ifstream(src, std::ios::binary));
+    std::ifstream binIn(src.parent_path() / "CubeVisibility0.bin", std::ios::binary);
+    std::string bin((std::istreambuf_iterator<char>(binIn)), std::istreambuf_iterator<char>());
+    REQUIRE(!bin.empty());
+    doc["buffers"][0].erase("uri");
+    doc["nodes"][5]["extensions"]["KHR_node_visibility"]["visible"] = 7;
+    std::string json = doc.dump();
+    while (json.size() % 4) {
+        json.push_back(' ');
+    }
+    while (bin.size() % 4) {
+        bin.push_back('\0');
+    }
+    std::string glb;
+    const auto put = [&](uint32_t v) { glb.append(reinterpret_cast<const char*>(&v), 4); };
+    glb += "glTF";
+    put(2);
+    put(static_cast<uint32_t>(12 + 8 + json.size() + 8 + bin.size()));
+    put(static_cast<uint32_t>(json.size()));
+    put(0x4E4F534Au);
+    glb += json;
+    put(static_cast<uint32_t>(bin.size()));
+    put(0x004E4942u);
+    glb += bin;
+    const std::filesystem::path file = std::filesystem::temp_directory_path() / u8path("eng_f06t3_visible ç.glb");
+    {
+        std::ofstream out(file, std::ios::binary);
+        out.write(glb.data(), static_cast<std::streamsize>(glb.size()));
+    }
+    std::vector<Diagnostic> diags;
+    const Result<ModelData> r = loadGltf(file, LoadOptions{}, &diags);
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    REQUIRE(r->nodes.size() == 6);
+    CHECK_FALSE(r->nodes[1].visible);
+    CHECK(r->nodes[5].visible);
+    REQUIRE(r->meshes.size() == 3);
+    CHECK(r->meshes[0].primitives.at(0).vertexCount > 0);
+    CHECK(std::any_of(diags.begin(), diags.end(), [](const Diagnostic& d) {
+        return d.level == Diagnostic::Warning && d.message.find("node 5: KHR_node_visibility visible is not a boolean") !=
+                                                     std::string::npos;
+    }));
 }
 
 namespace {

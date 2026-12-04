@@ -1,8 +1,9 @@
 {
   "phase": "f06",
-  "comment": "Plan F6 golden phase. Each task includes its generated t<N>_cases.json (scripts/gen_material_subset.py --cases --task N) here and adds its hand-written cases (T0 own golden + sanity, probes) below. Task 2: TextureTransformTest on D3D11 FL10_0 (T0) vs its own FL10_0 golden (K-C (a)) and vs Sample-Viewer (K-C (b) sanity).",
+  "comment": "Plan F6 golden phase. Each task includes its generated t<N>_cases.json (scripts/gen_material_subset.py --cases --task N) here and adds its hand-written cases (T0 own golden + sanity, probes) below. Task 2: TextureTransformTest on D3D11 FL10_0 (T0) vs its own FL10_0 golden (K-C (a)) and vs Sample-Viewer (K-C (b) sanity). Task 3: UnlitTest and EmissiveStrengthTest the same on FL10_0; CubeVisibility own goldens (KHR_node_visibility, no Sample-Viewer 1.1.0 code) at t = 0 and at the F4 timestamp rule's times 1.513 / 3.513 (scripts/gen_anim_subset.py pick_times; the material subset excludes it as a deferred F4 animated asset, so these cases are hand-written), with probes.",
   "include": [
-    "t2_cases.json"
+    "t2_cases.json",
+    "t3_cases.json"
   ],
   "cases": [
     {
@@ -36,6 +37,450 @@
       "thresholdFlip": 0.1,
       "thresholdReason": "K-C (b) T0 sanity vs Sample-Viewer 1.1.0 (mean FLIP <= 0.10)",
       "set": "f06-t2-t0"
+    },
+    {
+      "name": "UnlitTest.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/UnlitTest/glTF/UnlitTest.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f06/UnlitTest.d3d11_fl10_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 (D3D11 FL10_0) vs its own FL10_0 golden (generated once at plan F6 Task 3, spec K-C (a)); validation 0 is the headless exit code",
+      "set": "f06-t3-t0"
+    },
+    {
+      "name": "UnlitTest.d3d11_fl10_0.sanity",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/UnlitTest/glTF/UnlitTest.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/sample-viewer-f06/UnlitTest.png",
+      "thresholdFlip": 0.1,
+      "thresholdReason": "K-C (b) T0 sanity vs Sample-Viewer 1.1.0 (mean FLIP <= 0.10)",
+      "set": "f06-t3-t0"
+    },
+    {
+      "name": "EmissiveStrengthTest.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/EmissiveStrengthTest/glTF/EmissiveStrengthTest.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f06/EmissiveStrengthTest.d3d11_fl10_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 (D3D11 FL10_0) vs its own FL10_0 golden (generated once at plan F6 Task 3, spec K-C (a)); validation 0 is the headless exit code",
+      "set": "f06-t3-t0"
+    },
+    {
+      "name": "EmissiveStrengthTest.d3d11_fl10_0.sanity",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/EmissiveStrengthTest/glTF/EmissiveStrengthTest.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/sample-viewer-f06/EmissiveStrengthTest.png",
+      "thresholdFlip": 0.1,
+      "thresholdReason": "K-C (b) T0 sanity vs Sample-Viewer 1.1.0 (mean FLIP <= 0.10)",
+      "set": "f06-t3-t0"
+    },
+    {
+      "name": "CubeVisibility.t0.000.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/CubeVisibility/glTF/CubeVisibility.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "time": 0.0,
+      "ref": "../ref/f06/CubeVisibility.t0.000.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (KHR_node_visibility: no Sample-Viewer 1.1.0 code; plan F6 Global Constraints): regression gate mean FLIP <= 0.01",
+      "set": "f06-t3",
+      "probes": [
+        {
+          "name": "hidden red cube (node 1 visible = false): the background",
+          "x": 100,
+          "y": 430,
+          "rgba": [
+            111,
+            110,
+            106,
+            255
+          ],
+          "tol": 2
+        },
+        {
+          "name": "hidden red cube (node 3, a grandchild of node 1): the background",
+          "x": 100,
+          "y": 300,
+          "rgba": [
+            126,
+            127,
+            126,
+            255
+          ],
+          "tol": 2
+        },
+        {
+          "name": "visible green cube (no extension): green > red",
+          "x": 255,
+          "y": 430,
+          "channelGreater": [
+            1,
+            0
+          ],
+          "margin": 100
+        },
+        {
+          "name": "animated blue cube visible (STEP key value 1): blue > red",
+          "x": 430,
+          "y": 430,
+          "channelGreater": [
+            2,
+            0
+          ],
+          "margin": 100
+        }
+      ]
+    },
+    {
+      "name": "CubeVisibility.t0.000.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/CubeVisibility/glTF/CubeVisibility.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "time": 0.0,
+      "ref": "../ref/f06/CubeVisibility.t0.000.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (KHR_node_visibility: no Sample-Viewer 1.1.0 code; plan F6 Global Constraints): regression gate mean FLIP <= 0.01",
+      "set": "f06-t3",
+      "probes": [
+        {
+          "name": "hidden red cube (node 1 visible = false): the background",
+          "x": 100,
+          "y": 430,
+          "rgba": [
+            111,
+            110,
+            106,
+            255
+          ],
+          "tol": 2
+        },
+        {
+          "name": "hidden red cube (node 3, a grandchild of node 1): the background",
+          "x": 100,
+          "y": 300,
+          "rgba": [
+            126,
+            127,
+            126,
+            255
+          ],
+          "tol": 2
+        },
+        {
+          "name": "visible green cube (no extension): green > red",
+          "x": 255,
+          "y": 430,
+          "channelGreater": [
+            1,
+            0
+          ],
+          "margin": 100
+        },
+        {
+          "name": "animated blue cube visible (STEP key value 1): blue > red",
+          "x": 430,
+          "y": 430,
+          "channelGreater": [
+            2,
+            0
+          ],
+          "margin": 100
+        }
+      ]
+    },
+    {
+      "name": "CubeVisibility.t1.513.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/CubeVisibility/glTF/CubeVisibility.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "time": 1.513,
+      "ref": "../ref/f06/CubeVisibility.t1.513.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (KHR_node_visibility: no Sample-Viewer 1.1.0 code; plan F6 Global Constraints): regression gate mean FLIP <= 0.01",
+      "set": "f06-t3",
+      "probes": [
+        {
+          "name": "hidden red cube (node 1 visible = false): the background",
+          "x": 100,
+          "y": 430,
+          "rgba": [
+            111,
+            110,
+            106,
+            255
+          ],
+          "tol": 2
+        },
+        {
+          "name": "hidden red cube (node 3, a grandchild of node 1): the background",
+          "x": 100,
+          "y": 300,
+          "rgba": [
+            126,
+            127,
+            126,
+            255
+          ],
+          "tol": 2
+        },
+        {
+          "name": "visible green cube (no extension): green > red",
+          "x": 255,
+          "y": 430,
+          "channelGreater": [
+            1,
+            0
+          ],
+          "margin": 100
+        },
+        {
+          "name": "animated blue cube hidden (STEP key value 0): the background",
+          "x": 430,
+          "y": 430,
+          "rgba": [
+            112,
+            112,
+            107,
+            255
+          ],
+          "tol": 2
+        }
+      ]
+    },
+    {
+      "name": "CubeVisibility.t1.513.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/CubeVisibility/glTF/CubeVisibility.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "time": 1.513,
+      "ref": "../ref/f06/CubeVisibility.t1.513.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (KHR_node_visibility: no Sample-Viewer 1.1.0 code; plan F6 Global Constraints): regression gate mean FLIP <= 0.01",
+      "set": "f06-t3",
+      "probes": [
+        {
+          "name": "hidden red cube (node 1 visible = false): the background",
+          "x": 100,
+          "y": 430,
+          "rgba": [
+            111,
+            110,
+            106,
+            255
+          ],
+          "tol": 2
+        },
+        {
+          "name": "hidden red cube (node 3, a grandchild of node 1): the background",
+          "x": 100,
+          "y": 300,
+          "rgba": [
+            126,
+            127,
+            126,
+            255
+          ],
+          "tol": 2
+        },
+        {
+          "name": "visible green cube (no extension): green > red",
+          "x": 255,
+          "y": 430,
+          "channelGreater": [
+            1,
+            0
+          ],
+          "margin": 100
+        },
+        {
+          "name": "animated blue cube hidden (STEP key value 0): the background",
+          "x": 430,
+          "y": 430,
+          "rgba": [
+            112,
+            112,
+            107,
+            255
+          ],
+          "tol": 2
+        }
+      ]
+    },
+    {
+      "name": "CubeVisibility.t3.513.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/CubeVisibility/glTF/CubeVisibility.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "time": 3.513,
+      "ref": "../ref/f06/CubeVisibility.t3.513.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (KHR_node_visibility: no Sample-Viewer 1.1.0 code; plan F6 Global Constraints): regression gate mean FLIP <= 0.01",
+      "set": "f06-t3",
+      "probes": [
+        {
+          "name": "hidden red cube (node 1 visible = false): the background",
+          "x": 100,
+          "y": 430,
+          "rgba": [
+            111,
+            110,
+            106,
+            255
+          ],
+          "tol": 2
+        },
+        {
+          "name": "hidden red cube (node 3, a grandchild of node 1): the background",
+          "x": 100,
+          "y": 300,
+          "rgba": [
+            126,
+            127,
+            126,
+            255
+          ],
+          "tol": 2
+        },
+        {
+          "name": "visible green cube (no extension): green > red",
+          "x": 255,
+          "y": 430,
+          "channelGreater": [
+            1,
+            0
+          ],
+          "margin": 100
+        },
+        {
+          "name": "animated blue cube hidden (STEP key value 0): the background",
+          "x": 430,
+          "y": 430,
+          "rgba": [
+            112,
+            112,
+            107,
+            255
+          ],
+          "tol": 2
+        }
+      ]
+    },
+    {
+      "name": "CubeVisibility.t3.513.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/CubeVisibility/glTF/CubeVisibility.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "time": 3.513,
+      "ref": "../ref/f06/CubeVisibility.t3.513.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (KHR_node_visibility: no Sample-Viewer 1.1.0 code; plan F6 Global Constraints): regression gate mean FLIP <= 0.01",
+      "set": "f06-t3",
+      "probes": [
+        {
+          "name": "hidden red cube (node 1 visible = false): the background",
+          "x": 100,
+          "y": 430,
+          "rgba": [
+            111,
+            110,
+            106,
+            255
+          ],
+          "tol": 2
+        },
+        {
+          "name": "hidden red cube (node 3, a grandchild of node 1): the background",
+          "x": 100,
+          "y": 300,
+          "rgba": [
+            126,
+            127,
+            126,
+            255
+          ],
+          "tol": 2
+        },
+        {
+          "name": "visible green cube (no extension): green > red",
+          "x": 255,
+          "y": 430,
+          "channelGreater": [
+            1,
+            0
+          ],
+          "margin": 100
+        },
+        {
+          "name": "animated blue cube hidden (STEP key value 0): the background",
+          "x": 430,
+          "y": 430,
+          "rgba": [
+            112,
+            112,
+            107,
+            255
+          ],
+          "tol": 2
+        }
+      ]
     }
   ]
 }

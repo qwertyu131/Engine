@@ -76,6 +76,9 @@ struct FeatureStatus {
 struct NodeInfo {
     std::string name;
     int32_t parent = -1; // -1 = a scene root (no parent node)
+    // Plan F6 Task 3: KHR_node_visibility `visible` of the node in the file (the rest value; default true). A node is
+    // drawn when it and all its ancestors are visible at the current pose (KHR_animation_pointer can animate it).
+    bool visible = true;
 };
 
 // Plan F4 Task 7: one animation layer (Renderer::setAnimationLayers). Layers are applied bottom (index 0) to top on the

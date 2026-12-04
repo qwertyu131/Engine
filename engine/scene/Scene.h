@@ -38,6 +38,15 @@ struct DrawNode {
     // Plan F4 Task 3 (Review Focus 3): false when |det(world)| < 1e-20 (e.g. an animated scale of 0). The draw is
     // skipped, and its normal matrix / joints are identity, so no NaN / Inf reaches the GPU.
     bool visible = true;
+    // Plan F6 Task 3, KHR_node_visibility (README at da88a3b: "a node is visible if and only if its own `visible`
+    // property is `true` and all its parents are visible"): false when the node or an ancestor is not visible at the
+    // current pose (scene::Pose::visible). The draw is skipped (main pass, shadow casters, light selection bounds);
+    // unlike `visible` above, its buffers stay valid (a pointer animation can show it again on any frame).
+    bool nodeVisible = true;
+    // Plan F6 Task 3, EXT_mesh_gpu_instancing: the instance of the node this draw is (index into asset::Node::instances;
+    // -1 = a node without instancing). world = the node's world matrix x the instance's local TRS. Each instance is
+    // its own draw (FALLBACK "per-instance draws: instanced draw from F8").
+    int instance = -1;
 };
 
 // A KHR_lights_punctual light placed by a node of the scene (plan F3 Task 7), world matrix at t = 0.
@@ -45,12 +54,17 @@ struct LightNode {
     int node = -1;
     int light = -1; // index into ModelData::lights
     Mat4 world;
+    // Plan F6 Task 3, KHR_node_visibility (README at da88a3b): "When a node is not visible, all its visual features
+    // including but not limited to meshes, light sources (e.g., attached with `KHR_lights_punctual`), ... are not
+    // rendered." False when the light's node or an ancestor is not visible at the current pose.
+    bool visible = true;
 };
 
 struct SceneInstance {
     int sceneIndex = 0;
     std::vector<Mat4> world;     // every node of the model at t = 0 (nodes outside the scene: their own hierarchy)
-    std::vector<DrawNode> draws; // mesh nodes of the scene, in depth-first scene order
+    std::vector<DrawNode> draws; // mesh nodes of the scene, in depth-first scene order (plan F6 Task 3: one per
+                                 // EXT_mesh_gpu_instancing instance, in instance order)
     // Light nodes of the scene in glTF-Sample-Renderer renderer.js getVisibleLights order: for each node of a list,
     // the lights of its children (recursively) first, then its own (post-order).
     std::vector<LightNode> lights;
@@ -59,7 +73,8 @@ struct SceneInstance {
 };
 
 // Plan F4 Task 3: recomputes, from `pose` (Animation.h), the world matrix of every node and of every draw (world,
-// normalMatrix, negativeScale, joints, morphWeights, visible) and the lights' world matrices. The draw / light lists
+// normalMatrix, negativeScale, joints, morphWeights, visible; plan F6 Task 3: nodeVisible and the instance TRS) and the
+// lights' world matrices (plan F6 Task 3: and visible). The draw / light lists
 // and the extents (rest pose: the fit camera) stay as instantiate made them. instantiate uses it for the t = 0 pose,
 // so a static frame and an animated one share one code path.
 inline constexpr float kSingularDeterminant = 1e-20f; // |det(world)| below it: the draw is not visible

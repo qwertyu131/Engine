@@ -362,6 +362,47 @@ std::optional<PointerTarget> uvPointer(const asset::ModelData& m, std::string_vi
     return t;
 }
 
+// Plan F6 Task 3: /materials/{m}/extensions/KHR_materials_emissive_strength|KHR_materials_ior/<property> and
+// /nodes/{n}/extensions/KHR_node_visibility/<property>. nullopt when the pointer is not of these forms (the Off rules
+// then apply to the other KHR_materials_* pointers).
+std::optional<PointerTarget> task3Pointer(const asset::ModelData& m, std::string_view ptr,
+                                          const std::vector<std::string>& s) {
+    if (s.size() < 4 || s[2] != "extensions") {
+        return std::nullopt;
+    }
+    if (s[0] == "materials" && (s[3] == "KHR_materials_emissive_strength" || s[3] == "KHR_materials_ior")) {
+        const int i = arrayIndex(s[1], m.materials.size());
+        if (i < 0) {
+            return unsupported(ptr, "no such material");
+        }
+        const asset::Material& mat = m.materials[i];
+        const bool es = s[3] == "KHR_materials_emissive_strength";
+        // Sample-Renderer's rest value: material.extensions?.<extension>?.<property> (undefined without the extension).
+        if (!(es ? mat.hasEmissiveStrength : mat.hasIor)) {
+            return unsupported(ptr, std::format("the material has no {} (no rest value)", s[3]));
+        }
+        if (s.size() == 5 && es && s[4] == "emissiveStrength") {
+            return target(Kind::MaterialEmissiveStrength, i, 1);
+        }
+        if (s.size() == 5 && !es && s[4] == "ior") {
+            return target(Kind::MaterialIor, i, 1);
+        }
+        return unsupported(ptr);
+    }
+    if (s[0] == "nodes" && s[3] == "KHR_node_visibility") {
+        const int n = arrayIndex(s[1], m.nodes.size());
+        if (n < 0) {
+            return unsupported(ptr, "no such node");
+        }
+        // Every node has the rest value: visible defaults to true (README at da88a3b).
+        if (s.size() == 5 && s[4] == "visible") {
+            return target(Kind::NodeVisible, n, 1);
+        }
+        return unsupported(ptr);
+    }
+    return std::nullopt;
+}
+
 PointerTarget lightPointer(const asset::ModelData& m, std::string_view ptr, const std::vector<std::string>& s) {
     const int i = arrayIndex(s[3], m.lights.size());
     if (i < 0) {
@@ -442,6 +483,10 @@ PointerTarget resolvePointer(const asset::ModelData& m, std::string_view ptr) {
     if (auto uv = uvPointer(m, ptr, s)) {
         return *uv;
     }
+    // Plan F6 Task 3: emissive strength, ior and node visibility render.
+    if (auto t3 = task3Pointer(m, ptr, s)) {
+        return *t3;
+    }
     // Off rules first (plan F4 Task 5): recognised, rendered from F6. A material extension's own texture transform is
     // Off with that extension (plan F6 Task 2: it renders with the extension's task), before the generic rule.
     if (s.size() >= 4 && s[0] == "materials" && s[2] == "extensions" && s[3].starts_with("KHR_materials_") &&
@@ -452,10 +497,6 @@ PointerTarget resolvePointer(const asset::ModelData& m, std::string_view ptr) {
         if (s[i] == "extensions" && s[i + 1] == "KHR_texture_transform") {
             return off("KHR_texture_transform");
         }
-    }
-    if (s.size() == 5 && s[0] == "nodes" && s[2] == "extensions" && s[3] == "KHR_node_visibility" &&
-        s[4] == "visible" && arrayIndex(s[1], m.nodes.size()) >= 0) {
-        return off("KHR_node_visibility");
     }
     if (s.size() == 3 && s[0] == "nodes") {
         return nodePointer(m, ptr, s);
@@ -548,6 +589,12 @@ Pose restPose(const asset::ModelData& model) {
         f.occlusionStrength = src.occlusion.valid() ? src.occlusion.scale : 1.0f;
         f.uv = {src.baseColor.transform, src.metallicRoughness.transform, src.normal.transform, src.occlusion.transform,
                 src.emissive.transform};
+        f.emissiveStrength = src.emissiveStrength; // plan F6 Task 3 (1 / 1.5 without the extensions)
+        f.ior = src.hasIor ? src.ior : 1.5f;
+    }
+    p.visible.resize(model.nodes.size());
+    for (size_t n = 0; n < model.nodes.size(); ++n) {
+        p.visible[n] = model.nodes[n].visible ? 1 : 0;
     }
     p.lights = model.lights;
     p.cameras = model.cameras;
@@ -583,6 +630,10 @@ void applyChannel(const asset::Animation& anim, const asset::AnimationChannel& c
     case Kind::MaterialAlphaCutoff: pose.materials[idx].alphaCutoff = v[0]; break;
     case Kind::MaterialNormalScale: pose.materials[idx].normalScale = v[0]; break;
     case Kind::MaterialOcclusionStrength: pose.materials[idx].occlusionStrength = v[0]; break;
+    case Kind::MaterialEmissiveStrength: pose.materials[idx].emissiveStrength = v[0]; break;
+    case Kind::MaterialIor: pose.materials[idx].ior = v[0]; break;
+    // KHR_animation_pointer bool rule: 0 -> false, any other value -> true (Animation.h).
+    case Kind::NodeVisible: pose.visible[idx] = v[0] != 0.0f ? 1 : 0; break;
     case Kind::MaterialUvOffset: pose.materials[idx].uv[static_cast<size_t>(tg.slot)].offset = {v[0], v[1]}; break;
     case Kind::MaterialUvRotation: pose.materials[idx].uv[static_cast<size_t>(tg.slot)].rotation = v[0]; break;
     case Kind::MaterialUvScale: pose.materials[idx].uv[static_cast<size_t>(tg.slot)].scale = {v[0], v[1]}; break;
@@ -711,6 +762,8 @@ std::span<float> poseField(Pose& pose, const PointerTarget& tg) {
     case Kind::MaterialAlphaCutoff: return {&pose.materials[i].alphaCutoff, 1};
     case Kind::MaterialNormalScale: return {&pose.materials[i].normalScale, 1};
     case Kind::MaterialOcclusionStrength: return {&pose.materials[i].occlusionStrength, 1};
+    case Kind::MaterialEmissiveStrength: return {&pose.materials[i].emissiveStrength, 1};
+    case Kind::MaterialIor: return {&pose.materials[i].ior, 1};
     case Kind::MaterialUvOffset: return pose.materials[i].uv[static_cast<size_t>(tg.slot)].offset;
     case Kind::MaterialUvRotation: return {&pose.materials[i].uv[static_cast<size_t>(tg.slot)].rotation, 1};
     case Kind::MaterialUvScale: return pose.materials[i].uv[static_cast<size_t>(tg.slot)].scale;
@@ -737,7 +790,8 @@ int ownerNode(const asset::AnimationChannel& c, const PointerTarget& tg, const s
     case Kind::NodeTranslation:
     case Kind::NodeRotation:
     case Kind::NodeScale:
-    case Kind::NodeWeights: return tg.index;
+    case Kind::NodeWeights:
+    case Kind::NodeVisible: return tg.index;
     case Kind::MeshWeights: return c.path == Path::Pointer ? -1 : c.node; // a core weights channel: its node
     case Kind::LightColor:
     case Kind::LightIntensity:
@@ -758,6 +812,13 @@ int ownerNode(const asset::AnimationChannel& c, const PointerTarget& tg, const s
 // (rotation: shortest-path normalized slerp from the current value; everything else: lerp).
 void blendChannel(const asset::Animation& anim, const asset::AnimationChannel& c, const PointerTarget& tg, double t,
                   float weight, Pose& pose, std::vector<float>& scratch) {
+    if (tg.kind == Kind::NodeVisible) {
+        // A bool cannot be interpolated (Animation.h applyLayers): assigned at weight >= 0.5, kept below.
+        if (weight >= 0.5f) {
+            applyChannel(anim, c, tg, t, pose);
+        }
+        return;
+    }
     const std::span<float> cur = poseField(pose, tg);
     if (cur.empty()) {
         return;

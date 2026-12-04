@@ -32,6 +32,9 @@ struct SceneLight {
     scene::Vec3 direction{0.0f, 0.0f, -1.0f};
     bool enabled = true;
     bool fromAsset = true;
+    // Plan F6 Task 3: KHR_node_visibility of the light's node at the current pose (scene::LightNode::visible). A light
+    // is drawn (selected, shadowed) when enabled and visible; the facade's enabled flag is independent of it.
+    bool visible = true;
 };
 
 // The scene's lights in getVisibleLights order. `posed` (plan F4 Task 5): the lights' values at the current pose (colour,

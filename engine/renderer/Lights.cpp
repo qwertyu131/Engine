@@ -23,6 +23,7 @@ std::vector<SceneLight> sceneLights(const asset::ModelData& model, const scene::
         s.range = l.range > 0.0f ? l.range : -1.0f;
         s.innerConeAngle = l.innerConeAngle;
         s.outerConeAngle = l.outerConeAngle;
+        s.visible = ln.visible; // plan F6 Task 3: KHR_node_visibility of the light's node
         // light.js toUniform: translation; rotation of the scale-free matrix applied to (0, 0, -1). For a rotation x
         // positive scale, that is -column 2 normalized (getScaling / getRotation / transformQuat). A mirroring
         // (negative determinant) matrix is not a rotation; gl-matrix's getRotation of it is not reproduced.
@@ -39,7 +40,7 @@ std::vector<uint32_t> selectLights(const std::vector<SceneLight>& lights, uint32
                                    float radius) {
     std::vector<uint32_t> enabled;
     for (uint32_t i = 0; i < lights.size(); ++i) {
-        if (lights[i].enabled) {
+        if (lights[i].enabled && lights[i].visible) { // plan F6 Task 3: KHR_node_visibility
             enabled.push_back(i);
         }
     }

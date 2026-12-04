@@ -1,0 +1,285 @@
+// KHR_node_visibility, EXT_mesh_gpu_instancing and KHR_materials_emissive_strength through the renderer facade (plan F6
+// Task 3). Normal mode, magenta r.Background=Color background, offscreen 384 x 384.
+//
+//   renderer_scene_ext_tests --backend=vulkan|d3d11 [doctest options]   (ctest unit.renderer.scene_ext.<backend>)
+//
+//   visibility   CubeVisibility (Sample-Assets): the red cubes (node 1 visible = false and its child / grandchild with
+//                no extension) draw no pixel; a copy of the file without KHR_node_visibility draws them (the test is
+//                not vacuous). With a directional light and r.Shadow.Cache = 0 the hidden cubes cast no shadow: the
+//                shadow pass draws fewer casters than for the copy. The blue cube's visible is animated through
+//                KHR_animation_pointer (STEP, keys every 0.5 s: 1, 0, 1, ...): blue at t = 0.25, none at t = 0.75 (just
+//                after the key at 0.5), blue again at t = 1.25, and fewer casters while it is hidden.
+//   lights       LightVisibility (Sample-Assets): its red spot light sits on a hidden node, so the lit quad has less red
+//                than the copy without KHR_node_visibility; the animated blue light lights the quad at t = 0.25 and
+//                not at t = 0.75 (less blue).
+//   instancing   SimpleInstancing: SceneInfo::drawCount = instances x primitives (125 x 1); tests/assets/f06/
+//                instancing5.gltf with r.Asset.MaxInstances = 2: 2 draws and the loader warning; with the default 5
+//                draws and 5 lit quads along +X.
+//   emissive     tests/assets/f06/emissive_strength4.gltf (a black quad, emissiveFactor (0.2, 0.1, 0.05), strength 4),
+//                r.IBL.Intensity = 0: the render at r.Exposure = 0.25 equals the r.Material.EmissiveStrength = 0 render
+//                at r.Exposure = 1 (the colour before the tonemap is exposure x strength x emissiveFactor), and the
+//                strength-4 render at r.Exposure = 1 is brighter.
+// Every case checks validation 0 (render() and done()).
+// Its own process: it sets cvars at Console in the process-wide registry and restores their defaults.
+#define DOCTEST_CONFIG_IMPLEMENT
+#include "FacadeTestUtil.h"
+
+#include "../common/CrashReport.h"
+
+#include <cstring>
+#include <string>
+#include <vector>
+
+using namespace facade_test;
+
+int main(int argc, char** argv) {
+    eng::test::installCrashReport();
+    std::vector<char*> args;
+    std::string backend;
+    for (int i = 0; i < argc; ++i) {
+        if (std::strncmp(argv[i], "--backend=", 10) == 0) {
+            backend = argv[i] + 10;
+        } else {
+            args.push_back(argv[i]);
+        }
+    }
+    if (backend != "vulkan" && backend != "d3d11") {
+        std::printf("usage: renderer_scene_ext_tests --backend=vulkan|d3d11 [doctest options]\n");
+        return 2;
+    }
+    g_desc.backend = backend == "vulkan" ? eng::rhi::Backend::Vulkan : eng::rhi::Backend::D3D11;
+    g_desc.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
+    g_desc.assetDir = u8(ENG_TEST_ASSET_DIR);
+    {
+        auto r = eng::Renderer::create(g_desc);
+        if (!r) {
+            if (r.error().exitCode == 3) {
+                std::printf("SKIP: backend %s not available: %s\n", backend.c_str(), r.error().message.c_str());
+                return 77;
+            }
+            std::printf("FAIL: backend %s: exit %d: %s\n", backend.c_str(), r.error().exitCode, r.error().message.c_str());
+            return 1;
+        }
+    }
+    doctest::Context ctx(static_cast<int>(args.size()), args.data());
+    return ctx.run();
+}
+
+namespace {
+
+namespace fs = std::filesystem;
+
+// Restores every cvar a case set to its registered default (Console).
+struct Restore {
+    eng::Renderer& r;
+    std::vector<std::string> names;
+    void set(const std::string& name, const std::string& value) {
+        REQUIRE_MESSAGE(r.settings().set(name, value, eng::CVarSource::Console), name << "=" << value);
+        names.push_back(name);
+    }
+    ~Restore() {
+        for (const std::string& n : names) {
+            eng::CVar* c = r.settings().find(n);
+            (void)c->set(c->defaultValue(), eng::CVarSource::Console);
+        }
+    }
+};
+
+bool isBlue(const std::array<int, 3>& p) {
+    return p[2] > 60 && p[2] > 2 * p[0] && p[2] > 2 * p[1];
+}
+
+eng::Image renderAt(Fixture& f, double t) {
+    f.r->setTime(t);
+    return render(f);
+}
+
+uint64_t channelSum(const eng::Image& img, int c) {
+    uint64_t s = 0;
+    for (size_t i = 0; i < img.rgba8.size(); i += 4) {
+        s += img.rgba8[i + static_cast<size_t>(c)];
+    }
+    return s;
+}
+
+// A copy of a Sample-Assets .gltf (with its .bin) without KHR_node_visibility, in a temp directory.
+fs::path withoutVisibility(const char* model) {
+    const fs::path src = sample(model);
+    const fs::path dir = fs::temp_directory_path() / u8(std::string("eng f6t3 ") + model);
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    nlohmann::json j = readJson(src);
+    for (nlohmann::json& n : j["nodes"]) {
+        if (n.contains("extensions")) {
+            n["extensions"].erase("KHR_node_visibility");
+        }
+    }
+    for (const char* key : {"extensionsUsed", "extensionsRequired"}) {
+        if (j.contains(key)) {
+            nlohmann::json kept = nlohmann::json::array();
+            for (const auto& e : j[key]) {
+                if (e != "KHR_node_visibility") {
+                    kept.push_back(e);
+                }
+            }
+            j[key] = kept;
+        }
+    }
+    // Animations would target a property the copy no longer has: drop them (the copy is the static reference).
+    j.erase("animations");
+    for (const auto& b : j["buffers"]) {
+        const std::string uri = b.at("uri");
+        fs::copy_file(src.parent_path() / u8(uri), dir / u8(uri));
+    }
+    std::ofstream out(dir / (std::string(model) + ".gltf"), std::ios::binary);
+    out << j.dump();
+    return dir / (std::string(model) + ".gltf");
+}
+
+eng::LightInfo sun() {
+    eng::LightInfo l;
+    l.type = eng::LightType::Directional;
+    l.intensity = 3.0f;
+    l.direction = {-0.3f, -0.8f, -0.5f};
+    return l;
+}
+
+// One frame at time t with the cache off: the caster draws of the shadow pass.
+uint32_t shadowDraws(Fixture& f, double t) {
+    f.r->setTime(t);
+    (void)render(f);
+    return f.r->frameStats().shadowDraws;
+}
+
+} // namespace
+
+TEST_SUITE("renderer.scene_extensions") {
+
+TEST_CASE("KHR_node_visibility: CubeVisibility hides the red subtree; the pointer toggles the blue cube; casters too") {
+    Fixture f = open(sample("CubeVisibility"));
+    Restore restore{*f.r};
+    restore.set("r.Shadow.Cache", "0");
+    {
+        const std::vector<eng::NodeInfo> nodes = f.r->nodes(f.scene);
+        REQUIRE(nodes.size() == 6);
+        CHECK_FALSE(nodes[1].visible); // the rest values of the file
+        CHECK(nodes[2].visible);
+        CHECK(nodes[5].visible);
+    }
+    const eng::Image t025 = renderAt(f, 0.25);
+    CHECK(count(t025, isRed) == 0);
+    CHECK(count(t025, isGreen) > 100);
+    CHECK(count(t025, isBlue) > 100);
+    const eng::Image t075 = renderAt(f, 0.75); // STEP key 0.5 -> visible 0
+    CHECK(count(t075, isRed) == 0);
+    CHECK(count(t075, isGreen) > 100);
+    CHECK(count(t075, isBlue) == 0);
+    const eng::Image t125 = renderAt(f, 1.25); // key 1.0 -> visible 1
+    CHECK(count(t125, isBlue) > 100);
+    REQUIRE(f.r->addLight(f.scene, sun()).has_value());
+    const uint32_t shown = shadowDraws(f, 0.25), hidden = shadowDraws(f, 0.75);
+    CAPTURE(shown);
+    CAPTURE(hidden);
+    CHECK(shown > 0);
+    CHECK(hidden < shown);
+    done(f);
+
+    // The copy without the extension draws the red cubes and casts their shadows (the checks above are not vacuous).
+    Fixture all = open(withoutVisibility("CubeVisibility"));
+    Restore restoreAll{*all.r};
+    restoreAll.set("r.Shadow.Cache", "0");
+    CHECK(count(renderAt(all, 0.25), isRed) > 100);
+    REQUIRE(all.r->addLight(all.scene, sun()).has_value());
+    const uint32_t every = shadowDraws(all, 0.25);
+    CAPTURE(every);
+    CHECK(every > shown);
+    done(all);
+}
+
+TEST_CASE("KHR_node_visibility: LightVisibility's hidden light does not light; the animated light toggles") {
+    Fixture f = open(sample("LightVisibility"));
+    const eng::Image t025 = renderAt(f, 0.25);
+    const eng::Image t075 = renderAt(f, 0.75);
+    done(f);
+    Fixture all = open(withoutVisibility("LightVisibility"));
+    const eng::Image every = renderAt(all, 0.25);
+    done(all);
+    CAPTURE(channelSum(t025, 0));
+    CAPTURE(channelSum(every, 0));
+    CHECK(channelSum(t025, 0) < channelSum(every, 0)); // the red light (hidden subtree) lights only the copy
+    CAPTURE(channelSum(t025, 2));
+    CAPTURE(channelSum(t075, 2));
+    CHECK(channelSum(t075, 2) < channelSum(t025, 2)); // the blue light is hidden at t = 0.75
+}
+
+TEST_CASE("EXT_mesh_gpu_instancing: one draw per instance; r.Asset.MaxInstances keeps the first N with a warning") {
+    {
+        Fixture f = open(sample("SimpleInstancing"));
+        const nlohmann::json j = readJson(sample("SimpleInstancing"));
+        const int acc = j["nodes"][0]["extensions"]["EXT_mesh_gpu_instancing"]["attributes"]["TRANSLATION"];
+        const uint32_t instances = j["accessors"][acc]["count"];
+        CHECK(instances == 125);
+        CHECK(f.r->sceneInfo(f.scene).drawCount == instances * j["meshes"][0]["primitives"].size());
+        const eng::Image img = render(f);
+        CHECK_FALSE(isBackground(pixel(img, kSize / 2, kSize / 2)));
+        done(f);
+    }
+    const fs::path five = u8(ENG_TEST_ASSET_DIR) / "f06" / "instancing5.gltf";
+    {
+        Fixture f = open(five);
+        CHECK(f.r->sceneInfo(f.scene).drawCount == 5);
+        const eng::Image img = render(f);
+        // Five quads at x = 0, 2, ..., 8 (2 x 2 each): the fit camera sees a row of lit quads along the middle row.
+        size_t lit = 0;
+        for (int i = 0; i < 5; ++i) {
+            const int x = int(kSize) * (2 * i + 1) / 10;
+            lit += isBackground(pixel(img, x, kSize / 2)) ? 0 : 1;
+        }
+        CHECK(lit == 5);
+        // r.Asset.MaxInstances is registered by the loader; a new load reads the new value.
+        Restore restore{*f.r};
+        restore.set("r.Asset.MaxInstances", "2");
+        auto a = f.r->loadAsset(five);
+        REQUIRE(a.has_value());
+        const eng::AssetInfo* info = f.r->assetInfo(*a);
+        REQUIRE(info);
+        CHECK(std::any_of(info->messages.begin(), info->messages.end(), [](const std::string& m) {
+            return m.starts_with("[warning]") && m.find("5 instances exceed r.Asset.MaxInstances (2)") != std::string::npos;
+        }));
+        auto s = f.r->instantiate(*a);
+        REQUIRE(s.has_value());
+        CHECK(f.r->sceneInfo(*s).drawCount == 2);
+        f.r->setActiveScene(*s);
+        f.r->setCamera(f.r->fitCamera(*s, 1.0f));
+        (void)render(f);
+        done(f);
+    }
+}
+
+TEST_CASE("KHR_materials_emissive_strength: strength 4 at exposure 0.25 equals strength off at exposure 1") {
+    const fs::path file = u8(ENG_TEST_ASSET_DIR) / "f06" / "emissive_strength4.gltf";
+    const auto renderWith = [&](const char* exposure, const char* strength) {
+        Fixture f = open(file);
+        Restore restore{*f.r};
+        restore.set("r.IBL.Intensity", "0");
+        restore.set("r.Exposure", exposure);
+        restore.set("r.Material.EmissiveStrength", strength);
+        const eng::Image img = render(f);
+        done(f);
+        return pixel(img, kSize / 2, kSize / 2);
+    };
+    const std::array<int, 3> quarter = renderWith("0.25", "1");
+    const std::array<int, 3> off = renderWith("1", "0");
+    const std::array<int, 3> four = renderWith("1", "1");
+    CAPTURE(quarter[0]);
+    CAPTURE(off[0]);
+    CAPTURE(four[0]);
+    for (int c = 0; c < 3; ++c) {
+        CHECK(std::abs(quarter[c] - off[c]) <= 1);
+    }
+    CHECK(off[0] > 0);
+    CHECK(four[0] > off[0] + 40);
+    CHECK(four[1] > off[1]);
+}
+
+} // TEST_SUITE

@@ -43,6 +43,15 @@ SamplerDesc samplerOf(const asset::Sampler& s, bool& usesMips, uint32_t maxAniso
 
 } // namespace
 
+void materialExtensionParams(const asset::Material& m, float emissiveStrength, float ior, MaterialCB& cb) {
+    const RenderCVars& rc = renderCVars();
+    const bool es = m.hasEmissiveStrength && rc.materialEmissiveStrength->getBool();
+    cb.extParams0[0] = es ? emissiveStrength : 1.0f;
+    const bool hasIor = m.hasIor && rc.materialIor->getBool();
+    cb.materialFlags2[0] = hasIor ? 1u : 0u;
+    cb.extParams0[1] = hasIor ? ior : 1.5f;
+}
+
 void uvTransformRows(const asset::TextureTransform& t, float r0[4], float r1[4]) {
     r0[0] = 1.0f, r0[1] = 0.0f, r0[2] = 0.0f, r0[3] = 0.0f;
     r1[0] = 0.0f, r1[1] = 1.0f, r1[2] = 0.0f, r1[3] = 0.0f;
@@ -207,6 +216,7 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
         cb.materialFlags[0] = in.alphaMode == asset::AlphaMode::Mask ? 1u : in.alphaMode == asset::AlphaMode::Blend ? 2u : 0u;
         cb.materialFlags[1] = in.doubleSided ? 1u : 0u;
         cb.materialFlags[2] = in.normal.valid() ? 1u : 0u;
+        materialExtensionParams(in, in.emissiveStrength, in.hasIor ? in.ior : 1.5f, cb); // plan F6 Task 3
         identityUv(cb);
         out.alphaMode = in.alphaMode;
         out.doubleSided = in.doubleSided;

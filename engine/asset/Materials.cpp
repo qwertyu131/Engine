@@ -205,6 +205,7 @@ Result<void> convertMaterialExtensions(const Context& c, size_t index, const fas
         k.range("KHR_materials_emissive_strength", "emissiveStrength", s.emissiveStrength, 0.0f, kInf);
     }
     o.emissiveStrength = s.emissiveStrength;
+    o.hasEmissiveStrength = has("KHR_materials_emissive_strength"); // plan F6 Task 3: the pointer's rest value
     o.hasIor = has("KHR_materials_ior");
     o.ior = s.ior;
     if (o.hasIor && !(std::isfinite(s.ior) && (s.ior == 0.0f || s.ior >= 1.0f))) {

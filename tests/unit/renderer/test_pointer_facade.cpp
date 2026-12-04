@@ -8,11 +8,12 @@
 //                        its width at t = 1; sceneCamera(1) is Error{2};
 //   pointer_material     baseColorFactor red -> green: the probe is red at t = 0.1, green at t = 1;
 //   pointer_unsupported  a pointer to /nodes/0/name in two channels: loads, one warning "cannot animate /nodes/0/name";
-//                        one Off pointer (KHR_materials_emissive_strength): SceneInfo::features lists
-//                        {"KHR_animation_pointer: KHR_materials_emissive_strength", Off, "renders from F6"}; the three
-//                        channels are ignored (AnimationInfo::ignoredChannels); renders. (The Sample-Assets with Off
-//                        pointers require extensions the loader refuses before F6; tests/unit/scene/test_pointer.cpp
-//                        resolves their pointers.)
+//                        the KHR_materials_emissive_strength pointer (Off until plan F6 Task 3) now resolves, and its
+//                        material has no KHR_materials_emissive_strength (no rest value): one warning "cannot animate
+//                        <pointer>: the material has no KHR_materials_emissive_strength"; no "KHR_animation_pointer:
+//                        <extension>" Off row; the three channels are ignored (AnimationInfo::ignoredChannels);
+//                        renders. (The Sample-Assets with Off pointers require extensions the loader refuses before
+//                        F6; tests/unit/scene/test_pointer.cpp resolves their pointers.)
 //   Cameras              (Sample-Assets) sceneCamera(1) is orthographic (xmag = ymag = 1): the centre is not background;
 //   AnimatedColorsCube   at t = 0.5 and 2.0 the dominant channel of the cube-face probe is the dominant channel of the
 //                        baseColorFactor applyAnimations samples, and the two probes differ; SceneInfo::features
@@ -179,7 +180,7 @@ TEST_CASE("pointer_uv_offset: KHR_texture_transform offset pointer moves the pro
     done(f);
 }
 
-TEST_CASE("pointer_unsupported: loads, warns once, the Off pointer is a feature entry, every channel ignored, renders") {
+TEST_CASE("pointer_unsupported: loads, warns once per pointer, no Off row (F6 Task 3), every channel ignored, renders") {
     Fixture f = open(f04("pointer_unsupported.gltf"));
     const eng::AssetInfo* info = f.r->assetInfo(f.asset);
     REQUIRE(info);
@@ -190,15 +191,18 @@ TEST_CASE("pointer_unsupported: loads, warns once, the Off pointer is a feature 
         }
     }
     CHECK(warnings == 1);
+    const std::string esPointer = "/materials/0/extensions/KHR_materials_emissive_strength/emissiveStrength";
+    CHECK(std::count_if(info->messages.begin(), info->messages.end(), [&](const std::string& m) {
+              return m.starts_with("[warning]") &&
+                     m.find("cannot animate " + esPointer + ": the material has no KHR_materials_emissive_strength") !=
+                         std::string::npos;
+          }) == 1);
     const std::vector<eng::AnimationInfo> anims = f.r->animations(f.scene);
     REQUIRE(anims.size() == 1);
     CHECK(anims[0].channels == 3);
     CHECK(anims[0].ignoredChannels == 3);
     const eng::SceneInfo si = f.r->sceneInfo(f.scene);
-    const eng::FeatureStatus* off = feature(si, "KHR_animation_pointer: KHR_materials_emissive_strength");
-    REQUIRE(off);
-    CHECK(off->state == eng::FeatureState::Off);
-    CHECK(off->detail == "renders from F6");
+    CHECK(feature(si, "KHR_animation_pointer: KHR_materials_emissive_strength") == nullptr); // resolves since Task 3
     CHECK(feature(si, "KHR_animation_pointer") == nullptr); // nothing it animates
     CHECK_FALSE(isBackground(pixel(renderAt(f, 0.5), kSize / 2, kSize / 2)));
     done(f);

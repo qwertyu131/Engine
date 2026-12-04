@@ -60,6 +60,8 @@ struct MaterialCB {
     uint32_t texCoordSets[4];
     uint32_t texCoordSets2[4];
     float uvTransform[10][4];
+    uint32_t materialFlags2[4]; // plan F6 Task 3: no KHR_materials_ior
+    float extParams0[4];        // plan F6 Task 3: x = emissive strength 1
 };
 struct ObjectCB {
     float world[16];
@@ -73,7 +75,7 @@ struct SkyCB {
     float outputParams[4];
     uint32_t outputFlags[4];
 };
-static_assert(sizeof(FrameCB) == 176 && sizeof(MaterialCB) == 272 && sizeof(ObjectCB) == 176 && sizeof(SkyCB) == 112);
+static_assert(sizeof(FrameCB) == 176 && sizeof(MaterialCB) == 304 && sizeof(ObjectCB) == 176 && sizeof(SkyCB) == 112);
 
 struct PbrVertex {
     float position[3];
@@ -573,6 +575,7 @@ private:
                 m.pbrParams[2] = 1.0f; // normal scale
                 m.pbrParams[3] = 1.0f; // occlusion strength
                 m.alphaParams[0] = 0.5f;
+                m.extParams0[0] = 1.0f; // plan F6 Task 3: emissive strength (no KHR_materials_emissive_strength)
                 for (int slot = 0; slot < 5; ++slot) { // identity KHR_texture_transform
                     m.uvTransform[2 * slot][0] = 1.0f;
                     m.uvTransform[2 * slot + 1][1] = 1.0f;

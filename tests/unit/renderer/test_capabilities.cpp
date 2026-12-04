@@ -25,6 +25,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -109,7 +110,10 @@ AssetUsage fullUsage() {
     u.pointLights = u.spotLights = u.directionalLights = 1;
     u.extensionsUsed = {"KHR_texture_basisu", "KHR_draco_mesh_compression", "EXT_meshopt_compression",
                         "KHR_meshopt_compression", "KHR_mesh_quantization", "KHR_lights_punctual",
-                        "KHR_animation_pointer", "KHR_materials_transmission", "KHR_texture_transform"};
+                        "KHR_animation_pointer", "KHR_materials_transmission", "KHR_texture_transform",
+                        // plan F6 Task 3
+                        "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_ior",
+                        "KHR_node_visibility", "EXT_mesh_gpu_instancing"};
     u.pointerKinds = {"node", "material"};
     return u;
 }
@@ -231,6 +235,20 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
          {"shader-only UV matrix (base texture slots; extension slots with their extension)",
           "shader-only UV matrix (base texture slots; extension slots with their extension)",
           "shader-only UV matrix (base texture slots; extension slots with their extension)"}},
+        // Plan F6 Task 3: the five extensions it renders.
+        {"KHR_materials_unlit", {S::On, S::On, S::On},
+         {"shader-only (UNLIT key)", "shader-only (UNLIT key)", "shader-only (UNLIT key)"}},
+        {"KHR_materials_emissive_strength", {S::On, S::On, S::On},
+         {"shader-only (uniform)", "shader-only (uniform)", "shader-only (uniform)"}},
+        {"KHR_materials_ior", {S::On, S::On, S::On},
+         {"shader-only (uniform)", "shader-only (uniform)", "shader-only (uniform)"}},
+        {"KHR_node_visibility", {S::On, S::On, S::On},
+         {"per-frame: hidden subtrees skip draws, shadow casters and lights",
+          "per-frame: hidden subtrees skip draws, shadow casters and lights",
+          "per-frame: hidden subtrees skip draws, shadow casters and lights"}},
+        {"EXT_mesh_gpu_instancing", {S::Fallback, S::Fallback, S::Fallback},
+         {"per-instance draws: instanced draw from F8", "per-instance draws: instanced draw from F8",
+          "per-instance draws: instanced draw from F8"}},
         // The later-phase extension the full usage lists (dynamic row after the table).
         {"KHR_materials_transmission", {S::Off, S::Off, S::Off}, {"renders from F6", "renders from F6", "renders from F6"}},
     };
@@ -282,6 +300,11 @@ TEST_CASE("switching cvars: each row names its cvar") {
         {"core PBR", ""},
         {"KHR_materials_transmission", ""},
         {"KHR_texture_transform", ""},
+        {"KHR_materials_unlit", "r.Material.Unlit"}, // plan F6 Task 3
+        {"KHR_materials_emissive_strength", "r.Material.EmissiveStrength"},
+        {"KHR_materials_ior", "r.Material.Ior"},
+        {"KHR_node_visibility", ""},
+        {"EXT_mesh_gpu_instancing", ""},
     };
     for (const auto& [id, cvar] : want) {
         CAPTURE(id);
@@ -342,6 +365,38 @@ TEST_CASE("plan F6 Task 2: texture anisotropy row: <n>x, r.Texture.MaxAnisotropy
         if (r.feature == "KHR_texture_transform") {
             CHECK(r.state == FeatureState::On);
         }
+    }
+}
+
+TEST_CASE("plan F6 Task 3: r.Material.Unlit / EmissiveStrength / Ior = 0 turn their rows Off; the rows are used only "
+          "by an asset that lists the extension") {
+    for (const eng::rhi::DeviceCaps* c : {&caps().t0, &caps().t1, &caps().t2}) {
+        CAPTURE(c->tier);
+        for (const auto& [id, cvar] : {std::pair{"KHR_materials_unlit", "r.Material.Unlit"},
+                                       std::pair{"KHR_materials_emissive_strength", "r.Material.EmissiveStrength"},
+                                       std::pair{"KHR_materials_ior", "r.Material.Ior"}}) {
+            CVarScope s;
+            s.set(cvar, "0");
+            expectRow(resolveFull(*c), "any", id, FeatureState::Off, std::string(cvar) + " = 0");
+        }
+    }
+    AssetUsage none;
+    const std::vector<FeatureStatus> rows = resolve(caps().t2, &none);
+    for (const char* id : {"KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_ior",
+                           "KHR_node_visibility", "EXT_mesh_gpu_instancing"}) {
+        CAPTURE(id);
+        const FeatureStatus* r = row(rows, id);
+        REQUIRE(r != nullptr);
+        CHECK_FALSE(r->used);
+        // Supported since Task 3: never a "renders from F6" dynamic row.
+        const AssetUsage one = [&] {
+            AssetUsage u;
+            u.extensionsUsed = {id};
+            return u;
+        }();
+        const std::vector<FeatureStatus> used = resolve(caps().t2, &one);
+        CHECK(row(used, id)->used);
+        CHECK(std::count_if(used.begin(), used.end(), [&](const FeatureStatus& f) { return f.feature == id; }) == 1);
     }
 }
 
@@ -512,7 +567,7 @@ TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; pointer ex
 TEST_CASE("device table (usage null): every row used = false, no dynamic rows") {
     for (const eng::rhi::DeviceCaps* c : {&caps().t0, &caps().t1, &caps().t2, &caps().warp}) {
         const std::vector<FeatureStatus> rows = resolve(*c, nullptr);
-        CHECK(rows.size() == 27); // plan F6 Task 2: + KHR_texture_transform
+        CHECK(rows.size() == 32); // plan F6 Task 2: + KHR_texture_transform; Task 3: + 5 extension rows
         for (const FeatureStatus& r : rows) {
             CAPTURE(r.feature);
             CHECK_FALSE(r.used);
@@ -566,6 +621,9 @@ TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching 
         {"r.Skin.T0MaxJoints", {"0", "64"}},
         {"r.Morph.T0MaxTargets", {"0", "8"}},
         {"r.IBL.Environment", {"builtin", "Cannon_Exterior"}},
+        {"r.Material.Unlit", {"0", "1"}}, // plan F6 Task 3
+        {"r.Material.EmissiveStrength", {"0", "1"}},
+        {"r.Material.Ior", {"0", "1"}},
     };
     // Every switching cvar of the table is stepped.
     for (std::string_view c : eng::renderer::capabilitySwitchCVars()) {

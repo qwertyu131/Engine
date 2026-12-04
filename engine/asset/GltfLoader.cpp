@@ -879,30 +879,65 @@ Result<ModelData> loadGltf(const std::filesystem::path& path, const LoadOptions&
         }
 
         // Plan F6 Task 2 review (Review Focus 1, F3 parity rule): the pinned validator does not check
-        // KHR_node_visibility, so a non-boolean `visible` is a warning and the schema default true, not exit 2. fastgltf
-        // refuses such a file (InvalidGltf), so it then parses without the extension and convertNodeExtensions reads
-        // every node's `visible` from the raw JSON (nodeVisibleJson).
-        bool visibilityFromJson = false;
-        if (const nlohmann::json* jn = arrayAt(doc, "nodes")) {
-            for (size_t i = 0; i < jn->size(); ++i) {
-                const nlohmann::json* v = nodeVisibilityValue((*jn)[i]);
-                if (v && !v->is_boolean()) {
-                    d->push_back({Diagnostic::Warning,
-                                  std::format("node {}: KHR_node_visibility visible is not a boolean: the node stays "
-                                              "visible (default true)",
-                                              i)});
-                    visibilityFromJson = true;
+        // KHR_node_visibility, so a non-boolean `visible` is a warning and the schema default true, not exit 2.
+        // convertNodeExtensions reads every node's `visible` from the raw JSON (nodeVisibilityValue). fastgltf refuses
+        // such a file (InvalidGltf); plan F6 Task 3: it parses a copy of the file whose non-boolean values are `true`
+        // instead (Task 2 disabled the extension in fastgltf, which fails with MissingExtensions once the file lists
+        // KHR_node_visibility in extensionsRequired; the f06 fixture bad/visible_not_bool_required.gltf).
+        std::vector<std::byte> patched;
+        {
+            nlohmann::json fixed;
+            bool any = false;
+            if (const nlohmann::json* jn = arrayAt(doc, "nodes")) {
+                for (size_t i = 0; i < jn->size(); ++i) {
+                    const nlohmann::json* v = nodeVisibilityValue((*jn)[i]);
+                    if (v && !v->is_boolean()) {
+                        d->push_back({Diagnostic::Warning,
+                                      std::format("node {}: KHR_node_visibility visible is not a boolean: the node "
+                                                  "stays visible (default true)",
+                                                  i)});
+                        if (!any) {
+                            fixed = doc;
+                            any = true;
+                        }
+                        fixed["nodes"][i]["extensions"]["KHR_node_visibility"]["visible"] = true;
+                    }
+                }
+            }
+            if (any) {
+                std::string text = fixed.dump();
+                if (glb) {
+                    // The same GLB with the new JSON chunk (space-padded to 4 bytes) and the original chunks after it.
+                    while (text.size() % 4) {
+                        text.push_back(' ');
+                    }
+                    const size_t jsonAt = static_cast<size_t>(reinterpret_cast<const std::byte*>(jsonText.data()) -
+                                                              bytes.data());
+                    uint32_t oldLen = 0;
+                    std::memcpy(&oldLen, bytes.data() + jsonAt - 8, 4);
+                    const size_t restAt = jsonAt + oldLen;
+                    const auto put32 = [&](uint32_t v) {
+                        const auto* p = reinterpret_cast<const std::byte*>(&v);
+                        patched.insert(patched.end(), p, p + 4);
+                    };
+                    patched.insert(patched.end(), bytes.begin(), bytes.begin() + 8); // magic, version
+                    put32(static_cast<uint32_t>(12 + 8 + text.size() + (bytes.size() - restAt)));
+                    put32(static_cast<uint32_t>(text.size()));
+                    put32(0x4E4F534Au); // "JSON"
+                    const auto* t = reinterpret_cast<const std::byte*>(text.data());
+                    patched.insert(patched.end(), t, t + text.size());
+                    patched.insert(patched.end(), bytes.begin() + static_cast<std::ptrdiff_t>(restAt), bytes.end());
+                } else {
+                    const auto* t = reinterpret_cast<const std::byte*>(text.data());
+                    patched.assign(t, t + text.size());
                 }
             }
         }
+        const std::span<const std::byte> parseBytes = patched.empty() ? bytes : std::span<const std::byte>(patched);
         // fastgltf: every extension it knows (the policy above already rejected unsupported required ones).
         constexpr auto kAll = static_cast<fastgltf::Extensions>((uint64_t{1} << 37) - 2); // bits 1..36 = every enumerator
-        const auto kParse = visibilityFromJson ? static_cast<fastgltf::Extensions>(
-                                                     static_cast<uint64_t>(kAll) &
-                                                     ~static_cast<uint64_t>(fastgltf::Extensions::KHR_node_visibility))
-                                               : kAll;
-        fastgltf::Parser parser(kParse);
-        auto data = fastgltf::GltfDataBuffer::FromBytes(bytes.data(), bytes.size());
+        fastgltf::Parser parser(kAll);
+        auto data = fastgltf::GltfDataBuffer::FromBytes(parseBytes.data(), parseBytes.size());
         if (data.error() != fastgltf::Error::None) {
             return std::unexpected(fail(std::format("'{}': fastgltf: {}", u8(path), fastgltf::getErrorMessage(data.error()))));
         }

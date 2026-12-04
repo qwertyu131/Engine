@@ -57,7 +57,10 @@ std::string PermutationKey::name(std::span<const std::string_view> axes) const {
     return out;
 }
 
-PermutationKey permutationFor(int tier, const DeformPlan& plan, bool skinned, bool morphed) {
+PermutationKey permutationFor(int tier, const DeformPlan& plan, bool skinned, bool morphed,
+                              const MaterialKeyBits& material) {
+    ENG_ASSERT_MSG(!(material.unlit && (material.layer || material.transmission)),
+                   "permutationFor: FG_UNLIT excludes the lit feature groups");
     PermutationKey k;
     k.tier = static_cast<uint8_t>(tier);
     if (skinned && plan.skin != DeformPath::Cpu) {
@@ -65,6 +68,9 @@ PermutationKey permutationFor(int tier, const DeformPlan& plan, bool skinned, bo
     }
     if (morphed && plan.morph != DeformPath::Cpu) {
         k.groups |= FG_MORPH;
+    }
+    if (material.unlit) {
+        k.groups |= FG_UNLIT; // plan F6 Task 3
     }
     return k;
 }

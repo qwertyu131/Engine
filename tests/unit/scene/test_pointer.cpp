@@ -214,22 +214,24 @@ TEST_CASE("channelTarget: the glTF core paths map to the node / mesh kinds") {
     CHECK(scene::channelTarget(m, a, none).kind == Kind::Unsupported);
 }
 
-TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer, CubeVisibility, LightVisibility") {
+TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility / LightVisibility resolve (F6 Task 3)") {
     // Plan F6 Task 2: the base texture slots' KHR_texture_transform pointers resolve (MaterialUv*); a material
-    // extension's texture-transform pointer is Off with that extension; node visibility stays Off until Task 3.
+    // extension's texture-transform pointer is Off with that extension. Plan F6 Task 3: node visibility resolves
+    // (NodeVisible), so CubeVisibility / LightVisibility have no Off pointer left.
     const std::pair<const char*, std::set<std::string>> files[] = {
         {"AnimationPointerUVs",
          {"KHR_materials_anisotropy", "KHR_materials_clearcoat", "KHR_materials_diffuse_transmission",
           "KHR_materials_iridescence", "KHR_materials_sheen", "KHR_materials_specular", "KHR_materials_transmission",
           "KHR_materials_volume"}},
         {"PotOfCoalsAnimationPointer", {"KHR_materials_volume"}},
-        {"CubeVisibility", {"KHR_node_visibility"}},
-        {"LightVisibility", {"KHR_node_visibility"}},
+        {"CubeVisibility", {}},
+        {"LightVisibility", {}},
     };
     // The files' JSON (AnimationPointerUVs requires KHR_materials_unlit, which the loader rejects before F6 Task 3): a
     // model with the files' node / material counts and their base textures (with or without KHR_texture_transform),
     // every channel pointer resolved against it.
     size_t uvResolved[4] = {0, 0, 0, 0};
+    size_t visibleResolved[4] = {0, 0, 0, 0};
     for (size_t fi = 0; fi < std::size(files); ++fi) {
         const auto& [name, exts] = files[fi];
         std::ifstream in(sampleFile(name), std::ios::binary);
@@ -274,6 +276,12 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer, CubeVisibility,
                     ++uvResolved[fi];
                     continue;
                 }
+                if (ptr.find("/extensions/KHR_node_visibility/visible") != std::string::npos) {
+                    CHECK(t.kind == Kind::NodeVisible); // plan F6 Task 3
+                    CHECK(t.components == 1u);
+                    ++visibleResolved[fi];
+                    continue;
+                }
                 CHECK(t.kind == Kind::Off);
                 CHECK(t.reason == t.extension + " renders from F6");
                 seen.insert(t.extension);
@@ -285,11 +293,70 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer, CubeVisibility,
     }
     CHECK(uvResolved[0] == 25); // AnimationPointerUVs: base colour 3, metallic-roughness 10, normal 3, occlusion 6, emissive 3
     CHECK(uvResolved[1] == 1);  // PotOfCoalsAnimationPointer: normalTexture rotation
+    CHECK(visibleResolved[2] == 1); // CubeVisibility: /nodes/5/extensions/KHR_node_visibility/visible
+    CHECK(visibleResolved[3] == 1); // LightVisibility: the same
     const asset::ModelData m = model();
     const scene::PointerTarget mat = scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_sheen/sheenRoughnessFactor");
     CHECK(mat.kind == Kind::Off);
     CHECK(mat.extension == "KHR_materials_sheen");
     CHECK(mat.reason == "KHR_materials_sheen renders from F6");
+}
+
+TEST_CASE("plan F6 Task 3: emissive strength, ior and node visibility pointers") {
+    asset::ModelData m = model();
+    m.materials[0].hasEmissiveStrength = true;
+    m.materials[0].emissiveStrength = 3.0f;
+    m.materials[0].hasIor = true;
+    m.materials[0].ior = 1.25f;
+    m.nodes[1].visible = false;
+    expect(m, "/materials/0/extensions/KHR_materials_emissive_strength/emissiveStrength", Kind::MaterialEmissiveStrength,
+           0, 1);
+    expect(m, "/materials/0/extensions/KHR_materials_ior/ior", Kind::MaterialIor, 0, 1);
+    expect(m, "/nodes/1/extensions/KHR_node_visibility/visible", Kind::NodeVisible, 1, 1);
+    expect(m, "/nodes/0/extensions/KHR_node_visibility/visible", Kind::NodeVisible, 0, 1); // default true is a rest value
+    // Sample-Renderer's rest value is material.extensions?.<extension>?.<property>: without the extension, Unsupported.
+    unsupported(m, "/materials/1/extensions/KHR_materials_emissive_strength/emissiveStrength");
+    unsupported(m, "/materials/1/extensions/KHR_materials_ior/ior");
+    unsupported(m, "/materials/0/extensions/KHR_materials_ior/dispersion");
+    unsupported(m, "/nodes/2/extensions/KHR_node_visibility/visible");
+    unsupported(m, "/nodes/0/extensions/KHR_node_visibility/hidden");
+    // Rest pose and applyAnimations: STEP bools by the KHR_animation_pointer rule (0 -> false, any other -> true).
+    addPointerChannel(m, "/materials/0/extensions/KHR_materials_emissive_strength/emissiveStrength", {1.0f, 5.0f}, 1);
+    addPointerChannel(m, "/materials/0/extensions/KHR_materials_ior/ior", {1.0f, 2.0f}, 1);
+    addPointerChannel(m, "/nodes/1/extensions/KHR_node_visibility/visible", {2.0f, 0.0f}, 1);
+    m.animations[0].samplers.back().interpolation = asset::AnimationSampler::Interpolation::Step;
+    scene::Pose rest = scene::restPose(m);
+    REQUIRE(rest.visible.size() == 2);
+    CHECK(rest.visible[0] == 1);
+    CHECK(rest.visible[1] == 0);
+    CHECK(rest.materials[0].emissiveStrength == 3.0f);
+    CHECK(rest.materials[0].ior == 1.25f);
+    CHECK(rest.materials[1].emissiveStrength == 1.0f);
+    CHECK(rest.materials[1].ior == 1.5f);
+    const uint32_t active[] = {0};
+    scene::Pose p = scene::restPose(m);
+    scene::applyAnimations(m, active, 0.5, true, p);
+    CHECK(p.materials[0].emissiveStrength == doctest::Approx(3.0));
+    CHECK(p.materials[0].ior == doctest::Approx(1.5));
+    CHECK(p.visible[1] == 1); // STEP: key 0 (value 2: any non-zero value is true) until t = 1; the rest value is 0
+    scene::Pose q = scene::restPose(m);
+    scene::applyAnimations(m, active, 0.0, false, q);
+    CHECK(q.visible[1] == 1);
+    scene::Pose z = scene::restPose(m);
+    z.visible[1] = 1;
+    m.animations[0].samplers.back().output = {0.0f, 0.0f}; // value 0 -> false
+    scene::applyAnimations(m, active, 0.5, false, z);
+    CHECK(z.visible[1] == 0);
+    m.animations[0].samplers.back().output = {2.0f, 0.0f};
+    // Layers: a bool is assigned at weight >= 0.5, kept below it.
+    const scene::ChannelTargets targets = scene::channelTargets(m);
+    for (const auto& [weight, want] : {std::pair{0.25f, 0}, std::pair{0.5f, 1}, std::pair{1.0f, 1}}) {
+        const scene::ResolvedLayer l = scene::resolveLayer(m, 0, 0.5, false, weight, {}, {});
+        scene::Pose lp = scene::restPose(m);
+        scene::applyLayers(m, targets, {&l, 1}, lp);
+        CAPTURE(weight);
+        CHECK(lp.visible[1] == want);
+    }
 }
 
 TEST_CASE("applyAnimations: material, light and camera pointers; node rotation by pointer is component-wise") {

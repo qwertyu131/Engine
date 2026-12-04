@@ -189,6 +189,17 @@ const RenderCVars& renderCVars() {
         // Animation (plan F4 Task 3).
         c.animationLoop = boolean("r.Animation.Loop", true,
                                   "Animation playback: 1 = t % duration (Sample-Viewer), 0 = t clamped to the duration");
+        // Material extensions (plan F6 Task 3, spec §8): one bool per optional extension, RequiresPipelineRebuild.
+        const auto material = [&](const char* name, const char* help) {
+            return r.find(name) ? r.find(name)
+                                : r.registerBool(name, true, help, CVarFlags::RequiresPipelineRebuild);
+        };
+        c.materialUnlit = material("r.Material.Unlit", "KHR_materials_unlit: 1 = unlit materials draw unlit (UNLIT key), "
+                                                       "0 = as lit metallic-roughness materials");
+        c.materialEmissiveStrength = material("r.Material.EmissiveStrength",
+                                              "KHR_materials_emissive_strength: 1 = emissive x strength, 0 = strength 1");
+        c.materialIor = material("r.Material.Ior", "KHR_materials_ior: 1 = f0 from the material's ior, 0 = ior 1.5 "
+                                                   "(f0 0.04)");
         return c;
     }();
     return cvars;

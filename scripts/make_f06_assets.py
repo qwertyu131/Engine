@@ -15,7 +15,8 @@ Layout:
                                   code it gives).
     *.gltf     valid fixtures: retroreflection (KHR_materials_retroreflection read from the raw JSON, factor 0.75, its
                texture with a KHR_texture_transform), instancing5 (EXT_mesh_gpu_instancing, 5 instances: the
-               r.Asset.MaxInstances cap test).
+               r.Asset.MaxInstances cap test), pointer_uv_offset (Task 2), emissive_strength4 (Task 3: emissive strength
+               4 on a black quad).
 
 Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
 one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
@@ -242,6 +243,15 @@ def fixtures() -> dict[str, bytes]:
     # first, because fastgltf refuses a non-boolean `visible` (InvalidGltf).
     bad("visible_not_bool.gltf", d, "visible not a bool", "UNSUPPORTED_EXTENSION (info; schema: boolean)",
         warning="node 0: KHR_node_visibility visible is not a boolean: the node stays visible (default true)")
+    # Plan F6 Task 3 (f06.t02 review note): the same with KHR_node_visibility in extensionsRequired. Before Task 3 the
+    # required-extension policy refused it (LaterPhase, exit 2); with the extension Supported it is the same warning
+    # (the pinned validator reports no error for it, so the F3 parity rule keeps it loadable).
+    d = Doc().use("KHR_node_visibility")
+    d.doc["extensionsRequired"] = ["KHR_node_visibility"]
+    d.doc["nodes"][0]["extensions"] = {"KHR_node_visibility": {"visible": 1}}
+    bad("visible_not_bool_required.gltf", d, "visible not a bool, KHR_node_visibility required",
+        "UNSUPPORTED_EXTENSION (info; schema: boolean)",
+        warning="node 0: KHR_node_visibility visible is not a boolean: the node stays visible (default true)")
     # --- EXT_mesh_gpu_instancing -----------------------------------------------------------------------------------
     bad("instancing_count_mismatch.gltf", instanced(Doc(), [(0, 0, 0), (2, 0, 0), (4, 0, 0)], [(1, 1, 1)] * 2),
         "instancing accessors with mismatched counts", "UNSUPPORTED_EXTENSION (info)",
@@ -276,6 +286,16 @@ def fixtures() -> dict[str, bytes]:
         "sampler": 0, "target": {"path": "pointer", "extensions": {"KHR_animation_pointer": {
             "pointer": "/materials/0/pbrMetallicRoughness/baseColorTexture/extensions/KHR_texture_transform/offset"}}}}]}]
     files["pointer_uv_offset.gltf"] = d.use("KHR_texture_transform", "KHR_animation_pointer").bytes()
+    # emissive_strength4 (plan F6 Task 3, test_scene_extensions): a black, rough dielectric quad (baseColorFactor 0,
+    # metallic 0, roughness 1) with emissiveFactor (0.2, 0.1, 0.05) and KHR_materials_emissive_strength 4. With the IBL
+    # off (r.IBL.Intensity = 0) and no light, its colour before the tonemap is exposure x 4 x emissiveFactor, so the
+    # render at r.Exposure = 0.25 equals the r.Material.EmissiveStrength = 0 render at r.Exposure = 1 (powers of two:
+    # exact in float).
+    d = Doc()
+    d.material["pbrMetallicRoughness"].update(baseColorFactor=[0.0, 0.0, 0.0, 1.0], metallicFactor=0.0,
+                                              roughnessFactor=1.0)
+    d.material["emissiveFactor"] = [0.2, 0.1, 0.05]
+    files["emissive_strength4.gltf"] = d.ext("KHR_materials_emissive_strength", {"emissiveStrength": 4.0}).bytes()
     return files
 
 

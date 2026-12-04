@@ -60,7 +60,10 @@ class TimesRuleTest(unittest.TestCase):
                                            "extensions/KHR_texture_transform/scale"), "KHR_texture_transform")
         self.assertEqual(gen.off_extension("/materials/2/extensions/KHR_materials_sheen/sheenRoughnessFactor"),
                          "KHR_materials_sheen")
-        self.assertEqual(gen.off_extension("/nodes/1/extensions/KHR_node_visibility/visible"), "KHR_node_visibility")
+        # Plan F6 Task 3: these resolve (a kind, or Unsupported without a rest value), never Off.
+        self.assertIsNone(gen.off_extension("/nodes/1/extensions/KHR_node_visibility/visible"))
+        self.assertIsNone(gen.off_extension("/materials/0/extensions/KHR_materials_emissive_strength/emissiveStrength"))
+        self.assertIsNone(gen.off_extension("/materials/0/extensions/KHR_materials_ior/ior"))
         self.assertIsNone(gen.off_extension("/materials/0/pbrMetallicRoughness/baseColorFactor"))
         self.assertIsNone(gen.off_extension("/nodes/0/translation"))
 
@@ -86,12 +89,15 @@ class AnimSubsetTest(unittest.TestCase):
     def test_deferral_reasons_name_the_f6_extensions_not_scatter(self):
         reasons = {m["name"]: m["reason"] for m in self.subset["deferred"]}
         for name in DEFERRED:
-            self.assertTrue(reasons[name].startswith("needs ") and reasons[name].endswith(", F6"), reasons[name])
             self.assertNotIn("KHR_materials_scatter", reasons[name])
+            if name in ("CubeVisibility", "LightVisibility"):
+                # Plan F6 Task 3: KHR_node_visibility renders; they stay deferred until plan F6 Task 9.
+                self.assertEqual(reasons[name], gen.TASK9_REASON)
+                continue
+            self.assertTrue(reasons[name].startswith("needs ") and reasons[name].endswith(", F6"), reasons[name])
         self.assertIn("KHR_materials_transmission", reasons["ScatterAnemone"])
         self.assertIn("KHR_materials_volume", reasons["ScatterAnemone"])
         self.assertIn("KHR_materials_transmission", reasons["ScatterPlant"])
-        self.assertIn("KHR_node_visibility", reasons["CubeVisibility"])
 
     def test_every_model_has_two_times_inside_its_duration(self):
         for m in self.subset["models"]:

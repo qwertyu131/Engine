@@ -90,6 +90,10 @@ constexpr Cell kIrradiance{S::On, "irradiance map"};
 constexpr Cell kOcclusion{S::On, "glTF occlusion texture"};
 constexpr Cell kF6{S::Off, "from F6"};
 constexpr Cell kUvTransform{S::On, "shader-only UV matrix (base texture slots; extension slots with their extension)"};
+constexpr Cell kUnlit{S::On, "shader-only (UNLIT key)"};          // plan F6 Task 3
+constexpr Cell kUniform{S::On, "shader-only (uniform)"};            // plan F6 Task 3: a base-key uniform
+constexpr Cell kVisibility{S::On, "per-frame: hidden subtrees skip draws, shadow casters and lights"};
+constexpr Cell kInstancing{S::Fallback, "per-instance draws: instanced draw from F8"};
 constexpr Cell kF8{S::Off, "from F8"};
 constexpr Cell kF9{S::Off, "from F9"};
 constexpr Cell kNoDepth{S::Off, "no D32_FLOAT depth attachment"};
@@ -146,6 +150,20 @@ constexpr CapabilityRow kRows[] = {
         Use::Always, "", Detail::Anisotropy},
     {"KHR_texture_transform", {kUvTransform, kUvTransform, kUvTransform}, CapsReq::None, kUvTransform, "", kNone,
         Use::Extension, "KHR_texture_transform", Detail::None},
+    // Plan F6 Task 3 (ids = the extension names, as the Task 4 per-extension rows).
+    {"KHR_materials_unlit", {kUnlit, kUnlit, kUnlit}, CapsReq::None, kUnlit, "r.Material.Unlit", {"0", S::Off, ""},
+        Use::Extension, "KHR_materials_unlit", Detail::None},
+    {"KHR_materials_emissive_strength", {kUniform, kUniform, kUniform}, CapsReq::None, kUniform,
+        "r.Material.EmissiveStrength", {"0", S::Off, ""}, Use::Extension, "KHR_materials_emissive_strength",
+        Detail::None},
+    {"KHR_materials_ior", {kUniform, kUniform, kUniform}, CapsReq::None, kUniform, "r.Material.Ior", {"0", S::Off, ""},
+        Use::Extension, "KHR_materials_ior", Detail::None},
+    {"KHR_node_visibility", {kVisibility, kVisibility, kVisibility}, CapsReq::None, kVisibility, "", kNone,
+        Use::Extension, "KHR_node_visibility", Detail::None},
+    // Spec §6.2: T1 / T2 ON -> FALLBACK until F8 (hardware instancing: one instanced draw per mesh, the K-E high-fps
+    // goal; plan F6 Global Constraints, plan owner decision 2026-12-04).
+    {"EXT_mesh_gpu_instancing", {kInstancing, kInstancing, kInstancing}, CapsReq::None, kInstancing, "", kNone,
+        Use::Extension, "EXT_mesh_gpu_instancing", Detail::None},
 };
 // clang-format on
 

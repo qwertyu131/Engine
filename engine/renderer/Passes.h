@@ -14,9 +14,10 @@
 // T1 / T2, the CPU twin at T0), or "builtin", the deterministic CPU gradient of builtin:pbr-spheres (builtin/Ibl.h:
 // 32 x 32 sky / ground cube, GGX prefilter, Lambertian irradiance, GGX BRDF LUT).
 //
-// Pipelines (shaders/pbr/pbr.hlsl): permutation <TIER>_SKIN<s>_MORPH<m>_UNLIT0 (Vulkan T2, D3D11 T1 / T0 by the
-// device's tier), keyed by skin, morph, cull (doubleSided=false: back), front face (glTF counter-clockwise; a negative
-// determinant flips it to clockwise, glTF 2.0 §3.7.4), blend and topology. Bind groups: space0 frame (per frame),
+// Pipelines (shaders/pbr/pbr.hlsl): permutation <TIER>_SKIN<s>_MORPH<m>_UNLIT<u> (Vulkan T2, D3D11 T1 / T0 by the
+// device's tier; plan F6 Task 3: UNLIT1 for KHR_materials_unlit), keyed by the key's feature groups, cull
+// (doubleSided=false: back), front face (glTF counter-clockwise; a negative determinant flips it to clockwise, glTF 2.0
+// §3.7.4), blend and topology. Bind groups: space0 frame (per frame),
 // space2 material (per material and permutation), space3 draw (per node-primitive and permutation: world, normal
 // matrix, joint matrices, morph weights / deltas).
 #include "Deform.h"
@@ -142,7 +143,8 @@ private:
         rhi::ShaderHandle vs, ps;
         std::vector<rhi::BindGroupLayout> layouts;
     };
-    using PipelineKey = std::tuple<bool, bool, rhi::CullMode, rhi::FrontFace, bool, rhi::PrimitiveTopology>;
+    // Plan F6 Task 3: the pbr FeatureGroup bits (SKIN / MORPH / UNLIT, later LAYER / TRANS) instead of skin / morph.
+    using PipelineKey = std::tuple<uint8_t, rhi::CullMode, rhi::FrontFace, bool, rhi::PrimitiveTopology>;
 
     ModelRenderer(rhi::IDevice& d, const asset::ModelData& m, scene::SceneInstance& s)
         : dev_(d), model_(m), scene_(s) {}
@@ -160,11 +162,13 @@ private:
     void planDeformation(); // deform plans of every draw
     Result<void> writeCpuVertices(uint32_t draw, uint32_t primitive, bool create); // CpuDeform.h
     // Plan F5 Task 4: the draw's permutation key (its flags come from DrawResources::key = permutationFor in record()).
+    // Plan F6 Task 3: every group bit (UNLIT too); shadowKeyOf keeps SKIN / MORPH only (the shadow shader's axes).
     PermutationKey keyOf(const DrawItem& item) const;
+    PermutationKey shadowKeyOf(const DrawItem& item) const;
     Result<const Permutation*> permutation(const PermutationKey& key);
     Result<const Pipeline*> pipeline(const DrawItem& item);
     Result<rhi::BindGroupHandle> group(const Pipeline& p, uint32_t space, const std::map<std::string, Resource>& res);
-    using MaterialGroups = std::map<std::tuple<int, bool, bool>, rhi::BindGroupHandle>;
+    using MaterialGroups = std::map<std::tuple<int, uint8_t>, rhi::BindGroupHandle>; // material, key groups
     using DrawGroups = std::map<std::tuple<uint32_t, uint32_t, bool, bool>, rhi::BindGroupHandle>;
     Result<rhi::BindGroupHandle> materialGroup(const Pipeline& p, const DrawItem& item, MaterialGroups& cache);
     Result<rhi::BindGroupHandle> drawGroup(const Pipeline& p, const DrawItem& item, DrawGroups& cache);
@@ -191,7 +195,7 @@ private:
     int tierIndex_ = 0; // plan F5 Task 4: 0 / 1 / 2 (Vulkan 2; D3D11 by DeviceCaps::tier), the PermutationKey tier
     std::unique_ptr<GpuModel> gpu_;
     std::vector<rhi::Handle> owned_;
-    std::map<std::pair<bool, bool>, Permutation> permutations_;
+    std::map<uint8_t, Permutation> permutations_; // by FeatureGroup bits (plan F6 Task 3)
     std::map<PipelineKey, Pipeline> pipelines_;
     BackgroundPass background_;
     EnvironmentDesc environment_;
@@ -206,7 +210,8 @@ private:
         // Plan F4 Task 4: the deformation path; Cpu = a per-draw stream-0 vertex buffer written by CpuDeform.h
         // (dynamic when an animation moves its joints / weights), drawn with the SKIN0 MORPH0 pipeline.
         DeformPlan plan;
-        PermutationKey key; // plan F5 Task 4: permutationFor(tier, plan, skinned, morphed), the draw's pbr / shadow key
+        PermutationKey key; // plan F5 Task 4: permutationFor(tier, plan, skinned, morphed, material bits), the draw's
+                            // pbr key (the shadow key: its SKIN / MORPH bits)
         rhi::BufferHandle cpuVertices;
         bool cpuDynamic = false;
         bool animatedBounds = false; // skinned / morphed: `bounds` give the current box (Deform.h)

@@ -115,6 +115,10 @@ cbuffer Material : register(b0, space2)
     // KHR_texture_transform per texture (identity in F1): uv' = (dot(r0.xy, uv) + r0.z, dot(r1.xy, uv) + r1.z),
     // rows uvTransform[2 * slot] and uvTransform[2 * slot + 1].
     float4 uvTransform[10];
+    // Plan F6 Task 3 (appended: the F5 offsets stay):
+    uint4 materialFlags2; // x = 1: KHR_materials_ior (getIorInfo, with r.Material.Ior = 1); y..w reserved 0
+    float4 extParams0;    // x = KHR_materials_emissive_strength (1 without it / r.Material.EmissiveStrength = 0),
+                          // y = KHR_materials_ior ior (read when materialFlags2.x = 1); z, w reserved 0
 };
 // Missing glTF textures are bound to 1x1 defaults by the renderer (white; the normal texture is only
 // read when materialFlags.z = 1), so the shader samples unconditionally.

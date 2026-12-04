@@ -190,6 +190,7 @@ struct Material {
     // Plan F6 Task 2 (Materials.cpp).
     bool unlit = false;            // KHR_materials_unlit
     float emissiveStrength = 1;    // KHR_materials_emissive_strength
+    bool hasEmissiveStrength = false; // KHR_materials_emissive_strength present (plan F6 Task 3: pointer rest value)
     bool hasIor = false;           // KHR_materials_ior present
     float ior = 1.5f;              // KHR_materials_ior: >= 1, or exactly 0 (the schema's special value)
     float dispersion = 0;          // KHR_materials_dispersion

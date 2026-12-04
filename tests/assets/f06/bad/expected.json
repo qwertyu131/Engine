@@ -144,6 +144,12 @@
    "warning": "node 0: KHR_node_visibility visible is not a boolean: the node stays visible (default true)"
   },
   {
+   "file": "visible_not_bool_required.gltf",
+   "reviewFocus": "visible not a bool, KHR_node_visibility required",
+   "validator": "UNSUPPORTED_EXTENSION (info; schema: boolean)",
+   "warning": "node 0: KHR_node_visibility visible is not a boolean: the node stays visible (default true)"
+  },
+  {
    "file": "instancing_count_mismatch.gltf",
    "reviewFocus": "instancing accessors with mismatched counts",
    "validator": "UNSUPPORTED_EXTENSION (info)",

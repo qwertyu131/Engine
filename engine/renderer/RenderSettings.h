@@ -38,6 +38,12 @@
 //   sg.LightingQuality    int     3     0..4, sets r.Lighting.* / r.IBL.Resolution / SpecularSamples / DiffuseMode, r.AO.Mode
 // RequiresPipelineRebuild (plan F5 Task 2; plan Task 3 rebuilds the scene's model renderer): r.Deform.ForceCpu,
 // r.Skin.T0MaxJoints, r.Morph.T0MaxTargets.
+// Material extensions (plan F6 Task 3; spec §8 "one cvar per optional extension"): bool, default 1,
+// RequiresPipelineRebuild, no scalability group, never forced by reference mode; 0 renders the material as without the
+// extension (Sample-Viewer enabledExtensions):
+//   r.Material.Unlit            KHR_materials_unlit (the UNLIT1 key)
+//   r.Material.EmissiveStrength KHR_materials_emissive_strength (strength 1)
+//   r.Material.Ior              KHR_materials_ior (f0 0.04)
 //
 // Reference mode forces the settings.json values (referenceModeValues) at CVarSource::Code; every cvar it changes is
 // logged with its previous value and source. A Console-set value outranks Code (spec §8) and cannot be forced: that is
@@ -91,6 +97,9 @@ struct RenderCVars {
     CVar* morphT0MaxTargets; // r.Morph.T0MaxTargets: T0 vertex-attribute morph limit, <= 8
     CVar* deformForceCpu;    // r.Deform.ForceCpu (Cheat): the CPU deformer on any tier (parity tests)
     CVar* animationLoop; // r.Animation.Loop (plan F4 Task 3): 1 = t % duration (Sample-Viewer), 0 = clamped
+    CVar* materialUnlit;            // r.Material.Unlit (plan F6 Task 3)
+    CVar* materialEmissiveStrength; // r.Material.EmissiveStrength
+    CVar* materialIor;              // r.Material.Ior
 };
 // Registers the cvars on the first call (process-wide registry).
 const RenderCVars& renderCVars();

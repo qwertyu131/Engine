@@ -11,8 +11,8 @@ DrawLists buildDrawLists(const scene::SceneInstance& scene, const asset::ModelDa
     DrawLists out;
     for (uint32_t d = 0; d < scene.draws.size(); ++d) {
         const scene::DrawNode& dn = scene.draws[d];
-        if (!dn.visible) {
-            continue; // singular world matrix (plan F4 Task 3, Review Focus 3)
+        if (!dn.visible || !dn.nodeVisible) {
+            continue; // singular world matrix (plan F4 Task 3, Review Focus 3); plan F6 Task 3: KHR_node_visibility
         }
         const auto& prims = gpu.meshes()[dn.mesh];
         const bool hasSkin = model.nodes[dn.node].skin >= 0 && !dn.joints.empty();

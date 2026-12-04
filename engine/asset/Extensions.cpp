@@ -9,7 +9,8 @@
 //   F6          every KHR_materials_* of §7.2, KHR_texture_transform, KHR_materials_variants (§11 F6), and the
 //               render extensions §11 gives no own phase: EXT_mesh_gpu_instancing, KHR_node_visibility. Each entry
 //               stays LaterPhase until the plan F6 task that renders it flips it to Supported (KHR_texture_transform:
-//               Task 2), so a used-but-unrendered extension is never silently Supported;
+//               Task 2; KHR_materials_unlit / emissive_strength / ior, KHR_node_visibility, EXT_mesh_gpu_instancing:
+//               Task 3), so a used-but-unrendered extension is never silently Supported;
 //   F8          EXT_lights_image_based (optional; plan F6 moved it to F8 with the IBL work);
 //   F6b         KHR_gaussian_splatting;
 //   F16         KHR_interactivity, KHR_node_hoverability, KHR_node_selectability.
@@ -46,19 +47,19 @@ constexpr std::array kTable = {
     Entry{"KHR_materials_clearcoat", {S::LaterPhase, "F6", "material extension"}},
     Entry{"KHR_materials_diffuse_transmission", {S::LaterPhase, "F6", "material extension"}},
     Entry{"KHR_materials_dispersion", {S::LaterPhase, "F6", "material extension"}},
-    Entry{"KHR_materials_emissive_strength", {S::LaterPhase, "F6", "material extension"}},
-    Entry{"KHR_materials_ior", {S::LaterPhase, "F6", "material extension"}},
+    Entry{"KHR_materials_emissive_strength", {S::Supported, "F6", "material extension (plan F6 Task 3)"}},
+    Entry{"KHR_materials_ior", {S::Supported, "F6", "material extension (plan F6 Task 3)"}},
     Entry{"KHR_materials_iridescence", {S::LaterPhase, "F6", "material extension"}},
     Entry{"KHR_materials_retroreflection", {S::LaterPhase, "F6", "material extension"}},
     Entry{"KHR_materials_sheen", {S::LaterPhase, "F6", "material extension"}},
     Entry{"KHR_materials_specular", {S::LaterPhase, "F6", "material extension"}},
     Entry{"KHR_materials_transmission", {S::LaterPhase, "F6", "material extension"}},
-    Entry{"KHR_materials_unlit", {S::LaterPhase, "F6", "material extension"}},
+    Entry{"KHR_materials_unlit", {S::Supported, "F6", "material extension (plan F6 Task 3)"}},
     Entry{"KHR_materials_variants", {S::LaterPhase, "F6", "material variants"}},
     Entry{"KHR_materials_volume", {S::LaterPhase, "F6", "material extension"}},
     Entry{"KHR_texture_transform", {S::Supported, "F6", "texture coordinate transform (plan F6 Task 2)"}},
-    Entry{"EXT_mesh_gpu_instancing", {S::LaterPhase, "F6", "GPU instancing"}},
-    Entry{"KHR_node_visibility", {S::LaterPhase, "F6", "node visibility"}},
+    Entry{"EXT_mesh_gpu_instancing", {S::Supported, "F6", "GPU instancing (F6 Task 3: per-instance draws until F8)"}},
+    Entry{"KHR_node_visibility", {S::Supported, "F6", "node visibility (plan F6 Task 3)"}},
     Entry{"EXT_lights_image_based", {S::LaterPhase, "F8", "image-based lights (optional; plan F6: with the F8 IBL work)"}},
     Entry{"KHR_gaussian_splatting", {S::LaterPhase, "F6b", "Gaussian splats"}},
     Entry{"KHR_interactivity", {S::LaterPhase, "F16", "behaviour graphs"}},
