@@ -243,6 +243,44 @@ TEST_CASE("Review Focus 3: TextureLinearInterpolationTest emissive midpoint = 0.
     CHECK(dev->validationErrorCount() == 0);
 }
 
+TEST_CASE("Plan F6 Task 2 review: a Nearest sampler with maxAnisotropy > 1 filters linearly (D3D11_FILTER_ANISOTROPIC)") {
+    // SamplerDesc::maxAnisotropy > 1 means linear min / mag / mip on every backend: D3D11_FILTER_ANISOTROPIC has no
+    // point variant, and the Vulkan backend forces VK_FILTER_LINEAR / VK_SAMPLER_MIPMAP_MODE_LINEAR to match it.
+    // TextureLinearInterpolationTest's 2 x 1 emissive texture (texels 0 and 255) sampled midway: a linear filter gives
+    // 128, a point filter one of the two texels.
+    auto dev = device();
+    Probe probe(*dev);
+    const asset::ModelData m = loadModel(sampleModel("TextureLinearInterpolationTest", "glTF"));
+    REQUIRE(m.materials.size() >= 2);
+    const asset::TextureRef& em = m.materials[1].emissive;
+    REQUIRE(em.valid());
+    auto data = renderer::prepareTexture(m.images[em.image], dev->caps(), true);
+    REQUIRE(data.has_value());
+    auto tex = renderer::createTexture(*dev, *data);
+    REQUIRE(tex.has_value());
+    auto midpoint = [&](uint32_t maxAnisotropy) {
+        SamplerDesc sd;
+        sd.addressU = sd.addressV = AddressMode::ClampToEdge;
+        sd.minFilter = sd.magFilter = sd.mipFilter = Filter::Nearest;
+        sd.maxAnisotropy = maxAnisotropy;
+        const Image out = probe.render(*tex, sd, Format::RGBA8_UNORM, 4, 4, 0.5f, 0.5f, 0.5f, 0.5f);
+        REQUIRE(out.rgba8.size() == 64);
+        return int(out.rgba8[(1 * 4 + 1) * 4 + 1]);
+    };
+    const int point = midpoint(1);
+    const int aniso = midpoint(16);
+    MESSAGE("Nearest sampler midpoint: maxAnisotropy 1 -> " << point << ", 16 -> " << aniso << " (device max "
+                                                              << dev->caps().maxSamplerAnisotropy << ")");
+    CHECK((point <= 1 || point >= 254)); // point filter: one texel
+    if (dev->caps().maxSamplerAnisotropy > 1) {
+        CHECK(std::abs(aniso - 128) <= 1); // anisotropic = linear filter
+    } else {
+        CHECK(aniso == point); // no anisotropic filtering on the device: the desc is clamped to 1
+    }
+    dev->destroy(*tex);
+    CHECK(dev->validationErrorCount() == 0);
+}
+
 TEST_CASE("Review Focus 3: crafted colour-space probe passes with the use's view, the swapped view fails it") {
     auto dev = device();
     Probe probe(*dev);

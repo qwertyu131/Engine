@@ -141,7 +141,7 @@ f06.t02 stays BLOCKED.
 | f03 | VirtualCity.glTF-Draco.d3d11 | 0813cf463dee | 186f9fcbafd6 | 0.11513 | 0.11513 | +0.00000 | vs Sample-Viewer |
 | f03 | VirtualCity.glTF-Draco.vulkan | ecdf9c6d191c | ff6a805eca62 | 0.11526 | 0.11548 | +0.00022 | vs Sample-Viewer; round 2 linear min (Task 2 commit: ee76fb4f4a0a, 0.11496) |
 | f03 | VirtualCity.glTF.d3d11 | 7874a535a64b | 955267c0c05d | 0.11489 | 0.11497 | +0.00008 | vs Sample-Viewer |
-| f03 | VirtualCity.glTF.vulkan | 19114aabb082 | f89a6545c767 | 0.11502 | 0.11530 | +0.00028 | vs Sample-Viewer; round 2 linear min (Task 2 commit: d654d39410d1, 0.11494) |
+| f03 | VirtualCity.glTF.vulkan | 19114aabb082 | f89a6545c767 | 0.11502 | 0.11530 | +0.00029 | vs Sample-Viewer; round 2 linear min (Task 2 commit: d654d39410d1, 0.11494) |
 | f03 | WaterBottle.glTF-Draco.d3d11 | c75d6028a302 | baa082ff1467 | 0.02229 | 0.02122 | -0.00107 | vs Sample-Viewer |
 | f03 | WaterBottle.glTF-Draco.vulkan | 257cc59bcbb3 | 07363493b876 | 0.02243 | 0.02199 | -0.00044 | vs Sample-Viewer |
 | f03 | WaterBottle.glTF.d3d11 | 210962929c95 | 8b9dee4c8639 | 0.02156 | 0.02019 | -0.00137 | vs Sample-Viewer |

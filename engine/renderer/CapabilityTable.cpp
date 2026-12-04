@@ -347,7 +347,11 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
             n == live ? std::string()
                       : std::format(" (r.Texture.MaxAnisotropy = {} applies when the scene is instantiated again)", live);
         if (n < 2) {
-            out = {out.feature, S::Off, "r.Texture.MaxAnisotropy = 1" + pending, out.cvar, out.used};
+            // The scene's samplers were built without anisotropy; with a different pending cvar value the detail
+            // names the built value, not the cvar (which already holds the pending value).
+            out = {out.feature, S::Off,
+                   pending.empty() ? std::string("r.Texture.MaxAnisotropy = 1") : "scene built with anisotropy 1" + pending,
+                   out.cvar, out.used};
             return;
         }
         out = {out.feature, S::On, std::format("{}x, LINEAR mag + MIPMAP_LINEAR min{}", n, pending), out.cvar, out.used};

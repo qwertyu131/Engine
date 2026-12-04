@@ -318,8 +318,8 @@ TEST_CASE("plan F6 Task 2: texture anisotropy row: <n>x, r.Texture.MaxAnisotropy
                       "instantiated again)");
             in.sceneAnisotropy = 1;
             expectRow(resolveCapabilities(in), "any", "texture anisotropy", FeatureState::Off,
-                      "r.Texture.MaxAnisotropy = 1 (r.Texture.MaxAnisotropy = 4 applies when the scene is instantiated "
-                      "again)");
+                      "scene built with anisotropy 1 (r.Texture.MaxAnisotropy = 4 applies when the scene is "
+                      "instantiated again)");
             in.sceneAnisotropy = 4;
             expectRow(resolveCapabilities(in), "any", "texture anisotropy", FeatureState::On,
                       "4x, LINEAR mag + MIPMAP_LINEAR min");

@@ -433,6 +433,27 @@ TEST_SUITE("cvar") {
         CHECK(reg.set("r.Test.ResetRestart", "a", CVarSource::UserIni));
     }
 
+    TEST_CASE("reset keeps the running value of a RequiresRestart cvar after markStarted (the restart rule)") {
+        CVarRegistry reg;
+        CVar* b = reg.registerString("r.Test.ResetRunning", "a", "", CVarFlags::RequiresRestart);
+        CHECK(reg.set("r.Test.ResetRunning", "b", CVarSource::CommandLine)); // before start: applies at once
+        reg.markStarted();
+        int events = 0;
+        reg.onChanged([&](const CVar&) { ++events; });
+        CHECK(reg.set("r.Test.ResetRunning", "c", CVarSource::Console));
+        REQUIRE(b->pendingValue().has_value());
+        CHECK(reg.reset("r.Test.ResetRunning"));
+        CHECK(b->getString() == "b");             // the running value stays until the next start
+        CHECK_FALSE(b->pendingValue().has_value()); // the pending value is cleared
+        CHECK(b->source() == CVarSource::Default);  // the source floor is cleared
+        CHECK(events == 0);
+        // Every source can set it again; after start that is a pending value, as for set().
+        CHECK(reg.set("r.Test.ResetRunning", "d", CVarSource::UserIni));
+        CHECK(b->getString() == "b");
+        REQUIRE(b->pendingValue().has_value());
+        CHECK(std::get<std::string>(*b->pendingValue()) == "d");
+    }
+
     TEST_CASE("global registry is a singleton") {
         CHECK(&CVarRegistry::get() == &CVarRegistry::get());
         CVar* g = CVarRegistry::get().registerInt("test.Global.Singleton", 7, "");

@@ -416,6 +416,11 @@ bool CVarRegistry::reset(std::string_view name) {
     cvar->m_source = CVarSource::Default;
     cvar->m_pending.reset();
     cvar->m_pendingSource = CVarSource::Default;
+    if (hasFlag(cvar->m_flags, CVarFlags::RequiresRestart) && started()) {
+        // The restart rule of CVar::set: the running value stays until the next start; only the pending value and
+        // the source floor are cleared.
+        return true;
+    }
     if (cvar->m_value == cvar->m_default) {
         return true;
     }

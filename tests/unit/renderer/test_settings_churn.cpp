@@ -387,7 +387,7 @@ TEST_CASE("texture anisotropy row: the value the scene's samplers were built wit
     CHECK(aniso(*fresh2).detail == "2x, LINEAR mag + MIPMAP_LINEAR min");
     CHECK(aniso(*fresh).state == eng::FeatureState::Off);
     CHECK(aniso(*fresh).detail ==
-          "r.Texture.MaxAnisotropy = 1 (r.Texture.MaxAnisotropy = 2 applies when the scene is instantiated again)");
+          "scene built with anisotropy 1 (r.Texture.MaxAnisotropy = 2 applies when the scene is instantiated again)");
     // The device table (a built-in scene has no glTF samplers) follows the cvar at once.
     auto b = f.r->loadAsset("builtin:pbr-spheres");
     REQUIRE(b.has_value());
