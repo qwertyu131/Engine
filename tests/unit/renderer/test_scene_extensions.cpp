@@ -282,4 +282,49 @@ TEST_CASE("KHR_materials_emissive_strength: strength 4 at exposure 0.25 equals s
     CHECK(four[1] > off[1]);
 }
 
+TEST_CASE("KHR_materials_ior: ior 2 reflects more than ior off; the special value 0 is a mirror, never NaN (+ FL10_0)") {
+    // ior2 / ior0.gltf: a black smooth dielectric quad; only the IBL specular lobe (f0 from the ior) lights it.
+    std::vector<eng::RendererDesc> descs{g_desc};
+    if (g_desc.backend == eng::rhi::Backend::D3D11) {
+        descs.push_back(g_desc);
+        descs.back().d3d11FeatureLevelCap = 0xa000; // T0
+    }
+    for (const eng::RendererDesc& base : descs) {
+        CAPTURE(base.d3d11FeatureLevelCap);
+        const auto centre = [&](const char* file, const char* iorCvar) {
+            eng::RendererDesc d = base;
+            d.width = d.height = kSize;
+            d.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
+            d.assetDir = u8(ENG_TEST_ASSET_DIR);
+            auto r = eng::Renderer::create(d);
+            REQUIRE(r.has_value());
+            REQUIRE((*r)->settings().set("r.Background", "Color"));
+            REQUIRE((*r)->settings().set("r.Material.Ior", iorCvar, eng::CVarSource::Console));
+            auto a = (*r)->loadAsset(u8(ENG_TEST_ASSET_DIR) / "f06" / file);
+            REQUIRE_MESSAGE(a.has_value(), (a ? std::string() : a.error().message));
+            auto s = (*r)->instantiate(*a);
+            REQUIRE(s.has_value());
+            (*r)->setCamera((*r)->fitCamera(*s, 1.0f));
+            REQUIRE((*r)->renderFrame().has_value());
+            auto img = (*r)->readback();
+            REQUIRE(img.has_value());
+            REQUIRE((*r)->finish().has_value());
+            CHECK((*r)->validationErrorCount() == 0);
+            eng::CVar* c = (*r)->settings().find("r.Material.Ior");
+            (void)c->set(c->defaultValue(), eng::CVarSource::Console);
+            const std::array<int, 3> p = pixel(*img, kSize / 2, kSize / 2);
+            return p[0] + p[1] + p[2];
+        };
+        const int off = centre("ior2.gltf", "0"), two = centre("ior2.gltf", "1"), zero = centre("ior0.gltf", "1");
+        CAPTURE(off);
+        CAPTURE(two);
+        CAPTURE(zero);
+        MESSAGE("ior centre R+G+B (FL cap " << base.d3d11FeatureLevelCap << "): off " << off << ", ior 2 " << two
+                                           << ", ior 0 " << zero);
+        CHECK(off > 0);
+        CHECK(two > off + 6);   // f0 0.111 vs 0.04
+        CHECK(zero > two + 60); // f0 1: a mirror of the environment (a NaN would write black)
+    }
+}
+
 } // TEST_SUITE

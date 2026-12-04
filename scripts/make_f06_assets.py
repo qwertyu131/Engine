@@ -16,7 +16,8 @@ Layout:
     *.gltf     valid fixtures: retroreflection (KHR_materials_retroreflection read from the raw JSON, factor 0.75, its
                texture with a KHR_texture_transform), instancing5 (EXT_mesh_gpu_instancing, 5 instances: the
                r.Asset.MaxInstances cap test), pointer_uv_offset (Task 2), emissive_strength4 (Task 3: emissive strength
-               4 on a black quad), clearcoat_two_samplers (Task 4: two clearcoat textures with different samplers).
+               4 on a black quad), clearcoat_two_samplers (Task 4: two clearcoat textures with different samplers), ior2 /
+               ior0 (Task 3 follow-up: KHR_materials_ior 2 and the special value 0 on a black quad).
 
 Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
 one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
@@ -296,6 +297,14 @@ def fixtures() -> dict[str, bytes]:
                                               roughnessFactor=1.0)
     d.material["emissiveFactor"] = [0.2, 0.1, 0.05]
     files["emissive_strength4.gltf"] = d.ext("KHR_materials_emissive_strength", {"emissiveStrength": 4.0}).bytes()
+    # ior2 / ior0 (plan F6 Task 3 follow-up): a black, smooth dielectric quad (baseColorFactor 0, metallic 0, roughness
+    # 0.2) with KHR_materials_ior 2 (f0 = (1/3)^2 = 0.111 instead of 0.04: a brighter IBL reflection) and with the
+    # schema's special value 0 (f0 = ((0 - 1) / (0 + 1))^2 = 1: a mirror; never NaN).
+    for name, ior in (("ior2.gltf", 2.0), ("ior0.gltf", 0.0)):
+        d = Doc()
+        d.material["pbrMetallicRoughness"].update(baseColorFactor=[0.0, 0.0, 0.0, 1.0], metallicFactor=0.0,
+                                                  roughnessFactor=0.2)
+        files[name] = d.ext("KHR_materials_ior", {"ior": ior}).bytes()
     # clearcoat_two_samplers (plan F6 Task 4, Review Focus 4): clearcoatTexture through texture 0 (sampler 0, LINEAR
     # mipmapped) and clearcoatRoughnessTexture through texture 1 (the same image, sampler 1, NEAREST): one sampler per
     # extension, so the roughness texture uses clearcoatTexture's sampler, with the warning.

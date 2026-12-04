@@ -382,6 +382,30 @@ TEST_CASE("plan F6 Task 4 (Review Focus 4): clearcoat textures with two samplers
     CHECK(r->validationErrorCount() == 0);
 }
 
+TEST_CASE("plan F6 Task 4: LAYER1 / TRANS1 keys render as the base key (stub bodies), Vulkan, D3D11, FL10_0") {
+    for (const auto& [model, cvar, part] : {std::tuple{"ClearCoatTest", "r.Material.Clearcoat", "LAYER1"},
+                                            std::tuple{"TransmissionTest", "r.Transmission.Enable", "TRANS1"}}) {
+        for (const auto& [b, fl] : {std::pair{eng::rhi::Backend::Vulkan, 0}, std::pair{eng::rhi::Backend::D3D11, 0},
+                                    std::pair{eng::rhi::Backend::D3D11, 0xa000}}) {
+            CAPTURE(model);
+            CAPTURE(fl);
+            auto r = make(desc(b, fl));
+            Restore restore{*r};
+            const Opened o = open(*r, sample(model));
+            CHECK(anyContains(keysAfterFrame(*r, o.scene), part));
+            auto on = r->readback();
+            REQUIRE(on.has_value());
+            restore.set(cvar, "0");
+            CHECK_FALSE(anyContains(keysAfterFrame(*r, o.scene), part));
+            auto off = r->readback();
+            REQUIRE(off.has_value());
+            CHECK(on->rgba8 == off->rgba8);
+            REQUIRE(r->finish().has_value());
+            CHECK(r->validationErrorCount() == 0);
+        }
+    }
+}
+
 TEST_CASE("packs only: builtin:pbr-spheres and DamagedHelmet from the two packs = the loose-file render") {
     const fs::path root = fs::temp_directory_path() / u8("eng packs only ç");
     fs::remove_all(root);
