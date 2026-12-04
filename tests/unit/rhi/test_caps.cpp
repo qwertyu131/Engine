@@ -15,7 +15,7 @@
 //                 - a T1 (SM 5.0) PBR pipeline is rejected at creation with "pipeline needs TIER 1, device is
 //                   TIER 0" (exit 3) and no debug-layer message (the SM 5.0 blob never reaches the driver);
 //                 - builtin:triangle (color_triangle "default-t0", SM 4.0) and builtin:pbr-spheres (dxbc
-//                   T0_SKIN0_MORPH0_UNLIT0 + UNLIT1, skybox "default-t0") render with the absolute probes of
+//                   T0_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0 + UNLIT1, skybox "default-t0") render with the absolute probes of
 //                   the FL11 suites and validation 0;
 //                 - pbr-spheres T0 vs the same adapter at FL11 (T1 shaders): mean FLIP <= 0.05. This is a K-C
 //                   regression gate between T0 and T1 shader bodies (SM 4.0 vs SM 5.0 compiles of the same

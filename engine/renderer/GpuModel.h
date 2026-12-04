@@ -55,7 +55,19 @@ void uvTransformRows(const asset::TextureTransform& t, float r0[4], float r1[4])
 // Plan F6 Task 3: MaterialCB::materialFlags2 / extParams0 of `m` with its (posed) emissive strength and ior: the
 // strength when the material has KHR_materials_emissive_strength and r.Material.EmissiveStrength = 1, else 1; the ior
 // flag and value when it has KHR_materials_ior and r.Material.Ior = 1, else off (f0 0.04).
-void materialExtensionParams(const asset::Material& m, float emissiveStrength, float ior, MaterialCB& cb);
+// Plan F6 Task 3 review (Review Focus 1): a posed value (KHR_animation_pointer) is not range-checked by the loader or
+// the validator, so the values in use are clamped here, where they enter the cbuffer: emissive strength to
+// [0, kMaxEmissiveStrength] (NaN: 1), ior to exactly 0 or >= 1 as the loader rule (finite values in (-inf, 1) other than
+// 0: 1; NaN / inf: 1.5). Returns the kClamped* bits of the values it changed (only those in use) for the caller's
+// once-per-material warning.
+inline constexpr float kMaxEmissiveStrength = 65504.0f; // the largest finite fp16: no inf in a half-float HDR target
+inline constexpr uint32_t kClampedEmissiveStrength = 1u;
+inline constexpr uint32_t kClampedIor = 2u;
+float clampEmissiveStrength(float emissiveStrength);
+float clampIor(float ior);
+uint32_t materialExtensionParams(const asset::Material& m, float emissiveStrength, float ior, MaterialCB& cb);
+// The warning line for the kClamped* bits of material `index` (the values before the clamp).
+std::string materialClampWarning(int index, uint32_t clamped, float emissiveStrength, float ior);
 // Plan F6 Task 4: cbuffer MaterialExt (shaders/pbr/material_ext.hlsli, register b11 space2; float4 / uint4 only), bound
 // with the LAYER / TRANS feature groups. Extension texture slots (TEX_EXT_* order) and their samplers below.
 inline constexpr uint32_t kExtSlots = 14;
@@ -84,6 +96,12 @@ inline constexpr uint32_t kExtLayerBits =
 inline constexpr uint32_t kExtTransBits = kExtTransmission | kExtVolume | kExtDispersion | kExtDiffuseTransmission;
 // The kExt* bits of a material: each extension it has whose r.Material.* / r.Transmission.Enable switch is on.
 uint32_t materialExtBits(const asset::Material& m, const MaterialSettings& s);
+// Plan F6 Task 4 review: the kExt* bits whose r.Material.* / r.Transmission.Enable switch is on (materialExtBits(m, s)
+// = materialExtBits(m, MaterialSettings{}) & materialExtSwitches(s)).
+uint32_t materialExtSwitches(const MaterialSettings& s);
+// MaterialKeyBits of a material from its kExt* bits with every switch on (`extBits`) and its KHR_materials_unlit flag:
+// the one rule of materialKeyBits(m, s) below, shared with the resolver's group drop (AssetUsage::materialExtensions).
+MaterialKeyBits materialKeyBits(uint32_t extBits, bool unlit, const MaterialSettings& s);
 // MaterialKeyBits from the material and the r.Material.* / r.Transmission.Enable cvars:
 //   layer = any of the LAYER bits set; transmission = any of the TRANS bits set; unlit wins over both (exclusive).
 MaterialKeyBits materialKeyBits(const asset::Material& m, const MaterialSettings& s);

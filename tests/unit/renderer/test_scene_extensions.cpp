@@ -19,14 +19,21 @@
 //                r.IBL.Intensity = 0: the render at r.Exposure = 0.25 equals the r.Material.EmissiveStrength = 0 render
 //                at r.Exposure = 1 (the colour before the tonemap is exposure x strength x emissiveFactor), and the
 //                strength-4 render at r.Exposure = 1 is brighter.
+//   clamp        tests/assets/f06/pointer_ior_invalid / pointer_emissive_strength_invalid.gltf (F6 Task 3 review,
+//                Review Focus 1): pointers animate ior to -1 / 0.5 and emissive strength to -1 / 3e38; on Vulkan,
+//                D3D11 and D3D11 FL10_0 the centre stays non-black (no NaN), the clamped ior renders the same at both
+//                keys, 3e38 saturates, and one "clamped" warning per material and property.
 // Every case checks validation 0 (render() and done()).
 // Its own process: it sets cvars at Console in the process-wide registry and restores their defaults.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "FacadeTestUtil.h"
 
 #include "../common/CrashReport.h"
+#include "core/Log.h"
 
+#include <algorithm>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -324,6 +331,86 @@ TEST_CASE("KHR_materials_ior: ior 2 reflects more than ior off; the special valu
         CHECK(off > 0);
         CHECK(two > off + 6);   // f0 0.111 vs 0.04
         CHECK(zero > two + 60); // f0 1: a mirror of the environment (a NaN would write black)
+    }
+}
+
+
+TEST_CASE("KHR_animation_pointer: an ior of -1 / 0.5 and an emissive strength of -1 / 3e38 clamp with one warning (+ FL10_0)") {
+    // pointer_ior_invalid / pointer_emissive_strength_invalid.gltf (plan F6 Task 3 review, Review Focus 1): a grey quad
+    // whose valid static ior 2 / emissiveStrength 4 is animated (STEP, keys at t = 0 and 1 of 2 s) to -1 then 0.5 (ior) and -1
+    // then 3e38 (emissive strength). The validator reports no error; the renderer clamps the posed value where it
+    // enters the Material cbuffer (ior: exactly 0 or >= 1, the loader rule; emissive strength: [0, 65504]) and warns
+    // once per material and property. A NaN / inf colour would write black: the centre stays non-black.
+    std::vector<eng::RendererDesc> descs{g_desc};
+    if (g_desc.backend == eng::rhi::Backend::D3D11) {
+        descs.push_back(g_desc);
+        descs.back().d3d11FeatureLevelCap = 0xa000; // T0
+    }
+    struct Case {
+        const char* file;
+        const char* warning;
+    };
+    const Case cases[] = {
+        {"pointer_ior_invalid.gltf", "KHR_materials_ior.ior"},
+        {"pointer_emissive_strength_invalid.gltf", "KHR_materials_emissive_strength.emissiveStrength"},
+    };
+    for (const eng::RendererDesc& base : descs) {
+        for (const Case& c : cases) {
+            CAPTURE(base.d3d11FeatureLevelCap);
+            const std::string file = c.file;
+            CAPTURE(file);
+            std::vector<std::string> logged;
+            std::mutex m;
+            eng::log::setSink([&](eng::log::Level lvl, std::string_view msg) {
+                std::lock_guard<std::mutex> lock(m);
+                if (lvl >= eng::log::Level::Warn) {
+                    logged.emplace_back(msg);
+                }
+                std::fprintf(stderr, "[%s] %.*s\n", std::string(eng::log::levelName(lvl)).c_str(), int(msg.size()),
+                             msg.data());
+            });
+            eng::RendererDesc d = base;
+            d.width = d.height = kSize;
+            auto r = eng::Renderer::create(d);
+            REQUIRE(r.has_value());
+            REQUIRE((*r)->settings().set("r.Background", "Color"));
+            auto a = (*r)->loadAsset(u8(ENG_TEST_ASSET_DIR) / "f06" / c.file);
+            REQUIRE_MESSAGE(a.has_value(), (a ? std::string() : a.error().message));
+            auto s = (*r)->instantiate(*a);
+            REQUIRE(s.has_value());
+            (*r)->setCamera((*r)->fitCamera(*s, 1.0f));
+            std::array<int, 3> centre[2]{};
+            const double times[2] = {0.25, 1.25}; // key 0 (-1), key 1 (0.5 / 3e38)
+            for (int i = 0; i < 2; ++i) {
+                (*r)->setTime(times[i]);
+                REQUIRE((*r)->renderFrame().has_value());
+                auto img = (*r)->readback();
+                REQUIRE(img.has_value());
+                centre[i] = pixel(*img, kSize / 2, kSize / 2);
+            }
+            REQUIRE((*r)->finish().has_value());
+            CHECK((*r)->validationErrorCount() == 0);
+            r->reset();
+            eng::log::setSink({});
+            for (int i = 0; i < 2; ++i) {
+                CAPTURE(i);
+                CAPTURE(centre[i][0]);
+                CAPTURE(centre[i][1]);
+                CAPTURE(centre[i][2]);
+                CHECK(centre[i][0] + centre[i][1] + centre[i][2] > 30); // finite: not the black of a NaN
+            }
+            const int sum0 = centre[0][0] + centre[0][1] + centre[0][2];
+            const int sum1 = centre[1][0] + centre[1][1] + centre[1][2];
+            if (file == "pointer_ior_invalid.gltf") {
+                CHECK(sum0 == sum1); // -1 and 0.5 both clamp to 1
+            } else {
+                CHECK(sum1 > sum0 + 200); // 3e38 clamps to 65504: a saturated emissive quad; -1 clamps to 0
+            }
+            const auto warned = std::count_if(logged.begin(), logged.end(), [&](const std::string& l) {
+                return l.find(c.warning) != std::string::npos && l.find("clamped") != std::string::npos;
+            });
+            CHECK(warned == 1); // once per material and property, over both keys and every frame
+        }
     }
 }
 

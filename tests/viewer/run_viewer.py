@@ -275,13 +275,14 @@ def post_chars(text: str) -> bool:
     return True
 
 
-def run(cmd: list[str], during=None) -> tuple[int | None, str]:
-    """Runs the viewer; `during` is called once the viewer logged its first presented frame."""
+def run(cmd: list[str], during=None, live: list[str] | None = None) -> tuple[int | None, str]:
+    """Runs the viewer; `during` is called once the viewer logged its first presented frame. `live`, when given, is
+    the list the log lines are appended to while the viewer runs (a `during` can poll it)."""
     import threading
     print("run:", subprocess.list2cmdline(cmd), flush=True)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             errors="replace")
-    lines: list[str] = []
+    lines: list[str] = live if live is not None else []
     first = threading.Event()
 
     def reader():
@@ -624,6 +625,18 @@ def check_restart_pending(viewer: str, work: Path) -> int:
     user = work / "user"
     shutil.rmtree(user, ignore_errors=True)
     text = "r.RHI.PreferredBackend d3d11"
+    ini = user / "Engine.ini"
+    live: list[str] = []
+
+    def logged(needle: str, timeout: float) -> bool:
+        """Polls the live log instead of a fixed sleep (F6 Task 3 review: a posted Save click that had not landed
+        after 0.3 s left Engine.ini unwritten once in a full ctest run)."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if any(needle in line for line in list(live)):
+                return True
+            time.sleep(0.05)
+        return False
 
     def drive() -> bool:
         if not post_key(VK_F1):
@@ -631,15 +644,23 @@ def check_restart_pending(viewer: str, work: Path) -> int:
         time.sleep(0.3)
         if not post_chars(text) or not post_key(VK_RETURN):
             return False
-        time.sleep(0.3)
-        for p in (TAB_SCALABILITY, SCAL_SAVE):
-            if not post_click(*p):
-                return False
-            time.sleep(0.3)
-        return True
+        # The console line is waited for, never retyped (a second Enter would run the command twice).
+        if not logged(f"viewer: console: {text}", 10.0):
+            print("drive: the console command was not logged within 10 s")
+            return False
+        # Scalability tab + Save, reposted until the save is logged and Engine.ini exists (both clicks are idempotent).
+        for attempt in range(5):
+            for p in (TAB_SCALABILITY, SCAL_SAVE):
+                if not post_click(*p):
+                    return False
+                time.sleep(0.3)
+            if logged("viewer: saved", 2.0) and ini.is_file():
+                return True
+            print(f"drive: Save not logged after attempt {attempt + 1}: reposting the clicks")
+        return False
 
     rc, out = run([viewer, "--backend", "vulkan", "--size", "800x600", "--frames", "900", "--user-dir", str(user)],
-                  during=drive)
+                  during=drive, live=live)
     if backend_absent(rc, out):
         print("SKIP: backend not available on this machine (viewer exit 3)")
         return SKIP
@@ -651,7 +672,6 @@ def check_restart_pending(viewer: str, work: Path) -> int:
         if needle not in out:
             print(f"FAIL: '{needle.strip()}' not in the viewer log (the run must stay on vulkan)")
             return 1
-    ini = user / "Engine.ini"
     if not ini.is_file() or "r.RHI.PreferredBackend=d3d11\n" not in ini.read_text(encoding="utf-8"):
         print(f"FAIL: {ini} does not hold the pending r.RHI.PreferredBackend=d3d11")
         return 1

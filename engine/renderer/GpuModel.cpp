@@ -127,24 +127,83 @@ uint32_t materialExtBits(const asset::Material& m, const MaterialSettings& s) {
     return b;
 }
 
-MaterialKeyBits materialKeyBits(const asset::Material& m, const MaterialSettings& s) {
+uint32_t materialExtSwitches(const MaterialSettings& s) {
+    uint32_t b = 0;
+    b |= s.clearcoat ? kExtClearcoat : 0u;
+    b |= s.sheen ? kExtSheen : 0u;
+    b |= s.specular ? kExtSpecular : 0u;
+    b |= s.iridescence ? kExtIridescence : 0u;
+    b |= s.anisotropy ? kExtAnisotropy : 0u;
+    b |= s.retroreflection ? kExtRetroreflection : 0u;
+    b |= s.transmission ? kExtTransmission : 0u;
+    b |= s.volume ? kExtVolume : 0u;
+    b |= s.dispersion ? kExtDispersion : 0u;
+    b |= s.diffuseTransmission ? kExtDiffuseTransmission : 0u;
+    return b;
+}
+
+MaterialKeyBits materialKeyBits(uint32_t extBits, bool unlit, const MaterialSettings& s) {
     MaterialKeyBits k;
-    k.unlit = m.unlit && s.unlit;
+    k.unlit = unlit && s.unlit;
     if (!k.unlit) { // FG_UNLIT excludes the lit groups (permutations.json "exclusive")
-        const uint32_t b = materialExtBits(m, s);
+        const uint32_t b = extBits & materialExtSwitches(s);
         k.layer = (b & kExtLayerBits) != 0;
         k.transmission = (b & kExtTransBits) != 0;
     }
     return k;
 }
 
-void materialExtensionParams(const asset::Material& m, float emissiveStrength, float ior, MaterialCB& cb) {
+MaterialKeyBits materialKeyBits(const asset::Material& m, const MaterialSettings& s) {
+    return materialKeyBits(materialExtBits(m, MaterialSettings{}), m.unlit, s);
+}
+
+float clampEmissiveStrength(float emissiveStrength) {
+    if (std::isnan(emissiveStrength)) {
+        return 1.0f;
+    }
+    return std::clamp(emissiveStrength, 0.0f, kMaxEmissiveStrength);
+}
+
+float clampIor(float ior) {
+    if (!std::isfinite(ior)) {
+        return 1.5f; // the extension's default
+    }
+    return ior == 0.0f || ior >= 1.0f ? ior : 1.0f;
+}
+
+uint32_t materialExtensionParams(const asset::Material& m, float emissiveStrength, float ior, MaterialCB& cb) {
     const RenderCVars& rc = renderCVars();
+    uint32_t clamped = 0;
     const bool es = m.hasEmissiveStrength && rc.materialEmissiveStrength->getBool();
-    cb.extParams0[0] = es ? emissiveStrength : 1.0f;
+    float strength = 1.0f;
+    if (es) {
+        strength = clampEmissiveStrength(emissiveStrength);
+        // Bitwise: a NaN input differs from its clamp (NaN != x), -0 / +0 do not count.
+        clamped |= !(strength == emissiveStrength) ? kClampedEmissiveStrength : 0u;
+    }
+    cb.extParams0[0] = strength;
     const bool hasIor = m.hasIor && rc.materialIor->getBool();
     cb.materialFlags2[0] = hasIor ? 1u : 0u;
-    cb.extParams0[1] = hasIor ? ior : 1.5f;
+    float iorUsed = 1.5f;
+    if (hasIor) {
+        iorUsed = clampIor(ior);
+        clamped |= !(iorUsed == ior) ? kClampedIor : 0u;
+    }
+    cb.extParams0[1] = iorUsed;
+    return clamped;
+}
+
+std::string materialClampWarning(int index, uint32_t clamped, float emissiveStrength, float ior) {
+    std::string s = std::format("material {}:", index);
+    if (clamped & kClampedEmissiveStrength) {
+        s += std::format(" KHR_materials_emissive_strength.emissiveStrength {} outside [0, {}] clamped to {};",
+                         emissiveStrength, kMaxEmissiveStrength, clampEmissiveStrength(emissiveStrength));
+    }
+    if (clamped & kClampedIor) {
+        s += std::format(" KHR_materials_ior.ior {} is neither 0 nor >= 1, clamped to {};", ior, clampIor(ior));
+    }
+    s.pop_back();
+    return s + " (warned once per material and property)";
 }
 
 void uvTransformRows(const asset::TextureTransform& t, float r0[4], float r1[4]) {
@@ -327,7 +386,9 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
         cb.materialFlags[0] = in.alphaMode == asset::AlphaMode::Mask ? 1u : in.alphaMode == asset::AlphaMode::Blend ? 2u : 0u;
         cb.materialFlags[1] = in.doubleSided ? 1u : 0u;
         cb.materialFlags[2] = in.normal.valid() ? 1u : 0u;
-        materialExtensionParams(in, in.emissiveStrength, in.hasIor ? in.ior : 1.5f, cb); // plan F6 Task 3
+        // Plan F6 Task 3. The loader range-checks the file's values (ior: exit 2; emissive strength: [0, inf)): only an
+        // emissive strength above kMaxEmissiveStrength clamps here; ModelRenderer warns (once per material).
+        (void)materialExtensionParams(in, in.emissiveStrength, in.hasIor ? in.ior : 1.5f, cb);
         identityUv(cb);
         out.alphaMode = in.alphaMode;
         out.doubleSided = in.doubleSided;

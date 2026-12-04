@@ -17,7 +17,9 @@ Layout:
                texture with a KHR_texture_transform), instancing5 (EXT_mesh_gpu_instancing, 5 instances: the
                r.Asset.MaxInstances cap test), pointer_uv_offset (Task 2), emissive_strength4 (Task 3: emissive strength
                4 on a black quad), clearcoat_two_samplers (Task 4: two clearcoat textures with different samplers), ior2 /
-               ior0 (Task 3 follow-up: KHR_materials_ior 2 and the special value 0 on a black quad).
+               ior0 (Task 3 follow-up: KHR_materials_ior 2 and the special value 0 on a black quad),
+               pointer_ior_invalid / pointer_emissive_strength_invalid (Task 3 review: animation pointers to an ior of
+               -1 / 0.5 and an emissive strength of -1 / 3e38, which the renderer clamps with a warning).
 
 Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
 one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
@@ -305,6 +307,29 @@ def fixtures() -> dict[str, bytes]:
         d.material["pbrMetallicRoughness"].update(baseColorFactor=[0.0, 0.0, 0.0, 1.0], metallicFactor=0.0,
                                                   roughnessFactor=0.2)
         files[name] = d.ext("KHR_materials_ior", {"ior": ior}).bytes()
+    # pointer_ior_invalid / pointer_emissive_strength_invalid (plan F6 Task 3 review, Review Focus 1): a grey dielectric
+    # quad (baseColorFactor 0.5, metallic 0, roughness 0.2) whose valid static value (ior 2 / emissiveStrength 4,
+    # emissiveFactor (0.2, 0.1, 0.05)) is animated through KHR_animation_pointer to values the loader refuses in the
+    # file: STEP keys at t = 0 and 1 (2 s timeline), ior -1 then 0.5 (neither 0 nor >= 1), emissiveStrength -1 then 3e38 (above the
+    # renderer's cap). The validator reports no error (it does not range-check animated values); the renderer clamps
+    # and warns once per material and property: the quad stays finite and non-black.
+    for name, ext, prop, static, keys in (
+            ("pointer_ior_invalid.gltf", "KHR_materials_ior", "ior", 2.0, (-1.0, 0.5)),
+            ("pointer_emissive_strength_invalid.gltf", "KHR_materials_emissive_strength", "emissiveStrength", 4.0,
+             (-1.0, 3e38))):
+        d = Doc()
+        d.material["pbrMetallicRoughness"].update(baseColorFactor=[0.5, 0.5, 0.5, 1.0], metallicFactor=0.0,
+                                                  roughnessFactor=0.2)
+        if prop == "emissiveStrength":
+            d.material["emissiveFactor"] = [0.2, 0.1, 0.05]
+        d.ext(ext, {prop: static})
+        # 2 s (keys at 0, 1, 2; the last repeats key 1): t = 1.25 does not wrap to key 0 (loop).
+        t_in = d.add(f32([0.0, 1.0, 2.0]), "SCALAR", 3, minmax=([0.0], [2.0]))
+        t_out = d.add(f32([keys[0], keys[1], keys[1]]), "SCALAR", 3)
+        d.doc["animations"] = [{"name": prop, "samplers": [{"input": t_in, "output": t_out, "interpolation": "STEP"}],
+                                "channels": [{"sampler": 0, "target": {"path": "pointer", "extensions": {
+                                    "KHR_animation_pointer": {"pointer": f"/materials/0/extensions/{ext}/{prop}"}}}}]}]
+        files[name] = d.use("KHR_animation_pointer").bytes()
     # clearcoat_two_samplers (plan F6 Task 4, Review Focus 4): clearcoatTexture through texture 0 (sampler 0, LINEAR
     # mipmapped) and clearcoatRoughnessTexture through texture 1 (the same image, sampler 1, NEAREST): one sampler per
     # extension, so the roughness texture uses clearcoatTexture's sampler, with the warning.

@@ -37,7 +37,13 @@ struct AssetUsage { // from asset::ModelData, computed once per asset
     // (KHR_texture_transform, KHR_materials_*, KHR_node_visibility), in first-use order.
     std::vector<std::string> pointerKinds;
     std::vector<std::string> pointerOffExtensions;
+    // Plan F6 Task 4 review: one entry per material a primitive can draw (its material or a KHR_materials_variants
+    // mapping), in material order: its kExt* bits with every switch on (GpuModel.h materialExtBits(m,
+    // MaterialSettings{})), | kUsageUnlit for KHR_materials_unlit. The group drop fits each material's key as the
+    // draws do (Passes.cpp: materialKeyBits + fitMaterialBindings per draw), never the union of the asset's extensions.
+    std::vector<uint32_t> materialExtensions;
 };
+inline constexpr uint32_t kUsageUnlit = 1u << 31; // AssetUsage::materialExtensions: KHR_materials_unlit
 AssetUsage assetUsage(const asset::ModelData& model);
 
 struct ResolveInput {

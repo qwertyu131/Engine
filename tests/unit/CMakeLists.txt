@@ -403,7 +403,8 @@ if(TARGET shaders)
     # process: cvars at Console). ctest unit.renderer.scene_ext.<backend> (vulkan, d3d11).
     add_executable(renderer_scene_ext_tests renderer/test_scene_extensions.cpp renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
-    target_link_libraries(renderer_scene_ext_tests PRIVATE engine::facade nlohmann_json::nlohmann_json doctest::doctest)
+    target_link_libraries(renderer_scene_ext_tests PRIVATE engine::facade engine::renderer
+        nlohmann_json::nlohmann_json doctest::doctest) # engine::renderer: core/Log.h (the clamp warnings, F6 Task 3)
     target_compile_definitions(renderer_scene_ext_tests PRIVATE
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
         ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"

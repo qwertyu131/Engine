@@ -1,6 +1,7 @@
 // Capability table (plan F5 Task 3): the executable form of the spec 6.2 table (one row per kRows entry, its id first on
 // the line). See Capabilities.h for the evaluation order.
 #include "Capabilities.h"
+#include "GpuModel.h"
 
 #include "Lights.h"
 #include "Permutation.h"
@@ -221,36 +222,34 @@ const MaterialExtRow* materialExtRow(std::string_view id) {
     return nullptr;
 }
 
-// The group-drop text of `group` for an asset (the binding budget, Permutation.h fitMaterialBindings): the asset's
-// enabled LAYER / TRANS extensions taken as one key (the worst case of its materials). Empty: the group fits.
+// The group-drop text of `group` for an asset (the binding budget, Permutation.h fitMaterialBindings). Plan F6 Task 4
+// review: each drawn material's key (AssetUsage::materialExtensions, the r.Material.* / r.Transmission.Enable switches
+// applied by materialKeyBits) is fitted as the draws fit it (Passes.cpp), so the row says FALLBACK exactly when some
+// draw's key drops the group; the text gives the largest such key's sampler count. Empty: every draw keeps the group.
 std::string groupDrop(Group group, const ResolveInput& in) {
     if (!in.usage || group == Group::None) {
         return {};
     }
     const MaterialSettings s = materialSettings();
-    const auto used = [&](std::string_view e, bool on) {
-        return on && std::find(in.usage->extensionsUsed.begin(), in.usage->extensionsUsed.end(), e) !=
-                         in.usage->extensionsUsed.end();
-    };
-    MaterialKeyBits want;
-    want.layer = used("KHR_materials_clearcoat", s.clearcoat) || used("KHR_materials_sheen", s.sheen) ||
-                 used("KHR_materials_specular", s.specular) || used("KHR_materials_iridescence", s.iridescence) ||
-                 used("KHR_materials_anisotropy", s.anisotropy) ||
-                 used("KHR_materials_retroreflection", s.retroreflection);
-    want.transmission = used("KHR_materials_transmission", s.transmission) || used("KHR_materials_volume", s.volume) ||
-                        used("KHR_materials_dispersion", s.dispersion) ||
-                        used("KHR_materials_diffuse_transmission", s.diffuseTransmission);
-    const MaterialKeyBits kept = fitMaterialBindings(want, in.caps, nullptr);
     const uint32_t limit = in.caps.maxBindingsPerStage.sampler;
-    if (group == Group::Layer && want.layer && !kept.layer) {
-        return std::format("base PBR: LAYER group dropped ({} samplers > {})", pbrSamplerBudget(want), limit);
+    uint32_t worst = 0; // the sampler count of the largest key that drops `group` (0: none)
+    for (const uint32_t bits : in.usage->materialExtensions) {
+        const MaterialKeyBits want = materialKeyBits(bits & ~kUsageUnlit, (bits & kUsageUnlit) != 0, s);
+        const MaterialKeyBits kept = fitMaterialBindings(want, in.caps, nullptr);
+        if (group == Group::Layer && want.layer && !kept.layer) {
+            worst = std::max(worst, pbrSamplerBudget(want));
+        }
+        if (group == Group::Trans && want.transmission && !kept.transmission) {
+            MaterialKeyBits alone;
+            alone.transmission = true; // LAYER went first
+            worst = std::max(worst, pbrSamplerBudget(alone));
+        }
     }
-    if (group == Group::Trans && want.transmission && !kept.transmission) {
-        MaterialKeyBits alone;
-        alone.transmission = true; // LAYER went first
-        return std::format("base PBR: TRANS group dropped ({} samplers > {})", pbrSamplerBudget(alone), limit);
+    if (worst == 0) {
+        return {};
     }
-    return {};
+    return std::format("base PBR: {} group dropped ({} samplers > {})", group == Group::Layer ? "LAYER" : "TRANS",
+                       worst, limit);
 }
 // clang-format on
 

@@ -17,6 +17,7 @@
 //   renderer_capability_tests [doctest options]      (ctest unit.renderer.capabilities)
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "renderer/Capabilities.h"
+#include "renderer/GpuModel.h"
 #include "renderer/Permutation.h"
 #include "renderer/RenderSettings.h"
 #include "settings/Scalability.h"
@@ -28,6 +29,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -450,16 +452,21 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
     // samplers (13), TRANS 2 material + 1 transmission target (11), both 16.
     eng::rhi::DeviceCaps twelve = caps().t1;
     twelve.maxBindingsPerStage.sampler = 12;
+    // Each drawn material's extension set (AssetUsage::materialExtensions) is fitted as the draws fit it.
+    using enum eng::renderer::ExtBit;
     AssetUsage cc;
     cc.extensionsUsed = {"KHR_materials_clearcoat"};
+    cc.materialExtensions = {kExtClearcoat};
     expectRow(resolve(twelve, &cc), "12 samplers", "KHR_materials_clearcoat", FeatureState::Fallback,
               "base PBR: LAYER group dropped (13 samplers > 12)");
     AssetUsage tr;
     tr.extensionsUsed = {"KHR_materials_transmission"};
+    tr.materialExtensions = {kExtTransmission};
     expectRow(resolve(twelve, &tr), "12 samplers", "KHR_materials_transmission", FeatureState::Off,
               "renders from F6, Task 7"); // 11 <= 12: the group fits
     AssetUsage both;
     both.extensionsUsed = {"KHR_materials_sheen", "KHR_materials_volume"};
+    both.materialExtensions = {kExtSheen | kExtVolume}; // one material with both groups
     {
         // LAYER1_TRANS1 = 16 > 12: LAYER is dropped first (TRANS alone fits).
         const std::vector<FeatureStatus> rows = resolve(twelve, &both);
@@ -475,6 +482,27 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
                   "base PBR: LAYER group dropped (16 samplers > 10)");
         expectRow(rows, "10 samplers", "KHR_materials_volume", FeatureState::Fallback,
                   "base PBR: TRANS group dropped (11 samplers > 10)");
+    }
+    // Plan F6 Task 4 review: LAYER and TRANS on two different materials. Each draw's key fits 13..15 samplers (LAYER1
+    // 13, TRANS1 11), so no row drops a group; the same extensions on one material (LAYER1_TRANS1 16) drop LAYER.
+    AssetUsage split = both;
+    split.materialExtensions = {kExtSheen, kExtVolume};
+    for (const uint32_t limit : {13u, 15u}) {
+        CAPTURE(limit);
+        eng::rhi::DeviceCaps c = caps().t1;
+        c.maxBindingsPerStage.sampler = limit;
+        const std::vector<FeatureStatus> two = resolve(c, &split);
+        expectRow(two, "two materials", "KHR_materials_sheen", FeatureState::Off, "renders from F6, Task 5");
+        expectRow(two, "two materials", "KHR_materials_volume", FeatureState::Off, "renders from F6, Task 7");
+        expectRow(resolve(c, &both), "one material", "KHR_materials_sheen", FeatureState::Fallback,
+                  std::format("base PBR: LAYER group dropped (16 samplers > {})", limit));
+        // A material the cvars make unlit binds no lit group; r.Material.Sheen = 0 removes the LAYER bit of the key.
+        AssetUsage unlit = both;
+        unlit.materialExtensions = {kExtSheen | kExtVolume | eng::renderer::kUsageUnlit};
+        expectRow(resolve(c, &unlit), "unlit", "KHR_materials_sheen", FeatureState::Off, "renders from F6, Task 5");
+        CVarScope sc;
+        sc.set("r.Material.Sheen", "0");
+        expectRow(resolve(c, &both), "sheen off", "KHR_materials_volume", FeatureState::Off, "renders from F6, Task 7");
     }
     // The shared rule (Passes.cpp keys use it too).
     using eng::renderer::MaterialKeyBits;

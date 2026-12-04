@@ -385,7 +385,20 @@ MaterialCB ModelRenderer::materialData(int i) const {
         uvTransformRows(f.uv[s], cb.uvTransform[2 * s], cb.uvTransform[2 * s + 1]);
     }
     // Plan F6 Task 3: emissive strength and ior from the pose (animatable), with the r.Material.* cvars.
-    materialExtensionParams(model_.materials[static_cast<size_t>(i)], f.emissiveStrength, f.ior, cb);
+    // Plan F6 Task 3 review (Review Focus 1): a posed ior / strength outside the loader's range is clamped there; one
+    // warning per material and property.
+    const uint32_t clamped =
+        materialExtensionParams(model_.materials[static_cast<size_t>(i)], f.emissiveStrength, f.ior, cb);
+    if (clamped != 0) {
+        if (extClampWarned_.size() < model_.materials.size()) {
+            extClampWarned_.resize(model_.materials.size(), 0u);
+        }
+        uint32_t& warned = extClampWarned_[static_cast<size_t>(i)];
+        if ((clamped & ~warned) != 0) {
+            ENG_LOG_WARN("glTF passes: {}", materialClampWarning(i, clamped & ~warned, f.emissiveStrength, f.ior));
+            warned |= clamped;
+        }
+    }
     return cb;
 }
 
@@ -472,6 +485,13 @@ Result<void> ModelRenderer::makeDrawResources() {
             case Kind::MaterialIor: materialAnimated[i] = 1; break;
             default: break;
             }
+        }
+    }
+    // Plan F6 Task 3 review: a static emissive strength above kMaxEmissiveStrength is clamped at upload (GpuModel); this
+    // pass warns for it, as for the animated values materialData() checks per frame.
+    for (size_t i = 0; i < materialAnimated.size(); ++i) {
+        if (!materialAnimated[i]) {
+            (void)materialData(static_cast<int>(i));
         }
     }
     for (size_t i = 0; i < materialAnimated.size(); ++i) {

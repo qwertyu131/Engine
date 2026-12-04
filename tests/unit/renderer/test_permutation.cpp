@@ -18,6 +18,7 @@
 //                 byte-equal to the render from a pack-less copy of the loose library (Vulkan and D3D11).
 // Its own process: it sets cvars at Console in the process-wide registry and restores their defaults.
 #define DOCTEST_CONFIG_IMPLEMENT
+#include "renderer/GpuModel.h"
 #include "renderer/Permutation.h"
 #include "rhi/ShaderLibrary.h"
 #include "rhi/ShaderPack.h"
@@ -28,9 +29,11 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <set>
 #include <string>
 #include <vector>
@@ -403,6 +406,33 @@ TEST_CASE("plan F6 Task 4: LAYER1 / TRANS1 keys render as the base key (stub bod
             REQUIRE(r->finish().has_value());
             CHECK(r->validationErrorCount() == 0);
         }
+    }
+}
+
+TEST_CASE("plan F6 Task 3 review (Review Focus 1): posed ior / emissive strength clamp to the loader's range") {
+    const float inf = std::numeric_limits<float>::infinity(), nan = std::numeric_limits<float>::quiet_NaN();
+    // ior: exactly 0 or >= 1 (the loader rule); other finite values 1, NaN / inf the default 1.5.
+    CHECK(eng::renderer::clampIor(0.0f) == 0.0f);
+    CHECK(eng::renderer::clampIor(1.0f) == 1.0f);
+    CHECK(eng::renderer::clampIor(2.5f) == 2.5f);
+    CHECK(eng::renderer::clampIor(-1.0f) == 1.0f);
+    CHECK(eng::renderer::clampIor(0.5f) == 1.0f);
+    CHECK(eng::renderer::clampIor(-0.0f) == 0.0f);
+    CHECK(eng::renderer::clampIor(nan) == 1.5f);
+    CHECK(eng::renderer::clampIor(inf) == 1.5f);
+    CHECK(eng::renderer::clampIor(-inf) == 1.5f);
+    // emissive strength: [0, 65504]; NaN the default 1.
+    CHECK(eng::renderer::clampEmissiveStrength(4.0f) == 4.0f);
+    CHECK(eng::renderer::clampEmissiveStrength(-1.0f) == 0.0f);
+    CHECK(eng::renderer::clampEmissiveStrength(3e38f) == eng::renderer::kMaxEmissiveStrength);
+    CHECK(eng::renderer::clampEmissiveStrength(inf) == eng::renderer::kMaxEmissiveStrength);
+    CHECK(eng::renderer::clampEmissiveStrength(-inf) == 0.0f);
+    CHECK(eng::renderer::clampEmissiveStrength(nan) == 1.0f);
+    // f0 of every clamped ior is finite: pow((ior - 1) / (ior + 1), 2) never divides by 0.
+    for (const float ior : {-1.0f, 0.5f, -inf, inf, nan, 0.0f}) {
+        const float c = eng::renderer::clampIor(ior);
+        const float f0 = std::pow((c - 1.0f) / (c + 1.0f), 2.0f);
+        CHECK(std::isfinite(f0));
     }
 }
 

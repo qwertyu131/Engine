@@ -1,6 +1,6 @@
 // builtin:pbr-spheres (plan F2 Task 5): the F1 glTF PBR shader (pbr.hlsl) on every backend configuration,
-// Vulkan with spirv T2_SKIN0_MORPH0_UNLIT0, D3D11 with dxbc T1_SKIN0_MORPH0_UNLIT0 (+ the UNLIT1 row), IBL
-// generated on the CPU (engine/renderer/builtin/Ibl.h), environment background (shaders/test/skybox.hlsl).
+// Vulkan with spirv T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0, D3D11 with dxbc T1_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0
+// (+ UNLIT1), IBL generated on the CPU (engine/renderer/builtin/Ibl.h), environment background (shaders/test/skybox.hlsl).
 //
 // Probe pixels and colours are NOT taken from a render. They come from scripts/f02_pbr_model.py --probes
 // 256 256, an independent Python model of the scene (camera, sphere grid, analytic environment, Khronos

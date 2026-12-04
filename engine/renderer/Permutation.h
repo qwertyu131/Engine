@@ -64,7 +64,8 @@ uint32_t pbrSamplerBudget(const MaterialKeyBits& material);
 // samplers > <limit>)", empty when nothing is dropped.
 MaterialKeyBits fitMaterialBindings(MaterialKeyBits material, const rhi::DeviceCaps& caps, std::string* why);
 
-// The inverse of name() for `axes` ("T2_SKIN1_MORPH0_UNLIT0"); nullopt when the text is not exactly such a key.
+// The inverse of name() for `axes` (pbr "T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0", shadow "T2_SKIN1_MORPH0"); nullopt when
+// the text is not exactly such a key.
 std::optional<PermutationKey> parsePermutationKey(std::string_view key, std::span<const std::string_view> axes);
 
 } // namespace eng::renderer

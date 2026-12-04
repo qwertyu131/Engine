@@ -269,6 +269,8 @@ private:
     std::map<int, uint64_t> materialVersions_;  // material index -> poseVersion_ of its last animated rewrite
     Pipeline tileClear_;                        // created on the first partial shadow pass
     bool pointBudgetLogged_ = false;            // the r.Shadow.MaxPointLights line, once per renderer
+    // Plan F6 Task 3 review: per material, the kClamped* bits already warned (materialData(), once per property).
+    mutable std::vector<uint32_t> extClampWarned_;
     uint32_t lastShadowTiles_ = 0;
     uint32_t lastShadowTilesDrawn_ = 0;
     uint32_t lastShadowDraws_ = 0;
