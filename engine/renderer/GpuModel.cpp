@@ -118,6 +118,7 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
     // Samplers: one per glTF sampler, + the default (repeat, linear, mipmapped: LINEAR / LINEAR_MIPMAP_LINEAR, so it
     // gets the anisotropy too, as Sample-Viewer's default gltfSampler).
     const uint32_t anisotropy = effectiveMaxAnisotropy(caps);
+    samplerAnisotropy_ = anisotropy;
     std::vector<SamplerHandle> samplers;
     std::vector<bool> samplerMips;
     for (const asset::Sampler& s : model.samplers) {

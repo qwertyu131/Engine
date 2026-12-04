@@ -295,8 +295,9 @@ struct Renderer::Impl {
             return renderer::resolveCapabilities(renderer::ResolveInput{dev->caps()});
         }
         const std::vector<renderer::DeformPlan> plans = it->second.model->deformPlans();
-        return renderer::resolveCapabilities(
-            renderer::ResolveInput{dev->caps(), &assets.at(it->second.asset).usage, plans});
+        renderer::ResolveInput in{dev->caps(), &assets.at(it->second.asset).usage, plans};
+        in.sceneAnisotropy = it->second.model->samplerAnisotropy();
+        return renderer::resolveCapabilities(in);
     }
 
     // "feature <id>: <STATE> (<detail>)" for the rows the scene uses (plan F4 Task 4 log lines).

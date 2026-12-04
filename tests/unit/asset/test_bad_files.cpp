@@ -297,6 +297,7 @@ TEST_CASE("every f06 bad/ fixture: exit 2 with its message (a validator error) o
             }
             for (const Node& n : r->nodes) {
                 CHECK(n.instances.size() <= 2); // instancing_count_mismatch: min(3, 2)
+                CHECK(n.visible);               // visible_not_bool: the schema default true
             }
         }
     }
@@ -367,6 +368,40 @@ std::string generatedStem(const char* name) {
 #endif
     return std::string(name) + "_" + std::to_string(pid);
 }
+
+} // namespace
+
+// Plan F6 Task 2 review (Review Focus 1, F3 parity rule): the pinned validator reports no error for a non-boolean
+// KHR_node_visibility `visible`, so the file loads with a warning and the schema default true for that node; a valid
+// boolean on another node of the same file is kept.
+TEST_CASE("KHR_node_visibility: a non-boolean visible warns and stays visible; a boolean on another node is kept") {
+    const nlohmann::json doc = {
+        {"asset", {{"version", "2.0"}}},
+        {"extensionsUsed", {"KHR_node_visibility"}},
+        {"nodes", nlohmann::json::array({{{"extensions", {{"KHR_node_visibility", {{"visible", "no"}}}}}},
+                                         {{"extensions", {{"KHR_node_visibility", {{"visible", false}}}}}},
+                                         {{"extensions", {{"KHR_node_visibility", {{"visible", nullptr}}}}}},
+                                         nlohmann::json::object()})},
+        {"scenes", {{{"nodes", {0, 1, 2, 3}}}}},
+        {"scene", 0}};
+    const GeneratedFile file(writeGenerated(generatedStem("f06_visible_mixed"), doc, std::string(4, '\0')));
+    std::vector<Diagnostic> diags;
+    const Result<ModelData> r = loadGltf(file.gltf, LoadOptions{}, &diags);
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    REQUIRE(r->nodes.size() == 4);
+    CHECK(r->nodes[0].visible);
+    CHECK_FALSE(r->nodes[1].visible);
+    CHECK(r->nodes[2].visible);
+    CHECK(r->nodes[3].visible);
+    int warnings = 0;
+    for (const Diagnostic& d : diags) {
+        warnings += d.level == Diagnostic::Warning && d.message.find("KHR_node_visibility visible is not a boolean") !=
+                                                          std::string::npos;
+    }
+    CHECK(warnings == 2); // nodes 0 and 2
+}
+
+namespace {
 
 double bestCpuLoad(const std::filesystem::path& file, const std::function<void(const ModelData&)>& check) {
     double best = 0.0;

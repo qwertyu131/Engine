@@ -237,10 +237,11 @@ def fixtures() -> dict[str, bytes]:
     # --- KHR_node_visibility ---------------------------------------------------------------------------------------
     d = Doc().use("KHR_node_visibility")
     d.doc["nodes"][0]["extensions"] = {"KHR_node_visibility": {"visible": 1}}
-    # The pinned validator does not check KHR_node_visibility (UNSUPPORTED_EXTENSION, info); the extension schema
-    # requires a boolean and fastgltf refuses the file (InvalidGltf), so the loader gives exit 2.
+    # The pinned validator does not check KHR_node_visibility (UNSUPPORTED_EXTENSION, info; no error), so by the F3
+    # parity rule the loader warns and uses a safe value: the schema default true. The loader checks the raw JSON
+    # first, because fastgltf refuses a non-boolean `visible` (InvalidGltf).
     bad("visible_not_bool.gltf", d, "visible not a bool", "UNSUPPORTED_EXTENSION (info; schema: boolean)",
-        message="glTF parse error")
+        warning="node 0: KHR_node_visibility visible is not a boolean: the node stays visible (default true)")
     # --- EXT_mesh_gpu_instancing -----------------------------------------------------------------------------------
     bad("instancing_count_mismatch.gltf", instanced(Doc(), [(0, 0, 0), (2, 0, 0), (4, 0, 0)], [(1, 1, 1)] * 2),
         "instancing accessors with mismatched counts", "UNSUPPORTED_EXTENSION (info)",

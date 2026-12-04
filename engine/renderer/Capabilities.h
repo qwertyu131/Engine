@@ -44,6 +44,9 @@ struct ResolveInput {
     const rhi::DeviceCaps& caps;
     const AssetUsage* usage = nullptr;            // null: device table (used = false on every row)
     std::span<const DeformPlan> deformPlans = {}; // per skinned / morphed primitive (ModelRenderer::deformPlans)
+    // Plan F6 Task 2 review: the anisotropy the scene's samplers were built with (ModelRenderer::samplerAnisotropy;
+    // r.Texture.MaxAnisotropy is read when the GPU model is built). 0 = no scene (device table): the cvar value.
+    uint32_t sceneAnisotropy = 0;
 };
 
 // Rows in CapabilityTable.cpp order, then the dynamic Off rows. Never an empty detail for Fallback / Off; ids unique.

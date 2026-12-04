@@ -223,11 +223,14 @@ TEST_CASE("reference mode forces r.Texture.MaxAnisotropy to tests/golden/ref/sam
     CHECK(aniso->getInt() == recorded);
     CHECK(aniso->source() == eng::CVarSource::Code);
     // Restore (process-wide registry): reference mode off at the source that set it; the anisotropy back to its
-    // default value at Code (the source applyReferenceMode left; lower sources cannot change it).
+    // value and source before the test (applyReferenceMode left it at Code, which lower sources cannot change).
     REQUIRE(r.set("r.ReferenceMode", "0", eng::CVarSource::CommandLine));
-    REQUIRE(r.set("r.Texture.MaxAnisotropy", "8", eng::CVarSource::Code));
-    CHECK(anisoBefore == eng::CVarValue{int32_t{8}});
-    (void)anisoSource;
+    REQUIRE(r.reset("r.Texture.MaxAnisotropy"));
+    if (anisoSource != eng::CVarSource::Default) {
+        REQUIRE(r.set("r.Texture.MaxAnisotropy", std::to_string(std::get<int32_t>(anisoBefore)), anisoSource));
+    }
+    CHECK(aniso->value() == anisoBefore);
+    CHECK(aniso->source() == anisoSource);
 }
 
 // Plan F5 Task 2: the table moved to engine/settings (eng::settings::Scalability); the seven-group checks are

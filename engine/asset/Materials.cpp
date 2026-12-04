@@ -402,8 +402,31 @@ Result<void> convertPrimitiveVariants(const Context& c, size_t mesh, size_t prim
     return {};
 }
 
+const nlohmann::json* nodeVisibilityValue(const nlohmann::json& node) {
+    if (!node.is_object()) {
+        return nullptr;
+    }
+    const auto ext = node.find("extensions");
+    if (ext == node.end() || !ext->is_object()) {
+        return nullptr;
+    }
+    const auto vis = ext->find("KHR_node_visibility");
+    if (vis == ext->end() || !vis->is_object()) {
+        return nullptr;
+    }
+    const auto v = vis->find("visible");
+    return v == vis->end() ? nullptr : &*v;
+}
+
 Result<void> convertNodeExtensions(const Context& c, size_t index, const fastgltf::Node& s, Node& o) {
+    // KHR_node_visibility: fastgltf's value; from the raw JSON instead when a node of the file has a non-boolean
+    // `visible` (the loader warned and parsed without the extension): a boolean is used, anything else is true.
     o.visible = s.visible;
+    if (const auto jn = c.json.find("nodes"); jn != c.json.end() && jn->is_array() && index < jn->size()) {
+        if (const nlohmann::json* v = nodeVisibilityValue((*jn)[index])) {
+            o.visible = v->is_boolean() ? v->get<bool>() : true;
+        }
+    }
     if (s.instancingAttributes.empty()) {
         return {};
     }

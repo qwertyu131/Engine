@@ -129,6 +129,8 @@ public:
 
     const std::vector<std::vector<GpuPrimitive>>& meshes() const { return meshes_; } // [mesh][primitive]
     const GpuMaterial& material(int index) const;                                    // -1 = default material
+    // Plan F6 Task 2 review: the anisotropy the samplers were built with (effectiveMaxAnisotropy at init).
+    uint32_t samplerAnisotropy() const { return samplerAnisotropy_; }
 
 private:
     explicit GpuModel(rhi::IDevice& d) : dev_(d) {}
@@ -145,6 +147,7 @@ private:
     std::vector<std::vector<GpuPrimitive>> meshes_;
     std::vector<GpuMaterial> materials_;
     GpuMaterial defaultMaterial_;
+    uint32_t samplerAnisotropy_ = 1;
 };
 
 } // namespace eng::renderer

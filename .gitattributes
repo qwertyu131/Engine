@@ -8,3 +8,6 @@ tests/assets/f04/** -text
 
 # F5 settings fixtures (scripts/make_f05_assets.py --check compares bytes: BOM, CRLF, NUL, invalid UTF-8).
 tests/assets/f05/** -text
+
+# F6 material fixtures (scripts/make_f06_assets.py --check compares bytes).
+tests/assets/f06/** -text

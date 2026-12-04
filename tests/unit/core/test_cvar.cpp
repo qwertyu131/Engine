@@ -406,6 +406,33 @@ TEST_SUITE("cvar") {
         CHECK(b->pendingValue().has_value());
     }
 
+    TEST_CASE("reset restores the default value and the Default source (a lower source can set it again)") {
+        CVarRegistry reg;
+        CVar* c = reg.registerInt("r.Test.Reset", 8, "", CVarFlags::None, 1, 16);
+        int events = 0;
+        reg.onChanged([&](const CVar&) { ++events; });
+        CHECK(reg.set("r.Test.Reset", "16", CVarSource::Code));
+        CHECK(events == 1);
+        CHECK_FALSE(reg.set("r.Test.Reset", "2", CVarSource::CommandLine)); // Code outranks CommandLine
+        CHECK(reg.reset("R.TEST.RESET"));
+        CHECK(c->getInt() == 8);
+        CHECK(c->source() == CVarSource::Default);
+        CHECK(events == 2);
+        CHECK(reg.reset("r.Test.Reset")); // already at the default: no listener call
+        CHECK(events == 2);
+        CHECK(reg.set("r.Test.Reset", "2", CVarSource::CommandLine));
+        CHECK(c->getInt() == 2);
+        CHECK_FALSE(reg.reset("r.Test.NotRegistered"));
+        // A RequiresRestart cvar: the pending value and its source floor are cleared too.
+        CVar* b = reg.registerString("r.Test.ResetRestart", "a", "", CVarFlags::RequiresRestart);
+        reg.markStarted();
+        CHECK(reg.set("r.Test.ResetRestart", "b", CVarSource::Console));
+        REQUIRE(b->pendingValue().has_value());
+        CHECK(reg.reset("r.Test.ResetRestart"));
+        CHECK_FALSE(b->pendingValue().has_value());
+        CHECK(reg.set("r.Test.ResetRestart", "a", CVarSource::UserIni));
+    }
+
     TEST_CASE("global registry is a singleton") {
         CHECK(&CVarRegistry::get() == &CVarRegistry::get());
         CVar* g = CVarRegistry::get().registerInt("test.Global.Singleton", 7, "");

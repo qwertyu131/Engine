@@ -117,6 +117,8 @@ public:
     // rebuilds the ModelRenderer, Renderer.cpp). The capability resolver (Capabilities.h) turns them into the
     // "skinning" / "morph targets" rows.
     std::vector<DeformPlan> deformPlans() const;
+    // Plan F6 Task 2 review: the anisotropy the scene's samplers were built with (the "texture anisotropy" row).
+    uint32_t samplerAnisotropy() const;
     // Plan F5 Task 3: the pipeline rebuild keeps the scene's state: the active set, the layers and the lights (asset
     // and added, with their enabled flags) of `old`; the next update() re-poses.
     void adoptState(const ModelRenderer& old);

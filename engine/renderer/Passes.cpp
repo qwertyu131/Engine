@@ -632,6 +632,8 @@ PermutationKey ModelRenderer::keyOf(const DrawItem& item) const {
     return k;
 }
 
+uint32_t ModelRenderer::samplerAnisotropy() const { return gpu_->samplerAnisotropy(); }
+
 std::vector<DeformPlan> ModelRenderer::deformPlans() const {
     std::vector<DeformPlan> out;
     for (const auto& [key, res] : drawRes_) { // (draw, primitive) order, as F4's feature report

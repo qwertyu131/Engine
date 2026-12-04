@@ -305,6 +305,25 @@ TEST_CASE("plan F6 Task 2: texture anisotropy row: <n>x, r.Texture.MaxAnisotropy
             s.set("r.Texture.MaxAnisotropy", "16");
             expectRow(resolveFull(*c), "any", "texture anisotropy", FeatureState::On, "16x, LINEAR mag + MIPMAP_LINEAR min");
         }
+        {
+            // Plan F6 Task 2 review: a scene's row reports the anisotropy its samplers were built with
+            // (ResolveInput::sceneAnisotropy), plus the cvar value a new instance would use when they differ.
+            CVarScope s;
+            s.set("r.Texture.MaxAnisotropy", "4");
+            const AssetUsage u = fullUsage();
+            ResolveInput in{*c, &u};
+            in.sceneAnisotropy = 16;
+            expectRow(resolveCapabilities(in), "any", "texture anisotropy", FeatureState::On,
+                      "16x, LINEAR mag + MIPMAP_LINEAR min (r.Texture.MaxAnisotropy = 4 applies when the scene is "
+                      "instantiated again)");
+            in.sceneAnisotropy = 1;
+            expectRow(resolveCapabilities(in), "any", "texture anisotropy", FeatureState::Off,
+                      "r.Texture.MaxAnisotropy = 1 (r.Texture.MaxAnisotropy = 4 applies when the scene is instantiated "
+                      "again)");
+            in.sceneAnisotropy = 4;
+            expectRow(resolveCapabilities(in), "any", "texture anisotropy", FeatureState::On,
+                      "4x, LINEAR mag + MIPMAP_LINEAR min");
+        }
         eng::rhi::DeviceCaps none = *c;
         none.maxSamplerAnisotropy = 1;
         expectRow(resolveFull(none), "any", "texture anisotropy", FeatureState::Off, "device has no anisotropic filtering");

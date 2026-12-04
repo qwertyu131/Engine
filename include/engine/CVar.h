@@ -148,6 +148,11 @@ public:
     //   string: taken verbatim (no trimming)
     // Returns false if the cvar does not exist or the value is rejected.
     bool set(std::string_view name, std::string_view value, CVarSource source);
+    // Plan F6 Task 2 review: puts a registered cvar back to its default value at CVarSource::Default and clears a
+    // pending RequiresRestart value with its source floor, so every source can set it again (e.g. a test that forced a
+    // value at Code restores the process-wide registry). Listeners fire only on an actual value change. False if the
+    // cvar does not exist.
+    bool reset(std::string_view name);
 
     // Plan F5 Task 2 (ini layers): like set(), but an unregistered name is kept (the highest source wins, then the last
     // one) and applied when it registers; a value it then rejects is a warning and the default stays. `origin` (e.g.

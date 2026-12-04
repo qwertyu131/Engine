@@ -141,8 +141,7 @@
    "file": "visible_not_bool.gltf",
    "reviewFocus": "visible not a bool",
    "validator": "UNSUPPORTED_EXTENSION (info; schema: boolean)",
-   "exit": 2,
-   "message": "glTF parse error"
+   "warning": "node 0: KHR_node_visibility visible is not a boolean: the node stays visible (default true)"
   },
   {
    "file": "instancing_count_mismatch.gltf",

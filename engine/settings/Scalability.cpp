@@ -201,6 +201,8 @@ void registerSettingsCVars(CVarRegistry& r) {
             25, 200);
     // Plan F6 Task 2: implemented. Read when a scene's GPU model is built (instantiate, or a rebuild for another reason):
     // not RequiresPipelineRebuild, so no scalability row triggers a rebuild (the F5 invariant of test_settings_churn).
+    // A scene's "texture anisotropy" row reports the value its samplers were built with and names a different cvar
+    // value as pending until the scene is instantiated again (CapabilityTable.cpp, ResolveInput::sceneAnisotropy).
     integer(r, "r.Texture.MaxAnisotropy", 8,
             "Maximum sampler anisotropy 1..16 of glTF samplers with LINEAR mag and *_MIPMAP_LINEAR min (Sample-Viewer "
             "rule; implemented in F6 Task 2, applied when a scene is instantiated; reference mode forces the "

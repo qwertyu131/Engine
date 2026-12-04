@@ -352,6 +352,51 @@ TEST_CASE("capabilityTable: a glTF scene's rows, a built-in scene's device table
     done(f);
 }
 
+// Plan F6 Task 2 review: r.Texture.MaxAnisotropy is read when a scene's GPU model is built, so a scene's "texture
+// anisotropy" row reports the anisotropy its samplers were built with, plus the new cvar value until a new instance (or
+// a rebuild for another reason) applies it; the device table (built-in scene) shows the cvar at once.
+TEST_CASE("texture anisotropy row: the value the scene's samplers were built with; a new instance applies the cvar") {
+    Fixture f = open(sample("CesiumMan"));
+    Restore restore{*f.r};
+    (void)render(f);
+    const auto aniso = [&](eng::SceneHandle s) {
+        const std::vector<eng::FeatureStatus> rows = f.r->capabilityTable(s);
+        const eng::FeatureStatus* a = feature(rows, "texture anisotropy");
+        REQUIRE(a != nullptr);
+        return *a;
+    };
+    CHECK(aniso(f.scene).state == eng::FeatureState::On);
+    CHECK(aniso(f.scene).detail == "8x, LINEAR mag + MIPMAP_LINEAR min");
+    restore.set("r.Texture.MaxAnisotropy", "2");
+    (void)render(f);
+    CHECK(aniso(f.scene).state == eng::FeatureState::On);
+    CHECK(aniso(f.scene).detail ==
+          "8x, LINEAR mag + MIPMAP_LINEAR min (r.Texture.MaxAnisotropy = 2 applies when the scene is instantiated again)");
+    restore.set("r.Texture.MaxAnisotropy", "1");
+    CHECK(aniso(f.scene).state == eng::FeatureState::On);
+    CHECK(aniso(f.scene).detail ==
+          "8x, LINEAR mag + MIPMAP_LINEAR min (r.Texture.MaxAnisotropy = 1 applies when the scene is instantiated again)");
+    // A new instance of the same asset is built with the cvar value.
+    auto fresh = f.r->instantiate(f.asset);
+    REQUIRE(fresh.has_value());
+    CHECK(aniso(*fresh).state == eng::FeatureState::Off);
+    CHECK(aniso(*fresh).detail == "r.Texture.MaxAnisotropy = 1");
+    restore.set("r.Texture.MaxAnisotropy", "2");
+    auto fresh2 = f.r->instantiate(f.asset);
+    REQUIRE(fresh2.has_value());
+    CHECK(aniso(*fresh2).detail == "2x, LINEAR mag + MIPMAP_LINEAR min");
+    CHECK(aniso(*fresh).state == eng::FeatureState::Off);
+    CHECK(aniso(*fresh).detail ==
+          "r.Texture.MaxAnisotropy = 1 (r.Texture.MaxAnisotropy = 2 applies when the scene is instantiated again)");
+    // The device table (a built-in scene has no glTF samplers) follows the cvar at once.
+    auto b = f.r->loadAsset("builtin:pbr-spheres");
+    REQUIRE(b.has_value());
+    auto bs = f.r->instantiate(*b);
+    REQUIRE(bs.has_value());
+    CHECK(aniso(*bs).detail == "2x, LINEAR mag + MIPMAP_LINEAR min");
+    done(f);
+}
+
 TEST_CASE("autodetect: autoDetectScalability gives a finite timing and leaves the next frame unchanged") {
     // Plan F5 Task 6 GPU smoke test: the benchmark (builtin:pbr-spheres, 1920 x 1080, 10 + 30 frames, its own target)
     // does not apply the level, and the host's scene, camera, time and target size render the same image afterwards.

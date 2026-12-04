@@ -407,6 +407,23 @@ bool CVarRegistry::set(std::string_view name, std::string_view value, CVarSource
     return cvar->set(std::move(*parsed), source);
 }
 
+bool CVarRegistry::reset(std::string_view name) {
+    CVar* cvar = find(name);
+    if (!cvar) {
+        ENG_LOG_WARN("cvar '{}': not registered (reset ignored)", name);
+        return false;
+    }
+    cvar->m_source = CVarSource::Default;
+    cvar->m_pending.reset();
+    cvar->m_pendingSource = CVarSource::Default;
+    if (cvar->m_value == cvar->m_default) {
+        return true;
+    }
+    cvar->m_value = cvar->m_default;
+    notifyChanged(*cvar);
+    return true;
+}
+
 bool CVarRegistry::setOrDefer(std::string_view name, std::string_view value, CVarSource source,
                               std::string_view origin) {
     if (name.empty()) {

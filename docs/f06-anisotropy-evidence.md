@@ -21,6 +21,19 @@ the NVIDIA Vulkan driver changes it by 0.92 mean / 27 max per channel, NVIDIA D3
 moves toward the references and Vulkan away. Left as measured (no Vulkan-only anisotropy cap or LOD bias: that would
 not be the Sample-Viewer rule); plan-owner decision.
 
+Review round 2 (build/f6_t2r/): two checks for an engine cause, both clean.
+- Mip data: both backends upload the same CPU-built mip chain (GpuModel `prepareTexture` -> `createTexture`, no GPU mip
+  generation for glTF images), and at AF 1 Vulkan and D3D11 agree within 1/255 (mean 0.0027 per channel).
+- Vulkan sampler: a temporary probe (never committed) set `anisotropyEnable = VK_TRUE` with `maxAnisotropy = 1.0`;
+  Cube.gltf (512 x 512, vulkan) rendered sha256 7ebbf205... = the AF-off render (build/f6_t2r/probe/). So the change
+  comes only from the driver's anisotropic path at N > 1.
+- Sharpness of the cube face (mean absolute neighbour gradient of the luminance, pixels 62..449, build/f6_t2/afexp):
+  Vulkan 12.38 / 10.90 / 9.69 at AF 1 / 2 / 16; D3D11 12.38 / 12.76 / 13.21; WARP 12.35 / 12.35. The NVIDIA Vulkan
+  driver blurs the isotropic footprint as AF rises, NVIDIA D3D11 sharpens it slightly, WARP leaves it unchanged.
+  Sample-Viewer's references come from ANGLE on D3D11.
+The request to the plan owner is in the plan ("Plan owner decision requested (f06.t02 review)"); until it is answered
+f06.t02 stays BLOCKED.
+
 | phase | case | sha256 before | sha256 after | mean FLIP before | after | delta | status |
 |---|---|---|---|---|---|---|---|
 | f03 | AlphaBlendModeTest.d3d11 | fc787faa86fc | aecf6d085595 | 0.02322 | 0.02197 | -0.00125 | vs Sample-Viewer |
@@ -185,7 +198,7 @@ not be the Sample-Viewer rule); plan-owner decision.
 | f05 | sg.PostProcessQuality0.d3d11 | 36297d54d8e1 | 89aa92e2f05d | 0.00000 | 0.03206 | +0.03206 | own golden |
 | f05 | sg.ResolutionQuality0.d3d11 | 36297d54d8e1 | 89aa92e2f05d | 0.00000 | 0.03206 | +0.03206 | own golden |
 | f05 | sg.ShadowQuality0.d3d11 | 3be18ba17981 | 09480daa8685 | 0.00000 | 0.03282 | +0.03282 | own golden |
-| f05 | sg.TextureQuality0.d3d11 | 36297d54d8e1 | 89aa92e2f05d | 0.00000 | 0.02877 | +0.02877 | own golden |
+| f05 | sg.TextureQuality0.d3d11 | 36297d54d8e1 | 4c463b2d3279 | 0.00000 | 0.02877 | +0.02877 | own golden |
 | f05 | sg.all.0.d3d11 | 252ba8ea3814 | 13e68ade1f2e | 0.00000 | 0.02603 | +0.02603 | own golden |
 | f05 | sg.all.0.vulkan | fcf806916a3e | f25d13911d51 | 0.00015 | 0.02317 | +0.02302 | own golden |
 | f05 | sg.all.1.d3d11 | a5031011445f | b44c6c2d28aa | 0.00000 | 0.02642 | +0.02642 | own golden |
@@ -197,3 +210,37 @@ not be the Sample-Viewer rule); plan-owner decision.
 | f05 | sg.all.4.d3d11 | 2f182aad6112 | 530dc43c9342 | 0.00000 | 0.03213 | +0.03213 | own golden |
 | f05 | sg.all.4.vulkan | c16d79e50c72 | e7756247a5d2 | 0.00014 | 0.02826 | +0.02813 | own golden |
 | f05 | t0.sg.all.1.d3d11_fl10_0 | b1f0a1cdbb5f | dabb1fcd3d28 | 0.00000 | 0.02642 | +0.02642 | own golden |
+
+## Review round 2: anisotropic samplers are linear in min on Vulkan too
+
+Plan F6 Task 2 review (minor finding): D3D11_FILTER_ANISOTROPIC is linear in min / mag / mip, while Vulkan kept
+`minFilter = NEAREST` with anisotropy on. Vulkan now forces LINEAR / LINEAR / LINEAR with `anisotropyEnable`
+(`SamplerDesc::maxAnisotropy` comment). This changes the Vulkan renders of assets whose glTF samplers are LINEAR mag +
+NEAREST_MIPMAP_LINEAR min (the Sample-Viewer rule gives them anisotropy). 13 renders changed: f03 11 of 192, f04 2 of 150,
+and f02 / f05 / f06 none (build/f6_t2r/gate_*.log). Every changed render is Vulkan. Before = the Task 2 commit
+(build/f6_t2/final_*), after = build/f6_t2r/gate_* (Debug, RTX 3070 Ti). 11 of 13 move toward the reference. VirtualCity
+(an expectedFail, 0.115) moves +0.0004 / +0.0005, within the 0.002 rule. Vulkan now agrees better with D3D11
+(mean / max abs per channel, before -> after):
+- Duck 0.0088 / 83 -> 0.0053 / 30;
+- CesiumMan 0.152 / 105 -> 0.034 / 45;
+- TextureSettingsTest 1.04 / 152 -> 0.56 / 73;
+- MetalRoughSpheres 0.105 / 102 -> 0.034 / 27;
+- anim.CesiumMan.t0.600 0.149 / 110 -> 0.042 / 62.
+
+The six blocker cases use default LINEAR / LINEAR samplers and do not change.
+
+| phase | case | sha256 before | sha256 after | mean FLIP before | after | delta | note |
+|---|---|---|---|---|---|---|---|
+| f03 | MetalRoughSpheres.vulkan | ee4c36244ba0 | c73c3c4779e2 | 0.02195 | 0.02154 | -0.00041 | linear min; PASS (hash change only) |
+| f03 | NormalTangentTest.vulkan | caa2e7360d6b | e91e1a95e29a | 0.02818 | 0.02806 | -0.00012 | linear min; PASS (hash change only) |
+| f03 | CesiumMan.glTF.vulkan | b4fd31af636a | b1b8fa17b206 | 0.01757 | 0.01637 | -0.00120 | linear min; PASS (hash change only) |
+| f03 | CesiumMan.glTF-Draco.vulkan | c543a027d021 | 02d816efaa95 | 0.01900 | 0.01853 | -0.00047 | linear min; PASS (hash change only) |
+| f03 | Duck.glTF.vulkan | 00625644e2ca | 3a3f01d43e40 | 0.01842 | 0.01835 | -0.00006 | linear min; PASS (hash change only) |
+| f03 | Duck.glTF-Draco.vulkan | 0d4a621e0ade | 64696c592ae2 | 0.02041 | 0.02035 | -0.00007 | linear min; PASS (hash change only) |
+| f03 | MetalRoughSpheres.glTF.vulkan | ee4c36244ba0 | c73c3c4779e2 | 0.02195 | 0.02154 | -0.00041 | linear min; PASS (hash change only) |
+| f03 | NormalTangentTest.glTF.vulkan | caa2e7360d6b | e91e1a95e29a | 0.02818 | 0.02806 | -0.00012 | linear min; PASS (hash change only) |
+| f03 | TextureSettingsTest.glTF.vulkan | d9afdb2c2df5 | 96c799b1ed25 | 0.04375 | 0.03807 | -0.00568 | linear min; PASS (hash change only) |
+| f03 | VirtualCity.glTF.vulkan | d654d39410d1 | f89a6545c767 | 0.11494 | 0.11530 | +0.00037 | linear min; expectedFail (over 0.05, unchanged status) |
+| f03 | VirtualCity.glTF-Draco.vulkan | ee76fb4f4a0a | ff6a805eca62 | 0.11496 | 0.11548 | +0.00052 | linear min; expectedFail (over 0.05, unchanged status) |
+| f04 | anim.CesiumMan.t0.600.vulkan | 2128423c40da | 82cc857da7a4 | 0.01775 | 0.01673 | -0.00102 | linear min; PASS (hash change only) |
+| f04 | anim.CesiumMan.t1.400.vulkan | b0db79365e8b | 301e84cbcb4e | 0.01802 | 0.01656 | -0.00147 | linear min; PASS (hash change only) |

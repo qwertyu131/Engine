@@ -339,12 +339,18 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
             out = {out.feature, S::Off, "device has no anisotropic filtering", out.cvar, out.used};
             return;
         }
-        const uint32_t n = effectiveMaxAnisotropy(in.caps);
+        // A scene reports the value its samplers were built with; a different cvar value applies to a new instance
+        // (or a rebuild for another reason), named in the detail.
+        const uint32_t live = effectiveMaxAnisotropy(in.caps);
+        const uint32_t n = in.sceneAnisotropy > 0 ? in.sceneAnisotropy : live;
+        const std::string pending =
+            n == live ? std::string()
+                      : std::format(" (r.Texture.MaxAnisotropy = {} applies when the scene is instantiated again)", live);
         if (n < 2) {
-            out = {out.feature, S::Off, "r.Texture.MaxAnisotropy = 1", out.cvar, out.used};
+            out = {out.feature, S::Off, "r.Texture.MaxAnisotropy = 1" + pending, out.cvar, out.used};
             return;
         }
-        out = {out.feature, S::On, std::format("{}x, LINEAR mag + MIPMAP_LINEAR min", n), out.cvar, out.used};
+        out = {out.feature, S::On, std::format("{}x, LINEAR mag + MIPMAP_LINEAR min{}", n, pending), out.cvar, out.used};
         return;
     }
     case Detail::Basisu: {

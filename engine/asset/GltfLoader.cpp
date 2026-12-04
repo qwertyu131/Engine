@@ -878,9 +878,30 @@ Result<ModelData> loadGltf(const std::filesystem::path& path, const LoadOptions&
             return std::unexpected(r.error());
         }
 
+        // Plan F6 Task 2 review (Review Focus 1, F3 parity rule): the pinned validator does not check
+        // KHR_node_visibility, so a non-boolean `visible` is a warning and the schema default true, not exit 2. fastgltf
+        // refuses such a file (InvalidGltf), so it then parses without the extension and convertNodeExtensions reads
+        // every node's `visible` from the raw JSON (nodeVisibleJson).
+        bool visibilityFromJson = false;
+        if (const nlohmann::json* jn = arrayAt(doc, "nodes")) {
+            for (size_t i = 0; i < jn->size(); ++i) {
+                const nlohmann::json* v = nodeVisibilityValue((*jn)[i]);
+                if (v && !v->is_boolean()) {
+                    d->push_back({Diagnostic::Warning,
+                                  std::format("node {}: KHR_node_visibility visible is not a boolean: the node stays "
+                                              "visible (default true)",
+                                              i)});
+                    visibilityFromJson = true;
+                }
+            }
+        }
         // fastgltf: every extension it knows (the policy above already rejected unsupported required ones).
         constexpr auto kAll = static_cast<fastgltf::Extensions>((uint64_t{1} << 37) - 2); // bits 1..36 = every enumerator
-        fastgltf::Parser parser(kAll);
+        const auto kParse = visibilityFromJson ? static_cast<fastgltf::Extensions>(
+                                                     static_cast<uint64_t>(kAll) &
+                                                     ~static_cast<uint64_t>(fastgltf::Extensions::KHR_node_visibility))
+                                               : kAll;
+        fastgltf::Parser parser(kParse);
         auto data = fastgltf::GltfDataBuffer::FromBytes(bytes.data(), bytes.size());
         if (data.error() != fastgltf::Error::None) {
             return std::unexpected(fail(std::format("'{}': fastgltf: {}", u8(path), fastgltf::getErrorMessage(data.error()))));

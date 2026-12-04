@@ -73,6 +73,10 @@ Result<SamplerHandle> VulkanDevice::createSampler(const SamplerDesc& desc) {
     if (aniso > 1) {
         ci.anisotropyEnable = VK_TRUE;
         ci.maxAnisotropy = static_cast<float>(aniso);
+        // As D3D11_FILTER_ANISOTROPIC (SamplerDesc::maxAnisotropy): linear min / mag / mip, so both backends agree.
+        ci.magFilter = VK_FILTER_LINEAR;
+        ci.minFilter = VK_FILTER_LINEAR;
+        ci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     }
     Sampler s;
     if (const VkResult r = vkCreateSampler(device_, &ci, nullptr, &s.sampler); r != VK_SUCCESS) {

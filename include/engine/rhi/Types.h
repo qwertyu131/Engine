@@ -213,7 +213,10 @@ struct SamplerDesc {
     AddressMode addressV = AddressMode::Repeat;
     AddressMode addressW = AddressMode::Repeat;
     // Plan F6 Task 2: 1..16; > 1 = anisotropic filtering (D3D11 D3D11_FILTER_ANISOTROPIC, Vulkan anisotropyEnable),
-    // clamped to DeviceCaps::maxSamplerAnisotropy (1 there = plain filtering).
+    // clamped to DeviceCaps::maxSamplerAnisotropy (1 there = plain filtering). An anisotropic sampler is linear in
+    // min, mag and mip on every backend, whatever the three filters above say: D3D11_FILTER_ANISOTROPIC has no
+    // nearest variant, so Vulkan forces LINEAR / LINEAR / LINEAR too (as ANGLE does on D3D11). E.g. glTF LINEAR mag +
+    // NEAREST_MIPMAP_LINEAR min, which the Sample-Viewer rule gives anisotropy, samples with a linear min filter.
     uint32_t maxAnisotropy = 1;
 };
 

@@ -100,6 +100,9 @@ Result<void> convertPrimitiveVariants(const Context& c, size_t mesh, size_t prim
                                       size_t materialCount, Primitive& out);
 // KHR_node_visibility (visible) and EXT_mesh_gpu_instancing (instances; r.Asset.MaxInstances) of node `index`.
 Result<void> convertNodeExtensions(const Context& c, size_t index, const fastgltf::Node& s, Node& o);
+// The `visible` value of a JSON node's KHR_node_visibility object, or null (plan F6 Task 2 review: read from the raw
+// JSON when a file has a non-boolean one, which fastgltf refuses).
+const nlohmann::json* nodeVisibilityValue(const nlohmann::json& node);
 
 // --- Primitives.cpp --------------------------------------------------------------------------------------
 // The primitive or nothing (dropped with a warning: no POSITION, r.Asset.MaxVertices exceeded).
