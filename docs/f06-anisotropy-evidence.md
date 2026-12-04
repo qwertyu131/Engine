@@ -61,9 +61,9 @@ f06.t02 stays BLOCKED.
 | f03 | Box_With_Spaces.glTF.d3d11 | 1d3c6772d433 | fb191e447145 | 0.01774 | 0.01634 | -0.00140 | vs Sample-Viewer |
 | f03 | Box_With_Spaces.glTF.vulkan | 89bc70665f2e | 32c47fab35cb | 0.01782 | 0.02249 | +0.00467 | vs Sample-Viewer |
 | f03 | CesiumMan.glTF-Draco.d3d11 | 432a80e8f725 | 88067e2fa054 | 0.01969 | 0.01833 | -0.00136 | vs Sample-Viewer |
-| f03 | CesiumMan.glTF-Draco.vulkan | 25855e0f5dd2 | c543a027d021 | 0.01985 | 0.01900 | -0.00085 | vs Sample-Viewer |
+| f03 | CesiumMan.glTF-Draco.vulkan | 25855e0f5dd2 | 02d816efaa95 | 0.01985 | 0.01853 | -0.00132 | vs Sample-Viewer; round 2 linear min (Task 2 commit: c543a027d021, 0.01900) |
 | f03 | CesiumMan.glTF.d3d11 | b9b4e1d2631a | ca8cb294eb9e | 0.01858 | 0.01609 | -0.00249 | vs Sample-Viewer |
-| f03 | CesiumMan.glTF.vulkan | 261606fc773b | b4fd31af636a | 0.01874 | 0.01757 | -0.00117 | vs Sample-Viewer |
+| f03 | CesiumMan.glTF.vulkan | 261606fc773b | b1b8fa17b206 | 0.01874 | 0.01637 | -0.00237 | vs Sample-Viewer; round 2 linear min (Task 2 commit: b4fd31af636a, 0.01757) |
 | f03 | CesiumMilkTruck.glTF-Draco.d3d11 | 70df431ea795 | c763ad0a198e | 0.02719 | 0.02675 | -0.00044 | vs Sample-Viewer |
 | f03 | CesiumMilkTruck.glTF-Draco.vulkan | a7d8a3e1e3c4 | 82f961269ab1 | 0.02732 | 0.02691 | -0.00041 | vs Sample-Viewer |
 | f03 | CesiumMilkTruck.glTF.d3d11 | 9835e0f0dc9e | ebc24db15879 | 0.02134 | 0.01982 | -0.00152 | vs Sample-Viewer |
@@ -89,9 +89,9 @@ f06.t02 stays BLOCKED.
 | f03 | DamagedHelmet.glTF.vulkan | 40737eb97252 | dd9e9fe0727f | 0.02358 | 0.02168 | -0.00189 | vs Sample-Viewer |
 | f03 | DamagedHelmet.vulkan | 40737eb97252 | dd9e9fe0727f | 0.02358 | 0.02168 | -0.00189 | vs Sample-Viewer |
 | f03 | Duck.glTF-Draco.d3d11 | 4391aac20f4d | 3cacd1103675 | 0.02034 | 0.02021 | -0.00012 | vs Sample-Viewer |
-| f03 | Duck.glTF-Draco.vulkan | 5e01da99c1be | 0d4a621e0ade | 0.02046 | 0.02041 | -0.00004 | vs Sample-Viewer |
+| f03 | Duck.glTF-Draco.vulkan | 5e01da99c1be | 64696c592ae2 | 0.02046 | 0.02035 | -0.00011 | vs Sample-Viewer; round 2 linear min (Task 2 commit: 0d4a621e0ade, 0.02041) |
 | f03 | Duck.glTF.d3d11 | b65430e0a3ab | 0b7855c877d8 | 0.01837 | 0.01820 | -0.00017 | vs Sample-Viewer |
-| f03 | Duck.glTF.vulkan | 4766f3b3d04a | 00625644e2ca | 0.01850 | 0.01842 | -0.00008 | vs Sample-Viewer |
+| f03 | Duck.glTF.vulkan | 4766f3b3d04a | 3a3f01d43e40 | 0.01850 | 0.01835 | -0.00015 | vs Sample-Viewer; round 2 linear min (Task 2 commit: 00625644e2ca, 0.01842) |
 | f03 | EnvironmentTest.glTF.d3d11 | 0d2a862f4884 | 8349a564b5cb | 0.01652 | 0.01652 | +0.00001 | vs Sample-Viewer |
 | f03 | EnvironmentTest.glTF.vulkan | 98366eb44758 | f35df552d98b | 0.01668 | 0.01669 | +0.00001 | vs Sample-Viewer |
 | f03 | Fox.glTF.d3d11 | 0abeaf029778 | 8e6bee505708 | 0.01690 | 0.01670 | -0.00020 | vs Sample-Viewer |
@@ -104,8 +104,8 @@ f06.t02 stays BLOCKED.
 | f03 | Lantern.glTF.vulkan | 16f8e4057c55 | cbed1dcb80e1 | 0.01950 | 0.01851 | -0.00100 | vs Sample-Viewer |
 | f03 | MetalRoughSpheres.d3d11 | 0e4424a41ac0 | 390d62f5c92a | 0.02181 | 0.02135 | -0.00047 | vs Sample-Viewer |
 | f03 | MetalRoughSpheres.glTF.d3d11 | 0e4424a41ac0 | 390d62f5c92a | 0.02181 | 0.02135 | -0.00047 | vs Sample-Viewer |
-| f03 | MetalRoughSpheres.glTF.vulkan | 205f0f923952 | ee4c36244ba0 | 0.02194 | 0.02195 | +0.00001 | vs Sample-Viewer |
-| f03 | MetalRoughSpheres.vulkan | 205f0f923952 | ee4c36244ba0 | 0.02194 | 0.02195 | +0.00001 | vs Sample-Viewer |
+| f03 | MetalRoughSpheres.glTF.vulkan | 205f0f923952 | c73c3c4779e2 | 0.02194 | 0.02154 | -0.00040 | vs Sample-Viewer; round 2 linear min (Task 2 commit: ee4c36244ba0, 0.02195) |
+| f03 | MetalRoughSpheres.vulkan | 205f0f923952 | c73c3c4779e2 | 0.02194 | 0.02154 | -0.00040 | vs Sample-Viewer; round 2 linear min (Task 2 commit: ee4c36244ba0, 0.02195) |
 | f03 | MorphStressTest.glTF.d3d11 | bae3b0b1cf4e | 18f3272f4ad3 | 0.01734 | 0.01730 | -0.00004 | vs Sample-Viewer |
 | f03 | MorphStressTest.glTF.vulkan | 979db342d511 | b9e4cad178c6 | 0.01749 | 0.01746 | -0.00004 | vs Sample-Viewer |
 | f03 | NegativeScaleTest.glTF.d3d11 | 576174947d51 | 262cafb7cab7 | 0.03022 | 0.03019 | -0.00004 | vs Sample-Viewer |
@@ -116,8 +116,8 @@ f06.t02 stays BLOCKED.
 | f03 | NormalTangentMirrorTest.glTF.vulkan | 90f27966e2b3 | 5eb79304ffd8 | 0.02773 | 0.02991 | +0.00218 | vs Sample-Viewer |
 | f03 | NormalTangentTest.d3d11 | 65fbe7da6522 | 0e62dae323c6 | 0.02802 | 0.02646 | -0.00156 | vs Sample-Viewer |
 | f03 | NormalTangentTest.glTF.d3d11 | 65fbe7da6522 | 0e62dae323c6 | 0.02802 | 0.02646 | -0.00156 | vs Sample-Viewer |
-| f03 | NormalTangentTest.glTF.vulkan | 13f32fefcab4 | caa2e7360d6b | 0.02813 | 0.02818 | +0.00005 | vs Sample-Viewer |
-| f03 | NormalTangentTest.vulkan | 13f32fefcab4 | caa2e7360d6b | 0.02813 | 0.02818 | +0.00005 | vs Sample-Viewer |
+| f03 | NormalTangentTest.glTF.vulkan | 13f32fefcab4 | e91e1a95e29a | 0.02813 | 0.02806 | -0.00007 | vs Sample-Viewer; round 2 linear min (Task 2 commit: caa2e7360d6b, 0.02818) |
+| f03 | NormalTangentTest.vulkan | 13f32fefcab4 | e91e1a95e29a | 0.02813 | 0.02806 | -0.00007 | vs Sample-Viewer; round 2 linear min (Task 2 commit: caa2e7360d6b, 0.02818) |
 | f03 | PrimitiveModeNormalsTest.glTF.d3d11 | a1ab5944f1a0 | 7e0dfa54ce8c | 0.02364 | 0.01876 | -0.00488 | vs Sample-Viewer |
 | f03 | PrimitiveModeNormalsTest.glTF.vulkan | 430aad670ea3 | 345b10e7fddc | 0.02357 | 0.02306 | -0.00050 | vs Sample-Viewer |
 | f03 | SciFiHelmet.glTF.d3d11 | 5bb69bf94754 | 1673863d9b0f | 0.01911 | 0.01716 | -0.00195 | vs Sample-Viewer |
@@ -135,13 +135,13 @@ f06.t02 stays BLOCKED.
 | f03 | TextureLinearInterpolationTest.glTF.d3d11 | 38f62a144f5b | d1165006cd0d | 0.01392 | 0.01332 | -0.00059 | vs Sample-Viewer |
 | f03 | TextureLinearInterpolationTest.glTF.vulkan | b19de6194f5a | 839785de96f0 | 0.01404 | 0.01498 | +0.00094 | vs Sample-Viewer |
 | f03 | TextureSettingsTest.glTF.d3d11 | 6e0325bd7bb6 | 089fb228805f | 0.04346 | 0.03560 | -0.00786 | vs Sample-Viewer |
-| f03 | TextureSettingsTest.glTF.vulkan | 2212bad617e3 | d9afdb2c2df5 | 0.04356 | 0.04375 | +0.00019 | vs Sample-Viewer |
+| f03 | TextureSettingsTest.glTF.vulkan | 2212bad617e3 | 96c799b1ed25 | 0.04356 | 0.03807 | -0.00549 | vs Sample-Viewer; round 2 linear min (Task 2 commit: d9afdb2c2df5, 0.04375) |
 | f03 | VertexColorTest.glTF.d3d11 | 66e49a7def3b | fbb6ea17ce3a | 0.01641 | 0.01543 | -0.00098 | vs Sample-Viewer |
 | f03 | VertexColorTest.glTF.vulkan | 5081e2667027 | 977e14fb3a51 | 0.01649 | 0.01741 | +0.00092 | vs Sample-Viewer |
 | f03 | VirtualCity.glTF-Draco.d3d11 | 0813cf463dee | 186f9fcbafd6 | 0.11513 | 0.11513 | +0.00000 | vs Sample-Viewer |
-| f03 | VirtualCity.glTF-Draco.vulkan | ecdf9c6d191c | ee76fb4f4a0a | 0.11526 | 0.11496 | -0.00030 | vs Sample-Viewer |
+| f03 | VirtualCity.glTF-Draco.vulkan | ecdf9c6d191c | ff6a805eca62 | 0.11526 | 0.11548 | +0.00022 | vs Sample-Viewer; round 2 linear min (Task 2 commit: ee76fb4f4a0a, 0.11496) |
 | f03 | VirtualCity.glTF.d3d11 | 7874a535a64b | 955267c0c05d | 0.11489 | 0.11497 | +0.00008 | vs Sample-Viewer |
-| f03 | VirtualCity.glTF.vulkan | 19114aabb082 | d654d39410d1 | 0.11502 | 0.11494 | -0.00008 | vs Sample-Viewer |
+| f03 | VirtualCity.glTF.vulkan | 19114aabb082 | f89a6545c767 | 0.11502 | 0.11530 | +0.00028 | vs Sample-Viewer; round 2 linear min (Task 2 commit: d654d39410d1, 0.11494) |
 | f03 | WaterBottle.glTF-Draco.d3d11 | c75d6028a302 | baa082ff1467 | 0.02229 | 0.02122 | -0.00107 | vs Sample-Viewer |
 | f03 | WaterBottle.glTF-Draco.vulkan | 257cc59bcbb3 | 07363493b876 | 0.02243 | 0.02199 | -0.00044 | vs Sample-Viewer |
 | f03 | WaterBottle.glTF.d3d11 | 210962929c95 | 8b9dee4c8639 | 0.02156 | 0.02019 | -0.00137 | vs Sample-Viewer |
@@ -156,10 +156,10 @@ f06.t02 stays BLOCKED.
 | f04 | anim.AnimatedCube.t1.400.vulkan | d14126b852c8 | f01d6bef1aaa | 0.01828 | 0.02094 | +0.00267 | vs Sample-Viewer |
 | f04 | anim.CesiumMan.t0.600.d3d11 | 81135486753a | f4d102174e68 | 0.01889 | 0.01640 | -0.00248 | vs Sample-Viewer |
 | f04 | anim.CesiumMan.t0.600.d3d11-fl10_0 | 938e574fe879 | 3c547463b151 | 0.01924 | 0.01676 | -0.00248 | vs Sample-Viewer |
-| f04 | anim.CesiumMan.t0.600.vulkan | 081a1f6804c1 | 2128423c40da | 0.01905 | 0.01775 | -0.00130 | vs Sample-Viewer |
+| f04 | anim.CesiumMan.t0.600.vulkan | 081a1f6804c1 | 82cc857da7a4 | 0.01905 | 0.01673 | -0.00232 | vs Sample-Viewer; round 2 linear min (Task 2 commit: 2128423c40da, 0.01775) |
 | f04 | anim.CesiumMan.t1.400.d3d11 | 69e1dfaf477d | 60de4d9d4b1d | 0.01908 | 0.01626 | -0.00282 | vs Sample-Viewer |
 | f04 | anim.CesiumMan.t1.400.d3d11-fl10_0 | 76460686baf6 | d004ba7fe489 | 0.01943 | 0.01661 | -0.00282 | vs Sample-Viewer |
-| f04 | anim.CesiumMan.t1.400.vulkan | 6ef68b60e97e | b0db79365e8b | 0.01924 | 0.01802 | -0.00122 | vs Sample-Viewer |
+| f04 | anim.CesiumMan.t1.400.vulkan | 6ef68b60e97e | 301e84cbcb4e | 0.01924 | 0.01656 | -0.00268 | vs Sample-Viewer; round 2 linear min (Task 2 commit: b0db79365e8b, 0.01802) |
 | f04 | anim.CesiumMilkTruck.t0.375.d3d11 | 00b122af19a3 | 9abc3b3b71f4 | 0.02131 | 0.01982 | -0.00149 | vs Sample-Viewer |
 | f04 | anim.CesiumMilkTruck.t0.375.vulkan | 00df6b185a99 | 126aedf4d1f1 | 0.02144 | 0.02006 | -0.00139 | vs Sample-Viewer |
 | f04 | anim.CesiumMilkTruck.t0.875.d3d11 | 089e5cda348d | 139474d654f3 | 0.02120 | 0.01980 | -0.00140 | vs Sample-Viewer |
@@ -227,7 +227,7 @@ and f02 / f05 / f06 none (build/f6_t2r/gate_*.log). Every changed render is Vulk
 - MetalRoughSpheres 0.105 / 102 -> 0.034 / 27;
 - anim.CesiumMan.t0.600 0.149 / 110 -> 0.042 / 62.
 
-The six blocker cases use default LINEAR / LINEAR samplers and do not change.
+The six blocker cases use default LINEAR / LINEAR samplers and do not change. The 13 rows of the first table show the current hashes and FLIP (pre-AF before -> round 2 after); the Task 2 commit's values are in their status cell. Against the pre-AF baseline (build/f6_t1/golden_*), every one of the 13 is within the 0.002 rule: VirtualCity +0.00029 / +0.00022, all the others better (-0.00007 .. -0.00549).
 
 | phase | case | sha256 before | sha256 after | mean FLIP before | after | delta | note |
 |---|---|---|---|---|---|---|---|
