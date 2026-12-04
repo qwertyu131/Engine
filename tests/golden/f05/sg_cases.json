@@ -34,14 +34,14 @@
       ],
       "ref": "../ref/f05/sg_all_0.png",
       "thresholdFlip": 0.02,
-      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.011293 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Plan-owner decision pending"
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.011293 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Accepted by the plan owner (plan F6 'Plan owner decision requested (f06.t02 review, 2026-12-04): ANSWERED', answer 2): threshold 0.02 for the ten sg.all.0..4.vulkan / .vulkan_vs_d3d11 gates, measured NVIDIA Vulkan vs D3D11 driver difference 0.0113..0.0148; the Vulkan own goldens and the render hashes stay exact"
     },
     {
       "name": "sg.all.0.vulkan_vs_d3d11",
       "test": "sg.all.0.vulkan",
       "compareWith": "sg.all.0.d3d11",
       "thresholdFlip": 0.02,
-      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.011293 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Plan-owner decision pending"
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.011293 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Accepted by the plan owner (plan F6 'Plan owner decision requested (f06.t02 review, 2026-12-04): ANSWERED', answer 2): threshold 0.02 for the ten sg.all.0..4.vulkan / .vulkan_vs_d3d11 gates, measured NVIDIA Vulkan vs D3D11 driver difference 0.0113..0.0148; the Vulkan own goldens and the render hashes stay exact"
     },
     {
       "name": "sg.all.1.d3d11",
@@ -71,14 +71,14 @@
       ],
       "ref": "../ref/f05/sg_all_1.png",
       "thresholdFlip": 0.02,
-      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.011526 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Plan-owner decision pending"
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.011526 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Accepted by the plan owner (plan F6 'Plan owner decision requested (f06.t02 review, 2026-12-04): ANSWERED', answer 2): threshold 0.02 for the ten sg.all.0..4.vulkan / .vulkan_vs_d3d11 gates, measured NVIDIA Vulkan vs D3D11 driver difference 0.0113..0.0148; the Vulkan own goldens and the render hashes stay exact"
     },
     {
       "name": "sg.all.1.vulkan_vs_d3d11",
       "test": "sg.all.1.vulkan",
       "compareWith": "sg.all.1.d3d11",
       "thresholdFlip": 0.02,
-      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.011526 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Plan-owner decision pending"
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.011526 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Accepted by the plan owner (plan F6 'Plan owner decision requested (f06.t02 review, 2026-12-04): ANSWERED', answer 2): threshold 0.02 for the ten sg.all.0..4.vulkan / .vulkan_vs_d3d11 gates, measured NVIDIA Vulkan vs D3D11 driver difference 0.0113..0.0148; the Vulkan own goldens and the render hashes stay exact"
     },
     {
       "name": "sg.all.2.d3d11",
@@ -112,14 +112,14 @@
       ],
       "ref": "../ref/f05/sg_all_2.png",
       "thresholdFlip": 0.02,
-      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.014120 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Plan-owner decision pending"
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.014120 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Accepted by the plan owner (plan F6 'Plan owner decision requested (f06.t02 review, 2026-12-04): ANSWERED', answer 2): threshold 0.02 for the ten sg.all.0..4.vulkan / .vulkan_vs_d3d11 gates, measured NVIDIA Vulkan vs D3D11 driver difference 0.0113..0.0148; the Vulkan own goldens and the render hashes stay exact"
     },
     {
       "name": "sg.all.2.vulkan_vs_d3d11",
       "test": "sg.all.2.vulkan",
       "compareWith": "sg.all.2.d3d11",
       "thresholdFlip": 0.02,
-      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.014120 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Plan-owner decision pending"
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.014120 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Accepted by the plan owner (plan F6 'Plan owner decision requested (f06.t02 review, 2026-12-04): ANSWERED', answer 2): threshold 0.02 for the ten sg.all.0..4.vulkan / .vulkan_vs_d3d11 gates, measured NVIDIA Vulkan vs D3D11 driver difference 0.0113..0.0148; the Vulkan own goldens and the render hashes stay exact"
     },
     {
       "name": "sg.all.3.d3d11",
@@ -175,14 +175,14 @@
       ],
       "ref": "../ref/f05/sg_all_3.png",
       "thresholdFlip": 0.02,
-      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.014835 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Plan-owner decision pending"
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.014835 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Accepted by the plan owner (plan F6 'Plan owner decision requested (f06.t02 review, 2026-12-04): ANSWERED', answer 2): threshold 0.02 for the ten sg.all.0..4.vulkan / .vulkan_vs_d3d11 gates, measured NVIDIA Vulkan vs D3D11 driver difference 0.0113..0.0148; the Vulkan own goldens and the render hashes stay exact"
     },
     {
       "name": "sg.all.3.vulkan_vs_d3d11",
       "test": "sg.all.3.vulkan",
       "compareWith": "sg.all.3.d3d11",
       "thresholdFlip": 0.02,
-      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.014835 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Plan-owner decision pending"
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.014835 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Accepted by the plan owner (plan F6 'Plan owner decision requested (f06.t02 review, 2026-12-04): ANSWERED', answer 2): threshold 0.02 for the ten sg.all.0..4.vulkan / .vulkan_vs_d3d11 gates, measured NVIDIA Vulkan vs D3D11 driver difference 0.0113..0.0148; the Vulkan own goldens and the render hashes stay exact"
     },
     {
       "name": "sg.all.4.d3d11",
@@ -212,14 +212,14 @@
       ],
       "ref": "../ref/f05/sg_all_4.png",
       "thresholdFlip": 0.02,
-      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.014829 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Plan-owner decision pending"
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.014829 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Accepted by the plan owner (plan F6 'Plan owner decision requested (f06.t02 review, 2026-12-04): ANSWERED', answer 2): threshold 0.02 for the ten sg.all.0..4.vulkan / .vulkan_vs_d3d11 gates, measured NVIDIA Vulkan vs D3D11 driver difference 0.0113..0.0148; the Vulkan own goldens and the render hashes stay exact"
     },
     {
       "name": "sg.all.4.vulkan_vs_d3d11",
       "test": "sg.all.4.vulkan",
       "compareWith": "sg.all.4.d3d11",
       "thresholdFlip": 0.02,
-      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.014829 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Plan-owner decision pending"
+      "thresholdReason": "vulkan vs the D3D11 golden / render of the same frame: 0.000134..0.000158 at F5 Task 6; from plan F6 Task 2 anisotropic filtering (r.Texture.MaxAnisotropy) the NVIDIA Vulkan and D3D11 drivers filter differently (Cube at AF 1: max 1/255 apart; AF 16: Vulkan moves 0.92 mean / 27 max per channel on a frontal face, D3D11 0.24 / 9, WARP 0), measured 0.014829 (Debug, RTX 3070 Ti); 0.02 as the F4 smoke Vulkan-vs-D3D11 gate (a one-light or shadow change is >= 0.16). Accepted by the plan owner (plan F6 'Plan owner decision requested (f06.t02 review, 2026-12-04): ANSWERED', answer 2): threshold 0.02 for the ten sg.all.0..4.vulkan / .vulkan_vs_d3d11 gates, measured NVIDIA Vulkan vs D3D11 driver difference 0.0113..0.0148; the Vulkan own goldens and the render hashes stay exact"
     },
     {
       "name": "sg.ShadowQuality0.d3d11",

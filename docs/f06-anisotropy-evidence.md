@@ -19,7 +19,7 @@ measured (build/f6_t2/afexp): Cube (a frontal, minified face) at AF 1 renders wi
 the NVIDIA Vulkan driver changes it by 0.92 mean / 27 max per channel, NVIDIA D3D11 by 0.24 / 9 and D3D11 WARP by 0
 (an isotropic footprint: AF should equal trilinear). Refgen's Sample-Viewer runs on ANGLE (D3D11), which is why D3D11
 moves toward the references and Vulkan away. Left as measured (no Vulkan-only anisotropy cap or LOD bias: that would
-not be the Sample-Viewer rule); plan-owner decision.
+not be the Sample-Viewer rule); accepted by the plan owner (answer 1, below).
 
 Review round 2 (build/f6_t2r/): two checks for an engine cause, both clean.
 - Mip data: both backends upload the same CPU-built mip chain (GpuModel `prepareTexture` -> `createTexture`, no GPU mip
@@ -31,8 +31,27 @@ Review round 2 (build/f6_t2r/): two checks for an engine cause, both clean.
   Vulkan 12.38 / 10.90 / 9.69 at AF 1 / 2 / 16; D3D11 12.38 / 12.76 / 13.21; WARP 12.35 / 12.35. The NVIDIA Vulkan
   driver blurs the isotropic footprint as AF rises, NVIDIA D3D11 sharpens it slightly, WARP leaves it unchanged.
   Sample-Viewer's references come from ANGLE on D3D11.
-The request to the plan owner is in the plan ("Plan owner decision requested (f06.t02 review)"); until it is answered
-f06.t02 stays BLOCKED.
+The request to the plan owner is in the plan ("Plan owner decision requested (f06.t02 review, 2026-12-04): ANSWERED").
+
+**Plan owner answer 1 (2026-12-04): accepted.** On Vulkan only, the six cases have a per-case bound of +0.005 mean FLIP
+versus their pre-AF value (cause: the NVIDIA Vulkan driver anisotropic footprint, measured above; the Sample-Viewer
+references come from Firefox WebGL on ANGLE D3D11, and D3D11 meets the 0.002 rule). The 0.002 rule stays for every
+other case and for D3D11. No Vulkan-only anisotropy cap or LOD bias. Check at the answer commit (gate run
+build/f6_t2r6/gate_f03 and gate_f04 results.json vs the pre-AF Task 1 run build/f6_t1/golden_f03 / golden_f04):
+
+| phase | case (vulkan) | mean FLIP pre-AF | now | delta | bound | result |
+|---|---|---|---|---|---|---|
+| f03 | Cube.glTF | 0.01643 | 0.02109 | +0.00466 | +0.005 | within, PASS (0.05 gate) |
+| f03 | AnimatedCube.glTF | 0.01643 | 0.02110 | +0.00467 | +0.005 | within, PASS |
+| f03 | Box_With_Spaces.glTF | 0.01782 | 0.02249 | +0.00467 | +0.005 | within, PASS |
+| f03 | NormalTangentMirrorTest.glTF | 0.02773 | 0.02991 | +0.00218 | +0.005 | within, PASS |
+| f04 | anim.AnimatedCube.t0.600 | 0.01803 | 0.02062 | +0.00259 | +0.005 | within, PASS |
+| f04 | anim.AnimatedCube.t1.400 | 0.01828 | 0.02094 | +0.00267 | +0.005 | within, PASS |
+
+Every other f03 / f04 Sample-Viewer reference case in the same run stays within 0.002 of its pre-AF value (worst f03
+TextureCoordinateTest.vulkan +0.00123; f04 worst +0.00000). **Answer 2: accepted**: the ten F5 `sg.all.0..4.vulkan` /
+`.vulkan_vs_d3d11` gates keep threshold 0.02, each `thresholdReason` in tests/golden/f05/sg_cases.json cites the answer
+and the measured 0.0113..0.0148; the Vulkan own goldens and render hashes stay exact.
 
 | phase | case | sha256 before | sha256 after | mean FLIP before | after | delta | status |
 |---|---|---|---|---|---|---|---|
