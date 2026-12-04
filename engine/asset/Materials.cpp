@@ -211,6 +211,7 @@ Result<void> convertMaterialExtensions(const Context& c, size_t index, const fas
     if (o.hasIor && !(std::isfinite(s.ior) && (s.ior == 0.0f || s.ior >= 1.0f))) {
         k.fail(std::format("KHR_materials_ior.ior {} is neither 0 nor >= 1", s.ior));
     }
+    o.hasDispersion = has("KHR_materials_dispersion"); // plan F6 Task 4
     if (has("KHR_materials_dispersion")) {
         k.range("KHR_materials_dispersion", "dispersion", s.dispersion, 0.0f, kInf);
     }

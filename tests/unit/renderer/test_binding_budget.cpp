@@ -1,0 +1,132 @@
+// pbr binding budget (plan F6 Task 4, Review Focus 4; spec §6.2 "FALLBACK by texture count"). No GPU: reads the
+// reflection JSON of every pbr entry in the two packs (<shaderDir>/spirv.shaderpack, dxbc.shaderpack).
+//
+//   renderer_binding_budget_tests [doctest options]   (ctest unit.renderer.binding_budget)
+//
+//   limits      every pbr key, per stage: <= 16 samplers, <= 128 shader resource views (textures + read-only storage
+//               buffers), <= 14 cbuffers (the D3D11 limits of docs/caps/d3d11-fl1*-*.json, every feature level);
+//   declared    every pbr key's samplers per stage <= pbrSamplerBudget(its LAYER / TRANS bits) (8 base, + 5 LAYER,
+//               + 3 TRANS: the counts the resolver's group drop uses, Permutation.h); DXC / FXC strip unsampled
+//               bindings while a group's body is a stub, so the reflection may be lower (plan Tasks 5-8 fill them);
+//   base keys   every LAYER0_TRANS0 key has exactly the space 0..3 resource lists of its Task 3 key
+//               (tests/unit/renderer/data/pbr_base_bindings_t3.json, copied from the packs at the Task 3 commit, the last
+//               change to the base Material cbuffer): the feature-group declarations do not move a base binding.
+#define DOCTEST_CONFIG_IMPLEMENT
+#include "renderer/Permutation.h"
+#include "rhi/ShaderLibrary.h"
+#include "rhi/ShaderPack.h"
+
+#include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <string>
+
+#include "../common/CrashReport.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+fs::path u8(std::string_view s) {
+    return fs::path(std::u8string(s.begin(), s.end()));
+}
+
+nlohmann::json readJson(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    REQUIRE_MESSAGE(in.good(), eng::rhi::pathToUtf8(p));
+    return nlohmann::json::parse(in);
+}
+
+struct Counts {
+    int samplers = 0, views = 0, cbuffers = 0;
+};
+Counts countOf(const nlohmann::json& resources) {
+    Counts c;
+    for (const auto& r : resources) {
+        const std::string kind = r.at("kind");
+        const int n = r.value("arraySize", 1);
+        if (kind == "sampler") {
+            c.samplers += n;
+        } else if (kind == "texture" || kind == "storage_ro") {
+            c.views += n;
+        } else if (kind == "cbuffer") {
+            c.cbuffers += n;
+        }
+    }
+    return c;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    eng::test::installCrashReport();
+    doctest::Context ctx(argc, argv);
+    return ctx.run();
+}
+
+TEST_SUITE("renderer.binding_budget") {
+
+TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, base keys as at Task 3") {
+    const fs::path dir = u8(ENG_TEST_SHADER_LIB_DIR);
+    const nlohmann::json summary = readJson(dir / "summary.json");
+    const nlohmann::json base = readJson(u8(ENG_TEST_DATA_DIR) / "pbr_base_bindings_t3.json");
+    std::map<std::string, eng::rhi::ShaderPack> packs;
+    for (const char* target : {"spirv", "dxbc"}) {
+        auto p = eng::rhi::ShaderPack::open(dir / (std::string(target) + ".shaderpack"));
+        REQUIRE_MESSAGE(p.has_value(), (p ? std::string() : p.error().message));
+        packs.emplace(target, std::move(*p));
+    }
+    std::map<std::string, int> keys; // target -> pbr keys
+    int baseKeys = 0;
+    for (const auto& it : summary.at("items")) {
+        const std::string shader = it.at("shader"), target = it.at("target"), key = it.at("key"), entry = it.at("entry");
+        if (shader != "pbr" || !packs.count(target)) {
+            continue;
+        }
+        CAPTURE(target);
+        CAPTURE(key);
+        CAPTURE(entry);
+        const auto k = eng::renderer::parsePermutationKey(key, eng::renderer::kPbrAxes);
+        REQUIRE(k.has_value());
+        auto bytes = packs.at(target).entryBytes("pbr", entry, key);
+        REQUIRE_MESSAGE(bytes.has_value(), (bytes ? std::string() : bytes.error().message));
+        const auto* refl = reinterpret_cast<const char*>(bytes->reflection.data());
+        const nlohmann::json j = nlohmann::json::parse(refl, refl + bytes->reflection.size());
+        const nlohmann::json& resources = j.at("resources");
+        const Counts c = countOf(resources);
+        CAPTURE(c.samplers);
+        CAPTURE(c.views);
+        CAPTURE(c.cbuffers);
+        CHECK(c.samplers <= 16);
+        CHECK(c.views <= 128);
+        CHECK(c.cbuffers <= 14);
+        eng::renderer::MaterialKeyBits bits;
+        bits.unlit = (k->groups & eng::renderer::FG_UNLIT) != 0;
+        bits.layer = (k->groups & eng::renderer::FG_CLEARCOAT_SHEEN_SPEC) != 0;
+        bits.transmission = (k->groups & eng::renderer::FG_TRANSMISSION_VOLUME) != 0;
+        CHECK(c.samplers <= static_cast<int>(eng::renderer::pbrSamplerBudget(bits)));
+        if (entry == "PSMain") {
+            ++keys[target];
+        }
+        if (!bits.layer && !bits.transmission) {
+            const std::string t3 = key.substr(0, key.size() - std::string("_LAYER0_TRANS0").size());
+            REQUIRE(key.ends_with("_LAYER0_TRANS0"));
+            const nlohmann::json& want = base.at("targets").at(target).at(t3).at(entry);
+            CHECK_MESSAGE(resources == want, "base key bindings moved:\n" << resources.dump(1) << "\nTask 3:\n"
+                                                                            << want.dump(1));
+            ++baseKeys;
+        }
+    }
+    CHECK(keys["spirv"] == 20); // plan F6 Task 4: 20 per tier (budget line "pbr spirv 20")
+    CHECK(keys["dxbc"] == 40);  // T0 + T1
+    CHECK(baseKeys == 2 * (8 + 16)); // VSMain + PSMain of every Task 3 key
+    CHECK(eng::renderer::pbrSamplerBudget({}) == 8);
+    CHECK(eng::renderer::pbrSamplerBudget({false, true, false}) == 13);
+    CHECK(eng::renderer::pbrSamplerBudget({false, false, true}) == 11);
+    CHECK(eng::renderer::pbrSamplerBudget({false, true, true}) == 16);
+}
+
+} // TEST_SUITE

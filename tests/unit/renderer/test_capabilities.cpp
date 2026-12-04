@@ -17,6 +17,7 @@
 //   renderer_capability_tests [doctest options]      (ctest unit.renderer.capabilities)
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "renderer/Capabilities.h"
+#include "renderer/Permutation.h"
 #include "renderer/RenderSettings.h"
 #include "settings/Scalability.h"
 
@@ -113,7 +114,12 @@ AssetUsage fullUsage() {
                         "KHR_animation_pointer", "KHR_materials_transmission", "KHR_texture_transform",
                         // plan F6 Task 3
                         "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_ior",
-                        "KHR_node_visibility", "EXT_mesh_gpu_instancing"};
+                        "KHR_node_visibility", "EXT_mesh_gpu_instancing",
+                        // plan F6 Task 4: every other material extension (one row each)
+                        "KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_specular",
+                        "KHR_materials_iridescence", "KHR_materials_anisotropy", "KHR_materials_retroreflection",
+                        "KHR_materials_volume", "KHR_materials_dispersion", "KHR_materials_diffuse_transmission",
+                        "KHR_materials_variants"};
     u.pointerKinds = {"node", "material"};
     return u;
 }
@@ -222,7 +228,6 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
         {"EXT_meshopt_compression", {S::On, S::On, S::On}, {"CPU decode", "CPU decode", "CPU decode"}},
         {"KHR_meshopt_compression", {S::On, S::On, S::On}, {"CPU decode", "CPU decode", "CPU decode"}},
         {"KHR_mesh_quantization", {S::On, S::On, S::On}, {"CPU decode", "CPU decode", "CPU decode"}},
-        {"transmission", {S::Off, S::Off, S::Off}, {"from F6", "from F6", "from F6"}},
         {"TAA", {S::Off, S::Off, S::Off}, {"from F8", "from F8", "from F8"}},
         {"bloom", {S::Off, S::Off, S::Off}, {"from F8", "from F8", "from F8"}},
         {"screen percentage", {S::Off, S::Off, S::Off}, {"from F8", "from F8", "from F8"}},
@@ -249,8 +254,29 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
         {"EXT_mesh_gpu_instancing", {S::Fallback, S::Fallback, S::Fallback},
          {"per-instance draws: instanced draw from F8", "per-instance draws: instanced draw from F8",
           "per-instance draws: instanced draw from F8"}},
-        // The later-phase extension the full usage lists (dynamic row after the table).
-        {"KHR_materials_transmission", {S::Off, S::Off, S::Off}, {"renders from F6", "renders from F6", "renders from F6"}},
+        // Plan F6 Task 4: one row per material extension; OFF "renders from F6, Task <n>" until its task flips it.
+        {"KHR_materials_clearcoat", {S::Off, S::Off, S::Off},
+         {"renders from F6, Task 5", "renders from F6, Task 5", "renders from F6, Task 5"}},
+        {"KHR_materials_sheen", {S::Off, S::Off, S::Off},
+         {"renders from F6, Task 5", "renders from F6, Task 5", "renders from F6, Task 5"}},
+        {"KHR_materials_specular", {S::Off, S::Off, S::Off},
+         {"renders from F6, Task 5", "renders from F6, Task 5", "renders from F6, Task 5"}},
+        {"KHR_materials_iridescence", {S::Off, S::Off, S::Off},
+         {"renders from F6, Task 6", "renders from F6, Task 6", "renders from F6, Task 6"}},
+        {"KHR_materials_anisotropy", {S::Off, S::Off, S::Off},
+         {"renders from F6, Task 6", "renders from F6, Task 6", "renders from F6, Task 6"}},
+        {"KHR_materials_retroreflection", {S::Off, S::Off, S::Off},
+         {"renders from F6, Task 6", "renders from F6, Task 6", "renders from F6, Task 6"}},
+        {"KHR_materials_transmission", {S::Off, S::Off, S::Off},
+         {"renders from F6, Task 7", "renders from F6, Task 7", "renders from F6, Task 7"}},
+        {"KHR_materials_volume", {S::Off, S::Off, S::Off},
+         {"renders from F6, Task 7", "renders from F6, Task 7", "renders from F6, Task 7"}},
+        {"KHR_materials_dispersion", {S::Off, S::Off, S::Off},
+         {"renders from F6, Task 7", "renders from F6, Task 7", "renders from F6, Task 7"}},
+        {"KHR_materials_diffuse_transmission", {S::Off, S::Off, S::Off},
+         {"renders from F6, Task 8", "renders from F6, Task 8", "renders from F6, Task 8"}},
+        {"KHR_materials_variants", {S::Off, S::Off, S::Off},
+         {"renders from F6, Task 8", "renders from F6, Task 8", "renders from F6, Task 8"}},
     };
     const eng::rhi::DeviceCaps* tiers[3] = {&caps().t0, &caps().t1, &caps().t2};
     const char* names[3] = {"T0", "T1", "T2"};
@@ -291,20 +317,30 @@ TEST_CASE("switching cvars: each row names its cvar") {
         {"shadows: spot", "r.Shadow.Enable"},
         {"shadows: point", "r.Shadow.PointLights"},
         {"shadow filter", "r.Shadow.Filter"},
-        {"transmission", "r.Transmission.Quality"},
         {"TAA", "r.TAA.Enable"},
         {"bloom", "r.Bloom.Quality"},
         {"screen percentage", "r.ScreenPercentage"},
         {"upscaler", "r.Upscaler.Mode"},
         {"texture anisotropy", "r.Texture.MaxAnisotropy"},
         {"core PBR", ""},
-        {"KHR_materials_transmission", ""},
         {"KHR_texture_transform", ""},
         {"KHR_materials_unlit", "r.Material.Unlit"}, // plan F6 Task 3
         {"KHR_materials_emissive_strength", "r.Material.EmissiveStrength"},
         {"KHR_materials_ior", "r.Material.Ior"},
         {"KHR_node_visibility", ""},
         {"EXT_mesh_gpu_instancing", ""},
+        // plan F6 Task 4
+        {"KHR_materials_clearcoat", "r.Material.Clearcoat"},
+        {"KHR_materials_sheen", "r.Material.Sheen"},
+        {"KHR_materials_specular", "r.Material.Specular"},
+        {"KHR_materials_iridescence", "r.Material.Iridescence"},
+        {"KHR_materials_anisotropy", "r.Material.Anisotropy"},
+        {"KHR_materials_retroreflection", "r.Material.Retroreflection"},
+        {"KHR_materials_transmission", "r.Transmission.Enable"},
+        {"KHR_materials_volume", "r.Material.Volume"},
+        {"KHR_materials_dispersion", "r.Material.Dispersion"},
+        {"KHR_materials_diffuse_transmission", "r.Material.DiffuseTransmission"},
+        {"KHR_materials_variants", ""},
     };
     for (const auto& [id, cvar] : want) {
         CAPTURE(id);
@@ -397,6 +433,62 @@ TEST_CASE("plan F6 Task 3: r.Material.Unlit / EmissiveStrength / Ior = 0 turn th
         const std::vector<FeatureStatus> used = resolve(caps().t2, &one);
         CHECK(row(used, id)->used);
         CHECK(std::count_if(used.begin(), used.end(), [&](const FeatureStatus& f) { return f.feature == id; }) == 1);
+    }
+}
+
+TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task <n>\" over its cvar's 0; the "
+          "binding budget drops a group the device cannot bind (Review Focus 4)") {
+    {
+        CVarScope s;
+        s.set("r.Material.Clearcoat", "0");
+        s.set("r.Transmission.Enable", "0");
+        const std::vector<FeatureStatus> rows = resolveFull(caps().t1);
+        expectRow(rows, "T1", "KHR_materials_clearcoat", FeatureState::Off, "renders from F6, Task 5");
+        expectRow(rows, "T1", "KHR_materials_transmission", FeatureState::Off, "renders from F6, Task 7");
+    }
+    // Synthetic caps: 12 samplers per stage. Base PBR binds 8 (frame 2, shadow 1, material 5); LAYER adds 5 material
+    // samplers (13), TRANS 2 material + 1 transmission target (11), both 16.
+    eng::rhi::DeviceCaps twelve = caps().t1;
+    twelve.maxBindingsPerStage.sampler = 12;
+    AssetUsage cc;
+    cc.extensionsUsed = {"KHR_materials_clearcoat"};
+    expectRow(resolve(twelve, &cc), "12 samplers", "KHR_materials_clearcoat", FeatureState::Fallback,
+              "base PBR: LAYER group dropped (13 samplers > 12)");
+    AssetUsage tr;
+    tr.extensionsUsed = {"KHR_materials_transmission"};
+    expectRow(resolve(twelve, &tr), "12 samplers", "KHR_materials_transmission", FeatureState::Off,
+              "renders from F6, Task 7"); // 11 <= 12: the group fits
+    AssetUsage both;
+    both.extensionsUsed = {"KHR_materials_sheen", "KHR_materials_volume"};
+    {
+        // LAYER1_TRANS1 = 16 > 12: LAYER is dropped first (TRANS alone fits).
+        const std::vector<FeatureStatus> rows = resolve(twelve, &both);
+        expectRow(rows, "12 samplers", "KHR_materials_sheen", FeatureState::Fallback,
+                  "base PBR: LAYER group dropped (16 samplers > 12)");
+        expectRow(rows, "12 samplers", "KHR_materials_volume", FeatureState::Off, "renders from F6, Task 7");
+    }
+    eng::rhi::DeviceCaps ten = caps().t1;
+    ten.maxBindingsPerStage.sampler = 10;
+    {
+        const std::vector<FeatureStatus> rows = resolve(ten, &both);
+        expectRow(rows, "10 samplers", "KHR_materials_sheen", FeatureState::Fallback,
+                  "base PBR: LAYER group dropped (16 samplers > 10)");
+        expectRow(rows, "10 samplers", "KHR_materials_volume", FeatureState::Fallback,
+                  "base PBR: TRANS group dropped (11 samplers > 10)");
+    }
+    // The shared rule (Passes.cpp keys use it too).
+    using eng::renderer::MaterialKeyBits;
+    std::string why;
+    const MaterialKeyBits kept = eng::renderer::fitMaterialBindings(MaterialKeyBits{false, true, true}, twelve, &why);
+    CHECK_FALSE(kept.layer);
+    CHECK(kept.transmission);
+    CHECK(why == "base PBR: LAYER group dropped (16 samplers > 12)");
+    CHECK(eng::renderer::fitMaterialBindings(MaterialKeyBits{false, true, true}, caps().t1, nullptr).layer);
+    // Device tables (docs/caps) bind every group: 16 samplers at every D3D11 level, Vulkan far more.
+    for (const eng::rhi::DeviceCaps* c : {&caps().t0, &caps().t1, &caps().t2, &caps().warp}) {
+        const MaterialKeyBits all = eng::renderer::fitMaterialBindings(MaterialKeyBits{false, true, true}, *c, nullptr);
+        CHECK(all.layer);
+        CHECK(all.transmission);
     }
 }
 
@@ -554,7 +646,10 @@ TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; pointer ex
     u.pointer = true;
     u.pointerOffExtensions = {"KHR_materials_emissive_strength"};
     const std::vector<FeatureStatus> rows = resolve(caps().t1, &u);
-    expectRow(rows, "T1", "KHR_materials_clearcoat", FeatureState::Off, "renders from F6");
+    // Plan F6 Task 4: a material extension has its table row (Off until its task renders it), not a dynamic row.
+    expectRow(rows, "T1", "KHR_materials_clearcoat", FeatureState::Off, "renders from F6, Task 5");
+    CHECK(std::count_if(rows.begin(), rows.end(),
+                        [](const FeatureStatus& f) { return f.feature == "KHR_materials_clearcoat"; }) == 1);
     expectRow(rows, "T1", "KHR_interactivity", FeatureState::Off, "renders from F16");
     expectRow(rows, "T1", "KHR_animation_pointer: KHR_materials_emissive_strength", FeatureState::Off, "renders from F6");
     CHECK(row(rows, "EXT_unknown_thing") == nullptr); // unknown extensions: the loader warns, no resolver row
@@ -567,7 +662,9 @@ TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; pointer ex
 TEST_CASE("device table (usage null): every row used = false, no dynamic rows") {
     for (const eng::rhi::DeviceCaps* c : {&caps().t0, &caps().t1, &caps().t2, &caps().warp}) {
         const std::vector<FeatureStatus> rows = resolve(*c, nullptr);
-        CHECK(rows.size() == 32); // plan F6 Task 2: + KHR_texture_transform; Task 3: + 5 extension rows
+        // Plan F6 Task 2: + KHR_texture_transform; Task 3: + 5 extension rows; Task 4: "transmission" replaced by one
+        // row per material extension (+ 11).
+        CHECK(rows.size() == 42);
         for (const FeatureStatus& r : rows) {
             CAPTURE(r.feature);
             CHECK_FALSE(r.used);
@@ -624,6 +721,16 @@ TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching 
         {"r.Material.Unlit", {"0", "1"}}, // plan F6 Task 3
         {"r.Material.EmissiveStrength", {"0", "1"}},
         {"r.Material.Ior", {"0", "1"}},
+        {"r.Material.Clearcoat", {"0", "1"}}, // plan F6 Task 4
+        {"r.Material.Sheen", {"0", "1"}},
+        {"r.Material.Specular", {"0", "1"}},
+        {"r.Material.Iridescence", {"0", "1"}},
+        {"r.Material.Anisotropy", {"0", "1"}},
+        {"r.Material.Retroreflection", {"0", "1"}},
+        {"r.Material.Volume", {"0", "1"}},
+        {"r.Material.Dispersion", {"0", "1"}},
+        {"r.Material.DiffuseTransmission", {"0", "1"}},
+        {"r.Transmission.Enable", {"0", "1"}},
     };
     // Every switching cvar of the table is stepped.
     for (std::string_view c : eng::renderer::capabilitySwitchCVars()) {

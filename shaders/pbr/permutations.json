@@ -1,5 +1,5 @@
 {
-  "comment": "glTF core PBR permutation matrix (plan F1 Task 4, spec K-A / 6.1). Axes: TIER x FG_SKIN x FG_MORPH x FG_UNLIT = 24 define sets per stage. Each target compiles the define sets of its backend tier(s) (spec 6.1): 8 per tier per target per stage; dxbc has two tiers since plan F2 Task 7 (T0 = SM 4.0 for D3D11 FL10_x, T1 = SM 5.0 for FL11_x), so 64 per stage, 128 compiles in all. scripts/compile_shaders.py checks that 'excluded' is exactly the complement of 'tiers'.",
+  "comment": "glTF PBR permutation matrix (plan F1 Task 4, spec K-A / 6.1; plan F6 Task 4 feature groups). Axes: TIER x FG_SKIN x FG_MORPH x FG_UNLIT x FG_CLEARCOAT_SHEEN_SPEC (key LAYER) x FG_TRANSMISSION_VOLUME (key TRANS); 'exclusive' drops the define sets where FG_UNLIT and a lit group are both 1 (an unlit material has no lit extension), so per tier 4 deform combinations x (1 unlit + 4 lit) = 20 define sets per stage. Each target compiles the define sets of its backend tier(s) (spec 6.1): dxbc has two tiers since plan F2 Task 7 (T0 = SM 4.0 for D3D11 FL10_x, T1 = SM 5.0 for FL11_x), so 40 per stage there (<= 64, K-A). scripts/compile_shaders.py checks that 'excluded' is exactly the complement of 'tiers' and that every 'exclusive' name is a non-TIER axis.",
   "source": "shaders/pbr/pbr.hlsl",
   "entries": [
     { "entry": "VSMain", "stage": "vs" },
@@ -9,12 +9,11 @@
     "TIER": [0, 1, 2],
     "FG_SKIN": [0, 1],
     "FG_MORPH": [0, 1],
-    "FG_UNLIT": [0, 1]
+    "FG_UNLIT": [0, 1],
+    "FG_CLEARCOAT_SHEEN_SPEC": [0, 1],
+    "FG_TRANSMISSION_VOLUME": [0, 1]
   },
-  "fixed": {
-    "FG_CLEARCOAT_SHEEN_SPEC": 0,
-    "FG_TRANSMISSION_VOLUME": 0
-  },
+  "exclusive": [["FG_UNLIT", "FG_CLEARCOAT_SHEEN_SPEC"], ["FG_UNLIT", "FG_TRANSMISSION_VOLUME"]],
   "targets": {
     "dxil":       { "tiers": [2], "backend": "D3D12" },
     "spirv":      { "tiers": [2], "backend": "Vulkan 1.2+" },

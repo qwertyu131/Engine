@@ -125,8 +125,8 @@ TEST_SUITE("rhi.d3d11") {
 
 TEST_CASE("setBindGroup: a group whose layout differs from the bound pipeline's -> exit 4, bind skipped") {
     auto dev = makeDevice();
-    const PipelineHandle lit = pbrPipeline(*dev, "T1_SKIN0_MORPH0_UNLIT0");
-    const PipelineHandle unlit = pbrPipeline(*dev, "T1_SKIN0_MORPH0_UNLIT1");
+    const PipelineHandle lit = pbrPipeline(*dev, "T1_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0");
+    const PipelineHandle unlit = pbrPipeline(*dev, "T1_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0");
     const TextureHandle tex = whiteTexel(*dev);
     auto smp = dev->createSampler({});
     REQUIRE(smp.has_value());

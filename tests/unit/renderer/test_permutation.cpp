@@ -175,11 +175,19 @@ TEST_CASE("name(): every pbr / shadow key of summary.json round-trips through Pe
         CHECK(k->tier == (target == "spirv" ? 2 : key[1] - '0'));
         ++checked;
     }
-    CHECK(checked == 72); // pbr spirv 16 + dxbc 32, shadow spirv 8 + dxbc 16 (VSMain + PSMain each)
+    // Plan F6 Task 4: pbr spirv 40 + dxbc 80 (20 define sets per tier), shadow spirv 8 + dxbc 16 (VSMain + PSMain each).
+    CHECK(checked == 144);
     CHECK_FALSE(eng::renderer::parsePermutationKey("T2_SKIN1_MORPH0", eng::renderer::kPbrAxes).has_value());
-    CHECK_FALSE(eng::renderer::parsePermutationKey("T2_SKIN1_MORPH0_UNLIT0_X", eng::renderer::kPbrAxes).has_value());
+    // The Task 3 format (no LAYER / TRANS) is not a pbr key any more.
+    CHECK_FALSE(eng::renderer::parsePermutationKey("T2_SKIN1_MORPH0_UNLIT0", eng::renderer::kPbrAxes).has_value());
+    CHECK_FALSE(
+        eng::renderer::parsePermutationKey("T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0_X", eng::renderer::kPbrAxes).has_value());
     CHECK_FALSE(eng::renderer::parsePermutationKey("default", eng::renderer::kShadowAxes).has_value());
-    CHECK(PermutationKey{2, eng::renderer::FG_SKIN}.name(eng::renderer::kPbrAxes) == "T2_SKIN1_MORPH0_UNLIT0");
+    CHECK(PermutationKey{2, eng::renderer::FG_SKIN}.name(eng::renderer::kPbrAxes) == "T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0");
+    const auto lt = eng::renderer::parsePermutationKey("T0_SKIN0_MORPH1_UNLIT0_LAYER1_TRANS1", eng::renderer::kPbrAxes);
+    REQUIRE(lt.has_value());
+    CHECK(lt->groups ==
+          (eng::renderer::FG_MORPH | eng::renderer::FG_CLEARCOAT_SHEEN_SPEC | eng::renderer::FG_TRANSMISSION_VOLUME));
     CHECK(PermutationKey{0, eng::renderer::FG_MORPH}.name(eng::renderer::kShadowAxes) == "T0_SKIN0_MORPH1");
 }
 
@@ -191,15 +199,23 @@ TEST_CASE("permutationFor: SKIN / MORPH only off the CPU path; every key it can 
     t0.skin = DeformPath::T0Uniform;
     t0.morph = DeformPath::T0VertexAttrib;
     using eng::renderer::MaterialKeyBits;
-    const MaterialKeyBits lit{}, unlit{true, false, false};
+    const MaterialKeyBits lit{}, unlit{true, false, false}, layer{false, true, false}, trans{false, false, true},
+        both{false, true, true};
     CHECK(permutationFor(2, DeformPlan{}, true, true, lit).groups == (eng::renderer::FG_SKIN | eng::renderer::FG_MORPH));
     CHECK(permutationFor(2, DeformPlan{}, false, false, lit).groups == 0);
     CHECK(permutationFor(0, t0, true, false, lit).groups == eng::renderer::FG_SKIN);
     CHECK(permutationFor(0, cpu, true, true, lit).groups == 0);
     CHECK(permutationFor(1, cpu, true, true, lit).tier == 1);
     // Plan F6 Task 3: KHR_materials_unlit gives UNLIT1 (pbrShader MATERIAL_UNLIT), on every deformation path.
-    CHECK(permutationFor(2, DeformPlan{}, false, false, unlit).name(eng::renderer::kPbrAxes) == "T2_SKIN0_MORPH0_UNLIT1");
-    CHECK(permutationFor(0, cpu, true, true, unlit).name(eng::renderer::kPbrAxes) == "T0_SKIN0_MORPH0_UNLIT1");
+    CHECK(permutationFor(2, DeformPlan{}, false, false, unlit).name(eng::renderer::kPbrAxes) ==
+          "T2_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0");
+    CHECK(permutationFor(0, cpu, true, true, unlit).name(eng::renderer::kPbrAxes) == "T0_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0");
+    // Plan F6 Task 4: the LAYER / TRANS feature groups.
+    CHECK(permutationFor(2, DeformPlan{}, false, false, both).name(eng::renderer::kPbrAxes) ==
+          "T2_SKIN0_MORPH0_UNLIT0_LAYER1_TRANS1");
+    CHECK(permutationFor(1, DeformPlan{}, true, false, layer).groups ==
+          (eng::renderer::FG_SKIN | eng::renderer::FG_CLEARCOAT_SHEEN_SPEC));
+    CHECK(permutationFor(0, DeformPlan{}, false, false, trans).groups == eng::renderer::FG_TRANSMISSION_VOLUME);
     CHECK(permutationFor(1, DeformPlan{}, true, false, unlit).groups == (eng::renderer::FG_SKIN | eng::renderer::FG_UNLIT));
     auto spirv = eng::rhi::ShaderPack::open(shaderDir() / "spirv.shaderpack");
     REQUIRE_MESSAGE(spirv.has_value(), (spirv ? std::string() : spirv.error().message));
@@ -214,7 +230,7 @@ TEST_CASE("permutationFor: SKIN / MORPH only off the CPU path; every key it can 
             for (const bool morphed : {false, true}) {
                 for (const DeformPath sp : {gpuSkin, DeformPath::Cpu}) {
                     for (const DeformPath mp : {gpuMorph, DeformPath::Cpu}) {
-                      for (const MaterialKeyBits mb : {lit, unlit}) {
+                      for (const MaterialKeyBits mb : {lit, unlit, layer, trans, both}) {
                         DeformPlan p;
                         p.skin = sp;
                         p.morph = mp;
@@ -241,7 +257,8 @@ TEST_CASE("permutationFor: SKIN / MORPH only off the CPU path; every key it can 
             }
         }
     }
-    CHECK(checked.size() == 36); // per tier 8 pbr (SKIN x MORPH x UNLIT) + 4 shadow keys (SKIN x MORPH)
+    // Per tier 20 pbr (SKIN x MORPH x {unlit, lit x LAYER x TRANS}, plan F6 Task 4) + 4 shadow keys (SKIN x MORPH).
+    CHECK(checked.size() == 72);
 }
 
 TEST_CASE("F5 gate: a cvar change selects the right permutation (Vulkan SimpleSkin)") {
@@ -250,13 +267,13 @@ TEST_CASE("F5 gate: a cvar change selects the right permutation (Vulkan SimpleSk
     const Opened o = open(*r, sample("SimpleSkin"));
     const std::vector<std::string> gpu = keysAfterFrame(*r, o.scene);
     CAPTURE(join(gpu));
-    CHECK(gpu == std::vector<std::string>{"T2_SKIN1_MORPH0_UNLIT0"});
+    CHECK(gpu == std::vector<std::string>{"T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0"});
     restore.set("r.Deform.ForceCpu", "1");
     const std::vector<std::string> cpu = keysAfterFrame(*r, o.scene);
     CAPTURE(join(cpu));
-    CHECK(cpu == std::vector<std::string>{"T2_SKIN0_MORPH0_UNLIT0"});
+    CHECK(cpu == std::vector<std::string>{"T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0"});
     REQUIRE(r->settings().set("r.Deform.ForceCpu", "0", eng::CVarSource::Console));
-    CHECK(keysAfterFrame(*r, o.scene) == std::vector<std::string>{"T2_SKIN1_MORPH0_UNLIT0"});
+    CHECK(keysAfterFrame(*r, o.scene) == std::vector<std::string>{"T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0"});
     // Fine features stay uniform branches: no key change, no rebuild.
     restore.set("r.Lighting.Specular", "0");
     CHECK(keysAfterFrame(*r, o.scene) == gpu);
@@ -277,12 +294,12 @@ TEST_CASE("F5 gate: D3D11 FL10_0 BrainStem r.Skin.T0MaxJoints = 16 and SimpleMor
         r->setTime(0.5);
         const std::vector<std::string> before = keysAfterFrame(*r, o.scene);
         CAPTURE(join(before));
-        CHECK(hasKey(before, "T0_SKIN1_MORPH0_UNLIT0"));
+        CHECK(hasKey(before, "T0_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0"));
         restore.set("r.Skin.T0MaxJoints", "16");
         const std::vector<std::string> after = keysAfterFrame(*r, o.scene);
         CAPTURE(join(after));
         CHECK_FALSE(anyContains(after, "SKIN1"));
-        CHECK(hasKey(after, "T0_SKIN0_MORPH0_UNLIT0"));
+        CHECK(hasKey(after, "T0_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0"));
         CHECK(r->frameStats().sceneRebuilds == 1);
         REQUIRE(r->finish().has_value());
         CHECK(r->validationErrorCount() == 0);
@@ -315,17 +332,54 @@ TEST_CASE("plan F6 Task 3: an unlit material gives UNLIT1, r.Material.Unlit = 0 
         const Opened o = open(*r, sample("UnlitTest"));
         const std::vector<std::string> on = keysAfterFrame(*r, o.scene);
         CAPTURE(join(on));
-        CHECK(on == std::vector<std::string>{t + "_SKIN0_MORPH0_UNLIT1"});
+        CHECK(on == std::vector<std::string>{t + "_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0"});
         restore.set("r.Material.Unlit", "0");
         const std::vector<std::string> off = keysAfterFrame(*r, o.scene);
         CAPTURE(join(off));
-        CHECK(off == std::vector<std::string>{t + "_SKIN0_MORPH0_UNLIT0"});
+        CHECK(off == std::vector<std::string>{t + "_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0"});
         CHECK(r->frameStats().sceneRebuilds == 1); // RequiresPipelineRebuild
         REQUIRE(r->settings().set("r.Material.Unlit", "1", eng::CVarSource::Console));
         CHECK(keysAfterFrame(*r, o.scene) == on);
         REQUIRE(r->finish().has_value());
         CHECK(r->validationErrorCount() == 0);
     }
+}
+
+TEST_CASE("plan F6 Task 4: ClearCoatTest uses LAYER1 keys; r.Material.Clearcoat = 0 gives LAYER0 (Vulkan)") {
+    auto r = make(desc(eng::rhi::Backend::Vulkan));
+    Restore restore{*r};
+    const Opened o = open(*r, sample("ClearCoatTest"));
+    const std::vector<std::string> on = keysAfterFrame(*r, o.scene);
+    CAPTURE(join(on));
+    REQUIRE_FALSE(on.empty());
+    CHECK(anyContains(on, "LAYER1"));
+    CHECK_FALSE(anyContains(on, "TRANS1"));
+    restore.set("r.Material.Clearcoat", "0");
+    const std::vector<std::string> off = keysAfterFrame(*r, o.scene);
+    CAPTURE(join(off));
+    CHECK_FALSE(anyContains(off, "LAYER1"));
+    CHECK(r->frameStats().sceneRebuilds == 1); // RequiresPipelineRebuild
+    REQUIRE(r->finish().has_value());
+    CHECK(r->validationErrorCount() == 0);
+}
+
+TEST_CASE("plan F6 Task 4 (Review Focus 4): clearcoat textures with two samplers warn and use the first's (Vulkan)") {
+    auto r = make(desc(eng::rhi::Backend::Vulkan));
+    auto a = r->loadAsset(u8(ENG_TEST_ASSET_DIR) / "f06" / "clearcoat_two_samplers.gltf");
+    REQUIRE_MESSAGE(a.has_value(), (a ? std::string() : a.error().message));
+    auto s = r->instantiate(*a);
+    REQUIRE_MESSAGE(s.has_value(), (s ? std::string() : s.error().message));
+    r->setCamera(r->fitCamera(*s, 1.0f));
+    CHECK(hasKey(keysAfterFrame(*r, *s), "T2_SKIN0_MORPH0_UNLIT0_LAYER1_TRANS0"));
+    const eng::AssetInfo* info = r->assetInfo(*a);
+    REQUIRE(info);
+    const std::string want = "material 0: KHR_materials_clearcoat.clearcoatRoughnessTexture sampler differs, uses "
+                             "KHR_materials_clearcoat.clearcoatTexture's";
+    CHECK(std::count_if(info->messages.begin(), info->messages.end(), [&](const std::string& m) {
+              return m.starts_with("[warning]") && m.find(want) != std::string::npos;
+          }) == 1);
+    REQUIRE(r->finish().has_value());
+    CHECK(r->validationErrorCount() == 0);
 }
 
 TEST_CASE("packs only: builtin:pbr-spheres and DamagedHelmet from the two packs = the loose-file render") {

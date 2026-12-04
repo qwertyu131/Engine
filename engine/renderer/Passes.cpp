@@ -273,6 +273,11 @@ Result<void> ModelRenderer::makeIbl(const EnvironmentDesc& environment) {
     iblOwned_.push_back(*lutSmp);
     frameResources_ = {{"specularEnvTexture", specTex}, {"irradianceEnvTexture", irrTex}, {"brdfLutTexture", lutTex},
                        {"envSampler", *envSmp},          {"brdfLutSampler", *lutSmp}};
+    // Plan F6 Task 4: the LAYER group's sheen frame bindings (material_ext.hlsli). Placeholders until plan F6 Task 5
+    // makes the Charlie cube and LUTs; no Task 4 shader samples them (the group bodies are stubs).
+    frameResources_["charlieEnvTexture"] = specTex;
+    frameResources_["charlieLutTexture"] = lutTex;
+    frameResources_["sheenELutTexture"] = lutTex;
     return {};
 }
 
@@ -577,6 +582,7 @@ Result<void> ModelRenderer::makeDrawResources() {
 
 void ModelRenderer::planDeformation() {
     const RenderCVars& rc = renderCVars();
+    const MaterialSettings settings = materialSettings(); // plan F6 Task 4
     forceCpu_ = rc.deformForceCpu->getBool();
     const int tier = tier_ == "T0" ? 0 : tier_ == "T1" ? 1 : 2;
     const auto maxJoints = static_cast<uint32_t>(std::max(0, rc.skinT0MaxJoints->getInt()));
@@ -608,10 +614,13 @@ void ModelRenderer::planDeformation() {
             res.plan.skinIndex = skinned ? node.skin : -1;
             res.plan.joints = joints;
             res.plan.targets = static_cast<uint32_t>(ap.targets.size());
-            // Plan F6 Task 3: the material's key bits (KHR_materials_unlit with r.Material.Unlit = 1).
+            // Plan F6 Task 3 / 4: the material's key bits (UNLIT, LAYER, TRANS from the material and the r.Material.*
+            // / r.Transmission.Enable cvars), then the groups this device can bind (the binding budget, Review Focus 4).
             MaterialKeyBits mb;
-            mb.unlit = g.material >= 0 && static_cast<size_t>(g.material) < model_.materials.size() &&
-                       model_.materials[static_cast<size_t>(g.material)].unlit && rc.materialUnlit->getBool();
+            if (g.material >= 0 && static_cast<size_t>(g.material) < model_.materials.size()) {
+                mb = materialKeyBits(model_.materials[static_cast<size_t>(g.material)], settings);
+            }
+            mb = fitMaterialBindings(mb, dev_.caps(), nullptr);
             res.key = permutationFor(tierIndex_, res.plan, skinned, morph, mb); // plan F5 Task 4: the one key source
             res.animatedBounds = skinned || morph;
             if (res.animatedBounds) {
@@ -800,6 +809,7 @@ Result<const ModelRenderer::Permutation*> ModelRenderer::permutation(const Permu
         for (const ReflectedResource& res : r->resources) {
             const size_t want = res.name == "Frame"      ? sizeof(FrameCB)
                                 : res.name == "Material" ? sizeof(MaterialCB)
+                                : res.name == "MaterialExt" ? sizeof(MaterialExtCB) // plan F6 Task 4
                                 : res.name == "Object"   ? sizeof(ObjectCB)
                                 : res.name == "Lights"   ? lightsCBSize(tierMaxLights_)
                                 : res.name == "Shadows"  ? sizeof(ShadowsCB)
@@ -1249,6 +1259,26 @@ Result<BindGroupHandle> ModelRenderer::materialGroup(const Pipeline& p, const Dr
         res[std::string(names[s]) + "Texture"] = m.textures[s];
         res[std::string(names[s]) + "Sampler"] = m.samplers[s];
     }
+    // Plan F6 Task 4: the LAYER / TRANS bindings (shaders/pbr/material_ext.hlsli), named for every key: group() binds
+    // only the ones the pipeline's reflection lists.
+    BufferBinding xb;
+    xb.buffer = m.extCbuffer;
+    xb.size = sizeof(MaterialExtCB);
+    res["MaterialExt"] = xb;
+    static constexpr const char* kExtTextureNames[kExtSlots] = {
+        "clearcoatTexture",     "clearcoatRoughnessTexture",   "clearcoatNormalTexture", "sheenColorTexture",
+        "sheenRoughnessTexture", "specularTexture",            "specularColorTexture",   "iridescenceTexture",
+        "iridescenceThicknessTexture", "anisotropyTexture",    "transmissionTexture",    "thicknessTexture",
+        "diffuseTransmissionTexture",  "diffuseTransmissionColorTexture"};
+    static constexpr const char* kExtSamplerNames[kExtSamplers] = {
+        "clearcoatSampler", "sheenSampler", "specularSampler", "iridescenceSampler", "anisotropySampler",
+        "transmissionSampler", "diffuseTransmissionSampler"};
+    for (uint32_t s = 0; s < kExtSlots; ++s) {
+        res[kExtTextureNames[s]] = m.extTextures[s];
+    }
+    for (uint32_t s = 0; s < kExtSamplers; ++s) {
+        res[kExtSamplerNames[s]] = m.extSamplers[s];
+    }
     auto g = group(p, 2, res);
     if (!g) {
         return std::unexpected(g.error());
@@ -1518,10 +1548,14 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
             }
             const auto lkey = std::make_pair(*p, *sel);
             if (!lightGroups.count(lkey)) {
+                // Plan F6 Task 4: the TRANS group's transmission target (material_ext.hlsli): a placeholder (the 1 x 1
+                // white texture) until plan F6 Task 7 renders the target; no Task 4 shader samples it.
                 const std::map<std::string, Resource> res{{"Lights", lightsCbs[*sel]},
                                                           {"Shadows", shadowsCb},
                                                           {"shadowAtlas", shadowTexture},
-                                                          {"shadowSampler", shadowSampler_}};
+                                                          {"shadowSampler", shadowSampler_},
+                                                          {"transmissionFramebufferTexture", noShadowTexture_},
+                                                          {"transmissionFramebufferSampler", shadowSampler_}};
                 auto lg = group(**p, 1, res);
                 if (!lg) {
                     return std::unexpected(lg.error());

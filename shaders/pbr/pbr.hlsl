@@ -5,10 +5,13 @@
 //
 // Permutations (shaders/pbr/permutations.json): TIER=0|1|2 x FG_SKIN x FG_MORPH x FG_UNLIT (plan F6 Task 3: UNLIT1 for a
 // KHR_materials_unlit material, pbrShader MATERIAL_UNLIT).
-// FG_CLEARCOAT_SHEEN_SPEC and FG_TRANSMISSION_VOLUME are reserved (F6) and compile as no-ops.
+// Plan F6 Task 4: x FG_CLEARCOAT_SHEEN_SPEC (key LAYER) x FG_TRANSMISSION_VOLUME (key TRANS), FG_UNLIT excluding both
+// ("exclusive"); their bindings are shaders/pbr/material_ext.hlsli, their bodies stubs (the base result) until plan
+// Tasks 5-8 port the Sample-Viewer functions.
 // alphaMode, double-sided, texture-coordinate sets and KHR_texture_transform are uniforms
 // (Material cbuffer), not defines, to stay within K-A's <= 64 variants per backend.
 #include "../common/bindings.hlsli"
+#include "material_ext.hlsli"
 #include "../common/vertex.hlsli"
 #include "../common/skin.hlsli"
 #include "../common/morph.hlsli"
@@ -161,10 +164,12 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
     const float perceptualRoughness = clamp(pbrParams.y * mrSample.g, 0.0, 1.0);
 
 #if FG_CLEARCOAT_SHEEN_SPEC
-    // Reserved feature group (F6: KHR_materials_clearcoat / sheen / specular): no-op in F1.
+    // LAYER group (plan F6 Task 4 stub: the base result). Tasks 5 / 6 port getClearCoatInfo, getSheenInfo,
+    // getSpecularInfo (pbrShader / materialInfoShader), getIridescenceInfo, getAnisotropyInfo and retroreflection here.
 #endif
 #if FG_TRANSMISSION_VOLUME
-    // Reserved feature group (F6: KHR_materials_transmission / volume): no-op in F1.
+    // TRANS group (plan F6 Task 4 stub: the base result). Tasks 7 / 8 port getTransmissionInfo, getVolumeInfo,
+    // dispersion and getDiffuseTransmissionInfo here.
 #endif
 
     // Occlusion applies to the IBL term only (sampled here, in uniform control flow, for both branches below).

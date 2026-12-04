@@ -3,6 +3,7 @@
 #include "Capabilities.h"
 
 #include "Lights.h"
+#include "Permutation.h"
 #include "RenderSettings.h"
 #include "TextureUpload.h"
 #include "asset/Extensions.h"
@@ -51,6 +52,7 @@ enum class Detail : uint8_t {
     ShadowFilter,      // Hard | PCF (3 x 3) | Fallback PCF for PCSS
     Basisu,            // the KTX2 transcode target (TextureUpload.cpp transcodeSupport, Ktx2.cpp order)
     Anisotropy,        // plan F6 Task 2: "<n>x, LINEAR mag + MIPMAP_LINEAR min" or the reason it is off
+    MaterialExt,       // plan F6 Task 4: the binding-budget group drop, then "renders from F6, Task <n>" (kMaterialExt)
 };
 
 struct Cell {
@@ -88,7 +90,10 @@ constexpr Cell kClustered{S::Fallback, "forward: clustered lighting from F8"};
 constexpr Cell kSpecular{S::On, "GGX specular lobe"};
 constexpr Cell kIrradiance{S::On, "irradiance map"};
 constexpr Cell kOcclusion{S::On, "glTF occlusion texture"};
-constexpr Cell kF6{S::Off, "from F6"};
+constexpr Cell kLayer{S::On, "shader-only (LAYER group)"}; // plan F6 Task 4
+constexpr Cell kTrans{S::On, "shader-only (TRANS group)"};
+constexpr Cell kTransmissionPass{S::On, "transmission pass (TRANS group)"}; // Detail::Transmission from plan F6 Task 7
+constexpr Cell kVariants{S::On, "material variants (key rebuild per selection)"};
 constexpr Cell kUvTransform{S::On, "shader-only UV matrix (base texture slots; extension slots with their extension)"};
 constexpr Cell kUnlit{S::On, "shader-only (UNLIT key)"};          // plan F6 Task 3
 constexpr Cell kUniform{S::On, "shader-only (uniform)"};            // plan F6 Task 3: a base-key uniform
@@ -139,8 +144,6 @@ constexpr CapabilityRow kRows[] = {
         "KHR_meshopt_compression", Detail::None},
     {"KHR_mesh_quantization", {kDecode, kDecode, kDecode}, CapsReq::None, kDecode, "", kNone, Use::Extension,
         "KHR_mesh_quantization", Detail::None},
-    {"transmission", {kF6, kF6, kF6}, CapsReq::None, kF6, "r.Transmission.Quality", kNone, Use::Extension,
-        "KHR_materials_transmission", Detail::None},
     {"TAA", {kF8, kF8, kF8}, CapsReq::None, kF8, "r.TAA.Enable", {"0", S::Off, ""}, Use::Always, "", Detail::None},
     {"bloom", {kF8, kF8, kF8}, CapsReq::None, kF8, "r.Bloom.Quality", {"0", S::Off, ""}, Use::Always, "", Detail::None},
     {"screen percentage", {kF8, kF8, kF8}, CapsReq::None, kF8, "r.ScreenPercentage", kNone, Use::Always, "",
@@ -164,7 +167,91 @@ constexpr CapabilityRow kRows[] = {
     // goal; plan F6 Global Constraints, plan owner decision 2026-12-04).
     {"EXT_mesh_gpu_instancing", {kInstancing, kInstancing, kInstancing}, CapsReq::None, kInstancing, "", kNone,
         Use::Extension, "EXT_mesh_gpu_instancing", Detail::None},
+    // Plan F6 Task 4: one row per remaining material extension (they replace the F5 "transmission" row). Each is OFF
+    // "renders from F6, Task <n>" until its task renders it (kMaterialExt), which wins over its cvar's 0 (the cvar cannot
+    // enable what does not render yet); a group the device cannot bind is the FALLBACK of the binding budget first.
+    {"KHR_materials_clearcoat", {kLayer, kLayer, kLayer}, CapsReq::None, kLayer, "r.Material.Clearcoat",
+        {"0", S::Off, ""}, Use::Extension, "KHR_materials_clearcoat", Detail::MaterialExt},
+    {"KHR_materials_sheen", {kLayer, kLayer, kLayer}, CapsReq::None, kLayer, "r.Material.Sheen", {"0", S::Off, ""},
+        Use::Extension, "KHR_materials_sheen", Detail::MaterialExt},
+    {"KHR_materials_specular", {kLayer, kLayer, kLayer}, CapsReq::None, kLayer, "r.Material.Specular",
+        {"0", S::Off, ""}, Use::Extension, "KHR_materials_specular", Detail::MaterialExt},
+    {"KHR_materials_iridescence", {kLayer, kLayer, kLayer}, CapsReq::None, kLayer, "r.Material.Iridescence",
+        {"0", S::Off, ""}, Use::Extension, "KHR_materials_iridescence", Detail::MaterialExt},
+    {"KHR_materials_anisotropy", {kLayer, kLayer, kLayer}, CapsReq::None, kLayer, "r.Material.Anisotropy",
+        {"0", S::Off, ""}, Use::Extension, "KHR_materials_anisotropy", Detail::MaterialExt},
+    {"KHR_materials_retroreflection", {kLayer, kLayer, kLayer}, CapsReq::None, kLayer, "r.Material.Retroreflection",
+        {"0", S::Off, ""}, Use::Extension, "KHR_materials_retroreflection", Detail::MaterialExt},
+    {"KHR_materials_transmission", {kTransmissionPass, kTransmissionPass, kTransmissionPass}, CapsReq::None,
+        kTransmissionPass, "r.Transmission.Enable", {"0", S::Off, ""}, Use::Extension, "KHR_materials_transmission",
+        Detail::MaterialExt},
+    {"KHR_materials_volume", {kTrans, kTrans, kTrans}, CapsReq::None, kTrans, "r.Material.Volume", {"0", S::Off, ""},
+        Use::Extension, "KHR_materials_volume", Detail::MaterialExt},
+    {"KHR_materials_dispersion", {kTrans, kTrans, kTrans}, CapsReq::None, kTrans, "r.Material.Dispersion",
+        {"0", S::Off, ""}, Use::Extension, "KHR_materials_dispersion", Detail::MaterialExt},
+    {"KHR_materials_diffuse_transmission", {kTrans, kTrans, kTrans}, CapsReq::None, kTrans,
+        "r.Material.DiffuseTransmission", {"0", S::Off, ""}, Use::Extension, "KHR_materials_diffuse_transmission",
+        Detail::MaterialExt},
+    {"KHR_materials_variants", {kVariants, kVariants, kVariants}, CapsReq::None, kVariants, "", kNone, Use::Extension,
+        "KHR_materials_variants", Detail::MaterialExt},
 };
+
+// Plan F6 Task 4: per Detail::MaterialExt row, its feature group and the plan F6 task that renders it (0 = rendered).
+// A task flips its rows by setting `task` to 0.
+enum class Group : uint8_t { None, Layer, Trans };
+struct MaterialExtRow {
+    std::string_view id;
+    Group group;
+    int task;
+};
+constexpr MaterialExtRow kMaterialExt[] = {
+    {"KHR_materials_clearcoat", Group::Layer, 5},       {"KHR_materials_sheen", Group::Layer, 5},
+    {"KHR_materials_specular", Group::Layer, 5},        {"KHR_materials_iridescence", Group::Layer, 6},
+    {"KHR_materials_anisotropy", Group::Layer, 6},      {"KHR_materials_retroreflection", Group::Layer, 6},
+    {"KHR_materials_transmission", Group::Trans, 7},    {"KHR_materials_volume", Group::Trans, 7},
+    {"KHR_materials_dispersion", Group::Trans, 7},      {"KHR_materials_diffuse_transmission", Group::Trans, 8},
+    {"KHR_materials_variants", Group::None, 8},
+};
+const MaterialExtRow* materialExtRow(std::string_view id) {
+    for (const MaterialExtRow& r : kMaterialExt) {
+        if (r.id == id) {
+            return &r;
+        }
+    }
+    return nullptr;
+}
+
+// The group-drop text of `group` for an asset (the binding budget, Permutation.h fitMaterialBindings): the asset's
+// enabled LAYER / TRANS extensions taken as one key (the worst case of its materials). Empty: the group fits.
+std::string groupDrop(Group group, const ResolveInput& in) {
+    if (!in.usage || group == Group::None) {
+        return {};
+    }
+    const MaterialSettings s = materialSettings();
+    const auto used = [&](std::string_view e, bool on) {
+        return on && std::find(in.usage->extensionsUsed.begin(), in.usage->extensionsUsed.end(), e) !=
+                         in.usage->extensionsUsed.end();
+    };
+    MaterialKeyBits want;
+    want.layer = used("KHR_materials_clearcoat", s.clearcoat) || used("KHR_materials_sheen", s.sheen) ||
+                 used("KHR_materials_specular", s.specular) || used("KHR_materials_iridescence", s.iridescence) ||
+                 used("KHR_materials_anisotropy", s.anisotropy) ||
+                 used("KHR_materials_retroreflection", s.retroreflection);
+    want.transmission = used("KHR_materials_transmission", s.transmission) || used("KHR_materials_volume", s.volume) ||
+                        used("KHR_materials_dispersion", s.dispersion) ||
+                        used("KHR_materials_diffuse_transmission", s.diffuseTransmission);
+    const MaterialKeyBits kept = fitMaterialBindings(want, in.caps, nullptr);
+    const uint32_t limit = in.caps.maxBindingsPerStage.sampler;
+    if (group == Group::Layer && want.layer && !kept.layer) {
+        return std::format("base PBR: LAYER group dropped ({} samplers > {})", pbrSamplerBudget(want), limit);
+    }
+    if (group == Group::Trans && want.transmission && !kept.transmission) {
+        MaterialKeyBits alone;
+        alone.transmission = true; // LAYER went first
+        return std::format("base PBR: TRANS group dropped ({} samplers > {})", pbrSamplerBudget(alone), limit);
+    }
+    return {};
+}
 // clang-format on
 
 std::string valueText(const CVar& c) {
@@ -373,6 +460,20 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
             return;
         }
         out = {out.feature, S::On, std::format("{}x, LINEAR mag + MIPMAP_LINEAR min{}", n, pending), out.cvar, out.used};
+        return;
+    }
+    case Detail::MaterialExt: {
+        const MaterialExtRow* e = materialExtRow(row.id);
+        if (!e) {
+            return;
+        }
+        if (const std::string drop = groupDrop(e->group, in); !drop.empty()) {
+            out = {out.feature, S::Fallback, drop, out.cvar, out.used};
+            return;
+        }
+        if (e->task > 0) {
+            out = {out.feature, S::Off, std::format("renders from F6, Task {}", e->task), out.cvar, out.used};
+        }
         return;
     }
     case Detail::Basisu: {

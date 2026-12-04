@@ -1,0 +1,4165 @@
+{
+ "comment": "Plan F6 Task 4: the pbr base keys' reflection resource lists at the Task 3 commit (3df0731, the last change to the base Material cbuffer), copied from the loose shader library build/win-msvc/shaders/pbr/<target>/<key>/pbr.<entry>.<target>.refl.json (byte-equal to the packs, unit.renderer.permutation 'packs only'). tests/unit/renderer/test_binding_budget.cpp compares the Task 4 base keys (<key>_LAYER0_TRANS0) with these lists.",
+ "targets": {
+  "spirv": {
+   "T2_SKIN0_MORPH0_UNLIT0": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "binding": 0,
+       "set": 3
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "specularEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "binding": 1,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "irradianceEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "binding": 2,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "brdfLutTexture",
+      "space": 0,
+      "targetBinding": {
+       "binding": 3,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "sampler",
+      "name": "envSampler",
+      "space": 0,
+      "targetBinding": {
+       "binding": 4,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "sampler",
+      "name": "brdfLutSampler",
+      "space": 0,
+      "targetBinding": {
+       "binding": 5,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Lights",
+      "sizeBytes": 4144,
+      "space": 1,
+      "targetBinding": {
+       "binding": 0,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Shadows",
+      "sizeBytes": 6144,
+      "space": 1,
+      "targetBinding": {
+       "binding": 1,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "shadowAtlas",
+      "space": 1,
+      "targetBinding": {
+       "binding": 2,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "sampler",
+      "name": "shadowSampler",
+      "space": 1,
+      "targetBinding": {
+       "binding": 3,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "binding": 0,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 1,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "metallicRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 2,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "normalTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 3,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "occlusionTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 4,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "texture",
+      "name": "emissiveTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 5,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 6,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "sampler",
+      "name": "metallicRoughnessSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 7,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "sampler",
+      "name": "normalSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 8,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 9,
+      "kind": "sampler",
+      "name": "occlusionSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 9,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 10,
+      "kind": "sampler",
+      "name": "emissiveSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 10,
+       "set": 2
+      }
+     }
+    ]
+   },
+   "T2_SKIN0_MORPH0_UNLIT1": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "binding": 0,
+       "set": 3
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "binding": 0,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 1,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 6,
+       "set": 2
+      }
+     }
+    ]
+   },
+   "T2_SKIN0_MORPH1_UNLIT0": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "binding": 0,
+       "set": 3
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "storage_ro",
+      "name": "morphDeltas",
+      "space": 3,
+      "targetBinding": {
+       "binding": 3,
+       "set": 3
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "storage_ro",
+      "name": "morphTargetWeights",
+      "space": 3,
+      "targetBinding": {
+       "binding": 4,
+       "set": 3
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "specularEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "binding": 1,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "irradianceEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "binding": 2,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "brdfLutTexture",
+      "space": 0,
+      "targetBinding": {
+       "binding": 3,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "sampler",
+      "name": "envSampler",
+      "space": 0,
+      "targetBinding": {
+       "binding": 4,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "sampler",
+      "name": "brdfLutSampler",
+      "space": 0,
+      "targetBinding": {
+       "binding": 5,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Lights",
+      "sizeBytes": 4144,
+      "space": 1,
+      "targetBinding": {
+       "binding": 0,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Shadows",
+      "sizeBytes": 6144,
+      "space": 1,
+      "targetBinding": {
+       "binding": 1,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "shadowAtlas",
+      "space": 1,
+      "targetBinding": {
+       "binding": 2,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "sampler",
+      "name": "shadowSampler",
+      "space": 1,
+      "targetBinding": {
+       "binding": 3,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "binding": 0,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 1,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "metallicRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 2,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "normalTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 3,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "occlusionTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 4,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "texture",
+      "name": "emissiveTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 5,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 6,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "sampler",
+      "name": "metallicRoughnessSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 7,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "sampler",
+      "name": "normalSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 8,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 9,
+      "kind": "sampler",
+      "name": "occlusionSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 9,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 10,
+      "kind": "sampler",
+      "name": "emissiveSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 10,
+       "set": 2
+      }
+     }
+    ]
+   },
+   "T2_SKIN0_MORPH1_UNLIT1": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "binding": 0,
+       "set": 3
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "storage_ro",
+      "name": "morphDeltas",
+      "space": 3,
+      "targetBinding": {
+       "binding": 3,
+       "set": 3
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "storage_ro",
+      "name": "morphTargetWeights",
+      "space": 3,
+      "targetBinding": {
+       "binding": 4,
+       "set": 3
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "binding": 0,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 1,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 6,
+       "set": 2
+      }
+     }
+    ]
+   },
+   "T2_SKIN1_MORPH0_UNLIT0": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "binding": 0,
+       "set": 3
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "storage_ro",
+      "name": "jointMatrices",
+      "space": 3,
+      "targetBinding": {
+       "binding": 2,
+       "set": 3
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "specularEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "binding": 1,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "irradianceEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "binding": 2,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "brdfLutTexture",
+      "space": 0,
+      "targetBinding": {
+       "binding": 3,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "sampler",
+      "name": "envSampler",
+      "space": 0,
+      "targetBinding": {
+       "binding": 4,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "sampler",
+      "name": "brdfLutSampler",
+      "space": 0,
+      "targetBinding": {
+       "binding": 5,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Lights",
+      "sizeBytes": 4144,
+      "space": 1,
+      "targetBinding": {
+       "binding": 0,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Shadows",
+      "sizeBytes": 6144,
+      "space": 1,
+      "targetBinding": {
+       "binding": 1,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "shadowAtlas",
+      "space": 1,
+      "targetBinding": {
+       "binding": 2,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "sampler",
+      "name": "shadowSampler",
+      "space": 1,
+      "targetBinding": {
+       "binding": 3,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "binding": 0,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 1,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "metallicRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 2,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "normalTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 3,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "occlusionTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 4,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "texture",
+      "name": "emissiveTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 5,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 6,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "sampler",
+      "name": "metallicRoughnessSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 7,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "sampler",
+      "name": "normalSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 8,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 9,
+      "kind": "sampler",
+      "name": "occlusionSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 9,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 10,
+      "kind": "sampler",
+      "name": "emissiveSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 10,
+       "set": 2
+      }
+     }
+    ]
+   },
+   "T2_SKIN1_MORPH0_UNLIT1": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "binding": 0,
+       "set": 3
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "storage_ro",
+      "name": "jointMatrices",
+      "space": 3,
+      "targetBinding": {
+       "binding": 2,
+       "set": 3
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "binding": 0,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 1,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 6,
+       "set": 2
+      }
+     }
+    ]
+   },
+   "T2_SKIN1_MORPH1_UNLIT0": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "binding": 0,
+       "set": 3
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "storage_ro",
+      "name": "jointMatrices",
+      "space": 3,
+      "targetBinding": {
+       "binding": 2,
+       "set": 3
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "storage_ro",
+      "name": "morphDeltas",
+      "space": 3,
+      "targetBinding": {
+       "binding": 3,
+       "set": 3
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "storage_ro",
+      "name": "morphTargetWeights",
+      "space": 3,
+      "targetBinding": {
+       "binding": 4,
+       "set": 3
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "specularEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "binding": 1,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "irradianceEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "binding": 2,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "brdfLutTexture",
+      "space": 0,
+      "targetBinding": {
+       "binding": 3,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "sampler",
+      "name": "envSampler",
+      "space": 0,
+      "targetBinding": {
+       "binding": 4,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "sampler",
+      "name": "brdfLutSampler",
+      "space": 0,
+      "targetBinding": {
+       "binding": 5,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Lights",
+      "sizeBytes": 4144,
+      "space": 1,
+      "targetBinding": {
+       "binding": 0,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Shadows",
+      "sizeBytes": 6144,
+      "space": 1,
+      "targetBinding": {
+       "binding": 1,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "shadowAtlas",
+      "space": 1,
+      "targetBinding": {
+       "binding": 2,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "sampler",
+      "name": "shadowSampler",
+      "space": 1,
+      "targetBinding": {
+       "binding": 3,
+       "set": 1
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "binding": 0,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 1,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "metallicRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 2,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "normalTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 3,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "occlusionTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 4,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "texture",
+      "name": "emissiveTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 5,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 6,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "sampler",
+      "name": "metallicRoughnessSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 7,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "sampler",
+      "name": "normalSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 8,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 9,
+      "kind": "sampler",
+      "name": "occlusionSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 9,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 10,
+      "kind": "sampler",
+      "name": "emissiveSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 10,
+       "set": 2
+      }
+     }
+    ]
+   },
+   "T2_SKIN1_MORPH1_UNLIT1": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "binding": 0,
+       "set": 3
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "storage_ro",
+      "name": "jointMatrices",
+      "space": 3,
+      "targetBinding": {
+       "binding": 2,
+       "set": 3
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "storage_ro",
+      "name": "morphDeltas",
+      "space": 3,
+      "targetBinding": {
+       "binding": 3,
+       "set": 3
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "storage_ro",
+      "name": "morphTargetWeights",
+      "space": 3,
+      "targetBinding": {
+       "binding": 4,
+       "set": 3
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "binding": 0,
+       "set": 0
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "binding": 0,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "binding": 1,
+       "set": 2
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "binding": 6,
+       "set": 2
+      }
+     }
+    ]
+   }
+  },
+  "dxbc": {
+   "T0_SKIN0_MORPH0_UNLIT0": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "specularEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "irradianceEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "brdfLutTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "sampler",
+      "name": "envSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "sampler",
+      "name": "brdfLutSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Lights",
+      "sizeBytes": 560,
+      "space": 1,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Shadows",
+      "sizeBytes": 6144,
+      "space": 1,
+      "targetBinding": {
+       "register": "b2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "shadowAtlas",
+      "space": 1,
+      "targetBinding": {
+       "register": "t3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "sampler",
+      "name": "shadowSampler",
+      "space": 1,
+      "targetBinding": {
+       "register": "s2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "metallicRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "normalTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "occlusionTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t7"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "texture",
+      "name": "emissiveTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t8"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "sampler",
+      "name": "metallicRoughnessSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "sampler",
+      "name": "normalSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 9,
+      "kind": "sampler",
+      "name": "occlusionSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 10,
+      "kind": "sampler",
+      "name": "emissiveSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s7"
+      }
+     }
+    ]
+   },
+   "T0_SKIN0_MORPH0_UNLIT1": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s0"
+      }
+     }
+    ]
+   },
+   "T0_SKIN0_MORPH1_UNLIT0": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "specularEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "irradianceEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "brdfLutTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "sampler",
+      "name": "envSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "sampler",
+      "name": "brdfLutSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Lights",
+      "sizeBytes": 560,
+      "space": 1,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Shadows",
+      "sizeBytes": 6144,
+      "space": 1,
+      "targetBinding": {
+       "register": "b2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "shadowAtlas",
+      "space": 1,
+      "targetBinding": {
+       "register": "t3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "sampler",
+      "name": "shadowSampler",
+      "space": 1,
+      "targetBinding": {
+       "register": "s2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "metallicRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "normalTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "occlusionTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t7"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "texture",
+      "name": "emissiveTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t8"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "sampler",
+      "name": "metallicRoughnessSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "sampler",
+      "name": "normalSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 9,
+      "kind": "sampler",
+      "name": "occlusionSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 10,
+      "kind": "sampler",
+      "name": "emissiveSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s7"
+      }
+     }
+    ]
+   },
+   "T0_SKIN0_MORPH1_UNLIT1": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s0"
+      }
+     }
+    ]
+   },
+   "T0_SKIN1_MORPH0_UNLIT0": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Skin",
+      "sizeBytes": 8192,
+      "space": 3,
+      "targetBinding": {
+       "register": "b2"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "specularEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "irradianceEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "brdfLutTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "sampler",
+      "name": "envSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "sampler",
+      "name": "brdfLutSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Lights",
+      "sizeBytes": 560,
+      "space": 1,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Shadows",
+      "sizeBytes": 6144,
+      "space": 1,
+      "targetBinding": {
+       "register": "b2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "shadowAtlas",
+      "space": 1,
+      "targetBinding": {
+       "register": "t3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "sampler",
+      "name": "shadowSampler",
+      "space": 1,
+      "targetBinding": {
+       "register": "s2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "metallicRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "normalTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "occlusionTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t7"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "texture",
+      "name": "emissiveTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t8"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "sampler",
+      "name": "metallicRoughnessSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "sampler",
+      "name": "normalSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 9,
+      "kind": "sampler",
+      "name": "occlusionSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 10,
+      "kind": "sampler",
+      "name": "emissiveSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s7"
+      }
+     }
+    ]
+   },
+   "T0_SKIN1_MORPH0_UNLIT1": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Skin",
+      "sizeBytes": 8192,
+      "space": 3,
+      "targetBinding": {
+       "register": "b2"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s0"
+      }
+     }
+    ]
+   },
+   "T0_SKIN1_MORPH1_UNLIT0": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Skin",
+      "sizeBytes": 8192,
+      "space": 3,
+      "targetBinding": {
+       "register": "b2"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "specularEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "irradianceEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "brdfLutTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "sampler",
+      "name": "envSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "sampler",
+      "name": "brdfLutSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Lights",
+      "sizeBytes": 560,
+      "space": 1,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Shadows",
+      "sizeBytes": 6144,
+      "space": 1,
+      "targetBinding": {
+       "register": "b2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "shadowAtlas",
+      "space": 1,
+      "targetBinding": {
+       "register": "t3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "sampler",
+      "name": "shadowSampler",
+      "space": 1,
+      "targetBinding": {
+       "register": "s2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "metallicRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "normalTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "occlusionTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t7"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "texture",
+      "name": "emissiveTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t8"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "sampler",
+      "name": "metallicRoughnessSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "sampler",
+      "name": "normalSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 9,
+      "kind": "sampler",
+      "name": "occlusionSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 10,
+      "kind": "sampler",
+      "name": "emissiveSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s7"
+      }
+     }
+    ]
+   },
+   "T0_SKIN1_MORPH1_UNLIT1": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Skin",
+      "sizeBytes": 8192,
+      "space": 3,
+      "targetBinding": {
+       "register": "b2"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s0"
+      }
+     }
+    ]
+   },
+   "T1_SKIN0_MORPH0_UNLIT0": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "specularEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "irradianceEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "brdfLutTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "sampler",
+      "name": "envSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "sampler",
+      "name": "brdfLutSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Lights",
+      "sizeBytes": 4144,
+      "space": 1,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Shadows",
+      "sizeBytes": 6144,
+      "space": 1,
+      "targetBinding": {
+       "register": "b2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "shadowAtlas",
+      "space": 1,
+      "targetBinding": {
+       "register": "t3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "sampler",
+      "name": "shadowSampler",
+      "space": 1,
+      "targetBinding": {
+       "register": "s2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "metallicRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "normalTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "occlusionTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t7"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "texture",
+      "name": "emissiveTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t8"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "sampler",
+      "name": "metallicRoughnessSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "sampler",
+      "name": "normalSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 9,
+      "kind": "sampler",
+      "name": "occlusionSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 10,
+      "kind": "sampler",
+      "name": "emissiveSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s7"
+      }
+     }
+    ]
+   },
+   "T1_SKIN0_MORPH0_UNLIT1": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s0"
+      }
+     }
+    ]
+   },
+   "T1_SKIN0_MORPH1_UNLIT0": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "storage_ro",
+      "name": "morphDeltas",
+      "space": 3,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "storage_ro",
+      "name": "morphTargetWeights",
+      "space": 3,
+      "targetBinding": {
+       "register": "t1"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "specularEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "irradianceEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "brdfLutTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "sampler",
+      "name": "envSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "sampler",
+      "name": "brdfLutSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Lights",
+      "sizeBytes": 4144,
+      "space": 1,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Shadows",
+      "sizeBytes": 6144,
+      "space": 1,
+      "targetBinding": {
+       "register": "b2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "shadowAtlas",
+      "space": 1,
+      "targetBinding": {
+       "register": "t3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "sampler",
+      "name": "shadowSampler",
+      "space": 1,
+      "targetBinding": {
+       "register": "s2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "metallicRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "normalTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "occlusionTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t7"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "texture",
+      "name": "emissiveTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t8"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "sampler",
+      "name": "metallicRoughnessSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "sampler",
+      "name": "normalSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 9,
+      "kind": "sampler",
+      "name": "occlusionSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 10,
+      "kind": "sampler",
+      "name": "emissiveSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s7"
+      }
+     }
+    ]
+   },
+   "T1_SKIN0_MORPH1_UNLIT1": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "storage_ro",
+      "name": "morphDeltas",
+      "space": 3,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "storage_ro",
+      "name": "morphTargetWeights",
+      "space": 3,
+      "targetBinding": {
+       "register": "t1"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s0"
+      }
+     }
+    ]
+   },
+   "T1_SKIN1_MORPH0_UNLIT0": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "storage_ro",
+      "name": "jointMatrices",
+      "space": 3,
+      "targetBinding": {
+       "register": "t0"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "specularEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "irradianceEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "brdfLutTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "sampler",
+      "name": "envSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "sampler",
+      "name": "brdfLutSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Lights",
+      "sizeBytes": 4144,
+      "space": 1,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Shadows",
+      "sizeBytes": 6144,
+      "space": 1,
+      "targetBinding": {
+       "register": "b2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "shadowAtlas",
+      "space": 1,
+      "targetBinding": {
+       "register": "t3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "sampler",
+      "name": "shadowSampler",
+      "space": 1,
+      "targetBinding": {
+       "register": "s2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "metallicRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "normalTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "occlusionTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t7"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "texture",
+      "name": "emissiveTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t8"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "sampler",
+      "name": "metallicRoughnessSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "sampler",
+      "name": "normalSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 9,
+      "kind": "sampler",
+      "name": "occlusionSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 10,
+      "kind": "sampler",
+      "name": "emissiveSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s7"
+      }
+     }
+    ]
+   },
+   "T1_SKIN1_MORPH0_UNLIT1": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "storage_ro",
+      "name": "jointMatrices",
+      "space": 3,
+      "targetBinding": {
+       "register": "t0"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s0"
+      }
+     }
+    ]
+   },
+   "T1_SKIN1_MORPH1_UNLIT0": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "storage_ro",
+      "name": "jointMatrices",
+      "space": 3,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "storage_ro",
+      "name": "morphDeltas",
+      "space": 3,
+      "targetBinding": {
+       "register": "t1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "storage_ro",
+      "name": "morphTargetWeights",
+      "space": 3,
+      "targetBinding": {
+       "register": "t2"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "specularEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "irradianceEnvTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "brdfLutTexture",
+      "space": 0,
+      "targetBinding": {
+       "register": "t2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "sampler",
+      "name": "envSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "sampler",
+      "name": "brdfLutSampler",
+      "space": 0,
+      "targetBinding": {
+       "register": "s1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Lights",
+      "sizeBytes": 4144,
+      "space": 1,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Shadows",
+      "sizeBytes": 6144,
+      "space": 1,
+      "targetBinding": {
+       "register": "b2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "shadowAtlas",
+      "space": 1,
+      "targetBinding": {
+       "register": "t3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "sampler",
+      "name": "shadowSampler",
+      "space": 1,
+      "targetBinding": {
+       "register": "s2"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "metallicRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "normalTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "occlusionTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t7"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "texture",
+      "name": "emissiveTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t8"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s3"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "sampler",
+      "name": "metallicRoughnessSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s4"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "sampler",
+      "name": "normalSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s5"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 9,
+      "kind": "sampler",
+      "name": "occlusionSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s6"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 10,
+      "kind": "sampler",
+      "name": "emissiveSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s7"
+      }
+     }
+    ]
+   },
+   "T1_SKIN1_MORPH1_UNLIT1": {
+    "VSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "storage_ro",
+      "name": "jointMatrices",
+      "space": 3,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "storage_ro",
+      "name": "morphDeltas",
+      "space": 3,
+      "targetBinding": {
+       "register": "t1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "storage_ro",
+      "name": "morphTargetWeights",
+      "space": 3,
+      "targetBinding": {
+       "register": "t2"
+      }
+     }
+    ],
+    "PSMain": [
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 176,
+      "space": 0,
+      "targetBinding": {
+       "register": "b0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+       "register": "b1"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+       "register": "t0"
+      }
+     },
+     {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+       "register": "s0"
+      }
+     }
+    ]
+   }
+  }
+ }
+}

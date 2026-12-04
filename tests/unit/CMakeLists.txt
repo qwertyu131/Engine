@@ -472,6 +472,22 @@ if(TARGET shaders)
         SKIP_RETURN_CODE 77
         FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
+    # Plan F6 Task 4: the pbr binding budget (no GPU: the packs' reflection, D3D11 per-stage limits, the declared group
+    # budgets, the base keys' bindings as at Task 3).
+    add_executable(renderer_binding_budget_tests renderer/test_binding_budget.cpp common/CrashReport.h
+        common/CrashReport.cpp)
+    target_link_libraries(renderer_binding_budget_tests PRIVATE engine::renderer engine::rhi nlohmann_json::nlohmann_json
+        doctest::doctest)
+    target_compile_definitions(renderer_binding_budget_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/renderer/data")
+    add_dependencies(renderer_binding_budget_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_binding_budget_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    add_test(NAME unit.renderer.binding_budget COMMAND renderer_binding_budget_tests --no-version=true)
+    set_tests_properties(unit.renderer.binding_budget PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+
     # Reference mode (F3 Task 5): the IBL port (CPU vs GPU, engine/renderer internals) and the reference-mode cvars,
     # plus facade renders of degenerate scenes (Review Focus 5). Links the engine-internal renderer library as well.
     add_executable(renderer_reference_tests renderer/test_reference_mode.cpp common/CrashReport.h common/CrashReport.cpp)

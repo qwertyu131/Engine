@@ -201,10 +201,10 @@ public:
         // plan F2 Task 7).
         const bool vulkan = dev_.caps().backend == Backend::Vulkan;
         const std::string tier = vulkan ? "T2" : (dev_.caps().tier == 0 ? "T0" : "T1");
-        if (auto r = makePipeline(lit_, "pbr", tier + "_SKIN0_MORPH0_UNLIT0", true); !r) {
+        if (auto r = makePipeline(lit_, "pbr", tier + "_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0", true); !r) {
             return r;
         }
-        if (auto r = makePipeline(unlit_, "pbr", tier + "_SKIN0_MORPH0_UNLIT1", true); !r) {
+        if (auto r = makePipeline(unlit_, "pbr", tier + "_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0", true); !r) {
             return r;
         }
         if (auto r = makePipeline(sky_, "skybox", tierKey(dev_, "default"), false); !r) {

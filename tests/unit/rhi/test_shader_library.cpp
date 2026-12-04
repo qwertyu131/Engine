@@ -122,8 +122,11 @@ TEST_CASE("reflection carries the DXBC shaderModel: 5_0 by default, 4_0 for the 
         const char* key;
         const char* sm;
     };
-    for (const Case& c : {Case{"pbr", "T1_SKIN0_MORPH0_UNLIT0", "5_0"}, Case{"pbr", "T0_SKIN0_MORPH0_UNLIT0", "4_0"},
-                          Case{"pbr", "T0_SKIN1_MORPH1_UNLIT1", "4_0"}, Case{"color_triangle", "default", "5_0"},
+    for (const Case& c : {Case{"pbr", "T1_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0", "5_0"},
+                          Case{"pbr", "T0_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0", "4_0"},
+                          Case{"pbr", "T0_SKIN1_MORPH1_UNLIT1_LAYER0_TRANS0", "4_0"},
+                          Case{"pbr", "T0_SKIN0_MORPH0_UNLIT0_LAYER1_TRANS1", "4_0"}, // plan F6 Task 4
+                          Case{"color_triangle", "default", "5_0"},
                           Case{"color_triangle", "default-t0", "4_0"}, Case{"skybox", "default", "5_0"},
                           Case{"skybox", "default-t0", "4_0"}, Case{"textured", "default", "5_0"}}) {
         for (const char* entry : {"VSMain", "PSMain"}) {
@@ -136,7 +139,7 @@ TEST_CASE("reflection carries the DXBC shaderModel: 5_0 by default, 4_0 for the 
             CHECK(blob->reflection.dxbcPath == "cross");
         }
     }
-    auto spirv = ShaderLibrary::load(dir, "pbr", "VSMain", Backend::Vulkan, "T2_SKIN0_MORPH0_UNLIT0");
+    auto spirv = ShaderLibrary::load(dir, "pbr", "VSMain", Backend::Vulkan, "T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0");
     REQUIRE_MESSAGE(spirv.has_value(), (spirv ? std::string() : spirv.error().message));
     CHECK(spirv->reflection.shaderModel.empty());
 }

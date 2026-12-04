@@ -3,12 +3,15 @@
 // plan the capability resolver reports (Capabilities.h). name() reproduces the scripts/compile_shaders.py key of a
 // shader's axis list (KEY_NAMES: TIER -> T, FG_SKIN -> SKIN, FG_MORPH -> MORPH, FG_UNLIT -> UNLIT), the key a
 // .shaderpack entry / loose library directory carries:
-//   pbr    {TIER, FG_SKIN, FG_MORPH, FG_UNLIT}  "T2_SKIN1_MORPH0_UNLIT0"
+//   pbr    {TIER, FG_SKIN, FG_MORPH, FG_UNLIT, FG_CLEARCOAT_SHEEN_SPEC, FG_TRANSMISSION_VOLUME}
+//          "T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0" (plan F6 Task 4: KEY_NAMES LAYER / TRANS)
 //   shadow {TIER, FG_SKIN, FG_MORPH}            "T2_SKIN1_MORPH0"
 // Fine features stay uniform branches inside a permutation (r.Lighting.Specular, sg.LightingQuality, ...): they never
-// change a key. FG_CLEARCOAT_SHEEN_SPEC / FG_TRANSMISSION_VOLUME are reserved for F6 (always 0 until plan F6 Task 4).
+// change a key. Plan F6 Task 4: FG_CLEARCOAT_SHEEN_SPEC / FG_TRANSMISSION_VOLUME from the material (MaterialKeyBits).
 // Plan F6 Task 3: FG_UNLIT comes from the draw's material (MaterialKeyBits: KHR_materials_unlit and r.Material.Unlit).
 #include "Deform.h"
+
+#include <engine/rhi/DeviceCaps.h>
 
 #include <cstdint>
 #include <optional>
@@ -34,11 +37,12 @@ struct PermutationKey {
     friend bool operator==(const PermutationKey&, const PermutationKey&) = default;
 };
 
-inline constexpr std::string_view kPbrAxes[] = {"TIER", "FG_SKIN", "FG_MORPH", "FG_UNLIT"};
+inline constexpr std::string_view kPbrAxes[] = {"TIER", "FG_SKIN", "FG_MORPH", "FG_UNLIT",
+                                                "FG_CLEARCOAT_SHEEN_SPEC", "FG_TRANSMISSION_VOLUME"}; // plan F6 Task 4
 inline constexpr std::string_view kShadowAxes[] = {"TIER", "FG_SKIN", "FG_MORPH"};
 
-// The material part of a draw's key (plan F6 Task 3). unlit = KHR_materials_unlit with r.Material.Unlit = 1; layer /
-// transmission stay false until plan F6 Task 4 (the LAYER / TRANS feature groups).
+// The material part of a draw's key (plan F6 Task 3). unlit = KHR_materials_unlit with r.Material.Unlit = 1; plan F6
+// Task 4: layer / transmission = the LAYER / TRANS feature groups (GpuModel.h materialKeyBits).
 struct MaterialKeyBits {
     bool unlit = false;
     bool layer = false;
@@ -46,9 +50,19 @@ struct MaterialKeyBits {
 };
 
 // A draw's key: SKIN / MORPH only when its DeformPlan path is not Cpu (a CPU-deformed primitive draws its own stream 0
-// with SKIN0 MORPH0); UNLIT from `material` (plan F6 Task 3: pbrShader MATERIAL_UNLIT).
+// with SKIN0 MORPH0); UNLIT, LAYER, TRANS from `material` (plan F6 Task 3 / 4). Asserts !(unlit && (layer ||
+// transmission)) (the permutations.json "exclusive" rule).
 PermutationKey permutationFor(int tier, const DeformPlan& plan, bool skinned, bool morphed,
                               const MaterialKeyBits& material);
+
+// Plan F6 Task 4 (spec §6.2 "FALLBACK by texture count", Review Focus 4): the samplers per stage a pbr key binds
+// once every group body samples its textures: 8 base (frame env + LUT, shadow atlas, 5 material), + 5 LAYER (clearcoat,
+// sheen, specular, iridescence, anisotropy), + 3 TRANS (transmission, diffuse transmission, the transmission target).
+uint32_t pbrSamplerBudget(const MaterialKeyBits& material);
+// The groups of `material` a device can bind: while pbrSamplerBudget > caps.maxBindingsPerStage.sampler, LAYER is
+// dropped first, then TRANS. `why` (optional) gets the first drop: "base PBR: <LAYER|TRANS> group dropped (<n>
+// samplers > <limit>)", empty when nothing is dropped.
+MaterialKeyBits fitMaterialBindings(MaterialKeyBits material, const rhi::DeviceCaps& caps, std::string* why);
 
 // The inverse of name() for `axes` ("T2_SKIN1_MORPH0_UNLIT0"); nullopt when the text is not exactly such a key.
 std::optional<PermutationKey> parsePermutationKey(std::string_view key, std::span<const std::string_view> axes);

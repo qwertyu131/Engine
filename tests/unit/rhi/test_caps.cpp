@@ -392,15 +392,15 @@ TEST_CASE("FL10_0: a T1 (SM 5.0) PBR pipeline is rejected at creation (Review Fo
     auto dev = makeDevice(currentBackend().desc);
     // createShader keeps an SM 5.0 blob without handing it to the driver (it would fail there with a
     // debug-layer error); the pipeline is the one place that reports the tier.
-    const ShaderHandle vs1 = loadPbr(*dev, "VSMain", "T1_SKIN0_MORPH0_UNLIT0");
-    const ShaderHandle ps1 = loadPbr(*dev, "PSMain", "T1_SKIN0_MORPH0_UNLIT0");
+    const ShaderHandle vs1 = loadPbr(*dev, "VSMain", "T1_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0");
+    const ShaderHandle ps1 = loadPbr(*dev, "PSMain", "T1_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0");
     auto t1 = dev->createGraphicsPipeline(pbrPipelineDesc(vs1, ps1));
     REQUIRE_FALSE(t1.has_value());
     CHECK(t1.error().exitCode == 3);
     CHECK(t1.error().message == "pipeline needs TIER 1, device is TIER 0");
     // One SM 5.0 stage is enough.
-    const ShaderHandle vs0 = loadPbr(*dev, "VSMain", "T0_SKIN0_MORPH0_UNLIT0");
-    const ShaderHandle ps0 = loadPbr(*dev, "PSMain", "T0_SKIN0_MORPH0_UNLIT0");
+    const ShaderHandle vs0 = loadPbr(*dev, "VSMain", "T0_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0");
+    const ShaderHandle ps0 = loadPbr(*dev, "PSMain", "T0_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0");
     auto mixed = dev->createGraphicsPipeline(pbrPipelineDesc(vs0, ps1));
     REQUIRE_FALSE(mixed.has_value());
     CHECK(mixed.error().message == "pipeline needs TIER 1, device is TIER 0");

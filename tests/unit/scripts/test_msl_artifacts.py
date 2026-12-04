@@ -29,9 +29,11 @@ def _load(name: str):
 ma = _load("msl_artifacts")
 cm = _load("check_metal")
 
+# Plan F6 Task 4: per deform combination 1 unlit + 4 lit (LAYER x TRANS) define sets (permutations.json "exclusive").
 EXPECTED_NAMES = sorted(
-    f"pbr.T2_SKIN{s}_MORPH{m}_UNLIT{u}.{e}.metal"
-    for s in (0, 1) for m in (0, 1) for u in (0, 1) for e in ("VSMain", "PSMain"))
+    f"pbr.T2_SKIN{s}_MORPH{m}_UNLIT{u}_LAYER{l}_TRANS{x}.{e}.metal"
+    for s in (0, 1) for m in (0, 1) for (u, l, x) in ((1, 0, 0), (0, 0, 0), (0, 1, 0), (0, 0, 1), (0, 1, 1))
+    for e in ("VSMain", "PSMain"))
 
 
 class FakeShaderc:
@@ -57,7 +59,7 @@ class MslArtifactsTest(unittest.TestCase):
             rc = ma.main(argv, runner=runner)
         return rc, err.getvalue()
 
-    def test_writes_the_16_msl_permutations_then_check_passes(self) -> None:
+    def test_writes_the_40_msl_permutations_then_check_passes(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             fake_exe = Path(d) / "shaderc.exe"
             fake_exe.write_bytes(b"")
@@ -67,7 +69,7 @@ class MslArtifactsTest(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(sorted(p.name for p in dest.glob("*.metal")), EXPECTED_NAMES)
             self.assertTrue(all(c[c.index("--target") + 1] == "msl" for c in fake.calls))
-            self.assertEqual(len(fake.calls), 16)
+            self.assertEqual(len(fake.calls), 40)
             rc, err = self.run_main(["--shaderc", str(fake_exe), "--dest", str(dest), "--check"], FakeShaderc())
             self.assertEqual(rc, 0, err)
 
@@ -92,7 +94,7 @@ class MslArtifactsTest(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIn("tool not found: shaderc", err)
 
-    def test_committed_artifacts_are_the_16_permutations(self) -> None:
+    def test_committed_artifacts_are_the_40_permutations(self) -> None:
         self.assertEqual(sorted(p.name for p in ma.DEFAULT_DEST.glob("*.metal")), EXPECTED_NAMES)
 
 

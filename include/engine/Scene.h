@@ -125,7 +125,7 @@ struct SceneInfo {
     // cvars; the F4 rows keep their names and detail strings. F5: also core PBR, IBL and the render features every
     // glTF scene goes through (a static scene is no longer empty).
     std::vector<FeatureStatus> features;
-    // Plan F5 Task 4: the distinct pbr permutation keys the scene's draws use, sorted ("T2_SKIN1_MORPH0_UNLIT0"; a
+    // Plan F5 Task 4: the distinct pbr permutation keys the scene's draws use, sorted ("T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0" since plan F6 Task 4; a
     // CPU-deformed primitive uses SKIN0 MORPH0). Follows a RequiresPipelineRebuild cvar after the rebuild.
     std::vector<std::string> permutations;
 };

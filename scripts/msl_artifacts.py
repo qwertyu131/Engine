@@ -3,8 +3,8 @@
 Usage:
     python scripts/msl_artifacts.py [--shaderc <shaderc.exe>] [--dest tests/shaders/msl] [--check]
 
-Compiles every msl permutation of shaders/pbr/permutations.json (8 define sets x VSMain/PSMain = 16 files)
-with shaderc, exactly as scripts/compile_shaders.py does, into a temporary directory, then
+Compiles every msl permutation of shaders/pbr/permutations.json (20 define sets x VSMain/PSMain = 40 files since plan
+F6 Task 4) with shaderc, exactly as scripts/compile_shaders.py does, into a temporary directory, then
     default : writes them to <dest>/pbr.<key>.<entry>.metal (stale *.metal files removed);
     --check : compares them byte for byte with the committed files; any missing, extra or different file
               -> exit 1 with the file names (the macOS job would otherwise validate stale MSL).

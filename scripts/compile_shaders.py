@@ -10,8 +10,9 @@ Usage:
 For every (target, define set, entry) of shaders/pbr/permutations.json, runs
     shaderc compile --src <source> --entry <e> --stage <s> --target <t> --define K=V... --out <dir> --validate
 with one output directory per target and define set: <out>/<target>/<key>/ (key e.g.
-T2_SKIN1_MORPH0_UNLIT0), so parallel jobs never write the same file. Defines are passed in a canonical
-order (axes, then fixed ones) so the same permutation always produces the same command.
+T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0: the axes only), so parallel jobs never write the same file. Defines are passed in
+a canonical order (axes, then fixed ones) so the same permutation always produces the same command. Plan F6 Task 4:
+"exclusive" pairs of axes are never both 1 (pbr: FG_UNLIT excludes the LAYER / TRANS feature groups).
 
 Library mode (plan F2 Task 2; the CMake target `shaders`): --library lists permutation files (one per
 shader); every shader is compiled into <out>/<shader>/<target>/<key>/ (shader = source file stem), the
@@ -54,8 +55,11 @@ from typing import Callable
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_PERMUTATIONS = REPO / "shaders" / "pbr" / "permutations.json"
 TARGETS = ["dxil", "dxbc", "spirv", "msl", "glsl-es300", "glsl-es320", "wgsl"]  # shaderc order
-MAX_PER_TIER_PER_TARGET_PER_STAGE = 8  # plan F1 Task 4 / spec K-A budget, per tier since F2 Task 7 (dxbc T0 + T1)
-KEY_NAMES = {"TIER": "T", "FG_SKIN": "SKIN", "FG_MORPH": "MORPH", "FG_UNLIT": "UNLIT"}
+# Spec K-A: <= 64 keys per shader per target; dxbc carries two tiers (T0 + T1, plan F2 Task 7), so 32 define sets per
+# tier per target per stage, counted after the "exclusive" rule (plan F6 Task 4: pbr 20; F1-F5: 8).
+MAX_PER_TIER_PER_TARGET_PER_STAGE = 32
+KEY_NAMES = {"TIER": "T", "FG_SKIN": "SKIN", "FG_MORPH": "MORPH", "FG_UNLIT": "UNLIT",
+             "FG_CLEARCOAT_SHEEN_SPEC": "LAYER", "FG_TRANSMISSION_VOLUME": "TRANS"}  # plan F6 Task 4: LAYER / TRANS
 RESULT_LINE = re.compile(r"-> (?P<path>.+?) \[(?P<status>passed|PENDING-CI)\]\s*$")
 
 Runner = Callable[[list[str]], "tuple[int, str, str]"]
@@ -94,10 +98,19 @@ def load_permutations(path: Path) -> dict:
 
 def check_permutations(perms: dict) -> None:
     """Raises ValueError unless 'excluded' is exactly the complement of each target's 'tiers'.
-    Without a TIER axis, targets carry no tiers and nothing is excluded."""
+    Without a TIER axis, targets carry no tiers and nothing is excluded. Plan F6 Task 4: every 'exclusive' entry is a
+    pair of non-TIER axis names (define sets where both are 1 are not built)."""
     unknown = set(perms["targets"]) - set(TARGETS)
     if unknown:
         raise ValueError(f"unknown targets in permutations file: {sorted(unknown)}")
+    for pair in perms.get("exclusive", []):
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ValueError(f"exclusive: {pair!r} is not a pair of axis names")
+        for axis in pair:
+            if axis not in perms["axes"]:
+                raise ValueError(f"exclusive: unknown axis {axis}")
+            if axis == "TIER":
+                raise ValueError("exclusive: TIER cannot be exclusive (use 'tiers' / 'excluded')")
     for target, spec in perms["targets"].items():
         paths = spec.get("dxbcPaths")
         if paths is None:
@@ -120,10 +133,9 @@ def check_permutations(perms: dict) -> None:
             raise ValueError("'tiers' / 'excluded' need a TIER axis")
         return
     all_tiers = set(perms["axes"]["TIER"])
-    other = 1
-    for axis, values in perms["axes"].items():
-        if axis != "TIER":
-            other *= len(values)
+    other_axes = [(a, v) for a, v in perms["axes"].items() if a != "TIER"]
+    other = sum(1 for values in itertools.product(*[v for _, v in other_axes])
+                if not excluded_by_exclusive(perms, {a: str(x) for (a, _), x in zip(other_axes, values)}))
     for target, spec in perms["targets"].items():
         tiers = set(spec["tiers"])
         if not tiers <= all_tiers:
@@ -137,6 +149,11 @@ def check_permutations(perms: dict) -> None:
                              f"{sorted(tiers)}")
         if other > MAX_PER_TIER_PER_TARGET_PER_STAGE:
             raise ValueError(f"{target}: {other} define sets per tier per stage > {MAX_PER_TIER_PER_TARGET_PER_STAGE}")
+
+
+def excluded_by_exclusive(perms: dict, defines: dict[str, str]) -> bool:
+    """Plan F6 Task 4: a define set with both axes of an 'exclusive' pair at 1 (FG_UNLIT excludes the lit groups)."""
+    return any(defines.get(a) == "1" and defines.get(b) == "1" for a, b in perms.get("exclusive", []))
 
 
 def permutation_key(defines: dict[str, str]) -> str:
@@ -156,8 +173,10 @@ def expand_jobs(perms: dict, targets: list[str] | None = None, library: bool = F
             defines = {k: str(v) for (k, _), v in zip(axes, values)}
             if "TIER" in defines and int(defines["TIER"]) not in tiers:
                 continue
+            if excluded_by_exclusive(perms, defines):
+                continue
+            key = permutation_key(defines)  # the axes only: a "fixed" define never names a key (plan F6 Task 4)
             defines.update({k: str(v) for k, v in perms.get("fixed", {}).items()})
-            key = permutation_key(defines)
             for path in perms["targets"][target].get("dxbcPaths", [None]):
                 path_key = f"{key}-direct" if path == "direct" else key
                 for e in perms["entries"]:

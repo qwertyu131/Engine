@@ -200,9 +200,42 @@ const RenderCVars& renderCVars() {
                                               "KHR_materials_emissive_strength: 1 = emissive x strength, 0 = strength 1");
         c.materialIor = material("r.Material.Ior", "KHR_materials_ior: 1 = f0 from the material's ior, 0 = ior 1.5 "
                                                    "(f0 0.04)");
+        // Plan F6 Task 4: the LAYER / TRANS extensions (0 = the material renders as without the extension).
+        c.materialClearcoat = material("r.Material.Clearcoat", "KHR_materials_clearcoat: 1 = on, 0 = off");
+        c.materialSheen = material("r.Material.Sheen", "KHR_materials_sheen: 1 = on, 0 = off");
+        c.materialSpecular = material("r.Material.Specular", "KHR_materials_specular: 1 = on, 0 = off");
+        c.materialIridescence = material("r.Material.Iridescence", "KHR_materials_iridescence: 1 = on, 0 = off");
+        c.materialAnisotropy = material("r.Material.Anisotropy", "KHR_materials_anisotropy: 1 = on, 0 = off");
+        c.materialRetroreflection =
+            material("r.Material.Retroreflection", "KHR_materials_retroreflection: 1 = on, 0 = off");
+        c.materialVolume = material("r.Material.Volume", "KHR_materials_volume: 1 = on, 0 = off");
+        c.materialDispersion = material("r.Material.Dispersion", "KHR_materials_dispersion: 1 = on, 0 = off");
+        c.materialDiffuseTransmission =
+            material("r.Material.DiffuseTransmission", "KHR_materials_diffuse_transmission: 1 = on, 0 = off");
+        c.transmissionEnable = material("r.Transmission.Enable", "KHR_materials_transmission: 1 = on, 0 = off (no "
+                                                                 "transmission pass)");
         return c;
     }();
     return cvars;
+}
+
+MaterialSettings materialSettings() {
+    const RenderCVars& c = renderCVars();
+    MaterialSettings s;
+    s.clearcoat = c.materialClearcoat->getBool();
+    s.sheen = c.materialSheen->getBool();
+    s.specular = c.materialSpecular->getBool();
+    s.iridescence = c.materialIridescence->getBool();
+    s.anisotropy = c.materialAnisotropy->getBool();
+    s.retroreflection = c.materialRetroreflection->getBool();
+    s.ior = c.materialIor->getBool();
+    s.emissiveStrength = c.materialEmissiveStrength->getBool();
+    s.unlit = c.materialUnlit->getBool();
+    s.transmission = c.transmissionEnable->getBool();
+    s.volume = c.materialVolume->getBool();
+    s.dispersion = c.materialDispersion->getBool();
+    s.diffuseTransmission = c.materialDiffuseTransmission->getBool();
+    return s;
 }
 
 std::span<const ReferenceValue> referenceModeValues() {

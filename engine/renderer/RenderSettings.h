@@ -44,6 +44,9 @@
 //   r.Material.Unlit            KHR_materials_unlit (the UNLIT1 key)
 //   r.Material.EmissiveStrength KHR_materials_emissive_strength (strength 1)
 //   r.Material.Ior              KHR_materials_ior (f0 0.04)
+// Plan F6 Task 4: the other ten (the LAYER / TRANS feature groups; each clears its extension's bit, a group whose bits
+// are all off leaves the key): r.Material.Clearcoat, .Sheen, .Specular, .Iridescence, .Anisotropy, .Retroreflection,
+// .Volume, .Dispersion, .DiffuseTransmission, r.Transmission.Enable. MaterialSettings below reads all thirteen.
 //
 // Reference mode forces the settings.json values (referenceModeValues) at CVarSource::Code; every cvar it changes is
 // logged with its previous value and source. A Console-set value outranks Code (spec §8) and cannot be forced: that is
@@ -100,7 +103,26 @@ struct RenderCVars {
     CVar* materialUnlit;            // r.Material.Unlit (plan F6 Task 3)
     CVar* materialEmissiveStrength; // r.Material.EmissiveStrength
     CVar* materialIor;              // r.Material.Ior
+    // Plan F6 Task 4.
+    CVar* materialClearcoat;
+    CVar* materialSheen;
+    CVar* materialSpecular;
+    CVar* materialIridescence;
+    CVar* materialAnisotropy;
+    CVar* materialRetroreflection;
+    CVar* materialVolume;
+    CVar* materialDispersion;
+    CVar* materialDiffuseTransmission;
+    CVar* transmissionEnable; // r.Transmission.Enable
 };
+
+// Plan F6 Task 4: the per-extension switches of the frame (true = the extension renders when the material has it).
+struct MaterialSettings {
+    bool clearcoat = true, sheen = true, specular = true, iridescence = true, anisotropy = true, retroreflection = true;
+    bool ior = true, emissiveStrength = true, unlit = true;
+    bool transmission = true, volume = true, dispersion = true, diffuseTransmission = true;
+};
+MaterialSettings materialSettings(); // the thirteen cvars through renderCVars()
 // Registers the cvars on the first call (process-wide registry).
 const RenderCVars& renderCVars();
 

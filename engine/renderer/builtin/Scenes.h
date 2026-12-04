@@ -114,6 +114,7 @@ rhi::Result<rhi::Image> renderTexturedCube(rhi::IDevice& device, const std::file
 
 // --- builtin:pbr-spheres (plan F2 Task 5) --------------------------------------------------------------
 // The F1 glTF PBR shader shaders/pbr/pbr.hlsl with its IBL path, permutation per backend:
+//   (plan F6 Task 4: every pbr key ends in _LAYER0_TRANS0, e.g. T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0)
 //   Vulkan: spirv T2_SKIN0_MORPH0_UNLIT0 (+ T2_SKIN0_MORPH0_UNLIT1 for the unlit row)
 //   D3D11:  dxbc  T1_SKIN0_MORPH0_UNLIT0 (+ T1_SKIN0_MORPH0_UNLIT1); bodies identical in F1;
 //   D3D11 at FL10_x (T0, plan F2 Task 7): dxbc T0_SKIN0_MORPH0_UNLIT0 (+ UNLIT1), SM 4.0; skybox "default-t0".

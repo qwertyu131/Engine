@@ -19,6 +19,75 @@ using namespace rhi;
 
 constexpr int kTexBase = 0, kTexMr = 1, kTexNormal = 2, kTexOcclusion = 3, kTexEmissive = 4;
 
+// Plan F6 Task 4: the extension texture slots (shaders/pbr/material_ext.hlsli TEX_EXT_* order), the extension sampler
+// each uses (GpuMaterial::extSamplers order) and the colour space (sRGB: sheen colour, specular colour, diffuse
+// transmission colour; linear: every other extension texture).
+constexpr uint32_t kExtSlotClearcoatNormal = 2;
+constexpr uint32_t kSmpClearcoat = 0, kSmpSheen = 1, kSmpSpecular = 2, kSmpIridescence = 3, kSmpAnisotropy = 4,
+                   kSmpTransmission = 5, kSmpDiffuseTransmission = 6;
+struct ExtSlotInfo {
+    const char* name; // "<extension>.<textureInfo>"
+    uint32_t sampler;
+    bool srgb;
+};
+constexpr ExtSlotInfo kExtSlotInfo[kExtSlots] = {
+    {"KHR_materials_clearcoat.clearcoatTexture", kSmpClearcoat, false},
+    {"KHR_materials_clearcoat.clearcoatRoughnessTexture", kSmpClearcoat, false},
+    {"KHR_materials_clearcoat.clearcoatNormalTexture", kSmpClearcoat, false},
+    {"KHR_materials_sheen.sheenColorTexture", kSmpSheen, true},
+    {"KHR_materials_sheen.sheenRoughnessTexture", kSmpSheen, false},
+    {"KHR_materials_specular.specularTexture", kSmpSpecular, false},
+    {"KHR_materials_specular.specularColorTexture", kSmpSpecular, true},
+    {"KHR_materials_iridescence.iridescenceTexture", kSmpIridescence, false},
+    {"KHR_materials_iridescence.iridescenceThicknessTexture", kSmpIridescence, false},
+    {"KHR_materials_anisotropy.anisotropyTexture", kSmpAnisotropy, false},
+    {"KHR_materials_transmission.transmissionTexture", kSmpTransmission, false},
+    {"KHR_materials_volume.thicknessTexture", kSmpTransmission, false}, // shares the transmission sampler
+    {"KHR_materials_diffuse_transmission.diffuseTransmissionTexture", kSmpDiffuseTransmission, false},
+    {"KHR_materials_diffuse_transmission.diffuseTransmissionColorTexture", kSmpDiffuseTransmission, true},
+};
+
+// The TextureRef of extension slot `slot` (an invalid one when the material lacks the extension).
+const asset::TextureRef* extSlotRef(const asset::Material& m, uint32_t slot) {
+    static const asset::TextureRef none;
+    switch (slot) {
+    case 0: return m.clearcoat ? &m.clearcoat->texture : &none;
+    case 1: return m.clearcoat ? &m.clearcoat->roughnessTexture : &none;
+    case 2: return m.clearcoat ? &m.clearcoat->normalTexture : &none;
+    case 3: return m.sheen ? &m.sheen->colorTexture : &none;
+    case 4: return m.sheen ? &m.sheen->roughnessTexture : &none;
+    case 5: return m.specular ? &m.specular->texture : &none;
+    case 6: return m.specular ? &m.specular->colorTexture : &none;
+    case 7: return m.iridescence ? &m.iridescence->texture : &none;
+    case 8: return m.iridescence ? &m.iridescence->thicknessTexture : &none;
+    case 9: return m.anisotropy ? &m.anisotropy->texture : &none;
+    case 10: return m.transmission ? &m.transmission->texture : &none;
+    case 11: return m.volume ? &m.volume->thicknessTexture : &none;
+    case 12: return m.diffuseTransmission ? &m.diffuseTransmission->texture : &none;
+    case 13: return m.diffuseTransmission ? &m.diffuseTransmission->colorTexture : &none;
+    default: return &none;
+    }
+}
+const char* extSlotName(uint32_t slot) {
+    return slot < kExtSlots ? kExtSlotInfo[slot].name : "?";
+}
+
+struct ExtSlot {
+    const asset::TextureRef* ref;
+    uint32_t slot;
+    uint32_t sampler;
+    bool srgb;
+    const char* name;
+};
+// Every extension slot of `m` in schema order.
+std::array<ExtSlot, kExtSlots> extSlots(const asset::Material& m) {
+    std::array<ExtSlot, kExtSlots> out{};
+    for (uint32_t s = 0; s < kExtSlots; ++s) {
+        out[s] = {extSlotRef(m, s), s, kExtSlotInfo[s].sampler, kExtSlotInfo[s].srgb, kExtSlotInfo[s].name};
+    }
+    return out;
+}
+
 SamplerDesc samplerOf(const asset::Sampler& s, bool& usesMips, uint32_t maxAnisotropy) {
     SamplerDesc d;
     // Plan F6 Task 2 (Sample-Viewer gltfWebGl.setSampler): anisotropic filtering only for LINEAR mag with
@@ -42,6 +111,32 @@ SamplerDesc samplerOf(const asset::Sampler& s, bool& usesMips, uint32_t maxAniso
 }
 
 } // namespace
+
+uint32_t materialExtBits(const asset::Material& m, const MaterialSettings& s) {
+    uint32_t b = 0;
+    b |= m.clearcoat && s.clearcoat ? kExtClearcoat : 0u;
+    b |= m.sheen && s.sheen ? kExtSheen : 0u;
+    b |= m.specular && s.specular ? kExtSpecular : 0u;
+    b |= m.iridescence && s.iridescence ? kExtIridescence : 0u;
+    b |= m.anisotropy && s.anisotropy ? kExtAnisotropy : 0u;
+    b |= m.retroreflection && s.retroreflection ? kExtRetroreflection : 0u;
+    b |= m.transmission && s.transmission ? kExtTransmission : 0u;
+    b |= m.volume && s.volume ? kExtVolume : 0u;
+    b |= m.hasDispersion && s.dispersion ? kExtDispersion : 0u;
+    b |= m.diffuseTransmission && s.diffuseTransmission ? kExtDiffuseTransmission : 0u;
+    return b;
+}
+
+MaterialKeyBits materialKeyBits(const asset::Material& m, const MaterialSettings& s) {
+    MaterialKeyBits k;
+    k.unlit = m.unlit && s.unlit;
+    if (!k.unlit) { // FG_UNLIT excludes the lit groups (permutations.json "exclusive")
+        const uint32_t b = materialExtBits(m, s);
+        k.layer = (b & kExtLayerBits) != 0;
+        k.transmission = (b & kExtTransBits) != 0;
+    }
+    return k;
+}
 
 void materialExtensionParams(const asset::Material& m, float emissiveStrength, float ior, MaterialCB& cb) {
     const RenderCVars& rc = renderCVars();
@@ -121,6 +216,7 @@ Result<std::unique_ptr<GpuModel>> GpuModel::create(rhi::IDevice& device, const a
 
 Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Diagnostic>& diags) {
     const auto warn = [&](std::string s) { diags.push_back({asset::Diagnostic::Warning, std::move(s)}); };
+    const MaterialSettings settings = materialSettings(); // plan F6 Task 4 (a change rebuilds the scene)
     const DeviceCaps& caps = dev_.caps();
     const bool t0 = caps.backend == Backend::D3D11 && caps.tier == 0;
 
@@ -161,16 +257,31 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
         return std::unexpected(whiteTex.error());
     }
     const TextureHandle whiteTexture = keep(*whiteTex);
+    // Plan F6 Task 4: the clearcoat normal default, a flat tangent-space normal (0.5, 0.5, 1).
+    const uint8_t flat[4] = {128, 128, 255, 255};
+    const SubresourceData flatInit{std::as_bytes(std::span(flat)), 0};
+    wd.debugName = "default flat normal";
+    auto flatTex = dev_.createTexture(wd, {&flatInit, 1});
+    if (!flatTex) {
+        return std::unexpected(flatTex.error());
+    }
+    const TextureHandle flatNormalTexture = keep(*flatTex);
 
     // Which images need mips (any sampler using them mipmaps): a texture used only with non-mipmapping samplers
     // gets one level, so the glTF "no mipmapping" filter is exact.
     std::vector<bool> imageMips(model.images.size(), false);
     for (const asset::Material& mat : model.materials) {
-        for (const asset::TextureRef* t : {&mat.baseColor, &mat.metallicRoughness, &mat.normal, &mat.occlusion, &mat.emissive}) {
+        const auto mark = [&](const asset::TextureRef* t) {
             if (t->valid() && size_t(t->image) < imageMips.size()) {
                 imageMips[t->image] = imageMips[t->image] || t->sampler < 0 || size_t(t->sampler) >= samplerMips.size() ||
                                       samplerMips[t->sampler];
             }
+        };
+        for (const asset::TextureRef* t : {&mat.baseColor, &mat.metallicRoughness, &mat.normal, &mat.occlusion, &mat.emissive}) {
+            mark(t);
+        }
+        for (const ExtSlot& e : extSlots(mat)) { // plan F6 Task 4: the extension textures
+            mark(e.ref);
         }
     }
     // Textures: one per (image, view), made on first use. An image without pixels (over the decode budget) or a KTX2
@@ -257,6 +368,99 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
             return std::unexpected(b.error());
         }
         out.cbuffer = *b;
+
+        // Plan F6 Task 4: MaterialExt, the extension textures and their samplers.
+        MaterialExtCB& x = out.ext;
+        std::memset(&x, 0, sizeof(x));
+        x.extFlags[0] = materialExtBits(in, settings);
+        if (in.clearcoat) {
+            x.clearcoat[0] = in.clearcoat->factor;
+            x.clearcoat[1] = in.clearcoat->roughnessFactor;
+            x.clearcoat[2] = in.clearcoat->normalTexture.valid() ? in.clearcoat->normalTexture.scale : 1.0f;
+        }
+        if (in.sheen) {
+            std::copy(in.sheen->colorFactor.begin(), in.sheen->colorFactor.end(), x.sheen);
+            x.sheen[3] = in.sheen->roughnessFactor;
+        }
+        if (in.specular) {
+            std::copy(in.specular->colorFactor.begin(), in.specular->colorFactor.end(), x.specular);
+            x.specular[3] = in.specular->factor;
+        } else {
+            x.specular[0] = x.specular[1] = x.specular[2] = x.specular[3] = 1.0f; // the extension's defaults
+        }
+        if (in.iridescence) {
+            x.iridescence[0] = in.iridescence->factor;
+            x.iridescence[1] = in.iridescence->ior;
+            x.iridescence[2] = in.iridescence->thicknessMin;
+            x.iridescence[3] = in.iridescence->thicknessMax;
+        }
+        if (in.anisotropy) {
+            x.anisotropy[0] = in.anisotropy->strength;
+            x.anisotropy[1] = in.anisotropy->rotation;
+        }
+        x.transmission[0] = in.transmission ? in.transmission->factor : 0.0f;
+        x.transmission[1] = in.dispersion;
+        x.attenuation[0] = x.attenuation[1] = x.attenuation[2] = 1.0f;
+        if (in.volume) {
+            x.transmission[2] = in.volume->thicknessFactor;
+            x.transmission[3] = std::isfinite(in.volume->attenuationDistance) ? in.volume->attenuationDistance : 0.0f;
+            std::copy(in.volume->attenuationColor.begin(), in.volume->attenuationColor.end(), x.attenuation);
+        }
+        if (in.diffuseTransmission) {
+            std::copy(in.diffuseTransmission->colorFactor.begin(), in.diffuseTransmission->colorFactor.end(),
+                      x.diffuseTransmission);
+            x.diffuseTransmission[3] = in.diffuseTransmission->factor;
+        } else {
+            x.diffuseTransmission[0] = x.diffuseTransmission[1] = x.diffuseTransmission[2] = 1.0f;
+        }
+        for (uint32_t s = 0; s < kExtSlots; ++s) { // identity rows (KHR_texture_transform absent)
+            x.uvTransformExt[2 * s][0] = 1.0f;
+            x.uvTransformExt[2 * s + 1][1] = 1.0f;
+        }
+        out.extTextures.fill(whiteTexture);
+        out.extTextures[kExtSlotClearcoatNormal] = flatNormalTexture;
+        out.extSamplers.fill(defaultSampler);
+        std::array<int, kExtSamplers> samplerSlot{};
+        samplerSlot.fill(-1); // the slot whose glTF sampler an extension uses (its first present texture)
+        for (const ExtSlot& e : extSlots(in)) {
+            const asset::TextureRef& t = *e.ref;
+            if (!t.valid() || size_t(t.image) >= model.images.size()) {
+                continue;
+            }
+            auto tex = texture(t.image, e.srgb);
+            if (!tex) {
+                return std::unexpected(tex.error());
+            }
+            out.extTextures[e.slot] = *tex;
+            x.extFlags[1] |= 1u << e.slot;
+            uvTransformRows(t.transform, x.uvTransformExt[2 * e.slot], x.uvTransformExt[2 * e.slot + 1]);
+            uint32_t set = t.texCoord;
+            if (set > 1) {
+                warn(std::format("material {} {}: uses TEXCOORD_{}: the PBR shader has TEXCOORD_0 / 1 only, sampled "
+                                 "with TEXCOORD_0",
+                                 index, e.name, set));
+                set = 0;
+            }
+            x.texCoordSetsExt[e.slot / 4][e.slot % 4] = set;
+            int& first = samplerSlot[e.sampler];
+            if (first < 0) {
+                first = static_cast<int>(e.slot);
+                out.extSamplers[e.sampler] = samplerFor(t.sampler);
+            } else {
+                const asset::TextureRef& firstRef = *extSlotRef(in, static_cast<uint32_t>(first));
+                if (firstRef.sampler != t.sampler) {
+                    // Review Focus 4 / Global Constraints: one sampler per extension (FALLBACK, listed in the detail).
+                    warn(std::format("material {}: {} sampler differs, uses {}'s", index, e.name,
+                                     extSlotName(static_cast<uint32_t>(first))));
+                }
+            }
+        }
+        auto xb = buffer(std::as_bytes(std::span(&x, 1)), BufferUsage::Uniform,
+                         std::format("material {} extension constants", index));
+        if (!xb) {
+            return std::unexpected(xb.error());
+        }
+        out.extCbuffer = *xb;
         return {};
     };
     materials_.resize(model.materials.size());

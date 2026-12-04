@@ -16,6 +16,8 @@
 //             k = 4 colour.
 // TEXCOORD_2 / TEXCOORD_3 sampled by a material: the F1 shader has two UV sets, so the texture is sampled with
 // TEXCOORD_0 and a warning names the material and slot (never silently).
+#include "Permutation.h"
+#include "RenderSettings.h"
 #include "TextureUpload.h"
 #include "asset/GltfLoader.h"
 #include "asset/ModelData.h"
@@ -54,6 +56,38 @@ void uvTransformRows(const asset::TextureTransform& t, float r0[4], float r1[4])
 // strength when the material has KHR_materials_emissive_strength and r.Material.EmissiveStrength = 1, else 1; the ior
 // flag and value when it has KHR_materials_ior and r.Material.Ior = 1, else off (f0 0.04).
 void materialExtensionParams(const asset::Material& m, float emissiveStrength, float ior, MaterialCB& cb);
+// Plan F6 Task 4: cbuffer MaterialExt (shaders/pbr/material_ext.hlsli, register b11 space2; float4 / uint4 only), bound
+// with the LAYER / TRANS feature groups. Extension texture slots (TEX_EXT_* order) and their samplers below.
+inline constexpr uint32_t kExtSlots = 14;
+inline constexpr uint32_t kExtSamplers = 7; // clearcoat, sheen, specular, iridescence, anisotropy, transmission
+                                            // (+ thickness), diffuse transmission
+struct MaterialExtCB {
+    uint32_t extFlags[4];            // x: kExt* bits below; y: has-texture bit per extension slot; z, w reserved 0
+    float clearcoat[4];              // factor, roughnessFactor, normal scale, -
+    float sheen[4];                  // colour rgb, roughnessFactor
+    float specular[4];               // colour rgb, factor
+    float iridescence[4];            // factor, ior, thicknessMin, thicknessMax
+    float anisotropy[4];             // strength, rotation, -, -
+    float transmission[4];           // factor, dispersion, thicknessFactor, attenuationDistance (inf -> 0 = none)
+    float attenuation[4];            // attenuationColor rgb, -
+    float diffuseTransmission[4];    // colour rgb, factor
+    float retroreflection[4];        // Task 6 fills it from the README properties
+    float uvTransformExt[28][4];     // 14 extension slots x 2 rows (TEX_EXT_* order of material_ext.hlsli)
+    uint32_t texCoordSetsExt[4][4];  // 14 slots, 4 per uint4
+};
+static_assert(sizeof(MaterialExtCB) == 672);
+enum ExtBit : uint32_t { kExtClearcoat = 1, kExtSheen = 2, kExtSpecular = 4, kExtIridescence = 8, kExtAnisotropy = 16,
+                         kExtRetroreflection = 32, kExtTransmission = 64, kExtVolume = 128, kExtDispersion = 256,
+                         kExtDiffuseTransmission = 512 };
+inline constexpr uint32_t kExtLayerBits =
+    kExtClearcoat | kExtSheen | kExtSpecular | kExtIridescence | kExtAnisotropy | kExtRetroreflection;
+inline constexpr uint32_t kExtTransBits = kExtTransmission | kExtVolume | kExtDispersion | kExtDiffuseTransmission;
+// The kExt* bits of a material: each extension it has whose r.Material.* / r.Transmission.Enable switch is on.
+uint32_t materialExtBits(const asset::Material& m, const MaterialSettings& s);
+// MaterialKeyBits from the material and the r.Material.* / r.Transmission.Enable cvars:
+//   layer = any of the LAYER bits set; transmission = any of the TRANS bits set; unlit wins over both (exclusive).
+MaterialKeyBits materialKeyBits(const asset::Material& m, const MaterialSettings& s);
+
 inline constexpr uint32_t kObjectUnlit = 1u;       // ObjectCB::morphInfo[3] bits (shaders/common/bindings.hlsli)
 inline constexpr uint32_t kObjectNoNormalMap = 2u;
 inline constexpr uint32_t kObjectFlatNormal = 4u; // GpuPrimitive::flatNormal (plan F4 Task 6)
@@ -123,6 +157,13 @@ struct GpuMaterial {
     // baseColor, metallicRoughness, normal, occlusion, emissive (TEX_* order of bindings.hlsli)
     std::array<rhi::TextureHandle, 5> textures{};
     std::array<rhi::SamplerHandle, 5> samplers{};
+    // Plan F6 Task 4: the MaterialExt constants and the extension textures (TEX_EXT_* order; 1 x 1 defaults: white,
+    // the clearcoat normal flat (0.5, 0.5, 1)) and samplers (one per extension: the sampler of its first present
+    // texture in schema order).
+    MaterialExtCB ext{};
+    rhi::BufferHandle extCbuffer;
+    std::array<rhi::TextureHandle, kExtSlots> extTextures{};
+    std::array<rhi::SamplerHandle, kExtSamplers> extSamplers{};
     asset::AlphaMode alphaMode = asset::AlphaMode::Opaque;
     bool doubleSided = false;
 };

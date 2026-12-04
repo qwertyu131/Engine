@@ -194,6 +194,7 @@ struct Material {
     bool hasIor = false;           // KHR_materials_ior present
     float ior = 1.5f;              // KHR_materials_ior: >= 1, or exactly 0 (the schema's special value)
     float dispersion = 0;          // KHR_materials_dispersion
+    bool hasDispersion = false;    // KHR_materials_dispersion present (plan F6 Task 4: the TRANS key bit)
     std::optional<Clearcoat> clearcoat;
     std::optional<Sheen> sheen;
     std::optional<Specular> specular;

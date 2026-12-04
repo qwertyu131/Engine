@@ -4,6 +4,7 @@
 #include "core/Assert.h"
 
 #include <charconv>
+#include <format>
 #include <vector>
 
 namespace eng::renderer {
@@ -20,6 +21,8 @@ constexpr Axis kAxes[] = {
     {"FG_SKIN", "SKIN", FG_SKIN},
     {"FG_MORPH", "MORPH", FG_MORPH},
     {"FG_UNLIT", "UNLIT", FG_UNLIT},
+    {"FG_CLEARCOAT_SHEEN_SPEC", "LAYER", FG_CLEARCOAT_SHEEN_SPEC}, // plan F6 Task 4
+    {"FG_TRANSMISSION_VOLUME", "TRANS", FG_TRANSMISSION_VOLUME},
 };
 
 const Axis* findAxis(std::string_view name) {
@@ -72,7 +75,43 @@ PermutationKey permutationFor(int tier, const DeformPlan& plan, bool skinned, bo
     if (material.unlit) {
         k.groups |= FG_UNLIT; // plan F6 Task 3
     }
+    if (material.layer) {
+        k.groups |= FG_CLEARCOAT_SHEEN_SPEC; // plan F6 Task 4
+    }
+    if (material.transmission) {
+        k.groups |= FG_TRANSMISSION_VOLUME;
+    }
     return k;
+}
+
+uint32_t pbrSamplerBudget(const MaterialKeyBits& material) {
+    // shaders/common/bindings.hlsli + shaders/pbr/material_ext.hlsli: envSampler, brdfLutSampler, shadowSampler and the
+    // five base material samplers; LAYER clearcoat / sheen / specular / iridescence / anisotropy (the Charlie and
+    // sheen-E LUTs use envSampler / brdfLutSampler); TRANS transmission, diffuse transmission and the target's sampler.
+    return 8u + (material.layer ? 5u : 0u) + (material.transmission ? 3u : 0u);
+}
+
+MaterialKeyBits fitMaterialBindings(MaterialKeyBits material, const rhi::DeviceCaps& caps, std::string* why) {
+    const uint32_t limit = caps.maxBindingsPerStage.sampler;
+    if (why) {
+        why->clear();
+    }
+    for (const bool layerFirst : {true, false}) {
+        const uint32_t need = pbrSamplerBudget(material);
+        if (need <= limit) {
+            break;
+        }
+        bool& group = layerFirst ? material.layer : material.transmission;
+        if (!group) {
+            continue;
+        }
+        group = false;
+        if (why && why->empty()) {
+            *why = std::format("base PBR: {} group dropped ({} samplers > {})", layerFirst ? "LAYER" : "TRANS", need,
+                               limit);
+        }
+    }
+    return material;
 }
 
 std::optional<PermutationKey> parsePermutationKey(std::string_view key, std::span<const std::string_view> axes) {

@@ -342,13 +342,13 @@ TEST_CASE("capabilityTable: a glTF scene's rows, a built-in scene's device table
     auto bs = f.r->instantiate(*b);
     REQUIRE(bs.has_value());
     const std::vector<eng::FeatureStatus> device = f.r->capabilityTable(*bs);
-    CHECK(device.size() == 32); // plan F6 Task 2: + KHR_texture_transform; Task 3: + 5 extension rows
+    CHECK(device.size() == 42); // plan F6 Task 2: + KHR_texture_transform; Task 3: + 5; Task 4: + 11 - 1 rows
     for (const eng::FeatureStatus& r : device) {
         CAPTURE(r.feature);
         CHECK_FALSE(r.used);
     }
     CHECK(f.r->sceneInfo(*bs).features.empty());
-    CHECK(f.r->capabilityTable(eng::SceneHandle{9999}).size() == 32); // unknown scene: the device table too
+    CHECK(f.r->capabilityTable(eng::SceneHandle{9999}).size() == 42); // unknown scene: the device table too
     done(f);
 }
 
