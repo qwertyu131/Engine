@@ -152,6 +152,15 @@ struct ExtPointerProperty {
     float minValue, maxValue, defaultValue;
 };
 std::span<const ExtPointerProperty> extPointerProperties();
+// Plan F6 Task 6 review (Review Focus 1): the finite maxima of iridescenceIor and iridescenceThicknessMinimum / Maximum.
+// The schemas give no maximum, but evalIridescence (shaders/pbr/iridescence.hlsli) computes OPD = 2 x ior x thickness x
+// cosTheta2 and cos(m x 2.2e6 x 2 pi x 1e-9 x OPD) in float: 3e38 overflows to inf and cos(inf) = NaN (a black metal).
+// With both values at 1e6 the largest cosine argument is about 5.6e10 and phase^2 x var about 1.5e18, all finite, and the
+// Fourier terms are already 0 for any film thicker than about 10 um (exp(-phase^2 var) underflows), so the clamp keeps
+// the image of every physically meaningful value. The static values (GpuModel) and the posed values (the maxValue
+// below) use the same bound; ModelRenderer warns once per material and property.
+inline constexpr float kMaxIridescenceIor = 1.0e6f;
+inline constexpr float kMaxIridescenceThickness = 1.0e6f; // nm
 // The TextureRef of extension texture slot `slot` of `m` (an invalid one without the extension).
 const asset::TextureRef& extTextureRef(const asset::Material& m, int slot);
 

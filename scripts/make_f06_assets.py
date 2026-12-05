@@ -15,14 +15,17 @@ Layout:
                                   code it gives).
     *.gltf     valid fixtures: retroreflection (KHR_materials_retroreflection read from the raw JSON, factor 0.75, its
                white texture with a KHR_texture_transform; Task 6: the scene of scripts/f06_retro_model.py, a grey
-               rough dielectric quad lit by one directional light at 45 deg), instancing5 (EXT_mesh_gpu_instancing, 5 instances: the
+               rough dielectric quad lit by one directional light at 45 deg), retroreflection_ibl (Task 6 review: a
+               smooth metal quad with retroreflectionFactor 1 and no light, the image-based term alone), instancing5 (EXT_mesh_gpu_instancing, 5 instances: the
                r.Asset.MaxInstances cap test), pointer_uv_offset (Task 2), emissive_strength4 (Task 3: emissive strength
                4 on a black quad), clearcoat_two_samplers (Task 4: two clearcoat textures with different samplers), ior2 /
                ior0 (Task 3 follow-up: KHR_materials_ior 2 and the special value 0 on a black quad),
                pointer_ior_invalid / pointer_emissive_strength_invalid (Task 3 review: animation pointers to an ior of
                -1 / 0.5 and an emissive strength of -1 / 3e38, which the renderer clamps with a warning),
                clearcoat_samplers (Task 5: REPEAT and CLAMP clearcoat samplers, u = 0..2), pointer_sheen (Task 5: an
-               animated sheenColorFactor).
+               animated sheenColorFactor), iridescence_thickness_huge / iridescence_ior_huge / iridescence_both_huge /
+               pointer_iridescence_thickness (Task 6 review: a metal quad with iridescenceThicknessMaximum and / or
+               iridescenceIor 3e38, static or animated, which the renderer clamps to a finite bound with a warning).
 
 Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
 one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
@@ -287,6 +290,16 @@ def fixtures() -> dict[str, bytes]:
     d.doc["scenes"][0]["nodes"].append(1)
     d.doc["extensions"] = {"KHR_lights_punctual": {"lights": [{"type": "directional", "intensity": 2.0}]}}
     files["retroreflection.gltf"] = d.use("KHR_texture_transform", "KHR_lights_punctual").bytes()
+    # retroreflection_ibl (plan F6 Task 6 review: the image-based retroreflection term in isolation): a smooth metal
+    # quad (baseColorFactor 0.9, metallic 1, roughness 0.2, no texture), retroreflectionFactor 1, no light. Its colour
+    # is only the IBL metal term F(N.V) x specular(reflect(-V, N)); with the term as implemented (pbr.hlsl, V_retro =
+    # 2 N (V.N) - V) the lookup becomes specular(V), so the render from V equals the render without the extension from
+    # the mirrored camera (same N.V and Fresnel), and differs from it at the same camera.
+    d = Doc()
+    del d.material["pbrMetallicRoughness"]["baseColorTexture"]
+    d.material["pbrMetallicRoughness"].update(baseColorFactor=[0.9, 0.9, 0.9, 1.0], metallicFactor=1.0,
+                                              roughnessFactor=0.2)
+    files["retroreflection_ibl.gltf"] = d.ext("KHR_materials_retroreflection", {"retroreflectionFactor": 1.0}).bytes()
     files["instancing5.gltf"] = instanced(Doc(), [(float(2 * i), 0.0, 0.0) for i in range(5)], None).bytes()
     # pointer_uv_offset (plan F6 Task 2, test_pointer_facade): a 2 x 1 texture (left red, right green), NEAREST, clamp;
     # baseColorTexture KHR_texture_transform scale (0.25, 1), offset animated (0, 0) -> (1, 0) over t = 0..2 through
@@ -388,6 +401,32 @@ def fixtures() -> dict[str, bytes]:
         "sampler": 0, "target": {"path": "pointer", "extensions": {"KHR_animation_pointer": {
             "pointer": "/materials/0/extensions/KHR_materials_sheen/sheenColorFactor"}}}}]}]
     files["pointer_sheen.gltf"] = d.use("KHR_animation_pointer").bytes()
+    # iridescence_thickness_huge / iridescence_ior_huge / iridescence_both_huge / pointer_iridescence_thickness (plan F6
+    # Task 6 review, Review Focus 1): a grey metal quad (baseColorFactor 0.8, metallic 1, roughness 0.3) with
+    # iridescenceFactor 1 and no thickness texture (getIridescenceInfo: thickness = iridescenceThicknessMaximum). The
+    # schema allows any thickness >= 0 and any iridescenceIor >= 1, so 3e38 is valid (the validator reports no error),
+    # but 2 x ior x thickness overflows float in evalIridescence (OPD = inf, cos(inf) = NaN, sanitised to 0: a black
+    # surface). The renderer clamps both values to a finite bound where they enter MaterialExtCB, with one warning per
+    # material and property. pointer_iridescence_thickness animates a valid static maximum of 400 nm to 3e38 (STEP keys
+    # at t = 0 and 1 of a 2 s timeline).
+    for name, ior, thickness in (("iridescence_thickness_huge.gltf", 2.0, 3e38),
+                                 ("iridescence_ior_huge.gltf", 3e38, 400.0),
+                                 ("iridescence_both_huge.gltf", 3e38, 3e38),
+                                 ("pointer_iridescence_thickness.gltf", 2.0, 400.0)):
+        d = Doc()
+        d.material["pbrMetallicRoughness"].update(baseColorFactor=[0.8, 0.8, 0.8, 1.0], metallicFactor=1.0,
+                                                  roughnessFactor=0.3)
+        d.ext("KHR_materials_iridescence", {"iridescenceFactor": 1.0, "iridescenceIor": ior,
+                                            "iridescenceThicknessMaximum": thickness})
+        if name.startswith("pointer_"):
+            t_in = d.add(f32([0.0, 1.0, 2.0]), "SCALAR", 3, minmax=([0.0], [2.0]))
+            t_out = d.add(f32([400.0, 3e38, 3e38]), "SCALAR", 3)
+            d.doc["animations"] = [{"name": "thickness", "samplers": [
+                {"input": t_in, "output": t_out, "interpolation": "STEP"}], "channels": [{
+                    "sampler": 0, "target": {"path": "pointer", "extensions": {"KHR_animation_pointer": {
+                        "pointer": "/materials/0/extensions/KHR_materials_iridescence/iridescenceThicknessMaximum"}}}}]}]
+            d.use("KHR_animation_pointer")
+        files[name] = d.bytes()
     return files
 
 

@@ -418,26 +418,26 @@ TEST_CASE("plan F6 Task 4 / 5: TRANS1 renders as the base key (stub body), LAYER
     }
 }
 
-// Plan F6 Task 5: r.Material.SheenAlbedoLut (RequiresPipelineRebuild) swaps the sheen-E LUT at the scene rebuild:
+// Plan F6 Task 5: r.IBL.SheenAlbedoLut (RequiresPipelineRebuild) swaps the sheen-E LUT at the scene rebuild:
 // SheenChair renders differently with lut_sheen_E.png (1) and with the 0 texture of Sample-Viewer 1.1.0 (0), and
 // returns to the first render at 1. Vulkan, D3D11, FL10_0 (the CPU sheen IBL).
-TEST_CASE("plan F6 Task 5: r.Material.SheenAlbedoLut 1 -> 0 -> 1 changes the SheenChair render and restores it") {
+TEST_CASE("plan F6 Task 5: r.IBL.SheenAlbedoLut 1 -> 0 -> 1 changes the SheenChair render and restores it") {
     for (const auto& [b, fl] : {std::pair{eng::rhi::Backend::Vulkan, 0}, std::pair{eng::rhi::Backend::D3D11, 0},
                                 std::pair{eng::rhi::Backend::D3D11, 0xa000}}) {
         CAPTURE(fl);
         auto r = make(desc(b, fl));
         Restore restore{*r};
-        restore.set("r.Material.SheenAlbedoLut", "1");
+        restore.set("r.IBL.SheenAlbedoLut", "1");
         const Opened o = open(*r, sample("SheenChair"));
         CHECK(anyContains(keysAfterFrame(*r, o.scene), "LAYER1"));
         auto lut = r->readback();
         REQUIRE(lut.has_value());
-        restore.set("r.Material.SheenAlbedoLut", "0");
+        restore.set("r.IBL.SheenAlbedoLut", "0");
         CHECK(anyContains(keysAfterFrame(*r, o.scene), "LAYER1"));
         auto zero = r->readback();
         REQUIRE(zero.has_value());
         CHECK(zero->rgba8 != lut->rgba8);
-        restore.set("r.Material.SheenAlbedoLut", "1");
+        restore.set("r.IBL.SheenAlbedoLut", "1");
         (void)keysAfterFrame(*r, o.scene);
         auto back = r->readback();
         REQUIRE(back.has_value());

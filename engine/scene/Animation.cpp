@@ -689,11 +689,12 @@ std::span<const ExtPointerProperty> extPointerProperties() {
         // thickness minimum / maximum >= 0, defaults 100 / 400 nm; anisotropyStrength [0, 1] default 0;
         // anisotropyRotation any number, default 0).
         {"KHR_materials_iridescence", "", "iridescenceFactor", kExtIridescenceFactor, 1, 0.0f, 1.0f, 0.0f},
-        {"KHR_materials_iridescence", "", "iridescenceIor", kExtIridescenceIor, 1, 1.0f, kInf, 1.3f},
-        {"KHR_materials_iridescence", "", "iridescenceThicknessMinimum", kExtIridescenceThicknessMin, 1, 0.0f, kInf,
-         100.0f},
-        {"KHR_materials_iridescence", "", "iridescenceThicknessMaximum", kExtIridescenceThicknessMax, 1, 0.0f, kInf,
-         400.0f},
+        // Task 6 review: iridescenceIor and the thicknesses have a finite maximum (kMaxIridescence*, Animation.h).
+        {"KHR_materials_iridescence", "", "iridescenceIor", kExtIridescenceIor, 1, 1.0f, kMaxIridescenceIor, 1.3f},
+        {"KHR_materials_iridescence", "", "iridescenceThicknessMinimum", kExtIridescenceThicknessMin, 1, 0.0f,
+         kMaxIridescenceThickness, 100.0f},
+        {"KHR_materials_iridescence", "", "iridescenceThicknessMaximum", kExtIridescenceThicknessMax, 1, 0.0f,
+         kMaxIridescenceThickness, 400.0f},
         {"KHR_materials_anisotropy", "", "anisotropyStrength", kExtAnisotropyStrength, 1, 0.0f, 1.0f, 0.0f},
         {"KHR_materials_anisotropy", "", "anisotropyRotation", kExtAnisotropyRotation, 1, -kInf, kInf, 0.0f},
     };

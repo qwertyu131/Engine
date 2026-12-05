@@ -336,16 +336,16 @@ Result<void> ModelRenderer::makeIbl(const EnvironmentDesc& environment) {
         if (!sheenE) {
             return std::unexpected(sheenE.error());
         }
-        // r.Material.SheenAlbedoLut = 0 (reference mode, RenderSettings.h): the texture Sample-Viewer 1.1.0 samples, an
+        // r.IBL.SheenAlbedoLut = 0 (reference mode, RenderSettings.h): the texture Sample-Viewer 1.1.0 samples, an
         // incomplete one = (0, 0, 0, 1) everywhere: a 1 x 1 black texel.
         static const ibl::SheenELut zero{1, 1, {0, 0, 0, 255}};
-        const ibl::SheenELut& lutData = renderCVars().materialSheenAlbedoLut->getBool() ? *sheenE : zero;
+        const ibl::SheenELut& lutData = renderCVars().iblSheenAlbedoLut->getBool() ? *sheenE : zero;
         TextureDesc sd;
         sd.width = lutData.width;
         sd.height = lutData.height;
         sd.format = Format::RGBA8_UNORM; // linear (gltfTextureInfo linear = true)
         sd.usage = TextureUsage::Sampled;
-        sd.debugName = &lutData == &zero ? "IBL sheen E LUT (r.Material.SheenAlbedoLut = 0: 0)"
+        sd.debugName = &lutData == &zero ? "IBL sheen E LUT (r.IBL.SheenAlbedoLut = 0: 0)"
                                          : "IBL sheen E LUT (lut_sheen_E.png)";
         const SubresourceData sInit{std::as_bytes(std::span(lutData.rgba8)), 0};
         auto st = dev_.createTexture(sd, {&sInit, 1});
@@ -485,10 +485,14 @@ MaterialExtCB ModelRenderer::materialExtData(int i) const {
     MaterialExtCB x = gpu_->material(i).ext;
     const scene::MaterialFactors& f = pose_.materials[static_cast<size_t>(i)];
     std::array<float, scene::kExtValues> v = f.ext;
-    // Review Focus 1 (as the Task 3 review's ior / emissive strength): a posed value is clamped to its schema range where
-    // it enters the cbuffer; NaN takes the schema default. One warning per material and property.
+    // Review Focus 1 (as the Task 3 review's ior / emissive strength): a posed value is clamped to its range
+    // (ExtPointerProperty: the schema range; iridescenceIor / thicknesses: also the finite bound of the Task 6 review,
+    // which applies to the static value too) where it enters the cbuffer; NaN takes the schema default. One warning per
+    // material and property; ModelRenderer::init calls this once for every material whose values are not animated, so
+    // a static value over the bound (clamped at upload, GpuModel) warns as well.
     uint32_t clamped = 0;
     const std::span<const scene::ExtPointerProperty> props = scene::extPointerProperties();
+    std::array<std::pair<float, float>, 32> change{}; // per property: the first changed component, before / after
     for (size_t p = 0; p < props.size(); ++p) {
         for (uint32_t k = 0; k < props[p].components; ++k) {
             float& value = v[static_cast<size_t>(props[p].offset) + k];
@@ -497,8 +501,10 @@ MaterialExtCB ModelRenderer::materialExtData(int i) const {
             if (!std::isfinite(value)) {
                 value = props[p].defaultValue; // +-inf of an unbounded property
             }
-            if (value != before) {
+            // Bitwise: a NaN input differs from its clamp (NaN != x).
+            if (!(value == before) && (clamped & (1u << p)) == 0) {
                 clamped |= 1u << p;
+                change[p] = {before, value};
             }
         }
     }
@@ -509,10 +515,11 @@ MaterialExtCB ModelRenderer::materialExtData(int i) const {
         uint32_t& warned = extValueClampWarned_[static_cast<size_t>(i)];
         for (size_t p = 0; p < props.size(); ++p) {
             if ((clamped & ~warned & (1u << p)) != 0) {
-                ENG_LOG_WARN("glTF passes: material {}: {}.{}{}{} outside its schema range, clamped (warned once per "
+                ENG_LOG_WARN("glTF passes: material {}: {}.{}{}{} {} outside [{}, {}], clamped to {} (warned once per "
                              "material and property)",
                              i, props[p].extension, props[p].texture, props[p].texture.empty() ? "" : ".",
-                             props[p].property);
+                             props[p].property, change[p].first, props[p].minValue, props[p].maxValue,
+                             change[p].second);
             }
         }
         warned |= clamped;
@@ -634,6 +641,12 @@ Result<void> ModelRenderer::makeDrawResources() {
     for (size_t i = 0; i < materialAnimated.size(); ++i) {
         if (!materialAnimated[i]) {
             (void)materialData(static_cast<int>(i));
+        }
+    }
+    // Plan F6 Task 6 review: the same for a static iridescenceIor / thickness above its finite bound (GpuModel).
+    for (size_t i = 0; i < materialExtAnimated.size(); ++i) {
+        if (!materialExtAnimated[i]) {
+            (void)materialExtData(static_cast<int>(i));
         }
     }
     for (size_t i = 0; i < materialAnimated.size(); ++i) {

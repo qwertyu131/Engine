@@ -28,6 +28,12 @@
 //   retroreflection tests/assets/f06/retroreflection.gltf (F6 Task 6): the centre pixel seen from the light direction
 //                and from 60 deg off it equals scripts/f06_retro_model.py (registry README model) within +-3, with and
 //                without r.Material.Retroreflection (+ FL10_0).
+//   retro IBL    tests/assets/f06/retroreflection_ibl.gltf (F6 Task 6 review): the image-based retroreflection term
+//                alone (smooth metal, factor 1, no light): no change on the normal, and the render with the extension
+//                at a 60 deg tilt equals the render without it from the mirrored camera (lookup at V instead of R).
+//   iridescence  tests/assets/f06/iridescence_*_huge.gltf / pointer_iridescence_thickness.gltf (F6 Task 6 review,
+//                Review Focus 1): thickness / iridescenceIor 3e38 (static and posed) on a metal quad clamp to a finite
+//                bound with one warning per property; the centre stays non-black (+ FL10_0).
 // Every case checks validation 0 (render() and done()).
 // Its own process: it sets cvars at Console in the process-wide registry and restores their defaults.
 #define DOCTEST_CONFIG_IMPLEMENT
@@ -467,6 +473,72 @@ TEST_CASE("KHR_materials_retroreflection: centre probes equal the README model w
     g_desc = descs.front();
 }
 
+TEST_CASE("KHR_materials_retroreflection: the image-based term alone moves the specular lookup from R to V (+ FL10_0)") {
+    // retroreflection_ibl.gltf (plan F6 Task 6 review): a smooth metal quad, retroreflectionFactor 1, no light, the IBL
+    // on (the environment is not uniform: sky above, ground below). Its colour is only the IBL metal term
+    // F(N.V) x specular(reflect(-V, N)). The implemented image-based retroreflection (pbr.hlsl: the README
+    // [Implementation] rule f(L, V_retro), V_retro = 2 N (V.N) - V, applied to the split-sum lookup; plan-owner decision
+    // pending) evaluates it with V_retro, so the lookup direction becomes reflect(-V_retro, N) = V while N.V and the
+    // Fresnel stay. r.Exposure 0.25 and no tonemap keep every probe below 255. Expectations:
+    //   - camera on the normal: V_retro = V, so the extension changes nothing (centre pixel equal within 1);
+    //   - camera tilted 60 deg up: the render with the extension equals the render without it from the camera tilted
+    //     60 deg down (its mirror direction is the first camera's V; same N.V), within 2, and the other way round. The
+    //     pixel of row kSize / 2 in one image mirrors to row kSize / 2 - 1 in the other (the tilt mirrors y);
+    //   - and it differs from the render without the extension at the same camera (sky vs ground) by more than 20.
+    std::vector<eng::RendererDesc> descs{g_desc};
+    if (g_desc.backend == eng::rhi::Backend::D3D11) {
+        descs.push_back(g_desc);
+        descs.back().d3d11FeatureLevelCap = 0xa000; // T0
+    }
+    const auto sum = [](const std::array<int, 3>& p) { return p[0] + p[1] + p[2]; };
+    const int x = int(kSize) / 2, row = int(kSize) / 2, mirrored = int(kSize) / 2 - 1;
+    for (const eng::RendererDesc& base : descs) {
+        CAPTURE(base.d3d11FeatureLevelCap);
+        g_desc = base;
+        // [retro off / on][tilt 0, +60, -60 deg][row kSize / 2, its mirror kSize / 2 - 1]
+        std::array<int, 3> probe[2][3][2]{};
+        for (const bool retro : {false, true}) {
+            Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f06" / "retroreflection_ibl.gltf");
+            Restore restore{*f.r};
+            restore.set("r.Tonemap", "None");
+            restore.set("r.Exposure", "0.25");
+            restore.set("r.Shadow.Enable", "0");
+            restore.set("r.Material.Retroreflection", retro ? "1" : "0");
+            const float tilts[3] = {0.0f, 60.0f, -60.0f};
+            for (int t = 0; t < 3; ++t) {
+                const float a = tilts[t] * 3.14159265f / 180.0f;
+                eng::Camera cam = f.camera;
+                cam.position = {0.0f, 3.0f * std::sin(a), 3.0f * std::cos(a)};
+                cam.target = {0.0f, 0.0f, 0.0f};
+                cam.up = {0.0f, 1.0f, 0.0f};
+                f.r->setCamera(cam);
+                const eng::Image img = render(f);
+                auto& p = probe[retro ? 1 : 0][t];
+                p[0] = pixel(img, x, row);
+                p[1] = pixel(img, x, mirrored);
+                MESSAGE("IBL retroreflection " << std::string(retro ? "on" : "off") << " tilt " << tilts[t]
+                                               << " deg (FL cap " << base.d3d11FeatureLevelCap << "): row " << row
+                                               << " " << p[0][0] << ", " << p[0][1] << ", " << p[0][2] << "; row "
+                                               << mirrored << " " << p[1][0] << ", " << p[1][1] << ", " << p[1][2]);
+                for (int c = 0; c < 3; ++c) {
+                    CHECK(p[0][c] < 255); // no saturation hides a difference
+                    CHECK(p[1][c] < 255);
+                }
+            }
+            done(f);
+        }
+        for (int c = 0; c < 3; ++c) {
+            CAPTURE(c);
+            CHECK(std::abs(probe[1][0][0][c] - probe[0][0][0][c]) <= 1); // on the normal: no change
+            CHECK(std::abs(probe[1][1][0][c] - probe[0][2][1][c]) <= 2); // on at +60 = off at -60 (lookup at V)
+            CHECK(std::abs(probe[1][2][0][c] - probe[0][1][1][c]) <= 2); // on at -60 = off at +60
+        }
+        CHECK(std::abs(sum(probe[1][1][0]) - sum(probe[0][1][0])) > 20); // the term is not vacuous
+        CHECK(std::abs(sum(probe[1][2][0]) - sum(probe[0][2][0])) > 20);
+    }
+    g_desc = descs.front();
+}
+
 TEST_CASE("KHR_animation_pointer: an ior of -1 / 0.5 and an emissive strength of -1 / 3e38 clamp with one warning (+ FL10_0)") {
     // pointer_ior_invalid / pointer_emissive_strength_invalid.gltf (plan F6 Task 3 review, Review Focus 1): a grey quad
     // whose valid static ior 2 / emissiveStrength 4 is animated (STEP, keys at t = 0 and 1 of 2 s) to -1 then 0.5 (ior) and -1
@@ -542,6 +614,84 @@ TEST_CASE("KHR_animation_pointer: an ior of -1 / 0.5 and an emissive strength of
                 return l.find(c.warning) != std::string::npos && l.find("clamped") != std::string::npos;
             });
             CHECK(warned == 1); // once per material and property, over both keys and every frame
+        }
+    }
+}
+
+TEST_CASE("KHR_materials_iridescence: thickness / ior 3e38 (static and posed) clamp with one warning, never black (+ FL10_0)") {
+    // iridescence_thickness_huge / _ior_huge / _both_huge / pointer_iridescence_thickness.gltf (plan F6 Task 6 review,
+    // Review Focus 1): a grey metal quad (metallic 1, iridescenceFactor 1, no thickness texture: thickness =
+    // iridescenceThicknessMaximum). 3e38 is inside the schema range (validator: 0 errors), but 2 x ior x thickness
+    // overflows float in evalIridescence (OPD = inf, cos(inf) = NaN, max(NaN, 0) = 0: a black metal). The renderer clamps
+    // both values where they enter MaterialExtCB (static: GpuModel; posed: materialExtData) and warns once per material
+    // and property. The pointer file animates a valid static maximum of 400 to 3e38 (STEP key at t = 1).
+    std::vector<eng::RendererDesc> descs{g_desc};
+    if (g_desc.backend == eng::rhi::Backend::D3D11) {
+        descs.push_back(g_desc);
+        descs.back().d3d11FeatureLevelCap = 0xa000; // T0
+    }
+    struct Case {
+        const char* file;
+        bool thickness, ior; // the properties that must warn (once each)
+        bool animated;
+    };
+    const Case cases[] = {
+        {"iridescence_thickness_huge.gltf", true, false, false},
+        {"iridescence_ior_huge.gltf", false, true, false},
+        {"iridescence_both_huge.gltf", true, true, false},
+        {"pointer_iridescence_thickness.gltf", true, false, true},
+    };
+    for (const eng::RendererDesc& base : descs) {
+        for (const Case& c : cases) {
+            CAPTURE(base.d3d11FeatureLevelCap);
+            const std::string file = c.file;
+            CAPTURE(file);
+            std::vector<std::string> logged;
+            std::mutex m;
+            eng::log::setSink([&](eng::log::Level lvl, std::string_view msg) {
+                std::lock_guard<std::mutex> lock(m);
+                if (lvl >= eng::log::Level::Warn) {
+                    logged.emplace_back(msg);
+                }
+                std::fprintf(stderr, "[%s] %.*s\n", std::string(eng::log::levelName(lvl)).c_str(), int(msg.size()),
+                             msg.data());
+            });
+            eng::RendererDesc d = base;
+            d.width = d.height = kSize;
+            auto r = eng::Renderer::create(d);
+            REQUIRE(r.has_value());
+            REQUIRE((*r)->settings().set("r.Background", "Color"));
+            auto a = (*r)->loadAsset(u8(ENG_TEST_ASSET_DIR) / "f06" / c.file);
+            REQUIRE_MESSAGE(a.has_value(), (a ? std::string() : a.error().message));
+            auto s = (*r)->instantiate(*a);
+            REQUIRE(s.has_value());
+            (*r)->setCamera((*r)->fitCamera(*s, 1.0f));
+            std::vector<std::array<int, 3>> centre;
+            const std::vector<double> times = c.animated ? std::vector<double>{0.25, 1.25} : std::vector<double>{0.0};
+            for (const double t : times) {
+                (*r)->setTime(t);
+                REQUIRE((*r)->renderFrame().has_value());
+                auto img = (*r)->readback();
+                REQUIRE(img.has_value());
+                centre.push_back(pixel(*img, kSize / 2, kSize / 2));
+            }
+            REQUIRE((*r)->finish().has_value());
+            CHECK((*r)->validationErrorCount() == 0);
+            r->reset();
+            eng::log::setSink({});
+            for (size_t i = 0; i < centre.size(); ++i) {
+                CAPTURE(i);
+                MESSAGE(file << " (FL cap " << base.d3d11FeatureLevelCap << ") t[" << i << "]: " << centre[i][0] << ", "
+                             << centre[i][1] << ", " << centre[i][2]);
+                CHECK(centre[i][0] + centre[i][1] + centre[i][2] > 30); // finite: not the black of a NaN / inf OPD
+            }
+            const auto count = [&](std::string_view property) {
+                return std::count_if(logged.begin(), logged.end(), [&](const std::string& l) {
+                    return l.find(property) != std::string::npos && l.find("clamped") != std::string::npos;
+                });
+            };
+            CHECK(count("KHR_materials_iridescence.iridescenceThicknessMaximum") == (c.thickness ? 1 : 0));
+            CHECK(count("KHR_materials_iridescence.iridescenceIor") == (c.ior ? 1 : 0));
         }
     }
 }

@@ -194,8 +194,8 @@ TEST_CASE("the reference-mode cvar table reproduces tests/golden/ref/sample-view
     CHECK(std::stoi(table.at("r.IBL.DiffuseSamples")) == int(p.lambertianSampleCount));
     // Plan F6 Task 5: Sample-Viewer 1.1.0 never uploads u_SheenELUT (sheenELut.initialized = true): reference mode
     // turns the sheen albedo LUT off (the cvar's default is on).
-    CHECK(table.at("r.Material.SheenAlbedoLut") == "0");
-    CHECK(eng::renderer::renderCVars().materialSheenAlbedoLut->defaultValue() == eng::CVarValue{true});
+    CHECK(table.at("r.IBL.SheenAlbedoLut") == "0");
+    CHECK(eng::renderer::renderCVars().iblSheenAlbedoLut->defaultValue() == eng::CVarValue{true});
     // The environment file of the table is the one settings.json pins.
     CHECK(j.at("pinnedFiles").contains(table.at("r.IBL.Environment") + ".hdr"));
 }

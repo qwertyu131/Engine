@@ -4,6 +4,7 @@
 #include "CpuDeform.h"
 #include "RenderSettings.h"
 #include "asset/Geometry.h"
+#include "scene/Animation.h"
 
 #include <algorithm>
 #include <cmath>
@@ -454,9 +455,12 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
         }
         if (in.iridescence) {
             x.iridescence[0] = in.iridescence->factor;
-            x.iridescence[1] = in.iridescence->ior;
-            x.iridescence[2] = in.iridescence->thicknessMin;
-            x.iridescence[3] = in.iridescence->thicknessMax;
+            // Plan F6 Task 6 review (Review Focus 1): the loader keeps any finite ior >= 1 and thickness >= 0 (schema
+            // range), so the static values are clamped here to the finite bound of scene/Animation.h, the same bound
+            // as the posed values; ModelRenderer warns once per material and property (Passes.cpp materialExtData).
+            x.iridescence[1] = std::min(in.iridescence->ior, scene::kMaxIridescenceIor);
+            x.iridescence[2] = std::min(in.iridescence->thicknessMin, scene::kMaxIridescenceThickness);
+            x.iridescence[3] = std::min(in.iridescence->thicknessMax, scene::kMaxIridescenceThickness);
         }
         if (in.anisotropy) {
             x.anisotropy[0] = in.anisotropy->strength;

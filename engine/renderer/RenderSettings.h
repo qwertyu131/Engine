@@ -114,11 +114,12 @@ struct RenderCVars {
     CVar* materialDispersion;
     CVar* materialDiffuseTransmission;
     CVar* transmissionEnable; // r.Transmission.Enable
-    // Plan F6 Task 5: r.Material.SheenAlbedoLut (bool, 1, RequiresPipelineRebuild): 1 = u_SheenELUT is
+    // Plan F6 Task 5: r.IBL.SheenAlbedoLut (bool, 1, RequiresPipelineRebuild; r.Material.SheenAlbedoLut before the Task
+    // 5 / 6 review, not a per-extension switch): 1 = u_SheenELUT is
     // engine/renderer/data/lut_sheen_E.png; 0 = it samples 0 (albedoSheenScaling = 1), as glTF-Sample-Viewer 1.1.0
     // renders it: its environment loader marks the PNG texture `initialized` (module l. 20322, a copy of the iblSampler
     // textures' line), so webGl.setTexture never uploads it and the incomplete texture samples 0. Reference mode forces 0.
-    CVar* materialSheenAlbedoLut;
+    CVar* iblSheenAlbedoLut;
 };
 
 // Plan F6 Task 4: the per-extension switches of the frame (true = the extension renders when the material has it).

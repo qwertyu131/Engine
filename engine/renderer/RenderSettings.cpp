@@ -67,7 +67,7 @@ constexpr ReferenceValue kReference[] = {
     {"r.Texture.MaxAnisotropy", "16", "settings.maxAnisotropy (MAX_TEXTURE_MAX_ANISOTROPY_EXT of refgen's Firefox)"},
     // Plan F6 Task 5: Sample-Viewer 1.1.0's u_SheenELUT is never uploaded (sheenELut.initialized = true, module
     // l. 20322; webGl.setTexture uploads only an uninitialized texture, l. 2181): the incomplete texture samples 0.
-    {"r.Material.SheenAlbedoLut", "0", "sheenELut.initialized = true: lut_sheen_E.png never uploaded, u_SheenELUT = 0"},
+    {"r.IBL.SheenAlbedoLut", "0", "sheenELut.initialized = true: lut_sheen_E.png never uploaded, u_SheenELUT = 0"},
 };
 
 } // namespace
@@ -217,10 +217,15 @@ const RenderCVars& renderCVars() {
             material("r.Material.DiffuseTransmission", "KHR_materials_diffuse_transmission: 1 = on, 0 = off");
         c.transmissionEnable = material("r.Transmission.Enable", "KHR_materials_transmission: 1 = on, 0 = off (no "
                                                                  "transmission pass)");
-        c.materialSheenAlbedoLut =
-            material("r.Material.SheenAlbedoLut", "KHR_materials_sheen albedo scaling: 1 = u_SheenELUT from "
-                                                  "lut_sheen_E.png, 0 = u_SheenELUT samples 0 (glTF-Sample-Viewer 1.1.0 "
-                                                  "never uploads it; reference mode)");
+        // Plan F6 Task 5 (renamed from r.Material.SheenAlbedoLut in the Task 5 / 6 review: it is no per-extension
+        // switch, and reference mode forces it): the sheen-E LUT is an IBL frame resource built with the Charlie IBL.
+        c.iblSheenAlbedoLut =
+            r.find("r.IBL.SheenAlbedoLut")
+                ? r.find("r.IBL.SheenAlbedoLut")
+                : r.registerBool("r.IBL.SheenAlbedoLut", true,
+                                 "KHR_materials_sheen albedo scaling: 1 = u_SheenELUT from lut_sheen_E.png, 0 = "
+                                 "u_SheenELUT samples 0 (glTF-Sample-Viewer 1.1.0 never uploads it; reference mode)",
+                                 CVarFlags::RequiresPipelineRebuild);
         return c;
     }();
     return cvars;
