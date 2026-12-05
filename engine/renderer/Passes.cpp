@@ -490,9 +490,12 @@ MaterialExtCB ModelRenderer::materialExtData(int i) const {
     // which applies to the static value too) where it enters the cbuffer; NaN takes the schema default. One warning per
     // material and property; ModelRenderer::init calls this once for every material whose values are not animated, so
     // a static value over the bound (clamped at upload, GpuModel) warns as well.
+    // One bit per property in `clamped` / extValueClampWarned_ (Task 6 review: no out-of-range shift or write).
+    static_assert(scene::kExtPointerPropertyCount <= 32, "materialExtData: more than 32 properties need a wider mask");
     uint32_t clamped = 0;
     const std::span<const scene::ExtPointerProperty> props = scene::extPointerProperties();
-    std::array<std::pair<float, float>, 32> change{}; // per property: the first changed component, before / after
+    // Per property: the first changed component, before / after.
+    std::array<std::pair<float, float>, scene::kExtPointerPropertyCount> change{};
     for (size_t p = 0; p < props.size(); ++p) {
         for (uint32_t k = 0; k < props[p].components; ++k) {
             float& value = v[static_cast<size_t>(props[p].offset) + k];

@@ -31,8 +31,9 @@
 //   retro IBL    tests/assets/f06/retroreflection_ibl.gltf (F6 Task 6 review): the image-based retroreflection term
 //                alone (smooth metal, factor 1, no light): no change on the normal, and the render with the extension
 //                at a 60 deg tilt equals the render without it from the mirrored camera (lookup at V instead of R).
-//   iridescence  tests/assets/f06/iridescence_*_huge.gltf / pointer_iridescence_thickness.gltf (F6 Task 6 review,
-//                Review Focus 1): thickness / iridescenceIor 3e38 (static and posed) on a metal quad clamp to a finite
+//   iridescence  tests/assets/f06/iridescence_*_huge.gltf / pointer_iridescence_thickness / _ior.gltf (F6 Task 6
+//                review, Review Focus 1; re-review: static minimum, posed ior, thickness texture): thickness minimum /
+//                maximum / iridescenceIor 3e38 (static and posed) on a metal quad clamp to a finite
 //                bound with one warning per property; the centre stays non-black (+ FL10_0).
 // Every case checks validation 0 (render() and done()).
 // Its own process: it sets cvars at Console in the process-wide registry and restores their defaults.
@@ -625,6 +626,9 @@ TEST_CASE("KHR_materials_iridescence: thickness / ior 3e38 (static and posed) cl
     // overflows float in evalIridescence (OPD = inf, cos(inf) = NaN, max(NaN, 0) = 0: a black metal). The renderer clamps
     // both values where they enter MaterialExtCB (static: GpuModel; posed: materialExtData) and warns once per material
     // and property. The pointer file animates a valid static maximum of 400 to 3e38 (STEP key at t = 1).
+    // Task 6 re-review: iridescence_thickness_min_huge (static minimum and maximum 3e38), pointer_iridescence_ior
+    // (iridescenceIor 2 animated to 3e38, STEP key at t = 1) and iridescence_texture_huge (ior 3e38, minimum 1e38, maximum
+    // 3e38, with an iridescenceThicknessTexture of green 128, so both thicknesses enter the mix).
     std::vector<eng::RendererDesc> descs{g_desc};
     if (g_desc.backend == eng::rhi::Backend::D3D11) {
         descs.push_back(g_desc);
@@ -632,14 +636,17 @@ TEST_CASE("KHR_materials_iridescence: thickness / ior 3e38 (static and posed) cl
     }
     struct Case {
         const char* file;
-        bool thickness, ior; // the properties that must warn (once each)
+        bool thickness, ior, minimum; // the properties that must warn (once each): maximum, ior, minimum thickness
         bool animated;
     };
     const Case cases[] = {
-        {"iridescence_thickness_huge.gltf", true, false, false},
-        {"iridescence_ior_huge.gltf", false, true, false},
-        {"iridescence_both_huge.gltf", true, true, false},
-        {"pointer_iridescence_thickness.gltf", true, false, true},
+        {"iridescence_thickness_huge.gltf", true, false, false, false},
+        {"iridescence_ior_huge.gltf", false, true, false, false},
+        {"iridescence_both_huge.gltf", true, true, false, false},
+        {"pointer_iridescence_thickness.gltf", true, false, false, true},
+        {"iridescence_thickness_min_huge.gltf", true, false, true, false},
+        {"pointer_iridescence_ior.gltf", false, true, false, true},
+        {"iridescence_texture_huge.gltf", true, true, true, false},
     };
     for (const eng::RendererDesc& base : descs) {
         for (const Case& c : cases) {
@@ -692,6 +699,7 @@ TEST_CASE("KHR_materials_iridescence: thickness / ior 3e38 (static and posed) cl
             };
             CHECK(count("KHR_materials_iridescence.iridescenceThicknessMaximum") == (c.thickness ? 1 : 0));
             CHECK(count("KHR_materials_iridescence.iridescenceIor") == (c.ior ? 1 : 0));
+            CHECK(count("KHR_materials_iridescence.iridescenceThicknessMinimum") == (c.minimum ? 1 : 0));
         }
     }
 }

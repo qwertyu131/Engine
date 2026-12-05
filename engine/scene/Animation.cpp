@@ -3,6 +3,7 @@
 #include "Animation.h"
 
 #include <algorithm>
+#include <iterator>
 #include <limits>
 #include <charconv>
 #include <cmath>
@@ -698,6 +699,7 @@ std::span<const ExtPointerProperty> extPointerProperties() {
         {"KHR_materials_anisotropy", "", "anisotropyStrength", kExtAnisotropyStrength, 1, 0.0f, 1.0f, 0.0f},
         {"KHR_materials_anisotropy", "", "anisotropyRotation", kExtAnisotropyRotation, 1, -kInf, kInf, 0.0f},
     };
+    static_assert(std::size(kProps) == kExtPointerPropertyCount, "update kExtPointerPropertyCount (Animation.h)");
     return kProps;
 }
 

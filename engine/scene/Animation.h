@@ -24,6 +24,7 @@
 #include "asset/ModelData.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -152,6 +153,9 @@ struct ExtPointerProperty {
     float minValue, maxValue, defaultValue;
 };
 std::span<const ExtPointerProperty> extPointerProperties();
+// The size of extPointerProperties() (static_assert in Animation.cpp). ModelRenderer::materialExtData keeps one bit per
+// property in a uint32_t, so the table holds at most 32 entries (static_assert in Passes.cpp; Task 6 review).
+inline constexpr std::size_t kExtPointerPropertyCount = 13;
 // Plan F6 Task 6 review (Review Focus 1): the finite maxima of iridescenceIor and iridescenceThicknessMinimum / Maximum.
 // The schemas give no maximum, but evalIridescence (shaders/pbr/iridescence.hlsli) computes OPD = 2 x ior x thickness x
 // cosTheta2 and cos(m x 2.2e6 x 2 pi x 1e-9 x OPD) in float: 3e38 overflows to inf and cos(inf) = NaN (a black metal).

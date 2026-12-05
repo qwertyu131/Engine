@@ -25,7 +25,9 @@ Layout:
                clearcoat_samplers (Task 5: REPEAT and CLAMP clearcoat samplers, u = 0..2), pointer_sheen (Task 5: an
                animated sheenColorFactor), iridescence_thickness_huge / iridescence_ior_huge / iridescence_both_huge /
                pointer_iridescence_thickness (Task 6 review: a metal quad with iridescenceThicknessMaximum and / or
-               iridescenceIor 3e38, static or animated, which the renderer clamps to a finite bound with a warning).
+               iridescenceIor 3e38, static or animated, which the renderer clamps to a finite bound with a warning),
+               iridescence_thickness_min_huge / pointer_iridescence_ior / iridescence_texture_huge (Task 6 re-review:
+               a static iridescenceThicknessMinimum, a posed iridescenceIor, 3e38 with an iridescenceThicknessTexture).
 
 Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
 one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
@@ -409,22 +411,41 @@ def fixtures() -> dict[str, bytes]:
     # surface). The renderer clamps both values to a finite bound where they enter MaterialExtCB, with one warning per
     # material and property. pointer_iridescence_thickness animates a valid static maximum of 400 nm to 3e38 (STEP keys
     # at t = 0 and 1 of a 2 s timeline).
-    for name, ior, thickness in (("iridescence_thickness_huge.gltf", 2.0, 3e38),
-                                 ("iridescence_ior_huge.gltf", 3e38, 400.0),
-                                 ("iridescence_both_huge.gltf", 3e38, 3e38),
-                                 ("pointer_iridescence_thickness.gltf", 2.0, 400.0)):
+    # Task 6 re-review (regression coverage of the clamp): iridescence_thickness_min_huge sets the static
+    # iridescenceThicknessMinimum and Maximum to 3e38 (equal, so no minimum > maximum warning); pointer_iridescence_ior
+    # animates a valid static iridescenceIor of 2 to 3e38 (STEP keys as above); iridescence_texture_huge sets ior
+    # 3e38, minimum 1e38 and maximum 3e38 with an iridescenceThicknessTexture (texture 1: a 1 x 1 image of green 128, so
+    # the thickness is mix(minimum, maximum, 0.5) and both enter the shader; minimum < maximum, so the validator reports
+    # no unused-texture info).
+    for name, ior, minimum, thickness in (("iridescence_thickness_huge.gltf", 2.0, None, 3e38),
+                                          ("iridescence_ior_huge.gltf", 3e38, None, 400.0),
+                                          ("iridescence_both_huge.gltf", 3e38, None, 3e38),
+                                          ("pointer_iridescence_thickness.gltf", 2.0, None, 400.0),
+                                          ("iridescence_thickness_min_huge.gltf", 2.0, 3e38, 3e38),
+                                          ("pointer_iridescence_ior.gltf", 2.0, None, 400.0),
+                                          ("iridescence_texture_huge.gltf", 3e38, 1e38, 3e38)):
         d = Doc()
         d.material["pbrMetallicRoughness"].update(baseColorFactor=[0.8, 0.8, 0.8, 1.0], metallicFactor=1.0,
                                                   roughnessFactor=0.3)
-        d.ext("KHR_materials_iridescence", {"iridescenceFactor": 1.0, "iridescenceIor": ior,
-                                            "iridescenceThicknessMaximum": thickness})
+        irid = {"iridescenceFactor": 1.0, "iridescenceIor": ior}
+        if minimum is not None:
+            irid["iridescenceThicknessMinimum"] = minimum
+        irid["iridescenceThicknessMaximum"] = thickness
+        if name == "iridescence_texture_huge.gltf":
+            d.doc["images"].append({"uri": "data:image/png;base64," + base64.b64encode(
+                png_stored(1, 1, bytes([128, 128, 128, 255]))).decode()})
+            d.doc["textures"].append({"source": 1, "sampler": 0})
+            irid["iridescenceThicknessTexture"] = {"index": 1}
+        d.ext("KHR_materials_iridescence", irid)
         if name.startswith("pointer_"):
+            prop, rest = (("iridescenceIor", 2.0) if name == "pointer_iridescence_ior.gltf"
+                          else ("iridescenceThicknessMaximum", 400.0))
             t_in = d.add(f32([0.0, 1.0, 2.0]), "SCALAR", 3, minmax=([0.0], [2.0]))
-            t_out = d.add(f32([400.0, 3e38, 3e38]), "SCALAR", 3)
-            d.doc["animations"] = [{"name": "thickness", "samplers": [
+            t_out = d.add(f32([rest, 3e38, 3e38]), "SCALAR", 3)
+            d.doc["animations"] = [{"name": "ior" if prop == "iridescenceIor" else "thickness", "samplers": [
                 {"input": t_in, "output": t_out, "interpolation": "STEP"}], "channels": [{
                     "sampler": 0, "target": {"path": "pointer", "extensions": {"KHR_animation_pointer": {
-                        "pointer": "/materials/0/extensions/KHR_materials_iridescence/iridescenceThicknessMaximum"}}}}]}]
+                        "pointer": "/materials/0/extensions/KHR_materials_iridescence/" + prop}}}}]}]
             d.use("KHR_animation_pointer")
         files[name] = d.bytes()
     return files
