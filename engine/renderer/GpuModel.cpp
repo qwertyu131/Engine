@@ -45,6 +45,8 @@ constexpr ExtSlotInfo kExtSlotInfo[kExtSlots] = {
     {"KHR_materials_volume.thicknessTexture", kSmpTransmission, false}, // shares the transmission sampler
     {"KHR_materials_diffuse_transmission.diffuseTransmissionTexture", kSmpDiffuseTransmission, false},
     {"KHR_materials_diffuse_transmission.diffuseTransmissionColorTexture", kSmpDiffuseTransmission, true},
+    // Plan F6 Task 6: shares the anisotropy sampler (the 16-sampler D3D11 budget is full).
+    {"KHR_materials_retroreflection.retroreflectionTexture", kSmpAnisotropy, false},
 };
 
 // The TextureRef of extension slot `slot` (an invalid one when the material lacks the extension).
@@ -65,6 +67,7 @@ const asset::TextureRef* extSlotRef(const asset::Material& m, uint32_t slot) {
     case 11: return m.volume ? &m.volume->thicknessTexture : &none;
     case 12: return m.diffuseTransmission ? &m.diffuseTransmission->texture : &none;
     case 13: return m.diffuseTransmission ? &m.diffuseTransmission->colorTexture : &none;
+    case 14: return m.retroreflection ? &m.retroreflection->retroreflectionTexture : &none; // plan F6 Task 6
     default: return &none;
     }
 }
@@ -458,6 +461,9 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
         if (in.anisotropy) {
             x.anisotropy[0] = in.anisotropy->strength;
             x.anisotropy[1] = in.anisotropy->rotation;
+        }
+        if (in.retroreflection) { // plan F6 Task 6
+            x.retroreflection[0] = in.retroreflection->retroreflectionFactor;
         }
         x.transmission[0] = in.transmission ? in.transmission->factor : 0.0f;
         x.transmission[1] = in.dispersion;

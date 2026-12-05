@@ -264,12 +264,13 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
          {"shader-only (LAYER group)", "shader-only (LAYER group)", "shader-only (LAYER group)"}},
         {"KHR_materials_specular", {S::On, S::On, S::On},
          {"shader-only (LAYER group)", "shader-only (LAYER group)", "shader-only (LAYER group)"}},
-        {"KHR_materials_iridescence", {S::Off, S::Off, S::Off},
-         {"renders from F6, Task 6", "renders from F6, Task 6", "renders from F6, Task 6"}},
-        {"KHR_materials_anisotropy", {S::Off, S::Off, S::Off},
-         {"renders from F6, Task 6", "renders from F6, Task 6", "renders from F6, Task 6"}},
-        {"KHR_materials_retroreflection", {S::Off, S::Off, S::Off},
-         {"renders from F6, Task 6", "renders from F6, Task 6", "renders from F6, Task 6"}},
+        // Plan F6 Task 6: iridescence, anisotropy, retroreflection render (LAYER group).
+        {"KHR_materials_iridescence", {S::On, S::On, S::On},
+         {"shader-only (LAYER group)", "shader-only (LAYER group)", "shader-only (LAYER group)"}},
+        {"KHR_materials_anisotropy", {S::On, S::On, S::On},
+         {"shader-only (LAYER group)", "shader-only (LAYER group)", "shader-only (LAYER group)"}},
+        {"KHR_materials_retroreflection", {S::On, S::On, S::On},
+         {"shader-only (LAYER group)", "shader-only (LAYER group)", "shader-only (LAYER group)"}},
         {"KHR_materials_transmission", {S::Off, S::Off, S::Off},
          {"renders from F6, Task 7", "renders from F6, Task 7", "renders from F6, Task 7"}},
         {"KHR_materials_volume", {S::Off, S::Off, S::Off},
@@ -446,12 +447,19 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
         s.set("r.Material.Clearcoat", "0");
         s.set("r.Material.Sheen", "0");
         s.set("r.Material.Specular", "0");
+        s.set("r.Material.Iridescence", "0");
+        s.set("r.Material.Anisotropy", "0");
+        s.set("r.Material.Retroreflection", "0");
         s.set("r.Transmission.Enable", "0");
         const std::vector<FeatureStatus> rows = resolveFull(caps().t1);
         // Plan F6 Task 5 (carried over from Task 4 Step 1): the flipped rows give the cvar's text.
         expectRow(rows, "T1", "KHR_materials_clearcoat", FeatureState::Off, "r.Material.Clearcoat = 0");
         expectRow(rows, "T1", "KHR_materials_sheen", FeatureState::Off, "r.Material.Sheen = 0");
         expectRow(rows, "T1", "KHR_materials_specular", FeatureState::Off, "r.Material.Specular = 0");
+        // Plan F6 Task 6.
+        expectRow(rows, "T1", "KHR_materials_iridescence", FeatureState::Off, "r.Material.Iridescence = 0");
+        expectRow(rows, "T1", "KHR_materials_anisotropy", FeatureState::Off, "r.Material.Anisotropy = 0");
+        expectRow(rows, "T1", "KHR_materials_retroreflection", FeatureState::Off, "r.Material.Retroreflection = 0");
         expectRow(rows, "T1", "KHR_materials_transmission", FeatureState::Off, "renders from F6, Task 7");
     }
     // Synthetic caps: 12 samplers per stage. Base PBR binds 8 (frame 2, shadow 1, material 5); LAYER adds 5 material

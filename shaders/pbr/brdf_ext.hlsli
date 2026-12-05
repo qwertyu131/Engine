@@ -1,7 +1,8 @@
 // BRDF terms of the F6 material extensions (plan F6 Task 5; Task 6 adds the anisotropic GGX), ported by value from
 // glTF-Sample-Renderer v1.1.0 (d59d1d6, the @khronosgroup/gltf-viewer 1.1.0 bundle of spec K-B):
 //   brdfShader       (brdf.glsl)      F_Schlick (float overloads), D_Charlie, V_Sheen, lambdaSheen,
-//                                     lambdaSheenNumericHelper, BRDF_specularSheen;
+//                                     lambdaSheenNumericHelper, BRDF_specularSheen; plan F6 Task 6:
+//                                     D_GGX_anisotropic, V_GGX_anisotropic, BRDF_specularGGXAnisotropy (MATERIAL_ANISOTROPY);
 //   shaderFunctions  (functions.glsl) max3, sq, rgb_mix;
 //   punctualShader   (punctual.glsl)  getPunctualRadianceSheen, getPunctualRadianceClearCoat.
 // GLSL overloads get a suffix here (F_Schlick_f: float f0 / f90), so the HLSL -> SPIR-V -> GLSL / MSL cross paths see
@@ -91,6 +92,40 @@ float3 BRDF_specularSheen(float3 sheenColor, float sheenRoughness, float NdotL, 
     const float sheenDistribution = D_Charlie(sheenRoughness, NdotH);
     const float sheenVisibility = V_Sheen(NdotL, NdotV, sheenRoughness);
     return sheenColor * sheenDistribution * sheenVisibility;
+}
+
+// brdf.glsl D_GGX_anisotropic (plan F6 Task 6; the `anisotropy` parameter is unused there too)
+float D_GGX_anisotropic(float NdotH, float TdotH, float BdotH, float anisotropy, float at, float ab)
+{
+    const float a2 = at * ab;
+    const float3 f = float3(ab * TdotH, at * BdotH, a2 * NdotH);
+    const float w2 = a2 / dot(f, f);
+    return a2 * w2 * w2 / M_PI;
+}
+
+// brdf.glsl V_GGX_anisotropic
+float V_GGX_anisotropic(float NdotL, float NdotV, float BdotV, float TdotV, float TdotL, float BdotL, float at, float ab)
+{
+    const float GGXV = NdotL * length(float3(at * TdotV, ab * BdotV, NdotV));
+    const float GGXL = NdotV * length(float3(at * TdotL, ab * BdotL, NdotL));
+    const float v = 0.5 / (GGXV + GGXL);
+    return clamp(v, 0.0, 1.0);
+}
+
+// brdf.glsl BRDF_specularGGXAnisotropy
+float3 BRDF_specularGGXAnisotropy(float alphaRoughness, float anisotropy, float3 n, float3 v, float3 l, float3 h, float3 t,
+                                  float3 b)
+{
+    // Roughness along the anisotropy bitangent is the material roughness, while the tangent roughness increases with
+    // anisotropy.
+    const float at = lerp(alphaRoughness, 1.0, anisotropy * anisotropy);
+    const float ab = clamp(alphaRoughness, 0.001, 1.0);
+    const float NdotL = clamp(dot(n, l), 0.0, 1.0);
+    const float NdotH = clamp(dot(n, h), 0.001, 1.0);
+    const float NdotV = dot(n, v);
+    const float V = V_GGX_anisotropic(NdotL, NdotV, dot(b, v), dot(t, v), dot(t, l), dot(b, l), at, ab);
+    const float D = D_GGX_anisotropic(NdotH, dot(t, h), dot(b, h), anisotropy, at, ab);
+    return float3(V * D, V * D, V * D);
 }
 
 // punctual.glsl getPunctualRadianceSheen

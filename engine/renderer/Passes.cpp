@@ -526,6 +526,13 @@ MaterialExtCB ModelRenderer::materialExtData(int i) const {
     }
     x.sheen[3] = v[scene::kExtSheenRoughness];
     x.specular[3] = v[scene::kExtSpecularFactor];
+    // Plan F6 Task 6.
+    x.iridescence[0] = v[scene::kExtIridescenceFactor];
+    x.iridescence[1] = v[scene::kExtIridescenceIor];
+    x.iridescence[2] = v[scene::kExtIridescenceThicknessMin];
+    x.iridescence[3] = v[scene::kExtIridescenceThicknessMax];
+    x.anisotropy[0] = v[scene::kExtAnisotropyStrength];
+    x.anisotropy[1] = v[scene::kExtAnisotropyRotation];
     for (size_t s = 0; s < f.extUv.size(); ++s) {
         uvTransformRows(f.extUv[s], x.uvTransformExt[2 * s], x.uvTransformExt[2 * s + 1]);
     }
@@ -1449,7 +1456,7 @@ Result<BindGroupHandle> ModelRenderer::materialGroup(const Pipeline& p, const Dr
         "clearcoatTexture",     "clearcoatRoughnessTexture",   "clearcoatNormalTexture", "sheenColorTexture",
         "sheenRoughnessTexture", "specularTexture",            "specularColorTexture",   "iridescenceTexture",
         "iridescenceThicknessTexture", "anisotropyTexture",    "transmissionTexture",    "thicknessTexture",
-        "diffuseTransmissionTexture",  "diffuseTransmissionColorTexture"};
+        "diffuseTransmissionTexture",  "diffuseTransmissionColorTexture", "retroreflectionTexture"};
     static constexpr const char* kExtSamplerNames[kExtSamplers] = {
         "clearcoatSampler", "sheenSampler", "specularSampler", "iridescenceSampler", "anisotropySampler",
         "transmissionSampler", "diffuseTransmissionSampler"};

@@ -219,10 +219,10 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
     // extension's texture-transform pointer is Off with that extension. Plan F6 Task 3: node visibility resolves
     // (NodeVisible), so CubeVisibility / LightVisibility have no Off pointer left.
     const std::pair<const char*, std::set<std::string>> files[] = {
-        // Plan F6 Task 5: clearcoat, sheen and specular resolve (MaterialExtValue / MaterialExtUv*).
+        // Plan F6 Task 5: clearcoat, sheen and specular resolve (MaterialExtValue / MaterialExtUv*); Task 6:
+        // iridescence and anisotropy too.
         {"AnimationPointerUVs",
-         {"KHR_materials_anisotropy", "KHR_materials_diffuse_transmission", "KHR_materials_iridescence",
-          "KHR_materials_transmission", "KHR_materials_volume"}},
+         {"KHR_materials_diffuse_transmission", "KHR_materials_transmission", "KHR_materials_volume"}},
         {"PotOfCoalsAnimationPointer", {"KHR_materials_volume"}},
         {"CubeVisibility", {}},
         {"LightVisibility", {}},
@@ -281,6 +281,17 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
                 tex(e, "specularTexture", c.texture);
                 tex(e, "specularColorTexture", c.colorTexture);
             }
+            if (ext.contains("KHR_materials_iridescence")) { // plan F6 Task 6
+                const nlohmann::json& e = ext["KHR_materials_iridescence"];
+                asset::Iridescence& c = m.materials[i].iridescence.emplace();
+                tex(e, "iridescenceTexture", c.texture);
+                tex(e, "iridescenceThicknessTexture", c.thicknessTexture);
+            }
+            if (ext.contains("KHR_materials_anisotropy")) {
+                const nlohmann::json& e = ext["KHR_materials_anisotropy"];
+                asset::Anisotropy& c = m.materials[i].anisotropy.emplace();
+                tex(e, "anisotropyTexture", c.texture);
+            }
         }
         size_t pointers = 0;
         std::set<std::string> seen;
@@ -303,7 +314,9 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
                 }
                 if (ptr.find("/extensions/KHR_materials_clearcoat/") != std::string::npos ||
                     ptr.find("/extensions/KHR_materials_sheen/") != std::string::npos ||
-                    ptr.find("/extensions/KHR_materials_specular/") != std::string::npos) {
+                    ptr.find("/extensions/KHR_materials_specular/") != std::string::npos ||
+                    ptr.find("/extensions/KHR_materials_iridescence/") != std::string::npos || // plan F6 Task 6
+                    ptr.find("/extensions/KHR_materials_anisotropy/") != std::string::npos) {
                     // Plan F6 Task 5: rendered extensions resolve.
                     CHECK((t.kind == Kind::MaterialExtValue || t.kind == Kind::MaterialExtUvOffset ||
                            t.kind == Kind::MaterialExtUvRotation || t.kind == Kind::MaterialExtUvScale));
@@ -391,6 +404,51 @@ TEST_CASE("plan F6 Task 5: clearcoat / sheen / specular pointers resolve; the re
     const uint32_t active[] = {static_cast<uint32_t>(m.animations.size() - 1)};
     scene::applyAnimations(m, active, 1.0, false, p);
     CHECK(p.materials[0].ext[scene::kExtSheenColor + 1] == doctest::Approx(1.0f));
+}
+
+TEST_CASE("plan F6 Task 6: iridescence / anisotropy pointers resolve; retroreflection is not animatable") {
+    asset::ModelData m = model();
+    asset::Material& mat = m.materials[0];
+    using scene::PointerTarget;
+    CHECK(scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_iridescence/iridescenceFactor").kind ==
+          Kind::Unsupported); // no rest value without the extension
+    mat.iridescence.emplace();
+    mat.iridescence->ior = 1.8f;
+    mat.iridescence->thicknessMax = 500.0f;
+    mat.anisotropy.emplace();
+    mat.anisotropy->strength = 0.4f;
+    mat.anisotropy->rotation = 1.25f;
+    mat.retroreflection.emplace();
+    mat.retroreflection->retroreflectionFactor = 0.5f;
+    const PointerTarget ior = scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_iridescence/iridescenceIor");
+    CHECK(ior.kind == Kind::MaterialExtValue);
+    CHECK(ior.slot == scene::kExtIridescenceIor);
+    CHECK(scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_iridescence/iridescenceThicknessMaximum")
+              .slot == scene::kExtIridescenceThicknessMax);
+    const PointerTarget rot = scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_anisotropy/anisotropyRotation");
+    CHECK(rot.kind == Kind::MaterialExtValue);
+    CHECK(rot.slot == scene::kExtAnisotropyRotation);
+    // An anisotropy texture transform needs the texture and its KHR_texture_transform.
+    const char* uvPtr = "/materials/0/extensions/KHR_materials_anisotropy/anisotropyTexture/extensions/"
+                        "KHR_texture_transform/rotation";
+    CHECK(scene::resolvePointer(m, uvPtr).kind == Kind::Unsupported);
+    mat.anisotropy->texture.image = 0;
+    mat.anisotropy->texture.transform.present = true;
+    const PointerTarget uv = scene::resolvePointer(m, uvPtr);
+    CHECK(uv.kind == Kind::MaterialExtUvRotation);
+    CHECK(uv.slot == 9);
+    // KHR_materials_retroreflection: the README marks no property animatable (and Sample-Renderer has no
+    // retroreflection): Unsupported "cannot animate", not Off.
+    const PointerTarget retro =
+        scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_retroreflection/retroreflectionFactor");
+    CHECK(retro.kind == Kind::Unsupported);
+    const scene::Pose rest = scene::restPose(m);
+    CHECK(rest.materials[0].ext[scene::kExtIridescenceIor] == 1.8f);
+    CHECK(rest.materials[0].ext[scene::kExtIridescenceThicknessMin] == 100.0f);
+    CHECK(rest.materials[0].ext[scene::kExtIridescenceThicknessMax] == 500.0f);
+    CHECK(rest.materials[0].ext[scene::kExtAnisotropyStrength] == 0.4f);
+    CHECK(rest.materials[0].ext[scene::kExtAnisotropyRotation] == 1.25f);
+    CHECK(rest.materials[0].extUv[9].present);
 }
 
 TEST_CASE("plan F6 Task 3: emissive strength, ior and node visibility pointers") {

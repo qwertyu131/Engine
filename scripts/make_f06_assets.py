@@ -14,7 +14,8 @@ Layout:
                                   the validator reports no error for it ("validator": "none" or the info / warning
                                   code it gives).
     *.gltf     valid fixtures: retroreflection (KHR_materials_retroreflection read from the raw JSON, factor 0.75, its
-               texture with a KHR_texture_transform), instancing5 (EXT_mesh_gpu_instancing, 5 instances: the
+               white texture with a KHR_texture_transform; Task 6: the scene of scripts/f06_retro_model.py, a grey
+               rough dielectric quad lit by one directional light at 45 deg), instancing5 (EXT_mesh_gpu_instancing, 5 instances: the
                r.Asset.MaxInstances cap test), pointer_uv_offset (Task 2), emissive_strength4 (Task 3: emissive strength
                4 on a black quad), clearcoat_two_samplers (Task 4: two clearcoat textures with different samplers), ior2 /
                ior0 (Task 3 follow-up: KHR_materials_ior 2 and the special value 0 on a black quad),
@@ -33,6 +34,7 @@ import argparse
 import base64
 import copy
 import json
+import math
 import struct
 import sys
 from pathlib import Path
@@ -268,11 +270,23 @@ def fixtures() -> dict[str, bytes]:
         "fixtures": expected}, indent=1) + "\n").encode("utf-8")
 
     # --- valid fixtures --------------------------------------------------------------------------------------------
+    # retroreflection (plan F6 Task 2 loader fixture; Task 6 probe scene, scripts/f06_retro_model.py): base colour
+    # 0.8, metallic 0, roughness 0.35, retroreflectionFactor 0.75 x the white 1 x 1 texture (its transform changes
+    # nothing on a constant texture), one directional light of intensity 2 on node 1 whose -Z points along -L, L =
+    # (sin 45 deg, 0, cos 45 deg): a rotation of 45 deg about +Y.
     d = Doc()
+    del d.material["pbrMetallicRoughness"]["baseColorTexture"]
+    d.material["pbrMetallicRoughness"].update(baseColorFactor=[0.8, 0.8, 0.8, 1.0], metallicFactor=0.0,
+                                              roughnessFactor=0.35)
     d.ext("KHR_materials_retroreflection", {"retroreflectionFactor": 0.75, "retroreflectionTexture": {
         "index": 0, "extensions": {"KHR_texture_transform": {"offset": [0.25, 0.5], "rotation": 0.5,
                                                                "scale": [2.0, 3.0]}}}})
-    files["retroreflection.gltf"] = d.use("KHR_texture_transform").bytes()
+    half = math.radians(45.0) / 2.0
+    d.doc["nodes"].append({"name": "sun", "rotation": [0.0, math.sin(half), 0.0, math.cos(half)],
+                           "extensions": {"KHR_lights_punctual": {"light": 0}}})
+    d.doc["scenes"][0]["nodes"].append(1)
+    d.doc["extensions"] = {"KHR_lights_punctual": {"lights": [{"type": "directional", "intensity": 2.0}]}}
+    files["retroreflection.gltf"] = d.use("KHR_texture_transform", "KHR_lights_punctual").bytes()
     files["instancing5.gltf"] = instanced(Doc(), [(float(2 * i), 0.0, 0.0) for i in range(5)], None).bytes()
     # pointer_uv_offset (plan F6 Task 2, test_pointer_facade): a 2 x 1 texture (left red, right green), NEAREST, clamp;
     # baseColorTexture KHR_texture_transform scale (0.25, 1), offset animated (0, 0) -> (1, 0) over t = 0..2 through

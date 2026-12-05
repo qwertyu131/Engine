@@ -31,7 +31,8 @@
 #define TEX_EXT_THICKNESS 11
 #define TEX_EXT_DIFFUSE_TRANSMISSION 12
 #define TEX_EXT_DIFFUSE_TRANSMISSION_COLOR 13
-#define TEX_EXT_SLOTS 14
+#define TEX_EXT_RETROREFLECTION 14 // plan F6 Task 6 (appended: the TRANS slots keep their indices)
+#define TEX_EXT_SLOTS 15
 
 // MaterialExt.extFlags.x bits (engine/renderer/GpuModel.h ExtBit): the extension is on for this material.
 #define EXT_CLEARCOAT 1u
@@ -57,14 +58,15 @@ cbuffer MaterialExt : register(b11, space2)
     float4 transmission;         // factor, dispersion, thicknessFactor, attenuationDistance (0 = infinite)
     float4 attenuation;          // attenuationColor rgb, -
     float4 diffuseTransmission;  // colour rgb, factor
-    float4 retroreflection;      // plan F6 Task 6 (KHR_materials_retroreflection README properties)
+    float4 retroreflection;      // retroreflectionFactor, -, -, - (plan F6 Task 6, README "Extending Materials")
     float4 uvTransformExt[2 * TEX_EXT_SLOTS]; // KHR_texture_transform rows of each extension slot
     uint4 texCoordSetsExt[4];    // TEXCOORD_n per slot, 4 per uint4
 };
 #endif
 
 #if FG_CLEARCOAT_SHEEN_SPEC
-// LAYER: clearcoat x 3, sheen x 2, specular x 2, iridescence x 2, anisotropy x 1; one sampler per extension.
+// LAYER: clearcoat x 3, sheen x 2, specular x 2, iridescence x 2, anisotropy x 1, retroreflection x 1 (plan F6 Task 6);
+// one sampler per extension, except retroreflection, which shares the anisotropy sampler (16-sampler budget).
 Texture2D<float4> clearcoatTexture : register(t12, space2);
 Texture2D<float4> clearcoatRoughnessTexture : register(t13, space2);
 Texture2D<float4> clearcoatNormalTexture : register(t14, space2);
@@ -75,6 +77,7 @@ Texture2D<float4> specularColorTexture : register(t18, space2);
 Texture2D<float4> iridescenceTexture : register(t19, space2);
 Texture2D<float4> iridescenceThicknessTexture : register(t20, space2);
 Texture2D<float4> anisotropyTexture : register(t21, space2);
+Texture2D<float4> retroreflectionTexture : register(t33, space2); // plan F6 Task 6 (anisotropySampler)
 SamplerState clearcoatSampler : register(s22, space2);
 SamplerState sheenSampler : register(s23, space2);
 SamplerState specularSampler : register(s24, space2);

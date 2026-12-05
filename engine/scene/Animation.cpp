@@ -377,17 +377,27 @@ constexpr ExtTextureSlot kExtTextureSlots[] = {
     {"KHR_materials_sheen", "sheenRoughnessTexture", 4},
     {"KHR_materials_specular", "specularTexture", 5},
     {"KHR_materials_specular", "specularColorTexture", 6},
+    // Plan F6 Task 6.
+    {"KHR_materials_iridescence", "iridescenceTexture", 7},
+    {"KHR_materials_iridescence", "iridescenceThicknessTexture", 8},
+    {"KHR_materials_anisotropy", "anisotropyTexture", 9},
 };
 
 bool hasExtension(const asset::Material& mat, std::string_view ext) {
     return (ext == "KHR_materials_clearcoat" && mat.clearcoat) || (ext == "KHR_materials_sheen" && mat.sheen) ||
-           (ext == "KHR_materials_specular" && mat.specular);
+           (ext == "KHR_materials_specular" && mat.specular) ||
+           (ext == "KHR_materials_iridescence" && mat.iridescence) || (ext == "KHR_materials_anisotropy" && mat.anisotropy);
 }
 
 std::optional<PointerTarget> extPointer(const asset::ModelData& m, std::string_view ptr,
                                         const std::vector<std::string>& s) {
     if (s.size() < 5 || s[0] != "materials" || s[2] != "extensions") {
         return std::nullopt;
+    }
+    // Plan F6 Task 6: KHR_materials_retroreflection renders, but its README (KhronosGroup/glTF da88a3b) marks no
+    // property animatable and Sample-Renderer 1.1.0 has no retroreflection (its advance() warns "Cannot animate").
+    if (s[3] == "KHR_materials_retroreflection") {
+        return unsupported(ptr, "KHR_materials_retroreflection has no animatable property");
     }
     bool known = false;
     for (const ExtPointerProperty& p : extPointerProperties()) {
@@ -675,6 +685,17 @@ std::span<const ExtPointerProperty> extPointerProperties() {
         {"KHR_materials_sheen", "", "sheenRoughnessFactor", kExtSheenRoughness, 1, 0.0f, 1.0f, 0.0f},
         {"KHR_materials_specular", "", "specularFactor", kExtSpecularFactor, 1, 0.0f, 1.0f, 1.0f},
         {"KHR_materials_specular", "", "specularColorFactor", kExtSpecularColor, 3, 0.0f, kInf, 1.0f},
+        // Plan F6 Task 6 (schemas at da88a3b: iridescenceFactor [0, 1] default 0; iridescenceIor >= 1 default 1.3;
+        // thickness minimum / maximum >= 0, defaults 100 / 400 nm; anisotropyStrength [0, 1] default 0;
+        // anisotropyRotation any number, default 0).
+        {"KHR_materials_iridescence", "", "iridescenceFactor", kExtIridescenceFactor, 1, 0.0f, 1.0f, 0.0f},
+        {"KHR_materials_iridescence", "", "iridescenceIor", kExtIridescenceIor, 1, 1.0f, kInf, 1.3f},
+        {"KHR_materials_iridescence", "", "iridescenceThicknessMinimum", kExtIridescenceThicknessMin, 1, 0.0f, kInf,
+         100.0f},
+        {"KHR_materials_iridescence", "", "iridescenceThicknessMaximum", kExtIridescenceThicknessMax, 1, 0.0f, kInf,
+         400.0f},
+        {"KHR_materials_anisotropy", "", "anisotropyStrength", kExtAnisotropyStrength, 1, 0.0f, 1.0f, 0.0f},
+        {"KHR_materials_anisotropy", "", "anisotropyRotation", kExtAnisotropyRotation, 1, -kInf, kInf, 0.0f},
     };
     return kProps;
 }
@@ -696,6 +717,7 @@ const asset::TextureRef& extTextureRef(const asset::Material& m, int slot) {
     case 11: return m.volume ? m.volume->thicknessTexture : none;
     case 12: return m.diffuseTransmission ? m.diffuseTransmission->texture : none;
     case 13: return m.diffuseTransmission ? m.diffuseTransmission->colorTexture : none;
+    case 14: return m.retroreflection ? m.retroreflection->retroreflectionTexture : none; // plan F6 Task 6
     default: return none;
     }
 }
@@ -735,6 +757,15 @@ Pose restPose(const asset::ModelData& model) {
         }
         f.ext[kExtSheenRoughness] = sh.roughnessFactor;
         f.ext[kExtSpecularFactor] = sp.factor;
+        // Plan F6 Task 6.
+        const asset::Iridescence ir = src.iridescence.value_or(asset::Iridescence{});
+        const asset::Anisotropy an = src.anisotropy.value_or(asset::Anisotropy{});
+        f.ext[kExtIridescenceFactor] = ir.factor;
+        f.ext[kExtIridescenceIor] = ir.ior;
+        f.ext[kExtIridescenceThicknessMin] = ir.thicknessMin;
+        f.ext[kExtIridescenceThicknessMax] = ir.thicknessMax;
+        f.ext[kExtAnisotropyStrength] = an.strength;
+        f.ext[kExtAnisotropyRotation] = an.rotation;
         for (int slot = 0; slot < kExtUvSlots; ++slot) {
             f.extUv[static_cast<size_t>(slot)] = extTextureRef(src, slot).transform;
         }

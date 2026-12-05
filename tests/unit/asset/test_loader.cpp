@@ -589,7 +589,8 @@ TEST_CASE("KHR_materials_retroreflection from the raw JSON: factor and texture w
     CHECK(r.retroreflectionTexture.transform.rotation == 0.5f);
     CHECK(r.retroreflectionTexture.transform.scale == Vec2{2.0f, 3.0f});
     CHECK(r.retroreflectionTexture.sampler == 0);
-    CHECK_MESSAGE(l.has(Diagnostic::Info, "KHR_materials_retroreflection"), l.all()); // still LaterPhase (Task 6)
+    // Plan F6 Task 6: Supported (no "parsed and ignored" info line).
+    CHECK_MESSAGE(!l.has(Diagnostic::Info, "KHR_materials_retroreflection"), l.all());
 }
 
 TEST_CASE("Extensions.cpp: KHR_texture_transform Supported (no info line), EXT_lights_image_based from F8") {
@@ -619,10 +620,15 @@ TEST_CASE("Extensions.cpp (plan F6 Task 3): unlit, emissive_strength, ior, KHR_n
     const Loaded cv = load(sampleFile("CubeVisibility", "glTF"));
     (void)ok(cv);
     CHECK_MESSAGE(!cv.has(Diagnostic::Info, "KHR_node_visibility"), cv.all());
-    // Plan F6 Task 5: clearcoat, sheen, specular Supported (no info line).
+    // Plan F6 Task 5: clearcoat, sheen, specular Supported (no info line); Task 6: iridescence, anisotropy,
+    // retroreflection.
     for (const auto& [model, ext] : {std::pair{"ClearCoatTest", "KHR_materials_clearcoat"},
                                      std::pair{"SheenChair", "KHR_materials_sheen"},
-                                     std::pair{"SpecularTest", "KHR_materials_specular"}}) {
+                                     std::pair{"SpecularTest", "KHR_materials_specular"},
+                                     // Plan F6 Task 6.
+                                     std::pair{"IridescenceMetallicSpheres", "KHR_materials_iridescence"},
+                                     std::pair{"AnisotropyStrengthTest", "KHR_materials_anisotropy"},
+                                     std::pair{"TrafficCone", "KHR_materials_retroreflection"}}) {
         CAPTURE(model);
         const Loaded l = load(sampleFile(model, "glTF"));
         (void)ok(l);

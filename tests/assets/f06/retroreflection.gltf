@@ -7,7 +7,8 @@
  "scenes": [
   {
    "nodes": [
-    0
+    0,
+    1
    ]
   }
  ],
@@ -15,6 +16,20 @@
   {
    "name": "quad",
    "mesh": 0
+  },
+  {
+   "name": "sun",
+   "rotation": [
+    0.0,
+    0.3826834323650898,
+    0.0,
+    0.9238795325112867
+   ],
+   "extensions": {
+    "KHR_lights_punctual": {
+     "light": 0
+    }
+   }
   }
  ],
  "meshes": [
@@ -36,9 +51,14 @@
   {
    "name": "m0",
    "pbrMetallicRoughness": {
-    "baseColorTexture": {
-     "index": 0
-    }
+    "baseColorFactor": [
+     0.8,
+     0.8,
+     0.8,
+     1.0
+    ],
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.35
    },
    "extensions": {
     "KHR_materials_retroreflection": {
@@ -84,8 +104,19 @@
  ],
  "extensionsUsed": [
   "KHR_materials_retroreflection",
-  "KHR_texture_transform"
+  "KHR_texture_transform",
+  "KHR_lights_punctual"
  ],
+ "extensions": {
+  "KHR_lights_punctual": {
+   "lights": [
+    {
+     "type": "directional",
+     "intensity": 2.0
+    }
+   ]
+  }
+ },
  "buffers": [
   {
    "byteLength": 140,

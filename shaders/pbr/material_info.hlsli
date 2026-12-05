@@ -2,8 +2,12 @@
 // anisotropy and retroreflection), ported by value from glTF-Sample-Renderer v1.1.0 (d59d1d6, the
 // @khronosgroup/gltf-viewer 1.1.0 bundle of spec K-B):
 //   materialInfoShader (material_info.glsl)  struct MaterialInfo, getIorInfo, getSheenInfo, getClearCoatInfo,
-//                                            getClearcoatNormal, getSpecularInfo, albedoSheenScalingLUT;
-//   iblShader          (ibl.glsl)            getSheenSample, getIBLRadianceCharlie;
+//                                            getClearcoatNormal, getSpecularInfo, albedoSheenScalingLUT; plan F6 Task 6:
+//                                            getIridescenceInfo, getAnisotropyInfo;
+//   iblShader          (ibl.glsl)            getSheenSample, getIBLRadianceCharlie; plan F6 Task 6:
+//                                            getIBLRadianceAnisotropy;
+//   KHR_materials_retroreflection README (KhronosGroup/glTF da88a3b; Sample-Renderer has no retroreflection):
+//                                            getRetroreflectionWeight ("Extending Materials").
 //   texturesShader     (textures.glsl)       get<Slot>UV: TEXCOORD_n + the KHR_texture_transform matrix of the slot.
 // The extension textures are sampled once, unconditionally, in uniform control flow (sampleLayer, the F1 rule:
 // implicit-LOD samples outside branches); the functions take the samples as parameters and apply the
@@ -16,6 +20,7 @@
 #include "../common/bindings.hlsli"
 #include "material_ext.hlsli"
 #include "brdf_ext.hlsli"
+#include "iridescence.hlsli"
 
 #if FG_CLEARCOAT_SHEEN_SPEC
 
@@ -38,6 +43,14 @@ struct MaterialInfo
     float3 clearcoatNormal;
     float clearcoatRoughness;
     float specularWeight;
+    // Plan F6 Task 6.
+    float iridescenceFactor;
+    float iridescenceIor;
+    float iridescenceThickness;
+    float3 anisotropicT;
+    float3 anisotropicB;
+    float anisotropyStrength;
+    float retroreflectionWeight; // README "Extending Materials" w (0 without the extension)
 };
 
 // The LAYER group's texture samples (textures.glsl get<Slot>UV + texture()).
@@ -50,6 +63,10 @@ struct LayerSamples
     float4 sheenRoughness;
     float4 specular;
     float4 specularColor;
+    float4 iridescence; // plan F6 Task 6
+    float4 iridescenceThickness;
+    float4 anisotropy;
+    float4 retroreflection;
 };
 
 // TEXCOORD_n of extension slot `slot` + its KHR_texture_transform rows (textures.glsl get<Slot>UV, u_<Slot>UVSet,
@@ -80,6 +97,12 @@ LayerSamples sampleLayer(float2 uv0, float2 uv1)
     s.sheenRoughness = sheenRoughnessTexture.Sample(sheenSampler, textureUVExt(uv0, uv1, TEX_EXT_SHEEN_ROUGHNESS));
     s.specular = specularTexture.Sample(specularSampler, textureUVExt(uv0, uv1, TEX_EXT_SPECULAR));
     s.specularColor = specularColorTexture.Sample(specularSampler, textureUVExt(uv0, uv1, TEX_EXT_SPECULAR_COLOR));
+    s.iridescence = iridescenceTexture.Sample(iridescenceSampler, textureUVExt(uv0, uv1, TEX_EXT_IRIDESCENCE));
+    s.iridescenceThickness =
+        iridescenceThicknessTexture.Sample(iridescenceSampler, textureUVExt(uv0, uv1, TEX_EXT_IRIDESCENCE_THICKNESS));
+    s.anisotropy = anisotropyTexture.Sample(anisotropySampler, textureUVExt(uv0, uv1, TEX_EXT_ANISOTROPY));
+    s.retroreflection =
+        retroreflectionTexture.Sample(anisotropySampler, textureUVExt(uv0, uv1, TEX_EXT_RETROREFLECTION));
     return s;
 }
 
@@ -160,6 +183,73 @@ MaterialInfo getSpecularInfo(MaterialInfo info, LayerSamples s)
     info.specularWeight = specular.w * specularTex.a;
     info.f90_dielectric = info.specularWeight.xxx;
     return info;
+}
+
+// material_info.glsl getIridescenceInfo (plan F6 Task 6)
+MaterialInfo getIridescenceInfo(MaterialInfo info, LayerSamples s)
+{
+    info.iridescenceFactor = iridescence.x;    // u_IridescenceFactor
+    info.iridescenceIor = iridescence.y;       // u_IridescenceIor
+    info.iridescenceThickness = iridescence.w; // u_IridescenceThicknessMaximum
+    if (hasExtTexture(TEX_EXT_IRIDESCENCE)) // HAS_IRIDESCENCE_MAP
+    {
+        info.iridescenceFactor *= s.iridescence.r;
+    }
+    if (hasExtTexture(TEX_EXT_IRIDESCENCE_THICKNESS)) // HAS_IRIDESCENCE_THICKNESS_MAP
+    {
+        const float thicknessSampled = s.iridescenceThickness.g;
+        const float thickness = lerp(iridescence.z, iridescence.w, thicknessSampled);
+        info.iridescenceThickness = thickness;
+    }
+    return info;
+}
+
+// material_info.glsl getAnisotropyInfo (plan F6 Task 6). u_Anisotropy = (cos(rotation), sin(rotation), strength)
+// (renderer.js); mat2(c, s, -s, c) * d = (c d.x - s d.y, s d.x + c d.y); mat3(t, b, n) * normalize(vec3(d, 0)).
+MaterialInfo getAnisotropyInfo(MaterialInfo info, float3 t, float3 b, float3 n, float3 ng, LayerSamples s)
+{
+    float2 direction = float2(1.0, 0.0);
+    float strengthFactor = 1.0;
+    if (hasExtTexture(TEX_EXT_ANISOTROPY)) // HAS_ANISOTROPY_MAP
+    {
+        const float3 anisotropySample = s.anisotropy.xyz;
+        direction = anisotropySample.xy * 2.0 - float2(1.0, 1.0);
+        strengthFactor = anisotropySample.z;
+    }
+    const float2 directionRotation = float2(cos(anisotropy.y), sin(anisotropy.y)); // u_Anisotropy.xy
+    direction = float2(directionRotation.x * direction.x - directionRotation.y * direction.y,
+                       directionRotation.y * direction.x + directionRotation.x * direction.y);
+    const float3 d = normalize(float3(direction, 0.0));
+    info.anisotropicT = d.x * t + d.y * b + d.z * n;
+    info.anisotropicB = cross(ng, info.anisotropicT);
+    info.anisotropyStrength = clamp(anisotropy.x * strengthFactor, 0.0, 1.0); // u_Anisotropy.z
+    return info;
+}
+
+// KHR_materials_retroreflection README "Extending Materials" (plan F6 Task 6): w = retroreflectionFactor *
+// retroreflectionTexture.r if the texture is present, retroreflectionFactor otherwise.
+float getRetroreflectionWeight(LayerSamples s)
+{
+    float w = retroreflection.x;
+    if (hasExtTexture(TEX_EXT_RETROREFLECTION))
+    {
+        w *= s.retroreflection.r;
+    }
+    return w;
+}
+
+// ibl.glsl getIBLRadianceAnisotropy (plan F6 Task 6)
+float3 getIBLRadianceAnisotropy(float3 n, float3 v, float roughness, float anisotropy, float3 anisotropyDirection)
+{
+    // (ibl.glsl also computes NdotV and tangentRoughness here; neither is used.)
+    const float3 anisotropicTangent = cross(anisotropyDirection, v);
+    const float3 anisotropicNormal = cross(anisotropicTangent, anisotropyDirection);
+    const float bendFactor = 1.0 - anisotropy * (1.0 - roughness);
+    const float bendFactorPow4 = bendFactor * bendFactor * bendFactor * bendFactor;
+    const float3 bentNormal = normalize(lerp(anisotropicNormal, n, bendFactorPow4));
+    const float lod = roughness * (iblParams.z - 1.0); // float(u_MipCount - 1)
+    const float3 reflection = normalize(reflect(-v, bentNormal));
+    return getSpecularSample(reflection, lod).rgb;
 }
 
 // material_info.glsl albedoSheenScalingLUT: texture(u_SheenELUT, ...).r. The LUT has one level, so the explicit-LOD

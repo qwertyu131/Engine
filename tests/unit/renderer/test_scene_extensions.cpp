@@ -25,6 +25,9 @@
 //                keys, 3e38 saturates, and one "clamped" warning per material and property.
 //   clearcoat    tests/assets/f06/clearcoat_samplers.gltf (F6 Task 5, Review Focus 4): two clearcoat samplers (REPEAT,
 //                CLAMP): the warning, and the probes at u = 0.25 / 0.75 / 1.25 show the first slot's REPEAT wrap.
+//   retroreflection tests/assets/f06/retroreflection.gltf (F6 Task 6): the centre pixel seen from the light direction
+//                and from 60 deg off it equals scripts/f06_retro_model.py (registry README model) within +-3, with and
+//                without r.Material.Retroreflection (+ FL10_0).
 // Every case checks validation 0 (render() and done()).
 // Its own process: it sets cvars at Console in the process-wide registry and restores their defaults.
 #define DOCTEST_CONFIG_IMPLEMENT
@@ -94,6 +97,15 @@ struct Restore {
     }
 };
 
+const eng::FeatureStatus* feature(const eng::SceneInfo& info, std::string_view name) {
+    for (const eng::FeatureStatus& f : info.features) {
+        if (f.feature == name) {
+            return &f;
+        }
+    }
+    return nullptr;
+}
+
 bool isBlue(const std::array<int, 3>& p) {
     return p[2] > 60 && p[2] > 2 * p[0] && p[2] > 2 * p[1];
 }
@@ -114,7 +126,11 @@ uint64_t channelSum(const eng::Image& img, int c) {
 // A copy of a Sample-Assets .gltf (with its .bin) without KHR_node_visibility, in a temp directory.
 fs::path withoutVisibility(const char* model) {
     const fs::path src = sample(model);
-    const fs::path dir = fs::temp_directory_path() / u8(std::string("eng f6t3 ") + model);
+    // One directory per backend process: ctest -j runs the vulkan and d3d11 binaries at once (plan F6 Task 6 fix of a
+    // remove_all collision).
+    const fs::path dir = fs::temp_directory_path() /
+                         u8(std::string("eng f6t3 ") + (g_desc.backend == eng::rhi::Backend::Vulkan ? "vk " : "d3d ") +
+                            model);
     fs::remove_all(dir);
     fs::create_directories(dir);
     nlohmann::json j = readJson(src);
@@ -390,6 +406,63 @@ TEST_CASE("KHR_materials_clearcoat: two samplers warn and render with the first 
                   return m.starts_with("[warning]") && m.find(want) != std::string::npos;
               }) == 1);
         done(f);
+    }
+    g_desc = descs.front();
+}
+
+// Plan F6 Task 6: KHR_materials_retroreflection against the analytic model of scripts/f06_retro_model.py (written from
+// the registry README at KhronosGroup/glTF da88a3b; tests/unit/scripts/test_f06_retro_model.py checks it). The fixture:
+// a 0.8 grey, metallic 0, roughness 0.35 quad in z = 0, retroreflectionFactor 0.75, one directional light of
+// intensity 2 from L = (sin 45, 0, cos 45). IBL intensity 0, tonemap None, exposure 1, shadows off. The camera looks
+// at the quad centre from the light direction (45 deg) and from -15 deg (60 deg off it). Model values (python
+// scripts/f06_retro_model.py): with the extension 232 / 158, without it (r.Material.Retroreflection = 0) 157 / 160.
+TEST_CASE("KHR_materials_retroreflection: centre probes equal the README model within 3 (+ FL10_0)") {
+    std::vector<eng::RendererDesc> descs{g_desc};
+    if (g_desc.backend == eng::rhi::Backend::D3D11) {
+        descs.push_back(g_desc);
+        descs.back().d3d11FeatureLevelCap = 0xa000; // T0
+    }
+    struct Want {
+        float angleDeg;
+        int on, off;
+    };
+    const Want wants[] = {{45.0f, 232, 157}, {-15.0f, 158, 160}};
+    for (const eng::RendererDesc& base : descs) {
+        CAPTURE(base.d3d11FeatureLevelCap);
+        g_desc = base;
+        for (const bool retro : {true, false}) {
+            CAPTURE(retro);
+            Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f06" / "retroreflection.gltf");
+            Restore restore{*f.r};
+            restore.set("r.IBL.Intensity", "0");
+            restore.set("r.Tonemap", "None");
+            restore.set("r.Exposure", "1");
+            restore.set("r.Shadow.Enable", "0");
+            restore.set("r.Material.Retroreflection", retro ? "1" : "0");
+            for (const Want& w : wants) {
+                CAPTURE(w.angleDeg);
+                const float a = w.angleDeg * 3.14159265f / 180.0f;
+                eng::Camera cam = f.camera;
+                cam.position = {3.0f * std::sin(a), 0.0f, 3.0f * std::cos(a)};
+                cam.target = {0.0f, 0.0f, 0.0f};
+                cam.up = {0.0f, 1.0f, 0.0f};
+                f.r->setCamera(cam);
+                const eng::Image img = render(f);
+                const std::array<int, 3> p = pixel(img, int(kSize) / 2, int(kSize) / 2);
+                const int want = retro ? w.on : w.off;
+                MESSAGE("retroreflection " << std::string(retro ? "on" : "off") << " view " << w.angleDeg << " deg (FL cap "
+                                           << base.d3d11FeatureLevelCap << "): " << p[0] << ", " << p[1] << ", "
+                                           << p[2] << " (model " << want << ")");
+                for (int c = 0; c < 3; ++c) {
+                    CHECK(std::abs(p[c] - want) <= 3);
+                }
+            }
+            const eng::SceneInfo si = f.r->sceneInfo(f.scene);
+            const eng::FeatureStatus* row = feature(si, "KHR_materials_retroreflection");
+            REQUIRE(row);
+            CHECK(row->state == (retro ? eng::FeatureState::On : eng::FeatureState::Off));
+            done(f);
+        }
     }
     g_desc = descs.front();
 }

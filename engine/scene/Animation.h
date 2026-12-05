@@ -70,7 +70,9 @@ void sampleChannel(const asset::AnimationSampler& sampler, bool rotation, uint32
 // Plan F6 Task 5: /materials/{m}/extensions/<extension>/<property> for the numeric properties of the rendered
 // extensions (extPointerProperties: KHR_materials_clearcoat clearcoatFactor / clearcoatRoughnessFactor /
 // clearcoatNormalTexture/scale, KHR_materials_sheen sheenColorFactor / sheenRoughnessFactor, KHR_materials_specular
-// specularFactor / specularColorFactor; MaterialExtValue) and /materials/{m}/extensions/<extension>/<textureInfo>/
+// specularFactor / specularColorFactor; plan F6 Task 6: KHR_materials_iridescence iridescenceFactor / iridescenceIor /
+// iridescenceThicknessMinimum / iridescenceThicknessMaximum, KHR_materials_anisotropy anisotropyStrength /
+// anisotropyRotation (Sample-Renderer's animatedProperties); MaterialExtValue) and /materials/{m}/extensions/<extension>/<textureInfo>/
 // extensions/KHR_texture_transform/{offset|rotation|scale} of their textures (MaterialExtUv*). The material must have
 // the extension (Sample-Renderer's rest value material.extensions?.<extension>?.<property>), a textureInfo property
 // its texture, a transform its KHR_texture_transform; else Unsupported.
@@ -129,9 +131,14 @@ inline constexpr int kUvSlotBaseColor = 0, kUvSlotMetallicRoughness = 1, kUvSlot
 // Plan F6 Task 5: the animatable values of the rendered material extensions, MaterialFactors::ext offsets.
 inline constexpr int kExtClearcoatFactor = 0, kExtClearcoatRoughness = 1, kExtClearcoatNormalScale = 2,
                      kExtSheenColor = 3 /* 3 floats */, kExtSheenRoughness = 6, kExtSpecularFactor = 7,
-                     kExtSpecularColor = 8 /* 3 floats */, kExtValues = 11;
-// Extension texture slots of MaterialFactors::extUv (shaders/pbr/material_ext.hlsli TEX_EXT_* order).
-inline constexpr int kExtUvSlots = 14;
+                     kExtSpecularColor = 8 /* 3 floats */,
+                     // Plan F6 Task 6.
+                     kExtIridescenceFactor = 11, kExtIridescenceIor = 12, kExtIridescenceThicknessMin = 13,
+                     kExtIridescenceThicknessMax = 14, kExtAnisotropyStrength = 15, kExtAnisotropyRotation = 16,
+                     kExtValues = 17;
+// Extension texture slots of MaterialFactors::extUv (shaders/pbr/material_ext.hlsli TEX_EXT_* order; plan F6 Task 6:
+// slot 14 = retroreflectionTexture).
+inline constexpr int kExtUvSlots = 15;
 // One animatable extension property: its pointer segments, its MaterialFactors::ext offset and size, its schema range
 // (the renderer clamps a posed value to it: KHR_animation_pointer values are not range-checked by the loader) and the
 // value a NaN gets (the schema default). `texture`: the property belongs to that textureInfo (clearcoatNormalTexture/

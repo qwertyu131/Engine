@@ -70,9 +70,12 @@ uint32_t materialExtensionParams(const asset::Material& m, float emissiveStrengt
 std::string materialClampWarning(int index, uint32_t clamped, float emissiveStrength, float ior);
 // Plan F6 Task 4: cbuffer MaterialExt (shaders/pbr/material_ext.hlsli, register b11 space2; float4 / uint4 only), bound
 // with the LAYER / TRANS feature groups. Extension texture slots (TEX_EXT_* order) and their samplers below.
-inline constexpr uint32_t kExtSlots = 14;
-inline constexpr uint32_t kExtSamplers = 7; // clearcoat, sheen, specular, iridescence, anisotropy, transmission
-                                            // (+ thickness), diffuse transmission
+// Plan F6 Task 6: slot 14 = KHR_materials_retroreflection.retroreflectionTexture (not in the plan's Task 4 slot list;
+// appended so the TRANS slots keep their indices). It shares the anisotropy sampler (LAYER1_TRANS1 already binds the
+// D3D11 maximum of 16 samplers per stage): the first present texture of the two, in slot order, gives the sampler.
+inline constexpr uint32_t kExtSlots = 15;
+inline constexpr uint32_t kExtSamplers = 7; // clearcoat, sheen, specular, iridescence, anisotropy (+ retroreflection),
+                                            // transmission (+ thickness), diffuse transmission
 struct MaterialExtCB {
     uint32_t extFlags[4];            // x: kExt* bits below; y: has-texture bit per extension slot; z, w reserved 0
     float clearcoat[4];              // factor, roughnessFactor, normal scale, -
@@ -83,11 +86,11 @@ struct MaterialExtCB {
     float transmission[4];           // factor, dispersion, thicknessFactor, attenuationDistance (inf -> 0 = none)
     float attenuation[4];            // attenuationColor rgb, -
     float diffuseTransmission[4];    // colour rgb, factor
-    float retroreflection[4];        // Task 6 fills it from the README properties
-    float uvTransformExt[28][4];     // 14 extension slots x 2 rows (TEX_EXT_* order of material_ext.hlsli)
-    uint32_t texCoordSetsExt[4][4];  // 14 slots, 4 per uint4
+    float retroreflection[4];        // retroreflectionFactor, -, -, - (plan F6 Task 6, README "Extending Materials")
+    float uvTransformExt[30][4];     // 15 extension slots x 2 rows (TEX_EXT_* order of material_ext.hlsli)
+    uint32_t texCoordSetsExt[4][4];  // 15 slots, 4 per uint4
 };
-static_assert(sizeof(MaterialExtCB) == 672);
+static_assert(sizeof(MaterialExtCB) == 704);
 enum ExtBit : uint32_t { kExtClearcoat = 1, kExtSheen = 2, kExtSpecular = 4, kExtIridescence = 8, kExtAnisotropy = 16,
                          kExtRetroreflection = 32, kExtTransmission = 64, kExtVolume = 128, kExtDispersion = 256,
                          kExtDiffuseTransmission = 512 };
