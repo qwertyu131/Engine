@@ -73,7 +73,7 @@
   },
   {
    "file": "later_phase_required_extension.gltf",
-   "message": "KHR_materials_clearcoat is supported from F6",
+   "message": "KHR_interactivity is supported from F16",
    "reviewFocus": "spec 7.2 later-phase required extension"
   },
   {

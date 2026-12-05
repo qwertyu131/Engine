@@ -5,7 +5,10 @@
 //                       generateMipmap computed from the panorama, see the shader);
 //   cubeMapToLambertian shaders/ibl/prefilter_lambert.hlsl, mip 0, lambertianSampleCount;
 //   cubeMapToGGX        shaders/ibl/prefilter_ggx.hlsl, levels 0..mipmapLevels, roughness = level / (mipmapLevels - 1);
-//   sampleGGXLut        shaders/ibl/brdf_lut.hlsl, lutResolution^2, lutSampleCount.
+//   sampleGGXLut        shaders/ibl/brdf_lut.hlsl, lutResolution^2, lutSampleCount;
+//   cubeMapToSheen      plan F6 Task 5 (on request): prefilter_ggx.hlsl PSCharlie (u_distribution = cCharlie), levels
+//                       0..mipmapLevels, sheenSampleCount;
+//   sampleCharlieLut    brdf_lut.hlsl PSCharlie (u_distribution = cCharlie), lutResolution^2, lutSampleCount.
 // applyFilter's uniforms: u_roughness, u_sampleCount, u_width = textureSize (not the mip's edge), u_lodBias,
 // u_distribution, u_currentFace, u_intensityScale = scaleValue = 1 (FLOAT path). Every target is RGBA32F.
 #include "Ibl.h"
@@ -36,13 +39,14 @@ struct Pass {
     ShaderHandle vs, ps;
 };
 
-Result<Pass> makePass(IDevice& dev, const std::filesystem::path& shaderDir, const char* shader, Format format) {
+Result<Pass> makePass(IDevice& dev, const std::filesystem::path& shaderDir, const char* shader, Format format,
+                      const char* psEntry = "PSMain") {
     const Backend b = dev.caps().backend;
     auto vsBlob = ShaderLibrary::load(shaderDir, shader, "VSMain", b, "default");
     if (!vsBlob) {
         return std::unexpected(vsBlob.error());
     }
-    auto psBlob = ShaderLibrary::load(shaderDir, shader, "PSMain", b, "default");
+    auto psBlob = ShaderLibrary::load(shaderDir, shader, psEntry, b, "default");
     if (!psBlob) {
         return std::unexpected(psBlob.error());
     }
@@ -66,7 +70,7 @@ Result<Pass> makePass(IDevice& dev, const std::filesystem::path& shaderDir, cons
     pd.vs = p.vs;
     pd.ps = p.ps;
     pd.colorFormats = {format};
-    pd.debugName = std::string("IBL ") + shader;
+    pd.debugName = std::string("IBL ") + shader + " " + psEntry;
     auto pipe = dev.createGraphicsPipeline(pd);
     if (!pipe) {
         dev.destroy(p.ps);
@@ -118,7 +122,7 @@ Result<TextureHandle> cubeTexture(IDevice& dev, uint32_t size, uint32_t mips, bo
 } // namespace
 
 void destroy(IDevice& dev, GpuIbl& ibl) {
-    for (TextureHandle t : {ibl.specular, ibl.irradiance, ibl.lut}) {
+    for (TextureHandle t : {ibl.specular, ibl.irradiance, ibl.lut, ibl.charlie, ibl.charlieLut}) {
         if (t) {
             dev.destroy(t);
         }
@@ -127,7 +131,7 @@ void destroy(IDevice& dev, GpuIbl& ibl) {
 }
 
 Result<GpuIbl> upload(IDevice& dev, const Cube& specular, const Cube& irradiance, const std::vector<float>& lut,
-                      uint32_t lutResolution, uint32_t mipCount, bool copySrc) {
+                      uint32_t lutResolution, uint32_t mipCount, bool copySrc, const SheenData* sheen) {
     GpuIbl out;
     out.mipCount = mipCount;
     const auto cube = [&](const Cube& c, const char* name) -> Result<TextureHandle> {
@@ -165,11 +169,28 @@ Result<GpuIbl> upload(IDevice& dev, const Cube& specular, const Cube& irradiance
         return std::unexpected(l.error());
     }
     out.lut = *l;
+    if (sheen && !sheen->charlie.levels.empty()) {
+        // Plan F6 Task 5: the CPU Charlie cube and LUT.
+        auto ch = cube(sheen->charlie, "IBL sheen (Charlie)");
+        if (!ch) {
+            destroy(dev, out);
+            return std::unexpected(ch.error());
+        }
+        out.charlie = *ch;
+        ld.debugName = "IBL Charlie LUT";
+        const SubresourceData cInit{std::as_bytes(std::span(sheen->charlieLut)), 0};
+        auto cl = dev.createTexture(ld, {&cInit, 1});
+        if (!cl) {
+            destroy(dev, out);
+            return std::unexpected(cl.error());
+        }
+        out.charlieLut = *cl;
+    }
     return out;
 }
 
 Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, const Panorama& pano, const Params& p,
-                        bool copySrc) {
+                        bool copySrc, bool sheen) {
     if (!dev.caps().format(Format::RGBA32_FLOAT).filter) {
         return std::unexpected(Error{2, "IBL: the device cannot filter RGBA32_FLOAT textures"});
     }
@@ -179,7 +200,7 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
     GpuIbl out;
     out.mipCount = mipmapLevels;
     std::vector<Handle> temp; // destroyed at the end (deferred until the GPU is done)
-    Pass passes[4];
+    Pass passes[6]; // + plan F6 Task 5: prefilter_ggx / brdf_lut PSCharlie (built only with `sheen`)
     const auto cleanup = [&] {
         for (Pass& ps : passes) {
             destroyPass(dev, ps);
@@ -201,6 +222,13 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
             return fail(ps.error());
         }
         passes[i] = std::move(*ps);
+    }
+    for (int i = 0; i < 2 && sheen; ++i) {
+        auto ps = makePass(dev, shaderDir, names[2 + i], Format::RGBA32_FLOAT, "PSCharlie");
+        if (!ps) {
+            return fail(ps.error());
+        }
+        passes[4 + i] = std::move(*ps);
     }
 
     // Panorama: RGB32F padded to RGBA32F (loadTextureHDR's FLOAT branch keeps RGB32F; alpha is never read).
@@ -264,6 +292,21 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
         return fail(lut.error());
     }
     out.lut = *lut;
+    if (sheen) {
+        // Plan F6 Task 5: iblSampler.sheenTextureID (createCubemapTexture(true): the GGX cube's size and levels) and
+        // charlieLutTextureID (createLutTexture: lutResolution^2).
+        auto ch = cubeTexture(dev, size, p.ggxLevels(), true, copySrc, "IBL sheen (Charlie)");
+        if (!ch) {
+            return fail(ch.error());
+        }
+        out.charlie = *ch;
+        ld.debugName = "IBL Charlie LUT";
+        auto cl = dev.createTexture(ld);
+        if (!cl) {
+            return fail(cl.error());
+        }
+        out.charlieLut = *cl;
+    }
 
     ICommandList& cmd = dev.beginFrame();
     const auto group = [&](const Pass& pass, const FilterCB& cb, TextureHandle tex, SamplerHandle smp,
@@ -320,6 +363,11 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
                                     {out.specular, ResourceState::Undefined, ResourceState::RenderTarget},
                                     {out.lut, ResourceState::Undefined, ResourceState::RenderTarget}};
     cmd.barrier(toRt);
+    if (sheen) {
+        const TextureBarrier sheenRt[2] = {{out.charlie, ResourceState::Undefined, ResourceState::RenderTarget},
+                                           {out.charlieLut, ResourceState::Undefined, ResourceState::RenderTarget}};
+        cmd.barrier(sheenRt);
+    }
     Result<void> rec;
     // 1. panoramaToCubeMap + generateMipmap.
     for (uint32_t mip = 0; mip < sourceMips && rec; ++mip) {
@@ -369,6 +417,36 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
         } else {
             draw(passes[3], *g, out.lut, 0, 0, p.lutResolution);
         }
+    }
+    if (sheen) {
+        // 5. cubeMapToSheen (plan F6 Task 5): the GGX loop with u_distribution = 2 and sheenSamplCount samples.
+        for (uint32_t level = 0; level <= mipmapLevels && rec; ++level) {
+            const float roughness = float(level) / float(mipmapLevels - 1);
+            const uint32_t edge = std::max(1u, size >> level);
+            for (int32_t face = 0; face < 6 && rec; ++face) {
+                const FilterCB cb{{face, int32_t(p.sheenSampleCount), int32_t(size), 2},
+                                  {roughness, p.lodBias, 1.0f, float(edge)}};
+                auto g = group(passes[4], cb, *source, *cubeSmp, "uCubeMap", "uCubeMapSampler");
+                if (!g) {
+                    rec = std::unexpected(g.error());
+                    break;
+                }
+                draw(passes[4], *g, out.charlie, level, uint32_t(face), edge);
+            }
+        }
+        // 6. sampleCharlieLut: sampleLut(2, ...).
+        if (rec) {
+            const FilterCB cb{{0, int32_t(p.lutSampleCount), 0, 2}, {0.0f, 0.0f, 1.0f, float(p.lutResolution)}};
+            auto g = group(passes[5], cb, {}, {}, "", "");
+            if (!g) {
+                rec = std::unexpected(g.error());
+            } else {
+                draw(passes[5], *g, out.charlieLut, 0, 0, p.lutResolution);
+            }
+        }
+        const TextureBarrier sheenRead[2] = {{out.charlie, ResourceState::RenderTarget, ResourceState::ShaderRead},
+                                             {out.charlieLut, ResourceState::RenderTarget, ResourceState::ShaderRead}};
+        cmd.barrier(sheenRead);
     }
     const TextureBarrier toRead[3] = {{out.irradiance, ResourceState::RenderTarget, ResourceState::ShaderRead},
                                       {out.specular, ResourceState::RenderTarget, ResourceState::ShaderRead},

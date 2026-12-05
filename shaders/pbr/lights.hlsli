@@ -6,6 +6,9 @@
 //                  l_dielectric_brdf = mix(l_diffuse, l_specular_dielectric, dielectric_fresnel), l_metal_brdf,
 //                  l_color = mix(l_dielectric_brdf, l_metal_brdf, metallic), color += l_color), without the F6 material
 //                  extensions (transmission, diffuse transmission, anisotropy, iridescence, clearcoat, sheen);
+//                  plan F6 Task 5: punctualLightingLayer, the same loop of the LAYER group with specular (f0 / f90 /
+//                  specularWeight from MaterialInfo), clearcoat (l_clearcoat_brdf) and sheen (l_sheen,
+//                  l_albedoSheenScaling) as pbrShader writes them;
 //   brdf.glsl      F_Schlick, V_GGX, D_GGX, BRDF_lambertian, BRDF_specularGGX (shaders/common/brdf.hlsli, F1).
 // Light values come from light.js toUniform (direction = node rotation of (0, 0, -1), position = node translation, range
 // -1 or the glTF range, cone cosines) through engine/renderer/Lights.cpp. No unit conversion (Sample-Renderer uses the
@@ -23,6 +26,7 @@
 
 #include "../common/bindings.hlsli"
 #include "../common/brdf.hlsli"
+#include "material_info.hlsli"
 
 // punctual.glsl getRangeAttenuation
 float getRangeAttenuation(float range, float distance)
@@ -200,5 +204,68 @@ float3 punctualLighting(float3 worldPos, float3 n, float3 ng, float3 v, float3 b
     }
     return color;
 }
+
+#if FG_CLEARCOAT_SHEEN_SPEC
+// Plan F6 Task 5: the pbrShader USE_PUNCTUAL loop with the LAYER extensions (MATERIAL_SPECULAR through MaterialInfo's
+// f0_dielectric / f90_dielectric / specularWeight, MATERIAL_CLEARCOAT, MATERIAL_SHEEN; the extension bits of
+// MaterialExt.extFlags.x replace the defines). Without transmission, `intensity` = `lightIntensity` (pbrShader
+// recomputes it after the transmission ray moves pointToLight). The two engine additions (r.Lighting.Specular,
+// shadow visibility) apply as in punctualLighting; r.Lighting.Specular = 0 clears l_specular_* only.
+float3 punctualLightingLayer(float3 worldPos, float3 n, float3 ng, float3 v, MaterialInfo mi, float clearcoatFactor,
+                             float3 clearcoatFresnel)
+{
+    float3 color = float3(0.0, 0.0, 0.0);
+    const uint ext = extFlags.x;
+    const float3 baseColor = mi.baseColor;
+    const uint count = min(lightInfo.x, uint(MAX_LIGHTS));
+    [loop] for (uint i = 0u; i < count; ++i)
+    {
+        const float4 l0 = lights[4u * i];
+        const float4 l2 = lights[4u * i + 2u];
+        const uint type = uint(lights[4u * i + 3u].y);
+        const float3 pointToLight = type != LIGHT_DIRECTIONAL ? l2.xyz - worldPos : -l0.xyz;
+        const float3 l = normalize(pointToLight);
+        const float3 h = normalize(l + v);
+        const float NdotL = clampedDot(n, l);
+        const float NdotV = clampedDot(n, v);
+        const float NdotH = clampedDot(n, h);
+        const float VdotH = clampedDot(v, h);
+        const float3 dielectric_fresnel = F_Schlick(mi.f0_dielectric * mi.specularWeight, mi.f90_dielectric, abs(VdotH));
+        const float3 metal_fresnel = F_Schlick(baseColor, float3(1.0, 1.0, 1.0), abs(VdotH));
+        const float3 lightIntensity = getLightIntensity(i, pointToLight);
+        const float3 l_diffuse = lightIntensity * NdotL * BRDF_lambertian(baseColor);
+        const float3 intensity = lightIntensity;
+        float3 l_specular_metal = float3(0.0, 0.0, 0.0);
+        if (lightInfo.y != 0u)
+        {
+            l_specular_metal = intensity * NdotL * BRDF_specularGGX(mi.alphaRoughness, NdotL, NdotV, NdotH);
+        }
+        const float3 l_specular_dielectric = l_specular_metal;
+        const float3 l_metal_brdf = metal_fresnel * l_specular_metal;
+        const float3 l_dielectric_brdf = lerp(l_diffuse, l_specular_dielectric, dielectric_fresnel);
+        float3 l_clearcoat_brdf = float3(0.0, 0.0, 0.0);
+        [branch] if ((ext & EXT_CLEARCOAT) != 0u)
+        {
+            l_clearcoat_brdf = intensity * getPunctualRadianceClearCoat(mi.clearcoatNormal, v, l, h, VdotH, mi.clearcoatF0,
+                                                                        mi.clearcoatF90, mi.clearcoatRoughness);
+        }
+        float3 l_sheen = float3(0.0, 0.0, 0.0);
+        float l_albedoSheenScaling = 1.0;
+        [branch] if ((ext & EXT_SHEEN) != 0u)
+        {
+            l_sheen = intensity * getPunctualRadianceSheen(mi.sheenColorFactor, mi.sheenRoughnessFactor, NdotL, NdotV,
+                                                           NdotH);
+            l_albedoSheenScaling =
+                min(1.0 - max3(mi.sheenColorFactor) * albedoSheenScalingLUT(NdotV, mi.sheenRoughnessFactor),
+                    1.0 - max3(mi.sheenColorFactor) * albedoSheenScalingLUT(NdotL, mi.sheenRoughnessFactor));
+        }
+        float3 l_color = lerp(l_dielectric_brdf, l_metal_brdf, mi.metallic);
+        l_color = l_sheen + l_color * l_albedoSheenScaling;
+        l_color = lerp(l_color, l_clearcoat_brdf, clearcoatFactor * clearcoatFresnel);
+        color += l_color * lightVisibility(i, worldPos, ng);
+    }
+    return color;
+}
+#endif
 
 #endif // LIGHTS_HLSLI

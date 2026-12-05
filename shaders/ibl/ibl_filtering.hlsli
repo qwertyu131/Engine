@@ -7,13 +7,15 @@
 // Face orientation: the filtered cubes have the memory layout Sample-Renderer writes. Its fragment at window row y of
 // face `f` gets texCoord (x + 0.5, y + 0.5) / size, and GL / D3D / Vulkan all map a cube direction to the face texel
 // (memory row y) through the same s/t table, so a literal port (texCoord = SV_Position.xy / size) reproduces it.
-// Only u_distribution GGX (1) and Lambertian (0) are ported (Charlie / sheen is F6).
+// u_distribution Lambertian (0), GGX (1) and, plan F6 Task 5, Charlie (2: the sheen cube and LUT, Charlie(),
+// D_Charlie of ibl_filtering.frag, V_Ashikhmin in brdf_lut.hlsl).
 #ifndef IBL_FILTERING_HLSLI
 #define IBL_FILTERING_HLSLI
 
 static const float MATH_PI = 3.1415926535897932384626433832795;
 static const int cLambertian = 0;
 static const int cGGX = 1;
+static const int cCharlie = 2; // plan F6 Task 5
 
 cbuffer Filter : register(b0, space0)
 {
@@ -122,6 +124,31 @@ MicrofacetDistributionSample GGX(float2 xi, float roughness)
     return ggx;
 }
 
+// Plan F6 Task 5: ibl_filtering.frag D_Charlie (invR = 1 / sheenRoughness, unlike brdf.glsl's alphaG = r^2: ported
+// separately, shaders/pbr/brdf_ext.hlsli has the BRDF one).
+float D_Charlie_filter(float sheenRoughness, float NdotH)
+{
+    sheenRoughness = max(sheenRoughness, 0.000001);
+    const float invR = 1.0 / sheenRoughness;
+    const float cos2h = NdotH * NdotH;
+    const float sin2h = 1.0 - cos2h;
+    return (2.0 + invR) * pow(sin2h, invR * 0.5) / (2.0 * MATH_PI);
+}
+
+// ibl_filtering.frag Charlie(xi, roughness). At roughness 0, pow(xi.y, 0) is 1 or NaN: the sample is skipped by
+// filterColor either way (L = -N or NaN), so level 0 of the sheen cube is black (engine/renderer/IblCpu.cpp, the same).
+MicrofacetDistributionSample Charlie(float2 xi, float roughness)
+{
+    MicrofacetDistributionSample charlie;
+    const float alpha = roughness * roughness;
+    charlie.sinTheta = pow(xi.y, alpha / (2.0 * alpha + 1.0));
+    charlie.cosTheta = sqrt(1.0 - charlie.sinTheta * charlie.sinTheta);
+    charlie.phi = 2.0 * MATH_PI * xi.x;
+    charlie.pdf = D_Charlie_filter(alpha, charlie.cosTheta);
+    charlie.pdf /= 4.0;
+    return charlie;
+}
+
 MicrofacetDistributionSample Lambertian(float2 xi, float roughness)
 {
     MicrofacetDistributionSample lambertian;
@@ -138,6 +165,8 @@ float4 getImportanceSample(int sampleIndex, float3 N, float roughness, int sampl
     MicrofacetDistributionSample importanceSample;
     if (distribution == cLambertian)
         importanceSample = Lambertian(xi, roughness);
+    else if (distribution == cCharlie)
+        importanceSample = Charlie(xi, roughness);
     else
         importanceSample = GGX(xi, roughness);
     const float3 localSpaceDirection =

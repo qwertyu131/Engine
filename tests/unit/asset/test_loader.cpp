@@ -400,11 +400,12 @@ TEST_CASE("unknown extension in extensionsUsed -> warning, ignored") {
     CHECK_MESSAGE(l.has(Diagnostic::Warning, "EXT_does_not_exist"), l.all());
 }
 
-TEST_CASE("later-phase extension in extensionsUsed -> info, parsed and ignored, raw JSON kept for F6") {
+// Plan F6 Task 5: KHR_materials_clearcoat (the fixture's F3 later-phase extension) is Supported now: no info line, no
+// warning; the raw JSON is still kept. The later-phase info path is checked with TransmissionTest (asset.f06).
+TEST_CASE("an F3 later-phase extension in extensionsUsed (clearcoat, Supported since F6 Task 5): no info, raw JSON kept") {
     const Loaded l = load(f03Dir() / "missing" / "later_phase_used_extension.gltf");
     const ModelData& m = ok(l);
-    CHECK_MESSAGE(l.has(Diagnostic::Info, "KHR_materials_clearcoat"), l.all());
-    CHECK_MESSAGE(l.has(Diagnostic::Info, "F6"), l.all());
+    CHECK_MESSAGE(!l.has(Diagnostic::Info, "KHR_materials_clearcoat"), l.all());
     CHECK_FALSE(l.has(Diagnostic::Warning, "KHR_materials_clearcoat"));
     REQUIRE(m.materials.size() == 1);
     CHECK(m.materials[0].extensionsJson.find("clearcoatFactor") != std::string::npos);
@@ -618,9 +619,18 @@ TEST_CASE("Extensions.cpp (plan F6 Task 3): unlit, emissive_strength, ior, KHR_n
     const Loaded cv = load(sampleFile("CubeVisibility", "glTF"));
     (void)ok(cv);
     CHECK_MESSAGE(!cv.has(Diagnostic::Info, "KHR_node_visibility"), cv.all());
+    // Plan F6 Task 5: clearcoat, sheen, specular Supported (no info line).
+    for (const auto& [model, ext] : {std::pair{"ClearCoatTest", "KHR_materials_clearcoat"},
+                                     std::pair{"SheenChair", "KHR_materials_sheen"},
+                                     std::pair{"SpecularTest", "KHR_materials_specular"}}) {
+        CAPTURE(model);
+        const Loaded l = load(sampleFile(model, "glTF"));
+        (void)ok(l);
+        CHECK_MESSAGE(!l.has(Diagnostic::Info, ext), l.all());
+    }
     // Still LaterPhase (their tasks flip them): the info line stays.
-    const Loaded cc = load(sampleFile("ClearCoatTest", "glTF"));
-    CHECK_MESSAGE(cc.has(Diagnostic::Info, "KHR_materials_clearcoat"), cc.all());
+    const Loaded tr = load(sampleFile("TransmissionTest", "glTF"));
+    CHECK_MESSAGE(tr.has(Diagnostic::Info, "KHR_materials_transmission"), tr.all());
 }
 
 } // TEST_SUITE

@@ -3,6 +3,7 @@
 #include "Animation.h"
 
 #include <algorithm>
+#include <limits>
 #include <charconv>
 #include <cmath>
 #include <optional>
@@ -362,6 +363,95 @@ std::optional<PointerTarget> uvPointer(const asset::ModelData& m, std::string_vi
     return t;
 }
 
+// Plan F6 Task 5: the material-extension pointer targets that render (Animation.h). An extension's texture transforms
+// render with the extension: kExtTextureSlots maps a textureInfo name to its slot (MaterialFactors::extUv).
+struct ExtTextureSlot {
+    std::string_view extension, texture;
+    int slot;
+};
+constexpr ExtTextureSlot kExtTextureSlots[] = {
+    {"KHR_materials_clearcoat", "clearcoatTexture", 0},
+    {"KHR_materials_clearcoat", "clearcoatRoughnessTexture", 1},
+    {"KHR_materials_clearcoat", "clearcoatNormalTexture", 2},
+    {"KHR_materials_sheen", "sheenColorTexture", 3},
+    {"KHR_materials_sheen", "sheenRoughnessTexture", 4},
+    {"KHR_materials_specular", "specularTexture", 5},
+    {"KHR_materials_specular", "specularColorTexture", 6},
+};
+
+bool hasExtension(const asset::Material& mat, std::string_view ext) {
+    return (ext == "KHR_materials_clearcoat" && mat.clearcoat) || (ext == "KHR_materials_sheen" && mat.sheen) ||
+           (ext == "KHR_materials_specular" && mat.specular);
+}
+
+std::optional<PointerTarget> extPointer(const asset::ModelData& m, std::string_view ptr,
+                                        const std::vector<std::string>& s) {
+    if (s.size() < 5 || s[0] != "materials" || s[2] != "extensions") {
+        return std::nullopt;
+    }
+    bool known = false;
+    for (const ExtPointerProperty& p : extPointerProperties()) {
+        known = known || p.extension == s[3];
+    }
+    if (!known) {
+        return std::nullopt; // not a rendered extension: the Off rule below
+    }
+    const int i = arrayIndex(s[1], m.materials.size());
+    if (i < 0) {
+        return unsupported(ptr, "no such material");
+    }
+    const asset::Material& mat = m.materials[i];
+    if (!hasExtension(mat, s[3])) {
+        return unsupported(ptr, std::format("the material has no {} (no rest value)", s[3]));
+    }
+    // A numeric property: /materials/{m}/extensions/<ext>/<property> or .../<texture>/<property>.
+    for (const ExtPointerProperty& p : extPointerProperties()) {
+        if (p.extension != s[3]) {
+            continue;
+        }
+        if (p.texture.empty() && s.size() == 5 && s[4] == p.property) {
+            PointerTarget t = target(Kind::MaterialExtValue, i, p.components);
+            t.slot = p.offset;
+            return t;
+        }
+        if (!p.texture.empty() && s.size() == 6 && s[4] == p.texture && s[5] == p.property) {
+            for (const ExtTextureSlot& ts : kExtTextureSlots) {
+                if (ts.extension == s[3] && ts.texture == p.texture && !extTextureRef(mat, ts.slot).valid()) {
+                    return unsupported(ptr, std::format("the material has no {}", p.texture));
+                }
+            }
+            PointerTarget t = target(Kind::MaterialExtValue, i, p.components);
+            t.slot = p.offset;
+            return t;
+        }
+    }
+    // A texture transform: /materials/{m}/extensions/<ext>/<texture>/extensions/KHR_texture_transform/<property>.
+    if (s.size() == 8 && s[5] == "extensions" && s[6] == "KHR_texture_transform") {
+        for (const ExtTextureSlot& ts : kExtTextureSlots) {
+            if (ts.extension != s[3] || ts.texture != s[4]) {
+                continue;
+            }
+            const asset::TextureRef& ref = extTextureRef(mat, ts.slot);
+            if (!ref.valid() || !ref.transform.present) {
+                return unsupported(ptr, "the texture has no KHR_texture_transform (no rest value)");
+            }
+            PointerTarget t;
+            if (s[7] == "offset") {
+                t = target(Kind::MaterialExtUvOffset, i, 2);
+            } else if (s[7] == "rotation") {
+                t = target(Kind::MaterialExtUvRotation, i, 1);
+            } else if (s[7] == "scale") {
+                t = target(Kind::MaterialExtUvScale, i, 2);
+            } else {
+                return unsupported(ptr);
+            }
+            t.slot = ts.slot;
+            return t;
+        }
+    }
+    return unsupported(ptr);
+}
+
 // Plan F6 Task 3: /materials/{m}/extensions/KHR_materials_emissive_strength|KHR_materials_ior/<property> and
 // /nodes/{n}/extensions/KHR_node_visibility/<property>. nullopt when the pointer is not of these forms (the Off rules
 // then apply to the other KHR_materials_* pointers).
@@ -487,6 +577,10 @@ PointerTarget resolvePointer(const asset::ModelData& m, std::string_view ptr) {
     if (auto t3 = task3Pointer(m, ptr, s)) {
         return *t3;
     }
+    // Plan F6 Task 5: clearcoat, sheen, specular (their properties and texture transforms) render.
+    if (auto x = extPointer(m, ptr, s)) {
+        return *x;
+    }
     // Off rules first (plan F4 Task 5): recognised, rendered from F6. A material extension's own texture transform is
     // Off with that extension (plan F6 Task 2: it renders with the extension's task), before the generic rule.
     if (s.size() >= 4 && s[0] == "materials" && s[2] == "extensions" && s[3].starts_with("KHR_materials_") &&
@@ -569,6 +663,43 @@ PointerTarget channelTarget(const asset::ModelData& m, const asset::Animation& a
     return unsupported(what);
 }
 
+std::span<const ExtPointerProperty> extPointerProperties() {
+    // Plan F6 Task 5. Ranges and defaults: the extension schemas at KhronosGroup/glTF da88a3b (factors [0, 1], colours
+    // [0, 1] (specularColorFactor >= 0, no maximum), normal scale any number).
+    constexpr float kInf = std::numeric_limits<float>::infinity();
+    static constexpr ExtPointerProperty kProps[] = {
+        {"KHR_materials_clearcoat", "", "clearcoatFactor", kExtClearcoatFactor, 1, 0.0f, 1.0f, 0.0f},
+        {"KHR_materials_clearcoat", "", "clearcoatRoughnessFactor", kExtClearcoatRoughness, 1, 0.0f, 1.0f, 0.0f},
+        {"KHR_materials_clearcoat", "clearcoatNormalTexture", "scale", kExtClearcoatNormalScale, 1, -kInf, kInf, 1.0f},
+        {"KHR_materials_sheen", "", "sheenColorFactor", kExtSheenColor, 3, 0.0f, 1.0f, 0.0f},
+        {"KHR_materials_sheen", "", "sheenRoughnessFactor", kExtSheenRoughness, 1, 0.0f, 1.0f, 0.0f},
+        {"KHR_materials_specular", "", "specularFactor", kExtSpecularFactor, 1, 0.0f, 1.0f, 1.0f},
+        {"KHR_materials_specular", "", "specularColorFactor", kExtSpecularColor, 3, 0.0f, kInf, 1.0f},
+    };
+    return kProps;
+}
+
+const asset::TextureRef& extTextureRef(const asset::Material& m, int slot) {
+    static const asset::TextureRef none;
+    switch (slot) {
+    case 0: return m.clearcoat ? m.clearcoat->texture : none;
+    case 1: return m.clearcoat ? m.clearcoat->roughnessTexture : none;
+    case 2: return m.clearcoat ? m.clearcoat->normalTexture : none;
+    case 3: return m.sheen ? m.sheen->colorTexture : none;
+    case 4: return m.sheen ? m.sheen->roughnessTexture : none;
+    case 5: return m.specular ? m.specular->texture : none;
+    case 6: return m.specular ? m.specular->colorTexture : none;
+    case 7: return m.iridescence ? m.iridescence->texture : none;
+    case 8: return m.iridescence ? m.iridescence->thicknessTexture : none;
+    case 9: return m.anisotropy ? m.anisotropy->texture : none;
+    case 10: return m.transmission ? m.transmission->texture : none;
+    case 11: return m.volume ? m.volume->thicknessTexture : none;
+    case 12: return m.diffuseTransmission ? m.diffuseTransmission->texture : none;
+    case 13: return m.diffuseTransmission ? m.diffuseTransmission->colorTexture : none;
+    default: return none;
+    }
+}
+
 Pose restPose(const asset::ModelData& model) {
     Pose p;
     p.nodes = model.nodes;
@@ -591,6 +722,22 @@ Pose restPose(const asset::ModelData& model) {
                 src.emissive.transform};
         f.emissiveStrength = src.emissiveStrength; // plan F6 Task 3 (1 / 1.5 without the extensions)
         f.ior = src.hasIor ? src.ior : 1.5f;
+        // Plan F6 Task 5: the extension values (the extension defaults without it) and texture transforms.
+        const asset::Clearcoat cc = src.clearcoat.value_or(asset::Clearcoat{});
+        const asset::Sheen sh = src.sheen.value_or(asset::Sheen{});
+        const asset::Specular sp = src.specular.value_or(asset::Specular{});
+        f.ext[kExtClearcoatFactor] = cc.factor;
+        f.ext[kExtClearcoatRoughness] = cc.roughnessFactor;
+        f.ext[kExtClearcoatNormalScale] = cc.normalTexture.valid() ? cc.normalTexture.scale : 1.0f;
+        for (int k = 0; k < 3; ++k) {
+            f.ext[kExtSheenColor + k] = sh.colorFactor[k];
+            f.ext[kExtSpecularColor + k] = sp.colorFactor[k];
+        }
+        f.ext[kExtSheenRoughness] = sh.roughnessFactor;
+        f.ext[kExtSpecularFactor] = sp.factor;
+        for (int slot = 0; slot < kExtUvSlots; ++slot) {
+            f.extUv[static_cast<size_t>(slot)] = extTextureRef(src, slot).transform;
+        }
     }
     p.visible.resize(model.nodes.size());
     for (size_t n = 0; n < model.nodes.size(); ++n) {
@@ -634,6 +781,14 @@ void applyChannel(const asset::Animation& anim, const asset::AnimationChannel& c
     case Kind::MaterialIor: pose.materials[idx].ior = v[0]; break;
     // KHR_animation_pointer bool rule: 0 -> false, any other value -> true (Animation.h).
     case Kind::NodeVisible: pose.visible[idx] = v[0] != 0.0f ? 1 : 0; break;
+    case Kind::MaterialExtValue: // plan F6 Task 5
+        for (uint32_t k = 0; k < tg.components; ++k) {
+            pose.materials[idx].ext[static_cast<size_t>(tg.slot) + k] = v[k];
+        }
+        break;
+    case Kind::MaterialExtUvOffset: pose.materials[idx].extUv[static_cast<size_t>(tg.slot)].offset = {v[0], v[1]}; break;
+    case Kind::MaterialExtUvRotation: pose.materials[idx].extUv[static_cast<size_t>(tg.slot)].rotation = v[0]; break;
+    case Kind::MaterialExtUvScale: pose.materials[idx].extUv[static_cast<size_t>(tg.slot)].scale = {v[0], v[1]}; break;
     case Kind::MaterialUvOffset: pose.materials[idx].uv[static_cast<size_t>(tg.slot)].offset = {v[0], v[1]}; break;
     case Kind::MaterialUvRotation: pose.materials[idx].uv[static_cast<size_t>(tg.slot)].rotation = v[0]; break;
     case Kind::MaterialUvScale: pose.materials[idx].uv[static_cast<size_t>(tg.slot)].scale = {v[0], v[1]}; break;
@@ -764,6 +919,11 @@ std::span<float> poseField(Pose& pose, const PointerTarget& tg) {
     case Kind::MaterialOcclusionStrength: return {&pose.materials[i].occlusionStrength, 1};
     case Kind::MaterialEmissiveStrength: return {&pose.materials[i].emissiveStrength, 1};
     case Kind::MaterialIor: return {&pose.materials[i].ior, 1};
+    case Kind::MaterialExtValue: // plan F6 Task 5
+        return std::span<float>(pose.materials[i].ext).subspan(static_cast<size_t>(tg.slot), tg.components);
+    case Kind::MaterialExtUvOffset: return pose.materials[i].extUv[static_cast<size_t>(tg.slot)].offset;
+    case Kind::MaterialExtUvRotation: return {&pose.materials[i].extUv[static_cast<size_t>(tg.slot)].rotation, 1};
+    case Kind::MaterialExtUvScale: return pose.materials[i].extUv[static_cast<size_t>(tg.slot)].scale;
     case Kind::MaterialUvOffset: return pose.materials[i].uv[static_cast<size_t>(tg.slot)].offset;
     case Kind::MaterialUvRotation: return {&pose.materials[i].uv[static_cast<size_t>(tg.slot)].rotation, 1};
     case Kind::MaterialUvScale: return pose.materials[i].uv[static_cast<size_t>(tg.slot)].scale;

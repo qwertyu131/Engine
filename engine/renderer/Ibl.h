@@ -11,9 +11,12 @@
 //   3. cubeMapToLambertian: mip 0 of a textureSize cube, lambertianSampleCount samples;
 //   4. cubeMapToGGX: levels 0..mipmapLevels (inclusive) of a textureSize cube, roughness = level / (mipmapLevels - 1),
 //      ggxSampleCount samples, u_width = textureSize at every level, lodBias;
-//   5. sampleGGXLut: lutResolution^2, 512 samples (hard-coded in sampleLut).
+//   5. sampleGGXLut: lutResolution^2, 512 samples (hard-coded in sampleLut);
+//   6. plan F6 Task 5, the sheen IBL, built only on request (a scene with a LAYER key): cubeMapToSheen (levels
+//      0..mipmapLevels as cubeMapToGGX, u_distribution = cCharlie, sheenSamplCount samples) and sampleCharlieLut
+//      (lutResolution^2, 512 samples, the Charlie result in .b).
 // mipmapLevels = floor(log2(textureSize)) + 1 - lowestMipLevel = u_MipCount of the PBR and background shaders
-// (lod = roughness * (u_MipCount - 1)). Sheen (Charlie cube / LUT) is F6 and not built.
+// (lod = roughness * (u_MipCount - 1)), also of the sheen cube (getIBLRadianceCharlie).
 //
 // Two implementations with the same Params and the same functions (names as ibl_filtering.frag):
 //   GPU (Ibl.cpp, T1 / T2): full-screen passes shaders/ibl/{equirect_to_cube, prefilter_ggx, prefilter_lambert,
@@ -29,6 +32,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -43,6 +47,7 @@ struct Params {
     uint32_t lowestMipLevel = 4;
     uint32_t lutResolution = 1024;
     uint32_t lutSampleCount = 512;
+    uint32_t sheenSampleCount = 64;       // iblSampler.sheenSamplCount (sic), plan F6 Task 5
     // floor(log2(textureSize)) + 1 - lowestMipLevel (at least 2, so roughness = level / (mipmapLevels - 1) is finite).
     uint32_t mipmapLevels() const;
     // Levels written by cubeMapToGGX: 0..mipmapLevels.
@@ -67,6 +72,15 @@ Cube panoramaToCube(const Panorama& pano, uint32_t size);              // mip 0 
 Cube cubeMapToLambertian(const Cube& source, const Params& p);         // 1 level, p.textureSize
 Cube cubeMapToGGX(const Cube& source, const Params& p);                // p.ggxLevels() levels
 std::vector<float> sampleGGXLut(const Params& p);                      // lutResolution^2 RGBA, row 0 = roughness ~0
+// Plan F6 Task 5: iblSampler.cubeMapToSheen (p.ggxLevels() levels, roughness = level / (mipmapLevels - 1)) and
+// sampleCharlieLut (lutResolution^2 RGBA = (0, 0, Charlie, 1), row 0 = roughness ~0).
+Cube cubeMapToSheen(const Cube& source, const Params& p);
+std::vector<float> sampleCharlieLut(const Params& p);
+// The same Charlie filter over `levels` levels with roughness = level / (levels - 1) (the builtin environment: its
+// specular cube has u_MipCount = levels, lod = roughness * (levels - 1)). `source` needs its box mip chain.
+Cube cubeMapToSheenLevels(const Cube& source, const Params& p, uint32_t levels);
+// Mip 0 + the full 2 x 2 box chain (generateMipmap) of a size x size cube level (6 faces, RGBA float).
+Cube withBoxMips(uint32_t size, std::vector<float> level0);
 // Seamless trilinear cube sample as the GPU's SampleLevel (exposed for the tests).
 void sampleCubeLod(const Cube& c, const float dir[3], float lod, float out[3]);
 
@@ -76,17 +90,41 @@ struct GpuIbl {
     rhi::TextureHandle irradiance; // 1 mip (u_LambertianEnvSampler)
     rhi::TextureHandle lut;        // lutResolution^2 (u_GGXLUT)
     uint32_t mipCount = 0;         // u_MipCount = mipmapLevels()
+    // Plan F6 Task 5: the sheen IBL, only when built with `sheen` (else null).
+    rhi::TextureHandle charlie;    // ggxLevels() mips (u_CharlieEnvSampler)
+    rhi::TextureHandle charlieLut; // lutResolution^2, Charlie in .b (u_CharlieLUT)
+};
+
+// The sheen data of a CPU build (plan F6 Task 5); empty `charlie.levels` = none.
+struct SheenData {
+    Cube charlie;
+    std::vector<float> charlieLut;
 };
 
 // Uploads CPU results (T0, and the built-in environment).
 Result<GpuIbl> upload(rhi::IDevice& dev, const Cube& specular, const Cube& irradiance, const std::vector<float>& lut,
-                      uint32_t lutResolution, uint32_t mipCount, bool copySrc = false);
-// GPU path: runs the passes on `dev` (submits and waits). copySrc adds TextureUsage::CopySrc (tests read back).
+                      uint32_t lutResolution, uint32_t mipCount, bool copySrc = false, const SheenData* sheen = nullptr);
+// GPU path: runs the passes on `dev` (submits and waits). copySrc adds TextureUsage::CopySrc (tests read back). `sheen`
+// (plan F6 Task 5) also runs cubeMapToSheen and sampleCharlieLut.
 Result<GpuIbl> buildGpu(rhi::IDevice& dev, const std::filesystem::path& shaderDir, const Panorama& pano,
-                        const Params& p, bool copySrc = false);
-// CPU path, cached per process by (file, Params): the T0 renderer reuses it across scenes.
-Result<GpuIbl> buildCpu(rhi::IDevice& dev, const std::filesystem::path& hdr, const Params& p, bool copySrc = false);
+                        const Params& p, bool copySrc = false, bool sheen = false);
+// CPU path, cached per process by (file, Params): the T0 renderer reuses it across scenes. `sheen`: + the CPU Charlie
+// cube and LUT (cached too, computed on the first request).
+Result<GpuIbl> buildCpu(rhi::IDevice& dev, const std::filesystem::path& hdr, const Params& p, bool copySrc = false,
+                        bool sheen = false);
 
 void destroy(rhi::IDevice& dev, GpuIbl& ibl);
+
+// Plan F6 Task 5: Sample-Renderer's u_SheenELUT (assets/images/lut_sheen_E.png, engine/renderer/data). The viewer loads
+// it as a browser image (16-bit RGB PNG -> RGBA8: Firefox's libpng png_set_scale_16, round(v * 255 / 65535)), linear
+// (gltfTextureInfo linear = true), UNPACK_FLIP_Y false (row 0 = the PNG's first row = roughness ~0), LUTSampler LINEAR /
+// CLAMP_TO_EDGE, no mips; the shader reads .r at (N.V, sheenRoughness). Decoded here the same way.
+struct SheenELut {
+    uint32_t width = 0, height = 0;
+    std::vector<uint8_t> rgba8;
+};
+Result<SheenELut> sheenELut(std::span<const uint8_t> png);
+// The embedded file (generated at build from engine/renderer/data/lut_sheen_E.png).
+std::span<const uint8_t> embeddedSheenELutPng();
 
 } // namespace eng::renderer::ibl

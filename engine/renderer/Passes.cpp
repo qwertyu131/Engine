@@ -44,6 +44,26 @@ const BuiltinIbl& builtinIbl() {
     return data;
 }
 
+// Plan F6 Task 5: the builtin environment's sheen IBL from the CPU twin (IblCpu.cpp): the Charlie filter over the
+// environment cube's box mip chain, kEnvMips levels (roughness = level / (kEnvMips - 1), the builtin u_MipCount), and the
+// Charlie LUT at the builtin LUT size. Built once per process, on the first scene with a LAYER key.
+struct BuiltinSheen {
+    ibl::Cube charlie;
+    std::vector<float> charlieLut;
+};
+const BuiltinSheen& builtinSheen() {
+    static const BuiltinSheen data = [] {
+        const scenes::ibl::Cube env = scenes::ibl::environmentCube(kEnvSize);
+        const ibl::Cube source = ibl::withBoxMips(kEnvSize, env.levels[0]);
+        ibl::Params p;
+        p.textureSize = kEnvSize;
+        p.lutResolution = kLutSize;
+        p.lutSampleCount = kLutSamples;
+        return BuiltinSheen{ibl::cubeMapToSheenLevels(source, p, kEnvMips), ibl::sampleCharlieLut(p)};
+    }();
+    return data;
+}
+
 std::vector<uint16_t> toHalf(std::span<const float> v) {
     std::vector<uint16_t> out(v.size());
     for (size_t i = 0; i < v.size(); ++i) {
@@ -177,13 +197,22 @@ Result<void> ModelRenderer::setEnvironment(const EnvironmentDesc& environment) {
     return makeIbl(environment_);
 }
 
+bool ModelRenderer::hasLayerKey() const {
+    for (const auto& [key, res] : drawRes_) {
+        if ((res.key.groups & FG_CLEARCOAT_SHEEN_SPEC) != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 Result<void> ModelRenderer::makeIbl(const EnvironmentDesc& environment) {
-    namespace bibl = scenes::ibl;
-    TextureHandle specTex, irrTex, lutTex;
+    TextureHandle specTex, irrTex, lutTex, charlieTex, charlieLutTex;
+    const bool sheen = hasLayerKey(); // plan F6 Task 5
     if (environment.source == "builtin") {
         const BuiltinIbl& data = builtinIbl();
         specularMips_ = kEnvMips;
-        const auto cube = [&](const bibl::Cube& c, const char* name) -> Result<TextureHandle> {
+        const auto cube = [&](const auto& c, const char* name) -> Result<TextureHandle> {
             const auto mips = static_cast<uint32_t>(c.levels.size());
             std::vector<std::vector<uint16_t>> halves;
             for (const auto& level : c.levels) {
@@ -232,17 +261,35 @@ Result<void> ModelRenderer::makeIbl(const EnvironmentDesc& environment) {
         }
         lutTex = *lut;
         iblOwned_.push_back(lutTex);
+        if (sheen) {
+            const BuiltinSheen& sd = builtinSheen();
+            auto ch = cube(sd.charlie, "IBL sheen (Charlie, builtin)");
+            if (!ch) {
+                return std::unexpected(ch.error());
+            }
+            charlieTex = *ch;
+            iblOwned_.push_back(charlieTex);
+            const std::vector<uint16_t> clHalf = toHalf(sd.charlieLut);
+            const SubresourceData clInit{std::as_bytes(std::span(clHalf)), 0};
+            ld.debugName = "IBL Charlie LUT (builtin)";
+            auto cl = dev_.createTexture(ld, {&clInit, 1});
+            if (!cl) {
+                return std::unexpected(cl.error());
+            }
+            charlieLutTex = *cl;
+            iblOwned_.push_back(charlieLutTex);
+        }
     } else {
         // An .hdr environment (Ibl.h): the GPU passes on T1 / T2, the CPU twin at T0.
         Result<ibl::GpuIbl> built = std::unexpected(Error{2, "IBL: not built"});
         if (tier_ == "T0") {
-            built = ibl::buildCpu(dev_, environment.source, environment.params);
+            built = ibl::buildCpu(dev_, environment.source, environment.params, false, sheen);
         } else {
             auto pano = ibl::loadHdr(environment.source);
             if (!pano) {
                 return std::unexpected(pano.error());
             }
-            built = ibl::buildGpu(dev_, shaderDir_, *pano, environment.params);
+            built = ibl::buildGpu(dev_, shaderDir_, *pano, environment.params, false, sheen);
         }
         if (!built) {
             return std::unexpected(built.error());
@@ -254,6 +301,14 @@ Result<void> ModelRenderer::makeIbl(const EnvironmentDesc& environment) {
         iblOwned_.push_back(irrTex);
         iblOwned_.push_back(lutTex);
         specularMips_ = built->mipCount;
+        charlieTex = built->charlie;
+        charlieLutTex = built->charlieLut;
+        if (charlieTex) {
+            iblOwned_.push_back(charlieTex);
+        }
+        if (charlieLutTex) {
+            iblOwned_.push_back(charlieLutTex);
+        }
     }
     // Sample-Renderer samplers (_loadEnvironmentFromPanorama): specular LINEAR_MIPMAP_LINEAR, diffuse and LUT LINEAR,
     // all CLAMP_TO_EDGE.
@@ -273,11 +328,35 @@ Result<void> ModelRenderer::makeIbl(const EnvironmentDesc& environment) {
     iblOwned_.push_back(*lutSmp);
     frameResources_ = {{"specularEnvTexture", specTex}, {"irradianceEnvTexture", irrTex}, {"brdfLutTexture", lutTex},
                        {"envSampler", *envSmp},          {"brdfLutSampler", *lutSmp}};
-    // Plan F6 Task 4: the LAYER group's sheen frame bindings (material_ext.hlsli). Placeholders until plan F6 Task 5
-    // makes the Charlie cube and LUTs; no Task 4 shader samples them (the group bodies are stubs).
-    frameResources_["charlieEnvTexture"] = specTex;
-    frameResources_["charlieLutTexture"] = lutTex;
-    frameResources_["sheenELutTexture"] = lutTex;
+    // Plan F6 Task 5: the LAYER group's sheen frame bindings (material_ext.hlsli): the Charlie cube and LUT of this
+    // environment and Sample-Renderer's lut_sheen_E.png, made only for a scene with a LAYER key (no LAYER pipeline binds
+    // them otherwise).
+    if (sheen) {
+        static const Result<ibl::SheenELut> sheenE = ibl::sheenELut(ibl::embeddedSheenELutPng());
+        if (!sheenE) {
+            return std::unexpected(sheenE.error());
+        }
+        // r.Material.SheenAlbedoLut = 0 (reference mode, RenderSettings.h): the texture Sample-Viewer 1.1.0 samples, an
+        // incomplete one = (0, 0, 0, 1) everywhere: a 1 x 1 black texel.
+        static const ibl::SheenELut zero{1, 1, {0, 0, 0, 255}};
+        const ibl::SheenELut& lutData = renderCVars().materialSheenAlbedoLut->getBool() ? *sheenE : zero;
+        TextureDesc sd;
+        sd.width = lutData.width;
+        sd.height = lutData.height;
+        sd.format = Format::RGBA8_UNORM; // linear (gltfTextureInfo linear = true)
+        sd.usage = TextureUsage::Sampled;
+        sd.debugName = &lutData == &zero ? "IBL sheen E LUT (r.Material.SheenAlbedoLut = 0: 0)"
+                                         : "IBL sheen E LUT (lut_sheen_E.png)";
+        const SubresourceData sInit{std::as_bytes(std::span(lutData.rgba8)), 0};
+        auto st = dev_.createTexture(sd, {&sInit, 1});
+        if (!st) {
+            return std::unexpected(st.error());
+        }
+        iblOwned_.push_back(*st);
+        frameResources_["charlieEnvTexture"] = charlieTex;
+        frameResources_["charlieLutTexture"] = charlieLutTex;
+        frameResources_["sheenELutTexture"] = *st;
+    }
     return {};
 }
 
@@ -402,6 +481,57 @@ MaterialCB ModelRenderer::materialData(int i) const {
     return cb;
 }
 
+MaterialExtCB ModelRenderer::materialExtData(int i) const {
+    MaterialExtCB x = gpu_->material(i).ext;
+    const scene::MaterialFactors& f = pose_.materials[static_cast<size_t>(i)];
+    std::array<float, scene::kExtValues> v = f.ext;
+    // Review Focus 1 (as the Task 3 review's ior / emissive strength): a posed value is clamped to its schema range where
+    // it enters the cbuffer; NaN takes the schema default. One warning per material and property.
+    uint32_t clamped = 0;
+    const std::span<const scene::ExtPointerProperty> props = scene::extPointerProperties();
+    for (size_t p = 0; p < props.size(); ++p) {
+        for (uint32_t k = 0; k < props[p].components; ++k) {
+            float& value = v[static_cast<size_t>(props[p].offset) + k];
+            const float before = value;
+            value = std::isnan(value) ? props[p].defaultValue : std::clamp(value, props[p].minValue, props[p].maxValue);
+            if (!std::isfinite(value)) {
+                value = props[p].defaultValue; // +-inf of an unbounded property
+            }
+            if (value != before) {
+                clamped |= 1u << p;
+            }
+        }
+    }
+    if (clamped != 0) {
+        if (extValueClampWarned_.size() < model_.materials.size()) {
+            extValueClampWarned_.resize(model_.materials.size(), 0u);
+        }
+        uint32_t& warned = extValueClampWarned_[static_cast<size_t>(i)];
+        for (size_t p = 0; p < props.size(); ++p) {
+            if ((clamped & ~warned & (1u << p)) != 0) {
+                ENG_LOG_WARN("glTF passes: material {}: {}.{}{}{} outside its schema range, clamped (warned once per "
+                             "material and property)",
+                             i, props[p].extension, props[p].texture, props[p].texture.empty() ? "" : ".",
+                             props[p].property);
+            }
+        }
+        warned |= clamped;
+    }
+    x.clearcoat[0] = v[scene::kExtClearcoatFactor];
+    x.clearcoat[1] = v[scene::kExtClearcoatRoughness];
+    x.clearcoat[2] = v[scene::kExtClearcoatNormalScale];
+    for (int k = 0; k < 3; ++k) {
+        x.sheen[k] = v[static_cast<size_t>(scene::kExtSheenColor + k)];
+        x.specular[k] = v[static_cast<size_t>(scene::kExtSpecularColor + k)];
+    }
+    x.sheen[3] = v[scene::kExtSheenRoughness];
+    x.specular[3] = v[scene::kExtSpecularFactor];
+    for (size_t s = 0; s < f.extUv.size(); ++s) {
+        uvTransformRows(f.extUv[s], x.uvTransformExt[2 * s], x.uvTransformExt[2 * s + 1]);
+    }
+    return x;
+}
+
 void ModelRenderer::reportPointers(std::vector<asset::Diagnostic>& diags) {
     // Plan F4 Task 5: every KHR_animation_pointer channel of the asset (any animation: the active set can change).
     // Unsupported: one warning per pointer ("cannot animate <pointer>", Sample-Renderer's "Cannot animate", once per
@@ -456,6 +586,7 @@ Result<void> ModelRenderer::makeDrawResources() {
     using Kind = scene::PointerTarget::Kind;
     std::vector<char> nodeAnimated(model_.nodes.size(), 0), meshWeightsAnimated(model_.meshes.size(), 0);
     std::vector<char> materialAnimated(model_.materials.size(), 0);
+    std::vector<char> materialExtAnimated(model_.materials.size(), 0); // plan F6 Task 5
     for (const std::vector<scene::PointerTarget>& channels : targets_) {
         for (const scene::PointerTarget& t : channels) {
             const auto i = static_cast<size_t>(t.index);
@@ -483,6 +614,10 @@ Result<void> ModelRenderer::makeDrawResources() {
             case Kind::MaterialUvScale:
             case Kind::MaterialEmissiveStrength: // plan F6 Task 3
             case Kind::MaterialIor: materialAnimated[i] = 1; break;
+            case Kind::MaterialExtValue: // plan F6 Task 5
+            case Kind::MaterialExtUvOffset:
+            case Kind::MaterialExtUvRotation:
+            case Kind::MaterialExtUvScale: materialExtAnimated[i] = 1; break;
             default: break;
             }
         }
@@ -509,6 +644,22 @@ Result<void> ModelRenderer::makeDrawResources() {
             return std::unexpected(b.error());
         }
         materialBuffers_[static_cast<int>(i)] = keep(*b);
+    }
+    for (size_t i = 0; i < materialExtAnimated.size(); ++i) {
+        if (!materialExtAnimated[i]) {
+            continue;
+        }
+        const MaterialExtCB xb = materialExtData(static_cast<int>(i));
+        BufferDesc bd;
+        bd.size = sizeof(xb);
+        bd.usage = BufferUsage::Uniform;
+        bd.dynamic = true;
+        bd.debugName = std::format("material {} extension constants (animated)", i);
+        auto b = dev_.createBuffer(bd, std::as_bytes(std::span(&xb, 1)));
+        if (!b) {
+            return std::unexpected(b.error());
+        }
+        materialExtBuffers_[static_cast<int>(i)] = keep(*b);
     }
     {
         // Top-down over every hierarchy (iterative: deep chains).
@@ -784,6 +935,12 @@ Result<void> ModelRenderer::update(double time, bool loop) {
         materialVersions_[i] = poseVersion_;
         const MaterialCB cb = materialData(i);
         if (auto r = dev_.updateBuffer(buffer, std::as_bytes(std::span(&cb, 1))); !r) {
+            return r;
+        }
+    }
+    for (const auto& [i, buffer] : materialExtBuffers_) { // plan F6 Task 5 (no shadow effect: no material version)
+        const MaterialExtCB xb = materialExtData(i);
+        if (auto r = dev_.updateBuffer(buffer, std::as_bytes(std::span(&xb, 1))); !r) {
             return r;
         }
     }
@@ -1283,6 +1440,9 @@ Result<BindGroupHandle> ModelRenderer::materialGroup(const Pipeline& p, const Dr
     // only the ones the pipeline's reflection lists.
     BufferBinding xb;
     xb.buffer = m.extCbuffer;
+    if (auto it = materialExtBuffers_.find(item.prim->material); it != materialExtBuffers_.end()) {
+        xb.buffer = it->second; // plan F6 Task 5: this scene's animated copy
+    }
     xb.size = sizeof(MaterialExtCB);
     res["MaterialExt"] = xb;
     static constexpr const char* kExtTextureNames[kExtSlots] = {

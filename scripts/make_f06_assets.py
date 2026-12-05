@@ -19,7 +19,9 @@ Layout:
                4 on a black quad), clearcoat_two_samplers (Task 4: two clearcoat textures with different samplers), ior2 /
                ior0 (Task 3 follow-up: KHR_materials_ior 2 and the special value 0 on a black quad),
                pointer_ior_invalid / pointer_emissive_strength_invalid (Task 3 review: animation pointers to an ior of
-               -1 / 0.5 and an emissive strength of -1 / 3e38, which the renderer clamps with a warning).
+               -1 / 0.5 and an emissive strength of -1 / 3e38, which the renderer clamps with a warning),
+               clearcoat_samplers (Task 5: REPEAT and CLAMP clearcoat samplers, u = 0..2), pointer_sheen (Task 5: an
+               animated sheenColorFactor).
 
 Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
 one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
@@ -339,6 +341,39 @@ def fixtures() -> dict[str, bytes]:
     files["clearcoat_two_samplers.gltf"] = d.ext("KHR_materials_clearcoat", {
         "clearcoatFactor": 1.0, "clearcoatTexture": {"index": 0}, "clearcoatRoughnessFactor": 0.5,
         "clearcoatRoughnessTexture": {"index": 1}}).bytes()
+    # clearcoat_samplers (plan F6 Task 5, Review Focus 4): TEXCOORD_0 spans u = 0..2 across the quad; a 2 x 1 texture
+    # (left black, right white, NEAREST). clearcoatTexture uses sampler 0 (REPEAT), clearcoatRoughnessTexture the same
+    # image through sampler 1 (CLAMP_TO_EDGE). One sampler per extension: both use clearcoatTexture's REPEAT sampler
+    # (with the "sampler differs" warning), so u = 1.25 samples the black texel (no clearcoat) as u = 0.25 does; with
+    # the CLAMP sampler it would sample the white one (clearcoat 1) as u = 0.75 does. A black, rough base: the clearcoat
+    # reflection is what the probes see.
+    d = Doc()
+    d.prim["attributes"]["TEXCOORD_0"] = d.add(f32([0, 1, 2, 1, 2, 0, 0, 0]), "VEC2", 4, target=34962)
+    d.doc["images"] = [{"uri": "data:image/png;base64," + base64.b64encode(
+        png_stored(2, 1, bytes([0, 0, 0, 255, 255, 255, 255, 255]))).decode()}]
+    d.doc["samplers"] = [{"magFilter": 9728, "minFilter": 9728, "wrapS": 10497, "wrapT": 10497},
+                         {"magFilter": 9728, "minFilter": 9728, "wrapS": 33071, "wrapT": 33071}]
+    d.doc["textures"] = [{"source": 0, "sampler": 0}, {"source": 0, "sampler": 1}]
+    del d.material["pbrMetallicRoughness"]["baseColorTexture"]
+    d.material["pbrMetallicRoughness"].update(baseColorFactor=[0.0, 0.0, 0.0, 1.0], metallicFactor=0.0,
+                                              roughnessFactor=1.0)
+    files["clearcoat_samplers.gltf"] = d.ext("KHR_materials_clearcoat", {
+        "clearcoatFactor": 1.0, "clearcoatTexture": {"index": 0}, "clearcoatRoughnessFactor": 0.0,
+        "clearcoatRoughnessTexture": {"index": 1}}).bytes()
+    # pointer_sheen (plan F6 Task 5, test_pointer_facade): a black, rough dielectric quad with KHR_materials_sheen
+    # (sheenRoughnessFactor 0.5); sheenColorFactor animated (0, 0, 0) -> (0, 1, 0) over t = 0..1 (LINEAR, held to t = 2)
+    # through KHR_animation_pointer: the quad turns green.
+    d = Doc()
+    del d.material["pbrMetallicRoughness"]["baseColorTexture"]
+    d.material["pbrMetallicRoughness"].update(baseColorFactor=[0.0, 0.0, 0.0, 1.0], metallicFactor=0.0,
+                                              roughnessFactor=1.0)
+    d.ext("KHR_materials_sheen", {"sheenColorFactor": [0.0, 0.0, 0.0], "sheenRoughnessFactor": 0.5})
+    t_in = d.add(f32([0.0, 1.0, 2.0]), "SCALAR", 3, minmax=([0.0], [2.0]))
+    t_out = d.add(f32([0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0]), "VEC3", 3)
+    d.doc["animations"] = [{"name": "sheen", "samplers": [{"input": t_in, "output": t_out}], "channels": [{
+        "sampler": 0, "target": {"path": "pointer", "extensions": {"KHR_animation_pointer": {
+            "pointer": "/materials/0/extensions/KHR_materials_sheen/sheenColorFactor"}}}}]}]
+    files["pointer_sheen.gltf"] = d.use("KHR_animation_pointer").bytes()
     return files
 
 

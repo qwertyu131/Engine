@@ -290,23 +290,39 @@ TEST_CASE("pbr: compiling the same source + defines twice is byte-identical on e
     }
 }
 
-TEST_CASE("pbr: reserved feature groups FG_CLEARCOAT_SHEEN_SPEC / FG_TRANSMISSION_VOLUME compile as no-ops") {
+// Plan F6 Task 4 stubbed both feature groups (no-ops). Plan F6 Task 5 fills the LAYER body (clearcoat / sheen /
+// specular): LAYER1 compiles and differs from the base key on SPIR-V, DXIL and WGSL; on GLSL ES it is rejected by name,
+// because the LAYER bindings (space2 t12..) do not fit GLSL ES's space * 16 + index flattening (the reason
+// shaders/pbr/permutations.json "targetAxisOff" builds no LAYER1 key for glsl-es300 / glsl-es320). The TRANS body is
+// still a stub until plan Task 7: TRANS1 equals the base key on every target.
+TEST_CASE("pbr: LAYER1 differs from base (GLSL ES: rejected, 16 per space); TRANS1 still compiles as a no-op") {
     for (Target t : {Target::SPIRV, Target::DXIL, Target::GLSL_ES300, Target::WGSL}) {
         CAPTURE(toString(t));
         const Perm p{t == Target::GLSL_ES300 ? 0 : 2, 0, 0, 0};
-        CompileRequest base = request("PSMain", Stage::Fragment, t, p);
-        CompileRequest reserved = base;
-        for (auto& [k, v] : reserved.defines) {
-            if (k == "FG_CLEARCOAT_SHEEN_SPEC" || k == "FG_TRANSMISSION_VOLUME") {
-                v = "1";
+        const CompileRequest base = request("PSMain", Stage::Fragment, t, p);
+        const auto with = [&](const char* group) {
+            CompileRequest r = base;
+            for (auto& [k, v] : r.defines) {
+                if (k == group) {
+                    v = "1";
+                }
             }
-        }
+            return r;
+        };
         auto a = compile(base, test::tools());
-        auto b = compile(reserved, test::tools());
         REQUIRE_MESSAGE(a.has_value(), what(a));
-        REQUIRE_MESSAGE(b.has_value(), what(b));
-        CHECK(a->bytecode == b->bytecode);
-        CHECK(a->text == b->text);
+        auto trans = compile(with("FG_TRANSMISSION_VOLUME"), test::tools());
+        REQUIRE_MESSAGE(trans.has_value(), what(trans));
+        CHECK(a->bytecode == trans->bytecode);
+        CHECK(a->text == trans->text);
+        auto layer = compile(with("FG_CLEARCOAT_SHEEN_SPEC"), test::tools());
+        if (t == Target::GLSL_ES300) {
+            REQUIRE_FALSE(layer.has_value());
+            CHECK(layer.error().find("exceeds 16 per space for glsl-es300") != std::string::npos);
+        } else {
+            REQUIRE_MESSAGE(layer.has_value(), what(layer));
+            CHECK((a->bytecode != layer->bytecode || a->text != layer->text));
+        }
     }
 }
 

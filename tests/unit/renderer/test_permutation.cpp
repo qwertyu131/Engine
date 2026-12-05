@@ -385,9 +385,11 @@ TEST_CASE("plan F6 Task 4 (Review Focus 4): clearcoat textures with two samplers
     CHECK(r->validationErrorCount() == 0);
 }
 
-TEST_CASE("plan F6 Task 4: LAYER1 / TRANS1 keys render as the base key (stub bodies), Vulkan, D3D11, FL10_0") {
-    for (const auto& [model, cvar, part] : {std::tuple{"ClearCoatTest", "r.Material.Clearcoat", "LAYER1"},
-                                            std::tuple{"TransmissionTest", "r.Transmission.Enable", "TRANS1"}}) {
+// Plan F6 Task 5: the LAYER body renders clearcoat, so the LAYER1 key no longer equals its base render; the TRANS group
+// stays a stub until plan Task 7 (equal).
+TEST_CASE("plan F6 Task 4 / 5: TRANS1 renders as the base key (stub body), LAYER1 does not (Task 5), Vulkan, D3D11, FL10_0") {
+    for (const auto& [model, cvar, part, same] : {std::tuple{"ClearCoatTest", "r.Material.Clearcoat", "LAYER1", false},
+                                                  std::tuple{"TransmissionTest", "r.Transmission.Enable", "TRANS1", true}}) {
         for (const auto& [b, fl] : {std::pair{eng::rhi::Backend::Vulkan, 0}, std::pair{eng::rhi::Backend::D3D11, 0},
                                     std::pair{eng::rhi::Backend::D3D11, 0xa000}}) {
             CAPTURE(model);
@@ -402,10 +404,46 @@ TEST_CASE("plan F6 Task 4: LAYER1 / TRANS1 keys render as the base key (stub bod
             CHECK_FALSE(anyContains(keysAfterFrame(*r, o.scene), part));
             auto off = r->readback();
             REQUIRE(off.has_value());
-            CHECK(on->rgba8 == off->rgba8);
+            CHECK((on->rgba8 == off->rgba8) == same);
+            // Off -> on (plan F6 Task 5): the rebuilt scene has the group key again (for LAYER: the sheen IBL frame
+            // bindings are built with it) and renders as before.
+            restore.set(cvar, "1");
+            CHECK(anyContains(keysAfterFrame(*r, o.scene), part));
+            auto again = r->readback();
+            REQUIRE(again.has_value());
+            CHECK(again->rgba8 == on->rgba8);
             REQUIRE(r->finish().has_value());
             CHECK(r->validationErrorCount() == 0);
         }
+    }
+}
+
+// Plan F6 Task 5: r.Material.SheenAlbedoLut (RequiresPipelineRebuild) swaps the sheen-E LUT at the scene rebuild:
+// SheenChair renders differently with lut_sheen_E.png (1) and with the 0 texture of Sample-Viewer 1.1.0 (0), and
+// returns to the first render at 1. Vulkan, D3D11, FL10_0 (the CPU sheen IBL).
+TEST_CASE("plan F6 Task 5: r.Material.SheenAlbedoLut 1 -> 0 -> 1 changes the SheenChair render and restores it") {
+    for (const auto& [b, fl] : {std::pair{eng::rhi::Backend::Vulkan, 0}, std::pair{eng::rhi::Backend::D3D11, 0},
+                                std::pair{eng::rhi::Backend::D3D11, 0xa000}}) {
+        CAPTURE(fl);
+        auto r = make(desc(b, fl));
+        Restore restore{*r};
+        restore.set("r.Material.SheenAlbedoLut", "1");
+        const Opened o = open(*r, sample("SheenChair"));
+        CHECK(anyContains(keysAfterFrame(*r, o.scene), "LAYER1"));
+        auto lut = r->readback();
+        REQUIRE(lut.has_value());
+        restore.set("r.Material.SheenAlbedoLut", "0");
+        CHECK(anyContains(keysAfterFrame(*r, o.scene), "LAYER1"));
+        auto zero = r->readback();
+        REQUIRE(zero.has_value());
+        CHECK(zero->rgba8 != lut->rgba8);
+        restore.set("r.Material.SheenAlbedoLut", "1");
+        (void)keysAfterFrame(*r, o.scene);
+        auto back = r->readback();
+        REQUIRE(back.has_value());
+        CHECK(back->rgba8 == lut->rgba8);
+        REQUIRE(r->finish().has_value());
+        CHECK(r->validationErrorCount() == 0);
     }
 }
 

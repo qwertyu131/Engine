@@ -14,6 +14,10 @@
     "FG_TRANSMISSION_VOLUME": [0, 1]
   },
   "exclusive": [["FG_UNLIT", "FG_CLEARCOAT_SHEEN_SPEC"], ["FG_UNLIT", "FG_TRANSMISSION_VOLUME"]],
+  "targetAxisOff": [
+    { "target": "glsl-es300", "axis": "FG_CLEARCOAT_SHEEN_SPEC", "reason": "plan F6 Task 5: GLSL ES flattens (space, index) to space * 16 + index; the LAYER bindings (space2 t12..t21, s22..s26) exceed 16 per space (shaderc rejects them by name). GLES (F10 / F11) renders base PBR for LAYER materials until then (implementer's record; plan-owner acceptance pending)" },
+    { "target": "glsl-es320", "axis": "FG_CLEARCOAT_SHEEN_SPEC", "reason": "plan F6 Task 5: as glsl-es300 (space * 16 + index flattening, LAYER bindings past index 15)" }
+  ],
   "targets": {
     "dxil":       { "tiers": [2], "backend": "D3D12" },
     "spirv":      { "tiers": [2], "backend": "Vulkan 1.2+" },

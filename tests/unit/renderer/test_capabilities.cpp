@@ -9,7 +9,7 @@
 //   expectation table   one CHECK per (row, tier) at the default cvars with an asset that uses every row (spec 6.2 and
 //                       the plan F5 Task 2 table);
 //   cvar rows           r.Shadow.Enable = 0, reference mode, r.IBL.DiffuseMode = SH, the F4 deformation texts (100-joint
-//                       plan, 24-joint plan, r.Deform.ForceCpu), a later-phase extension (KHR_materials_clearcoat);
+//                       plan, 24-joint plan, r.Deform.ForceCpu), a later-phase extension (KHR_materials_transmission);
 //   device table        usage null: every row used = false, no dynamic rows;
 //   property test       5 caps x every value of each switching cvar (one at a time) x 8 usage fixtures: every Fallback /
 //                       Off row has a non-empty detail, every row id is unique, the table rows are always present.
@@ -257,12 +257,13 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
          {"per-instance draws: instanced draw from F8", "per-instance draws: instanced draw from F8",
           "per-instance draws: instanced draw from F8"}},
         // Plan F6 Task 4: one row per material extension; OFF "renders from F6, Task <n>" until its task flips it.
-        {"KHR_materials_clearcoat", {S::Off, S::Off, S::Off},
-         {"renders from F6, Task 5", "renders from F6, Task 5", "renders from F6, Task 5"}},
-        {"KHR_materials_sheen", {S::Off, S::Off, S::Off},
-         {"renders from F6, Task 5", "renders from F6, Task 5", "renders from F6, Task 5"}},
-        {"KHR_materials_specular", {S::Off, S::Off, S::Off},
-         {"renders from F6, Task 5", "renders from F6, Task 5", "renders from F6, Task 5"}},
+        // Plan F6 Task 5: clearcoat, sheen, specular render (LAYER group).
+        {"KHR_materials_clearcoat", {S::On, S::On, S::On},
+         {"shader-only (LAYER group)", "shader-only (LAYER group)", "shader-only (LAYER group)"}},
+        {"KHR_materials_sheen", {S::On, S::On, S::On},
+         {"shader-only (LAYER group)", "shader-only (LAYER group)", "shader-only (LAYER group)"}},
+        {"KHR_materials_specular", {S::On, S::On, S::On},
+         {"shader-only (LAYER group)", "shader-only (LAYER group)", "shader-only (LAYER group)"}},
         {"KHR_materials_iridescence", {S::Off, S::Off, S::Off},
          {"renders from F6, Task 6", "renders from F6, Task 6", "renders from F6, Task 6"}},
         {"KHR_materials_anisotropy", {S::Off, S::Off, S::Off},
@@ -443,9 +444,14 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
     {
         CVarScope s;
         s.set("r.Material.Clearcoat", "0");
+        s.set("r.Material.Sheen", "0");
+        s.set("r.Material.Specular", "0");
         s.set("r.Transmission.Enable", "0");
         const std::vector<FeatureStatus> rows = resolveFull(caps().t1);
-        expectRow(rows, "T1", "KHR_materials_clearcoat", FeatureState::Off, "renders from F6, Task 5");
+        // Plan F6 Task 5 (carried over from Task 4 Step 1): the flipped rows give the cvar's text.
+        expectRow(rows, "T1", "KHR_materials_clearcoat", FeatureState::Off, "r.Material.Clearcoat = 0");
+        expectRow(rows, "T1", "KHR_materials_sheen", FeatureState::Off, "r.Material.Sheen = 0");
+        expectRow(rows, "T1", "KHR_materials_specular", FeatureState::Off, "r.Material.Specular = 0");
         expectRow(rows, "T1", "KHR_materials_transmission", FeatureState::Off, "renders from F6, Task 7");
     }
     // Synthetic caps: 12 samplers per stage. Base PBR binds 8 (frame 2, shadow 1, material 5); LAYER adds 5 material
@@ -492,14 +498,14 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
         eng::rhi::DeviceCaps c = caps().t1;
         c.maxBindingsPerStage.sampler = limit;
         const std::vector<FeatureStatus> two = resolve(c, &split);
-        expectRow(two, "two materials", "KHR_materials_sheen", FeatureState::Off, "renders from F6, Task 5");
+        expectRow(two, "two materials", "KHR_materials_sheen", FeatureState::On, "shader-only (LAYER group)");
         expectRow(two, "two materials", "KHR_materials_volume", FeatureState::Off, "renders from F6, Task 7");
         expectRow(resolve(c, &both), "one material", "KHR_materials_sheen", FeatureState::Fallback,
                   std::format("base PBR: LAYER group dropped (16 samplers > {})", limit));
         // A material the cvars make unlit binds no lit group; r.Material.Sheen = 0 removes the LAYER bit of the key.
         AssetUsage unlit = both;
         unlit.materialExtensions = {kExtSheen | kExtVolume | eng::renderer::kUsageUnlit};
-        expectRow(resolve(c, &unlit), "unlit", "KHR_materials_sheen", FeatureState::Off, "renders from F6, Task 5");
+        expectRow(resolve(c, &unlit), "unlit", "KHR_materials_sheen", FeatureState::On, "shader-only (LAYER group)");
         CVarScope sc;
         sc.set("r.Material.Sheen", "0");
         expectRow(resolve(c, &both), "sheen off", "KHR_materials_volume", FeatureState::Off, "renders from F6, Task 7");
@@ -670,21 +676,21 @@ TEST_CASE("KHR_texture_basisu: T0 / WARP BC1-BC5, T1 / T2 BC7, no compressed for
 
 TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; pointer extensions get their own Off rows") {
     AssetUsage u;
-    u.extensionsUsed = {"KHR_materials_clearcoat", "KHR_animation_pointer", "KHR_interactivity", "EXT_unknown_thing"};
+    u.extensionsUsed = {"KHR_materials_transmission", "KHR_animation_pointer", "KHR_interactivity", "EXT_unknown_thing"};
     u.pointer = true;
     u.pointerOffExtensions = {"KHR_materials_emissive_strength"};
     const std::vector<FeatureStatus> rows = resolve(caps().t1, &u);
     // Plan F6 Task 4: a material extension has its table row (Off until its task renders it), not a dynamic row.
-    expectRow(rows, "T1", "KHR_materials_clearcoat", FeatureState::Off, "renders from F6, Task 5");
+    expectRow(rows, "T1", "KHR_materials_transmission", FeatureState::Off, "renders from F6, Task 7");
     CHECK(std::count_if(rows.begin(), rows.end(),
-                        [](const FeatureStatus& f) { return f.feature == "KHR_materials_clearcoat"; }) == 1);
+                        [](const FeatureStatus& f) { return f.feature == "KHR_materials_transmission"; }) == 1);
     expectRow(rows, "T1", "KHR_interactivity", FeatureState::Off, "renders from F16");
     expectRow(rows, "T1", "KHR_animation_pointer: KHR_materials_emissive_strength", FeatureState::Off, "renders from F6");
     CHECK(row(rows, "EXT_unknown_thing") == nullptr); // unknown extensions: the loader warns, no resolver row
     const FeatureStatus* p = row(rows, "KHR_animation_pointer");
     REQUIRE(p != nullptr);
     CHECK_FALSE(p->used); // nothing it animates (F4 Task 5: no "KHR_animation_pointer" feature then)
-    CHECK(row(rows, "KHR_materials_clearcoat")->used);
+    CHECK(row(rows, "KHR_materials_transmission")->used);
 }
 
 TEST_CASE("device table (usage null): every row used = false, no dynamic rows") {

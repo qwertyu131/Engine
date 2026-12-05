@@ -211,12 +211,12 @@ def fixtures() -> dict[str, bytes]:
         dumps(gltf_doc(layout, embedded, len(tri), extra={"extensionsUsed": ["EXT_does_not_exist"],
                                                           "extensionsRequired": ["EXT_does_not_exist"]})),
         "unsupported required extension EXT_does_not_exist", "spec 7.2 unknown required extension")
+    # Plan F6 Task 5: KHR_materials_clearcoat (the F3 choice) is Supported now; KHR_interactivity stays later-phase (F16).
     bad("later_phase_required_extension.gltf",
         dumps(gltf_doc(layout, embedded, len(tri),
-                       {"extensions": {"KHR_materials_clearcoat": {"clearcoatFactor": 1.0}}},
-                       extra={"extensionsUsed": ["KHR_materials_clearcoat"],
-                              "extensionsRequired": ["KHR_materials_clearcoat"]})),
-        "KHR_materials_clearcoat is supported from F6", "spec 7.2 later-phase required extension")
+                       extra={"extensionsUsed": ["KHR_interactivity"], "extensionsRequired": ["KHR_interactivity"],
+                              "extensions": {"KHR_interactivity": {}}})),
+        "KHR_interactivity is supported from F16", "spec 7.2 later-phase required extension")
     # --- bad/ decoder inputs (plan F3 Task 3, Review Focus 1): built from small Sample-Assets files --------------------
     sample = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models"
     if not sample.is_dir():

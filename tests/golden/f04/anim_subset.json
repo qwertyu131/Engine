@@ -359,7 +359,7 @@
   "deferred": [
     {
       "name": "AnimationPointerUVs",
-      "reason": "needs KHR_materials_anisotropy, KHR_materials_clearcoat, KHR_materials_diffuse_transmission, KHR_materials_iridescence, KHR_materials_sheen, KHR_materials_specular, KHR_materials_transmission, KHR_materials_volume, F6"
+      "reason": "needs KHR_materials_anisotropy, KHR_materials_diffuse_transmission, KHR_materials_iridescence, KHR_materials_transmission, KHR_materials_volume, F6"
     },
     {
       "name": "ChronographWatch",
@@ -367,7 +367,7 @@
     },
     {
       "name": "CommercialRefrigerator",
-      "reason": "needs KHR_materials_clearcoat, KHR_materials_transmission, F6"
+      "reason": "needs KHR_materials_transmission, F6"
     },
     {
       "name": "CubeVisibility",
@@ -387,7 +387,7 @@
     },
     {
       "name": "PotOfCoalsAnimationPointer",
-      "reason": "needs KHR_materials_clearcoat, KHR_materials_specular, KHR_materials_transmission, KHR_materials_volume, F6"
+      "reason": "needs KHR_materials_transmission, KHR_materials_volume, F6"
     },
     {
       "name": "ScatterAnemone",

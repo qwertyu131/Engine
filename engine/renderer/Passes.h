@@ -151,12 +151,17 @@ private:
     Result<void> init(const std::filesystem::path& shaderDir, std::vector<asset::Diagnostic>& diags);
     Result<void> makeIbl(const EnvironmentDesc& environment);
     void releaseIbl();
+    // Plan F6 Task 5: some draw of the scene uses a LAYER key (the sheen IBL is built only then).
+    bool hasLayerKey() const;
     Result<void> makeDrawResources();
     // Per-draw buffer contents (makeDrawResources and update share them).
     ObjectCB objectData(uint32_t draw, const GpuPrimitive& g) const;
     std::vector<float> jointData(uint32_t draw) const;
     std::vector<float> weightData(uint32_t draw, const GpuPrimitive& g) const;
     MaterialCB materialData(int material) const; // GpuModel constants + the pose's factors (plan F4 Task 5)
+    // Plan F6 Task 5: GpuModel's MaterialExtCB + the pose's extension values (clamped to their schema ranges, warned
+    // once per material and property) and extension texture transforms.
+    MaterialExtCB materialExtData(int material) const;
     void reportPointers(std::vector<asset::Diagnostic>& diags); // KHR_animation_pointer warnings / info
     void refreshBounds(); // drawSpheres_ / sceneBounds_ from the current draw worlds and animated bounds
     void planDeformation(); // deform plans of every draw
@@ -227,6 +232,7 @@ private:
     // Plan F4 Task 5: per-scene-instance `dynamic` Material cbuffers of the materials an animation targets (the shared
     // GpuModel stays immutable); bound instead of GpuMaterial::cbuffer by materialGroup.
     std::map<int, rhi::BufferHandle> materialBuffers_;
+    std::map<int, rhi::BufferHandle> materialExtBuffers_; // plan F6 Task 5: animated MaterialExt copies
     bool poseDirty_ = false;           // the active set changed since the last pose
     double posedTime_ = 0.0;           // time / loop mode of the current pose (instantiate: t = 0, loop)
     bool posedLoop_ = true;
@@ -271,6 +277,7 @@ private:
     bool pointBudgetLogged_ = false;            // the r.Shadow.MaxPointLights line, once per renderer
     // Plan F6 Task 3 review: per material, the kClamped* bits already warned (materialData(), once per property).
     mutable std::vector<uint32_t> extClampWarned_;
+    mutable std::vector<uint32_t> extValueClampWarned_; // plan F6 Task 5: per material, extPointerProperties bits
     uint32_t lastShadowTiles_ = 0;
     uint32_t lastShadowTilesDrawn_ = 0;
     uint32_t lastShadowDraws_ = 0;

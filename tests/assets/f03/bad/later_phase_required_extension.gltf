@@ -25,8 +25,7 @@
       "NORMAL": 1,
       "TEXCOORD_0": 2
      },
-     "indices": 3,
-     "material": 0
+     "indices": 3
     }
    ]
   }
@@ -99,19 +98,13 @@
    "type": "SCALAR"
   }
  ],
- "materials": [
-  {
-   "extensions": {
-    "KHR_materials_clearcoat": {
-     "clearcoatFactor": 1.0
-    }
-   }
-  }
- ],
  "extensionsUsed": [
-  "KHR_materials_clearcoat"
+  "KHR_interactivity"
  ],
  "extensionsRequired": [
-  "KHR_materials_clearcoat"
- ]
+  "KHR_interactivity"
+ ],
+ "extensions": {
+  "KHR_interactivity": {}
+ }
 }

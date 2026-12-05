@@ -20,6 +20,7 @@
 #include <format>
 #include <map>
 #include <mutex>
+#include <span>
 #include <thread>
 
 #include <bit>
@@ -34,6 +35,7 @@
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_HDR
+#define STBI_ONLY_PNG // plan F6 Task 5: the embedded lut_sheen_E.png (16-bit RGB)
 #define STBI_NO_STDIO
 #include <stb_image.h>
 #if defined(_MSC_VER)
@@ -111,21 +113,46 @@ float V_SmithGGXCorrelated(float NoV, float NoL, float roughness) {
     return 0.5f / (GGXV + GGXL);
 }
 
-// One importance sample in tangent space: the normalized local direction + pdf (GGX / Lambertian of
-// ibl_filtering.frag, with getImportanceSample's normalize).
+// Plan F6 Task 5: ibl_filtering.frag D_Charlie (invR = 1 / sheenRoughness: the filter's own version, unlike brdf.glsl's
+// alphaG = r^2) and V_Ashikhmin.
+float D_Charlie(float sheenRoughness, float NdotH) {
+    sheenRoughness = std::max(sheenRoughness, 0.000001f);
+    const float invR = 1.0f / sheenRoughness;
+    const float cos2h = NdotH * NdotH;
+    const float sin2h = 1.0f - cos2h;
+    return (2.0f + invR) * std::pow(sin2h, invR * 0.5f) / (2.0f * MATH_PI);
+}
+
+float V_Ashikhmin(float NdotL, float NdotV) {
+    return std::clamp(1.0f / (4.0f * (NdotL + NdotV - NdotL * NdotV)), 0.0f, 1.0f);
+}
+
+// ibl_filtering.frag u_distribution values.
+constexpr int cLambertian = 0, cGGX = 1, cCharlie = 2;
+
+// One importance sample in tangent space: the normalized local direction + pdf (GGX / Lambertian / Charlie of
+// ibl_filtering.frag, with getImportanceSample's normalize). Charlie at roughness 0: sinTheta = pow(xi.y, 0) = 1 (C++;
+// GLSL / HLSL may give NaN at xi.y = 0), so the sample lies in the tangent plane and filterColor skips it (NdotL < 0,
+// or NaN > 0 false on the GPU): level 0 of the sheen cube is black on both paths.
 struct LocalSample {
     V3 dir;
     float pdf;
 };
-LocalSample localSample(int i, int sampleCount, float roughness, bool lambertian) {
+LocalSample localSample(int i, int sampleCount, float roughness, int distribution) {
     const float xiX = float(i) / float(sampleCount);
     const float xiY = radicalInverse_VdC(static_cast<uint32_t>(i));
     float cosTheta, sinTheta, pdf;
     const float phi = 2.0f * MATH_PI * xiX;
-    if (lambertian) {
+    if (distribution == cLambertian) {
         cosTheta = std::sqrt(1.0f - xiY);
         sinTheta = std::sqrt(xiY);
         pdf = cosTheta / MATH_PI;
+    } else if (distribution == cCharlie) {
+        // Charlie(xi, roughness)
+        const float alpha = roughness * roughness;
+        sinTheta = std::pow(xiY, alpha / (2.0f * alpha + 1.0f));
+        cosTheta = std::sqrt(1.0f - sinTheta * sinTheta);
+        pdf = D_Charlie(alpha, cosTheta) / 4.0f;
     } else {
         const float alpha = roughness * roughness;
         cosTheta = std::clamp(std::sqrt((1.0f - xiY) / (1.0f + (alpha * alpha - 1.0f) * xiY)), 0.0f, 1.0f);
@@ -298,14 +325,16 @@ void samplePanorama(const Panorama& p, float u, float v, float out[3]) {
     }
 }
 
-// filterColor of ibl_filtering.frag into level `mip` of `dst` (size = textureSize >> mip).
-void filterLevel(const Cube& source, const Params& p, bool lambertian, float roughness, uint32_t sampleCount,
+// filterColor of ibl_filtering.frag into level `mip` of `dst` (size = textureSize >> mip). `distribution`: cLambertian,
+// cGGX or cCharlie (plan F6 Task 5; filterColor treats GGX and Charlie alike, only the importance samples differ).
+void filterLevel(const Cube& source, const Params& p, int distribution, float roughness, uint32_t sampleCount,
                  uint32_t size, std::vector<float>& dst) {
+    const bool lambertian = distribution == cLambertian;
     dst.assign(size_t(6) * size * size * 4, 0.0f);
     std::vector<LocalSample> samples(sampleCount);
     std::vector<float> lods(sampleCount);
     for (uint32_t i = 0; i < sampleCount; ++i) {
-        samples[i] = localSample(static_cast<int>(i), static_cast<int>(sampleCount), roughness, lambertian);
+        samples[i] = localSample(static_cast<int>(i), static_cast<int>(sampleCount), roughness, distribution);
         lods[i] = computeLod(samples[i].pdf, p.textureSize, sampleCount) + p.lodBias;
         if (!lambertian && roughness == 0.0f) {
             lods[i] = p.lodBias; // "without this the roughness = 0 distribution gets blurry"
@@ -328,7 +357,8 @@ void filterLevel(const Cube& source, const Params& p, bool lambertian, float rou
             float weight = 0.0f;
             // GGX at roughness 0: every sample is H = N, L = N, lod = lodBias, so the mean of the identical samples is
             // the one sample (the GPU sums sampleCount copies and divides).
-            const uint32_t n = (!lambertian && roughness == 0.0f) ? 1u : sampleCount;
+            // (Charlie at roughness 0: every sample is skipped, see localSample; no shortcut.)
+            const uint32_t n = (distribution == cGGX && roughness == 0.0f) ? 1u : sampleCount;
             for (uint32_t i = 0; i < n; ++i) {
                 const V3 l = smp[i].dir;
                 const V3 H{T.x * l.x + B.x * l.y + N.x * l.z, T.y * l.x + B.y * l.y + N.y * l.z,
@@ -399,8 +429,6 @@ Result<Panorama> loadHdr(const std::filesystem::path& path) {
 }
 
 Cube panoramaToCube(const Panorama& pano, uint32_t size) {
-    Cube c;
-    c.size = size;
     std::vector<float> mip0(size_t(6) * size * size * 4);
     float* out = mip0.data();
     parallelFor(6u * size, [&](uint32_t row) {
@@ -417,7 +445,13 @@ Cube panoramaToCube(const Panorama& pano, uint32_t size) {
             o[3] = 1.0f;
         }
     });
-    c.levels.push_back(std::move(mip0));
+    return withBoxMips(size, std::move(mip0));
+}
+
+Cube withBoxMips(uint32_t size, std::vector<float> level0) {
+    Cube c;
+    c.size = size;
+    c.levels.push_back(std::move(level0));
     // generateMipmap: 2 x 2 box filter per level down to 1 x 1.
     for (uint32_t s = size / 2; s >= 1; s /= 2) {
         const std::vector<float>& src = c.levels.back();
@@ -449,7 +483,7 @@ Cube cubeMapToLambertian(const Cube& source, const Params& p) {
     Cube c;
     c.size = p.textureSize;
     c.levels.resize(1);
-    filterLevel(source, p, true, 0.0f, p.lambertianSampleCount, p.textureSize, c.levels[0]);
+    filterLevel(source, p, cLambertian, 0.0f, p.lambertianSampleCount, p.textureSize, c.levels[0]);
     return c;
 }
 
@@ -460,10 +494,78 @@ Cube cubeMapToGGX(const Cube& source, const Params& p) {
     c.levels.resize(p.ggxLevels());
     for (uint32_t level = 0; level <= mipmapLevels; ++level) {
         const float roughness = float(level) / float(mipmapLevels - 1);
-        filterLevel(source, p, false, roughness, p.ggxSampleCount, std::max(1u, p.textureSize >> level),
+        filterLevel(source, p, cGGX, roughness, p.ggxSampleCount, std::max(1u, p.textureSize >> level),
                     c.levels[level]);
     }
     return c;
+}
+
+// Plan F6 Task 5: iblSampler.cubeMapToSheen, the GGX loop with u_distribution = cCharlie and sheenSamplCount samples.
+Cube cubeMapToSheen(const Cube& source, const Params& p) {
+    Cube c;
+    c.size = p.textureSize;
+    const uint32_t mipmapLevels = p.mipmapLevels();
+    c.levels.resize(p.ggxLevels());
+    for (uint32_t level = 0; level <= mipmapLevels; ++level) {
+        const float roughness = float(level) / float(mipmapLevels - 1);
+        filterLevel(source, p, cCharlie, roughness, p.sheenSampleCount, std::max(1u, p.textureSize >> level),
+                    c.levels[level]);
+    }
+    return c;
+}
+
+Cube cubeMapToSheenLevels(const Cube& source, const Params& p, uint32_t levels) {
+    Cube c;
+    c.size = source.size;
+    levels = std::max(levels, 2u);
+    c.levels.resize(levels);
+    for (uint32_t level = 0; level < levels; ++level) {
+        const float roughness = float(level) / float(levels - 1);
+        filterLevel(source, p, cCharlie, roughness, p.sheenSampleCount, std::max(1u, source.size >> level),
+                    c.levels[level]);
+    }
+    return c;
+}
+
+// Plan F6 Task 5: ibl_filtering.frag LUT() with u_distribution = cCharlie (sampleCharlieLut): C += V_Ashikhmin *
+// D_Charlie(roughness, NdotH) * NdotL * VdotH over the Charlie samples; rgba = (4 A, 4 B, 4 * 2 pi C, 1) / n with A = B
+// = 0.
+std::vector<float> sampleCharlieLut(const Params& p) {
+    const uint32_t res = p.lutResolution, n = p.lutSampleCount;
+    std::vector<float> out(size_t(res) * res * 4);
+    float* o = out.data();
+    parallelFor(res, [&](uint32_t row) {
+        const float roughness = (float(row) + 0.5f) / float(res);
+        std::vector<V3> hs(n);
+        for (uint32_t i = 0; i < n; ++i) {
+            hs[i] = localSample(static_cast<int>(i), static_cast<int>(n), roughness, cCharlie).dir;
+        }
+        for (uint32_t x = 0; x < res; ++x) {
+            const float NdotV = (float(x) + 0.5f) / float(res);
+            const V3 V{std::sqrt(1.0f - NdotV * NdotV), 0.0f, NdotV};
+            float C = 0.0f;
+            for (uint32_t i = 0; i < n; ++i) {
+                const V3 H = hs[i];
+                const float VdotHraw = dot(V, H);
+                const V3 L = normalize({2.0f * VdotHraw * H.x - V.x, 2.0f * VdotHraw * H.y - V.y,
+                                        2.0f * VdotHraw * H.z - V.z});
+                const float NdotL = std::clamp(L.z, 0.0f, 1.0f);
+                const float NdotH = std::clamp(H.z, 0.0f, 1.0f);
+                const float VdotH = std::clamp(VdotHraw, 0.0f, 1.0f);
+                if (NdotL > 0.0f) {
+                    const float sheenDistribution = D_Charlie(roughness, NdotH);
+                    const float sheenVisibility = V_Ashikhmin(NdotL, NdotV);
+                    C += sheenVisibility * sheenDistribution * NdotL * VdotH;
+                }
+            }
+            float* t = o + (size_t(row) * res + x) * 4;
+            t[0] = 0.0f;
+            t[1] = 0.0f;
+            t[2] = 4.0f * 2.0f * MATH_PI * C / float(n);
+            t[3] = 1.0f;
+        }
+    });
+    return out;
 }
 
 std::vector<float> sampleGGXLut(const Params& p) {
@@ -475,7 +577,7 @@ std::vector<float> sampleGGXLut(const Params& p) {
         // N = (0, 0, 1): generateTBN gives T = (1, 0, 0), B = (0, 1, 0), so H is the local direction.
         std::vector<V3> hs(n);
         for (uint32_t i = 0; i < n; ++i) {
-            hs[i] = localSample(static_cast<int>(i), static_cast<int>(n), roughness, false).dir;
+            hs[i] = localSample(static_cast<int>(i), static_cast<int>(n), roughness, cGGX).dir;
         }
         for (uint32_t x = 0; x < res; ++x) {
             const float NdotV = (float(x) + 0.5f) / float(res);
@@ -510,21 +612,25 @@ void sampleCubeLod(const Cube& c, const float dir[3], float lod, float out[3]) {
     sampleCube(c, {dir[0], dir[1], dir[2]}, lod, out);
 }
 
-Result<GpuIbl> buildCpu(rhi::IDevice& dev, const std::filesystem::path& hdr, const Params& p, bool copySrc) {
+Result<GpuIbl> buildCpu(rhi::IDevice& dev, const std::filesystem::path& hdr, const Params& p, bool copySrc, bool sheen) {
     struct Data {
+        Cube source; // kept for the sheen cube (computed on its first request)
         Cube specular, irradiance;
         std::vector<float> lut;
+        std::shared_ptr<const SheenData> sheen;
     };
     static std::mutex mutex;
-    static std::map<std::pair<std::filesystem::path, std::vector<uint32_t>>, std::shared_ptr<const Data>> cache;
+    static std::map<std::pair<std::filesystem::path, std::vector<uint32_t>>, std::shared_ptr<Data>> cache;
     const std::vector<uint32_t> key{p.textureSize, p.ggxSampleCount, p.lambertianSampleCount,
                                     std::bit_cast<uint32_t>(p.lodBias), p.lowestMipLevel, p.lutResolution,
-                                    p.lutSampleCount};
-    std::shared_ptr<const Data> data;
+                                    p.lutSampleCount, p.sheenSampleCount};
+    std::shared_ptr<Data> data;
+    std::shared_ptr<const SheenData> sheenData;
     {
         std::lock_guard lock(mutex);
         if (auto it = cache.find({hdr, key}); it != cache.end()) {
             data = it->second;
+            sheenData = data->sheen;
         }
     }
     if (!data) {
@@ -533,15 +639,47 @@ Result<GpuIbl> buildCpu(rhi::IDevice& dev, const std::filesystem::path& hdr, con
             return std::unexpected(pano.error());
         }
         auto d = std::make_shared<Data>();
-        const Cube source = panoramaToCube(*pano, p.textureSize);
-        d->irradiance = cubeMapToLambertian(source, p);
-        d->specular = cubeMapToGGX(source, p);
+        d->source = panoramaToCube(*pano, p.textureSize);
+        d->irradiance = cubeMapToLambertian(d->source, p);
+        d->specular = cubeMapToGGX(d->source, p);
         d->lut = sampleGGXLut(p);
         std::lock_guard lock(mutex);
-        cache[{hdr, key}] = d;
-        data = d;
+        auto [it, inserted] = cache.try_emplace({hdr, key}, d);
+        data = it->second;
+        sheenData = data->sheen;
     }
-    return upload(dev, data->specular, data->irradiance, data->lut, p.lutResolution, p.mipmapLevels(), copySrc);
+    if (sheen && !sheenData) {
+        // Plan F6 Task 5: the CPU Charlie cube and LUT (T0), computed once per (file, Params).
+        auto sd = std::make_shared<SheenData>();
+        sd->charlie = cubeMapToSheen(data->source, p);
+        sd->charlieLut = sampleCharlieLut(p);
+        std::lock_guard lock(mutex);
+        if (!data->sheen) {
+            data->sheen = sd;
+        }
+        sheenData = data->sheen;
+    }
+    return upload(dev, data->specular, data->irradiance, data->lut, p.lutResolution, p.mipmapLevels(), copySrc,
+                  sheen ? sheenData.get() : nullptr);
+}
+
+// Plan F6 Task 5: lut_sheen_E.png (engine/renderer/data, embedded at build), the u_SheenELUT of Sample-Renderer.
+Result<SheenELut> sheenELut(std::span<const uint8_t> png) {
+    int w = 0, h = 0, comp = 0;
+    stbi_us* data = stbi_load_16_from_memory(png.data(), static_cast<int>(png.size()), &w, &h, &comp, 4);
+    if (!data) {
+        return std::unexpected(Error{2, std::format("lut_sheen_E.png: cannot decode: {}",
+                                                    stbi_failure_reason() ? stbi_failure_reason() : "unknown")});
+    }
+    SheenELut out;
+    out.width = static_cast<uint32_t>(w);
+    out.height = static_cast<uint32_t>(h);
+    out.rgba8.resize(size_t(w) * h * 4);
+    for (size_t i = 0; i < out.rgba8.size(); ++i) {
+        out.rgba8[i] = static_cast<uint8_t>((uint32_t(data[i]) * 255u + 32767u) / 65535u);
+    }
+    stbi_image_free(data);
+    return out;
 }
 
 } // namespace eng::renderer::ibl

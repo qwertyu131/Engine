@@ -219,10 +219,10 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
     // extension's texture-transform pointer is Off with that extension. Plan F6 Task 3: node visibility resolves
     // (NodeVisible), so CubeVisibility / LightVisibility have no Off pointer left.
     const std::pair<const char*, std::set<std::string>> files[] = {
+        // Plan F6 Task 5: clearcoat, sheen and specular resolve (MaterialExtValue / MaterialExtUv*).
         {"AnimationPointerUVs",
-         {"KHR_materials_anisotropy", "KHR_materials_clearcoat", "KHR_materials_diffuse_transmission",
-          "KHR_materials_iridescence", "KHR_materials_sheen", "KHR_materials_specular", "KHR_materials_transmission",
-          "KHR_materials_volume"}},
+         {"KHR_materials_anisotropy", "KHR_materials_diffuse_transmission", "KHR_materials_iridescence",
+          "KHR_materials_transmission", "KHR_materials_volume"}},
         {"PotOfCoalsAnimationPointer", {"KHR_materials_volume"}},
         {"CubeVisibility", {}},
         {"LightVisibility", {}},
@@ -232,6 +232,7 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
     // every channel pointer resolved against it.
     size_t uvResolved[4] = {0, 0, 0, 0};
     size_t visibleResolved[4] = {0, 0, 0, 0};
+    size_t extResolved[4] = {0, 0, 0, 0}; // plan F6 Task 5
     for (size_t fi = 0; fi < std::size(files); ++fi) {
         const auto& [name, exts] = files[fi];
         std::ifstream in(sampleFile(name), std::ios::binary);
@@ -256,6 +257,30 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
             slot(mj.contains("normalTexture") ? &mj["normalTexture"] : nullptr, m.materials[i].normal);
             slot(mj.contains("occlusionTexture") ? &mj["occlusionTexture"] : nullptr, m.materials[i].occlusion);
             slot(mj.contains("emissiveTexture") ? &mj["emissiveTexture"] : nullptr, m.materials[i].emissive);
+            // Plan F6 Task 5: the rendered extensions and their textures (the rest values of their pointers).
+            const nlohmann::json ext = mj.value("extensions", nlohmann::json::object());
+            const auto tex = [&](const nlohmann::json& e, const char* name, asset::TextureRef& r) {
+                slot(e.contains(name) ? &e[name] : nullptr, r);
+            };
+            if (ext.contains("KHR_materials_clearcoat")) {
+                const nlohmann::json& e = ext["KHR_materials_clearcoat"];
+                asset::Clearcoat& c = m.materials[i].clearcoat.emplace();
+                tex(e, "clearcoatTexture", c.texture);
+                tex(e, "clearcoatRoughnessTexture", c.roughnessTexture);
+                tex(e, "clearcoatNormalTexture", c.normalTexture);
+            }
+            if (ext.contains("KHR_materials_sheen")) {
+                const nlohmann::json& e = ext["KHR_materials_sheen"];
+                asset::Sheen& c = m.materials[i].sheen.emplace();
+                tex(e, "sheenColorTexture", c.colorTexture);
+                tex(e, "sheenRoughnessTexture", c.roughnessTexture);
+            }
+            if (ext.contains("KHR_materials_specular")) {
+                const nlohmann::json& e = ext["KHR_materials_specular"];
+                asset::Specular& c = m.materials[i].specular.emplace();
+                tex(e, "specularTexture", c.texture);
+                tex(e, "specularColorTexture", c.colorTexture);
+            }
         }
         size_t pointers = 0;
         std::set<std::string> seen;
@@ -274,6 +299,16 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
                     CHECK(t.slot >= 0);
                     CHECK(t.components == (t.kind == Kind::MaterialUvRotation ? 1u : 2u));
                     ++uvResolved[fi];
+                    continue;
+                }
+                if (ptr.find("/extensions/KHR_materials_clearcoat/") != std::string::npos ||
+                    ptr.find("/extensions/KHR_materials_sheen/") != std::string::npos ||
+                    ptr.find("/extensions/KHR_materials_specular/") != std::string::npos) {
+                    // Plan F6 Task 5: rendered extensions resolve.
+                    CHECK((t.kind == Kind::MaterialExtValue || t.kind == Kind::MaterialExtUvOffset ||
+                           t.kind == Kind::MaterialExtUvRotation || t.kind == Kind::MaterialExtUvScale));
+                    CHECK(t.slot >= 0);
+                    ++extResolved[fi];
                     continue;
                 }
                 if (ptr.find("/extensions/KHR_node_visibility/visible") != std::string::npos) {
@@ -295,11 +330,67 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
     CHECK(uvResolved[1] == 1);  // PotOfCoalsAnimationPointer: normalTexture rotation
     CHECK(visibleResolved[2] == 1); // CubeVisibility: /nodes/5/extensions/KHR_node_visibility/visible
     CHECK(visibleResolved[3] == 1); // LightVisibility: the same
+    MESSAGE("AnimationPointerUVs clearcoat / sheen / specular pointers resolved: " << extResolved[0]);
+    CHECK(extResolved[0] > 0);
     const asset::ModelData m = model();
-    const scene::PointerTarget mat = scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_sheen/sheenRoughnessFactor");
+    const scene::PointerTarget mat =
+        scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_transmission/transmissionFactor");
     CHECK(mat.kind == Kind::Off);
-    CHECK(mat.extension == "KHR_materials_sheen");
-    CHECK(mat.reason == "KHR_materials_sheen renders from F6");
+    CHECK(mat.extension == "KHR_materials_transmission");
+    CHECK(mat.reason == "KHR_materials_transmission renders from F6");
+}
+
+TEST_CASE("plan F6 Task 5: clearcoat / sheen / specular pointers resolve; the rest value rules; restPose's ext values") {
+    asset::ModelData m = model();
+    asset::Material& mat = m.materials[0];
+    using scene::PointerTarget;
+    // Without the extension: no rest value.
+    CHECK(scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_sheen/sheenRoughnessFactor").kind ==
+          Kind::Unsupported);
+    mat.sheen.emplace();
+    mat.sheen->colorFactor = {0.25f, 0.5f, 0.75f};
+    mat.sheen->roughnessFactor = 0.3f;
+    mat.clearcoat.emplace();
+    mat.clearcoat->factor = 0.6f;
+    mat.specular.emplace();
+    const PointerTarget sc = scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_sheen/sheenColorFactor");
+    CHECK(sc.kind == Kind::MaterialExtValue);
+    CHECK(sc.slot == scene::kExtSheenColor);
+    CHECK(sc.components == 3u);
+    CHECK(scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_specular/specularFactor").slot ==
+          scene::kExtSpecularFactor);
+    // clearcoatNormalTexture/scale needs the texture; a texture transform needs KHR_texture_transform.
+    CHECK(scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_clearcoat/clearcoatNormalTexture/scale").kind ==
+          Kind::Unsupported);
+    mat.clearcoat->normalTexture.image = 0;
+    mat.clearcoat->normalTexture.scale = 0.5f;
+    const PointerTarget ns =
+        scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_clearcoat/clearcoatNormalTexture/scale");
+    CHECK(ns.kind == Kind::MaterialExtValue);
+    CHECK(ns.slot == scene::kExtClearcoatNormalScale);
+    const char* uvPtr =
+        "/materials/0/extensions/KHR_materials_clearcoat/clearcoatNormalTexture/extensions/KHR_texture_transform/offset";
+    CHECK(scene::resolvePointer(m, uvPtr).kind == Kind::Unsupported);
+    mat.clearcoat->normalTexture.transform.present = true;
+    const PointerTarget uv = scene::resolvePointer(m, uvPtr);
+    CHECK(uv.kind == Kind::MaterialExtUvOffset);
+    CHECK(uv.slot == 2);
+    CHECK(scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_sheen/unknown").kind == Kind::Unsupported);
+    const scene::Pose rest = scene::restPose(m);
+    CHECK(rest.materials[0].ext[scene::kExtSheenColor + 1] == 0.5f);
+    CHECK(rest.materials[0].ext[scene::kExtSheenRoughness] == 0.3f);
+    CHECK(rest.materials[0].ext[scene::kExtClearcoatFactor] == 0.6f);
+    CHECK(rest.materials[0].ext[scene::kExtClearcoatNormalScale] == 0.5f);
+    CHECK(rest.materials[0].ext[scene::kExtSpecularFactor] == 1.0f);
+    CHECK(rest.materials[0].ext[scene::kExtSpecularColor] == 1.0f);
+    CHECK(rest.materials[0].extUv[2].present);
+    // A posed sheen colour lands in ext.
+    addPointerChannel(m, "/materials/0/extensions/KHR_materials_sheen/sheenColorFactor",
+                      {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f}, 3);
+    scene::Pose p = scene::restPose(m);
+    const uint32_t active[] = {static_cast<uint32_t>(m.animations.size() - 1)};
+    scene::applyAnimations(m, active, 1.0, false, p);
+    CHECK(p.materials[0].ext[scene::kExtSheenColor + 1] == doctest::Approx(1.0f));
 }
 
 TEST_CASE("plan F6 Task 3: emissive strength, ior and node visibility pointers") {
@@ -416,7 +507,7 @@ TEST_CASE("channelTargets: resolved once per asset; applyAnimations with the cac
     addPointerChannel(m, "/nodes/1/weights", {0.0f, 0.0f, 1.0f, 1.0f}, 2);
     addPointerChannel(m, "/nodes/0/rotation", {0.0f, 0.0f, 0.70710678f, 0.70710678f, 0.0f, 0.0f, 1.0f, 0.0f}, 4);
     addPointerChannel(m, "/nodes/0/name", {0.0f, 1.0f}, 1);                                        // Unsupported
-    addPointerChannel(m, "/materials/0/extensions/KHR_materials_sheen/sheenRoughnessFactor", {0.0f, 1.0f}, 1); // Off
+    addPointerChannel(m, "/materials/0/extensions/KHR_materials_transmission/transmissionFactor", {0.0f, 1.0f}, 1); // Off
     const scene::ChannelTargets targets = scene::channelTargets(m);
     REQUIRE(targets.size() == m.animations.size());
     for (size_t a = 0; a < m.animations.size(); ++a) {

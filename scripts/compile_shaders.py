@@ -13,6 +13,9 @@ with one output directory per target and define set: <out>/<target>/<key>/ (key 
 T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0: the axes only), so parallel jobs never write the same file. Defines are passed in
 a canonical order (axes, then fixed ones) so the same permutation always produces the same command. Plan F6 Task 4:
 "exclusive" pairs of axes are never both 1 (pbr: FG_UNLIT excludes the LAYER / TRANS feature groups).
+"targetAxisOff" entries ({"target", "axis", "reason"}) build no define set with that axis at 1 for that target (plan F6
+Task 5: the GLSL ES targets get no LAYER keys; their space * 16 + index binding flattening cannot hold the LAYER
+bindings).
 
 Library mode (plan F2 Task 2; the CMake target `shaders`): --library lists permutation files (one per
 shader); every shader is compiled into <out>/<shader>/<target>/<key>/ (shader = source file stem), the
@@ -111,6 +114,17 @@ def check_permutations(perms: dict) -> None:
                 raise ValueError(f"exclusive: unknown axis {axis}")
             if axis == "TIER":
                 raise ValueError("exclusive: TIER cannot be exclusive (use 'tiers' / 'excluded')")
+    for e in perms.get("targetAxisOff", []):
+        if not isinstance(e, dict):
+            raise ValueError(f"targetAxisOff: {e!r} is not an object")
+        if e.get("target") not in perms["targets"]:
+            raise ValueError(f"targetAxisOff: unknown target {e.get('target')}")
+        if e.get("axis") not in perms["axes"]:
+            raise ValueError(f"targetAxisOff: unknown axis {e.get('axis')}")
+        if e["axis"] == "TIER":
+            raise ValueError("targetAxisOff: TIER cannot be switched off (use 'tiers' / 'excluded')")
+        if not isinstance(e.get("reason"), str) or not e["reason"]:
+            raise ValueError(f"targetAxisOff: {e['target']} {e['axis']} needs a reason")
     for target, spec in perms["targets"].items():
         paths = spec.get("dxbcPaths")
         if paths is None:
@@ -156,6 +170,11 @@ def excluded_by_exclusive(perms: dict, defines: dict[str, str]) -> bool:
     return any(defines.get(a) == "1" and defines.get(b) == "1" for a, b in perms.get("exclusive", []))
 
 
+def excluded_for_target(perms: dict, target: str, defines: dict[str, str]) -> bool:
+    """Plan F6 Task 5: a define set with a 'targetAxisOff' axis at 1 for `target`."""
+    return any(e["target"] == target and defines.get(e["axis"]) == "1" for e in perms.get("targetAxisOff", []))
+
+
 def permutation_key(defines: dict[str, str]) -> str:
     return "_".join(f"{KEY_NAMES[k]}{v}" for k, v in defines.items() if k in KEY_NAMES) or DEFAULT_KEY
 
@@ -173,7 +192,7 @@ def expand_jobs(perms: dict, targets: list[str] | None = None, library: bool = F
             defines = {k: str(v) for (k, _), v in zip(axes, values)}
             if "TIER" in defines and int(defines["TIER"]) not in tiers:
                 continue
-            if excluded_by_exclusive(perms, defines):
+            if excluded_by_exclusive(perms, defines) or excluded_for_target(perms, target, defines):
                 continue
             key = permutation_key(defines)  # the axes only: a "fixed" define never names a key (plan F6 Task 4)
             defines.update({k: str(v) for k, v in perms.get("fixed", {}).items()})

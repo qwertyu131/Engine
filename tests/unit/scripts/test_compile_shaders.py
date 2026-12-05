@@ -57,11 +57,14 @@ class MatrixTest(unittest.TestCase):
         # with a lit group), so 20 per target and stage, dxbc 40.
         perms = cs.load_permutations(PERMS)
         jobs = cs.expand_jobs(perms)
-        self.assertEqual(len(jobs), (6 * 20 + 40) * 2)
+        # Plan F6 Task 5: the GLSL ES targets build 12 (no LAYER1, "targetAxisOff").
+        self.assertEqual(len(jobs), (4 * 20 + 2 * 12 + 40) * 2)
         per = {}
         for j in jobs:
             per[(j.target, j.stage)] = per.get((j.target, j.stage), 0) + 1
-        self.assertEqual({k: v for k, v in per.items() if v != 20}, {("dxbc", "vs"): 40, ("dxbc", "fs"): 40})
+        self.assertEqual({k: v for k, v in per.items() if v != 20},
+                         {("dxbc", "vs"): 40, ("dxbc", "fs"): 40, ("glsl-es300", "vs"): 12, ("glsl-es300", "fs"): 12,
+                          ("glsl-es320", "vs"): 12, ("glsl-es320", "fs"): 12})
         self.assertEqual(len(per), 14)
         self.assertEqual({t for j in jobs if j.target == "glsl-es300" for t in [j.defines["TIER"]]}, {"0"})
         self.assertEqual({t for j in jobs if j.target == "dxil" for t in [j.defines["TIER"]]}, {"2"})
@@ -86,6 +89,39 @@ class MatrixTest(unittest.TestCase):
                              "1" in (j.defines["FG_CLEARCOAT_SHEEN_SPEC"], j.defines["FG_TRANSMISSION_VOLUME"]), j.key)
         del perms["exclusive"]  # without the rule: 2^5 = 32
         self.assertEqual(len([j for j in cs.expand_jobs(perms, targets=["spirv"]) if j.entry == "PSMain"]), 32)
+
+    def test_glsl_es_targets_build_no_layer_keys(self) -> None:
+        # Plan F6 Task 5 (implementer's record; plan-owner acceptance pending): GLSL ES flattens (space, index) to
+        # space * 16 + index, and the LAYER bindings (space2 t12..t21, s22..s26) do not fit 16 per space. The
+        # "targetAxisOff" rule drops the LAYER1 define sets of glsl-es300 / glsl-es320: 4 deform x (1 unlit + 2 lit
+        # TRANS) = 12 per tier there, every other target keeps 20.
+        perms = cs.load_permutations(PERMS)
+        self.assertEqual({(e["target"], e["axis"]) for e in perms["targetAxisOff"]},
+                         {("glsl-es300", "FG_CLEARCOAT_SHEEN_SPEC"), ("glsl-es320", "FG_CLEARCOAT_SHEEN_SPEC")})
+        jobs = [j for j in cs.expand_jobs(perms) if j.entry == "PSMain"]
+        per: dict[str, int] = {}
+        for j in jobs:
+            per[j.target] = per.get(j.target, 0) + 1
+        self.assertEqual(per, {"dxil": 20, "spirv": 20, "msl": 20, "dxbc": 40, "glsl-es320": 12, "wgsl": 20,
+                               "glsl-es300": 12})
+        for j in jobs:
+            if j.target.startswith("glsl-es"):
+                self.assertEqual(j.defines["FG_CLEARCOAT_SHEEN_SPEC"], "0", j.key)
+
+    def test_target_axis_off_names_must_exist(self) -> None:
+        perms = json.loads(PERMS.read_text(encoding="utf-8"))
+        perms["targetAxisOff"] = [{"target": "glsl-es300", "axis": "FG_NO_SUCH_AXIS", "reason": "x"}]
+        with self.assertRaisesRegex(ValueError, "targetAxisOff: unknown axis FG_NO_SUCH_AXIS"):
+            cs.check_permutations(perms)
+        perms["targetAxisOff"] = [{"target": "no-such-target", "axis": "FG_UNLIT", "reason": "x"}]
+        with self.assertRaisesRegex(ValueError, "targetAxisOff: unknown target no-such-target"):
+            cs.check_permutations(perms)
+        perms["targetAxisOff"] = [{"target": "glsl-es300", "axis": "TIER", "reason": "x"}]
+        with self.assertRaisesRegex(ValueError, "targetAxisOff"):
+            cs.check_permutations(perms)
+        perms["targetAxisOff"] = [{"target": "glsl-es300", "axis": "FG_UNLIT"}]
+        with self.assertRaisesRegex(ValueError, "targetAxisOff: .* needs a reason"):
+            cs.check_permutations(perms)
 
     def test_exclusive_names_must_be_axes(self) -> None:
         perms = json.loads(PERMS.read_text(encoding="utf-8"))
@@ -137,17 +173,18 @@ class RunTest(unittest.TestCase):
             self.assertEqual(rc, 0)
             s = json.loads((out / "summary.json").read_text(encoding="utf-8"))
             # Plan F6 Task 4: 20 define sets per tier (dxbc 40): (6 x 20 + 40) x 2 entries = 320; msl 40 PENDING-CI.
-            self.assertEqual(s["total"], 320)
-            self.assertEqual(s["ok"], 280)
+            # Plan F6 Task 5: the two GLSL ES targets build 12 (no LAYER1): (4 x 20 + 2 x 12 + 40) x 2 = 288.
+            self.assertEqual(s["total"], 288)
+            self.assertEqual(s["ok"], 248)
             self.assertEqual(s["failed"], [])
             self.assertEqual(len(s["pendingCi"]), 40)
             self.assertTrue(all("msl" in p for p in s["pendingCi"]))
             self.assertIsInstance(s["msTotal"], (int, float))
-            self.assertEqual(len(s["items"]), 320)
+            self.assertEqual(len(s["items"]), 288)
             self.assertEqual(s["items"][0]["bytes"], 10)
             # One output directory per (target, permutation): nothing overwritten.
             dirs = {c[c.index("--out") + 1] for c in fake.calls}
-            self.assertEqual(len(dirs), 160)
+            self.assertEqual(len(dirs), 144)  # plan F6 Task 5: 160 - 2 GLSL ES targets x 8 LAYER1 keys
             self.assertTrue(all("--validate" in c for c in fake.calls))
 
     def test_failure_exits_1_and_is_listed(self) -> None:
@@ -210,8 +247,10 @@ class LibraryTest(unittest.TestCase):
             # prefilter_lambert, brdf_lut} 2 targets x 2 entries each (T1 / T2 only), ibl/background 2 x 2 + its dxbc
             # T0 variant (2). Plan F3 Task 7: test/depth_sample 2 targets x 4 entries + its dxbc T0 variant (4);
             # shadow: spirv T2 x 4 + dxbc (T0 + T1) x 4 define sets, 2 entries. Plan F5 Task 5: shadow/tile_clear
-            # 2 targets x 2 entries + its dxbc T0 variant (2).
-            self.assertEqual(s["total"], 120 + 4 + 6 + 6 + 6 + 4 + 4 * 4 + 6 + 12 + 24 + 6)
+            # 2 targets x 2 entries + its dxbc T0 variant (2). Plan F6 Task 5: ibl/prefilter_ggx and ibl/brdf_lut gain
+            # a PSCharlie entry (the sheen cube / LUT): + 2 targets x 2. (spirv / dxbc only: the GLSL ES LAYER rule does
+            # not change this count.)
+            self.assertEqual(s["total"], 120 + 4 + 6 + 6 + 6 + 4 + 4 * 4 + 6 + 12 + 24 + 6 + 4)
             self.assertEqual(s["failed"], [])
             self.assertEqual({i["target"] for i in s["items"]}, {"spirv", "dxbc"})
             dirs = {Path(c[c.index("--out") + 1]).relative_to(out).as_posix() for c in fake.calls}

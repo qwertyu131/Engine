@@ -67,6 +67,13 @@ void sampleChannel(const asset::AnimationSampler& sampler, bool rotation, uint32
 // accessor component type **MUST** be _unsigned byte_; `0` is converted to `false`, any other value is converted to
 // `true`." and "Animation samplers used with `int` or `bool` Object Model Data Types **MUST** use `STEP`
 // interpolation."): visible = (sampled value != 0); the sampler's own interpolation is used as given.
+// Plan F6 Task 5: /materials/{m}/extensions/<extension>/<property> for the numeric properties of the rendered
+// extensions (extPointerProperties: KHR_materials_clearcoat clearcoatFactor / clearcoatRoughnessFactor /
+// clearcoatNormalTexture/scale, KHR_materials_sheen sheenColorFactor / sheenRoughnessFactor, KHR_materials_specular
+// specularFactor / specularColorFactor; MaterialExtValue) and /materials/{m}/extensions/<extension>/<textureInfo>/
+// extensions/KHR_texture_transform/{offset|rotation|scale} of their textures (MaterialExtUv*). The material must have
+// the extension (Sample-Renderer's rest value material.extensions?.<extension>?.<property>), a textureInfo property
+// its texture, a transform its KHR_texture_transform; else Unsupported.
 // Off (recognised, rendered from F6): any other .../extensions/KHR_texture_transform/..., any other
 // /materials/*/extensions/KHR_materials_*; `extension` names it, reason "<extension> renders from F6".
 // Unsupported (reason "cannot animate <pointer>"; Sample-Renderer gltfAnimation.advance: console.warn "Cannot animate",
@@ -83,6 +90,10 @@ struct PointerTarget {
         MaterialBaseColorFactor, MaterialMetallicFactor, MaterialRoughnessFactor, MaterialEmissiveFactor,
         MaterialAlphaCutoff, MaterialNormalScale, MaterialOcclusionStrength,
         MaterialEmissiveStrength, MaterialIor, // plan F6 Task 3
+        // Plan F6 Task 5: a numeric property of a rendered material extension (MaterialFactors::ext[slot ..
+        // slot + components), extPointerProperties) and an extension texture's KHR_texture_transform (slot = the
+        // extension texture slot, MaterialFactors::extUv).
+        MaterialExtValue, MaterialExtUvOffset, MaterialExtUvRotation, MaterialExtUvScale,
         MaterialUvOffset, MaterialUvRotation, MaterialUvScale, // plan F6 Task 2 (KHR_texture_transform, base slots)
         LightColor, LightIntensity, LightRange, LightSpotInner, LightSpotOuter,
         CameraYfov, CameraAspectRatio, CameraXmag, CameraYmag, CameraZnear, CameraZfar,
@@ -115,6 +126,28 @@ ChannelTargets channelTargets(const asset::ModelData& model);
 inline constexpr int kUvSlotBaseColor = 0, kUvSlotMetallicRoughness = 1, kUvSlotNormal = 2, kUvSlotOcclusion = 3,
                      kUvSlotEmissive = 4, kUvSlots = 5;
 
+// Plan F6 Task 5: the animatable values of the rendered material extensions, MaterialFactors::ext offsets.
+inline constexpr int kExtClearcoatFactor = 0, kExtClearcoatRoughness = 1, kExtClearcoatNormalScale = 2,
+                     kExtSheenColor = 3 /* 3 floats */, kExtSheenRoughness = 6, kExtSpecularFactor = 7,
+                     kExtSpecularColor = 8 /* 3 floats */, kExtValues = 11;
+// Extension texture slots of MaterialFactors::extUv (shaders/pbr/material_ext.hlsli TEX_EXT_* order).
+inline constexpr int kExtUvSlots = 14;
+// One animatable extension property: its pointer segments, its MaterialFactors::ext offset and size, its schema range
+// (the renderer clamps a posed value to it: KHR_animation_pointer values are not range-checked by the loader) and the
+// value a NaN gets (the schema default). `texture`: the property belongs to that textureInfo (clearcoatNormalTexture/
+// scale), which the material must have.
+struct ExtPointerProperty {
+    std::string_view extension;
+    std::string_view texture; // empty: a property of the extension object
+    std::string_view property;
+    int offset;
+    uint32_t components;
+    float minValue, maxValue, defaultValue;
+};
+std::span<const ExtPointerProperty> extPointerProperties();
+// The TextureRef of extension texture slot `slot` of `m` (an invalid one without the extension).
+const asset::TextureRef& extTextureRef(const asset::Material& m, int slot);
+
 // The material values an animation can change (MaterialCB inputs).
 struct MaterialFactors {
     asset::Vec4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
@@ -127,6 +160,10 @@ struct MaterialFactors {
     std::array<asset::TextureTransform, kUvSlots> uv{}; // plan F6 Task 2: KHR_texture_transform of the base slots
     float emissiveStrength = 1.0f; // plan F6 Task 3: KHR_materials_emissive_strength (1 without the extension)
     float ior = 1.5f;              // plan F6 Task 3: KHR_materials_ior (1.5 without the extension)
+    // Plan F6 Task 5: the extension values (kExt* offsets; the material's, else the extension defaults) and the
+    // extension textures' KHR_texture_transform (MaterialExtCB inputs).
+    std::array<float, kExtValues> ext{};
+    std::array<asset::TextureTransform, kExtUvSlots> extUv{};
 };
 
 // Everything an animation can change.

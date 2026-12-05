@@ -180,6 +180,32 @@ TEST_CASE("pointer_uv_offset: KHR_texture_transform offset pointer moves the pro
     done(f);
 }
 
+// Plan F6 Task 5: tests/assets/f06/pointer_sheen.gltf (scripts/make_f06_assets.py): a black, rough quad whose
+// KHR_materials_sheen sheenColorFactor is animated (0, 0, 0) -> (0, 1, 0) over t = 0..1 through KHR_animation_pointer.
+// The IBL sheen term (getIBLRadianceCharlie x sheenColor) turns the quad green: at t = 1 its green excess over red is
+// at least 20 above the excess at t = 0.1 (0.1 x the colour), and the pointer resolves (no Off row, no ignored channel).
+TEST_CASE("pointer_sheen: KHR_materials_sheen sheenColorFactor pointer turns the probe green (t = 0.1 -> t = 1)") {
+    Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f06" / "pointer_sheen.gltf");
+    REQUIRE(f.r->settings().set("r.Shadow.Enable", "0"));
+    const auto early = pixel(renderAt(f, 0.1), kSize / 2, kSize / 2);
+    const auto late = pixel(renderAt(f, 1.0), kSize / 2, kSize / 2);
+    (void)f.r->settings().set("r.Shadow.Enable", "1");
+    CAPTURE(early[0]);
+    CAPTURE(early[1]);
+    CAPTURE(late[0]);
+    CAPTURE(late[1]);
+    CHECK(late[1] - late[0] >= early[1] - early[0] + 20);
+    const eng::SceneInfo si = f.r->sceneInfo(f.scene);
+    CHECK(feature(si, "KHR_animation_pointer: KHR_materials_sheen") == nullptr);
+    const eng::FeatureStatus* on = feature(si, "KHR_animation_pointer");
+    REQUIRE(on);
+    CHECK(on->state == eng::FeatureState::On);
+    const std::vector<eng::AnimationInfo> anims = f.r->animations(f.scene);
+    REQUIRE(anims.size() == 1);
+    CHECK(anims[0].ignoredChannels == 0);
+    done(f);
+}
+
 TEST_CASE("pointer_unsupported: loads, warns once per pointer, no Off row (F6 Task 3), every channel ignored, renders") {
     Fixture f = open(f04("pointer_unsupported.gltf"));
     const eng::AssetInfo* info = f.r->assetInfo(f.asset);

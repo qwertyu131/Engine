@@ -192,6 +192,10 @@ TEST_CASE("the reference-mode cvar table reproduces tests/golden/ref/sample-view
     CHECK(std::stoi(table.at("r.IBL.Resolution")) == int(p.textureSize));
     CHECK(std::stoi(table.at("r.IBL.SpecularSamples")) == int(p.ggxSampleCount));
     CHECK(std::stoi(table.at("r.IBL.DiffuseSamples")) == int(p.lambertianSampleCount));
+    // Plan F6 Task 5: Sample-Viewer 1.1.0 never uploads u_SheenELUT (sheenELut.initialized = true): reference mode
+    // turns the sheen albedo LUT off (the cvar's default is on).
+    CHECK(table.at("r.Material.SheenAlbedoLut") == "0");
+    CHECK(eng::renderer::renderCVars().materialSheenAlbedoLut->defaultValue() == eng::CVarValue{true});
     // The environment file of the table is the one settings.json pins.
     CHECK(j.at("pinnedFiles").contains(table.at("r.IBL.Environment") + ".hdr"));
 }
@@ -444,6 +448,87 @@ TEST_CASE("CPU and GPU IBL prefilter agree within 2 / 255 on every texel (reduce
     p.lutSampleCount = 128;
     REQUIRE(p.mipmapLevels() == 3);
     comparePrefilter(p);
+}
+
+// Plan F6 Task 5: the sheen IBL of glTF-Sample-Renderer v1.1.0 (iblSampler.cubeMapToSheen / sampleCharlieLut,
+// u_distribution = cCharlie): the CPU twin (IblCpu.cpp, T0 and the builtin environment) and the GPU passes agree, as the
+// F3 GGX check: the Charlie cube's mean |GPU - CPU| per mip <= 1 / 255 (relative above 1), the Charlie LUT's .b channel
+// within 2 / 255 on every texel (its .r / .g are 0 on both). Reduced size (64, 64 sheen samples as iblSampler, LUT 64 x
+// 128 samples) so the Debug CPU path stays short.
+TEST_CASE("plan F6 Task 5: CPU and GPU Charlie (sheen) cube and LUT agree (mean <= 1 / 255 per mip, LUT .b <= 2 / 255)") {
+    if (g_backendName == "d3d11-fl10_0") {
+        MESSAGE("T0: no GPU prefilter (the CPU path is the only one)");
+        return;
+    }
+    namespace ibl = eng::renderer::ibl;
+    ibl::Params p;
+    REQUIRE(p.sheenSampleCount == 64); // iblSampler.sheenSamplCount (sic)
+    p.textureSize = 64;
+    p.ggxSampleCount = 64;
+    p.lambertianSampleCount = 64;
+    p.lutResolution = 64;
+    p.lutSampleCount = 128;
+    auto pano = ibl::loadHdr(cannon());
+    REQUIRE(pano.has_value());
+    const ibl::Cube source = ibl::panoramaToCube(*pano, p.textureSize);
+    const ibl::Cube charlie = ibl::cubeMapToSheen(source, p);
+    const std::vector<float> lut = ibl::sampleCharlieLut(p);
+    REQUIRE(charlie.levels.size() == p.ggxLevels());
+    eng::rhi::DeviceDesc dd;
+    dd.backend = g_desc.backend;
+    dd.validation = g_desc.validation;
+    dd.warp = g_desc.warp;
+    dd.d3d11FeatureLevelCap = g_desc.d3d11FeatureLevelCap;
+    auto dev = eng::rhi::createDevice(dd);
+    REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
+    auto gpu = ibl::buildGpu(**dev, u8(ENG_TEST_SHADER_LIB_DIR), *pano, p, /*copySrc=*/true, /*sheen=*/true);
+    REQUIRE_MESSAGE(gpu.has_value(), (gpu ? std::string() : gpu.error().message));
+    REQUIRE(gpu->charlie);
+    REQUIRE(gpu->charlieLut);
+    for (uint32_t mip = 0; mip < p.ggxLevels(); ++mip) {
+        const uint32_t s = p.textureSize >> mip;
+        double sum = 0.0;
+        size_t n = 0;
+        double worst = 0.0;
+        for (uint32_t face = 0; face < 6; ++face) {
+            auto bytes = (*dev)->readbackSubresource(gpu->charlie, mip, face);
+            REQUIRE(bytes.has_value());
+            const std::vector<float> g = floats(*bytes);
+            const size_t count = size_t(s) * s * 4;
+            REQUIRE(g.size() == count);
+            for (size_t i = 0; i < count; i += 4) {
+                for (size_t k = 0; k < 3; ++k) {
+                    const double c = charlie.levels[mip][face * count + i + k];
+                    const double e = std::abs(double(g[i + k]) - c) / std::max(1.0, std::abs(c));
+                    REQUIRE(std::isfinite(g[i + k]));
+                    sum += e;
+                    worst = std::max(worst, e);
+                    ++n;
+                }
+            }
+        }
+        const double mean = sum / double(n);
+        MESSAGE("Charlie level " << mip << ": mean " << mean * 255.0 << " / 255, worst " << worst * 255.0 << " / 255");
+        CHECK(mean <= 1.0 / 255.0);
+    }
+    auto lutBytes = (*dev)->readbackSubresource(gpu->charlieLut, 0, 0);
+    REQUIRE(lutBytes.has_value());
+    const std::vector<float> g = floats(*lutBytes);
+    REQUIRE(g.size() == lut.size());
+    double worst = 0.0;
+    size_t over = 0;
+    for (size_t i = 0; i < lut.size(); i += 4) {
+        CHECK(lut[i] == 0.0f);
+        CHECK(lut[i + 1] == 0.0f);
+        const double e = std::abs(double(g[i + 2]) - double(lut[i + 2]));
+        worst = std::max(worst, e);
+        over += e > 2.0 / 255.0;
+    }
+    MESSAGE("Charlie LUT .b: worst |GPU - CPU| " << worst * 255.0 << " / 255");
+    CHECK(over == 0);
+    ibl::destroy(**dev, *gpu);
+    REQUIRE((*dev)->submitAndWait().has_value());
+    CHECK((*dev)->validationErrorCount() == 0);
 }
 
 // Plan F4 Task 1 carry-over 9: the same equality at the default r.IBL.Resolution (ibl::Params defaults = iblSampler:

@@ -68,7 +68,9 @@ bool supportedRequired(const std::string& e) {
            e == "KHR_texture_transform" || // plan F6 Task 2
            // plan F6 Task 3
            e == "KHR_materials_unlit" || e == "KHR_materials_emissive_strength" || e == "KHR_materials_ior" ||
-           e == "KHR_node_visibility" || e == "EXT_mesh_gpu_instancing";
+           e == "KHR_node_visibility" || e == "EXT_mesh_gpu_instancing" ||
+           // plan F6 Task 5
+           e == "KHR_materials_clearcoat" || e == "KHR_materials_sheen" || e == "KHR_materials_specular";
 }
 
 // Extensions with a planned phase F4..F16 (spec §11 / §7.2): in extensionsUsed they must give an info message.
@@ -78,6 +80,10 @@ bool laterPhase(const std::string& e) {
     }
     // Supported from plan F6 Task 3: unlit, emissive_strength, ior, KHR_node_visibility, EXT_mesh_gpu_instancing.
     if (e == "KHR_materials_unlit" || e == "KHR_materials_emissive_strength" || e == "KHR_materials_ior") {
+        return false;
+    }
+    // Supported from plan F6 Task 5: clearcoat, sheen, specular.
+    if (e == "KHR_materials_clearcoat" || e == "KHR_materials_sheen" || e == "KHR_materials_specular") {
         return false;
     }
     if (e.rfind("KHR_materials_", 0) == 0) {

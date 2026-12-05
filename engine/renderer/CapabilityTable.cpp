@@ -206,8 +206,8 @@ struct MaterialExtRow {
     int task;
 };
 constexpr MaterialExtRow kMaterialExt[] = {
-    {"KHR_materials_clearcoat", Group::Layer, 5},       {"KHR_materials_sheen", Group::Layer, 5},
-    {"KHR_materials_specular", Group::Layer, 5},        {"KHR_materials_iridescence", Group::Layer, 6},
+    {"KHR_materials_clearcoat", Group::Layer, 0},       {"KHR_materials_sheen", Group::Layer, 0}, // Task 5: rendered
+    {"KHR_materials_specular", Group::Layer, 0},        {"KHR_materials_iridescence", Group::Layer, 6},
     {"KHR_materials_anisotropy", Group::Layer, 6},      {"KHR_materials_retroreflection", Group::Layer, 6},
     {"KHR_materials_transmission", Group::Trans, 7},    {"KHR_materials_volume", Group::Trans, 7},
     {"KHR_materials_dispersion", Group::Trans, 7},      {"KHR_materials_diffuse_transmission", Group::Trans, 8},
