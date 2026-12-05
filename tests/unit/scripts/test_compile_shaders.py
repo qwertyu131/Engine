@@ -91,7 +91,7 @@ class MatrixTest(unittest.TestCase):
         self.assertEqual(len([j for j in cs.expand_jobs(perms, targets=["spirv"]) if j.entry == "PSMain"]), 32)
 
     def test_glsl_es_targets_build_no_layer_keys(self) -> None:
-        # Plan F6 Task 5 (implementer's record; plan-owner acceptance pending): GLSL ES flattens (space, index) to
+        # Plan F6 Task 5 (accepted for F6 only, plan owner decision answer 3, 2026-12-05): GLSL ES flattens (space, index) to
         # space * 16 + index, and the LAYER bindings (space2 t12..t21, s22..s26) do not fit 16 per space. The
         # "targetAxisOff" rule drops the LAYER1 define sets of glsl-es300 / glsl-es320: 4 deform x (1 unlit + 2 lit
         # TRANS) = 12 per tier there, every other target keeps 20.

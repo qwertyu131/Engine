@@ -119,6 +119,8 @@ void iblMetalDielectric(float3 n, float3 v, MaterialInfo mi, uint ext, float3 f_
 //   "All intermediate quantities derived from V, including the half vector H and Fresnel terms, are evaluated using
 //   V_retro". The image-based term is the same BRDF integrated over L, so it is evaluated with V_retro too (derived from
 //   that sentence; the README does not name IBL): getIBLRadiance*(n, V_retro), Fresnels at N.V_retro = N.V.
+//   Derived, accepted by the plan owner (plan F6 decision answer 1, 2026-12-05: Option A, keep the image-based term;
+//   checked by own goldens and test_scene_extensions "the image-based term alone", retroreflection_ibl.gltf).
 float3 layerColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float3 v, float3 baseColor, float metallic,
                   float perceptualRoughness, float ao, LayerSamples ls, out float3 ccWeight)
 {
