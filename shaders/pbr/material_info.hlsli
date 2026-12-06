@@ -1,9 +1,11 @@
 // MaterialInfo and the get*Info functions of the LAYER feature group (plan F6 Task 5; Task 6 adds iridescence,
-// anisotropy and retroreflection), ported by value from glTF-Sample-Renderer v1.1.0 (d59d1d6, the
+// anisotropy and retroreflection) and of the TRANS group (plan F6 Task 7: getTransmissionInfo, getVolumeInfo), ported
+// by value from glTF-Sample-Renderer v1.1.0 (d59d1d6, the
 // @khronosgroup/gltf-viewer 1.1.0 bundle of spec K-B):
 //   materialInfoShader (material_info.glsl)  struct MaterialInfo, getIorInfo, getSheenInfo, getClearCoatInfo,
 //                                            getClearcoatNormal, getSpecularInfo, albedoSheenScalingLUT; plan F6 Task 6:
-//                                            getIridescenceInfo, getAnisotropyInfo;
+//                                            getIridescenceInfo, getAnisotropyInfo; plan F6 Task 7: getTransmissionInfo,
+//                                            getVolumeInfo;
 //   iblShader          (ibl.glsl)            getSheenSample, getIBLRadianceCharlie; plan F6 Task 6:
 //                                            getIBLRadianceAnisotropy;
 //   KHR_materials_retroreflection README (KhronosGroup/glTF da88a3b; Sample-Renderer has no retroreflection):
@@ -22,9 +24,10 @@
 #include "brdf_ext.hlsli"
 #include "iridescence.hlsli"
 
-#if FG_CLEARCOAT_SHEEN_SPEC
+#if FG_CLEARCOAT_SHEEN_SPEC || FG_TRANSMISSION_VOLUME
 
-// material_info.glsl struct MaterialInfo (the members the LAYER group uses).
+// material_info.glsl struct MaterialInfo (the members the LAYER / TRANS groups use). Members a group does not set keep
+// the zero WebGL gives an uninitialised local (pbr.hlsl extColor initialises them so).
 struct MaterialInfo
 {
     float ior;
@@ -51,22 +54,12 @@ struct MaterialInfo
     float3 anisotropicB;
     float anisotropyStrength;
     float retroreflectionWeight; // README "Extending Materials" w (0 without the extension)
-};
-
-// The LAYER group's texture samples (textures.glsl get<Slot>UV + texture()).
-struct LayerSamples
-{
-    float4 clearcoat;
-    float4 clearcoatRoughness;
-    float4 clearcoatNormal;
-    float4 sheenColor;
-    float4 sheenRoughness;
-    float4 specular;
-    float4 specularColor;
-    float4 iridescence; // plan F6 Task 6
-    float4 iridescenceThickness;
-    float4 anisotropy;
-    float4 retroreflection;
+    // Plan F6 Task 7.
+    float transmissionFactor;
+    float dispersion;
+    float thickness;
+    float3 attenuationColor;
+    float attenuationDistance; // 0 = infinite (Sample-Renderer's "0 means infinite distance")
 };
 
 // TEXCOORD_n of extension slot `slot` + its KHR_texture_transform rows (textures.glsl get<Slot>UV, u_<Slot>UVSet,
@@ -84,6 +77,35 @@ bool hasExtTexture(uint slot)
 {
     return (extFlags.y & (1u << slot)) != 0u;
 }
+
+// material_info.glsl getIorInfo (MATERIAL_IOR = Material.materialFlags2.x, plan F6 Task 3)
+MaterialInfo getIorInfo(MaterialInfo info)
+{
+    const float ior = extParams0.y;
+    info.f0_dielectric = pow((ior - 1.0) / (ior + 1.0), 2.0).xxx;
+    info.ior = ior;
+    return info;
+}
+
+#endif // FG_CLEARCOAT_SHEEN_SPEC || FG_TRANSMISSION_VOLUME
+
+#if FG_CLEARCOAT_SHEEN_SPEC
+
+// The LAYER group's texture samples (textures.glsl get<Slot>UV + texture()).
+struct LayerSamples
+{
+    float4 clearcoat;
+    float4 clearcoatRoughness;
+    float4 clearcoatNormal;
+    float4 sheenColor;
+    float4 sheenRoughness;
+    float4 specular;
+    float4 specularColor;
+    float4 iridescence; // plan F6 Task 6
+    float4 iridescenceThickness;
+    float4 anisotropy;
+    float4 retroreflection;
+};
 
 LayerSamples sampleLayer(float2 uv0, float2 uv1)
 {
@@ -104,15 +126,6 @@ LayerSamples sampleLayer(float2 uv0, float2 uv1)
     s.retroreflection =
         retroreflectionTexture.Sample(anisotropySampler, textureUVExt(uv0, uv1, TEX_EXT_RETROREFLECTION));
     return s;
-}
-
-// material_info.glsl getIorInfo (MATERIAL_IOR = Material.materialFlags2.x, plan F6 Task 3)
-MaterialInfo getIorInfo(MaterialInfo info)
-{
-    const float ior = extParams0.y;
-    info.f0_dielectric = pow((ior - 1.0) / (ior + 1.0), 2.0).xxx;
-    info.ior = ior;
-    return info;
 }
 
 // material_info.glsl getSheenInfo
@@ -281,5 +294,59 @@ float3 getIBLRadianceCharlie(float3 n, float3 v, float sheenRoughness, float3 sh
 }
 
 #endif // FG_CLEARCOAT_SHEEN_SPEC
+
+#if FG_TRANSMISSION_VOLUME
+
+// The TRANS group's texture samples (plan F6 Task 7; textures.glsl get<Slot>UV + texture()): transmission and thickness
+// through the transmission sampler (the thickness texture shares it, plan F6 Task 4), the diffuse-transmission pair
+// through its own (plan F6 Task 8 reads them).
+struct TransSamples
+{
+    float4 transmission;
+    float4 thickness;
+    float4 diffuseTransmission;
+    float4 diffuseTransmissionColor;
+};
+
+TransSamples sampleTrans(float2 uv0, float2 uv1)
+{
+    TransSamples s;
+    s.transmission = transmissionTexture.Sample(transmissionSampler, textureUVExt(uv0, uv1, TEX_EXT_TRANSMISSION));
+    s.thickness = thicknessTexture.Sample(transmissionSampler, textureUVExt(uv0, uv1, TEX_EXT_THICKNESS));
+    s.diffuseTransmission = diffuseTransmissionTexture.Sample(diffuseTransmissionSampler,
+                                                              textureUVExt(uv0, uv1, TEX_EXT_DIFFUSE_TRANSMISSION));
+    s.diffuseTransmissionColor = diffuseTransmissionColorTexture.Sample(
+        diffuseTransmissionSampler, textureUVExt(uv0, uv1, TEX_EXT_DIFFUSE_TRANSMISSION_COLOR));
+    return s;
+}
+
+// material_info.glsl getTransmissionInfo: u_TransmissionFactor (* the map's .r); MATERIAL_DISPERSION: u_Dispersion
+// (MaterialExt.transmission.y, 0 without the extension or with r.Material.Dispersion = 0: the EXT_DISPERSION bit).
+MaterialInfo getTransmissionInfo(MaterialInfo info, TransSamples s, uint ext)
+{
+    info.transmissionFactor = transmission.x;
+    if (hasExtTexture(TEX_EXT_TRANSMISSION)) // HAS_TRANSMISSION_MAP
+    {
+        info.transmissionFactor *= s.transmission.r;
+    }
+    info.dispersion = (ext & EXT_DISPERSION) != 0u ? transmission.y : 0.0;
+    return info;
+}
+
+// material_info.glsl getVolumeInfo: u_ThicknessFactor (* the map's .g), u_AttenuationColor, u_AttenuationDistance
+// (0 = infinite: GpuModel writes 0 for the schema default +inf, as Sample-Renderer's KHR_materials_volume default).
+MaterialInfo getVolumeInfo(MaterialInfo info, TransSamples s)
+{
+    info.thickness = transmission.z;
+    info.attenuationColor = attenuation.rgb;
+    info.attenuationDistance = transmission.w;
+    if (hasExtTexture(TEX_EXT_THICKNESS)) // HAS_THICKNESS_MAP
+    {
+        info.thickness *= s.thickness.g;
+    }
+    return info;
+}
+
+#endif // FG_TRANSMISSION_VOLUME
 
 #endif // MATERIAL_INFO_HLSLI

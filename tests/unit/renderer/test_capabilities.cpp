@@ -271,12 +271,18 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
          {"shader-only (LAYER group)", "shader-only (LAYER group)", "shader-only (LAYER group)"}},
         {"KHR_materials_retroreflection", {S::On, S::On, S::On},
          {"shader-only (LAYER group)", "shader-only (LAYER group)", "shader-only (LAYER group)"}},
-        {"KHR_materials_transmission", {S::Off, S::Off, S::Off},
-         {"renders from F6, Task 7", "renders from F6, Task 7", "renders from F6, Task 7"}},
-        {"KHR_materials_volume", {S::Off, S::Off, S::Off},
-         {"renders from F6, Task 7", "renders from F6, Task 7", "renders from F6, Task 7"}},
-        {"KHR_materials_dispersion", {S::Off, S::Off, S::Off},
-         {"renders from F6, Task 7", "renders from F6, Task 7", "renders from F6, Task 7"}},
+        // Plan F6 Task 7: the transmission pass (r.Transmission.Quality 3: 1024², mips, environment + opaque + blend;
+        // T0: the single-level copy FALLBACK); volume and dispersion follow it.
+        {"KHR_materials_transmission", {S::Fallback, S::On, S::On},
+         {"single-level screen copy, approximate blur (no mips)",
+          "transmission pass: 1024\u00b2, mips, environment + opaque + blend",
+          "transmission pass: 1024\u00b2, mips, environment + opaque + blend"}},
+        {"KHR_materials_volume", {S::Fallback, S::On, S::On},
+         {"with the transmission pass: single-level screen copy, approximate blur (no mips)",
+          "shader-only (TRANS group)", "shader-only (TRANS group)"}},
+        {"KHR_materials_dispersion", {S::Fallback, S::On, S::On},
+         {"with the transmission pass: single-level screen copy, approximate blur (no mips)",
+          "shader-only (TRANS group)", "shader-only (TRANS group)"}},
         {"KHR_materials_diffuse_transmission", {S::Off, S::Off, S::Off},
          {"renders from F6, Task 8", "renders from F6, Task 8", "renders from F6, Task 8"}},
         {"KHR_materials_variants", {S::Off, S::Off, S::Off},
@@ -460,7 +466,7 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
         expectRow(rows, "T1", "KHR_materials_iridescence", FeatureState::Off, "r.Material.Iridescence = 0");
         expectRow(rows, "T1", "KHR_materials_anisotropy", FeatureState::Off, "r.Material.Anisotropy = 0");
         expectRow(rows, "T1", "KHR_materials_retroreflection", FeatureState::Off, "r.Material.Retroreflection = 0");
-        expectRow(rows, "T1", "KHR_materials_transmission", FeatureState::Off, "renders from F6, Task 7");
+        expectRow(rows, "T1", "KHR_materials_transmission", FeatureState::Off, "r.Transmission.Enable = 0"); // Task 7
     }
     // Synthetic caps: 12 samplers per stage. Base PBR binds 8 (frame 2, shadow 1, material 5); LAYER adds 5 material
     // samplers (13), TRANS 2 material + 1 transmission target (11), both 16.
@@ -476,8 +482,8 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
     AssetUsage tr;
     tr.extensionsUsed = {"KHR_materials_transmission"};
     tr.materialExtensions = {kExtTransmission};
-    expectRow(resolve(twelve, &tr), "12 samplers", "KHR_materials_transmission", FeatureState::Off,
-              "renders from F6, Task 7"); // 11 <= 12: the group fits
+    expectRow(resolve(twelve, &tr), "12 samplers", "KHR_materials_transmission", FeatureState::On,
+              "transmission pass: 1024\u00b2, mips, environment + opaque + blend"); // 11 <= 12: the group fits
     AssetUsage both;
     both.extensionsUsed = {"KHR_materials_sheen", "KHR_materials_volume"};
     both.materialExtensions = {kExtSheen | kExtVolume}; // one material with both groups
@@ -486,7 +492,8 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
         const std::vector<FeatureStatus> rows = resolve(twelve, &both);
         expectRow(rows, "12 samplers", "KHR_materials_sheen", FeatureState::Fallback,
                   "base PBR: LAYER group dropped (16 samplers > 12)");
-        expectRow(rows, "12 samplers", "KHR_materials_volume", FeatureState::Off, "renders from F6, Task 7");
+        // Plan F6 Task 7: the material has volume but no transmission (nothing for volume to act on).
+        expectRow(rows, "12 samplers", "KHR_materials_volume", FeatureState::Off, "needs KHR_materials_transmission");
     }
     eng::rhi::DeviceCaps ten = caps().t1;
     ten.maxBindingsPerStage.sampler = 10;
@@ -507,7 +514,7 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
         c.maxBindingsPerStage.sampler = limit;
         const std::vector<FeatureStatus> two = resolve(c, &split);
         expectRow(two, "two materials", "KHR_materials_sheen", FeatureState::On, "shader-only (LAYER group)");
-        expectRow(two, "two materials", "KHR_materials_volume", FeatureState::Off, "renders from F6, Task 7");
+        expectRow(two, "two materials", "KHR_materials_volume", FeatureState::Off, "needs KHR_materials_transmission");
         expectRow(resolve(c, &both), "one material", "KHR_materials_sheen", FeatureState::Fallback,
                   std::format("base PBR: LAYER group dropped (16 samplers > {})", limit));
         // A material the cvars make unlit binds no lit group; r.Material.Sheen = 0 removes the LAYER bit of the key.
@@ -516,7 +523,8 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
         expectRow(resolve(c, &unlit), "unlit", "KHR_materials_sheen", FeatureState::On, "shader-only (LAYER group)");
         CVarScope sc;
         sc.set("r.Material.Sheen", "0");
-        expectRow(resolve(c, &both), "sheen off", "KHR_materials_volume", FeatureState::Off, "renders from F6, Task 7");
+        expectRow(resolve(c, &both), "sheen off", "KHR_materials_volume", FeatureState::Off,
+                  "needs KHR_materials_transmission");
     }
     // The shared rule (Passes.cpp keys use it too).
     using eng::renderer::MaterialKeyBits;
@@ -532,6 +540,67 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
         CHECK(all.layer);
         CHECK(all.transmission);
     }
+}
+
+TEST_CASE("plan F6 Task 7: the transmission rows follow r.Transmission.Quality / reference mode / tier; volume and "
+          "dispersion follow transmission") {
+    using enum eng::renderer::ExtBit;
+    AssetUsage u;
+    u.extensionsUsed = {"KHR_materials_transmission", "KHR_materials_volume", "KHR_materials_dispersion"};
+    u.materialExtensions = {kExtTransmission | kExtVolume | kExtDispersion};
+    struct Q {
+        const char* quality;
+        FeatureState state;
+        const char* detail;
+    };
+    const Q qs[] = {{"0", FeatureState::Fallback, "512\u00b2 copy without mips (r.Transmission.Quality = 0)"},
+                    {"1", FeatureState::On, "transmission pass: 512\u00b2, mips, environment + opaque"},
+                    {"2", FeatureState::On, "transmission pass: 1024\u00b2, mips, environment + opaque"},
+                    {"3", FeatureState::On, "transmission pass: 1024\u00b2, mips, environment + opaque + blend"}};
+    for (const Q& q : qs) {
+        CAPTURE(q.quality);
+        CVarScope s;
+        s.set("r.Transmission.Quality", q.quality);
+        for (const eng::rhi::DeviceCaps* c : {&caps().t1, &caps().t2}) {
+            const std::vector<FeatureStatus> rows = resolve(*c, &u);
+            expectRow(rows, "T1/T2", "KHR_materials_transmission", q.state, q.detail);
+            expectRow(rows, "T1/T2", "KHR_materials_volume", q.state,
+                      q.state == FeatureState::On ? std::string("shader-only (TRANS group)")
+                                                  : std::string("with the transmission pass: ") + q.detail);
+            expectRow(rows, "T1/T2", "KHR_materials_dispersion", q.state,
+                      q.state == FeatureState::On ? std::string("shader-only (TRANS group)")
+                                                  : std::string("with the transmission pass: ") + q.detail);
+        }
+        // T0: always the single-level copy.
+        expectRow(resolve(caps().t0, &u), "T0", "KHR_materials_transmission", FeatureState::Fallback,
+                  "single-level screen copy, approximate blur (no mips)");
+        // Reference mode forces quality 3 (Sample-Viewer: 1024², mips, blend in the copy).
+        s.set("r.ReferenceMode", "1");
+        expectRow(resolve(caps().t1, &u), "T1 reference", "KHR_materials_transmission", FeatureState::On,
+                  "transmission pass: 1024\u00b2, mips, environment + opaque + blend");
+    }
+    {
+        CVarScope s;
+        s.set("r.Transmission.Enable", "0");
+        const std::vector<FeatureStatus> rows = resolve(caps().t1, &u);
+        expectRow(rows, "T1", "KHR_materials_transmission", FeatureState::Off, "r.Transmission.Enable = 0");
+        expectRow(rows, "T1", "KHR_materials_volume", FeatureState::Off, "r.Transmission.Enable = 0");
+        expectRow(rows, "T1", "KHR_materials_dispersion", FeatureState::Off, "r.Transmission.Enable = 0");
+    }
+    {
+        CVarScope s;
+        s.set("r.Material.Volume", "0");
+        s.set("r.Material.Dispersion", "0");
+        const std::vector<FeatureStatus> rows = resolve(caps().t1, &u);
+        expectRow(rows, "T1", "KHR_materials_volume", FeatureState::Off, "r.Material.Volume = 0");
+        expectRow(rows, "T1", "KHR_materials_dispersion", FeatureState::Off, "r.Material.Dispersion = 0");
+    }
+    // Dispersion on a material without transmission: Sample-Viewer's getIBLVolumeRefraction never runs.
+    AssetUsage d;
+    d.extensionsUsed = {"KHR_materials_dispersion"};
+    d.materialExtensions = {kExtDispersion};
+    expectRow(resolve(caps().t1, &d), "T1", "KHR_materials_dispersion", FeatureState::Off,
+              "needs KHR_materials_transmission");
 }
 
 TEST_CASE("r.Shadow.Enable = 0: the three shadow rows are Off \"r.Shadow.Enable = 0\"") {
@@ -689,7 +758,9 @@ TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; pointer ex
     u.pointerOffExtensions = {"KHR_materials_emissive_strength"};
     const std::vector<FeatureStatus> rows = resolve(caps().t1, &u);
     // Plan F6 Task 4: a material extension has its table row (Off until its task renders it), not a dynamic row.
-    expectRow(rows, "T1", "KHR_materials_transmission", FeatureState::Off, "renders from F6, Task 7");
+    // Plan F6 Task 7: KHR_materials_transmission renders (the transmission pass).
+    expectRow(rows, "T1", "KHR_materials_transmission", FeatureState::On,
+              "transmission pass: 1024\u00b2, mips, environment + opaque + blend");
     CHECK(std::count_if(rows.begin(), rows.end(),
                         [](const FeatureStatus& f) { return f.feature == "KHR_materials_transmission"; }) == 1);
     expectRow(rows, "T1", "KHR_interactivity", FeatureState::Off, "renders from F16");

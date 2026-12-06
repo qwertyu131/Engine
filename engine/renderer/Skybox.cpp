@@ -30,7 +30,7 @@ struct BackgroundCB {
     float viewProj[16];
     float envRotation[16];
     float params[4];   // exposure, intensity, lod
-    uint32_t flags[4]; // gamma encode, tonemap operator
+    uint32_t flags[4]; // gamma encode, tonemap operator, linear output (plan F6 Task 7)
 };
 static_assert(sizeof(BackgroundCB) == 160);
 
@@ -99,6 +99,7 @@ Result<void> BackgroundPass::record(IDevice& dev, ICommandList& cmd, const Backg
     cb.params[2] = p.lod;
     cb.flags[0] = p.gammaEncode ? 1u : 0u;
     cb.flags[1] = p.tonemap;
+    cb.flags[2] = p.linearOutput ? 1u : 0u;
     const BufferBinding b = dev.allocTransient(sizeof(cb), 256);
     if (!b.buffer) {
         return std::unexpected(Error{2, "background: allocTransient failed"});

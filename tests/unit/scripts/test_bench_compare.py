@@ -102,6 +102,36 @@ class BenchCompareTest(unittest.TestCase):
         self.assertIn("| s2 | d3d11 | 2.100 | 2.350 | +11.9 % |", md)
         self.assertIn("regression > 10 %: s2.d3d11", log)
 
+    def test_baseline_scene_is_reported_not_gated(self):
+        """Plan F6 Task 7: a scene with "baseline" (a new phase's scene) keeps its delta in the reports but is no
+        regression; a malformed "baseline" is a usage error."""
+        self.scenes.write_text(json.dumps({"scenes": [
+            {"name": "s1", "scene": "builtin:one", "backends": ["vulkan"]},
+            {"name": "s2", "scene": "builtin:two", "args": ["--cvar", "r.X=1"], "backends": ["vulkan", "d3d11"],
+             "baseline": "F6"},
+        ]}), encoding="utf-8")
+        t = self.steady(1.0, 1.0)
+        t[("B.exe", "builtin:two", "d3d11")] = [2.0, 2.01, 2.02, 2.03, 2.04]  # +100 %: the new phase's work
+        rc, log = self.run_bench(FakeHeadless(t))
+        self.assertEqual(rc, 0, log)
+        res = json.loads((self.tmp / "out" / "bench.json").read_text(encoding="utf-8"))
+        self.assertEqual(res["results"]["s2.d3d11"]["baseline"], "F6")
+        self.assertGreater(res["results"]["s2.d3d11"]["delta_pct"], 90.0)
+        self.assertNotIn("baseline", res["results"]["s1.vulkan"])
+        md = (self.tmp / "out" / "bench.md").read_text(encoding="utf-8")
+        self.assertIn("(new F6 baseline, not gated)", md)
+        # A gated scene still fails beside it.
+        t = self.steady(1.0, 1.0)
+        t[("B.exe", "builtin:one", "vulkan")] = [1.2 + 0.01 * i for i in range(5)]
+        rc, log = self.run_bench(FakeHeadless(t))
+        self.assertEqual(rc, 1, log)
+        self.assertIn("regression > 10 %: s1.vulkan", log)
+        self.scenes.write_text(json.dumps({"scenes": [
+            {"name": "s1", "scene": "builtin:one", "backends": ["vulkan"], "baseline": ""}]}), encoding="utf-8")
+        rc, log = self.run_bench(FakeHeadless(self.steady(1.0, 1.0)))
+        self.assertEqual(rc, 2, log)
+        self.assertIn("'baseline' must be a non-empty string", log)
+
     def test_within_ten_percent_exits_0(self):
         rc, log = self.run_bench(FakeHeadless(self.steady(1.0, 1.05)))
         self.assertEqual(rc, 0, log)
@@ -237,14 +267,19 @@ class TimerFloorTest(unittest.TestCase):
 
 
 class BenchScenesFileTest(unittest.TestCase):
-    """scripts/bench_scenes.json holds the F4 scene set (worklist f04.t08) and the F5 reference scene at High."""
+    """scripts/bench_scenes.json holds the F4 scene set (worklist f04.t08), the F5 reference scene at High and the F6
+    DragonAttenuation baseline (plan F6 Task 7)."""
 
     def test_f4_scene_set(self):
         scenes = bc.load_scenes(REPO / "scripts" / "bench_scenes.json")
         names = {s["name"]: s for s in scenes}
         # the F4 set plus the plan F5 Task 6 reference scene at High (sg 2 as --cvar: the F4 binary has no --sg)
         self.assertEqual(set(names), {"DamagedHelmet", "Sponza", "Sponza-noshadow", "pbr-spheres", "fox-x10",
-                                      "reference-sg2"})
+                                      "reference-sg2", "DragonAttenuation"})
+        # Plan F6 Task 7: DragonAttenuation (the transmission pass) is the new F6 baseline (reported, not gated).
+        self.assertEqual(names["DragonAttenuation"].get("baseline"), "F6")
+        self.assertIn("r.ReferenceMode=1", names["DragonAttenuation"]["args"])
+        self.assertEqual([n for n, s in names.items() if "baseline" in s], ["DragonAttenuation"])
         ref = names["reference-sg2"]["args"]
         self.assertEqual(ref[:2], ["--gltf-camera", "0"])
         self.assertIn("sg.ShadowQuality=2", ref)

@@ -6,10 +6,12 @@
 // Permutations (shaders/pbr/permutations.json): TIER=0|1|2 x FG_SKIN x FG_MORPH x FG_UNLIT (plan F6 Task 3: UNLIT1 for a
 // KHR_materials_unlit material, pbrShader MATERIAL_UNLIT).
 // Plan F6 Task 4: x FG_CLEARCOAT_SHEEN_SPEC (key LAYER) x FG_TRANSMISSION_VOLUME (key TRANS), FG_UNLIT excluding both
-// ("exclusive"); their bindings are shaders/pbr/material_ext.hlsli. Plan F6 Task 5: the LAYER body (layerColor below:
+// ("exclusive"); their bindings are shaders/pbr/material_ext.hlsli. Plan F6 Task 5: the LAYER body (extColor below:
 // pbrShader with MATERIAL_IOR / SPECULAR / CLEARCOAT / SHEEN, material_info.hlsli, brdf_ext.hlsli,
-// lights.hlsli punctualLightingLayer); Task 6 adds MATERIAL_IRIDESCENCE / ANISOTROPY (iridescence.hlsli) and
-// KHR_materials_retroreflection (README); the TRANS body stays a stub (the base result) until plan Tasks 7-8.
+// lights.hlsli punctualLightingExt); Task 6 adds MATERIAL_IRIDESCENCE / ANISOTROPY (iridescence.hlsli) and
+// KHR_materials_retroreflection (README). Plan F6 Task 7: the TRANS body (extColor below: pbrShader with
+// MATERIAL_TRANSMISSION / VOLUME / DISPERSION, volume.hlsli, the transmission target of engine/renderer/Transmission.h)
+// and LINEAR_OUTPUT (Frame.frameFlags.w = 1: no exposure, tonemap or gamma, the transmission pass).
 // alphaMode, double-sided, texture-coordinate sets and KHR_texture_transform are uniforms
 // (Material cbuffer), not defines, to stay within K-A's <= 64 variants per backend.
 #include "../common/bindings.hlsli"
@@ -19,6 +21,7 @@
 #include "../common/morph.hlsli"
 #include "../common/brdf.hlsli"
 #include "lights.hlsli"
+#include "volume.hlsli"
 #include "../post/tonemap.hlsl"
 
 // ----------------------------------------------------------------------------------------------
@@ -71,7 +74,7 @@ float2 textureUV(VSOutput input, uint slot, uint texCoordSet)
     return float2(dot(r0.xy, uv) + r0.z, dot(r1.xy, uv) + r1.z);
 }
 
-#if FG_CLEARCOAT_SHEEN_SPEC
+#if FG_CLEARCOAT_SHEEN_SPEC || FG_TRANSMISSION_VOLUME
 // Plan F6 Task 5 / 6: the IBL metal and dielectric BRDFs of pbrShader for a view direction `v` (USE_IBL:
 // f_specular_* from getIBLRadianceAnisotropy (MATERIAL_ANISOTROPY) or getIBLRadianceGGX, the GGX Fresnels, the
 // iridescence mix). The Fresnels depend on v only through N.V; the caller passes them, so the retroreflective variant
@@ -81,18 +84,21 @@ void iblMetalDielectric(float3 n, float3 v, MaterialInfo mi, uint ext, float3 f_
                         float3 iridescenceFresnel_metallic, out float3 f_metal_brdf_ibl, out float3 f_dielectric_brdf_ibl)
 {
     float3 f_specular_metal;
+#if FG_CLEARCOAT_SHEEN_SPEC
     [branch] if ((ext & EXT_ANISOTROPY) != 0u)
     {
         f_specular_metal =
             getIBLRadianceAnisotropy(n, v, mi.perceptualRoughness, mi.anisotropyStrength, mi.anisotropicB);
     }
     else
+#endif
     {
         f_specular_metal = getIBLRadianceGGX(n, v, mi.perceptualRoughness);
     }
     const float3 f_specular_dielectric = f_specular_metal;
     f_metal_brdf_ibl = f_metal_fresnel_ibl * f_specular_metal;
     f_dielectric_brdf_ibl = lerp(f_diffuse, f_specular_dielectric, f_dielectric_fresnel_ibl);
+#if FG_CLEARCOAT_SHEEN_SPEC
     [branch] if ((ext & EXT_IRIDESCENCE) != 0u)
     {
         f_metal_brdf_ibl =
@@ -101,12 +107,15 @@ void iblMetalDielectric(float3 n, float3 v, MaterialInfo mi, uint ext, float3 f_
                                      rgb_mix(f_diffuse, f_specular_dielectric, iridescenceFresnel_dielectric),
                                      mi.iridescenceFactor);
     }
+#endif
 }
 
-// Plan F6 Task 5 / 6: pbrShader main() from MaterialInfo to the punctual loop for the LAYER group. The getXInfo calls
-// run in pbrShader's order (ior, metallic-roughness, sheen, clearcoat, specular, iridescence, anisotropy), each only
-// with its extension's bit (MaterialExt.extFlags.x, the MATERIAL_* define); then the iridescence Fresnels, the IBL
-// terms (f_diffuse, f_specular_*, the GGX Fresnels, the iridescence mix, clearcoat_brdf =
+// Plan F6 Task 5 / 6 / 7: pbrShader main() from MaterialInfo to the punctual loop for the LAYER and TRANS groups. The
+// getXInfo calls run in pbrShader's order (ior, metallic-roughness, sheen, clearcoat, specular, transmission, volume,
+// iridescence, anisotropy), each only with its extension's bit (MaterialExt.extFlags.x, the MATERIAL_* define) and
+// only in the group that has it; then the iridescence Fresnels, the IBL terms (f_diffuse, MATERIAL_TRANSMISSION:
+// f_diffuse = mix(f_diffuse, getIBLVolumeRefraction(...), transmissionFactor), f_specular_*, the GGX Fresnels, the
+// iridescence mix, clearcoat_brdf =
 // getIBLRadianceGGX(clearcoatNormal), f_sheen = getIBLRadianceCharlie, albedoSheenScaling from u_SheenELUT),
 // color = f_sheen + mix(dielectric, metal, metallic) * albedoSheenScaling, mixed with clearcoat_brdf by
 // clearcoatFactor * clearcoatFresnel, occlusion, the punctual loop. `ccWeight` returns clearcoatFactor *
@@ -121,8 +130,15 @@ void iblMetalDielectric(float3 n, float3 v, MaterialInfo mi, uint ext, float3 f_
 //   that sentence; the README does not name IBL): getIBLRadiance*(n, V_retro), Fresnels at N.V_retro = N.V.
 //   Derived, accepted by the plan owner (plan F6 decision answer 1, 2026-12-05: Option A, keep the image-based term;
 //   checked by own goldens and test_scene_extensions "the image-based term alone", retroreflection_ibl.gltf).
-float3 layerColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float3 v, float3 baseColor, float metallic,
-                  float perceptualRoughness, float ao, LayerSamples ls, out float3 ccWeight)
+float3 extColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float3 v, float3 baseColor, float metallic,
+                float perceptualRoughness, float ao,
+#if FG_CLEARCOAT_SHEEN_SPEC
+                LayerSamples ls,
+#endif
+#if FG_TRANSMISSION_VOLUME
+                TransSamples ts,
+#endif
+                out float3 ccWeight)
 {
     const uint ext = extFlags.x;
     MaterialInfo mi;
@@ -146,12 +162,18 @@ float3 layerColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float
     mi.anisotropicB = b;
     mi.anisotropyStrength = 0.0;
     mi.retroreflectionWeight = 0.0;
+    mi.transmissionFactor = 0.0; // plan F6 Task 7 (the WebGL zero of an unset member)
+    mi.dispersion = 0.0;
+    mi.thickness = 0.0;
+    mi.attenuationColor = float3(0.0, 0.0, 0.0);
+    mi.attenuationDistance = 0.0;
     if (materialFlags2.x != 0u) // MATERIAL_IOR (plan F6 Task 3 bit, with r.Material.Ior)
     {
         mi = getIorInfo(mi);
     }
     mi.metallic = metallic; // getMetallicRoughnessInfo (sampled by PSMain)
     mi.perceptualRoughness = perceptualRoughness;
+#if FG_CLEARCOAT_SHEEN_SPEC
     if ((ext & EXT_SHEEN) != 0u)
     {
         mi = getSheenInfo(mi, ls);
@@ -164,6 +186,18 @@ float3 layerColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float
     {
         mi = getSpecularInfo(mi, ls);
     }
+#endif
+#if FG_TRANSMISSION_VOLUME
+    if ((ext & EXT_TRANSMISSION) != 0u)
+    {
+        mi = getTransmissionInfo(mi, ts, ext);
+    }
+    if ((ext & EXT_VOLUME) != 0u)
+    {
+        mi = getVolumeInfo(mi, ts);
+    }
+#endif
+#if FG_CLEARCOAT_SHEEN_SPEC
     if ((ext & EXT_IRIDESCENCE) != 0u)
     {
         mi = getIridescenceInfo(mi, ls);
@@ -176,6 +210,7 @@ float3 layerColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float
     {
         mi.retroreflectionWeight = getRetroreflectionWeight(ls);
     }
+#endif
     mi.perceptualRoughness = clamp(mi.perceptualRoughness, 0.0, 1.0);
     mi.metallic = clamp(mi.metallic, 0.0, 1.0);
     mi.alphaRoughness = mi.perceptualRoughness * mi.perceptualRoughness;
@@ -183,6 +218,7 @@ float3 layerColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float
     const float NdotV = clampedDot(n, v);
     float3 iridescenceFresnel_dielectric = float3(0.0, 0.0, 0.0);
     float3 iridescenceFresnel_metallic = float3(0.0, 0.0, 0.0);
+#if FG_CLEARCOAT_SHEEN_SPEC
     [branch] if ((ext & EXT_IRIDESCENCE) != 0u)
     {
         iridescenceFresnel_dielectric =
@@ -193,16 +229,30 @@ float3 layerColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float
             mi.iridescenceFactor = 0.0;
         }
     }
+#endif
     float clearcoatFactor = 0.0;
     float3 clearcoatFresnel = float3(0.0, 0.0, 0.0);
+#if FG_CLEARCOAT_SHEEN_SPEC
     if ((ext & EXT_CLEARCOAT) != 0u)
     {
         clearcoatFactor = mi.clearcoatFactor;
         clearcoatFresnel = F_Schlick(mi.clearcoatF0, mi.clearcoatF90, clampedDot(mi.clearcoatNormal, v));
     }
+#endif
 
     // USE_IBL
+#if FG_TRANSMISSION_VOLUME
+    float3 f_diffuse = getDiffuseLight(n) * baseColor;
+    [branch] if ((ext & EXT_TRANSMISSION) != 0u) // MATERIAL_TRANSMISSION (u_ModelMatrix = Object.world)
+    {
+        const float3 f_specular_transmission = getIBLVolumeRefraction(
+            n, v, mi.perceptualRoughness, baseColor, mi.f0_dielectric, mi.f90, input.worldPosition, world, mi.ior,
+            mi.thickness, mi.attenuationColor, mi.attenuationDistance, mi.dispersion);
+        f_diffuse = lerp(f_diffuse, f_specular_transmission, mi.transmissionFactor);
+    }
+#else
     const float3 f_diffuse = getDiffuseLight(n) * baseColor;
+#endif
     const float3 f_metal_fresnel_ibl = getIBLGGXFresnel(n, v, mi.perceptualRoughness, baseColor, 1.0);
     const float3 f_dielectric_fresnel_ibl =
         getIBLGGXFresnel(n, v, mi.perceptualRoughness, mi.f0_dielectric, mi.specularWeight);
@@ -210,6 +260,7 @@ float3 layerColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float
     iblMetalDielectric(n, v, mi, ext, f_diffuse, f_metal_fresnel_ibl, f_dielectric_fresnel_ibl,
                        iridescenceFresnel_dielectric, iridescenceFresnel_metallic, f_metal_brdf_ibl,
                        f_dielectric_brdf_ibl);
+#if FG_CLEARCOAT_SHEEN_SPEC
     [branch] if (mi.retroreflectionWeight != 0.0)
     {
         const float3 vRetro = 2.0 * n * dot(v, n) - v; // README [Implementation] V_retro = 2 N (V.N) - V
@@ -231,6 +282,11 @@ float3 layerColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float
         f_sheen = getIBLRadianceCharlie(n, v, mi.sheenRoughnessFactor, mi.sheenColorFactor);
         albedoSheenScaling = 1.0 - max3(mi.sheenColorFactor) * albedoSheenScalingLUT(NdotV, mi.sheenRoughnessFactor);
     }
+#else
+    const float3 clearcoat_brdf = float3(0.0, 0.0, 0.0);
+    const float3 f_sheen = float3(0.0, 0.0, 0.0);
+    const float albedoSheenScaling = 1.0;
+#endif
     float3 color = lerp(f_dielectric_brdf_ibl, f_metal_brdf_ibl, mi.metallic);
     color = f_sheen + color * albedoSheenScaling;
     color = lerp(color, clearcoat_brdf, clearcoatFactor * clearcoatFresnel);
@@ -240,8 +296,8 @@ float3 layerColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float
     // USE_PUNCTUAL
     [branch] if (lightInfo.x != 0u)
     {
-        color += punctualLightingLayer(input.worldPosition, n, ng, v, mi, clearcoatFactor, clearcoatFresnel,
-                                       iridescenceFresnel_dielectric, iridescenceFresnel_metallic);
+        color += punctualLightingExt(input.worldPosition, n, ng, v, mi, clearcoatFactor, clearcoatFresnel,
+                                     iridescenceFresnel_dielectric, iridescenceFresnel_metallic);
     }
     ccWeight = clearcoatFactor * clearcoatFresnel;
     return color;
@@ -347,8 +403,8 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
     const LayerSamples layerSamples = sampleLayer(input.uv0, input.uv1);
 #endif
 #if FG_TRANSMISSION_VOLUME
-    // TRANS group (plan F6 Task 4 stub: the base result). Tasks 7 / 8 port getTransmissionInfo, getVolumeInfo,
-    // dispersion and getDiffuseTransmissionInfo here.
+    // TRANS group (plan F6 Task 7): every TRANS texture sampled here, in uniform control flow.
+    const TransSamples transSamples = sampleTrans(input.uv0, input.uv1);
 #endif
 
     // Occlusion applies to the IBL term only (sampled here, in uniform control flow, for both branches below).
@@ -357,9 +413,16 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
     // getIorInfo: f0_dielectric = vec3(pow((u_Ior - 1.0) / (u_Ior + 1.0), 2.0)). A uniform branch with the lighting in
     // both arms: the arm without the extension passes the constant, so its code (and every F2-F5 render) stays as the
     // compiler folded it before (a variable f0 changed the FXC result of TextureCoordinateTest).
-#if FG_CLEARCOAT_SHEEN_SPEC
+#if FG_CLEARCOAT_SHEEN_SPEC || FG_TRANSMISSION_VOLUME
     float3 ccWeight = float3(0.0, 0.0, 0.0); // clearcoatFactor * clearcoatFresnel (plan F6 Task 5)
-    color = layerColor(input, n, t, b, ng, v, baseColor.rgb, metallic, perceptualRoughness, ao, layerSamples, ccWeight);
+    color = extColor(input, n, t, b, ng, v, baseColor.rgb, metallic, perceptualRoughness, ao,
+#if FG_CLEARCOAT_SHEEN_SPEC
+                     layerSamples,
+#endif
+#if FG_TRANSMISSION_VOLUME
+                     transSamples,
+#endif
+                     ccWeight);
 #else
     [branch] if (materialFlags2.x != 0u)
     {
@@ -378,7 +441,7 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
     // pbrShader: f_emissive = u_EmissiveFactor; MATERIAL_EMISSIVE_STRENGTH: f_emissive *= u_EmissiveStrength (plan F6
     // Task 3; 1 without the extension); HAS_EMISSIVE_MAP: f_emissive *= texture(...).rgb.
     const float3 f_emissive = emissiveFactor.rgb * extParams0.x * emissiveSample;
-#if FG_CLEARCOAT_SHEEN_SPEC
+#if FG_CLEARCOAT_SHEEN_SPEC || FG_TRANSMISSION_VOLUME
     color = f_emissive * (1.0 - ccWeight) + color; // pbrShader: f_emissive * (1.0 - clearcoatFactor * clearcoatFresnel)
 #else
     color = f_emissive + color;
@@ -398,6 +461,11 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
             discard;
         }
         baseColor.a = 1.0;
+    }
+    if (frameFlags.w != 0u)
+    {
+        // LINEAR_OUTPUT (pbrShader; plan F6 Task 7 transmission pass): the linear colour, no exposure / tonemap / gamma.
+        return float4(color, baseColor.a);
     }
     return float4(toneMapOutput(color, iblParams.x, frameFlags.x, frameFlags.y), baseColor.a);
 }

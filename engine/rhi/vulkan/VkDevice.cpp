@@ -371,6 +371,11 @@ void VulkanDevice::queryCaps(const VkPhysicalDeviceProperties& props) {
         c.blend = (o & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT) != 0;
         c.depth = (o & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0;
         c.vertex = (fp.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT) != 0;
+        // Plan F6 Task 7 (generateMips): a linear vkCmdBlitImage chain of a colour attachment.
+        constexpr VkFormatFeatureFlags kMipGen = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT |
+                                                 VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
+                                                 VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
+        c.mipGen = (o & kMipGen) == kMipGen;
         caps_.formatSupport.emplace_back(fmt, c);
     }
     // textureCompressionBC covers BC1..BC7.

@@ -157,7 +157,7 @@ TEST_CASE("capsToJson: nested objects, typed values, note") {
     CHECK(j.at("computeShaders") == true);
     CHECK(j.at("formatSupport").at("RGBA8_UNORM") ==
           nlohmann::json({{"sample", true}, {"filter", true}, {"render", true}, {"blend", true}, {"depth", false},
-                          {"vertex", false}}));
+                          {"vertex", false}, {"mipGen", false}}));
     CHECK(j.at("msaaSampleCounts") == 13);
     CHECK(j.at("note") == "API limits, not real FL10 hardware");
     CHECK_FALSE(nlohmann::json::parse(capsToJson(caps, "")).contains("note"));
@@ -183,6 +183,9 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         REQUIRE_MESSAGE(again.has_value(), (again ? std::string() : again.error().message));
         CHECK(*again == *c);
         CHECK(c->maxSamplerAnisotropy == 16); // plan F6 Task 2: D3D11 16 at every FL, RTX 3070 Ti Vulkan limit 16
+        // Plan F6 Task 7: RGBA8_UNORM (the transmission target) has mip generation on every recorded device; depth none.
+        CHECK(c->format(Format::RGBA8_UNORM).mipGen);
+        CHECK_FALSE(c->format(Format::D32_FLOAT).mipGen);
         // The file itself is capsToJson output (+ note): re-serialising gives the same fields.
         CHECK(nlohmann::json::parse(capsToJson(*c, "")) ==
               [&] { auto j = nlohmann::json::parse(text); j.erase("note"); return j; }());
@@ -194,7 +197,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
     t1.tier = 1;
     t1.apiVersion = "11_1";
     t1.adapterName = "Gerät ç";
-    t1.formatSupport = {{Format::RGBA8_UNORM, FormatCaps{true, true, true, true, false, true}}};
+    t1.formatSupport = {{Format::RGBA8_UNORM, FormatCaps{true, true, true, true, false, true, true}}};
     t1.maxBindingsPerStage = {14, 128, 16, 8};
     t1.bc = t1.bc6h7 = true;
     t1.msaaSampleCounts = 13;

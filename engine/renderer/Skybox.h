@@ -18,6 +18,7 @@ struct BackgroundParams {
     float lod = 0.0f; // u_EnvBlurNormalized * (u_MipCount - 1)
     bool gammaEncode = true;
     uint32_t tonemap = 0;
+    bool linearOutput = false; // plan F6 Task 7: cubemap.frag LINEAR_OUTPUT (the transmission pass)
 };
 
 class BackgroundPass {

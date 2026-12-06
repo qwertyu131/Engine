@@ -57,14 +57,14 @@ class MatrixTest(unittest.TestCase):
         # with a lit group), so 20 per target and stage, dxbc 40.
         perms = cs.load_permutations(PERMS)
         jobs = cs.expand_jobs(perms)
-        # Plan F6 Task 5: the GLSL ES targets build 12 (no LAYER1, "targetAxisOff").
-        self.assertEqual(len(jobs), (4 * 20 + 2 * 12 + 40) * 2)
+        # Plan F6 Task 5: the GLSL ES targets build 12 (no LAYER1, "targetAxisOff"); Task 7: 8 (no TRANS1 either).
+        self.assertEqual(len(jobs), (4 * 20 + 2 * 8 + 40) * 2)
         per = {}
         for j in jobs:
             per[(j.target, j.stage)] = per.get((j.target, j.stage), 0) + 1
         self.assertEqual({k: v for k, v in per.items() if v != 20},
-                         {("dxbc", "vs"): 40, ("dxbc", "fs"): 40, ("glsl-es300", "vs"): 12, ("glsl-es300", "fs"): 12,
-                          ("glsl-es320", "vs"): 12, ("glsl-es320", "fs"): 12})
+                         {("dxbc", "vs"): 40, ("dxbc", "fs"): 40, ("glsl-es300", "vs"): 8, ("glsl-es300", "fs"): 8,
+                          ("glsl-es320", "vs"): 8, ("glsl-es320", "fs"): 8})
         self.assertEqual(len(per), 14)
         self.assertEqual({t for j in jobs if j.target == "glsl-es300" for t in [j.defines["TIER"]]}, {"0"})
         self.assertEqual({t for j in jobs if j.target == "dxil" for t in [j.defines["TIER"]]}, {"2"})
@@ -93,20 +93,23 @@ class MatrixTest(unittest.TestCase):
     def test_glsl_es_targets_build_no_layer_keys(self) -> None:
         # Plan F6 Task 5 (accepted for F6 only, plan owner decision answer 3, 2026-12-05): GLSL ES flattens (space, index) to
         # space * 16 + index, and the LAYER bindings (space2 t12..t21, s22..s26) do not fit 16 per space. The
-        # "targetAxisOff" rule drops the LAYER1 define sets of glsl-es300 / glsl-es320: 4 deform x (1 unlit + 2 lit
-        # TRANS) = 12 per tier there, every other target keeps 20.
+        # "targetAxisOff" rule drops the LAYER1 define sets of glsl-es300 / glsl-es320; plan F6 Task 7 (the same answer:
+        # "no TRANS1") also the TRANS1 ones (space2 t27..t30, s31, s32): 4 deform x (1 unlit + 1 lit) = 8 per tier there,
+        # every other target keeps 20.
         perms = cs.load_permutations(PERMS)
         self.assertEqual({(e["target"], e["axis"]) for e in perms["targetAxisOff"]},
-                         {("glsl-es300", "FG_CLEARCOAT_SHEEN_SPEC"), ("glsl-es320", "FG_CLEARCOAT_SHEEN_SPEC")})
+                         {("glsl-es300", "FG_CLEARCOAT_SHEEN_SPEC"), ("glsl-es320", "FG_CLEARCOAT_SHEEN_SPEC"),
+                          ("glsl-es300", "FG_TRANSMISSION_VOLUME"), ("glsl-es320", "FG_TRANSMISSION_VOLUME")})
         jobs = [j for j in cs.expand_jobs(perms) if j.entry == "PSMain"]
         per: dict[str, int] = {}
         for j in jobs:
             per[j.target] = per.get(j.target, 0) + 1
-        self.assertEqual(per, {"dxil": 20, "spirv": 20, "msl": 20, "dxbc": 40, "glsl-es320": 12, "wgsl": 20,
-                               "glsl-es300": 12})
+        self.assertEqual(per, {"dxil": 20, "spirv": 20, "msl": 20, "dxbc": 40, "glsl-es320": 8, "wgsl": 20,
+                               "glsl-es300": 8})
         for j in jobs:
             if j.target.startswith("glsl-es"):
                 self.assertEqual(j.defines["FG_CLEARCOAT_SHEEN_SPEC"], "0", j.key)
+                self.assertEqual(j.defines["FG_TRANSMISSION_VOLUME"], "0", j.key)
 
     def test_target_axis_off_names_must_exist(self) -> None:
         perms = json.loads(PERMS.read_text(encoding="utf-8"))
@@ -174,17 +177,18 @@ class RunTest(unittest.TestCase):
             s = json.loads((out / "summary.json").read_text(encoding="utf-8"))
             # Plan F6 Task 4: 20 define sets per tier (dxbc 40): (6 x 20 + 40) x 2 entries = 320; msl 40 PENDING-CI.
             # Plan F6 Task 5: the two GLSL ES targets build 12 (no LAYER1): (4 x 20 + 2 x 12 + 40) x 2 = 288.
-            self.assertEqual(s["total"], 288)
-            self.assertEqual(s["ok"], 248)
+            # Plan F6 Task 7: 8 (no TRANS1 either): (4 x 20 + 2 x 8 + 40) x 2 = 272.
+            self.assertEqual(s["total"], 272)
+            self.assertEqual(s["ok"], 232)
             self.assertEqual(s["failed"], [])
             self.assertEqual(len(s["pendingCi"]), 40)
             self.assertTrue(all("msl" in p for p in s["pendingCi"]))
             self.assertIsInstance(s["msTotal"], (int, float))
-            self.assertEqual(len(s["items"]), 288)
+            self.assertEqual(len(s["items"]), 272)
             self.assertEqual(s["items"][0]["bytes"], 10)
             # One output directory per (target, permutation): nothing overwritten.
             dirs = {c[c.index("--out") + 1] for c in fake.calls}
-            self.assertEqual(len(dirs), 144)  # plan F6 Task 5: 160 - 2 GLSL ES targets x 8 LAYER1 keys
+            self.assertEqual(len(dirs), 136)  # plan F6 Task 5: 160 - 2 GLSL ES x 8 LAYER1; Task 7: - 2 x 4 TRANS1
             self.assertTrue(all("--validate" in c for c in fake.calls))
 
     def test_failure_exits_1_and_is_listed(self) -> None:

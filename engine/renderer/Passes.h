@@ -6,6 +6,13 @@
 //   3. opaque + mask front-to-back (MASK discards below alphaCutoff in pbr.hlsl);
 //   4. blend back-to-front (standard alpha blending, depth test, no depth write).
 // The tonemap runs in the fragment shaders (shaders/post/tonemap.hlsl).
+// Plan F6 Task 7 (KHR_materials_transmission, Transmission.h): a draw whose key keeps the TRANS group and whose
+// material has the transmission bit (kExtTransmission, with r.Transmission.Enable = 1) is transmissive: it leaves the
+// opaque / blend lists. With at least one, before the render pass the transmission pass renders the environment, the
+// opaque draws and (r.Transmission.Quality 3) the blend draws with LINEAR_OUTPUT into its target and generates the mips;
+// the main pass order becomes background, opaque front-to-back, transmissive back-to-front (Sample-Renderer
+// sortPrimitivesByDepth; its pipeline as its alphaMode says), blend back-to-front. A scene without a transmissive draw
+// records exactly the F5 commands and allocates no target.
 // Punctual lights and shadows (plan F3 Task 7, Lights.h / Shadows.h): before the render pass, a depth-only pass renders
 // the casters (OPAQUE + MASK triangles; BLEND casts none) of every shadow tile into the D32 shadow atlas
 // (shaders/shadow/shadow.hlsl, cull none, frustum-culled per tile); the lit pass binds space1 = the object's light list
@@ -29,6 +36,7 @@
 #include "RenderSettings.h"
 #include "Shadows.h"
 #include "Skybox.h"
+#include "Transmission.h"
 #include "scene/Animation.h"
 #include "scene/Scene.h"
 
@@ -89,6 +97,11 @@ public:
     uint32_t lastShadowTiles() const { return lastShadowTiles_; }
     uint32_t lastShadowTilesDrawn() const { return lastShadowTilesDrawn_; }
     uint32_t lastShadowDraws() const { return lastShadowDraws_; }
+    // Plan F6 Task 7: CPU milliseconds of the last record()'s transmission pass (its pipelines, groups and commands; 0
+    // when it did not run: no transmissive draw) (FrameStats::transmissionMs), and whether the target exists.
+    double lastTransmissionMs() const { return lastTransmissionMs_; }
+    bool transmissionTargetAllocated() const { return transmission_.allocated(); }
+    const TransmissionSettings& transmissionTargetSettings() const { return transmission_.settings(); }
 
     // --- animation (plan F4 Task 3) ---
     // The played animations (indices into ModelData::animations, applied in this order; the caller checks them).
@@ -144,7 +157,8 @@ private:
         std::vector<rhi::BindGroupLayout> layouts;
     };
     // Plan F6 Task 3: the pbr FeatureGroup bits (SKIN / MORPH / UNLIT, later LAYER / TRANS) instead of skin / morph.
-    using PipelineKey = std::tuple<uint8_t, rhi::CullMode, rhi::FrontFace, bool, rhi::PrimitiveTopology>;
+    // Plan F6 Task 7: + the colour format (the transmission target is RGBA8_UNORM, a swapchain may be BGRA8_SRGB).
+    using PipelineKey = std::tuple<uint8_t, rhi::CullMode, rhi::FrontFace, bool, rhi::PrimitiveTopology, rhi::Format>;
 
     ModelRenderer(rhi::IDevice& d, const asset::ModelData& m, scene::SceneInstance& s)
         : dev_(d), model_(m), scene_(s) {}
@@ -171,7 +185,9 @@ private:
     PermutationKey keyOf(const DrawItem& item) const;
     PermutationKey shadowKeyOf(const DrawItem& item) const;
     Result<const Permutation*> permutation(const PermutationKey& key);
-    Result<const Pipeline*> pipeline(const DrawItem& item);
+    Result<const Pipeline*> pipeline(const DrawItem& item, rhi::Format color);
+    // Plan F6 Task 7: the draw is transmissive (TRANS group kept and the material's kExtTransmission bit).
+    static bool transmissive(const DrawItem& item);
     Result<rhi::BindGroupHandle> group(const Pipeline& p, uint32_t space, const std::map<std::string, Resource>& res);
     using MaterialGroups = std::map<std::tuple<int, uint8_t>, rhi::BindGroupHandle>; // material, key groups
     using DrawGroups = std::map<std::tuple<uint32_t, uint32_t, bool, bool>, rhi::BindGroupHandle>;
@@ -203,6 +219,11 @@ private:
     std::map<uint8_t, Permutation> permutations_; // by FeatureGroup bits (plan F6 Task 3)
     std::map<PipelineKey, Pipeline> pipelines_;
     BackgroundPass background_;
+    // Plan F6 Task 7: the transmission pass and its RGBA8_UNORM background pipeline (made on the first transmissive frame).
+    TransmissionPass transmission_;
+    BackgroundPass transmissionBackground_;
+    bool transmissionBackgroundReady_ = false;
+    double lastTransmissionMs_ = 0.0;
     EnvironmentDesc environment_;
     std::vector<rhi::Handle> iblOwned_;              // IBL textures / samplers (released on setEnvironment)
     std::map<std::string, Resource> frameResources_; // IBL textures / samplers

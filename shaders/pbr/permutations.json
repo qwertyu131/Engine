@@ -16,7 +16,9 @@
   "exclusive": [["FG_UNLIT", "FG_CLEARCOAT_SHEEN_SPEC"], ["FG_UNLIT", "FG_TRANSMISSION_VOLUME"]],
   "targetAxisOff": [
     { "target": "glsl-es300", "axis": "FG_CLEARCOAT_SHEEN_SPEC", "reason": "plan F6 Task 5: GLSL ES flattens (space, index) to space * 16 + index; the LAYER bindings (space2 t12..t21, s22..s26) exceed 16 per space (shaderc rejects them by name). Accepted for F6 only (plan owner decision answer 3, 2026-12-05; spec 6.2 GLES row): T0 GLES 3.0 may keep FALLBACK base PBR, T1 GLES 3.2 must provide the LAYER / TRANS groups by its F10 / F11 gate" },
-    { "target": "glsl-es320", "axis": "FG_CLEARCOAT_SHEEN_SPEC", "reason": "plan F6 Task 5: as glsl-es300 (space * 16 + index flattening, LAYER bindings past index 15)" }
+    { "target": "glsl-es320", "axis": "FG_CLEARCOAT_SHEEN_SPEC", "reason": "plan F6 Task 5: as glsl-es300 (space * 16 + index flattening, LAYER bindings past index 15)" },
+    { "target": "glsl-es300", "axis": "FG_TRANSMISSION_VOLUME", "reason": "plan F6 Task 7: as the LAYER group (plan owner decision answer 3, 2026-12-05, 'no TRANS1'): the TRANS bindings (space2 t27..t30, s31, s32) are past index 15 of the space * 16 + index flattening; T0 GLES 3.0 may keep FALLBACK base PBR, T1 GLES 3.2 must provide the group by its F10 / F11 gate" },
+    { "target": "glsl-es320", "axis": "FG_TRANSMISSION_VOLUME", "reason": "plan F6 Task 7: as glsl-es300 (TRANS bindings past index 15)" }
   ],
   "targets": {
     "dxil":       { "tiers": [2], "backend": "D3D12" },

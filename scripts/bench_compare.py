@@ -24,7 +24,11 @@ Exit codes:
        steps (...)". The numbers then measure the 15.625 ms system timer tick, not the frame: a binary whose D3D11
        GPU wait polls GetData(EVENT) (before the F5 ID3D11Fence wait) blocks on the tick. Checked before the noise and
        regression rules; a floored pass is not compared.
-Scenes file: {"scenes": [{"name", "scene" (builtin:* or repo-relative path), "args": [...], "backends": [...]}]}.
+Scenes file: {"scenes": [{"name", "scene" (builtin:* or repo-relative path), "args": [...], "backends": [...],
+"baseline" (optional, plan F6 Task 7: the phase that added the scene, e.g. "F6")}]}. A scene with "baseline" is measured
+and reported like the others (noise and timer-floor rules included), but its delta is not a regression: binary A (the
+previous phase's gate) cannot render what the scene measures (DragonAttenuation's transmission pass), so its numbers
+are the new phase's baseline, gated from the next phase on (drop the key then).
 Stdlib only.
 """
 from __future__ import annotations
@@ -78,6 +82,8 @@ def load_scenes(path: Path) -> list[dict]:
         b = s.get("backends")
         if not isinstance(b, list) or not b or not all(x in ("vulkan", "d3d11") for x in b):
             raise BenchError(f"scene '{s['name']}': 'backends' must be a non-empty list of vulkan / d3d11")
+        if "baseline" in s and (not isinstance(s["baseline"], str) or not s["baseline"]):
+            raise BenchError(f"scene '{s['name']}': 'baseline' must be a non-empty string (the phase that added it)")
     return scenes
 
 
@@ -163,6 +169,8 @@ def bench(a: str, b: str, scenes: list[dict], runs: int, frames: int, size: tupl
         results[k] = {"scene": s["name"], "backend": be, "a_runs": ta, "b_runs": tb, "a_median": ma, "b_median": mb,
                       "a_p95": p95s[k]["a"], "b_p95": p95s[k]["b"],
                       "delta_pct": (mb - ma) / ma * 100.0 if ma > 0 else float("inf")}
+        if s.get("baseline"):
+            results[k]["baseline"] = s["baseline"]  # plan F6 Task 7: reported, not gated
         for label, t in (("A", ta), ("B", tb)):
             if min(t) <= 0 or max(t) / min(t) > NOISE_LIMIT:
                 noisy.append(f"{k} {label} (max / min {max(t) / min(t) if min(t) > 0 else float('inf'):.3f})")
@@ -181,8 +189,9 @@ def write_reports(res: dict, out: Path) -> None:
              f"A: `{res['a']}`", f"B: `{res['b']}`", "",
              "| scene | backend | A median ms | B median ms | delta |", "|---|---|---|---|---|"]
     for r in res["results"].values():
+        note = f" (new {r['baseline']} baseline, not gated)" if r.get("baseline") else ""
         lines.append(f"| {r['scene']} | {r['backend']} | {r['a_median']:.3f} | {r['b_median']:.3f} | "
-                     f"{r['delta_pct']:+.1f} % |")
+                     f"{r['delta_pct']:+.1f} %{note} |")
     if res["noisy"]:
         lines += ["", f"**{NOISY_MESSAGE}**: " + ", ".join(res["noisyPairs"])]
     for t in res["timerFloor"]:
@@ -228,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     if res["noisy"]:
         print(f"bench_compare: {NOISY_MESSAGE}: " + ", ".join(res["noisyPairs"]), file=sys.stderr)
         return EXIT_NOISY
-    regressions = [k for k, r in res["results"].items() if r["delta_pct"] > REGRESSION_PCT]
+    regressions = [k for k, r in res["results"].items() if r["delta_pct"] > REGRESSION_PCT and not r.get("baseline")]
     if regressions:
         print(f"bench_compare: regression > 10 %: {', '.join(regressions)}", file=sys.stderr)
         return EXIT_REGRESSION

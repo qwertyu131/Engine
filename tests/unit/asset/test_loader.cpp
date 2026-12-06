@@ -628,15 +628,19 @@ TEST_CASE("Extensions.cpp (plan F6 Task 3): unlit, emissive_strength, ior, KHR_n
                                      // Plan F6 Task 6.
                                      std::pair{"IridescenceMetallicSpheres", "KHR_materials_iridescence"},
                                      std::pair{"AnisotropyStrengthTest", "KHR_materials_anisotropy"},
-                                     std::pair{"TrafficCone", "KHR_materials_retroreflection"}}) {
+                                     std::pair{"TrafficCone", "KHR_materials_retroreflection"},
+                                     // Plan F6 Task 7.
+                                     std::pair{"TransmissionTest", "KHR_materials_transmission"},
+                                     std::pair{"AttenuationTest", "KHR_materials_volume"},
+                                     std::pair{"DispersionTest", "KHR_materials_dispersion"}}) {
         CAPTURE(model);
         const Loaded l = load(sampleFile(model, "glTF"));
         (void)ok(l);
         CHECK_MESSAGE(!l.has(Diagnostic::Info, ext), l.all());
     }
     // Still LaterPhase (their tasks flip them): the info line stays.
-    const Loaded tr = load(sampleFile("TransmissionTest", "glTF"));
-    CHECK_MESSAGE(tr.has(Diagnostic::Info, "KHR_materials_transmission"), tr.all());
+    const Loaded tr = load(sampleFile("DiffuseTransmissionTest", "glTF"));
+    CHECK_MESSAGE(tr.has(Diagnostic::Info, "KHR_materials_diffuse_transmission"), tr.all());
 }
 
 } // TEST_SUITE

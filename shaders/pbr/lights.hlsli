@@ -9,7 +9,10 @@
 //                  plan F6 Task 5: punctualLightingLayer, the same loop of the LAYER group with specular (f0 / f90 /
 //                  specularWeight from MaterialInfo), clearcoat (l_clearcoat_brdf) and sheen (l_sheen,
 //                  l_albedoSheenScaling) as pbrShader writes them; Task 6: anisotropy, iridescence and
-//                  retroreflection (punctualMetalDielectric);
+//                  retroreflection (punctualMetalDielectric); Task 7: punctualLightingExt (renamed from
+//                  punctualLightingLayer) for the LAYER and TRANS groups, with MATERIAL_TRANSMISSION / VOLUME
+//                  (volume.hlsli: the transmission ray moves pointToLight, transmittedLight replaces l_diffuse by
+//                  transmissionFactor);
 //   brdf.glsl      F_Schlick, V_GGX, D_GGX, BRDF_lambertian, BRDF_specularGGX (shaders/common/brdf.hlsli, F1).
 // Light values come from light.js toUniform (direction = node rotation of (0, 0, -1), position = node translation, range
 // -1 or the glTF range, cone cosines) through engine/renderer/Lights.cpp. No unit conversion (Sample-Renderer uses the
@@ -28,6 +31,7 @@
 #include "../common/bindings.hlsli"
 #include "../common/brdf.hlsli"
 #include "material_info.hlsli"
+#include "volume.hlsli"
 
 // punctual.glsl getRangeAttenuation
 float getRangeAttenuation(float range, float distance)
@@ -206,12 +210,15 @@ float3 punctualLighting(float3 worldPos, float3 n, float3 ng, float3 v, float3 b
     return color;
 }
 
-#if FG_CLEARCOAT_SHEEN_SPEC
+#if FG_CLEARCOAT_SHEEN_SPEC || FG_TRANSMISSION_VOLUME
 // Plan F6 Task 6: the metal and dielectric BRDFs of one light for a view direction `v` (pbrShader's loop body:
 // dielectric / metal Fresnel at V.H, l_specular_* from BRDF_specularGGXAnisotropy (MATERIAL_ANISOTROPY) or
 // BRDF_specularGGX, the iridescence mix). Called with V, and with V_retro for KHR_materials_retroreflection.
-void punctualMetalDielectric(float3 n, float3 v, float3 l, MaterialInfo mi, uint ext, float3 intensity, float3 l_diffuse,
-                             float3 iridescenceFresnel_dielectric, float3 iridescenceFresnel_metallic,
+// Plan F6 Task 7: h, NdotL, NdotH and VdotH come from `l` (pbrShader computes them before MATERIAL_TRANSMISSION moves
+// pointToLight); `lMoved` is pbrShader's reassigned l (normalize(pointToLight - transmissionRay); = l without
+// transmission), which only BRDF_specularGGXAnisotropy receives, as in the GLSL.
+void punctualMetalDielectric(float3 n, float3 v, float3 l, float3 lMoved, MaterialInfo mi, uint ext, float3 intensity,
+                             float3 l_diffuse, float3 iridescenceFresnel_dielectric, float3 iridescenceFresnel_metallic,
                              out float3 l_metal_brdf, out float3 l_dielectric_brdf)
 {
     const float3 h = normalize(l + v);
@@ -224,13 +231,15 @@ void punctualMetalDielectric(float3 n, float3 v, float3 l, MaterialInfo mi, uint
     float3 l_specular_metal = float3(0.0, 0.0, 0.0);
     if (lightInfo.y != 0u) // r.Lighting.Specular
     {
+#if FG_CLEARCOAT_SHEEN_SPEC
         if ((ext & EXT_ANISOTROPY) != 0u)
         {
             l_specular_metal = intensity * NdotL *
-                               BRDF_specularGGXAnisotropy(mi.alphaRoughness, mi.anisotropyStrength, n, v, l, h,
+                               BRDF_specularGGXAnisotropy(mi.alphaRoughness, mi.anisotropyStrength, n, v, lMoved, h,
                                                           mi.anisotropicT, mi.anisotropicB);
         }
         else
+#endif
         {
             l_specular_metal = intensity * NdotL * BRDF_specularGGX(mi.alphaRoughness, NdotL, NdotV, NdotH);
         }
@@ -238,6 +247,7 @@ void punctualMetalDielectric(float3 n, float3 v, float3 l, MaterialInfo mi, uint
     const float3 l_specular_dielectric = l_specular_metal;
     l_metal_brdf = metal_fresnel * l_specular_metal;
     l_dielectric_brdf = lerp(l_diffuse, l_specular_dielectric, dielectric_fresnel);
+#if FG_CLEARCOAT_SHEEN_SPEC
     if ((ext & EXT_IRIDESCENCE) != 0u)
     {
         l_metal_brdf = lerp(l_metal_brdf, l_specular_metal * iridescenceFresnel_metallic, mi.iridescenceFactor);
@@ -245,17 +255,23 @@ void punctualMetalDielectric(float3 n, float3 v, float3 l, MaterialInfo mi, uint
                                                             iridescenceFresnel_dielectric),
                                  mi.iridescenceFactor);
     }
+#endif
 }
 
 // Plan F6 Task 5 / 6: the pbrShader USE_PUNCTUAL loop with the LAYER extensions (MATERIAL_SPECULAR through
 // MaterialInfo's f0_dielectric / f90_dielectric / specularWeight, MATERIAL_ANISOTROPY, MATERIAL_IRIDESCENCE,
 // MATERIAL_CLEARCOAT, MATERIAL_SHEEN; the extension bits of MaterialExt.extFlags.x replace the defines), and
-// KHR_materials_retroreflection by its registry README (pbr.hlsl layerColor: the metal / dielectric BRDFs blended with
-// their V_retro variants by w; clearcoat and sheen keep V). Without transmission, `intensity` = `lightIntensity`
-// (pbrShader recomputes it after the transmission ray moves pointToLight). The two engine additions
-// (r.Lighting.Specular, shadow visibility) apply as in punctualLighting; r.Lighting.Specular = 0 clears l_specular_*
-// only.
-float3 punctualLightingLayer(float3 worldPos, float3 n, float3 ng, float3 v, MaterialInfo mi, float clearcoatFactor,
+// KHR_materials_retroreflection by its registry README (pbr.hlsl extColor: the metal / dielectric BRDFs blended with
+// their V_retro variants by w; clearcoat and sheen keep V). Plan F6 Task 7 (TRANS group, MATERIAL_TRANSMISSION):
+// transmissionRay = getVolumeTransmissionRay(n, v, thickness, ior, u_ModelMatrix); pointToLight -= transmissionRay;
+// l = normalize(pointToLight); transmittedLight = lightIntensity * getPunctualRadianceTransmission(n, v, l,
+// alphaRoughness, f0_dielectric, f90, baseColor, ior), MATERIAL_VOLUME: attenuated over length(transmissionRay);
+// l_diffuse = mix(l_diffuse, transmittedLight, transmissionFactor); then `intensity` = getLighIntensity(light, the moved
+// pointToLight), and the moved l reaches the anisotropic BRDF and the clearcoat term while h / NdotL / NdotH / VdotH stay
+// those of the original l (the GLSL's order). Without transmission `intensity` = `lightIntensity` and l is unchanged.
+// The two engine additions (r.Lighting.Specular, shadow visibility) apply as in punctualLighting; r.Lighting.Specular = 0
+// clears l_specular_* only.
+float3 punctualLightingExt(float3 worldPos, float3 n, float3 ng, float3 v, MaterialInfo mi, float clearcoatFactor,
                              float3 clearcoatFresnel, float3 iridescenceFresnel_dielectric,
                              float3 iridescenceFresnel_metallic)
 {
@@ -277,28 +293,53 @@ float3 punctualLightingLayer(float3 worldPos, float3 n, float3 ng, float3 v, Mat
         const float NdotH = clampedDot(n, h);
         const float VdotH = clampedDot(v, h);
         const float3 lightIntensity = getLightIntensity(i, pointToLight);
+#if FG_TRANSMISSION_VOLUME
+        float3 l_diffuse = lightIntensity * NdotL * BRDF_lambertian(baseColor);
+        float3 lMoved = l;
+        float3 intensity = lightIntensity;
+        [branch] if ((ext & EXT_TRANSMISSION) != 0u)
+        {
+            const float3 transmissionRay = getVolumeTransmissionRay(n, v, mi.thickness, mi.ior, world);
+            const float3 movedPointToLight = pointToLight - transmissionRay;
+            lMoved = normalize(movedPointToLight);
+            float3 transmittedLight = lightIntensity * getPunctualRadianceTransmission(n, v, lMoved, mi.alphaRoughness,
+                                                                                       mi.f0_dielectric, mi.f90,
+                                                                                       baseColor, mi.ior);
+            if ((ext & EXT_VOLUME) != 0u)
+            {
+                transmittedLight = applyVolumeAttenuation(transmittedLight, length(transmissionRay), mi.attenuationColor,
+                                                          mi.attenuationDistance);
+            }
+            l_diffuse = lerp(l_diffuse, transmittedLight, mi.transmissionFactor);
+            intensity = getLightIntensity(i, movedPointToLight);
+        }
+#else
         const float3 l_diffuse = lightIntensity * NdotL * BRDF_lambertian(baseColor);
+        const float3 lMoved = l;
         const float3 intensity = lightIntensity;
+#endif
         float3 l_metal_brdf, l_dielectric_brdf;
-        punctualMetalDielectric(n, v, l, mi, ext, intensity, l_diffuse, iridescenceFresnel_dielectric,
+        punctualMetalDielectric(n, v, l, lMoved, mi, ext, intensity, l_diffuse, iridescenceFresnel_dielectric,
                                 iridescenceFresnel_metallic, l_metal_brdf, l_dielectric_brdf);
+        float3 l_clearcoat_brdf = float3(0.0, 0.0, 0.0);
+        float3 l_sheen = float3(0.0, 0.0, 0.0);
+        float l_albedoSheenScaling = 1.0;
+#if FG_CLEARCOAT_SHEEN_SPEC
         [branch] if (mi.retroreflectionWeight != 0.0)
         {
             // README [Retroreflection]: mix(brdf, brdf_retro, w) for the metal and the dielectric BRDF.
             float3 retroMetal, retroDielectric;
-            punctualMetalDielectric(n, vRetro, l, mi, ext, intensity, l_diffuse, iridescenceFresnel_dielectric,
+            punctualMetalDielectric(n, vRetro, l, lMoved, mi, ext, intensity, l_diffuse, iridescenceFresnel_dielectric,
                                     iridescenceFresnel_metallic, retroMetal, retroDielectric);
             l_metal_brdf = lerp(l_metal_brdf, retroMetal, mi.retroreflectionWeight);
             l_dielectric_brdf = lerp(l_dielectric_brdf, retroDielectric, mi.retroreflectionWeight);
         }
-        float3 l_clearcoat_brdf = float3(0.0, 0.0, 0.0);
         [branch] if ((ext & EXT_CLEARCOAT) != 0u)
         {
-            l_clearcoat_brdf = intensity * getPunctualRadianceClearCoat(mi.clearcoatNormal, v, l, h, VdotH, mi.clearcoatF0,
-                                                                        mi.clearcoatF90, mi.clearcoatRoughness);
+            l_clearcoat_brdf = intensity * getPunctualRadianceClearCoat(mi.clearcoatNormal, v, lMoved, h, VdotH,
+                                                                        mi.clearcoatF0, mi.clearcoatF90,
+                                                                        mi.clearcoatRoughness);
         }
-        float3 l_sheen = float3(0.0, 0.0, 0.0);
-        float l_albedoSheenScaling = 1.0;
         [branch] if ((ext & EXT_SHEEN) != 0u)
         {
             l_sheen = intensity * getPunctualRadianceSheen(mi.sheenColorFactor, mi.sheenRoughnessFactor, NdotL, NdotV,
@@ -307,6 +348,7 @@ float3 punctualLightingLayer(float3 worldPos, float3 n, float3 ng, float3 v, Mat
                 min(1.0 - max3(mi.sheenColorFactor) * albedoSheenScalingLUT(NdotV, mi.sheenRoughnessFactor),
                     1.0 - max3(mi.sheenColorFactor) * albedoSheenScalingLUT(NdotL, mi.sheenRoughnessFactor));
         }
+#endif
         float3 l_color = lerp(l_dielectric_brdf, l_metal_brdf, mi.metallic);
         l_color = l_sheen + l_color * l_albedoSheenScaling;
         l_color = lerp(l_color, l_clearcoat_brdf, clearcoatFactor * clearcoatFresnel);

@@ -470,10 +470,12 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
             x.retroreflection[0] = in.retroreflection->retroreflectionFactor;
         }
         x.transmission[0] = in.transmission ? in.transmission->factor : 0.0f;
-        x.transmission[1] = in.dispersion;
+        // Plan F6 Task 7 (Review Focus 1): dispersion and thicknessFactor clamped to the finite bounds of
+        // scene/Animation.h, as the posed values (ModelRenderer warns once per material and property).
+        x.transmission[1] = std::min(in.dispersion, scene::kMaxDispersion);
         x.attenuation[0] = x.attenuation[1] = x.attenuation[2] = 1.0f;
         if (in.volume) {
-            x.transmission[2] = in.volume->thicknessFactor;
+            x.transmission[2] = std::min(in.volume->thicknessFactor, scene::kMaxThickness);
             x.transmission[3] = std::isfinite(in.volume->attenuationDistance) ? in.volume->attenuationDistance : 0.0f;
             std::copy(in.volume->attenuationColor.begin(), in.volume->attenuationColor.end(), x.attenuation);
         }

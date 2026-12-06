@@ -291,11 +291,11 @@ TEST_CASE("pbr: compiling the same source + defines twice is byte-identical on e
 }
 
 // Plan F6 Task 4 stubbed both feature groups (no-ops). Plan F6 Task 5 fills the LAYER body (clearcoat / sheen /
-// specular): LAYER1 compiles and differs from the base key on SPIR-V, DXIL and WGSL; on GLSL ES it is rejected by name,
-// because the LAYER bindings (space2 t12..) do not fit GLSL ES's space * 16 + index flattening (the reason
-// shaders/pbr/permutations.json "targetAxisOff" builds no LAYER1 key for glsl-es300 / glsl-es320). The TRANS body is
-// still a stub until plan Task 7: TRANS1 equals the base key on every target.
-TEST_CASE("pbr: LAYER1 differs from base (GLSL ES: rejected, 16 per space); TRANS1 still compiles as a no-op") {
+// specular), plan F6 Task 7 the TRANS body (transmission / volume / dispersion): LAYER1 and TRANS1 compile and differ
+// from the base key on SPIR-V, DXIL and WGSL; on GLSL ES both are rejected by name, because their bindings (space2
+// t12.. / t27..) do not fit GLSL ES's space * 16 + index flattening (the reason shaders/pbr/permutations.json
+// "targetAxisOff" builds no LAYER1 / TRANS1 key for glsl-es300 / glsl-es320).
+TEST_CASE("pbr: LAYER1 and TRANS1 differ from base (GLSL ES: both rejected, 16 per space)") {
     for (Target t : {Target::SPIRV, Target::DXIL, Target::GLSL_ES300, Target::WGSL}) {
         CAPTURE(toString(t));
         const Perm p{t == Target::GLSL_ES300 ? 0 : 2, 0, 0, 0};
@@ -312,9 +312,13 @@ TEST_CASE("pbr: LAYER1 differs from base (GLSL ES: rejected, 16 per space); TRAN
         auto a = compile(base, test::tools());
         REQUIRE_MESSAGE(a.has_value(), what(a));
         auto trans = compile(with("FG_TRANSMISSION_VOLUME"), test::tools());
-        REQUIRE_MESSAGE(trans.has_value(), what(trans));
-        CHECK(a->bytecode == trans->bytecode);
-        CHECK(a->text == trans->text);
+        if (t == Target::GLSL_ES300) {
+            REQUIRE_FALSE(trans.has_value());
+            CHECK(trans.error().find("exceeds 16 per space for glsl-es300") != std::string::npos);
+        } else {
+            REQUIRE_MESSAGE(trans.has_value(), what(trans));
+            CHECK((a->bytecode != trans->bytecode || a->text != trans->text));
+        }
         auto layer = compile(with("FG_CLEARCOAT_SHEEN_SPEC"), test::tools());
         if (t == Target::GLSL_ES300) {
             REQUIRE_FALSE(layer.has_value());

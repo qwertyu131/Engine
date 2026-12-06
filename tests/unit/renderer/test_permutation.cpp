@@ -385,11 +385,11 @@ TEST_CASE("plan F6 Task 4 (Review Focus 4): clearcoat textures with two samplers
     CHECK(r->validationErrorCount() == 0);
 }
 
-// Plan F6 Task 5: the LAYER body renders clearcoat, so the LAYER1 key no longer equals its base render; the TRANS group
-// stays a stub until plan Task 7 (equal).
-TEST_CASE("plan F6 Task 4 / 5: TRANS1 renders as the base key (stub body), LAYER1 does not (Task 5), Vulkan, D3D11, FL10_0") {
+// Plan F6 Task 5: the LAYER body renders clearcoat, so the LAYER1 key no longer equals its base render; plan F6 Task 7:
+// the TRANS body renders transmission (the transmission pass), so TRANS1 does not either.
+TEST_CASE("plan F6 Task 5 / 7: LAYER1 and TRANS1 render differently from their base keys, Vulkan, D3D11, FL10_0") {
     for (const auto& [model, cvar, part, same] : {std::tuple{"ClearCoatTest", "r.Material.Clearcoat", "LAYER1", false},
-                                                  std::tuple{"TransmissionTest", "r.Transmission.Enable", "TRANS1", true}}) {
+                                                  std::tuple{"TransmissionTest", "r.Transmission.Enable", "TRANS1", false}}) {
         for (const auto& [b, fl] : {std::pair{eng::rhi::Backend::Vulkan, 0}, std::pair{eng::rhi::Backend::D3D11, 0},
                                     std::pair{eng::rhi::Backend::D3D11, 0xa000}}) {
             CAPTURE(model);

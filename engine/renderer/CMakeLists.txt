@@ -31,6 +31,8 @@ add_library(engine_renderer STATIC
     CapabilityTable.cpp
     Permutation.h
     Permutation.cpp
+    Transmission.h
+    Transmission.cpp
     builtin/Scenes.h
     builtin/Scenes.cpp
     builtin/SceneUtil.h

@@ -7,6 +7,7 @@
 #include "Permutation.h"
 #include "RenderSettings.h"
 #include "TextureUpload.h"
+#include "Transmission.h"
 #include "asset/Extensions.h"
 
 #include <algorithm>
@@ -54,6 +55,8 @@ enum class Detail : uint8_t {
     Basisu,            // the KTX2 transcode target (TextureUpload.cpp transcodeSupport, Ktx2.cpp order)
     Anisotropy,        // plan F6 Task 2: "<n>x, LINEAR mag + MIPMAP_LINEAR min" or the reason it is off
     MaterialExt,       // plan F6 Task 4: the binding-budget group drop, then "renders from F6, Task <n>" (kMaterialExt)
+    Transmission,      // plan F6 Task 7: the group drop, then the transmission pass of r.Transmission.Quality / tier
+    TransmissionFollow, // plan F6 Task 7: volume / dispersion follow the transmission row ("needs ..." without it)
 };
 
 struct Cell {
@@ -93,7 +96,7 @@ constexpr Cell kIrradiance{S::On, "irradiance map"};
 constexpr Cell kOcclusion{S::On, "glTF occlusion texture"};
 constexpr Cell kLayer{S::On, "shader-only (LAYER group)"}; // plan F6 Task 4
 constexpr Cell kTrans{S::On, "shader-only (TRANS group)"};
-constexpr Cell kTransmissionPass{S::On, "transmission pass (TRANS group)"}; // Detail::Transmission from plan F6 Task 7
+constexpr Cell kTransmissionPass{S::On, "transmission pass (TRANS group)"}; // Detail::Transmission (plan F6 Task 7)
 constexpr Cell kVariants{S::On, "material variants (key rebuild per selection)"};
 constexpr Cell kUvTransform{S::On, "shader-only UV matrix (base texture slots; extension slots with their extension)"};
 constexpr Cell kUnlit{S::On, "shader-only (UNLIT key)"};          // plan F6 Task 3
@@ -185,11 +188,11 @@ constexpr CapabilityRow kRows[] = {
         {"0", S::Off, ""}, Use::Extension, "KHR_materials_retroreflection", Detail::MaterialExt},
     {"KHR_materials_transmission", {kTransmissionPass, kTransmissionPass, kTransmissionPass}, CapsReq::None,
         kTransmissionPass, "r.Transmission.Enable", {"0", S::Off, ""}, Use::Extension, "KHR_materials_transmission",
-        Detail::MaterialExt},
+        Detail::Transmission},
     {"KHR_materials_volume", {kTrans, kTrans, kTrans}, CapsReq::None, kTrans, "r.Material.Volume", {"0", S::Off, ""},
-        Use::Extension, "KHR_materials_volume", Detail::MaterialExt},
+        Use::Extension, "KHR_materials_volume", Detail::TransmissionFollow},
     {"KHR_materials_dispersion", {kTrans, kTrans, kTrans}, CapsReq::None, kTrans, "r.Material.Dispersion",
-        {"0", S::Off, ""}, Use::Extension, "KHR_materials_dispersion", Detail::MaterialExt},
+        {"0", S::Off, ""}, Use::Extension, "KHR_materials_dispersion", Detail::TransmissionFollow},
     {"KHR_materials_diffuse_transmission", {kTrans, kTrans, kTrans}, CapsReq::None, kTrans,
         "r.Material.DiffuseTransmission", {"0", S::Off, ""}, Use::Extension, "KHR_materials_diffuse_transmission",
         Detail::MaterialExt},
@@ -209,8 +212,8 @@ constexpr MaterialExtRow kMaterialExt[] = {
     {"KHR_materials_clearcoat", Group::Layer, 0},       {"KHR_materials_sheen", Group::Layer, 0}, // Task 5: rendered
     {"KHR_materials_specular", Group::Layer, 0},        {"KHR_materials_iridescence", Group::Layer, 0}, // Task 6
     {"KHR_materials_anisotropy", Group::Layer, 0},      {"KHR_materials_retroreflection", Group::Layer, 0},
-    {"KHR_materials_transmission", Group::Trans, 7},    {"KHR_materials_volume", Group::Trans, 7},
-    {"KHR_materials_dispersion", Group::Trans, 7},      {"KHR_materials_diffuse_transmission", Group::Trans, 8},
+    {"KHR_materials_transmission", Group::Trans, 0},    {"KHR_materials_volume", Group::Trans, 0}, // Task 7
+    {"KHR_materials_dispersion", Group::Trans, 0},      {"KHR_materials_diffuse_transmission", Group::Trans, 8},
     {"KHR_materials_variants", Group::None, 8},
 };
 const MaterialExtRow* materialExtRow(std::string_view id) {
@@ -252,6 +255,26 @@ std::string groupDrop(Group group, const ResolveInput& in) {
                        worst, limit);
 }
 // clang-format on
+
+// Plan F6 Task 7: the KHR_materials_transmission row past its r.Transmission.Enable = 0 entry: the TRANS group drop,
+// then the transmission pass of this device tier and r.Transmission.Quality (Transmission.h transmissionSettings;
+// reference mode forces quality 3).
+std::pair<S, std::string> transmissionCell(const ResolveInput& in) {
+    if (std::string drop = groupDrop(Group::Trans, in); !drop.empty()) {
+        return {S::Fallback, std::move(drop)};
+    }
+    const RenderCVars& c = renderCVars();
+    const int quality = c.transmissionQuality->getInt();
+    const TransmissionSettings t = transmissionSettings(quality, c.referenceMode->getBool(), in.caps.tier);
+    if (in.caps.tier == 0) {
+        return {S::Fallback, "single-level screen copy, approximate blur (no mips)"};
+    }
+    if (t.approximateBlur) {
+        return {S::Fallback, std::format("{}² copy without mips (r.Transmission.Quality = {})", t.size, quality)};
+    }
+    return {S::On, std::format("transmission pass: {}², mips, {}", t.size,
+                               t.blendInCopy ? "environment + opaque + blend" : "environment + opaque")};
+}
 
 std::string valueText(const CVar& c) {
     const CVarValue& v = c.value();
@@ -472,6 +495,46 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
         }
         if (e->task > 0) {
             out = {out.feature, S::Off, std::format("renders from F6, Task {}", e->task), out.cvar, out.used};
+        }
+        return;
+    }
+    case Detail::Transmission: {
+        if (whenApplied) { // r.Transmission.Enable = 0
+            return;
+        }
+        auto [state, detail] = transmissionCell(in);
+        out = {out.feature, state, std::move(detail), out.cvar, out.used};
+        return;
+    }
+    case Detail::TransmissionFollow: {
+        // KHR_materials_volume / KHR_materials_dispersion act through the transmission pass (pbrShader: the volume and
+        // dispersion terms are inside MATERIAL_TRANSMISSION's getIBLVolumeRefraction and the punctual transmission ray),
+        // so the row follows the KHR_materials_transmission row; a material with the extension but no transmission gets
+        // nothing from it (Sample-Viewer: OFF "needs KHR_materials_transmission").
+        if (whenApplied) { // its own r.Material.* = 0
+            return;
+        }
+        if (std::string drop = groupDrop(Group::Trans, in); !drop.empty()) {
+            out = {out.feature, S::Fallback, std::move(drop), out.cvar, out.used};
+            return;
+        }
+        const uint32_t own = row.id == "KHR_materials_volume" ? kExtVolume : kExtDispersion;
+        if (in.usage) {
+            for (const uint32_t bits : in.usage->materialExtensions) {
+                // Plan F6 Task 8 adds: volume also attenuates diffuse transmission (a material with both keeps it).
+                if ((bits & own) != 0 && (bits & kExtTransmission) == 0) {
+                    out = {out.feature, S::Off, "needs KHR_materials_transmission", out.cvar, out.used};
+                    return;
+                }
+            }
+        }
+        if (!renderCVars().transmissionEnable->getBool()) {
+            out = {out.feature, S::Off, "r.Transmission.Enable = 0", out.cvar, out.used};
+            return;
+        }
+        auto [state, detail] = transmissionCell(in);
+        if (state != S::On) {
+            out = {out.feature, state, "with the transmission pass: " + detail, out.cvar, out.used};
         }
         return;
     }

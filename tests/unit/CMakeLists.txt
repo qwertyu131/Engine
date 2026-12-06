@@ -233,6 +233,7 @@ if(TARGET shaders)
         rhi/test_caps.cpp
         rhi/test_texture_upload.cpp
         rhi/test_subresource.cpp
+        rhi/test_generate_mips.cpp
         rhi/test_depth_sample.cpp
         rhi/test_dynamic_buffer.cpp
         rhi/SceneProbes.h
@@ -416,6 +417,28 @@ if(TARGET shaders)
     foreach(b IN LISTS ENG_BUILT_RHI_BACKENDS)
         add_test(NAME unit.renderer.scene_ext.${b} COMMAND renderer_scene_ext_tests --backend=${b} --no-version=true)
         set_tests_properties(unit.renderer.scene_ext.${b} PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+
+    # Plan F6 Task 7: the transmission pass, KHR_materials_transmission / volume / dispersion (Review Focus 1 / 2), through
+    # the facade plus engine internals (Transmission.h settings, ModelRenderer's target). Its own process (cvars at
+    # Console). ctest unit.renderer.transmission.<backend> (vulkan, d3d11; the hostile case adds D3D11 FL10_0).
+    add_executable(renderer_transmission_tests renderer/test_transmission.cpp renderer/FacadeTestUtil.h
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_transmission_tests PRIVATE engine::facade engine::renderer engine::scene engine::asset
+        nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_transmission_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_transmission_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_transmission_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b IN LISTS ENG_BUILT_RHI_BACKENDS)
+        add_test(NAME unit.renderer.transmission.${b} COMMAND renderer_transmission_tests --backend=${b} --no-version=true)
+        set_tests_properties(unit.renderer.transmission.${b} PROPERTIES
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()

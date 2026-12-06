@@ -72,7 +72,9 @@ bool supportedRequired(const std::string& e) {
            // plan F6 Task 5
            e == "KHR_materials_clearcoat" || e == "KHR_materials_sheen" || e == "KHR_materials_specular" ||
            // plan F6 Task 6
-           e == "KHR_materials_iridescence" || e == "KHR_materials_anisotropy" || e == "KHR_materials_retroreflection";
+           e == "KHR_materials_iridescence" || e == "KHR_materials_anisotropy" || e == "KHR_materials_retroreflection" ||
+           // plan F6 Task 7
+           e == "KHR_materials_transmission" || e == "KHR_materials_volume" || e == "KHR_materials_dispersion";
 }
 
 // Extensions with a planned phase F4..F16 (spec §11 / §7.2): in extensionsUsed they must give an info message.
@@ -90,6 +92,10 @@ bool laterPhase(const std::string& e) {
     }
     // Supported from plan F6 Task 6: iridescence, anisotropy, retroreflection.
     if (e == "KHR_materials_iridescence" || e == "KHR_materials_anisotropy" || e == "KHR_materials_retroreflection") {
+        return false;
+    }
+    // Supported from plan F6 Task 7: transmission, volume, dispersion.
+    if (e == "KHR_materials_transmission" || e == "KHR_materials_volume" || e == "KHR_materials_dispersion") {
         return false;
     }
     if (e.rfind("KHR_materials_", 0) == 0) {

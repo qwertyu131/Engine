@@ -331,7 +331,8 @@ TEST_CASE("the asset info lists each extension used as loaded or ignored with th
             lights = e.loaded;
         }
         if (e.name == "KHR_materials_transmission") {
-            transmission = !e.loaded && e.note.find("F6") != std::string::npos;
+            // Plan F6 Task 7: Supported (the transmission pass).
+            transmission = e.loaded && e.note.find("Task 7") != std::string::npos;
         }
     }
     CHECK(lights);

@@ -168,6 +168,7 @@ const RenderCVars& renderCVars() {
         c.shadowMaxPointLights = need("r.Shadow.MaxPointLights");
         c.shadowCache = need("r.Shadow.Cache");
         c.textureMaxAnisotropy = need("r.Texture.MaxAnisotropy");
+        c.transmissionQuality = need("r.Transmission.Quality"); // plan F6 Task 7
         c.sgShadowQuality = need("sg.ShadowQuality");
         c.sgLightingQuality = need("sg.LightingQuality");
         // T0 deformation limits and the CPU deformer (plan F4 Task 4, spec K-E). A value above the shader constant

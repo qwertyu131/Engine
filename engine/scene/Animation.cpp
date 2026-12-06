@@ -382,12 +382,17 @@ constexpr ExtTextureSlot kExtTextureSlots[] = {
     {"KHR_materials_iridescence", "iridescenceTexture", 7},
     {"KHR_materials_iridescence", "iridescenceThicknessTexture", 8},
     {"KHR_materials_anisotropy", "anisotropyTexture", 9},
+    // Plan F6 Task 7.
+    {"KHR_materials_transmission", "transmissionTexture", 10},
+    {"KHR_materials_volume", "thicknessTexture", 11},
 };
 
 bool hasExtension(const asset::Material& mat, std::string_view ext) {
     return (ext == "KHR_materials_clearcoat" && mat.clearcoat) || (ext == "KHR_materials_sheen" && mat.sheen) ||
            (ext == "KHR_materials_specular" && mat.specular) ||
-           (ext == "KHR_materials_iridescence" && mat.iridescence) || (ext == "KHR_materials_anisotropy" && mat.anisotropy);
+           (ext == "KHR_materials_iridescence" && mat.iridescence) || (ext == "KHR_materials_anisotropy" && mat.anisotropy) ||
+           (ext == "KHR_materials_transmission" && mat.transmission) || (ext == "KHR_materials_volume" && mat.volume) ||
+           (ext == "KHR_materials_dispersion" && mat.hasDispersion); // plan F6 Task 7
 }
 
 std::optional<PointerTarget> extPointer(const asset::ModelData& m, std::string_view ptr,
@@ -698,6 +703,16 @@ std::span<const ExtPointerProperty> extPointerProperties() {
          kMaxIridescenceThickness, 400.0f},
         {"KHR_materials_anisotropy", "", "anisotropyStrength", kExtAnisotropyStrength, 1, 0.0f, 1.0f, 0.0f},
         {"KHR_materials_anisotropy", "", "anisotropyRotation", kExtAnisotropyRotation, 1, -kInf, kInf, 0.0f},
+        // Plan F6 Task 7 (schemas at da88a3b: transmissionFactor [0, 1] default 0; dispersion >= 0 default 0;
+        // thicknessFactor >= 0 default 0; attenuationDistance > 0 (exclusive) default +inf, the posed minimum is the
+        // smallest normal float (volume.hlsli clamps Beer's exponent, so any positive distance is finite); attenuationColor
+        // [0, 1] default 1; dispersion and thickness also have the finite bounds of Animation.h).
+        {"KHR_materials_transmission", "", "transmissionFactor", kExtTransmissionFactor, 1, 0.0f, 1.0f, 0.0f},
+        {"KHR_materials_dispersion", "", "dispersion", kExtDispersion, 1, 0.0f, kMaxDispersion, 0.0f},
+        {"KHR_materials_volume", "", "thicknessFactor", kExtThicknessFactor, 1, 0.0f, kMaxThickness, 0.0f},
+        {"KHR_materials_volume", "", "attenuationDistance", kExtAttenuationDistance, 1,
+         std::numeric_limits<float>::min(), kInf, kInf},
+        {"KHR_materials_volume", "", "attenuationColor", kExtAttenuationColor, 3, 0.0f, 1.0f, 1.0f},
     };
     static_assert(std::size(kProps) == kExtPointerPropertyCount, "update kExtPointerPropertyCount (Animation.h)");
     return kProps;
@@ -769,6 +784,15 @@ Pose restPose(const asset::ModelData& model) {
         f.ext[kExtIridescenceThicknessMax] = ir.thicknessMax;
         f.ext[kExtAnisotropyStrength] = an.strength;
         f.ext[kExtAnisotropyRotation] = an.rotation;
+        // Plan F6 Task 7.
+        const asset::Volume vo = src.volume.value_or(asset::Volume{});
+        f.ext[kExtTransmissionFactor] = src.transmission ? src.transmission->factor : 0.0f;
+        f.ext[kExtDispersion] = src.dispersion;
+        f.ext[kExtThicknessFactor] = vo.thicknessFactor;
+        f.ext[kExtAttenuationDistance] = vo.attenuationDistance;
+        for (int k = 0; k < 3; ++k) {
+            f.ext[kExtAttenuationColor + k] = vo.attenuationColor[k];
+        }
         for (int slot = 0; slot < kExtUvSlots; ++slot) {
             f.extUv[static_cast<size_t>(slot)] = extTextureRef(src, slot).transform;
         }

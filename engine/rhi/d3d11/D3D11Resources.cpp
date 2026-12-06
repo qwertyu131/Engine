@@ -139,6 +139,18 @@ Result<TextureHandle> D3D11Device::createTexture(const TextureDesc& desc, std::s
         return std::unexpected(Error{kExitUsage, std::format("d3d11: createTexture: format {} has no DXGI format",
                                                              toString(desc.format))});
     }
+    if (any(desc.usage, TextureUsage::GenerateMips)) {
+        // Plan F6 Task 7 (Rhi.h generateMips): D3D11_RESOURCE_MISC_GENERATE_MIPS needs a render target and a shader
+        // resource view, and a format with D3D11_FORMAT_SUPPORT_MIP_AUTOGEN (FormatCaps::mipGen).
+        if (!any(desc.usage, TextureUsage::RenderTarget) || !any(desc.usage, TextureUsage::Sampled)) {
+            return std::unexpected(Error{kExitUsage, "d3d11: createTexture: GenerateMips needs RenderTarget | Sampled"});
+        }
+        if (!caps_.format(desc.format).mipGen) {
+            return std::unexpected(Error{kExitUsage, std::format("d3d11: createTexture: {} has no mip generation on this "
+                                                                 "device (FormatCaps::mipGen)",
+                                                                 toString(desc.format))});
+        }
+    }
     if (isCompressed(desc.format)) {
         // Block-compressed (plan F3 Task 3): sample-only, supported by this feature level, base level a multiple of
         // the 4 x 4 block (D3D11 requirement for BC textures).
@@ -175,6 +187,9 @@ Result<TextureHandle> D3D11Device::createTexture(const TextureDesc& desc, std::s
     td.SampleDesc.Count = 1;
     td.Usage = D3D11_USAGE_DEFAULT;
     td.MiscFlags = desc.cube ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0;
+    if (any(desc.usage, TextureUsage::GenerateMips)) {
+        td.MiscFlags |= D3D11_RESOURCE_MISC_GENERATE_MIPS; // plan F6 Task 7
+    }
     if (any(desc.usage, TextureUsage::Sampled)) {
         td.BindFlags |= D3D11_BIND_SHADER_RESOURCE;
     }

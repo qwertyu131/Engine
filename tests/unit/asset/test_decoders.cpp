@@ -83,14 +83,14 @@ constexpr Variant kVariants[] = {
     {"Lantern", "glTF-Quantized"},
     // glTF-KTX-BasisU (KHR_texture_basisu)
     {"AnisotropyBarnLamp", "glTF-KTX-BasisU"},
-    {"ChronographWatch", "glTF-KTX-BasisU", "KHR_materials_transmission is supported from F6"},
+    {"ChronographWatch", "glTF-KTX-BasisU"}, // plan F6 Task 7: KHR_materials_transmission (required) is Supported
     {"FlightHelmet", "glTF-KTX-BasisU"},
     {"StainedGlassLamp", "glTF-KTX-BasisU"},
     // Combined / other decoder variants
     {"ABeautifulGame", "glTF-Binary-KTX-ETC1S-Draco"}, // .glb: Draco streams and KTX2 images in bufferViews
     {"CarConcept", "glTF-KTX-BasisU-Draco"},
     {"CarConcept", "glTF-WEBP"},
-    {"ChronographWatch", "glTF-WEBP", "KHR_materials_transmission is supported from F6"},
+    {"ChronographWatch", "glTF-WEBP"}, // plan F6 Task 7: KHR_materials_transmission (required) is Supported
 };
 
 std::filesystem::path variantFile(const Variant& v) {

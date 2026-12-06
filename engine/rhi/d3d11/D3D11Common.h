@@ -125,6 +125,7 @@ public:
     void draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) override;
     void drawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t baseVertex,
                      uint32_t firstInstance) override;
+    void generateMips(TextureHandle texture) override; // plan F6 Task 7
 
 private:
     static constexpr uint32_t kMaxVertexBuffers = D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT;

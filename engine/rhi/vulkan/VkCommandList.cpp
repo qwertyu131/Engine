@@ -194,4 +194,59 @@ void VulkanCommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount,
     vkCmdDrawIndexed(cmd_, indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
 }
 
+// Plan F6 Task 7 (Rhi.h): mip i = a linear 2x blit of mip i - 1 (an exact box for even sizes: each destination texel
+// centre falls on the shared corner of its 2 x 2 source texels). Layouts: every mip from its tracked state to
+// TRANSFER_DST, then per level the source to TRANSFER_SRC before its blit; at the end every mip to
+// SHADER_READ_ONLY (ResourceState::ShaderRead).
+void VulkanCommandList::generateMips(TextureHandle texture) {
+    ENG_ASSERT_MSG(!inRenderPass_, "generateMips inside a render pass");
+    Texture* t = dev_.textures().get(texture.id);
+    if (!t) {
+        return;
+    }
+    ENG_ASSERT_MSG(any(t->desc.usage, TextureUsage::GenerateMips), "generateMips needs TextureUsage::GenerateMips");
+    const uint32_t mips = t->desc.mipLevels, layers = t->desc.arrayLayers;
+    const StateInfo from = stateInfo(t->state, false);
+    const auto imageBarrier = [&](uint32_t baseMip, uint32_t count, VkImageLayout oldLayout, VkImageLayout newLayout,
+                                  VkAccessFlags srcAccess, VkAccessFlags dstAccess, VkPipelineStageFlags srcStage,
+                                  VkPipelineStageFlags dstStage) {
+        VkImageMemoryBarrier m{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        m.srcAccessMask = srcAccess;
+        m.dstAccessMask = dstAccess;
+        m.oldLayout = oldLayout;
+        m.newLayout = newLayout;
+        m.srcQueueFamilyIndex = m.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        m.image = t->image;
+        m.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, baseMip, count, 0, layers};
+        vkCmdPipelineBarrier(cmd_, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &m);
+    };
+    // Every mip: tracked state -> TRANSFER_DST (mip 0 keeps its contents: the old layout is its real one).
+    imageBarrier(0, mips, from.layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, from.access, VK_ACCESS_TRANSFER_WRITE_BIT,
+                 from.stage, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    for (uint32_t i = 1; i < mips; ++i) {
+        // The source level: TRANSFER_DST (mip 0 after the first barrier, or the previous blit's output) -> SRC.
+        imageBarrier(i - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                     VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                     VK_PIPELINE_STAGE_TRANSFER_BIT);
+        const int32_t sw = int32_t(std::max(1u, t->desc.width >> (i - 1))), sh = int32_t(std::max(1u, t->desc.height >> (i - 1)));
+        const int32_t dw = int32_t(std::max(1u, t->desc.width >> i)), dh = int32_t(std::max(1u, t->desc.height >> i));
+        VkImageBlit blit{};
+        blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, i - 1, 0, layers};
+        blit.srcOffsets[1] = {sw, sh, 1};
+        blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, i, 0, layers};
+        blit.dstOffsets[1] = {dw, dh, 1};
+        vkCmdBlitImage(cmd_, t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                       1, &blit, VK_FILTER_LINEAR);
+    }
+    // Mips 0..n-2 are TRANSFER_SRC, the last one TRANSFER_DST: both -> SHADER_READ_ONLY.
+    const StateInfo read = stateInfo(ResourceState::ShaderRead, false);
+    if (mips > 1) {
+        imageBarrier(0, mips - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, read.layout, VK_ACCESS_TRANSFER_READ_BIT,
+                     read.access, VK_PIPELINE_STAGE_TRANSFER_BIT, read.stage);
+    }
+    imageBarrier(mips - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, read.layout, VK_ACCESS_TRANSFER_WRITE_BIT, read.access,
+                 VK_PIPELINE_STAGE_TRANSFER_BIT, read.stage);
+    t->state = ResourceState::ShaderRead;
+}
+
 } // namespace eng::rhi::vk

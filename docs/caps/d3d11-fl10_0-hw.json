@@ -27,7 +27,8 @@
       "render": true,
       "blend": true,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": true
     },
     "RGBA8_SRGB": {
       "sample": true,
@@ -35,7 +36,8 @@
       "render": true,
       "blend": true,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": true
     },
     "BGRA8_UNORM": {
       "sample": true,
@@ -43,7 +45,8 @@
       "render": true,
       "blend": true,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": true
     },
     "BGRA8_SRGB": {
       "sample": true,
@@ -51,7 +54,8 @@
       "render": true,
       "blend": true,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": true
     },
     "RGBA16_FLOAT": {
       "sample": true,
@@ -59,7 +63,8 @@
       "render": true,
       "blend": true,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": true
     },
     "RGBA32_FLOAT": {
       "sample": true,
@@ -67,7 +72,8 @@
       "render": true,
       "blend": true,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": true
     },
     "D32_FLOAT": {
       "sample": false,
@@ -75,7 +81,8 @@
       "render": false,
       "blend": false,
       "depth": true,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "D24_UNORM_S8_UINT": {
       "sample": false,
@@ -83,7 +90,8 @@
       "render": false,
       "blend": false,
       "depth": true,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "R32_FLOAT": {
       "sample": true,
@@ -91,7 +99,8 @@
       "render": true,
       "blend": true,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": true
     },
     "RG32_FLOAT": {
       "sample": true,
@@ -99,7 +108,8 @@
       "render": true,
       "blend": true,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": true
     },
     "RGB32_FLOAT": {
       "sample": true,
@@ -107,7 +117,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": false
     },
     "R32_UINT": {
       "sample": true,
@@ -115,7 +126,8 @@
       "render": true,
       "blend": false,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": false
     },
     "RG32_UINT": {
       "sample": true,
@@ -123,7 +135,8 @@
       "render": true,
       "blend": false,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": false
     },
     "RGB32_UINT": {
       "sample": true,
@@ -131,7 +144,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": false
     },
     "RGBA32_UINT": {
       "sample": true,
@@ -139,7 +153,8 @@
       "render": true,
       "blend": false,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": false
     },
     "R32_SINT": {
       "sample": true,
@@ -147,7 +162,8 @@
       "render": true,
       "blend": false,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": false
     },
     "RGBA32_SINT": {
       "sample": true,
@@ -155,7 +171,8 @@
       "render": true,
       "blend": false,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": false
     },
     "RGBA16_UINT": {
       "sample": true,
@@ -163,7 +180,8 @@
       "render": true,
       "blend": false,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": false
     },
     "RGBA8_UINT": {
       "sample": true,
@@ -171,7 +189,8 @@
       "render": true,
       "blend": false,
       "depth": false,
-      "vertex": true
+      "vertex": true,
+      "mipGen": false
     },
     "BC1_UNORM": {
       "sample": true,
@@ -179,7 +198,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "BC1_SRGB": {
       "sample": true,
@@ -187,7 +207,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "BC2_UNORM": {
       "sample": true,
@@ -195,7 +216,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "BC2_SRGB": {
       "sample": true,
@@ -203,7 +225,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "BC3_UNORM": {
       "sample": true,
@@ -211,7 +234,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "BC3_SRGB": {
       "sample": true,
@@ -219,7 +243,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "BC4_UNORM": {
       "sample": true,
@@ -227,7 +252,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "BC5_UNORM": {
       "sample": true,
@@ -235,7 +261,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "BC6H_UFLOAT": {
       "sample": false,
@@ -243,7 +270,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "BC7_UNORM": {
       "sample": false,
@@ -251,7 +279,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "BC7_SRGB": {
       "sample": false,
@@ -259,7 +288,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "ETC2_RGBA8_UNORM": {
       "sample": false,
@@ -267,7 +297,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "ETC2_RGBA8_SRGB": {
       "sample": false,
@@ -275,7 +306,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "ASTC_4x4_UNORM": {
       "sample": false,
@@ -283,7 +315,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     },
     "ASTC_4x4_SRGB": {
       "sample": false,
@@ -291,7 +324,8 @@
       "render": false,
       "blend": false,
       "depth": false,
-      "vertex": false
+      "vertex": false,
+      "mipGen": false
     }
   },
   "bc": true,

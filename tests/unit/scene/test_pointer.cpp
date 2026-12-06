@@ -221,9 +221,9 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
     const std::pair<const char*, std::set<std::string>> files[] = {
         // Plan F6 Task 5: clearcoat, sheen and specular resolve (MaterialExtValue / MaterialExtUv*); Task 6:
         // iridescence and anisotropy too.
-        {"AnimationPointerUVs",
-         {"KHR_materials_diffuse_transmission", "KHR_materials_transmission", "KHR_materials_volume"}},
-        {"PotOfCoalsAnimationPointer", {"KHR_materials_volume"}},
+        // Plan F6 Task 7: transmission and volume resolve too.
+        {"AnimationPointerUVs", {"KHR_materials_diffuse_transmission"}},
+        {"PotOfCoalsAnimationPointer", {}},
         {"CubeVisibility", {}},
         {"LightVisibility", {}},
     };
@@ -292,6 +292,16 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
                 asset::Anisotropy& c = m.materials[i].anisotropy.emplace();
                 tex(e, "anisotropyTexture", c.texture);
             }
+            if (ext.contains("KHR_materials_transmission")) { // plan F6 Task 7
+                const nlohmann::json& e = ext["KHR_materials_transmission"];
+                asset::Transmission& c = m.materials[i].transmission.emplace();
+                tex(e, "transmissionTexture", c.texture);
+            }
+            if (ext.contains("KHR_materials_volume")) {
+                const nlohmann::json& e = ext["KHR_materials_volume"];
+                asset::Volume& c = m.materials[i].volume.emplace();
+                tex(e, "thicknessTexture", c.thicknessTexture);
+            }
         }
         size_t pointers = 0;
         std::set<std::string> seen;
@@ -316,7 +326,9 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
                     ptr.find("/extensions/KHR_materials_sheen/") != std::string::npos ||
                     ptr.find("/extensions/KHR_materials_specular/") != std::string::npos ||
                     ptr.find("/extensions/KHR_materials_iridescence/") != std::string::npos || // plan F6 Task 6
-                    ptr.find("/extensions/KHR_materials_anisotropy/") != std::string::npos) {
+                    ptr.find("/extensions/KHR_materials_anisotropy/") != std::string::npos ||
+                    ptr.find("/extensions/KHR_materials_transmission/") != std::string::npos || // plan F6 Task 7
+                    ptr.find("/extensions/KHR_materials_volume/") != std::string::npos) {
                     // Plan F6 Task 5: rendered extensions resolve.
                     CHECK((t.kind == Kind::MaterialExtValue || t.kind == Kind::MaterialExtUvOffset ||
                            t.kind == Kind::MaterialExtUvRotation || t.kind == Kind::MaterialExtUvScale));
@@ -346,11 +358,12 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
     MESSAGE("AnimationPointerUVs clearcoat / sheen / specular pointers resolved: " << extResolved[0]);
     CHECK(extResolved[0] > 0);
     const asset::ModelData m = model();
+    // Plan F6 Task 7: transmission renders; diffuse transmission is still Off until plan F6 Task 8.
     const scene::PointerTarget mat =
-        scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_transmission/transmissionFactor");
+        scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_diffuse_transmission/diffuseTransmissionFactor");
     CHECK(mat.kind == Kind::Off);
-    CHECK(mat.extension == "KHR_materials_transmission");
-    CHECK(mat.reason == "KHR_materials_transmission renders from F6");
+    CHECK(mat.extension == "KHR_materials_diffuse_transmission");
+    CHECK(mat.reason == "KHR_materials_diffuse_transmission renders from F6");
 }
 
 TEST_CASE("plan F6 Task 5: clearcoat / sheen / specular pointers resolve; the rest value rules; restPose's ext values") {
@@ -565,7 +578,8 @@ TEST_CASE("channelTargets: resolved once per asset; applyAnimations with the cac
     addPointerChannel(m, "/nodes/1/weights", {0.0f, 0.0f, 1.0f, 1.0f}, 2);
     addPointerChannel(m, "/nodes/0/rotation", {0.0f, 0.0f, 0.70710678f, 0.70710678f, 0.0f, 0.0f, 1.0f, 0.0f}, 4);
     addPointerChannel(m, "/nodes/0/name", {0.0f, 1.0f}, 1);                                        // Unsupported
-    addPointerChannel(m, "/materials/0/extensions/KHR_materials_transmission/transmissionFactor", {0.0f, 1.0f}, 1); // Off
+    addPointerChannel(m, "/materials/0/extensions/KHR_materials_diffuse_transmission/diffuseTransmissionFactor", {0.0f, 1.0f},
+                      1); // Off (until plan F6 Task 8)
     const scene::ChannelTargets targets = scene::channelTargets(m);
     REQUIRE(targets.size() == m.animations.size());
     for (size_t a = 0; a < m.animations.size(); ++a) {

@@ -176,4 +176,17 @@ void D3D11CommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount, 
     dev_.drainMessages();
 }
 
+// Plan F6 Task 7 (Rhi.h): ID3D11DeviceContext::GenerateMips on the texture's full-chain SRV (the texture was created
+// with D3D11_RESOURCE_MISC_GENERATE_MIPS; createTexture checked the usage). Barriers are implicit on D3D11.
+void D3D11CommandList::generateMips(TextureHandle texture) {
+    ENG_ASSERT_MSG(!inRenderPass_, "generateMips inside a render pass");
+    Texture* t = dev_.textures().get(texture.id);
+    if (!t) {
+        return;
+    }
+    ENG_ASSERT_MSG(any(t->desc.usage, TextureUsage::GenerateMips) && t->srv, "generateMips needs TextureUsage::GenerateMips");
+    dev_.context()->GenerateMips(t->srv.Get());
+    dev_.drainMessages();
+}
+
 } // namespace eng::rhi::d3d11

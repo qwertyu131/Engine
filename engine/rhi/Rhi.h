@@ -89,6 +89,12 @@ public:
     // SV_VertexID includes the base vertex, D3D's does not; F1 Limitations).
     virtual void drawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t baseVertex,
                              uint32_t firstInstance) = 0;
+    // Plan F6 Task 7 (the transmission target, Sample-Viewer generateMipmap): outside a render pass, fills mips
+    // 1..n-1 of `texture` from mip 0 by 2x box downsampling (each level from the previous one). The texture needs
+    // TextureUsage::RenderTarget | Sampled | GenerateMips (createTexture checks it and DeviceCaps FormatCaps::mipGen)
+    // and is in state ShaderRead (every mip) on exit. D3D11: ID3D11DeviceContext::GenerateMips. Vulkan:
+    // vkCmdBlitImage per level, VK_FILTER_LINEAR, with layout barriers.
+    virtual void generateMips(TextureHandle texture) = 0;
 };
 
 class IDevice {

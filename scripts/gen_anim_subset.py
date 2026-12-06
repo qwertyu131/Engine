@@ -164,20 +164,36 @@ def pointer_of(ch: dict) -> str | None:
     return t.get("extensions", {}).get("KHR_animation_pointer", {}).get("pointer")
 
 
-def off_extension(pointer: str) -> str | None:
+# Plan F6 Task 2: the base textureInfos whose KHR_texture_transform pointers resolve (MaterialUv*).
+BASE_TEXTURES = (("pbrMetallicRoughness", "baseColorTexture"), ("pbrMetallicRoughness", "metallicRoughnessTexture"),
+                 ("normalTexture",), ("occlusionTexture",), ("emissiveTexture",))
+
+
+def off_extension(pointer: str, later: dict[str, str] | None = None) -> str | None:
     """engine/scene/Animation.cpp resolvePointer's Off rules: the extension a recognised pointer needs (rendered from
     F6), else None. Segments split at '/' then unescaped (~1 -> '/', ~0 -> '~'). Plan F6 Task 3: emissive strength,
-    ior and node visibility pointers resolve (a kind or Unsupported), never Off."""
+    ior and node visibility pointers resolve (a kind or Unsupported), never Off. Plan F6 Task 7 (the model caught up
+    with Tasks 2-6): a base texture's KHR_texture_transform resolves (Task 2), and a material extension that is no
+    LaterPhase entry of Extensions.cpp (`later`, default: read it) renders, so its values and its textures'
+    transforms resolve (or are Unsupported, e.g. retroreflection), never Off; a LaterPhase material extension is Off
+    with its name, any other texture transform Off "KHR_texture_transform"."""
+    if later is None:
+        later = later_phase_extensions()
     seg = [s.replace("~1", "/").replace("~0", "~") for s in pointer.split("/")[1:]]
     if len(seg) >= 4 and seg[2] == "extensions" and (
             (seg[0] == "materials" and seg[3] in ("KHR_materials_emissive_strength", "KHR_materials_ior")) or
             (seg[0] == "nodes" and seg[3] == "KHR_node_visibility")):
         return None
+    if len(seg) >= 4 and seg[0] == "materials" and seg[2] == "extensions" and seg[3].startswith("KHR_materials_"):
+        return seg[3] if seg[3] in later else None
+    if seg and seg[0] == "materials" and len(seg) >= 3:
+        for base in BASE_TEXTURES:
+            n = len(base)
+            if tuple(seg[2:2 + n]) == base and seg[2 + n:4 + n] == ["extensions", "KHR_texture_transform"]:
+                return None
     for i in range(len(seg) - 1):
         if seg[i] == "extensions" and seg[i + 1] == "KHR_texture_transform":
             return "KHR_texture_transform"
-    if len(seg) >= 4 and seg[0] == "materials" and seg[2] == "extensions" and seg[3].startswith("KHR_materials_"):
-        return seg[3]
     return None
 
 
@@ -262,7 +278,7 @@ def build() -> dict:
             deferred.append({"name": name, "reason": f"needs {', '.join(needs)}, F6"})
             continue
         off = sorted({e for a in anims for c in a.get("channels", []) for p in [pointer_of(c)] if p
-                      for e in [off_extension(p)] if e})
+                      for e in [off_extension(p, later)] if e})
         if off:
             deferred.append({"name": name, "reason": f"needs {', '.join(off)} (KHR_animation_pointer Off), F6"})
             continue

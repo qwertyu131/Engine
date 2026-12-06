@@ -123,7 +123,9 @@ struct FrameCB {
     float envRotation[16];
     float cameraPosition[4];
     float iblParams[4]; // exposure, environment intensity, specular mip count
-    uint32_t frameFlags[4]; // x = 1: gamma 2.2 output encode (UNORM target)
+    uint32_t frameFlags[4]; // x = 1: gamma 2.2 output encode (UNORM target), y = tonemap operator; plan F6 Task 7:
+                            // z = the transmission target (transmissionFrameFlags: edge in bits 0..15, bit 16 =
+                            // approximate blur; 0 = none), w = 1: LINEAR_OUTPUT (the transmission pass)
 };
 struct SkyCB {
     float cameraToWorld[16];

@@ -152,6 +152,8 @@ void D3D11Device::queryCaps(D3D_FEATURE_LEVEL level) {
         c.blend = c.render && (s & D3D11_FORMAT_SUPPORT_BLENDABLE);
         c.depth = (s & D3D11_FORMAT_SUPPORT_DEPTH_STENCIL) != 0;
         c.vertex = (s & D3D11_FORMAT_SUPPORT_IA_VERTEX_BUFFER) != 0;
+        c.mipGen = (s & D3D11_FORMAT_SUPPORT_TEXTURE2D) && (s & D3D11_FORMAT_SUPPORT_MIP_AUTOGEN) &&
+                   (s & D3D11_FORMAT_SUPPORT_RENDER_TARGET); // plan F6 Task 7 (generateMips)
         caps_.formatSupport.emplace_back(f, c);
     }
     auto sampled = [&](std::initializer_list<DXGI_FORMAT> fs) {

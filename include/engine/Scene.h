@@ -114,6 +114,11 @@ struct FrameStats {
     uint32_t shadowTiles = 0;      // shadow-atlas tiles in the frame's plan
     uint32_t shadowTilesDrawn = 0; // tiles re-rendered this frame (the rest came from the r.Shadow.Cache cache)
     uint32_t shadowDraws = 0;      // caster draws over all drawn tiles
+    // Plan F6 Task 7: CPU milliseconds of the active glTF scene's transmission pass this frame (its pipelines, bind
+    // groups and command recording: the RHI has no GPU timer queries, so the GPU cost shows in gpuWaitMs; the bench
+    // compares frames with the pass at each r.Transmission.Quality). 0 when the pass did not run (no transmissive
+    // draw, r.Transmission.Enable = 0, a built-in scene).
+    double transmissionMs = 0.0;
 };
 
 struct SceneInfo {

@@ -282,6 +282,18 @@ Result<TextureHandle> VulkanDevice::createTexture(const TextureDesc& desc, std::
                                                                  toString(desc.format))});
         }
     }
+    if (any(desc.usage, TextureUsage::GenerateMips)) {
+        // Plan F6 Task 7 (Rhi.h generateMips): the blit chain reads and writes the image (transfer src / dst), the
+        // caller renders mip 0 and samples the chain; the format needs linear-filter blits (FormatCaps::mipGen).
+        if (!any(desc.usage, TextureUsage::RenderTarget) || !any(desc.usage, TextureUsage::Sampled)) {
+            return std::unexpected(Error{kExitUsage, "vulkan: createTexture: GenerateMips needs RenderTarget | Sampled"});
+        }
+        if (!caps_.format(desc.format).mipGen) {
+            return std::unexpected(Error{kExitUsage, std::format("vulkan: createTexture: {} has no mip generation on "
+                                                                 "this device (FormatCaps::mipGen)",
+                                                                 toString(desc.format))});
+        }
+    }
     const bool depth = isDepthFormat(desc.format);
     VkImageCreateInfo ici{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ici.imageType = VK_IMAGE_TYPE_2D;
@@ -310,6 +322,9 @@ Result<TextureHandle> VulkanDevice::createTexture(const TextureDesc& desc, std::
     }
     if (any(desc.usage, TextureUsage::CopyDst) || !init.empty()) {
         ici.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    }
+    if (any(desc.usage, TextureUsage::GenerateMips)) {
+        ici.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT; // plan F6 Task 7: the blits
     }
     if (!init.empty()) {
         if (init.size() != size_t(desc.mipLevels) * desc.arrayLayers) {

@@ -27,7 +27,12 @@ Layout:
                pointer_iridescence_thickness (Task 6 review: a metal quad with iridescenceThicknessMaximum and / or
                iridescenceIor 3e38, static or animated, which the renderer clamps to a finite bound with a warning),
                iridescence_thickness_min_huge / pointer_iridescence_ior / iridescence_texture_huge (Task 6 re-review:
-               a static iridescenceThicknessMinimum, a posed iridescenceIor, 3e38 with an iridescenceThicknessTexture).
+               a static iridescenceThicknessMinimum, a posed iridescenceIor, 3e38 with an iridescenceThicknessTexture),
+               transmission_two / transmission_one / transmission_blend / volume_box (Task 7, Review Focus 2: two
+               overlapping glass quads over a red backdrop, one glass quad, a BLEND glass, a double-sided glass box with
+               KHR_materials_volume around the origin), transmission_ior0 / volume_thickness_huge / volume_black_thin /
+               volume_distance_tiny / dispersion_huge / pointer_thickness_huge / pointer_dispersion_huge (Task 7,
+               Review Focus 1: hostile transmission / volume / dispersion values, static and posed).
 
 Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
 one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
@@ -448,6 +453,103 @@ def fixtures() -> dict[str, bytes]:
                         "pointer": "/materials/0/extensions/KHR_materials_iridescence/" + prop}}}}]}]
             d.use("KHR_animation_pointer")
         files[name] = d.bytes()
+    files.update(transmission_fixtures())
+    return files
+
+
+def transmission_doc(glass: dict, *, backdrop: bool = True, front: bool = False) -> Doc:
+    """Plan F6 Task 7: a glass quad (material 0, node 0: 0.8 x 0.8 centred at x = -0.3, z = 0) in front of an opaque red
+    backdrop (material 1, node 1: 4 x 4 at z = -1), optionally a second glass quad (material 0, node 2: centred at
+    x = +0.3, z = 0.5) overlapping the first around x = 0."""
+    d = Doc()
+    d.material.clear()
+    d.material.update(glass)
+    d.material.setdefault("name", "glass")
+    nodes = [{"name": "glass", "mesh": 0, "translation": [-0.3, 0.0, 0.0], "scale": [0.4, 0.4, 1.0]}]
+    if backdrop:
+        d.doc["materials"].append({"name": "red backdrop", "pbrMetallicRoughness": {
+            "baseColorFactor": [1.0, 0.05, 0.05, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0}})
+        d.doc["meshes"].append({"primitives": [dict(d.prim, material=len(d.doc["materials"]) - 1)]})
+        nodes.append({"name": "backdrop", "mesh": len(d.doc["meshes"]) - 1, "translation": [0.0, 0.0, -1.0],
+                      "scale": [2.0, 2.0, 1.0]})
+    if front:
+        nodes.append({"name": "glass front", "mesh": 0, "translation": [0.3, 0.0, 0.5], "scale": [0.4, 0.4, 1.0]})
+    d.doc["nodes"] = nodes
+    d.doc["scenes"] = [{"nodes": list(range(len(nodes)))}]
+    for ext in glass.get("extensions", {}):
+        d.use(ext)
+    return d
+
+
+def transmission_fixtures() -> dict[str, bytes]:
+    """Plan F6 Task 7 (Review Focus 1 / 2): transmission edge cases and hostile transmission / volume / dispersion
+    values. Every glass material is a white, smooth dielectric (metallic 0, roughness 0) with transmissionFactor 1, so
+    its colour is the red backdrop seen through it (never black unless a NaN reaches the pixel)."""
+    files: dict[str, bytes] = {}
+
+    def glass(extra: dict | None = None, **material) -> dict:
+        m = {"name": "glass", "pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.0,
+                                                       "roughnessFactor": 0.0},
+             "extensions": {"KHR_materials_transmission": {"transmissionFactor": 1.0}}}
+        m["extensions"].update(extra or {})
+        m.update(material)
+        return m
+
+    # transmission_two / transmission_one (Review Focus 2: two overlapping transmissive meshes do not see each other):
+    # the front glass (node 2) over the back one (node 0) at the screen centre renders the same with and without the back
+    # glass, because the transmission target holds only the opaque scene.
+    files["transmission_two.gltf"] = transmission_doc(glass(), front=True).bytes()
+    files["transmission_one.gltf"] = transmission_doc(glass()).bytes()
+    # transmission_blend (Review Focus 2: transmission plus alphaMode BLEND): the glass is BLEND with alpha 0.5.
+    files["transmission_blend.gltf"] = transmission_doc(
+        glass(alphaMode="BLEND", pbrMetallicRoughness={"baseColorFactor": [1.0, 1.0, 1.0, 0.5], "metallicFactor": 0.0,
+                                                       "roughnessFactor": 0.0})).bytes()
+    # volume_box (Review Focus 2: the camera inside a volume): six glass quads forming a 2 x 2 x 2 box around the
+    # origin, their front faces inwards (single-sided: the validator warns KHR_MATERIALS_VOLUME_DOUBLE_SIDED for a
+    # double-sided volume), KHR_materials_volume thickness 1, attenuation (0.5, 0.8, 1.0) over 0.5; the test puts the
+    # camera at the centre.
+    d = transmission_doc(glass({"KHR_materials_volume": {"thicknessFactor": 1.0, "attenuationColor": [0.5, 0.8, 1.0],
+                                                         "attenuationDistance": 0.5}}),
+                         backdrop=False)
+    s2 = math.sqrt(0.5)
+    faces = [([0.0, 0.0, -1.0], [0.0, 0.0, 0.0, 1.0]), ([0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 0.0]),
+             ([-1.0, 0.0, 0.0], [0.0, s2, 0.0, s2]), ([1.0, 0.0, 0.0], [0.0, -s2, 0.0, s2]),
+             ([0.0, -1.0, 0.0], [-s2, 0.0, 0.0, s2]), ([0.0, 1.0, 0.0], [s2, 0.0, 0.0, s2])]
+    d.doc["nodes"] = [{"name": f"face{i}", "mesh": 0, "translation": t, "rotation": r} for i, (t, r) in enumerate(faces)]
+    d.doc["scenes"] = [{"nodes": list(range(6))}]
+    files["volume_box.gltf"] = d.bytes()
+    # Hostile values (Review Focus 1; the validator reports no error for any: each is inside its schema range):
+    #   transmission_ior0: KHR_materials_ior 0 (the schema's special value): 1 / ior = inf, GLSL refract() undefined;
+    #   volume_thickness_huge: thicknessFactor 3e38 (no schema maximum): an infinite refracted ray;
+    #   volume_black_thin: attenuationColor (0, 0, 0), thicknessFactor 0, attenuationDistance 1: pow(0, 0) in Beer's law;
+    #   volume_distance_tiny: attenuationColor (1, 0.5, 0), thicknessFactor 1, attenuationDistance 1e-30: an infinite
+    #     Beer exponent (pow(1, inf) = NaN for the white channel);
+    #   dispersion_huge: KHR_materials_ior 1 with dispersion 3e38: halfSpread = (1 - 1) x 0.025 x 3e38 is finite, but the
+    #     clamp keeps every finite ior safe;
+    #   pointer_thickness_huge / pointer_dispersion_huge: thicknessFactor 1 / dispersion 1 (ior 1.5) animated to 3e38
+    #     (STEP keys at t = 0 and 1 of a 2 s timeline).
+    files["transmission_ior0.gltf"] = transmission_doc(glass({"KHR_materials_ior": {"ior": 0.0}})).bytes()
+    files["volume_thickness_huge.gltf"] = transmission_doc(glass({"KHR_materials_volume": {
+        "thicknessFactor": 3e38}})).bytes()
+    files["volume_black_thin.gltf"] = transmission_doc(glass({"KHR_materials_volume": {
+        "thicknessFactor": 0.0, "attenuationColor": [0.0, 0.0, 0.0], "attenuationDistance": 1.0}})).bytes()
+    files["volume_distance_tiny.gltf"] = transmission_doc(glass({"KHR_materials_volume": {
+        "thicknessFactor": 1.0, "attenuationColor": [1.0, 0.5, 0.0], "attenuationDistance": 1e-30}})).bytes()
+    files["dispersion_huge.gltf"] = transmission_doc(glass({"KHR_materials_ior": {"ior": 1.0},
+                                                           "KHR_materials_volume": {"thicknessFactor": 1.0},
+                                                           "KHR_materials_dispersion": {"dispersion": 3e38}})).bytes()
+    for name, ext, prop, static in (("pointer_thickness_huge.gltf", "KHR_materials_volume", "thicknessFactor", 1.0),
+                                    ("pointer_dispersion_huge.gltf", "KHR_materials_dispersion", "dispersion", 1.0)):
+        extra = {ext: {prop: static}}
+        if ext == "KHR_materials_dispersion":
+            extra["KHR_materials_volume"] = {"thicknessFactor": 1.0}
+        d = transmission_doc(glass(extra))
+        t_in = d.add(f32([0.0, 1.0, 2.0]), "SCALAR", 3, minmax=([0.0], [2.0]))
+        t_out = d.add(f32([static, 3e38, 3e38]), "SCALAR", 3)
+        d.doc["animations"] = [{"name": prop, "samplers": [{"input": t_in, "output": t_out, "interpolation": "STEP"}],
+                                "channels": [{"sampler": 0, "target": {"path": "pointer", "extensions": {
+                                    "KHR_animation_pointer": {"pointer": f"/materials/0/extensions/{ext}/{prop}"}}}}]}]
+        files[name] = d.use("KHR_animation_pointer").bytes()
     return files
 
 

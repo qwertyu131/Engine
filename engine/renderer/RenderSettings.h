@@ -94,6 +94,7 @@ struct RenderCVars {
     CVar* shadowMaxPointLights; // r.Shadow.MaxPointLights (plan F5 Task 5)
     CVar* shadowCache;          // r.Shadow.Cache (plan F5 Task 5)
     CVar* textureMaxAnisotropy; // r.Texture.MaxAnisotropy (plan F6 Task 2)
+    CVar* transmissionQuality;  // r.Transmission.Quality (plan F6 Task 7: read per frame, Transmission.h)
     CVar* sgShadowQuality;
     CVar* sgLightingQuality;
     CVar* skinT0MaxJoints;   // r.Skin.T0MaxJoints (plan F4 Task 4): T0 uniform-array skinning limit, <= 64

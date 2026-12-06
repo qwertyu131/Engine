@@ -54,11 +54,14 @@ class TimesRuleTest(unittest.TestCase):
         self.assertEqual(gen.pick_times(10.0, [(10.0, [2.994])]), ["3.000", "7.000"])
 
     def test_off_pointer_rules_mirror_resolvePointer(self):
-        self.assertEqual(gen.off_extension("/materials/0/emissiveTexture/extensions/KHR_texture_transform/offset"),
-                         "KHR_texture_transform")
-        self.assertEqual(gen.off_extension("/materials/0/extensions/KHR_materials_specular/specularTexture/"
-                                           "extensions/KHR_texture_transform/scale"), "KHR_texture_transform")
-        self.assertEqual(gen.off_extension("/materials/2/extensions/KHR_materials_sheen/sheenRoughnessFactor"),
+        # Plan F6 Task 7 (the model caught up with Tasks 2-6): base texture transforms and the rendered extensions
+        # resolve; a LaterPhase extension (here a stand-in registry) is Off with its name.
+        later = {"KHR_materials_sheen": "F6"}
+        self.assertIsNone(gen.off_extension("/materials/0/emissiveTexture/extensions/KHR_texture_transform/offset",
+                                            later))
+        self.assertIsNone(gen.off_extension("/materials/0/extensions/KHR_materials_specular/specularTexture/"
+                                            "extensions/KHR_texture_transform/scale", later))
+        self.assertEqual(gen.off_extension("/materials/2/extensions/KHR_materials_sheen/sheenRoughnessFactor", later),
                          "KHR_materials_sheen")
         # Plan F6 Task 3: these resolve (a kind, or Unsupported without a rest value), never Off.
         self.assertIsNone(gen.off_extension("/nodes/1/extensions/KHR_node_visibility/visible"))
@@ -90,14 +93,32 @@ class AnimSubsetTest(unittest.TestCase):
         reasons = {m["name"]: m["reason"] for m in self.subset["deferred"]}
         for name in DEFERRED:
             self.assertNotIn("KHR_materials_scatter", reasons[name])
-            if name in ("CubeVisibility", "LightVisibility"):
-                # Plan F6 Task 3: KHR_node_visibility renders; they stay deferred until plan F6 Task 9.
+            if name in ("CubeVisibility", "LightVisibility", "CommercialRefrigerator", "IridescentDishWithOlives",
+                        "PotOfCoalsAnimationPointer", "ScatterAnemone", "ScatterPlant"):
+                # Plan F6 Task 3: KHR_node_visibility renders; plan F6 Task 7: transmission / volume / dispersion too.
+                # They stay deferred until plan F6 Task 9.
                 self.assertEqual(reasons[name], gen.TASK9_REASON)
                 continue
             self.assertTrue(reasons[name].startswith("needs ") and reasons[name].endswith(", F6"), reasons[name])
-        self.assertIn("KHR_materials_transmission", reasons["ScatterAnemone"])
-        self.assertIn("KHR_materials_volume", reasons["ScatterAnemone"])
-        self.assertIn("KHR_materials_transmission", reasons["ScatterPlant"])
+        # Plan F6 Task 7: the extensions still LaterPhase (Task 8 renders them).
+        self.assertEqual(reasons["AnimationPointerUVs"], "needs KHR_materials_diffuse_transmission, F6")
+        self.assertEqual(reasons["ChronographWatch"], "needs KHR_materials_variants, F6")
+
+    def test_off_extension_follows_the_rendered_extensions(self):
+        # Plan F6 Task 7: the Python model of resolvePointer's Off rule (base texture transforms resolve since Task 2,
+        # a rendered material extension's values and texture transforms resolve, a LaterPhase one is Off).
+        later = {"KHR_materials_diffuse_transmission": "F6"}
+        tt = "/extensions/KHR_texture_transform/rotation"
+        self.assertIsNone(gen.off_extension("/materials/0/normalTexture" + tt, later))
+        self.assertIsNone(gen.off_extension("/materials/0/pbrMetallicRoughness/baseColorTexture" + tt, later))
+        self.assertIsNone(gen.off_extension("/materials/0/extensions/KHR_materials_volume/thicknessTexture" + tt, later))
+        self.assertIsNone(gen.off_extension("/materials/0/extensions/KHR_materials_transmission/transmissionFactor",
+                                            later))
+        self.assertEqual(gen.off_extension("/materials/0/extensions/KHR_materials_diffuse_transmission/"
+                                           "diffuseTransmissionTexture" + tt, later),
+                         "KHR_materials_diffuse_transmission")
+        self.assertEqual(gen.off_extension("/textures/0/extensions/KHR_texture_transform/offset", later),
+                         "KHR_texture_transform")
 
     def test_every_model_has_two_times_inside_its_duration(self):
         for m in self.subset["models"]:

@@ -4,7 +4,7 @@
 //   v_TexCoords = u_EnvRotation * a_position;
 //   mat = u_ViewProjectionMatrix with column 3 replaced by (0, 0, 0, 0.1); gl_Position = (mat * a_position).xyww;
 //   color = textureLod(u_GGXEnvSampler, v_TexCoords, u_EnvBlurNormalized * (u_MipCount - 1)) * u_EnvIntensity;
-//   then toneMap (shaders/post/tonemap.hlsl).
+//   then toneMap (shaders/post/tonemap.hlsl), or with LINEAR_OUTPUT (plan F6 Task 7, flags.z) the linear colour.
 // u_EnvBlurNormalized = 0.6 when blurEnvironmentMap (r.Background.Blur, reference mode 0.6), else 0.
 // Binding convention (F1): space0 = frame; index unique per space.
 #include "../post/tonemap.hlsl"
@@ -14,7 +14,8 @@ cbuffer Background : register(b0, space0)
     float4x4 viewProj;    // u_ViewProjectionMatrix (column 3 is replaced in the shader)
     float4x4 envRotation; // u_EnvRotation (upper 3x3)
     float4 params;        // x = u_Exposure, y = u_EnvIntensity, z = LOD = u_EnvBlurNormalized * (u_MipCount - 1)
-    uint4 flags;          // x = 1: gamma 2.2 encode (UNORM target), y = tonemap operator
+    uint4 flags;          // x = 1: gamma 2.2 encode (UNORM target), y = tonemap operator, z = 1: LINEAR_OUTPUT (plan F6
+                          // Task 7: the transmission pass draws the environment with cubemap.frag LINEAR_OUTPUT)
 };
 TextureCube<float4> environmentTexture : register(t1, space0); // u_GGXEnvSampler
 SamplerState environmentSampler : register(s2, space0);
@@ -53,5 +54,9 @@ float4 PSMain(VSOutput input) : SV_Target0
 {
     float4 color = environmentTexture.SampleLevel(environmentSampler, input.texCoords, params.z);
     color.rgb *= params.y;
+    if (flags.z != 0u)
+    {
+        return float4(color.rgb, 1.0); // cubemap.frag LINEAR_OUTPUT: FragColor = color.rgba (alpha 1)
+    }
     return float4(toneMapOutput(color.rgb, params.x, flags.x, flags.y), 1.0);
 }

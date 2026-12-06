@@ -77,6 +77,7 @@ public:
         ++draws_;
         in_.drawIndexed(indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
     }
+    void generateMips(rhi::TextureHandle t) override { in_.generateMips(t); } // plan F6 Task 7 (not a draw)
 
 private:
     ICommandList& in_;
@@ -419,6 +420,7 @@ struct Renderer::Impl {
         stats.shadowTiles = s.model->lastShadowTiles(); // plan F5 Task 5
         stats.shadowTilesDrawn = s.model->lastShadowTilesDrawn();
         stats.shadowDraws = s.model->lastShadowDraws();
+        stats.transmissionMs = s.model->lastTransmissionMs(); // plan F6 Task 7
         return r;
     }
 };

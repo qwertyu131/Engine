@@ -23,7 +23,9 @@ namespace eng::rhi {
 // Per-format support, optimal tiling / 2D texture:
 //   sample = shader load / sample (D3D11 SHADER_LOAD; Vulkan SAMPLED_IMAGE), filter = linear filtering
 //   (D3D11 SHADER_SAMPLE; Vulkan SAMPLED_IMAGE_FILTER_LINEAR), render = colour attachment, blend = colour
-//   attachment with blending, depth = depth / stencil attachment, vertex = vertex buffer element.
+//   attachment with blending, depth = depth / stencil attachment, vertex = vertex buffer element, mipGen (plan F6
+//   Task 7) = ICommandList::generateMips works on it (D3D11 MIP_AUTOGEN; Vulkan BLIT_SRC + BLIT_DST +
+//   SAMPLED_IMAGE_FILTER_LINEAR, the linear vkCmdBlitImage chain).
 struct FormatCaps {
     bool sample = false;
     bool filter = false;
@@ -31,6 +33,7 @@ struct FormatCaps {
     bool blend = false;
     bool depth = false;
     bool vertex = false;
+    bool mipGen = false;
     friend bool operator==(const FormatCaps&, const FormatCaps&) = default;
 };
 
@@ -97,7 +100,7 @@ using CapsValue = std::variant<bool, int64_t, std::string, FormatCaps>;
 // viewer's DeviceCaps panel (they cannot drift apart).
 void forEachCapsField(const DeviceCaps& caps, const std::function<void(std::string_view, const CapsValue&)>& fn);
 
-// "sample filter render blend depth vertex" subset, or "-" when nothing is supported.
+// "sample filter render blend depth vertex mipgen" subset, or "-" when nothing is supported.
 std::string toString(const FormatCaps& f);
 
 // JSON object of every field (dotted names become nested objects, a FormatCaps an object of bools), plus

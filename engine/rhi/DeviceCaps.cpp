@@ -68,6 +68,7 @@ std::string toString(const FormatCaps& f) {
     add(f.blend, "blend");
     add(f.depth, "depth");
     add(f.vertex, "vertex");
+    add(f.mipGen, "mipgen");
     return s.empty() ? "-" : s;
 }
 
@@ -90,7 +91,7 @@ std::string capsToJson(const DeviceCaps& caps, std::string_view note) {
         } else {
             const FormatCaps& f = std::get<FormatCaps>(v);
             leaf = {{"sample", f.sample}, {"filter", f.filter}, {"render", f.render},
-                    {"blend", f.blend},   {"depth", f.depth},   {"vertex", f.vertex}};
+                    {"blend", f.blend},   {"depth", f.depth},   {"vertex", f.vertex}, {"mipGen", f.mipGen}};
         }
     });
     if (!note.empty()) {
@@ -216,7 +217,8 @@ Result<DeviceCaps> capsFromJson(std::string_view json) {
             }
             c.formatSupport.emplace_back(format, FormatCaps{boolean(f, "sample"), boolean(f, "filter"),
                                                             boolean(f, "render"), boolean(f, "blend"),
-                                                            boolean(f, "depth"), boolean(f, "vertex")});
+                                                            boolean(f, "depth"), boolean(f, "vertex"),
+                                                            boolean(f, "mipGen")});
         }
         c.bc = boolean(j, "bc");
         c.bc6h7 = boolean(j, "bc6h7");

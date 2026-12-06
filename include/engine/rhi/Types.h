@@ -176,6 +176,9 @@ enum class TextureUsage : uint32_t {
     Storage = 1u << 3,
     CopySrc = 1u << 4, // readback()
     CopyDst = 1u << 5, // initial data upload
+    // Plan F6 Task 7: ICommandList::generateMips fills mips 1..n-1 from mip 0 (needs RenderTarget | Sampled and a
+    // format with DeviceCaps FormatCaps::mipGen; createTexture refuses it otherwise).
+    GenerateMips = 1u << 6,
 };
 constexpr TextureUsage operator|(TextureUsage a, TextureUsage b) {
     return static_cast<TextureUsage>(static_cast<uint32_t>(a) | static_cast<uint32_t>(b));

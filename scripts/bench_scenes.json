@@ -1,5 +1,5 @@
 {
-  "comment": "K-E bench scenes (plan F5 Task 1; the F4 set of worklist f04.t08, build/f4_t8/bench.py). Paths are repo-relative; args follow --scene. Sponza uses the f03.t08 light set: one sun and 8 point lights. Plan F5 Task 6: reference-sg2 = the K-E reference scene (tests/assets/f05/reference_scene.gltf, glTF camera 0) at High: sg.ShadowQuality=2 and sg.LightingQuality=2 as --cvar (the F4 gate binary has these two cvars but not --sg; the other five groups change no image or cost yet).",
+  "comment": "K-E bench scenes (plan F5 Task 1; the F4 set of worklist f04.t08, build/f4_t8/bench.py). Paths are repo-relative; args follow --scene. Sponza uses the f03.t08 light set: one sun and 8 point lights. Plan F5 Task 6: reference-sg2 = the K-E reference scene (tests/assets/f05/reference_scene.gltf, glTF camera 0) at High: sg.ShadowQuality=2 and sg.LightingQuality=2 as --cvar (the F4 gate binary has these two cvars but not --sg; the other five groups change no image or cost yet). Plan F6 Task 7: DragonAttenuation (KHR_materials_transmission + volume: the transmission pass at r.Transmission.Quality 3, reference mode) is a new F6 baseline (\"baseline\": \"F6\": measured and reported, not gated against the F5 binary, which renders no transmission pass).",
   "scenes": [
     {
       "name": "DamagedHelmet",
@@ -57,6 +57,13 @@
       "scene": "tests/assets/f05/reference_scene.gltf",
       "args": ["--gltf-camera", "0", "--cvar", "sg.ShadowQuality=2", "--cvar", "sg.LightingQuality=2"],
       "backends": ["vulkan", "d3d11"]
+    },
+    {
+      "name": "DragonAttenuation",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/DragonAttenuation/glTF-Binary/DragonAttenuation.glb",
+      "args": ["--cvar", "r.ReferenceMode=1"],
+      "backends": ["vulkan", "d3d11"],
+      "baseline": "F6"
     }
   ]
 }

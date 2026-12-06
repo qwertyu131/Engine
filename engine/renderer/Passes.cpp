@@ -26,6 +26,11 @@ void copyMat(float* dst, const scene::Mat4& m) {
     std::memcpy(dst, m.m.data(), 64);
 }
 
+// The sRGB encode of a linear value (the inverse of the facade's clear-colour linearisation, Renderer.cpp).
+float linearToSrgb(float c) {
+    return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
+}
+
 // The built-in IBL is a pure function of the constants above: its CPU data (prefiltered specular, irradiance, BRDF
 // LUT) is built once per process and shared by every ModelRenderer (each Renderer / scene used to rebuild it: ~10 s
 // per Debug renderer test case). GPU textures stay per device.
@@ -86,6 +91,8 @@ const BindGroupLayout* ModelRenderer::Pipeline::layout(uint32_t space) const {
 ModelRenderer::~ModelRenderer() {
     releaseIbl();
     background_.release(dev_);
+    transmissionBackground_.release(dev_); // plan F6 Task 7 (a no-op when never made)
+    transmission_.release(dev_);
     for (const DrawGroups* m : {&drawGroups_, &shadowDrawGroups_}) {
         for (const auto& [k, g] : *m) {
             dev_.destroy(g);
@@ -543,6 +550,14 @@ MaterialExtCB ModelRenderer::materialExtData(int i) const {
     x.iridescence[3] = v[scene::kExtIridescenceThicknessMax];
     x.anisotropy[0] = v[scene::kExtAnisotropyStrength];
     x.anisotropy[1] = v[scene::kExtAnisotropyRotation];
+    // Plan F6 Task 7 (attenuationDistance: +inf = none = 0 in the cbuffer, as GpuModel).
+    x.transmission[0] = v[scene::kExtTransmissionFactor];
+    x.transmission[1] = v[scene::kExtDispersion];
+    x.transmission[2] = v[scene::kExtThicknessFactor];
+    x.transmission[3] = std::isfinite(v[scene::kExtAttenuationDistance]) ? v[scene::kExtAttenuationDistance] : 0.0f;
+    for (int k = 0; k < 3; ++k) {
+        x.attenuation[k] = v[static_cast<size_t>(scene::kExtAttenuationColor + k)];
+    }
     for (size_t s = 0; s < f.extUv.size(); ++s) {
         uvTransformRows(f.extUv[s], x.uvTransformExt[2 * s], x.uvTransformExt[2 * s + 1]);
     }
@@ -1037,13 +1052,17 @@ Result<const ModelRenderer::Permutation*> ModelRenderer::permutation(const Permu
     return &(permutations_[key] = Permutation{*vs, *ps, std::move(*layouts)});
 }
 
-Result<const ModelRenderer::Pipeline*> ModelRenderer::pipeline(const DrawItem& item) {
+bool ModelRenderer::transmissive(const DrawItem& item) {
+    return (item.groups & FG_TRANSMISSION_VOLUME) != 0 && (item.material->ext.extFlags[0] & kExtTransmission) != 0;
+}
+
+Result<const ModelRenderer::Pipeline*> ModelRenderer::pipeline(const DrawItem& item, Format color) {
     const GpuMaterial& m = *item.material;
     const bool blend = m.alphaMode == asset::AlphaMode::Blend;
     const CullMode cull = m.doubleSided || !item.prim->triangles ? CullMode::None : CullMode::Back;
     // glTF front faces are counter-clockwise as seen on screen; a negative determinant flips them.
     const FrontFace front = item.flipWinding ? FrontFace::Clockwise : FrontFace::CounterClockwise;
-    const PipelineKey key{item.groups, cull, front, blend, item.prim->topology};
+    const PipelineKey key{item.groups, cull, front, blend, item.prim->topology, color};
     if (auto it = pipelines_.find(key); it != pipelines_.end()) {
         return &it->second;
     }
@@ -1061,7 +1080,7 @@ Result<const ModelRenderer::Pipeline*> ModelRenderer::pipeline(const DrawItem& i
     pd.raster.cull = cull;
     pd.raster.frontFace = front;
     pd.depth = {true, !blend, CompareOp::Less};
-    pd.colorFormats = {colorFormat_};
+    pd.colorFormats = {color};
     pd.blend = {BlendState{blend}};
     pd.depthFormat = Format::D32_FLOAT;
     pd.debugName = "glTF pbr " + name;
@@ -1697,15 +1716,68 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
     };
     const TextureHandle atlasView = plan.tiles.empty() ? noShadowTexture_ : TextureHandle{};
 
+    // Plan F6 Task 7: transmissive draws leave the opaque / blend lists (never in the transmission copy; drawn after the
+    // opaque draws, back to front). The shadow pass above still takes them as casters by alpha mode, as before.
+    std::vector<DrawItem> mainOpaque, mainBlend, transmissiveItems;
+    mainOpaque.reserve(lists.opaque.size());
+    mainBlend.reserve(lists.blend.size());
+    for (const DrawItem& it : lists.opaque) {
+        (transmissive(it) ? transmissiveItems : mainOpaque).push_back(it);
+    }
+    for (const DrawItem& it : lists.blend) {
+        (transmissive(it) ? transmissiveItems : mainBlend).push_back(it);
+    }
+    std::stable_sort(transmissiveItems.begin(), transmissiveItems.end(),
+                     [](const DrawItem& a, const DrawItem& b) { return a.distance > b.distance; });
+    const bool transmissionPass = !transmissiveItems.empty();
+    const auto transmissionStart = std::chrono::steady_clock::now();
+    lastTransmissionMs_ = 0.0;
+    TransmissionSettings tset;
+    if (transmissionPass) {
+        const RenderCVars& rc = renderCVars();
+        tset = transmissionSettings(rc.transmissionQuality->getInt(), rc.referenceMode->getBool(), tierIndex_);
+        if (auto r = transmission_.ensure(dev_, tset); !r) {
+            return r;
+        }
+        if (frame.environmentBackground && !transmissionBackgroundReady_) {
+            if (auto r = transmissionBackground_.init(dev_, shaderDir_, Format::RGBA8_UNORM, Format::D32_FLOAT,
+                                                      tier_ == "T0");
+                !r) {
+                return r;
+            }
+            transmissionBackgroundReady_ = true;
+        }
+    }
+    // Frame cbuffers: the main pass (frameFlags.z = the transmission target when the pass runs) and the transmission
+    // copy (LINEAR_OUTPUT: frameFlags.w = 1, no target).
+    std::map<std::string, Resource> copyFrameRes;
+    if (transmissionPass) {
+        FrameCB ccb = fcb;
+        ccb.frameFlags[2] = 0u;
+        ccb.frameFlags[3] = 1u;
+        const BufferBinding copyCb = dev_.allocTransient(sizeof(ccb), 256);
+        if (!copyCb.buffer) {
+            return std::unexpected(Error{2, "glTF passes: allocTransient failed (transmission frame)"});
+        }
+        std::memcpy(copyCb.cpu, &ccb, sizeof(ccb));
+        copyFrameRes = frameResources_;
+        copyFrameRes["Frame"] = copyCb;
+        auto* main = reinterpret_cast<FrameCB*>(frameCb.cpu);
+        main->frameFlags[2] = transmissionFrameFlags(tset);
+    }
+
     // Pipelines and groups first (no command recorded yet if one fails).
     struct Prepared {
         const Pipeline* pipeline;
-        BindGroupHandle lights, material, draw;
+        BindGroupHandle frame, lights, material, draw;
         const DrawItem* item;
     };
-    std::vector<Prepared> opaque, blend;
-    std::map<const Pipeline*, BindGroupHandle> frameGroups;
-    std::map<std::pair<const Pipeline*, size_t>, BindGroupHandle> lightGroups;
+    // Pass 0 = the main pass, 1 = the transmission copy (plan F6 Task 7): frame and light groups differ per pass (the
+    // copy's Frame cbuffer, and its space-1 group never binds the target it renders into).
+    enum : int { kMainPass = 0, kCopyPass = 1 };
+    std::vector<Prepared> opaque, blend, transmissiveDraws, copyOpaque, copyBlend;
+    std::map<std::pair<const Pipeline*, int>, BindGroupHandle> frameGroups;
+    std::map<std::tuple<const Pipeline*, size_t, int>, BindGroupHandle> lightGroups;
     std::vector<BindGroupHandle> transient;
     const auto release = [&] {
         for (BindGroupHandle h : transient) {
@@ -1720,9 +1792,10 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
         }
     }
     const TextureHandle shadowTexture = plan.tiles.empty() ? atlasView : atlas_;
-    const auto prepare = [&](const std::vector<DrawItem>& in, std::vector<Prepared>& out) -> Result<void> {
+    const auto prepare = [&](const std::vector<DrawItem>& in, std::vector<Prepared>& out, int pass,
+                             Format color) -> Result<void> {
         for (const DrawItem& it : in) {
-            auto p = pipeline(it);
+            auto p = pipeline(it, color);
             if (!p && it.prim->topology == PrimitiveTopology::PointList) {
                 // A device that cannot draw points with these shaders (Vulkan without VK_KHR_maintenance5): the point
                 // primitives are skipped, logged once (never a silent wrong render).
@@ -1735,12 +1808,13 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
             if (!p) {
                 return std::unexpected(p.error());
             }
-            if (!frameGroups.count(*p)) {
-                auto fg = group(**p, 0, frameRes);
+            const auto fkey = std::make_pair(*p, pass);
+            if (!frameGroups.count(fkey)) {
+                auto fg = group(**p, 0, pass == kCopyPass ? copyFrameRes : frameRes);
                 if (!fg) {
                     return std::unexpected(fg.error());
                 }
-                frameGroups[*p] = *fg;
+                frameGroups[fkey] = *fg;
                 if (*fg) {
                     transient.push_back(*fg);
                 }
@@ -1749,16 +1823,19 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
             if (!sel) {
                 return std::unexpected(sel.error());
             }
-            const auto lkey = std::make_pair(*p, *sel);
+            const auto lkey = std::make_tuple(*p, *sel, pass);
             if (!lightGroups.count(lkey)) {
-                // Plan F6 Task 4: the TRANS group's transmission target (material_ext.hlsli): a placeholder (the 1 x 1
-                // white texture) until plan F6 Task 7 renders the target; no Task 4 shader samples it.
-                const std::map<std::string, Resource> res{{"Lights", lightsCbs[*sel]},
-                                                          {"Shadows", shadowsCb},
-                                                          {"shadowAtlas", shadowTexture},
-                                                          {"shadowSampler", shadowSampler_},
-                                                          {"transmissionFramebufferTexture", noShadowTexture_},
-                                                          {"transmissionFramebufferSampler", shadowSampler_}};
+                // Plan F6 Task 7: the TRANS group's transmission target (material_ext.hlsli space1 t4 / s5) in the main
+                // pass when the transmission pass ran; else (and always in the copy, which renders into the target) the
+                // 1 x 1 white placeholder, which only a transmissive draw would sample.
+                const bool target = pass == kMainPass && transmissionPass;
+                const std::map<std::string, Resource> res{
+                    {"Lights", lightsCbs[*sel]},
+                    {"Shadows", shadowsCb},
+                    {"shadowAtlas", shadowTexture},
+                    {"shadowSampler", shadowSampler_},
+                    {"transmissionFramebufferTexture", target ? transmission_.target() : noShadowTexture_},
+                    {"transmissionFramebufferSampler", target ? transmission_.sampler() : shadowSampler_}};
                 auto lg = group(**p, 1, res);
                 if (!lg) {
                     return std::unexpected(lg.error());
@@ -1776,17 +1853,106 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
             if (!dg) {
                 return std::unexpected(dg.error());
             }
-            out.push_back({*p, lightGroups[lkey], *mg, *dg, &it});
+            out.push_back({*p, frameGroups[fkey], lightGroups[lkey], *mg, *dg, &it});
         }
         return {};
     };
-    if (auto r = prepare(lists.opaque, opaque); !r) {
+    if (transmissionPass) {
+        if (auto r = prepare(mainOpaque, copyOpaque, kCopyPass, Format::RGBA8_UNORM); !r) {
+            release();
+            return r;
+        }
+        if (tset.blendInCopy) {
+            if (auto r = prepare(mainBlend, copyBlend, kCopyPass, Format::RGBA8_UNORM); !r) {
+                release();
+                return r;
+            }
+        }
+    }
+    if (auto r = prepare(mainOpaque, opaque, kMainPass, colorFormat_); !r) {
         release();
         return r;
     }
-    if (auto r = prepare(lists.blend, blend); !r) {
+    if (auto r = prepare(transmissiveItems, transmissiveDraws, kMainPass, colorFormat_); !r) {
         release();
         return r;
+    }
+    if (auto r = prepare(mainBlend, blend, kMainPass, colorFormat_); !r) {
+        release();
+        return r;
+    }
+    const auto draw = [&](ICommandList& c, const Prepared& p) {
+        c.setPipeline(p.pipeline->handle);
+        if (p.frame) {
+            c.setBindGroup(0, p.frame);
+        }
+        if (p.lights) {
+            c.setBindGroup(1, p.lights);
+        }
+        if (p.material) {
+            c.setBindGroup(2, p.material);
+        }
+        if (p.draw) {
+            c.setBindGroup(3, p.draw);
+        }
+        const GpuPrimitive& g = *p.item->prim;
+        uint32_t slot = 0;
+        c.setVertexBuffer(slot++, p.item->vertices, 0);
+        if (p.item->skinned) {
+            c.setVertexBuffer(slot++, g.skin, 0);
+        }
+        if (p.item->morph && tier_ == "T0") {
+            c.setVertexBuffer(slot++, g.morphAttributes, 0);
+        }
+        c.setIndexBuffer(g.indices, IndexType::Uint32, 0);
+        c.drawIndexed(g.indexCount, 1, 0, 0, 0);
+    };
+    const auto background = [&](ICommandList& c, bool linear) -> Result<void> {
+        // drawEnvironmentMap: u_GGXEnvSampler at LOD u_EnvBlurNormalized * (u_MipCount - 1).
+        BackgroundParams bp;
+        bp.viewProj = frame.proj * frame.view;
+        bp.envRotation = envRotation;
+        bp.exposure = frame.exposure;
+        bp.intensity = frame.intensity;
+        bp.lod = frame.backgroundBlur * float(specularMips_ - 1);
+        bp.gammaEncode = frame.gammaEncode && !linear;
+        bp.tonemap = frame.tonemap;
+        bp.linearOutput = linear; // plan F6 Task 7: drawEnvironmentMap(..., ["LINEAR_OUTPUT 1"])
+        auto it = frameResources_.find("specularEnvTexture");
+        auto smp = frameResources_.find("envSampler");
+        return (linear ? transmissionBackground_ : background_)
+            .record(dev_, c, bp, std::get<TextureHandle>(it->second), std::get<SamplerHandle>(smp->second));
+    };
+    if (transmissionPass) {
+        // Sample-Renderer clears the target with the canvas clear colour as given (clearFrame); frame.clear is the main
+        // target's value (linearised for an sRGB target), so an sRGB main target's value is encoded back.
+        std::array<float, 4> clear{frame.clear[0], frame.clear[1], frame.clear[2], frame.clear[3]};
+        if (isSrgbFormat(colorFormat_)) {
+            for (int k = 0; k < 3; ++k) {
+                clear[k] = linearToSrgb(clear[k]);
+            }
+        }
+        auto r = transmission_.record(cmd, clear, [&](ICommandList& c) -> Result<void> {
+            if (frame.environmentBackground) {
+                if (auto b = background(c, true); !b) {
+                    return b;
+                }
+            }
+            for (const Prepared& p : copyOpaque) {
+                draw(c, p);
+            }
+            for (const Prepared& p : copyBlend) {
+                draw(c, p);
+            }
+            return {};
+        });
+        if (!r) {
+            release();
+            return r;
+        }
+        lastTransmissionMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
+                                                                        transmissionStart)
+                                  .count();
     }
     const TextureBarrier toDepth{depth_, depthState_, ResourceState::DepthWrite};
     cmd.barrier({&toDepth, 1});
@@ -1803,57 +1969,21 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
     cmd.beginRenderPass(rp);
     cmd.setViewport({0.0f, 0.0f, float(width_), float(height_), 0.0f, 1.0f});
     cmd.setScissor({0, 0, width_, height_});
-    const auto draw = [&](const Prepared& p) {
-        cmd.setPipeline(p.pipeline->handle);
-        if (BindGroupHandle fg = frameGroups[p.pipeline]) {
-            cmd.setBindGroup(0, fg);
-        }
-        if (p.lights) {
-            cmd.setBindGroup(1, p.lights);
-        }
-        if (p.material) {
-            cmd.setBindGroup(2, p.material);
-        }
-        if (p.draw) {
-            cmd.setBindGroup(3, p.draw);
-        }
-        const GpuPrimitive& g = *p.item->prim;
-        uint32_t slot = 0;
-        cmd.setVertexBuffer(slot++, p.item->vertices, 0);
-        if (p.item->skinned) {
-            cmd.setVertexBuffer(slot++, g.skin, 0);
-        }
-        if (p.item->morph && tier_ == "T0") {
-            cmd.setVertexBuffer(slot++, g.morphAttributes, 0);
-        }
-        cmd.setIndexBuffer(g.indices, IndexType::Uint32, 0);
-        cmd.drawIndexed(g.indexCount, 1, 0, 0, 0);
-    };
     if (frame.environmentBackground) {
-        // drawEnvironmentMap: u_GGXEnvSampler at LOD u_EnvBlurNormalized * (u_MipCount - 1).
-        BackgroundParams bp;
-        bp.viewProj = frame.proj * frame.view;
-        bp.envRotation = envRotation;
-        bp.exposure = frame.exposure;
-        bp.intensity = frame.intensity;
-        bp.lod = frame.backgroundBlur * float(specularMips_ - 1);
-        bp.gammaEncode = frame.gammaEncode;
-        bp.tonemap = frame.tonemap;
-        auto it = frameResources_.find("specularEnvTexture");
-        auto smp = frameResources_.find("envSampler");
-        if (auto r = background_.record(dev_, cmd, bp, std::get<TextureHandle>(it->second),
-                                        std::get<SamplerHandle>(smp->second));
-            !r) {
+        if (auto r = background(cmd, false); !r) {
             cmd.endRenderPass();
             release();
             return r;
         }
     }
     for (const Prepared& p : opaque) {
-        draw(p);
+        draw(cmd, p);
+    }
+    for (const Prepared& p : transmissiveDraws) { // plan F6 Task 7
+        draw(cmd, p);
     }
     for (const Prepared& p : blend) {
-        draw(p);
+        draw(cmd, p);
     }
     cmd.endRenderPass();
     release(); // deferred until the GPU is done with this frame
