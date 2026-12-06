@@ -779,11 +779,10 @@ TEST_CASE("KHR_texture_basisu: T0 / WARP BC1-BC5, T1 / T2 BC7, no compressed for
               "RGBA8: no compressed format");
 }
 
-TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; pointer extensions get their own Off rows") {
+TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; no pointer Off row (plan F6 Task 9)") {
     AssetUsage u;
     u.extensionsUsed = {"KHR_materials_transmission", "KHR_animation_pointer", "KHR_interactivity", "EXT_unknown_thing"};
     u.pointer = true;
-    u.pointerOffExtensions = {"KHR_materials_emissive_strength"};
     const std::vector<FeatureStatus> rows = resolve(caps().t1, &u);
     // Plan F6 Task 4: a material extension has its table row (Off until its task renders it), not a dynamic row.
     // Plan F6 Task 7: KHR_materials_transmission renders (the transmission pass).
@@ -792,7 +791,10 @@ TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; pointer ex
     CHECK(std::count_if(rows.begin(), rows.end(),
                         [](const FeatureStatus& f) { return f.feature == "KHR_materials_transmission"; }) == 1);
     expectRow(rows, "T1", "KHR_interactivity", FeatureState::Off, "renders from F16");
-    expectRow(rows, "T1", "KHR_animation_pointer: KHR_materials_emissive_strength", FeatureState::Off, "renders from F6");
+    // Plan F6 Task 9: resolvePointer has no Off rule, so AssetUsage has no pointer Off extensions and the resolver writes
+    // no "KHR_animation_pointer: <extension>" row.
+    CHECK(std::none_of(rows.begin(), rows.end(),
+                       [](const FeatureStatus& f) { return f.feature.starts_with("KHR_animation_pointer: "); }));
     CHECK(row(rows, "EXT_unknown_thing") == nullptr); // unknown extensions: the loader warns, no resolver row
     const FeatureStatus* p = row(rows, "KHR_animation_pointer");
     REQUIRE(p != nullptr);
@@ -831,7 +833,6 @@ TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching 
                                 "EXT_mesh_gpu_instancing", "KHR_gaussian_splatting"};
     usages[7].pointer = true;
     usages[7].pointerKinds = {"camera"};
-    usages[7].pointerOffExtensions = {"KHR_texture_transform", "KHR_node_visibility"};
     usages[7].spotLights = usages[7].pointLights = 3;
     // Values per switching cvar: every value of a bool / value-set string, and min, default, max (+ one inside) of a
     // numeric range.

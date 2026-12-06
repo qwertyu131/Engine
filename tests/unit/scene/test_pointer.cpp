@@ -1,7 +1,8 @@
 // KHR_animation_pointer targets (plan F4 Task 5, engine/scene/Animation.h resolvePointer / channelTarget): every
 // pointer form of the plan, RFC 6901 escapes (split at '/', then ~1 -> '/', ~0 -> '~'), out-of-range indices and wrong
 // component counts (Unsupported: "cannot animate <pointer>", as Sample-Renderer's gltfAnimation.advance "Cannot
-// animate"), the Off rules (recognised, rendered from F6) on the Sample-Assets that use them, and applyAnimations on
+// animate"), every pointer of the Sample-Assets that use them resolved (plan F6 Task 9: no Off rule is left), and
+// applyAnimations on
 // pointer channels (materials, lights, cameras; a pointer to a node rotation is interpolated component-wise, as
 // gltfInterpolator.interpolate only slerps channels whose target.path is "rotation").
 #include "SceneTestEnv.h"
@@ -18,6 +19,9 @@
 using namespace eng;
 using namespace eng::scene::test;
 using Kind = scene::PointerTarget::Kind;
+// Plan F6 Task 9: resolvePointer's Off rule is gone; no Off kind is left (Unsupported follows the last camera kind).
+static_assert(static_cast<int>(Kind::Unsupported) == static_cast<int>(Kind::CameraZfar) + 1,
+              "plan F6 Task 9: no Off kind (a pointer resolves to a kind or is Unsupported)");
 
 namespace {
 
@@ -214,7 +218,7 @@ TEST_CASE("channelTarget: the glTF core paths map to the node / mesh kinds") {
     CHECK(scene::channelTarget(m, a, none).kind == Kind::Unsupported);
 }
 
-TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility / LightVisibility resolve (F6 Task 3)") {
+TEST_CASE("plan F6 Task 9: every pointer of AnimationPointerUVs, PotOfCoals, CubeVisibility, LightVisibility resolves") {
     // Plan F6 Task 2: the base texture slots' KHR_texture_transform pointers resolve (MaterialUv*); a material
     // extension's texture-transform pointer is Off with that extension. Plan F6 Task 3: node visibility resolves
     // (NodeVisible), so CubeVisibility / LightVisibility have no Off pointer left.
@@ -349,9 +353,9 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
                     ++visibleResolved[fi];
                     continue;
                 }
-                CHECK(t.kind == Kind::Off);
-                CHECK(t.reason == t.extension + " renders from F6");
-                seen.insert(t.extension);
+                // Plan F6 Task 9: no Off rule; these files have no other pointer form, and none is Unsupported.
+                FAIL_CHECK("an unexpected pointer form: " << ptr << " -> " << t.reason);
+                seen.insert(ptr);
             }
         }
         CAPTURE(name);
@@ -365,12 +369,24 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
     MESSAGE("AnimationPointerUVs clearcoat / sheen / specular pointers resolved: " << extResolved[0]);
     CHECK(extResolved[0] > 0);
     const asset::ModelData m = model();
-    // Plan F6 Task 8: every material extension renders, so an unknown KHR_materials_* pointer (an extension the
-    // registry has no row for) is the only Off left; a known one without the extension on the material is Unsupported.
+    // Plan F6 Task 8: a known extension without the extension on the material is Unsupported (no rest value).
     const scene::PointerTarget mat =
         scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_diffuse_transmission/diffuseTransmissionFactor");
     CHECK(mat.kind == Kind::Unsupported);
     CHECK(mat.reason.find("no rest value") != std::string::npos);
+    // Plan F6 Task 9: the forms that were Off are Unsupported with the F4 reason text "cannot animate <pointer>[: why]":
+    // a KHR_materials_* extension the renderer has no animatable property for (unlit, or one outside the registry such
+    // as KHR_materials_scatter), and a KHR_texture_transform outside the base and extension texture slots.
+    for (const char* ptr : {"/materials/0/extensions/KHR_materials_unlit/anything",
+                            "/materials/0/extensions/KHR_materials_scatter/scatterDistance",
+                            "/materials/0/extensions/KHR_materials_scatter/tex/extensions/KHR_texture_transform/offset",
+                            "/materials/0/someTexture/extensions/KHR_texture_transform/offset",
+                            "/extensions/EXT_x/textures/0/extensions/KHR_texture_transform/scale"}) {
+        CAPTURE(ptr);
+        const scene::PointerTarget t = scene::resolvePointer(m, ptr);
+        CHECK(t.kind == Kind::Unsupported);
+        CHECK(t.reason.starts_with(std::string("cannot animate ") + ptr));
+    }
 }
 
 TEST_CASE("plan F6 Task 5: clearcoat / sheen / specular pointers resolve; the rest value rules; restPose's ext values") {

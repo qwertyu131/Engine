@@ -15,6 +15,9 @@
 //                        renders. (The Sample-Assets with Off pointers require extensions the loader refuses before
 //                        F6; tests/unit/scene/test_pointer.cpp resolves their pointers.)
 //   Cameras              (Sample-Assets) sceneCamera(1) is orthographic (xmag = ymag = 1): the centre is not background;
+//   AnimationPointerUVs  plan F6 Task 9 (no Off kind left): every channel of its animation resolves (ignoredChannels
+//                        0), no "cannot animate" warning, no "KHR_animation_pointer: <extension>" row, the
+//                        KHR_animation_pointer row On; the renders at t = 1.8 and 4.2 differ;
 //   AnimatedColorsCube   at t = 0.5 and 2.0 the dominant channel of the cube-face probe is the dominant channel of the
 //                        baseColorFactor applyAnimations samples, and the two probes differ; SceneInfo::features
 //                        lists KHR_animation_pointer On.
@@ -313,6 +316,36 @@ TEST_CASE("AnimatedColorsCube: the probe's dominant channel is the sampled baseC
     const eng::FeatureStatus* on = feature(si, "KHR_animation_pointer");
     REQUIRE(on);
     CHECK(on->state == eng::FeatureState::On);
+    done(f);
+}
+
+TEST_CASE("AnimationPointerUVs: every channel resolved, no Off row, no warning (plan F6 Task 9)") {
+    Fixture f = open(sample("AnimationPointerUVs"));
+    const eng::AssetInfo* info = f.r->assetInfo(f.asset);
+    REQUIRE(info);
+    for (const std::string& m : info->messages) {
+        CAPTURE(m);
+        CHECK(m.find("cannot animate") == std::string::npos);
+        CHECK(m.find("renders from") == std::string::npos);
+    }
+    const std::vector<eng::AnimationInfo> anims = f.r->animations(f.scene);
+    REQUIRE_FALSE(anims.empty());
+    for (const eng::AnimationInfo& a : anims) {
+        CAPTURE(a.name);
+        CHECK(a.channels > 0);
+        CHECK(a.ignoredChannels == 0);
+    }
+    const eng::SceneInfo si = f.r->sceneInfo(f.scene);
+    for (const eng::FeatureStatus& row : si.features) {
+        CAPTURE(row.feature);
+        CHECK_FALSE(row.feature.starts_with("KHR_animation_pointer: "));
+    }
+    const eng::FeatureStatus* on = feature(si, "KHR_animation_pointer");
+    REQUIRE(on);
+    CHECK(on->state == eng::FeatureState::On);
+    const eng::Image a = renderAt(f, 1.8);
+    const eng::Image b = renderAt(f, 4.2);
+    CHECK(a.rgba8 != b.rgba8);
     done(f);
 }
 

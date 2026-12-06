@@ -14,8 +14,9 @@ plain variant (`glTF/*.gltf`, else `glTF-Binary/*.glb`) lists an F6 extension (F
 in extensionsUsed / extensionsRequired, whose other extensions are F3 / F4 supported (SUPPORTED) or unknown to the loader
 and ignored with a warning (IGNORED: not in the registry or archived, spec §7.2), and whose plain variant directory is at
 most MAX_BYTES (64 MiB, as F3). A model with any other extension is listed under "otherExtensions" with those names.
-Excluded with a reason: EXCLUDED below, and the deferred F4 animated assets (tests/golden/f04/anim_subset.json
-"deferred"; plan F6 Task 9 takes them).
+Excluded with a reason: EXCLUDED below, and the deferred F4 animated assets (tests/golden/f04/anim_subset.json models of
+phase "f06", or an older "deferred" entry): plan F6 Task 9 renders them at their F4 timestamps
+(tests/golden/f06/anim_cases.json, scripts/gen_anim_subset.py), not here.
 
 Per model:
     task       F6_TASK maps each extension to the plan task that renders it. KHR_materials_variants does not count for
@@ -30,7 +31,8 @@ Cases (--cases --task N, N in 2, 3, 5..9; "set": "f06-t<N>", 512 x 512, r.Refere
 N: <case>.{vulkan,d3d11} vs ../ref/sample-viewer-f06/<Model>.png at 0.05; a <case>.punctual.{vulkan,d3d11} pair with
 r.ReferenceMode.Punctual=1 vs ../ref/sample-viewer-f06-punctual/<Model>.png when punctual. The <case>.variant.<v>.<backend>
 pairs ("variant": <name>, vs ../ref/sample-viewer-f06/<Model>@variant=<name>.png) of a model go to task max(8, task).
-An "own" model's cases compare with ../ref/f06/<case without backend>.png at 0.01 instead. T0 cases are never written
+An "own" model's cases compare with ../ref/f06/<case without backend>.png at 0.01 instead. A model in HAND_WRITTEN gets
+no generated case (its cases are hand-written in tests/golden/f06/cases.json). T0 cases are never written
 here (each task adds them by hand to tests/golden/f06/cases.json). thresholdFlip, thresholdReason, expectedFail and
 probes of an existing case of the same name are kept.
 
@@ -83,6 +85,12 @@ EXCLUDED: dict[str, str] = {
                              "Archived)",
     "EnvironmentTest": "EXT_lights_image_based (its glTF-IBL variant; optional, spec §7.2): moved to F8 with the IBL "
                        "work (plan F6 Global Constraints)",
+}
+# Plan F6 Task 9 (plan owner decision answer 4 of f06.t05 / f06.t06, 2026-12-05): models whose cases are hand-written
+# in tests/golden/f06/cases.json; the generator writes no second set for them.
+HAND_WRITTEN: dict[str, str] = {
+    "TrafficCone": "hand-written plan F6 Task 6 cases in tests/golden/f06/cases.json (own golden with the scene lights, "
+                   "the r.Material.Retroreflection = 0 render vs Sample-Viewer, a differsFrom)",
 }
 MAX_BYTES = 64 << 20
 BACKENDS = ("vulkan", "d3d11")
@@ -152,10 +160,14 @@ def variant_task(task: int) -> int:
 
 
 def deferred_models() -> dict[str, str]:
+    """The deferred F4 animated assets: anim_subset.json models of phase "f06" (plan F6 Task 9) and any "deferred"
+    entry."""
     if not ANIM_SUBSET.is_file():
         return {}
     data = json.loads(ANIM_SUBSET.read_text(encoding="utf-8"))
-    return {d["name"]: d.get("reason", "") for d in data.get("deferred", [])}
+    out = {d["name"]: d.get("reason", "") for d in data.get("deferred", [])}
+    out.update({m["name"]: "f06" for m in data.get("models", []) if m.get("phase") == "f06"})
+    return out
 
 
 def build() -> dict:
@@ -177,8 +189,13 @@ def build() -> dict:
         if name in deferred:
             # The F4 reason text lists the extensions still LaterPhase in Extensions.cpp, which shrinks as tasks flip
             # them, so it is not copied here (the file would go stale with every flip).
-            excluded.append({"name": name, "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json "
-                                                     "\"deferred\"): plan F6 Task 9 renders it"})
+            if deferred[name] == "f06":
+                reason = ("deferred F4 animated asset (tests/golden/f04/anim_subset.json, phase f06): plan F6 Task 9 "
+                          "renders it at its F4 timestamps, tests/golden/f06/anim_cases.json")
+            else:
+                reason = ("deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 "
+                          "renders it")
+            excluded.append({"name": name, "reason": reason})
             continue
         outside = [e for e in ext if e not in F6_EXTENSIONS and e not in SUPPORTED and e not in IGNORED]
         if outside:
@@ -231,6 +248,8 @@ def _case(name: str, backend: str, scene: str, ref: str, *, own: bool, punctual:
 def task_cases(subset: dict, task: int, previous: dict[str, dict]) -> list[dict]:
     cases = []
     for m in subset["models"]:
+        if m["name"] in HAND_WRITTEN:
+            continue
         own = m["reference"] == "own"
         groups: list[tuple[str, str, bool, str | None]] = []  # (case stem, ref, punctual, variant)
         if m["task"] == task:

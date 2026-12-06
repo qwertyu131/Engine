@@ -33,10 +33,9 @@ struct AssetUsage { // from asset::ModelData, computed once per asset
     uint32_t pointLights = 0, spotLights = 0, directionalLights = 0;
     std::vector<std::string> extensionsUsed;
     // KHR_animation_pointer channels (scene::channelTargets over every animation): the animated property kinds in
-    // first-use order ("node", "material", "light", "camera") and the extensions whose pointers render from F6
-    // (KHR_texture_transform, KHR_materials_*, KHR_node_visibility), in first-use order.
+    // first-use order ("node", "material", "light", "camera"). Plan F6 Task 9: the F4 list of extensions whose pointers
+    // rendered from F6 (pointerOffExtensions, the "KHR_animation_pointer: <extension>" rows) is gone with the Off rule.
     std::vector<std::string> pointerKinds;
-    std::vector<std::string> pointerOffExtensions;
     // Plan F6 Task 4 review: one entry per material a primitive can draw (its material or a KHR_materials_variants
     // mapping), in material order: its kExt* bits with every switch on (GpuModel.h materialExtBits(m,
     // MaterialSettings{})), | kUsageUnlit for KHR_materials_unlit. The group drop fits each material's key as the

@@ -90,6 +90,20 @@ class GenExtensionListTest(unittest.TestCase):
         self.assertIn("`KHR_interactivity`: spec §7.2: draft", md)
         self.assertIn("registry status is now **Ratified**", md)
 
+    def test_spec_targets_follow_the_spec_after_plan_f6(self) -> None:
+        # Plan F6 Task 9: spec 7.2 lists KHR_materials_retroreflection and KHR_node_visibility (F3-F6 render list);
+        # EXT_lights_image_based stays optional and moves to F8; EXT_mesh_gpu_instancing stays a target (per-instance
+        # draws in F6, hardware instancing F8).
+        self.assertEqual(gen.spec_target("KHR_materials_retroreflection"), "yes")
+        self.assertEqual(gen.spec_target("KHR_node_visibility"), "yes")
+        self.assertEqual(gen.spec_target("EXT_mesh_gpu_instancing"), "yes")
+        self.assertEqual(gen.spec_target("EXT_lights_image_based"), "optional (F8)")
+        reg = {"KHR_materials_retroreflection": "Ratified", "KHR_node_visibility": "Ratified"}
+        lock = {"glTF-registry": {"repo": "r", "commit": "c", "file": "f"}, "glTF-Sample-Assets": {"commit": "s"}}
+        md = gen.render(reg, {}, 0, [], lock)
+        self.assertNotIn("`KHR_materials_retroreflection`: **Ratified** in the registry, not mentioned", md)
+        self.assertNotIn("`KHR_node_visibility`: **Ratified** in the registry, not mentioned", md)
+
 
 if __name__ == "__main__":
     unittest.main()

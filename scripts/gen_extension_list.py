@@ -40,9 +40,13 @@ SPEC_KHR_TARGETS = [
     "KHR_materials_transmission", "KHR_materials_unlit", "KHR_materials_variants", "KHR_materials_volume",
     "KHR_mesh_quantization", "KHR_meshopt_compression", "KHR_texture_basisu", "KHR_texture_transform",
     "KHR_animation_pointer", "KHR_xmp_json_ld",
+    # Plan F6 Task 9: spec 7.2's F3-F6 render list also names these two (they render since F6 Tasks 3 / 6).
+    "KHR_materials_retroreflection", "KHR_node_visibility",
 ]
 SPEC_EXT_TARGETS = ["EXT_meshopt_compression", "EXT_mesh_gpu_instancing", "EXT_texture_webp", "EXT_texture_avif"]
 SPEC_EXT_OPTIONAL = ["EXT_lights_image_based"]
+# Plan F6 (plan owner decisions 2026-12-04, spec 7.2 "re-phased by plan F6"): EXT_lights_image_based moves to F8.
+SPEC_EXT_OPTIONAL_PHASE = {"EXT_lights_image_based": "F8"}
 SPEC_OUT_OF_SCOPE = {"KHR_interactivity": "spec §7.2: draft / pending ratification -> out of scope"}
 
 LINK = re.compile(r"^\*\s+\[([A-Za-z0-9_]+)\]\(")
@@ -119,7 +123,7 @@ def spec_target(ext: str) -> str:
     if ext in SPEC_KHR_TARGETS or ext in SPEC_EXT_TARGETS:
         return "yes"
     if ext in SPEC_EXT_OPTIONAL:
-        return "optional"
+        return f"optional ({SPEC_EXT_OPTIONAL_PHASE[ext]})" if ext in SPEC_EXT_OPTIONAL_PHASE else "optional"
     if ext in SPEC_OUT_OF_SCOPE:
         return "no (out of scope)"
     return "no"

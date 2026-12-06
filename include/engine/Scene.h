@@ -48,7 +48,8 @@ struct LightInfo {
 // One glTF animation of an asset (plan F4 Task 3): its name, duration (Sample-Renderer gltfAnimation.maxTime: the
 // largest last key time of its channels), its channels, and how many of them the renderer ignores (plan F4 Task 5: no
 // target node or property without a rest value, a KHR_animation_pointer pointer it cannot animate ("cannot animate
-// <pointer>", warned once at instantiate), or one rendered from a later phase: Off, listed in SceneInfo::features).
+// <pointer>", warned once at instantiate). Plan F6 Task 9: no pointer is "rendered from a later phase" (the F4 Off
+// rule and its "KHR_animation_pointer: <extension>" feature row are gone).
 struct AnimationInfo {
     std::string name;
     double duration = 0.0;

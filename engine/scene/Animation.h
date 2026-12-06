@@ -81,8 +81,9 @@ void sampleChannel(const asset::AnimationSampler& sampler, bool rotation, uint32
 // extensions/KHR_texture_transform/{offset|rotation|scale} of their textures (MaterialExtUv*). The material must have
 // the extension (Sample-Renderer's rest value material.extensions?.<extension>?.<property>), a textureInfo property
 // its texture, a transform its KHR_texture_transform; else Unsupported.
-// Off (recognised, rendered from F6): any other .../extensions/KHR_texture_transform/..., any other
-// /materials/*/extensions/KHR_materials_*; `extension` names it, reason "<extension> renders from F6".
+// Plan F6 Task 9: no Off kind any more (F4 had Off "recognised, rendered from F6" for the pointers of extensions F6
+// renders). Any other .../extensions/KHR_texture_transform/... and any other /materials/*/extensions/KHR_materials_*
+// (an extension without animatable properties, e.g. KHR_materials_unlit, or one outside the registry) are Unsupported.
 // Unsupported (reason "cannot animate <pointer>"; Sample-Renderer gltfAnimation.advance: console.warn "Cannot animate",
 // the channel is skipped): any other pointer, an index out of range, a property the object does not have (a spot cone of
 // a non-spot light, normalTexture/scale without a normal texture, a perspective value of an orthographic camera), a
@@ -104,14 +105,13 @@ struct PointerTarget {
         MaterialUvOffset, MaterialUvRotation, MaterialUvScale, // plan F6 Task 2 (KHR_texture_transform, base slots)
         LightColor, LightIntensity, LightRange, LightSpotInner, LightSpotOuter,
         CameraYfov, CameraAspectRatio, CameraXmag, CameraYmag, CameraZnear, CameraZfar,
-        Off /* recognised, renders in a later phase */, Unsupported
+        Unsupported // plan F6 Task 9: the F4 Off kind is gone
     };
     Kind kind = Kind::Unsupported;
     int index = -1;          // node / mesh / material / light / camera index
     int slot = -1;           // MaterialUv*: the texture slot (kUvSlot* below)
     uint32_t components = 0; // floats per key of the property (weights: the rest value's length)
-    std::string reason;      // Off: "<extension> renders from F6"; Unsupported: "cannot animate <pointer>[: why]"
-    std::string extension;   // Off: the extension the pointer needs
+    std::string reason;      // Unsupported: "cannot animate <pointer>[: why]"
 };
 
 // RFC 6901: split the pointer (as stored, still escaped) at '/', then unescape each segment (~1 -> '/', then ~0 -> '~').
@@ -218,7 +218,7 @@ Pose restPose(const asset::ModelData& model);
 
 // Applies the animations `active` (indices, in the given order: a later one overrides the same property) at `time`
 // seconds onto `pose` (which holds the rest pose or a previous frame's values). Every channel goes through channelTarget;
-// Off and Unsupported channels are skipped. A pointer channel is interpolated as gltfInterpolator.interpolate does for a
+// Unsupported channels are skipped. A pointer channel is interpolated as gltfInterpolator.interpolate does for a
 // target.path of "pointer": component-wise, so a pointer to /nodes/{n}/rotation is not slerped or normalized (only
 // target.path "rotation" is).
 void applyAnimations(const asset::ModelData& model, std::span<const uint32_t> active, double time, bool loop,
@@ -251,7 +251,7 @@ ResolvedLayer resolveLayer(const asset::ModelData& model, uint32_t animation, do
 //   rotation: shortest-path slerp from current to sampled by weight, normalized;
 //   weight 1 assigns the sampled value exactly; weight 0 skips the layer; a bool (KHR_node_visibility visible, plan
 //   F6 Task 3) cannot be interpolated: a layer assigns it when its weight is >= 0.5 and keeps the value below
-//   otherwise. A property the layer does not animate keeps the value of the layers below. Off and Unsupported
+//   otherwise. A property the layer does not animate keeps the value of the layers below. Unsupported
 //   channels are skipped, as in applyAnimations.
 void applyLayers(const asset::ModelData& model, std::span<const ResolvedLayer> layers, Pose& pose);
 // The same with the targets resolved in advance (`targets` = channelTargets(model)).

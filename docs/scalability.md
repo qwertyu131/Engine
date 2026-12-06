@@ -27,7 +27,7 @@ Every `sg.<Group>` cvar (0 Low, 1 Medium, 2 High, 3 Epic, 4 Cinematic) sets the 
 | AntiAliasingQuality | `r.TAA.Enable` | `0` | `1` | `1` | `1` | `1` |
 | ResolutionQuality | `r.ScreenPercentage` | `50` | `71` | `87` | `100` | `100` |
 
-Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` effect from F8; `r.Texture.MaxAnisotropy` effect from F6; `r.Transmission.Quality` effect from F6; `r.TAA.Enable` effect from F8; `r.ScreenPercentage` effect from F8. `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
+Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` effect from F8; `r.Texture.MaxAnisotropy` implemented (F6 Task 2; cost below); `r.Transmission.Quality` implemented (F6 Task 7; cost below); `r.TAA.Enable` effect from F8; `r.ScreenPercentage` effect from F8. `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
 
 ## Measured frame times (all groups at one level)
 
@@ -61,6 +61,29 @@ Reference scene `tests/assets/f05/reference_scene.gltf` (Sponza + 10 skinned Fox
 | d3d11 FL10_0 | off | 1 | 3.827 | 3.468 | 1.070 | 2.757 | 227 | 1 / 1 | T0 (recorded; the device is the same RTX 3070 Ti) |
 
 K-E targets (spec 14): `High` (2) >= 120 fps at 1440p on this RTX 3070 Ti, validation off (the row marked above); `Low` (0) is the integrated-GPU target (1080p >= 60 fps), not measurable on this machine (no integrated GPU); the mobile / web targets need their backends (later phases). Level 4 may be slower than level 3.
+
+## TextureQuality and EffectsQuality cost (plan F6 Task 9)
+
+Both groups are implemented since F6: TextureQuality sets `r.Texture.MaxAnisotropy` (F6 Task 2; read when a scene is instantiated), EffectsQuality sets `r.Transmission.Quality` (F6 Task 7; read every frame). Measured with `scripts/bench_levels.py --runs 5 --frames 300 --size 2560x1440` (Release headless, validation off, idle machine, one pass of 14 configurations, every configuration max / min <= 1.25, timer-floor check passed; build/f6_t9/bench/texeff.{log,json}), 2026-12-06, RTX 3070 Ti. frame ms = the median of the 5 runs' frame_ms_avg.
+
+| Scene | Backend | Setting | frame ms | transmission ms (CPU) |
+|---|---|---|---|---|
+| reference scene, all groups at 2, TextureQuality 0 (AF 2) | vulkan | `--sg 2 --sg TextureQuality=0` | 5.770 | 0 |
+| reference scene, all groups at 2 (AF 8) | vulkan | `--sg 2` | 5.797 | 0 |
+| reference scene, all groups at 2, TextureQuality 4 (AF 16) | vulkan | `--sg 2 --sg TextureQuality=4` | 5.800 | 0 |
+| reference scene, TextureQuality 0 | d3d11 | as above | 5.626 | 0 |
+| reference scene, all at 2 | d3d11 | as above | 5.558 | 0 |
+| reference scene, TextureQuality 4 | d3d11 | as above | 5.614 | 0 |
+| DragonAttenuation, EffectsQuality 0 (512², no mips, approximate blur) | vulkan | `--sg EffectsQuality=0` | 0.508 | 0.041 |
+| DragonAttenuation, EffectsQuality 1 (512² + mips) | vulkan | `--sg EffectsQuality=1` | 0.540 | 0.057 |
+| DragonAttenuation, EffectsQuality 2 (1024² + mips) | vulkan | `--sg EffectsQuality=2` | 0.589 | 0.057 |
+| DragonAttenuation, EffectsQuality 3 (1024² + mips + blend draws) | vulkan | `--sg EffectsQuality=3` | 0.588 | 0.059 |
+| DragonAttenuation, EffectsQuality 0 | d3d11 | as above | 0.403 | 0.030 |
+| DragonAttenuation, EffectsQuality 1 | d3d11 | as above | 0.418 | 0.030 |
+| DragonAttenuation, EffectsQuality 2 | d3d11 | as above | 0.455 | 0.030 |
+| DragonAttenuation, EffectsQuality 3 | d3d11 | as above | 0.455 | 0.030 |
+
+TextureQuality costs nothing measurable on this GPU (vulkan +0.5 % from AF 2 to AF 16; d3d11 within run-to-run spread, AF 8 the fastest of the three). EffectsQuality: the 1024² target costs about 0.05 ms per frame over the 512² one on both backends; level 3 equals level 2 on DragonAttenuation, which has no blend draw. The reference scene has no transmissive draw, so EffectsQuality changes neither its pixels (f05 `sg.EffectsQuality0` stays `sameAs` all 3) nor its cost (no target is allocated).
 
 ## sg 3 vs sg 4 (plan F6 Task 1, F5 carry-over)
 

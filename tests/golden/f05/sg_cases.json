@@ -335,7 +335,7 @@
       ],
       "ref": "../ref/f05/sg_all_3.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "an inert group (effect from a later phase): sameAs the all-3 render; the golden is the all-3 one",
+      "thresholdReason": "EffectsQuality sets only r.Transmission.Quality, which takes effect since plan F6 Task 7; the reference scene has no transmissive draw (no transmission pass, no target), so level 0 stays sameAs the all-3 render (plan F6 Task 9 check); the golden is the all-3 one",
       "sameAs": "sg.all.3.d3d11"
     },
     {

@@ -64,6 +64,11 @@ Checks:
     captable  plan F5 Task 7: DamagedHelmet (800x600). A run with the Capabilities tab opened by a click differs from
             a run without the click at CAPTABLE_PROBE (inside the CVar panel area), and logs "viewer: capabilities <n>
             rows" followed by n "viewer: capability <feature> | <state> | <detail> | <cvar>" lines (n > 0).
+    material  plan F6 Task 9: the Material tab of the CVar panel (800x600, panels on). MaterialsVariantsShoe: a run
+            without input vs a run with clicks on the Material tab, the variant combo and its "beach" item: the second
+            logs "viewer: variant beach" and differs at MATERIAL_PROBE (the shoe) by > 30 (sum of RGB). ClearCoatTest:
+            clicks on the Material tab and the Clearcoat checkbox log "[info] cvar r.Material.Clearcoat = 0 (Console)"
+            (the viewer's cvar listener). Every run exits 0 with "validation messages: 0".
     restart_pending  plan F5 Task 7: a vulkan run whose console sets `r.RHI.PreferredBackend d3d11` logs
             "pending: r.RHI.PreferredBackend=d3d11" and stays on vulkan; "Save" (Scalability tab) writes the pending
             value to <work>/user/Engine.ini, and a second run without --backend with that --user-dir starts on d3d11.
@@ -489,10 +494,19 @@ def check_timeline(base: list[str], work: Path, shot_run, blue: list[str]) -> in
 SHADOW_PROBE = (730, 360)
 # Plan F5 Task 7: the debug UI's tab bar in the CVar panel (window at (10, 320), 330 wide, 100 % display scaling): the
 # tab centres and the widgets of the Scalability tab, measured on a screenshot of the F5 Task 7 viewer (800x600):
-# tab bar y 371..389 (Scalability x 129..204, Capabilities x 208..284), ShadowQuality slider (18..168, 393..411),
-# Save button (112..146, 578..596).
-TAB_SCALABILITY = (162, 380)
-TAB_CAPABILITIES = (235, 380)
+# tab bar y 371..389, ShadowQuality slider (18..168, 393..411), Save button (112..146, 578..596).
+# Plan F6 Task 9: the sixth tab (Material) makes the tab bar shrink its tabs (ImGuiTabBarFlags_FittingPolicyShrink),
+# and the selected tab keeps more width. Re-measured on screenshots of the F6 Task 9 viewer (800x600, MaterialsVariantsShoe)
+# with CVars selected / with another tab selected: Scalability x 120..163 / 122..171, Capabilities 172..215 / 178..227,
+# Material 272..315 / 282..330; the centres below are inside both.
+TAB_SCALABILITY = (142, 380)
+TAB_CAPABILITIES = (196, 380)
+TAB_MATERIAL = (298, 380)
+# Plan F6 Task 9, Material tab widgets (same screenshots): the variant combo (18..330, 393..411); its open list below it
+# (default y 427, midnight 444, beach 461, street 478); the Clearcoat checkbox (19..35, 417..433).
+MAT_COMBO = (170, 402)
+MAT_COMBO_BEACH = (60, 461)
+MAT_CLEARCOAT = (27, 425)
 SCAL_SHADOW_LOW_END = (22, 402)  # the ShadowQuality slider's left (level 0) end
 SCAL_SAVE = (129, 587)           # the "Save" button
 # Inside the Capabilities table (the "IBL diffuse" row right of its name); with the tab closed the CVars tab's input
@@ -619,6 +633,52 @@ def check_captable(base: list[str], work: Path) -> int:
     return 0
 
 
+# Plan F6 Task 9: a point of the MaterialsVariantsShoe body (fit camera, 800x600, panels on), clear of the panels; it is
+# blue with the default materials and changes with the "beach" variant (measured on the F6 Task 9 viewer screenshots).
+MATERIAL_PROBE = (430, 330)
+
+
+def check_material(base: list[str], work: Path) -> int:
+    """Plan F6 Task 9: the Material tab's variant combo and a material switch (see the module docstring)."""
+    import time
+    shoe = sample_model("MaterialsVariantsShoe")
+    clear = sample_model("ClearCoatTest")
+
+    def clicks(points) -> bool:
+        for p in points:
+            if not post_click(*p):
+                return False
+            time.sleep(0.5)
+        return True
+
+    px = {}
+    for name, scene, during in (("still", shoe, None),
+                                ("variant", shoe, lambda: clicks((TAB_MATERIAL, MAT_COMBO, MAT_COMBO_BEACH))),
+                                ("clearcoat", clear, lambda: clicks((TAB_MATERIAL, MAT_CLEARCOAT)))):
+        shot = work / f"material_{name}.png"
+        shot.unlink(missing_ok=True)
+        rc, out = run(base + [str(scene), "--size", "800x600", "--frames", "600", "--user-dir", str(work / "user"),
+                              "--screenshot", str(shot)], during=during)
+        if backend_absent(rc, out):
+            print("SKIP: backend not available on this machine (viewer exit 3)")
+            return SKIP
+        if rc != 0 or "validation messages: 0" not in out:
+            print(f"FAIL: {name}: exit {rc} (or validation messages)")
+            return 1
+        needle = {"variant": "viewer: variant beach\n",
+                  "clearcoat": "[info] cvar r.Material.Clearcoat = 0 (Console)"}.get(name)
+        if needle and needle not in out:
+            print(f"FAIL: {name}: '{needle.strip()}' not in the viewer log")
+            return 1
+        px[name] = pixel(shot, *MATERIAL_PROBE)
+        print(f"material {name}: probe {MATERIAL_PROBE} = {px[name]}")
+    d = sum(abs(px["variant"][c] - px["still"][c]) for c in range(3))
+    if d <= 30:
+        print(f"FAIL: the beach variant did not change the shoe at the probe (difference {d})")
+        return 1
+    return 0
+
+
 def check_restart_pending(viewer: str, work: Path) -> int:
     """Plan F5 Task 7: a RequiresRestart cvar set from the console is pending, saved, and applied at the next start."""
     import time
@@ -711,7 +771,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--backend", required=True)
     ap.add_argument("--check", required=True, choices=["frames", "resize", "ui", "click", "glb", "dragdrop", "orbit",
                                                        "anim", "dragdrop_anim", "layers", "timeline", "console",
-                                                       "scalability", "captable", "restart_pending"])
+                                                       "scalability", "captable", "restart_pending",
+                                                       "material"])
     ap.add_argument("--work", required=True)
     a = ap.parse_args(argv)
     work = Path(a.work)
@@ -724,6 +785,8 @@ def main(argv: list[str] | None = None) -> int:
         return check_scalability(base, work)
     if a.check == "captable":
         return check_captable(base, work)
+    if a.check == "material":
+        return check_material(base, work)
     if a.check == "restart_pending":
         return check_restart_pending(a.viewer, work)
 

@@ -254,14 +254,6 @@ PointerTarget target(Kind kind, int index, uint32_t components) {
     return t;
 }
 
-PointerTarget off(std::string ext) {
-    PointerTarget t;
-    t.kind = Kind::Off;
-    t.reason = ext + " renders from F6";
-    t.extension = std::move(ext);
-    return t;
-}
-
 PointerTarget nodePointer(const asset::ModelData& m, std::string_view ptr, const std::vector<std::string>& s) {
     const int n = arrayIndex(s[1], m.nodes.size());
     if (n < 0) {
@@ -414,7 +406,7 @@ std::optional<PointerTarget> extPointer(const asset::ModelData& m, std::string_v
         known = known || p.extension == s[3];
     }
     if (!known) {
-        return std::nullopt; // not a rendered extension: the Off rule below
+        return std::nullopt; // not a rendered extension with animatable properties: Unsupported (resolvePointer)
     }
     const int i = arrayIndex(s[1], m.materials.size());
     if (i < 0) {
@@ -473,8 +465,8 @@ std::optional<PointerTarget> extPointer(const asset::ModelData& m, std::string_v
 }
 
 // Plan F6 Task 3: /materials/{m}/extensions/KHR_materials_emissive_strength|KHR_materials_ior/<property> and
-// /nodes/{n}/extensions/KHR_node_visibility/<property>. nullopt when the pointer is not of these forms (the Off rules
-// then apply to the other KHR_materials_* pointers).
+// /nodes/{n}/extensions/KHR_node_visibility/<property>. nullopt when the pointer is not of these forms (the other
+// KHR_materials_* pointers then go to extPointer).
 std::optional<PointerTarget> task3Pointer(const asset::ModelData& m, std::string_view ptr,
                                           const std::vector<std::string>& s) {
     if (s.size() < 4 || s[2] != "extensions") {
@@ -601,15 +593,17 @@ PointerTarget resolvePointer(const asset::ModelData& m, std::string_view ptr) {
     if (auto x = extPointer(m, ptr, s)) {
         return *x;
     }
-    // Off rules first (plan F4 Task 5): recognised, rendered from F6. A material extension's own texture transform is
-    // Off with that extension (plan F6 Task 2: it renders with the extension's task), before the generic rule.
+    // Plan F6 Task 9: the F4 Off rules are gone (every extension F4 deferred renders now). A KHR_materials_* extension
+    // without animatable properties in the renderer (KHR_materials_unlit, or one outside the registry such as
+    // KHR_materials_scatter) and a KHR_texture_transform outside the base and extension texture slots are Unsupported
+    // with the F4 reason text "cannot animate <pointer>" (Sample-Renderer: console.warn "Cannot animate").
     if (s.size() >= 4 && s[0] == "materials" && s[2] == "extensions" && s[3].starts_with("KHR_materials_") &&
         arrayIndex(s[1], m.materials.size()) >= 0) {
-        return off(s[3]);
+        return unsupported(ptr);
     }
     for (size_t i = 0; i + 1 < s.size(); ++i) {
         if (s[i] == "extensions" && s[i + 1] == "KHR_texture_transform") {
-            return off("KHR_texture_transform");
+            return unsupported(ptr);
         }
     }
     if (s.size() == 3 && s[0] == "nodes") {
@@ -644,7 +638,7 @@ PointerTarget channelTarget(const asset::ModelData& m, const asset::Animation& a
     }
     if (c.path == Path::Pointer) {
         PointerTarget t = resolvePointer(m, c.pointer);
-        if (t.kind == Kind::Off || t.kind == Kind::Unsupported) {
+        if (t.kind == Kind::Unsupported) {
             return t;
         }
         const asset::AnimationSampler& smp = a.samplers[c.sampler];
@@ -905,7 +899,7 @@ void applyAnimations(const asset::ModelData& model, std::span<const uint32_t> ac
         const double t = wrapTime(time, animationDuration(anim), loop);
         for (const asset::AnimationChannel& c : anim.channels) {
             const PointerTarget tg = channelTarget(model, anim, c);
-            if (tg.kind != Kind::Off && tg.kind != Kind::Unsupported) {
+            if (tg.kind != Kind::Unsupported) {
                 applyChannel(anim, c, tg, t, pose);
             }
         }
@@ -922,7 +916,7 @@ void applyAnimations(const asset::ModelData& model, const ChannelTargets& target
         const double t = wrapTime(time, animationDuration(anim), loop);
         for (size_t i = 0; i < anim.channels.size() && i < targets[a].size(); ++i) {
             const PointerTarget& tg = targets[a][i];
-            if (tg.kind != Kind::Off && tg.kind != Kind::Unsupported) {
+            if (tg.kind != Kind::Unsupported) {
                 applyChannel(anim, anim.channels[i], tg, t, pose);
             }
         }
@@ -1102,7 +1096,7 @@ void applyLayers(const asset::ModelData& model, const ChannelTargets& targets, s
         const std::vector<PointerTarget>& tgs = targets[layer.animation];
         for (size_t i = 0; i < anim.channels.size() && i < tgs.size(); ++i) {
             const PointerTarget& tg = tgs[i];
-            if (tg.kind == Kind::Off || tg.kind == Kind::Unsupported) {
+            if (tg.kind == Kind::Unsupported) {
                 continue;
             }
             const asset::AnimationChannel& c = anim.channels[i];

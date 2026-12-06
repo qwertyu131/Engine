@@ -669,9 +669,9 @@ std::vector<AnimationInfo> Renderer::animations(SceneHandle handle) const {
         i.duration = scene::animationDuration(a);
         i.channels = static_cast<uint32_t>(a.channels.size());
         for (const scene::PointerTarget& t : targets[ai]) {
-            // scene::applyAnimations skips the channels channelTarget does not resolve (plan F4 Task 5): no target node,
-            // KHR_animation_pointer Off (rendered from F6) and Unsupported pointers (resolved once per asset).
-            if (t.kind == scene::PointerTarget::Kind::Off || t.kind == scene::PointerTarget::Kind::Unsupported) {
+            // scene::applyAnimations skips the channels channelTarget does not resolve (plan F4 Task 5): no target node
+            // and Unsupported pointers (resolved once per asset; plan F6 Task 9: no Off kind any more).
+            if (t.kind == scene::PointerTarget::Kind::Unsupported) {
                 ++i.ignoredChannels;
             }
         }

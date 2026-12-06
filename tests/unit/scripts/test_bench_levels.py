@@ -160,6 +160,14 @@ class BenchLevelsTest(unittest.TestCase):
         self.assertEqual(Path(cmd[cmd.index("--asset-dir") + 1]), REPO / "tests" / "assets")
         self.assertEqual(Path(cmd[cmd.index("--scene") + 1]), REPO / "tests" / "assets" / "f05" / "reference_scene.gltf")
 
+    def test_f06_extras_and_the_dragon_scene(self):
+        # Plan F6 Task 9: the TextureQuality / EffectsQuality cost (docs/scalability.md): sgT<N> / sgE<N> extras and
+        # DragonAttenuation (the F6 transmission bench baseline) as a scene.
+        cfgs = bl.parse_configs(["dragon.vulkan.off.sgT0.sgE3"])
+        self.assertEqual(cfgs[0][4], ["--sg", "TextureQuality=0", "--sg", "EffectsQuality=3"])
+        cmd = bl.headless_command("A.exe", "dragon", "d3d11", False, [], 300, 2560, 1440, Path("o.png"))
+        self.assertTrue(cmd[cmd.index("--scene") + 1].endswith("DragonAttenuation.glb"))
+
     def test_reuses_the_bench_compare_noise_rule(self):
         bc = _load("bench_compare_ref", REPO / "scripts" / "bench_compare.py")
         self.assertEqual(Path(bl.timer_floor_suspects.__code__.co_filename).resolve(),

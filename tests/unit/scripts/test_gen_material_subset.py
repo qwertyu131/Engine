@@ -66,6 +66,7 @@ class FakeTreeTest(unittest.TestCase):
         "Unlit": (["KHR_materials_unlit", "KHR_materials_emissive_strength"], None),
         "Diffuse": (["KHR_materials_diffuse_transmission", "KHR_materials_unlit"], None),
         "Deferred": (["KHR_materials_clearcoat", "KHR_animation_pointer"], None),
+        "AnimF6": (["KHR_materials_transmission", "KHR_animation_pointer"], None),
         "Splat": (["KHR_materials_clearcoat", "KHR_gaussian_splatting"], None),
         "SpecGlossVsMetalRough": (["KHR_materials_pbrSpecularGlossiness"], None),
         "EnvironmentTest": ([], None),
@@ -89,7 +90,10 @@ class FakeTreeTest(unittest.TestCase):
         (models / "ClearOnly" / "glTF-Binary" / "ClearOnly.glb").write_bytes(glb(gltf(["KHR_materials_clearcoat"])))
         (models / "Big" / "glTF" / "Big.bin").write_bytes(b"\0" * 5000)
         anim = self.tmp / "anim_subset.json"
-        anim.write_text(json.dumps({"deferred": [{"name": "Deferred", "reason": "needs KHR_materials_clearcoat, F6"}]}),
+        # Plan F6 Task 9: the deferred F4 animated assets are anim_subset.json models of phase "f06" (their cases are
+        # tests/golden/f06/anim_cases.json); they stay out of the material subset, as an older "deferred" entry does.
+        anim.write_text(json.dumps({"deferred": [{"name": "Deferred", "reason": "needs KHR_materials_clearcoat, F6"}],
+                                    "models": [{"name": "AnimF6", "phase": "f06"}, {"name": "Plain", "phase": "f04"}]}),
                         encoding="utf-8")
         self.golden = self.tmp / "golden" / "f06"
         self.golden.mkdir(parents=True)
@@ -140,7 +144,8 @@ class FakeTreeTest(unittest.TestCase):
     def test_exclusions_with_reasons_and_other_extensions(self):
         s = self.subset()
         ex = {x["name"]: x["reason"] for x in s["excluded"]}
-        self.assertEqual(sorted(ex), ["Big", "Deferred", "EnvironmentTest", "SpecGlossVsMetalRough"])
+        self.assertEqual(sorted(ex), ["AnimF6", "Big", "Deferred", "EnvironmentTest", "SpecGlossVsMetalRough"])
+        self.assertIn("anim_cases.json", ex["AnimF6"])
         self.assertIn("KHR_materials_pbrSpecularGlossiness", ex["SpecGlossVsMetalRough"])
         self.assertIn("EXT_lights_image_based", ex["EnvironmentTest"])
         self.assertIn("F8", ex["EnvironmentTest"])
@@ -189,6 +194,21 @@ class FakeTreeTest(unittest.TestCase):
         t9 = [c["name"] for c in json.loads((self.golden / "t9_cases.json").read_text(encoding="utf-8"))["cases"]]
         self.assertEqual(t9, ["TwoGroup.vulkan", "TwoGroup.d3d11", "VarTrans.vulkan", "VarTrans.d3d11",
                               "VarTrans.variant.on.vulkan", "VarTrans.variant.on.d3d11"])
+
+    def test_hand_written_models_are_skipped(self):
+        # Plan F6 Task 9 (plan owner answer 4 of f06.t05 / f06.t06): TrafficCone's hand-written Task 6 cases are the
+        # only ones; the task 9 generator writes no second set (HAND_WRITTEN).
+        self.subset()
+        orig = gen.HAND_WRITTEN
+        try:
+            gen.HAND_WRITTEN = {"TwoGroup": "hand-written elsewhere"}
+            self.assertEqual(self.main("--cases", "--task", "9")[0], 0)
+        finally:
+            gen.HAND_WRITTEN = orig
+        t9 = [c["name"] for c in json.loads((self.golden / "t9_cases.json").read_text(encoding="utf-8"))["cases"]]
+        self.assertEqual(t9, ["VarTrans.vulkan", "VarTrans.d3d11", "VarTrans.variant.on.vulkan",
+                              "VarTrans.variant.on.d3d11"])
+        self.assertIn("TrafficCone", gen.HAND_WRITTEN)
 
     def test_punctual_and_own_cases(self):
         self.subset()
@@ -254,8 +274,22 @@ class CommittedSubsetTest(unittest.TestCase):
         self.assertEqual(m["MaterialsVariantsShoe"]["task"], 8)
         self.assertEqual(m["SimpleInstancing"]["reference"], "own")
         self.assertTrue({"SpecGlossVsMetalRough", "EnvironmentTest", "AnimationPointerUVs", "CubeVisibility"} <= ex)
+        self.assertEqual(m["TrafficCone"]["task"], 9)
         self.assertIn("TransmissionTest", m)  # KHR_xmp does not exclude it
         self.assertIn("ScatteringSkull", m)   # KHR_materials_scatter does not exclude it
+
+    def test_committed_t9_cases(self):
+        # Plan F6 Task 9: the multi-group models (generator task 9), without TrafficCone (hand-written t6 cases in
+        # tests/golden/f06/cases.json), included by f06/cases.json.
+        self.assertEqual(gen.main(["--cases", "--task", "9", "--check"]), 0)
+        doc = json.loads((gen.GOLDEN_DIR / "t9_cases.json").read_text(encoding="utf-8"))
+        names = {c["name"] for c in doc["cases"]}
+        for n in ("CarConcept.vulkan", "CarConcept.variant.Carmine_Candy.d3d11", "ToyCar.d3d11",
+                  "AnisotropyBarnLamp.vulkan", "IridescenceLamp.vulkan", "IridescenceSuzanne.punctual.vulkan",
+                  "StainedGlassLamp.variant.Lamp_off.vulkan", "SunglassesKhronos.d3d11"):
+            self.assertIn(n, names)
+        self.assertFalse(any(n.startswith("TrafficCone.") for n in names))
+        self.assertIn("t9_cases.json", json.loads((gen.GOLDEN_DIR / "cases.json").read_text(encoding="utf-8"))["include"])
 
 
 if __name__ == "__main__":

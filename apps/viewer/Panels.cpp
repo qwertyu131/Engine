@@ -1,6 +1,6 @@
 // Viewer panels (plan F2 Task 6): DeviceCaps table (every field + backend + adapter + tier), FPS and the
 // frame-time graph of the last 240 frames, and the CVar list with editing at CVarSource::Console. Plan F5 Task 7: the
-// CVar panel's tab bar (Console, Scalability, Capabilities, Frame), see Panels.h.
+// CVar panel's tab bar (Console, Scalability, Capabilities, Frame), see Panels.h; plan F6 Task 9: the Material tab.
 #include "Panels.h"
 
 #include <engine/CVar.h>
@@ -379,6 +379,63 @@ void frameTab(const Renderer& renderer, const FrameStats& stats) {
     ImGui::Text("pipelines %u, scene rebuilds %u", f.pipelineCount, f.sceneRebuilds);
 }
 
+// Plan F6 Task 9, Material tab: the KHR_materials_variants combo of `scene` (Renderer::setMaterialVariant; the change
+// takes effect at the next renderFrame through the rebuild path), one checkbox per r.Material.* switch and
+// r.Transmission.Enable, and the r.Transmission.Quality slider (all at CVarSource::Console, as the Console tab; the
+// viewer's cvar listener logs each change "[info] cvar <name> = <value> (Console)").
+void materialTab(Renderer& renderer, SceneHandle scene) {
+    const std::vector<std::string> variants = renderer.materialVariants(scene);
+    const int active = renderer.materialVariant(scene);
+    const auto label = [&](int v) { return v < 0 ? std::string("default") : variants[static_cast<size_t>(v)]; };
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::BeginDisabled(variants.empty());
+    if (ImGui::BeginCombo("##variant", variants.empty() ? "no variants" : label(active).c_str())) {
+        for (int v = -1; v < static_cast<int>(variants.size()); ++v) {
+            const std::string name = label(v);
+            if (ImGui::Selectable(name.c_str(), v == active) && v != active) {
+                if (auto r = renderer.setMaterialVariant(scene, v); r) {
+                    std::printf("viewer: variant %s\n", name.c_str());
+                } else {
+                    std::printf("[error] viewer: variant %s: %s\n", name.c_str(), r.error().message.c_str());
+                }
+                std::fflush(stdout);
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    static constexpr const char* kSwitches[] = {
+        "r.Material.Clearcoat", "r.Material.Sheen", "r.Material.Specular", "r.Material.Iridescence",
+        "r.Material.Anisotropy", "r.Material.Retroreflection", "r.Material.Ior", "r.Material.EmissiveStrength",
+        "r.Material.Unlit", "r.Material.Volume", "r.Material.Dispersion", "r.Material.DiffuseTransmission",
+        "r.Transmission.Enable"};
+    CVarRegistry& reg = CVarRegistry::get();
+    for (size_t i = 0; i < std::size(kSwitches); ++i) {
+        const std::string_view name = kSwitches[i];
+        CVar* c = reg.find(name);
+        if (c == nullptr) {
+            continue;
+        }
+        bool on = c->getBool();
+        // Two columns: the label without its "r.Material." / "r.Transmission." prefix.
+        const std::string_view shortName = name.substr(name.find('.', 2) + 1);
+        if (i % 2 == 1) {
+            ImGui::SameLine(160.0f);
+        }
+        const std::string id = std::string(shortName == "Enable" ? "Transmission" : shortName) + "##" + std::string(name);
+        if (ImGui::Checkbox(id.c_str(), &on)) {
+            (void)reg.set(name, on ? "1" : "0", CVarSource::Console);
+        }
+    }
+    if (CVar* q = reg.find("r.Transmission.Quality")) {
+        int level = q->getInt();
+        ImGui::SetNextItemWidth(150.0f);
+        if (ImGui::SliderInt("r.Transmission.Quality", &level, 0, 3, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+            (void)reg.set("r.Transmission.Quality", std::to_string(level), CVarSource::Console);
+        }
+    }
+}
+
 void cvarPanel(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui) {
     ImGui::SetNextWindowPos(ImVec2(10.0f, 320.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(330.0f, 0.0f), ImGuiCond_Always);
@@ -411,6 +468,10 @@ void cvarPanel(Renderer& renderer, SceneHandle scene, const FrameStats& stats, D
         }
         if (ImGui::BeginTabItem("Frame")) {
             frameTab(renderer, stats);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Material")) {
+            materialTab(renderer, scene);
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

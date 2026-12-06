@@ -63,8 +63,8 @@ AssetUsage assetUsage(const asset::ModelData& model) {
         case asset::Light::Type::Point: ++u.pointLights; break;
         }
     }
-    // KHR_animation_pointer (plan F4 Task 5, ModelRenderer::reportPointers): the animated property kinds and the
-    // extensions whose pointers render from a later phase, over every animation (the active set changes at run time).
+    // KHR_animation_pointer (plan F4 Task 5, ModelRenderer::reportPointers): the animated property kinds over every
+    // animation (the active set changes at run time). Plan F6 Task 9: no pointer is Off any more.
     using Kind = scene::PointerTarget::Kind;
     const scene::ChannelTargets targets = scene::channelTargets(model);
     for (size_t ai = 0; ai < model.animations.size(); ++ai) {
@@ -76,10 +76,6 @@ AssetUsage assetUsage(const asset::ModelData& model) {
             u.pointer = true;
             const scene::PointerTarget& t = targets[ai][ci];
             if (t.kind == Kind::Unsupported) {
-                continue;
-            }
-            if (t.kind == Kind::Off) {
-                addOnce(u.pointerOffExtensions, t.extension);
                 continue;
             }
             addOnce(u.pointerKinds, t.kind <= Kind::MeshWeights                 ? "node"

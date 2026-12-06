@@ -572,7 +572,7 @@ void ModelRenderer::reportPointers(std::vector<asset::Diagnostic>& diags) {
     // Unsupported: one warning per pointer ("cannot animate <pointer>", Sample-Renderer's "Cannot animate", once per
     // property). Off: one info line and one SceneInfo::features entry per extension. Animated targets: one On entry.
     using Kind = scene::PointerTarget::Kind;
-    std::vector<std::string> warned, offExtensions, kinds;
+    std::vector<std::string> warned, kinds;
     for (size_t ai = 0; ai < model_.animations.size(); ++ai) {
         const asset::Animation& a = model_.animations[ai];
         for (size_t ci = 0; ci < a.channels.size(); ++ci) {
@@ -589,15 +589,6 @@ void ModelRenderer::reportPointers(std::vector<asset::Diagnostic>& diags) {
                 }
                 continue;
             }
-            if (t.kind == Kind::Off) {
-                if (std::find(offExtensions.begin(), offExtensions.end(), t.extension) == offExtensions.end()) {
-                    offExtensions.push_back(t.extension);
-                    diags.push_back({asset::Diagnostic::Info,
-                                     std::format("KHR_animation_pointer: {} ({}): the channels are ignored", t.reason,
-                                                 c.pointer)});
-                }
-                continue;
-            }
             const char* what = t.kind <= Kind::MeshWeights                 ? "node"
                                : t.kind <= Kind::MaterialUvScale           ? "material"
                                : t.kind <= Kind::LightSpotOuter            ? "light"
@@ -607,8 +598,8 @@ void ModelRenderer::reportPointers(std::vector<asset::Diagnostic>& diags) {
             }
         }
     }
-    // Plan F5 Task 3: the "KHR_animation_pointer" / "KHR_animation_pointer: <extension>" rows come from the capability
-    // resolver (Capabilities.h, AssetUsage::pointerKinds / pointerOffExtensions).
+    // Plan F5 Task 3: the "KHR_animation_pointer" row comes from the capability resolver (Capabilities.h,
+    // AssetUsage::pointerKinds; plan F6 Task 9: no "KHR_animation_pointer: <extension>" Off row any more).
 }
 
 Result<void> ModelRenderer::makeDrawResources() {

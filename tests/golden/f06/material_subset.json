@@ -1343,23 +1343,23 @@
   "excluded": [
     {
       "name": "AnimationPointerUVs",
-      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json, phase f06): plan F6 Task 9 renders it at its F4 timestamps, tests/golden/f06/anim_cases.json"
     },
     {
       "name": "ChronographWatch",
-      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json, phase f06): plan F6 Task 9 renders it at its F4 timestamps, tests/golden/f06/anim_cases.json"
     },
     {
       "name": "CommercialRefrigerator",
-      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json, phase f06): plan F6 Task 9 renders it at its F4 timestamps, tests/golden/f06/anim_cases.json"
     },
     {
       "name": "CubeVisibility",
-      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json, phase f06): plan F6 Task 9 renders it at its F4 timestamps, tests/golden/f06/anim_cases.json"
     },
     {
       "name": "DiffuseTransmissionPlant",
-      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json, phase f06): plan F6 Task 9 renders it at its F4 timestamps, tests/golden/f06/anim_cases.json"
     },
     {
       "name": "EnvironmentTest",
@@ -1367,23 +1367,23 @@
     },
     {
       "name": "IridescentDishWithOlives",
-      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json, phase f06): plan F6 Task 9 renders it at its F4 timestamps, tests/golden/f06/anim_cases.json"
     },
     {
       "name": "LightVisibility",
-      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json, phase f06): plan F6 Task 9 renders it at its F4 timestamps, tests/golden/f06/anim_cases.json"
     },
     {
       "name": "PotOfCoalsAnimationPointer",
-      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json, phase f06): plan F6 Task 9 renders it at its F4 timestamps, tests/golden/f06/anim_cases.json"
     },
     {
       "name": "ScatterAnemone",
-      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json, phase f06): plan F6 Task 9 renders it at its F4 timestamps, tests/golden/f06/anim_cases.json"
     },
     {
       "name": "ScatterPlant",
-      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json \"deferred\"): plan F6 Task 9 renders it"
+      "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json, phase f06): plan F6 Task 9 renders it at its F4 timestamps, tests/golden/f06/anim_cases.json"
     },
     {
       "name": "SpecGlossVsMetalRough",

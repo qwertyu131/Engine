@@ -7,10 +7,11 @@ Usage:
 
 A config is `scene.backend.val[.extra...]`:
     scene    sponza (Sponza + the K-E light rig: 1 directional + 8 points) | ref (tests/assets/f05/reference_scene.gltf,
-             its camera 0)
+             its camera 0) | dragon (DragonAttenuation.glb, the F6 transmission baseline; plan F6 Task 9)
     backend  vulkan | d3d11
     val      on | off (validation; off = headless --no-validation, which F5 allows only with --bench)
-    extras   sgall<N> (--sg N), sgS<N> (--sg ShadowQuality=N), sgL<N> (--sg LightingQuality=N), cache
+    extras   sgall<N> (--sg N), sgS<N> (--sg ShadowQuality=N), sgL<N> (--sg LightingQuality=N), sgT<N> (--sg
+             TextureQuality=N), sgE<N> (--sg EffectsQuality=N; plan F6 Task 9), cache
              (r.Shadow.Cache=1), noshadow (r.Shadow.Enable=0), mpl<N> (r.Shadow.MaxPointLights=N), fl10 (D3D11 feature
              level 10_0)
 For run i = 1..runs, every config is rendered in the given order, by --exe then --exe2 (when given). Each run prints
@@ -43,6 +44,8 @@ from bench_compare import NOISE_LIMIT, NOISY_MESSAGE, timer_floor_suspects  # no
 EXIT_ERROR, EXIT_NOISY, EXIT_TIMER_FLOOR = 2, 3, 4
 SPONZA = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models" / "Sponza" / "glTF" / "Sponza.gltf"
 REF = REPO / "tests" / "assets" / "f05" / "reference_scene.gltf"
+DRAGON = (REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models" / "DragonAttenuation" / "glTF-Binary"
+          / "DragonAttenuation.glb")
 LIGHTS = ["--light", "type=directional:dir=0.2,-1,0.25:intensity=3:name=sun"]
 for _x in (-10, -3.5, 3.5, 10):
     for _z in (-2.5, 2.5):
@@ -50,6 +53,7 @@ for _x in (-10, -3.5, 3.5, 10):
 SCENES = {
     "sponza": [str(SPONZA)] + LIGHTS,
     "ref": [str(REF), "--gltf-camera", "0"],
+    "dragon": [str(DRAGON)],
 }
 BACKENDS = ("vulkan", "d3d11")
 FRAME = re.compile(r"frame_ms_avg=([0-9.eE+-]+) frame_ms_p95=([0-9.eE+-]+)")
@@ -76,13 +80,17 @@ def parse_configs(names: list[str]) -> list[tuple[str, str, str, bool, list[str]
             raise BenchError(f"config '{n}': validation must be on | off (got '{val}')")
         extra: list[str] = []
         for e in parts[3:]:
-            num = re.fullmatch(r"(sgall|sgS|sgL|mpl)(\d+)", e)
+            num = re.fullmatch(r"(sgall|sgS|sgL|sgT|sgE|mpl)(\d+)", e)
             if num and num.group(1) == "sgall":
                 extra += ["--sg", num.group(2)]
             elif num and num.group(1) == "sgS":
                 extra += ["--sg", "ShadowQuality=" + num.group(2)]
             elif num and num.group(1) == "sgL":
                 extra += ["--sg", "LightingQuality=" + num.group(2)]
+            elif num and num.group(1) == "sgT":
+                extra += ["--sg", "TextureQuality=" + num.group(2)]
+            elif num and num.group(1) == "sgE":
+                extra += ["--sg", "EffectsQuality=" + num.group(2)]
             elif num:
                 extra += ["--cvar", "r.Shadow.MaxPointLights=" + num.group(2)]
             elif e == "cache":

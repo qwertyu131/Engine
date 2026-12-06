@@ -611,9 +611,6 @@ std::vector<FeatureStatus> resolveCapabilities(const ResolveInput& in) {
         out.push_back(std::move(f));
     }
     if (in.usage) {
-        for (const std::string& e : in.usage->pointerOffExtensions) {
-            out.push_back({"KHR_animation_pointer: " + e, S::Off, laterPhaseText(e), "", true});
-        }
         for (const std::string& e : in.usage->extensionsUsed) {
             if (asset::extensionInfo(e).status != asset::ExtensionInfo::Status::LaterPhase) {
                 continue;

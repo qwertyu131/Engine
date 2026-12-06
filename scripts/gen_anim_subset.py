@@ -2,20 +2,26 @@
 
 Usage:
     python scripts/gen_anim_subset.py [--check]          writes / checks tests/golden/f04/anim_subset.json
-    python scripts/gen_anim_subset.py --refgen-times     prints the refgen --times value "<Model>=t1,t2;..."
-    python scripts/gen_anim_subset.py --refgen-models    prints the refgen --models value (the included models)
+    python scripts/gen_anim_subset.py --refgen-times [--phase f04|f06]
+                                                         prints the refgen --times value "<Model>=t1,t2;..."
+    python scripts/gen_anim_subset.py --refgen-models [--phase f04|f06]
+                                                         prints the refgen --models value (the included models with a
+                                                         Sample-Viewer reference; --phase: of that phase only)
     python scripts/gen_anim_subset.py --cases [--check]   writes / checks the anim cases of tests/golden/f04/cases.json
+                                                         and tests/golden/f06/anim_cases.json
 
 Included: every model of tests/assets/glTF-Sample-Assets/Models (the pinned commit of tests/assets/assets.lock.json)
 whose plain variant (glTF, else glTF-Binary) has animations, skins or morph targets, uses no extension outside F3's
-ALLOWED (scripts/gen_core_subset.py) plus KHR_animation_pointer and KHR_meshopt_compression, and whose
-KHR_animation_pointer channels all resolve to a target that is not Off (the Off rules of engine/scene/Animation.cpp
-resolvePointer, mirrored in off_extension()).
-Deferred ("needs <ext>, F6"): a model whose plain variant uses an extension the engine renders from F6
-(engine/asset/Extensions.cpp LaterPhase entries), or one with an Off pointer. Plan F6 Task 3: the deferred F4 animated
-assets of plan F6 Task 9 (TASK9_DEFERRED) stay deferred once their extensions render (TASK9_REASON): Task 9 moves them
-into the set with their references. Extensions outside the registry (e.g.
-KHR_materials_scatter, docs/gltf-extensions.md) are ignored with a warning by the loader (§7.2) and are not a reason.
+ALLOWED (scripts/gen_core_subset.py) plus KHR_animation_pointer and KHR_meshopt_compression, or only extensions the engine
+renders (no LaterPhase entry of engine/asset/Extensions.cpp).
+Deferred ("needs <ext>, <phase>"): a model whose plain variant uses an extension the engine renders from a later phase
+(engine/asset/Extensions.cpp LaterPhase entries). Plan F6 Task 9: resolvePointer has no Off rule any more (every pointer
+resolves to a kind or is Unsupported), so no model is deferred for a pointer; the deferred F4 animated assets (F6_MODELS)
+joined the set with "phase": "f06" (every other model "phase": "f04"). Extensions outside the registry (e.g.
+KHR_materials_scatter, docs/gltf-extensions.md) are ignored with a warning by the loader (§7.2) and are not a reason
+(Scatter* assets compare with scatter ignored on both sides).
+Reference: "own" for the KHR_node_visibility models (OWN_REFERENCE: Sample-Viewer 1.1.0 has no node visibility code),
+else "sample-viewer". Own models are not in the refgen lines.
 Excluded with a reason: EXCLUDED below. Not in the set: models with skins / morph targets but no animation
 (MorphPrimitivesTest: F3 covers it; refgen refuses t = 0).
 
@@ -26,13 +32,16 @@ until it is not. The time text (3 decimals) is the refgen --times value, the ref
 the case "time". EXTRA_TIMES adds times beyond the rule (models[].extraTimes, Task 6 review: BoxAnimated 0.600, where
 its rule references equal the t = 0 image); NOTES records reference pairs that cannot tell the rule times apart.
 
-Cases (--cases) per included model and time, names anim.<case>.t<t>.<leg>:
+Cases (--cases) per included model and time, names anim.<case>.t<t>.<leg>; phase f04 models go to
+tests/golden/f04/cases.json (unchanged by plan F6), phase f06 models to tests/golden/f06/anim_cases.json with the sets
+"f06-anim" / "f06-anim-t0" (an own model: vs ../ref/f06/anim.<case>.t<t>.png at 0.01, with probes kept from the existing
+file; a model in HAND_WRITTEN gets no generated case):
   vulkan, d3d11   r.ReferenceMode=1, pngChannels 3, 512 x 512, vs tests/golden/ref/sample-viewer-anim/<Model>@<t>.png,
                   "set": "anim", threshold 0.05;
   d3d11-fl10_0    for models with skins or morph targets, plus AnimatedCube as a control: d3d11FeatureLevel 10_0 vs the
                   same reference, threshold 0.10, "K-C T0 FALLBACK sanity vs Sample-Viewer", "set": "anim-t0";
   fl10_0_vs_fl11  compare case: the T0 render vs the FL11 d3d11 render <= 0.01, "K-C T0 regression vs own T1".
-Per-case thresholds, reasons and expectedFail entries are kept from the existing cases.json; "include" is kept.
+Per-case thresholds, reasons, expectedFail entries and probes are kept from the existing file; "include" is kept.
 
 Stdlib only.
 """
@@ -51,6 +60,7 @@ REPO = Path(__file__).resolve().parents[1]
 MODELS = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models"
 OUT = REPO / "tests" / "golden" / "f04" / "anim_subset.json"
 CASES = REPO / "tests" / "golden" / "f04" / "cases.json"
+F6_CASES = REPO / "tests" / "golden" / "f06" / "anim_cases.json"
 REF_DIR = REPO / "tests" / "golden" / "ref" / "sample-viewer-anim"
 LOCK = REPO / "tests" / "assets" / "assets.lock.json"
 EXTENSIONS_CPP = REPO / "engine" / "asset" / "Extensions.cpp"
@@ -65,19 +75,29 @@ EXCLUDED: dict[str, str] = {
 BACKENDS = ("vulkan", "d3d11")
 T0_CONTROL = "AnimatedCube"  # no skin / morph: the T0 leg's control
 SET_ANIM, SET_T0 = "anim", "anim-t0"
+F6_SET_ANIM, F6_SET_T0 = "f06-anim", "f06-anim-t0"
+OWN_THRESHOLD = 0.01
+OWN_REASON = ("own golden (KHR_node_visibility: no Sample-Viewer 1.1.0 code; plan F6 Global Constraints): regression "
+              "gate mean FLIP <= 0.01")
 THRESHOLD, REASON = 0.05, "plan F4 Task 6 default gate vs Sample-Viewer at the same timestamp (mean FLIP <= 0.05)"
 T0_THRESHOLD, T0_REASON = 0.10, "K-C T0 FALLBACK sanity vs Sample-Viewer (mean FLIP <= 0.10)"
 CMP_THRESHOLD, CMP_REASON = 0.01, "K-C T0 regression vs own T1: the FL10_0 render vs the FL11 render (<= 0.01)"
 STEP_NEAR, STEP_MOVE = 0.005, 0.013
-# Plan F6 Task 9 ("Deferred F4 animated assets"): these join the animated subset in Task 9, not when an earlier F6 task
-# flips the last extension they need (plan F6 Task 3 flips KHR_node_visibility: CubeVisibility, LightVisibility).
-TASK9_DEFERRED = {"AnimationPointerUVs", "PotOfCoalsAnimationPointer", "CubeVisibility", "LightVisibility",
-                  "ChronographWatch", "CommercialRefrigerator", "DiffuseTransmissionPlant", "IridescentDishWithOlives",
-                  "ScatterAnemone", "ScatterPlant"}
-TASK9_REASON = "renders from plan F6 Task 9 (a deferred F4 animated asset whose extensions render since F6 Task 3)"
+# Plan F6 Task 9 ("Deferred F4 animated assets"): the F4 animated assets deferred to F6, now in the set with phase "f06"
+# (their cases: tests/golden/f06/anim_cases.json).
+F6_MODELS = {"AnimationPointerUVs", "PotOfCoalsAnimationPointer", "CubeVisibility", "LightVisibility",
+             "ChronographWatch", "CommercialRefrigerator", "DiffuseTransmissionPlant", "IridescentDishWithOlives",
+             "ScatterAnemone", "ScatterPlant"}
+# No Sample-Viewer 1.1.0 code for KHR_node_visibility: own goldens (refgen does not render them).
+OWN_REFERENCE = {"CubeVisibility", "LightVisibility"}
+# Models whose anim cases are hand-written elsewhere (no generated set).
+HAND_WRITTEN: dict[str, str] = {
+    "CubeVisibility": "plan F6 Task 3 hand-written own-golden cases with probes in tests/golden/f06/cases.json at the "
+                      "same times (t = 0, 1.513, 3.513)",
+}
 # Task 6 review: times beyond the {0.3 T, 0.7 T} rule, with the reason, and notes on reference pairs that cannot tell
 # the two rule times apart. Both are written into anim_subset.json (models[].extraTimes / models[].note).
-EXTRA_TIMES: dict[str, list[str]] = {"BoxAnimated": ["0.600"]}
+EXTRA_TIMES: dict[str, list[str]] = {"BoxAnimated": ["0.600"], "LightVisibility": ["1.013"]}
 NOTES: dict[str, str] = {
     "BoxAnimated": "the 0.3 T / 0.7 T references (1.112, 2.596) are sha256-identical to the t = 0 reference "
                    "sample-viewer/BoxAnimated.png (the animated inner box is outside the rest-pose fit frame at both "
@@ -85,6 +105,14 @@ NOTES: dict[str, str] = {
                    "box rises into the frame, is added (Task 6 review)",
     "MeshoptCubeTest": "the 0.3 T and 0.7 T references are sha256-identical (the animation mirrors around T / 2); "
                        "there is no t = 0 reference (outside the F3 subset)",
+    "LightVisibility": "the rule times 1.513 and 3.513 both fall in a hidden STEP interval of the blinking blue spot "
+                       "light (KHR_node_visibility keys every 0.5 s, visible 1 / 0 alternating from t = 0), so extra "
+                       "time 1.013 s, where it is visible, is added (plan F6 Task 9); own golden with the scene's "
+                       "punctual lights (r.ReferenceMode.Punctual=1: the visibility checked is that of lights)",
+    "PotOfCoalsAnimationPointer": "the 0.3 T and 0.7 T references are sha256-identical, and so are this renderer's "
+                                  "renders: its two channels rotate the normal texture by 0.6 pi / 1.4 pi and the "
+                                  "thickness texture by 1.4 pi / 0.6 pi at 1.2 / 2.8 s, i.e. by -theta at one time and "
+                                  "+theta at the other (mod 2 pi), and the result does not change the image",
     "RecursiveSkeletons": "the 0.3 T and 0.7 T references are sha256-identical (the animation mirrors around T / 2); "
                           "both differ from the t = 0 reference sample-viewer/RecursiveSkeletons.png",
 }
@@ -162,39 +190,6 @@ def pointer_of(ch: dict) -> str | None:
     if t.get("path") != "pointer":
         return None
     return t.get("extensions", {}).get("KHR_animation_pointer", {}).get("pointer")
-
-
-# Plan F6 Task 2: the base textureInfos whose KHR_texture_transform pointers resolve (MaterialUv*).
-BASE_TEXTURES = (("pbrMetallicRoughness", "baseColorTexture"), ("pbrMetallicRoughness", "metallicRoughnessTexture"),
-                 ("normalTexture",), ("occlusionTexture",), ("emissiveTexture",))
-
-
-def off_extension(pointer: str, later: dict[str, str] | None = None) -> str | None:
-    """engine/scene/Animation.cpp resolvePointer's Off rules: the extension a recognised pointer needs (rendered from
-    F6), else None. Segments split at '/' then unescaped (~1 -> '/', ~0 -> '~'). Plan F6 Task 3: emissive strength,
-    ior and node visibility pointers resolve (a kind or Unsupported), never Off. Plan F6 Task 7 (the model caught up
-    with Tasks 2-6): a base texture's KHR_texture_transform resolves (Task 2), and a material extension that is no
-    LaterPhase entry of Extensions.cpp (`later`, default: read it) renders, so its values and its textures'
-    transforms resolve (or are Unsupported, e.g. retroreflection), never Off; a LaterPhase material extension is Off
-    with its name, any other texture transform Off "KHR_texture_transform"."""
-    if later is None:
-        later = later_phase_extensions()
-    seg = [s.replace("~1", "/").replace("~0", "~") for s in pointer.split("/")[1:]]
-    if len(seg) >= 4 and seg[2] == "extensions" and (
-            (seg[0] == "materials" and seg[3] in ("KHR_materials_emissive_strength", "KHR_materials_ior")) or
-            (seg[0] == "nodes" and seg[3] == "KHR_node_visibility")):
-        return None
-    if len(seg) >= 4 and seg[0] == "materials" and seg[2] == "extensions" and seg[3].startswith("KHR_materials_"):
-        return seg[3] if seg[3] in later else None
-    if seg and seg[0] == "materials" and len(seg) >= 3:
-        for base in BASE_TEXTURES:
-            n = len(base)
-            if tuple(seg[2:2 + n]) == base and seg[2 + n:4 + n] == ["extensions", "KHR_texture_transform"]:
-                return None
-    for i in range(len(seg) - 1):
-        if seg[i] == "extensions" and seg[i + 1] == "KHR_texture_transform":
-            return "KHR_texture_transform"
-    return None
 
 
 def channel_property(doc: dict, ch: dict) -> str:
@@ -275,15 +270,8 @@ def build() -> dict:
         ext = g.extensions()
         needs = sorted(e for e in ext if e not in ALLOWED and e in later)
         if needs:
-            deferred.append({"name": name, "reason": f"needs {', '.join(needs)}, F6"})
-            continue
-        off = sorted({e for a in anims for c in a.get("channels", []) for p in [pointer_of(c)] if p
-                      for e in [off_extension(p, later)] if e})
-        if off:
-            deferred.append({"name": name, "reason": f"needs {', '.join(off)} (KHR_animation_pointer Off), F6"})
-            continue
-        if name in TASK9_DEFERRED:
-            deferred.append({"name": name, "reason": TASK9_REASON})
+            deferred.append({"name": name, "reason": f"needs {', '.join(needs)}, "
+                                                     f"{', '.join(sorted({later[e] for e in needs}))}"})
             continue
         if name in EXCLUDED:
             excluded.append({"name": name, "reason": EXCLUDED[name]})
@@ -303,7 +291,9 @@ def build() -> dict:
                 smp = a["samplers"][s]
                 if smp.get("interpolation", "LINEAR") == "STEP":
                     step.append((durations[i], g.scalar_floats(smp["input"])))
-        models.append({"name": name, "case": CASE_CHARS.sub("_", name), "file": rel(f), "extensions": ext,
+        models.append({"name": name, "case": CASE_CHARS.sub("_", name), "file": rel(f),
+                       "phase": "f06" if name in F6_MODELS else "f04",
+                       "reference": "own" if name in OWN_REFERENCE else "sample-viewer", "extensions": ext,
                        "animations": len(anims), "defaultSet": dset, "duration": longest,
                        "stepSamplers": len(step), "skin": skin, "morph": morph,
                        "t0": skin or morph or name == T0_CONTROL, "times": pick_times(longest, step)})
@@ -313,7 +303,8 @@ def build() -> dict:
             models[-1]["note"] = NOTES[name]
     return {
         "generator": "scripts/gen_anim_subset.py",
-        "comment": "Plan F4 Task 6 animated reference subset. Generated: do not edit, run the script.",
+        "comment": "Plan F4 Task 6 animated reference subset (plan F6 Task 9: the deferred F4 animated assets joined it "
+                   "with phase f06). Generated: do not edit, run the script.",
         "sampleAssetsCommit": lock["glTF-Sample-Assets"]["commit"],
         "allowedExtensions": sorted(ALLOWED),
         "models": models,
@@ -332,34 +323,49 @@ def all_times(model: dict) -> list[str]:
     return model["times"] + model.get("extraTimes", [])
 
 
-def refgen_times(subset: dict) -> str:
-    return ";".join(f"{m['name']}={','.join(all_times(m))}" for m in subset["models"])
+def refgen_models(subset: dict, phase: str | None = None) -> list[dict]:
+    """The models refgen renders: a Sample-Viewer reference, of `phase` when given."""
+    return [m for m in subset["models"]
+            if m["reference"] == "sample-viewer" and (phase is None or m["phase"] == phase)]
 
 
-def anim_cases(subset: dict, previous: dict[str, dict]) -> list[dict]:
+def refgen_times(subset: dict, phase: str | None = None) -> str:
+    return ";".join(f"{m['name']}={','.join(all_times(m))}" for m in refgen_models(subset, phase))
+
+
+def anim_cases(subset: dict, previous: dict[str, dict], phase: str = "f04") -> list[dict]:
     cases = []
+    f06 = phase == "f06"
+    set_anim, set_t0 = (F6_SET_ANIM, F6_SET_T0) if f06 else (SET_ANIM, SET_T0)
 
     def keep(c: dict) -> dict:
         old = previous.get(c["name"])
         if old:
-            for k in ("thresholdFlip", "thresholdReason", "expectedFail"):
+            for k in ("thresholdFlip", "thresholdReason", "expectedFail", "probes"):
                 if k in old:
                     c[k] = old[k]
         return c
 
     for m in subset["models"]:
+        if m["phase"] != phase or m["name"] in HAND_WRITTEN:
+            continue
+        own = m["reference"] == "own"
         for t in all_times(m):
             base = f"anim.{m['case']}.t{t}"
-            ref = f"../ref/sample-viewer-anim/{m['name']}@{t}.png"
-            common = {"scene": m["file"], "width": 512, "height": 512, "time": float(t), "cvars": ["r.ReferenceMode=1"],
+            ref = f"../ref/f06/{base}.png" if own else f"../ref/sample-viewer-anim/{m['name']}@{t}.png"
+            # An own-golden model with punctual lights renders them (node visibility of a light is what it checks).
+            cvars = ["r.ReferenceMode=1"] + (["r.ReferenceMode.Punctual=1"]
+                                             if own and "KHR_lights_punctual" in m["extensions"] else [])
+            common = {"scene": m["file"], "width": 512, "height": 512, "time": float(t), "cvars": cvars,
                       "pngChannels": 3, "ref": ref}
             for b in BACKENDS:
-                cases.append(keep({"name": f"{base}.{b}", "backend": b, **common, "thresholdFlip": THRESHOLD,
-                                   "thresholdReason": REASON, "set": SET_ANIM}))
+                cases.append(keep({"name": f"{base}.{b}", "backend": b, **common,
+                                   "thresholdFlip": OWN_THRESHOLD if own else THRESHOLD,
+                                   "thresholdReason": OWN_REASON if own else REASON, "set": set_anim}))
             if m["t0"]:
                 cases.append(keep({"name": f"{base}.d3d11-fl10_0", "backend": "d3d11", **common,
                                    "d3d11FeatureLevel": "10_0", "thresholdFlip": T0_THRESHOLD,
-                                   "thresholdReason": T0_REASON, "set": SET_T0}))
+                                   "thresholdReason": T0_REASON, "set": set_t0}))
                 cases.append(keep({"name": f"{base}.fl10_0_vs_fl11", "test": f"{base}.d3d11-fl10_0",
                                    "compareWith": f"{base}.d3d11", "thresholdFlip": CMP_THRESHOLD,
                                    "thresholdReason": CMP_REASON}))
@@ -377,6 +383,21 @@ def cases_text(subset: dict) -> tuple[str, int]:
     return json.dumps(new, indent=2, ensure_ascii=False) + "\n", len(new["cases"])
 
 
+def f06_cases_text(subset: dict) -> tuple[str, int]:
+    previous = {}
+    if F6_CASES.is_file():
+        previous = {c["name"]: c for c in json.loads(F6_CASES.read_text(encoding="utf-8")).get("cases", [])}
+    cases = anim_cases(subset, previous, "f06")
+    doc = {"phase": "f06",
+           "comment": "Plan F6 Task 9: the deferred F4 animated assets at their F4 timestamps (tests/golden/f04/"
+                      "anim_subset.json models of phase f06), generated by scripts/gen_anim_subset.py --cases "
+                      "(thresholds, reasons, expectedFail entries and probes are kept on regeneration). "
+                      "CubeVisibility's cases are the hand-written plan F6 Task 3 ones in cases.json; T0 own goldens "
+                      "are in cases.json.",
+           "cases": cases}
+    return json.dumps(doc, indent=2, ensure_ascii=False) + "\n", len(cases)
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -386,25 +407,30 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cases", action="store_true", help="write / check the anim cases of cases.json")
     ap.add_argument("--refgen-times", action="store_true", help="print the refgen --times value")
     ap.add_argument("--refgen-models", action="store_true", help="print the refgen --models value")
+    ap.add_argument("--phase", choices=["f04", "f06"], help="--refgen-*: only the models of this phase")
     args = ap.parse_args(argv)
     subset = build()
     if args.refgen_times:
-        print(refgen_times(subset))
+        print(refgen_times(subset, args.phase))
         return 0
     if args.refgen_models:
-        print(",".join(m["name"] for m in subset["models"]))
+        print(",".join(m["name"] for m in refgen_models(subset, args.phase)))
         return 0
     if args.cases:
         text, n = cases_text(subset)
+        text6, n6 = f06_cases_text(subset)
         if args.check:
-            if text != CASES.read_text(encoding="utf-8"):
-                print("gen_anim_subset: tests/golden/f04/cases.json anim cases are stale "
+            stale = [rel(p) for p, t in ((CASES, text), (F6_CASES, text6))
+                     if not p.is_file() or t != p.read_text(encoding="utf-8")]
+            if stale:
+                print(f"gen_anim_subset: {', '.join(stale)} anim cases are stale "
                       "(run python scripts/gen_anim_subset.py --cases)", file=sys.stderr)
                 return 1
-            print(f"gen_anim_subset: {n} cases up to date")
+            print(f"gen_anim_subset: {n} + {n6} cases up to date")
             return 0
         CASES.write_text(text, encoding="utf-8", newline="\n")
-        print(f"gen_anim_subset: wrote {n} cases to {CASES}")
+        F6_CASES.write_text(text6, encoding="utf-8", newline="\n")
+        print(f"gen_anim_subset: wrote {n} cases to {CASES}, {n6} to {F6_CASES}")
         return 0
     text = dumps(subset)
     if args.check:
