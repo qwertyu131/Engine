@@ -8,6 +8,7 @@
 //   declared    every pbr key's samplers per stage <= pbrSamplerBudget(its LAYER / TRANS bits) (8 base, + 5 LAYER,
 //               + 3 TRANS: the counts the resolver's group drop uses, Permutation.h); DXC / FXC strip unsampled
 //               bindings while a group's body is a stub, so the reflection may be lower (plan Tasks 5-8 fill them);
+//               plan F6 Task 8: every body is filled, so every LAYER1_TRANS1 pixel stage reflects exactly 16 samplers;
 //   base keys   every LAYER0_TRANS0 key has exactly the space 0..3 resource lists of its Task 3 key
 //               (tests/unit/renderer/data/pbr_base_bindings_t3.json, copied from the packs at the Task 3 commit, the last
 //               change to the base Material cbuffer): the feature-group declarations do not move a base binding.
@@ -80,6 +81,7 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
         packs.emplace(target, std::move(*p));
     }
     std::map<std::string, int> keys; // target -> pbr keys
+    std::map<std::string, int> fullKeys; // target -> LAYER1_TRANS1 pixel stages (plan F6 Task 8)
     int baseKeys = 0;
     for (const auto& it : summary.at("items")) {
         const std::string shader = it.at("shader"), target = it.at("target"), key = it.at("key"), entry = it.at("entry");
@@ -108,6 +110,12 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
         bits.layer = (k->groups & eng::renderer::FG_CLEARCOAT_SHEEN_SPEC) != 0;
         bits.transmission = (k->groups & eng::renderer::FG_TRANSMISSION_VOLUME) != 0;
         CHECK(c.samplers <= static_cast<int>(eng::renderer::pbrSamplerBudget(bits)));
+        // Plan F6 Task 8: with every group body filled, a LAYER1_TRANS1 pixel stage samples every declared sampler:
+        // exactly the D3D11 maximum of 16 (dxbc T0 / T1 and spirv).
+        if (entry == "PSMain" && bits.layer && bits.transmission) {
+            CHECK(c.samplers == 16);
+            ++fullKeys[target];
+        }
         if (entry == "PSMain") {
             ++keys[target];
         }
@@ -122,6 +130,8 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
     }
     CHECK(keys["spirv"] == 20); // plan F6 Task 4: 20 per tier (budget line "pbr spirv 20")
     CHECK(keys["dxbc"] == 40);  // T0 + T1
+    CHECK(fullKeys["spirv"] == 4); // the four deform combinations
+    CHECK(fullKeys["dxbc"] == 8);  // x T0 / T1
     CHECK(baseKeys == 2 * (8 + 16)); // VSMain + PSMain of every Task 3 key
     CHECK(eng::renderer::pbrSamplerBudget({}) == 8);
     CHECK(eng::renderer::pbrSamplerBudget({false, true, false}) == 13);

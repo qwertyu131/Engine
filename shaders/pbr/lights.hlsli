@@ -12,7 +12,8 @@
 //                  retroreflection (punctualMetalDielectric); Task 7: punctualLightingExt (renamed from
 //                  punctualLightingLayer) for the LAYER and TRANS groups, with MATERIAL_TRANSMISSION / VOLUME
 //                  (volume.hlsli: the transmission ray moves pointToLight, transmittedLight replaces l_diffuse by
-//                  transmissionFactor);
+//                  transmissionFactor); Task 8: MATERIAL_DIFFUSE_TRANSMISSION (diffuse_btdf, before the transmission
+//                  term);
 //   brdf.glsl      F_Schlick, V_GGX, D_GGX, BRDF_lambertian, BRDF_specularGGX (shaders/common/brdf.hlsli, F1).
 // Light values come from light.js toUniform (direction = node rotation of (0, 0, -1), position = node translation, range
 // -1 or the glTF range, cone cosines) through engine/renderer/Lights.cpp. No unit conversion (Sample-Renderer uses the
@@ -297,6 +298,18 @@ float3 punctualLightingExt(float3 worldPos, float3 n, float3 ng, float3 v, Mater
         float3 l_diffuse = lightIntensity * NdotL * BRDF_lambertian(baseColor);
         float3 lMoved = l;
         float3 intensity = lightIntensity;
+        [branch] if ((ext & EXT_DIFFUSE_TRANSMISSION) != 0u) // plan F6 Task 8, pbrShader MATERIAL_DIFFUSE_TRANSMISSION
+        {
+            // The light arriving from behind: lightIntensity * clampedDot(-n, l) * BRDF_lambertian(colour), with the
+            // volume attenuation over diffuseTransmissionThickness, mixed into l_diffuse by the factor.
+            float3 diffuse_btdf = lightIntensity * clampedDot(-n, l) * BRDF_lambertian(mi.diffuseTransmissionColorFactor);
+            if ((ext & EXT_VOLUME) != 0u)
+            {
+                diffuse_btdf = applyVolumeAttenuation(diffuse_btdf, mi.diffuseTransmissionThickness, mi.attenuationColor,
+                                                      mi.attenuationDistance);
+            }
+            l_diffuse = lerp(l_diffuse, diffuse_btdf, mi.diffuseTransmissionFactor);
+        }
         [branch] if ((ext & EXT_TRANSMISSION) != 0u)
         {
             const float3 transmissionRay = getVolumeTransmissionRay(n, v, mi.thickness, mi.ior, world);

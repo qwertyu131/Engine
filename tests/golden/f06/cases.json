@@ -1,12 +1,13 @@
 {
   "phase": "f06",
-  "comment": "Plan F6 golden phase. Each task includes its generated t<N>_cases.json (scripts/gen_material_subset.py --cases --task N) here and adds its hand-written cases (T0 own golden + sanity, probes) below. Task 2: TextureTransformTest on D3D11 FL10_0 (T0) vs its own FL10_0 golden (K-C (a)) and vs Sample-Viewer (K-C (b) sanity). Task 3: UnlitTest and EmissiveStrengthTest the same on FL10_0; CubeVisibility own goldens (KHR_node_visibility, no Sample-Viewer 1.1.0 code) at t = 0 and at the F4 timestamp rule's times 1.513 / 3.513 (scripts/gen_anim_subset.py pick_times; the material subset excludes it as a deferred F4 animated asset, so these cases are hand-written), with probes. Task 5: ClearCoatTest, SheenChair and SpecularTest the same on FL10_0 (T0: the CPU Charlie cube / LUT). Task 6: IridescenceMetallicSpheres and AnisotropyStrengthTest the same on FL10_0; TrafficCone (retroreflection: no Sample-Viewer 1.1.0 code) own golden on Vulkan / D3D11 with the scene lights (as the generator's punctual rule), its r.Material.Retroreflection = 0 render vs the Sample-Viewer punctual reference, and a differsFrom between the two that documents the retroreflection difference. Task 7: TransmissionTest, AttenuationTest and DispersionTest on FL10_0 (T0: the single-level 1024² copy with the approximate blur) vs their own FL10_0 golden (0.01) and vs Sample-Viewer (sanity 0.10: measured 0.020 .. 0.026, so the transmission T0 allowance of 0.20 is not used); TransmissionTest at r.Transmission.Quality = 0 on Vulkan (normal mode: reference mode forces quality 3) vs its own golden.",
+  "comment": "Plan F6 golden phase. Each task includes its generated t<N>_cases.json (scripts/gen_material_subset.py --cases --task N) here and adds its hand-written cases (T0 own golden + sanity, probes) below. Task 2: TextureTransformTest on D3D11 FL10_0 (T0) vs its own FL10_0 golden (K-C (a)) and vs Sample-Viewer (K-C (b) sanity). Task 3: UnlitTest and EmissiveStrengthTest the same on FL10_0; CubeVisibility own goldens (KHR_node_visibility, no Sample-Viewer 1.1.0 code) at t = 0 and at the F4 timestamp rule's times 1.513 / 3.513 (scripts/gen_anim_subset.py pick_times; the material subset excludes it as a deferred F4 animated asset, so these cases are hand-written), with probes. Task 5: ClearCoatTest, SheenChair and SpecularTest the same on FL10_0 (T0: the CPU Charlie cube / LUT). Task 6: IridescenceMetallicSpheres and AnisotropyStrengthTest the same on FL10_0; TrafficCone (retroreflection: no Sample-Viewer 1.1.0 code) own golden on Vulkan / D3D11 with the scene lights (as the generator's punctual rule), its r.Material.Retroreflection = 0 render vs the Sample-Viewer punctual reference, and a differsFrom between the two that documents the retroreflection difference. Task 7: TransmissionTest, AttenuationTest and DispersionTest on FL10_0 (T0: the single-level 1024² copy with the approximate blur) vs their own FL10_0 golden (0.01) and vs Sample-Viewer (sanity 0.10: measured 0.020 .. 0.026, so the transmission T0 allowance of 0.20 is not used); TransmissionTest at r.Transmission.Quality = 0 on Vulkan (normal mode: reference mode forces quality 3) vs its own golden. Task 8: DiffuseTransmissionTeacup and MaterialsVariantsShoe with its beach variant on FL10_0 vs their own FL10_0 golden (0.01) and vs Sample-Viewer (sanity 0.10).",
   "include": [
     "t2_cases.json",
     "t3_cases.json",
     "t5_cases.json",
     "t6_cases.json",
-    "t7_cases.json"
+    "t7_cases.json",
+    "t8_cases.json"
   ],
   "cases": [
     {
@@ -829,6 +830,72 @@
       "thresholdFlip": 0.01,
       "thresholdReason": "own golden (plan F6 Task 7: r.Transmission.Quality = 0, the 512² copy without mips and the approximate blur; normal mode, because reference mode forces quality 3): regression gate mean FLIP <= 0.01",
       "set": "f06-t7"
+    },
+    {
+      "name": "DiffuseTransmissionTeacup.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/DiffuseTransmissionTeacup/glTF/DiffuseTransmissionTeacup.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f06/DiffuseTransmissionTeacup.d3d11_fl10_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 (D3D11 FL10_0) vs its own FL10_0 golden (generated once at plan F6 Task 8, spec K-C (a)); validation 0 is the headless exit code",
+      "set": "f06-t8-t0"
+    },
+    {
+      "name": "DiffuseTransmissionTeacup.d3d11_fl10_0.sanity",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/DiffuseTransmissionTeacup/glTF/DiffuseTransmissionTeacup.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/sample-viewer-f06/DiffuseTransmissionTeacup.png",
+      "thresholdFlip": 0.1,
+      "thresholdReason": "K-C (b) T0 sanity vs Sample-Viewer 1.1.0 (mean FLIP <= 0.10)",
+      "set": "f06-t8-t0"
+    },
+    {
+      "name": "MaterialsVariantsShoe.variant.beach.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/MaterialsVariantsShoe/glTF/MaterialsVariantsShoe.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "variant": "beach",
+      "ref": "../ref/f06/MaterialsVariantsShoe.variant.beach.d3d11_fl10_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 (D3D11 FL10_0) vs its own FL10_0 golden (generated once at plan F6 Task 8, spec K-C (a)); validation 0 is the headless exit code",
+      "set": "f06-t8-t0"
+    },
+    {
+      "name": "MaterialsVariantsShoe.variant.beach.d3d11_fl10_0.sanity",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/MaterialsVariantsShoe/glTF/MaterialsVariantsShoe.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "variant": "beach",
+      "ref": "../ref/sample-viewer-f06/MaterialsVariantsShoe@variant=beach.png",
+      "thresholdFlip": 0.1,
+      "thresholdReason": "K-C (b) T0 sanity vs Sample-Viewer 1.1.0 (mean FLIP <= 0.10)",
+      "set": "f06-t8-t0"
     }
   ]
 }

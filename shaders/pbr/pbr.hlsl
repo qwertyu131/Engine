@@ -11,7 +11,9 @@
 // lights.hlsli punctualLightingExt); Task 6 adds MATERIAL_IRIDESCENCE / ANISOTROPY (iridescence.hlsli) and
 // KHR_materials_retroreflection (README). Plan F6 Task 7: the TRANS body (extColor below: pbrShader with
 // MATERIAL_TRANSMISSION / VOLUME / DISPERSION, volume.hlsli, the transmission target of engine/renderer/Transmission.h)
-// and LINEAR_OUTPUT (Frame.frameFlags.w = 1: no exposure, tonemap or gamma, the transmission pass).
+// and LINEAR_OUTPUT (Frame.frameFlags.w = 1: no exposure, tonemap or gamma, the transmission pass). Plan F6 Task 8:
+// MATERIAL_DIFFUSE_TRANSMISSION (getDiffuseTransmissionInfo, the IBL term getDiffuseLight(-n), the punctual
+// diffuse_btdf).
 // alphaMode, double-sided, texture-coordinate sets and KHR_texture_transform are uniforms
 // (Material cbuffer), not defines, to stay within K-A's <= 64 variants per backend.
 #include "../common/bindings.hlsli"
@@ -167,6 +169,9 @@ float3 extColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float3 
     mi.thickness = 0.0;
     mi.attenuationColor = float3(0.0, 0.0, 0.0);
     mi.attenuationDistance = 0.0;
+    mi.diffuseTransmissionFactor = 0.0; // plan F6 Task 8
+    mi.diffuseTransmissionColorFactor = float3(0.0, 0.0, 0.0);
+    mi.diffuseTransmissionThickness = 1.0; // pbrShader: float diffuseTransmissionThickness = 1.0
     if (materialFlags2.x != 0u) // MATERIAL_IOR (plan F6 Task 3 bit, with r.Material.Ior)
     {
         mi = getIorInfo(mi);
@@ -195,6 +200,21 @@ float3 extColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float3 
     if ((ext & EXT_VOLUME) != 0u)
     {
         mi = getVolumeInfo(mi, ts);
+    }
+    // pbrShader calls getDiffuseTransmissionInfo after getIridescenceInfo; the two set disjoint members, so the order
+    // within the TRANS block is equivalent.
+    if ((ext & EXT_DIFFUSE_TRANSMISSION) != 0u)
+    {
+        mi = getDiffuseTransmissionInfo(mi, ts);
+        if ((ext & EXT_VOLUME) != 0u)
+        {
+            // pbrShader: diffuseTransmissionThickness = thickness * (|M[0].xyz| + |M[1].xyz| + |M[2].xyz|) / 3 (the
+            // columns of u_ModelMatrix = Object.world).
+            const float3 c0 = float3(world[0][0], world[1][0], world[2][0]);
+            const float3 c1 = float3(world[0][1], world[1][1], world[2][1]);
+            const float3 c2 = float3(world[0][2], world[1][2], world[2][2]);
+            mi.diffuseTransmissionThickness = mi.thickness * (length(c0) + length(c1) + length(c2)) / 3.0;
+        }
     }
 #endif
 #if FG_CLEARCOAT_SHEEN_SPEC
@@ -243,6 +263,19 @@ float3 extColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float3 
     // USE_IBL
 #if FG_TRANSMISSION_VOLUME
     float3 f_diffuse = getDiffuseLight(n) * baseColor;
+    [branch] if ((ext & EXT_DIFFUSE_TRANSMISSION) != 0u) // MATERIAL_DIFFUSE_TRANSMISSION (plan F6 Task 8)
+    {
+        // pbrShader: the IBL light from behind (getDiffuseLight(-n)) times the diffuse-transmission colour (no base
+        // colour factor: the module's code, not "colour x base colour"), attenuated by the volume over
+        // diffuseTransmissionThickness, mixed into f_diffuse by diffuseTransmissionFactor.
+        float3 diffuseTransmissionIBL = getDiffuseLight(-n) * mi.diffuseTransmissionColorFactor;
+        if ((ext & EXT_VOLUME) != 0u)
+        {
+            diffuseTransmissionIBL = applyVolumeAttenuation(diffuseTransmissionIBL, mi.diffuseTransmissionThickness,
+                                                            mi.attenuationColor, mi.attenuationDistance);
+        }
+        f_diffuse = lerp(f_diffuse, diffuseTransmissionIBL, mi.diffuseTransmissionFactor);
+    }
     [branch] if ((ext & EXT_TRANSMISSION) != 0u) // MATERIAL_TRANSMISSION (u_ModelMatrix = Object.world)
     {
         const float3 f_specular_transmission = getIBLVolumeRefraction(

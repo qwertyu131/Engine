@@ -75,7 +75,9 @@ void sampleChannel(const asset::AnimationSampler& sampler, bool rotation, uint32
 // iridescenceThicknessMinimum / iridescenceThicknessMaximum, KHR_materials_anisotropy anisotropyStrength /
 // anisotropyRotation; plan F6 Task 7: KHR_materials_transmission transmissionFactor, KHR_materials_volume
 // thicknessFactor / attenuationDistance / attenuationColor, KHR_materials_dispersion dispersion (Sample-Renderer's
-// animatedProperties); MaterialExtValue) and /materials/{m}/extensions/<extension>/<textureInfo>/
+// animatedProperties); plan F6 Task 8: KHR_materials_diffuse_transmission diffuseTransmissionFactor /
+// diffuseTransmissionColorFactor (Sample-Renderer 1.1.0 lists none, "TODO: define animated properties"; the plan turns
+// them on, the KHR_animation_pointer rule: every numeric property of a material extension); MaterialExtValue) and /materials/{m}/extensions/<extension>/<textureInfo>/
 // extensions/KHR_texture_transform/{offset|rotation|scale} of their textures (MaterialExtUv*). The material must have
 // the extension (Sample-Renderer's rest value material.extensions?.<extension>?.<property>), a textureInfo property
 // its texture, a transform its KHR_texture_transform; else Unsupported.
@@ -141,7 +143,9 @@ inline constexpr int kExtClearcoatFactor = 0, kExtClearcoatRoughness = 1, kExtCl
                      // Plan F6 Task 7.
                      kExtTransmissionFactor = 17, kExtDispersion = 18, kExtThicknessFactor = 19,
                      kExtAttenuationDistance = 20, kExtAttenuationColor = 21 /* 3 floats */,
-                     kExtValues = 24;
+                     // Plan F6 Task 8.
+                     kExtDiffuseTransmissionFactor = 24, kExtDiffuseTransmissionColor = 25 /* 3 floats */,
+                     kExtValues = 28;
 // Extension texture slots of MaterialFactors::extUv (shaders/pbr/material_ext.hlsli TEX_EXT_* order; plan F6 Task 6:
 // slot 14 = retroreflectionTexture).
 inline constexpr int kExtUvSlots = 15;
@@ -160,7 +164,7 @@ struct ExtPointerProperty {
 std::span<const ExtPointerProperty> extPointerProperties();
 // The size of extPointerProperties() (static_assert in Animation.cpp). ModelRenderer::materialExtData keeps one bit per
 // property in a uint32_t, so the table holds at most 32 entries (static_assert in Passes.cpp; Task 6 review).
-inline constexpr std::size_t kExtPointerPropertyCount = 18;
+inline constexpr std::size_t kExtPointerPropertyCount = 20;
 // Plan F6 Task 6 review (Review Focus 1): the finite maxima of iridescenceIor and iridescenceThicknessMinimum / Maximum.
 // The schemas give no maximum, but evalIridescence (shaders/pbr/iridescence.hlsli) computes OPD = 2 x ior x thickness x
 // cosTheta2 and cos(m x 2.2e6 x 2 pi x 1e-9 x OPD) in float: 3e38 overflows to inf and cos(inf) = NaN (a black metal).

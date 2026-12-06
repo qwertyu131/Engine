@@ -166,6 +166,17 @@ public:
     // animations, layers, lights and environment are kept), and the rows follow it.
     std::vector<FeatureStatus> capabilityTable(SceneHandle scene) const;
 
+    // Plan F6 Task 8 (KHR_materials_variants): the scene's variant names in file order (AssetInfo::materialVariants);
+    // empty for none or an unknown handle.
+    std::vector<std::string> materialVariants(SceneHandle scene) const;
+    // Selects variant `variant` (an index into materialVariants) or, with -1, the glTF default materials. Error{2,
+    // "no material variant <i> (scene has <n>)"} for any other index (nothing changes). Takes effect at the next
+    // renderFrame through the pipeline-rebuild path (draw keys, pipelines, the draw-list class and the shadow casters
+    // follow the new materials); the active animations, layers, lights and time are kept. Selecting the current
+    // variant does nothing.
+    Result<void> setMaterialVariant(SceneHandle scene, int variant);
+    int materialVariant(SceneHandle scene) const; // -1 when none is selected (or an unknown handle)
+
     // Plan F5 Task 6 (spec 8 auto preset): renders builtin:pbr-spheres into its own 1920 x 1080 offscreen target (also on
     // a windowed renderer), 10 warm-up + 30 timed frames, and maps the median GPU time per frame (submit -> fence, the
     // FrameStats::gpuWaitMs measure) with the device tier and WARP flag to a level (AutoDetectResult; the rule is in

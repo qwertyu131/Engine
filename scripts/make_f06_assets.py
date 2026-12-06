@@ -32,7 +32,8 @@ Layout:
                overlapping glass quads over a red backdrop, one glass quad, a BLEND glass, a double-sided glass box with
                KHR_materials_volume around the origin), transmission_ior0 / volume_thickness_huge / volume_black_thin /
                volume_distance_tiny / dispersion_huge / pointer_thickness_huge / pointer_dispersion_huge (Task 7,
-               Review Focus 1: hostile transmission / volume / dispersion values, static and posed).
+               Review Focus 1: hostile transmission / volume / dispersion values, static and posed), variants_animated
+               (Task 8, Review Focus 3: two KHR_materials_variants and a rotation animation).
 
 Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
 one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
@@ -454,6 +455,23 @@ def fixtures() -> dict[str, bytes]:
             d.use("KHR_animation_pointer")
         files[name] = d.bytes()
     files.update(transmission_fixtures())
+    # variants_animated (plan F6 Task 8, Review Focus 3: variant churn with an animation playing): the quad with
+    # KHR_materials_variants "red" -> material 1 (red) and "green" -> material 2 (green), material 0 white by default,
+    # and a LINEAR rotation of node 0 about +Z over 2 s.
+    d = Doc()
+    d.doc["materials"] = [
+        {"name": "white", "pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.0}},
+        {"name": "red", "pbrMetallicRoughness": {"baseColorFactor": [1.0, 0.05, 0.05, 1.0], "metallicFactor": 0.0}},
+        {"name": "green", "pbrMetallicRoughness": {"baseColorFactor": [0.05, 1.0, 0.05, 1.0], "metallicFactor": 0.0}}]
+    d.doc["extensions"] = {"KHR_materials_variants": {"variants": [{"name": "red"}, {"name": "green"}]}}
+    d.prim["extensions"] = {"KHR_materials_variants": {"mappings": [{"material": 1, "variants": [0]},
+                                                                    {"material": 2, "variants": [1]}]}}
+    s45 = math.sin(math.radians(45.0))
+    t_in = d.add(f32([0.0, 1.0, 2.0]), "SCALAR", 3, minmax=([0.0], [2.0]))
+    t_out = d.add(f32([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, s45, s45, 0.0, 0.0, 1.0, 0.0]), "VEC4", 3)
+    d.doc["animations"] = [{"name": "spin", "samplers": [{"input": t_in, "output": t_out}],
+                            "channels": [{"sampler": 0, "target": {"node": 0, "path": "rotation"}}]}]
+    files["variants_animated.gltf"] = d.use("KHR_materials_variants").bytes()
     return files
 
 

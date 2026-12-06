@@ -21,6 +21,7 @@ void addOnce(std::vector<std::string>& list, const std::string& v) {
 AssetUsage assetUsage(const asset::ModelData& model) {
     AssetUsage u;
     u.extensionsUsed = model.extensionsUsed;
+    u.variants = model.variants; // plan F6 Task 8
     u.skins = !model.skins.empty();
     for (const asset::Mesh& m : model.meshes) {
         for (const asset::Primitive& p : m.primitives) {

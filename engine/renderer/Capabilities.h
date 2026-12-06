@@ -42,6 +42,8 @@ struct AssetUsage { // from asset::ModelData, computed once per asset
     // MaterialSettings{})), | kUsageUnlit for KHR_materials_unlit. The group drop fits each material's key as the
     // draws do (Passes.cpp: materialKeyBits + fitMaterialBindings per draw), never the union of the asset's extensions.
     std::vector<uint32_t> materialExtensions;
+    // Plan F6 Task 8: KHR_materials_variants names (the "KHR_materials_variants" row).
+    std::vector<std::string> variants;
 };
 inline constexpr uint32_t kUsageUnlit = 1u << 31; // AssetUsage::materialExtensions: KHR_materials_unlit
 AssetUsage assetUsage(const asset::ModelData& model);
@@ -53,6 +55,8 @@ struct ResolveInput {
     // Plan F6 Task 2 review: the anisotropy the scene's samplers were built with (ModelRenderer::samplerAnisotropy;
     // r.Texture.MaxAnisotropy is read when the GPU model is built). 0 = no scene (device table): the cvar value.
     uint32_t sceneAnisotropy = 0;
+    // Plan F6 Task 8: the scene's KHR_materials_variants selection (-1 = the glTF default materials).
+    int activeVariant = -1;
 };
 
 // Rows in CapabilityTable.cpp order, then the dynamic Off rows. Never an empty detail for Fallback / Off; ids unique.

@@ -79,7 +79,7 @@ public:
                                                          rhi::Format colorFormat, const asset::ModelData& model,
                                                          scene::SceneInstance& scene,
                                                          const EnvironmentDesc& environment,
-                                                         std::vector<asset::Diagnostic>& diags);
+                                                         std::vector<asset::Diagnostic>& diags, int variant = -1);
     ~ModelRenderer();
     ModelRenderer(const ModelRenderer&) = delete;
     ModelRenderer& operator=(const ModelRenderer&) = delete;
@@ -135,7 +135,11 @@ public:
     uint32_t samplerAnisotropy() const;
     // Plan F5 Task 3: the pipeline rebuild keeps the scene's state: the active set, the layers and the lights (asset
     // and added, with their enabled flags) of `old`; the next update() re-poses.
+    // Plan F6 Task 8: the KHR_materials_variants selection is an input of create() (the draw keys, material groups,
+    // shadow casters and the sheen IBL decision follow it at init); the rebuild passes the scene's current selection,
+    // so a rebuild for any other reason keeps it, and adoptState does not copy it (a variant change is such a rebuild).
     void adoptState(const ModelRenderer& old);
+    int variant() const { return variant_; } // -1 = the glTF default materials
     // Plan F5 Task 4: the distinct pbr permutation keys of the scene's draws, sorted (SceneInfo::permutations).
     std::vector<std::string> permutationNames() const;
     // pbr + shadow pipelines created so far, plus the shadow tile clear once made (FrameStats::pipelineCount).
@@ -212,6 +216,7 @@ private:
     scene::SceneInstance& scene_;
     std::filesystem::path shaderDir_;
     rhi::Format colorFormat_ = rhi::Format::RGBA8_UNORM;
+    int variant_ = -1; // plan F6 Task 8: the KHR_materials_variants selection of this instance
     std::string tier_;
     int tierIndex_ = 0; // plan F5 Task 4: 0 / 1 / 2 (Vulkan 2; D3D11 by DeviceCaps::tier), the PermutationKey tier
     std::unique_ptr<GpuModel> gpu_;

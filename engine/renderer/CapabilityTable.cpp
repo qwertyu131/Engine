@@ -57,6 +57,7 @@ enum class Detail : uint8_t {
     MaterialExt,       // plan F6 Task 4: the binding-budget group drop, then "renders from F6, Task <n>" (kMaterialExt)
     Transmission,      // plan F6 Task 7: the group drop, then the transmission pass of r.Transmission.Quality / tier
     TransmissionFollow, // plan F6 Task 7: volume / dispersion follow the transmission row ("needs ..." without it)
+    Variants,          // plan F6 Task 8: "<n> variants, active <name|default>"
 };
 
 struct Cell {
@@ -197,7 +198,7 @@ constexpr CapabilityRow kRows[] = {
         "r.Material.DiffuseTransmission", {"0", S::Off, ""}, Use::Extension, "KHR_materials_diffuse_transmission",
         Detail::MaterialExt},
     {"KHR_materials_variants", {kVariants, kVariants, kVariants}, CapsReq::None, kVariants, "", kNone, Use::Extension,
-        "KHR_materials_variants", Detail::MaterialExt},
+        "KHR_materials_variants", Detail::Variants},
 };
 
 // Plan F6 Task 4: per Detail::MaterialExt row, its feature group and the plan F6 task that renders it (0 = rendered).
@@ -213,8 +214,8 @@ constexpr MaterialExtRow kMaterialExt[] = {
     {"KHR_materials_specular", Group::Layer, 0},        {"KHR_materials_iridescence", Group::Layer, 0}, // Task 6
     {"KHR_materials_anisotropy", Group::Layer, 0},      {"KHR_materials_retroreflection", Group::Layer, 0},
     {"KHR_materials_transmission", Group::Trans, 0},    {"KHR_materials_volume", Group::Trans, 0}, // Task 7
-    {"KHR_materials_dispersion", Group::Trans, 0},      {"KHR_materials_diffuse_transmission", Group::Trans, 8},
-    {"KHR_materials_variants", Group::None, 8},
+    {"KHR_materials_dispersion", Group::Trans, 0},      {"KHR_materials_diffuse_transmission", Group::Trans, 0}, // Task 8
+    {"KHR_materials_variants", Group::None, 0},
 };
 const MaterialExtRow* materialExtRow(std::string_view id) {
     for (const MaterialExtRow& r : kMaterialExt) {
@@ -521,12 +522,26 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
         const uint32_t own = row.id == "KHR_materials_volume" ? kExtVolume : kExtDispersion;
         if (in.usage) {
             for (const uint32_t bits : in.usage->materialExtensions) {
-                // Plan F6 Task 8 adds: volume also attenuates diffuse transmission (a material with both keeps it).
-                if ((bits & own) != 0 && (bits & kExtTransmission) == 0) {
+                // Plan F6 Task 8: volume also attenuates diffuse transmission (pbrShader MATERIAL_DIFFUSE_TRANSMISSION with
+                // MATERIAL_VOLUME), so a material with volume and diffuse transmission has a use for it.
+                const bool used = (bits & kExtTransmission) != 0 ||
+                                  (own == kExtVolume && (bits & kExtDiffuseTransmission) != 0);
+                if ((bits & own) != 0 && !used) {
                     out = {out.feature, S::Off, "needs KHR_materials_transmission", out.cvar, out.used};
                     return;
                 }
             }
+        }
+        // Plan F6 Task 8: a volume used only by diffuse transmission (no material with transmission) is shader-only:
+        // the transmission pass does not matter to it.
+        bool anyTransmission = !in.usage || in.usage->materialExtensions.empty();
+        if (in.usage) {
+            for (const uint32_t bits : in.usage->materialExtensions) {
+                anyTransmission = anyTransmission || ((bits & own) != 0 && (bits & kExtTransmission) != 0);
+            }
+        }
+        if (!anyTransmission) {
+            return; // ON "shader-only (TRANS group)"
         }
         if (!renderCVars().transmissionEnable->getBool()) {
             out = {out.feature, S::Off, "r.Transmission.Enable = 0", out.cvar, out.used};
@@ -536,6 +551,17 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
         if (state != S::On) {
             out = {out.feature, state, "with the transmission pass: " + detail, out.cvar, out.used};
         }
+        return;
+    }
+    case Detail::Variants: {
+        if (!in.usage || in.usage->variants.empty()) { // the device table (or no names known): the generic cell
+            return;
+        }
+        const std::vector<std::string>& v = in.usage->variants;
+        const std::string active = in.activeVariant >= 0 && static_cast<size_t>(in.activeVariant) < v.size()
+                                       ? v[static_cast<size_t>(in.activeVariant)]
+                                       : std::string("default");
+        out = {out.feature, S::On, std::format("{} variants, active {}", v.size(), active), out.cvar, out.used};
         return;
     }
     case Detail::Basisu: {

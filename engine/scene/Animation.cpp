@@ -385,6 +385,9 @@ constexpr ExtTextureSlot kExtTextureSlots[] = {
     // Plan F6 Task 7.
     {"KHR_materials_transmission", "transmissionTexture", 10},
     {"KHR_materials_volume", "thicknessTexture", 11},
+    // Plan F6 Task 8.
+    {"KHR_materials_diffuse_transmission", "diffuseTransmissionTexture", 12},
+    {"KHR_materials_diffuse_transmission", "diffuseTransmissionColorTexture", 13},
 };
 
 bool hasExtension(const asset::Material& mat, std::string_view ext) {
@@ -392,7 +395,8 @@ bool hasExtension(const asset::Material& mat, std::string_view ext) {
            (ext == "KHR_materials_specular" && mat.specular) ||
            (ext == "KHR_materials_iridescence" && mat.iridescence) || (ext == "KHR_materials_anisotropy" && mat.anisotropy) ||
            (ext == "KHR_materials_transmission" && mat.transmission) || (ext == "KHR_materials_volume" && mat.volume) ||
-           (ext == "KHR_materials_dispersion" && mat.hasDispersion); // plan F6 Task 7
+           (ext == "KHR_materials_dispersion" && mat.hasDispersion) || // plan F6 Task 7
+           (ext == "KHR_materials_diffuse_transmission" && mat.diffuseTransmission); // plan F6 Task 8
 }
 
 std::optional<PointerTarget> extPointer(const asset::ModelData& m, std::string_view ptr,
@@ -713,6 +717,12 @@ std::span<const ExtPointerProperty> extPointerProperties() {
         {"KHR_materials_volume", "", "attenuationDistance", kExtAttenuationDistance, 1,
          std::numeric_limits<float>::min(), kInf, kInf},
         {"KHR_materials_volume", "", "attenuationColor", kExtAttenuationColor, 3, 0.0f, 1.0f, 1.0f},
+        // Plan F6 Task 8 (schema at da88a3b: diffuseTransmissionFactor [0, 1] default 0, diffuseTransmissionColorFactor
+        // [0, 1] default 1).
+        {"KHR_materials_diffuse_transmission", "", "diffuseTransmissionFactor", kExtDiffuseTransmissionFactor, 1, 0.0f,
+         1.0f, 0.0f},
+        {"KHR_materials_diffuse_transmission", "", "diffuseTransmissionColorFactor", kExtDiffuseTransmissionColor, 3,
+         0.0f, 1.0f, 1.0f},
     };
     static_assert(std::size(kProps) == kExtPointerPropertyCount, "update kExtPointerPropertyCount (Animation.h)");
     return kProps;
@@ -792,6 +802,12 @@ Pose restPose(const asset::ModelData& model) {
         f.ext[kExtAttenuationDistance] = vo.attenuationDistance;
         for (int k = 0; k < 3; ++k) {
             f.ext[kExtAttenuationColor + k] = vo.attenuationColor[k];
+        }
+        // Plan F6 Task 8.
+        const asset::DiffuseTransmission dt = src.diffuseTransmission.value_or(asset::DiffuseTransmission{});
+        f.ext[kExtDiffuseTransmissionFactor] = dt.factor;
+        for (int k = 0; k < 3; ++k) {
+            f.ext[kExtDiffuseTransmissionColor + k] = dt.colorFactor[k];
         }
         for (int slot = 0; slot < kExtUvSlots; ++slot) {
             f.extUv[static_cast<size_t>(slot)] = extTextureRef(src, slot).transform;

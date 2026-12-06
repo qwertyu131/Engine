@@ -119,9 +119,10 @@ Result<std::unique_ptr<ModelRenderer>> ModelRenderer::create(IDevice& device, co
                                                              Format colorFormat, const asset::ModelData& model,
                                                              scene::SceneInstance& scene,
                                                              const EnvironmentDesc& environment,
-                                                             std::vector<asset::Diagnostic>& diags) {
+                                                             std::vector<asset::Diagnostic>& diags, int variant) {
     std::unique_ptr<ModelRenderer> r(new ModelRenderer(device, model, scene));
     r->colorFormat_ = colorFormat;
+    r->variant_ = variant; // plan F6 Task 8
     r->environment_ = environment;
     if (auto e = r->init(shaderDir, diags); !e) {
         return std::unexpected(e.error());
@@ -134,7 +135,7 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     const DeviceCaps& caps = dev_.caps();
     tier_ = caps.backend == Backend::Vulkan ? "T2" : (caps.tier == 0 ? "T0" : "T1");
     tierIndex_ = tier_ == "T0" ? 0 : tier_ == "T1" ? 1 : 2;
-    auto gpu = GpuModel::create(dev_, model_, diags);
+    auto gpu = GpuModel::create(dev_, model_, diags, variant_);
     if (!gpu) {
         return std::unexpected(gpu.error());
     }
@@ -557,7 +558,9 @@ MaterialExtCB ModelRenderer::materialExtData(int i) const {
     x.transmission[3] = std::isfinite(v[scene::kExtAttenuationDistance]) ? v[scene::kExtAttenuationDistance] : 0.0f;
     for (int k = 0; k < 3; ++k) {
         x.attenuation[k] = v[static_cast<size_t>(scene::kExtAttenuationColor + k)];
+        x.diffuseTransmission[k] = v[static_cast<size_t>(scene::kExtDiffuseTransmissionColor + k)]; // plan F6 Task 8
     }
+    x.diffuseTransmission[3] = v[scene::kExtDiffuseTransmissionFactor];
     for (size_t s = 0; s < f.extUv.size(); ++s) {
         uvTransformRows(f.extUv[s], x.uvTransformExt[2 * s], x.uvTransformExt[2 * s + 1]);
     }

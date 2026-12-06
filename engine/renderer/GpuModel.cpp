@@ -269,15 +269,15 @@ Result<rhi::BufferHandle> GpuModel::buffer(std::span<const std::byte> data, rhi:
 }
 
 Result<std::unique_ptr<GpuModel>> GpuModel::create(rhi::IDevice& device, const asset::ModelData& model,
-                                                   std::vector<asset::Diagnostic>& diags) {
+                                                   std::vector<asset::Diagnostic>& diags, int variant) {
     std::unique_ptr<GpuModel> m(new GpuModel(device));
-    if (auto r = m->init(model, diags); !r) {
+    if (auto r = m->init(model, diags, variant); !r) {
         return std::unexpected(r.error());
     }
     return m;
 }
 
-Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Diagnostic>& diags) {
+Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Diagnostic>& diags, int variant) {
     const auto warn = [&](std::string s) { diags.push_back({asset::Diagnostic::Warning, std::move(s)}); };
     const MaterialSettings settings = materialSettings(); // plan F6 Task 4 (a change rebuilds the scene)
     const DeviceCaps& caps = dev_.caps();
@@ -556,6 +556,12 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
             GpuPrimitive g;
             g.vertexCount = p.vertexCount;
             g.material = p.material;
+            // Plan F6 Task 8 (KHR_materials_variants, Sample-Renderer drawPrimitive: the mapping whose variants list
+            // the selected variant, else primitive.material).
+            if (variant >= 0 && static_cast<size_t>(variant) < p.variantMaterials.size() &&
+                p.variantMaterials[static_cast<size_t>(variant)] >= 0) {
+                g.material = p.variantMaterials[static_cast<size_t>(variant)];
+            }
             g.bounds = p.bounds;
             g.triangles = p.topology == asset::Topology::TriangleList;
             const bool notTriangle = p.topology == asset::Topology::PointList ||

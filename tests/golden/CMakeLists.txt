@@ -197,6 +197,18 @@ if(ENG_RHI_VULKAN)
                       ARGS --backend vulkan --scene ${cameras} --width 64 --height 64 --gltf-camera 2 --out @WORK@/c.png)
 endif()
 
+# headless --variant (plan F6 Task 8): a KHR_materials_variants name or index; an unknown one exits 2 with the variant
+# names (needs the asset: a GPU backend). MaterialsVariantsShoe has midnight, beach, street.
+set(shoe ${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models/MaterialsVariantsShoe/glTF/MaterialsVariantsShoe.gltf)
+if(ENG_RHI_VULKAN)
+    headless_cli_test(variant_bad 2 EXPECT_IN_OUTPUT "--variant: no variant nope (have: midnight, beach, street)"
+                      ARGS --backend vulkan --scene ${shoe} --width 64 --height 64 --variant nope --out @WORK@/v.png)
+    headless_cli_test(variant_bad_index 2 EXPECT_IN_OUTPUT "--variant: no variant 3 (have: midnight, beach, street)"
+                      ARGS --backend vulkan --scene ${shoe} --width 64 --height 64 --variant 3 --out @WORK@/v.png)
+    headless_cli_test(variant_ok 0 EXPECT_IN_OUTPUT "variant 1: beach" EXPECT_FILE @WORK@/v.png
+                      ARGS --backend vulkan --scene ${shoe} --width 64 --height 64 --variant beach --out @WORK@/v.png)
+endif()
+
 # headless --layer (plan F4 Task 7): exclusive with --animations and a malformed spec are usage errors before any device
 # exists; an animation / node the asset does not have exits 2 with the field named (needs the asset: a GPU backend).
 headless_cli_test(layer_animations_exclusive 2 EXPECT_IN_OUTPUT "--layer and --animations are exclusive"

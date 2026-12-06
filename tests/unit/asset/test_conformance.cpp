@@ -74,7 +74,9 @@ bool supportedRequired(const std::string& e) {
            // plan F6 Task 6
            e == "KHR_materials_iridescence" || e == "KHR_materials_anisotropy" || e == "KHR_materials_retroreflection" ||
            // plan F6 Task 7
-           e == "KHR_materials_transmission" || e == "KHR_materials_volume" || e == "KHR_materials_dispersion";
+           e == "KHR_materials_transmission" || e == "KHR_materials_volume" || e == "KHR_materials_dispersion" ||
+           // plan F6 Task 8
+           e == "KHR_materials_diffuse_transmission" || e == "KHR_materials_variants";
 }
 
 // Extensions with a planned phase F4..F16 (spec §11 / §7.2): in extensionsUsed they must give an info message.
@@ -96,6 +98,10 @@ bool laterPhase(const std::string& e) {
     }
     // Supported from plan F6 Task 7: transmission, volume, dispersion.
     if (e == "KHR_materials_transmission" || e == "KHR_materials_volume" || e == "KHR_materials_dispersion") {
+        return false;
+    }
+    // Supported from plan F6 Task 8: diffuse transmission, variants (no KHR_materials_* extension is LaterPhase now).
+    if (e == "KHR_materials_diffuse_transmission" || e == "KHR_materials_variants") {
         return false;
     }
     if (e.rfind("KHR_materials_", 0) == 0) {
@@ -370,7 +376,9 @@ TEST_CASE("glTF-Sample-Assets glTF / glTF-Binary / glTF-Embedded: loader result 
     for (const Case& c : cases) {
         CHECK_MESSAGE(c.pass, c.model << "/" << c.variant << "/" << toUtf8(c.file.filename()) << ": " << c.why);
     }
-    CHECK(infoChecked > 0);
+    // Plan F6 Task 8: every F6 extension is Supported, and no Sample-Asset uses a later-phase extension (F8 / F16 /
+    // F6b) without requiring it, so the info rule has no sample case left (0 checks); unit.asset.loader checks it on a
+    // minimal file ("a used later-phase extension ... info line"). The count stays in the MESSAGE above.
     CHECK(validatorRejected > 0); // the validator-error rule was exercised (on the bad fixtures)
 }
 

@@ -1,11 +1,11 @@
 // MaterialInfo and the get*Info functions of the LAYER feature group (plan F6 Task 5; Task 6 adds iridescence,
-// anisotropy and retroreflection) and of the TRANS group (plan F6 Task 7: getTransmissionInfo, getVolumeInfo), ported
-// by value from glTF-Sample-Renderer v1.1.0 (d59d1d6, the
+// anisotropy and retroreflection) and of the TRANS group (plan F6 Task 7: getTransmissionInfo, getVolumeInfo; Task 8:
+// getDiffuseTransmissionInfo), ported by value from glTF-Sample-Renderer v1.1.0 (d59d1d6, the
 // @khronosgroup/gltf-viewer 1.1.0 bundle of spec K-B):
 //   materialInfoShader (material_info.glsl)  struct MaterialInfo, getIorInfo, getSheenInfo, getClearCoatInfo,
 //                                            getClearcoatNormal, getSpecularInfo, albedoSheenScalingLUT; plan F6 Task 6:
 //                                            getIridescenceInfo, getAnisotropyInfo; plan F6 Task 7: getTransmissionInfo,
-//                                            getVolumeInfo;
+//                                            getVolumeInfo; plan F6 Task 8: getDiffuseTransmissionInfo;
 //   iblShader          (ibl.glsl)            getSheenSample, getIBLRadianceCharlie; plan F6 Task 6:
 //                                            getIBLRadianceAnisotropy;
 //   KHR_materials_retroreflection README (KhronosGroup/glTF da88a3b; Sample-Renderer has no retroreflection):
@@ -60,6 +60,10 @@ struct MaterialInfo
     float thickness;
     float3 attenuationColor;
     float attenuationDistance; // 0 = infinite (Sample-Renderer's "0 means infinite distance")
+    // Plan F6 Task 8.
+    float diffuseTransmissionFactor;
+    float3 diffuseTransmissionColorFactor;
+    float diffuseTransmissionThickness; // pbrShader's local: thickness x the mean model scale (MATERIAL_VOLUME), else 1
 };
 
 // TEXCOORD_n of extension slot `slot` + its KHR_texture_transform rows (textures.glsl get<Slot>UV, u_<Slot>UVSet,
@@ -299,7 +303,7 @@ float3 getIBLRadianceCharlie(float3 n, float3 v, float sheenRoughness, float3 sh
 
 // The TRANS group's texture samples (plan F6 Task 7; textures.glsl get<Slot>UV + texture()): transmission and thickness
 // through the transmission sampler (the thickness texture shares it, plan F6 Task 4), the diffuse-transmission pair
-// through its own (plan F6 Task 8 reads them).
+// through its own (plan F6 Task 8: getDiffuseTransmissionInfo).
 struct TransSamples
 {
     float4 transmission;
@@ -343,6 +347,23 @@ MaterialInfo getVolumeInfo(MaterialInfo info, TransSamples s)
     if (hasExtTexture(TEX_EXT_THICKNESS)) // HAS_THICKNESS_MAP
     {
         info.thickness *= s.thickness.g;
+    }
+    return info;
+}
+
+// material_info.glsl getDiffuseTransmissionInfo (plan F6 Task 8): u_DiffuseTransmissionFactor (* the map's .a),
+// u_DiffuseTransmissionColorFactor (* the colour map's .rgb).
+MaterialInfo getDiffuseTransmissionInfo(MaterialInfo info, TransSamples s)
+{
+    info.diffuseTransmissionFactor = diffuseTransmission.w;
+    info.diffuseTransmissionColorFactor = diffuseTransmission.rgb;
+    if (hasExtTexture(TEX_EXT_DIFFUSE_TRANSMISSION)) // HAS_DIFFUSE_TRANSMISSION_MAP
+    {
+        info.diffuseTransmissionFactor *= s.diffuseTransmission.a;
+    }
+    if (hasExtTexture(TEX_EXT_DIFFUSE_TRANSMISSION_COLOR)) // HAS_DIFFUSE_TRANSMISSION_COLOR_MAP
+    {
+        info.diffuseTransmissionColorFactor *= s.diffuseTransmissionColor.rgb;
     }
     return info;
 }

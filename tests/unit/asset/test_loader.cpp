@@ -15,6 +15,7 @@
 // see the plan F3 Task 2 worklist row), never from a loader run.
 #include "AssetTestEnv.h"
 
+#include "asset/Extensions.h"
 #include "asset/Geometry.h"
 
 #include <doctest/doctest.h>
@@ -632,15 +633,34 @@ TEST_CASE("Extensions.cpp (plan F6 Task 3): unlit, emissive_strength, ior, KHR_n
                                      // Plan F6 Task 7.
                                      std::pair{"TransmissionTest", "KHR_materials_transmission"},
                                      std::pair{"AttenuationTest", "KHR_materials_volume"},
-                                     std::pair{"DispersionTest", "KHR_materials_dispersion"}}) {
+                                     std::pair{"DispersionTest", "KHR_materials_dispersion"},
+                                     // Plan F6 Task 8.
+                                     std::pair{"DiffuseTransmissionTest", "KHR_materials_diffuse_transmission"},
+                                     std::pair{"MaterialsVariantsShoe", "KHR_materials_variants"}}) {
         CAPTURE(model);
         const Loaded l = load(sampleFile(model, "glTF"));
         (void)ok(l);
         CHECK_MESSAGE(!l.has(Diagnostic::Info, ext), l.all());
     }
-    // Still LaterPhase (their tasks flip them): the info line stays.
-    const Loaded tr = load(sampleFile("DiffuseTransmissionTest", "glTF"));
-    CHECK_MESSAGE(tr.has(Diagnostic::Info, "KHR_materials_diffuse_transmission"), tr.all());
+    // Plan F6 Task 8: no F6 extension is LaterPhase any more; a later phase's extension keeps the info line.
+    using St = eng::asset::ExtensionInfo::Status;
+    CHECK(eng::asset::extensionInfo("KHR_materials_diffuse_transmission").status == St::Supported);
+    CHECK(eng::asset::extensionInfo("KHR_materials_variants").status == St::Supported);
+    CHECK(eng::asset::extensionInfo("KHR_interactivity").status == St::LaterPhase);
+    // No Sample-Asset uses a later-phase extension without requiring it any more (unit.asset.conformance's info
+    // checks count 0 since plan F6 Task 8), so the info rule is checked here on a minimal file: a used later-phase
+    // extension loads with the "parsed and ignored, supported from <phase>" info line.
+    const std::filesystem::path tmp =
+        std::filesystem::temp_directory_path() / u8path("eng_f06t8_later_phase ç.gltf");
+    {
+        std::ofstream out(tmp, std::ios::binary);
+        out << R"({"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_interactivity"]})";
+    }
+    const Loaded lp = load(tmp);
+    std::filesystem::remove(tmp);
+    (void)ok(lp);
+    CHECK_MESSAGE(lp.has(Diagnostic::Info, "KHR_interactivity"), lp.all());
+    CHECK_MESSAGE(lp.has(Diagnostic::Info, "supported from F16"), lp.all());
 }
 
 } // TEST_SUITE

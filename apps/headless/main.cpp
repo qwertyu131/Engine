@@ -5,7 +5,7 @@
 //            [--warp] [--adapter <index>] [--shader-dir <dir>] [--asset-dir <dir>]
 //            [--d3d11-feature-level 10_0|10_1|11_0|11_1] [--dump-caps <json>] [--png-channels 3|4]
 //            [--light <spec>]... [--time <seconds>] [--animations default|all|none|<i,j,...>]
-//            [--gltf-camera <index>] [--layer <spec>]...
+//            [--gltf-camera <index>] [--layer <spec>]... [--variant <name|index>]
 //            [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...
 //            [--dump-cvars <json>] [--no-validation] [--autodetect]
 //
@@ -39,6 +39,9 @@
 //          aspectRatio when set and an infinite far plane for zfar 0, or orthographic) instead of the fit camera.
 //          Not an integer is a usage error; an index the asset does not have exits 2. Prints
 //          `[info] camera <index>: perspective|orthographic`.
+// --variant  (plan F6 Task 8) selects a KHR_materials_variants variant by name or index (Renderer::setMaterialVariant)
+//          before the first frame. A name or index the asset does not have exits 2
+//          `--variant: no variant <x> (have: <names>)`. Prints `[info] variant <index>: <name>`.
 // --layer  (plan F4 Task 7) an animation layer (Renderer::setAnimationLayers), repeatable, bottom first:
 //          anim=<i|name>[,time=<s>][,weight=<w>][,root=<node i|name>]...[,exclude=<node i|name>]...[,loop=0|1]
 //          (include/engine/LayerSpec.h; time defaults to 0, weight to 1, loop to 1). Exclusive with --animations
@@ -138,6 +141,7 @@ void printUsage(std::ostream& os) {
           "inner=deg:outer=deg]...\n"
           "           [--time <seconds>] [--animations default|all|none|<i,j,...>] [--gltf-camera <index>]\n"
           "           [--layer anim=<i|name>[,time=<s>][,weight=<w>][,root=<node>]...[,exclude=<node>]...[,loop=0|1]]...\n"
+          "           [--variant <name|index>]\n"
           "           [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...\n"
           "           [--dump-cvars <json>] [--no-validation (with --bench only)] [--autodetect]\n"
           "  headless --backend <gpu> --dump-caps <json> [--warp] [--adapter <index>] [--d3d11-feature-level ...]\n"
@@ -175,6 +179,7 @@ struct Options {
     std::string animations = "default"; // --animations: default | all | none | list (animationList)
     std::vector<uint32_t> animationList;
     int gltfCamera = -1; // --gltf-camera (plan F4 Task 5); -1 = the fit camera
+    std::string variant; // --variant (plan F6 Task 8); empty = the default materials
     bool animationsGiven = false;       // --animations on the command line (exclusive with --layer)
     std::vector<eng::LayerSpec> layers; // --layer (plan F4 Task 7), bottom first
     // Plan F5 Task 2: settings.
@@ -471,6 +476,12 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
                           << val << "')\n";
                 return std::nullopt;
             }
+        } else if (key == "--variant") { // plan F6 Task 8 (resolved against the asset after it loads)
+            if (val.empty()) {
+                std::cerr << "headless: --variant needs a name or an index\n";
+                return std::nullopt;
+            }
+            o.variant = val;
         } else if (key == "--gltf-camera") {
             auto v = parseInt(val, 0, 1 << 20);
             if (!v) {
@@ -729,6 +740,10 @@ int run(const std::vector<std::string>& args) {
         std::cerr << "headless: --light needs a GPU backend and a glTF scene\n";
         return kExitError;
     }
+    if (!gpu && !opts->variant.empty()) {
+        std::cerr << "headless: --variant needs a GPU backend and a glTF scene\n";
+        return kExitError;
+    }
     if (opts->noValidation && !opts->benchFrames) {
         std::cerr << "headless: --no-validation needs --bench\n";
         return kExitError;
@@ -868,6 +883,35 @@ int run(const std::vector<std::string>& args) {
             }
         }
         renderer->setTime(opts->time);
+        if (!opts->variant.empty()) { // plan F6 Task 8: a variant name, else an index
+            const std::vector<std::string> names = renderer->materialVariants(*scene);
+            int index = -1;
+            for (size_t i = 0; i < names.size(); ++i) {
+                if (names[i] == opts->variant) {
+                    index = static_cast<int>(i);
+                    break;
+                }
+            }
+            if (index < 0) {
+                if (auto v = parseInt(opts->variant, 0, 1 << 20); v && static_cast<size_t>(*v) < names.size()) {
+                    index = *v;
+                }
+            }
+            if (index < 0) {
+                std::string have;
+                for (const std::string& n : names) {
+                    have += (have.empty() ? "" : ", ") + n;
+                }
+                std::cerr << "headless: --variant: no variant " << opts->variant << " (have: "
+                          << (have.empty() ? std::string("none") : have) << ")\n";
+                return kExitError;
+            }
+            if (auto sv = renderer->setMaterialVariant(*scene, index); !sv) {
+                std::cerr << "headless: --variant: " << sv.error().message << "\n";
+                return sv.error().exitCode;
+            }
+            std::cerr << "[info] variant " << index << ": " << names[static_cast<size_t>(index)] << "\n";
+        }
         if (!opts->layers.empty()) { // plan F4 Task 7: layered mode
             std::vector<eng::AnimationLayer> layers;
             for (size_t i = 0; i < opts->layers.size(); ++i) {

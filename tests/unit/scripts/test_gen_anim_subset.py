@@ -93,16 +93,10 @@ class AnimSubsetTest(unittest.TestCase):
         reasons = {m["name"]: m["reason"] for m in self.subset["deferred"]}
         for name in DEFERRED:
             self.assertNotIn("KHR_materials_scatter", reasons[name])
-            if name in ("CubeVisibility", "LightVisibility", "CommercialRefrigerator", "IridescentDishWithOlives",
-                        "PotOfCoalsAnimationPointer", "ScatterAnemone", "ScatterPlant"):
-                # Plan F6 Task 3: KHR_node_visibility renders; plan F6 Task 7: transmission / volume / dispersion too.
-                # They stay deferred until plan F6 Task 9.
-                self.assertEqual(reasons[name], gen.TASK9_REASON)
-                continue
-            self.assertTrue(reasons[name].startswith("needs ") and reasons[name].endswith(", F6"), reasons[name])
-        # Plan F6 Task 7: the extensions still LaterPhase (Task 8 renders them).
-        self.assertEqual(reasons["AnimationPointerUVs"], "needs KHR_materials_diffuse_transmission, F6")
-        self.assertEqual(reasons["ChronographWatch"], "needs KHR_materials_variants, F6")
+            # Plan F6 Task 3: KHR_node_visibility renders; Task 7: transmission / volume / dispersion; Task 8: diffuse
+            # transmission and variants. Every deferred model's extensions render now: they stay deferred until plan F6
+            # Task 9 (its TASK9_DEFERRED list).
+            self.assertEqual(reasons[name], gen.TASK9_REASON)
 
     def test_off_extension_follows_the_rendered_extensions(self):
         # Plan F6 Task 7: the Python model of resolvePointer's Off rule (base texture transforms resolve since Task 2,

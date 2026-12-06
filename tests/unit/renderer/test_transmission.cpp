@@ -6,7 +6,8 @@
 //   settings     transmissionSettings for r.Transmission.Quality 0..3 x reference mode off / on x tier 0 / 1 / 2 (the plan
 //                F6 Global Constraints table; T0 always the single-level 1024² copy with the approximate blur).
 //   no target    Box (no transmission): FrameStats::transmissionMs = 0 and drawCalls = the F5 count (1 draw), and the
-//                ModelRenderer (engine internals) never allocates the target; TransmissionTest does.
+//                ModelRenderer (engine internals) never allocates the target; TransmissionTest does (also with an
+//                RGBA8_SRGB main target: the copy pass's RGBA8_UNORM pipelines differ by colour format).
 //   overlap      tests/assets/f06/transmission_two vs transmission_one: the front glass over the back glass at the screen
 //                centre renders the same with and without the back glass (transmissive draws never see each other).
 //   fullscreen   transmission_one with the camera just in front of the glass (it fills the screen); camera inside the
@@ -180,22 +181,28 @@ TEST_CASE("engine internals: ModelRenderer allocates the transmission target onl
     struct Case {
         const char* model;
         bool target;
+        r::Format format; // the main target's format (the copy pass always renders RGBA8_UNORM)
     };
-    for (const Case c : {Case{"Box", false}, Case{"TransmissionTest", true}}) {
+    // RGBA8_SRGB main target (as a swapchain's sRGB format): the copy pass's pipelines differ from the main pass's by
+    // colour format (the pipeline key), both under validation.
+    for (const Case c : {Case{"Box", false, r::Format::RGBA8_UNORM}, Case{"TransmissionTest", true, r::Format::RGBA8_UNORM},
+                         Case{"TransmissionTest", true, r::Format::RGBA8_SRGB}}) {
         CAPTURE(c.model);
+        CAPTURE(int(c.format));
         std::vector<eng::asset::Diagnostic> diags;
         auto model = eng::asset::loadGltf(sample(c.model), eng::asset::LoadOptions{}, &diags);
         REQUIRE(model.has_value());
         auto inst = eng::scene::instantiate(*model, -1);
         REQUIRE(inst.has_value());
         eng::renderer::EnvironmentDesc env;
-        auto mr = eng::renderer::ModelRenderer::create(d, u8(ENG_TEST_SHADER_LIB_DIR), r::Format::RGBA8_UNORM, *model,
-                                                       *inst, env, diags);
+        auto mr = eng::renderer::ModelRenderer::create(d, u8(ENG_TEST_SHADER_LIB_DIR), c.format, *model, *inst, env,
+                                                       diags);
         REQUIRE_MESSAGE(mr.has_value(), (mr ? std::string() : mr.error().message));
         REQUIRE((*mr)->resize(64, 64).has_value());
         CHECK_FALSE((*mr)->transmissionTargetAllocated()); // nothing before the first frame
         r::TextureDesc td;
         td.width = td.height = 64;
+        td.format = c.format;
         td.usage = r::TextureUsage::RenderTarget | r::TextureUsage::CopySrc;
         auto color = d.createTexture(td);
         REQUIRE(color.has_value());
@@ -207,7 +214,8 @@ TEST_CASE("engine internals: ModelRenderer allocates the transmission target onl
         fp.view = eng::scene::lookAt(fc.position, fc.target, fc.up);
         fp.proj = eng::scene::perspectiveRhZo(fc.yfov, 1.0f, fc.znear, fc.zfar);
         fp.cameraPosition = fc.position;
-        fp.environmentBackground = false;
+        fp.environmentBackground = c.format == r::Format::RGBA8_SRGB; // the sRGB case also draws both backgrounds
+        fp.gammaEncode = !r::isSrgbFormat(c.format);
         REQUIRE((*mr)->update(0.0, true).has_value());
         auto rec = (*mr)->record(cmd, *color, fp);
         REQUIRE_MESSAGE(rec.has_value(), (rec ? std::string() : rec.error().message));

@@ -221,8 +221,8 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
     const std::pair<const char*, std::set<std::string>> files[] = {
         // Plan F6 Task 5: clearcoat, sheen and specular resolve (MaterialExtValue / MaterialExtUv*); Task 6:
         // iridescence and anisotropy too.
-        // Plan F6 Task 7: transmission and volume resolve too.
-        {"AnimationPointerUVs", {"KHR_materials_diffuse_transmission"}},
+        // Plan F6 Task 7: transmission and volume resolve too; Task 8: diffuse transmission (no Off pointer left).
+        {"AnimationPointerUVs", {}},
         {"PotOfCoalsAnimationPointer", {}},
         {"CubeVisibility", {}},
         {"LightVisibility", {}},
@@ -302,6 +302,12 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
                 asset::Volume& c = m.materials[i].volume.emplace();
                 tex(e, "thicknessTexture", c.thicknessTexture);
             }
+            if (ext.contains("KHR_materials_diffuse_transmission")) { // plan F6 Task 8
+                const nlohmann::json& e = ext["KHR_materials_diffuse_transmission"];
+                asset::DiffuseTransmission& c = m.materials[i].diffuseTransmission.emplace();
+                tex(e, "diffuseTransmissionTexture", c.texture);
+                tex(e, "diffuseTransmissionColorTexture", c.colorTexture);
+            }
         }
         size_t pointers = 0;
         std::set<std::string> seen;
@@ -328,7 +334,8 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
                     ptr.find("/extensions/KHR_materials_iridescence/") != std::string::npos || // plan F6 Task 6
                     ptr.find("/extensions/KHR_materials_anisotropy/") != std::string::npos ||
                     ptr.find("/extensions/KHR_materials_transmission/") != std::string::npos || // plan F6 Task 7
-                    ptr.find("/extensions/KHR_materials_volume/") != std::string::npos) {
+                    ptr.find("/extensions/KHR_materials_volume/") != std::string::npos ||
+                    ptr.find("/extensions/KHR_materials_diffuse_transmission/") != std::string::npos) { // plan F6 Task 8
                     // Plan F6 Task 5: rendered extensions resolve.
                     CHECK((t.kind == Kind::MaterialExtValue || t.kind == Kind::MaterialExtUvOffset ||
                            t.kind == Kind::MaterialExtUvRotation || t.kind == Kind::MaterialExtUvScale));
@@ -358,12 +365,12 @@ TEST_CASE("Off: AnimationPointerUVs, PotOfCoalsAnimationPointer; CubeVisibility 
     MESSAGE("AnimationPointerUVs clearcoat / sheen / specular pointers resolved: " << extResolved[0]);
     CHECK(extResolved[0] > 0);
     const asset::ModelData m = model();
-    // Plan F6 Task 7: transmission renders; diffuse transmission is still Off until plan F6 Task 8.
+    // Plan F6 Task 8: every material extension renders, so an unknown KHR_materials_* pointer (an extension the
+    // registry has no row for) is the only Off left; a known one without the extension on the material is Unsupported.
     const scene::PointerTarget mat =
         scene::resolvePointer(m, "/materials/0/extensions/KHR_materials_diffuse_transmission/diffuseTransmissionFactor");
-    CHECK(mat.kind == Kind::Off);
-    CHECK(mat.extension == "KHR_materials_diffuse_transmission");
-    CHECK(mat.reason == "KHR_materials_diffuse_transmission renders from F6");
+    CHECK(mat.kind == Kind::Unsupported);
+    CHECK(mat.reason.find("no rest value") != std::string::npos);
 }
 
 TEST_CASE("plan F6 Task 5: clearcoat / sheen / specular pointers resolve; the rest value rules; restPose's ext values") {
@@ -579,7 +586,7 @@ TEST_CASE("channelTargets: resolved once per asset; applyAnimations with the cac
     addPointerChannel(m, "/nodes/0/rotation", {0.0f, 0.0f, 0.70710678f, 0.70710678f, 0.0f, 0.0f, 1.0f, 0.0f}, 4);
     addPointerChannel(m, "/nodes/0/name", {0.0f, 1.0f}, 1);                                        // Unsupported
     addPointerChannel(m, "/materials/0/extensions/KHR_materials_diffuse_transmission/diffuseTransmissionFactor", {0.0f, 1.0f},
-                      1); // Off (until plan F6 Task 8)
+                      1); // Unsupported (the test material has no diffuse transmission)
     const scene::ChannelTargets targets = scene::channelTargets(m);
     REQUIRE(targets.size() == m.animations.size());
     for (size_t a = 0; a < m.animations.size(); ++a) {

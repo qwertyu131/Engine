@@ -359,11 +359,11 @@
   "deferred": [
     {
       "name": "AnimationPointerUVs",
-      "reason": "needs KHR_materials_diffuse_transmission, F6"
+      "reason": "renders from plan F6 Task 9 (a deferred F4 animated asset whose extensions render since F6 Task 3)"
     },
     {
       "name": "ChronographWatch",
-      "reason": "needs KHR_materials_variants, F6"
+      "reason": "renders from plan F6 Task 9 (a deferred F4 animated asset whose extensions render since F6 Task 3)"
     },
     {
       "name": "CommercialRefrigerator",
@@ -375,7 +375,7 @@
     },
     {
       "name": "DiffuseTransmissionPlant",
-      "reason": "needs KHR_materials_diffuse_transmission, F6"
+      "reason": "renders from plan F6 Task 9 (a deferred F4 animated asset whose extensions render since F6 Task 3)"
     },
     {
       "name": "IridescentDishWithOlives",

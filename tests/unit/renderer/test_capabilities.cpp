@@ -283,10 +283,12 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
         {"KHR_materials_dispersion", {S::Fallback, S::On, S::On},
          {"with the transmission pass: single-level screen copy, approximate blur (no mips)",
           "shader-only (TRANS group)", "shader-only (TRANS group)"}},
-        {"KHR_materials_diffuse_transmission", {S::Off, S::Off, S::Off},
-         {"renders from F6, Task 8", "renders from F6, Task 8", "renders from F6, Task 8"}},
-        {"KHR_materials_variants", {S::Off, S::Off, S::Off},
-         {"renders from F6, Task 8", "renders from F6, Task 8", "renders from F6, Task 8"}},
+        // Plan F6 Task 8: diffuse transmission (TRANS group) and variants render.
+        {"KHR_materials_diffuse_transmission", {S::On, S::On, S::On},
+         {"shader-only (TRANS group)", "shader-only (TRANS group)", "shader-only (TRANS group)"}},
+        {"KHR_materials_variants", {S::On, S::On, S::On},
+         {"material variants (key rebuild per selection)", "material variants (key rebuild per selection)",
+          "material variants (key rebuild per selection)"}},
     };
     const eng::rhi::DeviceCaps* tiers[3] = {&caps().t0, &caps().t1, &caps().t2};
     const char* names[3] = {"T0", "T1", "T2"};
@@ -594,6 +596,32 @@ TEST_CASE("plan F6 Task 7: the transmission rows follow r.Transmission.Quality /
         const std::vector<FeatureStatus> rows = resolve(caps().t1, &u);
         expectRow(rows, "T1", "KHR_materials_volume", FeatureState::Off, "r.Material.Volume = 0");
         expectRow(rows, "T1", "KHR_materials_dispersion", FeatureState::Off, "r.Material.Dispersion = 0");
+    }
+    // Plan F6 Task 8: volume with diffuse transmission but no transmission acts (it attenuates the diffuse
+    // transmission), so it follows the transmission row instead of "needs".
+    AssetUsage vd;
+    vd.extensionsUsed = {"KHR_materials_volume", "KHR_materials_diffuse_transmission"};
+    vd.materialExtensions = {kExtVolume | kExtDiffuseTransmission};
+    expectRow(resolve(caps().t1, &vd), "T1", "KHR_materials_volume", FeatureState::On, "shader-only (TRANS group)");
+    expectRow(resolve(caps().t1, &vd), "T1", "KHR_materials_diffuse_transmission", FeatureState::On,
+              "shader-only (TRANS group)");
+    {
+        CVarScope s;
+        s.set("r.Material.DiffuseTransmission", "0");
+        expectRow(resolve(caps().t1, &vd), "T1", "KHR_materials_diffuse_transmission", FeatureState::Off,
+                  "r.Material.DiffuseTransmission = 0");
+    }
+    // Plan F6 Task 8: the variants row names the count and the active selection.
+    AssetUsage va;
+    va.extensionsUsed = {"KHR_materials_variants"};
+    va.variants = {"midnight", "beach", "street"};
+    {
+        ResolveInput in{caps().t1, &va};
+        expectRow(eng::renderer::resolveCapabilities(in), "T1", "KHR_materials_variants", FeatureState::On,
+                  "3 variants, active default");
+        in.activeVariant = 2;
+        expectRow(eng::renderer::resolveCapabilities(in), "T1", "KHR_materials_variants", FeatureState::On,
+                  "3 variants, active street");
     }
     // Dispersion on a material without transmission: Sample-Viewer's getIBLVolumeRefraction never runs.
     AssetUsage d;

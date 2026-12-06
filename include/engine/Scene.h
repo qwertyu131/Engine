@@ -23,6 +23,7 @@ struct AssetInfo {
     std::vector<std::string> extensionsUsed; // glTF extensionsUsed
     std::vector<ExtensionStatus> extensions; // one per extensionsUsed entry, same order
     std::vector<std::string> messages;       // loader / upload diagnostics: "[info] ..." / "[warning] ..."
+    std::vector<std::string> materialVariants; // plan F6 Task 8: KHR_materials_variants names, file order
 };
 
 // A punctual light of a scene (plan F3 Task 7): a KHR_lights_punctual light of the asset (in the scene's node

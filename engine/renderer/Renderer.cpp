@@ -193,6 +193,7 @@ struct Renderer::Impl {
         std::unique_ptr<scenes::Scene> builtin;
         std::vector<AnimationLayer> layers; // plan F4 Task 7: setAnimationLayers (as given)
         bool dirty = false; // plan F5 Task 3: a RequiresPipelineRebuild cvar changed; rebuilt at the next renderFrame
+        int variant = -1;   // plan F6 Task 8: setMaterialVariant (applied by the next rebuild)
     };
     std::map<uint32_t, Asset> assets;
     std::map<uint32_t, SceneEntry> scenes;
@@ -298,6 +299,7 @@ struct Renderer::Impl {
         const std::vector<renderer::DeformPlan> plans = it->second.model->deformPlans();
         renderer::ResolveInput in{dev->caps(), &assets.at(it->second.asset).usage, plans};
         in.sceneAnisotropy = it->second.model->samplerAnisotropy();
+        in.activeVariant = it->second.variant; // plan F6 Task 8
         return renderer::resolveCapabilities(in);
     }
 
@@ -335,7 +337,7 @@ struct Renderer::Impl {
             const Asset& a = assets.at(s.asset);
             std::vector<asset::Diagnostic> diags;
             auto mr = renderer::ModelRenderer::create(*dev, desc.shaderDir, s.format, *a.model, *s.instance,
-                                                      s.model->environment(), diags);
+                                                      s.model->environment(), diags, s.variant);
             for (const asset::Diagnostic& d : diags) {
                 if (d.level == asset::Diagnostic::Warning) {
                     ENG_LOG_WARN("{}: {}", a.info.source, d.message);
@@ -350,7 +352,7 @@ struct Renderer::Impl {
             }
             s.model = std::move(*mr);
             ++rebuilt;
-            ENG_LOG_INFO("{}: pipeline rebuild (RequiresPipelineRebuild cvar changed)", a.info.source);
+            ENG_LOG_INFO("{}: pipeline rebuild (RequiresPipelineRebuild cvar or material variant changed)", a.info.source);
             for (const std::string& line : featureLines(id)) {
                 ENG_LOG_INFO("{}: {}", a.info.source, line);
             }
@@ -540,6 +542,7 @@ Result<AssetHandle> Renderer::loadAsset(const std::filesystem::path& path) {
         a.info.sceneCount = static_cast<uint32_t>(model->scenes.size());
         a.info.defaultScene = model->defaultScene;
         a.info.extensionsUsed = model->extensionsUsed;
+        a.info.materialVariants = model->variants; // plan F6 Task 8
         for (const std::string& name : model->extensionsUsed) {
             const asset::ExtensionInfo e = asset::extensionInfo(name);
             ExtensionStatus st;
@@ -861,6 +864,41 @@ FrameStats Renderer::frameStats() const {
 
 std::vector<FeatureStatus> Renderer::capabilityTable(SceneHandle handle) const {
     return impl_->resolve(handle.id);
+}
+
+std::vector<std::string> Renderer::materialVariants(SceneHandle handle) const {
+    auto it = impl_->scenes.find(handle.id);
+    if (it == impl_->scenes.end() || !it->second.model) {
+        return {};
+    }
+    return impl_->assets.at(it->second.asset).model->variants;
+}
+
+// Plan F6 Task 8: the selection is applied by the F5 rebuild path (rebuildDirty passes SceneEntry::variant to
+// ModelRenderer::create; adoptState keeps the active set, layers and lights), so the keys, material groups, draw lists
+// and shadow casters of the new materials are built exactly as for a scene instantiated with them.
+Result<void> Renderer::setMaterialVariant(SceneHandle handle, int variant) {
+    auto it = impl_->scenes.find(handle.id);
+    const size_t count = it == impl_->scenes.end() || !it->second.model
+                             ? 0
+                             : impl_->assets.at(it->second.asset).model->variants.size();
+    if (variant < -1 || (variant >= 0 && static_cast<size_t>(variant) >= count)) {
+        return std::unexpected(Error{2, std::format("no material variant {} (scene has {})", variant, count)});
+    }
+    if (it == impl_->scenes.end() || !it->second.model) {
+        return {}; // -1 on a scene without variants (a built-in or unknown handle): nothing to select
+    }
+    Impl::SceneEntry& s = it->second;
+    if (s.variant != variant) {
+        s.variant = variant;
+        s.dirty = true; // rebuilt at the next renderFrame
+    }
+    return {};
+}
+
+int Renderer::materialVariant(SceneHandle handle) const {
+    auto it = impl_->scenes.find(handle.id);
+    return it == impl_->scenes.end() ? -1 : it->second.variant;
 }
 
 // Plan F5 Task 6: the auto-detect benchmark. A private builtin:pbr-spheres scene and its own RGBA8 target (the host's
