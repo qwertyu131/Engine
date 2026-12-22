@@ -19,9 +19,9 @@
 
 namespace eng::rhi {
 
-enum class Backend : uint8_t { Vulkan, D3D11 }; // D3D12, Metal, GLES, WebGPU added later
+enum class Backend : uint8_t { Vulkan, D3D11, D3D12 }; // Metal, GLES, WebGPU added later (appended)
 
-const char* toString(Backend b); // "vulkan" | "d3d11"
+const char* toString(Backend b); // "vulkan" | "d3d11" | "d3d12"
 
 enum class Format : uint16_t {
     Unknown,
@@ -235,7 +235,8 @@ struct ReflectedResource {
     uint32_t index = 0;
     uint32_t arraySize = 1; // 0 = unbounded
     uint32_t sizeBytes = 0; // cbuffer only, else 0
-    // Target binding: Vulkan (spirv) set/binding; D3D11 (dxbc) register class + slot, e.g. "b1" -> 'b', 1.
+    // Target binding: Vulkan (spirv) set/binding; D3D11 (dxbc) register class + slot, e.g. "b1" -> 'b', 1. D3D12 (dxil)
+    // binds by (index, space) of the convention, the register is not used.
     uint32_t set = 0;
     uint32_t binding = 0;
     char registerClass = 0;
@@ -251,7 +252,7 @@ struct ReflectedVertexInput {
 struct ShaderReflection {
     ShaderStage stage = ShaderStage::Vertex;
     std::string entry;
-    std::string target; // spirv | dxbc
+    std::string target; // spirv | dxbc | dxil
     std::string dxbcPath; // dxbc: "cross" | "direct" (shaderc records it since plan F2 Task 4), else empty
     std::string shaderModel; // dxbc: "4_0" (T0, D3D11 FL10_x) | "5_0" (T1) (plan F2 Task 7), else empty
     uint32_t renderTargets = 0; // pixel shader: highest SV_Target + 1 (D3D11 UAVStartSlot), else 0
@@ -264,7 +265,7 @@ struct ShaderBlob {
     Backend backend = Backend::Vulkan;
     ShaderStage stage = ShaderStage::Vertex;
     std::string entry;
-    std::vector<uint8_t> code; // SPIR-V words (little endian) or a DXBC container
+    std::vector<uint8_t> code; // SPIR-V words (little endian) or a DXBC / DXIL container
     ShaderReflection reflection;
 };
 

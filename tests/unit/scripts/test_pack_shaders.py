@@ -38,7 +38,7 @@ def fake_library(root: Path, shaders: dict[str, list[str]], target: str = "spirv
     for shader, keys in shaders.items():
         for key in keys:
             for entry, stage in (("VSMain", "vs"), ("PSMain", "fs")):
-                rel = f"{shader}/{target}/{key}/{shader}.{entry}.{target}.{'spv' if target == 'spirv' else 'dxbc'}"
+                rel = f"{shader}/{target}/{key}/{shader}.{entry}.{target}.{'spv' if target == 'spirv' else target}"
                 p = root / rel
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(f"blob {shader} {entry} {key}".encode() * 3)
@@ -126,6 +126,19 @@ class PackShaders(unittest.TestCase):
             code, out, err = self.run_main(["--in", str(lib), "--out", str(Path(tmp) / "o"), "--targets", "dxbc"])
             self.assertEqual(code, 0, err)
             self.assertIn("budget dxbc: max 2 keys (a) <= 64", out.splitlines())  # a tie names the first shader
+
+    def test_dxil_target(self):
+        # plan F7 Task 1: a new value of the existing v1 target field; the K-A budget line of the D3D12 pack
+        self.assertEqual(ps.TARGETS["dxil"], 2)
+        self.assertEqual(ps.VERSION, 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = Path(tmp) / "lib"
+            fake_library(lib, {"pbr": [f"T2_K{i:02d}" for i in range(20)], "shadow": [f"T2_S{i}" for i in range(4)]},
+                         target="dxil")
+            code, out, err = self.run_main(["--in", str(lib), "--out", str(Path(tmp) / "o"), "--targets", "dxil"])
+            self.assertEqual(code, 0, err)
+            self.assertIn("budget dxil: max 20 keys (pbr) <= 64", out.splitlines())
+            self.assertEqual(parse((Path(tmp) / "o" / "dxil.shaderpack").read_bytes())["target"], 2)
 
     def test_usage_errors(self):
         with tempfile.TemporaryDirectory() as tmp:

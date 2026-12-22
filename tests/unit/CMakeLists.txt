@@ -211,7 +211,7 @@ if(TARGET shaders)
         OUTPUT "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
         COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
         COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
-                --library "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/library.json" --targets spirv,dxbc
+                --library "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/library.json" --targets "${ENG_RHI_SHADER_TARGETS}"
                 --out "${ENG_RHI_TEST_SHADER_DIR}" --shaderc "$<TARGET_FILE:shaderc>"
         COMMAND "${CMAKE_COMMAND}" -E touch "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
         DEPENDS shaderc ${ENG_RHI_TEST_SHADER_INPUTS} "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"

@@ -1,5 +1,5 @@
 // ShaderLibrary (plan F2 Task 2): loose shaderc outputs from the `shaders` build step.
-//   - triangle.VSMain (the F1 test shader) loads for both backends; every reflection field equals the
+//   - triangle.VSMain (the F1 test shader) loads for every backend (plan F7 Task 1: DXIL too); every reflection field equals the
 //     .refl.json shaderc wrote (F1 schema);
 //   - a missing file is Error{2, "shader not found: <path>"};
 //   - a shader directory with non-ASCII characters and spaces works.
@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -65,9 +66,9 @@ void checkAgainstJson(const ShaderBlob& blob, const fs::path& jsonPath, Backend 
 
 TEST_SUITE("rhi.shaderlib") {
 
-TEST_CASE("triangle.VSMain loads for both backends; reflection fields equal the F1 JSON") {
+TEST_CASE("triangle.VSMain loads for every backend; reflection fields equal the F1 JSON") {
     const fs::path dir = eng::rhi::test::shaderLibDir();
-    for (Backend b : {Backend::Vulkan, Backend::D3D11}) {
+    for (Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12}) {
         CAPTURE(toString(b));
         auto blob = ShaderLibrary::load(dir, "triangle", "VSMain", b, "default");
         REQUIRE_MESSAGE(blob.has_value(), (blob ? std::string() : blob.error().message));
@@ -79,7 +80,14 @@ TEST_CASE("triangle.VSMain loads for both backends; reflection fields equal the 
             CHECK(blob->code[0] == 0x03); // SPIR-V magic 0x07230203, little endian
             CHECK(blob->code[3] == 0x07);
         } else {
-            CHECK(std::string(blob->code.begin(), blob->code.begin() + 4) == "DXBC");
+            CHECK(std::string(blob->code.begin(), blob->code.begin() + 4) == "DXBC"); // DXIL uses the same container
+        }
+        CHECK(blob->reflection.target == shaderTarget(b).name);
+        if (b == Backend::D3D12) {
+            // Plan F7 Task 1: a signed DXIL container (bytes 4..19 = the validator's digest; unsigned = all zero).
+            CHECK(blob->reflection.target == "dxil");
+            CHECK(std::any_of(blob->code.begin() + 4, blob->code.begin() + 20, [](uint8_t v) { return v != 0; }));
+            CHECK(blob->reflection.shaderModel.empty());
         }
         fs::path json = ShaderLibrary::blobPath(dir, "triangle", "VSMain", b, "default");
         json.replace_extension(".refl.json");
@@ -144,6 +152,34 @@ TEST_CASE("reflection carries the DXBC shaderModel: 5_0 by default, 4_0 for the 
     CHECK(spirv->reflection.shaderModel.empty());
 }
 
+TEST_CASE("shaderTarget is the one backend -> shader target map; backendOfShaderTarget is its inverse (plan F7 Task 1)") {
+    struct Want {
+        Backend backend;
+        const char* name;
+        const char* extension;
+        uint32_t packId;
+    };
+    for (const Want& w : {Want{Backend::Vulkan, "spirv", "spv", 0}, Want{Backend::D3D11, "dxbc", "dxbc", 1},
+                          Want{Backend::D3D12, "dxil", "dxil", 2}}) {
+        CAPTURE(w.name);
+        const ShaderTarget& t = shaderTarget(w.backend);
+        CHECK(t.name == w.name);
+        CHECK(t.extension == w.extension);
+        CHECK(t.packId == w.packId);
+        const auto back = backendOfShaderTarget(w.name);
+        REQUIRE(back.has_value());
+        CHECK((*back == w.backend));
+        CHECK(ShaderLibrary::targetName(w.backend) == w.name);
+    }
+    CHECK_FALSE(backendOfShaderTarget("msl").has_value());
+    CHECK_FALSE(backendOfShaderTarget("").has_value());
+    CHECK(std::string(toString(Backend::D3D12)) == "d3d12");
+    // Appended: the values of the existing backends do not change.
+    CHECK(static_cast<int>(Backend::Vulkan) == 0);
+    CHECK(static_cast<int>(Backend::D3D11) == 1);
+    CHECK(static_cast<int>(Backend::D3D12) == 2);
+}
+
 TEST_CASE("a missing shader is Error{2, shader not found: <path>}") {
     // Plan F5 Task 4: the engine library dir now holds <target>.shaderpack (the pack's message names the pack path,
     // test_shader_pack.cpp); the loose-file message is checked on the pack-less RHI test shader dir.
@@ -170,7 +206,7 @@ TEST_CASE("shader directory under a non-ASCII path with spaces") {
     fs::remove_all(dir.parent_path());
     fs::create_directories(dir);
     fs::copy(src, dir / "triangle", fs::copy_options::recursive);
-    for (Backend b : {Backend::Vulkan, Backend::D3D11}) {
+    for (Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12}) {
         auto blob = ShaderLibrary::load(dir, "triangle", "PSMain", b, "default");
         REQUIRE_MESSAGE(blob.has_value(), (blob ? std::string() : blob.error().message));
         CHECK((blob->stage == ShaderStage::Fragment));

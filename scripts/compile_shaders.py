@@ -4,7 +4,7 @@ Usage:
     python scripts/compile_shaders.py --out build/shaders [--jobs N] [--shaderc <shaderc.exe>]
                                       [--permutations shaders/pbr/permutations.json]
                                       [--dxbc-path direct|cross]
-    python scripts/compile_shaders.py --library shaders/library.json --targets spirv,dxbc
+    python scripts/compile_shaders.py --library shaders/library.json --targets spirv,dxbc,dxil
                                       --out build/<preset>/shaders [--jobs N] [--shaderc <shaderc.exe>]
 
 For every (target, define set, entry) of shaders/pbr/permutations.json, runs

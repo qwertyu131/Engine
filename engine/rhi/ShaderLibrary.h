@@ -2,19 +2,31 @@
 // Loose shaderc outputs as written by the `shaders` build step (scripts/compile_shaders.py --library,
 // plan F2 Task 2), or (plan F5 Task 4) the packed <dir>/<target>.shaderpack (ShaderPack.h, scripts/pack_shaders.py).
 //
-//   <dir>/<shader>/<target>/<key>/<shader>.<entry>.<target>.<ext>      (spirv: .spv, dxbc: .dxbc)
+//   <dir>/<shader>/<target>/<key>/<shader>.<entry>.<target>.<ext>      (spirv: .spv, dxbc: .dxbc, dxil: .dxil)
 //   <dir>/<shader>/<target>/<key>/<shader>.<entry>.<target>.refl.json
 //
-// target = spirv (Backend::Vulkan) or dxbc (Backend::D3D11); key = permutation key, e.g.
+// target = spirv (Backend::Vulkan), dxbc (Backend::D3D11) or dxil (Backend::D3D12); key = permutation key, e.g.
 // T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0 (pbr since plan F6 Task 4), or "default" for a shader without permutations. Paths are UTF-8 safe.
 #include "Types.h"
 
+#include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 
 namespace eng::rhi {
+
+// The shader target of a backend (plan F7 Task 1): the only place that maps one to the other. name = the directory and
+// .shaderpack stem, extension = the blob file's, packId = the .shaderpack header's target field (scripts/pack_shaders.py
+// TARGETS).
+struct ShaderTarget {
+    std::string_view name, extension;
+    uint32_t packId;
+};
+const ShaderTarget& shaderTarget(Backend backend); // spirv/spv/0, dxbc/dxbc/1, dxil/dxil/2
+std::optional<Backend> backendOfShaderTarget(std::string_view name);
 
 class ShaderLibrary {
 public:
@@ -26,7 +38,7 @@ public:
     static Result<ShaderBlob> load(const std::filesystem::path& dir, std::string_view shader, std::string_view entry,
                                    Backend backend, std::string_view key);
 
-    static std::string targetName(Backend backend); // spirv | dxbc
+    static std::string targetName(Backend backend); // shaderTarget(backend).name
     static std::filesystem::path blobPath(const std::filesystem::path& dir, std::string_view shader,
                                           std::string_view entry, Backend backend, std::string_view key);
 };

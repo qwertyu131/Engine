@@ -174,6 +174,8 @@ Result<DeviceCaps> capsFromJson(std::string_view json) {
             c.backend = Backend::Vulkan;
         } else if (backend == toString(Backend::D3D11)) {
             c.backend = Backend::D3D11;
+        } else if (backend == toString(Backend::D3D12)) {
+            c.backend = Backend::D3D12;
         } else {
             throw CapsJsonError("unknown backend '" + backend + "'");
         }

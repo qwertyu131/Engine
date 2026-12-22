@@ -3,7 +3,8 @@
 // scripts/pack_shaders.py from the loose library (ShaderLibrary.h layout) and read here with bounds checks.
 //
 // Format v1, little-endian (the pack_shaders.py docstring is the reference):
-//   header (32)      "ENGSPACK", u32 version = 1, u32 entryCount (<= 4096), u32 target (0 spirv, 1 dxbc),
+//   header (32)      "ENGSPACK", u32 version = 1, u32 entryCount (<= 4096), u32 target (0 spirv, 1 dxbc,
+//                    2 dxil; plan F7 Task 1: ShaderLibrary.h shaderTarget().packId),
 //                    u32 stringTableOffset (= 32 + 48 * entryCount), u64 fileSize (= the file's size)
 //   entries (48 each) u32 shaderName, entryName, keyName (offsets from the string table start), u32 stage
 //                    (0 vs, 1 fs, 2 cs), u64 blobOffset, u64 blobSize, u64 reflOffset (= blobOffset + blobSize),
@@ -44,7 +45,7 @@ public:
     };
     Result<EntryBytes> entryBytes(std::string_view shader, std::string_view entry, std::string_view key) const;
 
-    std::string_view target() const; // "spirv" | "dxbc"
+    std::string_view target() const; // "spirv" | "dxbc" | "dxil"
     size_t size() const;             // entries
     const std::string& name() const { return name_; }
 
@@ -56,7 +57,7 @@ private:
     };
     std::vector<std::byte> bytes_;
     std::string name_;
-    uint32_t target_ = 0;
+    Backend backend_ = Backend::Vulkan; // of the header's target field
     std::map<std::tuple<std::string, std::string, std::string>, Index, std::less<>> index_;
 };
 

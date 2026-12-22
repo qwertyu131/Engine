@@ -278,11 +278,29 @@ class LibraryTest(unittest.TestCase):
             self.assertIn("tile_clear/dxbc/default-t0", dirs)
             self.assertIn("pbr/spirv/T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0/PSMain", {i["id"] for i in s["items"]})
 
+    def test_library_totals_and_dxil_for_every_shader(self) -> None:
+        # Plan F7 Task 1: every shader of the library has a dxil target with one key per T2 define set: the 12 files that
+        # had none add 28 jobs to the F6 totals 406 / 358 / 0 / 48. A wrong total here means the plan's gate line changes.
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "lib"
+            rc, text = self.run_main(FakeShaderc(), out, ["--library", str(LIBRARY)])
+            self.assertEqual(rc, 0, text)
+            s = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (434, 386, 0, 48))
+            self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 48)
+            by_shader: dict[str, dict[str, set[tuple[str, str]]]] = {}
+            for i in s["items"]:
+                by_shader.setdefault(i["shader"], {}).setdefault(i["target"], set()).add((i["entry"], i["key"]))
+            self.assertEqual(len(by_shader), len(json.loads(LIBRARY.read_text(encoding="utf-8"))["shaders"]))
+            for shader, targets in by_shader.items():
+                with self.subTest(shader=shader):
+                    self.assertEqual(targets.get("dxil"), targets["spirv"])  # D3D12 and Vulkan are both T2
+
     def test_shader_without_tier_axis_has_key_default(self) -> None:
         perms = cs.load_permutations(REPO / "shaders" / "test" / "triangle.permutations.json")
         jobs = cs.expand_jobs(perms)
         self.assertEqual({j.key for j in jobs}, {"default"})
-        self.assertEqual({j.target for j in jobs}, {"spirv", "dxbc"})
+        self.assertEqual({j.target for j in jobs}, {"dxil", "spirv", "dxbc"})
         self.assertEqual({j.shader for j in jobs}, {"triangle"})
 
     def test_dxbc_paths_build_a_direct_variant_with_its_own_key(self) -> None:

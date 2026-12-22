@@ -310,3 +310,10 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 | KHR_animation_pointer: the F4 Off rule is gone (internal `scene::PointerTarget::Kind::Off` removed). A pointer to a `KHR_materials_*` extension without animatable properties (`KHR_materials_unlit`, or one outside the registry such as `KHR_materials_scatter`) or to a `KHR_texture_transform` outside the base and extension texture slots is Unsupported: warning "KHR_animation_pointer: cannot animate <pointer>; the channel is ignored", counted in `AnimationInfo::ignoredChannels` (was Off: an info line "<extension> renders from F6") | plan F6 Task 9: every extension F4 deferred renders now; the remaining forms have no property the renderer can animate (Sample-Renderer: "Cannot animate") |
 | the resolver no longer writes "KHR_animation_pointer: <extension>" OFF rows (`SceneInfo::features`, `Renderer::capabilityTable`) | they came from Off pointers only |
 | viewer (not facade): the CVar panel's Material tab: the KHR_materials_variants combo (logs `viewer: variant <name|default>`), one checkbox per `r.Material.*` switch and `r.Transmission.Enable`, the `r.Transmission.Quality` slider, all at the Console source | plan F6 Task 9 viewer Material tab (ctest `viewer.material.{vulkan,d3d11}`) |
+
+## F7 (plan F7 Task 1): D3D12 backend id, DXIL shader target
+
+| Change | Why |
+|---|---|
+| `rhi::Backend::D3D12` appended (the values of `Vulkan` and `D3D11` do not change), `toString` "d3d12"; accepted by `capsFromJson` | the D3D12 backend's id |
+| `<shaderDir>/dxil.shaderpack` next to `spirv` / `dxbc`: `.shaderpack` stays at version 1, target field 2 = dxil. Internal: `rhi::shaderTarget(Backend)` / `backendOfShaderTarget(name)` (engine/rhi/ShaderLibrary.h) replace the per-place backend / target conditions | the D3D12 backend loads the T2 permutations as DXIL |

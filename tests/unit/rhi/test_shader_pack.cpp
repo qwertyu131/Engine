@@ -88,7 +88,7 @@ TEST_CASE("library: every loose (shader, entry, key) is in the build's packs, by
     REQUIRE(in.good());
     const nlohmann::json summary = nlohmann::json::parse(in);
     std::map<std::string, size_t> perTarget;
-    for (const char* target : {"spirv", "dxbc"}) {
+    for (const char* target : {"spirv", "dxbc", "dxil"}) {
         auto pack = ShaderPack::open(lib / (std::string(target) + ".shaderpack"));
         REQUIRE_MESSAGE(pack.has_value(), (pack ? std::string() : pack.error().message));
         CHECK(pack->target() == target);
@@ -115,7 +115,9 @@ TEST_CASE("library: every loose (shader, entry, key) is in the build's packs, by
                 std::span(reinterpret_cast<const uint8_t*>(refl.data()), refl.size()), entry, "loose");
             REQUIRE(loose.has_value());
             CHECK(b->entry == entry);
-            const bool backendOk = b->backend == (std::string(target) == "spirv" ? Backend::Vulkan : Backend::D3D11);
+            const bool backendOk = b->backend == (std::string(target) == "spirv"  ? Backend::Vulkan
+                                                  : std::string(target) == "dxbc" ? Backend::D3D11
+                                                                                  : Backend::D3D12);
             CHECK(backendOk);
             const bool stageOk = b->stage == loose->stage;
             CHECK(stageOk);
@@ -136,6 +138,8 @@ TEST_CASE("library: every loose (shader, entry, key) is in the build's packs, by
     }
     CHECK(perTarget["spirv"] > 0);
     CHECK(perTarget["dxbc"] > 0);
+    CHECK(perTarget["dxil"] > 0);          // plan F7 Task 1
+    CHECK(perTarget["dxil"] == perTarget["spirv"]); // the T2 keys of every shader, as spirv
 }
 #endif
 

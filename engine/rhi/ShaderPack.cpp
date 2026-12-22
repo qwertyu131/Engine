@@ -7,6 +7,7 @@
 #include <cstring>
 #include <format>
 #include <fstream>
+#include <optional>
 #include <system_error>
 
 namespace eng::rhi {
@@ -44,6 +45,15 @@ uint64_t fnv1a64(std::span<const std::byte> a, std::span<const std::byte> b) {
 // [off, off + size) inside [0, limit), without overflow.
 bool inside(uint64_t off, uint64_t size, uint64_t limit) {
     return off <= limit && size <= limit - off;
+}
+
+std::optional<Backend> backendOfPackId(uint32_t id) {
+    for (const Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12}) {
+        if (shaderTarget(b).packId == id) {
+            return b;
+        }
+    }
+    return std::nullopt;
 }
 
 } // namespace
@@ -84,8 +94,9 @@ Result<ShaderPack> ShaderPack::fromBytes(std::vector<std::byte> bytes, std::stri
     if (version != kVersion) {
         return fail(std::format("unsupported version {} (expected {})", version, kVersion));
     }
-    if (target > 1) {
-        return fail(std::format("unknown target {} (0 spirv, 1 dxbc)", target));
+    const std::optional<Backend> backend = backendOfPackId(target);
+    if (!backend) {
+        return fail(std::format("unknown target {} (0 spirv, 1 dxbc, 2 dxil)", target));
     }
     if (count > kMaxEntries) {
         return fail(std::format("entry count {} > {}", count, kMaxEntries));
@@ -193,7 +204,7 @@ Result<ShaderPack> ShaderPack::fromBytes(std::vector<std::byte> bytes, std::stri
     }
     pack.bytes_ = std::move(bytes);
     pack.name_ = std::string(name);
-    pack.target_ = target;
+    pack.backend_ = *backend;
     return pack;
 }
 
@@ -220,7 +231,7 @@ Result<ShaderBlob> ShaderPack::find(std::string_view shader, std::string_view en
         return std::unexpected(refl.error());
     }
     ShaderBlob out;
-    out.backend = target_ == 0 ? Backend::Vulkan : Backend::D3D11;
+    out.backend = backend_;
     out.entry = std::string(entry);
     out.code.resize(e->blob.size());
     if (!e->blob.empty()) {
@@ -232,7 +243,7 @@ Result<ShaderBlob> ShaderPack::find(std::string_view shader, std::string_view en
 }
 
 std::string_view ShaderPack::target() const {
-    return target_ == 0 ? "spirv" : "dxbc";
+    return shaderTarget(backend_).name;
 }
 
 size_t ShaderPack::size() const {

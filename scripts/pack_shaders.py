@@ -1,7 +1,7 @@
 """Pack the loose shader library into one versioned .shaderpack per runtime target (plan F5 Task 4, spec 5.4).
 
 Usage:
-    python scripts/pack_shaders.py --in <library out> --out <dir> [--targets spirv,dxbc]
+    python scripts/pack_shaders.py --in <library out> --out <dir> [--targets spirv,dxbc,dxil]
 
 Reads <library out>/summary.json (scripts/compile_shaders.py --library) and, for every item with status "ok" of a
 listed target, the blob <library out>/<output> and its reflection (<output> with ".refl.json"). Writes
@@ -14,7 +14,8 @@ Budget (spec K-A): at most 64 permutation keys per shader per target; over it th
 "<target> <shader>: <n> permutation keys > 64 (K-A)" and writes nothing for that target.
 
 Format v1, little-endian (engine/rhi/ShaderPack.h reads it with bounds checks):
-    header (32 bytes)  magic "ENGSPACK", u32 version = 1, u32 entryCount, u32 target (0 spirv, 1 dxbc),
+    header (32 bytes)  magic "ENGSPACK", u32 version = 1, u32 entryCount, u32 target (0 spirv, 1 dxbc,
+                       2 dxil: plan F7 Task 1, a new value of the v1 field),
                        u32 stringTableOffset, u64 fileSize
     entries (48 bytes each, sorted by (shader, entry, key))
                        u32 shaderName, u32 entryName, u32 keyName   offsets into the string table (from its start)
@@ -43,7 +44,7 @@ MAGIC = b"ENGSPACK"
 VERSION = 1
 HEADER = struct.Struct("<8sIIIIQ")  # 32 bytes
 ENTRY = struct.Struct("<IIIIQQQII")  # 48 bytes
-TARGETS = {"spirv": 0, "dxbc": 1}
+TARGETS = {"spirv": 0, "dxbc": 1, "dxil": 2}  # = engine/rhi/ShaderLibrary.cpp shaderTarget().packId
 STAGES = {"vs": 0, "fs": 1, "cs": 2}
 MAX_ENTRIES = 4096
 MAX_NAME = 255
@@ -180,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--in", dest="inp", required=True, help="the compile_shaders.py --library output directory")
     ap.add_argument("--out", required=True, help="directory for <target>.shaderpack")
-    ap.add_argument("--targets", default="spirv,dxbc", help="comma-separated runtime targets (spirv, dxbc)")
+    ap.add_argument("--targets", default="spirv,dxbc,dxil", help="comma-separated runtime targets (spirv, dxbc, dxil)")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
@@ -188,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
     targets = [t for t in args.targets.split(",") if t]
     bad = [t for t in targets if t not in TARGETS]
     if bad or not targets:
-        print(f"pack_shaders: unknown target(s) {', '.join(bad) or '(none)'}; expected spirv, dxbc", file=sys.stderr)
+        print(f"pack_shaders: unknown target(s) {', '.join(bad) or '(none)'}; expected {', '.join(TARGETS)}", file=sys.stderr)
         return 2
     status = 0
     for target in targets:

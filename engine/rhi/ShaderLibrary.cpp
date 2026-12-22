@@ -24,14 +24,40 @@ std::string pathToUtf8(const fs::path& p) {
     return std::string(s.begin(), s.end());
 }
 
+namespace {
+
+constexpr ShaderTarget kShaderTargets[] = {{"spirv", "spv", 0}, {"dxbc", "dxbc", 1}, {"dxil", "dxil", 2}};
+constexpr Backend kTargetBackends[] = {Backend::Vulkan, Backend::D3D11, Backend::D3D12};
+static_assert(std::size(kShaderTargets) == std::size(kTargetBackends));
+
+} // namespace
+
+const ShaderTarget& shaderTarget(Backend backend) {
+    switch (backend) {
+    case Backend::Vulkan: return kShaderTargets[0];
+    case Backend::D3D11: return kShaderTargets[1];
+    case Backend::D3D12: return kShaderTargets[2];
+    }
+    return kShaderTargets[0];
+}
+
+std::optional<Backend> backendOfShaderTarget(std::string_view name) {
+    for (const Backend b : kTargetBackends) {
+        if (shaderTarget(b).name == name) {
+            return b;
+        }
+    }
+    return std::nullopt;
+}
+
 std::string ShaderLibrary::targetName(Backend backend) {
-    return backend == Backend::Vulkan ? "spirv" : "dxbc";
+    return std::string(shaderTarget(backend).name);
 }
 
 fs::path ShaderLibrary::blobPath(const fs::path& dir, std::string_view shader, std::string_view entry, Backend backend,
                                  std::string_view key) {
     const std::string target = targetName(backend);
-    const std::string ext = backend == Backend::Vulkan ? "spv" : "dxbc";
+    const std::string ext(shaderTarget(backend).extension);
     return dir / pathFromUtf8(shader) / pathFromUtf8(target) / pathFromUtf8(key) /
            pathFromUtf8(std::string(shader) + "." + std::string(entry) + "." + target + "." + ext);
 }

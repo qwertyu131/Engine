@@ -70,17 +70,20 @@ if(ENG_BUILD_SHADERC)
     # failed compile / pack reruns on the next build.
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(ENG_SHADER_LIB_DIR "${CMAKE_BINARY_DIR}/shaders")
+    # The runtime targets of the RHI backends (engine/rhi ShaderLibrary.h shaderTarget): the library, its packs and the
+    # RHI test shaders (tests/unit/CMakeLists.txt) use this one list (plan F7 Task 1).
+    set(ENG_RHI_SHADER_TARGETS "spirv,dxbc,dxil")
     file(GLOB_RECURSE ENG_SHADER_INPUTS CONFIGURE_DEPENDS
         "${PROJECT_SOURCE_DIR}/shaders/*.hlsl" "${PROJECT_SOURCE_DIR}/shaders/*.hlsli" "${PROJECT_SOURCE_DIR}/shaders/*.json")
     add_custom_command(
         OUTPUT "${ENG_SHADER_LIB_DIR}/.stamp"
         COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_SHADER_LIB_DIR}/.stamp"
         COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
-                --library "${PROJECT_SOURCE_DIR}/shaders/library.json" --targets spirv,dxbc
+                --library "${PROJECT_SOURCE_DIR}/shaders/library.json" --targets "${ENG_RHI_SHADER_TARGETS}"
                 --out "${ENG_SHADER_LIB_DIR}" --shaderc "$<TARGET_FILE:shaderc>"
         # Plan F5 Task 4: <target>.shaderpack per runtime target next to the loose tree (ShaderLibrary prefers it).
         COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/pack_shaders.py"
-                --in "${ENG_SHADER_LIB_DIR}" --out "${ENG_SHADER_LIB_DIR}" --targets spirv,dxbc
+                --in "${ENG_SHADER_LIB_DIR}" --out "${ENG_SHADER_LIB_DIR}" --targets "${ENG_RHI_SHADER_TARGETS}"
         COMMAND "${CMAKE_COMMAND}" -E touch "${ENG_SHADER_LIB_DIR}/.stamp"
         DEPENDS shaderc ${ENG_SHADER_INPUTS} "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
                 "${PROJECT_SOURCE_DIR}/scripts/pack_shaders.py"

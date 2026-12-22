@@ -17,6 +17,9 @@
   ],
   "axes": {},
   "targets": {
+    "dxil": {
+      "backend": "D3D12"
+    },
     "spirv": {
       "backend": "Vulkan"
     },

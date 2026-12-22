@@ -8,6 +8,7 @@ const char* toString(Backend b) {
     switch (b) {
     case Backend::Vulkan: return "vulkan";
     case Backend::D3D11: return "d3d11";
+    case Backend::D3D12: return "d3d12";
     }
     return "unknown";
 }
