@@ -4,7 +4,8 @@
 //   dispersion, emissive_strength, ior, iridescence, sheen, specular, transmission, volume},
 //   KHR_node_{hoverability, selectability, visibility};
 //   KHR_interactivity, "Extending glTF Object Model".
-// Not listed: EXT_lights_ies, EXT_lights_image_based and ADOBE_materials_clearcoat_specular, which the engine does not read.
+// Not listed: EXT_lights_ies, EXT_lights_image_based, ADOBE_materials_clearcoat_specular and
+// ADOBE_materials_clearcoat_tint, which the engine does not read.
 R"(
 /cameras/{}/orthographic/xmag float
 /cameras/{}/orthographic/ymag float

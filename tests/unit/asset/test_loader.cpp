@@ -22,7 +22,6 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <string>
@@ -38,6 +37,10 @@
 #else
 #include <unistd.h>
 #endif
+
+namespace eng::asset::detail {
+uint64_t depthMeasurements(); // engine/asset/Internal.h, which needs the headers of fastgltf
+}
 
 using namespace eng::asset;
 using namespace eng::asset::test;
@@ -392,11 +395,11 @@ TEST_CASE("F16: hoverable / selectable and the KHR_interactivity text") {
         for (int i = 1; i < 20000; ++i) {
             nodes += "," + node;
         }
-        const auto start = std::chrono::steady_clock::now();
+        const uint64_t before = detail::depthMeasurements();
         const Loaded l = loadText("deepbool", head + R"("nodes":[)" + nodes + R"(],"extras":)" + std::string(200000, '[') +
                                                   std::string(200000, ']') + "}");
         CHECK_FALSE(l.model.has_value());
-        CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(60)); // hours when measured per value
+        CHECK(detail::depthMeasurements() - before == 2); // load() reads the file twice
     }
     SUBCASE("the extension object is kept as text") {
         const Loaded l = loadText("text", head + R"("extensions":{"KHR_interactivity":{"graphs":[{}],"graph":0}}})");

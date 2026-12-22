@@ -507,7 +507,13 @@ std::optional<Value> ObjectModel::get(const BoundPointer& pointer, Type expected
     const Value v = read(r);
     if (r.writable && !m_written.empty()) {
         const auto written = m_written.find(identity(r).key);
-        const auto same = [](double x, double y) { return static_cast<float>(x) == static_cast<float>(y); };
+        // The pose holds infinity as 0 in these two.
+        const bool zeroIsInfinite = r.property == Property::LightRange || r.property == Property::CameraZfar;
+        const auto stored = [&](double x) {
+            const auto f = static_cast<float>(x);
+            return zeroIsInfinite && std::isinf(f) ? 0.0f : f;
+        };
+        const auto same = [&](double x, double y) { return stored(x) == stored(y); };
         if (written != m_written.end() &&
             std::equal(v.f.begin(), v.f.begin() + floatCount(r.type), written->second.f.begin(), same)) {
             return written->second;

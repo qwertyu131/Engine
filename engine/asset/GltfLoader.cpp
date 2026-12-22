@@ -16,6 +16,7 @@
 #include "core/CVar.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -213,7 +214,16 @@ std::string interactivityText(const Context& c) {
     return graph->dump();
 }
 
+namespace {
+std::atomic<uint64_t> depthMeasurementCount{0};
+}
+
+uint64_t depthMeasurements() {
+    return depthMeasurementCount;
+}
+
 bool nestedDeeperThan(const nlohmann::json& value, uint32_t levels) {
+    ++depthMeasurementCount;
     std::vector<std::pair<const nlohmann::json*, uint32_t>> stack{{&value, 1u}};
     while (!stack.empty()) {
         const auto [v, level] = stack.back();

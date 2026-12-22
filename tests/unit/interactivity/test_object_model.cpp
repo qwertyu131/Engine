@@ -536,6 +536,13 @@ TEST_CASE("object_model.double: the pose holds a float, pointer/get returns the 
     REQUIRE(moved.has_value());
     CHECK(moved->f[0] == static_cast<double>(p.model.pose().nodes[3].translation[0]));
     CHECK(moved->f[0] == doctest::Approx(0.4));
+    // 0 is "infinite" in the pose, so the asset's 0 reads as infinity; a 0 that the graph wrote reads as 0.
+    const char* const range = "/extensions/KHR_lights_punctual/lights/0/range";
+    CHECK(p.get(range, Type::Float)->f[0] == kInf);
+    REQUIRE(p.set(range, floatValue(0.0)));
+    CHECK(p.get(range, Type::Float)->f[0] == 0.0);
+    REQUIRE(p.set(range, floatValue(kInf)));
+    CHECK(p.get(range, Type::Float)->f[0] == kInf);
     // Out of range is not an error.
     REQUIRE(p.set("/materials/0/pbrMetallicRoughness/metallicFactor", floatValue(2.0)));
     CHECK(p.get("/materials/0/pbrMetallicRoughness/metallicFactor", Type::Float)->f[0] == 2.0);
@@ -704,6 +711,35 @@ TEST_CASE("object_model.interpolate: easing, slerp, replacement") {
     runtime.send({"zero", {}});
     CHECK(at(9.0) == Trace{"now"});
     CHECK(x() == 5.0f);
+}
+
+TEST_CASE("object_model.interpolate: a replacement does not count against the limit") {
+    const asset::ModelData data = testModel();
+    Builder b;
+    const nlohmann::json p1 = B::lit(Type::Float2, {0, 0}), p2 = B::lit(Type::Float2, {1, 1});
+    const size_t again = b.receive(b.event("again")), other = b.receive(b.event("other"));
+    const auto interpolate = [&](const char* pointer, const char* name) {
+        const size_t n = b.node("pointer/interpolate", {{"value", B::lit(Type::Float3, {0, 0, 0})}, {"duration", B::lit(1.0)}, {"p1", p1}, {"p2", p2}},
+                                {{"pointer", pointer}, {"type", static_cast<int>(Type::Float3)}});
+        b.log(n, "out", std::string(name) + " out");
+        b.log(n, "err", std::string(name) + " err");
+        return n;
+    };
+    b.connect(again, "out", interpolate("/nodes/0/translation", "translation"));
+    b.connect(other, "out", interpolate("/nodes/0/scale", "scale"));
+    ObjectModel model(data, kSession);
+    RuntimeLimits limits;
+    limits.maxPropertyInterpolations = 1;
+    Runtime runtime(b.build(), model, limits, kSession);
+    Trace t;
+    for (const char* id : {"again", "again", "other"}) {
+        runtime.send({id, {}});
+        runtime.tick(0.0);
+        for (const LogLine& l : runtime.takeLog()) {
+            t.push_back(l.text);
+        }
+    }
+    CHECK(t == Trace{"translation out", "translation out", "scale err"});
 }
 
 TEST_CASE("object_model.write_set: the objects a graph can change") {

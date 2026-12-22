@@ -552,7 +552,8 @@ void Runtime::interpolateProperty(uint32_t node) {
     const std::optional<PropertyId> id = p ? m_access.property(*p) : std::nullopt;
     const std::optional<Value> from =
         id && ip && m_access.writableType(*p) == ip->to.type ? m_access.get(*p, ip->to.type) : std::nullopt;
-    if (!from || m_propertyInterpolations.size() >= m_limits.maxPropertyInterpolations) {
+    if (!from || (m_propertyInterpolations.size() >= m_limits.maxPropertyInterpolations &&
+                  !m_propertyInterpolations.contains(id->key))) { // replacing one adds none
         activate(node, 1);
         return;
     }

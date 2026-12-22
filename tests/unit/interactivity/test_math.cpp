@@ -440,6 +440,20 @@ TEST_CASE("math.values: random inputs keep the identities of quaternions and mat
     }
 }
 
+TEST_CASE("math.values: quatFromUpForward with colinear directions") {
+    // The side axis is implementation-defined; forward is not.
+    for (const Value& forward : {F3(0, 0, 1), F3(0, 1, 0), F3(1, 0, 0), F3(0, 0, -1), F3(0.6, 0, -0.8)}) {
+        for (const double sign : {1.0, -1.0}) {
+            const Value up = F3(sign * forward.f[0], sign * forward.f[1], sign * forward.f[2]);
+            CAPTURE(text(up));
+            CAPTURE(text(forward));
+            const Value q = evaluate(OpCode::MathQuatFromUpForward, {up, forward}, 1)[0];
+            CHECK(same(evaluate(OpCode::MathLength, {q}, 1)[0], F(1), 1e-12));
+            CHECK(same(evaluate(OpCode::MathRotate3D, {F3(0, 0, 1), q}, 1)[0], forward, 1e-12));
+        }
+    }
+}
+
 TEST_CASE("math.overloads: component-wise operations equal the scalar form in every component") {
     // Bit-exact, so a vectorised loop that changes a NaN or a signed zero fails.
     const double samples[] = {0.0, -0.0, 1.0, -1.0, 0.5, -2.75, 3.25, 1e300, kInf, -kInf, kNaN, 0.1, 7.0, -0.3, 2.5, 1e-310};

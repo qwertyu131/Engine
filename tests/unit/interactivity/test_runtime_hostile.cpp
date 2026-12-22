@@ -1,5 +1,5 @@
 // Graphs that never end (plan F16 Task 3, Review Focus 2). Bounds are counted in work, never in time: no assertion reads a
-// clock. The ctest entry has TIMEOUT 120.
+// clock. The ctest entry has TIMEOUT 120 (300 under ASan).
 #include "RuntimeTestEnv.h"
 
 #include <doctest/doctest.h>
@@ -23,12 +23,15 @@ void checkStopped(Player& p) {
     p.runtime.tick(0.0);
     CHECK(p.runtime.stopped());
     CHECK(p.runtime.workOfLastTick() >= 200'000);
+    // The activation that reaches the cap is not cut off: it can add its own unit and the values it evaluates. No node of
+    // these graphs reads more than a few.
     CHECK(p.runtime.workOfLastTick() <= 200'010);
     int errors = 0;
     for (const LogLine& l : p.runtime.takeLog()) {
         errors += l.severity == kLogError;
     }
     CHECK(errors == 1);
+    (void)p.runtime.takeEvents(); // sent before the stop
     p.runtime.tick(1.0);
     p.send("go");
     p.runtime.tick(2.0);
@@ -73,8 +76,7 @@ TEST_CASE("runtime.hostile: two events that send each other") {
         RuntimeLimits l = lowered();
         l.maxEventsPerTick = 100'000'000;
         Player p(b, l);
-        p.runtime.tick(0.0);
-        CHECK(p.runtime.stopped());
+        checkStopped(p);
     }
     SUBCASE("the event cap") {
         RuntimeLimits l = lowered();

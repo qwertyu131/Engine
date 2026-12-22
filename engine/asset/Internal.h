@@ -107,6 +107,7 @@ const nlohmann::json* nodeExtensionValue(const nlohmann::json& node, const char*
 // True when arrays and objects are nested more than `levels` deep in `value` (itself level 1). Does not recurse; copying
 // or writing a JSON value does.
 bool nestedDeeperThan(const nlohmann::json& value, uint32_t levels);
+uint64_t depthMeasurements(); // calls of nestedDeeperThan in this process (test_loader.cpp: once per file, not per value)
 // The root KHR_interactivity object as text (plan F16 Task 1), empty when absent. An object nested deeper than 128 levels
 // is a warning and an empty text: writing it as text recurses.
 std::string interactivityText(const Context& c);
