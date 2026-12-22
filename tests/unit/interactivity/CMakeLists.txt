@@ -5,6 +5,8 @@
 #   graph       Khronos valid graphs parse with 0 problems; compiled sockets; configuration rules; cvars
 #   hostile     bad references, limits, deep nesting: a rejection within 120 s, also under ASan
 #   pointer     JSON pointer templates
+#   math        values of every math, type and ref operation; vector and matrix overloads
+#   value       the evaluator: shared and deep value graphs, math/random
 # The assets come from scripts/fetch_assets.py --only interactivity-assets; a missing checkout is a failure with a hint.
 # Also built under ASan (build/asan, ENG_ASAN).
 add_executable(interactivity_unit_tests
@@ -13,14 +15,16 @@ add_executable(interactivity_unit_tests
     test_operations.cpp
     test_graph.cpp
     test_invalid_assets.cpp
-    test_pointer_syntax.cpp)
+    test_pointer_syntax.cpp
+    test_math.cpp
+    test_evaluator.cpp)
 target_link_libraries(interactivity_unit_tests PRIVATE engine::interactivity nlohmann_json::nlohmann_json doctest::doctest)
 target_compile_definitions(interactivity_unit_tests PRIVATE
     ENG_TEST_INTERACTIVITY_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Test-Assets-Interactivity")
 if(MSVC)
     target_compile_options(interactivity_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 endif()
-set(ENG_INTERACTIVITY_SUITES operations invalid graph hostile pointer)
+set(ENG_INTERACTIVITY_SUITES operations invalid graph hostile pointer math value)
 foreach(suite IN LISTS ENG_INTERACTIVITY_SUITES)
     add_test(NAME unit.interactivity.${suite}
              COMMAND interactivity_unit_tests --test-suite=interactivity.${suite} --no-version=true)
