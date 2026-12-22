@@ -134,6 +134,7 @@ Plan: `docs/superpowers/plans/2026-12-03-f06-materials.md`. Branch `f06-material
 | f13 | Metal (macOS + iOS) | TODO | | K2: build + MSL validation only, runtime NOT verified |
 | f14 | Frame generation + RT extras (optional) | TODO | | |
 | f15 | Real Mac verification (deferred) | TODO | | K2 |
+| f16 | Interactivity (KHR_interactivity, KHR_node_selectability, KHR_node_hoverability) | TODO | | Plan: `docs/superpowers/plans/2026-12-22-f16-interactivity.md` (8 tasks, 4 batches; branch `f16-interactivity`, built in parallel with F7 and F6b) |
 
 ## Standing notes
 
