@@ -195,6 +195,12 @@ void registerSettingsCVars(CVarRegistry& r) {
          "Ambient occlusion: Material (glTF occlusion) | SSAO (FALLBACK glTF occlusion only: SSAO from F8)");
     // EffectsQuality, PostProcessQuality, AntiAliasingQuality, ResolutionQuality, TextureQuality.
     integer(r, "r.Transmission.Quality", 3, "Transmission quality 0..3; effect from F6", 0, 3);
+    // Plan F6b Task 3 (KHR_gaussian_splatting, renderer/Splats.h). Both are read every frame.
+    integer(r, "r.Splat.MaxSplats", 4194304,
+            "Splats drawn per scene, the most important of each cloud first; 1..4194304 (T0: also "
+            "r.Splat.T0MaxSplats)",
+            1, 4194304);
+    integer(r, "r.Splat.SHDegree", 3, "Highest spherical-harmonics degree evaluated for splats 0..3", 0, 3);
     integer(r, "r.Bloom.Quality", 3, "Bloom quality 0..3 (0 = off); effect from F8", 0, 3);
     boolean(r, "r.TAA.Enable", true, "Temporal anti-aliasing; effect from F8");
     integer(r, "r.ScreenPercentage", 100, "Render resolution in % of the output, 25..200; effect from F8 (upscalers F9)",

@@ -17,6 +17,8 @@
     "shaders/test/compute_probe.permutations.json",
     "shaders/test/buffer_view.permutations.json",
     "shaders/shadow/permutations.json",
-    "shaders/shadow/tile_clear.permutations.json"
+    "shaders/shadow/tile_clear.permutations.json",
+    "shaders/splat/splat.permutations.json",
+    "shaders/splat/composite.permutations.json"
   ]
 }

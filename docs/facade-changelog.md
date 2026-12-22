@@ -324,3 +324,13 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 |---|---|
 | `rhi::ComputePipelineDesc`, `rhi::BufferState { ShaderRead, ShaderWrite }`, `rhi::BufferBarrier` | the GPU splat sort (plan F6b Task 4). RHI: `IDevice::createComputePipeline`, `ICommandList::dispatch`, `ICommandList::barrier(std::span<const BufferBarrier>)`. A storage buffer that is neither `dynamic` nor `hostVisible` is compute-writable, starts in `ShaderRead`, and the caller tracks its state; D3D11 barriers are no-ops |
 | `rhi::BlendState::premultiplied` (default false) | with `enable`, blend factors ONE, ONE_MINUS_SRC_ALPHA for rgb and alpha: splat compositing (plan F6b Task 3). `BlendState{true}` keeps its meaning (straight alpha) |
+
+## F6b (plan F6b Task 3): KHR_gaussian_splatting renders
+
+| Change | Why |
+|---|---|
+| `KHR_gaussian_splatting` Supported: a file requiring it loads, the primitive is drawn as splats instead of points | engine/renderer/Splats.h: sorted runs, blended premultiplied in the splat colour space, composited between the BLEND draws |
+| cvars `r.Splat.Enable` (1; `RequiresPipelineRebuild`; 0 = the extension's point-cloud fallback), `r.Splat.MaxSplats` (4194304, 1..4194304), `r.Splat.SHDegree` (3, 0..3), `r.Splat.T0MaxSplats` (65536, 1..1048576), `r.Splat.ForceCpu` (0) | all but the first are read every frame; `r.ReferenceMode` forces MaxSplats 4194304 and SHDegree 3 |
+| `FrameStats::splatsDrawn`, `FrameStats::splatCpuMs`; the headless `frame_stats` line ends with ` splats_drawn=<n> splat_cpu_ms=<f>` | 0 without splats or with `r.Splat.Enable = 0` |
+| `SceneInfo::splatPrimitives`, `SceneInfo::splatCount` | what the scene instantiates (nodes x instances), independent of the budget |
+| resolver row `KHR_gaussian_splatting`: FALLBACK "CPU sort, <n> splats, SH degree <d>, not visible through transmission", T0 FALLBACK "CPU sort, <n> of <total> splats", over budget FALLBACK "<n> of <total> splats (r.Splat.MaxSplats)", OFF "r.Splat.Enable = 0: point cloud" | spec 6.2 rule: every degradation is named |

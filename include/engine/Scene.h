@@ -125,6 +125,11 @@ struct FrameStats {
     // compares frames at each r.Transmission.Quality). 0 when the pass did not run (no transmissive draw,
     // r.Transmission.Enable = 0, a built-in scene).
     double transmissionMs = 0.0;
+    // Plan F6b Task 3 (KHR_gaussian_splatting): the splats drawn this frame (at most r.Splat.MaxSplats, on T0 also
+    // r.Splat.T0MaxSplats) and the CPU milliseconds of their preparation (on the CPU path evaluation and sort; a part of
+    // cpuRecordMs). Both 0 without splats or with r.Splat.Enable = 0.
+    uint32_t splatsDrawn = 0;
+    double splatCpuMs = 0.0;
 };
 
 struct SceneInfo {
@@ -139,6 +144,10 @@ struct SceneInfo {
     // Plan F5 Task 4: the distinct pbr permutation keys the scene's draws use, sorted ("T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0" since plan F6 Task 4; a
     // CPU-deformed primitive uses SKIN0 MORPH0). Follows a RequiresPipelineRebuild cvar after the rebuild.
     std::vector<std::string> permutations;
+    // Plan F6b Task 3: KHR_gaussian_splatting primitives and splats the scene instantiates (nodes x instances, hidden
+    // nodes included), whatever r.Splat.Enable says.
+    uint32_t splatPrimitives = 0;
+    uint64_t splatCount = 0;
 };
 
 } // namespace eng

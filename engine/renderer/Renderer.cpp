@@ -302,6 +302,10 @@ struct Renderer::Impl {
         renderer::ResolveInput in{dev->caps(), &assets.at(it->second.asset).usage, plans};
         in.sceneAnisotropy = it->second.model->samplerAnisotropy();
         in.activeVariant = it->second.variant; // plan F6 Task 8
+        const renderer::SplatTotals splats = // plan F6b Task 3
+            renderer::splatTotals(*assets.at(it->second.asset).model, *it->second.instance);
+        in.splatCount = splats.splats;
+        in.splatDegree = splats.shDegree;
         return renderer::resolveCapabilities(in);
     }
 
@@ -425,6 +429,8 @@ struct Renderer::Impl {
         stats.shadowTilesDrawn = s.model->lastShadowTilesDrawn();
         stats.shadowDraws = s.model->lastShadowDraws();
         stats.transmissionMs = s.model->lastTransmissionMs(); // plan F6 Task 7
+        stats.splatsDrawn = s.model->lastSplatsDrawn(); // plan F6b Task 3
+        stats.splatCpuMs = s.model->lastSplatMs();
         return r;
     }
 };
@@ -1173,6 +1179,9 @@ SceneInfo Renderer::sceneInfo(SceneHandle handle) const {
     for (const scene::DrawNode& d : s.draws) {
         info.drawCount += static_cast<uint32_t>(model.meshes[d.mesh].primitives.size());
     }
+    const renderer::SplatTotals splats = renderer::splatTotals(model, s); // plan F6b Task 3
+    info.splatPrimitives = splats.primitives;
+    info.splatCount = splats.splats;
     info.extentsValid = s.extentsValid;
     info.extentMin = s.extentMin;
     info.extentMax = s.extentMax;

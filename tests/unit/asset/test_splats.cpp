@@ -212,13 +212,7 @@ TEST_CASE("every valid fixture loads without a warning") {
         CAPTURE(name);
         ++seen;
         const Loaded l = load(e.path());
-        if (name == "required.gltf") {
-            // Extensions.cpp flips to Supported with the renderer (plan F6b Task 3).
-            REQUIRE_FALSE(l.model.has_value());
-            CHECK(l.model.error().exitCode == 2);
-            CHECK(l.model.error().message.find("KHR_gaussian_splatting is supported from F6b") != std::string::npos);
-            continue;
-        }
+        // required.gltf included: KHR_gaussian_splatting is Supported (plan F6b Task 3).
         for (const SplatCloud* c : clouds(ok(l))) {
             checkFinite(*c);
         }
@@ -226,6 +220,8 @@ TEST_CASE("every valid fixture loads without a warning") {
         CHECK_MESSAGE(!l.has(Diagnostic::Warning, ""), l.all());
     }
     CHECK(seen >= 16);
+    const Loaded required = load(f06bDir() / "required.gltf");
+    CHECK(ok(required).extensionsRequired == std::vector<std::string>{"KHR_gaussian_splatting"});
 }
 
 TEST_CASE("every f06b bad/ fixture: exit 2 with its message or a warning and a defined cloud") {

@@ -47,6 +47,23 @@ node tools/refgen/render.mjs --models "$(python scripts/gen_anim_subset.py --ref
 The `sample-viewer/` and `sample-viewer-punctual/` references are not touched by it (a t = 0 re-render of
 DamagedHelmet in the same build of refgen is byte-identical to `sample-viewer/DamagedHelmet.png`).
 
+Splat references (plan F6b Task 3): `--renderer 1.2.0` serves `@khronosgroup/gltf-viewer` 1.2.0 (package alias
+`gltf-viewer-1.2.0`), the first version that renders `KHR_gaussian_splatting`; the default stays 1.1.0, whose output did
+not change (a new render of DamagedHelmet is byte-identical to `sample-viewer/DamagedHelmet.png`). `--models` also finds
+`tests/assets/gltf-splat-tests/<name>.glb`. A model with splats renders until the sort worker of every splat primitive is
+done (more than 10 s is a failure), and its two renders must be equal. `--background r,g,b` (display values) renders a
+colour instead of the environment map. The splat set:
+
+```powershell
+node tools/refgen/render.mjs --renderer 1.2.0 --out tests/golden/ref/sample-viewer-f06b `
+  --models Blending,Depths,RotationsX,RotationsY,RotationsZ,Scales,ScaledScales,ShGrid,MixedDegrees,Animated,MeshInSplats,SplatsInMesh
+```
+
+1.2.0 is a sanity reference for splats, not the truth: it multiplies the colour of the splat layer by its alpha twice,
+cuts splats at a 3 sigma box and drops splats whose 3 sigma exceeds half the smaller viewport side.
+`scripts/f06b_splat_model.py --sample-viewer` reproduces these images; the model without that option follows the README of
+the extension and is what the golden phase f06b gates on.
+
 Exit codes: `0` all models written, `1` at least one model failed (nothing written for it),
 `2` setup error (bad arguments, missing model, download/sha256 failure, no launch mode worked;
 the last case also writes `<out>/refgen-failure.json` with every attempt's error output).

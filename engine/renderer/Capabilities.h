@@ -56,6 +56,9 @@ struct ResolveInput {
     uint32_t sceneAnisotropy = 0;
     // Plan F6 Task 8: the scene's KHR_materials_variants selection (-1 = the glTF default materials).
     int activeVariant = -1;
+    // Plan F6b Task 3: the scene's splats (Splats.h splatTotals): their number and highest SH degree. 0 = no scene.
+    uint64_t splatCount = 0;
+    int splatDegree = 0;
 };
 
 // Rows in CapabilityTable.cpp order, then the dynamic Off rows. Never an empty detail for Fallback / Off; ids unique.

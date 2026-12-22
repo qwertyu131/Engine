@@ -33,6 +33,10 @@ add_library(engine_renderer STATIC
     Permutation.cpp
     Transmission.h
     Transmission.cpp
+    SplatMath.h
+    SplatMath.cpp
+    Splats.h
+    Splats.cpp
     builtin/Scenes.h
     builtin/Scenes.cpp
     builtin/SceneUtil.h

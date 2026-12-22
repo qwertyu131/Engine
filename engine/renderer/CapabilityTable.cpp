@@ -7,6 +7,7 @@
 #include "Permutation.h"
 #include "RenderSettings.h"
 #include "TextureUpload.h"
+#include "Splats.h"
 #include "Transmission.h"
 #include "asset/Extensions.h"
 
@@ -58,6 +59,7 @@ enum class Detail : uint8_t {
     Transmission,      // plan F6 Task 7: the group drop, then the transmission pass of r.Transmission.Quality / tier
     TransmissionFollow, // plan F6 Task 7: volume / dispersion follow the transmission row ("needs ..." without it)
     Variants,          // plan F6 Task 8: "<n> variants, active <name|default>"
+    Splats,            // plan F6b Task 3: the sort path, the budget and the SH degree
 };
 
 struct Cell {
@@ -104,6 +106,7 @@ constexpr Cell kUnlit{S::On, "shader-only (UNLIT key)"};          // plan F6 Tas
 constexpr Cell kUniform{S::On, "shader-only (uniform)"};            // plan F6 Task 3: a base-key uniform
 constexpr Cell kVisibility{S::On, "per-frame: hidden subtrees skip draws, shadow casters and lights"};
 constexpr Cell kInstancing{S::Fallback, "per-instance draws: instanced draw from F8"};
+constexpr Cell kSplatCpu{S::Fallback, "CPU sort"}; // Detail::Splats (plan F6b Task 3)
 constexpr Cell kF8{S::Off, "from F8"};
 constexpr Cell kF9{S::Off, "from F9"};
 constexpr Cell kNoDepth{S::Off, "no D32_FLOAT depth attachment"};
@@ -199,6 +202,9 @@ constexpr CapabilityRow kRows[] = {
         Detail::MaterialExt},
     {"KHR_materials_variants", {kVariants, kVariants, kVariants}, CapsReq::None, kVariants, "", kNone, Use::Extension,
         "KHR_materials_variants", Detail::Variants},
+    // Plan F6b Task 3.
+    {"KHR_gaussian_splatting", {kSplatCpu, kSplatCpu, kSplatCpu}, CapsReq::None, kSplatCpu, "r.Splat.Enable",
+        {"0", S::Off, "r.Splat.Enable = 0: point cloud"}, Use::Extension, "KHR_gaussian_splatting", Detail::Splats},
 };
 
 // Plan F6 Task 4: per Detail::MaterialExt row, its feature group and the plan F6 task that renders it (0 = rendered).
@@ -562,6 +568,22 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
                                        ? v[static_cast<size_t>(in.activeVariant)]
                                        : std::string("default");
         out = {out.feature, S::On, std::format("{} variants, active {}", v.size(), active), out.cvar, out.used};
+        return;
+    }
+    case Detail::Splats: {
+        if (whenApplied || in.splatCount == 0) { // r.Splat.Enable = 0, or the device table
+            return;
+        }
+        const uint32_t budget = splatBudget(in.caps.tier);
+        if (in.caps.tier == 0) {
+            out.detail = std::format("CPU sort, {} of {} splats", std::min<uint64_t>(budget, in.splatCount), in.splatCount);
+        } else if (budget < in.splatCount) {
+            out = {out.feature, S::Fallback, std::format("{} of {} splats (r.Splat.MaxSplats)", budget, in.splatCount),
+                   out.cvar, out.used};
+        } else {
+            out.detail = std::format("CPU sort, {} splats, SH degree {}, not visible through transmission", in.splatCount,
+                                     std::min(in.splatDegree, splatCVars().shDegree->getInt()));
+        }
         return;
     }
     case Detail::Basisu: {

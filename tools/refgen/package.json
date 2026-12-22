@@ -10,6 +10,7 @@
   "dependencies": {
     "@khronosgroup/gltf-viewer": "1.1.0",
     "draco3d": "1.5.7",
+    "gltf-viewer-1.2.0": "npm:@khronosgroup/gltf-viewer@1.2.0",
     "puppeteer": "25.17.0"
   }
 }

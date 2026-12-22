@@ -206,7 +206,13 @@ Result<ModelData> convert(Context& c) {
     const fastgltf::Asset& a = c.asset;
     ModelData m;
     m.extensionsUsed = a.extensionsUsed;
-    m.extensionsRequired = a.extensionsRequired;
+    if (const nlohmann::json* required = arrayAt(c.json, "extensionsRequired")) { // the file's, not the parsed copy's
+        for (const nlohmann::json& e : *required) {
+            if (e.is_string()) {
+                m.extensionsRequired.push_back(e.get<std::string>());
+            }
+        }
+    }
     m.variants = a.materialVariants; // KHR_materials_variants (plan F6 Task 2)
     const auto checkIndex = [](size_t i, size_t n, const std::string& what) -> Result<void> {
         if (i >= n) {
@@ -904,6 +910,27 @@ Result<ModelData> loadGltf(const std::filesystem::path& path, const LoadOptions&
                             any = true;
                         }
                         fixed["nodes"][i]["extensions"]["KHR_node_visibility"]["visible"] = true;
+                    }
+                }
+            }
+            // Plan F6b Task 3: fastgltf does not know KHR_gaussian_splatting (Splats.cpp reads it from the raw JSON) and
+            // refuses a file that requires it, so the copy it parses does not list it as required.
+            if (const nlohmann::json* required = arrayAt(doc, "extensionsRequired")) {
+                nlohmann::json known = nlohmann::json::array();
+                for (const nlohmann::json& e : *required) {
+                    if (e != "KHR_gaussian_splatting") {
+                        known.push_back(e);
+                    }
+                }
+                if (known.size() != required->size()) {
+                    if (!any) {
+                        fixed = doc;
+                        any = true;
+                    }
+                    if (known.empty()) {
+                        fixed.erase("extensionsRequired");
+                    } else {
+                        fixed["extensionsRequired"] = std::move(known);
                     }
                 }
             }

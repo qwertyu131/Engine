@@ -140,6 +140,14 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
         return std::unexpected(gpu.error());
     }
     gpu_ = std::move(*gpu);
+    // Plan F6b Task 3: GpuModel leaves splat primitives without a point cloud when r.Splat.Enable = 1.
+    if (splatCVars().enable->getBool() && splatTotals(model_, scene_).primitives > 0) {
+        auto splats = SplatRenderer::create(dev_, shaderDir_, colorFormat_, model_, scene_);
+        if (!splats) {
+            return std::unexpected(splats.error());
+        }
+        splats_ = std::move(*splats);
+    }
     // Plan F4 Task 4: the deformation path of every draw (T0 uniform / vertex-attribute limits, the CPU fallback beyond
     // them, r.Deform.ForceCpu) and the scene's skinning / morph feature status.
     planDeformation();
@@ -1557,7 +1565,7 @@ Result<void> ModelRenderer::resize(uint32_t width, uint32_t height) {
     }
     depth_ = *depth;
     depthState_ = ResourceState::Undefined;
-    return {};
+    return splats_ ? splats_->resize(width_, height_) : Result<void>{};
 }
 
 Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const FrameParams& frame) {
@@ -1948,6 +1956,22 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
                                                                         transmissionStart)
                                   .count();
     }
+    std::span<const SplatRenderer::Run> splatRuns; // plan F6b Task 3
+    if (splats_) {
+        SplatCamera sc;
+        sc.view = frame.view;
+        sc.proj = frame.proj;
+        sc.position = frame.cameraPosition;
+        sc.width = float(width_);
+        sc.height = float(height_);
+        sc.znear = frame.znear;
+        sc.orthographic = frame.proj.at(3, 3) == 1.0f;
+        if (auto r = splats_->prepare(cmd, sc, mainBlend); !r) {
+            release();
+            return r;
+        }
+        splatRuns = splats_->runs();
+    }
     const TextureBarrier toDepth{depth_, depthState_, ResourceState::DepthWrite};
     cmd.barrier({&toDepth, 1});
     depthState_ = ResourceState::DepthWrite;
@@ -1960,6 +1984,9 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
     rp.depth.texture = depth_;
     rp.depth.load = LoadOp::Clear;
     rp.depth.clearDepth = 1.0f;
+    if (!splatRuns.empty()) {
+        rp.depth.store = StoreOp::Store; // the splat passes test against it
+    }
     cmd.beginRenderPass(rp);
     cmd.setViewport({0.0f, 0.0f, float(width_), float(height_), 0.0f, 1.0f});
     cmd.setScissor({0, 0, width_, height_});
@@ -1976,10 +2003,45 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
     for (const Prepared& p : transmissiveDraws) { // plan F6 Task 7
         draw(cmd, p);
     }
-    for (const Prepared& p : blend) {
-        draw(cmd, p);
+    if (splatRuns.empty()) {
+        for (const Prepared& p : blend) {
+            draw(cmd, p);
+        }
+        cmd.endRenderPass();
+    } else {
+        // Plan F6b Task 3: the blend draws up to each run, the run in its own passes, then the rest. `blend` may lack
+        // skipped items, so a run's position counts in mainBlend.
+        rp.colors[0].load = LoadOp::Load;
+        rp.depth.load = LoadOp::Load;
+        bool open = true;
+        size_t next = 0;
+        const auto drawBlendUntil = [&](size_t end) {
+            for (; next < blend.size() && size_t(blend[next].item - mainBlend.data()) < end; ++next) {
+                if (!open) {
+                    cmd.beginRenderPass(rp);
+                    cmd.setViewport({0.0f, 0.0f, float(width_), float(height_), 0.0f, 1.0f});
+                    cmd.setScissor({0, 0, width_, height_});
+                    open = true;
+                }
+                draw(cmd, blend[next]);
+            }
+        };
+        for (const SplatRenderer::Run& run : splatRuns) {
+            drawBlendUntil(run.afterBlend);
+            if (open) {
+                cmd.endRenderPass();
+                open = false;
+            }
+            if (auto r = splats_->record(cmd, run, color, depth_, frame.gammaEncode); !r) {
+                release();
+                return r;
+            }
+        }
+        drawBlendUntil(mainBlend.size());
+        if (open) {
+            cmd.endRenderPass();
+        }
     }
-    cmd.endRenderPass();
     release(); // deferred until the GPU is done with this frame
     return {};
 }

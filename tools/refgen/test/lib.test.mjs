@@ -2,8 +2,9 @@
 // Run: node --test tools/refgen/test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { parseArgs, encodePngRgb, rgbaBottomUpToRgbTopDown, pixelStats, sha256Hex, differingPixelFraction, timedName } from '../lib.mjs';
+import { parseArgs, encodePngRgb, rgbaBottomUpToRgbTopDown, pixelStats, sha256Hex, differingPixelFraction, timedName, geometryProblem, parseBackground, RENDERERS } from '../lib.mjs';
 
 test('parseArgs reads models list, out, size and defaults', () => {
   const a = parseArgs(['--models', 'DamagedHelmet,MetalRoughSpheres', '--out', 'x/y', '--width', '256']);
@@ -143,4 +144,28 @@ test('parseArgs --variants rejects empty, duplicate, malformed and file-name-uns
 
 test('parseArgs --variants and --times are exclusive per model', () => {
   assert.throws(() => parseArgs(['--models', 'A', '--out', 'o', '--times', 'A=1', '--variants', 'A=x']), /--variants.*--times/);
+});
+
+test('geometryProblem: faces, or splats without faces (plan F6b Task 3)', () => {
+  assert.equal(geometryProblem({ meshCount: 1, faceCount: 12 }), null);
+  assert.equal(geometryProblem({ meshCount: 1, faceCount: 0, splatPrimitives: 1 }), null);
+  assert.match(geometryProblem({ meshCount: 1, faceCount: 0 }), /no geometry rendered/);
+  assert.match(geometryProblem({ meshCount: 1, faceCount: 0, splatPrimitives: 0 }), /no geometry rendered/);
+  assert.match(geometryProblem({ meshCount: 0, faceCount: 0, splatPrimitives: 1 }), /no geometry rendered/);
+  assert.match(geometryProblem(undefined), /no geometry rendered/);
+});
+
+test('--renderer: 1.1.0 by default, 1.2.0 on request, both pinned in the lock file (plan F6b Task 3)', () => {
+  assert.equal(parseArgs(['--models', 'A', '--out', 'o']).renderer, '1.1.0');
+  assert.equal(parseArgs(['--models', 'A', '--out', 'o', '--renderer', '1.2.0']).renderer, '1.2.0');
+  assert.throws(() => parseArgs(['--renderer', '1.3.0']), /--renderer must be one of 1\.1\.0, 1\.2\.0/);
+  assert.throws(() => parseArgs(['--renderer', 'toString']), /--renderer must be one of/);
+  const lock = JSON.parse(fs.readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
+  for (const [version, r] of Object.entries(RENDERERS)) assert.equal(lock.packages[r.lockKey].version, version);
+});
+
+test('--background: three display values in 0..1 (plan F6b Task 3)', () => {
+  assert.equal(parseArgs(['--models', 'A', '--out', 'o']).background, null);
+  assert.deepEqual(parseArgs(['--background', '0.25,0.5,0.75']).background, [0.25, 0.5, 0.75]);
+  for (const bad of ['1,2', '0,0,1.5', '0,,0', 'a,b,c', '0,0,0,1']) assert.throws(() => parseBackground(bad), /--background/);
 });

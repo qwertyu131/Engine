@@ -19,7 +19,9 @@ element index (instance order, then file order), so the order is the renderer's 
 
 Composite (plan Task 3): adjacent splat primitives (back to front by the distance to their world bounds centre) of one
 colour space form a run; a run's premultiplied sum (C, A) goes over the image; a lin_rec709_display run is converted
-with C / A -> pow(1 / 2.2) first. Splat primitives only: meshes and points of a file are not drawn.
+with C / A -> pow(1 / 2.2) first. The image has the 8 bits of the renderer's target at every composite (_composite).
+Splat primitives only: meshes and points of a file are not drawn, except the boxes and the pane that scene_image() is
+given for the probes of the scene cases.
 
 sample_viewer=True reproduces what @khronosgroup/gltf-viewer 1.2.0 does instead (dist/gltf-viewer.module.js, splat.vert,
 splat.frag, splat_composite.frag, libs/mkkellogg-sort.worker.js): one layer per primitive, a sort by view depth in 32768
@@ -32,6 +34,10 @@ Camera: the first camera node of the file, else (the Khronos files) the port of 
 Usage:
     python scripts/f06b_splat_model.py --case one_splat --out one_splat.png --probes one_splat.json
         [--width 512] [--height 512] [--background 0.25,0.5,0.75] [--time 0] [--sample-viewer]
+    python scripts/f06b_splat_model.py --values --out tests/unit/renderer/data/f06b_model_values.json
+    python scripts/f06b_splat_model.py --golden tests/golden [--check]
+--golden writes the model images ref/f06b/<case>.model.png and f06b/model_cases.json: the model cases, the scene cases with
+probes and the Vulkan / D3D11 comparisons of the golden phase f06b (plan F6b Task 3). --check compares instead of writing.
 --case is a fixture of tests/assets/f06b, a Khronos file of tests/assets/gltf-splat-tests (both without extension), or a
 path. --probes writes at least four {name, x, y, rgba, tol} probes in flat regions of the image, for cases.json.
 """
@@ -504,13 +510,15 @@ def splat_items(gltf: Gltf, camera: Camera, time: float = 0.0) -> list[Item]:
                     if key not in clouds:
                         clouds[key] = Cloud(gltf, prim)
                     out.append(Item(clouds[key], mul(world, inst), camera))
+                    out[-1].source = key  # (mesh, primitive)
     return out
 
 
 # --- image -----------------------------------------------------------------------------------------------------------
 
-def blend_splat(layer, width: int, height: int, s: Projected, sample_viewer: bool = False) -> None:
-    """The splat over the premultiplied float layer [r, g, b, a] * width * height, evaluated at pixel centres."""
+def blend_splat(layer, width: int, height: int, s: Projected, sample_viewer: bool = False, hidden=None) -> None:
+    """The splat over the premultiplied float layer [r, g, b, a] * width * height, evaluated at pixel centres. hidden:
+    per pixel, whether something opaque lies in front of the splat's centre (None: nothing does)."""
     xx, xy, yy = s.cov
     det = xx * yy - xy * xy
     if not (det > 0.0 and math.isfinite(det)):
@@ -528,6 +536,8 @@ def blend_splat(layer, width: int, height: int, s: Projected, sample_viewer: boo
         for x in range(x0, x1 + 1):
             dx = x + 0.5 - s.mean[0]
             m2 = a * dx * dx + 2.0 * b * dx * dy + c * dy * dy
+            if hidden and hidden[y * width + x]:
+                continue
             if sample_viewer:
                 alpha = min(0.99, exp(-0.5 * m2) * opacity)
                 if alpha < 1.0 / 255.0:
@@ -593,8 +603,19 @@ def layers(gltf: Gltf, width: int, height: int, camera: Camera, time: float = 0.
         yield space, layer
 
 
+def to_unorm(v: float) -> int:
+    """[0, 1] -> 0..255, nearest; a tie goes down, as the RTX 3070 Ti stores the 0.5 of DEFAULT_BACKGROUND (127.5 -> 127)."""
+    return min(max(math.ceil(v * 255.0 - 0.5), 0), 255)
+
+
+def unorm(v: float) -> float:
+    return to_unorm(v) / 255.0
+
+
 def _composite(image, layer, space: str) -> None:
-    """The run over the gamma-encoded image (the offscreen RGBA8_UNORM target: clamped to [0, 1])."""
+    """The run over the gamma-encoded image: the offscreen RGBA8_UNORM target. A fixed-function blend into it clamps the
+    source colour and alpha to [0, 1], keeps them at the target's precision, and stores the result in 8 bits. `image` holds
+    n / 255."""
     for at in range(0, len(layer), 4):
         a = layer[at + 3]
         if a <= 0.0:
@@ -603,8 +624,8 @@ def _composite(image, layer, space: str) -> None:
             c = layer[at + k]
             if space == LINEAR:
                 c = (c / a) ** (1.0 / GAMMA) * a
-            image[at + k] = min(c + image[at + k] * (1.0 - a), 1.0)
-        image[at + 3] = min(a + image[at + 3] * (1.0 - a), 1.0)
+            image[at + k] = unorm(unorm(c) + image[at + k] * (1.0 - unorm(a)))
+        image[at + 3] = unorm(unorm(a) + image[at + 3] * (1.0 - unorm(a)))
 
 
 def _composite_viewer(image, layer, space: str) -> None:
@@ -626,7 +647,7 @@ def render(gltf: Gltf, width: int, height: int, camera: Camera | None = None, ba
            time: float = 0.0, sample_viewer: bool = False) -> list[bytes]:
     """The image as `height` rows of RGBA8. `background`: display values (r.Background.Color)."""
     camera = camera or scene_camera(gltf, width / height, time)
-    start = [c ** GAMMA for c in background] if sample_viewer else list(background)
+    start = [c ** GAMMA for c in background] if sample_viewer else [unorm(c) for c in background]
     image = [*start, 1.0] * (width * height)
     for space, layer in layers(gltf, width, height, camera, time, sample_viewer):
         (_composite_viewer if sample_viewer else _composite)(image, layer, space)
@@ -634,7 +655,7 @@ def render(gltf: Gltf, width: int, height: int, camera: Camera | None = None, ba
     for i, v in enumerate(image):
         if sample_viewer and i % 4 != 3:
             v = v ** (1.0 / GAMMA)
-        out[i] = min(max(int(v * 255.0 + 0.5), 0), 255)
+        out[i] = to_unorm(v)
     return [bytes(out[y * width * 4:(y + 1) * width * 4]) for y in range(height)]
 
 
@@ -656,14 +677,17 @@ def png(rows: list[bytes]) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", bytes(z)) + chunk(b"IEND", b"")
 
 
-def probes(rows: list[bytes], background, count: int = 5, tol: int = 3) -> list[dict]:
+def probes(rows: list[bytes], background, count: int = 5, tol: int = 3, known=None) -> list[dict]:
     """At least four points where the 3x3 neighbourhood is flat (each channel within tol): the strongest differences from
-    the background, at least 1 / 16 of the image apart, plus one background point when there is one."""
+    the background, at least 1 / 16 of the image apart, plus one background point when there is one. known[y][x] False:
+    the pixel's colour is not known, no probe has it in its neighbourhood."""
     height, width = len(rows), len(rows[0]) // 4
-    bg = [int(c * 255.0 + 0.5) for c in background]
+    bg = [to_unorm(c) for c in background]
     found, empty = [], None
     for y in range(1, height - 1):
         for x in range(1, width - 1):
+            if known and not all(known[y + j][x + i] for j in (-1, 0, 1) for i in (-1, 0, 1)):
+                continue
             p = rows[y][x * 4:x * 4 + 3]
             around = [rows[y + j][(x + i) * 4 + k] - p[k] for j in (-1, 0, 1) for i in (-1, 0, 1) for k in range(3)]
             if max(map(abs, around)) > tol:
@@ -688,6 +712,199 @@ def probes(rows: list[bytes], background, count: int = 5, tol: int = 3) -> list[
     return out
 
 
+# --- the golden phase f06b (plan Task 3) ------------------------------------------------------------------------------
+
+GOLDEN_SIZE = 512
+MODEL_CASES = ("one_splat", "sh1", "sh2", "sh3", "quantized", "lin_colorspace", "srgb_and_lin", "two_clouds_interleaved",
+               "close_splat", "Blending", "Depths", "RotationsX", "RotationsY", "RotationsZ", "Scales", "ScaledScales",
+               "ShGrid", "MixedDegrees")
+UNLIT_BOX, UNLIT_PANE = (0.8, 0.6, 0.1), (0.1, 0.3, 0.9, 0.5)  # make_f06b_assets.py opaque_overlap, cloud_glass_cloud
+# (case, file, time, boxes, pane, tonemapper off, what the probes check). A box is (min, max, linear unlit colour or None =
+# lit: only pixels whose colour does not depend on it are probed), the pane (half size, linear unlit colour) lies in z = 0.
+SCENE_CASES = (
+    ("MeshInSplats", "MeshInSplats", 0.0, (((0.0,) * 3, (5.0,) * 3, None),), None, False,
+     "the opaque box hides the splats behind it"),
+    ("SplatsInMesh", "SplatsInMesh", 0.0, (((0.0,) * 3, (20.0,) * 3, None),), None, False,
+     "only splats with their centre in front of the box are visible"),
+    ("opaque_overlap", "opaque_overlap", 0.0, (((-0.4,) * 3, (0.4,) * 3, UNLIT_BOX),), None, True,
+     "an opaque box halfway inside a cloud, depth-tested at the splat centres"),
+    ("cloud_glass_cloud", "cloud_glass_cloud", 0.0, (), (1.0, UNLIT_PANE), True,
+     "a BLEND pane covers the far cloud and not the near one"),
+    ("instanced", "instanced", 0.0, (), None, False, "EXT_mesh_gpu_instancing"),
+    ("required", "required", 0.0, (), None, False, "extensionsRequired"),
+    ("node_anim.t0.5", "node_anim", 0.5, (), None, False, "an animated node, KHR_node_visibility on"),
+    ("node_anim.t1.25", "node_anim", 1.25, (), None, False, "the same with the second node hidden"),
+    ("Animated.t1", "Animated", 1.0, (), None, False, "translation, rotation and scale animations"),
+    ("Animated.t3", "Animated", 3.0, (), None, False, "translation, rotation and scale animations"),
+)
+
+
+def rays(camera: Camera, width: int, height: int):
+    """Per pixel centre, the world direction whose view depth is 1."""
+    view = camera.view()
+    x, y, z = view[0:3], view[4:7], view[8:11]
+    ty = math.tan(camera.yfov / 2)
+    tx = ty * (camera.aspect or width / height)
+    for j in range(height):
+        v = (1.0 - 2.0 * (j + 0.5) / height) * ty
+        for i in range(width):
+            u = (2.0 * (i + 0.5) / width - 1.0) * tx
+            yield tuple(x[k] * u + y[k] * v - z[k] for k in range(3))
+
+
+def box_depth(origin, direction, lo, hi) -> float:
+    """The view depth at which the ray enters the box; infinity when it misses."""
+    near, far = 0.0, math.inf
+    for o, d, a, b in zip(origin, direction, lo, hi):
+        if abs(d) < 1e-12:
+            if not a <= o <= b:
+                return math.inf
+            continue
+        t0, t1 = sorted(((a - o) / d, (b - o) / d))
+        near, far = max(near, t0), min(far, t1)
+    return near if near < far else math.inf
+
+
+def scene_image(gltf: Gltf, size: int, camera: Camera, time: float, boxes, pane, lit) -> list[bytes]:
+    """render() plus opaque boxes and one blended pane in the plane z = 0 (display-space blending, no tonemapper), one
+    colour space only. `lit` replaces the colour of a box without one."""
+    view, items = camera.view(), splat_items(gltf, camera, time)
+    pixels = list(rays(camera, size, size)) if boxes or pane else []
+    nearest = [math.inf] * (size * size)
+    image = [*map(unorm, DEFAULT_BACKGROUND), 1.0] * (size * size)
+    for lo, hi, color in boxes:
+        shown = tuple(unorm(c ** (1.0 / GAMMA)) for c in color) if color else lit
+        for i, d in enumerate(pixels):
+            t = box_depth(camera.position, d, lo, hi)
+            if t < nearest[i]:
+                nearest[i] = t
+                image[i * 4:i * 4 + 3] = shown
+    # The pane is a blend item: the clouds farther than its centre come first (plan Task 3 "Runs").
+    order = [[i for i, it in enumerate(items)]]
+    if pane:
+        at = math.sqrt(dot(camera.position, camera.position))
+        order = [[i for i, it in enumerate(items) if it.distance > at], [i for i, it in enumerate(items) if it.distance <= at]]
+    for part, run in enumerate(order):
+        if part == 1:
+            half, (*rgb, alpha) = pane
+            for i, d in enumerate(pixels):
+                t = -camera.position[2] / d[2] if d[2] else -1.0
+                if 0.0 < t < nearest[i] and all(abs(camera.position[k] + d[k] * t) <= half for k in (0, 1)):
+                    for k in range(3):
+                        image[i * 4 + k] = unorm(rgb[k] ** (1.0 / GAMMA) * alpha + image[i * 4 + k] * (1.0 - alpha))
+        layer = [0.0] * (size * size * 4)
+        for i, k in splat_order(items, run, camera):
+            s = items[i].project(k, camera, view, size, size)
+            if s:
+                depth = -transform(view, transform(items[i].world, items[i].cloud.position[k]))[2]
+                blend_splat(layer, size, size, s, hidden=[t < depth for t in nearest] if boxes else None)
+        _composite(image, layer, SRGB)
+    out = bytes(map(to_unorm, image))
+    return [out[y * size * 4:(y + 1) * size * 4] for y in range(size)]
+
+
+def golden_case(name: str) -> tuple[bytes | None, list[dict]]:
+    """(the model PNG of a model case, its probes); a scene case has probes only."""
+    scene = {c[0]: c for c in SCENE_CASES}.get(name)
+    if not scene:
+        rows = render(Gltf(find_case(name)), GOLDEN_SIZE, GOLDEN_SIZE)
+        return png(rows), probes(rows, DEFAULT_BACKGROUND)
+    _, file, time, boxes, pane, _, _ = scene
+    gltf = Gltf(find_case(file))
+    camera = scene_camera(gltf, 1.0, time)
+    dark, bright = (scene_image(gltf, GOLDEN_SIZE, camera, time, boxes, pane, lit)
+                    for lit in ((0.0,) * 3, (1.0,) * 3)) if any(b[2] is None for b in boxes) else \
+        (scene_image(gltf, GOLDEN_SIZE, camera, time, boxes, pane, None),) * 2
+    known = None if dark is bright else [
+        [max(abs(a - b) for a, b in zip(d[x * 4:x * 4 + 3], l[x * 4:x * 4 + 3])) <= 1 for x in range(GOLDEN_SIZE)]
+        for d, l in zip(dark, bright)]
+    return None, probes(dark, DEFAULT_BACKGROUND, known=known)
+
+
+def golden(root: Path, check: bool) -> int:
+    from concurrent.futures import ProcessPoolExecutor
+    names = [*MODEL_CASES, *(c[0] for c in SCENE_CASES)]
+    with ProcessPoolExecutor(max_workers=8) as pool:
+        results = dict(zip(names, pool.map(golden_case, names)))
+    background = ["r.Background=Color", "r.Background.Color=" + ",".join(map(str, DEFAULT_BACKGROUND))]
+    files: dict[Path, bytes] = {}
+    cases: list[dict] = []
+    scenes = {c[0]: c for c in SCENE_CASES}
+    for name in names:
+        image, found = results[name]
+        scene = scenes.get(name)
+        path = find_case(scene[1] if scene else name)
+        if len(found) < 4:
+            print(f"f06b_splat_model: {name}: only {len(found)} probes", file=sys.stderr)
+            return 1
+        ref = f"../ref/f06b/{name}.png" if scene else f"../ref/f06b/{name}.model.png"
+        if image:
+            files[root / "ref" / "f06b" / f"{name}.model.png"] = image
+        for backend in ("vulkan", "d3d11"):
+            case = {"name": f"{name}.{backend}", "backend": backend, "scene": path.relative_to(REPO).as_posix(),
+                    "width": GOLDEN_SIZE, "height": GOLDEN_SIZE,
+                    "cvars": background + (["r.Tonemap=None"] if scene and scene[5] else [])}
+            if path.parent.name == "f06b":
+                case["gltfCamera"] = 0
+            if scene and scene[2]:
+                case["time"] = scene[2]
+            case |= {"ref": ref, "thresholdFlip": 0.01,
+                     "thresholdReason": (f"own golden ({scene[6]}); the probes come from the README model" if scene else
+                                         "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)"),
+                     "probes": found, "set": "f06b-scene" if scene else "f06b-model"}
+            cases.append(case)
+        cases.append({"name": f"{name}.cross", "test": f"{name}.vulkan", "compareWith": f"{name}.d3d11",
+                      "thresholdFlip": 0.005, "thresholdReason": "Vulkan vs D3D11"})
+    doc = {"phase": "f06b", "comment": "Generated by scripts/f06b_splat_model.py --golden. Do not edit.", "cases": cases}
+    files[root / "f06b" / "model_cases.json"] = (json.dumps(doc, indent=1) + "\n").encode()
+    stale = [p for p, data in files.items() if not p.is_file() or p.read_bytes().replace(b"\r\n", b"\n")
+             != data.replace(b"\r\n", b"\n")]
+    if check:
+        for p in stale:
+            print(f"f06b_splat_model: {p} differs from the model", file=sys.stderr)
+        return 1 if stale else 0
+    for p in stale:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(files[p])
+    print(f"f06b_splat_model: {len(files)} files, {len(stale)} written, {len(cases)} cases")
+    return 0
+
+
+# (file, time, splat numbers over all items in scene order) of the C++ parity test (test_splat_math.cpp).
+VALUE_CASES = (("sh3", 0.0, (0, 7, 12, 24)), ("quantized", 0.0, (0, 5, 10, 15)), ("instanced", 0.0, (1, 4)),
+               ("node_anim", 0.5, (0, 3)), ("Scales", 0.0, (0, 3)), ("RotationsZ", 0.0, (1, 5)),
+               ("ShGrid", 0.0, (0, 9)), ("lin_colorspace", 0.0, (0, 2)))
+
+
+def values(size: int = 512) -> dict:
+    """What the unit tests compare the engine with: `views`, single splats projected at size x size (mean and Sigma' in
+    pixels, y down; the matrix column-major), and `cameras`, the fit camera of every Khronos file."""
+    out: dict = {"comment": "Generated by scripts/f06b_splat_model.py --values. Do not edit.", "size": size, "views": [],
+                 "cameras": {}}
+    for name, time, splats in VALUE_CASES:
+        gltf = Gltf(find_case(name))
+        camera = scene_camera(gltf, 1.0, time)
+        flat = [(it, k) for it in splat_items(gltf, camera, time) for k in range(len(it.cloud.position))]
+        for n in splats:
+            item, k = flat[n]
+            s = item.project(k, camera, camera.view(), size, size)
+            z = transform(camera.view(), transform(item.world, item.cloud.position[k]))[2]
+            far, near = camera.zfar, camera.znear
+            depth = (far * z / (near - far) + near * far / (near - far)) / -z if far else (-z - near) / -z
+            out["views"].append({
+                "file": find_case(name).relative_to(ASSETS).as_posix(), "mesh": item.source[0], "primitive": item.source[1],
+                "splat": k,
+                "world": [item.world[r * 4 + c] for c in range(4) for r in range(4)],
+                "camera": {"position": camera.position, "target": camera.target, "up": camera.up, "yfov": camera.yfov,
+                           "znear": near, "zfar": far},
+                "mean": s.mean, "cov": s.cov, "depth": depth, "opacity": s.opacity, "color": s.color})
+    for path in sorted((ASSETS / "gltf-splat-tests").glob("*.glb")):
+        c = fit_camera(Gltf(path), 1.0)
+        out["cameras"][path.stem] = {"position": c.position, "target": c.target, "yfov": c.yfov, "znear": c.znear,
+                                     "zfar": c.zfar}
+    return out
+
+
 def find_case(name: str) -> Path:
     for p in (ASSETS / "f06b" / f"{name}.gltf", ASSETS / "f06b" / f"{name}.glb",
               ASSETS / "gltf-splat-tests" / f"{name}.glb", Path(name)):
@@ -698,8 +915,11 @@ def find_case(name: str) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--case", required=True)
-    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--case")
+    ap.add_argument("--out", type=Path)
+    ap.add_argument("--values", action="store_true", help="write the unit-test values (JSON) instead of an image")
+    ap.add_argument("--golden", type=Path, help="write the golden phase's model images and cases under this directory")
+    ap.add_argument("--check", action="store_true", help="with --golden: compare, write nothing")
     ap.add_argument("--probes", type=Path)
     ap.add_argument("--width", type=int, default=512)
     ap.add_argument("--height", type=int, default=512)
@@ -707,6 +927,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--time", type=float, default=0.0)
     ap.add_argument("--sample-viewer", action="store_true")
     args = ap.parse_args(argv)
+    if args.golden:
+        return golden(args.golden, args.check)
+    if not args.out:
+        ap.error("--out or --golden")
+    if args.values:
+        args.out.write_text(json.dumps(values(), indent=1) + "\n", encoding="utf-8", newline="\n")
+        print(f"f06b_splat_model: wrote {args.out}")
+        return 0
+    if not args.case:
+        ap.error("--case or --values")
     try:
         path = find_case(args.case)
     except FileNotFoundError as e:

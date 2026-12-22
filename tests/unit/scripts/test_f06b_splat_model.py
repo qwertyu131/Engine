@@ -188,6 +188,27 @@ class SplatModel(unittest.TestCase):
         self.assertAlmostEqual(a, 0.45 * 255, delta=1.5)
         self.assertAlmostEqual(b, 0.45 * 0.5 ** (1 / 2.2) * 255, delta=1.5)
 
+    def test_committed_unit_test_values(self):
+        committed = json.loads((REPO / "tests/unit/renderer/data/f06b_model_values.json").read_text(encoding="utf-8"))
+        fresh = json.loads(json.dumps(model.values()))
+        self.assertEqual(len(fresh["views"]), 20)
+        self.assertEqual(len(fresh["cameras"]), 12)
+
+        def same(a, b, where):
+            if isinstance(a, dict):
+                self.assertEqual(a.keys(), b.keys(), where)
+                for k in a:
+                    same(a[k], b[k], f"{where}/{k}")
+            elif isinstance(a, list):
+                self.assertEqual(len(a), len(b), where)
+                for i, (x, y) in enumerate(zip(a, b)):
+                    same(x, y, f"{where}/{i}")
+            elif isinstance(a, float):  # another platform's libm may round the last bit differently
+                self.assertTrue(math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9), (where, a, b))
+            else:
+                self.assertEqual(a, b, where)
+        same(fresh, committed, "")
+
     def test_cli_writes_a_png_and_probes(self):
         with tempfile.TemporaryDirectory() as tmp:
             out, probes = Path(tmp) / "a.png", Path(tmp) / "a.json"
