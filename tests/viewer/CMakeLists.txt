@@ -35,6 +35,12 @@ if(eng_viewer_backends)
                      --viewer "${eng_viewer_exe}" --backend ${eng_dragdrop_backend} --check dragdrop
                      --work "${CMAKE_CURRENT_BINARY_DIR}/dragdrop")
     set_tests_properties(viewer.dragdrop PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+    # Plan F7 Task 3: with a second viewer open, the script's input goes to the window of its own viewer process.
+    add_test(NAME viewer.own_window
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend ${eng_dragdrop_backend} --check own_window
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/own_window")
+    set_tests_properties(viewer.own_window PROPERTIES TIMEOUT 250 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
     # The orbit camera (left drag rotates, F fits again), driven by posted Win32 mouse / key messages.
     add_test(NAME viewer.orbit
              COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"

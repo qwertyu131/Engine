@@ -57,6 +57,7 @@ def run_interactive(cmd: list[str], cwd: Path, drive) -> tuple[int | None, str]:
     print("run:", subprocess.list2cmdline(cmd), flush=True)
     proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                             encoding="utf-8", errors="replace")
+    rv.drive_viewer(proc.pid)
     lines: list[str] = []
     first = threading.Event()
 

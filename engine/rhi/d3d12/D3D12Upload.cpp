@@ -3,6 +3,8 @@
 // Its own ExecuteCommandLists lets a buffer decay from COPY_DEST to COMMON before the frame's list promotes it again.
 #include "D3D12Common.h"
 
+#include "D3D12Testing.h"
+
 #include <algorithm>
 #include <cstring>
 #include <format>
@@ -214,6 +216,18 @@ Result<std::vector<std::byte>> D3D12Device::copyOut(Texture& t, uint32_t mip, ui
         return std::unexpected(validationError());
     }
     return out;
+}
+
+size_t D3D12Device::stagingCount() const {
+    size_t n = openBatch_.staging.size();
+    for (const TransferBatch& b : transferBatches_) {
+        n += b.staging.size();
+    }
+    return n;
+}
+
+size_t stagingAllocations(const IDevice& device) {
+    return static_cast<const D3D12Device&>(device).stagingCount();
 }
 
 } // namespace eng::rhi::d3d12

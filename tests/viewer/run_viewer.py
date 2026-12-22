@@ -12,6 +12,8 @@ Checks:
     ui      two runs with r.Viewer.ShowUI=0 / 1: the probe (200, 18) on the first panel's title bar (fixed
             position, where the cube never is) is the background with the UI off and differs from it with
             the UI on.
+    own_window  plan F7 Task 3: two viewers are open; the click of `click` reaches the one the script drives (the
+            eng.Window of its own process), the other one keeps its panels.
     click   UI input end to end: while the viewer runs, Win32 mouse messages are posted to its window (class
             eng.Window) at the r.Viewer.ShowUI checkbox of the CVar panel; the click goes Win32 message ->
             platform InputEvent -> ImGui hit test -> CVar set (Console) -> next frames without panels, so the
@@ -122,19 +124,63 @@ def backend_absent(rc: int | None, out: str) -> bool:
     return rc == 3 and BACKEND_ABSENT in out
 
 
+_viewer_pid: int | None = None  # process id of the viewer the running check drives (set by run() / drive_viewer())
+
+
+def drive_viewer(pid: int | None) -> None:
+    """Selects the process whose window the post_* helpers use."""
+    global _viewer_pid
+    _viewer_pid = pid
+
+
+def viewer_windows(pid: int) -> list[int]:
+    """The top-level viewer windows (class eng.Window) of process `pid`. Windows only."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32")
+    enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows.argtypes = [enum_proc, wintypes.LPARAM]
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    found: list[int] = []
+
+    def visit(hwnd, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid:
+            name = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(hwnd, name, len(name))
+            if name.value == "eng.Window":
+                found.append(hwnd)
+        return True
+
+    user32.EnumWindows(enum_proc(visit), 0)
+    return found
+
+
+def find_viewer_window(pid: int | None = None) -> int | None:
+    """The window of the viewer process `pid` (default: the one this script started last), never another viewer's:
+    several lanes and tests may have one open."""
+    import time
+    pid = _viewer_pid if pid is None else pid
+    if pid is None:
+        print("find_viewer_window: no viewer started")
+        return None
+    for _ in range(100):  # up to ~10 s for the window to appear
+        windows = viewer_windows(pid)
+        if windows:
+            return windows[0]
+        time.sleep(0.1)
+    return None
+
+
 def post_click(x: int, y: int) -> bool:
-    """Finds the viewer window and posts move / down / up messages at client (x, y). Windows only."""
+    """Posts move / down / up messages at client (x, y) to the viewer window. Windows only."""
     import ctypes
     import time
     user32 = ctypes.windll.user32
-    user32.FindWindowW.restype = ctypes.c_void_p
     user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
-    hwnd = None
-    for _ in range(100):  # up to ~10 s for the window to appear
-        hwnd = user32.FindWindowW("eng.Window", None)
-        if hwnd:
-            break
-        time.sleep(0.1)
+    hwnd = find_viewer_window()
     if not hwnd:
         print("click: viewer window not found")
         return False
@@ -146,19 +192,6 @@ def post_click(x: int, y: int) -> bool:
         time.sleep(0.1)
     print(f"click: posted at ({x}, {y})", flush=True)
     return True
-
-
-def find_viewer_window():
-    import ctypes
-    import time
-    user32 = ctypes.windll.user32
-    user32.FindWindowW.restype = ctypes.c_void_p
-    for _ in range(100):  # up to ~10 s for the window to appear
-        hwnd = user32.FindWindowW("eng.Window", None)
-        if hwnd:
-            return hwnd
-        time.sleep(0.1)
-    return None
 
 
 def post_drop(path: Path) -> bool:
@@ -287,6 +320,7 @@ def run(cmd: list[str], during=None, live: list[str] | None = None) -> tuple[int
     print("run:", subprocess.list2cmdline(cmd), flush=True)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             errors="replace")
+    drive_viewer(proc.pid)
     lines: list[str] = live if live is not None else []
     first = threading.Event()
 
@@ -679,6 +713,65 @@ def check_material(base: list[str], work: Path) -> int:
     return 0
 
 
+def check_own_window(base: list[str], work: Path) -> int:
+    """Plan F7 Task 3 Step 0: with a second viewer open, the click goes to the viewer this script drives."""
+    import threading
+    shots = {n: work / f"own_window_{n}.png" for n in ("other", "driven")}
+    for shot in shots.values():
+        shot.unlink(missing_ok=True)
+
+    def cmd(name: str, frames: str) -> list[str]:
+        return base + ["--frames", frames, "--size", "800x600", "--screenshot", str(shots[name])]
+
+    # The other viewer starts first, runs longer (vsync on: 1500 frames, about 25 s) and gets no input.
+    other = subprocess.Popen(cmd("other", "1500"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             encoding="utf-8", errors="replace")
+    lines: list[str] = []
+    first = threading.Event()
+
+    def reader():
+        for line in other.stdout:
+            lines.append(line)
+            if "first frame presented" in line:
+                first.set()
+        first.set()
+
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+    first.wait(TIMEOUT_S)
+    windows: dict[str, int | None] = {}
+
+    def drive() -> bool:
+        windows["other"], windows["driven"] = find_viewer_window(other.pid), find_viewer_window()
+        return other.poll() is None and post_click(*CHECKBOX)
+
+    rc, out = run(cmd("driven", "600"), during=drive)
+    try:
+        other.wait(timeout=TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        print(f"HANG: the other viewer did not exit within {TIMEOUT_S} s (not killed)")
+        return 1
+    t.join(5)
+    print("--- the other viewer:\n" + "".join(lines), end="")
+    if backend_absent(rc, out):
+        print("SKIP: backend not available on this machine (viewer exit 3)")
+        return SKIP
+    if rc != 0 or other.returncode != 0:
+        print(f"FAIL: exit {rc}, the other viewer {other.returncode}")
+        return 1
+    print(f"windows: {windows}")
+    if not windows.get("other") or not windows.get("driven") or windows["other"] == windows["driven"]:
+        print("FAIL: the two viewers were not told apart")
+        return 1
+    px = {n: pixel(shot, *UI_PROBE) for n, shot in shots.items()}
+    print(f"own_window: probe {UI_PROBE} = {px} (background {BACKGROUND})")
+    hidden = {n: all(abs(p[c] - BACKGROUND[c]) <= 3 for c in range(3)) for n, p in px.items()}
+    if not hidden["driven"] or hidden["other"]:
+        print("FAIL: the click did not turn the panels off in the driven viewer only")
+        return 1
+    return 0
+
+
 def check_restart_pending(viewer: str, work: Path) -> int:
     """Plan F5 Task 7: a RequiresRestart cvar set from the console is pending, saved, and applied at the next start."""
     import time
@@ -772,7 +865,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", required=True, choices=["frames", "resize", "ui", "click", "glb", "dragdrop", "orbit",
                                                        "anim", "dragdrop_anim", "layers", "timeline", "console",
                                                        "scalability", "captable", "restart_pending",
-                                                       "material"])
+                                                       "material", "own_window"])
     ap.add_argument("--work", required=True)
     a = ap.parse_args(argv)
     work = Path(a.work)
@@ -787,6 +880,8 @@ def main(argv: list[str] | None = None) -> int:
         return check_captable(base, work)
     if a.check == "material":
         return check_material(base, work)
+    if a.check == "own_window":
+        return check_own_window(base, work)
     if a.check == "restart_pending":
         return check_restart_pending(a.viewer, work)
 

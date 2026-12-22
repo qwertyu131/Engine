@@ -278,11 +278,11 @@ if(TARGET shaders)
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
     if(ENG_RHI_D3D12)
-        # Plan F7 Task 2: 4 x the time measured in `ctest -j 8 -R "unit.rhi|headless.cli"` (Debug, 275.11 / 153.54 /
-        # 28.80 s, other lanes running; alone 10.4 / 12.4 / 16.9 s: GPU-based validation is slow and varies).
-        set_tests_properties(unit.rhi.d3d12-core PROPERTIES TIMEOUT 1101)
-        set_tests_properties(unit.rhi.d3d12-warp-core PROPERTIES TIMEOUT 615)
-        set_tests_properties(unit.rhi.d3d12-removed PROPERTIES TIMEOUT 116)
+        # Plan F7 Task 3 Step 0: 4 x the time measured in one `ctest -j 8 -R "unit.rhi|headless.cli|viewer.own"` (Debug,
+        # 170.59 / 60.76 / 32.40 s, other lanes running: GPU-based validation is slow and varies).
+        set_tests_properties(unit.rhi.d3d12-core PROPERTIES TIMEOUT 683)
+        set_tests_properties(unit.rhi.d3d12-warp-core PROPERTIES TIMEOUT 244)
+        set_tests_properties(unit.rhi.d3d12-removed PROPERTIES TIMEOUT 130)
     endif()
     set_tests_properties(unit.rhi.shaderlib PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     # ENG_REQUIRE_RHI_BACKENDS (plan F3 Task 1): every required backend has its ctest entry.

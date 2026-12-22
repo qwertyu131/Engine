@@ -8,6 +8,7 @@
 #if defined(ENG_RHI_HAS_D3D12)
 #include "rhi/Rhi.h"
 #include "rhi/d3d12/D3D12Teardown.h"
+#include "rhi/d3d12/D3D12Testing.h"
 
 #include <doctest/doctest.h>
 
@@ -359,6 +360,26 @@ TEST_CASE("200 create / destroy pairs inside open frames leave no live object") 
     checkTeardown(dev);
 }
 
+TEST_CASE("the staging memory of finished uploads is released") {
+    auto dev = makeDevice();
+    TextureDesc d;
+    d.width = d.height = 64;
+    d.usage = TextureUsage::Sampled;
+    const auto data = pattern(d);
+    const auto init = asInit(data);
+    (void)makeTexture(*dev, d, init);
+    CHECK(d3d12::stagingAllocations(*dev) == 1);
+    checkClean(*dev); // waits for the GPU
+    (void)dev->beginFrame();
+    CHECK(d3d12::stagingAllocations(*dev) == 0);
+    (void)makeTexture(*dev, d, init); // the batch's command allocator is reused
+    checkClean(*dev);
+    (void)dev->beginFrame();
+    CHECK(d3d12::stagingAllocations(*dev) == 0);
+    checkClean(*dev);
+    checkTeardown(dev);
+}
+
 TEST_CASE("the live-object report sees an object that outlives the device") {
     auto dev = makeDevice();
     auto* native = static_cast<ID3D12Device*>(dev->nativeHandles().d3d12Device);
@@ -514,10 +535,10 @@ TEST_SUITE("rhi.d3d12.removed") {
 
 // Review Focus 3. between: RemoveDevice() between two frames, else inside an open one.
 void removeDevice(bool between) {
-    // The 10 s bound is on what the removal can block: from RemoveDevice() to the end of the teardown. The device
-    // creation and the first frame before it are reported apart. Measured: the calls after the removal take at most 4 ms;
-    // the teardown takes 0.1 s to 6.7 s, nearly all of it in the final ID3D12Device release (a device that was never
-    // removed shows the same spread, up to 6.6 s, so it is the runtime / driver and not the removal).
+    // Two bounds (plan F7 Task 2, answered question): the calls after RemoveDevice() < 2 s in total (measured: at most
+    // 4 ms), and RemoveDevice() to the end of the teardown < 30 s, which catches a hang; the driver's final ID3D12Device
+    // release alone was seen to take 6.7 s, also for a device that was never removed. The time before the removal is
+    // printed only (the ctest TIMEOUT covers it).
     using Clock = std::chrono::steady_clock;
     const auto start = Clock::now();
     auto dev = makeDevice();
@@ -558,14 +579,13 @@ void removeDevice(bool between) {
     CHECK(dev->submitAndWait().error().message == r.error().message);
     CHECK(dev->validationErrorCount() == 0); // messages caused by the removal do not count
     const auto callsDone = Clock::now();
-    dev.reset();
-    CHECK(d3d12::lastTeardown().liveObjects == 0);
+    checkTeardown(dev);
     const auto end = Clock::now();
-    const double seconds = std::chrono::duration<double>(end - removedAt).count();
-    MESSAGE("before the removal ", std::chrono::duration<double>(removedAt - start).count(), " s, calls after it ",
-            std::chrono::duration<double>(callsDone - removedAt).count(), " s, teardown ",
-            std::chrono::duration<double>(end - callsDone).count(), " s");
-    CHECK(seconds < 10.0);
+    const auto seconds = [](auto from, auto to) { return std::chrono::duration<double>(to - from).count(); };
+    MESSAGE("before the removal ", seconds(start, removedAt), " s, calls after it ", seconds(removedAt, callsDone),
+            " s, teardown ", seconds(callsDone, end), " s");
+    CHECK(seconds(removedAt, callsDone) < 2.0);
+    CHECK(seconds(removedAt, end) < 30.0);
 }
 
 TEST_CASE("RemoveDevice between two frames: exit 5, teardown returns (Review Focus 3)") {

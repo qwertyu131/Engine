@@ -447,6 +447,11 @@ void D3D12Device::runDeferred(bool all) {
         i->second();
     }
     deferred_.erase(it, deferred_.end());
+    for (TransferBatch& b : transferBatches_) {
+        if (all || b.serial <= completedSerial_) {
+            b.staging.clear(); // the command allocator stays for openTransfers
+        }
+    }
 }
 
 void D3D12Device::destroy(Handle h) {

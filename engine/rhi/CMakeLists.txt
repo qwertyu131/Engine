@@ -57,6 +57,7 @@ if(ENG_RHI_D3D12)
     target_sources(engine_rhi PRIVATE
         d3d12/D3D12Common.h
         d3d12/D3D12Teardown.h
+        d3d12/D3D12Testing.h
         d3d12/D3D12Libs.cpp
         d3d12/D3D12Device.cpp
         d3d12/D3D12Resources.cpp

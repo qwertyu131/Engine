@@ -170,6 +170,7 @@ public:
     bool removed();                                    // GetDeviceRemovedReason, remembered
     Error removedError() const;                        // exit 5 "d3d12: device removed (<hr>)"
 
+    size_t stagingCount() const; // D3D12Testing.h
     HandlePool<Buffer>& buffers() { return buffers_; }
     HandlePool<Texture>& textures() { return textures_; }
     // The resource of `b` for the open frame: b.resource, or a dynamic buffer's copy of this frame slot, refreshed.
