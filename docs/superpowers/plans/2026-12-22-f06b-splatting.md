@@ -292,6 +292,10 @@ public:
   - *sanity*: the 12 Khronos files in reference mode vs Sample-Viewer 1.2.0.
 - **Sanity rule (no owner decision needed).** The threshold is the measured mean FLIP + 25 %, rounded up to 0.01, and at most 0.10, with the 1.2.0 deviation named in `thresholdReason`. For a case above 0.10, the model with `sample_viewer=True` must match the 1.2.0 reference (rendered with a colour background) at ≤ 0.02: that proves the listed deviations are the only difference, and the case is recorded as a known reference difference without a gate. If 1.2.0 cannot render deterministically in the installed Firefox, the sanity cases are dropped and the exact error goes into the worklist; the model cases remain the gate.
 
+- [ ] **Step 0: Batch A review carry-overs** (own commit `fix(f6b): Batch A review findings`, before Step 1):
+  - commit the medium-integrity runner as `scripts/run_medium.py` (Q1 below): usage `run_medium.py [--log <file>] [--cwd <dir>] [--temp <dir>] -- <command...>`; no fixed path in it; it creates its own empty layer directory and passes the child's exit code on. A unittest covers argument handling and the exit code. Name it in the gate commands of Task 6;
+  - `engine/rhi/Rhi.h`: state the rule "after any `setPipeline`, set the compute bind groups again", and make Vulkan report the same validation error as D3D11 when a dispatch lacks them. Test: compute, graphics, the same compute pipeline without `setBindGroup`;
+  - the f06b.t01 worklist row says that the temporary decode arrays are bounded by `r.Asset.MaxVertices`, and only the `SplatCloud` arrays by `r.Asset.MaxSplats`. No code change.
 - [ ] **Step 1: Write the failing tests:**
   - `test_splat_math`: `splatKey` gives the committed values for 20 hand-computed inputs (0, denormal, overflow and NaN included), and for 10,000 random points its order equals `std::stable_sort` by descending float `d2`; `sortByKey` equals `std::stable_sort` for 0, 1, 255, 65,537 elements and all-equal keys; `splatView` equals the Python model's committed values for 20 splats (1e-4); `selectSplats` quotas, ties and `65536 × 4194304` without overflow;
   - `test_splats` (vulkan, d3d11, d3d11-fl10_0), validation 0 in each case: Review Focus 2, 3 and 5; `Renderer::fitCamera` of the 12 Khronos files equals the model's camera; an sRGB-swapchain-format target gives the UNORM result within 2 / 255 at probes with A = 1; a mesh-only scene has the F6 command count and `splatsDrawn = 0`; animating the node with a fixed camera changes the order; `r.Splat.Enable=0` equals the point-cloud render of the same file without the extension;
@@ -409,7 +413,11 @@ public:
 - B: accept gates run through the medium-integrity runner; the helper then goes into `scripts/`.
 - C: leave the machine as it is and report the Vulkan tests as failing.
 
+**ANSWERED (plan owner, 2026-12-22): B.** Results from the medium-integrity runner are valid gate evidence: only a layer that is not installed is left out, and the validation layer stays on. The runner goes into `scripts/` (Task 3 Step 0). The registry value belongs to the user, who was told about it; agents do not change it.
+
 **Q2. The viewer tests of two lanes disturb each other.** `tests/viewer/run_viewer.py` posts its input to the first window of class `eng.Window`, whichever process owns it. Evidence: `viewer.orbit` lost a different input in each of three runs, with an f07 `viewer.exe` seen running at two of the checks, and passed when no other viewer ran (`build/f06b_t1/ctest_rerun_*.log`). Input from this lane may also have reached f07's viewer. Options:
 
 - A: `run_viewer.py` picks the window by the process id it started. Recommended; it is a shared file, so one lane should own the change.
 - B: the lanes run `viewer.*` one at a time, under a lock like the bench lock.
+
+**ANSWERED (plan owner, 2026-12-22): A, owned by F7** (its Task 3 Step 0, on `f07-d3d12`). Once F7 has pushed that change, copy its version of `tests/viewer/run_viewer.py` unchanged, so the later merge has no conflict. Until then a `viewer.*` test that fails while another lane's `viewer.exe` runs is rerun when none is open; report both runs.
