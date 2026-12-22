@@ -45,7 +45,7 @@ Implementers read the section of the KHR spec for each operation they write. Thi
 - Warnings are errors on our targets (`/W4 /WX /permissive- /utf-8`). Validation layers stay on in every test. Exit codes stay 0 / 2 / 3 / 4 / 5 with their present meaning.
 - Every existing `tests/golden/*/render_hashes.txt` line stays byte-identical. No f02..f06 asset uses these extensions, so a changed hash is a bug, not an accepted change.
 - Pinned: test assets `https://github.com/KhronosGroup/glTF-Test-Assets-Interactivity` at `2df474fc6754b4882d4bea99ca305a2d6ff50b81`, licence CC-BY-4.0. Local path `tests/assets/glTF-Test-Assets-Interactivity/` (in `.gitignore`).
-- **Review trees** are per lane and batch: `C:\tmp\eng-rev-f16-<n>`. The sync command's `git clean` needs one more exclusion in this lane, otherwise each sync deletes the fetched assets: `-e tests/assets/glTF-Test-Assets-Interactivity/`. (Merge point: the F7 lane adds the same exclusion to `CLAUDE.md`.)
+- **Review trees** are `C:\tmp\eng-rev-f16-<n>`. They are persistent and reused by later batches (incremental builds); a second number exists only when two reviews of this lane run at the same time. The sync command's `git clean` needs one more exclusion in this lane, otherwise each sync deletes the fetched assets: `-e tests/assets/glTF-Test-Assets-Interactivity/`. (Merge point: the F7 lane adds the same exclusion to `CLAUDE.md`.)
 - No browser is installed. Firefox only. This phase needs no browser reference: Sample-Viewer 1.1.0 (the pinned reference) contains no interactivity code.
 - CI and Metal: PENDING-CI (billing lock), as in F6.
 - Reviews are pipelined: batch N+1 is implemented while batch N is reviewed at its commit. A review fix is a new commit on top, never a rewrite.
@@ -91,6 +91,7 @@ Keep each of these edits to an appended block or a single line. Resolution is "k
 | `engine/interactivity/Runtime.{h,cpp}` | executor, events, variables, delays, interpolation |
 | `engine/interactivity/AnimationControl.{h,cpp}` | animation start / stop / stopAt state |
 | `engine/interactivity/Hover.{h,cpp}` | hover / select state machine and event bubbling |
+| `engine/interactivity/Session.{h,cpp}` | one running scene: object model, runtime, picker, posed instance |
 | `engine/interactivity/Cvars.{h,cpp}` | `r.Interactivity.*` |
 | `engine/scene/Picking.{h,cpp}` | rays, BVH, CPU position deform |
 | `include/engine/Interactivity.h` | facade types |
@@ -134,7 +135,7 @@ std::expected<PointerTemplate, std::string> parsePointerTemplate(std::string_vie
 In `eng::asset`: `Node::hoverable`, `Node::selectable` (`bool`, default true), `ModelData::interactivityJson` (`std::string`, empty when absent).
 
 **Decisions:**
-- `fetch_assets.py --only interactivity-assets` (and the default run) checks out the pin with a sparse list: `README.md`, `LICENSES/**`, `Tests/Interactivity/**` without `Overview.glb` and the merged `mathtests.glb` (both only repeat other cases), and the glb files of `Models/{ABeautifulGameInteractivity,ActiveCamera,Events,Flocking,MagicBall,PerformanceTest}`. Move the checkout code of `sample_assets` into one helper used by both items; do not copy it.
+- `fetch_assets.py --only interactivity-assets` (and the default run) checks out the pin with a sparse list: `README.md`, `LICENSES/**`, `Tests/Interactivity/**` without `Overview.glb` and the merged `mathtests.glb` (both only repeat other cases), and the glb files of `Models/{ABeautifulGameInteractivity,ActiveCamera,Events,Flocking,MagicBall,PerformanceTest}`. (Checked at the pin: no test or model lists an F16 extension in `extensionsRequired`, so all of them load before Task 6 changes the extension table.) Move the checkout code of `sample_assets` into one helper used by both items; do not copy it.
 - The loader stores `extensions.KHR_interactivity` as text. `dump()` recurses, so the loader first measures the nesting depth of that object with an explicit stack; more than 128 levels is a warning and the text stays empty.
 - `hoverable` / `selectable` follow the existing `visible` precedent: not a boolean = warning + default true.
 - The table has 135 core operations (math 102, flow 11, type 6, event 5, variable 3, pointer 3, animation 3, ref 1, debug 1), plus `event/onSelect` from `KHR_node_selectability` and `event/onHoverIn`, `event/onHoverOut` from `KHR_node_hoverability`.
@@ -155,7 +156,7 @@ In `eng::asset`: `Node::hoverable`, `Node::selectable` (`bool`, default true), `
   - `operations.table`: 138 unique names; the per-group counts above; every overload of `math/add` is `{float, float2..4, float2x2..4x4, int}`;
   - `invalid.khronos`: all **187** entries of `invalid/invalid-index.json` (the README table says 179, the index is right) give a null graph and at least one problem text; the test fails when the entry count is not 187;
   - `graph.valid`: every `Tests/Interactivity/**` glb of the two test indexes and the six showcase models parse with 0 problems;
-  - `graph.hostile`: node references to itself, `2147483648`, `-1`, `1e300`; 65537 nodes; 1 MiB of nested arrays; an empty `graphs`; each returns a null graph in under 1 s;
+  - `graph.hostile`: node references to itself, `2147483648`, `-1`, `1e300`; 65537 nodes; 1 MiB of nested arrays; an empty `graphs`; each returns a null graph; the ctest entry has TIMEOUT 120;
   - `pointer.syntax`: the valid and invalid examples of the KHR spec section "JSON Pointer Template Parsing", as one table each;
   - `test_loader.cpp`: `hoverable: "no"` warns and stays true; an asset that lists the three extensions in `extensionsUsed` has the text; 200 nested levels leave it empty with a warning.
 - [ ] **Step 2: Run them to verify they fail:** `cmake --build build/win-msvc --config Debug --target interactivity_unit_tests`, expected: missing target.
@@ -231,12 +232,15 @@ struct CustomEvent { std::string id; std::vector<EventArg> args; };
 struct LogLine { int32_t severity = 0; std::string text; };
 struct RuntimeLimits { uint64_t maxWorkPerTick; uint32_t maxEventsPerTick, maxDelays, maxAnimations,
                        maxVariableInterpolations, maxPropertyInterpolations; uint64_t seed; };
+// A template (Task 1) and the values of its parameters. A ref parameter stays a Ref, so a ref of another session is
+// seen and does not resolve; it must never be turned into a local index.
+struct BoundPointer { const PointerTemplate* pointer; std::span<const Value> params; };
 // Object Model access (implemented by ObjectModel in Task 4). nullopt / false = the pointer does not resolve.
 struct PropertyAccess {
     virtual ~PropertyAccess() = default;
-    virtual std::optional<Value> get(std::string_view pointer, Type expected) = 0;
-    virtual bool set(std::string_view pointer, const Value&) = 0;
-    virtual std::optional<Type> writableType(std::string_view pointer) = 0;
+    virtual std::optional<Value> get(const BoundPointer&, Type expected) = 0;
+    virtual bool set(const BoundPointer&, const Value&) = 0;
+    virtual std::optional<Type> writableType(const BoundPointer&) = 0;
 };
 class Runtime {
 public:
@@ -259,14 +263,14 @@ void forwardPublicEvents(std::span<Runtime* const> sessions, std::span<const std
 - **Caps:** `r.Interactivity.MaxWorkPerTick` 5000000 (flow activations + value evaluations; PerformanceTest at its highest level needs 12800 loop iterations per tick), `MaxEventsPerTick` 100000, `MaxActiveDelays` 65536, `MaxActiveAnimations` 1024, `MaxActiveVariableInterpolations` 4096, `MaxActivePropertyInterpolations` 4096. The last four are the values the `limits/*` pointers report; reaching one activates the operation's `err` flow, as the KHR spec says. `r.Interactivity.Seed` 1.
 - Log lines are kept up to 1000 per `takeLog` call; more are counted in one closing line, so a log inside a loop cannot use all memory. The same bound applies to `takeEvents` through `MaxEventsPerTick`.
 - Easy to get wrong: `flow/setDelay` `cancel` removes only this node's delays; `flow/cancelDelay` with a null or unknown ref does nothing and is not an error; `flow/throttle` starts with `lastRemainingTime` NaN; `variable/set` ends a running interpolation of that variable without `done`; `event/stopPropagation` compares event refs; an event from the host resets the outputs of argument sockets it does not send.
-- **Conformance runner** (`interactivity_conformance`, a doctest executable without GPU). For each index entry it loads the glb, ticks at 1/60 s, waits for `test/onStart` and its `expectedDuration` plus 1 s, and passes only when all of these hold: `test/onSuccess` arrived, `test/onFailed` did not, and the variable `successResultVarId` of each oracle sub-test is true. It writes one JSON report with a line per sub-test.
+- **Conformance runner** (`interactivity_conformance`, a doctest executable without GPU). For each index entry it loads the glb, ticks at 1/60 s, waits for `test/onStart` and its `expectedDuration` plus 1 s, and passes only when all of these hold: `test/onSuccess` arrived, `test/onFailed` did not, and the variable `successResultVarId` of each oracle sub-test is true. It writes one JSON report with a line per sub-test. The success variable is the README's own rule (the comparison with epsilon is done inside the graph); the actual and expected values are only reported. The two UserInteractions and two InterGlb files are in neither index, so the runner lists these four paths itself and fails when one is missing.
 - `conformance_pending.json` lists the cases that cannot pass yet, each with the owning task. A listed case that passes is a failure (so the list only shrinks). In this task it may contain only cases that read pointers or control animations (Task 4) and the UserInteractions and InterGlb cases (Task 5).
 
 - [ ] **Step 1: Write the failing tests:**
   - `runtime.flow`: one case per flow operation, including `flow/for` with start > end, `flow/doN` reset, `flow/waitAll` with 0 and 64 inputs, `flow/multiGate` with every random / loop combination, `flow/switch` with duplicate cases;
   - `runtime.events`: JSON order of handlers, first-tick values, a host event round trip with every type, `stopPropagation` with and without `stopImmediate`;
   - `runtime.time`: two delays due in the same tick run in due order; ticks of 1/60 s and one tick of 10 s activate the same delays in the same order; time going backwards;
-  - `runtime.hostile` (Review Focus 2): the four graphs named there, a delay that sets itself with duration 0, and 100000 pending delays. Each `tick` returns in under 2 s in Debug, `stopped()` or the `err` flow is as specified, and one error line is logged;
+  - `runtime.hostile` (Review Focus 2): the four graphs named there, a delay that sets itself with duration 0, and 100000 pending delays. The work counter ends at the cap (not above it by more than one activation), `stopped()` or the `err` flow is as specified, and one error line is logged. No wall-clock assertion (it would fail under `ctest -j 8` and ASan); the ctest entry has TIMEOUT 120 and the test lowers `maxWorkPerTick` to 200000;
   - `runtime.deterministic`: two runs of a graph with random nodes give equal variables, events and logs;
   - `conformance`: counts 42 cases / 586 sub-tests (`test-index.json`) and 116 / 549 (`mathtests-index.json`); 0 unexpected results; no pending case in `mathtests-index.json`.
 - [ ] **Step 2: Run them to verify they fail.**
@@ -315,7 +319,7 @@ WriteSet writeSet(const Graph&, const asset::ModelData&);
 - A node with a `matrix`: rotation and scale are undefined; translation reads and writes the last matrix column.
 - Spot pointers exist only for spot lights. `/nodes/{}/parent` of a root is undefined.
 - `.../asset/extensions/<NAME>/enabled` is true when the asset uses the extension and the engine supports it. Until Task 6 changes the extension table, the three F16 extensions count as supported here.
-- Runtime pointers are split into a `PointerTemplate` once at parse time. A resolved pointer is cached per node together with its parameter values, so a repeated `pointer/set` does no string work.
+- `ObjectModel` resolves a `BoundPointer` and caches the result by template and parameter values, so a repeated `pointer/set` does no string work. Only the first resolution builds the text for `scene::resolvePointer`. A null ref, a ref of the wrong kind or a ref of another session does not resolve.
 - `applyAnimationAt` samples at the given time without `wrapTime`: that function maps `t == duration` to 0 when looping, but the KHR spec maps the requested time `r = T` to `T`. `AnimationControl` computes the effective time itself: `s = ceil((r - T) / T)` for `r > 0`, else `floor(r / T)`; `t = r - s * T`; 0 when `T = 0`.
 - Running animations are applied in start order once per tick, before events run, and again before a `pointer/get` or `pointer/set` that touches one of their targets after an `animation/*` operation in the same tick. `animation/stop` leaves the values as they are.
 - Interpolation: cubic Bézier easing with x solved by bisection to 1e-12 after Newton steps; the rotation property uses slerp; duration 0 sets the target and fires `done` in the same tick.
@@ -323,6 +327,7 @@ WriteSet writeSet(const Graph&, const asset::ModelData&);
 
 - [ ] **Step 1: Write the failing tests:**
   - `object_model.pointers`: a table with every pointer template of the Object Model tables named above; each row has a type, mutable or read-only, and an expected value on a small in-memory model. The test also checks that every template occurs in the table's source list, so none is forgotten;
+  - `object_model.foreign_ref`: a node ref of session 2 used in session 1 gives `isValid` false, although node index and count would fit;
   - `object_model.double`: `pointer/set` of 0.1 then `pointer/get` gives `double(float(0.1))`;
   - `object_model.inheritance`: `hoverable` / `selectable` for own false, parent false, parent toggled at run time;
   - `animation.time`: effective times for `r` in {-1.25 T, -T, 0, T, 1.25 T, 2 T} and `T = 0`; reverse play; restart without `done`; `stopAt` before, at and after the current time;
@@ -341,7 +346,7 @@ WriteSet writeSet(const Graph&, const asset::ModelData&);
 ### Task 5: Picking, hover and select
 
 **Files:**
-- Create: `engine/scene/Picking.{h,cpp}`, `engine/interactivity/Hover.{h,cpp}`
+- Create: `engine/scene/Picking.{h,cpp}`, `engine/interactivity/Hover.{h,cpp}`, `engine/interactivity/Session.{h,cpp}`
 - Modify: `engine/scene/CMakeLists.txt`, `engine/interactivity/Runtime.{h,cpp}`
 - Test: `tests/unit/scene/test_picking.cpp`, `tests/unit/renderer/test_picking_parity.cpp`, `tests/unit/interactivity/{test_hover.cpp,interactivity_perf.cpp}`, `ConformanceRunner.cpp`, `conformance_pending.json`
 
@@ -362,9 +367,23 @@ public:
 struct PointerRay { scene::Ray ray; int32_t controller = 0; };
 void Runtime::setPointer(std::optional<PointerRay>);          // nullopt = the pointer left; kept until changed
 void Runtime::select(const PointerRay&);                      // one select gesture, handled in the next tick
+enum class HitFilter : uint8_t { Hover, Select };
+using HitTest = std::function<std::optional<scene::Hit>(const scene::Ray&, HitFilter)>;
+void Runtime::setHitTest(HitTest);                            // called inside tick; unset = nothing is ever hit
+std::optional<uint32_t> Runtime::hoveredNode() const;
+
+// engine/interactivity/Session.h: one running scene; the renderer and the conformance runner both use this class.
+class Session {
+public:
+    static Result<std::unique_ptr<Session>> create(const asset::ModelData&, int sceneIndex,  // the model must outlive it
+                                                   std::shared_ptr<const Graph>, const RuntimeLimits&, uint32_t sessionId);
+    Runtime& runtime(); ObjectModel& model();
+    std::optional<scene::Hit> pick(const scene::Ray&, std::optional<HitFilter>);  // nullopt filter = every node
+};
 ```
 
 **Decisions:**
+- **`Session` owns** the `ObjectModel`, the `Runtime`, the `Picker` and its own `scene::SceneInstance`, and connects the hit test. It calls `updatePose` on that instance when the pose version changed and a ray is tested. It does not use the renderer's instance, because that one is updated only while a frame is recorded, after the tick, and would be one frame behind. The model is a reference into the renderer's asset entry, as for the other scene objects; it is not copied.
 - **Acceleration:** one binned-SAH BVH per primitive (leaf size 4, iterative traversal), a linear pass over world AABBs of the draws above it. A scene has at most some thousand draws, and the linear pass is far below the budget.
 - **Deformed meshes:** the ray first meets a conservative box: the rest bounds of each joint's vertices moved by the joint matrices, widened by the weighted morph extents. Only a ray that hits this box deforms the positions, refits the BVH and tests triangles; the result is kept for the pose version.
 - `engine/scene` must not use `renderer/CpuDeform.h` (wrong direction of dependency), so `Picking.cpp` has its own position-only deform. A parity test in `tests/unit/renderer` compares it with `deformCpu`.
@@ -392,11 +411,11 @@ void Runtime::select(const PointerRay&);                      // one select gest
 
 **Files:**
 - Create: `include/engine/Interactivity.h`, `apps/headless/InteractScript.{h,cpp}`, `scripts/make_f16_assets.py`, `tests/assets/f16/`, `tests/golden/f16/{cases.json,render_hashes.txt}`
-- Modify: `engine/renderer/{Passes.h,Passes.cpp,Renderer.cpp,CapabilityTable.cpp,CMakeLists.txt}`, `include/engine/{Renderer.h,Scene.h}`, `engine/asset/Extensions.cpp`, `engine/interactivity/ObjectModel.cpp`, `apps/headless/{main.cpp,CMakeLists.txt}`, `scripts/{run_golden.py,make_f03_assets.py,gen_extension_list.py}`, `tests/golden/CMakeLists.txt`, `docs/{facade-changelog.md,gltf-extensions.md}`, the design spec §7.2
+- Modify: `engine/renderer/{Passes.h,Passes.cpp,Renderer.cpp,CapabilityTable.cpp,CMakeLists.txt}`, `include/engine/{Renderer.h,Scene.h}`, `engine/asset/{Extensions.cpp,GltfLoader.cpp}`, `engine/interactivity/ObjectModel.cpp`, `apps/headless/{main.cpp,CMakeLists.txt}`, `scripts/{run_golden.py,make_f03_assets.py,gen_extension_list.py}`, `tests/golden/CMakeLists.txt`, `docs/{facade-changelog.md,gltf-extensions.md}`, the design spec §7.2
 - Test: `tests/unit/renderer/{test_interactivity_facade.cpp,test_capabilities.cpp}`, `tests/unit/asset/{test_loader.cpp,test_conformance.cpp}`, `tests/unit/scripts/{test_make_f16_assets.py,test_gen_extension_list.py,test_run_golden.py}`
 
 **Interfaces:**
-- Consumes: `Runtime`, `ObjectModel`, `writeSet`, `Picker`.
+- Consumes: `Session` (Task 5), `parseInteractivity` (Task 1), `writeSet` (Task 4), `scene::Picker` for `pick` on a scene without a graph.
 - Produces:
 ```cpp
 // include/engine/Interactivity.h (namespace eng). GraphValue mirrors Value without internal types.
@@ -430,12 +449,13 @@ void ModelRenderer::setExternalPose(const scene::Pose* pose, uint64_t version); 
 `NodeInfo` gets `hoverable`, `selectable` (rest values, default true).
 
 **Decisions:**
-- **Dynamic buffers.** `ModelRenderer::create` marks buffers dynamic from the animations' targets. It gets the `WriteSet` as an additional source of the same flags. The `WriteSet` is empty for an asset without a valid graph, so such scenes keep their static buffers.
-- `update` re-poses when the external version changed and then follows the existing path (`updatePose`, buffer writes, bounds, lights). `adoptState` copies the pointer and forces one re-pose, so a rebuild keeps the state. The `Runtime` lives in `SceneEntry`, not in `ModelRenderer`, and is not touched by a rebuild.
+- **Dynamic buffers.** `ModelRenderer::create` marks buffers dynamic from the animations' targets. It gets the `WriteSet` as an additional source of the same flags. `loadAsset` parses the graph once and keeps it in the asset entry; `instantiate` computes the `WriteSet`, before any graph is started. The `WriteSet` is empty for an asset without a valid graph, so such scenes keep their static buffers.
+- `update` re-poses when the external version changed and then follows the existing path (`updatePose`, buffer writes, bounds, lights). `adoptState` copies the pointer and forces one re-pose, so a rebuild keeps the state. The `Session` lives in `SceneEntry`, not in `ModelRenderer`, and is not touched by a rebuild.
 - `setActiveAnimations` and `setAnimationLayers` return an error while the scene's graph runs: two owners of one pose would fight.
 - `tickInteractivity` passes the camera of `setCamera` to `ObjectModel::setActiveCamera` before the tick. A graph sees the camera of the current frame if the host calls `setCamera`, `setPointer`, `tickInteractivity`, `renderFrame` in this order; the header documents it.
 - `GraphRef` values can be stored, compared and sent back, nothing else.
-- Capability rows: the three extensions are `Native` when the graph is valid, `Off (r.Interactivity.Enable)`, or `Off (invalid graph: <first problem>)`. `extensionsRequired` with these three no longer fails.
+- Capability rows: the three extensions are `Native` when the graph is valid, `Off (r.Interactivity.Enable)`, or `Off (invalid graph: <first problem>)`.
+- **Required extensions.** fastgltf v1.0.1 returns `UnknownRequiredExtension` for a required name it does not know (`src/parser.cpp` l. 598-620), so changing `kTable` is not enough. The loader already parses a patched copy of the JSON for a non-boolean `visible`. The same copy now also leaves out of `extensionsRequired` every name that `kTable` marks Supported and fastgltf does not know: the three F16 extensions and `KHR_materials_retroreflection` (it has the same gap today). `ModelData::extensionsRequired` is then filled from the original JSON. The policy check in `checkExtensions` runs before this and stays the only judge.
 - **`--interact <script.json>`** (documented in the header comment of `main.cpp`):
 ```json
 { "step": 0.0166666667, "duration": 2.0, "variables": ["count"],
@@ -444,7 +464,7 @@ void ModelRenderer::setExternalPose(const scene::Pose* pose, uint64_t version); 
   "expect": [ {"variable": "count", "equals": 1}, {"event": "opened", "count": 1}, {"noEvent": "failed"}, {"hovered": null} ] }
 ```
   The graph ticks at `0, step, 2*step, ... <= duration`; an action runs before the first tick at or after its `t`; the frame is rendered after the last tick. Each graph event, log line and listed variable is one stdout line. Unknown keys, wrong types, a non-positive step or more than 1000000 ticks are exit 2. A failed `expect` prints `interact: expect failed: <entry>` for each one and is **exit 2** (5 means device lost, and no new code is added); the frame is still written, for the report. `--interact` excludes `--animations`, `--layer`, `--time` and `--bench`.
-- **f16 golden without an external reference:** each case renders an interactive asset after a script, and a second asset that has the expected end state written into its JSON and no graph. The two images must be **byte-identical** (`sameAs`). Cases on vulkan and d3d11: click changes a material factor; hover scales a node, hover-out restores it; a started animation stopped at 0.5 s; a graph-set morph weight on a skinned mesh; visibility toggled by a variable; two delays; a light colour interpolated to its end. One T0 case (`d3d11FeatureLevel` 10_0 in the case). MagicBall and Events are own-golden cases for the report.
+- **f16 golden without an external reference:** each case renders an interactive asset after a script, and a second asset that has the expected end state written into its JSON and no graph. The two images must be **byte-identical** (`sameAs`). Cases on vulkan and d3d11: click changes a material factor; hover scales a node, hover-out restores it; a started animation stopped at 0.5 s; a graph-set morph weight on a skinned mesh; visibility toggled by a variable; two delays; a light colour interpolated to its end. One T0 case (`d3d11FeatureLevel` 10_0 in the case). MagicBall and Events are own-hash cases for the report. Only their hashes are committed, no image: the models carry a trademark file (`LicenseRef-LegalMark-NeedleTools`).
 - `make_f16_assets.py` writes the pairs and the `bad/` fixtures with `expected.json` (invalid graph: exit 0 + warning; `--interact` on it: exit 2), with `--check`, as `make_f06_assets.py` does.
 - The "later phase" examples in `make_f03_assets.py`, `test_loader.cpp`, `test_conformance.cpp` and `test_capabilities.cpp` change to `EXT_lights_image_based` ("supported from F8"). `gen_extension_list.py` drops `SPEC_OUT_OF_SCOPE` for `KHR_interactivity` and lists the three as targets; design spec §7.2 gets one line "re-phased: Ratified, implemented in F16".
 
@@ -455,6 +475,7 @@ void ModelRenderer::setExternalPose(const scene::Pose* pose, uint64_t version); 
   - `interactivity.stop`: the frame after `stopInteractivity` equals the frame before the start;
   - `interactivity.pixel_ray`: perspective, orthographic, off-centre pixels; a ray through a projected point hits that point;
   - headless ctest entries: ok, failed expect, bad script, no graph, excluded options;
+  - `test_loader.cpp`: four files, each with one of those names in `extensionsRequired` (one as glb), load, and `ModelData::extensionsRequired` still lists the name;
   - the f16 cases; the capability and fixture changes above.
 - [ ] **Step 2: Run them to verify they fail.**
 - [ ] **Step 3: Implement** in two commits: renderer + facade, then headless + golden.
@@ -505,7 +526,7 @@ void ModelRenderer::setExternalPose(const scene::Pose* pose, uint64_t version); 
   If the GPU groups time out under load, run G2 again alone and record both runs. A timeout is not a pass.
 - [ ] **Step 3: Performance, alone, under `C:\tmp\eng-bench.lock`** (Release, 5 runs, median of the means):
   - `interactivity_perf`, budgets on this machine: `tick` ≤ 1.0 ms mean on Flocking and on PerformanceTest at its start state; `pick` ≤ 0.1 ms mean on static ABeautifulGameInteractivity and Sponza (1000 seeded rays); hover on an animated BrainStem including deform and refit ≤ 2.0 ms per tick. Reason: together at most a quarter of the 8.33 ms frame of the K-E 120 fps goal in the common static case;
-  - `bench_compare.py` against the F6 gate binary (built from the accepted F6 commit in its own clone `C:\tmp\f6gate`): every existing scene within 10 %;
+  - `bench_compare.py` against the F6 gate binary (the gate commit that the f06 row of `docs/worklist.md` names as ACCEPTED, built in its own clone `C:\tmp\f6gate`): every existing scene within 10 %;
   - the K-E reference scene at High ≥ 120 fps on vulkan and d3d11.
   - On a miss: profile and fix in this order: string work per pointer access, `Value` copies, BVH refit of untouched meshes. If the number still misses, the row is FAIL with the profile attached. Do not change the budget to fit the measurement.
 - [ ] **Step 4: Worklist.** Rows f16.t01..t08 and the phase row with commit, evidence and open items: CI PENDING-CI; Metal PENDING-CI (K2); D3D12 and Web run the f16 cases after the merge of those lanes; points and lines not pickable (D7); XR controllers are only an index in the API; the merge points above.
