@@ -1,5 +1,5 @@
-// Cross-backend image equality (plan F2 Task 4): builtin:textured-cube on D3D11 vs Vulkan, mean FLIP
-// <= 0.01. Run by ctest unit.rhi.cross (rhi_unit_tests --rhi-backend=cross), which needs both backends
+// Cross-backend image equality (plan F2 Task 4, F7 Task 3): builtin:textured-cube on D3D11 vs Vulkan and on D3D12 vs
+// both, mean FLIP <= 0.01. Run by ctest unit.rhi.cross (rhi_unit_tests --rhi-backend=cross), which needs every backend
 // (exit 77 = Skipped otherwise, see test_main.cpp). An error made identically on both backends cannot
 // be caught here; the absolute probes of test_cube.cpp cover that (Review Focus 1).
 #include "Compare.h"
@@ -10,6 +10,7 @@
 #include <doctest/doctest.h>
 
 #include <string>
+#include <utility>
 
 #include "RhiTestEnv.h"
 
@@ -56,6 +57,27 @@ TEST_CASE("builtin:textured-cube: D3D11 (hardware and WARP) vs Vulkan, mean FLIP
         MESSAGE("cube " << std::string(d3d.warp ? "d3d11-warp" : "d3d11") << " vs vulkan: flipMean=" << cmp->flipMean
                         << " psnr=" << cmp->psnr);
         CHECK(cmp->flipMean <= 0.01);
+    }
+}
+
+TEST_CASE("builtin:textured-cube: D3D12 (hardware and WARP) vs Vulkan and vs D3D11, mean FLIP <= 0.01") {
+    DeviceDesc vk;
+    vk.backend = Backend::Vulkan;
+    const eng::golden::Image vkImg = renderCubeOn(vk);
+    for (const bool warp : {false, true}) {
+        CAPTURE(warp);
+        DeviceDesc d12, d11;
+        d12.backend = Backend::D3D12;
+        d11.backend = Backend::D3D11;
+        d12.warp = d11.warp = warp;
+        const eng::golden::Image img = renderCubeOn(d12), d11Img = renderCubeOn(d11);
+        for (const auto& [name, ref] : {std::pair{"vulkan", &vkImg}, std::pair{"d3d11", &d11Img}}) {
+            auto cmp = eng::golden::compare(img, *ref);
+            REQUIRE_MESSAGE(cmp.has_value(), (cmp ? std::string() : cmp.error()));
+            MESSAGE("cube d3d12" << std::string(warp ? "-warp" : "") << " vs " << std::string(name)
+                                 << ": flipMean=" << cmp->flipMean << " psnr=" << cmp->psnr);
+            CHECK(cmp->flipMean <= 0.01);
+        }
     }
 }
 

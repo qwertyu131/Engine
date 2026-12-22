@@ -60,7 +60,7 @@ PipelineHandle makeTexturedPipeline(IDevice& dev) {
 TEST_SUITE("rhi.layout") {
 
 TEST_CASE("bind group layouts: one per used space, merged across stages, per-stage target bindings") {
-    for (const Backend b : {Backend::Vulkan, Backend::D3D11}) {
+    for (const Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12}) {
         CAPTURE(toString(b));
         const ShaderReflection vs = reflectionOf(b, "VSMain");
         const ShaderReflection ps = reflectionOf(b, "PSMain");
@@ -87,12 +87,16 @@ TEST_CASE("bind group layouts: one per used space, merged across stages, per-sta
         CHECK(tex->stages[kStageFragment].used);
         CHECK(ubo->stages[kStageVertex].used);
         CHECK_FALSE(ubo->stages[kStageFragment].used);
+        // The convention's register index, which D3D12 binds by (with the space).
+        CHECK(tex->index == 0);
+        CHECK(smp->index == 1);
+        CHECK(ubo->index == 0);
         if (b == Backend::Vulkan) {
             CHECK(tex->stages[kStageFragment].set == 2);
             CHECK(tex->stages[kStageFragment].binding == 0);
             CHECK(smp->stages[kStageFragment].binding == 1);
             CHECK(ubo->stages[kStageVertex].set == 3);
-        } else {
+        } else if (b == Backend::D3D11) {
             // D3D11: per-stage flattened registers from each stage's reflection (F1).
             CHECK(tex->stages[kStageFragment].registerClass == 't');
             CHECK(tex->stages[kStageFragment].registerSlot == 0);

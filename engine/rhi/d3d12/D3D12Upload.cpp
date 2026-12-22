@@ -230,4 +230,8 @@ size_t stagingAllocations(const IDevice& device) {
     return static_cast<const D3D12Device&>(device).stagingCount();
 }
 
+size_t uniqueSamplerTables(const IDevice& device) {
+    return static_cast<const D3D12Device&>(device).samplerTables().uniqueTables();
+}
+
 } // namespace eng::rhi::d3d12

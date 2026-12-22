@@ -174,9 +174,17 @@ Result<void> D3D12Device::init(const DeviceDesc& desc) {
     if (FAILED(hr)) {
         return std::unexpected(hrError("CreateCommandList", hr));
     }
-    rtvHeap_.init(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 256);
-    dsvHeap_.init(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 64);
+    rtvHeap_.init(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kRtvHeapDescriptors);
+    dsvHeap_.init(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_DSV, kDsvHeapDescriptors);
     srvHeap_.init(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1024);
+    hr = viewHeap_.init(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, "CBV_SRV_UAV", kViewHeapDescriptors);
+    if (SUCCEEDED(hr)) {
+        hr = samplerHeap_.init(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, "sampler", kSamplerHeapDescriptors);
+    }
+    if (FAILED(hr)) {
+        return std::unexpected(hrError("CreateDescriptorHeap (shader visible)", hr));
+    }
+    samplerTables_.init(device_.Get(), &samplerHeap_);
     cmdList_ = std::make_unique<D3D12CommandList>(*this);
 
     caps_.backend = Backend::D3D12;
@@ -236,7 +244,7 @@ void D3D12Device::queryCaps() {
         c.blend = c.render && (s & D3D12_FORMAT_SUPPORT1_BLENDABLE);
         c.depth = (s & D3D12_FORMAT_SUPPORT1_DEPTH_STENCIL) != 0;
         c.vertex = (s & D3D12_FORMAT_SUPPORT1_IA_VERTEX_BUFFER) != 0;
-        c.mipGen = c.render && c.filter; // generateMips draws each level (Task 3)
+        c.mipGen = c.render && c.filter; // generateMips draws each level
         caps_.formatSupport.emplace_back(f, c);
     }
     const auto sampled = [&](std::initializer_list<Format> fs) {
@@ -284,6 +292,8 @@ D3D12Device::~D3D12Device() {
     textures_.clear([](Texture&) {});
     buffers_.clear([](Buffer&) {});
     samplers_.clear([](Sampler&) {});
+    bindGroups_.clear([](std::shared_ptr<const BindGroup>&) {});
+    pipelines_.clear([](Pipeline&) {});
     shaders_.clear([](Shader&) {});
     cmdList_.reset();
     frameList_.Reset();
@@ -294,6 +304,12 @@ D3D12Device::~D3D12Device() {
     rtvHeap_.shutdown();
     dsvHeap_.shutdown();
     srvHeap_.shutdown();
+    samplerTables_.shutdown();
+    viewHeap_.shutdown();
+    samplerHeap_.shutdown();
+    rootLayouts_.clear();
+    mipPipelines_.clear();
+    mipRoot_.Reset();
     allocator_.Reset();
     if (fenceEvent_) {
         CloseHandle(fenceEvent_);
@@ -429,7 +445,7 @@ Result<void> D3D12Device::submitAndWait() {
 
 void D3D12Device::defer(std::function<void()> fn) {
     // An open frame or open transfer list may use the object: its submission gets the serial (resolveDeferred).
-    deferred_.emplace_back(recording_ || openBatch_.allocator ? kOpenSerial : nextSerial_ - 1, std::move(fn));
+    deferred_.emplace_back(releaseSerial(), std::move(fn));
 }
 
 void D3D12Device::resolveDeferred(uint64_t serial) {
@@ -438,6 +454,8 @@ void D3D12Device::resolveDeferred(uint64_t serial) {
             d.first = serial;
         }
     }
+    viewHeap_.resolveOpen(serial);
+    samplerHeap_.resolveOpen(serial);
 }
 
 void D3D12Device::runDeferred(bool all) {
@@ -447,6 +465,8 @@ void D3D12Device::runDeferred(bool all) {
         i->second();
     }
     deferred_.erase(it, deferred_.end());
+    viewHeap_.retire(completedSerial_);
+    samplerHeap_.retire(completedSerial_);
     for (TransferBatch& b : transferBatches_) {
         if (all || b.serial <= completedSerial_) {
             b.staging.clear(); // the command allocator stays for openTransfers
@@ -464,7 +484,18 @@ void D3D12Device::destroy(Handle h) {
     case HandleType::Texture:
         if (auto t = textures_.remove(h.id)) {
             destroyViews(*t);
+            viewHeap_.free(t->mipViews, t->mipViewCount, releaseSerial());
             defer([a = t->allocation] {});
+        }
+        break;
+    case HandleType::Pipeline:
+        if (auto p = pipelines_.remove(h.id)) {
+            defer([state = p->state] {}); // the root signature stays in rootLayouts_
+        }
+        break;
+    case HandleType::BindGroup:
+        if (auto g = bindGroups_.remove(h.id)) {
+            releaseDescriptors(**g, releaseSerial());
         }
         break;
     case HandleType::Shader: shaders_.remove(h.id); break;

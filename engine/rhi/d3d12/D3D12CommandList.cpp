@@ -1,5 +1,6 @@
-// D3D12 command recording (plan F7 Task 2): legacy barriers from the tracked state, render passes as
-// OMSetRenderTargets + clears / discards. Bind groups, pipelines, vertex buffers and generateMips: Task 3.
+// D3D12 command recording (plan F7 Task 2, 3): legacy barriers from the tracked state, render passes as
+// OMSetRenderTargets + clears / discards, draws. setBindGroup and the state a draw applies: D3D12BindGroups.cpp;
+// generateMips: D3D12Mips.cpp.
 #include "D3D12Common.h"
 
 #include "core/Assert.h"
@@ -70,6 +71,18 @@ void D3D12Device::transition(Texture& t, D3D12_RESOURCE_STATES after, std::vecto
 void D3D12CommandList::begin(ID3D12GraphicsCommandList* cmd) {
     cmd_ = cmd;
     inRenderPass_ = false;
+    pipeline_ = {};
+    pipelineStale_ = false;
+    root_.reset();
+    bound_ = {};
+    vertexBuffers_ = {};
+    vertexBuffersStale_ = false;
+    viewport_ = {};
+    scissor_ = {};
+    if (cmd_) {
+        ID3D12DescriptorHeap* heaps[] = {dev_.viewHeap().heap(), dev_.samplerHeap().heap()};
+        cmd_->SetDescriptorHeaps(2, heaps);
+    }
 }
 
 void D3D12CommandList::barrier(std::span<const TextureBarrier> barriers) {
@@ -150,21 +163,36 @@ void D3D12CommandList::endRenderPass() {
     inRenderPass_ = false;
 }
 
-void D3D12CommandList::setPipeline(PipelineHandle) {
-    dev_.reportValidation("setPipeline: pipelines arrive with plan F7 Task 3");
+void D3D12CommandList::setPipeline(PipelineHandle pipeline) {
+    if (dev_.pipelines().get(pipeline.id) && pipeline != pipeline_) {
+        pipeline_ = pipeline;
+        pipelineStale_ = true;
+        vertexBuffersStale_ = true; // the strides come from the pipeline
+    }
 }
 
-void D3D12CommandList::setBindGroup(uint32_t, BindGroupHandle) {
-    dev_.reportValidation("setBindGroup: pipelines arrive with plan F7 Task 3");
-}
-
-void D3D12CommandList::setVertexBuffer(uint32_t, BufferHandle, uint64_t) {
-    dev_.reportValidation("setVertexBuffer: pipelines arrive with plan F7 Task 3");
+void D3D12CommandList::setVertexBuffer(uint32_t slot, BufferHandle buffer, uint64_t offset) {
+    Buffer* b = dev_.buffers().get(buffer.id);
+    if (!cmd_ || !b) {
+        return;
+    }
+    if (slot >= kMaxVertexBuffers || offset >= b->size) {
+        dev_.reportValidation("setVertexBuffer: slot or offset out of range");
+        return;
+    }
+    D3D12_VERTEX_BUFFER_VIEW& v = vertexBuffers_[slot];
+    v.BufferLocation = dev_.resolveBuffer(*b)->GetGPUVirtualAddress() + offset;
+    v.SizeInBytes = static_cast<UINT>(b->size - offset);
+    vertexBuffersStale_ = true;
 }
 
 void D3D12CommandList::setIndexBuffer(BufferHandle buffer, IndexType type, uint64_t offset) {
     Buffer* b = dev_.buffers().get(buffer.id);
-    if (!cmd_ || !b || offset >= b->size) {
+    if (!cmd_ || !b) {
+        return;
+    }
+    if (offset >= b->size) {
+        dev_.reportValidation("setIndexBuffer: offset past the buffer");
         return;
     }
     D3D12_INDEX_BUFFER_VIEW v{};
@@ -176,28 +204,35 @@ void D3D12CommandList::setIndexBuffer(BufferHandle buffer, IndexType type, uint6
 
 void D3D12CommandList::setViewport(const Viewport& v) {
     if (cmd_) {
-        const D3D12_VIEWPORT vp{v.x, v.y, v.width, v.height, v.minDepth, v.maxDepth};
-        cmd_->RSSetViewports(1, &vp);
+        viewport_ = {v.x, v.y, v.width, v.height, v.minDepth, v.maxDepth};
+        cmd_->RSSetViewports(1, &viewport_);
     }
 }
 
 void D3D12CommandList::setScissor(const Rect& r) {
     if (cmd_) {
-        const D3D12_RECT rect{r.x, r.y, r.x + static_cast<LONG>(r.width), r.y + static_cast<LONG>(r.height)};
-        cmd_->RSSetScissorRects(1, &rect);
+        scissor_ = {r.x, r.y, r.x + static_cast<LONG>(r.width), r.y + static_cast<LONG>(r.height)};
+        cmd_->RSSetScissorRects(1, &scissor_);
     }
 }
 
-void D3D12CommandList::draw(uint32_t, uint32_t, uint32_t, uint32_t) {
-    dev_.reportValidation("draw: pipelines arrive with plan F7 Task 3");
+void D3D12CommandList::draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) {
+    if (applyState()) {
+        cmd_->DrawInstanced(vertexCount, instanceCount, firstVertex, firstInstance);
+    }
+    dev_.drainMessages();
 }
 
-void D3D12CommandList::drawIndexed(uint32_t, uint32_t, uint32_t, int32_t, uint32_t) {
-    dev_.reportValidation("drawIndexed: pipelines arrive with plan F7 Task 3");
-}
-
-void D3D12CommandList::generateMips(TextureHandle) {
-    dev_.reportValidation("generateMips: arrives with plan F7 Task 3");
+void D3D12CommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t baseVertex,
+                                   uint32_t firstInstance) {
+    if (const Pipeline* p = pipeline_ ? dev_.pipelines().tryGet(pipeline_.id) : nullptr) {
+        ENG_ASSERT_MSG(!p->vsHasMorphStorage || baseVertex == 0,
+                       "morph meshes draw with base vertex 0 (SV_VertexID includes it on Vulkan)");
+    }
+    if (applyState()) {
+        cmd_->DrawIndexedInstanced(indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
+    }
+    dev_.drainMessages();
 }
 
 } // namespace eng::rhi::d3d12

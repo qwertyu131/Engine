@@ -129,7 +129,7 @@ bool releaseAdapter(LUID luid) {
 }
 
 void D3D12Device::drainMessages() {
-    if (!infoQueue_) {
+    if (!infoQueue_ || infoQueue_->GetNumStoredMessages() == 0) { // called per draw: the common case is cheap
         return;
     }
     const bool lost = removed(); // before the messages are read: a removal explains them

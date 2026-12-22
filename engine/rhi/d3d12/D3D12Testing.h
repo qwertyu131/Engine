@@ -10,5 +10,6 @@ class IDevice;
 namespace eng::rhi::d3d12 {
 
 size_t stagingAllocations(const IDevice& device); // upload-heap allocations the transfer batches hold
+size_t uniqueSamplerTables(const IDevice& device); // live tables of the sampler heap (SamplerTableCache)
 
 } // namespace eng::rhi::d3d12

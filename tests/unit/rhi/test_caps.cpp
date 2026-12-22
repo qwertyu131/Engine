@@ -331,6 +331,23 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
         CHECK(c.maxSamplerAnisotropy ==
               (pf.samplerAnisotropy ? static_cast<uint32_t>(pp.limits.maxSamplerAnisotropy) : 1u));
 #endif
+    } else if (c.backend == Backend::D3D12) {
+        // Plan F7 Task 2, 3: tier 2 at FL 12_0 or higher, the D3D12_REQ_* limits of the SDK.
+        CHECK(c.tier == 2);
+        CHECK(c.apiVersion.rfind("12_", 0) == 0);
+        CHECK(c.maxTexture2D == 16384);
+        CHECK(c.maxCubeSize == 16384);
+        CHECK(c.maxColorAttachments == 8);
+        CHECK(c.maxVertexAttributes == 32);
+        CHECK(c.maxUniformBufferBytes == 4096u * 16u);
+        CHECK(c.maxSamplerAnisotropy == 16);
+        CHECK(c.computeShaders);
+        CHECK(c.storageBuffers);
+        CHECK(c.vertexStorageBuffers);
+        CHECK(c.bc);
+        CHECK(c.bc6h7);
+        CHECK_FALSE(c.etc2);
+        CHECK_FALSE(c.astc);
     } else {
         // D3D11 at FL11_x (the FL10_0 configurations run suite rhi.t0): D3D11_* SDK limits.
         CHECK(c.tier == 1);

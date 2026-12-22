@@ -322,6 +322,6 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 
 | Change | Why |
 |---|---|
-| `Renderer::compiledBackends()` lists `Backend::D3D12` in Windows builds (CMake `ENG_RHI_D3D12`, default ON), after Vulkan and D3D11. Until plan F7 Task 3 only `caps()` is useful on it (`headless --backend d3d12 --dump-caps`): a scene fails with "d3d12: pipelines arrive with plan F7 Task 3" (exit 2) | the D3D12 device, resources, upload and readback exist |
+| `Renderer::compiledBackends()` lists `Backend::D3D12` in Windows builds (CMake `ENG_RHI_D3D12`, default ON), after Vulkan and D3D11. Built-in scenes render from plan F7 Task 3 on; a glTF scene fails until plan F7 Task 5 (exit 2, a T1 shader key that the dxil pack does not have) | the D3D12 device, resources, upload and readback exist |
 | `rhi::NativeHandles` gains `d3d12Device` (`ID3D12Device*`) and `d3d12Queue` (`ID3D12CommandQueue*`, direct queue), null on the other backends | plan F7 Task 2 |
 | `rhi::DeviceCaps` comments: D3D12 `mipGen` = render + filter, `maxBindingsPerStage` follows the resource binding tier | documentation only |

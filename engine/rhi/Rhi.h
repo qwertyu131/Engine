@@ -96,7 +96,7 @@ public:
     // 1..n-1 of `texture` from mip 0 by 2x box downsampling (each level from the previous one). The texture needs
     // TextureUsage::RenderTarget | Sampled | GenerateMips (createTexture checks it and DeviceCaps FormatCaps::mipGen)
     // and is in state ShaderRead (every mip) on exit. D3D11: ID3D11DeviceContext::GenerateMips. Vulkan:
-    // vkCmdBlitImage per level, VK_FILTER_LINEAR, with layout barriers.
+    // vkCmdBlitImage per level, VK_FILTER_LINEAR, with layout barriers. D3D12: a full-screen draw per level and layer.
     virtual void generateMips(TextureHandle texture) = 0;
 };
 
@@ -119,7 +119,7 @@ public:
     virtual Result<ShaderHandle> createShader(const ShaderBlob& blob) = 0; // blob + parsed reflection
     virtual Result<PipelineHandle> createGraphicsPipeline(const GraphicsPipelineDesc& desc) = 0;
     // Resolves desc.entries against the pipeline's layout for desc.space (matchBindGroupEntries). The group
-    // is persistent; the backend writes its descriptors when it is bound (Vulkan: per-frame pools).
+    // is persistent; the backend writes its descriptors when it is bound (Vulkan: per-frame pools) or here (D3D12).
     virtual Result<BindGroupHandle> createBindGroup(const BindGroupDesc& desc) = 0; // plan F2 Task 3
     // Per-frame ring of host-visible uniform memory (plan F2 Task 3). Only between beginFrame() and
     // submitAndWait() / present(): the range is valid for the frame that allocated it. The caller writes

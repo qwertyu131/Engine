@@ -196,6 +196,17 @@ if(ENG_BUILD_SHADERC)
     else()
         message(WARNING "Python 3 not found: ctest shaderc.msl_artifacts_fresh is not registered")
     endif()
+    # Plan F7 Task 3: the committed DXIL of the D3D12 generateMips shader equals a fresh compilation.
+    if(NOT sc_have_tools)
+        add_test(NAME shaderc.mip_dxil_fresh COMMAND shaderc_unit_tests)
+        set_tests_properties(shaderc.mip_dxil_fresh PROPERTIES SKIP_RETURN_CODE 77)
+    elseif(Python3_Interpreter_FOUND)
+        add_test(NAME shaderc.mip_dxil_fresh
+                 COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/gen_mip_dxil.py --check
+                         --shaderc $<TARGET_FILE:shaderc>)
+    else()
+        message(WARNING "Python 3 not found: ctest shaderc.mip_dxil_fresh is not registered")
+    endif()
 endif()
 
 # --- RHI (F2) ----------------------------------------------------------------------------------
@@ -269,7 +280,8 @@ if(TARGET shaders)
     endif()
     if(ENG_RHI_D3D12)
         # Plan F7 Task 2: suite rhi.d3d12.core on hardware and WARP; device removal in its own process.
-        list(APPEND rhi_backends d3d12-core d3d12-warp-core d3d12-removed)
+        # Plan F7 Task 3: d3d12 / d3d12-warp run suites rhi.device and rhi.d3d12.
+        list(APPEND rhi_backends d3d12 d3d12-warp d3d12-core d3d12-warp-core d3d12-removed)
     endif()
     foreach(b IN LISTS rhi_backends)
         add_test(NAME unit.rhi.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --no-version=true)
@@ -283,6 +295,9 @@ if(TARGET shaders)
         set_tests_properties(unit.rhi.d3d12-core PROPERTIES TIMEOUT 683)
         set_tests_properties(unit.rhi.d3d12-warp-core PROPERTIES TIMEOUT 244)
         set_tests_properties(unit.rhi.d3d12-removed PROPERTIES TIMEOUT 130)
+        # Plan F7 Task 3, the same rule: 160.50 / 83.13 s in `ctest -j 8 -R "unit.rhi|shaderc"`.
+        set_tests_properties(unit.rhi.d3d12 PROPERTIES TIMEOUT 642)
+        set_tests_properties(unit.rhi.d3d12-warp PROPERTIES TIMEOUT 333)
     endif()
     set_tests_properties(unit.rhi.shaderlib PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     # ENG_REQUIRE_RHI_BACKENDS (plan F3 Task 1): every required backend has its ctest entry.
@@ -291,8 +306,9 @@ if(TARGET shaders)
             message(FATAL_ERROR "ENG_REQUIRE_RHI_BACKENDS lists '${b}' but ctest entry unit.rhi.${b} is not registered")
         endif()
     endforeach()
-    # Plan F2 Task 4: D3D11 (hardware + WARP) vs Vulkan image equality; needs every backend (Skipped otherwise).
-    if(ENG_RHI_VULKAN AND ENG_RHI_D3D11)
+    # Plan F2 Task 4, F7 Task 3: image equality of D3D11 and D3D12 (hardware + WARP) with Vulkan and with each other;
+    # needs every backend (Skipped otherwise).
+    if(ENG_RHI_VULKAN AND ENG_RHI_D3D11 AND ENG_RHI_D3D12)
         add_test(NAME unit.rhi.cross COMMAND rhi_unit_tests --rhi-backend=cross --no-version=true)
         set_tests_properties(unit.rhi.cross PROPERTIES
             SKIP_RETURN_CODE 77

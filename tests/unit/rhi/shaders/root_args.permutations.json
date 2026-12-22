@@ -1,0 +1,13 @@
+{
+  "comment": "Plan F7 Task 3 test shader (tests/unit/rhi/test_d3d12.cpp, suite rhi.d3d12): no permutation axes, key 'default'; D3D12 only.",
+  "source": "tests/unit/rhi/shaders/root_args.hlsl",
+  "entries": [
+    { "entry": "VSLeft", "stage": "vs" },
+    { "entry": "VSDraw", "stage": "vs" },
+    { "entry": "PSMain", "stage": "fs" }
+  ],
+  "axes": {},
+  "targets": {
+    "dxil":  { "backend": "D3D12" }
+  }
+}

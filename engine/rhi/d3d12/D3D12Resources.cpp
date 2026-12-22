@@ -1,5 +1,5 @@
 // D3D12 resources (plan F7 Task 2): buffers, dynamic buffers, textures and their CPU descriptors, samplers, shaders, the
-// per-frame transient ring. Pipelines and bind groups: Task 3.
+// per-frame transient ring.
 #include "D3D12Common.h"
 
 #include "core/Log.h"
@@ -467,7 +467,7 @@ Result<SamplerHandle> D3D12Device::createSampler(const SamplerDesc& desc) {
     s.desc.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
     s.desc.MinLOD = 0.0f;
     s.desc.MaxLOD = D3D12_FLOAT32_MAX;
-    return SamplerHandle{samplers_.add(s)}; // no API object: descriptors are written into sampler tables (Task 3)
+    return SamplerHandle{samplers_.add(s)}; // no API object: descriptors are written into sampler tables
 }
 
 Result<ShaderHandle> D3D12Device::createShader(const ShaderBlob& blob) {
@@ -485,20 +485,6 @@ Result<ShaderHandle> D3D12Device::createShader(const ShaderBlob& blob) {
         return std::unexpected(Error{kExitUsage, "d3d12: " + blob.entry + " is not a DXIL container"});
     }
     return ShaderHandle{shaders_.add(Shader{blob.stage, blob.entry, blob.code, blob.reflection})};
-}
-
-Result<PipelineHandle> D3D12Device::createGraphicsPipeline(const GraphicsPipelineDesc&) {
-    if (removed()) {
-        return std::unexpected(removedError());
-    }
-    return std::unexpected(Error{kExitUsage, "d3d12: pipelines arrive with plan F7 Task 3"});
-}
-
-Result<BindGroupHandle> D3D12Device::createBindGroup(const BindGroupDesc&) {
-    if (removed()) {
-        return std::unexpected(removedError());
-    }
-    return std::unexpected(Error{kExitUsage, "d3d12: pipelines arrive with plan F7 Task 3"});
 }
 
 } // namespace eng::rhi::d3d12

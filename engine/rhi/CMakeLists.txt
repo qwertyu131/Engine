@@ -58,6 +58,13 @@ if(ENG_RHI_D3D12)
         d3d12/D3D12Common.h
         d3d12/D3D12Teardown.h
         d3d12/D3D12Testing.h
+        d3d12/D3D12Descriptors.h
+        d3d12/D3D12Descriptors.cpp
+        d3d12/D3D12RootSignature.cpp
+        d3d12/D3D12Pipeline.cpp
+        d3d12/D3D12BindGroups.cpp
+        d3d12/D3D12Mips.cpp
+        d3d12/MipDownsampleDxil.h
         d3d12/D3D12Libs.cpp
         d3d12/D3D12Device.cpp
         d3d12/D3D12Resources.cpp

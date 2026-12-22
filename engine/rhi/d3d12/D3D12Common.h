@@ -1,5 +1,5 @@
 #pragma once
-// D3D12 backend internals (plan F7 Task 2). Not part of the public RHI.
+// D3D12 backend internals (plan F7 Task 2, 3). Not part of the public RHI.
 //   - Windows SDK headers and the in-box runtime (no Agility SDK), FL 12_0 + SM 6.0 minimum, tier 2; D3D12MA (memory);
 //   - one direct queue and one fence whose value is the submission serial: frames, uploads and readbacks take the next
 //     serial, a resource is destroyed when the last submission that could use it has finished (as VkCommon.h);
@@ -7,6 +7,7 @@
 //     TextureBarrier::before is advisory, a barrier that changes nothing is not recorded. Buffers rely on the implicit
 //     promotion from / decay to COMMON, so uploads run in their own ExecuteCommandLists before the frame's list;
 //   - validation: the debug layer + GPU-based validation + ID3D12InfoQueue (D3D12Validation.cpp).
+#include "D3D12Descriptors.h"
 #include "rhi/DxgiCommon.h"
 #include "rhi/HandlePool.h"
 #include "rhi/Rhi.h"
@@ -24,10 +25,14 @@
 #pragma warning(pop)
 #endif
 
+#include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
+#include <span>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -39,6 +44,7 @@ using dxgi::narrow;
 using dxgi::toDxgiFormat;
 
 inline constexpr uint32_t kFramesInFlight = 2;
+inline constexpr uint32_t kMaxVertexBuffers = D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT;
 
 struct Buffer {
     ComPtr<D3D12MA::Allocation> allocation; // null for a dynamic buffer
@@ -74,6 +80,8 @@ struct Texture {
     std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> rtvs;
     D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
     D3D12_CPU_DESCRIPTOR_HANDLE srv{};
+    // generateMips: shader-visible views of the source levels, made by its first call (createMipViews).
+    uint32_t mipViews = 0, mipViewCount = 0;
 };
 
 struct Sampler {
@@ -129,9 +137,24 @@ public:
     void generateMips(TextureHandle texture) override;
 
 private:
+    struct BoundGroup {
+        std::shared_ptr<const BindGroup> group; // kept here: a group may be destroyed between its bind and the draw
+        std::vector<D3D12_GPU_VIRTUAL_ADDRESS> addresses; // per layout entry
+        bool stale = false; // root arguments not set yet
+    };
+    bool applyState();
+
     D3D12Device& dev_;
     ID3D12GraphicsCommandList* cmd_ = nullptr;
     bool inRenderPass_ = false;
+    PipelineHandle pipeline_;
+    bool pipelineStale_ = false;
+    std::shared_ptr<const RootLayout> root_; // the root signature set in the list
+    std::array<BoundGroup, kMaxSpaces> bound_;
+    std::array<D3D12_VERTEX_BUFFER_VIEW, kMaxVertexBuffers> vertexBuffers_{};
+    bool vertexBuffersStale_ = false;
+    D3D12_VIEWPORT viewport_{};
+    D3D12_RECT scissor_{};
 };
 
 class D3D12Device final : public IDevice {
@@ -145,8 +168,8 @@ public:
     Result<TextureHandle> createTexture(const TextureDesc& desc, std::span<const SubresourceData> init) override;
     Result<SamplerHandle> createSampler(const SamplerDesc& desc) override;
     Result<ShaderHandle> createShader(const ShaderBlob& blob) override;
-    Result<PipelineHandle> createGraphicsPipeline(const GraphicsPipelineDesc& desc) override; // Task 3
-    Result<BindGroupHandle> createBindGroup(const BindGroupDesc& desc) override;              // Task 3
+    Result<PipelineHandle> createGraphicsPipeline(const GraphicsPipelineDesc& desc) override;
+    Result<BindGroupHandle> createBindGroup(const BindGroupDesc& desc) override;
     BufferBinding allocTransient(uint64_t size, uint64_t align) override;
     Result<SwapchainHandle> createSwapchain(const SwapchainDesc& desc) override; // Task 6, as the four below
     Result<TextureHandle> acquireNextImage(SwapchainHandle swapchain) override;
@@ -173,17 +196,25 @@ public:
     size_t stagingCount() const; // D3D12Testing.h
     HandlePool<Buffer>& buffers() { return buffers_; }
     HandlePool<Texture>& textures() { return textures_; }
+    HandlePool<Pipeline>& pipelines() { return pipelines_; }
+    HandlePool<std::shared_ptr<const BindGroup>>& bindGroups() { return bindGroups_; }
+    const DescriptorHeap& viewHeap() const { return viewHeap_; }
+    const DescriptorHeap& samplerHeap() const { return samplerHeap_; }
+    const SamplerTableCache& samplerTables() const { return samplerTables_; }
     // The resource of `b` for the open frame: b.resource, or a dynamic buffer's copy of this frame slot, refreshed.
     ID3D12Resource* resolveBuffer(Buffer& b);
     // Appends the barriers that bring the subresource (or every one of `t`) to `after`, and updates the tracker.
     static void transition(Texture& t, D3D12_RESOURCE_STATES after, std::vector<D3D12_RESOURCE_BARRIER>& out);
     static void transitionSubresource(Texture& t, uint32_t mip, uint32_t layer, D3D12_RESOURCE_STATES after,
                                       std::vector<D3D12_RESOURCE_BARRIER>& out);
+    // generateMips (D3D12Mips.cpp).
+    Result<ID3D12PipelineState*> mipPipeline(DXGI_FORMAT format);
+    ID3D12RootSignature* mipRoot() const { return mipRoot_.Get(); }
+    Result<void> createMipViews(Texture& t);
 
 private:
     static constexpr uint64_t kTransientRingBytes = 4ull << 20; // per frame in flight
     static constexpr uint64_t kPendingUploadBytes = 256ull << 20; // staging memory held before an early submission
-    static constexpr uint64_t kOpenSerial = UINT64_MAX; // deferred_: the serial of the next submission
 
     D3D12Device() = default;
     Result<void> init(const DeviceDesc& desc);
@@ -196,6 +227,12 @@ private:
                                                    std::byte** mapped);
     Result<void> createViews(Texture& t);
     void destroyViews(const Texture& t);
+
+    // Equal layouts (names, registers, stages, sizes) share one object: compatibility is a pointer comparison.
+    std::shared_ptr<const BindGroupLayout> internLayout(BindGroupLayout&& layout);
+    // Cached by the serialized root signature (D3D12RootSignature.cpp).
+    Result<std::shared_ptr<const RootLayout>> rootLayoutFor(std::span<const std::shared_ptr<const BindGroupLayout>> layouts);
+    void releaseDescriptors(const BindGroup& g, uint64_t serial);
 
     // --- transfers (D3D12Upload.cpp): one list for uploads and readback copies, submitted before the next frame's.
     struct TransferBatch {
@@ -214,6 +251,8 @@ private:
     Result<void> submitFrame();
     Result<void> waitSerial(uint64_t serial); // bounded waits + GetDeviceRemovedReason; drains the messages
     void resolveDeferred(uint64_t serial);
+    // Serial after which an object destroyed now is free: kOpenSerial while a list that may use it is open.
+    uint64_t releaseSerial() const { return recording_ || openBatch_.allocator ? kOpenSerial : nextSerial_ - 1; }
     void defer(std::function<void()> fn);
     void runDeferred(bool all);
 
@@ -238,6 +277,12 @@ private:
     ComPtr<ID3D12Fence> fence_;
     HANDLE fenceEvent_ = nullptr;
     CpuDescriptors rtvHeap_, dsvHeap_, srvHeap_;
+    DescriptorHeap viewHeap_, samplerHeap_; // shader visible
+    SamplerTableCache samplerTables_;
+    std::vector<std::shared_ptr<const BindGroupLayout>> layouts_;
+    std::unordered_map<std::string, std::shared_ptr<const RootLayout>> rootLayouts_;
+    ComPtr<ID3D12RootSignature> mipRoot_;
+    std::map<DXGI_FORMAT, ComPtr<ID3D12PipelineState>> mipPipelines_;
 
     Frame frames_[kFramesInFlight];
     ComPtr<ID3D12GraphicsCommandList> frameList_;
@@ -257,6 +302,8 @@ private:
     HandlePool<Texture> textures_;
     HandlePool<Shader> shaders_;
     HandlePool<Sampler> samplers_;
+    HandlePool<Pipeline> pipelines_;
+    HandlePool<std::shared_ptr<const BindGroup>> bindGroups_;
     std::vector<std::pair<uint64_t, std::function<void()>>> deferred_; // (serial, destroy)
 
     uint32_t validationErrors_ = 0;

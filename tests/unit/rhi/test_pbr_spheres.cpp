@@ -1,6 +1,7 @@
 // builtin:pbr-spheres (plan F2 Task 5): the F1 glTF PBR shader (pbr.hlsl) on every backend configuration,
 // Vulkan with spirv T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0, D3D11 with dxbc T1_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0
-// (+ UNLIT1), IBL generated on the CPU (engine/renderer/builtin/Ibl.h), environment background (shaders/test/skybox.hlsl).
+// (+ UNLIT1), D3D12 with the dxil T2 keys, IBL generated on the CPU (engine/renderer/builtin/Ibl.h), environment
+// background (shaders/test/skybox.hlsl).
 //
 // Probe pixels and colours are NOT taken from a render. They come from scripts/f02_pbr_model.py --probes
 // 256 256, an independent Python model of the scene (camera, sphere grid, analytic environment, Khronos
@@ -27,6 +28,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <string>
+#include <utility>
 
 #include "RhiTestEnv.h"
 #include "SceneProbes.h"
@@ -55,6 +57,15 @@ Image renderPbr(const DeviceDesc& desc) {
     return std::move(*img);
 }
 
+eng::golden::Image toGolden(Image&& img) {
+    eng::golden::Image g;
+    g.width = static_cast<int>(img.width);
+    g.height = static_cast<int>(img.height);
+    g.channels = 4;
+    g.rgba8 = std::move(img.rgba8);
+    return g;
+}
+
 } // namespace
 
 TEST_SUITE("rhi.device") {
@@ -73,20 +84,33 @@ TEST_CASE("builtin:pbr-spheres: D3D11 (dxbc T1) vs Vulkan (spirv T2), mean FLIP 
     vk.backend = Backend::Vulkan;
     DeviceDesc hw;
     hw.backend = Backend::D3D11;
-    auto toGolden = [](Image&& img) {
-        eng::golden::Image g;
-        g.width = static_cast<int>(img.width);
-        g.height = static_cast<int>(img.height);
-        g.channels = 4;
-        g.rgba8 = std::move(img.rgba8);
-        return g;
-    };
     const eng::golden::Image a = toGolden(renderPbr(hw));
     const eng::golden::Image b = toGolden(renderPbr(vk));
     auto cmp = eng::golden::compare(a, b);
     REQUIRE_MESSAGE(cmp.has_value(), (cmp ? std::string() : cmp.error()));
     MESSAGE("pbr-spheres d3d11 vs vulkan: flipMean=" << cmp->flipMean << " psnr=" << cmp->psnr);
     CHECK(cmp->flipMean <= 0.03);
+}
+
+TEST_CASE("builtin:pbr-spheres: D3D12 (dxil T2, hardware and WARP) vs Vulkan and vs D3D11, mean FLIP <= 0.03") {
+    DeviceDesc vk;
+    vk.backend = Backend::Vulkan;
+    const eng::golden::Image vkImg = toGolden(renderPbr(vk));
+    for (const bool warp : {false, true}) {
+        CAPTURE(warp);
+        DeviceDesc d12, d11;
+        d12.backend = Backend::D3D12;
+        d11.backend = Backend::D3D11;
+        d12.warp = d11.warp = warp;
+        const eng::golden::Image img = toGolden(renderPbr(d12)), d11Img = toGolden(renderPbr(d11));
+        for (const auto& [name, ref] : {std::pair{"vulkan", &vkImg}, std::pair{"d3d11", &d11Img}}) {
+            auto cmp = eng::golden::compare(img, *ref);
+            REQUIRE_MESSAGE(cmp.has_value(), (cmp ? std::string() : cmp.error()));
+            MESSAGE("pbr-spheres d3d12" << std::string(warp ? "-warp" : "") << " vs " << std::string(name)
+                                        << ": flipMean=" << cmp->flipMean << " psnr=" << cmp->psnr);
+            CHECK(cmp->flipMean <= 0.03);
+        }
+    }
 }
 
 } // TEST_SUITE

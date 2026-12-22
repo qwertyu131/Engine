@@ -197,10 +197,9 @@ public:
     }
 
     Result<void> init() {
-        // Vulkan T2 (spirv); D3D11 the device's tier: T1 (dxbc SM 5.0, FL11_x) or T0 (dxbc SM 4.0, FL10_x;
-        // plan F2 Task 7).
-        const bool vulkan = dev_.caps().backend == Backend::Vulkan;
-        const std::string tier = vulkan ? "T2" : (dev_.caps().tier == 0 ? "T0" : "T1");
+        // Vulkan and D3D12 T2 (spirv, dxil); D3D11 T1 (dxbc SM 5.0, FL11_x) or T0 (dxbc SM 4.0, FL10_x; plan F2
+        // Task 7).
+        const std::string tier = "T" + std::to_string(dev_.caps().tier);
         if (auto r = makePipeline(lit_, "pbr", tier + "_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0", true); !r) {
             return r;
         }
@@ -607,7 +606,7 @@ private:
                 if (!unlit && !lightsGroup_) {
                     // space1 of the lit permutation (plan F3 Task 7): no punctual light, no shadow tile (the F2
                     // golden scene is IBL-only; an empty light list leaves the shading bit-identical).
-                    const bool t0 = dev_.caps().backend != Backend::Vulkan && dev_.caps().tier == 0;
+                    const bool t0 = dev_.caps().tier == 0;
                     const size_t lightsBytes = lightsCBSize(t0 ? kMaxLightsT0 : kMaxLightsT12);
                     std::vector<std::byte> zeros(std::max(lightsBytes, sizeof(ShadowsCB)));
                     auto lb = makeUniform(zeros.data(), lightsBytes, "pbr-spheres lights (none)");
