@@ -174,6 +174,21 @@ Result<void> D3D12Device::init(const DeviceDesc& desc) {
     if (FAILED(hr)) {
         return std::unexpected(hrError("CreateCommandList", hr));
     }
+    if (UINT64 ticks = 0; SUCCEEDED(queue_->GetTimestampFrequency(&ticks)) && ticks > 0) {
+        D3D12_QUERY_HEAP_DESC th{};
+        th.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+        th.Count = 2 * kFramesInFlight;
+        if (hr = device_->CreateQueryHeap(&th, IID_PPV_ARGS(&timestampHeap_)); FAILED(hr)) {
+            return std::unexpected(hrError("CreateQueryHeap (timestamps)", hr));
+        }
+        auto buffer = hostBuffer(th.Count * sizeof(uint64_t), D3D12_HEAP_TYPE_READBACK, "CreateResource (timestamps)",
+                                 nullptr);
+        if (!buffer) {
+            return std::unexpected(buffer.error());
+        }
+        timestamps_ = std::move(*buffer);
+        timestampFrequency_ = ticks;
+    }
     rtvHeap_.init(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kRtvHeapDescriptors);
     dsvHeap_.init(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_DSV, kDsvHeapDescriptors);
     srvHeap_.init(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1024);
@@ -276,8 +291,7 @@ void D3D12Device::queryCaps() {
     caps_.rayTracing = SUCCEEDED(device_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &o5, sizeof(o5))) &&
                        o5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_0;
     caps_.bindless = tier2; // unbounded SRV ranges, unpopulated descriptors allowed
-    UINT64 frequency = 0;
-    caps_.timestampQueries = SUCCEEDED(queue_->GetTimestampFrequency(&frequency)) && frequency > 0;
+    caps_.timestampQueries = timestampHeap_ != nullptr;
 }
 
 // --- teardown ---------------------------------------------------------------------------------------
@@ -301,6 +315,8 @@ D3D12Device::~D3D12Device() {
     for (Frame& f : frames_) {
         f.allocator.Reset();
     }
+    timestampHeap_.Reset();
+    timestamps_.Reset();
     rtvHeap_.shutdown();
     dsvHeap_.shutdown();
     srvHeap_.shutdown();
@@ -377,12 +393,38 @@ Result<void> D3D12Device::submitList(ID3D12GraphicsCommandList* list, uint64_t& 
     return {};
 }
 
+void D3D12Device::readTimestamps() {
+    for (uint32_t i = 0; i < kFramesInFlight; ++i) {
+        const uint32_t slot = (frameIndex_ + i) % kFramesInFlight;
+        Frame& f = frames_[slot];
+        if (!f.timed || f.serial > completedSerial_) {
+            continue;
+        }
+        f.timed = false;
+        const D3D12_RANGE range{2 * slot * sizeof(uint64_t), (2 * slot + 2) * sizeof(uint64_t)};
+        void* p = nullptr;
+        if (SUCCEEDED(timestamps_->GetResource()->Map(0, &range, &p))) {
+            const uint64_t* ticks = static_cast<const uint64_t*>(p) + 2 * slot;
+            gpuFrameMs_ = ticks[1] > ticks[0] ? double(ticks[1] - ticks[0]) * 1000.0 / double(timestampFrequency_) : 0.0;
+            const D3D12_RANGE none{0, 0}; // the CPU wrote nothing
+            timestamps_->GetResource()->Unmap(0, &none);
+        }
+    }
+}
+
 Result<void> D3D12Device::submitFrame() {
     Frame& f = frames_[frameIndex_];
+    if (timing_) {
+        frameList_->EndQuery(timestampHeap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * frameIndex_ + 1);
+        frameList_->ResolveQueryData(timestampHeap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * frameIndex_, 2,
+                                     timestamps_->GetResource(), 2 * frameIndex_ * sizeof(uint64_t));
+    }
     const auto uploads = flushTransfers(); // before the frame's list, on the same queue
     recording_ = false;
     ++frameEpoch_;
     const auto r = submitList(frameList_.Get(), f.serial);
+    f.timed = timing_ && f.serial != 0;
+    timing_ = false;
     if (f.serial == 0) {
         f.serial = nextSerial_ - 1; // not submitted: nothing of this frame is on the GPU
     }
@@ -403,12 +445,18 @@ ICommandList& D3D12Device::beginFrame() {
             ENG_LOG_ERROR("{}", r.error().message);
         } else {
             runDeferred(false);
+            readTimestamps();
+            f.timed = false;
             HRESULT hr = f.allocator->Reset();
             if (SUCCEEDED(hr)) {
                 hr = frameList_->Reset(f.allocator.Get(), nullptr);
             }
             if (SUCCEEDED(hr)) {
                 list = frameList_.Get();
+                if (timestampHeap_) {
+                    list->EndQuery(timestampHeap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2 * frameIndex_);
+                    timing_ = true;
+                }
             } else {
                 ENG_LOG_ERROR("{}", hrError("open the frame's command list", hr).message);
             }
@@ -435,6 +483,7 @@ Result<void> D3D12Device::submitAndWait() {
         return r;
     }
     runDeferred(false);
+    readTimestamps();
     if (validationErrors_ > 0) {
         return std::unexpected(validationError());
     }

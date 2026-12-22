@@ -187,6 +187,7 @@ public:
     Result<Image> readback(TextureHandle texture) override;
     Result<std::vector<std::byte>> readbackSubresource(TextureHandle texture, uint32_t mip, uint32_t layer) override;
     uint32_t validationErrorCount() const override { return validationErrors_.load(); }
+    double gpuFrameMs() const override { return gpuFrameMs_; }
     NativeHandles nativeHandles() const override;
 
     // --- internal (backend files) ---
@@ -267,6 +268,12 @@ private:
     uint64_t nextSerial_ = 1;      // serial of the next submission
     uint64_t completedSerial_ = 0; // every submission <= this has finished on the GPU
     std::unique_ptr<VulkanCommandList> cmdList_;
+    // GPU frame time (plan F7 Task 4): timestamps 2 i and 2 i + 1 of frame slot i, read by waitFrame after its fence. Null
+    // without DeviceCaps::timestampQueries.
+    VkQueryPool timestampPool_ = VK_NULL_HANDLE;
+    double timestampPeriodNs_ = 0.0;
+    uint64_t timestampMask_ = 0; // the queue family's timestampValidBits
+    double gpuFrameMs_ = 0.0;
 
     // Readback: own pool / buffer / fence (outside the frames).
     VkCommandPool transferPool_ = VK_NULL_HANDLE;

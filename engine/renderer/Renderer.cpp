@@ -859,7 +859,9 @@ std::vector<AnimationLayer> Renderer::animationLayers(SceneHandle handle) const 
 }
 
 FrameStats Renderer::frameStats() const {
-    return impl_->stats;
+    FrameStats s = impl_->stats;
+    s.gpuFrameMs = impl_->dev->gpuFrameMs(); // the newest finished frame at the time of the call
+    return s;
 }
 
 std::vector<FeatureStatus> Renderer::capabilityTable(SceneHandle handle) const {

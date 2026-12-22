@@ -325,3 +325,10 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 | `Renderer::compiledBackends()` lists `Backend::D3D12` in Windows builds (CMake `ENG_RHI_D3D12`, default ON), after Vulkan and D3D11. Built-in scenes render from plan F7 Task 3 on; a glTF scene fails until plan F7 Task 5 (exit 2, a T1 shader key that the dxil pack does not have) | the D3D12 device, resources, upload and readback exist |
 | `rhi::NativeHandles` gains `d3d12Device` (`ID3D12Device*`) and `d3d12Queue` (`ID3D12CommandQueue*`, direct queue), null on the other backends | plan F7 Task 2 |
 | `rhi::DeviceCaps` comments: D3D12 `mipGen` = render + filter, `maxBindingsPerStage` follows the resource binding tier | documentation only |
+
+## F7 (plan F7 Task 4): GPU frame time
+
+| Change | Why |
+|---|---|
+| `FrameStats::gpuFrameMs` (appended) | GPU milliseconds from the first to the last command of the last finished frame, from timestamp queries (`rhi::DeviceCaps::timestampQueries`; 0 without them or before the first finished frame). Offscreen it is the last `renderFrame`; in a window an earlier frame, because reading never waits. Uploads and readbacks are not part of a frame |
+| headless `--bench`: the `frame_stats` line ends with `gpu_frame_ms=<f>` (average over the timed frames) | the K-E cross-backend table (`scripts/bench_compare.py --cross`) |

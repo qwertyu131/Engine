@@ -3,6 +3,8 @@
 Usage:
     python scripts/bench_compare.py --a <headless A> --b <headless B> --scenes scripts/bench_scenes.json
                                     [--runs 5] [--frames 300] [--size 2560x1440] [--out <dir>]
+    python scripts/bench_compare.py --cross --b <headless> --scenes scripts/bench_scenes.json [--ref vulkan,d3d11]
+                                    [--backend d3d12] [--runs 5] [--frames 300] [--size 2560x1440] [--out <dir>]
 
 For run index i = 1..runs, every (scene, backend) of the scenes file is rendered by A, then by B, in the file's fixed
 order (A, B, A, B, ...), each `headless --backend <b> --scene <scene> <args> --width W --height H --bench <frames>
@@ -24,8 +26,16 @@ Exit codes:
        steps (...)". The numbers then measure the 15.625 ms system timer tick, not the frame: a binary whose D3D11
        GPU wait polls GetData(EVENT) (before the F5 ID3D11Fence wait) blocks on the tick. Checked before the noise and
        regression rules; a floored pass is not compared.
+
+--cross (plan F7 Task 4) compares the backends of ONE binary: for every run and scene the --ref backends, then
+--backend, each with --no-validation (the cost of the backends, not of their debug layers). It reports per scene the
+median frame_ms_avg of each backend, the ratio --backend / reference and, when the binary prints gpu_frame_ms, the median
+GPU frame time; <out>/bench_cross.json and bench_cross.md. A ratio is information: the exit code is 0, 2, 3 or 4, never 1.
+
 Scenes file: {"scenes": [{"name", "scene" (builtin:* or repo-relative path), "args": [...], "backends": [...],
-"baseline" (optional, plan F6 Task 7: the phase that added the scene, e.g. "F6")}]}. A scene with "baseline" is measured
+"baseline" (optional, plan F6 Task 7: the phase that added the scene, e.g. "F6"), "crossBackends" (optional, plan F7
+Task 4: the backends --cross may run the scene on, default all; "backends" stays vulkan / d3d11 as long as the previous
+phase's binary has no d3d12)}]}. A scene with "baseline" is measured
 and reported like the others (noise and timer-floor rules included), but its delta is not a regression: binary A (the
 previous phase's gate) cannot render what the scene measures (DragonAttenuation's transmission pass), so its numbers
 are the new phase's baseline, gated from the next phase on (drop the key then).
@@ -46,10 +56,14 @@ EXIT_REGRESSION, EXIT_ERROR, EXIT_NOISY = 1, 2, 3
 NOISE_LIMIT = 1.25
 REGRESSION_PCT = 10.0
 FRAME_MS = re.compile(r"frame_ms_avg=([0-9.eE+-]+)")
+GPU_MS = re.compile(r"\bgpu_frame_ms=([0-9.eE+-]+)")
 FRAME_P95 = re.compile(r"frame_ms_p95=([0-9.eE+-]+)")
 EXIT_TIMER_FLOOR = 4
 TICK_MS = 15.625  # the default Windows system timer period (64 Hz)
 NOISY_MESSAGE = "noisy pass: rerun the whole pass on an idle machine"
+
+
+CROSS_BACKENDS = ("vulkan", "d3d11", "d3d12")
 
 
 class BenchError(Exception):
@@ -82,6 +96,10 @@ def load_scenes(path: Path) -> list[dict]:
         b = s.get("backends")
         if not isinstance(b, list) or not b or not all(x in ("vulkan", "d3d11") for x in b):
             raise BenchError(f"scene '{s['name']}': 'backends' must be a non-empty list of vulkan / d3d11")
+        cb = s.get("crossBackends", list(CROSS_BACKENDS))
+        if not isinstance(cb, list) or not cb or not all(x in CROSS_BACKENDS for x in cb):
+            raise BenchError(f"scene '{s['name']}': 'crossBackends' must be a non-empty list of "
+                             f"{' / '.join(CROSS_BACKENDS)}")
         if "baseline" in s and (not isinstance(s["baseline"], str) or not s["baseline"]):
             raise BenchError(f"scene '{s['name']}': 'baseline' must be a non-empty string (the phase that added it)")
     return scenes
@@ -95,16 +113,16 @@ def headless_command(exe: str, scene: dict, backend: str, frames: int, size: tup
             "--out", str(out_png)]
 
 
-def run_once(cmd: list[str]) -> tuple[float, float | None]:
-    """(frame_ms_avg, frame_ms_p95 or None when the binary does not print it)."""
+def run_headless(cmd: list[str]) -> tuple[float, float | None, float | None]:
+    """(frame_ms_avg, frame_ms_p95, gpu_frame_ms); None for a value the binary does not print."""
     p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         raise BenchError(f"exit {p.returncode}: {subprocess.list2cmdline(cmd)}\n{(p.stderr or '')[-2000:]}")
     m = FRAME_MS.search(p.stdout or "")
     if not m:
         raise BenchError(f"no frame_ms_avg in the output of {subprocess.list2cmdline(cmd)}")
-    q = FRAME_P95.search(p.stdout or "")
-    return float(m.group(1)), (float(q.group(1)) if q else None)
+    q, g = FRAME_P95.search(p.stdout or ""), GPU_MS.search(p.stdout or "")
+    return float(m.group(1)), (float(q.group(1)) if q else None), (float(g.group(1)) if g else None)
 
 
 def _on_tick_step(avg_median: float) -> bool:
@@ -149,6 +167,10 @@ def parse_size(text: str) -> tuple[int, int]:
     return int(m.group(1)), int(m.group(2))
 
 
+def spread(times: list[float]) -> float:
+    return max(times) / min(times) if min(times) > 0 else float("inf")
+
+
 def bench(a: str, b: str, scenes: list[dict], runs: int, frames: int, size: tuple[int, int], out: Path) -> dict:
     keys = [(s, be) for s in scenes for be in s["backends"]]
     times: dict[str, dict[str, list[float]]] = {f"{s['name']}.{be}": {"a": [], "b": []} for s, be in keys}
@@ -157,7 +179,7 @@ def bench(a: str, b: str, scenes: list[dict], runs: int, frames: int, size: tupl
     for i in range(runs):
         for s, be in keys:  # fixed interleaved order: A, B per (scene, backend)
             for label, exe in (("a", a), ("b", b)):
-                ms, p95 = run_once(headless_command(exe, s, be, frames, size, png))
+                ms, p95, _ = run_headless(headless_command(exe, s, be, frames, size, png))
                 times[f"{s['name']}.{be}"][label].append(ms)
                 p95s[f"{s['name']}.{be}"][label].append(p95)
                 print(f"run {i + 1}/{runs} {s['name']} {be} {label.upper()}: frame_ms_avg {ms:.3f}", flush=True)
@@ -172,8 +194,8 @@ def bench(a: str, b: str, scenes: list[dict], runs: int, frames: int, size: tupl
         if s.get("baseline"):
             results[k]["baseline"] = s["baseline"]  # plan F6 Task 7: reported, not gated
         for label, t in (("A", ta), ("B", tb)):
-            if min(t) <= 0 or max(t) / min(t) > NOISE_LIMIT:
-                noisy.append(f"{k} {label} (max / min {max(t) / min(t) if min(t) > 0 else float('inf'):.3f})")
+            if spread(t) > NOISE_LIMIT:
+                noisy.append(f"{k} {label} (max / min {spread(t):.3f})")
     groups: dict[str, dict[str, list[tuple[float, float | None]]]] = {}
     for (s, be) in keys:
         k = f"{s['name']}.{be}"
@@ -199,11 +221,87 @@ def write_reports(res: dict, out: Path) -> None:
     (out / "bench.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def bench_cross(exe: str, scenes: list[dict], refs: list[str], backend: str, runs: int, frames: int,
+                size: tuple[int, int], out: Path) -> dict:
+    plan = []  # (scene, its backends in run order)
+    for s in scenes:
+        allowed = s.get("crossBackends", CROSS_BACKENDS)
+        used = [r for r in refs if r in allowed]
+        if backend in allowed and used:
+            plan.append((s, used + [backend]))
+        else:
+            print(f"bench_compare: {s['name']}: skipped (crossBackends {', '.join(allowed)})")
+    if not plan:
+        raise BenchError(f"--cross: no scene runs on {backend} and one of {', '.join(refs)}")
+    samples = {(s["name"], be): [] for s, bes in plan for be in bes}
+    for i in range(runs):
+        for s, bes in plan:
+            for be in bes:
+                cmd = headless_command(exe, s, be, frames, size, out / "last.png") + ["--no-validation"]
+                samples[s["name"], be].append(run_headless(cmd))
+                print(f"run {i + 1}/{runs} {s['name']} {be}: frame_ms_avg {samples[s['name'], be][-1][0]:.3f}", flush=True)
+    results, noisy, groups = {}, [], {}
+    for s, bes in plan:
+        n = s["name"]
+        times = {be: [t for t, _, _ in samples[n, be]] for be in bes}
+        medians = {be: statistics.median(t) for be, t in times.items()}
+        gpu = {be: [g for _, _, g in samples[n, be] if g is not None] for be in bes}
+        results[n] = {"runs": times, "p95": {be: [p for _, p, _ in samples[n, be]] for be in bes}, "medians": medians,
+                      "gpu_medians": {be: statistics.median(g) for be, g in gpu.items() if g},
+                      "ratios": {be: medians[backend] / medians[be] if medians[be] > 0 else float("inf")
+                                 for be in bes[:-1]}}
+        noisy += [f"{n}.{be} (max / min {spread(t):.3f})" for be, t in times.items() if spread(t) > NOISE_LIMIT]
+        for be in bes:
+            groups.setdefault(f"{be} B", {})[n] = [(t, p) for t, p, _ in samples[n, be]]
+    return {"b": exe, "refs": refs, "backend": backend, "runs": runs, "frames": frames, "size": f"{size[0]}x{size[1]}",
+            "results": results, "noisy": bool(noisy), "noisyPairs": noisy, "timerFloor": timer_floor_suspects(groups)}
+
+
+def write_cross_reports(res: dict, out: Path) -> None:
+    (out / "bench_cross.json").write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
+    refs, backend = res["refs"], res["backend"]
+    columns = refs + [backend]
+
+    def table(title: list[str], rows: list[list[str]]) -> list[str]:
+        return ["", *("| " + " | ".join(r) + " |" for r in (title, ["---"] * len(title), *rows))]
+
+    def number(values: dict, key: str, digits: int) -> str:
+        return f"{values[key]:.{digits}f}" if key in values else "-"
+
+    lines = [f"# bench_compare --cross: {res['runs']} x {res['frames']} frames at {res['size']}, validation off", "",
+             f"Binary: `{res['b']}`"]
+    lines += table(["scene"] + [f"{be} ms" for be in columns] + [f"{backend} / {r}" for r in refs],
+                   [[n] + [number(r["medians"], be, 3) for be in columns] + [number(r["ratios"], x, 2) for x in refs]
+                    for n, r in res["results"].items()])
+    if any(r["gpu_medians"] for r in res["results"].values()):
+        lines += table(["scene"] + [f"{be} GPU ms" for be in columns],
+                       [[n] + [number(r["gpu_medians"], be, 3) for be in columns] for n, r in res["results"].items()])
+    if res["noisy"]:
+        lines += ["", f"**{NOISY_MESSAGE}**: " + ", ".join(res["noisyPairs"])]
+    lines += [line for t in res["timerFloor"] for line in ("", f"**timer floor**: {t}")]
+    (out / "bench_cross.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def pass_problem(res: dict) -> int | None:
+    """The exit code of a pass that cannot be compared (timer floor before noise), None for a usable one."""
+    for t in res["timerFloor"]:
+        print(f"bench_compare: timer floor: {t}", file=sys.stderr)
+    if res["timerFloor"]:
+        return EXIT_TIMER_FLOOR
+    if res["noisy"]:
+        print(f"bench_compare: {NOISY_MESSAGE}: " + ", ".join(res["noisyPairs"]), file=sys.stderr)
+        return EXIT_NOISY
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--a", required=True, help="baseline headless binary (previous phase's gate)")
+    ap.add_argument("--a", help="baseline headless binary (previous phase's gate)")
     ap.add_argument("--b", required=True, help="headless binary under test")
     ap.add_argument("--scenes", required=True, help="scenes file, e.g. scripts/bench_scenes.json")
+    ap.add_argument("--cross", action="store_true", help="compare the backends of --b with each other (plan F7 Task 4)")
+    ap.add_argument("--ref", help="--cross: comma-separated reference backends (default vulkan,d3d11)")
+    ap.add_argument("--backend", choices=CROSS_BACKENDS, help="--cross: the backend under test (default d3d12)")
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--frames", type=int, default=300)
     ap.add_argument("--size", default="2560x1440")
@@ -216,9 +314,28 @@ def main(argv: list[str] | None = None) -> int:
         if args.runs < 1 or args.frames < 1:
             raise BenchError("--runs and --frames must be >= 1")
         size = parse_size(args.size)
+        if not args.cross and (args.ref is not None or args.backend is not None):
+            raise BenchError("--ref and --backend need --cross")
+        if not args.cross and args.a is None:
+            raise BenchError("--a is required (or --cross to compare the backends of --b)")
+        if args.cross and args.a is not None:
+            raise BenchError("--a does not go with --cross (one binary, --b)")
+        backend = args.backend or "d3d12"
+        refs = (args.ref or "vulkan,d3d11").split(",")
+        if len(set(refs)) != len(refs) or not all(r in CROSS_BACKENDS and r != backend for r in refs):
+            raise BenchError(f"--ref expects different backends of {', '.join(CROSS_BACKENDS)} other than {backend} "
+                             f"(got '{args.ref}')")
         scenes = load_scenes(Path(args.scenes))
         out = Path(args.out)
         out.mkdir(parents=True, exist_ok=True)
+        if args.cross:
+            res = bench_cross(args.b, scenes, refs, backend, args.runs, args.frames, size, out)
+            write_cross_reports(res, out)
+            for n, r in res["results"].items():
+                print(f"{n}: " + ", ".join(f"{be} {ms:.3f} ms" for be, ms in r["medians"].items()) + "; "
+                      + ", ".join(f"{backend} / {ref} {x:.2f}" for ref, x in r["ratios"].items()))
+            print(f"bench_compare: reports {out / 'bench_cross.md'}")
+            return pass_problem(res) or 0
         res = bench(args.a, args.b, scenes, args.runs, args.frames, size, out)
         write_reports(res, out)
     except BenchError as e:
@@ -230,13 +347,8 @@ def main(argv: list[str] | None = None) -> int:
     for r in res["results"].values():
         print(f"{r['scene']} {r['backend']}: A median {r['a_median']:.3f} ms, B {r['b_median']:.3f} ms "
               f"({r['delta_pct']:+.1f} %)")
-    for t in res["timerFloor"]:
-        print(f"bench_compare: timer floor: {t}", file=sys.stderr)
-    if res["timerFloor"]:
-        return EXIT_TIMER_FLOOR
-    if res["noisy"]:
-        print(f"bench_compare: {NOISY_MESSAGE}: " + ", ".join(res["noisyPairs"]), file=sys.stderr)
-        return EXIT_NOISY
+    if (problem := pass_problem(res)) is not None:
+        return problem
     regressions = [k for k, r in res["results"].items() if r["delta_pct"] > REGRESSION_PCT and not r.get("baseline")]
     if regressions:
         print(f"bench_compare: regression > 10 %: {', '.join(regressions)}", file=sys.stderr)

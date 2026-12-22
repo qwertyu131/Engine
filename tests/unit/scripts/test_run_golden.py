@@ -10,6 +10,7 @@ import importlib.util
 import json
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -752,6 +753,287 @@ class F5CaseKeysTest(unittest.TestCase):
         self.assertEqual(st["c1"]["status"], "FAIL")
 
 
+class MirrorFakeRun(KeysFakeRun):
+    """KeysFakeRun that also answers `--backend d3d12 --dump-caps`."""
+
+    def __init__(self, **kw):
+        kw.setdefault("identity", {"vulkan": ("GPU X", "1.4.1"), "d3d11": ("GPU X", "11_1"), "d3d12": ("GPU X", "12_2")})
+        super().__init__(**kw)
+
+    def backends(self) -> list[tuple[str, str]]:
+        return [(Path(c[c.index("--out") + 1]).stem, c[c.index("--backend") + 1]) for c in self.headless_calls]
+
+
+def mirror_config(**kw) -> dict:
+    cfg = {"phase": "f07", "backend": "d3d12", "phases": ["fx"],
+           "consistency": {"d3d11": {"thresholdFlip": 0.01, "thresholdReason": "d3d11 bound"},
+                           "vulkan": {"thresholdFlip": 0.02, "thresholdReason": "vulkan bound"}},
+           "overrides": {}}
+    cfg.update(kw)
+    return cfg
+
+
+class MirrorTest(unittest.TestCase):
+    """Plan F7 Task 4: `--mirror d3d12` derives the d3d12 cases of a phase from its committed manifest."""
+
+    HEADER = HashBaselineTest.HEADER
+
+    def setUp(self):
+        import hashlib
+        self.black = hashlib.sha256(png_rgba(4, 4, bytes(64))).hexdigest()
+        self.tmp = Path(tempfile.mkdtemp(prefix="eng-rg-"))
+        self.golden_dir = self.tmp / "tests" / "golden"
+        (self.golden_dir / "fx").mkdir(parents=True)
+        (self.golden_dir / "f07").mkdir()
+        self._orig = (rg.find_exe, rg.subprocess.run, rg.GOLDEN_DIR, rg.current_commit)
+        rg.find_exe = lambda build_dir, subdir, name, config: Path(name)
+        rg.GOLDEN_DIR = self.golden_dir
+        rg.current_commit = lambda: "def5678"
+
+    def tearDown(self):
+        rg.find_exe, rg.subprocess.run, rg.GOLDEN_DIR, rg.current_commit = self._orig
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def twins(self, stem="a", d3d11=None, vulkan=None, **kw) -> list[dict]:
+        return [render_case(f"{stem}.d3d11", backend="d3d11", **{**kw, **(d3d11 or {})}),
+                render_case(f"{stem}.vulkan", backend="vulkan", **{**kw, **(vulkan or {})})]
+
+    def write(self, cases: list[dict], config: dict | None = None, hashes: dict[str, str] | None = None) -> None:
+        (self.golden_dir / "fx" / "cases.json").write_text(json.dumps({"phase": "fx", "cases": cases}), encoding="utf-8")
+        (self.golden_dir / "f07" / "mirror.json").write_text(json.dumps(config or mirror_config()), encoding="utf-8")
+        if hashes is None:
+            hashes = {c["name"]: self.black for c in cases if "compareWith" not in c}
+        (self.golden_dir / "fx" / "render_hashes.txt").write_text(
+            "\n".join([self.HEADER] + [f"{h}  {n}" for n, h in sorted(hashes.items())]) + "\n", encoding="utf-8")
+
+    def mirror(self, cases: list[dict], **config) -> "rg.Mirror":
+        self.write(cases, mirror_config(**config))
+        return rg.load_mirror("d3d12", "fx")
+
+    def main(self, fake, *args: str) -> tuple[int, dict, str]:
+        import contextlib
+        import io
+        rg.subprocess.run = fake
+        so = io.StringIO()
+        with contextlib.redirect_stdout(so), contextlib.redirect_stderr(so):
+            rc = rg.main(["--phase", "fx", "--build-dir", str(self.tmp), "--out-dir", str(self.tmp / "out"), *args])
+        results = self.tmp / "out" / "results.json"
+        res = json.loads(results.read_text(encoding="utf-8")) if results.is_file() else {"cases": []}
+        return rc, {c["name"]: c for c in res["cases"]}, so.getvalue()
+
+    def test_names_and_source_case(self):
+        cases = self.twins("a", vulkan={"cvars": ["r.X=1"]}) + [
+            render_case("sg.d3d11.wide", backend="d3d11"), render_case("only.vulkan", backend="vulkan"),
+            {"name": "a.vulkan_vs_d3d11", "test": "a.vulkan", "compareWith": "a.d3d11", "thresholdFlip": 0.01,
+             "thresholdReason": "x"}]
+        m = self.mirror(cases)
+        self.assertEqual([c["name"] for c in m.cases if "compareWith" not in c],
+                         ["a.d3d12", "sg.d3d12.wide", "only.d3d12"])
+        a = m.cases[0]
+        self.assertEqual(a["backend"], "d3d12")
+        self.assertNotIn("cvars", a)  # the d3d11 twin is the source
+        self.assertEqual([(c["name"], c["test"], c["compareWith"], c["thresholdFlip"], c["thresholdReason"])
+                          for c in m.cases if "compareWith" in c],
+                         [("a.d3d12_vs_d3d11", "a.d3d12", "a.d3d11", 0.01, "d3d11 bound"),
+                          ("a.d3d12_vs_vulkan", "a.d3d12", "a.vulkan", 0.02, "vulkan bound"),
+                          ("sg.d3d12.wide_vs_d3d11", "sg.d3d12.wide", "sg.d3d11.wide", 0.01, "d3d11 bound"),
+                          ("only.d3d12_vs_vulkan", "only.d3d12", "only.vulkan", 0.02, "vulkan bound")])
+        self.assertEqual(sorted(m.partners), ["a.d3d11", "a.vulkan", "only.vulkan", "sg.d3d11.wide"])
+
+    def test_threshold_is_the_larger_twin_value(self):
+        cases = self.twins("a", d3d11={"thresholdFlip": 0.01, "thresholdReason": "own"},
+                           vulkan={"thresholdFlip": 0.03, "thresholdReason": "filtering"})
+        cases += self.twins("b", d3d11={"thresholdFlip": 0.04, "thresholdReason": "own"},
+                            vulkan={"thresholdFlip": 0.03, "thresholdReason": "filtering"})
+        # No threshold = golden's default 0.05, which is larger than 0.03.
+        cases += self.twins("c", vulkan={"thresholdFlip": 0.03, "thresholdReason": "filtering"})
+        del cases[4]["thresholdFlip"], cases[4]["thresholdReason"]
+        m = {c["name"]: c for c in self.mirror(cases).cases}
+        self.assertEqual((m["a.d3d12"]["thresholdFlip"], m["a.d3d12"]["thresholdReason"]), (0.03, "filtering"))
+        self.assertEqual((m["b.d3d12"]["thresholdFlip"], m["b.d3d12"]["thresholdReason"]), (0.04, "own"))
+        self.assertNotIn("thresholdFlip", m["c.d3d12"])
+
+    def test_relations_and_out_are_rewritten(self):
+        cases = self.twins("a", d3d11={"out": "build/x/\u00e7 a d3d11.png"}) + [
+            render_case("b.d3d11", backend="d3d11", sameAs="a.d3d11"),
+            render_case("c.d3d11", backend="d3d11", differsFrom={"case": "a.d3d11", "minMeanFlip": 0.1})]
+        m = {c["name"]: c for c in self.mirror(cases).cases}
+        self.assertEqual(m["a.d3d12"]["out"], "build/x/\u00e7 a d3d12.png")
+        self.assertEqual(m["b.d3d12"]["sameAs"], "a.d3d12")
+        self.assertEqual(m["c.d3d12"]["differsFrom"], {"case": "a.d3d12", "minMeanFlip": 0.1})
+
+    def test_feature_level_cases_are_skipped_and_counted(self):
+        cases = self.twins("a") + [render_case("a.fl10.d3d11", backend="d3d11", d3d11FeatureLevel="10_0")]
+        self.write(cases)
+        self.assertEqual(rg.load_mirror("d3d12", "fx").skipped, ["a.fl10.d3d11"])
+        rc, st, log = self.main(MirrorFakeRun(), "--mirror", "d3d12")
+        self.assertEqual(rc, 0, log)
+        self.assertIn("mirror d3d12 of fx: 1 case(s), 2 pair(s); 1 d3d11FeatureLevel case(s) skipped (T0", log)
+        self.assertEqual(sorted(st), ["a.d3d12", "a.d3d12_vs_d3d11", "a.d3d12_vs_vulkan"])
+
+    def test_expected_fail_cap_is_per_mirrored_set(self):
+        # 9 of 90 renders would be within 10 % in the source; the mirror has 45 renders, so its cap is 4.
+        cases = [c for i in range(45) for c in self.twins(f"c{i}", set="s", **({"expectedFail": "known"} if i < 5 else {}))]
+        self.write(cases)
+        fake = MirrorFakeRun(statuses={f"c{i}.d3d12": "FAIL" for i in range(5)})
+        rc, st, log = self.main(fake, "--mirror", "d3d12")
+        self.assertEqual(st["c0.d3d12"]["status"], "XFAIL")
+        self.assertEqual(rc, 1, log)
+        self.assertIn("set s: 5 expected-fail cases exceed the cap of 4", log)
+
+    def test_overrides(self):
+        cases = self.twins("a", d3d11={"thresholdFlip": 0.02, "thresholdReason": "r"})
+        probe = {"x": 0, "y": 0, "rgba": [0, 0, 0, 0], "tol": 0}
+        m = {c["name"]: c for c in self.mirror(cases, overrides={
+            "a.d3d12": {"probes": [probe]},
+            "a.d3d12_vs_vulkan": {"thresholdFlip": 0.027, "thresholdReason": "driver filtering"}}).cases}
+        self.assertEqual(m["a.d3d12"]["probes"], [probe])
+        self.assertEqual((m["a.d3d12_vs_vulkan"]["thresholdFlip"], m["a.d3d12_vs_vulkan"]["thresholdReason"]),
+                         (0.027, "driver filtering"))
+        for bad, msg in (({"nope.d3d12": {"probes": []}}, "override 'nope.d3d12' matches no mirrored case or pair"),
+                         ({"a.d3d11": {"probes": []}}, "override 'a.d3d11' matches no"),
+                         ({"a.d3d12": {"thresholdFlip": 0.03, "thresholdReason": "x"}}, "above the larger twin value"),
+                         ({"a.d3d12_vs_vulkan": {"thresholdFlip": 0.03}}, "needs a 'thresholdReason'"),
+                         ({"a.d3d12_vs_vulkan": {"probes": [probe]}}, "'probes' is a render-case key"),
+                         ({"a.d3d12": {"cvars": []}}, "unknown key 'cvars'")):
+            with self.subTest(bad=bad):
+                self.write(cases, mirror_config(overrides=bad))
+                rc, _, log = self.main(MirrorFakeRun(), "--mirror", "d3d12")
+                self.assertEqual(rc, 2, log)
+                self.assertIn(msg, log)
+
+    def test_override_of_another_phase_is_known(self):
+        (self.golden_dir / "fy").mkdir()
+        (self.golden_dir / "fy" / "cases.json").write_text(
+            json.dumps({"phase": "fy", "cases": self.twins("z")}), encoding="utf-8")
+        m = self.mirror(self.twins("a"), phases=["fx", "fy"],
+                        overrides={"z.d3d12_vs_d3d11": {"thresholdFlip": 0.011, "thresholdReason": "x"}})
+        self.assertEqual({c["name"] for c in m.cases}, {"a.d3d12", "a.d3d12_vs_d3d11", "a.d3d12_vs_vulkan"})
+
+    def test_phase_not_mirrored_and_option_errors(self):
+        self.write(self.twins("a"), mirror_config(phases=["f02"]))
+        rc, _, log = self.main(MirrorFakeRun(), "--mirror", "d3d12")
+        self.assertEqual(rc, 2, log)
+        self.assertIn("phase 'fx' is not in 'phases'", log)
+        self.write(self.twins("a"))
+        for args, msg in ((["--partner-dir", str(self.tmp)], "--partner-dir needs --mirror"),
+                          (["--jobs", "0"], "--jobs must be >= 1"),
+                          (["--mirror", "d3d12", "--partner-dir", str(self.tmp / "out")], "is the output directory"),
+                          (["--mirror", "d3d12", "--partner-dir", str(self.tmp / "none")], "is not a directory")):
+            rc, _, log = self.main(MirrorFakeRun(), *args)
+            self.assertEqual(rc, 2, log)
+            self.assertIn(msg, log)
+
+    def test_partners_are_rendered_without_partner_dir(self):
+        # The partner's own "out" belongs to the normal run: this run renders it into its own directory.
+        self.write(self.twins("a", d3d11={"out": "build/f7_mirror_test/a d3d11.png"}))
+        fake = MirrorFakeRun()
+        try:
+            rc, st, log = self.main(fake, "--mirror", "d3d12")
+        finally:
+            shutil.rmtree(REPO / "build" / "f7_mirror_test", ignore_errors=True)
+        self.assertEqual(rc, 0, log)
+        self.assertEqual(sorted(b for _, b in fake.backends()), ["d3d11", "d3d12", "vulkan"])
+        self.assertIn(("a.d3d11", "d3d11"), fake.backends())
+        self.assertEqual(st["a.d3d12_vs_d3d11"]["backendPair"], "d3d12 vs d3d11")
+
+    def test_partner_dir_must_hold_the_baseline_renders(self):
+        self.write(self.twins("a"))
+        partner = self.tmp / "partner"
+        (partner / "render").mkdir(parents=True)
+        (partner / "render" / "a.d3d11.png").write_bytes(png_rgba(4, 4, bytes(64)))
+        (partner / "render" / "a.vulkan.png").write_bytes(png_rgba(4, 4, bytes([3]) * 64))
+        fake = MirrorFakeRun()
+        rc, st, log = self.main(fake, "--mirror", "d3d12", "--partner-dir", str(partner))
+        self.assertEqual(fake.backends(), [("a.d3d12", "d3d12")])
+        self.assertEqual(rc, 1, log)
+        self.assertEqual(st["a.d3d12"]["status"], "PASS")
+        self.assertEqual(st["a.d3d12_vs_d3d11"]["status"], "PASS")
+        self.assertEqual((st["a.d3d12_vs_vulkan"]["status"], st["a.d3d12_vs_vulkan"]["reason"]),
+                         ("FAIL", "partner-not-baseline"))
+        (partner / "render" / "a.vulkan.png").unlink()
+        rc, st, log = self.main(MirrorFakeRun(), "--mirror", "d3d12", "--partner-dir", str(partner))
+        self.assertEqual((rc, st["a.d3d12_vs_vulkan"]["reason"]), (1, "partner-not-baseline"), log)
+
+    def test_rendered_partner_that_is_not_the_baseline_fails_the_pair(self):
+        self.write(self.twins("a"))
+        rc, st, log = self.main(MirrorFakeRun(pixels={"a.vulkan": bytes([3]) * 64}), "--mirror", "d3d12")
+        self.assertEqual((rc, st["a.d3d12_vs_vulkan"]["reason"]), (1, "partner-not-baseline"), log)
+        # On another device the renders differ by nature: said, not failed (as the hash baseline of a normal run).
+        other = {"vulkan": ("GPU Y", "1.4.1"), "d3d11": ("GPU Y", "11_1"), "d3d12": ("GPU Y", "12_2")}
+        rc, st, log = self.main(MirrorFakeRun(pixels={"a.vulkan": bytes([3]) * 64}, identity=other), "--mirror", "d3d12")
+        self.assertEqual(rc, 0, log)
+        self.assertIn("partner renders not compared with their baseline: adapter GPU X", log)
+
+    def test_failed_partner_render_fails_only_its_pair(self):
+        self.write(self.twins("a"))
+        rc, st, log = self.main(MirrorFakeRun(exits={"a.vulkan": 4}), "--mirror", "d3d12")
+        self.assertEqual(rc, 1, log)
+        self.assertEqual((st["a.d3d12"]["status"], st["a.d3d12_vs_d3d11"]["status"]), ("PASS", "PASS"))
+        self.assertIn("a.vulkan: headless exited 4", st["a.d3d12_vs_vulkan"]["detail"])
+
+    def test_hash_file_of_the_mirror(self):
+        self.write(self.twins("a"))
+        before = (self.golden_dir / "fx" / "render_hashes.txt").read_bytes()
+        rc, _, log = self.main(MirrorFakeRun(), "--mirror", "d3d12", "--update-hashes")
+        self.assertEqual(rc, 0, log)
+        f = self.golden_dir / "f07" / "render_hashes.fx.txt"
+        self.assertEqual(f.read_text(encoding="utf-8").splitlines(),
+                         ["# adapter: GPU X; d3d12 12_2; config Debug; commit def5678", f"{self.black}  a.d3d12"])
+        self.assertEqual((self.golden_dir / "fx" / "render_hashes.txt").read_bytes(), before)
+        rc, _, log = self.main(MirrorFakeRun(), "--mirror", "d3d12")
+        self.assertEqual(rc, 0, log)
+        self.assertIn("hash baseline: 1 render(s) compared (render_hashes.fx.txt, 1 listed)", log)
+        rc, st, log = self.main(MirrorFakeRun(pixels={"a.d3d12": bytes([5]) * 64}), "--mirror", "d3d12")
+        self.assertEqual((rc, st["a.d3d12"]["reason"]), (1, "render-changed"), log)
+
+    def test_header_formats(self):
+        d3d12 = "# adapter: GPU X; d3d12 12_2; config Debug; commit abc1234"
+        self.assertEqual(rg.parse_hash_header(d3d12, ("d3d12",)),
+                         {"adapter": "GPU X", "d3d12": "12_2", "config": "Debug", "commit": "abc1234"})
+        self.assertEqual(rg.parse_hash_header(self.HEADER)["d3d11"], "11_1")
+        self.assertEqual(rg.format_hash_header({"adapter": "GPU X", "d3d12": "12_2"}, "Debug", "abc1234", ("d3d12",)), d3d12)
+        for line, backends in ((d3d12, rg.HASH_BACKENDS), (self.HEADER, ("d3d12",))):
+            with self.assertRaisesRegex(rg.DriverError, "render hash header must be"):
+                rg.parse_hash_header(line, backends)
+
+    def test_jobs_4_equals_jobs_1(self):
+        import time
+        self.write([c for i in range(12) for c in self.twins(f"c{i}")])
+
+        class Slow(MirrorFakeRun):
+            def __call__(self, cmd, **kw):
+                res = super().__call__(cmd, **kw)
+                if cmd[0] == "headless" and "--out" in cmd:
+                    name = Path(cmd[cmd.index("--out") + 1]).stem
+                    time.sleep(0.02 if "c0." in name else 0.001)  # the first case finishes last
+                    res.stdout = f"rendered {name}\n"
+                return res
+
+        def run(jobs: str, *args: str):
+            rc, _, log = self.main(Slow(exits={"c3.d3d11": 4}), "--jobs", jobs, *args)
+            return rc, log, json.loads((self.tmp / "out" / "results.json").read_text(encoding="utf-8"))
+
+        for args in ((), ("--mirror", "d3d12")):
+            self.assertEqual(run("1", *args), run("4", *args))
+
+    def test_committed_manifests_give_the_planned_counts(self):
+        rg.GOLDEN_DIR = REPO / "tests" / "golden"
+        counts, pairs, skipped = [], 0, 0
+        for phase in ("f02", "f03", "f04", "f05", "f06"):
+            m = rg.load_mirror("d3d12", phase)
+            renders = [c for c in m.cases if "compareWith" not in c]
+            counts.append(len(renders))
+            pairs += len(m.cases) - len(renders)
+            skipped += len(m.skipped)
+            for c in renders:
+                self.assertEqual(c["backend"], "d3d12")
+                self.assertNotIn("d3d11", c["name"] + c.get("out", ""))
+        self.assertEqual(counts, [4, 96, 59, 13, 117])
+        self.assertEqual(skipped, 65)
+        self.assertEqual(pairs, 7 + 192 + 118 + 18 + 233)  # every vulkan / d3d11 render case with a mirror
+
+
 class AnimationCaseKeysTest(unittest.TestCase):
     """plan F4 Task 1: "time", "animations", "d3d11FeatureLevel", "set" (validated; passed to headless)."""
 
@@ -994,6 +1276,15 @@ class PbrModelTest(unittest.TestCase):
         p = {q["name"]: tuple(q["rgba"]) for q in model.probes(256, 256) if q["kind"] == "background"}
         self.assertNotEqual(p["background top-left"], p["background top-right"])      # X mirror
         self.assertNotEqual(p["background top-left"], p["background bottom-left"])    # Y flip
+
+
+class ViewerLoadsRunGoldenTest(unittest.TestCase):
+    def test_run_viewer_loads_in_its_own_process(self):
+        # run_viewer.py loads run_golden.py by path. A dataclass there needs its module in sys.modules; in this process
+        # another test has already put it there.
+        proc = subprocess.run([sys.executable, str(REPO / "tests" / "viewer" / "run_viewer.py"), "--help"],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
 if __name__ == "__main__":

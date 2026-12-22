@@ -77,7 +77,8 @@
 //          timed frames: `frame_stats draws=<n> shadow_tiles=<n> shadow_tiles_drawn=<n> shadow_draws=<n>
 //          cpu_record_ms=<f> gpu_wait_ms=<f> transmission_ms=<f>` (counts rounded to the nearest integer; plan F6
 //          Task 7 appends transmission_ms, FrameStats::transmissionMs: the CPU span up to the end of the transmission
-//          pass, shadow recording and main-pass preparation included; 0 without the pass).
+//          pass, shadow recording and main-pass preparation included; 0 without the pass; plan F7 Task 4
+//          appends gpu_frame_ms=<f>, FrameStats::gpuFrameMs: the GPU's timestamps, 0 without timestamp queries).
 // --no-validation  (plan F5 Task 5, owner decision: a bounded diagnostic) creates the device without validation
 //          layers / debug layer (RendererDesc::validation = false). Accepted only together with --bench (otherwise
 //          exit 2 "--no-validation needs --bench"); prints `bench: validation off (diagnostic)`. Used only for the
@@ -1021,6 +1022,7 @@ int run(const std::vector<std::string>& args) {
         // Plan F5 Task 5: Renderer::frameStats() summed over the timed frames.
         double cpuRecordMs = 0.0, gpuWaitMs = 0.0, draws = 0.0, tiles = 0.0, tilesDrawn = 0.0, shadowDraws = 0.0;
         double transmissionMs = 0.0; // plan F6 Task 7
+        double gpuFrameMs = 0.0;     // plan F7 Task 4
         for (int i = 0; i < *opts->benchFrames; ++i) {
             if (renderer) {
                 advance(); // outside the timed span (a host call, not frame work)
@@ -1037,6 +1039,7 @@ int run(const std::vector<std::string>& args) {
                 tilesDrawn += fs.shadowTilesDrawn;
                 shadowDraws += fs.shadowDraws;
                 transmissionMs += fs.transmissionMs;
+                gpuFrameMs += fs.gpuFrameMs;
             } else {
                 frame = eng::makeTestPattern(opts->width, opts->height);
             }
@@ -1051,12 +1054,12 @@ int run(const std::vector<std::string>& args) {
         }
         if (renderer) {
             const double n = static_cast<double>(ms.size());
-            char line[256];
+            char line[320];
             std::snprintf(line, sizeof(line),
                           "frame_stats draws=%.0f shadow_tiles=%.0f shadow_tiles_drawn=%.0f shadow_draws=%.0f "
-                          "cpu_record_ms=%.6f gpu_wait_ms=%.6f transmission_ms=%.6f",
+                          "cpu_record_ms=%.6f gpu_wait_ms=%.6f transmission_ms=%.6f gpu_frame_ms=%.6f",
                           draws / n, tiles / n, tilesDrawn / n, shadowDraws / n, cpuRecordMs / n, gpuWaitMs / n,
-                          transmissionMs / n);
+                          transmissionMs / n, gpuFrameMs / n);
             std::cout << line << "\n";
         }
     } else if (renderer) {

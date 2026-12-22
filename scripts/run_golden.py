@@ -1,7 +1,8 @@
 """Golden-image driver: headless render -> golden batch -> probes -> HTML report (plan F0 Task 5, F2 Task 5).
 
 Usage:
-    python scripts/run_golden.py --phase f02 --build-dir build/win-msvc [--config Debug] [--out-dir DIR]
+    python scripts/run_golden.py --phase f02 --build-dir build/win-msvc [--config Debug] [--out-dir DIR] [--jobs N]
+                                 [--mirror d3d12 [--partner-dir DIR]] [--update-hashes]
 
 Reads tests/golden/<phase>/cases.json (or, if absent, tests/golden/<phase>/manifest.json):
     {"phase": str, "cases": [ <render case> | <compare case> ... ]}
@@ -87,12 +88,38 @@ nothing is compared and the run prints "hash baseline not compared: adapter <hea
 differs from the header's config: "hash baseline not compared: config <header> != <this run>". --update-hashes rewrites
 the file from this run's renders (only in a commit whose worklist row gives the reason and the before / after values).
 
+--jobs N (plan F7 Task 4): N headless processes at a time (default 1). Output, results and report do not depend on N. A
+"bench" case runs alone, after the others.
+
+Mirror (plan F7 Task 4): --mirror d3d12 runs the d3d12 mirror of --phase instead of its own cases. The cases come from the
+phase's committed manifest, which is not edited; tests/golden/f07/mirror.json configures them:
+    {"phase": "f07", "backend": "d3d12", "phases": [str, ...],
+     "consistency": {"d3d11": {"thresholdFlip", "thresholdReason"}, "vulkan": {...}},
+     "overrides": {"<mirrored case or pair name>": {"thresholdFlip"?, "thresholdReason"?, "probes"?}}}
+  - The token vulkan / d3d11 of a case name becomes d3d12; cases with the same result are twins. The d3d11 twin is the
+    source of the mirrored case (the vulkan one if there is no d3d11 twin); thresholdFlip is the larger twin value.
+    "sameAs" / "differsFrom" name the mirrored case, "out" gets the same token replacement, "set" and "expectedFail" stay
+    (the cap counts the mirrored set).
+  - Compare cases are not mirrored. d3d11FeatureLevel cases are not either (T0; d3d12 is T2): the run prints their count.
+  - Each twin is a partner of the mirrored case: the pair "<d3d12 name>_vs_<partner backend>" compares the two renders
+    with the "consistency" bound of the partner's backend. The partner renders come from --partner-dir (the output
+    directory of a finished normal run of the phase), or are rendered into this run's output directory.
+  - A partner PNG must be the accepted one: when its sha256 is not the one in the phase's render_hashes.txt, the pair is
+    FAIL "partner-not-baseline". Partners rendered by this run on another adapter / API version / config than the header's
+    are not checked, and the run says so.
+  - An override changes one mirrored case or pair (of any phase of "phases"); a name that matches nothing is exit 2. The
+    bound of a case against its reference can only be lowered, a pair's bound may be raised with its thresholdReason.
+  - Hashes: tests/golden/f07/render_hashes.<phase>.txt, header "# adapter: <a>; d3d12 <apiVersion>; config <c>; commit
+    <sha>", d3d12 renders only. Default output directory: tests/golden/out/f07-<phase>.
+
 Exit code: 0 all PASS / XFAIL; 1 at least one FAIL or XPASS, or an expectedFail cap exceeded; 2 usage / IO error (also
 when golden, the report or the manifest cannot be produced). Stdlib only.
 """
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import dataclasses
 import hashlib
 import json
 import math
@@ -106,6 +133,7 @@ import zlib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+GOLDEN_DIR = REPO / "tests" / "golden"
 EXIT_ERROR = 2
 CASE_NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
 EXPECTED_FAIL_CAP = 0.10  # plan F3 Task 6 / F4 Task 1: expected-fail cases <= 10 % of the render cases of their set
@@ -118,9 +146,11 @@ XPASS_MESSAGE = "passes although marked expectedFail: remove the mark"
 XFAIL_REASONS = ("over-threshold", "probe-failed")
 FRAME_MS_AVG = re.compile(r"frame_ms_avg=([0-9.eE+-]+)")
 HASH_FILE = "render_hashes.txt"
-HASH_BACKENDS = ("vulkan", "d3d11")
-HASH_HEADER = re.compile(r"^# adapter: (?P<adapter>.*); vulkan (?P<vulkan>[^;]*); d3d11 (?P<d3d11>[^;]*); "
-                         r"config (?P<config>[^;]*); commit (?P<commit>\S*)$")
+HASH_BACKENDS = ("vulkan", "d3d11")  # of a phase's own render_hashes.txt; a mirror file lists its one backend
+MIRROR_BACKENDS = ("d3d12",)
+MIRROR_CONFIG = Path("f07") / "mirror.json"
+BACKEND_TOKEN = re.compile(r"(?<![A-Za-z0-9])(?:vulkan|d3d11)(?![A-Za-z0-9])")
+GOLDEN_DEFAULT_FLIP = 0.05  # golden's threshold of a case without thresholdFlip
 HASH_LINE = re.compile(r"^(?P<sha>[0-9a-f]{64})  (?P<name>[A-Za-z0-9_.-]+)$")
 
 
@@ -197,6 +227,7 @@ def _read_manifest(path: Path) -> dict:
 
 
 def load_manifest(path: Path) -> dict:
+    """The manifest with its includes merged, every case checked."""
     data = _read_manifest(path)
     includes = data.get("include", [])
     if not isinstance(includes, list) or not all(isinstance(i, str) for i in includes):
@@ -209,10 +240,15 @@ def load_manifest(path: Path) -> dict:
                 c = dict(c)
                 c["ref"] = os.path.relpath(ipath.parent / c["ref"], path.parent.resolve()).replace("\\", "/")
             data["cases"].append(c)
+    check_cases(data["cases"])
+    return data
+
+
+def check_cases(cases: list) -> None:
     seen = set()
     renders = set()
     compares = []
-    for c in data["cases"]:
+    for c in cases:
         if not isinstance(c, dict):
             raise DriverError("each case must be an object")
         name = c.get("name")
@@ -315,7 +351,7 @@ def load_manifest(path: Path) -> dict:
         for key in ("test", "compareWith"):
             if c[key] not in renders:
                 raise DriverError(f"case '{c['name']}': {key} '{c[key]}' is not a render case")
-    for c in data["cases"]:
+    for c in cases:
         for key, other in (("differsFrom", (c.get("differsFrom") or {}).get("case")), ("sameAs", c.get("sameAs"))):
             if other is None:
                 continue
@@ -325,7 +361,131 @@ def load_manifest(path: Path) -> dict:
                 raise DriverError(f"case '{c['name']}': {key} '{other}' is not a render case")
             if key == "differsFrom" and f"{c['name']}{DIFFERS_SUFFIX}".lower() in seen:
                 raise DriverError(f"case '{c['name']}': the name '{c['name']}.differsFrom' is taken (differsFrom helper)")
-    return data
+
+
+# --- d3d12 mirror (plan F7 Task 4) ----------------------------------------------------------------
+
+@dataclasses.dataclass
+class Mirror:
+    """The mirrored cases of one phase: `cases` (d3d12 render cases and their pairs, as load_manifest returns them), the
+    `partners` (the phase's own vulkan / d3d11 render cases, by name) and the names of the `skipped` T0 cases."""
+    phase: str
+    cases: list[dict]
+    partners: dict[str, dict]
+    skipped: list[str]
+
+
+def mirror_cases(cases: list[dict], backend: str, consistency: dict) -> Mirror:
+    """Derives the `backend` cases of a manifest's `cases` (rules: module docstring)."""
+    def renamed(text: str) -> str:
+        return BACKEND_TOKEN.sub(backend, text)
+
+    def flip(case: dict) -> float:
+        return case.get("thresholdFlip", GOLDEN_DEFAULT_FLIP)
+
+    skipped = [c["name"] for c in cases if "d3d11FeatureLevel" in c]
+    twins: dict[str, list[dict]] = {}
+    for c in cases:
+        if "compareWith" not in c and "d3d11FeatureLevel" not in c:
+            twins.setdefault(renamed(c["name"]), []).append(c)
+    out: list[dict] = []
+    partners: dict[str, dict] = {}
+    for name, group in twins.items():
+        group = sorted(group, key=lambda c: c["backend"])  # d3d11 before vulkan
+        if name in (c["name"] for c in group) or len({c["backend"] for c in group}) != len(group) or \
+                not all(c["backend"] in HASH_BACKENDS for c in group):
+            raise DriverError(f"mirror: cannot derive one {backend} case from {', '.join(c['name'] for c in group)}")
+        case = {**group[0], "name": name, "backend": backend}
+        for key in ("thresholdFlip", "thresholdReason"):
+            case.pop(key, None)
+        widest = max(group, key=flip)
+        for key in ("thresholdFlip", "thresholdReason"):
+            if key in widest:
+                case[key] = widest[key]
+        if "out" in case:
+            case["out"] = renamed(case["out"])
+        if "sameAs" in case:
+            case["sameAs"] = renamed(case["sameAs"])
+        if "differsFrom" in case:
+            case["differsFrom"] = {**case["differsFrom"], "case": renamed(case["differsFrom"]["case"])}
+        out.append(case)
+        for c in group:
+            partners[c["name"]] = c
+            out.append({"name": f"{name}_vs_{c['backend']}", "test": name, "compareWith": c["name"],
+                        **consistency[c["backend"]]})
+    return Mirror("", out, partners, skipped)
+
+
+def apply_override(case: dict, override: dict) -> None:
+    where = f"mirror: override '{case['name']}'"
+    if not isinstance(override, dict):
+        raise DriverError(f"{where} must be an object")
+    for key in override:
+        if key not in ("thresholdFlip", "thresholdReason", "probes"):
+            raise DriverError(f"{where}: unknown key '{key}'")
+    if "thresholdFlip" in override:
+        if not isinstance(override.get("thresholdReason"), str) or not override["thresholdReason"].strip():
+            raise DriverError(f"{where}: 'thresholdFlip' needs a 'thresholdReason'")
+        if "compareWith" not in case and isinstance(override["thresholdFlip"], (int, float)) and \
+                override["thresholdFlip"] > case.get("thresholdFlip", GOLDEN_DEFAULT_FLIP):
+            raise DriverError(f"{where}: thresholdFlip {override['thresholdFlip']} is above the larger twin value "
+                              f"{case.get('thresholdFlip', GOLDEN_DEFAULT_FLIP)}")
+    if "probes" in override and "compareWith" in case:
+        raise DriverError(f"{where}: 'probes' is a render-case key (not for a pair)")
+    case.update(override)
+
+
+def load_mirror(backend: str, phase: str) -> Mirror:
+    """The mirror of `phase` as tests/golden/f07/mirror.json configures it."""
+    path = GOLDEN_DIR / MIRROR_CONFIG
+    try:
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise DriverError(f"cannot read '{path}': {e}") from e
+    if not isinstance(cfg, dict) or cfg.get("backend") != backend or not isinstance(cfg.get("phase"), str):
+        raise DriverError(f"'{path}': expected an object with 'phase' and \"backend\": \"{backend}\"")
+    phases, consistency, overrides = cfg.get("phases"), cfg.get("consistency"), cfg.get("overrides", {})
+    if not isinstance(phases, list) or not all(isinstance(p, str) and CASE_NAME.match(p) for p in phases):
+        raise DriverError(f"'{path}': 'phases' must be a list of phase ids")
+    if phase not in phases:
+        raise DriverError(f"'{path}': phase '{phase}' is not in 'phases'")
+    if not isinstance(consistency, dict) or set(consistency) != set(HASH_BACKENDS) or \
+            not all(isinstance(v, dict) and set(v) == {"thresholdFlip", "thresholdReason"}
+                    for v in consistency.values()):
+        raise DriverError(f"'{path}': 'consistency' needs thresholdFlip and thresholdReason for "
+                          f"{', '.join(HASH_BACKENDS)}")
+    if not isinstance(overrides, dict):
+        raise DriverError(f"'{path}': 'overrides' must be an object")
+    # Every phase is derived, so an override that no longer matches anything is found by any run.
+    mirrors = {p: mirror_cases(load_manifest(manifest_path(GOLDEN_DIR, p))["cases"], backend, consistency)
+               for p in phases}
+    for name, override in overrides.items():
+        targets = [c for m in mirrors.values() for c in m.cases if c["name"] == name]
+        if not targets:
+            raise DriverError(f"'{path}': override '{name}' matches no mirrored case or pair")
+        for c in targets:
+            apply_override(c, override)
+    mirror = mirrors[phase]
+    mirror.phase = cfg["phase"]
+    check_cases(mirror.cases + list(mirror.partners.values()))
+    return mirror
+
+
+def apply_partner_baseline(results: dict, pairs: list[dict], renders: dict[str, str | None],
+                           baseline: dict[str, str]) -> None:
+    """A pair whose partner render is not the phase's accepted one (sha256 in render_hashes.txt) proves nothing: FAIL
+    "partner-not-baseline"."""
+    partner_of = {c["name"]: c["compareWith"] for c in pairs}
+    for case in results.get("cases", []):
+        partner = partner_of.get(case.get("name"))
+        if partner is None or (renders[partner] is not None and renders[partner] == baseline.get(partner)):
+            continue
+        case["status"] = "FAIL"
+        case["reason"] = "partner-not-baseline"
+        msg = f"partner {partner} is not the baseline render: {renders[partner] or 'no render'} != " \
+              f"{baseline.get(partner, 'not listed')}"
+        case["detail"] = (case.get("detail") + "; " if case.get("detail") else "") + msg
+        print(f"run_golden: case '{case['name']}': {msg}", file=sys.stderr)
 
 
 def apply_headless_status(results: dict, cases: list[dict], headless: dict[str, str | None]) -> None:
@@ -505,24 +665,35 @@ def merge_case_info(results: dict, extra: dict[str, dict]) -> int:
 
 # --- render hash baseline (plan F5 Task 1) --------------------------------------------------------
 
-def parse_hash_header(line: str) -> dict:
-    m = HASH_HEADER.match(line.rstrip("\r\n"))
+def parse_hash_header(line: str, backends: tuple[str, ...] = HASH_BACKENDS) -> dict:
+    """{adapter, <backend>: <version> ..., config, commit}; the file's backends in their fixed order."""
+    versions = "".join(rf"{b} (?P<{b}>[^;]*); " for b in backends)
+    m = re.match(rf"^# adapter: (?P<adapter>.*); {versions}config (?P<config>[^;]*); commit (?P<commit>\S*)$",
+                 line.rstrip("\r\n"))
     if not m:
-        raise DriverError(f"render hash header must be '# adapter: <name>; vulkan <v>; d3d11 <v>; config <c>; "
-                          f"commit <sha>' (got {line.strip()!r})")
+        raise DriverError(f"render hash header must be '# adapter: <name>; {'; '.join(f'{b} <v>' for b in backends)}; "
+                          f"config <c>; commit <sha>' (got {line.strip()!r})")
     return m.groupdict()
 
 
-def format_hash_header(ident: dict, config: str, commit: str) -> str:
-    return f"# adapter: {ident['adapter']}; vulkan {ident['vulkan']}; d3d11 {ident['d3d11']}; config {config}; " \
-           f"commit {commit}"
+def identity_text(h: dict, backends: tuple[str, ...] = HASH_BACKENDS) -> str:
+    return "; ".join([h["adapter"]] + [f"{b} {h[b]}" for b in backends])
 
 
-def identity_text(h: dict) -> str:
-    return f"{h['adapter']}; vulkan {h['vulkan']}; d3d11 {h['d3d11']}"
+def format_hash_header(ident: dict, config: str, commit: str, backends: tuple[str, ...] = HASH_BACKENDS) -> str:
+    return f"# adapter: {identity_text(ident, backends)}; config {config}; commit {commit}"
 
 
-def read_hashes(path: Path) -> tuple[dict, dict[str, str]]:
+def baseline_mismatch(header: dict, ident: dict, config: str, backends: tuple[str, ...]) -> str | None:
+    """Why the hashes of `header` cannot be compared with this run's renders; None = they can."""
+    if identity_text(header, backends) != identity_text(ident, backends):
+        return f"adapter {identity_text(header, backends)} != {identity_text(ident, backends)}"
+    if header["config"] != config:
+        return f"config {header['config']} != {config}"
+    return None
+
+
+def read_hashes(path: Path, backends: tuple[str, ...] = HASH_BACKENDS) -> tuple[dict, dict[str, str]]:
     """(header fields, {case name: sha256}) of a render_hashes.txt. A malformed line is a DriverError naming
     <file>:<line>."""
     try:
@@ -531,7 +702,7 @@ def read_hashes(path: Path) -> tuple[dict, dict[str, str]]:
         raise DriverError(f"cannot read '{path}': {e}") from e
     if not lines:
         raise DriverError(f"{path.name}:1: empty file (no header)")
-    header = parse_hash_header(lines[0])
+    header = parse_hash_header(lines[0], backends)
     hashes: dict[str, str] = {}
     for i, line in enumerate(lines[1:], start=2):
         if not line.strip():
@@ -555,11 +726,11 @@ def current_commit() -> str:
     return p.stdout.strip() if p.returncode == 0 and p.stdout.strip() else "unknown"
 
 
-def device_identity(headless: Path, work: Path) -> dict:
-    """{adapter, vulkan, d3d11} of this machine from `headless --backend <b> --dump-caps` (once per backend). A backend
+def device_identity(headless: Path, work: Path, backends: tuple[str, ...] = HASH_BACKENDS) -> dict:
+    """{adapter, <backend>: <version> ...} of this machine from `headless --backend <b> --dump-caps` (once per backend). A backend
     whose dump fails has the version "unavailable"; two different adapter names are joined with " | "."""
     names, versions = [], {}
-    for b in HASH_BACKENDS:
+    for b in backends:
         out = work / f"caps_{b}.json"
         out.unlink(missing_ok=True)
         proc = subprocess.run([str(headless), "--backend", b, "--dump-caps", str(out)], capture_output=True, text=True,
@@ -682,22 +853,46 @@ def apply_relations(results: dict, cases: list[dict], current: dict[str, str | N
                 fail(case, "differs-from", f"differs from {c['sameAs']} (sha256 {a} != {b})")
 
 
-def render_case(headless: Path, case: dict, png: Path) -> tuple[float | None, str | None]:
-    """Runs headless for one case. Returns (frame_ms_avg when benchmarked, else None; None when headless exited 0 and
-    wrote the PNG, else the failure: "headless exited <N>" / "headless wrote no PNG")."""
-    cmd = headless_command(headless, case, png)
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    sys.stdout.write(proc.stdout or "")
-    sys.stderr.write(proc.stderr or "")
+@dataclasses.dataclass
+class Render:
+    frame_ms: float | None  # frame_ms_avg of a "bench" case
+    failure: str | None     # None when headless exited 0 and wrote the PNG, else "headless exited <N>" / "... no PNG"
+    stdout: str
+    stderr: str
+
+
+def render_case(headless: Path, case: dict, png: Path) -> Render:
+    """Runs headless for one case. Prints nothing: the caller prints the output in case order."""
+    proc = subprocess.run(headless_command(headless, case, png), capture_output=True, text=True, encoding="utf-8",
+                          errors="replace")
+    out, err = proc.stdout or "", proc.stderr or ""
     if proc.returncode != 0:
-        print(f"run_golden: case '{case['name']}': headless exited {proc.returncode} (FAIL, also when expectedFail)",
-              file=sys.stderr)
-        return None, f"headless exited {proc.returncode}"
+        why = f"headless exited {proc.returncode}"
+        return Render(None, why, out, err + f"run_golden: case '{case['name']}': {why} (FAIL, also when expectedFail)\n")
     if not png.is_file():
-        print(f"run_golden: case '{case['name']}': headless exited 0 but wrote no PNG {png}", file=sys.stderr)
-        return None, "headless wrote no PNG"
-    m = FRAME_MS_AVG.search(proc.stdout or "")
-    return (float(m.group(1)) if m else None), None
+        return Render(None, "headless wrote no PNG", out,
+                      err + f"run_golden: case '{case['name']}': headless exited 0 but wrote no PNG {png}\n")
+    m = FRAME_MS_AVG.search(out)
+    return Render(float(m.group(1)) if m else None, None, out, err)
+
+
+def render_all(headless: Path, cases: list[dict], pngs: dict[str, Path], jobs: int) -> dict[str, Render]:
+    """Renders `cases`, `jobs` at a time ("bench" cases alone, after the others). The output appears in case order."""
+    for c in cases:
+        pngs[c["name"]].parent.mkdir(parents=True, exist_ok=True)
+    renders: dict[str, Render] = {}
+    alone = [c for c in cases if c.get("bench") is not None]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        futures = [(c["name"], pool.submit(render_case, headless, c, pngs[c["name"]])) for c in cases if c not in alone]
+        for name, future in futures:
+            renders[name] = future.result()
+            sys.stdout.write(renders[name].stdout)
+            sys.stderr.write(renders[name].stderr)
+    for c in alone:
+        r = renders[c["name"]] = render_case(headless, c, pngs[c["name"]])
+        sys.stdout.write(r.stdout)
+        sys.stderr.write(r.stderr)
+    return renders
 
 
 def read_rgba(png: Path) -> tuple[int, int, bytes]:
@@ -711,13 +906,32 @@ def run(args: argparse.Namespace) -> int:
     build_dir = Path(args.build_dir)
     if not build_dir.is_absolute():
         build_dir = Path.cwd() / build_dir
-    mpath = manifest_path(REPO / "tests" / "golden", args.phase)
-    out_dir = Path(args.out_dir) if args.out_dir else REPO / "tests" / "golden" / "out" / args.phase
-    out_dir = out_dir.resolve()
-
-    manifest = load_manifest(mpath)
-    cases = manifest["cases"]
+    mirror_backend = getattr(args, "mirror", None)
+    partner_dir = getattr(args, "partner_dir", None)
+    mpath = manifest_path(GOLDEN_DIR, args.phase)
+    if mirror_backend:
+        mirror = load_mirror(mirror_backend, args.phase)
+        phase, backends = f"{mirror.phase}-{args.phase}", (mirror_backend,)
+        cases, partners = mirror.cases, mirror.partners
+        hash_path = GOLDEN_DIR / mirror.phase / f"render_hashes.{args.phase}.txt"
+    else:
+        manifest = load_manifest(mpath)
+        phase, backends = manifest["phase"], HASH_BACKENDS
+        cases, partners = manifest["cases"], {}
+        hash_path = mpath.parent / HASH_FILE
+    default_out = GOLDEN_DIR / "out" / (phase if mirror_backend else args.phase)
+    out_dir = (Path(args.out_dir) if args.out_dir else default_out).resolve()
+    if partner_dir is not None:
+        partner_dir = Path(partner_dir).resolve()
+        if partner_dir == out_dir:
+            raise DriverError(f"--partner-dir '{partner_dir}' is the output directory of this run")
+        if not partner_dir.is_dir():
+            raise DriverError(f"--partner-dir '{partner_dir}' is not a directory")
     renders = {c["name"]: c for c in cases if "compareWith" not in c}
+    pairs = [c for c in cases if "compareWith" in c]
+    if mirror_backend:
+        print(f"run_golden: mirror {mirror_backend} of {args.phase}: {len(renders)} case(s), {len(pairs)} pair(s); "
+              f"{len(mirror.skipped)} d3d11FeatureLevel case(s) skipped (T0; {mirror_backend} is T2)")
     headless = find_exe(build_dir, "apps/headless", "headless", args.config)
     golden = find_exe(build_dir, "tools/golden", "golden", args.config)
 
@@ -725,61 +939,67 @@ def run(args: argparse.Namespace) -> int:
     clean_outputs(out_dir, cases)
     (out_dir / "render").mkdir()
 
-    # Render hash baseline (plan F5 Task 1): read before rendering so a malformed file fails early.
+    # Render hash baselines (plan F5 Task 1): read before rendering so a malformed file fails early.
     update_hashes = bool(getattr(args, "update_hashes", False))
-    hash_path = mpath.parent / HASH_FILE
     baseline: dict[str, str] | None = None
     ident: dict | None = None
     if hash_path.is_file() or update_hashes:
-        ident = device_identity(headless, out_dir)
+        ident = device_identity(headless, out_dir, backends)
     if hash_path.is_file() and not update_hashes:
-        header, hashes = read_hashes(hash_path)
-        if identity_text(header) != identity_text(ident):
-            print(f"hash baseline not compared: adapter {identity_text(header)} != {identity_text(ident)}")
-        elif header["config"] != args.config:
-            print(f"hash baseline not compared: config {header['config']} != {args.config}")
+        header, hashes = read_hashes(hash_path, backends)
+        if why := baseline_mismatch(header, ident, args.config, backends):
+            print(f"hash baseline not compared: {why}")
         else:
             baseline = hashes
     elif not update_hashes:
         print(f"run_golden: hash baseline: none ({hash_path} does not exist)")
+    partner_baseline: dict[str, str] | None = None
+    if partners:
+        header, hashes = read_hashes(mpath.parent / HASH_FILE)
+        why = None if partner_dir else baseline_mismatch(header, device_identity(headless, out_dir), args.config,
+                                                         HASH_BACKENDS)
+        if why:
+            print(f"run_golden: partner renders not compared with their baseline: {why}")
+        else:
+            partner_baseline = hashes
 
-    frame_ms: dict[str, float | None] = {}
-    headless_failed: dict[str, str | None] = {}
+    # Where each render is. A partner's "out" belongs to the normal run, so this run renders it under its plain name.
+    pngs = {name: case_output(c, out_dir) for name, c in renders.items()}
+    for name, c in partners.items():
+        pngs[name] = case_output(c, partner_dir) if partner_dir else out_dir / "render" / f"{name}.png"
+    outcome = render_all(headless, list(renders.values()) + ([] if partner_dir else list(partners.values())), pngs,
+                         getattr(args, "jobs", 1))
+    headless_failed = {name: r.failure for name, r in outcome.items()}
     extra: dict[str, dict] = {}
     for case in renders.values():
-        png = case_output(case, out_dir)
-        png.parent.mkdir(parents=True, exist_ok=True)
-        frame_ms[case["name"]], headless_failed[case["name"]] = render_case(headless, case, png)
         info: dict = {"backend": case["backend"], "scene": case["scene"]}
         if case.get("probes"):
-            info["probes"] = check_probes(*read_rgba(png), case["probes"])
+            info["probes"] = check_probes(*read_rgba(pngs[case["name"]]), case["probes"])
         extra[case["name"]] = info
 
     batch_cases = []
     for case in cases:
         if "compareWith" in case:
-            a, b = renders[case["test"]], renders[case["compareWith"]]
-            bc = {"name": case["name"], "test": str(case_output(a, out_dir)), "ref": str(case_output(b, out_dir)),
+            a, b = renders[case["test"]], (renders | partners)[case["compareWith"]]
+            bc = {"name": case["name"], "test": str(pngs[a["name"]]), "ref": str(pngs[b["name"]]),
                   "frameTimeMs": None}
             extra[case["name"]] = {"backendPair": f"{a['backend']} vs {b['backend']}", "scene": a["scene"],
                                    "compare": f"{a['name']} vs {b['name']}"}
         else:
-            png = case_output(case, out_dir)
-            test = f"render/{case['name']}.png" if "out" not in case else str(png)
+            test = f"render/{case['name']}.png" if "out" not in case else str(pngs[case["name"]])
             bc = {"name": case["name"], "test": test, "ref": str((mpath.parent / case["ref"]).resolve()),
-                  "frameTimeMs": frame_ms[case["name"]]}
+                  "frameTimeMs": outcome[case["name"]].frame_ms}
         if case.get("thresholdFlip") is not None:
             bc["thresholdFlip"] = case["thresholdFlip"]
         if case.get("thresholdReason"):
             extra.setdefault(case["name"], {})["thresholdReason"] = case["thresholdReason"]
         batch_cases.append(bc)
         if "differsFrom" in case:  # plan F5 Task 1: the mean FLIP of the pair, read back by apply_relations
-            other = renders[case["differsFrom"]["case"]]
-            batch_cases.append({"name": case["name"] + DIFFERS_SUFFIX, "test": str(case_output(case, out_dir)),
-                                "ref": str(case_output(other, out_dir)), "frameTimeMs": None, "thresholdFlip": 1.0})
+            batch_cases.append({"name": case["name"] + DIFFERS_SUFFIX, "test": str(pngs[case["name"]]),
+                                "ref": str(pngs[case["differsFrom"]["case"]]), "frameTimeMs": None, "thresholdFlip": 1.0})
 
     batch_manifest = out_dir / "batch_manifest.json"
-    batch_manifest.write_text(json.dumps({"phase": manifest["phase"], "cases": batch_cases}, indent=2,
+    batch_manifest.write_text(json.dumps({"phase": phase, "cases": batch_cases}, indent=2,
                                          ensure_ascii=False) + "\n", encoding="utf-8")
 
     proc = subprocess.run([str(golden), "batch", "--manifest", str(batch_manifest), "--out", str(out_dir)],
@@ -797,10 +1017,11 @@ def run(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as e:
         print(f"run_golden: cannot read {results}: {e}", file=sys.stderr)
         return EXIT_ERROR
-    current = {name: (None if headless_failed.get(name) else file_sha256(case_output(c, out_dir)))
-               for name, c in renders.items()}
+    current = {name: (None if headless_failed.get(name) else file_sha256(pngs[name])) for name in renders}
     apply_relations(res, cases, current)
     merge_case_info(res, extra)
+    if partner_baseline is not None:
+        apply_partner_baseline(res, pairs, {name: file_sha256(pngs[name]) for name in partners}, partner_baseline)
     apply_headless_status(res, cases, headless_failed)
     if baseline is not None:
         n = apply_hash_baseline(res, baseline, current)
@@ -808,7 +1029,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"run_golden: hash baseline: {n} render(s) compared ({hash_path.name}, {len(baseline)} listed"
               + (f"; not in the manifest: {', '.join(missing)}" if missing else "") + ")")
     if update_hashes:
-        lines = [format_hash_header(ident, args.config, current_commit())]
+        lines = [format_hash_header(ident, args.config, current_commit(), backends)]
         skipped = sorted(n for n, sha in current.items() if sha is None)
         lines += [f"{current[n]}  {n}" for n in sorted(current) if current[n] is not None]
         hash_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
@@ -847,7 +1068,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"run_golden: report generation failed (exit {rep.returncode})", file=sys.stderr)
         return EXIT_ERROR
 
-    print(f"run_golden: phase {manifest['phase']}: {'PASS' if rc == 0 else 'FAIL'}; report: {report}")
+    print(f"run_golden: phase {phase}: {'PASS' if rc == 0 else 'FAIL'}; report: {report}")
     return rc
 
 
@@ -861,13 +1082,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", default="Debug", help="build configuration (default Debug)")
     ap.add_argument("--out-dir", help="output directory (default tests/golden/out/<phase>)")
     ap.add_argument("--update-hashes", action="store_true",
-                    help="rewrite tests/golden/<phase>/render_hashes.txt from this run's renders (plan F5 Task 1)")
+                    help="rewrite the render hash file (tests/golden/<phase>/render_hashes.txt; with --mirror "
+                         "tests/golden/f07/render_hashes.<phase>.txt) from this run's renders (plan F5 Task 1)")
+    ap.add_argument("--mirror", choices=MIRROR_BACKENDS, help="run this backend's mirror of the phase (plan F7 Task 4)")
+    ap.add_argument("--partner-dir", help="with --mirror: output directory of a finished normal run of the phase, whose "
+                                          "vulkan / d3d11 renders are the partners (default: render them)")
+    ap.add_argument("--jobs", type=int, default=1, help="headless processes in parallel (default 1)")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
         return EXIT_ERROR if e.code else 0
     if not CASE_NAME.match(args.phase):
         print(f"run_golden: invalid phase '{args.phase}'", file=sys.stderr)
+        return EXIT_ERROR
+    if args.jobs < 1:
+        print("run_golden: --jobs must be >= 1", file=sys.stderr)
+        return EXIT_ERROR
+    if args.partner_dir is not None and not args.mirror:
+        print("run_golden: --partner-dir needs --mirror", file=sys.stderr)
         return EXIT_ERROR
     try:
         return run(args)

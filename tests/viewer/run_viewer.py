@@ -102,6 +102,7 @@ UI_PROBE = (200, 18)  # title bar of the Device panel (near black; the backgroun
 def _decode():
     spec = importlib.util.spec_from_file_location("run_golden", REPO / "scripts" / "run_golden.py")
     mod = importlib.util.module_from_spec(spec)
+    sys.modules["run_golden"] = mod  # its dataclasses need the module registered
     spec.loader.exec_module(mod)
     return mod.decode_png
 

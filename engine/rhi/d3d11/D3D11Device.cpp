@@ -240,6 +240,9 @@ Result<void> D3D11Device::init(const DeviceDesc& desc) {
         constantBufferOffsetting_ = opts.ConstantBufferOffsetting != FALSE;
         mapNoOverwriteOnDynamicCb_ = opts.MapNoOverwriteOnDynamicConstantBuffer != FALSE;
     }
+    if (auto r = createTimers(); !r) {
+        return r;
+    }
     cmdList_ = std::make_unique<D3D11CommandList>(*this);
     drainMessages();
     if (validationErrors_ > 0) {
@@ -279,11 +282,82 @@ NativeHandles D3D11Device::nativeHandles() const {
     return h;
 }
 
+Result<void> D3D11Device::createTimers() {
+    if (!caps_.timestampQueries) {
+        return {};
+    }
+    const D3D11_QUERY_DESC disjoint{D3D11_QUERY_TIMESTAMP_DISJOINT, 0}, timestamp{D3D11_QUERY_TIMESTAMP, 0};
+    for (FrameTimer& t : timers_) {
+        HRESULT hr = device_->CreateQuery(&disjoint, &t.disjoint);
+        if (SUCCEEDED(hr)) {
+            hr = device_->CreateQuery(&timestamp, &t.begin);
+        }
+        if (SUCCEEDED(hr)) {
+            hr = device_->CreateQuery(&timestamp, &t.end);
+        }
+        if (FAILED(hr)) {
+            return std::unexpected(hrError("CreateQuery (timestamps)", hr));
+        }
+    }
+    return {};
+}
+
+void D3D11Device::beginTimer() {
+    FrameTimer& t = timers_[timerIndex_];
+    timing_ = t.disjoint && !t.pending;
+    if (timing_) {
+        context_->Begin(t.disjoint.Get());
+        context_->End(t.begin.Get());
+    }
+}
+
+void D3D11Device::endTimer() {
+    if (!timing_) {
+        return;
+    }
+    FrameTimer& t = timers_[timerIndex_];
+    context_->End(t.end.Get());
+    context_->End(t.disjoint.Get());
+    t.pending = true;
+    timing_ = false;
+    timerIndex_ = (timerIndex_ + 1) % timers_.size();
+}
+
+void D3D11Device::readTimers() {
+    for (size_t i = 0; i < timers_.size(); ++i) { // oldest first
+        FrameTimer& t = timers_[(timerIndex_ + i) % timers_.size()];
+        if (!t.pending) {
+            continue;
+        }
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT clock{};
+        UINT64 begin = 0, end = 0;
+        const auto read = [&](ID3D11Query* q, void* data, UINT size) {
+            return context_->GetData(q, data, size, D3D11_ASYNC_GETDATA_DONOTFLUSH);
+        };
+        HRESULT hr = read(t.disjoint.Get(), &clock, sizeof(clock));
+        if (hr == S_OK) {
+            hr = read(t.begin.Get(), &begin, sizeof(begin));
+        }
+        if (hr == S_OK) {
+            hr = read(t.end.Get(), &end, sizeof(end));
+        }
+        if (hr == S_FALSE) {
+            return; // this frame and the newer ones are not finished
+        }
+        t.pending = false;
+        if (hr == S_OK && !clock.Disjoint && clock.Frequency > 0 && end > begin) {
+            gpuFrameMs_ = double(end - begin) * 1000.0 / double(clock.Frequency);
+        }
+    }
+}
+
 ICommandList& D3D11Device::beginFrame() {
     ENG_ASSERT_MSG(!recording_, "beginFrame while a frame is open");
     recording_ = true;
     ++frameSerial_;
     resetTransient();
+    readTimers();
+    beginTimer();
     cmdList_->begin();
     return *cmdList_;
 }
@@ -294,6 +368,7 @@ Result<void> D3D11Device::submitAndWait() {
     }
     recording_ = false;
     flushTransient();
+    endTimer();
     if (fence_) {
         // Event wait (D3D11Common.h). A removed device completes the fence with UINT64_MAX; the bounded wait plus
         // GetDeviceRemovedReason below still returns exit 5 if the event never fires.
@@ -336,6 +411,7 @@ Result<void> D3D11Device::submitAndWait() {
         deviceLost_ = true;
         return std::unexpected(Error{kExitDeviceLost, "d3d11: device removed (" + hrString(removed) + ")"});
     }
+    readTimers();
     drainMessages();
     if (validationErrors_ > 0) {
         return std::unexpected(validationError());

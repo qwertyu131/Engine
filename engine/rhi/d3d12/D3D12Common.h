@@ -182,6 +182,7 @@ public:
     Result<Image> readback(TextureHandle texture) override;
     Result<std::vector<std::byte>> readbackSubresource(TextureHandle texture, uint32_t mip, uint32_t layer) override;
     uint32_t validationErrorCount() const override { return validationErrors_; }
+    double gpuFrameMs() const override { return gpuFrameMs_; }
     NativeHandles nativeHandles() const override;
 
     // --- internal (backend files) ---
@@ -261,6 +262,7 @@ private:
         uint64_t serial = 0;
         BufferHandle ring; // allocTransient
         uint64_t ringUsed = 0;
+        bool timed = false; // its two timestamps are in the submitted list and not read yet
     };
 
     DeviceCaps caps_;
@@ -288,6 +290,14 @@ private:
     ComPtr<ID3D12GraphicsCommandList> frameList_;
     std::unique_ptr<D3D12CommandList> cmdList_;
     uint32_t frameIndex_ = 0;
+    // GPU frame time (plan F7 Task 4): timestamps 2 i and 2 i + 1 of frame slot i, resolved into a readback buffer. Without
+    // timestamp support the heap is null.
+    void readTimestamps(); // of every finished frame, oldest first
+    ComPtr<ID3D12QueryHeap> timestampHeap_;
+    ComPtr<D3D12MA::Allocation> timestamps_;
+    uint64_t timestampFrequency_ = 0;
+    bool timing_ = false; // the open frame's list has its first timestamp
+    double gpuFrameMs_ = 0.0;
     bool recording_ = false;
     uint64_t frameEpoch_ = 0;      // incremented by every beginFrame (updateBuffer: once per buffer per frame)
     uint64_t nextSerial_ = 1;      // serial of the next submission

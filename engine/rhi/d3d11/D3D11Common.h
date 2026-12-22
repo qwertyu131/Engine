@@ -164,6 +164,7 @@ public:
     Result<Image> readback(TextureHandle texture) override;
     Result<std::vector<std::byte>> readbackSubresource(TextureHandle texture, uint32_t mip, uint32_t layer) override;
     uint32_t validationErrorCount() const override { return validationErrors_; }
+    double gpuFrameMs() const override { return gpuFrameMs_; }
     NativeHandles nativeHandles() const override;
 
     // --- internal (backend files) ---
@@ -209,6 +210,20 @@ private:
     uint64_t fenceValue_ = 0;
     std::unique_ptr<D3D11CommandList> cmdList_;
     bool recording_ = false;
+    // GPU frame time (plan F7 Task 4): a ring of query triples. readTimers takes what is ready and never waits; a frame
+    // that finds its triple still in use is not timed.
+    struct FrameTimer {
+        ComPtr<ID3D11Query> disjoint, begin, end;
+        bool pending = false; // issued, not read
+    };
+    Result<void> createTimers();
+    void beginTimer();
+    void endTimer(); // before the frame's submit / Present
+    void readTimers();
+    std::array<FrameTimer, 4> timers_;
+    uint32_t timerIndex_ = 0; // the next frame's, i.e. the oldest
+    bool timing_ = false;     // the open frame has begun a timer
+    double gpuFrameMs_ = 0.0;
     uint64_t frameSerial_ = 0; // incremented by every beginFrame (updateBuffer: once per buffer per frame)
 
     HandlePool<Buffer> buffers_;

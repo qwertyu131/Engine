@@ -248,6 +248,7 @@ if(TARGET shaders)
         rhi/test_generate_mips.cpp
         rhi/test_depth_sample.cpp
         rhi/test_dynamic_buffer.cpp
+        rhi/test_gpu_time.cpp
         rhi/SceneProbes.h
         common/CrashReport.h
         common/CrashReport.cpp)
@@ -295,9 +296,9 @@ if(TARGET shaders)
         set_tests_properties(unit.rhi.d3d12-core PROPERTIES TIMEOUT 683)
         set_tests_properties(unit.rhi.d3d12-warp-core PROPERTIES TIMEOUT 244)
         set_tests_properties(unit.rhi.d3d12-removed PROPERTIES TIMEOUT 130)
-        # Plan F7 Task 3, the same rule: 160.50 / 83.13 s in `ctest -j 8 -R "unit.rhi|shaderc"`.
-        set_tests_properties(unit.rhi.d3d12 PROPERTIES TIMEOUT 642)
-        set_tests_properties(unit.rhi.d3d12-warp PROPERTIES TIMEOUT 333)
+        # Plan F7 Task 3 and 4, the same rule: 299.21 / 212.87 s in the full `ctest -j 8` with other builds running.
+        set_tests_properties(unit.rhi.d3d12 PROPERTIES TIMEOUT 1197)
+        set_tests_properties(unit.rhi.d3d12-warp PROPERTIES TIMEOUT 852)
     endif()
     set_tests_properties(unit.rhi.shaderlib PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     # ENG_REQUIRE_RHI_BACKENDS (plan F3 Task 1): every required backend has its ctest entry.

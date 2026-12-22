@@ -40,6 +40,7 @@ class FakeHeadless:
         self.timings = {k: list(v) for k, v in timings.items()}
         self.fail = fail
         self.calls: list[tuple[str, str, str]] = []
+        self.commands: list[list[str]] = []
 
     def __call__(self, cmd, **kw):
         exe = cmd[0]
@@ -47,6 +48,7 @@ class FakeHeadless:
         scene = Path(cmd[cmd.index("--scene") + 1]).name
         key = (exe, scene, backend)
         self.calls.append(key)
+        self.commands.append(cmd)
         if key in self.fail:
             return types.SimpleNamespace(returncode=4, stdout="", stderr="validation")
         ms = self.timings[key].pop(0)
@@ -182,6 +184,114 @@ class BenchCompareTest(unittest.TestCase):
         self.assertEqual(Path(cmd[cmd.index("--asset-dir") + 1]), REPO / "tests" / "assets")
 
 
+class CrossTest(unittest.TestCase):
+    """Plan F7 Task 4: --cross interleaves the backends of one binary and reports d3d12 / reference per scene."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="eng-bx-"))
+        self.scenes = self.tmp / "scenes.json"
+        self.write([{"name": "s1", "scene": "builtin:one", "backends": ["vulkan", "d3d11"]},
+                    {"name": "s2", "scene": "builtin:two", "backends": ["vulkan", "d3d11"],
+                     "crossBackends": ["d3d11", "d3d12"]}])
+        self._orig = bc.subprocess.run
+
+    def tearDown(self):
+        bc.subprocess.run = self._orig
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write(self, scenes: list[dict]) -> None:
+        self.scenes.write_text(json.dumps({"scenes": scenes}), encoding="utf-8")
+
+    def cross(self, fake, *args: str, runs: int = 2) -> tuple[int, str]:
+        bc.subprocess.run = fake
+        so = io.StringIO()
+        with contextlib.redirect_stdout(so), contextlib.redirect_stderr(so):
+            rc = bc.main(["--cross", "--b", "B.exe", "--scenes", str(self.scenes), "--runs", str(runs), "--frames", "10",
+                          "--size", "64x32", "--out", str(self.tmp / "out"), *args])
+        return rc, so.getvalue()
+
+    @staticmethod
+    def times(**ms) -> dict:
+        t = {("B.exe", "builtin:one", be): [ms.get(be, 1.0)] * 5 for be in ("vulkan", "d3d11", "d3d12")}
+        t |= {("B.exe", "builtin:two", be): [2.0 * ms.get(be, 1.0)] * 5 for be in ("vulkan", "d3d11", "d3d12")}
+        return t
+
+    def test_command_lines_and_order(self):
+        fake = FakeHeadless(self.times())
+        rc, log = self.cross(fake)
+        self.assertEqual(rc, 0, log)
+        self.assertEqual(fake.calls, [("B.exe", "builtin:one", "vulkan"), ("B.exe", "builtin:one", "d3d11"),
+                                      ("B.exe", "builtin:one", "d3d12"), ("B.exe", "builtin:two", "d3d11"),
+                                      ("B.exe", "builtin:two", "d3d12")] * 2)
+        for cmd in fake.commands:
+            self.assertIn("--no-validation", cmd)
+            self.assertEqual(cmd[cmd.index("--bench") + 1], "10")
+
+    def test_ratio_table_is_never_a_regression(self):
+        rc, log = self.cross(FakeHeadless(self.times(vulkan=2.0, d3d11=1.0, d3d12=3.0)), runs=5)
+        self.assertEqual(rc, 0, log)
+        res = json.loads((self.tmp / "out" / "bench_cross.json").read_text(encoding="utf-8"))
+        self.assertEqual(res["results"]["s1"]["ratios"], {"vulkan": 1.5, "d3d11": 3.0})
+        self.assertEqual(res["results"]["s2"]["ratios"], {"d3d11": 3.0})
+        self.assertEqual(res["results"]["s1"]["medians"], {"vulkan": 2.0, "d3d11": 1.0, "d3d12": 3.0})
+        md = (self.tmp / "out" / "bench_cross.md").read_text(encoding="utf-8")
+        self.assertIn("| scene | vulkan ms | d3d11 ms | d3d12 ms | d3d12 / vulkan | d3d12 / d3d11 |", md)
+        self.assertIn("| s1 | 2.000 | 1.000 | 3.000 | 1.50 | 3.00 |", md)
+        self.assertIn("| s2 | - | 2.000 | 6.000 | - | 3.00 |", md)
+
+    def test_gpu_time_is_reported_when_the_binary_prints_it(self):
+        class Gpu(FakeHeadless):
+            def __call__(self, cmd, **kw):
+                res = super().__call__(cmd, **kw)
+                res.stdout += "frame_stats draws=1 transmission_ms=0.000000 gpu_frame_ms=0.750000\n"
+                return res
+        rc, log = self.cross(Gpu(self.times()), runs=3)
+        self.assertEqual(rc, 0, log)
+        res = json.loads((self.tmp / "out" / "bench_cross.json").read_text(encoding="utf-8"))
+        self.assertEqual(res["results"]["s1"]["gpu_medians"]["d3d12"], 0.75)
+
+    def test_ref_and_backend_options(self):
+        fake = FakeHeadless(self.times())
+        rc, log = self.cross(fake, "--ref", "vulkan", "--backend", "d3d11", runs=1)
+        self.assertEqual(rc, 0, log)
+        self.assertEqual(fake.calls, [("B.exe", "builtin:one", "vulkan"), ("B.exe", "builtin:one", "d3d11")])
+        self.assertIn("s2: skipped", log)  # its crossBackends has no vulkan
+        for args, msg in ((["--ref", "metal"], "--ref"), (["--ref", "d3d12"], "--ref"), (["--a", "A.exe"], "--a")):
+            rc, log = self.cross(FakeHeadless(self.times()), *args)
+            self.assertEqual(rc, 2, log)
+            self.assertIn(msg, log)
+
+    def test_noisy_pass_exits_3_floor_4_failure_2(self):
+        t = self.times()
+        t[("B.exe", "builtin:one", "d3d12")] = [1.0, 1.0, 1.26, 1.0, 1.0]
+        rc, log = self.cross(FakeHeadless(t), runs=5)
+        self.assertEqual(rc, 3, log)
+        self.assertIn("noisy pass: rerun the whole pass on an idle machine", log)
+        self.assertIn("s1.d3d12", log)
+        t = self.times()
+        t[("B.exe", "builtin:one", "d3d11")] = [(15.7, 16.0)] * 5
+        t[("B.exe", "builtin:two", "d3d11")] = [(31.4, 32.0)] * 5
+        rc, log = self.cross(FakeHeadless(t), runs=5)
+        self.assertEqual(rc, 4, log)
+        self.assertIn("timer floor: d3d11 B", log)
+        rc, log = self.cross(FakeHeadless(self.times(), fail={("B.exe", "builtin:one", "d3d12")}))
+        self.assertEqual(rc, 2, log)
+
+    def test_scene_schema_and_missing_a(self):
+        for bad in ([], "d3d12", ["metal"]):
+            self.write([{"name": "s", "scene": "builtin:one", "backends": ["vulkan"], "crossBackends": bad}])
+            rc, log = self.cross(FakeHeadless({}))
+            self.assertEqual(rc, 2, log)
+            self.assertIn("'crossBackends' must be a non-empty list", log)
+        self.write([{"name": "s", "scene": "builtin:one", "backends": ["d3d12"]}])  # the F6 binary has no d3d12
+        rc, log = self.cross(FakeHeadless({}))
+        self.assertEqual(rc, 2, log)
+        so = io.StringIO()
+        with contextlib.redirect_stderr(so):
+            self.assertEqual(bc.main(["--b", "B.exe", "--scenes", str(self.scenes)]), 2)
+        self.assertIn("--a is required", so.getvalue())
+
+
 class TimerFloorTest(unittest.TestCase):
     """F5 Task 6 review: a pass whose frame times sat on 15.6 ms steps (the system timer tick) at any load must fail.
     Fixtures are runs (frame_ms_avg, frame_ms_p95) recorded in build/f5_t6/bench_levels_pass1_d3d11capped.json
@@ -268,7 +378,7 @@ class TimerFloorTest(unittest.TestCase):
 
 class BenchScenesFileTest(unittest.TestCase):
     """scripts/bench_scenes.json holds the F4 scene set (worklist f04.t08), the F5 reference scene at High and the F6
-    DragonAttenuation baseline (plan F6 Task 7)."""
+    DragonAttenuation scene (plan F6 Task 7; gated from F7 on)."""
 
     def test_f4_scene_set(self):
         scenes = bc.load_scenes(REPO / "scripts" / "bench_scenes.json")
@@ -276,10 +386,9 @@ class BenchScenesFileTest(unittest.TestCase):
         # the F4 set plus the plan F5 Task 6 reference scene at High (sg 2 as --cvar: the F4 binary has no --sg)
         self.assertEqual(set(names), {"DamagedHelmet", "Sponza", "Sponza-noshadow", "pbr-spheres", "fox-x10",
                                       "reference-sg2", "DragonAttenuation"})
-        # Plan F6 Task 7: DragonAttenuation (the transmission pass) is the new F6 baseline (reported, not gated).
-        self.assertEqual(names["DragonAttenuation"].get("baseline"), "F6")
         self.assertIn("r.ReferenceMode=1", names["DragonAttenuation"]["args"])
-        self.assertEqual([n for n, s in names.items() if "baseline" in s], ["DragonAttenuation"])
+        # Plan F7 Task 4: DragonAttenuation was the F6 baseline scene; from F7 on every scene is gated.
+        self.assertEqual([n for n, s in names.items() if "baseline" in s], [])
         ref = names["reference-sg2"]["args"]
         self.assertEqual(ref[:2], ["--gltf-camera", "0"])
         self.assertIn("sg.ShadowQuality=2", ref)

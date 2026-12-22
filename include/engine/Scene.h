@@ -121,10 +121,13 @@ struct FrameStats {
     // when the pass and its mip generation are recorded. It holds the target (re)creation, the copy pass's pipelines,
     // bind groups and commands, and also work done in between that a frame without the pass does too: the shadow-atlas
     // recording and the main pass's pipelines and bind groups. So it is an upper bound of the pass's own CPU cost, and a
-    // part of cpuRecordMs. No GPU time: the RHI has no GPU timer queries, the GPU cost shows in gpuWaitMs (the bench
-    // compares frames at each r.Transmission.Quality). 0 when the pass did not run (no transmissive draw,
+    // part of cpuRecordMs. No GPU time: gpuFrameMs has the whole frame's (the bench compares frames at each
+    // r.Transmission.Quality). 0 when the pass did not run (no transmissive draw,
     // r.Transmission.Enable = 0, a built-in scene).
     double transmissionMs = 0.0;
+    // Plan F7 Task 4: GPU time (timestamps, first to last command) of the last frame that has finished: offscreen the last
+    // renderFrame, in a window an earlier frame. 0 = none yet, or no rhi::DeviceCaps::timestampQueries.
+    double gpuFrameMs = 0.0;
 };
 
 struct SceneInfo {

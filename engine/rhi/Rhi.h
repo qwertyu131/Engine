@@ -153,6 +153,11 @@ public:
     virtual Result<std::vector<std::byte>> readbackSubresource(TextureHandle texture, uint32_t mip, uint32_t layer) = 0;
     virtual uint32_t validationErrorCount() const = 0;
     virtual NativeHandles nativeHandles() const = 0; // spec §5.3 getNativeHandle
+    // Plan F7 Task 4: GPU time in ms from the first to the last command of a frame, of the last frame whose timestamps are
+    // ready: after submitAndWait() that frame, with present() an earlier one. 0 = none yet, or no
+    // DeviceCaps::timestampQueries. The backend brackets every frame itself; reading never waits for the GPU. Initial-data
+    // uploads and readbacks are not part of a frame.
+    virtual double gpuFrameMs() const = 0;
 };
 
 // Exit 3 if the backend is not compiled into this build or not available on this machine.

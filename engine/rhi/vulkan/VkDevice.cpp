@@ -410,7 +410,10 @@ void VulkanDevice::queryCaps(const VkPhysicalDeviceProperties& props) {
     vkGetPhysicalDeviceQueueFamilyProperties(physical_, &qn, nullptr);
     std::vector<VkQueueFamilyProperties> qf(qn);
     vkGetPhysicalDeviceQueueFamilyProperties(physical_, &qn, qf.data());
-    caps_.timestampQueries = l.timestampPeriod > 0.0f && queueFamily_ < qn && qf[queueFamily_].timestampValidBits > 0;
+    const uint32_t timestampBits = queueFamily_ < qn ? qf[queueFamily_].timestampValidBits : 0;
+    caps_.timestampQueries = l.timestampPeriod > 0.0f && timestampBits > 0;
+    timestampPeriodNs_ = l.timestampPeriod;
+    timestampMask_ = timestampBits >= 64 ? UINT64_MAX : (1ull << timestampBits) - 1;
     caps_.computeShaders = queueFamily_ < qn && (qf[queueFamily_].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
 }
 
@@ -524,6 +527,14 @@ Result<void> VulkanDevice::createLogicalDevice() {
     if (const VkResult r = vkCreateFence(device_, &fci, nullptr, &transferFence_); r != VK_SUCCESS) {
         return std::unexpected(vkError("vkCreateFence", r));
     }
+    if (caps_.timestampQueries) {
+        VkQueryPoolCreateInfo qpi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+        qpi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        qpi.queryCount = 2 * kFramesInFlight;
+        if (const VkResult r = vkCreateQueryPool(device_, &qpi, nullptr, &timestampPool_); r != VK_SUCCESS) {
+            return std::unexpected(vkError("vkCreateQueryPool (timestamps)", r));
+        }
+    }
     cmdList_ = std::make_unique<VulkanCommandList>(*this);
     return {};
 }
@@ -582,6 +593,7 @@ VulkanDevice::~VulkanDevice() {
                 vkDestroyDescriptorPool(device_, dp, nullptr);
             }
         }
+        vkDestroyQueryPool(device_, timestampPool_, nullptr);
         vkDestroyFence(device_, transferFence_, nullptr);
         vkDestroyCommandPool(device_, transferPool_, nullptr);
         if (allocator_) {
@@ -621,6 +633,11 @@ Result<void> VulkanDevice::waitFrame(uint32_t index) {
     vkResetFences(device_, 1, &f.fence);
     completedSerial_ = std::max(completedSerial_, f.serial);
     f.serial = 0;
+    uint64_t ticks[2] = {};
+    if (timestampPool_ && vkGetQueryPoolResults(device_, timestampPool_, 2 * index, 2, sizeof(ticks), ticks, sizeof(ticks[0]),
+                                                VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+        gpuFrameMs_ = double((ticks[1] - ticks[0]) & timestampMask_) * timestampPeriodNs_ / 1e6;
+    }
     return {};
 }
 
@@ -642,6 +659,10 @@ ICommandList& VulkanDevice::beginFrame() {
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(f.cmd, &bi);
+    if (timestampPool_) {
+        vkCmdResetQueryPool(f.cmd, timestampPool_, 2 * frameIndex_, 2);
+        vkCmdWriteTimestamp(f.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timestampPool_, 2 * frameIndex_);
+    }
     cmdList_->begin(f.cmd);
     recording_ = true;
     return *cmdList_;
@@ -656,8 +677,8 @@ Result<void> VulkanDevice::submitAndWait() {
             return r;
         }
     }
-    for (uint32_t i = 0; i < kFramesInFlight; ++i) {
-        if (auto r = waitFrame(i); !r) {
+    for (uint32_t i = 0; i < kFramesInFlight; ++i) { // oldest first, so gpuFrameMs() is the newest frame's
+        if (auto r = waitFrame((frameIndex_ + i) % kFramesInFlight); !r) {
             return r;
         }
     }
@@ -676,6 +697,9 @@ Result<void> VulkanDevice::submitFrame(VkSemaphore signal) {
         if (Buffer* ring = buffers_.tryGet(f.ring.id)) {
             vmaFlushAllocation(allocator_, ring->allocation, 0, f.ringUsed);
         }
+    }
+    if (timestampPool_) {
+        vkCmdWriteTimestamp(f.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, 2 * frameIndex_ + 1);
     }
     if (const VkResult r = vkEndCommandBuffer(f.cmd); r != VK_SUCCESS) {
         return std::unexpected(vkError("vkEndCommandBuffer", r));
