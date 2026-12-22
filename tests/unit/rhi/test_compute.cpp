@@ -487,6 +487,59 @@ TEST_CASE("compute errors: a vertex shader in createComputePipeline, a compute s
     CHECK(d.validationErrorCount() == 0);
 }
 
+TEST_CASE("compute errors: a dispatch without its bind group after any setPipeline (compute, graphics, the same compute "
+          "pipeline) is skipped and reported, exit 4") {
+    auto dev = makeDevice();
+    IDevice& d = *dev;
+    const PipelineHandle fill = computePipeline(d, "compute_fill", "CSFill");
+    const PipelineHandle view = viewPipeline(d, "VSMain", "PSMain");
+    const BufferHandle b = storageBuffer(d, kElements * 4);
+    const auto bindFill = [&](ICommandList& cmd, uint32_t multiplier) {
+        bind(d, cmd, fill, {{"FillParams", transient(d, FillParams{kElements, multiplier, 0, 0})}, {"fillOutput", whole(b)}});
+    };
+    bool viaGraphics = false;
+    SUBCASE("a graphics pipeline in between") { viaGraphics = true; }
+    SUBCASE("the same pipeline set twice") {}
+    ICommandList& cmd = d.beginFrame();
+    bufferBarrier(cmd, b, BufferState::ShaderRead, BufferState::ShaderWrite);
+    cmd.setPipeline(fill);
+    bindFill(cmd, 1);
+    cmd.dispatch(groups(kElements, 64), 1, 1);
+    bufferBarrier(cmd, b, BufferState::ShaderWrite, BufferState::ShaderWrite);
+    if (viaGraphics) {
+        cmd.setPipeline(view);
+    }
+    cmd.setPipeline(fill);
+    CHECK(d.validationErrorCount() == 0);
+    cmd.dispatch(groups(kElements, 64), 1, 1);
+    CHECK(d.validationErrorCount() == 1);
+    // With the group set again the same command list works.
+    bindFill(cmd, 1);
+    cmd.dispatch(groups(kElements, 64), 1, 1);
+    bufferBarrier(cmd, b, BufferState::ShaderWrite, BufferState::ShaderRead);
+    CHECK(d.validationErrorCount() == 1);
+    auto r = d.submitAndWait();
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.error().exitCode == kExitValidation);
+    CHECK(r.error().message.find("ERROR rhi dispatch: bind group space 3 is not set; dispatch skipped") != std::string::npos);
+}
+
+TEST_CASE("compute errors: a dispatch without a compute pipeline is skipped and reported, exit 4") {
+    auto dev = makeDevice();
+    IDevice& d = *dev;
+    const PipelineHandle view = viewPipeline(d, "VSMain", "PSMain");
+    ICommandList& cmd = d.beginFrame();
+    SUBCASE("no pipeline") {}
+    SUBCASE("a graphics pipeline") { cmd.setPipeline(view); }
+    cmd.dispatch(1, 1, 1);
+    CHECK(d.validationErrorCount() == 1);
+    auto r = d.submitAndWait();
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.error().exitCode == kExitValidation);
+    CHECK(r.error().message.find("ERROR rhi dispatch without a compute pipeline (setPipeline first); dispatch skipped") !=
+          std::string::npos);
+}
+
 } // TEST_SUITE
 
 TEST_SUITE("rhi.layout") {

@@ -98,8 +98,11 @@ public:
     virtual void drawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t baseVertex,
                              uint32_t firstInstance) = 0;
     // Plan F6b Task 2: runs the bound compute pipeline (setPipeline + setBindGroup) on x * y * z thread groups, each
-    // count in 1..65535, outside a render pass. Bind groups stay bound for the next dispatch of the same pipeline.
-    // Before a draw that follows, set the graphics pipeline and its bind groups again.
+    // count in 1..65535, outside a render pass. Bind groups stay bound for the next dispatch until the next setPipeline:
+    // after any setPipeline (a graphics one, or the same compute pipeline again), set the compute bind groups again.
+    // Every backend skips a dispatch without a compute pipeline, or without a bind group for each space of its layout,
+    // and reports it as a validation error (submitAndWait / present: exit 4). Before a draw that follows, set the
+    // graphics pipeline and its bind groups again.
     virtual void dispatch(uint32_t x, uint32_t y, uint32_t z) = 0;
     // Plan F6 Task 7 (the transmission target, Sample-Viewer generateMipmap): outside a render pass, fills mips
     // 1..n-1 of `texture` from mip 0 by 2x box downsampling (each level from the previous one). The texture needs

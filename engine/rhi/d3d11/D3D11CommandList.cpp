@@ -88,12 +88,10 @@ void D3D11CommandList::setPipeline(PipelineHandle pipeline) {
     if (!p) {
         return;
     }
+    computeGroups_.clear(); // Rhi.h dispatch: compute bind groups are set again after any setPipeline
     ID3D11DeviceContext1* ctx = dev_.context();
     if (p->cs) { // compute pipeline (plan F6b Task 2): the graphics state stays as it is
         ctx->CSSetShader(p->cs.Get(), nullptr, 0);
-        if (pipeline_ != pipeline) {
-            computeGroups_.clear(); // set for another pipeline's layout
-        }
         pipeline_ = pipeline;
         return;
     }

@@ -9,6 +9,8 @@
 
 #include "core/Assert.h"
 
+#include <algorithm>
+#include <string>
 #include <vector>
 
 namespace eng::rhi::vk {
@@ -104,7 +106,19 @@ void VulkanCommandList::dispatch(uint32_t x, uint32_t y, uint32_t z) {
     ENG_ASSERT_MSG(!inRenderPass_, "dispatch inside a render pass");
     ENG_ASSERT_MSG(x >= 1 && y >= 1 && z >= 1 && x <= kMaxGroupCount && y <= kMaxGroupCount && z <= kMaxGroupCount,
                    "dispatch: group counts must be 1..65535");
-    // A missing compute pipeline or bind group reaches the validation layer, as for draw (exit 4).
+    // The layer cannot see every case: a graphics pipeline in between leaves the compute bind point's sets valid, where
+    // D3D11 has none. Both backends report the RHI rule (Rhi.h dispatch) with the same text.
+    const Pipeline* p = pipeline_ ? dev_.pipelines().tryGet(pipeline_.id) : nullptr;
+    if (!p || p->bindPoint != VK_PIPELINE_BIND_POINT_COMPUTE) {
+        dev_.reportValidation("dispatch without a compute pipeline (setPipeline first); dispatch skipped");
+        return;
+    }
+    for (const BindGroupLayout& l : p->bindGroupLayouts) {
+        if (std::find(computeSpaces_.begin(), computeSpaces_.end(), l.space) == computeSpaces_.end()) {
+            dev_.reportValidation("dispatch: bind group space " + std::to_string(l.space) + " is not set; dispatch skipped");
+            return;
+        }
+    }
     vkCmdDispatch(cmd_, x, y, z);
 }
 

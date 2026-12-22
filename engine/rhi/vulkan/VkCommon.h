@@ -162,6 +162,7 @@ private:
     VulkanDevice& dev_;
     VkCommandBuffer cmd_ = VK_NULL_HANDLE;
     PipelineHandle pipeline_;
+    std::vector<uint32_t> computeSpaces_; // spaces set for the bound compute pipeline since the last setPipeline
     bool inRenderPass_ = false;
 };
 
@@ -195,6 +196,8 @@ public:
 
     // --- internal (backend files) ---
     void onValidationMessage(bool error, const char* message); // VkValidation.cpp
+    // An error the RHI finds itself (the layer cannot see it): counted and returned like a validation message.
+    void reportValidation(const std::string& message);
     Error validationError() const;                              // exit 4 with the first message
     Error vkError(const char* what, VkResult r);                // exit 5 on device loss, else 4 / 2
 
