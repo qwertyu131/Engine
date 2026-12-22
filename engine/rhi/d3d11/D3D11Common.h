@@ -5,6 +5,7 @@
 //   - every stage binds from its own reflection (D3D11 slots are per stage and permutation, F1);
 //   - validation: D3D11_CREATE_DEVICE_DEBUG + ID3D11InfoQueue. The queue is drained after every call
 //     that can produce messages; WARNING / ERROR / CORRUPTION are logged and counted.
+#include "rhi/DxgiCommon.h"
 #include "rhi/HandlePool.h"
 #include "rhi/Rhi.h"
 
@@ -102,9 +103,9 @@ struct Pipeline {
     bool vsHasMorphStorage = false;
 };
 
-DXGI_FORMAT toDxgiFormat(Format f);
-std::string hrString(long hr);
-std::string narrow(const wchar_t* w);
+using dxgi::hrString;
+using dxgi::narrow;
+using dxgi::toDxgiFormat;
 
 class D3D11Device;
 

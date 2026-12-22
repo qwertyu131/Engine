@@ -3,6 +3,8 @@
 // `cross` (plan F2 Task 4) runs the backend-vs-backend suite rhi.cross and needs Vulkan, D3D11 and WARP.
 // `d3d11-fl10_0` / `d3d11-warp-fl10_0` (plan F2 Task 7) cap the D3D11 feature level at 10_0 (T0) and run only
 // suite rhi.t0: the FL11 suites use SM 5.0 shaders, which a T0 device rejects by design.
+// `d3d12-core` / `d3d12-warp-core` (plan F7 Task 2) run suite rhi.d3d12.core, `d3d12-removed` suite rhi.d3d12.removed
+// (its own process: the test removes the device).
 // The backend is created once up front:
 //   - created          -> "RHI backend: <name> (<adapter>, <api>)" is printed and the cases run;
 //   - exit 3 (absent)  -> "SKIP: backend <name> not available: <reason>", exit 77 = ctest Skipped
@@ -82,6 +84,9 @@ int main(int argc, char** argv) {
             cfg.desc.backend = Backend::D3D11;
             cfg.desc.warp = backend.rfind("d3d11-warp", 0) == 0;
             cfg.desc.d3d11FeatureLevelCap = backend.ends_with("-fl10_0") ? 0xa000 : 0;
+        } else if (backend == "d3d12-core" || backend == "d3d12-warp-core" || backend == "d3d12-removed") {
+            cfg.desc.backend = Backend::D3D12;
+            cfg.desc.warp = backend == "d3d12-warp-core";
         } else {
             std::printf("unknown --rhi-backend=%s\n", backend.c_str());
             return 2;
@@ -102,6 +107,8 @@ int main(int argc, char** argv) {
         // Only the suite(s) of this backend configuration.
         if (cfg.desc.d3d11FeatureLevelCap != 0) {
             ctx.setOption("test-suite", "rhi.t0");
+        } else if (cfg.desc.backend == Backend::D3D12) {
+            ctx.setOption("test-suite", backend == "d3d12-removed" ? "rhi.d3d12.removed" : "rhi.d3d12.core");
         } else {
             ctx.setOption("test-suite", ("rhi.device," + std::string(backend == "vulkan" ? "rhi.vulkan" : "rhi.d3d11")).c_str());
         }

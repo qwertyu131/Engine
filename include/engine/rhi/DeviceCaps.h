@@ -24,8 +24,8 @@ namespace eng::rhi {
 //   sample = shader load / sample (D3D11 SHADER_LOAD; Vulkan SAMPLED_IMAGE), filter = linear filtering
 //   (D3D11 SHADER_SAMPLE; Vulkan SAMPLED_IMAGE_FILTER_LINEAR), render = colour attachment, blend = colour
 //   attachment with blending, depth = depth / stencil attachment, vertex = vertex buffer element, mipGen (plan F6
-//   Task 7) = ICommandList::generateMips works on it (D3D11 MIP_AUTOGEN; Vulkan BLIT_SRC + BLIT_DST +
-//   SAMPLED_IMAGE_FILTER_LINEAR, the linear vkCmdBlitImage chain).
+//   Task 7) = ICommandList::generateMips works on it (D3D11 MIP_AUTOGEN; D3D12 render + filter;
+//   Vulkan BLIT_SRC + BLIT_DST + SAMPLED_IMAGE_FILTER_LINEAR, the linear vkCmdBlitImage chain).
 struct FormatCaps {
     bool sample = false;
     bool filter = false;
@@ -38,7 +38,8 @@ struct FormatCaps {
 };
 
 // Resource bindings one shader stage can see. storage = read-write storage (D3D11: UAV slots of the
-// pixel / compute stage, 0 below FL11; Vulkan: maxPerStageDescriptorStorageBuffers).
+// pixel / compute stage, 0 below FL11; Vulkan: maxPerStageDescriptorStorageBuffers). D3D12: by resource
+// binding tier; 1000000 = the whole shader-visible descriptor heap.
 struct BindingLimits {
     uint32_t cbuffer = 0;
     uint32_t texture = 0;
@@ -50,7 +51,7 @@ struct BindingLimits {
 struct DeviceCaps {
     Backend backend = Backend::Vulkan;
     int tier = 0;            // spec §6.1: 0 = T0, 1 = T1, 2 = T2
-    std::string apiVersion;  // "1.4.329" (Vulkan device API) / "11_1" (D3D11 feature level)
+    std::string apiVersion;  // "1.4.329" (Vulkan device API) / "11_1", "12_2" (D3D feature level)
     std::string adapterName; // UTF-8
     uint32_t vendorId = 0;
     bool software = false;   // WARP / CPU device

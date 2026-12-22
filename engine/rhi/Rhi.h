@@ -6,9 +6,9 @@
 // render thread (no internal locking).
 //
 // Validation (plan F2 Global Constraints): with DeviceDesc::validation (default on) the backend enables
-// VK_LAYER_KHRONOS_validation with synchronization validation, or D3D11_CREATE_DEVICE_DEBUG +
-// ID3D11InfoQueue. Every message of severity warning or above is logged through eng::log and counted
-// (validationErrorCount()); submitAndWait() then fails with exit code 4. A missing validation layer is
+// VK_LAYER_KHRONOS_validation with synchronization validation, D3D11_CREATE_DEVICE_DEBUG + ID3D11InfoQueue, or
+// the D3D12 debug layer + GPU-based validation + ID3D12InfoQueue. Every message of severity warning or above is
+// logged through eng::log and counted (validationErrorCount()); submitAndWait() then fails with exit code 4. A missing validation layer is
 // an error at createDevice (exit 4, "validation layer not available: <name>"), never a silent skip.
 #include "DeviceCaps.h"
 #include "Types.h"
@@ -66,7 +66,10 @@ Result<std::vector<size_t>> matchBindGroupEntries(const BindGroupLayout& layout,
 struct DeviceDesc {
     Backend backend = Backend::Vulkan;
     bool validation = true;
-    bool warp = false;            // D3D11: WARP software rasterizer
+    // D3D12 only (plan F7 Task 2): GPU-based validation; needs `validation`. Both are process-wide and set before the
+    // D3D12 device is created: while one is live, a createDevice with other settings is Error{2}.
+    bool gpuValidation = true;
+    bool warp = false;            // D3D11 / D3D12: WARP software rasterizer
     int adapterIndex = -1;        // -1 = default adapter (Vulkan: first discrete GPU, else the first device)
     int d3d11FeatureLevelCap = 0; // 0 = highest; 0xa000 = FL10_0 (plan F2 Task 7)
 };
@@ -74,7 +77,7 @@ struct DeviceDesc {
 class ICommandList {
 public:
     virtual ~ICommandList() = default;
-    virtual void barrier(std::span<const TextureBarrier> barriers) = 0; // D3D11: no-op
+    virtual void barrier(std::span<const TextureBarrier> barriers) = 0; // D3D11: no-op; D3D12: `before` is advisory
     virtual void beginRenderPass(const RenderPassDesc& desc) = 0;       // color/depth attachments, load/store, clear
     virtual void endRenderPass() = 0;
     virtual void setPipeline(PipelineHandle pipeline) = 0;

@@ -317,3 +317,11 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 |---|---|
 | `rhi::Backend::D3D12` appended (the values of `Vulkan` and `D3D11` do not change), `toString` "d3d12"; accepted by `capsFromJson` | the D3D12 backend's id |
 | `<shaderDir>/dxil.shaderpack` next to `spirv` / `dxbc`: `.shaderpack` stays at version 1, target field 2 = dxil. Internal: `rhi::shaderTarget(Backend)` / `backendOfShaderTarget(name)` (engine/rhi/ShaderLibrary.h) replace the per-place backend / target conditions | the D3D12 backend loads the T2 permutations as DXIL |
+
+## F7 (plan F7 Task 2): D3D12 device
+
+| Change | Why |
+|---|---|
+| `Renderer::compiledBackends()` lists `Backend::D3D12` in Windows builds (CMake `ENG_RHI_D3D12`, default ON), after Vulkan and D3D11. Until plan F7 Task 3 only `caps()` is useful on it (`headless --backend d3d12 --dump-caps`): a scene fails with "d3d12: pipelines arrive with plan F7 Task 3" (exit 2) | the D3D12 device, resources, upload and readback exist |
+| `rhi::NativeHandles` gains `d3d12Device` (`ID3D12Device*`) and `d3d12Queue` (`ID3D12CommandQueue*`, direct queue), null on the other backends | plan F7 Task 2 |
+| `rhi::DeviceCaps` comments: D3D12 `mipGen` = render + filter, `maxBindingsPerStage` follows the resource binding tier | documentation only |

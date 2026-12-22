@@ -163,7 +163,8 @@ struct BufferDesc {
     BufferUsage usage = BufferUsage::None;
     bool hostVisible = false; // CPU-writable (mapped); otherwise device-local, initial data via staging
     // Plan F4 Task 3: rewritten per frame with IDevice::updateBuffer (Uniform | Storage | Vertex only; read-only in
-    // shaders). Vulkan: one host-visible mapped copy per frame in flight; D3D11: USAGE_DYNAMIC + Map WRITE_DISCARD.
+    // shaders). Vulkan: one host-visible mapped copy per frame in flight; D3D11: USAGE_DYNAMIC + Map WRITE_DISCARD;
+    // D3D12: one mapped upload-heap copy per frame in flight.
     bool dynamic = false;
     std::string debugName;
 };
@@ -426,6 +427,9 @@ struct NativeHandles {
     // D3D11: ID3D11Device*, ID3D11DeviceContext* (immediate).
     void* d3d11Device = nullptr;
     void* d3d11Context = nullptr;
+    // D3D12: ID3D12Device*, ID3D12CommandQueue* (the direct queue).
+    void* d3d12Device = nullptr;
+    void* d3d12Queue = nullptr;
 };
 
 } // namespace eng::rhi

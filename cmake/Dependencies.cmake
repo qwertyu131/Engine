@@ -95,8 +95,10 @@ endif()
 # Both SHAs resolved with `git ls-remote` (2026-11-28).
 if(WIN32)
     option(ENG_RHI_D3D11 "Build the D3D11 RHI backend" ON)
+    option(ENG_RHI_D3D12 "Build the D3D12 RHI backend" ON)
 else()
     set(ENG_RHI_D3D11 OFF CACHE BOOL "Build the D3D11 RHI backend (Windows only)" FORCE)
+    set(ENG_RHI_D3D12 OFF CACHE BOOL "Build the D3D12 RHI backend (Windows only)" FORCE)
 endif()
 find_package(Vulkan QUIET)
 if(TARGET Vulkan::Headers)
@@ -125,6 +127,21 @@ if(ENG_RHI_VULKAN)
     endif()
 endif()
 
+# D3D12 backend (plan F7 Task 2): Windows SDK headers and the in-box runtime, no Agility SDK. D3D12 Memory Allocator
+# v3.3.1 (commit effc7adce42a12b4fec956826baaff19d7e26b19, resolved with `git ls-remote` 2026-12-22), MIT; its own CMake is
+# not configured (SOURCE_SUBDIR), the one source file is compiled in engine/rhi/d3d12/D3D12Libs.cpp.
+if(ENG_RHI_D3D12)
+    FetchContent_Declare(d3d12ma
+        GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator.git
+        GIT_TAG        effc7adce42a12b4fec956826baaff19d7e26b19 # v3.3.1
+        SOURCE_SUBDIR  _no_cmake_)
+    FetchContent_MakeAvailable(d3d12ma)
+    if(NOT TARGET eng_d3d12ma)
+        add_library(eng_d3d12ma INTERFACE)
+        target_include_directories(eng_d3d12ma SYSTEM INTERFACE "${d3d12ma_SOURCE_DIR}/include" "${d3d12ma_SOURCE_DIR}/src")
+    endif()
+endif()
+
 # Required backends (plan F3 Task 1, cmake/RequireBackends.cmake): configure fails when one is not built.
 if(WIN32)
     set(ENG_REQUIRE_RHI_BACKENDS "vulkan;d3d11" CACHE STRING "RHI backends this build must contain (configure fails otherwise)")
@@ -138,6 +155,7 @@ endif()
 if(ENG_RHI_D3D11)
     list(APPEND ENG_BUILT_RHI_BACKENDS d3d11)
 endif()
+# d3d12 joins the list with plan F7 Task 5: until then only the unit.rhi.d3d12-* entries run on it.
 include("${CMAKE_CURRENT_LIST_DIR}/RequireBackends.cmake")
 eng_require_rhi_backends("${ENG_REQUIRE_RHI_BACKENDS}" "${ENG_BUILT_RHI_BACKENDS}")
 

@@ -66,8 +66,8 @@ endfunction()
 set(tp --scene builtin:test-pattern --width 256 --height 256)
 headless_cli_test(cpu_ok 0 EXPECT_FILE @WORK@/tp.png
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png)
-headless_cli_test(backend_unavailable 3 EXPECT_IN_OUTPUT "backend 'd3d12' not available in this build"
-                  ARGS --backend d3d12 ${tp} --out @WORK@/tp.png)
+headless_cli_test(backend_unavailable 3 EXPECT_IN_OUTPUT "backend 'metal' not available in this build"
+                  ARGS --backend metal ${tp} --out @WORK@/tp.png)
 headless_cli_test(bench 0 EXPECT_IN_OUTPUT "frame_ms_p95=" EXPECT_FILE @WORK@/tp.png
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png --bench 5 --cvar r.Bench.WarmupFrames=2)
 headless_cli_test(cvar_unknown 2 EXPECT_IN_OUTPUT "unknown cvar 'r.No.Such'"

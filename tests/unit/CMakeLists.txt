@@ -228,6 +228,7 @@ if(TARGET shaders)
         rhi/test_bind_group.cpp
         rhi/test_cube.cpp
         rhi/test_d3d11.cpp
+        rhi/test_d3d12.cpp
         rhi/test_cross_backend.cpp
         rhi/test_pbr_spheres.cpp
         rhi/test_caps.cpp
@@ -266,12 +267,23 @@ if(TARGET shaders)
         # d3d11-fl10_0 / d3d11-warp-fl10_0: D3D11 capped at FL10_0 = T0 (plan F2 Task 7, suite rhi.t0).
         list(APPEND rhi_backends d3d11 d3d11-warp d3d11-fl10_0 d3d11-warp-fl10_0)
     endif()
+    if(ENG_RHI_D3D12)
+        # Plan F7 Task 2: suite rhi.d3d12.core on hardware and WARP; device removal in its own process.
+        list(APPEND rhi_backends d3d12-core d3d12-warp-core d3d12-removed)
+    endif()
     foreach(b IN LISTS rhi_backends)
         add_test(NAME unit.rhi.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --no-version=true)
         set_tests_properties(unit.rhi.${b} PROPERTIES
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+    if(ENG_RHI_D3D12)
+        # Plan F7 Task 2: 4 x the time measured in `ctest -j 8 -R "unit.rhi|headless.cli"` (Debug, 275.11 / 153.54 /
+        # 28.80 s, other lanes running; alone 10.4 / 12.4 / 16.9 s: GPU-based validation is slow and varies).
+        set_tests_properties(unit.rhi.d3d12-core PROPERTIES TIMEOUT 1101)
+        set_tests_properties(unit.rhi.d3d12-warp-core PROPERTIES TIMEOUT 615)
+        set_tests_properties(unit.rhi.d3d12-removed PROPERTIES TIMEOUT 116)
+    endif()
     set_tests_properties(unit.rhi.shaderlib PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     # ENG_REQUIRE_RHI_BACKENDS (plan F3 Task 1): every required backend has its ctest entry.
     foreach(b IN LISTS ENG_REQUIRE_RHI_BACKENDS)

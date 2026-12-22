@@ -577,6 +577,10 @@ std::string capsNote(const eng::rhi::DeviceCaps& c, const Options& o) {
                 ": limits are the Windows SDK constants of that feature level; format and feature support as the "
                 "driver reports it.";
         }
+    } else if (c.backend == eng::rhi::Backend::D3D12) {
+        n = "D3D12 device (feature level " + c.apiVersion + ") on '" + c.adapterName + "'" + warp +
+            ": limits are the Windows SDK constants, bindings per stage follow the resource binding tier (1000000 = the "
+            "whole descriptor heap); format and feature support as the driver reports it.";
     } else {
         n = "Vulkan physical device '" + c.adapterName + "' (API " + c.apiVersion +
             "): limits, formats and features the device SUPPORTS (vkGetPhysicalDevice*); the RHI enables "

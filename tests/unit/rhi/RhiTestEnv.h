@@ -20,7 +20,7 @@ inline std::filesystem::path assetDir() {
 }
 
 struct BackendConfig {
-    std::string name; // vulkan | d3d11 | d3d11-warp
+    std::string name; // vulkan | d3d11 | d3d11-warp | d3d12-core | ... (test_main.cpp)
     DeviceDesc desc;
 };
 

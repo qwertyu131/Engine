@@ -38,6 +38,9 @@ if(ENG_RHI_VULKAN)
         target_compile_definitions(engine_rhi PRIVATE VK_USE_PLATFORM_WIN32_KHR)
     endif()
 endif()
+if(ENG_RHI_D3D11 OR ENG_RHI_D3D12)
+    target_sources(engine_rhi PRIVATE DxgiCommon.h DxgiCommon.cpp)
+endif()
 if(ENG_RHI_D3D11)
     target_sources(engine_rhi PRIVATE
         d3d11/D3D11Common.h
@@ -49,6 +52,19 @@ if(ENG_RHI_D3D11)
         d3d11/D3D11Swapchain.cpp)
     target_link_libraries(engine_rhi PRIVATE d3d11 dxgi dxguid)
     target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_D3D11=1)
+endif()
+if(ENG_RHI_D3D12)
+    target_sources(engine_rhi PRIVATE
+        d3d12/D3D12Common.h
+        d3d12/D3D12Teardown.h
+        d3d12/D3D12Libs.cpp
+        d3d12/D3D12Device.cpp
+        d3d12/D3D12Resources.cpp
+        d3d12/D3D12Upload.cpp
+        d3d12/D3D12CommandList.cpp
+        d3d12/D3D12Validation.cpp)
+    target_link_libraries(engine_rhi PRIVATE eng_d3d12ma d3d12 dxgi dxguid)
+    target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_D3D12=1)
 endif()
 
 if(MSVC)

@@ -170,7 +170,8 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
     const std::filesystem::path dir = std::filesystem::path(std::u8string(
         reinterpret_cast<const char8_t*>(ENG_TEST_CAPS_DIR)));
     int files = 0;
-    for (const char* name : {"d3d11-fl10_0-hw.json", "d3d11-fl10_0-warp.json", "d3d11-fl11_1-hw.json", "vulkan-hw.json"}) {
+    for (const char* name : {"d3d11-fl10_0-hw.json", "d3d11-fl10_0-warp.json", "d3d11-fl11_1-hw.json", "vulkan-hw.json",
+                             "d3d12-hw.json", "d3d12-warp.json"}) {
         CAPTURE(name);
         std::ifstream in(dir / name, std::ios::binary);
         REQUIRE(in.good());
@@ -189,9 +190,15 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         // The file itself is capsToJson output (+ note): re-serialising gives the same fields.
         CHECK(nlohmann::json::parse(capsToJson(*c, "")) ==
               [&] { auto j = nlohmann::json::parse(text); j.erase("note"); return j; }());
+        if (std::string(name).rfind("d3d12", 0) == 0) { // plan F7 Task 2
+            CHECK((c->backend == Backend::D3D12));
+            CHECK(c->tier == 2);
+            CHECK(c->apiVersion.rfind("12_", 0) == 0);
+            CHECK(c->software == (std::string(name) == "d3d12-warp.json"));
+        }
         ++files;
     }
-    CHECK(files == 4);
+    CHECK(files == 6);
     DeviceCaps t1;
     t1.backend = Backend::D3D11;
     t1.tier = 1;
