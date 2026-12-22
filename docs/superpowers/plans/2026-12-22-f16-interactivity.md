@@ -30,7 +30,7 @@ Implementers read the section of the KHR spec for each operation they write. Thi
 | D2 | `headless --interact` on an asset without a valid graph is exit 2. | The user asked for a graph, so a silent no-op would hide the problem. |
 | D3 | An asset with a valid graph starts with an empty active animation set (no autoplay), also when the graph is never started. An explicit `--animations` still works while no graph runs. | KHR spec: such animations must not start automatically. |
 | D4 | Starting a graph is a host call. The viewer starts it by default (`--no-interact` turns it off); headless starts it only with `--interact`. | Headless renders stay reproducible and independent of graph execution. |
-| D5 | Graph `float` is a C++ `double`. Conversion to the pose's `float` happens only in `pointer/set` / interpolate, and back only in `pointer/get`. | The KHR spec requires double precision; the `Float_Precision` test checks it. |
+| D5 | Graph `float` is a C++ `double`. Conversion to the pose's `float` happens only in `pointer/set` / interpolate, and back only in `pointer/get`; a value that a graph itself wrote reads back as the double it wrote while the pose still holds its float (Q1). | The KHR spec requires double precision; the `Float_Precision` test checks it. |
 | D6 | Node visibility does not affect picking: an invisible mesh can be hit unless `hoverable` / `selectable` is false. Opacity, alpha mode and back faces do not matter either. | `KHR_node_visibility`: visibility does not affect selectability or hoverability. The hover / select READMEs: the test ignores appearance. |
 | D7 | Only triangle topologies are pickable. Points and lines are not. | A zero-area primitive needs a pixel tolerance the extensions do not define. Documented as a limit. |
 | D8 | InterGlb is implemented: a custom event whose id does not start with `_` is forwarded to the other running scenes of the same `Renderer`. | The two InterGlb cases are part of the conformance suite, and a skipped case is not a pass. |
@@ -48,6 +48,12 @@ Implementers read the section of the KHR spec for each operation they write. Thi
 |---|---|
 | A (implemented, provisional) | The pose stays float. `ObjectModel` also keeps the last double that was set per property, and `pointer/get` returns it while the pose still holds its float. Values of the asset and of animations read as `double(float)`. All 1135 sub-tests pass; `object_model.double` tests this behaviour. |
 | B | D5 as written. `pointer/set_and_get` fails 8 of its 82 sub-tests, so the gate needs an exception for this case. |
+
+**ANSWERED (plan owner, 2026-12-22): A.** The Khronos sub-tests are the conformance target, and a graph that reads back exactly what it wrote is what an author expects. D5 and `object_model.double` are changed to match.
+
+**Also accepted from the Batch A and B reviews:** the derived limit `Limits::maxSockets` without its own cvar (Task 7 documents it in `docs/interactivity.md`); `ValueSource::refLiteral` and memoisation per output; `RuntimeState`, `PropertyId`, the four extra `PropertyAccess` virtuals, `Runtime::workOfLastTick` / `scheduledWork`, `effectiveTime`, the public `scene::localMatrix`, the evaluator cost per 16 inputs, `/scene` readable as int; `scene::applyAnimations` calling `applyAnimationAt` (guarded by `unit.scene.guard` and the f04 hashes). Tasks 5 and 6 build on these interfaces.
+
+**Hostile tests under ASan:** `TIMEOUT` stays 120 s in normal builds and is 300 s when `ENG_ASAN` is on. The bound that matters is the work counter, not the wall time.
 
 ## Global Constraints
 
@@ -340,7 +346,7 @@ WriteSet writeSet(const Graph&, const asset::ModelData&);
 - [ ] **Step 1: Write the failing tests:**
   - `object_model.pointers`: a table with every pointer template of the Object Model tables named above; each row has a type, mutable or read-only, and an expected value on a small in-memory model. The test also checks that every template occurs in the table's source list, so none is forgotten;
   - `object_model.foreign_ref`: a node ref of session 2 used in session 1 gives `isValid` false, although node index and count would fit;
-  - `object_model.double`: `pointer/set` of 0.1 then `pointer/get` gives `double(float(0.1))`;
+  - `object_model.double`: `pointer/set` of 0.1 then `pointer/get` gives 0.1; after an animation or another write changes the float, and for a value of the asset, it gives `double(float(x))` (Q1);
   - `object_model.inheritance`: `hoverable` / `selectable` for own false, parent false, parent toggled at run time;
   - `animation.time`: effective times for `r` in {-1.25 T, -T, 0, T, 1.25 T, 2 T} and `T = 0`; reverse play; restart without `done`; `stopAt` before, at and after the current time;
   - `animation.identical`: `applyAnimationAt(t)` equals `applyAnimations(..., loop = false)` bit for bit at five times for every animation of the f04 subset;
@@ -406,6 +412,15 @@ public:
 - `onSelect` bubbles from the hit node to the root. `event/stopPropagation` ends the bubbling. Sockets before the first event: null ref, controller -1, NaN points.
 - **`interactivity_perf`** is a CPU-only executable that prints JSON: mean and p95 of `tick` and `pick` on named scenes. Here it is built and smoke-tested; Task 8 gates its numbers.
 
+- [ ] **Step 0: Batch A and B review carry-overs** (own commit `fix(f16): Batch A and B review findings`, before Step 1):
+  - `TIMEOUT` 300 under `ENG_ASAN` for `unit.interactivity.hostile`, `unit.interactivity.runtime_hostile` and `unit.scene.hostile`;
+  - `test_loader.cpp` `deepbool`: count the depth measurements instead of checking elapsed time;
+  - `test_math.cpp`: colinear up and forward give a unit quaternion whose rotated +Z equals forward;
+  - `test_runtime_hostile.cpp`: the "two events that send each other" case checks the work counter and exactly one error line, as the others do; a comment gives the reason of the +10 tolerance;
+  - `Runtime.cpp`: `pointer/interpolate` on a property that already has a running interpolation skips the cap check (it replaces, it does not add), with a test; range 0 of a light: the graph reads back 0 after it wrote 0, with a test;
+  - `object_model_pointers.inl`: the "Not listed" comment also names `ADOBE_materials_clearcoat_tint`;
+  - `.github/workflows/ci.yml`: `python scripts/fetch_assets.py --only interactivity-assets` before ctest in both jobs (PENDING-CI);
+  - worklist: mark "545 of 549" in row f16.t02 as informal; add the abort exit codes to rows f16.t03 / f16.t04.
 - [ ] **Step 1: Write the failing tests:**
   - `picking.static`: nearest of two boxes; a hit through a hole; back face; edge and vertex rays; triangle strip; negative and non-uniform scale; instanced nodes; a node invisible through `KHR_node_visibility` is hit (D6); points and lines are not (D7);
   - `picking.brute_force`: 2000 seeded rays per model on Fox, BrainStem, AnimatedMorphCube and Sponza give the same hit as a test of all triangles;
