@@ -51,7 +51,7 @@
   - world position per axis `((m0·x + m1·y) + m2·z) + m3`, then the difference to the camera, then `(dx·dx + dy·dy) + dz·dz`;
   - HLSL: `precise`, written out per component (no `mul` / `dot`, no `mad`); C++: `/fp:precise`, no contraction;
   - `d2 < 1.17549435e-38` counts as 0 (denormal flush differs between APIs);
-  - key = `0x7FFFFFFF - asuint(d2)`, ascending; a culled or non-finite element has key `0xFFFFFFFF`;
+  - key = `0x7FFFFFFF - asuint(d2)`, ascending; an element with a non-finite `d2` has key `0xFFFFFFFF`. The key depends on nothing else: a culled element (near plane, zero scale) keeps its key and gets opacity 0 in its view;
   - ties keep ascending element index (instance order, then file index).
 - **Tiers.** The GPU path needs `caps.tier >= 1`. FL10_x reports optional CS 4.x, but stays on the CPU path (§6.2 "T0: CPU sort").
 - **Cvars** (registered in `Splats.cpp`, except the loader cap):
@@ -66,7 +66,7 @@
   | `r.Asset.MaxSplats` | 4194304, range 1..4194304 | loader cap per primitive: the first N, with a warning (as `r.Asset.MaxInstances`) |
 
   `[EffectsQuality@0..4]`: `MaxSplats` 262144 / 524288 / 1048576 / 4194304 / 4194304, `SHDegree` 1 / 2 / 3 / 3 / 3. Row 3 equals the registered defaults. Reference mode forces `MaxSplats` 4194304 and `SHDegree` 3.
-- **Shaders.** New files under `shaders/splat/` only (plus the two RHI test shaders of Task 2). Targets: spirv (T2), dxbc (T0 where noted, T1), dxil (T2, so the F7 merge needs no shader work) and msl (T2, PENDING-CI). GLSL ES and WGSL belong to F10 / F11. Budget: ≤ 64 keys per shader per target (K-A). Each task that adds shaders records the new library totals (406 / 358 / 0 / 48 before F6b).
+- **Shaders.** New files under `shaders/splat/` only (plus the three RHI test shaders of Task 2). Targets: spirv (T2), dxbc (T1; `tier0Variant` where noted), dxil (T2, so the F7 merge needs no shader work) and msl (T2, PENDING-CI). GLSL ES and WGSL belong to F10 / F11. Budget: ≤ 64 keys per shader per target (K-A). Each task that adds shaders records the new library totals (406 / 358 / 0 / 48 before F6b).
 - **Performance budget.** 1,000,000 splats, SH degree 3, 2560 × 1440, High (`sg.EffectsQuality=2`), Release, validation off, this machine: median `frame_ms` **≤ 8.33 ms** (K-E ≥ 120 fps) on vulkan and d3d11. T0: 65,536 of the same splats ≤ 33.3 ms (K-E ≥ 30 fps). Existing bench scenes: ≤ 10 % against the F6 binary (`c0b4099`).
 - **Golden thresholds:**
   - vs the Python model: mean FLIP ≤ 0.01, plus the model's own probes (tolerance ± 3). Probes are mandatory: small splats on a flat background make mean FLIP insensitive;
@@ -76,7 +76,7 @@
 
 ## Parallel lanes: file ownership and merge points
 
-F7 (D3D12) and F16 (interactivity) are built at the same time and merged with this branch later. New code goes into new files; the edits below are the whole list of shared-file edits. Reviewers reject others.
+F7 (D3D12) and F16 (interactivity) are built at the same time and merged with this branch later. New code goes into new files; the edits below are the whole list of shared-file edits. An edit to any other shared file needs a reason in the worklist row and a new line here, in the same commit.
 
 | Shared file | Edit here | At the merge |
 |---|---|---|
@@ -88,7 +88,9 @@ F7 (D3D12) and F16 (interactivity) are built at the same time and merged with th
 | `Renderer.cpp`, `include/engine/Scene.h`, `docs/facade-changelog.md` | fields filled in `sceneInfo` / `frameStats` | F7 freezes the facade: these additions belong to the frozen version, or to its first minor version if F7 merges first |
 | `Extensions.cpp`, `GltfLoader.cpp`, `Primitives.cpp`, `ModelData.h` | one table entry, one call, one member | F16 edits neighbouring table rows |
 | `shaders/library.json`, `Config/DefaultScalability.ini`, `scripts/bench_scenes.json`, `docs/worklist.md`, CMake lists | appended entries | textual |
-| `tools/refgen/package.json` | alias dependency for 1.2.0 | F16 may want 1.2.0 too: keep one alias |
+| `engine/rhi/vulkan/*`, `engine/rhi/d3d11/*` | compute bodies in new files; stage loops, blend state and barriers edited in place | F7 edits few of these lines |
+| `apps/viewer/*`, `apps/headless/main.cpp`, `tests/viewer/*`, `scripts/{fetch_assets,bench_compare}.py`, spec, docs, tests named in the tasks | one tab, one output line, one asset list, one scene key | textual |
+| `tools/refgen/{package.json,render.mjs,lib.mjs}` | alias dependency for 1.2.0 | F16 may want 1.2.0 too: keep one alias |
 
 **After the merge with F7:** the f06b cases run with `--backend d3d12` too. The model, cross-backend, SH, ordering and node cases must pass on D3D12 with the same thresholds, `test_splat_sort` must give the same permutation there, and the compute tests of Task 2 must pass. **After the merge with F16:** picking ignores splat primitives (they have no triangles).
 
@@ -102,7 +104,7 @@ F7 (D3D12) and F16 (interactivity) are built at the same time and merged with th
 
 ---
 
-## Batch A
+## Batch A: Loader and RHI groundwork
 
 ### Task 1: Loader, hostile input, fixtures, Python model
 
@@ -147,15 +149,15 @@ struct SplatCloud {                       // one per splat primitive, file order
 - **Fixtures** (`make_f06b_assets.py`, stdlib, deterministic, `--check`; each ≤ 64 KiB except as noted), each with an own camera node:
   - `one_splat` (anisotropic, rotated), `sh1`, `sh2`, `sh3` (a 5 × 5 grid with distinct coefficients), `quantized` (snorm16 / unorm16 / uint8), `lin_colorspace`, `srgb_and_lin`, `two_clouds_interleaved`, `cloud_glass_cloud` (a BLEND quad between two clouds), `opaque_overlap` (an opaque box halfway inside a cloud), `node_anim` (translation + rotation + non-uniform scale + animated visibility), `instanced` (EXT_mesh_gpu_instancing, 5 instances), `required` (`extensionsRequired`), `close_splat` (a splat filling the view), `many_10k` (10,000 random splats, ≤ 1 MiB);
   - `bad/`: one file per error and value rule above, plus `count_4e9_no_data` and `unknown_compression` (nested unknown extension, attributes absent);
-  - `--bench <dir>` writes `bench_1m.glb` (1,000,000 splats, SH 3, seed 6: log-normal σ around the surfaces of 40 spheres, average overdraw recorded by the script). About 236 MB, **never committed**; target directory `build/f06b_bench/`.
-- **`scripts/f06b_splat_model.py`** (stdlib, float64): `render(gltf, width, height, camera, background, time=0, sample_viewer=False) -> rows` implements the README over the whole image, with the sort of the Global Constraints, the composite rule of Task 3 and a colour background; CLI `--case <name> --out <png> --probes <json>`. `sample_viewer=True` reproduces the 1.2.0 deviations listed under Findings.
+  - `--bench <dir>` writes `bench_1m.glb` (1,000,000 splats, SH 3, seed 6: log-normal σ on the surfaces of 40 spheres, its own camera node). The script computes the average overdraw at that camera (sum of the 3σ quad areas / 2560 × 1440), scales σ until it is in **20..30**, and fails otherwise, so the budget is measured on a fixed load. The file has about 236 MB and is **never committed**; target directory `build/f06b_bench/`.
+- **`scripts/f06b_splat_model.py`** (stdlib, float64): `render(gltf, width, height, camera, background, time=0, sample_viewer=False) -> rows` implements the README over the whole image, with the sort of the Global Constraints, the composite rule of Task 3 and a colour background; CLI `--case <name> --out <png> --probes <json>`. `sample_viewer=True` reproduces the 1.2.0 deviations listed under Findings. The camera is the fixture's own camera node; for the Khronos files, which have none, a port of `engine/scene/FitCamera.cpp` (Task 3 checks it against `Renderer::fitCamera`, 1e-4).
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_f06b_splat_model.py`: a centred isotropic splat gives α = opacity · exp(−r²/2σ²) at 5 radii (1e-6) and 0 beyond 3σ; SH constants equal the README table; Σ′ of a rotated ellipsoid on the optical axis equals the hand-computed 2 × 2 matrix; two splats swap colour order when the camera moves to the other side;
   - `test_make_f06b_assets.py`: `--check` clean, every file ≤ its limit;
   - `test_splats.cpp`, suite `asset.splat`: `one_splat` covariance equals R·S²·Rᵀ (1e-6); `quantized` equals its float twin (1e-3); each `sh*` degree and coefficient order; every `bad/` file gives the listed exit code or warning text; `r.Asset.MaxSplats=3` keeps the first 3 with a warning; every fetched Khronos file loads with the splat count from its accessor.
 - [ ] **Step 2: Run them to verify they fail:** `python -m unittest tests.unit.scripts.test_f06b_splat_model tests.unit.scripts.test_make_f06b_assets`; build `asset_unit_tests`.
-- [ ] **Step 3: Implement.** Record in the worklist what the pinned glTF-Validator reports for the fixtures. It predates the extension, so the README's MUST rules above decide, not the validator (this replaces the F3 parity rule for this extension only).
+- [ ] **Step 3: Implement.** Record in the worklist what the pinned glTF-Validator reports for the fixtures. Whatever it reports, the README's MUST rules above decide (this replaces the F3 validator-parity rule, for this extension only).
 - [ ] **Step 4: Run the checks:** `ctest --test-dir build/win-msvc -C Debug -R "unit.asset"`; the same suites `asset.bad` and `asset.splat` in `build/asan`: 0 reports; the Python tests.
 - [ ] **Step 5: Commit** `feat(asset): KHR_gaussian_splatting loader, hostile-input rules, fixtures, analytic model`.
 
@@ -164,7 +166,7 @@ struct SplatCloud {                       // one per splat primitive, file order
 Independent of Task 1.
 
 **Files:**
-- Create: `engine/rhi/vulkan/VkCompute.cpp`, `engine/rhi/d3d11/D3D11Compute.cpp`, `tests/unit/rhi/test_compute.cpp`, `shaders/test/compute_fill.hlsl`, `shaders/test/buffer_view.hlsl`, `shaders/test/{compute_fill,buffer_view}.permutations.json`
+- Create: `engine/rhi/vulkan/VkCompute.cpp`, `engine/rhi/d3d11/D3D11Compute.cpp`, `tests/unit/rhi/test_compute.cpp`, `shaders/test/{compute_fill,compute_probe,buffer_view}.hlsl` + `.permutations.json`
 - Modify: `engine/rhi/{Rhi.h,BindGroupLayout.cpp,CMakeLists.txt}`, `include/engine/rhi/Types.h`, the two backends' `*Common.h`, `*BindGroups.cpp`, `*Resources.cpp`, `*CommandList.cpp`, `shaders/library.json`, `docs/facade-changelog.md` (Types.h is a facade header), `tests/unit/CMakeLists.txt`
 
 **Interfaces:**
@@ -189,12 +191,18 @@ virtual void barrier(std::span<const BufferBarrier> barriers) = 0;              
 - A buffer with `BufferUsage::Storage` that is neither `dynamic` nor `hostVisible` may be written by compute. Its state after `createBuffer` is `ShaderRead`. The caller tracks states, as for textures.
 - Vulkan: compute bind point; descriptor stage flags from the reflection; barrier stages `COMPUTE | VERTEX | FRAGMENT`; synchronization validation stays on.
 - D3D11: `CSSet*`. `dispatch` flushes transient uniforms first and unbinds the CS UAVs and SRVs after it, so a buffer written by compute can be read by the next pass without a debug-layer warning. Before a dispatch the VS / PS SRV slots are cleared when the group has a read-write buffer.
+- `compute_probe.hlsl` settles the two shader constructs Task 4 depends on, which this repo has not used yet, for spirv, dxbc, dxil and msl:
+  - `precise` scalar float code (the `d2` expression of the Global Constraints) must survive DXC → SPIRV-Cross → FXC. If it does not, that shader alone is compiled with IEEE strictness (`-Gis` for DXC, `D3DCOMPILE_IEEE_STRICTNESS` for FXC) through an optional `"ieeeStrict": true` in its permutation file (`shaderc --ieee-strict`; then `scripts/compile_shaders.py`, `tools/shaderc/` and their tests join the merge table);
+  - groupshared `InterlockedOr`. If a target breaks it, Task 4 uses the variant without atomics.
+
+  Record the outcome in the worklist row.
 - `buffer_view.hlsl`: a full-screen pixel shader that writes `StructuredBuffer<uint>` element `y·width + x` into RGBA8. Tests read GPU buffers this way, so the RHI needs no buffer readback.
 
 - [ ] **Step 1: Write the failing tests** (`test_compute.cpp`, vulkan and d3d11 in `unit.rhi.<backend>`, validation 0 in each):
   - `compute_fill` writes `i * 2654435761u` into 100,000 elements; `buffer_view` shows every value;
   - two dispatches write then read-modify-write the same buffer with a barrier between; the result is exact;
   - compute write → vertex-stage read in the same frame, repeated for 10 frames with 2 frames in flight;
+  - `compute_probe`: `d2` of 100,000 random inputs equals the C++ value bit for bit, and a 1024-element groupshared mask equals the CPU mask;
   - a uniform buffer from `allocTransient` reaches the compute shader;
   - `premultiplied`: (0.25, 0, 0, 0.5) over (0, 1, 0, 1) gives (64, 128, 0, 255) ± 1;
   - errors: a vertex shader in `createComputePipeline` gives exit code 2; on `d3d11-fl10_0` an SM 5.0 compute blob gives the existing required-tier error.
@@ -205,7 +213,7 @@ virtual void barrier(std::span<const BufferBarrier> barriers) = 0;              
 
 ---
 
-## Batch B
+## Batch B: Rendering and sorting
 
 ### Task 3: Splat pass with CPU sort, compositing, resolver, goldens
 
@@ -265,7 +273,7 @@ public:
 
   All blending between splats therefore happens in the splat colour space (README MUST). For an sRGB cloud offscreen, the blend over the background also happens there.
 - **Transmission.** Splats are not drawn into the transmission copy. Sample-Viewer 1.2.0 draws them there as points, which is no reference. The resolver detail says so; F8 (frame graph) may add them.
-- **Shader keys.** `splat`: axes TIER × `SPLAT_SOURCE` (0 = per-instance vertex attributes, 1 = storage buffer), T0 only source 0. This task builds source 0. `composite`: no axes, `tier0Variant`.
+- **Shader keys.** No permutation axes, so `compile_shaders.py` needs no change: `splat.hlsl` (views as per-instance vertex attributes, CPU path) and `composite.hlsl` have the keys `default` and `default-t0` (`tier0Variant`); Task 4 adds `splat_gpu.hlsl` (views from storage buffers) with `default` only. The pixel shader lives in `splat_common.hlsli`.
 - **CPU path** (T0, and T1 / T2 until Task 4): `prepare` computes keys and views, sorts, and writes one `dynamic` vertex buffer in sorted order. Skipped when camera, worlds, visibility, budget and SH degree are unchanged.
 - **Resolver row** `KHR_gaussian_splatting` (cvar `r.Splat.Enable`, 0 → OFF "r.Splat.Enable = 0: point cloud"):
   - T1 / T2 ON "GPU sort, <n> splats, SH degree <d>, not visible through transmission" (this task: "CPU sort, ..." FALLBACK until Task 4);
@@ -283,7 +291,7 @@ public:
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_splat_math`: `splatKey` gives the committed values for 20 hand-computed inputs (0, denormal, overflow and NaN included), and for 10,000 random points its order equals `std::stable_sort` by descending float `d2`; `sortByKey` equals `std::stable_sort` for 0, 1, 255, 65,537 elements and all-equal keys; `splatView` equals the Python model's committed values for 20 splats (1e-4); `selectSplats` quotas, ties and `65536 × 4194304` without overflow;
-  - `test_splats` (vulkan, d3d11, d3d11-fl10_0), validation 0 in each case: Review Focus 2, 3 and 5; a sRGB-swapchain-format target gives the UNORM result within 2 / 255 at probes with A = 1; a mesh-only scene has the F6 command count and `splatsDrawn = 0`; animating the node with a fixed camera changes the order; `r.Splat.Enable=0` equals the point-cloud render of the same file without the extension;
+  - `test_splats` (vulkan, d3d11, d3d11-fl10_0), validation 0 in each case: Review Focus 2, 3 and 5; `Renderer::fitCamera` of the 12 Khronos files equals the model's camera; an sRGB-swapchain-format target gives the UNORM result within 2 / 255 at probes with A = 1; a mesh-only scene has the F6 command count and `splatsDrawn = 0`; animating the node with a fixed camera changes the order; `r.Splat.Enable=0` equals the point-cloud render of the same file without the extension;
   - `test_capabilities` rows for all tiers; the golden manifest; refgen's `lib.test.mjs` cases for the splat check.
 - [ ] **Step 2: Run them to verify they fail.**
 - [ ] **Step 3: Implement.** Render the references (`node tools/refgen/render.mjs --renderer 1.2.0 ... --out tests/golden/ref/sample-viewer-f06b`), and look at `tests/golden/out/f06b/report.html`.
@@ -293,8 +301,8 @@ public:
 ### Task 4: GPU radix sort and per-frame budgets
 
 **Files:**
-- Create: `engine/renderer/{SplatSort.h,SplatSort.cpp}`, `shaders/splat/{prepare.hlsl,sort_count.hlsl,sort_scan.hlsl,sort_scatter.hlsl}` + permutation files, `tests/unit/renderer/test_splat_sort.cpp`
-- Modify: `engine/renderer/{Splats.h,Splats.cpp,CapabilityTable.cpp,CMakeLists.txt}`, `shaders/splat/{splat.hlsl,splat_common.hlsli}`, `shaders/library.json`, `Config/DefaultScalability.ini`, `docs/scalability.md`, `tests/unit/settings/test_scalability.cpp`, `tests/golden/f06b/cases.json`
+- Create: `engine/renderer/{SplatSort.h,SplatSort.cpp}`, `shaders/splat/{splat_gpu.hlsl,prepare.hlsl,sort_count.hlsl,sort_scan.hlsl,sort_scatter.hlsl}` + permutation files, `tests/unit/renderer/test_splat_sort.cpp`
+- Modify: `engine/renderer/{Splats.h,Splats.cpp,CapabilityTable.cpp,CMakeLists.txt}`, `shaders/splat/splat_common.hlsli`, `shaders/library.json`, `Config/DefaultScalability.ini`, `docs/scalability.md`, `tests/unit/settings/test_scalability.cpp`, `tests/golden/f06b/cases.json`
 
 **Interfaces:**
 - Consumes: Task 2 compute, Task 3 `SplatRenderer`, `splatKey`, `selectSplats`.
@@ -314,16 +322,16 @@ public:
 - **Algorithm.** 8 passes of 4 bits (even, so the result ends in the input buffers). Per pass:
   1. *count*: one group of 256 threads per block of 1024 elements writes 16 digit counts, laid out digit-major (`digit · blocks + block`);
   2. *scan*: two-level exclusive prefix sum with groups of 256 (65,536 counters at the maximum = 256 × 256);
-  3. *scatter*: per block, a groupshared bit mask per digit (32 uints × 16) filled with `InterlockedOr`; an element's local rank is the number of set bits before it, so the result does not depend on thread order; destination = scanned offset + rank.
+  3. *scatter*: per block, a groupshared bit mask per digit (32 uints × 16) filled with `InterlockedOr`; an element's local rank is the number of set bits before it, so the result does not depend on thread order (without atomics if Task 2 found them broken: 32 threads × 32 elements, each thread owning one word per digit); destination = scanned offset + rank.
 
   No wave ops and no float atomics. Every count comes from the CPU, so no indirect dispatch is needed.
 - **`prepare.hlsl`** (one dispatch per run range): `splatKey` + `splatView` per element into the key, value and view buffers; the same maths as `SplatMath.cpp`, in `splat_common.hlsli`.
-- **GPU data, built once per scene:** geometry 64 B per splat (position, opacity, covariance, SH0), SH 1-3 as packed halves (5 / 12 / 23 uints for degree 1 / 2 / 3); per scene and budget: `SplatRef` buffer; per frame: a `dynamic` instance table (world, rotation, offsets, degree). `splat.hlsl` source 1 reads `views[order[SV_InstanceID + first]]` with `first` from a cbuffer (never `firstInstance`: D3D and Vulkan disagree about it).
+- **GPU data, built once per scene:** geometry 64 B per splat (position, opacity, covariance, SH0), SH 1-3 as packed halves (5 / 12 / 23 uints for degree 1 / 2 / 3); per scene and budget: `SplatRef` buffer; per frame: a `dynamic` instance table (world, rotation, offsets, degree). `splat_gpu.hlsl` reads `views[order[SV_InstanceID + first]]` with `first` from a cbuffer (never `firstInstance`: D3D and Vulkan disagree about it).
 - `r.Splat.MaxSplats` and `r.Splat.SHDegree` are read every frame. A budget change replaces only the `SplatRef` buffer (deferred destroy), without a scene rebuild. A `createBuffer` failure is returned with the message suffix "(lower r.Splat.MaxSplats or r.Asset.MaxSplats)".
 - The GPU path is the T1 / T2 default; `r.Splat.ForceCpu=1` selects Task 3's path. The resolver row becomes ON.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `test_splat_sort` (vulkan, d3d11): for 1, 1023, 1024, 1025, 65,537 and 1,000,000 elements with random, all-equal, ascending, descending and culled keys, the GPU order read through `buffer_view` equals `sortByKey`; a sub-range leaves its neighbours untouched; ten sorts in one frame give validation 0;
+  - `test_splat_sort` (vulkan, d3d11): for 1, 1023, 1024, 1025, 65,537 and 1,000,000 elements with random, all-equal, ascending, descending and `0xFFFFFFFF` keys, the GPU order read through `buffer_view` equals `sortByKey`; a sub-range leaves its neighbours untouched; ten sorts in one frame give validation 0;
   - keys from `prepare.hlsl` equal `splatKey` bit for bit for `many_10k` under 5 cameras and a non-uniform world matrix;
   - `test_compile_shaders`-side check: the dxbc disassembly of `prepare` has no `mad` in the key computation (shaderc `cross` path keeps `precise`), the SPIR-V has `NoContraction` there;
   - `test_splats`, added cases: Review Focus 4 (a 3-splat cloud × 65,536 instances × 2 nodes with `r.Splat.MaxSplats=1000`; the budget and `SHDegree` changed every frame for 30 frames, validation 0, `FrameStats::sceneRebuilds` 0);
@@ -336,11 +344,11 @@ public:
 
 ---
 
-## Batch C
+## Batch C: Viewer, docs and phase gate
 
 ### Task 5: Viewer, bench scene, documentation (small)
 
-**Files:** `apps/viewer/{Panels.h,Panels.cpp,main.cpp}`, `tests/viewer/{run_viewer.py,CMakeLists.txt}`, `scripts/bench_scenes.json`, spec §6.2 / §7.2 / §8, `docs/{scalability.md,gltf-extensions.md,facade-changelog.md}`, `README.md`
+**Files:** `apps/viewer/{Panels.h,Panels.cpp,main.cpp}`, `tests/viewer/{run_viewer.py,CMakeLists.txt}`, `scripts/{bench_scenes.json,bench_compare.py}`, `tests/unit/scripts/test_bench_compare.py`, spec §6.2 / §7.2 / §8, `docs/{scalability.md,gltf-extensions.md,facade-changelog.md}`, `README.md`
 
 - **Viewer.** A "Splats" tab next to Material, shown when `SceneInfo::splatPrimitives > 0`: the checkbox `r.Splat.Enable`, sliders `r.Splat.SHDegree` and `r.Splat.MaxSplats` (both at the Console source), and the text `<drawn> / <total> splats, <splatCpuMs> ms CPU`. Log lines `viewer: splats <primitives> primitives, <count> splats` at load, and the existing cvar line on a change.
 - **Bench.** `bench_scenes.json` gains `splats-1m-sg2` (vulkan, d3d11, `"baseline": "F6b"`, `build/f06b_bench/bench_1m.glb`, `--cvar sg.EffectsQuality=2`). A missing generated file is skipped by name with the command that creates it, and only for scenes with the new key `"generated": "<command>"`. `test_bench_compare.py` covers this.
@@ -368,16 +376,17 @@ public:
   | G10 | `python -m unittest discover tests` | OK |
   | G11 | `node --test tools/refgen/test/` | OK |
   | G12 | `python scripts/compile_shaders.py --library shaders/library.json --out build/gate/shaders` | 0 failed, the counts Task 4 recorded, msl PENDING-CI |
-  | G13 | ASan build: suites `asset.bad`, `asset.splat`, `unit.settings.ini`, `unit.rhi.shader_pack` | 0 reports |
-  | G14 | `python scripts/make_f06b_assets.py --check`; the model re-renders every committed model PNG byte-identically | clean |
+  | G13 | `python scripts/pack_shaders.py` on G12's spirv and dxbc output | every shader ≤ 64 keys per target; pbr spirv 20 / dxbc 40 |
+  | G14 | ASan: `cmake -S . -B build/asan -DENG_ASAN=ON`, `cmake --build build/asan --config Debug`, `ctest --test-dir build/asan -C Debug -R "unit.asset.(bad\|splat)\|unit.settings.ini\|unit.rhi.shader_pack"` | 0 reports |
+  | G15 | `python scripts/make_f06b_assets.py --check`; the model re-renders every committed model PNG byte-identically | clean |
 
-  G1 + G2 + G3 together must list every test of `ctest -N`; compare the counts.
+  G1 + G2 + G3 together must list every test of `ctest -N`; compare the counts. Record the conformance counts from G1 (`unit.asset.conformance`): 0 unexpected.
 - [ ] **Step 3: Bench, alone, under the lock** (Global Constraints), Release, 2560 × 1440:
   - `scripts/bench_compare.py` with A = F6, B = the gate binary, 5 × 300 frames: every F6 scene ≤ 10 %; a noisy pass (max / min > 1.25) is rerun whole;
   - `splats-1m-sg2` with validation off: ≤ 8.33 ms on vulkan and d3d11; also with validation on, at sg 0, 3 and 4, and with `r.Splat.ForceCpu=1` (reported, not gated);
   - `bench_1m.glb` on `--d3d11-feature-level 10_0`: ≤ 33.3 ms, with `splatCpuMs`.
 
-  **Over the 8.33 ms budget:** first profile by elimination (`SHDegree=0`; a tiny viewport, which leaves prepare + sort; budget halved) and fix the dominant part inside `shaders/splat/` or `SplatSort.cpp`. Allowed: larger digits, culled elements removed before the sort, tighter quads. Not allowed: a changed order, image or budget number. If it is still over, the phase is BLOCKED with these numbers in the worklist.
+  **Over the 8.33 ms budget:** first profile by elimination (`SHDegree=0`; a tiny viewport, which leaves prepare + sort; budget halved) and fix the dominant part inside `shaders/splat/` or `SplatSort.cpp`. Allowed: larger digits, culled elements removed before the sort, tighter quads. Not allowed: a changed order, image or budget number. If it is still over, the phase is BLOCKED (the only stop this plan foresees) with these numbers in the worklist.
 - [ ] **Step 4: Worklist.** Rows f06b.t01..t06 and the f06b phase row, with the open items:
   - CI and Metal PENDING-CI (K2);
   - D3D12 goldens and compute backend at the F7 merge; F16 picking ignores splats;
