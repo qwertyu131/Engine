@@ -1,0 +1,16 @@
+{
+  "comment": "Storage-buffer view test shader (plan F6b Task 2, tests/unit/rhi/test_compute.cpp): PSMain writes one element per pixel, VSValue reads one element in the vertex stage, PSColor writes a constant (blending). No permutation axes: key 'default'.",
+  "source": "shaders/test/buffer_view.hlsl",
+  "entries": [
+    { "entry": "VSMain", "stage": "vs" },
+    { "entry": "PSMain", "stage": "fs" },
+    { "entry": "VSValue", "stage": "vs" },
+    { "entry": "PSValue", "stage": "fs" },
+    { "entry": "PSColor", "stage": "fs" }
+  ],
+  "axes": {},
+  "targets": {
+    "spirv": { "backend": "Vulkan" },
+    "dxbc": { "backend": "D3D11" }
+  }
+}

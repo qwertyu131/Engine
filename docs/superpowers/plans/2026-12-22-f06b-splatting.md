@@ -90,6 +90,8 @@ F7 (D3D12) and F16 (interactivity) are built at the same time and merged with th
 | `shaders/library.json`, `Config/DefaultScalability.ini`, `scripts/bench_scenes.json`, `docs/worklist.md`, CMake lists | appended entries | textual |
 | `engine/rhi/vulkan/*`, `engine/rhi/d3d11/*` | compute bodies in new files; stage loops, blend state and barriers edited in place | F7 edits few of these lines |
 | `apps/viewer/*`, `apps/headless/main.cpp`, `tests/viewer/*`, `scripts/{fetch_assets,bench_compare}.py`, spec, docs, tests named in the tasks | one tab, one output line, one asset list, one scene key | textual |
+| `engine/renderer/Renderer.cpp` `CountingCommandList` (added by Task 2) | forwards the two new pure virtuals `dispatch` and `barrier(BufferBarrier)` (a dispatch is not counted as a draw) | a D3D12 command list, or any other `ICommandList` wrapper, must implement both |
+| `tests/unit/scripts/test_compile_shaders.py` (added by Task 2) | the expected job count of `shaders/library.json` (+ 18) and two directory checks; every task that adds library shaders changes it | sum both lanes' additions |
 | `.gitattributes` (added by Task 1) | one line: `tests/assets/f06b/** -text`, so a checkout with `core.autocrlf` keeps the fixture bytes that `make_f06b_assets.py --check` compares (as the f03..f06 lines) | textual |
 | `tools/refgen/{package.json,render.mjs,lib.mjs}` | alias dependency for 1.2.0 | F16 may want 1.2.0 too: keep one alias |
 

@@ -127,7 +127,7 @@ void VulkanCommandList::setPipeline(PipelineHandle pipeline) {
     if (!p) {
         return;
     }
-    vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, p->pipeline);
+    vkCmdBindPipeline(cmd_, p->bindPoint, p->pipeline);
     pipeline_ = pipeline;
 }
 
@@ -144,7 +144,7 @@ void VulkanCommandList::setBindGroup(uint32_t space, BindGroupHandle group) {
     if (!set) {
         return; // logged; the draw then reaches the validation layer with the set missing (exit 4)
     }
-    vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, p->layout, space, 1, &set, 0, nullptr);
+    vkCmdBindDescriptorSets(cmd_, p->bindPoint, p->layout, space, 1, &set, 0, nullptr);
 }
 
 void VulkanCommandList::setVertexBuffer(uint32_t slot, BufferHandle buffer, uint64_t offset) {

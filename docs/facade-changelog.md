@@ -317,3 +317,10 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 |---|---|
 | cvar `r.Asset.MaxSplats` (4194304, range 1..4194304) | loader cap per splat primitive, applied before any splat array is allocated: the first N splats are kept, with a warning (as `r.Asset.MaxInstances`) |
 | a primitive with `KHR_gaussian_splatting` is checked against the README's MUST rules at load: a broken one fails the load (Error{2}, `mesh <i> primitive <j>: KHR_gaussian_splatting: <reason>`); a primitive whose data needs an unknown nested compression extension is skipped with a warning | hostile-input rules of plan F6b Task 1. The extension stays "renders from F6b" (LaterPhase) and a file that requires it is refused until the renderer draws splats (Task 3); until then the primitive renders as its POINTS fallback |
+
+## F6b (plan F6b Task 2): compute, buffer barriers, premultiplied blending (`include/engine/rhi/Types.h`)
+
+| Change | Why |
+|---|---|
+| `rhi::ComputePipelineDesc`, `rhi::BufferState { ShaderRead, ShaderWrite }`, `rhi::BufferBarrier` | the GPU splat sort (plan F6b Task 4). RHI: `IDevice::createComputePipeline`, `ICommandList::dispatch`, `ICommandList::barrier(std::span<const BufferBarrier>)`. A storage buffer that is neither `dynamic` nor `hostVisible` is compute-writable, starts in `ShaderRead`, and the caller tracks its state; D3D11 barriers are no-ops |
+| `rhi::BlendState::premultiplied` (default false) | with `enable`, blend factors ONE, ONE_MINUS_SRC_ALPHA for rgb and alpha: splat compositing (plan F6b Task 3). `BlendState{true}` keeps its meaning (straight alpha) |

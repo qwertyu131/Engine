@@ -1,0 +1,13 @@
+{
+  "comment": "Compute dispatch test shader (plan F6b Task 2, tests/unit/rhi/test_compute.cpp): fills a storage buffer, then reads and rewrites it. No permutation axes: key 'default'. dxbc is SM 5.0 only (compute with raw UAVs needs FL11).",
+  "source": "shaders/test/compute_fill.hlsl",
+  "entries": [
+    { "entry": "CSFill", "stage": "cs" },
+    { "entry": "CSModify", "stage": "cs" }
+  ],
+  "axes": {},
+  "targets": {
+    "spirv": { "backend": "Vulkan" },
+    "dxbc": { "backend": "D3D11" }
+  }
+}

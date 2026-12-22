@@ -253,8 +253,9 @@ class LibraryTest(unittest.TestCase):
             # shadow: spirv T2 x 4 + dxbc (T0 + T1) x 4 define sets, 2 entries. Plan F5 Task 5: shadow/tile_clear
             # 2 targets x 2 entries + its dxbc T0 variant (2). Plan F6 Task 5: ibl/prefilter_ggx and ibl/brdf_lut gain
             # a PSCharlie entry (the sheen cube / LUT): + 2 targets x 2. (spirv / dxbc only: the GLSL ES LAYER rule does
-            # not change this count.)
-            self.assertEqual(s["total"], 120 + 4 + 6 + 6 + 6 + 4 + 4 * 4 + 6 + 12 + 24 + 6 + 4)
+            # not change this count.) Plan F6b Task 2, 2 targets each: test/compute_fill 2 entries, test/compute_probe 2
+            # (its dxil / msl targets are filtered out here), test/buffer_view 5.
+            self.assertEqual(s["total"], 120 + 4 + 6 + 6 + 6 + 4 + 4 * 4 + 6 + 12 + 24 + 6 + 4 + 2 * (2 + 2 + 5))
             self.assertEqual(s["failed"], [])
             self.assertEqual({i["target"] for i in s["items"]}, {"spirv", "dxbc"})
             dirs = {Path(c[c.index("--out") + 1]).relative_to(out).as_posix() for c in fake.calls}
@@ -274,6 +275,8 @@ class LibraryTest(unittest.TestCase):
             self.assertIn("depth_sample/dxbc/default-t0", dirs)
             self.assertIn("shadow/spirv/T2_SKIN1_MORPH1", dirs)
             self.assertIn("shadow/dxbc/T0_SKIN0_MORPH0", dirs)
+            self.assertIn("compute_fill/dxbc/default", dirs)
+            self.assertIn("compute_probe/spirv/default", dirs)
             self.assertIn("tile_clear/spirv/default", dirs)
             self.assertIn("tile_clear/dxbc/default-t0", dirs)
             self.assertIn("pbr/spirv/T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0/PSMain", {i["id"] for i in s["items"]})

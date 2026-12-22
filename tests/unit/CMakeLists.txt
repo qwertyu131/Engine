@@ -239,6 +239,7 @@ if(TARGET shaders)
         rhi/test_generate_mips.cpp
         rhi/test_depth_sample.cpp
         rhi/test_dynamic_buffer.cpp
+        rhi/test_compute.cpp
         rhi/SceneProbes.h
         common/CrashReport.h
         common/CrashReport.cpp)

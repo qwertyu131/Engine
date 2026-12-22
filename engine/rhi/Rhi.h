@@ -32,6 +32,8 @@ const char* bindingKindName(BindingKind k); // "uniform buffer" | "texture" | "s
 inline constexpr uint32_t kStageVertex = 0;
 inline constexpr uint32_t kStageFragment = 1;
 inline constexpr uint32_t kGraphicsStages = 2;
+inline constexpr uint32_t kStageCompute = 2; // plan F6b Task 2
+inline constexpr uint32_t kShaderStages = 3; // BindGroupLayoutEntry::stages
 
 struct StageBinding {
     bool used = false;
@@ -46,7 +48,7 @@ struct BindGroupLayoutEntry {
     uint32_t index = 0;     // register index within the space (binding convention)
     uint32_t arraySize = 1;
     uint32_t sizeBytes = 0; // cbuffer size (reflection), else 0
-    StageBinding stages[kGraphicsStages]; // [kStageVertex], [kStageFragment]
+    StageBinding stages[kShaderStages]; // [kStageVertex], [kStageFragment], [kStageCompute]
 };
 
 struct BindGroupLayout {
@@ -57,6 +59,8 @@ struct BindGroupLayout {
 // Layouts of every space used by vs or ps, sorted by space. Error{2} if the stages disagree about a
 // resource (same name, different kind / space / index), or a resource is an unbounded array.
 Result<std::vector<BindGroupLayout>> deriveBindGroupLayouts(const ShaderReflection& vs, const ShaderReflection& ps);
+// The same for a compute pipeline (plan F6b Task 2): only stages[kStageCompute] is used.
+Result<std::vector<BindGroupLayout>> deriveBindGroupLayouts(const ShaderReflection& cs);
 
 // Matches desc.entries to layout.entries by name. Returns, per layout entry, the index of its entry in
 // desc.entries. Errors (exit 2): "bind group space <S> missing <name>", "bind group space <S> has no
@@ -75,6 +79,10 @@ class ICommandList {
 public:
     virtual ~ICommandList() = default;
     virtual void barrier(std::span<const TextureBarrier> barriers) = 0; // D3D11: no-op
+    // Plan F6b Task 2: outside a render pass. ShaderWrite -> ShaderWrite orders two dispatches (a UAV barrier). The
+    // caller tracks the state of its compute-written buffers across frames; every buffer starts in ShaderRead.
+    // D3D11: no-op.
+    virtual void barrier(std::span<const BufferBarrier> barriers) = 0;
     virtual void beginRenderPass(const RenderPassDesc& desc) = 0;       // color/depth attachments, load/store, clear
     virtual void endRenderPass() = 0;
     virtual void setPipeline(PipelineHandle pipeline) = 0;
@@ -89,6 +97,10 @@ public:
     // SV_VertexID includes the base vertex, D3D's does not; F1 Limitations).
     virtual void drawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t baseVertex,
                              uint32_t firstInstance) = 0;
+    // Plan F6b Task 2: runs the bound compute pipeline (setPipeline + setBindGroup) on x * y * z thread groups, each
+    // count in 1..65535, outside a render pass. Bind groups stay bound for the next dispatch of the same pipeline.
+    // Before a draw that follows, set the graphics pipeline and its bind groups again.
+    virtual void dispatch(uint32_t x, uint32_t y, uint32_t z) = 0;
     // Plan F6 Task 7 (the transmission target, Sample-Viewer generateMipmap): outside a render pass, fills mips
     // 1..n-1 of `texture` from mip 0 by 2x box downsampling (each level from the previous one). The texture needs
     // TextureUsage::RenderTarget | Sampled | GenerateMips (createTexture checks it and DeviceCaps FormatCaps::mipGen)
@@ -115,6 +127,11 @@ public:
     virtual Result<SamplerHandle> createSampler(const SamplerDesc& desc) = 0;
     virtual Result<ShaderHandle> createShader(const ShaderBlob& blob) = 0; // blob + parsed reflection
     virtual Result<PipelineHandle> createGraphicsPipeline(const GraphicsPipelineDesc& desc) = 0;
+    // Plan F6b Task 2: the handle works with setPipeline, createBindGroup and destroy. Error{2}: not a compute shader, or
+    // a device without DeviceCaps::computeShaders. Error{3} "pipeline needs TIER <n>, device is TIER <m>": D3D11 below
+    // the tier of the shader model. A read-write storage buffer of a compute bind group must be neither dynamic nor
+    // hostVisible (createBindGroup gives Error{2}).
+    virtual Result<PipelineHandle> createComputePipeline(const ComputePipelineDesc& desc) = 0;
     // Resolves desc.entries against the pipeline's layout for desc.space (matchBindGroupEntries). The group
     // is persistent; the backend writes its descriptors when it is bound (Vulkan: per-frame pools).
     virtual Result<BindGroupHandle> createBindGroup(const BindGroupDesc& desc) = 0; // plan F2 Task 3

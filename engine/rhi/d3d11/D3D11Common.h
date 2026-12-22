@@ -32,6 +32,7 @@ struct Buffer {
     uint64_t allocBytes = 0; // D3D11_BUFFER_DESC::ByteWidth (uniform buffers: whole 256-byte blocks)
     BufferUsage usage = BufferUsage::None;
     bool dynamic = false;     // plan F4 Task 3: USAGE_DYNAMIC, written with updateBuffer (Map WRITE_DISCARD)
+    bool hostVisible = false; // BufferDesc::hostVisible: not compute-writable (plan F6b Task 2, as on Vulkan)
     uint64_t updatedFrame = 0; // frameSerial_ of the last updateBuffer (at most one per frame)
 };
 
@@ -82,15 +83,17 @@ struct Shader {
     std::vector<uint8_t> code; // DXBC (the VS bytecode is needed for CreateInputLayout)
     ShaderReflection reflection;
     // Tier the shader model needs (plan F2 Task 7): SM 4.x = 0, SM 5.0 = 1. Above the device's tier the
-    // blob is kept without a driver object (vs / ps null); createGraphicsPipeline rejects it.
+    // blob is kept without a driver object (vs / ps / cs null); createGraphicsPipeline / createComputePipeline reject it.
     int requiredTier = 1;
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
+    ComPtr<ID3D11ComputeShader> cs; // plan F6b Task 2
 };
 
 struct Pipeline {
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
+    ComPtr<ID3D11ComputeShader> cs; // set = a compute pipeline (plan F6b Task 2); every graphics member is then unused
     ComPtr<ID3D11InputLayout> inputLayout;
     ComPtr<ID3D11RasterizerState> raster;
     ComPtr<ID3D11DepthStencilState> depth;
@@ -101,6 +104,16 @@ struct Pipeline {
     uint32_t uavStartSlot = 0; // the PS reflection's renderTargets (F1: u slots start after the render targets)
     bool vsHasMorphStorage = false;
 };
+
+// The range of a uniform-buffer binding for *SetConstantBuffers1: first / count in 16-byte constants, both multiples of
+// 16; the count covers the reflected size and is clamped to the rest of the buffer (allocBytes and offset are multiples
+// of 256). whole: no offset and no size given, the entire buffer is bound (null ranges).
+struct ConstantRange {
+    bool whole = false;
+    UINT first = 0;
+    UINT count = 0;
+};
+ConstantRange constantRange(const Buffer& b, const BufferBinding& bb, uint32_t reflectedBytes); // D3D11BindGroups.cpp
 
 DXGI_FORMAT toDxgiFormat(Format f);
 std::string hrString(long hr);
@@ -114,6 +127,8 @@ public:
     void begin();
 
     void barrier(std::span<const TextureBarrier> barriers) override; // no-op (implicit API)
+    void barrier(std::span<const BufferBarrier> barriers) override;  // no-op (implicit API)
+    void dispatch(uint32_t x, uint32_t y, uint32_t z) override;      // D3D11Compute.cpp
     void beginRenderPass(const RenderPassDesc& desc) override;
     void endRenderPass() override;
     void setPipeline(PipelineHandle pipeline) override;
@@ -130,12 +145,29 @@ public:
 private:
     static constexpr uint32_t kMaxVertexBuffers = D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT;
     void flushVertexBuffers();
+    // A bind group set for a compute pipeline, resolved at setBindGroup and applied by each dispatch (D3D11Compute.cpp).
+    // It keeps its views alive: the caller may destroy the group or a buffer right after setBindGroup, as for a draw.
+    struct ComputeSlot {
+        char registerClass = 'b';
+        UINT slot = 0;
+        ConstantRange range;
+        ComPtr<ID3D11Buffer> constants;
+        ComPtr<ID3D11ShaderResourceView> srv;
+        ComPtr<ID3D11UnorderedAccessView> uav;
+        ComPtr<ID3D11SamplerState> sampler;
+    };
+    struct ComputeGroup {
+        uint32_t space = 0;
+        std::vector<ComputeSlot> slots;
+    };
+    void setComputeGroup(const BindGroup& group);
 
     D3D11Device& dev_;
     PipelineHandle pipeline_;
     bool inRenderPass_ = false;
     std::array<std::pair<BufferHandle, uint64_t>, kMaxVertexBuffers> vertexBuffers_{};
     bool vertexBuffersDirty_ = false;
+    std::vector<ComputeGroup> computeGroups_; // of the bound compute pipeline, one per space
 };
 
 class D3D11Device final : public IDevice {
@@ -150,6 +182,7 @@ public:
     Result<SamplerHandle> createSampler(const SamplerDesc& desc) override;
     Result<ShaderHandle> createShader(const ShaderBlob& blob) override;
     Result<PipelineHandle> createGraphicsPipeline(const GraphicsPipelineDesc& desc) override;
+    Result<PipelineHandle> createComputePipeline(const ComputePipelineDesc& desc) override; // D3D11Compute.cpp
     Result<BindGroupHandle> createBindGroup(const BindGroupDesc& desc) override;
     BufferBinding allocTransient(uint64_t size, uint64_t align) override;
     Result<SwapchainHandle> createSwapchain(const SwapchainDesc& desc) override;

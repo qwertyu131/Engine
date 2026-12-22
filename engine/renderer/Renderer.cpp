@@ -56,6 +56,8 @@ public:
     explicit CountingCommandList(ICommandList& inner) : in_(inner) {}
     uint32_t draws() const { return draws_; }
     void barrier(std::span<const TextureBarrier> b) override { in_.barrier(b); }
+    void barrier(std::span<const rhi::BufferBarrier> b) override { in_.barrier(b); } // plan F6b Task 2
+    void dispatch(uint32_t x, uint32_t y, uint32_t z) override { in_.dispatch(x, y, z); } // not a draw
     void beginRenderPass(const RenderPassDesc& d) override { in_.beginRenderPass(d); }
     void endRenderPass() override { in_.endRenderPass(); }
     void setPipeline(rhi::PipelineHandle p) override { in_.setPipeline(p); }

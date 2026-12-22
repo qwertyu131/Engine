@@ -306,6 +306,9 @@ struct DepthState {
 
 struct BlendState {
     bool enable = false; // standard alpha blending (src alpha, one minus src alpha) when on
+    // Plan F6b Task 2: with enable, the source colour is already multiplied by its alpha (one, one minus src alpha for
+    // rgb and alpha).
+    bool premultiplied = false;
 };
 
 struct GraphicsPipelineDesc {
@@ -318,6 +321,12 @@ struct GraphicsPipelineDesc {
     std::vector<Format> colorFormats;
     std::vector<BlendState> blend; // per colour target; missing entries = blending off
     Format depthFormat = Format::Unknown;
+    std::string debugName;
+};
+
+// Plan F6b Task 2 (IDevice::createComputePipeline).
+struct ComputePipelineDesc {
+    ShaderHandle cs;
     std::string debugName;
 };
 
@@ -366,6 +375,19 @@ struct TextureBarrier {
     TextureHandle texture;
     ResourceState before = ResourceState::Undefined;
     ResourceState after = ResourceState::Undefined;
+};
+
+// Plan F6b Task 2: the state of a storage buffer that compute shaders write (neither dynamic nor hostVisible). Every
+// buffer starts in ShaderRead; the caller tracks the state.
+enum class BufferState : uint8_t {
+    ShaderRead,  // read by the vertex, fragment or compute stage
+    ShaderWrite, // read and written by a compute shader (RWStructuredBuffer)
+};
+
+struct BufferBarrier {
+    BufferHandle buffer;
+    BufferState before = BufferState::ShaderRead;
+    BufferState after = BufferState::ShaderRead; // ShaderWrite -> ShaderWrite: orders two dispatches (UAV barrier)
 };
 
 enum class LoadOp : uint8_t { Load, Clear, DontCare };
