@@ -3,7 +3,7 @@
 #include "InteractivityTestEnv.h"
 
 #include "asset/GltfLoader.h"
-#include "interactivity/Runtime.h"
+#include "interactivity/ObjectModel.h"
 #include "scene/Scene.h"
 
 #include <format>
@@ -12,49 +12,21 @@ namespace eng::interactivity::test {
 
 namespace {
 
-// Task 3 has no Object Model yet. The graphs gate their results behind pointer/set, so every write succeeds (and is
-// dropped); the references to objects and the global matrix of the rest pose are the only values that can be read.
-class RestAccess final : public PropertyAccess {
-public:
-    explicit RestAccess(const asset::ModelData& model) : m_model(model) {}
-
-    std::optional<Value> get(const BoundPointer& p, Type expected) override {
-        std::vector<std::string> s;
-        for (const PointerTemplate::Segment& seg : p.pointer->segments) {
-            s.push_back(seg.parameter < 0 ? seg.literal : std::to_string(p.params[static_cast<size_t>(seg.parameter)].i));
-        }
-        if (s.size() == 2 && expected == Type::Ref) {
-            const std::pair<const char*, std::pair<Ref::Kind, size_t>> kinds[] = {
-                {"nodes", {Ref::Kind::Node, m_model.nodes.size()}},
-                {"meshes", {Ref::Kind::Mesh, m_model.meshes.size()}},
-                {"materials", {Ref::Kind::Material, m_model.materials.size()}},
-                {"animations", {Ref::Kind::Animation, m_model.animations.size()}},
-            };
-            for (const auto& [name, kind] : kinds) {
-                if (s[0] == name && std::stoul(s[1]) < kind.second) {
-                    Value v = defaultValue(Type::Ref);
-                    v.ref = {kind.first, 1, static_cast<uint32_t>(std::stoul(s[1])), 0, 0};
-                    return v;
-                }
-            }
-        }
-        if (s.size() == 3 && s[0] == "nodes" && s[2] == "globalMatrix" && expected == Type::Float4x4) {
-            const size_t n = std::stoul(s[1]);
-            if (n < m_model.nodes.size()) {
-                const scene::Mat4 world = scene::worldMatrices(m_model.nodes)[n];
-                Value v = defaultValue(Type::Float4x4);
-                std::copy(world.m.begin(), world.m.end(), v.f.begin());
-                return v;
-            }
-        }
-        return std::nullopt;
-    }
-    bool set(const BoundPointer&, const Value&) override { return true; }
-    std::optional<Type> writableType(const BoundPointer&) override { return std::nullopt; }
-
-private:
-    const asset::ModelData& m_model;
-};
+// A perspective camera that sees the whole scene; pointer/activeCamera expects one.
+ActiveCamera sceneCamera(const asset::ModelData& model) {
+    ActiveCamera c;
+    const Result<scene::SceneInstance> instance = scene::instantiate(model, -1);
+    REQUIRE(instance.has_value());
+    c.aspectRatio = 16.0 / 9.0;
+    const scene::FitCamera fit = scene::fitCamera(*instance, static_cast<float>(c.aspectRatio));
+    c.valid = true;
+    c.position = {fit.position[0], fit.position[1], fit.position[2]};
+    c.rotation = {0.0, 0.0, 0.0, 1.0}; // the fit camera looks down -Z
+    c.yfov = fit.yfov;
+    c.znear = fit.znear;
+    c.zfar = fit.zfar;
+    return c;
+}
 
 std::string text(const std::optional<Value>& v) {
     if (!v) {
@@ -119,8 +91,9 @@ CaseResult runConformanceCase(const ConformanceCase& c) {
         result.problem = "no valid graph: " + joined(parsed.problems);
         return result;
     }
-    RestAccess access(*model);
-    Runtime runtime(parsed.graph, access, RuntimeLimits{}, 1);
+    ObjectModel objects(*model, 1);
+    objects.setActiveCamera(sceneCamera(*model));
+    Runtime runtime(parsed.graph, objects, RuntimeLimits{}, 1);
     bool success = false, failed = false;
     double end = 10.0; // of the wait for test/onStart
     bool announced = false;

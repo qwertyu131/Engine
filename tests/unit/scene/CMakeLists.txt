@@ -27,3 +27,12 @@ set_tests_properties(unit.scene.guard PROPERTIES TIMEOUT 1200)
 # Review Focus 1: a quadratic default-set check on 2 x 200000 channels cannot finish in 120 s (the linear one: 3.4 - 3.9 s
 # Debug alone, 17 - 22 s measured in the review tree under `ctest -j 8`).
 set_tests_properties(unit.scene.hostile PROPERTIES TIMEOUT 120)
+if(ENG_ASAN AND MSVC)
+    # The MSVC ASan runtime DLL (clang_rt.asan_dynamic-x86_64.dll) sits next to cl.exe. Without it the tests do not fail
+    # but wait in the loader's error message.
+    get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    foreach(suite animation guard hostile pointer layers)
+        set_tests_properties(unit.scene.${suite} PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
+    endforeach()
+endif()

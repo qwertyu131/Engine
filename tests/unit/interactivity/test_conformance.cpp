@@ -43,7 +43,7 @@ TEST_CASE("conformance: counts and the pending list") {
         CAPTURE(name);
         REQUIRE(sets.contains(name));
         CHECK(sets[name] != "mathtests-index");
-        CHECK((task == "f16.t04" || task == "f16.t05"));
+        CHECK(task == "f16.t05");
     }
 }
 

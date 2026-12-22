@@ -13,6 +13,10 @@ add_library(engine_interactivity STATIC
     Evaluator.cpp
     Runtime.h
     Runtime.cpp
+    AnimationControl.h
+    AnimationControl.cpp
+    ObjectModel.h
+    ObjectModel.cpp
     Cvars.h
     Cvars.cpp)
 add_library(engine::interactivity ALIAS engine_interactivity)

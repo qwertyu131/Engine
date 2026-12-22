@@ -37,6 +37,18 @@ Implementers read the section of the KHR spec for each operation they write. Thi
 | D9 | Work caps count operations, not milliseconds. A cap that is reached stops the graph for good with one error message. | A time limit would make results depend on the machine. A runaway graph would run away again in the next tick. |
 | D10 | Test assets are fetched by commit and not committed to the repo. | CC-BY-4.0 allows redistribution, but the tests are about 53 MB of binaries and carry a trademark file. |
 
+### Open questions for the plan owner
+
+**Q1 (Task 4): what does `pointer/get` return after a `pointer/set` of a value that is not a float?** Two requirements of Task 4 exclude each other:
+
+- D5 and the test `object_model.double`: `pointer/set` of 0.1, then `pointer/get` gives `double(float(0.1))`.
+- "All 158 self-running cases (1135 sub-tests) pass": eight sub-tests of `pointer/set_and_get` set 1.2, 2.2 or 2.3 and compare the result with `math/eq`, which is exact (for example node 1337, `KHR_materials_volume/thicknessFactor`). With D5 they read 1.2000000476837158 and fail: iridescenceFactor, iridescenceIor, iridescenceThicknessMaximum, sheenRoughnessFactor, specularFactor, transmissionFactor, thicknessFactor, attenuationDistance. The README of the assets speaks of an epsilon for floats, and the graph has one for `anisotropyRotation` (difference < 0.0001), but not for these eight.
+
+| Option | Effect |
+|---|---|
+| A (implemented, provisional) | The pose stays float. `ObjectModel` also keeps the last double that was set per property, and `pointer/get` returns it while the pose still holds its float. Values of the asset and of animations read as `double(float)`. All 1135 sub-tests pass; `object_model.double` tests this behaviour. |
+| B | D5 as written. `pointer/set_and_get` fails 8 of its 82 sub-tests, so the gate needs an exception for this case. |
+
 ## Global Constraints
 
 - Work on branch `f16-interactivity`. Never push `main`, never force-push. Do not edit `CLAUDE.md` (the F7 lane does). The repo is public: no user names, tokens or local paths outside `C:\tmp` in committed files.

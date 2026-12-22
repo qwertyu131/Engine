@@ -3,6 +3,7 @@
 //
 // The host drives the graph with tick(); no clock and no unseeded random number is read, so the same calls give the same
 // results. Order inside a tick:
+//   0. playing animations and property interpolations are applied for the tick's time;
 //   1. the first tick only: every event/onStart node, in JSON order;
 //   2. the host events of send(), in call order;
 //   3. time-driven work due at or before the tick's time, by due time, then by creation: delays, the ends of
@@ -18,6 +19,7 @@
 #include <cstdint>
 #include <deque>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -65,6 +67,22 @@ struct BoundPointer {
     std::span<const Value> params;
 };
 
+class AnimationControl;
+
+// What the Object Model asks the runtime (`/extensions/KHR_interactivity/limits`, `delays` and `events`).
+struct RuntimeState {
+    virtual ~RuntimeState() = default;
+    virtual const RuntimeLimits& limits() const = 0;
+    virtual bool isDelay(const Ref& ref) const = 0; // scheduled
+    virtual bool isEvent(const Ref& ref) const = 0; // produced by an event operation of this runtime
+};
+
+// The identity of a mutable property: two pointers to the same property have the same key.
+struct PropertyId {
+    std::array<uint32_t, 3> key{};
+    bool rotation = false; // a quaternion that is interpolated with slerp
+};
+
 // Object Model access. nullopt / false = the pointer does not resolve, or not to a property of that type (or, for set, not
 // to a mutable one).
 struct PropertyAccess {
@@ -72,9 +90,18 @@ struct PropertyAccess {
     virtual std::optional<Value> get(const BoundPointer& pointer, Type expected) = 0;
     virtual bool set(const BoundPointer& pointer, const Value& value) = 0;
     virtual std::optional<Type> writableType(const BoundPointer& pointer) = 0; // nullopt also for a read-only property
+
+    // Without these four, pointer/interpolate and animation/* activate `err`.
+    // nullopt: does not resolve or is read-only.
+    virtual std::optional<PropertyId> property([[maybe_unused]] const BoundPointer& pointer) { return std::nullopt; }
+    // Called by the constructor of the runtime with itself and by its destructor with null; one runtime at a time.
+    virtual void attach([[maybe_unused]] const RuntimeState* runtime) {}
+    virtual AnimationControl* animations() { return nullptr; }
+    // Work done so far beyond one unit per call; counted against RuntimeLimits::maxWorkPerTick.
+    virtual uint64_t work() const { return 0; }
 };
 
-class Runtime final : private ValueSource {
+class Runtime final : private ValueSource, private RuntimeState {
 public:
     // `access` must outlive the runtime. `sessionId` marks the refs of this runtime.
     Runtime(std::shared_ptr<const Graph> graph, PropertyAccess& access, const RuntimeLimits& limits, uint32_t sessionId);
@@ -136,14 +163,25 @@ private:
         uint64_t serial = 0;
         Value at(double now) const;
     };
+    struct PropertyInterpolation {
+        Interpolation value;
+        const PointerTemplate* pointer = nullptr;
+        std::vector<Value> params;
+    };
+    using PropertyKey = std::array<uint32_t, 3>; // PropertyId::key
     struct Due {
-        enum class Kind : uint8_t { Delay, Variable };
+        enum class Kind : uint8_t { Delay, Variable, Property, Animation };
         double time = 0.0;
         uint64_t order = 0; // creation number
         Kind kind = Kind::Delay;
-        uint32_t index = 0; // node / variable
+        uint32_t index = 0; // node / variable / animation
         uint64_t serial = 0;
+        PropertyKey property{};
     };
+
+    const RuntimeLimits& limits() const override { return m_limits; }
+    bool isDelay(const Ref& ref) const override;
+    bool isEvent(const Ref& ref) const override { return ref.kind == Ref::Kind::Event && ref.session == m_session; }
 
     Value read(uint32_t node, uint32_t output) override;
     Value refLiteral(uint32_t index) override { return m_refs[index]; }
@@ -156,15 +194,21 @@ private:
     // negative or null.
     std::optional<BoundPointer> bind(const PointerTemplate& pointer, uint32_t node, uint32_t first, std::vector<Value>& params);
 
-    uint64_t work() const { return m_work + m_evaluator.evaluations() - m_evaluationsBefore; }
+    uint64_t work() const { return m_work + m_evaluator.evaluations() + m_access.work() - m_workBefore; }
+    void setNow(double now);
     bool spend(uint64_t units); // false: the graph is stopped
     void activate(uint32_t node, uint32_t flow); // pushes the target of an output flow
     void run();                                  // until no activation is left
     void execute(const Frame& frame);
     void multiGate(const Frame& frame);
     void setDelay(const Frame& frame);
-    void interpolateVariable(const Frame& frame);
+    // The inputs value, duration, p1 and p2 of variable/interpolate and pointer/interpolate; nullopt when invalid.
+    std::optional<Interpolation> interpolation(uint32_t node);
+    void interpolateVariable(uint32_t node);
     void endInterpolation(size_t variable);
+    void interpolateProperty(uint32_t node);
+    void applyInterpolation(const PropertyInterpolation& ip, double now);
+    void animate(uint32_t node);
     void logMessage(uint32_t node);
     void sendEvent(uint32_t node);
 
@@ -197,6 +241,9 @@ private:
     std::vector<Value> m_variables;
     std::vector<std::unique_ptr<Interpolation>> m_variableInterpolations; // per variable
     uint32_t m_activeVariableInterpolations = 0;
+    std::map<PropertyKey, PropertyInterpolation> m_propertyInterpolations;
+    std::vector<PropertyKey> m_newInterpolations; // started since the interpolations were applied; can name ended ones
+    AnimationControl* const m_animations;         // of m_access, can be null
 
     std::set<std::pair<uint32_t, uint64_t>> m_delays; // scheduled: node, serial
     std::vector<Due> m_due;                           // heap; entries of cancelled work are skipped
@@ -217,7 +264,7 @@ private:
     bool m_started = false, m_stopped = false, m_timeWarning = false;
     double m_startTime = 0.0, m_lastTime = 0.0;
     double m_now = 0.0;
-    uint64_t m_work = 0, m_evaluationsBefore = 0, m_eventCost = 0, m_ticked = 0;
+    uint64_t m_work = 0, m_workBefore = 0, m_eventCost = 0, m_ticked = 0;
 };
 
 // Sends every event of sent[i] whose id does not start with '_' to all sessions but i.

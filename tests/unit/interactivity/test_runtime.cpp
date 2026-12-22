@@ -499,6 +499,24 @@ TEST_CASE("runtime.events: JSON order, first tick values") {
     CHECK(p.at({101.0}) == Trace{"tick 1 1 0.75", "tick 2 1 0.75"});
 }
 
+TEST_CASE("runtime.events: all handlers of an event have its values before the first one runs") {
+    Builder b;
+    const int e = b.event("e", {{"n", B::lit(0)}});
+    const size_t start = b.node("event/onStart"), start2 = b.node("event/onStart");
+    const size_t tick = b.node("event/onTick"), tick2 = b.node("event/onTick");
+    const size_t r = b.receive(e), r2 = b.receive(e);
+    const auto same = [&](size_t x, size_t y) {
+        return B::from(b.node("ref/eq", {{"a", B::from(x, "event")}, {"b", B::from(y, "event")}}));
+    };
+    const json starts = same(start, start2), ticks = same(tick, tick2), receivers = same(r, r2);
+    b.log(start, "out", "start {s}", {{"s", starts}});
+    b.log(tick, "out", "tick {s} {t}", {{"s", ticks}, {"t", B::from(tick2, "timeSinceStart")}});
+    b.log(r, "out", "receive {s} {n}", {{"s", receivers}, {"n", B::from(r2, "n")}});
+    Player p(b);
+    p.send("e", {{"n", intValue(3)}});
+    CHECK(p.at({5.0}) == Trace{"start true", "receive true 3", "tick true 0"});
+}
+
 TEST_CASE("runtime.events: a sent event runs after the handlers of the current one, in JSON order") {
     Builder b;
     const int e = b.event(nullptr, {{"n", B::lit(5)}});

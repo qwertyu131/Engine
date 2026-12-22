@@ -9,6 +9,8 @@
 #   value       the evaluator: shared and deep value graphs, math/random
 #   runtime     flow operations, events, variables, delays, time, determinism
 #   runtime_hostile  graphs that never end: stopped by a work cap within 120 s, also under ASan
+#   object_model  every pointer of the Object Model: type, access, value; interpolation; the write set
+#   animation   effective time, animation/start, stop and stopAt
 # interactivity_conformance runs the Khronos test assets; unit.interactivity.conformance.<i> has every fourth case.
 # The assets come from scripts/fetch_assets.py --only interactivity-assets; a missing checkout is a failure with a hint.
 # Also built under ASan (build/asan, ENG_ASAN).
@@ -23,14 +25,18 @@ add_executable(interactivity_unit_tests
     test_evaluator.cpp
     RuntimeTestEnv.h
     test_runtime.cpp
-    test_runtime_hostile.cpp)
+    test_runtime_hostile.cpp
+    object_model_pointers.inl
+    test_object_model.cpp
+    test_animation_control.cpp)
 target_link_libraries(interactivity_unit_tests PRIVATE engine::interactivity nlohmann_json::nlohmann_json doctest::doctest)
 target_compile_definitions(interactivity_unit_tests PRIVATE
+    ENG_TEST_REPO="${PROJECT_SOURCE_DIR}"
     ENG_TEST_INTERACTIVITY_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Test-Assets-Interactivity")
 if(MSVC)
     target_compile_options(interactivity_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 endif()
-set(ENG_INTERACTIVITY_SUITES operations invalid graph hostile pointer math value runtime runtime_hostile)
+set(ENG_INTERACTIVITY_SUITES operations invalid graph hostile pointer math value runtime runtime_hostile object_model animation)
 foreach(suite IN LISTS ENG_INTERACTIVITY_SUITES)
     add_test(NAME unit.interactivity.${suite}
              COMMAND interactivity_unit_tests --test-suite=interactivity.${suite} --no-version=true)

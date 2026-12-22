@@ -1,5 +1,7 @@
 #include "interactivity/Runtime.h"
 
+#include "interactivity/AnimationControl.h"
+
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -157,7 +159,8 @@ Value Runtime::Interpolation::at(double now) const {
 
 Runtime::Runtime(std::shared_ptr<const Graph> graph, PropertyAccess& access, const RuntimeLimits& limits, uint32_t sessionId)
     : m_graph(std::move(graph)), m_access(access), m_limits(limits), m_session(sessionId), m_rng(limits.seed),
-      m_evaluator(*m_graph, *this, m_rng) {
+      m_evaluator(*m_graph, *this, m_rng), m_animations(access.animations()) {
+    m_access.attach(this);
     m_refPointers.reserve(m_graph->refPointers.size());
     for (const std::string& pointer : m_graph->refPointers) {
         m_refPointers.push_back(literalPointer(pointer));
@@ -198,7 +201,13 @@ Runtime::Runtime(std::shared_ptr<const Graph> graph, PropertyAccess& access, con
     }
 }
 
-Runtime::~Runtime() = default;
+Runtime::~Runtime() {
+    m_access.attach(nullptr);
+}
+
+bool Runtime::isDelay(const Ref& ref) const {
+    return ref.kind == Ref::Kind::Delay && ref.session == m_session && m_delays.contains({ref.index, ref.serial});
+}
 
 // --- values ---------------------------------------------------------------------------------------------------------
 
@@ -394,7 +403,7 @@ void Runtime::execute(const Frame& frame) {
     case OpCode::FlowSetDelay: setDelay(frame); break;
     case OpCode::FlowCancelDelay: {
         const Ref r = input(node, 0).ref;
-        if (r.kind == Ref::Kind::Delay && r.session == m_session) {
+        if (isDelay(r)) {
             m_delays.erase({r.index, r.serial});
         }
         activate(node, 0);
@@ -413,18 +422,23 @@ void Runtime::execute(const Frame& frame) {
         activate(node, 0);
         break;
     }
-    case OpCode::VariableInterpolate: interpolateVariable(frame); break;
+    case OpCode::VariableInterpolate: interpolateVariable(node); break;
     case OpCode::PointerSet: {
         const Value v = input(node, 0);
         const std::optional<BoundPointer> p = bind(m_graph->pointers[static_cast<size_t>(n.index)], node, 1, m_in);
-        activate(node, p && m_access.set(*p, v) ? 0 : 1);
+        const bool written = p && m_access.set(*p, v);
+        if (written && !m_propertyInterpolations.empty()) {
+            if (const std::optional<PropertyId> id = m_access.property(*p)) {
+                m_propertyInterpolations.erase(id->key);
+            }
+        }
+        activate(node, written ? 0 : 1);
         break;
     }
-    // Task 4: property interpolations and animation control. Until then they fail like a pointer that does not resolve.
-    case OpCode::PointerInterpolate:
+    case OpCode::PointerInterpolate: interpolateProperty(node); break;
     case OpCode::AnimationStart:
     case OpCode::AnimationStop:
-    case OpCode::AnimationStopAt: activate(node, 1); break;
+    case OpCode::AnimationStopAt: animate(node); break;
     case OpCode::EventStopPropagation: {
         const bool immediate = input(node, 0).b;
         const Ref r = input(node, 1).ref;
@@ -486,36 +500,40 @@ void Runtime::setDelay(const Frame& frame) {
     const uint64_t serial = ++m_serial;
     state(node).ref = {Ref::Kind::Delay, m_session, node, 0, serial};
     m_delays.insert({node, serial});
-    schedule({due, serial, Due::Kind::Delay, node, serial});
+    schedule({due, serial, Due::Kind::Delay, node, serial, {}});
     activate(node, 0);
 }
 
-void Runtime::interpolateVariable(const Frame& frame) {
-    const uint32_t node = frame.node;
-    const Graph::Node& n = m_graph->nodes[node];
-    auto ip = std::make_unique<Interpolation>();
-    ip->to = input(node, 0);
-    ip->duration = input(node, 1).f[0];
+std::optional<Runtime::Interpolation> Runtime::interpolation(uint32_t node) {
+    Interpolation ip;
+    ip.to = input(node, 0);
+    ip.duration = input(node, 1).f[0];
     const std::array<double, 16> p1 = input(node, 2).f, p2 = input(node, 3).f;
     const auto validPoint = [](const std::array<double, 16>& p) {
         return std::isfinite(p[0]) && std::isfinite(p[1]) && p[0] >= 0.0 && p[0] <= 1.0;
     };
-    const double due = m_now + ip->duration;
-    if (!validDuration(ip->duration) || !std::isfinite(due) || !validPoint(p1) || !validPoint(p2) ||
-        m_activeVariableInterpolations >= m_limits.maxVariableInterpolations) {
+    if (!validDuration(ip.duration) || !std::isfinite(m_now + ip.duration) || !validPoint(p1) || !validPoint(p2)) {
+        return std::nullopt;
+    }
+    ip.start = m_now;
+    ip.easing = {{p1[0], p1[1]}, {p2[0], p2[1]}};
+    ip.node = node;
+    return ip;
+}
+
+void Runtime::interpolateVariable(uint32_t node) {
+    std::optional<Interpolation> ip = interpolation(node);
+    if (!ip || m_activeVariableInterpolations >= m_limits.maxVariableInterpolations) {
         activate(node, 1);
         return;
     }
-    const auto v = static_cast<size_t>(n.index);
+    const auto v = static_cast<size_t>(m_graph->nodes[node].index);
     ip->from = variableNow(v);
-    ip->start = m_now;
-    ip->easing = {{p1[0], p1[1]}, {p2[0], p2[1]}};
-    ip->slerp = n.useSlerp;
-    ip->node = node;
+    ip->slerp = m_graph->nodes[node].useSlerp;
     ip->serial = ++m_serial;
     endInterpolation(v);
-    schedule({due, ip->serial, Due::Kind::Variable, static_cast<uint32_t>(v), ip->serial});
-    m_variableInterpolations[v] = std::move(ip);
+    schedule({ip->start + ip->duration, ip->serial, Due::Kind::Variable, static_cast<uint32_t>(v), ip->serial, {}});
+    m_variableInterpolations[v] = std::make_unique<Interpolation>(*ip);
     ++m_activeVariableInterpolations;
     activate(node, 0);
 }
@@ -525,6 +543,74 @@ void Runtime::endInterpolation(size_t variable) {
         m_variableInterpolations[variable].reset();
         --m_activeVariableInterpolations;
     }
+}
+
+void Runtime::interpolateProperty(uint32_t node) {
+    const PointerTemplate& pointer = m_graph->pointers[static_cast<size_t>(m_graph->nodes[node].index)];
+    std::optional<Interpolation> ip = interpolation(node);
+    const std::optional<BoundPointer> p = bind(pointer, node, 4, m_in);
+    const std::optional<PropertyId> id = p ? m_access.property(*p) : std::nullopt;
+    const std::optional<Value> from =
+        id && ip && m_access.writableType(*p) == ip->to.type ? m_access.get(*p, ip->to.type) : std::nullopt;
+    if (!from || m_propertyInterpolations.size() >= m_limits.maxPropertyInterpolations) {
+        activate(node, 1);
+        return;
+    }
+    ip->from = *from;
+    ip->slerp = id->rotation;
+    ip->serial = ++m_serial;
+    schedule({ip->start + ip->duration, ip->serial, Due::Kind::Property, node, ip->serial, id->key});
+    m_propertyInterpolations[id->key] = {*ip, &pointer, m_in};
+    // The list can name interpolations that ended or were replaced; keep it proportional to the running ones.
+    if (m_newInterpolations.size() > 2 * m_propertyInterpolations.size() + 64) {
+        std::sort(m_newInterpolations.begin(), m_newInterpolations.end());
+        m_newInterpolations.erase(std::unique(m_newInterpolations.begin(), m_newInterpolations.end()), m_newInterpolations.end());
+        std::erase_if(m_newInterpolations, [&](const PropertyKey& key) { return !m_propertyInterpolations.contains(key); });
+    }
+    m_newInterpolations.push_back(id->key);
+    activate(node, 0);
+}
+
+void Runtime::applyInterpolation(const PropertyInterpolation& ip, double now) {
+    if (now > ip.value.start) {
+        m_access.set({ip.pointer, ip.params}, ip.value.at(now));
+    }
+}
+
+void Runtime::animate(uint32_t node) {
+    const OpCode op = m_graph->nodes[node].op;
+    const Ref animation = input(node, 0).ref;
+    if (!m_animations || !m_animations->isAnimation(animation)) {
+        activate(node, 1);
+        return;
+    }
+    if (op == OpCode::AnimationStop) {
+        m_animations->stop(animation.index);
+        activate(node, 0);
+        return;
+    }
+    const double time = input(node, 1).f[0]; // the start time or the stop time
+    const uint64_t serial = ++m_serial;
+    std::optional<double> due;
+    if (op == OpCode::AnimationStopAt) {
+        if (std::isnan(time)) {
+            activate(node, 1);
+            return;
+        }
+        due = m_animations->stopAt(animation.index, time, node, serial);
+    } else {
+        const double end = input(node, 2).f[0], speed = input(node, 3).f[0];
+        if (!std::isfinite(time) || std::isnan(end) || !std::isfinite(speed) || speed <= 0.0 ||
+            m_animations->active() >= m_limits.maxAnimations || !m_animations->playable(animation.index)) {
+            activate(node, 1);
+            return;
+        }
+        due = m_animations->start(animation.index, time, end, speed, node, serial);
+    }
+    if (due && std::isfinite(*due)) { // infinite: loops until it is stopped
+        schedule({*due, serial, Due::Kind::Animation, animation.index, serial, {}});
+    }
+    activate(node, 0);
 }
 
 void Runtime::logMessage(uint32_t node) {
@@ -568,13 +654,19 @@ template <class Prepare>
 void Runtime::dispatch(const std::vector<uint32_t>& handlers, Prepare&& prepare) {
     m_current = eventRef();
     m_stopImmediate = false;
+    // All handlers have the outputs of this event before the first one runs: a flow can read those of a later handler.
     for (const uint32_t node : handlers) {
-        if (m_stopImmediate || !spend(1)) {
+        if (!spend(1)) {
             break;
         }
         NodeState& s = state(node);
         s.ref = m_current;
         prepare(s);
+    }
+    for (const uint32_t node : handlers) {
+        if (m_stopImmediate || m_stopped) {
+            break;
+        }
         activate(node, 0);
         run();
     }
@@ -664,8 +756,16 @@ std::vector<LogLine> Runtime::takeLog() {
 
 // --- time -----------------------------------------------------------------------------------------------------------
 
+void Runtime::setNow(double now) {
+    m_now = now;
+    if (m_animations) {
+        m_animations->setTime(now);
+    }
+}
+
 void Runtime::schedule(const Due& due) {
-    const size_t live = m_delays.size() + m_activeVariableInterpolations;
+    const size_t live = m_delays.size() + m_activeVariableInterpolations + m_propertyInterpolations.size() +
+                        (m_animations ? m_animations->active() : 0);
     if (m_due.size() > 2 * live + 1024) {
         std::erase_if(m_due, [&](const Due& d) { return !alive(d); });
         std::make_heap(m_due.begin(), m_due.end(), later);
@@ -679,6 +779,11 @@ bool Runtime::alive(const Due& due) const {
     case Due::Kind::Delay: return m_delays.contains({due.index, due.serial});
     case Due::Kind::Variable:
         return m_variableInterpolations[due.index] && m_variableInterpolations[due.index]->serial == due.serial;
+    case Due::Kind::Property: {
+        const auto it = m_propertyInterpolations.find(due.property);
+        return it != m_propertyInterpolations.end() && it->second.value.serial == due.serial;
+    }
+    case Due::Kind::Animation: return m_animations->serial(due.index) == due.serial;
     }
     return false;
 }
@@ -691,7 +796,7 @@ void Runtime::runDue(double until) {
         if (!alive(due)) {
             continue;
         }
-        m_now = due.time;
+        setNow(due.time);
         uint32_t node = due.index;
         switch (due.kind) {
         case Due::Kind::Delay: m_delays.erase({due.index, due.serial}); break;
@@ -700,12 +805,19 @@ void Runtime::runDue(double until) {
             m_variables[due.index] = m_variableInterpolations[due.index]->to;
             endInterpolation(due.index);
             break;
+        case Due::Kind::Property: {
+            const auto it = m_propertyInterpolations.find(due.property);
+            m_access.set({it->second.pointer, it->second.params}, it->second.value.to);
+            m_propertyInterpolations.erase(it); // `node` started it
+            break;
+        }
+        case Due::Kind::Animation: node = m_animations->finish(due.index); break;
         }
         activate(node, 2); // `done` of every operation that schedules work
         run();
         drain();
     }
-    m_now = until;
+    setNow(until);
 }
 
 void Runtime::tick(double seconds) {
@@ -719,8 +831,15 @@ void Runtime::tick(double seconds) {
         return;
     }
     m_work = m_eventCost = 0;
-    m_evaluationsBefore = m_evaluator.evaluations();
-    m_now = seconds;
+    m_workBefore = m_evaluator.evaluations() + m_access.work();
+    setNow(seconds);
+    if (m_animations) {
+        m_animations->update();
+    }
+    m_newInterpolations.clear();
+    for (const auto& [key, ip] : m_propertyInterpolations) {
+        applyInterpolation(ip, seconds);
+    }
     const bool first = !std::exchange(m_started, true);
     if (first) {
         m_startTime = m_lastTime = seconds;
@@ -740,6 +859,15 @@ void Runtime::tick(double seconds) {
     });
     drain();
     runDue(seconds);
+    // What started at the due time of a delay has already run for a part of this tick.
+    if (m_animations) {
+        m_animations->updateStarted();
+    }
+    for (const PropertyKey& key : m_newInterpolations) {
+        if (const auto it = m_propertyInterpolations.find(key); it != m_propertyInterpolations.end()) {
+            applyInterpolation(it->second, seconds);
+        }
+    }
     m_lastTime = seconds;
     m_ticked = work();
 }
@@ -756,6 +884,10 @@ void Runtime::stop(std::string why) {
     m_fromHost.clear();
     m_delays.clear();
     m_due.clear();
+    m_propertyInterpolations.clear();
+    if (m_animations) {
+        m_animations->stopAll();
+    }
 }
 
 void forwardPublicEvents(std::span<Runtime* const> sessions, std::span<const std::vector<CustomEvent>> sent) {
