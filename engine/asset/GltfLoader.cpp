@@ -928,6 +928,7 @@ Result<ModelData> loadGltf(const std::filesystem::path& path, const LoadOptions&
         {
             nlohmann::json fixed;
             bool any = false;
+            std::optional<bool> tooDeep; // measured once, at the first non-boolean value
             if (const nlohmann::json* jn = arrayAt(doc, "nodes")) {
                 for (size_t i = 0; i < jn->size(); ++i) {
                     for (const auto& [extension, key] : {std::pair{"KHR_node_visibility", "visible"},
@@ -940,10 +941,13 @@ Result<ModelData> loadGltf(const std::filesystem::path& path, const LoadOptions&
                         d->push_back({Diagnostic::Warning,
                                       std::format("node {}: {} {} is not a boolean: the node stays {} (default true)", i,
                                                   extension, key, key)});
+                        if (!tooDeep) {
+                            tooDeep = nestedDeeperThan(doc, 1024);
+                        }
+                        if (*tooDeep) {
+                            continue;
+                        }
                         if (!any) {
-                            if (nestedDeeperThan(doc, 1024)) {
-                                break;
-                            }
                             fixed = doc;
                             any = true;
                         }

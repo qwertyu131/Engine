@@ -22,6 +22,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <string>
@@ -385,9 +386,17 @@ TEST_CASE("F16: hoverable / selectable and the KHR_interactivity text") {
         CHECK(m.interactivityJson.empty()); // listed in extensionsUsed, but no root object
     }
     SUBCASE("a non-boolean value in a file nested deeper than fastgltf reads is refused without recursion") {
-        const Loaded l = loadText("deepbool", head + R"("nodes":[{"extensions":{"KHR_node_hoverability":{"hoverable":0}}}],"extras":)" +
-                                                  std::string(200000, '[') + std::string(200000, ']') + "}");
+        // Many such values: the depth is measured once, not once per value.
+        const std::string node = R"({"extensions":{"KHR_node_hoverability":{"hoverable":0}}})";
+        std::string nodes = node;
+        for (int i = 1; i < 20000; ++i) {
+            nodes += "," + node;
+        }
+        const auto start = std::chrono::steady_clock::now();
+        const Loaded l = loadText("deepbool", head + R"("nodes":[)" + nodes + R"(],"extras":)" + std::string(200000, '[') +
+                                                  std::string(200000, ']') + "}");
         CHECK_FALSE(l.model.has_value());
+        CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(60)); // hours when measured per value
     }
     SUBCASE("the extension object is kept as text") {
         const Loaded l = loadText("text", head + R"("extensions":{"KHR_interactivity":{"graphs":[{}],"graph":0}}})");
