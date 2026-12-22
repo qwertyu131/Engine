@@ -398,3 +398,18 @@ public:
   - the Sample-Viewer 1.2.0 deviations and the sanity numbers.
 
   Copy the gate's `report.html` path into the row. Commit `docs(worklist): F6b gate evidence` and push `f06b-splat`.
+
+---
+
+## Open questions for the plan owner (Batch A, 2026-12-22)
+
+**Q1. The Vulkan tests fail on this machine when they run elevated.** `HKLM\SOFTWARE\Khronos\Vulkan\ImplicitLayers` names `C:\Program Files (x86)\Epic Games\Epic Online Services\managedArtifacts\98bc04bc842e4906993fd6d6644ffb8d\EOSOverlayVkLayer-Win64.json`, and that file does not exist. The loader reports `loader_get_json: Failed to open JSON file ...` through the debug messenger, so `createDevice` exits 4. Evidence: the plain Task 1 gate `ctest --test-dir build/win-msvc -C Debug -j 8` gave 116 / 165; the 49 failures all use Vulkan (`build/f06b_t1/ctest_full.log`). It concerns every lane and every reviewer tree. The Task 2 gate (165 / 165) ran as medium-integrity processes with `VK_IMPLICIT_LAYER_PATH` = an empty directory (`build/f06b_t2/run_medium.py`, not committed; the loader ignores its variables in elevated processes). The plain command was not run on the Task 2 tree. Options:
+
+- A: the owner of the machine removes the stale registry value (or reinstalls the overlay); every gate command then works as written. Recommended. No agent changed the registry.
+- B: accept gates run through the medium-integrity runner; the helper then goes into `scripts/`.
+- C: leave the machine as it is and report the Vulkan tests as failing.
+
+**Q2. The viewer tests of two lanes disturb each other.** `tests/viewer/run_viewer.py` posts its input to the first window of class `eng.Window`, whichever process owns it. Evidence: `viewer.orbit` lost a different input in each of three runs, with an f07 `viewer.exe` seen running at two of the checks, and passed when no other viewer ran (`build/f06b_t1/ctest_rerun_*.log`). Input from this lane may also have reached f07's viewer. Options:
+
+- A: `run_viewer.py` picks the window by the process id it started. Recommended; it is a shared file, so one lane should own the change.
+- B: the lanes run `viewer.*` one at a time, under a lock like the bench lock.
