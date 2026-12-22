@@ -127,14 +127,8 @@ def post_click(x: int, y: int) -> bool:
     import ctypes
     import time
     user32 = ctypes.windll.user32
-    user32.FindWindowW.restype = ctypes.c_void_p
     user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
-    hwnd = None
-    for _ in range(100):  # up to ~10 s for the window to appear
-        hwnd = user32.FindWindowW("eng.Window", None)
-        if hwnd:
-            break
-        time.sleep(0.1)
+    hwnd = find_viewer_window()
     if not hwnd:
         print("click: viewer window not found")
         return False
@@ -148,17 +142,42 @@ def post_click(x: int, y: int) -> bool:
     return True
 
 
+viewer_pid: int | None = None  # the viewer run() started last; the posted input goes to this process's window only
+
+
 def find_viewer_window():
+    """The eng.Window of the viewer that run() started. Another viewer on the desktop (a second build tree running the
+    same tests) has the same window class, so the class alone would send the input to the wrong process."""
     import ctypes
     import time
     user32 = ctypes.windll.user32
-    user32.FindWindowW.restype = ctypes.c_void_p
+    user32.FindWindowExW.restype = ctypes.c_void_p
+    user32.FindWindowExW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p]
+    user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
     for _ in range(100):  # up to ~10 s for the window to appear
-        hwnd = user32.FindWindowW("eng.Window", None)
-        if hwnd:
-            return hwnd
+        hwnd = user32.FindWindowExW(None, None, "eng.Window", None)
+        while hwnd:
+            pid = ctypes.c_ulong(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if viewer_pid is None or pid.value == viewer_pid:
+                return hwnd
+            hwnd = user32.FindWindowExW(None, hwnd, "eng.Window", None)
         time.sleep(0.1)
     return None
+
+
+def wait_logged(live: list[str], needle: str, timeout: float) -> bool:
+    """Polls the live log of a running viewer for `needle` instead of a fixed sleep. Gives up after `timeout` s, or when
+    the viewer logged its last line (its frames are over)."""
+    import time
+    end = time.monotonic() + timeout
+    while True:
+        lines = list(live)
+        if any(needle in line for line in lines):
+            return True
+        if time.monotonic() >= end or any(line.startswith("viewer: validation messages:") for line in lines):
+            return False
+        time.sleep(0.05)
 
 
 def post_drop(path: Path) -> bool:
@@ -284,9 +303,11 @@ def run(cmd: list[str], during=None, live: list[str] | None = None) -> tuple[int
     """Runs the viewer; `during` is called once the viewer logged its first presented frame. `live`, when given, is
     the list the log lines are appended to while the viewer runs (a `during` can poll it)."""
     import threading
+    global viewer_pid
     print("run:", subprocess.list2cmdline(cmd), flush=True)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             errors="replace")
+    viewer_pid = proc.pid
     lines: list[str] = live if live is not None else []
     first = threading.Event()
 
@@ -640,36 +661,44 @@ MATERIAL_PROBE = (430, 330)
 
 def check_material(base: list[str], work: Path) -> int:
     """Plan F6 Task 9: the Material tab's variant combo and a material switch (see the module docstring)."""
-    import time
     shoe = sample_model("MaterialsVariantsShoe")
     clear = sample_model("ClearCoatTest")
 
-    def clicks(points) -> bool:
-        for p in points:
-            if not post_click(*p):
+    tab = (TAB_MATERIAL, "viewer: material tab shown")
+    combo = (MAT_COMBO, "viewer: variant list open")
+    beach = (MAT_COMBO_BEACH, "viewer: variant beach\n")
+    clearcoat = (MAT_CLEARCOAT, "[info] cvar r.Material.Clearcoat = 0 (Console)")
+
+    def clicks(live: list[str], steps) -> bool:
+        """Each click is posted once (a second click would close the combo or set the checkbox back), and the next one
+        only after the viewer logged the state the click leads to."""
+        for point, needle in steps:
+            if not post_click(*point):
                 return False
-            time.sleep(0.5)
+            if not wait_logged(live, needle, 20.0):
+                print(f"drive: '{needle.strip()}' not logged after the click at {point}")
+                return False
         return True
 
     px = {}
-    for name, scene, during in (("still", shoe, None),
-                                ("variant", shoe, lambda: clicks((TAB_MATERIAL, MAT_COMBO, MAT_COMBO_BEACH))),
-                                ("clearcoat", clear, lambda: clicks((TAB_MATERIAL, MAT_CLEARCOAT)))):
+    for name, scene, steps in (("still", shoe, ()), ("variant", shoe, (tab, combo, beach)),
+                               ("clearcoat", clear, (tab, clearcoat))):
+        live: list[str] = []
         shot = work / f"material_{name}.png"
         shot.unlink(missing_ok=True)
-        rc, out = run(base + [str(scene), "--size", "800x600", "--frames", "600", "--user-dir", str(work / "user"),
-                              "--screenshot", str(shot)], during=during)
+        rc, out = run(base + [str(scene), "--size", "800x600", "--frames", "1200" if steps else "600", "--user-dir",
+                              str(work / "user"), "--screenshot", str(shot)],
+                      during=(lambda: clicks(live, steps)) if steps else None, live=live)
         if backend_absent(rc, out):
             print("SKIP: backend not available on this machine (viewer exit 3)")
             return SKIP
         if rc != 0 or "validation messages: 0" not in out:
             print(f"FAIL: {name}: exit {rc} (or validation messages)")
             return 1
-        needle = {"variant": "viewer: variant beach\n",
-                  "clearcoat": "[info] cvar r.Material.Clearcoat = 0 (Console)"}.get(name)
-        if needle and needle not in out:
-            print(f"FAIL: {name}: '{needle.strip()}' not in the viewer log")
-            return 1
+        for _, needle in steps:
+            if needle not in out:
+                print(f"FAIL: {name}: '{needle.strip()}' not in the viewer log")
+                return 1
         px[name] = pixel(shot, *MATERIAL_PROBE)
         print(f"material {name}: probe {MATERIAL_PROBE} = {px[name]}")
     d = sum(abs(px["variant"][c] - px["still"][c]) for c in range(3))
@@ -689,14 +718,9 @@ def check_restart_pending(viewer: str, work: Path) -> int:
     live: list[str] = []
 
     def logged(needle: str, timeout: float) -> bool:
-        """Polls the live log instead of a fixed sleep (F6 Task 3 review: a posted Save click that had not landed
-        after 0.3 s left Engine.ini unwritten once in a full ctest run)."""
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            if any(needle in line for line in list(live)):
-                return True
-            time.sleep(0.05)
-        return False
+        """F6 Task 3 review: a posted Save click that had not landed after 0.3 s left Engine.ini unwritten once in a
+        full ctest run."""
+        return wait_logged(live, needle, timeout)
 
     def drive() -> bool:
         if not post_key(VK_F1):

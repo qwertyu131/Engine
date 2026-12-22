@@ -54,6 +54,10 @@ struct DebugUi {
     bool usedOnly = true;
     std::array<char, 128> filter{};
     size_t loggedRows = SIZE_MAX;
+    // Material: what the last frame showed, so each opening is logged once ("viewer: material tab shown",
+    // "viewer: variant list open"); tests/viewer/run_viewer.py waits for these lines between its posted clicks.
+    bool materialTabShown = false;
+    bool variantListOpen = false;
     // Appends one line to the console's log (and stdout with `prefix`).
     void print(const std::string& line);
 };
