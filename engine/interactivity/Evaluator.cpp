@@ -34,8 +34,8 @@ Value Evaluator::fetch(const Graph::Input& in) const {
 }
 
 void Evaluator::compute(uint32_t node, uint32_t output) {
-    ++m_evaluations;
     const Graph::Node& n = m_graph.nodes[node];
+    m_evaluations += 1 + n.inputCount / 16;
     if (!isPure(n.op)) {
         // read() may call input(), which uses the members below; the result is stored after it returns.
         Value v = m_source.read(node, output);

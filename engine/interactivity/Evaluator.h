@@ -46,7 +46,7 @@ public:
     // Called at every flow activation, and whenever the state behind the ValueSource changes.
     void invalidate() { ++m_epoch; }
 
-    // Nodes evaluated (or read) so far; counted against the tick budget.
+    // Nodes evaluated (or read) so far, one more per 16 inputs of a node; counted against the tick budget.
     uint64_t evaluations() const { return m_evaluations; }
 
 private:

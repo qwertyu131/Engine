@@ -11,6 +11,8 @@ add_library(engine_interactivity STATIC
     MathOps.cpp
     Evaluator.h
     Evaluator.cpp
+    Runtime.h
+    Runtime.cpp
     Cvars.h
     Cvars.cpp)
 add_library(engine::interactivity ALIAS engine_interactivity)

@@ -7,6 +7,9 @@
 #   pointer     JSON pointer templates
 #   math        values of every math, type and ref operation; vector and matrix overloads
 #   value       the evaluator: shared and deep value graphs, math/random
+#   runtime     flow operations, events, variables, delays, time, determinism
+#   runtime_hostile  graphs that never end: stopped by a work cap within 120 s, also under ASan
+# interactivity_conformance runs the Khronos test assets; unit.interactivity.conformance.<i> has every fourth case.
 # The assets come from scripts/fetch_assets.py --only interactivity-assets; a missing checkout is a failure with a hint.
 # Also built under ASan (build/asan, ENG_ASAN).
 add_executable(interactivity_unit_tests
@@ -17,20 +20,42 @@ add_executable(interactivity_unit_tests
     test_invalid_assets.cpp
     test_pointer_syntax.cpp
     test_math.cpp
-    test_evaluator.cpp)
+    test_evaluator.cpp
+    RuntimeTestEnv.h
+    test_runtime.cpp
+    test_runtime_hostile.cpp)
 target_link_libraries(interactivity_unit_tests PRIVATE engine::interactivity nlohmann_json::nlohmann_json doctest::doctest)
 target_compile_definitions(interactivity_unit_tests PRIVATE
     ENG_TEST_INTERACTIVITY_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Test-Assets-Interactivity")
 if(MSVC)
     target_compile_options(interactivity_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 endif()
-set(ENG_INTERACTIVITY_SUITES operations invalid graph hostile pointer math value)
+set(ENG_INTERACTIVITY_SUITES operations invalid graph hostile pointer math value runtime runtime_hostile)
 foreach(suite IN LISTS ENG_INTERACTIVITY_SUITES)
     add_test(NAME unit.interactivity.${suite}
              COMMAND interactivity_unit_tests --test-suite=interactivity.${suite} --no-version=true)
     set_tests_properties(unit.interactivity.${suite} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endforeach()
 set_tests_properties(unit.interactivity.hostile PROPERTIES TIMEOUT 120) # plan F16 Task 1
+set_tests_properties(unit.interactivity.runtime_hostile PROPERTIES TIMEOUT 120) # plan F16 Task 3
+
+add_executable(interactivity_conformance
+    ConformanceRunner.h
+    ConformanceRunner.cpp
+    test_conformance.cpp)
+target_link_libraries(interactivity_conformance PRIVATE engine::interactivity nlohmann_json::nlohmann_json doctest::doctest)
+target_compile_definitions(interactivity_conformance PRIVATE
+    ENG_TEST_INTERACTIVITY_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Test-Assets-Interactivity"
+    ENG_TEST_CONFORMANCE_PENDING="${CMAKE_CURRENT_SOURCE_DIR}/conformance_pending.json")
+if(MSVC)
+    target_compile_options(interactivity_conformance PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+endif()
+foreach(shard RANGE 3)
+    add_test(NAME unit.interactivity.conformance.${shard}
+             COMMAND interactivity_conformance --shard=${shard}/4
+                     --report=${CMAKE_CURRENT_BINARY_DIR}/conformance_$<CONFIG>_${shard}.json)
+    list(APPEND ENG_INTERACTIVITY_SUITES conformance.${shard}) # the ASan environment below
+endforeach()
 if(ENG_ASAN AND MSVC)
     # The MSVC ASan runtime DLL (clang_rt.asan_dynamic-x86_64.dll) sits next to cl.exe.
     get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
