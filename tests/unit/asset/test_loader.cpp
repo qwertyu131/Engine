@@ -5,7 +5,8 @@
 //                  hand values of SimpleSparseAccessor, the 7 modes of MeshPrimitiveModes (fan / loop converted),
 //                  MultiUVTest, VertexColorTest, MikkTSpace tangents vs the file's on NormalTangentMirrorTest,
 //                  generated tangents on NormalTangentTest, Cameras / SimpleSkin / SimpleMorph parsed counts;
-//                  the caps (MaxVertices, MaxTextureSize) give warnings, never errors.
+//                  the caps (MaxVertices, MaxTextureSize) give warnings, never errors; F16: hoverable / selectable
+//                  and the KHR_interactivity text (plan F16 Task 1).
 //   asset.missing  Review Focus 4 (tests/assets/f03/missing): no normals -> flat normals, no tangents with a normal
 //                  map -> MikkTSpace, no UVs with a texture -> warning + UV (0, 0), no material -> default (-1);
 //                  spec §7.2: unknown extension in extensionsUsed -> warning, later-phase one -> info + raw JSON kept.
@@ -25,6 +26,18 @@
 #include <fstream>
 #include <string>
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
 using namespace eng::asset;
 using namespace eng::asset::test;
 
@@ -40,6 +53,15 @@ float dot3(const Vec3& a, const Vec3& b) {
 
 Vec3 xyz(const Vec4& v) {
     return {v[0], v[1], v[2]};
+}
+
+// Process id in the names of generated files: the win-msvc and ASan runs may overlap.
+std::string processSuffix() {
+#if defined(_WIN32)
+    return "_" + std::to_string(GetCurrentProcessId());
+#else
+    return "_" + std::to_string(getpid());
+#endif
 }
 
 } // namespace
@@ -328,6 +350,64 @@ TEST_CASE("caps: MaxVertices drops a primitive, MaxTextureSize downscales, both 
     REQUIRE_FALSE(big.model.has_value());
     CHECK(big.model.error().exitCode == 2);
     CHECK(big.model.error().message.find("r.Asset.MaxFileBytes") != std::string::npos);
+}
+
+// Plan F16 Task 1: KHR_node_hoverability / KHR_node_selectability / KHR_interactivity on generated files.
+TEST_CASE("F16: hoverable / selectable and the KHR_interactivity text") {
+    const auto loadText = [](const char* name, const std::string& json) {
+        const std::filesystem::path tmp =
+            std::filesystem::temp_directory_path() / u8path("eng_f16t1_" + std::string(name) + processSuffix() + ".gltf");
+        std::ofstream(tmp, std::ios::binary) << json;
+        Loaded l = load(tmp);
+        std::filesystem::remove(tmp);
+        return l;
+    };
+    const std::string head = R"({"asset":{"version":"2.0"},"extensionsUsed":["KHR_interactivity","KHR_node_hoverability",)"
+                             R"("KHR_node_selectability"],)";
+    SUBCASE("a non-boolean value warns and stays true; booleans are used") {
+        const Loaded l = loadText("bools", head + R"("nodes":[
+            {"extensions":{"KHR_node_hoverability":{"hoverable":"no"},"KHR_node_selectability":{"selectable":0}}},
+            {"extensions":{"KHR_node_hoverability":{"hoverable":false},"KHR_node_selectability":{"selectable":false}}},
+            {"extensions":{"KHR_node_hoverability":{},"KHR_node_selectability":{"selectable":true}}},
+            {}]})");
+        const ModelData& m = ok(l);
+        REQUIRE(m.nodes.size() == 4);
+        CHECK(m.nodes[0].hoverable);
+        CHECK(m.nodes[0].selectable);
+        CHECK_FALSE(m.nodes[1].hoverable);
+        CHECK_FALSE(m.nodes[1].selectable);
+        CHECK((m.nodes[2].hoverable && m.nodes[2].selectable));
+        CHECK((m.nodes[3].hoverable && m.nodes[3].selectable));
+        CHECK_MESSAGE(l.has(Diagnostic::Warning, "node 0: KHR_node_hoverability hoverable is not a boolean"), l.all());
+        CHECK_MESSAGE(l.has(Diagnostic::Warning, "node 0: KHR_node_selectability selectable is not a boolean"), l.all());
+        CHECK_FALSE(l.has(Diagnostic::Warning, "node 1:"));
+        CHECK_FALSE(l.has(Diagnostic::Warning, "node 2:"));
+        CHECK(m.interactivityJson.empty()); // listed in extensionsUsed, but no root object
+    }
+    SUBCASE("a non-boolean value in a file nested deeper than fastgltf reads is refused without recursion") {
+        const Loaded l = loadText("deepbool", head + R"("nodes":[{"extensions":{"KHR_node_hoverability":{"hoverable":0}}}],"extras":)" +
+                                                  std::string(200000, '[') + std::string(200000, ']') + "}");
+        CHECK_FALSE(l.model.has_value());
+    }
+    SUBCASE("the extension object is kept as text") {
+        const Loaded l = loadText("text", head + R"("extensions":{"KHR_interactivity":{"graphs":[{}],"graph":0}}})");
+        CHECK(ok(l).interactivityJson == R"({"graph":0,"graphs":[{}]})");
+    }
+    const auto nested = [&](int levels) { // the extension object is level 1, `levels - 1` arrays inside it
+        const std::string open(static_cast<size_t>(levels - 1), '[');
+        const std::string close(static_cast<size_t>(levels - 1), ']');
+        return head + R"("extensions":{"KHR_interactivity":{"graphs":)" + open + close + "}}}";
+    };
+    SUBCASE("128 levels are kept, 129 and 200 leave the text empty with a warning") {
+        const Loaded keep = loadText("deep128", nested(128));
+        CHECK_FALSE(ok(keep).interactivityJson.empty());
+        for (const int levels : {129, 200}) {
+            CAPTURE(levels);
+            const Loaded l = loadText("deep", nested(levels));
+            CHECK(ok(l).interactivityJson.empty());
+            CHECK_MESSAGE(l.has(Diagnostic::Warning, "KHR_interactivity is nested deeper than 128 levels"), l.all());
+        }
+    }
 }
 
 } // TEST_SUITE

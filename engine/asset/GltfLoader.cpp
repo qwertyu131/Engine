@@ -196,6 +196,43 @@ TextureRef textureRef(const Context& c, const fastgltf::TextureInfo& t, float sc
     return r;
 }
 
+std::string interactivityText(const Context& c) {
+    const auto extensions = c.json.find("extensions");
+    if (extensions == c.json.end() || !extensions->is_object()) {
+        return {};
+    }
+    const auto graph = extensions->find("KHR_interactivity");
+    if (graph == extensions->end()) {
+        return {};
+    }
+    constexpr uint32_t kMaxDepth = 128; // engine/interactivity Graph.h kMaxJsonDepth
+    if (nestedDeeperThan(*graph, kMaxDepth)) {
+        c.warn(std::format("KHR_interactivity is nested deeper than {} levels: loaded without interactivity", kMaxDepth));
+        return {};
+    }
+    return graph->dump();
+}
+
+bool nestedDeeperThan(const nlohmann::json& value, uint32_t levels) {
+    std::vector<std::pair<const nlohmann::json*, uint32_t>> stack{{&value, 1u}};
+    while (!stack.empty()) {
+        const auto [v, level] = stack.back();
+        stack.pop_back();
+        if (!v->is_structured()) {
+            continue;
+        }
+        if (level > levels) {
+            return true;
+        }
+        for (const nlohmann::json& child : *v) {
+            if (child.is_structured()) {
+                stack.emplace_back(&child, level + 1);
+            }
+        }
+    }
+    return false;
+}
+
 namespace {
 
 Mat4 identity() {
@@ -208,6 +245,7 @@ Result<ModelData> convert(Context& c) {
     m.extensionsUsed = a.extensionsUsed;
     m.extensionsRequired = a.extensionsRequired;
     m.variants = a.materialVariants; // KHR_materials_variants (plan F6 Task 2)
+    m.interactivityJson = interactivityText(c);
     const auto checkIndex = [](size_t i, size_t n, const std::string& what) -> Result<void> {
         if (i >= n) {
             return std::unexpected(fail(std::format("{} {} does not exist ({} available)", what, i, n)));
@@ -880,27 +918,36 @@ Result<ModelData> loadGltf(const std::filesystem::path& path, const LoadOptions&
 
         // Plan F6 Task 2 review (Review Focus 1, F3 parity rule): the pinned validator does not check
         // KHR_node_visibility, so a non-boolean `visible` is a warning and the schema default true, not exit 2.
-        // convertNodeExtensions reads every node's `visible` from the raw JSON (nodeVisibilityValue). fastgltf refuses
+        // convertNodeExtensions reads every node's `visible` from the raw JSON (nodeExtensionValue). fastgltf refuses
         // such a file (InvalidGltf); plan F6 Task 3: it parses a copy of the file whose non-boolean values are `true`
         // instead (Task 2 disabled the extension in fastgltf, which fails with MissingExtensions once the file lists
         // KHR_node_visibility in extensionsRequired; the f06 fixture bad/visible_not_bool_required.gltf).
+        // Plan F16 Task 1: the same for `hoverable` and `selectable`. A file nested deeper than fastgltf reads (1024
+        // levels) is left as it is and refused below: the copy would recurse.
         std::vector<std::byte> patched;
         {
             nlohmann::json fixed;
             bool any = false;
             if (const nlohmann::json* jn = arrayAt(doc, "nodes")) {
                 for (size_t i = 0; i < jn->size(); ++i) {
-                    const nlohmann::json* v = nodeVisibilityValue((*jn)[i]);
-                    if (v && !v->is_boolean()) {
+                    for (const auto& [extension, key] : {std::pair{"KHR_node_visibility", "visible"},
+                                                         std::pair{"KHR_node_hoverability", "hoverable"},
+                                                         std::pair{"KHR_node_selectability", "selectable"}}) {
+                        const nlohmann::json* v = nodeExtensionValue((*jn)[i], extension, key);
+                        if (!v || v->is_boolean()) {
+                            continue;
+                        }
                         d->push_back({Diagnostic::Warning,
-                                      std::format("node {}: KHR_node_visibility visible is not a boolean: the node "
-                                                  "stays visible (default true)",
-                                                  i)});
+                                      std::format("node {}: {} {} is not a boolean: the node stays {} (default true)", i,
+                                                  extension, key, key)});
                         if (!any) {
+                            if (nestedDeeperThan(doc, 1024)) {
+                                break;
+                            }
                             fixed = doc;
                             any = true;
                         }
-                        fixed["nodes"][i]["extensions"]["KHR_node_visibility"]["visible"] = true;
+                        fixed["nodes"][i]["extensions"][extension][key] = true;
                     }
                 }
             }

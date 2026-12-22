@@ -40,6 +40,7 @@ add_subdirectory(settings)
 
 # Scene + renderer (plan F3 Tasks 3-4): rest-pose scene graph, GPU upload, draw lists, passes, facade.
 add_subdirectory(scene)
+add_subdirectory(interactivity) # behaviour graphs (plan F16 Task 1): CPU only
 add_subdirectory(renderer)
 
 # Window + UI (plan F2 Task 6).

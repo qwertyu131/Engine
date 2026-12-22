@@ -91,6 +91,9 @@ add_subdirectory(scene)
 # --- settings (F5 Task 2) ---------------------------------------------------------------------------
 add_subdirectory(settings)
 
+# --- interactivity (F16) ----------------------------------------------------------------------------
+add_subdirectory(interactivity)
+
 # --- shaderc (F1) ------------------------------------------------------------------------------
 # Separate binary: it needs the offline toolchain. Missing tool -> exit 77 -> ctest "Skipped" with
 # the reason printed (see tests/unit/shaderc/test_main.cpp).

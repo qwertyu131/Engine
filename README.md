@@ -70,12 +70,14 @@ python scripts/run_golden.py --phase f00 --build-dir build/win-msvc --config Deb
 ## Test assets and glTF-Validator
 
 ```powershell
-python scripts/fetch_assets.py [--only sample-assets|validator] [--verify]
+python scripts/fetch_assets.py [--only sample-assets|interactivity-assets|validator|environments] [--verify]
 python scripts/gen_extension_list.py   # regenerates docs/gltf-extensions.md
 ```
 
 `fetch_assets.py` makes a shallow, blob-filtered, sparse checkout of KhronosGroup/glTF-Sample-Assets
 at the commit pinned in `tests/assets/assets.lock.json` (`Models/` without screenshots: 1.3 GB working tree, 2.2 GB on disk with `.git`)
-into `tests/assets/glTF-Sample-Assets/`, and downloads the pinned glTF-Validator release
+into `tests/assets/glTF-Sample-Assets/`, a second one of KhronosGroup/glTF-Test-Assets-Interactivity (the
+KHR_interactivity conformance tests and six showcase models, used by the `unit.interactivity` tests) into
+`tests/assets/glTF-Test-Assets-Interactivity/`, and downloads the pinned glTF-Validator release
 (sha256-checked) into `tests/assets/tools/`. Re-running is idempotent (`up to date`, no download);
 `--verify` checks the pins offline. The verified extension list is `docs/gltf-extensions.md`.

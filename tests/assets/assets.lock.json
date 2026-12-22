@@ -4,6 +4,23 @@
     "commit": "e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea",
     "sparse": ["/Models/", "!/Models/*/screenshot/"]
   },
+  "glTF-Test-Assets-Interactivity": {
+    "repo": "https://github.com/KhronosGroup/glTF-Test-Assets-Interactivity",
+    "commit": "2df474fc6754b4882d4bea99ca305a2d6ff50b81",
+    "sparse": [
+      "/README.md",
+      "/LICENSES/",
+      "/Tests/Interactivity/",
+      "!/Tests/Interactivity/Overview.glb",
+      "!/Tests/Interactivity/mathtests.glb",
+      "/Models/ABeautifulGameInteractivity/glTF-Binary/*.glb",
+      "/Models/ActiveCamera/glTF-Binary/*.glb",
+      "/Models/Events/glTF-Binary/*.glb",
+      "/Models/Flocking/glTF-Binary/*.glb",
+      "/Models/MagicBall/glTF-Binary/*.glb",
+      "/Models/PerformanceTest/glTF-Binary/*.glb"
+    ]
+  },
   "gltf-validator": {
     "version": "2.0.0-dev.3.10",
     "url": "https://github.com/KhronosGroup/glTF-Validator/releases/download/2.0.0-dev.3.10/gltf_validator-2.0.0-dev.3.10-win64.zip",
