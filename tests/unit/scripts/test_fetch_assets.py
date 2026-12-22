@@ -282,6 +282,44 @@ class FetchAssetsTest(unittest.TestCase):
         self.assertEqual(f.environment_pins(), settings["pinnedFiles"])
         self.assertIn("Cannon_Exterior.hdr", f.environment_pins())
 
+    # --- KHR_gaussian_splatting regression files (plan F6b Task 1) --------------------------------------------------
+
+    def splat_fetcher(self, payloads: dict[str, bytes]) -> "fa.Fetcher":
+        lock = json.loads(self.lock_path.read_text(encoding="utf-8"))
+        lock["gltf-splat-tests"] = {"url": "https://example.invalid/splats/",
+                                    "files": {n: hashlib.sha256(d).hexdigest() for n, d in payloads.items()}}
+        self.lock_path.write_text(json.dumps(lock), encoding="utf-8")
+        self.splat_payload = dict(payloads)
+
+        def download(url: str, dest: Path) -> None:
+            self.downloads.append(url)
+            dest.write_bytes(self.splat_payload[url.rsplit("/", 1)[-1]])
+        return fa.Fetcher(root=self.root, lock_path=self.lock_path, git=FakeGit(head=COMMIT), download=download,
+                          log=self.log.append, platform_key="win64")
+
+    def test_splat_tests_downloaded_once_with_sha256(self) -> None:
+        f = self.splat_fetcher({"Scales.glb": b"scales", "ShGrid.glb": b"grid"})
+        f.splat_tests()
+        f.splat_tests()
+        f.splat_tests(verify=True)
+        self.assertEqual(self.downloads, ["https://example.invalid/splats/Scales.glb",
+                                          "https://example.invalid/splats/ShGrid.glb"])
+        self.assertEqual((self.root / "gltf-splat-tests" / "ShGrid.glb").read_bytes(), b"grid")
+
+    def test_splat_tests_sha_mismatch_and_missing(self) -> None:
+        f = self.splat_fetcher({"Scales.glb": b"scales"})
+        with self.assertRaisesRegex(fa.FetchError, "gltf-splat-tests: .*missing"):
+            f.splat_tests(verify=True)
+        self.splat_payload["Scales.glb"] = b"tampered"
+        with self.assertRaisesRegex(fa.FetchError, "sha256 mismatch"):
+            f.splat_tests()
+        self.assertEqual(list((self.root / "gltf-splat-tests").iterdir()), [])
+
+    def test_splat_pins_name_a_commit_and_the_twelve_files(self) -> None:
+        pin = json.loads((REPO / "tests" / "assets" / "assets.lock.json").read_text(encoding="utf-8"))["gltf-splat-tests"]
+        self.assertRegex(pin["url"], r"/[0-9a-f]{40}/.*/$")
+        self.assertEqual(len(pin["files"]), 12)
+
 
 if __name__ == "__main__":
     unittest.main()

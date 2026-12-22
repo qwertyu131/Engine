@@ -156,6 +156,13 @@ Result<std::vector<std::array<float, N>>> floatStream(const Context& c, size_t a
 Result<bool> buildPrimitive(const Context& c, const ModelData& model, size_t mesh, size_t index,
                             const fastgltf::Primitive& in, Primitive& out) {
     const std::string where = std::format("mesh {} primitive {}", mesh, index);
+    // KHR_gaussian_splatting (plan F6b Task 1): its rules come first (a missing POSITION is an error there).
+    const nlohmann::json* splats = splatExtension(c, mesh, index);
+    if (splats) {
+        if (auto r = checkSplats(c, in, *splats, where); !r || !*r) {
+            return r;
+        }
+    }
     const auto pos = findAttr(in.attributes, "POSITION");
     if (!pos) {
         c.warn(where + ": no POSITION attribute: primitive skipped");
@@ -266,6 +273,8 @@ Result<bool> buildPrimitive(const Context& c, const ModelData& model, size_t mes
                    a.name.rfind("WEIGHTS_", 0) == 0 || a.name.rfind('_', 0) == 0) {
             // COLOR_1+, JOINTS_2+, WEIGHTS_2+ and application-specific "_NAME" attributes: not used by the renderer.
             continue;
+        } else if (splats && a.name.rfind("KHR_gaussian_splatting:", 0) == 0) {
+            continue; // convertSplats
         } else {
             c.warn(what + ": unknown attribute ignored");
         }
@@ -414,6 +423,11 @@ Result<bool> buildPrimitive(const Context& c, const ModelData& model, size_t mes
         };
         if (acc.min && acc.max && read(*acc.min, out.accessorBounds.min) && read(*acc.max, out.accessorBounds.max)) {
             out.accessorBounds.valid = true;
+        }
+    }
+    if (splats) {
+        if (auto r = convertSplats(c, in, splats, out, where); !r) {
+            return std::unexpected(r.error());
         }
     }
     // Material.

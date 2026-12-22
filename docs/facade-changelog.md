@@ -310,3 +310,10 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 | KHR_animation_pointer: the F4 Off rule is gone (internal `scene::PointerTarget::Kind::Off` removed). A pointer to a `KHR_materials_*` extension without animatable properties (`KHR_materials_unlit`, or one outside the registry such as `KHR_materials_scatter`) or to a `KHR_texture_transform` outside the base and extension texture slots is Unsupported: warning "KHR_animation_pointer: cannot animate <pointer>; the channel is ignored", counted in `AnimationInfo::ignoredChannels` (was Off: an info line "<extension> renders from F6") | plan F6 Task 9: every extension F4 deferred renders now; the remaining forms have no property the renderer can animate (Sample-Renderer: "Cannot animate") |
 | the resolver no longer writes "KHR_animation_pointer: <extension>" OFF rows (`SceneInfo::features`, `Renderer::capabilityTable`) | they came from Off pointers only |
 | viewer (not facade): the CVar panel's Material tab: the KHR_materials_variants combo (logs `viewer: variant <name|default>`), one checkbox per `r.Material.*` switch and `r.Transmission.Enable`, the `r.Transmission.Quality` slider, all at the Console source | plan F6 Task 9 viewer Material tab (ctest `viewer.material.{vulkan,d3d11}`) |
+
+## F6b (plan F6b Task 1): KHR_gaussian_splatting loader
+
+| Change | Why |
+|---|---|
+| cvar `r.Asset.MaxSplats` (4194304, range 1..4194304) | loader cap per splat primitive, applied before any splat array is allocated: the first N splats are kept, with a warning (as `r.Asset.MaxInstances`) |
+| a primitive with `KHR_gaussian_splatting` is checked against the README's MUST rules at load: a broken one fails the load (Error{2}, `mesh <i> primitive <j>: KHR_gaussian_splatting: <reason>`); a primitive whose data needs an unknown nested compression extension is skipped with a warning | hostile-input rules of plan F6b Task 1. The extension stays "renders from F6b" (LaterPhase) and a file that requires it is refused until the renderer draws splats (Task 3); until then the primitive renders as its POINTS fallback |

@@ -90,6 +90,7 @@ F7 (D3D12) and F16 (interactivity) are built at the same time and merged with th
 | `shaders/library.json`, `Config/DefaultScalability.ini`, `scripts/bench_scenes.json`, `docs/worklist.md`, CMake lists | appended entries | textual |
 | `engine/rhi/vulkan/*`, `engine/rhi/d3d11/*` | compute bodies in new files; stage loops, blend state and barriers edited in place | F7 edits few of these lines |
 | `apps/viewer/*`, `apps/headless/main.cpp`, `tests/viewer/*`, `scripts/{fetch_assets,bench_compare}.py`, spec, docs, tests named in the tasks | one tab, one output line, one asset list, one scene key | textual |
+| `.gitattributes` (added by Task 1) | one line: `tests/assets/f06b/** -text`, so a checkout with `core.autocrlf` keeps the fixture bytes that `make_f06b_assets.py --check` compares (as the f03..f06 lines) | textual |
 | `tools/refgen/{package.json,render.mjs,lib.mjs}` | alias dependency for 1.2.0 | F16 may want 1.2.0 too: keep one alias |
 
 **After the merge with F7:** the f06b cases run with `--backend d3d12` too. The model, cross-backend, SH, ordering and node cases must pass on D3D12 with the same thresholds, `test_splat_sort` must give the same permutation there, and the compute tests of Task 2 must pass. **After the merge with F16:** picking ignores splat primitives (they have no triangles).

@@ -1,13 +1,15 @@
 """Fetch the pinned glTF test assets and the Khronos glTF-Validator (plan F0 Task 6).
 
 Usage:
-    python scripts/fetch_assets.py [--only sample-assets|validator|environments] [--verify]
+    python scripts/fetch_assets.py [--only sample-assets|validator|environments|splat-tests] [--verify]
 
 Everything is pinned in tests/assets/assets.lock.json:
     glTF-Sample-Assets  git repo + exact commit + sparse-checkout patterns
                         -> tests/assets/glTF-Sample-Assets/  (shallow, blob-filtered, sparse)
     gltf-validator      release version + archive url + sha256 (win64; "linux64" sub-entry for Linux)
                         -> tests/assets/tools/<archive>  and  tests/assets/tools/gltf_validator-<ver>-<platform>/
+    gltf-splat-tests    base url at a commit + file name -> sha256: the KHR_gaussian_splatting regression files of
+                        glTF-Sample-Renderer (Apache-2.0; plan F6b Task 1) -> tests/assets/gltf-splat-tests/<name>
 Environment files (plan F3 Task 5) are pinned in tests/golden/ref/sample-viewer/settings.json "pinnedFiles"
 (url at a commit + sha256, the files refgen renders the references with):
     Cannon_Exterior.hdr, lut_sheen_E.png -> tests/assets/environments/<name>
@@ -18,7 +20,7 @@ Idempotent:
   * archive present with the pinned sha256 and extracted -> "up to date", no download;
   * a leftover <archive>.part from an interrupted download is deleted and the download restarts;
   * an archive whose sha256 differs is deleted and downloaded again; a freshly downloaded file with
-    the wrong sha256 is deleted and the run fails with "sha256 mismatch" (environment files alike).
+    the wrong sha256 is deleted and the run fails with "sha256 mismatch" (environment and splat files alike).
 --verify checks the pins without any network access (exit 1 if something is missing or wrong).
 
 Exit codes: 0 ok, 1 fetch / verify failure, 2 usage error. Stdlib only (needs `git` on PATH).
@@ -291,27 +293,35 @@ class Fetcher:
         return self.root / "environments"
 
     def environments(self, verify: bool = False) -> None:
-        for name, pin in self.environment_pins().items():
+        self._pinned_files("environments", self.environments_dir, self.environment_pins(), verify)
+
+    def splat_tests(self, verify: bool = False) -> None:
+        pin = self.lock["gltf-splat-tests"]
+        files = {name: {"url": pin["url"] + name, "sha256": sha} for name, sha in pin["files"].items()}
+        self._pinned_files("gltf-splat-tests", self.root / "gltf-splat-tests", files, verify)
+
+    def _pinned_files(self, what: str, directory: Path, pins: dict, verify: bool) -> None:
+        for name, pin in pins.items():
             if "/" in name or "\\" in name or name in (".", ".."):
-                raise FetchError(f"environments: invalid file name {name!r}")
+                raise FetchError(f"{what}: invalid file name {name!r}")
             url, sha = pin["url"], pin["sha256"].lower()
-            dest = self.environments_dir / name
+            dest = directory / name
             part = dest.with_name(dest.name + ".part")
             if part.exists() and not verify:
                 part.unlink()
             if dest.exists():
                 actual = sha256_file(dest)
                 if actual == sha:
-                    self.log(f"environments: {name} up to date")
+                    self.log(f"{what}: {name} up to date")
                     continue
                 if verify:
-                    raise FetchError(f"environments: sha256 mismatch for '{name}': expected {sha}, got {actual}")
-                self.log(f"environments: '{name}' has sha256 {actual}, expected {sha}; downloading again")
+                    raise FetchError(f"{what}: sha256 mismatch for '{name}': expected {sha}, got {actual}")
+                self.log(f"{what}: '{name}' has sha256 {actual}, expected {sha}; downloading again")
                 dest.unlink()
             elif verify:
-                raise FetchError(f"environments: '{dest}' missing")
-            self.environments_dir.mkdir(parents=True, exist_ok=True)
-            self.log(f"environments: downloading {url}")
+                raise FetchError(f"{what}: '{dest}' missing")
+            directory.mkdir(parents=True, exist_ok=True)
+            self.log(f"{what}: downloading {url}")
             try:
                 self.download(url, part)
             except Exception:
@@ -320,14 +330,15 @@ class Fetcher:
             actual = sha256_file(part)
             if actual != sha:
                 part.unlink()
-                raise FetchError(f"environments: sha256 mismatch for '{name}': expected {sha}, got {actual}")
+                raise FetchError(f"{what}: sha256 mismatch for '{name}': expected {sha}, got {actual}")
             os.replace(part, dest)
-            self.log(f"environments: {name} -> {dest}")
+            self.log(f"{what}: {name} -> {dest}")
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--only", choices=["sample-assets", "validator", "environments"], help="fetch only one item")
+    ap.add_argument("--only", choices=["sample-assets", "validator", "environments", "splat-tests"],
+                    help="fetch only one item")
     ap.add_argument("--verify", action="store_true", help="check the pins only, no network access")
     try:
         args = ap.parse_args(argv)
@@ -341,6 +352,8 @@ def main(argv: list[str] | None = None) -> int:
             f.validator(verify=args.verify)
         if args.only in (None, "environments"):
             f.environments(verify=args.verify)
+        if args.only in (None, "splat-tests"):
+            f.splat_tests(verify=args.verify)
     except FetchError as e:
         print(f"fetch_assets: {e}", file=sys.stderr)
         return 1

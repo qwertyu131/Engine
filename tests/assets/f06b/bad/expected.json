@@ -1,0 +1,306 @@
+{
+ "generator": "scripts/make_f06b_assets.py",
+ "fixtures": [
+  {
+   "file": "extension_not_object.gltf",
+   "validator": "TYPE_MISMATCH",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: not an object"
+  },
+  {
+   "file": "kernel_missing.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: kernel is missing"
+  },
+  {
+   "file": "kernel_not_string.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: kernel is not a string"
+  },
+  {
+   "file": "color_space_missing.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: colorSpace is missing"
+  },
+  {
+   "file": "color_space_not_string.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: colorSpace is not a string"
+  },
+  {
+   "file": "projection_not_string.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: projection is not a string"
+  },
+  {
+   "file": "sorting_method_not_string.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: sortingMethod is not a string"
+  },
+  {
+   "file": "mode_triangles.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: mode is not POINTS"
+  },
+  {
+   "file": "mode_default.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: mode is not POINTS"
+  },
+  {
+   "file": "position_missing.gltf",
+   "validator": "MESH_PRIMITIVE_NO_POSITION (warning)",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute POSITION is missing"
+  },
+  {
+   "file": "rotation_missing.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:ROTATION is missing"
+  },
+  {
+   "file": "scale_missing.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:SCALE is missing"
+  },
+  {
+   "file": "opacity_missing.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:OPACITY is missing"
+  },
+  {
+   "file": "sh0_missing.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:SH_DEGREE_0_COEF_0 is missing"
+  },
+  {
+   "file": "sh1_partial.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: SH degree 1 has 2 of 3 coefficients"
+  },
+  {
+   "file": "sh3_partial.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: SH degree 3 has 6 of 7 coefficients"
+  },
+  {
+   "file": "sh2_without_sh1.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: SH degree 2 needs degree 1"
+  },
+  {
+   "file": "sh3_without_sh2.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: SH degree 3 needs degree 2"
+  },
+  {
+   "file": "rotation_vec3.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:ROTATION: accessor type"
+  },
+  {
+   "file": "rotation_short_not_normalized.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:ROTATION: accessor type"
+  },
+  {
+   "file": "rotation_unorm8.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:ROTATION: accessor type"
+  },
+  {
+   "file": "scale_scalar.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:SCALE: accessor type"
+  },
+  {
+   "file": "scale_snorm8.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:SCALE: accessor type"
+  },
+  {
+   "file": "opacity_vec3.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:OPACITY: accessor type"
+  },
+  {
+   "file": "opacity_ubyte_not_normalized.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:OPACITY: accessor type"
+  },
+  {
+   "file": "sh0_vec4.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:SH_DEGREE_0_COEF_0: accessor type"
+  },
+  {
+   "file": "sh0_snorm16.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:SH_DEGREE_0_COEF_0: accessor type"
+  },
+  {
+   "file": "count_mismatch.gltf",
+   "validator": "MESH_PRIMITIVE_UNEQUAL_ACCESSOR_COUNT",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:OPACITY has 2 elements, POSITION 3"
+  },
+  {
+   "file": "accessor_out_of_range.gltf",
+   "validator": "UNRESOLVED_REFERENCE",
+   "exit": 2,
+   "message": "mesh 0 primitive 0: KHR_gaussian_splatting: attribute KHR_gaussian_splatting:OPACITY: accessor 99 does not exist"
+  },
+  {
+   "file": "count_4e9_no_data.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "exit": 2,
+   "message": "count 4000000000 without a bufferView exceeds"
+  },
+  {
+   "file": "index_out_of_range.gltf",
+   "validator": "ACCESSOR_INDEX_OOB",
+   "exit": 2,
+   "message": "index 3 >= vertex count 3"
+  },
+  {
+   "file": "unknown_compression.gltf",
+   "validator": "EMPTY_ENTITY",
+   "warning": "mesh 0 primitive 0: splat data needs KHR_gaussian_splatting_compression_test, primitive skipped"
+  },
+  {
+   "file": "kernel_unknown.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "warning": "KHR_gaussian_splatting: unknown kernel \"unheard_of\": ellipse is used"
+  },
+  {
+   "file": "projection_unknown.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "warning": "KHR_gaussian_splatting: unknown projection \"unheard_of\": perspective is used"
+  },
+  {
+   "file": "sorting_method_unknown.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "warning": "KHR_gaussian_splatting: unknown sortingMethod \"unheard_of\": cameraDistance is used"
+  },
+  {
+   "file": "color_space_unknown.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "warning": "KHR_gaussian_splatting: unknown colorSpace \"unheard_of\": lin_rec709_display is used"
+  },
+  {
+   "file": "position_nan.gltf",
+   "validator": "MESH_PRIMITIVE_POSITION_ACCESSOR_WITHOUT_BOUNDS, ACCESSOR_INVALID_FLOAT",
+   "warning": "1 splats with a non-finite value: dropped"
+  },
+  {
+   "file": "position_inf.gltf",
+   "validator": "MESH_PRIMITIVE_POSITION_ACCESSOR_WITHOUT_BOUNDS, ACCESSOR_INVALID_FLOAT",
+   "warning": "1 splats with a non-finite value: dropped"
+  },
+  {
+   "file": "scale_nan.gltf",
+   "validator": "ACCESSOR_INVALID_FLOAT",
+   "warning": "1 splats with a non-finite value: dropped"
+  },
+  {
+   "file": "rotation_nan.gltf",
+   "validator": "ACCESSOR_INVALID_FLOAT",
+   "warning": "1 splats with a non-finite value: dropped"
+  },
+  {
+   "file": "opacity_nan.gltf",
+   "validator": "ACCESSOR_INVALID_FLOAT",
+   "warning": "1 splats with a non-finite value: dropped"
+  },
+  {
+   "file": "sh_inf.gltf",
+   "validator": "ACCESSOR_INVALID_FLOAT",
+   "warning": "1 splats with a non-finite value: dropped"
+  },
+  {
+   "file": "scale_negative.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "warning": "1 splats with a negative scale: 0 is used"
+  },
+  {
+   "file": "opacity_above_one.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "warning": "1 splats with an opacity outside [0, 1]: clamped"
+  },
+  {
+   "file": "opacity_negative.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "warning": "1 splats with an opacity outside [0, 1]: clamped"
+  },
+  {
+   "file": "rotation_not_unit.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "warning": "1 splats with a rotation that is not a unit quaternion: normalized"
+  },
+  {
+   "file": "rotation_snorm8_not_unit.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "warning": "1 splats with a rotation that is not a unit quaternion: normalized"
+  },
+  {
+   "file": "rotation_zero.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "warning": "1 splats with a zero rotation: the identity is used"
+  },
+  {
+   "file": "scale_huge.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "warning": "1 splats with a scale above 1e+15: clamped"
+  },
+  {
+   "file": "position_huge.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "warning": "1 splats with a position above 1e+15: clamped"
+  },
+  {
+   "file": "sh_huge.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "warning": "1 splats with an SH coefficient above 65504: clamped"
+  },
+  {
+   "file": "morph_targets.gltf",
+   "validator": "nothing beyond the extension-unaware findings",
+   "warning": "KHR_gaussian_splatting: morph targets are ignored"
+  },
+  {
+   "file": "joints.gltf",
+   "validator": "NODE_SKINNED_MESH_WITHOUT_SKIN (warning)",
+   "warning": "KHR_gaussian_splatting: JOINTS / WEIGHTS are ignored"
+  },
+  {
+   "file": "skin.gltf",
+   "validator": "NODE_SKIN_WITH_NON_SKINNED_MESH",
+   "warning": "node 0: the skin is ignored by KHR_gaussian_splatting primitives"
+  }
+ ]
+}

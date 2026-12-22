@@ -17,5 +17,23 @@
     "repo": "https://github.com/KhronosGroup/glTF",
     "commit": "da88a3bbbe168cc728eddf71fa5e1915cc2c0629",
     "file": "extensions/README.md"
+  },
+  "gltf-splat-tests": {
+    "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Renderer/04efbce54665ce2f31bbbb3112403ce5e426f57d/tests/regression/test-assets/gaussian-splatting-tests/",
+    "license": "Apache-2.0",
+    "files": {
+      "Animated.glb": "a7c6cb32a3639c6f11101b997d7d3cf77413593b63b18b75eb37b11daea6edc5",
+      "Blending.glb": "9a6ebee82c46e0b9836df502f993910c82afd9e904295819c55a68cf570cbcbf",
+      "Depths.glb": "67c833e3111688874d8e8ba90aa5d114466730248027ae0e8e0b318ae8328ad2",
+      "MeshInSplats.glb": "f8349f8082c8d7c2792cb9db36992fbec2c620730ac76b4b5a8e977e4829e6d7",
+      "MixedDegrees.glb": "ad9f89d524122fde268da2ca1102080e64208789e9f59e935ae605131a5130bd",
+      "RotationsX.glb": "053a58194a0a57cd2b853eac5638c23e295a41fc77508d67a2545cf8152d8169",
+      "RotationsY.glb": "2d7dd49458611ae60c23378989813400dcb06a708a9f3004f1abb4b0f0b280bd",
+      "RotationsZ.glb": "13b3914c6b2f7b743ba40b52c8d49d1bf6eba237d8e80a590bb494f06d2ffaac",
+      "ScaledScales.glb": "a966ff3302fb89e474e61e30938e1145f4c9fab7631cf9b8521fd4a0cc507b3a",
+      "Scales.glb": "b43115042887d4e8eb69cf9b1146db5f6c198cdf5b401170ef4f9a580b8d1169",
+      "ShGrid.glb": "5e9ea45360f2da9532e8a7aed7bc21ed6a98fe13b6c8d28910fb1907792aecb9",
+      "SplatsInMesh.glb": "79b0833e5f0a9f5c686b640612d63291433c94671811c21e6df9c39558254fdd"
+    }
   }
 }

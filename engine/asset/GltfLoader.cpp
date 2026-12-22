@@ -526,6 +526,9 @@ Result<ModelData> convert(Context& c) {
         }
         const size_t count = m.skins[node.skin].joints.size();
         const std::vector<Primitive>& prims = m.meshes[node.mesh].primitives;
+        if (std::any_of(prims.begin(), prims.end(), [](const Primitive& p) { return p.splats != nullptr; })) {
+            c.warn(std::format("node {}: the skin is ignored by KHR_gaussian_splatting primitives", n)); // plan F6b Task 1
+        }
         if (!maxJointValue[node.mesh]) {
             uint32_t mx = 0;
             bool any = false;
@@ -1038,6 +1041,12 @@ LoadOptions loadOptionsFromCVars() {
     CVar* instances = capInt("r.Asset.MaxInstances", static_cast<int32_t>(def.maxInstances),
                              "Most EXT_mesh_gpu_instancing instances per node; the first ones are used, with a warning "
                              "(plan F6 Task 2)");
+    CVar* splats = reg.find("r.Asset.MaxSplats"); // plan F6b Task 1
+    if (!splats) {
+        splats = reg.registerInt("r.Asset.MaxSplats", static_cast<int32_t>(def.maxSplats),
+                                 "Most splats per KHR_gaussian_splatting primitive; the first ones are used, with a warning",
+                                 CVarFlags::None, 1, static_cast<int32_t>(def.maxSplats));
+    }
     CVar* mib = reg.find("r.Asset.MaxFileBytes");
     if (!mib) {
         mib = reg.registerInt("r.Asset.MaxFileBytes", static_cast<int32_t>(def.maxFileBytes >> 20),
@@ -1052,6 +1061,7 @@ LoadOptions loadOptionsFromCVars() {
     o.maxJoints = static_cast<uint32_t>(joints->getInt());
     o.maxMorphTargets = static_cast<uint32_t>(targets->getInt());
     o.maxInstances = static_cast<uint32_t>(instances->getInt());
+    o.maxSplats = static_cast<uint32_t>(splats->getInt());
     return o;
 }
 

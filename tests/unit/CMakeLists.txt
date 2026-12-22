@@ -47,12 +47,15 @@ add_executable(asset_unit_tests
     asset/test_loader.cpp
     asset/test_bad_files.cpp
     asset/test_conformance.cpp
-    asset/test_decoders.cpp)
+    asset/test_decoders.cpp
+    asset/test_splats.cpp)
 target_link_libraries(asset_unit_tests PRIVATE engine::asset nlohmann_json::nlohmann_json doctest::doctest eng_draco meshoptimizer eng_bcdec)
 target_compile_definitions(asset_unit_tests PRIVATE
     ENG_TEST_F03_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f03"
     ENG_TEST_F04_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f04"
     ENG_TEST_F06_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f06"
+    ENG_TEST_F06B_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f06b"
+    ENG_TEST_SPLAT_TESTS="${PROJECT_SOURCE_DIR}/tests/assets/gltf-splat-tests"
     ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models"
     ENG_TEST_GLTF_VALIDATOR="${ENG_GLTF_VALIDATOR}"
     ENG_TEST_CONFORMANCE_OUT="${PROJECT_SOURCE_DIR}/build/f03/conformance.json")
@@ -60,7 +63,7 @@ if(MSVC)
     target_compile_options(asset_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 endif()
 # Plan F6 Task 3: asset.f06 (the test_loader F6 suite of Task 2) was not registered; it runs as unit.asset.f06.
-foreach(suite loader missing paths bad conformance decoders f06)
+foreach(suite loader missing paths bad conformance decoders f06 splat)
     add_test(NAME unit.asset.${suite} COMMAND asset_unit_tests --test-suite=asset.${suite} --no-version=true)
     set_tests_properties(unit.asset.${suite} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endforeach()
@@ -80,7 +83,7 @@ endif()
 if(ENG_ASAN AND MSVC)
     # The MSVC ASan runtime DLL (clang_rt.asan_dynamic-x86_64.dll) sits next to cl.exe.
     get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    foreach(suite loader missing paths bad conformance decoders f06)
+    foreach(suite loader missing paths bad conformance decoders f06 splat)
         set_tests_properties(unit.asset.${suite} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
     endforeach()
 endif()
