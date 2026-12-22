@@ -76,7 +76,8 @@
 //          Plan F5 Task 5: a GPU bench always prints a third line, the averages of Renderer::frameStats() over the
 //          timed frames: `frame_stats draws=<n> shadow_tiles=<n> shadow_tiles_drawn=<n> shadow_draws=<n>
 //          cpu_record_ms=<f> gpu_wait_ms=<f> transmission_ms=<f>` (counts rounded to the nearest integer; plan F6
-//          Task 7 appends transmission_ms, FrameStats::transmissionMs: the CPU time of the transmission pass).
+//          Task 7 appends transmission_ms, FrameStats::transmissionMs: the CPU span up to the end of the transmission
+//          pass, shadow recording and main-pass preparation included; 0 without the pass).
 // --no-validation  (plan F5 Task 5, owner decision: a bounded diagnostic) creates the device without validation
 //          layers / debug layer (RendererDesc::validation = false). Accepted only together with --bench (otherwise
 //          exit 2 "--no-validation needs --bench"); prints `bench: validation off (diagnostic)`. Used only for the

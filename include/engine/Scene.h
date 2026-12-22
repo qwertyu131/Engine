@@ -116,10 +116,14 @@ struct FrameStats {
     uint32_t shadowTiles = 0;      // shadow-atlas tiles in the frame's plan
     uint32_t shadowTilesDrawn = 0; // tiles re-rendered this frame (the rest came from the r.Shadow.Cache cache)
     uint32_t shadowDraws = 0;      // caster draws over all drawn tiles
-    // Plan F6 Task 7: CPU milliseconds of the active glTF scene's transmission pass this frame (its pipelines, bind
-    // groups and command recording: the RHI has no GPU timer queries, so the GPU cost shows in gpuWaitMs; the bench
-    // compares frames with the pass at each r.Transmission.Quality). 0 when the pass did not run (no transmissive
-    // draw, r.Transmission.Enable = 0, a built-in scene).
+    // Plan F6 Task 7: CPU milliseconds (wall clock) of one span of the active glTF scene's recording, taken only when
+    // the transmission pass runs. The span starts after the draws are sorted into opaque / transmissive / blend and ends
+    // when the pass and its mip generation are recorded. It holds the target (re)creation, the copy pass's pipelines,
+    // bind groups and commands, and also work done in between that a frame without the pass does too: the shadow-atlas
+    // recording and the main pass's pipelines and bind groups. So it is an upper bound of the pass's own CPU cost, and a
+    // part of cpuRecordMs. No GPU time: the RHI has no GPU timer queries, the GPU cost shows in gpuWaitMs (the bench
+    // compares frames at each r.Transmission.Quality). 0 when the pass did not run (no transmissive draw,
+    // r.Transmission.Enable = 0, a built-in scene).
     double transmissionMs = 0.0;
 };
 

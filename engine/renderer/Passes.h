@@ -97,8 +97,9 @@ public:
     uint32_t lastShadowTiles() const { return lastShadowTiles_; }
     uint32_t lastShadowTilesDrawn() const { return lastShadowTilesDrawn_; }
     uint32_t lastShadowDraws() const { return lastShadowDraws_; }
-    // Plan F6 Task 7: CPU milliseconds of the last record()'s transmission pass (its pipelines, groups and commands; 0
-    // when it did not run: no transmissive draw) (FrameStats::transmissionMs), and whether the target exists.
+    // Plan F6 Task 7: CPU milliseconds of the last record() from the draw-list split to the end of the transmission pass
+    // (shadow recording and the main pass's pipelines / groups included, see FrameStats::transmissionMs; 0 when the pass
+    // did not run: no transmissive draw), and whether the target exists.
     double lastTransmissionMs() const { return lastTransmissionMs_; }
     bool transmissionTargetAllocated() const { return transmission_.allocated(); }
     const TransmissionSettings& transmissionTargetSettings() const { return transmission_.settings(); }
