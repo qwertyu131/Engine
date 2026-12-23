@@ -86,7 +86,9 @@ add_library(engine_facade STATIC
     "${PROJECT_SOURCE_DIR}/include/engine/Window.h"
     "${PROJECT_SOURCE_DIR}/include/engine/rhi/DeviceCaps.h"
     "${PROJECT_SOURCE_DIR}/include/engine/rhi/Types.h"
-    Renderer.cpp)
+    Renderer.cpp
+    RendererAssets.cpp
+    RendererImpl.h)
 add_library(engine::facade ALIAS engine_facade)
 target_compile_features(engine_facade PUBLIC cxx_std_23)
 target_include_directories(engine_facade PUBLIC "${PROJECT_SOURCE_DIR}/include")
