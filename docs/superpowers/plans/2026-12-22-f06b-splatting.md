@@ -436,3 +436,10 @@ public:
 - A: `scripts/run_medium.py` does the opt-out itself (a shared file, so one lane should own the change); the gate results with the wrapper stand. Recommended.
 - B: the owner of the machine finds what causes the throttling; the runner stays as it is.
 - C: the runner stays as it is, and time limits that fail under throttling are reported.
+
+**ANSWERED (plan owner, 2026-12-24): A.** `scripts/run_medium.py` opts every process of its job out of the throttling (per process, normal priority, no machine setting changed); the same file goes to every lane. The gate results that ran under `qosrun.py` stand. Do not use the wrapper any more.
+
+**Before the final gate review (plan owner, 2026-12-24), Step 5 of Task 6:** F6 (accepted, `f198c16`) is merged into this branch; it changes the viewer, the viewer test driver, asset tests and docs, no engine code besides comments.
+1. Build Debug incrementally; run every `viewer.*` test, `unit.asset.*` and `python -m unittest discover tests`. `viewer.captable` must pass without a rerun; keep its output.
+2. Batch B review, minor findings: row f06b.t03 names MeshInSplats (FLIP 0.078, the model draws no mesh) as a deviation from the sanity rule (accepted); the Sample-Viewer 1.2.0 colour-background proof can be repeated from the repo (commit a script and its log, or the renders); the plan says that the model emulates an 8-bit fixed-function blend with the tie rule of the RTX 3070 Ti.
+3. One more pass of `DamagedHelmet` and `reference-sg2` (F6 against F6b) under the lock, at most 2 hours of waiting in total. If no idle window comes, record the attempts. The passes already recorded that met the noise rule count, because both binaries ran interleaved under the same load; the final reviewer judges them.
