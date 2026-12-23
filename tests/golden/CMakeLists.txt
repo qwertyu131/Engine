@@ -106,9 +106,12 @@ endif()
 
 # headless --bench on a GPU backend (plan F2 Task 8): the scene and ONE offscreen target are created once;
 # a timed frame = record + submit + GPU wait (no target creation, no readback); the PNG is the last frame.
+# gpu_frame_ms > 0 on every backend (plan F7 Task 5 Step 0): the timestamps of the timed frames.
+set(eng_gpu_frame_ms_positive "gpu_frame_ms=(0\\.0*[1-9]|[1-9])")
 if(ENG_RHI_D3D11)
     headless_cli_test(bench_gpu_d3d11 0
                       EXPECT_IN_OUTPUT "bench: d3d11 builtin:triangle 64x64, 3 timed frames after 1 warm-up, one offscreen target"
+                      EXPECT_REGEX "${eng_gpu_frame_ms_positive}"
                       EXPECT_FILE @WORK@/tri.png
                       ARGS --backend d3d11 --scene builtin:triangle --width 64 --height 64 --bench 3
                            --cvar r.Bench.WarmupFrames=1 --out @WORK@/tri.png)
@@ -128,8 +131,17 @@ endif()
 if(ENG_RHI_VULKAN)
     headless_cli_test(bench_gpu_vulkan 0
                       EXPECT_IN_OUTPUT "bench: vulkan builtin:triangle 64x64, 3 timed frames after 1 warm-up, one offscreen target"
+                      EXPECT_REGEX "${eng_gpu_frame_ms_positive}"
                       EXPECT_FILE @WORK@/tri.png
                       ARGS --backend vulkan --scene builtin:triangle --width 64 --height 64 --bench 3
+                           --cvar r.Bench.WarmupFrames=1 --out @WORK@/tri.png)
+endif()
+if(ENG_RHI_D3D12)
+    headless_cli_test(bench_gpu_d3d12 0
+                      EXPECT_IN_OUTPUT "bench: d3d12 builtin:triangle 64x64, 3 timed frames after 1 warm-up, one offscreen target"
+                      EXPECT_REGEX "${eng_gpu_frame_ms_positive}"
+                      EXPECT_FILE @WORK@/tri.png
+                      ARGS --backend d3d12 --scene builtin:triangle --width 64 --height 64 --bench 3
                            --cvar r.Bench.WarmupFrames=1 --out @WORK@/tri.png)
 endif()
 
@@ -230,7 +242,7 @@ if(ENG_RHI_VULKAN)
                            --height 64 --bench 5 --out @WORK@/fox.png)
 endif()
 
-foreach(t dump_caps_d3d11_fl10_0 dump_caps_d3d11_warp dump_caps_vulkan bench_gpu_d3d11 bench_gpu_vulkan light_gpu_d3d11
+foreach(t dump_caps_d3d11_fl10_0 dump_caps_d3d11_warp dump_caps_vulkan bench_gpu_d3d11 bench_gpu_vulkan bench_gpu_d3d12 light_gpu_d3d11
           d3d11_wait_fence d3d11_wait_fence_fl10_0
           maxlights_t0_cmdline time_huge animations_bad_index time_negative_equals_zero gltf_camera_ortho
           gltf_camera_bad_index layer_bad layer_bad_node bench_anim)

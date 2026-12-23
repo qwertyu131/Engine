@@ -34,6 +34,9 @@ std::string layoutDifference(const BindGroupLayout& pipe, const BindGroupLayout&
         if (visibilityOf(a) != visibilityOf(b)) {
             return std::format("{} stages: group {}, pipeline {}", a.name, stagesText(b), stagesText(a));
         }
+        if (b.sizeBytes < a.sizeBytes) { // createBindGroup checked the buffer for the group's size only (a root CBV has none)
+            return std::format("{} is {} bytes in the group, {} in the pipeline", a.name, b.sizeBytes, a.sizeBytes);
+        }
     }
     return {};
 }
@@ -237,6 +240,11 @@ bool D3D12CommandList::applyState() {
             for (BoundGroup& b : bound_) {
                 b.stale = true; // a new root signature clears every root argument
             }
+        }
+        for (size_t s = 0; s < p->layouts.size(); ++s) {
+            // The root signature does not hold the cbuffer sizes: another layout is checked again below.
+            BoundGroup& b = bound_[p->root->spaces[s].space];
+            b.stale = b.stale || (b.group && b.group->layout != p->layouts[s]);
         }
         pipelineStale_ = false;
     }

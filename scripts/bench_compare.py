@@ -28,7 +28,9 @@ Exit codes:
        regression rules; a floored pass is not compared.
 
 --cross (plan F7 Task 4) compares the backends of ONE binary: for every run and scene the --ref backends, then
---backend, each with --no-validation (the cost of the backends, not of their debug layers). It reports per scene the
+--backend, each with --no-validation (the cost of the backends, not of their debug layers) and CROSS_WARMUP untimed
+frames (the driver compiles the D3D12 pipelines at the first submission and the upload memory is released one frame later:
+one-time work of about 70 ms, more than on the other backends, which is not frame time). It reports per scene the
 median frame_ms_avg of each backend, the ratio --backend / reference and, when the binary prints gpu_frame_ms, the median
 GPU frame time; <out>/bench_cross.json and bench_cross.md. A ratio is information: the exit code is 0, 2, 3 or 4, never 1.
 
@@ -63,6 +65,7 @@ TICK_MS = 15.625  # the default Windows system timer period (64 Hz)
 NOISY_MESSAGE = "noisy pass: rerun the whole pass on an idle machine"
 
 
+CROSS_WARMUP = 30  # untimed frames of every --cross run
 CROSS_BACKENDS = ("vulkan", "d3d11", "d3d12")
 
 
@@ -237,7 +240,8 @@ def bench_cross(exe: str, scenes: list[dict], refs: list[str], backend: str, run
     for i in range(runs):
         for s, bes in plan:
             for be in bes:
-                cmd = headless_command(exe, s, be, frames, size, out / "last.png") + ["--no-validation"]
+                cmd = headless_command(exe, s, be, frames, size, out / "last.png") + [
+                    "--no-validation", "--cvar", f"r.Bench.WarmupFrames={CROSS_WARMUP}"]
                 samples[s["name"], be].append(run_headless(cmd))
                 print(f"run {i + 1}/{runs} {s['name']} {be}: frame_ms_avg {samples[s['name'], be][-1][0]:.3f}", flush=True)
     results, noisy, groups = {}, [], {}

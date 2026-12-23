@@ -1,0 +1,74 @@
+"""tests/viewer/run_viewer.py (plan F7 Task 5 Step 0): posted input waits for the viewer's frame counter or log, never for a
+fixed time. No viewer runs here: the counter, the window and PostMessageW are replaced."""
+import contextlib
+import importlib.util
+import io
+import re
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+SOURCE = REPO / "tests" / "viewer" / "run_viewer.py"
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("run_viewer_under_test", SOURCE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class WaitTest(unittest.TestCase):
+    def setUp(self):
+        self.rv = load()
+
+    def quiet(self, fn, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            return fn(*args), out.getvalue()
+
+    def test_wait_frames_returns_after_n_more_frames(self):
+        seen = []
+
+        def frames(_hwnd):
+            seen.append(100 + len(seen) // 3)  # a frame every third poll
+            return seen[-1]
+
+        self.rv.presented_frames = frames
+        ok, _ = self.quiet(self.rv.wait_frames, 1, 2)
+        self.assertTrue(ok)
+        self.assertEqual(seen[-1], 102)
+
+    def test_a_viewer_that_stops_presenting_is_a_failure_with_an_end_time(self):
+        self.rv.presented_frames = lambda _hwnd: 7
+        ok, log = self.quiet(self.rv.wait_until, lambda: False, "2 more frames (after 7)", 0.05)
+        self.assertFalse(ok)
+        self.assertIn("wait: no 2 more frames (after 7) within 0.05 s", log)
+
+    def test_wait_log_sees_a_line_that_arrives_later(self):
+        self.rv._viewer_log = lines = ["viewer: first frame presented\n"]
+        polls = []
+        real = self.rv.wait_until
+
+        def counted(reached, *args):
+            def step():
+                polls.append(1)
+                if len(polls) == 3:
+                    lines.append("viewer: play\n")
+                return reached()
+            return real(step, *args)
+
+        self.rv.wait_until = counted
+        ok, _ = self.quiet(self.rv.wait_log, "viewer: play", 5.0)
+        self.assertTrue(ok)
+        self.assertEqual(len(polls), 3)
+
+    def test_only_the_two_poll_loops_sleep(self):
+        text = SOURCE.read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"^def (\w+)(?:(?!^def ).)*?time\.sleep", text, re.M | re.S),
+                         ["find_viewer_window", "wait_until"])
+        self.assertEqual(text.count("time.sleep("), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

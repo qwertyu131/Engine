@@ -134,6 +134,9 @@ def drive_viewer(pid: int | None) -> None:
     _viewer_pid = pid
 
 
+_viewer_log: list[str] = []  # the log lines of that viewer so far (set by run())
+
+
 def viewer_windows(pid: int) -> list[int]:
     """The top-level viewer windows (class eng.Window) of process `pid`. Windows only."""
     import ctypes
@@ -175,22 +178,67 @@ def find_viewer_window(pid: int | None = None) -> int | None:
     return None
 
 
+FRAME_PROPERTY = "eng.Viewer.Frames"  # window property of apps/viewer: the frames it has presented
+WAIT_S = 30.0  # bound of every wait for the running viewer
+
+
+def presented_frames(hwnd: int) -> int:
+    """The frames the viewer of window `hwnd` has presented (0: none yet, or the window is gone)."""
+    import ctypes
+    user32 = ctypes.WinDLL("user32")
+    user32.GetPropW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+    user32.GetPropW.restype = ctypes.c_void_p
+    return user32.GetPropW(hwnd, FRAME_PROPERTY) or 0
+
+
+def wait_until(reached, what: str, timeout: float = WAIT_S) -> bool:
+    """Polls `reached()` until it is true; False (and a message) after `timeout` seconds."""
+    import time
+    end = time.monotonic() + timeout
+    while not reached():
+        if time.monotonic() > end:
+            print(f"wait: no {what} within {timeout:g} s", flush=True)
+            return False
+        time.sleep(0.005)
+    return True
+
+
+def wait_frames(hwnd: int, n: int = 2) -> bool:
+    """Waits until the viewer has presented `n` more frames. The viewer polls its messages at the start of a frame, so a
+    message posted before the call is handled after 2 (the first one may have polled already)."""
+    start = presented_frames(hwnd)
+    return wait_until(lambda: presented_frames(hwnd) >= start + n, f"{n} more frames (after {start})")
+
+
+def wait_log(needle: str, timeout: float = WAIT_S) -> bool:
+    """Waits until the running viewer has logged a line with `needle`."""
+    return wait_until(lambda: any(needle in line for line in list(_viewer_log)), f"'{needle}' in the viewer log", timeout)
+
+
+def post_steps(hwnd: int, messages, what: str) -> bool:
+    """Posts (message, wParam, lParam) one after another; each is handled by a frame before the next one is posted."""
+    import ctypes
+    user32 = ctypes.WinDLL("user32")
+    user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    for msg, wp, lp in messages:
+        if not user32.PostMessageW(hwnd, msg, wp, lp):
+            print(f"{what}: PostMessageW failed", flush=True)
+            return False
+        if not wait_frames(hwnd):
+            return False
+    return True
+
+
 def post_click(x: int, y: int) -> bool:
     """Posts move / down / up messages at client (x, y) to the viewer window. Windows only."""
-    import ctypes
-    import time
-    user32 = ctypes.windll.user32
-    user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
     hwnd = find_viewer_window()
     if not hwnd:
         print("click: viewer window not found")
         return False
-    time.sleep(0.3)  # a few more frames with the panels up
     lp = (y << 16) | (x & 0xFFFF)
     WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON = 0x0200, 0x0201, 0x0202, 0x0001
-    for msg, wp in ((WM_MOUSEMOVE, 0), (WM_LBUTTONDOWN, MK_LBUTTON), (WM_LBUTTONUP, 0)):
-        user32.PostMessageW(hwnd, msg, wp, lp)
-        time.sleep(0.1)
+    if not post_steps(hwnd, ((WM_MOUSEMOVE, 0, lp), (WM_LBUTTONDOWN, MK_LBUTTON, lp), (WM_LBUTTONUP, 0, lp)), "click"):
+        return False
     print(f"click: posted at ({x}, {y})", flush=True)
     return True
 
@@ -199,7 +247,6 @@ def post_drop(path: Path) -> bool:
     """Posts WM_DROPFILES with an HDROP naming `path` to the viewer window. Windows only."""
     import ctypes
     import struct as st
-    import time
     kernel32 = ctypes.windll.kernel32
     user32 = ctypes.windll.user32
     kernel32.GlobalAlloc.restype = ctypes.c_void_p
@@ -228,22 +275,16 @@ def post_drop(path: Path) -> bool:
         print("drop: PostMessageW failed")
         return False
     print(f"drop: posted WM_DROPFILES {path}", flush=True)
-    time.sleep(0.2)
-    return True
+    return wait_log("viewer: dropped")
 
 
 def post_drag(x0: int, y0: int, x1: int, y1: int, fit: bool, right: bool = False, wheel: int = 0) -> bool:
     """Posts a left- (or right-) button drag (down at (x0, y0), moves to (x1, y1), up), optionally the F key, or (with
     `wheel` notches and no movement) WM_MOUSEWHEEL at (x0, y0). Windows only."""
-    import ctypes
-    import time
-    user32 = ctypes.windll.user32
-    user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
     hwnd = find_viewer_window()
     if not hwnd:
         print("drag: viewer window not found")
         return False
-    time.sleep(0.3)
     WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON = 0x0200, 0x0201, 0x0202, 0x0001
     WM_RBUTTONDOWN, WM_RBUTTONUP, MK_RBUTTON, WM_MOUSEWHEEL = 0x0204, 0x0205, 0x0002, 0x020A
     WM_KEYDOWN, WM_KEYUP = 0x0100, 0x0101
@@ -253,76 +294,68 @@ def post_drag(x0: int, y0: int, x1: int, y1: int, fit: bool, right: bool = False
     def lp(x: int, y: int) -> int:
         return (y << 16) | (x & 0xFFFF)
 
-    user32.PostMessageW(hwnd, WM_MOUSEMOVE, 0, lp(x0, y0))
-    time.sleep(0.1)
+    steps = [(WM_MOUSEMOVE, 0, lp(x0, y0))]
     if wheel:
         # wParam high word = signed wheel delta (120 per notch); lParam = screen coordinates (not used by the viewer)
-        user32.PostMessageW(hwnd, WM_MOUSEWHEEL, ((wheel * 120) & 0xFFFF) << 16, lp(x0, y0))
-        time.sleep(0.2)
+        steps.append((WM_MOUSEWHEEL, ((wheel * 120) & 0xFFFF) << 16, lp(x0, y0)))
+        if not post_steps(hwnd, steps, "wheel"):
+            return False
         print(f"wheel: posted {wheel} notch(es) at ({x0}, {y0})", flush=True)
         return True
-    user32.PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, lp(x0, y0))
-    time.sleep(0.1)
-    for i in range(1, 7):
-        user32.PostMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, lp(x0 + (x1 - x0) * i // 6, y0 + (y1 - y0) * i // 6))
-        time.sleep(0.05)
-    user32.PostMessageW(hwnd, WM_LBUTTONUP, 0, lp(x1, y1))
-    time.sleep(0.2)
+    steps.append((WM_LBUTTONDOWN, MK_LBUTTON, lp(x0, y0)))
+    steps += [(WM_MOUSEMOVE, MK_LBUTTON, lp(x0 + (x1 - x0) * i // 6, y0 + (y1 - y0) * i // 6)) for i in range(1, 7)]
+    steps.append((WM_LBUTTONUP, 0, lp(x1, y1)))
     if fit:
-        user32.PostMessageW(hwnd, WM_KEYDOWN, ord("F"), 0)
-        time.sleep(0.05)
-        user32.PostMessageW(hwnd, WM_KEYUP, ord("F"), 0)
+        steps += [(WM_KEYDOWN, ord("F"), 0), (WM_KEYUP, ord("F"), 0)]
+    if not post_steps(hwnd, steps, "drag"):
+        return False
     print(f"drag: posted ({x0}, {y0}) -> ({x1}, {y1}){' + F' if fit else ''}", flush=True)
     return True
 
 
 def post_key(vk: int) -> bool:
     """Posts WM_KEYDOWN / WM_KEYUP of virtual key `vk` to the viewer window. Windows only."""
-    import ctypes
-    import time
-    user32 = ctypes.windll.user32
-    user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
     hwnd = find_viewer_window()
     if not hwnd:
         print("key: viewer window not found")
         return False
     WM_KEYDOWN, WM_KEYUP = 0x0100, 0x0101
-    user32.PostMessageW(hwnd, WM_KEYDOWN, vk, 0)
-    time.sleep(0.05)
-    user32.PostMessageW(hwnd, WM_KEYUP, vk, 0)
-    time.sleep(0.2)
+    if not post_steps(hwnd, ((WM_KEYDOWN, vk, 0), (WM_KEYUP, vk, 0)), "key"):
+        return False
     print(f"key: posted vk 0x{vk:02x}", flush=True)
     return True
 
 
 def post_chars(text: str) -> bool:
     """Posts `text` to the viewer window as WM_CHAR messages (one per character, no key-downs). Windows only."""
-    import ctypes
-    import time
-    user32 = ctypes.windll.user32
-    user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
     hwnd = find_viewer_window()
     if not hwnd:
         print("chars: viewer window not found")
         return False
     WM_CHAR = 0x0102
-    for ch in text:
-        user32.PostMessageW(hwnd, WM_CHAR, ord(ch), 0)
-        time.sleep(0.03)
-    time.sleep(0.2)
+    if not post_steps(hwnd, [(WM_CHAR, ord(ch), 0) for ch in text], "chars"):
+        return False
     print(f"chars: posted '{text}'", flush=True)
     return True
 
 
-def run(cmd: list[str], during=None, live: list[str] | None = None) -> tuple[int | None, str]:
-    """Runs the viewer; `during` is called once the viewer logged its first presented frame. `live`, when given, is
-    the list the log lines are appended to while the viewer runs (a `during` can poll it)."""
+def settle(n: int = 5) -> bool:
+    """Lets the panels take over the last input (a combo opens, a tab is selected, an input box gets the focus)."""
+    hwnd = find_viewer_window()
+    return hwnd is not None and wait_frames(hwnd, n)
+
+
+def run(cmd: list[str], during=None) -> tuple[int | None, str]:
+    """Runs the viewer; `during` is called once the viewer logged its first presented frame (it can
+    wait for the frame counter, wait_frames, or for a log line, wait_log)."""
     import threading
     print("run:", subprocess.list2cmdline(cmd), flush=True)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             errors="replace")
     drive_viewer(proc.pid)
-    lines: list[str] = live if live is not None else []
+    lines: list[str] = []
+    global _viewer_log
+    _viewer_log = lines
     first = threading.Event()
 
     def reader():
@@ -472,17 +505,12 @@ def check_animation(check: str, base: list[str], work: Path) -> int:
 def check_timeline(base: list[str], work: Path, shot_run, blue: list[str]) -> int:
     """Plan F5 Task 1: Space toggles play, a slider drag scrubs and pauses, the Loop checkbox sets r.Animation.Loop."""
     import re
-    import time
     box = str(sample_model("BoxAnimated"))
 
     def drive() -> bool:
-        if not post_key(VK_SPACE):
-            return False
-        time.sleep(0.5)
-        if not post_drag(*TIMELINE_SLIDER_FROM, *TIMELINE_SLIDER_TO, False):
-            return False
-        time.sleep(0.5)
-        return post_click(*TIMELINE_LOOP)
+        return (post_key(VK_SPACE) and wait_log("viewer: play") and
+                post_drag(*TIMELINE_SLIDER_FROM, *TIMELINE_SLIDER_TO, False) and wait_log("viewer: scrub t=") and
+                post_click(*TIMELINE_LOOP) and wait_log("cvar r.Animation.Loop = 0"))
 
     shot = work / "timeline.png"
     shot.unlink(missing_ok=True)
@@ -552,7 +580,6 @@ VK_RETURN, VK_F1 = 0x0D, 0x70
 
 def check_console(base: list[str], work: Path) -> int:
     """Plan F5 Task 7: the console sets r.Shadow.Enable 0 (see the module docstring)."""
-    import time
     scene = REPO / "tests" / "assets" / "f03" / "lights" / "directional.gltf"
     user = work / "user"
     shutil.rmtree(user, ignore_errors=True)
@@ -560,12 +587,8 @@ def check_console(base: list[str], work: Path) -> int:
     text = "r.Shadow.Enable 0"
 
     def drive() -> bool:
-        if not post_key(VK_F1):
-            return False
-        time.sleep(0.3)
-        if not post_chars(text):
-            return False
-        return post_key(VK_RETURN)
+        return (post_key(VK_F1) and settle() and post_chars(text) and post_key(VK_RETURN) and
+                wait_log(f"viewer: console: {text}"))
 
     px = {}
     for name, frames, during in (("still", "30", None), ("console", "900", drive)):
@@ -596,16 +619,14 @@ def check_console(base: list[str], work: Path) -> int:
 
 def check_scalability(base: list[str], work: Path) -> int:
     """Plan F5 Task 7: the ShadowQuality slider, Save, and the next start at the saved level."""
-    import time
     user = work / "user"
     shutil.rmtree(user, ignore_errors=True)
 
     def drive() -> bool:
         for p in (TAB_SCALABILITY, SCAL_SHADOW_LOW_END, SCAL_SAVE):
-            if not post_click(*p):
+            if not post_click(*p) or not settle():
                 return False
-            time.sleep(0.3)
-        return True
+        return wait_log("viewer: saved")
 
     rc, out = run(base + ["--size", "800x600", "--frames", "900", "--user-dir", str(user)], during=drive)
     if backend_absent(rc, out):
@@ -675,15 +696,13 @@ MATERIAL_PROBE = (430, 330)
 
 def check_material(base: list[str], work: Path) -> int:
     """Plan F6 Task 9: the Material tab's variant combo and a material switch (see the module docstring)."""
-    import time
     shoe = sample_model("MaterialsVariantsShoe")
     clear = sample_model("ClearCoatTest")
 
     def clicks(points) -> bool:
         for p in points:
-            if not post_click(*p):
+            if not post_click(*p) or not settle():
                 return False
-            time.sleep(0.5)
         return True
 
     px = {}
@@ -775,46 +794,29 @@ def check_own_window(base: list[str], work: Path) -> int:
 
 def check_restart_pending(viewer: str, work: Path) -> int:
     """Plan F5 Task 7: a RequiresRestart cvar set from the console is pending, saved, and applied at the next start."""
-    import time
     user = work / "user"
     shutil.rmtree(user, ignore_errors=True)
     text = "r.RHI.PreferredBackend d3d11"
     ini = user / "Engine.ini"
-    live: list[str] = []
-
-    def logged(needle: str, timeout: float) -> bool:
-        """Polls the live log instead of a fixed sleep (F6 Task 3 review: a posted Save click that had not landed
-        after 0.3 s left Engine.ini unwritten once in a full ctest run)."""
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            if any(needle in line for line in list(live)):
-                return True
-            time.sleep(0.05)
-        return False
 
     def drive() -> bool:
-        if not post_key(VK_F1):
-            return False
-        time.sleep(0.3)
-        if not post_chars(text) or not post_key(VK_RETURN):
+        if not post_key(VK_F1) or not settle() or not post_chars(text) or not post_key(VK_RETURN):
             return False
         # The console line is waited for, never retyped (a second Enter would run the command twice).
-        if not logged(f"viewer: console: {text}", 10.0):
-            print("drive: the console command was not logged within 10 s")
+        if not wait_log(f"viewer: console: {text}"):
             return False
         # Scalability tab + Save, reposted until the save is logged and Engine.ini exists (both clicks are idempotent).
         for attempt in range(5):
             for p in (TAB_SCALABILITY, SCAL_SAVE):
-                if not post_click(*p):
+                if not post_click(*p) or not settle():
                     return False
-                time.sleep(0.3)
-            if logged("viewer: saved", 2.0) and ini.is_file():
+            if wait_log("viewer: saved", 2.0) and ini.is_file():
                 return True
             print(f"drive: Save not logged after attempt {attempt + 1}: reposting the clicks")
         return False
 
     rc, out = run([viewer, "--backend", "vulkan", "--size", "800x600", "--frames", "900", "--user-dir", str(user)],
-                  during=drive, live=live)
+                  during=drive)
     if backend_absent(rc, out):
         print("SKIP: backend not available on this machine (viewer exit 3)")
         return SKIP

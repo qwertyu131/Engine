@@ -92,6 +92,7 @@ TEST_CASE("builtin:pbr-spheres: D3D11 (dxbc T1) vs Vulkan (spirv T2), mean FLIP 
     CHECK(cmp->flipMean <= 0.03);
 }
 
+#if defined(ENG_RHI_HAS_D3D12)
 TEST_CASE("builtin:pbr-spheres: D3D12 (dxil T2, hardware and WARP) vs Vulkan and vs D3D11, mean FLIP <= 0.03") {
     DeviceDesc vk;
     vk.backend = Backend::Vulkan;
@@ -112,6 +113,7 @@ TEST_CASE("builtin:pbr-spheres: D3D12 (dxil T2, hardware and WARP) vs Vulkan and
         }
     }
 }
+#endif
 
 } // TEST_SUITE
 

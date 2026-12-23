@@ -431,6 +431,68 @@ TEST_CASE("setBindGroup: a group whose layout differs from the bound pipeline's 
     checkTeardown(dev);
 }
 
+TEST_CASE("a group made for a smaller cbuffer than the pipeline's -> exit 4, bind skipped; a larger one binds") {
+    // A root CBV has no size, so the shader would read past what createBindGroup checked. Name, kind and register of the
+    // cbuffer are the same in all pipelines.
+    auto dev = makeDevice();
+    const auto pipeline = [&](uint32_t frameBytes) {
+        const auto shader = [&](const char* entry) {
+            auto blob = ShaderLibrary::load(pathFromUtf8(ENG_TEST_RHI_SHADER_DIR), "root_args", entry, Backend::D3D12, "default");
+            REQUIRE_MESSAGE(blob.has_value(), (blob ? std::string() : blob.error().message));
+            for (ReflectedResource& r : blob->reflection.resources) {
+                if (r.name == "Frame") {
+                    r.sizeBytes = frameBytes;
+                }
+            }
+            auto s = dev->createShader(*blob);
+            REQUIRE_MESSAGE(s.has_value(), (s ? std::string() : s.error().message));
+            return *s;
+        };
+        GraphicsPipelineDesc pd;
+        pd.vs = shader("VSLeft");
+        pd.ps = shader("PSMain");
+        return makePipeline(*dev, pd);
+    };
+    const PipelineHandle smallCb = pipeline(16), largeCb = pipeline(512);
+    const BindGroupHandle smallGroup = makeGroup(*dev, smallCb, 0, {{"Frame", BufferBinding{uniformBuffer(*dev, 16)}}});
+    const BindGroupHandle largeGroup = makeGroup(*dev, largeCb, 0, {{"Frame", BufferBinding{uniformBuffer(*dev, 512)}}});
+    const TextureHandle rt = makeTexture(*dev, targetDesc());
+    std::string expected;
+    uint32_t errors = 0;
+    ICommandList& cmd = dev->beginFrame();
+    beginPass(cmd, rt, 16, 16);
+    SUBCASE("a group for 16 bytes with a pipeline that reads 512") {
+        cmd.setPipeline(largeCb);
+        cmd.setBindGroup(0, smallGroup);
+        expected = "bind group space 0 layout does not match pipeline (Frame is 16 bytes in the group, 512 in the pipeline); "
+                   "bind skipped";
+        errors = 1;
+    }
+    SUBCASE("the group stays bound over the change to the larger pipeline: the draw is skipped") {
+        cmd.setPipeline(smallCb);
+        cmd.setBindGroup(0, smallGroup);
+        cmd.draw(6, 1, 0, 0);
+        cmd.setPipeline(largeCb);
+        cmd.draw(6, 1, 0, 0);
+        expected = "bind group space 0: no group that matches the pipeline is bound; draw skipped";
+        errors = 1;
+    }
+    SUBCASE("a group for 512 bytes with a pipeline that reads 16") {
+        cmd.setPipeline(smallCb);
+        cmd.setBindGroup(0, largeGroup);
+        cmd.draw(6, 1, 0, 0);
+    }
+    cmd.endRenderPass();
+    auto r = dev->submitAndWait();
+    CHECK(dev->validationErrorCount() == errors);
+    CHECK(r.has_value() == (errors == 0));
+    if (!r) {
+        CHECK(r.error().exitCode == 4);
+        CHECK_MESSAGE(r.error().message.find(expected) != std::string::npos, r.error().message);
+    }
+    checkTeardown(dev);
+}
+
 TEST_CASE("pipeline and bind group usage errors are Error{2}") {
     auto dev = makeDevice();
     GraphicsPipelineDesc pd;

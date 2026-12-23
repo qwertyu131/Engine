@@ -103,12 +103,16 @@ phase's committed manifest, which is not edited; tests/golden/f07/mirror.json co
   - Compare cases are not mirrored. d3d11FeatureLevel cases are not either (T0; d3d12 is T2): the run prints their count.
   - Each twin is a partner of the mirrored case: the pair "<d3d12 name>_vs_<partner backend>" compares the two renders
     with the "consistency" bound of the partner's backend. The partner renders come from --partner-dir (the output
-    directory of a finished normal run of the phase), or are rendered into this run's output directory.
+    directory of a finished normal run of the phase; a partner case with its own "out" is read from that repo path,
+    where the normal run wrote it), or are rendered into this run's output directory.
   - A partner PNG must be the accepted one: when its sha256 is not the one in the phase's render_hashes.txt, the pair is
     FAIL "partner-not-baseline". Partners rendered by this run on another adapter / API version / config than the header's
     are not checked, and the run says so.
   - An override changes one mirrored case or pair (of any phase of "phases"); a name that matches nothing is exit 2. The
     bound of a case against its reference can only be lowered, a pair's bound may be raised with its thresholdReason.
+  - A raised pair bound is checked against the case's own twins: the run compares its Vulkan render with its D3D11 render,
+    and the pair is FAIL "override-not-allowed" when that mean FLIP is not over the "consistency" bound, or when the
+    override is above that mean FLIP + 0.002. A pair of a case with one twin cannot be raised (exit 2).
   - Hashes: tests/golden/f07/render_hashes.<phase>.txt, header "# adapter: <a>; d3d12 <apiVersion>; config <c>; commit
     <sha>", d3d12 renders only. Default output directory: tests/golden/out/f07-<phase>.
 
@@ -368,11 +372,13 @@ def check_cases(cases: list) -> None:
 @dataclasses.dataclass
 class Mirror:
     """The mirrored cases of one phase: `cases` (d3d12 render cases and their pairs, as load_manifest returns them), the
-    `partners` (the phase's own vulkan / d3d11 render cases, by name) and the names of the `skipped` T0 cases."""
+    `partners` (the phase's own vulkan / d3d11 render cases, by name), the names of the `skipped` T0 cases and the pairs
+    whose bound an override raised (`raised`: name -> the "consistency" bound)."""
     phase: str
     cases: list[dict]
     partners: dict[str, dict]
     skipped: list[str]
+    raised: dict[str, float] = dataclasses.field(default_factory=dict)
 
 
 def mirror_cases(cases: list[dict], backend: str, consistency: dict) -> Mirror:
@@ -460,15 +466,49 @@ def load_mirror(backend: str, phase: str) -> Mirror:
     mirrors = {p: mirror_cases(load_manifest(manifest_path(GOLDEN_DIR, p))["cases"], backend, consistency)
                for p in phases}
     for name, override in overrides.items():
-        targets = [c for m in mirrors.values() for c in m.cases if c["name"] == name]
+        targets = [(m, c) for m in mirrors.values() for c in m.cases if c["name"] == name]
         if not targets:
             raise DriverError(f"'{path}': override '{name}' matches no mirrored case or pair")
-        for c in targets:
+        for m, c in targets:
+            bound = c.get("thresholdFlip")
             apply_override(c, override)
+            if "compareWith" in c and isinstance(c["thresholdFlip"], (int, float)) and c["thresholdFlip"] > bound:
+                if sum(p.get("test") == c["test"] for p in m.cases) != 2:
+                    raise DriverError(f"'{path}': override '{name}': the case has no Vulkan and D3D11 twins to compare, so "
+                                      "its bound cannot be raised")
+                m.raised[name] = bound
     mirror = mirrors[phase]
     mirror.phase = cfg["phase"]
     check_cases(mirror.cases + list(mirror.partners.values()))
     return mirror
+
+
+def apply_raised_pairs(results: dict, pairs: list[dict], raised: dict[str, float]) -> None:
+    """Removes the "<pair>.twins" helper comparisons (Vulkan vs D3D11 render of the pair's case) from results.json and
+    applies the rule for a raised pair bound (module docstring): FAIL "override-not-allowed"."""
+    helpers = {n + TWINS_SUFFIX: n for n in raised}
+    twins = {helpers[c["name"]]: c.get("flipMean") for c in results.get("cases", []) if c.get("name") in helpers}
+    results["cases"] = [c for c in results.get("cases", []) if c.get("name") not in helpers]
+    override = {c["name"]: c["thresholdFlip"] for c in pairs if c["name"] in raised}
+    for case in results["cases"]:
+        name = case.get("name")
+        if name not in raised:
+            continue
+        flip, bound = twins.get(name), raised[name]
+        case["twinsFlip"] = flip
+        if not isinstance(flip, (int, float)):
+            msg = "the mean FLIP of the case's Vulkan and D3D11 renders is unknown"
+        elif not flip > bound:
+            msg = f"the case's own Vulkan vs D3D11 mean FLIP {flip:g} is not over the bound {bound:g}"
+        elif override[name] > flip + OVERRIDE_MARGIN + 1e-9:  # 1e-9: decimal values in binary
+            msg = f"{override[name]:g} is above the case's own Vulkan vs D3D11 mean FLIP {flip:g} + {OVERRIDE_MARGIN:g}"
+        else:
+            continue
+        msg = "override not allowed: " + msg
+        case["status"] = "FAIL"
+        case["reason"] = "override-not-allowed"
+        case["detail"] = (case.get("detail") + "; " if case.get("detail") else "") + msg
+        print(f"run_golden: case '{name}': {msg}", file=sys.stderr)
 
 
 def apply_partner_baseline(results: dict, pairs: list[dict], renders: dict[str, str | None],
@@ -557,6 +597,7 @@ def clean_outputs(out_dir: Path, cases: list[dict]) -> None:
     for c in cases:
         (out_dir / f"{c['name']}.diff.png").unlink(missing_ok=True)
         (out_dir / f"{c['name']}{DIFFERS_SUFFIX}.diff.png").unlink(missing_ok=True)
+        (out_dir / f"{c['name']}{TWINS_SUFFIX}.diff.png").unlink(missing_ok=True)
         if "out" in c:
             case_output(c, out_dir).unlink(missing_ok=True)
 
@@ -813,6 +854,8 @@ def headless_command(headless: Path, case: dict, png: Path) -> list[str]:
 
 
 DIFFERS_SUFFIX = ".differsFrom"
+TWINS_SUFFIX = ".twins"
+OVERRIDE_MARGIN = 0.002  # plan F7 Global Constraints: a pair override is at most the twins' mean FLIP + this
 
 
 def apply_relations(results: dict, cases: list[dict], current: dict[str, str | None]) -> None:
@@ -912,12 +955,12 @@ def run(args: argparse.Namespace) -> int:
     if mirror_backend:
         mirror = load_mirror(mirror_backend, args.phase)
         phase, backends = f"{mirror.phase}-{args.phase}", (mirror_backend,)
-        cases, partners = mirror.cases, mirror.partners
+        cases, partners, raised = mirror.cases, mirror.partners, mirror.raised
         hash_path = GOLDEN_DIR / mirror.phase / f"render_hashes.{args.phase}.txt"
     else:
         manifest = load_manifest(mpath)
         phase, backends = manifest["phase"], HASH_BACKENDS
-        cases, partners = manifest["cases"], {}
+        cases, partners, raised = manifest["cases"], {}, {}
         hash_path = mpath.parent / HASH_FILE
     default_out = GOLDEN_DIR / "out" / (phase if mirror_backend else args.phase)
     out_dir = (Path(args.out_dir) if args.out_dir else default_out).resolve()
@@ -998,6 +1041,11 @@ def run(args: argparse.Namespace) -> int:
             batch_cases.append({"name": case["name"] + DIFFERS_SUFFIX, "test": str(pngs[case["name"]]),
                                 "ref": str(pngs[case["differsFrom"]["case"]]), "frameTimeMs": None, "thresholdFlip": 1.0})
 
+    for pair in (c for c in pairs if c["name"] in raised):  # the case's own twins, read back by apply_raised_pairs
+        a, b = (str(pngs[c["compareWith"]]) for c in pairs if c["test"] == pair["test"])
+        batch_cases.append({"name": pair["name"] + TWINS_SUFFIX, "test": a, "ref": b, "frameTimeMs": None,
+                            "thresholdFlip": 1.0})
+
     batch_manifest = out_dir / "batch_manifest.json"
     batch_manifest.write_text(json.dumps({"phase": phase, "cases": batch_cases}, indent=2,
                                          ensure_ascii=False) + "\n", encoding="utf-8")
@@ -1019,6 +1067,7 @@ def run(args: argparse.Namespace) -> int:
         return EXIT_ERROR
     current = {name: (None if headless_failed.get(name) else file_sha256(pngs[name])) for name in renders}
     apply_relations(res, cases, current)
+    apply_raised_pairs(res, pairs, raised)
     merge_case_info(res, extra)
     if partner_baseline is not None:
         apply_partner_baseline(res, pairs, {name: file_sha256(pngs[name]) for name in partners}, partner_baseline)

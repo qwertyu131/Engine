@@ -58,7 +58,11 @@ int main(int argc, char** argv) {
     if (!test::g_capsJson.empty()) {
         ctx.setOption("test-suite", "rhi.dumpcaps");
     } else if (backend == "cross") {
-        for (const char* name : {"vulkan", "d3d11", "d3d11-warp", "d3d12", "d3d12-warp"}) {
+        for (const char* name : {"vulkan", "d3d11", "d3d11-warp",
+#if defined(ENG_RHI_HAS_D3D12)
+                                 "d3d12", "d3d12-warp",
+#endif
+             }) {
             const std::string s = name;
             DeviceDesc d;
             d.backend = s == "vulkan" ? Backend::Vulkan : s.starts_with("d3d11") ? Backend::D3D11 : Backend::D3D12;

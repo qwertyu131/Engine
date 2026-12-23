@@ -902,6 +902,45 @@ class MirrorTest(unittest.TestCase):
                 self.assertEqual(rc, 2, log)
                 self.assertIn(msg, log)
 
+    def raised(self, twins_flip, threshold: float) -> tuple[int, dict, str]:
+        """A mirror run with a.d3d12_vs_vulkan (bound 0.02) at 0.021, the pair's bound overridden to `threshold`."""
+        self.write(self.twins("a"), mirror_config(overrides={
+            "a.d3d12_vs_vulkan": {"thresholdFlip": threshold, "thresholdReason": "driver filtering"}}))
+        fake = MirrorFakeRun(flips={"a.d3d12_vs_vulkan": 0.021, "a.d3d12_vs_vulkan.twins": twins_flip})
+        rc, st, log = self.main(fake, "--mirror", "d3d12")
+        self.assertIn("a.d3d12_vs_vulkan.twins", fake.batch_names)
+        self.assertNotIn("a.d3d12_vs_vulkan.twins", st)
+        batch = json.loads((self.tmp / "out" / "batch_manifest.json").read_text(encoding="utf-8"))["cases"]
+        helper = next(c for c in batch if c["name"].endswith(".twins"))
+        self.assertEqual({Path(helper["test"]).stem, Path(helper["ref"]).stem}, {"a.d3d11", "a.vulkan"})
+        return rc, st, log
+
+    def test_raised_pair_override_within_the_twins_flip_passes(self):
+        rc, st, log = self.raised(0.0215, 0.0235)
+        self.assertEqual((rc, st["a.d3d12_vs_vulkan"]["status"]), (0, "PASS"), log)
+        self.assertEqual(st["a.d3d12_vs_vulkan"]["twinsFlip"], 0.0215)
+
+    def test_raised_pair_override_needs_twins_over_the_bound(self):
+        for flip in (0.02, 0.0, None):
+            with self.subTest(flip=flip):
+                rc, st, log = self.raised(flip, 0.0215)
+                self.assertEqual((rc, st["a.d3d12_vs_vulkan"]["status"], st["a.d3d12_vs_vulkan"]["reason"]),
+                                 (1, "FAIL", "override-not-allowed"), log)
+                self.assertIn("is unknown" if flip is None else "is not over the bound 0.02", log)
+                self.assertEqual(st["a.d3d12_vs_d3d11"]["status"], "PASS")
+
+    def test_raised_pair_override_is_at_most_the_twins_flip_plus_0_002(self):
+        rc, st, log = self.raised(0.0215, 0.0236)
+        self.assertEqual((rc, st["a.d3d12_vs_vulkan"]["reason"]), (1, "override-not-allowed"), log)
+        self.assertIn("0.0236 is above the case's own Vulkan vs D3D11 mean FLIP 0.0215 + 0.002", log)
+
+    def test_raised_pair_override_needs_both_twins(self):
+        self.write([render_case("only.vulkan", backend="vulkan")], mirror_config(overrides={
+            "only.d3d12_vs_vulkan": {"thresholdFlip": 0.021, "thresholdReason": "x"}}))
+        rc, _, log = self.main(MirrorFakeRun(), "--mirror", "d3d12")
+        self.assertEqual(rc, 2, log)
+        self.assertIn("no Vulkan and D3D11 twins", log)
+
     def test_override_of_another_phase_is_known(self):
         (self.golden_dir / "fy").mkdir()
         (self.golden_dir / "fy" / "cases.json").write_text(

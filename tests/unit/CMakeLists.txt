@@ -204,6 +204,7 @@ if(ENG_BUILD_SHADERC)
         add_test(NAME shaderc.mip_dxil_fresh
                  COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/gen_mip_dxil.py --check
                          --shaderc $<TARGET_FILE:shaderc>)
+        set_tests_properties(shaderc.mip_dxil_fresh PROPERTIES TIMEOUT 106) # 4 x 26.48 s (full `ctest -j 8`, plan F7 Task 4)
     else()
         message(WARNING "Python 3 not found: ctest shaderc.mip_dxil_fresh is not registered")
     endif()
@@ -307,11 +308,12 @@ if(TARGET shaders)
             message(FATAL_ERROR "ENG_REQUIRE_RHI_BACKENDS lists '${b}' but ctest entry unit.rhi.${b} is not registered")
         endif()
     endforeach()
-    # Plan F2 Task 4, F7 Task 3: image equality of D3D11 and D3D12 (hardware + WARP) with Vulkan and with each other;
-    # needs every backend (Skipped otherwise).
-    if(ENG_RHI_VULKAN AND ENG_RHI_D3D11 AND ENG_RHI_D3D12)
+    # Plan F2 Task 4, F7 Task 3: image equality of D3D11 and D3D12 (hardware + WARP) with Vulkan and with each other. A build
+    # without D3D12 compares D3D11 with Vulkan. A backend of the build that the machine lacks: Skipped.
+    if(ENG_RHI_VULKAN AND ENG_RHI_D3D11)
         add_test(NAME unit.rhi.cross COMMAND rhi_unit_tests --rhi-backend=cross --no-version=true)
         set_tests_properties(unit.rhi.cross PROPERTIES
+            TIMEOUT 1189 # 4 x 297.14 s (full `ctest -j 8`, plan F7 Task 4)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endif()

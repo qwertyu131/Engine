@@ -1,6 +1,6 @@
 // Cross-backend image equality (plan F2 Task 4, F7 Task 3): builtin:textured-cube on D3D11 vs Vulkan and on D3D12 vs
-// both, mean FLIP <= 0.01. Run by ctest unit.rhi.cross (rhi_unit_tests --rhi-backend=cross), which needs every backend
-// (exit 77 = Skipped otherwise, see test_main.cpp). An error made identically on both backends cannot
+// both, mean FLIP <= 0.01. Run by ctest unit.rhi.cross (rhi_unit_tests --rhi-backend=cross), which needs every
+// backend of the build (exit 77 = Skipped otherwise, see test_main.cpp); a build without D3D12 runs the first case. An error made identically on both backends cannot
 // be caught here; the absolute probes of test_cube.cpp cover that (Review Focus 1).
 #include "Compare.h"
 #include "renderer/builtin/Scenes.h"
@@ -60,6 +60,7 @@ TEST_CASE("builtin:textured-cube: D3D11 (hardware and WARP) vs Vulkan, mean FLIP
     }
 }
 
+#if defined(ENG_RHI_HAS_D3D12)
 TEST_CASE("builtin:textured-cube: D3D12 (hardware and WARP) vs Vulkan and vs D3D11, mean FLIP <= 0.01") {
     DeviceDesc vk;
     vk.backend = Backend::Vulkan;
@@ -80,5 +81,6 @@ TEST_CASE("builtin:textured-cube: D3D12 (hardware and WARP) vs Vulkan and vs D3D
         }
     }
 }
+#endif
 
 } // TEST_SUITE

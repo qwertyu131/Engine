@@ -84,6 +84,10 @@
 #include <string>
 #include <vector>
 
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
 namespace fs = std::filesystem;
 
 namespace {
@@ -782,7 +786,11 @@ int run(const std::vector<std::string>& args) {
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - f0).count();
             stats.push(dt * 1000.0f);
             renderedMs += ms;
-            if (++rendered == 1) {
+            ++rendered;
+            // The frame counter tests/viewer/run_viewer.py waits on (GetPropW from another process).
+            SetPropW(static_cast<HWND>(win.nativeHandle()), L"eng.Viewer.Frames",
+                     reinterpret_cast<HANDLE>(static_cast<intptr_t>(rendered)));
+            if (rendered == 1) {
                 std::printf("viewer: first frame presented\n"); // tests/viewer/run_viewer.py waits for it
                 std::fflush(stdout);
             }

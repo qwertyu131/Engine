@@ -226,6 +226,8 @@ class CrossTest(unittest.TestCase):
         for cmd in fake.commands:
             self.assertIn("--no-validation", cmd)
             self.assertEqual(cmd[cmd.index("--bench") + 1], "10")
+            # One-time work (pipeline compilation, upload memory) stays out of the timed frames.
+            self.assertIn("r.Bench.WarmupFrames=30", cmd)
 
     def test_ratio_table_is_never_a_regression(self):
         rc, log = self.cross(FakeHeadless(self.times(vulkan=2.0, d3d11=1.0, d3d12=3.0)), runs=5)
