@@ -199,12 +199,12 @@ private:
     bool isEvent(const Ref& ref) const override { return ref.kind == Ref::Kind::Event && ref.session == m_session; }
 
     Value read(uint32_t node, uint32_t output) override;
-    Value refLiteral(uint32_t index) override { return m_refs[index]; }
+    const Value& refLiteral(uint32_t index) override { return m_refs[index]; }
     Value constant(const Constant& c) const;
     Value variableNow(size_t index) const;
 
     NodeState& state(uint32_t node) { return m_states[m_slots[node]]; }
-    Value input(uint32_t node, uint32_t socket) { return m_evaluator.input(node, socket); }
+    const Value& input(uint32_t node, uint32_t socket) { return m_evaluator.input(node, socket); }
     // Evaluates the pointer parameters of `node`, whose first one is input `first`, into `params`; nullopt when one is
     // negative or null.
     std::optional<BoundPointer> bind(const PointerTemplate& pointer, uint32_t node, uint32_t first, std::vector<Value>& params);

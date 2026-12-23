@@ -16,15 +16,16 @@ namespace {
 struct Source final : ValueSource {
     std::function<Value(uint32_t, uint32_t)> values;
     int reads = 0;
+    Value ref;
     Value read(uint32_t node, uint32_t output) override {
         ++reads;
         return values(node, output);
     }
-    Value refLiteral(uint32_t index) override {
-        Value v = defaultValue(Type::Ref);
-        v.ref.kind = Ref::Kind::Node;
-        v.ref.index = 100 + index;
-        return v;
+    const Value& refLiteral(uint32_t index) override {
+        ref = defaultValue(Type::Ref);
+        ref.ref.kind = Ref::Kind::Node;
+        ref.ref.index = 100 + index;
+        return ref;
     }
 };
 
@@ -152,6 +153,44 @@ TEST_CASE("value.random: one value per activation, reproducible") {
         ++counts[n];
     }
     CHECK((counts[0] > 900 && counts[1] > 900 && counts[2] > 900));
+}
+
+TEST_CASE("value.activation: without a state change only the values that depend on math/random are computed again") {
+    const auto g = parse({{"types", {{{"signature", "float"}}, {{"signature", "int"}}}},
+                          {"declarations", {{{"op", "math/random"}}, {{"op", "event/onTick"}}, {{"op", "math/neg"}}, {{"op", "math/add"}},
+                                            {{"op", "type/floatToInt"}}, {{"op", "pointer/get"}}}},
+                          {"nodes",
+                           {{{"declaration", 0}},
+                            {{"declaration", 1}},
+                            {{"declaration", 2}, {"values", {{"a", link(1, "timeSinceStart")}}}},
+                            {{"declaration", 3}, {"values", {{"a", link(0)}, {"b", link(2)}}}},
+                            {{"declaration", 2}, {"values", {{"a", link(3)}}}},
+                            {{"declaration", 4}, {"values", {{"a", link(0)}}}},
+                            {{"declaration", 5}, // its index is random
+                             {"configuration", {{"pointer", {{"value", {"/nodes/[i]/x"}}}}, {"type", {{"value", {0}}}}}},
+                             {"values", {{"i", link(5)}}}},
+                            {{"declaration", 2}, {"values", {{"a", link(6, "value")}}}}}}});
+    Source source;
+    int ticks = 0, gets = 0;
+    source.values = [&](uint32_t node, uint32_t) {
+        ++(node == 1 ? ticks : gets);
+        return number(10.0);
+    };
+    Rng rng(1);
+    Evaluator e(*g, source, rng);
+    const double first = e.input(4, 0).f[0];
+    e.input(7, 0);
+    CHECK((ticks == 1 && gets == 1));
+    e.nextActivation();
+    const double second = e.input(4, 0).f[0];
+    e.input(7, 0);
+    CHECK(second != first);
+    CHECK(second == e.input(3, 0).f[0] - 10.0);
+    CHECK((ticks == 1 && gets == 2));
+    e.invalidate();
+    e.input(4, 0);
+    e.input(7, 0);
+    CHECK((ticks == 2 && gets == 3));
 }
 
 TEST_CASE("value.source: stateful nodes are read once per activation and output, ref literals are resolved") {

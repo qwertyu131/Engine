@@ -200,7 +200,7 @@ int32_t wrap(uint32_t u) {
     return static_cast<int32_t>(u);
 }
 
-int32_t integerOp(OpCode op, std::span<const Value> in) {
+int32_t integerOp(OpCode op, Inputs in) {
     using enum OpCode;
     const int32_t a = in[0].i;
     const int32_t b = in.size() > 1 ? in[1].i : 0;
@@ -327,24 +327,32 @@ V3 rotate(V3 a, Q q) {
 
 // --- output helpers -----------------------------------------------------------------------------------------------
 
+// As defaultValue(t), but in place and without the components, which the caller writes.
+Value& reset(Value& v, Type t) {
+    v.type = t;
+    v.i = 0;
+    v.b = false;
+    v.ref = {};
+    return v;
+}
 void setBool(Value& v, bool b) {
-    v = defaultValue(Type::Bool);
+    reset(v, Type::Bool);
     v.b = b;
 }
 void setInt(Value& v, int32_t i) {
-    v = defaultValue(Type::Int);
+    reset(v, Type::Int);
     v.i = i;
 }
 void setFloat(Value& v, double f) {
-    v = defaultValue(Type::Float);
+    reset(v, Type::Float);
     v.f[0] = f;
 }
 void setV3(Value& v, V3 a) {
-    v = defaultValue(Type::Float3);
+    reset(v, Type::Float3);
     v.f[0] = a.x, v.f[1] = a.y, v.f[2] = a.z;
 }
 void setQuat(Value& v, Q q) {
-    v = defaultValue(Type::Float4);
+    reset(v, Type::Float4);
     v.f[0] = q.x, v.f[1] = q.y, v.f[2] = q.z, v.f[3] = q.w;
 }
 
@@ -459,7 +467,7 @@ Q quatSlerp(Q a, Q b, double c) {
 }
 
 // OkLab constants of the specification text.
-void rgbToOkLCh(std::span<const Value> in, std::span<Value> out) {
+void rgbToOkLCh(Inputs in, std::span<Value> out) {
     const double r = in[0].f[0], g = in[1].f[0], b = in[2].f[0];
     const double l = std::cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
     const double m = std::cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
@@ -470,7 +478,7 @@ void rgbToOkLCh(std::span<const Value> in, std::span<Value> out) {
     setFloat(out[1], std::sqrt(labA * labA + labB * labB));
     setFloat(out[2], std::atan2(labB, labA));
 }
-void rgbFromOkLCh(std::span<const Value> in, std::span<Value> out) {
+void rgbFromOkLCh(Inputs in, std::span<Value> out) {
     const double l = in[0].f[0];
     const double a = in[1].f[0] * std::cos(in[2].f[0]);
     const double b = in[1].f[0] * std::sin(in[2].f[0]);
@@ -486,6 +494,14 @@ void rgbFromOkLCh(std::span<const Value> in, std::span<Value> out) {
 } // namespace
 
 void evalPure(OpCode op, std::span<const Value> in, std::span<Value> out) {
+    std::vector<const Value*> pointers;
+    for (const Value& v : in) {
+        pointers.push_back(&v);
+    }
+    evalPure(op, Inputs(pointers), out);
+}
+
+void evalPure(OpCode op, Inputs in, std::span<Value> out) {
     using enum OpCode;
     switch (op) {
     case MathE: setFloat(out[0], std::numbers::e); break;
@@ -505,13 +521,12 @@ void evalPure(OpCode op, std::span<const Value> in, std::span<Value> out) {
             setInt(out[0], integerOp(op, in));
             break;
         }
-        Value v = defaultValue(in[0].type);
+        Value& v = reset(out[0], in[0].type);
         for (uint32_t i = 0; i < floatCount(v.type); ++i) {
             v.f[i] = in.size() == 1   ? unary(op, in[0].f[i])
                      : in.size() == 2 ? binary(op, in[0].f[i], in[1].f[i])
                                       : ternary(op, in[0].f[i], in[1].f[i], in[2].f[i]);
         }
-        out[0] = v;
         break;
     }
 

@@ -174,8 +174,15 @@ const ObjectModel::Resolved& ObjectModel::resolve(const BoundPointer& pointer) {
     }
     if (m_resolved.size() >= kMaxResolved) {
         m_resolved.clear();
+        if (m_written.size() >= kMaxResolved) {
+            m_written.clear(); // costs precision only
+        }
     }
-    return m_resolved.emplace(m_key, resolveSegments(path)).first->second;
+    Resolved& r = m_resolved.emplace(m_key, resolveSegments(path)).first->second;
+    if (r.writable) {
+        r.written = &m_written[identity(r).key];
+    }
+    return r;
 }
 
 ObjectModel::Resolved ObjectModel::resolveSegments(std::span<const Segment> s) const {
@@ -502,9 +509,9 @@ std::optional<Value> ObjectModel::get(const BoundPointer& pointer, Type expected
     if (r.property == Property::Event) {
         return m_runtime && m_runtime->isEvent(r.constant.ref) ? std::optional(r.constant) : std::nullopt;
     }
-    const Value v = read(r);
-    if (r.writable && !m_written.empty()) {
-        const auto written = m_written.find(identity(r).key);
+    std::optional<Value> v = read(r);
+    if (r.written && *r.written) {
+        const Value& written = **r.written;
         // The pose holds infinity as 0 in these two.
         const bool zeroIsInfinite = r.property == Property::LightRange || r.property == Property::CameraZfar;
         const auto stored = [&](double x) {
@@ -512,9 +519,8 @@ std::optional<Value> ObjectModel::get(const BoundPointer& pointer, Type expected
             return zeroIsInfinite && std::isinf(f) ? 0.0f : f;
         };
         const auto same = [&](double x, double y) { return stored(x) == stored(y); };
-        if (written != m_written.end() &&
-            std::equal(v.f.begin(), v.f.begin() + floatCount(r.type), written->second.f.begin(), same)) {
-            return written->second;
+        if (std::equal(v->f.begin(), v->f.begin() + floatCount(r.type), written.f.begin(), same)) {
+            return written;
         }
     }
     return v;
@@ -650,10 +656,7 @@ bool ObjectModel::set(const BoundPointer& pointer, const Value& value) {
     default: return false;
     }
     if (value.type != Type::Bool) {
-        if (m_written.size() >= kMaxResolved) {
-            m_written.clear(); // costs precision only
-        }
-        m_written.insert_or_assign(identity(r).key, value);
+        *r.written = value;
     }
     return true;
 }

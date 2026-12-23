@@ -31,6 +31,11 @@ bool stateful(OpCode op) {
     }
 }
 
+// Operations that only choose the next flow: no value differs after them, except those of math/random.
+bool onlyRoutes(OpCode op) {
+    return op == OpCode::FlowSequence || op == OpCode::FlowBranch || op == OpCode::FlowSwitch || op == OpCode::FlowWhile;
+}
+
 Value boolValue(bool b) {
     Value v = defaultValue(Type::Bool);
     v.b = b;
@@ -326,6 +331,7 @@ bool Runtime::spend(uint64_t units) {
 }
 
 void Runtime::run() {
+    bool changed = true; // the caller can have changed anything
     while (!m_stack.empty()) {
         const Frame frame = m_stack.back();
         m_stack.pop_back();
@@ -334,7 +340,12 @@ void Runtime::run() {
         if (!spend(cost(scanned))) {
             return; // stop() emptied the stack
         }
-        m_evaluator.invalidate();
+        if (changed) {
+            m_evaluator.invalidate();
+        } else {
+            m_evaluator.nextActivation();
+        }
+        changed = !onlyRoutes(n.op);
         execute(frame);
     }
 }

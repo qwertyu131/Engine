@@ -705,6 +705,35 @@ TEST_CASE("runtime.time: a zero delay ends in the same tick; bad times are ignor
     CHECK_FALSE(p.runtime.stopped());
 }
 
+// --- runtime.reuse --------------------------------------------------------------------------------------------------
+
+TEST_CASE("runtime.reuse: values are computed again only after an operation that can change them") {
+    Builder b;
+    const int v = b.variable(Type::Float, {1.0}, "v");
+    size_t value = b.get(v);
+    for (int i = 0; i < 100; ++i) {
+        value = b.node("math/neg", {{"a", B::from(value)}});
+    }
+    const size_t one = b.node("math/eq", {{"a", B::from(value)}, {"b", B::lit(1.0)}});
+    const size_t tick = b.node("event/onTick");
+    size_t last = tick;
+    for (int i = 0; i < 10; ++i) { // the same condition ten times
+        const size_t branch = b.node("flow/branch", {{"condition", B::from(one)}});
+        b.connect(last, last == tick ? "out" : "true", branch);
+        last = branch;
+    }
+    const size_t set = b.set(v, B::lit(2.0));
+    b.connect(last, "true", set);
+    const size_t after = b.node("flow/branch", {{"condition", B::from(one)}});
+    b.connect(set, "out", after);
+    b.log(after, "true", "old value");
+    b.log(after, "false", "new value");
+    Player p(b);
+    CHECK(p.at({0.0}) == Trace{"new value"});
+    CHECK(p.runtime.workOfLastTick() > 200); // the chain before and after variable/set
+    CHECK(p.runtime.workOfLastTick() < 250);
+}
+
 // --- runtime.deterministic ------------------------------------------------------------------------------------------
 
 TEST_CASE("runtime.deterministic: two runs with random nodes are equal, another seed differs") {

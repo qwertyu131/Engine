@@ -89,6 +89,7 @@ private:
         uint32_t index = 0, sub = 0;
         scene::PointerTarget target;
         Value constant;
+        std::optional<Value>* written = nullptr; // writable: its entry of m_written
     };
     struct Segment;
     using Key = std::vector<uint64_t>; // template address, parameters
@@ -129,7 +130,8 @@ private:
 
     std::unordered_map<Key, Resolved, KeyHash> m_resolved;
     Key m_key;
-    std::map<std::array<uint32_t, 3>, Value> m_written; // PropertyId::key -> the last value of set()
+    // PropertyId::key -> the last value of set(). m_resolved points into it, so it is cleared only together with m_resolved.
+    std::map<std::array<uint32_t, 3>, std::optional<Value>> m_written;
     uint64_t m_version = 0, m_work = 0;
     std::vector<scene::Mat4> m_world;
     uint64_t m_worldVersion = UINT64_MAX;
