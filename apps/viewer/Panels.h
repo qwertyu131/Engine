@@ -59,6 +59,10 @@ struct DebugUi {
     // backendError = why the last switch went back to the old backend.
     std::optional<rhi::Backend> requestedBackend;
     std::string backendError;
+    // Material: what the last frame showed, so each opening is logged once ("viewer: material tab shown",
+    // "viewer: variant list open"); tests/viewer/run_viewer.py waits for these lines between its posted clicks.
+    bool materialTabShown = false;
+    bool variantListOpen = false;
     // Appends one line to the console's log (and stdout with `prefix`).
     void print(const std::string& line);
 };

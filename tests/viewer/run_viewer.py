@@ -706,31 +706,40 @@ def check_material(base: list[str], work: Path) -> int:
     shoe = sample_model("MaterialsVariantsShoe")
     clear = sample_model("ClearCoatTest")
 
-    def clicks(points) -> bool:
-        for p in points:
-            if not post_click(*p) or not settle():
+    tab = (TAB_MATERIAL, "viewer: material tab shown")
+    combo = (MAT_COMBO, "viewer: variant list open")
+    beach = (MAT_COMBO_BEACH, "viewer: variant beach\n")
+    clearcoat = (MAT_CLEARCOAT, "[info] cvar r.Material.Clearcoat = 0 (Console)")
+
+    def clicks(steps) -> bool:
+        """Each click is posted once (a second click would close the combo or set the checkbox back), and the next one
+        only after the viewer logged the state the click leads to."""
+        for point, needle in steps:
+            if not post_click(*point):
+                return False
+            if not wait_log(needle, 20.0):
+                print(f"drive: '{needle.strip()}' not logged after the click at {point}")
                 return False
         return True
 
     px = {}
-    for name, scene, during in (("still", shoe, None),
-                                ("variant", shoe, lambda: clicks((TAB_MATERIAL, MAT_COMBO, MAT_COMBO_BEACH))),
-                                ("clearcoat", clear, lambda: clicks((TAB_MATERIAL, MAT_CLEARCOAT)))):
+    for name, scene, steps in (("still", shoe, ()), ("variant", shoe, (tab, combo, beach)),
+                               ("clearcoat", clear, (tab, clearcoat))):
         shot = work / f"material_{name}.png"
         shot.unlink(missing_ok=True)
-        rc, out = run(base + [str(scene), "--size", "800x600", "--frames", "600", "--user-dir", str(work / "user"),
-                              "--screenshot", str(shot)], during=during)
+        rc, out = run(base + [str(scene), "--size", "800x600", "--frames", "1200" if steps else "600", "--user-dir",
+                              str(work / "user"), "--screenshot", str(shot)],
+                      during=(lambda: clicks(steps)) if steps else None)
         if backend_absent(rc, out):
             print("SKIP: backend not available on this machine (viewer exit 3)")
             return SKIP
         if rc != 0 or "validation messages: 0" not in out:
             print(f"FAIL: {name}: exit {rc} (or validation messages)")
             return 1
-        needle = {"variant": "viewer: variant beach\n",
-                  "clearcoat": "[info] cvar r.Material.Clearcoat = 0 (Console)"}.get(name)
-        if needle and needle not in out:
-            print(f"FAIL: {name}: '{needle.strip()}' not in the viewer log")
-            return 1
+        for _, needle in steps:
+            if needle not in out:
+                print(f"FAIL: {name}: '{needle.strip()}' not in the viewer log")
+                return 1
         px[name] = pixel(shot, *MATERIAL_PROBE)
         print(f"material {name}: probe {MATERIAL_PROBE} = {px[name]}")
     d = sum(abs(px["variant"][c] - px["still"][c]) for c in range(3))

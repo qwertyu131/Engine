@@ -403,13 +403,26 @@ void frameTab(const Renderer& renderer, const FrameStats& stats) {
 // takes effect at the next renderFrame through the rebuild path), one checkbox per r.Material.* switch and
 // r.Transmission.Enable, and the r.Transmission.Quality slider (all at CVarSource::Console, as the Console tab; the
 // viewer's cvar listener logs each change "[info] cvar <name> = <value> (Console)").
-void materialTab(Renderer& renderer, SceneHandle scene) {
+// Opening the tab and the combo's list is logged too (DebugUi::materialTabShown / variantListOpen).
+void materialTab(Renderer& renderer, SceneHandle scene, DebugUi& ui) {
+    if (!ui.materialTabShown) {
+        ui.materialTabShown = true;
+        std::printf("viewer: material tab shown\n");
+        std::fflush(stdout);
+    }
+    bool listOpen = false;
     const std::vector<std::string> variants = renderer.materialVariants(scene);
     const int active = renderer.materialVariant(scene);
     const auto label = [&](int v) { return v < 0 ? std::string("default") : variants[static_cast<size_t>(v)]; };
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::BeginDisabled(variants.empty());
     if (ImGui::BeginCombo("##variant", variants.empty() ? "no variants" : label(active).c_str())) {
+        // ImGui hides an auto-sized popup in its first frame, so the list takes clicks from the second one on.
+        listOpen = !ImGui::IsWindowAppearing();
+        if (listOpen && !ui.variantListOpen) {
+            std::printf("viewer: variant list open\n");
+            std::fflush(stdout);
+        }
         for (int v = -1; v < static_cast<int>(variants.size()); ++v) {
             const std::string name = label(v);
             if (ImGui::Selectable(name.c_str(), v == active) && v != active) {
@@ -423,6 +436,7 @@ void materialTab(Renderer& renderer, SceneHandle scene) {
         }
         ImGui::EndCombo();
     }
+    ui.variantListOpen = listOpen;
     ImGui::EndDisabled();
     static constexpr const char* kSwitches[] = {
         "r.Material.Clearcoat", "r.Material.Sheen", "r.Material.Specular", "r.Material.Iridescence",
@@ -491,8 +505,11 @@ void cvarPanel(Renderer& renderer, SceneHandle scene, const FrameStats& stats, D
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Material")) {
-            materialTab(renderer, scene);
+            materialTab(renderer, scene, ui);
             ImGui::EndTabItem();
+        } else {
+            ui.materialTabShown = false;
+            ui.variantListOpen = false;
         }
         ImGui::EndTabBar();
     }
