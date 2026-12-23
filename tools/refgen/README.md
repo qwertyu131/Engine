@@ -61,8 +61,10 @@ node tools/refgen/render.mjs --renderer 1.2.0 --out tests/golden/ref/sample-view
 
 1.2.0 is a sanity reference for splats, not the truth: it multiplies the colour of the splat layer by its alpha twice,
 cuts splats at a 3 sigma box and drops splats whose 3 sigma exceeds half the smaller viewport side.
-`scripts/f06b_splat_model.py --sample-viewer` reproduces these images; the model without that option follows the README of
-the extension and is what the golden phase f06b gates on.
+`scripts/f06b_splat_model.py --sample-viewer` reproduces the splats of these images; the model without that option follows
+the README of the extension and is what the golden phase f06b gates on. `scripts/f06b_sample_viewer_proof.py` (its header
+has the two commands) renders and compares both with a colour background; its last output is
+`tests/golden/f06b/sample_viewer_proof.txt`.
 
 Exit codes: `0` all models written, `1` at least one model failed (nothing written for it),
 `2` setup error (bad arguments, missing model, download/sha256 failure, no launch mode worked;
