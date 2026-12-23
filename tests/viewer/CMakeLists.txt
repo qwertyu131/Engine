@@ -1,6 +1,6 @@
 # apps/viewer ctest entries (plan F2 Task 6): viewer.{frames,resize,ui,click}.{vulkan,d3d11} (plan F5 Task 1:
-# viewer.timeline.{vulkan,d3d11}; plan F6 Task 9: viewer.material.{vulkan,d3d11}; plan F4 Task 7:
-# viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers), driven by
+# viewer.timeline.{vulkan,d3d11}; plan F6 Task 9: viewer.material.{vulkan,d3d11}; plan F16 Task 7:
+# viewer.interact.{vulkan,d3d11}; plan F4 Task 7: viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers), driven by
 # tests/viewer/run_viewer.py (pixel checks on the screenshots; a run that does not exit within 60 s is
 # reported as a hang, never killed). The viewer opens a real window on the desktop.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -95,6 +95,14 @@ foreach(b IN LISTS eng_viewer_backends)
                      --viewer "${eng_viewer_exe}" --backend ${b} --check material
                      --work "${CMAKE_CURRENT_BINARY_DIR}/material_${b}")
     set_tests_properties(viewer.material.${b} PROPERTIES TIMEOUT 250 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+endforeach()
+# Plan F16 Task 7: a behaviour graph in the viewer (hover, click, drag, the Interact tab, --no-interact).
+foreach(b IN LISTS eng_viewer_backends)
+    add_test(NAME viewer.interact.${b}
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend ${b} --check interact
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/interact_${b}")
+    set_tests_properties(viewer.interact.${b} PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
 endforeach()
 # Plan F5 Task 1: the timeline (Space play / pause, time-slider scrub, Loop checkbox) driven by posted Win32 input.
 foreach(b IN LISTS eng_viewer_backends)

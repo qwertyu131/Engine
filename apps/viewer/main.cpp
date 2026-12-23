@@ -3,7 +3,7 @@
 //   viewer [--backend vulkan|d3d11] [--warp] [--adapter <index>] [--scene builtin:...|<file.gltf|.glb>] [--cvar n=v]...
 //          [--frames N] [--screenshot <png>] [--script resize] [--size WxH] [--shader-dir <dir>]
 //          [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>] [--user-dir <dir>]
-//          [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect] [<file.gltf|.glb>]
+//          [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect] [--no-interact] [<file.gltf|.glb>]
 //
 //   <file>           (plan F3 Task 8) the asset to show, as --scene. A .gltf / .glb dropped onto the window replaces the
 //                    scene (the previous one is released); the viewer logs "viewer: dropped <path>".
@@ -23,6 +23,15 @@
 //                    (Renderer::capabilityTable of the scene: feature | state | detail | cvar, "used by scene only", a
 //                    filter; logged "viewer: capabilities <n> rows" and one "viewer: capability ..." line per row when the
 //                    count changes) and Frame (frame-time graph, min / avg / p95 / max, the last FrameStats).
+//   Behaviour graph (plan F16 Task 7, docs/interactivity.md): the KHR_interactivity graph of a scene starts with the scene.
+//                    The pointer over the image hovers; a left click (at most 4 pixels of movement) selects; more movement
+//                    is the orbit drag. The Interact tab of the CVar panel (only for a scene with a valid graph) starts,
+//                    stops and restarts the graph, shows the hovered node, the variables and the last 100 events and log
+//                    lines, and sends an event without arguments. While the graph runs it owns the animations: the
+//                    Animation panel's active set and layers are disabled. The graph's time is the animation clock; it
+//                    stands still while the viewer is paused, and does not go back when the slider does. Logged as
+//                    "viewer: interact start | stop | restart | hover <node|none> | select (<x>, <y>) | send <id> |
+//                    event <id> <name>=<value>... | log <severity> <text> | tab shown | error: <text>".
 //
 // Settings (plan F5 Task 7, spec 8): the ini layers load before the renderer exists (Settings::loadConfig), then --ini
 // (UserIni) and --sg (CommandLine), as headless.
@@ -46,6 +55,8 @@
 //   --layer <spec>   (plan F4 Task 7) an animation layer, repeatable, bottom first, the headless syntax
 //                    (include/engine/LayerSpec.h); each layer plays at its time= + the clock. A dropped file clears the
 //                    layers.
+//   --no-interact    (plan F16 Task 7) does not start the behaviour graph; the Interact tab can. --layer does the same: the
+//                    layers and a graph cannot both own the pose.
 //   --screenshot     saves the last frame (read back from the swapchain back buffer before present).
 //   --script resize  drives the window over 60 frames: 800x600 -> 1x1 -> minimise -> restore -> 1280x720
 //                    (12 frames each) and logs the client size the window really got at every step.
@@ -58,6 +69,7 @@
 // Exit codes (plan F2 Global Constraints): 0 ok, 2 usage / IO, 3 backend not available, 4 validation error,
 // 5 device lost / GPU error. On exit it prints the frame count, the average fps of the rendered frames and
 // the validation message count. All path arguments are UTF-8 (taken from the wide command line).
+#include "InteractPanel.h"
 #include "Panels.h"
 
 #include "Image.h"
@@ -112,6 +124,7 @@ struct Options {
     std::vector<std::string> inis;
     std::vector<std::pair<int, int>> sg; // (group or -1 = every group, level)
     bool noAutodetect = false;
+    bool noInteract = false; // plan F16 Task 7
 };
 
 void printUsage(std::ostream& os) {
@@ -120,7 +133,7 @@ void printUsage(std::ostream& os) {
           "         [--frames N] [--screenshot <png>] [--script resize] [--size WxH] [--shader-dir <dir>]\n"
           "         [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>]\n"
           "         [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect]\n"
-          "         [<file.gltf|.glb>]\n"
+          "         [--no-interact] [<file.gltf|.glb>]\n"
           "--backend defaults to r.RHI.PreferredBackend (ini / user ini) when that is set\n"
           "scenes: builtin:triangle, builtin:textured-cube (default), builtin:pbr-spheres, <file>.gltf / .glb\n"
           "exit codes: 0 = ok, 2 = usage / IO error, 3 = backend not available, 4 = validation error,\n"
@@ -170,6 +183,10 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
         }
         if (k == "--no-autodetect") {
             o.noAutodetect = true;
+            continue;
+        }
+        if (k == "--no-interact") {
+            o.noInteract = true;
             continue;
         }
         if (k.rfind("--", 0) != 0) {
@@ -576,7 +593,7 @@ int run(const std::vector<std::string>& args) {
         Orbit orbit;
         orbit.reset(renderer.fitCamera(scene, aspectOf(size)));
         renderer.setCamera(orbit.camera());
-        bool dragRotate = false, dragPan = false;
+        bool dragPan = false; // the left button: Interact, which tells a click from a drag
         float mouseX = 0.0f, mouseY = 0.0f;
         // Plan F4 Task 7: the animation clock and layers.
         eng::viewer::AnimationState anim;
@@ -590,6 +607,9 @@ int run(const std::vector<std::string>& args) {
             }
             anim.layers.push_back({std::move(*l)});
         }
+        // Plan F16 Task 7: the behaviour graph.
+        eng::viewer::Interact interact;
+        interact.setScene(renderer, scene, eng::golden::fromUtf8(opts->scene), !opts->noInteract && anim.layers.empty());
 
         eng::viewer::FrameStats stats;
         const auto start = std::chrono::steady_clock::now();
@@ -661,6 +681,7 @@ int run(const std::vector<std::string>& args) {
                 asset = *a;
                 scene = *s;
                 anim.layers.clear(); // node / animation indices of the old asset (plan F4 Task 7)
+                interact.setScene(renderer, scene, eng::golden::fromUtf8(path), !opts->noInteract);
                 orbit.reset(renderer.fitCamera(scene, aspectOf(win.size())));
             }
             const auto now = std::chrono::steady_clock::now();
@@ -699,17 +720,21 @@ int run(const std::vector<std::string>& args) {
                     const float dx = e.x - mouseX, dy = e.y - mouseY;
                     mouseX = e.x;
                     mouseY = e.y;
-                    if (dragRotate) {
-                        orbit.rotate(dx, dy);
+                    const auto drag = interact.mouseMove(e.x, e.y);
+                    if (drag.dx != 0.0f || drag.dy != 0.0f) {
+                        orbit.rotate(drag.dx, drag.dy);
                     } else if (dragPan) {
                         orbit.pan(dx, dy, float(ws.height));
                     }
+                } else if (e.type == T::MouseLeave) {
+                    interact.mouseLeave();
                 } else if (e.type == T::MouseButton) {
                     const bool pressed = e.down && !uiMouse;
                     if (e.button == 0) {
-                        dragRotate = pressed;
+                        interact.leftButton(e.down, uiMouse);
                     } else if (e.button == 1) {
                         dragPan = pressed;
+                        interact.setPanning(dragPan);
                     }
                 } else if (e.type == T::MouseWheel && !uiMouse) {
                     orbit.zoom(e.y);
@@ -723,7 +748,8 @@ int run(const std::vector<std::string>& args) {
             }
             renderer.setCamera(orbit.camera());
             if (showUi->getBool()) {
-                eng::viewer::drawPanels(renderer, scene, stats, ui);
+                anim.graphRuns = interact.running();
+                eng::viewer::drawPanels(renderer, scene, stats, ui, interact);
                 eng::viewer::drawScenePanels(renderer, asset, scene, float(ws.width));
                 eng::viewer::drawAnimationPanel(renderer, scene, anim, float(ws.width), float(ws.height));
             }
@@ -736,12 +762,14 @@ int run(const std::vector<std::string>& args) {
                 }
             }
             renderer.setTime(anim.clock);
-            if (!anim.layers.empty() || !renderer.animationLayers(scene).empty()) {
+            // While the graph runs, the renderer refuses layers; they come back when it stops.
+            if (!interact.running() && (!anim.layers.empty() || !renderer.animationLayers(scene).empty())) {
                 if (auto r = renderer.setAnimationLayers(scene, anim.layersAtClock()); !r) {
                     std::cerr << "[error] viewer: " << r.error().message << "\n";
                     anim.layers.clear();
                 }
             }
+            interact.tick(renderer, scene, anim.clock, ws, uiMouse); // plan F16 Task 7: with the camera of this frame
             const bool lastFrame = total > 0 && frame == total - 1;
             const bool shoot = (lastFrame && !opts->screenshot.empty()) || f12;
             if (shoot) {

@@ -4,6 +4,7 @@ Cross-platform, native-API glTF 2.0 renderer (C++20, CMake).
 
 Design: `docs/superpowers/specs/2026-11-27-cross-platform-gltf-renderer-design.md`
 Plans: `docs/superpowers/plans/`
+Behaviour graphs (KHR_interactivity) in a host, the viewer and headless: `docs/interactivity.md`
 
 ## Build (Windows, plain PowerShell)
 

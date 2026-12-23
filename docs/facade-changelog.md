@@ -326,3 +326,10 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 | resolver rows `KHR_interactivity`, `KHR_node_hoverability`, `KHR_node_selectability`: ON, or OFF with "r.Interactivity.Enable = 0", "invalid graph: <first problem>", "the asset has no behaviour graph" (were OFF "renders from F16"); an invalid graph is a `[warning] KHR_interactivity: ...` message of `AssetInfo` | the asset renders without interactivity (plan decision D2) |
 | files that list one of these three extensions or `KHR_materials_retroreflection` in `extensionsRequired` load (were exit 2) | fastgltf 1.0.1 refuses names that it does not know |
 | headless: `--interact <script.json>` | tests without a window |
+
+## F16 (plan F16 Task 7): the pointer leaves the window
+
+| Change | Why |
+|---|---|
+| `platform::InputEvent::Type::MouseLeave` (appended, the earlier values keep their numbers); the Win32 window sends it for `WM_MOUSELEAVE`, `Renderer::beginUi` forgets the mouse position | the viewer's hover has to end when the pointer leaves the window; there was no event for it |
+| viewer (not facade): the behaviour graph of a scene starts with it (`--no-interact`), pointer and click input, the Interact tab of the CVar panel, log lines `viewer: interact ...` | plan F16 Task 7 (ctest `viewer.interact.{vulkan,d3d11}`), `docs/interactivity.md` |

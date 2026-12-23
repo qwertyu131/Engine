@@ -209,6 +209,19 @@ private:
             e.x = static_cast<float>(static_cast<short>(LOWORD(lp)));
             e.y = static_cast<float>(static_cast<short>(HIWORD(lp)));
             push(e);
+            // WM_MOUSELEAVE is asked for only while the real cursor is over the window: for a posted move (UI tests) it would
+            // come at once.
+            if (POINT p{}; !leaveTracked_ && GetCursorPos(&p) && WindowFromPoint(p) == hwnd_) {
+                TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
+                leaveTracked_ = TrackMouseEvent(&track) != FALSE;
+            }
+            return 0;
+        }
+        case WM_MOUSELEAVE: {
+            leaveTracked_ = false;
+            InputEvent e;
+            e.type = InputEvent::Type::MouseLeave;
+            push(e);
             return 0;
         }
         case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_RBUTTONDOWN: case WM_RBUTTONUP:
@@ -296,6 +309,7 @@ private:
     Size size_;
     bool minimized_ = false;
     bool close_ = false;
+    bool leaveTracked_ = false; // a WM_MOUSELEAVE will come
     std::vector<InputEvent> events_;
 };
 

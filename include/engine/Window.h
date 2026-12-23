@@ -27,7 +27,9 @@ enum class Key : uint8_t {
 };
 
 struct InputEvent {
-    enum class Type : uint8_t { MouseMove, MouseButton, MouseWheel, Key, Char, Focus };
+    // MouseLeave (plan F16 Task 7, appended): the pointer left the client area; the next MouseMove brings it back. Not sent
+    // while a button is held: the moves go on then, with positions outside the client area.
+    enum class Type : uint8_t { MouseMove, MouseButton, MouseWheel, Key, Char, Focus, MouseLeave };
     Type type = Type::MouseMove;
     float x = 0.0f, y = 0.0f; // MouseMove: client pixels; MouseWheel: x = horizontal, y = vertical notches
     int button = 0;           // MouseButton: 0 left, 1 right, 2 middle
