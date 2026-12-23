@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs a command as a child process with medium integrity and without implicit Vulkan layers (Windows).
 
-usage: run_medium.py [--log <file>] [--cwd <dir>] [--temp <dir>] -- <command...>
+usage: run_medium.py [--log <file>] [--cwd <dir>] [--temp <dir>] [--timeout <s>] -- <command...>
 
 Why (plan F6b, Q1): the Vulkan loader reports an implicit layer whose manifest file is gone through the debug messenger,
 so every test that creates a Vulkan device with validation fails on a machine with such a stale registry value. The
@@ -12,6 +12,10 @@ layer is an explicit layer and stays on. Nothing on the machine changes.
 --log    the child's stdout and stderr go to this file (created or overwritten); default: this process's own stdout / stderr
 --cwd    the child's working directory; default: the current one
 --temp   the child's TEMP and TMP (created if missing); default: unchanged
+--timeout  seconds until the whole process tree is ended (exit code 124); default: 7200
+
+Nothing is left behind: the tree runs in a job that ends with this process, also when this process is killed, and Windows
+error dialogs are off in it, so a program that cannot start fails at once instead of waiting for a click.
 
 Exit code: the child's (77 = skipped and crash codes such as 0xC0000005 included), or 2 for a usage error or a command that
 does not start.
@@ -23,22 +27,27 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 
 USAGE_ERROR = 2
+TIMEOUT_EXIT = 124
 
 
 def parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
     """Options before `--`, the command after it. Exits 2 on a usage error."""
     ap = argparse.ArgumentParser(prog="run_medium.py", allow_abbrev=False,
-                                 usage="run_medium.py [--log <file>] [--cwd <dir>] [--temp <dir>] -- <command...>")
+                                 usage="run_medium.py [--log <file>] [--cwd <dir>] [--temp <dir>] [--timeout <s>] -- <command...>")
     ap.add_argument("--log")
     ap.add_argument("--cwd")
     ap.add_argument("--temp")
+    ap.add_argument("--timeout", type=float, default=7200)
     split = argv.index("--") if "--" in argv else len(argv)
     args = ap.parse_args(argv[:split])
     command = argv[split + 1:]
     if not command:
         ap.error("no command: write it after `--`")
+    if not args.timeout > 0:
+        ap.error("--timeout must be > 0")
     if args.cwd is not None and not os.path.isdir(args.cwd):
         ap.error(f"--cwd {args.cwd}: not a directory")
     return args, command
@@ -63,6 +72,47 @@ def exit_status(code: int) -> int:
     """sys.exit takes a signed 32-bit value: 0xC0000005 has to be passed as its negative counterpart."""
     code &= 0xFFFFFFFF
     return code - (1 << 32) if code >= 1 << 31 else code
+
+
+def contain(timeout: float) -> threading.Timer:
+    """Puts this process, and so every process it starts, into a job that ends with it; starts the timeout."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    class BasicLimits(ctypes.Structure):
+        _fields_ = [("processTime", w.LARGE_INTEGER), ("jobTime", w.LARGE_INTEGER), ("flags", w.DWORD),
+                    ("minWorkingSet", ctypes.c_size_t), ("maxWorkingSet", ctypes.c_size_t), ("activeProcesses", w.DWORD),
+                    ("affinity", ctypes.c_size_t), ("priority", w.DWORD), ("scheduling", w.DWORD)]
+
+    class ExtendedLimits(ctypes.Structure):
+        _fields_ = [("basic", BasicLimits), ("io", ctypes.c_uint64 * 6), ("processMemory", ctypes.c_size_t),
+                    ("jobMemory", ctypes.c_size_t), ("peakProcess", ctypes.c_size_t), ("peakJob", ctypes.c_size_t)]
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GetCurrentProcess.restype = w.HANDLE
+    k.CreateJobObjectW.argtypes = [w.LPVOID, w.LPCWSTR]
+    k.CreateJobObjectW.restype = w.HANDLE
+    k.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD]
+    k.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+    k.TerminateJobObject.argtypes = [w.HANDLE, w.UINT]
+    extended_limit_information, kill_on_job_close = 9, 0x2000
+    fail_critical_errors, no_gp_fault_error_box = 0x1, 0x2
+    k.SetErrorMode(k.GetErrorMode() | fail_critical_errors | no_gp_fault_error_box)  # inherited by child processes
+    job = k.CreateJobObjectW(None, None)  # never closed and not inherited: it closes when this process ends
+    limits = ExtendedLimits()
+    limits.basic.flags = kill_on_job_close
+    if not (job and k.SetInformationJobObject(job, extended_limit_information, ctypes.byref(limits), ctypes.sizeof(limits))
+            and k.AssignProcessToJobObject(job, k.GetCurrentProcess())):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    def expire() -> None:
+        print(f"run_medium.py: timeout after {timeout:g} s, ending the process tree", file=sys.stderr, flush=True)
+        k.TerminateJobObject(job, TIMEOUT_EXIT)  # this process included
+
+    timer = threading.Timer(timeout, expire)
+    timer.daemon = True
+    timer.start()
+    return timer
 
 
 def _elevated() -> bool:
@@ -158,7 +208,9 @@ def main(argv: list[str]) -> int:
     with tempfile.TemporaryDirectory(prefix="no_implicit_layers_") as layers:
         env = child_environment(layers, args.temp)
         log = None
+        timer = None
         try:
+            timer = contain(args.timeout)
             if args.log:
                 log = open(args.log, "wb")
             out = log.fileno() if log else sys.stdout.fileno()
@@ -168,6 +220,8 @@ def main(argv: list[str]) -> int:
             print(f"run_medium.py: {command[0]}: {e}", file=sys.stderr)
             return USAGE_ERROR
         finally:
+            if timer:
+                timer.cancel()
             if log:
                 log.close()
 

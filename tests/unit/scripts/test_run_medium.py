@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -32,6 +33,21 @@ def runner(*args, **kw):
     return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, timeout=60, **kw)
 
 
+def alive(pid):
+    import ctypes
+    from ctypes import wintypes as w
+    k = ctypes.WinDLL("kernel32")
+    k.OpenProcess.restype = w.HANDLE
+    k.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+    k.CloseHandle.argtypes = [w.HANDLE]
+    h = k.OpenProcess(0x100000, False, pid)  # SYNCHRONIZE
+    if not h:
+        return False
+    running = k.WaitForSingleObject(h, 0) == 0x102  # WAIT_TIMEOUT
+    k.CloseHandle(h)
+    return running
+
+
 def child(code):
     return ["--", sys.executable, "-c", code]
 
@@ -45,6 +61,7 @@ class Arguments(unittest.TestCase):
 
     def test_usage_errors(self):
         for argv in ([], ["--"], ["tool"], ["--log", "a.txt"], ["--unknown", "--", "tool"], ["--log", "--", "tool"],
+                     ["--timeout", "0", "--", "tool"],
                      ["--cwd", str(SCRIPT / "missing"), "--", "tool"]):
             with self.subTest(argv=argv):
                 r = runner(*argv)
@@ -88,6 +105,46 @@ class Child(unittest.TestCase):
             self.assertFalse(Path(first["layers"]).exists())  # removed with the run
             second = json.loads(runner(*child(REPORT)).stdout)
             self.assertNotEqual(first["layers"], second["layers"])  # one directory per run
+
+    def test_error_dialogs_are_off_for_the_whole_tree(self):
+        mode = "import ctypes; print(ctypes.windll.kernel32.GetErrorMode() & 3)"
+        r = runner(*child(f"import subprocess, sys; sys.exit(subprocess.call([sys.executable, '-c', {mode!r}]))"))
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "3"))
+
+    def _tree(self, d, *options):
+        """Starts the runner on a child with a grandchild; both sleep. Returns the runner and the two pids."""
+        pids = Path(d) / "pids.txt"
+        code = ("import os, subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)']);"
+                f"open({str(pids)!r} + '.new', 'w').write(f'{{os.getpid()}} {{p.pid}}'); os.rename({str(pids)!r} + '.new', {str(pids)!r});"
+                "time.sleep(120)")
+        proc = subprocess.Popen([sys.executable, str(SCRIPT), "--log", str(Path(d) / "log.txt"), *options, *child(code)],
+                                stderr=subprocess.PIPE, text=True)
+        end = time.time() + 30
+        while not pids.exists() and time.time() < end:
+            time.sleep(0.05)
+        return proc, [int(x) for x in pids.read_text().split()]
+
+    def _assert_gone(self, pids):
+        end = time.time() + 10
+        while time.time() < end and any(alive(p) for p in pids):
+            time.sleep(0.1)
+        self.assertEqual([p for p in pids if alive(p)], [])
+
+    def test_no_process_outlives_a_killed_runner(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            proc, pids = self._tree(d)
+            self.assertTrue(all(alive(p) for p in pids))
+            proc.kill()
+            proc.communicate()
+            self._assert_gone(pids)
+
+    def test_timeout_ends_the_whole_tree(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            proc, pids = self._tree(d, "--timeout", "3")
+            _, err = proc.communicate(timeout=30)
+            self.assertEqual(proc.returncode, 124)
+            self.assertIn("timeout after 3 s", err)
+            self._assert_gone(pids)
 
     def test_a_command_that_does_not_start(self):
         r = runner("--", "no_such_program_f06b.exe")
