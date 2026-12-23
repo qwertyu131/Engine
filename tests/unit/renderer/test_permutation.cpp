@@ -1,21 +1,21 @@
 // Permutation keys and the .shaderpack in use (plan F5 Task 4; Review Focus 4 key check; the F5 gate test "a cvar change
 // selects the right permutation").
 //
-//   renderer_permutation_tests [doctest options]      (ctest unit.renderer.permutation; Vulkan + D3D11 FL10_0 / FL11)
+//   renderer_permutation_tests [doctest options]      (ctest unit.renderer.permutation; Vulkan, D3D12, D3D11 FL10_0 / FL11)
 //
-//   name()        every pbr / shadow key of <shaderDir>/summary.json (spirv, dxbc) parses to a PermutationKey whose
+//   name()        every pbr / shadow key of <shaderDir>/summary.json (spirv, dxbc, dxil) parses to a PermutationKey whose
 //                 name() gives the same string;
 //   pack keys     every key permutationFor can return at tier 0 / 1 / 2 (each deformation path, lit and unlit: plan
-//                 F6 Task 3) exists in the pack of that tier's backend (T0 / T1 dxbc, T2 spirv), pbr and shadow, VSMain
+//                 F6 Task 3) exists in the pack of that tier's backend (T0 / T1 dxbc, T2 spirv and dxil), pbr and shadow, VSMain
 //                 and PSMain;
-//   gate          after each cvar change and one renderFrame, SceneInfo::permutations follows: SimpleSkin (Vulkan)
+//   gate          after each cvar change and one renderFrame, SceneInfo::permutations follows: SimpleSkin (Vulkan, D3D12)
 //                 SKIN1 -> r.Deform.ForceCpu = 1 SKIN0 -> back SKIN1; BrainStem (FL10_0) T0 SKIN1 -> r.Skin.T0MaxJoints
 //                 = 16 no SKIN1; SimpleMorph (FL10_0) MORPH1 -> r.Morph.T0MaxTargets = 1 no MORPH1; fine-feature cvars
 //                 (r.Lighting.Specular = 0, sg.LightingQuality = 0) leave the keys unchanged (no rebuild);
-//   unlit         plan F6 Task 3: UnlitTest uses UNLIT1 (Vulkan T2, D3D11 FL10_0 T0); r.Material.Unlit = 0 gives UNLIT0
+//   unlit         plan F6 Task 3: UnlitTest uses UNLIT1 (Vulkan and D3D12 T2, D3D11 FL10_0 T0); r.Material.Unlit = 0 gives UNLIT0
 //                 after one rebuild, and back;
-//   packs only    builtin:pbr-spheres and DamagedHelmet rendered from a temp shader dir holding only the two packs are
-//                 byte-equal to the render from a pack-less copy of the loose library (Vulkan and D3D11).
+//   packs only    builtin:pbr-spheres and DamagedHelmet rendered from a temp shader dir holding only the packs are
+//                 byte-equal to the render from a pack-less copy of the loose library (Vulkan, D3D11 and D3D12).
 // Its own process: it sets cvars at Console in the process-wide registry and restores their defaults.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "renderer/GpuModel.h"
@@ -38,7 +38,7 @@
 #include <string>
 #include <vector>
 
-#include "../common/CrashReport.h"
+#include "RendererTestMain.h"
 
 namespace fs = std::filesystem;
 using eng::renderer::DeformPath;
@@ -56,6 +56,8 @@ fs::path shaderDir() {
 fs::path sample(const char* model) {
     return u8(ENG_TEST_SAMPLE_MODELS) / model / "glTF" / (std::string(model) + ".gltf");
 }
+
+constexpr eng::rhi::Backend kT2Backends[] = {eng::rhi::Backend::Vulkan, eng::rhi::Backend::D3D12};
 
 eng::RendererDesc desc(eng::rhi::Backend b, int fl = 0, const fs::path& shaders = shaderDir()) {
     eng::RendererDesc d;
@@ -140,19 +142,17 @@ std::vector<uint8_t> renderImage(const eng::RendererDesc& d, const fs::path& ass
 
 int main(int argc, char** argv) {
     eng::test::installCrashReport();
-    for (const auto& [b, name] : {std::pair{eng::rhi::Backend::Vulkan, "vulkan"}, std::pair{eng::rhi::Backend::D3D11, "d3d11"}}) {
-        auto r = eng::Renderer::create(desc(b));
-        if (!r) {
-            if (r.error().exitCode == 3) {
-                std::printf("SKIP: backend %s not available: %s\n", name, r.error().message.c_str());
-                return 77;
+    for (const char* name : {"vulkan", "d3d11", "d3d12"}) {
+        for (const eng::test::BackendConfig& c : eng::test::kBackendConfigs) {
+            if (c.name == name) {
+                if (const int rc = eng::test::probeBackend(desc(c.backend), name); rc != 0) {
+                    return rc;
+                }
             }
-            std::printf("FAIL: backend %s: exit %d: %s\n", name, r.error().exitCode, r.error().message.c_str());
-            return 1;
         }
     }
     doctest::Context ctx(argc, argv);
-    return ctx.run();
+    return eng::test::teardownExit(ctx.run());
 }
 
 TEST_SUITE("renderer.permutation") {
@@ -164,7 +164,7 @@ TEST_CASE("name(): every pbr / shadow key of summary.json round-trips through Pe
     size_t checked = 0;
     for (const auto& it : summary.at("items")) {
         const std::string shader = it.at("shader"), target = it.at("target"), key = it.at("key");
-        if ((shader != "pbr" && shader != "shadow") || (target != "spirv" && target != "dxbc")) {
+        if ((shader != "pbr" && shader != "shadow") || (target != "spirv" && target != "dxbc" && target != "dxil")) {
             continue;
         }
         CAPTURE(shader);
@@ -175,11 +175,12 @@ TEST_CASE("name(): every pbr / shadow key of summary.json round-trips through Pe
         const std::optional<PermutationKey> k = eng::renderer::parsePermutationKey(key, axes);
         REQUIRE(k.has_value());
         CHECK(k->name(axes) == key);
-        CHECK(k->tier == (target == "spirv" ? 2 : key[1] - '0'));
+        CHECK(k->tier == (target == "dxbc" ? key[1] - '0' : 2));
         ++checked;
     }
     // Plan F6 Task 4: pbr spirv 40 + dxbc 80 (20 define sets per tier), shadow spirv 8 + dxbc 16 (VSMain + PSMain each).
-    CHECK(checked == 144);
+    // Plan F7 Task 5: dxil has the T2 keys, as spirv: 40 + 8.
+    CHECK(checked == 192);
     CHECK_FALSE(eng::renderer::parsePermutationKey("T2_SKIN1_MORPH0", eng::renderer::kPbrAxes).has_value());
     // The Task 3 format (no LAYER / TRANS) is not a pbr key any more.
     CHECK_FALSE(eng::renderer::parsePermutationKey("T2_SKIN1_MORPH0_UNLIT0", eng::renderer::kPbrAxes).has_value());
@@ -224,9 +225,11 @@ TEST_CASE("permutationFor: SKIN / MORPH only off the CPU path; every key it can 
     REQUIRE_MESSAGE(spirv.has_value(), (spirv ? std::string() : spirv.error().message));
     auto dxbc = eng::rhi::ShaderPack::open(shaderDir() / "dxbc.shaderpack");
     REQUIRE_MESSAGE(dxbc.has_value(), (dxbc ? std::string() : dxbc.error().message));
+    auto dxil = eng::rhi::ShaderPack::open(shaderDir() / "dxil.shaderpack");
+    REQUIRE_MESSAGE(dxil.has_value(), (dxil ? std::string() : dxil.error().message));
     std::set<std::string> checked;
-    for (int tier = 0; tier <= 2; ++tier) {
-        const eng::rhi::ShaderPack& pack = tier == 2 ? *spirv : *dxbc;
+    for (const auto& [tier, packPtr] : {std::pair{0, &*dxbc}, std::pair{1, &*dxbc}, std::pair{2, &*spirv}, std::pair{2, &*dxil}}) {
+        const eng::rhi::ShaderPack& pack = *packPtr;
         const DeformPath gpuSkin = tier == 0 ? DeformPath::T0Uniform : DeformPath::Gpu;
         const DeformPath gpuMorph = tier == 0 ? DeformPath::T0VertexAttrib : DeformPath::Gpu;
         for (const bool skinned : {false, true}) {
@@ -260,33 +263,37 @@ TEST_CASE("permutationFor: SKIN / MORPH only off the CPU path; every key it can 
             }
         }
     }
-    // Per tier 20 pbr (SKIN x MORPH x {unlit, lit x LAYER x TRANS}, plan F6 Task 4) + 4 shadow keys (SKIN x MORPH).
-    CHECK(checked.size() == 72);
+    // Per tier (T2: per pack) 20 pbr (SKIN x MORPH x {unlit, lit x LAYER x TRANS}, plan F6 Task 4) + 4 shadow keys (SKIN x
+    // MORPH).
+    CHECK(checked.size() == 96);
 }
 
-TEST_CASE("F5 gate: a cvar change selects the right permutation (Vulkan SimpleSkin)") {
-    auto r = make(desc(eng::rhi::Backend::Vulkan));
-    Restore restore{*r};
-    const Opened o = open(*r, sample("SimpleSkin"));
-    const std::vector<std::string> gpu = keysAfterFrame(*r, o.scene);
-    CAPTURE(join(gpu));
-    CHECK(gpu == std::vector<std::string>{"T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0"});
-    restore.set("r.Deform.ForceCpu", "1");
-    const std::vector<std::string> cpu = keysAfterFrame(*r, o.scene);
-    CAPTURE(join(cpu));
-    CHECK(cpu == std::vector<std::string>{"T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0"});
-    REQUIRE(r->settings().set("r.Deform.ForceCpu", "0", eng::CVarSource::Console));
-    CHECK(keysAfterFrame(*r, o.scene) == std::vector<std::string>{"T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0"});
-    // Fine features stay uniform branches: no key change, no rebuild.
-    restore.set("r.Lighting.Specular", "0");
-    CHECK(keysAfterFrame(*r, o.scene) == gpu);
-    CHECK(r->frameStats().sceneRebuilds == 0);
-    REQUIRE(r->settings().setScalability(eng::ScalabilityGroup::Lighting, 0));
-    CHECK(keysAfterFrame(*r, o.scene) == gpu);
-    CHECK(r->frameStats().sceneRebuilds == 0);
-    REQUIRE(r->settings().setScalability(eng::ScalabilityGroup::Lighting, 3));
-    REQUIRE(r->finish().has_value());
-    CHECK(r->validationErrorCount() == 0);
+TEST_CASE("F5 gate: a cvar change selects the right permutation (SimpleSkin, T2)") {
+    for (const eng::rhi::Backend b : kT2Backends) {
+        CAPTURE(eng::rhi::toString(b));
+        auto r = make(desc(b));
+        Restore restore{*r};
+        const Opened o = open(*r, sample("SimpleSkin"));
+        const std::vector<std::string> gpu = keysAfterFrame(*r, o.scene);
+        CAPTURE(join(gpu));
+        CHECK(gpu == std::vector<std::string>{"T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0"});
+        restore.set("r.Deform.ForceCpu", "1");
+        const std::vector<std::string> cpu = keysAfterFrame(*r, o.scene);
+        CAPTURE(join(cpu));
+        CHECK(cpu == std::vector<std::string>{"T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0"});
+        REQUIRE(r->settings().set("r.Deform.ForceCpu", "0", eng::CVarSource::Console));
+        CHECK(keysAfterFrame(*r, o.scene) == std::vector<std::string>{"T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0"});
+        // Fine features stay uniform branches: no key change, no rebuild.
+        restore.set("r.Lighting.Specular", "0");
+        CHECK(keysAfterFrame(*r, o.scene) == gpu);
+        CHECK(r->frameStats().sceneRebuilds == 0);
+        REQUIRE(r->settings().setScalability(eng::ScalabilityGroup::Lighting, 0));
+        CHECK(keysAfterFrame(*r, o.scene) == gpu);
+        CHECK(r->frameStats().sceneRebuilds == 0);
+        REQUIRE(r->settings().setScalability(eng::ScalabilityGroup::Lighting, 3));
+        REQUIRE(r->finish().has_value());
+        CHECK(r->validationErrorCount() == 0);
+    }
 }
 
 TEST_CASE("F5 gate: D3D11 FL10_0 BrainStem r.Skin.T0MaxJoints = 16 and SimpleMorph r.Morph.T0MaxTargets = 1") {
@@ -325,9 +332,9 @@ TEST_CASE("F5 gate: D3D11 FL10_0 BrainStem r.Skin.T0MaxJoints = 16 and SimpleMor
     }
 }
 
-TEST_CASE("plan F6 Task 3: an unlit material gives UNLIT1, r.Material.Unlit = 0 gives UNLIT0 (Vulkan, D3D11 FL10_0)") {
-    for (const int fl : {0, 0xa000}) {
-        const auto b = fl ? eng::rhi::Backend::D3D11 : eng::rhi::Backend::Vulkan;
+TEST_CASE("plan F6 Task 3: an unlit material gives UNLIT1, r.Material.Unlit = 0 gives UNLIT0 (Vulkan, D3D12, D3D11 FL10_0)") {
+    for (const auto& [b, fl] : {std::pair{eng::rhi::Backend::Vulkan, 0}, std::pair{eng::rhi::Backend::D3D12, 0},
+                                std::pair{eng::rhi::Backend::D3D11, 0xa000}}) {
         const std::string t = fl ? "T0" : "T2";
         CAPTURE(t);
         auto r = make(desc(b, fl));
@@ -348,49 +355,56 @@ TEST_CASE("plan F6 Task 3: an unlit material gives UNLIT1, r.Material.Unlit = 0 
     }
 }
 
-TEST_CASE("plan F6 Task 4: ClearCoatTest uses LAYER1 keys; r.Material.Clearcoat = 0 gives LAYER0 (Vulkan)") {
-    auto r = make(desc(eng::rhi::Backend::Vulkan));
-    Restore restore{*r};
-    const Opened o = open(*r, sample("ClearCoatTest"));
-    const std::vector<std::string> on = keysAfterFrame(*r, o.scene);
-    CAPTURE(join(on));
-    REQUIRE_FALSE(on.empty());
-    CHECK(anyContains(on, "LAYER1"));
-    CHECK_FALSE(anyContains(on, "TRANS1"));
-    restore.set("r.Material.Clearcoat", "0");
-    const std::vector<std::string> off = keysAfterFrame(*r, o.scene);
-    CAPTURE(join(off));
-    CHECK_FALSE(anyContains(off, "LAYER1"));
-    CHECK(r->frameStats().sceneRebuilds == 1); // RequiresPipelineRebuild
-    REQUIRE(r->finish().has_value());
-    CHECK(r->validationErrorCount() == 0);
+TEST_CASE("plan F6 Task 4: ClearCoatTest uses LAYER1 keys; r.Material.Clearcoat = 0 gives LAYER0 (T2)") {
+    for (const eng::rhi::Backend b : kT2Backends) {
+        CAPTURE(eng::rhi::toString(b));
+        auto r = make(desc(b));
+        Restore restore{*r};
+        const Opened o = open(*r, sample("ClearCoatTest"));
+        const std::vector<std::string> on = keysAfterFrame(*r, o.scene);
+        CAPTURE(join(on));
+        REQUIRE_FALSE(on.empty());
+        CHECK(anyContains(on, "LAYER1"));
+        CHECK_FALSE(anyContains(on, "TRANS1"));
+        restore.set("r.Material.Clearcoat", "0");
+        const std::vector<std::string> off = keysAfterFrame(*r, o.scene);
+        CAPTURE(join(off));
+        CHECK_FALSE(anyContains(off, "LAYER1"));
+        CHECK(r->frameStats().sceneRebuilds == 1); // RequiresPipelineRebuild
+        REQUIRE(r->finish().has_value());
+        CHECK(r->validationErrorCount() == 0);
+    }
 }
 
-TEST_CASE("plan F6 Task 4 (Review Focus 4): clearcoat textures with two samplers warn and use the first's (Vulkan)") {
-    auto r = make(desc(eng::rhi::Backend::Vulkan));
-    auto a = r->loadAsset(u8(ENG_TEST_ASSET_DIR) / "f06" / "clearcoat_two_samplers.gltf");
-    REQUIRE_MESSAGE(a.has_value(), (a ? std::string() : a.error().message));
-    auto s = r->instantiate(*a);
-    REQUIRE_MESSAGE(s.has_value(), (s ? std::string() : s.error().message));
-    r->setCamera(r->fitCamera(*s, 1.0f));
-    CHECK(hasKey(keysAfterFrame(*r, *s), "T2_SKIN0_MORPH0_UNLIT0_LAYER1_TRANS0"));
-    const eng::AssetInfo* info = r->assetInfo(*a);
-    REQUIRE(info);
-    const std::string want = "material 0: KHR_materials_clearcoat.clearcoatRoughnessTexture sampler differs, uses "
-                             "KHR_materials_clearcoat.clearcoatTexture's";
-    CHECK(std::count_if(info->messages.begin(), info->messages.end(), [&](const std::string& m) {
-              return m.starts_with("[warning]") && m.find(want) != std::string::npos;
-          }) == 1);
-    REQUIRE(r->finish().has_value());
-    CHECK(r->validationErrorCount() == 0);
+TEST_CASE("plan F6 Task 4 (Review Focus 4): clearcoat textures with two samplers warn and use the first's (T2)") {
+    for (const eng::rhi::Backend b : kT2Backends) {
+        CAPTURE(eng::rhi::toString(b));
+        auto r = make(desc(b));
+        auto a = r->loadAsset(u8(ENG_TEST_ASSET_DIR) / "f06" / "clearcoat_two_samplers.gltf");
+        REQUIRE_MESSAGE(a.has_value(), (a ? std::string() : a.error().message));
+        auto s = r->instantiate(*a);
+        REQUIRE_MESSAGE(s.has_value(), (s ? std::string() : s.error().message));
+        r->setCamera(r->fitCamera(*s, 1.0f));
+        CHECK(hasKey(keysAfterFrame(*r, *s), "T2_SKIN0_MORPH0_UNLIT0_LAYER1_TRANS0"));
+        const eng::AssetInfo* info = r->assetInfo(*a);
+        REQUIRE(info);
+        const std::string want = "material 0: KHR_materials_clearcoat.clearcoatRoughnessTexture sampler differs, uses "
+                                 "KHR_materials_clearcoat.clearcoatTexture's";
+        CHECK(std::count_if(info->messages.begin(), info->messages.end(), [&](const std::string& m) {
+                  return m.starts_with("[warning]") && m.find(want) != std::string::npos;
+              }) == 1);
+        REQUIRE(r->finish().has_value());
+        CHECK(r->validationErrorCount() == 0);
+    }
 }
 
 // Plan F6 Task 5: the LAYER body renders clearcoat, so the LAYER1 key no longer equals its base render; plan F6 Task 7:
 // the TRANS body renders transmission (the transmission pass), so TRANS1 does not either.
-TEST_CASE("plan F6 Task 5 / 7: LAYER1 and TRANS1 render differently from their base keys, Vulkan, D3D11, FL10_0") {
+TEST_CASE("plan F6 Task 5 / 7: LAYER1 and TRANS1 render differently from their base keys, Vulkan, D3D12, D3D11, FL10_0") {
     for (const auto& [model, cvar, part, same] : {std::tuple{"ClearCoatTest", "r.Material.Clearcoat", "LAYER1", false},
                                                   std::tuple{"TransmissionTest", "r.Transmission.Enable", "TRANS1", false}}) {
-        for (const auto& [b, fl] : {std::pair{eng::rhi::Backend::Vulkan, 0}, std::pair{eng::rhi::Backend::D3D11, 0},
+        for (const auto& [b, fl] : {std::pair{eng::rhi::Backend::Vulkan, 0}, std::pair{eng::rhi::Backend::D3D12, 0},
+                                    std::pair{eng::rhi::Backend::D3D11, 0},
                                     std::pair{eng::rhi::Backend::D3D11, 0xa000}}) {
             CAPTURE(model);
             CAPTURE(fl);
@@ -420,9 +434,10 @@ TEST_CASE("plan F6 Task 5 / 7: LAYER1 and TRANS1 render differently from their b
 
 // Plan F6 Task 5: r.IBL.SheenAlbedoLut (RequiresPipelineRebuild) swaps the sheen-E LUT at the scene rebuild:
 // SheenChair renders differently with lut_sheen_E.png (1) and with the 0 texture of Sample-Viewer 1.1.0 (0), and
-// returns to the first render at 1. Vulkan, D3D11, FL10_0 (the CPU sheen IBL).
+// returns to the first render at 1. Vulkan, D3D12, D3D11, FL10_0 (the CPU sheen IBL).
 TEST_CASE("plan F6 Task 5: r.IBL.SheenAlbedoLut 1 -> 0 -> 1 changes the SheenChair render and restores it") {
-    for (const auto& [b, fl] : {std::pair{eng::rhi::Backend::Vulkan, 0}, std::pair{eng::rhi::Backend::D3D11, 0},
+    for (const auto& [b, fl] : {std::pair{eng::rhi::Backend::Vulkan, 0}, std::pair{eng::rhi::Backend::D3D12, 0},
+                                std::pair{eng::rhi::Backend::D3D11, 0},
                                 std::pair{eng::rhi::Backend::D3D11, 0xa000}}) {
         CAPTURE(fl);
         auto r = make(desc(b, fl));
@@ -474,12 +489,12 @@ TEST_CASE("plan F6 Task 3 review (Review Focus 1): posed ior / emissive strength
     }
 }
 
-TEST_CASE("packs only: builtin:pbr-spheres and DamagedHelmet from the two packs = the loose-file render") {
+TEST_CASE("packs only: builtin:pbr-spheres and DamagedHelmet from the packs = the loose-file render") {
     const fs::path root = fs::temp_directory_path() / u8("eng packs only ç");
     fs::remove_all(root);
     const fs::path packs = root / "packs", loose = root / "loose";
     fs::create_directories(packs);
-    for (const char* f : {"spirv.shaderpack", "dxbc.shaderpack"}) {
+    for (const char* f : {"spirv.shaderpack", "dxbc.shaderpack", "dxil.shaderpack"}) {
         fs::copy_file(shaderDir() / f, packs / f);
     }
     // A pack-less copy of the loose library.
@@ -498,9 +513,9 @@ TEST_CASE("packs only: builtin:pbr-spheres and DamagedHelmet from the two packs 
     for (const auto& de : fs::directory_iterator(packs)) {
         entriesInPack += de.is_regular_file() ? 1 : 0;
     }
-    CHECK(entriesInPack == 2); // the dir holds only the packs
+    CHECK(entriesInPack == 3); // the dir holds only the packs
     const fs::path helmet = u8(ENG_TEST_SAMPLE_MODELS) / "DamagedHelmet" / "glTF-Binary" / "DamagedHelmet.glb";
-    for (const auto b : {eng::rhi::Backend::Vulkan, eng::rhi::Backend::D3D11}) {
+    for (const auto b : {eng::rhi::Backend::Vulkan, eng::rhi::Backend::D3D11, eng::rhi::Backend::D3D12}) {
         for (const fs::path& asset : {fs::path("builtin:pbr-spheres"), helmet}) {
             CAPTURE(int(b));
             CAPTURE(eng::rhi::pathToUtf8(asset));

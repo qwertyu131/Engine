@@ -59,6 +59,16 @@ class RequireBackends(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("ENG_REQUIRE_RHI_BACKENDS: required RHI backend(s) not built: metal", p.stderr)
 
+    def test_missing_d3d12_fails_configure(self):
+        # Plan F7 Task 5: D3D12 is a required backend on Windows (the default of cmake/Dependencies.cmake).
+        text = (REPO / "cmake" / "Dependencies.cmake").read_text(encoding="utf-8")
+        default = re.search(r'set\(ENG_REQUIRE_RHI_BACKENDS "(vulkan[^"]*)" CACHE', text)
+        self.assertIsNotNone(default)
+        self.assertEqual(default.group(1), "vulkan;d3d11;d3d12")
+        p = self.check(default.group(1), "vulkan;d3d11")
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("ENG_REQUIRE_RHI_BACKENDS: required RHI backend(s) not built: d3d12", p.stderr)
+
     def test_all_built_passes(self):
         p = self.check("vulkan;d3d11", "vulkan;d3d11")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)

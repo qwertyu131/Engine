@@ -50,7 +50,10 @@ struct Image {
 struct RendererDesc {
     rhi::Backend backend = rhi::Backend::Vulkan;
     bool validation = true;       // validation layers / debug layer (a missing layer is exit 4)
-    bool warp = false;            // D3D11 WARP
+    // D3D12 GPU-based validation with `validation` (plan F7 Task 5): the default, as in every gate run. It costs a large
+    // part of the frame time, so an interactive host may turn it off. Ignored by the other backends.
+    bool gpuValidation = true;
+    bool warp = false;            // D3D11 / D3D12 WARP
     int adapterIndex = -1;        // -1 = the backend's default adapter
     int d3d11FeatureLevelCap = 0; // 0 = highest; 0xa000 = FL10_0 (T0)
     NativeWindow window;          // null = offscreen
@@ -116,9 +119,11 @@ public:
     // Adds a light in world space (name, type, colour, intensity, range, cones, position, direction; `enabled`
     // honoured). Returns its index in lights(). Error{2} for a built-in / unknown scene or a non-finite value.
     Result<uint32_t> addLight(SceneHandle scene, const LightInfo& light);
-    // Ends rendering: releases every GPU object (scenes, debug UI, target / swapchain) and waits for the GPU, so
-    // validation messages of work in flight and of the teardown are counted (validationErrorCount) before the host
-    // picks its exit code. Only validationErrorCount / caps / assetInfo are meaningful afterwards.
+    // Ends rendering: releases every GPU object (scenes, debug UI, target / swapchain), waits for the GPU and destroys the
+    // device (plan F7 Task 5), so validation messages of work in flight and of the teardown are counted
+    // (validationErrorCount) before the host picks its exit code. On D3D12 with validation an object that outlives the
+    // device counts as a validation message: Error{4} names the first one. Only validationErrorCount / caps / assetInfo
+    // are meaningful afterwards; a second call returns the first one's result.
     Result<void> finish();
 
     // Animation (plan F4 Task 3). The asset's glTF animations (empty for a built-in / unknown scene).

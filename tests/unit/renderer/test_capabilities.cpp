@@ -4,6 +4,7 @@
 //   d3d11-fl11_1-hw.json   = T1
 //   vulkan-hw.json         = T2
 //   d3d11-fl10_0-warp.json = WARP (T0, software)
+//   d3d12-hw.json          = T2 (plan F7 Task 5: the same rows as vulkan-hw.json)
 // plus a copy of T1 without any compressed format (bc = bc6h7 = etc2 = astc = false).
 //
 //   expectation table   one CHECK per (row, tier) at the default cvars with an asset that uses every row (spec 6.2 and
@@ -63,6 +64,7 @@ struct AllCaps {
     eng::rhi::DeviceCaps t1 = loadCaps("d3d11-fl11_1-hw.json");
     eng::rhi::DeviceCaps t2 = loadCaps("vulkan-hw.json");
     eng::rhi::DeviceCaps warp = loadCaps("d3d11-fl10_0-warp.json");
+    eng::rhi::DeviceCaps d3d12 = loadCaps("d3d12-hw.json");
     eng::rhi::DeviceCaps t1NoCompression = [this] {
         eng::rhi::DeviceCaps c = t1;
         c.bc = c.bc6h7 = c.etc2 = c.astc = false;
@@ -312,6 +314,20 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
         CHECK(warp[i].feature == t0[i].feature);
         CHECK(warp[i].state == t0[i].state);
         CHECK(warp[i].detail == t0[i].detail);
+    }
+}
+
+// Plan F7 Task 5 (spec 6.2: D3D12 is measured as T2): the same row states as Vulkan on the same GPU.
+TEST_CASE("D3D12 caps are T2: every row has the state of the Vulkan row") {
+    CHECK(caps().d3d12.tier == 2);
+    const std::vector<FeatureStatus> d3d12 = resolveFull(caps().d3d12);
+    const std::vector<FeatureStatus> vulkan = resolveFull(caps().t2);
+    REQUIRE(d3d12.size() == vulkan.size());
+    for (size_t i = 0; i < d3d12.size(); ++i) {
+        CAPTURE(vulkan[i].feature);
+        CHECK(d3d12[i].feature == vulkan[i].feature);
+        CHECK(stateName(d3d12[i].state) == stateName(vulkan[i].state));
+        CHECK(d3d12[i].detail == vulkan[i].detail);
     }
 }
 

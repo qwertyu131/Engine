@@ -1,7 +1,7 @@
 // KHR_materials_variants through the renderer facade (plan F6 Task 8, Review Focus 3). Offscreen 384 x 384, magenta
 // r.Background=Color, normal mode.
 //
-//   renderer_variant_tests --backend=vulkan|d3d11 [doctest options]   (ctest unit.renderer.variants.<backend>)
+//   renderer_variant_tests --backend=vulkan|d3d11|d3d12 [doctest options]   (ctest unit.renderer.variants.<backend>)
 //
 //   facade       MaterialsVariantsShoe: AssetInfo::materialVariants / Renderer::materialVariants = the file's names in
 //                order; materialVariant = -1 until one is selected; an index outside [-1, n) is Error{2, "no material
@@ -17,7 +17,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "FacadeTestUtil.h"
 
-#include "../common/CrashReport.h"
+#include "RendererTestMain.h"
 
 #include <algorithm>
 #include <cstring>
@@ -27,36 +27,8 @@
 using namespace facade_test;
 
 int main(int argc, char** argv) {
-    eng::test::installCrashReport();
-    std::vector<char*> args;
-    std::string backend;
-    for (int i = 0; i < argc; ++i) {
-        if (std::strncmp(argv[i], "--backend=", 10) == 0) {
-            backend = argv[i] + 10;
-        } else {
-            args.push_back(argv[i]);
-        }
-    }
-    if (backend != "vulkan" && backend != "d3d11") {
-        std::printf("usage: renderer_variant_tests --backend=vulkan|d3d11 [doctest options]\n");
-        return 2;
-    }
-    g_desc.backend = backend == "vulkan" ? eng::rhi::Backend::Vulkan : eng::rhi::Backend::D3D11;
-    g_desc.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
-    g_desc.assetDir = u8(ENG_TEST_ASSET_DIR);
-    {
-        auto r = eng::Renderer::create(g_desc);
-        if (!r) {
-            if (r.error().exitCode == 3) {
-                std::printf("SKIP: backend %s not available: %s\n", backend.c_str(), r.error().message.c_str());
-                return 77;
-            }
-            std::printf("FAIL: backend %s: exit %d: %s\n", backend.c_str(), r.error().exitCode, r.error().message.c_str());
-            return 1;
-        }
-    }
-    doctest::Context ctx(static_cast<int>(args.size()), args.data());
-    return ctx.run();
+    return eng::test::rendererTestMain(argc, argv, "renderer_variant_tests",
+                                       {"vulkan", "d3d11", "d3d12"}, g_desc);
 }
 
 namespace {

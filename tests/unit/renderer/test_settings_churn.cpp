@@ -1,6 +1,6 @@
 // Runtime re-resolve and settings churn through the facade (plan F5 Task 3, Review Focus 3).
 //
-//   renderer_settings_tests --backend=vulkan|d3d11 [doctest options]      (ctest unit.renderer.settings.<backend>)
+//   renderer_settings_tests --backend=vulkan|d3d11|d3d12 [doctest options]      (ctest unit.renderer.settings.<backend>)
 //
 //   churn        CesiumMan playing with three added lights (directional, spot, point): every sg.* group stepped
 //                0 -> 4 -> 0 over 60 frames, r.Shadow.MapResolution 16 then 16384, r.Lighting.MaxLights 0, and
@@ -23,42 +23,14 @@
 #include <string>
 #include <vector>
 
-#include "../common/CrashReport.h"
+#include "RendererTestMain.h"
 #include "FacadeTestUtil.h"
 
 using namespace facade_test;
 
 int main(int argc, char** argv) {
-    eng::test::installCrashReport();
-    std::vector<char*> args;
-    std::string backend;
-    for (int i = 0; i < argc; ++i) {
-        if (std::strncmp(argv[i], "--backend=", 10) == 0) {
-            backend = argv[i] + 10;
-        } else {
-            args.push_back(argv[i]);
-        }
-    }
-    if (backend != "vulkan" && backend != "d3d11") {
-        std::printf("usage: renderer_settings_tests --backend=vulkan|d3d11 [doctest options]\n");
-        return 2;
-    }
-    g_desc.backend = backend == "vulkan" ? eng::rhi::Backend::Vulkan : eng::rhi::Backend::D3D11;
-    g_desc.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
-    g_desc.assetDir = u8(ENG_TEST_ASSET_DIR);
-    {
-        auto r = eng::Renderer::create(g_desc);
-        if (!r) {
-            if (r.error().exitCode == 3) {
-                std::printf("SKIP: backend %s not available: %s\n", backend.c_str(), r.error().message.c_str());
-                return 77;
-            }
-            std::printf("FAIL: backend %s: exit %d: %s\n", backend.c_str(), r.error().exitCode, r.error().message.c_str());
-            return 1;
-        }
-    }
-    doctest::Context ctx(static_cast<int>(args.size()), args.data());
-    return ctx.run();
+    return eng::test::rendererTestMain(argc, argv, "renderer_settings_tests",
+                                       {"vulkan", "d3d11", "d3d12"}, g_desc);
 }
 
 namespace {

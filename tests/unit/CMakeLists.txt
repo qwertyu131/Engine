@@ -346,9 +346,17 @@ endif()
 # renderer_unit_tests links only engine::facade (include/engine/*.h, spec K-D) + nlohmann/json + doctest: no
 # engine-internal include path. One ctest entry per backend; an absent backend is exit 77 = ctest Skipped.
 if(TARGET shaders)
-    add_executable(renderer_unit_tests renderer/test_facade.cpp renderer/test_lights.cpp renderer/FacadeTestUtil.h
+    # Plan F7 Task 5: every renderer test binary ends with the D3D12 live-object check (renderer/RendererTestMain.h). The
+    # report is engine-internal, so it sits behind this library: the facade tests get no engine include path from it.
+    add_library(renderer_test_teardown STATIC common/TeardownCheck.h common/TeardownCheck.cpp)
+    target_link_libraries(renderer_test_teardown PRIVATE engine::rhi)
+    if(MSVC)
+        target_compile_options(renderer_test_teardown PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    add_executable(renderer_unit_tests renderer/test_facade.cpp renderer/test_lights.cpp renderer/test_teardown.cpp
+        renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
-    target_link_libraries(renderer_unit_tests PRIVATE engine::facade nlohmann_json::nlohmann_json doctest::doctest)
+    target_link_libraries(renderer_unit_tests PRIVATE renderer_test_teardown engine::facade nlohmann_json::nlohmann_json doctest::doctest)
     # doctest's implementation + main live in test_facade.cpp only (test_lights.cpp shares FacadeTestUtil.h).
     set_source_files_properties(renderer/test_facade.cpp PROPERTIES COMPILE_DEFINITIONS DOCTEST_CONFIG_IMPLEMENT)
     target_compile_definitions(renderer_unit_tests PRIVATE
@@ -369,6 +377,17 @@ if(TARGET shaders)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+    if(ENG_RHI_D3D12)
+        # Plan F7 Task 5: an object that outlives the device is a validation message: the leaking case (doctest::skip in the
+        # source) passes, and the process still exits 4 with the object's name.
+        add_test(NAME unit.renderer.live_object.d3d12
+                 COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:renderer_unit_tests> -DEXPECT=4
+                         "-DEXPECT_IN_OUTPUT=FAIL: 1 live object(s) at D3D12 device teardown; first: Live ID3D12Fence"
+                         "-DARGS=--backend=d3d12|--no-version=true|--no-skip=true|--test-case=an object that outlives*"
+                         -P ${PROJECT_SOURCE_DIR}/tests/golden/cli_exit_code.cmake)
+        set_tests_properties(unit.renderer.live_object.d3d12 PROPERTIES
+            SKIP_REGULAR_EXPRESSION "SKIP: backend d3d12 not available")
+    endif()
     if(TEST unit.renderer.d3d11-fl10_0)
         # T0 builds the IBL on the CPU (IblCpu.cpp parallelFor: one thread per hardware thread). PROCESSORS keeps at
         # most two such tests side by side under `ctest -j 8` (f04.t02 review round 3: the long tests ran 2-6x
@@ -382,7 +401,7 @@ if(TARGET shaders)
         renderer/test_pointer_facade.cpp
         renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
-    target_link_libraries(renderer_animation_tests PRIVATE engine::facade engine::renderer engine::scene engine::asset
+    target_link_libraries(renderer_animation_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene engine::asset
         nlohmann_json::nlohmann_json doctest::doctest)
     set_source_files_properties(renderer/test_animation_facade.cpp PROPERTIES COMPILE_DEFINITIONS DOCTEST_CONFIG_IMPLEMENT)
     target_compile_definitions(renderer_animation_tests PRIVATE
@@ -412,7 +431,7 @@ if(TARGET shaders)
     target_compile_definitions(renderer_capability_tests PRIVATE ENG_TEST_CAPS_DIR="${PROJECT_SOURCE_DIR}/docs/caps")
     add_executable(renderer_settings_tests renderer/test_settings_churn.cpp renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
-    target_link_libraries(renderer_settings_tests PRIVATE engine::facade nlohmann_json::nlohmann_json doctest::doctest)
+    target_link_libraries(renderer_settings_tests PRIVATE renderer_test_teardown engine::facade nlohmann_json::nlohmann_json doctest::doctest)
     target_compile_definitions(renderer_settings_tests PRIVATE
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
         ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
@@ -432,10 +451,10 @@ if(TARGET shaders)
     endforeach()
 
     # Plan F6 Task 3: KHR_node_visibility, EXT_mesh_gpu_instancing and emissive strength through the facade (its own
-    # process: cvars at Console). ctest unit.renderer.scene_ext.<backend> (vulkan, d3d11).
+    # process: cvars at Console). ctest unit.renderer.scene_ext.<backend> (vulkan, d3d11, d3d12).
     add_executable(renderer_scene_ext_tests renderer/test_scene_extensions.cpp renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
-    target_link_libraries(renderer_scene_ext_tests PRIVATE engine::facade engine::renderer
+    target_link_libraries(renderer_scene_ext_tests PRIVATE renderer_test_teardown engine::facade engine::renderer
         nlohmann_json::nlohmann_json doctest::doctest) # engine::renderer: core/Log.h (the clamp warnings, F6 Task 3)
     target_compile_definitions(renderer_scene_ext_tests PRIVATE
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
@@ -454,10 +473,10 @@ if(TARGET shaders)
 
     # Plan F6 Task 7: the transmission pass, KHR_materials_transmission / volume / dispersion (Review Focus 1 / 2), through
     # the facade plus engine internals (Transmission.h settings, ModelRenderer's target). Its own process (cvars at
-    # Console). ctest unit.renderer.transmission.<backend> (vulkan, d3d11; the hostile case adds D3D11 FL10_0).
+    # Console). ctest unit.renderer.transmission.<backend> (vulkan, d3d11, d3d12; the hostile case adds D3D11 FL10_0).
     add_executable(renderer_transmission_tests renderer/test_transmission.cpp renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
-    target_link_libraries(renderer_transmission_tests PRIVATE engine::facade engine::renderer engine::scene engine::asset
+    target_link_libraries(renderer_transmission_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene engine::asset
         nlohmann_json::nlohmann_json doctest::doctest)
     target_compile_definitions(renderer_transmission_tests PRIVATE
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
@@ -475,10 +494,10 @@ if(TARGET shaders)
     endforeach()
 
     # Plan F6 Task 8: KHR_materials_variants through the facade (Review Focus 3). Its own process (cvars at Console).
-    # ctest unit.renderer.variants.<backend> (vulkan, d3d11).
+    # ctest unit.renderer.variants.<backend> (vulkan, d3d11, d3d12).
     add_executable(renderer_variant_tests renderer/test_variants.cpp renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
-    target_link_libraries(renderer_variant_tests PRIVATE engine::facade nlohmann_json::nlohmann_json doctest::doctest)
+    target_link_libraries(renderer_variant_tests PRIVATE renderer_test_teardown engine::facade nlohmann_json::nlohmann_json doctest::doctest)
     target_compile_definitions(renderer_variant_tests PRIVATE
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
         ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
@@ -496,10 +515,10 @@ if(TARGET shaders)
 
     # Plan F6 Task 9: the per-extension switches every frame on AnimationPointerUVs (Review Focus 5; on D3D11 FL10_0 too,
     # Review Focus 4), a pointer to a disabled extension's property, reference mode keeping the switches. Its own process
-    # (cvars at Console). ctest unit.renderer.material_toggles.<backend> (vulkan, d3d11).
+    # (cvars at Console). ctest unit.renderer.material_toggles.<backend> (vulkan, d3d11, d3d12).
     add_executable(renderer_material_toggle_tests renderer/test_material_toggles.cpp renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
-    target_link_libraries(renderer_material_toggle_tests PRIVATE engine::facade nlohmann_json::nlohmann_json
+    target_link_libraries(renderer_material_toggle_tests PRIVATE renderer_test_teardown engine::facade nlohmann_json::nlohmann_json
         doctest::doctest)
     target_compile_definitions(renderer_material_toggle_tests PRIVATE
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
@@ -522,7 +541,7 @@ if(TARGET shaders)
     # Its own process (cvars at Console). ctest unit.renderer.shadow.<backend>.
     add_executable(renderer_shadow_tests renderer/test_shadow_cache.cpp renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
-    target_link_libraries(renderer_shadow_tests PRIVATE engine::facade engine::renderer
+    target_link_libraries(renderer_shadow_tests PRIVATE renderer_test_teardown engine::facade engine::renderer
         nlohmann_json::nlohmann_json doctest::doctest)
     target_compile_definitions(renderer_shadow_tests PRIVATE
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
@@ -551,10 +570,10 @@ if(TARGET shaders)
             PROCESSORS 4) # T0 builds the IBL on the CPU (see unit.renderer.d3d11-fl10_0)
     endif()
 
-    # Plan F5 Task 4: permutation keys and the packs in use (Vulkan + D3D11 FL10_0 / FL11 in one process: the F5 gate
+    # Plan F5 Task 4: permutation keys and the packs in use (Vulkan + D3D11 FL10_0 / FL11 + D3D12 in one process: the F5 gate
     # test "a cvar change selects the right permutation", and a render from a packs-only shader dir).
     add_executable(renderer_permutation_tests renderer/test_permutation.cpp common/CrashReport.h common/CrashReport.cpp)
-    target_link_libraries(renderer_permutation_tests PRIVATE engine::facade engine::renderer engine::rhi
+    target_link_libraries(renderer_permutation_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::rhi
         nlohmann_json::nlohmann_json doctest::doctest)
     target_compile_definitions(renderer_permutation_tests PRIVATE
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
@@ -567,6 +586,7 @@ if(TARGET shaders)
     add_test(NAME unit.renderer.permutation COMMAND renderer_permutation_tests --no-version=true)
     set_tests_properties(unit.renderer.permutation PROPERTIES
         PROCESSORS 4 # FL10_0 scenes build the CPU IBL (see unit.renderer.d3d11-fl10_0)
+        TIMEOUT 5425 # 4 x 1356.13 s, as the d3d12 entries below (it has D3D12 cases from plan F7 Task 5 on)
         SKIP_RETURN_CODE 77
         FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
@@ -589,7 +609,7 @@ if(TARGET shaders)
     # Reference mode (F3 Task 5): the IBL port (CPU vs GPU, engine/renderer internals) and the reference-mode cvars,
     # plus facade renders of degenerate scenes (Review Focus 5). Links the engine-internal renderer library as well.
     add_executable(renderer_reference_tests renderer/test_reference_mode.cpp common/CrashReport.h common/CrashReport.cpp)
-    target_link_libraries(renderer_reference_tests PRIVATE engine::facade engine::renderer nlohmann_json::nlohmann_json
+    target_link_libraries(renderer_reference_tests PRIVATE renderer_test_teardown engine::facade engine::renderer nlohmann_json::nlohmann_json
         doctest::doctest)
     target_compile_definitions(renderer_reference_tests PRIVATE DOCTEST_CONFIG_IMPLEMENT
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
@@ -639,4 +659,16 @@ if(TARGET shaders)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+    if(ENG_RHI_D3D12)
+        # Plan F7 Task 5: 4 x the time measured in the full `ctest -j 8` (Debug, GPU-based validation, golden drivers of three
+        # other lanes on the same CPU): 793.44, 692.97, 779.46, 435.23, 943.86, 476.56 s; transmission 1317.15 s in an
+        # earlier run. The other d3d12 entries stay under a quarter of CTest's default (1500 s).
+        set_tests_properties(unit.renderer.d3d12 PROPERTIES TIMEOUT 3174)
+        set_tests_properties(unit.renderer.settings.d3d12 PROPERTIES TIMEOUT 2772)
+        set_tests_properties(unit.renderer.anim.d3d12 PROPERTIES TIMEOUT 3118)
+        set_tests_properties(unit.renderer.scene_ext.d3d12 PROPERTIES TIMEOUT 1741)
+        set_tests_properties(unit.renderer.material_toggles.d3d12 PROPERTIES TIMEOUT 3776)
+        set_tests_properties(unit.renderer.variants.d3d12 PROPERTIES TIMEOUT 1907)
+        set_tests_properties(unit.renderer.transmission.d3d12 PROPERTIES TIMEOUT 5269)
+    endif()
 endif()

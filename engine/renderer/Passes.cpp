@@ -133,7 +133,7 @@ Result<std::unique_ptr<ModelRenderer>> ModelRenderer::create(IDevice& device, co
 Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::vector<asset::Diagnostic>& diags) {
     shaderDir_ = shaderDir;
     const DeviceCaps& caps = dev_.caps();
-    tier_ = caps.backend == Backend::Vulkan ? "T2" : (caps.tier == 0 ? "T0" : "T1");
+    tier_ = "T" + std::to_string(caps.tier);
     tierIndex_ = tier_ == "T0" ? 0 : tier_ == "T1" ? 1 : 2;
     auto gpu = GpuModel::create(dev_, model_, diags, variant_);
     if (!gpu) {

@@ -484,7 +484,15 @@ Result<ShaderHandle> D3D12Device::createShader(const ShaderBlob& blob) {
     if (blob.code.size() < 20 || std::memcmp(blob.code.data(), "DXBC", 4) != 0) {
         return std::unexpected(Error{kExitUsage, "d3d12: " + blob.entry + " is not a DXIL container"});
     }
-    return ShaderHandle{shaders_.add(Shader{blob.stage, blob.entry, blob.code, blob.reflection})};
+    Shader s{blob.stage, blob.entry, blob.code, blob.reflection, {}};
+    if (blob.stage == ShaderStage::Vertex) {
+        auto inputs = readInputSignature(blob.code);
+        if (!inputs) {
+            return std::unexpected(Error{kExitUsage, "d3d12: " + blob.entry + ": malformed DXIL input signature"});
+        }
+        s.inputs = std::move(*inputs);
+    }
+    return ShaderHandle{shaders_.add(std::move(s))};
 }
 
 } // namespace eng::rhi::d3d12

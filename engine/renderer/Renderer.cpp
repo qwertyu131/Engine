@@ -9,6 +9,9 @@
 #include "asset/GltfLoader.h"
 #include "builtin/Scenes.h"
 #include "core/Log.h"
+#if defined(ENG_RHI_HAS_D3D12)
+#include "rhi/d3d12/D3D12Teardown.h"
+#endif
 #include "scene/Animation.h"
 #include "scene/Scene.h"
 #include "settings/AutoDetect.h"
@@ -45,6 +48,7 @@ using rhi::TextureDesc;
 using rhi::TextureHandle;
 using rhi::TextureUsage;
 using rhi::createDevice;
+using rhi::kExitValidation;
 using rhi::isSrgbFormat;
 
 namespace {
@@ -177,7 +181,10 @@ struct Renderer::Impl {
     std::unique_ptr<ui::ImGuiRenderer> ui;
 #endif
     bool uiOpen = false;
-    bool finished = false; // finish() released the GPU objects
+    bool finished = false; // finish() released the GPU objects and the device (dev is null)
+    std::optional<Error> finishError; // what finish() returned
+    DeviceCaps caps;                  // of dev, valid after finish() too
+    uint32_t finalValidationErrors = 0; // after finish(): the device's count + its live objects
 
     struct Asset {
         AssetInfo info;
@@ -223,6 +230,10 @@ struct Renderer::Impl {
         if (dev) {
             (void)dev->submitAndWait();
         }
+        releaseGpuObjects();
+    }
+
+    void releaseGpuObjects() {
         scenes.clear();
 #if defined(_WIN32)
         ui.reset();
@@ -235,6 +246,29 @@ struct Renderer::Impl {
                 dev->destroy(swapchain);
             }
         }
+        target = {};
+        swapchain = {};
+    }
+
+    // Plan F7 Task 5: destroys the device (every object of it is released) and returns the number of live objects the
+    // D3D12 debug layer reported, `first` = the text of the first. 0 on the other backends and without validation.
+    uint32_t destroyDevice(std::string& first) {
+        finalValidationErrors = dev->validationErrorCount();
+#if defined(ENG_RHI_HAS_D3D12)
+        const uint32_t before = rhi::d3d12::lastTeardown().teardowns;
+#endif
+        dev.reset();
+#if defined(ENG_RHI_HAS_D3D12)
+        const rhi::d3d12::TeardownReport t = rhi::d3d12::lastTeardown();
+        if (caps.backend == Backend::D3D12 && t.teardowns != before) {
+            finalValidationErrors = t.validationErrors + t.liveObjects;
+            first = t.first;
+            return t.liveObjects;
+        }
+#else
+        (void)first;
+#endif
+        return 0;
     }
 
     // Colour format a scene renders into: the swapchain's, or per scene kind offscreen (builtin:textured-cube RGBA8_SRGB,
@@ -294,10 +328,10 @@ struct Renderer::Impl {
     std::vector<FeatureStatus> resolve(uint32_t sceneId) const {
         auto it = scenes.find(sceneId);
         if (it == scenes.end() || !it->second.model) {
-            return renderer::resolveCapabilities(renderer::ResolveInput{dev->caps()});
+            return renderer::resolveCapabilities(renderer::ResolveInput{caps});
         }
         const std::vector<renderer::DeformPlan> plans = it->second.model->deformPlans();
-        renderer::ResolveInput in{dev->caps(), &assets.at(it->second.asset).usage, plans};
+        renderer::ResolveInput in{caps, &assets.at(it->second.asset).usage, plans};
         in.sceneAnisotropy = it->second.model->samplerAnisotropy();
         in.activeVariant = it->second.variant; // plan F6 Task 8
         return renderer::resolveCapabilities(in);
@@ -443,6 +477,7 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
     DeviceDesc dd;
     dd.backend = desc.backend;
     dd.validation = desc.validation;
+    dd.gpuValidation = desc.gpuValidation;
     dd.warp = desc.warp;
     dd.adapterIndex = desc.adapterIndex;
     dd.d3d11FeatureLevelCap = desc.d3d11FeatureLevelCap;
@@ -451,6 +486,7 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
         return std::unexpected(dev.error());
     }
     impl->dev = std::move(*dev);
+    impl->caps = impl->dev->caps();
     // Plan F4 Task 1 (spec K-E): a T0 device defaults r.Lighting.MaxLights to its light-loop limit (8) at
     // CVarSource::PlatformIni, so it outranks the sg.LightingQuality row (Scalability) while a user ini / command-line
     // / Code / Console value still wins (set only when nothing above PlatformIni set it: no rejection warning). Values
@@ -567,6 +603,9 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
     auto it = m.assets.find(handle.id);
     if (it == m.assets.end()) {
         return std::unexpected(Error{2, std::format("instantiate: unknown asset {}", handle.id)});
+    }
+    if (m.finished) {
+        return std::unexpected(Error{2, "instantiate after finish()"});
     }
     Impl::Asset& a = it->second;
     Impl::SceneEntry s;
@@ -860,7 +899,9 @@ std::vector<AnimationLayer> Renderer::animationLayers(SceneHandle handle) const 
 
 FrameStats Renderer::frameStats() const {
     FrameStats s = impl_->stats;
-    s.gpuFrameMs = impl_->dev->gpuFrameMs(); // the newest finished frame at the time of the call
+    if (impl_->dev) {
+        s.gpuFrameMs = impl_->dev->gpuFrameMs(); // the newest finished frame at the time of the call
+    }
     return s;
 }
 
@@ -1130,7 +1171,7 @@ void Renderer::resize(uint32_t width, uint32_t height) {
     Impl& m = *impl_;
     width = std::max(1u, width);
     height = std::max(1u, height);
-    if (width == m.width && height == m.height) {
+    if (m.finished || (width == m.width && height == m.height)) {
         return;
     }
     m.width = width;
@@ -1154,7 +1195,7 @@ void Renderer::resize(uint32_t width, uint32_t height) {
 }
 
 const DeviceCaps& Renderer::caps() const {
-    return impl_->dev->caps();
+    return impl_->caps;
 }
 
 const AssetInfo* Renderer::assetInfo(AssetHandle asset) const {
@@ -1288,7 +1329,7 @@ Result<uint32_t> Renderer::addLight(SceneHandle handle, const LightInfo& light) 
 }
 
 uint32_t Renderer::validationErrorCount() const {
-    return impl_->dev->validationErrorCount();
+    return impl_->dev ? impl_->dev->validationErrorCount() : impl_->finalValidationErrors;
 }
 
 void Renderer::requestCapture() {
@@ -1296,7 +1337,7 @@ void Renderer::requestCapture() {
 }
 
 Result<void> Renderer::setVsync(bool vsync) {
-    if (!impl_->windowed()) {
+    if (!impl_->windowed() || impl_->finished) {
         return {};
     }
     return impl_->dev->setSwapchainVsync(impl_->swapchain, vsync);
@@ -1323,29 +1364,36 @@ void Renderer::beginUi(float deltaSeconds, float dpiScale, std::span<const platf
 Result<void> Renderer::finish() {
     // Releases every GPU object (scenes, UI, target / swapchain) and waits for the GPU, so validation messages raised
     // by the teardown count before the host decides its exit code (as the F2 apps did: scene destroyed, then
-    // submitAndWait, then the validation count).
+    // submitAndWait, then the validation count). Plan F7 Task 5: the device goes too, because the D3D12 live-object report
+    // exists only after its destruction; a live object is a validation message (exit 4).
     Impl& m = *impl_;
+    const auto result = [&]() -> Result<void> {
+        return m.finishError ? Result<void>(std::unexpected(*m.finishError)) : Result<void>();
+    };
+    if (m.finished) {
+        return result();
+    }
     Result<void> r = m.dev->submitAndWait();
-    m.scenes.clear();
     m.active = 0;
 #if defined(_WIN32)
     if (m.uiOpen) {
         ImGui::EndFrame();
         m.uiOpen = false;
     }
-    m.ui.reset();
 #endif
-    if (m.target) {
-        m.dev->destroy(m.target);
-        m.target = {};
-    }
-    if (m.swapchain) {
-        m.dev->destroy(m.swapchain);
-        m.swapchain = {};
-    }
+    m.releaseGpuObjects();
     m.finished = true;
     Result<void> r2 = m.dev->submitAndWait(); // runs the deferred destruction
-    return r ? r2 : r;
+    std::string first;
+    const uint32_t live = m.destroyDevice(first);
+    if (!r || !r2) {
+        m.finishError = !r ? r.error() : r2.error();
+    } else if (live > 0) {
+        m.finishError = Error{kExitValidation, std::format("d3d12: {} live object(s) at device teardown; first: {}", live, first)};
+    } else if (m.finalValidationErrors > 0) {
+        m.finishError = Error{kExitValidation, std::format("{} validation message(s) at device teardown", m.finalValidationErrors)};
+    }
+    return result();
 }
 
 } // namespace eng

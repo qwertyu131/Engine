@@ -46,7 +46,7 @@ if(eng_viewer_backends)
              COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
                      --viewer "${eng_viewer_exe}" --backend ${eng_dragdrop_backend} --check orbit
                      --work "${CMAKE_CURRENT_BINARY_DIR}/orbit")
-    set_tests_properties(viewer.orbit PROPERTIES TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+    set_tests_properties(viewer.orbit PROPERTIES TIMEOUT 622 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
     # Plan F4 Task 7: CesiumMan dropped over a playing BoxAnimated; the layered rig (--layer) vs walk alone.
     foreach(check dragdrop_anim layers)
         set(name dragdrop.anim)

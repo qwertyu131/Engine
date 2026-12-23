@@ -179,10 +179,11 @@ void D3D12Device::reportLiveObjects() {
     debugDevice->ReportLiveDeviceObjects(D3D12_RLDO_DETAIL | D3D12_RLDO_IGNORE_INTERNAL);
     uint32_t live = 0;
     std::string first;
-    takeMessages(*infoQueue_.Get(), [&](const D3D12_MESSAGE& m, const std::string& description) {
+    takeMessages(*infoQueue_.Get(), [&](const D3D12_MESSAGE& m, std::string description) {
         if (m.ID == D3D12_MESSAGE_ID_LIVE_DEVICE || m.ID == D3D12_MESSAGE_ID_LIVE_OBJECT_SUMMARY) {
             return;
         }
+        description.erase(0, description.find_first_not_of(" \t")); // the report indents its lines
         ++live;
         if (first.empty()) {
             first = description;
@@ -193,6 +194,11 @@ void D3D12Device::reportLiveObjects() {
     const std::lock_guard lock(g_mutex);
     ++g_teardown.teardowns;
     g_teardown.liveObjects = live;
+    g_teardown.validationErrors = validationErrors_;
+    g_teardown.totalLiveObjects += live;
+    if (g_teardown.firstOfAll.empty()) {
+        g_teardown.firstOfAll = first;
+    }
     g_teardown.first = std::move(first);
 }
 

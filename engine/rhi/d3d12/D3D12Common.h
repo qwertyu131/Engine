@@ -30,6 +30,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -88,12 +89,23 @@ struct Sampler {
     D3D12_SAMPLER_DESC desc{};
 };
 
+struct SignatureInput {
+    std::string semantic; // upper case, without the index
+    UINT index = 0;
+    DXGI_FORMAT format = DXGI_FORMAT_R32_FLOAT; // one component of the element's type
+};
+
 struct Shader {
     ShaderStage stage = ShaderStage::Vertex;
     std::string entry;
     std::vector<uint8_t> code; // signed DXIL container
     ShaderReflection reflection;
+    // Vertex shader: every user element of the DXIL input signature. DXC keeps the inputs the entry point never reads (the
+    // reflection, taken from the SPIR-V, does not list them), and a pipeline's input layout must declare those too.
+    std::vector<SignatureInput> inputs;
 };
+// The input signature (part ISG1) of a DXIL container; nullopt for a malformed container.
+std::optional<std::vector<SignatureInput>> readInputSignature(std::span<const uint8_t> container);
 
 // ResourceState -> the legacy barrier state. depth: a depth / stencil format (ShaderRead then keeps read-only depth use).
 D3D12_RESOURCE_STATES toD3D12State(ResourceState s, bool depth);

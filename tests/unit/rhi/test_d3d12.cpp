@@ -493,6 +493,33 @@ TEST_CASE("a group made for a smaller cbuffer than the pipeline's -> exit 4, bin
     checkTeardown(dev);
 }
 
+TEST_CASE("a vertex shader that declares inputs it does not read makes a pipeline without messages") {
+    // shadow.VSMain declares NORMAL and TANGENT (VSInput) and reads neither without a morph / skin axis. The DXIL input
+    // signature keeps them, the reflection does not list them.
+    auto dev = makeDevice();
+    GraphicsPipelineDesc pd;
+    pd.vs = makeShader(*dev, eng::rhi::test::shaderLibDir(), "shadow", "VSMain", "T2_SKIN0_MORPH0");
+    pd.ps = makeShader(*dev, eng::rhi::test::shaderLibDir(), "shadow", "PSMain", "T2_SKIN0_MORPH0");
+    pd.vertexLayout.buffers = {{48, false}};
+    pd.vertexLayout.attributes = {{"POSITION", Format::RGB32_FLOAT, 0, 0},
+                                  {"TEXCOORD0", Format::RG32_FLOAT, 0, 12},
+                                  {"TEXCOORD1", Format::RG32_FLOAT, 0, 20},
+                                  {"COLOR0", Format::RGBA32_FLOAT, 0, 28}};
+    SUBCASE("the layout has no attribute for them") {
+        dev->destroy(makePipeline(*dev, pd));
+    }
+    SUBCASE("the layout has them") {
+        pd.vertexLayout.buffers = {{48, false}, {28, false}};
+        pd.vertexLayout.attributes.push_back({"NORMAL", Format::RGB32_FLOAT, 1, 0});
+        pd.vertexLayout.attributes.push_back({"TANGENT", Format::RGBA32_FLOAT, 1, 12});
+        dev->destroy(makePipeline(*dev, pd));
+    }
+    dev->destroy(pd.vs);
+    dev->destroy(pd.ps);
+    checkClean(*dev);
+    checkTeardown(dev);
+}
+
 TEST_CASE("pipeline and bind group usage errors are Error{2}") {
     auto dev = makeDevice();
     GraphicsPipelineDesc pd;

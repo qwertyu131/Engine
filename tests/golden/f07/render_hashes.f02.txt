@@ -1,0 +1,5 @@
+# adapter: NVIDIA GeForce RTX 3070 Ti; d3d12 12_2; config Debug; commit 42bf87a
+a90d92a85fc329dd0a3e193a661a8b069d152f59eb523015321e2e3f59ead52f  pbr-spheres.d3d12
+36dab4a57f175203ed24cf7030ad0c0a209a71d0c68e065949d5c58e44f059a4  textured-cube.d3d12
+36dab4a57f175203ed24cf7030ad0c0a209a71d0c68e065949d5c58e44f059a4  textured-cube.d3d12.utf8-out
+cb195756422a827b4b024e9ed47f3f2c060d7e847719dc03cb93b3d4008472f8  triangle.d3d12

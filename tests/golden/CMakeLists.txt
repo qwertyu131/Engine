@@ -145,6 +145,18 @@ if(ENG_RHI_D3D12)
                            --cvar r.Bench.WarmupFrames=1 --out @WORK@/tri.png)
 endif()
 
+# headless on D3D12 (plan F7 Task 5), debug layer + GPU-based validation + live-object report on: a render, WARP, and the
+# caps (T2 without bindless). The "live object" check is part of every exit 0 here (Renderer::finish).
+if(ENG_RHI_D3D12)
+    headless_cli_test(d3d12_ok 0 EXPECT_IN_OUTPUT ", debug layer, GPU-based validation" EXPECT_FILE @WORK@/tri.png
+                      ARGS --backend d3d12 --scene builtin:triangle --width 64 --height 64 --out @WORK@/tri.png)
+    headless_cli_test(d3d12_warp 0 EXPECT_IN_OUTPUT "Microsoft Basic Render Driver" EXPECT_FILE @WORK@/tri.png
+                      ARGS --backend d3d12 --warp --scene builtin:triangle --width 64 --height 64 --out @WORK@/tri.png)
+    headless_cli_test(d3d12_caps 0 EXPECT_IN_OUTPUT "caps: d3d12 tier 2 (12_" EXPECT_FILE @WORK@/caps.json
+                      EXPECT_FILE_REGEX ".tier.: 2,"
+                      ARGS --backend d3d12 --dump-caps @WORK@/caps.json)
+endif()
+
 # headless --light (plan F3 Task 8: the Sponza bench's lights): a malformed spec is a usage error before any device
 # exists; a good one adds a light to the glTF scene (the asset's one + 1).
 headless_cli_test(light_bad 2 EXPECT_IN_OUTPUT "bad value 'lamp' for type"
@@ -243,7 +255,7 @@ if(ENG_RHI_VULKAN)
 endif()
 
 foreach(t dump_caps_d3d11_fl10_0 dump_caps_d3d11_warp dump_caps_vulkan bench_gpu_d3d11 bench_gpu_vulkan bench_gpu_d3d12 light_gpu_d3d11
-          d3d11_wait_fence d3d11_wait_fence_fl10_0
+          d3d11_wait_fence d3d11_wait_fence_fl10_0 d3d12_ok d3d12_warp d3d12_caps
           maxlights_t0_cmdline time_huge animations_bad_index time_negative_equals_zero gltf_camera_ortho
           gltf_camera_bad_index layer_bad layer_bad_node bench_anim)
     if(TEST headless.cli.${t})
@@ -255,7 +267,7 @@ endforeach()
 # wrote (tier / apiVersion / note present, field names = forEachCapsField). ASCII paths only: rhi_unit_tests
 # takes a narrow command line.
 if(TARGET rhi_unit_tests)
-    foreach(t dump_caps_vulkan dump_caps_d3d11_warp)
+    foreach(t dump_caps_vulkan dump_caps_d3d11_warp d3d12_caps)
         if(TEST headless.cli.${t})
             set_tests_properties(headless.cli.${t} PROPERTIES FIXTURES_SETUP caps_json_${t})
             add_test(NAME headless.dump_caps_json.${t}

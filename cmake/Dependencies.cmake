@@ -144,7 +144,7 @@ endif()
 
 # Required backends (plan F3 Task 1, cmake/RequireBackends.cmake): configure fails when one is not built.
 if(WIN32)
-    set(ENG_REQUIRE_RHI_BACKENDS "vulkan;d3d11" CACHE STRING "RHI backends this build must contain (configure fails otherwise)")
+    set(ENG_REQUIRE_RHI_BACKENDS "vulkan;d3d11;d3d12" CACHE STRING "RHI backends this build must contain (configure fails otherwise)")
 else()
     set(ENG_REQUIRE_RHI_BACKENDS "" CACHE STRING "RHI backends this build must contain (configure fails otherwise)")
 endif()
@@ -155,7 +155,9 @@ endif()
 if(ENG_RHI_D3D11)
     list(APPEND ENG_BUILT_RHI_BACKENDS d3d11)
 endif()
-# d3d12 joins the list with plan F7 Task 5: until then only the unit.rhi.d3d12-* entries run on it.
+if(ENG_RHI_D3D12) # last: the first entry of the list is the backend of single-backend tests (tests/golden)
+    list(APPEND ENG_BUILT_RHI_BACKENDS d3d12)
+endif()
 include("${CMAKE_CURRENT_LIST_DIR}/RequireBackends.cmake")
 eng_require_rhi_backends("${ENG_REQUIRE_RHI_BACKENDS}" "${ENG_BUILT_RHI_BACKENDS}")
 

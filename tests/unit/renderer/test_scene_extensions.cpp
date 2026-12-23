@@ -1,7 +1,7 @@
 // KHR_node_visibility, EXT_mesh_gpu_instancing and KHR_materials_emissive_strength through the renderer facade (plan F6
 // Task 3). Normal mode, magenta r.Background=Color background, offscreen 384 x 384.
 //
-//   renderer_scene_ext_tests --backend=vulkan|d3d11 [doctest options]   (ctest unit.renderer.scene_ext.<backend>)
+//   renderer_scene_ext_tests --backend=vulkan|d3d11|d3d12 [doctest options]   (ctest unit.renderer.scene_ext.<backend>)
 //
 //   visibility   CubeVisibility (Sample-Assets): the red cubes (node 1 visible = false and its child / grandchild with
 //                no extension) draw no pixel; a copy of the file without KHR_node_visibility draws them (the test is
@@ -40,7 +40,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "FacadeTestUtil.h"
 
-#include "../common/CrashReport.h"
+#include "RendererTestMain.h"
 #include "core/Log.h"
 
 #include <algorithm>
@@ -52,36 +52,8 @@
 using namespace facade_test;
 
 int main(int argc, char** argv) {
-    eng::test::installCrashReport();
-    std::vector<char*> args;
-    std::string backend;
-    for (int i = 0; i < argc; ++i) {
-        if (std::strncmp(argv[i], "--backend=", 10) == 0) {
-            backend = argv[i] + 10;
-        } else {
-            args.push_back(argv[i]);
-        }
-    }
-    if (backend != "vulkan" && backend != "d3d11") {
-        std::printf("usage: renderer_scene_ext_tests --backend=vulkan|d3d11 [doctest options]\n");
-        return 2;
-    }
-    g_desc.backend = backend == "vulkan" ? eng::rhi::Backend::Vulkan : eng::rhi::Backend::D3D11;
-    g_desc.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
-    g_desc.assetDir = u8(ENG_TEST_ASSET_DIR);
-    {
-        auto r = eng::Renderer::create(g_desc);
-        if (!r) {
-            if (r.error().exitCode == 3) {
-                std::printf("SKIP: backend %s not available: %s\n", backend.c_str(), r.error().message.c_str());
-                return 77;
-            }
-            std::printf("FAIL: backend %s: exit %d: %s\n", backend.c_str(), r.error().exitCode, r.error().message.c_str());
-            return 1;
-        }
-    }
-    doctest::Context ctx(static_cast<int>(args.size()), args.data());
-    return ctx.run();
+    return eng::test::rendererTestMain(argc, argv, "renderer_scene_ext_tests",
+                                       {"vulkan", "d3d11", "d3d12"}, g_desc);
 }
 
 namespace {
@@ -133,11 +105,10 @@ uint64_t channelSum(const eng::Image& img, int c) {
 // A copy of a Sample-Assets .gltf (with its .bin) without KHR_node_visibility, in a temp directory.
 fs::path withoutVisibility(const char* model) {
     const fs::path src = sample(model);
-    // One directory per backend process: ctest -j runs the vulkan and d3d11 binaries at once (plan F6 Task 6 fix of a
+    // One directory per backend process: ctest -j runs the backends' binaries at once (plan F6 Task 6 fix of a
     // remove_all collision).
     const fs::path dir = fs::temp_directory_path() /
-                         u8(std::string("eng f6t3 ") + (g_desc.backend == eng::rhi::Backend::Vulkan ? "vk " : "d3d ") +
-                            model);
+                         u8(std::string("eng f6t3 ") + eng::rhi::toString(g_desc.backend) + " " + model);
     fs::remove_all(dir);
     fs::create_directories(dir);
     nlohmann::json j = readJson(src);

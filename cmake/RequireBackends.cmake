@@ -1,6 +1,6 @@
 # ENG_REQUIRE_RHI_BACKENDS (plan F3 Task 1): the RHI backends this build must contain. Configure fails when a
 # listed backend is not built (e.g. the Vulkan SDK was not found), instead of a build that silently tests fewer
-# backends. Default "vulkan;d3d11" on Windows, empty elsewhere (cmake/Dependencies.cmake).
+# backends. Default "vulkan;d3d11;d3d12" on Windows, empty elsewhere (cmake/Dependencies.cmake).
 #
 # Script mode (tests/unit/scripts/test_ctest_rules.py):
 #   cmake -DENG_REQUIRE_RHI_BACKENDS="vulkan;d3d11" -DENG_BUILT_RHI_BACKENDS="vulkan" -P cmake/RequireBackends.cmake

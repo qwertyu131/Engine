@@ -1,7 +1,7 @@
 // Reference mode (plan F3 Task 5, spec K-B): the IBL of glTF-Sample-Renderer v1.1.0 on both paths, the reference-mode
 // cvars, and the fit camera on degenerate scenes (Review Focus 5).
 //
-//   renderer_reference_tests --backend=vulkan|d3d11|d3d11-fl10_0 [doctest options]
+//   renderer_reference_tests --backend=vulkan|d3d11|d3d12|d3d11-fl10_0 [doctest options]
 //
 // Cases:
 //   - ibl::Params defaults are iblSampler's constructor values (ibl_sampler.js) and the mip count rule;
@@ -25,7 +25,7 @@
 #include "settings/Scalability.h"
 
 #include <doctest/doctest.h>
-#include "../common/CrashReport.h"
+#include "RendererTestMain.h"
 #include <nlohmann/json.hpp>
 
 #include <cmath>
@@ -726,38 +726,6 @@ TEST_CASE("Review Focus 5: degenerate scenes give a finite fit camera and a back
 }
 
 int main(int argc, char** argv) {
-    eng::test::installCrashReport(); // first-chance crash stack + minidump (tests/unit/common/CrashReport.h)
-    std::vector<char*> args;
-    std::string backend;
-    for (int i = 0; i < argc; ++i) {
-        if (std::strncmp(argv[i], "--backend=", 10) == 0) {
-            backend = argv[i] + 10;
-        } else {
-            args.push_back(argv[i]);
-        }
-    }
-    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d11-warp" && backend != "d3d11-fl10_0") {
-        std::printf("usage: renderer_reference_tests --backend=vulkan|d3d11|d3d11-warp|d3d11-fl10_0 [doctest options]\n");
-        return 2;
-    }
-    g_backendName = backend;
-    g_desc.backend = backend == "vulkan" ? eng::rhi::Backend::Vulkan : eng::rhi::Backend::D3D11;
-    g_desc.warp = backend == "d3d11-warp"; // the LUT grazing-column evidence case (unit.reference.lut_grazing.d3d11-warp)
-    g_desc.d3d11FeatureLevelCap = backend == "d3d11-fl10_0" ? 0xa000 : 0;
-    {
-        eng::RendererDesc d = g_desc;
-        d.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
-        d.assetDir = assets();
-        auto r = eng::Renderer::create(d);
-        if (!r) {
-            if (r.error().exitCode == 3) {
-                std::printf("SKIP: backend %s not available: %s\n", backend.c_str(), r.error().message.c_str());
-                return 77;
-            }
-            std::printf("FAIL: backend %s: exit %d: %s\n", backend.c_str(), r.error().exitCode, r.error().message.c_str());
-            return 1;
-        }
-    }
-    doctest::Context ctx(static_cast<int>(args.size()), args.data());
-    return ctx.run();
+    return eng::test::rendererTestMain(argc, argv, "renderer_reference_tests",
+                                       {"vulkan", "d3d11", "d3d12", "d3d11-warp", "d3d11-fl10_0"}, g_desc, &g_backendName);
 }

@@ -75,7 +75,7 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
     const nlohmann::json summary = readJson(dir / "summary.json");
     const nlohmann::json base = readJson(u8(ENG_TEST_DATA_DIR) / "pbr_base_bindings_t3.json");
     std::map<std::string, eng::rhi::ShaderPack> packs;
-    for (const char* target : {"spirv", "dxbc"}) {
+    for (const char* target : {"spirv", "dxbc", "dxil"}) {
         auto p = eng::rhi::ShaderPack::open(dir / (std::string(target) + ".shaderpack"));
         REQUIRE_MESSAGE(p.has_value(), (p ? std::string() : p.error().message));
         packs.emplace(target, std::move(*p));
@@ -119,7 +119,8 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
         if (entry == "PSMain") {
             ++keys[target];
         }
-        if (!bits.layer && !bits.transmission) {
+        // dxil has no Task 3 record (plan F7): its base keys equal the spirv ones by construction (one T2 source).
+        if (!bits.layer && !bits.transmission && target != "dxil") {
             const std::string t3 = key.substr(0, key.size() - std::string("_LAYER0_TRANS0").size());
             REQUIRE(key.ends_with("_LAYER0_TRANS0"));
             const nlohmann::json& want = base.at("targets").at(target).at(t3).at(entry);
@@ -132,6 +133,8 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
     CHECK(keys["dxbc"] == 40);  // T0 + T1
     CHECK(fullKeys["spirv"] == 4); // the four deform combinations
     CHECK(fullKeys["dxbc"] == 8);  // x T0 / T1
+    CHECK(keys["dxil"] == 20);     // plan F7 Task 5: D3D12, T2 only
+    CHECK(fullKeys["dxil"] == 4);
     CHECK(baseKeys == 2 * (8 + 16)); // VSMain + PSMain of every Task 3 key
     CHECK(eng::renderer::pbrSamplerBudget({}) == 8);
     CHECK(eng::renderer::pbrSamplerBudget({false, true, false}) == 13);

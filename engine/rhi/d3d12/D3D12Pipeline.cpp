@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <string>
 
 namespace eng::rhi::d3d12 {
@@ -51,6 +52,60 @@ bool isMorphStorage(const ReflectedResource& r) {
 }
 
 } // namespace
+
+// Container: "DXBC", 16-byte hash, u16 x 2 version, u32 size, u32 part count, u32 offsets; a part: four-character name, u32
+// size, data. ISG1: u32 count, u32 offset of the elements; an element (32 bytes): u32 stream, name offset, index, system
+// value (0 = none), component type (1 uint, 2 int, 3 float), register, u8 masks, u32 minimum precision. Offsets count from
+// the start of the part's data.
+std::optional<std::vector<SignatureInput>> readInputSignature(std::span<const uint8_t> c) {
+    const auto u32 = [&](size_t at) -> std::optional<uint32_t> {
+        if (at > c.size() || c.size() - at < 4) {
+            return std::nullopt;
+        }
+        uint32_t v = 0;
+        std::memcpy(&v, c.data() + at, 4);
+        return v;
+    };
+    const auto parts = u32(28);
+    if (!parts || *parts > 64) {
+        return std::nullopt;
+    }
+    std::vector<SignatureInput> out;
+    for (uint32_t i = 0; i < *parts; ++i) {
+        const auto at = u32(32 + 4 * size_t(i));
+        const auto size = at ? u32(size_t(*at) + 4) : std::nullopt;
+        if (!size || c.size() - *at - 8 < *size) {
+            return std::nullopt;
+        }
+        if (std::memcmp(c.data() + *at, "ISG1", 4) != 0) {
+            continue;
+        }
+        const size_t data = size_t(*at) + 8;
+        const auto count = u32(data), first = u32(data + 4);
+        if (!count || !first || *count > D3D12_VS_INPUT_REGISTER_COUNT) {
+            return std::nullopt;
+        }
+        for (uint32_t e = 0; e < *count; ++e) {
+            const size_t el = data + *first + 32 * size_t(e);
+            const auto name = u32(el + 4), index = u32(el + 8), system = u32(el + 12), type = u32(el + 16);
+            if (!name || !index || !system || !type || *name >= *size) {
+                return std::nullopt;
+            }
+            if (*system != 0) {
+                continue; // SV_VertexID, SV_InstanceID
+            }
+            const char* text = reinterpret_cast<const char*>(c.data() + data + *name);
+            SignatureInput in;
+            in.semantic.assign(text, strnlen(text, *size - *name));
+            std::transform(in.semantic.begin(), in.semantic.end(), in.semantic.begin(),
+                           [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+            in.index = *index;
+            in.format = *type == 1 ? DXGI_FORMAT_R32_UINT : *type == 2 ? DXGI_FORMAT_R32_SINT : DXGI_FORMAT_R32_FLOAT;
+            out.push_back(std::move(in));
+        }
+    }
+    return out;
+}
 
 Result<PipelineHandle> D3D12Device::createGraphicsPipeline(const GraphicsPipelineDesc& desc) {
     if (removed()) {
@@ -109,6 +164,29 @@ Result<PipelineHandle> D3D12Device::createGraphicsPipeline(const GraphicsPipelin
                             instanced ? D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA
                                       : D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
                             instanced ? 1u : 0u});
+    }
+    // The signature's inputs the entry point does not read: the attribute with that semantic, or else the first component of
+    // buffer 0 (the value is never used, but the element must exist).
+    for (const SignatureInput& in : vs->inputs) {
+        if (std::find(names.begin(), names.end(), std::pair{in.semantic, in.index}) != names.end()) {
+            continue;
+        }
+        D3D12_INPUT_ELEMENT_DESC e{nullptr, in.index, in.format, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0};
+        UINT slot = 0;
+        for (const VertexAttribute& a : desc.vertexLayout.attributes) {
+            if (splitSemantic(a.semantic) == std::pair{in.semantic, in.index} && a.buffer < p.strides.size()) {
+                e.Format = toDxgiFormat(a.format);
+                e.AlignedByteOffset = a.offset;
+                slot = a.buffer;
+            }
+        }
+        e.InputSlot = slot;
+        if (slot < desc.vertexLayout.buffers.size() && desc.vertexLayout.buffers[slot].perInstance) {
+            e.InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA;
+            e.InstanceDataStepRate = 1;
+        }
+        names.emplace_back(in.semantic, in.index);
+        elements.push_back(e);
     }
     for (size_t i = 0; i < elements.size(); ++i) {
         elements[i].SemanticName = names[i].first.c_str();

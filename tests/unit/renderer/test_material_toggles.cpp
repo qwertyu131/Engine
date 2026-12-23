@@ -2,7 +2,7 @@
 // Review Focus 5; Review Focus 4's render of a material with every extension on T0). Offscreen 384 x 384, magenta
 // r.Background=Color, normal mode unless stated.
 //
-//   renderer_material_toggle_tests --backend=vulkan|d3d11 [doctest options]   (ctest unit.renderer.material_toggles.<b>)
+//   renderer_material_toggle_tests --backend=vulkan|d3d11|d3d12 [doctest options]   (ctest unit.renderer.material_toggles.<b>)
 //
 //   churn        AnimationPointerUVs (its material uses clearcoat, sheen, specular, iridescence, anisotropy,
 //                transmission, volume, diffuse transmission, unlit and texture transforms, every one animated) with its
@@ -25,7 +25,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "FacadeTestUtil.h"
 
-#include "../common/CrashReport.h"
+#include "RendererTestMain.h"
 
 #include <algorithm>
 #include <cstring>
@@ -129,36 +129,8 @@ void churn(const std::string& what) {
 } // namespace
 
 int main(int argc, char** argv) {
-    eng::test::installCrashReport();
-    std::vector<char*> args;
-    for (int i = 0; i < argc; ++i) {
-        if (std::strncmp(argv[i], "--backend=", 10) == 0) {
-            g_backend = argv[i] + 10;
-        } else {
-            args.push_back(argv[i]);
-        }
-    }
-    if (g_backend != "vulkan" && g_backend != "d3d11") {
-        std::printf("usage: renderer_material_toggle_tests --backend=vulkan|d3d11 [doctest options]\n");
-        return 2;
-    }
-    g_desc.backend = g_backend == "vulkan" ? eng::rhi::Backend::Vulkan : eng::rhi::Backend::D3D11;
-    g_desc.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
-    g_desc.assetDir = u8(ENG_TEST_ASSET_DIR);
-    {
-        auto r = eng::Renderer::create(g_desc);
-        if (!r) {
-            if (r.error().exitCode == 3) {
-                std::printf("SKIP: backend %s not available: %s\n", g_backend.c_str(), r.error().message.c_str());
-                return 77;
-            }
-            std::printf("FAIL: backend %s: exit %d: %s\n", g_backend.c_str(), r.error().exitCode,
-                        r.error().message.c_str());
-            return 1;
-        }
-    }
-    doctest::Context ctx(static_cast<int>(args.size()), args.data());
-    return ctx.run();
+    return eng::test::rendererTestMain(argc, argv, "renderer_material_toggle_tests",
+                                       {"vulkan", "d3d11", "d3d12"}, g_desc, &g_backend);
 }
 
 TEST_SUITE("renderer.material_toggles") {

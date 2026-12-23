@@ -127,6 +127,7 @@ tests/
 - **pbr permütasyon anahtarı (plan F6 Task 4, 2026-12-04):** `T<t>_SKIN<s>_MORPH<m>_UNLIT<u>_LAYER<l>_TRANS<x>` (`FG_CLEARCOAT_SHEEN_SPEC` → `LAYER`, `FG_TRANSMISSION_VOLUME` → `TRANS`; `permutations.json` `"exclusive"`: UNLIT1 lit grupları dışlar); tier başına 4 deform × (1 unlit + 4 lit) = 20 anahtar: spirv 20, dxbc 40 (T0 + T1), ≤ 64 (K-A). Aşağıdaki F1 / F2 kayıtlarındaki `T2_SKIN0_MORPH0_UNLIT0` gibi anahtarlar o fazların biçimidir; bugünkü karşılığı sonuna `_LAYER0_TRANS0` eklenmiş hâlidir. shadow anahtarı değişmedi (`T<t>_SKIN<s>_MORPH<m>`).
 - **Spike kabul kriteri:** tek bir tam glTF PBR shader'ı (metal-roughness + normal + emissive + occlusion + skin + morph) tüm 6 hedefe derlenir; Windows'ta çalışan 3 backend'de (D3D11, D3D12, Vulkan) aynı görüntüyü verir (FLIP < eşik). Başarısızsa plan revize edilir — sonraki fazlar bu spike'a bağlıdır.
 - **Parite bölünmesi (F2 Task 5, 2026-11-28):** yukarıdaki runtime "aynı görüntü" maddesinin **D3D11 ↔ Vulkan** ayağı F2'de kapandı: `builtin:pbr-spheres` (F1 `pbr.hlsl`; Vulkan `spirv T2_SKIN0_MORPH0_UNLIT0`, D3D11 `dxbc T1_SKIN0_MORPH0_UNLIT0` + UNLIT1 satırı, CPU'da üretilen IBL) iki backend'de render edilir; `tests/golden/f02/cases.json` her backend'i commit edilmiş D3D11 referansına **ve** Vulkan'ı doğrudan D3D11'e karşılaştırır (eşik mean FLIP 0.03, gerekçesi dosyada) ve bağımsız bir Python modelinden (`scripts/f02_pbr_model.py`) gelen mutlak piksel probe'larını kontrol eder. **D3D12 ayağı F7 kapısına taşındı** (D3D12 backend'i F7'de yazılır).
+  **D3D12 leg closed (plan F7 Task 5, 2026-12-22):** `builtin:pbr-spheres` and every other f02..f06 golden case that has a Vulkan and a D3D11 twin renders on D3D12 (`dxil` `T2_*` keys, the full-hardware-tier permutations) and is compared with the case's reference, with the D3D11 render and with the Vulkan render (`run_golden.py --mirror d3d12`, rule in §10).
 
 ## 6. Kapasite çözümleme sistemi (merkez artefakt)
 
@@ -169,6 +170,8 @@ Sonuç her zaman şu üçünden biri: **ON**, **FALLBACK(<belgelenmiş yöntem>)
 | Ray tracing extras (yansıma/gölge) | OFF | OFF | ON (T2+RT) | caps: `rayTracing` = false (D3D11) |
 
 **Yürütülebilir biçim (plan F5 Task 3):** bu tablonun çalışan hâli `engine/renderer/CapabilityTable.cpp`'deki `constexpr kRows[]` dizisidir (her satır bir row id ile başlar, satır başına bir id; tier başına durum + detay, gereken caps, anahtar cvar ve kapalı değerinin metni, asset kullanım yüklemi, hesaplanan detay). Resolver (`resolveCapabilities`, `Renderer::capabilityTable`, `SceneInfo::features`) her satırı ON / FALLBACK(yöntem) / OFF(neden) olarak, cvar'ı ve asset'in onu kullanıp kullanmadığıyla verir; `tests/unit/renderer/test_capabilities.cpp` her (satır, tier) için beklentiyi kontrol eder. Tablo ile kod ayrışırsa kod (ve testi) geçerlidir; bu tablo her faz güncellenir.
+
+**D3D12 measured as T2 (plan F7 Task 5, 2026-12-22):** on D3D12 (RTX 3070 Ti FL 12_2, `docs/caps/d3d12-hw.json`; WARP) every row has the state of the Vulkan T2 row (`test_capabilities`), and the f02..f06 goldens rendered with it pass; the T2+RT rows stay unmeasured.
 
 Not: T0 tablosunun **gerçek** değerleri Faz 2'de D3D11 FL10_0 üzerinde ölçülerek doğrulanır; tablo varsayım değil, test sonucu olur.
 
@@ -263,6 +266,7 @@ Kurallar:
 - `apps/headless`: pencere olmadan, belirtilen backend'de, belirtilen asset + kamera + cvar setiyle render → PNG.
 - `tools/golden`: referans görüntüyle **NVIDIA FLIP** (veya PSNR/SSIM) diff; HTML/MD rapor; eşik aşılırsa non-zero exit.
 - Referanslar: (a) Khronos glTF-Sample-Viewer çıktısı (doğruluk referansı), (b) bizim D3D12 çıktımız (backend'ler arası tutarlılık referansı).
+- **Consistency rule (plan F7 Task 5, `run_golden.py --mirror d3d12`):** each f02..f06 case with a Vulkan and a D3D11 twin also renders on D3D12: mean FLIP against the case's reference at most the larger twin threshold, against our D3D11 render ≤ 0.01, against our Vulkan render ≤ 0.02 (Vulkan's texture filtering differs from D3D's on this GPU), and the sha256 of each D3D12 render equals `tests/golden/f07/render_hashes.<phase>.txt`. A pair may have a larger bound only in `tests/golden/f07/mirror.json` `overrides`, only when the case's own Vulkan-vs-D3D11 mean FLIP is over it too (at most that value + 0.002), with the measured cause as `thresholdReason`. T0 cases (feature level 10_0) have no D3D12 twin.
 - Backend validation layer'ları test modunda zorunlu açık: D3D12 debug layer + GPU-based validation, D3D11 debug, Vulkan validation layers (sync validation dahil), WebGPU error scope'ları. **Validation hatası = test başarısız.**
 - CI: GitHub Actions (repo push'u kullanıcı onayıyla): Windows (build + D3D11 WARP / D3D12 WARP headless — GPU'suz runner'da), Linux (Vulkan lavapipe/SwiftShader), macOS (Metal **sadece build + MSL derleme**, K2), Android (build), Web (build + opsiyonel headless Chrome WebGPU). Gerçek GPU testleri bu makinede yerel çalışır.
 

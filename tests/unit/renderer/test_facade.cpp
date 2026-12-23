@@ -1,7 +1,7 @@
 // Renderer facade (plan F3 Task 4, spec K-D). Uses ONLY include/engine/*.h (the K-D rule the apps follow; the target
 // has no engine-internal include path) plus nlohmann/json for the test's own reading of the glTF files.
 //
-//   renderer_unit_tests --backend=vulkan|d3d11|d3d11-fl10_0 [doctest options]
+//   renderer_unit_tests --backend=vulkan|d3d11|d3d12|d3d11-fl10_0 [doctest options]
 //   (one ctest entry per backend configuration, exit 77 = absent; d3d11-fl10_0 = D3D11 capped at FL10_0 = T0: SM 4.0
 //   shaders, the skin cbuffer, morph targets as vertex attributes)
 //
@@ -42,48 +42,13 @@
 #include <string>
 
 #include "FacadeTestUtil.h"
-#include "../common/CrashReport.h"
+#include "RendererTestMain.h"
 
 using namespace facade_test;
 
 int main(int argc, char** argv) {
-    eng::test::installCrashReport(); // first-chance crash stack + minidump (tests/unit/common/CrashReport.h)
-    std::vector<char*> args;
-    std::string backend;
-    for (int i = 0; i < argc; ++i) {
-        if (std::strncmp(argv[i], "--backend=", 10) == 0) {
-            backend = argv[i] + 10;
-        } else {
-            args.push_back(argv[i]);
-        }
-    }
-    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d11-fl10_0") {
-        std::printf("usage: renderer_unit_tests --backend=vulkan|d3d11|d3d11-fl10_0 [doctest options]\n");
-        return 2;
-    }
-    g_desc.backend = backend == "vulkan" ? eng::rhi::Backend::Vulkan : eng::rhi::Backend::D3D11;
-    g_desc.d3d11FeatureLevelCap = backend == "d3d11-fl10_0" ? 0xa000 : 0;
-    g_desc.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
-    g_desc.assetDir = u8(ENG_TEST_ASSET_DIR);
-    {
-        eng::RendererDesc d = g_desc;
-        d.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
-        d.assetDir = u8(ENG_TEST_ASSET_DIR);
-        auto r = eng::Renderer::create(d);
-        if (!r) {
-            if (r.error().exitCode == 3) {
-                std::printf("SKIP: backend %s not available: %s\n", backend.c_str(), r.error().message.c_str());
-                return 77;
-            }
-            std::printf("FAIL: backend %s: exit %d: %s\n", backend.c_str(), r.error().exitCode, r.error().message.c_str());
-            return 1;
-        }
-        std::printf("renderer backend: %s (%s, %s, tier %d)\n", backend.c_str(), (*r)->caps().adapterName.c_str(),
-                    (*r)->caps().apiVersion.c_str(), (*r)->caps().tier);
-        std::fflush(stdout);
-    }
-    doctest::Context ctx(static_cast<int>(args.size()), args.data());
-    return ctx.run();
+    return eng::test::rendererTestMain(argc, argv, "renderer_unit_tests",
+                                       {"vulkan", "d3d11", "d3d12", "d3d11-fl10_0"}, g_desc);
 }
 
 TEST_SUITE("renderer.facade") {

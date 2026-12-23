@@ -332,3 +332,12 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 |---|---|
 | `FrameStats::gpuFrameMs` (appended) | GPU milliseconds from the first to the last command of the last finished frame, from timestamp queries (`rhi::DeviceCaps::timestampQueries`; 0 without them or before the first finished frame). Offscreen it is the last `renderFrame`; in a window an earlier frame, because reading never waits. Uploads and readbacks are not part of a frame |
 | headless `--bench`: the `frame_stats` line ends with `gpu_frame_ms=<f>` (average over the timed frames) | the K-E cross-backend table (`scripts/bench_compare.py --cross`) |
+
+## F7 (plan F7 Task 5): D3D12 renders the goldens
+
+| Change | Why |
+|---|---|
+| glTF scenes render on `Backend::D3D12` (tier 2: the shader key's tier comes from `rhi::DeviceCaps::tier`, not from the backend id) | plan F7 Task 5 |
+| `RendererDesc::gpuValidation` (default true, D3D12 only): GPU-based validation together with `validation` | plan F7 D6: on in headless and tests; an interactive host may turn it off. Two live D3D12 devices of one process need the same `validation` / `gpuValidation` values (Error{2}) |
+| `Renderer::finish()` destroys the device after it released everything. On D3D12 with validation an object that outlives the device is a validation message: Error{4} "d3d12: <n> live object(s) at device teardown; first: <text>", counted in `validationErrorCount()`. A second call returns the first call's result; `instantiate` after it is Error{2}, `resize` / `setVsync` do nothing | the debug layer reports live objects only at the device's destruction; hosts keep one rule (finish, then the count) for their exit code |
+| headless `--dump-caps` / `--dump-cvars` without a scene also calls `finish()`, so a message of the device's own teardown is exit 4 | the same rule for every device headless creates |

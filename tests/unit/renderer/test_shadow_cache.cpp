@@ -1,6 +1,6 @@
 // Shadow tile cache and point-shadow budget (plan F5 Task 5): r.Shadow.Cache and r.Shadow.MaxPointLights.
 //
-//   renderer_shadow_tests --backend=vulkan|d3d11|d3d11-fl10_0 [doctest options]  (ctest unit.renderer.shadow.<backend>)
+//   renderer_shadow_tests --backend=vulkan|d3d11|d3d12|d3d11-fl10_0 [doctest options]  (ctest unit.renderer.shadow.<backend>)
 //
 //   planner      planShadows (engine internals, no GPU): r.Shadow.MaxPointLights keeps the N point lights with the
 //                largest intensity / max(distance to the camera, 0.1)^2 (ties by index; disabled lights never count),
@@ -31,7 +31,7 @@
 #include <string>
 #include <vector>
 
-#include "../common/CrashReport.h"
+#include "RendererTestMain.h"
 #include "FacadeTestUtil.h"
 #include "core/Log.h"
 #include "renderer/Shadows.h"
@@ -39,37 +39,8 @@
 using namespace facade_test;
 
 int main(int argc, char** argv) {
-    eng::test::installCrashReport();
-    std::vector<char*> args;
-    std::string backend;
-    for (int i = 0; i < argc; ++i) {
-        if (std::strncmp(argv[i], "--backend=", 10) == 0) {
-            backend = argv[i] + 10;
-        } else {
-            args.push_back(argv[i]);
-        }
-    }
-    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d11-fl10_0") {
-        std::printf("usage: renderer_shadow_tests --backend=vulkan|d3d11|d3d11-fl10_0 [doctest options]\n");
-        return 2;
-    }
-    g_desc.backend = backend == "vulkan" ? eng::rhi::Backend::Vulkan : eng::rhi::Backend::D3D11;
-    g_desc.d3d11FeatureLevelCap = backend == "d3d11-fl10_0" ? 0xa000 : 0;
-    g_desc.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
-    g_desc.assetDir = u8(ENG_TEST_ASSET_DIR);
-    {
-        auto r = eng::Renderer::create(g_desc);
-        if (!r) {
-            if (r.error().exitCode == 3) {
-                std::printf("SKIP: backend %s not available: %s\n", backend.c_str(), r.error().message.c_str());
-                return 77;
-            }
-            std::printf("FAIL: backend %s: exit %d: %s\n", backend.c_str(), r.error().exitCode, r.error().message.c_str());
-            return 1;
-        }
-    }
-    doctest::Context ctx(static_cast<int>(args.size()), args.data());
-    return ctx.run();
+    return eng::test::rendererTestMain(argc, argv, "renderer_shadow_tests",
+                                       {"vulkan", "d3d11", "d3d12", "d3d11-fl10_0"}, g_desc);
 }
 
 namespace {
