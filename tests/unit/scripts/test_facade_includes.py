@@ -2,9 +2,9 @@
 
 Mechanical check, two parts:
   - includes: every #include of apps/** names a standard header, a public facade header <engine/...>, Dear ImGui
-    (<imgui.h>, the facade's debug UI), an app-local header, or a tools/golden header (PNG / UTF-8 helpers of the test
-    tooling); never an engine-internal path (core/, rhi/, asset/, scene/, renderer/, platform/, ui/) or a moved
-    built-in scene header;
+    (<imgui.h>, the facade's debug UI), nlohmann/json (the --interact script, plan F16 Task 6), an app-local header, or a
+    tools/golden header (PNG / UTF-8 helpers of the test tooling); never an engine-internal path (core/, rhi/, asset/,
+    scene/, renderer/, platform/, ui/) or a moved built-in scene header;
   - CMake: the apps link engine::facade and no other engine:: target.
 """
 from __future__ import annotations
@@ -19,6 +19,7 @@ APPS = REPO / "apps"
 INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
 INTERNAL = ("core/", "rhi/", "asset/", "scene/", "renderer/", "platform/", "ui/")
 MOVED = {"Scenes.h", "SceneUtil.h", "Ibl.h"}  # the F2 built-in scenes, now engine/renderer/builtin
+THIRD_PARTY = {"nlohmann/json.hpp"}            # exact names; not an engine header (plan F16 Task 6: InteractScript.cpp)
 GOLDEN_TOOLS = {"Image.h", "Utf8.h"}           # tools/golden (test tooling, not the engine)
 
 
@@ -36,7 +37,7 @@ def violations() -> list[str]:
                 bad.append(rel + " (engine-internal)")
             elif kind == '"' and name not in local and name not in GOLDEN_TOOLS:
                 bad.append(rel + " (not an app-local or tools/golden header)")
-            elif kind == "<" and "/" in name and not name.startswith("engine/"):
+            elif kind == "<" and "/" in name and not name.startswith("engine/") and name not in THIRD_PARTY:
                 bad.append(rel + " (a path outside include/engine)")
     return bad
 

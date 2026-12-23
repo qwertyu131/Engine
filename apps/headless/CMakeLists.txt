@@ -9,9 +9,9 @@ add_library(headless_core STATIC
 target_include_directories(headless_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(headless_core PUBLIC golden_core)
 
-add_executable(headless main.cpp)
+add_executable(headless main.cpp InteractScript.h InteractScript.cpp)
 # K-D: the facade only (its public include path is include/; tests/unit/scripts/test_facade_includes.py checks it).
-target_link_libraries(headless PRIVATE engine::facade headless_core golden_core)
+target_link_libraries(headless PRIVATE engine::facade headless_core golden_core nlohmann_json::nlohmann_json)
 # Default --shader-dir: the build tree's shader library (UTF-8 path; plan F2 Task 2).
 if(TARGET shaders)
     target_compile_definitions(headless PRIVATE ENG_DEFAULT_SHADER_DIR="${ENG_SHADER_LIB_DIR}")

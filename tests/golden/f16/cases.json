@@ -1,0 +1,602 @@
+{
+ "phase": "f16",
+ "comment": "Plan F16 Task 6. <name>: an asset of scripts/make_f16_assets.py after its --interact script; it must have the bytes of <name>.end, the asset with the end state in its JSON and no graph (sameAs). <name>.rest: the asset without the script, which must look different. <name>.d3d11_fl10_0: tier T0. MagicBall and Events (Khronos interactivity test assets) have only a hash: MagicBall contains a trademark (LicenseRef-LegalMark-NeedleTools), so no image of it is committed.",
+ "cases": [
+  {
+   "name": "click.end.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/click.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "click.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/click.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/click.json",
+   "sameAs": "click.end.vulkan"
+  },
+  {
+   "name": "click.rest.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/click.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true,
+   "differsFrom": {
+    "case": "click.vulkan",
+    "minMeanFlip": 0.01
+   }
+  },
+  {
+   "name": "click.end.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/click.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "click.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/click.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/click.json",
+   "sameAs": "click.end.d3d11"
+  },
+  {
+   "name": "click.end.d3d11_fl10_0",
+   "backend": "d3d11",
+   "d3d11FeatureLevel": "10_0",
+   "scene": "tests/assets/f16/click.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "click.d3d11_fl10_0",
+   "backend": "d3d11",
+   "d3d11FeatureLevel": "10_0",
+   "scene": "tests/assets/f16/click.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/click.json",
+   "sameAs": "click.end.d3d11_fl10_0"
+  },
+  {
+   "name": "hover.end.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/hover.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "hover.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/hover.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/hover.json",
+   "sameAs": "hover.end.vulkan"
+  },
+  {
+   "name": "hover.end.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/hover.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "hover.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/hover.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/hover.json",
+   "sameAs": "hover.end.d3d11"
+  },
+  {
+   "name": "hover.in.end.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/hover.in.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "hover.in.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/hover.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/hover.in.json",
+   "sameAs": "hover.in.end.vulkan"
+  },
+  {
+   "name": "hover.in.rest.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/hover.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true,
+   "differsFrom": {
+    "case": "hover.in.vulkan",
+    "minMeanFlip": 0.01
+   }
+  },
+  {
+   "name": "hover.in.end.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/hover.in.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "hover.in.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/hover.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/hover.in.json",
+   "sameAs": "hover.in.end.d3d11"
+  },
+  {
+   "name": "animation.end.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/animation.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "animation.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/animation.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/animation.json",
+   "sameAs": "animation.end.vulkan"
+  },
+  {
+   "name": "animation.rest.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/animation.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true,
+   "differsFrom": {
+    "case": "animation.vulkan",
+    "minMeanFlip": 0.01
+   }
+  },
+  {
+   "name": "animation.end.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/animation.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "animation.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/animation.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/animation.json",
+   "sameAs": "animation.end.d3d11"
+  },
+  {
+   "name": "morph.end.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/morph.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "morph.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/morph.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/morph.json",
+   "sameAs": "morph.end.vulkan"
+  },
+  {
+   "name": "morph.rest.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/morph.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true,
+   "differsFrom": {
+    "case": "morph.vulkan",
+    "minMeanFlip": 0.01
+   }
+  },
+  {
+   "name": "morph.end.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/morph.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "morph.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/morph.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/morph.json",
+   "sameAs": "morph.end.d3d11"
+  },
+  {
+   "name": "visibility.end.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/visibility.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "visibility.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/visibility.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/visibility.json",
+   "sameAs": "visibility.end.vulkan"
+  },
+  {
+   "name": "visibility.rest.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/visibility.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true,
+   "differsFrom": {
+    "case": "visibility.vulkan",
+    "minMeanFlip": 0.01
+   }
+  },
+  {
+   "name": "visibility.end.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/visibility.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "visibility.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/visibility.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/visibility.json",
+   "sameAs": "visibility.end.d3d11"
+  },
+  {
+   "name": "delays.end.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/delays.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "delays.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/delays.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/delays.json",
+   "sameAs": "delays.end.vulkan"
+  },
+  {
+   "name": "delays.rest.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/delays.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true,
+   "differsFrom": {
+    "case": "delays.vulkan",
+    "minMeanFlip": 0.01
+   }
+  },
+  {
+   "name": "delays.end.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/delays.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "delays.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/delays.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/delays.json",
+   "sameAs": "delays.end.d3d11"
+  },
+  {
+   "name": "light.end.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/light.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1",
+    "r.ReferenceMode.Punctual=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "light.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/light.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1",
+    "r.ReferenceMode.Punctual=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/light.json",
+   "sameAs": "light.end.vulkan"
+  },
+  {
+   "name": "light.rest.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/f16/light.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1",
+    "r.ReferenceMode.Punctual=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true,
+   "differsFrom": {
+    "case": "light.vulkan",
+    "minMeanFlip": 0.01
+   }
+  },
+  {
+   "name": "light.end.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/light.end.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1",
+    "r.ReferenceMode.Punctual=1"
+   ],
+   "pngChannels": 3,
+   "hashOnly": true
+  },
+  {
+   "name": "light.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/f16/light.gltf",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1",
+    "r.ReferenceMode.Punctual=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/assets/f16/light.json",
+   "sameAs": "light.end.d3d11"
+  },
+  {
+   "name": "MagicBall.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/glTF-Test-Assets-Interactivity/Models/MagicBall/glTF-Binary/MagicBall.glb",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/golden/f16/MagicBall.json",
+   "hashOnly": true
+  },
+  {
+   "name": "MagicBall.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/glTF-Test-Assets-Interactivity/Models/MagicBall/glTF-Binary/MagicBall.glb",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/golden/f16/MagicBall.json",
+   "hashOnly": true
+  },
+  {
+   "name": "Events.vulkan",
+   "backend": "vulkan",
+   "scene": "tests/assets/glTF-Test-Assets-Interactivity/Models/Events/glTF-Binary/Events.glb",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/golden/f16/Events.json",
+   "hashOnly": true
+  },
+  {
+   "name": "Events.d3d11",
+   "backend": "d3d11",
+   "scene": "tests/assets/glTF-Test-Assets-Interactivity/Models/Events/glTF-Binary/Events.glb",
+   "width": 256,
+   "height": 256,
+   "cvars": [
+    "r.ReferenceMode=1"
+   ],
+   "pngChannels": 3,
+   "interact": "tests/golden/f16/Events.json",
+   "hashOnly": true
+  }
+ ]
+}
