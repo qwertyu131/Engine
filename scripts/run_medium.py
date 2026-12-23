@@ -17,6 +17,9 @@ layer is an explicit layer and stays on. Nothing on the machine changes.
 Nothing is left behind: the tree runs in a job that ends with this process, also when this process is killed, and Windows
 error dialogs are off in it, so a program that cannot start fails at once instead of waiting for a click.
 
+Speed (plan F6b, Q3): Windows may run windowless processes on the efficiency cores only, about 10 times slower. This process
+and every process of the job are opted out of that throttling (SetProcessInformation, per process, normal priority).
+
 Exit code: the child's (77 = skipped and crash codes such as 0xC0000005 included), or 2 for a usage error or a command that
 does not start.
 """
@@ -112,7 +115,38 @@ def contain(timeout: float) -> threading.Timer:
     timer = threading.Timer(timeout, expire)
     timer.daemon = True
     timer.start()
+    threading.Thread(target=keep_unthrottled, args=(k, job), daemon=True).start()
     return timer
+
+
+def keep_unthrottled(k, job, interval: float = 0.05) -> None:
+    """Opts every process of `job` out of execution speed throttling, new ones within `interval` seconds. The state is not
+    inherited, so the job's process list is polled. A process that has already ended is skipped."""
+    import ctypes
+    import time
+    from ctypes import wintypes as w
+
+    class ProcessIds(ctypes.Structure):  # JOBOBJECT_BASIC_PROCESS_ID_LIST; a longer list is cut off at 4096 processes
+        _fields_ = [("assigned", w.DWORD), ("count", w.DWORD), ("ids", ctypes.c_size_t * 4096)]
+
+    k.QueryInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD, w.LPVOID]
+    k.OpenProcess.restype = w.HANDLE
+    k.SetProcessInformation.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD]
+    k.CloseHandle.argtypes = [w.HANDLE]
+    basic_process_id_list, process_set_information, power_throttling = 3, 0x200, 4
+    opted_out = (w.ULONG * 3)(1, 1, 0)  # version 1, control: execution speed, state: not throttled
+    ids = ProcessIds()
+    done: set[int] = set()
+    while True:
+        k.QueryInformationJobObject(job, basic_process_id_list, ctypes.byref(ids), ctypes.sizeof(ids), None)
+        current = set(ids.ids[:ids.count])
+        for pid in current - done:
+            handle = k.OpenProcess(process_set_information, False, pid)
+            if handle:
+                k.SetProcessInformation(handle, power_throttling, opted_out, ctypes.sizeof(opted_out))
+                k.CloseHandle(handle)
+        done = current
+        time.sleep(interval)
 
 
 def _elevated() -> bool:
