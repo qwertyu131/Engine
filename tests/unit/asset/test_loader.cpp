@@ -799,8 +799,7 @@ TEST_CASE("Extensions.cpp (plan F6 Task 3): unlit, emissive_strength, ior, KHR_n
     // No Sample-Asset uses a later-phase extension without requiring it any more (unit.asset.conformance's info
     // checks count 0 since plan F6 Task 8), so the info rule is checked here on a minimal file: a used later-phase
     // extension loads with the "parsed and ignored, supported from <phase>" info line.
-    const std::filesystem::path tmp =
-        std::filesystem::temp_directory_path() / u8path("eng_f06t8_later_phase ç.gltf");
+    const std::filesystem::path tmp = tempFile("eng_f06t8_later_phase ç", ".gltf");
     {
         std::ofstream out(tmp, std::ios::binary);
         out << R"({"asset": {"version": "2.0"}, "extensionsUsed": ["EXT_lights_image_based"]})";
