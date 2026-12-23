@@ -5,7 +5,8 @@
 // results. Order inside a tick:
 //   0. playing animations and property interpolations are applied for the tick's time;
 //   1. the first tick only: every event/onStart node, in JSON order;
-//   2. the host events of send(), in call order;
+//   2. the host events of send(), in call order; then the hover target is found again, because a node can move under a
+//      pointer at rest, and onHoverOut / onHoverIn run when it changed (Hover.h); then the select() gestures;
 //   3. time-driven work due at or before the tick's time, by due time, then by creation: delays, the ends of
 //      interpolations and animations. While such a flow runs, "now" is its due time, so one long tick and many short ones
 //      run the same delays in the same order;
@@ -14,6 +15,7 @@
 // time-driven flow (3) ended.
 #include "interactivity/Evaluator.h"
 #include "interactivity/Graph.h"
+#include "interactivity/Hover.h"
 
 #include <array>
 #include <cstdint>
@@ -97,6 +99,8 @@ struct PropertyAccess {
     // Called by the constructor of the runtime with itself and by its destructor with null; one runtime at a time.
     virtual void attach([[maybe_unused]] const RuntimeState* runtime) {}
     virtual AnimationControl* animations() { return nullptr; }
+    // The parent of a glTF node; without it hover and select events do not bubble.
+    virtual std::optional<uint32_t> parent([[maybe_unused]] uint32_t node) const { return std::nullopt; }
     // Work done so far beyond one unit per call; counted against RuntimeLimits::maxWorkPerTick.
     virtual uint64_t work() const { return 0; }
 };
@@ -116,6 +120,15 @@ public:
     // Host -> graph, delivered in the next tick in call order. An unknown event id is ignored; an argument with an unknown
     // id or another type too (its socket has the initial value).
     void send(const CustomEvent& event);
+
+    // Pointer input, handled in the next tick. The ray stays until it is changed; nullopt: the pointer left.
+    void setPointer(std::optional<PointerRay> pointer) { m_pointer = pointer; }
+    void select(const PointerRay& pointer); // one select gesture
+    void setHitTest(HitTest test) { m_hitTest = std::move(test); } // called inside tick(); unset: nothing is ever hit
+    // Finds the hovered node also for a graph without event/onHoverIn and event/onHoverOut, which costs a hit test per tick.
+    void setHoverReports(bool on) { m_hoverReports = on; }
+    std::optional<uint32_t> hoveredNode() const { return m_hovered; } // of the last tick
+
     // Graph -> host: the event/send activations with an event id since the last call. At most maxEventsPerTick are kept.
     std::vector<CustomEvent> takeEvents();
     // debug/log and runtime messages since the last call. At most 1000 debug/log lines are kept, then one line with the
@@ -130,6 +143,7 @@ public:
     size_t scheduledWork() const { return m_due.size(); } // entries of the time queue, cancelled ones included
 
 private:
+    using NodeHandlers = std::map<uint32_t, std::vector<uint32_t>>; // glTF node -> graph nodes
     // One activation of an event with the values of its receivers.
     struct Occurrence {
         uint32_t event = 0;
@@ -143,7 +157,8 @@ private:
         Ref ref;                                             // event reference, flow/setDelay lastDelay
         uint64_t inputs = 0;                                 // flow/waitAll: activated inputs
         std::vector<uint8_t> used;                           // flow/multiGate
-        std::shared_ptr<const Occurrence> event;             // event/receive: the last activation
+        // The last activation. event/receive; event/onSelect and event/onHover*: the output values before `event`.
+        std::shared_ptr<const Occurrence> event;
     };
     struct Frame {
         uint32_t node = 0;
@@ -213,7 +228,12 @@ private:
     void sendEvent(uint32_t node);
 
     Ref eventRef();
+    void beginEvent();
+    template <class Prepare> void deliver(const std::vector<uint32_t>& handlers, Prepare&& prepare);
     template <class Prepare> void dispatch(const std::vector<uint32_t>& handlers, Prepare&& prepare);
+    void bubble(const NodeHandlers& handlers, uint32_t node, std::optional<uint32_t> other, std::vector<Value> outputs);
+    void updateHover();
+    void handleSelect(const PointerRay& pointer);
     bool enqueue(std::shared_ptr<const Occurrence> occurrence);
     void drain();
 
@@ -237,6 +257,7 @@ private:
     std::vector<NodeState> m_states;
     std::vector<uint32_t> m_onStart, m_onTick;
     std::vector<std::vector<uint32_t>> m_receivers;  // per event
+    NodeHandlers m_onSelect, m_onHoverIn, m_onHoverOut;
     std::vector<std::vector<Value>> m_eventInitial;  // per event
     std::vector<Value> m_variables;
     std::vector<std::unique_ptr<Interpolation>> m_variableInterpolations; // per variable
@@ -259,7 +280,14 @@ private:
     std::vector<LogLine> m_log;
     uint64_t m_logged = 0; // debug/log lines since takeLog, kept or not
     Ref m_current;         // the event whose handlers run
-    bool m_stopImmediate = false;
+    bool m_stopImmediate = false, m_stopPropagation = false;
+
+    HitTest m_hitTest;
+    std::optional<PointerRay> m_pointer;
+    std::vector<PointerRay> m_selects;
+    std::optional<uint32_t> m_hovered;
+    int32_t m_hoverController = 0; // of m_hovered
+    bool m_hoverReports = false;
 
     bool m_started = false, m_stopped = false, m_timeWarning = false;
     double m_startTime = 0.0, m_lastTime = 0.0;

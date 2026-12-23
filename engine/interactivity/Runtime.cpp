@@ -23,6 +23,9 @@ bool stateful(OpCode op) {
     case OpCode::FlowSetDelay:
     case OpCode::EventOnStart:
     case OpCode::EventOnTick:
+    case OpCode::EventOnSelect:
+    case OpCode::EventOnHoverIn:
+    case OpCode::EventOnHoverOut:
     case OpCode::EventReceive: return true;
     default: return false;
     }
@@ -196,6 +199,17 @@ Runtime::Runtime(std::shared_ptr<const Graph> graph, PropertyAccess& access, con
         case OpCode::EventOnStart: m_onStart.push_back(n); break;
         case OpCode::EventOnTick: m_onTick.push_back(n); break;
         case OpCode::EventReceive: m_receivers[static_cast<size_t>(node.index)].push_back(n); break;
+        // An index the asset does not have is never hit; -1 is the default configuration, which never runs.
+        case OpCode::EventOnSelect:
+        case OpCode::EventOnHoverIn:
+        case OpCode::EventOnHoverOut:
+            if (node.index >= 0) {
+                NodeHandlers& handlers = node.op == OpCode::EventOnSelect    ? m_onSelect
+                                         : node.op == OpCode::EventOnHoverIn ? m_onHoverIn
+                                                                             : m_onHoverOut;
+                handlers[static_cast<uint32_t>(node.index)].push_back(n);
+            }
+            break;
         default: break;
         }
     }
@@ -263,6 +277,18 @@ Value Runtime::read(uint32_t node, uint32_t output) {
             return refValue(s.ref);
         }
         return (s.event ? s.event->values : m_eventInitial[static_cast<size_t>(n.index)])[output - 1];
+    }
+    case OpCode::EventOnSelect:
+    case OpCode::EventOnHoverIn:
+    case OpCode::EventOnHoverOut: { // the event reference is the last output
+        const NodeState& s = state(node);
+        if (output + 1 == n.outputCount) {
+            return refValue(s.ref);
+        }
+        if (s.event) {
+            return s.event->values[output];
+        }
+        return type == Type::Int ? intValue(-1) : defaultValue(type); // the controller index, null, NaN
     }
     default: return defaultValue(type); // an operation of an unknown extension
     }
@@ -442,8 +468,9 @@ void Runtime::execute(const Frame& frame) {
     case OpCode::EventStopPropagation: {
         const bool immediate = input(node, 0).b;
         const Ref r = input(node, 1).ref;
-        if (immediate && r.kind == Ref::Kind::Event && r == m_current) {
-            m_stopImmediate = true;
+        if (r.kind == Ref::Kind::Event && r == m_current) {
+            m_stopPropagation = true;
+            m_stopImmediate = m_stopImmediate || immediate;
         }
         activate(node, 0);
         break;
@@ -651,10 +678,13 @@ Ref Runtime::eventRef() {
     return {Ref::Kind::Event, m_session, 0, 0, ++m_serial};
 }
 
-template <class Prepare>
-void Runtime::dispatch(const std::vector<uint32_t>& handlers, Prepare&& prepare) {
+void Runtime::beginEvent() {
     m_current = eventRef();
-    m_stopImmediate = false;
+    m_stopImmediate = m_stopPropagation = false;
+}
+
+template <class Prepare>
+void Runtime::deliver(const std::vector<uint32_t>& handlers, Prepare&& prepare) {
     // All handlers have the outputs of this event before the first one runs: a flow can read those of a later handler.
     for (const uint32_t node : handlers) {
         if (!spend(1)) {
@@ -671,7 +701,84 @@ void Runtime::dispatch(const std::vector<uint32_t>& handlers, Prepare&& prepare)
         activate(node, 0);
         run();
     }
+}
+
+template <class Prepare>
+void Runtime::dispatch(const std::vector<uint32_t>& handlers, Prepare&& prepare) {
+    beginEvent();
+    deliver(handlers, prepare);
     m_current = {};
+}
+
+// One event occurrence that starts at the glTF node `node` (Hover.h). The handlers of an ancestor get the outputs when the
+// event reaches it.
+void Runtime::bubble(const NodeHandlers& handlers, uint32_t node, std::optional<uint32_t> other, std::vector<Value> outputs) {
+    if (m_stopped || handlers.empty()) {
+        return;
+    }
+    const std::vector<uint32_t> path = eventPath(node, other, [&](uint32_t n) { return m_access.parent(n); });
+    if (!spend(cost(path.size()))) {
+        return;
+    }
+    const auto occurrence = std::make_shared<const Occurrence>(Occurrence{0, std::move(outputs)});
+    beginEvent();
+    for (const uint32_t n : path) {
+        if (const auto it = handlers.find(n); it != handlers.end()) {
+            deliver(it->second, [&](NodeState& s) { s.event = occurrence; });
+        }
+        if (m_stopPropagation || m_stopped) {
+            break;
+        }
+    }
+    m_current = {};
+    drain();
+}
+
+void Runtime::updateHover() {
+    if (!m_hoverReports && m_onHoverIn.empty() && m_onHoverOut.empty()) {
+        m_hovered.reset();
+        return;
+    }
+    const std::optional<scene::Hit> hit = m_pointer && m_hitTest ? m_hitTest(m_pointer->ray, HitFilter::Hover) : std::nullopt;
+    const std::optional<uint32_t> old = m_hovered;
+    const int32_t oldController = m_hoverController;
+    m_hovered = hit ? std::optional(hit->node) : std::nullopt;
+    m_hoverController = m_pointer ? m_pointer->controller : oldController;
+    // Another controller: its target has nothing in common with the one of the old controller.
+    const bool same = m_hoverController == oldController;
+    if (m_hovered == old && same) {
+        return;
+    }
+    const auto outputs = [&](uint32_t node, int32_t controller) {
+        return std::vector<Value>{refValue({Ref::Kind::Node, m_session, node, 0, 0}), intValue(controller)};
+    };
+    const std::optional<uint32_t> now = m_hovered;
+    if (old) {
+        bubble(m_onHoverOut, *old, same ? now : std::nullopt, outputs(*old, oldController));
+    }
+    if (now) {
+        bubble(m_onHoverIn, *now, same ? old : std::nullopt, outputs(*now, m_hoverController));
+    }
+}
+
+void Runtime::select(const PointerRay& pointer) {
+    if (!m_stopped && !m_onSelect.empty()) {
+        m_selects.push_back(pointer);
+    }
+}
+
+void Runtime::handleSelect(const PointerRay& pointer) {
+    const std::optional<scene::Hit> hit = m_hitTest ? m_hitTest(pointer.ray, HitFilter::Select) : std::nullopt;
+    if (!hit) {
+        return;
+    }
+    const auto vector = [](const scene::Vec3& v) {
+        Value value = defaultValue(Type::Float3);
+        std::copy(v.begin(), v.end(), value.f.begin());
+        return value;
+    };
+    bubble(m_onSelect, hit->node, std::nullopt,
+           {refValue({Ref::Kind::Node, m_session, hit->node, 0, 0}), intValue(pointer.controller), vector(hit->point), vector(pointer.ray.origin)});
 }
 
 bool Runtime::enqueue(std::shared_ptr<const Occurrence> occurrence) {
@@ -852,6 +959,15 @@ void Runtime::tick(double seconds) {
             break;
         }
         drain();
+    }
+    if (!m_stopped) {
+        updateHover();
+    }
+    for (const PointerRay& pointer : std::exchange(m_selects, {})) {
+        if (m_stopped) {
+            break;
+        }
+        handleSelect(pointer);
     }
     runDue(seconds);
     dispatch(m_onTick, [&](NodeState& s) {

@@ -11,12 +11,16 @@ add_library(engine_interactivity STATIC
     MathOps.cpp
     Evaluator.h
     Evaluator.cpp
+    Hover.h
+    Hover.cpp
     Runtime.h
     Runtime.cpp
     AnimationControl.h
     AnimationControl.cpp
     ObjectModel.h
     ObjectModel.cpp
+    Session.h
+    Session.cpp
     Cvars.h
     Cvars.cpp)
 add_library(engine::interactivity ALIAS engine_interactivity)

@@ -46,8 +46,13 @@ int main(int argc, char** argv) {
             args.push_back(argv[i]);
         }
     }
+    if (backend == "none") { // the cases that need no device (ctest unit.renderer.picking_parity)
+        args.push_back(const_cast<char*>("--test-suite=renderer.picking_parity"));
+        doctest::Context ctx(static_cast<int>(args.size()), args.data());
+        return ctx.run();
+    }
     if (backend != "vulkan" && backend != "d3d11" && backend != "d3d11-fl10_0") {
-        std::printf("usage: renderer_animation_tests --backend=vulkan|d3d11|d3d11-fl10_0 [doctest options]\n");
+        std::printf("usage: renderer_animation_tests --backend=vulkan|d3d11|d3d11-fl10_0|none [doctest options]\n");
         return 2;
     }
     g_desc.backend = backend == "vulkan" ? eng::rhi::Backend::Vulkan : eng::rhi::Backend::D3D11;

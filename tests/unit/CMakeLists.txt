@@ -352,6 +352,7 @@ if(TARGET shaders)
     # names unit.renderer.anim.<backend> (matched by -R unit.renderer).
     add_executable(renderer_animation_tests renderer/test_animation_facade.cpp renderer/test_deform.cpp
         renderer/test_pointer_facade.cpp
+        renderer/test_picking_parity.cpp
         renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_animation_tests PRIVATE engine::facade engine::renderer engine::scene engine::asset
@@ -371,6 +372,16 @@ if(TARGET shaders)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+    # Plan F16 Task 5: no GPU, so an entry of its own (the entries above have the backend's name).
+    add_test(NAME unit.renderer.picking_parity
+             COMMAND renderer_animation_tests --backend=none --no-version=true)
+    set_tests_properties(unit.renderer.picking_parity PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    if(ENG_ASAN AND MSVC)
+        # The directory of the ASan runtime DLL, as in scene/CMakeLists.txt.
+        get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        set_tests_properties(unit.renderer.picking_parity PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
+    endif()
     if(TEST unit.renderer.anim.d3d11-fl10_0)
         set_tests_properties(unit.renderer.anim.d3d11-fl10_0 PROPERTIES PROCESSORS 4) # CPU IBL, see unit.renderer above
     endif()

@@ -64,6 +64,19 @@ public:
         const auto [it, inserted] = m_ops.emplace(op, m_ops.size());
         if (inserted) {
             m_declarations.push_back({{"op", op}});
+            const bool select = op == "event/onSelect";
+            if (select || op.starts_with("event/onHover")) { // the declaration of an extension's operation has its sockets
+                const auto type = [](Type t) { return json{{"type", static_cast<int>(t)}}; };
+                json& d = m_declarations.back();
+                d["extension"] = select ? "KHR_node_selectability" : "KHR_node_hoverability";
+                json& out = d["outputValueSockets"];
+                out = {{select ? "selectedNode" : "hoveredNode", type(Type::Ref)},
+                       {"controllerIndex", type(Type::Int)},
+                       {"event", type(Type::Ref)}};
+                if (select) {
+                    out["selectionPoint"] = out["selectionRayOrigin"] = type(Type::Float3);
+                }
+            }
         }
         json n = {{"declaration", it->second}};
         if (!values.empty()) {

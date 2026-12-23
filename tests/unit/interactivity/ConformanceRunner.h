@@ -35,9 +35,11 @@ std::vector<ConformanceCase> conformanceCases(const std::filesystem::path& root)
 
 size_t subTestCount(const ConformanceCase& c); // from the oracle
 
-// Ticks at 1/60 s until the duration that test/onStart announces plus one second.
+// Ticks at 1/60 s until the duration that test/onStart announces plus one second. The two InterGlb files run together, with
+// their public events forwarded. The user interactions that the oracle requires are made as rays at the bounds centre of the
+// target node, the forbidden ones too (they must not fire).
 CaseResult runConformanceCase(const ConformanceCase& c);
 
-nlohmann::json toJson(const ConformanceCase& c, const CaseResult& r, bool pending);
+nlohmann::json toJson(const ConformanceCase& c, const CaseResult& r);
 
 } // namespace eng::interactivity::test

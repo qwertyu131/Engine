@@ -11,7 +11,9 @@
 #   runtime_hostile  graphs that never end: stopped by a work cap within 120 s (ASan: 300 s)
 #   object_model  every pointer of the Object Model: type, access, value; interpolation; the write set
 #   animation   effective time, animation/start, stop and stopAt
+#   hover       hover and select events: bubbling, a pointer at rest, skipped nodes, event/stopPropagation
 # interactivity_conformance runs the Khronos test assets; unit.interactivity.conformance.<i> has every fourth case.
+# interactivity_perf measures tick and pick for the phase gate; unit.interactivity.perf_smoke only runs it.
 # The assets come from scripts/fetch_assets.py --only interactivity-assets; a missing checkout is a failure with a hint.
 # Also built under ASan (build/asan, ENG_ASAN).
 add_executable(interactivity_unit_tests
@@ -28,7 +30,8 @@ add_executable(interactivity_unit_tests
     test_runtime_hostile.cpp
     object_model_pointers.inl
     test_object_model.cpp
-    test_animation_control.cpp)
+    test_animation_control.cpp
+    test_hover.cpp)
 target_link_libraries(interactivity_unit_tests PRIVATE engine::interactivity nlohmann_json::nlohmann_json doctest::doctest)
 target_compile_definitions(interactivity_unit_tests PRIVATE
     ENG_TEST_REPO="${PROJECT_SOURCE_DIR}"
@@ -36,7 +39,7 @@ target_compile_definitions(interactivity_unit_tests PRIVATE
 if(MSVC)
     target_compile_options(interactivity_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 endif()
-set(ENG_INTERACTIVITY_SUITES operations invalid graph hostile pointer math value runtime runtime_hostile object_model animation)
+set(ENG_INTERACTIVITY_SUITES operations invalid graph hostile pointer math value runtime runtime_hostile object_model animation hover)
 foreach(suite IN LISTS ENG_INTERACTIVITY_SUITES)
     add_test(NAME unit.interactivity.${suite}
              COMMAND interactivity_unit_tests --test-suite=interactivity.${suite} --no-version=true)
@@ -55,8 +58,7 @@ add_executable(interactivity_conformance
     test_conformance.cpp)
 target_link_libraries(interactivity_conformance PRIVATE engine::interactivity nlohmann_json::nlohmann_json doctest::doctest)
 target_compile_definitions(interactivity_conformance PRIVATE
-    ENG_TEST_INTERACTIVITY_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Test-Assets-Interactivity"
-    ENG_TEST_CONFORMANCE_PENDING="${CMAKE_CURRENT_SOURCE_DIR}/conformance_pending.json")
+    ENG_TEST_INTERACTIVITY_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Test-Assets-Interactivity")
 if(MSVC)
     target_compile_options(interactivity_conformance PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 endif()
@@ -66,6 +68,17 @@ foreach(shard RANGE 3)
                      --report=${CMAKE_CURRENT_BINARY_DIR}/conformance_$<CONFIG>_${shard}.json)
     list(APPEND ENG_INTERACTIVITY_SUITES conformance.${shard}) # the ASan environment below
 endforeach()
+
+add_executable(interactivity_perf interactivity_perf.cpp)
+target_link_libraries(interactivity_perf PRIVATE engine::interactivity nlohmann_json::nlohmann_json)
+target_compile_definitions(interactivity_perf PRIVATE
+    ENG_PERF_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models"
+    ENG_PERF_INTERACTIVITY_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Test-Assets-Interactivity/Models")
+if(MSVC)
+    target_compile_options(interactivity_perf PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+endif()
+add_test(NAME unit.interactivity.perf_smoke COMMAND interactivity_perf --iterations=2)
+list(APPEND ENG_INTERACTIVITY_SUITES perf_smoke) # the ASan environment below
 if(ENG_ASAN AND MSVC)
     # The MSVC ASan runtime DLL (clang_rt.asan_dynamic-x86_64.dll) sits next to cl.exe.
     get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)

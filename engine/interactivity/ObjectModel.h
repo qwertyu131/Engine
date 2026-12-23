@@ -12,6 +12,7 @@
 // needs it: it sets 1.2 and compares the result of pointer/get with math/eq.
 #include "asset/ModelData.h"
 #include "interactivity/AnimationControl.h"
+#include "interactivity/Hover.h"
 #include "interactivity/Runtime.h"
 #include "scene/Animation.h"
 #include "scene/Math.h"
@@ -20,6 +21,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -49,6 +51,9 @@ public:
     void setActiveCamera(const ActiveCamera& camera) { m_camera = camera; }
     bool hoverable(uint32_t node) const { return inherited(m_hoverable, node); }   // own value and all ancestors'
     bool selectable(uint32_t node) const { return inherited(m_selectable, node); } // the same
+    // By node: 1 when a hover or select ray passes through it, because it or an ancestor has the value false. Empty when no
+    // node has.
+    std::span<const uint8_t> skipped(HitFilter filter);
     const std::vector<scene::Mat4>& worldMatrices(); // of the current pose, computed on demand
 
     // PropertyAccess. Resolutions are cached by the address of the template and the parameters, so a template must not
@@ -59,6 +64,7 @@ public:
     std::optional<PropertyId> property(const BoundPointer& pointer) override;
     void attach(const RuntimeState* runtime) override;
     AnimationControl* animations() override { return &m_animations; }
+    std::optional<uint32_t> parent(uint32_t node) const override;
     uint64_t work() const override { return m_work + m_animations.work(); }
 
 private:
@@ -113,6 +119,11 @@ private:
     const scene::ChannelTargets m_targets;
     AnimationControl m_animations;
     std::vector<uint8_t> m_hoverable, m_selectable; // own values per node
+    struct Skipped {
+        bool valid = false;
+        std::vector<uint8_t> nodes;
+    };
+    std::array<Skipped, 2> m_skipped; // per HitFilter
     ActiveCamera m_camera;
     const RuntimeState* m_runtime = nullptr;
 

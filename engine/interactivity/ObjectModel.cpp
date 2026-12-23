@@ -635,8 +635,16 @@ bool ObjectModel::set(const BoundPointer& pointer, const Value& value) {
         ownWeights(r.index);
         assign(m_pose.nodes[r.index].weights[r.sub], value.f[0]);
         break;
-    case Property::NodeHoverable: m_hoverable[r.index] = value.b ? 1 : 0; break;
-    case Property::NodeSelectable: m_selectable[r.index] = value.b ? 1 : 0; break;
+    case Property::NodeHoverable:
+    case Property::NodeSelectable: {
+        const bool hover = r.property == Property::NodeHoverable;
+        uint8_t& own = (hover ? m_hoverable : m_selectable)[r.index];
+        if ((own != 0) != value.b) {
+            own = value.b ? 1 : 0;
+            m_skipped[static_cast<size_t>(hover ? HitFilter::Hover : HitFilter::Select)].valid = false;
+        }
+        break;
+    }
     case Property::NodeVisible: assign(m_pose.visible[r.index], value.b ? 1 : 0); break;
     case Property::LightRange: assign(m_pose.lights[r.index].range, std::isinf(number) ? 0.0f : number); break;
     case Property::CameraZfar: assign(m_pose.cameras[r.index].zfar, std::isinf(number) ? 0.0f : number); break;
@@ -692,6 +700,39 @@ bool ObjectModel::inherited(const std::vector<uint8_t>& own, uint32_t node) cons
         }
     }
     return true;
+}
+
+std::span<const uint8_t> ObjectModel::skipped(HitFilter filter) {
+    const std::vector<uint8_t>& own = filter == HitFilter::Hover ? m_hoverable : m_selectable;
+    Skipped& s = m_skipped[static_cast<size_t>(filter)];
+    if (s.valid) {
+        return s.nodes;
+    }
+    s.valid = true;
+    s.nodes.clear();
+    if (std::find(own.begin(), own.end(), uint8_t{0}) == own.end()) {
+        return s.nodes;
+    }
+    constexpr uint8_t kUnknown = 2;
+    s.nodes.resize(own.size(), kUnknown);
+    std::vector<size_t> chain;
+    for (size_t node = 0; node < own.size(); ++node) {
+        int n = static_cast<int>(node); // the lowest known ancestor
+        for (chain.clear(); n >= 0 && s.nodes[static_cast<size_t>(n)] == kUnknown; n = m_model.nodes[static_cast<size_t>(n)].parent) {
+            chain.push_back(static_cast<size_t>(n));
+        }
+        bool skip = n >= 0 && s.nodes[static_cast<size_t>(n)] != 0;
+        for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+            skip = skip || !own[*it];
+            s.nodes[*it] = skip ? 1 : 0;
+        }
+    }
+    return s.nodes;
+}
+
+std::optional<uint32_t> ObjectModel::parent(uint32_t node) const {
+    const int p = node < m_model.nodes.size() ? m_model.nodes[node].parent : -1;
+    return p >= 0 ? std::optional(static_cast<uint32_t>(p)) : std::nullopt;
 }
 
 const std::vector<scene::Mat4>& ObjectModel::worldMatrices() {

@@ -3,14 +3,16 @@
 #                        (anim_guard_f3.json, written by the F3 code: `scene_unit_tests --write-guard=<file>`);
 #   test_animation.cpp   the sampler / pose functions against hand values and Sample-Viewer's rules;
 #   test_pointer.cpp     KHR_animation_pointer targets (plan F4 Task 5): resolvePointer / channelTarget / pointer poses;
-#   test_layers.cpp      animation layers with bone-subtree masks (plan F4 Task 7): resolveLayer / applyLayers.
+#   test_layers.cpp      animation layers with bone-subtree masks (plan F4 Task 7): resolveLayer / applyLayers;
+#   test_picking.cpp     CPU ray picking (plan F16 Task 5) against hand values and a test of every triangle.
 add_executable(scene_unit_tests
     test_main.cpp
     SceneTestEnv.h
     test_anim_guard.cpp
     test_animation.cpp
     test_pointer.cpp
-    test_layers.cpp)
+    test_layers.cpp
+    test_picking.cpp)
 target_link_libraries(scene_unit_tests PRIVATE engine::scene engine::asset nlohmann_json::nlohmann_json doctest::doctest)
 target_compile_definitions(scene_unit_tests PRIVATE
     ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models"
@@ -19,7 +21,7 @@ target_compile_definitions(scene_unit_tests PRIVATE
 if(MSVC)
     target_compile_options(scene_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 endif()
-foreach(suite animation guard hostile pointer layers)
+foreach(suite animation guard hostile pointer layers picking)
     add_test(NAME unit.scene.${suite} COMMAND scene_unit_tests --test-suite=scene.${suite} --no-version=true)
     set_tests_properties(unit.scene.${suite} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endforeach()
@@ -34,7 +36,7 @@ if(ENG_ASAN AND MSVC)
     # The MSVC ASan runtime DLL (clang_rt.asan_dynamic-x86_64.dll) sits next to cl.exe. Without it the tests do not fail
     # but wait in the loader's error message.
     get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    foreach(suite animation guard hostile pointer layers)
+    foreach(suite animation guard hostile pointer layers picking)
         set_tests_properties(unit.scene.${suite} PROPERTIES
             ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
     endforeach()
