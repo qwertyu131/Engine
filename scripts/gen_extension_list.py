@@ -42,12 +42,13 @@ SPEC_KHR_TARGETS = [
     "KHR_animation_pointer", "KHR_xmp_json_ld",
     # Plan F6 Task 9: spec 7.2's F3-F6 render list also names these two (they render since F6 Tasks 3 / 6).
     "KHR_materials_retroreflection", "KHR_node_visibility",
+    # Plan F16: Ratified, implemented in F16 (spec 7.2 "Re-phased by plan F16").
+    "KHR_interactivity", "KHR_node_hoverability", "KHR_node_selectability",
 ]
 SPEC_EXT_TARGETS = ["EXT_meshopt_compression", "EXT_mesh_gpu_instancing", "EXT_texture_webp", "EXT_texture_avif"]
 SPEC_EXT_OPTIONAL = ["EXT_lights_image_based"]
 # Plan F6 (plan owner decisions 2026-12-04, spec 7.2 "re-phased by plan F6"): EXT_lights_image_based moves to F8.
 SPEC_EXT_OPTIONAL_PHASE = {"EXT_lights_image_based": "F8"}
-SPEC_OUT_OF_SCOPE = {"KHR_interactivity": "spec §7.2: draft / pending ratification -> out of scope"}
 
 LINK = re.compile(r"^\*\s+\[([A-Za-z0-9_]+)\]\(")
 TABLE_ROW = re.compile(r"^\|\s*([A-Z][A-Za-z0-9]*_[A-Za-z0-9_]+)\s*\|\s*([^|]+?)\s*\|")
@@ -124,8 +125,6 @@ def spec_target(ext: str) -> str:
         return "yes"
     if ext in SPEC_EXT_OPTIONAL:
         return f"optional ({SPEC_EXT_OPTIONAL_PHASE[ext]})" if ext in SPEC_EXT_OPTIONAL_PHASE else "optional"
-    if ext in SPEC_OUT_OF_SCOPE:
-        return "no (out of scope)"
     return "no"
 
 
@@ -213,11 +212,7 @@ def render(registry: dict[str, str], used: dict[str, set[str]], scanned: int, ba
         st = registry.get(ext)
         diffs.append(f"- `{ext}`: spec §7.2 optional (\"status to be verified\"); registry status: "
                      f"**{st or 'not listed'}**.")
-    for ext, why in SPEC_OUT_OF_SCOPE.items():
-        st = registry.get(ext)
-        if st == "Ratified":
-            diffs.append(f"- `{ext}`: {why}; registry status is now **Ratified**.")
-    spec_all = set(SPEC_KHR_TARGETS + SPEC_EXT_TARGETS + SPEC_EXT_OPTIONAL) | set(SPEC_OUT_OF_SCOPE)
+    spec_all = set(SPEC_KHR_TARGETS + SPEC_EXT_TARGETS + SPEC_EXT_OPTIONAL)
     for ext in sorted(e for e, st in registry.items() if st == "Ratified" and e not in spec_all):
         diffs.append(f"- `{ext}`: **Ratified** in the registry, not mentioned in spec §7.2.")
     lines += ["", "## Differences from spec §7.2", "",

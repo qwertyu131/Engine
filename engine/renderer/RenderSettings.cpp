@@ -3,6 +3,7 @@
 
 #include "core/Assert.h"
 #include "core/Log.h"
+#include "interactivity/Cvars.h"
 #include "settings/Scalability.h"
 #include <engine/rhi/DeviceCaps.h>
 
@@ -109,6 +110,7 @@ const RenderCVars& renderCVars() {
         // Plan F5 Task 2: the sg.* cvars, the cvars of their rows and the K-F / §8 cvars are registered by
         // engine/settings (registerSettingsCVars), which also applies the rows and owns the sg.* listener.
         (void)settings::globalScalability();
+        (void)interactivity::enabledFromCVars(); // plan F16 Task 6: r.Interactivity.Enable, of three capability rows
         const auto need = [&](const char* name) {
             CVar* v = r.find(name);
             ENG_ASSERT_MSG(v != nullptr, "settings cvar not registered");

@@ -21,6 +21,7 @@
 #include <cstring>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <new>
 #include <optional>
 #include <system_error>
@@ -197,21 +198,22 @@ TextureRef textureRef(const Context& c, const fastgltf::TextureInfo& t, float sc
     return r;
 }
 
-std::string interactivityText(const Context& c) {
+void readInteractivity(const Context& c, ModelData& m) {
     const auto extensions = c.json.find("extensions");
     if (extensions == c.json.end() || !extensions->is_object()) {
-        return {};
+        return;
     }
     const auto graph = extensions->find("KHR_interactivity");
     if (graph == extensions->end()) {
-        return {};
+        return;
     }
     constexpr uint32_t kMaxDepth = 128; // engine/interactivity Graph.h kMaxJsonDepth
     if (nestedDeeperThan(*graph, kMaxDepth)) {
-        c.warn(std::format("KHR_interactivity is nested deeper than {} levels: loaded without interactivity", kMaxDepth));
-        return {};
+        m.interactivityProblem = std::format("nested deeper than {} levels", kMaxDepth);
+        c.warn(std::format("KHR_interactivity is {}: loaded without interactivity", m.interactivityProblem));
+        return;
     }
-    return graph->dump();
+    m.interactivityJson = graph->dump();
 }
 
 namespace {
@@ -253,9 +255,12 @@ Result<ModelData> convert(Context& c) {
     const fastgltf::Asset& a = c.asset;
     ModelData m;
     m.extensionsUsed = a.extensionsUsed;
-    m.extensionsRequired = a.extensionsRequired;
+    // Of the file: fastgltf gets a copy without the names that it does not know (loadGltf). They are all strings here.
+    if (const nlohmann::json* required = arrayAt(c.json, "extensionsRequired")) {
+        m.extensionsRequired = required->get<std::vector<std::string>>();
+    }
     m.variants = a.materialVariants; // KHR_materials_variants (plan F6 Task 2)
-    m.interactivityJson = interactivityText(c);
+    readInteractivity(c, m);
     const auto checkIndex = [](size_t i, size_t n, const std::string& what) -> Result<void> {
         if (i >= n) {
             return std::unexpected(fail(std::format("{} {} does not exist ({} available)", what, i, n)));
@@ -934,11 +939,39 @@ Result<ModelData> loadGltf(const std::filesystem::path& path, const LoadOptions&
         // KHR_node_visibility in extensionsRequired; the f06 fixture bad/visible_not_bool_required.gltf).
         // Plan F16 Task 1: the same for `hoverable` and `selectable`. A file nested deeper than fastgltf reads (1024
         // levels) is left as it is and refused below: the copy would recurse.
+        // Plan F16 Task 6: the copy also leaves out of extensionsRequired the names that this loader supports and fastgltf
+        // does not know (KHR_interactivity, KHR_node_hoverability, KHR_node_selectability, KHR_materials_retroreflection):
+        // it fails with UnknownRequiredExtension, whatever its parser options are. checkExtensions above has already
+        // refused every name that the loader does not support.
         std::vector<std::byte> patched;
         {
             nlohmann::json fixed;
             bool any = false;
-            std::optional<bool> tooDeep; // measured once, at the first non-boolean value
+            std::optional<bool> tooDeep; // measured once, at the first change
+            if (const nlohmann::json* required = arrayAt(doc, "extensionsRequired")) {
+                const auto unknownToFastgltf = [](const nlohmann::json& v) {
+                    if (!v.is_string()) {
+                        return false; // refused by fastgltf
+                    }
+                    const std::string& name = v.get_ref<const std::string&>();
+                    return std::none_of(fastgltf::extensionStrings.begin(), fastgltf::extensionStrings.end(),
+                                        [&](const auto& e) { return e.first == name; });
+                };
+                if (std::any_of(required->begin(), required->end(), unknownToFastgltf)) {
+                    tooDeep = nestedDeeperThan(doc, 1024);
+                    if (!*tooDeep) {
+                        fixed = doc;
+                        any = true;
+                        nlohmann::json names = nlohmann::json::array();
+                        std::remove_copy_if(required->begin(), required->end(), std::back_inserter(names), unknownToFastgltf);
+                        if (names.empty()) {
+                            fixed.erase("extensionsRequired");
+                        } else {
+                            fixed["extensionsRequired"] = std::move(names);
+                        }
+                    }
+                }
+            }
             if (const nlohmann::json* jn = arrayAt(doc, "nodes")) {
                 for (size_t i = 0; i < jn->size(); ++i) {
                     for (const auto& [extension, key] : {std::pair{"KHR_node_visibility", "visible"},

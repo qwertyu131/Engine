@@ -10,7 +10,9 @@ bool enabledFromCVars() {
     CVarRegistry& reg = CVarRegistry::get();
     const CVar* v = reg.find("r.Interactivity.Enable");
     if (!v) {
-        v = reg.registerBool("r.Interactivity.Enable", true, "Behaviour graphs of KHR_interactivity; 0 = graphs are not parsed");
+        v = reg.registerBool("r.Interactivity.Enable", true,
+                             "Behaviour graphs of KHR_interactivity; 0 = graphs of assets loaded from now on are not "
+                             "parsed, and the others do not start and are not ticked");
     }
     return v->getBool();
 }

@@ -33,6 +33,8 @@ add_library(engine_renderer STATIC
     Permutation.cpp
     Transmission.h
     Transmission.cpp
+    GraphValues.h
+    GraphValues.cpp
     builtin/Scenes.h
     builtin/Scenes.cpp
     builtin/SceneUtil.h
@@ -70,6 +72,7 @@ target_compile_features(engine_renderer PUBLIC cxx_std_23)
 target_include_directories(engine_renderer PUBLIC "${PROJECT_SOURCE_DIR}/engine")
 # golden_core: PNG loading of builtin:textured-cube's atlas (as in F2).
 target_link_libraries(engine_renderer PUBLIC engine::engine engine::settings engine::asset engine::scene engine::rhi
+    engine::interactivity
     PRIVATE golden_core eng_stb nlohmann_json::nlohmann_json) # nlohmann: asset/Extensions.h (CapabilityTable.cpp)
 
 # engine_facade: the public library facade (spec K-D): include/engine/*.h, implemented in Renderer.cpp. Hosts link only
@@ -79,6 +82,7 @@ add_library(engine_facade STATIC
     "${PROJECT_SOURCE_DIR}/include/engine/AssetHandle.h"
     "${PROJECT_SOURCE_DIR}/include/engine/Camera.h"
     "${PROJECT_SOURCE_DIR}/include/engine/CVar.h"
+    "${PROJECT_SOURCE_DIR}/include/engine/Interactivity.h"
     "${PROJECT_SOURCE_DIR}/include/engine/Renderer.h"
     "${PROJECT_SOURCE_DIR}/include/engine/Result.h"
     "${PROJECT_SOURCE_DIR}/include/engine/Scene.h"

@@ -417,8 +417,64 @@ TEST_CASE("F16: hoverable / selectable and the KHR_interactivity text") {
             CAPTURE(levels);
             const Loaded l = loadText("deep", nested(levels));
             CHECK(ok(l).interactivityJson.empty());
+            CHECK(ok(l).interactivityProblem == "nested deeper than 128 levels");
             CHECK_MESSAGE(l.has(Diagnostic::Warning, "KHR_interactivity is nested deeper than 128 levels"), l.all());
         }
+    }
+}
+
+// Plan F16 Task 6: fastgltf 1.0.1 does not know these names and refuses a file that requires one.
+TEST_CASE("F16: a file loads that requires an extension fastgltf does not know") {
+    const auto loadBytes = [](const std::string& name, const std::string& bytes) {
+        const std::filesystem::path tmp = std::filesystem::temp_directory_path() / u8path("eng_f16t6_" + processSuffix() + name);
+        std::ofstream(tmp, std::ios::binary) << bytes;
+        Loaded l = load(tmp);
+        std::filesystem::remove(tmp);
+        return l;
+    };
+    const auto glb = [](std::string json, std::string bin) {
+        json.resize((json.size() + 3) / 4 * 4, ' ');
+        bin.resize((bin.size() + 3) / 4 * 4, '\0');
+        const auto u32 = [](size_t v) {
+            std::string s;
+            for (int k = 0; k < 4; ++k) {
+                s.push_back(static_cast<char>(v >> (8 * k) & 0xFF));
+            }
+            return s;
+        };
+        return "glTF" + u32(2) + u32(12 + 8 + json.size() + 8 + bin.size()) + u32(json.size()) + "JSON" + json +
+               u32(bin.size()) + std::string("BIN\0", 4) + bin;
+    };
+    const auto text = [](const std::string& names, const std::string& rest) {
+        return R"({"asset":{"version":"2.0"},"extensionsUsed":[)" + names + R"(],"extensionsRequired":[)" + names + "]" + rest + "}";
+    };
+    for (const std::string name : {"KHR_interactivity", "KHR_node_hoverability", "KHR_node_selectability", "KHR_materials_retroreflection"}) {
+        CAPTURE(name);
+        const Loaded l = loadBytes(name + ".gltf", text('"' + name + '"', R"(,"nodes":[{"name":"n"}])"));
+        const ModelData& m = ok(l);
+        CHECK(m.extensionsRequired == std::vector<std::string>{name});
+        CHECK(m.nodes.size() == 1);
+    }
+    SUBCASE("as glb, with an extension that fastgltf knows, keeps the binary chunk") {
+        const std::string names = R"("KHR_node_visibility","KHR_interactivity","KHR_node_hoverability")";
+        const std::string rest = R"(,"buffers":[{"byteLength":36}],"bufferViews":[{"buffer":0,"byteLength":36}],"accessors":[)"
+                                 R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],)"
+                                 R"("meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"nodes":[{"mesh":0}])";
+        const float positions[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+        const Loaded l = loadBytes(".glb", glb(text(names, rest), std::string(reinterpret_cast<const char*>(positions), 36)));
+        const ModelData& m = ok(l);
+        CHECK(m.extensionsRequired == std::vector<std::string>{"KHR_node_visibility", "KHR_interactivity", "KHR_node_hoverability"});
+        REQUIRE((m.meshes.size() == 1 && m.meshes[0].primitives.size() == 1));
+        CHECK(m.meshes[0].primitives[0].vertexCount == 3);
+    }
+    SUBCASE("an unknown or a later extension beside it is still refused, a name that is not a string too") {
+        CHECK_FALSE(loadBytes("a.gltf", text(R"("KHR_interactivity","EXT_does_not_exist")", "")).model.has_value());
+        CHECK_FALSE(loadBytes("b.gltf", text(R"("KHR_interactivity","EXT_lights_image_based")", "")).model.has_value());
+        CHECK_FALSE(loadBytes("c.gltf", text(R"("KHR_interactivity",3)", "")).model.has_value());
+    }
+    SUBCASE("in a file nested deeper than fastgltf reads: refused without recursion") {
+        const std::string deep = std::string(200000, '[') + std::string(200000, ']');
+        CHECK_FALSE(loadBytes("deep.gltf", text(R"("KHR_interactivity")", R"(,"extras":)" + deep)).model.has_value());
     }
 }
 
@@ -738,7 +794,8 @@ TEST_CASE("Extensions.cpp (plan F6 Task 3): unlit, emissive_strength, ior, KHR_n
     using St = eng::asset::ExtensionInfo::Status;
     CHECK(eng::asset::extensionInfo("KHR_materials_diffuse_transmission").status == St::Supported);
     CHECK(eng::asset::extensionInfo("KHR_materials_variants").status == St::Supported);
-    CHECK(eng::asset::extensionInfo("KHR_interactivity").status == St::LaterPhase);
+    CHECK(eng::asset::extensionInfo("KHR_interactivity").status == St::Supported); // plan F16 Task 6
+    CHECK(eng::asset::extensionInfo("EXT_lights_image_based").status == St::LaterPhase);
     // No Sample-Asset uses a later-phase extension without requiring it any more (unit.asset.conformance's info
     // checks count 0 since plan F6 Task 8), so the info rule is checked here on a minimal file: a used later-phase
     // extension loads with the "parsed and ignored, supported from <phase>" info line.
@@ -746,13 +803,13 @@ TEST_CASE("Extensions.cpp (plan F6 Task 3): unlit, emissive_strength, ior, KHR_n
         std::filesystem::temp_directory_path() / u8path("eng_f06t8_later_phase ç.gltf");
     {
         std::ofstream out(tmp, std::ios::binary);
-        out << R"({"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_interactivity"]})";
+        out << R"({"asset": {"version": "2.0"}, "extensionsUsed": ["EXT_lights_image_based"]})";
     }
     const Loaded lp = load(tmp);
     std::filesystem::remove(tmp);
     (void)ok(lp);
-    CHECK_MESSAGE(lp.has(Diagnostic::Info, "KHR_interactivity"), lp.all());
-    CHECK_MESSAGE(lp.has(Diagnostic::Info, "supported from F16"), lp.all());
+    CHECK_MESSAGE(lp.has(Diagnostic::Info, "EXT_lights_image_based"), lp.all());
+    CHECK_MESSAGE(lp.has(Diagnostic::Info, "supported from F8"), lp.all());
 }
 
 } // TEST_SUITE

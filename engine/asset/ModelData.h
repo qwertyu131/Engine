@@ -322,6 +322,7 @@ struct ModelData {
     std::vector<std::string> variants; // KHR_materials_variants names, file order (plan F6 Task 2)
     // The root KHR_interactivity object as JSON text (plan F16; engine/interactivity parses it), empty when absent.
     std::string interactivityJson;
+    std::string interactivityProblem; // why interactivityJson is empty although the asset has the object
 };
 
 } // namespace eng::asset

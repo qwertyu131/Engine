@@ -443,9 +443,7 @@ ObjectModel::Resolved ObjectModel::resolveInteractivity(std::span<const Segment>
         if (s.size() == 4 && s[1] == "extensions" && !s[2].parameter && s[3] == "enabled") {
             const std::string name = unescaped(s[2].text);
             const std::vector<std::string>& used = m_model.extensionsUsed;
-            // Task 6 changes the extension table, which still lists these three as a later phase.
-            const bool own = name == "KHR_interactivity" || name == "KHR_node_selectability" || name == "KHR_node_hoverability";
-            const bool supported = own || asset::extensionInfo(name).status == asset::ExtensionInfo::Status::Supported;
+            const bool supported = asset::extensionInfo(name).status == asset::ExtensionInfo::Status::Supported;
             if (supported && std::find(used.begin(), used.end(), name) != used.end()) {
                 Resolved r{Property::Constant, Type::Bool, false, 0, 0, {}, defaultValue(Type::Bool)};
                 r.constant.b = true;

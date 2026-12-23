@@ -310,3 +310,19 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 | KHR_animation_pointer: the F4 Off rule is gone (internal `scene::PointerTarget::Kind::Off` removed). A pointer to a `KHR_materials_*` extension without animatable properties (`KHR_materials_unlit`, or one outside the registry such as `KHR_materials_scatter`) or to a `KHR_texture_transform` outside the base and extension texture slots is Unsupported: warning "KHR_animation_pointer: cannot animate <pointer>; the channel is ignored", counted in `AnimationInfo::ignoredChannels` (was Off: an info line "<extension> renders from F6") | plan F6 Task 9: every extension F4 deferred renders now; the remaining forms have no property the renderer can animate (Sample-Renderer: "Cannot animate") |
 | the resolver no longer writes "KHR_animation_pointer: <extension>" OFF rows (`SceneInfo::features`, `Renderer::capabilityTable`) | they came from Off pointers only |
 | viewer (not facade): the CVar panel's Material tab: the KHR_materials_variants combo (logs `viewer: variant <name|default>`), one checkbox per `r.Material.*` switch and `r.Transmission.Enable`, the `r.Transmission.Quality` slider, all at the Console source | plan F6 Task 9 viewer Material tab (ctest `viewer.material.{vulkan,d3d11}`) |
+
+## F16 (plan F16 Task 6): behaviour graphs
+
+| Change | Why |
+|---|---|
+| `include/engine/Interactivity.h`: `GraphType`, `GraphRef`, `GraphValue`, `GraphEventArg`, `GraphEvent`, `GraphLog`, `PickRay`, `PickHit` | the types of the calls below, without internal ones |
+| `Renderer::hasInteractivity`, `startInteractivity`, `stopInteractivity`, `tickInteractivity` | KHR_interactivity: the host starts the graph of a scene and gives it the time. Order per frame: `setCamera`, `setPointer` / `select`, `tickInteractivity`, `renderFrame` |
+| `Renderer::setPointer`, `select`, `pixelRay`, `hoveredNode` | KHR_node_hoverability and KHR_node_selectability: pointer input of the active scene as world-space rays |
+| `Renderer::pick` | the node under a ray, with or without a graph (CPU, no GPU readback) |
+| `Renderer::sendGraphEvent`, `takeGraphEvents`, `takeGraphLog`, `graphVariable` | custom events in both directions, `debug/log` lines, variables; events whose id does not begin with `_` also go to the other running scenes |
+| `NodeInfo::hoverable`, `NodeInfo::selectable` | the rest values of the two extensions (default true) |
+| an asset with a valid graph starts with an empty set of active animations (`Renderer::activeAnimations`) and renders its rest pose | plan decision D3: only the graph starts animations. The host can still set animations while no graph runs. An asset with an invalid graph, or loaded with `r.Interactivity.Enable = 0`, behaves as before |
+| `Renderer::setActiveAnimations`, `setAnimationLayers`: Error{2} while the graph of the scene runs | two owners of one pose |
+| resolver rows `KHR_interactivity`, `KHR_node_hoverability`, `KHR_node_selectability`: ON, or OFF with "r.Interactivity.Enable = 0", "invalid graph: <first problem>", "the asset has no behaviour graph" (were OFF "renders from F16"); an invalid graph is a `[warning] KHR_interactivity: ...` message of `AssetInfo` | the asset renders without interactivity (plan decision D2) |
+| files that list one of these three extensions or `KHR_materials_retroreflection` in `extensionsRequired` load (were exit 2) | fastgltf 1.0.1 refuses names that it does not know |
+| headless: `--interact <script.json>` | tests without a window |

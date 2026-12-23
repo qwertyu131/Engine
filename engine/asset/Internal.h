@@ -108,9 +108,9 @@ const nlohmann::json* nodeExtensionValue(const nlohmann::json& node, const char*
 // or writing a JSON value does.
 bool nestedDeeperThan(const nlohmann::json& value, uint32_t levels);
 uint64_t depthMeasurements(); // calls of nestedDeeperThan in this process (test_loader.cpp: once per file, not per value)
-// The root KHR_interactivity object as text (plan F16 Task 1), empty when absent. An object nested deeper than 128 levels
-// is a warning and an empty text: writing it as text recurses.
-std::string interactivityText(const Context& c);
+// The root KHR_interactivity object as text (plan F16 Task 1): ModelData::interactivityJson and interactivityProblem. An
+// object nested deeper than 128 levels is a warning and an empty text: writing it as text recurses.
+void readInteractivity(const Context& c, ModelData& m);
 
 // --- Primitives.cpp --------------------------------------------------------------------------------------
 // The primitive or nothing (dropped with a warning: no POSITION, r.Asset.MaxVertices exceeded).

@@ -81,6 +81,10 @@ struct NodeInfo {
     // Plan F6 Task 3: KHR_node_visibility `visible` of the node in the file (the rest value; default true). A node is
     // drawn when it and all its ancestors are visible at the current pose (KHR_animation_pointer can animate it).
     bool visible = true;
+    // Plan F16 Task 6: KHR_node_hoverability `hoverable` and KHR_node_selectability `selectable` of the node in the file (the
+    // rest values). A pointer passes through a node when it or an ancestor has the value false; a graph can change them.
+    bool hoverable = true;
+    bool selectable = true;
 };
 
 // Plan F4 Task 7: one animation layer (Renderer::setAnimationLayers). Layers are applied bottom (index 0) to top on the

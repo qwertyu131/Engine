@@ -121,7 +121,9 @@ AssetUsage fullUsage() {
                         "KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_specular",
                         "KHR_materials_iridescence", "KHR_materials_anisotropy", "KHR_materials_retroreflection",
                         "KHR_materials_volume", "KHR_materials_dispersion", "KHR_materials_diffuse_transmission",
-                        "KHR_materials_variants"};
+                        "KHR_materials_variants",
+                        // plan F16 Task 6
+                        "KHR_interactivity", "KHR_node_hoverability", "KHR_node_selectability"};
     u.pointerKinds = {"node", "material"};
     return u;
 }
@@ -289,6 +291,13 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
         {"KHR_materials_variants", {S::On, S::On, S::On},
          {"material variants (key rebuild per selection)", "material variants (key rebuild per selection)",
           "material variants (key rebuild per selection)"}},
+        // Plan F16 Task 6: behaviour graphs (an asset with a valid graph).
+        {"KHR_interactivity", {S::On, S::On, S::On}, {"behaviour graph", "behaviour graph", "behaviour graph"}},
+        {"KHR_node_hoverability", {S::On, S::On, S::On},
+         {"hover events of the behaviour graph", "hover events of the behaviour graph", "hover events of the behaviour graph"}},
+        {"KHR_node_selectability", {S::On, S::On, S::On},
+         {"select events of the behaviour graph", "select events of the behaviour graph",
+          "select events of the behaviour graph"}},
     };
     const eng::rhi::DeviceCaps* tiers[3] = {&caps().t0, &caps().t1, &caps().t2};
     const char* names[3] = {"T0", "T1", "T2"};
@@ -353,6 +362,9 @@ TEST_CASE("switching cvars: each row names its cvar") {
         {"KHR_materials_dispersion", "r.Material.Dispersion"},
         {"KHR_materials_diffuse_transmission", "r.Material.DiffuseTransmission"},
         {"KHR_materials_variants", ""},
+        {"KHR_interactivity", "r.Interactivity.Enable"}, // plan F16 Task 6
+        {"KHR_node_hoverability", "r.Interactivity.Enable"},
+        {"KHR_node_selectability", "r.Interactivity.Enable"},
     };
     for (const auto& [id, cvar] : want) {
         CAPTURE(id);
@@ -781,7 +793,7 @@ TEST_CASE("KHR_texture_basisu: T0 / WARP BC1-BC5, T1 / T2 BC7, no compressed for
 
 TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; no pointer Off row (plan F6 Task 9)") {
     AssetUsage u;
-    u.extensionsUsed = {"KHR_materials_transmission", "KHR_animation_pointer", "KHR_interactivity", "EXT_unknown_thing"};
+    u.extensionsUsed = {"KHR_materials_transmission", "KHR_animation_pointer", "EXT_lights_image_based", "EXT_unknown_thing"};
     u.pointer = true;
     const std::vector<FeatureStatus> rows = resolve(caps().t1, &u);
     // Plan F6 Task 4: a material extension has its table row (Off until its task renders it), not a dynamic row.
@@ -790,7 +802,7 @@ TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; no pointer
               "transmission pass: 1024\u00b2, mips, environment + opaque + blend");
     CHECK(std::count_if(rows.begin(), rows.end(),
                         [](const FeatureStatus& f) { return f.feature == "KHR_materials_transmission"; }) == 1);
-    expectRow(rows, "T1", "KHR_interactivity", FeatureState::Off, "renders from F16");
+    expectRow(rows, "T1", "EXT_lights_image_based", FeatureState::Off, "renders from F8");
     // Plan F6 Task 9: resolvePointer has no Off rule, so AssetUsage has no pointer Off extensions and the resolver writes
     // no "KHR_animation_pointer: <extension>" row.
     CHECK(std::none_of(rows.begin(), rows.end(),
@@ -802,12 +814,31 @@ TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; no pointer
     CHECK(row(rows, "KHR_materials_transmission")->used);
 }
 
+TEST_CASE("plan F16 Task 6: the interactivity rows are Off with the reason why the asset's graph cannot run") {
+    AssetUsage u;
+    u.extensionsUsed = {"KHR_interactivity", "KHR_node_hoverability"};
+    for (const char* why : {"invalid graph: nodes[0]: no such declaration", "the asset has no behaviour graph"}) {
+        u.graphOff = why;
+        const std::vector<FeatureStatus> rows = resolve(caps().t1, &u);
+        for (const char* id : {"KHR_interactivity", "KHR_node_hoverability", "KHR_node_selectability"}) {
+            expectRow(rows, "T1", id, FeatureState::Off, why);
+        }
+        CHECK(row(rows, "KHR_interactivity")->used);
+        CHECK_FALSE(row(rows, "KHR_node_selectability")->used);
+    }
+    CVarScope s;
+    s.set("r.Interactivity.Enable", "0");
+    for (const AssetUsage* usage : {static_cast<const AssetUsage*>(&u), static_cast<const AssetUsage*>(nullptr)}) {
+        expectRow(resolve(caps().t1, usage), "T1", "KHR_interactivity", FeatureState::Off, "r.Interactivity.Enable = 0");
+    }
+}
+
 TEST_CASE("device table (usage null): every row used = false, no dynamic rows") {
     for (const eng::rhi::DeviceCaps* c : {&caps().t0, &caps().t1, &caps().t2, &caps().warp}) {
         const std::vector<FeatureStatus> rows = resolve(*c, nullptr);
         // Plan F6 Task 2: + KHR_texture_transform; Task 3: + 5 extension rows; Task 4: "transmission" replaced by one
-        // row per material extension (+ 11).
-        CHECK(rows.size() == 42);
+        // row per material extension (+ 11). Plan F16 Task 6: + 3.
+        CHECK(rows.size() == 45);
         for (const FeatureStatus& r : rows) {
             CAPTURE(r.feature);
             CHECK_FALSE(r.used);
@@ -873,6 +904,7 @@ TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching 
         {"r.Material.Dispersion", {"0", "1"}},
         {"r.Material.DiffuseTransmission", {"0", "1"}},
         {"r.Transmission.Enable", {"0", "1"}},
+        {"r.Interactivity.Enable", {"0", "1"}}, // plan F16 Task 6
     };
     // Every switching cvar of the table is stepped.
     for (std::string_view c : eng::renderer::capabilitySwitchCVars()) {

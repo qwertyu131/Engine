@@ -55,6 +55,16 @@ Implementers read the section of the KHR spec for each operation they write. Thi
 
 **Hostile tests under ASan:** `TIMEOUT` stays 120 s in normal builds and is 300 s when `ENG_ASAN` is on. The bound that matters is the work counter, not the wall time.
 
+**Q2 (Task 6): do the animations of an asset with a graph play by themselves when `r.Interactivity.Enable` is 0 at load?** D3 says that an asset with a valid graph has no autoplay, "also when the graph is never started". Task 1 says that Enable = 0 "keeps the text but parses nothing", so the renderer cannot know whether the graph is valid.
+
+| Option | Effect |
+|---|---|
+| A (implemented, provisional) | Enable = 0 at load means "as if the engine had no interactivity": the asset plays its first animation like an asset without a graph, and like one with an invalid graph. The capability rows say "r.Interactivity.Enable = 0", or, when the cvar is 1 again, "r.Interactivity.Enable was 0 when the asset was loaded". |
+| B | An asset that has the extension object gets no autoplay when Enable is 0, valid or not. The renderer needs one more condition in `instantiate` and `ModelRenderer::init`. |
+| C | Enable = 0 still parses the graph on load and only refuses to start it. D3 holds as written, but the cvar no longer protects from the cost of parsing. |
+
+Enable = 0 while a graph runs is a pause: `tickInteractivity` does nothing and the pose stays; `startInteractivity` is an error.
+
 ## Global Constraints
 
 - Work on branch `f16-interactivity`. Never push `main`, never force-push. Do not edit `CLAUDE.md` (the F7 lane does). The repo is public: no user names, tokens or local paths outside `C:\tmp` in committed files.

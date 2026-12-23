@@ -99,12 +99,12 @@
   }
  ],
  "extensionsUsed": [
-  "KHR_interactivity"
+  "EXT_lights_image_based"
  ],
  "extensionsRequired": [
-  "KHR_interactivity"
+  "EXT_lights_image_based"
  ],
  "extensions": {
-  "KHR_interactivity": {}
+  "EXT_lights_image_based": {}
  }
 }

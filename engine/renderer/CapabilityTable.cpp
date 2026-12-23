@@ -58,6 +58,7 @@ enum class Detail : uint8_t {
     Transmission,      // plan F6 Task 7: the group drop, then the transmission pass of r.Transmission.Quality / tier
     TransmissionFollow, // plan F6 Task 7: volume / dispersion follow the transmission row ("needs ..." without it)
     Variants,          // plan F6 Task 8: "<n> variants, active <name|default>"
+    Graph,             // plan F16 Task 6: Off with AssetUsage::graphOff
 };
 
 struct Cell {
@@ -104,6 +105,9 @@ constexpr Cell kUnlit{S::On, "shader-only (UNLIT key)"};          // plan F6 Tas
 constexpr Cell kUniform{S::On, "shader-only (uniform)"};            // plan F6 Task 3: a base-key uniform
 constexpr Cell kVisibility{S::On, "per-frame: hidden subtrees skip draws, shadow casters and lights"};
 constexpr Cell kInstancing{S::Fallback, "per-instance draws: instanced draw from F8"};
+constexpr Cell kGraph{S::On, "behaviour graph"}; // plan F16 Task 6
+constexpr Cell kHover{S::On, "hover events of the behaviour graph"};
+constexpr Cell kSelect{S::On, "select events of the behaviour graph"};
 constexpr Cell kF8{S::Off, "from F8"};
 constexpr Cell kF9{S::Off, "from F9"};
 constexpr Cell kNoDepth{S::Off, "no D32_FLOAT depth attachment"};
@@ -199,6 +203,12 @@ constexpr CapabilityRow kRows[] = {
         Detail::MaterialExt},
     {"KHR_materials_variants", {kVariants, kVariants, kVariants}, CapsReq::None, kVariants, "", kNone, Use::Extension,
         "KHR_materials_variants", Detail::Variants},
+    {"KHR_interactivity", {kGraph, kGraph, kGraph}, CapsReq::None, kGraph, "r.Interactivity.Enable", {"0", S::Off, ""},
+        Use::Extension, "KHR_interactivity", Detail::Graph}, // plan F16 Task 6
+    {"KHR_node_hoverability", {kHover, kHover, kHover}, CapsReq::None, kHover, "r.Interactivity.Enable", {"0", S::Off, ""},
+        Use::Extension, "KHR_node_hoverability", Detail::Graph},
+    {"KHR_node_selectability", {kSelect, kSelect, kSelect}, CapsReq::None, kSelect, "r.Interactivity.Enable",
+        {"0", S::Off, ""}, Use::Extension, "KHR_node_selectability", Detail::Graph},
 };
 
 // Plan F6 Task 4: per Detail::MaterialExt row, its feature group and the plan F6 task that renders it (0 = rendered).
@@ -564,6 +574,12 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
         out = {out.feature, S::On, std::format("{} variants, active {}", v.size(), active), out.cvar, out.used};
         return;
     }
+    case Detail::Graph:
+        if (!whenApplied && in.usage && !in.usage->graphOff.empty()) {
+            out.state = S::Off;
+            out.detail = in.usage->graphOff;
+        }
+        return;
     case Detail::Basisu: {
         const asset::TranscodeSupport s = transcodeSupport(in.caps);
         if (s.bc7) {
