@@ -9,6 +9,12 @@
 #include <string_view>
 #include <vector>
 
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace eng::asset::test {
 
 inline std::filesystem::path u8path(std::string_view utf8) {
@@ -18,6 +24,22 @@ inline std::filesystem::path u8path(std::string_view utf8) {
 inline std::string toUtf8(const std::filesystem::path& p) {
     const std::u8string s = p.generic_u8string();
     return std::string(s.begin(), s.end());
+}
+
+// `stem` + "_" + the process id, for files a test writes to the temp directory: two build trees (or the win-msvc and the
+// ASan build) may run the same test at once, and a fixed name lets one process overwrite or remove the other's file.
+inline std::string perProcessStem(std::string_view stem) {
+#if defined(_WIN32)
+    const int pid = _getpid();
+#else
+    const int pid = static_cast<int>(getpid());
+#endif
+    return std::string(stem) + "_" + std::to_string(pid);
+}
+
+// Path of a per-process file in the temp directory: <temp>/<stem>_<pid><extension>.
+inline std::filesystem::path tempFile(std::string_view stem, std::string_view extension) {
+    return std::filesystem::temp_directory_path() / u8path(perProcessStem(stem) + std::string(extension));
 }
 
 // tests/assets/f03 (fixtures of scripts/make_f03_assets.py).

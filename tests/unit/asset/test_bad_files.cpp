@@ -163,7 +163,7 @@ TEST_CASE("a long parent chain loads in linear time (no quadratic cycle check)")
         }
         nlohmann::json doc = base;
         doc["nodes"] = nlohmann::json::parse("[" + nodes + "]");
-        const std::filesystem::path tmp = std::filesystem::temp_directory_path() / u8path("eng_f03_chain ğ.gltf");
+        const std::filesystem::path tmp = tempFile("eng_f03_chain ğ", ".gltf");
         std::ofstream(tmp, std::ios::binary) << doc.dump();
         double best = 0.0;
         for (int run = 0; run < 3; ++run) {
@@ -199,7 +199,7 @@ TEST_CASE("every truncation of a valid .glb: exit 2 or a complete model, never a
     std::ifstream in(src, std::ios::binary);
     const std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     REQUIRE(bytes.size() > 100);
-    const std::filesystem::path tmp = std::filesystem::temp_directory_path() / u8path("eng_f03_trunc ç.glb");
+    const std::filesystem::path tmp = tempFile("eng_f03_trunc ç", ".glb");
     size_t rejected = 0;
     for (size_t n = 0; n < bytes.size(); n += 7) {
         {
@@ -360,16 +360,6 @@ struct GeneratedFile {
     }
 };
 
-// The process id in the name: the win-msvc and ASan unit.asset.bad runs may overlap.
-std::string generatedStem(const char* name) {
-#if defined(_WIN32)
-    const unsigned long pid = GetCurrentProcessId();
-#else
-    const unsigned long pid = static_cast<unsigned long>(getpid());
-#endif
-    return std::string(name) + "_" + std::to_string(pid);
-}
-
 } // namespace
 
 // Plan F6 Task 2 review (Review Focus 1, F3 parity rule): the pinned validator reports no error for a non-boolean
@@ -385,7 +375,7 @@ TEST_CASE("KHR_node_visibility: a non-boolean visible warns and stays visible; a
                                          nlohmann::json::object()})},
         {"scenes", {{{"nodes", {0, 1, 2, 3}}}}},
         {"scene", 0}};
-    const GeneratedFile file(writeGenerated(generatedStem("f06_visible_mixed"), doc, std::string(4, '\0')));
+    const GeneratedFile file(writeGenerated(perProcessStem("f06_visible_mixed"), doc, std::string(4, '\0')));
     std::vector<Diagnostic> diags;
     const Result<ModelData> r = loadGltf(file.gltf, LoadOptions{}, &diags);
     REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
@@ -431,7 +421,7 @@ TEST_CASE("KHR_node_visibility: a required extension with a non-boolean visible 
     put(static_cast<uint32_t>(bin.size()));
     put(0x004E4942u);
     glb += bin;
-    const std::filesystem::path file = std::filesystem::temp_directory_path() / u8path("eng_f06t3_visible ç.glb");
+    const std::filesystem::path file = tempFile("eng_f06t3_visible ç", ".glb");
     {
         std::ofstream out(file, std::ios::binary);
         out.write(glb.data(), static_cast<std::streamsize>(glb.size()));
@@ -520,8 +510,8 @@ TEST_CASE("many nodes sharing one large skinned mesh: the JOINTS check is linear
         doc["scene"] = 0;
         return doc;
     };
-    const GeneratedFile a{writeGenerated(generatedStem("eng_f04_joints_1"), makeDoc(1), bin)};
-    const GeneratedFile b{writeGenerated(generatedStem("eng_f04_joints_2000"), makeDoc(2000), bin)};
+    const GeneratedFile a{writeGenerated(perProcessStem("eng_f04_joints_1"), makeDoc(1), bin)};
+    const GeneratedFile b{writeGenerated(perProcessStem("eng_f04_joints_2000"), makeDoc(2000), bin)};
     const double t1 = bestCpuLoad(a.gltf, [](const ModelData& m) { CHECK(m.nodes.size() == 2); });
     const double t2 = bestCpuLoad(b.gltf, [](const ModelData& m) {
         CHECK(m.nodes.size() == 2001);
