@@ -430,3 +430,9 @@ public:
 - B: the lanes run `viewer.*` one at a time, under a lock like the bench lock.
 
 **ANSWERED (plan owner, 2026-12-22): A, owned by F7** (its Task 3 Step 0, on `f07-d3d12`). Once F7 has pushed that change, copy its version of `tests/viewer/run_viewer.py` unchanged, so the later merge has no conflict. Until then a `viewer.*` test that fails while another lane's `viewer.exe` runs is rerun when none is open; report both runs.
+
+**Q3. Windows runs the gate's windowless processes on the 8 efficiency cores only (2026-12-23, Tasks 5 and 6).** Evidence: a Python loop of 1.2 s CPU time took 8 to 9 s while about 15 cores were idle; `build/f06b_t5/qos.py` ran only on processors 16 to 23 (2.07 s for 0.28 s CPU) and, after opting out of the execution-speed throttling (`SetProcessInformation`, per process), on a performance core (0.25 s). `unit.renderer.settings.vulkan` took 537 s without the opt-out and 53 s with it, and the viewer tests ran into their 60 s limits. The Task 6 gate and bench therefore ran `scripts/run_medium.py` inside `build/f06b_t5/qosrun.py`, which opts out the processes it starts. That wrapper is not committed, so a reviewer's tree does not have it. A and B of every bench ran under it alike. No setting of the machine was changed. Options:
+
+- A: `scripts/run_medium.py` does the opt-out itself (a shared file, so one lane should own the change); the gate results with the wrapper stand. Recommended.
+- B: the owner of the machine finds what causes the throttling; the runner stays as it is.
+- C: the runner stays as it is, and time limits that fail under throttling are reported.
