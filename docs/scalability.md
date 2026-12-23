@@ -89,17 +89,28 @@ TextureQuality costs nothing measurable on this GPU (vulkan +0.5 % from AF 2 to 
 
 ## Splat cost of EffectsQuality (plan F6b Task 5)
 
-EffectsQuality also sets `r.Splat.MaxSplats` and `r.Splat.SHDegree` (F6b Task 4; both read every frame). Scene: `bench_1m.glb` (`python scripts/make_f06b_assets.py --bench build/f06b_bench`): 1,000,000 splats with SH degree 3 and an average overdraw of 25, seen by its own camera at 2560x1440. Release headless, validation off, 300 frames after 30 warm-up frames (the first frame uploads the splats), RTX 3070 Ti. frame ms = the median of the runs' frame_ms_avg.
-
-**Origin of the numbers:** they are the bench of F6b Task 4 (2026-12-23 10:09, under the bench lock, code of commit `e89c2b5`), not a measurement of Task 5. Task 5 changed the CPU path (`prepareCpu`, used by T0) after it. Its own two bench attempts found no idle machine and measured nothing. Levels 0, 1, 3 and 4 are not measured.
+EffectsQuality also sets `r.Splat.MaxSplats` and `r.Splat.SHDegree` (F6b Task 4; both read every frame). Scene: `bench_1m.glb` (`python scripts/make_f06b_assets.py --bench build/f06b_bench`): 1,000,000 splats with SH degree 3 and an average overdraw of 25, seen by its own camera at 2560x1440. Release headless of the F6b gate (code of `d72156e`), validation off, 300 frames after 30 warm-up frames (the first frame uploads the splats), RTX 3070 Ti, 2026-12-23 22:59 to 23:06, under the bench lock. frame ms = the median of five runs' frame_ms_avg. During the first of the five rounds another build ran beside seven of the runs at levels 0, 1, 3 and 4 and the two extra settings; the runs at level 2 and on T0 were alone.
 
 | Scene | Backend | Setting | frame ms | splat CPU ms |
 |---|---|---|---|---|
-| 1 M splats, EffectsQuality 2 (1,000,000 splats, SH 3) | vulkan | `--cvar sg.EffectsQuality=2`, 3 runs | 3.984 | 0.313 |
-| 1 M splats, EffectsQuality 2 (1,000,000 splats, SH 3) | d3d11 | as above | 3.964 | 0.260 |
-| 65,536 of 1 M splats, still camera (T0) | d3d11 FL10_0 | as above, 1 run, before the Task 5 change | 0.677 | 0.001 |
+| 1 M splats, EffectsQuality 0 (262,144 splats, SH 1) | vulkan | `--cvar sg.EffectsQuality=0` | 1.559 | 0.123 |
+| 1 M splats, EffectsQuality 0 (262,144 splats, SH 1) | d3d11 | `--cvar sg.EffectsQuality=0` | 1.572 | 0.098 |
+| 1 M splats, EffectsQuality 1 (524,288 splats, SH 2) | vulkan | `--cvar sg.EffectsQuality=1` | 2.276 | 0.130 |
+| 1 M splats, EffectsQuality 1 (524,288 splats, SH 2) | d3d11 | `--cvar sg.EffectsQuality=1` | 2.260 | 0.101 |
+| 1 M splats, EffectsQuality 2 (1,000,000 splats, SH 3) | vulkan | `--cvar sg.EffectsQuality=2` | 3.288 | 0.129 |
+| 1 M splats, EffectsQuality 2 (1,000,000 splats, SH 3) | d3d11 | `--cvar sg.EffectsQuality=2` | 3.224 | 0.098 |
+| 1 M splats, EffectsQuality 3 (1,000,000 splats, SH 3) | vulkan | `--cvar sg.EffectsQuality=3` | 3.315 | 0.133 |
+| 1 M splats, EffectsQuality 3 (1,000,000 splats, SH 3) | d3d11 | `--cvar sg.EffectsQuality=3` | 3.254 | 0.108 |
+| 1 M splats, EffectsQuality 4 (1,000,000 splats, SH 3) | vulkan | `--cvar sg.EffectsQuality=4` | 3.326 | 0.138 |
+| 1 M splats, EffectsQuality 4 (1,000,000 splats, SH 3) | d3d11 | `--cvar sg.EffectsQuality=4` | 3.232 | 0.109 |
+| 1 M splats, level 2, validation on | vulkan | as level 2 | 4.267 | 0.798 |
+| 1 M splats, level 2, validation on | d3d11 | as level 2 | 3.443 | 0.258 |
+| 1 M splats, level 2, CPU sort, still camera (no sort in it) | vulkan | `--cvar r.Splat.ForceCpu=1` | 1.938 | 0.001 |
+| 1 M splats, level 2, CPU sort, still camera (no sort in it) | d3d11 | `--cvar r.Splat.ForceCpu=1` | 2.339 | 0.001 |
+| 65,536 of 1 M splats, still camera (T0, no sort in it) | d3d11 FL10_0 | as level 2 | 0.575 | 0.000 |
+| 65,536 of 1 M splats, turning node (T0, sorts every frame) | d3d11 FL10_0 | `bench_1m_spin.gltf` | 24.437 | 16.623 |
 
-The K-E budget is 8.33 ms on T1 / T2 at EffectsQuality 2: met. T0 (budget 33.3 ms) sorts on the CPU and keeps the sorted buffer while the camera, the nodes and the settings stand still, so the T0 row has no sort in it. A frame that sorts again has no bench number yet; `bench_1m_spin.gltf` (the same splats on a turning node) is the scene for it.
+The K-E budget is 8.33 ms on T1 / T2 at EffectsQuality 2 and 33.3 ms on T0: both met. T0 sorts on the CPU and keeps the sorted buffer while the camera, the nodes and the settings stand still; `bench_1m_spin.gltf` (the same splats on a turning node) makes it sort every frame.
 
 ## sg 3 vs sg 4 (plan F6 Task 1, F5 carry-over)
 

@@ -73,7 +73,7 @@ class ScalabilityDoc(unittest.TestCase):
 
     def test_splat_settings_are_documented(self):
         """Plan F6b Task 5: spec 8 lists the six splat cvars with their defaults, spec 6.2 has the extension's row, and
-        docs/scalability.md reports the frame time of the 1 M splat scene at EffectsQuality 2 (the K-E level)."""
+        docs/scalability.md reports the frame time of the 1 M splat scene per EffectsQuality level."""
         spec = SPEC.read_text(encoding="utf-8")
         settings = spec[spec.index("\n## 8."):spec.index("\n## 9.")]
         for cvar, default in (("r.Splat.Enable", "1"), ("r.Splat.MaxSplats", "4194304"), ("r.Splat.SHDegree", "3"),
@@ -88,7 +88,8 @@ class ScalabilityDoc(unittest.TestCase):
         self.assertIn("ON", row[3])
         self.assertRegex(row[4], r"[0-9]+\.[0-9]+ ms")
         for backend in ("vulkan", "d3d11"):
-            self.assertRegex(self.text, rf"\| 1 M splats, EffectsQuality 2[^|]*\| {backend} \|[^|]+\| [0-9.]+ \|")
+            for level in range(5):
+                self.assertRegex(self.text, rf"\| 1 M splats, EffectsQuality {level}[^|]*\| {backend} \|[^|]+\| [0-9.]+ \|")
 
 
 if __name__ == "__main__":
