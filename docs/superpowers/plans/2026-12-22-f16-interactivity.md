@@ -65,6 +65,10 @@ Implementers read the section of the KHR spec for each operation they write. Thi
 
 Enable = 0 while a graph runs is a pause: `tickInteractivity` does nothing and the pose stays; `startInteractivity` is an error.
 
+**ANSWERED (plan owner, 2026-12-23): A.** Enable = 0 at load means that the engine does not support the extension, as `r.Material.* = 0` does for its extension; a viewer without the extension plays the animation. D3 holds for assets loaded with Enable = 1. The pause rule above is accepted too. Task 7 documents both in `docs/interactivity.md`.
+
+**Also accepted from the Batch C review:** the case keys `interact` and `hashOnly` of `run_golden.py` (a missing hash is a FAIL); `<nlohmann/json.hpp>` as the only extra include that `test_facade_includes.py` allows in the apps.
+
 ## Global Constraints
 
 - Work on branch `f16-interactivity`. Never push `main`, never force-push. Do not edit `CLAUDE.md` (the F7 lane does). The repo is public: no user names, tokens or local paths outside `C:\tmp` in committed files.
@@ -538,6 +542,10 @@ void ModelRenderer::setExternalPose(const scene::Pose* pose, uint64_t version); 
 - Every user-visible action writes one `viewer: interact ...` line, as the other panels do for the tests.
 - `docs/interactivity.md`: supported extensions and pins, host API with a short example, script format, cvars, limits (D1, D6, D7, D9), and how to run the conformance suite.
 
+- [ ] **Step 0: Batch C review carry-overs** (own commit, before Step 1). F6 (accepted, `f198c16`) is merged into this branch, so rebuild incrementally first.
+  1. `.gitattributes` has the line `tests/assets/f16/** -text` (plan owner's commit). Check it in a fresh checkout of the pushed commit under `C:\tmp`: `git ls-files --eol tests/assets/f16` shows `w/lf`, `make_f16_assets.py --check` exits 0, `python -m unittest discover tests` passes. Delete that checkout afterwards. Correct the unittest statement in row f16.t06 and say where it was run.
+  2. Review Focus 5: a fixture graph also writes a material factor of a material that a variant swaps. Assert after the cvar rebuild and after `setMaterialVariant` that the image still shows the written value. If it does not, fix the renderer.
+  3. The header of `tests/golden/f16/render_hashes.txt` names a commit that holds the cases (`4654ee8` or later). The hash lines do not change.
 - [ ] **Step 1: Write the failing check** `viewer.interact.{vulkan,d3d11}` on the f16 click fixture, with scripted mouse events: hover logs the node; a click logs the select and changes a probe pixel; a drag of 40 pixels over the same node logs no select (Review Focus 4) and orbits; a click on the panel reaches no graph.
 - [ ] **Step 2: Run it to verify it fails.**
 - [ ] **Step 3: Implement.**
@@ -561,6 +569,7 @@ void ModelRenderer::setExternalPose(const scene::Pose* pose, uint64_t version); 
   | G6 | `compile_shaders.py`, `pack_shaders.py` budget lines | the F6 counts (406 / 358 / 0 / 48): this phase adds no shader |
 
   If the GPU groups time out under load, run G2 again alone and record both runs. A timeout is not a pass.
+  `run_golden --phase f06` needs about 75 minutes alone on this machine: start it after the other golden phases and give it `--timeout 14400`. Record both runs if one times out.
 - [ ] **Step 3: Performance, alone, under `C:\tmp\eng-bench.lock`** (Release, 5 runs, median of the means):
   - `interactivity_perf`, budgets on this machine: `tick` ≤ 1.0 ms mean on Flocking and on PerformanceTest at its start state; `pick` ≤ 0.1 ms mean on static ABeautifulGameInteractivity and Sponza (1000 seeded rays); hover on an animated BrainStem including deform and refit ≤ 2.0 ms per tick. Reason: together at most a quarter of the 8.33 ms frame of the K-E 120 fps goal in the common static case;
   - `bench_compare.py` against the F6 gate binary (the gate commit that the f06 row of `docs/worklist.md` names as ACCEPTED, built in its own clone `C:\tmp\f6gate`): every existing scene within 10 %;
