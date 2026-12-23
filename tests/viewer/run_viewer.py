@@ -1,7 +1,8 @@
 """ctest driver of apps/viewer (plan F2 Task 6). Runs the viewer once or twice and checks the result.
 
 Usage:
-    python tests/viewer/run_viewer.py --viewer <exe> --backend vulkan|d3d11 --check frames|resize|ui --work <dir>
+    python tests/viewer/run_viewer.py --viewer <exe> --backend vulkan|d3d11|d3d12 --check frames|resize|ui --work <dir>
+                                      [--golden <exe>] [--shader-dir <dir>]
 
 Checks:
     frames  `--frames 120 --size 800x600 --screenshot "<work>/çıktı klasörü/ekran görüntüsü.png"` exits 0 within
@@ -12,6 +13,12 @@ Checks:
     ui      two runs with r.Viewer.ShowUI=0 / 1: the probe (200, 18) on the first panel's title bar (fixed
             position, where the cube never is) is the background with the UI off and differs from it with
             the UI on.
+    backend_switch  plan F7 Task 6: CesiumMan paused at 0.6 s, the camera rotated by a posted drag, then vulkan -> d3d12 ->
+            d3d11 -> vulkan (`--script switch:`, GPU-based validation on) with a screenshot before the first and after each
+            switch: the first and the last are sha256-equal, each is within mean FLIP 0.02 of the first; GetWindowRect is
+            the same before and after every switch; exit 0.
+    backend_switch_variant  the same switches with variant 1 ("beach") of MaterialsVariantsShoe chosen in the Material tab.
+    backend_switch_fail  `switch:d3d12` with a shader directory without dxil: back on vulkan, the reason logged, exit 0.
     own_window  plan F7 Task 3: two viewers are open; the click of `click` reaches the one the script drives (the
             eng.Window of its own process), the other one keeps its panels.
     click   UI input end to end: while the viewer runs, Win32 mouse messages are posted to its window (class
@@ -733,6 +740,193 @@ def check_material(base: list[str], work: Path) -> int:
     return 0
 
 
+def window_rect(hwnd: int) -> tuple[int, int, int, int] | None:
+    """GetWindowRect (outer rectangle, screen pixels); None when the window is gone."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32")
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    r = wintypes.RECT()
+    return (r.left, r.top, r.right, r.bottom) if user32.GetWindowRect(hwnd, ctypes.byref(r)) else None
+
+
+def rect_after(log: str) -> tuple[int, int, int, int] | None:
+    """The viewer's window rectangle once it logged `log` (the switch replaces the window)."""
+    found: list[tuple[int, int, int, int]] = []
+
+    def seen() -> bool:
+        for hwnd in viewer_windows(_viewer_pid):
+            if (r := window_rect(hwnd)) is not None:
+                found.append(r)
+        return bool(found)
+
+    return found[-1] if wait_log(log, TIMEOUT_S) and wait_until(seen, "viewer window") else None
+
+
+def mean_flip(golden: str, a: Path, b: Path) -> float | None:
+    """The mean FLIP of two PNGs (`golden compare`)."""
+    import json
+    out = a.with_suffix(".flip.json")
+    out.unlink(missing_ok=True)
+    p = subprocess.run([golden, "compare", "--test", str(a), "--ref", str(b), "--out-diff", str(a.with_suffix(".diff.png")),
+                        "--threshold-flip", "1", "--json", str(out)], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace")
+    if p.returncode != 0 or not out.is_file():
+        print(f"golden compare failed (exit {p.returncode}): {p.stdout}{p.stderr}")
+        return None
+    return json.loads(out.read_text(encoding="utf-8"))["flipMean"]
+
+
+# Plan F7 Task 6: frames of the switches; the first shot is taken after the posted input (frame counter, SWITCH_READY).
+SWITCH_ORDER = ("vulkan", "d3d12", "d3d11", "vulkan")
+SWITCH_FIRST_SHOT = 400
+SWITCH_STEP = 60
+SWITCH_MAX_FLIP = 0.02
+
+
+def switch_run(viewer: str, work: Path, scene: Path, extra: list[str], post) -> tuple[int, dict[str, Path], str]:
+    """vulkan -> d3d12 -> d3d11 -> vulkan with a screenshot before the first and after each switch; `post()` drives the
+    viewer before the first screenshot. (exit code 0 / 1 / SKIP, shots by "<n>_<backend>", log)."""
+    shots = {f"{i}_{b}": work / f"switch_{i}_{b}.png" for i, b in enumerate(SWITCH_ORDER)}
+    args: list[str] = []
+    for i, (name, shot) in enumerate(shots.items()):
+        shot.unlink(missing_ok=True)
+        if i:
+            args += ["--script", f"switch:{SWITCH_ORDER[i]}@{SWITCH_FIRST_SHOT + i * SWITCH_STEP - SWITCH_STEP // 2}"]
+        args += ["--script", f"shot:{shot}@{SWITCH_FIRST_SHOT + i * SWITCH_STEP}"]
+    rects: list = []
+
+    def drive() -> bool:
+        if not post():
+            return False
+        hwnd = find_viewer_window()
+        if presented_frames(hwnd) >= SWITCH_FIRST_SHOT:
+            print(f"drive: the input took {presented_frames(hwnd)} frames, the first screenshot is frame {SWITCH_FIRST_SHOT}")
+            return False
+        rects.append(window_rect(hwnd))
+        for a, b in zip(SWITCH_ORDER, SWITCH_ORDER[1:]):
+            rects.append(rect_after(f"viewer: backend {a} -> {b}"))
+        return True
+
+    driven: list[bool] = []
+    rc, out = run([viewer, "--backend", SWITCH_ORDER[0], str(scene), "--size", "800x600", "--gpu-validation", "--user-dir",
+                   str(work / "user"), "--frames", str(SWITCH_FIRST_SHOT + len(shots) * SWITCH_STEP)] + extra + args,
+                  during=lambda: driven.append(drive()) or driven[-1])
+    if backend_absent(rc, out):
+        print("SKIP: backend not available on this machine (viewer exit 3)")
+        return SKIP, shots, out
+    if rc != 0 or "validation messages: 0" not in out or driven != [True]:
+        print(f"FAIL: exit {rc}, or validation messages, or the viewer was not driven")
+        return 1, shots, out
+    for a, b in zip(SWITCH_ORDER, SWITCH_ORDER[1:]):
+        if f"viewer: backend {a} -> {b}\n" not in out or f"[info] viewer: backend {b}: " not in out:
+            print(f"FAIL: the switch {a} -> {b} is not in the viewer log")
+            return 1, shots, out
+    print(f"switch: window rectangles {rects}")
+    if None in rects or len(set(rects)) != 1 or len(rects) != len(SWITCH_ORDER):
+        print("FAIL: a switch moved or resized the window")
+        return 1, shots, out
+    missing = [str(p) for p in shots.values() if not p.is_file()]
+    if missing:
+        print(f"FAIL: screenshots not written: {missing}")
+        return 1, shots, out
+    return 0, shots, out
+
+
+def check_switch_images(shots: dict[str, Path], golden: str) -> int:
+    """The first and the last (both vulkan) are byte-identical, every one is within SWITCH_MAX_FLIP of the first."""
+    import hashlib
+    paths = list(shots.values())
+    sha = [hashlib.sha256(p.read_bytes()).hexdigest() for p in paths]
+    print("switch: sha256 " + ", ".join(f"{n} {h[:16]}" for n, h in zip(shots, sha)))
+    if sha[0] != sha[-1]:
+        print("FAIL: the image after switching back differs from the first one")
+        return 1
+    for name, p in list(shots.items())[1:]:
+        flip = mean_flip(golden, p, paths[0])
+        print(f"switch: {name} vs the first: mean FLIP {flip}")
+        if flip is None or flip > SWITCH_MAX_FLIP:
+            print(f"FAIL: {name} is not within mean FLIP {SWITCH_MAX_FLIP} of the first screenshot")
+            return 1
+    return 0
+
+
+def check_backend_switch(viewer: str, golden: str, work: Path) -> int:
+    """Plan F7 Task 6: CesiumMan paused at 0.6 s with a rotated camera survives three backend switches."""
+    man = sample_model("CesiumMan")
+    noui = ["--cvar", "r.Viewer.ShowUI=0", "--time", "0.6"]
+    rc, shots, _ = switch_run(viewer, work, man, noui, lambda: post_drag(300, 450, 420, 420, False))
+    if rc:
+        return rc
+    still = work / "switch_not_rotated.png"
+    still.unlink(missing_ok=True)
+    rc, _ = run([viewer, "--backend", "vulkan", str(man), "--size", "800x600", "--frames", "5", "--screenshot", str(still)] + noui)
+    flip = mean_flip(golden, still, shots["0_vulkan"]) if rc == 0 else None
+    print(f"switch: fit camera vs rotated camera: mean FLIP {flip}")
+    if flip is None or flip <= SWITCH_MAX_FLIP:
+        print("FAIL: the drag did not rotate the camera, so the switches prove nothing about it")
+        return 1
+    return check_switch_images(shots, golden)
+
+
+def check_backend_switch_variant(viewer: str, golden: str, work: Path) -> int:
+    """Plan F7 Task 6: variant 1 ("beach") of MaterialsVariantsShoe, chosen in the Material tab, survives the switches."""
+    shoe = sample_model("MaterialsVariantsShoe")
+
+    def choose() -> bool:
+        for p in (TAB_MATERIAL, MAT_COMBO, MAT_COMBO_BEACH):
+            if not post_click(*p) or not settle():
+                return False
+        return wait_log("viewer: variant beach") and post_click(*CHECKBOX) and settle()  # then the panels off
+
+    rc, shots, out = switch_run(viewer, work, shoe, [], choose)
+    if rc:
+        return rc
+    still = work / "switch_default_variant.png"
+    still.unlink(missing_ok=True)
+    rc, _ = run([viewer, "--backend", "vulkan", str(shoe), "--size", "800x600", "--frames", "5", "--screenshot", str(still),
+                 "--cvar", "r.Viewer.ShowUI=0"])
+    if rc != 0:
+        return 1
+    for name, p in shots.items():
+        d = sum(abs(pixel(p, *MATERIAL_PROBE)[c] - pixel(still, *MATERIAL_PROBE)[c]) for c in range(3))
+        print(f"switch: {name}: probe {MATERIAL_PROBE} differs from the default materials by {d}")
+        if d <= 30:
+            print(f"FAIL: {name} does not show the beach variant")
+            return 1
+    return check_switch_images(shots, golden)
+
+
+def check_backend_switch_fail(viewer: str, golden: str, shader_dir: Path, work: Path) -> int:
+    """Plan F7 Task 6: a target without its shaders: the reason is logged, vulkan comes back with the same image, exit 0."""
+    if not (shader_dir / "spirv.shaderpack").is_file() or not (shader_dir / "dxil.shaderpack").is_file():
+        print(f"FAIL: {shader_dir} has no spirv / dxil shader pack")
+        return 1
+    copy = work / "shaders_without_dxil"
+    shutil.rmtree(copy, ignore_errors=True)
+    shutil.copytree(shader_dir, copy, ignore=lambda _d, names: [n for n in names if n.startswith("dxil")])
+    shots = {n: work / f"switch_fail_{n}.png" for n in ("before", "after")}
+    for p in shots.values():
+        p.unlink(missing_ok=True)
+    rc, out = run([viewer, "--backend", "vulkan", str(sample_model("CesiumMan")), "--size", "800x600", "--time", "0.6", "--cvar",
+                   "r.Viewer.ShowUI=0", "--shader-dir", str(copy), "--frames", "20", "--script", f"shot:{shots['before']}@8",
+                   "--script", "switch:d3d12@10", "--script", f"shot:{shots['after']}@15"])
+    if backend_absent(rc, out):
+        print("SKIP: backend not available on this machine (viewer exit 3)")
+        return SKIP
+    if rc != 0 or "validation messages: 0" not in out:
+        print(f"FAIL: exit {rc} (or validation messages)")
+        return 1
+    for needle in ("viewer: backend vulkan -> d3d12 failed: ", "viewer: back on vulkan\n", "(wall clock, vulkan,"):
+        if needle not in out:
+            print(f"FAIL: '{needle.strip()}' not in the viewer log")
+            return 1
+    if not all(p.is_file() for p in shots.values()) or shots["before"].read_bytes() != shots["after"].read_bytes():
+        print("FAIL: the image after the failed switch differs from the one before")
+        return 1
+    return 0
+
+
 def check_own_window(base: list[str], work: Path) -> int:
     """Plan F7 Task 3 Step 0: with a second viewer open, the click goes to the viewer this script drives."""
     import threading
@@ -868,13 +1062,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", required=True, choices=["frames", "resize", "ui", "click", "glb", "dragdrop", "orbit",
                                                        "anim", "dragdrop_anim", "layers", "timeline", "console",
                                                        "scalability", "captable", "restart_pending",
-                                                       "material", "own_window"])
+                                                       "material", "own_window", "backend_switch", "backend_switch_variant",
+                                                       "backend_switch_fail"])
     ap.add_argument("--work", required=True)
+    ap.add_argument("--golden", help="the golden CLI (backend_switch*)")
+    ap.add_argument("--shader-dir", help="the build's shader library (backend_switch_fail)")
     a = ap.parse_args(argv)
     work = Path(a.work)
     work.mkdir(parents=True, exist_ok=True)
     base = [a.viewer, "--backend", a.backend]
+    if a.backend == "d3d12" and a.check in ("frames", "resize"):
+        base.append("--gpu-validation")  # plan F7 D6
 
+    if a.check == "backend_switch":
+        return check_backend_switch(a.viewer, a.golden, work)
+    if a.check == "backend_switch_variant":
+        return check_backend_switch_variant(a.viewer, a.golden, work)
+    if a.check == "backend_switch_fail":
+        return check_backend_switch_fail(a.viewer, a.golden, Path(a.shader_dir), work)
     if a.check == "console":
         return check_console(base, work)
     if a.check == "scalability":

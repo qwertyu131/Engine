@@ -157,6 +157,9 @@ Result<void> D3D12Device::init(const DeviceDesc& desc) {
     D3D12MA::ALLOCATOR_DESC al{};
     al.pDevice = device_.Get();
     al.pAdapter = adapter.Get();
+    // Small buffers come from the heap blocks too: the overlay makes new vertex / index buffers (and their upload memory)
+    // every frame, and a committed resource is a heap creation and release each, some milliseconds per frame.
+    al.Flags = D3D12MA::ALLOCATOR_FLAG_DONT_PREFER_SMALL_BUFFERS_COMMITTED;
     if (const HRESULT hr = D3D12MA::CreateAllocator(&al, &allocator_); FAILED(hr)) {
         return std::unexpected(hrError("D3D12MA::CreateAllocator", hr));
     }
@@ -297,6 +300,7 @@ void D3D12Device::queryCaps() {
 // --- teardown ---------------------------------------------------------------------------------------
 
 D3D12Device::~D3D12Device() {
+    swapchains_.clear([this](Swapchain& sc) { destroySwapchain(sc); });
     if (fence_ && nextSerial_ > 1) {
         (void)waitSerial(nextSerial_ - 1); // bounded: returns at once after a device removal
     }
@@ -547,34 +551,15 @@ void D3D12Device::destroy(Handle h) {
             releaseDescriptors(**g, releaseSerial());
         }
         break;
+    case HandleType::Swapchain:
+        if (auto sc = swapchains_.remove(h.id)) {
+            destroySwapchain(*sc);
+        }
+        break;
     case HandleType::Shader: shaders_.remove(h.id); break;
     case HandleType::Sampler: samplers_.remove(h.id); break;
     default: ENG_ASSERT_MSG(false, "destroy: handle type not supported by the D3D12 backend yet"); break;
     }
-}
-
-// --- swapchains (Task 6) ----------------------------------------------------------------------------
-
-namespace {
-Error noSwapchain() {
-    return Error{kExitUsage, "d3d12: swapchains arrive with plan F7 Task 6"};
-}
-} // namespace
-
-Result<SwapchainHandle> D3D12Device::createSwapchain(const SwapchainDesc&) {
-    return std::unexpected(removed() ? removedError() : noSwapchain());
-}
-Result<TextureHandle> D3D12Device::acquireNextImage(SwapchainHandle) {
-    return std::unexpected(removed() ? removedError() : noSwapchain());
-}
-Result<void> D3D12Device::resizeSwapchain(SwapchainHandle, uint32_t, uint32_t) {
-    return std::unexpected(removed() ? removedError() : noSwapchain());
-}
-Result<void> D3D12Device::setSwapchainVsync(SwapchainHandle, bool) {
-    return std::unexpected(removed() ? removedError() : noSwapchain());
-}
-Result<void> D3D12Device::present(SwapchainHandle) {
-    return std::unexpected(removed() ? removedError() : noSwapchain());
 }
 
 // --- readback ---------------------------------------------------------------------------------------

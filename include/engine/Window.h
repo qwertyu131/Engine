@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,8 @@ struct WindowDesc {
     std::string title = "eng"; // UTF-8
     uint32_t width = 1280;     // client area, physical pixels
     uint32_t height = 720;
+    // Outer top-left corner in screen pixels (Window::position()); the OS chooses the place unless both are set.
+    std::optional<int32_t> x, y;
 };
 
 enum class Key : uint8_t {
@@ -42,6 +45,10 @@ public:
         uint32_t width = 0, height = 0;
         friend bool operator==(Size, Size) = default;
     };
+    struct Position {
+        int32_t x = 0, y = 0;
+        friend bool operator==(Position, Position) = default;
+    };
 
     // Error{2, ...} if the window cannot be created.
     static rhi::Result<std::unique_ptr<Window>> create(const WindowDesc& desc);
@@ -53,6 +60,7 @@ public:
     // minimised loop, plan F3 Task 1: no busy spin while nothing is drawn).
     virtual void waitEvents(uint32_t timeoutMs) = 0;
     virtual Size size() const = 0;          // client area in physical pixels; 0 x 0 while minimised
+    virtual Position position() const = 0;  // outer top-left corner in screen pixels (WindowDesc::x, y)
     virtual bool minimized() const = 0;
     virtual bool shouldClose() const = 0;   // the user closed the window
     virtual float dpiScale() const = 0;

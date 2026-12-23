@@ -1,4 +1,4 @@
-# apps/viewer ctest entries (plan F2 Task 6): viewer.{frames,resize,ui,click}.{vulkan,d3d11} (plan F5 Task 1:
+# apps/viewer ctest entries (plan F2 Task 6): viewer.{frames,resize,ui,click}.{vulkan,d3d11,d3d12} (plan F5 Task 1:
 # viewer.timeline.{vulkan,d3d11}; plan F6 Task 9: viewer.material.{vulkan,d3d11}; plan F4 Task 7:
 # viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers), driven by
 # tests/viewer/run_viewer.py (pixel checks on the screenshots; a run that does not exit within 60 s is
@@ -16,6 +16,9 @@ if(ENG_RHI_VULKAN)
 endif()
 if(ENG_RHI_D3D11)
     list(APPEND eng_viewer_backends d3d11)
+endif()
+if(ENG_RHI_D3D12)
+    list(APPEND eng_viewer_backends d3d12) # plan F7 Task 6; last: the single-backend entries use the first one
 endif()
 foreach(b IN LISTS eng_viewer_backends)
     foreach(check frames resize ui click glb)
@@ -93,6 +96,16 @@ if(ENG_RHI_VULKAN AND ENG_RHI_D3D11)
                      --viewer "${eng_viewer_exe}" --backend vulkan --check restart_pending
                      --work "${CMAKE_CURRENT_BINARY_DIR}/restart_pending")
     set_tests_properties(viewer.restart_pending PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+endif()
+# Plan F7 Task 6: the runtime backend switch.
+if(ENG_RHI_VULKAN AND ENG_RHI_D3D11 AND ENG_RHI_D3D12 AND TARGET shaders)
+    foreach(check backend_switch backend_switch_variant backend_switch_fail)
+        add_test(NAME viewer.${check}
+                 COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                         --viewer "${eng_viewer_exe}" --backend vulkan --check ${check} --golden "$<TARGET_FILE:golden>"
+                         --shader-dir "${ENG_SHADER_LIB_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/${check}")
+        set_tests_properties(viewer.${check} PROPERTIES TIMEOUT 626 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+    endforeach()
 endif()
 # Plan F6 Task 9: the Material tab (variant combo on MaterialsVariantsShoe, the Clearcoat switch on ClearCoatTest).
 foreach(b IN LISTS eng_viewer_backends)

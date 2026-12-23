@@ -70,6 +70,7 @@ struct Buffer {
 
 struct Texture {
     ComPtr<D3D12MA::Allocation> allocation;
+    ComPtr<ID3D12Resource> backBuffer; // swapchain images only (then no allocation)
     ID3D12Resource* resource = nullptr;
     TextureDesc desc;
     DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN; // of the views; the resource of a sampled depth texture is typeless
@@ -83,6 +84,15 @@ struct Texture {
     D3D12_CPU_DESCRIPTOR_HANDLE srv{};
     // generateMips: shader-visible views of the source levels, made by its first call (createMipViews).
     uint32_t mipViews = 0, mipViewCount = 0;
+};
+
+// Plan F7 Task 6 (D3D12Swapchain.cpp).
+struct Swapchain {
+    ComPtr<IDXGISwapChain3> swapchain;
+    SwapchainDesc desc;
+    UINT flags = 0;
+    bool tearing = false;              // DXGI_FEATURE_PRESENT_ALLOW_TEARING
+    std::vector<TextureHandle> images; // one per buffer; empty: size 0
 };
 
 struct Sampler {
@@ -183,7 +193,7 @@ public:
     Result<PipelineHandle> createGraphicsPipeline(const GraphicsPipelineDesc& desc) override;
     Result<BindGroupHandle> createBindGroup(const BindGroupDesc& desc) override;
     BufferBinding allocTransient(uint64_t size, uint64_t align) override;
-    Result<SwapchainHandle> createSwapchain(const SwapchainDesc& desc) override; // Task 6, as the four below
+    Result<SwapchainHandle> createSwapchain(const SwapchainDesc& desc) override; // D3D12Swapchain.cpp, as the four below
     Result<TextureHandle> acquireNextImage(SwapchainHandle swapchain) override;
     Result<void> resizeSwapchain(SwapchainHandle swapchain, uint32_t width, uint32_t height) override;
     Result<void> setSwapchainVsync(SwapchainHandle swapchain, bool vsync) override;
@@ -233,6 +243,12 @@ private:
     Result<void> init(const DeviceDesc& desc);
     Result<void> pickAdapter(const DeviceDesc& desc, ComPtr<IDXGIAdapter1>& adapter);
     void queryCaps(); // limits, formats, features of caps_
+    // D3D12Swapchain.cpp
+    Error presentError(const char* what, HRESULT hr); // of a DXGI call: DXGI may report a removal first
+    Result<void> waitIdle();                          // also behind the last Present; then runs the deferred releases
+    Result<void> wrapBackBuffers(Swapchain& sc);
+    void releaseBackBuffers(Swapchain& sc);
+    void destroySwapchain(Swapchain& sc);
     void reportLiveObjects(); // D3D12Validation.cpp: the end of the destructor
 
     // Buffer memory: an UPLOAD (persistently mapped) or READBACK heap buffer.
@@ -322,6 +338,7 @@ private:
 
     HandlePool<Buffer> buffers_;
     HandlePool<Texture> textures_;
+    HandlePool<Swapchain> swapchains_;
     HandlePool<Shader> shaders_;
     HandlePool<Sampler> samplers_;
     HandlePool<Pipeline> pipelines_;

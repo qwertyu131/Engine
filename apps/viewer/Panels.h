@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -54,6 +55,10 @@ struct DebugUi {
     bool usedOnly = true;
     std::array<char, 128> filter{};
     size_t loggedRows = SIZE_MAX;
+    // Device panel (plan F7 Task 6): the Backend combo sets the request, main.cpp switches at the top of the next frame;
+    // backendError = why the last switch went back to the old backend.
+    std::optional<rhi::Backend> requestedBackend;
+    std::string backendError;
     // Appends one line to the console's log (and stdout with `prefix`).
     void print(const std::string& line);
 };

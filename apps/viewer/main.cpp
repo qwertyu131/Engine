@@ -1,7 +1,8 @@
 // viewer: windowed renderer with an RHI-drawn ImGui (plan F2 Task 6; spec K-G).
 //
-//   viewer [--backend vulkan|d3d11] [--warp] [--adapter <index>] [--scene builtin:...|<file.gltf|.glb>] [--cvar n=v]...
-//          [--frames N] [--screenshot <png>] [--script resize] [--size WxH] [--shader-dir <dir>]
+//   viewer [--backend vulkan|d3d11|d3d12] [--warp] [--adapter <index>] [--scene builtin:...|<file.gltf|.glb>] [--cvar n=v]...
+//          [--frames N] [--screenshot <png>] [--size WxH] [--shader-dir <dir>] [--gpu-validation]
+//          [--script resize | --script switch:<backend>@<frame> | --script shot:<png>@<frame>]...
 //          [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>] [--user-dir <dir>]
 //          [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect] [<file.gltf|.glb>]
 //
@@ -49,6 +50,12 @@
 //   --screenshot     saves the last frame (read back from the swapchain back buffer before present).
 //   --script resize  drives the window over 60 frames: 800x600 -> 1x1 -> minimise -> restore -> 1280x720
 //                    (12 frames each) and logs the client size the window really got at every step.
+//   --script switch:<backend>@<frame>  (plan F7 Task 6, repeatable) switches the backend before that frame, as the
+//                    Backend combo of the Device panel does: the window is recreated at the same rectangle, the scene and
+//                    its state are restored (Session.h), logged "viewer: backend <old> -> <new>". A target that cannot be
+//                    created or cannot show the scene is logged and the old backend comes back.
+//   --script shot:<png>@<frame>        (plan F7 Task 6, repeatable) saves that frame, as --screenshot the last one.
+//   --gpu-validation (plan F7 D6) GPU-based validation on D3D12 (slow); the debug layer is always on.
 //   F12              saves Saved/Screenshots/<backend>-<yyyymmdd-hhmmss>.png (relative to the working dir).
 // CVars: r.VSync (default 1), r.Viewer.ShowUI (default 1); --cvar uses CVarSource::CommandLine, the CVar
 // panel CVarSource::Console. Default scene: builtin:textured-cube spinning at 45 deg/s. Everything GPU goes through
@@ -59,6 +66,7 @@
 // 5 device lost / GPU error. On exit it prints the frame count, the average fps of the rendered frames and
 // the validation message count. All path arguments are UTF-8 (taken from the wide command line).
 #include "Panels.h"
+#include "Session.h"
 
 #include "Image.h"
 #include "Utf8.h"
@@ -82,6 +90,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #define NOMINMAX
@@ -97,6 +106,13 @@ constexpr int kExitError = 2;
 using eng::rhi::kExitNoBackend;
 using eng::rhi::kExitValidation;
 
+// --script steps (plan F7 Task 6): `switch:<backend>@<frame>` and `shot:<png>@<frame>`, at the start / end of that frame.
+struct ScriptStep {
+    bool shot = false;
+    std::string value; // the backend's name, or the PNG path
+    int frame = 0;
+};
+
 struct Options {
     std::string backend;
     bool warp = false;
@@ -106,6 +122,8 @@ struct Options {
     std::optional<int> frames;
     std::string screenshot;
     bool scriptResize = false;
+    std::vector<ScriptStep> script;
+    bool gpuValidation = false; // --gpu-validation (plan F7 D6)
     uint32_t width = 1280, height = 720;
     std::string shaderDir, assetDir;
     std::optional<double> time;         // --time (plan F4 Task 7)
@@ -120,11 +138,13 @@ struct Options {
 
 void printUsage(std::ostream& os) {
     os << "usage:\n"
-          "  viewer [--backend vulkan|d3d11] [--warp] [--adapter <index>] [--scene builtin:...] [--cvar n=v]...\n"
-          "         [--frames N] [--screenshot <png>] [--script resize] [--size WxH] [--shader-dir <dir>]\n"
+          "  viewer [--backend vulkan|d3d11|d3d12] [--warp] [--adapter <index>] [--scene builtin:...] [--cvar n=v]...\n"
+          "         [--frames N] [--screenshot <png>] [--size WxH] [--shader-dir <dir>] [--gpu-validation]\n"
+          "         [--script resize | --script switch:<backend>@<frame> | --script shot:<png>@<frame>]...\n"
           "         [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>]\n"
           "         [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect]\n"
           "         [<file.gltf|.glb>]\n"
+          "--gpu-validation adds GPU-based validation to the D3D12 debug layer (slow)\n"
           "--backend defaults to r.RHI.PreferredBackend (ini / user ini) when that is set\n"
           "scenes: builtin:triangle, builtin:textured-cube (default), builtin:pbr-spheres, <file>.gltf / .glb\n"
           "exit codes: 0 = ok, 2 = usage / IO error, 3 = backend not available, 4 = validation error,\n"
@@ -176,6 +196,10 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
             o.noAutodetect = true;
             continue;
         }
+        if (k == "--gpu-validation") {
+            o.gpuValidation = true;
+            continue;
+        }
         if (k.rfind("--", 0) != 0) {
             if (positional) {
                 std::cerr << "viewer: more than one file given ('" << k << "')\n";
@@ -212,11 +236,18 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
         } else if (k == "--screenshot") {
             o.screenshot = v;
         } else if (k == "--script") {
-            if (v != "resize") {
-                std::cerr << "viewer: unknown --script '" << v << "' (resize)\n";
+            if (v == "resize") {
+                o.scriptResize = true;
+                continue;
+            }
+            const size_t colon = v.find(':'), at = v.rfind('@');
+            const std::string kind = colon == std::string::npos ? std::string() : v.substr(0, colon);
+            const auto frame = at == std::string::npos ? std::nullopt : parseInt(v.substr(at + 1), 0, 10'000'000);
+            if ((kind != "switch" && kind != "shot") || !frame || at <= colon + 1) {
+                std::cerr << "viewer: unknown --script '" << v << "' (resize, switch:<backend>@<frame>, shot:<png>@<frame>)\n";
                 return std::nullopt;
             }
-            o.scriptResize = true;
+            o.script.push_back({kind == "shot", v.substr(colon + 1, at - colon - 1), *frame});
         } else if (k == "--size") {
             const size_t x = v.find('x');
             auto w = x == std::string::npos ? std::nullopt : parseInt(v.substr(0, x), 1, 16384);
@@ -354,58 +385,65 @@ bool applyCVars(eng::Settings& reg, const std::vector<std::string>& cvars) {
     return true;
 }
 
-// Orbit camera around the fit camera's target (plan F3 Task 8): yaw / pitch 0 = the fit camera (looking down -Z).
-struct Orbit {
-    eng::Camera fit;
-    std::array<float, 3> target{0, 0, 0};
-    float distance = 1.0f, fitDistance = 1.0f, yaw = 0.0f, pitch = 0.0f;
-
-    void reset(const eng::Camera& c) {
-        fit = c;
-        target = c.target;
-        const float dx = c.position[0] - c.target[0], dy = c.position[1] - c.target[1], dz = c.position[2] - c.target[2];
-        distance = fitDistance = std::max(1e-4f, std::sqrt(dx * dx + dy * dy + dz * dz));
-        yaw = pitch = 0.0f;
-    }
-    eng::Camera camera() const {
-        eng::Camera c = fit;
-        const float cp = std::cos(pitch);
-        c.target = target;
-        c.position = {target[0] + distance * cp * std::sin(yaw), target[1] + distance * std::sin(pitch),
-                      target[2] + distance * cp * std::cos(yaw)};
-        c.up = {0.0f, 1.0f, 0.0f};
-        c.zfar = std::max(fit.zfar, fit.zfar + (distance - fitDistance));
-        return c;
-    }
-    void rotate(float dx, float dy) {
-        yaw -= dx * 0.008f;
-        pitch = std::clamp(pitch + dy * 0.008f, -1.55f, 1.55f);
-    }
-    void pan(float dx, float dy, float viewportHeight) {
-        const eng::Camera c = camera();
-        std::array<float, 3> f{c.target[0] - c.position[0], c.target[1] - c.position[1], c.target[2] - c.position[2]};
-        const float fl = std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
-        for (float& v : f) {
-            v /= fl;
-        }
-        std::array<float, 3> r{f[1] * c.up[2] - f[2] * c.up[1], f[2] * c.up[0] - f[0] * c.up[2], f[0] * c.up[1] - f[1] * c.up[0]};
-        const float rl = std::max(1e-6f, std::sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]));
-        for (float& v : r) {
-            v /= rl;
-        }
-        const std::array<float, 3> u{r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]};
-        const float k = distance * 2.0f * std::tan(fit.yfov * 0.5f) / std::max(1.0f, viewportHeight);
-        for (int i = 0; i < 3; ++i) {
-            target[i] += (-r[i] * dx + u[i] * dy) * k;
-        }
-    }
-    void zoom(float notches) { distance = std::max(1e-4f, distance * std::pow(0.9f, notches)); }
-};
-
 bool isGltfPath(const std::string& p) {
     std::string ext = p.size() >= 5 ? p.substr(p.size() - 5) : p;
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
     return ext == ".gltf" || (ext.size() >= 4 && ext.substr(ext.size() - 4) == ".glb");
+}
+
+std::optional<eng::rhi::Backend> compiledBackend(const std::string& name) {
+    for (const eng::rhi::Backend b : eng::Renderer::compiledBackends()) {
+        if (name == eng::rhi::toString(b)) {
+            return b;
+        }
+    }
+    return std::nullopt;
+}
+
+bool saveImage(const fs::path& out, eng::Image&& img) {
+    if (out.has_parent_path()) {
+        std::error_code ec;
+        fs::create_directories(out.parent_path(), ec);
+    }
+    eng::golden::Image im;
+    im.width = static_cast<int>(img.width);
+    im.height = static_cast<int>(img.height);
+    im.channels = 4;
+    im.rgba8 = std::move(img.rgba8);
+    if (!eng::golden::savePng(out, im)) {
+        std::cerr << "viewer: cannot write '" << eng::golden::toUtf8(out) << "'\n";
+        return false;
+    }
+    std::cerr << "[info] viewer: screenshot " << eng::golden::toUtf8(out) << " (" << im.width << "x" << im.height << ")\n";
+    return true;
+}
+
+// The window and the renderer in it: what a backend switch replaces (plan F7 D11: a DXGI flip-model swapchain ties its HWND
+// to DXGI for good, so the window goes too).
+struct Host {
+    std::unique_ptr<eng::platform::Window> window;
+    std::unique_ptr<eng::Renderer> renderer; // destroyed first
+};
+
+eng::Result<Host> openHost(eng::platform::WindowDesc wd, eng::RendererDesc rd, const std::string& title) {
+    wd.title = "eng viewer - " + std::string(eng::rhi::toString(rd.backend)) + (rd.warp ? " (WARP)" : "") + " - " + title;
+    Host h;
+    auto window = eng::platform::Window::create(wd);
+    if (!window) {
+        return std::unexpected(window.error());
+    }
+    h.window = std::move(*window);
+    rd.window.handle = h.window->nativeHandle();
+    rd.width = h.window->size().width;
+    rd.height = h.window->size().height;
+    auto renderer = eng::Renderer::create(rd);
+    if (!renderer) {
+        return std::unexpected(renderer.error());
+    }
+    h.renderer = std::move(*renderer);
+    std::cerr << "[info] viewer: backend " << eng::rhi::toString(rd.backend) << ": " << h.renderer->caps().adapterName
+              << " (API " << h.renderer->caps().apiVersion << ", tier " << h.renderer->caps().tier << ")\n";
+    return h;
 }
 
 std::string timestamp() {
@@ -474,15 +512,16 @@ int run(const std::vector<std::string>& args) {
         }
         std::cerr << "[info] viewer: backend from r.RHI.PreferredBackend: " << opts->backend << "\n";
     }
-    std::optional<eng::rhi::Backend> backend;
-    for (const eng::rhi::Backend b : eng::Renderer::compiledBackends()) {
-        if (opts->backend == eng::rhi::toString(b)) {
-            backend = b;
-        }
-    }
+    const std::optional<eng::rhi::Backend> backend = compiledBackend(opts->backend);
     if (!backend) {
         std::cerr << "viewer: backend '" << opts->backend << "' not available in this build\n";
         return kExitNoBackend;
+    }
+    for (const ScriptStep& step : opts->script) {
+        if (!step.shot && !compiledBackend(step.value)) {
+            std::cerr << "viewer: --script switch: backend '" << step.value << "' not available in this build\n";
+            return kExitNoBackend;
+        }
     }
     if (opts->scene.rfind("builtin:", 0) == 0) {
         bool knownScene = false;
@@ -500,24 +539,14 @@ int run(const std::vector<std::string>& args) {
     eng::CVar* showUi = settings.registry().registerBool("r.Viewer.ShowUI", true, "Draw the viewer's ImGui panels");
 
     eng::platform::WindowDesc wd;
-    wd.title = "eng viewer - " + opts->backend + (opts->warp ? " (WARP)" : "") + " - " + opts->scene;
     wd.width = opts->scriptResize ? 800 : opts->width;
     wd.height = opts->scriptResize ? 600 : opts->height;
-    auto window = eng::platform::Window::create(wd);
-    if (!window) {
-        std::cerr << "viewer: " << window.error().message << "\n";
-        return window.error().exitCode;
-    }
-    eng::platform::Window& win = **window;
-
     // Everything GPU through the library facade (include/engine, spec K-D, plan F3 Task 4).
     eng::RendererDesc rd;
     rd.backend = *backend;
     rd.warp = opts->warp;
     rd.adapterIndex = opts->adapter;
-    rd.window.handle = win.nativeHandle();
-    rd.width = win.size().width;
-    rd.height = win.size().height;
+    rd.gpuValidation = opts->gpuValidation;
     rd.debugUi = true;
 #if defined(ENG_DEFAULT_SHADER_DIR)
     rd.shaderDir = eng::golden::fromUtf8(opts->shaderDir.empty() ? ENG_DEFAULT_SHADER_DIR : opts->shaderDir);
@@ -532,54 +561,50 @@ int run(const std::vector<std::string>& args) {
     // --cvar before the renderer exists only for the viewer's own cvars; the renderer's are registered by create,
     // so the command line is applied (CommandLine source) right after it, before vsync / the scene are read.
     rd.vsync = true;
-    auto rr = eng::Renderer::create(rd);
-    if (!rr) {
-        std::cerr << "viewer: " << (rr.error().exitCode == kExitNoBackend ? "backend not available: " : "")
-                  << rr.error().message << "\n";
-        return rr.error().exitCode;
+    auto host = openHost(wd, rd, opts->scene);
+    if (!host) {
+        std::cerr << "viewer: " << (host.error().exitCode == kExitNoBackend ? "backend not available: " : "")
+                  << host.error().message << "\n";
+        return host.error().exitCode;
     }
-    eng::Renderer& renderer = **rr;
     eng::viewer::DebugUi ui;
     ui.userDir = userDir;
     // Plan F5 Task 7: first-run auto-detect (interactive runs only, so test runs never auto-detect).
     if (interactive && !userIniExisted && !opts->noAutodetect) {
-        ui.lastAutoDetect = runAutoDetect(renderer, settings, userDir, true);
+        ui.lastAutoDetect = runAutoDetect(*host->renderer, settings, userDir, true);
     }
     if (!applyCVars(settings, opts->cvars)) {
         return kExitError;
     }
     bool vsync = vsyncVar->getInt() != 0;
     if (!vsync) {
-        if (auto r = renderer.setVsync(false); !r) {
+        if (auto r = host->renderer->setVsync(false); !r) {
             std::cerr << "viewer: " << r.error().message << "\n";
             return r.error().exitCode;
         }
     }
-    std::cerr << "[info] viewer: backend " << opts->backend << ": " << renderer.caps().adapterName << " (API "
-              << renderer.caps().apiVersion << ", tier " << renderer.caps().tier << ")\n";
-
     int exitCode = kExitOk;
     std::string exitMessage;
     {
-        auto loaded = renderer.loadAsset(eng::golden::fromUtf8(opts->scene));
+        auto loaded = host->renderer->loadAsset(eng::golden::fromUtf8(opts->scene));
         if (!loaded) {
             std::cerr << "viewer: " << loaded.error().message << "\n";
             return loaded.error().exitCode;
         }
-        auto instantiated = renderer.instantiate(*loaded);
+        auto instantiated = host->renderer->instantiate(*loaded);
         if (!instantiated) {
             std::cerr << "viewer: " << instantiated.error().message << "\n";
             return instantiated.error().exitCode;
         }
         eng::AssetHandle asset = *loaded;
         eng::SceneHandle scene = *instantiated;
-        eng::platform::Window::Size size = win.size();
+        eng::platform::Window::Size size = host->window->size();
         const auto aspectOf = [](eng::platform::Window::Size s) {
             return float(std::max(1u, s.width)) / float(std::max(1u, s.height));
         };
-        Orbit orbit;
-        orbit.reset(renderer.fitCamera(scene, aspectOf(size)));
-        renderer.setCamera(orbit.camera());
+        eng::viewer::Orbit orbit;
+        orbit.reset(host->renderer->fitCamera(scene, aspectOf(size)));
+        host->renderer->setCamera(orbit.camera());
         bool dragRotate = false, dragPan = false;
         float mouseX = 0.0f, mouseY = 0.0f;
         // Plan F4 Task 7: the animation clock and layers.
@@ -587,13 +612,89 @@ int run(const std::vector<std::string>& args) {
         anim.clock = opts->time.value_or(0.0);
         anim.play(opts->play || !opts->time);
         for (size_t i = 0; i < opts->layers.size(); ++i) {
-            auto l = eng::resolveLayerSpec(renderer, scene, opts->layers[i]);
+            auto l = eng::resolveLayerSpec(*host->renderer, scene, opts->layers[i]);
             if (!l) {
                 std::cerr << "viewer: --layer " << i + 1 << ": " << l.error() << "\n";
                 return kExitError;
             }
             anim.layers.push_back({std::move(*l)});
         }
+
+        // Plan F7 Task 6, the backend switch (Backend combo, --script switch). The clock, the layers' start times and the
+        // camera stay in `anim` / `orbit`; the renderer's part goes through the SessionState.
+        std::string sceneName = opts->scene;
+        eng::rhi::Backend current = *backend;
+        const auto backendName = [](eng::rhi::Backend b) { return std::string(eng::rhi::toString(b)); };
+        const auto openSession = [&](eng::rhi::Backend b, const eng::platform::WindowDesc& at,
+                                     const eng::viewer::SessionState& state) -> eng::Result<void> {
+            eng::RendererDesc desc = rd;
+            desc.backend = b;
+            desc.vsync = state.vsync;
+            auto next = openHost(at, desc, state.scene);
+            if (!next) {
+                return std::unexpected(next.error());
+            }
+            eng::AssetHandle newAsset;
+            auto newScene = eng::viewer::restoreSession(*next->renderer, state, &newAsset);
+            if (!newScene) {
+                (void)next->renderer->finish();
+                const bool messages = next->renderer->validationErrorCount() > 0;
+                return std::unexpected(eng::Error{messages ? kExitValidation : newScene.error().exitCode,
+                                                  newScene.error().message});
+            }
+            host = std::move(next); // both members of the old one are null
+            asset = newAsset;
+            scene = *newScene;
+            current = b;
+            size = host->window->size();
+            return {};
+        };
+        // An error ends the viewer with its exit code; a target that does not work is not one (the old backend is back).
+        const auto switchBackend = [&](eng::rhi::Backend to) -> eng::Result<void> {
+            eng::viewer::SessionState base;
+            base.scene = sceneName;
+            base.camera = orbit;
+            base.time = anim.clock;
+            base.playing = anim.playing;
+            base.layers = anim.layersAtClock();
+            base.vsync = vsync;
+            const eng::viewer::SessionState state = eng::viewer::captureSession(*host->renderer, scene, base);
+            const eng::platform::Window::Position p = host->window->position();
+            eng::platform::WindowDesc at;
+            at.x = p.x;
+            at.y = p.y;
+            at.width = host->window->size().width;
+            at.height = host->window->size().height;
+            const eng::rhi::Backend from = current;
+            if (auto r = host->renderer->finish(); !r) {
+                return r;
+            }
+            if (const uint32_t n = host->renderer->validationErrorCount(); n > 0) {
+                return std::unexpected(eng::Error{kExitValidation, std::to_string(n) + " validation message(s) on " +
+                                                                       backendName(from) + " before the switch"});
+            }
+            host->renderer.reset();
+            host->window.reset();
+            const auto opened = openSession(to, at, state);
+            if (opened) {
+                ui.backendError.clear();
+                std::printf("viewer: backend %s -> %s\n", backendName(from).c_str(), backendName(to).c_str());
+                std::fflush(stdout);
+                return {};
+            }
+            if (opened.error().exitCode == kExitValidation) {
+                return opened; // a validation message is never only a reason to go back
+            }
+            ui.backendError = backendName(to) + ": " + opened.error().message;
+            std::printf("viewer: backend %s -> %s failed: %s\n", backendName(from).c_str(), backendName(to).c_str(),
+                        opened.error().message.c_str());
+            if (auto back = openSession(from, at, state); !back) {
+                return back;
+            }
+            std::printf("viewer: back on %s\n", backendName(from).c_str());
+            std::fflush(stdout);
+            return {};
+        };
 
         eng::viewer::FrameStats stats;
         const auto start = std::chrono::steady_clock::now();
@@ -604,34 +705,34 @@ int run(const std::vector<std::string>& args) {
         bool f12 = false;
         const int total = opts->frames.value_or(-1);
         for (int frame = 0; total < 0 || frame < total; ++frame) {
-            win.pollEvents();
-            if (win.shouldClose()) {
+            host->window->pollEvents();
+            if (host->window->shouldClose()) {
                 break;
             }
             if (opts->scriptResize) {
                 const char* step = nullptr;
                 if (frame == 0) {
-                    win.setClientSize(800, 600);
+                    host->window->setClientSize(800, 600);
                     step = "client";
                 } else if (frame == 12) {
-                    win.setClientSize(1, 1);
+                    host->window->setClientSize(1, 1);
                     step = "client";
                 } else if (frame == 24) {
-                    win.minimize();
+                    host->window->minimize();
                     step = "minimised client";
                 } else if (frame == 36) {
-                    win.restore();
+                    host->window->restore();
                     step = "restored, client";
                 } else if (frame == 48) {
-                    win.setClientSize(1280, 720);
+                    host->window->setClientSize(1280, 720);
                     step = "client";
                 }
                 if (step) {
-                    std::printf("viewer: frame %d script: %s %ux%u\n", frame, step, win.size().width, win.size().height);
+                    std::printf("viewer: frame %d script: %s %ux%u\n", frame, step, host->window->size().width, host->window->size().height);
                     std::fflush(stdout);
                 }
             }
-            std::vector<eng::platform::InputEvent> events = win.takeEvents();
+            std::vector<eng::platform::InputEvent> events = host->window->takeEvents();
             for (const auto& e : events) {
                 if (e.type == eng::platform::InputEvent::Type::Key && e.key == eng::platform::Key::F12 && e.down) {
                     f12 = true;
@@ -641,59 +742,78 @@ int run(const std::vector<std::string>& args) {
                 }
             }
             // Drag-and-drop (plan F3 Task 8): the last dropped .gltf / .glb replaces the scene.
-            for (const std::string& path : win.takeDroppedFiles()) {
+            for (const std::string& path : host->window->takeDroppedFiles()) {
                 if (!isGltfPath(path)) {
                     std::cerr << "[warn] viewer: dropped file is not a .gltf / .glb: " << path << "\n";
                     continue;
                 }
                 std::printf("viewer: dropped %s\n", path.c_str());
                 std::fflush(stdout);
-                auto a = renderer.loadAsset(eng::golden::fromUtf8(path));
+                auto a = host->renderer->loadAsset(eng::golden::fromUtf8(path));
                 if (!a) {
                     std::cerr << "[error] viewer: cannot load the dropped file: " << a.error().message << "\n";
                     continue;
                 }
-                auto s = renderer.instantiate(*a);
+                auto s = host->renderer->instantiate(*a);
                 if (!s) {
                     std::cerr << "[error] viewer: cannot show the dropped file: " << s.error().message << "\n";
-                    renderer.releaseAsset(*a);
-                    renderer.setActiveScene(scene);
+                    host->renderer->releaseAsset(*a);
+                    host->renderer->setActiveScene(scene);
                     continue;
                 }
-                renderer.releaseAsset(asset);
-                renderer.setActiveScene(*s);
+                host->renderer->releaseAsset(asset);
+                host->renderer->setActiveScene(*s);
                 asset = *a;
+                sceneName = path;
                 scene = *s;
                 anim.layers.clear(); // node / animation indices of the old asset (plan F4 Task 7)
-                orbit.reset(renderer.fitCamera(scene, aspectOf(win.size())));
+                orbit.reset(host->renderer->fitCamera(scene, aspectOf(host->window->size())));
             }
             const auto now = std::chrono::steady_clock::now();
             const float dt = std::chrono::duration<float>(now - last).count();
             last = now;
 
-            const eng::platform::Window::Size ws = win.size();
+            eng::platform::Window::Size ws = host->window->size();
             if (const bool wantVsync = vsyncVar->getInt() != 0; wantVsync != vsync) {
                 vsync = wantVsync;
-                if (auto r = renderer.setVsync(vsync); !r) {
+                if (auto r = host->renderer->setVsync(vsync); !r) {
                     exitCode = r.error().exitCode;
                     exitMessage = r.error().message;
                     break;
                 }
             }
-            if (win.minimized() || ws.width == 0 || ws.height == 0) {
-                win.waitEvents(16);
+            if (host->window->minimized() || ws.width == 0 || ws.height == 0) {
+                host->window->waitEvents(16);
                 continue;
             }
             if (!(ws == size)) {
-                renderer.resize(ws.width, ws.height);
+                host->renderer->resize(ws.width, ws.height);
                 size = ws;
+            }
+            // Plan F7 Task 6: before the frame, never while minimised (a minimised window has no size to recreate).
+            std::optional<eng::rhi::Backend> wanted = std::exchange(ui.requestedBackend, std::nullopt);
+            for (const ScriptStep& step : opts->script) {
+                if (!step.shot && step.frame == frame) {
+                    wanted = compiledBackend(step.value);
+                }
+            }
+            if (wanted && *wanted != current) {
+                if (auto r = switchBackend(*wanted); !r) {
+                    exitCode = r.error().exitCode;
+                    exitMessage = r.error().message;
+                    break;
+                }
+                last = std::chrono::steady_clock::now();
+                dragRotate = dragPan = false;
+                events.clear(); // of the old window
+                ws = size;
             }
             // Plan F5 Task 7: the Scalability tab's "Auto detect", outside the UI frame (it renders its own frames).
             if (ui.autoDetectRequested) {
                 ui.autoDetectRequested = false;
-                ui.lastAutoDetect = runAutoDetect(renderer, settings, userDir, false);
+                ui.lastAutoDetect = runAutoDetect(*host->renderer, settings, userDir, false);
             }
-            renderer.beginUi(dt, win.dpiScale(), events);
+            host->renderer->beginUi(dt, host->window->dpiScale(), events);
             // Orbit camera input (not when the UI wants the mouse / keyboard).
             const bool uiMouse = ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse && showUi->getBool();
             const bool uiKeys = ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureKeyboard && showUi->getBool();
@@ -718,18 +838,18 @@ int run(const std::vector<std::string>& args) {
                 } else if (e.type == T::MouseWheel && !uiMouse) {
                     orbit.zoom(e.y);
                 } else if (e.type == T::Key && e.key == eng::platform::Key::F && e.down && !uiKeys) {
-                    orbit.reset(renderer.fitCamera(scene, aspectOf(ws)));
+                    orbit.reset(host->renderer->fitCamera(scene, aspectOf(ws)));
                 } else if (e.type == T::Key && e.key == eng::platform::Key::Space && e.down && !uiKeys) {
                     anim.play(!anim.playing);
                     std::printf("viewer: %s\n", anim.playing ? "play" : "pause"); // plan F5 Task 1 (timeline check)
                     std::fflush(stdout);
                 }
             }
-            renderer.setCamera(orbit.camera());
+            host->renderer->setCamera(orbit.camera());
             if (showUi->getBool()) {
-                eng::viewer::drawPanels(renderer, scene, stats, ui);
-                eng::viewer::drawScenePanels(renderer, asset, scene, float(ws.width));
-                eng::viewer::drawAnimationPanel(renderer, scene, anim, float(ws.width), float(ws.height));
+                eng::viewer::drawPanels(*host->renderer, scene, stats, ui);
+                eng::viewer::drawScenePanels(*host->renderer, asset, scene, float(ws.width));
+                eng::viewer::drawAnimationPanel(*host->renderer, scene, anim, float(ws.width), float(ws.height));
             }
             // The animation clock (plan F4 Task 7): with --frames a fixed 1/60 s per frame, else real time.
             if (anim.playing) {
@@ -739,47 +859,39 @@ int run(const std::vector<std::string>& args) {
                     anim.clock += dt;
                 }
             }
-            renderer.setTime(anim.clock);
-            if (!anim.layers.empty() || !renderer.animationLayers(scene).empty()) {
-                if (auto r = renderer.setAnimationLayers(scene, anim.layersAtClock()); !r) {
+            host->renderer->setTime(anim.clock);
+            if (!anim.layers.empty() || !host->renderer->animationLayers(scene).empty()) {
+                if (auto r = host->renderer->setAnimationLayers(scene, anim.layersAtClock()); !r) {
                     std::cerr << "[error] viewer: " << r.error().message << "\n";
                     anim.layers.clear();
                 }
             }
             const bool lastFrame = total > 0 && frame == total - 1;
-            const bool shoot = (lastFrame && !opts->screenshot.empty()) || f12;
+            const auto shot = std::find_if(opts->script.begin(), opts->script.end(),
+                                           [&](const ScriptStep& step) { return step.shot && step.frame == frame; });
+            const bool shoot = (lastFrame && !opts->screenshot.empty()) || f12 || shot != opts->script.end();
             if (shoot) {
-                renderer.requestCapture();
+                host->renderer->requestCapture();
             }
             const auto f0 = std::chrono::steady_clock::now();
-            if (auto r = renderer.renderFrame(); !r) {
+            if (auto r = host->renderer->renderFrame(); !r) {
                 exitCode = r.error().exitCode;
                 exitMessage = r.error().message;
                 break;
             }
             if (shoot) {
                 f12 = false;
-                auto img = renderer.readback();
+                auto img = host->renderer->readback();
                 if (img) {
-                    fs::path out = lastFrame && !opts->screenshot.empty()
-                                       ? eng::golden::fromUtf8(opts->screenshot)
-                                       : fs::path("Saved") / "Screenshots" / (opts->backend + "-" + timestamp() + ".png");
-                    if (out.has_parent_path()) {
-                        std::error_code ec;
-                        fs::create_directories(out.parent_path(), ec);
-                    }
-                    eng::golden::Image im;
-                    im.width = static_cast<int>(img->width);
-                    im.height = static_cast<int>(img->height);
-                    im.channels = 4;
-                    im.rgba8 = std::move(img->rgba8);
-                    if (!eng::golden::savePng(out, im)) {
-                        std::cerr << "viewer: cannot write '" << eng::golden::toUtf8(out) << "'\n";
+                    const fs::path out =
+                        lastFrame && !opts->screenshot.empty() ? eng::golden::fromUtf8(opts->screenshot)
+                        : shot != opts->script.end()
+                            ? eng::golden::fromUtf8(shot->value)
+                            : fs::path("Saved") / "Screenshots" / (backendName(current) + "-" + timestamp() + ".png");
+                    if (!saveImage(out, std::move(*img))) {
                         exitCode = kExitError;
                         break;
                     }
-                    std::cerr << "[info] viewer: screenshot " << eng::golden::toUtf8(out) << " (" << im.width << "x"
-                              << im.height << ")\n";
                     screenshotTaken = screenshotTaken || lastFrame;
                 } // no captured frame (zero-size swapchain this frame): nothing to save
             }
@@ -788,7 +900,7 @@ int run(const std::vector<std::string>& args) {
             renderedMs += ms;
             ++rendered;
             // The frame counter tests/viewer/run_viewer.py waits on (GetPropW from another process).
-            SetPropW(static_cast<HWND>(win.nativeHandle()), L"eng.Viewer.Frames",
+            SetPropW(static_cast<HWND>(host->window->nativeHandle()), L"eng.Viewer.Frames",
                      reinterpret_cast<HANDLE>(static_cast<intptr_t>(rendered)));
             if (rendered == 1) {
                 std::printf("viewer: first frame presented\n"); // tests/viewer/run_viewer.py waits for it
@@ -802,16 +914,20 @@ int run(const std::vector<std::string>& args) {
         const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         std::printf("viewer: frames rendered %d, %.1f fps over %.2f s (wall clock, %s, %ux%u, vsync %d), "
                     "frame_ms_avg %.3f (CPU record + submit)\n",
-                    rendered, wall > 0.0 ? rendered / wall : 0.0, wall, opts->backend.c_str(), size.width, size.height,
+                    rendered, wall > 0.0 ? rendered / wall : 0.0, wall, backendName(current).c_str(), size.width, size.height,
                     vsync ? 1 : 0, rendered ? renderedMs / rendered : 0.0);
     }
-    if (auto r = renderer.finish(); !r && exitCode == kExitOk) {
+    if (!host->renderer) { // a failed backend switch: nothing to finish
+        std::cerr << "viewer: " << exitMessage << "\n";
+        return exitCode;
+    }
+    if (auto r = host->renderer->finish(); !r && exitCode == kExitOk) {
         exitCode = r.error().exitCode;
         exitMessage = r.error().message;
     }
-    std::printf("viewer: validation messages: %u\n", renderer.validationErrorCount());
+    std::printf("viewer: validation messages: %u\n", host->renderer->validationErrorCount());
     std::fflush(stdout);
-    if (exitCode == kExitOk && renderer.validationErrorCount() > 0) {
+    if (exitCode == kExitOk && host->renderer->validationErrorCount() > 0) {
         exitCode = kExitValidation;
         exitMessage = "validation messages";
     }

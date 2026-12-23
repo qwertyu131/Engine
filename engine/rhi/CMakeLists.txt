@@ -68,6 +68,7 @@ if(ENG_RHI_D3D12)
         d3d12/D3D12Libs.cpp
         d3d12/D3D12Device.cpp
         d3d12/D3D12Resources.cpp
+        d3d12/D3D12Swapchain.cpp
         d3d12/D3D12Upload.cpp
         d3d12/D3D12CommandList.cpp
         d3d12/D3D12Validation.cpp)

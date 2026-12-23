@@ -341,3 +341,14 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 | `RendererDesc::gpuValidation` (default true, D3D12 only): GPU-based validation together with `validation` | plan F7 D6: on in headless and tests; an interactive host may turn it off. Two live D3D12 devices of one process need the same `validation` / `gpuValidation` values (Error{2}) |
 | `Renderer::finish()` destroys the device after it released everything. On D3D12 with validation an object that outlives the device is a validation message: Error{4} "d3d12: <n> live object(s) at device teardown; first: <text>", counted in `validationErrorCount()`. A second call returns the first call's result; `instantiate` after it is Error{2}, `resize` / `setVsync` do nothing | the debug layer reports live objects only at the device's destruction; hosts keep one rule (finish, then the count) for their exit code |
 | headless `--dump-caps` / `--dump-cvars` without a scene also calls `finish()`, so a message of the device's own teardown is exit 4 | the same rule for every device headless creates |
+
+## F7 (plan F7 Task 6): D3D12 swapchain, runtime backend switch
+
+| Change | Why |
+|---|---|
+| `Renderer::create` with a window works on `Backend::D3D12` (DXGI flip model, three buffers) | the D3D12 swapchain |
+| `platform::WindowDesc` gains `std::optional<int32_t> x, y` (outer top-left corner, screen pixels; the OS chooses the place unless both are set), `platform::Window` gains `Position` and `position()` | a host that changes the backend creates a new window at the old place: a DXGI flip-model swapchain ties its window to DXGI, so another API cannot reuse it (plan F7 D11) |
+
+A backend switch needs no new `Renderer` call: the host reads its state from the old renderer (`activeAnimations`,
+`materialVariant`, `lights`), calls `finish()`, destroys the renderer and the window, and creates both again
+(`apps/viewer/Session.{h,cpp}` is the example). The cvars are process-wide and stay.

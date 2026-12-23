@@ -71,13 +71,33 @@ void row(const char* name, const std::string& value) {
     }
 }
 
-void capsPanel(const rhi::DeviceCaps& caps) {
+void capsPanel(const rhi::DeviceCaps& caps, DebugUi& ui) {
     ImGui::SetNextWindowPos(ImVec2(10.0f, 10.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(330.0f, 0.0f), ImGuiCond_Always);
     ImGui::Begin("Device", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+    // Plan F7 Task 6: the backend in use; another one is switched to at once (r.RHI.PreferredBackend, the backend of the next
+    // start, is not written). The table gives up the height, so the panels below keep their place.
+    const float top = ImGui::GetCursorPosY();
+    if (ImGui::BeginCombo("Backend", rhi::toString(caps.backend))) {
+        for (const rhi::Backend b : Renderer::compiledBackends()) {
+            if (ImGui::Selectable(rhi::toString(b), b == caps.backend) && b != caps.backend) {
+                ui.requestedBackend = b;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (!ui.backendError.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.35f, 1.0f));
+        ImGui::TextUnformatted(ui.backendError.c_str());
+        ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", ui.backendError.c_str()); // clipped by the panel
+        }
+    }
+    const float used = ImGui::GetCursorPosY() - top;
     // Every DeviceCaps field (rhi::forEachCapsField, the same list as headless --dump-caps), scrollable.
     if (ImGui::BeginTable("caps", 2, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
-                          ImVec2(0.0f, 150.0f))) {
+                          ImVec2(0.0f, 150.0f - used))) {
         ImGui::TableSetupScrollFreeze(0, 1);
         // Field names fixed to their width, the value column takes the rest of the panel (plan F3 Task 1).
         ImGui::TableSetupColumn("field", ImGuiTableColumnFlags_WidthFixed);
@@ -733,7 +753,7 @@ void drawScenePanels(Renderer& renderer, AssetHandle asset, SceneHandle scene, f
 }
 
 void drawPanels(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui) {
-    capsPanel(renderer.caps());
+    capsPanel(renderer.caps(), ui);
     statsPanel(stats);
     cvarPanel(renderer, scene, stats, ui);
 }

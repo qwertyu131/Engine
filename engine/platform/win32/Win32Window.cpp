@@ -96,7 +96,9 @@ public:
         const UINT dpi = GetDpiForSystem();
         RECT r{0, 0, static_cast<LONG>(desc.width), static_cast<LONG>(desc.height)};
         AdjustWindowRectExForDpi(&r, style, FALSE, 0, dpi);
-        hwnd_ = CreateWindowExW(0, kClassName, widen(desc.title).c_str(), style, CW_USEDEFAULT, CW_USEDEFAULT,
+        const bool placed = desc.x && desc.y;
+        hwnd_ = CreateWindowExW(0, kClassName, widen(desc.title).c_str(), style, placed ? *desc.x : CW_USEDEFAULT,
+                                placed ? *desc.y : CW_USEDEFAULT,
                                 r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, this);
         if (!hwnd_) {
             return std::unexpected(rhi::Error{rhi::kExitUsage, "window: CreateWindowExW failed (" +
@@ -116,6 +118,12 @@ public:
     }
 
     void* nativeHandle() const override { return hwnd_; }
+
+    Position position() const override {
+        RECT r{};
+        GetWindowRect(hwnd_, &r);
+        return {static_cast<int32_t>(r.left), static_cast<int32_t>(r.top)};
+    }
 
     void pollEvents() override {
         MSG msg;
