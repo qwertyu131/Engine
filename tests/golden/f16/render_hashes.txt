@@ -1,4 +1,4 @@
-# adapter: NVIDIA GeForce RTX 3070 Ti; vulkan 1.4.357; d3d11 11_1; config Debug; commit ea2f9d2
+# adapter: NVIDIA GeForce RTX 3070 Ti; vulkan 1.4.357; d3d11 11_1; config Debug; commit c08c540
 eedd75f56f3d74a3d395bca66ea1e17d01ada8d62b71fb174bbe3d8a6b023ff5  Events.d3d11
 165a345a16b23da4afb3a6c520968d43fa86271edea52e75f0d66231554cd04b  Events.vulkan
 b55adb3258ba1c5358deb6c22b81e2885da40f445226f0ec2b5fe655351411af  MagicBall.d3d11

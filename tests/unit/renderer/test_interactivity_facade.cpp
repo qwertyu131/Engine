@@ -351,6 +351,44 @@ TEST_CASE("variables, a pending delay and a moved node survive pipeline rebuilds
     CHECK(play(true).rgba8 == play(false).rgba8);
 }
 
+TEST_CASE("material factors written by the graph survive a cvar rebuild and a variant switch, also of a material that is "
+          "drawn for the first time after the switch") {
+    Fixture f = open(f16("facade.gltf"));
+    const auto strongest = [](const eng::Image& image) { // the dominant channel at the centre, which shows node 0
+        const std::array<int, 3> c = pixel(image, kSize / 2, kSize / 2);
+        INFO("pixel ", c[0], " ", c[1], " ", c[2]);
+        const size_t k = static_cast<size_t>(std::max_element(c.begin(), c.end()) - c.begin());
+        CHECK(c[k] > 2 * c[(k + 1) % 3]);
+        CHECK(c[k] > 2 * c[(k + 2) % 3]);
+        return "rgb"[k];
+    };
+    start(f);
+    tick(f, {0.0});
+    REQUIRE(f.r->sendGraphEvent(f.scene, {"paint", {}}).has_value());
+    tick(f, {0.1});
+    const eng::Image painted = render(f);
+    CHECK(strongest(painted) == 'b');
+
+    REQUIRE(f.r->settings().set("r.Material.Clearcoat", "0"));
+    CHECK(strongest(render(f)) == 'b');
+    CHECK(f.r->frameStats().sceneRebuilds == 1);
+
+    // The material of the variant: green in the file, red after the graph.
+    REQUIRE(f.r->setMaterialVariant(f.scene, 0).has_value());
+    CHECK(strongest(render(f)) == 'r');
+    CHECK(f.r->frameStats().sceneRebuilds == 1);
+
+    REQUIRE(f.r->settings().set("r.Material.Clearcoat", "1"));
+    REQUIRE(f.r->setMaterialVariant(f.scene, -1).has_value());
+    CHECK(render(f).rgba8 == painted.rgba8);
+
+    // Without the graph the file's colours are back.
+    f.r->stopInteractivity(f.scene);
+    REQUIRE(f.r->setMaterialVariant(f.scene, 0).has_value());
+    CHECK(strongest(render(f)) == 'g');
+    done(f);
+}
+
 } // TEST_SUITE
 
 TEST_SUITE("interactivity.stop") {

@@ -12,7 +12,7 @@ Layout:
                      exact in single precision.
     hover.in.json, hover.in.end.gltf   the state while the pointer is still on the node.
     facade.gltf      tests/unit/renderer/test_interactivity_facade.cpp: events in and out, a delay, the active camera, a
-                     clearcoat material with a variant, an animation that nothing starts.
+                     clearcoat material with a variant, colours written to both, an animation that nothing starts.
     bad/             invalid behaviour graphs; bad/expected.json lists each file with a part of its warning. The asset
                      loads (exit 0) and renders; `--interact` on it is exit 2 (plan decisions D1, D2).
 
@@ -256,7 +256,8 @@ def light(end: bool) -> f06.Doc:
 def facade() -> f06.Doc:
     """Variables: total (the amount of the last "reset"), opened / hidden (how often the graph received "opened" and
     "_hidden"), late (the delay of 0.5 s ran), eye / look (the active camera). onStart moves node 0 to x = 0.25, the delay
-    to x = 0.5. "reset" is logged, then sends "opened" with the amount and "_hidden"."""
+    to x = 0.5. "reset" is logged, then sends "opened" with the amount and "_hidden". "paint" writes the base colours of the
+    default material of node 0 and of the one that the variant "green" puts there."""
     d = scene()
     d.ext("KHR_materials_clearcoat", {"clearcoatFactor": 1.0, "clearcoatRoughnessFactor": 0.25})
     f06.variants(d, ["green"], [{"material": 2, "variants": [0]}])
@@ -269,7 +270,7 @@ def facade() -> f06.Doc:
                             "channels": [{"sampler": 0, "target": {"node": 0, "path": "scale"}}]}]
     g = Graph()
     amount = {"amount": {"type": TYPES.index("float"), "value": [0.0]}}
-    g.events = [{"id": "reset", "values": amount}, {"id": "opened", "values": amount}, {"id": "_hidden"}]
+    g.events = [{"id": "reset", "values": amount}, {"id": "opened", "values": amount}, {"id": "_hidden"}, {"id": "paint"}]
     total = g.variable("total", "float", 0.0)
     late = g.variable("late", "bool", False)
     eye = g.variable("eye", "float3", 0.0, 0.0, 0.0)
@@ -296,6 +297,9 @@ def facade() -> f06.Doc:
         one_more = g.node("math/add", {"a": source(g.node("variable/get", variable=count)), "b": lit("int", 1)})
         g.flow(g.node("event/receive", event=event), "out",
                g.node("variable/set", {str(count): source(one_more)}, variables=[count]))
+    after = g.node("event/receive", event=3)
+    for material, color in ((0, [0.0, 0.0, 1.0, 1.0]), (2, [1.0, 0.0, 0.0, 1.0])):
+        after = g.write(after, "out", base_color(material), "float4", lit("float4", *color))
     return with_graph(d, g)
 
 

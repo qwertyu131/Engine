@@ -627,6 +627,80 @@
          ]
         }
        }
+      },
+      {
+       "declaration": 6,
+       "configuration": {
+        "event": {
+         "value": [
+          3
+         ]
+        }
+       },
+       "flows": {
+        "out": {
+         "node": 24,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 1,
+       "values": {
+        "value": {
+         "type": 5,
+         "value": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "configuration": {
+        "pointer": {
+         "value": [
+          "/materials/0/pbrMetallicRoughness/baseColorFactor"
+         ]
+        },
+        "type": {
+         "value": [
+          5
+         ]
+        }
+       },
+       "flows": {
+        "out": {
+         "node": 25,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 1,
+       "values": {
+        "value": {
+         "type": 5,
+         "value": [
+          1.0,
+          0.0,
+          0.0,
+          1.0
+         ]
+        }
+       },
+       "configuration": {
+        "pointer": {
+         "value": [
+          "/materials/2/pbrMetallicRoughness/baseColorFactor"
+         ]
+        },
+        "type": {
+         "value": [
+          5
+         ]
+        }
+       }
       }
      ],
      "variables": [
@@ -703,6 +777,9 @@
       },
       {
        "id": "_hidden"
+      },
+      {
+       "id": "paint"
       }
      ]
     }
