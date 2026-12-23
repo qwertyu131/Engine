@@ -29,6 +29,24 @@ print(json.dumps({"layers": layers, "entries": os.listdir(layers), "temp": os.en
 """
 
 
+# Prints this process's power throttling state as soon as it is an explicit opt-out, or the state after 10 s.
+THROTTLING = r"""
+import ctypes, time
+from ctypes import wintypes as w
+k = ctypes.WinDLL("kernel32")
+k.GetCurrentProcess.restype = w.HANDLE
+k.GetProcessInformation.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD]
+state = (w.ULONG * 3)(1, 0, 0)
+end = time.monotonic() + 10
+while True:
+    assert k.GetProcessInformation(k.GetCurrentProcess(), 4, state, 12)
+    if state[1] & 1 or time.monotonic() > end:
+        break
+    time.sleep(0.02)
+print("control", state[1] & 1, "throttled", state[2] & 1)
+"""
+
+
 def runner(*args, **kw):
     return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, timeout=60, **kw)
 
@@ -50,6 +68,18 @@ def alive(pid):
 
 def child(code):
     return ["--", sys.executable, "-c", code]
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows only")
+class Throttling(unittest.TestCase):
+    """Windows puts windowless processes on the efficiency cores (about 10 times slower) unless they opt out."""
+
+    def test_the_child_is_opted_out(self):
+        self.assertEqual(runner(*child(THROTTLING)).stdout.split(), ["control", "1", "throttled", "0"])
+
+    def test_a_grandchild_is_opted_out(self):
+        code = f"import subprocess, sys; sys.exit(subprocess.call([sys.executable, '-c', {THROTTLING!r}]))"
+        self.assertEqual(runner(*child(code)).stdout.split(), ["control", "1", "throttled", "0"])
 
 
 class Arguments(unittest.TestCase):
