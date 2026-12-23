@@ -99,6 +99,7 @@ F7 (D3D12) and F16 (interactivity) are built at the same time and merged with th
 | `engine/settings/Scalability.cpp` (added by Task 3) | `r.Splat.MaxSplats` and `r.Splat.SHDegree` registered with the other scalability cvars: `test_scalability` checks the ini rows in a registry without a renderer | append-only |
 | `engine/asset/GltfLoader.cpp` (Task 3: a second edit) | the JSON copy given to fastgltf does not list `KHR_gaussian_splatting` in `extensionsRequired` (fastgltf refuses a required extension that it does not know); `ModelData::extensionsRequired` comes from the file's JSON | F16 needs the same for `KHR_interactivity` if fastgltf refuses it: add its name to the same loop |
 | `engine/renderer/Capabilities.h`, `docs/facade-changelog.md` (added by Task 3) | the splat fields of the resolver usage | append-only |
+| `tests/unit/renderer/test_capabilities.cpp` (Task 4: a second edit) | the expected texts of the `KHR_gaussian_splatting` row (GPU sort, ON) and `r.Splat.ForceCpu` in the property test | textual |
 
 **After the merge with F7:** the f06b cases run with `--backend d3d12` too. The model, cross-backend, SH, ordering and node cases must pass on D3D12 with the same thresholds, `test_splat_sort` must give the same permutation there, and the compute tests of Task 2 must pass. **After the merge with F16:** picking ignores splat primitives (they have no triangles).
 

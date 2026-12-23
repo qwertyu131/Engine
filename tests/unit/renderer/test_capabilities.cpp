@@ -291,7 +291,7 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
          {"material variants (key rebuild per selection)", "material variants (key rebuild per selection)",
           "material variants (key rebuild per selection)"}},
         // Plan F6b Task 3: without a scene the row names the sort path only.
-        {"KHR_gaussian_splatting", {S::Fallback, S::Fallback, S::Fallback}, {"CPU sort", "CPU sort", "CPU sort"}},
+        {"KHR_gaussian_splatting", {S::Fallback, S::On, S::On}, {"CPU sort", "GPU sort", "GPU sort"}},
     };
     const eng::rhi::DeviceCaps* tiers[3] = {&caps().t0, &caps().t1, &caps().t2};
     const char* names[3] = {"T0", "T1", "T2"};
@@ -832,14 +832,14 @@ TEST_CASE("plan F6b Task 3: KHR_gaussian_splatting: sort path, budget, SH degree
         return resolveCapabilities(in);
     };
     for (const eng::rhi::DeviceCaps* c : {&caps().t1, &caps().t2}) {
-        expectRow(splats(*c, 10000, 3), "T1 / T2", "KHR_gaussian_splatting", FeatureState::Fallback,
-                  "CPU sort, 10000 splats, SH degree 3, not visible through transmission");
+        expectRow(splats(*c, 10000, 3), "T1 / T2", "KHR_gaussian_splatting", FeatureState::On,
+                  "GPU sort, 10000 splats, SH degree 3, not visible through transmission");
         CVarScope s;
         s.set("r.Splat.SHDegree", "1"); // the evaluated degree: the lower of cvar and file
-        expectRow(splats(*c, 10000, 3), "T1 / T2", "KHR_gaussian_splatting", FeatureState::Fallback,
-                  "CPU sort, 10000 splats, SH degree 1, not visible through transmission");
-        expectRow(splats(*c, 10000, 0), "T1 / T2", "KHR_gaussian_splatting", FeatureState::Fallback,
-                  "CPU sort, 10000 splats, SH degree 0, not visible through transmission");
+        expectRow(splats(*c, 10000, 3), "T1 / T2", "KHR_gaussian_splatting", FeatureState::On,
+                  "GPU sort, 10000 splats, SH degree 1, not visible through transmission");
+        expectRow(splats(*c, 10000, 0), "T1 / T2", "KHR_gaussian_splatting", FeatureState::On,
+                  "GPU sort, 10000 splats, SH degree 0, not visible through transmission");
         s.set("r.Splat.MaxSplats", "4000");
         expectRow(splats(*c, 10000, 3), "T1 / T2", "KHR_gaussian_splatting", FeatureState::Fallback,
                   "4000 of 10000 splats (r.Splat.MaxSplats)");
@@ -899,6 +899,7 @@ TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching 
         {"r.Morph.T0MaxTargets", {"0", "8"}},
         {"r.IBL.Environment", {"builtin", "Cannon_Exterior"}},
         {"r.Splat.Enable", {"0", "1"}}, // plan F6b Task 3
+        {"r.Splat.ForceCpu", {"0", "1"}},
         {"r.Material.Unlit", {"0", "1"}}, // plan F6 Task 3
         {"r.Material.EmissiveStrength", {"0", "1"}},
         {"r.Material.Ior", {"0", "1"}},

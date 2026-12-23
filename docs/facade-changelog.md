@@ -334,3 +334,11 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 | `FrameStats::splatsDrawn`, `FrameStats::splatCpuMs`; the headless `frame_stats` line ends with ` splats_drawn=<n> splat_cpu_ms=<f>` | 0 without splats or with `r.Splat.Enable = 0` |
 | `SceneInfo::splatPrimitives`, `SceneInfo::splatCount` | what the scene instantiates (nodes x instances), independent of the budget |
 | resolver row `KHR_gaussian_splatting`: FALLBACK "CPU sort, <n> splats, SH degree <d>, not visible through transmission", T0 FALLBACK "CPU sort, <n> of <total> splats", over budget FALLBACK "<n> of <total> splats (r.Splat.MaxSplats)", OFF "r.Splat.Enable = 0: point cloud" | spec 6.2 rule: every degradation is named |
+
+## F6b (plan F6b Task 4): GPU splat sort, per-frame splat budgets
+
+| Change | Why |
+|---|---|
+| T1 / T2 evaluate and sort splats in compute shaders (engine/renderer/SplatSort.h); `r.Splat.ForceCpu = 1` selects the CPU path; T0 keeps it | the same order on every backend: a stable radix sort by the float32 keys of the CPU path |
+| scalability: `EffectsQuality` sets `r.Splat.MaxSplats` (262144, 524288, 1048576, 4194304, 4194304) and `r.Splat.SHDegree` (1, 2, 3, 3, 3) | both take effect at the next frame, without a scene rebuild |
+| resolver row `KHR_gaussian_splatting` on T1 / T2: ON "GPU sort, <n> splats, SH degree <d>, not visible through transmission" (FALLBACK "CPU sort, ..." with `r.Splat.ForceCpu = 1`) | plan F6b Task 4 |

@@ -3,6 +3,7 @@
 
 #include "core/Assert.h"
 #include "core/Log.h"
+#include "builtin/Ibl.h" // floatToHalf
 #include "rhi/ShaderLibrary.h"
 #include "settings/Scalability.h"
 
@@ -10,6 +11,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <format>
+#include <map>
 
 namespace eng::renderer {
 
@@ -19,6 +22,33 @@ namespace {
 
 constexpr Format kTargetFormat = Format::RGBA16_FLOAT;
 constexpr Format kDepthFormat = Format::D32_FLOAT;
+
+constexpr const char* kLowerBudget = " (lower r.Splat.MaxSplats or r.Asset.MaxSplats)";
+
+struct PrepareCB { // prepare.hlsl PrepareParams
+    float viewRows[3][4];
+    float projX[4], projY[4], projZ[4];
+    float cameraPosition[4], keyCamera[4];
+    uint32_t counts[4];
+};
+struct SplatInstanceRow { // prepare.hlsl splatInstances, SPLAT_INSTANCE_STRIDE = 14 uint4
+    float key[3][4], world[3][4], viewWorld[3][4], shRotation[3][4];
+    uint32_t firstElement, firstRef, firstSplat, firstSh;
+    uint32_t shStride, shDegree, drawable, pad;
+};
+static_assert(sizeof(SplatInstanceRow) == 14 * 16);
+
+// SH degrees 1..degree as packed halves: uints per splat.
+constexpr uint32_t shUints(int degree) {
+    return (static_cast<uint32_t>((degree + 1) * (degree + 1) - 1) * 3 + 1) / 2;
+}
+static_assert(shUints(0) == 0 && shUints(1) == 5 && shUints(2) == 12 && shUints(3) == 23);
+
+BufferBinding whole(BufferHandle b) {
+    BufferBinding r;
+    r.buffer = b;
+    return r;
+}
 
 struct CompositeCB {
     uint32_t mode[4]; // x: composite.hlsl compositeMode
@@ -101,7 +131,9 @@ Result<std::unique_ptr<SplatRenderer>> SplatRenderer::create(IDevice& device, co
 }
 
 SplatRenderer::~SplatRenderer() {
-    for (Handle h : {Handle(views_), Handle(target_), Handle(splat_.pipeline), Handle(splat_.ps), Handle(splat_.vs),
+    for (Handle h : {Handle(gpuGeometry_), Handle(gpuSh_), Handle(gpuRefs_), Handle(gpuInstances_), Handle(gpuKeys_),
+                     Handle(gpuOrder_), Handle(gpuViews_), Handle(preparePipeline_), Handle(prepareShader_),
+                     Handle(gpuSplat_.pipeline), Handle(gpuSplat_.ps), Handle(gpuSplat_.vs), Handle(views_), Handle(target_), Handle(splat_.pipeline), Handle(splat_.ps), Handle(splat_.vs),
                      Handle(composite_.pipeline), Handle(composite_.ps), Handle(composite_.vs)}) {
         if (h.id) {
             dev_.destroy(h);
@@ -165,6 +197,32 @@ Result<void> SplatRenderer::init(const std::filesystem::path& shaderDir, Format 
     if (auto r = make(splat_, "splat", pd); !r) {
         return r;
     }
+    if (tier_ > 0) { // the GPU path; r.Splat.ForceCpu is read every frame, so both pipelines exist
+        GraphicsPipelineDesc gd = pd;
+        gd.vertexLayout = {};
+        if (auto r = make(gpuSplat_, "splat_gpu", gd); !r) {
+            return r;
+        }
+        auto blob = ShaderLibrary::load(shaderDir, "prepare", "CSPrepare", caps.backend, key);
+        if (!blob) {
+            return std::unexpected(blob.error());
+        }
+        auto shader = dev_.createShader(*blob);
+        if (!shader) {
+            return std::unexpected(shader.error());
+        }
+        prepareShader_ = *shader;
+        auto pipeline = dev_.createComputePipeline({prepareShader_, "splat prepare"});
+        if (!pipeline) {
+            return std::unexpected(pipeline.error());
+        }
+        preparePipeline_ = *pipeline;
+        auto sorter = SplatSorter::create(dev_, shaderDir);
+        if (!sorter) {
+            return std::unexpected(sorter.error());
+        }
+        sorter_ = std::move(*sorter);
+    }
     GraphicsPipelineDesc cd;
     cd.colorFormats = {colorFormat_};
     return make(composite_, "composite", cd);
@@ -211,9 +269,11 @@ Result<void> SplatRenderer::select(uint32_t budget) {
         ++in.refCount;
     }
     cpuValid_ = false;
-    if (views_) {
-        dev_.destroy(views_); // deferred until the frames in flight are done
-        views_ = {};
+    for (BufferHandle* b : {&views_, &gpuRefs_}) { // sized by the budget
+        if (*b) {
+            dev_.destroy(*b); // deferred until the frames in flight are done
+            *b = {};
+        }
     }
     budget_ = budget;
     return {};
@@ -277,7 +337,6 @@ void SplatRenderer::collect(const SplatCamera& camera, std::span<const DrawItem>
 }
 
 Result<void> SplatRenderer::prepare(ICommandList& cmd, const SplatCamera& camera, std::span<const DrawItem> blend) {
-    (void)cmd;
     const auto started = std::chrono::steady_clock::now();
     if (auto r = select(splatBudget(tier_)); !r) {
         return r;
@@ -287,7 +346,9 @@ Result<void> SplatRenderer::prepare(ICommandList& cmd, const SplatCamera& camera
         lastCpuMs_ = millisecondsSince(started);
         return {};
     }
-    auto r = prepareCpu(camera, splatCVars().shDegree->getInt());
+    gpuFrame_ = tier_ > 0 && !splatCVars().forceCpu->getBool();
+    const int shDegree = splatCVars().shDegree->getInt();
+    auto r = gpuFrame_ ? prepareGpu(cmd, camera, shDegree) : prepareCpu(camera, shDegree);
     lastCpuMs_ = millisecondsSince(started);
     return r;
 }
@@ -306,8 +367,7 @@ Result<void> SplatRenderer::prepareCpu(const SplatCamera& camera, int shDegree) 
         bd.debugName = "splat views (CPU)";
         auto b = dev_.createBuffer(bd);
         if (!b) {
-            return std::unexpected(Error{b.error().exitCode,
-                                         b.error().message + " (lower r.Splat.MaxSplats or r.Asset.MaxSplats)"});
+            return std::unexpected(Error{b.error().exitCode, b.error().message + kLowerBudget});
         }
         views_ = *b;
     }
@@ -352,6 +412,210 @@ Result<void> SplatRenderer::prepareCpu(const SplatCamera& camera, int shDegree) 
     return {};
 }
 
+Result<BufferHandle> SplatRenderer::splatBuffer(uint64_t bytes, bool dynamic, const char* name,
+                                                std::span<const std::byte> init) {
+    BufferDesc bd;
+    bd.size = std::max<uint64_t>(bytes, 16);
+    bd.usage = BufferUsage::Storage;
+    bd.dynamic = dynamic;
+    bd.debugName = name;
+    auto b = dev_.createBuffer(bd, init);
+    if (!b) {
+        return std::unexpected(Error{b.error().exitCode, b.error().message + kLowerBudget});
+    }
+    return b;
+}
+
+Result<void> SplatRenderer::uploadClouds() {
+    std::map<const asset::SplatCloud*, std::pair<uint32_t, uint32_t>> at; // first splat, first SH uint
+    uint64_t splats = 0, sh = 0;
+    for (Instance& in : instances_) {
+        const auto [it, fresh] = at.try_emplace(in.cloud, uint32_t(splats), uint32_t(sh));
+        if (fresh) {
+            splats += in.cloud->count;
+            sh += uint64_t(in.cloud->count) * shUints(in.cloud->shDegree);
+        }
+        in.geometryFirst = it->second.first;
+        in.shFirst = it->second.second;
+    }
+    if (splats * 4 > UINT32_MAX || sh > UINT32_MAX) { // prepare.hlsl indexes with 32 bits
+        return std::unexpected(Error{2, std::format("splat pass: {} splats are too many for one scene{}", splats, kLowerBudget)});
+    }
+    std::vector<std::array<float, 16>> geometry(splats);
+    std::vector<uint32_t> packed(std::max<uint64_t>(sh, 1));
+    for (const auto& [cloud, first] : at) {
+        const size_t coefficients = static_cast<size_t>((cloud->shDegree + 1) * (cloud->shDegree + 1));
+        const uint32_t stride = shUints(cloud->shDegree);
+        for (uint32_t i = 0; i < cloud->count; ++i) {
+            const asset::Vec3& p = cloud->position[i];
+            const std::array<float, 6>& c = cloud->covariance[i];
+            const asset::Vec3* k = &cloud->sh[i * coefficients];
+            geometry[size_t(first.first) + i] = {p[0], p[1], p[2], cloud->opacity[i], c[0], c[1], c[2], c[3],
+                                                 c[4], c[5], k[0][0], k[0][1], k[0][2], 0.0f, 0.0f, 0.0f};
+            for (size_t n = 0; n < (coefficients - 1) * 3; ++n) {
+                const float v = std::clamp(k[1 + n / 3][n % 3], -65504.0f, 65504.0f); // the largest finite half
+                packed[size_t(first.second) + size_t(i) * stride + n / 2] |= uint32_t(scenes::ibl::floatToHalf(v)) << (n % 2 * 16);
+            }
+        }
+    }
+    auto g = splatBuffer(geometry.size() * sizeof(geometry[0]), false, "splat geometry", std::as_bytes(std::span(geometry)));
+    if (!g) {
+        return std::unexpected(g.error());
+    }
+    gpuGeometry_ = *g;
+    packed.resize(std::max<size_t>(packed.size(), 4)); // the minimum buffer size
+    auto s = splatBuffer(packed.size() * sizeof(uint32_t), false, "splat SH", std::as_bytes(std::span(packed)));
+    if (!s) {
+        return std::unexpected(s.error());
+    }
+    gpuSh_ = *s;
+    return {};
+}
+
+Result<void> SplatRenderer::prepareGpu(ICommandList& cmd, const SplatCamera& camera, int shDegree) {
+    if (!gpuGeometry_ || !gpuSh_) {
+        if (auto r = uploadClouds(); !r) {
+            return r;
+        }
+    }
+    if (!gpuRefs_) {
+        std::vector<uint32_t> refs(std::max<size_t>(refs_.size(), 4));
+        for (size_t i = 0; i < refs_.size(); ++i) {
+            refs[i] = refs_[i].splat;
+        }
+        auto b = splatBuffer(refs.size() * sizeof(uint32_t), false, "splat refs", std::as_bytes(std::span(refs)));
+        if (!b) {
+            return std::unexpected(b.error());
+        }
+        gpuRefs_ = *b;
+    }
+    const uint32_t elements = lastDrawn_;
+    if (elements > gpuElements_) {
+        gpuElements_ = 0;
+        const struct {
+            BufferHandle* buffer;
+            uint64_t stride;
+            const char* name;
+        } buffers[] = {{&gpuKeys_, 4, "splat keys"}, {&gpuOrder_, 4, "splat order"}, {&gpuViews_, sizeof(SplatView), "splat views"}};
+        for (const auto& b : buffers) {
+            if (*b.buffer) {
+                dev_.destroy(*b.buffer);
+                *b.buffer = {};
+            }
+            auto created = splatBuffer(elements * b.stride, false, b.name);
+            if (!created) {
+                return std::unexpected(created.error());
+            }
+            *b.buffer = *created;
+        }
+        gpuElements_ = elements;
+    }
+    std::vector<SplatInstanceRow> rows;
+    rows.reserve(visible_.size());
+    uint32_t firstElement = 0;
+    for (const Visible& v : visible_) { // in run order: the elements of a run are neighbours
+        const Instance& in = instances_[v.instance];
+        const SplatInstance frame = splatInstance(v.world, camera);
+        warnTransforms(in.draw, frame);
+        const SplatKeyFrame kf = splatKeyFrame(v.world, camera);
+        SplatInstanceRow row{};
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 4; ++c) {
+                row.key[r][c] = kf.world.at(r, c);
+                row.world[r][c] = v.world.at(r, c);
+                if (c < 3) {
+                    row.viewWorld[r][c] = frame.viewWorld[r * 3 + c];
+                    row.shRotation[r][c] = frame.shRotation[r * 3 + c];
+                }
+            }
+        }
+        row.firstElement = firstElement;
+        row.firstRef = in.refFirst;
+        row.firstSplat = in.geometryFirst;
+        row.firstSh = in.shFirst;
+        row.shStride = shUints(in.cloud->shDegree);
+        row.shDegree = static_cast<uint32_t>(in.cloud->shDegree);
+        row.drawable = frame.drawable ? 1 : 0;
+        rows.push_back(row);
+        firstElement += in.refCount;
+    }
+    if (rows.size() > gpuInstanceRows_) {
+        if (gpuInstances_) {
+            dev_.destroy(gpuInstances_);
+            gpuInstances_ = {};
+            gpuInstanceRows_ = 0;
+        }
+        auto b = splatBuffer(rows.size() * sizeof(SplatInstanceRow), true, "splat instances");
+        if (!b) {
+            return std::unexpected(b.error());
+        }
+        gpuInstances_ = *b;
+        gpuInstanceRows_ = static_cast<uint32_t>(rows.size());
+    }
+    if (auto u = dev_.updateBuffer(gpuInstances_, std::as_bytes(std::span(rows))); !u) {
+        return u;
+    }
+
+    PrepareCB data{};
+    const scene::Mat4 &view = camera.view, &proj = camera.proj;
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            data.viewRows[r][c] = view.at(r, c);
+        }
+        data.cameraPosition[r] = camera.position[r];
+        data.keyCamera[r] = camera.orthographic ? 0.0f : camera.position[r]; // splatKeyFrame
+    }
+    const float projX[4] = {proj.at(0, 0), proj.at(0, 2), proj.at(0, 3), camera.orthographic ? 1.0f : 0.0f};
+    const float projY[4] = {proj.at(1, 1), proj.at(1, 2), proj.at(1, 3), camera.znear};
+    const float projZ[4] = {proj.at(2, 2), proj.at(2, 3), camera.width, camera.height};
+    std::memcpy(data.projX, projX, sizeof(projX));
+    std::memcpy(data.projY, projY, sizeof(projY));
+    std::memcpy(data.projZ, projZ, sizeof(projZ));
+    data.counts[0] = elements;
+    data.counts[1] = static_cast<uint32_t>(rows.size());
+    data.counts[2] = static_cast<uint32_t>(std::clamp(shDegree, 0, 3));
+    const BufferBinding cb = dev_.allocTransient(sizeof(data), 256);
+    if (!cb.buffer) {
+        return std::unexpected(Error{2, "splat pass: allocTransient failed"});
+    }
+    std::memcpy(cb.cpu, &data, sizeof(data));
+    BindGroupDesc gd;
+    gd.pipeline = preparePipeline_;
+    gd.space = 3;
+    gd.entries = {{"PrepareParams", cb},
+                  {"splatRefs", whole(gpuRefs_)},
+                  {"splatInstances", whole(gpuInstances_)},
+                  {"splatGeometry", whole(gpuGeometry_)},
+                  {"splatSh", whole(gpuSh_)},
+                  {"splatKeys", whole(gpuKeys_)},
+                  {"splatOrder", whole(gpuOrder_)},
+                  {"splatViews", whole(gpuViews_)}};
+    auto group = dev_.createBindGroup(gd);
+    if (!group) {
+        return std::unexpected(group.error());
+    }
+    BufferBarrier barriers[3];
+    const BufferHandle written[3] = {gpuKeys_, gpuOrder_, gpuViews_};
+    for (int i = 0; i < 3; ++i) {
+        barriers[i] = {written[i], BufferState::ShaderRead, BufferState::ShaderWrite};
+    }
+    cmd.barrier(barriers);
+    cmd.setPipeline(preparePipeline_);
+    cmd.setBindGroup(3, *group);
+    cmd.dispatch((elements + 255) / 256, 1, 1);
+    dev_.destroy(*group); // deferred until the GPU is done with this frame
+    for (BufferBarrier& b : barriers) {
+        std::swap(b.before, b.after);
+    }
+    cmd.barrier(barriers);
+    for (const Run& run : runs_) {
+        if (auto r = sorter_->record(cmd, gpuKeys_, gpuOrder_, run.first, run.count); !r) {
+            return std::unexpected(Error{r.error().exitCode, r.error().message + kLowerBudget});
+        }
+    }
+    return {};
+}
+
 Result<void> SplatRenderer::record(ICommandList& cmd, const Run& run, TextureHandle color, TextureHandle depth,
                                    bool gammaEncode) {
     if (!target_) {
@@ -373,6 +637,26 @@ Result<void> SplatRenderer::record(ICommandList& cmd, const Run& run, TextureHan
     if (!group) {
         return std::unexpected(group.error());
     }
+    BindGroupHandle drawGroup; // GPU path
+    if (gpuFrame_) {
+        const uint32_t draw[4] = {run.first, 0, 0, 0};
+        const BufferBinding db = dev_.allocTransient(sizeof(draw), 256);
+        if (!db.buffer) {
+            dev_.destroy(*group);
+            return std::unexpected(Error{2, "splat pass: allocTransient failed"});
+        }
+        std::memcpy(db.cpu, draw, sizeof(draw));
+        BindGroupDesc dd;
+        dd.pipeline = gpuSplat_.pipeline;
+        dd.space = 3;
+        dd.entries = {{"SplatDraw", db}, {"splatOrder", whole(gpuOrder_)}, {"splatViews", whole(gpuViews_)}};
+        auto g = dev_.createBindGroup(dd);
+        if (!g) {
+            dev_.destroy(*group);
+            return std::unexpected(g.error());
+        }
+        drawGroup = *g;
+    }
     const Viewport viewport{0.0f, 0.0f, float(width_), float(height_), 0.0f, 1.0f};
     const Rect scissor{0, 0, width_, height_};
 
@@ -387,8 +671,13 @@ Result<void> SplatRenderer::record(ICommandList& cmd, const Run& run, TextureHan
     cmd.beginRenderPass(splats);
     cmd.setViewport(viewport);
     cmd.setScissor(scissor);
-    cmd.setPipeline(splat_.pipeline);
-    cmd.setVertexBuffer(0, views_, uint64_t(run.first) * sizeof(SplatView));
+    if (gpuFrame_) {
+        cmd.setPipeline(gpuSplat_.pipeline);
+        cmd.setBindGroup(3, drawGroup);
+    } else {
+        cmd.setPipeline(splat_.pipeline);
+        cmd.setVertexBuffer(0, views_, uint64_t(run.first) * sizeof(SplatView));
+    }
     cmd.draw(6, run.count, 0, 0);
     cmd.endRenderPass();
 
@@ -406,6 +695,9 @@ Result<void> SplatRenderer::record(ICommandList& cmd, const Run& run, TextureHan
     cmd.endRenderPass();
     attachmentBarrier(cmd, color, depth);
     dev_.destroy(*group); // deferred until the GPU is done with this frame
+    if (drawGroup) {
+        dev_.destroy(drawGroup);
+    }
     return {};
 }
 

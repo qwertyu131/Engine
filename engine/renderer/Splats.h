@@ -5,10 +5,13 @@
 // is drawn premultiplied into an RGBA16_FLOAT target against the scene's depth and composited over the scene colour, so
 // all blending between splats happens in the splat colour space (README).
 //
-// CPU path (T0): prepare() computes keys and views, sorts, and writes one dynamic vertex buffer in sorted order; it keeps
+// GPU path (T1 / T2, plan F6b Task 4): prepare() dispatches shaders/splat/prepare.hlsl over every element of the frame
+// (keys and views) and sorts each run with SplatSorter; the splats are drawn from the storage buffers.
+// CPU path (T0, or r.Splat.ForceCpu = 1): prepare() computes keys and views, sorts, and writes one dynamic vertex buffer in sorted order; it keeps
 // the buffer while camera, worlds, visibility, budget and SH degree are unchanged.
 #include "DrawList.h"
 #include "SplatMath.h"
+#include "SplatSort.h"
 #include "asset/ModelData.h"
 #include "rhi/Rhi.h"
 #include "scene/Scene.h"
@@ -78,6 +81,11 @@ public:
     // Of the last prepare(): the elements of all runs, and its CPU milliseconds.
     uint32_t lastDrawn() const { return lastDrawn_; }
     double lastCpuMs() const { return lastCpuMs_; }
+    // Tests: the sorted keys and element indices of the last prepare() on the GPU path (state ShaderRead); else null.
+    struct GpuOrder {
+        rhi::BufferHandle keys, order;
+    };
+    GpuOrder gpuOrder() const { return gpuFrame_ ? GpuOrder{gpuKeys_, gpuOrder_} : GpuOrder{}; }
 
 private:
     struct Instance { // one splat primitive of one draw, in scene order (the instance index of SplatRef)
@@ -85,6 +93,7 @@ private:
         const asset::SplatCloud* cloud;
         std::array<float, 3> centre; // of the primitive's bounds
         uint32_t refFirst = 0, refCount = 0; // its range of refs_
+        uint32_t geometryFirst = 0, shFirst = 0; // GPU: of its cloud, in splats / in uints
     };
     struct Visible { // the inputs a frame's order and views depend on, per run item
         uint32_t instance;
@@ -104,6 +113,10 @@ private:
     void warnTransforms(uint32_t draw, const SplatInstance& instance);
     void collect(const SplatCamera& camera, std::span<const DrawItem> blend); // runs_ and visible_
     Result<void> prepareCpu(const SplatCamera& camera, int shDegree);
+    Result<void> prepareGpu(rhi::ICommandList& cmd, const SplatCamera& camera, int shDegree);
+    Result<void> uploadClouds(); // once: geometry and SH of every cloud
+    Result<rhi::BufferHandle> splatBuffer(uint64_t bytes, bool dynamic, const char* name,
+                                          std::span<const std::byte> init = {});
 
     rhi::IDevice& dev_;
     const asset::ModelData& model_;
@@ -131,6 +144,19 @@ private:
     std::vector<Run> cpuRuns_;
     SplatCamera cpuCamera_;
     int cpuDegree_ = -1;
+
+    // GPU path (T1 / T2).
+    bool gpuFrame_ = false; // the last prepare() took it
+    Pass gpuSplat_;         // splat_gpu.hlsl
+    rhi::ShaderHandle prepareShader_;
+    rhi::PipelineHandle preparePipeline_;
+    std::unique_ptr<SplatSorter> sorter_;
+    rhi::BufferHandle gpuGeometry_, gpuSh_; // per scene
+    rhi::BufferHandle gpuRefs_;             // per budget
+    rhi::BufferHandle gpuInstances_;        // dynamic, a row per visible instance
+    uint32_t gpuInstanceRows_ = 0;
+    rhi::BufferHandle gpuKeys_, gpuOrder_, gpuViews_; // written by prepare.hlsl, `gpuElements_` elements
+    uint32_t gpuElements_ = 0;
 };
 
 } // namespace eng::renderer

@@ -107,6 +107,7 @@ constexpr Cell kUniform{S::On, "shader-only (uniform)"};            // plan F6 T
 constexpr Cell kVisibility{S::On, "per-frame: hidden subtrees skip draws, shadow casters and lights"};
 constexpr Cell kInstancing{S::Fallback, "per-instance draws: instanced draw from F8"};
 constexpr Cell kSplatCpu{S::Fallback, "CPU sort"}; // Detail::Splats (plan F6b Task 3)
+constexpr Cell kSplatGpu{S::On, "GPU sort"};       // plan F6b Task 4
 constexpr Cell kF8{S::Off, "from F8"};
 constexpr Cell kF9{S::Off, "from F9"};
 constexpr Cell kNoDepth{S::Off, "no D32_FLOAT depth attachment"};
@@ -203,7 +204,7 @@ constexpr CapabilityRow kRows[] = {
     {"KHR_materials_variants", {kVariants, kVariants, kVariants}, CapsReq::None, kVariants, "", kNone, Use::Extension,
         "KHR_materials_variants", Detail::Variants},
     // Plan F6b Task 3.
-    {"KHR_gaussian_splatting", {kSplatCpu, kSplatCpu, kSplatCpu}, CapsReq::None, kSplatCpu, "r.Splat.Enable",
+    {"KHR_gaussian_splatting", {kSplatCpu, kSplatGpu, kSplatGpu}, CapsReq::None, kSplatCpu, "r.Splat.Enable",
         {"0", S::Off, "r.Splat.Enable = 0: point cloud"}, Use::Extension, "KHR_gaussian_splatting", Detail::Splats},
 };
 
@@ -571,7 +572,15 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
         return;
     }
     case Detail::Splats: {
-        if (whenApplied || in.splatCount == 0) { // r.Splat.Enable = 0, or the device table
+        if (whenApplied) { // r.Splat.Enable = 0
+            return;
+        }
+        const bool gpu = in.caps.tier != 0 && !splatCVars().forceCpu->getBool();
+        if (!gpu) {
+            out.state = S::Fallback;
+            out.detail = "CPU sort";
+        }
+        if (in.splatCount == 0) { // the device table
             return;
         }
         const uint32_t budget = splatBudget(in.caps.tier);
@@ -581,7 +590,8 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
             out = {out.feature, S::Fallback, std::format("{} of {} splats (r.Splat.MaxSplats)", budget, in.splatCount),
                    out.cvar, out.used};
         } else {
-            out.detail = std::format("CPU sort, {} splats, SH degree {}, not visible through transmission", in.splatCount,
+            out.detail = std::format("{} sort, {} splats, SH degree {}, not visible through transmission", gpu ? "GPU" : "CPU",
+                                     in.splatCount,
                                      std::min(in.splatDegree, splatCVars().shDegree->getInt()));
         }
         return;

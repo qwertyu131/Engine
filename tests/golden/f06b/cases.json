@@ -27,6 +27,59 @@
       "set": "f06b-scene"
     },
     {
+      "name": "many_10k.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f06b/many_10k.glb",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.Background=Color",
+        "r.Background.Color=0.25,0.5,0.75"
+      ],
+      "gltfCamera": 0,
+      "ref": "../ref/f06b/many_10k.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (GPU sort)",
+      "set": "f06b-scene"
+    },
+    {
+      "name": "many_10k.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f06b/many_10k.glb",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.Background=Color",
+        "r.Background.Color=0.25,0.5,0.75"
+      ],
+      "gltfCamera": 0,
+      "ref": "../ref/f06b/many_10k.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (GPU sort), rendered on Vulkan",
+      "set": "f06b-scene"
+    },
+    {
+      "name": "sh3.sh0",
+      "backend": "vulkan",
+      "scene": "tests/assets/f06b/sh3.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.Background=Color",
+        "r.Background.Color=0.25,0.5,0.75",
+        "r.Splat.SHDegree=0"
+      ],
+      "gltfCamera": 0,
+      "ref": "../ref/f06b/sh3.sh0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden; differsFrom proves that r.Splat.SHDegree changes the picture",
+      "differsFrom": {
+        "case": "sh3.vulkan",
+        "minMeanFlip": 0.005
+      },
+      "set": "f06b-scene"
+    },
+    {
       "name": "sh3.d3d11_fl10_0",
       "backend": "d3d11",
       "d3d11FeatureLevel": "10_0",

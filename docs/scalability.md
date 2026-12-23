@@ -24,10 +24,12 @@ Every `sg.<Group>` cvar (0 Low, 1 Medium, 2 High, 3 Epic, 4 Cinematic) sets the 
 | PostProcessQuality | `r.Bloom.Quality` | `0` | `1` | `2` | `3` | `3` |
 | TextureQuality | `r.Texture.MaxAnisotropy` | `2` | `4` | `8` | `8` | `16` |
 | EffectsQuality | `r.Transmission.Quality` | `0` | `1` | `2` | `3` | `3` |
+| EffectsQuality | `r.Splat.MaxSplats` | `262144` | `524288` | `1048576` | `4194304` | `4194304` |
+| EffectsQuality | `r.Splat.SHDegree` | `1` | `2` | `3` | `3` | `3` |
 | AntiAliasingQuality | `r.TAA.Enable` | `0` | `1` | `1` | `1` | `1` |
 | ResolutionQuality | `r.ScreenPercentage` | `50` | `71` | `87` | `100` | `100` |
 
-Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` effect from F8; `r.Texture.MaxAnisotropy` implemented (F6 Task 2; cost below); `r.Transmission.Quality` implemented (F6 Task 7; cost below); `r.TAA.Enable` effect from F8; `r.ScreenPercentage` effect from F8. `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
+Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` effect from F8; `r.Texture.MaxAnisotropy` implemented (F6 Task 2; cost below); `r.Transmission.Quality` implemented (F6 Task 7; cost below); `r.Splat.MaxSplats` and `r.Splat.SHDegree` implemented (F6b Task 4: KHR_gaussian_splatting, read every frame; `r.ReferenceMode` forces 4194304 and 3; T0 also applies `r.Splat.T0MaxSplats`); `r.TAA.Enable` effect from F8; `r.ScreenPercentage` effect from F8. `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
 
 ## Measured frame times (all groups at one level)
 

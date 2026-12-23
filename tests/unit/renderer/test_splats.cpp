@@ -596,4 +596,99 @@ TEST_CASE("the budget: r.Splat.MaxSplats, and r.Splat.T0MaxSplats on T0") {
     done(f);
 }
 
+TEST_CASE("r.Splat.ForceCpu: the CPU and the GPU path draw the same picture") {
+    for (const char* file : {"sh3.gltf", "many_10k.glb", "cloud_glass_cloud.gltf", "srgb_and_lin.gltf", "instanced.gltf"}) {
+        CAPTURE(file);
+        Fixture f = openAt(f06b(file));
+        const eng::Image gpu = render(f);
+        Restore restore{*f.r};
+        restore.set("r.Splat.ForceCpu", "1");
+        const eng::Image cpu = render(f);
+        CHECK(maxDifference(gpu, cpu) <= 2);
+        restore.set("r.Splat.ForceCpu", "0");
+        CHECK(maxDifference(gpu, render(f)) == 0);
+        done(f);
+    }
+}
+
+TEST_CASE("Review Focus 4: 2 nodes x 65,536 instances of 3 splats with a budget of 1000") {
+    Doc d;
+    d.d["extensionsUsed"].push_back("EXT_mesh_gpu_instancing");
+    std::vector<float> at;
+    for (int i = 0; i < 65536; ++i) {
+        at.insert(at.end(), {float(i % 256) / 64.0f - 2.0f, float(i / 256) / 64.0f - 2.0f, 0.0f});
+    }
+    const int translation = d.accessor(at, "VEC3", 3);
+    const int mesh = d.cloud({Splat{{0, 0, 0}, {0.01f, 0.01f, 0.01f}}, Splat{{0.01f, 0, 0}, {0.01f, 0.01f, 0.01f}, {0, 1, 0}},
+                              Splat{{0, 0.01f, 0}, {0.01f, 0.01f, 0.01f}, {0, 0, 1}}});
+    for (const float z : {0.0f, 0.5f}) {
+        d.node({{"mesh", mesh}, {"translation", {0, 0, z}},
+                {"extensions", {{"EXT_mesh_gpu_instancing", {{"attributes", {{"TRANSLATION", translation}}}}}}}});
+    }
+    Fixture f = open(d.save("many_instances"));
+    f.r->setCamera(cameraAt({0, 0, 5}));
+    CHECK(f.r->sceneInfo(f.scene).splatCount == 393216);
+    Restore restore{*f.r};
+    restore.set("r.Splat.MaxSplats", "1000");
+    (void)render(f);
+    CHECK(f.r->frameStats().splatsDrawn == 1000);
+    CHECK(f.r->frameStats().drawCalls == 2);
+    done(f);
+}
+
+TEST_CASE("Review Focus 4: budget and SH degree change every frame for 30 frames without a scene rebuild") {
+    for (const char* file : {"many_10k.glb", "sh3.gltf"}) { // many_10k has degree 0 only, sh3 degree 3
+        CAPTURE(file);
+        Fixture f = openAt(f06b(file));
+        const eng::Image first = render(f);
+        const int count = int(f.r->sceneInfo(f.scene).splatCount);
+        Restore restore{*f.r};
+        for (int i = 0; i < 30; ++i) {
+            CAPTURE(i);
+            const int budget = 1 + (i * 7919) % (count + count / 5);
+            restore.set("r.Splat.MaxSplats", std::to_string(budget));
+            restore.set("r.Splat.SHDegree", std::to_string(i % 4));
+            (void)render(f);
+            CHECK(f.r->frameStats().splatsDrawn == uint32_t(std::min(budget, count)));
+            CHECK(f.r->frameStats().sceneRebuilds == 0);
+        }
+        restore.set("r.Splat.MaxSplats", "4194304");
+        restore.set("r.Splat.SHDegree", "3");
+        CHECK(maxDifference(first, render(f)) == 0);
+        if (count == 25) {
+            restore.set("r.Splat.SHDegree", "0");
+            CHECK(maxDifference(first, render(f)) > 50);
+        }
+        done(f);
+    }
+}
+
+TEST_CASE("reference mode forces the splat budget and SH degree 3") { // applied by Renderer::create, CVarSource::Code
+    eng::CVarRegistry& r = eng::CVarRegistry::get();
+    for (const char* name : {"r.Splat.MaxSplats", "r.Splat.SHDegree", "r.ReferenceMode"}) {
+        REQUIRE(r.reset(name)); // the cases above set them from the console
+    }
+    REQUIRE(r.set("r.Splat.MaxSplats", "1000", eng::CVarSource::ProjectIni));
+    REQUIRE(r.set("r.Splat.SHDegree", "0", eng::CVarSource::ProjectIni));
+    REQUIRE(r.set("r.ReferenceMode", "1", eng::CVarSource::ProjectIni));
+    {
+        Fixture f = openAt(f06b("many_10k.glb"));
+        CHECK(r.find("r.Splat.MaxSplats")->getInt() == 4194304);
+        CHECK(r.find("r.Splat.SHDegree")->getInt() == 3);
+        (void)render(f);
+        CHECK(f.r->frameStats().splatsDrawn == 10000);
+        done(f);
+    }
+    std::vector<std::string> forced;
+    r.forEach([&](const eng::CVar& c) {
+        if (c.source() == eng::CVarSource::Code) {
+            forced.emplace_back(c.name());
+        }
+    });
+    for (const std::string& name : forced) {
+        REQUIRE(r.reset(name));
+    }
+    REQUIRE(r.reset("r.ReferenceMode"));
+}
+
 } // TEST_SUITE

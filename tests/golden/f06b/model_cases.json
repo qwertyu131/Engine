@@ -81,6 +81,92 @@
    "set": "f06b-model"
   },
   {
+   "name": "one_splat.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/f06b/one_splat.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/one_splat.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 258,
+     "y": 251,
+     "rgba": [
+      213,
+      104,
+      42,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 235,
+     "y": 283,
+     "rgba": [
+      195,
+      107,
+      60,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 290,
+     "y": 228,
+     "rgba": [
+      183,
+      108,
+      71,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 203,
+     "y": 293,
+     "rgba": [
+      154,
+      114,
+      102,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "one_splat.vulkan.cpu_vs_gpu",
+   "test": "one_splat.vulkan.cpu",
+   "compareWith": "one_splat.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "one_splat.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/f06b/one_splat.gltf",
@@ -157,6 +243,92 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "one_splat.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/f06b/one_splat.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/one_splat.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 258,
+     "y": 251,
+     "rgba": [
+      213,
+      104,
+      42,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 235,
+     "y": 283,
+     "rgba": [
+      195,
+      107,
+      60,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 290,
+     "y": 228,
+     "rgba": [
+      183,
+      108,
+      71,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 203,
+     "y": 293,
+     "rgba": [
+      154,
+      114,
+      102,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "one_splat.d3d11.cpu_vs_gpu",
+   "test": "one_splat.d3d11.cpu",
+   "compareWith": "one_splat.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "one_splat.cross",
@@ -244,6 +416,92 @@
    "set": "f06b-model"
   },
   {
+   "name": "sh1.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/f06b/sh1.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/sh1.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 254,
+     "y": 58,
+     "rgba": [
+      214,
+      103,
+      104,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 338,
+     "y": 440,
+     "rgba": [
+      167,
+      179,
+      140,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 97,
+     "y": 152,
+     "rgba": [
+      130,
+      53,
+      127,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 352,
+     "y": 167,
+     "rgba": [
+      92,
+      193,
+      81,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "sh1.vulkan.cpu_vs_gpu",
+   "test": "sh1.vulkan.cpu",
+   "compareWith": "sh1.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "sh1.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/f06b/sh1.gltf",
@@ -320,6 +578,92 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "sh1.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/f06b/sh1.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/sh1.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 254,
+     "y": 58,
+     "rgba": [
+      214,
+      103,
+      104,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 338,
+     "y": 440,
+     "rgba": [
+      167,
+      179,
+      140,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 97,
+     "y": 152,
+     "rgba": [
+      130,
+      53,
+      127,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 352,
+     "y": 167,
+     "rgba": [
+      92,
+      193,
+      81,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "sh1.d3d11.cpu_vs_gpu",
+   "test": "sh1.d3d11.cpu",
+   "compareWith": "sh1.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "sh1.cross",
@@ -407,6 +751,92 @@
    "set": "f06b-model"
   },
   {
+   "name": "sh2.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/f06b/sh2.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/sh2.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 109,
+     "y": 314,
+     "rgba": [
+      171,
+      10,
+      152,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 175,
+     "y": 245,
+     "rgba": [
+      154,
+      18,
+      131,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 98,
+     "y": 152,
+     "rgba": [
+      186,
+      171,
+      109,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 449,
+     "y": 276,
+     "rgba": [
+      132,
+      175,
+      72,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "sh2.vulkan.cpu_vs_gpu",
+   "test": "sh2.vulkan.cpu",
+   "compareWith": "sh2.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "sh2.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/f06b/sh2.gltf",
@@ -483,6 +913,92 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "sh2.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/f06b/sh2.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/sh2.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 109,
+     "y": 314,
+     "rgba": [
+      171,
+      10,
+      152,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 175,
+     "y": 245,
+     "rgba": [
+      154,
+      18,
+      131,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 98,
+     "y": 152,
+     "rgba": [
+      186,
+      171,
+      109,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 449,
+     "y": 276,
+     "rgba": [
+      132,
+      175,
+      72,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "sh2.d3d11.cpu_vs_gpu",
+   "test": "sh2.d3d11.cpu",
+   "compareWith": "sh2.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "sh2.cross",
@@ -570,6 +1086,92 @@
    "set": "f06b-model"
   },
   {
+   "name": "sh3.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/f06b/sh3.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/sh3.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 91,
+     "y": 61,
+     "rgba": [
+      142,
+      82,
+      13,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 254,
+     "y": 58,
+     "rgba": [
+      171,
+      138,
+      10,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 255,
+     "y": 253,
+     "rgba": [
+      255,
+      176,
+      135,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 171,
+     "y": 156,
+     "rgba": [
+      222,
+      226,
+      172,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "sh3.vulkan.cpu_vs_gpu",
+   "test": "sh3.vulkan.cpu",
+   "compareWith": "sh3.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "sh3.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/f06b/sh3.gltf",
@@ -646,6 +1248,92 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "sh3.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/f06b/sh3.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/sh3.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 91,
+     "y": 61,
+     "rgba": [
+      142,
+      82,
+      13,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 254,
+     "y": 58,
+     "rgba": [
+      171,
+      138,
+      10,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 255,
+     "y": 253,
+     "rgba": [
+      255,
+      176,
+      135,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 171,
+     "y": 156,
+     "rgba": [
+      222,
+      226,
+      172,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "sh3.d3d11.cpu_vs_gpu",
+   "test": "sh3.d3d11.cpu",
+   "compareWith": "sh3.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "sh3.cross",
@@ -733,6 +1421,92 @@
    "set": "f06b-model"
   },
   {
+   "name": "quantized.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/f06b/quantized.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/quantized.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 201,
+     "y": 199,
+     "rgba": [
+      191,
+      32,
+      65,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 202,
+     "y": 91,
+     "rgba": [
+      141,
+      55,
+      36,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 200,
+     "y": 418,
+     "rgba": [
+      136,
+      49,
+      37,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 309,
+     "y": 419,
+     "rgba": [
+      80,
+      238,
+      41,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "quantized.vulkan.cpu_vs_gpu",
+   "test": "quantized.vulkan.cpu",
+   "compareWith": "quantized.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "quantized.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/f06b/quantized.gltf",
@@ -809,6 +1583,92 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "quantized.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/f06b/quantized.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/quantized.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 201,
+     "y": 199,
+     "rgba": [
+      191,
+      32,
+      65,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 202,
+     "y": 91,
+     "rgba": [
+      141,
+      55,
+      36,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 200,
+     "y": 418,
+     "rgba": [
+      136,
+      49,
+      37,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 309,
+     "y": 419,
+     "rgba": [
+      80,
+      238,
+      41,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "quantized.d3d11.cpu_vs_gpu",
+   "test": "quantized.d3d11.cpu",
+   "compareWith": "quantized.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "quantized.cross",
@@ -896,6 +1756,92 @@
    "set": "f06b-model"
   },
   {
+   "name": "lin_colorspace.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/f06b/lin_colorspace.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/lin_colorspace.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 191,
+     "y": 266,
+     "rgba": [
+      202,
+      112,
+      118,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 223,
+     "y": 274,
+     "rgba": [
+      187,
+      131,
+      127,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 188,
+     "y": 234,
+     "rgba": [
+      185,
+      113,
+      145,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 191,
+     "y": 298,
+     "rgba": [
+      169,
+      116,
+      126,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "lin_colorspace.vulkan.cpu_vs_gpu",
+   "test": "lin_colorspace.vulkan.cpu",
+   "compareWith": "lin_colorspace.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "lin_colorspace.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/f06b/lin_colorspace.gltf",
@@ -972,6 +1918,92 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "lin_colorspace.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/f06b/lin_colorspace.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/lin_colorspace.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 191,
+     "y": 266,
+     "rgba": [
+      202,
+      112,
+      118,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 223,
+     "y": 274,
+     "rgba": [
+      187,
+      131,
+      127,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 188,
+     "y": 234,
+     "rgba": [
+      185,
+      113,
+      145,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 191,
+     "y": 298,
+     "rgba": [
+      169,
+      116,
+      126,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "lin_colorspace.d3d11.cpu_vs_gpu",
+   "test": "lin_colorspace.d3d11.cpu",
+   "compareWith": "lin_colorspace.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "lin_colorspace.cross",
@@ -1059,6 +2091,92 @@
    "set": "f06b-model"
   },
   {
+   "name": "srgb_and_lin.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/f06b/srgb_and_lin.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/srgb_and_lin.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 155,
+     "y": 295,
+     "rgba": [
+      169,
+      55,
+      63,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 150,
+     "y": 263,
+     "rgba": [
+      148,
+      61,
+      96,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 246,
+     "y": 221,
+     "rgba": [
+      206,
+      108,
+      108,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 187,
+     "y": 295,
+     "rgba": [
+      136,
+      74,
+      74,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "srgb_and_lin.vulkan.cpu_vs_gpu",
+   "test": "srgb_and_lin.vulkan.cpu",
+   "compareWith": "srgb_and_lin.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "srgb_and_lin.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/f06b/srgb_and_lin.gltf",
@@ -1135,6 +2253,92 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "srgb_and_lin.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/f06b/srgb_and_lin.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/srgb_and_lin.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 155,
+     "y": 295,
+     "rgba": [
+      169,
+      55,
+      63,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 150,
+     "y": 263,
+     "rgba": [
+      148,
+      61,
+      96,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 246,
+     "y": 221,
+     "rgba": [
+      206,
+      108,
+      108,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 187,
+     "y": 295,
+     "rgba": [
+      136,
+      74,
+      74,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "srgb_and_lin.d3d11.cpu_vs_gpu",
+   "test": "srgb_and_lin.d3d11.cpu",
+   "compareWith": "srgb_and_lin.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "srgb_and_lin.cross",
@@ -1222,6 +2426,92 @@
    "set": "f06b-model"
   },
   {
+   "name": "two_clouds_interleaved.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/f06b/two_clouds_interleaved.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/two_clouds_interleaved.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 343,
+     "y": 229,
+     "rgba": [
+      156,
+      85,
+      43,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 211,
+     "y": 269,
+     "rgba": [
+      150,
+      91,
+      38,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 113,
+     "y": 295,
+     "rgba": [
+      145,
+      92,
+      55,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 338,
+     "y": 261,
+     "rgba": [
+      143,
+      94,
+      55,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "two_clouds_interleaved.vulkan.cpu_vs_gpu",
+   "test": "two_clouds_interleaved.vulkan.cpu",
+   "compareWith": "two_clouds_interleaved.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "two_clouds_interleaved.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/f06b/two_clouds_interleaved.gltf",
@@ -1300,6 +2590,92 @@
    "set": "f06b-model"
   },
   {
+   "name": "two_clouds_interleaved.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/f06b/two_clouds_interleaved.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/two_clouds_interleaved.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 343,
+     "y": 229,
+     "rgba": [
+      156,
+      85,
+      43,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 211,
+     "y": 269,
+     "rgba": [
+      150,
+      91,
+      38,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 113,
+     "y": 295,
+     "rgba": [
+      145,
+      92,
+      55,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 338,
+     "y": 261,
+     "rgba": [
+      143,
+      94,
+      55,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "two_clouds_interleaved.d3d11.cpu_vs_gpu",
+   "test": "two_clouds_interleaved.d3d11.cpu",
+   "compareWith": "two_clouds_interleaved.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "two_clouds_interleaved.cross",
    "test": "two_clouds_interleaved.vulkan",
    "compareWith": "two_clouds_interleaved.d3d11",
@@ -1373,6 +2749,80 @@
    "set": "f06b-model"
   },
   {
+   "name": "close_splat.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/f06b/close_splat.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/close_splat.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 252,
+     "y": 242,
+     "rgba": [
+      197,
+      147,
+      79,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 220,
+     "y": 226,
+     "rgba": [
+      196,
+      148,
+      80,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 284,
+     "y": 256,
+     "rgba": [
+      196,
+      147,
+      79,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 210,
+     "y": 258,
+     "rgba": [
+      196,
+      148,
+      80,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "close_splat.vulkan.cpu_vs_gpu",
+   "test": "close_splat.vulkan.cpu",
+   "compareWith": "close_splat.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "close_splat.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/f06b/close_splat.gltf",
@@ -1437,6 +2887,80 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "close_splat.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/f06b/close_splat.gltf",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "gltfCamera": 0,
+   "ref": "../ref/f06b/close_splat.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 252,
+     "y": 242,
+     "rgba": [
+      197,
+      147,
+      79,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 220,
+     "y": 226,
+     "rgba": [
+      196,
+      148,
+      80,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 284,
+     "y": 256,
+     "rgba": [
+      196,
+      147,
+      79,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 210,
+     "y": 258,
+     "rgba": [
+      196,
+      148,
+      80,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "close_splat.d3d11.cpu_vs_gpu",
+   "test": "close_splat.d3d11.cpu",
+   "compareWith": "close_splat.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "close_splat.cross",
@@ -1523,6 +3047,91 @@
    "set": "f06b-model"
   },
   {
+   "name": "Blending.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/gltf-splat-tests/Blending.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/Blending.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 450,
+     "y": 61,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 179,
+     "y": 218,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 211,
+     "y": 232,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 147,
+     "y": 244,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "Blending.vulkan.cpu_vs_gpu",
+   "test": "Blending.vulkan.cpu",
+   "compareWith": "Blending.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "Blending.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/gltf-splat-tests/Blending.glb",
@@ -1598,6 +3207,91 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "Blending.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/gltf-splat-tests/Blending.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/Blending.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 450,
+     "y": 61,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 179,
+     "y": 218,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 211,
+     "y": 232,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 147,
+     "y": 244,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "Blending.d3d11.cpu_vs_gpu",
+   "test": "Blending.d3d11.cpu",
+   "compareWith": "Blending.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "Blending.cross",
@@ -1684,6 +3378,91 @@
    "set": "f06b-model"
   },
   {
+   "name": "Depths.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/gltf-splat-tests/Depths.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/Depths.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 450,
+     "y": 61,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 339,
+     "y": 169,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 450,
+     "y": 450,
+     "rgba": [
+      255,
+      0,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 338,
+     "y": 201,
+     "rgba": [
+      203,
+      246,
+      252,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "Depths.vulkan.cpu_vs_gpu",
+   "test": "Depths.vulkan.cpu",
+   "compareWith": "Depths.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "Depths.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/gltf-splat-tests/Depths.glb",
@@ -1759,6 +3538,91 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "Depths.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/gltf-splat-tests/Depths.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/Depths.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 450,
+     "y": 61,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 339,
+     "y": 169,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 450,
+     "y": 450,
+     "rgba": [
+      255,
+      0,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 338,
+     "y": 201,
+     "rgba": [
+      203,
+      246,
+      252,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "Depths.d3d11.cpu_vs_gpu",
+   "test": "Depths.d3d11.cpu",
+   "compareWith": "Depths.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "Depths.cross",
@@ -1845,6 +3709,91 @@
    "set": "f06b-model"
   },
   {
+   "name": "RotationsX.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/gltf-splat-tests/RotationsX.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/RotationsX.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 403,
+     "y": 253,
+     "rgba": [
+      255,
+      0,
+      0,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 370,
+     "y": 254,
+     "rgba": [
+      255,
+      28,
+      28,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 403,
+     "y": 285,
+     "rgba": [
+      233,
+      15,
+      22,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 403,
+     "y": 221,
+     "rgba": [
+      225,
+      20,
+      30,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "RotationsX.vulkan.cpu_vs_gpu",
+   "test": "RotationsX.vulkan.cpu",
+   "compareWith": "RotationsX.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "RotationsX.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/gltf-splat-tests/RotationsX.glb",
@@ -1920,6 +3869,91 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "RotationsX.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/gltf-splat-tests/RotationsX.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/RotationsX.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 403,
+     "y": 253,
+     "rgba": [
+      255,
+      0,
+      0,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 370,
+     "y": 254,
+     "rgba": [
+      255,
+      28,
+      28,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 403,
+     "y": 285,
+     "rgba": [
+      233,
+      15,
+      22,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 403,
+     "y": 221,
+     "rgba": [
+      225,
+      20,
+      30,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "RotationsX.d3d11.cpu_vs_gpu",
+   "test": "RotationsX.d3d11.cpu",
+   "compareWith": "RotationsX.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "RotationsX.cross",
@@ -2006,6 +4040,91 @@
    "set": "f06b-model"
   },
   {
+   "name": "RotationsY.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/gltf-splat-tests/RotationsY.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/RotationsY.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 450,
+     "y": 61,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 253,
+     "y": 403,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 450,
+     "y": 450,
+     "rgba": [
+      255,
+      0,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 255,
+     "y": 107,
+     "rgba": [
+      0,
+      254,
+      1,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "RotationsY.vulkan.cpu_vs_gpu",
+   "test": "RotationsY.vulkan.cpu",
+   "compareWith": "RotationsY.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "RotationsY.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/gltf-splat-tests/RotationsY.glb",
@@ -2081,6 +4200,91 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "RotationsY.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/gltf-splat-tests/RotationsY.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/RotationsY.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 450,
+     "y": 61,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 253,
+     "y": 403,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 450,
+     "y": 450,
+     "rgba": [
+      255,
+      0,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 255,
+     "y": 107,
+     "rgba": [
+      0,
+      254,
+      1,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "RotationsY.d3d11.cpu_vs_gpu",
+   "test": "RotationsY.d3d11.cpu",
+   "compareWith": "RotationsY.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "RotationsY.cross",
@@ -2167,6 +4371,91 @@
    "set": "f06b-model"
   },
   {
+   "name": "RotationsZ.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/gltf-splat-tests/RotationsZ.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/RotationsZ.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 450,
+     "y": 61,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 450,
+     "y": 450,
+     "rgba": [
+      255,
+      0,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 256,
+     "y": 219,
+     "rgba": [
+      212,
+      219,
+      248,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 255,
+     "y": 292,
+     "rgba": [
+      212,
+      219,
+      248,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "RotationsZ.vulkan.cpu_vs_gpu",
+   "test": "RotationsZ.vulkan.cpu",
+   "compareWith": "RotationsZ.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "RotationsZ.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/gltf-splat-tests/RotationsZ.glb",
@@ -2242,6 +4531,91 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "RotationsZ.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/gltf-splat-tests/RotationsZ.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/RotationsZ.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 450,
+     "y": 61,
+     "rgba": [
+      255,
+      255,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 450,
+     "y": 450,
+     "rgba": [
+      255,
+      0,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 256,
+     "y": 219,
+     "rgba": [
+      212,
+      219,
+      248,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 255,
+     "y": 292,
+     "rgba": [
+      212,
+      219,
+      248,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "RotationsZ.d3d11.cpu_vs_gpu",
+   "test": "RotationsZ.d3d11.cpu",
+   "compareWith": "RotationsZ.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "RotationsZ.cross",
@@ -2328,6 +4702,91 @@
    "set": "f06b-model"
   },
   {
+   "name": "Scales.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/gltf-splat-tests/Scales.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/Scales.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 74,
+     "y": 84,
+     "rgba": [
+      57,
+      141,
+      171,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 85,
+     "y": 397,
+     "rgba": [
+      57,
+      141,
+      171,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 61,
+     "y": 48,
+     "rgba": [
+      57,
+      140,
+      172,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 74,
+     "y": 429,
+     "rgba": [
+      57,
+      140,
+      172,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "Scales.vulkan.cpu_vs_gpu",
+   "test": "Scales.vulkan.cpu",
+   "compareWith": "Scales.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "Scales.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/gltf-splat-tests/Scales.glb",
@@ -2403,6 +4862,91 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "Scales.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/gltf-splat-tests/Scales.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/Scales.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 74,
+     "y": 84,
+     "rgba": [
+      57,
+      141,
+      171,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 85,
+     "y": 397,
+     "rgba": [
+      57,
+      141,
+      171,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 61,
+     "y": 48,
+     "rgba": [
+      57,
+      140,
+      172,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 74,
+     "y": 429,
+     "rgba": [
+      57,
+      140,
+      172,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "Scales.d3d11.cpu_vs_gpu",
+   "test": "Scales.d3d11.cpu",
+   "compareWith": "Scales.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "Scales.cross",
@@ -2489,6 +5033,91 @@
    "set": "f06b-model"
   },
   {
+   "name": "ScaledScales.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/gltf-splat-tests/ScaledScales.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/ScaledScales.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 189,
+     "y": 124,
+     "rgba": [
+      53,
+      148,
+      160,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 189,
+     "y": 387,
+     "rgba": [
+      53,
+      148,
+      160,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 189,
+     "y": 91,
+     "rgba": [
+      60,
+      135,
+      180,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 189,
+     "y": 420,
+     "rgba": [
+      60,
+      135,
+      180,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "ScaledScales.vulkan.cpu_vs_gpu",
+   "test": "ScaledScales.vulkan.cpu",
+   "compareWith": "ScaledScales.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "ScaledScales.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/gltf-splat-tests/ScaledScales.glb",
@@ -2564,6 +5193,91 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "ScaledScales.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/gltf-splat-tests/ScaledScales.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/ScaledScales.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 189,
+     "y": 124,
+     "rgba": [
+      53,
+      148,
+      160,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 189,
+     "y": 387,
+     "rgba": [
+      53,
+      148,
+      160,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 189,
+     "y": 91,
+     "rgba": [
+      60,
+      135,
+      180,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 189,
+     "y": 420,
+     "rgba": [
+      60,
+      135,
+      180,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "ScaledScales.d3d11.cpu_vs_gpu",
+   "test": "ScaledScales.d3d11.cpu",
+   "compareWith": "ScaledScales.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "ScaledScales.cross",
@@ -2650,6 +5364,91 @@
    "set": "f06b-model"
   },
   {
+   "name": "ShGrid.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/gltf-splat-tests/ShGrid.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/ShGrid.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 93,
+     "y": 173,
+     "rgba": [
+      255,
+      40,
+      12,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 417,
+     "y": 336,
+     "rgba": [
+      206,
+      226,
+      13,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 255,
+     "y": 336,
+     "rgba": [
+      16,
+      255,
+      0,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 417,
+     "y": 173,
+     "rgba": [
+      205,
+      14,
+      226,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "ShGrid.vulkan.cpu_vs_gpu",
+   "test": "ShGrid.vulkan.cpu",
+   "compareWith": "ShGrid.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "ShGrid.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/gltf-splat-tests/ShGrid.glb",
@@ -2725,6 +5524,91 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "ShGrid.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/gltf-splat-tests/ShGrid.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/ShGrid.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 93,
+     "y": 173,
+     "rgba": [
+      255,
+      40,
+      12,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 417,
+     "y": 336,
+     "rgba": [
+      206,
+      226,
+      13,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 255,
+     "y": 336,
+     "rgba": [
+      16,
+      255,
+      0,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 417,
+     "y": 173,
+     "rgba": [
+      205,
+      14,
+      226,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "ShGrid.d3d11.cpu_vs_gpu",
+   "test": "ShGrid.d3d11.cpu",
+   "compareWith": "ShGrid.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "ShGrid.cross",
@@ -2811,6 +5695,91 @@
    "set": "f06b-model"
   },
   {
+   "name": "MixedDegrees.vulkan.cpu",
+   "backend": "vulkan",
+   "scene": "tests/assets/gltf-splat-tests/MixedDegrees.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/MixedDegrees.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 372,
+     "y": 253,
+     "rgba": [
+      0,
+      22,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 139,
+     "y": 252,
+     "rgba": [
+      76,
+      20,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 404,
+     "y": 254,
+     "rgba": [
+      22,
+      59,
+      239,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 372,
+     "y": 285,
+     "rgba": [
+      22,
+      59,
+      238,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "MixedDegrees.vulkan.cpu_vs_gpu",
+   "test": "MixedDegrees.vulkan.cpu",
+   "compareWith": "MixedDegrees.vulkan",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
+  },
+  {
    "name": "MixedDegrees.d3d11",
    "backend": "d3d11",
    "scene": "tests/assets/gltf-splat-tests/MixedDegrees.glb",
@@ -2886,6 +5855,91 @@
     }
    ],
    "set": "f06b-model"
+  },
+  {
+   "name": "MixedDegrees.d3d11.cpu",
+   "backend": "d3d11",
+   "scene": "tests/assets/gltf-splat-tests/MixedDegrees.glb",
+   "width": 512,
+   "height": 512,
+   "cvars": [
+    "r.Background=Color",
+    "r.Background.Color=0.25,0.5,0.75",
+    "r.Splat.ForceCpu=1"
+   ],
+   "ref": "../ref/f06b/MixedDegrees.model.png",
+   "thresholdFlip": 0.01,
+   "thresholdReason": "scripts/f06b_splat_model.py, the README's formulas (K-B for KHR_gaussian_splatting)",
+   "probes": [
+    {
+     "name": "model splat 0",
+     "x": 372,
+     "y": 253,
+     "rgba": [
+      0,
+      22,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 1",
+     "x": 139,
+     "y": 252,
+     "rgba": [
+      76,
+      20,
+      255,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 2",
+     "x": 404,
+     "y": 254,
+     "rgba": [
+      22,
+      59,
+      239,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model splat 3",
+     "x": 372,
+     "y": 285,
+     "rgba": [
+      22,
+      59,
+      238,
+      255
+     ],
+     "tol": 3
+    },
+    {
+     "name": "model background",
+     "x": 1,
+     "y": 1,
+     "rgba": [
+      64,
+      127,
+      191,
+      255
+     ],
+     "tol": 3
+    }
+   ],
+   "set": "f06b-model"
+  },
+  {
+   "name": "MixedDegrees.d3d11.cpu_vs_gpu",
+   "test": "MixedDegrees.d3d11.cpu",
+   "compareWith": "MixedDegrees.d3d11",
+   "thresholdFlip": 0.005,
+   "thresholdReason": "r.Splat.ForceCpu=1 vs the GPU sort"
   },
   {
    "name": "MixedDegrees.cross",

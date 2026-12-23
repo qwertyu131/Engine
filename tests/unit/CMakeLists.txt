@@ -515,6 +515,25 @@ if(TARGET shaders)
         target_compile_options(renderer_splat_math_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
         target_compile_options(renderer_splat_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
+    # Plan F6b Task 4: the GPU radix sort and the GPU sort keys (engine internals). ctest unit.renderer.splat_sort.<backend>.
+    add_executable(renderer_splat_sort_tests renderer/test_splat_sort.cpp common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_splat_sort_tests PRIVATE engine::renderer engine::rhi engine::scene engine::asset
+        doctest::doctest)
+    target_compile_definitions(renderer_splat_sort_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
+    add_dependencies(renderer_splat_sort_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_splat_sort_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b vulkan d3d11)
+        if(b IN_LIST renderer_backends)
+            add_test(NAME unit.renderer.splat_sort.${b} COMMAND renderer_splat_sort_tests --backend=${b} --no-version=true)
+            set_tests_properties(unit.renderer.splat_sort.${b} PROPERTIES
+                SKIP_RETURN_CODE 77
+                FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        endif()
+    endforeach()
     foreach(b IN LISTS renderer_backends)
         add_test(NAME unit.renderer.splats.${b} COMMAND renderer_splat_tests --backend=${b} --no-version=true)
         set_tests_properties(unit.renderer.splats.${b} PROPERTIES

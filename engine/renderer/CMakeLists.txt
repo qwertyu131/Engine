@@ -35,6 +35,8 @@ add_library(engine_renderer STATIC
     Transmission.cpp
     SplatMath.h
     SplatMath.cpp
+    SplatSort.h
+    SplatSort.cpp
     Splats.h
     Splats.cpp
     builtin/Scenes.h
