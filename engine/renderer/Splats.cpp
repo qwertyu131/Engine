@@ -378,7 +378,7 @@ Result<void> SplatRenderer::prepareCpu(const SplatCamera& camera, int shDegree) 
     std::vector<SplatInstance> frames;
     frames.reserve(visible_.size());
     std::vector<Element> elements;
-    std::vector<uint32_t> keys, order;
+    std::vector<uint32_t> keys, order, place;
     size_t v = 0;
     for (uint32_t r = 0; r < runs_.size(); ++r) {
         elements.clear();
@@ -395,10 +395,15 @@ Result<void> SplatRenderer::prepareCpu(const SplatCamera& camera, int shDegree) 
         }
         order.resize(keys.size());
         sortByKey(keys, order);
-        for (size_t i = 0; i < order.size(); ++i) {
-            const Element& e = elements[order[i]];
-            views[runs_[r].first + i] = splatView(*instances_[visible_[e.item].instance].cloud, e.splat, frames[e.item],
-                                                  camera, shDegree);
+        // Evaluated in file order and written to the sorted place: the sorted order would read the clouds at random.
+        place.resize(order.size());
+        for (uint32_t i = 0; i < order.size(); ++i) {
+            place[order[i]] = i;
+        }
+        for (size_t i = 0; i < elements.size(); ++i) {
+            const Element& e = elements[i];
+            views[runs_[r].first + place[i]] = splatView(*instances_[visible_[e.item].instance].cloud, e.splat,
+                                                         frames[e.item], camera, shDegree);
         }
     }
     if (auto u = dev_.updateBuffer(views_, std::as_bytes(std::span(views))); !u) {

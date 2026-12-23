@@ -3,7 +3,7 @@
 Usage:
     python scripts/make_f06b_assets.py                 # (re)writes every fixture
     python scripts/make_f06b_assets.py --check         # exit 1 if a committed fixture differs from what this writes
-    python scripts/make_f06b_assets.py --bench build/f06b_bench    # writes bench_1m.glb there (about 236 MB, never committed)
+    python scripts/make_f06b_assets.py --bench build/f06b_bench    # writes bench_1m.glb (about 236 MB, never committed) and bench_1m_spin.gltf
 
 Every fixture has its own camera node (the last one): the golden cases render through it (--gltf-camera 0) and
 scripts/f06b_splat_model.py computes the reference image with it. Each is at most 64 KiB, many_10k.glb at most 1 MiB.
@@ -646,10 +646,37 @@ def bench(path: Path, count: int = BENCH_COUNT) -> float:
     return value
 
 
+def bench_spin(glb: Path) -> Path:
+    """Writes <glb name>_spin.gltf next to `glb`: the same scene, its binary chunk read from the .glb, with the splat node
+    turning once in 20 s about +Y. An animated bench poses every frame anew, so no frame can keep the order of the last
+    one (with the still scene the CPU path sorts once)."""
+    with open(glb, "rb") as f:
+        head = f.read(20)
+        length = struct.unpack_from("<I", head, 12)[0]
+        doc = json.loads(f.read(length))
+    start = 28 + length  # GLB header, JSON chunk, BIN chunk header
+    for view in doc["bufferViews"]:
+        view["byteOffset"] = view.get("byteOffset", 0) + start
+    turn = [(0.0, math.sin(math.pi * k / 4), 0.0, math.cos(math.pi * k / 4)) for k in range(5)]
+    blob = struct.pack("<5f", *(5.0 * k for k in range(5))) + b"".join(struct.pack("<4f", *q) for q in turn)
+    doc["buffers"] = [{"uri": glb.name, "byteLength": glb.stat().st_size},
+                      {"uri": "data:application/octet-stream;base64," + base64.b64encode(blob).decode(),
+                       "byteLength": len(blob)}]
+    views, accessors = len(doc["bufferViews"]), len(doc["accessors"])
+    doc["bufferViews"] += [{"buffer": 1, "byteOffset": 0, "byteLength": 20}, {"buffer": 1, "byteOffset": 20, "byteLength": 80}]
+    doc["accessors"] += [{"bufferView": views, "componentType": FLOAT, "count": 5, "type": "SCALAR", "min": [0.0], "max": [20.0]},
+                         {"bufferView": views + 1, "componentType": FLOAT, "count": 5, "type": "VEC4"}]
+    doc["animations"] = [{"name": "spin", "samplers": [{"input": accessors, "output": accessors + 1}],
+                          "channels": [{"sampler": 0, "target": {"node": 0, "path": "rotation"}}]}]
+    path = glb.with_name(glb.stem + "_spin.gltf")
+    path.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8", newline="\n")
+    return path
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--check", action="store_true", help="exit 1 if a committed fixture is stale or missing")
-    ap.add_argument("--bench", type=Path, metavar="DIR", help="write bench_1m.glb into DIR and nothing else")
+    ap.add_argument("--bench", type=Path, metavar="DIR", help="write bench_1m.glb and bench_1m_spin.gltf into DIR and nothing else")
     args = ap.parse_args(argv)
     if args.bench:
         path = args.bench / "bench_1m.glb"
@@ -659,6 +686,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"make_f06b_assets: {e}", file=sys.stderr)
             return 1
         print(f"make_f06b_assets: wrote {path} ({path.stat().st_size} bytes, average overdraw {value:.2f})")
+        print(f"make_f06b_assets: wrote {bench_spin(path)}")
         return 0
     files = fixtures()
     present = {p.relative_to(OUT).as_posix(): p.read_bytes() for p in OUT.rglob("*") if p.is_file()} if OUT.is_dir() else {}

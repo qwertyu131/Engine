@@ -161,6 +161,7 @@ Sonuç her zaman şu üçünden biri: **ON**, **FALLBACK(<belgelenmiş yöntem>)
 | KHR_texture_basisu (KTX2) | ON: transcode hedefi caps'e göre (BC / ETC2 / ASTC / RGBA8) | ON | ON | caps: BC1–BC5 = true, BC6H/BC7 = false, ETC2/ASTC yok (DXGI) → T0 D3D11 hedefi BC1–BC5 veya RGBA8; **F3 Task 3 ölçüldü:** FL10_0 (GPU + WARP) KTX2 → BC1/BC3 (sRGB DFD → `*_SRGB`), validation 0 (`unit.rhi.d3d11-fl10_0` / `-warp-fl10_0`, suite `rhi.t0`); FL11 / Vulkan → BC7 |
 | KHR_draco / EXT/KHR_meshopt / KHR_mesh_quantization | ON (CPU decode) | ON | ON | CPU decode, backend'den bağımsız: F3 Task 3 `unit.asset.decoders` (Sample-Assets Draco / Meshopt / Quantized varyantları) |
 | EXT_mesh_gpu_instancing | FALLBACK: instance başına bir draw ("per-instance draws: instanced draw from F8") | FALLBACK (aynı; F6'da T1 / T2 ON → FALLBACK) | FALLBACK (aynı) | **plan F6 Task 3 (2026-12-04):** her tier'da instance başına bir draw item (world = node world × instance TRS; gölge ve bounds dahil), plan owner kararı 2026-12-04: donanım instancing'i (instance buffer, mesh başına tek draw) K-E yüksek-fps hedefiyle F8'e ait; `r.Asset.MaxInstances` üstü ilk N + uyarı; SimpleInstancing (125 instance) own golden, Vulkan + D3D11 |
+| KHR_gaussian_splatting | FALLBACK: CPU sort, at most `r.Splat.T0MaxSplats` (65,536) splats, the most important ones | ON (GPU radix sort in compute; over the `r.Splat.MaxSplats` budget FALLBACK "<n> of <total> splats") | ON (same) | **F6b measured (D3D11 FL10_0, RTX 3070 Ti, 65,536 of the 1,000,000 splats of `bench_1m.glb`, 2560 × 1440, Release, validation off):** 0.68 ms per frame with a still camera (the sorted buffer is kept, so no sort is in this number); frames that sort again: `docs/scalability.md`. Own FL10_0 goldens (≤ 0.01), validation 0 |
 | KHR_lights_punctual | ON (forward, ışık sayısı limitli) | ON (clustered) | ON (clustered) | F2'de ölçülmedi (direct-light BRDF F3'e kadar test edilmiyor) |
 | IBL (image based lighting) | ON (önceden hesaplanmış, CPU/offline prefilter) | ON (GPU prefilter compute) | ON | **ölçüldü, ON:** CPU-prefilter RGBA16_FLOAT cube + irradiance + BRDF LUT FL10_0'da örneklendi (pbr-spheres T0); caps: RGBA16_FLOAT `filter` = true |
 | Shadow map (CSM / spot / point) | ON (azaltılmış cascade) | ON | ON | caps: D32_FLOAT `depth` = true; shadow render F2'de ölçülmedi |
@@ -186,6 +187,7 @@ Render / yükleme (F3–F6):
 `KHR_draco_mesh_compression`, `KHR_lights_punctual`, `KHR_materials_anisotropy`, `KHR_materials_clearcoat`, `KHR_materials_diffuse_transmission` (RC), `KHR_materials_dispersion`, `KHR_materials_emissive_strength`, `KHR_materials_ior`, `KHR_materials_iridescence`, `KHR_materials_retroreflection`, `KHR_materials_sheen`, `KHR_materials_specular`, `KHR_materials_transmission`, `KHR_materials_unlit`, `KHR_materials_variants`, `KHR_materials_volume`, `KHR_mesh_quantization`, `KHR_texture_basisu`, `KHR_texture_transform`, `KHR_animation_pointer`, `KHR_node_visibility`, `KHR_xmp_json_ld` (metadata, render etkisi yok).
 
 Ayrı render yolu (yeni faz **F6b**): `KHR_gaussian_splatting` — splat sıralama + blend pass; T0'da FALLBACK (CPU sıralama, azaltılmış splat sayısı), T1/T2'de compute sıralama.
+**F6b (checked 2026-12-22, registry @ `da88a3b`):** the splat compression extensions are not ratified and stay out of scope: `KHR_gaussian_splatting_compression_spz_2` (PR #2531), L-GSC (#2551) and EGSC (#2605) are open pull requests. A file that requires one is refused with exit 2, one that uses it gives a warning; a splat primitive whose data exists only in compressed form is skipped with a warning.
 
 Etkileşim / runtime (yeni faz **F16**, render çekirdeğinden sonra): `KHR_interactivity` (behavior graph yürütücüsü), `KHR_node_hoverability`, `KHR_node_selectability`. Renderer bunları facade üzerinden host uygulamaya açar (picking/hover olayları, graph tick); F16'ya kadar yükleyici bunları parse edip saklar, `extensionsRequired` içindeyse "F16'da desteklenecek" hatası verir.
 
@@ -217,6 +219,7 @@ Registry'de olmayan / taslak extension: `extensionsRequired` içindeyse anlamlı
   | LightingQuality | `r.IBL.DiffuseMode` (IrradianceMap \| SH) | IrradianceMap uygulandı; SH = FALLBACK "irradiance map: SH from F8" |
   | LightingQuality | `r.AO.Mode` (Material \| SSAO) | Material (glTF occlusion) uygulandı; SSAO = FALLBACK "glTF occlusion only: SSAO from F8" |
   | EffectsQuality | `r.Transmission.Quality` (0..3) | uygulandı (F6 Task 7; table below) |
+  | EffectsQuality | `r.Splat.MaxSplats` (1..4194304), `r.Splat.SHDegree` (0..3) | uygulandı (F6b Task 4; table below) |
   | PostProcessQuality | `r.Bloom.Quality` (0..3) | etkisi F8'den |
   | AntiAliasingQuality | `r.TAA.Enable` | etkisi F8'den |
   | ResolutionQuality | `r.ScreenPercentage` (25..200, varsayılan 100) | etkisi F8'den (upscaler'lar F9) |
@@ -233,7 +236,18 @@ Registry'de olmayan / taslak extension: `extensionsRequired` içindeyse anlamlı
 
   Reference mode forces 3. T0 always uses the single-level 1024² copy with the approximate blur (FALLBACK, §6.2). A scene without a transmissive draw allocates no target.
 
-  `r.Shadow.Filter=PCSS` F3 uyarısı + PCF olarak kalır (hiçbir satır kullanmaz). `r.Upscaler.Mode` / `r.Upscaler.Quality` grupsuz, etkisi F9'dan. `RequiresRestart`: `r.RHI.PreferredBackend`; `RequiresPipelineRebuild`: `r.Deform.ForceCpu`, `r.Skin.T0MaxJoints`, `r.Morph.T0MaxTargets`, the 13 per-extension cvars above (`r.Material.*`, `r.Transmission.Enable`), `r.IBL.SheenAlbedoLut`.
+  Gaussian splatting cvars (plan F6b; the viewer's Splats tab edits the first three at the Console source):
+
+  | Cvar | Default | Meaning |
+  |---|---|---|
+  | `r.Splat.Enable` | 1 | 0 = the extension's point-cloud fallback (`RequiresPipelineRebuild`, no group) |
+  | `r.Splat.MaxSplats` | 4194304 | splats drawn per scene, read every frame; `[EffectsQuality@0..4]` 262144 / 524288 / 1048576 / 4194304 / 4194304; reference mode forces 4194304 |
+  | `r.Splat.SHDegree` | 3 | highest evaluated SH degree, read every frame; `[EffectsQuality@0..4]` 1 / 2 / 3 / 3 / 3; reference mode forces 3 |
+  | `r.Splat.T0MaxSplats` | 65536 | the T0 budget (the smaller of this and `r.Splat.MaxSplats`), no group |
+  | `r.Splat.ForceCpu` | 0 | 1 = the CPU sort on T1 / T2 (tests, diagnosis), no group |
+  | `r.Asset.MaxSplats` | 4194304 | loader cap per splat primitive: the first N, with a warning |
+
+  `r.Shadow.Filter=PCSS` F3 uyarısı + PCF olarak kalır (hiçbir satır kullanmaz). `r.Upscaler.Mode` / `r.Upscaler.Quality` grupsuz, etkisi F9'dan. `RequiresRestart`: `r.RHI.PreferredBackend`; `RequiresPipelineRebuild`: `r.Deform.ForceCpu`, `r.Skin.T0MaxJoints`, `r.Morph.T0MaxTargets`, the 13 per-extension cvars above (`r.Material.*`, `r.Transmission.Enable`), `r.IBL.SheenAlbedoLut`, `r.Splat.Enable`.
 - **ini katmanları** (F5 Task 2, `Settings::loadConfig`): `Config/Default*.ini` = ProjectIni (`DefaultEngine.ini`, `DefaultScalability.ini`), `Config/<Platform>/<Platform>*.ini` = PlatformIni (bu makinede `Config/Windows/WindowsEngine.ini`; bir `WindowsScalability.ini` scalability satırlarını anahtar anahtar ezer), kullanıcı `<userDir>/Engine.ini` = UserIni (viewer'da `Saved/Config/Engine.ini`; `Settings::saveUserConfig` yazar). `[SystemSettings]` altındaki `name=value` satırları cvar set'leridir; henüz kayıtlı olmayan bir cvar ertelenir ve kaydolunca uygulanır (`CVarRegistry::setOrDefer`). Headless ve testler ini'yi yalnız açık yol ile yükler (`--config-dir` / `--user-dir` / `--ini`); varsayılan olarak `Config/` ve `Saved/Config/` yükleyen tek host etkileşimli viewer'dır.
 - **Runtime değişim**: cvar değişince capability resolver tekrar çalışır; gereken permutation'lar yüklenir/derlenir (Web/GLES) veya pack'ten alınır; `RequiresRestart` olanlar bir sonraki açılışta.
 - **Otomatik preset**: ilk açılışta DeviceCaps + basit GPU benchmark → önerilen scalability seviyesi (Unreal'ın "auto detect" karşılığı).

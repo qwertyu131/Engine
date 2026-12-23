@@ -29,7 +29,7 @@ Every `sg.<Group>` cvar (0 Low, 1 Medium, 2 High, 3 Epic, 4 Cinematic) sets the 
 | AntiAliasingQuality | `r.TAA.Enable` | `0` | `1` | `1` | `1` | `1` |
 | ResolutionQuality | `r.ScreenPercentage` | `50` | `71` | `87` | `100` | `100` |
 
-Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` effect from F8; `r.Texture.MaxAnisotropy` implemented (F6 Task 2; cost below); `r.Transmission.Quality` implemented (F6 Task 7; cost below); `r.Splat.MaxSplats` and `r.Splat.SHDegree` implemented (F6b Task 4: KHR_gaussian_splatting, read every frame; `r.ReferenceMode` forces 4194304 and 3; T0 also applies `r.Splat.T0MaxSplats`); `r.TAA.Enable` effect from F8; `r.ScreenPercentage` effect from F8. `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
+Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` effect from F8; `r.Texture.MaxAnisotropy` implemented (F6 Task 2; cost below); `r.Transmission.Quality` implemented (F6 Task 7; cost below); `r.Splat.MaxSplats` and `r.Splat.SHDegree` implemented (F6b Task 4: KHR_gaussian_splatting, read every frame; `r.ReferenceMode` forces 4194304 and 3; T0 also applies `r.Splat.T0MaxSplats`; cost below); `r.TAA.Enable` effect from F8; `r.ScreenPercentage` effect from F8. `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
 
 ## Measured frame times (all groups at one level)
 
@@ -86,6 +86,18 @@ Both groups are implemented since F6: TextureQuality sets `r.Texture.MaxAnisotro
 | DragonAttenuation, EffectsQuality 3 | d3d11 | as above | 0.455 | 0.030 |
 
 TextureQuality costs nothing measurable on this GPU (vulkan +0.5 % from AF 2 to AF 16; d3d11 within run-to-run spread, AF 8 the fastest of the three). EffectsQuality: the 1024² target costs about 0.05 ms per frame over the 512² one on both backends; level 3 equals level 2 on DragonAttenuation, which has no blend draw. The reference scene has no transmissive draw, so EffectsQuality changes neither its pixels (f05 `sg.EffectsQuality0` stays `sameAs` all 3) nor its cost (no target is allocated).
+
+## Splat cost of EffectsQuality (plan F6b Task 5)
+
+EffectsQuality also sets `r.Splat.MaxSplats` and `r.Splat.SHDegree` (F6b Task 4; both read every frame). Scene: `bench_1m.glb` (`python scripts/make_f06b_assets.py --bench build/f06b_bench`): 1,000,000 splats with SH degree 3 and an average overdraw of 25, seen by its own camera at 2560x1440. Release headless, validation off, 300 frames after 30 warm-up frames (the first frame uploads the splats), RTX 3070 Ti, 2026-12-23, under the bench lock. frame ms = the median of the runs' frame_ms_avg.
+
+| Scene | Backend | Setting | frame ms | splat CPU ms |
+|---|---|---|---|---|
+| 1 M splats, EffectsQuality 2 (1,000,000 splats, SH 3) | vulkan | `--cvar sg.EffectsQuality=2`, 3 runs | 3.984 | 0.313 |
+| 1 M splats, EffectsQuality 2 (1,000,000 splats, SH 3) | d3d11 | as above | 3.964 | 0.260 |
+| 65,536 of 1 M splats, still camera (T0) | d3d11 FL10_0 | as above, 1 run | 0.677 | 0.001 |
+
+The K-E budget is 8.33 ms on T1 / T2 at EffectsQuality 2: met. T0 (budget 33.3 ms) sorts on the CPU and keeps the sorted buffer while the camera, the nodes and the settings stand still, so the T0 row has no sort in it. A frame that sorts again is measured with `bench_1m_spin.gltf` (the same splats on a turning node).
 
 ## sg 3 vs sg 4 (plan F6 Task 1, F5 carry-over)
 

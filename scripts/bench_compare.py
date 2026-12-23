@@ -29,6 +29,9 @@ Scenes file: {"scenes": [{"name", "scene" (builtin:* or repo-relative path), "ar
 and reported like the others (noise and timer-floor rules included), but its delta is not a regression: binary A (the
 previous phase's gate) cannot render what the scene measures (DragonAttenuation's transmission pass), so its numbers
 are the new phase's baseline, gated from the next phase on (drop the key then).
+A scene may have "generated" (plan F6b Task 5): the command that writes its file, for files too large to commit. While
+the file is missing the scene is skipped by name with that command ("skipped" in bench.json, "not measured" in bench.md);
+a missing file without the key is a failed run (exit 2), and so is a file with no scene left to measure.
 Stdlib only.
 """
 from __future__ import annotations
@@ -84,7 +87,20 @@ def load_scenes(path: Path) -> list[dict]:
             raise BenchError(f"scene '{s['name']}': 'backends' must be a non-empty list of vulkan / d3d11")
         if "baseline" in s and (not isinstance(s["baseline"], str) or not s["baseline"]):
             raise BenchError(f"scene '{s['name']}': 'baseline' must be a non-empty string (the phase that added it)")
+        if "generated" in s and (not isinstance(s["generated"], str) or not s["generated"]):
+            raise BenchError(f"scene '{s['name']}': 'generated' must be a non-empty string (the command that writes it)")
     return scenes
+
+
+def skip_missing(scenes: list[dict]) -> tuple[list[dict], list[str]]:
+    """(the scenes to measure, the names of the "generated" scenes whose file is missing); prints each skipped one."""
+    missing = [s for s in scenes if "generated" in s and not resolve(s["scene"]).is_file()]
+    for s in missing:
+        print(f"bench_compare: {s['name']}: skipped, {s['scene']} is missing; create it with: {s['generated']}")
+    left = [s for s in scenes if s not in missing]
+    if not left:
+        raise BenchError("no scene to measure")
+    return left, [s["name"] for s in missing]
 
 
 def headless_command(exe: str, scene: dict, backend: str, frames: int, size: tuple[int, int], out_png: Path) -> list[str]:
@@ -196,6 +212,8 @@ def write_reports(res: dict, out: Path) -> None:
         lines += ["", f"**{NOISY_MESSAGE}**: " + ", ".join(res["noisyPairs"])]
     for t in res["timerFloor"]:
         lines += ["", f"**timer floor**: {t}"]
+    if res.get("skipped"):
+        lines += ["", "**not measured**: " + ", ".join(res["skipped"]) + " (generated file missing)"]
     (out / "bench.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -216,10 +234,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.runs < 1 or args.frames < 1:
             raise BenchError("--runs and --frames must be >= 1")
         size = parse_size(args.size)
-        scenes = load_scenes(Path(args.scenes))
+        scenes, skipped = skip_missing(load_scenes(Path(args.scenes)))
         out = Path(args.out)
         out.mkdir(parents=True, exist_ok=True)
         res = bench(args.a, args.b, scenes, args.runs, args.frames, size, out)
+        res["skipped"] = skipped
         write_reports(res, out)
     except BenchError as e:
         print(f"bench_compare: {e}", file=sys.stderr)

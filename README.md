@@ -67,6 +67,19 @@ python scripts/run_golden.py --phase f00 --build-dir build/win-msvc --config Deb
 `tests/golden/<phase>/manifest.json`, runs `golden batch` and `report.py`, and writes
 `tests/golden/out/<phase>/{results.json,report.html}`; its exit code is golden's.
 
+## Gaussian splatting
+
+`KHR_gaussian_splatting` files render on every backend (GPU sort on T1 / T2, CPU sort of at most 65,536 splats on T0).
+The viewer has a Splats tab for them; the settings are listed in spec section 8. The bench scene with 1,000,000 splats
+(236 MB) is generated, not committed:
+
+```powershell
+python scripts/make_f06b_assets.py --bench build/f06b_bench
+build\win-msvc\apps\viewer\Release\viewer.exe --backend vulkan build\f06b_bench\bench_1m.glb
+```
+
+`scripts/bench_compare.py` skips the scene `splats-1m-sg2`, by name, while that file is missing.
+
 ## Test assets and glTF-Validator
 
 ```powershell

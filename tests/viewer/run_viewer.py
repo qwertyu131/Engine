@@ -71,6 +71,10 @@ Checks:
             logs "viewer: variant beach" and differs at MATERIAL_PROBE (the shoe) by > 30 (sum of RGB). ClearCoatTest:
             clicks on the Material tab and the Clearcoat checkbox log "[info] cvar r.Material.Clearcoat = 0 (Console)"
             (the viewer's cvar listener). Every run exits 0 with "validation messages: 0".
+    splats    plan F6b Task 5: tests/assets/f06b/sh3.gltf (25 splats, SH degree 3; 800x600, panels on). Every run logs
+            "viewer: splats 1 primitives, 25 splats". Against a run without input: dragging the SH degree slider of the
+            Splats tab to 0 logs "[info] cvar r.Splat.SHDegree = 0 (Console)", unticking r.Splat.Enable logs
+            "[info] cvar r.Splat.Enable = 0 (Console)", and each changes SPLATS_PROBE by > 30 (sum of RGB).
     restart_pending  plan F5 Task 7: a vulkan run whose console sets `r.RHI.PreferredBackend d3d11` logs
             "pending: r.RHI.PreferredBackend=d3d11" and stays on vulkan; "Save" (Scalability tab) writes the pending
             value to <work>/user/Engine.ini, and a second run without --backend with that --user-dir starts on d3d11.
@@ -714,6 +718,54 @@ def check_material(base: list[str], work: Path) -> int:
     return 0
 
 
+# Plan F6b Task 5: the Splats tab is the seventh tab, and only for a scene with splats, so the tabs shrink again there
+# (the six-tab positions above stay valid for every other scene).
+TAB_SPLATS = (298, 380)
+SPLATS_ENABLE = (27, 402)
+SPLATS_SH_FROM, SPLATS_SH_TO = (150, 425), (22, 425)
+SPLATS_PROBE = (400, 300)
+
+
+def check_splats(base: list[str], work: Path) -> int:
+    """Plan F6b Task 5: the Splats tab's SH degree slider and r.Splat.Enable (see the module docstring)."""
+    import time
+    scene = REPO / "tests" / "assets" / "f06b" / "sh3.gltf"
+
+    def tab() -> bool:
+        ok = post_click(*TAB_SPLATS)
+        time.sleep(0.5)
+        return ok
+
+    px = {}
+    for name, during, needle in (
+            ("still", None, None),
+            ("degree0", lambda: tab() and post_drag(*SPLATS_SH_FROM, *SPLATS_SH_TO, False),
+             "[info] cvar r.Splat.SHDegree = 0 (Console)"),
+            ("disabled", lambda: tab() and post_click(*SPLATS_ENABLE), "[info] cvar r.Splat.Enable = 0 (Console)")):
+        shot = work / f"splats_{name}.png"
+        shot.unlink(missing_ok=True)
+        rc, out = run(base + [str(scene), "--size", "800x600", "--frames", "900", "--user-dir", str(work / "user"),
+                              "--screenshot", str(shot)], during=during)
+        if backend_absent(rc, out):
+            print("SKIP: backend not available on this machine (viewer exit 3)")
+            return SKIP
+        if rc != 0 or "validation messages: 0" not in out:
+            print(f"FAIL: {name}: exit {rc} (or validation messages)")
+            return 1
+        for text in ("viewer: splats 1 primitives, 25 splats\n", needle):
+            if text and text not in out:
+                print(f"FAIL: {name}: '{text.strip()}' not in the viewer log")
+                return 1
+        px[name] = pixel(shot, *SPLATS_PROBE)
+        print(f"splats {name}: probe {SPLATS_PROBE} = {px[name]}")
+    for name in ("degree0", "disabled"):
+        d = sum(abs(px[name][c] - px["still"][c]) for c in range(3))
+        if d <= 30:
+            print(f"FAIL: {name} did not change the image at the probe (difference {d})")
+            return 1
+    return 0
+
+
 def check_own_window(base: list[str], work: Path) -> int:
     """Plan F7 Task 3 Step 0: with a second viewer open, the click goes to the viewer this script drives."""
     import threading
@@ -866,7 +918,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", required=True, choices=["frames", "resize", "ui", "click", "glb", "dragdrop", "orbit",
                                                        "anim", "dragdrop_anim", "layers", "timeline", "console",
                                                        "scalability", "captable", "restart_pending",
-                                                       "material", "own_window"])
+                                                       "material", "own_window", "splats"])
     ap.add_argument("--work", required=True)
     a = ap.parse_args(argv)
     work = Path(a.work)
@@ -881,6 +933,8 @@ def main(argv: list[str] | None = None) -> int:
         return check_captable(base, work)
     if a.check == "material":
         return check_material(base, work)
+    if a.check == "splats":
+        return check_splats(base, work)
     if a.check == "own_window":
         return check_own_window(base, work)
     if a.check == "restart_pending":

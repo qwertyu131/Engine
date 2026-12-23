@@ -23,6 +23,8 @@
 //                    (Renderer::capabilityTable of the scene: feature | state | detail | cvar, "used by scene only", a
 //                    filter; logged "viewer: capabilities <n> rows" and one "viewer: capability ..." line per row when the
 //                    count changes) and Frame (frame-time graph, min / avg / p95 / max, the last FrameStats).
+//                    Plan F6b Task 5: a scene with KHR_gaussian_splatting logs "viewer: splats <n> primitives, <m>
+//                    splats" when it is loaded, and the CVar panel then has the tab Splats.
 //
 // Settings (plan F5 Task 7, spec 8): the ini layers load before the renderer exists (Settings::loadConfig), then --ini
 // (UserIni) and --sg (CommandLine), as headless.
@@ -413,6 +415,16 @@ std::string timestamp() {
     return buf;
 }
 
+// Plan F6b Task 5: "viewer: splats <n> primitives, <m> splats" for a loaded scene with KHR_gaussian_splatting.
+void logSplats(const eng::Renderer& renderer, eng::SceneHandle scene) {
+    const eng::SceneInfo si = renderer.sceneInfo(scene);
+    if (si.splatPrimitives > 0) {
+        std::printf("viewer: splats %u primitives, %llu splats\n", si.splatPrimitives,
+                    static_cast<unsigned long long>(si.splatCount));
+        std::fflush(stdout);
+    }
+}
+
 int run(const std::vector<std::string>& args) {
     if (args.size() == 2 && (args[1] == "--help" || args[1] == "-h")) {
         printUsage(std::cout);
@@ -569,6 +581,7 @@ int run(const std::vector<std::string>& args) {
         }
         eng::AssetHandle asset = *loaded;
         eng::SceneHandle scene = *instantiated;
+        logSplats(renderer, scene);
         eng::platform::Window::Size size = win.size();
         const auto aspectOf = [](eng::platform::Window::Size s) {
             return float(std::max(1u, s.width)) / float(std::max(1u, s.height));
@@ -660,6 +673,7 @@ int run(const std::vector<std::string>& args) {
                 renderer.setActiveScene(*s);
                 asset = *a;
                 scene = *s;
+                logSplats(renderer, scene);
                 anim.layers.clear(); // node / animation indices of the old asset (plan F4 Task 7)
                 orbit.reset(renderer.fitCamera(scene, aspectOf(win.size())));
             }

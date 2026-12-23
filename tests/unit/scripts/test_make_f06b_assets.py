@@ -73,6 +73,26 @@ class MakeF06bAssets(unittest.TestCase):
             self.assertGreater(path.stat().st_size, size)
             self.assertLess(path.stat().st_size, size + 16384)
 
+    def test_spin_scene_reuses_the_bench_file(self):
+        """bench_1m_spin.gltf (plan F6b Task 5): the same splats with a turning node, so every frame sorts again."""
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = Path(tmp) / "small.glb"
+            mk.bench(glb, count=2000)
+            spin = mk.bench_spin(glb)
+            self.assertEqual(spin.name, "small_spin.gltf")
+            self.assertLess(spin.stat().st_size, 16384)
+            doc = json.loads(spin.read_text(encoding="utf-8"))
+            data = glb.read_bytes()
+            length = int.from_bytes(data[12:16], "little")
+            still = json.loads(data[20:20 + length])
+            self.assertEqual(doc["buffers"][0], {"uri": "small.glb", "byteLength": len(data)})
+            for a, b in zip(still["bufferViews"], doc["bufferViews"]):
+                self.assertEqual(b["byteOffset"], a["byteOffset"] + 28 + length)
+                self.assertEqual(b["byteOffset"] % 4, 0)
+            self.assertEqual(doc["meshes"], still["meshes"])
+            self.assertEqual(doc["nodes"], still["nodes"])
+            self.assertEqual([c["target"] for c in doc["animations"][0]["channels"]], [{"node": 0, "path": "rotation"}])
+
 
 if __name__ == "__main__":
     unittest.main()

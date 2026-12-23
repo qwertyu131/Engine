@@ -100,6 +100,9 @@ F7 (D3D12) and F16 (interactivity) are built at the same time and merged with th
 | `engine/asset/GltfLoader.cpp` (Task 3: a second edit) | the JSON copy given to fastgltf does not list `KHR_gaussian_splatting` in `extensionsRequired` (fastgltf refuses a required extension that it does not know); `ModelData::extensionsRequired` comes from the file's JSON | F16 needs the same for `KHR_interactivity` if fastgltf refuses it: add its name to the same loop |
 | `engine/renderer/Capabilities.h`, `docs/facade-changelog.md` (added by Task 3) | the splat fields of the resolver usage | append-only |
 | `tests/unit/renderer/test_capabilities.cpp` (Task 4: a second edit) | the expected texts of the `KHR_gaussian_splatting` row (GPU sort, ON) and `r.Splat.ForceCpu` in the property test | textual |
+| `scripts/gen_extension_list.py`, `tests/unit/scripts/test_gen_extension_list.py` (added by Task 5) | `KHR_gaussian_splatting` in the spec 7.2 target list; `docs/gltf-extensions.md` is its output | F16 adds its own names; regenerate the document after the merge |
+| `scripts/bench_compare.py`, `tests/unit/scripts/test_bench_compare.py` (Task 5) | the key `generated` and `skip_missing()`, called where `main` loads the scenes, so F7's `--cross` can use it too (its bench function needs no change) | textual; F7 drops the `baseline` of DragonAttenuation, the splat scene keeps its own |
+| `tests/unit/scripts/test_scalability_doc.py` (Task 5) | one new test: the splat rows of spec 6.2 / 8 and of docs/scalability.md | append-only |
 
 **After the merge with F7:** the f06b cases run with `--backend d3d12` too. The model, cross-backend, SH, ordering and node cases must pass on D3D12 with the same thresholds, `test_splat_sort` must give the same permutation there, and the compute tests of Task 2 must pass. **After the merge with F16:** picking ignores splat primitives (they have no triangles).
 

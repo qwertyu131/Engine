@@ -104,6 +104,14 @@ class GenExtensionListTest(unittest.TestCase):
         self.assertNotIn("`KHR_materials_retroreflection`: **Ratified** in the registry, not mentioned", md)
         self.assertNotIn("`KHR_node_visibility`: **Ratified** in the registry, not mentioned", md)
 
+    def test_gaussian_splatting_is_a_spec_target(self) -> None:
+        # Plan F6b Task 5: spec 7.2 names KHR_gaussian_splatting (its own render path, phase F6b).
+        self.assertEqual(gen.spec_target("KHR_gaussian_splatting"), "yes")
+        lock = {"glTF-registry": {"repo": "r", "commit": "c", "file": "f"}, "glTF-Sample-Assets": {"commit": "s"}}
+        md = gen.render({"KHR_gaussian_splatting": "Ratified"}, {}, 0, [], lock)
+        self.assertNotIn("not mentioned in spec", md)
+        self.assertIn("| `KHR_gaussian_splatting` | KHR | Ratified | yes |", gen.OUT.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
