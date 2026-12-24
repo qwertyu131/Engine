@@ -466,7 +466,7 @@ Result<SamplerHandle> D3D12Device::createSampler(const SamplerDesc& desc) {
     s.desc.MaxAnisotropy = aniso;
     s.desc.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
     s.desc.MinLOD = 0.0f;
-    s.desc.MaxLOD = D3D12_FLOAT32_MAX;
+    s.desc.MaxLOD = desc.maxLod >= kNoLodClamp ? D3D12_FLOAT32_MAX : desc.maxLod;
     return SamplerHandle{samplers_.add(s)}; // no API object: descriptors are written into sampler tables
 }
 

@@ -67,7 +67,7 @@ Result<SamplerHandle> VulkanDevice::createSampler(const SamplerDesc& desc) {
     ci.addressModeU = toVk(desc.addressU);
     ci.addressModeV = toVk(desc.addressV);
     ci.addressModeW = toVk(desc.addressW);
-    ci.maxLod = VK_LOD_CLAMP_NONE;
+    ci.maxLod = desc.maxLod; // kNoLodClamp = VK_LOD_CLAMP_NONE
     // Plan F6 Task 2: clamped to the caps; the device enables samplerAnisotropy exactly when maxSamplerAnisotropy > 1.
     const uint32_t aniso = std::clamp<uint32_t>(desc.maxAnisotropy, 1u, std::max(1u, caps_.maxSamplerAnisotropy));
     if (aniso > 1) {

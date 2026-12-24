@@ -37,6 +37,7 @@ Layout:
                variants with a normal map on different UV sets, no TANGENT, no normal map on the default material),
                roughness0 / clearcoat_roughness0 (a black quad with roughnessFactor 0; a black rough metal with a
                clearcoat of the default clearcoatRoughnessFactor 0), clearcoat_ior2 (that coat with KHR_materials_ior 2),
+               mip_none_shared (one image through a mipmapping and through a non-mipmapping sampler),
                slab_diffuse_transmission / slab_transmission / slab_occluded (a closed slab that transmits light; the
                last one with an opaque quad behind it).
 
@@ -514,6 +515,25 @@ def fixtures() -> dict[str, bytes]:
                                               roughnessFactor=1.0)
     d.ext("KHR_materials_clearcoat", {"clearcoatFactor": 1.0})
     files["clearcoat_ior2.gltf"] = d.ext("KHR_materials_ior", {"ior": 2.0}).bytes()
+    # mip_none_shared: a 2 x 2 black / white checker repeated 256 times over two unlit quads, so minified. The left one
+    # (material 0) mipmaps and shows its average; the right one (material 1) uses the same image with minFilter NEAREST:
+    # every pixel is a black or a white texel.
+    d = Doc()
+    d.prim["attributes"]["TEXCOORD_0"] = d.add(f32([0, 256, 256, 256, 256, 0, 0, 0]), "VEC2", 4, target=34962)
+    white, black = [255, 255, 255, 255], [0, 0, 0, 255]
+    d.doc["images"] = [{"uri": "data:image/png;base64," + base64.b64encode(
+        png_stored(2, 2, bytes(white + black + black + white))).decode()}]
+    d.doc["samplers"] = [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497},
+                         {"magFilter": 9728, "minFilter": 9728, "wrapS": 10497, "wrapT": 10497}]
+    d.doc["textures"] = [{"source": 0, "sampler": 0}, {"source": 0, "sampler": 1}]
+    d.ext("KHR_materials_unlit", {})
+    d.doc["materials"].append({"name": "m1", "pbrMetallicRoughness": {"baseColorTexture": {"index": 1}},
+                               "extensions": {"KHR_materials_unlit": {}}})
+    d.doc["meshes"].append({"primitives": [dict(d.prim, material=1)]})
+    d.doc["nodes"] = [{"name": "mipmapped", "mesh": 0, "translation": [-1.1, 0.0, 0.0]},
+                      {"name": "level 0", "mesh": 1, "translation": [1.1, 0.0, 0.0]}]
+    d.doc["scenes"] = [{"nodes": [0, 1]}]
+    files["mip_none_shared.gltf"] = d.bytes()
     return files
 
 

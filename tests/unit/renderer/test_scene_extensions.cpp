@@ -25,6 +25,8 @@
 //                keys, 3e38 saturates, and one "clamped" warning per material and property.
 //   clearcoat    tests/assets/f06/clearcoat_samplers.gltf (F6 Task 5, Review Focus 4): two clearcoat samplers (REPEAT,
 //                CLAMP): the warning, and the probes at u = 0.25 / 0.75 / 1.25 show the first slot's REPEAT wrap.
+//   mip none     tests/assets/f06/mip_none_shared.gltf: a sampler without mipmapping shows the texels of level 0 although
+//                another material mipmaps the image (+ FL10_0).
 //   clearcoat F0 tests/assets/f06/clearcoat_ior2.gltf: KHR_materials_ior does not change the coat's reflection (+ FL10_0).
 //   roughness 0  tests/assets/f06/roughness0.gltf / clearcoat_roughness0.gltf: a directional light mirrored into the
 //                camera shows a small, saturated highlight at the centre and nothing beside it (+ FL10_0).
@@ -386,6 +388,51 @@ TEST_CASE("KHR_materials_clearcoat: two samplers warn and render with the first 
         CHECK(std::count_if(info->messages.begin(), info->messages.end(), [&](const std::string& m) {
                   return m.starts_with("[warning]") && m.find(want) != std::string::npos;
               }) == 1);
+        done(f);
+    }
+    g_desc = descs.front();
+}
+
+// SamplerDesc::maxLod. Both quads show a minified black / white checker of the same image; only the left material mipmaps.
+// Without the clamp the right one read level 1 (the grey average) too.
+TEST_CASE("a minFilter without mipmapping reads level 0 of an image another material mipmaps (+ FL10_0)") {
+    std::vector<eng::RendererDesc> descs{g_desc};
+    if (g_desc.backend == eng::rhi::Backend::D3D11) {
+        descs.push_back(g_desc);
+        descs.back().d3d11FeatureLevelCap = 0xa000; // T0
+    }
+    for (const eng::RendererDesc& base : descs) {
+        CAPTURE(base.d3d11FeatureLevelCap);
+        g_desc = base;
+        Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f06" / "mip_none_shared.gltf");
+        Restore restore{*f.r};
+        restore.set("r.Tonemap", "None");
+        eng::Camera cam = f.camera;
+        cam.position = {0.0f, 0.0f, 6.0f};
+        cam.target = {0.0f, 0.0f, 0.0f};
+        cam.up = {0.0f, 1.0f, 0.0f};
+        f.r->setCamera(cam);
+        const eng::Image img = render(f);
+        const M4 vp = viewProj(cam, 1.0);
+        // Pixels near black or white in the inner 80 % of a quad centred at x.
+        const auto extremes = [&](double x) {
+            const std::array<int, 2> a = project(vp, {x - 0.8, 0.8, 0.0}), b = project(vp, {x + 0.8, -0.8, 0.0});
+            int n = 0, total = 0;
+            for (int py = a[1]; py < b[1]; ++py) {
+                for (int px = a[0]; px < b[0]; ++px) {
+                    const std::array<int, 3> p = pixel(img, px, py);
+                    n += p[1] < 40 || p[1] > 215 ? 1 : 0;
+                    ++total;
+                }
+            }
+            REQUIRE(total > 400);
+            return double(n) / total;
+        };
+        const double mipmapped = extremes(-1.1), level0 = extremes(1.1);
+        MESSAGE("mip_none_shared black or white pixels (FL cap " << base.d3d11FeatureLevelCap << "): mipmapped "
+                                                                 << mipmapped << ", level 0 " << level0);
+        CHECK(mipmapped < 0.05);
+        CHECK(level0 > 0.95);
         done(f);
     }
     g_desc = descs.front();

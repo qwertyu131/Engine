@@ -124,6 +124,8 @@ struct SubresourceData {
 enum class Filter : uint8_t { Nearest, Linear };
 enum class AddressMode : uint8_t { Repeat, ClampToEdge, MirroredRepeat };
 
+inline constexpr float kNoLodClamp = 1000.0f; // SamplerDesc::maxLod: every mip level (= VK_LOD_CLAMP_NONE)
+
 struct SamplerDesc {
     Filter minFilter = Filter::Linear;
     Filter magFilter = Filter::Linear;
@@ -137,6 +139,10 @@ struct SamplerDesc {
     // nearest variant, so Vulkan forces LINEAR / LINEAR / LINEAR too (as ANGLE does on D3D11). E.g. glTF LINEAR mag +
     // NEAREST_MIPMAP_LINEAR min, which the Sample-Viewer rule gives anisotropy, samples with a linear min filter.
     uint32_t maxAnisotropy = 1;
+    // The largest level of detail sampled. For a sampler without mipmapping (GL_NEAREST / GL_LINEAR minification) use
+    // mipFilter Nearest with maxLod 0.25: level 0 only, and minFilter still applies (at 0 every sample would be a
+    // magnification; the Vulkan specification gives the same recipe).
+    float maxLod = kNoLodClamp;
 };
 
 // --- shaders --------------------------------------------------------------------------------------

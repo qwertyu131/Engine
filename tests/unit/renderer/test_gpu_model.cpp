@@ -5,6 +5,7 @@
 //
 //   vertices     PbrVertex streams: the defaults of missing attributes; the generated tangents of the selected
 //                KHR_materials_variants material.
+//   mipmapping   a glTF sampler without mipmapping reads level 0 of a texture that has more levels.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "asset/ModelData.h"
 #include "renderer/GpuModel.h"
@@ -152,6 +153,31 @@ TEST_CASE("vertices: generated tangents follow the normal-texture UV set of the 
     CHECK(build(m, 0).vertices().at(3).tangent[1] == 1.0f);
     CHECK(build(m, 1).vertices().at(3).tangent[0] == -1.0f);
     CHECK(build(m, -1).vertices().at(3).tangent[1] == 1.0f); // no normal map: any tangent
+}
+
+TEST_CASE("mipmapping: a NEAREST / LINEAR minFilter reads level 0 of an image another material uses with mipmaps") {
+    asset::ModelData m = quadModel(2);
+    m.samplers.resize(3);
+    m.samplers[1].mipFilter = asset::MipFilter::None;    // minFilter LINEAR
+    m.samplers[2].mipFilter = asset::MipFilter::Nearest; // LINEAR_MIPMAP_NEAREST
+    m.materials[0].baseColor.image = 0;
+    m.materials[0].baseColor.sampler = 0;
+    m.materials[0].emissive.image = 0;
+    m.materials[0].emissive.sampler = 2;
+    m.materials[1].baseColor.image = 0;
+    m.materials[1].baseColor.sampler = 1;
+    const Built b = build(m);
+    const auto sampler = [&](int material, size_t slot) {
+        return b.dev->samplers.at(b.gpu->material(material).samplers.at(slot).id);
+    };
+    CHECK(b.dev->textures.at(b.gpu->material(1).textures[0].id).mipLevels == 3); // 4 x 4, shared
+    CHECK(sampler(0, 0).maxLod == rhi::kNoLodClamp);
+    CHECK(sampler(0, 4).maxLod == rhi::kNoLodClamp);
+    CHECK(sampler(1, 0).mipFilter == rhi::Filter::Nearest);
+    CHECK(sampler(1, 0).minFilter == rhi::Filter::Linear);
+    CHECK(sampler(1, 0).maxLod > 0.0f); // 0 would make every sample a magnification
+    CHECK(sampler(1, 0).maxLod < 0.5f); // the nearest level is 0
+    CHECK(sampler(1, 0).maxAnisotropy == 1);
 }
 
 } // TEST_SUITE

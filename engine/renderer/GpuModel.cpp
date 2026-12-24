@@ -100,9 +100,10 @@ SamplerDesc samplerOf(const asset::Sampler& s, bool& usesMips, uint32_t maxAniso
     d.magFilter = s.magFilter == asset::Filter::Nearest ? Filter::Nearest : Filter::Linear;
     d.minFilter = s.minFilter == asset::Filter::Nearest ? Filter::Nearest : Filter::Linear;
     usesMips = s.mipFilter != asset::MipFilter::None;
-    // No mipmapping in glTF (minFilter NEAREST / LINEAR): the texture is then made with one level (below), so the
-    // RHI's nearest mip filter samples level 0 only.
+    // No mipmapping in glTF (minFilter NEAREST / LINEAR): level 0 only, also when the texture has more levels because
+    // another sampler mipmaps it or because it is a KTX2 file with levels.
     d.mipFilter = s.mipFilter == asset::MipFilter::Linear ? Filter::Linear : Filter::Nearest;
+    d.maxLod = usesMips ? kNoLodClamp : 0.25f;
     const auto wrap = [](asset::Wrap w) {
         return w == asset::Wrap::ClampToEdge      ? AddressMode::ClampToEdge
                : w == asset::Wrap::MirroredRepeat ? AddressMode::MirroredRepeat
@@ -330,8 +331,8 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
     }
     const TextureHandle flatNormalTexture = keep(*flatTex);
 
-    // Which images need mips (any sampler using them mipmaps): a texture used only with non-mipmapping samplers
-    // gets one level, so the glTF "no mipmapping" filter is exact.
+    // Which images need mips (any sampler using them mipmaps): a texture used only with non-mipmapping samplers gets one
+    // level (memory only: those samplers read level 0 in any case, samplerOf).
     std::vector<bool> imageMips(model.images.size(), false);
     for (const asset::Material& mat : model.materials) {
         const auto mark = [&](const asset::TextureRef* t) {

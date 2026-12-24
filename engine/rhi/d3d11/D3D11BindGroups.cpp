@@ -86,7 +86,7 @@ Result<SamplerHandle> D3D11Device::createSampler(const SamplerDesc& desc) {
     sd.MaxAnisotropy = aniso;
     sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
     sd.MinLOD = 0.0f;
-    sd.MaxLOD = D3D11_FLOAT32_MAX;
+    sd.MaxLOD = desc.maxLod >= kNoLodClamp ? D3D11_FLOAT32_MAX : desc.maxLod;
     Sampler s;
     if (HRESULT hr = device_->CreateSamplerState(&sd, &s.sampler); FAILED(hr)) {
         return std::unexpected(hrError("CreateSamplerState", hr));
