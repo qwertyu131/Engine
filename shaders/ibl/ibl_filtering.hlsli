@@ -213,6 +213,10 @@ float3 filterColor(float3 N, int distribution)
         const float pdf = importanceSample.w;
         float lod = computeLod(pdf, width, sampleCount);
         lod += lodBias;
+        // Charlie's first sample (xi.y = 0) has pdf 0, so its lod is +inf. The sampler clamps a finite lod to the last mip on
+        // every device; for +inf the software rasterizer of Windows (WARP) does not. IblCpu.cpp clamps too. GGX code unchanged.
+        if (distribution == cCharlie)
+            lod = min(lod, 32.0);
         if (distribution == cLambertian)
         {
             const float3 lambertian = uCubeMap.SampleLevel(uCubeMapSampler, H, lod).rgb * intensityScale;
