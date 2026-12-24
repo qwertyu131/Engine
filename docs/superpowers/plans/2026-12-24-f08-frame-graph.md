@@ -782,7 +782,7 @@ public:
 
 **ANSWERED (plan owner, 2026-12-24).** D1 = B, D2 = A, D3 = A, D4 = A, D5 = A, D6 = A, D7 = A, D8 = A. Additions:
 
-- **`BENCH-DEFERRED` is accepted** as defined in Global Constraints: never PASS, and the phase closes only with a signed open item. A deferred scene needs at least one noisy pass whose medians are inside the limit; a noisy pass far over the limit on both attempts is investigated, not deferred. `reference-high` (the 8.33 ms budget) cannot be deferred: the phase waits for one valid pass per backend.
+- **`BENCH-DEFERRED` is accepted** as defined in Global Constraints: never PASS, and the phase closes only with a signed open item. A deferred scene needs at least one noisy pass whose medians are inside the limit; a noisy pass far over the limit on every attempt is investigated, not deferred. `reference-high` (the 8.33 ms budget) cannot be deferred: the phase waits for one valid pass per backend.
 - **Golden runs of the single tasks may use the Release `headless`.** Task 1 Step 4 also renders all old phases with Release and compares them with the committed hashes. If every hash is equal, Tasks 2 to 13 check byte identity with Release (validation stays on) and only the phase gate uses Debug. If a phase differs, that phase stays on Debug; no hash file changes.
 - **Merge first.** The phase starts when F6b, F7 and F16 are accepted and merged. The merge also brings the private PDB server of `scripts/run_medium.py` (`17b7727`) and gives the viewer test driver clicks that do not depend on the real mouse cursor and are confirmed by a log line or probe.
 
