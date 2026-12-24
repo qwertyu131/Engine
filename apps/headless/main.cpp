@@ -98,6 +98,7 @@
 #include "TestPattern.h"
 
 #include "Image.h"
+#include "InstallPaths.h"
 #include "Utf8.h"
 
 #include <engine/LayerSpec.h>
@@ -774,6 +775,27 @@ int run(const std::vector<std::string>& args) {
     eng::CVar* warmup = settings.registry().registerInt(
         "r.Bench.WarmupFrames", 0, "Untimed frames rendered before --bench timing starts", eng::CVarFlags::None, 0,
         1000);
+    // Plan F7 Task 8: explicit option, else the install, else the build tree.
+#if defined(ENG_DEFAULT_SHADER_DIR)
+    const char* const buildShaderDir = ENG_DEFAULT_SHADER_DIR;
+#else
+    const char* const buildShaderDir = nullptr;
+#endif
+#if defined(ENG_DEFAULT_ASSET_DIR)
+    const char* const buildAssetDir = ENG_DEFAULT_ASSET_DIR;
+#else
+    const char* const buildAssetDir = nullptr;
+#endif
+    const std::optional<fs::path> installed = gpu ? eng::app::installRoot() : std::nullopt;
+    const fs::path shaderDir = eng::app::dataDir(opts->shaderDir, installed, "shaders", buildShaderDir);
+    const fs::path assetDir = eng::app::dataDir(opts->assetDir, installed, "assets", buildAssetDir);
+    if (installed) {
+        std::cerr << "[info] headless: install root " << eng::golden::toUtf8(*installed) << "\n";
+        if (eng::app::useBuiltinEnvironment(settings, assetDir)) {
+            std::cerr << "[info] headless: no " << eng::golden::toUtf8(assetDir / "environments")
+                      << ": r.IBL.Environment = builtin (ProjectIni)\n";
+        }
+    }
     if (const int rc = applySettingsOptions(settings, *opts); rc != kExitOk) {
         return rc;
     }
@@ -811,20 +833,12 @@ int run(const std::vector<std::string>& args) {
         rd.d3d11FeatureLevelCap = opts->d3d11FeatureLevel;
         rd.width = static_cast<uint32_t>(opts->width);
         rd.height = static_cast<uint32_t>(opts->height);
-#if defined(ENG_DEFAULT_SHADER_DIR)
-        rd.shaderDir = eng::golden::fromUtf8(opts->shaderDir.empty() ? ENG_DEFAULT_SHADER_DIR : opts->shaderDir);
-#else
-        if (!capsOnly && opts->shaderDir.empty()) {
+        if (!capsOnly && shaderDir.empty()) {
             std::cerr << "headless: --shader-dir is required (no shader library in this build)\n";
             return kExitError;
         }
-        rd.shaderDir = eng::golden::fromUtf8(opts->shaderDir);
-#endif
-#if defined(ENG_DEFAULT_ASSET_DIR)
-        rd.assetDir = eng::golden::fromUtf8(opts->assetDir.empty() ? ENG_DEFAULT_ASSET_DIR : opts->assetDir);
-#else
-        rd.assetDir = eng::golden::fromUtf8(opts->assetDir);
-#endif
+        rd.shaderDir = shaderDir;
+        rd.assetDir = assetDir;
         auto r = eng::Renderer::create(rd);
         if (!r) {
             // Only device creation's exit 3 is "backend not available" (cmake/TestSkip.cmake skips on that text).

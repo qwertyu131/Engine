@@ -223,7 +223,19 @@ FetchContent_Declare(mikktspace_h
     URL_HASH SHA256=17fc433894f24c73753d548086cc4d8c5c0379f4a6edfb98b5da243e4f0bc3d0
     DOWNLOAD_NO_EXTRACT TRUE
     SOURCE_SUBDIR _no_cmake_)
-FetchContent_MakeAvailable(simdjson_h simdjson_cpp simdutf_h simdutf_cpp mikktspace_c mikktspace_h)
+# The single-header releases have no licence text; cmake/licenses.json installs these files (plan F7 Task 8).
+FetchContent_Declare(simdjson_license
+    URL      https://raw.githubusercontent.com/simdjson/simdjson/v5.1.0/LICENSE-MIT
+    URL_HASH SHA256=9ed0a34979f22fc33fc13d942233f22d44906c236d876bd05fadf18cb5abf7da
+    DOWNLOAD_NO_EXTRACT TRUE
+    SOURCE_SUBDIR _no_cmake_)
+FetchContent_Declare(simdutf_license
+    URL      https://raw.githubusercontent.com/simdutf/simdutf/v9.3.3/LICENSE-MIT
+    URL_HASH SHA256=fc8dbc04e03ad4efc08a647ffe7f995b811a95bc04c0e85a56d5277c6593fa5f
+    DOWNLOAD_NO_EXTRACT TRUE
+    SOURCE_SUBDIR _no_cmake_)
+FetchContent_MakeAvailable(simdjson_h simdjson_cpp simdjson_license simdutf_h simdutf_cpp simdutf_license
+    mikktspace_c mikktspace_h)
 if(NOT TARGET simdjson::simdjson)
     add_library(eng_simdjson STATIC "${simdjson_cpp_SOURCE_DIR}/simdjson.cpp")
     target_include_directories(eng_simdjson SYSTEM PUBLIC "${simdjson_h_SOURCE_DIR}")
@@ -372,6 +384,9 @@ set(KTX_FEATURE_JNI OFF CACHE BOOL "" FORCE)
 set(KTX_FEATURE_PY OFF CACHE BOOL "" FORCE)
 set(KTX_FEATURE_GL_UPLOAD OFF CACHE BOOL "" FORCE)
 set(KTX_FEATURE_VK_UPLOAD OFF CACHE BOOL "" FORCE)
+# etcdec.cxx has an Ericsson licence that is not an open-source one, and only libktx's OpenGL upload uses it: it must not
+# get into the installed engine.lib (plan F7 Task 8). The ETC2 transcode target is the Basis transcoder's own code.
+set(KTX_FEATURE_ETC_UNPACK OFF CACHE BOOL "" FORCE)
 set(KTX_FEATURE_KTX1 ON CACHE BOOL "" FORCE)
 set(KTX_FEATURE_KTX2 ON CACHE BOOL "" FORCE)
 set(KTX_FEATURE_LOADTEST_APPS "" CACHE STRING "" FORCE)

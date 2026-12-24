@@ -11,6 +11,7 @@ target_link_libraries(headless_core PUBLIC golden_core)
 
 add_executable(headless main.cpp)
 # K-D: the facade only (its public include path is include/; tests/unit/scripts/test_facade_includes.py checks it).
+target_include_directories(headless PRIVATE "${PROJECT_SOURCE_DIR}/apps/common") # InstallPaths.h (plan F7 Task 8)
 target_link_libraries(headless PRIVATE engine::facade headless_core golden_core)
 # Default --shader-dir: the build tree's shader library (UTF-8 path; plan F2 Task 2).
 if(TARGET shaders)

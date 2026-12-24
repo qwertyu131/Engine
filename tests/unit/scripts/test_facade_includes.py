@@ -2,7 +2,7 @@
 
 Mechanical check, two parts:
   - includes: every #include of apps/** names a standard header, a public facade header <engine/...>, Dear ImGui
-    (<imgui.h>, the facade's debug UI), an app-local header, or a tools/golden header (PNG / UTF-8 helpers of the test
+    (<imgui.h>, the facade's debug UI), an app-local header (or one of apps/common, plan F7 Task 8), or a tools/golden header (PNG / UTF-8 helpers of the test
     tooling); never an engine-internal path (core/, rhi/, asset/, scene/, renderer/, platform/, ui/) or a moved
     built-in scene header;
   - CMake: the apps link engine::facade and no other engine:: target.
@@ -27,7 +27,7 @@ def violations() -> list[str]:
     for f in sorted(APPS.rglob("*")):
         if f.suffix not in (".cpp", ".h", ".hpp"):
             continue
-        local = {p.name for p in f.parent.iterdir()}
+        local = {p.name for d in (f.parent, APPS / "common") for p in d.iterdir()}
         for m in INCLUDE.finditer(f.read_text(encoding="utf-8")):
             kind, name = m.group(1), m.group(2)
             close = '"' if kind == '"' else ">"
@@ -54,6 +54,11 @@ def engine_targets() -> list[str]:
 class FacadeIncludes(unittest.TestCase):
     def test_apps_include_only_the_facade(self):
         self.assertEqual(violations(), [])
+
+    def test_the_common_headers_are_checked_too(self):
+        self.assertTrue((APPS / "common" / "InstallPaths.h").is_file())
+        self.assertIn("engine/Settings.h", [n for _, n in INCLUDE.findall(
+            (APPS / "common" / "InstallPaths.h").read_text(encoding="utf-8"))])
 
     def test_apps_link_only_the_facade(self):
         self.assertEqual(engine_targets(), [])

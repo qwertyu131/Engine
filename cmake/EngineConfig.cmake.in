@@ -1,0 +1,25 @@
+# Engine package (plan F7 Task 8). find_package(Engine 1.0 REQUIRED CONFIG) defines engine::facade: the headers
+# <engine/...> and Dear ImGui's <imgui.h>, and the static library with every third-party library in it.
+# One package holds one build configuration, because the MSVC runtime of the library and of the program must be the same:
+# a Debug program needs a package installed with --config Debug.
+if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(Engine_FOUND FALSE)
+    set(Engine_NOT_FOUND_MESSAGE "this Engine package is for 64-bit Windows")
+    return()
+endif()
+set(Engine_CONFIGURATION "$<CONFIG>")
+get_filename_component(_engine_root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+set(Engine_SHADER_DIR "${_engine_root}/shaders") # RendererDesc::shaderDir
+if(NOT TARGET engine::facade)
+    add_library(engine::facade STATIC IMPORTED)
+    set_target_properties(engine::facade PROPERTIES
+        IMPORTED_LOCATION "${_engine_root}/lib/engine.lib"
+        INTERFACE_INCLUDE_DIRECTORIES "${_engine_root}/include"
+        INTERFACE_COMPILE_FEATURES cxx_std_23
+        INTERFACE_COMPILE_DEFINITIONS "@ENG_PACKAGE_DEFINITIONS@"
+        INTERFACE_LINK_LIBRARIES "@ENG_PACKAGE_SYSTEM_LIBS@")
+    if(MSVC)
+        set_target_properties(engine::facade PROPERTIES INTERFACE_COMPILE_OPTIONS "/utf-8")
+    endif()
+endif()
+unset(_engine_root)

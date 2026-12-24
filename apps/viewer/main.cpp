@@ -30,7 +30,7 @@
 //
 // Settings (plan F5 Task 7, spec 8): the ini layers load before the renderer exists (Settings::loadConfig), then --ini
 // (UserIni) and --sg (CommandLine), as headless.
-//   --config-dir <dir>  project / platform layers (default: the source tree's Config/, compiled in)
+//   --config-dir <dir>  project / platform layers (default: <install>/Config, else the source tree's Config/)
 //   --user-dir <dir>    user layer <dir>/Engine.ini and the "Save" target (default: <cwd>/Saved/Config)
 //   An explicit --config-dir / --user-dir is always loaded. The defaults are loaded only by an interactive run (no
 //   --frames and no --screenshot), so test runs never read an implicit ini (plan F5 Global Constraints); "Save" always
@@ -74,6 +74,7 @@
 #include "Session.h"
 
 #include "Image.h"
+#include "InstallPaths.h"
 #include "Utf8.h"
 
 #include <engine/LayerSpec.h>
@@ -499,13 +500,25 @@ int run(const std::vector<std::string>& args) {
     });
     // Plan F5 Task 7: the ini layers (defaults only in an interactive run), --ini and --sg, then the backend.
     const bool interactive = !opts->frames && opts->screenshot.empty();
-    fs::path configDir, userDir = fs::current_path() / "Saved" / "Config";
-    if (!opts->configDir.empty()) {
-        configDir = eng::golden::fromUtf8(opts->configDir);
-    } else if (interactive) {
-#if defined(ENG_DEFAULT_CONFIG_DIR)
-        configDir = eng::golden::fromUtf8(ENG_DEFAULT_CONFIG_DIR);
+    // Plan F7 Task 8: explicit option, else the install, else the build tree.
+#if defined(ENG_DEFAULT_SHADER_DIR)
+    const char* const buildShaderDir = ENG_DEFAULT_SHADER_DIR;
+#else
+    const char* const buildShaderDir = nullptr;
 #endif
+    const std::optional<fs::path> installed = eng::app::installRoot();
+    const fs::path shaderDir = eng::app::dataDir(opts->shaderDir, installed, "shaders", buildShaderDir);
+    const fs::path assetDir = eng::app::dataDir(opts->assetDir, installed, "assets", ENG_DEFAULT_ASSET_DIR);
+    if (installed) {
+        std::cerr << "[info] viewer: install root " << eng::golden::toUtf8(*installed) << "\n";
+        if (eng::app::useBuiltinEnvironment(settings, assetDir)) {
+            std::cerr << "[info] viewer: no " << eng::golden::toUtf8(assetDir / "environments")
+                      << ": r.IBL.Environment = builtin (ProjectIni)\n";
+        }
+    }
+    fs::path configDir, userDir = fs::current_path() / "Saved" / "Config";
+    if (interactive || !opts->configDir.empty()) {
+        configDir = eng::app::dataDir(opts->configDir, installed, "Config", ENG_DEFAULT_CONFIG_DIR);
     }
     if (!opts->userDir.empty()) {
         userDir = eng::golden::fromUtf8(opts->userDir);
@@ -560,16 +573,8 @@ int run(const std::vector<std::string>& args) {
     rd.adapterIndex = opts->adapter;
     rd.gpuValidation = opts->gpuValidation;
     rd.debugUi = true;
-#if defined(ENG_DEFAULT_SHADER_DIR)
-    rd.shaderDir = eng::golden::fromUtf8(opts->shaderDir.empty() ? ENG_DEFAULT_SHADER_DIR : opts->shaderDir);
-#else
-    rd.shaderDir = eng::golden::fromUtf8(opts->shaderDir);
-#endif
-#if defined(ENG_DEFAULT_ASSET_DIR)
-    rd.assetDir = eng::golden::fromUtf8(opts->assetDir.empty() ? ENG_DEFAULT_ASSET_DIR : opts->assetDir);
-#else
-    rd.assetDir = eng::golden::fromUtf8(opts->assetDir);
-#endif
+    rd.shaderDir = shaderDir;
+    rd.assetDir = assetDir;
     // --cvar before the renderer exists only for the viewer's own cvars; the renderer's are registered by create,
     // so the command line is applied (CommandLine source) right after it, before vsync / the scene are read.
     rd.vsync = true;

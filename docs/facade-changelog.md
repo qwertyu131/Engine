@@ -363,3 +363,10 @@ A backend switch needs no new `Renderer` call: the host reads its state from the
 
 Creating the GPU objects stays in `instantiate`, on the render thread. Warnings of a load that fails go to the log only, as
 with `loadAsset`.
+
+## F7 (plan F7 Task 8): install package
+
+| Change | Why |
+|---|---|
+| `cmake --install <build> --config <cfg> --prefix dist` writes the library as a package: `find_package(Engine 1.0 CONFIG)` gives the target `engine::facade` (one merged `engine.lib`, the public headers, Dear ImGui's `imgui.h` / `imconfig.h`, the system libraries, C++23, `/utf-8`) | a host builds without the source tree (`tests/install/consumer` is the example). The package holds one configuration: a Debug host needs a Debug install |
+| the installed `headless` and `viewer` take shaders and `Config` from `<exe dir>/..`; an explicit option still wins. Without `assets/environments` they set `r.IBL.Environment=builtin` and log it | the test environment map is not shipped. A host passes `RendererDesc::shaderDir` itself, as before |

@@ -1,0 +1,56 @@
+# cmake --install <build> --config <cfg> --prefix <dir> (plan F7 Task 8, spec 14): the library, its public headers, the
+# shader packs, the two apps, the default ini files, the CMake package and the licences. It needs only the targets
+# engine_facade, headless and viewer (with their shaders) of that configuration.
+# Dependencies install nothing: their own install options are off, or they are EXCLUDE_FROM_ALL (tests/install compares the
+# whole tree).
+if(NOT MSVC OR NOT TARGET shaders)
+    message(STATUS "no install rules: they need MSVC and the shader build step")
+    return()
+endif()
+include(CMakePackageConfigHelpers)
+include("${CMAKE_CURRENT_LIST_DIR}/MergeStaticLibs.cmake")
+
+set(ENG_INSTALL_WORK "${CMAKE_BINARY_DIR}/install")
+
+# lib/engine.lib: merged at install time, so the normal build does not pay for it.
+eng_collect_static_libs(ENG_PACKAGE_LIBS engine_facade)
+list(JOIN ENG_PACKAGE_LIBS "\"\n\"" _eng_libs)
+file(GENERATE OUTPUT "${ENG_INSTALL_WORK}/$<CONFIG>/engine_libs.rsp" CONTENT "\"${_eng_libs}\"\n")
+install(CODE "
+    set(_work \"${ENG_INSTALL_WORK}/\${CMAKE_INSTALL_CONFIG_NAME}\")
+    execute_process(COMMAND \"${CMAKE_AR}\" /NOLOGO /WX:NO \"/OUT:\${_work}/engine.lib\" \"@\${_work}/engine_libs.rsp\"
+        RESULT_VARIABLE _result OUTPUT_FILE \"\${_work}/engine_lib.log\" ERROR_FILE \"\${_work}/engine_lib.log\")
+    if(NOT _result EQUAL 0)
+        message(FATAL_ERROR \"merging engine.lib failed (\${_result}), see \${_work}/engine_lib.log\")
+    endif()")
+install(FILES "${ENG_INSTALL_WORK}/$<CONFIG>/engine.lib" DESTINATION lib)
+
+# lib/cmake/Engine
+get_target_property(ENG_PACKAGE_DEFINITIONS eng_imgui INTERFACE_COMPILE_DEFINITIONS) # imgui.h must match the library
+set(ENG_PACKAGE_SYSTEM_LIBS "${ENG_PACKAGE_LIBS_SYSTEM}")
+configure_file("${CMAKE_CURRENT_LIST_DIR}/EngineConfig.cmake.in" "${ENG_INSTALL_WORK}/EngineConfig.cmake" @ONLY)
+file(GENERATE OUTPUT "${ENG_INSTALL_WORK}/$<CONFIG>/EngineConfig.cmake" INPUT "${ENG_INSTALL_WORK}/EngineConfig.cmake")
+write_basic_package_version_file("${ENG_INSTALL_WORK}/EngineConfigVersion.cmake" COMPATIBILITY SameMajorVersion)
+install(FILES "${ENG_INSTALL_WORK}/$<CONFIG>/EngineConfig.cmake" "${ENG_INSTALL_WORK}/EngineConfigVersion.cmake"
+        DESTINATION lib/cmake/Engine)
+
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/include/engine" DESTINATION include)
+install(FILES "${imgui_SOURCE_DIR}/imgui.h" "${imgui_SOURCE_DIR}/imconfig.h" DESTINATION include)
+install(TARGETS viewer headless RUNTIME DESTINATION bin)
+foreach(target spirv dxbc dxil)
+    install(FILES "${ENG_SHADER_LIB_DIR}/${target}.shaderpack" DESTINATION shaders)
+endforeach()
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Config" DESTINATION .)
+install(FILES "${PROJECT_SOURCE_DIR}/docs/facade-changelog.md" DESTINATION . RENAME CHANGELOG.md)
+
+install(CODE "
+    set(ENG_LICENSES_JSON \"${CMAKE_CURRENT_LIST_DIR}/licenses.json\")
+    set(ENG_LICENSES_OUT \"${ENG_INSTALL_WORK}/licenses\")
+    set(ENG_LICENSES_deps \"${CMAKE_BINARY_DIR}/_deps\")
+    set(ENG_LICENSES_repo \"${PROJECT_SOURCE_DIR}\")
+    include(\"${CMAKE_CURRENT_LIST_DIR}/InstallLicenses.cmake\")")
+install(DIRECTORY "${ENG_INSTALL_WORK}/licenses" DESTINATION .)
+
+if(ENG_BUILD_TESTS AND NOT ENG_ASAN) # an ASan library needs an ASan consumer
+    add_subdirectory("${PROJECT_SOURCE_DIR}/tests/install" "${CMAKE_BINARY_DIR}/tests/install")
+endif()

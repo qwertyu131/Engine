@@ -24,6 +24,36 @@ cmake --build --preset linux-clang --config Debug
 ctest --preset linux-clang -C Debug --output-on-failure
 ```
 
+## Use as a library
+
+```powershell
+cmake --build build/win-msvc --config Release --target headless viewer engine_facade
+cmake --install build/win-msvc --config Release --prefix dist
+```
+
+`dist/` then holds the public headers (`include/engine`, plus Dear ImGui's `imgui.h`), one static library
+(`lib/engine.lib`, every dependency inside), the CMake package, the shader packs, the two programs, the default ini files
+and the licences of the dependencies. In your project:
+
+```cmake
+cmake_minimum_required(VERSION 3.28)
+project(my_app LANGUAGES CXX)
+find_package(Engine 1.0 REQUIRED CONFIG)          # -DCMAKE_PREFIX_PATH=<path to dist>
+add_executable(my_app main.cpp)
+target_link_libraries(my_app PRIVATE engine::facade)
+```
+
+`tests/install/consumer/main.cpp` is a complete small program: create a `eng::Renderer`, `loadAssetAsync`, `renderFrame`
+until the asset is ready, `instantiate`, `readback`. Notes:
+
+- `RendererDesc::shaderDir` is the folder of the `.shaderpack` files (`Engine_SHADER_DIR` in CMake); ship it with your
+  program.
+- A package holds one configuration. A Debug program needs a package installed with `--config Debug` (the MSVC runtime must
+  match). Programs need C++23 and the Visual C++ runtime.
+- The environment of the tests (`Cannon_Exterior.hdr`) is not installed. The installed programs use
+  `r.IBL.Environment=builtin`; set the cvar to your own `.hdr` file.
+- `docs/facade-changelog.md` (installed as `CHANGELOG.md`) lists every change of the public headers.
+
 ## Layout
 
 | Path | Content |
@@ -36,6 +66,7 @@ ctest --preset linux-clang -C Debug --output-on-failure
 | `tests/unit/` | doctest unit tests (one CTest entry per suite: `unit.<suite>`, plus `unit.all`) |
 | `tests/golden/` | golden / headless CLI exit-code tests (`golden.cli.*`, `headless.cli.*`), fixtures (`fixtures/make_fixtures.py`), per-phase manifests (`<phase>/manifest.json`), committed references (`ref/<phase>/`) |
 | `cmake/Dependencies.cmake` | pinned FetchContent dependencies |
+| `cmake/Install.cmake` | `cmake --install` (see "Use as a library"); tests in `tests/install/` |
 
 Options: `ENG_BUILD_TESTS` (ON), `ENG_ENABLE_ASSERTS` (`DEBUG_ONLY` default, `ON`, `OFF`).
 

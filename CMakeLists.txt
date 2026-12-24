@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(Engine
-    VERSION 0.0.1
+    VERSION 1.0.0
     DESCRIPTION "Cross-platform native glTF 2.0 renderer"
     LANGUAGES C CXX) # C: MikkTSpace (engine/asset, plan F3 Task 2)
 
@@ -114,3 +114,5 @@ if(ENG_BUILD_TESTS)
         add_subdirectory(tests/viewer)
     endif()
 endif()
+
+include(cmake/Install.cmake) # cmake --install and its tests (plan F7 Task 8); last: it reads the finished targets
