@@ -7,6 +7,7 @@
       "scene": "builtin:test-pattern",
       "width": 256,
       "height": 256,
+      "pngChannels": 3,
       "cvars": [],
       "bench": 10,
       "ref": "../ref/f00/test_pattern_256.png",

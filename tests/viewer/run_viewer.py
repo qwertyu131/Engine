@@ -99,6 +99,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
 import shutil
 import re
 import subprocess
@@ -106,7 +107,8 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-TIMEOUT_S = 60
+TIMEOUT_SCALE = int(os.environ.get("ENG_TEST_TIMEOUT_SCALE", "1"))  # cmake/TestTimeouts.cmake
+TIMEOUT_S = 60 * TIMEOUT_SCALE
 SKIP = 77
 CHECKBOX = (27, 356)  # r.Viewer.ShowUI checkbox centre, client pixels (CVar panel at (10, 320))
 BACKGROUND = (51, 51, 51)
@@ -193,7 +195,7 @@ def find_viewer_window(pid: int | None = None) -> int | None:
 
 
 FRAME_PROPERTY = "eng.Viewer.Frames"  # window property of apps/viewer: the frames it has presented
-WAIT_S = 30.0  # bound of every wait for the running viewer
+WAIT_S = 30.0 * TIMEOUT_SCALE  # bound of every wait for the running viewer
 
 
 def presented_frames(hwnd: int) -> int:
@@ -1358,4 +1360,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # ctest gives a pipe in the ANSI code page: cp1252 has no "ı" of the --work paths (cp1254 of a Turkish Windows does).
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())
