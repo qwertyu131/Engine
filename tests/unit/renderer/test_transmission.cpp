@@ -24,7 +24,8 @@
 //   own shadow   slab_diffuse_transmission / slab_transmission (tests/assets/f06): a light behind a closed slab gives the
 //                same front side with shadows on and off (the slab does not shadow the light it transmits), an opaque quad
 //                between the light and the slab (slab_occluded) darkens it; the opaque-caster atlas is cached like the
-//                other one, and a scene without a transmitting caster does not draw it (+ FL10_0).
+//                other one, and a scene without a transmitting caster does not draw it (+ FL10_0). slab_occluder_factor:
+//                the occluder has the extension; it darkens the slab while its (animated) factor is 0.
 //   hostile      transmission_ior0 / volume_thickness_huge / volume_black_thin / volume_distance_tiny /
 //                dispersion_huge / pointer_thickness_huge / pointer_dispersion_huge (+ D3D11 FL10_0): the centre stays
 //                non-black (no NaN), dispersion / thicknessFactor beyond 1e6 warn once ("clamped").
@@ -398,6 +399,41 @@ TEST_CASE("an object does not shadow the light it transmits; an opaque one in fr
         MESSAGE("slab_occluded centre G: shadows on " << on.centre[1] << ", off " << off.centre[1]);
         CHECK(off.centre[1] > 100);
         CHECK(sum(on.centre) < 30);
+    }
+    g_desc = descs.front();
+}
+
+TEST_CASE("an object with a transmission factor of 0 shadows the light behind it, also when it is animated (+ FL10_0)") {
+    std::vector<eng::RendererDesc> descs{g_desc};
+    if (g_desc.backend == eng::rhi::Backend::D3D11) {
+        descs.push_back(g_desc);
+        descs.back().d3d11FeatureLevelCap = 0xa000; // T0
+    }
+    for (const eng::RendererDesc& base : descs) {
+        CAPTURE(base.d3d11FeatureLevelCap);
+        g_desc = base;
+        Fixture f = open(f06("slab_occluder_factor.gltf"));
+        Restore restore{*f.r};
+        restore.set("r.IBL.Intensity", "0");
+        restore.set("r.Shadow.Enable", "1");
+        eng::LightInfo light; // as above
+        light.type = eng::LightType::Directional;
+        light.intensity = 3.0f;
+        light.direction = {0.42262f, 0.0f, 0.90631f};
+        REQUIRE(f.r->addLight(f.scene, light).has_value());
+        f.r->setCamera(frontCamera());
+        const auto centreAt = [&](double t) {
+            f.r->setTime(t);
+            return pixel(render(f), int(kSize) / 2, int(kSize) / 2);
+        };
+        // Factor 0, 1, and 0 again (r.Shadow.Cache must not keep the tiles of the other state).
+        const std::array<int, 3> opaque = centreAt(0.0), through = centreAt(1.5), again = centreAt(0.0);
+        MESSAGE("slab_occluder_factor centre G (FL cap " << base.d3d11FeatureLevelCap << "): factor 0 " << opaque[1]
+                                                          << ", 1 " << through[1] << ", 0 again " << again[1]);
+        CHECK(sum(opaque) < 30);
+        CHECK(through[1] > 100);
+        CHECK(again == opaque);
+        done(f);
     }
     g_desc = descs.front();
 }

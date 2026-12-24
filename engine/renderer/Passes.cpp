@@ -1054,9 +1054,19 @@ bool ModelRenderer::transmissive(const DrawItem& item) {
     return (item.groups & FG_TRANSMISSION_VOLUME) != 0 && (item.material->ext.extFlags[0] & kExtTransmission) != 0;
 }
 
-bool ModelRenderer::transmitsLight(const DrawItem& item) {
-    return (item.groups & FG_TRANSMISSION_VOLUME) != 0 &&
-           (item.material->ext.extFlags[0] & (kExtTransmission | kExtDiffuseTransmission)) != 0;
+bool ModelRenderer::transmitsLight(const DrawItem& item) const {
+    if ((item.groups & FG_TRANSMISSION_VOLUME) == 0) {
+        return false;
+    }
+    const MaterialExtCB& x = item.material->ext;
+    float transmission = x.transmission[0], diffuse = x.diffuseTransmission[3];
+    if (materialExtBuffers_.contains(item.prim->material)) { // animated: the posed factors
+        const auto& v = pose_.materials[static_cast<size_t>(item.prim->material)].ext;
+        transmission = v[scene::kExtTransmissionFactor];
+        diffuse = v[scene::kExtDiffuseTransmissionFactor];
+    }
+    return ((x.extFlags[0] & kExtTransmission) != 0 && transmission > 0.0f) ||
+           ((x.extFlags[0] & kExtDiffuseTransmission) != 0 && diffuse > 0.0f);
 }
 
 Result<const ModelRenderer::Pipeline*> ModelRenderer::pipeline(const DrawItem& item, Format color) {
@@ -1803,7 +1813,7 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
     // The light that passes through an object is not shadowed by the object itself (lights.hlsli lightVisibility
     // opaqueOnly). Without a caster that transmits, the two atlases would be equal: one is drawn and read for both.
     TextureHandle opaqueShadowTexture = shadowTexture;
-    if (!plan.tiles.empty() && std::any_of(lists.opaque.begin(), lists.opaque.end(), [](const DrawItem& it) {
+    if (!plan.tiles.empty() && std::any_of(lists.opaque.begin(), lists.opaque.end(), [this](const DrawItem& it) {
             return it.prim->triangles && transmitsLight(it);
         })) {
         if (auto r = recordShadows(cmd, plan, lists, lighting.shadowCache, opaqueAtlas_, true, transient); !r) {

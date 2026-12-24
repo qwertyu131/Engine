@@ -40,7 +40,8 @@ Layout:
                clearcoat of the default clearcoatRoughnessFactor 0), clearcoat_ior2 (that coat with KHR_materials_ior 2),
                mip_none_shared (one image through a mipmapping and through a non-mipmapping sampler),
                slab_diffuse_transmission / slab_transmission / slab_occluded (a closed slab that transmits light; the
-               last one with an opaque quad behind it).
+               last one with an opaque quad behind it), slab_occluder_factor (that quad with a
+               diffuseTransmissionFactor of 0, animated to 1).
 
 Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
 one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
@@ -686,6 +687,17 @@ def transmission_fixtures() -> dict[str, bytes]:
             d.doc["nodes"].append({"name": "occluder", "mesh": 1, "translation": [0.0, 0.0, -1.5]})
         d.doc["scenes"] = [{"nodes": list(range(len(d.doc["nodes"])))}]
         files[name] = d.bytes()
+    # slab_occluder_factor: slab_occluded (the last document above) whose occluder has the extension with factor 0, so it
+    # is opaque, and an animation that sets the factor to 1 at t = 1.
+    d.doc["materials"][1]["extensions"] = {"KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": 0.0}}
+    t_in = d.add(f32([0.0, 1.0, 2.0]), "SCALAR", 3, minmax=([0.0], [2.0]))
+    t_out = d.add(f32([0.0, 1.0, 1.0]), "SCALAR", 3)
+    d.doc["animations"] = [{"name": "factor", "samplers": [{"input": t_in, "output": t_out, "interpolation": "STEP"}],
+                            "channels": [{"sampler": 0, "target": {"path": "pointer", "extensions": {
+                                "KHR_animation_pointer": {"pointer": "/materials/1/extensions/"
+                                                          "KHR_materials_diffuse_transmission/"
+                                                          "diffuseTransmissionFactor"}}}}]}]
+    files["slab_occluder_factor.gltf"] = d.use("KHR_animation_pointer").bytes()
     return files
 
 

@@ -202,8 +202,9 @@ private:
     rhi::VertexLayout vertexLayout(const DrawItem& item) const;
     Result<const Permutation*> shadowPermutation(const PermutationKey& key);
     Result<const Pipeline*> shadowPipeline(const DrawItem& item);
-    // The draw lets punctual light through: the TRANS group kept and the kExtTransmission or kExtDiffuseTransmission bit.
-    static bool transmitsLight(const DrawItem& item);
+    // The draw lets punctual light through: the TRANS group kept and KHR_materials_transmission or _diffuse_transmission on
+    // with a factor above 0 (the posed one when it is animated). A factor texture is not looked at.
+    bool transmitsLight(const DrawItem& item) const;
     struct ShadowAtlas;
     // Depth-only pass of `plan` into `atlas` (outside the lit render pass); the atlas ends in ShaderRead.
     // Plan F5 Task 5: `cache` = r.Shadow.Cache (only tiles whose TileKey changed are cleared and redrawn).
