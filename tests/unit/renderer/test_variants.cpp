@@ -12,6 +12,8 @@
 //                variant switched every frame for 30 frames while the animation plays: validation 0, one rebuild per
 //                switch, FrameStats::pipelineCount bounded, and the active animation set, the animation layers and an
 //                added light are kept.
+//   tangents     tests/assets/f06/variants_normal_map.gltf (no TANGENT, a normal map only on the variants' materials, on
+//                different UV sets): each variant is brightest for the light its tilted normals face.
 //   resolver     the KHR_materials_variants row: ON "<n> variants, active <name|default>".
 // Its own process (cvars at Console).
 #define DOCTEST_CONFIG_IMPLEMENT
@@ -20,6 +22,8 @@
 #include "RendererTestMain.h"
 
 #include <algorithm>
+#include <array>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -111,6 +115,38 @@ TEST_CASE("each variant renders as a fresh scene with that variant set before it
         CHECK((img.rgba8 != defaultImage.rgba8) == (v != 0));
         done(fresh);
     }
+}
+
+TEST_CASE("a normal map only on the variants' materials, no TANGENT: tangents follow each variant's UV set") {
+    // "up" tilts the normals to (0, 1, 1), "left" to (-1, 0, 1) (scripts/make_f06_assets.py). One directional light at
+    // a time, 60 deg off the quad's normal towards +Y or -X; no IBL, no shadows. N.L = cos 15 deg = 0.97 when the tilt
+    // faces the light and cos 45 deg cos 60 deg = 0.35 for the other light. With the constant tangent (1, 0, 0) both
+    // variants tilt to +X and get 0.35 or less from either light.
+    const auto centre = [&](int variant, const std::array<float, 3>& direction) {
+        Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f06" / "variants_normal_map.gltf");
+        eng::CVar* ibl = f.r->settings().find("r.IBL.Intensity");
+        eng::CVar* shadows = f.r->settings().find("r.Shadow.Enable");
+        REQUIRE(f.r->settings().set("r.IBL.Intensity", "0", eng::CVarSource::Console));
+        REQUIRE(f.r->settings().set("r.Shadow.Enable", "0", eng::CVarSource::Console));
+        eng::LightInfo light;
+        light.type = eng::LightType::Directional;
+        light.intensity = 2.0f;
+        light.direction = direction;
+        REQUIRE(f.r->addLight(f.scene, light).has_value());
+        const eng::Image img = renderVariant(f, variant);
+        (void)ibl->set(ibl->defaultValue(), eng::CVarSource::Console);
+        (void)shadows->set(shadows->defaultValue(), eng::CVarSource::Console);
+        done(f);
+        return pixel(img, int(kSize) / 2, int(kSize) / 2)[1];
+    };
+    const std::array<float, 3> fromUp{0.0f, -0.8660254f, -0.5f}, fromLeft{0.8660254f, 0.0f, -0.5f};
+    const int upUp = centre(0, fromUp), upLeft = centre(0, fromLeft);
+    const int leftUp = centre(1, fromUp), leftLeft = centre(1, fromLeft);
+    MESSAGE("variants_normal_map: up " << upUp << " / " << upLeft << ", left " << leftUp << " / " << leftLeft
+                                       << " (light from +Y / -X)");
+    CHECK(upUp > upLeft + 30);
+    CHECK(leftLeft > leftUp + 30);
+    CHECK(std::abs(upUp - leftLeft) <= 2); // the same angle to its light
 }
 
 TEST_CASE("variant churn: every frame for 30 frames with an animation playing (Review Focus 3)") {

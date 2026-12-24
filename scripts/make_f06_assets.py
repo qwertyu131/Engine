@@ -33,7 +33,8 @@ Layout:
                KHR_materials_volume around the origin), transmission_ior0 / volume_thickness_huge / volume_black_thin /
                volume_distance_tiny / dispersion_huge / pointer_thickness_huge / pointer_dispersion_huge (Task 7,
                Review Focus 1: hostile transmission / volume / dispersion values, static and posed), variants_animated
-               (Task 8, Review Focus 3: two KHR_materials_variants and a rotation animation).
+               (Task 8, Review Focus 3: two KHR_materials_variants and a rotation animation), variants_normal_map (two
+               variants with a normal map on different UV sets, no TANGENT, no normal map on the default material).
 
 Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
 one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
@@ -472,6 +473,24 @@ def fixtures() -> dict[str, bytes]:
     d.doc["animations"] = [{"name": "spin", "samplers": [{"input": t_in, "output": t_out}],
                             "channels": [{"sampler": 0, "target": {"node": 0, "path": "rotation"}}]}]
     files["variants_animated.gltf"] = d.use("KHR_materials_variants").bytes()
+    # variants_normal_map: no TANGENT; material 0 (the default) has no normal map, "up" -> material 1 samples it with
+    # TEXCOORD_0 and "left" -> material 2 with TEXCOORD_1. TEXCOORD_0: u grows along +Y, so its tangent is +Y;
+    # TEXCOORD_1: u grows along -X, tangent -X (both unmirrored: w = 1). The 1 x 1 normal map is tilted 45 deg towards
+    # the tangent, so "up" faces (0, 1, 1) and "left" (-1, 0, 1); neither is the (1, 0, 0) a missing tangent stands for.
+    d = Doc()
+    d.prim["attributes"]["TEXCOORD_0"] = d.add(f32([0, 0, 0, 1, 1, 1, 1, 0]), "VEC2", 4, target=34962)
+    d.prim["attributes"]["TEXCOORD_1"] = d.add(f32([1, 0, 0, 0, 0, 1, 1, 1]), "VEC2", 4, target=34962)
+    d.doc["images"] = [{"uri": "data:image/png;base64," + base64.b64encode(
+        png_stored(1, 1, bytes([218, 128, 218, 255]))).decode()}]
+    grey = {"baseColorFactor": [0.5, 0.5, 0.5, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0}
+    d.doc["materials"] = [
+        {"name": "flat", "pbrMetallicRoughness": grey},
+        {"name": "up", "pbrMetallicRoughness": grey, "normalTexture": {"index": 0}},
+        {"name": "left", "pbrMetallicRoughness": grey, "normalTexture": {"index": 0, "texCoord": 1}}]
+    d.doc["extensions"] = {"KHR_materials_variants": {"variants": [{"name": "up"}, {"name": "left"}]}}
+    d.prim["extensions"] = {"KHR_materials_variants": {"mappings": [{"material": 1, "variants": [0]},
+                                                                    {"material": 2, "variants": [1]}]}}
+    files["variants_normal_map.gltf"] = d.use("KHR_materials_variants").bytes()
     return files
 
 

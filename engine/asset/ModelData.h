@@ -58,6 +58,10 @@ struct Primitive {
     int material = -1; // -1 = the glTF default material
     // KHR_materials_variants (plan F6 Task 2): [variant] -> material (-1 = keep `material`); empty = no mapping.
     std::vector<int> variantMaterials;
+    // MikkTSpace follows the UV set of the normal texture, and a variant's material may use another set than the one
+    // `tangent` was generated from: [UV set] -> the tangents of that set (empty: `tangent` is right). Read them through
+    // tangentsFor(). Never filled when the file has TANGENT.
+    std::array<std::vector<Vec4>, kMaxTexCoords> variantTangents;
     Bounds bounds;     // of `position`
     // The POSITION accessor's min / max from the JSON (dequantized when normalized), as glTF-Sample-Renderer's
     // getExtentsFromAccessor reads them for the fit camera (plan F3 Task 6); invalid when the accessor has none.
@@ -302,6 +306,10 @@ struct MaterialTextureSlot {
     const char* name;
 };
 std::vector<MaterialTextureSlot> extensionTextureSlots(const Material& m);
+
+// The tangents primitive `p` is drawn with under `material` (the selected KHR_materials_variants mapping, or its own;
+// nullptr = the glTF default material): those generated from that material's normal-texture UV set, else p.tangent.
+const std::vector<Vec4>& tangentsFor(const Primitive& p, const Material* material);
 
 struct ModelData {
     std::vector<Scene> scenes;

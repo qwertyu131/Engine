@@ -1,7 +1,8 @@
 // Mesh primitives (plan F3 Task 2): attribute streams decoded to the ModelData formats, indices checked against the
 // vertex count, LINE_LOOP / TRIANGLE_FAN converted to lists, and the Review Focus 4 fallbacks:
 //   no NORMAL (triangles)              -> flat normals (glTF 2.0 §3.7.2.1);
-//   normal map without TANGENT         -> MikkTSpace (Tangents.cpp), info;
+//   normal map without TANGENT         -> MikkTSpace (Tangents.cpp), info; also for the materials of its
+//                                         KHR_materials_variants mappings (Primitive::variantTangents);
 //   texture whose TEXCOORD_n is absent -> warning, a zero UV set (sampled at (0, 0));
 //   no indices                         -> 0..n-1;
 //   no material                        -> -1 (the renderer's default material).
@@ -63,6 +64,9 @@ void deindex(Primitive& p) {
     gather(p.position, idx);
     gather(p.normal, idx);
     gather(p.tangent, idx);
+    for (auto& t : p.variantTangents) {
+        gather(t, idx);
+    }
     for (auto& t : p.texCoord) {
         gather(t, idx);
     }
@@ -110,6 +114,16 @@ void generateFlatNormals(Primitive& p) {
         p.normal[f] = p.normal[f + 1] = p.normal[f + 2] = n;
     }
     p.generatedNormals = true;
+}
+
+const std::vector<Vec4>& tangentsFor(const Primitive& p, const Material* material) {
+    if (material && material->normal.valid() && material->normal.texCoord < kMaxTexCoords) {
+        const std::vector<Vec4>& t = p.variantTangents[material->normal.texCoord];
+        if (!t.empty()) {
+            return t;
+        }
+    }
+    return p.tangent;
 }
 
 namespace detail {
@@ -452,12 +466,47 @@ Result<bool> buildPrimitive(const Context& c, const ModelData& model, size_t mes
                                                         where, out.material, slot.name, set)));
             }
         }
-        if (out.tangent.empty() && mat->normal.valid() && triangles && c.options.generateTangents) {
+    }
+    if (out.tangent.empty() && triangles && c.options.generateTangents) {
+        // Every material the primitive can be drawn with: its own first, then its KHR_materials_variants mappings (a
+        // variant is selected at run time, so its normal map needs the tangents too). One set per normal-texture UV set.
+        std::vector<int> users;
+        if (mat) {
+            users.push_back(out.material);
+        }
+        users.insert(users.end(), out.variantMaterials.begin(), out.variantMaterials.end());
+        std::vector<uint32_t> sets; // the UV sets already handled
+        for (const int user : users) {
+            if (user < 0 || !model.materials[static_cast<size_t>(user)].normal.valid()) {
+                continue;
+            }
+            const uint32_t set = model.materials[static_cast<size_t>(user)].normal.texCoord;
+            if (std::find(sets.begin(), sets.end(), set) != sets.end()) {
+                continue;
+            }
+            sets.push_back(set);
+            const bool further = out.generatedTangents; // out.tangent holds an earlier set's: keep it
+            std::vector<Vec4> first;
+            if (further) {
+                first = std::move(out.tangent);
+                out.tangent.clear();
+            }
             std::string why;
-            if (generateTangents(out, mat->normal.texCoord, &why)) {
-                c.info(std::format("{}: normal map without TANGENT: MikkTSpace tangents generated", where));
+            const bool done = generateTangents(out, set, &why);
+            if (further) {
+                if (done) {
+                    out.variantTangents[set] = std::move(out.tangent);
+                }
+                out.tangent = std::move(first);
+            }
+            // The own material keeps the F3 wording; a variant's material is named.
+            const std::string who = mat && user == out.material
+                                        ? std::string("normal map")
+                                        : std::format("material {} (KHR_materials_variants) normal map", user);
+            if (done) {
+                c.info(std::format("{}: {} without TANGENT: MikkTSpace tangents generated", where, who));
             } else {
-                c.warn(std::format("{}: normal map without TANGENT and no MikkTSpace tangents ({})", where, why));
+                c.warn(std::format("{}: {} without TANGENT and no MikkTSpace tangents ({})", where, who, why));
             }
         }
     }

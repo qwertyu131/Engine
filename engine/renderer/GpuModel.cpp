@@ -577,7 +577,8 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
                 continue;
             }
             std::vector<PbrVertex> v(p.vertexCount);
-            baseVertices(p, v); // CpuDeform.h: the same defaults the CPU deformer starts from
+            // CpuDeform.h: the same defaults the CPU deformer starts from
+            baseVertices(p, v, g.material >= 0 ? &model.materials[static_cast<size_t>(g.material)] : nullptr);
             auto vb = buffer(std::as_bytes(std::span(v)), BufferUsage::Vertex, where + " vertices");
             if (!vb) {
                 return std::unexpected(vb.error());

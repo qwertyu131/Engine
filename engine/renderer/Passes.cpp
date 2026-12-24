@@ -884,7 +884,9 @@ Result<void> ModelRenderer::writeCpuVertices(uint32_t d, uint32_t p, bool create
     std::vector<PbrVertex> v(ap.vertexCount);
     const std::span<const scene::Mat4> joints =
         res.plan.skin == DeformPath::Cpu ? std::span<const scene::Mat4>(dn.joints) : std::span<const scene::Mat4>{};
-    deformCpu(ap, joints, dn.morphWeights, v);
+    const int material = gpu_->meshes()[dn.mesh][p].material; // the selected variant's, as the GPU vertices
+    deformCpu(ap, joints, dn.morphWeights, v,
+              material >= 0 ? &model_.materials[static_cast<size_t>(material)] : nullptr);
     if (!create) {
         return dev_.updateBuffer(res.cpuVertices, std::as_bytes(std::span(v)));
     }

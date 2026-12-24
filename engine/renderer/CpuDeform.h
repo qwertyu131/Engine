@@ -17,11 +17,13 @@ namespace eng::renderer {
 
 // The undeformed stream-0 vertices of `prim` with the shader's defaults for missing attributes (GpuModel.h: NORMAL
 // +Z for points / lines, TANGENT (1, 0, 0, 1), TEXCOORD 0, COLOR_0 white). out.size() == prim.vertexCount.
-void baseVertices(const asset::Primitive& prim, std::span<PbrVertex> out);
+// `material` = the material the primitive is drawn with (its own or the selected variant's; nullptr = the default one):
+// generated tangents follow its normal-texture UV set (asset::tangentsFor).
+void baseVertices(const asset::Primitive& prim, std::span<PbrVertex> out, const asset::Material* material = nullptr);
 
 // Morph then skin, as the shader. joints: SceneInstance layout ([2 j] joint matrix, [2 j + 1] joint normal matrix;
 // empty = no skin); weights: one per morph target (missing = 0). out.size() == prim.vertexCount.
 void deformCpu(const asset::Primitive& prim, std::span<const scene::Mat4> joints, std::span<const float> weights,
-               std::span<PbrVertex> out);
+               std::span<PbrVertex> out, const asset::Material* material = nullptr);
 
 } // namespace eng::renderer

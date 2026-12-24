@@ -3,7 +3,8 @@
 //
 //   renderer_gpu_model_tests [doctest options]   (ctest unit.renderer.gpu_model)
 //
-//   vertices     PbrVertex streams: the defaults of missing attributes.
+//   vertices     PbrVertex streams: the defaults of missing attributes; the generated tangents of the selected
+//                KHR_materials_variants material.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "asset/ModelData.h"
 #include "renderer/GpuModel.h"
@@ -133,6 +134,24 @@ TEST_CASE("vertices: a primitive without TANGENT, TEXCOORD and COLOR_0 gets the 
     CHECK(v[2].uv0[0] == 0.0f);
     CHECK(v[2].color[3] == 1.0f);
     CHECK(b.diags.empty());
+}
+
+TEST_CASE("vertices: generated tangents follow the normal-texture UV set of the selected variant's material") {
+    asset::ModelData m = quadModel(3);
+    asset::Primitive& p = m.meshes[0].primitives[0];
+    p.variantMaterials = {1, 2};
+    m.materials[1].normal.image = 0; // TEXCOORD_0
+    m.materials[2].normal.image = 0;
+    m.materials[2].normal.texCoord = 1;
+    for (int set = 0; set < 2; ++set) {
+        p.texCoord[static_cast<size_t>(set)].assign(4, {0.0f, 0.0f});
+    }
+    p.generatedTangents = true; // as the loader leaves them: set 0 in `tangent`, set 1 beside it
+    p.tangent.assign(4, {0.0f, 1.0f, 0.0f, 1.0f});
+    p.variantTangents[1].assign(4, {-1.0f, 0.0f, 0.0f, 1.0f});
+    CHECK(build(m, 0).vertices().at(3).tangent[1] == 1.0f);
+    CHECK(build(m, 1).vertices().at(3).tangent[0] == -1.0f);
+    CHECK(build(m, -1).vertices().at(3).tangent[1] == 1.0f); // no normal map: any tangent
 }
 
 } // TEST_SUITE

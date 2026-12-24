@@ -468,6 +468,31 @@ TEST_CASE("ClearCoatTest: clearcoat factors and its texture slots (factor / roug
     CHECK_FALSE(slots[2].srgb);
 }
 
+TEST_CASE("variants_normal_map: MikkTSpace tangents for the variants' normal maps, one per UV set, no warning") {
+    // The default material has no normal map. Before the fix the loader looked at it only: no tangent was generated and
+    // both variants were lit with the constant (1, 0, 0, 1) of a missing TANGENT.
+    const Loaded l = load(f06Dir() / "variants_normal_map.gltf");
+    const ModelData& m = ok(l);
+    const Primitive& p = m.meshes.at(0).primitives.at(0);
+    REQUIRE(p.variantMaterials == std::vector<int>{1, 2});
+    CHECK(p.generatedTangents);
+    CHECK_FALSE(l.has(Diagnostic::Warning, "TANGENT"));
+    CHECK_MESSAGE(l.has(Diagnostic::Info, "material 1 (KHR_materials_variants) normal map without TANGENT"), l.all());
+    CHECK_MESSAGE(l.has(Diagnostic::Info, "material 2 (KHR_materials_variants) normal map without TANGENT"), l.all());
+    const auto all = [&](const std::vector<Vec4>& t, const Vec4& want) {
+        REQUIRE(t.size() == p.vertexCount);
+        for (const Vec4& v : t) {
+            for (size_t k = 0; k < 4; ++k) {
+                CHECK(v[k] == doctest::Approx(want[k]).epsilon(1e-5));
+            }
+        }
+    };
+    all(tangentsFor(p, &m.materials.at(1)), Vec4{0.0f, 1.0f, 0.0f, 1.0f});  // "up": TEXCOORD_0
+    all(tangentsFor(p, &m.materials.at(2)), Vec4{-1.0f, 0.0f, 0.0f, 1.0f}); // "left": TEXCOORD_1
+    CHECK(&tangentsFor(p, &m.materials.at(0)) == &p.tangent);
+    CHECK(&tangentsFor(p, nullptr) == &p.tangent);
+}
+
 TEST_CASE("TextureTransformTest: offset / rotation / scale / texCoord of the base colour texture") {
     const Loaded l = load(sampleFile("TextureTransformTest", "glTF"));
     const ModelData& m = ok(l);

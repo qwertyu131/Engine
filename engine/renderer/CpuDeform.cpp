@@ -5,7 +5,8 @@
 
 namespace eng::renderer {
 
-void baseVertices(const asset::Primitive& p, std::span<PbrVertex> v) {
+void baseVertices(const asset::Primitive& p, std::span<PbrVertex> v, const asset::Material* material) {
+    const std::vector<asset::Vec4>& tangent = asset::tangentsFor(p, material);
     for (uint32_t i = 0; i < p.vertexCount && i < v.size(); ++i) {
         PbrVertex& o = v[i];
         o = PbrVertex{};
@@ -15,8 +16,8 @@ void baseVertices(const asset::Primitive& p, std::span<PbrVertex> v) {
         } else {
             o.normal[2] = 1.0f; // lines / points without NORMAL
         }
-        if (!p.tangent.empty()) {
-            std::copy(p.tangent[i].begin(), p.tangent[i].end(), o.tangent);
+        if (!tangent.empty()) {
+            std::copy(tangent[i].begin(), tangent[i].end(), o.tangent);
         } else {
             o.tangent[0] = 1.0f, o.tangent[3] = 1.0f;
         }
@@ -48,8 +49,8 @@ void apply(const scene::Mat4& m, const float in[3], float w, float out[3]) {
 } // namespace
 
 void deformCpu(const asset::Primitive& p, std::span<const scene::Mat4> joints, std::span<const float> weights,
-               std::span<PbrVertex> out) {
-    baseVertices(p, out);
+               std::span<PbrVertex> out, const asset::Material* material) {
+    baseVertices(p, out, material);
     const uint32_t n = std::min<uint32_t>(p.vertexCount, static_cast<uint32_t>(out.size()));
     // Morph (morph.hlsli morphDelta, then pbr.hlsl VSMain: position / normal / tangent; TEXCOORD / COLOR deltas).
     for (size_t t = 0; t < p.targets.size() && t < weights.size(); ++t) {
