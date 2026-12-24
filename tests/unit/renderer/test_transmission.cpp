@@ -366,7 +366,9 @@ TEST_CASE("an object does not shadow the light it transmits; an opaque one in fr
             eng::LightInfo light; // behind the slab
             light.type = eng::LightType::Directional;
             light.intensity = 3.0f;
-            light.direction = {0.0f, 0.0f, 1.0f};
+            // 25 degrees off the view axis: with the light exactly opposite the eye, V.H is 0 and the Fresnel term reflects
+            // all of it, so nothing is transmitted with or without shadows. The occluder still covers the centre ray.
+            light.direction = {0.42262f, 0.0f, 0.90631f};
             REQUIRE(f.r->addLight(f.scene, light).has_value());
             f.r->setCamera(frontCamera());
             Shot s;
