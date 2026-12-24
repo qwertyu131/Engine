@@ -69,6 +69,13 @@ Enable = 0 while a graph runs is a pause: `tickInteractivity` does nothing and t
 
 **Also accepted from the Batch C review:** the case keys `interact` and `hashOnly` of `run_golden.py` (a missing hash is a FAIL); `<nlohmann/json.hpp>` as the only extra include that `test_facade_includes.py` allows in the apps.
 
+**Q3 (Task 8 review): may the commit messages of this branch end with a second line, `Claude-Session: <url>`, after the `Co-Authored-By` trailer?** The Global Constraints name only the `Co-Authored-By` line. Every F16 commit since the start of Batch D has both, and so have the accepted F6 commits (for example `f198c16`, `f668162`, `00e703c`).
+
+| Option | Effect |
+|---|---|
+| A (as committed, provisional) | Both lines stay; the constraint reads "ends with `Co-Authored-By`, then `Claude-Session`". No history change. |
+| B | New commits have only `Co-Authored-By`. The pushed commits stay as they are, because a rewrite would need a force-push. |
+
 ## Global Constraints
 
 - Work on branch `f16-interactivity`. Never push `main`, never force-push. Do not edit `CLAUDE.md` (the F7 lane does). The repo is public: no user names, tokens or local paths outside `C:\tmp` in committed files.
