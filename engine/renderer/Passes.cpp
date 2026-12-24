@@ -974,7 +974,8 @@ Result<void> ModelRenderer::update(double time, bool loop) {
             return r;
         }
     }
-    for (const auto& [i, buffer] : materialExtBuffers_) { // plan F6 Task 5 (no shadow effect: no material version)
+    for (const auto& [i, buffer] : materialExtBuffers_) { // plan F6 Task 5; no material version: a
+        // transmission factor that crosses 0 changes the caster list of the opaque atlas, which is in its tile key
         const MaterialExtCB xb = materialExtData(i);
         if (auto r = dev_.updateBuffer(buffer, std::as_bytes(std::span(&xb, 1))); !r) {
             return r;

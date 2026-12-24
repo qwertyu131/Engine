@@ -25,7 +25,8 @@
 //                same front side with shadows on and off (the slab does not shadow the light it transmits), an opaque quad
 //                between the light and the slab (slab_occluded) darkens it; the opaque-caster atlas is cached like the
 //                other one, and a scene without a transmitting caster does not draw it (+ FL10_0). slab_occluder_factor:
-//                the occluder has the extension; it darkens the slab while its (animated) factor is 0.
+//                the occluder has the extension; it darkens the slab while its (animated) factor is 0;
+//                slab_occluder_transmission0: the same with a static transmissionFactor.
 //   hostile      transmission_ior0 / volume_thickness_huge / volume_black_thin / volume_distance_tiny /
 //                dispersion_huge / pointer_thickness_huge / pointer_dispersion_huge (+ D3D11 FL10_0): the centre stays
 //                non-black (no NaN), dispersion / thicknessFactor beyond 1e6 warn once ("clamped").
@@ -434,6 +435,16 @@ TEST_CASE("an object with a transmission factor of 0 shadows the light behind it
         CHECK(through[1] > 100);
         CHECK(again == opaque);
         done(f);
+        Fixture g = open(f06("slab_occluder_transmission0.gltf"));
+        Restore restoreG{*g.r};
+        restoreG.set("r.IBL.Intensity", "0");
+        restoreG.set("r.Shadow.Enable", "1");
+        REQUIRE(g.r->addLight(g.scene, light).has_value());
+        g.r->setCamera(frontCamera());
+        const std::array<int, 3> fixed = pixel(render(g), int(kSize) / 2, int(kSize) / 2);
+        MESSAGE("slab_occluder_transmission0 centre G: " << fixed[1]);
+        CHECK(sum(fixed) < 30);
+        done(g);
     }
     g_desc = descs.front();
 }

@@ -41,7 +41,8 @@ Layout:
                mip_none_shared (one image through a mipmapping and through a non-mipmapping sampler),
                slab_diffuse_transmission / slab_transmission / slab_occluded (a closed slab that transmits light; the
                last one with an opaque quad behind it), slab_occluder_factor (that quad with a
-               diffuseTransmissionFactor of 0, animated to 1).
+               diffuseTransmissionFactor of 0, animated to 1), slab_occluder_transmission0 (that
+               quad with a static transmissionFactor of 0).
 
 Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
 one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
@@ -689,6 +690,10 @@ def transmission_fixtures() -> dict[str, bytes]:
         files[name] = d.bytes()
     # slab_occluder_factor: slab_occluded (the last document above) whose occluder has the extension with factor 0, so it
     # is opaque, and an animation that sets the factor to 1 at t = 1.
+    # slab_occluder_transmission0: the same document with a static transmissionFactor of 0 on the occluder.
+    s = copy.deepcopy(d)
+    s.doc["materials"][1]["extensions"] = {"KHR_materials_transmission": {"transmissionFactor": 0.0}}
+    files["slab_occluder_transmission0.gltf"] = s.use("KHR_materials_transmission").bytes()
     d.doc["materials"][1]["extensions"] = {"KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": 0.0}}
     t_in = d.add(f32([0.0, 1.0, 2.0]), "SCALAR", 3, minmax=([0.0], [2.0]))
     t_out = d.add(f32([0.0, 1.0, 1.0]), "SCALAR", 3)
