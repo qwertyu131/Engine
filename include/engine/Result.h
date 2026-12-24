@@ -1,12 +1,10 @@
 #pragma once
-// Engine-wide error / result type (plan F3 Task 2). eng::rhi::Error and eng::rhi::Result are aliases of these, so
-// engine/asset (no GPU types) and engine/rhi report errors the same way and the facade (Task 4) passes them on.
+// The error / result type of every function that can fail. eng::rhi::Error and eng::rhi::Result name the same types.
 //
-// exitCode per the F2 Global Constraints: 2 = usage / IO / malformed input, 3 = backend not available,
-// 4 = validation error, 5 = device lost / GPU error.
+// exitCode, meant as the exit code of a program that stops on the error: 2 = usage / IO / malformed input, 3 = backend not
+// available, 4 = validation error, 5 = device lost / GPU error (0 = success, never in an Error).
 //
-// Needs C++23 (<expected>): only the C++23 targets (engine_rhi, engine_asset and their users) include it; the
-// `engine` core library stays C++20.
+// Needs C++23 (<expected>).
 #include <expected>
 #include <string>
 

@@ -4,8 +4,11 @@
 // flags and the source that last set it. A set from a source with lower priority than the current
 // one is rejected, so e.g. an ini file loaded after a console command cannot undo it.
 //
-// Threading: registration, lookup and listener management are thread-safe. Setting values and
-// reading them concurrently from several threads is not; mutate cvars from one thread.
+// Thread: registration, lookup and listener management are thread-safe. Setting values and
+// reading them concurrently from several threads is not: with a Renderer, the render thread sets and reads them (the
+// renderer reads its cvars there). A listener runs inside the call that changed the value, on its thread.
+// Errors: no function here returns an Error. A rejected value is `false` and a warning in the log, an unknown name `false`
+// or null. A CVar lives as long as its registry; the process-wide one (CVarRegistry::get) until the process ends.
 
 #include <cstdint>
 #include <functional>
@@ -22,8 +25,8 @@ namespace eng {
 
 // Priority order: a higher value wins. Equal priority overrides too (last writer wins).
 // Console is highest, above Code, as in Unreal (ECVF_SetByConsole > ECVF_SetByCode):
-// a value the user types at runtime is never overwritten by code (user decision 2026-11-27).
-// The platform ini overrides the project defaults, as in Unreal (plan F5 Task 2, owner decision 2026-12-02):
+// a value the user types at runtime is never overwritten by code.
+// The platform ini overrides the project defaults, as in Unreal:
 // Config/Default*.ini = ProjectIni < Config/<Platform>/<Platform>*.ini = PlatformIni < the user ini.
 enum class CVarSource : uint8_t {
     Default = 0,
@@ -40,8 +43,8 @@ enum class CVarFlags : uint32_t {
     None = 0,
     ReadOnly = 1,                // only Default and Code may set it
     RequiresRestart = 2,         // after CVarRegistry::markStarted() a new value waits (CVar::pendingValue) for the next start
-    RequiresPipelineRebuild = 4, // capability resolver must rebuild pipelines
-    Cheat = 8,
+    RequiresPipelineRebuild = 4, // the renderer rebuilds its glTF scenes at the next renderFrame
+    Cheat = 8,                   // information for the host; no rule here depends on it
 };
 
 constexpr CVarFlags operator|(CVarFlags a, CVarFlags b) {
@@ -72,7 +75,7 @@ public:
     [[nodiscard]] CVarSource source() const { return m_source; }
     [[nodiscard]] const CVarValue& value() const { return m_value; }
     [[nodiscard]] const CVarValue& defaultValue() const { return m_default; }
-    // Plan F5 Task 2: set on a RequiresRestart cvar after CVarRegistry::markStarted(): value() keeps the start value,
+    // Set on a RequiresRestart cvar after CVarRegistry::markStarted(): value() keeps the start value,
     // the new one waits here (Settings::pendingRestart, saved to the user ini). Empty otherwise.
     [[nodiscard]] const std::optional<CVarValue>& pendingValue() const { return m_pending; }
 
@@ -148,14 +151,14 @@ public:
     //   string: taken verbatim (no trimming)
     // Returns false if the cvar does not exist or the value is rejected.
     bool set(std::string_view name, std::string_view value, CVarSource source);
-    // Plan F6 Task 2 review: puts a registered cvar back to its default value at CVarSource::Default and clears a
+    // Puts a registered cvar back to its default value at CVarSource::Default and clears a
     // pending RequiresRestart value with its source floor, so every source can set it again (e.g. a test that forced a
     // value at Code restores the process-wide registry). Listeners fire only on an actual value change. A
     // RequiresRestart cvar after markStarted() keeps its running value (the restart rule of set()): only the pending
     // value is cleared and the source becomes Default. False if the cvar does not exist.
     bool reset(std::string_view name);
 
-    // Plan F5 Task 2 (ini layers): like set(), but an unregistered name is kept (the highest source wins, then the last
+    // For the ini layers: like set(), but an unregistered name is kept (the highest source wins, then the last
     // one) and applied when it registers; a value it then rejects is a warning and the default stays. `origin` (e.g.
     // "<file>:<line>") is shown by deferredNames(). False: empty name, or a registered cvar rejected the value.
     bool setOrDefer(std::string_view name, std::string_view value, CVarSource source, std::string_view origin = {});

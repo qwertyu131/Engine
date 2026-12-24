@@ -1,5 +1,6 @@
 // eng::Renderer facade (plan F3 Task 4, spec K-D). See include/engine/Renderer.h and docs/facade-changelog.md.
 #include <engine/Renderer.h>
+#include <engine/Version.h>
 
 #include "RendererImpl.h"
 
@@ -63,6 +64,14 @@ double msSince(std::chrono::steady_clock::time_point t0) {
 }
 
 } // namespace
+
+std::string_view versionString() {
+#define ENG_TEXT_(x) #x
+#define ENG_TEXT(x) ENG_TEXT_(x)
+    return ENG_TEXT(ENG_VERSION_MAJOR) "." ENG_TEXT(ENG_VERSION_MINOR) "." ENG_TEXT(ENG_VERSION_PATCH);
+#undef ENG_TEXT
+#undef ENG_TEXT_
+}
 
 Renderer::Renderer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Renderer::~Renderer() = default;
@@ -758,6 +767,15 @@ void Renderer::resize(uint32_t width, uint32_t height) {
 
 const DeviceCaps& Renderer::caps() const {
     return impl_->caps;
+}
+
+rhi::NativeHandles Renderer::nativeHandles() const {
+    if (impl_->dev) {
+        return impl_->dev->nativeHandles();
+    }
+    rhi::NativeHandles none; // finish() destroyed the device
+    none.backend = impl_->caps.backend;
+    return none;
 }
 
 SceneInfo Renderer::sceneInfo(SceneHandle handle) const {

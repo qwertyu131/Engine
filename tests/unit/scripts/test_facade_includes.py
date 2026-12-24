@@ -1,10 +1,11 @@
 """K-D (spec §14, plan F3 Task 4): apps/headless and apps/viewer use only the public facade include/engine/*.h.
 
 Mechanical check, two parts:
-  - includes: every #include of apps/** names a standard header, a public facade header <engine/...>, Dear ImGui
+  - includes: every #include of apps/** names a standard header, an existing public header <engine/...>, Dear ImGui
     (<imgui.h>, the facade's debug UI), an app-local header (or one of apps/common, plan F7 Task 8), or a tools/golden header (PNG / UTF-8 helpers of the test
     tooling); never an engine-internal path (core/, rhi/, asset/, scene/, renderer/, platform/, ui/) or a moved
-    built-in scene header;
+    built-in scene header. The RHI's pipeline, bind-group and command types (engine/rhi/RhiTypes.h, plan F7 Task 9) are
+    internal: no app and no public header includes them;
   - CMake: the apps link engine::facade and no other engine:: target.
 """
 from __future__ import annotations
@@ -22,6 +23,17 @@ MOVED = {"Scenes.h", "SceneUtil.h", "Ibl.h"}  # the F2 built-in scenes, now engi
 GOLDEN_TOOLS = {"Image.h", "Utf8.h"}           # tools/golden (test tooling, not the engine)
 
 
+def include_error(kind: str, name: str, local: set[str]) -> str | None:
+    """Why a host must not write this #include, None when it may. `local`: the header names of the app."""
+    if name.startswith(INTERNAL) or name in MOVED or name.split("/")[-1] == "RhiTypes.h":
+        return "engine-internal"
+    if kind == '"' and name not in local and name not in GOLDEN_TOOLS:
+        return "not an app-local or tools/golden header"
+    if kind == "<" and "/" in name and not (name.startswith("engine/") and (REPO / "include" / name).is_file()):
+        return "not a public header of include/engine"
+    return None
+
+
 def violations() -> list[str]:
     bad = []
     for f in sorted(APPS.rglob("*")):
@@ -32,12 +44,8 @@ def violations() -> list[str]:
             kind, name = m.group(1), m.group(2)
             close = '"' if kind == '"' else ">"
             rel = f"{f.relative_to(REPO).as_posix()}: #include {kind}{name}{close}"
-            if name.startswith(INTERNAL) or name in MOVED:
-                bad.append(rel + " (engine-internal)")
-            elif kind == '"' and name not in local and name not in GOLDEN_TOOLS:
-                bad.append(rel + " (not an app-local or tools/golden header)")
-            elif kind == "<" and "/" in name and not name.startswith("engine/"):
-                bad.append(rel + " (a path outside include/engine)")
+            if why := include_error(kind, name, local):
+                bad.append(f"{rel} ({why})")
     return bad
 
 
@@ -64,10 +72,24 @@ class FacadeIncludes(unittest.TestCase):
         self.assertEqual(engine_targets(), [])
 
     def test_check_catches_an_internal_include(self):
-        # The pattern itself (a regression in the regexes would make the two checks above vacuous).
-        m = INCLUDE.search('#include "rhi/Rhi.h"\n')
-        self.assertIsNotNone(m)
-        self.assertTrue(m.group(2).startswith(INTERNAL))
+        # The rule itself (a regression in the pattern would make the checks above vacuous).
+        for line in ('#include "rhi/Rhi.h"', '#include "rhi/RhiTypes.h"', '#include "RhiTypes.h"',
+                     '#include <engine/rhi/RhiTypes.h>', '#include "../../engine/rhi/RhiTypes.h"',
+                     "#include <engine/NoSuchHeader.h>"):
+            with self.subTest(line):
+                m = INCLUDE.search(line + "\n")
+                self.assertIsNotNone(m)
+                self.assertIsNotNone(include_error(m.group(1), m.group(2), {"RhiTypes.h"}))
+        self.assertIsNone(include_error("<", "engine/Renderer.h", set()))
+
+    def test_public_headers_hold_no_pipeline_or_command_types(self):
+        self.assertTrue((REPO / "engine" / "rhi" / "RhiTypes.h").is_file())
+        for h in sorted((REPO / "include" / "engine").rglob("*.h")):
+            with self.subTest(h.name):
+                text = h.read_text(encoding="utf-8")
+                self.assertNotIn("RhiTypes.h", [n.split("/")[-1] for _, n in INCLUDE.findall(text)])
+                self.assertNotRegex(text, r"\b(struct|class|enum class) (GraphicsPipelineDesc|BindGroupDesc|"
+                                          r"RenderPassDesc|TextureDesc|SwapchainDesc|ShaderBlob)\b")
 
 
 if __name__ == "__main__":

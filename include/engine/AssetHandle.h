@@ -1,5 +1,6 @@
 #pragma once
-// Facade handles (spec K-D, plan F3 Task 4). Plain ids issued by eng::Renderer; 0 = null.
+// Facade handles (spec K-D): plain ids issued by one eng::Renderer and unknown to every other; 0 = null. A released id is
+// never issued again. What a function does with an unknown handle: engine/Renderer.h.
 #include <cstdint>
 
 namespace eng {
@@ -11,7 +12,7 @@ struct AssetHandle {
     friend bool operator==(AssetHandle, AssetHandle) = default;
 };
 
-// An instantiated scene of an asset (one glTF scene, rest pose in F3).
+// An instantiated scene of an asset (one glTF scene, or a built-in one).
 struct SceneHandle {
     uint32_t id = 0;
     explicit operator bool() const { return id != 0; }

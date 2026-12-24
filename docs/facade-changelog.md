@@ -2,8 +2,45 @@
 
 The library facade is `include/engine/*.h`. Hosts (`apps/headless`, `apps/viewer`, later other applications) use only
 these headers and link only the CMake target `engine::facade`; `tests/unit/scripts/test_facade_includes.py` checks both
-mechanically. The facade is frozen from F7 (semver; every change after that is a versioned entry here). Changes before
-the freeze are logged below.
+mechanically. The facade is versioned from 1.0.0 on (plan F7 Task 9): every version has an entry `## <x.y.z>` here, the
+newest first. The changes before 1.0.0 are logged below it by phase, the oldest first.
+
+To change a public header: edit it, raise `include/engine/Version.h` and `project(Engine VERSION ...)` as the rule below
+says, add the entry here, then run `python scripts/facade_api.py --update`, which refuses a version that is too low.
+`tests/unit/scripts/test_facade_api.py` fails until the four agree.
+
+## 1.0.0 (plan F7 Task 9): review and freeze
+
+**The versioning rule.** Semantic versioning of the source interface: the declarations in `include/engine/**/*.h`, as
+`docs/facade-api.txt` lists them.
+
+| Change | Version |
+|---|---|
+| a declaration removed, changed or moved | MAJOR |
+| declarations only added: functions, struct members, enumerators (members and enumerators are appended) | MINOR |
+| no declaration differs (a comment, an inline body, a private member, a fix in the library) | PATCH |
+
+- **A host must handle unknown enumerators** (a `default:` in a switch): `rhi::Backend`, `rhi::Format`, `AssetState`,
+  `FeatureState`, `platform::Key` and the others can grow in a MINOR version.
+- The binary interface is not covered. The library is static; a host is rebuilt with it, with the same toolchain.
+- Not part of the versioned interface: texts for people (error and log messages, `FeatureStatus` rows, permutation names) and
+  the rendered images. The cvars and their defaults are logged here, but the snapshot does not cover them.
+
+**Review of the public headers.**
+
+| Result | Header |
+|---|---|
+| new: `ENG_VERSION_MAJOR` / `MINOR` / `PATCH` and `eng::versionString()`, the version of the linked library | `Version.h` |
+| new: `Renderer::nativeHandles()`: the device and queue of the backend, borrowed, valid until `finish()`; after it every pointer is null | `Renderer.h` |
+| removed: the types hosts have no use for moved unchanged to `engine/rhi/RhiTypes.h` (internal): the resource handles, buffer, texture, sampler, shader, pipeline and bind-group descriptions, commands, swapchain, `rhi::Image`. `Backend`, `Format` and its helpers, `Error` / `Result` / the exit codes and `NativeHandles` stay (plan F7 D8) | `rhi/Types.h` |
+| the stale "frozen from F7" and "additions before the F7 freeze" comments are gone; the header states the contract: the render thread, the errors, unknown handles, what stays valid after `finish()`. The functions are grouped by subject, no signature changed | `Renderer.h` |
+| every function whose behaviour differs from that contract, or that needs more, says so: `create` (which exit code when), `readback`, `resize`, `setVsync`, `beginUi`, `setMaterialVariant` with -1, `capabilityTable` for an unknown scene, the static functions (any thread) | `Renderer.h` |
+| corrected: comments of features that render since F6 ("supported from F6", "renders from F6", "rest pose in F3", light positions at t = 0) | `Scene.h`, `AssetHandle.h` |
+| thread and errors stated: the thread that created the window, only `create` fails; hosts do not derive from `Window` | `Window.h` |
+| thread and errors stated: the render thread, false / null for unknown names and rejected values; needs no `Renderer` | `Settings.h`, `CVar.h` |
+| thread and errors stated: pure functions, any thread; only `capsFromJson` returns an error | `rhi/Types.h`, `rhi/DeviceCaps.h`, `Version.h` |
+| thread and errors stated: messages, not `eng::Error`; unknown scene = no animations | `LayerSpec.h` |
+| plain values; checked, comments only | `Camera.h`, `Result.h`, `AssetHandle.h` |
 
 ## F3 (plan F3 Task 4): first version
 

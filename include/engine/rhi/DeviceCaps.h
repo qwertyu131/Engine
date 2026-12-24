@@ -1,13 +1,12 @@
 #pragma once
-// What a device really supports, queried from the backend (spec §5.3, §6.1, §6.2). Plan F2 Task 2 filled
-// the identity fields; Task 7 adds the capability table (limits, formats, features), `headless --dump-caps`
-// and the viewer's DeviceCaps panel, which both list the fields through forEachCapsField().
+// What a device really supports, queried from the backend (spec §5.3, §6.1, §6.2): Renderer::caps(). `headless --dump-caps`
+// and the viewer's DeviceCaps panel list the fields through forEachCapsField().
 //
-// Meaning of the feature fields: what the device / feature level SUPPORTS (as reported by the API), not
-// what the RHI enables. The Vulkan backend enables dynamicRendering, (plan F3 Task 3) the texture compression
-// features (BC / ETC2 / ASTC LDR) the device has and (plan F3 Task 4) VK_KHR_maintenance5 when present (point-list
-// pipelines without a PointSize write); the D3D11 backend gets a
-// feature level's whole feature set implicitly.
+// Meaning of the feature fields: what the device / feature level SUPPORTS (as reported by the API), not what the renderer
+// uses.
+//
+// A plain value; every function here is pure: any thread, and no errors except capsFromJson's. New fields are additions
+// (engine/Version.h).
 #include "Types.h"
 
 #include <cstdint>
@@ -23,8 +22,8 @@ namespace eng::rhi {
 // Per-format support, optimal tiling / 2D texture:
 //   sample = shader load / sample (D3D11 SHADER_LOAD; Vulkan SAMPLED_IMAGE), filter = linear filtering
 //   (D3D11 SHADER_SAMPLE; Vulkan SAMPLED_IMAGE_FILTER_LINEAR), render = colour attachment, blend = colour
-//   attachment with blending, depth = depth / stencil attachment, vertex = vertex buffer element, mipGen (plan F6
-//   Task 7) = ICommandList::generateMips works on it (D3D11 MIP_AUTOGEN; D3D12 render + filter;
+//   attachment with blending, depth = depth / stencil attachment, vertex = vertex buffer element, mipGen = the
+//   renderer can make its mip chain on the GPU (D3D11 MIP_AUTOGEN; D3D12 render + filter;
 //   Vulkan BLIT_SRC + BLIT_DST + SAMPLED_IMAGE_FILTER_LINEAR, the linear vkCmdBlitImage chain).
 struct FormatCaps {
     bool sample = false;
@@ -62,7 +61,7 @@ struct DeviceCaps {
     uint32_t maxColorAttachments = 0; // simultaneous render targets
     uint32_t maxVertexAttributes = 0; // vertex input elements
     uint64_t maxUniformBufferBytes = 0; // one uniform / constant buffer binding
-    // Plan F6 Task 2: D3D11 16 at every feature level; Vulkan limits.maxSamplerAnisotropy when the samplerAnisotropy
+    // D3D11 and D3D12: 16 at every feature level; Vulkan limits.maxSamplerAnisotropy when the samplerAnisotropy
     // feature is enabled, else 1 (no anisotropic filtering).
     uint32_t maxSamplerAnisotropy = 1;
     BindingLimits maxBindingsPerStage;
@@ -90,7 +89,7 @@ struct DeviceCaps {
     bool bindless = false;         // descriptor indexing (runtime arrays, non-uniform indexing, partially bound)
     bool timestampQueries = false; // GPU timestamps on the graphics queue
 
-    friend bool operator==(const DeviceCaps&, const DeviceCaps&) = default; // plan F5 Task 3 (capsFromJson round trip)
+    friend bool operator==(const DeviceCaps&, const DeviceCaps&) = default;
 };
 
 // Value of one field for forEachCapsField: bool, number, string or a format entry.
@@ -108,9 +107,9 @@ std::string toString(const FormatCaps& f);
 // "note" when not empty. Two-space indented, trailing newline.
 std::string capsToJson(const DeviceCaps& caps, std::string_view note);
 
-// Plan F5 Task 3: the inverse of capsToJson (docs/caps/*.json, `headless --dump-caps`): every field present with its
-// type ("note" ignored, formatSupport in file order). Error{2, "caps JSON: <reason>"} for malformed or truncated JSON,
-// a missing or wrongly typed field, a number out of range, or an unknown backend / format name.
+// The inverse of capsToJson (docs/caps/*.json, `headless --dump-caps`): every field present with its type ("note" ignored,
+// formatSupport in file order). Error{2, "caps JSON: <reason>"} for malformed or truncated JSON, a missing or wrongly typed
+// field (a file of an older version lacks the newer fields), a number out of range, or an unknown backend / format name.
 Result<DeviceCaps> capsFromJson(std::string_view json);
 
 } // namespace eng::rhi

@@ -344,6 +344,17 @@ if(ENG_ASAN AND MSVC)
     set_tests_properties(unit.rhi.shader_pack PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
 endif()
 
+# --- facade version (F7 Task 9) ------------------------------------------------------------------
+# The version compiled into the library equals the header's and the CMake project's. No GPU. The snapshot of the public
+# headers (docs/facade-api.txt) is checked by tests/unit/scripts/test_facade_api.py.
+add_executable(facade_version_tests facade/test_version.cpp)
+target_link_libraries(facade_version_tests PRIVATE engine::facade)
+target_compile_definitions(facade_version_tests PRIVATE ENG_TEST_PROJECT_VERSION="${PROJECT_VERSION}")
+if(MSVC)
+    target_compile_options(facade_version_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+endif()
+add_test(NAME unit.facade.version COMMAND facade_version_tests)
+
 # --- renderer facade (F3 Task 4) -----------------------------------------------------------------
 # renderer_unit_tests links only engine::facade (include/engine/*.h, spec K-D) + nlohmann/json + doctest: no
 # engine-internal include path. One ctest entry per backend; an absent backend is exit 77 = ctest Skipped.

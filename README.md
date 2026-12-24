@@ -52,7 +52,9 @@ until the asset is ready, `instantiate`, `readback`. Notes:
   match). Programs need C++23 and the Visual C++ runtime.
 - The environment of the tests (`Cannon_Exterior.hdr`) is not installed. The installed programs use
   `r.IBL.Environment=builtin`; set the cvar to your own `.hdr` file.
-- `docs/facade-changelog.md` (installed as `CHANGELOG.md`) lists every change of the public headers.
+- `docs/facade-changelog.md` (installed as `CHANGELOG.md`) lists every change of the public headers and the versioning rule:
+  semantic versioning of the source interface, `engine/Version.h`. Handle unknown enumerators: they are MINOR additions.
+  `python scripts/facade_api.py --check` compares the headers with the snapshot `docs/facade-api.txt`.
 
 ## Layout
 

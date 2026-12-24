@@ -1,12 +1,15 @@
 #pragma once
-// The --layer option syntax of apps/headless and apps/viewer (plan F4 Task 7), header-only so both hosts parse it the
-// same way through the facade:
+// The --layer option syntax of apps/headless and apps/viewer, header-only so every host parses it the same way through the
+// facade:
 //
 //   anim=<i|name>[,time=<s>][,weight=<w>][,root=<node i|name>]...[,exclude=<node i|name>]...[,loop=0|1]
 //
 // anim is required; time defaults to 0 (seconds, finite), weight to 1 ([0, 1]), loop to 1. root / exclude may repeat
-// (Renderer::AnimationLayer maskRoots / maskExclude; no root = a full-body layer). A value of decimal digits only is an
+// (AnimationLayer::maskRoots / maskExclude; no root = a full-body layer). A value of decimal digits only is an
 // index, anything else a name (the first animation / node with that name, Renderer::findNode).
+//
+// Thread: parseLayerSpec any thread, resolveLayerSpec the render thread (it asks the Renderer). Errors are messages for the
+// user (std::string), not eng::Error. An unknown scene has no animations: "anim=<v>: no such animation (0 animations)".
 #include <engine/Renderer.h>
 
 #include <charconv>

@@ -4,6 +4,7 @@
 # MSVC does not provide it under /std:c++20), as tools/golden does. The `engine` core library stays C++20.
 add_library(engine_rhi STATIC
     Rhi.h
+    RhiTypes.h
     Types.h
     Types.cpp
     DeviceCaps.h

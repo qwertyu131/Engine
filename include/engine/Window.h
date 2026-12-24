@@ -1,6 +1,10 @@
 #pragma once
-// Native window (plan F2 Task 6; spec §5.2 platform/). Win32 for now (engine/platform/win32); X11 / Wayland,
-// Cocoa / UIKit, Android and the Emscripten canvas come with their phases.
+// Native window (spec §5.2 platform/), Win32 only in this version. A host may bring its own window instead: the renderer
+// needs only its native handle (RendererDesc::window), Renderer::beginUi only InputEvents.
+//
+// Thread: the thread that created a Window makes every call on it and destroys it (the operating system delivers its messages
+// there); with a Renderer on it, that is the render thread. Destroy the Renderer (or call its finish()) before the Window.
+// Errors: only create can fail. The host uses the class, it does not derive from it: new pure virtual functions are additions.
 //
 // The window owns DPI awareness (per-monitor v2 on Windows): sizes are physical pixels, dpiScale() is
 // the monitor scale (1.0 = 96 DPI). Input is queued as platform-neutral events for the UI layer.
@@ -25,8 +29,7 @@ struct WindowDesc {
 enum class Key : uint8_t {
     None, Tab, Left, Right, Up, Down, PageUp, PageDown, Home, End, Insert, Delete, Backspace, Space, Enter, Escape,
     A, C, V, X, Y, Z, F12, Ctrl, Shift, Alt,
-    F, // plan F3 Task 8: the viewer's fit-camera key (appended: the earlier values keep their numbers)
-    F1, // plan F5 Task 7: the viewer's console focus key (appended)
+    F, F1, // new keys are appended: the earlier values keep their numbers
 };
 
 struct InputEvent {
@@ -50,26 +53,27 @@ public:
         friend bool operator==(Position, Position) = default;
     };
 
-    // Error{2, ...} if the window cannot be created.
+    // Shows the window. Error{2, ...} if it cannot be created.
     static rhi::Result<std::unique_ptr<Window>> create(const WindowDesc& desc);
     virtual ~Window() = default;
 
     virtual void* nativeHandle() const = 0; // HWND on Windows
     virtual void pollEvents() = 0;          // handles every pending message, never blocks
-    // Blocks until a message arrives or timeoutMs passes, then handles every pending message (the viewer's
-    // minimised loop, plan F3 Task 1: no busy spin while nothing is drawn).
+    // Blocks until a message arrives or timeoutMs passes, then handles every pending message (for a
+    // minimised window: no busy spin while nothing is drawn).
     virtual void waitEvents(uint32_t timeoutMs) = 0;
     virtual Size size() const = 0;          // client area in physical pixels; 0 x 0 while minimised
     virtual Position position() const = 0;  // outer top-left corner in screen pixels (WindowDesc::x, y)
     virtual bool minimized() const = 0;
-    virtual bool shouldClose() const = 0;   // the user closed the window
+    virtual bool shouldClose() const = 0;   // the user asked to close it; it stays open until the host destroys it
     virtual float dpiScale() const = 0;
     virtual std::vector<InputEvent> takeEvents() = 0; // input since the last call
-    // Files dropped onto the window since the last call (UTF-8 paths, plan F3 Task 8: the viewer's drag-and-drop;
-    // Win32 WM_DROPFILES, the window accepts drops from creation).
+    // Files dropped onto the window since the last call (UTF-8 paths; Win32 WM_DROPFILES, the window accepts drops from
+    // creation).
     virtual std::vector<std::string> takeDroppedFiles() = 0;
 
-    // Programmatic control (viewer --script resize). The OS may clamp the size; size() tells the result.
+    // Programmatic control; pending messages are handled as in pollEvents. The OS may clamp the size: size() tells the result.
+    // setClientSize restores a minimised window.
     virtual void setClientSize(uint32_t width, uint32_t height) = 0;
     virtual void minimize() = 0;
     virtual void restore() = 0;

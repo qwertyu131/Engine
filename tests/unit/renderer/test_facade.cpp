@@ -28,8 +28,11 @@
 //                        midpoint = a 1 x 1 texture of that value);
 //   f03/missing          Review Focus 4: no material (default material), no normals, no tangents with a normal map, no
 //                        UVs with a texture: each drawn; non-finite tangent input: renders with validation 0.
+//   versionString()      the version of Version.h (plan F7 Task 9);
+//   nativeHandles()      the device and queue of the backend, nothing of another backend, all null after finish().
 // Every case ends with finish() (every GPU object released, GPU idle) and validation 0.
 #include <engine/Renderer.h>
+#include <engine/Version.h>
 
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
@@ -521,6 +524,39 @@ TEST_CASE("a skin without inverseBindMatrices renders with identity matrices (f0
     CHECK_FALSE(isBackground(pixel(img, moved[0], moved[1])));
     CHECK(isBackground(pixel(img, rest[0], rest[1])));
     done(f);
+}
+
+TEST_CASE("versionString() is the version of the headers") {
+    CHECK(eng::versionString() == std::to_string(ENG_VERSION_MAJOR) + "." + std::to_string(ENG_VERSION_MINOR) + "." +
+                                      std::to_string(ENG_VERSION_PATCH));
+}
+
+TEST_CASE("nativeHandles(): the device and queue of the backend until finish()") {
+    eng::RendererDesc d = g_desc;
+    d.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
+    d.assetDir = u8(ENG_TEST_ASSET_DIR);
+    auto r = eng::Renderer::create(d);
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    const auto check = [&](bool live) {
+        const eng::rhi::NativeHandles h = (*r)->nativeHandles();
+        const bool vulkan = live && d.backend == eng::rhi::Backend::Vulkan;
+        const bool d3d11 = live && d.backend == eng::rhi::Backend::D3D11;
+        const bool d3d12 = live && d.backend == eng::rhi::Backend::D3D12;
+        CHECK((h.backend == d.backend));
+        CHECK((h.vkInstance != nullptr) == vulkan);
+        CHECK((h.vkPhysicalDevice != nullptr) == vulkan);
+        CHECK((h.vkDevice != nullptr) == vulkan);
+        CHECK((h.vkQueue != nullptr) == vulkan);
+        CHECK((h.d3d11Device != nullptr) == d3d11);
+        CHECK((h.d3d11Context != nullptr) == d3d11);
+        CHECK((h.d3d12Device != nullptr) == d3d12);
+        CHECK((h.d3d12Queue != nullptr) == d3d12);
+    };
+    check(true);
+    const auto f = (*r)->finish();
+    REQUIRE_MESSAGE(f.has_value(), (f ? std::string() : f.error().message));
+    check(false);
+    CHECK((*r)->validationErrorCount() == 0);
 }
 
 } // TEST_SUITE

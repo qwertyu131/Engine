@@ -1,0 +1,561 @@
+version 1.0.0
+[engine/AssetHandle.h]
+#include <cstdint>
+eng: struct AssetHandle
+eng::AssetHandle: uint32_t id = 0;
+eng::AssetHandle: explicit operator bool() const;
+eng::AssetHandle: friend bool operator==(AssetHandle, AssetHandle) = default;
+eng: struct SceneHandle
+eng::SceneHandle: uint32_t id = 0;
+eng::SceneHandle: explicit operator bool() const;
+eng::SceneHandle: friend bool operator==(SceneHandle, SceneHandle) = default;
+[engine/CVar.h]
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+eng: enum class CVarSource : uint8_t
+eng::CVarSource: Default = 0
+eng::CVarSource: Scalability = 1
+eng::CVarSource: ProjectIni = 2
+eng::CVarSource: PlatformIni = 3
+eng::CVarSource: UserIni = 4
+eng::CVarSource: CommandLine = 5
+eng::CVarSource: Code = 6
+eng::CVarSource: Console = 7
+eng: enum class CVarFlags : uint32_t
+eng::CVarFlags: None = 0
+eng::CVarFlags: ReadOnly = 1
+eng::CVarFlags: RequiresRestart = 2
+eng::CVarFlags: RequiresPipelineRebuild = 4
+eng::CVarFlags: Cheat = 8
+eng: constexpr CVarFlags operator|(CVarFlags a, CVarFlags b);
+eng: constexpr CVarFlags operator&(CVarFlags a, CVarFlags b);
+eng: constexpr CVarFlags operator~(CVarFlags a);
+eng: constexpr CVarFlags& operator|=(CVarFlags& a, CVarFlags b);
+eng: constexpr CVarFlags& operator&=(CVarFlags& a, CVarFlags b);
+eng: constexpr bool hasFlag(CVarFlags set, CVarFlags flag);
+eng: using CVarValue = std::variant<bool, int32_t, float, std::string>;
+eng: std::string_view cvarSourceName(CVarSource source);
+eng: class CVarRegistry;
+eng: class CVar
+eng::CVar: CVar(const CVar&) = delete;
+eng::CVar: CVar& operator=(const CVar&) = delete;
+eng::CVar: [[nodiscard]] std::string_view name() const;
+eng::CVar: [[nodiscard]] std::string_view help() const;
+eng::CVar: [[nodiscard]] CVarFlags flags() const;
+eng::CVar: [[nodiscard]] CVarSource source() const;
+eng::CVar: [[nodiscard]] const CVarValue& value() const;
+eng::CVar: [[nodiscard]] const CVarValue& defaultValue() const;
+eng::CVar: [[nodiscard]] const std::optional<CVarValue>& pendingValue() const;
+eng::CVar: [[nodiscard]] bool getBool() const;
+eng::CVar: [[nodiscard]] int32_t getInt() const;
+eng::CVar: [[nodiscard]] float getFloat() const;
+eng::CVar: [[nodiscard]] const std::string& getString() const;
+eng::CVar: bool set(CVarValue v, CVarSource source);
+eng: class CVarRegistry
+eng::CVarRegistry: using Listener = std::function<void(const CVar&)>;
+eng::CVarRegistry: static CVarRegistry& get();
+eng::CVarRegistry: CVarRegistry();
+eng::CVarRegistry: ~CVarRegistry();
+eng::CVarRegistry: CVarRegistry(const CVarRegistry&) = delete;
+eng::CVarRegistry: CVarRegistry& operator=(const CVarRegistry&) = delete;
+eng::CVarRegistry: CVar* registerBool(std::string_view name, bool def, std::string_view help, CVarFlags flags = CVarFlags::None);
+eng::CVarRegistry: CVar* registerInt(std::string_view name, int32_t def, std::string_view help, CVarFlags flags = CVarFlags::None, std::optional<int32_t> min = std::nullopt, std::optional<int32_t> max = std::nullopt);
+eng::CVarRegistry: CVar* registerFloat(std::string_view name, float def, std::string_view help, CVarFlags flags = CVarFlags::None, std::optional<float> min = std::nullopt, std::optional<float> max = std::nullopt);
+eng::CVarRegistry: CVar* registerString(std::string_view name, std::string_view def, std::string_view help, CVarFlags flags = CVarFlags::None);
+eng::CVarRegistry: [[nodiscard]] CVar* find(std::string_view name) const;
+eng::CVarRegistry: bool set(std::string_view name, std::string_view value, CVarSource source);
+eng::CVarRegistry: bool reset(std::string_view name);
+eng::CVarRegistry: bool setOrDefer(std::string_view name, std::string_view value, CVarSource source, std::string_view origin = {});
+eng::CVarRegistry: [[nodiscard]] std::vector<std::string> deferredNames() const;
+eng::CVarRegistry: void markStarted();
+eng::CVarRegistry: [[nodiscard]] bool started() const;
+eng::CVarRegistry: void forEach(const std::function<void(const CVar&)>& fn) const;
+eng::CVarRegistry: uint64_t onChanged(Listener listener);
+eng::CVarRegistry: void removeListener(uint64_t id);
+[engine/Camera.h]
+#include <array>
+#include <cstdint>
+eng: struct Camera
+eng::Camera: std::array<float, 3> position{0.0f, 0.0f, 1.0f};
+eng::Camera: std::array<float, 3> target{0.0f, 0.0f, 0.0f};
+eng::Camera: std::array<float, 3> up{0.0f, 1.0f, 0.0f};
+eng::Camera: float yfov = 0.785398163f;
+eng::Camera: float znear = 0.01f;
+eng::Camera: float zfar = 100.0f;
+eng::Camera: enum class Projection : uint8_t
+eng::Camera::Projection: Perspective
+eng::Camera::Projection: Orthographic
+eng::Camera: projection{};
+eng::Camera: float xmag = 1.0f, ymag = 1.0f;
+eng::Camera: float aspectRatio = 0.0f;
+[engine/LayerSpec.h]
+#include <engine/Renderer.h>
+#include <charconv>
+#include <cmath>
+#include <expected>
+#include <format>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <tuple>
+#include <vector>
+eng: struct LayerSpec
+eng::LayerSpec: std::string anim;
+eng::LayerSpec: double time = 0.0;
+eng::LayerSpec: float weight = 1.0f;
+eng::LayerSpec: bool loop = true;
+eng::LayerSpec: std::vector<std::string> roots, excludes;
+eng::layer_spec_detail: inline bool isIndex(std::string_view v);
+eng: inline std::expected<LayerSpec, std::string> parseLayerSpec(std::string_view spec);
+eng: inline std::expected<AnimationLayer, std::string> resolveLayerSpec(const Renderer& renderer, SceneHandle scene, const LayerSpec& spec);
+[engine/Renderer.h]
+#include <engine/AssetHandle.h>
+#include <engine/Camera.h>
+#include <engine/Result.h>
+#include <engine/Scene.h>
+#include <engine/Settings.h>
+#include <engine/Window.h>
+#include <engine/rhi/DeviceCaps.h>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <span>
+#include <string_view>
+#include <vector>
+eng: struct NativeWindow
+eng::NativeWindow: void* handle = nullptr;
+eng: struct Image
+eng::Image: uint32_t width = 0;
+eng::Image: uint32_t height = 0;
+eng::Image: std::vector<uint8_t> rgba8;
+eng: struct RendererDesc
+eng::RendererDesc: rhi::Backend backend = rhi::Backend::Vulkan;
+eng::RendererDesc: bool validation = true;
+eng::RendererDesc: bool gpuValidation = true;
+eng::RendererDesc: bool warp = false;
+eng::RendererDesc: int adapterIndex = -1;
+eng::RendererDesc: int d3d11FeatureLevelCap = 0;
+eng::RendererDesc: NativeWindow window;
+eng::RendererDesc: uint32_t width = 256, height = 256;
+eng::RendererDesc: bool vsync = true;
+eng::RendererDesc: bool debugUi = false;
+eng::RendererDesc: std::filesystem::path shaderDir;
+eng::RendererDesc: std::filesystem::path assetDir;
+eng: class Renderer
+eng::Renderer: static Result<std::unique_ptr<Renderer>> create(const RendererDesc& desc);
+eng::Renderer: ~Renderer();
+eng::Renderer: Renderer(const Renderer&) = delete;
+eng::Renderer: Renderer& operator=(const Renderer&) = delete;
+eng::Renderer: Result<void> finish();
+eng::Renderer: static std::span<const rhi::Backend> compiledBackends();
+eng::Renderer: static std::span<const std::string_view> builtinScenes();
+eng::Renderer: const rhi::DeviceCaps& caps() const;
+eng::Renderer: rhi::NativeHandles nativeHandles() const;
+eng::Renderer: Settings& settings();
+eng::Renderer: uint32_t validationErrorCount() const;
+eng::Renderer: Result<AutoDetectResult> autoDetectScalability();
+eng::Renderer: Result<AssetHandle> loadAsset(const std::filesystem::path& path);
+eng::Renderer: Result<AssetHandle> loadAssetAsync(const std::filesystem::path& path);
+eng::Renderer: AssetStatus assetStatus(AssetHandle asset) const;
+eng::Renderer: void pollAssets();
+eng::Renderer: Result<void> waitForAsset(AssetHandle asset);
+eng::Renderer: const AssetInfo* assetInfo(AssetHandle asset) const;
+eng::Renderer: void releaseAsset(AssetHandle asset);
+eng::Renderer: Result<SceneHandle> instantiate(AssetHandle asset, int sceneIndex = -1);
+eng::Renderer: void destroyScene(SceneHandle scene);
+eng::Renderer: void setActiveScene(SceneHandle scene);
+eng::Renderer: SceneInfo sceneInfo(SceneHandle scene) const;
+eng::Renderer: std::vector<FeatureStatus> capabilityTable(SceneHandle scene) const;
+eng::Renderer: void setCamera(const Camera& camera);
+eng::Renderer: Camera fitCamera(SceneHandle scene, float aspect) const;
+eng::Renderer: void setTime(double seconds);
+eng::Renderer: Result<void> renderFrame();
+eng::Renderer: Result<Image> readback();
+eng::Renderer: void requestCapture();
+eng::Renderer: void resize(uint32_t width, uint32_t height);
+eng::Renderer: Result<void> setVsync(bool vsync);
+eng::Renderer: void beginUi(float deltaSeconds, float dpiScale, std::span<const platform::InputEvent> events);
+eng::Renderer: FrameStats frameStats() const;
+eng::Renderer: std::vector<LightInfo> lights(SceneHandle scene) const;
+eng::Renderer: bool setLightEnabled(SceneHandle scene, uint32_t index, bool enabled);
+eng::Renderer: Result<uint32_t> addLight(SceneHandle scene, const LightInfo& light);
+eng::Renderer: std::vector<AnimationInfo> animations(SceneHandle scene) const;
+eng::Renderer: Result<void> setActiveAnimations(SceneHandle scene, std::span<const uint32_t> indices);
+eng::Renderer: std::vector<uint32_t> activeAnimations(SceneHandle scene) const;
+eng::Renderer: std::vector<NodeInfo> nodes(SceneHandle scene) const;
+eng::Renderer: Result<uint32_t> findNode(SceneHandle scene, std::string_view name) const;
+eng::Renderer: Result<void> setAnimationLayers(SceneHandle scene, std::span<const AnimationLayer> layers);
+eng::Renderer: std::vector<AnimationLayer> animationLayers(SceneHandle scene) const;
+eng::Renderer: Result<Mat4> nodeWorldMatrix(SceneHandle scene, uint32_t node) const;
+eng::Renderer: uint32_t sceneCameraCount(SceneHandle scene) const;
+eng::Renderer: Result<Camera> sceneCamera(SceneHandle scene, uint32_t index) const;
+eng::Renderer: std::vector<std::string> materialVariants(SceneHandle scene) const;
+eng::Renderer: Result<void> setMaterialVariant(SceneHandle scene, int variant);
+eng::Renderer: int materialVariant(SceneHandle scene) const;
+[engine/Result.h]
+#include <expected>
+#include <string>
+eng: struct Error
+eng::Error: int exitCode = 2;
+eng::Error: std::string message;
+eng: template <class T> using Result = std::expected<T, Error>;
+[engine/Scene.h]
+#include <engine/Result.h>
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+eng: struct ExtensionStatus
+eng::ExtensionStatus: std::string name;
+eng::ExtensionStatus: bool loaded = false;
+eng::ExtensionStatus: std::string note;
+eng: enum class AssetState : uint8_t
+eng::AssetState: Unknown
+eng::AssetState: Loading
+eng::AssetState: Ready
+eng::AssetState: Failed
+eng: struct AssetStatus
+eng::AssetStatus: AssetState state = AssetState::Unknown;
+eng::AssetStatus: std::optional<Error> error;
+eng: struct AssetInfo
+eng::AssetInfo: std::string source;
+eng::AssetInfo: bool builtin = false;
+eng::AssetInfo: uint32_t sceneCount = 0;
+eng::AssetInfo: int defaultScene = -1;
+eng::AssetInfo: std::vector<std::string> extensionsUsed;
+eng::AssetInfo: std::vector<ExtensionStatus> extensions;
+eng::AssetInfo: std::vector<std::string> messages;
+eng::AssetInfo: std::vector<std::string> materialVariants;
+eng: enum class LightType : uint8_t
+eng::LightType: Directional
+eng::LightType: Point
+eng::LightType: Spot
+eng: struct LightInfo
+eng::LightInfo: std::string name;
+eng::LightInfo: LightType type = LightType::Point;
+eng::LightInfo: std::array<float, 3> color{1.0f, 1.0f, 1.0f};
+eng::LightInfo: float intensity = 1.0f;
+eng::LightInfo: float range = 0.0f;
+eng::LightInfo: float innerConeAngle = 0.0f;
+eng::LightInfo: float outerConeAngle = 0.785398163f;
+eng::LightInfo: std::array<float, 3> position{0.0f, 0.0f, 0.0f};
+eng::LightInfo: std::array<float, 3> direction{0.0f, 0.0f, -1.0f};
+eng::LightInfo: bool enabled = true;
+eng::LightInfo: bool fromAsset = true;
+eng: struct AnimationInfo
+eng::AnimationInfo: std::string name;
+eng::AnimationInfo: double duration = 0.0;
+eng::AnimationInfo: uint32_t channels = 0;
+eng::AnimationInfo: uint32_t ignoredChannels = 0;
+eng: enum class FeatureState : uint8_t
+eng::FeatureState: On
+eng::FeatureState: Fallback
+eng::FeatureState: Off
+eng: struct FeatureStatus
+eng::FeatureStatus: std::string feature;
+eng::FeatureStatus: FeatureState state = FeatureState::On;
+eng::FeatureStatus: std::string detail;
+eng::FeatureStatus: std::string cvar;
+eng::FeatureStatus: bool used = true;
+eng: struct NodeInfo
+eng::NodeInfo: std::string name;
+eng::NodeInfo: int32_t parent = -1;
+eng::NodeInfo: bool visible = true;
+eng: struct AnimationLayer
+eng::AnimationLayer: uint32_t animation = 0;
+eng::AnimationLayer: double time = 0.0;
+eng::AnimationLayer: bool loop = true;
+eng::AnimationLayer: float weight = 1.0f;
+eng::AnimationLayer: std::vector<uint32_t> maskRoots;
+eng::AnimationLayer: std::vector<uint32_t> maskExclude;
+eng: using Mat4 = std::array<float, 16>;
+eng: struct FrameStats
+eng::FrameStats: double animationCpuMs = 0.0;
+eng::FrameStats: uint32_t pipelineCount = 0;
+eng::FrameStats: uint32_t sceneRebuilds = 0;
+eng::FrameStats: double cpuRecordMs = 0.0;
+eng::FrameStats: double gpuWaitMs = 0.0;
+eng::FrameStats: uint32_t drawCalls = 0;
+eng::FrameStats: uint32_t shadowTiles = 0;
+eng::FrameStats: uint32_t shadowTilesDrawn = 0;
+eng::FrameStats: uint32_t shadowDraws = 0;
+eng::FrameStats: double transmissionMs = 0.0;
+eng::FrameStats: double gpuFrameMs = 0.0;
+eng: struct SceneInfo
+eng::SceneInfo: uint32_t drawCount = 0;
+eng::SceneInfo: bool extentsValid = false;
+eng::SceneInfo: std::array<float, 3> extentMin{0, 0, 0};
+eng::SceneInfo: std::array<float, 3> extentMax{0, 0, 0};
+eng::SceneInfo: std::vector<FeatureStatus> features;
+eng::SceneInfo: std::vector<std::string> permutations;
+[engine/Settings.h]
+#include <engine/CVar.h>
+#include <engine/Result.h>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+eng: enum class ScalabilityGroup : uint8_t
+eng::ScalabilityGroup: Shadow
+eng::ScalabilityGroup: Lighting
+eng::ScalabilityGroup: PostProcess
+eng::ScalabilityGroup: Texture
+eng::ScalabilityGroup: Effects
+eng::ScalabilityGroup: AntiAliasing
+eng::ScalabilityGroup: Resolution
+eng: inline constexpr int kScalabilityGroupCount = 7;
+eng: std::string_view scalabilityGroupName(ScalabilityGroup g);
+eng: struct AutoDetectInput
+eng::AutoDetectInput: int tier = 2;
+eng::AutoDetectInput: bool software = false;
+eng::AutoDetectInput: double gpuMsPerFrame = 0.0;
+eng: struct AutoDetectResult
+eng::AutoDetectResult: int level = 1;
+eng::AutoDetectResult: double gpuMsPerFrame = 0.0;
+eng::AutoDetectResult: std::string reason;
+eng: struct ConfigPaths
+eng::ConfigPaths: std::filesystem::path configDir;
+eng::ConfigPaths: std::string platform = "Windows";
+eng::ConfigPaths: std::filesystem::path userDir;
+eng: struct ConfigReport
+eng::ConfigReport: std::vector<std::string> filesLoaded;
+eng::ConfigReport: std::vector<std::string> warnings;
+eng: class Settings
+eng::Settings: bool set(std::string_view name, std::string_view value, CVarSource source = CVarSource::Code);
+eng::Settings: CVar* find(std::string_view name) const;
+eng::Settings: void forEach(const std::function<void(const CVar&)>& fn) const;
+eng::Settings: CVarRegistry& registry();
+eng::Settings: Result<ConfigReport> loadConfig(const ConfigPaths& paths);
+eng::Settings: Result<ConfigReport> loadIni(const std::filesystem::path& file, CVarSource source);
+eng::Settings: Result<void> saveUserConfig(const std::filesystem::path& userDir) const;
+eng::Settings: int scalability(ScalabilityGroup g) const;
+eng::Settings: bool setScalability(ScalabilityGroup g, int level, CVarSource source = CVarSource::Console);
+eng::Settings: void setAllScalability(int level, CVarSource source = CVarSource::Console);
+eng::Settings: std::vector<std::pair<std::string, std::string>> scalabilityRow(ScalabilityGroup g, int level) const;
+eng::Settings: std::vector<std::string> pendingRestart() const;
+eng::Settings: std::string execute(std::string_view consoleLine);
+[engine/Version.h]
+#include <string_view>
+eng: std::string_view versionString();
+[engine/Window.h]
+#include <engine/rhi/Types.h>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+eng::platform: struct WindowDesc
+eng::platform::WindowDesc: std::string title = "eng";
+eng::platform::WindowDesc: uint32_t width = 1280;
+eng::platform::WindowDesc: uint32_t height = 720;
+eng::platform::WindowDesc: std::optional<int32_t> x, y;
+eng::platform: enum class Key : uint8_t
+eng::platform::Key: None
+eng::platform::Key: Tab
+eng::platform::Key: Left
+eng::platform::Key: Right
+eng::platform::Key: Up
+eng::platform::Key: Down
+eng::platform::Key: PageUp
+eng::platform::Key: PageDown
+eng::platform::Key: Home
+eng::platform::Key: End
+eng::platform::Key: Insert
+eng::platform::Key: Delete
+eng::platform::Key: Backspace
+eng::platform::Key: Space
+eng::platform::Key: Enter
+eng::platform::Key: Escape
+eng::platform::Key: A
+eng::platform::Key: C
+eng::platform::Key: V
+eng::platform::Key: X
+eng::platform::Key: Y
+eng::platform::Key: Z
+eng::platform::Key: F12
+eng::platform::Key: Ctrl
+eng::platform::Key: Shift
+eng::platform::Key: Alt
+eng::platform::Key: F
+eng::platform::Key: F1
+eng::platform: struct InputEvent
+eng::platform::InputEvent: enum class Type : uint8_t
+eng::platform::InputEvent::Type: MouseMove
+eng::platform::InputEvent::Type: MouseButton
+eng::platform::InputEvent::Type: MouseWheel
+eng::platform::InputEvent::Type: Key
+eng::platform::InputEvent::Type: Char
+eng::platform::InputEvent::Type: Focus
+eng::platform::InputEvent: Type type = Type::MouseMove;
+eng::platform::InputEvent: float x = 0.0f, y = 0.0f;
+eng::platform::InputEvent: int button = 0;
+eng::platform::InputEvent: bool down = false;
+eng::platform::InputEvent: Key key = Key::None;
+eng::platform::InputEvent: uint32_t ch = 0;
+eng::platform: class Window
+eng::platform::Window: struct Size
+eng::platform::Window::Size: uint32_t width = 0, height = 0;
+eng::platform::Window::Size: friend bool operator==(Size, Size) = default;
+eng::platform::Window: struct Position
+eng::platform::Window::Position: int32_t x = 0, y = 0;
+eng::platform::Window::Position: friend bool operator==(Position, Position) = default;
+eng::platform::Window: static rhi::Result<std::unique_ptr<Window>> create(const WindowDesc& desc);
+eng::platform::Window: virtual ~Window() = default;
+eng::platform::Window: virtual void* nativeHandle() const = 0;
+eng::platform::Window: virtual void pollEvents() = 0;
+eng::platform::Window: virtual void waitEvents(uint32_t timeoutMs) = 0;
+eng::platform::Window: virtual Size size() const = 0;
+eng::platform::Window: virtual Position position() const = 0;
+eng::platform::Window: virtual bool minimized() const = 0;
+eng::platform::Window: virtual bool shouldClose() const = 0;
+eng::platform::Window: virtual float dpiScale() const = 0;
+eng::platform::Window: virtual std::vector<InputEvent> takeEvents() = 0;
+eng::platform::Window: virtual std::vector<std::string> takeDroppedFiles() = 0;
+eng::platform::Window: virtual void setClientSize(uint32_t width, uint32_t height) = 0;
+eng::platform::Window: virtual void minimize() = 0;
+eng::platform::Window: virtual void restore() = 0;
+[engine/rhi/DeviceCaps.h]
+#include "Types.h"
+#include <cstdint>
+#include <functional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+eng::rhi: struct FormatCaps
+eng::rhi::FormatCaps: bool sample = false;
+eng::rhi::FormatCaps: bool filter = false;
+eng::rhi::FormatCaps: bool render = false;
+eng::rhi::FormatCaps: bool blend = false;
+eng::rhi::FormatCaps: bool depth = false;
+eng::rhi::FormatCaps: bool vertex = false;
+eng::rhi::FormatCaps: bool mipGen = false;
+eng::rhi::FormatCaps: friend bool operator==(const FormatCaps&, const FormatCaps&) = default;
+eng::rhi: struct BindingLimits
+eng::rhi::BindingLimits: uint32_t cbuffer = 0;
+eng::rhi::BindingLimits: uint32_t texture = 0;
+eng::rhi::BindingLimits: uint32_t sampler = 0;
+eng::rhi::BindingLimits: uint32_t storage = 0;
+eng::rhi::BindingLimits: friend bool operator==(const BindingLimits&, const BindingLimits&) = default;
+eng::rhi: struct DeviceCaps
+eng::rhi::DeviceCaps: Backend backend = Backend::Vulkan;
+eng::rhi::DeviceCaps: int tier = 0;
+eng::rhi::DeviceCaps: std::string apiVersion;
+eng::rhi::DeviceCaps: std::string adapterName;
+eng::rhi::DeviceCaps: uint32_t vendorId = 0;
+eng::rhi::DeviceCaps: bool software = false;
+eng::rhi::DeviceCaps: uint32_t maxTexture2D = 0;
+eng::rhi::DeviceCaps: uint32_t maxCubeSize = 0;
+eng::rhi::DeviceCaps: uint32_t maxColorAttachments = 0;
+eng::rhi::DeviceCaps: uint32_t maxVertexAttributes = 0;
+eng::rhi::DeviceCaps: uint64_t maxUniformBufferBytes = 0;
+eng::rhi::DeviceCaps: uint32_t maxSamplerAnisotropy = 1;
+eng::rhi::DeviceCaps: BindingLimits maxBindingsPerStage;
+eng::rhi::DeviceCaps: bool computeShaders = false;
+eng::rhi::DeviceCaps: bool storageBuffers = false;
+eng::rhi::DeviceCaps: bool vertexStorageBuffers = false;
+eng::rhi::DeviceCaps: std::vector<std::pair<Format, FormatCaps>> formatSupport;
+eng::rhi::DeviceCaps: const FormatCaps& format(Format f) const;
+eng::rhi::DeviceCaps: bool bc = false;
+eng::rhi::DeviceCaps: bool bc6h7 = false;
+eng::rhi::DeviceCaps: bool etc2 = false;
+eng::rhi::DeviceCaps: bool astc = false;
+eng::rhi::DeviceCaps: uint32_t msaaSampleCounts = 0;
+eng::rhi::DeviceCaps: bool float16 = false;
+eng::rhi::DeviceCaps: bool waveOps = false;
+eng::rhi::DeviceCaps: bool rayTracing = false;
+eng::rhi::DeviceCaps: bool bindless = false;
+eng::rhi::DeviceCaps: bool timestampQueries = false;
+eng::rhi::DeviceCaps: friend bool operator==(const DeviceCaps&, const DeviceCaps&) = default;
+eng::rhi: using CapsValue = std::variant<bool, int64_t, std::string, FormatCaps>;
+eng::rhi: void forEachCapsField(const DeviceCaps& caps, const std::function<void(std::string_view, const CapsValue&)>& fn);
+eng::rhi: std::string toString(const FormatCaps& f);
+eng::rhi: std::string capsToJson(const DeviceCaps& caps, std::string_view note);
+eng::rhi: Result<DeviceCaps> capsFromJson(std::string_view json);
+[engine/rhi/Types.h]
+#include <engine/Result.h>
+#include <cstdint>
+#include <span>
+eng::rhi: enum class Backend : uint8_t
+eng::rhi::Backend: Vulkan
+eng::rhi::Backend: D3D11
+eng::rhi::Backend: D3D12
+eng::rhi: const char* toString(Backend b);
+eng::rhi: enum class Format : uint16_t
+eng::rhi::Format: Unknown
+eng::rhi::Format: RGBA8_UNORM
+eng::rhi::Format: RGBA8_SRGB
+eng::rhi::Format: BGRA8_UNORM
+eng::rhi::Format: BGRA8_SRGB
+eng::rhi::Format: RGBA16_FLOAT
+eng::rhi::Format: RGBA32_FLOAT
+eng::rhi::Format: D32_FLOAT
+eng::rhi::Format: D24_UNORM_S8_UINT
+eng::rhi::Format: R32_FLOAT
+eng::rhi::Format: RG32_FLOAT
+eng::rhi::Format: RGB32_FLOAT
+eng::rhi::Format: R32_UINT
+eng::rhi::Format: RG32_UINT
+eng::rhi::Format: RGB32_UINT
+eng::rhi::Format: RGBA32_UINT
+eng::rhi::Format: R32_SINT
+eng::rhi::Format: RGBA32_SINT
+eng::rhi::Format: RGBA16_UINT
+eng::rhi::Format: RGBA8_UINT
+eng::rhi::Format: BC1_UNORM
+eng::rhi::Format: BC1_SRGB
+eng::rhi::Format: BC2_UNORM
+eng::rhi::Format: BC2_SRGB
+eng::rhi::Format: BC3_UNORM
+eng::rhi::Format: BC3_SRGB
+eng::rhi::Format: BC4_UNORM
+eng::rhi::Format: BC5_UNORM
+eng::rhi::Format: BC6H_UFLOAT
+eng::rhi::Format: BC7_UNORM
+eng::rhi::Format: BC7_SRGB
+eng::rhi::Format: ETC2_RGBA8_UNORM
+eng::rhi::Format: ETC2_RGBA8_SRGB
+eng::rhi::Format: ASTC_4x4_UNORM
+eng::rhi::Format: ASTC_4x4_SRGB
+eng::rhi: const char* toString(Format f);
+eng::rhi: uint32_t formatBytes(Format f);
+eng::rhi: std::span<const Format> allFormats();
+eng::rhi: struct FormatBlock
+eng::rhi::FormatBlock: uint32_t width = 1;
+eng::rhi::FormatBlock: uint32_t height = 1;
+eng::rhi::FormatBlock: uint32_t bytes = 0;
+eng::rhi: FormatBlock formatBlock(Format f);
+eng::rhi: inline bool isCompressed(Format f);
+eng::rhi: bool isSrgbFormat(Format f);
+eng::rhi: inline uint32_t subresourceRowBytes(Format f, uint32_t w);
+eng::rhi: inline uint32_t subresourceRows(Format f, uint32_t h);
+eng::rhi: using ::eng::Error;
+eng::rhi: using ::eng::Result;
+eng::rhi: inline constexpr int kExitUsage = 2;
+eng::rhi: inline constexpr int kExitNoBackend = 3;
+eng::rhi: inline constexpr int kExitValidation = 4;
+eng::rhi: inline constexpr int kExitDeviceLost = 5;
+eng::rhi: struct NativeHandles
+eng::rhi::NativeHandles: Backend backend = Backend::Vulkan;
+eng::rhi::NativeHandles: void* vkInstance = nullptr;
+eng::rhi::NativeHandles: void* vkPhysicalDevice = nullptr;
+eng::rhi::NativeHandles: void* vkDevice = nullptr;
+eng::rhi::NativeHandles: void* vkQueue = nullptr;
+eng::rhi::NativeHandles: uint32_t vkQueueFamily = 0;
+eng::rhi::NativeHandles: void* d3d11Device = nullptr;
+eng::rhi::NativeHandles: void* d3d11Context = nullptr;
+eng::rhi::NativeHandles: void* d3d12Device = nullptr;
+eng::rhi::NativeHandles: void* d3d12Queue = nullptr;

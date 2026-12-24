@@ -1,10 +1,16 @@
 #pragma once
-// Facade settings (spec K-D / §8, plan F3 Task 4, plan F5 Task 2): access to the engine's cvar registry (engine/CVar.h),
-// the ini layers, the scalability groups and the console. The host sets cvars with a source (priority order Default <
+// Facade settings (spec K-D / §8): access to the engine's cvar registry (engine/CVar.h), the ini layers, the scalability
+// groups and the console. The host sets cvars with a source (priority order Default <
 // Scalability < ProjectIni < PlatformIni < UserIni < CommandLine < Code < Console, spec §8): a viewer's console uses
 // CVarSource::Console, command-line options CVarSource::CommandLine, the host's code CVarSource::Code.
 //
-// Ini layers (plan F5 Task 2, spec §8):
+// Thread: the render thread makes every call, except scalabilityGroupName (any thread). Every Settings object works on the
+// same process-wide registry; it needs no Renderer (the ini layers are loaded before Renderer::create). A cvar exists once
+// the part of the library that owns it, or the host, has registered it; Renderer::create registers all of the renderer's.
+// Errors: a function with a Result documents its Error{2}; the others return false / null / empty for an unknown name, a
+// rejected value or a bad level, and a rejected value is also a warning in the log.
+//
+// Ini layers (spec §8):
 //   <configDir>/Default*.ini                     ProjectIni   (the repository's Config/)
 //   <configDir>/<platform>/<platform>*.ini       PlatformIni  (Config/Windows/Windows*.ini on Windows)
 //   <userDir>/Engine.ini                         UserIni      (the viewer's Saved/Config/)
@@ -38,7 +44,7 @@ inline constexpr int kScalabilityGroupCount = 7;
 // "AntiAliasingQuality", "ResolutionQuality".
 std::string_view scalabilityGroupName(ScalabilityGroup g);
 
-// Plan F5 Task 6: scalability auto-detect (Renderer::autoDetectScalability runs the benchmark and maps it). Input: the
+// Scalability auto-detect (Renderer::autoDetectScalability runs the benchmark and maps it). Input: the
 // device tier (0..2), a software rasterizer (WARP), the benchmark's median GPU milliseconds per frame. Result: one
 // suggested level (0..3) for every group, the timing, and the rule that decided ("PI 112.3 >= 80 -> 3", "benchmark
 // invalid", "tier 0 clamp", "software rasterizer"). 4 (Cinematic) is never suggested. The host applies it with
@@ -71,27 +77,32 @@ public:
     bool set(std::string_view name, std::string_view value, CVarSource source = CVarSource::Code) {
         return CVarRegistry::get().set(name, value, source);
     }
+    // Null for an unknown name. The pointer stays valid until the process ends.
     CVar* find(std::string_view name) const { return CVarRegistry::get().find(name); }
+    // Every cvar, in case-insensitive name order.
     void forEach(const std::function<void(const CVar&)>& fn) const { CVarRegistry::get().forEach(fn); }
     // Host cvars (e.g. the viewer's r.VSync): registered once; a second registration returns the existing cvar.
     CVarRegistry& registry() { return CVarRegistry::get(); }
 
-    // Plan F5 Task 2. Empty configDir / userDir = skip that layer. Error{2}: an existing file that cannot be read or is
-    // larger than 1 MiB. A file with a NUL byte or invalid UTF-8 is skipped whole, with a warning (never partly
-    // applied). Loading again keeps every higher-source value (a Console value survives a reload).
+    // Loads the ini layers of `paths`. Empty configDir / userDir = skip that layer. Error{2}: an existing file that cannot
+    // be read or is larger than 1 MiB. A file with a NUL byte or invalid UTF-8 is skipped whole, with a warning (never
+    // partly applied). Loading again keeps every higher-source value (a Console value survives a reload).
     Result<ConfigReport> loadConfig(const ConfigPaths& paths);
     // One ini file at `source` (headless --ini: UserIni). Same errors as loadConfig.
     Result<ConfigReport> loadIni(const std::filesystem::path& file, CVarSource source);
     // <userDir>/Engine.ini [SystemSettings]: every cvar whose source is UserIni or Console, plus pending restart values,
     // sorted by name; writes a temp file, then renames it. Error{2}: the directory cannot be created or written.
     Result<void> saveUserConfig(const std::filesystem::path& userDir) const;
+    // The value of sg.<group>.
     int scalability(ScalabilityGroup g) const;
-    bool setScalability(ScalabilityGroup g, int level, CVarSource source = CVarSource::Console); // false: not 0..4
+    // Sets sg.<group> at `source` and, with it, every cvar of the group's row at CVarSource::Scalability (a cvar set by a
+    // higher source keeps its value). False: not 0..4, or rejected by the priority rule.
+    bool setScalability(ScalabilityGroup g, int level, CVarSource source = CVarSource::Console);
     void setAllScalability(int level, CVarSource source = CVarSource::Console);
     // The cvar values group g sets at `level` (after any platform override), in file order. Empty for a bad level.
     std::vector<std::pair<std::string, std::string>> scalabilityRow(ScalabilityGroup g, int level) const;
     std::vector<std::string> pendingRestart() const; // "name=value", sorted by name
-    // The debug console (plan F5 Task 2 / Task 7), returning the text to show:
+    // The debug console: runs one line and returns the text to show:
     //   <name>           "name = value (source) [flags] - help"
     //   <name> <value>   sets it at Console (a RequiresRestart cvar after start: "pending: name=value")
     //   find <substring> the matching names, one per line
