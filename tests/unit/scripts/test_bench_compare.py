@@ -134,6 +134,48 @@ class BenchCompareTest(unittest.TestCase):
         self.assertEqual(rc, 2, log)
         self.assertIn("'baseline' must be a non-empty string", log)
 
+    def test_missing_generated_scene_is_skipped_by_name(self):
+        """Plan F6b Task 5: a scene with "generated" (the command that writes its file) is skipped while the file is
+        missing; a missing file without the key still fails."""
+        def write(s2: dict) -> None:
+            self.scenes.write_text(json.dumps({"scenes": [
+                {"name": "s1", "scene": "builtin:one", "backends": ["vulkan"]},
+                {"name": "s2", "scene": str(self.tmp / "big.glb"), "backends": ["vulkan"], **s2}]}), encoding="utf-8")
+        steady = {(exe, scene, "vulkan"): [1.0] * 5 for exe in ("A.exe", "B.exe") for scene in ("builtin:one", "big.glb")}
+        write({"generated": "python make_big.py"})
+        fake = FakeHeadless(steady)
+        rc, log = self.run_bench(fake)
+        self.assertEqual(rc, 0, log)
+        self.assertEqual({c[1] for c in fake.calls}, {"builtin:one"})
+        self.assertIn("s2: skipped, ", log)
+        self.assertIn("python make_big.py", log)
+        res = json.loads((self.tmp / "out" / "bench.json").read_text(encoding="utf-8"))
+        self.assertEqual(res["skipped"], ["s2"])
+        self.assertIn("**not measured**: s2", (self.tmp / "out" / "bench.md").read_text(encoding="utf-8"))
+        # The file exists: measured.
+        (self.tmp / "big.glb").write_bytes(b"glTF")
+        fake = FakeHeadless(steady)
+        rc, log = self.run_bench(fake)
+        self.assertEqual(rc, 0, log)
+        self.assertEqual({c[1] for c in fake.calls}, {"builtin:one", "big.glb"})
+        self.assertNotIn("skipped", log)
+        # Without the key the scene runs, and headless reports the missing file.
+        (self.tmp / "big.glb").unlink()
+        write({})
+        rc, log = self.run_bench(FakeHeadless(steady, fail={("A.exe", "big.glb", "vulkan")}))
+        self.assertEqual(rc, 2, log)
+        write({"generated": ""})
+        rc, log = self.run_bench(FakeHeadless(steady))
+        self.assertEqual(rc, 2, log)
+        self.assertIn("'generated' must be a non-empty string", log)
+        # Nothing left to measure is no pass.
+        self.scenes.write_text(json.dumps({"scenes": [
+            {"name": "s2", "scene": str(self.tmp / "big.glb"), "backends": ["vulkan"], "generated": "python make_big.py"}
+        ]}), encoding="utf-8")
+        rc, log = self.run_bench(FakeHeadless(steady))
+        self.assertEqual(rc, 2, log)
+        self.assertIn("no scene to measure", log)
+
     def test_within_ten_percent_exits_0(self):
         rc, log = self.run_bench(FakeHeadless(self.steady(1.0, 1.05)))
         self.assertEqual(rc, 0, log)
@@ -387,10 +429,20 @@ class BenchScenesFileTest(unittest.TestCase):
         names = {s["name"]: s for s in scenes}
         # the F4 set plus the plan F5 Task 6 reference scene at High (sg 2 as --cvar: the F4 binary has no --sg)
         self.assertEqual(set(names), {"DamagedHelmet", "Sponza", "Sponza-noshadow", "pbr-spheres", "fox-x10",
-                                      "reference-sg2", "DragonAttenuation"})
+                                      "reference-sg2", "DragonAttenuation", "splats-1m-sg2"})
         self.assertIn("r.ReferenceMode=1", names["DragonAttenuation"]["args"])
-        # Plan F7 Task 4: DragonAttenuation was the F6 baseline scene; from F7 on every scene is gated.
-        self.assertEqual([n for n, s in names.items() if "baseline" in s], [])
+        # Plan F7 Task 4: DragonAttenuation was the F6 baseline scene; from F7 on it is gated.
+        self.assertEqual([n for n, s in names.items() if "baseline" in s], ["splats-1m-sg2"])
+        # Plan F6b Task 5: the 1 M splat scene at High, seen by its own camera; the file is generated, never committed.
+        # The F6 binary runs the same arguments, so they name no r.Splat.* cvar.
+        splats = names["splats-1m-sg2"]
+        self.assertEqual(splats["scene"], "build/f06b_bench/bench_1m.glb")
+        self.assertEqual(splats["baseline"], "F6b")
+        self.assertEqual(splats["generated"], "python scripts/make_f06b_assets.py --bench build/f06b_bench")
+        self.assertEqual([n for n, s in names.items() if "generated" in s], ["splats-1m-sg2"])
+        self.assertEqual(splats["args"][:2], ["--gltf-camera", "0"])
+        self.assertIn("sg.EffectsQuality=2", splats["args"])
+        self.assertFalse([a for a in splats["args"] if a.startswith("r.Splat.")])
         ref = names["reference-sg2"]["args"]
         self.assertEqual(ref[:2], ["--gltf-camera", "0"])
         self.assertIn("sg.ShadowQuality=2", ref)
@@ -405,7 +457,7 @@ class BenchScenesFileTest(unittest.TestCase):
         self.assertEqual(len(lights), 9)  # f03.t08: 1 sun + 8 point lights
         self.assertEqual(sum(1 for a in lights if a.startswith("type=point")), 8)
         for s in scenes:
-            if not s["scene"].startswith("builtin:"):
+            if not s["scene"].startswith("builtin:") and "generated" not in s:
                 self.assertTrue(bc.resolve(s["scene"]).is_file() or "glTF-Sample-Assets" in s["scene"], s["scene"])
 
 

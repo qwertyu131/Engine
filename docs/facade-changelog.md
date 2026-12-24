@@ -9,6 +9,49 @@ To change a public header: edit it, raise `include/engine/Version.h` and `projec
 says, add the entry here, then run `python scripts/facade_api.py --update`, which refuses a version that is too low.
 `tests/unit/scripts/test_facade_api.py` fails until the four agree.
 
+## 1.2.0 (merge of plans F6b and F16): Gaussian splatting, interactivity
+
+Declarations are only added. The sections below are the change logs of the two phases, which were built next to F7.
+
+### F6b (plan F6b Task 1): KHR_gaussian_splatting loader
+
+| Change | Why |
+|---|---|
+| cvar `r.Asset.MaxSplats` (4194304, range 1..4194304) | loader cap per splat primitive, applied before any splat array is allocated: the first N splats are kept, with a warning (as `r.Asset.MaxInstances`) |
+| a primitive with `KHR_gaussian_splatting` is checked against the README's MUST rules at load: a broken one fails the load (Error{2}, `mesh <i> primitive <j>: KHR_gaussian_splatting: <reason>`); a primitive whose data needs an unknown nested compression extension is skipped with a warning | hostile-input rules of plan F6b Task 1. The extension stays "renders from F6b" (LaterPhase) and a file that requires it is refused until the renderer draws splats (Task 3); until then the primitive renders as its POINTS fallback |
+
+### F6b (plan F6b Task 2): compute, buffer barriers, premultiplied blending (not facade: `engine/rhi/RhiTypes.h`)
+
+| Change | Why |
+|---|---|
+| `rhi::ComputePipelineDesc`, `rhi::BufferState { ShaderRead, ShaderWrite }`, `rhi::BufferBarrier` | the GPU splat sort (plan F6b Task 4). RHI: `IDevice::createComputePipeline`, `ICommandList::dispatch`, `ICommandList::barrier(std::span<const BufferBarrier>)`. A storage buffer that is neither `dynamic` nor `hostVisible` is compute-writable, starts in `ShaderRead`, and the caller tracks its state; D3D11 barriers are no-ops |
+| `rhi::BlendState::premultiplied` (default false) | with `enable`, blend factors ONE, ONE_MINUS_SRC_ALPHA for rgb and alpha: splat compositing (plan F6b Task 3). `BlendState{true}` keeps its meaning (straight alpha) |
+
+### F6b (plan F6b Task 3): KHR_gaussian_splatting renders
+
+| Change | Why |
+|---|---|
+| `KHR_gaussian_splatting` Supported: a file requiring it loads, the primitive is drawn as splats instead of points | engine/renderer/Splats.h: sorted runs, blended premultiplied in the splat colour space, composited between the BLEND draws |
+| cvars `r.Splat.Enable` (1; `RequiresPipelineRebuild`; 0 = the extension's point-cloud fallback), `r.Splat.MaxSplats` (4194304, 1..4194304), `r.Splat.SHDegree` (3, 0..3), `r.Splat.T0MaxSplats` (65536, 1..1048576), `r.Splat.ForceCpu` (0) | all but the first are read every frame; `r.ReferenceMode` forces MaxSplats 4194304 and SHDegree 3 |
+| `FrameStats::splatsDrawn`, `FrameStats::splatCpuMs`; the headless `frame_stats` line ends with ` splats_drawn=<n> splat_cpu_ms=<f>` | 0 without splats or with `r.Splat.Enable = 0` |
+| `SceneInfo::splatPrimitives`, `SceneInfo::splatCount` | what the scene instantiates (nodes x instances), independent of the budget |
+| resolver row `KHR_gaussian_splatting`: FALLBACK "CPU sort, <n> splats, SH degree <d>, not visible through transmission", T0 FALLBACK "CPU sort, <n> of <total> splats", over budget FALLBACK "<n> of <total> splats (r.Splat.MaxSplats)", OFF "r.Splat.Enable = 0: point cloud" | spec 6.2 rule: every degradation is named |
+
+### F6b (plan F6b Task 4): GPU splat sort, per-frame splat budgets
+
+| Change | Why |
+|---|---|
+| T1 / T2 evaluate and sort splats in compute shaders (engine/renderer/SplatSort.h); `r.Splat.ForceCpu = 1` selects the CPU path; T0 keeps it | the same order on every backend: a stable radix sort by the float32 keys of the CPU path |
+| scalability: `EffectsQuality` sets `r.Splat.MaxSplats` (262144, 524288, 1048576, 4194304, 4194304) and `r.Splat.SHDegree` (1, 2, 3, 3, 3) | both take effect at the next frame, without a scene rebuild |
+| resolver row `KHR_gaussian_splatting` on T1 / T2: ON "GPU sort, <n> splats, SH degree <d>, not visible through transmission" (FALLBACK "CPU sort, ..." with `r.Splat.ForceCpu = 1`) | plan F6b Task 4 |
+
+### F6b (plan F6b Task 5): viewer Splats tab, bench scene
+
+| Change | Why |
+|---|---|
+| viewer (not facade): the CVar panel's Splats tab, only for a scene with `SceneInfo::splatPrimitives > 0`: the checkbox `r.Splat.Enable`, the sliders `r.Splat.SHDegree` and `r.Splat.MaxSplats` (Console source) and `<drawn> / <total> splats, <ms> ms CPU` from `FrameStats`; the load line `viewer: splats <n> primitives, <m> splats` | plan F6b Task 5 (ctest `viewer.splats.{vulkan,d3d11}`) |
+| no facade change; the CPU splat path evaluates the splats in file order instead of sorted order (the same image, fewer cache misses) | T0 frame time with a moving node (docs/scalability.md) |
+
 ## 1.1.0 (plan F7 Task 10): input of UI tests
 
 | Change | Why |

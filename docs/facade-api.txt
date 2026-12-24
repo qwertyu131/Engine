@@ -1,4 +1,4 @@
-version 1.1.0
+version 1.2.0
 [engine/AssetHandle.h]
 #include <cstdint>
 eng: struct AssetHandle
@@ -290,6 +290,8 @@ eng::FrameStats: uint32_t shadowTilesDrawn = 0;
 eng::FrameStats: uint32_t shadowDraws = 0;
 eng::FrameStats: double transmissionMs = 0.0;
 eng::FrameStats: double gpuFrameMs = 0.0;
+eng::FrameStats: uint32_t splatsDrawn = 0;
+eng::FrameStats: double splatCpuMs = 0.0;
 eng: struct SceneInfo
 eng::SceneInfo: uint32_t drawCount = 0;
 eng::SceneInfo: bool extentsValid = false;
@@ -297,6 +299,8 @@ eng::SceneInfo: std::array<float, 3> extentMin{0, 0, 0};
 eng::SceneInfo: std::array<float, 3> extentMax{0, 0, 0};
 eng::SceneInfo: std::vector<FeatureStatus> features;
 eng::SceneInfo: std::vector<std::string> permutations;
+eng::SceneInfo: uint32_t splatPrimitives = 0;
+eng::SceneInfo: uint64_t splatCount = 0;
 [engine/Settings.h]
 #include <engine/CVar.h>
 #include <engine/Result.h>

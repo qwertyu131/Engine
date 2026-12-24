@@ -54,6 +54,10 @@ void VulkanDevice::onValidationMessage(bool error, const char* message) {
     }
 }
 
+void VulkanDevice::reportValidation(const std::string& message) {
+    onValidationMessage(true, ("ERROR rhi " + message).c_str());
+}
+
 Error VulkanDevice::validationError() const {
     std::lock_guard lock(messageMutex_);
     return Error{kExitValidation, "vulkan: " + std::to_string(validationErrors_.load()) +

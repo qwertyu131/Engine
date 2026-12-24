@@ -98,6 +98,7 @@ phase's committed manifest, which is not edited; tests/golden/f07/mirror.json co
      "overrides": {"<mirrored case or pair name>": {"thresholdFlip"?, "thresholdReason"?, "probes"?}}}
   - The token vulkan / d3d11 of a case name becomes d3d12; cases with the same result are twins. The d3d11 twin is the
     source of the mirrored case (the vulkan one if there is no d3d11 twin); thresholdFlip is the larger twin value.
+    A case name without a token gets the suffix ".d3d12".
     "sameAs" / "differsFrom" name the mirrored case, "out" gets the same token replacement, "set" and "expectedFail" stay
     (the cap counts the mirrored set).
   - Compare cases are not mirrored. d3d11FeatureLevel cases are not either (T0; d3d12 is T2): the run prints their count.
@@ -386,6 +387,9 @@ def mirror_cases(cases: list[dict], backend: str, consistency: dict) -> Mirror:
     def renamed(text: str) -> str:
         return BACKEND_TOKEN.sub(backend, text)
 
+    def renamed_case(name: str) -> str:
+        return renamed(name) if BACKEND_TOKEN.search(name) else f"{name}.{backend}"
+
     def flip(case: dict) -> float:
         return case.get("thresholdFlip", GOLDEN_DEFAULT_FLIP)
 
@@ -393,7 +397,7 @@ def mirror_cases(cases: list[dict], backend: str, consistency: dict) -> Mirror:
     twins: dict[str, list[dict]] = {}
     for c in cases:
         if "compareWith" not in c and "d3d11FeatureLevel" not in c:
-            twins.setdefault(renamed(c["name"]), []).append(c)
+            twins.setdefault(renamed_case(c["name"]), []).append(c)
     out: list[dict] = []
     partners: dict[str, dict] = {}
     for name, group in twins.items():
@@ -411,9 +415,9 @@ def mirror_cases(cases: list[dict], backend: str, consistency: dict) -> Mirror:
         if "out" in case:
             case["out"] = renamed(case["out"])
         if "sameAs" in case:
-            case["sameAs"] = renamed(case["sameAs"])
+            case["sameAs"] = renamed_case(case["sameAs"])
         if "differsFrom" in case:
-            case["differsFrom"] = {**case["differsFrom"], "case": renamed(case["differsFrom"]["case"])}
+            case["differsFrom"] = {**case["differsFrom"], "case": renamed_case(case["differsFrom"]["case"])}
         out.append(case)
         for c in group:
             partners[c["name"]] = c

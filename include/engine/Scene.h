@@ -137,6 +137,11 @@ struct FrameStats {
     // GPU time in ms (timestamps, first to last command) of the last frame that has finished: offscreen the last
     // renderFrame, in a window an earlier frame. 0 = none yet, or no rhi::DeviceCaps::timestampQueries.
     double gpuFrameMs = 0.0;
+    // Plan F6b Task 3 (KHR_gaussian_splatting): the splats drawn this frame (at most r.Splat.MaxSplats, on T0 also
+    // r.Splat.T0MaxSplats) and the CPU milliseconds of their preparation (on the CPU path evaluation and sort; a part of
+    // cpuRecordMs). Both 0 without splats or with r.Splat.Enable = 0.
+    uint32_t splatsDrawn = 0;
+    double splatCpuMs = 0.0;
 };
 
 struct SceneInfo {
@@ -151,6 +156,10 @@ struct SceneInfo {
     // CPU-deformed primitive uses SKIN0 MORPH0). For display, as FeatureStatus::feature. Follows a RequiresPipelineRebuild
     // cvar after the rebuild.
     std::vector<std::string> permutations;
+    // Plan F6b Task 3: KHR_gaussian_splatting primitives and splats the scene instantiates (nodes x instances, hidden
+    // nodes included), whatever r.Splat.Enable says.
+    uint32_t splatPrimitives = 0;
+    uint64_t splatCount = 0;
 };
 
 } // namespace eng

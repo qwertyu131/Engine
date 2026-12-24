@@ -1,0 +1,15 @@
+{
+  "comment": "Portability probe of the splat sort (plan F6b Task 2, tests/unit/rhi/test_compute.cpp): precise scalar float code and groupshared atomics. spirv and dxbc are measured at run time; dxil is compiled and validated; msl is PENDING-CI.",
+  "source": "shaders/test/compute_probe.hlsl",
+  "entries": [
+    { "entry": "CSDistance", "stage": "cs" },
+    { "entry": "CSMask", "stage": "cs" }
+  ],
+  "axes": {},
+  "targets": {
+    "spirv": { "backend": "Vulkan" },
+    "dxbc": { "backend": "D3D11" },
+    "dxil": { "backend": "D3D12" },
+    "msl": { "backend": "Metal 3" }
+  }
+}

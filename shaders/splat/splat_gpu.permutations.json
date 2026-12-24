@@ -1,0 +1,15 @@
+{
+  "comment": "KHR_gaussian_splatting splat quads, views from storage buffers (plan F6b Task 4, GPU path). No permutation axes: key 'default'; T1 / T2 only.",
+  "source": "shaders/splat/splat_gpu.hlsl",
+  "entries": [
+    { "entry": "VSMain", "stage": "vs" },
+    { "entry": "PSMain", "stage": "fs" }
+  ],
+  "axes": {},
+  "targets": {
+    "spirv": { "backend": "Vulkan" },
+    "dxbc":  { "backend": "D3D11" },
+    "dxil":  { "backend": "D3D12" },
+    "msl":   { "backend": "Metal 3" }
+  }
+}

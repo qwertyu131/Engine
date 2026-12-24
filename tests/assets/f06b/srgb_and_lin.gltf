@@ -1,0 +1,256 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "scripts/make_f06b_assets.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0,
+    1,
+    2
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "srgb",
+   "mesh": 0,
+   "translation": [
+    -0.5,
+    -0.3,
+    -1.0
+   ]
+  },
+  {
+   "name": "linear",
+   "mesh": 1,
+   "translation": [
+    0.5,
+    0.3,
+    1.0
+   ]
+  },
+  {
+   "name": "camera",
+   "camera": 0,
+   "translation": [
+    0.0,
+    0.0,
+    5.0
+   ],
+   "rotation": [
+    0.0,
+    -0.0,
+    0.0,
+    1.0
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "KHR_gaussian_splatting:ROTATION": 1,
+      "KHR_gaussian_splatting:SCALE": 2,
+      "KHR_gaussian_splatting:OPACITY": 3,
+      "KHR_gaussian_splatting:SH_DEGREE_0_COEF_0": 4
+     },
+     "mode": 0,
+     "extensions": {
+      "KHR_gaussian_splatting": {
+       "kernel": "ellipse",
+       "colorSpace": "srgb_rec709_display"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 5,
+      "KHR_gaussian_splatting:ROTATION": 6,
+      "KHR_gaussian_splatting:SCALE": 7,
+      "KHR_gaussian_splatting:OPACITY": 8,
+      "KHR_gaussian_splatting:SH_DEGREE_0_COEF_0": 9
+     },
+     "mode": 0,
+     "extensions": {
+      "KHR_gaussian_splatting": {
+       "kernel": "ellipse",
+       "colorSpace": "lin_rec709_display"
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3",
+   "min": [
+    -0.4000000059604645,
+    0.0,
+    -0.5
+   ],
+   "max": [
+    0.4000000059604645,
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 3,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3",
+   "min": [
+    -0.4000000059604645,
+    0.0,
+    -0.5
+   ],
+   "max": [
+    0.4000000059604645,
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 3,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 36,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 36,
+   "byteLength": 48,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 84,
+   "byteLength": 36,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 120,
+   "byteLength": 12,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 132,
+   "byteLength": 36,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 168,
+   "byteLength": 36,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 204,
+   "byteLength": 48,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 252,
+   "byteLength": 36,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 288,
+   "byteLength": 12,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 300,
+   "byteLength": 36,
+   "target": 34962
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_gaussian_splatting"
+ ],
+ "cameras": [
+  {
+   "type": "perspective",
+   "perspective": {
+    "yfov": 0.8,
+    "znear": 0.1,
+    "zfar": 100.0
+   }
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 336,
+   "uri": "data:application/octet-stream;base64,zczMvgAAAAAAAAC/zczMPgAAAAAAAAAAAAAAAAAAAD8AAAA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/ZmbmPmZm5j5mZuY+ZmbmPmZm5j5mZuY+zczMPs3MzD7NzMw+MzNzP83MTD+amRk/0H+1P9B/tb/KL8y/yi/Mv9B/tT7Qf7W/0H+1v9wfiL/Qf7U/zczMvgAAAAAAAAC/zczMPgAAAAAAAAAAAAAAAAAAAD8AAAA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/ZmbmPmZm5j5mZuY+ZmbmPmZm5j5mZuY+zczMPs3MzD7NzMw+MzNzP83MTD+amRk/0H+1P9B/tb/KL8y/yi/Mv9B/tT7Qf7W/0H+1v9wfiL/Qf7U/"
+  }
+ ]
+}

@@ -1,0 +1,314 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "scripts/make_f06b_assets.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0,
+    1,
+    2,
+    3
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "far cloud",
+   "mesh": 0
+  },
+  {
+   "name": "glass",
+   "mesh": 1
+  },
+  {
+   "name": "near cloud",
+   "mesh": 2
+  },
+  {
+   "name": "camera",
+   "camera": 0,
+   "translation": [
+    0.0,
+    0.0,
+    5.0
+   ],
+   "rotation": [
+    0.0,
+    -0.0,
+    0.0,
+    1.0
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "KHR_gaussian_splatting:ROTATION": 1,
+      "KHR_gaussian_splatting:SCALE": 2,
+      "KHR_gaussian_splatting:OPACITY": 3,
+      "KHR_gaussian_splatting:SH_DEGREE_0_COEF_0": 4
+     },
+     "mode": 0,
+     "extensions": {
+      "KHR_gaussian_splatting": {
+       "kernel": "ellipse",
+       "colorSpace": "srgb_rec709_display"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 6
+     },
+     "indices": 5,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 7,
+      "KHR_gaussian_splatting:ROTATION": 8,
+      "KHR_gaussian_splatting:SCALE": 9,
+      "KHR_gaussian_splatting:OPACITY": 10,
+      "KHR_gaussian_splatting:SH_DEGREE_0_COEF_0": 11
+     },
+     "mode": 0,
+     "extensions": {
+      "KHR_gaussian_splatting": {
+       "kernel": "ellipse",
+       "colorSpace": "srgb_rec709_display"
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 12,
+   "type": "VEC3",
+   "min": [
+    -0.9527308344841003,
+    -0.9408500790596008,
+    -1.7739076614379883
+   ],
+   "max": [
+    0.5111735463142395,
+    0.9049347639083862,
+    -1.3215574026107788
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 12,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 12,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 12,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 12,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5123,
+   "count": 6,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC3",
+   "min": [
+    -1.0,
+    -1.0,
+    0.0
+   ],
+   "max": [
+    1.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 6,
+   "type": "VEC3",
+   "min": [
+    -0.23748894035816193,
+    -0.42852774262428284,
+    1.2339308261871338
+   ],
+   "max": [
+    0.41162553429603577,
+    0.44533759355545044,
+    1.7771406173706055
+   ]
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 6,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 6,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 6,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5126,
+   "count": 6,
+   "type": "VEC3"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 144,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 144,
+   "byteLength": 192,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 336,
+   "byteLength": 144,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 480,
+   "byteLength": 48,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 528,
+   "byteLength": 144,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 672,
+   "byteLength": 12,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 684,
+   "byteLength": 48,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 732,
+   "byteLength": 72,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 804,
+   "byteLength": 96,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 900,
+   "byteLength": 72,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 972,
+   "byteLength": 24,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 996,
+   "byteLength": 72,
+   "target": 34962
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_gaussian_splatting",
+  "KHR_materials_unlit"
+ ],
+ "materials": [
+  {
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.1,
+     0.3,
+     0.9,
+     0.5
+    ],
+    "metallicFactor": 0.0
+   },
+   "extensions": {
+    "KHR_materials_unlit": {}
+   },
+   "alphaMode": "BLEND"
+  }
+ ],
+ "cameras": [
+  {
+   "type": "perspective",
+   "perspective": {
+    "yfov": 0.8,
+    "znear": 0.1,
+    "zfar": 100.0
+   }
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 1068,
+   "uri": "data:application/octet-stream;base64,nDQ7v9biMT/7vau/rbHfvWTb4j7A1NS/lGn+vXc5CbzGf9S/thpCv/RRq75w/a6/oVJuv5a3A7/LKKm/gtyovI3bcL9oD+O/i6LhPM6pZz9+Brq/YlL7PcVdF775FuK/Q61xvzZxCr9Jyti/RdwCP8Y5AL/E/d2/K+Zzv8BUaL7NEsa/pvYtvyOE0T7sULK/WsSoO50sh7q31IM7kf5/P9qsp779Ubi9kVILv6JhRD+lcc494dhjvvilsj4Pnme/rmo2P+QcJT8dSCE8Nk2NvrFW6TwJ83A/r/OQPaJ/qD4ZFsw+gBpvPVznBz/X3T4/Nm0zPzZ83z7poQ8/rDZwvbLoYz402zY/aIMmP/VABj5mIUQ82RbsvHPkCL10u38/46pAP0v9JL52FCK/35CoPc93975M/vi+rpS2vjN1Ir/jYd++tjOhPv31Pb/xvMy+H5QNPrN/Mj4ccSs+9Zd3PvjbcD5/MtY9cdwJPjgBCD6+/iw+maNTPr48dj5TPCc+5AkmPlT5AD4Msjo+gnBSPupqfT5Vg0E+MuwsPubCDz5+kjo+lwhsPrDzPT5oGAU+VixAPqWmaj5MCmE+nl5GPqhNGz62J+I9aEgDPis27j20nHA+9hA6PrxICD5WQHw+toAcP6SiQD+3lFI/rMRVP7eMRj8mKn4/JZ5tP9MJPT9wy28/44s1P85DbT/PAVw/gSLKP/CkQb/F3+K/PM1pP7l8gr/QcHO/J+KYP+xCyb/yi4e/2mziPyfiYb8ARNC/WiPRP86+YL8ljsa//gOnP3z/tL/OMbW/xd/iP9doy78J446/UCS2PzAtir9h/si/B/HdP2QZOr9Lz9a/fiqHP7ZlhL9BrOK/VuC2P2u5r78vHqe/4wneP2fdhb/ZLdu/AAABAAIAAAACAAMAAACAvwAAgL8AAAAAAACAPwAAgL8AAAAAAACAPwAAgD8AAAAAAACAvwAAgD8AAAAA/iPSPuFbzj5y8Z0/J4dNPkoD5D55g+I/TTBzvv1n274skrI/+78Gvk6i3T5YeeM/mi64Poq5D70jM8U/lcDSPg4KPj6JU8A/ZHNbPkPNZr/WXDu+BBSoPn/vkr5I5W8/P0x8PbB9Qb5f4Yg+1W7tPn6DmT69J0q/hvVaOuuRqD7TjBS+dttuvxpJCj8WMp2+ZXMLPw4vED88VC8+Zv4Wv0Pd4z6o1ia/biJlPVgt3j2e6M89yWm0PZ8spj3h2ow9b/5zPbKLrz0/kvU9zgN7PXh+0j2N7Mw9rVbqPfwozj0DKaw905+wPWrJwz0RsLo9i7xXP/k1Oj8vMGs/hU14PwSbKj/lQXk/E2Wev6cDXD/eZ3O/xd/iv6aYDz8854y/kr+dv5OhOT94GSW/tcC6v7FBjD/be4m/G17bv8eDYD9v6lm/oxzPv+uzQD92gYa/"
+  }
+ ]
+}

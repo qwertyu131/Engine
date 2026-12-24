@@ -61,7 +61,7 @@ constexpr std::array kTable = {
     Entry{"EXT_mesh_gpu_instancing", {S::Supported, "F6", "GPU instancing (F6 Task 3: per-instance draws until F8)"}},
     Entry{"KHR_node_visibility", {S::Supported, "F6", "node visibility (plan F6 Task 3)"}},
     Entry{"EXT_lights_image_based", {S::LaterPhase, "F8", "image-based lights (optional; plan F6: with the F8 IBL work)"}},
-    Entry{"KHR_gaussian_splatting", {S::LaterPhase, "F6b", "Gaussian splats"}},
+    Entry{"KHR_gaussian_splatting", {S::Supported, "F6b", "Gaussian splats (plan F6b Task 3)"}},
     Entry{"KHR_interactivity", {S::LaterPhase, "F16", "behaviour graphs"}},
     Entry{"KHR_node_hoverability", {S::LaterPhase, "F16", "hover events"}},
     Entry{"KHR_node_selectability", {S::LaterPhase, "F16", "selection events"}},

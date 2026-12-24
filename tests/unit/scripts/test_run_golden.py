@@ -840,6 +840,14 @@ class MirrorTest(unittest.TestCase):
                           ("only.d3d12_vs_vulkan", "only.d3d12", "only.vulkan", 0.02, "vulkan bound")])
         self.assertEqual(sorted(m.partners), ["a.d3d11", "a.vulkan", "only.vulkan", "sg.d3d11.wide"])
 
+    def test_a_name_without_a_backend_gets_a_suffix(self):
+        m = self.mirror([render_case("sh0", backend="vulkan", differsFrom={"case": "a.vulkan", "minMeanFlip": 0.01}),
+                         render_case("copy", backend="vulkan", sameAs="sh0"), *self.twins("a")])
+        by = {c["name"]: c for c in m.cases}
+        self.assertEqual(by["sh0.d3d12"]["differsFrom"]["case"], "a.d3d12")
+        self.assertEqual(by["copy.d3d12"]["sameAs"], "sh0.d3d12")
+        self.assertEqual(by["sh0.d3d12_vs_vulkan"]["compareWith"], "sh0")
+
     def test_threshold_is_the_larger_twin_value(self):
         cases = self.twins("a", d3d11={"thresholdFlip": 0.01, "thresholdReason": "own"},
                            vulkan={"thresholdFlip": 0.03, "thresholdReason": "filtering"})

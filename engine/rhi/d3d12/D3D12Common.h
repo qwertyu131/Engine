@@ -5,7 +5,8 @@
 //     serial, a resource is destroyed when the last submission that could use it has finished (as VkCommon.h);
 //   - legacy ResourceBarrier. The real state of every texture subresource is tracked in record order:
 //     TextureBarrier::before is advisory, a barrier that changes nothing is not recorded. Buffers rely on the implicit
-//     promotion from / decay to COMMON, so uploads run in their own ExecuteCommandLists before the frame's list;
+//     promotion from / decay to COMMON, so uploads run in their own ExecuteCommandLists before the frame's list. A buffer
+//     that compute shaders write is tracked inside the open list (Buffer::state, D3D12Compute.cpp);
 //   - validation: the debug layer + GPU-based validation + ID3D12InfoQueue (D3D12Validation.cpp).
 #include "D3D12Descriptors.h"
 #include "rhi/DxgiCommon.h"
@@ -66,6 +67,10 @@ struct Buffer {
     std::vector<std::byte> shadow;
     uint64_t version = 0;
     uint64_t updatedEpoch = 0; // frame epoch of the last updateBuffer (at most one per frame)
+    // State in the open frame's list (D3D12Device::bufferState): a buffer is in COMMON at the start of every list, and a
+    // draw or dispatch that reads or writes it promotes it.
+    D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
+    uint64_t stateEpoch = 0; // frame epoch that `state` belongs to
 };
 
 struct Texture {
@@ -145,6 +150,7 @@ public:
     void begin(ID3D12GraphicsCommandList* cmd); // null after device removal: every call then does nothing
 
     void barrier(std::span<const TextureBarrier> barriers) override;
+    void barrier(std::span<const BufferBarrier> barriers) override; // D3D12Compute.cpp
     void beginRenderPass(const RenderPassDesc& desc) override;
     void endRenderPass() override;
     void setPipeline(PipelineHandle pipeline) override;
@@ -156,6 +162,7 @@ public:
     void draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) override;
     void drawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t baseVertex,
                      uint32_t firstInstance) override;
+    void dispatch(uint32_t x, uint32_t y, uint32_t z) override; // D3D12Compute.cpp
     void generateMips(TextureHandle texture) override;
 
 private:
@@ -165,6 +172,8 @@ private:
         bool stale = false; // root arguments not set yet
     };
     bool applyState();
+    // The root arguments of one bind group, for a draw or (compute) a dispatch; promotes the state of its buffers.
+    void setRootArguments(const RootLayout::Space& params, const BoundGroup& bound, bool compute);
 
     D3D12Device& dev_;
     ID3D12GraphicsCommandList* cmd_ = nullptr;
@@ -173,6 +182,7 @@ private:
     bool pipelineStale_ = false;
     std::shared_ptr<const RootLayout> root_; // the root signature set in the list
     std::array<BoundGroup, kMaxSpaces> bound_;
+    std::array<BoundGroup, kMaxSpaces> computeBound_; // of the bound compute pipeline; every setPipeline clears them
     std::array<D3D12_VERTEX_BUFFER_VIEW, kMaxVertexBuffers> vertexBuffers_{};
     bool vertexBuffersStale_ = false;
     D3D12_VIEWPORT viewport_{};
@@ -191,6 +201,7 @@ public:
     Result<SamplerHandle> createSampler(const SamplerDesc& desc) override;
     Result<ShaderHandle> createShader(const ShaderBlob& blob) override;
     Result<PipelineHandle> createGraphicsPipeline(const GraphicsPipelineDesc& desc) override;
+    Result<PipelineHandle> createComputePipeline(const ComputePipelineDesc& desc) override; // D3D12Compute.cpp
     Result<BindGroupHandle> createBindGroup(const BindGroupDesc& desc) override;
     BufferBinding allocTransient(uint64_t size, uint64_t align) override;
     Result<SwapchainHandle> createSwapchain(const SwapchainDesc& desc) override; // D3D12Swapchain.cpp, as the four below
@@ -226,6 +237,7 @@ public:
     const SamplerTableCache& samplerTables() const { return samplerTables_; }
     // The resource of `b` for the open frame: b.resource, or a dynamic buffer's copy of this frame slot, refreshed.
     ID3D12Resource* resolveBuffer(Buffer& b);
+    D3D12_RESOURCE_STATES& bufferState(Buffer& b) const; // Buffer::state of the open list (D3D12Compute.cpp)
     // Appends the barriers that bring the subresource (or every one of `t`) to `after`, and updates the tracker.
     static void transition(Texture& t, D3D12_RESOURCE_STATES after, std::vector<D3D12_RESOURCE_BARRIER>& out);
     static void transitionSubresource(Texture& t, uint32_t mip, uint32_t layer, D3D12_RESOURCE_STATES after,

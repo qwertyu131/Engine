@@ -6,6 +6,9 @@
 namespace eng::rhi::d3d12 {
 
 Visibility visibilityOf(const BindGroupLayoutEntry& e) {
+    if (e.stages[kStageCompute].used) {
+        return kVisibleAll; // the compute stage has no visibility of its own
+    }
     const bool vs = e.stages[kStageVertex].used, ps = e.stages[kStageFragment].used;
     return vs && ps ? kVisibleAll : vs ? kVisibleVertex : kVisiblePixel;
 }
@@ -37,6 +40,10 @@ Result<std::shared_ptr<const RootLayout>> D3D12Device::rootLayoutFor(
                                                                      : D3D12_ROOT_PARAMETER_TYPE_UAV;
             p.Descriptor.ShaderRegister = e.index;
             p.Descriptor.RegisterSpace = layout->space;
+            if (e.kind == BindingKind::StorageBuffer) {
+                // A dispatch may write the buffer while the argument stays set in the list (plan F6b Task 2).
+                p.Descriptor.Flags = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
+            }
             p.ShaderVisibility = kNativeVisibility[visibilityOf(e)];
             space.buffers.push_back(static_cast<uint32_t>(params.size()));
             params.push_back(p);

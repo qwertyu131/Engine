@@ -16,7 +16,7 @@ constexpr uint64_t kStorageAlign = 4; // of a root SRV / UAV address
 
 const char* stagesText(const BindGroupLayoutEntry& e) {
     constexpr const char* kText[kVisibilities] = {"vertex", "pixel", "vertex and pixel"};
-    return kText[visibilityOf(e)];
+    return e.stages[kStageCompute].used ? "compute" : kText[visibilityOf(e)];
 }
 
 // Empty if `group` can be bound where the pipeline expects `pipe`; otherwise the first difference (the D3D11 texts).
@@ -31,7 +31,7 @@ std::string layoutDifference(const BindGroupLayout& pipe, const BindGroupLayout&
             return std::format("group has {} ({}), pipeline has {} ({})", b.name, bindingKindName(b.kind), a.name,
                                bindingKindName(a.kind));
         }
-        if (visibilityOf(a) != visibilityOf(b)) {
+        if (visibilityOf(a) != visibilityOf(b) || a.stages[kStageCompute].used != b.stages[kStageCompute].used) {
             return std::format("{} stages: group {}, pipeline {}", a.name, stagesText(b), stagesText(a));
         }
         if (b.sizeBytes < a.sizeBytes) { // createBindGroup checked the buffer for the group's size only (a root CBV has none)
@@ -106,7 +106,7 @@ Result<BindGroupHandle> D3D12Device::createBindGroup(const BindGroupDesc& desc) 
                                            bb->offset, b->size));
             }
             if (e.kind == BindingKind::StorageBufferRW && (b->dynamic || b->mapped)) {
-                return fail(e, "a host-visible or dynamic buffer cannot be written by a shader");
+                return fail(e, "a dynamic or host-visible buffer is not compute-writable");
             }
             g.buffers[i] = *bb;
         } else if (const auto* th = std::get_if<TextureHandle>(&res)) {
@@ -192,7 +192,7 @@ void D3D12CommandList::setBindGroup(uint32_t space, BindGroupHandle handle) {
     if (!cmd_) {
         return;
     }
-    BoundGroup& b = bound_[space];
+    BoundGroup& b = p->compute ? computeBound_[space] : bound_[space];
     if (b.group == *held) {
         return; // the addresses cannot change within a frame
     }
@@ -220,6 +220,51 @@ void D3D12CommandList::setBindGroup(uint32_t space, BindGroupHandle handle) {
     b.stale = true;
 }
 
+void D3D12CommandList::setRootArguments(const RootLayout::Space& params, const BoundGroup& bound, bool compute) {
+    const BindGroup& g = *bound.group;
+    const auto cbv = compute ? &ID3D12GraphicsCommandList::SetComputeRootConstantBufferView
+                             : &ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView;
+    const auto srv = compute ? &ID3D12GraphicsCommandList::SetComputeRootShaderResourceView
+                             : &ID3D12GraphicsCommandList::SetGraphicsRootShaderResourceView;
+    const auto uav = compute ? &ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView
+                             : &ID3D12GraphicsCommandList::SetGraphicsRootUnorderedAccessView;
+    const auto table = compute ? &ID3D12GraphicsCommandList::SetComputeRootDescriptorTable
+                               : &ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable;
+    for (size_t i = 0; i < params.buffers.size(); ++i) {
+        if (params.buffers[i] == kNoParameter) {
+            continue;
+        }
+        const BindGroupLayoutEntry& e = g.layout->entries[i];
+        if (e.kind == BindingKind::UniformBuffer) {
+            (cmd_->*cbv)(params.buffers[i], bound.addresses[i]);
+            continue;
+        }
+        const bool write = e.kind == BindingKind::StorageBufferRW;
+        (cmd_->*(write ? uav : srv))(params.buffers[i], bound.addresses[i]);
+        // The implicit promotion of this draw or dispatch: the next buffer barrier needs the real state.
+        if (Buffer* b = dev_.buffers().tryGet(g.buffers[i].buffer.id); b && !b->mapped) {
+            D3D12_RESOURCE_STATES& state = dev_.bufferState(*b);
+            if (write) {
+                state = state == D3D12_RESOURCE_STATE_COMMON ? D3D12_RESOURCE_STATE_UNORDERED_ACCESS : state;
+            } else if (state != D3D12_RESOURCE_STATE_UNORDERED_ACCESS) {
+                const Visibility v = visibilityOf(e);
+                state |= v == kVisiblePixel ? D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
+                         : compute || v == kVisibleVertex
+                             ? D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+                             : D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+            }
+        }
+    }
+    for (uint32_t v = 0; v < kVisibilities; ++v) {
+        if (params.textures[v] != kNoParameter) {
+            (cmd_->*table)(params.textures[v], g.textureTable[v]);
+        }
+        if (params.samplers[v] != kNoParameter) {
+            (cmd_->*table)(params.samplers[v], g.samplerTable[v]);
+        }
+    }
+}
+
 // Before a draw: pipeline state, stale root arguments, vertex buffers. False (and a validation error) when the pipeline
 // or one of its groups is missing: the draw is skipped.
 bool D3D12CommandList::applyState() {
@@ -229,6 +274,10 @@ bool D3D12CommandList::applyState() {
     const Pipeline* p = pipeline_ ? dev_.pipelines().tryGet(pipeline_.id) : nullptr;
     if (!p) {
         dev_.reportValidation("draw without a pipeline (setPipeline first); draw skipped");
+        return false;
+    }
+    if (p->compute) {
+        dev_.reportValidation("draw with a compute pipeline (setPipeline first); draw skipped");
         return false;
     }
     if (pipelineStale_) {
@@ -260,29 +309,7 @@ bool D3D12CommandList::applyState() {
                                               params.space));
             return false;
         }
-        const BindGroup& g = *b.group;
-        for (size_t i = 0; i < params.buffers.size(); ++i) {
-            if (params.buffers[i] == kNoParameter) {
-                continue;
-            }
-            switch (g.layout->entries[i].kind) {
-            case BindingKind::UniformBuffer:
-                cmd_->SetGraphicsRootConstantBufferView(params.buffers[i], b.addresses[i]);
-                break;
-            case BindingKind::StorageBuffer:
-                cmd_->SetGraphicsRootShaderResourceView(params.buffers[i], b.addresses[i]);
-                break;
-            default: cmd_->SetGraphicsRootUnorderedAccessView(params.buffers[i], b.addresses[i]); break;
-            }
-        }
-        for (uint32_t v = 0; v < kVisibilities; ++v) {
-            if (params.textures[v] != kNoParameter) {
-                cmd_->SetGraphicsRootDescriptorTable(params.textures[v], g.textureTable[v]);
-            }
-            if (params.samplers[v] != kNoParameter) {
-                cmd_->SetGraphicsRootDescriptorTable(params.samplers[v], g.samplerTable[v]);
-            }
-        }
+        setRootArguments(params, b, false);
         b.stale = false;
     }
     if (vertexBuffersStale_) {

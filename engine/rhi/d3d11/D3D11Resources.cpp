@@ -78,7 +78,7 @@ Result<BufferHandle> D3D11Device::createBuffer(const BufferDesc& desc, std::span
         bd.MiscFlags |= D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
         bd.ByteWidth = (bd.ByteWidth + 3u) & ~3u;
         if (caps_.tier >= 1 && !desc.dynamic) {
-            // Pixel-shader UAVs need FL11; a dynamic buffer cannot be a UAV (read-only storage, Types.h).
+            // Pixel- and compute-shader UAVs (raw) need FL11; a dynamic buffer cannot be a UAV (read-only storage, Types.h).
             bd.BindFlags |= D3D11_BIND_UNORDERED_ACCESS;
         }
     }
@@ -94,6 +94,7 @@ Result<BufferHandle> D3D11Device::createBuffer(const BufferDesc& desc, std::span
     b.allocBytes = bd.ByteWidth;
     b.usage = desc.usage;
     b.dynamic = desc.dynamic;
+    b.hostVisible = desc.hostVisible;
     if (desc.dynamic && init.empty()) {
         padded.assign(bd.ByteWidth, std::byte{0}); // a dynamic buffer starts as zeros (Vulkan: zero-filled copies)
         sd.pSysMem = padded.data();
@@ -309,11 +310,14 @@ Result<ShaderHandle> D3D11Device::createShader(const ShaderBlob& blob) {
         hr = device_->CreateVertexShader(s.code.data(), s.code.size(), nullptr, &s.vs);
     } else if (blob.stage == ShaderStage::Fragment) {
         hr = device_->CreatePixelShader(s.code.data(), s.code.size(), nullptr, &s.ps);
-    } else {
-        return std::unexpected(Error{kExitUsage, "d3d11: compute shaders are not part of F2"});
+    } else { // plan F6b Task 2
+        hr = device_->CreateComputeShader(s.code.data(), s.code.size(), nullptr, &s.cs);
     }
     if (FAILED(hr)) {
-        return std::unexpected(hrError(blob.stage == ShaderStage::Vertex ? "CreateVertexShader" : "CreatePixelShader", hr));
+        return std::unexpected(hrError(blob.stage == ShaderStage::Vertex     ? "CreateVertexShader"
+                                       : blob.stage == ShaderStage::Fragment ? "CreatePixelShader"
+                                                                             : "CreateComputeShader",
+                                       hr));
     }
     drainMessages();
     return ShaderHandle{shaders_.add(std::move(s))};
@@ -457,7 +461,7 @@ Result<PipelineHandle> D3D11Device::createGraphicsPipeline(const GraphicsPipelin
         t.BlendOp = t.BlendOpAlpha = D3D11_BLEND_OP_ADD;
         if (i < desc.blend.size() && desc.blend[i].enable) {
             t.BlendEnable = TRUE;
-            t.SrcBlend = D3D11_BLEND_SRC_ALPHA;
+            t.SrcBlend = desc.blend[i].premultiplied ? D3D11_BLEND_ONE : D3D11_BLEND_SRC_ALPHA;
             t.DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
             t.SrcBlendAlpha = D3D11_BLEND_ONE;
             t.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;

@@ -73,7 +73,9 @@ struct DebugUi {
 // CVar edits are applied with CVarSource::Console. Plan F5 Task 7: the CVar panel keeps the r.Viewer.* rows on top,
 // then a tab bar: CVars (the other cvars, the default tab), Console, Scalability, Capabilities (of `scene`), Frame;
 // plan F6 Task 9: Material (the variant combo of `scene`, logged "viewer: variant <name|default>", a checkbox per
-// r.Material.* switch and r.Transmission.Enable, the r.Transmission.Quality slider; Console source).
+// r.Material.* switch and r.Transmission.Enable, the r.Transmission.Quality slider; Console source); plan F6b Task 5:
+// Splats, only for a scene with KHR_gaussian_splatting (r.Splat.Enable, r.Splat.SHDegree, r.Splat.MaxSplats; Console
+// source; "<drawn> / <total> splats, <ms> ms CPU").
 void drawPanels(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui);
 
 // Plan F3 Task 8: panels of the loaded scene, along the right edge of a `windowWidth` wide window (so the probes of the

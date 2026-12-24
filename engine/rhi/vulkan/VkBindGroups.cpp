@@ -102,7 +102,7 @@ Result<void> VulkanDevice::createPipelineLayout(Pipeline& p) {
             for (const BindGroupLayoutEntry& e : it->entries) {
                 VkDescriptorSetLayoutBinding b{};
                 VkShaderStageFlags stages = 0;
-                for (uint32_t s = 0; s < kGraphicsStages; ++s) {
+                for (uint32_t s = 0; s < kShaderStages; ++s) {
                     const StageBinding& sb = e.stages[s];
                     if (!sb.used) {
                         continue;
@@ -118,7 +118,9 @@ Result<void> VulkanDevice::createPipelineLayout(Pipeline& p) {
                                                                   e.name)});
                     }
                     b.binding = sb.binding;
-                    stages |= s == kStageVertex ? VK_SHADER_STAGE_VERTEX_BIT : VK_SHADER_STAGE_FRAGMENT_BIT;
+                    stages |= s == kStageVertex     ? VK_SHADER_STAGE_VERTEX_BIT
+                              : s == kStageFragment ? VK_SHADER_STAGE_FRAGMENT_BIT
+                                                    : VK_SHADER_STAGE_COMPUTE_BIT;
                 }
                 b.descriptorType = toVkDescriptorType(e.kind);
                 b.descriptorCount = e.arraySize;
@@ -185,6 +187,11 @@ Result<BindGroupHandle> VulkanDevice::createBindGroup(const BindGroupDesc& desc)
                                                                      "aligned to {} or past the buffer",
                                                                      desc.space, e.name, bb->offset,
                                                                      minUniformOffsetAlignment_)});
+            }
+            if (e.kind == BindingKind::StorageBufferRW && e.stages[kStageCompute].used && (b->dynamic || b->mapped)) {
+                return std::unexpected(Error{kExitUsage, std::format("bind group space {} entry {}: a dynamic or "
+                                                                     "host-visible buffer is not compute-writable",
+                                                                     desc.space, e.name)});
             }
         } else if (const auto* th = std::get_if<TextureHandle>(&res)) {
             const Texture* t = textures_.tryGet(th->id);

@@ -80,7 +80,8 @@
 //          cpu_record_ms=<f> gpu_wait_ms=<f> transmission_ms=<f>` (counts rounded to the nearest integer; plan F6
 //          Task 7 appends transmission_ms, FrameStats::transmissionMs: the CPU span up to the end of the transmission
 //          pass, shadow recording and main-pass preparation included; 0 without the pass; plan F7 Task 4
-//          appends gpu_frame_ms=<f>, FrameStats::gpuFrameMs: the GPU's timestamps, 0 without timestamp queries).
+//          appends gpu_frame_ms=<f>, FrameStats::gpuFrameMs: the GPU's timestamps, 0 without timestamp queries; plan F6b
+//          Task 3 appends ` splats_drawn=<n> splat_cpu_ms=<f>`, FrameStats::splatsDrawn / splatCpuMs).
 // --no-validation  (plan F5 Task 5, owner decision: a bounded diagnostic) creates the device without validation
 //          layers / debug layer (RendererDesc::validation = false). Accepted only together with --bench (otherwise
 //          exit 2 "--no-validation needs --bench"); prints `bench: validation off (diagnostic)`. Used only for the
@@ -1043,6 +1044,7 @@ int run(const std::vector<std::string>& args) {
         double cpuRecordMs = 0.0, gpuWaitMs = 0.0, draws = 0.0, tiles = 0.0, tilesDrawn = 0.0, shadowDraws = 0.0;
         double transmissionMs = 0.0; // plan F6 Task 7
         double gpuFrameMs = 0.0;     // plan F7 Task 4
+        double splatsDrawn = 0.0, splatCpuMs = 0.0; // plan F6b Task 3
         for (int i = 0; i < *opts->benchFrames; ++i) {
             if (renderer) {
                 advance(); // outside the timed span (a host call, not frame work)
@@ -1060,6 +1062,8 @@ int run(const std::vector<std::string>& args) {
                 shadowDraws += fs.shadowDraws;
                 transmissionMs += fs.transmissionMs;
                 gpuFrameMs += fs.gpuFrameMs;
+                splatsDrawn += fs.splatsDrawn;
+                splatCpuMs += fs.splatCpuMs;
             } else {
                 frame = eng::makeTestPattern(opts->width, opts->height);
             }
@@ -1077,9 +1081,10 @@ int run(const std::vector<std::string>& args) {
             char line[320];
             std::snprintf(line, sizeof(line),
                           "frame_stats draws=%.0f shadow_tiles=%.0f shadow_tiles_drawn=%.0f shadow_draws=%.0f "
-                          "cpu_record_ms=%.6f gpu_wait_ms=%.6f transmission_ms=%.6f gpu_frame_ms=%.6f",
+                          "cpu_record_ms=%.6f gpu_wait_ms=%.6f transmission_ms=%.6f gpu_frame_ms=%.6f "
+                          "splats_drawn=%.0f splat_cpu_ms=%.6f",
                           draws / n, tiles / n, tilesDrawn / n, shadowDraws / n, cpuRecordMs / n, gpuWaitMs / n,
-                          transmissionMs / n, gpuFrameMs / n);
+                          transmissionMs / n, gpuFrameMs / n, splatsDrawn / n, splatCpuMs / n);
             std::cout << line << "\n";
         }
     } else if (renderer) {

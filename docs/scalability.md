@@ -24,10 +24,12 @@ Every `sg.<Group>` cvar (0 Low, 1 Medium, 2 High, 3 Epic, 4 Cinematic) sets the 
 | PostProcessQuality | `r.Bloom.Quality` | `0` | `1` | `2` | `3` | `3` |
 | TextureQuality | `r.Texture.MaxAnisotropy` | `2` | `4` | `8` | `8` | `16` |
 | EffectsQuality | `r.Transmission.Quality` | `0` | `1` | `2` | `3` | `3` |
+| EffectsQuality | `r.Splat.MaxSplats` | `262144` | `524288` | `1048576` | `4194304` | `4194304` |
+| EffectsQuality | `r.Splat.SHDegree` | `1` | `2` | `3` | `3` | `3` |
 | AntiAliasingQuality | `r.TAA.Enable` | `0` | `1` | `1` | `1` | `1` |
 | ResolutionQuality | `r.ScreenPercentage` | `50` | `71` | `87` | `100` | `100` |
 
-Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` effect from F8; `r.Texture.MaxAnisotropy` implemented (F6 Task 2; cost below); `r.Transmission.Quality` implemented (F6 Task 7; cost below); `r.TAA.Enable` effect from F8; `r.ScreenPercentage` effect from F8. `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
+Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` effect from F8; `r.Texture.MaxAnisotropy` implemented (F6 Task 2; cost below); `r.Transmission.Quality` implemented (F6 Task 7; cost below); `r.Splat.MaxSplats` and `r.Splat.SHDegree` implemented (F6b Task 4: KHR_gaussian_splatting, read every frame; `r.ReferenceMode` forces 4194304 and 3; T0 also applies `r.Splat.T0MaxSplats`; cost below); `r.TAA.Enable` effect from F8; `r.ScreenPercentage` effect from F8. `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
 
 ## Measured frame times (all groups at one level)
 
@@ -84,6 +86,31 @@ Both groups are implemented since F6: TextureQuality sets `r.Texture.MaxAnisotro
 | DragonAttenuation, EffectsQuality 3 | d3d11 | as above | 0.455 | 0.030 |
 
 TextureQuality costs nothing measurable on this GPU (vulkan +0.5 % from AF 2 to AF 16; d3d11 within run-to-run spread, AF 8 the fastest of the three). EffectsQuality: the 1024² target costs about 0.05 ms per frame over the 512² one on both backends; level 3 equals level 2 on DragonAttenuation, which has no blend draw. The reference scene has no transmissive draw, so EffectsQuality changes neither its pixels (f05 `sg.EffectsQuality0` stays `sameAs` all 3) nor its cost (no target is allocated).
+
+## Splat cost of EffectsQuality (plan F6b Task 5)
+
+EffectsQuality also sets `r.Splat.MaxSplats` and `r.Splat.SHDegree` (F6b Task 4; both read every frame). Scene: `bench_1m.glb` (`python scripts/make_f06b_assets.py --bench build/f06b_bench`): 1,000,000 splats with SH degree 3 and an average overdraw of 25, seen by its own camera at 2560x1440. Release headless of the F6b gate (code of `d72156e`), validation off, 300 frames after 30 warm-up frames (the first frame uploads the splats), RTX 3070 Ti, 2026-12-23 22:59 to 23:06, under the bench lock. frame ms = the median of five runs' frame_ms_avg. During the first of the five rounds another build ran beside seven of the runs at levels 0, 1, 3 and 4 and the two extra settings; the runs at level 2 and on T0 were alone.
+
+| Scene | Backend | Setting | frame ms | splat CPU ms |
+|---|---|---|---|---|
+| 1 M splats, EffectsQuality 0 (262,144 splats, SH 1) | vulkan | `--cvar sg.EffectsQuality=0` | 1.559 | 0.123 |
+| 1 M splats, EffectsQuality 0 (262,144 splats, SH 1) | d3d11 | `--cvar sg.EffectsQuality=0` | 1.572 | 0.098 |
+| 1 M splats, EffectsQuality 1 (524,288 splats, SH 2) | vulkan | `--cvar sg.EffectsQuality=1` | 2.276 | 0.130 |
+| 1 M splats, EffectsQuality 1 (524,288 splats, SH 2) | d3d11 | `--cvar sg.EffectsQuality=1` | 2.260 | 0.101 |
+| 1 M splats, EffectsQuality 2 (1,000,000 splats, SH 3) | vulkan | `--cvar sg.EffectsQuality=2` | 3.288 | 0.129 |
+| 1 M splats, EffectsQuality 2 (1,000,000 splats, SH 3) | d3d11 | `--cvar sg.EffectsQuality=2` | 3.224 | 0.098 |
+| 1 M splats, EffectsQuality 3 (1,000,000 splats, SH 3) | vulkan | `--cvar sg.EffectsQuality=3` | 3.315 | 0.133 |
+| 1 M splats, EffectsQuality 3 (1,000,000 splats, SH 3) | d3d11 | `--cvar sg.EffectsQuality=3` | 3.254 | 0.108 |
+| 1 M splats, EffectsQuality 4 (1,000,000 splats, SH 3) | vulkan | `--cvar sg.EffectsQuality=4` | 3.326 | 0.138 |
+| 1 M splats, EffectsQuality 4 (1,000,000 splats, SH 3) | d3d11 | `--cvar sg.EffectsQuality=4` | 3.232 | 0.109 |
+| 1 M splats, level 2, validation on | vulkan | as level 2 | 4.267 | 0.798 |
+| 1 M splats, level 2, validation on | d3d11 | as level 2 | 3.443 | 0.258 |
+| 1 M splats, level 2, CPU sort, still camera (no sort in it) | vulkan | `--cvar r.Splat.ForceCpu=1` | 1.938 | 0.001 |
+| 1 M splats, level 2, CPU sort, still camera (no sort in it) | d3d11 | `--cvar r.Splat.ForceCpu=1` | 2.339 | 0.001 |
+| 65,536 of 1 M splats, still camera (T0, no sort in it) | d3d11 FL10_0 | as level 2 | 0.575 | 0.000 |
+| 65,536 of 1 M splats, turning node (T0, sorts every frame) | d3d11 FL10_0 | `bench_1m_spin.gltf` | 24.437 | 16.623 |
+
+The K-E budget is 8.33 ms on T1 / T2 at EffectsQuality 2 and 33.3 ms on T0. T1 / T2 meet it with a wide margin. T0 with a sort every frame meets it only with a small margin and only on a machine that is otherwise idle: 24.4 ms in the gate, 30.2 ms (26.0 to 31.2) in the final review on a partly loaded machine, 59.0 ms while another build was running. T0 sorts on the CPU and keeps the sorted buffer while the camera, the nodes and the settings stand still; `bench_1m_spin.gltf` (the same splats on a turning node) makes it sort every frame.
 
 ## sg 3 vs sg 4 (plan F6 Task 1, F5 carry-over)
 

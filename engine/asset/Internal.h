@@ -117,6 +117,16 @@ const nlohmann::json* nodeVisibilityValue(const nlohmann::json& node);
 Result<bool> buildPrimitive(const Context& c, const ModelData& model, size_t mesh, size_t index,
                             const fastgltf::Primitive& in, Primitive& out);
 
+// --- Splats.cpp (plan F6b Task 1) --------------------------------------------------------------------------
+// The raw KHR_gaussian_splatting value of a JSON primitive, or null.
+const nlohmann::json* splatExtension(const Context& c, size_t mesh, size_t primitive);
+// The structure rules of the extension README, before any accessor is read. false: the primitive is dropped (warned),
+// because its data is in a compression extension this loader does not know.
+Result<bool> checkSplats(const Context& c, const fastgltf::Primitive& in, const nlohmann::json& ext, const std::string& what);
+// out.splats from a primitive that passed checkSplats, with the POINTS data of `out` already built.
+Result<void> convertSplats(const Context& c, const fastgltf::Primitive& in, const nlohmann::json* ext, Primitive& out,
+                           const std::string& what);
+
 // --- Images.cpp ------------------------------------------------------------------------------------------
 // model.images from the asset's images; materials must be converted first (colour space by usage).
 Result<void> loadImages(const Context& c, ModelData& model);

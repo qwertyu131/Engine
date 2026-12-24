@@ -26,6 +26,14 @@
 // MAX_TEXTURE_MAX_ANISOTROPY_EXT that Sample-Viewer uses for every LINEAR mag + *_MIPMAP_LINEAR min sampler, l. 2128,
 // 2373-2379).
 //
+//   node tools/refgen/render.mjs --renderer 1.2.0 --models Blending,Scales --out tests/golden/ref/sample-viewer-f06b
+//
+// --renderer 1.2.0 (plan F6b Task 3) serves the package alias gltf-viewer-1.2.0, the first version that renders
+// KHR_gaussian_splatting; --models also finds tests/assets/gltf-splat-tests/<name>.glb. A model with splats renders until
+// no primitive has sortPending (the sort runs in a worker; more than 10 s = failure), then framesBeforeCapture frames;
+// its two renders must be equal (deterministicRerender false = failure). --background r,g,b renders a colour (display
+// values) instead of the environment map.
+//
 // Drives the official Khronos glTF sample renderer (npm @khronosgroup/gltf-viewer, pinned in
 // package-lock.json) inside the installed Firefox (Puppeteer, WebDriver BiDi; no browser download).
 // Every fixed rendering parameter is written to <out>/settings.json; F3 reference mode must
@@ -37,13 +45,14 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
-import { parseArgs, rgbaBottomUpToRgbTopDown, encodePngRgb, pixelStats, sha256Hex, differingPixelFraction, timedName, variantName } from './lib.mjs';
+import { parseArgs, rgbaBottomUpToRgbTopDown, encodePngRgb, pixelStats, sha256Hex, differingPixelFraction, timedName, variantName, geometryProblem, RENDERERS } from './lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
-const VIEWER_DIST = path.join(HERE, 'node_modules', '@khronosgroup', 'gltf-viewer', 'dist');
+const GL_MATRIX_DIR = path.join(HERE, 'node_modules', 'gl-matrix', 'esm');
 const DRACO_DIR = path.join(HERE, 'node_modules', 'draco3d');
 const MODELS_DIR = path.join(REPO, 'tests', 'assets', 'glTF-Sample-Assets', 'Models');
+const SPLAT_MODELS_DIR = path.join(REPO, 'tests', 'assets', 'gltf-splat-tests');
 const ENV_CACHE = path.join(HERE, '.cache', 'env');
 
 // Files the npm package does not ship. Pinned by commit SHA + sha256; downloaded into the
@@ -156,6 +165,10 @@ function resolveModel(name) {
     const file = fs.readdirSync(dir).find((f) => f.toLowerCase().endsWith(ext));
     if (file) return { variant, file, urlPath: `/models/${encodeURIComponent(name)}/${variant}/${encodeURIComponent(file)}` };
   }
+  // Plan F6b Task 3: the vendored Khronos splat models.
+  if (fs.existsSync(path.join(SPLAT_MODELS_DIR, `${name}.glb`))) {
+    return { variant: 'gltf-splat-tests', file: `${name}.glb`, urlPath: `/splats/${encodeURIComponent(name)}.glb` };
+  }
   return null;
 }
 
@@ -165,11 +178,17 @@ const MIME = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ktx2': 'image/ktx2', '.webp': 'image/webp', '.hdr': 'application/octet-stream',
 };
 
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>refgen</title>
+// 1.1.0 needs the libktx script; 1.2.0 bundles it, but imports gl-matrix by its bare name.
+const PAGE_HEAD = {
+  '1.1.0': '<script src="/viewer/libs/libktx.js"></script>',
+  '1.2.0': '<script type="importmap">{"imports":{"gl-matrix":"/gl-matrix/index.js"}}</script>',
+};
+
+const page = (renderer) => `<!doctype html><html><head><meta charset="utf-8"><title>refgen</title>
 <link rel="icon" href="data:,">
 <style>html,body{margin:0;background:#000}canvas{display:block}</style></head>
 <body><canvas id="c"></canvas>
-<script src="/viewer/libs/libktx.js"></script>
+${PAGE_HEAD[renderer]}
 <script src="/draco/draco_decoder_nodejs.js"></script>
 <script type="module">
 import { GltfView, GltfState } from '/viewer/gltf-viewer.module.js';
@@ -201,6 +220,28 @@ function readback() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.readPixels(0, 0, S.width, S.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
   return px;
+}
+// Plan F6b Task 3: KHR_gaussian_splatting primitives of the document, and those of the scene's visible nodes with splats.
+const splatsOf = (mesh) => mesh.primitives.filter((x) => x.extensions?.KHR_gaussian_splatting !== undefined);
+function splatPrimitives(gltf, scene) {
+  let n = 0;
+  const visit = (index) => {
+    const node = gltf.nodes[index];
+    if (node.extensions?.KHR_node_visibility?.visible === false) return;
+    if (node.mesh !== undefined) n += splatsOf(gltf.meshes[node.mesh]).filter((x) => gltf.accessors[x.attributes.POSITION].count > 0).length;
+    for (const child of node.children ?? []) visit(child);
+  };
+  for (const root of scene.nodes) visit(root);
+  return n;
+}
+async function renderUntilSorted() {
+  const all = state.gltf.meshes.flatMap(splatsOf);
+  const deadline = performance.now() + 10000;
+  do {
+    view.renderFrame(state, S.width, S.height);
+    await new Promise((r) => setTimeout(r, 5));
+    if (performance.now() > deadline) throw new Error('splat sort still pending after 10 s');
+  } while (all.some((x) => x.sortPending));
 }
 function b64(px) {
   let bin = '';
@@ -247,6 +288,11 @@ window.__refgen = {
     state.userCamera.perspective.aspectRatio = S.width / S.height;
     state.userCamera.resetView(state.gltf, state.sceneIndex);
     const stats = view.gatherStatistics(state);
+    const splats = splatPrimitives(state.gltf, state.gltf.scenes[state.sceneIndex]);
+    if (splats > 0) {
+      stats.splatPrimitives = splats;
+      await renderUntilSorted();
+    }
     for (let i = 0; i < S.framesBeforeCapture; i++) view.renderFrame(state, S.width, S.height);
     gl.finish();
     const px = readback();
@@ -260,7 +306,8 @@ window.__refgen = {
     try {
       state.gltf.scenes[state.sceneIndex] = empty;
       // gatherStatistics cannot be used here (it reduces an empty array without a seed and throws).
-      bgStats = { meshCount: empty.gatherNodes(state.gltf).filter((n) => n.mesh !== undefined).length };
+      const emptyNodes = empty.gatherNodes(state.gltf, p.enabledExtensions); // 1.1.0: an array, 1.2.0: { nodes }
+      bgStats = { meshCount: (emptyNodes.nodes ?? emptyNodes).filter((n) => n.mesh !== undefined).length };
       for (let i = 0; i < S.framesBeforeCapture; i++) view.renderFrame(state, S.width, S.height);
       gl.finish();
       bg = readback();
@@ -274,12 +321,13 @@ window.__refgen = {
 window.__refgenReady = true;
 </script></body></html>`;
 
-function startServer(settings) {
-  const roots = { '/viewer/': VIEWER_DIST, '/draco/': DRACO_DIR, '/models/': MODELS_DIR, '/env/': ENV_CACHE };
+function startServer(settings, renderer) {
+  const viewerDist = path.join(HERE, 'node_modules', ...RENDERERS[renderer].dir.split('/'), 'dist');
+  const roots = { '/viewer/': viewerDist, '/gl-matrix/': GL_MATRIX_DIR, '/splats/': SPLAT_MODELS_DIR, '/draco/': DRACO_DIR, '/models/': MODELS_DIR, '/env/': ENV_CACHE };
   const server = http.createServer(async (req, res) => {
     try {
       const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-      if (url === '/' || url === '/index.html') return send(res, 200, MIME['.html'], PAGE);
+      if (url === '/' || url === '/index.html') return send(res, 200, MIME['.html'], page(renderer));
       if (url === '/settings') return send(res, 200, MIME['.json'], JSON.stringify(settings));
       for (const [prefix, root] of Object.entries(roots)) {
         if (!url.startsWith(prefix)) continue;
@@ -347,7 +395,8 @@ async function renderOne(page, model, width, height, errors, time = null, varian
   const problems = [...newErrors];
   if (rgba1.length !== width * height * 4) problems.push(`readback size ${rgba1.length}`);
   if (st.stdDev < MIN_STDDEV) problems.push(`blank frame (pixel std-dev ${st.stdDev.toFixed(3)} < ${MIN_STDDEV})`);
-  if (!r1.stats || !(r1.stats.meshCount > 0) || !(r1.stats.faceCount > 0)) problems.push(`no geometry rendered: ${JSON.stringify(r1.stats)}`);
+  const geometry = geometryProblem(r1.stats);
+  if (geometry) problems.push(geometry);
   const bg = Buffer.from(r1.background, 'base64');
   if (!r1.backgroundStats || r1.backgroundStats.meshCount !== 0) problems.push(`environment-only frame still has geometry: ${JSON.stringify(r1.backgroundStats)}`);
   let coverage = 0;
@@ -358,6 +407,7 @@ async function renderOne(page, model, width, height, errors, time = null, varian
     problems.push(`environment-only readback size ${bg.length}`);
   }
   const h1 = sha256Hex(rgba1), h2 = sha256Hex(rgba2);
+  if (r1.stats?.splatPrimitives > 0 && h1 !== h2) problems.push('splat render not deterministic: the two renders differ'); // plan F6b Task 3
   if (time !== null) {
     // Plan F4 Task 6: a timestamped reference must be reproducible, and taken at the requested time.
     if (h1 !== h2) problems.push('timed render not deterministic: the two renders differ');
@@ -381,6 +431,11 @@ async function main() {
     settings.usePunctual = true;
     settings.usePunctualNote = 'refgen --use-punctual (plan F3 Task 7): KHR_lights_punctual on, every light of the scene (renderer.js getVisibleLights), Sample-Viewer has no shadows';
   }
+  if (args.background) {
+    settings.renderEnvironmentMap = false;
+    settings.clearColor = [...args.background, 1];
+    settings.clearColorNote = 'refgen --background (plan F6b Task 3): display values, the whole background';
+  }
   if (args.variants) {
     settings.variantsNote = 'refgen --variants (plan F6 Task 1): the entries <Model>@variant=<name> render with state.variant = <name> '
       + '(module l. 4303 drawPrimitive: the primitive mapping whose variants contain the index of that name); every other entry keeps '
@@ -391,7 +446,7 @@ async function main() {
       + 'AnimationTimer.setFixedTime(t) after the t = 0 setup (pause, reset), elapsedSec() === t asserted before and after the '
       + 'capture; same played set (nonDisjointAnimations) and fit camera on the rest pose as the t = 0 render';
   }
-  const server = await startServer(settings);
+  const server = await startServer(settings, args.renderer);
   const baseUrl = `http://127.0.0.1:${server.address().port}/`;
   const outDir = path.resolve(args.out);
   await fsp.mkdir(outDir, { recursive: true });
@@ -470,7 +525,7 @@ async function main() {
     const assetsLock = JSON.parse(await fsp.readFile(path.join(REPO, 'tests', 'assets', 'assets.lock.json'), 'utf8'));
     const doc = {
       generator: 'tools/refgen/render.mjs',
-      renderer: { package: '@khronosgroup/gltf-viewer', version: pkgLock.packages['node_modules/@khronosgroup/gltf-viewer'].version, sourceTag: 'KhronosGroup/glTF-Sample-Renderer v1.1.0 (d59d1d612ab6a6c242ff561b753fd4623a0ee4bd)', draco3d: pkgLock.packages['node_modules/draco3d'].version },
+      renderer: { package: '@khronosgroup/gltf-viewer', version: pkgLock.packages[RENDERERS[args.renderer].lockKey].version, sourceTag: RENDERERS[args.renderer].sourceTag, draco3d: pkgLock.packages['node_modules/draco3d'].version },
       browser: { puppeteer: pkgLock.packages['node_modules/puppeteer'].version, version: await browser.version(), launchMode: mode, webgl: info },
       launchAttempts: attempts,
       sampleAssets: assetsLock['glTF-Sample-Assets'],

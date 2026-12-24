@@ -108,6 +108,7 @@ struct Pipeline {
     D3D12_PRIMITIVE_TOPOLOGY topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
     std::vector<uint32_t> strides; // per vertex buffer slot
     bool vsHasMorphStorage = false;
+    bool compute = false; // createComputePipeline: every graphics member is then unused
 };
 
 struct BindGroup {

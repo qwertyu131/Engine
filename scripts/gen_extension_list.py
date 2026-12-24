@@ -42,6 +42,8 @@ SPEC_KHR_TARGETS = [
     "KHR_animation_pointer", "KHR_xmp_json_ld",
     # Plan F6 Task 9: spec 7.2's F3-F6 render list also names these two (they render since F6 Tasks 3 / 6).
     "KHR_materials_retroreflection", "KHR_node_visibility",
+    # Plan F6b Task 5: spec 7.2 gives this one its own render path and phase (F6b).
+    "KHR_gaussian_splatting",
 ]
 SPEC_EXT_TARGETS = ["EXT_meshopt_compression", "EXT_mesh_gpu_instancing", "EXT_texture_webp", "EXT_texture_avif"]
 SPEC_EXT_OPTIONAL = ["EXT_lights_image_based"]

@@ -13,6 +13,8 @@
 // the main pass order becomes background, opaque front-to-back, transmissive back-to-front (Sample-Renderer
 // sortPrimitivesByDepth; its pipeline as its alphaMode says), blend back-to-front. A scene without a transmissive draw
 // records exactly the F5 commands and allocates no target.
+// Plan F6b Task 3 (KHR_gaussian_splatting, Splats.h): splat runs are drawn between the blend draws; the main pass is split
+// around each run. A frame without a run records exactly the F6 commands.
 // Punctual lights and shadows (plan F3 Task 7, Lights.h / Shadows.h): before the render pass, a depth-only pass renders
 // the casters (OPAQUE + MASK triangles; BLEND casts none) of every shadow tile into the D32 shadow atlas
 // (shaders/shadow/shadow.hlsl, cull none, frustum-culled per tile); the lit pass binds space1 = the object's light list
@@ -36,6 +38,7 @@
 #include "RenderSettings.h"
 #include "Shadows.h"
 #include "Skybox.h"
+#include "Splats.h"
 #include "Transmission.h"
 #include "scene/Animation.h"
 #include "scene/Scene.h"
@@ -103,6 +106,10 @@ public:
     double lastTransmissionMs() const { return lastTransmissionMs_; }
     bool transmissionTargetAllocated() const { return transmission_.allocated(); }
     const TransmissionSettings& transmissionTargetSettings() const { return transmission_.settings(); }
+    // Plan F6b Task 3: the splats drawn by the last record() and its splat preparation's CPU milliseconds (0 without a
+    // splat primitive or with r.Splat.Enable = 0).
+    uint32_t lastSplatsDrawn() const { return splats_ ? splats_->lastDrawn() : 0u; }
+    double lastSplatMs() const { return splats_ ? splats_->lastCpuMs() : 0.0; }
 
     // --- animation (plan F4 Task 3) ---
     // The played animations (indices into ModelData::animations, applied in this order; the caller checks them).
@@ -230,6 +237,7 @@ private:
     BackgroundPass transmissionBackground_;
     bool transmissionBackgroundReady_ = false;
     double lastTransmissionMs_ = 0.0;
+    std::unique_ptr<SplatRenderer> splats_; // plan F6b Task 3: null without a splat primitive (or r.Splat.Enable = 0)
     EnvironmentDesc environment_;
     std::vector<rhi::Handle> iblOwned_;              // IBL textures / samplers (released on setEnvironment)
     std::map<std::string, Resource> frameResources_; // IBL textures / samplers

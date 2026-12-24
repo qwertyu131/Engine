@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -43,6 +44,20 @@ struct MorphTarget {
 
 inline constexpr uint32_t kMaxTexCoords = 4; // TEXCOORD_0..3 kept; more are ignored with a warning
 
+// KHR_gaussian_splatting (plan F6b Task 1, Splats.cpp): the decoded splats of one primitive. Every value is finite and in
+// range (hostile data is clamped or dropped with a warning).
+enum class SplatColorSpace : uint8_t { SrgbRec709Display, LinRec709Display };
+struct SplatCloud { // one per splat primitive, file order (through the index list), every array `count` long
+    uint32_t count = 0;
+    int shDegree = 0; // 0..3
+    SplatColorSpace colorSpace = SplatColorSpace::SrgbRec709Display;
+    std::vector<Vec3> position;
+    std::vector<std::array<float, 6>> covariance; // C * C^T, local space: xx, xy, xz, yy, yz, zz
+    std::vector<float> opacity;                   // [0, 1]; 0 = dropped at load
+    std::vector<float> importance;                // opacity * (sx * sy + sy * sz + sz * sx)
+    std::vector<Vec3> sh; // count * (shDegree + 1)^2, splat-major, coefficients in README order (degree, then order m)
+};
+
 struct Primitive {
     Topology topology = Topology::TriangleList;
     uint32_t vertexCount = 0;
@@ -68,6 +83,9 @@ struct Primitive {
     bool generatedTangents = false;
     bool generatedIndices = false;
     bool generatedTexCoord = false;
+    // Plan F6b Task 1: the splats of a KHR_gaussian_splatting primitive, null = not one. The members above then hold
+    // the README's fallback, the same primitive as a point cloud (`bounds`: of the splats that were kept).
+    std::shared_ptr<const SplatCloud> splats;
 };
 
 struct Mesh {

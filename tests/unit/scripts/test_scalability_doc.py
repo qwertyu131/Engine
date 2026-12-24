@@ -13,6 +13,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 DOC = REPO / "docs" / "scalability.md"
 INI = REPO / "Config" / "DefaultScalability.ini"
+SPEC = REPO / "docs" / "superpowers" / "specs" / "2026-11-27-cross-platform-gltf-renderer-design.md"
 GROUPS = ("ShadowQuality", "LightingQuality", "PostProcessQuality", "TextureQuality", "EffectsQuality",
           "AntiAliasingQuality", "ResolutionQuality")
 
@@ -69,6 +70,26 @@ class ScalabilityDoc(unittest.TestCase):
         for level in (0, 1):
             self.assertTrue(("d3d11 FL10_0", "on", level) in seen or ("d3d11 FL10_0", "off", level) in seen)
         self.assertIn("K-E", self.text)
+
+    def test_splat_settings_are_documented(self):
+        """Plan F6b Task 5: spec 8 lists the six splat cvars with their defaults, spec 6.2 has the extension's row, and
+        docs/scalability.md reports the frame time of the 1 M splat scene per EffectsQuality level."""
+        spec = SPEC.read_text(encoding="utf-8")
+        settings = spec[spec.index("\n## 8."):spec.index("\n## 9.")]
+        for cvar, default in (("r.Splat.Enable", "1"), ("r.Splat.MaxSplats", "4194304"), ("r.Splat.SHDegree", "3"),
+                              ("r.Splat.T0MaxSplats", "65536"), ("r.Splat.ForceCpu", "0"),
+                              ("r.Asset.MaxSplats", "4194304")):
+            self.assertRegex(settings, rf"\| `{re.escape(cvar)}` \| {default} \|")
+        rows = spec[spec.index("\n### 6.2"):spec.index("\n## 7.")]
+        row = re.search(r"^\| KHR_gaussian_splatting \|([^|]+)\|([^|]+)\|([^|]+)\|(.+)\|$", rows, re.M)
+        self.assertIsNotNone(row)
+        self.assertIn("FALLBACK", row[1])
+        self.assertIn("ON", row[2])
+        self.assertIn("ON", row[3])
+        self.assertRegex(row[4], r"[0-9]+\.[0-9]+ ms")
+        for backend in ("vulkan", "d3d11"):
+            for level in range(5):
+                self.assertRegex(self.text, rf"\| 1 M splats, EffectsQuality {level}[^|]*\| {backend} \|[^|]+\| [0-9.]+ \|")
 
 
 if __name__ == "__main__":

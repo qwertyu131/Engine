@@ -1,5 +1,6 @@
 # apps/viewer ctest entries (plan F2 Task 6): viewer.{frames,resize,ui,click}.{vulkan,d3d11,d3d12} (plan F5 Task 1:
-# viewer.timeline.{vulkan,d3d11}; plan F6 Task 9: viewer.material.{vulkan,d3d11}; plan F4 Task 7:
+# viewer.timeline.{vulkan,d3d11}; plan F6 Task 9: viewer.material.{vulkan,d3d11}; plan F6b Task 5:
+# viewer.splats.{vulkan,d3d11,d3d12}; plan F4 Task 7:
 # viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers), driven by
 # tests/viewer/run_viewer.py (pixel checks on the screenshots; a run that does not exit within 60 s is
 # reported as a hang, never killed). The viewer opens a real window on the desktop.
@@ -115,6 +116,14 @@ foreach(b IN LISTS eng_viewer_backends)
                      --viewer "${eng_viewer_exe}" --backend ${b} --check material
                      --work "${CMAKE_CURRENT_BINARY_DIR}/material_${b}")
     set_tests_properties(viewer.material.${b} PROPERTIES TIMEOUT 250 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+endforeach()
+# Plan F6b Task 5: the Splats tab (load line, SH degree slider, r.Splat.Enable) on tests/assets/f06b/sh3.gltf.
+foreach(b IN LISTS eng_viewer_backends)
+    add_test(NAME viewer.splats.${b}
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend ${b} --check splats
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/splats_${b}")
+    set_tests_properties(viewer.splats.${b} PROPERTIES TIMEOUT 250 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
 endforeach()
 # Plan F5 Task 1: the timeline (Space play / pause, time-slider scrub, Loop checkbox) driven by posted Win32 input.
 foreach(b IN LISTS eng_viewer_backends)

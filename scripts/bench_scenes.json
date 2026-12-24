@@ -1,5 +1,5 @@
 {
-  "comment": "K-E bench scenes (plan F5 Task 1; the F4 set of worklist f04.t08, build/f4_t8/bench.py). Paths are repo-relative; args follow --scene. Sponza uses the f03.t08 light set: one sun and 8 point lights. Plan F5 Task 6: reference-sg2 = the K-E reference scene (tests/assets/f05/reference_scene.gltf, glTF camera 0) at High: sg.ShadowQuality=2 and sg.LightingQuality=2 as --cvar (the F4 gate binary has these two cvars but not --sg; the other five groups change no image or cost yet). Plan F6 Task 7: DragonAttenuation (KHR_materials_transmission + volume: the transmission pass at r.Transmission.Quality 3, reference mode) was the new baseline scene of F6; it is gated from F7 on.",
+  "comment": "K-E bench scenes (plan F5 Task 1; the F4 set of worklist f04.t08, build/f4_t8/bench.py). Paths are repo-relative; args follow --scene. Sponza uses the f03.t08 light set: one sun and 8 point lights. Plan F5 Task 6: reference-sg2 = the K-E reference scene (tests/assets/f05/reference_scene.gltf, glTF camera 0) at High: sg.ShadowQuality=2 and sg.LightingQuality=2 as --cvar (the F4 gate binary has these two cvars but not --sg; the other five groups change no image or cost yet). Plan F6 Task 7: DragonAttenuation (KHR_materials_transmission + volume: the transmission pass at r.Transmission.Quality 3, reference mode) was the new baseline scene of F6; it is gated from F7 on. Plan F6b Task 5: splats-1m-sg2 = 1,000,000 splats (KHR_gaussian_splatting, SH degree 3) at sg.EffectsQuality=2, seen by the file's own camera (the overdraw of 20..30 is defined there); 30 warm-up frames, because the first frame uploads the splats. The F6 binary draws the file as points.",
   "scenes": [
     {
       "name": "DamagedHelmet",
@@ -63,6 +63,14 @@
       "scene": "tests/assets/glTF-Sample-Assets/Models/DragonAttenuation/glTF-Binary/DragonAttenuation.glb",
       "args": ["--cvar", "r.ReferenceMode=1"],
       "backends": ["vulkan", "d3d11"]
+    },
+    {
+      "name": "splats-1m-sg2",
+      "scene": "build/f06b_bench/bench_1m.glb",
+      "args": ["--gltf-camera", "0", "--cvar", "sg.EffectsQuality=2", "--cvar", "r.Bench.WarmupFrames=30"],
+      "backends": ["vulkan", "d3d11"],
+      "baseline": "F6b",
+      "generated": "python scripts/make_f06b_assets.py --bench build/f06b_bench"
     }
   ]
 }

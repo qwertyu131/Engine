@@ -1,0 +1,321 @@
+{
+  "generator": "tools/refgen/render.mjs",
+  "renderer": {
+    "package": "@khronosgroup/gltf-viewer",
+    "version": "1.2.0",
+    "sourceTag": "KhronosGroup/glTF-Sample-Renderer v1.2.0",
+    "draco3d": "1.5.7"
+  },
+  "browser": {
+    "puppeteer": "25.17.0",
+    "version": "firefox/162.0.2",
+    "launchMode": "firefox-headless",
+    "webgl": {
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 980 Direct3D11 vs_5_0 ps_5_0), or similar",
+      "vendor": "Google Inc. (NVIDIA)",
+      "version": "WebGL 2.0",
+      "toneMapConst": "Khronos PBR Neutral",
+      "maxAnisotropy": 16
+    }
+  },
+  "launchAttempts": [
+    {
+      "mode": "firefox-headless",
+      "ok": true
+    }
+  ],
+  "sampleAssets": {
+    "repo": "https://github.com/KhronosGroup/glTF-Sample-Assets",
+    "commit": "e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea",
+    "sparse": [
+      "/Models/",
+      "!/Models/*/screenshot/"
+    ]
+  },
+  "pinnedFiles": {
+    "Cannon_Exterior.hdr": {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Environments/3a030b54c2e4f0f4d469eec2f98f47398c9a2a30/Cannon_Exterior.hdr",
+      "sha256": "7d65926ed2fa41c121738af2addf1fd5f1ae42d12ff77255e2679777f06c984b",
+      "license": "CC0-1.0 (Greg Zaal), see Cannon_Exterior.hdr.license in the same commit"
+    },
+    "lut_sheen_E.png": {
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Renderer/d59d1d612ab6a6c242ff561b753fd4623a0ee4bd/assets/images/lut_sheen_E.png",
+      "sha256": "7f21d7754dd3a2a972d9d1298ee3e67e20c5b2f21969095d322a1bc20f8b2f04",
+      "license": "Apache-2.0 (glTF-Sample-Renderer v1.1.0)"
+    }
+  },
+  "settings": {
+    "environment": "Cannon_Exterior",
+    "environmentNote": "first entry (index 0, selectedEnvironment: 0) of the Sample-Viewer environment list, low_resolution_hdrs branch",
+    "environmentRotationDeg": 90,
+    "environmentRotationNote": "Sample-Viewer rotation \"+Z\" == 90 degrees",
+    "toneMap": "Khronos PBR Neutral",
+    "exposure": 1,
+    "exposureNote": "Sample-Viewer UI exposure 0 EV -> factor 1/2^0",
+    "useIBL": true,
+    "iblIntensity": 1,
+    "usePunctual": false,
+    "useDirectionalLightsWithDisabledIBL": true,
+    "renderEnvironmentMap": true,
+    "blurEnvironmentMap": true,
+    "clearColor": [
+      0,
+      0,
+      0,
+      1
+    ],
+    "clearColorNote": "float RGBA passed straight to gl.clearColor; Sample-Viewer app value when no colour is selected (syncClearColor in src/main.js). Not visible while renderEnvironmentMap is true: the environment covers the whole background",
+    "internalMSAA": 4,
+    "morphing": true,
+    "skinning": true,
+    "animation": "as the app (applyLoadedGltf): every animation not overlapping an earlier one (gltf.nonDisjointAnimations), sampled at t = 0 (AnimationTimer paused, elapsedSec() == 0); models without animations render in rest pose",
+    "camera": "scene.applyTransformHierarchy, then UserCamera.resetView(gltf, sceneIndex) default fit camera on the rest pose (before animation is applied, as the app); yfov 45 deg; aspect = width/height; no orbit",
+    "sceneIndex": "gltf.scene ?? 0",
+    "variant": "KHR_materials_variants: none (default materials)",
+    "contextAttributes": {
+      "alpha": false,
+      "antialias": true,
+      "preserveDrawingBuffer": true
+    },
+    "framesBeforeCapture": 3,
+    "width": 512,
+    "height": 512,
+    "modelDiffThreshold": 8,
+    "minModelCoverage": 0.01,
+    "maxAnisotropy": 16
+  },
+  "models": [
+    {
+      "name": "Blending",
+      "status": "OK",
+      "variant": "gltf-splat-tests",
+      "file": "Blending.glb",
+      "png": "Blending.png",
+      "pngSha256": "1a3ce5cc277288981cdb061871f05b38a45c11b264b5b7af47390d144bc795f0",
+      "pixelStdDev": 28.963,
+      "modelCoverage": 0.0632,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 12,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0,
+        "splatPrimitives": 1
+      }
+    },
+    {
+      "name": "Depths",
+      "status": "OK",
+      "variant": "gltf-splat-tests",
+      "file": "Depths.glb",
+      "png": "Depths.png",
+      "pngSha256": "632365bd548a0fe76059847d9dc4f3434dbab1971b9913839f7b1d87ffd98abe",
+      "pixelStdDev": 32.907,
+      "modelCoverage": 0.1932,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 15,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0,
+        "splatPrimitives": 1
+      }
+    },
+    {
+      "name": "RotationsX",
+      "status": "OK",
+      "variant": "gltf-splat-tests",
+      "file": "RotationsX.glb",
+      "png": "RotationsX.png",
+      "pngSha256": "8b85256fdb2ddd56fc3f6e29e56b73314248ea6a25b1129b892a08a2ed8097da",
+      "pixelStdDev": 28.688,
+      "modelCoverage": 0.133,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 18,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0,
+        "splatPrimitives": 1
+      }
+    },
+    {
+      "name": "RotationsY",
+      "status": "OK",
+      "variant": "gltf-splat-tests",
+      "file": "RotationsY.glb",
+      "png": "RotationsY.png",
+      "pngSha256": "317c8156f9f6315ab4824449a75b16388e5f0e4983da46183d7f2f98053694bf",
+      "pixelStdDev": 27.683,
+      "modelCoverage": 0.1119,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 18,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0,
+        "splatPrimitives": 1
+      }
+    },
+    {
+      "name": "RotationsZ",
+      "status": "OK",
+      "variant": "gltf-splat-tests",
+      "file": "RotationsZ.glb",
+      "png": "RotationsZ.png",
+      "pngSha256": "12fb1b997e9264fc6fe1b80a2f2d02a72d542672618305640bd1e2273d663e4c",
+      "pixelStdDev": 30.75,
+      "modelCoverage": 0.1035,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 18,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0,
+        "splatPrimitives": 1
+      }
+    },
+    {
+      "name": "Scales",
+      "status": "OK",
+      "variant": "gltf-splat-tests",
+      "file": "Scales.glb",
+      "png": "Scales.png",
+      "pngSha256": "502d69deebed8c817295a90a0e4ab7c6320a76cfaccec689936bfd68a120177b",
+      "pixelStdDev": 27.196,
+      "modelCoverage": 0.0433,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 1,
+        "faceCount": 90,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0,
+        "splatPrimitives": 1
+      }
+    },
+    {
+      "name": "ScaledScales",
+      "status": "OK",
+      "variant": "gltf-splat-tests",
+      "file": "ScaledScales.glb",
+      "png": "ScaledScales.png",
+      "pngSha256": "a919a9877e50fc3381287a3d481705fa80d6268f58e449a04a31f35818f13eb3",
+      "pixelStdDev": 27.198,
+      "modelCoverage": 0.0318,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 3,
+        "faceCount": 270,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0,
+        "splatPrimitives": 3
+      }
+    },
+    {
+      "name": "ShGrid",
+      "status": "OK",
+      "variant": "gltf-splat-tests",
+      "file": "ShGrid.glb",
+      "png": "ShGrid.png",
+      "pngSha256": "61495aa1fe30c647ed8725000b6850e5f2aca3bff6e93389f9df4985e982a3f5",
+      "pixelStdDev": 28.746,
+      "modelCoverage": 0.1122,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 6,
+        "faceCount": 54,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0,
+        "splatPrimitives": 6
+      }
+    },
+    {
+      "name": "MixedDegrees",
+      "status": "OK",
+      "variant": "gltf-splat-tests",
+      "file": "MixedDegrees.glb",
+      "png": "MixedDegrees.png",
+      "pngSha256": "c3a387ef792b3e932d413aa1123537fc10372c8f2e1f812d68b91c871bdba160",
+      "pixelStdDev": 28.483,
+      "modelCoverage": 0.0792,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 18,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0,
+        "splatPrimitives": 2
+      }
+    },
+    {
+      "name": "Animated",
+      "status": "OK",
+      "variant": "gltf-splat-tests",
+      "file": "Animated.glb",
+      "png": "Animated.png",
+      "pngSha256": "a6801acccc82d8d0cee23ac3c28db46d91a43bb9d94e463f3d86ad068285e3fa",
+      "pixelStdDev": 27.423,
+      "modelCoverage": 0.0427,
+      "animationIndices": [
+        0,
+        1,
+        2
+      ],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 4,
+        "faceCount": 36,
+        "opaqueMaterialsCount": 1,
+        "transparentMaterialsCount": 0,
+        "splatPrimitives": 4
+      }
+    },
+    {
+      "name": "MeshInSplats",
+      "status": "OK",
+      "variant": "gltf-splat-tests",
+      "file": "MeshInSplats.glb",
+      "png": "MeshInSplats.png",
+      "pngSha256": "ba0df7ad976ebc885b73042e16ac83eedaee6257a2ff49532da479599df55282",
+      "pixelStdDev": 44.782,
+      "modelCoverage": 0.6136,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 32,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0,
+        "splatPrimitives": 1
+      }
+    },
+    {
+      "name": "SplatsInMesh",
+      "status": "OK",
+      "variant": "gltf-splat-tests",
+      "file": "SplatsInMesh.glb",
+      "png": "SplatsInMesh.png",
+      "pngSha256": "8d425ee90ed6c71981205b9dd34e8a027183d6e1545e3604d70e52c1c184cd63",
+      "pixelStdDev": 35.669,
+      "modelCoverage": 0.5743,
+      "animationIndices": [],
+      "deterministicRerender": true,
+      "sceneStats": {
+        "meshCount": 2,
+        "faceCount": 32,
+        "opaqueMaterialsCount": 2,
+        "transparentMaterialsCount": 0,
+        "splatPrimitives": 1
+      }
+    }
+  ]
+}

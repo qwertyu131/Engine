@@ -1,0 +1,16 @@
+scripts/f06b_sample_viewer_proof.py: f06b_splat_model.py --sample-viewer against renders of @khronosgroup/gltf-viewer 1.2.0 (firefox/162.0.2),
+background 0.25, 0.5, 0.75, 512 x 512. Limit: mean FLIP 0.02.
+
+Blending      FLIP 0.0008, largest channel difference 5 / 255
+Depths        FLIP 0.0022, largest channel difference 6 / 255
+RotationsX    FLIP 0.0017, largest channel difference 5 / 255
+RotationsY    FLIP 0.0019, largest channel difference 5 / 255
+RotationsZ    FLIP 0.0013, largest channel difference 5 / 255
+Scales        FLIP 0.0007, largest channel difference 5 / 255
+ScaledScales  FLIP 0.0005, largest channel difference 5 / 255
+ShGrid        FLIP 0.0016, largest channel difference 5 / 255
+MixedDegrees  FLIP 0.0011, largest channel difference 5 / 255
+Animated      FLIP 0.0006, largest channel difference 5 / 255
+MeshInSplats  FLIP 0.0779 (no limit: the model draws no mesh); outside the mesh rectangle x 107..257, y 255..404 the largest channel difference is 5 / 255 (limit 5)
+
+PASS

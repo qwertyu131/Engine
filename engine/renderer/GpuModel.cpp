@@ -3,6 +3,7 @@
 
 #include "CpuDeform.h"
 #include "RenderSettings.h"
+#include "Splats.h"
 #include "asset/Geometry.h"
 #include "scene/Animation.h"
 
@@ -572,7 +573,9 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
             g.topology = p.topology == asset::Topology::PointList  ? PrimitiveTopology::PointList
                          : p.topology == asset::Topology::LineList ? PrimitiveTopology::LineList
                                                                    : PrimitiveTopology::TriangleList;
-            if (p.vertexCount == 0 || p.indices.empty()) {
+            // Plan F6b Task 3: a primitive drawn as splats (Splats.h) has no point cloud; its bounds stay.
+            const bool splats = p.splats && splatCVars().enable->getBool();
+            if (p.vertexCount == 0 || p.indices.empty() || splats) {
                 meshes_[mi].push_back(g); // nothing to draw
                 continue;
             }
