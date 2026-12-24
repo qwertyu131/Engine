@@ -1234,7 +1234,7 @@ def check_interact(base: list[str], work: Path) -> int:
             print(f"FAIL: {name}: exit {rc} (or validation messages)")
             return 1
         lines = [line for line in out.splitlines() if line.startswith("viewer: interact")]
-        if lines != [start] * starts or f"viewer: backend {base[-1]} -> {other}" not in out:
+        if lines != [start] * starts or f"viewer: backend {base[-1]} -> {other}\n" not in out:
             print(f"FAIL: {name}: expected {starts} start(s) and a switch to {other}: {lines}")
             return 1
     return 0
