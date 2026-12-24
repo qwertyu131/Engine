@@ -59,6 +59,9 @@ def parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
 def child_environment(layer_dir: str, temp: str | None) -> dict[str, str]:
     env = dict(os.environ)
     env["VK_IMPLICIT_LAYER_PATH"] = layer_dir
+    # cl.exe /FS shares one mspdbsrv.exe per endpoint. It would live in the job of the run that started it and die with
+    # that run, under the compilers of every other run (C1090).
+    env.setdefault("_MSPDBSRV_ENDPOINT_", f"eng_{os.getpid()}")
     if temp:
         os.makedirs(temp, exist_ok=True)
         env["TEMP"] = env["TMP"] = os.path.abspath(temp)
