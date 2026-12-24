@@ -76,17 +76,23 @@ Enable = 0 while a graph runs is a pause: `tickInteractivity` does nothing and t
 | A (as committed, provisional) | Both lines stay; the constraint reads "ends with `Co-Authored-By`, then `Claude-Session`". No history change. |
 | B | New commits have only `Co-Authored-By`. The pushed commits stay as they are, because a rewrite would need a force-push. |
 
+**ANSWERED (plan owner, 2026-12-24): A.** The constraint below is changed.
+
+**Final gate (plan owner, 2026-12-24): F16 is accepted at `b4312a0`.** The re-review verdict was FAIL for one reason: Task 8 Step 3 had no valid bench pass of the reviewer at that head, because other lanes kept the machine busy. Everything else passed in the reviewer's fresh clone. The bench item is accepted on the reviewer's valid passes at `c0ca137` (six scenes and K-E, all within 10 %) and the implementer's valid Sponza pass at `9b69b3b` (-3.5 % / +2.8 %): `git diff c0ca137..b4312a0` touches the viewer, its tests, the window input and documents, and headless renders without a window. F6 was accepted by the same rule. Step 3 is repeated on a quiet machine with the gate of the merged branch.
+
+**Open after the acceptance:** (1) CI: the jobs start again (run 51593107838 of `b4312a0`: macos-metal passed, linux fails at "Build (Debug)", windows at "Unit tests"). The branch `fix-ci-build` repairs the shared causes; after it is merged, every clang or runner failure in F16 code is fixed. (2) One viewer check without `--marked-input`. (3) A facade query for "graph stopped, reason", instead of the text comparison in `InteractPanel.cpp`, when the facade is opened next.
+
 ## Global Constraints
 
 - Work on branch `f16-interactivity`. Never push `main`, never force-push. Do not edit `CLAUDE.md` (the F7 lane does). The repo is public: no user names, tokens or local paths outside `C:\tmp` in committed files.
-- Commit trailer, exactly: `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
+- Commit trailer: `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`, then `Claude-Session: <url>` (Q3).
 - Build and test rules of `CLAUDE.md`: incremental builds, only the needed target while iterating, one full build + full `ctest -j 8` before the commit that closes a task.
 - Warnings are errors on our targets (`/W4 /WX /permissive- /utf-8`). Validation layers stay on in every test. Exit codes stay 0 / 2 / 3 / 4 / 5 with their present meaning.
 - Every existing `tests/golden/*/render_hashes.txt` line stays byte-identical. No f02..f06 asset uses these extensions, so a changed hash is a bug, not an accepted change.
 - Pinned: test assets `https://github.com/KhronosGroup/glTF-Test-Assets-Interactivity` at `2df474fc6754b4882d4bea99ca305a2d6ff50b81`, licence CC-BY-4.0. Local path `tests/assets/glTF-Test-Assets-Interactivity/` (in `.gitignore`).
 - **Review trees** are `C:\tmp\eng-rev-f16-<n>`. They are persistent and reused by later batches (incremental builds); a second number exists only when two reviews of this lane run at the same time. The sync command's `git clean` needs one more exclusion in this lane, otherwise each sync deletes the fetched assets: `-e tests/assets/glTF-Test-Assets-Interactivity/`. (Merge point: the F7 lane adds the same exclusion to `CLAUDE.md`.)
 - No browser is installed. Firefox only. This phase needs no browser reference: Sample-Viewer 1.1.0 (the pinned reference) contains no interactivity code.
-- CI and Metal: PENDING-CI (billing lock), as in F6.
+- CI and Metal: the billing lock is gone since 2026-12-24; see "Open after the acceptance".
 - Reviews are pipelined: batch N+1 is implemented while batch N is reviewed at its commit. A review fix is a new commit on top, never a rewrite.
 - **Benches run alone** under the lock `C:\tmp\eng-bench.lock`: `mkdir` acquires it, then wait until no other build or test process runs, and remove only your own lock afterwards. Tasks 1-7 run no bench whose number is a gate.
 - Do not kill processes you did not start.
@@ -105,6 +111,7 @@ Keep each of these edits to an appended block or a single line. Resolution is "k
 | `engine/renderer/Renderer.cpp`, `include/engine/Renderer.h`, `Scene.h` | one session member, one appended API block, two `NodeInfo` fields. F7 freezes the facade: re-log the block as a post-freeze entry if F7 merges first |
 | `engine/renderer/CapabilityTable.cpp` | three rows |
 | `apps/headless/main.cpp`, `apps/viewer/main.cpp` | one option / one event hook, the logic in new files |
+| `include/engine/Window.h`, `engine/platform/win32/Win32Window.cpp` | `WindowDesc::markedMouseOnly`, `kMarkedMouse`: the same text is on both sides, keep one copy; log it as a post-freeze facade entry |
 | `scripts/fetch_assets.py`, `tests/assets/assets.lock.json`, `.gitignore`, `scripts/run_golden.py` | one item / one case key |
 | `scripts/make_f03_assets.py` and its fixture, `test_loader.cpp`, `test_conformance.cpp`, `test_capabilities.cpp` | the "later phase" example becomes `EXT_lights_image_based` (F8). Not `KHR_gaussian_splatting`: F6b flips that one |
 | `docs/worklist.md`, `docs/facade-changelog.md`, `docs/gltf-extensions.md`, the design spec §7.2 | appended rows; regenerate `gltf-extensions.md` after the merge |
