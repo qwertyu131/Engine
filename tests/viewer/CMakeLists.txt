@@ -31,7 +31,7 @@ foreach(b IN LISTS eng_viewer_backends)
     endforeach()
 endforeach()
 # Plan F3 Task 8: drag-and-drop of a .glb onto the window (WM_DROPFILES posted by run_viewer.py), one backend. TIMEOUT
-# 270 = 4 x 66.03 s (two viewer runs since plan F7 Task 7).
+# 270: 4 x 66.03 s rounded up (two viewer runs since plan F7 Task 7).
 if(eng_viewer_backends)
     list(GET eng_viewer_backends 0 eng_dragdrop_backend)
     add_test(NAME viewer.dragdrop
