@@ -77,7 +77,8 @@ float3 getVolumeTransmissionRay(float3 n, float3 v, float thickness, float ior, 
 float3 getPunctualRadianceTransmission(float3 normal, float3 view, float3 pointToLight, float alphaRoughness, float3 f0,
                                        float3 f90, float3 baseColor, float ior)
 {
-    const float transmissionRougness = applyIorToRoughness(alphaRoughness, ior);
+    // Engine addition: punctualAlpha (brdf.hlsli), after the ior scale, which is 0 for ior 1.
+    const float transmissionRougness = punctualAlpha(applyIorToRoughness(alphaRoughness, ior));
     const float3 n = normalize(normal);
     const float3 v = normalize(view);
     const float3 l = normalize(pointToLight);

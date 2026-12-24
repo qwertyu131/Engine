@@ -25,6 +25,8 @@
 //                keys, 3e38 saturates, and one "clamped" warning per material and property.
 //   clearcoat    tests/assets/f06/clearcoat_samplers.gltf (F6 Task 5, Review Focus 4): two clearcoat samplers (REPEAT,
 //                CLAMP): the warning, and the probes at u = 0.25 / 0.75 / 1.25 show the first slot's REPEAT wrap.
+//   roughness 0  tests/assets/f06/roughness0.gltf / clearcoat_roughness0.gltf: a directional light mirrored into the
+//                camera shows a small, saturated highlight at the centre and nothing beside it (+ FL10_0).
 //   retroreflection tests/assets/f06/retroreflection.gltf (F6 Task 6): the centre pixel seen from the light direction
 //                and from 60 deg off it equals scripts/f06_retro_model.py (registry README model) within +-3, with and
 //                without r.Material.Retroreflection (+ FL10_0).
@@ -384,6 +386,54 @@ TEST_CASE("KHR_materials_clearcoat: two samplers warn and render with the first 
                   return m.starts_with("[warning]") && m.find(want) != std::string::npos;
               }) == 1);
         done(f);
+    }
+    g_desc = descs.front();
+}
+
+// brdf.hlsli MIN_PUNCTUAL_ALPHA. The quad is black, r.IBL.Intensity 0: only the GGX lobe of the light reaches the camera.
+// The light shines along -Z onto the quad, the camera looks at its centre from +Z, so N.H = 1 at the centre. Without the
+// bound D_GGX(alpha 0) is 0 everywhere (0 / 0 at N.H = 1): a black image, or NaN pixels in the centre.
+TEST_CASE("roughness 0: a punctual light has a highlight on a smooth base and a smooth clearcoat (+ FL10_0)") {
+    std::vector<eng::RendererDesc> descs{g_desc};
+    if (g_desc.backend == eng::rhi::Backend::D3D11) {
+        descs.push_back(g_desc);
+        descs.back().d3d11FeatureLevelCap = 0xa000; // T0
+    }
+    for (const eng::RendererDesc& base : descs) {
+        CAPTURE(base.d3d11FeatureLevelCap);
+        g_desc = base;
+        for (const char* file : {"roughness0.gltf", "clearcoat_roughness0.gltf"}) {
+            CAPTURE(file);
+            Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f06" / file);
+            Restore restore{*f.r};
+            restore.set("r.IBL.Intensity", "0");
+            restore.set("r.Shadow.Enable", "0");
+            eng::LightInfo light;
+            light.type = eng::LightType::Directional;
+            light.intensity = 3.0f;
+            light.direction = {0.0f, 0.0f, -1.0f};
+            REQUIRE(f.r->addLight(f.scene, light).has_value());
+            eng::Camera cam = f.camera;
+            cam.position = {0.0f, 0.0f, 3.0f};
+            cam.target = {0.0f, 0.0f, 0.0f};
+            cam.up = {0.0f, 1.0f, 0.0f};
+            f.r->setCamera(cam);
+            const eng::Image img = render(f);
+            const int c = int(kSize) / 2;
+            int centre = 0, beside = 0; // the brightest R+G+B within 3 pixels of the centre, and 40 pixels off it
+            for (int y = -3; y <= 3; ++y) {
+                for (int x = -3; x <= 3; ++x) {
+                    const std::array<int, 3> p = pixel(img, c + x, c + y), q = pixel(img, c + 40 + x, c + y);
+                    centre = std::max(centre, p[0] + p[1] + p[2]);
+                    beside = std::max(beside, q[0] + q[1] + q[2]);
+                }
+            }
+            MESSAGE(std::string(file) << " (FL cap " << base.d3d11FeatureLevelCap << "): centre " << centre << ", beside "
+                                      << beside);
+            CHECK(centre > 600);
+            CHECK(beside < 30);
+            done(f);
+        }
     }
     g_desc = descs.front();
 }

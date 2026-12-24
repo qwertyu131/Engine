@@ -20,6 +20,18 @@ float3 F_Schlick(float3 f0, float3 f90, float VdotH)
     return f0 + (f90 - f0) * pow(clamp(1.0 - VdotH, 0.0, 1.0), 5.0);
 }
 
+// The smallest alpha (perceptual roughness 0.045 squared) of the GGX lobe of a punctual light. A light without a size and
+// alpha 0 is a delta lobe: D_GGX is 0 everywhere and 0 / 0 at N.H = 1, so roughness 0 (the default of clearcoatRoughnessFactor
+// and common for glass) lost the highlight and could write a NaN pixel. 0.045 is the smallest roughness whose D_GGX is
+// exact enough in 32-bit floats. Engine addition: Sample-Viewer has no bound. The image-based terms keep the material's
+// roughness (level 0 of the prefiltered cube is the mirror).
+static const float MIN_PUNCTUAL_ALPHA = 0.045 * 0.045;
+
+float punctualAlpha(float alphaRoughness)
+{
+    return max(alphaRoughness, MIN_PUNCTUAL_ALPHA);
+}
+
 // Smith joint GGX, height-correlated (Heitz 2014), including the 1 / (4 NdotL NdotV) term.
 float V_GGX(float NdotL, float NdotV, float alphaRoughness)
 {
@@ -48,8 +60,9 @@ float3 BRDF_lambertian(float3 diffuseColor)
 
 float3 BRDF_specularGGX(float alphaRoughness, float NdotL, float NdotV, float NdotH)
 {
-    const float Vis = V_GGX(NdotL, NdotV, alphaRoughness);
-    const float D = D_GGX(NdotH, alphaRoughness);
+    const float alpha = punctualAlpha(alphaRoughness);
+    const float Vis = V_GGX(NdotL, NdotV, alpha);
+    const float D = D_GGX(NdotH, alpha);
     return float3(Vis * D, Vis * D, Vis * D);
 }
 

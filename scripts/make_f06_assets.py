@@ -34,7 +34,9 @@ Layout:
                volume_distance_tiny / dispersion_huge / pointer_thickness_huge / pointer_dispersion_huge (Task 7,
                Review Focus 1: hostile transmission / volume / dispersion values, static and posed), variants_animated
                (Task 8, Review Focus 3: two KHR_materials_variants and a rotation animation), variants_normal_map (two
-               variants with a normal map on different UV sets, no TANGENT, no normal map on the default material).
+               variants with a normal map on different UV sets, no TANGENT, no normal map on the default material),
+               roughness0 / clearcoat_roughness0 (a black quad with roughnessFactor 0; a black rough metal with a
+               clearcoat of the default clearcoatRoughnessFactor 0).
 
 Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
 one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
@@ -491,6 +493,17 @@ def fixtures() -> dict[str, bytes]:
     d.prim["extensions"] = {"KHR_materials_variants": {"mappings": [{"material": 1, "variants": [0]},
                                                                     {"material": 2, "variants": [1]}]}}
     files["variants_normal_map.gltf"] = d.use("KHR_materials_variants").bytes()
+    # roughness0 / clearcoat_roughness0: a black quad whose only light is the highlight of a punctual light (added by the
+    # test), from a perfectly smooth dielectric (roughnessFactor 0) or from a perfectly smooth clearcoat (its default
+    # clearcoatRoughnessFactor 0) over a rough black metal, which reflects nothing head-on.
+    for name, rough in (("roughness0.gltf", 0.0), ("clearcoat_roughness0.gltf", 1.0)):
+        d = Doc()
+        del d.material["pbrMetallicRoughness"]["baseColorTexture"]
+        d.material["pbrMetallicRoughness"].update(baseColorFactor=[0.0, 0.0, 0.0, 1.0],
+                                                  metallicFactor=0.0 if rough == 0.0 else 1.0, roughnessFactor=rough)
+        if rough > 0.0:
+            d.ext("KHR_materials_clearcoat", {"clearcoatFactor": 1.0})
+        files[name] = d.bytes()
     return files
 
 

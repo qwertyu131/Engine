@@ -117,9 +117,11 @@ float3 BRDF_specularGGXAnisotropy(float alphaRoughness, float anisotropy, float3
                                   float3 b)
 {
     // Roughness along the anisotropy bitangent is the material roughness, while the tangent roughness increases with
-    // anisotropy.
-    const float at = lerp(alphaRoughness, 1.0, anisotropy * anisotropy);
-    const float ab = clamp(alphaRoughness, 0.001, 1.0);
+    // anisotropy. Engine addition: the alpha bound of brdf.hlsli punctualAlpha for both (the GLSL has 0.001 for ab only,
+    // so at = ab = 0 stays possible with anisotropyStrength 0).
+    const float alpha = punctualAlpha(alphaRoughness);
+    const float at = lerp(alpha, 1.0, anisotropy * anisotropy);
+    const float ab = min(alpha, 1.0);
     const float NdotL = clamp(dot(n, l), 0.0, 1.0);
     const float NdotH = clamp(dot(n, h), 0.001, 1.0);
     const float NdotV = dot(n, v);
