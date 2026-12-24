@@ -5,6 +5,7 @@
 # `xcrun metal` for macosx and iphoneos. Compile-only: Metal runtime stays unverified (K2).
 # F2 (plan F2 Task 1): runs on pushes to phase branches (f*) and by hand; the windows job installs the
 # pinned Vulkan SDK and the shader toolchain, so shaderc tests run there and a Skipped one fails the job.
+# The asset, scene and viewer tests fail without the pinned test assets: both build jobs run scripts/fetch_assets.py.
 name: ci
 
 on:
@@ -49,6 +50,18 @@ jobs:
             third_party/tools/tint
             third_party/tools/downloads
           key: shader-tools-${{ runner.os }}-${{ hashFiles('third_party/tools/tools.lock.json') }}
+      - name: Graphics Tools (D3D11 / D3D12 debug layer; the GPU tests fail without it)
+        shell: pwsh
+        run: |
+          $name = 'Tools.Graphics.DirectX~~~~0.0.1.0'
+          if ((Get-WindowsCapability -Online -Name $name).State -ne 'Installed') {
+            Add-WindowsCapability -Online -Name $name | Out-Host
+          }
+          foreach ($dll in 'd3d11_3SDKLayers.dll', 'D3D12SDKLayers.dll') {
+            if (-not (Test-Path "$env:WINDIR\System32\$dll")) { throw "$dll is missing after installing Graphics Tools" }
+          }
+      - name: Test assets (glTF-Sample-Assets, glTF-Validator, environments; pinned)
+        run: python scripts/fetch_assets.py
       - name: Shader toolchain (DXC, Tint)
         run: python scripts/fetch_shader_tools.py
       - name: Configure
@@ -78,15 +91,19 @@ jobs:
           if-no-files-found: warn
 
   linux:
-    runs-on: ubuntu-latest
+    # Pinned with the compiler: std::expected of libstdc++ needs clang >= 19 (clang 18, the image's default, reports
+    # __cpp_concepts 201907 and <expected> stays empty).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Ninja and Clang
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build clang
+          sudo apt-get install -y ninja-build clang-20
+      - name: Test assets (glTF-Sample-Assets, glTF-Validator, environments; pinned)
+        run: python3 scripts/fetch_assets.py
       - name: Configure
-        run: cmake --preset linux-clang
+        run: cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20
       - name: Build (Debug)
         run: cmake --build --preset linux-clang --config Debug
       - name: Unit tests (ctest)
