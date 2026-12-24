@@ -9,6 +9,7 @@ tests/golden/out/
 __pycache__/
 *.pyc
 tests/assets/glTF-Sample-Assets/
+tests/assets/glTF-Test-Assets-Interactivity/
 tests/assets/tools/
 tools/refgen/node_modules/
 tools/refgen/.cache/

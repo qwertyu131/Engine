@@ -11,6 +11,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <cstring>
 #include <vector>
 
@@ -232,6 +233,7 @@ void ImGuiRenderer::newFrame(float deltaSeconds, uint32_t width, uint32_t height
     for (const platform::InputEvent& e : events) {
         switch (e.type) {
         case platform::InputEvent::Type::MouseMove: io.AddMousePosEvent(e.x, e.y); break;
+        case platform::InputEvent::Type::MouseLeave: io.AddMousePosEvent(-FLT_MAX, -FLT_MAX); break;
         case platform::InputEvent::Type::MouseButton: io.AddMouseButtonEvent(e.button, e.down); break;
         case platform::InputEvent::Type::MouseWheel: io.AddMouseWheelEvent(e.x, e.y); break;
         case platform::InputEvent::Type::Char: io.AddInputCharacter(e.ch); break;

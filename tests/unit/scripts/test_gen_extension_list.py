@@ -87,8 +87,8 @@ class GenExtensionListTest(unittest.TestCase):
         md = gen.render(reg, {}, 0, [], lock)
         self.assertIn("`KHR_materials_diffuse_transmission`: spec §7.2 target, registry status is **Release Candidate**", md)
         self.assertIn("`KHR_meshopt_compression`: spec §7.2 target, but **not listed**", md)
-        self.assertIn("`KHR_interactivity`: spec §7.2: draft", md)
-        self.assertIn("registry status is now **Ratified**", md)
+        self.assertNotIn("- `KHR_interactivity`", md)
+        self.assertIn("| `KHR_interactivity` | KHR | Ratified | yes | none |", md)
 
     def test_spec_targets_follow_the_spec_after_plan_f6(self) -> None:
         # Plan F6 Task 9: spec 7.2 lists KHR_materials_retroreflection and KHR_node_visibility (F3-F6 render list);
@@ -111,6 +111,10 @@ class GenExtensionListTest(unittest.TestCase):
         md = gen.render({"KHR_gaussian_splatting": "Ratified"}, {}, 0, [], lock)
         self.assertNotIn("not mentioned in spec", md)
         self.assertIn("| `KHR_gaussian_splatting` | KHR | Ratified | yes |", gen.OUT.read_text(encoding="utf-8"))
+
+    def test_plan_f16_extensions_are_targets(self) -> None:
+        for ext in ("KHR_interactivity", "KHR_node_hoverability", "KHR_node_selectability"):
+            self.assertEqual(gen.spec_target(ext), "yes")
 
 
 if __name__ == "__main__":

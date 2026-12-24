@@ -40,6 +40,7 @@
 #include "Skybox.h"
 #include "Splats.h"
 #include "Transmission.h"
+#include "interactivity/ObjectModel.h"
 #include "scene/Animation.h"
 #include "scene/Scene.h"
 
@@ -78,11 +79,15 @@ struct EnvironmentDesc {
 
 class ModelRenderer {
 public:
+    // Plan F16 Task 6: `writes` = what the asset's behaviour graph can write (null: no valid graph). Its nodes, weights
+    // and materials get dynamic buffers as the animated ones do, and no animation plays by itself: the active set starts
+    // empty (the pose is the rest pose, which `scene` must have).
     static Result<std::unique_ptr<ModelRenderer>> create(rhi::IDevice& device, const std::filesystem::path& shaderDir,
                                                          rhi::Format colorFormat, const asset::ModelData& model,
                                                          scene::SceneInstance& scene,
                                                          const EnvironmentDesc& environment,
-                                                         std::vector<asset::Diagnostic>& diags, int variant = -1);
+                                                         std::vector<asset::Diagnostic>& diags, int variant = -1,
+                                                         const interactivity::WriteSet* writes = nullptr);
     ~ModelRenderer();
     ModelRenderer(const ModelRenderer&) = delete;
     ModelRenderer& operator=(const ModelRenderer&) = delete;
@@ -113,7 +118,8 @@ public:
 
     // --- animation (plan F4 Task 3) ---
     // The played animations (indices into ModelData::animations, applied in this order; the caller checks them).
-    // Starts as the default set (scene::defaultAnimationSet); a change re-poses the scene on the next update().
+    // Starts as the default set (scene::defaultAnimationSet; empty with a WriteSet, see create); a change re-poses the
+    // scene on the next update().
     void setActiveAnimations(std::vector<uint32_t> active);
     const std::vector<uint32_t>& activeAnimations() const { return active_; }
     // Inside a frame, before record(): when the active set is non-empty and the time / loop mode changed, or the set
@@ -131,6 +137,12 @@ public:
     // Any call re-poses the scene on the next update(); an empty list returns to the active set.
     void setLayers(std::vector<scene::ResolvedLayer> layers);
     const std::vector<scene::ResolvedLayer>& layers() const { return layers_; }
+    // Plan F16 Task 6: the pose of a running behaviour graph, used instead of the layers and the active set; null = these
+    // again. `pose` must stay valid until the next call; its values are read by poseAt() and by the update() after a call
+    // with another `pose` or `version`.
+    void setExternalPose(const scene::Pose* pose, uint64_t version);
+    // Changes when update() re-posed the scene; a rebuilt renderer continues the count (adoptState).
+    uint64_t poseVersion() const { return poseVersion_; }
     // CPU milliseconds of the last update() (pose, deformation, bounds, updateBuffer); 0 when it re-posed nothing.
     double lastUpdateMs() const { return lastUpdateMs_; }
 
@@ -174,12 +186,13 @@ private:
 
     ModelRenderer(rhi::IDevice& d, const asset::ModelData& m, scene::SceneInstance& s)
         : dev_(d), model_(m), scene_(s) {}
-    Result<void> init(const std::filesystem::path& shaderDir, std::vector<asset::Diagnostic>& diags);
+    Result<void> init(const std::filesystem::path& shaderDir, std::vector<asset::Diagnostic>& diags,
+                      const interactivity::WriteSet* writes);
     Result<void> makeIbl(const EnvironmentDesc& environment);
     void releaseIbl();
     // Plan F6 Task 5: some draw of the scene uses a LAYER key (the sheen IBL is built only then).
     bool hasLayerKey() const;
-    Result<void> makeDrawResources();
+    Result<void> makeDrawResources(const interactivity::WriteSet* writes);
     // Per-draw buffer contents (makeDrawResources and update share them).
     ObjectCB objectData(uint32_t draw, const GpuPrimitive& g) const;
     std::vector<float> jointData(uint32_t draw) const;
@@ -261,6 +274,8 @@ private:
     bool forceCpu_ = false;
     std::vector<uint32_t> active_;     // played animations
     std::vector<scene::ResolvedLayer> layers_; // plan F4 Task 7: non-empty = layered mode
+    const scene::Pose* externalPose_ = nullptr; // plan F16 Task 6: setExternalPose
+    uint64_t externalVersion_ = 0;
     double lastUpdateMs_ = 0.0;                 // plan F4 Task 7: FrameStats::animationCpuMs
     scene::ChannelTargets targets_;    // every channel's target, resolved once in init() (Task 5 review)
     scene::Pose pose_;                 // the current pose (plan F4 Task 5: material / light values of the frame)

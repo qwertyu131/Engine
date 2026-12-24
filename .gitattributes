@@ -14,3 +14,6 @@ tests/assets/f06/** -text
 
 # F6b splat fixtures (scripts/make_f06b_assets.py --check compares bytes).
 tests/assets/f06b/** -text
+
+# F16 interactivity fixtures (scripts/make_f16_assets.py --check compares bytes).
+tests/assets/f16/** -text

@@ -18,6 +18,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <utility>
 
 namespace eng {
 
@@ -88,6 +89,8 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
     impl->background = rc.background;
     impl->backgroundColor = rc.backgroundColor;
     (void)asset::loadOptionsFromCVars(); // registers r.Asset.* so hosts can set them before loading
+    (void)interactivity::limitsFromCVars(); // plan F16 Task 6: the same for r.Interactivity.*
+    (void)interactivity::runtimeLimitsFromCVars();
     DeviceDesc dd;
     dd.backend = desc.backend;
     dd.validation = desc.validation;
@@ -201,11 +204,16 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
             return std::unexpected(inst.error());
         }
         s.instance = std::make_unique<scene::SceneInstance>(std::move(*inst));
+        if (a.graph) { // plan F16 Task 6: no animation plays by itself
+            s.writes = interactivity::writeSet(*a.graph, *a.model);
+            scene::updatePose(*a.model, scene::restPose(*a.model), *s.instance);
+        }
         // IBL and pipelines are made here, on the first glTF scene, not at Renderer::create (a run with only
         // built-in scenes does the same GPU work as before the facade).
         std::vector<asset::Diagnostic> diags;
         const renderer::EnvironmentDesc env = m.environmentDesc();
-        auto mr = renderer::ModelRenderer::create(*m.dev, m.desc.shaderDir, s.format, *a.model, *s.instance, env, diags);
+        auto mr = renderer::ModelRenderer::create(*m.dev, m.desc.shaderDir, s.format, *a.model, *s.instance, env, diags, -1,
+                                                  s.writeSet());
         for (const asset::Diagnostic& d : diags) {
             a.info.messages.push_back((d.level == asset::Diagnostic::Warning ? "[warning] " : "[info] ") + d.message);
             if (d.level == asset::Diagnostic::Warning) {
@@ -222,7 +230,7 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
     }
     const uint32_t id = m.nextScene++;
     m.scenes[id] = std::move(s);
-    m.active = id;
+    m.makeActive(id);
     if (m.scenes[id].model) { // plan F4 Task 4 / F5 Task 3: the rows the scene uses, logged as info lines
         for (const std::string& line : m.featureLines(id)) {
             a.info.messages.push_back("[info] " + line);
@@ -233,7 +241,7 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
 
 void Renderer::setActiveScene(SceneHandle scene) {
     if (impl_->scenes.count(scene.id)) {
-        impl_->active = scene.id;
+        impl_->makeActive(scene.id);
     }
 }
 
@@ -295,6 +303,9 @@ Result<void> Renderer::setActiveAnimations(SceneHandle handle, std::span<const u
     auto it = impl_->scenes.find(handle.id);
     if (it == impl_->scenes.end() || !it->second.model) {
         return std::unexpected(Error{2, std::format("setActiveAnimations: scene {} is not a glTF scene", handle.id)});
+    }
+    if (it->second.session) { // plan F16 Task 6: the graph is the only owner of the pose
+        return std::unexpected(Error{2, "setActiveAnimations: the behaviour graph of the scene runs"});
     }
     const size_t count = impl_->assets.at(it->second.asset).model->animations.size();
     for (const uint32_t i : indices) {
@@ -387,7 +398,8 @@ std::vector<NodeInfo> Renderer::nodes(SceneHandle handle) const {
     const asset::ModelData& model = *impl_->assets.at(it->second.asset).model;
     out.reserve(model.nodes.size());
     for (const asset::Node& n : model.nodes) {
-        out.push_back(NodeInfo{n.name, n.parent, n.visible}); // plan F6 Task 3: the KHR_node_visibility rest value
+        // The rest values of KHR_node_visibility (plan F6 Task 3), _hoverability and _selectability (plan F16 Task 6).
+        out.push_back(NodeInfo{n.name, n.parent, n.visible, n.hoverable, n.selectable});
     }
     return out;
 }
@@ -410,6 +422,9 @@ Result<void> Renderer::setAnimationLayers(SceneHandle handle, std::span<const An
     auto it = impl_->scenes.find(handle.id);
     if (it == impl_->scenes.end() || !it->second.model) {
         return std::unexpected(Error{2, std::format("setAnimationLayers: scene {} is not a glTF scene", handle.id)});
+    }
+    if (it->second.session) { // plan F16 Task 6
+        return std::unexpected(Error{2, "setAnimationLayers: the behaviour graph of the scene runs"});
     }
     Impl::SceneEntry& s = it->second;
     const asset::ModelData& model = *impl_->assets.at(s.asset).model;
@@ -922,6 +937,202 @@ void Renderer::beginUi(float deltaSeconds, float dpiScale, std::span<const platf
     (void)dpiScale;
     (void)events;
 #endif
+}
+
+// --- behaviour graphs (plan F16 Task 6) ------------------------------------------------------------------------------
+
+bool Renderer::hasInteractivity(SceneHandle handle) const {
+    const Impl::SceneEntry* s = impl_->gltfScene(handle);
+    return s && impl_->assets.at(s->asset).graph;
+}
+
+Result<void> Renderer::startInteractivity(SceneHandle handle) {
+    Impl& m = *impl_;
+    Impl::SceneEntry* s = m.gltfScene(handle);
+    if (!s) {
+        return std::unexpected(Error{2, std::format("startInteractivity: scene {} is not a glTF scene", handle.id)});
+    }
+    const Impl::Asset& a = m.assets.at(s->asset);
+    if (!a.graph) {
+        return std::unexpected(Error{2, "startInteractivity: " + a.usage.graphOff});
+    }
+    if (!interactivity::enabledFromCVars()) {
+        return std::unexpected(Error{2, "startInteractivity: r.Interactivity.Enable is 0"});
+    }
+    if (s->session) {
+        return std::unexpected(Error{2, std::format("startInteractivity: the graph of scene {} runs already", handle.id)});
+    }
+    const interactivity::RuntimeLimits limits = interactivity::runtimeLimitsFromCVars();
+    auto session = interactivity::Session::create(*a.model, s->instance->sceneIndex, a.graph, limits, m.nextSession++);
+    if (!session) {
+        return std::unexpected(session.error());
+    }
+    s->session = std::move(*session);
+    s->session->runtime().setHoverReports(true); // hoveredNode()
+    s->maxEvents = limits.maxEventsPerTick;
+    Impl::showGraphPose(*s);
+    return {};
+}
+
+void Renderer::stopInteractivity(SceneHandle handle) {
+    if (Impl::SceneEntry* s = impl_->running(handle.id)) {
+        s->model->setExternalPose(nullptr, 0);
+        s->session.reset();
+        s->events.clear();
+        s->eventsDropped = false;
+    }
+}
+
+Result<void> Renderer::tickInteractivity(double seconds) {
+    Impl& m = *impl_;
+    if (!std::isfinite(seconds)) {
+        return std::unexpected(Error{2, "tickInteractivity: the time is not finite"});
+    }
+    if (!interactivity::enabledFromCVars()) {
+        return {};
+    }
+    const interactivity::ActiveCamera camera = renderer::activeCamera(m.camera, m.targetAspect());
+    std::vector<interactivity::Runtime*> runtimes;
+    std::vector<std::vector<interactivity::CustomEvent>> sent;
+    for (auto& [id, s] : m.scenes) {
+        if (!s.session) {
+            continue;
+        }
+        interactivity::Runtime& runtime = s.session->runtime();
+        s.session->model().setActiveCamera(camera);
+        runtime.tick(seconds);
+        Impl::showGraphPose(s);
+        runtimes.push_back(&runtime);
+        sent.push_back(runtime.takeEvents());
+        for (const interactivity::CustomEvent& e : sent.back()) {
+            if (s.events.size() < s.maxEvents) {
+                s.events.push_back(renderer::toFacade(e));
+            } else {
+                s.eventsDropped = true;
+            }
+        }
+    }
+    interactivity::forwardPublicEvents(runtimes, sent);
+    return {};
+}
+
+void Renderer::setPointer(std::optional<PickRay> ray, int controller) {
+    if (Impl::SceneEntry* s = impl_->running(impl_->active)) {
+        s->session->runtime().setPointer(ray ? std::optional(interactivity::PointerRay{{ray->origin, ray->direction}, controller})
+                                             : std::nullopt);
+    }
+}
+
+void Renderer::select(const PickRay& ray, int controller) {
+    if (Impl::SceneEntry* s = impl_->running(impl_->active)) {
+        s->session->runtime().select({{ray.origin, ray.direction}, controller});
+    }
+}
+
+PickRay Renderer::pixelRay(float x, float y) const {
+    const Camera& camera = impl_->camera;
+    // The view basis and projection of recordScene, in double precision.
+    const interactivity::ActiveCamera c = renderer::activeCamera(camera, impl_->targetAspect());
+    const double ndcX = 2.0 * x / impl_->width - 1.0, ndcY = 1.0 - 2.0 * y / impl_->height;
+    std::array<double, 3> from{0.0, 0.0, 0.0}, to{0.0, 0.0, -1.0}; // in the camera's space
+    if (c.orthographic) {
+        from = {ndcX * c.xmag, ndcY * c.ymag, 0.0};
+    } else {
+        const double t = std::tan(c.yfov / 2.0);
+        to = {ndcX * t * c.aspectRatio, ndcY * t, -1.0};
+        const double length = std::sqrt(to[0] * to[0] + to[1] * to[1] + 1.0);
+        for (double& v : to) {
+            v /= length;
+        }
+    }
+    const auto rotate = [&q = c.rotation](const std::array<double, 3>& v) {
+        const std::array<double, 3> t{2.0 * (q[1] * v[2] - q[2] * v[1]), 2.0 * (q[2] * v[0] - q[0] * v[2]),
+                                      2.0 * (q[0] * v[1] - q[1] * v[0])};
+        return std::array<double, 3>{v[0] + q[3] * t[0] + q[1] * t[2] - q[2] * t[1],
+                                     v[1] + q[3] * t[1] + q[2] * t[0] - q[0] * t[2],
+                                     v[2] + q[3] * t[2] + q[0] * t[1] - q[1] * t[0]};
+    };
+    from = rotate(from);
+    to = rotate(to);
+    PickRay ray;
+    for (size_t k = 0; k < 3; ++k) {
+        ray.origin[k] = static_cast<float>(c.position[k] + from[k]);
+        ray.direction[k] = static_cast<float>(to[k]);
+    }
+    return ray;
+}
+
+Result<std::optional<PickHit>> Renderer::pick(SceneHandle handle, const PickRay& ray) {
+    Impl::SceneEntry* s = impl_->gltfScene(handle);
+    if (!s) {
+        return std::unexpected(Error{2, std::format("pick: scene {} is not a glTF scene", handle.id)});
+    }
+    for (const auto* v : {&ray.origin, &ray.direction}) {
+        if (!std::isfinite((*v)[0]) || !std::isfinite((*v)[1]) || !std::isfinite((*v)[2])) {
+            return std::unexpected(Error{2, "pick: the ray is not finite"});
+        }
+    }
+    if (ray.direction == std::array<float, 3>{0.0f, 0.0f, 0.0f}) {
+        return std::unexpected(Error{2, "pick: the ray has no direction"});
+    }
+    std::optional<scene::Hit> hit;
+    if (s->session) {
+        hit = s->session->pick({ray.origin, ray.direction}, std::nullopt);
+    } else {
+        if (!s->picker) {
+            s->picker = std::make_unique<scene::Picker>(*impl_->assets.at(s->asset).model);
+        }
+        hit = s->picker->pick(*s->instance, s->model->poseVersion(), {ray.origin, ray.direction}, {});
+    }
+    if (!hit) {
+        return std::nullopt;
+    }
+    return PickHit{hit->node, hit->point, static_cast<float>(hit->distance)};
+}
+
+std::optional<uint32_t> Renderer::hoveredNode(SceneHandle handle) const {
+    const Impl::SceneEntry* s = impl_->running(handle.id);
+    return s ? s->session->runtime().hoveredNode() : std::nullopt;
+}
+
+Result<void> Renderer::sendGraphEvent(SceneHandle handle, const GraphEvent& event) {
+    Impl::SceneEntry* s = impl_->gltfScene(handle);
+    if (!s) {
+        return std::unexpected(Error{2, std::format("sendGraphEvent: scene {} is not a glTF scene", handle.id)});
+    }
+    if (!s->session) {
+        return std::unexpected(Error{2, std::format("sendGraphEvent: the graph of scene {} does not run", handle.id)});
+    }
+    auto e = renderer::eventFor(*impl_->assets.at(s->asset).graph, event);
+    if (!e) {
+        return std::unexpected(Error{2, "sendGraphEvent: " + e.error().message});
+    }
+    s->session->runtime().send(*e);
+    return {};
+}
+
+std::vector<GraphEvent> Renderer::takeGraphEvents(SceneHandle handle) {
+    Impl::SceneEntry* s = impl_->running(handle.id);
+    return s ? std::exchange(s->events, {}) : std::vector<GraphEvent>{};
+}
+
+std::vector<GraphLog> Renderer::takeGraphLog(SceneHandle handle) {
+    std::vector<GraphLog> out;
+    if (Impl::SceneEntry* s = impl_->running(handle.id)) {
+        for (interactivity::LogLine& line : s->session->runtime().takeLog()) {
+            out.push_back({line.severity, std::move(line.text)});
+        }
+        if (std::exchange(s->eventsDropped, false)) {
+            out.push_back({1, "KHR_interactivity: events for the host were dropped, because it did not take them"});
+        }
+    }
+    return out;
+}
+
+std::optional<GraphValue> Renderer::graphVariable(SceneHandle handle, std::string_view name) const {
+    const Impl::SceneEntry* s = impl_->running(handle.id);
+    const auto v = s ? s->session->runtime().variable(name) : std::nullopt;
+    return v ? std::optional(renderer::toFacade(*v)) : std::nullopt;
 }
 
 Result<void> Renderer::finish() {

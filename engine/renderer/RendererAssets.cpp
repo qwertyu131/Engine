@@ -39,6 +39,24 @@ void Renderer::Impl::publish(Asset& a, Result<asset::LoadedAsset> loaded) {
     }
     a.model = std::make_unique<asset::ModelData>(std::move(model));
     a.usage = renderer::assetUsage(*a.model); // plan F5 Task 3: once per asset
+    // Plan F16 Task 6: the behaviour graph, parsed once per asset.
+    if (!a.model->interactivityProblem.empty()) { // a loader warning already
+        a.usage.graphOff = "invalid graph: " + a.model->interactivityProblem;
+    } else if (a.model->interactivityJson.empty()) {
+        a.usage.graphOff = "the asset has no behaviour graph";
+    } else if (!interactivity::enabledFromCVars()) {
+        a.usage.graphOff = "r.Interactivity.Enable was 0 when the asset was loaded";
+    } else {
+        interactivity::ParseResult parsed = interactivity::parseInteractivityWithCVars(a.model->interactivityJson);
+        a.graph = std::move(parsed.graph);
+        if (!a.graph) {
+            a.usage.graphOff = "invalid graph: " + parsed.problems.front();
+            for (const std::string& problem : parsed.problems) {
+                a.info.messages.push_back("[warning] KHR_interactivity: " + problem);
+                ENG_LOG_WARN("{}: KHR_interactivity: {}", a.info.source, problem);
+            }
+        }
+    }
     a.state = AssetState::Ready;
 }
 

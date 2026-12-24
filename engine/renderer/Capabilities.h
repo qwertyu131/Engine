@@ -43,6 +43,9 @@ struct AssetUsage { // from asset::ModelData, computed once per asset
     std::vector<uint32_t> materialExtensions;
     // Plan F6 Task 8: KHR_materials_variants names (the "KHR_materials_variants" row).
     std::vector<std::string> variants;
+    // Plan F16 Task 6: why the asset's behaviour graph cannot run (the KHR_interactivity, KHR_node_hoverability and
+    // KHR_node_selectability rows); empty = it can. Set by Renderer::loadAsset, which parses the graph.
+    std::string graphOff;
 };
 inline constexpr uint32_t kUsageUnlit = 1u << 31; // AssetUsage::materialExtensions: KHR_materials_unlit
 AssetUsage assetUsage(const asset::ModelData& model);

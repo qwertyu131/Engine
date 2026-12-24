@@ -96,6 +96,9 @@ add_subdirectory(scene)
 # --- settings (F5 Task 2) ---------------------------------------------------------------------------
 add_subdirectory(settings)
 
+# --- interactivity (F16) ----------------------------------------------------------------------------
+add_subdirectory(interactivity)
+
 # --- shaderc (F1) ------------------------------------------------------------------------------
 # Separate binary: it needs the offline toolchain. Missing tool -> exit 77 -> ctest "Skipped" with
 # the reason printed (see tests/unit/shaderc/test_main.cpp).
@@ -416,6 +419,7 @@ if(TARGET shaders)
     # names unit.renderer.anim.<backend> (matched by -R unit.renderer).
     add_executable(renderer_animation_tests renderer/test_animation_facade.cpp renderer/test_deform.cpp
         renderer/test_pointer_facade.cpp
+        renderer/test_picking_parity.cpp
         renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_animation_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene engine::asset
@@ -435,6 +439,16 @@ if(TARGET shaders)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+    # Plan F16 Task 5: no GPU, so an entry of its own (the entries above have the backend's name).
+    add_test(NAME unit.renderer.picking_parity
+             COMMAND renderer_animation_tests --backend=none --no-version=true)
+    set_tests_properties(unit.renderer.picking_parity PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    if(ENG_ASAN AND MSVC)
+        # The directory of the ASan runtime DLL, as in scene/CMakeLists.txt.
+        get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        set_tests_properties(unit.renderer.picking_parity PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
+    endif()
     if(TEST unit.renderer.anim.d3d11-fl10_0)
         set_tests_properties(unit.renderer.anim.d3d11-fl10_0 PROPERTIES PROCESSORS 4) # CPU IBL, see unit.renderer above
     endif()
@@ -549,6 +563,27 @@ if(TARGET shaders)
         set_tests_properties(unit.renderer.async.${b} PROPERTIES
             RUN_SERIAL TRUE
             TIMEOUT 2145 # 4 x 536.2 s (d3d12, every core busy with other work; 191 s on a quieter machine)
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+
+    # Plan F16 Task 6: behaviour graphs through the facade. Its own process (cvars at Console).
+    # ctest unit.renderer.interactivity.<backend> (vulkan, d3d11, d3d12).
+    add_executable(renderer_interactivity_tests renderer/test_interactivity_facade.cpp renderer/FacadeTestUtil.h
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_interactivity_tests PRIVATE renderer_test_teardown engine::facade nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_interactivity_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_interactivity_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_interactivity_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b IN LISTS ENG_BUILT_RHI_BACKENDS)
+        add_test(NAME unit.renderer.interactivity.${b}
+                 COMMAND renderer_interactivity_tests --backend=${b} --no-version=true)
+        set_tests_properties(unit.renderer.interactivity.${b} PROPERTIES
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()

@@ -119,18 +119,20 @@ Result<std::unique_ptr<ModelRenderer>> ModelRenderer::create(IDevice& device, co
                                                              Format colorFormat, const asset::ModelData& model,
                                                              scene::SceneInstance& scene,
                                                              const EnvironmentDesc& environment,
-                                                             std::vector<asset::Diagnostic>& diags, int variant) {
+                                                             std::vector<asset::Diagnostic>& diags, int variant,
+                                                             const interactivity::WriteSet* writes) {
     std::unique_ptr<ModelRenderer> r(new ModelRenderer(device, model, scene));
     r->colorFormat_ = colorFormat;
     r->variant_ = variant; // plan F6 Task 8
     r->environment_ = environment;
-    if (auto e = r->init(shaderDir, diags); !e) {
+    if (auto e = r->init(shaderDir, diags, writes); !e) {
         return std::unexpected(e.error());
     }
     return r;
 }
 
-Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::vector<asset::Diagnostic>& diags) {
+Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::vector<asset::Diagnostic>& diags,
+                                 const interactivity::WriteSet* writes) {
     shaderDir_ = shaderDir;
     const DeviceCaps& caps = dev_.caps();
     tier_ = "T" + std::to_string(caps.tier);
@@ -161,7 +163,10 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     // Punctual lights (plan F3 Task 7): the scene's lights, the tier's loop limit, world bounding spheres of the draws
     // (per-object light selection, shadow-tile culling) and the scene box (shadow ranges).
     // The pose instantiate drew (the default set at t = 0): materials and lights take their animated values from it.
-    active_ = scene::defaultAnimationSet(model_);
+    // Plan F16 Task 6: with a behaviour graph, the rest pose.
+    if (!writes) {
+        active_ = scene::defaultAnimationSet(model_);
+    }
     pose_ = scene::restPose(model_);
     scene::applyAnimations(model_, targets_, active_, 0.0, true, pose_);
     lights_ = sceneLights(model_, scene_, &pose_.lights);
@@ -191,7 +196,7 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     if (auto r = makeIbl(environment_); !r) {
         return r;
     }
-    return makeDrawResources();
+    return makeDrawResources(writes);
 }
 
 void ModelRenderer::releaseIbl() {
@@ -610,7 +615,7 @@ void ModelRenderer::reportPointers(std::vector<asset::Diagnostic>& diags) {
     // AssetUsage::pointerKinds; plan F6 Task 9: no "KHR_animation_pointer: <extension>" Off row any more).
 }
 
-Result<void> ModelRenderer::makeDrawResources() {
+Result<void> ModelRenderer::makeDrawResources(const interactivity::WriteSet* writes) {
     const bool t0 = tier_ == "T0";
     // Plan F4 Task 3: which draws an animation of the model can change, over every animation (the active set changes
     // at run time). A node is animated when a translation / rotation / scale channel targets it or an ancestor; a mesh
@@ -654,6 +659,18 @@ Result<void> ModelRenderer::makeDrawResources() {
             case Kind::MaterialExtUvScale: materialExtAnimated[i] = 1; break;
             default: break;
             }
+        }
+    }
+    if (writes) { // plan F16 Task 6: the behaviour graph writes them
+        for (size_t i = 0; i < nodeAnimated.size(); ++i) {
+            nodeAnimated[i] = nodeAnimated[i] || writes->nodes[i];
+        }
+        for (size_t i = 0; i < meshWeightsAnimated.size(); ++i) {
+            meshWeightsAnimated[i] = meshWeightsAnimated[i] || writes->meshWeights[i];
+        }
+        for (size_t i = 0; i < materialAnimated.size(); ++i) {
+            materialAnimated[i] = materialAnimated[i] || writes->materials[i];
+            materialExtAnimated[i] = materialExtAnimated[i] || writes->materials[i];
         }
     }
     // Plan F6 Task 3 review: a static emissive strength above kMaxEmissiveStrength is clamped at upload (GpuModel); this
@@ -882,6 +899,9 @@ void ModelRenderer::adoptState(const ModelRenderer& old) {
     active_ = old.active_;
     layers_ = old.layers_;
     lights_ = old.lights_;
+    externalPose_ = old.externalPose_; // plan F16 Task 6
+    externalVersion_ = old.externalVersion_;
+    poseVersion_ = old.poseVersion_;
     poseDirty_ = true;
 }
 
@@ -921,9 +941,18 @@ void ModelRenderer::setLayers(std::vector<scene::ResolvedLayer> layers) {
     poseDirty_ = true;
 }
 
+void ModelRenderer::setExternalPose(const scene::Pose* pose, uint64_t version) {
+    if (pose != externalPose_ || version != externalVersion_) {
+        externalPose_ = pose;
+        externalVersion_ = version;
+        poseDirty_ = true;
+    }
+}
+
 Result<void> ModelRenderer::update(double time, bool loop) {
+    // Plan F16 Task 6: an external pose changes only through setExternalPose.
     // Layered mode (plan F4 Task 7): only setLayers re-poses (the layers carry their own times).
-    const bool moved = layers_.empty() && !active_.empty() && (time != posedTime_ || loop != posedLoop_);
+    const bool moved = !externalPose_ && layers_.empty() && !active_.empty() && (time != posedTime_ || loop != posedLoop_);
     lastUpdateMs_ = 0.0;
     if (!poseDirty_ && !moved) {
         return {};
@@ -997,6 +1026,9 @@ Result<void> ModelRenderer::update(double time, bool loop) {
 }
 
 scene::Pose ModelRenderer::poseAt(double time, bool loop) const {
+    if (externalPose_) {
+        return *externalPose_;
+    }
     scene::Pose pose = scene::restPose(model_);
     if (!layers_.empty()) {
         scene::applyLayers(model_, targets_, layers_, pose);

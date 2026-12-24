@@ -12,9 +12,7 @@
 
 namespace eng::scene {
 
-namespace {
-
-Mat4 localOf(const asset::Node& n) {
+Mat4 localMatrix(const asset::Node& n) {
     if (n.hasMatrix) {
         Mat4 m;
         for (size_t i = 0; i < 16; ++i) {
@@ -25,8 +23,6 @@ Mat4 localOf(const asset::Node& n) {
     return trs({n.translation[0], n.translation[1], n.translation[2]},
                {n.rotation[0], n.rotation[1], n.rotation[2], n.rotation[3]}, {n.scale[0], n.scale[1], n.scale[2]});
 }
-
-} // namespace
 
 // World transforms of every hierarchy (scene.js applyTransformHierarchy), iteratively (deep chains).
 std::vector<Mat4> worldMatrices(const std::vector<asset::Node>& nodes) {
@@ -39,7 +35,7 @@ std::vector<Mat4> worldMatrices(const std::vector<asset::Node>& nodes) {
         while (!stack.empty()) {
             auto [n, parent] = stack.back();
             stack.pop_back();
-            world[n] = parent * localOf(nodes[n]);
+            world[n] = parent * localMatrix(nodes[n]);
             for (const int c : nodes[n].children) {
                 stack.emplace_back(c, world[n]);
             }

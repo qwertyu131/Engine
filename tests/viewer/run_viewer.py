@@ -86,6 +86,18 @@ Checks:
             "viewer: splats 1 primitives, 25 splats". Against a run without input: dragging the SH degree slider of the
             Splats tab to 0 logs "[info] cvar r.Splat.SHDegree = 0 (Console)", unticking r.Splat.Enable logs
             "[info] cvar r.Splat.Enable = 0 (Console)", and each changes SPLATS_PROBE by > 30 (sum of RGB).
+    interact  plan F16 Task 7: tests/assets/f16/click.gltf (a click on node 0 makes it blue; 800x600, panels on). Five runs:
+            still = no input: the graph starts ("viewer: interact start"), nothing else happens;
+            click = a click on the CVar panel and one on its Interact tab reach no graph; the pointer over node 0 logs
+            "viewer: interact hover 0", over a panel and after WM_MOUSELEAVE "viewer: interact hover none"; a drag that
+            goes 40 pixels away and comes back is no select; a press and a release 3 pixels away is the only
+            "viewer: interact select", and the node is blue;
+            drag = a drag of 40 pixels that ends on node 0 logs no select, and orbits (the image differs from still); the
+            hover ends while it lasts;
+            off = --no-interact: the same click logs nothing and changes nothing;
+            cap = r.Interactivity.MaxWorkPerTick=1: the click stops the graph for good, the viewer logs "viewer: interact
+            stop", and the tab's Start button starts it again.
+            Two more runs switch the backend: the running graph starts again, one that --no-interact kept off stays off.
     restart_pending  plan F5 Task 7: a vulkan run whose console sets `r.RHI.PreferredBackend d3d11` logs
             "pending: r.RHI.PreferredBackend=d3d11" and stays on vulkan; "Save" (Scalability tab) writes the pending
             value to <work>/user/Engine.ini, and a second run without --backend with that --user-dir starts on d3d11.
@@ -247,8 +259,8 @@ def post_mouse_message(user32, hwnd, msg: int, wp: int, lp: int) -> bool:
 
 
 def post_message(user32, hwnd, msg: int, wp: int, lp: int) -> bool:
-    """Posts one message; a mouse message (WM_MOUSEFIRST .. WM_MOUSELAST) with the mark."""
-    if 0x0200 <= msg <= 0x020E:
+    """Posts one message; a mouse message (WM_MOUSEFIRST .. WM_MOUSELAST, WM_MOUSELEAVE) with the mark."""
+    if 0x0200 <= msg <= 0x020E or msg == 0x02A3:
         return post_mouse_message(user32, hwnd, msg, wp, lp)
     return bool(user32.PostMessageW(hwnd, msg, wp, lp))
 
@@ -361,6 +373,23 @@ def post_drag(x0: int, y0: int, x1: int, y1: int, fit: bool, right: bool = False
     if not post_steps(hwnd, steps, "drag"):
         return False
     print(f"drag: posted ({x0}, {y0}) -> ({x1}, {y1}){' + F' if fit else ''}", flush=True)
+    return True
+
+
+def post_mouse(steps: list[tuple[str, int, int]]) -> bool:
+    """Posts left-button and pointer messages: ("move" | "down" | "up" | "leave", client x, y). Windows only."""
+    hwnd = find_viewer_window()
+    if not hwnd:
+        print("mouse: viewer window not found")
+        return False
+    WM = {"move": 0x0200, "down": 0x0201, "up": 0x0202, "leave": 0x02A3}
+    messages, held = [], 0
+    for what, x, y in steps:
+        held = {"down": 1, "up": 0, "leave": 0}.get(what, held)  # MK_LBUTTON
+        messages.append((WM[what], held, 0 if what == "leave" else (y << 16) | (x & 0xFFFF)))
+    if not post_steps(hwnd, messages, "mouse"):
+        return False
+    print("mouse: posted " + ", ".join(f"{w} ({x}, {y})" for w, x, y in steps), flush=True)
     return True
 
 
@@ -648,6 +677,12 @@ SCAL_SAVE = (129, 587)           # the "Save" button
 # Inside the Capabilities table (the "IBL diffuse" row right of its name); with the tab closed the CVars tab's input
 # box of r.Asset.MaxJointsPerSkin... is there (blue).
 CAPTABLE_PROBE = (150, 494)
+# Plan F16 Task 7, 800x600: the CVar panel's title bar, the Interact tab (only a scene with a graph has it), and a pixel of
+# node 0 of click.gltf between the panels.
+INTERACT_TITLE = (150, 330)
+TAB_INTERACT = (312, 380)
+INTERACT_START = (38, 402)  # the tab's "Start" button
+NODE_PROBE = (400, 300)
 VK_RETURN, VK_F1 = 0x0D, 0x70
 
 
@@ -1082,6 +1117,129 @@ def check_splats(base: list[str], work: Path) -> int:
     return 0
 
 
+def check_interact(base: list[str], work: Path) -> int:
+    """Plan F16 Task 7: pointer, click, drag and the Interact tab on a behaviour graph, a backend switch (see the module docstring)."""
+    scene = REPO / "tests" / "assets" / "f16" / "click.gltf"
+    x, y = NODE_PROBE
+    start = "viewer: interact start"
+    select = "viewer: interact select"
+    hover, away = "viewer: interact hover 0", "viewer: interact hover none"
+
+    def wait_count(needle: str, count: int) -> bool:
+        """Like wait_log, for the `count`-th line that begins with `needle`."""
+        return wait_until(lambda: sum(line.startswith(needle) for line in list(_viewer_log)) >= count,
+                          f"'{needle}' {count} time(s) in the viewer log")
+
+    def drive_click() -> bool:
+        return (wait_count(start, 1)
+                and post_mouse([("move", *INTERACT_TITLE), ("down", *INTERACT_TITLE), ("up", *INTERACT_TITLE)])
+                and post_mouse([("move", *TAB_INTERACT), ("down", *TAB_INTERACT), ("up", *TAB_INTERACT)])
+                and wait_count("viewer: interact tab shown", 1)
+                and post_mouse([("move", x, y)]) and wait_count(hover, 1)
+                and post_mouse([("move", *INTERACT_TITLE)]) and wait_count(away, 1)
+                and post_mouse([("move", x, y)]) and wait_count(hover, 2)
+                and post_mouse([("leave", 0, 0)]) and wait_count(away, 2)
+                # away and back: the button comes up where it went down, but the pointer moved 40 pixels between them
+                and post_mouse([("move", x, y), ("down", x, y), ("move", x, y + 20), ("move", x, y + 40),
+                                ("move", x, y + 20), ("move", x, y), ("up", x, y)])
+                and post_mouse([("move", x, y), ("down", x, y), ("move", x + 2, y + 2), ("up", x + 2, y + 2)])
+                and wait_count(select, 1))
+
+    def drive_drag() -> bool:
+        return (wait_count(start, 1) and post_mouse([("move", x, y - 20)]) and wait_count(hover, 1)
+                and post_mouse([("down", x, y - 20)] + [("move", x, y - 20 + 10 * i) for i in range(1, 5)])
+                and wait_count(away, 1)  # no pointer for the graph while the camera moves
+                and post_mouse([("up", x, y + 20)]) and wait_count(hover, 2))
+
+    def drive_off() -> bool:
+        return post_mouse([("move", x, y), ("down", x, y), ("up", x, y)])
+
+    def drive_cap() -> bool:
+        # The click needs more work than the cap: the graph stops for good, and the tab can start it again.
+        return (wait_count(start, 1) and post_mouse([("move", x, y), ("down", x, y), ("up", x, y)])
+                and wait_count("viewer: interact log 2 KHR_interactivity: the behaviour graph is stopped: ", 1)
+                and wait_count("viewer: interact stop", 1)
+                and post_mouse([("move", *TAB_INTERACT), ("down", *TAB_INTERACT), ("up", *TAB_INTERACT)])
+                and wait_count("viewer: interact tab shown", 1)
+                and post_mouse([("move", *INTERACT_START), ("down", *INTERACT_START), ("up", *INTERACT_START)])
+                and wait_count(start, 2))
+
+    images, logs = {}, {}
+    for name, drive, extra in (("still", None, []), ("click", drive_click, []), ("drag", drive_drag, []),
+                               ("off", drive_off, ["--no-interact"]),
+                               ("cap", drive_cap, ["--cvar", "r.Interactivity.MaxWorkPerTick=1"])):
+        driven = {"ok": drive is None}
+        shot = work / f"interact_{name}.png"
+        shot.unlink(missing_ok=True)
+
+        def during(drive=drive, driven=driven) -> bool:
+            driven["ok"] = drive()
+            return driven["ok"]
+
+        # vsync on: 900 frames take ~15 s, the input lands in the middle of the run
+        rc, out = run(base + [str(scene), "--size", "800x600", "--frames", "1200" if drive else "120", "--user-dir",
+                              str(work / "user"), "--screenshot", str(shot)] + extra,
+                      during=during if drive else None)
+        if backend_absent(rc, out):
+            print("SKIP: backend not available on this machine (viewer exit 3)")
+            return SKIP
+        if rc != 0 or "validation messages: 0" not in out:
+            print(f"FAIL: {name}: exit {rc} (or validation messages)")
+            return 1
+        if not driven["ok"]:
+            print(f"FAIL: {name}: the input had not the expected effect")
+            return 1
+        logs[name] = [line.rstrip() for line in out.splitlines() if line.startswith("viewer: interact")]
+        images[name] = decode_png(shot.read_bytes())
+        print(f"interact {name}: node 0 {NODE_PROBE} = {pixel(shot, *NODE_PROBE)}, {len(logs[name])} interact lines")
+
+    # The free column between the panels: only the scene.
+    def column(name: str) -> bytes:
+        w, h, px = images[name]
+        return b"".join(bytes(px[(row * w + 345) * 4:(row * w + 455) * 4]) for row in range(h))
+
+    def probe(name: str) -> tuple:
+        w, _, px = images[name]
+        return tuple(px[(y * w + x) * 4:(y * w + x) * 4 + 3])
+
+    selects = {name: sum(line.startswith(select) for line in lines) for name, lines in logs.items()}
+    if selects != {"still": 0, "click": 1, "drag": 0, "off": 0, "cap": 1}:
+        print(f"FAIL: '{select}' lines: {selects}")
+        return 1
+    if any(line.startswith("viewer: interact error") for lines in logs.values() for line in lines):
+        print(f"FAIL: an 'interact error' line: {logs}")
+        return 1
+    if logs["still"] != [start] or logs["off"]:
+        print(f"FAIL: unexpected interact lines: still {logs['still']}, --no-interact {logs['off']}")
+        return 1
+    tab = next(i for i, line in enumerate(logs["click"]) if line.startswith("viewer: interact tab shown"))
+    if logs["click"][:tab] != [start]:
+        print(f"FAIL: a click on a panel reached the graph: {logs['click'][:tab]}")
+        return 1
+    if probe("still")[0] - probe("still")[2] < 40 or probe("click")[2] - probe("click")[0] < 40:
+        print("FAIL: the click did not turn node 0 from orange to blue")
+        return 1
+    if column("still") != column("off"):
+        print("FAIL: --no-interact: the click changed the scene")
+        return 1
+    if column("still") == column("drag") or probe("drag")[2] > probe("drag")[0]:
+        print("FAIL: the drag did not orbit, or it was a click")
+        return 1
+    # A backend switch starts the graph again in the new renderer, and does not start one that does not run.
+    other = "vulkan" if base[-1] == "d3d11" else "d3d11"
+    for name, extra, starts in (("switch", [], 2), ("switch_off", ["--no-interact"], 0)):
+        rc, out = run(base + [str(scene), "--size", "800x600", "--frames", "60", "--user-dir", str(work / "user"),
+                              "--script", f"switch:{other}@30"] + extra)
+        if rc != 0 or "validation messages: 0" not in out:
+            print(f"FAIL: {name}: exit {rc} (or validation messages)")
+            return 1
+        lines = [line for line in out.splitlines() if line.startswith("viewer: interact")]
+        if lines != [start] * starts or f"viewer: backend {base[-1]} -> {other}" not in out:
+            print(f"FAIL: {name}: expected {starts} start(s) and a switch to {other}: {lines}")
+            return 1
+    return 0
+
+
 def check_own_window(base: list[str], work: Path) -> int:
     """Plan F7 Task 3 Step 0: with a second viewer open, the click goes to the viewer this script drives."""
     import threading
@@ -1218,8 +1376,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", required=True, choices=["frames", "resize", "ui", "click", "glb", "dragdrop", "orbit",
                                                        "anim", "dragdrop_anim", "layers", "timeline", "console",
                                                        "scalability", "captable", "restart_pending",
-                                                       "material", "own_window", "splats", "backend_switch", "backend_switch_variant",
-                                                       "backend_switch_fail", "backend_switch_async"])
+                                                       "material", "own_window", "splats", "interact", "backend_switch",
+                                                       "backend_switch_variant", "backend_switch_fail", "backend_switch_async"])
     ap.add_argument("--work", required=True)
     ap.add_argument("--golden", help="the golden CLI (backend_switch*)")
     ap.add_argument("--shader-dir", help="the build's shader library (backend_switch_fail)")
@@ -1250,6 +1408,8 @@ def main(argv: list[str] | None = None) -> int:
         return check_splats(base, work)
     if a.check == "own_window":
         return check_own_window(base, work)
+    if a.check == "interact":
+        return check_interact(base, work)
     if a.check == "restart_pending":
         return check_restart_pending(a.viewer, work)
 

@@ -99,6 +99,9 @@ struct FitCamera {
 };
 FitCamera fitCamera(const SceneInstance& scene, float aspect, float yfov = 0.785398163f);
 
+// The local transform of a node: its matrix, else its TRS.
+Mat4 localMatrix(const asset::Node& node);
+
 // World matrices of every node (scene.js applyTransformHierarchy: world = parent world * local, TRS or matrix),
 // iterative (deep chains). The nodes must form a forest (the loader checks it).
 std::vector<Mat4> worldMatrices(const std::vector<asset::Node>& nodes);

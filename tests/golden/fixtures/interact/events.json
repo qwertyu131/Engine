@@ -1,0 +1,17 @@
+{
+ "step": 0.125,
+ "duration": 1.0,
+ "variables": ["total", "late"],
+ "actions": [
+  {"t": 0.25, "send": {"id": "reset", "args": {"amount": {"type": "float", "value": 1.5}}}},
+  {"t": 0.1, "pointer": [128, 128]},
+  {"t": 0.9, "pointer": null}
+ ],
+ "expect": [
+  {"event": "opened", "count": 1},
+  {"noEvent": "failed"},
+  {"variable": "total", "equals": 1.5},
+  {"variable": "late", "equals": true},
+  {"hovered": null}
+ ]
+}

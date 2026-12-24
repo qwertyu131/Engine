@@ -1,0 +1,28 @@
+{
+ "fixtures": [
+  {
+   "file": "flow_to_itself.gltf",
+   "warning": "KHR_interactivity: graphs[0].nodes[1].flows.out.node: is not the index of a later node"
+  },
+  {
+   "file": "flow_to_unknown_node.gltf",
+   "warning": "KHR_interactivity: graphs[0].nodes[0].flows.out.node: is not the index of a later node"
+  },
+  {
+   "file": "value_of_wrong_type.gltf",
+   "warning": "KHR_interactivity: graphs[0].nodes[1].values.value: is int, the operation needs float4"
+  },
+  {
+   "file": "default_graph_missing.gltf",
+   "warning": "KHR_interactivity: graph: is not an index into graphs"
+  },
+  {
+   "file": "nested_too_deep.gltf",
+   "warning": "KHR_interactivity is nested deeper than 128 levels"
+  },
+  {
+   "file": "no_graphs_required.gltf",
+   "warning": "KHR_interactivity: graphs: is not a non-empty array"
+  }
+ ]
+}

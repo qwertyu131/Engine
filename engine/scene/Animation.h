@@ -227,6 +227,14 @@ void applyAnimations(const asset::ModelData& model, std::span<const uint32_t> ac
 void applyAnimations(const asset::ModelData& model, const ChannelTargets& targets, std::span<const uint32_t> active,
                      double time, bool loop, Pose& pose);
 
+// Plan F16 Task 4. The floats of the pose property that `target` names, contiguous; empty for NodeVisible (a bool,
+// Pose::visible) and for Unsupported.
+std::span<float> poseValues(Pose& pose, const PointerTarget& target);
+// Applies one animation at `effectiveTime`, which has to be in [0, animationDuration]: as applyAnimations with loop =
+// false, but without wrapTime. An index out of range does nothing.
+void applyAnimationAt(const asset::ModelData& model, const ChannelTargets& targets, uint32_t animation, double effectiveTime,
+                      Pose& pose);
+
 // --- animation layers (plan F4 Task 7) ----------------------------------------------------------------------------
 // A layer plays one animation at its own clip time on a node mask, blended by `weight` over the layers below it. The
 // facade's eng::AnimationLayer resolved once per Renderer::setAnimationLayers call (the mask as a per-node bit set).

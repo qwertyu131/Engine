@@ -1,11 +1,15 @@
 """Fetch the pinned glTF test assets and the Khronos glTF-Validator (plan F0 Task 6).
 
 Usage:
-    python scripts/fetch_assets.py [--only sample-assets|validator|environments|splat-tests] [--verify]
+    python scripts/fetch_assets.py [--only sample-assets|interactivity-assets|validator|environments|splat-tests]
+                                    [--verify]
 
 Everything is pinned in tests/assets/assets.lock.json:
     glTF-Sample-Assets  git repo + exact commit + sparse-checkout patterns
                         -> tests/assets/glTF-Sample-Assets/  (shallow, blob-filtered, sparse)
+    glTF-Test-Assets-Interactivity  (plan F16) the same: the KHR_interactivity conformance tests and six showcase
+                        models (CC-BY-4.0, never committed to this repository)
+                        -> tests/assets/glTF-Test-Assets-Interactivity/
     gltf-validator      release version + archive url + sha256 (win64; "linux64" sub-entry for Linux)
                         -> tests/assets/tools/<archive>  and  tests/assets/tools/gltf_validator-<ver>-<platform>/
     gltf-splat-tests    base url at a commit + file name -> sha256: the KHR_gaussian_splatting regression files of
@@ -46,6 +50,9 @@ DEFAULT_ROOT = REPO / "tests" / "assets"
 DEFAULT_SETTINGS = REPO / "tests" / "golden" / "ref" / "sample-viewer" / "settings.json"
 USER_AGENT = "engine-fetch-assets/1.0"
 CHUNK = 1 << 20
+# Lock entries that are git checkouts; the directory under tests/assets/ has the same name.
+SAMPLE_ASSETS = "glTF-Sample-Assets"
+INTERACTIVITY_ASSETS = "glTF-Test-Assets-Interactivity"
 
 
 class FetchError(Exception):
@@ -111,55 +118,56 @@ class Fetcher:
         self.log = log
         self.platform_key = platform_key or host_platform_key()
 
-    # --- glTF-Sample-Assets ---------------------------------------------------------------------
+    # --- git checkouts: glTF-Sample-Assets, glTF-Test-Assets-Interactivity ------------------------
 
     @property
     def sample_dir(self) -> Path:
-        return self.root / "glTF-Sample-Assets"
+        return self.root / SAMPLE_ASSETS
 
-    def _is_own_repo(self) -> bool:
-        """True only if sample_dir is itself a valid repository root (not a broken .git that would
+    def _is_own_repo(self, d: Path) -> bool:
+        """True only if `d` is itself a valid repository root (not a broken .git that would
         make git fall through to an enclosing repository)."""
-        if not (self.sample_dir / ".git").exists():
+        if not (d / ".git").exists():
             return False
         try:
-            top = self.git(["rev-parse", "--show-toplevel"], self.sample_dir).strip()
+            top = self.git(["rev-parse", "--show-toplevel"], d).strip()
         except FetchError:
             return False
         try:
-            return Path(top).resolve() == self.sample_dir.resolve()
+            return Path(top).resolve() == d.resolve()
         except OSError:
             return False
 
-    def _head(self) -> str | None:
-        if not self._is_own_repo():
+    def _head(self, d: Path) -> str | None:
+        if not self._is_own_repo(d):
             return None
         try:
-            return self.git(["rev-parse", "HEAD"], self.sample_dir).strip()
+            return self.git(["rev-parse", "HEAD"], d).strip()
         except FetchError:
             return None  # unborn HEAD (interrupted before checkout)
 
-    def sample_assets(self, verify: bool = False) -> None:
-        entry = self.lock["glTF-Sample-Assets"]
+    def _checkout(self, name: str, verify: bool) -> None:
+        """The lock entry `name` (repo, commit, sparse) checked out in the directory of the same name."""
+        entry = self.lock[name]
         repo, commit = entry["repo"], entry["commit"]
         sparse = entry.get("sparse", [])
-        head = self._head()
+        d = self.root / name
+        head = self._head(d)
         if head == commit:
-            self.log(f"glTF-Sample-Assets: up to date ({commit})")
+            self.log(f"{name}: up to date ({commit})")
             return
         if verify:
-            raise FetchError(f"glTF-Sample-Assets: expected commit {commit}, found {head or 'no checkout'}")
+            raise FetchError(f"{name}: expected commit {commit}, found {head or 'no checkout'}")
 
-        d = self.sample_dir
-        if d.exists() and not self._is_own_repo():
-            self.log(f"glTF-Sample-Assets: '{d}' is not a valid git checkout, recreating it")
+        if d.exists() and not self._is_own_repo(d):
+            self.log(f"{name}: '{d}' is not a valid git checkout, recreating it")
             shutil.rmtree(d)
         if not d.exists():
             d.mkdir(parents=True)
             self.git(["init", "-q"], d)
             self.git(["remote", "add", "origin", repo], d)
         else:
-            self.log(f"glTF-Sample-Assets: at {head or 'no commit'}, re-checking out {commit}")
+            self.log(f"{name}: at {head or 'no commit'}, re-checking out {commit}")
             try:
                 self.git(["remote", "set-url", "origin", repo], d)
             except FetchError:  # run interrupted between `init` and `remote add`
@@ -168,13 +176,19 @@ class Fetcher:
             self.git(["sparse-checkout", "set", "--no-cone", *sparse], d)
         else:
             self.git(["sparse-checkout", "disable"], d)
-        self.log(f"glTF-Sample-Assets: fetching {commit} (shallow, blob-filtered) ...")
+        self.log(f"{name}: fetching {commit} (shallow, blob-filtered) ...")
         self.git(["fetch", "--depth", "1", "--filter=blob:none", "origin", commit], d)
         self.git(["checkout", "-q", "--force", "--detach", commit], d)
-        head = self._head()
+        head = self._head(d)
         if head != commit:
-            raise FetchError(f"glTF-Sample-Assets: checkout ended at {head}, expected {commit}")
-        self.log(f"glTF-Sample-Assets: checked out {commit}")
+            raise FetchError(f"{name}: checkout ended at {head}, expected {commit}")
+        self.log(f"{name}: checked out {commit}")
+
+    def sample_assets(self, verify: bool = False) -> None:
+        self._checkout(SAMPLE_ASSETS, verify)
+
+    def interactivity_assets(self, verify: bool = False) -> None:
+        self._checkout(INTERACTIVITY_ASSETS, verify)
 
     # --- glTF-Validator -------------------------------------------------------------------------
 
@@ -337,7 +351,7 @@ class Fetcher:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--only", choices=["sample-assets", "validator", "environments", "splat-tests"],
+    ap.add_argument("--only", choices=["sample-assets", "interactivity-assets", "validator", "environments", "splat-tests"],
                     help="fetch only one item")
     ap.add_argument("--verify", action="store_true", help="check the pins only, no network access")
     try:
@@ -348,6 +362,8 @@ def main(argv: list[str] | None = None) -> int:
         f = Fetcher()
         if args.only in (None, "sample-assets"):
             f.sample_assets(verify=args.verify)
+        if args.only in (None, "interactivity-assets"):
+            f.interactivity_assets(verify=args.verify)
         if args.only in (None, "validator"):
             f.validator(verify=args.verify)
         if args.only in (None, "environments"):

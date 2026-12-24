@@ -198,6 +198,8 @@ EXT / multi-vendor: `EXT_meshopt_compression` (+ registry'ye girdiğinde `KHR_me
 
 **Re-phased by plan F6 (plan owner decisions 2026-12-04):** `EXT_mesh_gpu_instancing` renders in F6 as per-instance draws at every tier (one draw item per instance, a documented FALLBACK "per-instance draws: instanced draw from F8", §6.2); hardware instancing (an instance buffer, one draw per mesh) belongs to F8 with the K-E high-fps work. `EXT_lights_image_based` (optional, only `EnvironmentTest` uses it) moves to F8 with the IBL work (`engine/asset/Extensions.cpp` LaterPhase `F8`). Every other extension of the F3–F6 list renders from F6 on.
 
+**Re-phased by plan F16:** `KHR_interactivity`, `KHR_node_hoverability`, `KHR_node_selectability`: Ratified, implemented in F16; files that list them in `extensionsRequired` load.
+
 Registry'de olmayan / taslak extension: `extensionsRequired` içindeyse anlamlı hata, `extensionsUsed` içindeyse uyarı + yok sayma.
 
 ### 7.3 Kabul kriteri ("tam kapsam" tanımı)

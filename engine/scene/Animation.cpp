@@ -909,16 +909,22 @@ void applyAnimations(const asset::ModelData& model, std::span<const uint32_t> ac
 void applyAnimations(const asset::ModelData& model, const ChannelTargets& targets, std::span<const uint32_t> active,
                      double time, bool loop, Pose& pose) {
     for (const uint32_t a : active) {
-        if (a >= model.animations.size() || a >= targets.size()) {
-            continue;
+        if (a < model.animations.size()) {
+            applyAnimationAt(model, targets, a, wrapTime(time, animationDuration(model.animations[a]), loop), pose);
         }
-        const asset::Animation& anim = model.animations[a];
-        const double t = wrapTime(time, animationDuration(anim), loop);
-        for (size_t i = 0; i < anim.channels.size() && i < targets[a].size(); ++i) {
-            const PointerTarget& tg = targets[a][i];
-            if (tg.kind != Kind::Unsupported) {
-                applyChannel(anim, anim.channels[i], tg, t, pose);
-            }
+    }
+}
+
+void applyAnimationAt(const asset::ModelData& model, const ChannelTargets& targets, uint32_t animation, double effectiveTime,
+                      Pose& pose) {
+    if (animation >= model.animations.size() || animation >= targets.size()) {
+        return;
+    }
+    const asset::Animation& anim = model.animations[animation];
+    for (size_t i = 0; i < anim.channels.size() && i < targets[animation].size(); ++i) {
+        const PointerTarget& tg = targets[animation][i];
+        if (tg.kind != Kind::Unsupported) {
+            applyChannel(anim, anim.channels[i], tg, effectiveTime, pose);
         }
     }
 }
@@ -967,10 +973,7 @@ ResolvedLayer resolveLayer(const asset::ModelData& model, uint32_t animation, do
     return l;
 }
 
-namespace {
-
-// The floats of the pose property a target names (contiguous), or an empty span.
-std::span<float> poseField(Pose& pose, const PointerTarget& tg) {
+std::span<float> poseValues(Pose& pose, const PointerTarget& tg) {
     const auto i = static_cast<size_t>(tg.index);
     switch (tg.kind) {
     case Kind::NodeTranslation: return pose.nodes[i].translation;
@@ -1010,6 +1013,8 @@ std::span<float> poseField(Pose& pose, const PointerTarget& tg) {
     }
 }
 
+namespace {
+
 // The node whose mask bit decides whether a layer applies a channel (Animation.h applyLayers); -1 = none.
 int ownerNode(const asset::AnimationChannel& c, const PointerTarget& tg, const std::vector<int>& lightNode,
               const std::vector<int>& cameraNode) {
@@ -1047,7 +1052,7 @@ void blendChannel(const asset::Animation& anim, const asset::AnimationChannel& c
         }
         return;
     }
-    const std::span<float> cur = poseField(pose, tg);
+    const std::span<float> cur = poseValues(pose, tg);
     if (cur.empty()) {
         return;
     }

@@ -52,6 +52,29 @@ Declarations are only added. The sections below are the change logs of the two p
 | viewer (not facade): the CVar panel's Splats tab, only for a scene with `SceneInfo::splatPrimitives > 0`: the checkbox `r.Splat.Enable`, the sliders `r.Splat.SHDegree` and `r.Splat.MaxSplats` (Console source) and `<drawn> / <total> splats, <ms> ms CPU` from `FrameStats`; the load line `viewer: splats <n> primitives, <m> splats` | plan F6b Task 5 (ctest `viewer.splats.{vulkan,d3d11}`) |
 | no facade change; the CPU splat path evaluates the splats in file order instead of sorted order (the same image, fewer cache misses) | T0 frame time with a moving node (docs/scalability.md) |
 
+### F16 (plan F16 Task 6): behaviour graphs
+
+| Change | Why |
+|---|---|
+| `include/engine/Interactivity.h`: `GraphType`, `GraphRef`, `GraphValue`, `GraphEventArg`, `GraphEvent`, `GraphLog`, `PickRay`, `PickHit` | the types of the calls below, without internal ones |
+| `Renderer::hasInteractivity`, `startInteractivity`, `stopInteractivity`, `tickInteractivity` | KHR_interactivity: the host starts the graph of a scene and gives it the time. Order per frame: `setCamera`, `setPointer` / `select`, `tickInteractivity`, `renderFrame` |
+| `Renderer::setPointer`, `select`, `pixelRay`, `hoveredNode` | KHR_node_hoverability and KHR_node_selectability: pointer input of the active scene as world-space rays |
+| `Renderer::pick` | the node under a ray, with or without a graph (CPU, no GPU readback) |
+| `Renderer::sendGraphEvent`, `takeGraphEvents`, `takeGraphLog`, `graphVariable` | custom events in both directions, `debug/log` lines, variables; events whose id does not begin with `_` also go to the other running scenes |
+| `NodeInfo::hoverable`, `NodeInfo::selectable` | the rest values of the two extensions (default true) |
+| an asset with a valid graph starts with an empty set of active animations (`Renderer::activeAnimations`) and renders its rest pose | plan decision D3: only the graph starts animations. The host can still set animations while no graph runs. An asset with an invalid graph, or loaded with `r.Interactivity.Enable = 0`, behaves as before |
+| `Renderer::setActiveAnimations`, `setAnimationLayers`: Error{2} while the graph of the scene runs | two owners of one pose |
+| resolver rows `KHR_interactivity`, `KHR_node_hoverability`, `KHR_node_selectability`: ON, or OFF with "r.Interactivity.Enable = 0", "invalid graph: <first problem>", "the asset has no behaviour graph" (were OFF "renders from F16"); an invalid graph is a `[warning] KHR_interactivity: ...` message of `AssetInfo` | the asset renders without interactivity (plan decision D2) |
+| files that list one of these three extensions or `KHR_materials_retroreflection` in `extensionsRequired` load (were exit 2) | fastgltf 1.0.1 refuses names that it does not know |
+| headless: `--interact <script.json>` | tests without a window |
+
+### F16 (plan F16 Task 7): the pointer leaves the window
+
+| Change | Why |
+|---|---|
+| `platform::InputEvent::Type::MouseLeave` (appended, the earlier values keep their numbers); the Win32 window sends it for `WM_MOUSELEAVE`, `Renderer::beginUi` forgets the mouse position | the viewer's hover has to end when the pointer leaves the window; there was no event for it |
+| viewer (not facade): the behaviour graph of a scene starts with it (`--no-interact`), pointer and click input, the Interact tab of the CVar panel, log lines `viewer: interact ...` | plan F16 Task 7 (ctest `viewer.interact.{vulkan,d3d11}`), `docs/interactivity.md` |
+
 ## 1.1.0 (plan F7 Task 10): input of UI tests
 
 | Change | Why |

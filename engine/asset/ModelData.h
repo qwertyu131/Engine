@@ -109,6 +109,8 @@ struct Node {
     int light = -1; // KHR_lights_punctual
     std::vector<float> weights;
     bool visible = true;         // KHR_node_visibility (plan F6 Task 2; rendered from Task 3)
+    bool hoverable = true;       // KHR_node_hoverability, own value (plan F16; inherited by the subtree at run time)
+    bool selectable = true;      // KHR_node_selectability, like hoverable
     std::vector<Mat4> instances; // EXT_mesh_gpu_instancing local TRS per instance; empty = none (rendered from Task 3)
 };
 
@@ -336,6 +338,9 @@ struct ModelData {
     std::vector<std::string> extensionsUsed;
     std::vector<std::string> extensionsRequired;
     std::vector<std::string> variants; // KHR_materials_variants names, file order (plan F6 Task 2)
+    // The root KHR_interactivity object as JSON text (plan F16; engine/interactivity parses it), empty when absent.
+    std::string interactivityJson;
+    std::string interactivityProblem; // why interactivityJson is empty although the asset has the object
 };
 
 } // namespace eng::asset

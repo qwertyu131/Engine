@@ -55,6 +55,8 @@ jobs:
         run: cmake --preset win-msvc
       - name: Build (Debug)
         run: cmake --build --preset win-msvc --config Debug
+      - name: Interactivity test assets (Khronos, pinned)
+        run: python scripts/fetch_assets.py --only interactivity-assets
       - name: Unit tests (ctest; a Skipped shaderc test fails the job)
         shell: pwsh
         run: |
@@ -89,6 +91,8 @@ jobs:
         run: cmake --preset linux-clang
       - name: Build (Debug)
         run: cmake --build --preset linux-clang --config Debug
+      - name: Interactivity test assets (Khronos, pinned)
+        run: python3 scripts/fetch_assets.py --only interactivity-assets
       - name: Unit tests (ctest)
         run: ctest --preset linux-clang -C Debug
 

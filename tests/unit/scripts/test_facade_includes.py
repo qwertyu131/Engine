@@ -2,10 +2,11 @@
 
 Mechanical check, two parts:
   - includes: every #include of apps/** names a standard header, an existing public header <engine/...>, Dear ImGui
-    (<imgui.h>, the facade's debug UI), an app-local header (or one of apps/common, plan F7 Task 8), or a tools/golden header (PNG / UTF-8 helpers of the test
-    tooling); never an engine-internal path (core/, rhi/, asset/, scene/, renderer/, platform/, ui/) or a moved
-    built-in scene header. The RHI's pipeline, bind-group and command types (engine/rhi/RhiTypes.h, plan F7 Task 9) are
-    internal: no app and no public header includes them;
+    (<imgui.h>, the facade's debug UI), nlohmann/json (JSON files, plan F16 Tasks 6 and 7), an app-local header (or one of
+    apps/common, plan F7 Task 8), or a tools/golden header (PNG / UTF-8 helpers of the test tooling); never an
+    engine-internal path (core/, rhi/, asset/, scene/, renderer/, platform/, ui/) or a moved built-in scene header. The
+    RHI's pipeline, bind-group and command types (engine/rhi/RhiTypes.h, plan F7 Task 9) are internal: no app and no public
+    header includes them;
   - CMake: the apps link engine::facade and no other engine:: target.
 """
 from __future__ import annotations
@@ -20,6 +21,7 @@ APPS = REPO / "apps"
 INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
 INTERNAL = ("core/", "rhi/", "asset/", "scene/", "renderer/", "platform/", "ui/")
 MOVED = {"Scenes.h", "SceneUtil.h", "Ibl.h"}  # the F2 built-in scenes, now engine/renderer/builtin
+THIRD_PARTY = {"nlohmann/json.hpp"}            # exact names; not an engine header (plan F16 Task 6: InteractScript.cpp)
 GOLDEN_TOOLS = {"Image.h", "Utf8.h"}           # tools/golden (test tooling, not the engine)
 
 
@@ -29,7 +31,8 @@ def include_error(kind: str, name: str, local: set[str]) -> str | None:
         return "engine-internal"
     if kind == '"' and name not in local and name not in GOLDEN_TOOLS:
         return "not an app-local or tools/golden header"
-    if kind == "<" and "/" in name and not (name.startswith("engine/") and (REPO / "include" / name).is_file()):
+    if kind == "<" and "/" in name and name not in THIRD_PARTY and not (
+            name.startswith("engine/") and (REPO / "include" / name).is_file()):
         return "not a public header of include/engine"
     return None
 

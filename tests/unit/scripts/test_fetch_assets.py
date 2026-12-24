@@ -4,6 +4,7 @@ Run: python -m unittest discover tests   (or: python -m unittest tests/unit/scri
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import io
@@ -14,6 +15,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -65,7 +67,7 @@ class FakeGit:
         if args and args[0] == "init":
             (cwd / ".git").mkdir(parents=True, exist_ok=True)
         if args and args[0] == "checkout":
-            self.head = COMMIT
+            self.head = args[-1]
         return ""
 
     def ran(self, sub: str) -> bool:
@@ -81,6 +83,9 @@ class FetchAssetsTest(unittest.TestCase):
         lock = {
             "glTF-Sample-Assets": {"repo": "https://example.invalid/glTF-Sample-Assets", "commit": COMMIT,
                                    "sparse": ["/Models/"]},
+            "glTF-Test-Assets-Interactivity": {
+                "repo": "https://example.invalid/glTF-Test-Assets-Interactivity", "commit": OTHER,
+                "sparse": ["/Tests/Interactivity/", "!/Tests/Interactivity/Overview.glb"]},
             "gltf-validator": {"version": VERSION,
                                "url": f"https://example.invalid/{self.archive_name}",
                                "sha256": hashlib.sha256(self.zip_bytes).hexdigest(),
@@ -182,6 +187,65 @@ class FetchAssetsTest(unittest.TestCase):
         with self.assertRaises(fa.FetchError):
             self.fetcher(git).sample_assets(verify=True)
         self.assertFalse(git.ran("fetch"))
+
+    # --- interactivity assets (plan F16 Task 1: the checkout helper of sample_assets) --------------
+
+    def test_interactivity_assets_use_their_own_directory_repo_and_pin(self) -> None:
+        git = FakeGit(head=None)
+        seen: list[Path] = []
+
+        def recording(args: list[str], cwd: Path) -> str:
+            seen.append(cwd)
+            return git(args, cwd)
+
+        f = self.fetcher(git)
+        f.git = recording
+        f.interactivity_assets()
+        own = self.root / "glTF-Test-Assets-Interactivity"
+        self.assertEqual(set(seen), {own})
+        self.assertFalse((self.root / "glTF-Sample-Assets").exists())
+        self.assertIn(["remote", "add", "origin", "https://example.invalid/glTF-Test-Assets-Interactivity"], git.calls)
+        self.assertIn(["sparse-checkout", "set", "--no-cone", "/Tests/Interactivity/",
+                       "!/Tests/Interactivity/Overview.glb"], git.calls)
+        self.assertEqual(git.head, OTHER)
+        self.assertTrue(any(f"glTF-Test-Assets-Interactivity: checked out {OTHER}" in line for line in self.log))
+
+    def test_interactivity_assets_second_run_does_no_fetch(self) -> None:
+        (self.root / "glTF-Test-Assets-Interactivity" / ".git").mkdir(parents=True)
+        git = FakeGit(head=OTHER)
+        self.fetcher(git).interactivity_assets()
+        self.assertFalse(git.ran("fetch") or git.ran("checkout") or git.ran("init"), git.calls)
+
+    def test_interactivity_assets_verify_reports_a_wrong_commit_without_a_fetch(self) -> None:
+        (self.root / "glTF-Test-Assets-Interactivity" / ".git").mkdir(parents=True)
+        git = FakeGit(head=COMMIT)
+        with self.assertRaisesRegex(fa.FetchError,
+                                    f"glTF-Test-Assets-Interactivity: expected commit {OTHER}, found {COMMIT}"):
+            self.fetcher(git).interactivity_assets(verify=True)
+        self.assertFalse(git.ran("fetch"))
+
+    def test_main_runs_the_interactivity_item_alone_and_in_the_default_run(self) -> None:
+        items = ("sample_assets", "interactivity_assets", "validator", "environments")
+        with contextlib.ExitStack() as stack:
+            mocks = {n: stack.enter_context(mock.patch.object(fa.Fetcher, n)) for n in items}
+            self.assertEqual(fa.main(["--only", "interactivity-assets", "--verify"]), 0)
+            mocks["interactivity_assets"].assert_called_once_with(verify=True)
+            for other in ("sample_assets", "validator", "environments"):
+                mocks[other].assert_not_called()
+            self.assertEqual(fa.main([]), 0)
+            for n in items:
+                mocks[n].assert_called_with(verify=False)
+
+    def test_committed_lock_pins_the_interactivity_assets(self) -> None:
+        lock = json.loads((REPO / "tests" / "assets" / "assets.lock.json").read_text(encoding="utf-8"))
+        entry = lock["glTF-Test-Assets-Interactivity"]
+        self.assertEqual(entry["repo"], "https://github.com/KhronosGroup/glTF-Test-Assets-Interactivity")
+        self.assertEqual(entry["commit"], "2df474fc6754b4882d4bea99ca305a2d6ff50b81")
+        for pattern in ("/README.md", "/LICENSES/", "/Tests/Interactivity/", "!/Tests/Interactivity/Overview.glb",
+                        "!/Tests/Interactivity/mathtests.glb"):
+            self.assertIn(pattern, entry["sparse"])
+        ignored = (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("tests/assets/glTF-Test-Assets-Interactivity/", ignored)
 
     # --- validator ------------------------------------------------------------------------------
 

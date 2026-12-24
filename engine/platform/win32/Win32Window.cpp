@@ -192,6 +192,16 @@ private:
 
     void push(InputEvent e) { events_.push_back(e); }
 
+    // The real cursor is over the client area, and no other window covers it there.
+    bool cursorInClient() const {
+        POINT p{};
+        if (!GetCursorPos(&p) || WindowFromPoint(p) != hwnd_) {
+            return false;
+        }
+        RECT client{};
+        return ScreenToClient(hwnd_, &p) && GetClientRect(hwnd_, &client) && PtInRect(&client, p);
+    }
+
     LRESULT handle(UINT msg, WPARAM wp, LPARAM lp) {
         const bool mouse = (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || msg == WM_MOUSELEAVE;
         if (mouse && markedMouseOnly_ && (wp & kMarkedMouse) == 0) {
@@ -221,6 +231,19 @@ private:
             e.type = InputEvent::Type::MouseMove;
             e.x = static_cast<float>(static_cast<short>(LOWORD(lp)));
             e.y = static_cast<float>(static_cast<short>(HIWORD(lp)));
+            push(e);
+            // WM_MOUSELEAVE is asked for only while the real cursor is over the client area: for a posted move (UI tests) it
+            // would come at once.
+            if (!leaveTracked_ && !markedMouseOnly_ && cursorInClient()) {
+                TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
+                leaveTracked_ = TrackMouseEvent(&track) != FALSE;
+            }
+            return 0;
+        }
+        case WM_MOUSELEAVE: {
+            leaveTracked_ = false;
+            InputEvent e;
+            e.type = InputEvent::Type::MouseLeave;
             push(e);
             return 0;
         }
@@ -309,6 +332,7 @@ private:
     Size size_;
     bool minimized_ = false;
     bool close_ = false;
+    bool leaveTracked_ = false; // a WM_MOUSELEAVE will come
     bool markedMouseOnly_ = false;
     std::vector<InputEvent> events_;
 };

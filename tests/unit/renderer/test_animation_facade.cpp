@@ -36,6 +36,14 @@
 using namespace facade_test;
 
 int main(int argc, char** argv) {
+    if (std::find(argv + 1, argv + argc, std::string_view("--backend=none")) != argv + argc) {
+        // The cases that need no device (ctest unit.renderer.picking_parity).
+        eng::test::installCrashReport();
+        std::vector<char*> args(argv, argv + argc);
+        args.push_back(const_cast<char*>("--test-suite=renderer.picking_parity"));
+        doctest::Context ctx(static_cast<int>(args.size()), args.data());
+        return ctx.run();
+    }
     return eng::test::rendererTestMain(argc, argv, "renderer_animation_tests",
                                        {"vulkan", "d3d11", "d3d12", "d3d11-fl10_0"}, g_desc);
 }
