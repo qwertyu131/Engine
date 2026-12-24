@@ -23,16 +23,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The hosted machine has no GPU: D3D11 / D3D12 "hardware" is the Microsoft Basic Render Driver (software, 4 cores), and the
-  # whole ctest list on one machine ran into the TIMEOUTs of the D3D12 renderer tests (run 51577950602). Every test still
-  # runs: shard k takes the tests k, k + 8, k + 16, ... (8 is coprime to the vulkan / d3d11 / d3d12 rhythm of the list).
+  # The hosted machine has no GPU: D3D11 / D3D12 "hardware" is the Microsoft Basic Render Driver and Vulkan is Mesa lavapipe
+  # (installed below), all software on 4 cores. The whole ctest list on one machine ran into the TIMEOUTs of the D3D12
+  # renderer tests (run 51577950602). Every test still runs: shard k takes the tests k, k + 11, k + 22, ... (11 is coprime to
+  # the vulkan / d3d11 / d3d12 rhythm of the list).
   windows:
-    name: windows (tests ${{ matrix.shard }}/8)
+    name: windows (tests ${{ matrix.shard }}/11)
     runs-on: windows-latest   # windows-2025-vs2026: Visual Studio 18 2026 generator available
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -50,6 +51,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK install failed ($LASTEXITCODE)" }
           "VULKAN_SDK=C:\VulkanSDK\$version" >> $env:GITHUB_ENV
           "C:\VulkanSDK\$version\Bin" >> $env:GITHUB_PATH
+      - name: Software Vulkan driver (Mesa lavapipe 26.2.8, pinned, sha256 checked)
+        # mesa-dist-win: the Windows builds of Mesa (MIT). Only the lavapipe driver is taken from the archive. It is registered
+        # in HKLM because the loader ignores VK_DRIVER_FILES in an elevated process, which every step here is.
+        shell: pwsh
+        run: |
+          $version = '26.2.8'
+          $archive = "$env:RUNNER_TEMP\mesa.7z"
+          Invoke-WebRequest "https://github.com/pal1000/mesa-dist-win/releases/download/$version/mesa3d-$version-release-msvc.7z" -OutFile $archive
+          $sha = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          if ($sha -ne 'e4d6da116961fc5ab94c0b94ec3717a2f1c6fb93571d39f7544a20bb56c13c53') { throw "Mesa sha256 mismatch: $sha" }
+          7z e $archive -oC:\lavapipe x64/vulkan_lvp.dll x64/lvp_icd.x86_64.json | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "Mesa extraction failed ($LASTEXITCODE)" }
+          $key = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name 'C:\lavapipe\lvp_icd.x86_64.json' -Value 0 -PropertyType DWord | Out-Null
+          vulkaninfoSDK --summary
+          if ($LASTEXITCODE -ne 0) { throw "no Vulkan device ($LASTEXITCODE)" }
       - name: Cache shader toolchain (third_party/tools)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -79,7 +97,7 @@ jobs:
       - name: Unit tests (ctest; a Skipped shaderc test fails the job)
         shell: pwsh
         run: |
-          ctest --preset win-msvc -C Debug -j 2 -I "${{ matrix.shard }},,8" 2>&1 | Tee-Object -FilePath ctest.log
+          ctest --preset win-msvc -C Debug -j 2 -I "${{ matrix.shard }},,11" 2>&1 | Tee-Object -FilePath ctest.log
           $ctestExit = $LASTEXITCODE
           $skipped = Select-String -Path ctest.log -Pattern 'shaderc.*\*\*\*Skipped'
           if ($skipped) { $skipped | Out-Host; throw "shaderc tests were skipped (shader toolchain missing)" }
