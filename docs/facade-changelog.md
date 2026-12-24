@@ -327,7 +327,7 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 | KHR_animation_pointer: `/materials/{m}/extensions/KHR_materials_iridescence/{iridescenceFactor, iridescenceIor, iridescenceThicknessMinimum, iridescenceThicknessMaximum}`, `.../KHR_materials_anisotropy/{anisotropyStrength, anisotropyRotation}` and the `KHR_texture_transform` of their textures animate (were Off "renders from F6"); `.../KHR_materials_retroreflection/*` is Unsupported ("cannot animate", the README marks no property animatable and Sample-Renderer has no retroreflection) | Sample-Renderer's `animatedProperties` of the two extensions; posed values are clamped to the schema range with one warning per material and property, as Task 5. Task 6 review (Review Focus 1): `iridescenceIor` and `iridescenceThicknessMinimum` / `Maximum` also have a finite maximum of 1e6 (static file values and posed values; `scene::kMaxIridescenceIor` / `kMaxIridescenceThickness`): 3e38 is valid per schema but overflowed float in evalIridescence (a black surface). The warning reads `material <i>: <extension>.<property> <value> outside [<min>, <max>], clamped to <value> (warned once per material and property)` |
 | `KHR_materials_retroreflection.retroreflectionTexture` shares the anisotropy sampler (one warning "sampler differs, uses <first slot>'s" when their glTF samplers differ) | the LAYER1_TRANS1 key already binds the D3D11 maximum of 16 samplers per stage; the plan's Task 4 slot list had no retroreflection texture (slot 14, `MaterialExtCB` 704 bytes / 15 slots; accepted by the plan owner, decision answer 4, 2026-12-05) |
 
-Later change to the last row: the textures of one extension no longer share a sampler when their glTF samplers differ. The
+Later change to the last row (see "Material gaps" at the end): the textures of one extension no longer share a sampler when their glTF samplers differ. The
 material's distinct samplers take the registers its key has (LAYER 5, TRANS 4, both 7; the 16-sampler maximum stays) and
 the shader picks one by index, so "sampler differs, uses ..." is gone; a material whose extension textures use more
 different samplers than that warns "needs a sampler beyond the <n> different ones ..." and uses the first.
@@ -421,3 +421,17 @@ with `loadAsset`.
 |---|---|
 | `cmake --install <build> --config <cfg> --prefix dist` writes the library as a package: `find_package(Engine 1.0 CONFIG)` gives the target `engine::facade` (one merged `engine.lib`, the public headers, Dear ImGui's `imgui.h` / `imconfig.h`, the system libraries, C++23, `/utf-8`) | a host builds without the source tree (`tests/install/consumer` is the example). The package holds one configuration: a Debug host needs a Debug install |
 | the installed `headless` and `viewer` take shaders and `Config` from `<exe dir>/..`; an explicit option still wins. Without `assets/environments` they set `r.IBL.Environment=builtin` and log it | the test environment map is not shipped. A host passes `RendererDesc::shaderDir` itself, as before |
+
+## Material gaps (after F7 Task 8)
+
+No declaration in `include/engine` changes; these change what a glTF scene looks like or reports.
+
+| Change | Why |
+|---|---|
+| a variant (`setMaterialVariant`) whose material has a normal map is lit with MikkTSpace tangents of that map's UV set | the loader made tangents only for the primitive's own material |
+| a punctual light keeps its highlight at roughness 0 (alpha is at least 0.045² in the punctual terms) | the GGX lobe was 0, or NaN at its centre. Sample-Viewer has no bound: a reference with punctual lights and a lower roughness differs |
+| the clearcoat F0 is 0.04 whatever `KHR_materials_ior` is | the coat's ior is 1.5 in KHR_materials_clearcoat. Sample-Viewer uses the material's ior: a reference with both extensions and another ior differs |
+| an object with `KHR_materials_transmission` / `_diffuse_transmission` does not shadow the light it transmits; `FrameStats::shadowTiles` counts the second atlas in frames that have such a caster | its own lit side was the first surface in the shadow map |
+| a minFilter without mipmapping reads level 0 even when the image has mips for another material | the sampler had no upper level limit |
+| extension textures keep their own sampler, TEXCOORD_2 / 3 textures their own UV set; the "sampler differs" and "TEXCOORD_0 / 1 only" warnings are gone | new warnings name what is left: more than 5 (LAYER group) / 4 (TRANS) / 7 (both) different samplers, or more than 2 different UV sets, in one material's textures |
+| COLOR_0 is clamped to [0, 1] after morphing | glTF 2.0, Morph Targets |

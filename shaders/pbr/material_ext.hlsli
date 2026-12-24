@@ -61,7 +61,7 @@ cbuffer MaterialExt : register(b11, space2)
     float4 diffuseTransmission;  // colour rgb, factor
     float4 retroreflection;      // retroreflectionFactor, -, -, - (plan F6 Task 6, README "Extending Materials")
     float4 uvTransformExt[2 * TEX_EXT_SLOTS]; // KHR_texture_transform rows of each extension slot
-    uint4 texCoordSetsExt[4];    // per slot, 4 per uint4: TEXCOORD_n in bits 0..7, the sampler index (EXT_SAMPLER_*
+    uint4 texCoordSetsExt[4];    // per slot, 4 per uint4: the UV input (0 / 1) in bits 0..7, the sampler index (EXT_SAMPLER_*
                                  // below; read when extFlags.z = 1) in bits 8..15
 };
 #endif
