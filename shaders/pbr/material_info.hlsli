@@ -168,7 +168,9 @@ MaterialInfo getClearCoatInfo(MaterialInfo info, float3 t, float3 b, float3 ng, 
 {
     info.clearcoatFactor = clearcoat.x; // u_ClearcoatFactor
     info.clearcoatRoughness = clearcoat.y; // u_ClearcoatRoughnessFactor
-    info.clearcoatF0 = pow((info.ior - 1.0) / (info.ior + 1.0), 2.0).xxx;
+    // KHR_materials_clearcoat: the coat has a fixed ior of 1.5, so F0 = ((1.5 - 1) / (1.5 + 1))^2 = 0.04, whatever the base
+    // material's KHR_materials_ior is. Sample-Viewer takes that ior here (0.111 for ior 2, NaN for its special value 0).
+    info.clearcoatF0 = float3(0.04, 0.04, 0.04);
     info.clearcoatF90 = float3(1.0, 1.0, 1.0);
     if (hasExtTexture(TEX_EXT_CLEARCOAT)) // HAS_CLEARCOAT_MAP
     {

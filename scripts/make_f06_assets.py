@@ -36,7 +36,7 @@ Layout:
                (Task 8, Review Focus 3: two KHR_materials_variants and a rotation animation), variants_normal_map (two
                variants with a normal map on different UV sets, no TANGENT, no normal map on the default material),
                roughness0 / clearcoat_roughness0 (a black quad with roughnessFactor 0; a black rough metal with a
-               clearcoat of the default clearcoatRoughnessFactor 0).
+               clearcoat of the default clearcoatRoughnessFactor 0), clearcoat_ior2 (that coat with KHR_materials_ior 2).
 
 Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
 one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
@@ -504,6 +504,14 @@ def fixtures() -> dict[str, bytes]:
         if rough > 0.0:
             d.ext("KHR_materials_clearcoat", {"clearcoatFactor": 1.0})
         files[name] = d.bytes()
+    # clearcoat_ior2: the same coat over a black rough metal with KHR_materials_ior 2. The coat's ior is 1.5 by definition
+    # and a metal has no ior, so the extension must change nothing.
+    d = Doc()
+    del d.material["pbrMetallicRoughness"]["baseColorTexture"]
+    d.material["pbrMetallicRoughness"].update(baseColorFactor=[0.0, 0.0, 0.0, 1.0], metallicFactor=1.0,
+                                              roughnessFactor=1.0)
+    d.ext("KHR_materials_clearcoat", {"clearcoatFactor": 1.0})
+    files["clearcoat_ior2.gltf"] = d.ext("KHR_materials_ior", {"ior": 2.0}).bytes()
     return files
 
 

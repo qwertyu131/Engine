@@ -25,6 +25,7 @@
 //                keys, 3e38 saturates, and one "clamped" warning per material and property.
 //   clearcoat    tests/assets/f06/clearcoat_samplers.gltf (F6 Task 5, Review Focus 4): two clearcoat samplers (REPEAT,
 //                CLAMP): the warning, and the probes at u = 0.25 / 0.75 / 1.25 show the first slot's REPEAT wrap.
+//   clearcoat F0 tests/assets/f06/clearcoat_ior2.gltf: KHR_materials_ior does not change the coat's reflection (+ FL10_0).
 //   roughness 0  tests/assets/f06/roughness0.gltf / clearcoat_roughness0.gltf: a directional light mirrored into the
 //                camera shows a small, saturated highlight at the centre and nothing beside it (+ FL10_0).
 //   retroreflection tests/assets/f06/retroreflection.gltf (F6 Task 6): the centre pixel seen from the light direction
@@ -386,6 +387,40 @@ TEST_CASE("KHR_materials_clearcoat: two samplers warn and render with the first 
                   return m.starts_with("[warning]") && m.find(want) != std::string::npos;
               }) == 1);
         done(f);
+    }
+    g_desc = descs.front();
+}
+
+// The coat of KHR_materials_clearcoat has a fixed ior of 1.5 (F0 0.04). clearcoat_ior2.gltf puts it over a black metal with
+// KHR_materials_ior 2: only the coat reflects, so the image must be the one without the ior (r.Material.Ior = 0). With the
+// base material's ior in the coat's F0 the centre was 0.111 / 0.04 = 2.8 times brighter (linear).
+TEST_CASE("KHR_materials_clearcoat: the coat's F0 does not follow KHR_materials_ior (+ FL10_0)") {
+    std::vector<eng::RendererDesc> descs{g_desc};
+    if (g_desc.backend == eng::rhi::Backend::D3D11) {
+        descs.push_back(g_desc);
+        descs.back().d3d11FeatureLevelCap = 0xa000; // T0
+    }
+    for (const eng::RendererDesc& base : descs) {
+        CAPTURE(base.d3d11FeatureLevelCap);
+        g_desc = base;
+        const auto renderWith = [&](const char* ior) {
+            Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f06" / "clearcoat_ior2.gltf");
+            Restore restore{*f.r};
+            restore.set("r.Material.Ior", ior);
+            eng::Image img = render(f);
+            done(f);
+            return img;
+        };
+        const eng::Image on = renderWith("1"), off = renderWith("0");
+        const std::array<int, 3> p = pixel(on, int(kSize) / 2, int(kSize) / 2);
+        const std::array<int, 3> q = pixel(off, int(kSize) / 2, int(kSize) / 2);
+        MESSAGE("clearcoat_ior2 centre (FL cap " << base.d3d11FeatureLevelCap << "): ior on " << p[1] << ", off " << q[1]);
+        CHECK(q[0] + q[1] + q[2] > 30); // the coat reflects the environment
+        int worst = 0; // the ior still reaches the base's dielectric term, which metallic 1 blends out: rounding only
+        for (size_t i = 0; i < on.rgba8.size(); ++i) {
+            worst = std::max(worst, std::abs(int(on.rgba8[i]) - int(off.rgba8[i])));
+        }
+        CHECK(worst <= 1);
     }
     g_desc = descs.front();
 }
