@@ -25,7 +25,8 @@
 //   depth (shadowRects.w), spot = one tile, point = six cube-face tiles picked by the major axis of light -> point
 //   (+X, -X, +Y, -Y, +Z, -Z). The lookup offsets the point along the geometric normal (shadowInfo.x texels), projects
 //   it, and compares linear depths (the tile's near / far) with a bias of shadowInfo.y texels; PCF = 3 x 3 texel-centre
-//   nearest samples clamped to the tile.
+//   nearest samples clamped to the tile. The light a TRANS material transmits is shadowed by the casters that do not
+//   transmit themselves (shadowAtlasOpaque; punctualLightingExt).
 #ifndef LIGHTS_HLSLI
 #define LIGHTS_HLSLI
 
@@ -96,8 +97,21 @@ float shadowLinearDepth(uint tile, float z)
     return p.z + z * (p.w - p.z); // orthographic
 }
 
+// The stored clip depth of the shadow atlas, or (`opaqueOnly`, TRANS group) of the atlas without the casters that
+// transmit light. Both have the same tiles.
+float shadowStoredDepth(float2 uv, bool opaqueOnly)
+{
+#if FG_TRANSMISSION_VOLUME
+    if (opaqueOnly)
+    {
+        return shadowAtlasOpaque.SampleLevel(shadowSampler, uv, 0.0);
+    }
+#endif
+    return shadowAtlas.SampleLevel(shadowSampler, uv, 0.0);
+}
+
 // Visibility (0 shadowed .. 1 lit) of world point `worldPos` (geometric normal `ng`) in shadow tile `tile`.
-float shadowTileVisibility(uint tile, float3 worldPos, float3 ng, float3 lightPos)
+float shadowTileVisibility(uint tile, float3 worldPos, float3 ng, float3 lightPos, bool opaqueOnly)
 {
     const float4 params = shadowParams[tile];
     const float4 rect = shadowRects[tile];
@@ -122,7 +136,7 @@ float shadowTileVisibility(uint tile, float3 worldPos, float3 ng, float3 lightPo
         {
             const int2 t = clamp(centre + int2(x, y), lo, hi);
             const float2 uv = (float2(t) + 0.5) * shadowInfo.zw;
-            const float stored = shadowLinearDepth(tile, shadowAtlas.SampleLevel(shadowSampler, uv, 0.0));
+            const float stored = shadowLinearDepth(tile, shadowStoredDepth(uv, opaqueOnly));
             lit += stored >= reference ? 1.0 : 0.0;
             taps += 1.0;
         }
@@ -130,9 +144,9 @@ float shadowTileVisibility(uint tile, float3 worldPos, float3 ng, float3 lightPo
     return inside ? lit / taps : 1.0;
 }
 
-// Visibility of light i at world point `worldPos` (1 without a shadow). Single exit, every variable initialised: the
+// Visibility of light i at world point `worldPos` (1 without a shadow); opaqueOnly: shadowStoredDepth. Single exit, every variable initialised: the
 // dxbc cross path (SPIR-V -> HLSL -> FXC) rejects values that are only assigned on some paths.
-float lightVisibility(uint i, float3 worldPos, float3 ng)
+float lightVisibility(uint i, float3 worldPos, float3 ng, bool opaqueOnly)
 {
     const float4 l3 = lights[4u * i + 3u];
     const float3 lightPos = lights[4u * i + 2u].xyz;
@@ -168,7 +182,7 @@ float lightVisibility(uint i, float3 worldPos, float3 ng)
     float visibility = 1.0;
     if (shadowed)
     {
-        visibility = shadowTileVisibility(tile, worldPos, ng, lightPos);
+        visibility = shadowTileVisibility(tile, worldPos, ng, lightPos, opaqueOnly);
     }
     return visibility;
 }
@@ -206,7 +220,7 @@ float3 punctualLighting(float3 worldPos, float3 n, float3 ng, float3 v, float3 b
         const float3 l_metal_brdf = metal_fresnel * l_specular_metal;
         const float3 l_dielectric_brdf = lerp(l_diffuse, l_specular_dielectric, dielectric_fresnel);
         const float3 l_color = lerp(l_dielectric_brdf, l_metal_brdf, metallic);
-        color += l_color * lightVisibility(i, worldPos, ng);
+        color += l_color * lightVisibility(i, worldPos, ng, false);
     }
     return color;
 }
@@ -271,7 +285,10 @@ void punctualMetalDielectric(float3 n, float3 v, float3 l, float3 lMoved, Materi
 // pointToLight), and the moved l reaches the anisotropic BRDF and the clearcoat term while h / NdotL / NdotH / VdotH stay
 // those of the original l (the GLSL's order). Without transmission `intensity` = `lightIntensity` and l is unchanged.
 // The two engine additions (r.Lighting.Specular, shadow visibility) apply as in punctualLighting; r.Lighting.Specular = 0
-// clears l_specular_* only.
+// clears l_specular_* only. TRANS group: `visible` (every caster) shadows the light that the surface reflects; the light
+// that comes through the object (diffuse_btdf, transmittedLight) gets `through`, the visibility without the casters that
+// transmit. With one visibility for both, an object shadowed the light it transmits: its own lit side is the first
+// surface the light meets. `visible` multiplies the light of each term here, not the sum.
 float3 punctualLightingExt(float3 worldPos, float3 n, float3 ng, float3 v, MaterialInfo mi, float clearcoatFactor,
                              float3 clearcoatFresnel, float3 iridescenceFresnel_dielectric,
                              float3 iridescenceFresnel_metallic)
@@ -295,14 +312,22 @@ float3 punctualLightingExt(float3 worldPos, float3 n, float3 ng, float3 v, Mater
         const float VdotH = clampedDot(v, h);
         const float3 lightIntensity = getLightIntensity(i, pointToLight);
 #if FG_TRANSMISSION_VOLUME
-        float3 l_diffuse = lightIntensity * NdotL * BRDF_lambertian(baseColor);
+        const float visible = lightVisibility(i, worldPos, ng, false);
+        float through = visible;
+        [branch] if ((ext & (EXT_TRANSMISSION | EXT_DIFFUSE_TRANSMISSION)) != 0u)
+        {
+            // The normal offset of the lookup goes towards the light, which is behind the surface here.
+            through = lightVisibility(i, worldPos, dot(ng, l) < 0.0 ? -ng : ng, true);
+        }
+        const float3 throughIntensity = lightIntensity * through;
+        float3 intensity = lightIntensity * visible;
+        float3 l_diffuse = intensity * NdotL * BRDF_lambertian(baseColor);
         float3 lMoved = l;
-        float3 intensity = lightIntensity;
         [branch] if ((ext & EXT_DIFFUSE_TRANSMISSION) != 0u) // plan F6 Task 8, pbrShader MATERIAL_DIFFUSE_TRANSMISSION
         {
-            // The light arriving from behind: lightIntensity * clampedDot(-n, l) * BRDF_lambertian(colour), with the
+            // The light arriving from behind: throughIntensity (lightIntensity, shadowed as above) * clampedDot(-n, l) * BRDF_lambertian(colour), with the
             // volume attenuation over diffuseTransmissionThickness, mixed into l_diffuse by the factor.
-            float3 diffuse_btdf = lightIntensity * clampedDot(-n, l) * BRDF_lambertian(mi.diffuseTransmissionColorFactor);
+            float3 diffuse_btdf = throughIntensity * clampedDot(-n, l) * BRDF_lambertian(mi.diffuseTransmissionColorFactor);
             if ((ext & EXT_VOLUME) != 0u)
             {
                 diffuse_btdf = applyVolumeAttenuation(diffuse_btdf, mi.diffuseTransmissionThickness, mi.attenuationColor,
@@ -315,16 +340,16 @@ float3 punctualLightingExt(float3 worldPos, float3 n, float3 ng, float3 v, Mater
             const float3 transmissionRay = getVolumeTransmissionRay(n, v, mi.thickness, mi.ior, world);
             const float3 movedPointToLight = pointToLight - transmissionRay;
             lMoved = normalize(movedPointToLight);
-            float3 transmittedLight = lightIntensity * getPunctualRadianceTransmission(n, v, lMoved, mi.alphaRoughness,
-                                                                                       mi.f0_dielectric, mi.f90,
-                                                                                       baseColor, mi.ior);
+            float3 transmittedLight = throughIntensity * getPunctualRadianceTransmission(n, v, lMoved, mi.alphaRoughness,
+                                                                                         mi.f0_dielectric, mi.f90,
+                                                                                         baseColor, mi.ior);
             if ((ext & EXT_VOLUME) != 0u)
             {
                 transmittedLight = applyVolumeAttenuation(transmittedLight, length(transmissionRay), mi.attenuationColor,
                                                           mi.attenuationDistance);
             }
             l_diffuse = lerp(l_diffuse, transmittedLight, mi.transmissionFactor);
-            intensity = getLightIntensity(i, movedPointToLight);
+            intensity = getLightIntensity(i, movedPointToLight) * visible;
         }
 #else
         const float3 l_diffuse = lightIntensity * NdotL * BRDF_lambertian(baseColor);
@@ -365,7 +390,11 @@ float3 punctualLightingExt(float3 worldPos, float3 n, float3 ng, float3 v, Mater
         float3 l_color = lerp(l_dielectric_brdf, l_metal_brdf, mi.metallic);
         l_color = l_sheen + l_color * l_albedoSheenScaling;
         l_color = lerp(l_color, l_clearcoat_brdf, clearcoatFactor * clearcoatFresnel);
-        color += l_color * lightVisibility(i, worldPos, ng);
+#if FG_TRANSMISSION_VOLUME
+        color += l_color; // the terms above hold their visibility
+#else
+        color += l_color * lightVisibility(i, worldPos, ng, false);
+#endif
     }
     return color;
 }

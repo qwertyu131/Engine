@@ -36,7 +36,9 @@ Layout:
                (Task 8, Review Focus 3: two KHR_materials_variants and a rotation animation), variants_normal_map (two
                variants with a normal map on different UV sets, no TANGENT, no normal map on the default material),
                roughness0 / clearcoat_roughness0 (a black quad with roughnessFactor 0; a black rough metal with a
-               clearcoat of the default clearcoatRoughnessFactor 0), clearcoat_ior2 (that coat with KHR_materials_ior 2).
+               clearcoat of the default clearcoatRoughnessFactor 0), clearcoat_ior2 (that coat with KHR_materials_ior 2),
+               slab_diffuse_transmission / slab_transmission / slab_occluded (a closed slab that transmits light; the
+               last one with an opaque quad behind it).
 
 Every fixture is one textured quad (POSITION, NORMAL, TEXCOORD_0, uint16 indices) on node 0, one 1 x 1 PNG image and
 one sampler, all data-URI embedded, plus the data of the case. A non-finite factor cannot be written as a JSON number
@@ -608,6 +610,23 @@ def transmission_fixtures() -> dict[str, bytes]:
                                 "channels": [{"sampler": 0, "target": {"path": "pointer", "extensions": {
                                     "KHR_animation_pointer": {"pointer": f"/materials/0/extensions/{ext}/{prop}"}}}}]}]
         files[name] = d.use("KHR_animation_pointer").bytes()
+    # slab_diffuse_transmission / slab_transmission / slab_occluded: a closed slab (a front quad at z = 0 facing +Z and a
+    # back quad at z = -0.5 facing -Z, single-sided) that transmits all light, and in slab_occluded an opaque quad at
+    # z = -1.5. A light behind it (shining along +Z) meets the back quad first, so a shadow map that holds the slab shadows
+    # the light that the front quad transmits.
+    diffuse = {"KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": 1.0}}
+    for name, ext, occluded in (("slab_diffuse_transmission.gltf", diffuse, False),
+                                ("slab_transmission.gltf", {"KHR_materials_transmission": {"transmissionFactor": 1.0}},
+                                 False),
+                                ("slab_occluded.gltf", diffuse, True)):
+        d = transmission_doc({"name": "slab", "extensions": ext, "pbrMetallicRoughness": {
+            "baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.5}}, backdrop=occluded)
+        d.doc["nodes"] = [{"name": "front", "mesh": 0},
+                          {"name": "back", "mesh": 0, "translation": [0.0, 0.0, -0.5], "rotation": [0.0, 1.0, 0.0, 0.0]}]
+        if occluded:
+            d.doc["nodes"].append({"name": "occluder", "mesh": 1, "translation": [0.0, 0.0, -1.5]})
+        d.doc["scenes"] = [{"nodes": list(range(len(d.doc["nodes"])))}]
+        files[name] = d.bytes()
     return files
 
 

@@ -7,7 +7,7 @@
 // Material cbuffer b0, textures t1..t5 and samplers s6..s10, so MaterialExt takes b11 (the plan's "b1" would collide
 // with baseColorTexture t1; shaderc rejects such a pair, shaders/test/bindings_collide.hlsl), then the extension
 // textures and samplers follow. space0 (frame) adds t6..t8 after the IBL bindings b0, t1..t3, s4, s5; space1 (lights /
-// shadows: b0, b1, t2, s3) adds the transmission target t4 and its sampler s5.
+// shadows: b0, b1, t2, s3) adds the transmission target t4 and its sampler s5, and the opaque-caster shadow atlas t6.
 //
 // Every texture is sampled unconditionally once its task fills the group body (1 x 1 defaults bound for absent
 // textures); extFlags.y has one "has texture" bit per slot (Sample-Viewer HAS_*_MAP): without it the shader uses the
@@ -100,6 +100,9 @@ SamplerState diffuseTransmissionSampler : register(s32, space2);
 // View / pass: the transmission target (u_TransmissionFramebufferSampler, plan F6 Task 7).
 Texture2D<float4> transmissionFramebufferTexture : register(t4, space1);
 SamplerState transmissionFramebufferSampler : register(s5, space1);
+// The shadow atlas without the casters that transmit light (engine/renderer/Passes.h opaqueAtlas_), read through
+// shadowSampler: lights.hlsli shadows the light that passes through the object with it.
+Texture2D<float> shadowAtlasOpaque : register(t6, space1);
 #endif
 
 #endif // MATERIAL_EXT_HLSLI

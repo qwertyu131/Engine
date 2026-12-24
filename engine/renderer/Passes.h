@@ -92,8 +92,9 @@ public:
     Result<void> record(rhi::ICommandList& cmd, rhi::TextureHandle color, const FrameParams& frame);
     // The scene's punctual lights (Lights.h): the asset's, then added ones; the facade toggles / appends them.
     std::vector<SceneLight>& lights() { return lights_; }
-    // Shadow tiles of the last record()'s plan (0 without shadows); plan F5 Task 5: the tiles it re-rendered (the rest
-    // came from the r.Shadow.Cache cache) and the caster draws over those tiles (FrameStats).
+    // Shadow tiles of the last record()'s plan (0 without shadows; twice when a caster transmits light: atlas_ and
+    // opaqueAtlas_); plan F5 Task 5: the tiles it re-rendered (the rest came from the r.Shadow.Cache cache) and the caster
+    // draws over those tiles (FrameStats).
     uint32_t lastShadowTiles() const { return lastShadowTiles_; }
     uint32_t lastShadowTilesDrawn() const { return lastShadowTilesDrawn_; }
     uint32_t lastShadowDraws() const { return lastShadowDraws_; }
@@ -201,10 +202,14 @@ private:
     rhi::VertexLayout vertexLayout(const DrawItem& item) const;
     Result<const Permutation*> shadowPermutation(const PermutationKey& key);
     Result<const Pipeline*> shadowPipeline(const DrawItem& item);
-    // Depth-only pass of `plan` into the atlas (outside the lit render pass); the atlas ends in ShaderRead.
+    // The draw lets punctual light through: the TRANS group kept and the kExtTransmission or kExtDiffuseTransmission bit.
+    static bool transmitsLight(const DrawItem& item);
+    struct ShadowAtlas;
+    // Depth-only pass of `plan` into `atlas` (outside the lit render pass); the atlas ends in ShaderRead.
     // Plan F5 Task 5: `cache` = r.Shadow.Cache (only tiles whose TileKey changed are cleared and redrawn).
+    // `opaqueOnly`: without the casters that transmit light (transmitsLight).
     Result<void> recordShadows(rhi::ICommandList& cmd, const ShadowPlan& plan, const DrawLists& lists, bool cache,
-                               std::vector<rhi::BindGroupHandle>& transient);
+                               ShadowAtlas& atlas, bool opaqueOnly, std::vector<rhi::BindGroupHandle>& transient);
     Result<const Pipeline*> tileClearPipeline(); // plan F5 Task 5: shaders/shadow/tile_clear.hlsl
     template <class H>
     H keep(H h) {
@@ -276,9 +281,6 @@ private:
     std::map<ShadowPipelineKey, Pipeline> shadowPipelines_;
     MaterialGroups shadowMaterialGroups_;
     DrawGroups shadowDrawGroups_;
-    rhi::TextureHandle atlas_;
-    uint32_t atlasSize_ = 0;
-    rhi::ResourceState atlasState_ = rhi::ResourceState::Undefined;
     rhi::TextureHandle noShadowTexture_; // 1 x 1 white, bound when no tile is drawn
     rhi::SamplerHandle shadowSampler_;   // nearest, clamp
     // Plan F5 Task 5 (r.Shadow.Cache): the key of every tile drawn into the atlas by the last shadow pass (index =
@@ -297,7 +299,17 @@ private:
         std::vector<CasterKey> casters;
         bool operator==(const TileKey&) const = default;
     };
-    std::vector<TileKey> tileKeys_;
+    struct ShadowAtlas {
+        rhi::TextureHandle texture;
+        uint32_t size = 0;
+        rhi::ResourceState state = rhi::ResourceState::Undefined;
+        std::vector<TileKey> keys;
+    };
+    ShadowAtlas atlas_; // every caster
+    // The same tiles without the casters that transmit light: the visibility of the light that passes through a
+    // KHR_materials_transmission / diffuse_transmission object, which its own front faces would shadow in atlas_. Made and
+    // drawn only in frames that have such a caster; otherwise the shader reads atlas_ for both.
+    ShadowAtlas opaqueAtlas_;
     uint64_t poseVersion_ = 0;                  // incremented by every update() that re-poses
     std::map<int, uint64_t> materialVersions_;  // material index -> poseVersion_ of its last animated rewrite
     Pipeline tileClear_;                        // created on the first partial shadow pass

@@ -103,8 +103,10 @@ ModelRenderer::~ModelRenderer() {
             dev_.destroy(g);
         }
     }
-    if (atlas_) {
-        dev_.destroy(atlas_);
+    for (const ShadowAtlas* a : {&atlas_, &opaqueAtlas_}) {
+        if (a->texture) {
+            dev_.destroy(a->texture);
+        }
     }
     if (depth_) {
         dev_.destroy(depth_);
@@ -1052,6 +1054,11 @@ bool ModelRenderer::transmissive(const DrawItem& item) {
     return (item.groups & FG_TRANSMISSION_VOLUME) != 0 && (item.material->ext.extFlags[0] & kExtTransmission) != 0;
 }
 
+bool ModelRenderer::transmitsLight(const DrawItem& item) {
+    return (item.groups & FG_TRANSMISSION_VOLUME) != 0 &&
+           (item.material->ext.extFlags[0] & (kExtTransmission | kExtDiffuseTransmission)) != 0;
+}
+
 Result<const ModelRenderer::Pipeline*> ModelRenderer::pipeline(const DrawItem& item, Format color) {
     const GpuMaterial& m = *item.material;
     const bool blend = m.alphaMode == asset::AlphaMode::Blend;
@@ -1194,27 +1201,29 @@ Result<const ModelRenderer::Pipeline*> ModelRenderer::shadowPipeline(const DrawI
 // changed tiles' rects (tile_clear.hlsl: a depth-1 fullscreen triangle in the tile's viewport, compare Always) and
 // redraws them. The first frame, an atlas (re)creation, the cache off, or every tile changed: the whole-atlas clear and
 // every tile, exactly as before. No tile changed: no pass at all (the atlas stays in ShaderRead).
+// `atlas` = atlas_ or opaqueAtlas_ (each has its own cache); `opaqueOnly` leaves out the casters that transmit light.
 Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& plan, const DrawLists& lists,
-                                          bool cache, std::vector<BindGroupHandle>& transient) {
+                                          bool cache, ShadowAtlas& atlas, bool opaqueOnly,
+                                          std::vector<BindGroupHandle>& transient) {
     bool fresh = false; // the atlas holds nothing usable
-    if (!atlas_ || atlasSize_ != plan.atlasSize) {
-        if (atlas_) {
-            dev_.destroy(atlas_);
-            atlas_ = {};
+    if (!atlas.texture || atlas.size != plan.atlasSize) {
+        if (atlas.texture) {
+            dev_.destroy(atlas.texture);
+            atlas.texture = {};
         }
         TextureDesc td;
         td.width = td.height = plan.atlasSize;
         td.format = Format::D32_FLOAT;
         td.usage = TextureUsage::DepthStencil | TextureUsage::Sampled;
-        td.debugName = std::format("shadow atlas {0}x{0}", plan.atlasSize);
+        td.debugName = std::format("shadow atlas {0}x{0}{1}", plan.atlasSize, opaqueOnly ? " (opaque casters)" : "");
         auto t = dev_.createTexture(td);
         if (!t) {
-            tileKeys_.clear();
+            atlas.keys.clear();
             return std::unexpected(t.error());
         }
-        atlas_ = *t;
-        atlasSize_ = plan.atlasSize;
-        atlasState_ = ResourceState::Undefined;
+        atlas.texture = *t;
+        atlas.size = plan.atlasSize;
+        atlas.state = ResourceState::Undefined;
         fresh = true;
     }
     struct Caster {
@@ -1227,19 +1236,22 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
         if (!it.prim->triangles) {
             continue; // points / lines cast no shadow
         }
+        if (opaqueOnly && transmitsLight(it)) {
+            continue;
+        }
         auto p = shadowPipeline(it);
         if (!p) {
-            tileKeys_.clear();
+            atlas.keys.clear();
             return std::unexpected(p.error());
         }
         auto mg = materialGroup(**p, it, shadowMaterialGroups_);
         if (!mg) {
-            tileKeys_.clear();
+            atlas.keys.clear();
             return std::unexpected(mg.error());
         }
         auto dg = drawGroup(**p, it, shadowDrawGroups_);
         if (!dg) {
-            tileKeys_.clear();
+            atlas.keys.clear();
             return std::unexpected(dg.error());
         }
         casters.push_back({*p, *mg, *dg, &it});
@@ -1288,12 +1300,12 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
     if (cache && !fresh) {
         dirtyCount = 0;
         for (size_t t = 0; t < plan.tiles.size(); ++t) {
-            dirty[t] = t >= tileKeys_.size() || !(keys[t] == tileKeys_[t]);
+            dirty[t] = t >= atlas.keys.size() || !(keys[t] == atlas.keys[t]);
             dirtyCount += dirty[t] ? 1 : 0;
         }
     }
     const bool wholeAtlas = dirtyCount == plan.tiles.size(); // the F3 path: clear everything, draw every tile
-    tileKeys_ = std::move(keys);
+    atlas.keys = std::move(keys);
     if (dirtyCount == 0) {
         return {}; // every tile is still in the atlas (ShaderRead since the last pass)
     }
@@ -1301,7 +1313,7 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
     if (!wholeAtlas) {
         auto c = tileClearPipeline();
         if (!c) {
-            tileKeys_.clear();
+            atlas.keys.clear();
             return std::unexpected(c.error());
         }
         clear = *c;
@@ -1316,7 +1328,7 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
         copyMat(fcb.viewProj, plan.tiles[t].viewProj);
         const BufferBinding cb = dev_.allocTransient(sizeof(fcb), 256);
         if (!cb.buffer) {
-            tileKeys_.clear();
+            atlas.keys.clear();
             return std::unexpected(Error{2, "glTF passes: allocTransient failed (shadow tile)"});
         }
         std::memcpy(cb.cpu, &fcb, sizeof(fcb));
@@ -1327,7 +1339,7 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
             }
             auto g = group(*c.pipeline, 0, res);
             if (!g) {
-                tileKeys_.clear();
+                atlas.keys.clear();
                 return std::unexpected(g.error());
             }
             tileGroups[t][c.pipeline] = *g;
@@ -1336,10 +1348,10 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
             }
         }
     }
-    const TextureBarrier toDepth{atlas_, atlasState_, ResourceState::DepthWrite};
+    const TextureBarrier toDepth{atlas.texture, atlas.state, ResourceState::DepthWrite};
     cmd.barrier({&toDepth, 1});
     RenderPassDesc rp;
-    rp.depth.texture = atlas_;
+    rp.depth.texture = atlas.texture;
     rp.depth.load = wholeAtlas ? LoadOp::Clear : LoadOp::Load;
     rp.depth.store = StoreOp::Store;
     rp.depth.clearDepth = 1.0f;
@@ -1385,9 +1397,9 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
         ++lastShadowTilesDrawn_;
     }
     cmd.endRenderPass();
-    const TextureBarrier toRead{atlas_, ResourceState::DepthWrite, ResourceState::ShaderRead};
+    const TextureBarrier toRead{atlas.texture, ResourceState::DepthWrite, ResourceState::ShaderRead};
     cmd.barrier({&toRead, 1});
-    atlasState_ = ResourceState::ShaderRead;
+    atlas.state = ResourceState::ShaderRead;
     return {};
 }
 
@@ -1782,12 +1794,25 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
     };
     // The atlas texture handle is known only after recordShadows (re)creates it: space-1 groups are made after that.
     if (!plan.tiles.empty()) {
-        if (auto r = recordShadows(cmd, plan, lists, lighting.shadowCache, transient); !r) {
+        if (auto r = recordShadows(cmd, plan, lists, lighting.shadowCache, atlas_, false, transient); !r) {
             release();
             return r;
         }
     }
-    const TextureHandle shadowTexture = plan.tiles.empty() ? atlasView : atlas_;
+    const TextureHandle shadowTexture = plan.tiles.empty() ? atlasView : atlas_.texture;
+    // The light that passes through an object is not shadowed by the object itself (lights.hlsli lightVisibility
+    // opaqueOnly). Without a caster that transmits, the two atlases would be equal: one is drawn and read for both.
+    TextureHandle opaqueShadowTexture = shadowTexture;
+    if (!plan.tiles.empty() && std::any_of(lists.opaque.begin(), lists.opaque.end(), [](const DrawItem& it) {
+            return it.prim->triangles && transmitsLight(it);
+        })) {
+        if (auto r = recordShadows(cmd, plan, lists, lighting.shadowCache, opaqueAtlas_, true, transient); !r) {
+            release();
+            return r;
+        }
+        opaqueShadowTexture = opaqueAtlas_.texture;
+        lastShadowTiles_ *= 2;
+    }
     const auto prepare = [&](const std::vector<DrawItem>& in, std::vector<Prepared>& out, int pass,
                              Format color) -> Result<void> {
         for (const DrawItem& it : in) {
@@ -1829,6 +1854,7 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
                     {"Lights", lightsCbs[*sel]},
                     {"Shadows", shadowsCb},
                     {"shadowAtlas", shadowTexture},
+                    {"shadowAtlasOpaque", opaqueShadowTexture}, // TRANS keys (material_ext.hlsli)
                     {"shadowSampler", shadowSampler_},
                     {"transmissionFramebufferTexture", target ? transmission_.target() : noShadowTexture_},
                     {"transmissionFramebufferSampler", target ? transmission_.sampler() : shadowSampler_}};

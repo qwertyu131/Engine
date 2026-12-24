@@ -21,6 +21,10 @@
 //                quality 3.
 //                TransmissionTest has no BLEND draw: quality 3 = quality 2 exactly (the plan names TransmissionTest; it
 //                cannot differ, so TransmissionOrderTest carries the differs-only-behind-glass assertion).
+//   own shadow   slab_diffuse_transmission / slab_transmission (tests/assets/f06): a light behind a closed slab gives the
+//                same front side with shadows on and off (the slab does not shadow the light it transmits), an opaque quad
+//                between the light and the slab (slab_occluded) darkens it; the opaque-caster atlas is cached like the
+//                other one, and a scene without a transmitting caster does not draw it (+ FL10_0).
 //   hostile      transmission_ior0 / volume_thickness_huge / volume_black_thin / volume_distance_tiny /
 //                dispersion_huge / pointer_thickness_huge / pointer_dispersion_huge (+ D3D11 FL10_0): the centre stays
 //                non-black (no NaN), dispersion / thicknessFactor beyond 1e6 warn once ("clamped").
@@ -339,6 +343,61 @@ TEST_CASE("quality 3 vs 2: TransmissionOrderTest differs only behind glass; Tran
         }
         done(f);
     }
+}
+
+TEST_CASE("an object does not shadow the light it transmits; an opaque one in front of the light does (+ FL10_0)") {
+    std::vector<eng::RendererDesc> descs{g_desc};
+    if (g_desc.backend == eng::rhi::Backend::D3D11) {
+        descs.push_back(g_desc);
+        descs.back().d3d11FeatureLevelCap = 0xa000; // T0
+    }
+    struct Shot {
+        std::array<int, 3> centre;
+        eng::FrameStats first, second;
+    };
+    for (const eng::RendererDesc& base : descs) {
+        CAPTURE(base.d3d11FeatureLevelCap);
+        g_desc = base;
+        const auto shoot = [&](const char* file, const char* shadows) {
+            Fixture f = open(f06(file));
+            Restore restore{*f.r};
+            restore.set("r.IBL.Intensity", "0");
+            restore.set("r.Shadow.Enable", shadows);
+            eng::LightInfo light; // behind the slab
+            light.type = eng::LightType::Directional;
+            light.intensity = 3.0f;
+            light.direction = {0.0f, 0.0f, 1.0f};
+            REQUIRE(f.r->addLight(f.scene, light).has_value());
+            f.r->setCamera(frontCamera());
+            Shot s;
+            s.centre = pixel(render(f), int(kSize) / 2, int(kSize) / 2);
+            s.first = f.r->frameStats();
+            (void)render(f);
+            s.second = f.r->frameStats();
+            done(f);
+            return s;
+        };
+        for (const char* file : {"slab_diffuse_transmission.gltf", "slab_transmission.gltf"}) {
+            CAPTURE(file);
+            const Shot on = shoot(file, "1"), off = shoot(file, "0");
+            MESSAGE(std::string(file) << " centre G (FL cap " << base.d3d11FeatureLevelCap << "): shadows on "
+                                      << on.centre[1] << ", off " << off.centre[1]);
+            CHECK(off.centre[1] > 100);
+            for (int c = 0; c < 3; ++c) {
+                CHECK(std::abs(on.centre[static_cast<size_t>(c)] - off.centre[static_cast<size_t>(c)]) <= 1);
+            }
+            // Both atlases hold the light's tiles; the slab's two quads are drawn into the first one only.
+            CHECK(on.first.shadowTiles > 0);
+            CHECK(on.first.shadowTilesDrawn == on.first.shadowTiles);
+            CHECK(on.first.shadowDraws <= on.first.shadowTiles); // 2 quads x tiles / 2
+            CHECK(on.second.shadowTilesDrawn == 0);              // r.Shadow.Cache
+        }
+        const Shot on = shoot("slab_occluded.gltf", "1"), off = shoot("slab_occluded.gltf", "0");
+        MESSAGE("slab_occluded centre G: shadows on " << on.centre[1] << ", off " << off.centre[1]);
+        CHECK(off.centre[1] > 100);
+        CHECK(sum(on.centre) < 30);
+    }
+    g_desc = descs.front();
 }
 
 TEST_CASE("hostile transmission / volume / dispersion values: never black, dispersion / thickness clamp warns (+ FL10_0)") {
