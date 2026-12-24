@@ -493,6 +493,21 @@ TEST_CASE("variants_normal_map: MikkTSpace tangents for the variants' normal map
     CHECK(&tangentsFor(p, nullptr) == &p.tangent);
 }
 
+TEST_CASE("texcoord_2_3: TEXCOORD_2 / 3 and the TEXCOORD_2 morph deltas are kept, no warning") {
+    const Loaded l = load(f06Dir() / "texcoord_2_3.gltf");
+    const ModelData& m = ok(l);
+    const Primitive& p = m.meshes.at(0).primitives.at(0);
+    CHECK(m.materials.at(0).baseColor.texCoord == 2u);
+    CHECK(m.materials.at(0).emissive.texCoord == 3u);
+    REQUIRE(p.texCoord[3].size() == p.vertexCount);
+    CHECK(p.texCoord[3][0] == Vec2{0.75f, 0.5f});
+    REQUIRE(p.targets.size() == 1);
+    REQUIRE(p.targets[0].texCoord[2].size() == p.vertexCount);
+    CHECK(p.targets[0].texCoord[2][0] == Vec2{0.5f, 0.0f});
+    CHECK(p.targets[0].texCoord[0].empty());
+    CHECK_FALSE(l.has(Diagnostic::Warning, "TEXCOORD"));
+}
+
 TEST_CASE("TextureTransformTest: offset / rotation / scale / texCoord of the base colour texture") {
     const Loaded l = load(sampleFile("TextureTransformTest", "glTF"));
     const ModelData& m = ok(l);

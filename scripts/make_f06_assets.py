@@ -504,6 +504,22 @@ def fixtures() -> dict[str, bytes]:
     d.prim["extensions"] = {"KHR_materials_variants": {"mappings": [{"material": 1, "variants": [0]},
                                                                     {"material": 2, "variants": [1]}]}}
     files["variants_normal_map.gltf"] = d.use("KHR_materials_variants").bytes()
+    # texcoord_2_3: a rough dielectric with baseColorTexture (2 x 1, red | blue) on TEXCOORD_2 and emissiveTexture (2 x 1, black | green) on TEXCOORD_3. The right texels are chosen by
+    # TEXCOORD_2 = 0.25 with a morph delta of +0.5 at weight 1 and by TEXCOORD_3 = 0.75; TEXCOORD_0 and 1 choose the left
+    # ones. Blue + green; with TEXCOORD_0 the quad is red.
+    d = Doc()
+    for n, u in enumerate((0.25, 0.25, 0.25, 0.75)):
+        d.prim["attributes"][f"TEXCOORD_{n}"] = d.add(f32([u, 0.5] * 4), "VEC2", 4, target=34962)
+    d.prim["targets"] = [{"TEXCOORD_2": d.add(f32([0.5, 0.0] * 4), "VEC2", 4, target=34962)}]
+    d.doc["meshes"][0]["weights"] = [1.0]
+    d.doc["images"] = [{"uri": "data:image/png;base64," + base64.b64encode(png_stored(2, 1, bytes(p))).decode()}
+                       for p in ([255, 0, 0, 255, 0, 0, 255, 255], [0, 0, 0, 255, 0, 255, 0, 255])]
+    d.doc["samplers"] = [{"magFilter": 9728, "minFilter": 9728, "wrapS": 33071, "wrapT": 33071}]
+    d.doc["textures"] = [{"source": 0, "sampler": 0}, {"source": 1, "sampler": 0}]
+    d.material["pbrMetallicRoughness"].update(baseColorTexture={"index": 0, "texCoord": 2}, metallicFactor=0.0,
+                                              roughnessFactor=1.0)
+    d.material.update(emissiveTexture={"index": 1, "texCoord": 3}, emissiveFactor=[0.0, 0.5, 0.0])
+    files["texcoord_2_3.gltf"] = d.bytes()
     # roughness0 / clearcoat_roughness0: a black quad whose only light is the highlight of a punctual light (added by the
     # test), from a perfectly smooth dielectric (roughnessFactor 0) or from a perfectly smooth clearcoat (its default
     # clearcoatRoughnessFactor 0) over a rough black metal, which reflects nothing head-on.

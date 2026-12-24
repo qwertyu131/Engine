@@ -6,9 +6,11 @@
 //   vertices     PbrVertex streams: the defaults of missing attributes; the generated tangents of the selected
 //                KHR_materials_variants material.
 //   mipmapping   a glTF sampler without mipmapping reads level 0 of a texture that has more levels.
+//   uv sets      TEXCOORD_2 / 3 (and their morph deltas) in the shader's two UV inputs.
 //   samplers     the sampler of each extension texture: one per extension while they agree, else one per distinct sampler.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "asset/ModelData.h"
+#include "renderer/CpuDeform.h"
 #include "renderer/GpuModel.h"
 #include "rhi/Rhi.h"
 
@@ -180,6 +182,94 @@ TEST_CASE("mipmapping: a NEAREST / LINEAR minFilter reads level 0 of an image an
     CHECK(sampler(1, 0).maxLod > 0.0f); // 0 would make every sample a magnification
     CHECK(sampler(1, 0).maxLod < 0.5f); // the nearest level is 0
     CHECK(sampler(1, 0).maxAnisotropy == 1);
+}
+
+TEST_CASE("uv sets: a material's textures get the TEXCOORD sets they name") {
+    asset::ModelData m = quadModel(1);
+    asset::Primitive& p = m.meshes[0].primitives[0];
+    for (uint32_t set = 0; set < asset::kMaxTexCoords; ++set) { // TEXCOORD_n = (n, 10 n)
+        p.texCoord[set].assign(4, {float(set), 10.0f * float(set)});
+    }
+    asset::Material& mat = m.materials[0];
+    const auto ref = [](uint32_t set) {
+        asset::TextureRef t;
+        t.image = 0;
+        t.texCoord = set;
+        return t;
+    };
+    // The TEXCOORD set that the constant `input` of a texture leads to.
+    const auto sampled = [](const Built& b, uint32_t input) {
+        const PbrVertex v = b.vertices().at(2);
+        const float* uv = (input & 0xFFu) == 0u ? v.uv0 : v.uv1;
+        CHECK(uv[1] == 10.0f * uv[0]);
+        return static_cast<int>(uv[0]);
+    };
+    const auto core = [&](const Built& b, uint32_t slot) { // baseColor, metallicRoughness, normal, occlusion, emissive
+        const MaterialCB& cb = b.gpu->material(0).constants;
+        return sampled(b, slot < 4 ? cb.texCoordSets[slot] : cb.texCoordSets2[0]);
+    };
+
+    SUBCASE("TEXCOORD_0 / 1 keep their inputs") {
+        mat.baseColor = ref(1);
+        mat.emissive = ref(0);
+        const Built b = build(m);
+        CHECK(b.gpu->material(0).constants.texCoordSets[0] == 1u);
+        CHECK(core(b, 0) == 1);
+        CHECK(core(b, 4) == 0);
+    }
+    SUBCASE("every pair of sets") {
+        for (uint32_t first = 0; first < asset::kMaxTexCoords; ++first) {
+            for (uint32_t second = 0; second < asset::kMaxTexCoords; ++second) {
+                CAPTURE(first);
+                CAPTURE(second);
+                mat.baseColor = ref(first);
+                mat.normal = ref(second);
+                mat.occlusion = ref(first);
+                mat.clearcoat = asset::Clearcoat{1.0f, 0.0f, ref(second), {}, {}};
+                const Built b = build(m);
+                CHECK(core(b, 0) == int(first));
+                CHECK(core(b, 2) == int(second));
+                CHECK(core(b, 3) == int(first));
+                CHECK(sampled(b, b.gpu->material(0).ext.texCoordSetsExt[0][0]) == int(second));
+                CHECK(b.diags.empty());
+            }
+        }
+    }
+    SUBCASE("a third set warns and uses the first input") {
+        mat.baseColor = ref(2);
+        mat.occlusion = ref(0);
+        mat.emissive = ref(3);
+        const Built b = build(m);
+        CHECK(core(b, 0) == 2);
+        CHECK(core(b, 3) == 0);
+        CHECK(b.gpu->material(0).constants.texCoordSets2[0] == 0u);
+        REQUIRE(b.diags.size() == 1);
+        CHECK(b.diags[0].message.find("emissiveTexture uses TEXCOORD_3") != std::string::npos);
+    }
+    SUBCASE("morph deltas follow their set, on the GPU and in the CPU deformer") {
+        mat.baseColor = ref(3);
+        mat.emissive = ref(1);
+        p.targets.resize(1);
+        p.targets[0].texCoord[3].assign(4, {0.5f, 0.25f});
+        p.targets[0].texCoord[0].assign(4, {9.0f, 9.0f}); // not sampled
+        const Built b = build(m);
+        CHECK(core(b, 0) == 3);
+        CHECK(core(b, 4) == 1);
+        REQUIRE(b.prim().morphStride == 5u);
+        const std::vector<std::byte>& raw = b.dev->buffers.at(b.prim().morphDeltas.id);
+        std::vector<float> d(raw.size() / sizeof(float));
+        std::memcpy(d.data(), raw.data(), raw.size());
+        const float* uv = &d.at(3 * 4); // vertex 0, k = 3: (uv0.xy, uv1.xy)
+        CHECK(uv[0] == 0.5f); // TEXCOORD_3 is in uv0: TEXCOORD_1 keeps uv1
+        CHECK(uv[1] == 0.25f);
+        CHECK(uv[2] == 0.0f);
+        const float w[1] = {2.0f};
+        std::vector<PbrVertex> out(4);
+        deformCpu(p, {}, w, out, &mat);
+        CHECK(out[0].uv0[0] == 4.0f);
+        CHECK(out[0].uv0[1] == 30.5f);
+        CHECK(out[0].uv1[0] == 1.0f);
+    }
 }
 
 // MaterialExtCB: extFlags.z = 1 and texCoordSetsExt bits 8..15 = the extSamplers index (material_ext.hlsli). Slots:

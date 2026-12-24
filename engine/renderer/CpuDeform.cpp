@@ -7,6 +7,8 @@ namespace eng::renderer {
 
 void baseVertices(const asset::Primitive& p, std::span<PbrVertex> v, const asset::Material* material) {
     const std::vector<asset::Vec4>& tangent = asset::tangentsFor(p, material);
+    const UvStreams streams = uvStreams(material);
+    const std::vector<asset::Vec2>&uv0 = p.texCoord[streams.set[0]], &uv1 = p.texCoord[streams.set[1]];
     for (uint32_t i = 0; i < p.vertexCount && i < v.size(); ++i) {
         PbrVertex& o = v[i];
         o = PbrVertex{};
@@ -21,11 +23,11 @@ void baseVertices(const asset::Primitive& p, std::span<PbrVertex> v, const asset
         } else {
             o.tangent[0] = 1.0f, o.tangent[3] = 1.0f;
         }
-        if (!p.texCoord[0].empty()) {
-            o.uv0[0] = p.texCoord[0][i][0], o.uv0[1] = p.texCoord[0][i][1];
+        if (!uv0.empty()) {
+            o.uv0[0] = uv0[i][0], o.uv0[1] = uv0[i][1];
         }
-        if (!p.texCoord[1].empty()) {
-            o.uv1[0] = p.texCoord[1][i][0], o.uv1[1] = p.texCoord[1][i][1];
+        if (!uv1.empty()) {
+            o.uv1[0] = uv1[i][0], o.uv1[1] = uv1[i][1];
         }
         if (!p.color0.empty()) {
             std::copy(p.color0[i].begin(), p.color0[i].end(), o.color);
@@ -52,6 +54,7 @@ void deformCpu(const asset::Primitive& p, std::span<const scene::Mat4> joints, s
                std::span<PbrVertex> out, const asset::Material* material) {
     baseVertices(p, out, material);
     const uint32_t n = std::min<uint32_t>(p.vertexCount, static_cast<uint32_t>(out.size()));
+    const UvStreams streams = uvStreams(material);
     // Morph (morph.hlsli morphDelta, then pbr.hlsl VSMain: position / normal / tangent; TEXCOORD / COLOR deltas).
     for (size_t t = 0; t < p.targets.size() && t < weights.size(); ++t) {
         const float w = weights[t];
@@ -59,6 +62,7 @@ void deformCpu(const asset::Primitive& p, std::span<const scene::Mat4> joints, s
             continue;
         }
         const asset::MorphTarget& mt = p.targets[t];
+        const std::vector<asset::Vec2>&duv0 = mt.texCoord[streams.set[0]], &duv1 = mt.texCoord[streams.set[1]];
         for (uint32_t i = 0; i < n; ++i) {
             PbrVertex& o = out[i];
             for (int k = 0; k < 3; ++k) {
@@ -73,11 +77,11 @@ void deformCpu(const asset::Primitive& p, std::span<const scene::Mat4> joints, s
                 }
             }
             for (int k = 0; k < 2; ++k) {
-                if (!mt.texCoord[0].empty()) {
-                    o.uv0[k] += w * mt.texCoord[0][i][k];
+                if (!duv0.empty()) {
+                    o.uv0[k] += w * duv0[i][k];
                 }
-                if (!mt.texCoord[1].empty()) {
-                    o.uv1[k] += w * mt.texCoord[1][i][k];
+                if (!duv1.empty()) {
+                    o.uv1[k] += w * duv1[i][k];
                 }
             }
             if (!mt.color0.empty()) {

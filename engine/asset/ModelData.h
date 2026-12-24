@@ -30,18 +30,17 @@ struct Bounds {
     bool valid = false; // false for an empty primitive
 };
 
+inline constexpr uint32_t kMaxTexCoords = 4; // TEXCOORD_0..3 kept; more are ignored with a warning
+
 // Morph target deltas (each empty or vertexCount long).
 struct MorphTarget {
     std::vector<Vec3> position;
     std::vector<Vec3> normal;
     std::vector<Vec3> tangent;
-    // Plan F4 Task 4: TEXCOORD_0 / TEXCOORD_1 and COLOR_0 deltas (a VEC3 colour delta gets alpha delta 0). TEXCOORD_2 / 3
-    // deltas are warned and ignored (the shader has two UV sets).
-    std::array<std::vector<Vec2>, 2> texCoord;
+    // Plan F4 Task 4: TEXCOORD_0..3 and COLOR_0 deltas (a VEC3 colour delta gets alpha delta 0).
+    std::array<std::vector<Vec2>, kMaxTexCoords> texCoord;
     std::vector<Vec4> color0;
 };
-
-inline constexpr uint32_t kMaxTexCoords = 4; // TEXCOORD_0..3 kept; more are ignored with a warning
 
 struct Primitive {
     Topology topology = Topology::TriangleList;

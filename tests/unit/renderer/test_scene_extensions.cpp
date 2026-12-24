@@ -27,6 +27,7 @@
 //                extension with different wrap modes; the probes at u = 0.25 / 0.75 / 1.25 show each texture's own wrap.
 //   mip none     tests/assets/f06/mip_none_shared.gltf: a sampler without mipmapping shows the texels of level 0 although
 //                another material mipmaps the image (+ FL10_0).
+//   uv sets      tests/assets/f06/texcoord_2_3.gltf: textures on TEXCOORD_2 (morphed) and TEXCOORD_3 (+ FL10_0).
 //   clearcoat F0 tests/assets/f06/clearcoat_ior2.gltf: KHR_materials_ior does not change the coat's reflection (+ FL10_0).
 //   roughness 0  tests/assets/f06/roughness0.gltf / clearcoat_roughness0.gltf: a directional light mirrored into the
 //                camera shows a small, saturated highlight at the centre and nothing beside it (+ FL10_0).
@@ -391,6 +392,32 @@ TEST_CASE("two textures of one extension keep their own samplers, no warning (+ 
                                [](const std::string& m) { return m.find("sampler") != std::string::npos; }));
             done(f);
         }
+    }
+    g_desc = descs.front();
+}
+
+// UvStreams (GpuModel.h). The base colour is the blue texel through TEXCOORD_2 and its morph delta (the CPU deformer on
+// FL10_0, T0), the emission the green one through TEXCOORD_3; both read TEXCOORD_0 before (red, no emission).
+TEST_CASE("textures on TEXCOORD_2 and TEXCOORD_3, one of them morphed (+ FL10_0)") {
+    std::vector<eng::RendererDesc> descs{g_desc};
+    if (g_desc.backend == eng::rhi::Backend::D3D11) {
+        descs.push_back(g_desc);
+        descs.back().d3d11FeatureLevelCap = 0xa000; // T0
+    }
+    for (const eng::RendererDesc& base : descs) {
+        CAPTURE(base.d3d11FeatureLevelCap);
+        g_desc = base;
+        Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f06" / "texcoord_2_3.gltf");
+        const eng::Image img = render(f);
+        const std::array<int, 3> p = pixel(img, int(kSize) / 2, int(kSize) / 2);
+        MESSAGE("texcoord_2_3 (FL cap " << base.d3d11FeatureLevelCap << "): " << p[0] << "," << p[1] << "," << p[2]);
+        CHECK(p[2] > p[0] + 40); // blue, not red
+        CHECK(p[1] > p[0] + 40); // the emission
+        const eng::AssetInfo* info = f.r->assetInfo(f.asset);
+        REQUIRE(info);
+        CHECK(std::none_of(info->messages.begin(), info->messages.end(),
+                           [](const std::string& m) { return m.find("TEXCOORD") != std::string::npos; }));
+        done(f);
     }
     g_desc = descs.front();
 }

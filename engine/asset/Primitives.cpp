@@ -284,18 +284,19 @@ Result<bool> buildPrimitive(const Context& c, const ModelData& model, size_t mes
             c.warn(what + ": unknown attribute ignored");
         }
     }
-    // Morph targets: POSITION / NORMAL / TANGENT deltas (VEC3); TEXCOORD_0 / 1 (VEC2) and COLOR_0 (VEC3 / VEC4) deltas
+    // Morph targets: POSITION / NORMAL / TANGENT deltas (VEC3); TEXCOORD_0..3 (VEC2) and COLOR_0 (VEC3 / VEC4) deltas
     // (plan F4 Task 4).
     for (size_t t = 0; t < in.targets.size(); ++t) {
         MorphTarget mt;
         for (const fastgltf::Attribute& a : in.targets[t]) {
             const std::string what = std::format("{} target {} {}", where, t, a.name);
-            if (a.name == "TEXCOORD_0" || a.name == "TEXCOORD_1") {
+            if (a.name.size() == 10 && a.name.starts_with("TEXCOORD_") && a.name.back() >= '0' &&
+                a.name.back() < static_cast<char>('0' + kMaxTexCoords)) {
                 auto s = floatStream<2>(c, a.accessorIndex, vertexCount, what);
                 if (!s) {
                     return std::unexpected(s.error());
                 }
-                mt.texCoord[a.name.back() - '0'] = std::move(*s);
+                mt.texCoord[static_cast<size_t>(a.name.back() - '0')] = std::move(*s);
                 continue;
             }
             if (a.name == "COLOR_0") {
@@ -312,7 +313,7 @@ Result<bool> buildPrimitive(const Context& c, const ModelData& model, size_t mes
                 continue;
             }
             if (a.name.rfind("TEXCOORD_", 0) == 0) {
-                c.warn(what + ": morph deltas of TEXCOORD_2 / 3 are not used (the shader has two UV sets): ignored");
+                c.warn(what + ": only TEXCOORD_0..3 are used: ignored");
                 continue;
             }
             std::vector<Vec3>* dst = a.name == "POSITION" ? &mt.position

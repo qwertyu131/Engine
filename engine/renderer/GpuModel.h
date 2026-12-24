@@ -6,7 +6,8 @@
 //
 // Vertex streams (pbr.hlsl VSInput; missing glTF attributes get the shader's documented defaults):
 //   stream 0  PbrVertex: POSITION, NORMAL (lines / points without NORMAL: +Z), TANGENT (none: (1, 0, 0, 1); a normal map
-//             gets MikkTSpace tangents from the loader), TEXCOORD0 / TEXCOORD1 (none: 0), COLOR0 (none: white);
+//             gets MikkTSpace tangents from the loader), TEXCOORD0 / TEXCOORD1 (none: 0), COLOR0 (none: white). TEXCOORD0 / 1 hold the
+//             UV sets that the primitive's material samples (UvStreams below), TEXCOORD_0 / 1 for most materials;
 //   stream 1  skin (FG_SKIN): BLENDINDICES0 / 1 = JOINTS_0 / 1 (uint16 x 4 each), BLENDWEIGHT0 / 1 = WEIGHTS_0 / 1
 //             (plan F4 Task 4: 8 influences; zero weights without JOINTS_1; T0 with morph targets binds set 0 only);
 //   stream 2  T0 morph (FG_MORPH, TIER 0): MORPH_POSITION0..7 = position deltas of the first 8 targets (a primitive
@@ -14,8 +15,6 @@
 //   storage   T1/T2 morph: morphDeltas = [(t * vertexCount + v) * stride + k] (float4), stride 3: k = 0 position,
 //             1 normal, 2 tangent; stride 5 (TEXCOORD / COLOR_0 deltas, plan F4 Task 4): also k = 3 (uv0.xy, uv1.xy),
 //             k = 4 colour.
-// TEXCOORD_2 / TEXCOORD_3 sampled by a material: the F1 shader has two UV sets, so the texture is sampled with
-// TEXCOORD_0 and a warning names the material and slot (never silently).
 #include "Permutation.h"
 #include "RenderSettings.h"
 #include "TextureUpload.h"
@@ -38,7 +37,7 @@ struct MaterialCB {
     float pbrParams[4];   // metallic, roughness, normal scale, occlusion strength
     float alphaParams[4]; // alphaCutoff
     uint32_t materialFlags[4]; // alphaMode (0 OPAQUE, 1 MASK, 2 BLEND), doubleSided, has normal texture
-    uint32_t texCoordSets[4];  // base colour, metallic-roughness, normal, occlusion
+    uint32_t texCoordSets[4];  // base colour, metallic-roughness, normal, occlusion: UvStreams input (0 / 1)
     uint32_t texCoordSets2[4]; // emissive
     float uvTransform[10][4];
     // Plan F6 Task 3: x = 1: KHR_materials_ior (getIorInfo) with r.Material.Ior = 1; y..w reserved 0.
@@ -47,6 +46,17 @@ struct MaterialCB {
     // y = KHR_materials_ior ior (used when materialFlags2.x = 1), z / w reserved 0.
     float extParams0[4];
 };
+// The TEXCOORD sets in PbrVertex::uv0 / uv1 (and in the uv0 / uv1 morph deltas) of a primitive drawn with a material. The
+// shaders have two UV inputs, the glTF minimum; a material that samples TEXCOORD_2 or 3 gets those sets in the inputs it
+// leaves free. Its texCoordSets constants hold the input (0 / 1), not n of TEXCOORD_n. A material that samples more than
+// two sets keeps the first two in texture order (base colour, metallic-roughness, normal, occlusion, emissive, then the
+// extension slots); the other textures are sampled with input 0 and a warning names each (never silently).
+struct UvStreams {
+    std::array<uint32_t, 2> set{0, 1};
+    // The input that holds TEXCOORD_`texCoord`; -1: none.
+    int stream(uint32_t texCoord) const { return texCoord == set[0] ? 0 : texCoord == set[1] ? 1 : -1; }
+};
+UvStreams uvStreams(const asset::Material* material); // nullptr = the glTF default material
 // KHR_texture_transform (plan F6 Task 2): the two MaterialCB::uvTransform rows of a texture, Sample-Viewer
 // updateTextureTransforms: M = T(offset) * R(rotation) * S(scale) with R = mat3(c, -s, 0, s, c, 0, 0, 0, 1) (gl-matrix,
 // column-major), so uv' = (c sx u + s sy v + ox, -s sx u + c sy v + oy); sin / cos in double as JavaScript. Without the
@@ -92,7 +102,7 @@ struct MaterialExtCB {
     float diffuseTransmission[4];    // colour rgb, factor
     float retroreflection[4];        // retroreflectionFactor, -, -, - (plan F6 Task 6, README "Extending Materials")
     float uvTransformExt[30][4];     // 15 extension slots x 2 rows (TEX_EXT_* order of material_ext.hlsli)
-    uint32_t texCoordSetsExt[4][4];  // 15 slots, 4 per uint4: TEXCOORD_n | extSamplers index << 8
+    uint32_t texCoordSetsExt[4][4];  // 15 slots, 4 per uint4: UvStreams input | extSamplers index << 8
 };
 static_assert(sizeof(MaterialExtCB) == 704);
 enum ExtBit : uint32_t { kExtClearcoat = 1, kExtSheen = 2, kExtSpecular = 4, kExtIridescence = 8, kExtAnisotropy = 16,

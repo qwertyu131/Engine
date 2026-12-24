@@ -18,8 +18,8 @@ const char* toString(DeformPath p) {
 
 bool hasNonPositionDeltas(const asset::Primitive& prim) {
     for (const asset::MorphTarget& t : prim.targets) {
-        if (!t.normal.empty() || !t.tangent.empty() || !t.texCoord[0].empty() || !t.texCoord[1].empty() ||
-            !t.color0.empty()) {
+        if (!t.normal.empty() || !t.tangent.empty() || !t.color0.empty() ||
+            std::any_of(t.texCoord.begin(), t.texCoord.end(), [](const auto& d) { return !d.empty(); })) {
             return true;
         }
     }

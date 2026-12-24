@@ -110,7 +110,8 @@ cbuffer Material : register(b0, space2)
     float4 alphaParams;    // x = alphaCutoff
     uint4 materialFlags;   // x = alphaMode (0 OPAQUE, 1 MASK, 2 BLEND), y = doubleSided (pipeline cull mode; the
                            // shader flips back faces always, as Sample-Viewer), z = has normal texture
-    uint4 texCoordSets;    // TEXCOORD_n per texture: x base color, y metallic-roughness, z normal, w occlusion
+    uint4 texCoordSets;    // the UV input (0 = uv0, 1 = uv1; GpuModel.h UvStreams) per texture: x base color,
+                           // y metallic-roughness, z normal, w occlusion
     uint4 texCoordSets2;   // x = emissive
     // KHR_texture_transform per texture (identity in F1): uv' = (dot(r0.xy, uv) + r0.z, dot(r1.xy, uv) + r1.z),
     // rows uvTransform[2 * slot] and uvTransform[2 * slot + 1].

@@ -88,6 +88,18 @@ std::array<ExtSlot, kExtSlots> extSlots(const asset::Material& m) {
     return out;
 }
 
+// The input that a texture on TEXCOORD_`texCoord` is sampled with; warns when the material has no input left for it.
+uint32_t uvInput(const UvStreams& uv, uint32_t texCoord, int material, std::string_view slot, auto& warn) {
+    const int stream = uv.stream(texCoord);
+    if (stream >= 0) {
+        return static_cast<uint32_t>(stream);
+    }
+    warn(std::format("material {} {} uses TEXCOORD_{}: a material's textures can use 2 UV sets of TEXCOORD_0..{}, sampled "
+                     "with TEXCOORD_{}",
+                     material, slot, texCoord, asset::kMaxTexCoords - 1, uv.set[0]));
+    return 0;
+}
+
 bool sameSampler(const asset::Sampler& a, const asset::Sampler& b) {
     return a.magFilter == b.magFilter && a.minFilter == b.minFilter && a.mipFilter == b.mipFilter && a.wrapS == b.wrapS &&
            a.wrapT == b.wrapT;
@@ -210,6 +222,37 @@ std::string materialClampWarning(int index, uint32_t clamped, float emissiveStre
     }
     s.pop_back();
     return s + " (warned once per material and property)";
+}
+
+UvStreams uvStreams(const asset::Material* material) {
+    UvStreams uv;
+    if (!material) {
+        return uv;
+    }
+    std::vector<uint32_t> used; // the first two sets the material samples, in texture order
+    const auto use = [&](const asset::TextureRef& t) {
+        if (t.valid() && t.texCoord < asset::kMaxTexCoords && used.size() < 2 &&
+            std::find(used.begin(), used.end(), t.texCoord) == used.end()) {
+            used.push_back(t.texCoord);
+        }
+    };
+    for (const asset::TextureRef* t : {&material->baseColor, &material->metallicRoughness, &material->normal,
+                                       &material->occlusion, &material->emissive}) {
+        use(*t);
+    }
+    for (const ExtSlot& e : extSlots(*material)) {
+        use(*e.ref);
+    }
+    // TEXCOORD_0 / 1 stay where they are; TEXCOORD_2 / 3 take the inputs that are left.
+    const auto uses = [&](uint32_t set) { return std::find(used.begin(), used.end(), set) != used.end(); };
+    uint32_t free = uses(0) ? 1u : 0u;
+    for (const uint32_t set : used) {
+        if (set > 1) {
+            uv.set[free] = set;
+            free = 1;
+        }
+    }
+    return uv;
 }
 
 void uvTransformRows(const asset::TextureTransform& t, float r0[4], float r1[4]) {
@@ -400,7 +443,9 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
         out.doubleSided = in.doubleSided;
         const asset::TextureRef* refs[5] = {&in.baseColor, &in.metallicRoughness, &in.normal, &in.occlusion, &in.emissive};
         const bool srgbSlot[5] = {true, false, false, false, true};
-        const char* slotName[5] = {"baseColor", "metallicRoughness", "normal", "occlusion", "emissive"};
+        const char* slotName[5] = {"baseColorTexture", "metallicRoughnessTexture", "normalTexture", "occlusionTexture",
+                                 "emissiveTexture"};
+        const UvStreams uv = uvStreams(&in);
         uint32_t sets[5] = {0, 0, 0, 0, 0};
         for (int s = 0; s < 5; ++s) {
             out.textures[s] = whiteTexture;
@@ -416,13 +461,7 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
             out.textures[s] = *tex;
             out.samplers[s] = samplerFor(t.sampler);
             uvTransformRows(t.transform, cb.uvTransform[2 * s], cb.uvTransform[2 * s + 1]); // plan F6 Task 2
-            sets[s] = t.texCoord;
-            if (t.texCoord > 1) {
-                warn(std::format("material {} {}Texture uses TEXCOORD_{}: the F1 PBR shader has TEXCOORD_0 / 1 only, "
-                                 "sampled with TEXCOORD_0",
-                                 index, slotName[s], t.texCoord));
-                sets[s] = 0;
-            }
+            sets[s] = uvInput(uv, t.texCoord, index, slotName[s], warn);
         }
         cb.texCoordSets[0] = sets[kTexBase];
         cb.texCoordSets[1] = sets[kTexMr];
@@ -533,13 +572,7 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
             out.extTextures[e.slot] = *tex;
             x.extFlags[1] |= 1u << e.slot;
             uvTransformRows(t.transform, x.uvTransformExt[2 * e.slot], x.uvTransformExt[2 * e.slot + 1]);
-            uint32_t set = t.texCoord;
-            if (set > 1) {
-                warn(std::format("material {} {}: uses TEXCOORD_{}: the PBR shader has TEXCOORD_0 / 1 only, sampled "
-                                 "with TEXCOORD_0",
-                                 index, e.name, set));
-                set = 0;
-            }
+            const uint32_t set = uvInput(uv, t.texCoord, index, e.name, warn);
             uint32_t samplerIndex = e.sampler;
             bool bind = true;
             if (byIndex) {
@@ -615,9 +648,11 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
                 meshes_[mi].push_back(g); // nothing to draw
                 continue;
             }
+            const asset::Material* material = g.material >= 0 ? &model.materials[static_cast<size_t>(g.material)] : nullptr;
+            const UvStreams uvSets = uvStreams(material);
             std::vector<PbrVertex> v(p.vertexCount);
             // CpuDeform.h: the same defaults the CPU deformer starts from
-            baseVertices(p, v, g.material >= 0 ? &model.materials[static_cast<size_t>(g.material)] : nullptr);
+            baseVertices(p, v, material);
             auto vb = buffer(std::as_bytes(std::span(v)), BufferUsage::Vertex, where + " vertices");
             if (!vb) {
                 return std::unexpected(vb.error());
@@ -671,10 +706,11 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
                     }
                     g.morphAttributes = *mb;
                 } else {
-                    // Plan F4 Task 4: stride 5 when a target has TEXCOORD_0 / 1 or COLOR_0 deltas (morph.hlsli).
+                    // Plan F4 Task 4: stride 5 when a target has TEXCOORD (of a set in use) or COLOR_0 deltas (morph.hlsli).
                     bool extra = false;
                     for (const asset::MorphTarget& mt : p.targets) {
-                        extra = extra || !mt.texCoord[0].empty() || !mt.texCoord[1].empty() || !mt.color0.empty();
+                        extra = extra || !mt.texCoord[uvSets.set[0]].empty() || !mt.texCoord[uvSets.set[1]].empty() ||
+                                !mt.color0.empty();
                     }
                     g.morphStride = extra ? 5u : 3u;
                     const size_t stride = g.morphStride;
@@ -692,11 +728,11 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
                             }
                             if (stride == 5) {
                                 float* uv = &d[(base + 3) * 4];
-                                if (!mt.texCoord[0].empty()) {
-                                    uv[0] = mt.texCoord[0][i][0], uv[1] = mt.texCoord[0][i][1];
-                                }
-                                if (!mt.texCoord[1].empty()) {
-                                    uv[2] = mt.texCoord[1][i][0], uv[3] = mt.texCoord[1][i][1];
+                                for (size_t k = 0; k < 2; ++k) {
+                                    const std::vector<asset::Vec2>& delta = mt.texCoord[uvSets.set[k]];
+                                    if (!delta.empty()) {
+                                        std::copy(delta[i].begin(), delta[i].end(), uv + 2 * k);
+                                    }
                                 }
                                 if (!mt.color0.empty()) {
                                     std::copy(mt.color0[i].begin(), mt.color0[i].end(), &d[(base + 4) * 4]);
