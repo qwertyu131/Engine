@@ -1,8 +1,8 @@
 {
-  "comment": "Plan F7 Task 4: the d3d12 mirror of the f02..f06 goldens (scripts/run_golden.py --mirror d3d12, rules in its docstring). An override of a pair needs the case's own Vulkan-vs-D3D11 mean FLIP over the bound too, allows that value + 0.002, and gives the measured cause as thresholdReason (plan Global Constraints).",
+  "comment": "Plan F7 Task 4: the d3d12 mirror of the f02..f06, f06b and f16 goldens (scripts/run_golden.py --mirror d3d12, rules in its docstring). An override of a pair needs the case's own Vulkan-vs-D3D11 mean FLIP over the bound too, allows that value + 0.002, and gives the measured cause as thresholdReason (plan Global Constraints).",
   "phase": "f07",
   "backend": "d3d12",
-  "phases": ["f02", "f03", "f04", "f05", "f06"],
+  "phases": ["f02", "f03", "f04", "f05", "f06", "f06b", "f16"],
   "consistency": {
     "d3d11": {
       "thresholdFlip": 0.01,
