@@ -463,6 +463,16 @@ if(TARGET shaders)
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
 
+    # GpuModel on a recording IDevice: samplers, vertex streams and material constants of hand-made ModelData. No GPU, no
+    # shaders. ctest unit.renderer.gpu_model.
+    add_executable(renderer_gpu_model_tests renderer/test_gpu_model.cpp)
+    target_link_libraries(renderer_gpu_model_tests PRIVATE engine::renderer engine::asset engine::rhi doctest::doctest)
+    if(MSVC)
+        target_compile_options(renderer_gpu_model_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    add_test(NAME unit.renderer.gpu_model COMMAND renderer_gpu_model_tests --no-version=true)
+    set_tests_properties(unit.renderer.gpu_model PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+
     # Plan F6 Task 3: KHR_node_visibility, EXT_mesh_gpu_instancing and emissive strength through the facade (its own
     # process: cvars at Console). ctest unit.renderer.scene_ext.<backend> (vulkan, d3d11, d3d12).
     add_executable(renderer_scene_ext_tests renderer/test_scene_extensions.cpp renderer/FacadeTestUtil.h

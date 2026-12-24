@@ -1,0 +1,138 @@
+// GpuModel on a recording IDevice (no GPU, no shaders): what the renderer uploads and creates for a hand-made ModelData,
+// for the rules a golden image shows only on a model that has the case.
+//
+//   renderer_gpu_model_tests [doctest options]   (ctest unit.renderer.gpu_model)
+//
+//   vertices     PbrVertex streams: the defaults of missing attributes.
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "asset/ModelData.h"
+#include "renderer/GpuModel.h"
+#include "rhi/Rhi.h"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace eng;
+using namespace eng::renderer;
+
+namespace {
+
+// Keeps every resource's description and initial data; everything GpuModel does not use is an error.
+class RecordingDevice final : public rhi::IDevice {
+public:
+    std::map<uint64_t, std::vector<std::byte>> buffers;
+    std::map<uint64_t, rhi::TextureDesc> textures;
+    std::map<uint64_t, rhi::SamplerDesc> samplers;
+
+    RecordingDevice() {
+        caps_.backend = rhi::Backend::Vulkan;
+        caps_.tier = 2;
+        caps_.maxSamplerAnisotropy = 16;
+    }
+    const rhi::DeviceCaps& caps() const override { return caps_; }
+    Result<rhi::BufferHandle> createBuffer(const rhi::BufferDesc&, std::span<const std::byte> init) override {
+        buffers[++next_].assign(init.begin(), init.end());
+        return rhi::BufferHandle{next_};
+    }
+    Result<rhi::TextureHandle> createTexture(const rhi::TextureDesc& d, std::span<const rhi::SubresourceData>) override {
+        textures[++next_] = d;
+        return rhi::TextureHandle{next_};
+    }
+    Result<rhi::SamplerHandle> createSampler(const rhi::SamplerDesc& d) override {
+        samplers[++next_] = d;
+        return rhi::SamplerHandle{next_};
+    }
+    void destroy(rhi::Handle) override {}
+    Result<void> updateBuffer(rhi::BufferHandle, std::span<const std::byte>) override { return unused(); }
+    Result<rhi::ShaderHandle> createShader(const rhi::ShaderBlob&) override { return unused(); }
+    Result<rhi::PipelineHandle> createGraphicsPipeline(const rhi::GraphicsPipelineDesc&) override { return unused(); }
+    Result<rhi::BindGroupHandle> createBindGroup(const rhi::BindGroupDesc&) override { return unused(); }
+    rhi::BufferBinding allocTransient(uint64_t, uint64_t) override { return {}; }
+    Result<rhi::SwapchainHandle> createSwapchain(const rhi::SwapchainDesc&) override { return unused(); }
+    Result<rhi::TextureHandle> acquireNextImage(rhi::SwapchainHandle) override { return unused(); }
+    Result<void> resizeSwapchain(rhi::SwapchainHandle, uint32_t, uint32_t) override { return unused(); }
+    Result<void> setSwapchainVsync(rhi::SwapchainHandle, bool) override { return unused(); }
+    rhi::ICommandList& beginFrame() override { std::abort(); }
+    Result<void> submitAndWait() override { return unused(); }
+    Result<void> present(rhi::SwapchainHandle) override { return unused(); }
+    Result<rhi::Image> readback(rhi::TextureHandle) override { return unused(); }
+    Result<std::vector<std::byte>> readbackSubresource(rhi::TextureHandle, uint32_t, uint32_t) override {
+        return unused();
+    }
+    uint32_t validationErrorCount() const override { return 0; }
+    rhi::NativeHandles nativeHandles() const override { return {}; }
+    double gpuFrameMs() const override { return 0.0; }
+
+private:
+    static std::unexpected<Error> unused() { return std::unexpected(Error{2, "RecordingDevice: not implemented"}); }
+    rhi::DeviceCaps caps_;
+    uint32_t next_ = 0;
+};
+
+// A unit quad (4 vertices, 2 triangles), `materials` materials and one 4 x 4 image.
+asset::ModelData quadModel(size_t materials) {
+    asset::ModelData m;
+    asset::Primitive p;
+    p.vertexCount = 4;
+    p.position = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}};
+    p.normal.assign(4, {0.0f, 0.0f, 1.0f});
+    p.indices = {0, 1, 2, 0, 2, 3};
+    p.material = materials ? 0 : -1;
+    asset::Mesh mesh;
+    mesh.primitives.push_back(std::move(p));
+    m.meshes.push_back(std::move(mesh));
+    m.materials.resize(materials);
+    asset::Image img;
+    img.decoded = true;
+    img.width = img.height = 4;
+    img.rgba8.assign(4 * 4 * 4, 255);
+    m.images.push_back(std::move(img));
+    return m;
+}
+
+struct Built {
+    std::unique_ptr<RecordingDevice> dev = std::make_unique<RecordingDevice>();
+    std::vector<asset::Diagnostic> diags;
+    std::unique_ptr<GpuModel> gpu;
+
+    const GpuPrimitive& prim() const { return gpu->meshes().at(0).at(0); }
+    std::vector<PbrVertex> vertices() const {
+        const std::vector<std::byte>& b = dev->buffers.at(prim().vertices.id);
+        std::vector<PbrVertex> v(b.size() / sizeof(PbrVertex));
+        std::memcpy(v.data(), b.data(), v.size() * sizeof(PbrVertex));
+        return v;
+    }
+};
+
+Built build(const asset::ModelData& m, int variant = -1) {
+    Built b;
+    auto r = GpuModel::create(*b.dev, m, b.diags, variant);
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    b.gpu = std::move(*r);
+    return b;
+}
+
+} // namespace
+
+TEST_SUITE("renderer.gpu_model") {
+
+TEST_CASE("vertices: a primitive without TANGENT, TEXCOORD and COLOR_0 gets the shader's defaults") {
+    const Built b = build(quadModel(0));
+    const std::vector<PbrVertex> v = b.vertices();
+    REQUIRE(v.size() == 4);
+    CHECK(v[2].position[0] == 1.0f);
+    CHECK(v[2].tangent[0] == 1.0f);
+    CHECK(v[2].tangent[3] == 1.0f);
+    CHECK(v[2].uv0[0] == 0.0f);
+    CHECK(v[2].color[3] == 1.0f);
+    CHECK(b.diags.empty());
+}
+
+} // TEST_SUITE
