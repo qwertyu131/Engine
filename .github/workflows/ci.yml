@@ -23,8 +23,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The hosted machine has no GPU: D3D11 / D3D12 "hardware" is the Microsoft Basic Render Driver (software, 4 cores), and the
+  # whole ctest list on one machine ran into the TIMEOUTs of the D3D12 renderer tests (run 51577950602). Every test still
+  # runs: shard k takes the tests k, k + 8, k + 16, ... (8 is coprime to the vulkan / d3d11 / d3d12 rhythm of the list).
   windows:
+    name: windows (tests ${{ matrix.shard }}/8)
     runs-on: windows-latest   # windows-2025-vs2026: Visual Studio 18 2026 generator available
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -71,17 +79,19 @@ jobs:
       - name: Unit tests (ctest; a Skipped shaderc test fails the job)
         shell: pwsh
         run: |
-          ctest --preset win-msvc -C Debug 2>&1 | Tee-Object -FilePath ctest.log
+          ctest --preset win-msvc -C Debug -j 2 -I "${{ matrix.shard }},,8" 2>&1 | Tee-Object -FilePath ctest.log
           $ctestExit = $LASTEXITCODE
           $skipped = Select-String -Path ctest.log -Pattern 'shaderc.*\*\*\*Skipped'
           if ($skipped) { $skipped | Out-Host; throw "shaderc tests were skipped (shader toolchain missing)" }
           exit $ctestExit
       - name: Python tests
+        if: matrix.shard == 1 && !cancelled()
         run: python -m unittest discover tests
       - name: Golden f00
+        if: matrix.shard == 1 && !cancelled()
         run: python scripts/run_golden.py --phase f00 --build-dir build/win-msvc --config Debug
       - name: Upload golden report
-        if: always()
+        if: matrix.shard == 1 && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: golden-report-f00-windows
