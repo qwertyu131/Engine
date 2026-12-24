@@ -136,6 +136,17 @@ class Child(unittest.TestCase):
             second = json.loads(runner(*child(REPORT)).stdout)
             self.assertNotEqual(first["layers"], second["layers"])  # one directory per run
 
+    def test_pdb_server_is_private(self):
+        name = "_MSPDBSRV_ENDPOINT_"
+        script = f"import os; print(os.environ['{name}'])"
+        env = {k: v for k, v in os.environ.items() if k.upper() != name}
+        command = [sys.executable, str(SCRIPT), "--", sys.executable, "-c", script]
+        first, second = (subprocess.run(command, env=env, capture_output=True, text=True).stdout.strip() for _ in range(2))
+        self.assertTrue(first)
+        self.assertNotEqual(first, second)
+        given = subprocess.run(command, env=env | {name: "mine"}, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(given, "mine")
+
     def test_error_dialogs_are_off_for_the_whole_tree(self):
         mode = "import ctypes; print(ctypes.windll.kernel32.GetErrorMode() & 3)"
         r = runner(*child(f"import subprocess, sys; sys.exit(subprocess.call([sys.executable, '-c', {mode!r}]))"))

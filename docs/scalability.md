@@ -110,7 +110,7 @@ EffectsQuality also sets `r.Splat.MaxSplats` and `r.Splat.SHDegree` (F6b Task 4;
 | 65,536 of 1 M splats, still camera (T0, no sort in it) | d3d11 FL10_0 | as level 2 | 0.575 | 0.000 |
 | 65,536 of 1 M splats, turning node (T0, sorts every frame) | d3d11 FL10_0 | `bench_1m_spin.gltf` | 24.437 | 16.623 |
 
-The K-E budget is 8.33 ms on T1 / T2 at EffectsQuality 2 and 33.3 ms on T0: both met. T0 sorts on the CPU and keeps the sorted buffer while the camera, the nodes and the settings stand still; `bench_1m_spin.gltf` (the same splats on a turning node) makes it sort every frame.
+The K-E budget is 8.33 ms on T1 / T2 at EffectsQuality 2 and 33.3 ms on T0. T1 / T2 meet it with a wide margin. T0 with a sort every frame meets it only with a small margin and only on a machine that is otherwise idle: 24.4 ms in the gate, 30.2 ms (26.0 to 31.2) in the final review on a partly loaded machine, 59.0 ms while another build was running. T0 sorts on the CPU and keeps the sorted buffer while the camera, the nodes and the settings stand still; `bench_1m_spin.gltf` (the same splats on a turning node) makes it sort every frame.
 
 ## sg 3 vs sg 4 (plan F6 Task 1, F5 carry-over)
 
