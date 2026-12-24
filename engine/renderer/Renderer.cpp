@@ -163,6 +163,12 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
         return std::unexpected(Error{2, "instantiate after finish()"});
     }
     Impl::Asset& a = it->second;
+    if (a.state == AssetState::Loading) {
+        return std::unexpected(Error{2, std::format("asset {} is still loading", handle.id)});
+    }
+    if (a.state == AssetState::Failed) {
+        return std::unexpected(*a.error);
+    }
     Impl::SceneEntry s;
     s.asset = handle.id;
     s.format = m.formatFor(a);
@@ -589,6 +595,7 @@ Result<void> Renderer::renderFrame() {
     if (m.finished) {
         return std::unexpected(Error{2, "renderFrame after finish()"});
     }
+    m.pollAssets(); // plan F7 Task 7
     m.stats = {};
     const auto frameStart = std::chrono::steady_clock::now(); // plan F5 Task 5: FrameStats::cpuRecordMs
     // Plan F5 Task 3: scenes marked by a RequiresPipelineRebuild cvar are rebuilt before the frame.
@@ -906,6 +913,7 @@ Result<void> Renderer::finish() {
     if (m.finished) {
         return result();
     }
+    m.cancelLoads(); // plan F7 Task 7
     Result<void> r = m.dev->submitAndWait();
     m.active = 0;
 #if defined(_WIN32)

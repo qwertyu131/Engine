@@ -2,6 +2,7 @@ add_executable(engine_unit_tests
     test_main.cpp
     core/test_log.cpp
     core/test_cvar.cpp
+    core/test_jobs.cpp
     golden/test_compare.cpp
     headless/test_pattern.cpp)
 
@@ -10,7 +11,7 @@ target_compile_definitions(engine_unit_tests PRIVATE
     ENG_GOLDEN_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/golden/fixtures")
 
 # One CTest entry per doctest suite, so `ctest -R <suite>` selects real test cases.
-set(ENG_UNIT_SUITES log assert cvar golden headless)
+set(ENG_UNIT_SUITES log assert cvar jobs golden headless)
 foreach(suite IN LISTS ENG_UNIT_SUITES)
     add_test(NAME unit.${suite}
              COMMAND engine_unit_tests --test-suite=${suite} --no-version=true)
@@ -47,7 +48,8 @@ add_executable(asset_unit_tests
     asset/test_loader.cpp
     asset/test_bad_files.cpp
     asset/test_conformance.cpp
-    asset/test_decoders.cpp)
+    asset/test_decoders.cpp
+    asset/test_async_loader.cpp)
 target_link_libraries(asset_unit_tests PRIVATE engine::asset nlohmann_json::nlohmann_json doctest::doctest eng_draco meshoptimizer eng_bcdec)
 target_compile_definitions(asset_unit_tests PRIVATE
     ENG_TEST_F03_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f03"
@@ -60,7 +62,7 @@ if(MSVC)
     target_compile_options(asset_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 endif()
 # Plan F6 Task 3: asset.f06 (the test_loader F6 suite of Task 2) was not registered; it runs as unit.asset.f06.
-foreach(suite loader missing paths bad conformance decoders f06)
+foreach(suite loader missing paths bad conformance decoders f06 async)
     add_test(NAME unit.asset.${suite} COMMAND asset_unit_tests --test-suite=asset.${suite} --no-version=true)
     set_tests_properties(unit.asset.${suite} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endforeach()
@@ -80,7 +82,7 @@ endif()
 if(ENG_ASAN AND MSVC)
     # The MSVC ASan runtime DLL (clang_rt.asan_dynamic-x86_64.dll) sits next to cl.exe.
     get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    foreach(suite loader missing paths bad conformance decoders f06)
+    foreach(suite loader missing paths bad conformance decoders f06 async)
         set_tests_properties(unit.asset.${suite} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
     endforeach()
 endif()
@@ -509,6 +511,29 @@ if(TARGET shaders)
     foreach(b IN LISTS ENG_BUILT_RHI_BACKENDS)
         add_test(NAME unit.renderer.variants.${b} COMMAND renderer_variant_tests --backend=${b} --no-version=true)
         set_tests_properties(unit.renderer.variants.${b} PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+
+    # Plan F7 Task 7 (Review Focus 4): loadAssetAsync through the facade: frames go on while ABeautifulGame loads, the
+    # first frame equals the synchronous path, states and lifetime. Its own process. RUN_SERIAL: it measures frame times.
+    # ctest unit.renderer.async.<backend>.
+    add_executable(renderer_async_tests renderer/test_async_load.cpp renderer/FacadeTestUtil.h
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_async_tests PRIVATE renderer_test_teardown engine::facade nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_async_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_async_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_async_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b IN LISTS ENG_BUILT_RHI_BACKENDS)
+        add_test(NAME unit.renderer.async.${b} COMMAND renderer_async_tests --backend=${b} --no-version=true)
+        set_tests_properties(unit.renderer.async.${b} PROPERTIES
+            RUN_SERIAL TRUE
+            TIMEOUT 2145 # 4 x 536.2 s (d3d12, every core busy with other work; 191 s on a quieter machine)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()

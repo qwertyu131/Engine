@@ -352,3 +352,14 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 A backend switch needs no new `Renderer` call: the host reads its state from the old renderer (`activeAnimations`,
 `materialVariant`, `lights`), calls `finish()`, destroys the renderer and the window, and creates both again
 (`apps/viewer/Session.{h,cpp}` is the example). The cvars are process-wide and stay.
+
+## F7 (plan F7 Task 7): asynchronous loading
+
+| Change | Why |
+|---|---|
+| `Renderer::loadAssetAsync(path)`, `assetStatus(asset)`, `pollAssets()`, `waitForAsset(asset)`; `AssetState { Unknown, Loading, Ready, Failed }` and `AssetStatus { state, error }` in `Scene.h` (which now includes `Result.h`) | a host keeps rendering while a file is read and decoded on worker threads (at most 4, made by the first call). Every call still belongs to the render thread; the state changes only in `pollAssets`, `waitForAsset`, `renderFrame` (it polls first) and `finish` |
+| `instantiate` of a Loading asset is Error{2} "asset <id> is still loading", of a Failed one its load error; `assetInfo` is null until the asset is Ready | the rules of the asynchronous path; nothing changes for `loadAsset`, which keeps its result, its messages and their order |
+| `releaseAsset` of a Loading asset cancels the load without waiting; `finish()` and the destructor cancel every load, and `finish()` leaves those assets Failed ("load cancelled") | no load outlives the renderer |
+
+Creating the GPU objects stays in `instantiate`, on the render thread. Warnings of a load that fails go to the log only, as
+with `loadAsset`.

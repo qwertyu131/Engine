@@ -3,8 +3,9 @@
 // applications) use only include/engine/*.h. Frozen from F7; every change before then is logged in
 // docs/facade-changelog.md.
 //
-// Threading: one render thread owns the Renderer (no internal locking). loadAsset is synchronous (asynchronous
-// loading: not in F5; scheduled before the F7 facade freeze (worklist open item)).
+// Threading: one render thread owns the Renderer and makes every call (no internal locking). loadAsset is synchronous.
+// loadAssetAsync (plan F7 Task 7) reads and decodes the file on worker threads of the renderer; the results reach the
+// render thread only in pollAssets, waitForAsset and renderFrame. GPU work stays on the render thread (instantiate).
 //
 // Targets:
 //   offscreen (RendererDesc::window null): renderFrame() renders into an RGBA8 target of the current size, submits
@@ -77,9 +78,19 @@ public:
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
-    // A .gltf / .glb file, or "builtin:<name>" (builtinScenes()). Synchronous; asynchronous loading: not in F5; scheduled before the F7 facade freeze (worklist open item).
+    // A .gltf / .glb file, or "builtin:<name>" (builtinScenes()). Synchronous: the asset is Ready.
     Result<AssetHandle> loadAsset(const std::filesystem::path& path);
-    // -1 = gltf.scene ?? 0. The new scene becomes the active one.
+    // Plan F7 Task 7: starts the load and returns at once; the asset is Loading. A built-in scene is Ready at once, an
+    // unknown one is loadAsset's error. The r.Asset.* cvars are read at this call. A load that fails makes the asset
+    // Failed with loadAsset's error; release it as any other asset.
+    Result<AssetHandle> loadAssetAsync(const std::filesystem::path& path);
+    // The state changes only in pollAssets, waitForAsset, renderFrame (which polls first) and finish.
+    AssetStatus assetStatus(AssetHandle asset) const;
+    void pollAssets();
+    // Blocks until the asset is Ready or Failed (then its error). Error{2} for an unknown asset.
+    Result<void> waitForAsset(AssetHandle asset);
+    // -1 = gltf.scene ?? 0. The new scene becomes the active one. Error{2, "asset <id> is still loading"} for a Loading
+    // asset, the load's error for a Failed one.
     Result<SceneHandle> instantiate(AssetHandle asset, int sceneIndex = -1);
     void setActiveScene(SceneHandle scene);
     // Sample-Viewer resetView fit camera of the scene (rest pose), for `aspect` = width / height.
@@ -98,7 +109,7 @@ public:
     // --- additions before the F7 freeze (docs/facade-changelog.md) ---------------------------------------------
     static std::span<const rhi::Backend> compiledBackends();
     static std::span<const std::string_view> builtinScenes();
-    const AssetInfo* assetInfo(AssetHandle asset) const; // null for an unknown handle
+    const AssetInfo* assetInfo(AssetHandle asset) const; // null for an unknown handle, and until the asset is Ready
     SceneInfo sceneInfo(SceneHandle scene) const;
     uint32_t validationErrorCount() const;
     void requestCapture();                       // window: read the next frame's back buffer (readback())
@@ -106,7 +117,8 @@ public:
     // Window + debugUi: starts a Dear ImGui frame (ImGui:: calls follow until renderFrame(), which draws it).
     void beginUi(float deltaSeconds, float dpiScale, std::span<const platform::InputEvent> events);
     // Releases a scene (its GPU objects, after the GPU is idle) / an asset and its scenes (plan F3 Task 8: the viewer
-    // replaces the scene on drag-and-drop). Unknown handles are ignored; the active scene becomes none.
+    // replaces the scene on drag-and-drop). Unknown handles are ignored; the active scene becomes none. Releasing a
+    // Loading asset cancels its load without waiting for it (plan F7 Task 7).
     void destroyScene(SceneHandle scene);
     void releaseAsset(AssetHandle asset);
     // Punctual lights of a glTF scene (plan F3 Task 7; empty for a built-in scene or an unknown handle): the asset's
@@ -124,6 +136,7 @@ public:
     // (validationErrorCount) before the host picks its exit code. On D3D12 with validation an object that outlives the
     // device counts as a validation message: Error{4} names the first one. Only validationErrorCount / caps / assetInfo
     // are meaningful afterwards; a second call returns the first one's result.
+    // Running loads are cancelled: their assets become Failed ("load cancelled") (plan F7 Task 7).
     Result<void> finish();
 
     // Animation (plan F4 Task 3). The asset's glTF animations (empty for a built-in / unknown scene).

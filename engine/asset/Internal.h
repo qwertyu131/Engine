@@ -32,6 +32,14 @@ inline bool mulAdd(uint64_t a, uint64_t b, uint64_t c, uint64_t& out) {
     return true;
 }
 
+// Plan F7 Task 7: an error once LoadOptions::cancel is set.
+inline Result<void> checkCancel(const LoadOptions& o) {
+    if (o.cancel && o.cancel->cancelled()) {
+        return std::unexpected(fail("load cancelled"));
+    }
+    return {};
+}
+
 struct Context {
     const fastgltf::Asset& asset;
     const nlohmann::json& json; // the same document, for raw extension objects and URIs

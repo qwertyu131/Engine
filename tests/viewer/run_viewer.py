@@ -34,7 +34,9 @@ Checks:
             WM_DROPFILES message carrying DamagedHelmet.glb (an HDROP built here: DROPFILES + a UTF-16 file list,
             GlobalAlloc'ed, posted to the eng.Window) is posted; the viewer must log "viewer: dropped" and end on the
             dropped asset: corner = the glTF background colour (the built-in cube scene's is (51, 51, 51)), centre
-            = the helmet.
+            = the helmet. Plan F7 Task 7: the file loads in the background ("viewer: loading", then "viewer: loaded ...
+            after <n> frames" with n > 0). A second run drops ABeautifulGame.gltf and, while it loads, the helmet: the
+            first load is cancelled and only the helmet is shown.
     orbit   plan F3 Task 8: the orbit camera end to end: two `viewer <DamagedHelmet.glb>` runs, the second with a
             left-button drag posted between the panels ((400, 450) -> (520, 450)) and then the F key; then a third with
             only the drag; then a right-button drag (pan) and 6 wheel notches out (zoom). Drag, pan and zoom must each
@@ -94,6 +96,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import shutil
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -344,6 +347,27 @@ def post_chars(text: str) -> bool:
         return False
     print(f"chars: posted '{text}'", flush=True)
     return True
+
+
+def drop_log_error(out: str, dropped: Path, replaced: Path | None = None) -> str | None:
+    """What the viewer log lacks for a file dropped onto the window (plan F7 Task 7), None when it is complete.
+    `replaced`: a file dropped just before, whose load `dropped` must have cancelled."""
+    path = str(dropped.resolve())
+    for line in ("dropped", "loading"):
+        if f"viewer: {line} {path}\n" not in out:
+            return f"no 'viewer: {line} {path}'"
+    loaded = re.search(r"viewer: loaded " + re.escape(path) + r" after (\d+) frames", out)
+    if not loaded:
+        return f"no 'viewer: loaded {path} after <n> frames'"
+    if int(loaded.group(1)) < 1:
+        return "no frame was rendered while the file loaded"
+    if replaced:
+        old = str(replaced.resolve())
+        if f"viewer: cancelled loading {old}\n" not in out:
+            return f"no 'viewer: cancelled loading {old}'"
+        if f"viewer: loaded {old}" in out:
+            return f"the cancelled {old} was shown"
+    return None
 
 
 def settle(n: int = 5) -> bool:
@@ -1162,39 +1186,45 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if a.check in ("glb", "dragdrop"):
-        helmet = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models" / "DamagedHelmet" / "glTF-Binary" / \
-            "DamagedHelmet.glb"
-        if not helmet.is_file():
-            print(f"FAIL: {helmet} missing (run scripts/fetch_assets.py)")
-            return 1
-        shot = work / f"{a.check}.png"
-        shot.unlink(missing_ok=True)
-        blue = ["--cvar", "r.Background=Color", "--cvar", "r.Background.Color=0,0,1"]
-        if a.check == "glb":
-            rc, out = run(base + [str(helmet), "--frames", "120", "--size", "800x600", "--screenshot", str(shot)] + blue)
-        else:
-            rc, out = run(base + ["--frames", "300", "--size", "800x600", "--screenshot", str(shot)] + blue,
-                          during=lambda: post_drop(helmet))
-        if backend_absent(rc, out):
-            print("SKIP: backend not available on this machine (viewer exit 3)")
-            return SKIP
-        if rc != 0:
-            print(f"FAIL: exit {rc}")
-            return 1
-        if "validation messages: 0" not in out:
-            print("FAIL: 'validation messages: 0' not in the viewer log")
-            return 1
-        if a.check == "dragdrop" and "viewer: dropped" not in out:
-            print("FAIL: the viewer did not log the dropped file")
-            return 1
-        centre, corner = pixel(shot, 400, 300), pixel(shot, 790, 590)
-        print(f"{a.check}: centre (400, 300) = {centre}, corner (790, 590) = {corner}")
-        if not (corner[0] <= 3 and corner[1] <= 3 and corner[2] >= 252):
-            print("FAIL: the corner is not the glTF scene's background colour (0, 0, 255)")
-            return 1
-        if abs(centre[0] - corner[0]) + abs(centre[1] - corner[1]) + abs(centre[2] - corner[2]) < 60:
-            print("FAIL: the centre shows the background, not the model")
-            return 1
+        models = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models"
+        helmet = models / "DamagedHelmet" / "glTF-Binary" / "DamagedHelmet.glb"
+        game = models / "ABeautifulGame" / "glTF" / "ABeautifulGame.gltf"
+        for f in (helmet, game) if a.check == "dragdrop" else (helmet,):
+            if not f.is_file():
+                print(f"FAIL: {f} missing (run scripts/fetch_assets.py)")
+                return 1
+        opts = ["--frames", "120" if a.check == "glb" else "300", "--size", "800x600", "--cvar", "r.Background=Color",
+                "--cvar", "r.Background.Color=0,0,1"]
+
+        def replace_drop() -> bool:
+            return post_drop(game) and wait_log(f"viewer: loading {game.resolve()}") and post_drop(helmet)
+
+        runs = [("glb", [str(helmet)], None)] if a.check == "glb" else \
+            [("dragdrop", [], lambda: post_drop(helmet)), ("dragdrop_replace", [], replace_drop)]
+        for name, scene, during in runs:
+            shot = work / f"{name}.png"
+            shot.unlink(missing_ok=True)
+            rc, out = run(base + scene + opts + ["--screenshot", str(shot)], during=during)
+            if backend_absent(rc, out):
+                print("SKIP: backend not available on this machine (viewer exit 3)")
+                return SKIP
+            if rc != 0:
+                print(f"FAIL: exit {rc}")
+                return 1
+            if "validation messages: 0" not in out:
+                print("FAIL: 'validation messages: 0' not in the viewer log")
+                return 1
+            if a.check == "dragdrop" and (error := drop_log_error(out, helmet, game if "replace" in name else None)):
+                print(f"FAIL: {name}: {error}")
+                return 1
+            centre, corner = pixel(shot, 400, 300), pixel(shot, 790, 590)
+            print(f"{name}: centre (400, 300) = {centre}, corner (790, 590) = {corner}")
+            if not (corner[0] <= 3 and corner[1] <= 3 and corner[2] >= 252):
+                print("FAIL: the corner is not the glTF scene's background colour (0, 0, 255)")
+                return 1
+            if abs(centre[0] - corner[0]) + abs(centre[1] - corner[1]) + abs(centre[2] - corner[2]) < 60:
+                print("FAIL: the centre shows the background, not the model")
+                return 1
         return 0
 
     if a.check == "resize":

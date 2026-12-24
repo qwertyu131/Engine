@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <mutex>
 
 #if defined(_MSC_VER)
 #pragma warning(push, 0)
@@ -217,7 +218,14 @@ Result<TranscodedImage> transcode(const uint8_t* data, size_t size, const std::s
     case TranscodeTarget::ETC2_RGBA8: fmt = KTX_TTF_ETC2_RGBA; break;
     case TranscodeTarget::ASTC_4x4: fmt = KTX_TTF_ASTC_4x4_RGBA; break;
     }
-    if (const KTX_error_code rc = ktxTexture2_TranscodeBasis(tex.t, fmt, flags); rc != KTX_SUCCESS) {
+    // The Basis transcoder fills its global tables on the first call without a lock (libktx transcoderInitialized, basisu
+    // g_transcoder_initialized), and loads run on worker threads (plan F7 Task 7): one transcode at a time.
+    static std::mutex transcodeMutex;
+    const KTX_error_code rc = [&] {
+        std::lock_guard lock(transcodeMutex);
+        return ktxTexture2_TranscodeBasis(tex.t, fmt, flags);
+    }();
+    if (rc != KTX_SUCCESS) {
         return std::unexpected(Error{kExit, std::format("{} (image/ktx2): Basis transcode to {} failed: {}", what,
                                                         toString(target), ktxErrorString(rc))});
     }

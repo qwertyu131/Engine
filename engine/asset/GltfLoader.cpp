@@ -299,6 +299,9 @@ Result<ModelData> convert(Context& c) {
         o.name = s.name;
         o.weights.assign(s.weights.begin(), s.weights.end());
         for (size_t p = 0; p < s.primitives.size(); ++p) {
+            if (auto r = checkCancel(c.options); !r) {
+                return std::unexpected(r.error());
+            }
             Primitive prim;
             auto ok = buildPrimitive(c, m, i, p, s.primitives[p], prim);
             if (!ok) {
@@ -577,6 +580,9 @@ Result<ModelData> convert(Context& c) {
         return std::unexpected(fail("animations: the JSON and the parsed document disagree"));
     }
     for (size_t i = 0; i < a.animations.size(); ++i) {
+        if (auto r = checkCancel(c.options); !r) {
+            return std::unexpected(r.error());
+        }
         const fastgltf::Animation& s = a.animations[i];
         const std::string what = std::format("animation {}", i);
         const nlohmann::json* jch = arrayAt((*janims)[i], "channels");
@@ -846,6 +852,9 @@ Result<ModelData> loadGltf(const std::filesystem::path& path, const LoadOptions&
         if (!file) {
             return std::unexpected(file.error());
         }
+        if (auto r = checkCancel(opts); !r) {
+            return std::unexpected(r.error());
+        }
         const std::span<const std::byte> bytes(*file);
         if (bytes.empty()) {
             return std::unexpected(fail(std::format("'{}': empty file", u8(path))));
@@ -999,6 +1008,9 @@ Result<ModelData> loadGltf(const std::filesystem::path& path, const LoadOptions&
         }
         // EXT / KHR_meshopt_compression views (plan F3 Task 3): decoded once, before any accessor is read.
         if (auto r = decodeMeshoptViews(c); !r) {
+            return std::unexpected(r.error());
+        }
+        if (auto r = checkCancel(opts); !r) {
             return std::unexpected(r.error());
         }
         return convert(c);

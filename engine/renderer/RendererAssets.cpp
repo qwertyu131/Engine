@@ -9,6 +9,64 @@
 
 namespace eng {
 
+void Renderer::Impl::publish(Asset& a, Result<asset::LoadedAsset> loaded) {
+    if (!loaded) {
+        a.state = AssetState::Failed;
+        a.error = std::move(loaded.error());
+        return;
+    }
+    for (const asset::Diagnostic& d : loaded->diagnostics) {
+        a.info.messages.push_back((d.level == asset::Diagnostic::Warning ? "[warning] " : "[info] ") + d.message);
+        if (d.level == asset::Diagnostic::Warning) {
+            ENG_LOG_WARN("{}: {}", a.info.source, d.message);
+        }
+    }
+    asset::ModelData& model = loaded->model;
+    a.info.sceneCount = static_cast<uint32_t>(model.scenes.size());
+    a.info.defaultScene = model.defaultScene;
+    a.info.extensionsUsed = model.extensionsUsed;
+    a.info.materialVariants = model.variants; // plan F6 Task 8
+    for (const std::string& name : model.extensionsUsed) {
+        const asset::ExtensionInfo e = asset::extensionInfo(name);
+        ExtensionStatus st;
+        st.name = name;
+        st.loaded = e.status == asset::ExtensionInfo::Status::Supported;
+        st.note = e.status == asset::ExtensionInfo::Status::Supported ? std::string(e.purpose)
+                  : e.status == asset::ExtensionInfo::Status::LaterPhase
+                      ? std::format("{}, supported from {}", e.purpose, e.phase)
+                      : std::string("unknown extension, ignored");
+        a.info.extensions.push_back(std::move(st));
+    }
+    a.model = std::make_unique<asset::ModelData>(std::move(model));
+    a.usage = renderer::assetUsage(*a.model); // plan F5 Task 3: once per asset
+    a.state = AssetState::Ready;
+}
+
+void Renderer::Impl::pollAssets() {
+    if (!loader) {
+        return;
+    }
+    for (asset::AsyncLoader::Done& d : loader->poll()) {
+        for (auto& [id, a] : assets) {
+            if (a.state == AssetState::Loading && a.ticket == d.ticket) {
+                publish(a, std::move(d.result));
+                break;
+            }
+        }
+    }
+}
+
+void Renderer::Impl::cancelLoads() {
+    loader.reset();
+    jobs.reset();
+    for (auto& [id, a] : assets) {
+        if (a.state == AssetState::Loading) {
+            a.state = AssetState::Failed;
+            a.error = Error{2, "load cancelled"};
+        }
+    }
+}
+
 Result<AssetHandle> Renderer::loadAsset(const std::filesystem::path& path) {
     Impl& m = *impl_;
     Impl::Asset a;
@@ -23,49 +81,84 @@ Result<AssetHandle> Renderer::loadAsset(const std::filesystem::path& path) {
         a.info.builtin = true;
         a.info.sceneCount = 1;
     } else {
-        std::vector<asset::Diagnostic> diags;
-        auto model = asset::loadGltf(path, asset::loadOptionsFromCVars(), &diags);
-        for (const asset::Diagnostic& d : diags) {
-            a.info.messages.push_back((d.level == asset::Diagnostic::Warning ? "[warning] " : "[info] ") + d.message);
-            if (d.level == asset::Diagnostic::Warning) {
-                ENG_LOG_WARN("{}: {}", src, d.message);
-            }
-        }
+        asset::LoadedAsset loaded;
+        auto model = asset::loadGltf(path, asset::loadOptionsFromCVars(), &loaded.diagnostics);
         if (!model) {
+            for (const asset::Diagnostic& d : loaded.diagnostics) {
+                if (d.level == asset::Diagnostic::Warning) {
+                    ENG_LOG_WARN("{}: {}", src, d.message);
+                }
+            }
             return std::unexpected(model.error());
         }
-        a.info.sceneCount = static_cast<uint32_t>(model->scenes.size());
-        a.info.defaultScene = model->defaultScene;
-        a.info.extensionsUsed = model->extensionsUsed;
-        a.info.materialVariants = model->variants; // plan F6 Task 8
-        for (const std::string& name : model->extensionsUsed) {
-            const asset::ExtensionInfo e = asset::extensionInfo(name);
-            ExtensionStatus st;
-            st.name = name;
-            st.loaded = e.status == asset::ExtensionInfo::Status::Supported;
-            st.note = e.status == asset::ExtensionInfo::Status::Supported ? std::string(e.purpose)
-                      : e.status == asset::ExtensionInfo::Status::LaterPhase
-                          ? std::format("{}, supported from {}", e.purpose, e.phase)
-                          : std::string("unknown extension, ignored");
-            a.info.extensions.push_back(std::move(st));
-        }
-        a.model = std::make_unique<asset::ModelData>(std::move(*model));
-        a.usage = renderer::assetUsage(*a.model); // plan F5 Task 3: once per asset
+        loaded.model = std::move(*model);
+        Impl::publish(a, std::move(loaded));
     }
     const uint32_t id = m.nextAsset++;
     m.assets[id] = std::move(a);
     return AssetHandle{id};
 }
 
+Result<AssetHandle> Renderer::loadAssetAsync(const std::filesystem::path& path) {
+    Impl& m = *impl_;
+    if (m.finished) {
+        return std::unexpected(Error{2, "loadAssetAsync after finish()"});
+    }
+    const std::string src = u8(path);
+    if (src.rfind("builtin:", 0) == 0) {
+        return loadAsset(path); // no file: Ready at once
+    }
+    if (!m.loader) {
+        m.jobs = std::make_unique<jobs::JobSystem>();
+        m.loader = std::make_unique<asset::AsyncLoader>(*m.jobs);
+    }
+    Impl::Asset a;
+    a.info.source = src;
+    a.state = AssetState::Loading;
+    a.ticket = m.loader->start(path, asset::loadOptionsFromCVars());
+    const uint32_t id = m.nextAsset++;
+    m.assets[id] = std::move(a);
+    return AssetHandle{id};
+}
+
+AssetStatus Renderer::assetStatus(AssetHandle asset) const {
+    const auto it = impl_->assets.find(asset.id);
+    return it == impl_->assets.end() ? AssetStatus{} : AssetStatus{it->second.state, it->second.error};
+}
+
+void Renderer::pollAssets() {
+    impl_->pollAssets();
+}
+
+Result<void> Renderer::waitForAsset(AssetHandle asset) {
+    Impl& m = *impl_;
+    const auto it = m.assets.find(asset.id);
+    if (it == m.assets.end()) {
+        return std::unexpected(Error{2, std::format("waitForAsset: unknown asset {}", asset.id)});
+    }
+    Impl::Asset& a = it->second;
+    if (a.state == AssetState::Loading) {
+        Impl::publish(a, m.loader->wait(a.ticket));
+    }
+    if (a.state == AssetState::Failed) {
+        return std::unexpected(*a.error);
+    }
+    return {};
+}
+
 const AssetInfo* Renderer::assetInfo(AssetHandle asset) const {
     auto it = impl_->assets.find(asset.id);
-    return it == impl_->assets.end() ? nullptr : &it->second.info;
+    return it == impl_->assets.end() || it->second.state != AssetState::Ready ? nullptr : &it->second.info;
 }
 
 void Renderer::releaseAsset(AssetHandle handle) {
     Impl& m = *impl_;
-    if (!m.assets.count(handle.id)) {
+    const auto it = m.assets.find(handle.id);
+    if (it == m.assets.end()) {
         return;
+    }
+    if (it->second.state == AssetState::Loading) {
+        m.loader->cancel(it->second.ticket); // plan F7 Task 7: its result is dropped
     }
     std::vector<uint32_t> owned;
     for (const auto& [id, s] : m.scenes) {

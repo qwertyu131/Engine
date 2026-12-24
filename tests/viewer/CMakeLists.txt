@@ -30,14 +30,15 @@ foreach(b IN LISTS eng_viewer_backends)
         set_tests_properties(viewer.${check}.${b} PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
     endforeach()
 endforeach()
-# Plan F3 Task 8: drag-and-drop of a .glb onto the window (WM_DROPFILES posted by run_viewer.py), one backend.
+# Plan F3 Task 8: drag-and-drop of a .glb onto the window (WM_DROPFILES posted by run_viewer.py), one backend. TIMEOUT
+# 270 = 4 x 66.03 s (two viewer runs since plan F7 Task 7).
 if(eng_viewer_backends)
     list(GET eng_viewer_backends 0 eng_dragdrop_backend)
     add_test(NAME viewer.dragdrop
              COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
                      --viewer "${eng_viewer_exe}" --backend ${eng_dragdrop_backend} --check dragdrop
                      --work "${CMAKE_CURRENT_BINARY_DIR}/dragdrop")
-    set_tests_properties(viewer.dragdrop PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+    set_tests_properties(viewer.dragdrop PROPERTIES TIMEOUT 270 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
     # Plan F7 Task 3: with a second viewer open, the script's input goes to the window of its own viewer process.
     add_test(NAME viewer.own_window
              COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"

@@ -1,0 +1,240 @@
+// The asynchronous glTF loader (plan F7 Task 7): the same data, diagnostics and errors as loadGltf, parallel loads,
+// cancellation in the middle of a load, the loader destroyed while loads run (Review Focus 4). No GPU: the ASan build runs
+// it (ctest unit.asset.async in build/asan).
+#include "AssetTestEnv.h"
+
+#include "asset/AsyncLoader.h"
+#include "core/JobSystem.h"
+#include "core/Log.h"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace eng::asset;
+using namespace eng::asset::test;
+using eng::Result;
+using eng::jobs::CancelToken;
+using eng::jobs::JobSystem;
+
+namespace {
+
+void checkSameModel(const ModelData& a, const ModelData& b) {
+    CHECK(a.scenes.size() == b.scenes.size());
+    CHECK(a.nodes.size() == b.nodes.size());
+    CHECK(a.materials.size() == b.materials.size());
+    CHECK(a.samplers.size() == b.samplers.size());
+    CHECK(a.skins.size() == b.skins.size());
+    CHECK(a.animations.size() == b.animations.size());
+    CHECK(a.extensionsUsed == b.extensionsUsed);
+    REQUIRE(a.meshes.size() == b.meshes.size());
+    for (size_t m = 0; m < a.meshes.size(); ++m) {
+        REQUIRE(a.meshes[m].primitives.size() == b.meshes[m].primitives.size());
+        for (size_t p = 0; p < a.meshes[m].primitives.size(); ++p) {
+            const Primitive &x = a.meshes[m].primitives[p], &y = b.meshes[m].primitives[p];
+            CHECK(x.vertexCount == y.vertexCount);
+            CHECK((x.position == y.position));
+            CHECK((x.normal == y.normal));
+            CHECK((x.tangent == y.tangent));
+            CHECK((x.indices == y.indices));
+        }
+    }
+    REQUIRE(a.images.size() == b.images.size());
+    for (size_t i = 0; i < a.images.size(); ++i) {
+        CHECK(a.images[i].width == b.images[i].width);
+        CHECK(a.images[i].height == b.images[i].height);
+        CHECK((a.images[i].rgba8 == b.images[i].rgba8));
+        CHECK((a.images[i].encoded == b.images[i].encoded));
+    }
+}
+
+bool sameDiagnostics(const std::vector<Diagnostic>& a, const std::vector<Diagnostic>& b) {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const Diagnostic& x, const Diagnostic& y) {
+        return x.level == y.level && x.message == y.message;
+    });
+}
+
+std::vector<std::filesystem::path> gltfFiles(const std::filesystem::path& dir) {
+    std::vector<std::filesystem::path> files;
+    for (const auto& e : std::filesystem::recursive_directory_iterator(dir)) {
+        if (e.is_regular_file() && (e.path().extension() == ".gltf" || e.path().extension() == ".glb")) {
+            files.push_back(e.path());
+        }
+    }
+    std::sort(files.begin(), files.end());
+    return files;
+}
+
+} // namespace
+
+TEST_SUITE("asset.async") {
+
+TEST_CASE("an asynchronous load equals the synchronous one") {
+    JobSystem jobs;
+    AsyncLoader loader(jobs);
+    for (const auto& file : {sampleFile("BoxTextured", "glTF"), sampleFile("DamagedHelmet", "glTF-Binary")}) {
+        CAPTURE(toUtf8(file));
+        std::vector<Diagnostic> diags;
+        const Result<ModelData> sync = loadGltf(file, {}, &diags);
+        REQUIRE(sync.has_value());
+        const uint64_t ticket = loader.start(file, {});
+        CHECK(ticket != 0);
+        const Result<LoadedAsset> async = loader.wait(ticket);
+        REQUIRE(async.has_value());
+        checkSameModel(async->model, *sync);
+        CHECK(sameDiagnostics(async->diagnostics, diags));
+        CHECK(loader.poll().empty()); // wait() returned it
+        const Result<LoadedAsset> again = loader.wait(ticket);
+        REQUIRE_FALSE(again.has_value());
+        CHECK(again.error().exitCode == 2);
+    }
+}
+
+TEST_CASE("8 parallel loads all finish; poll returns each once, in start order") {
+    const std::filesystem::path box = sampleFile("BoxTextured", "glTF"), helmet = sampleFile("DamagedHelmet", "glTF-Binary");
+    const Result<ModelData> syncBox = loadGltf(box, {}, nullptr), syncHelmet = loadGltf(helmet, {}, nullptr);
+    REQUIRE(syncBox.has_value());
+    REQUIRE(syncHelmet.has_value());
+    JobSystem jobs(4);
+    AsyncLoader loader(jobs);
+    std::vector<uint64_t> tickets;
+    for (int i = 0; i < 8; ++i) {
+        tickets.push_back(loader.start(i % 2 ? helmet : box, {}));
+    }
+    std::vector<bool> seen(8, false);
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(300);
+    for (size_t finished = 0; finished < 8;) {
+        REQUIRE(std::chrono::steady_clock::now() < end);
+        uint64_t last = 0;
+        for (const AsyncLoader::Done& d : loader.poll()) {
+            CHECK(d.ticket > last);
+            last = d.ticket;
+            const size_t i = size_t(std::find(tickets.begin(), tickets.end(), d.ticket) - tickets.begin());
+            REQUIRE(i < 8);
+            CHECK_FALSE(seen[i]);
+            seen[i] = true;
+            ++finished;
+            REQUIRE(d.result.has_value());
+            checkSameModel(d.result->model, i % 2 ? *syncHelmet : *syncBox);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(loader.poll().empty());
+}
+
+TEST_CASE("a cancelled loadGltf stops at the next image, primitive or animation: Error{2, \"load cancelled\"}") {
+    const std::filesystem::path game = sampleFile("ABeautifulGame", "glTF");
+    CancelToken before;
+    before.cancel();
+    LoadOptions o;
+    o.cancel = &before;
+    const Result<ModelData> r = loadGltf(game, o, nullptr);
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.error().exitCode == 2);
+    CHECK(r.error().message == "load cancelled");
+
+    CancelToken during;
+    o.cancel = &during;
+    std::thread canceller([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(150)); // the whole load takes seconds
+        during.cancel();
+    });
+    const Result<ModelData> mid = loadGltf(game, o, nullptr);
+    canceller.join();
+    REQUIRE_FALSE(mid.has_value());
+    CHECK(mid.error().message == "load cancelled");
+}
+
+TEST_CASE("cancel in the middle of a load, then destroy the loader: no result, no crash") {
+    const std::filesystem::path helmet = sampleFile("DamagedHelmet", "glTF-Binary");
+    JobSystem jobs(2);
+    for (const int ms : {0, 1, 5, 20, 60, 150, 400}) {
+        CAPTURE(ms);
+        {
+            AsyncLoader loader(jobs);
+            const uint64_t cancelled = loader.start(helmet, {});
+            const uint64_t kept = loader.start(helmet, {}); // still running when the loader goes
+            (void)kept;
+            std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+            loader.cancel(cancelled);
+            loader.cancel(cancelled); // twice: ignored
+            loader.cancel(12345);     // unknown: ignored
+            for (const AsyncLoader::Done& d : loader.poll()) {
+                CHECK(d.ticket != cancelled);
+            }
+            const Result<LoadedAsset> none = loader.wait(cancelled);
+            REQUIRE_FALSE(none.has_value());
+            CHECK(none.error().exitCode == 2);
+        }
+        // The workers are free again: a new loader on the same job system works.
+        AsyncLoader next(jobs);
+        CHECK(next.wait(next.start(sampleFile("BoxTextured", "glTF"), {})).has_value());
+    }
+}
+
+TEST_CASE("the job system destroyed right after the loader, with loads running and queued") {
+    const std::filesystem::path helmet = sampleFile("DamagedHelmet", "glTF-Binary");
+    for (const int ms : {0, 30}) {
+        JobSystem jobs(1);
+        AsyncLoader loader(jobs);
+        for (int i = 0; i < 6; ++i) {
+            (void)loader.start(helmet, {});
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    }
+}
+
+TEST_CASE("every file of f03/bad, f04 and f06/bad gives the synchronous result") {
+    std::vector<std::filesystem::path> files = gltfFiles(f03Dir() / "bad");
+    for (const auto& dir : {f04Dir(), f06Dir() / "bad"}) {
+        const auto more = gltfFiles(dir);
+        files.insert(files.end(), more.begin(), more.end());
+    }
+    REQUIRE(files.size() >= 80);
+    files.push_back(f03Dir() / "bad" / "no such file.gltf");
+    std::mutex m;
+    std::string log;
+    eng::log::setSink([&](eng::log::Level, std::string_view line) {
+        std::lock_guard lock(m);
+        log += std::string(line) + "\n";
+    });
+    struct Restore {
+        ~Restore() { eng::log::setSink({}); }
+    } restore;
+    JobSystem jobs(4);
+    AsyncLoader loader(jobs);
+    std::vector<uint64_t> tickets;
+    for (const auto& f : files) {
+        tickets.push_back(loader.start(f, {}));
+    }
+    int failed = 0;
+    for (size_t i = 0; i < files.size(); ++i) {
+        CAPTURE(toUtf8(files[i]));
+        std::vector<Diagnostic> diags;
+        const Result<ModelData> sync = loadGltf(files[i], {}, &diags);
+        const Result<LoadedAsset> async = loader.wait(tickets[i]);
+        REQUIRE(async.has_value() == sync.has_value());
+        if (sync) {
+            checkSameModel(async->model, *sync);
+            CHECK(sameDiagnostics(async->diagnostics, diags));
+            continue;
+        }
+        ++failed;
+        CHECK(async.error().exitCode == sync.error().exitCode);
+        CHECK(async.error().message == sync.error().message);
+        std::lock_guard lock(m); // the warnings of a failed load: in the log
+        for (const Diagnostic& d : diags) {
+            CHECK((d.level != Diagnostic::Warning || log.find(d.message) != std::string::npos));
+        }
+    }
+    CHECK(failed >= 50);
+}
+
+}

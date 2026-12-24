@@ -7,8 +7,10 @@
 #include "Lights.h"
 #include "Passes.h"
 #include "RenderSettings.h"
+#include "asset/AsyncLoader.h"
 #include "asset/GltfLoader.h"
 #include "builtin/Scenes.h"
+#include "core/JobSystem.h"
 #include "core/Log.h"
 #if defined(ENG_RHI_HAS_D3D12)
 #include "rhi/d3d12/D3D12Teardown.h"
@@ -151,6 +153,10 @@ struct Renderer::Impl {
         std::unique_ptr<asset::ModelData> model; // null for a built-in scene
         std::string builtin;
         renderer::AssetUsage usage; // plan F5 Task 3: the capability resolver's asset use (glTF assets)
+        // Plan F7 Task 7: loadAssetAsync.
+        AssetState state = AssetState::Ready;
+        std::optional<Error> error; // Failed
+        uint64_t ticket = 0;        // Loading: the AsyncLoader's
     };
     struct SceneEntry {
         uint32_t asset = 0;
@@ -169,6 +175,15 @@ struct Renderer::Impl {
     double time = 0.0; // setTime (plan F4 Task 3)
     FrameStats stats;  // plan F4 Task 7: the last renderFrame
     uint64_t cvarListener = 0; // plan F5 Task 3: marks the glTF scenes dirty on a RequiresPipelineRebuild change
+
+    // Plan F7 Task 7: made by the first loadAssetAsync, so a host without it has no worker thread. The loader goes first.
+    std::unique_ptr<jobs::JobSystem> jobs;
+    std::unique_ptr<asset::AsyncLoader> loader;
+
+    // RendererAssets.cpp: a finished load -> the asset's data (Ready) or its error (Failed). Render thread.
+    static void publish(Asset& a, Result<asset::LoadedAsset> loaded);
+    void pollAssets();
+    void cancelLoads(); // finish(): ends the worker threads; Loading assets become Failed
 
     bool windowed() const { return desc.window.handle != nullptr; }
 

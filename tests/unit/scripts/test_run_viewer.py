@@ -70,5 +70,29 @@ class WaitTest(unittest.TestCase):
         self.assertEqual(text.count("time.sleep("), 2)
 
 
+class DropLogTest(unittest.TestCase):
+    """drop_log_error (plan F7 Task 7): a dropped file loads in the background."""
+
+    def setUp(self):
+        self.rv = load()
+        self.new, self.old = Path("new.glb"), Path("old.gltf")
+        new, old = self.new.resolve(), self.old.resolve()
+        self.good = (f"viewer: dropped {old}\nviewer: loading {old}\nviewer: dropped {new}\n"
+                     f"viewer: cancelled loading {old}\nviewer: loading {new}\nviewer: loaded {new} after 12 frames\n")
+
+    def test_complete_log(self):
+        self.assertIsNone(self.rv.drop_log_error(self.good, self.new))
+        self.assertIsNone(self.rv.drop_log_error(self.good, self.new, self.old))
+
+    def test_what_is_missing_is_named(self):
+        for cut, text in (("dropped ", "viewer: dropped"), ("loading ", "viewer: loading"), ("loaded ", "viewer: loaded")):
+            log = self.good.replace(f"viewer: {cut}{self.new.resolve()}", "")
+            self.assertIn(text, self.rv.drop_log_error(log, self.new))
+        self.assertIn("no frame", self.rv.drop_log_error(self.good.replace("after 12", "after 0"), self.new))
+        self.assertIn("cancelled", self.rv.drop_log_error(self.good.replace("cancelled", "x"), self.new, self.old))
+        self.assertIn("was shown", self.rv.drop_log_error(
+            self.good + f"viewer: loaded {self.old.resolve()} after 3 frames\n", self.new, self.old))
+
+
 if __name__ == "__main__":
     unittest.main()

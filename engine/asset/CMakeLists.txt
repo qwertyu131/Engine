@@ -5,6 +5,8 @@ add_library(engine_asset STATIC
     ModelData.h
     GltfLoader.h
     GltfLoader.cpp
+    AsyncLoader.h
+    AsyncLoader.cpp
     Internal.h
     Geometry.h
     Accessors.cpp

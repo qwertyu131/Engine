@@ -1,0 +1,287 @@
+// Asynchronous asset loading through the renderer facade (plan F7 Task 7, Review Focus 4). Offscreen.
+//
+//   renderer_async_tests --backend=vulkan|d3d11|d3d12 [doctest options]   (ctest unit.renderer.async.<backend>)
+//
+//   frame time   at least 60 frames of IridescenceMetallicSpheres render while ABeautifulGame loads; no renderFrame call
+//                before Ready takes longer than 3 x the median. The clock is the wall clock, so other programs can
+//                stretch single frames: the scene has 346 draws (long frames on the CPU) and up to 5 rounds run, one of
+//                which must hold (a load that blocks the render thread fails every one).
+//   equality     the first frame after instantiate equals the one of a synchronous load byte for byte.
+//   states       Loading until pollAssets / waitForAsset / renderFrame; instantiate, assetInfo and the errors per state.
+//   lifetime     release while Loading, double release, the renderer destroyed or finished while Loading, a load after a
+//                failure.
+// Its own process (cvars at Code).
+#define DOCTEST_CONFIG_IMPLEMENT
+#include "FacadeTestUtil.h"
+
+#include "RendererTestMain.h"
+
+#include <chrono>
+#include <new>
+#include <thread>
+
+#if defined(_WIN32) && defined(_DEBUG)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+// The Debug runtime fills every new and every freed block while it holds the lock of its heap. A worker that allocates
+// 16 MB of pixels therefore stops each small allocation of the render thread: a 64-byte malloc waited up to 214 ms in a
+// stand-alone measurement, 0.3 ms with the Release runtime. The frame-time case would measure that runtime and not the
+// engine, so this program takes its C++ allocations from the process heap, as a Release build does.
+void* operator new(std::size_t size) {
+    if (void* p = HeapAlloc(GetProcessHeap(), 0, size ? size : 1)) {
+        return p;
+    }
+    throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept {
+    if (p) {
+        HeapFree(GetProcessHeap(), 0, p);
+    }
+}
+void operator delete(void* p, std::size_t) noexcept { operator delete(p); }
+#endif
+
+using namespace facade_test;
+
+int main(int argc, char** argv) {
+    return eng::test::rendererTestMain(argc, argv, "renderer_async_tests", {"vulkan", "d3d11", "d3d12"}, g_desc);
+}
+
+namespace {
+
+double msSince(std::chrono::steady_clock::time_point t0) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
+std::unique_ptr<eng::Renderer> create(uint32_t width = kSize, uint32_t height = kSize) {
+    eng::RendererDesc d = g_desc;
+    d.width = width;
+    d.height = height;
+    d.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
+    d.assetDir = u8(ENG_TEST_ASSET_DIR);
+    auto r = eng::Renderer::create(d);
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    REQUIRE((*r)->settings().set("r.Background", "Color"));
+    REQUIRE((*r)->settings().set("r.Background.Color", "1,0,1"));
+    return std::move(*r);
+}
+
+eng::AssetHandle startLoad(eng::Renderer& r, const std::filesystem::path& file) {
+    const auto a = r.loadAssetAsync(file);
+    REQUIRE_MESSAGE(a.has_value(), (a ? std::string() : a.error().message));
+    return *a;
+}
+
+eng::Image firstFrame(eng::Renderer& r, eng::AssetHandle asset) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto s = r.instantiate(asset); // the GPU part: on the render thread
+    std::printf("instantiate: %.1f ms\n", msSince(t0));
+    REQUIRE_MESSAGE(s.has_value(), (s ? std::string() : s.error().message));
+    r.setCamera(r.fitCamera(*s, 1.0f));
+    REQUIRE(r.renderFrame().has_value());
+    auto img = r.readback();
+    REQUIRE(img.has_value());
+    return std::move(*img);
+}
+
+void finish(eng::Renderer& r) {
+    const auto f = r.finish();
+    REQUIRE_MESSAGE(f.has_value(), (f ? std::string() : f.error().message));
+    CHECK(r.validationErrorCount() == 0);
+}
+
+const char* kBadFile = "f03/bad/node_cycle.gltf";
+
+} // namespace
+
+TEST_SUITE("renderer.async") {
+
+TEST_CASE("frames go on while an asset loads; then its first frame equals the synchronous path") {
+    auto r = create(1920, 1080);
+    const auto spheres = r->loadAsset(sample("IridescenceMetallicSpheres"));
+    REQUIRE(spheres.has_value());
+    const auto scene = r->instantiate(*spheres);
+    REQUIRE(scene.has_value());
+    r->setCamera(r->fitCamera(*scene, 1920.0f / 1080.0f));
+    for (int i = 0; i < 30; ++i) { // one-time work of the first frames (pipelines, uploads)
+        REQUIRE(r->renderFrame().has_value());
+    }
+    eng::AssetHandle game;
+    bool smooth = false;
+    for (int round = 1; round <= 5 && !smooth; ++round) {
+        if (game) {
+            r->releaseAsset(game);
+        }
+        const auto call = std::chrono::steady_clock::now();
+        game = startLoad(*r, sample("ABeautifulGame"));
+        const double callMs = msSince(call);
+        std::vector<double> ms;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (;;) {
+            const auto f0 = std::chrono::steady_clock::now();
+            const auto frame = r->renderFrame();
+            const double frameMs = msSince(f0);
+            REQUIRE(frame.has_value());
+            const eng::AssetStatus status = r->assetStatus(game);
+            REQUIRE(status.state != eng::AssetState::Failed);
+            if (status.state == eng::AssetState::Ready) {
+                break;
+            }
+            ms.push_back(frameMs);
+            REQUIRE(msSince(t0) < 600000.0);
+        }
+        REQUIRE(ms.size() >= 60);
+        const double loadMs = msSince(t0);
+        std::vector<double> sorted = ms;
+        std::sort(sorted.begin(), sorted.end());
+        const double median = sorted[sorted.size() / 2], worst = sorted.back();
+        std::printf("async round %d: %zu frames in %.0f ms while loading, frame ms median %.3f max %.3f, "
+                    "loadAssetAsync call %.3f ms\n",
+                    round, ms.size(), loadMs, median, worst, callMs);
+        std::fflush(stdout);
+        smooth = worst <= 3.0 * median && callMs <= 3.0 * median;
+    }
+    CHECK(smooth);
+    r->releaseAsset(*spheres);
+    r->resize(kSize, kSize);
+    const eng::Image async = firstFrame(*r, game);
+    finish(*r);
+    r.reset();
+
+    auto sync = create();
+    const auto a = sync->loadAsset(sample("ABeautifulGame"));
+    REQUIRE(a.has_value());
+    const eng::Image expected = firstFrame(*sync, *a);
+    CHECK((async.rgba8 == expected.rgba8));
+    size_t lit = 0;
+    for (int y = 0; y < int(kSize); y += 8) {
+        for (int x = 0; x < int(kSize); x += 8) {
+            lit += isBackground(pixel(async, x, y)) ? 0 : 1;
+        }
+    }
+    CHECK(lit > 100); // not two empty images
+    finish(*sync);
+}
+
+TEST_CASE("states: Loading changes only in pollAssets, waitForAsset and renderFrame") {
+    auto r = create();
+    const auto file = sample("BoxTextured");
+    CHECK(r->assetStatus(eng::AssetHandle{99}).state == eng::AssetState::Unknown);
+    CHECK_FALSE(r->waitForAsset(eng::AssetHandle{99}).has_value());
+
+    const eng::AssetHandle a = startLoad(*r, file);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200)); // most likely finished on the worker by now
+    CHECK(r->assetStatus(a).state == eng::AssetState::Loading);
+    CHECK_FALSE(r->assetStatus(a).error.has_value());
+    CHECK(r->assetInfo(a) == nullptr);
+    const auto early = r->instantiate(a);
+    REQUIRE_FALSE(early.has_value());
+    CHECK(early.error().exitCode == 2);
+    CHECK(early.error().message == "asset " + std::to_string(a.id) + " is still loading");
+    REQUIRE(r->waitForAsset(a).has_value());
+    CHECK(r->waitForAsset(a).has_value()); // Ready: returns at once
+    CHECK(r->assetStatus(a).state == eng::AssetState::Ready);
+    // The same information as the synchronous load.
+    const auto b = r->loadAsset(file);
+    REQUIRE(b.has_value());
+    CHECK(r->assetStatus(*b).state == eng::AssetState::Ready);
+    REQUIRE(r->assetInfo(a) != nullptr);
+    CHECK(r->assetInfo(a)->source == r->assetInfo(*b)->source);
+    CHECK(r->assetInfo(a)->sceneCount == r->assetInfo(*b)->sceneCount);
+    CHECK(r->assetInfo(a)->messages == r->assetInfo(*b)->messages);
+    CHECK((firstFrame(*r, a).rgba8 == firstFrame(*r, *b).rgba8));
+
+    for (const bool frame : {false, true}) { // the two other ways to publish
+        const eng::AssetHandle c = startLoad(*r, file);
+        const auto t0 = std::chrono::steady_clock::now();
+        while (r->assetStatus(c).state == eng::AssetState::Loading && msSince(t0) < 60000.0) {
+            if (frame) {
+                REQUIRE(r->renderFrame().has_value());
+            } else {
+                r->pollAssets();
+            }
+        }
+        CHECK(r->assetStatus(c).state == eng::AssetState::Ready);
+    }
+    // A built-in scene is Ready at once, an unknown one is an error at the call.
+    const eng::AssetHandle triangle = startLoad(*r, "builtin:triangle");
+    CHECK(r->assetStatus(triangle).state == eng::AssetState::Ready);
+    CHECK_FALSE(r->loadAssetAsync("builtin:none").has_value());
+    finish(*r);
+}
+
+TEST_CASE("a failed load: Failed with loadAsset's error, then a new load works") {
+    auto r = create();
+    const auto bad = u8(ENG_TEST_ASSET_DIR) / kBadFile;
+    const auto sync = r->loadAsset(bad);
+    REQUIRE_FALSE(sync.has_value());
+    const eng::AssetHandle a = startLoad(*r, bad);
+    const auto w = r->waitForAsset(a);
+    REQUIRE_FALSE(w.has_value());
+    CHECK(w.error().exitCode == sync.error().exitCode);
+    CHECK(w.error().message == sync.error().message);
+    const eng::AssetStatus s = r->assetStatus(a);
+    CHECK(s.state == eng::AssetState::Failed);
+    REQUIRE(s.error.has_value());
+    CHECK(s.error->message == sync.error().message);
+    CHECK(r->assetInfo(a) == nullptr);
+    const auto i = r->instantiate(a);
+    REQUIRE_FALSE(i.has_value());
+    CHECK(i.error().message == sync.error().message);
+    CHECK_FALSE(r->waitForAsset(a).has_value()); // again the same error
+    const eng::AssetHandle good = startLoad(*r, sample("BoxTextured"));
+    CHECK(r->waitForAsset(good).has_value());
+    CHECK(r->instantiate(good).has_value());
+    r->releaseAsset(a);
+    CHECK(r->assetStatus(a).state == eng::AssetState::Unknown);
+    finish(*r);
+}
+
+TEST_CASE("release while Loading, double release; other loads go on") {
+    auto r = create();
+    const eng::AssetHandle a = startLoad(*r, sample("ABeautifulGame"));
+    const eng::AssetHandle b = startLoad(*r, sample("BoxTextured"));
+    REQUIRE(r->renderFrame().has_value());
+    r->releaseAsset(a);
+    CHECK(r->assetStatus(a).state == eng::AssetState::Unknown);
+    CHECK_FALSE(r->waitForAsset(a).has_value());
+    CHECK_FALSE(r->instantiate(a).has_value());
+    r->releaseAsset(a);
+    REQUIRE(r->waitForAsset(b).has_value());
+    for (int i = 0; i < 5; ++i) {
+        r->pollAssets();
+        REQUIRE(r->renderFrame().has_value());
+        CHECK(r->assetStatus(a).state == eng::AssetState::Unknown); // no stale result
+    }
+    CHECK(r->instantiate(b).has_value());
+    finish(*r);
+}
+
+TEST_CASE("the renderer destroyed, or finished, while assets load") {
+    for (const int ms : {0, 50, 300}) {
+        CAPTURE(ms);
+        auto r = create();
+        for (int i = 0; i < 6; ++i) { // more than the workers: some are queued
+            (void)startLoad(*r, sample("DamagedHelmet", "glTF-Binary"));
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+        r.reset();
+    }
+    auto r = create();
+    const eng::AssetHandle a = startLoad(*r, sample("DamagedHelmet", "glTF-Binary"));
+    finish(*r);
+    const eng::AssetStatus s = r->assetStatus(a);
+    CHECK(s.state == eng::AssetState::Failed);
+    REQUIRE(s.error.has_value());
+    CHECK(s.error->message == "load cancelled");
+    CHECK_FALSE(r->waitForAsset(a).has_value());
+    r->pollAssets();
+    const auto after = r->loadAssetAsync(sample("BoxTextured"));
+    REQUIRE_FALSE(after.has_value());
+    CHECK(after.error().exitCode == 2);
+}
+
+}

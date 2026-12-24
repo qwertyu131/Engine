@@ -8,6 +8,9 @@
 //
 //   <file>           (plan F3 Task 8) the asset to show, as --scene. A .gltf / .glb dropped onto the window replaces the
 //                    scene (the previous one is released); the viewer logs "viewer: dropped <path>".
+//                    Files load in the background (plan F7 Task 7): the old scene (none at the start) goes on rendering
+//                    under a "Loading <name>" line, logged "viewer: loading <path>" and "viewer: loaded <path> after <n>
+//                    frames". A new drop cancels the running one ("viewer: cancelled loading <path>").
 //   Camera (glTF scenes): orbit around the fit camera's target. Left mouse drag = rotate, right mouse drag = pan,
 //                    wheel = zoom, F = fit (Sample-Viewer resetView). Input over a panel goes to the panel.
 //   Panels: Device, Frame time, CVars (left), Asset (extensions used: loaded / ignored with the reason; plan F4 Task 7:
@@ -41,6 +44,8 @@
 //
 //   --frames N       renders N frames and exits 0 (fixed 1/60 s animation step, so runs are repeatable);
 //                    without it the viewer runs until the window is closed (real-time animation).
+//                    With --frames or --screenshot the first frame waits for the scene, and the last frame for a dropped
+//                    file that still loads, so the images are repeatable.
 //   --time <s>       (plan F4 Task 7) the clock's start time; the clock then starts paused unless --play is given.
 //                    Without --time the clock starts at 0 and plays (the F2 spinning cube).
 //   --play           start playing (with --frames: +1/60 s before each frame, so --play --frames 60 from 0 shows 1.0).
@@ -418,6 +423,13 @@ bool saveImage(const fs::path& out, eng::Image&& img) {
     return true;
 }
 
+// Plan F7 Task 7: a file that loads in the background.
+struct Pending {
+    eng::AssetHandle asset;
+    std::string path;
+    int frames = 0; // rendered since the load started
+};
+
 // The window and the renderer in it: what a backend switch replaces (plan F7 D11: a DXGI flip-model swapchain ties its HWND
 // to DXGI for good, so the window goes too).
 struct Host {
@@ -586,43 +598,99 @@ int run(const std::vector<std::string>& args) {
     int exitCode = kExitOk;
     std::string exitMessage;
     {
-        auto loaded = host->renderer->loadAsset(eng::golden::fromUtf8(opts->scene));
-        if (!loaded) {
-            std::cerr << "viewer: " << loaded.error().message << "\n";
-            return loaded.error().exitCode;
-        }
-        auto instantiated = host->renderer->instantiate(*loaded);
-        if (!instantiated) {
-            std::cerr << "viewer: " << instantiated.error().message << "\n";
-            return instantiated.error().exitCode;
-        }
-        eng::AssetHandle asset = *loaded;
-        eng::SceneHandle scene = *instantiated;
+        eng::AssetHandle asset; // null until the first scene is loaded
+        eng::SceneHandle scene;
         eng::platform::Window::Size size = host->window->size();
         const auto aspectOf = [](eng::platform::Window::Size s) {
             return float(std::max(1u, s.width)) / float(std::max(1u, s.height));
         };
         eng::viewer::Orbit orbit;
-        orbit.reset(host->renderer->fitCamera(scene, aspectOf(size)));
-        host->renderer->setCamera(orbit.camera());
         bool dragRotate = false, dragPan = false;
         float mouseX = 0.0f, mouseY = 0.0f;
         // Plan F4 Task 7: the animation clock and layers.
         eng::viewer::AnimationState anim;
         anim.clock = opts->time.value_or(0.0);
         anim.play(opts->play || !opts->time);
-        for (size_t i = 0; i < opts->layers.size(); ++i) {
-            auto l = eng::resolveLayerSpec(*host->renderer, scene, opts->layers[i]);
-            if (!l) {
-                std::cerr << "viewer: --layer " << i + 1 << ": " << l.error() << "\n";
-                return kExitError;
+
+        // Plan F7 Task 7: loading. A new load cancels the running one; finishLoad shows the asset once it is Ready.
+        std::string sceneName = opts->scene;
+        std::optional<Pending> pending;
+        const auto startLoad = [&](const std::string& path) -> eng::Result<void> {
+            if (pending) {
+                std::printf("viewer: cancelled loading %s\n", pending->path.c_str());
+                host->renderer->releaseAsset(pending->asset);
+                pending.reset();
+                ui.loading.clear();
             }
-            anim.layers.push_back({std::move(*l)});
+            auto a = host->renderer->loadAssetAsync(eng::golden::fromUtf8(path));
+            if (!a) {
+                return std::unexpected(a.error());
+            }
+            pending = Pending{*a, path};
+            ui.loading = eng::golden::toUtf8(eng::golden::fromUtf8(path).filename());
+            std::printf("viewer: loading %s\n", path.c_str());
+            std::fflush(stdout);
+            return {};
+        };
+        // Error: the asset cannot be loaded or shown; the scene stays as it was.
+        const auto finishLoad = [&](bool wait) -> eng::Result<void> {
+            if (!pending) {
+                return {};
+            }
+            if (wait) {
+                (void)host->renderer->waitForAsset(pending->asset); // the state below has the error
+            } else {
+                host->renderer->pollAssets();
+            }
+            const eng::AssetStatus status = host->renderer->assetStatus(pending->asset);
+            if (status.state == eng::AssetState::Loading) {
+                return {};
+            }
+            const Pending done = *std::exchange(pending, std::nullopt);
+            ui.loading.clear();
+            if (status.state != eng::AssetState::Ready) {
+                host->renderer->releaseAsset(done.asset);
+                return std::unexpected(status.error.value_or(eng::Error{kExitError, "the asset is gone"}));
+            }
+            auto s = host->renderer->instantiate(done.asset);
+            if (!s) {
+                host->renderer->releaseAsset(done.asset);
+                host->renderer->setActiveScene(scene);
+                return std::unexpected(s.error());
+            }
+            const bool first = !scene;
+            host->renderer->releaseAsset(asset);
+            host->renderer->setActiveScene(*s);
+            asset = done.asset;
+            scene = *s;
+            sceneName = done.path;
+            anim.layers.clear(); // node / animation indices of the old asset (plan F4 Task 7)
+            orbit.reset(host->renderer->fitCamera(scene, aspectOf(host->window->size())));
+            host->renderer->setCamera(orbit.camera());
+            for (size_t i = 0; first && i < opts->layers.size(); ++i) {
+                auto l = eng::resolveLayerSpec(*host->renderer, scene, opts->layers[i]);
+                if (!l) {
+                    return std::unexpected(eng::Error{kExitError, "--layer " + std::to_string(i + 1) + ": " + l.error()});
+                }
+                anim.layers.push_back({std::move(*l)});
+            }
+            std::printf("viewer: loaded %s after %d frames\n", done.path.c_str(), done.frames);
+            std::fflush(stdout);
+            return {};
+        };
+        {
+            auto opened = startLoad(opts->scene);
+            if (opened) {
+                opened = finishLoad(!interactive); // an interactive run shows its window while the file loads
+            }
+            if (!opened) {
+                std::cerr << "viewer: " << opened.error().message << "\n";
+                return opened.error().exitCode;
+            }
         }
 
         // Plan F7 Task 6, the backend switch (Backend combo, --script switch). The clock, the layers' start times and the
         // camera stay in `anim` / `orbit`; the renderer's part goes through the SessionState.
-        std::string sceneName = opts->scene;
         eng::rhi::Backend current = *backend;
         const auto backendName = [](eng::rhi::Backend b) { return std::string(eng::rhi::toString(b)); };
         const auto openSession = [&](eng::rhi::Backend b, const eng::platform::WindowDesc& at,
@@ -702,6 +770,7 @@ int run(const std::vector<std::string>& args) {
         double renderedMs = 0.0;
         int rendered = 0;
         bool screenshotTaken = false;
+        bool firstShown = false;
         bool f12 = false;
         const int total = opts->frames.value_or(-1);
         for (int frame = 0; total < 0 || frame < total; ++frame) {
@@ -749,25 +818,18 @@ int run(const std::vector<std::string>& args) {
                 }
                 std::printf("viewer: dropped %s\n", path.c_str());
                 std::fflush(stdout);
-                auto a = host->renderer->loadAsset(eng::golden::fromUtf8(path));
-                if (!a) {
-                    std::cerr << "[error] viewer: cannot load the dropped file: " << a.error().message << "\n";
-                    continue;
+                if (auto r = startLoad(path); !r) {
+                    std::cerr << "[error] viewer: cannot load the dropped file: " << r.error().message << "\n";
                 }
-                auto s = host->renderer->instantiate(*a);
-                if (!s) {
-                    std::cerr << "[error] viewer: cannot show the dropped file: " << s.error().message << "\n";
-                    host->renderer->releaseAsset(*a);
-                    host->renderer->setActiveScene(scene);
-                    continue;
+            }
+            const bool starting = !scene; // the scene of the command line still loads
+            if (auto r = finishLoad(total > 0 && frame == total - 1); !r) {
+                if (starting) {
+                    exitCode = r.error().exitCode;
+                    exitMessage = r.error().message;
+                    break;
                 }
-                host->renderer->releaseAsset(asset);
-                host->renderer->setActiveScene(*s);
-                asset = *a;
-                sceneName = path;
-                scene = *s;
-                anim.layers.clear(); // node / animation indices of the old asset (plan F4 Task 7)
-                orbit.reset(host->renderer->fitCamera(scene, aspectOf(host->window->size())));
+                std::cerr << "[error] viewer: cannot load the dropped file: " << r.error().message << "\n";
             }
             const auto now = std::chrono::steady_clock::now();
             const float dt = std::chrono::duration<float>(now - last).count();
@@ -791,7 +853,11 @@ int run(const std::vector<std::string>& args) {
                 size = ws;
             }
             // Plan F7 Task 6: before the frame, never while minimised (a minimised window has no size to recreate).
-            std::optional<eng::rhi::Backend> wanted = std::exchange(ui.requestedBackend, std::nullopt);
+            // Without a scene (the first file still loads) the request waits.
+            std::optional<eng::rhi::Backend> wanted;
+            if (scene) {
+                wanted = std::exchange(ui.requestedBackend, std::nullopt);
+            }
             for (const ScriptStep& step : opts->script) {
                 if (!step.shot && step.frame == frame) {
                     wanted = compiledBackend(step.value);
@@ -802,6 +868,13 @@ int run(const std::vector<std::string>& args) {
                     exitCode = r.error().exitCode;
                     exitMessage = r.error().message;
                     break;
+                }
+                if (pending) { // the load went with the old renderer
+                    const std::string path = std::exchange(pending, std::nullopt)->path;
+                    if (auto r = startLoad(path); !r) {
+                        ui.loading.clear();
+                        std::cerr << "[error] viewer: cannot load the dropped file: " << r.error().message << "\n";
+                    }
                 }
                 last = std::chrono::steady_clock::now();
                 dragRotate = dragPan = false;
@@ -852,7 +925,7 @@ int run(const std::vector<std::string>& args) {
                 eng::viewer::drawAnimationPanel(*host->renderer, scene, anim, float(ws.width), float(ws.height));
             }
             // The animation clock (plan F4 Task 7): with --frames a fixed 1/60 s per frame, else real time.
-            if (anim.playing) {
+            if (anim.playing && scene) {
                 if (opts->frames) {
                     anim.clock = anim.playStart + static_cast<double>(++anim.playedFrames) / 60.0;
                 } else {
@@ -899,10 +972,14 @@ int run(const std::vector<std::string>& args) {
             stats.push(dt * 1000.0f);
             renderedMs += ms;
             ++rendered;
+            if (pending) {
+                ++pending->frames;
+            }
             // The frame counter tests/viewer/run_viewer.py waits on (GetPropW from another process).
             SetPropW(static_cast<HWND>(host->window->nativeHandle()), L"eng.Viewer.Frames",
                      reinterpret_cast<HANDLE>(static_cast<intptr_t>(rendered)));
-            if (rendered == 1) {
+            if (!firstShown && scene) { // the first frame with the scene
+                firstShown = true;
                 std::printf("viewer: first frame presented\n"); // tests/viewer/run_viewer.py waits for it
                 std::fflush(stdout);
             }

@@ -202,6 +202,9 @@ Result<void> loadImages(const Context& c, ModelData& model) {
         jimages = &*it;
     }
     for (size_t i = 0; i < images.size(); ++i) {
+        if (auto r = checkCancel(c.options); !r) {
+            return r;
+        }
         const std::string what = std::format("image {}", i);
         Image& img = model.images[i];
         img.name = images[i].name;

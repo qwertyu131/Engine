@@ -1,8 +1,11 @@
 #pragma once
 // Facade scene / asset information (spec K-D, plan F3 Task 4): what the host can read about a loaded asset and an
 // instantiated scene. The scene graph itself stays inside the engine.
+#include <engine/Result.h>
+
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,6 +16,13 @@ struct ExtensionStatus {
     std::string name;
     bool loaded = false; // true: handled in this build; false: parsed and ignored
     std::string note;    // what it does, or why it is ignored (e.g. "material extension, supported from F6")
+};
+
+// Plan F7 Task 7: the state of an asset (Renderer::assetStatus). `error` is set for Failed only.
+enum class AssetState : uint8_t { Unknown, Loading, Ready, Failed };
+struct AssetStatus {
+    AssetState state = AssetState::Unknown;
+    std::optional<Error> error;
 };
 
 struct AssetInfo {

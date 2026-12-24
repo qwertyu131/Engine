@@ -769,7 +769,24 @@ void drawScenePanels(Renderer& renderer, AssetHandle asset, SceneHandle scene, f
     lightsPanel(renderer, scene, x);
 }
 
+namespace {
+
+// Between the left and the right panels, at the top: clear of the test probes (Panels.h drawScenePanels).
+void loadingLine(const std::string& name) {
+    ImGui::SetNextWindowPos(ImVec2(360.0f, 10.0f), ImGuiCond_Always);
+    ImGui::Begin("##loading", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize |
+                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::Text("Loading %s", name.c_str());
+    ImGui::End();
+}
+
+} // namespace
+
 void drawPanels(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui) {
+    if (!ui.loading.empty()) {
+        loadingLine(ui.loading);
+    }
     capsPanel(renderer.caps(), ui);
     statsPanel(stats);
     cvarPanel(renderer, scene, stats, ui);

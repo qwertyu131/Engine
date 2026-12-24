@@ -26,6 +26,7 @@
 // a known later-phase one is parsed and ignored with an info message; caps exceeded (MaxTextureSize downscales,
 // MaxVertices drops the primitive) are warnings.
 #include "ModelData.h"
+#include "core/JobSystem.h"
 #include "core/Result.h"
 
 #include <cstdint>
@@ -46,6 +47,9 @@ struct LoadOptions {
     uint32_t maxMorphTargets = 256;       // r.Asset.MaxMorphTargets: a primitive keeps its first targets
     // Plan F6 Task 2 (Review Focus 1): r.Asset.MaxInstances: an EXT_mesh_gpu_instancing node keeps its first N instances.
     uint32_t maxInstances = 65536;
+    // Plan F7 Task 7: null = not cancellable. Checked after the files are read and between images, primitives and
+    // animations; a cancelled load returns Error{2, "load cancelled"}.
+    const jobs::CancelToken* cancel = nullptr;
 };
 
 struct Diagnostic {

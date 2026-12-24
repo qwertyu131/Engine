@@ -5,6 +5,7 @@
 #include "Internal.h"
 
 #include <format>
+#include <mutex>
 
 #if defined(_MSC_VER)
 #pragma warning(push, 0)
@@ -30,7 +31,14 @@ Result<void> decodeWebp(const Context& c, std::span<const std::byte> bytes, cons
     }
     const size_t stride = size_t(features.width) * 4u;
     std::vector<uint8_t> px(stride * size_t(features.height));
-    if (!WebPDecodeRGBAInto(data, bytes.size(), px.data(), px.size(), static_cast<int>(stride))) {
+    // libwebp picks its DSP functions on the first decode without a lock on Windows (WEBP_DSP_INIT), and loads run on
+    // worker threads (plan F7 Task 7): one decode at a time.
+    static std::mutex decodeMutex;
+    const bool decoded = [&] {
+        std::lock_guard lock(decodeMutex);
+        return WebPDecodeRGBAInto(data, bytes.size(), px.data(), px.size(), static_cast<int>(stride)) != nullptr;
+    }();
+    if (!decoded) {
         return std::unexpected(fail(std::format("{} ({}): cannot decode: corrupt or truncated WebP data", what,
                                                 img.mimeType)));
     }
