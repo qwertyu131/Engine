@@ -72,10 +72,6 @@ const asset::TextureRef* extSlotRef(const asset::Material& m, uint32_t slot) {
     default: return &none;
     }
 }
-const char* extSlotName(uint32_t slot) {
-    return slot < kExtSlots ? kExtSlotInfo[slot].name : "?";
-}
-
 struct ExtSlot {
     const asset::TextureRef* ref;
     uint32_t slot;
@@ -90,6 +86,11 @@ std::array<ExtSlot, kExtSlots> extSlots(const asset::Material& m) {
         out[s] = {extSlotRef(m, s), s, kExtSlotInfo[s].sampler, kExtSlotInfo[s].srgb, kExtSlotInfo[s].name};
     }
     return out;
+}
+
+bool sameSampler(const asset::Sampler& a, const asset::Sampler& b) {
+    return a.magFilter == b.magFilter && a.minFilter == b.minFilter && a.mipFilter == b.mipFilter && a.wrapS == b.wrapS &&
+           a.wrapT == b.wrapT;
 }
 
 SamplerDesc samplerOf(const asset::Sampler& s, bool& usesMips, uint32_t maxAnisotropy) {
@@ -494,11 +495,35 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
         out.extTextures.fill(whiteTexture);
         out.extTextures[kExtSlotClearcoatNormal] = flatNormalTexture;
         out.extSamplers.fill(defaultSampler);
-        std::array<int, kExtSamplers> samplerSlot{};
-        samplerSlot.fill(-1); // the slot whose glTF sampler an extension uses (its first present texture)
+        // The glTF sampler of a texture: the file's, or the glTF default (the asset::Sampler defaults).
+        const auto gltfSampler = [&](const asset::TextureRef& t) {
+            return t.sampler >= 0 && size_t(t.sampler) < model.samplers.size() ? model.samplers[size_t(t.sampler)]
+                                                                               : asset::Sampler{};
+        };
+        const auto present = [&](const asset::TextureRef& t) { return t.valid() && size_t(t.image) < model.images.size(); };
+        // One sampler per extension while the textures that share it agree; else the material's distinct samplers in the
+        // registers its key has (material_ext.hlsli: LAYER 0..4, TRANS 5 and 6, TRANS without LAYER also 0 and 1).
+        std::array<const asset::TextureRef*, kExtSamplers> shared{};
+        bool byIndex = false;
+        for (const ExtSlot& e : extSlots(in)) {
+            if (present(*e.ref)) {
+                const asset::TextureRef*& first = shared[e.sampler];
+                first = first ? first : e.ref;
+                byIndex = byIndex || !sameSampler(gltfSampler(*first), gltfSampler(*e.ref));
+            }
+        }
+        std::vector<uint32_t> registers;
+        if (byIndex) {
+            const bool layer = (x.extFlags[0] & kExtLayerBits) != 0, trans = (x.extFlags[0] & kExtTransBits) != 0;
+            registers = layer && trans ? std::vector<uint32_t>{0, 1, 2, 3, 4, 5, 6}
+                        : trans        ? std::vector<uint32_t>{5, 6, 0, 1}
+                                       : std::vector<uint32_t>{0, 1, 2, 3, 4};
+            x.extFlags[2] = 1u;
+        }
+        std::vector<asset::Sampler> distinct; // [i] is bound at registers[i]
         for (const ExtSlot& e : extSlots(in)) {
             const asset::TextureRef& t = *e.ref;
-            if (!t.valid() || size_t(t.image) >= model.images.size()) {
+            if (!present(t)) {
                 continue;
             }
             auto tex = texture(t.image, e.srgb);
@@ -515,18 +540,31 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
                                  index, e.name, set));
                 set = 0;
             }
-            x.texCoordSetsExt[e.slot / 4][e.slot % 4] = set;
-            int& first = samplerSlot[e.sampler];
-            if (first < 0) {
-                first = static_cast<int>(e.slot);
-                out.extSamplers[e.sampler] = samplerFor(t.sampler);
-            } else {
-                const asset::TextureRef& firstRef = *extSlotRef(in, static_cast<uint32_t>(first));
-                if (firstRef.sampler != t.sampler) {
-                    // Review Focus 4 / Global Constraints: one sampler per extension (FALLBACK, listed in the detail).
-                    warn(std::format("material {}: {} sampler differs, uses {}'s", index, e.name,
-                                     extSlotName(static_cast<uint32_t>(first))));
+            uint32_t samplerIndex = e.sampler;
+            bool bind = true;
+            if (byIndex) {
+                const uint32_t group = e.slot >= 10 && e.slot <= 13 ? kExtTransBits : kExtLayerBits; // slots 10..13: TRANS
+                if ((x.extFlags[0] & group) == 0) {
+                    continue; // switched off (r.Material.*): not in the shader, takes no register
                 }
+                const asset::Sampler want = gltfSampler(t);
+                auto it = std::find_if(distinct.begin(), distinct.end(),
+                                       [&](const asset::Sampler& d) { return sameSampler(d, want); });
+                if (it == distinct.end() && distinct.size() < registers.size()) {
+                    distinct.push_back(want);
+                    it = distinct.end() - 1;
+                } else if (it == distinct.end()) {
+                    warn(std::format("material {}: {} needs a sampler beyond the {} different ones its extensions can have, "
+                                     "uses the first",
+                                     index, e.name, registers.size()));
+                    it = distinct.begin();
+                    bind = false;
+                }
+                samplerIndex = registers[static_cast<size_t>(it - distinct.begin())];
+            }
+            x.texCoordSetsExt[e.slot / 4][e.slot % 4] = set | samplerIndex << 8;
+            if (bind) {
+                out.extSamplers[samplerIndex] = samplerFor(t.sampler);
             }
         }
         auto xb = buffer(std::as_bytes(std::span(&x, 1)), BufferUsage::Uniform,

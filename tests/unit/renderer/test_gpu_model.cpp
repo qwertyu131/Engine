@@ -6,6 +6,7 @@
 //   vertices     PbrVertex streams: the defaults of missing attributes; the generated tangents of the selected
 //                KHR_materials_variants material.
 //   mipmapping   a glTF sampler without mipmapping reads level 0 of a texture that has more levels.
+//   samplers     the sampler of each extension texture: one per extension while they agree, else one per distinct sampler.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "asset/ModelData.h"
 #include "renderer/GpuModel.h"
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -178,6 +180,101 @@ TEST_CASE("mipmapping: a NEAREST / LINEAR minFilter reads level 0 of an image an
     CHECK(sampler(1, 0).maxLod > 0.0f); // 0 would make every sample a magnification
     CHECK(sampler(1, 0).maxLod < 0.5f); // the nearest level is 0
     CHECK(sampler(1, 0).maxAnisotropy == 1);
+}
+
+// MaterialExtCB: extFlags.z = 1 and texCoordSetsExt bits 8..15 = the extSamplers index (material_ext.hlsli). Slots:
+// 0..2 clearcoat, 5 and 6 specular, 7 and 8 iridescence, 10 transmission, 11 thickness, 12 and 13 diffuse transmission.
+TEST_CASE("samplers: textures of one extension keep their own glTF samplers") {
+    asset::ModelData m = quadModel(1);
+    m.samplers.resize(8);
+    const asset::Wrap wraps[3] = {asset::Wrap::Repeat, asset::Wrap::ClampToEdge, asset::Wrap::MirroredRepeat};
+    for (size_t i = 0; i < m.samplers.size(); ++i) { // 0 = the glTF defaults, all different
+        m.samplers[i].wrapS = wraps[i % 3];
+        m.samplers[i].wrapT = wraps[i / 3];
+    }
+    asset::Material& mat = m.materials[0];
+    const auto ref = [](int sampler) {
+        asset::TextureRef t;
+        t.image = 0;
+        t.sampler = sampler;
+        return t;
+    };
+    // The glTF sampler slot `slot` is drawn with, found by the RHI sampler its index leads to (-1: none of them).
+    const auto drawnWith = [&](const Built& b, uint32_t slot) {
+        const GpuMaterial& g = b.gpu->material(0);
+        const uint32_t index = g.ext.texCoordSetsExt[slot / 4][slot % 4] >> 8;
+        const rhi::SamplerDesc& d = b.dev->samplers.at(g.extSamplers.at(index).id);
+        for (size_t i = 0; i < m.samplers.size(); ++i) {
+            if (static_cast<int>(m.samplers[i].wrapS) == static_cast<int>(d.addressU) &&
+                static_cast<int>(m.samplers[i].wrapT) == static_cast<int>(d.addressV)) { // the enums list the same values
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    };
+    const auto index = [](const Built& b, uint32_t slot) {
+        return b.gpu->material(0).ext.texCoordSetsExt[slot / 4][slot % 4] >> 8;
+    };
+
+    SUBCASE("equal samplers: the extension's register, constants unchanged") {
+        m.samplers[7] = m.samplers[0]; // another index, the same sampler; -1 = the glTF default, also the same
+        mat.clearcoat = asset::Clearcoat{1.0f, 0.5f, ref(0), ref(7), ref(-1)};
+        mat.specular = asset::Specular{1.0f, {1, 1, 1}, ref(1), ref(1)};
+        const Built b = build(m);
+        CHECK(b.gpu->material(0).ext.extFlags[2] == 0u);
+        CHECK(drawnWith(b, 0) == 0);
+        CHECK(b.dev->samplers.at(b.gpu->material(0).extSamplers.at(2).id).addressU ==
+              rhi::AddressMode::ClampToEdge); // specular
+        CHECK(b.diags.empty());
+    }
+    SUBCASE("LAYER: up to 5 different samplers") {
+        mat.clearcoat = asset::Clearcoat{1.0f, 0.5f, ref(0), ref(1), ref(2)};
+        mat.specular = asset::Specular{1.0f, {1, 1, 1}, ref(1), ref(3)};
+        mat.iridescence = asset::Iridescence{1.0f, 1.3f, 100.0f, 400.0f, ref(4), ref(0)};
+        const Built b = build(m);
+        CHECK(b.gpu->material(0).ext.extFlags[2] == 1u);
+        const int want[9] = {0, 1, 2, -1, -1, 1, 3, 4, 0};
+        for (uint32_t slot : {0u, 1u, 2u, 5u, 6u, 7u, 8u}) {
+            CAPTURE(slot);
+            CHECK(drawnWith(b, slot) == want[slot]);
+            CHECK(index(b, slot) < 5u); // the LAYER registers
+        }
+        CHECK(b.diags.empty());
+    }
+    SUBCASE("TRANS without LAYER: 4 textures, 4 samplers") {
+        mat.transmission = asset::Transmission{1.0f, ref(1)};
+        mat.volume = asset::Volume{};
+        mat.volume->thicknessFactor = 1.0f;
+        mat.volume->thicknessTexture = ref(2);
+        mat.diffuseTransmission = asset::DiffuseTransmission{0.5f, ref(3), {1, 1, 1}, ref(4)};
+        const Built b = build(m);
+        CHECK(b.gpu->material(0).ext.extFlags[2] == 1u);
+        for (uint32_t slot = 10; slot <= 13; ++slot) {
+            CAPTURE(slot);
+            CHECK(drawnWith(b, slot) == static_cast<int>(slot) - 9);
+            const uint32_t i = index(b, slot);
+            CHECK((i == 5u || i == 6u || i == 0u || i == 1u)); // the registers a TRANS key without LAYER declares
+        }
+        CHECK(b.diags.empty());
+    }
+    SUBCASE("LAYER + TRANS: 7 samplers, the eighth warns and uses the first") {
+        mat.clearcoat = asset::Clearcoat{1.0f, 0.5f, ref(0), ref(1), ref(2)};
+        mat.specular = asset::Specular{1.0f, {1, 1, 1}, ref(3), ref(4)};
+        mat.transmission = asset::Transmission{1.0f, ref(5)};
+        mat.volume = asset::Volume{};
+        mat.volume->thicknessFactor = 1.0f;
+        mat.volume->thicknessTexture = ref(6);
+        mat.diffuseTransmission = asset::DiffuseTransmission{0.5f, ref(7), {1, 1, 1}, ref(6)};
+        const Built b = build(m);
+        const std::pair<uint32_t, int> want[] = {{0, 0}, {1, 1}, {2, 2}, {5, 3}, {6, 4}, {10, 5}, {11, 6}, {12, 0}, {13, 6}};
+        for (const auto& [slot, sampler] : want) {
+            CAPTURE(slot);
+            CHECK(drawnWith(b, slot) == sampler);
+        }
+        REQUIRE(b.diags.size() == 1);
+        CHECK(b.diags[0].message.find("diffuseTransmissionTexture needs a sampler beyond the 7 different ones") !=
+              std::string::npos);
+    }
 }
 
 } // TEST_SUITE

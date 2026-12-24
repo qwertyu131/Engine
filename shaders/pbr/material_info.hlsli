@@ -70,12 +70,56 @@ struct MaterialInfo
 // u_<Slot>UVTransform).
 float2 textureUVExt(float2 uv0, float2 uv1, uint slot)
 {
-    const uint set = texCoordSetsExt[slot >> 2u][slot & 3u];
+    const uint set = texCoordSetsExt[slot >> 2u][slot & 3u] & 0xFFu;
     const float2 uv = set == 1u ? uv1 : uv0;
     const float4 r0 = uvTransformExt[2u * slot];
     const float4 r1 = uvTransformExt[2u * slot + 1u];
     return float2(dot(r0.xy, uv) + r0.z, dot(r1.xy, uv) + r1.z);
 }
+
+uint extSamplerIndex(uint slot)
+{
+    return texCoordSetsExt[slot >> 2u][slot & 3u] >> 8u;
+}
+
+// The sample of an extension texture: through its extension's sampler, or (extFlags.z = 1) the one its index names. One
+// function per slot from a macro, because a texture or sampler parameter does not survive every cross-compile path; one
+// `if` per sampler and every variable initialised for the same reason. The conditions come from the cbuffer only, so the
+// implicit derivatives stay in uniform control flow.
+#if FG_CLEARCOAT_SHEEN_SPEC
+#define EXT_SAMPLE_LAYER_REGISTERS(tex)                                                                                \
+    [branch] if (k == EXT_SAMPLER_SPECULAR) { s = tex.Sample(specularSampler, uv); }                                   \
+    [branch] if (k == EXT_SAMPLER_IRIDESCENCE) { s = tex.Sample(iridescenceSampler, uv); }                             \
+    [branch] if (k == EXT_SAMPLER_ANISOTROPY) { s = tex.Sample(anisotropySampler, uv); }
+#else
+#define EXT_SAMPLE_LAYER_REGISTERS(tex)
+#endif
+#if FG_TRANSMISSION_VOLUME
+#define EXT_SAMPLE_TRANS_REGISTERS(tex)                                                                                \
+    [branch] if (k == EXT_SAMPLER_TRANSMISSION) { s = tex.Sample(transmissionSampler, uv); }                           \
+    [branch] if (k == EXT_SAMPLER_DIFFUSE_TRANSMISSION) { s = tex.Sample(diffuseTransmissionSampler, uv); }
+#else
+#define EXT_SAMPLE_TRANS_REGISTERS(tex)
+#endif
+#define EXT_SAMPLE_FUNCTION(name, tex, extensionSampler, slot)                                                         \
+    float4 name(float2 uv0, float2 uv1)                                                                                \
+    {                                                                                                                  \
+        const float2 uv = textureUVExt(uv0, uv1, slot);                                                                \
+        float4 s = float4(0.0, 0.0, 0.0, 0.0);                                                                         \
+        [branch] if (extFlags.z == 0u)                                                                                 \
+        {                                                                                                              \
+            s = tex.Sample(extensionSampler, uv);                                                                      \
+        }                                                                                                              \
+        else                                                                                                           \
+        {                                                                                                              \
+            const uint k = extSamplerIndex(slot);                                                                      \
+            [branch] if (k == EXT_SAMPLER_CLEARCOAT) { s = tex.Sample(clearcoatSampler, uv); }                         \
+            [branch] if (k == EXT_SAMPLER_SHEEN) { s = tex.Sample(sheenSampler, uv); }                                 \
+            EXT_SAMPLE_LAYER_REGISTERS(tex)                                                                            \
+            EXT_SAMPLE_TRANS_REGISTERS(tex)                                                                            \
+        }                                                                                                              \
+        return s;                                                                                                      \
+    }
 
 bool hasExtTexture(uint slot)
 {
@@ -111,24 +155,32 @@ struct LayerSamples
     float4 retroreflection;
 };
 
+EXT_SAMPLE_FUNCTION(sampleClearcoat, clearcoatTexture, clearcoatSampler, TEX_EXT_CLEARCOAT)
+EXT_SAMPLE_FUNCTION(sampleClearcoatRoughness, clearcoatRoughnessTexture, clearcoatSampler, TEX_EXT_CLEARCOAT_ROUGHNESS)
+EXT_SAMPLE_FUNCTION(sampleClearcoatNormal, clearcoatNormalTexture, clearcoatSampler, TEX_EXT_CLEARCOAT_NORMAL)
+EXT_SAMPLE_FUNCTION(sampleSheenColor, sheenColorTexture, sheenSampler, TEX_EXT_SHEEN_COLOR)
+EXT_SAMPLE_FUNCTION(sampleSheenRoughness, sheenRoughnessTexture, sheenSampler, TEX_EXT_SHEEN_ROUGHNESS)
+EXT_SAMPLE_FUNCTION(sampleSpecular, specularTexture, specularSampler, TEX_EXT_SPECULAR)
+EXT_SAMPLE_FUNCTION(sampleSpecularColor, specularColorTexture, specularSampler, TEX_EXT_SPECULAR_COLOR)
+EXT_SAMPLE_FUNCTION(sampleIridescence, iridescenceTexture, iridescenceSampler, TEX_EXT_IRIDESCENCE)
+EXT_SAMPLE_FUNCTION(sampleIridescenceThickness, iridescenceThicknessTexture, iridescenceSampler, TEX_EXT_IRIDESCENCE_THICKNESS)
+EXT_SAMPLE_FUNCTION(sampleAnisotropy, anisotropyTexture, anisotropySampler, TEX_EXT_ANISOTROPY)
+EXT_SAMPLE_FUNCTION(sampleRetroreflection, retroreflectionTexture, anisotropySampler, TEX_EXT_RETROREFLECTION)
+
 LayerSamples sampleLayer(float2 uv0, float2 uv1)
 {
     LayerSamples s;
-    s.clearcoat = clearcoatTexture.Sample(clearcoatSampler, textureUVExt(uv0, uv1, TEX_EXT_CLEARCOAT));
-    s.clearcoatRoughness =
-        clearcoatRoughnessTexture.Sample(clearcoatSampler, textureUVExt(uv0, uv1, TEX_EXT_CLEARCOAT_ROUGHNESS));
-    s.clearcoatNormal =
-        clearcoatNormalTexture.Sample(clearcoatSampler, textureUVExt(uv0, uv1, TEX_EXT_CLEARCOAT_NORMAL));
-    s.sheenColor = sheenColorTexture.Sample(sheenSampler, textureUVExt(uv0, uv1, TEX_EXT_SHEEN_COLOR));
-    s.sheenRoughness = sheenRoughnessTexture.Sample(sheenSampler, textureUVExt(uv0, uv1, TEX_EXT_SHEEN_ROUGHNESS));
-    s.specular = specularTexture.Sample(specularSampler, textureUVExt(uv0, uv1, TEX_EXT_SPECULAR));
-    s.specularColor = specularColorTexture.Sample(specularSampler, textureUVExt(uv0, uv1, TEX_EXT_SPECULAR_COLOR));
-    s.iridescence = iridescenceTexture.Sample(iridescenceSampler, textureUVExt(uv0, uv1, TEX_EXT_IRIDESCENCE));
-    s.iridescenceThickness =
-        iridescenceThicknessTexture.Sample(iridescenceSampler, textureUVExt(uv0, uv1, TEX_EXT_IRIDESCENCE_THICKNESS));
-    s.anisotropy = anisotropyTexture.Sample(anisotropySampler, textureUVExt(uv0, uv1, TEX_EXT_ANISOTROPY));
-    s.retroreflection =
-        retroreflectionTexture.Sample(anisotropySampler, textureUVExt(uv0, uv1, TEX_EXT_RETROREFLECTION));
+    s.clearcoat = sampleClearcoat(uv0, uv1);
+    s.clearcoatRoughness = sampleClearcoatRoughness(uv0, uv1);
+    s.clearcoatNormal = sampleClearcoatNormal(uv0, uv1);
+    s.sheenColor = sampleSheenColor(uv0, uv1);
+    s.sheenRoughness = sampleSheenRoughness(uv0, uv1);
+    s.specular = sampleSpecular(uv0, uv1);
+    s.specularColor = sampleSpecularColor(uv0, uv1);
+    s.iridescence = sampleIridescence(uv0, uv1);
+    s.iridescenceThickness = sampleIridescenceThickness(uv0, uv1);
+    s.anisotropy = sampleAnisotropy(uv0, uv1);
+    s.retroreflection = sampleRetroreflection(uv0, uv1);
     return s;
 }
 
@@ -303,9 +355,9 @@ float3 getIBLRadianceCharlie(float3 n, float3 v, float sheenRoughness, float3 sh
 
 #if FG_TRANSMISSION_VOLUME
 
-// The TRANS group's texture samples (plan F6 Task 7; textures.glsl get<Slot>UV + texture()): transmission and thickness
-// through the transmission sampler (the thickness texture shares it, plan F6 Task 4), the diffuse-transmission pair
-// through its own (plan F6 Task 8: getDiffuseTransmissionInfo).
+// The TRANS group's texture samples (plan F6 Task 7; textures.glsl get<Slot>UV + texture()): with one sampler per extension
+// (extFlags.z = 0) transmission and thickness use the transmission sampler (plan F6 Task 4), the diffuse-transmission pair
+// its own (plan F6 Task 8: getDiffuseTransmissionInfo).
 struct TransSamples
 {
     float4 transmission;
@@ -314,15 +366,18 @@ struct TransSamples
     float4 diffuseTransmissionColor;
 };
 
+EXT_SAMPLE_FUNCTION(sampleTransmission, transmissionTexture, transmissionSampler, TEX_EXT_TRANSMISSION)
+EXT_SAMPLE_FUNCTION(sampleThickness, thicknessTexture, transmissionSampler, TEX_EXT_THICKNESS)
+EXT_SAMPLE_FUNCTION(sampleDiffuseTransmission, diffuseTransmissionTexture, diffuseTransmissionSampler, TEX_EXT_DIFFUSE_TRANSMISSION)
+EXT_SAMPLE_FUNCTION(sampleDiffuseTransmissionColor, diffuseTransmissionColorTexture, diffuseTransmissionSampler, TEX_EXT_DIFFUSE_TRANSMISSION_COLOR)
+
 TransSamples sampleTrans(float2 uv0, float2 uv1)
 {
     TransSamples s;
-    s.transmission = transmissionTexture.Sample(transmissionSampler, textureUVExt(uv0, uv1, TEX_EXT_TRANSMISSION));
-    s.thickness = thicknessTexture.Sample(transmissionSampler, textureUVExt(uv0, uv1, TEX_EXT_THICKNESS));
-    s.diffuseTransmission = diffuseTransmissionTexture.Sample(diffuseTransmissionSampler,
-                                                              textureUVExt(uv0, uv1, TEX_EXT_DIFFUSE_TRANSMISSION));
-    s.diffuseTransmissionColor = diffuseTransmissionColorTexture.Sample(
-        diffuseTransmissionSampler, textureUVExt(uv0, uv1, TEX_EXT_DIFFUSE_TRANSMISSION_COLOR));
+    s.transmission = sampleTransmission(uv0, uv1);
+    s.thickness = sampleThickness(uv0, uv1);
+    s.diffuseTransmission = sampleDiffuseTransmission(uv0, uv1);
+    s.diffuseTransmissionColor = sampleDiffuseTransmissionColor(uv0, uv1);
     return s;
 }
 

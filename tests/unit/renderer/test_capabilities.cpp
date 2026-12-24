@@ -487,7 +487,7 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
         expectRow(rows, "T1", "KHR_materials_transmission", FeatureState::Off, "r.Transmission.Enable = 0"); // Task 7
     }
     // Synthetic caps: 12 samplers per stage. Base PBR binds 8 (frame 2, shadow 1, material 5); LAYER adds 5 material
-    // samplers (13), TRANS 2 material + 1 transmission target (11), both 16.
+    // samplers (13), TRANS 4 material + 1 transmission target (13), both 16.
     eng::rhi::DeviceCaps twelve = caps().t1;
     twelve.maxBindingsPerStage.sampler = 12;
     // Each drawn material's extension set (AssetUsage::materialExtensions) is fitted as the draws fit it.
@@ -500,18 +500,22 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
     AssetUsage tr;
     tr.extensionsUsed = {"KHR_materials_transmission"};
     tr.materialExtensions = {kExtTransmission};
-    expectRow(resolve(twelve, &tr), "12 samplers", "KHR_materials_transmission", FeatureState::On,
-              "transmission pass: 1024\u00b2, mips, environment + opaque + blend"); // 11 <= 12: the group fits
+    expectRow(resolve(twelve, &tr), "12 samplers", "KHR_materials_transmission", FeatureState::Fallback,
+              "base PBR: TRANS group dropped (13 samplers > 12)");
+    eng::rhi::DeviceCaps thirteen = caps().t1;
+    thirteen.maxBindingsPerStage.sampler = 13;
+    expectRow(resolve(thirteen, &tr), "13 samplers", "KHR_materials_transmission", FeatureState::On,
+              "transmission pass: 1024\u00b2, mips, environment + opaque + blend"); // 13 <= 13: the group fits
     AssetUsage both;
     both.extensionsUsed = {"KHR_materials_sheen", "KHR_materials_volume"};
     both.materialExtensions = {kExtSheen | kExtVolume}; // one material with both groups
     {
-        // LAYER1_TRANS1 = 16 > 12: LAYER is dropped first (TRANS alone fits).
-        const std::vector<FeatureStatus> rows = resolve(twelve, &both);
-        expectRow(rows, "12 samplers", "KHR_materials_sheen", FeatureState::Fallback,
-                  "base PBR: LAYER group dropped (16 samplers > 12)");
+        // LAYER1_TRANS1 = 16 > 13: LAYER is dropped first (TRANS alone fits).
+        const std::vector<FeatureStatus> rows = resolve(thirteen, &both);
+        expectRow(rows, "13 samplers", "KHR_materials_sheen", FeatureState::Fallback,
+                  "base PBR: LAYER group dropped (16 samplers > 13)");
         // Plan F6 Task 7: the material has volume but no transmission (nothing for volume to act on).
-        expectRow(rows, "12 samplers", "KHR_materials_volume", FeatureState::Off, "needs KHR_materials_transmission");
+        expectRow(rows, "13 samplers", "KHR_materials_volume", FeatureState::Off, "needs KHR_materials_transmission");
     }
     eng::rhi::DeviceCaps ten = caps().t1;
     ten.maxBindingsPerStage.sampler = 10;
@@ -520,10 +524,10 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
         expectRow(rows, "10 samplers", "KHR_materials_sheen", FeatureState::Fallback,
                   "base PBR: LAYER group dropped (16 samplers > 10)");
         expectRow(rows, "10 samplers", "KHR_materials_volume", FeatureState::Fallback,
-                  "base PBR: TRANS group dropped (11 samplers > 10)");
+                  "base PBR: TRANS group dropped (13 samplers > 10)");
     }
     // Plan F6 Task 4 review: LAYER and TRANS on two different materials. Each draw's key fits 13..15 samplers (LAYER1
-    // 13, TRANS1 11), so no row drops a group; the same extensions on one material (LAYER1_TRANS1 16) drop LAYER.
+    // 13, TRANS1 13), so no row drops a group; the same extensions on one material (LAYER1_TRANS1 16) drop LAYER.
     AssetUsage split = both;
     split.materialExtensions = {kExtSheen, kExtVolume};
     for (const uint32_t limit : {13u, 15u}) {
@@ -547,10 +551,10 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
     // The shared rule (Passes.cpp keys use it too).
     using eng::renderer::MaterialKeyBits;
     std::string why;
-    const MaterialKeyBits kept = eng::renderer::fitMaterialBindings(MaterialKeyBits{false, true, true}, twelve, &why);
+    const MaterialKeyBits kept = eng::renderer::fitMaterialBindings(MaterialKeyBits{false, true, true}, thirteen, &why);
     CHECK_FALSE(kept.layer);
     CHECK(kept.transmission);
-    CHECK(why == "base PBR: LAYER group dropped (16 samplers > 12)");
+    CHECK(why == "base PBR: LAYER group dropped (16 samplers > 13)");
     CHECK(eng::renderer::fitMaterialBindings(MaterialKeyBits{false, true, true}, caps().t1, nullptr).layer);
     // Device tables (docs/caps) bind every group: 16 samplers at every D3D11 level, Vulkan far more.
     for (const eng::rhi::DeviceCaps* c : {&caps().t0, &caps().t1, &caps().t2, &caps().warp}) {

@@ -57,7 +57,8 @@ PermutationKey permutationFor(int tier, const DeformPlan& plan, bool skinned, bo
 
 // Plan F6 Task 4 (spec §6.2 "FALLBACK by texture count", Review Focus 4): the samplers per stage a pbr key binds
 // once every group body samples its textures: 8 base (frame env + LUT, shadow atlas, 5 material), + 5 LAYER (clearcoat,
-// sheen, specular, iridescence, anisotropy), + 3 TRANS (transmission, diffuse transmission, the transmission target).
+// sheen, specular, iridescence, anisotropy), + 3 TRANS (transmission, diffuse transmission, the transmission target; + 2 of
+// the LAYER registers in a key without LAYER, material_ext.hlsli).
 uint32_t pbrSamplerBudget(const MaterialKeyBits& material);
 // The groups of `material` a device can bind: while pbrSamplerBudget > caps.maxBindingsPerStage.sampler, LAYER is
 // dropped first, then TRANS. `why` (optional) gets the first drop: "base PBR: <LAYER|TRANS> group dropped (<n>

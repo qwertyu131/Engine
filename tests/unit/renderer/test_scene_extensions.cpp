@@ -23,8 +23,8 @@
 //                Review Focus 1): pointers animate ior to -1 / 0.5 and emissive strength to -1 / 3e38; on Vulkan,
 //                D3D11 and D3D11 FL10_0 the centre stays non-black (no NaN), the clamped ior renders the same at both
 //                keys, 3e38 saturates, and one "clamped" warning per material and property.
-//   clearcoat    tests/assets/f06/clearcoat_samplers.gltf (F6 Task 5, Review Focus 4): two clearcoat samplers (REPEAT,
-//                CLAMP): the warning, and the probes at u = 0.25 / 0.75 / 1.25 show the first slot's REPEAT wrap.
+//   samplers     tests/assets/f06/clearcoat_samplers.gltf (F6 Task 5) and specular_samplers.gltf: two textures of one
+//                extension with different wrap modes; the probes at u = 0.25 / 0.75 / 1.25 show each texture's own wrap.
 //   mip none     tests/assets/f06/mip_none_shared.gltf: a sampler without mipmapping shows the texels of level 0 although
 //                another material mipmaps the image (+ FL10_0).
 //   clearcoat F0 tests/assets/f06/clearcoat_ior2.gltf: KHR_materials_ior does not change the coat's reflection (+ FL10_0).
@@ -336,13 +336,15 @@ TEST_CASE("KHR_materials_ior: ior 2 reflects more than ior off; the special valu
 }
 
 
-// Plan F6 Task 5 (Review Focus 4): tests/assets/f06/clearcoat_samplers.gltf. TEXCOORD_0 spans u = 0..2 across the quad
-// (x = -1..1); clearcoatTexture (a 2 x 1 black | white texture) uses a REPEAT sampler, clearcoatRoughnessTexture the
-// same image through a CLAMP_TO_EDGE sampler. One sampler per extension: the loader-side warning names the first slot,
-// and both textures sample with REPEAT, so u = 1.25 (black texel, clearcoat 0) renders as u = 0.25 and darker than
-// u = 0.75 (white texel, clearcoat 1); with the CLAMP sampler u = 1.25 would sample the white texel. Black rough base:
-// the clearcoat reflection is the only bright term. Vulkan / D3D11 (+ FL10_0, the CPU IBL path).
-TEST_CASE("KHR_materials_clearcoat: two samplers warn and render with the first slot's REPEAT sampler (+ FL10_0)") {
+// tests/assets/f06/clearcoat_samplers.gltf and specular_samplers.gltf: TEXCOORD_0 spans u = 0..2 across the quad (x = -1..1)
+// and two textures of one extension use the same 2 x 1 image (black | white) with different wrap modes; the second one, or
+// the one that decides the colour, is REPEAT: u = 1.25 is the black texel again (as u = 0.25) and darker than u = 0.75 (the
+// white one). CLAMP_TO_EDGE would give the white texel there.
+//   clearcoat_samplers  clearcoatTexture REPEAT, clearcoatRoughnessTexture CLAMP: the first texture's sampler;
+//   specular_samplers   specularTexture CLAMP, specularColorTexture REPEAT: the second texture's own sampler. With one
+//                       sampler per extension it was drawn with CLAMP and u = 1.25 was bright.
+// Black rough base: the extension's reflection is the only bright term. Vulkan / D3D12 / D3D11 (+ FL10_0).
+TEST_CASE("two textures of one extension keep their own samplers, no warning (+ FL10_0)") {
     std::vector<eng::RendererDesc> descs{g_desc};
     if (g_desc.backend == eng::rhi::Backend::D3D11) {
         descs.push_back(g_desc);
@@ -351,44 +353,44 @@ TEST_CASE("KHR_materials_clearcoat: two samplers warn and render with the first 
     for (const eng::RendererDesc& base : descs) {
         CAPTURE(base.d3d11FeatureLevelCap);
         g_desc = base;
-        Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f06" / "clearcoat_samplers.gltf");
-        // A front view: the quad (z = 0, x and y in [-1, 1]) fills the middle of the frame.
-        eng::Camera cam = f.camera;
-        cam.position = {0.0f, 0.0f, 3.0f};
-        cam.target = {0.0f, 0.0f, 0.0f};
-        cam.up = {0.0f, 1.0f, 0.0f};
-        f.r->setCamera(cam);
-        const eng::Image img = render(f);
-        const int y = int(kSize) / 2;
-        int x0 = -1, x1 = -1; // the quad's pixel run on the middle row
-        for (int x = 0; x < int(kSize); ++x) {
-            if (!isBackground(pixel(img, x, y))) {
-                x0 = x0 < 0 ? x : x0;
-                x1 = x;
+        for (const char* file : {"clearcoat_samplers.gltf", "specular_samplers.gltf"}) {
+            CAPTURE(file);
+            Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f06" / file);
+            // A front view: the quad (z = 0, x and y in [-1, 1]) fills the middle of the frame.
+            eng::Camera cam = f.camera;
+            cam.position = {0.0f, 0.0f, 3.0f};
+            cam.target = {0.0f, 0.0f, 0.0f};
+            cam.up = {0.0f, 1.0f, 0.0f};
+            f.r->setCamera(cam);
+            const eng::Image img = render(f);
+            const int y = int(kSize) / 2;
+            int x0 = -1, x1 = -1; // the quad's pixel run on the middle row
+            for (int x = 0; x < int(kSize); ++x) {
+                if (!isBackground(pixel(img, x, y))) {
+                    x0 = x0 < 0 ? x : x0;
+                    x1 = x;
+                }
             }
+            REQUIRE(x0 >= 0);
+            REQUIRE(x1 > x0 + 40);
+            const auto at = [&](float u) { // u in [0, 2] across the quad
+                const std::array<int, 3> p = pixel(img, x0 + int(std::lround(float(x1 - x0) * u / 2.0f)), y);
+                return p[0] + p[1] + p[2];
+            };
+            const int u025 = at(0.25f), u075 = at(0.75f), u125 = at(1.25f);
+            CAPTURE(u025);
+            CAPTURE(u075);
+            CAPTURE(u125);
+            MESSAGE(std::string(file) << " R+G+B (FL cap " << base.d3d11FeatureLevelCap << "): u 0.25 " << u025
+                                      << ", 0.75 " << u075 << ", 1.25 " << u125);
+            CHECK(std::abs(u125 - u025) <= 9); // the same (black) texel: REPEAT
+            CHECK(u075 > u125 + 30);           // the white texel: clearcoat 1
+            const eng::AssetInfo* info = f.r->assetInfo(f.asset);
+            REQUIRE(info);
+            CHECK(std::none_of(info->messages.begin(), info->messages.end(),
+                               [](const std::string& m) { return m.find("sampler") != std::string::npos; }));
+            done(f);
         }
-        REQUIRE(x0 >= 0);
-        REQUIRE(x1 > x0 + 40);
-        const auto at = [&](float u) { // u in [0, 2] across the quad
-            const std::array<int, 3> p = pixel(img, x0 + int(std::lround(float(x1 - x0) * u / 2.0f)), y);
-            return p[0] + p[1] + p[2];
-        };
-        const int u025 = at(0.25f), u075 = at(0.75f), u125 = at(1.25f);
-        CAPTURE(u025);
-        CAPTURE(u075);
-        CAPTURE(u125);
-        MESSAGE("clearcoat_samplers R+G+B (FL cap " << base.d3d11FeatureLevelCap << "): u 0.25 " << u025 << ", 0.75 "
-                                                    << u075 << ", 1.25 " << u125);
-        CHECK(std::abs(u125 - u025) <= 9); // the same (black) texel: REPEAT
-        CHECK(u075 > u125 + 30);           // the white texel: clearcoat 1
-        const eng::AssetInfo* info = f.r->assetInfo(f.asset);
-        REQUIRE(info);
-        const std::string want = "material 0: KHR_materials_clearcoat.clearcoatRoughnessTexture sampler differs, uses "
-                                 "KHR_materials_clearcoat.clearcoatTexture's";
-        CHECK(std::count_if(info->messages.begin(), info->messages.end(), [&](const std::string& m) {
-                  return m.starts_with("[warning]") && m.find(want) != std::string::npos;
-              }) == 1);
-        done(f);
     }
     g_desc = descs.front();
 }

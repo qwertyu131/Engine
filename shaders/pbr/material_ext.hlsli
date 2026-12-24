@@ -49,7 +49,8 @@
 #if FG_CLEARCOAT_SHEEN_SPEC || FG_TRANSMISSION_VOLUME
 cbuffer MaterialExt : register(b11, space2)
 {
-    uint4 extFlags;              // x = EXT_* bits, y = has-texture bit per TEX_EXT_* slot, z / w reserved 0
+    uint4 extFlags;              // x = EXT_* bits, y = has-texture bit per TEX_EXT_* slot, z = 1: every slot picks its
+                                 // sampler by index (texCoordSetsExt), 0: one sampler per extension; w reserved 0
     float4 clearcoat;            // factor, roughnessFactor, normal scale, -
     float4 sheen;                // colour rgb, roughnessFactor
     float4 specular;             // colour rgb, factor
@@ -60,13 +61,16 @@ cbuffer MaterialExt : register(b11, space2)
     float4 diffuseTransmission;  // colour rgb, factor
     float4 retroreflection;      // retroreflectionFactor, -, -, - (plan F6 Task 6, README "Extending Materials")
     float4 uvTransformExt[2 * TEX_EXT_SLOTS]; // KHR_texture_transform rows of each extension slot
-    uint4 texCoordSetsExt[4];    // TEXCOORD_n per slot, 4 per uint4
+    uint4 texCoordSetsExt[4];    // per slot, 4 per uint4: TEXCOORD_n in bits 0..7, the sampler index (EXT_SAMPLER_*
+                                 // below; read when extFlags.z = 1) in bits 8..15
 };
 #endif
 
 #if FG_CLEARCOAT_SHEEN_SPEC
 // LAYER: clearcoat x 3, sheen x 2, specular x 2, iridescence x 2, anisotropy x 1, retroreflection x 1 (plan F6 Task 6);
-// one sampler per extension, except retroreflection, which shares the anisotropy sampler (16-sampler budget).
+// one sampler per extension, except retroreflection, which shares the anisotropy sampler (16-sampler budget). A material
+// whose extension uses several glTF samplers takes the same registers as a list of its distinct samplers instead
+// (extFlags.z = 1): its slots pick theirs by index, so the budget holds and no texture gets another one's wrap or filter.
 Texture2D<float4> clearcoatTexture : register(t12, space2);
 Texture2D<float4> clearcoatRoughnessTexture : register(t13, space2);
 Texture2D<float4> clearcoatNormalTexture : register(t14, space2);
@@ -90,13 +94,18 @@ Texture2D<float4> sheenELutTexture : register(t8, space0);    // u_SheenELUT
 #endif
 
 #if FG_TRANSMISSION_VOLUME
-// TRANS: transmission, thickness (volume), diffuse transmission x 2; the transmission sampler is shared by thickness.
+// TRANS: transmission, thickness (volume), diffuse transmission x 2; the transmission sampler is shared by thickness. Without
+// the LAYER group two of its sampler registers are declared too: with them the four textures can have four samplers.
 Texture2D<float4> transmissionTexture : register(t27, space2);
 Texture2D<float4> thicknessTexture : register(t28, space2);
 Texture2D<float4> diffuseTransmissionTexture : register(t29, space2);
 Texture2D<float4> diffuseTransmissionColorTexture : register(t30, space2);
 SamplerState transmissionSampler : register(s31, space2);
 SamplerState diffuseTransmissionSampler : register(s32, space2);
+#if !FG_CLEARCOAT_SHEEN_SPEC
+SamplerState clearcoatSampler : register(s22, space2);
+SamplerState sheenSampler : register(s23, space2);
+#endif
 // View / pass: the transmission target (u_TransmissionFramebufferSampler, plan F6 Task 7).
 Texture2D<float4> transmissionFramebufferTexture : register(t4, space1);
 SamplerState transmissionFramebufferSampler : register(s5, space1);
@@ -104,5 +113,14 @@ SamplerState transmissionFramebufferSampler : register(s5, space1);
 // shadowSampler: lights.hlsli shadows the light that passes through the object with it.
 Texture2D<float> shadowAtlasOpaque : register(t6, space1);
 #endif
+
+// The sampler index of a slot (texCoordSetsExt bits 8..15; engine/renderer/GpuModel.h extSamplers order).
+#define EXT_SAMPLER_CLEARCOAT 0u
+#define EXT_SAMPLER_SHEEN 1u
+#define EXT_SAMPLER_SPECULAR 2u
+#define EXT_SAMPLER_IRIDESCENCE 3u
+#define EXT_SAMPLER_ANISOTROPY 4u
+#define EXT_SAMPLER_TRANSMISSION 5u
+#define EXT_SAMPLER_DIFFUSE_TRANSMISSION 6u
 
 #endif // MATERIAL_EXT_HLSLI

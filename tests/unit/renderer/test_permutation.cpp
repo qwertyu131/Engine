@@ -376,7 +376,7 @@ TEST_CASE("plan F6 Task 4: ClearCoatTest uses LAYER1 keys; r.Material.Clearcoat 
     }
 }
 
-TEST_CASE("plan F6 Task 4 (Review Focus 4): clearcoat textures with two samplers warn and use the first's (T2)") {
+TEST_CASE("plan F6 Task 4 (Review Focus 4): clearcoat textures with two samplers: LAYER key, no warning (T2)") {
     for (const eng::rhi::Backend b : kT2Backends) {
         CAPTURE(eng::rhi::toString(b));
         auto r = make(desc(b));
@@ -388,11 +388,9 @@ TEST_CASE("plan F6 Task 4 (Review Focus 4): clearcoat textures with two samplers
         CHECK(hasKey(keysAfterFrame(*r, *s), "T2_SKIN0_MORPH0_UNLIT0_LAYER1_TRANS0"));
         const eng::AssetInfo* info = r->assetInfo(*a);
         REQUIRE(info);
-        const std::string want = "material 0: KHR_materials_clearcoat.clearcoatRoughnessTexture sampler differs, uses "
-                                 "KHR_materials_clearcoat.clearcoatTexture's";
-        CHECK(std::count_if(info->messages.begin(), info->messages.end(), [&](const std::string& m) {
-                  return m.starts_with("[warning]") && m.find(want) != std::string::npos;
-              }) == 1);
+        // Each texture has its own sampler (test_gpu_model.cpp "samplers"), so nothing is reported.
+        CHECK(std::none_of(info->messages.begin(), info->messages.end(),
+                           [](const std::string& m) { return m.find("sampler") != std::string::npos; }));
         REQUIRE(r->finish().has_value());
         CHECK(r->validationErrorCount() == 0);
     }

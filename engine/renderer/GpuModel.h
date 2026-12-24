@@ -72,12 +72,16 @@ std::string materialClampWarning(int index, uint32_t clamped, float emissiveStre
 // with the LAYER / TRANS feature groups. Extension texture slots (TEX_EXT_* order) and their samplers below.
 // Plan F6 Task 6: slot 14 = KHR_materials_retroreflection.retroreflectionTexture (not in the plan's Task 4 slot list;
 // appended so the TRANS slots keep their indices). It shares the anisotropy sampler (LAYER1_TRANS1 already binds the
-// D3D11 maximum of 16 samplers per stage): the first present texture of the two, in slot order, gives the sampler.
+// D3D11 maximum of 16 samplers per stage).
+// A material whose extension textures share a sampler slot but not the glTF sampler uses the 7 slots as a list of its
+// distinct samplers (extFlags.z = 1), each texture with its own: up to 7 distinct ones with both groups, 5 with LAYER only
+// (11 textures), 4 with TRANS only (all of its textures). Past that a texture gets the first sampler, with a warning.
 inline constexpr uint32_t kExtSlots = 15;
 inline constexpr uint32_t kExtSamplers = 7; // clearcoat, sheen, specular, iridescence, anisotropy (+ retroreflection),
                                             // transmission (+ thickness), diffuse transmission
 struct MaterialExtCB {
-    uint32_t extFlags[4];            // x: kExt* bits below; y: has-texture bit per extension slot; z, w reserved 0
+    uint32_t extFlags[4];            // x: kExt* bits below; y: has-texture bit per extension slot; z = 1: samplers by index
+                                     // (texCoordSetsExt), 0: one per extension; w reserved 0
     float clearcoat[4];              // factor, roughnessFactor, normal scale, -
     float sheen[4];                  // colour rgb, roughnessFactor
     float specular[4];               // colour rgb, factor
@@ -88,7 +92,7 @@ struct MaterialExtCB {
     float diffuseTransmission[4];    // colour rgb, factor
     float retroreflection[4];        // retroreflectionFactor, -, -, - (plan F6 Task 6, README "Extending Materials")
     float uvTransformExt[30][4];     // 15 extension slots x 2 rows (TEX_EXT_* order of material_ext.hlsli)
-    uint32_t texCoordSetsExt[4][4];  // 15 slots, 4 per uint4
+    uint32_t texCoordSetsExt[4][4];  // 15 slots, 4 per uint4: TEXCOORD_n | extSamplers index << 8
 };
 static_assert(sizeof(MaterialExtCB) == 704);
 enum ExtBit : uint32_t { kExtClearcoat = 1, kExtSheen = 2, kExtSpecular = 4, kExtIridescence = 8, kExtAnisotropy = 16,
@@ -181,8 +185,8 @@ struct GpuMaterial {
     std::array<rhi::TextureHandle, 5> textures{};
     std::array<rhi::SamplerHandle, 5> samplers{};
     // Plan F6 Task 4: the MaterialExt constants and the extension textures (TEX_EXT_* order; 1 x 1 defaults: white,
-    // the clearcoat normal flat (0.5, 0.5, 1)) and samplers (one per extension: the sampler of its first present
-    // texture in schema order).
+    // the clearcoat normal flat (0.5, 0.5, 1)) and samplers (one per extension, or the material's distinct samplers:
+    // kExtSamplers above).
     MaterialExtCB ext{};
     rhi::BufferHandle extCbuffer;
     std::array<rhi::TextureHandle, kExtSlots> extTextures{};

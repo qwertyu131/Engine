@@ -327,6 +327,11 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 | KHR_animation_pointer: `/materials/{m}/extensions/KHR_materials_iridescence/{iridescenceFactor, iridescenceIor, iridescenceThicknessMinimum, iridescenceThicknessMaximum}`, `.../KHR_materials_anisotropy/{anisotropyStrength, anisotropyRotation}` and the `KHR_texture_transform` of their textures animate (were Off "renders from F6"); `.../KHR_materials_retroreflection/*` is Unsupported ("cannot animate", the README marks no property animatable and Sample-Renderer has no retroreflection) | Sample-Renderer's `animatedProperties` of the two extensions; posed values are clamped to the schema range with one warning per material and property, as Task 5. Task 6 review (Review Focus 1): `iridescenceIor` and `iridescenceThicknessMinimum` / `Maximum` also have a finite maximum of 1e6 (static file values and posed values; `scene::kMaxIridescenceIor` / `kMaxIridescenceThickness`): 3e38 is valid per schema but overflowed float in evalIridescence (a black surface). The warning reads `material <i>: <extension>.<property> <value> outside [<min>, <max>], clamped to <value> (warned once per material and property)` |
 | `KHR_materials_retroreflection.retroreflectionTexture` shares the anisotropy sampler (one warning "sampler differs, uses <first slot>'s" when their glTF samplers differ) | the LAYER1_TRANS1 key already binds the D3D11 maximum of 16 samplers per stage; the plan's Task 4 slot list had no retroreflection texture (slot 14, `MaterialExtCB` 704 bytes / 15 slots; accepted by the plan owner, decision answer 4, 2026-12-05) |
 
+Later change to the last row: the textures of one extension no longer share a sampler when their glTF samplers differ. The
+material's distinct samplers take the registers its key has (LAYER 5, TRANS 4, both 7; the 16-sampler maximum stays) and
+the shader picks one by index, so "sampler differs, uses ..." is gone; a material whose extension textures use more
+different samplers than that warns "needs a sampler beyond the <n> different ones ..." and uses the first.
+
 ## F6 (plan F6 Task 7): transmission pass, volume, dispersion, T0 fallback
 
 | Change | Why |

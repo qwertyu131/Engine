@@ -87,8 +87,9 @@ PermutationKey permutationFor(int tier, const DeformPlan& plan, bool skinned, bo
 uint32_t pbrSamplerBudget(const MaterialKeyBits& material) {
     // shaders/common/bindings.hlsli + shaders/pbr/material_ext.hlsli: envSampler, brdfLutSampler, shadowSampler and the
     // five base material samplers; LAYER clearcoat / sheen / specular / iridescence / anisotropy (the Charlie and
-    // sheen-E LUTs use envSampler / brdfLutSampler); TRANS transmission, diffuse transmission and the target's sampler.
-    return 8u + (material.layer ? 5u : 0u) + (material.transmission ? 3u : 0u);
+    // sheen-E LUTs use envSampler / brdfLutSampler); TRANS transmission, diffuse transmission and the target's sampler,
+    // and without LAYER two of its registers (a sampler for each of the four TRANS textures).
+    return 8u + (material.layer ? 5u : 0u) + (material.transmission ? (material.layer ? 3u : 5u) : 0u);
 }
 
 MaterialKeyBits fitMaterialBindings(MaterialKeyBits material, const rhi::DeviceCaps& caps, std::string* why) {

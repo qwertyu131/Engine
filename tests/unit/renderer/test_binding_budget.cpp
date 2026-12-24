@@ -6,7 +6,7 @@
 //   limits      every pbr key, per stage: <= 16 samplers, <= 128 shader resource views (textures + read-only storage
 //               buffers), <= 14 cbuffers (the D3D11 limits of docs/caps/d3d11-fl1*-*.json, every feature level);
 //   declared    every pbr key's samplers per stage <= pbrSamplerBudget(its LAYER / TRANS bits) (8 base, + 5 LAYER,
-//               + 3 TRANS: the counts the resolver's group drop uses, Permutation.h); DXC / FXC strip unsampled
+//               + 3 TRANS, + 5 TRANS without LAYER: the counts the resolver's group drop uses, Permutation.h); DXC / FXC strip unsampled
 //               bindings while a group's body is a stub, so the reflection may be lower (plan Tasks 5-8 fill them);
 //               plan F6 Task 8: every body is filled, so every LAYER1_TRANS1 pixel stage reflects exactly 16 samplers;
 //   base keys   every LAYER0_TRANS0 key has exactly the space 0..3 resource lists of its Task 3 key
@@ -138,7 +138,7 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
     CHECK(baseKeys == 2 * (8 + 16)); // VSMain + PSMain of every Task 3 key
     CHECK(eng::renderer::pbrSamplerBudget({}) == 8);
     CHECK(eng::renderer::pbrSamplerBudget({false, true, false}) == 13);
-    CHECK(eng::renderer::pbrSamplerBudget({false, false, true}) == 11);
+    CHECK(eng::renderer::pbrSamplerBudget({false, false, true}) == 13);
     CHECK(eng::renderer::pbrSamplerBudget({false, true, true}) == 16);
 }
 

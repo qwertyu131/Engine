@@ -22,7 +22,8 @@ Layout:
                ior0 (Task 3 follow-up: KHR_materials_ior 2 and the special value 0 on a black quad),
                pointer_ior_invalid / pointer_emissive_strength_invalid (Task 3 review: animation pointers to an ior of
                -1 / 0.5 and an emissive strength of -1 / 3e38, which the renderer clamps with a warning),
-               clearcoat_samplers (Task 5: REPEAT and CLAMP clearcoat samplers, u = 0..2), pointer_sheen (Task 5: an
+               clearcoat_samplers (Task 5: REPEAT and CLAMP clearcoat samplers, u = 0..2), specular_samplers (the same
+               with KHR_materials_specular, the second texture REPEAT), pointer_sheen (Task 5: an
                animated sheenColorFactor), iridescence_thickness_huge / iridescence_ior_huge / iridescence_both_huge /
                pointer_iridescence_thickness (Task 6 review: a metal quad with iridescenceThicknessMaximum and / or
                iridescenceIor 3e38, static or animated, which the renderer clamps to a finite bound with a warning),
@@ -374,8 +375,8 @@ def fixtures() -> dict[str, bytes]:
                                     "KHR_animation_pointer": {"pointer": f"/materials/0/extensions/{ext}/{prop}"}}}}]}]
         files[name] = d.use("KHR_animation_pointer").bytes()
     # clearcoat_two_samplers (plan F6 Task 4, Review Focus 4): clearcoatTexture through texture 0 (sampler 0, LINEAR
-    # mipmapped) and clearcoatRoughnessTexture through texture 1 (the same image, sampler 1, NEAREST): one sampler per
-    # extension, so the roughness texture uses clearcoatTexture's sampler, with the warning.
+    # mipmapped) and clearcoatRoughnessTexture through texture 1 (the same image, sampler 1, NEAREST): two samplers in one
+    # extension.
     d = Doc()
     d.doc["samplers"].append({"magFilter": 9728, "minFilter": 9728, "wrapS": 33071, "wrapT": 33071})
     d.doc["textures"].append({"source": 0, "sampler": 1})
@@ -384,10 +385,9 @@ def fixtures() -> dict[str, bytes]:
         "clearcoatRoughnessTexture": {"index": 1}}).bytes()
     # clearcoat_samplers (plan F6 Task 5, Review Focus 4): TEXCOORD_0 spans u = 0..2 across the quad; a 2 x 1 texture
     # (left black, right white, NEAREST). clearcoatTexture uses sampler 0 (REPEAT), clearcoatRoughnessTexture the same
-    # image through sampler 1 (CLAMP_TO_EDGE). One sampler per extension: both use clearcoatTexture's REPEAT sampler
-    # (with the "sampler differs" warning), so u = 1.25 samples the black texel (no clearcoat) as u = 0.25 does; with
-    # the CLAMP sampler it would sample the white one (clearcoat 1) as u = 0.75 does. A black, rough base: the clearcoat
-    # reflection is what the probes see.
+    # image through sampler 1 (CLAMP_TO_EDGE). u = 1.25 samples clearcoatTexture's black texel (no clearcoat) as u = 0.25
+    # does; with the CLAMP sampler it would sample the white one (clearcoat 1) as u = 0.75 does. A black, rough base: the
+    # clearcoat reflection is what the probes see.
     d = Doc()
     d.prim["attributes"]["TEXCOORD_0"] = d.add(f32([0, 1, 2, 1, 2, 0, 0, 0]), "VEC2", 4, target=34962)
     d.doc["images"] = [{"uri": "data:image/png;base64," + base64.b64encode(
@@ -401,6 +401,14 @@ def fixtures() -> dict[str, bytes]:
     files["clearcoat_samplers.gltf"] = d.ext("KHR_materials_clearcoat", {
         "clearcoatFactor": 1.0, "clearcoatTexture": {"index": 0}, "clearcoatRoughnessFactor": 0.0,
         "clearcoatRoughnessTexture": {"index": 1}}).bytes()
+    # specular_samplers: the same quad, image and samplers with KHR_materials_specular. The first texture (specularTexture:
+    # alpha 1 everywhere) uses CLAMP, the second (specularColorTexture, F0 = 0.04 x 20 x the texel) REPEAT: u = 1.25 is the
+    # black texel only with the second texture's own sampler.
+    del d.material["extensions"]
+    d.doc["extensionsUsed"] = []
+    files["specular_samplers.gltf"] = d.ext("KHR_materials_specular", {
+        "specularFactor": 1.0, "specularTexture": {"index": 1}, "specularColorFactor": [20.0, 20.0, 20.0],
+        "specularColorTexture": {"index": 0}}).bytes()
     # pointer_sheen (plan F6 Task 5, test_pointer_facade): a black, rough dielectric quad with KHR_materials_sheen
     # (sheenRoughnessFactor 0.5); sheenColorFactor animated (0, 0, 0) -> (0, 1, 0) over t = 0..1 (LINEAR, held to t = 2)
     # through KHR_animation_pointer: the quad turns green.
