@@ -135,13 +135,14 @@ float D_Charlie_filter(float sheenRoughness, float NdotH)
     return (2.0 + invR) * pow(sin2h, invR * 0.5) / (2.0 * MATH_PI);
 }
 
-// ibl_filtering.frag Charlie(xi, roughness). At roughness 0, pow(xi.y, 0) is 1 or NaN: the sample is skipped by
-// filterColor either way (L = -N or NaN), so level 0 of the sheen cube is black (engine/renderer/IblCpu.cpp, the same).
+// ibl_filtering.frag Charlie(xi, roughness). At roughness 0 the sample is skipped by filterColor (sinTheta = 1, L = -N), so
+// level 0 of the sheen cube is black (engine/renderer/IblCpu.cpp, the same). pow(0, 0) is undefined in HLSL and SPIR-V: 1 or
+// NaN (skipped too) on GPUs, but 0 on Mesa llvmpipe, which gave L = N; hence no pow there.
 MicrofacetDistributionSample Charlie(float2 xi, float roughness)
 {
     MicrofacetDistributionSample charlie;
     const float alpha = roughness * roughness;
-    charlie.sinTheta = pow(xi.y, alpha / (2.0 * alpha + 1.0));
+    charlie.sinTheta = alpha > 0.0 ? pow(xi.y, alpha / (2.0 * alpha + 1.0)) : 1.0;
     charlie.cosTheta = sqrt(1.0 - charlie.sinTheta * charlie.sinTheta);
     charlie.phi = 2.0 * MATH_PI * xi.x;
     charlie.pdf = D_Charlie_filter(alpha, charlie.cosTheta);
