@@ -68,8 +68,9 @@ jobs:
           New-ItemProperty $key -Name 'C:\lavapipe\lvp_icd.x86_64.json' -Value 0 -PropertyType DWord | Out-Null
           vulkaninfoSDK --summary
           if ($LASTEXITCODE -ne 0) { throw "no Vulkan device ($LASTEXITCODE)" }
-      - name: Cache shader toolchain (third_party/tools)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Cached shader toolchain (third_party/tools)
+        id: shader-tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             third_party/tools/dxc
@@ -90,6 +91,15 @@ jobs:
         run: python scripts/fetch_assets.py
       - name: Shader toolchain (DXC, Tint)
         run: python scripts/fetch_shader_tools.py
+      - name: Save the shader toolchain (also when a later step fails)
+        if: steps.shader-tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            third_party/tools/dxc
+            third_party/tools/tint
+            third_party/tools/downloads
+          key: shader-tools-${{ runner.os }}-${{ hashFiles('third_party/tools/tools.lock.json') }}
       - name: Configure
         run: cmake --preset win-msvc -DENG_TEST_TIMEOUT_SCALE=3 # software rendering: cmake/TestTimeouts.cmake
       - name: Build (Debug)
