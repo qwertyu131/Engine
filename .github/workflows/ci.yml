@@ -73,7 +73,7 @@ jobs:
       - name: Shader toolchain (DXC, Tint)
         run: python scripts/fetch_shader_tools.py
       - name: Configure
-        run: cmake --preset win-msvc
+        run: cmake --preset win-msvc -DENG_TEST_TIMEOUT_SCALE=3 # software rendering: cmake/TestTimeouts.cmake
       - name: Build (Debug)
         run: cmake --build --preset win-msvc --config Debug
       - name: Unit tests (ctest; a Skipped shaderc test fails the job)
