@@ -56,55 +56,55 @@ struct VSMain_in
 vertex VSMain_out VSMain(VSMain_in in [[stage_in]], constant type_Frame& Frame [[buffer(0)]], constant type_Object& Object [[buffer(1)]], const device type_StructuredBuffer_v4float& morphDeltas [[buffer(2)]], const device type_StructuredBuffer_float& morphTargetWeights [[buffer(3)]], uint gl_VertexIndex [[vertex_id]])
 {
     VSMain_out out = {};
-    float3 _83;
-    float3 _86;
-    float3 _88;
-    float2 _90;
-    float2 _92;
-    float4 _94;
-    _83 = float3(0.0);
-    _86 = float3(0.0);
-    _88 = float3(0.0);
-    _90 = float2(0.0);
-    _92 = float2(0.0);
-    _94 = float4(0.0);
     float3 _84;
     float3 _87;
     float3 _89;
     float2 _91;
     float2 _93;
     float4 _95;
-    for (uint _96 = 0u; _96 < Object.morphInfo.x; _83 = _84, _86 = _87, _88 = _89, _90 = _91, _92 = _93, _94 = _95, _96++)
+    _84 = float3(0.0);
+    _87 = float3(0.0);
+    _89 = float3(0.0);
+    _91 = float2(0.0);
+    _93 = float2(0.0);
+    _95 = float4(0.0);
+    float3 _85;
+    float3 _88;
+    float3 _90;
+    float2 _92;
+    float2 _94;
+    float4 _96;
+    for (uint _97 = 0u; _97 < Object.morphInfo.x; _84 = _85, _87 = _88, _89 = _90, _91 = _92, _93 = _94, _95 = _96, _97++)
     {
-        uint _107 = ((_96 * Object.morphInfo.y) + gl_VertexIndex) * Object.morphInfo.z;
-        _84 = _83 + (morphDeltas._m0[_107].xyz * morphTargetWeights._m0[_96]);
-        _87 = _86 + (morphDeltas._m0[_107 + 1u].xyz * morphTargetWeights._m0[_96]);
-        _89 = _88 + (morphDeltas._m0[_107 + 2u].xyz * morphTargetWeights._m0[_96]);
+        uint _108 = ((_97 * Object.morphInfo.y) + gl_VertexIndex) * Object.morphInfo.z;
+        _85 = _84 + (morphDeltas._m0[_108].xyz * morphTargetWeights._m0[_97]);
+        _88 = _87 + (morphDeltas._m0[_108 + 1u].xyz * morphTargetWeights._m0[_97]);
+        _90 = _89 + (morphDeltas._m0[_108 + 2u].xyz * morphTargetWeights._m0[_97]);
         if (Object.morphInfo.z >= 5u)
         {
-            uint _127 = _107 + 3u;
-            _91 = _90 + (morphDeltas._m0[_127].xy * morphTargetWeights._m0[_96]);
-            _93 = _92 + (morphDeltas._m0[_127].zw * morphTargetWeights._m0[_96]);
-            _95 = _94 + (morphDeltas._m0[_107 + 4u] * morphTargetWeights._m0[_96]);
+            uint _128 = _108 + 3u;
+            _92 = _91 + (morphDeltas._m0[_128].xy * morphTargetWeights._m0[_97]);
+            _94 = _93 + (morphDeltas._m0[_128].zw * morphTargetWeights._m0[_97]);
+            _96 = _95 + (morphDeltas._m0[_108 + 4u] * morphTargetWeights._m0[_97]);
         }
         else
         {
-            _91 = _90;
-            _93 = _92;
-            _95 = _94;
+            _92 = _91;
+            _94 = _93;
+            _96 = _95;
         }
     }
-    float4 _153 = Object.world * float4(in.in_var_POSITION + _83, 1.0);
-    float3 _169 = fast::normalize((Object.normalMatrix * float4(fast::normalize(in.in_var_NORMAL + _86), 0.0)).xyz);
-    float3 _176 = fast::normalize((Object.world * float4(fast::normalize(in.in_var_TANGENT.xyz + _88), 0.0)).xyz);
-    out.gl_Position = Frame.viewProj * _153;
-    out.out_var_WORLD_POSITION = _153.xyz / float3(_153.w);
-    out.out_var_TANGENT = _176;
-    out.out_var_BINORMAL = cross(_169, _176) * in.in_var_TANGENT.w;
-    out.out_var_NORMAL = _169;
-    out.out_var_TEXCOORD0 = in.in_var_TEXCOORD0 + _90;
-    out.out_var_TEXCOORD1 = in.in_var_TEXCOORD1 + _92;
-    out.out_var_COLOR0 = in.in_var_COLOR0 + _94;
+    float4 _154 = Object.world * float4(in.in_var_POSITION + _84, 1.0);
+    float3 _170 = fast::normalize((Object.normalMatrix * float4(fast::normalize(in.in_var_NORMAL + _87), 0.0)).xyz);
+    float3 _177 = fast::normalize((Object.world * float4(fast::normalize(in.in_var_TANGENT.xyz + _89), 0.0)).xyz);
+    out.gl_Position = Frame.viewProj * _154;
+    out.out_var_WORLD_POSITION = _154.xyz / float3(_154.w);
+    out.out_var_TANGENT = _177;
+    out.out_var_BINORMAL = cross(_170, _177) * in.in_var_TANGENT.w;
+    out.out_var_NORMAL = _170;
+    out.out_var_TEXCOORD0 = in.in_var_TEXCOORD0 + _91;
+    out.out_var_TEXCOORD1 = in.in_var_TEXCOORD1 + _93;
+    out.out_var_COLOR0 = fast::clamp(in.in_var_COLOR0 + _95, float4(0.0), float4(1.0));
     out.out_var_DRAWFLAGS = Object.morphInfo.w;
     return out;
 }

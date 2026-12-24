@@ -156,7 +156,7 @@ vertex VSMain_out VSMain(VSMain_in in [[stage_in]], constant type_Frame& Frame [
     out.out_var_NORMAL = _418;
     out.out_var_TEXCOORD0 = in.in_var_TEXCOORD0 + _110;
     out.out_var_TEXCOORD1 = in.in_var_TEXCOORD1 + _112;
-    out.out_var_COLOR0 = in.in_var_COLOR0 + _114;
+    out.out_var_COLOR0 = fast::clamp(in.in_var_COLOR0 + _114, float4(0.0), float4(1.0));
     out.out_var_DRAWFLAGS = Object.morphInfo.w;
     return out;
 }
