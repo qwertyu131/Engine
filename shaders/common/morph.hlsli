@@ -56,4 +56,14 @@ MorphDelta morphDelta(VSInput input)
     return d;
 }
 
+// COLOR_0 of a morphed vertex: clamped to [0, 1] after the deltas (glTF 2.0, 3.7.2.2; primitive.vert v_Color).
+float4 morphColor(float4 color, MorphDelta d)
+{
+#if FG_MORPH
+    return saturate(color + d.color);
+#else
+    return color;
+#endif
+}
+
 #endif // MORPH_HLSLI

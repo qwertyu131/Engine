@@ -120,6 +120,22 @@ TEST_CASE("deformCpu: morph position / TEXCOORD / COLOR deltas at w = 0.5 apply 
     CHECK(out[0].position[1] == doctest::Approx(3.0f));
 }
 
+TEST_CASE("deformCpu: COLOR_0 is clamped to [0, 1] after all targets, not between them") {
+    asset::Primitive p = onePoint({0.0f, 0.0f, 0.0f});
+    p.color0 = {{0.5f, 0.5f, 0.5f, 1.0f}};
+    asset::MorphTarget up, down;
+    up.color0 = {{1.0f, 1.0f, -1.0f, 0.5f}};
+    down.color0 = {{0.0f, -1.0f, 0.0f, 0.0f}};
+    p.targets = {up, down};
+    const float w[] = {1.0f, 1.0f};
+    std::vector<PbrVertex> out(1);
+    deformCpu(p, {}, w, out);
+    CHECK(out[0].color[0] == 1.0f);                   // 1.5
+    CHECK(out[0].color[1] == doctest::Approx(0.5f)); // 0.5 + 1 - 1: 1.5 on the way
+    CHECK(out[0].color[2] == 0.0f);                   // -0.5
+    CHECK(out[0].color[3] == 1.0f);                   // 1.5
+}
+
 TEST_CASE("planDeform: one row per rule") {
     struct Row {
         const char* name;

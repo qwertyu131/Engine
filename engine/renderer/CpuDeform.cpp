@@ -91,6 +91,13 @@ void deformCpu(const asset::Primitive& p, std::span<const scene::Mat4> joints, s
             }
         }
     }
+    if (!p.targets.empty()) { // morph.hlsli morphColor: COLOR_0 is clamped after morphing
+        for (uint32_t i = 0; i < n; ++i) {
+            for (float& c : out[i].color) {
+                c = std::clamp(c, 0.0f, 1.0f);
+            }
+        }
+    }
     // Skin (skin.hlsli skinMatrix over 8 influences; identity when the weights sum to 0).
     if (joints.empty() || p.joints[0].empty() || p.weights[0].empty()) {
         return;

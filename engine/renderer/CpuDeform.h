@@ -2,7 +2,8 @@
 // CPU deformer (plan F4 Task 4): the T0 fallback for primitives the shader paths cannot draw exactly (Deform.h
 // planDeform -> Cpu), and r.Deform.ForceCpu on any tier (parity tests). It computes, in mesh space, what the vertex
 // stage of shaders/pbr/pbr.hlsl computes before the node's world matrix:
-//   morph   (morph.hlsli)  position / normal / tangent.xyz / uv0 / uv1 / COLOR_0 += sum_t w_t * delta_t;
+//   morph   (morph.hlsli)  position / normal / tangent.xyz / uv0 / uv1 / COLOR_0 += sum_t w_t * delta_t,
+//                          then COLOR_0 clamped to [0, 1];
 //   skin    (skin.hlsli)   S = sum of the 8 influences w_i * J[2 j_i] (identity when the weights sum to 0), N likewise
 //                          with the joint normal matrices J[2 j_i + 1]; position = S * position, normal = N3 * normal,
 //                          tangent.xyz = S3 * tangent.xyz (the SKIN0 shader then normalizes, as it does after skinning).

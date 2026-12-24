@@ -520,6 +520,21 @@ def fixtures() -> dict[str, bytes]:
                                               roughnessFactor=1.0)
     d.material.update(emissiveTexture={"index": 1, "texCoord": 3}, emissiveFactor=[0.0, 0.5, 0.0])
     files["texcoord_2_3.gltf"] = d.bytes()
+    # morph_color_clamp: a rough dielectric (base colour 0.5) with COLOR_0 (0.5, 1, 0.5) and one target with the COLOR_0
+    # delta (1, 0, -1). The weight goes 0.5 (t = 0) -> 1 (t = 1, held to 2): the colour is exactly (1, 1, 0) at t = 0 and
+    # (1.5, 1, -0.5), clamped to the same, at t = 1.
+    d = Doc()
+    del d.material["pbrMetallicRoughness"]["baseColorTexture"]
+    d.material["pbrMetallicRoughness"].update(baseColorFactor=[0.5, 0.5, 0.5, 1.0], metallicFactor=0.0,
+                                              roughnessFactor=1.0)
+    d.prim["attributes"]["COLOR_0"] = d.add(f32([0.5, 1.0, 0.5] * 4), "VEC3", 4, target=34962)
+    d.prim["targets"] = [{"COLOR_0": d.add(f32([1.0, 0.0, -1.0] * 4), "VEC3", 4, target=34962)}]
+    d.doc["meshes"][0]["weights"] = [0.5]
+    t_in = d.add(f32([0.0, 1.0, 2.0]), "SCALAR", 3, minmax=([0.0], [2.0]))
+    t_out = d.add(f32([0.5, 1.0, 1.0]), "SCALAR", 3)
+    d.doc["animations"] = [{"name": "overshoot", "samplers": [{"input": t_in, "output": t_out}],
+                            "channels": [{"sampler": 0, "target": {"node": 0, "path": "weights"}}]}]
+    files["morph_color_clamp.gltf"] = d.bytes()
     # roughness0 / clearcoat_roughness0: a black quad whose only light is the highlight of a punctual light (added by the
     # test), from a perfectly smooth dielectric (roughnessFactor 0) or from a perfectly smooth clearcoat (its default
     # clearcoatRoughnessFactor 0) over a rough black metal, which reflects nothing head-on.

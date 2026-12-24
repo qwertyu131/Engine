@@ -28,6 +28,7 @@
 //   mip none     tests/assets/f06/mip_none_shared.gltf: a sampler without mipmapping shows the texels of level 0 although
 //                another material mipmaps the image (+ FL10_0).
 //   uv sets      tests/assets/f06/texcoord_2_3.gltf: textures on TEXCOORD_2 (morphed) and TEXCOORD_3 (+ FL10_0).
+//   morph colour tests/assets/f06/morph_color_clamp.gltf: COLOR_0 is clamped after morphing (+ FL10_0 and ForceCpu).
 //   clearcoat F0 tests/assets/f06/clearcoat_ior2.gltf: KHR_materials_ior does not change the coat's reflection (+ FL10_0).
 //   roughness 0  tests/assets/f06/roughness0.gltf / clearcoat_roughness0.gltf: a directional light mirrored into the
 //                camera shows a small, saturated highlight at the centre and nothing beside it (+ FL10_0).
@@ -418,6 +419,37 @@ TEST_CASE("textures on TEXCOORD_2 and TEXCOORD_3, one of them morphed (+ FL10_0)
         CHECK(std::none_of(info->messages.begin(), info->messages.end(),
                            [](const std::string& m) { return m.find("TEXCOORD") != std::string::npos; }));
         done(f);
+    }
+    g_desc = descs.front();
+}
+
+// morph.hlsli morphColor / CpuDeform.cpp. At t = 0 the deltas give exactly (1, 1, 0), at t = 1 (1.5, 1, -0.5), which is the
+// same colour once clamped; unclamped the red was half as bright again.
+TEST_CASE("COLOR_0 is clamped to [0, 1] after morphing: shader and CPU deformer (+ FL10_0)") {
+    std::vector<eng::RendererDesc> descs{g_desc};
+    if (g_desc.backend == eng::rhi::Backend::D3D11) {
+        descs.push_back(g_desc);
+        descs.back().d3d11FeatureLevelCap = 0xa000; // T0: COLOR_0 deltas take the CPU deformer
+    }
+    for (const eng::RendererDesc& base : descs) {
+        CAPTURE(base.d3d11FeatureLevelCap);
+        g_desc = base;
+        for (const char* forceCpu : {"0", "1"}) {
+            CAPTURE(forceCpu);
+            Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f06" / "morph_color_clamp.gltf");
+            Restore restore{*f.r};
+            restore.set("r.Deform.ForceCpu", forceCpu);
+            const std::array<int, 3> limit = pixel(renderAt(f, 0.0), int(kSize) / 2, int(kSize) / 2);
+            const std::array<int, 3> over = pixel(renderAt(f, 1.0), int(kSize) / 2, int(kSize) / 2);
+            MESSAGE("morph_color_clamp: at the limit " << limit[0] << "," << limit[1] << "," << limit[2] << ", over it "
+                                                       << over[0] << "," << over[1] << "," << over[2]);
+            CHECK(limit[0] > limit[2] + 40); // yellow: the deltas are applied
+            CHECK(limit[0] < 240);           // room for a brighter red
+            for (size_t c = 0; c < 3; ++c) {
+                CHECK(std::abs(over[c] - limit[c]) <= 1);
+            }
+            done(f);
+        }
     }
     g_desc = descs.front();
 }
