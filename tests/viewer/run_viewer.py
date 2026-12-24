@@ -19,6 +19,8 @@ Checks:
             the same before and after every switch; exit 0.
     backend_switch_variant  the same switches with variant 1 ("beach") of MaterialsVariantsShoe chosen in the Material tab.
     backend_switch_fail  `switch:d3d12` with a shader directory without dxil: back on vulkan, the reason logged, exit 0.
+    backend_switch_async  plan F7 Task 10: without --frames the scene of a switch loads in the background (DamagedHelmet, vulkan
+            -> d3d12): the new window renders at least one frame meanwhile; WM_CLOSE during that load ends the viewer, exit 0.
     own_window  plan F7 Task 3: two viewers are open; the click of `click` reaches the one the script drives (the
             eng.Window of its own process), the other one keeps its panels.
     click   UI input end to end: while the viewer runs, Win32 mouse messages are posted to its window (class
@@ -83,6 +85,8 @@ Checks:
     restart_pending  plan F5 Task 7: a vulkan run whose console sets `r.RHI.PreferredBackend d3d11` logs
             "pending: r.RHI.PreferredBackend=d3d11" and stays on vulkan; "Save" (Scalability tab) writes the pending
             value to <work>/user/Engine.ini, and a second run without --backend with that --user-dir starts on d3d11.
+Every run has --marked-input: the viewer takes only the mouse messages that this script marks, so the real mouse cursor may
+rest over its window. An unmarked move before each posted mouse message shows it.
 A viewer that exits 3 AND logs "backend not available:" (device creation failed: the backend is absent on this
 machine) gives exit 77 = ctest Skipped. Any other exit 3 (e.g. a tier rejection on a present backend) is a
 failure (plan F3 Task 1).
@@ -225,17 +229,50 @@ def wait_log(needle: str, timeout: float = WAIT_S) -> bool:
     return wait_until(lambda: any(needle in line for line in list(_viewer_log)), f"'{needle}' in the viewer log", timeout)
 
 
+# The viewer runs with --marked-input: it takes only the mouse messages whose wParam has this bit (Window.h,
+# WindowDesc::markedMouseOnly), so the real mouse cursor over its window changes nothing.
+MOUSE_MARK = 1 << 32
+STRAY = (774, 523)  # where a real cursor could rest: on no control and no node that a check uses
+
+
+def post_mouse_message(user32, hwnd, msg: int, wp: int, lp: int) -> bool:
+    """Posts one mouse message of a check. An unmarked move to STRAY goes before it, like one of a real cursor that rests
+    there: every check also shows that such a move has no effect."""
+    user32.PostMessageW(hwnd, 0x0200, wp & 1, (STRAY[1] << 16) | STRAY[0])
+    return bool(user32.PostMessageW(hwnd, msg, wp | MOUSE_MARK, lp))
+
+
+def post_message(user32, hwnd, msg: int, wp: int, lp: int) -> bool:
+    """Posts one message; a mouse message (WM_MOUSEFIRST .. WM_MOUSELAST) with the mark."""
+    if 0x0200 <= msg <= 0x020E:
+        return post_mouse_message(user32, hwnd, msg, wp, lp)
+    return bool(user32.PostMessageW(hwnd, msg, wp, lp))
+
+
 def post_steps(hwnd: int, messages, what: str) -> bool:
     """Posts (message, wParam, lParam) one after another; each is handled by a frame before the next one is posted."""
     import ctypes
     user32 = ctypes.WinDLL("user32")
     user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
     for msg, wp, lp in messages:
-        if not user32.PostMessageW(hwnd, msg, wp, lp):
+        if not post_message(user32, hwnd, msg, wp, lp):
             print(f"{what}: PostMessageW failed", flush=True)
             return False
         if not wait_frames(hwnd):
             return False
+    return True
+
+
+def post_close() -> bool:
+    """Posts WM_CLOSE to the viewer window: the end of a run without --frames. Windows only."""
+    import ctypes
+    user32 = ctypes.WinDLL("user32")
+    user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    hwnd = find_viewer_window()
+    if not hwnd or not post_message(user32, hwnd, 0x0010, 0, 0):
+        print("close: viewer window not found, or PostMessageW failed")
+        return False
+    print("close: posted WM_CLOSE", flush=True)
     return True
 
 
@@ -380,6 +417,7 @@ def run(cmd: list[str], during=None) -> tuple[int | None, str]:
     """Runs the viewer; `during` is called once the viewer logged its first presented frame (it can
     wait for the frame counter, wait_frames, or for a log line, wait_log)."""
     import threading
+    cmd = [cmd[0], "--marked-input", *cmd[1:]]
     print("run:", subprocess.list2cmdline(cmd), flush=True)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             errors="replace")
@@ -960,6 +998,38 @@ def check_backend_switch_fail(viewer: str, golden: str, shader_dir: Path, work: 
     return 0
 
 
+def check_backend_switch_async(viewer: str, work: Path) -> int:
+    """Plan F7 Task 10 Step 0: without --frames a switch loads the scene in the background: the new window renders meanwhile,
+    and closing it then ends the viewer."""
+    helmet = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models" / "DamagedHelmet" / "glTF-Binary" / "DamagedHelmet.glb"
+    cmd = [viewer, "--backend", "vulkan", str(helmet), "--size", "800x600", "--no-autodetect", "--user-dir", str(work / "user"),
+           "--script", "switch:d3d12@600"]  # after the first load (65 frames measured): the driver starts with its first frame
+    loading, switched = f"viewer: loading {helmet}\n", "viewer: backend vulkan -> d3d12\n"
+
+    def drive(reached, what: str) -> bool:
+        ok = wait_until(reached, what, TIMEOUT_S)
+        return post_close() and ok  # always: a run without --frames ends only this way
+
+    for name, during in (("show", lambda: drive(lambda: switched in _viewer_log, "switch")),
+                         ("close", lambda: drive(lambda: _viewer_log.count(loading) == 2, "second load"))):
+        rc, out = run(cmd, during=during)
+        if backend_absent(rc, out):
+            print("SKIP: backend not available on this machine (viewer exit 3)")
+            return SKIP
+        if rc != 0 or "validation messages: 0" not in out:
+            print(f"FAIL: {name}: exit {rc} (or validation messages)")
+            return 1
+        frames = re.findall(r"viewer: loaded " + re.escape(str(helmet)) + r" after (\d+) frames", out)
+        print(f"switch: {name}: frames rendered during the loads: {frames}")
+        if name == "show" and (len(frames) != 2 or int(frames[1]) < 1):
+            print("FAIL: the new window rendered no frame while the scene loaded")
+            return 1
+        if name == "close" and (len(frames) != 1 or switched in out):
+            print("FAIL: the window was not closed during the load of the switch")
+            return 1
+    return 0
+
+
 def check_own_window(base: list[str], work: Path) -> int:
     """Plan F7 Task 3 Step 0: with a second viewer open, the click goes to the viewer this script drives."""
     import threading
@@ -970,8 +1040,9 @@ def check_own_window(base: list[str], work: Path) -> int:
     def cmd(name: str, frames: str) -> list[str]:
         return base + ["--frames", frames, "--size", "800x600", "--screenshot", str(shots[name])]
 
+    other_cmd = cmd("other", "1500")
     # The other viewer starts first, runs longer (vsync on: 1500 frames, about 25 s) and gets no input.
-    other = subprocess.Popen(cmd("other", "1500"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    other = subprocess.Popen([other_cmd[0], "--marked-input", *other_cmd[1:]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              encoding="utf-8", errors="replace")
     lines: list[str] = []
     first = threading.Event()
@@ -1096,7 +1167,7 @@ def main(argv: list[str] | None = None) -> int:
                                                        "anim", "dragdrop_anim", "layers", "timeline", "console",
                                                        "scalability", "captable", "restart_pending",
                                                        "material", "own_window", "backend_switch", "backend_switch_variant",
-                                                       "backend_switch_fail"])
+                                                       "backend_switch_fail", "backend_switch_async"])
     ap.add_argument("--work", required=True)
     ap.add_argument("--golden", help="the golden CLI (backend_switch*)")
     ap.add_argument("--shader-dir", help="the build's shader library (backend_switch_fail)")
@@ -1113,6 +1184,8 @@ def main(argv: list[str] | None = None) -> int:
         return check_backend_switch_variant(a.viewer, a.golden, work)
     if a.check == "backend_switch_fail":
         return check_backend_switch_fail(a.viewer, a.golden, Path(a.shader_dir), work)
+    if a.check == "backend_switch_async":
+        return check_backend_switch_async(a.viewer, work)
     if a.check == "console":
         return check_console(base, work)
     if a.check == "scalability":

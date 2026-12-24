@@ -45,11 +45,11 @@ install(FILES "${PROJECT_SOURCE_DIR}/docs/facade-changelog.md" DESTINATION . REN
 
 install(CODE "
     set(ENG_LICENSES_JSON \"${CMAKE_CURRENT_LIST_DIR}/licenses.json\")
-    set(ENG_LICENSES_OUT \"${ENG_INSTALL_WORK}/licenses\")
+    set(ENG_LICENSES_OUT \"${ENG_INSTALL_WORK}/\${CMAKE_INSTALL_CONFIG_NAME}/licenses\")
     set(ENG_LICENSES_deps \"${CMAKE_BINARY_DIR}/_deps\")
     set(ENG_LICENSES_repo \"${PROJECT_SOURCE_DIR}\")
     include(\"${CMAKE_CURRENT_LIST_DIR}/InstallLicenses.cmake\")")
-install(DIRECTORY "${ENG_INSTALL_WORK}/licenses" DESTINATION .)
+install(DIRECTORY "${ENG_INSTALL_WORK}/$<CONFIG>/licenses" DESTINATION .)
 
 if(ENG_BUILD_TESTS AND NOT ENG_ASAN) # an ASan library needs an ASan consumer
     add_subdirectory("${PROJECT_SOURCE_DIR}/tests/install" "${CMAKE_BINARY_DIR}/tests/install")

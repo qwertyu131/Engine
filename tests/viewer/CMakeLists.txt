@@ -100,7 +100,7 @@ if(ENG_RHI_VULKAN AND ENG_RHI_D3D11)
 endif()
 # Plan F7 Task 6: the runtime backend switch.
 if(ENG_RHI_VULKAN AND ENG_RHI_D3D11 AND ENG_RHI_D3D12 AND TARGET shaders)
-    foreach(check backend_switch backend_switch_variant backend_switch_fail)
+    foreach(check backend_switch backend_switch_variant backend_switch_fail backend_switch_async)
         add_test(NAME viewer.${check}
                  COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
                          --viewer "${eng_viewer_exe}" --backend vulkan --check ${check} --golden "$<TARGET_FILE:golden>"

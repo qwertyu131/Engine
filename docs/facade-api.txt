@@ -1,4 +1,4 @@
-version 1.0.0
+version 1.1.0
 [engine/AssetHandle.h]
 #include <cstdint>
 eng: struct AssetHandle
@@ -361,6 +361,8 @@ eng::platform::WindowDesc: std::string title = "eng";
 eng::platform::WindowDesc: uint32_t width = 1280;
 eng::platform::WindowDesc: uint32_t height = 720;
 eng::platform::WindowDesc: std::optional<int32_t> x, y;
+eng::platform::WindowDesc: bool markedMouseOnly = false;
+eng::platform: inline constexpr uint64_t kMarkedMouse = uint64_t{1} << 32;
 eng::platform: enum class Key : uint8_t
 eng::platform::Key: None
 eng::platform::Key: Tab

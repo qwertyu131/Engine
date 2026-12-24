@@ -54,6 +54,7 @@ def post_close() -> bool:
 
 def run_interactive(cmd: list[str], cwd: Path, drive) -> tuple[int | None, str]:
     """Starts the viewer, waits for its first frame, calls drive(), and waits for the exit (never kills)."""
+    cmd = [cmd[0], "--marked-input", *cmd[1:]]  # rv.post_click marks its messages
     print("run:", subprocess.list2cmdline(cmd), flush=True)
     proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                             encoding="utf-8", errors="replace")

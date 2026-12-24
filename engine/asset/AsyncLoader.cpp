@@ -60,6 +60,8 @@ uint64_t AsyncLoader::start(const std::filesystem::path& path, const LoadOptions
             }
         } catch (const std::exception& e) { // out of memory outside loadGltf: wait() must still end
             result = std::unexpected(Error{2, e.what()});
+        } catch (...) {
+            result = std::unexpected(Error{2, "load failed: unknown exception"});
         }
         {
             std::lock_guard storeLock(shared->mutex);
@@ -71,6 +73,9 @@ uint64_t AsyncLoader::start(const std::filesystem::path& path, const LoadOptions
         }
         shared->finished.notify_all();
     });
+    if (slot.token.cancelled()) { // the job system is stopping: the job may never run, and wait() must still end
+        slot.result = std::unexpected(Error{2, "load cancelled"});
+    }
     return ticket;
 }
 

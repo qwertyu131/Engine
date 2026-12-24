@@ -9,6 +9,15 @@ To change a public header: edit it, raise `include/engine/Version.h` and `projec
 says, add the entry here, then run `python scripts/facade_api.py --update`, which refuses a version that is too low.
 `tests/unit/scripts/test_facade_api.py` fails until the four agree.
 
+## 1.1.0 (plan F7 Task 10): input of UI tests
+
+| Change | Why |
+|---|---|
+| `platform::WindowDesc::markedMouseOnly` (appended, default false), `platform::kMarkedMouse`: the Win32 window ignores every mouse message without this bit in its `wParam`; viewer option `--marked-input` | the viewer tests post mouse messages, and moves of the real cursor over the window replaced the posted position |
+| `loadAssetAsync` (comment): a host built with the Debug C runtime can see long frames while an asset loads | the runtime fills large blocks under its heap lock; Release hosts are not affected |
+| the installed CMake package warns when the consumer does not build the package's configuration | the MSVC runtime of the library and the program must be the same |
+| viewer (not facade): a backend switch loads the scene with `loadAssetAsync` too; the new window renders and can be closed meanwhile | the viewer stood still during the load |
+
 ## 1.0.0 (plan F7 Task 9): review and freeze
 
 **The versioning rule.** Semantic versioning of the source interface: the declarations in `include/engine/**/*.h`, as

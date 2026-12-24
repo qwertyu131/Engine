@@ -8,7 +8,8 @@ The install goes to <build>/install_test/<cfg>/ç dist ü (made new by `tree`; `
             merged into engine.lib is one of ours or belongs to a "linked" entry of cmake/licenses.json.
   headless  bin/headless.exe from another working directory, without any path option: builtin:triangle on the three backends
             and tests/assets/f04/fox-x10.gltf on d3d12, exit 0, with the data of the install (the logged install root).
-  consumer  consumer/ is configured with find_package(Engine 1.0 REQUIRED CONFIG), built and run on the three backends.
+  consumer  consumer/ is configured with find_package(Engine 1.0 REQUIRED CONFIG), built and run on the three backends. A
+            consumer without the package's configuration gets a warning.
   licenses  cmake/licenses.json names every dependency of cmake/Dependencies.cmake once, and nothing else.
 Exit code 0 = pass, 1 = fail, 2 = usage.
 """
@@ -62,6 +63,10 @@ def license_errors(entries: list[dict], declared: list[str]) -> list[str]:
             errors.append(f"{e['name']}: use '{e['use']}'")
         if e["use"] == "linked" and not (e.get("title") and e.get("files") and "libs" in e):
             errors.append(f"{e['name']}: a linked dependency needs title, libs and files")
+        for f in e.get("files", []):  # <name>-src: the fetched source of FetchContent_Declare(<name>)
+            source = f.get("path", "").split("/")[0]
+            if e["declares"] and source.endswith("-src") and source[:-4] not in e["declares"]:
+                errors.append(f"{e['name']}: {f['path']} is the licence file of another dependency")
     return errors
 
 
@@ -117,6 +122,8 @@ def check_tree(a, dist: Path) -> int:
     errors += header_errors(dist / "include")
     rsp = a.build / "install" / a.config / "engine_libs.rsp"
     errors += merged_lib_errors(rsp.read_text(encoding="utf-8"), entries)
+    if not any((a.build / "install" / a.config / "licenses").glob("*.txt")):
+        errors.append(f"the licences were not made in install/{a.config}: installs of two configurations could race")
     if not errors:
         print(f"{len(have)} files; engine.lib {(dist / 'lib' / 'engine.lib').stat().st_size / 1e6:.1f} MB")
         return 0
@@ -142,14 +149,27 @@ def check_headless(a, dist: Path) -> int:
     return 0
 
 
+def configuration_warning(out: str) -> bool:
+    """The EngineConfig.cmake warning; CMake wraps its text."""
+    return "is for the configuration" in " ".join(out.split())
+
+
 def check_consumer(a, dist: Path) -> int:
     build = a.build / "install_test" / a.config / "consumer"
     if build.exists():
         shutil.rmtree(build)
-    rc, _ = run([a.cmake, "-S", REPO / "tests" / "install" / "consumer", "-B", build, "-G", a.generator,
-                 f"-DCMAKE_PREFIX_PATH={dist.as_posix()}"], a.build)
-    if rc:
-        return fail(f"the consumer does not configure: exit {rc}")
+    configure = [a.cmake, "-S", REPO / "tests" / "install" / "consumer", "-G", a.generator,
+                 f"-DCMAKE_PREFIX_PATH={dist.as_posix()}"]
+    rc, out = run([*configure, "-B", build], a.build)
+    if rc or configuration_warning(out):
+        return fail(f"the consumer does not configure: exit {rc}, or a warning about its configurations")
+    other = "Release" if a.config == "Debug" else "Debug"
+    mismatch = build.with_name("consumer_mismatch")
+    if mismatch.exists():
+        shutil.rmtree(mismatch)
+    rc, out = run([*configure, "-B", mismatch, f"-DCMAKE_CONFIGURATION_TYPES={other}"], a.build)
+    if rc or not configuration_warning(out):
+        return fail(f"a consumer with the configuration {other} only: exit {rc}, or no warning about the {a.config} package")
     rc, _ = run([a.cmake, "--build", build, "--config", a.config], a.build)
     if rc:
         return fail(f"the consumer does not build: exit {rc}")

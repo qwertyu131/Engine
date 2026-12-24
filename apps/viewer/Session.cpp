@@ -1,8 +1,5 @@
 #include "Session.h"
 
-#include <filesystem>
-#include <string_view>
-
 namespace eng::viewer {
 
 SessionState captureSession(const Renderer& renderer, SceneHandle scene, const SessionState& base) {
@@ -20,12 +17,8 @@ SessionState captureSession(const Renderer& renderer, SceneHandle scene, const S
     return s;
 }
 
-Result<SceneHandle> restoreSession(Renderer& renderer, const SessionState& state, AssetHandle* asset) {
-    const auto a = renderer.loadAsset(std::filesystem::path(std::u8string(state.scene.begin(), state.scene.end())));
-    if (!a) {
-        return std::unexpected(a.error());
-    }
-    const auto scene = renderer.instantiate(*a);
+Result<SceneHandle> restoreSession(Renderer& renderer, const SessionState& state, AssetHandle asset) {
+    const auto scene = renderer.instantiate(asset);
     if (!scene) {
         return scene;
     }
@@ -64,9 +57,6 @@ Result<SceneHandle> restoreSession(Renderer& renderer, const SessionState& state
     }
     if (auto r = renderer.setVsync(state.vsync); !r) {
         return std::unexpected(r.error());
-    }
-    if (asset) {
-        *asset = *a;
     }
     return scene;
 }

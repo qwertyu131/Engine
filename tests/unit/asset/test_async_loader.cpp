@@ -12,6 +12,9 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -189,6 +192,70 @@ TEST_CASE("the job system destroyed right after the loader, with loads running a
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(ms));
     }
+}
+
+// A load that ends in any other way than by its result still ends: a waiting host would block forever (plan F7 Task 10).
+TEST_CASE("a load that starts while the job system stops is an error at once: its job never runs") {
+    std::vector<AsyncLoader::Done> done;
+    bool waited = false;
+    uint64_t ticket = 0;
+    auto jobs = std::make_unique<JobSystem>(1);
+    AsyncLoader loader(*jobs);
+    (void)jobs->submit([&](const CancelToken& cancel) {
+        while (!cancel.cancelled()) { // the destructor below stops the job system
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        ticket = loader.start(sampleFile("BoxTextured", "glTF"), {});
+        done = loader.poll(); // poll first: a wait() without the error would not return
+        if (!done.empty()) {
+            waited = !loader.wait(loader.start(sampleFile("BoxTextured", "glTF"), {})).has_value();
+        }
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50)); // the job runs
+    jobs.reset();
+    CHECK(ticket != 0);
+    REQUIRE(done.size() == 1);
+    CHECK(done[0].ticket == ticket);
+    REQUIRE_FALSE(done[0].result.has_value());
+    CHECK(done[0].result.error().exitCode == 2);
+    CHECK(done[0].result.error().message == "load cancelled");
+    CHECK(waited);
+}
+
+TEST_CASE("an exception that is not a std::exception ends the load with an error") {
+    // The way in: a load that fails logs its warnings on the worker, and this sink throws an int for them.
+    const std::filesystem::path file = tempFile("eng_async_warning", ".gltf");
+    {
+        std::ifstream in(f03Dir() / "bad" / "node_cycle.gltf", std::ios::binary);
+        std::string text(std::istreambuf_iterator<char>(in), {});
+        REQUIRE(text.starts_with("{"));
+        std::ofstream(file, std::ios::binary) << text.replace(0, 1, "{\"extensionsUsed\": [\"ENG_none\"],");
+    }
+    std::vector<Diagnostic> diags;
+    REQUIRE_FALSE(loadGltf(file, {}, &diags).has_value());
+    REQUIRE(std::any_of(diags.begin(), diags.end(), [](const Diagnostic& d) { return d.level == Diagnostic::Warning; }));
+    eng::log::setSink([](eng::log::Level level, std::string_view) {
+        if (level == eng::log::Level::Warn) {
+            throw 7;
+        }
+    });
+    struct Restore {
+        ~Restore() { eng::log::setSink({}); }
+    } restore;
+    JobSystem jobs(1);
+    AsyncLoader loader(jobs);
+    const uint64_t ticket = loader.start(file, {});
+    std::vector<AsyncLoader::Done> done;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (done.empty() && std::chrono::steady_clock::now() < end) { // not wait(): without the error it would not return
+        done = loader.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::filesystem::remove(file);
+    REQUIRE(done.size() == 1);
+    CHECK(done[0].ticket == ticket);
+    REQUIRE_FALSE(done[0].result.has_value());
+    CHECK(done[0].result.error().exitCode == 2);
 }
 
 TEST_CASE("every file of f03/bad, f04 and f06/bad gives the synchronous result") {

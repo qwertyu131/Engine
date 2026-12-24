@@ -132,6 +132,8 @@ public:
     // Starts the load on a worker thread and returns at once; the asset is Loading. A built-in scene is Ready at once, an
     // unknown one is loadAsset's error. The r.Asset.* cvars are read at this call. A load that fails makes the asset
     // Failed with loadAsset's error; release it as any other asset. Error{2} after finish().
+    // Frames stay short while a load runs, except in a host built with the Debug C runtime: that runtime fills large blocks
+    // while it holds its heap lock, so a worker that allocates pixels can stop a frame for tenths of a second.
     Result<AssetHandle> loadAssetAsync(const std::filesystem::path& path);
     // AssetState::Unknown for an unknown handle. The state changes only in pollAssets, waitForAsset, renderFrame (which polls
     // first) and finish.

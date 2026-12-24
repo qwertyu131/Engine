@@ -36,8 +36,8 @@
      "files": [{"root": "deps", "path": "stb_image-src/stb_image.h", "from": "This software is available under 2 licenses", "to": "WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."}]},
     {"name": "volk", "title": "volk (MIT)", "use": "linked", "declares": ["volk"], "libs": [],
      "files": [{"root": "deps", "path": "volk-src/LICENSE.md"}]},
-    {"name": "vulkan-headers", "title": "Vulkan-Headers (Apache-2.0 or MIT), Copyright The Khronos Group Inc.: headers of the installed Vulkan SDK", "use": "linked", "declares": ["Vulkan"], "libs": [],
-     "files": [{"root": "deps", "path": "ktx_software-src/LICENSES/Apache-2.0.txt"}]},
+    {"name": "vulkan-headers", "title": "Vulkan-Headers (Apache-2.0 or MIT), Copyright The Khronos Group Inc.: headers of the installed Vulkan SDK", "use": "linked", "declares": ["Vulkan", "vulkan_headers_license", "vulkan_headers_apache"], "libs": [],
+     "files": [{"root": "deps", "path": "vulkan_headers_license-src/LICENSE.md"}, {"root": "deps", "path": "vulkan_headers_apache-src/Apache-2.0.txt"}]},
     {"name": "vulkan-memory-allocator", "title": "Vulkan Memory Allocator (MIT)", "use": "linked", "declares": ["vma"], "libs": [],
      "files": [{"root": "deps", "path": "vma-src/LICENSE.txt"}]}
   ]

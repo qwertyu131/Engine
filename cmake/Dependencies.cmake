@@ -234,8 +234,20 @@ FetchContent_Declare(simdutf_license
     URL_HASH SHA256=fc8dbc04e03ad4efc08a647ffe7f995b811a95bc04c0e85a56d5277c6593fa5f
     DOWNLOAD_NO_EXTRACT TRUE
     SOURCE_SUBDIR _no_cmake_)
+# The Vulkan headers come from the installed SDK (find_package above). Their licence files, pinned here, are
+# of the release that this SDK holds, Vulkan-Headers vulkan-sdk-1.4.341.0 (commit b5c8f996196ba4aa6d8f97e52b5d3b6e70f7e4e2).
+FetchContent_Declare(vulkan_headers_license
+    URL      https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/vulkan-sdk-1.4.341.0/LICENSE.md
+    URL_HASH SHA256=ac24e5ea920e4318e4d02c4086ae51f53cfb03feed06c18df1019e7ada1ec7bc
+    DOWNLOAD_NO_EXTRACT TRUE
+    SOURCE_SUBDIR _no_cmake_)
+FetchContent_Declare(vulkan_headers_apache
+    URL      https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/vulkan-sdk-1.4.341.0/LICENSES/Apache-2.0.txt
+    URL_HASH SHA256=cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+    DOWNLOAD_NO_EXTRACT TRUE
+    SOURCE_SUBDIR _no_cmake_)
 FetchContent_MakeAvailable(simdjson_h simdjson_cpp simdjson_license simdutf_h simdutf_cpp simdutf_license
-    mikktspace_c mikktspace_h)
+    vulkan_headers_license vulkan_headers_apache mikktspace_c mikktspace_h)
 if(NOT TARGET simdjson::simdjson)
     add_library(eng_simdjson STATIC "${simdjson_cpp_SOURCE_DIR}/simdjson.cpp")
     target_include_directories(eng_simdjson SYSTEM PUBLIC "${simdjson_h_SOURCE_DIR}")

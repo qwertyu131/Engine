@@ -24,7 +24,12 @@ struct WindowDesc {
     uint32_t height = 720;
     // Outer top-left corner in screen pixels (Window::position()); the OS chooses the place unless both are set.
     std::optional<int32_t> x, y;
+    // For UI tests (plan F16, appended): the window ignores every mouse message without kMarkedMouse in its wParam, so the
+    // real cursor over the window does not disturb the messages that a test posts. Win32 only.
+    bool markedMouseOnly = false;
 };
+
+inline constexpr uint64_t kMarkedMouse = uint64_t{1} << 32; // Win32 uses the low 32 bits of a mouse message's wParam only
 
 enum class Key : uint8_t {
     None, Tab, Left, Right, Up, Down, PageUp, PageDown, Home, End, Insert, Delete, Backspace, Space, Enter, Escape,

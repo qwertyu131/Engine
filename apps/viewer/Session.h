@@ -77,7 +77,7 @@ struct SessionState {
 // `base` holds the viewer's own values (scene, camera, gltfCamera, time, playing, layers, vsync); the rest is read from the
 // renderer.
 SessionState captureSession(const Renderer& renderer, SceneHandle scene, const SessionState& base);
-// Loads the scene into a new renderer, makes it the active one and applies the state. `asset`: its asset handle.
-Result<SceneHandle> restoreSession(Renderer& renderer, const SessionState& state, AssetHandle* asset = nullptr);
+// Shows `asset` (state.scene, Ready) in a new renderer, makes it the active scene and applies the state.
+Result<SceneHandle> restoreSession(Renderer& renderer, const SessionState& state, AssetHandle asset);
 
 } // namespace eng::viewer

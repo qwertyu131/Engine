@@ -3,9 +3,11 @@
 //   renderer_async_tests --backend=vulkan|d3d11|d3d12 [doctest options]   (ctest unit.renderer.async.<backend>)
 //
 //   frame time   at least 60 frames of IridescenceMetallicSpheres render while ABeautifulGame loads; no renderFrame call
-//                before Ready takes longer than 3 x the median. The clock is the wall clock, so other programs can
-//                stretch single frames: the scene has 346 draws (long frames on the CPU) and up to 5 rounds run, one of
-//                which must hold (a load that blocks the render thread fails every one).
+//                before Ready takes longer than 3 x the median. A round starts the load again until it has 60 frames.
+//                The clock is the wall clock, so other programs can stretch single frames: the scene has 346 draws (long
+//                frames on the CPU) and up to 5 rounds run, one of which must hold (a load that blocks the render thread
+//                fails every one). Five rounds are for ctest on a shared machine; the evidence of a phase gate is a run
+//                alone under the bench lock that holds in round 1, Debug and Release, on the three backends.
 //   equality     the first frame after instantiate equals the one of a synchronous load byte for byte.
 //   states       Loading until pollAssets / waitForAsset / renderFrame; instantiate, assetInfo and the errors per state.
 //   lifetime     release while Loading, double release, the renderer destroyed or finished while Loading, a load after a
@@ -112,35 +114,39 @@ TEST_CASE("frames go on while an asset loads; then its first frame equals the sy
     eng::AssetHandle game;
     bool smooth = false;
     for (int round = 1; round <= 5 && !smooth; ++round) {
-        if (game) {
-            r->releaseAsset(game);
-        }
-        const auto call = std::chrono::steady_clock::now();
-        game = startLoad(*r, sample("ABeautifulGame"));
-        const double callMs = msSince(call);
         std::vector<double> ms;
+        double callMs = 0.0; // the longest loadAssetAsync call
+        int loads = 0;
         const auto t0 = std::chrono::steady_clock::now();
-        for (;;) {
-            const auto f0 = std::chrono::steady_clock::now();
-            const auto frame = r->renderFrame();
-            const double frameMs = msSince(f0);
-            REQUIRE(frame.has_value());
-            const eng::AssetStatus status = r->assetStatus(game);
-            REQUIRE(status.state != eng::AssetState::Failed);
-            if (status.state == eng::AssetState::Ready) {
-                break;
+        while (ms.size() < 60) { // a fast load or slow frames: one load may be too short
+            if (game) {
+                r->releaseAsset(game);
             }
-            ms.push_back(frameMs);
-            REQUIRE(msSince(t0) < 600000.0);
+            const auto call = std::chrono::steady_clock::now();
+            game = startLoad(*r, sample("ABeautifulGame"));
+            callMs = std::max(callMs, msSince(call));
+            ++loads;
+            for (;;) {
+                const auto f0 = std::chrono::steady_clock::now();
+                const auto frame = r->renderFrame();
+                const double frameMs = msSince(f0);
+                REQUIRE(frame.has_value());
+                const eng::AssetStatus status = r->assetStatus(game);
+                REQUIRE(status.state != eng::AssetState::Failed);
+                if (status.state == eng::AssetState::Ready) {
+                    break;
+                }
+                ms.push_back(frameMs);
+                REQUIRE(msSince(t0) < 600000.0);
+            }
         }
-        REQUIRE(ms.size() >= 60);
         const double loadMs = msSince(t0);
         std::vector<double> sorted = ms;
         std::sort(sorted.begin(), sorted.end());
         const double median = sorted[sorted.size() / 2], worst = sorted.back();
-        std::printf("async round %d: %zu frames in %.0f ms while loading, frame ms median %.3f max %.3f, "
+        std::printf("async round %d: %zu frames in %.0f ms (%d loads), frame ms median %.3f max %.3f, "
                     "loadAssetAsync call %.3f ms\n",
-                    round, ms.size(), loadMs, median, worst, callMs);
+                    round, ms.size(), loadMs, loads, median, worst, callMs);
         std::fflush(stdout);
         smooth = worst <= 3.0 * median && callMs <= 3.0 * median;
     }

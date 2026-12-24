@@ -28,6 +28,12 @@ class InstallChecks(unittest.TestCase):
         self.assertIn("'b' of Dependencies.cmake has no entry", self.ri.license_errors([self.entry], ["a", "b"])[0])
         self.assertIn("does not declare", self.ri.license_errors([self.entry], [])[0])
 
+    def test_a_licence_file_of_another_dependency_fails(self):
+        self.entry["files"] = [{"root": "deps", "path": "a-src/LICENSE"}]
+        self.assertEqual(self.ri.license_errors([self.entry], ["a"]), [])
+        self.entry["files"].append({"root": "deps", "path": "b-src/LICENSE"})
+        self.assertIn("b-src/LICENSE is the licence file of another", self.ri.license_errors([self.entry], ["a"])[0])
+
     def test_a_merged_library_without_an_entry_fails(self):
         ours = '"C:/b/engine/Debug/engine_rhi.lib"\n"C:/b/golden_core.lib"\n"C:/b/liba.lib"\n'
         self.assertEqual(self.ri.merged_lib_errors(ours, [self.entry]), [])

@@ -70,6 +70,29 @@ class WaitTest(unittest.TestCase):
         self.assertEqual(text.count("time.sleep("), 2)
 
 
+class MarkedMouseTest(unittest.TestCase):
+    """Plan F7 Task 10 Step 0: the viewer takes only marked mouse messages (WindowDesc::markedMouseOnly)."""
+
+    def test_mouse_messages_are_marked_and_follow_an_unmarked_move(self):
+        rv, posted = load(), []
+
+        class User32:
+            @staticmethod
+            def PostMessageW(*message):
+                posted.append(message)
+                return 1
+
+        self.assertTrue(rv.post_message(User32, 7, 0x0201, 1, 0x20003))  # WM_LBUTTONDOWN
+        self.assertTrue(rv.post_message(User32, 7, 0x0100, 0x20, 0))     # WM_KEYDOWN
+        stray = (rv.STRAY[1] << 16) | rv.STRAY[0]
+        self.assertEqual(posted, [(7, 0x0200, 1, stray), (7, 0x0201, 1 | 1 << 32, 0x20003), (7, 0x0100, 0x20, 0)])
+
+    def test_the_mark_is_the_one_of_the_facade(self):
+        text = (REPO / "include" / "engine" / "Window.h").read_text(encoding="utf-8")
+        self.assertIn("kMarkedMouse = uint64_t{1} << 32;", text)
+        self.assertEqual(load().MOUSE_MARK, 1 << 32)
+
+
 class DropLogTest(unittest.TestCase):
     """drop_log_error (plan F7 Task 7): a dropped file loads in the background."""
 

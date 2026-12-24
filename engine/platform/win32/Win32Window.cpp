@@ -82,6 +82,7 @@ public:
     rhi::Result<void> init(const WindowDesc& desc) {
         // Per-monitor v2: the process sees physical pixels; may fail if already set (e.g. by a manifest).
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        markedMouseOnly_ = desc.markedMouseOnly;
         HINSTANCE inst = GetModuleHandleW(nullptr);
         WNDCLASSEXW wc{sizeof(wc)};
         wc.style = CS_HREDRAW | CS_VREDRAW;
@@ -192,6 +193,10 @@ private:
     void push(InputEvent e) { events_.push_back(e); }
 
     LRESULT handle(UINT msg, WPARAM wp, LPARAM lp) {
+        const bool mouse = (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || msg == WM_MOUSELEAVE;
+        if (mouse && markedMouseOnly_ && (wp & kMarkedMouse) == 0) {
+            return 0;
+        }
         switch (msg) {
         case WM_CLOSE: close_ = true; return 0;
         case WM_SIZE: updateSize(); return 0;
@@ -304,6 +309,7 @@ private:
     Size size_;
     bool minimized_ = false;
     bool close_ = false;
+    bool markedMouseOnly_ = false;
     std::vector<InputEvent> events_;
 };
 

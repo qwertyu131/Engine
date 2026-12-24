@@ -4,7 +4,8 @@
 //          [--frames N] [--screenshot <png>] [--size WxH] [--shader-dir <dir>] [--gpu-validation]
 //          [--script resize | --script switch:<backend>@<frame> | --script shot:<png>@<frame>]...
 //          [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>] [--user-dir <dir>]
-//          [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect] [<file.gltf|.glb>]
+//          [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect] [--marked-input]
+//          [<file.gltf|.glb>]
 //
 //   <file>           (plan F3 Task 8) the asset to show, as --scene. A .gltf / .glb dropped onto the window replaces the
 //                    scene (the previous one is released); the viewer logs "viewer: dropped <path>".
@@ -60,6 +61,8 @@
 //                    its state are restored (Session.h), logged "viewer: backend <old> -> <new>". A target that cannot be
 //                    created or cannot show the scene is logged and the old backend comes back.
 //   --script shot:<png>@<frame>        (plan F7 Task 6, repeatable) saves that frame, as --screenshot the last one.
+//   --marked-input   (tests) takes only the mouse messages that the test marks (WindowDesc::markedMouseOnly), so the real
+//                    mouse cursor over the window has no effect.
 //   --gpu-validation (plan F7 D6) GPU-based validation on D3D12 (slow); the debug layer is always on.
 //   F12              saves Saved/Screenshots/<backend>-<yyyymmdd-hhmmss>.png (relative to the working dir).
 // CVars: r.VSync (default 1), r.Viewer.ShowUI (default 1); --cvar uses CVarSource::CommandLine, the CVar
@@ -140,6 +143,7 @@ struct Options {
     std::vector<std::string> inis;
     std::vector<std::pair<int, int>> sg; // (group or -1 = every group, level)
     bool noAutodetect = false;
+    bool markedInput = false;
 };
 
 void printUsage(std::ostream& os) {
@@ -149,7 +153,7 @@ void printUsage(std::ostream& os) {
           "         [--script resize | --script switch:<backend>@<frame> | --script shot:<png>@<frame>]...\n"
           "         [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>]\n"
           "         [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect]\n"
-          "         [<file.gltf|.glb>]\n"
+          "         [--marked-input] [<file.gltf|.glb>]\n"
           "--gpu-validation adds GPU-based validation to the D3D12 debug layer (slow)\n"
           "--backend defaults to r.RHI.PreferredBackend (ini / user ini) when that is set\n"
           "scenes: builtin:triangle, builtin:textured-cube (default), builtin:pbr-spheres, <file>.gltf / .glb\n"
@@ -200,6 +204,10 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
         }
         if (k == "--no-autodetect") {
             o.noAutodetect = true;
+            continue;
+        }
+        if (k == "--marked-input") {
+            o.markedInput = true;
             continue;
         }
         if (k == "--gpu-validation") {
@@ -566,6 +574,7 @@ int run(const std::vector<std::string>& args) {
     eng::platform::WindowDesc wd;
     wd.width = opts->scriptResize ? 800 : opts->width;
     wd.height = opts->scriptResize ? 600 : opts->height;
+    wd.markedMouseOnly = opts->markedInput;
     // Everything GPU through the library facade (include/engine, spec K-D, plan F3 Task 4).
     eng::RendererDesc rd;
     rd.backend = *backend;
@@ -696,8 +705,71 @@ int run(const std::vector<std::string>& args) {
 
         // Plan F7 Task 6, the backend switch (Backend combo, --script switch). The clock, the layers' start times and the
         // camera stay in `anim` / `orbit`; the renderer's part goes through the SessionState.
+        // The scene loads as every other one, with loadAssetAsync.
         eng::rhi::Backend current = *backend;
         const auto backendName = [](eng::rhi::Backend b) { return std::string(eng::rhi::toString(b)); };
+        eng::viewer::FrameStats stats;
+        // Loads the scene of a switch into the new renderer. An interactive viewer goes on meanwhile: the new window answers
+        // and shows "Loading <name>". Null: the user closed the window.
+        const auto loadForSwitch = [&](Host& h, const std::string& path) -> eng::Result<eng::AssetHandle> {
+            const auto a = h.renderer->loadAssetAsync(eng::golden::fromUtf8(path));
+            if (!a) {
+                return a;
+            }
+            std::printf("viewer: loading %s\n", path.c_str());
+            std::fflush(stdout);
+            if (!interactive) { // --frames, --screenshot: repeatable images
+                (void)h.renderer->waitForAsset(*a); // the state below has the error
+            }
+            ui.loading = eng::golden::toUtf8(eng::golden::fromUtf8(path).filename());
+            eng::Result<void> drawn;
+            int frames = 0;
+            auto before = std::chrono::steady_clock::now();
+            while (h.renderer->assetStatus(*a).state == eng::AssetState::Loading) {
+                h.window->pollEvents(); // dropped files stay in the window until the main loop takes them
+                if (h.window->shouldClose()) {
+                    break;
+                }
+                const eng::platform::Window::Size ws = h.window->size();
+                if (h.window->minimized() || ws.width == 0 || ws.height == 0) {
+                    h.window->waitEvents(16);
+                    h.renderer->pollAssets();
+                    continue;
+                }
+                if (!(ws == size)) {
+                    h.renderer->resize(ws.width, ws.height);
+                    size = ws;
+                }
+                const auto now = std::chrono::steady_clock::now();
+                h.renderer->beginUi(std::chrono::duration<float>(now - before).count(), h.window->dpiScale(),
+                                    h.window->takeEvents());
+                before = now;
+                if (showUi->getBool()) {
+                    eng::viewer::drawPanels(*h.renderer, {}, stats, ui);
+                }
+                drawn = h.renderer->renderFrame();
+                if (!drawn) {
+                    break;
+                }
+                ++frames;
+            }
+            ui.loading.clear();
+            if (!drawn) {
+                return std::unexpected(drawn.error());
+            }
+            const eng::AssetStatus status = h.renderer->assetStatus(*a);
+            if (status.state == eng::AssetState::Loading) {
+                std::printf("viewer: cancelled loading %s\n", path.c_str());
+                h.renderer->releaseAsset(*a);
+                return eng::AssetHandle{};
+            }
+            if (status.state != eng::AssetState::Ready) {
+                return std::unexpected(status.error.value_or(eng::Error{kExitError, "the asset is gone"}));
+            }
+            std::printf("viewer: loaded %s after %d frames\n", path.c_str(), frames);
+            std::fflush(stdout);
+            return *a;
+        };
         const auto openSession = [&](eng::rhi::Backend b, const eng::platform::WindowDesc& at,
                                      const eng::viewer::SessionState& state) -> eng::Result<void> {
             eng::RendererDesc desc = rd;
@@ -707,8 +779,14 @@ int run(const std::vector<std::string>& args) {
             if (!next) {
                 return std::unexpected(next.error());
             }
-            eng::AssetHandle newAsset;
-            auto newScene = eng::viewer::restoreSession(*next->renderer, state, &newAsset);
+            size = next->window->size();
+            const auto newAsset = loadForSwitch(*next, state.scene);
+            eng::Result<eng::SceneHandle> newScene; // null when the user closed the window
+            if (!newAsset) {
+                newScene = std::unexpected(newAsset.error());
+            } else if (*newAsset) {
+                newScene = eng::viewer::restoreSession(*next->renderer, state, *newAsset);
+            }
             if (!newScene) {
                 (void)next->renderer->finish();
                 const bool messages = next->renderer->validationErrorCount() > 0;
@@ -716,10 +794,9 @@ int run(const std::vector<std::string>& args) {
                                                   newScene.error().message});
             }
             host = std::move(next); // both members of the old one are null
-            asset = newAsset;
+            asset = *newAsset;
             scene = *newScene;
             current = b;
-            size = host->window->size();
             return {};
         };
         // An error ends the viewer with its exit code; a target that does not work is not one (the old backend is back).
@@ -738,6 +815,7 @@ int run(const std::vector<std::string>& args) {
             at.y = p.y;
             at.width = host->window->size().width;
             at.height = host->window->size().height;
+            at.markedMouseOnly = opts->markedInput;
             const eng::rhi::Backend from = current;
             if (auto r = host->renderer->finish(); !r) {
                 return r;
@@ -749,6 +827,9 @@ int run(const std::vector<std::string>& args) {
             host->renderer.reset();
             host->window.reset();
             const auto opened = openSession(to, at, state);
+            if (opened && !scene) {
+                return {}; // closed while the scene loaded
+            }
             if (opened) {
                 ui.backendError.clear();
                 std::printf("viewer: backend %s -> %s\n", backendName(from).c_str(), backendName(to).c_str());
@@ -761,7 +842,7 @@ int run(const std::vector<std::string>& args) {
             ui.backendError = backendName(to) + ": " + opened.error().message;
             std::printf("viewer: backend %s -> %s failed: %s\n", backendName(from).c_str(), backendName(to).c_str(),
                         opened.error().message.c_str());
-            if (auto back = openSession(from, at, state); !back) {
+            if (auto back = openSession(from, at, state); !back || !scene) {
                 return back;
             }
             std::printf("viewer: back on %s\n", backendName(from).c_str());
@@ -769,7 +850,6 @@ int run(const std::vector<std::string>& args) {
             return {};
         };
 
-        eng::viewer::FrameStats stats;
         const auto start = std::chrono::steady_clock::now();
         auto last = start;
         double renderedMs = 0.0;
@@ -859,19 +939,22 @@ int run(const std::vector<std::string>& args) {
             }
             // Plan F7 Task 6: before the frame, never while minimised (a minimised window has no size to recreate).
             // Without a scene (the first file still loads) the request waits.
+            for (const ScriptStep& step : opts->script) {
+                if (!step.shot && step.frame == frame) {
+                    ui.requestedBackend = compiledBackend(step.value);
+                }
+            }
             std::optional<eng::rhi::Backend> wanted;
             if (scene) {
                 wanted = std::exchange(ui.requestedBackend, std::nullopt);
-            }
-            for (const ScriptStep& step : opts->script) {
-                if (!step.shot && step.frame == frame) {
-                    wanted = compiledBackend(step.value);
-                }
             }
             if (wanted && *wanted != current) {
                 if (auto r = switchBackend(*wanted); !r) {
                     exitCode = r.error().exitCode;
                     exitMessage = r.error().message;
+                    break;
+                }
+                if (!scene) { // the window was closed while the scene loaded
                     break;
                 }
                 if (pending) { // the load went with the old renderer
