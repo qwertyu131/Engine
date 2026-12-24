@@ -10,6 +10,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <string_view>
 #include <utility>
 
 namespace eng::viewer {
@@ -18,6 +19,9 @@ namespace {
 
 constexpr float kClickPixels = 4.0f;
 constexpr size_t kMaxLines = 100;
+// The engine's message for a graph that reached a work cap (plan F16 D9; Runtime::stop). tests/viewer checks it.
+constexpr int32_t kLogError = 2;
+constexpr std::string_view kStoppedText = "KHR_interactivity: the behaviour graph is stopped: ";
 
 void log(const std::string& what) {
     std::printf("viewer: interact %s\n", what.c_str()); // tests/viewer/run_viewer.py reads these lines
@@ -106,6 +110,7 @@ void Interact::setScene(Renderer& renderer, SceneHandle scene, const std::filesy
 void Interact::start(Renderer& renderer, SceneHandle scene, const char* action) {
     lines_.clear();
     error_.clear();
+    tickError_.clear();
     if (auto r = renderer.startInteractivity(scene); !r) {
         error_ = r.error().message;
         log("error: " + error_);
@@ -156,7 +161,11 @@ void Interact::showHovered(std::optional<uint32_t> node) {
 
 void Interact::takeLines(Renderer& renderer, SceneHandle scene) {
     std::vector<std::string> fresh;
+    std::string stopped;
     for (const GraphLog& l : renderer.takeGraphLog(scene)) {
+        if (l.severity == kLogError && l.text.starts_with(kStoppedText)) {
+            stopped = l.text;
+        }
         fresh.push_back(std::format("log {} {}", l.severity, l.text));
     }
     for (const GraphEvent& e : renderer.takeGraphEvents(scene)) {
@@ -179,6 +188,12 @@ void Interact::takeLines(Renderer& renderer, SceneHandle scene) {
         }
         scrollToBottom_ = true;
     }
+    if (!stopped.empty()) {
+        // It never runs again by itself, so it gives the pose back to the Animation panel. The tab can start it again.
+        stop(renderer, scene);
+        error_ = std::move(stopped);
+        log("stop");
+    }
 }
 
 void Interact::tick(Renderer& renderer, SceneHandle scene, double clock, platform::Window::Size size, bool uiMouse) {
@@ -192,10 +207,8 @@ void Interact::tick(Renderer& renderer, SceneHandle scene, double clock, platfor
     }
     // A drag that leaves the window still sends moves.
     const bool inWindow = inside_ && x_ >= 0.0f && y_ >= 0.0f && x_ < float(size.width) && y_ < float(size.height);
-    // The centre of a pixel is at .5.
-    if (dragging_ || panning_) {
-        // the pointer stays where it was before the drag
-    } else if (inWindow && !uiMouse) {
+    // The centre of a pixel is at .5. While the camera moves the graph has no pointer.
+    if (inWindow && !uiMouse && !dragging_ && !panning_) {
         renderer.setPointer(renderer.pixelRay(x_ + 0.5f, y_ + 0.5f));
     } else {
         renderer.setPointer(std::nullopt);
@@ -205,7 +218,12 @@ void Interact::tick(Renderer& renderer, SceneHandle scene, double clock, platfor
         log(std::format("select ({:g}, {:g})", x, y));
     }
     if (auto r = renderer.tickInteractivity(clock + clockOffset_); !r) {
-        error_ = r.error().message;
+        if (r.error().message != tickError_) { // not once per frame
+            error_ = tickError_ = r.error().message;
+            log("error: " + error_);
+        }
+    } else {
+        tickError_.clear();
     }
     showHovered(renderer.hoveredNode(scene));
     takeLines(renderer, scene);

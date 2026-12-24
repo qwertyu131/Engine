@@ -69,17 +69,22 @@ Checks:
             logs "viewer: variant beach" and differs at MATERIAL_PROBE (the shoe) by > 30 (sum of RGB). ClearCoatTest:
             clicks on the Material tab and the Clearcoat checkbox log "[info] cvar r.Material.Clearcoat = 0 (Console)"
             (the viewer's cvar listener). Every run exits 0 with "validation messages: 0".
-    interact  plan F16 Task 7: tests/assets/f16/click.gltf (a click on node 0 makes it blue; 800x600, panels on). Four runs:
+    interact  plan F16 Task 7: tests/assets/f16/click.gltf (a click on node 0 makes it blue; 800x600, panels on). Five runs:
             still = no input: the graph starts ("viewer: interact start"), nothing else happens;
             click = a click on the CVar panel and one on its Interact tab reach no graph; the pointer over node 0 logs
             "viewer: interact hover 0", over a panel and after WM_MOUSELEAVE "viewer: interact hover none"; a drag that
             goes 40 pixels away and comes back is no select; a press and a release 3 pixels away is the only
             "viewer: interact select", and the node is blue;
-            drag = a drag of 40 pixels that ends on node 0 logs no select, and orbits (the image differs from still);
-            off = --no-interact: the same click logs nothing and changes nothing.
+            drag = a drag of 40 pixels that ends on node 0 logs no select, and orbits (the image differs from still); the
+            hover ends while it lasts;
+            off = --no-interact: the same click logs nothing and changes nothing;
+            cap = r.Interactivity.MaxWorkPerTick=1: the click stops the graph for good, the viewer logs "viewer: interact
+            stop", and the tab's Start button starts it again.
     restart_pending  plan F5 Task 7: a vulkan run whose console sets `r.RHI.PreferredBackend d3d11` logs
             "pending: r.RHI.PreferredBackend=d3d11" and stays on vulkan; "Save" (Scalability tab) writes the pending
             value to <work>/user/Engine.ini, and a second run without --backend with that --user-dir starts on d3d11.
+Every run has --marked-input: the viewer takes only the mouse messages that this script marks, so the real mouse cursor may
+rest over its window. An unmarked move before each posted mouse message shows it.
 A viewer that exits 3 AND logs "backend not available:" (device creation failed: the backend is absent on this
 machine) gives exit 77 = ctest Skipped. Any other exit 3 (e.g. a tier rejection on a present backend) is a
 failure (plan F3 Task 1).
@@ -130,6 +135,19 @@ def backend_absent(rc: int | None, out: str) -> bool:
     return rc == 3 and BACKEND_ABSENT in out
 
 
+# The viewer runs with --marked-input: it takes only the mouse messages whose wParam has this bit (Window.h,
+# WindowDesc::markedMouseOnly), so the real mouse cursor over its window changes nothing.
+MOUSE_MARK = 1 << 32
+STRAY = (774, 523)  # where a real cursor could rest: on no control and no node that a check uses
+
+
+def post_mouse_message(user32, hwnd, msg: int, wp: int, lp: int) -> None:
+    """Posts one mouse message of a check. An unmarked move to STRAY goes before it, like one of a real cursor that rests
+    there: every check also shows that such a move has no effect."""
+    user32.PostMessageW(hwnd, 0x0200, wp & 1, (STRAY[1] << 16) | STRAY[0])
+    user32.PostMessageW(hwnd, msg, wp | MOUSE_MARK, lp)
+
+
 def post_click(x: int, y: int) -> bool:
     """Finds the viewer window and posts move / down / up messages at client (x, y). Windows only."""
     import ctypes
@@ -144,7 +162,7 @@ def post_click(x: int, y: int) -> bool:
     lp = (y << 16) | (x & 0xFFFF)
     WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON = 0x0200, 0x0201, 0x0202, 0x0001
     for msg, wp in ((WM_MOUSEMOVE, 0), (WM_LBUTTONDOWN, MK_LBUTTON), (WM_LBUTTONUP, 0)):
-        user32.PostMessageW(hwnd, msg, wp, lp)
+        post_mouse_message(user32, hwnd, msg, wp, lp)
         time.sleep(0.1)
     print(f"click: posted at ({x}, {y})", flush=True)
     return True
@@ -246,20 +264,20 @@ def post_drag(x0: int, y0: int, x1: int, y1: int, fit: bool, right: bool = False
     def lp(x: int, y: int) -> int:
         return (y << 16) | (x & 0xFFFF)
 
-    user32.PostMessageW(hwnd, WM_MOUSEMOVE, 0, lp(x0, y0))
+    post_mouse_message(user32, hwnd, WM_MOUSEMOVE, 0, lp(x0, y0))
     time.sleep(0.1)
     if wheel:
         # wParam high word = signed wheel delta (120 per notch); lParam = screen coordinates (not used by the viewer)
-        user32.PostMessageW(hwnd, WM_MOUSEWHEEL, ((wheel * 120) & 0xFFFF) << 16, lp(x0, y0))
+        post_mouse_message(user32, hwnd, WM_MOUSEWHEEL, ((wheel * 120) & 0xFFFF) << 16, lp(x0, y0))
         time.sleep(0.2)
         print(f"wheel: posted {wheel} notch(es) at ({x0}, {y0})", flush=True)
         return True
-    user32.PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, lp(x0, y0))
+    post_mouse_message(user32, hwnd, WM_LBUTTONDOWN, MK_LBUTTON, lp(x0, y0))
     time.sleep(0.1)
     for i in range(1, 7):
-        user32.PostMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, lp(x0 + (x1 - x0) * i // 6, y0 + (y1 - y0) * i // 6))
+        post_mouse_message(user32, hwnd, WM_MOUSEMOVE, MK_LBUTTON, lp(x0 + (x1 - x0) * i // 6, y0 + (y1 - y0) * i // 6))
         time.sleep(0.05)
-    user32.PostMessageW(hwnd, WM_LBUTTONUP, 0, lp(x1, y1))
+    post_mouse_message(user32, hwnd, WM_LBUTTONUP, 0, lp(x1, y1))
     time.sleep(0.2)
     if fit:
         user32.PostMessageW(hwnd, WM_KEYDOWN, ord("F"), 0)
@@ -284,7 +302,7 @@ def post_mouse(steps: list[tuple[str, int, int]]) -> bool:
     for what, x, y in steps:
         held = {"down": 1, "up": 0}.get(what, held)  # MK_LBUTTON
         lp = 0 if what == "leave" else (y << 16) | (x & 0xFFFF)
-        user32.PostMessageW(hwnd, WM[what], held if what != "leave" else 0, lp)
+        post_mouse_message(user32, hwnd, WM[what], held if what != "leave" else 0, lp)
         time.sleep(0.05)
     print("mouse: posted " + ", ".join(f"{w} ({x}, {y})" for w, x, y in steps), flush=True)
     return True
@@ -333,6 +351,7 @@ def run(cmd: list[str], during=None, live: list[str] | None = None) -> tuple[int
     the list the log lines are appended to while the viewer runs (a `during` can poll it)."""
     import threading
     global viewer_pid
+    cmd = [cmd[0], "--marked-input", *cmd[1:]]
     print("run:", subprocess.list2cmdline(cmd), flush=True)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             errors="replace")
@@ -566,6 +585,7 @@ CAPTABLE_PROBE = (150, 494)
 # node 0 of click.gltf between the panels.
 INTERACT_TITLE = (150, 330)
 TAB_INTERACT = (312, 380)
+INTERACT_START = (38, 402)  # the tab's "Start" button
 NODE_PROBE = (400, 300)
 VK_RETURN, VK_F1 = 0x0D, 0x70
 
@@ -778,15 +798,27 @@ def check_interact(base: list[str], work: Path) -> int:
 
     def drive_drag(live: list[str]) -> bool:
         return (wait_count(live, start, 1) and post_mouse([("move", x, y - 20)]) and wait_count(live, hover, 1)
-                and post_mouse([("down", x, y - 20)] + [("move", x, y - 20 + 10 * i) for i in range(1, 5)] +
-                               [("up", x, y + 20)]))
+                and post_mouse([("down", x, y - 20)] + [("move", x, y - 20 + 10 * i) for i in range(1, 5)])
+                and wait_count(live, away, 1)  # no pointer for the graph while the camera moves
+                and post_mouse([("up", x, y + 20)]) and wait_count(live, hover, 2))
 
     def drive_off(live: list[str]) -> bool:
         return post_mouse([("move", x, y), ("down", x, y), ("up", x, y)])
 
+    def drive_cap(live: list[str]) -> bool:
+        # The click needs more work than the cap: the graph stops for good, and the tab can start it again.
+        return (wait_count(live, start, 1) and post_mouse([("move", x, y), ("down", x, y), ("up", x, y)])
+                and wait_count(live, "viewer: interact log 2 KHR_interactivity: the behaviour graph is stopped: ", 1)
+                and wait_count(live, "viewer: interact stop", 1)
+                and post_mouse([("move", *TAB_INTERACT), ("down", *TAB_INTERACT), ("up", *TAB_INTERACT)])
+                and wait_count(live, "viewer: interact tab shown", 1)
+                and post_mouse([("move", *INTERACT_START), ("down", *INTERACT_START), ("up", *INTERACT_START)])
+                and wait_count(live, start, 2))
+
     images, logs = {}, {}
     for name, drive, extra in (("still", None, []), ("click", drive_click, []), ("drag", drive_drag, []),
-                               ("off", drive_off, ["--no-interact"])):
+                               ("off", drive_off, ["--no-interact"]),
+                               ("cap", drive_cap, ["--cvar", "r.Interactivity.MaxWorkPerTick=1"])):
         live: list[str] = []
         driven = {"ok": drive is None}
         shot = work / f"interact_{name}.png"
@@ -823,8 +855,11 @@ def check_interact(base: list[str], work: Path) -> int:
         return tuple(px[(y * w + x) * 4:(y * w + x) * 4 + 3])
 
     selects = {name: sum(line.startswith(select) for line in lines) for name, lines in logs.items()}
-    if selects != {"still": 0, "click": 1, "drag": 0, "off": 0}:
+    if selects != {"still": 0, "click": 1, "drag": 0, "off": 0, "cap": 1}:
         print(f"FAIL: '{select}' lines: {selects}")
+        return 1
+    if any(line.startswith("viewer: interact error") for lines in logs.values() for line in lines):
+        print(f"FAIL: an 'interact error' line: {logs}")
         return 1
     if logs["still"] != [start] or logs["off"]:
         print(f"FAIL: unexpected interact lines: still {logs['still']}, --no-interact {logs['off']}")

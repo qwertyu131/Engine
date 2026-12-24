@@ -61,13 +61,16 @@ renderer.stopInteractivity(*scene);                   // back to the pose withou
 The viewer starts the graph with the scene. `--no-interact` and `--layer` do not start it; the Interact tab still can.
 
 - The pointer over the image hovers, a left click selects. A press and a release with more than 4 pixels of movement at any
-  time between them is the orbit drag, not a click. A pointer over a panel or outside the window is no pointer for the graph.
+  time between them is the orbit drag, not a click. A pointer over a panel or outside the
+  window is no pointer for the graph, and the graph has none while the camera is dragged.
 - The Interact tab of the CVars panel is there when the scene has a valid graph: Start, Stop, Restart, the node under the
   pointer, the named variables, the last 100 events and log lines, and a field that sends an event without arguments (its
   values are the initial ones of the asset).
 - The graph's clock is the animation clock. When the viewer is paused (Space) the time of the graph stands still, but clicks
   and hover still work. When the time slider goes back, the graph goes on from the time it had.
 - While the graph runs, the active set and the layers of the Animation panel are disabled.
+- A graph that reaches a work cap (see Limits) is stopped as with the Stop button: the scene has the pose again that it has
+  without the graph, the tab shows the reason, and Start begins again.
 
 ## Scripted input: `headless --interact`
 

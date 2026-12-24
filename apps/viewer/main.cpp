@@ -3,7 +3,8 @@
 //   viewer [--backend vulkan|d3d11] [--warp] [--adapter <index>] [--scene builtin:...|<file.gltf|.glb>] [--cvar n=v]...
 //          [--frames N] [--screenshot <png>] [--script resize] [--size WxH] [--shader-dir <dir>]
 //          [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>] [--user-dir <dir>]
-//          [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect] [--no-interact] [<file.gltf|.glb>]
+//          [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect] [--no-interact] [--marked-input]
+//          [<file.gltf|.glb>]
 //
 //   <file>           (plan F3 Task 8) the asset to show, as --scene. A .gltf / .glb dropped onto the window replaces the
 //                    scene (the previous one is released); the viewer logs "viewer: dropped <path>".
@@ -57,6 +58,8 @@
 //                    layers.
 //   --no-interact    (plan F16 Task 7) does not start the behaviour graph; the Interact tab can. --layer does the same: the
 //                    layers and a graph cannot both own the pose.
+//   --marked-input   (tests) takes only the mouse messages that the test marks (WindowDesc::markedMouseOnly), so the real
+//                    mouse cursor over the window has no effect.
 //   --screenshot     saves the last frame (read back from the swapchain back buffer before present).
 //   --script resize  drives the window over 60 frames: 800x600 -> 1x1 -> minimise -> restore -> 1280x720
 //                    (12 frames each) and logs the client size the window really got at every step.
@@ -125,6 +128,7 @@ struct Options {
     std::vector<std::pair<int, int>> sg; // (group or -1 = every group, level)
     bool noAutodetect = false;
     bool noInteract = false; // plan F16 Task 7
+    bool markedInput = false;
 };
 
 void printUsage(std::ostream& os) {
@@ -133,7 +137,7 @@ void printUsage(std::ostream& os) {
           "         [--frames N] [--screenshot <png>] [--script resize] [--size WxH] [--shader-dir <dir>]\n"
           "         [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>]\n"
           "         [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect]\n"
-          "         [--no-interact] [<file.gltf|.glb>]\n"
+          "         [--no-interact] [--marked-input] [<file.gltf|.glb>]\n"
           "--backend defaults to r.RHI.PreferredBackend (ini / user ini) when that is set\n"
           "scenes: builtin:triangle, builtin:textured-cube (default), builtin:pbr-spheres, <file>.gltf / .glb\n"
           "exit codes: 0 = ok, 2 = usage / IO error, 3 = backend not available, 4 = validation error,\n"
@@ -183,6 +187,10 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
         }
         if (k == "--no-autodetect") {
             o.noAutodetect = true;
+            continue;
+        }
+        if (k == "--marked-input") {
+            o.markedInput = true;
             continue;
         }
         if (k == "--no-interact") {
@@ -516,6 +524,7 @@ int run(const std::vector<std::string>& args) {
     wd.title = "eng viewer - " + opts->backend + (opts->warp ? " (WARP)" : "") + " - " + opts->scene;
     wd.width = opts->scriptResize ? 800 : opts->width;
     wd.height = opts->scriptResize ? 600 : opts->height;
+    wd.markedMouseOnly = opts->markedInput;
     auto window = eng::platform::Window::create(wd);
     if (!window) {
         std::cerr << "viewer: " << window.error().message << "\n";

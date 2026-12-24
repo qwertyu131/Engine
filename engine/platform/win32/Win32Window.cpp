@@ -82,6 +82,7 @@ public:
     rhi::Result<void> init(const WindowDesc& desc) {
         // Per-monitor v2: the process sees physical pixels; may fail if already set (e.g. by a manifest).
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        markedMouseOnly_ = desc.markedMouseOnly;
         HINSTANCE inst = GetModuleHandleW(nullptr);
         WNDCLASSEXW wc{sizeof(wc)};
         wc.style = CS_HREDRAW | CS_VREDRAW;
@@ -183,7 +184,21 @@ private:
 
     void push(InputEvent e) { events_.push_back(e); }
 
+    // The real cursor is over the client area, and no other window covers it there.
+    bool cursorInClient() const {
+        POINT p{};
+        if (!GetCursorPos(&p) || WindowFromPoint(p) != hwnd_) {
+            return false;
+        }
+        RECT client{};
+        return ScreenToClient(hwnd_, &p) && GetClientRect(hwnd_, &client) && PtInRect(&client, p);
+    }
+
     LRESULT handle(UINT msg, WPARAM wp, LPARAM lp) {
+        const bool mouse = (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || msg == WM_MOUSELEAVE;
+        if (mouse && markedMouseOnly_ && (wp & kMarkedMouse) == 0) {
+            return 0;
+        }
         switch (msg) {
         case WM_CLOSE: close_ = true; return 0;
         case WM_SIZE: updateSize(); return 0;
@@ -209,9 +224,9 @@ private:
             e.x = static_cast<float>(static_cast<short>(LOWORD(lp)));
             e.y = static_cast<float>(static_cast<short>(HIWORD(lp)));
             push(e);
-            // WM_MOUSELEAVE is asked for only while the real cursor is over the window: for a posted move (UI tests) it would
-            // come at once.
-            if (POINT p{}; !leaveTracked_ && GetCursorPos(&p) && WindowFromPoint(p) == hwnd_) {
+            // WM_MOUSELEAVE is asked for only while the real cursor is over the client area: for a posted move (UI tests) it
+            // would come at once.
+            if (!leaveTracked_ && !markedMouseOnly_ && cursorInClient()) {
                 TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
                 leaveTracked_ = TrackMouseEvent(&track) != FALSE;
             }
@@ -310,6 +325,7 @@ private:
     bool minimized_ = false;
     bool close_ = false;
     bool leaveTracked_ = false; // a WM_MOUSELEAVE will come
+    bool markedMouseOnly_ = false;
     std::vector<InputEvent> events_;
 };
 

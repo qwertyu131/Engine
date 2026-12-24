@@ -50,7 +50,8 @@ private:
     std::vector<std::string> variables_; // names, in the order of the file
     std::deque<std::string> lines_;      // the last 100 events and log lines
     std::array<char, 128> event_{};      // the id to send
-    std::string error_;                  // of the last start or send
+    std::string error_;                  // of the last start, send or tick, or why the graph stopped by itself
+    std::string tickError_;              // of the last tick; empty when it worked
     std::optional<uint32_t> hovered_;
     bool tabShown_ = false;
     bool scrollToBottom_ = false;

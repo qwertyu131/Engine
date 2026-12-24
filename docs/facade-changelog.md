@@ -332,4 +332,5 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 | Change | Why |
 |---|---|
 | `platform::InputEvent::Type::MouseLeave` (appended, the earlier values keep their numbers); the Win32 window sends it for `WM_MOUSELEAVE`, `Renderer::beginUi` forgets the mouse position | the viewer's hover has to end when the pointer leaves the window; there was no event for it |
+| `platform::WindowDesc::markedMouseOnly` (appended, default false), `platform::kMarkedMouse`: the Win32 window ignores every mouse message without this bit in its `wParam`; viewer option `--marked-input` | the viewer tests post mouse messages, and moves of the real cursor over the window replaced the posted position |
 | viewer (not facade): the behaviour graph of a scene starts with it (`--no-interact`), pointer and click input, the Interact tab of the CVar panel, log lines `viewer: interact ...` | plan F16 Task 7 (ctest `viewer.interact.{vulkan,d3d11}`), `docs/interactivity.md` |
