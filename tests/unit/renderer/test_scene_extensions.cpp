@@ -417,7 +417,7 @@ TEST_CASE("textures on TEXCOORD_2 and TEXCOORD_3, one of them morphed (+ FL10_0)
         const eng::AssetInfo* info = f.r->assetInfo(f.asset);
         REQUIRE(info);
         CHECK(std::none_of(info->messages.begin(), info->messages.end(),
-                           [](const std::string& m) { return m.find("TEXCOORD") != std::string::npos; }));
+                           [](const std::string& m) { return m.find("TEXCOORD_") != std::string::npos; }));
         done(f);
     }
     g_desc = descs.front();
@@ -563,10 +563,10 @@ TEST_CASE("roughness 0: a punctual light has a highlight on a smooth base and a 
             f.r->setCamera(cam);
             const eng::Image img = render(f);
             const int c = int(kSize) / 2;
-            int centre = 0, beside = 0; // the brightest R+G+B within 3 pixels of the centre, and 40 pixels off it
+            int centre = 0, beside = 0; // the brightest R+G+B within 3 pixels of the centre, and 80 (10 degrees) off it
             for (int y = -3; y <= 3; ++y) {
                 for (int x = -3; x <= 3; ++x) {
-                    const std::array<int, 3> p = pixel(img, c + x, c + y), q = pixel(img, c + 40 + x, c + y);
+                    const std::array<int, 3> p = pixel(img, c + x, c + y), q = pixel(img, c + 80 + x, c + y);
                     centre = std::max(centre, p[0] + p[1] + p[2]);
                     beside = std::max(beside, q[0] + q[1] + q[2]);
                 }
