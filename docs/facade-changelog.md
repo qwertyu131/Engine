@@ -9,7 +9,7 @@ To change a public header: edit it, raise `include/engine/Version.h` and `projec
 says, add the entry here, then run `python scripts/facade_api.py --update`, which refuses a version that is too low.
 `tests/unit/scripts/test_facade_api.py` fails until the four agree.
 
-## 1.2.1: material gaps
+## 1.2.1 (material gaps)
 
 No declaration in `include/engine` changes; these change what a glTF scene looks like or reports.
 
