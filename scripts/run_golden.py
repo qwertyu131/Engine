@@ -98,6 +98,11 @@ the file from this run's renders (only in a commit whose worklist row gives the 
 --jobs N (plan F7 Task 4): N headless processes at a time (default 1). Output, results and report do not depend on N. A
 "bench" case runs alone, after the others.
 
+Pins (plan F8 Task 1): the phases before f08 (PINNED_PHASES), their mirrors and the mirrors' partner renders get the cvars of
+tests/golden/f08/pins.json (both lists) before the case's own "cvars", so a case that sets one of them itself wins. They
+switch the F8 effects off, whatever the defaults are. --no-pins leaves them out (a look at the defaults; never with
+--update-hashes).
+
 Mirror (plan F7 Task 4): --mirror d3d12 runs the d3d12 mirror of --phase instead of its own cases. The cases come from the
 phase's committed manifest, which is not edited; tests/golden/f07/mirror.json configures them:
     {"phase": "f07", "backend": "d3d12", "phases": [str, ...],
@@ -163,11 +168,37 @@ MIRROR_BACKENDS = ("d3d12",)
 MIRROR_CONFIG = Path("f07") / "mirror.json"
 BACKEND_TOKEN = re.compile(r"(?<![A-Za-z0-9])(?:vulkan|d3d11)(?![A-Za-z0-9])")
 GOLDEN_DEFAULT_FLIP = 0.05  # golden's threshold of a case without thresholdFlip
+# Plan F8 Task 1: the renders of these phases were accepted without the F8 effects and stay without them.
+PINS_FILE = GOLDEN_DIR / "f08" / "pins.json"
+PINNED_PHASES = ("f02", "f03", "f04", "f05", "f06", "f06b", "f07", "f16")
 HASH_LINE = re.compile(r"^(?P<sha>[0-9a-f]{64})  (?P<name>[A-Za-z0-9_.-]+)$")
 
 
 class DriverError(Exception):
     pass
+
+
+def load_pins(path: Path, added: bool) -> list[str]:
+    """The "name=value" cvars of tests/golden/f08/pins.json: the legacy list, then (added) the cvars F8 registers, which an
+    older binary does not know. Other readers of the file: tests/viewer/run_viewer.py, scripts/bench_compare.py,
+    tests/golden/CMakeLists.txt, tests/unit/renderer/RendererTestMain.h."""
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise DriverError(f"cannot read '{path}': {e}") from e
+    if not isinstance(doc, dict) or not set(doc) <= {"comment", "legacy", "added"}:
+        raise DriverError(f"'{path}': expected an object with 'legacy' and 'added'")
+    seen: set[str] = set()
+    for key in ("legacy", "added"):
+        pins = doc.get(key)
+        if not isinstance(pins, list) or (key == "legacy" and not pins):
+            raise DriverError(f"'{path}': '{key}' must be a list of 'name=value' strings")
+        for pin in pins:
+            name = pin.partition("=")[0] if isinstance(pin, str) and "=" in pin else ""
+            if not name or name in seen:
+                raise DriverError(f"'{path}': '{key}': bad or repeated pin {pin!r}")
+            seen.add(name)
+    return doc["legacy"] + (doc["added"] if added else [])
 
 
 def find_exe(build_dir: Path, subdir: str, name: str, config: str) -> Path:
@@ -1003,6 +1034,12 @@ def run(args: argparse.Namespace) -> int:
         phase, backends = manifest["phase"], HASH_BACKENDS
         cases, partners, raised = manifest["cases"], {}, {}
         hash_path = mpath.parent / HASH_FILE
+    if args.phase in PINNED_PHASES and not getattr(args, "no_pins", False):
+        pins = load_pins(PINS_FILE, added=True)
+        for c in [*cases, *partners.values()]:
+            if "compareWith" not in c:
+                c["cvars"] = pins + c.get("cvars", [])  # CommandLine: the last value of a cvar wins
+        print(f"run_golden: pins: {' '.join(pins)}")
     default_out = GOLDEN_DIR / "out" / (phase if mirror_backend else args.phase)
     out_dir = (Path(args.out_dir) if args.out_dir else default_out).resolve()
     if partner_dir is not None:
@@ -1182,6 +1219,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--partner-dir", help="with --mirror: output directory of a finished normal run of the phase, whose "
                                           "vulkan / d3d11 renders are the partners (default: render them)")
     ap.add_argument("--jobs", type=int, default=1, help="headless processes in parallel (default 1)")
+    ap.add_argument("--no-pins", action="store_true",
+                    help="render with the engine's default cvars (plan F8 Task 1): the pins of tests/golden/f08/pins.json "
+                         "are not passed, so renders may differ from the baseline")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
@@ -1191,6 +1231,9 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_ERROR
     if args.jobs < 1:
         print("run_golden: --jobs must be >= 1", file=sys.stderr)
+        return EXIT_ERROR
+    if args.no_pins and args.update_hashes:
+        print("run_golden: --no-pins renders are never a baseline (--update-hashes)", file=sys.stderr)
         return EXIT_ERROR
     if args.partner_dir is not None and not args.mirror:
         print("run_golden: --partner-dir needs --mirror", file=sys.stderr)

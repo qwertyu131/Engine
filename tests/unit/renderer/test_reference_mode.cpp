@@ -6,6 +6,7 @@
 // Cases:
 //   - ibl::Params defaults are iblSampler's constructor values (ibl_sampler.js) and the mip count rule;
 //   - the reference-mode cvar table reproduces tests/golden/ref/sample-viewer/settings.json by value;
+//   - plan F8 Task 1: the six cvars of the F8 effects resolve to their pinned value, and their capability rows say so;
 //   - reference mode forces the table at CVarSource::Code over a CommandLine value and reports it; a Console value
 //     outranks it and is reported, not overwritten;
 //   - CPU and GPU prefilter (source cube, Lambertian, GGX levels, LUT) agree within 2 / 255 (relative above 1) on every
@@ -19,6 +20,7 @@
 //     renders with a finite camera. Validation 0 everywhere.
 #include <engine/Renderer.h>
 
+#include "renderer/Capabilities.h"
 #include "renderer/Ibl.h"
 #include "renderer/RenderSettings.h"
 #include "renderer/Shadows.h"
@@ -235,6 +237,85 @@ TEST_CASE("reference mode forces r.Texture.MaxAnisotropy to tests/golden/ref/sam
     }
     CHECK(aniso->value() == anisoBefore);
     CHECK(aniso->source() == anisoSource);
+}
+
+// Plan F8 Task 1: Sample-Viewer has none of the F8 effects. Reference mode forces the cvars of tests/golden/f08/pins.json
+// ("legacy") at Code, and the capability table names it.
+TEST_CASE("reference mode pins the six cvars of the F8 effects; the capability rows give the reference-mode reason") {
+    struct Pinned {
+        std::string cvar, other, pinned, row;
+        eng::FeatureState state;
+        std::string detail;
+    };
+    using S = eng::FeatureState;
+    const Pinned kPinned[] = {
+        {"r.TAA.Enable", "1", "0", "TAA", S::Off, "reference mode: Sample-Viewer has no TAA"},
+        {"r.Bloom.Quality", "3", "0", "bloom", S::Off, "reference mode: Sample-Viewer has no bloom"},
+        {"r.ScreenPercentage", "150", "100", "screen percentage", S::Off, "reference mode: rendered at 100 %"},
+        {"r.AO.Mode", "SSAO", "Material", "ambient occlusion", S::On, "reference mode: glTF occlusion texture only"},
+        {"r.IBL.DiffuseMode", "SH", "IrradianceMap", "IBL diffuse", S::On, "reference mode: irradiance map"},
+        {"r.Lighting.Clustered", "1", "0", "clustered lighting", S::Off, "reference mode: forward lighting"},
+    };
+    std::ifstream f(assets().parent_path() / "golden" / "f08" / "pins.json");
+    REQUIRE(f);
+    const nlohmann::json legacy = nlohmann::json::parse(f).at("legacy");
+    CHECK(legacy.size() == std::size(kPinned));
+    eng::CVarRegistry& reg = eng::CVarRegistry::get();
+    (void)eng::renderer::renderCVars();
+    const auto rowOf = [](const std::string& id) {
+        const eng::rhi::DeviceCaps caps;
+        for (const eng::FeatureStatus& s : eng::renderer::resolveCapabilities(eng::renderer::ResolveInput{caps})) {
+            if (s.feature == id) {
+                return s;
+            }
+        }
+        FAIL("no row " << id);
+        return eng::FeatureStatus{};
+    };
+    const auto text = [](const eng::CVar& c) {
+        const eng::CVarValue& v = c.value();
+        if (const bool* b = std::get_if<bool>(&v)) {
+            return std::string(*b ? "1" : "0");
+        }
+        const int32_t* i = std::get_if<int32_t>(&v);
+        return i ? std::to_string(*i) : std::get<std::string>(v);
+    };
+    // Process-wide registry: every value back to its source at the end.
+    std::vector<std::pair<std::string, eng::CVarSource>> before;
+    for (const Pinned& p : kPinned) {
+        const eng::CVar* c = reg.find(p.cvar);
+        REQUIRE(c != nullptr);
+        before.emplace_back(text(*c), c->source());
+        REQUIRE(reg.reset(p.cvar));
+        REQUIRE(reg.set(p.cvar, p.other, eng::CVarSource::CommandLine));
+    }
+    for (const Pinned& p : kPinned) {
+        CAPTURE(p.cvar);
+        CHECK(std::find(legacy.begin(), legacy.end(), p.cvar + "=" + p.pinned) != legacy.end());
+        CHECK(rowOf(p.row).detail.find("reference mode") == std::string::npos);
+    }
+    REQUIRE(reg.set("r.ReferenceMode", "1", eng::CVarSource::CommandLine));
+    (void)eng::renderer::applyReferenceMode();
+    for (const Pinned& p : kPinned) {
+        CAPTURE(p.cvar);
+        CHECK(text(*reg.find(p.cvar)) == p.pinned);
+        CHECK(reg.find(p.cvar)->source() == eng::CVarSource::Code);
+        const eng::FeatureStatus s = rowOf(p.row);
+        CHECK(s.state == p.state);
+        CHECK(s.detail == p.detail);
+    }
+    // A Console value outranks reference mode (spec 8): the row then says what the cvar does, not the reference reason.
+    REQUIRE(reg.set("r.AO.Mode", "SSAO", eng::CVarSource::Console));
+    (void)eng::renderer::applyReferenceMode();
+    CHECK(rowOf("ambient occlusion").detail.find("reference mode") == std::string::npos);
+    REQUIRE(reg.set("r.ReferenceMode", "0", eng::CVarSource::CommandLine));
+    for (size_t i = 0; i < std::size(kPinned); ++i) {
+        CAPTURE(kPinned[i].cvar);
+        REQUIRE(reg.reset(kPinned[i].cvar));
+        if (before[i].second != eng::CVarSource::Default) {
+            REQUIRE(reg.set(kPinned[i].cvar, before[i].first, before[i].second));
+        }
+    }
 }
 
 // Plan F5 Task 2: the table moved to engine/settings (eng::settings::Scalability); the seven-group checks are

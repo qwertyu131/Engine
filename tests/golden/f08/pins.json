@@ -1,0 +1,12 @@
+{
+  "comment": "Plan F8, Global Constraints 'Pins'. The post effects and lighting modes that F8 switches on by default, set back to what every render before F8 shows. scripts/run_golden.py passes them to the phases before f08; the renderer test executables (tests/unit/renderer/RendererTestMain.h), tests/viewer/run_viewer.py, the headless ctests (tests/golden/CMakeLists.txt) and the pinned scenes of scripts/bench_compare.py read them here. A test's own --cvar comes later and wins. legacy: known to every binary since F5. added: cvars that F8 registers (an older binary exits 2 on them); a cvar joins only when a render proves it is needed, with the case and both hashes in docs/worklist.md.",
+  "legacy": [
+    "r.TAA.Enable=0",
+    "r.Bloom.Quality=0",
+    "r.ScreenPercentage=100",
+    "r.AO.Mode=Material",
+    "r.IBL.DiffuseMode=IrradianceMap",
+    "r.Lighting.Clustered=0"
+  ],
+  "added": []
+}

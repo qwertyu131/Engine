@@ -10,6 +10,11 @@ struct type_Frame
     float4 cameraPosition;
     float4 iblParams;
     uint4 frameFlags;
+    float4 shIrradiance[9];
+    uint4 featureFlags;
+    float4 clusterScale;
+    uint4 clusterDim;
+    float4 aoScale;
 };
 
 struct type_Object
@@ -56,55 +61,55 @@ struct VSMain_in
 vertex VSMain_out VSMain(VSMain_in in [[stage_in]], constant type_Frame& Frame [[buffer(0)]], constant type_Object& Object [[buffer(1)]], const device type_StructuredBuffer_v4float& morphDeltas [[buffer(2)]], const device type_StructuredBuffer_float& morphTargetWeights [[buffer(3)]], uint gl_VertexIndex [[vertex_id]])
 {
     VSMain_out out = {};
-    float3 _83;
-    float3 _86;
+    float3 _85;
     float3 _88;
-    float2 _90;
+    float3 _90;
     float2 _92;
-    float4 _94;
-    _83 = float3(0.0);
-    _86 = float3(0.0);
+    float2 _94;
+    float4 _96;
+    _85 = float3(0.0);
     _88 = float3(0.0);
-    _90 = float2(0.0);
+    _90 = float3(0.0);
     _92 = float2(0.0);
-    _94 = float4(0.0);
-    float3 _84;
-    float3 _87;
+    _94 = float2(0.0);
+    _96 = float4(0.0);
+    float3 _86;
     float3 _89;
-    float2 _91;
+    float3 _91;
     float2 _93;
-    float4 _95;
-    for (uint _96 = 0u; _96 < Object.morphInfo.x; _83 = _84, _86 = _87, _88 = _89, _90 = _91, _92 = _93, _94 = _95, _96++)
+    float2 _95;
+    float4 _97;
+    for (uint _98 = 0u; _98 < Object.morphInfo.x; _85 = _86, _88 = _89, _90 = _91, _92 = _93, _94 = _95, _96 = _97, _98++)
     {
-        uint _107 = ((_96 * Object.morphInfo.y) + gl_VertexIndex) * Object.morphInfo.z;
-        _84 = _83 + (morphDeltas._m0[_107].xyz * morphTargetWeights._m0[_96]);
-        _87 = _86 + (morphDeltas._m0[_107 + 1u].xyz * morphTargetWeights._m0[_96]);
-        _89 = _88 + (morphDeltas._m0[_107 + 2u].xyz * morphTargetWeights._m0[_96]);
+        uint _109 = ((_98 * Object.morphInfo.y) + gl_VertexIndex) * Object.morphInfo.z;
+        _86 = _85 + (morphDeltas._m0[_109].xyz * morphTargetWeights._m0[_98]);
+        _89 = _88 + (morphDeltas._m0[_109 + 1u].xyz * morphTargetWeights._m0[_98]);
+        _91 = _90 + (morphDeltas._m0[_109 + 2u].xyz * morphTargetWeights._m0[_98]);
         if (Object.morphInfo.z >= 5u)
         {
-            uint _127 = _107 + 3u;
-            _91 = _90 + (morphDeltas._m0[_127].xy * morphTargetWeights._m0[_96]);
-            _93 = _92 + (morphDeltas._m0[_127].zw * morphTargetWeights._m0[_96]);
-            _95 = _94 + (morphDeltas._m0[_107 + 4u] * morphTargetWeights._m0[_96]);
+            uint _129 = _109 + 3u;
+            _93 = _92 + (morphDeltas._m0[_129].xy * morphTargetWeights._m0[_98]);
+            _95 = _94 + (morphDeltas._m0[_129].zw * morphTargetWeights._m0[_98]);
+            _97 = _96 + (morphDeltas._m0[_109 + 4u] * morphTargetWeights._m0[_98]);
         }
         else
         {
-            _91 = _90;
             _93 = _92;
             _95 = _94;
+            _97 = _96;
         }
     }
-    float4 _153 = Object.world * float4(in.in_var_POSITION + _83, 1.0);
-    float3 _169 = fast::normalize((Object.normalMatrix * float4(fast::normalize(in.in_var_NORMAL + _86), 0.0)).xyz);
-    float3 _176 = fast::normalize((Object.world * float4(fast::normalize(in.in_var_TANGENT.xyz + _88), 0.0)).xyz);
-    out.gl_Position = Frame.viewProj * _153;
-    out.out_var_WORLD_POSITION = _153.xyz / float3(_153.w);
-    out.out_var_TANGENT = _176;
-    out.out_var_BINORMAL = cross(_169, _176) * in.in_var_TANGENT.w;
-    out.out_var_NORMAL = _169;
-    out.out_var_TEXCOORD0 = in.in_var_TEXCOORD0 + _90;
-    out.out_var_TEXCOORD1 = in.in_var_TEXCOORD1 + _92;
-    out.out_var_COLOR0 = in.in_var_COLOR0 + _94;
+    float4 _155 = Object.world * float4(in.in_var_POSITION + _85, 1.0);
+    float3 _171 = fast::normalize((Object.normalMatrix * float4(fast::normalize(in.in_var_NORMAL + _88), 0.0)).xyz);
+    float3 _178 = fast::normalize((Object.world * float4(fast::normalize(in.in_var_TANGENT.xyz + _90), 0.0)).xyz);
+    out.gl_Position = Frame.viewProj * _155;
+    out.out_var_WORLD_POSITION = _155.xyz / float3(_155.w);
+    out.out_var_TANGENT = _178;
+    out.out_var_BINORMAL = cross(_171, _178) * in.in_var_TANGENT.w;
+    out.out_var_NORMAL = _171;
+    out.out_var_TEXCOORD0 = in.in_var_TEXCOORD0 + _92;
+    out.out_var_TEXCOORD1 = in.in_var_TEXCOORD1 + _94;
+    out.out_var_COLOR0 = in.in_var_COLOR0 + _96;
     out.out_var_DRAWFLAGS = Object.morphInfo.w;
     return out;
 }

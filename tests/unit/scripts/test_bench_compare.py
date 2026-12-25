@@ -71,12 +71,12 @@ class BenchCompareTest(unittest.TestCase):
         bc.subprocess.run = self._orig
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def run_bench(self, fake: FakeHeadless, runs: int = 5) -> tuple[int, str]:
+    def run_bench(self, fake: FakeHeadless, runs: int = 5, *args: str) -> tuple[int, str]:
         bc.subprocess.run = fake
         so = io.StringIO()
         with contextlib.redirect_stdout(so), contextlib.redirect_stderr(so):
             rc = bc.main(["--a", "A.exe", "--b", "B.exe", "--scenes", str(self.scenes), "--runs", str(runs),
-                          "--frames", "10", "--size", "64x32", "--out", str(self.tmp / "out")])
+                          "--frames", "10", "--size", "64x32", "--out", str(self.tmp / "out"), *args])
         return rc, so.getvalue()
 
     def steady(self, a: float, b: float, n: int = 5) -> dict:
@@ -206,11 +206,20 @@ class BenchCompareTest(unittest.TestCase):
         rc, log = self.run_bench(FakeHeadless(t))
         self.assertEqual(rc, 0, log)
 
-    def test_no_subset_option(self):
-        so = io.StringIO()
-        with contextlib.redirect_stdout(so), contextlib.redirect_stderr(so):
-            rc = bc.main(["--a", "A", "--b", "B", "--scenes", str(self.scenes), "--only", "s1"])
-        self.assertEqual(rc, 2)
+    def test_only_selects_scenes_and_an_unknown_one_is_a_usage_error(self):
+        """Plan F8 Task 1: one scene per pass on the shared machine."""
+        fake = FakeHeadless(self.steady(1.0, 1.0))
+        rc, log = self.run_bench(fake, 5, "--only", "s2")
+        self.assertEqual(rc, 0, log)
+        self.assertEqual({c[1] for c in fake.calls}, {"builtin:two"})
+        fake = FakeHeadless(self.steady(1.0, 1.0))
+        rc, log = self.run_bench(fake, 5, "--only", "s2", "--only", "s1")
+        self.assertEqual({c[1] for c in fake.calls}, {"builtin:one", "builtin:two"})
+        fake = FakeHeadless({})
+        rc, log = self.run_bench(fake, 5, "--only", "s1", "--only", "s3")
+        self.assertEqual(rc, 2, log)
+        self.assertIn("no scene 's3'", log)
+        self.assertEqual(fake.calls, [])
 
     def test_headless_failure_exits_2(self):
         rc, log = self.run_bench(FakeHeadless(self.steady(1.0, 1.0), fail={("B.exe", "builtin:two", "d3d11")}))
@@ -327,13 +336,144 @@ class CrossTest(unittest.TestCase):
             rc, log = self.cross(FakeHeadless({}))
             self.assertEqual(rc, 2, log)
             self.assertIn("'crossBackends' must be a non-empty list", log)
-        self.write([{"name": "s", "scene": "builtin:one", "backends": ["d3d12"]}])  # the F6 binary has no d3d12
+        self.write([{"name": "s", "scene": "builtin:one", "backends": ["metal"]}])
         rc, log = self.cross(FakeHeadless({}))
         self.assertEqual(rc, 2, log)
         so = io.StringIO()
         with contextlib.redirect_stderr(so):
             self.assertEqual(bc.main(["--b", "B.exe", "--scenes", str(self.scenes)]), 2)
         self.assertIn("--a is required", so.getvalue())
+
+
+class PinsBudgetTest(unittest.TestCase):
+    """Plan F8 Task 1: the pins of a comparison, cvars of one side, backend selection, the absolute budget of one binary."""
+
+    LEGACY = ["r.TAA.Enable=0", "r.Bloom.Quality=0", "r.ScreenPercentage=100", "r.AO.Mode=Material",
+              "r.IBL.DiffuseMode=IrradianceMap", "r.Lighting.Clustered=0"]
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="eng-bp-"))
+        self.scenes = self.tmp / "scenes.json"
+        self._orig = (bc.subprocess.run, bc.PINS_FILE)
+
+    def tearDown(self):
+        bc.subprocess.run, bc.PINS_FILE = self._orig
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def main(self, fake, scenes: list[dict], *args: str) -> tuple[int, str]:
+        self.scenes.write_text(json.dumps({"scenes": scenes}), encoding="utf-8")
+        bc.subprocess.run = fake
+        so = io.StringIO()
+        with contextlib.redirect_stdout(so), contextlib.redirect_stderr(so):
+            rc = bc.main(["--b", "B.exe", "--scenes", str(self.scenes), "--runs", "3", "--frames", "10", "--size", "64x32",
+                          "--out", str(self.tmp / "out"), *args])
+        return rc, so.getvalue()
+
+    @staticmethod
+    def times(**ms) -> dict:
+        return {(f"{exe}.exe", scene, be): [ms.get(exe, 1.0)] * 9 for exe in "AB" for scene in ("builtin:one", "builtin:two")
+                for be in ("vulkan", "d3d11", "d3d12")}
+
+    @staticmethod
+    def cvars(fake: FakeHeadless, exe: str) -> list[str]:
+        cmd = next(c for c in fake.commands if c[0] == exe)
+        return [cmd[i + 1] for i, a in enumerate(cmd) if a == "--cvar"]
+
+    def test_pins_and_args_b(self):
+        bc.PINS_FILE = self.tmp / "pins.json"
+        bc.PINS_FILE.write_text(json.dumps({"legacy": self.LEGACY, "added": ["r.New=0"]}), encoding="utf-8")
+        scene = {"name": "s", "scene": "builtin:one", "backends": ["vulkan"], "args": ["--cvar", "r.X=1"], "pins": True,
+                 "argsB": ["--cvar", "r.Y=2"]}
+        fake = FakeHeadless(self.times())
+        rc, log = self.main(fake, [scene], "--a", "A.exe")
+        self.assertEqual(rc, 0, log)
+        self.assertEqual(self.cvars(fake, "A.exe"), self.LEGACY + ["r.X=1"])
+        self.assertEqual(self.cvars(fake, "B.exe"), self.LEGACY + ["r.New=0", "r.X=1", "r.Y=2"])
+        fake = FakeHeadless(self.times())
+        rc, log = self.main(fake, [{**scene, "pins": False}], "--a", "A.exe")
+        self.assertEqual(self.cvars(fake, "A.exe"), ["r.X=1"])
+        for key, bad, msg in (("pins", 1, "'pins' must be true or false"), ("argsB", "x", "'argsB' must be a list"),
+                              ("budgetMs", 0, "'budgetMs' must be a number > 0"), ("budgetMs", True, "'budgetMs' must be")):
+            rc, log = self.main(FakeHeadless({}), [{**scene, key: bad}], "--a", "A.exe")
+            self.assertEqual(rc, 2, log)
+            self.assertIn(msg, log)
+
+    def test_only_backend(self):
+        scenes = [{"name": "s1", "scene": "builtin:one", "backends": ["vulkan", "d3d11", "d3d12"]},
+                  {"name": "s2", "scene": "builtin:two", "backends": ["vulkan"]}]
+        fake = FakeHeadless(self.times())
+        rc, log = self.main(fake, scenes, "--a", "A.exe", "--only-backend", "d3d12", "--only-backend", "d3d11")
+        self.assertEqual(rc, 0, log)
+        self.assertEqual({c[1:] for c in fake.calls}, {("builtin:one", "d3d11"), ("builtin:one", "d3d12")})
+        self.assertIn("s2: skipped (backends vulkan)", log)
+        rc, log = self.main(FakeHeadless({}), scenes[1:], "--a", "A.exe", "--only-backend", "d3d12")
+        self.assertEqual(rc, 2, log)
+        self.assertIn("no scene to measure", log)
+        rc, log = self.main(FakeHeadless({}), scenes, "--cross", "--only-backend", "vulkan")
+        self.assertEqual(rc, 2, log)
+        self.assertIn("--only-backend", log)
+
+    def test_a_baseline_without_the_backend_fails_the_pass(self):
+        """The F6 binary has no d3d12: such a pass needs --only-backend, it never compares half of the pairs silently."""
+        scene = {"name": "s1", "scene": "builtin:one", "backends": ["vulkan", "d3d12"]}
+        rc, log = self.main(FakeHeadless(self.times(), fail={("A.exe", "builtin:one", "d3d12")}), [scene], "--a", "A.exe")
+        self.assertEqual(rc, 2, log)
+
+    BUDGET = {"name": "high", "scene": "builtin:one", "backends": ["vulkan", "d3d12"], "budgetMs": 8.33}
+
+    def test_absolute_measures_b_against_the_budget(self):
+        fake = FakeHeadless(self.times(B=8.0))
+        rc, log = self.main(fake, [self.BUDGET], "--absolute")
+        self.assertEqual(rc, 0, log)
+        self.assertEqual({c[0] for c in fake.calls}, {"B.exe"})
+        self.assertFalse([c for c in fake.commands if "--no-validation" in c])
+        res = json.loads((self.tmp / "out" / "bench.json").read_text(encoding="utf-8"))
+        self.assertEqual(res["results"]["high.vulkan"]["b_median"], 8.0)
+        self.assertEqual(res["results"]["high.vulkan"]["budget_ms"], 8.33)
+        self.assertIn("| high | vulkan | 8.000 | 8.33 |", (self.tmp / "out" / "bench.md").read_text(encoding="utf-8"))
+        t = self.times(B=8.0)
+        t["B.exe", "builtin:one", "d3d12"] = [8.34] * 9
+        fake = FakeHeadless(t)
+        rc, log = self.main(fake, [self.BUDGET], "--absolute", "--no-validation")
+        self.assertEqual(rc, 1, log)
+        self.assertIn("over the budget: high.d3d12 8.340 ms > 8.33 ms", log)
+        self.assertTrue(all("--no-validation" in c for c in fake.commands))
+        t["B.exe", "builtin:one", "d3d12"] = [8.0, 11.0, 8.0]
+        rc, log = self.main(FakeHeadless(t), [self.BUDGET], "--absolute")
+        self.assertEqual(rc, 3, log)
+
+    def test_absolute_usage(self):
+        plain = {"name": "s2", "scene": "builtin:two", "backends": ["vulkan"]}
+        for scenes, args, msg in (([self.BUDGET, plain], ["--absolute"], "s2: no 'budgetMs'"),
+                                  ([self.BUDGET], ["--absolute", "--a", "A.exe"], "--absolute"),
+                                  ([self.BUDGET], ["--absolute", "--cross"], "--absolute"),
+                                  ([plain], ["--a", "A.exe", "--no-validation"], "--no-validation needs --absolute")):
+            rc, log = self.main(FakeHeadless({}), scenes, *args)
+            self.assertEqual(rc, 2, log)
+            self.assertIn(msg, log)
+        rc, log = self.main(FakeHeadless(self.times()), [self.BUDGET, plain], "--absolute", "--only", "high")
+        self.assertEqual(rc, 0, log)
+
+    def test_a_comparison_skips_a_budget_scene_by_name(self):
+        plain = {"name": "s2", "scene": "builtin:two", "backends": ["vulkan", "d3d12"]}
+        for args in (["--a", "A.exe"], ["--cross"]):
+            fake = FakeHeadless(self.times())
+            rc, log = self.main(fake, [self.BUDGET, plain], *args)
+            self.assertEqual(rc, 0, log)
+            self.assertEqual({c[1] for c in fake.calls}, {"builtin:two"})
+            self.assertIn("high: skipped, only for --absolute", log)
+
+    def test_a_baseline_directory_brings_its_own_shaders(self):
+        """The shader directory of a build is compiled into headless: a copied binary uses the packs next to it."""
+        base = self.tmp / "f6"
+        (base / "shaders").mkdir(parents=True)
+        cmd = bc.headless_command(str(base / "headless.exe"), {"scene": "builtin:one", "args": []}, "vulkan", 1, (8, 8),
+                                  Path("o.png"))
+        self.assertNotIn("--shader-dir", cmd)
+        (base / "shaders" / "spirv.shaderpack").write_bytes(b"")
+        cmd = bc.headless_command(str(base / "headless.exe"), {"scene": "builtin:one", "args": []}, "vulkan", 1, (8, 8),
+                                  Path("o.png"))
+        self.assertEqual(cmd[cmd.index("--shader-dir") + 1], str(base / "shaders"))
 
 
 class TimerFloorTest(unittest.TestCase):
@@ -429,15 +569,15 @@ class BenchScenesFileTest(unittest.TestCase):
         names = {s["name"]: s for s in scenes}
         # the F4 set plus the plan F5 Task 6 reference scene at High (sg 2 as --cvar: the F4 binary has no --sg)
         self.assertEqual(set(names), {"DamagedHelmet", "Sponza", "Sponza-noshadow", "pbr-spheres", "fox-x10",
-                                      "reference-sg2", "DragonAttenuation", "splats-1m-sg2"})
+                                      "reference-sg2", "DragonAttenuation", "splats-1m-sg2", "reference-high",
+                                      "reference-high-87"})
         self.assertIn("r.ReferenceMode=1", names["DragonAttenuation"]["args"])
-        # Plan F7 Task 4: DragonAttenuation was the F6 baseline scene; from F7 on it is gated.
-        self.assertEqual([n for n, s in names.items() if "baseline" in s], ["splats-1m-sg2"])
+        # Every scene has a baseline binary now: DragonAttenuation from F7 on, the splats (F6b binary) from F8 on.
+        self.assertEqual([n for n, s in names.items() if "baseline" in s], [])
         # Plan F6b Task 5: the 1 M splat scene at High, seen by its own camera; the file is generated, never committed.
         # The F6 binary runs the same arguments, so they name no r.Splat.* cvar.
         splats = names["splats-1m-sg2"]
         self.assertEqual(splats["scene"], "build/f06b_bench/bench_1m.glb")
-        self.assertEqual(splats["baseline"], "F6b")
         self.assertEqual(splats["generated"], "python scripts/make_f06b_assets.py --bench build/f06b_bench")
         self.assertEqual([n for n, s in names.items() if "generated" in s], ["splats-1m-sg2"])
         self.assertEqual(splats["args"][:2], ["--gltf-camera", "0"])
@@ -448,8 +588,18 @@ class BenchScenesFileTest(unittest.TestCase):
         self.assertIn("sg.ShadowQuality=2", ref)
         self.assertIn("sg.LightingQuality=2", ref)
         self.assertNotIn("--sg", ref)
+        # Plan F8 Task 1: the comparison scenes are pinned; the budget scenes run every F8 effect of level 2.
+        budget = {n for n, s in names.items() if "budgetMs" in s}
+        self.assertEqual(budget, {"reference-high", "reference-high-87"})
         for s in scenes:
-            self.assertEqual(s["backends"], ["vulkan", "d3d11"], s["name"])
+            self.assertEqual(s["backends"], ["vulkan", "d3d11", "d3d12"], s["name"])
+            self.assertEqual(s.get("pins", False), s["name"] not in budget, s["name"])
+        for name, percentage in (("reference-high", 100), ("reference-high-87", 87)):
+            high = names[name]
+            self.assertEqual(high["budgetMs"], 8.33)
+            self.assertEqual(high["scene"], names["reference-sg2"]["scene"])
+            self.assertEqual(high["args"], ["--gltf-camera", "0", "--sg", "2", "--cvar", f"r.ScreenPercentage={percentage}",
+                                            "--cvar", "r.Bench.WarmupFrames=30"])
         self.assertIn("r.ReferenceMode=1", names["DamagedHelmet"]["args"])
         self.assertIn("r.Shadow.Enable=0", names["Sponza-noshadow"]["args"])
         self.assertNotIn("r.Shadow.Enable=0", names["Sponza"]["args"])

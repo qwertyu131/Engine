@@ -126,6 +126,11 @@ struct FrameCB {
     uint32_t frameFlags[4]; // x = 1: gamma 2.2 output encode (UNORM target), y = tonemap operator; plan F6 Task 7:
                             // z = the transmission target (transmissionFrameFlags: edge in bits 0..15, bit 16 =
                             // approximate blur; 0 = none), w = 1: LINEAR_OUTPUT (the transmission pass)
+    float shIrradiance[9][4]; // plan F8, 0 until used: rgb per coefficient (r.IBL.DiffuseMode = SH)
+    uint32_t featureFlags[4]; // x bit 0 = SH irradiance, bit 1 = SSAO, bit 2 = clustered lighting
+    float clusterScale[4];    // tile size in pixels (x, y), depth slice scale, bias
+    uint32_t clusterDim[4];   // clusters per axis, lights in the scene list
+    float aoScale[4];         // 1 / render width, 1 / render height
 };
 struct SkyCB {
     float cameraToWorld[16];
@@ -133,7 +138,7 @@ struct SkyCB {
     float outputParams[4];
     uint32_t outputFlags[4];
 };
-static_assert(sizeof(MaterialCB) == 304 && sizeof(ObjectCB) == 176 && sizeof(FrameCB) == 176 && sizeof(SkyCB) == 112);
+static_assert(sizeof(MaterialCB) == 304 && sizeof(ObjectCB) == 176 && sizeof(FrameCB) == 176 + 144 + 64 && sizeof(SkyCB) == 112);
 
 struct PbrVertex {
     float position[3];

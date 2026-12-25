@@ -1,4 +1,4 @@
-version 1.2.0
+version 1.3.0
 [engine/AssetHandle.h]
 #include <cstdint>
 eng: struct AssetHandle
@@ -595,6 +595,8 @@ eng::rhi::Format: ETC2_RGBA8_UNORM
 eng::rhi::Format: ETC2_RGBA8_SRGB
 eng::rhi::Format: ASTC_4x4_UNORM
 eng::rhi::Format: ASTC_4x4_SRGB
+eng::rhi::Format: R8_UNORM
+eng::rhi::Format: RG16_FLOAT
 eng::rhi: const char* toString(Format f);
 eng::rhi: uint32_t formatBytes(Format f);
 eng::rhi: std::span<const Format> allFormats();

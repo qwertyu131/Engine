@@ -50,6 +50,11 @@ struct FrameCB {
     float cameraPosition[4];
     float iblParams[4];
     uint32_t frameFlags[4];
+    float shIrradiance[9][4]; // plan F8: not used here, all zero from here on
+    uint32_t featureFlags[4];
+    float clusterScale[4];
+    uint32_t clusterDim[4];
+    float aoScale[4];
 };
 struct MaterialCB {
     float baseColorFactor[4];
@@ -75,7 +80,8 @@ struct SkyCB {
     float outputParams[4];
     uint32_t outputFlags[4];
 };
-static_assert(sizeof(FrameCB) == 176 && sizeof(MaterialCB) == 304 && sizeof(ObjectCB) == 176 && sizeof(SkyCB) == 112);
+static_assert(sizeof(FrameCB) == 176 + 144 + 64 && sizeof(MaterialCB) == 304 && sizeof(ObjectCB) == 176 &&
+              sizeof(SkyCB) == 112);
 
 struct PbrVertex {
     float position[3];

@@ -48,6 +48,8 @@ VkFormat toVkFormat(Format f) {
     case Format::ETC2_RGBA8_SRGB: return VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK;
     case Format::ASTC_4x4_UNORM: return VK_FORMAT_ASTC_4x4_UNORM_BLOCK;
     case Format::ASTC_4x4_SRGB: return VK_FORMAT_ASTC_4x4_SRGB_BLOCK;
+    case Format::R8_UNORM: return VK_FORMAT_R8_UNORM;
+    case Format::RG16_FLOAT: return VK_FORMAT_R16G16_SFLOAT;
     }
     return VK_FORMAT_UNDEFINED;
 }
