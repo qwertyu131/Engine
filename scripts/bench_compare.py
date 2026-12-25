@@ -40,7 +40,7 @@ GPU frame time; <out>/bench_cross.json and bench_cross.md. A ratio is informatio
 
 Plan F8 Task 1: one scene is one pass on the shared machine. --only <scene> (repeatable; an unknown name is exit 2) and
 --only-backend <backend> (repeatable, not with --cross, which has --ref / --backend) select what a pass measures. A baseline
-binary without d3d12 (F6) needs --only-backend vulkan --only-backend d3d11: a run it cannot make fails the pass (exit 2).
+binary without d3d12 (F6, F6b) needs --only-backend vulkan --only-backend d3d11: a run it cannot make fails the pass (exit 2).
 --absolute measures one binary against the scene's "budgetMs": exit 1 when a median is over it, exit 2 for a selected scene
 without the key; --no-validation (only here) leaves the validation layers out. A comparison (and --cross) skips the
 "budgetMs" scenes by name.
