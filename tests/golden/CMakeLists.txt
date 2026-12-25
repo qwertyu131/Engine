@@ -254,8 +254,67 @@ if(ENG_RHI_VULKAN)
                            --height 64 --bench 5 --out @WORK@/fox.png)
 endif()
 
-foreach(t dump_caps_d3d11_fl10_0 dump_caps_d3d11_warp dump_caps_vulkan bench_gpu_d3d11 bench_gpu_vulkan bench_gpu_d3d12 light_gpu_d3d11
-          d3d11_wait_fence d3d11_wait_fence_fl10_0 d3d12_ok d3d12_warp d3d12_caps
+# headless --interact (plan F16 Task 6): a script against the behaviour graph of the asset. A bad script and the options
+# it excludes are usage errors before any device exists; an asset without a valid graph, a name the graph does not have and
+# a failed expectation exit 2 (the image of the last one is still written).
+set(f16 ${PROJECT_SOURCE_DIR}/tests/assets/f16)
+set(interact ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/interact)
+foreach(t "unknown_key|unknown key 'ticks'" "wrong_type|the value is not 1 number" "zero_step|'step' must be > 0"
+          "too_many_ticks|more than 1000000 ticks" "late_action|'t' is after the last tick" "no_such_file|cannot read the file")
+    string(REPLACE "|" ";" t "${t}")
+    list(GET t 0 name)
+    list(GET t 1 message)
+    headless_cli_test(interact_${name} 2 EXPECT_IN_OUTPUT "${message}"
+                      ARGS --backend vulkan --scene ${f16}/facade.gltf --interact ${interact}/${name}.json --out @WORK@/i.png)
+endforeach()
+foreach(t "time|1" "animations|all" "layer|anim=0" "bench|3")
+    string(REPLACE "|" ";" t "${t}")
+    list(GET t 0 name)
+    list(GET t 1 value)
+    headless_cli_test(interact_excludes_${name} 2 EXPECT_IN_OUTPUT "--interact and --${name} are exclusive"
+                      ARGS --backend vulkan --scene ${f16}/animation.gltf --interact ${interact}/empty.json --${name} ${value}
+                           --out @WORK@/i.png)
+endforeach()
+headless_cli_test(interact_cpu 2 EXPECT_IN_OUTPUT "--interact needs a GPU backend"
+                  ARGS --backend cpu ${tp} --interact ${interact}/empty.json --out @WORK@/i.png)
+if(ENG_RHI_VULKAN)
+    headless_cli_test(interact_ok 0 EXPECT_REGEX "event .opened. {.amount.:1.5}.*variable .total. = 1.5.*variable .late. = true"
+                      EXPECT_FILE @WORK@/i.png
+                      ARGS --backend vulkan --scene ${f16}/facade.gltf --width 64 --height 64 --interact ${interact}/events.json
+                           --out @WORK@/i.png)
+    headless_cli_test(interact_failed_expect 2 EXPECT_IN_OUTPUT "interact: expect failed: {\"equals\":2,\"variable\":\"count\"} (got 1)"
+                      EXPECT_FILE @WORK@/i.png
+                      ARGS --backend vulkan --scene ${f16}/click.gltf --interact ${interact}/failed_expect.json --out @WORK@/i.png)
+    headless_cli_test(interact_unknown_event 2 EXPECT_IN_OUTPUT "the graph has no event 'nope'"
+                      ARGS --backend vulkan --scene ${f16}/facade.gltf --interact ${interact}/unknown_event.json --out @WORK@/i.png)
+    headless_cli_test(interact_unknown_variable 2 EXPECT_IN_OUTPUT "the graph has no variable 'nope'"
+                      ARGS --backend vulkan --scene ${f16}/facade.gltf --interact ${interact}/unknown_variable.json
+                           --out @WORK@/i.png)
+    headless_cli_test(interact_no_graph 2 EXPECT_IN_OUTPUT "the asset has no behaviour graph"
+                      ARGS --backend vulkan --scene ${f16}/click.end.gltf --interact ${interact}/empty.json --out @WORK@/i.png)
+    headless_cli_test(interact_builtin 2 EXPECT_IN_OUTPUT "is not a glTF scene"
+                      ARGS --backend vulkan --scene builtin:triangle --interact ${interact}/empty.json --out @WORK@/i.png)
+    # tests/assets/f16/bad: the asset renders with a warning, and --interact on it exits 2.
+    file(READ ${f16}/bad/expected.json expected)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${f16}/bad/expected.json)
+    string(JSON n LENGTH "${expected}" fixtures)
+    math(EXPR n "${n} - 1")
+    set(interact_bad)
+    foreach(i RANGE ${n})
+        string(JSON file GET "${expected}" fixtures ${i} file)
+        string(JSON warning GET "${expected}" fixtures ${i} warning)
+        get_filename_component(name ${file} NAME_WE)
+        headless_cli_test(interactivity_bad_${name} 0 EXPECT_IN_OUTPUT "${warning}" EXPECT_FILE @WORK@/i.png
+                          ARGS --backend vulkan --scene ${f16}/bad/${file} --width 64 --height 64 --out @WORK@/i.png)
+        headless_cli_test(interact_bad_${name} 2 EXPECT_IN_OUTPUT "--interact: startInteractivity: invalid graph: "
+                          ARGS --backend vulkan --scene ${f16}/bad/${file} --interact ${interact}/empty.json --out @WORK@/i.png)
+        list(APPEND interact_bad interactivity_bad_${name} interact_bad_${name})
+    endforeach()
+endif()
+
+foreach(t interact_ok interact_failed_expect interact_unknown_event interact_unknown_variable interact_no_graph interact_builtin
+          ${interact_bad} dump_caps_d3d11_fl10_0 dump_caps_d3d11_warp dump_caps_vulkan bench_gpu_d3d11 bench_gpu_vulkan
+          bench_gpu_d3d12 light_gpu_d3d11 d3d11_wait_fence d3d11_wait_fence_fl10_0 d3d12_ok d3d12_warp d3d12_caps
           maxlights_t0_cmdline time_huge animations_bad_index time_negative_equals_zero gltf_camera_ortho
           gltf_camera_bad_index layer_bad layer_bad_node bench_anim)
     if(TEST headless.cli.${t})

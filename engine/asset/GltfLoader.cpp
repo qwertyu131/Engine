@@ -16,10 +16,12 @@
 #include "core/CVar.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <new>
 #include <optional>
 #include <system_error>
@@ -196,6 +198,53 @@ TextureRef textureRef(const Context& c, const fastgltf::TextureInfo& t, float sc
     return r;
 }
 
+void readInteractivity(const Context& c, ModelData& m) {
+    const auto extensions = c.json.find("extensions");
+    if (extensions == c.json.end() || !extensions->is_object()) {
+        return;
+    }
+    const auto graph = extensions->find("KHR_interactivity");
+    if (graph == extensions->end()) {
+        return;
+    }
+    constexpr uint32_t kMaxDepth = 128; // engine/interactivity Graph.h kMaxJsonDepth
+    if (nestedDeeperThan(*graph, kMaxDepth)) {
+        m.interactivityProblem = std::format("nested deeper than {} levels", kMaxDepth);
+        c.warn(std::format("KHR_interactivity is {}: loaded without interactivity", m.interactivityProblem));
+        return;
+    }
+    m.interactivityJson = graph->dump();
+}
+
+namespace {
+std::atomic<uint64_t> depthMeasurementCount{0};
+}
+
+uint64_t depthMeasurements() {
+    return depthMeasurementCount;
+}
+
+bool nestedDeeperThan(const nlohmann::json& value, uint32_t levels) {
+    ++depthMeasurementCount;
+    std::vector<std::pair<const nlohmann::json*, uint32_t>> stack{{&value, 1u}};
+    while (!stack.empty()) {
+        const auto [v, level] = stack.back();
+        stack.pop_back();
+        if (!v->is_structured()) {
+            continue;
+        }
+        if (level > levels) {
+            return true;
+        }
+        for (const nlohmann::json& child : *v) {
+            if (child.is_structured()) {
+                stack.emplace_back(&child, level + 1);
+            }
+        }
+    }
+    return false;
+}
+
 namespace {
 
 Mat4 identity() {
@@ -206,8 +255,12 @@ Result<ModelData> convert(Context& c) {
     const fastgltf::Asset& a = c.asset;
     ModelData m;
     m.extensionsUsed = a.extensionsUsed;
-    m.extensionsRequired = a.extensionsRequired;
+    // Of the file: fastgltf gets a copy without the names that it does not know (loadGltf). They are all strings here.
+    if (const nlohmann::json* required = arrayAt(c.json, "extensionsRequired")) {
+        m.extensionsRequired = required->get<std::vector<std::string>>();
+    }
     m.variants = a.materialVariants; // KHR_materials_variants (plan F6 Task 2)
+    readInteractivity(c, m);
     const auto checkIndex = [](size_t i, size_t n, const std::string& what) -> Result<void> {
         if (i >= n) {
             return std::unexpected(fail(std::format("{} {} does not exist ({} available)", what, i, n)));
@@ -529,6 +582,9 @@ Result<ModelData> convert(Context& c) {
         }
         const size_t count = m.skins[node.skin].joints.size();
         const std::vector<Primitive>& prims = m.meshes[node.mesh].primitives;
+        if (std::any_of(prims.begin(), prims.end(), [](const Primitive& p) { return p.splats != nullptr; })) {
+            c.warn(std::format("node {}: the skin is ignored by KHR_gaussian_splatting primitives", n)); // plan F6b Task 1
+        }
         if (!maxJointValue[node.mesh]) {
             uint32_t mx = 0;
             bool any = false;
@@ -889,27 +945,68 @@ Result<ModelData> loadGltf(const std::filesystem::path& path, const LoadOptions&
 
         // Plan F6 Task 2 review (Review Focus 1, F3 parity rule): the pinned validator does not check
         // KHR_node_visibility, so a non-boolean `visible` is a warning and the schema default true, not exit 2.
-        // convertNodeExtensions reads every node's `visible` from the raw JSON (nodeVisibilityValue). fastgltf refuses
+        // convertNodeExtensions reads every node's `visible` from the raw JSON (nodeExtensionValue). fastgltf refuses
         // such a file (InvalidGltf); plan F6 Task 3: it parses a copy of the file whose non-boolean values are `true`
         // instead (Task 2 disabled the extension in fastgltf, which fails with MissingExtensions once the file lists
         // KHR_node_visibility in extensionsRequired; the f06 fixture bad/visible_not_bool_required.gltf).
+        // Plan F16 Task 1: the same for `hoverable` and `selectable`. A file nested deeper than fastgltf reads (1024
+        // levels) is left as it is and refused below: the copy would recurse.
+        // Plan F16 Task 6: the copy also leaves out of extensionsRequired the names that this loader supports and fastgltf
+        // does not know (KHR_interactivity, KHR_node_hoverability, KHR_node_selectability, KHR_materials_retroreflection,
+        // KHR_gaussian_splatting): it fails with UnknownRequiredExtension, whatever its parser options are. checkExtensions
+        // above has already refused every name that the loader does not support.
         std::vector<std::byte> patched;
         {
             nlohmann::json fixed;
             bool any = false;
+            std::optional<bool> tooDeep; // measured once, at the first change
+            if (const nlohmann::json* required = arrayAt(doc, "extensionsRequired")) {
+                const auto unknownToFastgltf = [](const nlohmann::json& v) {
+                    if (!v.is_string()) {
+                        return false; // refused by fastgltf
+                    }
+                    const std::string& name = v.get_ref<const std::string&>();
+                    return std::none_of(fastgltf::extensionStrings.begin(), fastgltf::extensionStrings.end(),
+                                        [&](const auto& e) { return e.first == name; });
+                };
+                if (std::any_of(required->begin(), required->end(), unknownToFastgltf)) {
+                    tooDeep = nestedDeeperThan(doc, 1024);
+                    if (!*tooDeep) {
+                        fixed = doc;
+                        any = true;
+                        nlohmann::json names = nlohmann::json::array();
+                        std::remove_copy_if(required->begin(), required->end(), std::back_inserter(names), unknownToFastgltf);
+                        if (names.empty()) {
+                            fixed.erase("extensionsRequired");
+                        } else {
+                            fixed["extensionsRequired"] = std::move(names);
+                        }
+                    }
+                }
+            }
             if (const nlohmann::json* jn = arrayAt(doc, "nodes")) {
                 for (size_t i = 0; i < jn->size(); ++i) {
-                    const nlohmann::json* v = nodeVisibilityValue((*jn)[i]);
-                    if (v && !v->is_boolean()) {
+                    for (const auto& [extension, key] : {std::pair{"KHR_node_visibility", "visible"},
+                                                         std::pair{"KHR_node_hoverability", "hoverable"},
+                                                         std::pair{"KHR_node_selectability", "selectable"}}) {
+                        const nlohmann::json* v = nodeExtensionValue((*jn)[i], extension, key);
+                        if (!v || v->is_boolean()) {
+                            continue;
+                        }
                         d->push_back({Diagnostic::Warning,
-                                      std::format("node {}: KHR_node_visibility visible is not a boolean: the node "
-                                                  "stays visible (default true)",
-                                                  i)});
+                                      std::format("node {}: {} {} is not a boolean: the node stays {} (default true)", i,
+                                                  extension, key, key)});
+                        if (!tooDeep) {
+                            tooDeep = nestedDeeperThan(doc, 1024);
+                        }
+                        if (*tooDeep) {
+                            continue;
+                        }
                         if (!any) {
                             fixed = doc;
                             any = true;
                         }
-                        fixed["nodes"][i]["extensions"]["KHR_node_visibility"]["visible"] = true;
+                        fixed["nodes"][i]["extensions"][extension][key] = true;
                     }
                 }
             }
@@ -1050,6 +1147,12 @@ LoadOptions loadOptionsFromCVars() {
     CVar* instances = capInt("r.Asset.MaxInstances", static_cast<int32_t>(def.maxInstances),
                              "Most EXT_mesh_gpu_instancing instances per node; the first ones are used, with a warning "
                              "(plan F6 Task 2)");
+    CVar* splats = reg.find("r.Asset.MaxSplats"); // plan F6b Task 1
+    if (!splats) {
+        splats = reg.registerInt("r.Asset.MaxSplats", static_cast<int32_t>(def.maxSplats),
+                                 "Most splats per KHR_gaussian_splatting primitive; the first ones are used, with a warning",
+                                 CVarFlags::None, 1, static_cast<int32_t>(def.maxSplats));
+    }
     CVar* mib = reg.find("r.Asset.MaxFileBytes");
     if (!mib) {
         mib = reg.registerInt("r.Asset.MaxFileBytes", static_cast<int32_t>(def.maxFileBytes >> 20),
@@ -1064,6 +1167,7 @@ LoadOptions loadOptionsFromCVars() {
     o.maxJoints = static_cast<uint32_t>(joints->getInt());
     o.maxMorphTargets = static_cast<uint32_t>(targets->getInt());
     o.maxInstances = static_cast<uint32_t>(instances->getInt());
+    o.maxSplats = static_cast<uint32_t>(splats->getInt());
     return o;
 }
 

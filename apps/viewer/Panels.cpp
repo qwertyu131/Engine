@@ -1,7 +1,10 @@
 // Viewer panels (plan F2 Task 6): DeviceCaps table (every field + backend + adapter + tier), FPS and the
 // frame-time graph of the last 240 frames, and the CVar list with editing at CVarSource::Console. Plan F5 Task 7: the
-// CVar panel's tab bar (Console, Scalability, Capabilities, Frame), see Panels.h; plan F6 Task 9: the Material tab.
+// CVar panel's tab bar (Console, Scalability, Capabilities, Frame), see Panels.h; plan F6 Task 9: the Material tab;
+// plan F6b Task 5: the Splats tab; plan F16 Task 7: the Interact tab.
 #include "Panels.h"
+
+#include "InteractPanel.h"
 
 #include <engine/CVar.h>
 
@@ -470,7 +473,35 @@ void materialTab(Renderer& renderer, SceneHandle scene, DebugUi& ui) {
     }
 }
 
-void cvarPanel(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui) {
+// Plan F6b Task 5, Splats tab (only for a scene with KHR_gaussian_splatting): r.Splat.Enable, r.Splat.SHDegree and
+// r.Splat.MaxSplats at CVarSource::Console, and what the last frame drew.
+void splatsTab(const Renderer& renderer, const SceneInfo& info) {
+    CVarRegistry& reg = CVarRegistry::get();
+    if (CVar* c = reg.find("r.Splat.Enable")) {
+        bool on = c->getBool();
+        if (ImGui::Checkbox("r.Splat.Enable", &on)) {
+            (void)reg.set("r.Splat.Enable", on ? "1" : "0", CVarSource::Console);
+        }
+    }
+    const auto slider = [&](const char* name, int lo, int hi, ImGuiSliderFlags flags) {
+        CVar* c = reg.find(name);
+        if (c == nullptr) {
+            return;
+        }
+        int v = c->getInt();
+        ImGui::SetNextItemWidth(150.0f);
+        if (ImGui::SliderInt(name, &v, lo, hi, "%d", flags | ImGuiSliderFlags_AlwaysClamp)) {
+            (void)reg.set(name, std::to_string(v), CVarSource::Console);
+        }
+    };
+    slider("r.Splat.SHDegree", 0, 3, ImGuiSliderFlags_None);
+    slider("r.Splat.MaxSplats", 1, 4194304, ImGuiSliderFlags_Logarithmic);
+    const eng::FrameStats f = renderer.frameStats();
+    ImGui::Text("%u / %llu splats, %.3f ms CPU", f.splatsDrawn, static_cast<unsigned long long>(info.splatCount),
+                f.splatCpuMs);
+}
+
+void cvarPanel(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui, Interact& interact) {
     ImGui::SetNextWindowPos(ImVec2(10.0f, 320.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(330.0f, 0.0f), ImGuiCond_Always);
     ImGui::Begin("CVars", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
@@ -510,6 +541,17 @@ void cvarPanel(Renderer& renderer, SceneHandle scene, const FrameStats& stats, D
         } else {
             ui.materialTabShown = false;
             ui.variantListOpen = false;
+        }
+        const SceneInfo info = renderer.sceneInfo(scene);
+        if (info.splatPrimitives > 0 && ImGui::BeginTabItem("Splats")) {
+            splatsTab(renderer, info);
+            ImGui::EndTabItem();
+        }
+        if (renderer.hasInteractivity(scene) && ImGui::BeginTabItem("Interact")) {
+            interact.drawTab(renderer, scene);
+            ImGui::EndTabItem();
+        } else {
+            interact.tabHidden();
         }
         ImGui::EndTabBar();
     }
@@ -672,7 +714,10 @@ void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& s
     ImGui::Text("t = %.3f s%s", state.clock, state.playing ? " (playing)" : "");
     // The active set (disabled while layers are on).
     ImGui::SeparatorText("Animations");
-    ImGui::BeginDisabled(!state.layers.empty());
+    if (state.graphRuns) {
+        ImGui::TextWrapped("The behaviour graph plays the animations (Interact tab).");
+    }
+    ImGui::BeginDisabled(!state.layers.empty() || state.graphRuns);
     for (uint32_t i = 0; i < anims.size(); ++i) {
         bool on = std::find(active.begin(), active.end(), i) != active.end();
         char label[160];
@@ -693,6 +738,7 @@ void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& s
     ImGui::EndDisabled();
     // Layers (plan F4 Task 7 Part A): applied bottom first; while any exists they replace the active set.
     ImGui::SeparatorText("Layers");
+    ImGui::BeginDisabled(state.graphRuns);
     const std::vector<NodeInfo> nodes = renderer.nodes(scene);
     int remove = -1;
     for (size_t li = 0; li < state.layers.size(); ++li) {
@@ -760,6 +806,7 @@ void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& s
         l.layer.animation = active.empty() ? 0 : active.front();
         state.layers.push_back(l);
     }
+    ImGui::EndDisabled();
     ImGui::End();
 }
 
@@ -783,13 +830,13 @@ void loadingLine(const std::string& name) {
 
 } // namespace
 
-void drawPanels(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui) {
+void drawPanels(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui, Interact& interact) {
     if (!ui.loading.empty()) {
         loadingLine(ui.loading);
     }
     capsPanel(renderer.caps(), ui);
     statsPanel(stats);
-    cvarPanel(renderer, scene, stats, ui);
+    cvarPanel(renderer, scene, stats, ui, interact);
 }
 
 } // namespace eng::viewer

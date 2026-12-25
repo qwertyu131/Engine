@@ -43,13 +43,15 @@ bool isBufferKind(BindingKind k) {
     return k == BindingKind::UniformBuffer || k == BindingKind::StorageBuffer || k == BindingKind::StorageBufferRW;
 }
 
-} // namespace
+struct StageReflection {
+    uint32_t stage; // kStageVertex | kStageFragment | kStageCompute
+    const ShaderReflection* reflection;
+};
 
-Result<std::vector<BindGroupLayout>> deriveBindGroupLayouts(const ShaderReflection& vs, const ShaderReflection& ps) {
+Result<std::vector<BindGroupLayout>> deriveLayouts(std::span<const StageReflection> stages) {
     std::vector<BindGroupLayout> layouts;
-    const ShaderReflection* stages[kGraphicsStages] = {&vs, &ps};
-    for (uint32_t stage = 0; stage < kGraphicsStages; ++stage) {
-        for (const ReflectedResource& r : stages[stage]->resources) {
+    for (const auto& [stage, reflection] : stages) {
+        for (const ReflectedResource& r : reflection->resources) {
             auto kind = kindOf(r);
             if (!kind) {
                 return std::unexpected(kind.error());
@@ -93,6 +95,18 @@ Result<std::vector<BindGroupLayout>> deriveBindGroupLayouts(const ShaderReflecti
     }
     std::sort(layouts.begin(), layouts.end(), [](const auto& a, const auto& b) { return a.space < b.space; });
     return layouts;
+}
+
+} // namespace
+
+Result<std::vector<BindGroupLayout>> deriveBindGroupLayouts(const ShaderReflection& vs, const ShaderReflection& ps) {
+    const StageReflection stages[] = {{kStageVertex, &vs}, {kStageFragment, &ps}};
+    return deriveLayouts(stages);
+}
+
+Result<std::vector<BindGroupLayout>> deriveBindGroupLayouts(const ShaderReflection& cs) {
+    const StageReflection stages[] = {{kStageCompute, &cs}};
+    return deriveLayouts(stages);
 }
 
 Result<std::vector<size_t>> matchBindGroupEntries(const BindGroupLayout& layout, const BindGroupDesc& desc) {

@@ -10,6 +10,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -199,9 +200,11 @@ TEST_CASE("a load that starts while the job system stops is an error at once: it
     std::vector<AsyncLoader::Done> done;
     bool waited = false;
     uint64_t ticket = 0;
+    std::atomic<bool> running{false};
     auto jobs = std::make_unique<JobSystem>(1);
     AsyncLoader loader(*jobs);
     (void)jobs->submit([&](const CancelToken& cancel) {
+        running = true;
         while (!cancel.cancelled()) { // the destructor below stops the job system
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
@@ -211,8 +214,12 @@ TEST_CASE("a load that starts while the job system stops is an error at once: it
             waited = !loader.wait(loader.start(sampleFile("BoxTextured", "glTF"), {})).has_value();
         }
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50)); // the job runs
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (!running && std::chrono::steady_clock::now() < end) { // a queued job would be dropped, not run
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     jobs.reset();
+    REQUIRE(running);
     CHECK(ticket != 0);
     REQUIRE(done.size() == 1);
     CHECK(done[0].ticket == ticket);

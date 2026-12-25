@@ -28,6 +28,7 @@
 // setCamera() (built-in scenes keep their own fixed cameras), then the debug UI when one is open (beginUi()).
 #include <engine/AssetHandle.h>
 #include <engine/Camera.h>
+#include <engine/Interactivity.h>
 #include <engine/Result.h>
 #include <engine/Scene.h>
 #include <engine/Settings.h>
@@ -37,6 +38,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -218,8 +220,8 @@ public:
     // The animations the scene plays, in this order (a later one overrides the same property). Error{2} for an index
     // >= animations().size() or a built-in / unknown scene; the set is then unchanged. An empty set = the rest pose.
     Result<void> setActiveAnimations(SceneHandle scene, std::span<const uint32_t> indices);
-    // Default: the Sample-Viewer set (every animation not overlapping an earlier one, in index order). Empty for a built-in /
-    // unknown scene.
+    // Default: the Sample-Viewer set (every animation not overlapping an earlier one, in index order); for an asset with a
+    // behaviour graph (hasInteractivity) the empty set: only its graph starts animations. Empty for a built-in / unknown scene.
     std::vector<uint32_t> activeAnimations(SceneHandle scene) const;
 
     // Animation layers. The asset's nodes in glTF order (empty for a built-in / unknown scene).
@@ -261,6 +263,51 @@ public:
     // and time are kept. Selecting the current variant does nothing.
     Result<void> setMaterialVariant(SceneHandle scene, int variant);
     int materialVariant(SceneHandle scene) const; // -1 when none is selected, and for a built-in / unknown scene
+
+    // Behaviour graphs (plan F16 Task 6: KHR_interactivity, KHR_node_hoverability, KHR_node_selectability). Each scene runs
+    // the graph of its asset for itself: variables, node transforms, animations and so on are its own.
+    //
+    // The host calls, once per frame and in this order: setCamera, setPointer / select, tickInteractivity, renderFrame. The
+    // graph then sees the camera of this frame, and the frame shows what the graph did. While the graph of a scene runs, it
+    // is the only owner of the pose: setTime, the active animations and the layers have no effect on that scene.
+    //
+    // The calls without a result do nothing for an unknown or built-in scene and for one whose graph does not run. A
+    // material variant change and a pipeline rebuild keep the state of the graph.
+    //
+    // True when the asset has a valid graph. An invalid one is a "[warning] KHR_interactivity: ..." message of
+    // AssetInfo; the asset renders without interactivity.
+    bool hasInteractivity(SceneHandle scene) const;
+    // Starts the graph from its beginning; it does nothing before the first tick. Error{2}: no valid graph (with the
+    // reason), r.Interactivity.Enable = 0, or the graph runs already.
+    Result<void> startInteractivity(SceneHandle scene);
+    // Ends the graph and drops its events and log lines: the scene has the pose again that it had without it.
+    void stopInteractivity(SceneHandle scene);
+    // Ticks every running graph, then passes each event it sent, unless the id begins with '_', to the other running
+    // scenes, which receive it in the next tick. `seconds` is on any clock that does not go backwards; the first tick of a
+    // graph is its start time. Error{2} when it is not finite. r.Interactivity.Enable = 0: does nothing.
+    Result<void> tickInteractivity(double seconds);
+    // The pointer in the active scene, used by the next ticks until it is changed; nullopt = no pointer. A scene that stops
+    // being the active one loses its pointer. `controller` is the number that the hover and select events report.
+    void setPointer(std::optional<PickRay> ray, int controller = 0);
+    // One click or tap in the active scene, handled in the next tick.
+    void select(const PickRay& ray, int controller = 0);
+    // The ray through a point of the image, in pixels from its top left corner (the centre of the first pixel is 0.5, 0.5),
+    // with the camera of setCamera and the current size. From the camera position; orthographic: from its plane.
+    PickRay pixelRay(float x, float y) const;
+    // The nearest triangle along the ray, for any glTF scene. Invisible and transparent surfaces are hit too, points and
+    // lines are not. At the current pose of a running graph, else at the pose of the last renderFrame. Error{2}: a built-in /
+    // unknown scene, a value that is not finite, a zero direction.
+    Result<std::optional<PickHit>> pick(SceneHandle scene, const PickRay& ray);
+    // The node under the pointer at the last tick, without the ones that are not hoverable.
+    std::optional<uint32_t> hoveredNode(SceneHandle scene) const;
+    // Received by the graph in the next tick; a value that is left out has the initial one of the asset. Error{2}: the graph
+    // does not run, has no such event, or the event has no such value or one of another type.
+    Result<void> sendGraphEvent(SceneHandle scene, const GraphEvent& event);
+    // What the graph sent since the last call. A host that does not take them loses the ones after
+    // r.Interactivity.MaxEventsPerTick (a line in the log says so).
+    std::vector<GraphEvent> takeGraphEvents(SceneHandle scene);
+    std::vector<GraphLog> takeGraphLog(SceneHandle scene); // debug/log lines and messages about the graph
+    std::optional<GraphValue> graphVariable(SceneHandle scene, std::string_view name) const; // the first with this name
 
 private:
     struct Impl;

@@ -478,9 +478,6 @@ Result<ShaderHandle> D3D12Device::createShader(const ShaderBlob& blob) {
         return std::unexpected(Error{kExitUsage, "d3d12: createShader with a " + std::string(toString(blob.backend)) +
                                                      " blob (" + blob.entry + ")"});
     }
-    if (blob.stage == ShaderStage::Compute) {
-        return std::unexpected(Error{kExitUsage, "d3d12: compute shaders are not supported yet (" + blob.entry + ")"});
-    }
     if (blob.code.size() < 20 || std::memcmp(blob.code.data(), "DXBC", 4) != 0) {
         return std::unexpected(Error{kExitUsage, "d3d12: " + blob.entry + " is not a DXIL container"});
     }

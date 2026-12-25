@@ -1,8 +1,11 @@
 // Renderer cvars and reference mode (plan F3 Task 5). See RenderSettings.h.
 #include "RenderSettings.h"
 
+#include "Splats.h"
+
 #include "core/Assert.h"
 #include "core/Log.h"
+#include "interactivity/Cvars.h"
 #include "settings/Scalability.h"
 #include <engine/rhi/DeviceCaps.h>
 
@@ -68,6 +71,9 @@ constexpr ReferenceValue kReference[] = {
     // Plan F6 Task 5: Sample-Viewer 1.1.0's u_SheenELUT is never uploaded (sheenELut.initialized = true, module
     // l. 20322; webGl.setTexture uploads only an uninitialized texture, l. 2181): the incomplete texture samples 0.
     {"r.IBL.SheenAlbedoLut", "0", "sheenELut.initialized = true: lut_sheen_E.png never uploaded, u_SheenELUT = 0"},
+    // Plan F6b Task 3: a reference image has every splat and every SH degree.
+    {"r.Splat.MaxSplats", "4194304", "Sample-Viewer 1.2.0 has no splat budget"},
+    {"r.Splat.SHDegree", "3", "Sample-Viewer 1.2.0 evaluates every degree of the file"},
 };
 
 } // namespace
@@ -109,6 +115,7 @@ const RenderCVars& renderCVars() {
         // Plan F5 Task 2: the sg.* cvars, the cvars of their rows and the K-F / §8 cvars are registered by
         // engine/settings (registerSettingsCVars), which also applies the rows and owns the sg.* listener.
         (void)settings::globalScalability();
+        (void)interactivity::enabledFromCVars(); // plan F16 Task 6: r.Interactivity.Enable, of three capability rows
         const auto need = [&](const char* name) {
             CVar* v = r.find(name);
             ENG_ASSERT_MSG(v != nullptr, "settings cvar not registered");
@@ -227,6 +234,7 @@ const RenderCVars& renderCVars() {
                                  "KHR_materials_sheen albedo scaling: 1 = u_SheenELUT from lut_sheen_E.png, 0 = "
                                  "u_SheenELUT samples 0 (glTF-Sample-Viewer 1.1.0 never uploads it; reference mode)",
                                  CVarFlags::RequiresPipelineRebuild);
+        (void)splatCVars(); // plan F6b Task 3: r.Splat.*
         return c;
     }();
     return cvars;

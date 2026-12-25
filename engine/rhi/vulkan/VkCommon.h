@@ -97,6 +97,7 @@ struct Shader {
 struct Pipeline {
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkPipelineBindPoint bindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS; // compute: plan F6b Task 2
     // One VkDescriptorSetLayout per space 0..max used space (empty layouts for the gaps); index = space.
     std::vector<VkDescriptorSetLayout> setLayouts;
     std::vector<BindGroupLayout> bindGroupLayouts; // reflection-derived, sorted by space
@@ -142,6 +143,8 @@ public:
     void begin(VkCommandBuffer cmd);
 
     void barrier(std::span<const TextureBarrier> barriers) override;
+    void barrier(std::span<const BufferBarrier> barriers) override; // VkCompute.cpp
+    void dispatch(uint32_t x, uint32_t y, uint32_t z) override;     // VkCompute.cpp
     void beginRenderPass(const RenderPassDesc& desc) override;
     void endRenderPass() override;
     void setPipeline(PipelineHandle pipeline) override;
@@ -159,6 +162,7 @@ private:
     VulkanDevice& dev_;
     VkCommandBuffer cmd_ = VK_NULL_HANDLE;
     PipelineHandle pipeline_;
+    std::vector<uint32_t> computeSpaces_; // spaces set for the bound compute pipeline since the last setPipeline
     bool inRenderPass_ = false;
 };
 
@@ -174,6 +178,7 @@ public:
     Result<SamplerHandle> createSampler(const SamplerDesc& desc) override;
     Result<ShaderHandle> createShader(const ShaderBlob& blob) override;
     Result<PipelineHandle> createGraphicsPipeline(const GraphicsPipelineDesc& desc) override;
+    Result<PipelineHandle> createComputePipeline(const ComputePipelineDesc& desc) override; // VkCompute.cpp
     Result<BindGroupHandle> createBindGroup(const BindGroupDesc& desc) override;
     BufferBinding allocTransient(uint64_t size, uint64_t align) override;
     Result<SwapchainHandle> createSwapchain(const SwapchainDesc& desc) override;
@@ -192,6 +197,8 @@ public:
 
     // --- internal (backend files) ---
     void onValidationMessage(bool error, const char* message); // VkValidation.cpp
+    // An error the RHI finds itself (the layer cannot see it): counted and returned like a validation message.
+    void reportValidation(const std::string& message);
     Error validationError() const;                              // exit 4 with the first message
     Error vkError(const char* what, VkResult r);                // exit 5 on device loss, else 4 / 2
 

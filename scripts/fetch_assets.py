@@ -1,13 +1,19 @@
 """Fetch the pinned glTF test assets and the Khronos glTF-Validator (plan F0 Task 6).
 
 Usage:
-    python scripts/fetch_assets.py [--only sample-assets|validator|environments] [--verify]
+    python scripts/fetch_assets.py [--only sample-assets|interactivity-assets|validator|environments|splat-tests]
+                                    [--verify]
 
 Everything is pinned in tests/assets/assets.lock.json:
     glTF-Sample-Assets  git repo + exact commit + sparse-checkout patterns
                         -> tests/assets/glTF-Sample-Assets/  (shallow, blob-filtered, sparse)
+    glTF-Test-Assets-Interactivity  (plan F16) the same: the KHR_interactivity conformance tests and six showcase
+                        models (CC-BY-4.0, never committed to this repository)
+                        -> tests/assets/glTF-Test-Assets-Interactivity/
     gltf-validator      release version + archive url + sha256 (win64; "linux64" sub-entry for Linux)
                         -> tests/assets/tools/<archive>  and  tests/assets/tools/gltf_validator-<ver>-<platform>/
+    gltf-splat-tests    base url at a commit + file name -> sha256: the KHR_gaussian_splatting regression files of
+                        glTF-Sample-Renderer (Apache-2.0; plan F6b Task 1) -> tests/assets/gltf-splat-tests/<name>
 Environment files (plan F3 Task 5) are pinned in tests/golden/ref/sample-viewer/settings.json "pinnedFiles"
 (url at a commit + sha256, the files refgen renders the references with):
     Cannon_Exterior.hdr, lut_sheen_E.png -> tests/assets/environments/<name>
@@ -18,7 +24,7 @@ Idempotent:
   * archive present with the pinned sha256 and extracted -> "up to date", no download;
   * a leftover <archive>.part from an interrupted download is deleted and the download restarts;
   * an archive whose sha256 differs is deleted and downloaded again; a freshly downloaded file with
-    the wrong sha256 is deleted and the run fails with "sha256 mismatch" (environment files alike).
+    the wrong sha256 is deleted and the run fails with "sha256 mismatch" (environment and splat files alike).
 --verify checks the pins without any network access (exit 1 if something is missing or wrong).
 
 Exit codes: 0 ok, 1 fetch / verify failure, 2 usage error. Stdlib only (needs `git` on PATH).
@@ -44,6 +50,9 @@ DEFAULT_ROOT = REPO / "tests" / "assets"
 DEFAULT_SETTINGS = REPO / "tests" / "golden" / "ref" / "sample-viewer" / "settings.json"
 USER_AGENT = "engine-fetch-assets/1.0"
 CHUNK = 1 << 20
+# Lock entries that are git checkouts; the directory under tests/assets/ has the same name.
+SAMPLE_ASSETS = "glTF-Sample-Assets"
+INTERACTIVITY_ASSETS = "glTF-Test-Assets-Interactivity"
 
 
 class FetchError(Exception):
@@ -109,55 +118,56 @@ class Fetcher:
         self.log = log
         self.platform_key = platform_key or host_platform_key()
 
-    # --- glTF-Sample-Assets ---------------------------------------------------------------------
+    # --- git checkouts: glTF-Sample-Assets, glTF-Test-Assets-Interactivity ------------------------
 
     @property
     def sample_dir(self) -> Path:
-        return self.root / "glTF-Sample-Assets"
+        return self.root / SAMPLE_ASSETS
 
-    def _is_own_repo(self) -> bool:
-        """True only if sample_dir is itself a valid repository root (not a broken .git that would
+    def _is_own_repo(self, d: Path) -> bool:
+        """True only if `d` is itself a valid repository root (not a broken .git that would
         make git fall through to an enclosing repository)."""
-        if not (self.sample_dir / ".git").exists():
+        if not (d / ".git").exists():
             return False
         try:
-            top = self.git(["rev-parse", "--show-toplevel"], self.sample_dir).strip()
+            top = self.git(["rev-parse", "--show-toplevel"], d).strip()
         except FetchError:
             return False
         try:
-            return Path(top).resolve() == self.sample_dir.resolve()
+            return Path(top).resolve() == d.resolve()
         except OSError:
             return False
 
-    def _head(self) -> str | None:
-        if not self._is_own_repo():
+    def _head(self, d: Path) -> str | None:
+        if not self._is_own_repo(d):
             return None
         try:
-            return self.git(["rev-parse", "HEAD"], self.sample_dir).strip()
+            return self.git(["rev-parse", "HEAD"], d).strip()
         except FetchError:
             return None  # unborn HEAD (interrupted before checkout)
 
-    def sample_assets(self, verify: bool = False) -> None:
-        entry = self.lock["glTF-Sample-Assets"]
+    def _checkout(self, name: str, verify: bool) -> None:
+        """The lock entry `name` (repo, commit, sparse) checked out in the directory of the same name."""
+        entry = self.lock[name]
         repo, commit = entry["repo"], entry["commit"]
         sparse = entry.get("sparse", [])
-        head = self._head()
+        d = self.root / name
+        head = self._head(d)
         if head == commit:
-            self.log(f"glTF-Sample-Assets: up to date ({commit})")
+            self.log(f"{name}: up to date ({commit})")
             return
         if verify:
-            raise FetchError(f"glTF-Sample-Assets: expected commit {commit}, found {head or 'no checkout'}")
+            raise FetchError(f"{name}: expected commit {commit}, found {head or 'no checkout'}")
 
-        d = self.sample_dir
-        if d.exists() and not self._is_own_repo():
-            self.log(f"glTF-Sample-Assets: '{d}' is not a valid git checkout, recreating it")
+        if d.exists() and not self._is_own_repo(d):
+            self.log(f"{name}: '{d}' is not a valid git checkout, recreating it")
             shutil.rmtree(d)
         if not d.exists():
             d.mkdir(parents=True)
             self.git(["init", "-q"], d)
             self.git(["remote", "add", "origin", repo], d)
         else:
-            self.log(f"glTF-Sample-Assets: at {head or 'no commit'}, re-checking out {commit}")
+            self.log(f"{name}: at {head or 'no commit'}, re-checking out {commit}")
             try:
                 self.git(["remote", "set-url", "origin", repo], d)
             except FetchError:  # run interrupted between `init` and `remote add`
@@ -166,13 +176,19 @@ class Fetcher:
             self.git(["sparse-checkout", "set", "--no-cone", *sparse], d)
         else:
             self.git(["sparse-checkout", "disable"], d)
-        self.log(f"glTF-Sample-Assets: fetching {commit} (shallow, blob-filtered) ...")
+        self.log(f"{name}: fetching {commit} (shallow, blob-filtered) ...")
         self.git(["fetch", "--depth", "1", "--filter=blob:none", "origin", commit], d)
         self.git(["checkout", "-q", "--force", "--detach", commit], d)
-        head = self._head()
+        head = self._head(d)
         if head != commit:
-            raise FetchError(f"glTF-Sample-Assets: checkout ended at {head}, expected {commit}")
-        self.log(f"glTF-Sample-Assets: checked out {commit}")
+            raise FetchError(f"{name}: checkout ended at {head}, expected {commit}")
+        self.log(f"{name}: checked out {commit}")
+
+    def sample_assets(self, verify: bool = False) -> None:
+        self._checkout(SAMPLE_ASSETS, verify)
+
+    def interactivity_assets(self, verify: bool = False) -> None:
+        self._checkout(INTERACTIVITY_ASSETS, verify)
 
     # --- glTF-Validator -------------------------------------------------------------------------
 
@@ -291,27 +307,35 @@ class Fetcher:
         return self.root / "environments"
 
     def environments(self, verify: bool = False) -> None:
-        for name, pin in self.environment_pins().items():
+        self._pinned_files("environments", self.environments_dir, self.environment_pins(), verify)
+
+    def splat_tests(self, verify: bool = False) -> None:
+        pin = self.lock["gltf-splat-tests"]
+        files = {name: {"url": pin["url"] + name, "sha256": sha} for name, sha in pin["files"].items()}
+        self._pinned_files("gltf-splat-tests", self.root / "gltf-splat-tests", files, verify)
+
+    def _pinned_files(self, what: str, directory: Path, pins: dict, verify: bool) -> None:
+        for name, pin in pins.items():
             if "/" in name or "\\" in name or name in (".", ".."):
-                raise FetchError(f"environments: invalid file name {name!r}")
+                raise FetchError(f"{what}: invalid file name {name!r}")
             url, sha = pin["url"], pin["sha256"].lower()
-            dest = self.environments_dir / name
+            dest = directory / name
             part = dest.with_name(dest.name + ".part")
             if part.exists() and not verify:
                 part.unlink()
             if dest.exists():
                 actual = sha256_file(dest)
                 if actual == sha:
-                    self.log(f"environments: {name} up to date")
+                    self.log(f"{what}: {name} up to date")
                     continue
                 if verify:
-                    raise FetchError(f"environments: sha256 mismatch for '{name}': expected {sha}, got {actual}")
-                self.log(f"environments: '{name}' has sha256 {actual}, expected {sha}; downloading again")
+                    raise FetchError(f"{what}: sha256 mismatch for '{name}': expected {sha}, got {actual}")
+                self.log(f"{what}: '{name}' has sha256 {actual}, expected {sha}; downloading again")
                 dest.unlink()
             elif verify:
-                raise FetchError(f"environments: '{dest}' missing")
-            self.environments_dir.mkdir(parents=True, exist_ok=True)
-            self.log(f"environments: downloading {url}")
+                raise FetchError(f"{what}: '{dest}' missing")
+            directory.mkdir(parents=True, exist_ok=True)
+            self.log(f"{what}: downloading {url}")
             try:
                 self.download(url, part)
             except Exception:
@@ -320,14 +344,15 @@ class Fetcher:
             actual = sha256_file(part)
             if actual != sha:
                 part.unlink()
-                raise FetchError(f"environments: sha256 mismatch for '{name}': expected {sha}, got {actual}")
+                raise FetchError(f"{what}: sha256 mismatch for '{name}': expected {sha}, got {actual}")
             os.replace(part, dest)
-            self.log(f"environments: {name} -> {dest}")
+            self.log(f"{what}: {name} -> {dest}")
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--only", choices=["sample-assets", "validator", "environments"], help="fetch only one item")
+    ap.add_argument("--only", choices=["sample-assets", "interactivity-assets", "validator", "environments", "splat-tests"],
+                    help="fetch only one item")
     ap.add_argument("--verify", action="store_true", help="check the pins only, no network access")
     try:
         args = ap.parse_args(argv)
@@ -337,10 +362,14 @@ def main(argv: list[str] | None = None) -> int:
         f = Fetcher()
         if args.only in (None, "sample-assets"):
             f.sample_assets(verify=args.verify)
+        if args.only in (None, "interactivity-assets"):
+            f.interactivity_assets(verify=args.verify)
         if args.only in (None, "validator"):
             f.validator(verify=args.verify)
         if args.only in (None, "environments"):
             f.environments(verify=args.verify)
+        if args.only in (None, "splat-tests"):
+            f.splat_tests(verify=args.verify)
     except FetchError as e:
         print(f"fetch_assets: {e}", file=sys.stderr)
         return 1

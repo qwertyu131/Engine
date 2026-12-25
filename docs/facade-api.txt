@@ -1,4 +1,4 @@
-version 1.1.0
+version 1.2.1
 [engine/AssetHandle.h]
 #include <cstdint>
 eng: struct AssetHandle
@@ -96,6 +96,47 @@ eng::Camera::Projection: Orthographic
 eng::Camera: projection{};
 eng::Camera: float xmag = 1.0f, ymag = 1.0f;
 eng::Camera: float aspectRatio = 0.0f;
+[engine/Interactivity.h]
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+eng: enum class GraphType : uint8_t
+eng::GraphType: Bool
+eng::GraphType: Int
+eng::GraphType: Float
+eng::GraphType: Float2
+eng::GraphType: Float3
+eng::GraphType: Float4
+eng::GraphType: Float2x2
+eng::GraphType: Float3x3
+eng::GraphType: Float4x4
+eng::GraphType: Ref
+eng: struct GraphRef
+eng::GraphRef: std::array<uint64_t, 3> opaque{};
+eng::GraphRef: bool operator==(const GraphRef&) const = default;
+eng: struct GraphValue
+eng::GraphValue: GraphType type = GraphType::Float;
+eng::GraphValue: bool b = false;
+eng::GraphValue: int32_t i = 0;
+eng::GraphValue: std::array<double, 16> f{};
+eng::GraphValue: GraphRef ref;
+eng: struct GraphEventArg
+eng::GraphEventArg: std::string id;
+eng::GraphEventArg: GraphValue value;
+eng: struct GraphEvent
+eng::GraphEvent: std::string id;
+eng::GraphEvent: std::vector<GraphEventArg> args;
+eng: struct GraphLog
+eng::GraphLog: int32_t severity = 0;
+eng::GraphLog: std::string text;
+eng: struct PickRay
+eng::PickRay: std::array<float, 3> origin{0.0f, 0.0f, 0.0f};
+eng::PickRay: std::array<float, 3> direction{0.0f, 0.0f, -1.0f};
+eng: struct PickHit
+eng::PickHit: uint32_t node = 0;
+eng::PickHit: std::array<float, 3> point{};
+eng::PickHit: float distance = 0.0f;
 [engine/LayerSpec.h]
 #include <engine/Renderer.h>
 #include <charconv>
@@ -119,6 +160,7 @@ eng: inline std::expected<AnimationLayer, std::string> resolveLayerSpec(const Re
 [engine/Renderer.h]
 #include <engine/AssetHandle.h>
 #include <engine/Camera.h>
+#include <engine/Interactivity.h>
 #include <engine/Result.h>
 #include <engine/Scene.h>
 #include <engine/Settings.h>
@@ -127,6 +169,7 @@ eng: inline std::expected<AnimationLayer, std::string> resolveLayerSpec(const Re
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -200,6 +243,19 @@ eng::Renderer: Result<Camera> sceneCamera(SceneHandle scene, uint32_t index) con
 eng::Renderer: std::vector<std::string> materialVariants(SceneHandle scene) const;
 eng::Renderer: Result<void> setMaterialVariant(SceneHandle scene, int variant);
 eng::Renderer: int materialVariant(SceneHandle scene) const;
+eng::Renderer: bool hasInteractivity(SceneHandle scene) const;
+eng::Renderer: Result<void> startInteractivity(SceneHandle scene);
+eng::Renderer: void stopInteractivity(SceneHandle scene);
+eng::Renderer: Result<void> tickInteractivity(double seconds);
+eng::Renderer: void setPointer(std::optional<PickRay> ray, int controller = 0);
+eng::Renderer: void select(const PickRay& ray, int controller = 0);
+eng::Renderer: PickRay pixelRay(float x, float y) const;
+eng::Renderer: Result<std::optional<PickHit>> pick(SceneHandle scene, const PickRay& ray);
+eng::Renderer: std::optional<uint32_t> hoveredNode(SceneHandle scene) const;
+eng::Renderer: Result<void> sendGraphEvent(SceneHandle scene, const GraphEvent& event);
+eng::Renderer: std::vector<GraphEvent> takeGraphEvents(SceneHandle scene);
+eng::Renderer: std::vector<GraphLog> takeGraphLog(SceneHandle scene);
+eng::Renderer: std::optional<GraphValue> graphVariable(SceneHandle scene, std::string_view name) const;
 [engine/Result.h]
 #include <expected>
 #include <string>
@@ -270,6 +326,8 @@ eng: struct NodeInfo
 eng::NodeInfo: std::string name;
 eng::NodeInfo: int32_t parent = -1;
 eng::NodeInfo: bool visible = true;
+eng::NodeInfo: bool hoverable = true;
+eng::NodeInfo: bool selectable = true;
 eng: struct AnimationLayer
 eng::AnimationLayer: uint32_t animation = 0;
 eng::AnimationLayer: double time = 0.0;
@@ -290,6 +348,8 @@ eng::FrameStats: uint32_t shadowTilesDrawn = 0;
 eng::FrameStats: uint32_t shadowDraws = 0;
 eng::FrameStats: double transmissionMs = 0.0;
 eng::FrameStats: double gpuFrameMs = 0.0;
+eng::FrameStats: uint32_t splatsDrawn = 0;
+eng::FrameStats: double splatCpuMs = 0.0;
 eng: struct SceneInfo
 eng::SceneInfo: uint32_t drawCount = 0;
 eng::SceneInfo: bool extentsValid = false;
@@ -297,6 +357,8 @@ eng::SceneInfo: std::array<float, 3> extentMin{0, 0, 0};
 eng::SceneInfo: std::array<float, 3> extentMax{0, 0, 0};
 eng::SceneInfo: std::vector<FeatureStatus> features;
 eng::SceneInfo: std::vector<std::string> permutations;
+eng::SceneInfo: uint32_t splatPrimitives = 0;
+eng::SceneInfo: uint64_t splatCount = 0;
 [engine/Settings.h]
 #include <engine/CVar.h>
 #include <engine/Result.h>
@@ -400,6 +462,7 @@ eng::platform::InputEvent::Type: MouseWheel
 eng::platform::InputEvent::Type: Key
 eng::platform::InputEvent::Type: Char
 eng::platform::InputEvent::Type: Focus
+eng::platform::InputEvent::Type: MouseLeave
 eng::platform::InputEvent: Type type = Type::MouseMove;
 eng::platform::InputEvent: float x = 0.0f, y = 0.0f;
 eng::platform::InputEvent: int button = 0;

@@ -43,6 +43,9 @@ struct AssetUsage { // from asset::ModelData, computed once per asset
     std::vector<uint32_t> materialExtensions;
     // Plan F6 Task 8: KHR_materials_variants names (the "KHR_materials_variants" row).
     std::vector<std::string> variants;
+    // Plan F16 Task 6: why the asset's behaviour graph cannot run (the KHR_interactivity, KHR_node_hoverability and
+    // KHR_node_selectability rows); empty = it can. Set by Renderer::loadAsset, which parses the graph.
+    std::string graphOff;
 };
 inline constexpr uint32_t kUsageUnlit = 1u << 31; // AssetUsage::materialExtensions: KHR_materials_unlit
 AssetUsage assetUsage(const asset::ModelData& model);
@@ -56,6 +59,9 @@ struct ResolveInput {
     uint32_t sceneAnisotropy = 0;
     // Plan F6 Task 8: the scene's KHR_materials_variants selection (-1 = the glTF default materials).
     int activeVariant = -1;
+    // Plan F6b Task 3: the scene's splats (Splats.h splatTotals): their number and highest SH degree. 0 = no scene.
+    uint64_t splatCount = 0;
+    int splatDegree = 0;
 };
 
 // Rows in CapabilityTable.cpp order, then the dynamic Off rows. Never an empty detail for Fallback / Off; ids unique.

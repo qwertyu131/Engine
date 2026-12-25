@@ -1,0 +1,14 @@
+{
+  "comment": "KHR_gaussian_splatting GPU path, sort keys and SplatViews of a frame (plan F6b Task 4). No permutation axes: key 'default'. dxbc is SM 5.0 only (compute with raw UAVs needs FL11; T0 uses the CPU path).",
+  "source": "shaders/splat/prepare.hlsl",
+  "entries": [
+    { "entry": "CSPrepare", "stage": "cs" }
+  ],
+  "axes": {},
+  "targets": {
+    "spirv": { "backend": "Vulkan" },
+    "dxbc":  { "backend": "D3D11" },
+    "dxil":  { "backend": "D3D12" },
+    "msl":   { "backend": "Metal 3" }
+  }
+}

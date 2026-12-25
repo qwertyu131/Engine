@@ -1,0 +1,11 @@
+{
+ "step": 0.0625,
+ "duration": 1.0,
+ "actions": [],
+ "expect": [
+  {
+   "variable": "stopped",
+   "equals": true
+  }
+ ]
+}

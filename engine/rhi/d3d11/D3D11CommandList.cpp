@@ -14,6 +14,7 @@ void D3D11CommandList::begin() {
     vertexBuffers_ = {};
     vertexBuffersDirty_ = false;
     inRenderPass_ = false;
+    computeGroups_.clear();
     dev_.context()->ClearState();
 }
 
@@ -87,7 +88,13 @@ void D3D11CommandList::setPipeline(PipelineHandle pipeline) {
     if (!p) {
         return;
     }
+    computeGroups_.clear(); // Rhi.h dispatch: compute bind groups are set again after any setPipeline
     ID3D11DeviceContext1* ctx = dev_.context();
+    if (p->cs) { // compute pipeline (plan F6b Task 2): the graphics state stays as it is
+        ctx->CSSetShader(p->cs.Get(), nullptr, 0);
+        pipeline_ = pipeline;
+        return;
+    }
     ctx->VSSetShader(p->vs.Get(), nullptr, 0);
     ctx->PSSetShader(p->ps.Get(), nullptr, 0);
     ctx->IASetInputLayout(p->inputLayout.Get());

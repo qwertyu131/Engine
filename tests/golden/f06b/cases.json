@@ -1,0 +1,242 @@
+{
+  "phase": "f06b",
+  "comment": "Plan F6b golden phase (KHR_gaussian_splatting). model_cases.json (generated: python scripts/f06b_splat_model.py --golden tests/golden) holds the model cases (vs the README model's committed image), the scene cases (own goldens, probes from the model) and every Vulkan / D3D11 comparison. Below: the hidden node differs from the visible one, T0 (D3D11 FL10_0) own goldens, and the sanity cases vs Sample-Viewer 1.2.0. No sanity gate for Depths, RotationsX / Y / Z, ShGrid (FLIP 0.10 .. 0.15) and MeshInSplats (0.61: 1.2.0 drops every splat whose 3 sigma exceeds half the viewport): scripts/f06b_splat_model.py --sample-viewer reproduces the splats of the 1.2.0 images: scripts/f06b_sample_viewer_proof.py, sample_viewer_proof.txt (MeshInSplats: outside its mesh), docs/worklist.md f06b.t03.",
+  "include": [
+    "model_cases.json"
+  ],
+  "cases": [
+    {
+      "name": "node_anim.t1.25.hidden",
+      "backend": "vulkan",
+      "scene": "tests/assets/f06b/node_anim.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.Background=Color",
+        "r.Background.Color=0.25,0.5,0.75"
+      ],
+      "gltfCamera": 0,
+      "time": 1.25,
+      "ref": "../ref/f06b/node_anim.t1.25.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden; differsFrom proves that KHR_node_visibility hides the second cloud",
+      "differsFrom": {
+        "case": "node_anim.t0.5.vulkan",
+        "minMeanFlip": 0.005
+      },
+      "set": "f06b-scene"
+    },
+    {
+      "name": "many_10k.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f06b/many_10k.glb",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.Background=Color",
+        "r.Background.Color=0.25,0.5,0.75"
+      ],
+      "gltfCamera": 0,
+      "ref": "../ref/f06b/many_10k.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (GPU sort)",
+      "set": "f06b-scene"
+    },
+    {
+      "name": "many_10k.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f06b/many_10k.glb",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.Background=Color",
+        "r.Background.Color=0.25,0.5,0.75"
+      ],
+      "gltfCamera": 0,
+      "ref": "../ref/f06b/many_10k.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (GPU sort), rendered on Vulkan",
+      "set": "f06b-scene"
+    },
+    {
+      "name": "sh3.sh0",
+      "backend": "vulkan",
+      "scene": "tests/assets/f06b/sh3.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.Background=Color",
+        "r.Background.Color=0.25,0.5,0.75",
+        "r.Splat.SHDegree=0"
+      ],
+      "gltfCamera": 0,
+      "ref": "../ref/f06b/sh3.sh0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden; differsFrom proves that r.Splat.SHDegree changes the picture",
+      "differsFrom": {
+        "case": "sh3.vulkan",
+        "minMeanFlip": 0.005
+      },
+      "set": "f06b-scene"
+    },
+    {
+      "name": "sh3.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/f06b/sh3.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.Background=Color",
+        "r.Background.Color=0.25,0.5,0.75"
+      ],
+      "gltfCamera": 0,
+      "ref": "../ref/f06b/sh3.d3d11_fl10_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 (D3D11 FL10_0) vs its own FL10_0 golden (spec K-C (a))",
+      "set": "f06b-t0"
+    },
+    {
+      "name": "ShGrid.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/gltf-splat-tests/ShGrid.glb",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.Background=Color",
+        "r.Background.Color=0.25,0.5,0.75"
+      ],
+      "ref": "../ref/f06b/ShGrid.d3d11_fl10_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 (D3D11 FL10_0) vs its own FL10_0 golden (spec K-C (a))",
+      "set": "f06b-t0"
+    },
+    {
+      "name": "cloud_glass_cloud.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/f06b/cloud_glass_cloud.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.Background=Color",
+        "r.Background.Color=0.25,0.5,0.75",
+        "r.Tonemap=None"
+      ],
+      "gltfCamera": 0,
+      "ref": "../ref/f06b/cloud_glass_cloud.d3d11_fl10_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 (D3D11 FL10_0) vs its own FL10_0 golden (spec K-C (a))",
+      "set": "f06b-t0"
+    },
+    {
+      "name": "many_10k.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/f06b/many_10k.glb",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.Background=Color",
+        "r.Background.Color=0.25,0.5,0.75",
+        "r.Splat.T0MaxSplats=2000"
+      ],
+      "gltfCamera": 0,
+      "ref": "../ref/f06b/many_10k.d3d11_fl10_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 (D3D11 FL10_0) vs its own FL10_0 golden (spec K-C (a))",
+      "set": "f06b-t0"
+    },
+    {
+      "name": "Blending.sanity",
+      "backend": "vulkan",
+      "scene": "tests/assets/gltf-splat-tests/Blending.glb",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/sample-viewer-f06b/Blending.png",
+      "thresholdFlip": 0.09,
+      "thresholdReason": "measured 0.067 + 25 %, at most 0.10; Sample-Viewer 1.2.0 multiplies the splat layer's colour by its alpha twice (dark edges) and cuts splats at a 3 sigma box, not at the 3 sigma ellipse of the README",
+      "set": "f06b-sanity"
+    },
+    {
+      "name": "Scales.sanity",
+      "backend": "vulkan",
+      "scene": "tests/assets/gltf-splat-tests/Scales.glb",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/sample-viewer-f06b/Scales.png",
+      "thresholdFlip": 0.1,
+      "thresholdReason": "measured 0.087 + 25 %, at most 0.10; Sample-Viewer 1.2.0 multiplies the splat layer's colour by its alpha twice (dark edges) and cuts splats at a 3 sigma box, not at the 3 sigma ellipse of the README",
+      "set": "f06b-sanity"
+    },
+    {
+      "name": "ScaledScales.sanity",
+      "backend": "vulkan",
+      "scene": "tests/assets/gltf-splat-tests/ScaledScales.glb",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/sample-viewer-f06b/ScaledScales.png",
+      "thresholdFlip": 0.07,
+      "thresholdReason": "measured 0.052 + 25 %, at most 0.10; Sample-Viewer 1.2.0 multiplies the splat layer's colour by its alpha twice (dark edges) and cuts splats at a 3 sigma box, not at the 3 sigma ellipse of the README",
+      "set": "f06b-sanity"
+    },
+    {
+      "name": "MixedDegrees.sanity",
+      "backend": "vulkan",
+      "scene": "tests/assets/gltf-splat-tests/MixedDegrees.glb",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/sample-viewer-f06b/MixedDegrees.png",
+      "thresholdFlip": 0.1,
+      "thresholdReason": "measured 0.098 + 25 %, at most 0.10; Sample-Viewer 1.2.0 multiplies the splat layer's colour by its alpha twice (dark edges) and cuts splats at a 3 sigma box, not at the 3 sigma ellipse of the README",
+      "set": "f06b-sanity"
+    },
+    {
+      "name": "Animated.sanity",
+      "backend": "vulkan",
+      "scene": "tests/assets/gltf-splat-tests/Animated.glb",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/sample-viewer-f06b/Animated.png",
+      "thresholdFlip": 0.09,
+      "thresholdReason": "measured 0.064 + 25 %, at most 0.10; Sample-Viewer 1.2.0 multiplies the splat layer's colour by its alpha twice (dark edges) and cuts splats at a 3 sigma box, not at the 3 sigma ellipse of the README",
+      "set": "f06b-sanity"
+    },
+    {
+      "name": "SplatsInMesh.sanity",
+      "backend": "vulkan",
+      "scene": "tests/assets/gltf-splat-tests/SplatsInMesh.glb",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.ReferenceMode=1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/sample-viewer-f06b/SplatsInMesh.png",
+      "thresholdFlip": 0.03,
+      "thresholdReason": "measured 0.020 + 25 %, at most 0.10; Sample-Viewer 1.2.0 multiplies the splat layer's colour by its alpha twice (dark edges) and cuts splats at a 3 sigma box, not at the 3 sigma ellipse of the README (small here: most of the image is the mesh)",
+      "set": "f06b-sanity"
+    }
+  ]
+}

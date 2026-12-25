@@ -1,0 +1,907 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "scripts/make_f16_assets.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0,
+    1
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "quad",
+   "mesh": 0
+  },
+  {
+   "name": "back",
+   "mesh": 1,
+   "translation": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "scale": [
+    3.0,
+    3.0,
+    3.0
+   ],
+   "extensions": {
+    "KHR_node_hoverability": {
+     "hoverable": false
+    },
+    "KHR_node_selectability": {
+     "selectable": false
+    }
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0,
+     "extensions": {
+      "KHR_materials_variants": {
+       "mappings": [
+        {
+         "material": 2,
+         "variants": [
+          0
+         ]
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "m0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.75,
+    "baseColorFactor": [
+     1.0,
+     0.5,
+     0.25,
+     1.0
+    ]
+   },
+   "extensions": {
+    "KHR_materials_clearcoat": {
+     "clearcoatFactor": 1.0,
+     "clearcoatRoughnessFactor": 0.25
+    }
+   }
+  },
+  {
+   "name": "back",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.75,
+    "baseColorFactor": [
+     0.25,
+     0.25,
+     0.25,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "m1",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.0,
+     1.0,
+     0.0,
+     1.0
+    ],
+    "metallicFactor": 0.0
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4//8/AwAI/AL+XJ/PPwAAAABJRU5ErkJggg=="
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_clearcoat",
+  "KHR_materials_variants",
+  "KHR_node_hoverability",
+  "KHR_node_selectability",
+  "KHR_interactivity"
+ ],
+ "extensions": {
+  "KHR_materials_variants": {
+   "variants": [
+    {
+     "name": "green"
+    }
+   ]
+  },
+  "KHR_interactivity": {
+   "graphs": [
+    {
+     "types": [
+      {
+       "signature": "bool"
+      },
+      {
+       "signature": "int"
+      },
+      {
+       "signature": "float"
+      },
+      {
+       "signature": "float2"
+      },
+      {
+       "signature": "float3"
+      },
+      {
+       "signature": "float4"
+      },
+      {
+       "signature": "float2x2"
+      },
+      {
+       "signature": "float3x3"
+      },
+      {
+       "signature": "float4x4"
+      },
+      {
+       "signature": "ref"
+      }
+     ],
+     "declarations": [
+      {
+       "op": "event/onStart"
+      },
+      {
+       "op": "pointer/set"
+      },
+      {
+       "op": "flow/setDelay"
+      },
+      {
+       "op": "variable/set"
+      },
+      {
+       "op": "event/onTick"
+      },
+      {
+       "op": "pointer/get"
+      },
+      {
+       "op": "event/receive"
+      },
+      {
+       "op": "debug/log"
+      },
+      {
+       "op": "event/send"
+      },
+      {
+       "op": "variable/get"
+      },
+      {
+       "op": "math/add"
+      }
+     ],
+     "nodes": [
+      {
+       "declaration": 0,
+       "flows": {
+        "out": {
+         "node": 1,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 1,
+       "values": {
+        "value": {
+         "type": 4,
+         "value": [
+          0.25,
+          0.0,
+          0.0
+         ]
+        }
+       },
+       "configuration": {
+        "pointer": {
+         "value": [
+          "/nodes/0/translation"
+         ]
+        },
+        "type": {
+         "value": [
+          4
+         ]
+        }
+       },
+       "flows": {
+        "out": {
+         "node": 2,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 2,
+       "values": {
+        "duration": {
+         "type": 2,
+         "value": [
+          0.5
+         ]
+        }
+       },
+       "flows": {
+        "done": {
+         "node": 3,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 1,
+       "values": {
+        "value": {
+         "type": 4,
+         "value": [
+          0.5,
+          0.0,
+          0.0
+         ]
+        }
+       },
+       "configuration": {
+        "pointer": {
+         "value": [
+          "/nodes/0/translation"
+         ]
+        },
+        "type": {
+         "value": [
+          4
+         ]
+        }
+       },
+       "flows": {
+        "out": {
+         "node": 4,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 3,
+       "values": {
+        "1": {
+         "type": 0,
+         "value": [
+          true
+         ]
+        }
+       },
+       "configuration": {
+        "variables": {
+         "value": [
+          1
+         ]
+        }
+       }
+      },
+      {
+       "declaration": 4,
+       "flows": {
+        "out": {
+         "node": 7,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 5,
+       "configuration": {
+        "pointer": {
+         "value": [
+          "/extensions/KHR_interactivity/activeCamera/position"
+         ]
+        },
+        "type": {
+         "value": [
+          4
+         ]
+        }
+       }
+      },
+      {
+       "declaration": 3,
+       "values": {
+        "2": {
+         "node": 6,
+         "socket": "value"
+        }
+       },
+       "configuration": {
+        "variables": {
+         "value": [
+          2
+         ]
+        }
+       },
+       "flows": {
+        "out": {
+         "node": 9,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 5,
+       "configuration": {
+        "pointer": {
+         "value": [
+          "/extensions/KHR_interactivity/activeCamera/rotation"
+         ]
+        },
+        "type": {
+         "value": [
+          5
+         ]
+        }
+       }
+      },
+      {
+       "declaration": 3,
+       "values": {
+        "3": {
+         "node": 8,
+         "socket": "value"
+        }
+       },
+       "configuration": {
+        "variables": {
+         "value": [
+          3
+         ]
+        }
+       }
+      },
+      {
+       "declaration": 6,
+       "configuration": {
+        "event": {
+         "value": [
+          0
+         ]
+        }
+       },
+       "flows": {
+        "out": {
+         "node": 11,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 3,
+       "values": {
+        "0": {
+         "node": 10,
+         "socket": "amount"
+        }
+       },
+       "configuration": {
+        "variables": {
+         "value": [
+          0
+         ]
+        }
+       },
+       "flows": {
+        "out": {
+         "node": 12,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 7,
+       "values": {
+        "amount": {
+         "node": 10,
+         "socket": "amount"
+        }
+       },
+       "configuration": {
+        "severity": {
+         "value": [
+          1
+         ]
+        },
+        "message": {
+         "value": [
+          "reset {amount}"
+         ]
+        }
+       },
+       "flows": {
+        "out": {
+         "node": 13,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 8,
+       "values": {
+        "amount": {
+         "node": 10,
+         "socket": "amount"
+        }
+       },
+       "configuration": {
+        "event": {
+         "value": [
+          1
+         ]
+        }
+       },
+       "flows": {
+        "out": {
+         "node": 14,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 8,
+       "configuration": {
+        "event": {
+         "value": [
+          2
+         ]
+        }
+       }
+      },
+      {
+       "declaration": 9,
+       "configuration": {
+        "variable": {
+         "value": [
+          4
+         ]
+        }
+       }
+      },
+      {
+       "declaration": 10,
+       "values": {
+        "a": {
+         "node": 15,
+         "socket": "value"
+        },
+        "b": {
+         "type": 1,
+         "value": [
+          1
+         ]
+        }
+       }
+      },
+      {
+       "declaration": 6,
+       "configuration": {
+        "event": {
+         "value": [
+          1
+         ]
+        }
+       },
+       "flows": {
+        "out": {
+         "node": 18,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 3,
+       "values": {
+        "4": {
+         "node": 16,
+         "socket": "value"
+        }
+       },
+       "configuration": {
+        "variables": {
+         "value": [
+          4
+         ]
+        }
+       }
+      },
+      {
+       "declaration": 9,
+       "configuration": {
+        "variable": {
+         "value": [
+          5
+         ]
+        }
+       }
+      },
+      {
+       "declaration": 10,
+       "values": {
+        "a": {
+         "node": 19,
+         "socket": "value"
+        },
+        "b": {
+         "type": 1,
+         "value": [
+          1
+         ]
+        }
+       }
+      },
+      {
+       "declaration": 6,
+       "configuration": {
+        "event": {
+         "value": [
+          2
+         ]
+        }
+       },
+       "flows": {
+        "out": {
+         "node": 22,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 3,
+       "values": {
+        "5": {
+         "node": 20,
+         "socket": "value"
+        }
+       },
+       "configuration": {
+        "variables": {
+         "value": [
+          5
+         ]
+        }
+       }
+      },
+      {
+       "declaration": 6,
+       "configuration": {
+        "event": {
+         "value": [
+          3
+         ]
+        }
+       },
+       "flows": {
+        "out": {
+         "node": 24,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 1,
+       "values": {
+        "value": {
+         "type": 5,
+         "value": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "configuration": {
+        "pointer": {
+         "value": [
+          "/materials/0/pbrMetallicRoughness/baseColorFactor"
+         ]
+        },
+        "type": {
+         "value": [
+          5
+         ]
+        }
+       },
+       "flows": {
+        "out": {
+         "node": 25,
+         "socket": "in"
+        }
+       }
+      },
+      {
+       "declaration": 1,
+       "values": {
+        "value": {
+         "type": 5,
+         "value": [
+          1.0,
+          0.0,
+          0.0,
+          1.0
+         ]
+        }
+       },
+       "configuration": {
+        "pointer": {
+         "value": [
+          "/materials/2/pbrMetallicRoughness/baseColorFactor"
+         ]
+        },
+        "type": {
+         "value": [
+          5
+         ]
+        }
+       }
+      }
+     ],
+     "variables": [
+      {
+       "name": "total",
+       "type": 2,
+       "value": [
+        0.0
+       ]
+      },
+      {
+       "name": "late",
+       "type": 0,
+       "value": [
+        false
+       ]
+      },
+      {
+       "name": "eye",
+       "type": 4,
+       "value": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "name": "look",
+       "type": 5,
+       "value": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      {
+       "name": "opened",
+       "type": 1,
+       "value": [
+        0
+       ]
+      },
+      {
+       "name": "hidden",
+       "type": 1,
+       "value": [
+        0
+       ]
+      }
+     ],
+     "events": [
+      {
+       "id": "reset",
+       "values": {
+        "amount": {
+         "type": 2,
+         "value": [
+          0.0
+         ]
+        }
+       }
+      },
+      {
+       "id": "opened",
+       "values": {
+        "amount": {
+         "type": 2,
+         "value": [
+          0.0
+         ]
+        }
+       }
+      },
+      {
+       "id": "_hidden"
+      },
+      {
+       "id": "paint"
+      }
+     ]
+    }
+   ],
+   "graph": 0
+  }
+ },
+ "animations": [
+  {
+   "name": "grow",
+   "samplers": [
+    {
+     "input": 4,
+     "output": 5,
+     "interpolation": "LINEAR"
+    }
+   ],
+   "channels": [
+    {
+     "sampler": 0,
+     "target": {
+      "node": 0,
+      "path": "scale"
+     }
+    }
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 172,
+   "uri": "data:application/octet-stream;base64,AACAvwAAgL8AAAAAAACAPwAAgL8AAAAAAACAPwAAgD8AAAAAAACAvwAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAgD8AAIA/AACAPwAAgD8AAAAAAAAAAAAAAAAAAAEAAgAAAAIAAwAAAAAAAACAPwAAgD8AAIA/AACAPwAAAEAAAABAAAAAQA=="
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 48,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 48,
+   "byteLength": 48,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 96,
+   "byteLength": 32,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 128,
+   "byteLength": 12,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 140,
+   "byteLength": 8
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 148,
+   "byteLength": 24
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC3",
+   "min": [
+    -1.0,
+    -1.0,
+    0.0
+   ],
+   "max": [
+    1.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 6,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 2,
+   "type": "SCALAR",
+   "min": [
+    0.0
+   ],
+   "max": [
+    1.0
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 2,
+   "type": "VEC3"
+  }
+ ]
+}

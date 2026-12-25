@@ -30,7 +30,11 @@ Render case (rendered by headless, compared against a reference PNG):
                                        #   asset's own camera at the case's time instead of the fit camera
     "pngChannels": 3 | 4,              # optional, headless --png-channels (3: an RGB render for an RGB reference,
                                        #   e.g. the Sample-Viewer references, whose canvas has no alpha)
-    "ref": str,                        # reference PNG, relative to the manifest directory
+    "ref": str,                        # reference PNG, relative to the manifest directory; exactly one of "ref",
+                                       #   "hashOnly" and "sameAs" is needed ("ref" and "sameAs" may be together)
+    "hashOnly": true,                  # (plan F16 Task 6) no reference image: the render's only check is its line in
+                                       #   render_hashes.txt (and its probes / differsFrom). When the baseline is
+                                       #   compared and has no line for the case: FAIL "no-hash"
     "thresholdFlip": number,           # optional (golden default 0.05)
     "thresholdReason": str,            # required when thresholdFlip is given (plan F2 Task 5)
     "out": str,                        # optional: headless --out, repo-relative (Review Focus 5:
@@ -39,11 +43,14 @@ Render case (rendered by headless, compared against a reference PNG):
     "ini": [str, ...],                 # optional (plan F5 Task 1): headless --ini <repo-relative path> per entry
     "variant": str,                    # optional (plan F6 Task 1): headless --variant <name|index> (a
                                        #   KHR_materials_variants name or index; the option arrives in F6 Task 8)
+    "interact": str,                   # optional (plan F16 Task 6): headless --interact <repo-relative script>;
+                                       #   exclusive with "animations", "layers", "time" and "bench"
     "differsFrom": {"case": str, "minMeanFlip": number > 0},   # optional (plan F5 Task 1): after both renders, mean
                                        #   FLIP(this, that case) >= minMeanFlip, else FAIL "renders equal to <case>"
                                        #   (computed by golden as a helper comparison "<name>.differsFrom")
     "sameAs": str,                     # optional (plan F5 Task 1): this render's sha256 equals that render case's,
-                                       #   else FAIL "differs from <case>"
+                                       #   else FAIL "differs from <case>". Without "ref", golden compares it with
+                                       #   that render (plan F16 Task 6)
     "probes": [ ... ]                  # optional absolute pixel checks on the render, each
                                        #   {"x", "y", "rgba": [r,g,b,a], "tol": int}  |max channel diff| <= tol
                                        #   {"x", "y", "darkerThan": {"x", "y"}, "margin": int}
@@ -98,6 +105,7 @@ phase's committed manifest, which is not edited; tests/golden/f07/mirror.json co
      "overrides": {"<mirrored case or pair name>": {"thresholdFlip"?, "thresholdReason"?, "probes"?}}}
   - The token vulkan / d3d11 of a case name becomes d3d12; cases with the same result are twins. The d3d11 twin is the
     source of the mirrored case (the vulkan one if there is no d3d11 twin); thresholdFlip is the larger twin value.
+    A case name without a token gets the suffix ".d3d12".
     "sameAs" / "differsFrom" name the mirrored case, "out" gets the same token replacement, "set" and "expectedFail" stay
     (the cap counts the mirrored set).
   - Compare cases are not mirrored. d3d11FeatureLevel cases are not either (T0; d3d12 is T2): the run prints their count.
@@ -275,7 +283,7 @@ def check_cases(cases: list) -> None:
             if "set" not in c:
                 raise DriverError(f"case '{name}': 'expectedFail' needs a 'set' (the 10 % cap is per case set)")
         if "compareWith" in c:
-            for key in ("sg", "ini", "differsFrom", "sameAs", "variant"):
+            for key in ("sg", "ini", "differsFrom", "sameAs", "variant", "interact", "hashOnly"):
                 if key in c:
                     raise DriverError(f"case '{name}': '{key}' is a render-case key (not for a compare case)")
             for key in ("test", "compareWith"):
@@ -285,9 +293,24 @@ def check_cases(cases: list) -> None:
                 raise DriverError(f"case '{name}': a compare case needs 'thresholdFlip' and 'thresholdReason'")
             compares.append(c)
             continue
-        for key in ("backend", "scene", "ref"):
+        for key in ("backend", "scene"):
             if not isinstance(c.get(key), str):
                 raise DriverError(f"case '{name}': '{key}' must be a string")
+        if "ref" in c or ("hashOnly" not in c and "sameAs" not in c):
+            if not isinstance(c.get("ref"), str):
+                raise DriverError(f"case '{name}': 'ref' must be a string")
+        if "hashOnly" in c:  # plan F16 Task 6
+            if c["hashOnly"] is not True:
+                raise DriverError(f"case '{name}': 'hashOnly' must be true")
+            for key in ("ref", "sameAs", "expectedFail"):
+                if key in c:
+                    raise DriverError(f"case '{name}': 'hashOnly' and '{key}' are exclusive")
+        if "interact" in c:
+            if not isinstance(c["interact"], str) or not c["interact"]:
+                raise DriverError(f"case '{name}': 'interact' must be a script path")
+            for key in ("animations", "layers", "time", "bench"):
+                if key in c:
+                    raise DriverError(f"case '{name}': 'interact' and '{key}' are exclusive")
         for key in ("width", "height"):
             if not _int(c.get(key)) or c[key] < 1:
                 raise DriverError(f"case '{name}': '{key}' must be a positive integer")
@@ -386,6 +409,9 @@ def mirror_cases(cases: list[dict], backend: str, consistency: dict) -> Mirror:
     def renamed(text: str) -> str:
         return BACKEND_TOKEN.sub(backend, text)
 
+    def renamed_case(name: str) -> str:
+        return renamed(name) if BACKEND_TOKEN.search(name) else f"{name}.{backend}"
+
     def flip(case: dict) -> float:
         return case.get("thresholdFlip", GOLDEN_DEFAULT_FLIP)
 
@@ -393,7 +419,7 @@ def mirror_cases(cases: list[dict], backend: str, consistency: dict) -> Mirror:
     twins: dict[str, list[dict]] = {}
     for c in cases:
         if "compareWith" not in c and "d3d11FeatureLevel" not in c:
-            twins.setdefault(renamed(c["name"]), []).append(c)
+            twins.setdefault(renamed_case(c["name"]), []).append(c)
     out: list[dict] = []
     partners: dict[str, dict] = {}
     for name, group in twins.items():
@@ -411,9 +437,9 @@ def mirror_cases(cases: list[dict], backend: str, consistency: dict) -> Mirror:
         if "out" in case:
             case["out"] = renamed(case["out"])
         if "sameAs" in case:
-            case["sameAs"] = renamed(case["sameAs"])
+            case["sameAs"] = renamed_case(case["sameAs"])
         if "differsFrom" in case:
-            case["differsFrom"] = {**case["differsFrom"], "case": renamed(case["differsFrom"]["case"])}
+            case["differsFrom"] = {**case["differsFrom"], "case": renamed_case(case["differsFrom"]["case"])}
         out.append(case)
         for c in group:
             partners[c["name"]] = c
@@ -816,6 +842,19 @@ def apply_hash_baseline(results: dict, baseline: dict[str, str], current: dict[s
     return compared
 
 
+def apply_hash_only(results: dict, cases: list[dict], baseline: dict[str, str]) -> None:
+    """Plan F16 Task 6: a hashOnly case without a line in the compared baseline checks nothing: FAIL "no-hash"."""
+    names = {c["name"] for c in cases if c.get("hashOnly")}
+    for case in results.get("cases", []):
+        name = case.get("name")
+        if name in names and name not in baseline:
+            case["status"] = "FAIL"
+            case["reason"] = "no-hash"
+            msg = f"hashOnly case without a line in {HASH_FILE}"
+            case["detail"] = (case.get("detail") + "; " if case.get("detail") else "") + msg
+            print(f"run_golden: case '{name}': {msg}", file=sys.stderr)
+
+
 def scene_arg(case: dict) -> str:
     """headless --scene: a built-in scene as is, a file path relative to the repository root."""
     scene = case["scene"]
@@ -850,6 +889,8 @@ def headless_command(headless: Path, case: dict, png: Path) -> list[str]:
         cmd += ["--sg", sg]
     if case.get("variant") is not None:  # plan F6 Task 1
         cmd += ["--variant", case["variant"]]
+    if case.get("interact") is not None:  # plan F16 Task 6
+        cmd += ["--interact", str(REPO / case["interact"])]
     return cmd
 
 
@@ -1030,8 +1071,11 @@ def run(args: argparse.Namespace) -> int:
                                    "compare": f"{a['name']} vs {b['name']}"}
         else:
             test = f"render/{case['name']}.png" if "out" not in case else str(pngs[case["name"]])
-            bc = {"name": case["name"], "test": test, "ref": str((mpath.parent / case["ref"]).resolve()),
-                  "frameTimeMs": outcome[case["name"]].frame_ms}
+            if "ref" in case:
+                ref = (mpath.parent / case["ref"]).resolve()
+            else:  # plan F16 Task 6: the sameAs render, or (hashOnly) the render itself
+                ref = pngs[case.get("sameAs", case["name"])]
+            bc = {"name": case["name"], "test": test, "ref": str(ref), "frameTimeMs": outcome[case["name"]].frame_ms}
         if case.get("thresholdFlip") is not None:
             bc["thresholdFlip"] = case["thresholdFlip"]
         if case.get("thresholdReason"):
@@ -1074,6 +1118,7 @@ def run(args: argparse.Namespace) -> int:
     apply_headless_status(res, cases, headless_failed)
     if baseline is not None:
         n = apply_hash_baseline(res, baseline, current)
+        apply_hash_only(res, cases, baseline)
         missing = sorted(set(baseline) - set(renders))
         print(f"run_golden: hash baseline: {n} render(s) compared ({hash_path.name}, {len(baseline)} listed"
               + (f"; not in the manifest: {', '.join(missing)}" if missing else "") + ")")

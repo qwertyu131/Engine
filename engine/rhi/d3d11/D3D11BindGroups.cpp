@@ -53,12 +53,15 @@ std::string layoutDifference(const BindGroupLayout& pipe, const BindGroupLayout&
             return std::format("group has {} ({}), pipeline has {} ({})", b.name, bindingKindName(b.kind), a.name,
                                bindingKindName(a.kind));
         }
-        for (uint32_t stage = 0; stage < kGraphicsStages; ++stage) {
+        for (uint32_t stage = 0; stage < kShaderStages; ++stage) {
             const StageBinding& sa = a.stages[stage];
             const StageBinding& sb = b.stages[stage];
             if (sa.used != sb.used || (sa.used && (sa.registerClass != sb.registerClass ||
                                                     sa.registerSlot != sb.registerSlot))) {
-                return std::format("{} {} stage: group {}, pipeline {}", a.name, stage == kStageVertex ? "vertex" : "pixel",
+                return std::format("{} {} stage: group {}, pipeline {}", a.name,
+                                   stage == kStageVertex     ? "vertex"
+                                   : stage == kStageFragment ? "pixel"
+                                                             : "compute",
                                    stageBindingText(sb), stageBindingText(sa));
             }
         }
@@ -67,6 +70,16 @@ std::string layoutDifference(const BindGroupLayout& pipe, const BindGroupLayout&
 }
 
 } // namespace
+
+ConstantRange constantRange(const Buffer& b, const BufferBinding& bb, uint32_t reflectedBytes) {
+    if (bb.offset == 0 && bb.size == 0) {
+        return {true, 0, 0};
+    }
+    const uint64_t bytes = std::max<uint64_t>(bb.size, reflectedBytes);
+    const uint64_t left = b.allocBytes > bb.offset ? (b.allocBytes - bb.offset) / 16u : 0u;
+    return {false, static_cast<UINT>(bb.offset / 16u),
+            static_cast<UINT>(std::min<uint64_t>((bytes + kConstantsAlign - 1) / kConstantsAlign * 16u, left))};
+}
 
 Result<SamplerHandle> D3D11Device::createSampler(const SamplerDesc& desc) {
     D3D11_SAMPLER_DESC sd{};
@@ -141,6 +154,11 @@ Result<BindGroupHandle> D3D11Device::createBindGroup(const BindGroupDesc& desc) 
                                                                      "offsets are not supported on D3D11",
                                                                      desc.space, e.name)});
             }
+            if (e.kind == BindingKind::StorageBufferRW && e.stages[kStageCompute].used && (b->dynamic || b->hostVisible)) {
+                return std::unexpected(Error{kExitUsage, std::format("bind group space {} entry {}: a dynamic or "
+                                                                     "host-visible buffer is not compute-writable",
+                                                                     desc.space, e.name)});
+            }
             if (e.kind == BindingKind::StorageBufferRW && !b->uav) {
                 return std::unexpected(Error{kExitUsage, std::format("bind group space {} entry {}: no UAV for this "
                                                                      "buffer (needs FL11)",
@@ -157,14 +175,14 @@ Result<BindGroupHandle> D3D11Device::createBindGroup(const BindGroupDesc& desc) 
             return std::unexpected(
                 Error{kExitUsage, std::format("bind group space {} entry {}: invalid sampler", desc.space, e.name)});
         }
-        for (uint32_t stage = 0; stage < kGraphicsStages; ++stage) {
+        for (uint32_t stage = 0; stage < kShaderStages; ++stage) {
             const StageBinding& sb = e.stages[stage];
             if (!sb.used) {
                 continue;
             }
-            if (e.kind == BindingKind::StorageBufferRW && stage != kStageFragment) {
+            if (e.kind == BindingKind::StorageBufferRW && stage == kStageVertex) {
                 return std::unexpected(Error{kExitUsage, std::format("bind group space {} entry {}: read-write storage "
-                                                                     "outside the pixel shader is not supported on "
+                                                                     "in the vertex shader is not supported on "
                                                                      "D3D11",
                                                                      desc.space, e.name)});
             }
@@ -196,6 +214,10 @@ void D3D11CommandList::setBindGroup(uint32_t space, BindGroupHandle group) {
             std::format("bind group space {} layout does not match pipeline ({}); bind skipped", space, diff));
         return;
     }
+    if (p->cs) { // plan F6b Task 2: bound to the CS stage by each dispatch (D3D11Compute.cpp)
+        setComputeGroup(*g);
+        return;
+    }
     ID3D11DeviceContext1* ctx = dev_.context();
     std::vector<std::pair<uint32_t, ID3D11UnorderedAccessView*>> uavs;
     for (const BindGroup::Slot& s : g->slots) {
@@ -208,20 +230,11 @@ void D3D11CommandList::setBindGroup(uint32_t space, BindGroupHandle group) {
             }
             if (s.registerClass == 'b') {
                 ID3D11Buffer* buf = b->buffer.Get();
-                if (bb->offset == 0 && bb->size == 0) {
-                    vs ? ctx->VSSetConstantBuffers1(s.slot, 1, &buf, nullptr, nullptr)
-                       : ctx->PSSetConstantBuffers1(s.slot, 1, &buf, nullptr, nullptr);
-                } else {
-                    // First / count in 16-byte constants, both multiples of 16; the count covers the reflected size
-                    // and is clamped to the rest of the buffer (allocBytes and offset are multiples of 256).
-                    const uint64_t bytes = std::max<uint64_t>(bb->size, s.sizeBytes);
-                    const UINT first = static_cast<UINT>(bb->offset / 16u);
-                    const uint64_t left = b->allocBytes > bb->offset ? (b->allocBytes - bb->offset) / 16u : 0u;
-                    const UINT num = static_cast<UINT>(
-                        std::min<uint64_t>((bytes + kConstantsAlign - 1) / kConstantsAlign * 16u, left));
-                    vs ? ctx->VSSetConstantBuffers1(s.slot, 1, &buf, &first, &num)
-                       : ctx->PSSetConstantBuffers1(s.slot, 1, &buf, &first, &num);
-                }
+                const ConstantRange r = constantRange(*b, *bb, s.sizeBytes);
+                const UINT* first = r.whole ? nullptr : &r.first;
+                const UINT* num = r.whole ? nullptr : &r.count;
+                vs ? ctx->VSSetConstantBuffers1(s.slot, 1, &buf, first, num)
+                   : ctx->PSSetConstantBuffers1(s.slot, 1, &buf, first, num);
             } else if (s.registerClass == 't') {
                 ID3D11ShaderResourceView* srv = b->srv.Get();
                 vs ? ctx->VSSetShaderResources(s.slot, 1, &srv) : ctx->PSSetShaderResources(s.slot, 1, &srv);

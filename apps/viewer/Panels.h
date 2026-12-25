@@ -1,6 +1,7 @@
 #pragma once
 // ImGui panels of the viewer (plan F2 Task 6): DeviceCaps table, FPS + frame-time graph, CVar list; plan F5 Task 7: the
-// debug UI tabs of the CVar panel (Console, Scalability, Capabilities, Frame); plan F6 Task 9: the Material tab.
+// debug UI tabs of the CVar panel (Console, Scalability, Capabilities, Frame); plan F6 Task 9: the Material tab; plan F16
+// Task 7: the Interact tab (InteractPanel.h).
 #include <engine/Renderer.h>
 #include <engine/Settings.h>
 #include <engine/rhi/DeviceCaps.h>
@@ -15,6 +16,8 @@
 #include <vector>
 
 namespace eng::viewer {
+
+class Interact; // InteractPanel.h
 
 inline constexpr size_t kFrameHistory = 240;
 
@@ -73,8 +76,12 @@ struct DebugUi {
 // CVar edits are applied with CVarSource::Console. Plan F5 Task 7: the CVar panel keeps the r.Viewer.* rows on top,
 // then a tab bar: CVars (the other cvars, the default tab), Console, Scalability, Capabilities (of `scene`), Frame;
 // plan F6 Task 9: Material (the variant combo of `scene`, logged "viewer: variant <name|default>", a checkbox per
-// r.Material.* switch and r.Transmission.Enable, the r.Transmission.Quality slider; Console source).
-void drawPanels(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui);
+// r.Material.* switch and r.Transmission.Enable, the r.Transmission.Quality slider; Console source); plan F6b Task 5:
+// Splats, only for a scene with KHR_gaussian_splatting (r.Splat.Enable, r.Splat.SHDegree, r.Splat.MaxSplats; Console
+// source; "<drawn> / <total> splats, <ms> ms CPU").
+// Plan F16 Task 7: Interact, only for a scene with a valid behaviour graph (Renderer::hasInteractivity), so that the other
+// tabs keep their places.
+void drawPanels(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui, Interact& interact);
 
 // Plan F3 Task 8: panels of the loaded scene, along the right edge of a `windowWidth` wide window (so the probes of the
 // viewer tests, the window centre and the bottom-right corner, stay clear):
@@ -96,6 +103,8 @@ struct AnimationState {
         AnimationLayer layer; // layer.time = the layer's start time; the renderer gets layer.time + clock
     };
     std::vector<Layer> layers; // empty = the active set (checkboxes)
+    // Plan F16 Task 7: the scene's behaviour graph runs and owns the pose: the active set and the layers are disabled.
+    bool graphRuns = false;
     void play(bool on) {
         playing = on;
         playStart = clock;

@@ -47,6 +47,8 @@ struct LoadOptions {
     uint32_t maxMorphTargets = 256;       // r.Asset.MaxMorphTargets: a primitive keeps its first targets
     // Plan F6 Task 2 (Review Focus 1): r.Asset.MaxInstances: an EXT_mesh_gpu_instancing node keeps its first N instances.
     uint32_t maxInstances = 65536;
+    // Plan F6b Task 1: r.Asset.MaxSplats: a KHR_gaussian_splatting primitive keeps its first N splats.
+    uint32_t maxSplats = 4194304;
     // Plan F7 Task 7: null = not cancellable. Checked after the files are read and between images, primitives and
     // animations; a cancelled load returns Error{2, "load cancelled"}.
     const jobs::CancelToken* cancel = nullptr;
@@ -61,7 +63,7 @@ struct Diagnostic {
 Result<ModelData> loadGltf(const std::filesystem::path& path, const LoadOptions& options, std::vector<Diagnostic>* diags);
 
 // r.Asset.MaxTextureSize / r.Asset.MaxVertices / r.Asset.MaxFileBytes / r.Asset.MaxAnimationKeys / r.Asset.MaxJoints /
-// r.Asset.MaxMorphTargets / r.Asset.MaxInstances (registered on first use, CVarFlags::None).
+// r.Asset.MaxMorphTargets / r.Asset.MaxInstances / r.Asset.MaxSplats (registered on first use, CVarFlags::None).
 // MaxFileBytes is in MiB (an int cvar). The facade (Task 4) passes this to loadGltf.
 LoadOptions loadOptionsFromCVars();
 

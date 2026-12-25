@@ -106,16 +106,34 @@ Result<void> convertMaterialExtensions(const Context& c, size_t index, const fas
 // twice is exit 2).
 Result<void> convertPrimitiveVariants(const Context& c, size_t mesh, size_t prim, const fastgltf::Primitive& in,
                                       size_t materialCount, Primitive& out);
-// KHR_node_visibility (visible) and EXT_mesh_gpu_instancing (instances; r.Asset.MaxInstances) of node `index`.
+// KHR_node_visibility (visible), KHR_node_hoverability / KHR_node_selectability (plan F16) and EXT_mesh_gpu_instancing
+// (instances; r.Asset.MaxInstances) of node `index`.
 Result<void> convertNodeExtensions(const Context& c, size_t index, const fastgltf::Node& s, Node& o);
-// The `visible` value of a JSON node's KHR_node_visibility object, or null (plan F6 Task 2 review: read from the raw
-// JSON when a file has a non-boolean one, which fastgltf refuses).
-const nlohmann::json* nodeVisibilityValue(const nlohmann::json& node);
+// Property `key` of a JSON node's extension object, or null (plan F6 Task 2 review: `visible` is read from the raw JSON
+// because fastgltf refuses a non-boolean one; plan F16: `hoverable` and `selectable` too).
+const nlohmann::json* nodeExtensionValue(const nlohmann::json& node, const char* extension, const char* key);
+// True when arrays and objects are nested more than `levels` deep in `value` (itself level 1). Does not recurse; copying
+// or writing a JSON value does.
+bool nestedDeeperThan(const nlohmann::json& value, uint32_t levels);
+uint64_t depthMeasurements(); // calls of nestedDeeperThan in this process (test_loader.cpp: once per file, not per value)
+// The root KHR_interactivity object as text (plan F16 Task 1): ModelData::interactivityJson and interactivityProblem. An
+// object nested deeper than 128 levels is a warning and an empty text: writing it as text recurses.
+void readInteractivity(const Context& c, ModelData& m);
 
 // --- Primitives.cpp --------------------------------------------------------------------------------------
 // The primitive or nothing (dropped with a warning: no POSITION, r.Asset.MaxVertices exceeded).
 Result<bool> buildPrimitive(const Context& c, const ModelData& model, size_t mesh, size_t index,
                             const fastgltf::Primitive& in, Primitive& out);
+
+// --- Splats.cpp (plan F6b Task 1) --------------------------------------------------------------------------
+// The raw KHR_gaussian_splatting value of a JSON primitive, or null.
+const nlohmann::json* splatExtension(const Context& c, size_t mesh, size_t primitive);
+// The structure rules of the extension README, before any accessor is read. false: the primitive is dropped (warned),
+// because its data is in a compression extension this loader does not know.
+Result<bool> checkSplats(const Context& c, const fastgltf::Primitive& in, const nlohmann::json& ext, const std::string& what);
+// out.splats from a primitive that passed checkSplats, with the POINTS data of `out` already built.
+Result<void> convertSplats(const Context& c, const fastgltf::Primitive& in, const nlohmann::json* ext, Primitive& out,
+                           const std::string& what);
 
 // --- Images.cpp ------------------------------------------------------------------------------------------
 // model.images from the asset's images; materials must be converted first (colour space by usage).

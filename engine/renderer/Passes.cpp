@@ -121,18 +121,20 @@ Result<std::unique_ptr<ModelRenderer>> ModelRenderer::create(IDevice& device, co
                                                              Format colorFormat, const asset::ModelData& model,
                                                              scene::SceneInstance& scene,
                                                              const EnvironmentDesc& environment,
-                                                             std::vector<asset::Diagnostic>& diags, int variant) {
+                                                             std::vector<asset::Diagnostic>& diags, int variant,
+                                                             const interactivity::WriteSet* writes) {
     std::unique_ptr<ModelRenderer> r(new ModelRenderer(device, model, scene));
     r->colorFormat_ = colorFormat;
     r->variant_ = variant; // plan F6 Task 8
     r->environment_ = environment;
-    if (auto e = r->init(shaderDir, diags); !e) {
+    if (auto e = r->init(shaderDir, diags, writes); !e) {
         return std::unexpected(e.error());
     }
     return r;
 }
 
-Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::vector<asset::Diagnostic>& diags) {
+Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::vector<asset::Diagnostic>& diags,
+                                 const interactivity::WriteSet* writes) {
     shaderDir_ = shaderDir;
     const DeviceCaps& caps = dev_.caps();
     tier_ = "T" + std::to_string(caps.tier);
@@ -142,6 +144,14 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
         return std::unexpected(gpu.error());
     }
     gpu_ = std::move(*gpu);
+    // Plan F6b Task 3: GpuModel leaves splat primitives without a point cloud when r.Splat.Enable = 1.
+    if (splatCVars().enable->getBool() && splatTotals(model_, scene_).primitives > 0) {
+        auto splats = SplatRenderer::create(dev_, shaderDir_, colorFormat_, model_, scene_);
+        if (!splats) {
+            return std::unexpected(splats.error());
+        }
+        splats_ = std::move(*splats);
+    }
     // Plan F4 Task 4: the deformation path of every draw (T0 uniform / vertex-attribute limits, the CPU fallback beyond
     // them, r.Deform.ForceCpu) and the scene's skinning / morph feature status.
     planDeformation();
@@ -155,7 +165,10 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     // Punctual lights (plan F3 Task 7): the scene's lights, the tier's loop limit, world bounding spheres of the draws
     // (per-object light selection, shadow-tile culling) and the scene box (shadow ranges).
     // The pose instantiate drew (the default set at t = 0): materials and lights take their animated values from it.
-    active_ = scene::defaultAnimationSet(model_);
+    // Plan F16 Task 6: with a behaviour graph, the rest pose.
+    if (!writes) {
+        active_ = scene::defaultAnimationSet(model_);
+    }
     pose_ = scene::restPose(model_);
     scene::applyAnimations(model_, targets_, active_, 0.0, true, pose_);
     lights_ = sceneLights(model_, scene_, &pose_.lights);
@@ -185,7 +198,7 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     if (auto r = makeIbl(environment_); !r) {
         return r;
     }
-    return makeDrawResources();
+    return makeDrawResources(writes);
 }
 
 void ModelRenderer::releaseIbl() {
@@ -604,7 +617,7 @@ void ModelRenderer::reportPointers(std::vector<asset::Diagnostic>& diags) {
     // AssetUsage::pointerKinds; plan F6 Task 9: no "KHR_animation_pointer: <extension>" Off row any more).
 }
 
-Result<void> ModelRenderer::makeDrawResources() {
+Result<void> ModelRenderer::makeDrawResources(const interactivity::WriteSet* writes) {
     const bool t0 = tier_ == "T0";
     // Plan F4 Task 3: which draws an animation of the model can change, over every animation (the active set changes
     // at run time). A node is animated when a translation / rotation / scale channel targets it or an ancestor; a mesh
@@ -648,6 +661,18 @@ Result<void> ModelRenderer::makeDrawResources() {
             case Kind::MaterialExtUvScale: materialExtAnimated[i] = 1; break;
             default: break;
             }
+        }
+    }
+    if (writes) { // plan F16 Task 6: the behaviour graph writes them
+        for (size_t i = 0; i < nodeAnimated.size(); ++i) {
+            nodeAnimated[i] = nodeAnimated[i] || writes->nodes[i];
+        }
+        for (size_t i = 0; i < meshWeightsAnimated.size(); ++i) {
+            meshWeightsAnimated[i] = meshWeightsAnimated[i] || writes->meshWeights[i];
+        }
+        for (size_t i = 0; i < materialAnimated.size(); ++i) {
+            materialAnimated[i] = materialAnimated[i] || writes->materials[i];
+            materialExtAnimated[i] = materialExtAnimated[i] || writes->materials[i];
         }
     }
     // Plan F6 Task 3 review: a static emissive strength above kMaxEmissiveStrength is clamped at upload (GpuModel); this
@@ -876,6 +901,9 @@ void ModelRenderer::adoptState(const ModelRenderer& old) {
     active_ = old.active_;
     layers_ = old.layers_;
     lights_ = old.lights_;
+    externalPose_ = old.externalPose_; // plan F16 Task 6
+    externalVersion_ = old.externalVersion_;
+    poseVersion_ = old.poseVersion_;
     poseDirty_ = true;
 }
 
@@ -917,9 +945,18 @@ void ModelRenderer::setLayers(std::vector<scene::ResolvedLayer> layers) {
     poseDirty_ = true;
 }
 
+void ModelRenderer::setExternalPose(const scene::Pose* pose, uint64_t version) {
+    if (pose != externalPose_ || version != externalVersion_) {
+        externalPose_ = pose;
+        externalVersion_ = version;
+        poseDirty_ = true;
+    }
+}
+
 Result<void> ModelRenderer::update(double time, bool loop) {
+    // Plan F16 Task 6: an external pose changes only through setExternalPose.
     // Layered mode (plan F4 Task 7): only setLayers re-poses (the layers carry their own times).
-    const bool moved = layers_.empty() && !active_.empty() && (time != posedTime_ || loop != posedLoop_);
+    const bool moved = !externalPose_ && layers_.empty() && !active_.empty() && (time != posedTime_ || loop != posedLoop_);
     lastUpdateMs_ = 0.0;
     if (!poseDirty_ && !moved) {
         return {};
@@ -994,6 +1031,9 @@ Result<void> ModelRenderer::update(double time, bool loop) {
 }
 
 scene::Pose ModelRenderer::poseAt(double time, bool loop) const {
+    if (externalPose_) {
+        return *externalPose_;
+    }
     scene::Pose pose = scene::restPose(model_);
     if (!layers_.empty()) {
         scene::applyLayers(model_, targets_, layers_, pose);
@@ -1582,7 +1622,7 @@ Result<void> ModelRenderer::resize(uint32_t width, uint32_t height) {
     }
     depth_ = *depth;
     depthState_ = ResourceState::Undefined;
-    return {};
+    return splats_ ? splats_->resize(width_, height_) : Result<void>{};
 }
 
 Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const FrameParams& frame) {
@@ -1987,6 +2027,22 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
                                                                         transmissionStart)
                                   .count();
     }
+    std::span<const SplatRenderer::Run> splatRuns; // plan F6b Task 3
+    if (splats_) {
+        SplatCamera sc;
+        sc.view = frame.view;
+        sc.proj = frame.proj;
+        sc.position = frame.cameraPosition;
+        sc.width = float(width_);
+        sc.height = float(height_);
+        sc.znear = frame.znear;
+        sc.orthographic = frame.proj.at(3, 3) == 1.0f;
+        if (auto r = splats_->prepare(cmd, sc, mainBlend); !r) {
+            release();
+            return r;
+        }
+        splatRuns = splats_->runs();
+    }
     const TextureBarrier toDepth{depth_, depthState_, ResourceState::DepthWrite};
     cmd.barrier({&toDepth, 1});
     depthState_ = ResourceState::DepthWrite;
@@ -1999,6 +2055,9 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
     rp.depth.texture = depth_;
     rp.depth.load = LoadOp::Clear;
     rp.depth.clearDepth = 1.0f;
+    if (!splatRuns.empty()) {
+        rp.depth.store = StoreOp::Store; // the splat passes test against it
+    }
     cmd.beginRenderPass(rp);
     cmd.setViewport({0.0f, 0.0f, float(width_), float(height_), 0.0f, 1.0f});
     cmd.setScissor({0, 0, width_, height_});
@@ -2015,10 +2074,45 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
     for (const Prepared& p : transmissiveDraws) { // plan F6 Task 7
         draw(cmd, p);
     }
-    for (const Prepared& p : blend) {
-        draw(cmd, p);
+    if (splatRuns.empty()) {
+        for (const Prepared& p : blend) {
+            draw(cmd, p);
+        }
+        cmd.endRenderPass();
+    } else {
+        // Plan F6b Task 3: the blend draws up to each run, the run in its own passes, then the rest. `blend` may lack
+        // skipped items, so a run's position counts in mainBlend.
+        rp.colors[0].load = LoadOp::Load;
+        rp.depth.load = LoadOp::Load;
+        bool open = true;
+        size_t next = 0;
+        const auto drawBlendUntil = [&](size_t end) {
+            for (; next < blend.size() && size_t(blend[next].item - mainBlend.data()) < end; ++next) {
+                if (!open) {
+                    cmd.beginRenderPass(rp);
+                    cmd.setViewport({0.0f, 0.0f, float(width_), float(height_), 0.0f, 1.0f});
+                    cmd.setScissor({0, 0, width_, height_});
+                    open = true;
+                }
+                draw(cmd, blend[next]);
+            }
+        };
+        for (const SplatRenderer::Run& run : splatRuns) {
+            drawBlendUntil(run.afterBlend);
+            if (open) {
+                cmd.endRenderPass();
+                open = false;
+            }
+            if (auto r = splats_->record(cmd, run, color, depth_, frame.gammaEncode); !r) {
+                release();
+                return r;
+            }
+        }
+        drawBlendUntil(mainBlend.size());
+        if (open) {
+            cmd.endRenderPass();
+        }
     }
-    cmd.endRenderPass();
     release(); // deferred until the GPU is done with this frame
     return {};
 }

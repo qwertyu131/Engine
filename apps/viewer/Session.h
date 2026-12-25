@@ -72,9 +72,10 @@ struct SessionState {
     std::vector<bool> lightsEnabled;    // per index of Renderer::lights()
     std::vector<LightInfo> addedLights; // Renderer::addLight
     bool vsync = true;
+    bool graphRuns = false; // the behaviour graph (plan F16): the host starts it again, from its beginning
 };
 
-// `base` holds the viewer's own values (scene, camera, gltfCamera, time, playing, layers, vsync); the rest is read from the
+// `base` holds the viewer's own values (scene, camera, gltfCamera, time, playing, layers, vsync, graphRuns); the rest is read from the
 // renderer.
 SessionState captureSession(const Renderer& renderer, SceneHandle scene, const SessionState& base);
 // Shows `asset` (state.scene, Ready) in a new renderer, makes it the active scene and applies the state.

@@ -205,7 +205,7 @@ Result<PipelineHandle> D3D12Device::createGraphicsPipeline(const GraphicsPipelin
         t.LogicOp = D3D12_LOGIC_OP_NOOP;
         if (i < desc.blend.size() && desc.blend[i].enable) {
             t.BlendEnable = TRUE;
-            t.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+            t.SrcBlend = desc.blend[i].premultiplied ? D3D12_BLEND_ONE : D3D12_BLEND_SRC_ALPHA; // plan F6b Task 2
             t.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
             t.SrcBlendAlpha = D3D12_BLEND_ONE;
             t.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;

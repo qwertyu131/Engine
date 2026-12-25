@@ -840,6 +840,14 @@ class MirrorTest(unittest.TestCase):
                           ("only.d3d12_vs_vulkan", "only.d3d12", "only.vulkan", 0.02, "vulkan bound")])
         self.assertEqual(sorted(m.partners), ["a.d3d11", "a.vulkan", "only.vulkan", "sg.d3d11.wide"])
 
+    def test_a_name_without_a_backend_gets_a_suffix(self):
+        m = self.mirror([render_case("sh0", backend="vulkan", differsFrom={"case": "a.vulkan", "minMeanFlip": 0.01}),
+                         render_case("copy", backend="vulkan", sameAs="sh0"), *self.twins("a")])
+        by = {c["name"]: c for c in m.cases}
+        self.assertEqual(by["sh0.d3d12"]["differsFrom"]["case"], "a.d3d12")
+        self.assertEqual(by["copy.d3d12"]["sameAs"], "sh0.d3d12")
+        self.assertEqual(by["sh0.d3d12_vs_vulkan"]["compareWith"], "sh0")
+
     def test_threshold_is_the_larger_twin_value(self):
         cases = self.twins("a", d3d11={"thresholdFlip": 0.01, "thresholdReason": "own"},
                            vulkan={"thresholdFlip": 0.03, "thresholdReason": "filtering"})
@@ -1059,7 +1067,7 @@ class MirrorTest(unittest.TestCase):
     def test_committed_manifests_give_the_planned_counts(self):
         rg.GOLDEN_DIR = REPO / "tests" / "golden"
         counts, pairs, skipped = [], 0, 0
-        for phase in ("f02", "f03", "f04", "f05", "f06"):
+        for phase in ("f02", "f03", "f04", "f05", "f06", "f06b", "f16"):
             m = rg.load_mirror("d3d12", phase)
             renders = [c for c in m.cases if "compareWith" not in c]
             counts.append(len(renders))
@@ -1068,9 +1076,74 @@ class MirrorTest(unittest.TestCase):
             for c in renders:
                 self.assertEqual(c["backend"], "d3d12")
                 self.assertNotIn("d3d11", c["name"] + c.get("out", ""))
-        self.assertEqual(counts, [4, 96, 59, 13, 117])
-        self.assertEqual(skipped, 65)
-        self.assertEqual(pairs, 7 + 192 + 118 + 18 + 233)  # every vulkan / d3d11 render case with a mirror
+        self.assertEqual(counts, [4, 96, 59, 13, 117, 55, 25])
+        self.assertEqual(skipped, 65 + 4 + 2)
+        self.assertEqual(pairs, 7 + 192 + 118 + 18 + 233 + 102 + 43)  # every vulkan / d3d11 render case with a mirror
+
+
+class InteractCaseKeysTest(unittest.TestCase):
+    """Plan F16 Task 6: "interact" (headless --interact), "hashOnly", and "sameAs" without a "ref"."""
+
+    setUp, tearDown, bad = F5CaseKeysTest.setUp, F5CaseKeysTest.tearDown, F5CaseKeysTest.bad
+
+    @staticmethod
+    def no_ref(name: str, **kw) -> dict:
+        c = render_case(name, **kw)
+        del c["ref"]
+        return c
+
+    def run_cases(self, cases, baseline: dict[str, str] | None = None):
+        import argparse
+        import contextlib
+        import io
+        fx = self.golden_dir / "fx"
+        (fx / "cases.json").write_text(json.dumps({"phase": "fx", "cases": cases}), encoding="utf-8")
+        if baseline is not None:
+            (fx / "render_hashes.txt").write_text(
+                "\n".join([HashBaselineTest.HEADER] + [f"{sha}  {n}" for n, sha in baseline.items()]) + "\n", encoding="utf-8")
+        rg.subprocess.run = KeysFakeRun()
+        out = self.tmp / "out"
+        so = io.StringIO()
+        with contextlib.redirect_stdout(so), contextlib.redirect_stderr(so):
+            rc = rg.run(argparse.Namespace(build_dir=str(self.tmp), phase="fx", config="Debug", out_dir=str(out)))
+        res = json.loads((out / "results.json").read_text(encoding="utf-8"))
+        batch = json.loads((out / "batch_manifest.json").read_text(encoding="utf-8"))
+        return rc, {c["name"]: c for c in res["cases"]}, {c["name"]: c for c in batch["cases"]}, so.getvalue()
+
+    def test_interact_becomes_a_repo_relative_option(self):
+        c = render_case(interact="tests/assets/f16/click.json")
+        rg.load_manifest(write_cases(self.tmp, [c]))
+        cmd = rg.headless_command(Path("headless"), c, Path("o.png"))
+        self.assertEqual(Path(cmd[cmd.index("--interact") + 1]), REPO / "tests" / "assets" / "f16" / "click.json")
+        self.assertNotIn("--interact", rg.headless_command(Path("headless"), render_case(), Path("o.png")))
+        for bad in ("", 3, None, ["a.json"]):
+            self.bad([render_case(interact=bad)], "'interact' must be a script path")
+        for key, value in (("animations", "all"), ("layers", ["anim=0"]), ("time", 1.0), ("bench", 3)):
+            self.bad([render_case(interact="a.json", **{key: value})], f"'interact' and '{key}' are exclusive")
+
+    def test_ref_is_needed_without_hash_only_and_same_as(self):
+        self.bad([self.no_ref("a")], "'ref' must be a string")
+        self.bad([render_case("a", hashOnly=False)], "'hashOnly' must be true")
+        self.bad([render_case("a", hashOnly=True)], "'hashOnly' and 'ref' are exclusive")
+        self.bad([render_case("a"), self.no_ref("b", hashOnly=True, sameAs="a")], "'hashOnly' and 'sameAs' are exclusive")
+        self.bad([render_case("a"), render_case("b"),
+                  {"name": "c", "test": "a", "compareWith": "b", "thresholdFlip": 0.1, "thresholdReason": "x",
+                   "hashOnly": True}], "render-case key")
+
+    def test_the_reference_is_the_other_render_or_the_render_itself(self):
+        import hashlib
+        black = hashlib.sha256(png_rgba(4, 4, bytes(64))).hexdigest()
+        cases = [self.no_ref("a", hashOnly=True), self.no_ref("b", sameAs="a")]
+        rc, st, batch, log = self.run_cases(cases, {"a": black, "b": black})
+        self.assertEqual(rc, 0, log)
+        self.assertEqual({c["status"] for c in st.values()}, {"PASS"})
+        self.assertEqual({Path(c["ref"]).name for c in batch.values()}, {"a.png"})
+
+    def test_a_hash_only_case_needs_a_line_in_the_compared_baseline(self):
+        cases = [self.no_ref("a", hashOnly=True)]
+        rc, st, _, log = self.run_cases(cases, {})
+        self.assertEqual(rc, 1, log)
+        self.assertEqual((st["a"]["status"], st["a"]["reason"]), ("FAIL", "no-hash"))
 
 
 class AnimationCaseKeysTest(unittest.TestCase):

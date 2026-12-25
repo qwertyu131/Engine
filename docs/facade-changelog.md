@@ -9,6 +9,86 @@ To change a public header: edit it, raise `include/engine/Version.h` and `projec
 says, add the entry here, then run `python scripts/facade_api.py --update`, which refuses a version that is too low.
 `tests/unit/scripts/test_facade_api.py` fails until the four agree.
 
+## 1.2.1: material gaps
+
+No declaration in `include/engine` changes; these change what a glTF scene looks like or reports.
+
+| Change | Why |
+|---|---|
+| a variant (`setMaterialVariant`) whose material has a normal map is lit with MikkTSpace tangents of that map's UV set | the loader made tangents only for the primitive's own material |
+| a punctual light keeps its highlight at roughness 0 (alpha is at least 0.045² in the punctual terms) | the GGX lobe was 0, or NaN at its centre. Sample-Viewer has no bound: a reference with punctual lights and a lower roughness differs |
+| the clearcoat F0 is 0.04 whatever `KHR_materials_ior` is | the coat's ior is 1.5 in KHR_materials_clearcoat. Sample-Viewer uses the material's ior: a reference with both extensions and another ior differs |
+| an object with `KHR_materials_transmission` / `_diffuse_transmission` and a factor above 0 does not shadow transmitted light, its own or that of another such object (limits: a factor texture is not looked at; transmitting objects do not darken each other's transmitted light); `FrameStats::shadowTiles` counts the second atlas in frames that have such a caster | its own lit side was the first surface in the shadow map |
+| a minFilter without mipmapping reads level 0 even when the image has mips for another material | the sampler had no upper level limit |
+| extension textures keep their own sampler, TEXCOORD_2 / 3 textures their own UV set; the "sampler differs" and "TEXCOORD_0 / 1 only" warnings are gone | new warnings name what is left: more than 5 (LAYER group) / 4 (TRANS) / 7 (both) different samplers, or more than 2 different UV sets, in one material's textures |
+| COLOR_0 is clamped to [0, 1] after morphing | glTF 2.0, Morph Targets |
+
+## 1.2.0 (merge of plans F6b and F16): Gaussian splatting, interactivity
+
+Declarations are only added. The sections below are the change logs of the two phases, which were built next to F7.
+
+### F6b (plan F6b Task 1): KHR_gaussian_splatting loader
+
+| Change | Why |
+|---|---|
+| cvar `r.Asset.MaxSplats` (4194304, range 1..4194304) | loader cap per splat primitive, applied before any splat array is allocated: the first N splats are kept, with a warning (as `r.Asset.MaxInstances`) |
+| a primitive with `KHR_gaussian_splatting` is checked against the README's MUST rules at load: a broken one fails the load (Error{2}, `mesh <i> primitive <j>: KHR_gaussian_splatting: <reason>`); a primitive whose data needs an unknown nested compression extension is skipped with a warning | hostile-input rules of plan F6b Task 1. The extension stays "renders from F6b" (LaterPhase) and a file that requires it is refused until the renderer draws splats (Task 3); until then the primitive renders as its POINTS fallback |
+
+### F6b (plan F6b Task 2): compute, buffer barriers, premultiplied blending (not facade: `engine/rhi/RhiTypes.h`)
+
+| Change | Why |
+|---|---|
+| `rhi::ComputePipelineDesc`, `rhi::BufferState { ShaderRead, ShaderWrite }`, `rhi::BufferBarrier` | the GPU splat sort (plan F6b Task 4). RHI: `IDevice::createComputePipeline`, `ICommandList::dispatch`, `ICommandList::barrier(std::span<const BufferBarrier>)`. A storage buffer that is neither `dynamic` nor `hostVisible` is compute-writable, starts in `ShaderRead`, and the caller tracks its state; D3D11 barriers are no-ops |
+| `rhi::BlendState::premultiplied` (default false) | with `enable`, blend factors ONE, ONE_MINUS_SRC_ALPHA for rgb and alpha: splat compositing (plan F6b Task 3). `BlendState{true}` keeps its meaning (straight alpha) |
+
+### F6b (plan F6b Task 3): KHR_gaussian_splatting renders
+
+| Change | Why |
+|---|---|
+| `KHR_gaussian_splatting` Supported: a file requiring it loads, the primitive is drawn as splats instead of points | engine/renderer/Splats.h: sorted runs, blended premultiplied in the splat colour space, composited between the BLEND draws |
+| cvars `r.Splat.Enable` (1; `RequiresPipelineRebuild`; 0 = the extension's point-cloud fallback), `r.Splat.MaxSplats` (4194304, 1..4194304), `r.Splat.SHDegree` (3, 0..3), `r.Splat.T0MaxSplats` (65536, 1..1048576), `r.Splat.ForceCpu` (0) | all but the first are read every frame; `r.ReferenceMode` forces MaxSplats 4194304 and SHDegree 3 |
+| `FrameStats::splatsDrawn`, `FrameStats::splatCpuMs`; the headless `frame_stats` line ends with ` splats_drawn=<n> splat_cpu_ms=<f>` | 0 without splats or with `r.Splat.Enable = 0` |
+| `SceneInfo::splatPrimitives`, `SceneInfo::splatCount` | what the scene instantiates (nodes x instances), independent of the budget |
+| resolver row `KHR_gaussian_splatting`: FALLBACK "CPU sort, <n> splats, SH degree <d>, not visible through transmission", T0 FALLBACK "CPU sort, <n> of <total> splats", over budget FALLBACK "<n> of <total> splats (r.Splat.MaxSplats)", OFF "r.Splat.Enable = 0: point cloud" | spec 6.2 rule: every degradation is named |
+
+### F6b (plan F6b Task 4): GPU splat sort, per-frame splat budgets
+
+| Change | Why |
+|---|---|
+| T1 / T2 evaluate and sort splats in compute shaders (engine/renderer/SplatSort.h); `r.Splat.ForceCpu = 1` selects the CPU path; T0 keeps it | the same order on every backend: a stable radix sort by the float32 keys of the CPU path |
+| scalability: `EffectsQuality` sets `r.Splat.MaxSplats` (262144, 524288, 1048576, 4194304, 4194304) and `r.Splat.SHDegree` (1, 2, 3, 3, 3) | both take effect at the next frame, without a scene rebuild |
+| resolver row `KHR_gaussian_splatting` on T1 / T2: ON "GPU sort, <n> splats, SH degree <d>, not visible through transmission" (FALLBACK "CPU sort, ..." with `r.Splat.ForceCpu = 1`) | plan F6b Task 4 |
+
+### F6b (plan F6b Task 5): viewer Splats tab, bench scene
+
+| Change | Why |
+|---|---|
+| viewer (not facade): the CVar panel's Splats tab, only for a scene with `SceneInfo::splatPrimitives > 0`: the checkbox `r.Splat.Enable`, the sliders `r.Splat.SHDegree` and `r.Splat.MaxSplats` (Console source) and `<drawn> / <total> splats, <ms> ms CPU` from `FrameStats`; the load line `viewer: splats <n> primitives, <m> splats` | plan F6b Task 5 (ctest `viewer.splats.{vulkan,d3d11}`) |
+| no facade change; the CPU splat path evaluates the splats in file order instead of sorted order (the same image, fewer cache misses) | T0 frame time with a moving node (docs/scalability.md) |
+
+### F16 (plan F16 Task 6): behaviour graphs
+
+| Change | Why |
+|---|---|
+| `include/engine/Interactivity.h`: `GraphType`, `GraphRef`, `GraphValue`, `GraphEventArg`, `GraphEvent`, `GraphLog`, `PickRay`, `PickHit` | the types of the calls below, without internal ones |
+| `Renderer::hasInteractivity`, `startInteractivity`, `stopInteractivity`, `tickInteractivity` | KHR_interactivity: the host starts the graph of a scene and gives it the time. Order per frame: `setCamera`, `setPointer` / `select`, `tickInteractivity`, `renderFrame` |
+| `Renderer::setPointer`, `select`, `pixelRay`, `hoveredNode` | KHR_node_hoverability and KHR_node_selectability: pointer input of the active scene as world-space rays |
+| `Renderer::pick` | the node under a ray, with or without a graph (CPU, no GPU readback) |
+| `Renderer::sendGraphEvent`, `takeGraphEvents`, `takeGraphLog`, `graphVariable` | custom events in both directions, `debug/log` lines, variables; events whose id does not begin with `_` also go to the other running scenes |
+| `NodeInfo::hoverable`, `NodeInfo::selectable` | the rest values of the two extensions (default true) |
+| an asset with a valid graph starts with an empty set of active animations (`Renderer::activeAnimations`) and renders its rest pose | plan decision D3: only the graph starts animations. The host can still set animations while no graph runs. An asset with an invalid graph, or loaded with `r.Interactivity.Enable = 0`, behaves as before |
+| `Renderer::setActiveAnimations`, `setAnimationLayers`: Error{2} while the graph of the scene runs | two owners of one pose |
+| resolver rows `KHR_interactivity`, `KHR_node_hoverability`, `KHR_node_selectability`: ON, or OFF with "r.Interactivity.Enable = 0", "invalid graph: <first problem>", "the asset has no behaviour graph" (were OFF "renders from F16"); an invalid graph is a `[warning] KHR_interactivity: ...` message of `AssetInfo` | the asset renders without interactivity (plan decision D2) |
+| files that list one of these three extensions or `KHR_materials_retroreflection` in `extensionsRequired` load (were exit 2) | fastgltf 1.0.1 refuses names that it does not know |
+| headless: `--interact <script.json>` | tests without a window |
+
+### F16 (plan F16 Task 7): the pointer leaves the window
+
+| Change | Why |
+|---|---|
+| `platform::InputEvent::Type::MouseLeave` (appended, the earlier values keep their numbers); the Win32 window sends it for `WM_MOUSELEAVE`, `Renderer::beginUi` forgets the mouse position | the viewer's hover has to end when the pointer leaves the window; there was no event for it |
+| viewer (not facade): the behaviour graph of a scene starts with it (`--no-interact`), pointer and click input, the Interact tab of the CVar panel, log lines `viewer: interact ...` | plan F16 Task 7 (ctest `viewer.interact.{vulkan,d3d11}`), `docs/interactivity.md` |
+
 ## 1.1.0 (plan F7 Task 10): input of UI tests
 
 | Change | Why |
@@ -327,7 +407,7 @@ the options `--config-dir`, `--user-dir`, `--ini`, `--sg`, `--no-autodetect`; `-
 | KHR_animation_pointer: `/materials/{m}/extensions/KHR_materials_iridescence/{iridescenceFactor, iridescenceIor, iridescenceThicknessMinimum, iridescenceThicknessMaximum}`, `.../KHR_materials_anisotropy/{anisotropyStrength, anisotropyRotation}` and the `KHR_texture_transform` of their textures animate (were Off "renders from F6"); `.../KHR_materials_retroreflection/*` is Unsupported ("cannot animate", the README marks no property animatable and Sample-Renderer has no retroreflection) | Sample-Renderer's `animatedProperties` of the two extensions; posed values are clamped to the schema range with one warning per material and property, as Task 5. Task 6 review (Review Focus 1): `iridescenceIor` and `iridescenceThicknessMinimum` / `Maximum` also have a finite maximum of 1e6 (static file values and posed values; `scene::kMaxIridescenceIor` / `kMaxIridescenceThickness`): 3e38 is valid per schema but overflowed float in evalIridescence (a black surface). The warning reads `material <i>: <extension>.<property> <value> outside [<min>, <max>], clamped to <value> (warned once per material and property)` |
 | `KHR_materials_retroreflection.retroreflectionTexture` shares the anisotropy sampler (one warning "sampler differs, uses <first slot>'s" when their glTF samplers differ) | the LAYER1_TRANS1 key already binds the D3D11 maximum of 16 samplers per stage; the plan's Task 4 slot list had no retroreflection texture (slot 14, `MaterialExtCB` 704 bytes / 15 slots; accepted by the plan owner, decision answer 4, 2026-12-05) |
 
-Later change to the last row (see "Material gaps" at the end): the textures of one extension no longer share a sampler when their glTF samplers differ. The
+Later change to the last row (see 1.2.1 above): the textures of one extension no longer share a sampler when their glTF samplers differ. The
 material's distinct samplers take the registers its key has (LAYER 5, TRANS 4, both 7; the 16-sampler maximum stays) and
 the shader picks one by index, so "sampler differs, uses ..." is gone; a material whose extension textures use more
 different samplers than that warns "needs a sampler beyond the <n> different ones ..." and uses the first.
@@ -421,17 +501,3 @@ with `loadAsset`.
 |---|---|
 | `cmake --install <build> --config <cfg> --prefix dist` writes the library as a package: `find_package(Engine 1.0 CONFIG)` gives the target `engine::facade` (one merged `engine.lib`, the public headers, Dear ImGui's `imgui.h` / `imconfig.h`, the system libraries, C++23, `/utf-8`) | a host builds without the source tree (`tests/install/consumer` is the example). The package holds one configuration: a Debug host needs a Debug install |
 | the installed `headless` and `viewer` take shaders and `Config` from `<exe dir>/..`; an explicit option still wins. Without `assets/environments` they set `r.IBL.Environment=builtin` and log it | the test environment map is not shipped. A host passes `RendererDesc::shaderDir` itself, as before |
-
-## Material gaps (after F7 Task 8)
-
-No declaration in `include/engine` changes; these change what a glTF scene looks like or reports.
-
-| Change | Why |
-|---|---|
-| a variant (`setMaterialVariant`) whose material has a normal map is lit with MikkTSpace tangents of that map's UV set | the loader made tangents only for the primitive's own material |
-| a punctual light keeps its highlight at roughness 0 (alpha is at least 0.045² in the punctual terms) | the GGX lobe was 0, or NaN at its centre. Sample-Viewer has no bound: a reference with punctual lights and a lower roughness differs |
-| the clearcoat F0 is 0.04 whatever `KHR_materials_ior` is | the coat's ior is 1.5 in KHR_materials_clearcoat. Sample-Viewer uses the material's ior: a reference with both extensions and another ior differs |
-| an object with `KHR_materials_transmission` / `_diffuse_transmission` and a factor above 0 does not shadow transmitted light, its own or that of another such object (limits: a factor texture is not looked at; transmitting objects do not darken each other's transmitted light); `FrameStats::shadowTiles` counts the second atlas in frames that have such a caster | its own lit side was the first surface in the shadow map |
-| a minFilter without mipmapping reads level 0 even when the image has mips for another material | the sampler had no upper level limit |
-| extension textures keep their own sampler, TEXCOORD_2 / 3 textures their own UV set; the "sampler differs" and "TEXCOORD_0 / 1 only" warnings are gone | new warnings name what is left: more than 5 (LAYER group) / 4 (TRANS) / 7 (both) different samplers, or more than 2 different UV sets, in one material's textures |
-| COLOR_0 is clamped to [0, 1] after morphing | glTF 2.0, Morph Targets |

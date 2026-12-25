@@ -404,7 +404,7 @@ Result<void> convertPrimitiveVariants(const Context& c, size_t mesh, size_t prim
     return {};
 }
 
-const nlohmann::json* nodeVisibilityValue(const nlohmann::json& node) {
+const nlohmann::json* nodeExtensionValue(const nlohmann::json& node, const char* extension, const char* key) {
     if (!node.is_object()) {
         return nullptr;
     }
@@ -412,12 +412,12 @@ const nlohmann::json* nodeVisibilityValue(const nlohmann::json& node) {
     if (ext == node.end() || !ext->is_object()) {
         return nullptr;
     }
-    const auto vis = ext->find("KHR_node_visibility");
-    if (vis == ext->end() || !vis->is_object()) {
+    const auto object = ext->find(extension);
+    if (object == ext->end() || !object->is_object()) {
         return nullptr;
     }
-    const auto v = vis->find("visible");
-    return v == vis->end() ? nullptr : &*v;
+    const auto v = object->find(key);
+    return v == object->end() ? nullptr : &*v;
 }
 
 Result<void> convertNodeExtensions(const Context& c, size_t index, const fastgltf::Node& s, Node& o) {
@@ -425,9 +425,16 @@ Result<void> convertNodeExtensions(const Context& c, size_t index, const fastglt
     // `visible` (the loader warned and parsed without the extension): a boolean is used, anything else is true.
     o.visible = s.visible;
     if (const auto jn = c.json.find("nodes"); jn != c.json.end() && jn->is_array() && index < jn->size()) {
-        if (const nlohmann::json* v = nodeVisibilityValue((*jn)[index])) {
+        if (const nlohmann::json* v = nodeExtensionValue((*jn)[index], "KHR_node_visibility", "visible")) {
             o.visible = v->is_boolean() ? v->get<bool>() : true;
         }
+        // Plan F16 Task 1: the same rule; loadGltf warned about a non-boolean.
+        const auto flag = [&](const char* extension, const char* key) {
+            const nlohmann::json* v = nodeExtensionValue((*jn)[index], extension, key);
+            return v && v->is_boolean() ? v->get<bool>() : true;
+        };
+        o.hoverable = flag("KHR_node_hoverability", "hoverable");
+        o.selectable = flag("KHR_node_selectability", "selectable");
     }
     if (s.instancingAttributes.empty()) {
         return {};

@@ -123,7 +123,10 @@ AssetUsage fullUsage() {
                         "KHR_materials_clearcoat", "KHR_materials_sheen", "KHR_materials_specular",
                         "KHR_materials_iridescence", "KHR_materials_anisotropy", "KHR_materials_retroreflection",
                         "KHR_materials_volume", "KHR_materials_dispersion", "KHR_materials_diffuse_transmission",
-                        "KHR_materials_variants"};
+                        "KHR_materials_variants",
+                        "KHR_gaussian_splatting", // plan F6b Task 3
+                        // plan F16 Task 6
+                        "KHR_interactivity", "KHR_node_hoverability", "KHR_node_selectability"};
     u.pointerKinds = {"node", "material"};
     return u;
 }
@@ -291,6 +294,15 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
         {"KHR_materials_variants", {S::On, S::On, S::On},
          {"material variants (key rebuild per selection)", "material variants (key rebuild per selection)",
           "material variants (key rebuild per selection)"}},
+        // Plan F6b Task 3: without a scene the row names the sort path only.
+        {"KHR_gaussian_splatting", {S::Fallback, S::On, S::On}, {"CPU sort", "GPU sort", "GPU sort"}},
+        // Plan F16 Task 6: behaviour graphs (an asset with a valid graph).
+        {"KHR_interactivity", {S::On, S::On, S::On}, {"behaviour graph", "behaviour graph", "behaviour graph"}},
+        {"KHR_node_hoverability", {S::On, S::On, S::On},
+         {"hover events of the behaviour graph", "hover events of the behaviour graph", "hover events of the behaviour graph"}},
+        {"KHR_node_selectability", {S::On, S::On, S::On},
+         {"select events of the behaviour graph", "select events of the behaviour graph",
+          "select events of the behaviour graph"}},
     };
     const eng::rhi::DeviceCaps* tiers[3] = {&caps().t0, &caps().t1, &caps().t2};
     const char* names[3] = {"T0", "T1", "T2"};
@@ -369,6 +381,10 @@ TEST_CASE("switching cvars: each row names its cvar") {
         {"KHR_materials_dispersion", "r.Material.Dispersion"},
         {"KHR_materials_diffuse_transmission", "r.Material.DiffuseTransmission"},
         {"KHR_materials_variants", ""},
+        {"KHR_gaussian_splatting", "r.Splat.Enable"}, // plan F6b Task 3
+        {"KHR_interactivity", "r.Interactivity.Enable"}, // plan F16 Task 6
+        {"KHR_node_hoverability", "r.Interactivity.Enable"},
+        {"KHR_node_selectability", "r.Interactivity.Enable"},
     };
     for (const auto& [id, cvar] : want) {
         CAPTURE(id);
@@ -801,7 +817,7 @@ TEST_CASE("KHR_texture_basisu: T0 / WARP BC1-BC5, T1 / T2 BC7, no compressed for
 
 TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; no pointer Off row (plan F6 Task 9)") {
     AssetUsage u;
-    u.extensionsUsed = {"KHR_materials_transmission", "KHR_animation_pointer", "KHR_interactivity", "EXT_unknown_thing"};
+    u.extensionsUsed = {"KHR_materials_transmission", "KHR_animation_pointer", "EXT_lights_image_based", "EXT_unknown_thing"};
     u.pointer = true;
     const std::vector<FeatureStatus> rows = resolve(caps().t1, &u);
     // Plan F6 Task 4: a material extension has its table row (Off until its task renders it), not a dynamic row.
@@ -810,7 +826,7 @@ TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; no pointer
               "transmission pass: 1024\u00b2, mips, environment + opaque + blend");
     CHECK(std::count_if(rows.begin(), rows.end(),
                         [](const FeatureStatus& f) { return f.feature == "KHR_materials_transmission"; }) == 1);
-    expectRow(rows, "T1", "KHR_interactivity", FeatureState::Off, "renders from F16");
+    expectRow(rows, "T1", "EXT_lights_image_based", FeatureState::Off, "renders from F8");
     // Plan F6 Task 9: resolvePointer has no Off rule, so AssetUsage has no pointer Off extensions and the resolver writes
     // no "KHR_animation_pointer: <extension>" row.
     CHECK(std::none_of(rows.begin(), rows.end(),
@@ -822,12 +838,31 @@ TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; no pointer
     CHECK(row(rows, "KHR_materials_transmission")->used);
 }
 
+TEST_CASE("plan F16 Task 6: the interactivity rows are Off with the reason why the asset's graph cannot run") {
+    AssetUsage u;
+    u.extensionsUsed = {"KHR_interactivity", "KHR_node_hoverability"};
+    for (const char* why : {"invalid graph: nodes[0]: no such declaration", "the asset has no behaviour graph"}) {
+        u.graphOff = why;
+        const std::vector<FeatureStatus> rows = resolve(caps().t1, &u);
+        for (const char* id : {"KHR_interactivity", "KHR_node_hoverability", "KHR_node_selectability"}) {
+            expectRow(rows, "T1", id, FeatureState::Off, why);
+        }
+        CHECK(row(rows, "KHR_interactivity")->used);
+        CHECK_FALSE(row(rows, "KHR_node_selectability")->used);
+    }
+    CVarScope s;
+    s.set("r.Interactivity.Enable", "0");
+    for (const AssetUsage* usage : {static_cast<const AssetUsage*>(&u), static_cast<const AssetUsage*>(nullptr)}) {
+        expectRow(resolve(caps().t1, usage), "T1", "KHR_interactivity", FeatureState::Off, "r.Interactivity.Enable = 0");
+    }
+}
+
 TEST_CASE("device table (usage null): every row used = false, no dynamic rows") {
     for (const eng::rhi::DeviceCaps* c : {&caps().t0, &caps().t1, &caps().t2, &caps().warp}) {
         const std::vector<FeatureStatus> rows = resolve(*c, nullptr);
         // Plan F6 Task 2: + KHR_texture_transform; Task 3: + 5 extension rows; Task 4: "transmission" replaced by one
-        // row per material extension (+ 11).
-        CHECK(rows.size() == 42);
+        // row per material extension (+ 11). Plan F6b Task 3: + KHR_gaussian_splatting. Plan F16 Task 6: + 3.
+        CHECK(rows.size() == 46);
         for (const FeatureStatus& r : rows) {
             CAPTURE(r.feature);
             CHECK_FALSE(r.used);
@@ -837,6 +872,40 @@ TEST_CASE("device table (usage null): every row used = false, no dynamic rows") 
         CHECK(row(rows, "skinning")->detail == (c->tier == 0 ? "uniform array (<= 64 joints)" : "storage buffer"));
         CHECK(row(rows, "KHR_animation_pointer")->detail == "node, material, light, camera properties");
     }
+}
+
+TEST_CASE("plan F6b Task 3: KHR_gaussian_splatting: sort path, budget, SH degree, r.Splat.Enable = 0") {
+    const AssetUsage u = fullUsage();
+    const auto splats = [&](const eng::rhi::DeviceCaps& c, uint64_t count, int degree) {
+        ResolveInput in{c, &u};
+        in.splatCount = count;
+        in.splatDegree = degree;
+        return resolveCapabilities(in);
+    };
+    for (const eng::rhi::DeviceCaps* c : {&caps().t1, &caps().t2}) {
+        expectRow(splats(*c, 10000, 3), "T1 / T2", "KHR_gaussian_splatting", FeatureState::On,
+                  "GPU sort, 10000 splats, SH degree 3, not visible through transmission");
+        CVarScope s;
+        s.set("r.Splat.SHDegree", "1"); // the evaluated degree: the lower of cvar and file
+        expectRow(splats(*c, 10000, 3), "T1 / T2", "KHR_gaussian_splatting", FeatureState::On,
+                  "GPU sort, 10000 splats, SH degree 1, not visible through transmission");
+        expectRow(splats(*c, 10000, 0), "T1 / T2", "KHR_gaussian_splatting", FeatureState::On,
+                  "GPU sort, 10000 splats, SH degree 0, not visible through transmission");
+        s.set("r.Splat.MaxSplats", "4000");
+        expectRow(splats(*c, 10000, 3), "T1 / T2", "KHR_gaussian_splatting", FeatureState::Fallback,
+                  "4000 of 10000 splats (r.Splat.MaxSplats)");
+        s.set("r.Splat.Enable", "0");
+        expectRow(splats(*c, 10000, 3), "T1 / T2", "KHR_gaussian_splatting", FeatureState::Off,
+                  "r.Splat.Enable = 0: point cloud");
+    }
+    expectRow(splats(caps().t0, 10000, 3), "T0", "KHR_gaussian_splatting", FeatureState::Fallback,
+              "CPU sort, 10000 of 10000 splats");
+    expectRow(splats(caps().t0, 100000, 3), "T0", "KHR_gaussian_splatting", FeatureState::Fallback,
+              "CPU sort, 65536 of 100000 splats");
+    CVarScope s;
+    s.set("r.Splat.MaxSplats", "4000"); // the smaller of the two budgets
+    expectRow(splats(caps().t0, 100000, 3), "T0", "KHR_gaussian_splatting", FeatureState::Fallback,
+              "CPU sort, 4000 of 100000 splats");
 }
 
 TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching cvar x 8 usages") {
@@ -880,6 +949,8 @@ TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching 
         {"r.Skin.T0MaxJoints", {"0", "64"}},
         {"r.Morph.T0MaxTargets", {"0", "8"}},
         {"r.IBL.Environment", {"builtin", "Cannon_Exterior"}},
+        {"r.Splat.Enable", {"0", "1"}}, // plan F6b Task 3
+        {"r.Splat.ForceCpu", {"0", "1"}},
         {"r.Material.Unlit", {"0", "1"}}, // plan F6 Task 3
         {"r.Material.EmissiveStrength", {"0", "1"}},
         {"r.Material.Ior", {"0", "1"}},
@@ -893,6 +964,7 @@ TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching 
         {"r.Material.Dispersion", {"0", "1"}},
         {"r.Material.DiffuseTransmission", {"0", "1"}},
         {"r.Transmission.Enable", {"0", "1"}},
+        {"r.Interactivity.Enable", {"0", "1"}}, // plan F16 Task 6
     };
     // Every switching cvar of the table is stepped.
     for (std::string_view c : eng::renderer::capabilitySwitchCVars()) {

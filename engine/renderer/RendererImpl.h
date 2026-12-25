@@ -4,6 +4,7 @@
 #include <engine/Renderer.h>
 
 #include "Capabilities.h"
+#include "GraphValues.h"
 #include "Lights.h"
 #include "Passes.h"
 #include "RenderSettings.h"
@@ -12,10 +13,13 @@
 #include "builtin/Scenes.h"
 #include "core/JobSystem.h"
 #include "core/Log.h"
+#include "interactivity/Cvars.h"
+#include "interactivity/Session.h"
 #if defined(ENG_RHI_HAS_D3D12)
 #include "rhi/d3d12/D3D12Teardown.h"
 #endif
 #include "scene/Animation.h"
+#include "scene/Picking.h"
 #include "scene/Scene.h"
 #if defined(_WIN32)
 #include "ui/ImGuiRenderer.h"
@@ -153,6 +157,7 @@ struct Renderer::Impl {
         std::unique_ptr<asset::ModelData> model; // null for a built-in scene
         std::string builtin;
         renderer::AssetUsage usage; // plan F5 Task 3: the capability resolver's asset use (glTF assets)
+        std::shared_ptr<const interactivity::Graph> graph; // plan F16 Task 6; null: usage.graphOff says why
         // Plan F7 Task 7: loadAssetAsync.
         AssetState state = AssetState::Ready;
         std::optional<Error> error; // Failed
@@ -167,12 +172,22 @@ struct Renderer::Impl {
         std::vector<AnimationLayer> layers; // plan F4 Task 7: setAnimationLayers (as given)
         bool dirty = false; // plan F5 Task 3: a RequiresPipelineRebuild cvar changed; rebuilt at the next renderFrame
         int variant = -1;   // plan F6 Task 8: setMaterialVariant (applied by the next rebuild)
+        // Plan F16 Task 6. The session exists while the graph runs; a pipeline rebuild does not touch it.
+        std::optional<interactivity::WriteSet> writes; // of the asset's graph
+        std::unique_ptr<interactivity::Session> session;
+        std::vector<GraphEvent> events; // for takeGraphEvents
+        uint32_t maxEvents = 0;         // of `events`
+        bool eventsDropped = false;
+        std::unique_ptr<scene::Picker> picker; // of `instance`, for pick() without a session
+
+        const interactivity::WriteSet* writeSet() const { return writes ? &*writes : nullptr; }
     };
     std::map<uint32_t, Asset> assets;
     std::map<uint32_t, SceneEntry> scenes;
     uint32_t nextAsset = 1, nextScene = 1, active = 0;
     Camera camera;
     double time = 0.0; // setTime (plan F4 Task 3)
+    uint32_t nextSession = 1; // plan F16 Task 6: marks the refs of one run of a graph
     FrameStats stats;  // plan F4 Task 7: the last renderFrame
     uint64_t cvarListener = 0; // plan F5 Task 3: marks the glTF scenes dirty on a RequiresPipelineRebuild change
 
@@ -196,6 +211,27 @@ struct Renderer::Impl {
         e.source = environmentSource(renderer::renderCVars().environment->getString(), desc.assetDir);
         e.params = iblParams();
         return e;
+    }
+
+    // Plan F16 Task 6.
+    SceneEntry* gltfScene(SceneHandle handle) {
+        auto it = scenes.find(handle.id);
+        return it == scenes.end() || !it->second.model ? nullptr : &it->second;
+    }
+    SceneEntry* running(uint32_t id) {
+        auto it = scenes.find(id);
+        return it == scenes.end() || !it->second.session ? nullptr : &it->second;
+    }
+    double targetAspect() const { return double(width) / double(height); }
+    void makeActive(uint32_t id) {
+        if (SceneEntry* old = id != active ? running(active) : nullptr) {
+            old->session->runtime().setPointer(std::nullopt);
+        }
+        active = id;
+    }
+    static void showGraphPose(SceneEntry& s) {
+        const interactivity::ObjectModel& m = s.session->model();
+        s.model->setExternalPose(&m.pose(), m.poseVersion());
     }
 
     ~Impl() {
@@ -309,6 +345,10 @@ struct Renderer::Impl {
         renderer::ResolveInput in{caps, &assets.at(it->second.asset).usage, plans};
         in.sceneAnisotropy = it->second.model->samplerAnisotropy();
         in.activeVariant = it->second.variant; // plan F6 Task 8
+        const renderer::SplatTotals splats = // plan F6b Task 3
+            renderer::splatTotals(*assets.at(it->second.asset).model, *it->second.instance);
+        in.splatCount = splats.splats;
+        in.splatDegree = splats.shDegree;
         return renderer::resolveCapabilities(in);
     }
 
@@ -346,7 +386,7 @@ struct Renderer::Impl {
             const Asset& a = assets.at(s.asset);
             std::vector<asset::Diagnostic> diags;
             auto mr = renderer::ModelRenderer::create(*dev, desc.shaderDir, s.format, *a.model, *s.instance,
-                                                      s.model->environment(), diags, s.variant);
+                                                      s.model->environment(), diags, s.variant, s.writeSet());
             for (const asset::Diagnostic& d : diags) {
                 if (d.level == asset::Diagnostic::Warning) {
                     ENG_LOG_WARN("{}: {}", a.info.source, d.message);
@@ -432,6 +472,8 @@ struct Renderer::Impl {
         stats.shadowTilesDrawn = s.model->lastShadowTilesDrawn();
         stats.shadowDraws = s.model->lastShadowDraws();
         stats.transmissionMs = s.model->lastTransmissionMs(); // plan F6 Task 7
+        stats.splatsDrawn = s.model->lastSplatsDrawn(); // plan F6b Task 3
+        stats.splatCpuMs = s.model->lastSplatMs();
         return r;
     }
 };

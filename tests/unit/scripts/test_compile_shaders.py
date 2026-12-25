@@ -253,8 +253,11 @@ class LibraryTest(unittest.TestCase):
             # shadow: spirv T2 x 4 + dxbc (T0 + T1) x 4 define sets, 2 entries. Plan F5 Task 5: shadow/tile_clear
             # 2 targets x 2 entries + its dxbc T0 variant (2). Plan F6 Task 5: ibl/prefilter_ggx and ibl/brdf_lut gain
             # a PSCharlie entry (the sheen cube / LUT): + 2 targets x 2. (spirv / dxbc only: the GLSL ES LAYER rule does
-            # not change this count.)
-            self.assertEqual(s["total"], 120 + 4 + 6 + 6 + 6 + 4 + 4 * 4 + 6 + 12 + 24 + 6 + 4)
+            # not change this count.) Plan F6b Task 2, 2 targets each: test/compute_fill 2 entries, test/compute_probe 2
+            # (its dxil / msl targets are filtered out here), test/buffer_view 5. Plan F6b Task 3: splat/splat and
+            # splat/composite, 2 targets x 2 entries + the dxbc T0 variant (2) each. Plan F6b Task 4, 2 targets each:
+            # splat/{splat_gpu 2, prepare 1, sort_count 1, sort_scan 3, sort_scatter 1} entries.
+            self.assertEqual(s["total"], 120 + 4 + 6 + 6 + 6 + 4 + 4 * 4 + 6 + 12 + 24 + 6 + 4 + 2 * (2 + 2 + 5) + 2 * 6 + 2 * 8)
             self.assertEqual(s["failed"], [])
             self.assertEqual({i["target"] for i in s["items"]}, {"spirv", "dxbc"})
             dirs = {Path(c[c.index("--out") + 1]).relative_to(out).as_posix() for c in fake.calls}
@@ -274,6 +277,12 @@ class LibraryTest(unittest.TestCase):
             self.assertIn("depth_sample/dxbc/default-t0", dirs)
             self.assertIn("shadow/spirv/T2_SKIN1_MORPH1", dirs)
             self.assertIn("shadow/dxbc/T0_SKIN0_MORPH0", dirs)
+            self.assertIn("splat/spirv/default", dirs)
+            self.assertIn("composite/dxbc/default-t0", dirs)
+            self.assertIn("prepare/spirv/default", dirs)
+            self.assertIn("sort_scan/dxbc/default", dirs)
+            self.assertIn("compute_fill/dxbc/default", dirs)
+            self.assertIn("compute_probe/spirv/default", dirs)
             self.assertIn("tile_clear/spirv/default", dirs)
             self.assertIn("tile_clear/dxbc/default-t0", dirs)
             self.assertIn("pbr/spirv/T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0/PSMain", {i["id"] for i in s["items"]})
@@ -281,13 +290,14 @@ class LibraryTest(unittest.TestCase):
     def test_library_totals_and_dxil_for_every_shader(self) -> None:
         # Plan F7 Task 1: every shader of the library has a dxil target with one key per T2 define set: the 12 files that
         # had none add 28 jobs to the F6 totals 406 / 358 / 0 / 48. A wrong total here means the plan's gate line changes.
+        # Plan F6b's shaders (merged for F8) add 81 jobs, 14 of them msl.
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "lib"
             rc, text = self.run_main(FakeShaderc(), out, ["--library", str(LIBRARY)])
             self.assertEqual(rc, 0, text)
             s = json.loads((out / "summary.json").read_text(encoding="utf-8"))
-            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (434, 386, 0, 48))
-            self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 48)
+            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (515, 453, 0, 62))
+            self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 62)
             by_shader: dict[str, dict[str, set[tuple[str, str]]]] = {}
             for i in s["items"]:
                 by_shader.setdefault(i["shader"], {}).setdefault(i["target"], set()).add((i["entry"], i["key"]))

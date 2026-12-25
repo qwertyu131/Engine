@@ -76,7 +76,8 @@ bool supportedRequired(const std::string& e) {
            // plan F6 Task 7
            e == "KHR_materials_transmission" || e == "KHR_materials_volume" || e == "KHR_materials_dispersion" ||
            // plan F6 Task 8
-           e == "KHR_materials_diffuse_transmission" || e == "KHR_materials_variants";
+           e == "KHR_materials_diffuse_transmission" || e == "KHR_materials_variants" ||
+           e == "KHR_gaussian_splatting"; // plan F6b Task 3
 }
 
 // Extensions with a planned phase F4..F16 (spec §11 / §7.2): in extensionsUsed they must give an info message.
@@ -108,8 +109,9 @@ bool laterPhase(const std::string& e) {
         return true; // F6
     }
     return // KHR_texture_transform: Supported from plan F6 Task 2
-           e == "KHR_interactivity" || e == "KHR_node_hoverability" ||
-           e == "KHR_node_selectability" || e == "KHR_gaussian_splatting" || e == "EXT_lights_image_based";
+           // KHR_gaussian_splatting: Supported from plan F6b Task 3; KHR_interactivity, KHR_node_hoverability,
+           // KHR_node_selectability: Supported from plan F16 Task 6
+           e == "EXT_lights_image_based";
 }
 
 std::vector<std::string> stringList(const nlohmann::json& j, const char* key) {
@@ -376,8 +378,7 @@ TEST_CASE("glTF-Sample-Assets glTF / glTF-Binary / glTF-Embedded: loader result 
     for (const Case& c : cases) {
         CHECK_MESSAGE(c.pass, c.model << "/" << c.variant << "/" << toUtf8(c.file.filename()) << ": " << c.why);
     }
-    // Plan F6 Task 8: every F6 extension is Supported, and no Sample-Asset uses a later-phase extension (F8 / F16 /
-    // F6b) without requiring it, so the info rule has no sample case left (0 checks); unit.asset.loader checks it on a
+    // Plan F6 Task 8: every F6 extension is Supported, and no Sample-Asset uses a later-phase extension (F8 / F6b) without requiring it, so the info rule has no sample case left (0 checks); unit.asset.loader checks it on a
     // minimal file ("a used later-phase extension ... info line"). The count stays in the MESSAGE above.
     CHECK(validatorRejected > 0); // the validator-error rule was exercised (on the bad fixtures)
 }

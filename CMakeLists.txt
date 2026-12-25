@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(Engine
-    VERSION 1.1.0
+    VERSION 1.2.0
     DESCRIPTION "Cross-platform native glTF 2.0 renderer"
     LANGUAGES C CXX) # C: MikkTSpace (engine/asset, plan F3 Task 2)
 

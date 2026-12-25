@@ -5,7 +5,7 @@
 //            [--warp] [--adapter <index>] [--shader-dir <dir>] [--asset-dir <dir>]
 //            [--d3d11-feature-level 10_0|10_1|11_0|11_1] [--dump-caps <json>] [--png-channels 3|4]
 //            [--light <spec>]... [--time <seconds>] [--animations default|all|none|<i,j,...>]
-//            [--gltf-camera <index>] [--layer <spec>]... [--variant <name|index>]
+//            [--gltf-camera <index>] [--layer <spec>]... [--variant <name|index>] [--interact <script.json>]
 //            [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...
 //            [--dump-cvars <json>] [--no-validation] [--autodetect]
 //
@@ -49,6 +49,25 @@
 //          (include/engine/LayerSpec.h; time defaults to 0, weight to 1, loop to 1). Exclusive with --animations
 //          ("--layer and --animations are exclusive"). A malformed spec, or an animation / node the asset does
 //          not have, is exit 2 naming the layer and the field ("--layer <n>: ...").
+// --interact  (plan F16 Task 6) starts the behaviour graph of the scene (KHR_interactivity) and runs a script before the
+//          frame is rendered:
+//            { "step": 0.0166666667, "duration": 2.0, "variables": ["count"],
+//              "actions": [ {"t": 0.1, "pointer": [128, 128]}, {"t": 0.5, "select": [128, 128]}, {"t": 0.6, "pointer": null},
+//                           {"t": 0.7, "send": {"id": "reset", "args": {"amount": {"type": "float", "value": 1.5}}}} ],
+//              "expect": [ {"variable": "count", "equals": 1}, {"event": "opened", "count": 1}, {"noEvent": "failed"},
+//                          {"hovered": null} ] }
+//          Every key is optional (step 1/60, duration 0). The graph ticks at 0, step, 2 * step, ... <= duration; an action
+//          runs before the first tick at or after its t. pointer / select: pixels from the top left corner (the centre of
+//          the first pixel is 0.5, 0.5), null = the pointer leaves. Types of an argument: bool, int, float, float2,
+//          float3, float4, float2x2, float3x3, float4x4 (more than one number: an array, matrices column by column).
+//          equals: a bool, a number, or an array; compared exactly. hovered: a node index or null, at the last tick.
+//          Each event of the graph, log line and listed variable is one line on stdout:
+//            interact: t=<s> event "<id>" {"<argument>": <value>, ...}   interact: t=<s> log <severity> "<text>"
+//            interact: variable "<name>" = <value>
+//          Exit 2: an unreadable or malformed script (an unknown key, a wrong type, a step that is not positive, more than
+//          1000000 ticks, an action after the last tick), an asset without a valid graph, a variable or event that the
+//          graph does not have, and a failed expectation ("interact: expect failed: <entry> (got <value>)"; the image is
+//          still written). Exclusive with --animations, --layer, --time and --bench. Needs a GPU backend.
 // Settings (plan F5 Task 2, spec §8). No ini is read unless one of these options names it (no implicit ini):
 // --config-dir <dir>  the project / platform layers: <dir>/Default*.ini (ProjectIni), <dir>/Windows/Windows*.ini
 //          (PlatformIni) (Settings::loadConfig).
@@ -80,7 +99,8 @@
 //          cpu_record_ms=<f> gpu_wait_ms=<f> transmission_ms=<f>` (counts rounded to the nearest integer; plan F6
 //          Task 7 appends transmission_ms, FrameStats::transmissionMs: the CPU span up to the end of the transmission
 //          pass, shadow recording and main-pass preparation included; 0 without the pass; plan F7 Task 4
-//          appends gpu_frame_ms=<f>, FrameStats::gpuFrameMs: the GPU's timestamps, 0 without timestamp queries).
+//          appends gpu_frame_ms=<f>, FrameStats::gpuFrameMs: the GPU's timestamps, 0 without timestamp queries; plan F6b
+//          Task 3 appends ` splats_drawn=<n> splat_cpu_ms=<f>`, FrameStats::splatsDrawn / splatCpuMs).
 // --no-validation  (plan F5 Task 5, owner decision: a bounded diagnostic) creates the device without validation
 //          layers / debug layer (RendererDesc::validation = false). Accepted only together with --bench (otherwise
 //          exit 2 "--no-validation needs --bench"); prints `bench: validation off (diagnostic)`. Used only for the
@@ -95,6 +115,7 @@
 // this machine, 4 = validation error (also: validation layer missing), 5 = device lost / GPU error.
 // All path arguments are UTF-8 (on Windows they are taken from the wide command line).
 
+#include "InteractScript.h"
 #include "TestPattern.h"
 
 #include "Image.h"
@@ -146,7 +167,7 @@ void printUsage(std::ostream& os) {
           "inner=deg:outer=deg]...\n"
           "           [--time <seconds>] [--animations default|all|none|<i,j,...>] [--gltf-camera <index>]\n"
           "           [--layer anim=<i|name>[,time=<s>][,weight=<w>][,root=<node>]...[,exclude=<node>]...[,loop=0|1]]...\n"
-          "           [--variant <name|index>]\n"
+          "           [--variant <name|index>] [--interact <script.json>]\n"
           "           [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...\n"
           "           [--dump-cvars <json>] [--no-validation (with --bench only)] [--autodetect]\n"
           "  headless --backend <gpu> --dump-caps <json> [--warp] [--adapter <index>] [--d3d11-feature-level ...]\n"
@@ -181,6 +202,8 @@ struct Options {
     std::string dumpCaps;
     std::vector<eng::LightInfo> lights; // --light
     double time = 0.0;                  // --time (plan F4 Task 3)
+    bool timeGiven = false;             // --time on the command line (exclusive with --interact)
+    std::optional<eng::headless::InteractScript> interact; // --interact (plan F16 Task 6)
     std::string animations = "default"; // --animations: default | all | none | list (animationList)
     std::vector<uint32_t> animationList;
     int gltfCamera = -1; // --gltf-camera (plan F4 Task 5); -1 = the fit camera
@@ -462,6 +485,7 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
                 return std::nullopt;
             }
             o.time = t;
+            o.timeGiven = true;
         } else if (key == "--layer") {
             auto spec = eng::parseLayerSpec(val);
             if (!spec) {
@@ -481,6 +505,13 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
                           << val << "')\n";
                 return std::nullopt;
             }
+        } else if (key == "--interact") { // plan F16 Task 6
+            auto script = eng::headless::loadInteractScript(eng::golden::fromUtf8(val));
+            if (!script) {
+                std::cerr << "headless: --interact " << val << ": " << script.error() << "\n";
+                return std::nullopt;
+            }
+            o.interact = std::move(*script);
         } else if (key == "--variant") { // plan F6 Task 8 (resolved against the asset after it loads)
             if (val.empty()) {
                 std::cerr << "headless: --variant needs a name or an index\n";
@@ -517,6 +548,15 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
     if (!o.layers.empty() && o.animationsGiven) {
         std::cerr << "headless: --layer and --animations are exclusive\n";
         return std::nullopt;
+    }
+    if (o.interact) {
+        for (const auto& [given, name] : {std::pair{o.animationsGiven, "--animations"}, std::pair{!o.layers.empty(), "--layer"},
+                                          std::pair{o.timeGiven, "--time"}, std::pair{o.benchFrames.has_value(), "--bench"}}) {
+            if (given) {
+                std::cerr << "headless: --interact and " << name << " are exclusive\n";
+                return std::nullopt;
+            }
+        }
     }
     const bool capsOnly = (!o.dumpCaps.empty() || !o.dumpCvars.empty()) && !haveScene && !haveOut;
     if (!haveBackend || (!capsOnly && (!haveScene || !haveOut))) {
@@ -753,6 +793,10 @@ int run(const std::vector<std::string>& args) {
         std::cerr << "headless: --variant needs a GPU backend and a glTF scene\n";
         return kExitError;
     }
+    if (!gpu && opts->interact) {
+        std::cerr << "headless: --interact needs a GPU backend and a glTF scene\n";
+        return kExitError;
+    }
     if (opts->noValidation && !opts->benchFrames) {
         std::cerr << "headless: --no-validation needs --bench\n";
         return kExitError;
@@ -811,6 +855,7 @@ int run(const std::vector<std::string>& args) {
     // GPU: everything through the facade (spec K-D, plan F3 Task 4).
     std::unique_ptr<eng::Renderer> renderer;
     eng::SceneHandle benchScene{}; // the scene rendered (plan F4 Task 7: --bench)
+    uint32_t failedExpects = 0;    // plan F16 Task 6: --interact
     if (gpu) {
         if (!capsOnly && opts->scene.rfind("builtin:", 0) == 0) {
             bool known = false;
@@ -981,6 +1026,15 @@ int run(const std::vector<std::string>& args) {
             std::cerr << "[info] " << opts->lights.size() << " light(s) added; the scene has "
                       << renderer->lights(*scene).size() << "\n";
         }
+        if (opts->interact) { // plan F16 Task 6
+            auto failed = eng::headless::runInteractScript(*renderer, *scene, *opts->interact, opts->gltfCamera, std::cout,
+                                                           std::cerr);
+            if (!failed) {
+                std::cerr << "headless: --interact: " << failed.error().message << "\n";
+                return failed.error().exitCode;
+            }
+            failedExpects = *failed;
+        }
     }
 
     int gpuError = kExitOk;
@@ -1043,6 +1097,7 @@ int run(const std::vector<std::string>& args) {
         double cpuRecordMs = 0.0, gpuWaitMs = 0.0, draws = 0.0, tiles = 0.0, tilesDrawn = 0.0, shadowDraws = 0.0;
         double transmissionMs = 0.0; // plan F6 Task 7
         double gpuFrameMs = 0.0;     // plan F7 Task 4
+        double splatsDrawn = 0.0, splatCpuMs = 0.0; // plan F6b Task 3
         for (int i = 0; i < *opts->benchFrames; ++i) {
             if (renderer) {
                 advance(); // outside the timed span (a host call, not frame work)
@@ -1060,6 +1115,8 @@ int run(const std::vector<std::string>& args) {
                 shadowDraws += fs.shadowDraws;
                 transmissionMs += fs.transmissionMs;
                 gpuFrameMs += fs.gpuFrameMs;
+                splatsDrawn += fs.splatsDrawn;
+                splatCpuMs += fs.splatCpuMs;
             } else {
                 frame = eng::makeTestPattern(opts->width, opts->height);
             }
@@ -1077,9 +1134,10 @@ int run(const std::vector<std::string>& args) {
             char line[320];
             std::snprintf(line, sizeof(line),
                           "frame_stats draws=%.0f shadow_tiles=%.0f shadow_tiles_drawn=%.0f shadow_draws=%.0f "
-                          "cpu_record_ms=%.6f gpu_wait_ms=%.6f transmission_ms=%.6f gpu_frame_ms=%.6f",
+                          "cpu_record_ms=%.6f gpu_wait_ms=%.6f transmission_ms=%.6f gpu_frame_ms=%.6f "
+                          "splats_drawn=%.0f splat_cpu_ms=%.6f",
                           draws / n, tiles / n, tilesDrawn / n, shadowDraws / n, cpuRecordMs / n, gpuWaitMs / n,
-                          transmissionMs / n, gpuFrameMs / n);
+                          transmissionMs / n, gpuFrameMs / n, splatsDrawn / n, splatCpuMs / n);
             std::cout << line << "\n";
         }
     } else if (renderer) {
@@ -1126,7 +1184,7 @@ int run(const std::vector<std::string>& args) {
     std::cerr << "[info] wrote " << opts->out << " (" << opts->width << "x" << opts->height << ", "
               << opts->pngChannels << " channels, backend "
               << opts->backend << ", scene " << opts->scene << ")\n";
-    return kExitOk;
+    return failedExpects == 0 ? kExitOk : kExitError; // --interact: reported by runInteractScript
 }
 
 int guardedRun(const std::vector<std::string>& args) {

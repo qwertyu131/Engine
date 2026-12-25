@@ -1,0 +1,190 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "scripts/make_f06b_assets.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0,
+    1
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "splats",
+   "mesh": 0
+  },
+  {
+   "name": "camera",
+   "camera": 0,
+   "translation": [
+    1.8,
+    1.2,
+    4.0
+   ],
+   "rotation": [
+    -0.13016039263919268,
+    0.2079874396555444,
+    0.027936935371978052,
+    0.9690299400821237
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "KHR_gaussian_splatting:ROTATION": 1,
+      "KHR_gaussian_splatting:SCALE": 2,
+      "KHR_gaussian_splatting:OPACITY": 3,
+      "KHR_gaussian_splatting:SH_DEGREE_0_COEF_0": 4,
+      "KHR_gaussian_splatting:SH_DEGREE_1_COEF_0": 5,
+      "KHR_gaussian_splatting:SH_DEGREE_1_COEF_1": 6,
+      "KHR_gaussian_splatting:SH_DEGREE_1_COEF_2": 7
+     },
+     "mode": 0,
+     "extensions": {
+      "KHR_gaussian_splatting": {
+       "kernel": "ellipse",
+       "colorSpace": "srgb_rec709_display"
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 25,
+   "type": "VEC3",
+   "min": [
+    -1.399999976158142,
+    -1.399999976158142,
+    0.0
+   ],
+   "max": [
+    1.399999976158142,
+    1.399999976158142,
+    0.0
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 25,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 25,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 25,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 25,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 25,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 25,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 25,
+   "type": "VEC3"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 300,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 300,
+   "byteLength": 400,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 700,
+   "byteLength": 300,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1000,
+   "byteLength": 100,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1100,
+   "byteLength": 300,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1400,
+   "byteLength": 300,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1700,
+   "byteLength": 300,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 2000,
+   "byteLength": 300,
+   "target": 34962
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_gaussian_splatting"
+ ],
+ "cameras": [
+  {
+   "type": "perspective",
+   "perspective": {
+    "yfov": 0.8,
+    "znear": 0.1,
+    "zfar": 100.0
+   }
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 2300,
+   "uri": "data:application/octet-stream;base64,MzOzvzMzs78AAAAAMzMzvzMzs78AAAAAAAAAADMzs78AAAAAMzMzPzMzs78AAAAAMzOzPzMzs78AAAAAMzOzvzMzM78AAAAAMzMzvzMzM78AAAAAAAAAADMzM78AAAAAMzMzPzMzM78AAAAAMzOzPzMzM78AAAAAMzOzvwAAAAAAAAAAMzMzvwAAAAAAAAAAAAAAAAAAAAAAAAAAMzMzPwAAAAAAAAAAMzOzPwAAAAAAAAAAMzOzvzMzMz8AAAAAMzMzvzMzMz8AAAAAAAAAADMzMz8AAAAAMzMzPzMzMz8AAAAAMzOzPzMzMz8AAAAAMzOzvzMzsz8AAAAAMzMzvzMzsz8AAAAAAAAAADMzsz8AAAAAMzMzPzMzsz8AAAAAMzOzPzMzsz8AAAAAAAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPgrXIz4K1yM+CtcjPjMzcz8zM3M/MzNzPzMzcz8zM3M/MzNzPzMzcz8zM3M/MzNzPzMzcz8zM3M/MzNzPzMzcz8zM3M/MzNzPzMzcz8zM3M/MzNzPzMzcz8zM3M/MzNzPzMzcz8zM3M/MzNzPzMzcz9/Fse+Si29Pu2fjz6Zz44+FI0Hv3bkbb2eT5q+IqGpvdg3AL97z7c+/+l1PTz1Gj4ntLM+R3Y5Pn4hVr74C7K+CpFUPUocXT73kfi+cntdPh6MAz/d9G88FV72PrlvqT11U6g+fLmiPAyjhT3rnCc9v3oGPqXr9D3rPYW+ThS6PheFPD5KVbm+fonuPMGxtL5GB9W+R7PZPplCMDxdCEI+y7hCPQEimL6UPfC+N1FbvrjF/j4JNs4+e5r7vpjrrT5LNqC+4aY9PrgIkr2I4qK+8ZY7vkiZBD/tC4e82S0EP9p8kL6+7S2+m11jvi4PyD744Jw+7N6yPhBDLb67cuc+1fQ3vaKlcr6P5gQ/HwisveZT0b6ERIa+iUnIvJO62b5PF+E+88//Pp3N/z7ApUi+OVVvu/eBJb1QfDU+rzJevgRitj59/WO+qodLvSWPW7sdp4C+7L7JPiFvkz74fY891KmcPm7NjT5V8A4+XUnNvbICSL0XrJg9h1OuvWQGh77K6gW9mgE9vjlGHT2iL3K92c+1vmCOlz4CJQm9aVfBvu+BXb4Rtaq+qfbFvhPWxr5LBzq+oFUtPgdvFL0KUG6+QBitPQXcgT6zzcI+d/dzPrySWTyf0Zk+q5sevvbYkj5NUb0+nktmPe6Lhr74k3q+IAeivtHzBz6Rlmc+F9ADvgMWa756szg+bx2qvhRLh75vXao9lxW6PrCfnj6GuLw9eO9mPuPRx71WH2s++0CGPnu6x75gPYi+GdRTvtvjRz56Hvk9UpK8viZ/yL6eL5++TVBpvskDwT20Xvg9rYVsPulapr64bKQ+NUXAvpxgwr4/qFq+YXlcvuRfZr6SSJu+XQ4JvqZwNT4fg4o7QdKRPYGovr415dw7phlkPtY4iTzYuuo6ZnXFPtCcXT4ePLs+KHbKvtBeaD6yX2U9POR1vgt9dzvaNoS+dWGKPYbekz5vYFE+PSlNvhb0n77v0BG+8OSrvIkew77dRcS+knvFvizPkL4NwmK+G1DzPfgyrL2hWRu+u+6zPmbBRz6kpJY+7w7CPsEiJz6pDie+X9YnuawTD77h6Q4+hlKKPiQGsT4xV6g+7yJrvppEVD6/XJW+6KwnPcYWor7Z72c9XFVivmZRq77pmQs+IT+nvm6nnb7craK+xT+oPjdux72QqsU+TXwnvqo4nj21lsQ+M54MPUMqGj5aMMG+hoeJPhJPXL1Nswc9IeCzPo6iwr0SXwS9/jUsvnH/w74gAi0+HcSyPmI9f71Xv1K+MaJzPlBjjL0P5K69zxYHvKSvwL6G0QE9H5OTPr1mW75iRYM+3S2ePjkFRT7ulkW8pKLqvZov/L0ve3Q+4GFzPt2cgT7Kecw9yOX+vZZTsL5m3bm9HJGBveaOf74gRTM+uCuLvumcJz40iHg9eW8SvoSL1j3nV4m9Rd5KvpRTyb60nug7le/HvdfJ+r1XN5g+TrWjPp1jxb4i1v+91aCcPtlHGT6hLqQ9TrqLPoQX2L3oxLy+6tGuvon7lT6ZGT++Ag+gPuwtUz16uJ0+B2i8vtdKVb7CnsA+HZ6nPmO8KL50WSS91/UYvncCs74kkwQ+VFtFvoJSCD0="
+  }
+ ]
+}

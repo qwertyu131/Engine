@@ -13,7 +13,7 @@
 //               Task 3), so a used-but-unrendered extension is never silently Supported;
 //   F8          EXT_lights_image_based (optional; plan F6 moved it to F8 with the IBL work);
 //   F6b         KHR_gaussian_splatting;
-//   F16         KHR_interactivity, KHR_node_hoverability, KHR_node_selectability.
+//   F16         KHR_interactivity, KHR_node_hoverability, KHR_node_selectability (plan F16 Task 6: Supported).
 // Not in the table (Unknown): archived KHR_materials_pbrSpecularGlossiness / KHR_xmp / KHR_techniques_webgl,
 // unlisted KHR_materials_scatter, vendor and draft extensions.
 #include "Extensions.h"
@@ -61,10 +61,10 @@ constexpr std::array kTable = {
     Entry{"EXT_mesh_gpu_instancing", {S::Supported, "F6", "GPU instancing (F6 Task 3: per-instance draws until F8)"}},
     Entry{"KHR_node_visibility", {S::Supported, "F6", "node visibility (plan F6 Task 3)"}},
     Entry{"EXT_lights_image_based", {S::LaterPhase, "F8", "image-based lights (optional; plan F6: with the F8 IBL work)"}},
-    Entry{"KHR_gaussian_splatting", {S::LaterPhase, "F6b", "Gaussian splats"}},
-    Entry{"KHR_interactivity", {S::LaterPhase, "F16", "behaviour graphs"}},
-    Entry{"KHR_node_hoverability", {S::LaterPhase, "F16", "hover events"}},
-    Entry{"KHR_node_selectability", {S::LaterPhase, "F16", "selection events"}},
+    Entry{"KHR_gaussian_splatting", {S::Supported, "F6b", "Gaussian splats (plan F6b Task 3)"}},
+    Entry{"KHR_interactivity", {S::Supported, "F16", "behaviour graphs"}},
+    Entry{"KHR_node_hoverability", {S::Supported, "F16", "hover events"}},
+    Entry{"KHR_node_selectability", {S::Supported, "F16", "selection events"}},
 };
 
 std::vector<std::string> names(const nlohmann::json& doc, const char* key) {

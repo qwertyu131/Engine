@@ -31,6 +31,7 @@ if(ENG_RHI_VULKAN)
         vulkan/VkResources.cpp
         vulkan/VkUpload.cpp
         vulkan/VkBindGroups.cpp
+        vulkan/VkCompute.cpp
         vulkan/VkValidation.cpp
         vulkan/VkSwapchain.cpp)
     target_link_libraries(engine_rhi PRIVATE eng_volk eng_vma)
@@ -49,6 +50,7 @@ if(ENG_RHI_D3D11)
         d3d11/D3D11CommandList.cpp
         d3d11/D3D11Resources.cpp
         d3d11/D3D11BindGroups.cpp
+        d3d11/D3D11Compute.cpp
         d3d11/D3D11Validation.cpp
         d3d11/D3D11Swapchain.cpp)
     target_link_libraries(engine_rhi PRIVATE d3d11 dxgi dxguid)
@@ -64,6 +66,7 @@ if(ENG_RHI_D3D12)
         d3d12/D3D12RootSignature.cpp
         d3d12/D3D12Pipeline.cpp
         d3d12/D3D12BindGroups.cpp
+        d3d12/D3D12Compute.cpp
         d3d12/D3D12Mips.cpp
         d3d12/MipDownsampleDxil.h
         d3d12/D3D12Libs.cpp

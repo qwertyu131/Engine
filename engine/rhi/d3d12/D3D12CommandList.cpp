@@ -1,5 +1,6 @@
 // D3D12 command recording (plan F7 Task 2, 3): legacy barriers from the tracked state, render passes as
-// OMSetRenderTargets + clears / discards, draws. setBindGroup and the state a draw applies: D3D12BindGroups.cpp;
+// OMSetRenderTargets + clears / discards, draws. setBindGroup and the state a draw applies: D3D12BindGroups.cpp; dispatch and
+// buffer barriers: D3D12Compute.cpp;
 // generateMips: D3D12Mips.cpp.
 #include "D3D12Common.h"
 
@@ -75,6 +76,7 @@ void D3D12CommandList::begin(ID3D12GraphicsCommandList* cmd) {
     pipelineStale_ = false;
     root_.reset();
     bound_ = {};
+    computeBound_ = {};
     vertexBuffers_ = {};
     vertexBuffersStale_ = false;
     viewport_ = {};
@@ -164,7 +166,11 @@ void D3D12CommandList::endRenderPass() {
 }
 
 void D3D12CommandList::setPipeline(PipelineHandle pipeline) {
-    if (dev_.pipelines().get(pipeline.id) && pipeline != pipeline_) {
+    if (!dev_.pipelines().get(pipeline.id)) {
+        return;
+    }
+    computeBound_ = {}; // Rhi.h dispatch: after any setPipeline the compute bind groups are set again
+    if (pipeline != pipeline_) {
         pipeline_ = pipeline;
         pipelineStale_ = true;
         vertexBuffersStale_ = true; // the strides come from the pipeline

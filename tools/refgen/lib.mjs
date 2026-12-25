@@ -4,9 +4,17 @@ import crypto from 'node:crypto';
 
 export const MODES = ['auto', 'firefox-headless', 'firefox-headed-offscreen'];
 
+// Plan F6b Task 3: the pinned Sample-Renderer versions (package.json); 1.2.0 is the first that renders
+// KHR_gaussian_splatting. 1.1.0 stays the default: every committed reference but sample-viewer-f06b is from it.
+export const RENDERERS = {
+  '1.1.0': { dir: '@khronosgroup/gltf-viewer', lockKey: 'node_modules/@khronosgroup/gltf-viewer', sourceTag: 'KhronosGroup/glTF-Sample-Renderer v1.1.0 (d59d1d612ab6a6c242ff561b753fd4623a0ee4bd)' },
+  '1.2.0': { dir: 'gltf-viewer-1.2.0', lockKey: 'node_modules/gltf-viewer-1.2.0', sourceTag: 'KhronosGroup/glTF-Sample-Renderer v1.2.0' },
+};
+
 const USAGE = `usage: node tools/refgen/render.mjs --models <A,B,...|all> --out <dir>
        [--width 512] [--height 512] [--mode auto|firefox-headless|firefox-headed-offscreen]
        [--firefox <firefox.exe>] [--settings <settings.json>] [--use-punctual]
+       [--renderer 1.1.0|1.2.0] [--background r,g,b]
        [--times "<Model>=t1,t2;<Model>=t1"] [--variants "<Model>=<name>,<name>;<Model>=<name>"]`;
 
 // --times (plan F4 Task 6): a decimal number > 0 (digits, optional fraction, optional exponent); no hex, NaN or
@@ -64,6 +72,24 @@ export function parseVariants(spec) {
   return out;
 }
 
+// --background r,g,b (plan F6b Task 3): display values in [0, 1].
+export function parseBackground(spec) {
+  const parts = spec.split(',').map((s) => s.trim());
+  const rgb = parts.map(Number);
+  if (rgb.length !== 3 || parts.some((s) => s === '') || rgb.some((v) => !Number.isFinite(v) || v < 0 || v > 1)) {
+    throw new Error(`--background: '${spec}' is not r,g,b with values in 0..1`);
+  }
+  return rgb;
+}
+
+// What is wrong with the geometry statistics of a render, or null. `stats` is GltfView.gatherStatistics plus
+// splatPrimitives, the KHR_gaussian_splatting primitives with at least one splat on visible nodes (plan F6b Task 3):
+// a model with splats needs no face.
+export function geometryProblem(stats) {
+  const ok = stats && stats.meshCount > 0 && (stats.faceCount > 0 || stats.splatPrimitives > 0);
+  return ok ? null : `no geometry rendered: ${JSON.stringify(stats)}`;
+}
+
 // The reference name of a variant render (settings.json entry name and <name>.png).
 export function variantName(model, variant) {
   return `${model}@variant=${variant}`;
@@ -75,7 +101,7 @@ export function timedName(model, timeText) {
 }
 
 export function parseArgs(argv) {
-  const a = { models: null, out: null, width: 512, height: 512, mode: 'auto', settings: null, firefox: null, usePunctual: false, times: null, variants: null };
+  const a = { models: null, out: null, width: 512, height: 512, mode: 'auto', settings: null, firefox: null, usePunctual: false, times: null, variants: null, renderer: '1.1.0', background: null };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     if (k === '--use-punctual') { a.usePunctual = true; continue; } // plan F3 Task 7: KHR_lights_punctual on
@@ -91,6 +117,8 @@ export function parseArgs(argv) {
       case '--mode': a.mode = v(); break;
       case '--settings': a.settings = v(); break;
       case '--firefox': a.firefox = v(); break;
+      case '--renderer': a.renderer = v(); break;
+      case '--background': a.background = parseBackground(v()); break;
       case '--times': a.times = parseTimes(v()); break;
       case '--variants': a.variants = parseVariants(v()); break;
       case '-h': case '--help': throw new Error(USAGE);
@@ -101,6 +129,7 @@ export function parseArgs(argv) {
     if (!Number.isInteger(a[d]) || a[d] < 1 || a[d] > 8192) throw new Error(`--${d} must be an integer in 1..8192`);
   }
   if (!MODES.includes(a.mode)) throw new Error(`--mode must be one of ${MODES.join(', ')}`);
+  if (!Object.hasOwn(RENDERERS, a.renderer)) throw new Error(`--renderer must be one of ${Object.keys(RENDERERS).join(', ')}`);
   if (a.times && a.models) {
     for (const m of a.times.keys()) {
       if (!a.models.includes(m)) throw new Error(`--times: model '${m}' is not in --models`);

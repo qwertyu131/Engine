@@ -49,12 +49,15 @@ add_executable(asset_unit_tests
     asset/test_bad_files.cpp
     asset/test_conformance.cpp
     asset/test_decoders.cpp
-    asset/test_async_loader.cpp)
+    asset/test_async_loader.cpp
+    asset/test_splats.cpp)
 target_link_libraries(asset_unit_tests PRIVATE engine::asset nlohmann_json::nlohmann_json doctest::doctest eng_draco meshoptimizer eng_bcdec)
 target_compile_definitions(asset_unit_tests PRIVATE
     ENG_TEST_F03_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f03"
     ENG_TEST_F04_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f04"
     ENG_TEST_F06_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f06"
+    ENG_TEST_F06B_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f06b"
+    ENG_TEST_SPLAT_TESTS="${PROJECT_SOURCE_DIR}/tests/assets/gltf-splat-tests"
     ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models"
     ENG_TEST_GLTF_VALIDATOR="${ENG_GLTF_VALIDATOR}"
     ENG_TEST_CONFORMANCE_OUT="${PROJECT_SOURCE_DIR}/build/f03/conformance.json")
@@ -62,7 +65,7 @@ if(MSVC)
     target_compile_options(asset_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 endif()
 # Plan F6 Task 3: asset.f06 (the test_loader F6 suite of Task 2) was not registered; it runs as unit.asset.f06.
-foreach(suite loader missing paths bad conformance decoders f06 async)
+foreach(suite loader missing paths bad conformance decoders f06 async splat)
     add_test(NAME unit.asset.${suite} COMMAND asset_unit_tests --test-suite=asset.${suite} --no-version=true)
     set_tests_properties(unit.asset.${suite} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endforeach()
@@ -82,7 +85,7 @@ endif()
 if(ENG_ASAN AND MSVC)
     # The MSVC ASan runtime DLL (clang_rt.asan_dynamic-x86_64.dll) sits next to cl.exe.
     get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    foreach(suite loader missing paths bad conformance decoders f06 async)
+    foreach(suite loader missing paths bad conformance decoders f06 async splat)
         set_tests_properties(unit.asset.${suite} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
     endforeach()
 endif()
@@ -92,6 +95,9 @@ add_subdirectory(scene)
 
 # --- settings (F5 Task 2) ---------------------------------------------------------------------------
 add_subdirectory(settings)
+
+# --- interactivity (F16) ----------------------------------------------------------------------------
+add_subdirectory(interactivity)
 
 # --- shaderc (F1) ------------------------------------------------------------------------------
 # Separate binary: it needs the offline toolchain. Missing tool -> exit 77 -> ctest "Skipped" with
@@ -252,6 +258,7 @@ if(TARGET shaders)
         rhi/test_depth_sample.cpp
         rhi/test_dynamic_buffer.cpp
         rhi/test_gpu_time.cpp
+        rhi/test_compute.cpp
         rhi/SceneProbes.h
         common/CrashReport.h
         common/CrashReport.cpp)
@@ -412,6 +419,7 @@ if(TARGET shaders)
     # names unit.renderer.anim.<backend> (matched by -R unit.renderer).
     add_executable(renderer_animation_tests renderer/test_animation_facade.cpp renderer/test_deform.cpp
         renderer/test_pointer_facade.cpp
+        renderer/test_picking_parity.cpp
         renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_animation_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene engine::asset
@@ -431,6 +439,16 @@ if(TARGET shaders)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+    # Plan F16 Task 5: no GPU, so an entry of its own (the entries above have the backend's name).
+    add_test(NAME unit.renderer.picking_parity
+             COMMAND renderer_animation_tests --backend=none --no-version=true)
+    set_tests_properties(unit.renderer.picking_parity PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    if(ENG_ASAN AND MSVC)
+        # The directory of the ASan runtime DLL, as in scene/CMakeLists.txt.
+        get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        set_tests_properties(unit.renderer.picking_parity PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
+    endif()
     if(TEST unit.renderer.anim.d3d11-fl10_0)
         set_tests_properties(unit.renderer.anim.d3d11-fl10_0 PROPERTIES PROCESSORS 4) # CPU IBL, see unit.renderer above
     endif()
@@ -559,6 +577,27 @@ if(TARGET shaders)
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
 
+    # Plan F16 Task 6: behaviour graphs through the facade. Its own process (cvars at Console).
+    # ctest unit.renderer.interactivity.<backend> (vulkan, d3d11, d3d12).
+    add_executable(renderer_interactivity_tests renderer/test_interactivity_facade.cpp renderer/FacadeTestUtil.h
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_interactivity_tests PRIVATE renderer_test_teardown engine::facade nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_interactivity_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_interactivity_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_interactivity_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b IN LISTS ENG_BUILT_RHI_BACKENDS)
+        add_test(NAME unit.renderer.interactivity.${b}
+                 COMMAND renderer_interactivity_tests --backend=${b} --no-version=true)
+        set_tests_properties(unit.renderer.interactivity.${b} PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+
     # Plan F6 Task 9: the per-extension switches every frame on AnimationPointerUVs (Review Focus 5; on D3D11 FL10_0 too,
     # Review Focus 4), a pointer to a disabled extension's property, reference mode keeping the switches. Its own process
     # (cvars at Console). ctest unit.renderer.material_toggles.<backend> (vulkan, d3d11, d3d12).
@@ -581,6 +620,60 @@ if(TARGET shaders)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+
+    # Plan F6b Task 3: KHR_gaussian_splatting. The math (no GPU) against the Python model's values, and the pass through the
+    # facade plus engine internals (Review Focus 2, 3, 5; its own process: cvars at Console). ctest
+    # unit.renderer.splat_math and unit.renderer.splats.<backend> (vulkan, d3d11, d3d11-fl10_0, d3d12).
+    add_executable(renderer_splat_math_tests renderer/test_splat_math.cpp)
+    target_link_libraries(renderer_splat_math_tests PRIVATE engine::renderer engine::asset engine::scene
+        nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_splat_math_tests PRIVATE
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/renderer/data")
+    add_test(NAME unit.renderer.splat_math COMMAND renderer_splat_math_tests --no-version=true)
+    set_tests_properties(unit.renderer.splat_math PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    add_executable(renderer_splat_tests renderer/test_splats.cpp renderer/FacadeTestUtil.h
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_splat_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene engine::asset
+        nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_splat_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/renderer/data"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_splat_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_splat_math_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+        target_compile_options(renderer_splat_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    # Plan F6b Task 4: the GPU radix sort and the GPU sort keys (engine internals). ctest unit.renderer.splat_sort.<backend>.
+    add_executable(renderer_splat_sort_tests renderer/test_splat_sort.cpp common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_splat_sort_tests PRIVATE renderer_test_teardown engine::renderer engine::rhi engine::scene engine::asset
+        doctest::doctest)
+    target_compile_definitions(renderer_splat_sort_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
+    add_dependencies(renderer_splat_sort_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_splat_sort_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b vulkan d3d11 d3d12)
+        if(b IN_LIST renderer_backends)
+            add_test(NAME unit.renderer.splat_sort.${b} COMMAND renderer_splat_sort_tests --backend=${b} --no-version=true)
+            set_tests_properties(unit.renderer.splat_sort.${b} PROPERTIES
+                SKIP_RETURN_CODE 77
+                FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        endif()
+    endforeach()
+    foreach(b IN LISTS renderer_backends)
+        add_test(NAME unit.renderer.splats.${b} COMMAND renderer_splat_tests --backend=${b} --no-version=true)
+        set_tests_properties(unit.renderer.splats.${b} PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+    if(TEST unit.renderer.splats.d3d11-fl10_0)
+        set_tests_properties(unit.renderer.splats.d3d11-fl10_0 PROPERTIES PROCESSORS 4) # CPU IBL, see unit.renderer above
+    endif()
 
     # Plan F5 Task 5: the shadow tile cache (r.Shadow.Cache: cached frames byte-equal to uncached ones) and the point
     # shadow budget (r.Shadow.MaxPointLights: the planner, engine-internal) on Sponza and the K-E reference scene.

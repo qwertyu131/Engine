@@ -1,4 +1,5 @@
-# engine_scene: node hierarchy, world transforms, skins / morph weights at rest pose, the fit camera (plan F3 Task 4).
+# engine_scene: node hierarchy, world transforms, skins / morph weights at rest pose, the fit camera (plan F3 Task 4), CPU picking
+# (plan F16 Task 5).
 # CPU only. C++23 (std::expected via core/Result.h).
 add_library(engine_scene STATIC
     Math.h
@@ -6,6 +7,8 @@ add_library(engine_scene STATIC
     Scene.cpp
     Animation.h
     Animation.cpp
+    Picking.h
+    Picking.cpp
     FitCamera.cpp)
 add_library(engine::scene ALIAS engine_scene)
 target_compile_features(engine_scene PUBLIC cxx_std_23)
