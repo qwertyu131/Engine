@@ -59,6 +59,8 @@ DXGI_FORMAT toDxgiFormat(Format f) {
     case Format::ETC2_RGBA8_SRGB:
     case Format::ASTC_4x4_UNORM:
     case Format::ASTC_4x4_SRGB: return DXGI_FORMAT_UNKNOWN;
+    case Format::R8_UNORM: return DXGI_FORMAT_R8_UNORM;
+    case Format::RG16_FLOAT: return DXGI_FORMAT_R16G16_FLOAT;
     }
     return DXGI_FORMAT_UNKNOWN;
 }

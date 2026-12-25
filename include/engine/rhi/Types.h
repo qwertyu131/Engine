@@ -56,6 +56,9 @@ enum class Format : uint16_t {
     ETC2_RGBA8_SRGB,
     ASTC_4x4_UNORM,
     ASTC_4x4_SRGB,
+    // Uncompressed texture / render-target formats, appended (plan F8 Task 1).
+    R8_UNORM,
+    RG16_FLOAT,
 };
 
 const char* toString(Format f); // the enumerator's name; "Unknown" for any other value

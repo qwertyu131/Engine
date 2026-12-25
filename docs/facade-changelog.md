@@ -9,6 +9,17 @@ To change a public header: edit it, raise `include/engine/Version.h` and `projec
 says, add the entry here, then run `python scripts/facade_api.py --update`, which refuses a version that is too low.
 `tests/unit/scripts/test_facade_api.py` fails until the four agree.
 
+## 1.3.0 (plan F8): post effects
+
+Declarations are only added.
+
+### F8 Task 1: shared declarations
+
+| Change | Why |
+|---|---|
+| `rhi::Format::R8_UNORM`, `rhi::Format::RG16_FLOAT` | render targets and textures of the F8 passes (ambient occlusion, motion vectors); appended, so the values of the other formats stay |
+| reference mode (`r.ReferenceMode`) forces `r.TAA.Enable` 0, `r.Bloom.Quality` 0, `r.ScreenPercentage` 100, `r.AO.Mode` Material, `r.IBL.DiffuseMode` IrradianceMap, `r.Lighting.Clustered` 0; their capability rows then start with "reference mode:" | Sample-Viewer has none of these effects |
+
 ## 1.2.1 (material gaps)
 
 No declaration in `include/engine` changes; these change what a glTF scene looks like or reports.

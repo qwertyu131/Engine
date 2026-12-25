@@ -236,13 +236,18 @@ FetchContent_Declare(simdutf_license
     SOURCE_SUBDIR _no_cmake_)
 # The Vulkan headers come from the installed SDK (find_package above). Their licence files, pinned here, are
 # of the release that this SDK holds, Vulkan-Headers vulkan-sdk-1.4.341.0 (commit b5c8f996196ba4aa6d8f97e52b5d3b6e70f7e4e2).
+set(ENG_VULKAN_HEADERS_TAG vulkan-sdk-1.4.341.0)
+if(ENG_RHI_VULKAN)
+    include("${CMAKE_CURRENT_LIST_DIR}/VulkanLicence.cmake")
+    eng_check_vulkan_licence("${Vulkan_VERSION}" "${ENG_VULKAN_HEADERS_TAG}")
+endif()
 FetchContent_Declare(vulkan_headers_license
-    URL      https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/vulkan-sdk-1.4.341.0/LICENSE.md
+    URL      https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/${ENG_VULKAN_HEADERS_TAG}/LICENSE.md
     URL_HASH SHA256=ac24e5ea920e4318e4d02c4086ae51f53cfb03feed06c18df1019e7ada1ec7bc
     DOWNLOAD_NO_EXTRACT TRUE
     SOURCE_SUBDIR _no_cmake_)
 FetchContent_Declare(vulkan_headers_apache
-    URL      https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/vulkan-sdk-1.4.341.0/LICENSES/Apache-2.0.txt
+    URL      https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/${ENG_VULKAN_HEADERS_TAG}/LICENSES/Apache-2.0.txt
     URL_HASH SHA256=cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     DOWNLOAD_NO_EXTRACT TRUE
     SOURCE_SUBDIR _no_cmake_)

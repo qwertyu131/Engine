@@ -39,6 +39,21 @@ golden_cli_test(batch_missing_reference 1 EXPECT_IN_RESULTS "missing-reference"
                 ARGS batch --manifest ${fx}/batch_manifest.json --out @WORK@/out)
 golden_cli_test(batch_bad_manifest 2 ARGS batch --manifest ${fx}/no_such_manifest.json --out @WORK@/out)
 
+# Plan F8 Task 1: the F8 pins (f08/pins.json, both lists) as headless arguments. Every test below that renders a glTF scene
+# gets them (${eng_f8_pins}), so what it checks does not depend on the defaults of the F8 effects.
+set(eng_f8_pins)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/f08/pins.json)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/f08/pins.json eng_f8_pins_json)
+foreach(eng_f8_list legacy added)
+    string(JSON eng_f8_count LENGTH "${eng_f8_pins_json}" ${eng_f8_list})
+    set(eng_f8_i 0)
+    while(eng_f8_i LESS eng_f8_count)
+        string(JSON eng_f8_pin GET "${eng_f8_pins_json}" ${eng_f8_list} ${eng_f8_i})
+        list(APPEND eng_f8_pins --cvar ${eng_f8_pin})
+        math(EXPR eng_f8_i "${eng_f8_i} + 1")
+    endwhile()
+endforeach()
+
 # headless CLI exit codes (plan F0 Task 5): 0 = ok, 2 = usage / IO, 3 = backend not available.
 function(headless_cli_test name expect)
     cmake_parse_arguments(PARSE_ARGV 2 T "" "EXPECT_IN_OUTPUT;EXPECT_FILE;EXPECT_REGEX;EXPECT_FILE_REGEX;EXPECT_FILE_REGEX2"
@@ -166,7 +181,8 @@ headless_cli_test(light_no_type 2 EXPECT_IN_OUTPUT "--light needs type=direction
 if(ENG_RHI_D3D11)
     headless_cli_test(light_gpu_d3d11 0 EXPECT_IN_OUTPUT "1 light(s) added; the scene has 2" EXPECT_FILE @WORK@/l.png
                       ARGS --backend d3d11 --scene ${PROJECT_SOURCE_DIR}/tests/assets/f03/lights/directional.gltf
-                           --width 64 --height 64 --light type=point:pos=0,0,2:intensity=5:name=extra --out @WORK@/l.png)
+                           --width 64 --height 64 ${eng_f8_pins} --light type=point:pos=0,0,2:intensity=5:name=extra
+                           --out @WORK@/l.png)
 endif()
 
 # GPU CLI entries: a backend absent on the machine is ctest Skipped, not Failed, as the unit.rhi.* / viewer.*
@@ -180,7 +196,7 @@ if(ENG_RHI_D3D11)
                       EXPECT_FILE @WORK@/m.png
                       ARGS --backend d3d11 --d3d11-feature-level 10_0
                            --scene ${PROJECT_SOURCE_DIR}/tests/assets/f03/lights/spot.gltf --width 64 --height 64
-                           --cvar r.Lighting.MaxLights=64 --out @WORK@/m.png)
+                           ${eng_f8_pins} --cvar r.Lighting.MaxLights=64 --out @WORK@/m.png)
     # T0: the CPU IBL takes every hardware thread (see unit.renderer.d3d11-fl10_0 in tests/unit/CMakeLists.txt).
     set_tests_properties(headless.cli.maxlights_t0_cmdline PROPERTIES PROCESSORS 4)
 endif()
@@ -197,13 +213,15 @@ headless_cli_test(animations_bad 2 EXPECT_IN_OUTPUT "--animations must be defaul
                   ARGS --backend vulkan --scene ${box} --animations 0,x --out @WORK@/b.png)
 if(ENG_RHI_VULKAN)
     headless_cli_test(time_huge 0 EXPECT_FILE @WORK@/b.png
-                      ARGS --backend vulkan --scene ${box} --width 64 --height 64 --time 1e30 --out @WORK@/b.png)
+                      ARGS --backend vulkan --scene ${box} --width 64 --height 64 ${eng_f8_pins} --time 1e30
+                           --out @WORK@/b.png)
     headless_cli_test(animations_bad_index 2 EXPECT_IN_OUTPUT "animation 5 does not exist (1 animations)"
                       ARGS --backend vulkan --scene ${box} --width 64 --height 64 --animations 5 --out @WORK@/b.png)
+    string(REPLACE ";" "|" pins "${eng_f8_pins}")
     add_test(NAME headless.cli.time_negative_equals_zero
              COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:headless> -DWORK=${work}/headless_time_negative
-                     "-DARGS_A=--backend|vulkan|--scene|${box}|--width|128|--height|128|--time|-5|--out|@WORK@/neg.png"
-                     "-DARGS_B=--backend|vulkan|--scene|${box}|--width|128|--height|128|--time|0|--out|@WORK@/zero.png"
+                     "-DARGS_A=${pins}|--backend|vulkan|--scene|${box}|--width|128|--height|128|--time|-5|--out|@WORK@/neg.png"
+                     "-DARGS_B=${pins}|--backend|vulkan|--scene|${box}|--width|128|--height|128|--time|0|--out|@WORK@/zero.png"
                      -DOUT_A=@WORK@/neg.png -DOUT_B=@WORK@/zero.png
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/headless_same_png.cmake)
 endif()
@@ -216,7 +234,8 @@ headless_cli_test(gltf_camera_bad 2 EXPECT_IN_OUTPUT "--gltf-camera must be an i
                   ARGS --backend vulkan --scene ${cameras} --gltf-camera x --out @WORK@/c.png)
 if(ENG_RHI_VULKAN)
     headless_cli_test(gltf_camera_ortho 0 EXPECT_IN_OUTPUT "camera 1: orthographic" EXPECT_FILE @WORK@/c.png
-                      ARGS --backend vulkan --scene ${cameras} --width 64 --height 64 --gltf-camera 1 --out @WORK@/c.png)
+                      ARGS --backend vulkan --scene ${cameras} --width 64 --height 64 ${eng_f8_pins} --gltf-camera 1
+                           --out @WORK@/c.png)
     headless_cli_test(gltf_camera_bad_index 2 EXPECT_IN_OUTPUT "camera 2 does not exist (2 cameras)"
                       ARGS --backend vulkan --scene ${cameras} --width 64 --height 64 --gltf-camera 2 --out @WORK@/c.png)
 endif()
@@ -230,7 +249,8 @@ if(ENG_RHI_VULKAN)
     headless_cli_test(variant_bad_index 2 EXPECT_IN_OUTPUT "--variant: no variant 3 (have: midnight, beach, street)"
                       ARGS --backend vulkan --scene ${shoe} --width 64 --height 64 --variant 3 --out @WORK@/v.png)
     headless_cli_test(variant_ok 0 EXPECT_IN_OUTPUT "variant 1: beach" EXPECT_FILE @WORK@/v.png
-                      ARGS --backend vulkan --scene ${shoe} --width 64 --height 64 --variant beach --out @WORK@/v.png)
+                      ARGS --backend vulkan --scene ${shoe} --width 64 --height 64 ${eng_f8_pins} --variant beach
+                           --out @WORK@/v.png)
 endif()
 
 # headless --layer (plan F4 Task 7): exclusive with --animations and a malformed spec are usage errors before any device
@@ -251,7 +271,7 @@ if(ENG_RHI_VULKAN)
     # FrameStats::animationCpuMs as a finite number.
     headless_cli_test(bench_anim 0 EXPECT_REGEX "anim_cpu_ms_avg=[0-9]+\\.[0-9]+" EXPECT_FILE @WORK@/fox.png
                       ARGS --backend vulkan --scene ${PROJECT_SOURCE_DIR}/tests/assets/f04/fox-x10.gltf --width 64
-                           --height 64 --bench 5 --out @WORK@/fox.png)
+                           --height 64 ${eng_f8_pins} --bench 5 --out @WORK@/fox.png)
 endif()
 
 # headless --interact (plan F16 Task 6): a script against the behaviour graph of the asset. A bad script and the options
@@ -280,11 +300,12 @@ headless_cli_test(interact_cpu 2 EXPECT_IN_OUTPUT "--interact needs a GPU backen
 if(ENG_RHI_VULKAN)
     headless_cli_test(interact_ok 0 EXPECT_REGEX "event .opened. {.amount.:1.5}.*variable .total. = 1.5.*variable .late. = true"
                       EXPECT_FILE @WORK@/i.png
-                      ARGS --backend vulkan --scene ${f16}/facade.gltf --width 64 --height 64 --interact ${interact}/events.json
-                           --out @WORK@/i.png)
+                      ARGS --backend vulkan --scene ${f16}/facade.gltf --width 64 --height 64 ${eng_f8_pins}
+                           --interact ${interact}/events.json --out @WORK@/i.png)
     headless_cli_test(interact_failed_expect 2 EXPECT_IN_OUTPUT "interact: expect failed: {\"equals\":2,\"variable\":\"count\"} (got 1)"
                       EXPECT_FILE @WORK@/i.png
-                      ARGS --backend vulkan --scene ${f16}/click.gltf --interact ${interact}/failed_expect.json --out @WORK@/i.png)
+                      ARGS --backend vulkan --scene ${f16}/click.gltf ${eng_f8_pins} --interact ${interact}/failed_expect.json
+                           --out @WORK@/i.png)
     headless_cli_test(interact_unknown_event 2 EXPECT_IN_OUTPUT "the graph has no event 'nope'"
                       ARGS --backend vulkan --scene ${f16}/facade.gltf --interact ${interact}/unknown_event.json --out @WORK@/i.png)
     headless_cli_test(interact_unknown_variable 2 EXPECT_IN_OUTPUT "the graph has no variable 'nope'"
@@ -305,7 +326,8 @@ if(ENG_RHI_VULKAN)
         string(JSON warning GET "${expected}" fixtures ${i} warning)
         get_filename_component(name ${file} NAME_WE)
         headless_cli_test(interactivity_bad_${name} 0 EXPECT_IN_OUTPUT "${warning}" EXPECT_FILE @WORK@/i.png
-                          ARGS --backend vulkan --scene ${f16}/bad/${file} --width 64 --height 64 --out @WORK@/i.png)
+                          ARGS --backend vulkan --scene ${f16}/bad/${file} --width 64 --height 64 ${eng_f8_pins}
+                               --out @WORK@/i.png)
         headless_cli_test(interact_bad_${name} 2 EXPECT_IN_OUTPUT "--interact: startInteractivity: invalid graph: "
                           ARGS --backend vulkan --scene ${f16}/bad/${file} --interact ${interact}/empty.json --out @WORK@/i.png)
         list(APPEND interact_bad interactivity_bad_${name} interact_bad_${name})
@@ -381,7 +403,7 @@ if(ENG_BUILT_RHI_BACKENDS)
                       EXPECT_IN_OUTPUT "frame_stats draws="
                       EXPECT_FILE @WORK@/ref.png
                       ARGS --backend ${eng_cvars_backend} --scene ${PROJECT_SOURCE_DIR}/tests/assets/f05/reference_scene.gltf
-                           --width 160 --height 90 --bench 5 --gltf-camera 0 --out @WORK@/ref.png)
+                           --width 160 --height 90 ${eng_f8_pins} --bench 5 --gltf-camera 0 --out @WORK@/ref.png)
     set_tests_properties(headless.cli.bench_reference PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
 endif()
 

@@ -129,15 +129,23 @@ BACKGROUND = (51, 51, 51)
 UI_PROBE = (200, 18)  # title bar of the Device panel (near black; the background is (51, 51, 51))
 
 
-def _decode():
+def _run_golden():
     spec = importlib.util.spec_from_file_location("run_golden", REPO / "scripts" / "run_golden.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules["run_golden"] = mod  # its dataclasses need the module registered
     spec.loader.exec_module(mod)
-    return mod.decode_png
+    return mod
 
 
-decode_png = _decode()
+_golden = _run_golden()
+decode_png = _golden.decode_png
+
+
+def pinned(cmd: list[str]) -> list[str]:
+    """`cmd` with the F8 pins (plan F8 Task 1: tests/golden/f08/pins.json) before its own arguments, so the probes and the
+    timing checks written before F8 see the renders they were made for; a --cvar of `cmd` comes later and wins."""
+    pins = [a for pin in _golden.load_pins(_golden.PINS_FILE, added=True) for a in ("--cvar", pin)]
+    return [cmd[0], *pins, *cmd[1:]]
 
 
 def _make_f04():
@@ -452,7 +460,7 @@ def run(cmd: list[str], during=None) -> tuple[int | None, str]:
     import threading
     cmd = [cmd[0], "--marked-input", *cmd[1:]]
     print("run:", subprocess.list2cmdline(cmd), flush=True)
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+    proc = subprocess.Popen(pinned(cmd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             errors="replace")
     drive_viewer(proc.pid)
     lines: list[str] = []
@@ -1252,7 +1260,7 @@ def check_own_window(base: list[str], work: Path) -> int:
 
     other_cmd = cmd("other", "1500")
     # The other viewer starts first, runs longer (vsync on: 1500 frames, about 25 s) and gets no input.
-    other = subprocess.Popen([other_cmd[0], "--marked-input", *other_cmd[1:]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    other = subprocess.Popen(pinned([other_cmd[0], "--marked-input", *other_cmd[1:]]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              encoding="utf-8", errors="replace")
     lines: list[str] = []
     first = threading.Event()

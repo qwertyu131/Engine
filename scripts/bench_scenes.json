@@ -1,11 +1,12 @@
 {
-  "comment": "K-E bench scenes (plan F5 Task 1; the F4 set of worklist f04.t08, build/f4_t8/bench.py). Paths are repo-relative; args follow --scene. Sponza uses the f03.t08 light set: one sun and 8 point lights. Plan F5 Task 6: reference-sg2 = the K-E reference scene (tests/assets/f05/reference_scene.gltf, glTF camera 0) at High: sg.ShadowQuality=2 and sg.LightingQuality=2 as --cvar (the F4 gate binary has these two cvars but not --sg; the other five groups change no image or cost yet). Plan F6 Task 7: DragonAttenuation (KHR_materials_transmission + volume: the transmission pass at r.Transmission.Quality 3, reference mode) was the new baseline scene of F6; it is gated from F7 on. Plan F6b Task 5: splats-1m-sg2 = 1,000,000 splats (KHR_gaussian_splatting, SH degree 3) at sg.EffectsQuality=2, seen by the file's own camera (the overdraw of 20..30 is defined there); 30 warm-up frames, because the first frame uploads the splats. The F6 binary draws the file as points.",
+  "comment": "K-E bench scenes (plan F5 Task 1; the F4 set of worklist f04.t08, build/f4_t8/bench.py). Paths are repo-relative; args follow --scene. Sponza uses the f03.t08 light set: one sun and 8 point lights. Plan F5 Task 6: reference-sg2 = the K-E reference scene (tests/assets/f05/reference_scene.gltf, glTF camera 0) at High: sg.ShadowQuality=2 and sg.LightingQuality=2 as --cvar (the F4 gate binary has these two cvars but not --sg; the other five groups change no image or cost yet). Plan F6 Task 7: DragonAttenuation (KHR_materials_transmission + volume: the transmission pass at r.Transmission.Quality 3, reference mode) was the new baseline scene of F6; it is gated from F7 on. Plan F6b Task 5: splats-1m-sg2 = 1,000,000 splats (KHR_gaussian_splatting, SH degree 3) at sg.EffectsQuality=2, seen by the file's own camera (the overdraw of 20..30 is defined there); 30 warm-up frames, because the first frame uploads the splats. Its baseline binary is the F6b one (the F6 binary draws the file as points). Plan F8 Task 1: the pinned scenes measure what they measured before F8 (tests/golden/f08/pins.json); a pass against the F6 or F6b binary needs --only-backend vulkan --only-backend d3d11 (no d3d12 there). reference-high and reference-high-87 are the reference scene with all seven groups at 2, unpinned, at 100 and 87 % screen percentage: only for --absolute, 8.33 ms at 2560x1440 (spec K-E: 120 fps at High).",
   "scenes": [
     {
       "name": "DamagedHelmet",
       "scene": "tests/assets/glTF-Sample-Assets/Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb",
       "args": ["--cvar", "r.ReferenceMode=1"],
-      "backends": ["vulkan", "d3d11"]
+      "backends": ["vulkan", "d3d11", "d3d12"],
+      "pins": true
     },
     {
       "name": "Sponza",
@@ -21,7 +22,8 @@
         "--light", "type=point:pos=10,2,-2.5:color=1,0.8,0.6:intensity=20",
         "--light", "type=point:pos=10,2,2.5:color=1,0.8,0.6:intensity=20"
       ],
-      "backends": ["vulkan", "d3d11"]
+      "backends": ["vulkan", "d3d11", "d3d12"],
+      "pins": true
     },
     {
       "name": "Sponza-noshadow",
@@ -38,39 +40,58 @@
         "--light", "type=point:pos=10,2,2.5:color=1,0.8,0.6:intensity=20",
         "--cvar", "r.Shadow.Enable=0"
       ],
-      "backends": ["vulkan", "d3d11"]
+      "backends": ["vulkan", "d3d11", "d3d12"],
+      "pins": true
     },
     {
       "name": "pbr-spheres",
       "scene": "builtin:pbr-spheres",
       "args": [],
-      "backends": ["vulkan", "d3d11"]
+      "backends": ["vulkan", "d3d11", "d3d12"],
+      "pins": true
     },
     {
       "name": "fox-x10",
       "scene": "tests/assets/f04/fox-x10.gltf",
       "args": [],
-      "backends": ["vulkan", "d3d11"]
+      "backends": ["vulkan", "d3d11", "d3d12"],
+      "pins": true
     },
     {
       "name": "reference-sg2",
       "scene": "tests/assets/f05/reference_scene.gltf",
       "args": ["--gltf-camera", "0", "--cvar", "sg.ShadowQuality=2", "--cvar", "sg.LightingQuality=2"],
-      "backends": ["vulkan", "d3d11"]
+      "backends": ["vulkan", "d3d11", "d3d12"],
+      "pins": true
     },
     {
       "name": "DragonAttenuation",
       "scene": "tests/assets/glTF-Sample-Assets/Models/DragonAttenuation/glTF-Binary/DragonAttenuation.glb",
       "args": ["--cvar", "r.ReferenceMode=1"],
-      "backends": ["vulkan", "d3d11"]
+      "backends": ["vulkan", "d3d11", "d3d12"],
+      "pins": true
     },
     {
       "name": "splats-1m-sg2",
       "scene": "build/f06b_bench/bench_1m.glb",
       "args": ["--gltf-camera", "0", "--cvar", "sg.EffectsQuality=2", "--cvar", "r.Bench.WarmupFrames=30"],
-      "backends": ["vulkan", "d3d11"],
-      "baseline": "F6b",
+      "backends": ["vulkan", "d3d11", "d3d12"],
+      "pins": true,
       "generated": "python scripts/make_f06b_assets.py --bench build/f06b_bench"
+    },
+    {
+      "name": "reference-high",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "args": ["--gltf-camera", "0", "--sg", "2", "--cvar", "r.ScreenPercentage=100", "--cvar", "r.Bench.WarmupFrames=30"],
+      "backends": ["vulkan", "d3d11", "d3d12"],
+      "budgetMs": 8.33
+    },
+    {
+      "name": "reference-high-87",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "args": ["--gltf-camera", "0", "--sg", "2", "--cvar", "r.ScreenPercentage=87", "--cvar", "r.Bench.WarmupFrames=30"],
+      "backends": ["vulkan", "d3d11", "d3d12"],
+      "budgetMs": 8.33
     }
   ]
 }

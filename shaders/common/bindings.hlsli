@@ -54,6 +54,12 @@ cbuffer Frame : register(b0, space0)
     float4 iblParams;      // x = exposure, y = environment intensity, z = specular mip count, w unused
     uint4 frameFlags;      // x = 1: apply the gamma 2.2 output encode (UNORM target, as Sample-Viewer), y = tonemap
                            // operator (shaders/post/tonemap.hlsl: 0 PbrNeutral, 1 Aces, 2 None)
+    // Plan F8: 0 until the effect that reads them is on.
+    float4 shIrradiance[9]; // rgb = the SH irradiance coefficients (r.IBL.DiffuseMode = SH)
+    uint4 featureFlags;     // x bit 0 = SH irradiance, bit 1 = SSAO, bit 2 = clustered lighting
+    float4 clusterScale;    // xy = tile size in pixels, z = depth slice scale, w = depth slice bias
+    uint4 clusterDim;       // xyz = clusters per axis, w = lights in the scene list
+    float4 aoScale;         // xy = 1 / render size
 };
 TextureCube<float4> specularEnvTexture : register(t1, space0);   // GGX-prefiltered radiance (u_GGXEnvSampler)
 TextureCube<float4> irradianceEnvTexture : register(t2, space0); // Lambertian irradiance (u_LambertianEnvSampler)

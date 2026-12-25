@@ -128,6 +128,7 @@ using namespace facade_impl;
 struct Renderer::Impl {
     RendererDesc desc;
     std::unique_ptr<IDevice> dev;
+    std::unique_ptr<renderer::TransientPool> pool; // plan F8 Task 2: the textures of the frame graph; goes before `dev`
     Settings settings;
     CVar* background = nullptr;
     CVar* backgroundColor = nullptr;
@@ -246,6 +247,7 @@ struct Renderer::Impl {
 
     void releaseGpuObjects() {
         scenes.clear();
+        pool.reset();
 #if defined(_WIN32)
         ui.reset();
 #endif
@@ -396,9 +398,7 @@ struct Renderer::Impl {
                 return std::unexpected(mr.error());
             }
             (*mr)->adoptState(*s.model);
-            if (auto r = (*mr)->resize(width, height); !r) {
-                return std::unexpected(r.error());
-            }
+            (*mr)->resize(width, height);
             s.model = std::move(*mr);
             ++rebuilt;
             ENG_LOG_INFO("{}: pipeline rebuild (RequiresPipelineRebuild cvar or material variant changed)", a.info.source);
@@ -409,23 +409,23 @@ struct Renderer::Impl {
         return rebuilt;
     }
 
-    Result<void> recordScene(ICommandList& cmd, TextureHandle color, Format f) {
+    // Adds the active scene's passes into `color`, whose format is `f`. The scene stays as it is until the graph has run.
+    Result<void> addScene(renderer::FrameGraph& graph, renderer::FgTexture color, Format f) {
         auto it = scenes.find(active);
         if (it == scenes.end()) {
             // No scene: the background colour only.
-            RenderPassDesc rp;
-            ColorAttachment ca;
-            ca.texture = color;
-            clearValue(f, ca.clear);
-            rp.colors.push_back(ca);
-            cmd.beginRenderPass(rp);
-            cmd.endRenderPass();
+            std::array<float, 4> clear;
+            clearValue(f, clear.data());
+            graph.raster("background", [](renderer::FgContext&) -> Result<void> { return {}; })
+                .color(color, renderer::FgLoad::Clear, clear);
             return {};
         }
         SceneEntry& s = it->second;
         if (s.builtin) {
             s.builtin->setTime(static_cast<float>(time));
-            return s.builtin->record(cmd, color);
+            graph.raw("builtin scene", [&s, color](renderer::FgContext& c) { return s.builtin->record(c.cmd(), c.texture(color)); })
+                .use(color, renderer::FgAccess::Color);
+            return {};
         }
         // Plan F4 Task 3: the pose at `time` (inside the frame: updateBuffer), before the frame's draw lists.
         if (auto r = s.model->update(time, renderer::renderCVars().animationLoop->getBool()); !r) {
@@ -466,14 +466,37 @@ struct Renderer::Impl {
         fp.zfar = camera.zfar > 0.0f ? camera.zfar : camera.znear * 10000.0f;
         fp.lighting = renderer::effectiveLighting();
         clearValue(f, fp.clear);
-        Result<void> r = s.model->record(cmd, color, fp);
-        stats.pipelineCount = s.model->pipelineCount(); // plan F5 Task 3
-        stats.shadowTiles = s.model->lastShadowTiles(); // plan F5 Task 5
-        stats.shadowTilesDrawn = s.model->lastShadowTilesDrawn();
-        stats.shadowDraws = s.model->lastShadowDraws();
-        stats.transmissionMs = s.model->lastTransmissionMs(); // plan F6 Task 7
-        stats.splatsDrawn = s.model->lastSplatsDrawn(); // plan F6b Task 3
-        stats.splatCpuMs = s.model->lastSplatMs();
+        return s.model->addPasses(graph, color, fp);
+    }
+
+    // FrameStats of the active glTF scene, once its passes are recorded.
+    void sceneStats() {
+        const auto it = scenes.find(active);
+        if (it == scenes.end() || !it->second.model) {
+            return;
+        }
+        const renderer::ModelRenderer& model = *it->second.model;
+        stats.pipelineCount = model.pipelineCount(); // plan F5 Task 3
+        stats.shadowTiles = model.lastShadowTiles(); // plan F5 Task 5
+        stats.shadowTilesDrawn = model.lastShadowTilesDrawn();
+        stats.shadowDraws = model.lastShadowDraws();
+        stats.transmissionMs = model.lastTransmissionMs(); // plan F6 Task 7
+        stats.splatsDrawn = model.lastSplatsDrawn(); // plan F6b Task 3
+        stats.splatCpuMs = model.lastSplatMs();
+    }
+
+    // Runs the frame's graph (`added` = the result of adding its passes). `state` is the tracked state of the output, which
+    // ends in `last` also after an error.
+    Result<void> runGraph(renderer::FrameGraph& graph, ICommandList& cmd, Result<void> added, TextureHandle output,
+                          ResourceState& state, ResourceState last) {
+        Result<void> r = added ? graph.execute(cmd) : std::move(added);
+        pool->endFrame();
+        sceneStats();
+        if (state != last) {
+            const TextureBarrier b{output, state, last};
+            cmd.barrier({&b, 1});
+            state = last;
+        }
         return r;
     }
 };

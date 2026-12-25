@@ -326,6 +326,24 @@
       "depth": false,
       "vertex": false,
       "mipGen": false
+    },
+    "R8_UNORM": {
+      "sample": true,
+      "filter": true,
+      "render": true,
+      "blend": true,
+      "depth": false,
+      "vertex": true,
+      "mipGen": true
+    },
+    "RG16_FLOAT": {
+      "sample": true,
+      "filter": true,
+      "render": true,
+      "blend": true,
+      "depth": false,
+      "vertex": true,
+      "mipGen": true
     }
   },
   "bc": true,

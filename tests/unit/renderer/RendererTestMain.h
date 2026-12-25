@@ -1,14 +1,20 @@
 #pragma once
 // main() of the renderer test binaries (plan F7 Task 5): the backend configurations of --backend=<name>, the probe that
 // decides skip / failure, and the exit code.
+// Plan F8 Task 1: every device gets the F8 pins (tests/golden/f08/pins.json, both lists) at CommandLine before the first
+// test, so the probes and timings written before F8 see the renders they were made for. A test sets a pinned cvar at
+// CommandLine or higher.
 //   exit 0 pass, 1 a test failed, 2 usage, 4 every test passed but a D3D12 device left live objects behind, 77 the backend
 //   is absent on this machine (ctest Skipped).
 #include <engine/Renderer.h>
 
 #include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
 
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <optional>
 #include <string>
@@ -34,7 +40,29 @@ inline constexpr BackendConfig kBackendConfigs[] = {
     {"d3d12", rhi::Backend::D3D12},
 };
 
-// Creates a renderer of `desc` once: 0, 77 (absent backend) or 1. The device must be of the backend that was asked for.
+// False (with a line on stdout) when the file or a cvar is missing. The renderer cvars exist: call it after a create().
+inline bool applyPins(Settings& settings) {
+    const std::string_view assets = ENG_TEST_ASSET_DIR;
+    const auto file = std::filesystem::path(std::u8string(assets.begin(), assets.end())).parent_path() / "golden/f08/pins.json";
+    std::ifstream in(file);
+    const nlohmann::json pins = nlohmann::json::parse(in, nullptr, false);
+    if (!pins.is_object() || !pins.contains("legacy") || !pins.contains("added")) {
+        std::printf("FAIL: cannot read tests/golden/f08/pins.json\n");
+        return false;
+    }
+    for (const char* list : {"legacy", "added"}) {
+        for (const std::string pin : pins[list]) {
+            const size_t eq = pin.find('=');
+            if (eq == std::string::npos || !settings.set(pin.substr(0, eq), pin.substr(eq + 1), CVarSource::CommandLine)) {
+                std::printf("FAIL: pin %s of tests/golden/f08/pins.json rejected\n", pin.c_str());
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Creates a renderer of `desc` once and applies the pins: 0, 77 (absent backend) or 1. The device must be of the backend that was asked for.
 inline int probeBackend(const RendererDesc& desc, std::string_view name) {
     const std::string n(name);
     auto r = Renderer::create(desc);
@@ -53,7 +81,7 @@ inline int probeBackend(const RendererDesc& desc, std::string_view name) {
         std::printf("FAIL: backend %s: the device is %s\n", n.c_str(), rhi::toString(c.backend));
         return 1;
     }
-    return 0;
+    return applyPins((*r)->settings()) ? 0 : 1;
 }
 
 inline int teardownExit(int rc) {

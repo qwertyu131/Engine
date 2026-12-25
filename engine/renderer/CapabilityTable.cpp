@@ -395,6 +395,39 @@ void deformRow(FeatureStatus& out, const ResolveInput& in, bool skin) {
     }
 }
 
+// Plan F8 Task 1: the rows of the effects that reference mode forces to the Sample-Viewer behaviour. False when reference
+// mode is off, or when the cvar has another value (Console outranks reference mode).
+bool referenceRow(FeatureStatus& out, const CapabilityRow& row) {
+    struct ReferenceRow {
+        std::string_view cvar;
+        S state;
+        std::string_view detail;
+    };
+    static constexpr ReferenceRow kEffectRows[] = {
+        {"r.TAA.Enable", S::Off, "reference mode: Sample-Viewer has no TAA"},
+        {"r.Bloom.Quality", S::Off, "reference mode: Sample-Viewer has no bloom"},
+        {"r.ScreenPercentage", S::Off, "reference mode: rendered at 100 %"},
+        {"r.AO.Mode", S::On, "reference mode: glTF occlusion texture only"},
+        {"r.IBL.DiffuseMode", S::On, "reference mode: irradiance map"},
+        {"r.Lighting.Clustered", S::Off, "reference mode: forward lighting"},
+    };
+    if (row.cvar.empty() || !renderCVars().referenceMode->getBool()) {
+        return false;
+    }
+    const auto r = std::find_if(std::begin(kEffectRows), std::end(kEffectRows), [&](const ReferenceRow& x) { return x.cvar == row.cvar; });
+    if (r == std::end(kEffectRows)) {
+        return false;
+    }
+    const std::span<const ReferenceValue> values = referenceModeValues();
+    const auto v = std::find_if(values.begin(), values.end(), [&](const ReferenceValue& x) { return x.cvar == row.cvar; });
+    if (v == values.end() || cvarText(row.cvar) != v->value) {
+        return false;
+    }
+    out.state = r->state;
+    out.detail = r->detail;
+    return true;
+}
+
 void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveInput& in, bool whenApplied) {
     const RenderCVars& c = renderCVars();
     switch (row.detail) {
@@ -655,7 +688,9 @@ std::vector<FeatureStatus> resolveCapabilities(const ResolveInput& in) {
                 whenApplied = true;
             }
         }
-        computeDetail(f, row, in, whenApplied);
+        if (!referenceRow(f, row)) {
+            computeDetail(f, row, in, whenApplied);
+        }
         out.push_back(std::move(f));
     }
     if (in.usage) {

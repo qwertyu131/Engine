@@ -74,6 +74,13 @@ constexpr ReferenceValue kReference[] = {
     // Plan F6b Task 3: a reference image has every splat and every SH degree.
     {"r.Splat.MaxSplats", "4194304", "Sample-Viewer 1.2.0 has no splat budget"},
     {"r.Splat.SHDegree", "3", "Sample-Viewer 1.2.0 evaluates every degree of the file"},
+    // Plan F8 Task 1: Sample-Viewer has none of the F8 effects (the "legacy" list of tests/golden/f08/pins.json).
+    {"r.TAA.Enable", "0", "Sample-Viewer has no TAA"},
+    {"r.Bloom.Quality", "0", "Sample-Viewer has no bloom"},
+    {"r.ScreenPercentage", "100", "Sample-Viewer renders at the canvas size"},
+    {"r.AO.Mode", "Material", "Sample-Viewer reads the glTF occlusion texture only"},
+    {"r.IBL.DiffuseMode", "IrradianceMap", "Sample-Viewer samples the Lambertian prefiltered cube"},
+    {"r.Lighting.Clustered", "0", "Sample-Viewer loops over every light"},
 };
 
 } // namespace

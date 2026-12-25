@@ -50,6 +50,8 @@ const char* toString(Format f) {
     case Format::ETC2_RGBA8_SRGB: return "ETC2_RGBA8_SRGB";
     case Format::ASTC_4x4_UNORM: return "ASTC_4x4_UNORM";
     case Format::ASTC_4x4_SRGB: return "ASTC_4x4_SRGB";
+    case Format::R8_UNORM: return "R8_UNORM";
+    case Format::RG16_FLOAT: return "RG16_FLOAT";
     }
     return "Unknown";
 }
@@ -63,14 +65,16 @@ std::span<const Format> allFormats() {
         Format::BC1_UNORM,   Format::BC1_SRGB,    Format::BC2_UNORM,   Format::BC2_SRGB,   Format::BC3_UNORM,
         Format::BC3_SRGB,    Format::BC4_UNORM,   Format::BC5_UNORM,   Format::BC6H_UFLOAT, Format::BC7_UNORM,
         Format::BC7_SRGB,    Format::ETC2_RGBA8_UNORM, Format::ETC2_RGBA8_SRGB, Format::ASTC_4x4_UNORM,
-        Format::ASTC_4x4_SRGB};
-    static_assert(std::size(kAll) == static_cast<size_t>(Format::ASTC_4x4_SRGB), "allFormats(): a Format is missing");
+        Format::ASTC_4x4_SRGB, Format::R8_UNORM,  Format::RG16_FLOAT};
+    static_assert(std::size(kAll) == static_cast<size_t>(Format::RG16_FLOAT), "allFormats(): a Format is missing");
     return kAll;
 }
 
 uint32_t formatBytes(Format f) {
     switch (f) {
     case Format::Unknown: return 0;
+    case Format::R8_UNORM: return 1;
+    case Format::RG16_FLOAT:
     case Format::RGBA8_UNORM:
     case Format::RGBA8_SRGB:
     case Format::BGRA8_UNORM:
@@ -111,8 +115,8 @@ uint32_t formatBytes(Format f) {
 
 FormatBlock formatBlock(Format f) {
     const uint32_t bytes = formatBytes(f);
-    return static_cast<uint32_t>(f) >= static_cast<uint32_t>(Format::BC1_UNORM) ? FormatBlock{4, 4, bytes}
-                                                                                 : FormatBlock{1, 1, bytes};
+    const bool compressed = f >= Format::BC1_UNORM && f <= Format::ASTC_4x4_SRGB;
+    return compressed ? FormatBlock{4, 4, bytes} : FormatBlock{1, 1, bytes};
 }
 
 bool isSrgbFormat(Format f) {

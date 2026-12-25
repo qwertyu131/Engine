@@ -11,7 +11,8 @@
 //               plan F6 Task 8: every body is filled, so every LAYER1_TRANS1 pixel stage reflects exactly 16 samplers;
 //   base keys   every LAYER0_TRANS0 key has exactly the space 0..3 resource lists of its Task 3 key
 //               (tests/unit/renderer/data/pbr_base_bindings_t3.json, copied from the packs at the Task 3 commit, the last
-//               change to the base Material cbuffer): the feature-group declarations do not move a base binding.
+//               change to the base Material cbuffer): the feature-group declarations do not move a base binding. The Frame
+//               cbuffer has grown since (plan F8 Task 1 appended 208 bytes); its binding is the Task 3 one.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "renderer/Permutation.h"
 #include "rhi/ShaderLibrary.h"
@@ -123,7 +124,13 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
         if (!bits.layer && !bits.transmission && target != "dxil") {
             const std::string t3 = key.substr(0, key.size() - std::string("_LAYER0_TRANS0").size());
             REQUIRE(key.ends_with("_LAYER0_TRANS0"));
-            const nlohmann::json& want = base.at("targets").at(target).at(t3).at(entry);
+            nlohmann::json want = base.at("targets").at(target).at(t3).at(entry);
+            for (nlohmann::json& r : want) {
+                if (r.at("name") == "Frame") {
+                    CHECK(r.at("sizeBytes") == 176);
+                    r["sizeBytes"] = 176 + 144 + 64; // plan F8 Task 1: the appended tail
+                }
+            }
             CHECK_MESSAGE(resources == want, "base key bindings moved:\n" << resources.dump(1) << "\nTask 3:\n"
                                                                             << want.dump(1));
             ++baseKeys;
