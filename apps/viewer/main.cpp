@@ -866,10 +866,10 @@ int run(const std::vector<std::string>& args) {
             }
             host->renderer.reset();
             host->window.reset();
+            interact = {}; // its scene went with the old renderer; openSession sets the new one
             const auto opened = openSession(to, at, state);
             if (opened && !scene) {
-                interact = {}; // its scene went with the old renderer
-                return {};     // closed while the scene loaded
+                return {}; // closed while the scene loaded
             }
             if (opened) {
                 ui.backendError.clear();
