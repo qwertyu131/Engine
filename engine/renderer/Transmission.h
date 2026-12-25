@@ -20,11 +20,12 @@
 // The quality is read every frame (not RequiresPipelineRebuild: every sg.EffectsQuality row sets it, and the F5
 // invariant of test_settings_churn is that no scalability row rebuilds a scene); ensure() recreates the target when the
 // settings change. Sample-Renderer renders the target with 4x MSAA (internalMSAA); this renderer has no MSAA (F8).
+#include "FrameGraph.h"
 #include "rhi/Rhi.h"
 
 #include <array>
+#include <chrono>
 #include <cstdint>
-#include <functional>
 
 namespace eng::renderer {
 
@@ -50,16 +51,18 @@ public:
     TransmissionPass(const TransmissionPass&) = delete;
     TransmissionPass& operator=(const TransmissionPass&) = delete;
 
-    // (Re)creates the target, its D32 depth buffer and its sampler when `s` differs from the current settings (or
+    // (Re)creates the target and its sampler when `s` differs from the current settings (or
     // nothing exists yet). The old objects are destroyed deferred (frames in flight keep them).
     Result<void> ensure(rhi::IDevice& device, const TransmissionSettings& s);
-    // Records the background + opaque (+ blend) draws (`drawScene`, inside a render pass on the target with the
-    // viewport / scissor set, colour cleared to `clear`, depth to 1) with linear output into the target, then
-    // generateMips (or, without mips, a barrier); the target ends in ShaderRead. Plan F6 Task 7 (implementer's record):
-    // `clear` added to the plan's signature (Sample-Renderer clears the target with the frame's clear colour,
-    // clearFrame l. 4112-4124).
-    Result<void> record(rhi::ICommandList& cmd, const std::array<float, 4>& clear,
-                        const std::function<Result<void>(rhi::ICommandList&)>& drawScene);
+    // Adds the pass "transmission": the background + opaque (+ blend) draws (`drawScene`, with the viewport / scissor set,
+    // colour cleared to `clear`, depth to 1) with linear output into the target; then, with mips, "transmission.mips".
+    // `shadowAtlas` (may be null) is what the draws sample. Returns the target for the passes that read it. Plan F6 Task 7
+    // (implementer's record): `clear` added to the plan's signature (Sample-Renderer clears the target with the frame's
+    // clear colour, clearFrame l. 4112-4124).
+    Result<FgTexture> addPasses(FrameGraph& graph, const std::array<float, 4>& clear, FgTexture shadowAtlas,
+                                FgExecute drawScene);
+    // When the last of these passes was recorded.
+    std::chrono::steady_clock::time_point recorded() const { return recorded_; }
     void release(rhi::IDevice& device);
 
     rhi::TextureHandle target() const { return target_; }
@@ -68,11 +71,11 @@ public:
     bool allocated() const { return target_.id != 0; }
 
 private:
-    rhi::TextureHandle target_, depth_;
+    rhi::TextureHandle target_;
     rhi::SamplerHandle sampler_;
     TransmissionSettings settings_;
-    rhi::ResourceState targetState_ = rhi::ResourceState::Undefined;
-    rhi::ResourceState depthState_ = rhi::ResourceState::Undefined;
+    rhi::ResourceState targetState_ = rhi::ResourceState::Undefined; // of the graph's import
+    std::chrono::steady_clock::time_point recorded_;
 };
 
 } // namespace eng::renderer

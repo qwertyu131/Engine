@@ -2,6 +2,8 @@
 # model, draw lists, passes, and the F2 built-in scenes, moved here from apps/headless so the facade can serve them).
 # Uses engine/asset (CPU ModelData), engine/scene and engine/rhi. C++23 (std::expected via core/Result.h).
 add_library(engine_renderer STATIC
+    FrameGraph.h
+    FrameGraph.cpp
     TextureUpload.h
     TextureUpload.cpp
     GpuModel.h

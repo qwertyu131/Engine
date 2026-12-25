@@ -379,6 +379,21 @@ if(MSVC)
 endif()
 add_test(NAME unit.facade.version COMMAND facade_version_tests)
 
+# --- frame graph (F8 Task 2) ----------------------------------------------------------------------
+# On a device that records its calls (renderer/FakeDevice.h): no GPU, no shaders. Registered in every tree (build/asan too).
+add_executable(renderer_frame_graph_tests renderer/test_frame_graph.cpp renderer/FakeDevice.h)
+target_link_libraries(renderer_frame_graph_tests PRIVATE engine::renderer doctest::doctest)
+if(MSVC)
+    target_compile_options(renderer_frame_graph_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+endif()
+add_test(NAME unit.renderer.frame_graph COMMAND renderer_frame_graph_tests --no-version=true)
+set_tests_properties(unit.renderer.frame_graph PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+if(ENG_ASAN AND MSVC)
+    get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    set_tests_properties(unit.renderer.frame_graph PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
+endif()
+
 # --- renderer facade (F3 Task 4) -----------------------------------------------------------------
 # renderer_unit_tests links only engine::facade (include/engine/*.h, spec K-D) + nlohmann/json + doctest: no
 # engine-internal include path. One ctest entry per backend; an absent backend is exit 77 = ctest Skipped.

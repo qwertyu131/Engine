@@ -5,11 +5,12 @@
 // is drawn premultiplied into an RGBA16_FLOAT target against the scene's depth and composited over the scene colour, so
 // all blending between splats happens in the splat colour space (README).
 //
-// GPU path (T1 / T2, plan F6b Task 4): prepare() dispatches shaders/splat/prepare.hlsl over every element of the frame
+// GPU path (T1 / T2, plan F6b Task 4): recordSort() dispatches shaders/splat/prepare.hlsl over every element of the frame
 // (keys and views) and sorts each run with SplatSorter; the splats are drawn from the storage buffers.
 // CPU path (T0, or r.Splat.ForceCpu = 1): prepare() computes keys and views, sorts, and writes one dynamic vertex buffer in sorted order; it keeps
 // the buffer while camera, worlds, visibility, budget and SH degree are unchanged.
 #include "DrawList.h"
+#include "FrameGraph.h"
 #include "SplatMath.h"
 #include "SplatSort.h"
 #include "asset/ModelData.h"
@@ -64,24 +65,29 @@ public:
     SplatRenderer(const SplatRenderer&) = delete;
     SplatRenderer& operator=(const SplatRenderer&) = delete;
 
-    Result<void> resize(uint32_t width, uint32_t height); // the RGBA16_FLOAT target
-    // Inside a frame, outside a render pass: the visible items, merged into runs against the sorted blend list; sorts
-    // every run.
-    Result<void> prepare(rhi::ICommandList& cmd, const SplatCamera& camera, std::span<const DrawItem> blend);
+    void resize(uint32_t width, uint32_t height); // of the colour target
+    // Inside a frame: the visible items, merged into runs against the sorted blend list. The CPU path sorts them here, the
+    // GPU path (gpuSort()) writes the inputs of recordSort().
+    Result<void> prepare(const SplatCamera& camera, std::span<const DrawItem> blend);
+    bool gpuSort() const { return !runs_.empty() && gpuFrame_; }
+    // Outside a render pass, before the first record() of the frame: keys, views and the sort of every run.
+    Result<void> recordSort(rhi::ICommandList& cmd);
     struct Run { // drawn after `afterBlend` blend items; elements [first, first + count) of the sorted order
         uint32_t afterBlend;
         uint32_t first, count;
         asset::SplatColorSpace colorSpace;
     };
     std::span<const Run> runs() const { return runs_; }
-    // Called between render passes; opens its own two: splats -> target (depth test), target -> color. `color` and
-    // `depth` are in RenderTarget / DepthWrite on entry and exit.
-    Result<void> record(rhi::ICommandList& cmd, const Run& run, rhi::TextureHandle color, rhi::TextureHandle depth,
-                        bool gammaEncode);
-    // Of the last prepare(): the elements of all runs, and its CPU milliseconds.
+    // The RGBA16_FLOAT layer the runs of a frame are drawn into, one after the other.
+    FgTexture createLayer(FrameGraph& graph) const;
+    // The callback of a raw pass that uses `layer` and `color` as Color and `depth` as Depth and leaves `layer` in
+    // ShaderRead. It opens two render passes: splats -> layer (depth test), layer -> color, and orders its attachment
+    // writes against the passes around it.
+    Result<void> record(FgContext& c, const Run& run, FgTexture color, FgTexture depth, FgTexture layer, bool gammaEncode);
+    // Of the last prepare(): the elements of all runs, and its CPU milliseconds (with recordSort()).
     uint32_t lastDrawn() const { return lastDrawn_; }
     double lastCpuMs() const { return lastCpuMs_; }
-    // Tests: the sorted keys and element indices of the last prepare() on the GPU path (state ShaderRead); else null.
+    // Tests: the sorted keys and element indices of the last recordSort() (state ShaderRead); null on the CPU path.
     struct GpuOrder {
         rhi::BufferHandle keys, order;
     };
@@ -113,7 +119,7 @@ private:
     void warnTransforms(uint32_t draw, const SplatInstance& instance);
     void collect(const SplatCamera& camera, std::span<const DrawItem> blend); // runs_ and visible_
     Result<void> prepareCpu(const SplatCamera& camera, int shDegree);
-    Result<void> prepareGpu(rhi::ICommandList& cmd, const SplatCamera& camera, int shDegree);
+    Result<void> prepareGpu(const SplatCamera& camera, int shDegree);
     Result<void> uploadClouds(); // once: geometry and SH of every cloud
     Result<rhi::BufferHandle> splatBuffer(uint64_t bytes, bool dynamic, const char* name,
                                           std::span<const std::byte> init = {});
@@ -124,8 +130,6 @@ private:
     int tier_ = 0;
     rhi::Format colorFormat_ = rhi::Format::RGBA8_UNORM;
     Pass splat_, composite_;
-    rhi::TextureHandle target_;
-    rhi::ResourceState targetState_ = rhi::ResourceState::Undefined;
     uint32_t width_ = 0, height_ = 0;
 
     std::vector<Instance> instances_;
@@ -157,6 +161,7 @@ private:
     uint32_t gpuInstanceRows_ = 0;
     rhi::BufferHandle gpuKeys_, gpuOrder_, gpuViews_; // written by prepare.hlsl, `gpuElements_` elements
     uint32_t gpuElements_ = 0;
+    rhi::BindGroupHandle prepareGroup_; // from prepareGpu() to recordSort()
 };
 
 } // namespace eng::renderer

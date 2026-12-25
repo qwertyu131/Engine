@@ -458,7 +458,7 @@ TEST_CASE("an sRGB target gives the UNORM result where the coverage is 1 (engine
         auto mr = eng::renderer::ModelRenderer::create(**dev, u8(ENG_TEST_SHADER_LIB_DIR), format, *model, *inst,
                                                        eng::renderer::EnvironmentDesc{}, diags);
         REQUIRE_MESSAGE(mr.has_value(), (mr ? std::string() : mr.error().message));
-        REQUIRE((*mr)->resize(kSize, kSize).has_value());
+        (*mr)->resize(kSize, kSize);
         r::TextureDesc td;
         td.width = td.height = kSize;
         td.format = format;
@@ -466,8 +466,6 @@ TEST_CASE("an sRGB target gives the UNORM result where the coverage is 1 (engine
         auto color = (*dev)->createTexture(td);
         REQUIRE(color.has_value());
         r::ICommandList& cmd = (*dev)->beginFrame();
-        const r::TextureBarrier toRt{*color, r::ResourceState::Undefined, r::ResourceState::RenderTarget};
-        cmd.barrier({&toRt, 1});
         eng::renderer::FrameParams fp;
         fp.cameraPosition = {0, 0, 5};
         fp.view = eng::scene::lookAt(fp.cameraPosition, {0, 0, 0}, {0, 1, 0});
@@ -475,10 +473,14 @@ TEST_CASE("an sRGB target gives the UNORM result where the coverage is 1 (engine
         fp.proj = eng::scene::perspectiveRhZo(0.8f, 1.0f, fp.znear, 100.0f);
         fp.gammaEncode = i == 0;
         REQUIRE((*mr)->update(0.0, true).has_value());
-        auto rec = (*mr)->record(cmd, *color, fp);
+        eng::renderer::TransientPool pool(**dev);
+        eng::renderer::FrameGraph graph(**dev, pool);
+        r::ResourceState state = r::ResourceState::Undefined;
+        auto rec = (*mr)->addPasses(graph, graph.import("color", *color, &state, r::ResourceState::CopySrc), fp);
+        if (rec) {
+            rec = graph.execute(cmd);
+        }
         REQUIRE_MESSAGE(rec.has_value(), (rec ? std::string() : rec.error().message));
-        const r::TextureBarrier toCopy{*color, r::ResourceState::RenderTarget, r::ResourceState::CopySrc};
-        cmd.barrier({&toCopy, 1});
         REQUIRE((*dev)->submitAndWait().has_value());
         auto img = (*dev)->readback(*color);
         REQUIRE(img.has_value());

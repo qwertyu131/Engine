@@ -103,6 +103,7 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
         return std::unexpected(dev.error());
     }
     impl->dev = std::move(*dev);
+    impl->pool = std::make_unique<renderer::TransientPool>(*impl->dev);
     impl->caps = impl->dev->caps();
     // Plan F4 Task 1 (spec K-E): a T0 device defaults r.Lighting.MaxLights to its light-loop limit (8) at
     // CVarSource::PlatformIni, so it outranks the sg.LightingQuality row (Scalability) while a user ini / command-line
@@ -224,9 +225,7 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
             return std::unexpected(mr.error());
         }
         s.model = std::move(*mr);
-        if (auto r = s.model->resize(m.width, m.height); !r) {
-            return std::unexpected(r.error());
-        }
+        s.model->resize(m.width, m.height);
     }
     const uint32_t id = m.nextScene++;
     m.scenes[id] = std::move(s);
@@ -645,12 +644,11 @@ Result<void> Renderer::renderFrame() {
             return r;
         }
         CountingCommandList cmd(m.dev->beginFrame());
-        const TextureBarrier toRt{m.target, m.targetState, ResourceState::RenderTarget};
-        cmd.barrier({&toRt, 1});
-        Result<void> rec = m.recordScene(cmd, m.target, f);
-        const TextureBarrier toCopy{m.target, ResourceState::RenderTarget, ResourceState::CopySrc};
-        cmd.barrier({&toCopy, 1});
-        m.targetState = ResourceState::CopySrc;
+        renderer::FrameGraph graph(*m.dev, *m.pool);
+        const renderer::FgTexture target =
+            graph.import("target", m.target, &m.targetState, ResourceState::CopySrc, {m.width, m.height});
+        Result<void> rec = m.addScene(graph, target, f);
+        rec = m.runGraph(graph, cmd, std::move(rec), m.target, m.targetState, ResourceState::CopySrc);
         m.stats.drawCalls = cmd.draws();
         m.stats.cpuRecordMs = msSince(frameStart);
         const auto submitStart = std::chrono::steady_clock::now();
@@ -681,16 +679,24 @@ Result<void> Renderer::renderFrame() {
 #endif
         return m.dev->present(m.swapchain);
     }
-    const TextureBarrier toTarget{*bb, ResourceState::Undefined, ResourceState::RenderTarget};
-    cmd.barrier({&toTarget, 1});
-    Result<void> rec = m.recordScene(cmd, *bb, f);
+    ResourceState bbState = ResourceState::Undefined;
+    const ResourceState bbLast = m.captureNext ? ResourceState::CopySrc : ResourceState::Present;
+    renderer::FrameGraph graph(*m.dev, *m.pool);
+    const renderer::FgTexture target = graph.import("backbuffer", *bb, &bbState, bbLast, {m.width, m.height});
+    Result<void> rec = m.addScene(graph, target, f);
 #if defined(_WIN32)
-    if (m.uiOpen) {
-        if (rec) {
-            rec = m.ui->render(cmd, *bb, m.width, m.height);
-        } else {
-            ImGui::EndFrame();
-        }
+    if (m.uiOpen && rec) {
+        graph.raw("debug ui", [&m, target](renderer::FgContext& c) {
+                 m.uiOpen = false;
+                 return m.ui->render(c.cmd(), c.texture(target), m.width, m.height);
+             })
+            .use(target, renderer::FgAccess::Color);
+    }
+#endif
+    rec = m.runGraph(graph, cmd, std::move(rec), *bb, bbState, bbLast);
+#if defined(_WIN32)
+    if (m.uiOpen) { // an error before it was drawn
+        ImGui::EndFrame();
         m.uiOpen = false;
     }
 #endif
@@ -700,8 +706,6 @@ Result<void> Renderer::renderFrame() {
     const auto submitStart = std::chrono::steady_clock::now(); // FrameStats::gpuWaitMs: until present returned
     if (rec && m.captureNext) {
         m.captureNext = false;
-        const TextureBarrier toCopy{*bb, ResourceState::RenderTarget, ResourceState::CopySrc};
-        cmd.barrier({&toCopy, 1});
         pres = m.dev->submitAndWait();
         if (pres) {
             auto img = m.dev->readback(*bb);
@@ -720,8 +724,10 @@ Result<void> Renderer::renderFrame() {
             pres = p2;
         }
     } else {
-        const TextureBarrier toPresent{*bb, ResourceState::RenderTarget, ResourceState::Present};
-        cmd.barrier({&toPresent, 1});
+        if (bbState != ResourceState::Present) { // a frame to capture that failed: captured by the next one
+            const TextureBarrier toPresent{*bb, bbState, ResourceState::Present};
+            cmd.barrier({&toPresent, 1});
+        }
         pres = m.dev->present(m.swapchain);
     }
     m.stats.gpuWaitMs = msSince(submitStart);
@@ -774,9 +780,11 @@ void Renderer::resize(uint32_t width, uint32_t height) {
         m.target = {};
         m.rendered = false;
     }
+    m.pool->clear(); // textures of the old size
     for (auto& [id, s] : m.scenes) {
-        Result<void> r = s.builtin ? s.builtin->resize(width, height) : s.model->resize(width, height);
-        if (!r) {
+        if (s.model) {
+            s.model->resize(width, height);
+        } else if (auto r = s.builtin->resize(width, height); !r) {
             ENG_LOG_ERROR("resize: {}", r.error().message);
         }
     }
@@ -1031,7 +1039,7 @@ void Renderer::select(const PickRay& ray, int controller) {
 
 PickRay Renderer::pixelRay(float x, float y) const {
     const Camera& camera = impl_->camera;
-    // The view basis and projection of recordScene, in double precision.
+    // The view basis and projection of addScene, in double precision.
     const interactivity::ActiveCamera c = renderer::activeCamera(camera, impl_->targetAspect());
     const double ndcX = 2.0 * x / impl_->width - 1.0, ndcY = 1.0 - 2.0 * y / impl_->height;
     std::array<double, 3> from{0.0, 0.0, 0.0}, to{0.0, 0.0, -1.0}; // in the camera's space

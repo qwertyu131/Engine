@@ -1,5 +1,8 @@
 #pragma once
-// Passes of a glTF scene (plan F3 Task 4 / Task 5): one render pass into the colour target with a D32 depth buffer, in
+// Passes of a glTF scene, declared in the frame graph (plan F8 Task 2, FrameGraph.h): "shadow", "transmission",
+// "transmission.mips", "splats.sort", "main.0", then "splats.<n>" and "main.<n>" in turns; each only when it has something to
+// draw ("main.0" always).
+// The main pass (plan F3 Task 4 / Task 5): one render pass into the colour target with a D32 depth buffer, in
 // glTF-Sample-Renderer v1.1.0 drawScene order (renderer.js):
 //   1. clear (r.Background=Color: the background colour; Environment: black, the background covers it);
 //   2. environment background (r.Background=Environment): Skybox.h, shaders/ibl/background.hlsl, depth test off;
@@ -31,6 +34,7 @@
 // matrix, joint matrices, morph weights / deltas).
 #include "Deform.h"
 #include "DrawList.h"
+#include "FrameGraph.h"
 #include "GpuModel.h"
 #include "Ibl.h"
 #include "Lights.h"
@@ -44,6 +48,7 @@
 #include "scene/Animation.h"
 #include "scene/Scene.h"
 
+#include <chrono>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -92,26 +97,31 @@ public:
     ModelRenderer(const ModelRenderer&) = delete;
     ModelRenderer& operator=(const ModelRenderer&) = delete;
 
-    Result<void> resize(uint32_t width, uint32_t height);
+    void resize(uint32_t width, uint32_t height); // of the colour target
     // Rebuilds the IBL when `environment` differs from the current one (outside a frame).
     Result<void> setEnvironment(const EnvironmentDesc& environment);
     const EnvironmentDesc& environment() const { return environment_; }
-    // Records the scene into `color` (state RenderTarget on entry and exit; size = the last resize).
-    Result<void> record(rhi::ICommandList& cmd, rhi::TextureHandle color, const FrameParams& frame);
+    // Inside a frame: adds the scene's passes into `color` (size = the last resize). The graph is executed in the same
+    // frame, before the next update(), addPasses() or the end of this object. After an error the graph is not executed.
+    Result<void> addPasses(FrameGraph& graph, FgTexture color, const FrameParams& frame);
     // The scene's punctual lights (Lights.h): the asset's, then added ones; the facade toggles / appends them.
     std::vector<SceneLight>& lights() { return lights_; }
-    // Shadow tiles of the last record()'s plan (0 without shadows); plan F5 Task 5: the tiles it re-rendered (the rest
-    // came from the r.Shadow.Cache cache) and the caster draws over those tiles (FrameStats).
+    // Shadow tiles of the last frame's plan (0 without shadows); plan F5 Task 5: the tiles it re-rendered (the rest
+    // came from the r.Shadow.Cache cache) and the caster draws over those tiles (FrameStats). Valid after the graph's
+    // execute(), as the next values.
     uint32_t lastShadowTiles() const { return lastShadowTiles_; }
     uint32_t lastShadowTilesDrawn() const { return lastShadowTilesDrawn_; }
     uint32_t lastShadowDraws() const { return lastShadowDraws_; }
-    // Plan F6 Task 7: CPU milliseconds of the last record() from the draw-list split to the end of the transmission pass
+    // Plan F6 Task 7: CPU milliseconds of the last frame from the draw-list split to the end of the transmission pass
     // (shadow recording and the main pass's pipelines / groups included, see FrameStats::transmissionMs; 0 when the pass
     // did not run: no transmissive draw), and whether the target exists.
-    double lastTransmissionMs() const { return lastTransmissionMs_; }
+    double lastTransmissionMs() const {
+        return transmissionPass_ ? std::chrono::duration<double, std::milli>(transmission_.recorded() - transmissionStart_).count()
+                                 : 0.0;
+    }
     bool transmissionTargetAllocated() const { return transmission_.allocated(); }
     const TransmissionSettings& transmissionTargetSettings() const { return transmission_.settings(); }
-    // Plan F6b Task 3: the splats drawn by the last record() and its splat preparation's CPU milliseconds (0 without a
+    // Plan F6b Task 3: the splats drawn by the last frame and its splat preparation's CPU milliseconds (0 without a
     // splat primitive or with r.Splat.Enable = 0).
     uint32_t lastSplatsDrawn() const { return splats_ ? splats_->lastDrawn() : 0u; }
     double lastSplatMs() const { return splats_ ? splats_->lastCpuMs() : 0.0; }
@@ -122,7 +132,7 @@ public:
     // scene on the next update().
     void setActiveAnimations(std::vector<uint32_t> active);
     const std::vector<uint32_t>& activeAnimations() const { return active_; }
-    // Inside a frame, before record(): when the active set is non-empty and the time / loop mode changed, or the set
+    // Inside a frame, before addPasses(): when the active set is non-empty and the time / loop mode changed, or the set
     // (or the layers, plan F4 Task 7; in layered mode the time / loop mode are not used) changed, poses the scene
     // (restPose + applyAnimations or applyLayers + updatePose) and writes the dynamic buffers (Object CB,
     // joints, morph weights) with updateBuffer, then refreshes the bounds (shadow culling, light selection) and the
@@ -205,7 +215,7 @@ private:
     void refreshBounds(); // drawSpheres_ / sceneBounds_ from the current draw worlds and animated bounds
     void planDeformation(); // deform plans of every draw
     Result<void> writeCpuVertices(uint32_t draw, uint32_t primitive, bool create); // CpuDeform.h
-    // Plan F5 Task 4: the draw's permutation key (its flags come from DrawResources::key = permutationFor in record()).
+    // Plan F5 Task 4: the draw's permutation key (its flags come from DrawResources::key = permutationFor in addPasses()).
     // Plan F6 Task 3: every group bit (UNLIT too); shadowKeyOf keeps SKIN / MORPH only (the shadow shader's axes).
     PermutationKey keyOf(const DrawItem& item) const;
     PermutationKey shadowKeyOf(const DrawItem& item) const;
@@ -221,10 +231,19 @@ private:
     rhi::VertexLayout vertexLayout(const DrawItem& item) const;
     Result<const Permutation*> shadowPermutation(const PermutationKey& key);
     Result<const Pipeline*> shadowPipeline(const DrawItem& item);
-    // Depth-only pass of `plan` into the atlas (outside the lit render pass); the atlas ends in ShaderRead.
+    struct PreparedDraw { // a draw of the main pass or the transmission copy
+        const Pipeline* pipeline;
+        rhi::BindGroupHandle frame, lights, material, draw;
+        const DrawItem* item;
+    };
+    struct Frame; // what the callbacks of one frame's passes share
+    // Makes the atlas and imports it; adds the depth-only pass of `frame.plan` into it unless every tile is still there.
     // Plan F5 Task 5: `cache` = r.Shadow.Cache (only tiles whose TileKey changed are cleared and redrawn).
-    Result<void> recordShadows(rhi::ICommandList& cmd, const ShadowPlan& plan, const DrawLists& lists, bool cache,
-                               std::vector<rhi::BindGroupHandle>& transient);
+    Result<FgTexture> addShadowPass(FrameGraph& graph, const std::shared_ptr<Frame>& frame, bool cache);
+    void drawShadowTile(rhi::ICommandList& cmd, const Frame& frame, size_t tile);
+    Result<void> drawBackground(rhi::ICommandList& cmd, const Frame& frame, bool linear);
+    void drawPrepared(rhi::ICommandList& cmd, std::span<const PreparedDraw> items) const;
+    void drawGeometry(rhi::ICommandList& cmd, const DrawItem& item) const;
     Result<const Pipeline*> tileClearPipeline(); // plan F5 Task 5: shaders/shadow/tile_clear.hlsl
     template <class H>
     H keep(H h) {
@@ -249,7 +268,8 @@ private:
     TransmissionPass transmission_;
     BackgroundPass transmissionBackground_;
     bool transmissionBackgroundReady_ = false;
-    double lastTransmissionMs_ = 0.0;
+    bool transmissionPass_ = false; // of the last frame
+    std::chrono::steady_clock::time_point transmissionStart_;
     std::unique_ptr<SplatRenderer> splats_; // plan F6b Task 3: null without a splat primitive (or r.Splat.Enable = 0)
     EnvironmentDesc environment_;
     std::vector<rhi::Handle> iblOwned_;              // IBL textures / samplers (released on setEnvironment)
@@ -301,7 +321,7 @@ private:
     DrawGroups shadowDrawGroups_;
     rhi::TextureHandle atlas_;
     uint32_t atlasSize_ = 0;
-    rhi::ResourceState atlasState_ = rhi::ResourceState::Undefined;
+    rhi::ResourceState atlasState_ = rhi::ResourceState::Undefined; // of the graph's import
     rhi::TextureHandle noShadowTexture_; // 1 x 1 white, bound when no tile is drawn
     rhi::SamplerHandle shadowSampler_;   // nearest, clamp
     // Plan F5 Task 5 (r.Shadow.Cache): the key of every tile drawn into the atlas by the last shadow pass (index =
@@ -333,8 +353,6 @@ private:
     uint32_t lastShadowDraws_ = 0;
     bool truncatedWarned_ = false;
     bool maxLightsWarned_ = false;
-    rhi::TextureHandle depth_;
-    rhi::ResourceState depthState_ = rhi::ResourceState::Undefined;
     uint32_t width_ = 0, height_ = 0;
     bool pointsWarned_ = false;
 };

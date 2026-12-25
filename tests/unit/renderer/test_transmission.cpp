@@ -170,7 +170,7 @@ TEST_CASE("engine internals: ModelRenderer allocates the transmission target onl
         auto mr = eng::renderer::ModelRenderer::create(d, u8(ENG_TEST_SHADER_LIB_DIR), c.format, *model, *inst, env,
                                                        diags);
         REQUIRE_MESSAGE(mr.has_value(), (mr ? std::string() : mr.error().message));
-        REQUIRE((*mr)->resize(64, 64).has_value());
+        (*mr)->resize(64, 64);
         CHECK_FALSE((*mr)->transmissionTargetAllocated()); // nothing before the first frame
         r::TextureDesc td;
         td.width = td.height = 64;
@@ -179,8 +179,6 @@ TEST_CASE("engine internals: ModelRenderer allocates the transmission target onl
         auto color = d.createTexture(td);
         REQUIRE(color.has_value());
         r::ICommandList& cmd = d.beginFrame();
-        const r::TextureBarrier toRt{*color, r::ResourceState::Undefined, r::ResourceState::RenderTarget};
-        cmd.barrier({&toRt, 1});
         const eng::scene::FitCamera fc = eng::scene::fitCamera(*inst, 1.0f);
         eng::renderer::FrameParams fp;
         fp.view = eng::scene::lookAt(fc.position, fc.target, fc.up);
@@ -189,7 +187,13 @@ TEST_CASE("engine internals: ModelRenderer allocates the transmission target onl
         fp.environmentBackground = c.format == r::Format::RGBA8_SRGB; // the sRGB case also draws both backgrounds
         fp.gammaEncode = !r::isSrgbFormat(c.format);
         REQUIRE((*mr)->update(0.0, true).has_value());
-        auto rec = (*mr)->record(cmd, *color, fp);
+        eng::renderer::TransientPool pool(d);
+        eng::renderer::FrameGraph graph(d, pool);
+        r::ResourceState state = r::ResourceState::Undefined;
+        auto rec = (*mr)->addPasses(graph, graph.import("color", *color, &state), fp);
+        if (rec) {
+            rec = graph.execute(cmd);
+        }
         REQUIRE_MESSAGE(rec.has_value(), (rec ? std::string() : rec.error().message));
         REQUIRE(d.submitAndWait().has_value());
         CHECK((*mr)->transmissionTargetAllocated() == c.target);

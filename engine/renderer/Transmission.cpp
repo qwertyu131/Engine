@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <utility>
 
 namespace eng::renderer {
 
@@ -43,16 +44,6 @@ Result<void> TransmissionPass::ensure(IDevice& device, const TransmissionSetting
     if (!t) {
         return std::unexpected(t.error());
     }
-    TextureDesc dd;
-    dd.width = dd.height = s.size;
-    dd.format = Format::D32_FLOAT;
-    dd.usage = TextureUsage::DepthStencil;
-    dd.debugName = "transmission depth";
-    auto d = device.createTexture(dd);
-    if (!d) {
-        device.destroy(*t);
-        return std::unexpected(d.error());
-    }
     SamplerDesc sd;
     // Sample-Renderer opaqueRenderTexture: MIN LINEAR_MIPMAP_LINEAR, MAG NEAREST, CLAMP_TO_EDGE. The approximate blur
     // (no mips) samples LOD 0 with bilinear taps: linear magnification.
@@ -63,60 +54,57 @@ Result<void> TransmissionPass::ensure(IDevice& device, const TransmissionSetting
     auto smp = device.createSampler(sd);
     if (!smp) {
         device.destroy(*t);
-        device.destroy(*d);
         return std::unexpected(smp.error());
     }
     target_ = *t;
-    depth_ = *d;
     sampler_ = *smp;
     settings_ = s;
     targetState_ = ResourceState::Undefined;
-    depthState_ = ResourceState::Undefined;
     return {};
 }
 
-Result<void> TransmissionPass::record(ICommandList& cmd, const std::array<float, 4>& clear,
-                                      const std::function<Result<void>(ICommandList&)>& drawScene) {
+Result<FgTexture> TransmissionPass::addPasses(FrameGraph& graph, const std::array<float, 4>& clear, FgTexture shadowAtlas,
+                                              FgExecute drawScene) {
     if (!target_) {
-        return std::unexpected(Error{2, "transmission pass: record before ensure"});
+        return std::unexpected(Error{2, "transmission pass: addPasses before ensure"});
     }
-    const TextureBarrier toRender[2] = {{target_, targetState_, ResourceState::RenderTarget},
-                                        {depth_, depthState_, ResourceState::DepthWrite}};
-    cmd.barrier(toRender);
-    targetState_ = ResourceState::RenderTarget;
-    depthState_ = ResourceState::DepthWrite;
-    RenderPassDesc rp;
-    ColorAttachment ca;
-    ca.texture = target_;
-    ca.load = LoadOp::Clear;
-    std::copy(clear.begin(), clear.end(), ca.clear);
-    rp.colors.push_back(ca);
-    rp.depth.texture = depth_;
-    rp.depth.load = LoadOp::Clear;
-    rp.depth.clearDepth = 1.0f;
-    cmd.beginRenderPass(rp);
-    cmd.setViewport({0.0f, 0.0f, float(settings_.size), float(settings_.size), 0.0f, 1.0f});
-    cmd.setScissor({0, 0, settings_.size, settings_.size});
-    Result<void> drawn = drawScene(cmd);
-    cmd.endRenderPass();
+    const uint32_t size = settings_.size;
+    const FgTexture target = graph.import("transmission target", target_, &targetState_, std::nullopt, {size, size});
+    TextureDesc dd;
+    dd.width = dd.height = size;
+    dd.format = Format::D32_FLOAT;
+    dd.usage = TextureUsage::DepthStencil;
+    const FgTexture depth = graph.create("transmission depth", dd);
+    FgPassBuilder copy = graph.raster("transmission", [this, size, draw = std::move(drawScene)](FgContext& c) -> Result<void> {
+        c.cmd().setViewport({0.0f, 0.0f, float(size), float(size), 0.0f, 1.0f});
+        c.cmd().setScissor({0, 0, size, size});
+        Result<void> drawn = draw(c);
+        recorded_ = std::chrono::steady_clock::now();
+        return drawn;
+    });
+    copy.color(target, FgLoad::Clear, clear).depth(depth, FgLoad::Clear);
+    if (shadowAtlas) {
+        copy.read(shadowAtlas);
+    }
     if (settings_.mips) {
-        cmd.generateMips(target_); // ends in ShaderRead
-    } else {
-        const TextureBarrier toRead{target_, ResourceState::RenderTarget, ResourceState::ShaderRead};
-        cmd.barrier({&toRead, 1});
+        graph.raw("transmission.mips", [this, target](FgContext& c) -> Result<void> {
+                 c.cmd().generateMips(c.texture(target));
+                 recorded_ = std::chrono::steady_clock::now();
+                 return {};
+             })
+            .use(target, FgAccess::Color)
+            .leaves(target, ResourceState::ShaderRead);
     }
-    targetState_ = ResourceState::ShaderRead;
-    return drawn;
+    return target;
 }
 
 void TransmissionPass::release(IDevice& device) {
-    for (Handle h : {Handle(target_), Handle(depth_), Handle(sampler_)}) {
+    for (Handle h : {Handle(target_), Handle(sampler_)}) {
         if (h.id) {
             device.destroy(h);
         }
     }
     target_ = {};
-    depth_ = {};
     sampler_ = {};
     settings_ = {};
 }

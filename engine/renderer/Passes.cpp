@@ -88,6 +88,40 @@ const BindGroupLayout* ModelRenderer::Pipeline::layout(uint32_t space) const {
     return nullptr;
 }
 
+// The callbacks of a frame's passes hold it. The items point into its own lists, so it is filled in place and not moved.
+struct ModelRenderer::Frame {
+    struct Caster {
+        const Pipeline* pipeline;
+        BindGroupHandle material, draw;
+        const DrawItem* item;
+    };
+
+    Frame(IDevice& d, const FrameParams& p) : dev(d), params(p) {}
+    ~Frame() { // deferred until the GPU is done with this frame
+        for (BindGroupHandle g : groups) {
+            dev.destroy(g);
+        }
+    }
+    Frame(const Frame&) = delete;
+    Frame& operator=(const Frame&) = delete;
+
+    IDevice& dev;
+    const FrameParams params;
+    scene::Mat4 envRotation;
+    std::vector<BindGroupHandle> groups; // made for this frame only
+    DrawLists lists;
+    std::vector<DrawItem> mainOpaque, mainBlend, transmissiveItems;
+    std::vector<PreparedDraw> opaque, blend, transmissive, copyOpaque, copyBlend;
+    // The shadow pass.
+    ShadowPlan plan;
+    std::vector<Caster> casters;
+    std::vector<std::vector<uint32_t>> tileCasters; // per tile, indices of `casters`
+    std::vector<TileKey> tileKeys;
+    std::vector<bool> tileDirty;
+    std::vector<std::map<const Pipeline*, BindGroupHandle>> tileGroups; // per drawn tile: the space-0 group with its Frame cbuffer
+    const Pipeline* tileClear = nullptr; // null: the whole atlas is cleared and every tile drawn
+};
+
 ModelRenderer::~ModelRenderer() {
     releaseIbl();
     background_.release(dev_);
@@ -105,9 +139,6 @@ ModelRenderer::~ModelRenderer() {
     }
     if (atlas_) {
         dev_.destroy(atlas_);
-    }
-    if (depth_) {
-        dev_.destroy(depth_);
     }
     for (auto it = owned_.rbegin(); it != owned_.rend(); ++it) {
         dev_.destroy(*it);
@@ -1232,14 +1263,14 @@ Result<const ModelRenderer::Pipeline*> ModelRenderer::shadowPipeline(const DrawI
 // changed tiles' rects (tile_clear.hlsl: a depth-1 fullscreen triangle in the tile's viewport, compare Always) and
 // redraws them. The first frame, an atlas (re)creation, the cache off, or every tile changed: the whole-atlas clear and
 // every tile, exactly as before. No tile changed: no pass at all (the atlas stays in ShaderRead).
-Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& plan, const DrawLists& lists,
-                                          bool cache, std::vector<BindGroupHandle>& transient) {
-    bool fresh = false; // the atlas holds nothing usable
+Result<FgTexture> ModelRenderer::addShadowPass(FrameGraph& graph, const std::shared_ptr<Frame>& frame, bool cache) {
+    const ShadowPlan& plan = frame->plan;
     if (!atlas_ || atlasSize_ != plan.atlasSize) {
         if (atlas_) {
             dev_.destroy(atlas_);
             atlas_ = {};
         }
+        tileKeys_.clear(); // a new atlas holds no tile
         TextureDesc td;
         td.width = td.height = plan.atlasSize;
         td.format = Format::D32_FLOAT;
@@ -1247,37 +1278,28 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
         td.debugName = std::format("shadow atlas {0}x{0}", plan.atlasSize);
         auto t = dev_.createTexture(td);
         if (!t) {
-            tileKeys_.clear();
             return std::unexpected(t.error());
         }
         atlas_ = *t;
         atlasSize_ = plan.atlasSize;
         atlasState_ = ResourceState::Undefined;
-        fresh = true;
     }
-    struct Caster {
-        const Pipeline* pipeline;
-        BindGroupHandle material, draw;
-        const DrawItem* item;
-    };
-    std::vector<Caster> casters;
-    for (const DrawItem& it : lists.opaque) {
+    const FgTexture atlas = graph.import("shadow atlas", atlas_, &atlasState_, std::nullopt, {atlasSize_, atlasSize_});
+    std::vector<Frame::Caster>& casters = frame->casters;
+    for (const DrawItem& it : frame->lists.opaque) {
         if (!it.prim->triangles) {
             continue; // points / lines cast no shadow
         }
         auto p = shadowPipeline(it);
         if (!p) {
-            tileKeys_.clear();
             return std::unexpected(p.error());
         }
         auto mg = materialGroup(**p, it, shadowMaterialGroups_);
         if (!mg) {
-            tileKeys_.clear();
             return std::unexpected(mg.error());
         }
         auto dg = drawGroup(**p, it, shadowDrawGroups_);
         if (!dg) {
-            tileKeys_.clear();
             return std::unexpected(dg.error());
         }
         casters.push_back({*p, *mg, *dg, &it});
@@ -1291,8 +1313,10 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
     // Per tile: its casters and its key. A caster is keyed by (draw, primitive) (the draw lists are re-sorted by camera
     // distance every frame), its world matrix and the pose version of its dynamic buffers and animated material.
     // The cache off builds no key (and forgets the stored ones: turning it on starts with every tile drawn).
-    std::vector<std::vector<uint32_t>> tileCasters(plan.tiles.size());
-    std::vector<TileKey> keys(cache ? plan.tiles.size() : 0);
+    std::vector<std::vector<uint32_t>>& tileCasters = frame->tileCasters;
+    tileCasters.resize(plan.tiles.size());
+    std::vector<TileKey>& keys = frame->tileKeys;
+    keys.resize(cache ? plan.tiles.size() : 0);
     for (size_t t = 0; t < plan.tiles.size(); ++t) {
         const ShadowTile& tile = plan.tiles[t];
         tileCasters[t] = casterIndicesInTile(tile, spheres);
@@ -1321,9 +1345,10 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
             return std::tie(a.draw, a.primitive) < std::tie(b.draw, b.primitive);
         });
     }
-    std::vector<bool> dirty(plan.tiles.size(), true);
+    std::vector<bool>& dirty = frame->tileDirty;
+    dirty.assign(plan.tiles.size(), true);
     size_t dirtyCount = plan.tiles.size();
-    if (cache && !fresh) {
+    if (cache) {
         dirtyCount = 0;
         for (size_t t = 0; t < plan.tiles.size(); ++t) {
             dirty[t] = t >= tileKeys_.size() || !(keys[t] == tileKeys_[t]);
@@ -1331,21 +1356,19 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
         }
     }
     const bool wholeAtlas = dirtyCount == plan.tiles.size(); // the F3 path: clear everything, draw every tile
-    tileKeys_ = std::move(keys);
     if (dirtyCount == 0) {
-        return {}; // every tile is still in the atlas (ShaderRead since the last pass)
+        tileKeys_ = std::move(keys);
+        return atlas; // every tile is still in it
     }
-    const Pipeline* clear = nullptr;
     if (!wholeAtlas) {
         auto c = tileClearPipeline();
         if (!c) {
-            tileKeys_.clear();
             return std::unexpected(c.error());
         }
-        clear = *c;
+        frame->tileClear = *c;
     }
-    // Per drawn tile and pipeline: the space-0 group with the tile's Frame cbuffer.
-    std::vector<std::map<const Pipeline*, BindGroupHandle>> tileGroups(plan.tiles.size());
+    std::vector<std::map<const Pipeline*, BindGroupHandle>>& tileGroups = frame->tileGroups;
+    tileGroups.resize(plan.tiles.size());
     for (size_t t = 0; t < plan.tiles.size(); ++t) {
         if (!dirty[t]) {
             continue;
@@ -1354,79 +1377,87 @@ Result<void> ModelRenderer::recordShadows(ICommandList& cmd, const ShadowPlan& p
         copyMat(fcb.viewProj, plan.tiles[t].viewProj);
         const BufferBinding cb = dev_.allocTransient(sizeof(fcb), 256);
         if (!cb.buffer) {
-            tileKeys_.clear();
             return std::unexpected(Error{2, "glTF passes: allocTransient failed (shadow tile)"});
         }
         std::memcpy(cb.cpu, &fcb, sizeof(fcb));
         const std::map<std::string, Resource> res{{"Frame", cb}};
-        for (const Caster& c : casters) {
+        for (const Frame::Caster& c : casters) {
             if (tileGroups[t].count(c.pipeline)) {
                 continue;
             }
             auto g = group(*c.pipeline, 0, res);
             if (!g) {
-                tileKeys_.clear();
                 return std::unexpected(g.error());
             }
             tileGroups[t][c.pipeline] = *g;
             if (*g) {
-                transient.push_back(*g);
+                frame->groups.push_back(*g);
             }
         }
     }
-    const TextureBarrier toDepth{atlas_, atlasState_, ResourceState::DepthWrite};
-    cmd.barrier({&toDepth, 1});
-    RenderPassDesc rp;
-    rp.depth.texture = atlas_;
-    rp.depth.load = wholeAtlas ? LoadOp::Clear : LoadOp::Load;
-    rp.depth.store = StoreOp::Store;
-    rp.depth.clearDepth = 1.0f;
-    cmd.beginRenderPass(rp);
-    for (size_t t = 0; t < plan.tiles.size(); ++t) {
-        if (!dirty[t]) {
-            continue;
-        }
-        const ShadowTile& tile = plan.tiles[t];
-        const auto x = static_cast<int32_t>(tile.rect[0]), y = static_cast<int32_t>(tile.rect[1]);
-        const auto size = static_cast<uint32_t>(tile.rect[2]);
-        cmd.setViewport({float(x), float(y), float(size), float(size), 0.0f, 1.0f});
-        cmd.setScissor({x, y, size, size});
-        if (clear) {
-            cmd.setPipeline(clear->handle);
-            cmd.draw(3, 1, 0, 0); // depth 1 inside the tile's rect only
-        }
-        for (const uint32_t ci : tileCasters[t]) {
-            const Caster& c = casters[ci];
-            cmd.setPipeline(c.pipeline->handle);
-            if (BindGroupHandle g = tileGroups[t][c.pipeline]) {
-                cmd.setBindGroup(0, g);
-            }
-            if (c.material) {
-                cmd.setBindGroup(2, c.material);
-            }
-            if (c.draw) {
-                cmd.setBindGroup(3, c.draw);
-            }
-            const GpuPrimitive& g = *c.item->prim;
-            uint32_t slot = 0;
-            cmd.setVertexBuffer(slot++, c.item->vertices, 0);
-            if (c.item->skinned) {
-                cmd.setVertexBuffer(slot++, g.skin, 0);
-            }
-            if (c.item->morph && tier_ == "T0") {
-                cmd.setVertexBuffer(slot++, g.morphAttributes, 0);
-            }
-            cmd.setIndexBuffer(g.indices, IndexType::Uint32, 0);
-            cmd.drawIndexed(g.indexCount, 1, 0, 0, 0);
-            ++lastShadowDraws_;
-        }
-        ++lastShadowTilesDrawn_;
+    graph.raw("shadow", [this, frame, atlas](FgContext& context) -> Result<void> {
+             const Frame& f = *frame;
+             ICommandList& cmd = context.cmd();
+             RenderPassDesc rp;
+             rp.depth.texture = context.texture(atlas);
+             rp.depth.load = f.tileClear ? LoadOp::Load : LoadOp::Clear;
+             rp.depth.store = StoreOp::Store;
+             rp.depth.clearDepth = 1.0f;
+             cmd.beginRenderPass(rp);
+             for (size_t t = 0; t < f.plan.tiles.size(); ++t) {
+                 if (f.tileDirty[t]) {
+                     drawShadowTile(cmd, f, t);
+                 }
+             }
+             cmd.endRenderPass();
+             tileKeys_ = std::move(frame->tileKeys);
+             return {};
+         })
+        .use(atlas, FgAccess::Depth);
+    return atlas;
+}
+
+void ModelRenderer::drawShadowTile(ICommandList& cmd, const Frame& f, size_t t) {
+    const ShadowTile& tile = f.plan.tiles[t];
+    const auto x = static_cast<int32_t>(tile.rect[0]), y = static_cast<int32_t>(tile.rect[1]);
+    const auto size = static_cast<uint32_t>(tile.rect[2]);
+    cmd.setViewport({float(x), float(y), float(size), float(size), 0.0f, 1.0f});
+    cmd.setScissor({x, y, size, size});
+    if (f.tileClear) {
+        cmd.setPipeline(f.tileClear->handle);
+        cmd.draw(3, 1, 0, 0); // depth 1 inside the tile's rect only
     }
-    cmd.endRenderPass();
-    const TextureBarrier toRead{atlas_, ResourceState::DepthWrite, ResourceState::ShaderRead};
-    cmd.barrier({&toRead, 1});
-    atlasState_ = ResourceState::ShaderRead;
-    return {};
+    for (const uint32_t ci : f.tileCasters[t]) {
+        const Frame::Caster& c = f.casters[ci];
+        cmd.setPipeline(c.pipeline->handle);
+        if (BindGroupHandle g = f.tileGroups[t].at(c.pipeline)) {
+            cmd.setBindGroup(0, g);
+        }
+        if (c.material) {
+            cmd.setBindGroup(2, c.material);
+        }
+        if (c.draw) {
+            cmd.setBindGroup(3, c.draw);
+        }
+        drawGeometry(cmd, *c.item);
+        ++lastShadowDraws_;
+    }
+    ++lastShadowTilesDrawn_;
+}
+
+// Vertex streams, index buffer and draw call of an item whose pipeline and groups are set.
+void ModelRenderer::drawGeometry(ICommandList& cmd, const DrawItem& item) const {
+    const GpuPrimitive& g = *item.prim;
+    uint32_t slot = 0;
+    cmd.setVertexBuffer(slot++, item.vertices, 0);
+    if (item.skinned) {
+        cmd.setVertexBuffer(slot++, g.skin, 0);
+    }
+    if (item.morph && tier_ == "T0") {
+        cmd.setVertexBuffer(slot++, g.morphAttributes, 0);
+    }
+    cmd.setIndexBuffer(g.indices, IndexType::Uint32, 0);
+    cmd.drawIndexed(g.indexCount, 1, 0, 0, 0);
 }
 
 // Plan F5 Task 5: the r.Shadow.Cache tile clear (shaders/shadow/tile_clear.hlsl): a fullscreen triangle at clip depth 1
@@ -1578,33 +1609,57 @@ Result<BindGroupHandle> ModelRenderer::drawGroup(const Pipeline& p, const DrawIt
     return *g;
 }
 
-Result<void> ModelRenderer::resize(uint32_t width, uint32_t height) {
-    if (depth_) {
-        dev_.destroy(depth_);
-        depth_ = {};
-    }
+void ModelRenderer::resize(uint32_t width, uint32_t height) {
     width_ = std::max(1u, width);
     height_ = std::max(1u, height);
-    TextureDesc dd;
-    dd.width = width_;
-    dd.height = height_;
-    dd.format = Format::D32_FLOAT;
-    dd.usage = TextureUsage::DepthStencil;
-    dd.debugName = "glTF depth";
-    auto depth = dev_.createTexture(dd);
-    if (!depth) {
-        return std::unexpected(depth.error());
+    if (splats_) {
+        splats_->resize(width_, height_);
     }
-    depth_ = *depth;
-    depthState_ = ResourceState::Undefined;
-    return splats_ ? splats_->resize(width_, height_) : Result<void>{};
 }
 
-Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const FrameParams& frame) {
-    if (!depth_) {
-        return std::unexpected(Error{2, "glTF passes: record before resize"});
+// drawEnvironmentMap: u_GGXEnvSampler at LOD u_EnvBlurNormalized * (u_MipCount - 1). `linear`: into the transmission
+// target (plan F6 Task 7: drawEnvironmentMap(..., ["LINEAR_OUTPUT 1"])).
+Result<void> ModelRenderer::drawBackground(ICommandList& cmd, const Frame& f, bool linear) {
+    BackgroundParams bp;
+    bp.viewProj = f.params.proj * f.params.view;
+    bp.envRotation = f.envRotation;
+    bp.exposure = f.params.exposure;
+    bp.intensity = f.params.intensity;
+    bp.lod = f.params.backgroundBlur * float(specularMips_ - 1);
+    bp.gammaEncode = f.params.gammaEncode && !linear;
+    bp.tonemap = f.params.tonemap;
+    bp.linearOutput = linear;
+    return (linear ? transmissionBackground_ : background_)
+        .record(dev_, cmd, bp, std::get<TextureHandle>(frameResources_.at("specularEnvTexture")),
+                std::get<SamplerHandle>(frameResources_.at("envSampler")));
+}
+
+void ModelRenderer::drawPrepared(ICommandList& cmd, std::span<const PreparedDraw> items) const {
+    for (const PreparedDraw& p : items) {
+        cmd.setPipeline(p.pipeline->handle);
+        if (p.frame) {
+            cmd.setBindGroup(0, p.frame);
+        }
+        if (p.lights) {
+            cmd.setBindGroup(1, p.lights);
+        }
+        if (p.material) {
+            cmd.setBindGroup(2, p.material);
+        }
+        if (p.draw) {
+            cmd.setBindGroup(3, p.draw);
+        }
+        drawGeometry(cmd, *p.item);
     }
-    DrawLists lists = buildDrawLists(scene_, model_, *gpu_, frame.cameraPosition);
+}
+
+Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const FrameParams& frame) {
+    if (width_ == 0) {
+        return std::unexpected(Error{2, "glTF passes: addPasses before resize"});
+    }
+    const auto f = std::make_shared<Frame>(dev_, frame);
+    DrawLists& lists = f->lists;
+    lists = buildDrawLists(scene_, model_, *gpu_, frame.cameraPosition);
     // Plan F4 Task 4: CPU-deformed primitives draw their own stream 0 with the SKIN0 MORPH0 pipeline; skinned / morphed
     // primitives sort by their animated bounds' centre.
     bool resort = false;
@@ -1637,7 +1692,8 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
     FrameCB fcb{};
     copyMat(fcb.viewProj, frame.proj * frame.view);
     // u_EnvRotation: gl-matrix rotateY(identity, rotation) (renderer.js applyEnvironmentMap), upper 3x3 used.
-    scene::Mat4 envRotation = scene::Mat4::identity();
+    scene::Mat4& envRotation = f->envRotation;
+    envRotation = scene::Mat4::identity();
     {
         const float rad = frame.rotationDeg / 180.0f * 3.14159265358979323846f;
         const float c = std::cos(rad), sn = std::sin(rad);
@@ -1674,7 +1730,7 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
     }
     // Camera basis from the view matrix (lookAt rows: s, u, -f).
     const scene::Vec3 forward{-frame.view.at(2, 0), -frame.view.at(2, 1), -frame.view.at(2, 2)};
-    ShadowPlan plan;
+    ShadowPlan& plan = f->plan;
     if (maxLights > 0 && lighting.shadows) {
         ShadowCamera sc;
         sc.position = frame.cameraPosition;
@@ -1748,11 +1804,10 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
         lightsCbs.push_back(cb);
         return selections.size() - 1;
     };
-    const TextureHandle atlasView = plan.tiles.empty() ? noShadowTexture_ : TextureHandle{};
 
     // Plan F6 Task 7: transmissive draws leave the opaque / blend lists (never in the transmission copy; drawn after the
     // opaque draws, back to front). The shadow pass above still takes them as casters by alpha mode, as before.
-    std::vector<DrawItem> mainOpaque, mainBlend, transmissiveItems;
+    std::vector<DrawItem>&mainOpaque = f->mainOpaque, &mainBlend = f->mainBlend, &transmissiveItems = f->transmissiveItems;
     mainOpaque.reserve(lists.opaque.size());
     mainBlend.reserve(lists.blend.size());
     for (const DrawItem& it : lists.opaque) {
@@ -1763,9 +1818,22 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
     }
     std::stable_sort(transmissiveItems.begin(), transmissiveItems.end(),
                      [](const DrawItem& a, const DrawItem& b) { return a.distance > b.distance; });
+    if (splats_) { // plan F6b Task 3
+        SplatCamera sc;
+        sc.view = frame.view;
+        sc.proj = frame.proj;
+        sc.position = frame.cameraPosition;
+        sc.width = float(width_);
+        sc.height = float(height_);
+        sc.znear = frame.znear;
+        sc.orthographic = frame.proj.at(3, 3) == 1.0f;
+        if (auto r = splats_->prepare(sc, mainBlend); !r) {
+            return r;
+        }
+    }
     const bool transmissionPass = !transmissiveItems.empty();
-    const auto transmissionStart = std::chrono::steady_clock::now();
-    lastTransmissionMs_ = 0.0;
+    transmissionPass_ = transmissionPass;
+    transmissionStart_ = std::chrono::steady_clock::now();
     TransmissionSettings tset;
     if (transmissionPass) {
         const RenderCVars& rc = renderCVars();
@@ -1800,33 +1868,21 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
         main->frameFlags[2] = transmissionFrameFlags(tset);
     }
 
-    // Pipelines and groups first (no command recorded yet if one fails).
-    struct Prepared {
-        const Pipeline* pipeline;
-        BindGroupHandle frame, lights, material, draw;
-        const DrawItem* item;
-    };
     // Pass 0 = the main pass, 1 = the transmission copy (plan F6 Task 7): frame and light groups differ per pass (the
     // copy's Frame cbuffer, and its space-1 group never binds the target it renders into).
     enum : int { kMainPass = 0, kCopyPass = 1 };
-    std::vector<Prepared> opaque, blend, transmissiveDraws, copyOpaque, copyBlend;
     std::map<std::pair<const Pipeline*, int>, BindGroupHandle> frameGroups;
     std::map<std::tuple<const Pipeline*, size_t, int>, BindGroupHandle> lightGroups;
-    std::vector<BindGroupHandle> transient;
-    const auto release = [&] {
-        for (BindGroupHandle h : transient) {
-            dev_.destroy(h);
-        }
-    };
-    // The atlas texture handle is known only after recordShadows (re)creates it: space-1 groups are made after that.
+    FgTexture atlas; // null: no tile; made before the space-1 groups that hold it
     if (!plan.tiles.empty()) {
-        if (auto r = recordShadows(cmd, plan, lists, lighting.shadowCache, transient); !r) {
-            release();
-            return r;
+        auto a = addShadowPass(graph, f, lighting.shadowCache);
+        if (!a) {
+            return std::unexpected(a.error());
         }
+        atlas = *a;
     }
-    const TextureHandle shadowTexture = plan.tiles.empty() ? atlasView : atlas_;
-    const auto prepare = [&](const std::vector<DrawItem>& in, std::vector<Prepared>& out, int pass,
+    const TextureHandle shadowTexture = atlas ? atlas_ : noShadowTexture_;
+    const auto prepare = [&](const std::vector<DrawItem>& in, std::vector<PreparedDraw>& out, int pass,
                              Format color) -> Result<void> {
         for (const DrawItem& it : in) {
             auto p = pipeline(it, color);
@@ -1850,7 +1906,7 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
                 }
                 frameGroups[fkey] = *fg;
                 if (*fg) {
-                    transient.push_back(*fg);
+                    f->groups.push_back(*fg);
                 }
             }
             auto sel = selectionOf(it);
@@ -1876,7 +1932,7 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
                 }
                 lightGroups[lkey] = *lg;
                 if (*lg) {
-                    transient.push_back(*lg);
+                    f->groups.push_back(*lg);
                 }
             }
             auto mg = materialGroup(**p, it, materialGroups_);
@@ -1892,71 +1948,26 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
         return {};
     };
     if (transmissionPass) {
-        if (auto r = prepare(mainOpaque, copyOpaque, kCopyPass, Format::RGBA8_UNORM); !r) {
-            release();
+        if (auto r = prepare(mainOpaque, f->copyOpaque, kCopyPass, Format::RGBA8_UNORM); !r) {
             return r;
         }
         if (tset.blendInCopy) {
-            if (auto r = prepare(mainBlend, copyBlend, kCopyPass, Format::RGBA8_UNORM); !r) {
-                release();
+            if (auto r = prepare(mainBlend, f->copyBlend, kCopyPass, Format::RGBA8_UNORM); !r) {
                 return r;
             }
         }
     }
-    if (auto r = prepare(mainOpaque, opaque, kMainPass, colorFormat_); !r) {
-        release();
+    if (auto r = prepare(mainOpaque, f->opaque, kMainPass, colorFormat_); !r) {
         return r;
     }
-    if (auto r = prepare(transmissiveItems, transmissiveDraws, kMainPass, colorFormat_); !r) {
-        release();
+    if (auto r = prepare(transmissiveItems, f->transmissive, kMainPass, colorFormat_); !r) {
         return r;
     }
-    if (auto r = prepare(mainBlend, blend, kMainPass, colorFormat_); !r) {
-        release();
+    if (auto r = prepare(mainBlend, f->blend, kMainPass, colorFormat_); !r) {
         return r;
     }
-    const auto draw = [&](ICommandList& c, const Prepared& p) {
-        c.setPipeline(p.pipeline->handle);
-        if (p.frame) {
-            c.setBindGroup(0, p.frame);
-        }
-        if (p.lights) {
-            c.setBindGroup(1, p.lights);
-        }
-        if (p.material) {
-            c.setBindGroup(2, p.material);
-        }
-        if (p.draw) {
-            c.setBindGroup(3, p.draw);
-        }
-        const GpuPrimitive& g = *p.item->prim;
-        uint32_t slot = 0;
-        c.setVertexBuffer(slot++, p.item->vertices, 0);
-        if (p.item->skinned) {
-            c.setVertexBuffer(slot++, g.skin, 0);
-        }
-        if (p.item->morph && tier_ == "T0") {
-            c.setVertexBuffer(slot++, g.morphAttributes, 0);
-        }
-        c.setIndexBuffer(g.indices, IndexType::Uint32, 0);
-        c.drawIndexed(g.indexCount, 1, 0, 0, 0);
-    };
-    const auto background = [&](ICommandList& c, bool linear) -> Result<void> {
-        // drawEnvironmentMap: u_GGXEnvSampler at LOD u_EnvBlurNormalized * (u_MipCount - 1).
-        BackgroundParams bp;
-        bp.viewProj = frame.proj * frame.view;
-        bp.envRotation = envRotation;
-        bp.exposure = frame.exposure;
-        bp.intensity = frame.intensity;
-        bp.lod = frame.backgroundBlur * float(specularMips_ - 1);
-        bp.gammaEncode = frame.gammaEncode && !linear;
-        bp.tonemap = frame.tonemap;
-        bp.linearOutput = linear; // plan F6 Task 7: drawEnvironmentMap(..., ["LINEAR_OUTPUT 1"])
-        auto it = frameResources_.find("specularEnvTexture");
-        auto smp = frameResources_.find("envSampler");
-        return (linear ? transmissionBackground_ : background_)
-            .record(dev_, c, bp, std::get<TextureHandle>(it->second), std::get<SamplerHandle>(smp->second));
-    };
+
+    FgTexture transmissionTarget;
     if (transmissionPass) {
         // Sample-Renderer clears the target with the canvas clear colour as given (clearFrame); frame.clear is the main
         // target's value (linearised for an sRGB target), so an sRGB main target's value is encoded back.
@@ -1966,115 +1977,89 @@ Result<void> ModelRenderer::record(ICommandList& cmd, TextureHandle color, const
                 clear[k] = linearToSrgb(clear[k]);
             }
         }
-        auto r = transmission_.record(cmd, clear, [&](ICommandList& c) -> Result<void> {
-            if (frame.environmentBackground) {
-                if (auto b = background(c, true); !b) {
+        auto t = transmission_.addPasses(graph, clear, atlas, [this, f](FgContext& c) -> Result<void> {
+            if (f->params.environmentBackground) {
+                if (auto b = drawBackground(c.cmd(), *f, true); !b) {
                     return b;
                 }
             }
-            for (const Prepared& p : copyOpaque) {
-                draw(c, p);
-            }
-            for (const Prepared& p : copyBlend) {
-                draw(c, p);
-            }
+            drawPrepared(c.cmd(), f->copyOpaque);
+            drawPrepared(c.cmd(), f->copyBlend);
             return {};
         });
-        if (!r) {
-            release();
-            return r;
+        if (!t) {
+            return std::unexpected(t.error());
         }
-        lastTransmissionMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
-                                                                        transmissionStart)
-                                  .count();
+        transmissionTarget = *t;
     }
-    std::span<const SplatRenderer::Run> splatRuns; // plan F6b Task 3
+    std::span<const SplatRenderer::Run> splatRuns;
     if (splats_) {
-        SplatCamera sc;
-        sc.view = frame.view;
-        sc.proj = frame.proj;
-        sc.position = frame.cameraPosition;
-        sc.width = float(width_);
-        sc.height = float(height_);
-        sc.znear = frame.znear;
-        sc.orthographic = frame.proj.at(3, 3) == 1.0f;
-        if (auto r = splats_->prepare(cmd, sc, mainBlend); !r) {
-            release();
-            return r;
-        }
         splatRuns = splats_->runs();
-    }
-    const TextureBarrier toDepth{depth_, depthState_, ResourceState::DepthWrite};
-    cmd.barrier({&toDepth, 1});
-    depthState_ = ResourceState::DepthWrite;
-    RenderPassDesc rp;
-    ColorAttachment ca;
-    ca.texture = color;
-    ca.load = LoadOp::Clear;
-    std::copy(frame.clear, frame.clear + 4, ca.clear);
-    rp.colors.push_back(ca);
-    rp.depth.texture = depth_;
-    rp.depth.load = LoadOp::Clear;
-    rp.depth.clearDepth = 1.0f;
-    if (!splatRuns.empty()) {
-        rp.depth.store = StoreOp::Store; // the splat passes test against it
-    }
-    cmd.beginRenderPass(rp);
-    cmd.setViewport({0.0f, 0.0f, float(width_), float(height_), 0.0f, 1.0f});
-    cmd.setScissor({0, 0, width_, height_});
-    if (frame.environmentBackground) {
-        if (auto r = background(cmd, false); !r) {
-            cmd.endRenderPass();
-            release();
-            return r;
+        if (splats_->gpuSort()) {
+            graph.raw("splats.sort", [this](FgContext& c) { return splats_->recordSort(c.cmd()); }).sideEffect(); // buffers
         }
     }
-    for (const Prepared& p : opaque) {
-        draw(cmd, p);
-    }
-    for (const Prepared& p : transmissiveDraws) { // plan F6 Task 7
-        draw(cmd, p);
-    }
-    if (splatRuns.empty()) {
-        for (const Prepared& p : blend) {
-            draw(cmd, p);
-        }
-        cmd.endRenderPass();
-    } else {
-        // Plan F6b Task 3: the blend draws up to each run, the run in its own passes, then the rest. `blend` may lack
-        // skipped items, so a run's position counts in mainBlend.
-        rp.colors[0].load = LoadOp::Load;
-        rp.depth.load = LoadOp::Load;
-        bool open = true;
-        size_t next = 0;
-        const auto drawBlendUntil = [&](size_t end) {
-            for (; next < blend.size() && size_t(blend[next].item - mainBlend.data()) < end; ++next) {
-                if (!open) {
-                    cmd.beginRenderPass(rp);
-                    cmd.setViewport({0.0f, 0.0f, float(width_), float(height_), 0.0f, 1.0f});
-                    cmd.setScissor({0, 0, width_, height_});
-                    open = true;
+
+    TextureDesc dd;
+    dd.width = width_;
+    dd.height = height_;
+    dd.format = Format::D32_FLOAT;
+    dd.usage = TextureUsage::DepthStencil;
+    const FgTexture depth = graph.create("scene depth", dd);
+    // main.<n>: the blend draws [first, end); main.0 also clears and draws what comes before them.
+    uint32_t mains = 0;
+    const auto addMain = [&](size_t first, size_t end) {
+        const bool opening = mains == 0;
+        FgPassBuilder main = graph.raster(std::format("main.{}", mains++), [this, f, first, end, opening](FgContext& c) -> Result<void> {
+            ICommandList& cmd = c.cmd();
+            cmd.setViewport({0.0f, 0.0f, float(width_), float(height_), 0.0f, 1.0f});
+            cmd.setScissor({0, 0, width_, height_});
+            if (opening) {
+                if (f->params.environmentBackground) {
+                    if (auto r = drawBackground(cmd, *f, false); !r) {
+                        return r;
+                    }
                 }
-                draw(cmd, blend[next]);
+                drawPrepared(cmd, f->opaque);
+                drawPrepared(cmd, f->transmissive); // plan F6 Task 7
             }
-        };
-        for (const SplatRenderer::Run& run : splatRuns) {
-            drawBlendUntil(run.afterBlend);
-            if (open) {
-                cmd.endRenderPass();
-                open = false;
-            }
-            if (auto r = splats_->record(cmd, run, color, depth_, frame.gammaEncode); !r) {
-                release();
-                return r;
-            }
+            drawPrepared(cmd, std::span(f->blend).subspan(first, end - first));
+            return {};
+        });
+        const FgLoad load = opening ? FgLoad::Clear : FgLoad::Load;
+        main.color(color, load, {frame.clear[0], frame.clear[1], frame.clear[2], frame.clear[3]}).depth(depth, load, 1.0f);
+        if (atlas) {
+            main.read(atlas);
         }
-        drawBlendUntil(mainBlend.size());
-        if (open) {
-            cmd.endRenderPass();
+        if (transmissionTarget) {
+            main.read(transmissionTarget);
+        }
+    };
+    // Plan F6b Task 3: the blend draws up to each splat run, the run in its own passes, then the rest. `blend` may lack
+    // skipped items, so a run's position counts in mainBlend.
+    const auto blendUntil = [&](size_t next, size_t end) {
+        while (next < f->blend.size() && size_t(f->blend[next].item - mainBlend.data()) < end) {
+            ++next;
+        }
+        return next;
+    };
+    size_t next = blendUntil(0, splatRuns.empty() ? mainBlend.size() : splatRuns[0].afterBlend);
+    addMain(0, next);
+    const FgTexture layer = splatRuns.empty() ? FgTexture{} : splats_->createLayer(graph);
+    for (size_t i = 0; i < splatRuns.size(); ++i) {
+        graph.raw(std::format("splats.{}", i), [this, f, run = splatRuns[i], color, depth, layer](FgContext& c) {
+                 return splats_->record(c, run, color, depth, layer, f->params.gammaEncode);
+             })
+            .use(color, FgAccess::Color)
+            .use(depth, FgAccess::Depth)
+            .use(layer, FgAccess::Color)
+            .leaves(layer, ResourceState::ShaderRead);
+        const size_t end = blendUntil(next, i + 1 < splatRuns.size() ? splatRuns[i + 1].afterBlend : mainBlend.size());
+        if (end != next) {
+            addMain(next, end);
+            next = end;
         }
     }
-    release(); // deferred until the GPU is done with this frame
     return {};
 }
 

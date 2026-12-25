@@ -284,7 +284,7 @@ TEST_CASE("prepare.hlsl: the keys of many_10k equal splatKey bit for bit, 5 came
         }
     }
     auto splats = must(eng::renderer::SplatRenderer::create(*b.dev, shaderDir(), Format::RGBA8_UNORM, *model, *inst));
-    must(splats->resize(64, 64));
+    splats->resize(64, 64);
     const eng::asset::SplatCloud& cloud = *model->meshes[size_t(inst->draws[0].mesh)].primitives[0].splats;
     const uint32_t n = cloud.count;
     const eng::scene::Vec3 eyes[] = {{0, 0, 5}, {3.3f, -2.1f, 0.7f}, {0.013f, 0.021f, -0.017f}, {-120.5f, 45.25f, 300.125f}, {0, 0, 5}};
@@ -301,8 +301,10 @@ TEST_CASE("prepare.hlsl: the keys of many_10k equal splatKey bit for bit, 5 came
         }
         camera.width = camera.height = 64;
         ICommandList& cmd = b.dev->beginFrame();
-        must(splats->prepare(cmd, camera, {}));
+        must(splats->prepare(camera, {}));
         REQUIRE(splats->runs().size() == 1);
+        REQUIRE(splats->gpuSort());
+        must(splats->recordSort(cmd));
         const auto gpu = splats->gpuOrder();
         REQUIRE(gpu.keys);
         const TextureHandle tk = b.show(cmd, gpu.keys, n), to = b.show(cmd, gpu.order, n);
