@@ -186,6 +186,17 @@ TEST_CASE("raw passes: use() sets the state the pass finds, leaves() the one the
               "barrier target: RenderTarget -> CopySrc, chain: ShaderRead -> CopyDst", "draw 3"});
 }
 
+TEST_CASE("leaves() of a pass that failed: the texture is still in the state the pass found") {
+    Frame f;
+    const FgTexture out = f.graph.import("out", f.target, &f.state);
+    f.graph.raw("mips", [](FgContext&) -> Result<void> { return std::unexpected(Error{5, "lost"}); })
+        .use(out, FgAccess::Color)
+        .leaves(out, ResourceState::ShaderRead);
+    CHECK(f.fail().exitCode == 5);
+    CHECK(f.device.log == Log{"barrier target: Undefined -> RenderTarget"});
+    CHECK(f.state == ResourceState::RenderTarget);
+}
+
 TEST_CASE("the first use of a frame waits for the last frame's writes, also without a state change") {
     Frame f;
     for (int i = 0; i < 2; ++i) {

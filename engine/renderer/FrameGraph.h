@@ -58,7 +58,8 @@ public:
     FgPassBuilder& depth(FgTexture t, FgLoad load, float clear = 1.0f);
     FgPassBuilder& read(FgTexture t);                 // Sampled
     FgPassBuilder& use(FgTexture t, FgAccess access); // raw passes: the state the pass finds the texture in
-    // Raw passes that change the state of a texture they use() (generateMips): the state the next pass finds.
+    // Raw passes that change the state of a texture they use() (generateMips): the state the next pass finds. Not applied
+    // when the callback fails.
     FgPassBuilder& leaves(FgTexture t, rhi::ResourceState after);
     FgPassBuilder& sideEffect(); // never left out
 

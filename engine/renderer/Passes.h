@@ -114,10 +114,11 @@ public:
     uint32_t lastShadowDraws() const { return lastShadowDraws_; }
     // Plan F6 Task 7: CPU milliseconds of the last frame from the draw-list split to the end of the transmission pass
     // (shadow recording and the main pass's pipelines / groups included, see FrameStats::transmissionMs; 0 when the pass
-    // did not run: no transmissive draw), and whether the target exists.
+    // did not run: no transmissive draw, or the frame's graph was not executed or failed before the pass), and whether the
+    // target exists.
     double lastTransmissionMs() const {
-        return transmissionPass_ ? std::chrono::duration<double, std::milli>(transmission_.recorded() - transmissionStart_).count()
-                                 : 0.0;
+        const bool ran = transmissionPass_ && transmission_.recorded() >= transmissionStart_;
+        return ran ? std::chrono::duration<double, std::milli>(transmission_.recorded() - transmissionStart_).count() : 0.0;
     }
     bool transmissionTargetAllocated() const { return transmission_.allocated(); }
     const TransmissionSettings& transmissionTargetSettings() const { return transmission_.settings(); }

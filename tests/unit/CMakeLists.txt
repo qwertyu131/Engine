@@ -388,11 +388,6 @@ if(MSVC)
 endif()
 add_test(NAME unit.renderer.frame_graph COMMAND renderer_frame_graph_tests --no-version=true)
 set_tests_properties(unit.renderer.frame_graph PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
-if(ENG_ASAN AND MSVC)
-    get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    set_tests_properties(unit.renderer.frame_graph PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
-endif()
 
 # --- renderer facade (F3 Task 4) -----------------------------------------------------------------
 # renderer_unit_tests links only engine::facade (include/engine/*.h, spec K-D) + nlohmann/json + doctest: no

@@ -27,6 +27,9 @@
 //                other one, and a scene without a transmitting caster does not draw it (+ FL10_0). slab_occluder_factor:
 //                the occluder has the extension; it darkens the slab while its (animated) factor is 0;
 //                slab_occluder_transmission0: the same with a static transmissionFactor.
+//   two atlases  the atlas of the opaque casters across the frames of a scene: unused while no caster transmits and then
+//                reused, r.Shadow.MapResolution and the output size changed, a graph that fails after both shadow passes.
+//                Every image equals a fresh render (+ FL10_0, without the failing graph).
 //   hostile      transmission_ior0 / volume_thickness_huge / volume_black_thin / volume_distance_tiny /
 //                dispersion_huge / pointer_thickness_huge / pointer_dispersion_huge (+ D3D11 FL10_0): the centre stays
 //                non-black (no NaN), dispersion / thicknessFactor beyond 1e6 warn once ("clamped").
@@ -85,6 +88,41 @@ eng::Camera frontCamera(float z = 5.0f) {
     c.znear = 0.01f;
     c.zfar = 100.0f;
     return c;
+}
+
+// Behind the transmitting object of the shadow cases. 25 degrees off the view axis: with the light exactly opposite the
+// eye, V.H is 0 and the Fresnel term reflects all of it, so nothing is transmitted with or without shadows.
+eng::LightInfo backLight() {
+    eng::LightInfo light;
+    light.type = eng::LightType::Directional;
+    light.intensity = 3.0f;
+    light.direction = {0.42262f, 0.0f, 0.90631f};
+    return light;
+}
+
+// slab_occluder_factor.gltf without the slab, so that the animated quad is the only object that can transmit light, plus
+// an opaque quad ("blocker"). In state 0 (kIdleAtlasTimes) the quad's factor is 0, in state 1 it is 1, in
+// state 2 it is 1 and the blocker stands between the light and the quad. For r.Animation.Loop = 0 (state 2 is the end).
+constexpr std::array<double, 3> kIdleAtlasTimes{0.0, 1.5, 2.0};
+std::filesystem::path idleAtlasScene() {
+    nlohmann::json j = readJson(f06("slab_occluder_factor.gltf"));
+    j["materials"].push_back({{"name", "blocker"}});
+    nlohmann::json mesh = j["meshes"][1];
+    mesh["primitives"][0]["material"] = 2;
+    j["meshes"].push_back(mesh);
+    j["nodes"].push_back({{"name", "blocker"}, {"mesh", 2}, {"translation", {9, 0, -3}}});
+    j["scenes"][0]["nodes"] = {2, 3};
+    // 3 x VEC3: (9, 0, -3), (9, 0, -3), (-0.7, 0, -3)
+    j["buffers"].push_back({{"byteLength", 36},
+                            {"uri", "data:application/octet-stream;base64,AAAQQQAAAAAAAEDAAAAQQQAAAAAAAEDAMzMzvwAAAAAAAEDA"}});
+    j["bufferViews"].push_back({{"buffer", 1}, {"byteOffset", 0}, {"byteLength", 36}});
+    j["accessors"].push_back({{"bufferView", 6}, {"componentType", 5126}, {"count", 3}, {"type", "VEC3"}});
+    j["animations"][0]["samplers"].push_back({{"input", 4}, {"output", 6}, {"interpolation", "LINEAR"}});
+    j["animations"][0]["channels"].push_back({{"sampler", 1}, {"target", {{"node", 3}, {"path", "translation"}}}});
+    const std::filesystem::path file =
+        std::filesystem::temp_directory_path() / (std::string("eng_idle_atlas_") + eng::rhi::toString(g_desc.backend) + ".gltf");
+    std::ofstream(file, std::ios::binary) << j.dump();
+    return file;
 }
 
 int sum(const std::array<int, 3>& p) {
@@ -451,6 +489,252 @@ TEST_CASE("an object with a transmission factor of 0 shadows the light behind it
         done(g);
     }
     g_desc = descs.front();
+}
+
+TEST_CASE("the atlas of the opaque casters: unused while no caster transmits light, then used again (+ FL10_0)") {
+    std::vector<eng::RendererDesc> descs{g_desc};
+    if (g_desc.backend == eng::rhi::Backend::D3D11) {
+        descs.push_back(g_desc);
+        descs.back().d3d11FeatureLevelCap = 0xa000; // T0
+    }
+    const std::filesystem::path file = idleAtlasScene();
+    for (const eng::RendererDesc& base : descs) {
+        CAPTURE(base.d3d11FeatureLevelCap);
+        g_desc = base;
+        const auto start = [&](Fixture& f, Restore& restore) {
+            restore.set("r.IBL.Intensity", "0");
+            restore.set("r.Animation.Loop", "0");
+            REQUIRE(f.r->addLight(f.scene, backLight()).has_value());
+            f.r->setCamera(frontCamera());
+        };
+        const auto at = [&](Fixture& f, int state) {
+            f.r->setTime(kIdleAtlasTimes[size_t(state)]);
+            return render(f);
+        };
+        std::array<eng::Image, 3> fresh; // each state in a renderer of its own
+        for (int t = 0; t < 3; ++t) {
+            Fixture f = open(file);
+            Restore restore{*f.r};
+            start(f, restore);
+            fresh[size_t(t)] = at(f, t);
+            done(f);
+        }
+        const auto centre = [&](int t) { return pixel(fresh[size_t(t)], int(kSize) / 2, int(kSize) / 2); };
+        MESSAGE("centre R in state 0, 1, 2: " << centre(0)[0] << ", " << centre(1)[0] << ", " << centre(2)[0]);
+        CHECK(sum(centre(0)) < 30);
+        CHECK(centre(1)[0] > 100);
+        CHECK(sum(centre(2)) < 30);
+
+        Fixture f = open(file);
+        Restore restore{*f.r};
+        start(f, restore);
+        const auto frame = [&](int t) {
+            CHECK((at(f, t).rgba8 == fresh[size_t(t)].rgba8));
+            return f.r->frameStats();
+        };
+        const uint32_t both = frame(1).shadowTiles;
+        const auto idle = [&](int frames) { // more than the pool keeps an unused texture
+            for (int i = 0; i < frames; ++i) {
+                CHECK(frame(0).shadowTiles == both / 2);
+            }
+        };
+        idle(12);
+        CHECK(frame(1).shadowTiles == both);
+        idle(12);
+        const eng::FrameStats moved = frame(2); // the blocker moved while the atlas was unused: a stale tile would light
+        CHECK(moved.shadowTiles == both);
+        CHECK(moved.shadowTilesDrawn > 0);
+        CHECK(frame(1).shadowTiles == both);
+        done(f);
+    }
+    g_desc = descs.front();
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+}
+
+TEST_CASE("two shadow atlases: r.Shadow.MapResolution and the output size change between frames (+ FL10_0)") {
+    std::vector<eng::RendererDesc> descs{g_desc};
+    if (g_desc.backend == eng::rhi::Backend::D3D11) {
+        descs.push_back(g_desc);
+        descs.back().d3d11FeatureLevelCap = 0xa000; // T0
+    }
+    for (const eng::RendererDesc& base : descs) {
+        CAPTURE(base.d3d11FeatureLevelCap);
+        g_desc = base;
+        const auto start = [&](Fixture& f, Restore& restore) {
+            restore.set("r.IBL.Intensity", "0");
+            REQUIRE(f.r->addLight(f.scene, backLight()).has_value());
+            f.r->setCamera(frontCamera());
+        };
+        const std::array<const char*, 3> sizes{"512", "1024", "256"};
+        std::array<eng::Image, 3> fresh;
+        for (size_t i = 0; i < sizes.size(); ++i) {
+            Fixture f = open(f06("slab_occluded.gltf"));
+            Restore restore{*f.r};
+            start(f, restore);
+            restore.set("r.Shadow.MapResolution", sizes[i]);
+            fresh[i] = render(f);
+            done(f);
+        }
+        Fixture f = open(f06("slab_occluded.gltf"));
+        Restore restore{*f.r};
+        start(f, restore);
+        for (const size_t i : {size_t(0), size_t(1), size_t(0), size_t(2), size_t(1)}) {
+            CAPTURE(sizes[i]);
+            restore.set("r.Shadow.MapResolution", sizes[i]);
+            CHECK((render(f).rgba8 == fresh[i].rgba8));
+            const eng::FrameStats drawn = f.r->frameStats();
+            CHECK(drawn.shadowTiles > 0);
+            CHECK(drawn.shadowTilesDrawn == drawn.shadowTiles); // both atlases are new
+            CHECK((render(f).rgba8 == fresh[i].rgba8));
+            CHECK(f.r->frameStats().shadowTilesDrawn == 0);
+        }
+        f.r->resize(200, 200); // the atlases do not depend on the output size
+        (void)render(f, 200);
+        CHECK(f.r->frameStats().shadowTiles > 0);
+        f.r->resize(kSize, kSize);
+        CHECK((render(f).rgba8 == fresh[1].rgba8));
+        done(f);
+    }
+    g_desc = descs.front();
+}
+
+// One glTF file in a ModelRenderer without the facade; the graph is the test's.
+struct Direct {
+    eng::rhi::IDevice& d;
+    eng::asset::ModelData model;
+    eng::scene::SceneInstance inst;
+    std::unique_ptr<eng::renderer::ModelRenderer> mr;
+    eng::renderer::TransientPool pool{d};
+    eng::rhi::TextureHandle color;
+    eng::rhi::ResourceState state = eng::rhi::ResourceState::Undefined;
+    eng::renderer::FrameParams fp;
+
+    Direct(eng::rhi::IDevice& device, const std::filesystem::path& file) : d(device) {
+        std::vector<eng::asset::Diagnostic> diags;
+        auto m = eng::asset::loadGltf(file, eng::asset::LoadOptions{}, &diags);
+        REQUIRE(m.has_value());
+        model = std::move(*m);
+        auto i = eng::scene::instantiate(model, -1);
+        REQUIRE(i.has_value());
+        inst = std::move(*i);
+        auto r = eng::renderer::ModelRenderer::create(d, u8(ENG_TEST_SHADER_LIB_DIR), eng::rhi::Format::RGBA8_UNORM, model,
+                                                      inst, eng::renderer::EnvironmentDesc{}, diags);
+        REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+        mr = std::move(*r);
+        mr->resize(kSize, kSize);
+        eng::rhi::TextureDesc td;
+        td.width = td.height = kSize;
+        td.format = eng::rhi::Format::RGBA8_UNORM;
+        td.usage = eng::rhi::TextureUsage::RenderTarget | eng::rhi::TextureUsage::CopySrc;
+        auto c = d.createTexture(td);
+        REQUIRE(c.has_value());
+        color = *c;
+        eng::renderer::SceneLight light;
+        light.type = eng::asset::Light::Type::Directional;
+        light.direction = {0.42262f, 0.0f, 0.90631f};
+        light.intensity = 3.0f;
+        mr->lights().push_back(light);
+        if (!model.animations.empty()) {
+            mr->setActiveAnimations({0});
+        }
+        const eng::Camera cam = frontCamera();
+        fp.view = eng::scene::lookAt({cam.position[0], cam.position[1], cam.position[2]}, {0, 0, 0}, {0, 1, 0});
+        fp.proj = eng::scene::perspectiveRhZo(cam.yfov, 1.0f, cam.znear, cam.zfar);
+        fp.cameraPosition = {cam.position[0], cam.position[1], cam.position[2]};
+        fp.yfov = cam.yfov;
+        fp.aspect = 1.0f;
+        fp.znear = cam.znear;
+        fp.zfar = cam.zfar;
+        fp.intensity = 0.0f;
+        fp.environmentBackground = false;
+        fp.gammaEncode = true;
+    }
+    // Adds the scene to `graph` and runs it with an optional last pass; the frame is submitted also after an error.
+    eng::Result<void> frame(double time, bool executed = true, eng::renderer::FgExecute last = {}) {
+        eng::rhi::ICommandList& cmd = d.beginFrame();
+        REQUIRE(mr->update(time, false).has_value());
+        eng::renderer::FrameGraph graph(d, pool);
+        REQUIRE(mr->addPasses(graph, graph.import("color", color, &state, eng::rhi::ResourceState::CopySrc), fp).has_value());
+        if (last) {
+            graph.raw("last", std::move(last)).sideEffect();
+        }
+        eng::Result<void> r;
+        if (executed) {
+            r = graph.execute(cmd);
+            pool.endFrame();
+        }
+        REQUIRE(d.submitAndWait().has_value());
+        return r;
+    }
+    std::vector<uint8_t> image() {
+        auto img = d.readback(color);
+        REQUIRE(img.has_value());
+        return img->rgba8;
+    }
+    void close() {
+        mr.reset();
+        pool.clear();
+        d.destroy(color);
+        REQUIRE(d.submitAndWait().has_value());
+    }
+};
+
+TEST_CASE("engine internals: a graph that fails after both shadow passes; the next frame draws the same image") {
+    eng::rhi::DeviceDesc dd;
+    dd.backend = g_desc.backend;
+    auto dev = eng::rhi::createDevice(dd);
+    REQUIRE(dev.has_value());
+    const std::filesystem::path file = idleAtlasScene();
+    std::array<std::vector<uint8_t>, 3> fresh;
+    for (int t = 0; t < 3; ++t) {
+        Direct s(**dev, file);
+        REQUIRE(s.frame(kIdleAtlasTimes[size_t(t)]).has_value());
+        fresh[size_t(t)] = s.image();
+        s.close();
+    }
+    CHECK((fresh[1] != fresh[0]));
+    CHECK((fresh[1] != fresh[2]));
+    {
+        Direct s(**dev, file);
+        for (const int t : {1, 2, 1, 0, 2}) { // the tiles of both atlases change in the frame that fails
+            CAPTURE(t);
+            bool reached = false;
+            const auto r = s.frame(kIdleAtlasTimes[size_t(t)], true, [&](eng::renderer::FgContext&) -> eng::Result<void> {
+                reached = true;
+                return std::unexpected(eng::Error{5, "lost"});
+            });
+            CHECK(reached);
+            REQUIRE_FALSE(r.has_value());
+            CHECK(r.error().message == "lost");
+            CHECK(s.mr->lastShadowTilesDrawn() > 0);
+            REQUIRE(s.frame(kIdleAtlasTimes[size_t(t)]).has_value());
+            CHECK(s.mr->lastShadowTilesDrawn() == 0); // the failed frame did draw them
+            CHECK((s.image() == fresh[size_t(t)]));
+        }
+        s.close();
+    }
+    CHECK((*dev)->validationErrorCount() == 0);
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+}
+
+TEST_CASE("engine internals: lastTransmissionMs() is 0 when the graph of the frame did not run") {
+    eng::rhi::DeviceDesc dd;
+    dd.backend = g_desc.backend;
+    auto dev = eng::rhi::createDevice(dd);
+    REQUIRE(dev.has_value());
+    Direct s(**dev, f06("transmission_one.gltf"));
+    REQUIRE(s.frame(0.0, false).has_value());
+    CHECK(s.mr->lastTransmissionMs() == 0.0); // no frame ran yet
+    REQUIRE(s.frame(0.0).has_value());
+    CHECK(s.mr->lastTransmissionMs() > 0.0);
+    REQUIRE(s.frame(0.0, false).has_value()); // the time of the frame before is not this frame's
+    CHECK(s.mr->lastTransmissionMs() == 0.0);
+    REQUIRE(s.frame(0.0).has_value());
+    CHECK(s.mr->lastTransmissionMs() > 0.0);
+    s.close();
+    CHECK((*dev)->validationErrorCount() == 0);
 }
 
 TEST_CASE("hostile transmission / volume / dispersion values: never black, dispersion / thickness clamp warns (+ FL10_0)") {
