@@ -116,7 +116,11 @@ class PinnedRunTest(unittest.TestCase):
         self.assertEqual(cmds["c"][-2:], ["--sg", "2"])
 
     def test_every_phase_before_f08_is_pinned_and_f08_is_not(self):
-        for phase in ("f02", "f03", "f04", "f05", "f06", "f06b", "f07", "f16"):
+        # Every phase with a hash file, so that a phase added by another branch cannot be forgotten.
+        phases = sorted(p.parent.name for p in (REPO / "tests" / "golden").glob("f*/render_hashes.txt")
+                        if p.parent.name < "f08" or p.parent.name == "f16")
+        self.assertIn("f06n", phases)
+        for phase in phases + ["f07"]:
             self.assertEqual(cvars_of(self.commands(phase, [self.case("a")])["a"]), LEGACY, phase)
         self.assertEqual(cvars_of(self.commands("f08", [self.case("a")])["a"]), [])
 

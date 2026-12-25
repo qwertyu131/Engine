@@ -170,7 +170,7 @@ BACKEND_TOKEN = re.compile(r"(?<![A-Za-z0-9])(?:vulkan|d3d11)(?![A-Za-z0-9])")
 GOLDEN_DEFAULT_FLIP = 0.05  # golden's threshold of a case without thresholdFlip
 # Plan F8 Task 1: the renders of these phases were accepted without the F8 effects and stay without them.
 PINS_FILE = GOLDEN_DIR / "f08" / "pins.json"
-PINNED_PHASES = ("f02", "f03", "f04", "f05", "f06", "f06b", "f07", "f16")
+PINNED_PHASES = ("f02", "f03", "f04", "f05", "f06", "f06b", "f06n", "f07", "f16")
 HASH_LINE = re.compile(r"^(?P<sha>[0-9a-f]{64})  (?P<name>[A-Za-z0-9_.-]+)$")
 
 

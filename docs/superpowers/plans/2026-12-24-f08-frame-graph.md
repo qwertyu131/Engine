@@ -50,7 +50,7 @@ Read from `C:\tmp\eng-f06b` (55618d6), `C:\tmp\eng-f07` and `C:\tmp\eng-f16`. F7
   - never push main, never force-push. Branch `f08-frame-graph`, tree `C:\tmp\eng-f08`, review trees `C:\tmp\eng-rev-f08-<n>` (persistent, synchronised as `CLAUDE.md` says).
 - **Process rules.** Every build, test, golden and bench command runs through `python scripts/run_medium.py [--log <file>] [--timeout <s>] -- <command>`. Below, `RM` stands for `python scripts/run_medium.py --log build/f8/<name>.log --`. No process may remain after a step. Build only the target you need; full build and full `ctest -j 8` once before the closing commit of a task. Never `--clean-first`, `--fresh` or deleting `build/`.
 - **Test first.** Step 1 of each task writes failing tests, Step 2 shows them failing for the expected reason.
-- **Byte identity.** With the pins applied, every render of f02 to f06b, f16 and the d3d12 mirror stays sha256-identical to the committed hashes. Old manifests and hash files are not edited. A task that touches `shaders/pbr`, `shaders/common` or `shaders/shadow` runs all these phases on all three backends before its commit. If a pbr change alters an old render:
+- **Byte identity.** With the pins applied, every render of f02 to f06b, f06n, f16 and the d3d12 mirror stays sha256-identical to the committed hashes. Old manifests and hash files are not edited. A task that touches `shaders/pbr`, `shaders/common` or `shaders/shadow` runs all these phases on all three backends before its commit. If a pbr change alters an old render:
   1. isolate the statement (as `tct.sh` did in F6);
   2. use a uniform branch whose old arm is textually the old code;
   3. if that fails, put the feature behind its own key only if the K-A budget holds, otherwise stop and ask the plan owner. Never accept a new hash silently.
@@ -744,7 +744,7 @@ public:
   | G1 | `ctest --test-dir build/win-msvc -C Debug -j 8 -LE slow -E viewer` | 0 failed, 0 skipped |
   | G2 | `ctest --test-dir build/win-msvc -C Debug -j 8 -L slow` | 0 failed, 0 skipped |
   | G3 | `ctest --test-dir build/win-msvc -C Debug -R viewer -LE slow` (alone on the desktop) | 0 failed, 0 skipped |
-  | G4..G11 | `python scripts/run_golden.py --phase f02 \| f03 \| f04 \| f05 \| f06 \| f06b \| f16 \| f08 --build-dir build/win-msvc --out-dir build/gate/<phase>` | exit 0; every hash compared; counts as recorded in Task 1; no pin besides the listed ones |
+  | G4..G11 | `python scripts/run_golden.py --phase f02 \| f03 \| f04 \| f05 \| f06 \| f06b \| f06n \| f16 \| f08 --build-dir build/win-msvc --out-dir build/gate/<phase>` | exit 0; every hash compared; counts as recorded in Task 1; no pin besides the listed ones |
   | G12 | the d3d12 mirror (`run_golden.py --mirror d3d12` as F7 defines it) **[merge]** | exit 0 |
   | G13 | `python -m unittest discover tests` | OK |
   | G14 | `node --test tools/refgen/test/` | OK |
@@ -793,7 +793,7 @@ public:
   3. Accepted: a barrier on a texture's first use in a graph when that use is a write, also without a state change. The rule in Task 2 now says so; expected values of `graphBarriers` use it.
   4. Accepted: no `finalState` barrier after an error of a callback; the owner of the imported texture brings it into its final state.
   5. Accepted: the optional `FgSize` parameter of `FrameGraph::import`, and the extra Error{4} cases (null texture, `leaves()` without `use()`, raster pass without an attachment).
-- **Batch B first closes the findings of the Batch A review,** as a separate commit, tests first: (1) `FrameGraph::recordPass` applies `leaves()` only when the callback succeeded, with a FakeDevice test; (2) `lastTransmissionMs()` returns 0 when the graph of this frame did not run; (3) row f08.t02 names the port in one step and the two bench passes that held the lock for 16 and 20 minutes. A pass holds the lock for at most 10 minutes; split it by backend, and repeat all backends when a deferral needs one complete pass.
+- **Batch B first closes the findings of the Batch A review,** as a separate commit, tests first: (1) `FrameGraph::recordPass` applies `leaves()` only when the callback succeeded, with a FakeDevice test; (2) `lastTransmissionMs()` returns 0 when the graph of this frame did not run; (3) row f08.t02 names the pass `shadow.opaque`, the port in one step and the two bench passes that held the lock for 16 and 20 minutes. A pass holds the lock for at most 10 minutes; split it by backend, and repeat all backends when a deferral needs one complete pass. Also (4) the three missing tests with two shadow atlases and the repeated ASan PATH block, both named in worklist row f08.m02.
 - **Task 12 also closes the two open items of the merge review (row f08.m01):** (1) the behaviour graph of an async load is parsed with the cvars of the `loadAssetAsync` call, away from the render thread, with tests for a cancelled and a failed load of an asset with a graph; (2) `DATA_VOLATILE` on storage-buffer root SRVs of graphics pipelines: measure on d3d12, and remove it where the data is static while the command list runs.
 - **Task 12, d3d12 outliers:** the valid F7 passes show none (0.77 to 0.96). Only the `instantiate` part and the higher d3d12 frame time during an asynchronous load (Release, median 91.6 ms against 39.8 ms on vulkan) remain.
 
