@@ -51,12 +51,12 @@ struct Context {
     std::vector<std::vector<std::byte>> owned; // external .bin storage behind `buffers`
     // Per bufferView (plan F3 Task 3, Meshopt.cpp): the decoded bytes of an EXT_meshopt_compression /
     // KHR_meshopt_compression view (byteLength long); bufferViewBytes() returns them instead of the buffer range.
-    std::vector<std::vector<std::byte>> meshoptViews;
-    std::vector<uint8_t> meshoptDecoded; // 1 = meshoptViews[i] holds view i
+    std::vector<std::vector<std::byte>> meshoptViews{};
+    std::vector<uint8_t> meshoptDecoded{}; // 1 = meshoptViews[i] holds view i
     // Per accessor (plan F3 Task 3, Draco.cpp): the decoded elements of a KHR_draco_mesh_compression accessor, in the
     // accessor's own componentType / type, tightly packed, exactly count elements. checkAccessor() reads them
     // instead of a bufferView. Filled by buildPrimitive before any accessor of the primitive is read.
-    mutable std::unordered_map<size_t, std::vector<std::byte>> accessorData;
+    mutable std::unordered_map<size_t, std::vector<std::byte>> accessorData{};
 
     void warn(std::string m) const {
         if (diags) {
