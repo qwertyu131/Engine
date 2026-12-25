@@ -811,3 +811,14 @@ if(TARGET shaders)
         set_tests_properties(unit.renderer.transmission.d3d12 PROPERTIES TIMEOUT 5269)
     endif()
 endif()
+
+# --- ASan runtime for the renderer tests (review of the F8 base) --------------------------------------
+if(ENG_ASAN AND MSVC)
+    # As for unit.asset.* above. Last in this file: every unit.renderer.* test exists here.
+    get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    get_property(_eng_tests DIRECTORY PROPERTY TESTS)
+    list(FILTER _eng_tests INCLUDE REGEX "^unit\\.renderer")
+    if(_eng_tests)
+        set_tests_properties(${_eng_tests} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
+    endif()
+endif()

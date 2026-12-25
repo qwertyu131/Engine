@@ -55,7 +55,7 @@ Declarations are only added. The sections below are the change logs of the two p
 
 | Change | Why |
 |---|---|
-| T1 / T2 evaluate and sort splats in compute shaders (engine/renderer/SplatSort.h); `r.Splat.ForceCpu = 1` selects the CPU path; T0 keeps it | the same order on every backend: a stable radix sort by the float32 keys of the CPU path |
+| T1 / T2 evaluate and sort splats in compute shaders (engine/renderer/SplatSort.h); `r.Splat.ForceCpu = 1` selects the CPU path; T0 keeps it | the same order on every backend: a stable radix sort by the float32 keys of the CPU path. Exception: the D3D12 version of WARP (software) contracts multiply-adds, so its keys differ in the last bit |
 | scalability: `EffectsQuality` sets `r.Splat.MaxSplats` (262144, 524288, 1048576, 4194304, 4194304) and `r.Splat.SHDegree` (1, 2, 3, 3, 3) | both take effect at the next frame, without a scene rebuild |
 | resolver row `KHR_gaussian_splatting` on T1 / T2: ON "GPU sort, <n> splats, SH degree <d>, not visible through transmission" (FALLBACK "CPU sort, ..." with `r.Splat.ForceCpu = 1`) | plan F6b Task 4 |
 
@@ -63,7 +63,7 @@ Declarations are only added. The sections below are the change logs of the two p
 
 | Change | Why |
 |---|---|
-| viewer (not facade): the CVar panel's Splats tab, only for a scene with `SceneInfo::splatPrimitives > 0`: the checkbox `r.Splat.Enable`, the sliders `r.Splat.SHDegree` and `r.Splat.MaxSplats` (Console source) and `<drawn> / <total> splats, <ms> ms CPU` from `FrameStats`; the load line `viewer: splats <n> primitives, <m> splats` | plan F6b Task 5 (ctest `viewer.splats.{vulkan,d3d11}`) |
+| viewer (not facade): the CVar panel's Splats tab, only for a scene with `SceneInfo::splatPrimitives > 0`: the checkbox `r.Splat.Enable`, the sliders `r.Splat.SHDegree` and `r.Splat.MaxSplats` (Console source) and `<drawn> / <total> splats, <ms> ms CPU` from `FrameStats`; the load line `viewer: splats <n> primitives, <m> splats` | plan F6b Task 5 (ctest `viewer.splats.{vulkan,d3d11,d3d12}`) |
 | no facade change; the CPU splat path evaluates the splats in file order instead of sorted order (the same image, fewer cache misses) | T0 frame time with a moving node (docs/scalability.md) |
 
 ### F16 (plan F16 Task 6): behaviour graphs
@@ -87,7 +87,7 @@ Declarations are only added. The sections below are the change logs of the two p
 | Change | Why |
 |---|---|
 | `platform::InputEvent::Type::MouseLeave` (appended, the earlier values keep their numbers); the Win32 window sends it for `WM_MOUSELEAVE`, `Renderer::beginUi` forgets the mouse position | the viewer's hover has to end when the pointer leaves the window; there was no event for it |
-| viewer (not facade): the behaviour graph of a scene starts with it (`--no-interact`), pointer and click input, the Interact tab of the CVar panel, log lines `viewer: interact ...` | plan F16 Task 7 (ctest `viewer.interact.{vulkan,d3d11}`), `docs/interactivity.md` |
+| viewer (not facade): the behaviour graph of a scene starts with it (`--no-interact`), pointer and click input, the Interact tab of the CVar panel, log lines `viewer: interact ...` | plan F16 Task 7 (ctest `viewer.interact.{vulkan,d3d11,d3d12}`), `docs/interactivity.md` |
 
 ## 1.1.0 (plan F7 Task 10): input of UI tests
 

@@ -410,7 +410,8 @@ TEST_CASE("compute probe: `precise` d2 of 100,000 random inputs is bit-exact wit
     if (std::string_view(currentBackend().name) == "d3d12-warp") {
         // The D3D12 version of WARP contracts multiply-adds that the DXIL marks precise: `dxc -dumpbin` of CSDistance lists
         // only fmul / fadd / fsub without fast-math flags and no FMad (the D3D11 version of WARP and the GPU are exact).
-        CHECK(m.count < kElements / 2);
+        // Measured: 33492 elements differ, the FMA model above predicts 30661; the bound leaves a quarter over the model.
+        CHECK(m.count <= fusedDiffers + fusedDiffers / 4);
     } else {
         checkEqual(readElements(d, t, kElements), want);
     }
