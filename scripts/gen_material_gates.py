@@ -49,7 +49,9 @@ SWITCHES = (
     ("KHR_materials_unlit", "r.Material.Unlit", ("UnlitTest",)),
     ("KHR_materials_volume", "r.Material.Volume", ("CompareVolume",)),
 )
-VARIANTS = ("MaterialsVariantsShoe", ("midnight", "beach", "street"))
+# Each variant and the case it must differ from. The default materials are the midnight ones (primitive.material and the
+# midnight mapping name the same material), so midnight against ".normal" is identical by design: it is compared with beach.
+VARIANTS = ("MaterialsVariantsShoe", (("midnight", "variant.beach"), ("beach", "normal"), ("street", "normal")))
 SHEEN_LUT = ("CompareSheen", "r.IBL.SheenAlbedoLut")
 SHADOWS = ("LightsPunctualLamp", "PlaysetLightTest")
 LIT = ("DiffuseTransmissionTest", "TrafficCone") + SHADOWS  # references rendered with the scene's lights
@@ -96,10 +98,10 @@ def make_cases() -> list[dict]:
     model, variants = VARIANTS
     for b in BACKENDS:
         cases.append(render(model, "normal", b, [], SANITY, sanity("the default materials")))
-        for v in variants:
+        for v, other in variants:
             cases.append(render(model, f"variant.{v}", b, [], SANITY, sanity(f"KHR_materials_variants {v}"), variant=v,
-                                differsFrom=differs(f"{model}.normal.{b}")))
-    for stem in ("normal", *(f"variant.{v}" for v in variants)):
+                                differsFrom=differs(f"{model}.{other}.{b}")))
+    for stem in ("normal", *(f"variant.{v}" for v, _ in variants)):
         pair(f"{model}.{stem}")
     model, cvar = SHEEN_LUT
     for b in BACKENDS:

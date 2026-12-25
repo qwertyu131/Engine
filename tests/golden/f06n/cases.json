@@ -1023,7 +1023,7 @@
       "set": "f06n",
       "variant": "midnight",
       "differsFrom": {
-        "case": "MaterialsVariantsShoe.normal.vulkan",
+        "case": "MaterialsVariantsShoe.variant.beach.vulkan",
         "minMeanFlip": 0.0003
       }
     },
@@ -1090,7 +1090,7 @@
       "set": "f06n",
       "variant": "midnight",
       "differsFrom": {
-        "case": "MaterialsVariantsShoe.normal.d3d11",
+        "case": "MaterialsVariantsShoe.variant.beach.d3d11",
         "minMeanFlip": 0.0003
       }
     },

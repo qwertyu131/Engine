@@ -71,7 +71,7 @@ class MaterialGatesTest(unittest.TestCase):
             for model in models:
                 for b in gates.BACKENDS:
                     self.assertIn(f"{model}.normal.{b}", failed, extension)
-        for v in gates.VARIANTS[1]:
+        for v, _ in gates.VARIANTS[1]:
             for b in gates.BACKENDS:
                 self.assertIn(f"{gates.VARIANTS[0]}.variant.{v}.{b}", failed)
         self.assertEqual(self.failed(1.0), set())
