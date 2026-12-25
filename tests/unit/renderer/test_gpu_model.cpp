@@ -59,6 +59,7 @@ public:
     Result<void> updateBuffer(rhi::BufferHandle, std::span<const std::byte>) override { return unused(); }
     Result<rhi::ShaderHandle> createShader(const rhi::ShaderBlob&) override { return unused(); }
     Result<rhi::PipelineHandle> createGraphicsPipeline(const rhi::GraphicsPipelineDesc&) override { return unused(); }
+    Result<rhi::PipelineHandle> createComputePipeline(const rhi::ComputePipelineDesc&) override { return unused(); }
     Result<rhi::BindGroupHandle> createBindGroup(const rhi::BindGroupDesc&) override { return unused(); }
     rhi::BufferBinding allocTransient(uint64_t, uint64_t) override { return {}; }
     Result<rhi::SwapchainHandle> createSwapchain(const rhi::SwapchainDesc&) override { return unused(); }
