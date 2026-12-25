@@ -22,6 +22,10 @@
 #include <thread>
 #include <vector>
 
+#if defined(_MSC_VER) && defined(_DEBUG)
+#include <crtdbg.h>
+#endif
+
 using namespace eng::asset;
 using namespace eng::asset::test;
 using eng::Result;
@@ -228,6 +232,57 @@ TEST_CASE("a load that starts while the job system stops is an error at once: it
     CHECK(done[0].result.error().message == "load cancelled");
     CHECK(waited);
 }
+
+TEST_CASE("a load whose queued job is dropped when the job system stops is an error: its job never runs") {
+    auto jobs = std::make_unique<JobSystem>(1);
+    AsyncLoader loader(*jobs);
+    std::atomic<bool> running{false};
+    (void)jobs->submit([&](const CancelToken& cancel) { // keeps the only worker busy until the job system stops
+        running = true;
+        while (!cancel.cancelled()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    });
+    const uint64_t first = loader.start(sampleFile("BoxTextured", "glTF"), {});
+    const uint64_t second = loader.start(sampleFile("BoxTextured", "glTF"), {});
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (!running && std::chrono::steady_clock::now() < end) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(running);
+    CHECK(loader.poll().empty());
+    jobs.reset();
+    const std::vector<AsyncLoader::Done> done = loader.poll(); // not wait(): without the error it would not return
+    REQUIRE(done.size() == 2);
+    CHECK(done[0].ticket == first);
+    CHECK(done[1].ticket == second);
+    for (const AsyncLoader::Done& d : done) {
+        REQUIRE_FALSE(d.result.has_value());
+        CHECK(d.result.error().exitCode == 2);
+        CHECK(d.result.error().message == "load cancelled");
+    }
+}
+
+#if defined(_MSC_VER) && defined(_DEBUG) && !defined(__SANITIZE_ADDRESS__)
+namespace {
+thread_local bool g_failAllocations = false;
+int failingHook(int type, void*, size_t size, int, long, const unsigned char*, int) {
+    // 16 bytes and less: the debug iterator proxy that every std::string of a Debug build allocates.
+    return !(g_failAllocations && (type == _HOOK_ALLOC || type == _HOOK_REALLOC) && size > 16);
+}
+} // namespace
+TEST_CASE("the error of a load that ran out of memory needs no memory") {
+    const char* text = "a message that does not fit into the string object itself";
+    CHECK(loadFailure(text).message == text);
+    const _CRT_ALLOC_HOOK old = _CrtSetAllocHook(failingHook);
+    g_failAllocations = true;
+    const eng::Error e = loadFailure(text);
+    g_failAllocations = false;
+    (void)_CrtSetAllocHook(old);
+    CHECK(e.exitCode == 2);
+    CHECK(e.message == "out of memory");
+}
+#endif
 
 TEST_CASE("an exception that is not a std::exception ends the load with an error") {
     // The way in: a load that fails logs its warnings on the worker, and this sink throws an int for them.

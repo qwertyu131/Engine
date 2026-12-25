@@ -351,6 +351,23 @@ if(ENG_ASAN AND MSVC)
     set_tests_properties(unit.rhi.shader_pack PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
 endif()
 
+# --- Vulkan SDK against the pinned licence (F8 Task 1) ----------------------------------------------
+foreach(case "1.4.341|OK" "1.4.350|WARN" "|WARN")
+    string(REPLACE "|" ";" case "${case}")
+    list(GET case 0 version)
+    list(GET case 1 expect)
+    add_test(NAME unit.cmake.vulkan_licence.${expect}_${version}
+             COMMAND ${CMAKE_COMMAND} "-DVERSION=${version}" -DTAG=vulkan-sdk-1.4.341.0
+                     -P ${PROJECT_SOURCE_DIR}/tests/unit/cmake/vulkan_licence_tag.cmake)
+    if(expect STREQUAL "WARN")
+        set_tests_properties(unit.cmake.vulkan_licence.${expect}_${version} PROPERTIES
+            PASS_REGULAR_EXPRESSION "CMake Warning.*vulkan-sdk-1\\.4\\.341\\.0")
+    else()
+        set_tests_properties(unit.cmake.vulkan_licence.${expect}_${version} PROPERTIES
+            PASS_REGULAR_EXPRESSION "checked" FAIL_REGULAR_EXPRESSION "Warning;Error")
+    endif()
+endforeach()
+
 # --- facade version (F7 Task 9) ------------------------------------------------------------------
 # The version compiled into the library equals the header's and the CMake project's. No GPU. The snapshot of the public
 # headers (docs/facade-api.txt) is checked by tests/unit/scripts/test_facade_api.py.

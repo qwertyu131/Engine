@@ -20,7 +20,43 @@ struct AsyncLoader::Shared {
     std::mutex mutex;
     std::condition_variable finished;
     std::map<uint64_t, Slot> slots; // started, not cancelled, not returned; made in start(), so storing a result allocates nothing
+
+    void store(uint64_t ticket, Result<LoadedAsset> result) { // the first result of a slot stays
+        {
+            std::lock_guard lock(mutex);
+            const auto it = slots.find(ticket);
+            if (it == slots.end() || it->second.result) { // cancelled, or the loader is gone; or stored before
+                return;
+            }
+            it->second.result = std::move(result);
+        }
+        finished.notify_all();
+    }
 };
+
+namespace {
+
+// Owned by a load's job: a job that goes without a result (dropped by the job system, or never run) still ends the load,
+// because wait() would block forever.
+template <class Shared>
+struct EndOfJob {
+    std::shared_ptr<Shared> shared;
+    uint64_t ticket;
+    EndOfJob(std::shared_ptr<Shared> s, uint64_t t) : shared(std::move(s)), ticket(t) {}
+    ~EndOfJob() { shared->store(ticket, std::unexpected(Error{2, "load cancelled"})); }
+    EndOfJob(const EndOfJob&) = delete;
+    EndOfJob& operator=(const EndOfJob&) = delete;
+};
+
+} // namespace
+
+Error loadFailure(const char* what) noexcept {
+    try {
+        return Error{2, what};
+    } catch (...) {
+        return Error{2, "out of memory"};
+    }
+}
 
 AsyncLoader::AsyncLoader(jobs::JobSystem& jobs) : jobs_(jobs), shared_(std::make_shared<Shared>()) {}
 
@@ -35,9 +71,13 @@ AsyncLoader::~AsyncLoader() {
 
 uint64_t AsyncLoader::start(const std::filesystem::path& path, const LoadOptions& options) {
     const uint64_t ticket = next_++;
-    std::lock_guard lock(shared_->mutex); // held over submit: the job finds its slot
-    Shared::Slot& slot = shared_->slots[ticket];
-    slot.token = jobs_.submit([shared = shared_, ticket, path, options](const jobs::CancelToken& cancel) {
+    {
+        std::lock_guard lock(shared_->mutex);
+        shared_->slots[ticket]; // before submit(): the job finds its slot
+    }
+    // Without the lock: a stopping job system destroys the job here, which stores its result (EndOfJob).
+    const jobs::CancelToken token = jobs_.submit([end = std::make_shared<EndOfJob<Shared>>(shared_, ticket), path,
+                                                  options](const jobs::CancelToken& cancel) {
         Result<LoadedAsset> result;
         try {
             LoadOptions o = options;
@@ -59,23 +99,14 @@ uint64_t AsyncLoader::start(const std::filesystem::path& path, const LoadOptions
                 result = std::unexpected(std::move(model.error()));
             }
         } catch (const std::exception& e) { // out of memory outside loadGltf: wait() must still end
-            result = std::unexpected(Error{2, e.what()});
+            result = std::unexpected(loadFailure(e.what()));
         } catch (...) {
-            result = std::unexpected(Error{2, "load failed: unknown exception"});
+            result = std::unexpected(loadFailure("load failed: unknown exception"));
         }
-        {
-            std::lock_guard storeLock(shared->mutex);
-            const auto it = shared->slots.find(ticket);
-            if (it == shared->slots.end()) {
-                return; // cancelled, or the loader is gone
-            }
-            it->second.result = std::move(result);
-        }
-        shared->finished.notify_all();
+        end->shared->store(end->ticket, std::move(result));
     });
-    if (slot.token.cancelled()) { // the job system is stopping: the job may never run, and wait() must still end
-        slot.result = std::unexpected(Error{2, "load cancelled"});
-    }
+    std::lock_guard lock(shared_->mutex);
+    shared_->slots.at(ticket).token = token; // still there: only this thread erases slots
     return ticket;
 }
 
