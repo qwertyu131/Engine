@@ -127,6 +127,7 @@ struct ModelRenderer::Frame {
 ModelRenderer::~ModelRenderer() {
     releaseIbl();
     background_.release(dev_);
+    hdrBackground_.release(dev_);
     transmissionBackground_.release(dev_); // plan F6 Task 7 (a no-op when never made)
     transmission_.release(dev_);
     for (const DrawGroups* m : {&drawGroups_, &shadowDrawGroups_}) {
@@ -1645,9 +1646,11 @@ void ModelRenderer::resize(uint32_t width, uint32_t height) {
     }
 }
 
-// drawEnvironmentMap: u_GGXEnvSampler at LOD u_EnvBlurNormalized * (u_MipCount - 1). `linear`: into the transmission
-// target (plan F6 Task 7: drawEnvironmentMap(..., ["LINEAR_OUTPUT 1"])).
-Result<void> ModelRenderer::drawBackground(ICommandList& cmd, const Frame& f, bool linear) {
+// drawEnvironmentMap: u_GGXEnvSampler at LOD u_EnvBlurNormalized * (u_MipCount - 1). `pass` is the pass of the target's
+// format; every one but the direct path's writes linear colour (plan F6 Task 7: drawEnvironmentMap(...,
+// ["LINEAR_OUTPUT 1"])).
+Result<void> ModelRenderer::drawBackground(ICommandList& cmd, const Frame& f, BackgroundPass& pass) {
+    const bool linear = &pass != &background_;
     BackgroundParams bp;
     bp.viewProj = f.params.proj * f.params.view;
     bp.envRotation = f.envRotation;
@@ -1657,9 +1660,8 @@ Result<void> ModelRenderer::drawBackground(ICommandList& cmd, const Frame& f, bo
     bp.gammaEncode = f.params.gammaEncode && !linear;
     bp.tonemap = f.params.tonemap;
     bp.linearOutput = linear;
-    return (linear ? transmissionBackground_ : background_)
-        .record(dev_, cmd, bp, std::get<TextureHandle>(frameResources_.at("specularEnvTexture")),
-                std::get<SamplerHandle>(frameResources_.at("envSampler")));
+    return pass.record(dev_, cmd, bp, std::get<TextureHandle>(frameResources_.at("specularEnvTexture")),
+                       std::get<SamplerHandle>(frameResources_.at("envSampler")));
 }
 
 void ModelRenderer::drawPrepared(ICommandList& cmd, std::span<const PreparedDraw> items) const {
@@ -1740,6 +1742,21 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
     fcb.iblParams[2] = static_cast<float>(specularMips_);
     fcb.frameFlags[0] = frame.gammaEncode ? 1u : 0u;
     fcb.frameFlags[1] = frame.tonemap;
+    fcb.frameFlags[3] = frame.linearOutput ? 1u : 0u;
+    const Format mainFormat = frame.linearOutput ? Format::RGBA16_FLOAT : colorFormat_;
+    if (frame.linearOutput) {
+        if (frame.environmentBackground && !hdrBackgroundReady_) {
+            if (auto r = hdrBackground_.init(dev_, shaderDir_, mainFormat, Format::D32_FLOAT, tier_ == "T0"); !r) {
+                return r;
+            }
+            hdrBackgroundReady_ = true;
+        }
+        if (splats_) {
+            if (auto r = splats_->prepareLinearOutput(); !r) {
+                return r;
+            }
+        }
+    }
     const BufferBinding frameCb = dev_.allocTransient(sizeof(fcb), 256);
     if (!frameCb.buffer) {
         return std::unexpected(Error{2, "glTF passes: allocTransient failed"});
@@ -1999,13 +2016,13 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
             }
         }
     }
-    if (auto r = prepare(mainOpaque, f->opaque, kMainPass, colorFormat_); !r) {
+    if (auto r = prepare(mainOpaque, f->opaque, kMainPass, mainFormat); !r) {
         return r;
     }
-    if (auto r = prepare(transmissiveItems, f->transmissive, kMainPass, colorFormat_); !r) {
+    if (auto r = prepare(transmissiveItems, f->transmissive, kMainPass, mainFormat); !r) {
         return r;
     }
-    if (auto r = prepare(mainBlend, f->blend, kMainPass, colorFormat_); !r) {
+    if (auto r = prepare(mainBlend, f->blend, kMainPass, mainFormat); !r) {
         return r;
     }
 
@@ -2021,7 +2038,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
         }
         auto t = transmission_.addPasses(graph, clear, {{atlas, opaqueAtlas}}, [this, f](FgContext& c) -> Result<void> {
             if (f->params.environmentBackground) {
-                if (auto b = drawBackground(c.cmd(), *f, true); !b) {
+                if (auto b = drawBackground(c.cmd(), *f, transmissionBackground_); !b) {
                     return b;
                 }
             }
@@ -2046,8 +2063,22 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
     dd.width = width_;
     dd.height = height_;
     dd.format = Format::D32_FLOAT;
-    dd.usage = TextureUsage::DepthStencil;
+    dd.usage = frame.linearOutput ? TextureUsage::DepthStencil | TextureUsage::Sampled : TextureUsage::DepthStencil;
     const FgTexture depth = graph.create("scene depth", dd);
+    sceneDepth_ = depth;
+    std::array<float, 4> clear{frame.clear[0], frame.clear[1], frame.clear[2], frame.clear[3]};
+    if (frame.linearOutput) { // the linear colour that the output shows as frame.clear
+        std::array<float, 3> display{clear[0], clear[1], clear[2]};
+        if (frame.gammaEncode) {
+            for (float& v : display) {
+                v = std::pow(v, 2.2f);
+            }
+        }
+        const std::array<float, 3> linear = inverseToneMap(display, static_cast<TonemapOp>(frame.tonemap));
+        for (size_t k = 0; k < 3; ++k) {
+            clear[k] = linear[k] / std::max(frame.exposure, 1e-4f);
+        }
+    }
     // main.<n>: the blend draws [first, end); main.0 also clears and draws what comes before them.
     uint32_t mains = 0;
     const auto addMain = [&](size_t first, size_t end) {
@@ -2058,7 +2089,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
             cmd.setScissor({0, 0, width_, height_});
             if (opening) {
                 if (f->params.environmentBackground) {
-                    if (auto r = drawBackground(cmd, *f, false); !r) {
+                    if (auto r = drawBackground(cmd, *f, f->params.linearOutput ? hdrBackground_ : background_); !r) {
                         return r;
                     }
                 }
@@ -2069,7 +2100,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
             return {};
         });
         const FgLoad load = opening ? FgLoad::Clear : FgLoad::Load;
-        main.color(color, load, {frame.clear[0], frame.clear[1], frame.clear[2], frame.clear[3]}).depth(depth, load, 1.0f);
+        main.color(color, load, clear).depth(depth, load, 1.0f);
         for (const FgTexture shadows : {atlas, opaqueAtlas}) {
             if (shadows) {
                 main.read(shadows);
@@ -2092,7 +2123,8 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
     const FgTexture layer = splatRuns.empty() ? FgTexture{} : splats_->createLayer(graph);
     for (size_t i = 0; i < splatRuns.size(); ++i) {
         graph.raw(std::format("splats.{}", i), [this, f, run = splatRuns[i], color, depth, layer](FgContext& c) {
-                 return splats_->record(c, run, color, depth, layer, f->params.gammaEncode);
+                 const FrameParams& p = f->params;
+                 return splats_->record(c, run, color, depth, layer, {p.gammaEncode, p.linearOutput, p.exposure, p.tonemap});
              })
             .use(color, FgAccess::Color)
             .use(depth, FgAccess::Depth)

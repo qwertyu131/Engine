@@ -350,6 +350,8 @@ eng::FrameStats: double transmissionMs = 0.0;
 eng::FrameStats: double gpuFrameMs = 0.0;
 eng::FrameStats: uint32_t splatsDrawn = 0;
 eng::FrameStats: double splatCpuMs = 0.0;
+eng::FrameStats: uint32_t renderWidth = 0, renderHeight = 0;
+eng::FrameStats: uint32_t graphPasses = 0, graphBarriers = 0, graphTransients = 0;
 eng: struct SceneInfo
 eng::SceneInfo: uint32_t drawCount = 0;
 eng::SceneInfo: bool extentsValid = false;

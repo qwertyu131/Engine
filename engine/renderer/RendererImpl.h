@@ -7,6 +7,7 @@
 #include "GraphValues.h"
 #include "Lights.h"
 #include "Passes.h"
+#include "PostChain.h"
 #include "RenderSettings.h"
 #include "asset/AsyncLoader.h"
 #include "asset/GltfLoader.h"
@@ -129,6 +130,7 @@ struct Renderer::Impl {
     RendererDesc desc;
     std::unique_ptr<IDevice> dev;
     std::unique_ptr<renderer::TransientPool> pool; // plan F8 Task 2: the textures of the frame graph; goes before `dev`
+    std::unique_ptr<renderer::PostChain> post; // plan F8 Task 3: made by the first frame of the HDR path
     Settings settings;
     CVar* background = nullptr;
     CVar* backgroundColor = nullptr;
@@ -247,6 +249,7 @@ struct Renderer::Impl {
 
     void releaseGpuObjects() {
         scenes.clear();
+        post.reset();
         pool.reset();
 #if defined(_WIN32)
         ui.reset();
@@ -398,7 +401,6 @@ struct Renderer::Impl {
                 return std::unexpected(mr.error());
             }
             (*mr)->adoptState(*s.model);
-            (*mr)->resize(width, height);
             s.model = std::move(*mr);
             ++rebuilt;
             ENG_LOG_INFO("{}: pipeline rebuild (RequiresPipelineRebuild cvar or material variant changed)", a.info.source);
@@ -411,6 +413,8 @@ struct Renderer::Impl {
 
     // Adds the active scene's passes into `color`, whose format is `f`. The scene stays as it is until the graph has run.
     Result<void> addScene(renderer::FrameGraph& graph, renderer::FgTexture color, Format f) {
+        stats.renderWidth = width;
+        stats.renderHeight = height;
         auto it = scenes.find(active);
         if (it == scenes.end()) {
             // No scene: the background colour only.
@@ -466,7 +470,14 @@ struct Renderer::Impl {
         fp.zfar = camera.zfar > 0.0f ? camera.zfar : camera.znear * 10000.0f;
         fp.lighting = renderer::effectiveLighting();
         clearValue(f, fp.clear);
-        return s.model->addPasses(graph, color, fp);
+        auto at = renderer::addScenePasses(graph, *s.model, post, desc.shaderDir, color, f, {width, height}, fp,
+                                           renderer::resolvePostSettings(caps));
+        if (!at) {
+            return std::unexpected(at.error());
+        }
+        stats.renderWidth = at->width;
+        stats.renderHeight = at->height;
+        return {};
     }
 
     // FrameStats of the active glTF scene, once its passes are recorded.
@@ -491,6 +502,9 @@ struct Renderer::Impl {
                           ResourceState& state, ResourceState last) {
         Result<void> r = added ? graph.execute(cmd) : std::move(added);
         pool->endFrame();
+        stats.graphPasses = graph.stats().passes;
+        stats.graphBarriers = graph.stats().barriers;
+        stats.graphTransients = graph.stats().transients;
         sceneStats();
         if (state != last) {
             const TextureBarrier b{output, state, last};

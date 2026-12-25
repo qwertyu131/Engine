@@ -148,6 +148,14 @@ TEST_CASE("Review Focus 3: settings churn while rendering an animated scene; val
     frame();
     restore.set("r.Lighting.MaxLights", "0");
     frame();
+    // The HDR path (plan F8 Task 3) on and off, with every kind of upscale.
+    for (const auto& [name, value] : {std::pair{"r.HDR.Force", "1"}, {"r.ScreenPercentage", "50"}, {"r.Upscale.Filter", "Bilinear"},
+                                      {"r.ScreenPercentage", "200"}, {"r.HDR.Force", "0"}, {"r.ScreenPercentage", "100"}}) {
+        CAPTURE(name);
+        restore.set(name, value);
+        frame();
+        CHECK(f.r->frameStats().sceneRebuilds == 0);
+    }
     maxPipelines = std::max(maxPipelines, f.r->frameStats().pipelineCount);
     // r.Deform.ForceCpu toggled every frame: a rebuild each frame.
     for (int i = 0; i < 20; ++i) {

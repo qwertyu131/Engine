@@ -55,6 +55,7 @@
 #include <engine/CVar.h>
 
 #include <cstdint>
+#include <array>
 #include <optional>
 #include <span>
 #include <string>
@@ -121,6 +122,12 @@ struct RenderCVars {
     // renders it: its environment loader marks the PNG texture `initialized` (module l. 20322, a copy of the iblSampler
     // textures' line), so webGl.setTexture never uploads it and the incomplete texture samples 0. Reference mode forces 0.
     CVar* iblSheenAlbedoLut;
+    CVar* hdrForce;      // r.HDR.Force (plan F8 Task 3, PostChain.h): 1 = the HDR path with every effect off
+    CVar* upscaleFilter; // r.Upscale.Filter: CatmullRom | Bilinear (T0: always bilinear)
+    // Plan F8: registered by engine/settings.
+    CVar* taaEnable;
+    CVar* bloomQuality;
+    CVar* screenPercentage;
 };
 
 // Plan F6 Task 4: the per-extension switches of the frame (true = the extension renders when the material has it).
@@ -138,6 +145,12 @@ enum class TonemapOp : uint32_t { PbrNeutral = 0, Aces = 1, None = 2 };
 std::optional<TonemapOp> parseTonemap(std::string_view name);
 // r.Tonemap, PbrNeutral with a warning (once per bad value) when it names no operator.
 TonemapOp tonemapFromCVar();
+// The operators of shaders/post/tonemap.hlsl on the CPU, without exposure and output encoding, and their inverse (the same
+// code as shaders/common/tonemap.hlsli). `display` is linear. toneMap(inverseToneMap(d)) = d, except that PbrNeutral has no
+// finite inverse at 1 (clamped to 0.995) and never makes a bright saturated colour: such a d is darkened to the brightest one
+// of its hue and saturation that the operator can make.
+std::array<float, 3> toneMap(std::array<float, 3> color, TonemapOp op);
+std::array<float, 3> inverseToneMap(std::array<float, 3> display, TonemapOp op);
 
 struct ReferenceValue {
     std::string_view cvar;

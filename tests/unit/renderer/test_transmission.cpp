@@ -37,6 +37,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "FacadeTestUtil.h"
 
+#include "DirectScene.h"
 #include "RendererTestMain.h"
 #include "asset/GltfLoader.h"
 #include "core/Log.h"
@@ -98,6 +99,17 @@ eng::LightInfo backLight() {
     light.intensity = 3.0f;
     light.direction = {0.42262f, 0.0f, 0.90631f};
     return light;
+}
+
+void backLit(DirectScene& s) {
+    eng::renderer::SceneLight light;
+    light.type = eng::asset::Light::Type::Directional;
+    light.direction = {0.42262f, 0.0f, 0.90631f};
+    light.intensity = 3.0f;
+    s.mr->lights().push_back(light);
+    s.camera(frontCamera());
+    s.frame.intensity = 0.0f;
+    s.frame.environmentBackground = false;
 }
 
 // slab_occluder_factor.gltf without the slab, so that the animated quad is the only object that can transmit light, plus
@@ -599,87 +611,6 @@ TEST_CASE("two shadow atlases: r.Shadow.MapResolution and the output size change
     g_desc = descs.front();
 }
 
-// One glTF file in a ModelRenderer without the facade; the graph is the test's.
-struct Direct {
-    eng::rhi::IDevice& d;
-    eng::asset::ModelData model;
-    eng::scene::SceneInstance inst;
-    std::unique_ptr<eng::renderer::ModelRenderer> mr;
-    eng::renderer::TransientPool pool{d};
-    eng::rhi::TextureHandle color;
-    eng::rhi::ResourceState state = eng::rhi::ResourceState::Undefined;
-    eng::renderer::FrameParams fp;
-
-    Direct(eng::rhi::IDevice& device, const std::filesystem::path& file) : d(device) {
-        std::vector<eng::asset::Diagnostic> diags;
-        auto m = eng::asset::loadGltf(file, eng::asset::LoadOptions{}, &diags);
-        REQUIRE(m.has_value());
-        model = std::move(*m);
-        auto i = eng::scene::instantiate(model, -1);
-        REQUIRE(i.has_value());
-        inst = std::move(*i);
-        auto r = eng::renderer::ModelRenderer::create(d, u8(ENG_TEST_SHADER_LIB_DIR), eng::rhi::Format::RGBA8_UNORM, model,
-                                                      inst, eng::renderer::EnvironmentDesc{}, diags);
-        REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
-        mr = std::move(*r);
-        mr->resize(kSize, kSize);
-        eng::rhi::TextureDesc td;
-        td.width = td.height = kSize;
-        td.format = eng::rhi::Format::RGBA8_UNORM;
-        td.usage = eng::rhi::TextureUsage::RenderTarget | eng::rhi::TextureUsage::CopySrc;
-        auto c = d.createTexture(td);
-        REQUIRE(c.has_value());
-        color = *c;
-        eng::renderer::SceneLight light;
-        light.type = eng::asset::Light::Type::Directional;
-        light.direction = {0.42262f, 0.0f, 0.90631f};
-        light.intensity = 3.0f;
-        mr->lights().push_back(light);
-        if (!model.animations.empty()) {
-            mr->setActiveAnimations({0});
-        }
-        const eng::Camera cam = frontCamera();
-        fp.view = eng::scene::lookAt({cam.position[0], cam.position[1], cam.position[2]}, {0, 0, 0}, {0, 1, 0});
-        fp.proj = eng::scene::perspectiveRhZo(cam.yfov, 1.0f, cam.znear, cam.zfar);
-        fp.cameraPosition = {cam.position[0], cam.position[1], cam.position[2]};
-        fp.yfov = cam.yfov;
-        fp.aspect = 1.0f;
-        fp.znear = cam.znear;
-        fp.zfar = cam.zfar;
-        fp.intensity = 0.0f;
-        fp.environmentBackground = false;
-        fp.gammaEncode = true;
-    }
-    // Adds the scene to `graph` and runs it with an optional last pass; the frame is submitted also after an error.
-    eng::Result<void> frame(double time, bool executed = true, eng::renderer::FgExecute last = {}) {
-        eng::rhi::ICommandList& cmd = d.beginFrame();
-        REQUIRE(mr->update(time, false).has_value());
-        eng::renderer::FrameGraph graph(d, pool);
-        REQUIRE(mr->addPasses(graph, graph.import("color", color, &state, eng::rhi::ResourceState::CopySrc), fp).has_value());
-        if (last) {
-            graph.raw("last", std::move(last)).sideEffect();
-        }
-        eng::Result<void> r;
-        if (executed) {
-            r = graph.execute(cmd);
-            pool.endFrame();
-        }
-        REQUIRE(d.submitAndWait().has_value());
-        return r;
-    }
-    std::vector<uint8_t> image() {
-        auto img = d.readback(color);
-        REQUIRE(img.has_value());
-        return img->rgba8;
-    }
-    void close() {
-        mr.reset();
-        pool.clear();
-        d.destroy(color);
-        REQUIRE(d.submitAndWait().has_value());
-    }
-};
-
 TEST_CASE("engine internals: a graph that fails after both shadow passes; the next frame draws the same image") {
     eng::rhi::DeviceDesc dd;
     dd.backend = g_desc.backend;
@@ -688,19 +619,21 @@ TEST_CASE("engine internals: a graph that fails after both shadow passes; the ne
     const std::filesystem::path file = idleAtlasScene();
     std::array<std::vector<uint8_t>, 3> fresh;
     for (int t = 0; t < 3; ++t) {
-        Direct s(**dev, file);
-        REQUIRE(s.frame(kIdleAtlasTimes[size_t(t)]).has_value());
+        DirectScene s(**dev, file);
+        backLit(s);
+        REQUIRE(s.run(kIdleAtlasTimes[size_t(t)]).has_value());
         fresh[size_t(t)] = s.image();
         s.close();
     }
     CHECK((fresh[1] != fresh[0]));
     CHECK((fresh[1] != fresh[2]));
     {
-        Direct s(**dev, file);
+        DirectScene s(**dev, file);
+        backLit(s);
         for (const int t : {1, 2, 1, 0, 2}) { // the tiles of both atlases change in the frame that fails
             CAPTURE(t);
             bool reached = false;
-            const auto r = s.frame(kIdleAtlasTimes[size_t(t)], true, [&](eng::renderer::FgContext&) -> eng::Result<void> {
+            const auto r = s.run(kIdleAtlasTimes[size_t(t)], true, [&](eng::renderer::FgContext&) -> eng::Result<void> {
                 reached = true;
                 return std::unexpected(eng::Error{5, "lost"});
             });
@@ -708,7 +641,7 @@ TEST_CASE("engine internals: a graph that fails after both shadow passes; the ne
             REQUIRE_FALSE(r.has_value());
             CHECK(r.error().message == "lost");
             CHECK(s.mr->lastShadowTilesDrawn() > 0);
-            REQUIRE(s.frame(kIdleAtlasTimes[size_t(t)]).has_value());
+            REQUIRE(s.run(kIdleAtlasTimes[size_t(t)]).has_value());
             CHECK(s.mr->lastShadowTilesDrawn() == 0); // the failed frame did draw them
             CHECK((s.image() == fresh[size_t(t)]));
         }
@@ -724,14 +657,14 @@ TEST_CASE("engine internals: lastTransmissionMs() is 0 when the graph of the fra
     dd.backend = g_desc.backend;
     auto dev = eng::rhi::createDevice(dd);
     REQUIRE(dev.has_value());
-    Direct s(**dev, f06("transmission_one.gltf"));
-    REQUIRE(s.frame(0.0, false).has_value());
+    DirectScene s(**dev, f06("transmission_one.gltf"));
+    REQUIRE(s.run(0.0, false).has_value());
     CHECK(s.mr->lastTransmissionMs() == 0.0); // no frame ran yet
-    REQUIRE(s.frame(0.0).has_value());
+    REQUIRE(s.run(0.0).has_value());
     CHECK(s.mr->lastTransmissionMs() > 0.0);
-    REQUIRE(s.frame(0.0, false).has_value()); // the time of the frame before is not this frame's
+    REQUIRE(s.run(0.0, false).has_value()); // the time of the frame before is not this frame's
     CHECK(s.mr->lastTransmissionMs() == 0.0);
-    REQUIRE(s.frame(0.0).has_value());
+    REQUIRE(s.run(0.0).has_value());
     CHECK(s.mr->lastTransmissionMs() > 0.0);
     s.close();
     CHECK((*dev)->validationErrorCount() == 0);

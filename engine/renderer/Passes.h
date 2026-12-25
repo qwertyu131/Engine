@@ -8,7 +8,7 @@
 //   2. environment background (r.Background=Environment): Skybox.h, shaders/ibl/background.hlsl, depth test off;
 //   3. opaque + mask front-to-back (MASK discards below alphaCutoff in pbr.hlsl);
 //   4. blend back-to-front (standard alpha blending, depth test, no depth write).
-// The tonemap runs in the fragment shaders (shaders/post/tonemap.hlsl).
+// The tonemap runs in the fragment shaders (shaders/post/tonemap.hlsl), or after this in the HDR path (PostChain.h).
 // Plan F6 Task 7 (KHR_materials_transmission, Transmission.h): a draw whose key keeps the TRANS group and whose
 // material has the transmission bit (kExtTransmission, with r.Transmission.Enable = 1) is transmissive: it leaves the
 // opaque / blend lists. With at least one, before the render pass the transmission pass renders the environment, the
@@ -73,6 +73,10 @@ struct FrameParams {
     uint32_t tonemap = 0;          // TonemapOp
     float znear = 0.01f, zfar = 100.0f; // the camera's planes (cascade splits)
     LightingSettings lighting;     // effectiveLighting() of this frame (punctual lights / shadows)
+    // Plan F8 Task 3, the HDR path (PostChain.h): `color` is RGBA16_FLOAT and gets linear colour, before exposure, tonemap
+    // and output encoding. The other values stay those of the output, and display-referred colours (`clear`, splats) go
+    // through the inverse of its transform, so they come out as in the direct path.
+    bool linearOutput = false;
 };
 
 // The IBL environment of a scene: "builtin" or an .hdr file, filtered with `params`.
@@ -97,13 +101,16 @@ public:
     ModelRenderer(const ModelRenderer&) = delete;
     ModelRenderer& operator=(const ModelRenderer&) = delete;
 
-    void resize(uint32_t width, uint32_t height); // of the colour target
+    void resize(uint32_t width, uint32_t height); // of the colour target; costs nothing, called every frame
+    rhi::IDevice& device() const { return dev_; }
     // Rebuilds the IBL when `environment` differs from the current one (outside a frame).
     Result<void> setEnvironment(const EnvironmentDesc& environment);
     const EnvironmentDesc& environment() const { return environment_; }
     // Inside a frame: adds the scene's passes into `color` (size = the last resize). The graph is executed in the same
     // frame, before the next update(), addPasses() or the end of this object. After an error the graph is not executed.
     Result<void> addPasses(FrameGraph& graph, FgTexture color, const FrameParams& frame);
+    // Plan F8 Task 3: the depth of the passes that the last addPasses() added (readable with FrameParams::linearOutput).
+    FgTexture sceneDepth() const { return sceneDepth_; }
     // The scene's punctual lights (Lights.h): the asset's, then added ones; the facade toggles / appends them.
     std::vector<SceneLight>& lights() { return lights_; }
     // Shadow tiles of the last frame's plan (0 without shadows; twice when a caster transmits light: atlas_ and
@@ -247,7 +254,7 @@ private:
     // `opaqueOnly`: opaqueAtlas_ instead of atlas_, without the casters that transmit light (transmitsLight).
     Result<FgTexture> addShadowPass(FrameGraph& graph, const std::shared_ptr<Frame>& frame, bool cache, bool opaqueOnly);
     void drawShadowTile(rhi::ICommandList& cmd, const ShadowTile& tile, const AtlasPass& pass, size_t t);
-    Result<void> drawBackground(rhi::ICommandList& cmd, const Frame& frame, bool linear);
+    Result<void> drawBackground(rhi::ICommandList& cmd, const Frame& frame, BackgroundPass& pass);
     void drawPrepared(rhi::ICommandList& cmd, std::span<const PreparedDraw> items) const;
     void drawGeometry(rhi::ICommandList& cmd, const DrawItem& item) const;
     Result<const Pipeline*> tileClearPipeline(); // plan F5 Task 5: shaders/shadow/tile_clear.hlsl
@@ -270,10 +277,13 @@ private:
     std::map<uint8_t, Permutation> permutations_; // by FeatureGroup bits (plan F6 Task 3)
     std::map<PipelineKey, Pipeline> pipelines_;
     BackgroundPass background_;
+    BackgroundPass hdrBackground_; // plan F8 Task 3: into RGBA16_FLOAT, made on the first frame with linearOutput
+    bool hdrBackgroundReady_ = false;
     // Plan F6 Task 7: the transmission pass and its RGBA8_UNORM background pipeline (made on the first transmissive frame).
     TransmissionPass transmission_;
     BackgroundPass transmissionBackground_;
     bool transmissionBackgroundReady_ = false;
+    FgTexture sceneDepth_;
     bool transmissionPass_ = false; // of the last frame
     std::chrono::steady_clock::time_point transmissionStart_;
     std::unique_ptr<SplatRenderer> splats_; // plan F6b Task 3: null without a splat primitive (or r.Splat.Enable = 0)

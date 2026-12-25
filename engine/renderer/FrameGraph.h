@@ -48,6 +48,7 @@ enum class FgAccess : uint8_t { Color, Depth, Sampled, CopySrc, CopyDst };
 enum class FgLoad : uint8_t { Load, Clear, DontCare };
 struct FgSize {
     uint32_t width = 0, height = 0;
+    bool operator==(const FgSize&) const = default;
 };
 
 class FrameGraph;

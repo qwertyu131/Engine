@@ -78,6 +78,8 @@ constexpr ReferenceValue kReference[] = {
     {"r.TAA.Enable", "0", "Sample-Viewer has no TAA"},
     {"r.Bloom.Quality", "0", "Sample-Viewer has no bloom"},
     {"r.ScreenPercentage", "100", "Sample-Viewer renders at the canvas size"},
+    {"r.HDR.Force", "0", "Sample-Viewer tonemaps in the fragment shaders, before blending"},
+    {"r.Upscale.Filter", "CatmullRom", "no effect at 100 %"},
     {"r.AO.Mode", "Material", "Sample-Viewer reads the glTF occlusion texture only"},
     {"r.IBL.DiffuseMode", "IrradianceMap", "Sample-Viewer samples the Lambertian prefiltered cube"},
     {"r.Lighting.Clustered", "0", "Sample-Viewer loops over every light"},
@@ -242,6 +244,16 @@ const RenderCVars& renderCVars() {
                                  "u_SheenELUT samples 0 (glTF-Sample-Viewer 1.1.0 never uploads it; reference mode)",
                                  CVarFlags::RequiresPipelineRebuild);
         (void)splatCVars(); // plan F6b Task 3: r.Splat.*
+        // Plan F8 Task 3 (PostChain.h), read every frame.
+        c.hdrForce = boolean("r.HDR.Force", false,
+                             "1 = render glTF scenes to a linear HDR target and tonemap in a pass of its own, with every "
+                             "effect off (tests, diagnosis); 0 = only when an effect or r.ScreenPercentage needs it");
+        c.upscaleFilter = str("r.Upscale.Filter", "CatmullRom",
+                              "Filter from the render to the output size with r.ScreenPercentage below 100: CatmullRom | "
+                              "Bilinear (T0: always bilinear); above 100 a box filter");
+        c.taaEnable = need("r.TAA.Enable");
+        c.bloomQuality = need("r.Bloom.Quality");
+        c.screenPercentage = need("r.ScreenPercentage");
         return c;
     }();
     return cvars;
