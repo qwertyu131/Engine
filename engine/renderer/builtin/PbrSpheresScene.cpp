@@ -631,9 +631,23 @@ private:
                         return std::unexpected(nearest.error());
                     }
                     own_.keep(*nearest);
-                    auto lg = makeGroup(dev_, pi, 1,
-                                        {{"Lights", *lb}, {"Shadows", *sb}, {"shadowAtlas", *whiteTex},
-                                         {"shadowSampler", *nearest}});
+                    std::map<std::string, Resource> lightRes{{"Lights", *lb}, {"Shadows", *sb}, {"shadowAtlas", *whiteTex},
+                                                             {"shadowSampler", *nearest}};
+                    if (!t0) { // plan F8 Task 8: declared, not read without clustered lighting
+                        BufferDesc bd;
+                        bd.size = 256;
+                        bd.usage = BufferUsage::Storage;
+                        bd.debugName = "pbr-spheres clusters (none)";
+                        auto none = dev_.createBuffer(bd, std::span(zeros).first(256));
+                        if (!none) {
+                            return std::unexpected(none.error());
+                        }
+                        own_.keep(*none);
+                        BufferBinding nb;
+                        nb.buffer = *none;
+                        lightRes["clusterLights"] = lightRes["clusterCells"] = lightRes["clusterIndices"] = nb;
+                    }
+                    auto lg = makeGroup(dev_, pi, 1, lightRes);
                     if (!lg) {
                         return std::unexpected(lg.error());
                     }

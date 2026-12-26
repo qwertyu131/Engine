@@ -570,7 +570,11 @@ class BenchScenesFileTest(unittest.TestCase):
         # the F4 set plus the plan F5 Task 6 reference scene at High (sg 2 as --cvar: the F4 binary has no --sg)
         self.assertEqual(set(names), {"DamagedHelmet", "Sponza", "Sponza-noshadow", "pbr-spheres", "fox-x10",
                                       "reference-sg2", "DragonAttenuation", "splats-1m-sg2", "reference-high",
-                                      "reference-high-87"})
+                                      "reference-high-87", "sponza-nocache", "lights-512"})
+        # Plan F8 Task 8: the same frame with and without merged casters / clusters; only binary B gets the feature.
+        self.assertEqual(names["sponza-nocache"]["args"], names["Sponza"]["args"] + ["--cvar", "r.Shadow.Cache=0"])
+        self.assertEqual(names["sponza-nocache"]["argsB"], ["--cvar", "r.Shadow.MergeCasters=1"])
+        self.assertEqual(names["lights-512"]["argsB"], ["--cvar", "r.Lighting.Clustered=1"])
         self.assertIn("r.ReferenceMode=1", names["DragonAttenuation"]["args"])
         # Every scene has a baseline binary now: DragonAttenuation from F7 on, the splats (F6b binary) from F8 on.
         self.assertEqual([n for n, s in names.items() if "baseline" in s], [])

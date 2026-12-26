@@ -17,6 +17,11 @@ struct type_Frame
     float4 aoScale;
 };
 
+struct type_StructuredBuffer_v4float
+{
+    float4 _m0[1];
+};
+
 struct type_Object
 {
     float4x4 world;
@@ -28,11 +33,6 @@ struct type_Object
 struct type_StructuredBuffer_mat4v4float
 {
     float4x4 _m0[1];
-};
-
-struct type_StructuredBuffer_v4float
-{
-    float4 _m0[1];
 };
 
 struct type_StructuredBuffer_float

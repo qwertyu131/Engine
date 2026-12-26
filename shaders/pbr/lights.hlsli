@@ -35,6 +35,52 @@
 #include "material_info.hlsli"
 #include "volume.hlsli"
 
+struct PunctualLight // the four texels of a light, bindings.hlsli lights[4i] .. lights[4i + 3]
+{
+    float4 l0, l1, l2, l3;
+};
+
+// Where the lights of a pixel are: x = the first, y = their number. Forward: the list of the draw's space-1 group.
+// Clustered (plan F8 Task 8, engine/renderer/Clusters.h): the list of the cell that the pixel lies in.
+uint2 lightRange(float2 fragCoord, float3 worldPos)
+{
+    uint2 range = uint2(0u, min(lightInfo.x, uint(MAX_LIGHTS)));
+#if TIER >= 1
+    [branch] if ((featureFlags.x & FEATURE_CLUSTERED) != 0u)
+    {
+        const float depth = max(dot(worldPos - cameraPosition.xyz, viewForward.xyz), 1e-20);
+        const uint2 tile = min(uint2(fragCoord / clusterScale.xy), clusterDim.xy - 1u);
+        const uint slice = uint(clamp(log(depth) * clusterScale.z + clusterScale.w, 0.0, float(clusterDim.z - 1u)));
+        range = clusterCells[tile.x + clusterDim.x * (tile.y + clusterDim.y * slice)];
+    }
+#endif
+    return range;
+}
+
+// Light i of lightRange(): 0 <= i - x < y.
+PunctualLight punctualLight(uint i)
+{
+    PunctualLight light;
+#if TIER >= 1
+    [branch] if ((featureFlags.x & FEATURE_CLUSTERED) != 0u)
+    {
+        const uint k = 4u * clusterIndices[i];
+        light.l0 = clusterLights[k];
+        light.l1 = clusterLights[k + 1u];
+        light.l2 = clusterLights[k + 2u];
+        light.l3 = clusterLights[k + 3u];
+    }
+    else
+#endif
+    {
+        light.l0 = lights[4u * i];
+        light.l1 = lights[4u * i + 1u];
+        light.l2 = lights[4u * i + 2u];
+        light.l3 = lights[4u * i + 3u];
+    }
+    return light;
+}
+
 // punctual.glsl getRangeAttenuation
 float getRangeAttenuation(float range, float distance)
 {
@@ -63,12 +109,12 @@ float getSpotAttenuation(float3 pointToLight, float3 spotDirection, float outerC
 }
 
 // punctual.glsl getLighIntensity
-float3 getLightIntensity(uint i, float3 pointToLight)
+float3 getLightIntensity(PunctualLight light, float3 pointToLight)
 {
-    const float4 l0 = lights[4u * i];
-    const float4 l1 = lights[4u * i + 1u];
-    const float4 l2 = lights[4u * i + 2u];
-    const float4 l3 = lights[4u * i + 3u];
+    const float4 l0 = light.l0;
+    const float4 l1 = light.l1;
+    const float4 l2 = light.l2;
+    const float4 l3 = light.l3;
     const uint type = uint(l3.y);
     float rangeAttenuation = 1.0;
     float spotAttenuation = 1.0;
@@ -144,12 +190,12 @@ float shadowTileVisibility(uint tile, float3 worldPos, float3 ng, float3 lightPo
     return inside ? lit / taps : 1.0;
 }
 
-// Visibility of light i at world point `worldPos` (1 without a shadow); opaqueOnly: shadowStoredDepth. Single exit, every variable initialised: the
-// dxbc cross path (SPIR-V -> HLSL -> FXC) rejects values that are only assigned on some paths.
-float lightVisibility(uint i, float3 worldPos, float3 ng, bool opaqueOnly)
+// Visibility of a light at world point `worldPos` (1 without a shadow); opaqueOnly: shadowStoredDepth. Single exit, every
+// variable initialised: the dxbc cross path (SPIR-V -> HLSL -> FXC) rejects values that are only assigned on some paths.
+float lightVisibility(PunctualLight light, float3 worldPos, float3 ng, bool opaqueOnly)
 {
-    const float4 l3 = lights[4u * i + 3u];
-    const float3 lightPos = lights[4u * i + 2u].xyz;
+    const float4 l3 = light.l3;
+    const float3 lightPos = light.l2.xyz;
     const uint type = uint(l3.y);
     const uint first = uint(max(l3.z, 0.0));
     const uint count = uint(max(l3.w, 1.0));
@@ -187,18 +233,19 @@ float lightVisibility(uint i, float3 worldPos, float3 ng, bool opaqueOnly)
     return visibility;
 }
 
-// pbr.frag USE_PUNCTUAL loop: the sum of l_color over the lights of this group.
-float3 punctualLighting(float3 worldPos, float3 n, float3 ng, float3 v, float3 baseColor, float metallic,
+// pbr.frag USE_PUNCTUAL loop: the sum of l_color over the lights of the pixel (lightRange).
+float3 punctualLighting(float2 fragCoord, float3 worldPos, float3 n, float3 ng, float3 v, float3 baseColor, float metallic,
                         float alphaRoughness, float3 f0Dielectric, float specularWeight)
 {
     float3 color = float3(0.0, 0.0, 0.0);
     const float3 f90Dielectric = float3(1.0, 1.0, 1.0);
-    const uint count = min(lightInfo.x, uint(MAX_LIGHTS));
-    [loop] for (uint i = 0u; i < count; ++i)
+    const uint2 range = lightRange(fragCoord, worldPos);
+    [loop] for (uint i = 0u; i < range.y; ++i)
     {
-        const float4 l0 = lights[4u * i];
-        const float4 l2 = lights[4u * i + 2u];
-        const uint type = uint(lights[4u * i + 3u].y);
+        const PunctualLight light = punctualLight(range.x + i);
+        const float4 l0 = light.l0;
+        const float4 l2 = light.l2;
+        const uint type = uint(light.l3.y);
         // pbr.frag: position - v_Position for point / spot, -direction for directional.
         const float3 pointToLight = type != LIGHT_DIRECTIONAL ? l2.xyz - worldPos : -l0.xyz;
         const float3 l = normalize(pointToLight);
@@ -209,7 +256,7 @@ float3 punctualLighting(float3 worldPos, float3 n, float3 ng, float3 v, float3 b
         const float VdotH = clampedDot(v, h);
         const float3 dielectric_fresnel = F_Schlick(f0Dielectric * specularWeight, f90Dielectric, abs(VdotH));
         const float3 metal_fresnel = F_Schlick(baseColor, float3(1.0, 1.0, 1.0), abs(VdotH));
-        const float3 lightIntensity = getLightIntensity(i, pointToLight);
+        const float3 lightIntensity = getLightIntensity(light, pointToLight);
         const float3 l_diffuse = lightIntensity * NdotL * BRDF_lambertian(baseColor);
         float3 l_specular_metal = float3(0.0, 0.0, 0.0);
         if (lightInfo.y != 0u)
@@ -220,7 +267,7 @@ float3 punctualLighting(float3 worldPos, float3 n, float3 ng, float3 v, float3 b
         const float3 l_metal_brdf = metal_fresnel * l_specular_metal;
         const float3 l_dielectric_brdf = lerp(l_diffuse, l_specular_dielectric, dielectric_fresnel);
         const float3 l_color = lerp(l_dielectric_brdf, l_metal_brdf, metallic);
-        color += l_color * lightVisibility(i, worldPos, ng, false);
+        color += l_color * lightVisibility(light, worldPos, ng, false);
     }
     return color;
 }
@@ -289,7 +336,7 @@ void punctualMetalDielectric(float3 n, float3 v, float3 l, float3 lMoved, Materi
 // that comes through the object (diffuse_btdf, transmittedLight) gets `through`, the visibility without the casters that
 // transmit. With one visibility for both, an object shadowed the light it transmits: its own lit side is the first
 // surface the light meets. `visible` multiplies the light of each term here, not the sum.
-float3 punctualLightingExt(float3 worldPos, float3 n, float3 ng, float3 v, MaterialInfo mi, float clearcoatFactor,
+float3 punctualLightingExt(float2 fragCoord, float3 worldPos, float3 n, float3 ng, float3 v, MaterialInfo mi, float clearcoatFactor,
                              float3 clearcoatFresnel, float3 iridescenceFresnel_dielectric,
                              float3 iridescenceFresnel_metallic)
 {
@@ -297,12 +344,13 @@ float3 punctualLightingExt(float3 worldPos, float3 n, float3 ng, float3 v, Mater
     const uint ext = extFlags.x;
     const float3 baseColor = mi.baseColor;
     const float3 vRetro = 2.0 * n * dot(v, n) - v; // README [Implementation] V_retro = 2 N (V.N) - V
-    const uint count = min(lightInfo.x, uint(MAX_LIGHTS));
-    [loop] for (uint i = 0u; i < count; ++i)
+    const uint2 range = lightRange(fragCoord, worldPos);
+    [loop] for (uint i = 0u; i < range.y; ++i)
     {
-        const float4 l0 = lights[4u * i];
-        const float4 l2 = lights[4u * i + 2u];
-        const uint type = uint(lights[4u * i + 3u].y);
+        const PunctualLight light = punctualLight(range.x + i);
+        const float4 l0 = light.l0;
+        const float4 l2 = light.l2;
+        const uint type = uint(light.l3.y);
         const float3 pointToLight = type != LIGHT_DIRECTIONAL ? l2.xyz - worldPos : -l0.xyz;
         const float3 l = normalize(pointToLight);
         const float3 h = normalize(l + v);
@@ -310,14 +358,14 @@ float3 punctualLightingExt(float3 worldPos, float3 n, float3 ng, float3 v, Mater
         const float NdotV = clampedDot(n, v);
         const float NdotH = clampedDot(n, h);
         const float VdotH = clampedDot(v, h);
-        const float3 lightIntensity = getLightIntensity(i, pointToLight);
+        const float3 lightIntensity = getLightIntensity(light, pointToLight);
 #if FG_TRANSMISSION_VOLUME
-        const float visible = lightVisibility(i, worldPos, ng, false);
+        const float visible = lightVisibility(light, worldPos, ng, false);
         float through = visible;
         [branch] if ((ext & (EXT_TRANSMISSION | EXT_DIFFUSE_TRANSMISSION)) != 0u)
         {
             // The normal offset of the lookup goes towards the light, which is behind the surface here.
-            through = lightVisibility(i, worldPos, dot(ng, l) < 0.0 ? -ng : ng, true);
+            through = lightVisibility(light, worldPos, dot(ng, l) < 0.0 ? -ng : ng, true);
         }
         const float3 throughIntensity = lightIntensity * through;
         float3 intensity = lightIntensity * visible;
@@ -349,7 +397,7 @@ float3 punctualLightingExt(float3 worldPos, float3 n, float3 ng, float3 v, Mater
                                                           mi.attenuationDistance);
             }
             l_diffuse = lerp(l_diffuse, transmittedLight, mi.transmissionFactor);
-            intensity = getLightIntensity(i, movedPointToLight) * visible;
+            intensity = getLightIntensity(light, movedPointToLight) * visible;
         }
 #else
         const float3 l_diffuse = lightIntensity * NdotL * BRDF_lambertian(baseColor);
@@ -393,7 +441,7 @@ float3 punctualLightingExt(float3 worldPos, float3 n, float3 ng, float3 v, Mater
 #if FG_TRANSMISSION_VOLUME
         color += l_color; // the terms above hold their visibility
 #else
-        color += l_color * lightVisibility(i, worldPos, ng, false);
+        color += l_color * lightVisibility(light, worldPos, ng, false);
 #endif
     }
     return color;

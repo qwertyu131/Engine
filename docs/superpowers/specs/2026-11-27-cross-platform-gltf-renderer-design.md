@@ -220,7 +220,7 @@ Registry'de olmayan / taslak extension: `extensionsRequired` içindeyse anlamlı
   | ShadowQuality | `r.Shadow.Enable`, `CascadeCount`, `MapResolution`, `Filter` (Hard / PCF), `PointLights`, `Distance` | uygulandı (F3) |
   | ShadowQuality | `r.Shadow.MaxPointLights` (varsayılan 10), `r.Shadow.Cache` | uygulandı (F5 Task 5) |
   | LightingQuality | `r.Lighting.MaxLights`, `r.Lighting.Specular`, `r.IBL.Resolution`, `r.IBL.SpecularSamples` | uygulandı (F3) |
-  | LightingQuality | `r.Lighting.Clustered` | etkisi F8'den; 1 = FALLBACK "forward: clustered lighting from F8" |
+  | LightingQuality | `r.Lighting.Clustered` | F8 Task 8'den beri etkili: T1 / T2 ON "16 x 9 x 24 clusters, <= 1024 lights", T0 FALLBACK "forward, 8 lights: no storage buffers"; `r.Lighting.MaxLights` o zaman cluster başına sınırdır |
   | LightingQuality | `r.IBL.DiffuseMode` (IrradianceMap \| SH) | IrradianceMap uygulandı; SH = FALLBACK "irradiance map: SH from F8" |
   | LightingQuality | `r.AO.Mode` (Material \| SSAO) | Material (glTF occlusion) uygulandı; SSAO = FALLBACK "glTF occlusion only: SSAO from F8" |
   | EffectsQuality | `r.Transmission.Quality` (0..3) | uygulandı (F6 Task 7; table below) |

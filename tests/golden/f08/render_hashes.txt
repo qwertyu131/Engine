@@ -1,4 +1,10 @@
-# adapter: NVIDIA GeForce RTX 3070 Ti; vulkan 1.4.357; d3d11 11_1; config Debug; commit 6989da0
+# adapter: NVIDIA GeForce RTX 3070 Ti; vulkan 1.4.357; d3d11 11_1; config Debug; commit ef0bf96
+09f55a00ec8b4589986c981fb7db48847c75c1c8c542b846c515b7383b7678e3  cluster.512.noshadow.d3d11
+c6ac1b74257ed70deffdf7e1ad19b3cf9ee09e6562208ac7564e72d81e44cec2  cluster.512.noshadow.d3d11_fl10_0
+09f55a00ec8b4589986c981fb7db48847c75c1c8c542b846c515b7383b7678e3  cluster.512.noshadow.vulkan
+073edf3f419f31878ec57981b2617e527f58d556cb37360cfb6e384bf79c7198  cluster.512.shadow.d3d11
+a32623ba9554a2785a621559792f1f4b7c9d468b529fd17c7e4a99d2d100730c  cluster.512.shadow.d3d11_fl10_0
+073edf3f419f31878ec57981b2617e527f58d556cb37360cfb6e384bf79c7198  cluster.512.shadow.vulkan
 2fce30ad11ca80755041a1c4a47f961ffe440d459cac6fa5ef4337e5c81cc8a8  hdr.force.AlphaBlendModeTest.d3d11
 2fce30ad11ca80755041a1c4a47f961ffe440d459cac6fa5ef4337e5c81cc8a8  hdr.force.AlphaBlendModeTest.d3d11_fl10_0
 7bc57ae7c183cf55fd8ce9411a30ae7cddd1323182634c342126b523ad843e07  hdr.force.AlphaBlendModeTest.vulkan

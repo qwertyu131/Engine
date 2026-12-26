@@ -74,6 +74,7 @@ SamplerState envSampler : register(s4, space0);
 SamplerState brdfLutSampler : register(s5, space0);
 
 // --- space1: view / pass: punctual lights and shadows (plan F3 Task 7, shaders/pbr/lights.hlsli) -----------
+#define FEATURE_CLUSTERED 4u // featureFlags.x
 // Lights: the (<= MAX_LIGHTS) lights of the objects drawn with this group (the renderer picks the strongest
 // r.Lighting.MaxLights per object, glTF-Sample-Renderer order otherwise). Shadows: the tiles of the shadow atlas, a
 // D32 depth texture read with SampleLevel through a nearest-filter sampler at texel centres (no comparison sampler and
@@ -82,7 +83,7 @@ SamplerState brdfLutSampler : register(s5, space0);
 #if TIER == 0
 #define MAX_LIGHTS 8 // spec K-E: T0 forward, <= 8 lights per object
 #else
-#define MAX_LIGHTS 64 // T1 / T2 in F3 (clustered lighting is F8)
+#define MAX_LIGHTS 64 // T1 / T2, forward; with clustered lighting the lists below have no fixed limit
 #endif
 #define MAX_SHADOW_TILES 64
 #define LIGHT_DIRECTIONAL 0
@@ -91,8 +92,8 @@ SamplerState brdfLutSampler : register(s5, space0);
 
 cbuffer Lights : register(b0, space1)
 {
-    uint4 lightInfo;      // x = light count (<= MAX_LIGHTS), y = 1: punctual specular (r.Lighting.Specular), z = 1: PCF
-                          // 3 x 3 (0: one tap), w unused
+    uint4 lightInfo;      // x = light count (<= MAX_LIGHTS; clustered: only whether there is one), y = 1: punctual specular
+                          // (r.Lighting.Specular), z = 1: PCF 3 x 3 (0: one tap), w unused
     float4 shadowInfo;    // x = normal offset in texels, y = depth bias in texels, zw = 1 / atlas width, height
     float4 viewForward;   // xyz = camera forward (world): directional cascades are picked by view depth
     // Light i (Sample-Renderer punctual.glsl struct Light, glTF-Sample-Renderer v1.1.0):
@@ -112,6 +113,13 @@ cbuffer Shadows : register(b1, space1)
 };
 Texture2D<float> shadowAtlas : register(t2, space1);
 SamplerState shadowSampler : register(s3, space1); // nearest, clamp to edge
+#if TIER >= 1
+// Plan F8 Task 8, read with FEATURE_CLUSTERED only (engine/renderer/Clusters.h). t4 .. t6 of this space belong to the TRANS
+// group (shaders/pbr/material_ext.hlsli).
+StructuredBuffer<float4> clusterLights : register(t7, space1);  // 4 per light, as Lights.lights
+StructuredBuffer<uint2> clusterCells : register(t8, space1);    // per cell: first entry of clusterIndices, count
+StructuredBuffer<uint> clusterIndices : register(t10, space1);  // light indices, ascending in a cell
+#endif
 
 // --- space2: material -----------------------------------------------------------------------
 cbuffer Material : register(b0, space2)

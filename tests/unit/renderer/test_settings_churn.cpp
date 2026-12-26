@@ -148,6 +148,15 @@ TEST_CASE("Review Focus 3: settings churn while rendering an animated scene; val
     frame();
     restore.set("r.Lighting.MaxLights", "0");
     frame();
+    restore.set("r.Lighting.MaxLights", "64");
+    // Plan F8 Tasks 7 and 8: what shares a draw, and where the light lists come from.
+    for (const auto& [name, value] : {std::pair{"r.Lighting.Clustered", "1"}, {"r.Shadow.MergeCasters", "0"}, {"r.Instancing.Enable", "0"},
+                                      {"r.Lighting.Clustered", "0"}, {"r.Shadow.MergeCasters", "1"}, {"r.Instancing.Enable", "1"}}) {
+        CAPTURE(name);
+        restore.set(name, value);
+        frame();
+        CHECK(f.r->frameStats().sceneRebuilds == 0);
+    }
     // The HDR path (plan F8 Task 3) on and off, with every kind of upscale.
     for (const auto& [name, value] : {std::pair{"r.HDR.Force", "1"}, {"r.ScreenPercentage", "50"}, {"r.Upscale.Filter", "Bilinear"},
                                       {"r.ScreenPercentage", "200"}, {"r.HDR.Force", "0"}, {"r.TAA.Enable", "1"}, {"r.ScreenPercentage", "100"},

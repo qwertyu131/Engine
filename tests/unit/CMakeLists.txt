@@ -628,6 +628,27 @@ if(TARGET shaders)
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
 
+    # Plan F8 Task 8: clustered lighting, merged shadow casters (engine/renderer/Clusters.h, Shadows.h). Its own process (cvars at Console).
+    # ctest unit.renderer.clusters.<backend> (vulkan, d3d11, d3d11-fl10_0, d3d12).
+    add_executable(renderer_cluster_tests renderer/test_clusters.cpp renderer/FacadeTestUtil.h renderer/DirectScene.h
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_cluster_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene
+        engine::asset nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_cluster_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_cluster_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_cluster_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b IN LISTS renderer_backends)
+        add_test(NAME unit.renderer.clusters.${b} COMMAND renderer_cluster_tests --backend=${b} --no-version=true)
+        set_tests_properties(unit.renderer.clusters.${b} PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+
     # Plan F6 Task 8: KHR_materials_variants through the facade (Review Focus 3). Its own process (cvars at Console).
     # ctest unit.renderer.variants.<backend> (vulkan, d3d11, d3d12).
     add_executable(renderer_variant_tests renderer/test_variants.cpp renderer/FacadeTestUtil.h

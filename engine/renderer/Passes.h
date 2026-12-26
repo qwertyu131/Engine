@@ -35,6 +35,7 @@
 // matrix, joint matrices, morph weights / deltas).
 #include "Deform.h"
 #include "DrawList.h"
+#include "Clusters.h"
 #include "FrameGraph.h"
 #include "GpuModel.h"
 #include "Ibl.h"
@@ -56,6 +57,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <tuple>
 #include <variant>
 
@@ -132,6 +134,11 @@ public:
     // draws that moved, and the copy that FrameParams::copyColor made (null without a transparent draw).
     FgTexture motion() const { return motionTexture_; }
     bool motionReset() const { return motionReset_; }
+    // Plan F8 Task 8, of the last addPasses(): the light grid (empty with forward lighting) and the shadow atlases, null
+    // without a tile (`opaque`: the one without the casters that transmit light). They stay valid until the next frame.
+    const ClusterGrid& clusterGrid() const { return clusters_; }
+    rhi::TextureHandle shadowAtlas(bool opaque) const { return opaque ? opaqueAtlas_.texture : atlas_.texture; }
+    rhi::ResourceState& shadowAtlasState(bool opaque) { return opaque ? opaqueAtlas_.state : atlas_.state; }
     uint32_t lastMovedDraws() const { return motion_ ? velocity_->lastMovedDraws() : 0u; }
     FgTexture opaqueColor() const { return opaqueColor_; }
     // The scene's punctual lights (Lights.h): the asset's, then added ones; the facade toggles / appends them.
@@ -294,6 +301,10 @@ private:
     Result<FgTexture> addShadowPass(FrameGraph& graph, const std::shared_ptr<Frame>& frame, bool cache, bool opaqueOnly);
     // `batchOf`: a value per caster, equal for neighbours that can share a draw.
     Result<void> shadowTileDraws(Frame& frame, AtlasPass& pass, std::span<const uint64_t> batchOf, InstanceBuffers& buffers);
+    // Plan F8 Task 8: merges the casters of `items` on the first call; makes the pipeline of the merged draws.
+    Result<void> makeMergedCasters(const std::vector<DrawItem>& items);
+    // The place of a caster in merged_; empty: it is not in there, has moved or is no rigid OPAQUE one now.
+    std::optional<uint32_t> mergedPlace(const DrawItem& item) const;
     void drawShadowTile(rhi::ICommandList& cmd, const ShadowTile& tile, const AtlasPass& pass, size_t t);
     Result<void> drawBackground(rhi::ICommandList& cmd, const Frame& frame, BackgroundPass& pass);
     void drawPrepared(rhi::ICommandList& cmd, std::span<const PreparedDraw> items) const;
@@ -386,6 +397,16 @@ private:
     std::map<ShadowPipelineKey, Pipeline> shadowPipelines_;
     MaterialGroups shadowMaterialGroups_;
     DrawGroups shadowDrawGroups_;
+    // Plan F8 Task 8 (r.Shadow.MergeCasters)
+    MergedCasters merged_;
+    bool mergedMade_ = false;
+    std::map<std::pair<uint32_t, uint32_t>, uint32_t> mergedPlaces_; // draw, primitive
+    Pipeline mergedPipeline_;
+    rhi::BindGroupHandle mergedGroup_; // space 3
+    // Plan F8 Task 8 (r.Lighting.Clustered)
+    ClusterGrid clusters_;
+    GrowingBuffer clusterLights_, clusterCells_, clusterIndices_;
+    bool clusterLimitWarned_ = false;
     rhi::TextureHandle noShadowTexture_; // 1 x 1 white, bound when no tile is drawn
     rhi::SamplerHandle shadowSampler_;   // nearest, clamp
     // Plan F5 Task 5 (r.Shadow.Cache): the key of every tile drawn into the atlas by the last shadow pass (index =

@@ -1,4 +1,4 @@
-"""F8 geometry fixtures (plan F8 Task 7) under tests/assets/f08/.
+"""F8 geometry and light fixtures (plan F8 Tasks 7 and 8) under tests/assets/f08/.
 
 Usage:
     python scripts/make_f08_assets.py            # (re)writes every fixture
@@ -10,6 +10,7 @@ Layout:
                           object's scale), a row under an animated node; on a floor, with a sun and three point lights whose
                           ranges reach different cubes. Camera 0.
     instances_10k.gltf    100 x 100 cubes, one node. Camera 0. No light.
+    lights_512.gltf       512 point lights of six colours, 32 x 16, 2 apart, above a floor with 9 x 5 blocks. Camera 0.
 Every value goes through float32, so the bytes do not depend on the machine. Stdlib only.
 """
 from __future__ import annotations
@@ -180,8 +181,26 @@ def instances_10k() -> bytes:
     return d.bytes()
 
 
+def lights_512() -> bytes:
+    d = Doc()
+    cube = d.cube()
+    d.node(name="floor", mesh=d.mesh(cube, d.material("grey", [0.7, 0.7, 0.7, 1], 0.7)), translation=[0, -0.25, 0],
+           scale=[66, 0.5, 34])
+    block = d.mesh(cube, d.material("block", [0.8, 0.8, 0.8, 1], 0.4))
+    for z in range(-2, 3):
+        for x in range(-4, 5):
+            d.node(mesh=block, translation=[7.0 * x + 1.0, 0.75, 6.0 * z + 1.0], scale=[1, 1.5, 1])
+    colours = ([1, 0.3, 0.2], [0.3, 1, 0.3], [0.3, 0.4, 1], [1, 0.9, 0.3], [0.9, 0.3, 1], [0.3, 0.9, 1])
+    for z in range(16):
+        for x in range(32):
+            d.light({"type": "point", "color": colours[(x + 2 * z) % 6], "intensity": 3.0, "range": 3.0},
+                    translation=[2.0 * x - 31.0, 1.2, 2.0 * z - 15.0])
+    d.camera([0, 24, 34], -36.0, 0.9, 120.0)
+    return d.bytes()
+
+
 def fixtures() -> dict[str, bytes]:
-    return {"instances_grid.gltf": instances_grid(), "instances_10k.gltf": instances_10k()}
+    return {"instances_grid.gltf": instances_grid(), "instances_10k.gltf": instances_10k(), "lights_512.gltf": lights_512()}
 
 
 def main(argv: list[str] | None = None) -> int:

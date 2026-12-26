@@ -330,7 +330,7 @@ float3 extColor(VSOutput input, float3 n, float3 t, float3 b, float3 ng, float3 
     // USE_PUNCTUAL
     [branch] if (lightInfo.x != 0u)
     {
-        color += punctualLightingExt(input.worldPosition, n, ng, v, mi, clearcoatFactor, clearcoatFresnel,
+        color += punctualLightingExt(input.position.xy, input.worldPosition, n, ng, v, mi, clearcoatFactor, clearcoatFresnel,
                                      iridescenceFresnel_dielectric, iridescenceFresnel_metallic);
     }
     ccWeight = clearcoatFactor * clearcoatFresnel;
@@ -361,7 +361,7 @@ float3 litColor(VSOutput input, float3 n, float3 ng, float3 v, float3 baseColor,
     const float alphaRoughness = perceptualRoughness * perceptualRoughness;
     [branch] if (lightInfo.x != 0u)
     {
-        color += punctualLighting(input.worldPosition, n, ng, v, baseColor, metallic, alphaRoughness, f0Dielectric,
+        color += punctualLighting(input.position.xy, input.worldPosition, n, ng, v, baseColor, metallic, alphaRoughness, f0Dielectric,
                                   specularWeight);
     }
     return color;

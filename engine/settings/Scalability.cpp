@@ -183,10 +183,11 @@ void registerSettingsCVars(CVarRegistry& r) {
             "their world matrix and pose version) changes; pixel-neutral (plan F5 Task 5; default 1 from F6)");
     // LightingQuality (K-F).
     integer(r, "r.Lighting.MaxLights", 64,
-            "Punctual lights per object (forward light loop; T0 caps at 8, T1 / T2 at 64)", 0, 1024);
+            "Punctual lights per object (T0 caps at 8, T1 / T2 at 64); with r.Lighting.Clustered per cluster", 0, 1024);
     boolean(r, "r.Lighting.Specular", true, "Punctual lights' specular lobe (0: diffuse only)");
     boolean(r, "r.Lighting.Clustered", false,
-            "Clustered lighting; effect from F8 (1 = FALLBACK forward: clustered lighting from F8)");
+            "Clustered lighting on tiers 1 and 2 (plan F8 Task 8): a light list per cell of the view, up to 1024 lights in all; "
+            "0 = a list per object. Tier 0: always per object");
     integer(r, "r.IBL.Resolution", 256, "IBL cube edge (iblSampler.textureSize), a power of two", 16, 2048);
     integer(r, "r.IBL.SpecularSamples", 1024, "GGX prefilter samples (ggxSampleCount)", 1, 65536);
     text(r, "r.IBL.DiffuseMode", "IrradianceMap",

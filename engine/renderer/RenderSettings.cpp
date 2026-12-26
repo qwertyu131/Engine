@@ -83,6 +83,8 @@ constexpr ReferenceValue kReference[] = {
     {"r.AO.Mode", "Material", "Sample-Viewer reads the glTF occlusion texture only"},
     {"r.IBL.DiffuseMode", "IrradianceMap", "Sample-Viewer samples the Lambertian prefiltered cube"},
     {"r.Lighting.Clustered", "0", "Sample-Viewer loops over every light"},
+    {"r.Instancing.Enable", "0", "Sample-Viewer draws every instance by itself (same pixels)"},
+    {"r.Shadow.MergeCasters", "0", "reference mode has no shadows"},
 };
 
 } // namespace
@@ -115,6 +117,8 @@ LightingSettings effectiveLighting() {
     l.shadowDistance = std::max(0.01f, c.shadowDistance->getFloat());
     l.maxPointShadows = static_cast<uint32_t>(std::clamp(c.shadowMaxPointLights->getInt(), 0, 64));
     l.shadowCache = c.shadowCache->getBool();
+    l.clustered = c.clustered->getBool();
+    l.mergeCasters = c.mergeCasters->getBool();
     return l;
 }
 
@@ -254,6 +258,10 @@ const RenderCVars& renderCVars() {
         c.instancing = boolean("r.Instancing.Enable", true,
                                "1 = opaque draws that differ in nothing but their matrices share one instanced draw, 0 = one "
                                "draw per instance (T0: always)");
+        c.mergeCasters = boolean("r.Shadow.MergeCasters", true,
+                                 "1 = the shadow atlas draws the rigid opaque casters from one merged buffer, a few index "
+                                 "ranges per tile; 0 = one draw per caster and tile (T0: always)");
+        c.clustered = need("r.Lighting.Clustered");
         c.taaEnable = need("r.TAA.Enable");
         c.bloomQuality = need("r.Bloom.Quality");
         c.screenPercentage = need("r.ScreenPercentage");

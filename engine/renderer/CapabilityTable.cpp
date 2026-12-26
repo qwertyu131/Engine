@@ -48,7 +48,7 @@ enum class Detail : uint8_t {
     Skin,              // F4 texts: "CPU skinning: <where>: <reason>", "uniform array (<= N joints)", "storage buffer"
     Morph,             // "CPU morph: ...", "vertex attributes (<= N position-only targets)", "storage buffer"
     Pointer,           // "<kinds> properties"
-    Lights,            // reference mode / r.Lighting.Punctual / r.Lighting.MaxLights, "forward, <= N lights per object"
+    Lights,            // reference mode / r.Lighting.Punctual / r.Lighting.MaxLights, "forward, <= N lights per object" or clustered
     Ibl,               // r.IBL.Environment = builtin: the CPU gradient
     ShadowDirectional, // "<n> cascades, <res> px tiles, <filter>, <distance> m"
     ShadowSpot,        // "<res> px tile, <filter>"
@@ -96,7 +96,8 @@ constexpr Cell kStorage{S::On, "storage buffer"};
 constexpr Cell kComputed{S::On, ""};
 constexpr Cell kComputedFallback{S::Fallback, ""};
 constexpr Cell kDecode{S::On, "CPU decode"};
-constexpr Cell kClustered{S::Fallback, "forward: clustered lighting from F8"};
+constexpr Cell kClustered{S::On, "16 x 9 x 24 clusters, <= 1024 lights"}; // plan F8 Task 8
+constexpr Cell kForward{S::Fallback, "forward, 8 lights: no storage buffers"};
 constexpr Cell kSpecular{S::On, "GGX specular lobe"};
 constexpr Cell kIrradiance{S::On, "irradiance map"};
 constexpr Cell kOcclusion{S::On, "glTF occlusion texture"};
@@ -132,7 +133,7 @@ constexpr CapabilityRow kRows[] = {
         "", Detail::Pointer},
     {"KHR_lights_punctual", {kComputed, kComputed, kComputed}, CapsReq::None, kComputed, "r.Lighting.Punctual", kNone,
         Use::AnyLight, "", Detail::Lights},
-    {"clustered lighting", {kClustered, kClustered, kClustered}, CapsReq::None, kClustered, "r.Lighting.Clustered",
+    {"clustered lighting", {kForward, kClustered, kClustered}, CapsReq::None, kClustered, "r.Lighting.Clustered",
         {"0", S::Off, ""}, Use::AnyLight, "", Detail::None},
     {"punctual specular", {kSpecular, kSpecular, kSpecular}, CapsReq::None, kSpecular, "r.Lighting.Specular",
         {"0", S::Off, ""}, Use::AnyLight, "", Detail::None},
@@ -412,6 +413,7 @@ bool referenceRow(FeatureStatus& out, const CapabilityRow& row) {
         {"r.AO.Mode", S::On, "reference mode: glTF occlusion texture only"},
         {"r.IBL.DiffuseMode", S::On, "reference mode: irradiance map"},
         {"r.Lighting.Clustered", S::Off, "reference mode: forward lighting"},
+        {"r.Instancing.Enable", S::Fallback, "reference mode: per-instance draws"},
     };
     if (row.cvar.empty() || !renderCVars().referenceMode->getBool()) {
         return false;
@@ -470,8 +472,10 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
         }
         const uint32_t tierMax = in.caps.tier == 0 ? kMaxLightsT0 : kMaxLightsT12;
         out.state = S::On;
-        out.detail = std::format("forward, <= {} lights per object (r.Lighting.MaxLights)",
-                                 std::min<uint32_t>(uint32_t(maxLights), tierMax));
+        out.detail = std::format("{} (r.Lighting.MaxLights)",
+                                 in.caps.tier > 0 && c.clustered->getBool()
+                                     ? std::format("clustered, <= {} lights per cluster", std::min<uint32_t>(uint32_t(maxLights), tierMax))
+                                     : std::format("forward, <= {} lights per object", std::min<uint32_t>(uint32_t(maxLights), tierMax)));
         return;
     }
     case Detail::Ibl:

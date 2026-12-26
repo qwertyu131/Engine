@@ -740,7 +740,11 @@ TEST_CASE("lights: r.Lighting.Punctual = 0 and r.Lighting.MaxLights = 0 are Off;
         s.set("r.Lighting.Clustered", "1");
         s.set("r.Lighting.Specular", "0");
         const std::vector<FeatureStatus> rows = resolveFull(caps().t2);
-        expectRow(rows, "T2", "clustered lighting", FeatureState::Fallback, "forward: clustered lighting from F8");
+        expectRow(rows, "T2", "clustered lighting", FeatureState::On, "16 x 9 x 24 clusters, <= 1024 lights");
+        expectRow(rows, "T2", "KHR_lights_punctual", FeatureState::On, "clustered, <= 4 lights per cluster (r.Lighting.MaxLights)");
+        const std::vector<FeatureStatus> low = resolveFull(caps().t0);
+        expectRow(low, "T0", "clustered lighting", FeatureState::Fallback, "forward, 8 lights: no storage buffers");
+        expectRow(low, "T0", "KHR_lights_punctual", FeatureState::On, "forward, <= 4 lights per object (r.Lighting.MaxLights)");
         expectRow(rows, "T2", "punctual specular", FeatureState::Off, "r.Lighting.Specular = 0");
     }
 }

@@ -101,6 +101,8 @@ struct ModelRenderer::AtlasPass { // a shadow pass: the frame's ShadowPlan into 
     std::vector<std::vector<uint32_t>> tileCasters; // per tile, indices of `casters`, ascending
     std::vector<std::vector<Caster>> tileDraws;     // per drawn tile: a caster, or the first of several
     std::deque<DrawItem> instanced;                 // the items of the latter
+    std::vector<std::vector<IndexRange>> tileRanges; // per drawn tile: of merged_ (plan F8 Task 8)
+    std::vector<BindGroupHandle> tileRangeGroups;    // their space-0 group
     std::vector<TileKey> tileKeys;
     std::vector<bool> tileDirty;
     std::vector<std::map<const Pipeline*, BindGroupHandle>> tileGroups; // per drawn tile: the space-0 group with its Frame cbuffer
@@ -164,6 +166,10 @@ ModelRenderer::~ModelRenderer() {
     for (InstanceBuffers* b : {&mainInstances_, &shadowInstances_, &opaqueShadowInstances_}) {
         b->release(dev_);
     }
+    for (GrowingBuffer* b : {&clusterLights_, &clusterCells_, &clusterIndices_}) {
+        b->release(dev_);
+    }
+    merged_.release(dev_);
     for (auto it = owned_.rbegin(); it != owned_.rend(); ++it) {
         dev_.destroy(*it);
     }
@@ -1506,6 +1512,20 @@ Result<FgTexture> ModelRenderer::addShadowPass(FrameGraph& graph, const std::sha
             casters[i] = order[i].second;
         }
     }
+    std::vector<std::optional<uint32_t>> places(casters.size()); // plan F8 Task 8: in merged_
+    std::vector<bool> drawable; // by place: a caster of this pass, so drawing it into a tile that does not see it is harmless
+    if (tierIndex_ > 0 && frame->params.lighting.mergeCasters) {
+        if (auto r = makeMergedCasters(frame->lists.opaque); !r) {
+            return std::unexpected(r.error());
+        }
+        drawable.assign(merged_.worlds.size(), false);
+        for (size_t i = 0; i < casters.size(); ++i) {
+            places[i] = mergedPlace(*casters[i].item);
+            if (places[i]) {
+                drawable[*places[i]] = true;
+            }
+        }
+    }
     std::vector<CasterSphere> spheres(casters.size());
     for (size_t i = 0; i < casters.size(); ++i) {
         if (auto sp = drawSpheres_.find({casters[i].item->draw, casters[i].item->primitive}); sp != drawSpheres_.end()) {
@@ -1569,6 +1589,23 @@ Result<FgTexture> ModelRenderer::addShadowPass(FrameGraph& graph, const std::sha
         }
         pass.tileClear = *c;
     }
+    pass.tileRanges.resize(plan.tiles.size());
+    pass.tileRangeGroups.resize(plan.tiles.size());
+    if (!merged_.worlds.empty()) {
+        for (size_t t = 0; t < plan.tiles.size(); ++t) {
+            std::vector<uint32_t> merged;
+            std::erase_if(tileCasters[t], [&](uint32_t ci) {
+                if (places[ci]) {
+                    merged.push_back(*places[ci]);
+                }
+                return places[ci].has_value();
+            });
+            if (dirty[t]) {
+                std::sort(merged.begin(), merged.end());
+                pass.tileRanges[t] = mergedRanges(merged_, merged, drawable);
+            }
+        }
+    }
     if (auto r = shadowTileDraws(*frame, pass, batchOf, opaqueOnly ? opaqueShadowInstances_ : shadowInstances_); !r) {
         return std::unexpected(r.error());
     }
@@ -1586,6 +1623,14 @@ Result<FgTexture> ModelRenderer::addShadowPass(FrameGraph& graph, const std::sha
         }
         std::memcpy(cb.cpu, &fcb, sizeof(fcb));
         const std::map<std::string, Resource> res{{"Frame", cb}};
+        if (!pass.tileRanges[t].empty()) {
+            auto g = group(mergedPipeline_, 0, res);
+            if (!g) {
+                return std::unexpected(g.error());
+            }
+            pass.tileRangeGroups[t] = *g;
+            frame->groups.push_back(*g);
+        }
         for (const AtlasPass::Caster& c : pass.tileDraws[t]) {
             if (tileGroups[t].count(c.pipeline)) {
                 continue;
@@ -1619,6 +1664,101 @@ Result<FgTexture> ModelRenderer::addShadowPass(FrameGraph& graph, const std::sha
          })
         .use(atlas, FgAccess::Depth);
     return atlas;
+}
+
+std::optional<uint32_t> ModelRenderer::mergedPlace(const DrawItem& item) const {
+    const auto it = mergedPlaces_.find({item.draw, item.primitive});
+    if (it == mergedPlaces_.end() || item.material->alphaMode != asset::AlphaMode::Opaque ||
+        std::memcmp(&merged_.worlds[it->second], &scene_.draws[item.draw].world, sizeof(scene::Mat4)) != 0) {
+        return std::nullopt;
+    }
+    return it->second;
+}
+
+Result<void> ModelRenderer::makeMergedCasters(const std::vector<DrawItem>& items) {
+    if (mergedMade_) {
+        return {};
+    }
+    mergedMade_ = true;
+    std::vector<MergeInput> inputs;
+    std::vector<std::pair<uint32_t, uint32_t>> ids;
+    for (const DrawItem& it : items) {
+        if (!it.prim->triangles || it.skinned || it.morph || drawRes_.at({it.draw, it.primitive}).cpuVertices ||
+            it.material->alphaMode != asset::AlphaMode::Opaque) {
+            continue;
+        }
+        const scene::DrawNode& dn = scene_.draws[it.draw];
+        const asset::Primitive& p = model_.meshes[static_cast<size_t>(dn.mesh)].primitives[it.primitive];
+        const auto sphere = drawSpheres_.find({it.draw, it.primitive});
+        if (sphere == drawSpheres_.end()) {
+            continue;
+        }
+        inputs.push_back({p.position, p.indices, dn.world, sphere->second.first});
+        ids.emplace_back(it.draw, it.primitive);
+    }
+    auto m = mergeCasters(dev_, inputs);
+    if (!m) {
+        return std::unexpected(m.error());
+    }
+    merged_ = std::move(*m);
+    if (merged_.worlds.empty()) {
+        if (!inputs.empty()) {
+            ENG_LOG_INFO("glTF passes: more than {} indices or vertices of rigid opaque shadow casters: they are not merged",
+                         kMaxMergedIndices);
+        }
+        return {};
+    }
+    for (uint32_t c = 0; c < merged_.source.size(); ++c) {
+        mergedPlaces_[ids[merged_.source[c]]] = c;
+    }
+    ENG_LOG_INFO("glTF passes: {} shadow casters merged, {:.2f} MB", merged_.worlds.size(), double(merged_.bytes) / 1e6);
+    const std::string key = std::format("T{}", tierIndex_);
+    const Backend b = dev_.caps().backend;
+    auto vsBlob = ShaderLibrary::load(shaderDir_, "shadow_merged", "VSMain", b, key);
+    if (!vsBlob) {
+        return std::unexpected(vsBlob.error());
+    }
+    auto psBlob = ShaderLibrary::load(shaderDir_, "shadow_merged", "PSMain", b, key);
+    if (!psBlob) {
+        return std::unexpected(psBlob.error());
+    }
+    auto layouts = deriveBindGroupLayouts(vsBlob->reflection, psBlob->reflection);
+    if (!layouts) {
+        return std::unexpected(layouts.error());
+    }
+    auto vs = dev_.createShader(*vsBlob);
+    if (!vs) {
+        return std::unexpected(vs.error());
+    }
+    keep(*vs);
+    auto ps = dev_.createShader(*psBlob);
+    if (!ps) {
+        return std::unexpected(ps.error());
+    }
+    keep(*ps);
+    GraphicsPipelineDesc pd; // shadowPipeline()'s state
+    pd.vs = *vs;
+    pd.ps = *ps;
+    pd.vertexLayout.buffers = {{16, false}};
+    pd.vertexLayout.attributes = {{"POSITION", Format::RGB32_FLOAT, 0, 0}, {"BLENDINDICES0", Format::R32_UINT, 0, 12}};
+    pd.raster.cull = CullMode::None;
+    pd.depth = {true, true, CompareOp::Less};
+    pd.depthFormat = Format::D32_FLOAT;
+    pd.debugName = "merged shadow casters";
+    auto pipe = dev_.createGraphicsPipeline(pd);
+    if (!pipe) {
+        return std::unexpected(pipe.error());
+    }
+    mergedPipeline_.handle = keep(*pipe);
+    mergedPipeline_.layouts = std::move(*layouts);
+    BufferBinding matrices;
+    matrices.buffer = merged_.matrices;
+    auto g = group(mergedPipeline_, 3, {{"casterMatrices", matrices}});
+    if (!g) {
+        return std::unexpected(g.error());
+    }
+    mergedGroup_ = keep(*g);
+    return {};
 }
 
 // The draws of every drawn tile: neighbours in `casters` with the same `batchOf` value become one instanced draw.
@@ -1705,6 +1845,17 @@ void ModelRenderer::drawShadowTile(ICommandList& cmd, const ShadowTile& tile, co
     if (pass.tileClear) {
         cmd.setPipeline(pass.tileClear->handle);
         cmd.draw(3, 1, 0, 0); // depth 1 inside the tile's rect only
+    }
+    if (!pass.tileRanges[t].empty()) {
+        cmd.setPipeline(mergedPipeline_.handle);
+        cmd.setBindGroup(0, pass.tileRangeGroups[t]);
+        cmd.setBindGroup(3, mergedGroup_);
+        cmd.setVertexBuffer(0, merged_.vertices, 0);
+        cmd.setIndexBuffer(merged_.indices, IndexType::Uint32, 0);
+        for (const IndexRange& r : pass.tileRanges[t]) {
+            cmd.drawIndexed(r.count, 1, r.first, 0, 0);
+            ++lastShadowDraws_;
+        }
     }
     for (const AtlasPass::Caster& c : pass.tileDraws[t]) {
         cmd.setPipeline(c.pipeline->handle);
@@ -2052,6 +2203,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
                      tier_, tierMaxLights_);
         maxLightsWarned_ = true;
     }
+    const bool clustered = lighting.clustered && tierIndex_ > 0 && maxLights > 0; // plan F8 Task 8
     // Camera basis from the view matrix (lookAt rows: s, u, -f).
     const scene::Vec3 forward{-frame.view.at(2, 0), -frame.view.at(2, 1), -frame.view.at(2, 2)};
     ShadowPlan& plan = f->plan;
@@ -2103,11 +2255,63 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
     header.viewForward[0] = forward[0];
     header.viewForward[1] = forward[1];
     header.viewForward[2] = forward[2];
+    // Plan F8 Task 8: with clusters every draw has the same light group, whose lists hang on the pixel's cell. The buffers
+    // exist with forward lighting too: the shaders declare them.
+    clusters_ = {};
+    std::vector<uint32_t> listed; // indices into lights_
+    if (tierIndex_ > 0) {
+        std::vector<float> packed;
+        if (clustered) {
+            std::vector<SceneLight> sceneList;
+            for (uint32_t i = 0; i < lights_.size(); ++i) {
+                if (lights_[i].enabled && lights_[i].visible) {
+                    listed.push_back(i);
+                }
+            }
+            if (listed.size() > kMaxClusteredLights) {
+                if (!clusterLimitWarned_) {
+                    ENG_LOG_WARN("glTF passes: {} lights: only the first {} are drawn", listed.size(), kMaxClusteredLights);
+                    clusterLimitWarned_ = true;
+                }
+                listed.resize(kMaxClusteredLights);
+            }
+            packed.resize(listed.size() * 16);
+            for (size_t k = 0; k < listed.size(); ++k) {
+                sceneList.push_back(lights_[listed[k]]);
+                packLight(lights_[listed[k]], listed[k] < plan.perLight.size() ? plan.perLight[listed[k]] : LightShadow{}, &packed[k * 16]);
+            }
+            const ClusterView cv{frame.view.m, f->unjitteredProj.m, frame.znear, frame.zfar, {width_, height_}};
+            buildClusters(cv, sceneList, maxLights, clusters_);
+            const ClusterSlices slices = clusterSlices(cv);
+            fcb.featureFlags[0] |= 4u; // bindings.hlsli FEATURE_CLUSTERED
+            fcb.clusterScale[0] = float(width_) / float(kClusterX);
+            fcb.clusterScale[1] = float(height_) / float(kClusterY);
+            fcb.clusterScale[2] = slices.scale;
+            fcb.clusterScale[3] = slices.bias;
+            const uint32_t dim[4] = {kClusterX, kClusterY, kClusterZ, static_cast<uint32_t>(listed.size())};
+            std::memcpy(fcb.clusterDim, dim, sizeof(dim));
+            std::memcpy(frameCb.cpu, &fcb, sizeof(fcb));
+        }
+        if (auto r = clusterLights_.write(dev_, std::as_bytes(std::span(packed)), BufferUsage::Storage, "cluster lights"); !r) {
+            return r;
+        }
+        if (auto r = clusterCells_.write(dev_, std::as_bytes(std::span(clusters_.cells)), BufferUsage::Storage, "cluster cells"); !r) {
+            return r;
+        }
+        if (auto r = clusterIndices_.write(dev_, std::as_bytes(std::span(clusters_.indices)), BufferUsage::Storage, "cluster light indices"); !r) {
+            return r;
+        }
+    }
     std::vector<std::vector<uint32_t>> selections;
     std::vector<BufferBinding> lightsCbs;
     const auto selectionOf = [&](const DrawItem& it) -> Result<size_t> {
         std::vector<uint32_t> sel;
-        if (maxLights > 0) {
+        if (clustered) {
+            if (!selections.empty()) {
+                return size_t{0};
+            }
+            sel = listed;
+        } else if (maxLights > 0) {
             auto sp = drawSpheres_.find({it.draw, it.primitive});
             const scene::Vec3 c = sp != drawSpheres_.end() ? sp->second.first : scene::Vec3{0, 0, 0};
             const float r = sp != drawSpheres_.end() ? sp->second.second : 0.0f;
@@ -2181,6 +2385,8 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
         FrameCB ccb = fcb;
         ccb.frameFlags[2] = 0u;
         ccb.frameFlags[3] = 1u;
+        ccb.clusterScale[0] = float(tset.size) / float(kClusterX);
+        ccb.clusterScale[1] = float(tset.size) / float(kClusterY);
         const BufferBinding copyCb = dev_.allocTransient(sizeof(ccb), 256);
         if (!copyCb.buffer) {
             return std::unexpected(Error{2, "glTF passes: allocTransient failed (transmission frame)"});
@@ -2303,6 +2509,9 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
                     {"shadowAtlas", shadowTexture},
                     {"shadowAtlasOpaque", opaqueShadowTexture}, // TRANS keys (material_ext.hlsli)
                     {"shadowSampler", shadowSampler_},
+                    {"clusterLights", clusterLights_.binding()},
+                    {"clusterCells", clusterCells_.binding()},
+                    {"clusterIndices", clusterIndices_.binding()},
                     {"transmissionFramebufferTexture", target ? transmission_.target() : noShadowTexture_},
                     {"transmissionFramebufferSampler", target ? transmission_.sampler() : shadowSampler_}};
                 auto lg = group(**p, 1, res);

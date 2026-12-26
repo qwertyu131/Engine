@@ -1,4 +1,6 @@
-# adapter: NVIDIA GeForce RTX 3070 Ti; d3d12 12_2; config Debug; commit 6989da0
+# adapter: NVIDIA GeForce RTX 3070 Ti; d3d12 12_2; config Debug; commit ef0bf96
+96e91805ed5561ea36bd484580e7bee7a992c241377435eb8861f49a7ca57198  cluster.512.noshadow.d3d12
+38001ec872b9ea7d96be6d3a6487540e4cee8dde599d36dd3c5caef4e79a41f3  cluster.512.shadow.d3d12
 2fce30ad11ca80755041a1c4a47f961ffe440d459cac6fa5ef4337e5c81cc8a8  hdr.force.AlphaBlendModeTest.d3d12
 516ba2cc3041ec54272a0894b260324f48966a9a1ac98e26d80c66a0caca7c40  hdr.force.DamagedHelmet.d3d12
 2c320a8d281f2d9f7149076a3d0342d3fadd0a2a87ccd7f95b3306f71411b08d  inst.grid.d3d12

@@ -507,6 +507,160 @@
       "compareWith": "inst.grid.d3d11",
       "thresholdFlip": 0.02,
       "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
+    },
+    {
+      "name": "cluster.512.noshadow.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f08/lights_512.gltf",
+      "gltfCamera": 0,
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=0",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=1",
+        "r.Shadow.Enable=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/cluster.512.noshadow.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (generated once at plan F8 Task 8)",
+      "set": "f08-t8"
+    },
+    {
+      "name": "cluster.512.noshadow.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f08/lights_512.gltf",
+      "gltfCamera": 0,
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=0",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=1",
+        "r.Shadow.Enable=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/cluster.512.noshadow.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 8)",
+      "set": "f08-t8"
+    },
+    {
+      "name": "cluster.512.noshadow.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/f08/lights_512.gltf",
+      "gltfCamera": 0,
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=0",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=1",
+        "r.Shadow.Enable=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/cluster.512.noshadow.d3d11_fl10_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 vs its own FL10_0 golden (generated once at plan F8 Task 8, spec K-C (a)); validation 0 is the headless exit code",
+      "set": "f08-t8"
+    },
+    {
+      "name": "cluster.512.noshadow.vulkan_vs_d3d11",
+      "test": "cluster.512.noshadow.vulkan",
+      "compareWith": "cluster.512.noshadow.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
+    },
+    {
+      "name": "cluster.512.shadow.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f08/lights_512.gltf",
+      "gltfCamera": 0,
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=0",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=1",
+        "r.Shadow.MapResolution=512"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/cluster.512.shadow.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (generated once at plan F8 Task 8)",
+      "set": "f08-t8"
+    },
+    {
+      "name": "cluster.512.shadow.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f08/lights_512.gltf",
+      "gltfCamera": 0,
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=0",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=1",
+        "r.Shadow.MapResolution=512"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/cluster.512.shadow.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 8)",
+      "set": "f08-t8"
+    },
+    {
+      "name": "cluster.512.shadow.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/f08/lights_512.gltf",
+      "gltfCamera": 0,
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=0",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=1",
+        "r.Shadow.MapResolution=512"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/cluster.512.shadow.d3d11_fl10_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 vs its own FL10_0 golden (generated once at plan F8 Task 8, spec K-C (a)); validation 0 is the headless exit code",
+      "set": "f08-t8"
+    },
+    {
+      "name": "cluster.512.shadow.vulkan_vs_d3d11",
+      "test": "cluster.512.shadow.vulkan",
+      "compareWith": "cluster.512.shadow.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
     }
   ]
 }

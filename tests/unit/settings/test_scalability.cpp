@@ -115,7 +115,7 @@ TEST_SUITE("settings.scalability") {
         };
         const Want want[] = {
             {"r.Shadow.MaxPointLights", "Task 5"}, {"r.Shadow.Cache", "Task 5"},
-            {"r.Lighting.Clustered", "effect from F8"}, {"r.IBL.DiffuseMode", "SH from F8"},
+            {"r.Lighting.Clustered", "F8 Task 8"}, {"r.IBL.DiffuseMode", "SH from F8"},
             {"r.AO.Mode", "SSAO from F8"}, {"r.Transmission.Quality", "effect from F6"},
             {"r.Bloom.Quality", "effect from F8"}, {"r.TAA.Enable", "effect from F8"},
             {"r.ScreenPercentage", "read every frame"}, {"r.Texture.MaxAnisotropy", "F6 Task 2"},

@@ -48,6 +48,10 @@ inline constexpr uint32_t kMaxLightsT0 = 8;
 inline constexpr uint32_t kMaxLightsT12 = 64;
 inline constexpr uint32_t kMaxShadowTiles = 64; // bindings.hlsli MAX_SHADOW_TILES
 
+// How strong a light is on a sphere: infinite for a directional light, else intensity x attenuation at the sphere's nearest
+// point, 0 out of the range or the cone.
+float lightScore(const SceneLight& light, const scene::Vec3& centre, float radius);
+
 // Indices into `lights` of the enabled lights an object with bounding sphere (centre, radius) is lit by.
 std::vector<uint32_t> selectLights(const std::vector<SceneLight>& lights, uint32_t maxLights, const scene::Vec3& centre,
                                    float radius);
@@ -76,6 +80,9 @@ struct LightShadow {
     int firstTile = -1;
     int tileCount = 0;
 };
+
+// One light as four float4 (bindings.hlsli PunctualLight): cbuffer Lights and the clustered list hold the same.
+void packLight(const SceneLight& light, const LightShadow& shadow, float* out16);
 
 // Writes the Lights cbuffer for `selection` (indices into `lights`) into `out` (lightsCBSize(maxLightsOfTier) bytes).
 void packLights(const std::vector<SceneLight>& lights, const std::vector<LightShadow>& shadows,

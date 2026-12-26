@@ -101,6 +101,7 @@ TEST_CASE("instances_grid: mirrored, second material, BLEND, diffuse transmissio
     Fixture f = open(f08("instances_grid.gltf"));
     f.camera = *f.r->sceneCamera(f.scene, 0);
     f.r->setCamera(f.camera);
+    const Cvar noMerge("r.Shadow.MergeCasters", "0"); // it takes the casters first (plan F8 Task 8, test_clusters.cpp)
     std::vector<uint8_t> first;
     for (const char* maxLights : {"64", "1"}) { // 1: neighbours select different lights
         CAPTURE(maxLights);

@@ -17,17 +17,17 @@ struct type_Frame
     float4 aoScale;
 };
 
+struct type_StructuredBuffer_v4float
+{
+    float4 _m0[1];
+};
+
 struct type_Object
 {
     float4x4 world;
     float4x4 normalMatrix;
     uint4 morphInfo;
     float4 morphWeights[2];
-};
-
-struct type_StructuredBuffer_v4float
-{
-    float4 _m0[1];
 };
 
 struct type_StructuredBuffer_float
