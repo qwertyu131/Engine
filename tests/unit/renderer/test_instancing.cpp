@@ -15,6 +15,10 @@
 #include "renderer/InstanceBatches.h"
 #include "renderer/RenderSettings.h"
 
+#include <nlohmann/json.hpp>
+
+#include <fstream>
+
 using namespace facade_test;
 using namespace eng::renderer;
 namespace asset = eng::asset;
@@ -103,7 +107,7 @@ TEST_CASE("instances_grid: mirrored, second material, BLEND, diffuse transmissio
     f.r->setCamera(f.camera);
     const Cvar noMerge("r.Shadow.MergeCasters", "0"); // it takes the casters first (plan F8 Task 8, test_clusters.cpp)
     std::vector<uint8_t> first;
-    for (const char* maxLights : {"64", "1"}) { // 1: neighbours select different lights
+    for (const char* maxLights : {"64", "2"}) { // 2: the sun and the nearest lamp, so neighbours select different lights
         CAPTURE(maxLights);
         const Cvar lights("r.Lighting.MaxLights", maxLights);
         for (const double time : {0.0, 0.5}) {
@@ -166,6 +170,73 @@ TEST_CASE("a hidden instanced node leaves its batch; front face and material spl
     CHECK(noRed.on != grid.on);
     CHECK(grid.on != none.on);
     CHECK((*dev)->validationErrorCount() == 0);
+}
+
+TEST_CASE("draw counts per node set: a batch joins the draws of equal keys and no others") {
+    // Straight from above the opaque draws, sorted by distance, come node by node: row, mirrored, red, grid. So each change
+    // of the key starts one batch.
+    eng::Camera above;
+    above.position = {0.0f, 50.0f, -5.0f};
+    above.target = {0.0f, 0.0f, -5.0f};
+    above.up = {0.0f, 0.0f, -1.0f};
+    above.yfov = 0.25f;
+    above.znear = 1.0f;
+    above.zfar = 100.0f;
+    const Cvar noMerge("r.Shadow.MergeCasters", "0"), noCache("r.Shadow.Cache", "0");
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / u8(std::string("eng f8t7 ") + eng::rhi::toString(g_desc.backend) + (t0() ? " t0" : ""));
+    std::filesystem::create_directories(dir);
+    // Draws of the main pass with only these mesh nodes visible (KHR_node_visibility), instancing off and on.
+    const auto draws = [&](const std::vector<std::string>& names, const char* maxLights = "64") {
+        nlohmann::json j;
+        std::ifstream(f08("instances_grid.gltf"), std::ios::binary) >> j;
+        for (nlohmann::json& n : j["nodes"]) {
+            if (n.contains("mesh") && std::find(names.begin(), names.end(), n.at("name").get<std::string>()) == names.end()) {
+                n["extensions"]["KHR_node_visibility"] = {{"visible", false}};
+            }
+        }
+        j["extensionsUsed"].push_back("KHR_node_visibility");
+        const std::filesystem::path file = dir / "nodes.gltf";
+        std::ofstream(file, std::ios::binary) << j.dump();
+        const Cvar lights("r.Lighting.MaxLights", maxLights);
+        Fixture f = open(file);
+        f.r->setCamera(above);
+        const Shot off = shoot(f, "0"), on = shoot(f, "1");
+        CHECK(on.image.rgba8 == off.image.rgba8);
+        done(f);
+        return std::array{off.draws - off.shadowDraws, on.draws - on.shadowDraws};
+    };
+    const std::array<uint32_t, 2> none = draws({}); // the background
+    CHECK(none[0] == none[1]);
+    struct Row {
+        const char* what;
+        std::vector<std::string> nodes;
+        uint32_t instances, batches;
+    };
+    const Row rows[] = {
+        {"one node", {"grid"}, 49, 1},
+        {"two nodes with one mesh and front face", {"grid", "row"}, 56, 1},
+        {"front face", {"grid", "mirrored"}, 54, 2},
+        {"material", {"grid", "red"}, 56, 2},
+        {"front face and material", {"grid", "mirrored", "red"}, 61, 3},
+        {"BLEND stays single", {"glass"}, 5, 5},
+        {"diffuse transmission stays single", {"leaf"}, 3, 3},
+    };
+    for (const Row& r : rows) {
+        CAPTURE(r.what);
+        const std::array<uint32_t, 2> n = draws(r.nodes);
+        CHECK(n[0] - none[0] == r.instances);
+        CHECK(n[1] - none[1] == (t0() ? r.instances : r.batches));
+    }
+    const std::array<uint32_t, 2> n = draws({"grid"}, "2"); // the sun and the nearest lamp: neighbours select different lights
+    CHECK(n[0] - none[0] == 49);
+    if (t0()) {
+        CHECK(n[1] == n[0]);
+    } else {
+        CHECK(n[1] - none[1] > 1);
+        CHECK(n[1] < n[0]);
+    }
+    std::filesystem::remove_all(dir);
 }
 
 TEST_CASE("10,000 instances: one draw, no validation message") {

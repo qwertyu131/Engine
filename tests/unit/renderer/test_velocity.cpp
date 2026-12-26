@@ -18,6 +18,7 @@
 #include <cmath>
 #include <format>
 #include <functional>
+#include <set>
 
 using namespace facade_test;
 using namespace eng::renderer;
@@ -147,7 +148,12 @@ struct MotionScene : DirectScene {
     std::vector<std::array<double, 4>> motion(double time) {
         return frameOf(time, [](ModelRenderer& m) { return m.motion(); });
     }
-    // What the last frame drew, from the scene that it left.
+    std::vector<std::byte> copyBytes() { // the texture kept by the last frame
+        auto bytes = d.readbackSubresource(copy, 0, 0);
+        REQUIRE(bytes.has_value());
+        return std::move(*bytes);
+    }
+    // What the last frame drew, from the scene that it left. Without BLEND draws: they write no motion.
     Snapshot snapshot() const {
         Snapshot s;
         s.viewProj = frame.proj * frame.view;
@@ -157,6 +163,9 @@ struct MotionScene : DirectScene {
                 continue;
             }
             for (const asset::Primitive& p : model.meshes[dn.mesh].primitives) {
+                if (p.material >= 0 && model.materials[p.material].alphaMode == asset::AlphaMode::Blend) {
+                    continue;
+                }
                 Shape shape;
                 shape.draw = i;
                 shape.prim = &p;
@@ -282,6 +291,7 @@ std::vector<Expected> expected(const MotionScene& s, const Snapshot& now, const 
 struct Compared {
     size_t known = 0, geometry = 0, wrong = 0;
     double most = 0; // expected motion, pixels
+    std::set<int> movingDraws; // draws with a pixel that moves by more than 0.1 px
 };
 Compared compare(const std::vector<std::array<double, 4>>& got, const std::vector<Expected>& want) {
     Compared c;
@@ -294,7 +304,11 @@ Compared compare(const std::vector<std::array<double, 4>>& got, const std::vecto
         ++c.known;
         c.geometry += want[i].draw >= 0 ? 1 : 0;
         if (want[i].draw >= 0) {
-            c.most = std::max(c.most, std::hypot(want[i].x, want[i].y));
+            const double length = std::hypot(want[i].x, want[i].y);
+            c.most = std::max(c.most, length);
+            if (length > 0.1) {
+                c.movingDraws.insert(want[i].draw);
+            }
         }
         const double error = std::hypot(got[i][0] * kN - want[i].x, got[i][1] * kN - want[i].y);
         if (!(error <= 0.05)) {
@@ -711,6 +725,84 @@ TEST_CASE("lastMovedDraws counts every moving draw of fox-x10") {
     s.render(0.1 + 1.0 / 60.0);
     CHECK(s.mr->lastMovedDraws() == 0);
     s.close();
+}
+
+// Plan F8 Task 7: the main pass draws the row of cubes under the animated node with instanced draws, together with cubes that
+// stand still. The motion pass takes the batches apart (Passes.cpp addMotion): every cube has its own previous matrix.
+TEST_CASE("instanced draws: every instance has its own motion, the same as with single draws") {
+    if (t0()) {
+        return;
+    }
+    const std::filesystem::path file = u8(ENG_TEST_ASSET_DIR) / "f08" / "instances_grid.gltf";
+    eng::Camera close; // closer than the fit camera: each cube of the row is a few pixels wide
+    close.position = {0.0f, 7.0f, 7.5f};
+    close.target = {0.0f, 2.0f, -1.5f};
+    close.yfov = 0.8f;
+    close.znear = 0.1f;
+    close.zfar = 60.0f;
+    {
+        Device dev;
+        MotionScene s(*dev.d, file);
+        s.frame.jitterPixels = {-0.3f, 0.45f};
+        std::set<int> row; // indices into the draws
+        for (size_t i = 0; i < s.inst.draws.size(); ++i) {
+            if (s.model.nodes[s.inst.draws[i].node].name == "row") {
+                row.insert(int(i));
+            }
+        }
+        REQUIRE(row.size() == 7);
+        for (const bool camera : {false, true}) {
+            CAPTURE(camera);
+            std::vector<std::byte> motion[2];
+            std::vector<uint8_t> image[2];
+            for (const bool instancing : {false, true}) {
+                CAPTURE(instancing);
+                const Cvar c("r.Instancing.Enable", instancing ? "1" : "0");
+                s.mr->resetHistory();
+                s.camera(close);
+                const Compared r = moved(s, 0.4, 0.5, [&] {
+                    if (camera) {
+                        eng::Camera to = close;
+                        to.position[0] += 0.3f;
+                        to.target[1] += 0.1f;
+                        s.camera(to);
+                    }
+                });
+                CHECK(s.mr->lastMovedDraws() == row.size());
+                CHECK(r.most > 2.0);
+                if (!camera) {
+                    CHECK(r.movingDraws == row); // each of them is seen, nothing else moves
+                }
+                motion[instancing] = s.copyBytes();
+                image[instancing] = s.image();
+            }
+            CHECK(motion[0] == motion[1]);
+            CHECK(image[0] == image[1]);
+        }
+        s.closeAll();
+    }
+    // Through the facade, which counts the draws: the frames above had instanced draws.
+    Fixture f = open(file);
+    f.r->setCamera(close);
+    const Cvar taa("r.TAA.Enable", "1"), noCache("r.Shadow.Cache", "0"), single("r.Shadow.MergeCasters", "0");
+    eng::FrameStats stats[2];
+    std::vector<uint8_t> image[2];
+    for (const bool instancing : {false, true}) {
+        CAPTURE(instancing);
+        const Cvar c("r.Instancing.Enable", instancing ? "1" : "0");
+        f.r->resetTemporalHistory();
+        f.r->setTime(0.4);
+        (void)render(f);
+        CHECK(f.r->frameStats().movedDraws == 0);
+        f.r->setTime(0.5);
+        image[instancing] = render(f).rgba8;
+        stats[instancing] = f.r->frameStats();
+        CHECK(stats[instancing].historyFrame == 1);
+        CHECK(stats[instancing].movedDraws == 7);
+    }
+    CHECK(stats[1].drawCalls - stats[1].shadowDraws < stats[0].drawCalls - stats[0].shadowDraws);
+    CHECK(image[0] == image[1]);
+    done(f);
 }
 
 TEST_CASE("the facade starts a new history by itself") {

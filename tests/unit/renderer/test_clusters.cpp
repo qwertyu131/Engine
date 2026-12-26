@@ -488,4 +488,36 @@ TEST_CASE("a caster that moves leaves the merged buffer; both atlases stay equal
     CHECK(dev->validationErrorCount() == 0);
 }
 
+TEST_CASE("a hidden caster leaves the merged shadow too (KHR_node_visibility: CubeVisibility)") {
+    Fixture f = open(sample("CubeVisibility"));
+    eng::LightInfo sun;
+    sun.type = eng::LightType::Directional;
+    sun.intensity = 3.0f;
+    sun.direction = {-0.3f, -0.8f, -0.5f};
+    REQUIRE(f.r->addLight(f.scene, sun).has_value());
+    Restore cv;
+    cv.set("r.Shadow.Cache", "0");
+    std::vector<uint8_t> image[2][2]; // merged, time
+    uint32_t draws[2][2]{};
+    for (const bool merge : {true, false}) {
+        cv.set("r.Shadow.MergeCasters", merge ? "1" : "0");
+        for (const bool hidden : {false, true}) { // the blue cube hides at 0.5
+            f.r->setTime(hidden ? 0.75 : 0.25);
+            image[merge][hidden] = render(f).rgba8;
+            draws[merge][hidden] = f.r->frameStats().shadowDraws;
+        }
+    }
+    CHECK(image[1][0] == image[0][0]);
+    CHECK(image[1][1] == image[0][1]);
+    CHECK(image[0][0] != image[0][1]);
+    CHECK(draws[0][1] < draws[0][0]);
+    CHECK(draws[1][0] > 0);
+    if (t0()) {
+        CHECK(draws[1][0] == draws[0][0]);
+    } else {
+        CHECK(draws[1][0] < draws[0][0]); // merged draws were used
+    }
+    done(f);
+}
+
 } // TEST_SUITE
