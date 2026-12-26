@@ -87,10 +87,27 @@ jobs:
           foreach ($dll in 'd3d11_3SDKLayers.dll', 'D3D12SDKLayers.dll') {
             if (-not (Test-Path "$env:WINDIR\System32\$dll")) { throw "$dll is missing after installing Graphics Tools" }
           }
+      - name: Cached small test assets (raw.githubusercontent.com answers 503 for minutes at times)
+        # fetch_assets.py checks the sha256 of every restored file and downloads what is missing or wrong.
+        id: small-assets
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tests/assets/environments
+            tests/assets/gltf-splat-tests
+          key: small-assets-${{ runner.os }}-${{ hashFiles('tests/assets/assets.lock.json', 'tests/golden/ref/sample-viewer/settings.json') }}
       - name: Test assets (glTF-Sample-Assets, glTF-Validator, environments; pinned)
         # Up to 3 tries: a download that fails on one of 12 machines is the network, the pins are checked in every try.
         shell: bash
         run: for i in 1 2 3; do python scripts/fetch_assets.py && exit 0; sleep $((i * 20)); done; exit 1
+      - name: Save the small test assets (also when a later step fails)
+        if: steps.small-assets.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tests/assets/environments
+            tests/assets/gltf-splat-tests
+          key: small-assets-${{ runner.os }}-${{ hashFiles('tests/assets/assets.lock.json', 'tests/golden/ref/sample-viewer/settings.json') }}
       - name: Shader toolchain (DXC, Tint)
         run: python scripts/fetch_shader_tools.py
       - name: Save the shader toolchain (also when a later step fails)
