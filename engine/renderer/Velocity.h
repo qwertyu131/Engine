@@ -113,6 +113,8 @@ public:
         uint32_t scene = 0, width = 0, height = 0;
         bool taa = false;
         uint32_t screenPercentage = 100;
+        uint32_t taaSamples = 8;
+        float taaHistoryWeight = 0.9f;
         bool operator==(const State&) const = default;
     };
     // Once per frame: true = reset. The first frame does.

@@ -127,7 +127,8 @@ TEST_CASE("HistoryGuard: what starts a new history") {
     CHECK_FALSE(g.changed(s, 0.5));
     for (HistoryGuard::State t : {HistoryGuard::State{2, 640, 480, true, 100}, HistoryGuard::State{1, 641, 480, true, 100},
                                   HistoryGuard::State{1, 640, 481, true, 100}, HistoryGuard::State{1, 640, 480, false, 100},
-                                  HistoryGuard::State{1, 640, 480, true, 50}}) {
+                                  HistoryGuard::State{1, 640, 480, true, 50}, HistoryGuard::State{1, 640, 480, true, 100, 16},
+                                  HistoryGuard::State{1, 640, 480, true, 100, 8, 0.5f}}) {
         CHECK(g.changed(t, 0.5));
         CHECK_FALSE(g.changed(t, 0.5));
         CHECK(g.changed(s, 0.5));

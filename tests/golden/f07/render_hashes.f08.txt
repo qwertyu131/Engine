@@ -1,7 +1,15 @@
-# adapter: NVIDIA GeForce RTX 3070 Ti; d3d12 12_2; config Debug; commit 4006b4c
+# adapter: NVIDIA GeForce RTX 3070 Ti; d3d12 12_2; config Debug; commit 0e4f7c7
 2fce30ad11ca80755041a1c4a47f961ffe440d459cac6fa5ef4337e5c81cc8a8  hdr.force.AlphaBlendModeTest.d3d12
 516ba2cc3041ec54272a0894b260324f48966a9a1ac98e26d80c66a0caca7c40  hdr.force.DamagedHelmet.d3d12
 f77c88b616559439709f2c40ce8bb559e3de210503985624c1929b5f5ae9941b  sp.200.AlphaBlendModeTest.d3d12
 21c71bd56144d40a8c64feb494245dceb49f23f8861d71386db0f5b34aa4310a  sp.200.DamagedHelmet.d3d12
 84a1fb186e734f61431d255439e1639f4b22746cfcbfd3de819f82dc45eb6b56  sp.50.AlphaBlendModeTest.d3d12
 f7fc21c1c5582a27c7cabb431842113ecfb0fe40f5ef0bd5c97943eecd1257d7  sp.50.DamagedHelmet.d3d12
+6e2138dfedcbdd7770cd543b9b251c2062f7ff55f750bc9985c51454d0fb1c0d  taa.AlphaBlendModeTest.n16.d3d12
+56b11ad74914816ccbffca86fa3501314bda6379c81c17959ee7a8070a15bac9  taa.AlphaBlendModeTest.sp71.n16.d3d12
+41e459b79a67f969c6812f5d4ac7e19077900bc815de57075dff27af899959f9  taa.DamagedHelmet.n16.d3d12
+20c394d0ea7f05fc1600c835c9ed5dd6026fd7bfb956a027185fc44c0afee30e  taa.DamagedHelmet.sp71.n16.d3d12
+09d5f27c02d3ef86c8ec31befed4e2058ff5bcd6c8765cbd30a4fe8e19d0e86a  taa.MeshInSplats.n16.d3d12
+573f221db346707328bcb910f67a16f8e7ae4fc0f07637b1cdd7d5ac9b2235c1  taa.MeshInSplats.sp71.n16.d3d12
+0e460b91006421381c7767aa12d3abeecbcfd2ed3cca6bff50e26ab62c6c42ba  taa.fox-x10.n16.d3d12
+5fce3c39f1dc7928889bb559ee21a93706e18121696ea2ed9f4f98d84525b12b  taa.fox-x10.sp71.n16.d3d12

@@ -417,7 +417,8 @@ struct Renderer::Impl {
         stats.renderWidth = width;
         stats.renderHeight = height;
         const renderer::PostSettings settingsNow = renderer::resolvePostSettings(caps);
-        const bool cut = history.changed({active, width, height, settingsNow.taa, settingsNow.screenPercentage}, time);
+        const bool cut = history.changed({active, width, height, settingsNow.taa, settingsNow.screenPercentage,
+                                          settingsNow.taaSamples, settingsNow.taaHistoryWeight}, time);
         auto it = scenes.find(active);
         if (it == scenes.end()) {
             // No scene: the background colour only.

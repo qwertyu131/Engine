@@ -1,0 +1,15 @@
+{
+  "comment": "Temporal anti-aliasing (plan F8 Task 5). No permutation axes: key 'default'. No tier0Variant: T0 has no motion vectors, FXAA stands in.",
+  "source": "shaders/post/taa.hlsl",
+  "entries": [
+    { "entry": "VSMain", "stage": "vs" },
+    { "entry": "PSMain", "stage": "fs" }
+  ],
+  "axes": {},
+  "targets": {
+    "spirv": { "backend": "Vulkan" },
+    "dxbc":  { "backend": "D3D11" },
+    "dxil":  { "backend": "D3D12" },
+    "msl":   { "backend": "Metal 3" }
+  }
+}

@@ -257,8 +257,9 @@ class LibraryTest(unittest.TestCase):
             # (its dxil / msl targets are filtered out here), test/buffer_view 5. Plan F6b Task 3: splat/splat and
             # splat/composite, 2 targets x 2 entries + the dxbc T0 variant (2) each. Plan F6b Task 4, 2 targets each:
             # splat/{splat_gpu 2, prepare 1, sort_count 1, sort_scan 3, sort_scatter 1} entries. Plan F8 Task 3:
-            # post/tonemap_pass and post/upscale, 2 targets x 2 entries + the dxbc T0 variant (2) each.
-            self.assertEqual(s["total"], 120 + 4 + 6 + 6 + 6 + 4 + 4 * 4 + 6 + 12 + 24 + 6 + 4 + 2 * (2 + 2 + 5) + 2 * 6 + 2 * 8 + 2 * 6 + 2 * 2 + 2 * 8)
+            # post/tonemap_pass and post/upscale, 2 targets x 2 entries + the dxbc T0 variant (2) each. Plan F8 Task 5:
+            # post/fxaa the same, post/taa and post/reactive 2 targets x 2 entries (T1 / T2 only).
+            self.assertEqual(s["total"], 120 + 4 + 6 + 6 + 6 + 4 + 4 * 4 + 6 + 12 + 24 + 6 + 4 + 2 * (2 + 2 + 5) + 2 * 6 + 2 * 8 + 2 * 6 + 2 * 2 + 2 * 8 + 6 + 2 * 4)
             self.assertEqual(s["failed"], [])
             self.assertEqual({i["target"] for i in s["items"]}, {"spirv", "dxbc"})
             dirs = {Path(c[c.index("--out") + 1]).relative_to(out).as_posix() for c in fake.calls}
@@ -291,14 +292,15 @@ class LibraryTest(unittest.TestCase):
     def test_library_totals_and_dxil_for_every_shader(self) -> None:
         # Plan F7 Task 1: every shader of the library has a dxil target with one key per T2 define set: the 12 files that
         # had none add 28 jobs to the F6 totals 406 / 358 / 0 / 48. A wrong total here means the plan's gate line changes.
-        # Plan F6b's shaders (merged for F8) add 81 jobs, 14 of them msl. Plan F8 Task 3 adds 20, 4 of them msl.
+        # Plan F6b's shaders (merged for F8) add 81 jobs, 14 of them msl. Plan F8 Task 3 adds 20, 4 of them msl, Task 5
+        # 26, 6 of them msl.
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "lib"
             rc, text = self.run_main(FakeShaderc(), out, ["--library", str(LIBRARY)])
             self.assertEqual(rc, 0, text)
             s = json.loads((out / "summary.json").read_text(encoding="utf-8"))
-            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (575, 499, 0, 76))
-            self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 76)
+            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (601, 519, 0, 82))
+            self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 82)
             by_shader: dict[str, dict[str, set[tuple[str, str]]]] = {}
             for i in s["items"]:
                 by_shader.setdefault(i["shader"], {}).setdefault(i["target"], set()).add((i["entry"], i["key"]))

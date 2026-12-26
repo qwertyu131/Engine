@@ -21,6 +21,10 @@ add_library(engine_renderer STATIC
     Jitter.h
     Velocity.h
     Velocity.cpp
+    PostPass.h
+    PostPass.cpp
+    Taa.h
+    Taa.cpp
     PostChain.h
     PostChain.cpp
     RenderSettings.h

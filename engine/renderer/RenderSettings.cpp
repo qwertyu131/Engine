@@ -76,6 +76,8 @@ constexpr ReferenceValue kReference[] = {
     {"r.Splat.SHDegree", "3", "Sample-Viewer 1.2.0 evaluates every degree of the file"},
     // Plan F8 Task 1: Sample-Viewer has none of the F8 effects (the "legacy" list of tests/golden/f08/pins.json).
     {"r.TAA.Enable", "0", "Sample-Viewer has no TAA"},
+    {"r.TAA.Samples", "8", "no effect without TAA"},
+    {"r.TAA.HistoryWeight", "0.9", "no effect without TAA"},
     {"r.Bloom.Quality", "0", "Sample-Viewer has no bloom"},
     {"r.ScreenPercentage", "100", "Sample-Viewer renders at the canvas size"},
     {"r.HDR.Force", "0", "Sample-Viewer tonemaps in the fragment shaders, before blending"},
@@ -252,6 +254,10 @@ const RenderCVars& renderCVars() {
                               "Filter from the render to the output size with r.ScreenPercentage below 100: CatmullRom | "
                               "Bilinear (T0: always bilinear); above 100 a box filter");
         c.taaEnable = need("r.TAA.Enable");
+        c.taaSamples = integer("r.TAA.Samples", 8, "Length of the jitter sequence of r.TAA.Enable at 100 % screen percentage; a "
+                                                   "smaller render size gets proportionally more", 1, 64);
+        c.taaHistoryWeight = flt("r.TAA.HistoryWeight", 0.9f, "Weight of the last frames in r.TAA.Enable: higher = smoother, "
+                                                               "slower to follow changes of the light; 0 = none", 0.0f, 0.98f);
         c.bloomQuality = need("r.Bloom.Quality");
         c.screenPercentage = need("r.ScreenPercentage");
         return c;

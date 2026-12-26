@@ -114,6 +114,8 @@ constexpr Cell kSplatGpu{S::On, "GPU sort"};       // plan F6b Task 4
 constexpr Cell kGraph{S::On, "behaviour graph"}; // plan F16 Task 6
 constexpr Cell kHover{S::On, "hover events of the behaviour graph"};
 constexpr Cell kSelect{S::On, "select events of the behaviour graph"};
+constexpr Cell kTaa{S::On, "jitter, motion vectors, reactive mask"}; // plan F8 Task 5
+constexpr Cell kFxaa{S::Fallback, "FXAA: T0 budget, no motion vector pass"};
 constexpr Cell kF8{S::Off, "from F8"};
 constexpr Cell kF9{S::Off, "from F9"};
 constexpr Cell kNoDepth{S::Off, "no D32_FLOAT depth attachment"};
@@ -159,7 +161,7 @@ constexpr CapabilityRow kRows[] = {
         "KHR_meshopt_compression", Detail::None},
     {"KHR_mesh_quantization", {kDecode, kDecode, kDecode}, CapsReq::None, kDecode, "", kNone, Use::Extension,
         "KHR_mesh_quantization", Detail::None},
-    {"TAA", {kF8, kF8, kF8}, CapsReq::None, kF8, "r.TAA.Enable", {"0", S::Off, ""}, Use::Always, "", Detail::None},
+    {"TAA", {kFxaa, kTaa, kTaa}, CapsReq::None, kFxaa, "r.TAA.Enable", {"0", S::Off, ""}, Use::Always, "", Detail::None},
     {"bloom", {kF8, kF8, kF8}, CapsReq::None, kF8, "r.Bloom.Quality", {"0", S::Off, ""}, Use::Always, "", Detail::None},
     {"screen percentage", {kComputed, kComputed, kComputed}, CapsReq::None, kComputed, "r.ScreenPercentage", kNone, Use::Always,
         "", Detail::ScreenPercentage},

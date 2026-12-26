@@ -38,6 +38,13 @@ With the HDR path BLEND surfaces and splats are blended in linear light, before 
 | `Renderer::resetTemporalHistory()` | a host that cuts its camera says so; scene, size, time and settings changes are seen by the renderer |
 | `FrameStats::historyFrame`, `movedDraws` | the frames in the temporal history before this one, and the draws that got motion vectors of their own |
 
+### F8 Task 5: TAA
+
+| Change | Why |
+|---|---|
+| `r.TAA.Enable` has an effect, read every frame; the capability row "TAA" is On, and Fallback (FXAA) on T0 | temporal anti-aliasing with motion vectors; docs/scalability.md, "Anti-aliasing" |
+| cvars `r.TAA.Samples` (8, 1..64) and `r.TAA.HistoryWeight` (0.9, 0..0.98) | length of the jitter sequence, share of the frames before. Reference mode turns TAA off |
+
 ## 1.2.1 (material gaps)
 
 No declaration in `include/engine` changes; these change what a glTF scene looks like or reports.

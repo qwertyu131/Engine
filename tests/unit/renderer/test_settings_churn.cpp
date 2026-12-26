@@ -35,18 +35,19 @@ int main(int argc, char** argv) {
 
 namespace {
 
-// Restores every cvar a case set (to its registered default, Console) and every sg.* group to 3.
+// Restores every cvar a case set (to its value before: a pin or the registered default; Console) and every sg.* group to 3.
 struct Restore {
     eng::Renderer& r;
-    std::vector<std::string> names;
+    std::vector<std::pair<std::string, eng::CVarValue>> before;
     void set(const std::string& name, const std::string& value) {
+        const eng::CVar* c = r.settings().find(name);
+        REQUIRE_MESSAGE(c != nullptr, name);
+        before.emplace_back(name, c->value());
         REQUIRE_MESSAGE(r.settings().set(name, value, eng::CVarSource::Console), name << "=" << value);
-        names.push_back(name);
     }
     ~Restore() {
-        for (const std::string& n : names) {
-            eng::CVar* c = r.settings().find(n);
-            (void)c->set(c->defaultValue(), eng::CVarSource::Console);
+        for (auto i = before.rbegin(); i != before.rend(); ++i) {
+            (void)r.settings().find(i->first)->set(i->second, eng::CVarSource::Console);
         }
         r.settings().setAllScalability(3);
     }

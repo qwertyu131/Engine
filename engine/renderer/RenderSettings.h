@@ -126,6 +126,8 @@ struct RenderCVars {
     CVar* upscaleFilter; // r.Upscale.Filter: CatmullRom | Bilinear (T0: always bilinear)
     // Plan F8: registered by engine/settings.
     CVar* taaEnable;
+    CVar* taaSamples;       // r.TAA.Samples, registered here (plan F8 Task 5)
+    CVar* taaHistoryWeight; // r.TAA.HistoryWeight
     CVar* bloomQuality;
     CVar* screenPercentage;
 };

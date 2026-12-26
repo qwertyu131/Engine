@@ -117,7 +117,7 @@ TEST_SUITE("settings.scalability") {
             {"r.Shadow.MaxPointLights", "Task 5"}, {"r.Shadow.Cache", "Task 5"},
             {"r.Lighting.Clustered", "effect from F8"}, {"r.IBL.DiffuseMode", "SH from F8"},
             {"r.AO.Mode", "SSAO from F8"}, {"r.Transmission.Quality", "effect from F6"},
-            {"r.Bloom.Quality", "effect from F8"}, {"r.TAA.Enable", "effect from F8"},
+            {"r.Bloom.Quality", "effect from F8"}, {"r.TAA.Enable", "FXAA on T0"},
             {"r.ScreenPercentage", "read every frame"}, {"r.Texture.MaxAnisotropy", "F6 Task 2"},
             {"r.Upscaler.Mode", "effect from F9"}, {"r.Upscaler.Quality", "effect from F9"},
             {"r.RHI.PreferredBackend", "restart"}, {"r.Scalability.AutoDetected", "auto-detect"},

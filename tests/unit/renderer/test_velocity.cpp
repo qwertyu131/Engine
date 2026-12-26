@@ -94,7 +94,7 @@ struct MotionScene : DirectScene {
 
     MotionScene(eng::rhi::IDevice& device, const std::filesystem::path& file, const Setup& setup = {})
         : DirectScene(device, file, kN, eng::rhi::Format::RGBA8_UNORM, setup) {
-        settings.taa = true;
+        DirectScene::motion = settings.forceHdr = true; // no TAA: the images stay those of one frame
         eng::rhi::TextureDesc td;
         td.width = td.height = kN;
         td.format = eng::rhi::Format::RGBA16_FLOAT;
@@ -418,11 +418,10 @@ TEST_CASE("a still scene has no motion; first frame, reset and the same time twi
     CHECK(allZero(s.motion(0.5)));
     CHECK(s.mr->motionReset());
     // Off and on again.
-    s.settings.taa = false;
-    s.settings.forceHdr = true;
+    s.DirectScene::motion = false;
     s.render(1.1);
     CHECK_FALSE(bool(s.mr->motion()));
-    s.settings.taa = true;
+    s.DirectScene::motion = true;
     CHECK(allZero(s.motion(1.2)));
     CHECK(s.mr->motionReset());
     s.closeAll();
@@ -438,12 +437,16 @@ TEST_CASE("the motion passes run only for a consumer") {
     s.render(0.0);
     const uint32_t passes = s.stats.passes;
     CHECK(s.stats.culled == 0);
-    s.settings.taa = true;
+    s.motion = true;
     s.render(0.0);
     s.render(0.1);
     CHECK(s.mr->lastMovedDraws() == 1);
     CHECK(s.stats.passes == passes);
     CHECK(s.stats.culled == 2);
+    s.settings.taa = true; // plan F8 Task 5: the consumer
+    s.render(0.2);
+    CHECK(s.stats.passes == passes + 3); // two for the motion, taa
+    CHECK(s.stats.culled == 0);
     s.close();
 }
 
@@ -654,7 +657,7 @@ TEST_CASE("opaqueColor") {
     Device dev;
     {
         DirectScene s(*dev.d, sample("BoxTextured"), 64);
-        s.settings.taa = s.settings.opaqueColor = true;
+        s.settings.forceHdr = s.settings.opaqueColor = true;
         s.render();
         CHECK_FALSE(bool(s.mr->opaqueColor()));
         s.close();

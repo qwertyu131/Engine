@@ -1,12 +1,11 @@
 // The HDR path (plan F8 Task 3). See PostChain.h.
 #include "PostChain.h"
 
+#include "Jitter.h"
 #include "RenderSettings.h"
 #include "core/Log.h"
-#include "rhi/ShaderLibrary.h"
 
 #include <algorithm>
-#include <cstring>
 #include <set>
 #include <string>
 
@@ -24,6 +23,10 @@ struct UpscaleCB { // upscale.hlsl
     uint32_t sizes[4];
     uint32_t mode[4];
 };
+struct FxaaCB { // fxaa.hlsl
+    float size[4];
+    uint32_t flags[4];
+};
 enum : uint32_t { kBilinear = 0, kCatmullRom = 1, kBox = 2, kCopy = 3 };
 
 bool catmullRomFromCVar() {
@@ -40,13 +43,9 @@ bool catmullRomFromCVar() {
     return true;
 }
 
-TextureDesc hdrTexture(FgSize size) {
-    TextureDesc d;
-    d.width = size.width;
-    d.height = size.height;
-    d.format = Format::RGBA16_FLOAT;
-    d.usage = TextureUsage::RenderTarget | TextureUsage::Sampled;
-    return d;
+template <typename T>
+std::span<const std::byte> bytes(const T& constants) {
+    return std::as_bytes(std::span(&constants, 1));
 }
 
 } // namespace
@@ -56,6 +55,9 @@ PostSettings resolvePostSettings(const DeviceCaps& caps) {
     const bool t0 = caps.tier == 0;
     PostSettings s;
     s.taa = !t0 && c.taaEnable->getBool();
+    s.fxaa = t0 && c.taaEnable->getBool();
+    s.taaSamples = static_cast<uint32_t>(std::clamp(c.taaSamples->getInt(), 1, 64));
+    s.taaHistoryWeight = std::clamp(c.taaHistoryWeight->getFloat(), 0.0f, 0.98f);
     s.forceHdr = c.hdrForce->getBool();
     s.bloomQuality = static_cast<uint32_t>(std::clamp(c.bloomQuality->getInt(), 0, t0 ? 1 : 3));
     s.screenPercentage = static_cast<uint32_t>(std::clamp(c.screenPercentage->getInt(), 25, 200));
@@ -71,157 +73,135 @@ FgSize renderSize(FgSize output, uint32_t screenPercentage) {
 }
 
 Result<std::unique_ptr<PostChain>> PostChain::create(IDevice& device, const std::filesystem::path& shaderDir) {
-    std::unique_ptr<PostChain> p(new PostChain(device));
-    if (auto r = p->load(p->tonemap_, shaderDir, "tonemap_pass"); !r) {
+    std::unique_ptr<PostChain> p(new PostChain(device, shaderDir));
+    if (auto r = p->tonemap_.load(shaderDir, "tonemap_pass"); !r) {
         return std::unexpected(r.error());
     }
-    if (auto r = p->load(p->upscale_, shaderDir, "upscale"); !r) {
+    if (auto r = p->upscale_.load(shaderDir, "upscale"); !r) {
         return std::unexpected(r.error());
     }
+    SamplerDesc sd;
+    sd.addressU = sd.addressV = sd.addressW = AddressMode::ClampToEdge;
+    auto s = device.createSampler(sd);
+    if (!s) {
+        return std::unexpected(s.error());
+    }
+    p->linearClamp_ = *s;
     return p;
 }
 
 PostChain::~PostChain() {
-    for (Pass* p : {&tonemap_, &upscale_}) {
-        for (const auto& [format, pipeline] : p->pipelines) {
-            dev_.destroy(pipeline);
-        }
-        for (const Handle h : {Handle(p->ps), Handle(p->vs)}) {
-            if (h.id) {
-                dev_.destroy(h);
-            }
-        }
+    if (linearClamp_) {
+        dev_.destroy(linearClamp_);
     }
 }
 
-Result<void> PostChain::load(Pass& pass, const std::filesystem::path& shaderDir, const char* shader) {
-    const DeviceCaps& caps = dev_.caps();
-    for (const auto& [entry, out] : {std::pair{"VSMain", &pass.vs}, std::pair{"PSMain", &pass.ps}}) {
-        auto blob = ShaderLibrary::load(shaderDir, shader, entry, caps.backend, caps.tier == 0 ? "default-t0" : "default");
-        if (!blob) {
-            return std::unexpected(blob.error());
-        }
-        auto s = dev_.createShader(*blob);
-        if (!s) {
-            return std::unexpected(s.error());
-        }
-        *out = *s;
+void PostChain::releaseHistory() {
+    if (taa_) {
+        taa_->releaseHistory();
     }
-    return {};
-}
-
-Result<PipelineHandle> PostChain::pipeline(Pass& pass, Format format, const char* name) {
-    if (const auto it = pass.pipelines.find(format); it != pass.pipelines.end()) {
-        return it->second;
-    }
-    GraphicsPipelineDesc pd;
-    pd.vs = pass.vs;
-    pd.ps = pass.ps;
-    pd.raster.cull = CullMode::None;
-    pd.depth = {false, false, CompareOp::Always};
-    pd.colorFormats = {format};
-    pd.debugName = name;
-    auto p = dev_.createGraphicsPipeline(pd);
-    if (!p) {
-        return std::unexpected(p.error());
-    }
-    pass.pipelines.emplace(format, *p);
-    return *p;
-}
-
-Result<void> PostChain::draw(FgContext& c, PipelineHandle pipeline, FgTexture target, const char* cbuffer,
-                             std::span<const std::byte> constants, FgTexture source) {
-    const FgSize size = c.size(target);
-    if (size.width == 0 || size.height == 0) {
-        return std::unexpected(Error{2, "post pass: the target was imported without its size"});
-    }
-    const BufferBinding cb = dev_.allocTransient(constants.size(), 256);
-    if (!cb.buffer) {
-        return std::unexpected(Error{2, "post pass: allocTransient failed"});
-    }
-    std::memcpy(cb.cpu, constants.data(), constants.size());
-    BindGroupDesc gd;
-    gd.pipeline = pipeline;
-    gd.space = 0;
-    gd.entries = {{cbuffer, cb}, {"sceneColor", c.texture(source)}};
-    auto group = dev_.createBindGroup(gd);
-    if (!group) {
-        return std::unexpected(group.error());
-    }
-    ICommandList& cmd = c.cmd();
-    cmd.setViewport({0.0f, 0.0f, float(size.width), float(size.height), 0.0f, 1.0f});
-    cmd.setScissor({0, 0, size.width, size.height});
-    cmd.setPipeline(pipeline);
-    cmd.setBindGroup(0, *group);
-    cmd.draw(3, 1, 0, 0);
-    dev_.destroy(*group); // deferred until the GPU is done with this frame
-    return {};
 }
 
 Result<FgTexture> PostChain::addCopy(FrameGraph& graph, FgTexture source, FgSize size, const char* name,
                                      FgTexture target) {
-    auto p = pipeline(upscale_, Format::RGBA16_FLOAT, "upscale");
-    if (!p) {
-        return std::unexpected(p.error());
-    }
     const UpscaleCB cb{{size.width, size.height, size.width, size.height}, {kCopy, 0, 0, 0}};
-    const FgTexture out = target ? target : graph.create(name, hdrTexture(size));
-    graph.raster(name, [this, p = *p, out, cb, source](FgContext& c) {
-             return draw(c, p, out, "Upscale", std::as_bytes(std::span(&cb, 1)), source);
-         })
-        .color(out, FgLoad::DontCare)
-        .read(source);
+    const FgTexture out = target ? target : graph.create(name, postTexture(size, Format::RGBA16_FLOAT));
+    if (auto r = upscale_.add(graph, name, out, Format::RGBA16_FLOAT, "Upscale", bytes(cb), {{"sceneColor", source}}); !r) {
+        return std::unexpected(r.error());
+    }
     return out;
+}
+
+Result<FgTexture> PostChain::addTaa(FrameGraph& graph, const UpscalerInputs& in, float historyWeight) {
+    if (!taa_) {
+        auto t = TaaPass::create(dev_, shaderDir_);
+        if (!t) {
+            return std::unexpected(t.error());
+        }
+        taa_ = std::move(*t);
+    }
+    return taa_->addPass(graph, in, historyWeight);
+}
+
+Result<FgTexture> PostChain::addReactive(FrameGraph& graph, FgTexture opaqueColor, FgTexture finalColor, FgSize size) {
+    if (!reactive_) {
+        auto r = ReactivePass::create(dev_, shaderDir_);
+        if (!r) {
+            return std::unexpected(r.error());
+        }
+        reactive_ = std::move(*r);
+    }
+    return reactive_->addPass(graph, opaqueColor, finalColor, size);
+}
+
+Result<void> PostChain::addFxaa(FrameGraph& graph, FgTexture source, FgTexture target, FgSize size, Format format) {
+    if (!fxaa_) {
+        auto p = std::make_unique<PostPass>(dev_);
+        if (auto r = p->load(shaderDir_, "fxaa"); !r) {
+            return r;
+        }
+        fxaa_ = std::move(p);
+    }
+    const FxaaCB cb{{1.0f / float(size.width), 1.0f / float(size.height), float(size.width), float(size.height)},
+                    {isSrgbFormat(format) ? 0u : 1u, 0, 0, 0}};
+    return fxaa_->add(graph, "fxaa", target, format, "Fxaa", bytes(cb), {{"displayColor", source}, {"linearClamp", linearClamp_}});
 }
 
 Result<void> PostChain::addPasses(FrameGraph& graph, const UpscalerInputs& in, FgTexture target, Format targetFormat,
                                   const PostSettings& settings, const FrameParams& frame) {
     FgTexture color = in.color;
-    if (in.renderSize != in.outputSize) {
-        auto p = pipeline(upscale_, Format::RGBA16_FLOAT, "upscale");
-        if (!p) {
-            return std::unexpected(p.error());
+    if (settings.taa && in.motion) {
+        auto t = addTaa(graph, in, settings.taaHistoryWeight);
+        if (!t) {
+            return std::unexpected(t.error());
         }
+        color = *t;
+    } else {
+        releaseHistory();
+    }
+    if (in.renderSize != in.outputSize) {
         const bool larger = in.renderSize.width > in.outputSize.width || in.renderSize.height > in.outputSize.height;
         const UpscaleCB cb{{in.renderSize.width, in.renderSize.height, in.outputSize.width, in.outputSize.height},
                            {larger ? kBox : settings.catmullRom ? kCatmullRom : kBilinear, 0, 0, 0}};
-        const FgTexture out = graph.create("scene color, output size", hdrTexture(in.outputSize));
-        graph.raster("upscale", [this, p = *p, out, cb, source = color](FgContext& c) {
-                 return draw(c, p, out, "Upscale", std::as_bytes(std::span(&cb, 1)), source);
-             })
-            .color(out, FgLoad::DontCare)
-            .read(color);
+        const FgTexture out = graph.create("scene color, output size", postTexture(in.outputSize, Format::RGBA16_FLOAT));
+        if (auto r = upscale_.add(graph, "upscale", out, Format::RGBA16_FLOAT, "Upscale", bytes(cb), {{"sceneColor", color}}); !r) {
+            return r;
+        }
         color = out;
     }
-    auto p = pipeline(tonemap_, targetFormat, "tonemap");
-    if (!p) {
-        return std::unexpected(p.error());
-    }
     const TonemapCB cb{{in.exposure, 0, 0, 0}, {frame.gammaEncode ? 1u : 0u, frame.tonemap, 0, 0}};
-    graph.raster("tonemap", [this, p = *p, target, cb, color](FgContext& c) {
-             return draw(c, p, target, "TonemapPass", std::as_bytes(std::span(&cb, 1)), color);
-         })
-        .color(target, FgLoad::DontCare)
-        .read(color);
-    return {};
+    return tonemap_.add(graph, "tonemap", target, targetFormat, "TonemapPass", bytes(cb), {{"sceneColor", color}});
 }
 
 Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::unique_ptr<PostChain>& post,
                               const std::filesystem::path& shaderDir, FgTexture target, Format targetFormat, FgSize output,
                               const FrameParams& frame, const PostSettings& settings) {
-    if (!settings.hdrPath()) {
-        model.resize(output.width, output.height);
-        if (auto r = model.addPasses(graph, target, frame); !r) {
-            return std::unexpected(r.error());
-        }
-        return output;
-    }
-    if (!post) {
+    if (!post && (settings.hdrPath() || settings.fxaa)) {
         auto p = PostChain::create(model.device(), shaderDir);
         if (!p) {
             return std::unexpected(p.error());
         }
         post = std::move(*p);
+    }
+    // FXAA reads the image that the scene or the tonemap pass would have written into `target`.
+    const FgTexture display = settings.fxaa ? graph.create("display color", postTexture(output, targetFormat)) : target;
+    const auto finish = [&](FgSize rendered) -> Result<FgSize> {
+        if (settings.fxaa) {
+            if (auto r = post->addFxaa(graph, display, target, output, targetFormat); !r) {
+                return std::unexpected(r.error());
+            }
+        }
+        return rendered;
+    };
+    if (!settings.hdrPath()) {
+        if (post) {
+            post->releaseHistory();
+        }
+        model.resize(output.width, output.height);
+        if (auto r = model.addPasses(graph, display, frame); !r) {
+            return std::unexpected(r.error());
+        }
+        return finish(output);
     }
     UpscalerInputs in;
     in.outputSize = output;
@@ -230,11 +210,15 @@ Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::uniq
     if (limit != 0) {
         in.renderSize = {std::min(in.renderSize.width, limit), std::min(in.renderSize.height, limit)};
     }
-    in.color = graph.create("scene color", hdrTexture(in.renderSize));
+    in.color = graph.create("scene color", postTexture(in.renderSize, Format::RGBA16_FLOAT));
     model.resize(in.renderSize.width, in.renderSize.height);
     FrameParams scene = frame;
     scene.linearOutput = true;
-    if (settings.opaqueColor) {
+    if (settings.taa && settings.taaSamples != 0) {
+        const uint32_t length = jitterLength(settings.taaSamples, in.renderSize, output);
+        scene.jitterPixels = jitterOffset(static_cast<uint32_t>(model.historyFrame() % length), length);
+    }
+    if (settings.taa || settings.opaqueColor) {
         scene.copyColor = [&graph, &post, size = in.renderSize](FgTexture color) {
             return post->addCopy(graph, color, size, "opaque color");
         };
@@ -244,16 +228,23 @@ Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::uniq
     }
     in.depth = model.sceneDepth();
     in.motion = model.motion();
-    in.jitterPixels = frame.jitterPixels;
+    if (settings.taa && model.opaqueColor()) {
+        auto r = post->addReactive(graph, model.opaqueColor(), in.color, in.renderSize);
+        if (!r) {
+            return std::unexpected(r.error());
+        }
+        in.reactive = *r;
+    }
+    in.jitterPixels = scene.jitterPixels;
     in.reset = model.motionReset();
     in.exposure = frame.exposure;
     in.znear = frame.znear;
     in.zfar = frame.zfar;
     in.yfov = frame.yfov;
-    if (auto r = post->addPasses(graph, in, target, targetFormat, settings, frame); !r) {
+    if (auto r = post->addPasses(graph, in, display, targetFormat, settings, frame); !r) {
         return std::unexpected(r.error());
     }
-    return in.renderSize;
+    return finish(in.renderSize);
 }
 
 } // namespace eng::renderer

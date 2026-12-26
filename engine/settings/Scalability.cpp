@@ -202,7 +202,7 @@ void registerSettingsCVars(CVarRegistry& r) {
             1, 4194304);
     integer(r, "r.Splat.SHDegree", 3, "Highest spherical-harmonics degree evaluated for splats 0..3", 0, 3);
     integer(r, "r.Bloom.Quality", 3, "Bloom quality 0..3 (0 = off); effect from F8", 0, 3);
-    boolean(r, "r.TAA.Enable", true, "Temporal anti-aliasing; effect from F8");
+    boolean(r, "r.TAA.Enable", true, "Temporal anti-aliasing with motion vectors; FXAA on T0");
     integer(r, "r.ScreenPercentage", 100, "Render resolution in % of the output, 25..200; read every frame (upscalers from F9)",
             25, 200);
     // Plan F6 Task 2: implemented. Read when a scene's GPU model is built (instantiate, or a rebuild for another reason):

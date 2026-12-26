@@ -235,7 +235,8 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
         {"EXT_meshopt_compression", {S::On, S::On, S::On}, {"CPU decode", "CPU decode", "CPU decode"}},
         {"KHR_meshopt_compression", {S::On, S::On, S::On}, {"CPU decode", "CPU decode", "CPU decode"}},
         {"KHR_mesh_quantization", {S::On, S::On, S::On}, {"CPU decode", "CPU decode", "CPU decode"}},
-        {"TAA", {S::Off, S::Off, S::Off}, {"from F8", "from F8", "from F8"}},
+        {"TAA", {S::Fallback, S::On, S::On},
+         {"FXAA: T0 budget, no motion vector pass", "jitter, motion vectors, reactive mask", "jitter, motion vectors, reactive mask"}},
         {"bloom", {S::Off, S::Off, S::Off}, {"from F8", "from F8", "from F8"}},
         {"screen percentage", {S::On, S::On, S::On}, {"bilinear", "Catmull-Rom", "Catmull-Rom"}},
         {"upscaler", {S::Off, S::Off, S::Off}, {"from F9", "from F9", "from F9"}},
@@ -756,7 +757,7 @@ TEST_CASE("r.IBL.DiffuseMode = SH and r.AO.Mode = SSAO are Fallbacks; a builtin 
     expectRow(rows, "T2", "IBL", FeatureState::On, "builtin gradient, CPU prefilter");
 }
 
-TEST_CASE("future rows: their disabled value names the cvar") {
+TEST_CASE("TAA and bloom: their disabled value names the cvar") {
     CVarScope s;
     s.set("r.TAA.Enable", "0");
     s.set("r.Bloom.Quality", "0");

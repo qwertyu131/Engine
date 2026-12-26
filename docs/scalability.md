@@ -29,7 +29,7 @@ Every `sg.<Group>` cvar (0 Low, 1 Medium, 2 High, 3 Epic, 4 Cinematic) sets the 
 | AntiAliasingQuality | `r.TAA.Enable` | `0` | `1` | `1` | `1` | `1` |
 | ResolutionQuality | `r.ScreenPercentage` | `50` | `71` | `87` | `100` | `100` |
 
-Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` effect from F8; `r.Texture.MaxAnisotropy` implemented (F6 Task 2; cost below); `r.Transmission.Quality` implemented (F6 Task 7; cost below); `r.Splat.MaxSplats` and `r.Splat.SHDegree` implemented (F6b Task 4: KHR_gaussian_splatting, read every frame; `r.ReferenceMode` forces 4194304 and 3; T0 also applies `r.Splat.T0MaxSplats`; cost below); `r.TAA.Enable` effect from F8; `r.ScreenPercentage` implemented (F8 Task 3, section "The HDR path"). `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
+Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` effect from F8; `r.Texture.MaxAnisotropy` implemented (F6 Task 2; cost below); `r.Transmission.Quality` implemented (F6 Task 7; cost below); `r.Splat.MaxSplats` and `r.Splat.SHDegree` implemented (F6b Task 4: KHR_gaussian_splatting, read every frame; `r.ReferenceMode` forces 4194304 and 3; T0 also applies `r.Splat.T0MaxSplats`; cost below); `r.TAA.Enable` implemented (F8 Task 5, section "Anti-aliasing"; T0: FXAA); `r.ScreenPercentage` implemented (F8 Task 3, section "The HDR path"). `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
 
 ## Measured frame times (all groups at one level)
 
@@ -121,6 +121,17 @@ A glTF scene takes one of two paths to the output. The **direct path** tonemaps 
 - **`r.Background.Color`** is a display colour and goes through the inverse of the tonemap in the HDR path. PbrNeutral never makes a bright saturated colour, so such a background comes out darker with the same hue: `1,0,1` becomes 225,0,225. Aces and None show it unchanged.
 - **Filters.** Below 100 %: `r.Upscale.Filter` CatmullRom (default) or Bilinear; T0 always uses bilinear. Above 100 %: a box filter, so 200 is supersampling with 4 samples per pixel.
 - The render size is rounded up and never larger than the device's texture limit. `pick` and `pixelRay` use output pixels.
+
+## Anti-aliasing (plan F8 Task 5)
+
+`r.TAA.Enable` (AntiAliasingQuality 1 and higher) turns on temporal anti-aliasing on T1 / T2 and FXAA on T0. Never both.
+
+- **TAA** renders each frame with another subpixel offset and blends it with the frames before. `r.TAA.Samples` (8) is the length of the sequence of offsets at 100 %; a smaller render size gets proportionally more. `r.TAA.HistoryWeight` (0.9) is the share of the frames before; after a restart the history is a plain mean until it has that share. Motion vectors carry the history along with animated, skinned and morphed geometry and with the camera.
+- **Reactive mask.** BLEND, transmissive and splat draws have no motion vectors. Where they change the image, the history counts less: such pixels follow a moving object, and they are smoothed less.
+- **One image is one sample.** A renderer that draws a single frame gets the image without smoothing; `headless --frames <n>` draws n. The same frame number after a restart always has the same offset, so the images repeat byte for byte.
+- **Restart.** The history starts again with another scene, size, `r.ScreenPercentage` or `r.TAA.*` value, after a time step below 0 or above 0.25 s, and by `Renderer::resetTemporalHistory()`, which a host calls when it cuts its camera.
+- **Memory.** Two RGBA16_FLOAT textures of the render size; `r.TAA.Enable=0` frees them.
+- **FXAA** smooths the edges of the finished image in one pass. It needs neither the HDR path nor motion vectors.
 
 ## sg 3 vs sg 4 (plan F6 Task 1, F5 carry-over)
 

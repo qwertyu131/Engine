@@ -4,23 +4,25 @@
 // otherwise the fragment shaders tonemap (the direct path) and nothing of this file records a command.
 #include "FrameGraph.h"
 #include "Passes.h"
+#include "PostPass.h"
+#include "Taa.h"
 
 #include <array>
 #include <filesystem>
-#include <map>
 #include <memory>
-#include <vector>
 
 namespace eng::renderer {
 
 struct PostSettings {
     bool taa = false, fxaa = false, forceHdr = false;
+    uint32_t taaSamples = 0; // length of the jitter sequence at 100 %; 0 = FrameParams::jitterPixels as given
+    float taaHistoryWeight = 0.9f;
     uint32_t bloomQuality = 0; // 0 = off
     float bloomIntensity = 0.04f;
     uint32_t screenPercentage = 100;
     bool catmullRom = true;
-    bool opaqueColor = false; // plan F8 Task 4: ask for ModelRenderer::opaqueColor() (the reactive mask of TAA)
-    // FXAA alone (T0) works on the display-referred image after either path.
+    bool opaqueColor = false; // ask for ModelRenderer::opaqueColor(); TAA does so by itself (the reactive mask)
+    // FXAA (T0) works on the display-referred image after either path.
     bool hdrPath() const { return taa || bloomQuality != 0 || screenPercentage != 100 || forceHdr; }
 };
 PostSettings resolvePostSettings(const rhi::DeviceCaps& caps); // the cvars within the limits of the tier
@@ -32,7 +34,7 @@ struct UpscalerInputs {
     FgTexture color;                     // linear HDR, jittered, render size, RGBA16_FLOAT
     FgTexture depth;                     // D32_FLOAT, render size, 0 near .. 1 far
     FgTexture motion;                    // RG16_FLOAT, uv(current) - uv(previous), unjittered, render size; may be null
-    FgTexture reactive;                  // R8_UNORM, 0 = trust history; may be null
+    FgTexture reactive;                  // R8_UNORM, 0 = trust history; may be null (no transparent draw)
     std::array<float, 2> jitterPixels{}; // offset of this frame in render pixels, x right, y down
     FgSize renderSize, outputSize;
     float exposure = 1.0f;               // linear factor of r.Exposure, not yet applied to color
@@ -47,7 +49,7 @@ public:
     PostChain(const PostChain&) = delete;
     PostChain& operator=(const PostChain&) = delete;
 
-    // Adds the passes from linear scene colour to `target` (display-referred, output size): upscale, tonemap and output
+    // Adds the passes from linear scene colour to `target` (display-referred, output size): TAA, upscale, tonemap and output
     // encoding. The graph is executed before the end of this object.
     Result<void> addPasses(FrameGraph& graph, const UpscalerInputs& in, FgTexture target, rhi::Format targetFormat,
                            const PostSettings& settings, const FrameParams& frame);
@@ -56,24 +58,31 @@ public:
     // Returns the copy.
     Result<FgTexture> addCopy(FrameGraph& graph, FgTexture source, FgSize size, const char* name, FgTexture target = {});
 
+    // Plan F8 Task 5: FXAA of the display-referred `source` into `target`, both of `size` and `format`.
+    Result<void> addFxaa(FrameGraph& graph, FgTexture source, FgTexture target, FgSize size, rhi::Format format);
+    // Plan F8 Task 5: the reactive mask from the colour before and after the transparent draws, both of `size`.
+    Result<FgTexture> addReactive(FrameGraph& graph, FgTexture opaqueColor, FgTexture finalColor, FgSize size);
+    void releaseHistory(); // of TAA; a frame without it frees the textures
+    uint32_t historyTextures() const { return taa_ ? taa_->historyTextures() : 0u; }
+
 private:
-    struct Pass {
-        rhi::ShaderHandle vs, ps;
-        std::map<rhi::Format, rhi::PipelineHandle> pipelines; // by target format
-    };
-    explicit PostChain(rhi::IDevice& device) : dev_(device) {}
-    Result<void> load(Pass& pass, const std::filesystem::path& shaderDir, const char* shader);
-    Result<rhi::PipelineHandle> pipeline(Pass& pass, rhi::Format format, const char* name);
-    // A full-screen triangle into the pass's colour target with one cbuffer and one texture.
-    Result<void> draw(FgContext& c, rhi::PipelineHandle pipeline, FgTexture target, const char* cbuffer,
-                      std::span<const std::byte> constants, FgTexture source);
+    PostChain(rhi::IDevice& device, const std::filesystem::path& shaderDir)
+        : dev_(device), shaderDir_(shaderDir), tonemap_(device), upscale_(device) {}
+    Result<FgTexture> addTaa(FrameGraph& graph, const UpscalerInputs& in, float historyWeight);
 
     rhi::IDevice& dev_;
-    Pass tonemap_, upscale_;
+    std::filesystem::path shaderDir_;
+    PostPass tonemap_, upscale_;
+    // Made by the first frame that needs them.
+    std::unique_ptr<TaaPass> taa_;
+    std::unique_ptr<ReactivePass> reactive_;
+    std::unique_ptr<PostPass> fxaa_;
+    rhi::SamplerHandle linearClamp_;
 };
 
 // The passes of a scene from its draws to `target`, by the direct path or, when `settings` ask for it, the HDR path (`post`
-// is made then). `output` is the size of `target`; `frame` is the output's camera. Returns the size the scene renders at.
+// is made then), and FXAA after either. With TAA it sets the jitter of the frame (ModelRenderer::historyFrame()). `output` is
+// the size of `target`; `frame` is the output's camera. Returns the size the scene renders at.
 Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::unique_ptr<PostChain>& post,
                               const std::filesystem::path& shaderDir, FgTexture target, rhi::Format targetFormat, FgSize output,
                               const FrameParams& frame, const PostSettings& settings);
