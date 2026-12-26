@@ -384,6 +384,15 @@ class FetchAssetsTest(unittest.TestCase):
         self.assertRegex(pin["url"], r"/[0-9a-f]{40}/.*/$")
         self.assertEqual(len(pin["files"]), 12)
 
+    def test_a_failure_is_an_annotation_on_github_only(self) -> None:
+        for env, expected in (({"GITHUB_ACTIONS": "true"}, "::error title=fetch_assets::50%25 off%0Aline 2\n"),
+                              ({"GITHUB_ACTIONS": ""}, "")):
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.dict("os.environ", env), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                self.assertEqual(fa.fail("50% off\nline 2"), 1)
+            self.assertEqual(out.getvalue(), expected)
+            self.assertIn("50% off", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

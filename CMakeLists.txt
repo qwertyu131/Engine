@@ -24,6 +24,7 @@ if(MSVC)
 endif()
 
 option(ENG_BUILD_TESTS "Build unit tests" ON)
+set(ENG_TEST_TIMEOUT_SCALE 1 CACHE STRING "Factor on every time limit of the tests (cmake/TestTimeouts.cmake)")
 # shaderc is an offline Windows build tool (DXC/FXC/Tint toolchain of plan F1); other hosts skip it.
 if(WIN32)
     option(ENG_BUILD_SHADERC "Build the offline shader compiler tools/shaderc" ON)
@@ -116,3 +117,6 @@ if(ENG_BUILD_TESTS)
 endif()
 
 include(cmake/Install.cmake) # cmake --install and its tests (plan F7 Task 8); last: it reads the finished targets
+if(ENG_BUILD_TESTS)
+    include(cmake/TestTimeouts.cmake) # after every add_test
+endif()

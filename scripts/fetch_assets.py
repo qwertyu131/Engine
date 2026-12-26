@@ -349,6 +349,14 @@ class Fetcher:
             self.log(f"{what}: {name} -> {dest}")
 
 
+def fail(message: str) -> int:
+    print(f"fetch_assets: {message}", file=sys.stderr)
+    if os.environ.get("GITHUB_ACTIONS") == "true":  # the log of a job needs a login, its annotations do not
+        escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error title=fetch_assets::{escaped}", flush=True)
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--only", choices=["sample-assets", "interactivity-assets", "validator", "environments", "splat-tests"],
@@ -371,11 +379,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.only in (None, "splat-tests"):
             f.splat_tests(verify=args.verify)
     except FetchError as e:
-        print(f"fetch_assets: {e}", file=sys.stderr)
-        return 1
+        return fail(str(e))
     except OSError as e:
-        print(f"fetch_assets: IO / network error: {e}", file=sys.stderr)
-        return 1
+        return fail(f"IO / network error: {e}")
     return 0
 
 

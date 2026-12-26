@@ -5,6 +5,7 @@
 # `xcrun metal` for macosx and iphoneos. Compile-only: Metal runtime stays unverified (K2).
 # F2 (plan F2 Task 1): runs on pushes to phase branches (f*) and by hand; the windows job installs the
 # pinned Vulkan SDK and the shader toolchain, so shaderc tests run there and a Skipped one fails the job.
+# The asset, scene and viewer tests fail without the pinned test assets: both build jobs run scripts/fetch_assets.py.
 name: ci
 
 on:
@@ -22,8 +23,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The hosted machine has no GPU: D3D11 / D3D12 "hardware" is the Microsoft Basic Render Driver and Vulkan is Mesa lavapipe
+  # (installed below), all software on 4 cores. The whole ctest list on one machine ran into the TIMEOUTs of the D3D12
+  # renderer tests (run 51577950602). Every test still runs: shard k takes the tests k, k + 11, k + 22, ... (11 is coprime to
+  # the vulkan / d3d11 / d3d12 rhythm of the list).
   windows:
+    name: windows (tests ${{ matrix.shard }}/11)
     runs-on: windows-latest   # windows-2025-vs2026: Visual Studio 18 2026 generator available
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -41,18 +51,59 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK install failed ($LASTEXITCODE)" }
           "VULKAN_SDK=C:\VulkanSDK\$version" >> $env:GITHUB_ENV
           "C:\VulkanSDK\$version\Bin" >> $env:GITHUB_PATH
-      - name: Cache shader toolchain (third_party/tools)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Software Vulkan driver (Mesa lavapipe 26.2.8, pinned, sha256 checked)
+        # mesa-dist-win: the Windows builds of Mesa (MIT). Only the lavapipe driver is taken from the archive. It is registered
+        # in HKLM because the loader ignores VK_DRIVER_FILES in an elevated process, which every step here is.
+        shell: pwsh
+        run: |
+          $version = '26.2.8'
+          $archive = "$env:RUNNER_TEMP\mesa.7z"
+          Invoke-WebRequest "https://github.com/pal1000/mesa-dist-win/releases/download/$version/mesa3d-$version-release-msvc.7z" -OutFile $archive
+          $sha = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          if ($sha -ne 'e4d6da116961fc5ab94c0b94ec3717a2f1c6fb93571d39f7544a20bb56c13c53') { throw "Mesa sha256 mismatch: $sha" }
+          7z e $archive -oC:\lavapipe x64/vulkan_lvp.dll x64/lvp_icd.x86_64.json | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "Mesa extraction failed ($LASTEXITCODE)" }
+          $key = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name 'C:\lavapipe\lvp_icd.x86_64.json' -Value 0 -PropertyType DWord | Out-Null
+          vulkaninfoSDK --summary
+          if ($LASTEXITCODE -ne 0) { throw "no Vulkan device ($LASTEXITCODE)" }
+      - name: Cached shader toolchain (third_party/tools)
+        id: shader-tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             third_party/tools/dxc
             third_party/tools/tint
             third_party/tools/downloads
           key: shader-tools-${{ runner.os }}-${{ hashFiles('third_party/tools/tools.lock.json') }}
+      - name: Graphics Tools (D3D11 / D3D12 debug layer; the GPU tests fail without it)
+        shell: pwsh
+        run: |
+          $name = 'Tools.Graphics.DirectX~~~~0.0.1.0'
+          if ((Get-WindowsCapability -Online -Name $name).State -ne 'Installed') {
+            Add-WindowsCapability -Online -Name $name | Out-Host
+          }
+          foreach ($dll in 'd3d11_3SDKLayers.dll', 'D3D12SDKLayers.dll') {
+            if (-not (Test-Path "$env:WINDIR\System32\$dll")) { throw "$dll is missing after installing Graphics Tools" }
+          }
+      - name: Test assets (glTF-Sample-Assets, glTF-Validator, environments; pinned)
+        # Up to 3 tries: a download that fails on one of 12 machines is the network, the pins are checked in every try.
+        shell: bash
+        run: for i in 1 2 3; do python scripts/fetch_assets.py && exit 0; sleep $((i * 20)); done; exit 1
       - name: Shader toolchain (DXC, Tint)
         run: python scripts/fetch_shader_tools.py
+      - name: Save the shader toolchain (also when a later step fails)
+        if: steps.shader-tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            third_party/tools/dxc
+            third_party/tools/tint
+            third_party/tools/downloads
+          key: shader-tools-${{ runner.os }}-${{ hashFiles('third_party/tools/tools.lock.json') }}
       - name: Configure
-        run: cmake --preset win-msvc
+        run: cmake --preset win-msvc -DENG_TEST_TIMEOUT_SCALE=3 # software rendering: cmake/TestTimeouts.cmake
       - name: Build (Debug)
         run: cmake --build --preset win-msvc --config Debug
       - name: Interactivity test assets (Khronos, pinned)
@@ -60,17 +111,22 @@ jobs:
       - name: Unit tests (ctest; a Skipped shaderc test fails the job)
         shell: pwsh
         run: |
-          ctest --preset win-msvc -C Debug 2>&1 | Tee-Object -FilePath ctest.log
+          ctest --preset win-msvc -C Debug -j 2 -I "${{ matrix.shard }},,11" --output-junit "$PWD/junit.xml" 2>&1 | Tee-Object -FilePath ctest.log
           $ctestExit = $LASTEXITCODE
           $skipped = Select-String -Path ctest.log -Pattern 'shaderc.*\*\*\*Skipped'
           if ($skipped) { $skipped | Out-Host; throw "shaderc tests were skipped (shader toolchain missing)" }
           exit $ctestExit
+      - name: Failed tests as annotations (readable without a login)
+        if: failure() && hashFiles('junit.xml') != ''
+        run: python scripts/ci_annotate_failures.py junit.xml
       - name: Python tests
+        if: matrix.shard == 1 && !cancelled()
         run: python -m unittest discover tests
       - name: Golden f00
+        if: matrix.shard == 1 && !cancelled()
         run: python scripts/run_golden.py --phase f00 --build-dir build/win-msvc --config Debug
       - name: Upload golden report
-        if: always()
+        if: matrix.shard == 1 && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: golden-report-f00-windows
@@ -80,24 +136,37 @@ jobs:
           if-no-files-found: warn
 
   linux:
-    runs-on: ubuntu-latest
+    # Pinned with the compiler: std::expected of libstdc++ needs clang >= 19 (clang 18, the image's default, reports
+    # __cpp_concepts 201907 and <expected> stays empty).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Ninja and Clang
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build clang
+          sudo apt-get install -y ninja-build clang-20
+      - name: Test assets (glTF-Sample-Assets, glTF-Validator, environments; pinned)
+        run: for i in 1 2 3; do python3 scripts/fetch_assets.py && exit 0; sleep $((i * 20)); done; exit 1
       - name: Configure
-        run: cmake --preset linux-clang
+        run: cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20
       - name: Build (Debug)
-        run: cmake --build --preset linux-clang --config Debug
+        shell: bash
+        run: cmake --build --preset linux-clang --config Debug -- -k 0 2>&1 | tee build.log # -k 0: every error in one run
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
       - name: Interactivity test assets (Khronos, pinned)
         run: python3 scripts/fetch_assets.py --only interactivity-assets
       - name: Unit tests (ctest)
-        run: ctest --preset linux-clang -C Debug
+        run: ctest --preset linux-clang -C Debug --output-junit "$PWD/junit.xml"
+      - name: Failed tests as annotations (readable without a login)
+        if: failure() && hashFiles('junit.xml') != ''
+        run: python3 scripts/ci_annotate_failures.py junit.xml
 
   macos-metal:
-    runs-on: macos-latest
+    # Intel image: the job only runs the Metal compiler, whose result does not depend on the host CPU, and the arm64 pool
+    # (macos-latest) did not hand out a machine (run 51577950602, 2026-12-24: "job was not acquired", 15 min in the queue).
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
