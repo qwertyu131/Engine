@@ -1,4 +1,4 @@
-# adapter: NVIDIA GeForce RTX 3070 Ti; vulkan 1.4.357; d3d11 11_1; config Debug; commit bc38617
+# adapter: NVIDIA GeForce RTX 3070 Ti; vulkan 1.4.357; d3d11 11_1; config Debug; commit aaaad9b
 29c80a797b8776959f00196cabec47c8fb49403adf7aea17c89510a5d82d7ac0  bloom.q1.EmissiveStrengthTest.d3d11
 29c80a797b8776959f00196cabec47c8fb49403adf7aea17c89510a5d82d7ac0  bloom.q1.EmissiveStrengthTest.d3d11_fl10_0
 3de3d0551a15b21478215b33f63c06f59dfd6d94bd84194f0edc4c69a7610f63  bloom.q1.EmissiveStrengthTest.vulkan
@@ -20,6 +20,9 @@ a96d928ea8882c283e0a4205913aa57709e8a0a0a2b5f522c11ad3d768ca0a96  fxaa.DamagedHe
 516ba2cc3041ec54272a0894b260324f48966a9a1ac98e26d80c66a0caca7c40  hdr.force.DamagedHelmet.d3d11
 516ba2cc3041ec54272a0894b260324f48966a9a1ac98e26d80c66a0caca7c40  hdr.force.DamagedHelmet.d3d11_fl10_0
 ee11bbe45186387abc4147c110573b1e76bb407202f4afe0f0b14a7330774a9b  hdr.force.DamagedHelmet.vulkan
+eb4bc04ce41a1581aa747423a3780b764c0845c8922c3811ecf4e21e79cdb81a  ibl.sh.DamagedHelmet.d3d11
+eb4bc04ce41a1581aa747423a3780b764c0845c8922c3811ecf4e21e79cdb81a  ibl.sh.DamagedHelmet.d3d11_fl10_0
+6b17e2e4d85b3f8a3a7164727f68f6fdfb94b8e04e9581cb91cadb1d2516efb1  ibl.sh.DamagedHelmet.vulkan
 2abf9aa196a9a6ecfd46708718d5bfe233cedad18cc5b42ecdec93e9b8634767  inst.grid.d3d11
 2abf9aa196a9a6ecfd46708718d5bfe233cedad18cc5b42ecdec93e9b8634767  inst.grid.d3d11_fl10_0
 2abf9aa196a9a6ecfd46708718d5bfe233cedad18cc5b42ecdec93e9b8634767  inst.grid.vulkan

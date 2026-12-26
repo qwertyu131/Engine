@@ -160,6 +160,7 @@ const RenderCVars& renderCVars() {
         c.intensity = flt("r.IBL.Intensity", 1.0f, "IBL intensity (u_EnvIntensity)", 0.0f, std::nullopt);
         c.resolution = need("r.IBL.Resolution");
         c.specularSamples = need("r.IBL.SpecularSamples");
+        c.iblDiffuseMode = need("r.IBL.DiffuseMode");
         c.diffuseSamples = integer("r.IBL.DiffuseSamples", 2048, "Lambertian prefilter samples (lambertianSampleCount)",
                                    1, 65536);
         c.exposure = flt("r.Exposure", 1.0f, "Exposure factor before the tonemap (u_Exposure)", 0.0f, std::nullopt);

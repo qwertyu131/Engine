@@ -1,0 +1,212 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "scripts/make_f08_assets.py"
+ },
+ "extensionsUsed": [
+  "EXT_lights_image_based"
+ ],
+ "scene": 0,
+ "scenes": [
+  {
+   "extensions": {
+    "EXT_lights_image_based": {
+     "light": 1
+    }
+   }
+  },
+  {}
+ ],
+ "images": [
+  {
+   "mimeType": "image/png",
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAT0lEQVR4AQFEALv/AAQEBP8EBAT/BAQE/wQEBP8ABAQE/wQEBP8EBAT/BAQE/wAEBAT/BAQE/wQEBP8EBAT/AAQEBP8EBAT/BAQE/wQEBP8gOhCx7hAPTAAAAABJRU5ErkJggg=="
+  },
+  {
+   "mimeType": "image/png",
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAT0lEQVR4AQFEALv/ACwsLP8sLCz/LCws/ywsLP8ALCws/ywsLP8sLCz/LCws/wAsLCz/LCws/ywsLP8sLCz/ACwsLP8sLCz/LCws/ywsLP8jCRgx0LXyrgAAAABJRU5ErkJggg=="
+  },
+  {
+   "mimeType": "image/png",
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAT0lEQVR4AQFEALv/AFRUVP9UVFT/VFRU/1RUVP8AVFRU/1RUVP9UVFT/VFRU/wBUVFT/VFRU/1RUVP9UVFT/AFRUVP9UVFT/VFRU/1RUVP8l2B+xqojmpQAAAABJRU5ErkJggg=="
+  },
+  {
+   "mimeType": "image/png",
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAT0lEQVR4AQFEALv/AHx8fP98fHz/fHx8/3x8fP8AfHx8/3x8fP98fHz/fHx8/wB8fHz/fHx8/3x8fP98fHz/AHx8fP98fHz/fHx8/3x8fP8opycx0jQuIwAAAABJRU5ErkJggg=="
+  },
+  {
+   "mimeType": "image/png",
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAT0lEQVR4AQFEALv/AKSkpP+kpKT/pKSk/6SkpP8ApKSk/6SkpP+kpKT/pKSk/wCkpKT/pKSk/6SkpP+kpKT/AKSkpP+kpKT/pKSk/6SkpP8rdi6xvCTkIAAAAABJRU5ErkJggg=="
+  },
+  {
+   "mimeType": "image/png",
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAT0lEQVR4AQFEALv/AMzMzP/MzMz/zMzM/8zMzP8AzMzM/8zMzP/MzMz/zMzM/wDMzMz/zMzM/8zMzP/MzMz/AMzMzP/MzMz/zMzM/8zMzP8uRTYxe4JWLQAAAABJRU5ErkJggg=="
+  },
+  {
+   "mimeType": "image/png",
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAHUlEQVR4AQESAO3/AAICAv8CAgL/AAICAv8CAgL/HtgEFX9ta/EAAAAASUVORK5CYII="
+  },
+  {
+   "mimeType": "image/png",
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAHUlEQVR4AQESAO3/ACoqKv8qKir/ACoqKv8qKir/MKgF9WBdq68AAAAASUVORK5CYII="
+  },
+  {
+   "mimeType": "image/png",
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAHUlEQVR4AQESAO3/AFJSUv9SUlL/AFJSUv9SUlL/QngH1SiNV80AAAAASUVORK5CYII="
+  },
+  {
+   "mimeType": "image/png",
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAHUlEQVR4AQESAO3/AHp6ev96enr/AHp6ev96enr/VEgJtRiYVfIAAAAASUVORK5CYII="
+  },
+  {
+   "mimeType": "image/png",
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAHUlEQVR4AQESAO3/AKKiov+ioqL/AKKiov+ioqL/ZhgLlY8MbAYAAAAASUVORK5CYII="
+  },
+  {
+   "mimeType": "image/png",
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAHUlEQVR4AQESAO3/AMrKyv/Kysr/AMrKyv/Kysr/d+gNdbmNNBMAAAAASUVORK5CYII="
+  }
+ ],
+ "extensions": {
+  "EXT_lights_image_based": {
+   "lights": [
+    {
+     "irradianceCoefficients": [
+      [
+       1,
+       1,
+       1
+      ],
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0
+      ]
+     ],
+     "specularImageSize": 2,
+     "specularImages": [
+      [
+       6,
+       7,
+       8,
+       9,
+       10,
+       11
+      ]
+     ]
+    },
+    {
+     "name": "second",
+     "intensity": 2.5,
+     "rotation": [
+      0,
+      0.6,
+      0,
+      0.8
+     ],
+     "irradianceCoefficients": [
+      [
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.1,
+       0.2,
+       -0.3
+      ],
+      [
+       0.2,
+       0.4,
+       -0.6
+      ],
+      [
+       0.3,
+       0.6,
+       -0.9
+      ],
+      [
+       0.4,
+       0.8,
+       -1.2
+      ],
+      [
+       0.5,
+       1.0,
+       -1.5
+      ],
+      [
+       0.6,
+       1.2,
+       -1.8
+      ],
+      [
+       0.7,
+       1.4,
+       -2.1
+      ],
+      [
+       0.8,
+       1.6,
+       -2.4
+      ]
+     ],
+     "specularImageSize": 3,
+     "specularImages": [
+      [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      [
+       6,
+       7,
+       8,
+       9,
+       10,
+       11
+      ]
+     ]
+    }
+   ]
+  }
+ }
+}

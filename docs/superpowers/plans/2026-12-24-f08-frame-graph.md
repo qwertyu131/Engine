@@ -642,6 +642,39 @@ std::array<float, 3> evaluateIrradiance(const ShIrradiance&, std::array<float, 3
 - Reference mode forces `r.IBL.AssetLight=0`, because the reference renderer ignores the extension.
 
 - [ ] **Step 1: Measure the open format questions first** with `scripts/f08_ibl_model.py` on `EnvironmentTest/glTF-IBL`: decode mip 0 with rgb linear and with rgb sRGB, each divided by alpha; with and without the vertical flip the README asks for; project to SH and compare with `irradianceCoefficients`, with and without 1/π. Exactly one combination must fit clearly best (relative error ≤ 5 % and at least 4 times better than the next). Write the numbers into the worklist row. If none fits, stop and ask the plan owner; do not guess.
+
+  **Result (2026-12-26): none fits. Question to the plan owner.** `python scripts/f08_ibl_model.py`, mip 0 of
+  `EnvironmentTest/glTF-IBL`, relative error against the nine coefficients. "Mirror" is about the usual cube layout; the
+  PNGs have no `gAMA`, `sRGB` or `iCCP` chunk.
+
+  | Decode, scale | mirror none | horizontal | vertical |
+  |---|---|---|---|
+  | linear(rgb) / a, E / π | 0.685 | 0.703 | **0.558** (best) |
+  | rgb / a, E / π | 0.778 | 0.788 | 0.692 |
+  | linear(rgb) / a, E | 1.558 | 1.578 | 1.467 |
+  | rgb / a, E | 2.616 | 2.624 | 2.563 |
+
+  The rule asks for at most 0.05. So the file differs from the listed readings in more than the two points the plan names.
+  Outside the list, tried after these numbers were known: with the vertical mirror, coefficients = 2 · K · A · L (K = the
+  constants of the harmonics, A = the cosine lobe) and rgb decoded from sRGB twice, the error is 0.033 to 0.063 at mip 0 and
+  0.003 to 0.008 at mip 2, depending on whether alpha divides before or after the second decode (four such rows are inside
+  0.05 at mip 0, so the 4 x margin fails too). The factor 2 has no derivation and the form was chosen with the data in view:
+  a hint about this file, not a rule of the extension. Babylon.js 8.0.0, the implementation the README names, decodes
+  linear(rgb) / a once, takes the coefficients as irradiance (E, K applied by the shader), and divides by π; that is the row
+  with 1.467, so in Babylon.js the diffuse and the specular part of this file do not belong to one environment.
+  The vertical mirror is safe: face borders are continuous only with it (or an equivalent axis swap), and it has the least
+  error with every decode.
+
+  Which convention shall the engine use?
+  - **A: as the README and Babylon.js.** linear(rgb) / a, irradiance = Σ coefficient · K · P(n). Interoperable by the only
+    known implementation; the parts of the sample do not match each other.
+  - **B: as measured on this file.** Two sRGB decodes, coefficients / 2 without K. Self-consistent for this exporter, but
+    fitted to one file, and probes from the same model would prove nothing.
+  - **C: read and check only** (what the code does now): the registry keeps "from F8", the renderer ignores the light, and
+    the phase ends with the extension OFF.
+
+  Recommended: A, with the RGBD texture and the coefficients each converted in one function, so another answer changes one
+  place. Until the answer there is no `r.IBL.AssetLight`, no `ibl.asset.*` golden and no change of the registry.
 - [ ] **Step 2: Write the failing tests:** SH of a constant cube, of a cosine lobe and of a single-axis gradient against closed forms (≤ 1e-3); CPU and shader evaluation equal ≤ 1e-3; SH against the irradiance cube for Cannon_Exterior (record the maximum error, expected below 10 %); every bad fixture; the asset light is chosen, turned off by the cvar and by reference mode; scene without the extension creates no new object; `r.IBL.DiffuseMode` switches without a rebuild of the scene. The "later phase" tests use a synthetic registry entry, because no real one is left.
 - [ ] **Step 3: Implement.** Rows "IBL diffuse" (SH: ON) and `EXT_lights_image_based` (ON at all tiers). `EnvironmentTest` leaves the exclusion list of `gen_material_subset.py`; both generators `--check` clean.
 - [ ] **Step 4: Run the checks.** Goldens: `ibl.sh.*` (DamagedHelmet, SH) and `ibl.asset.*` (EnvironmentTest) on three backends and FL10_0. `ibl.asset` also against the Python model's probes (irradiance on the matte sphere, mirror sphere direction), ± 4/255, since no reference renderer supports the extension. Byte-identity phases, ASan on `unit.asset`, `unittest discover`.

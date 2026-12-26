@@ -191,7 +191,7 @@ void registerSettingsCVars(CVarRegistry& r) {
     integer(r, "r.IBL.Resolution", 256, "IBL cube edge (iblSampler.textureSize), a power of two", 16, 2048);
     integer(r, "r.IBL.SpecularSamples", 1024, "GGX prefilter samples (ggxSampleCount)", 1, 65536);
     text(r, "r.IBL.DiffuseMode", "IrradianceMap",
-         "IBL diffuse: IrradianceMap | SH (SH = FALLBACK irradiance map: SH from F8)");
+         "IBL diffuse: IrradianceMap (prefiltered cube) | SH (spherical harmonics, 9 coefficients; plan F8 Task 9)");
     text(r, "r.AO.Mode", "Material",
          "Ambient occlusion: Material (glTF occlusion) | SSAO (FALLBACK glTF occlusion only: SSAO from F8)");
     // EffectsQuality, PostProcessQuality, AntiAliasingQuality, ResolutionQuality, TextureQuality.

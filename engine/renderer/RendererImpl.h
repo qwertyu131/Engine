@@ -473,6 +473,7 @@ struct Renderer::Impl {
         const renderer::RenderCVars& rc = renderer::renderCVars();
         fp.exposure = rc.exposure->getFloat();
         fp.intensity = rc.intensity->getFloat();
+        fp.shDiffuse = rc.iblDiffuseMode->getString() == "SH";
         fp.rotationDeg = rc.rotation->getFloat();
         fp.backgroundBlur = rc.backgroundBlur->getFloat();
         fp.tonemap = static_cast<uint32_t>(renderer::tonemapFromCVar());

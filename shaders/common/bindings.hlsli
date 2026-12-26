@@ -61,7 +61,7 @@ cbuffer Frame : register(b0, space0)
     uint4 frameFlags;      // x = 1: apply the gamma 2.2 output encode (UNORM target, as Sample-Viewer), y = tonemap
                            // operator (shaders/post/tonemap.hlsl: 0 PbrNeutral, 1 Aces, 2 None)
     // Plan F8: 0 until the effect that reads them is on.
-    float4 shIrradiance[9]; // rgb = the SH irradiance coefficients (r.IBL.DiffuseMode = SH)
+    float4 shIrradiance[9]; // rgb = the SH irradiance coefficients (r.IBL.DiffuseMode = SH; engine/renderer/IblSh.h)
     uint4 featureFlags;     // x bit 0 = SH irradiance, bit 1 = SSAO, bit 2 = clustered lighting
     float4 clusterScale;    // xy = tile size in pixels, z = depth slice scale, w = depth slice bias
     uint4 clusterDim;       // xyz = clusters per axis, w = lights in the scene list
@@ -74,7 +74,8 @@ SamplerState envSampler : register(s4, space0);
 SamplerState brdfLutSampler : register(s5, space0);
 
 // --- space1: view / pass: punctual lights and shadows (plan F3 Task 7, shaders/pbr/lights.hlsli) -----------
-#define FEATURE_CLUSTERED 4u // featureFlags.x
+#define FEATURE_SH_IRRADIANCE 1u // featureFlags.x
+#define FEATURE_CLUSTERED 4u
 // Lights: the (<= MAX_LIGHTS) lights of the objects drawn with this group (the renderer picks the strongest
 // r.Lighting.MaxLights per object, glTF-Sample-Renderer order otherwise). Shadows: the tiles of the shadow atlas, a
 // D32 depth texture read with SampleLevel through a nearest-filter sampler at texel centres (no comparison sampler and

@@ -15,6 +15,7 @@ add_library(engine_asset STATIC
     Materials.cpp
     Tangents.cpp
     Images.cpp
+    ImageBasedLights.cpp
     Extensions.h
     Extensions.cpp
     Draco.cpp

@@ -70,7 +70,7 @@ struct Cell {
     std::string_view detail;
 };
 
-// A cvar value that overrides the tier entry (e.g. r.IBL.DiffuseMode = SH -> Fallback). An empty text means
+// A cvar value that overrides the tier entry (e.g. r.Lighting.Clustered = 0 -> Off). An empty text means
 // "<cvar> = <value>".
 struct When {
     std::string_view value;
@@ -143,7 +143,7 @@ constexpr CapabilityRow kRows[] = {
     {"IBL", {{S::On, "CPU prefilter"}, {S::On, "GPU prefilter"}, {S::On, "GPU prefilter"}}, CapsReq::None,
         {S::On, "CPU prefilter"}, "", kNone, Use::Always, "", Detail::Ibl},
     {"IBL diffuse", {kIrradiance, kIrradiance, kIrradiance}, CapsReq::None, kIrradiance, "r.IBL.DiffuseMode",
-        {"SH", S::Fallback, "irradiance map: SH from F8"}, Use::Always, "", Detail::None},
+        {"SH", S::On, "spherical harmonics, 9 coefficients"}, Use::Always, "", Detail::None},
     {"ambient occlusion", {kOcclusion, kOcclusion, kOcclusion}, CapsReq::None, kOcclusion, "r.AO.Mode",
         {"SSAO", S::Fallback, "glTF occlusion only: SSAO from F8"}, Use::Always, "", Detail::None},
     {"shadows: directional CSM", {kComputed, kComputed, kComputed}, CapsReq::DepthD32, kNoDepth, "r.Shadow.Enable",

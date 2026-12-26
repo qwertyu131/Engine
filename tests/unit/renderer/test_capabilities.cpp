@@ -751,13 +751,13 @@ TEST_CASE("lights: r.Lighting.Punctual = 0 and r.Lighting.MaxLights = 0 are Off;
     }
 }
 
-TEST_CASE("r.IBL.DiffuseMode = SH and r.AO.Mode = SSAO are Fallbacks; a builtin environment is the CPU gradient") {
+TEST_CASE("r.IBL.DiffuseMode = SH, r.AO.Mode = SSAO; a builtin environment is the CPU gradient") {
     CVarScope s;
     s.set("r.IBL.DiffuseMode", "SH");
     s.set("r.AO.Mode", "SSAO");
     s.set("r.IBL.Environment", "builtin");
     const std::vector<FeatureStatus> rows = resolveFull(caps().t2);
-    expectRow(rows, "T2", "IBL diffuse", FeatureState::Fallback, "irradiance map: SH from F8");
+    expectRow(rows, "T2", "IBL diffuse", FeatureState::On, "spherical harmonics, 9 coefficients");
     expectRow(rows, "T2", "ambient occlusion", FeatureState::Fallback, "glTF occlusion only: SSAO from F8");
     expectRow(rows, "T2", "IBL", FeatureState::On, "builtin gradient, CPU prefilter");
 }

@@ -120,6 +120,12 @@ uint64_t depthMeasurements(); // calls of nestedDeeperThan in this process (test
 // object nested deeper than 128 levels is a warning and an empty text: writing it as text recurses.
 void readInteractivity(const Context& c, ModelData& m);
 
+// --- ImageBasedLights.cpp (plan F8 Task 9) -----------------------------------------------------------------
+// EXT_lights_image_based of the root (before the images: they keep their size), then, with the images and scenes loaded, the
+// size of its images and the light of each scene. A fault is exit 2 in a file that requires the extension; else a warning, and the model has no such light.
+Result<void> readImageBasedLights(const Context& c, ModelData& m);
+Result<void> readSceneLights(const Context& c, ModelData& m);
+
 // --- Primitives.cpp --------------------------------------------------------------------------------------
 // The primitive or nothing (dropped with a warning: no POSITION, r.Asset.MaxVertices exceeded).
 Result<bool> buildPrimitive(const Context& c, const ModelData& model, size_t mesh, size_t index,

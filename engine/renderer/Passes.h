@@ -39,6 +39,7 @@
 #include "FrameGraph.h"
 #include "GpuModel.h"
 #include "Ibl.h"
+#include "IblSh.h"
 #include "InstanceBatches.h"
 #include "Lights.h"
 #include "Permutation.h"
@@ -74,6 +75,7 @@ struct FrameParams {
     float clear[4] = {0, 0, 0, 1}; // target-space clear value (linear for sRGB targets)
     float exposure = 1.0f;         // r.Exposure
     float intensity = 1.0f;        // r.IBL.Intensity
+    bool shDiffuse = false;        // r.IBL.DiffuseMode = SH (IblSh.h)
     float rotationDeg = 0.0f;      // r.IBL.Rotation (about +Y, gl-matrix rotateY)
     float backgroundBlur = 0.0f;   // r.Background.Blur (u_EnvBlurNormalized)
     uint32_t tonemap = 0;          // TonemapOp
@@ -353,6 +355,7 @@ private:
     std::vector<rhi::Handle> iblOwned_;              // IBL textures / samplers (released on setEnvironment)
     std::map<std::string, Resource> frameResources_; // IBL textures / samplers
     uint32_t specularMips_ = 0;                      // u_MipCount
+    std::optional<ShIrradiance> shIrradiance_;       // plan F8 Task 9: of environment_, made by the first frame that wants it
     // Per node-primitive resources: Object cbuffer, joints (storage or T0 cbuffer), morph weights (storage).
     struct DrawResources {
         rhi::BufferHandle object, joints, morphWeights;

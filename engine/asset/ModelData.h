@@ -120,6 +120,7 @@ struct Node {
 struct Scene {
     std::string name;
     std::vector<int> nodes; // root nodes
+    int imageBasedLight = -1; // EXT_lights_image_based: into ModelData::imageBasedLights
 };
 
 enum class ColorSpace : uint8_t { Linear, Srgb };
@@ -330,6 +331,17 @@ std::vector<MaterialTextureSlot> extensionTextureSlots(const Material& m);
 // nullptr = the glTF default material): those generated from that material's normal-texture UV set, else p.tangent.
 const std::vector<Vec4>& tangentsFor(const Primitive& p, const Material* material);
 
+// EXT_lights_image_based (plan F8 Task 9), as the file has it. The renderer does not use it yet: how the texels are encoded
+// and what the coefficients include is an open question of that plan.
+struct ImageBasedLight {
+    std::string name;
+    float intensity = 1.0f;
+    std::array<float, 4> rotation{0, 0, 0, 1}; // a unit quaternion
+    std::array<Vec3, 9> irradiance{};          // the coefficients l00, l1-1, l10, l11, l2-2, l2-1, l20, l21, l22
+    uint32_t specularSize = 0;                 // edge of mip 0, a power of two
+    std::vector<std::array<int, 6>> specular;  // image per mip and face (+X -X +Y -Y +Z -Z), each decoded and of the mip's size
+};
+
 struct ModelData {
     std::vector<Scene> scenes;
     int defaultScene = -1; // gltf.scene, -1 when absent (the renderer then uses scene 0)
@@ -342,6 +354,7 @@ struct ModelData {
     std::vector<Skin> skins;
     std::vector<Animation> animations; // plan F4: engine/scene/Animation.h plays them
     std::vector<Light> lights;         // KHR_lights_punctual
+    std::vector<ImageBasedLight> imageBasedLights;
     std::vector<std::string> extensionsUsed;
     std::vector<std::string> extensionsRequired;
     std::vector<std::string> variants; // KHR_materials_variants names, file order (plan F6 Task 2)

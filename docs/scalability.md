@@ -29,7 +29,7 @@ Every `sg.<Group>` cvar (0 Low, 1 Medium, 2 High, 3 Epic, 4 Cinematic) sets the 
 | AntiAliasingQuality | `r.TAA.Enable` | `0` | `1` | `1` | `1` | `1` |
 | ResolutionQuality | `r.ScreenPercentage` | `50` | `71` | `87` | `100` | `100` |
 
-Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` implemented (F8 Task 6, section "Bloom"; T0: at most 1); `r.Texture.MaxAnisotropy` implemented (F6 Task 2; cost below); `r.Transmission.Quality` implemented (F6 Task 7; cost below); `r.Splat.MaxSplats` and `r.Splat.SHDegree` implemented (F6b Task 4: KHR_gaussian_splatting, read every frame; `r.ReferenceMode` forces 4194304 and 3; T0 also applies `r.Splat.T0MaxSplats`; cost below); `r.TAA.Enable` implemented (F8 Task 5, section "Anti-aliasing"; T0: FXAA); `r.ScreenPercentage` implemented (F8 Task 3, section "The HDR path"). `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
+Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH implemented (F8 Task 9, section "Diffuse environment light"; read every frame, every tier); `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` implemented (F8 Task 6, section "Bloom"; T0: at most 1); `r.Texture.MaxAnisotropy` implemented (F6 Task 2; cost below); `r.Transmission.Quality` implemented (F6 Task 7; cost below); `r.Splat.MaxSplats` and `r.Splat.SHDegree` implemented (F6b Task 4: KHR_gaussian_splatting, read every frame; `r.ReferenceMode` forces 4194304 and 3; T0 also applies `r.Splat.T0MaxSplats`; cost below); `r.TAA.Enable` implemented (F8 Task 5, section "Anti-aliasing"; T0: FXAA); `r.ScreenPercentage` implemented (F8 Task 3, section "The HDR path"). `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
 
 ## Measured frame times (all groups at one level)
 
@@ -136,6 +136,10 @@ A glTF scene takes one of two paths to the output. The **direct path** tonemaps 
 ## Bloom (plan F8 Task 6)
 
 `r.Bloom.Quality` (PostProcessQuality 1 and higher) spreads a share of the light around bright areas, `r.Bloom.Intensity` (0.04) of it. There is no threshold: every pixel gives the same share, so the sum of the light stays and a constant image does not change. The linear image at output size is scaled down 3 (quality 1), 5 (2) or 6 times (3) by 2, less often when a level would have no texel, and up again; the tonemap pass mixes the result in. The first step down holds back single very bright pixels, which would flicker. T0 draws quality 1 at most.
+
+## Diffuse environment light (plan F8 Task 9)
+
+`r.IBL.DiffuseMode=SH` takes the diffuse light of the environment from nine spherical harmonics coefficients in the frame's constants instead of a prefiltered cube. They are projected on the CPU from the environment itself, once per environment (`r.IBL.Resolution` is the size of the cube in between), so the first frame with SH takes longer. Against the prefiltered cube of Cannon_Exterior the largest difference is 1.6 % of the brightest value. The irradiance cube is still made; the mode only decides which of the two the shader reads. Reference mode uses the cube.
 
 ## sg 3 vs sg 4 (plan F6 Task 1, F5 carry-over)
 

@@ -341,6 +341,9 @@ Result<ModelData> convert(Context& c) {
         m.materials.push_back(std::move(o));
     }
 
+    if (auto r = readImageBasedLights(c, m); !r) {
+        return std::unexpected(r.error());
+    }
     if (auto r = loadImages(c, m); !r) {
         return std::unexpected(r.error());
     }
@@ -507,6 +510,9 @@ Result<ModelData> convert(Context& c) {
             o.nodes.push_back(static_cast<int>(n));
         }
         m.scenes.push_back(std::move(o));
+    }
+    if (auto r = readSceneLights(c, m); !r) {
+        return std::unexpected(r.error());
     }
     if (a.defaultScene) {
         if (auto r = checkIndex(*a.defaultScene, a.scenes.size(), "default scene"); !r) {

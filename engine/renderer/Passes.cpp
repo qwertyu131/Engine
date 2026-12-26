@@ -267,6 +267,7 @@ void ModelRenderer::releaseIbl() {
     iblOwned_.clear();
     frameResources_.clear();
     specularMips_ = 0;
+    shIrradiance_.reset();
 }
 
 Result<void> ModelRenderer::setEnvironment(const EnvironmentDesc& environment) {
@@ -2170,6 +2171,22 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
     fcb.iblParams[0] = frame.exposure;
     fcb.iblParams[1] = frame.intensity;
     fcb.iblParams[2] = static_cast<float>(specularMips_);
+    if (frame.shDiffuse) {
+        if (!shIrradiance_) { // of this environment, once
+            if (environment_.source == "builtin") {
+                const auto& env = builtinIbl().specular; // level 0 = the environment itself
+                shIrradiance_ = projectIrradiance(env.size, env.levels[0]);
+            } else {
+                auto sh = irradianceOf(environment_.source, environment_.params.textureSize);
+                if (!sh) {
+                    return std::unexpected(sh.error());
+                }
+                shIrradiance_ = *sh;
+            }
+        }
+        std::memcpy(fcb.shIrradiance, shIrradiance_->data(), sizeof(fcb.shIrradiance));
+        fcb.featureFlags[0] |= 1u; // bindings.hlsli FEATURE_SH_IRRADIANCE
+    }
     fcb.frameFlags[0] = frame.gammaEncode ? 1u : 0u;
     fcb.frameFlags[1] = frame.tonemap;
     fcb.frameFlags[3] = frame.linearOutput ? 1u : 0u;

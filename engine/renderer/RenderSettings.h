@@ -77,6 +77,7 @@ struct RenderCVars {
     CVar* resolution;
     CVar* specularSamples;
     CVar* diffuseSamples;
+    CVar* iblDiffuseMode;    // plan F8 Task 9
     CVar* exposure;
     CVar* tonemap;
     CVar* background;

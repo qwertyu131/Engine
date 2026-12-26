@@ -68,6 +68,12 @@ With the HDR path BLEND surfaces and splats are blended in linear light, before 
 | cvar `r.Shadow.MergeCasters` (bool, default 1): on tiers 1 and 2 the shadow atlas draws the rigid opaque casters from one merged buffer | `FrameStats::shadowDraws` counts the draw commands, so it falls; the atlas is the same |
 | reference mode also sets `r.Instancing.Enable` and `r.Shadow.MergeCasters` to 0 | it draws like Sample-Viewer, one draw per object; no pixel differs |
 
+### F8 Task 9: diffuse light from spherical harmonics
+
+| Change | Why |
+|---|---|
+| `r.IBL.DiffuseMode = SH` has an effect on every tier, read every frame; the capability row "IBL diffuse" is then On, "spherical harmonics, 9 coefficients". The default stays IrradianceMap | diffuse environment light without a cube texture; docs/scalability.md, "Diffuse environment light" |
+
 ## 1.2.1 (material gaps)
 
 No declaration in `include/engine` changes; these change what a glTF scene looks like or reports.

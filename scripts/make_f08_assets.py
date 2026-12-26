@@ -1,4 +1,4 @@
-"""F8 geometry and light fixtures (plan F8 Tasks 7 and 8) under tests/assets/f08/.
+"""F8 geometry and light fixtures (plan F8 Tasks 7 to 9) under tests/assets/f08/.
 
 Usage:
     python scripts/make_f08_assets.py            # (re)writes every fixture
@@ -11,17 +11,24 @@ Layout:
                           ranges reach different cubes. Camera 0.
     instances_10k.gltf    100 x 100 cubes, one node. Camera 0. No light.
     lights_512.gltf       512 point lights of six colours, 32 x 16, 2 apart, above a floor with 9 x 5 blocks. Camera 0.
+    ibl_light.gltf        EXT_lights_image_based: scene 0 has the second of two lights, scene 1 none; a cube of 4 x 4 with
+                          two mips, every face a grey of its own.
+    ibl_bad/              the same file with one fault each, named after it.
 Every value goes through float32, so the bytes do not depend on the machine. Stdlib only.
 """
 from __future__ import annotations
 
 import argparse
 import base64
+import copy
 import json
 import math
 import struct
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from make_f06_assets import png_stored  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 OUT = REPO / "tests" / "assets" / "f08"
@@ -199,8 +206,59 @@ def lights_512() -> bytes:
     return d.bytes()
 
 
+def ibl_light() -> dict:
+    images = []
+    for size in (4, 2):
+        for face in range(6):
+            grey = 40 * face + size
+            images.append({"mimeType": "image/png", "uri": "data:image/png;base64," + base64.b64encode(
+                png_stored(size, size, bytes([grey, grey, grey, 255]) * (size * size))).decode()})
+    light = {"name": "second", "intensity": 2.5, "rotation": [0, 0.6, 0, 0.8],
+             "irradianceCoefficients": [[r5(0.1 * i), r5(0.2 * i), r5(-0.3 * i)] for i in range(9)],
+             "specularImageSize": 4, "specularImages": [list(range(6)), list(range(6, 12))]}
+    first = {"irradianceCoefficients": [[1, 1, 1]] + [[0, 0, 0]] * 8, "specularImageSize": 2, "specularImages": [list(range(6, 12))]}
+    return {"asset": {"version": "2.0", "generator": GENERATOR}, "extensionsUsed": ["EXT_lights_image_based"], "scene": 0,
+            "scenes": [{"extensions": {"EXT_lights_image_based": {"light": 1}}}, {}], "images": images,
+            "extensions": {"EXT_lights_image_based": {"lights": [first, light]}}}
+
+
+def ibl_bad() -> dict[str, bytes]:
+    """Every fault that the loader has to find, in light 1 or the scene."""
+    faults = {
+        "light_index": lambda d, light: d["scenes"][0]["extensions"]["EXT_lights_image_based"].update(light=2),
+        "no_lights": lambda d, light: d["extensions"]["EXT_lights_image_based"].update(lights=[]),
+        "eight_coefficients": lambda d, light: light["irradianceCoefficients"].pop(),
+        "two_colours": lambda d, light: light["irradianceCoefficients"][3].pop(),
+        "no_coefficients": lambda d, light: light.pop("irradianceCoefficients"),
+        "infinite_coefficient": lambda d, light: light["irradianceCoefficients"][4].__setitem__(1, 1e300),
+        "five_faces": lambda d, light: light["specularImages"][1].pop(),
+        "no_mips": lambda d, light: light.update(specularImages=[]),
+        "too_many_mips": lambda d, light: light.update(specularImages=[list(range(6))] * 4),
+        "image_index": lambda d, light: light["specularImages"][1].__setitem__(5, 12),
+        "image_size": lambda d, light: light["specularImages"][1].__setitem__(5, 0),
+        "not_square": lambda d, light: d["images"][3].update(uri="data:image/png;base64," + base64.b64encode(
+            png_stored(4, 2, bytes(32))).decode()),
+        "size_zero": lambda d, light: light.update(specularImageSize=0),
+        "size_three": lambda d, light: light.update(specularImageSize=3),
+        "zero_rotation": lambda d, light: light.update(rotation=[0, 0, 0, 0]),
+        "infinite_rotation": lambda d, light: light["rotation"].__setitem__(0, 1e300),
+        "negative_intensity": lambda d, light: light.update(intensity=-1),
+        "text_intensity": lambda d, light: light.update(intensity="1"),
+    }
+    out = {}
+    for name, fault in faults.items():
+        d = copy.deepcopy(ibl_light())
+        fault(d, d["extensions"]["EXT_lights_image_based"]["lights"][1])
+        out[f"ibl_bad/{name}.gltf"] = text(d)
+    return out
+
+
+def text(doc: dict) -> bytes:
+    return (json.dumps(doc, indent=1) + "\n").encode("utf-8")
+
+
 def fixtures() -> dict[str, bytes]:
-    return {"instances_grid.gltf": instances_grid(), "instances_10k.gltf": instances_10k(), "lights_512.gltf": lights_512()}
+    return {**ibl_bad(), "ibl_light.gltf": text(ibl_light()), "instances_grid.gltf": instances_grid(), "instances_10k.gltf": instances_10k(), "lights_512.gltf": lights_512()}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -210,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     files = fixtures()
     if args.check:
         stale = [rel for rel, data in files.items() if not (OUT / rel).is_file() or (OUT / rel).read_bytes() != data]
-        extra = sorted(p.name for p in OUT.glob("*") if p.name not in files)
+        extra = sorted(p.relative_to(OUT).as_posix() for p in OUT.rglob("*") if p.is_file() and p.relative_to(OUT).as_posix() not in files)
         if stale or extra:
             print("make_f08_assets: stale or missing: " + ", ".join(stale) + "; not generated: " + ", ".join(extra) +
                   " (run python scripts/make_f08_assets.py)", file=sys.stderr)
@@ -219,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     OUT.mkdir(parents=True, exist_ok=True)
     for rel, data in files.items():
+        (OUT / rel).parent.mkdir(parents=True, exist_ok=True)
         (OUT / rel).write_bytes(data)
     print(f"make_f08_assets: wrote {len(files)} files under {OUT}")
     return 0

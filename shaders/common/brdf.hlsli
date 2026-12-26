@@ -72,10 +72,29 @@ float3 envDirection(float3 d)
     return mul((float3x3)envRotation, d); // u_EnvRotation * d
 }
 
+// Plan F8 Task 9: irradiance / pi from spherical harmonics (engine/renderer/IblSh.h).
+float3 diffuseIrradiance(float3 n)
+{
+    const float3 irradiance = shIrradiance[0].rgb + shIrradiance[1].rgb * n.y + shIrradiance[2].rgb * n.z +
+        shIrradiance[3].rgb * n.x + shIrradiance[4].rgb * (n.x * n.y) + shIrradiance[5].rgb * (n.y * n.z) +
+        shIrradiance[6].rgb * (3.0 * n.z * n.z - 1.0) + shIrradiance[7].rgb * (n.x * n.z) +
+        shIrradiance[8].rgb * (n.x * n.x - n.y * n.y);
+    return max(irradiance, float3(0.0, 0.0, 0.0));
+}
+
 float3 getDiffuseLight(float3 n)
 {
-    // Implicit-LOD sample as Sample-Viewer's texture(): callers stay in uniform control flow (WGSL).
-    return irradianceEnvTexture.Sample(envSampler, envDirection(n)).rgb * iblParams.y;
+    float3 light;
+    [branch] if ((featureFlags.x & FEATURE_SH_IRRADIANCE) != 0u)
+    {
+        light = diffuseIrradiance(envDirection(n));
+    }
+    else
+    {
+        // Implicit-LOD sample as Sample-Viewer's texture(): callers stay in uniform control flow (WGSL).
+        light = irradianceEnvTexture.Sample(envSampler, envDirection(n)).rgb;
+    }
+    return light * iblParams.y; // after the branch: inside it, DXC orders the products of the old arm differently
 }
 
 float4 getSpecularSample(float3 reflection, float lod)

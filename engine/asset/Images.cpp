@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <set>
 
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -197,6 +198,12 @@ Result<void> loadImages(const Context& c, ModelData& model) {
             use(*s.ref, s.srgb);
         }
     }
+    std::set<int> lit; // the faces of image-based lights: halving would break their mip chain, and averages encoded texels
+    for (const ImageBasedLight& light : model.imageBasedLights) {
+        for (const std::array<int, 6>& faces : light.specular) {
+            lit.insert(faces.begin(), faces.end());
+        }
+    }
     const nlohmann::json* jimages = nullptr;
     if (const auto it = c.json.find("images"); it != c.json.end() && it->is_array()) {
         jimages = &*it;
@@ -277,7 +284,9 @@ Result<void> loadImages(const Context& c, ModelData& model) {
         if (!img.decoded) {
             continue; // over the decode budget (warned)
         }
-        fitTextureSize(c, what, img);
+        if (!lit.contains(static_cast<int>(i))) {
+            fitTextureSize(c, what, img);
+        }
     }
     return {};
 }
