@@ -1,0 +1,38 @@
+import sys
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+import ci_annotate_failures as caf  # noqa: E402
+
+XML = """<testsuite>
+<testcase name="a.ok" time="1" status="run"><system-out>error: not mine</system-out></testcase>
+<testcase name="b.bad" time="2" status="fail"><failure message="Failed"/><system-out>hello
+CHECK FAILED: 50% off
+bye</system-out></testcase>
+<testcase name="c.slow" time="9" status="fail"><failure message="Timeout"/><system-out>last line</system-out></testcase>
+</testsuite>"""
+
+
+class CiAnnotateFailures(unittest.TestCase):
+    def test_only_failed_tests_with_decisive_lines(self):
+        lines = caf.annotations(caf.failures(ET.fromstring(XML)))
+        self.assertEqual(lines, [
+            "::error title=2 failed tests::b.bad (Failed 2 s)%0Ac.slow (Timeout 9 s)",
+            "::error title=b.bad::Failed 2 s%0ACHECK FAILED: 50%25 off",
+            "::error title=c.slow::Timeout 9 s%0Alast line",
+        ])
+
+    def test_no_failure_writes_nothing(self):
+        self.assertEqual(caf.annotations([]), [])
+
+    def test_stays_inside_the_limit_of_github(self):
+        lines = caf.annotations([(f"t{i}", "Failed", "error " * 5000) for i in range(30)])
+        self.assertEqual(len(lines), 10)
+        self.assertIn("t29", lines[0])
+        self.assertLess(max(map(len, lines)), 3200)
+
+
+if __name__ == "__main__":
+    unittest.main()

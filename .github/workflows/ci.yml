@@ -88,7 +88,9 @@ jobs:
             if (-not (Test-Path "$env:WINDIR\System32\$dll")) { throw "$dll is missing after installing Graphics Tools" }
           }
       - name: Test assets (glTF-Sample-Assets, glTF-Validator, environments; pinned)
-        run: python scripts/fetch_assets.py
+        # Up to 3 tries: a download that fails on one of 12 machines is the network, the pins are checked in every try.
+        shell: bash
+        run: for i in 1 2 3; do python scripts/fetch_assets.py && exit 0; sleep $((i * 20)); done; exit 1
       - name: Shader toolchain (DXC, Tint)
         run: python scripts/fetch_shader_tools.py
       - name: Save the shader toolchain (also when a later step fails)
@@ -109,11 +111,14 @@ jobs:
       - name: Unit tests (ctest; a Skipped shaderc test fails the job)
         shell: pwsh
         run: |
-          ctest --preset win-msvc -C Debug -j 2 -I "${{ matrix.shard }},,11" 2>&1 | Tee-Object -FilePath ctest.log
+          ctest --preset win-msvc -C Debug -j 2 -I "${{ matrix.shard }},,11" --output-junit "$PWD/junit.xml" 2>&1 | Tee-Object -FilePath ctest.log
           $ctestExit = $LASTEXITCODE
           $skipped = Select-String -Path ctest.log -Pattern 'shaderc.*\*\*\*Skipped'
           if ($skipped) { $skipped | Out-Host; throw "shaderc tests were skipped (shader toolchain missing)" }
           exit $ctestExit
+      - name: Failed tests as annotations (readable without a login)
+        if: failure() && hashFiles('junit.xml') != ''
+        run: python scripts/ci_annotate_failures.py junit.xml
       - name: Python tests
         if: matrix.shard == 1 && !cancelled()
         run: python -m unittest discover tests
@@ -141,7 +146,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build clang-20
       - name: Test assets (glTF-Sample-Assets, glTF-Validator, environments; pinned)
-        run: python3 scripts/fetch_assets.py
+        run: for i in 1 2 3; do python3 scripts/fetch_assets.py && exit 0; sleep $((i * 20)); done; exit 1
       - name: Configure
         run: cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20
       - name: Build (Debug)
@@ -149,7 +154,10 @@ jobs:
       - name: Interactivity test assets (Khronos, pinned)
         run: python3 scripts/fetch_assets.py --only interactivity-assets
       - name: Unit tests (ctest)
-        run: ctest --preset linux-clang -C Debug
+        run: ctest --preset linux-clang -C Debug --output-junit "$PWD/junit.xml"
+      - name: Failed tests as annotations (readable without a login)
+        if: failure() && hashFiles('junit.xml') != ''
+        run: python3 scripts/ci_annotate_failures.py junit.xml
 
   macos-metal:
     # Intel image: the job only runs the Metal compiler, whose result does not depend on the host CPU, and the arm64 pool

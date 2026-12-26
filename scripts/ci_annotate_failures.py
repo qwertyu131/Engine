@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Write the failed tests of a ctest JUnit file as GitHub Actions error annotations.
+
+    python scripts/ci_annotate_failures.py junit.xml
+
+The log of a job needs a GitHub login, its annotations do not. GitHub keeps 10 error annotations per step, so the first
+annotation names every failed test and at most MAX_DETAILS more carry the decisive output lines of one test each.
+Always exits 0 for a readable file: the ctest step decides about the job.
+"""
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+MAX_DETAILS = 9
+MAX_CHARS = 3000
+DECISIVE = re.compile(r"error|fail|expected|actual|exception|assert|timeout|removed|not supported", re.IGNORECASE)
+
+
+def failures(root):
+    """[(name, reason, output)] of the failed test cases, in file order."""
+    out = []
+    for case in root.iter("testcase"):
+        failure = case.find("failure")
+        if failure is None and case.get("status") != "fail":
+            continue
+        reason = failure.get("message", "") if failure is not None else ""
+        out.append((case.get("name", "?"), f"{reason} {case.get('time', '?')} s".strip(), case.findtext("system-out") or ""))
+    return out
+
+
+def excerpt(output):
+    """The decisive lines, or the end of the output when no line looks decisive; at most MAX_CHARS."""
+    lines = [line.rstrip() for line in output.splitlines() if line.strip()]
+    text = "\n".join([line for line in lines if DECISIVE.search(line)] or lines[-20:])
+    return text if len(text) <= MAX_CHARS else text[:MAX_CHARS] + "\n[cut]"
+
+
+def escape(text, is_property=False):
+    text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return text.replace(":", "%3A").replace(",", "%2C") if is_property else text
+
+
+def annotations(failed):
+    if not failed:
+        return []
+    names = "\n".join(f"{name} ({reason})" for name, reason, _ in failed)
+    items = [(f"{len(failed)} failed tests", names)]
+    items += [(name, f"{reason}\n{excerpt(output)}") for name, reason, output in failed[:MAX_DETAILS]]
+    return [f"::error title={escape(title, True)}::{escape(text)}" for title, text in items]
+
+
+def main(argv):
+    if len(argv) != 1:
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        root = ET.parse(argv[0]).getroot()
+    except (OSError, ET.ParseError) as e:
+        print(f"::error title=ctest result::{escape(f'cannot read {argv[0]}: {e}')}")
+        return 1
+    for line in annotations(failures(root)):
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main(sys.argv[1:]))
