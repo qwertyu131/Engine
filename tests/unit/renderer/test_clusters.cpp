@@ -101,6 +101,8 @@ struct Restore { // sets cvars at Console, puts them back at the end
 std::unique_ptr<rhi::IDevice> device() {
     rhi::DeviceDesc dd;
     dd.backend = g_desc.backend;
+    dd.warp = g_desc.warp;
+    dd.gpuValidation = g_desc.gpuValidation;
     dd.d3d11FeatureLevelCap = g_desc.d3d11FeatureLevelCap;
     dd.validation = true;
     auto d = rhi::createDevice(dd);
