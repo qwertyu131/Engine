@@ -1,4 +1,4 @@
-# adapter: NVIDIA GeForce RTX 3070 Ti; d3d12 12_2; config Debug; commits 022d931 and 6364e89
+# adapter: NVIDIA GeForce RTX 3070 Ti; d3d12 12_2; config Debug; commit bc38617
 cb02cb8109ab8b2be1efcfaaa3d00da743153e65a254f489f9b22e96691e82f1  bloom.q1.EmissiveStrengthTest.d3d12
 74fb62b3e1c46a588a6eb8a7b4880a78444531f28d87937d5703ce59944fb937  bloom.q3.EmissiveStrengthTest.d3d12
 96e91805ed5561ea36bd484580e7bee7a992c241377435eb8861f49a7ca57198  cluster.512.noshadow.d3d12

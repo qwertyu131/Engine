@@ -1,4 +1,4 @@
-# adapter: NVIDIA GeForce RTX 3070 Ti; vulkan 1.4.357; d3d11 11_1; config Debug; commits 022d931 and 6364e89
+# adapter: NVIDIA GeForce RTX 3070 Ti; vulkan 1.4.357; d3d11 11_1; config Debug; commit bc38617
 29c80a797b8776959f00196cabec47c8fb49403adf7aea17c89510a5d82d7ac0  bloom.q1.EmissiveStrengthTest.d3d11
 29c80a797b8776959f00196cabec47c8fb49403adf7aea17c89510a5d82d7ac0  bloom.q1.EmissiveStrengthTest.d3d11_fl10_0
 3de3d0551a15b21478215b33f63c06f59dfd6d94bd84194f0edc4c69a7610f63  bloom.q1.EmissiveStrengthTest.vulkan
