@@ -120,7 +120,6 @@ constexpr Cell kTaa{S::On, "jitter, motion vectors, reactive mask"}; // plan F8 
 constexpr Cell kFxaa{S::Fallback, "FXAA: T0 budget, no motion vector pass"};
 constexpr Cell kBloom{S::On, "r.Bloom.Quality: 3, 5 or 6 levels"}; // plan F8 Task 6
 constexpr Cell kBloomT0{S::On, "quality 1: T0 budget"};
-constexpr Cell kF8{S::Off, "from F8"};
 constexpr Cell kF9{S::Off, "from F9"};
 constexpr Cell kNoDepth{S::Off, "no D32_FLOAT depth attachment"};
 constexpr When kNone{"", S::On, ""};
