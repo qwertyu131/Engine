@@ -49,7 +49,7 @@ std::shared_ptr<const Graph> chain(size_t count, const std::string& head, const 
     return r.graph;
 }
 
-json link(size_t node, const char* socket = "value") {
+json linkTo(size_t node, const char* socket = "value") {
     return {{"node", node}, {"socket", socket}};
 }
 
@@ -67,9 +67,9 @@ TEST_CASE("value.diamond: 40 chained add(x, x) are linear") {
     json nodes = json::array();
     nodes.push_back({{"declaration", 0}, {"values", {{"a", {{"type", 0}, {"value", {1}}}}, {"b", {{"type", 0}, {"value", {1}}}}}}});
     for (size_t i = 1; i < 40; ++i) {
-        nodes.push_back({{"declaration", 0}, {"values", {{"a", link(i - 1)}, {"b", link(i - 1)}}}});
+        nodes.push_back({{"declaration", 0}, {"values", {{"a", linkTo(i - 1)}, {"b", linkTo(i - 1)}}}});
     }
-    nodes.push_back({{"declaration", 1}, {"values", {{"a", link(39)}}}});
+    nodes.push_back({{"declaration", 1}, {"values", {{"a", linkTo(39)}}}});
     const auto g = parse({{"types", {{{"signature", "float"}}}}, {"declarations", {{{"op", "math/add"}}, {{"op", "math/isNaN"}}}}, {"nodes", nodes}});
     Source source;
     Rng rng(1);
@@ -117,9 +117,9 @@ TEST_CASE("value.random: one value per activation, reproducible") {
                           {"nodes",
                            {{{"declaration", 0}},
                             {{"declaration", 0}},
-                            {{"declaration", 1}, {"values", {{"a", link(0)}, {"b", link(0)}}}},
-                            {{"declaration", 2}, {"values", {{"a", link(2)}}}},
-                            {{"declaration", 1}, {"values", {{"a", link(0)}, {"b", link(1)}}}}}}});
+                            {{"declaration", 1}, {"values", {{"a", linkTo(0)}, {"b", linkTo(0)}}}},
+                            {{"declaration", 2}, {"values", {{"a", linkTo(2)}}}},
+                            {{"declaration", 1}, {"values", {{"a", linkTo(0)}, {"b", linkTo(1)}}}}}}});
     const auto sequence = [&](uint64_t seed) {
         Source source;
         Rng rng(seed);
@@ -162,14 +162,14 @@ TEST_CASE("value.activation: without a state change only the values that depend 
                           {"nodes",
                            {{{"declaration", 0}},
                             {{"declaration", 1}},
-                            {{"declaration", 2}, {"values", {{"a", link(1, "timeSinceStart")}}}},
-                            {{"declaration", 3}, {"values", {{"a", link(0)}, {"b", link(2)}}}},
-                            {{"declaration", 2}, {"values", {{"a", link(3)}}}},
-                            {{"declaration", 4}, {"values", {{"a", link(0)}}}},
+                            {{"declaration", 2}, {"values", {{"a", linkTo(1, "timeSinceStart")}}}},
+                            {{"declaration", 3}, {"values", {{"a", linkTo(0)}, {"b", linkTo(2)}}}},
+                            {{"declaration", 2}, {"values", {{"a", linkTo(3)}}}},
+                            {{"declaration", 4}, {"values", {{"a", linkTo(0)}}}},
                             {{"declaration", 5}, // its index is random
                              {"configuration", {{"pointer", {{"value", {"/nodes/[i]/x"}}}}, {"type", {{"value", {0}}}}}},
-                             {"values", {{"i", link(5)}}}},
-                            {{"declaration", 2}, {"values", {{"a", link(6, "value")}}}}}}});
+                             {"values", {{"i", linkTo(5)}}}},
+                            {{"declaration", 2}, {"values", {{"a", linkTo(6, "value")}}}}}}});
     Source source;
     int ticks = 0, gets = 0;
     source.values = [&](uint32_t node, uint32_t) {
@@ -198,8 +198,8 @@ TEST_CASE("value.source: stateful nodes are read once per activation and output,
                           {"declarations", {{{"op", "event/onTick"}}, {{"op", "math/sub"}}, {{"op", "math/add"}}, {{"op", "ref/eq"}}}},
                           {"nodes",
                            {{{"declaration", 0}},
-                            {{"declaration", 1}, {"values", {{"a", link(0, "timeSinceStart")}, {"b", link(0, "timeSinceLastTick")}}}},
-                            {{"declaration", 2}, {"values", {{"a", link(1)}, {"b", link(0, "timeSinceStart")}}}},
+                            {{"declaration", 1}, {"values", {{"a", linkTo(0, "timeSinceStart")}, {"b", linkTo(0, "timeSinceLastTick")}}}},
+                            {{"declaration", 2}, {"values", {{"a", linkTo(1)}, {"b", linkTo(0, "timeSinceStart")}}}},
                             {{"declaration", 3},
                              {"values", {{"a", {{"type", 1}, {"value", {"/nodes/1"}}}}, {"b", {{"type", 1}, {"value", {"/nodes/2"}}}}}}}}}});
     Source source;
