@@ -75,6 +75,7 @@ SamplerState brdfLutSampler : register(s5, space0);
 
 // --- space1: view / pass: punctual lights and shadows (plan F3 Task 7, shaders/pbr/lights.hlsli) -----------
 #define FEATURE_SH_IRRADIANCE 1u // featureFlags.x
+#define FEATURE_SSAO 2u
 #define FEATURE_CLUSTERED 4u
 // Lights: the (<= MAX_LIGHTS) lights of the objects drawn with this group (the renderer picks the strongest
 // r.Lighting.MaxLights per object, glTF-Sample-Renderer order otherwise). Shadows: the tiles of the shadow atlas, a
@@ -120,6 +121,8 @@ SamplerState shadowSampler : register(s3, space1); // nearest, clamp to edge
 StructuredBuffer<float4> clusterLights : register(t7, space1);  // 4 per light, as Lights.lights
 StructuredBuffer<uint2> clusterCells : register(t8, space1);    // per cell: first entry of clusterIndices, count
 StructuredBuffer<uint> clusterIndices : register(t10, space1);  // light indices, ascending in a cell
+// Plan F8 Task 10, read with FEATURE_SSAO only (engine/renderer/Ssao.h): 1 = open, at render size.
+Texture2D<float> ssaoTexture : register(t9, space1);
 #endif
 
 // --- space2: material -----------------------------------------------------------------------

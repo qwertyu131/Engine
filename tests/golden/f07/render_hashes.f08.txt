@@ -1,4 +1,4 @@
-# adapter: NVIDIA GeForce RTX 3070 Ti; d3d12 12_2; config Debug; commit aaaad9b
+# adapter: NVIDIA GeForce RTX 3070 Ti; d3d12 12_2; config Debug; commit 82240ad
 cb02cb8109ab8b2be1efcfaaa3d00da743153e65a254f489f9b22e96691e82f1  bloom.q1.EmissiveStrengthTest.d3d12
 74fb62b3e1c46a588a6eb8a7b4880a78444531f28d87937d5703ce59944fb937  bloom.q3.EmissiveStrengthTest.d3d12
 96e91805ed5561ea36bd484580e7bee7a992c241377435eb8861f49a7ca57198  cluster.512.noshadow.d3d12
@@ -11,6 +11,8 @@ f77c88b616559439709f2c40ce8bb559e3de210503985624c1929b5f5ae9941b  sp.200.AlphaBl
 21c71bd56144d40a8c64feb494245dceb49f23f8861d71386db0f5b34aa4310a  sp.200.DamagedHelmet.d3d12
 84a1fb186e734f61431d255439e1639f4b22746cfcbfd3de819f82dc45eb6b56  sp.50.AlphaBlendModeTest.d3d12
 f7fc21c1c5582a27c7cabb431842113ecfb0fe40f5ef0bd5c97943eecd1257d7  sp.50.DamagedHelmet.d3d12
+4f73c3fd6e1a8e7d470a818299a0d534c184e5fda2093a495f59006e6b942c65  ssao.box.d3d12
+40a1e80b65ab73d84c42d46f3c3c0529ca7b49538a2ac9199271d83ecec1c753  ssao.sponza.d3d12
 6e2138dfedcbdd7770cd543b9b251c2062f7ff55f750bc9985c51454d0fb1c0d  taa.AlphaBlendModeTest.n16.d3d12
 56b11ad74914816ccbffca86fa3501314bda6379c81c17959ee7a8070a15bac9  taa.AlphaBlendModeTest.sp71.n16.d3d12
 41e459b79a67f969c6812f5d4ac7e19077900bc815de57075dff27af899959f9  taa.DamagedHelmet.n16.d3d12

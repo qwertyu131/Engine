@@ -84,6 +84,8 @@ constexpr ReferenceValue kReference[] = {
     {"r.HDR.Force", "0", "Sample-Viewer tonemaps in the fragment shaders, before blending"},
     {"r.Upscale.Filter", "CatmullRom", "no effect at 100 %"},
     {"r.AO.Mode", "Material", "Sample-Viewer reads the glTF occlusion texture only"},
+    {"r.AO.Radius", "0.5", "no effect without SSAO"},
+    {"r.AO.Intensity", "1", "no effect without SSAO"},
     {"r.IBL.DiffuseMode", "IrradianceMap", "Sample-Viewer samples the Lambertian prefiltered cube"},
     {"r.Lighting.Clustered", "0", "Sample-Viewer loops over every light"},
     {"r.Instancing.Enable", "0", "Sample-Viewer draws every instance by itself (same pixels)"},
@@ -274,6 +276,9 @@ const RenderCVars& renderCVars() {
         c.bloomQuality = need("r.Bloom.Quality");
         c.bloomIntensity = flt("r.Bloom.Intensity", 0.04f, "Share of the light that bloom spreads (r.Bloom.Quality), 0..1", 0.0f, 1.0f);
         c.screenPercentage = need("r.ScreenPercentage");
+        c.aoMode = need("r.AO.Mode");
+        c.aoRadius = flt("r.AO.Radius", 0.5f, "How far r.AO.Mode = SSAO looks for occluders, in world units", 0.001f, 1000.0f);
+        c.aoIntensity = flt("r.AO.Intensity", 1.0f, "Strength of r.AO.Mode = SSAO: 0 = none, 1 = as measured", 0.0f, 8.0f);
         return c;
     }();
     return cvars;

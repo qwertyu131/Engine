@@ -646,6 +646,7 @@ private:
                         BufferBinding nb;
                         nb.buffer = *none;
                         lightRes["clusterLights"] = lightRes["clusterCells"] = lightRes["clusterIndices"] = nb;
+                        lightRes["ssaoTexture"] = *whiteTex; // plan F8 Task 10, likewise
                     }
                     auto lg = makeGroup(dev_, pi, 1, lightRes);
                     if (!lg) {

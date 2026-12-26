@@ -1,0 +1,15 @@
+{
+  "comment": "Ambient occlusion, blur and render size (plan F8 Task 10). No permutation axes: key 'default'. No tier0Variant: T0 has no depth prepass.",
+  "source": "shaders/post/ssao_blur.hlsl",
+  "entries": [
+    { "entry": "VSMain", "stage": "vs" },
+    { "entry": "PSMain", "stage": "fs" }
+  ],
+  "axes": {},
+  "targets": {
+    "spirv": { "backend": "Vulkan" },
+    "dxbc":  { "backend": "D3D11" },
+    "dxil":  { "backend": "D3D12" },
+    "msl":   { "backend": "Metal 3" }
+  }
+}

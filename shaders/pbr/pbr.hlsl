@@ -442,7 +442,14 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
 #endif
 
     // Occlusion applies to the IBL term only (sampled here, in uniform control flow, for both branches below).
-    const float ao = occlusionTexture.Sample(occlusionSampler, textureUV(input, TEX_OCCLUSION, texCoordSets.w)).r;
+    float ao = occlusionTexture.Sample(occlusionSampler, textureUV(input, TEX_OCCLUSION, texCoordSets.w)).r;
+#if TIER >= 1
+    // Plan F8 Task 10: the occlusion made from the depth of the opaque draws, so not for BLEND.
+    [branch] if ((featureFlags.x & FEATURE_SSAO) != 0u && materialFlags.x != 2u)
+    {
+        ao = min(ao, ssaoTexture.SampleLevel(shadowSampler, input.position.xy * aoScale.xy, 0.0).r);
+    }
+#endif
     // materialInfo.f0_dielectric = vec3(0.04) (ior 1.5); plan F6 Task 3: KHR_materials_ior, materialInfoShader
     // getIorInfo: f0_dielectric = vec3(pow((u_Ior - 1.0) / (u_Ior + 1.0), 2.0)). A uniform branch with the lighting in
     // both arms: the arm without the extension passes the constant, so its code (and every F2-F5 render) stays as the

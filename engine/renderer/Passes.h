@@ -47,6 +47,7 @@
 #include "Shadows.h"
 #include "Skybox.h"
 #include "Splats.h"
+#include "Ssao.h"
 #include "Transmission.h"
 #include "Velocity.h"
 #include "interactivity/ObjectModel.h"
@@ -76,6 +77,10 @@ struct FrameParams {
     float exposure = 1.0f;         // r.Exposure
     float intensity = 1.0f;        // r.IBL.Intensity
     bool shDiffuse = false;        // r.IBL.DiffuseMode = SH (IblSh.h)
+    // Plan F8 Task 10, r.AO.Mode = SSAO (Ssao.h): no effect on T0 and in a scene without an opaque triangle.
+    bool ssao = false;
+    float aoRadius = 0.5f;    // r.AO.Radius, world units
+    float aoIntensity = 1.0f; // r.AO.Intensity
     float rotationDeg = 0.0f;      // r.IBL.Rotation (about +Y, gl-matrix rotateY)
     float backgroundBlur = 0.0f;   // r.Background.Blur (u_EnvBlurNormalized)
     uint32_t tonemap = 0;          // TonemapOp
@@ -144,6 +149,8 @@ public:
     rhi::ResourceState& shadowAtlasState(bool opaque) { return opaque ? opaqueAtlas_.state : atlas_.state; }
     uint32_t lastMovedDraws() const { return motion_ ? velocity_->lastMovedDraws() : 0u; }
     FgTexture opaqueColor() const { return opaqueColor_; }
+    // Plan F8 Task 10, of the last addPasses(): R8_UNORM of the render size, 1 = open; null without FrameParams::ssao.
+    FgTexture ambientOcclusion() const { return ambientOcclusion_; }
     // The scene's punctual lights (Lights.h): the asset's, then added ones; the facade toggles / appends them.
     std::vector<SceneLight>& lights() { return lights_; }
     // Shadow tiles of the last frame's plan (0 without shadows; twice when a caster transmits light: atlas_ and
@@ -288,7 +295,11 @@ private:
     uint64_t batchKey(BatchIds& ids, const DrawItem& item, bool batchable, bool front, uint8_t groups, size_t lights) const;
     rhi::VertexLayout vertexLayout(const DrawItem& item) const;
     Result<const Permutation*> shadowPermutation(const PermutationKey& key);
-    Result<const Pipeline*> shadowPipeline(const DrawItem& item);
+    // `asDrawn`: culls what pipeline() culls (the depth prepass, plan F8 Task 10); else nothing.
+    Result<const Pipeline*> shadowPipeline(const DrawItem& item, bool asDrawn = false);
+    // Plan F8 Task 10: the depth of the opaque and MASK draws with `frameCb`, and the occlusion made from it. Null without
+    // such a draw.
+    Result<FgTexture> addAmbientOcclusion(FrameGraph& graph, const std::shared_ptr<Frame>& frame, const rhi::BufferBinding& frameCb);
     struct PreparedDraw { // a draw of the main pass or the transmission copy
         const Pipeline* pipeline;
         rhi::BindGroupHandle frame, lights, material, draw;
@@ -346,7 +357,8 @@ private:
     bool historyReset_ = true; // the next frame has no previous one
     uint64_t historyFrame_ = 0;
     scene::Mat4 prevViewProj_; // of the last frame, unjittered
-    FgTexture motionTexture_, opaqueColor_;
+    FgTexture motionTexture_, opaqueColor_, ambientOcclusion_;
+    std::unique_ptr<SsaoPass> ssao_; // made by the first frame with it
     bool motionReset_ = true;
     bool transmissionPass_ = false; // of the last frame
     std::chrono::steady_clock::time_point transmissionStart_;
@@ -397,7 +409,7 @@ private:
     std::map<std::pair<uint32_t, uint32_t>, std::pair<scene::Vec3, float>> drawSpheres_; // world bounding spheres
     ShadowSceneBounds sceneBounds_;
     std::map<uint8_t, Permutation> shadowPermutations_; // by FeatureGroup bits
-    using ShadowPipelineKey = std::tuple<uint8_t, rhi::PrimitiveTopology>;
+    using ShadowPipelineKey = std::tuple<uint8_t, rhi::PrimitiveTopology, rhi::CullMode, rhi::FrontFace>;
     std::map<ShadowPipelineKey, Pipeline> shadowPipelines_;
     MaterialGroups shadowMaterialGroups_;
     DrawGroups shadowDrawGroups_;
@@ -411,7 +423,7 @@ private:
     ClusterGrid clusters_;
     GrowingBuffer clusterLights_, clusterCells_, clusterIndices_;
     bool clusterLimitWarned_ = false;
-    rhi::TextureHandle noShadowTexture_; // 1 x 1 white, bound when no tile is drawn
+    rhi::TextureHandle noShadowTexture_; // 1 x 1 white, bound when no tile is drawn and without ambient occlusion
     rhi::SamplerHandle shadowSampler_;   // nearest, clamp
     // Plan F5 Task 5 (r.Shadow.Cache): the key of every tile drawn into the atlas by the last shadow pass (index =
     // tile index). Two keys are equal when the tile would render the same depth: its light view-projection, its rect

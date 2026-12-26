@@ -1,4 +1,4 @@
-# adapter: NVIDIA GeForce RTX 3070 Ti; vulkan 1.4.357; d3d11 11_1; config Debug; commit aaaad9b
+# adapter: NVIDIA GeForce RTX 3070 Ti; vulkan 1.4.357; d3d11 11_1; config Debug; commit 82240ad
 29c80a797b8776959f00196cabec47c8fb49403adf7aea17c89510a5d82d7ac0  bloom.q1.EmissiveStrengthTest.d3d11
 29c80a797b8776959f00196cabec47c8fb49403adf7aea17c89510a5d82d7ac0  bloom.q1.EmissiveStrengthTest.d3d11_fl10_0
 3de3d0551a15b21478215b33f63c06f59dfd6d94bd84194f0edc4c69a7610f63  bloom.q1.EmissiveStrengthTest.vulkan
@@ -38,6 +38,10 @@ a25b6f4d6613bbf10a7af385c5ff02c58b047917adad3490e1bb7a7de826f5ad  sp.50.AlphaBle
 e37b4fb239f3391db44af75fc52a7b52522b2c3b3972f0d847bd204b005ed307  sp.50.DamagedHelmet.d3d11
 31e681f4bc40e8c821f6f5813a97ee307a011fe9a7ae71a24ae77b7ca846daf6  sp.50.DamagedHelmet.d3d11_fl10_0
 9f73577d86c0578b24946312c5da0ecbdb71adf67995cfecb7d91ae1a459542d  sp.50.DamagedHelmet.vulkan
+58dde5cefd4f44f9f110227cb60648ab3b1c194fef453ea4404f72bf7ddbfa13  ssao.box.d3d11
+58dde5cefd4f44f9f110227cb60648ab3b1c194fef453ea4404f72bf7ddbfa13  ssao.box.vulkan
+12135f76e819da9d643e8b1af83052e31c329fcddf3927f52f46698ad141852f  ssao.sponza.d3d11
+5382ed8a98d36a240b1d31b7dc8c78c9093b21708b07044a3550b2d5e4519bb8  ssao.sponza.vulkan
 81cda5c0e4ae7a8888677081872242fffb2c25291c83520a592678b6358c49db  taa.AlphaBlendModeTest.n16.d3d11
 2a16166a5da9807989f29cbeb00f90afea2fdcfe268e2a33cd2d01855e0fb82e  taa.AlphaBlendModeTest.n16.vulkan
 0464ecc5146c8c7dc570cb7c8f5ac604361815102e2e66c6a8a59899eb8a323a  taa.AlphaBlendModeTest.sp71.n16.d3d11

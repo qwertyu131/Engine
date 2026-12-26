@@ -1,4 +1,4 @@
-"""F8 geometry and light fixtures (plan F8 Tasks 7 to 9) under tests/assets/f08/.
+"""F8 geometry and light fixtures (plan F8 Tasks 7 to 10) under tests/assets/f08/.
 
 Usage:
     python scripts/make_f08_assets.py            # (re)writes every fixture
@@ -13,6 +13,7 @@ Layout:
     lights_512.gltf       512 point lights of six colours, 32 x 16, 2 apart, above a floor with 9 x 5 blocks. Camera 0.
     ibl_light.gltf        EXT_lights_image_based: scene 0 has the second of two lights, scene 1 none; a cube of 4 x 4 with
                           two mips, every face a grey of its own.
+    ssao_box.gltf         a box and a low slab on a floor, a small box on the slab, a wall behind. Camera 0. No light.
     ibl_bad/              the same file with one fault each, named after it.
 Every value goes through float32, so the bytes do not depend on the machine. Stdlib only.
 """
@@ -253,12 +254,27 @@ def ibl_bad() -> dict[str, bytes]:
     return out
 
 
+def ssao_box() -> bytes:
+    d = Doc()
+    cube = d.cube()
+    grey = d.mesh(cube, d.material("grey", [0.75, 0.75, 0.75, 1], 0.8))
+    red = d.mesh(cube, d.material("red", [0.8, 0.25, 0.2, 1], 0.5))
+    d.node(name="floor", mesh=grey, translation=[0, -0.1, 0], scale=[8, 0.2, 6])
+    d.node(name="wall", mesh=grey, translation=[0, 1.0, -1.6], scale=[8, 2.0, 0.2])
+    d.node(name="box", mesh=red, translation=[-0.9, 0.5, 0], rotation=list(turn_y(20.0)))
+    d.node(name="slab", mesh=grey, translation=[1.0, 0.15, 0.2], scale=[1.4, 0.3, 1.2])
+    d.node(name="small box", mesh=red, translation=[1.0, 0.5, 0.2], scale=[0.4, 0.4, 0.4])
+    d.camera([0, 2.2, 4.6], -22.0, 0.8, 40.0)
+    return d.bytes()
+
+
 def text(doc: dict) -> bytes:
     return (json.dumps(doc, indent=1) + "\n").encode("utf-8")
 
 
 def fixtures() -> dict[str, bytes]:
-    return {**ibl_bad(), "ibl_light.gltf": text(ibl_light()), "instances_grid.gltf": instances_grid(), "instances_10k.gltf": instances_10k(), "lights_512.gltf": lights_512()}
+    return {**ibl_bad(), "ibl_light.gltf": text(ibl_light()), "instances_grid.gltf": instances_grid(), "instances_10k.gltf": instances_10k(), "lights_512.gltf": lights_512(),
+            "ssao_box.gltf": ssao_box()}
 
 
 def main(argv: list[str] | None = None) -> int:

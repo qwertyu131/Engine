@@ -1362,6 +1362,110 @@
       "compareWith": "ibl.sh.DamagedHelmet.d3d11",
       "thresholdFlip": 0.02,
       "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
+    },
+    {
+      "name": "ssao.box.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f08/ssao_box.gltf",
+      "width": 640,
+      "height": 480,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=0",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=SSAO",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/ssao.box.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 10)",
+      "set": "f08-t10",
+      "gltfCamera": 0
+    },
+    {
+      "name": "ssao.box.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f08/ssao_box.gltf",
+      "width": 640,
+      "height": 480,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=0",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=SSAO",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/ssao.box.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 10)",
+      "set": "f08-t10",
+      "gltfCamera": 0
+    },
+    {
+      "name": "ssao.box.vulkan_vs_d3d11",
+      "test": "ssao.box.vulkan",
+      "compareWith": "ssao.box.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
+    },
+    {
+      "name": "ssao.sponza.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 960,
+      "height": 540,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=0",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=SSAO",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=0",
+        "r.Lighting.Punctual=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/ssao.sponza.png",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 10); the backend limit of plan F8: this view differs by 0.013 between vulkan and d3d12 without ambient occlusion too",
+      "set": "f08-t10",
+      "gltfCamera": 0
+    },
+    {
+      "name": "ssao.sponza.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 960,
+      "height": 540,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=0",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=SSAO",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=0",
+        "r.Lighting.Punctual=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/ssao.sponza.png",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 10); the backend limit of plan F8: this view differs by 0.013 between vulkan and d3d12 without ambient occlusion too",
+      "set": "f08-t10",
+      "gltfCamera": 0
+    },
+    {
+      "name": "ssao.sponza.vulkan_vs_d3d11",
+      "test": "ssao.sponza.vulkan",
+      "compareWith": "ssao.sponza.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
     }
   ]
 }

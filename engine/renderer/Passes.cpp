@@ -138,6 +138,7 @@ struct ModelRenderer::Frame {
     std::vector<InstanceBatch> opaqueBatches; // of mainOpaque (plan F8 Task 7)
     std::vector<DrawItem> opaqueDraws;        // one per batch: what the passes draw
     std::vector<PreparedDraw> opaque, blend, transmissive, copyOpaque, copyBlend;
+    std::vector<PreparedDraw> depthOnly; // plan F8 Task 10
     ShadowPlan plan;
     AtlasPass shadow, opaqueShadow; // into atlas_ and opaqueAtlas_
 };
@@ -1407,9 +1408,11 @@ Result<const ModelRenderer::Permutation*> ModelRenderer::shadowPermutation(const
 
 // Depth-only caster pipeline (shaders/shadow/shadow.hlsl): no colour target, cull none (open meshes and back faces
 // cast too; the lit pass offsets along the normal instead of a raster depth bias), depth test / write Less.
-Result<const ModelRenderer::Pipeline*> ModelRenderer::shadowPipeline(const DrawItem& item) {
+Result<const ModelRenderer::Pipeline*> ModelRenderer::shadowPipeline(const DrawItem& item, bool asDrawn) {
     const PermutationKey pk = shadowKeyOf(item);
-    const ShadowPipelineKey key{pk.groups, item.prim->topology};
+    const bool cull = asDrawn && !item.material->doubleSided && item.prim->triangles;
+    const FrontFace front = cull && item.flipWinding ? FrontFace::Clockwise : FrontFace::CounterClockwise;
+    const ShadowPipelineKey key{pk.groups, item.prim->topology, cull ? CullMode::Back : CullMode::None, front};
     if (auto it = shadowPipelines_.find(key); it != shadowPipelines_.end()) {
         return &it->second;
     }
@@ -1422,10 +1425,11 @@ Result<const ModelRenderer::Pipeline*> ModelRenderer::shadowPipeline(const DrawI
     pd.ps = (*perm)->ps;
     pd.vertexLayout = vertexLayout(item);
     pd.topology = item.prim->topology;
-    pd.raster.cull = CullMode::None;
+    pd.raster.cull = std::get<CullMode>(key);
+    pd.raster.frontFace = front;
     pd.depth = {true, true, CompareOp::Less};
     pd.depthFormat = Format::D32_FLOAT;
-    pd.debugName = "glTF shadow " + pk.name(kShadowAxes);
+    pd.debugName = (asDrawn ? "glTF depth " : "glTF shadow ") + pk.name(kShadowAxes);
     auto pipe = dev_.createGraphicsPipeline(pd);
     if (!pipe) {
         return std::unexpected(pipe.error());
@@ -2112,13 +2116,80 @@ void ModelRenderer::drawPrepared(ICommandList& cmd, std::span<const PreparedDraw
     }
 }
 
+Result<FgTexture> ModelRenderer::addAmbientOcclusion(FrameGraph& graph, const std::shared_ptr<Frame>& frame,
+                                                     const BufferBinding& frameCb) {
+    std::map<const Pipeline*, BindGroupHandle> frameGroups;
+    const auto add = [&](const DrawItem& it) -> Result<void> {
+        if (!it.prim->triangles || it.material->alphaMode == asset::AlphaMode::Blend) {
+            return {};
+        }
+        auto p = shadowPipeline(it, true);
+        if (!p) {
+            return std::unexpected(p.error());
+        }
+        if (!frameGroups.contains(*p)) {
+            auto g = group(**p, 0, {{"Frame", frameCb}});
+            if (!g) {
+                return std::unexpected(g.error());
+            }
+            frameGroups[*p] = *g;
+            if (*g) {
+                frame->groups.push_back(*g);
+            }
+        }
+        auto mg = materialGroup(**p, it, shadowMaterialGroups_);
+        if (!mg) {
+            return std::unexpected(mg.error());
+        }
+        auto dg = it.instances > 1 ? instancedGroup(**p, it, mainInstances_, *frame) : drawGroup(**p, it, shadowDrawGroups_);
+        if (!dg) {
+            return std::unexpected(dg.error());
+        }
+        frame->depthOnly.push_back({*p, frameGroups[*p], {}, *mg, *dg, &it});
+        return {};
+    };
+    for (const std::vector<DrawItem>* items : {&frame->opaqueDraws, &frame->transmissiveItems}) {
+        for (const DrawItem& it : *items) {
+            if (auto r = add(it); !r) {
+                return std::unexpected(r.error());
+            }
+        }
+    }
+    if (frame->depthOnly.empty()) {
+        return FgTexture{};
+    }
+    if (!ssao_) {
+        auto s = SsaoPass::create(dev_, shaderDir_);
+        if (!s) {
+            return std::unexpected(s.error());
+        }
+        ssao_ = std::move(*s);
+    }
+    TextureDesc td;
+    td.width = width_;
+    td.height = height_;
+    td.format = Format::D32_FLOAT;
+    td.usage = TextureUsage::DepthStencil | TextureUsage::Sampled;
+    const FgTexture depth = graph.create("ssao depth", td);
+    graph
+        .raster("ssao.depth",
+                [this, frame](FgContext& c) -> Result<void> {
+                    c.cmd().setViewport({0.0f, 0.0f, float(width_), float(height_), 0.0f, 1.0f});
+                    c.cmd().setScissor({0, 0, width_, height_});
+                    drawPrepared(c.cmd(), frame->depthOnly);
+                    return {};
+                })
+        .depth(depth, FgLoad::Clear, 1.0f);
+    return ssao_->addPasses(graph, depth, {width_, height_}, frame->params, frame->params.aoRadius, frame->params.aoIntensity);
+}
+
 Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const FrameParams& output) {
     if (width_ == 0) {
         return std::unexpected(Error{2, "glTF passes: addPasses before resize"});
     }
     const auto f = std::make_shared<Frame>(dev_, output, FgSize{width_, height_});
     const FrameParams& frame = f->params;
-    motionTexture_ = opaqueColor_ = {};
+    motionTexture_ = opaqueColor_ = ambientOcclusion_ = {};
     DrawLists& lists = f->lists;
     lists = buildDrawLists(scene_, model_, *gpu_, frame.cameraPosition);
     // Plan F4 Task 4: CPU-deformed primitives draw their own stream 0 with the SKIN0 MORPH0 pipeline; skinned / morphed
@@ -2481,6 +2552,19 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
             return r;
         }
     }
+    if (frame.ssao && tierIndex_ > 0) { // plan F8 Task 10
+        auto ao = addAmbientOcclusion(graph, f, frameCb);
+        if (!ao) {
+            return std::unexpected(ao.error());
+        }
+        ambientOcclusion_ = *ao;
+        if (*ao) { // for the main pass only: the transmission copy has its own cbuffer
+            auto* main = reinterpret_cast<FrameCB*>(frameCb.cpu);
+            main->featureFlags[0] |= 2u; // bindings.hlsli FEATURE_SSAO
+            main->aoScale[0] = 1.0f / float(width_);
+            main->aoScale[1] = 1.0f / float(height_);
+        }
+    }
     const TextureHandle shadowTexture = atlas ? atlas_.texture : noShadowTexture_;
     const TextureHandle opaqueShadowTexture = opaqueAtlas ? opaqueAtlas_.texture : shadowTexture;
     const auto prepare = [&](const std::vector<DrawItem>& in, std::vector<PreparedDraw>& out, int pass,
@@ -2529,6 +2613,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
                     {"clusterLights", clusterLights_.binding()},
                     {"clusterCells", clusterCells_.binding()},
                     {"clusterIndices", clusterIndices_.binding()},
+                    {"ssaoTexture", ambientOcclusion_ && pass == kMainPass ? ssao_->texture() : noShadowTexture_},
                     {"transmissionFramebufferTexture", target ? transmission_.target() : noShadowTexture_},
                     {"transmissionFramebufferSampler", target ? transmission_.sampler() : shadowSampler_}};
                 auto lg = group(**p, 1, res);
@@ -2657,6 +2742,9 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
         }
         if (transmissionTarget) {
             main.read(transmissionTarget);
+        }
+        if (ambientOcclusion_) {
+            main.read(ambientOcclusion_);
         }
     };
     // Plan F6b Task 3: the blend draws up to each splat run, the run in its own passes, then the rest. `blend` may lack

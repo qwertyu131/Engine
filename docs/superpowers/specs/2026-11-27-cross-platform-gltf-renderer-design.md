@@ -222,7 +222,7 @@ Registry'de olmayan / taslak extension: `extensionsRequired` içindeyse anlamlı
   | LightingQuality | `r.Lighting.MaxLights`, `r.Lighting.Specular`, `r.IBL.Resolution`, `r.IBL.SpecularSamples` | uygulandı (F3) |
   | LightingQuality | `r.Lighting.Clustered` | F8 Task 8'den beri etkili: T1 / T2 ON "16 x 9 x 24 clusters, <= 1024 lights", T0 FALLBACK "forward, 8 lights: no storage buffers"; `r.Lighting.MaxLights` o zaman cluster başına sınırdır |
   | LightingQuality | `r.IBL.DiffuseMode` (IrradianceMap \| SH) | uygulandı (SH: F8 Task 9, tüm tier'larda ON "spherical harmonics, 9 coefficients") |
-  | LightingQuality | `r.AO.Mode` (Material \| SSAO) | Material (glTF occlusion) uygulandı; SSAO = FALLBACK "glTF occlusion only: SSAO from F8" |
+  | LightingQuality | `r.AO.Mode` (Material \| SSAO) | Material (glTF occlusion) uygulandı; SSAO uygulandı (F8 Task 10, T1 / T2; T0 = FALLBACK "glTF occlusion only: T0 budget, no depth prepass") |
   | EffectsQuality | `r.Transmission.Quality` (0..3) | uygulandı (F6 Task 7; table below) |
   | EffectsQuality | `r.Splat.MaxSplats` (1..4194304), `r.Splat.SHDegree` (0..3) | uygulandı (F6b Task 4; table below) |
   | PostProcessQuality | `r.Bloom.Quality` (0..3) | etkisi F8'den |

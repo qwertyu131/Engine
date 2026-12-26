@@ -474,6 +474,9 @@ struct Renderer::Impl {
         fp.exposure = rc.exposure->getFloat();
         fp.intensity = rc.intensity->getFloat();
         fp.shDiffuse = rc.iblDiffuseMode->getString() == "SH";
+        fp.ssao = rc.aoMode->getString() == "SSAO";
+        fp.aoRadius = rc.aoRadius->getFloat();
+        fp.aoIntensity = rc.aoIntensity->getFloat();
         fp.rotationDeg = rc.rotation->getFloat();
         fp.backgroundBlur = rc.backgroundBlur->getFloat();
         fp.tonemap = static_cast<uint32_t>(renderer::tonemapFromCVar());

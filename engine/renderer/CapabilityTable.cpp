@@ -63,6 +63,7 @@ enum class Detail : uint8_t {
     Splats,            // plan F6b Task 3: the sort path, the budget and the SH degree
     Graph,             // plan F16 Task 6: Off with AssetUsage::graphOff
     ScreenPercentage,  // plan F8 Task 3: the filter to the output size
+    AmbientOcclusion,  // plan F8 Task 10: SSAO on T1 / T2
 };
 
 struct Cell {
@@ -145,7 +146,7 @@ constexpr CapabilityRow kRows[] = {
     {"IBL diffuse", {kIrradiance, kIrradiance, kIrradiance}, CapsReq::None, kIrradiance, "r.IBL.DiffuseMode",
         {"SH", S::On, "spherical harmonics, 9 coefficients"}, Use::Always, "", Detail::None},
     {"ambient occlusion", {kOcclusion, kOcclusion, kOcclusion}, CapsReq::None, kOcclusion, "r.AO.Mode",
-        {"SSAO", S::Fallback, "glTF occlusion only: SSAO from F8"}, Use::Always, "", Detail::None},
+        {"SSAO", S::On, ""}, Use::Always, "", Detail::AmbientOcclusion},
     {"shadows: directional CSM", {kComputed, kComputed, kComputed}, CapsReq::DepthD32, kNoDepth, "r.Shadow.Enable",
         {"0", S::Off, ""}, Use::Directional, "", Detail::ShadowDirectional},
     {"shadows: spot", {kComputed, kComputed, kComputed}, CapsReq::DepthD32, kNoDepth, "r.Shadow.Enable",
@@ -481,6 +482,14 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
                                      : std::format("forward, <= {} lights per object", std::min<uint32_t>(uint32_t(maxLights), tierMax)));
         return;
     }
+    case Detail::AmbientOcclusion:
+        if (whenApplied && in.caps.tier == 0) {
+            out.state = S::Fallback;
+            out.detail = "glTF occlusion only: T0 budget, no depth prepass";
+        } else if (whenApplied) {
+            out.detail = std::format("glTF occlusion and SSAO, radius {:g} (r.AO.Radius)", c.aoRadius->getFloat());
+        }
+        return;
     case Detail::Ibl:
         if (c.environment->getString() == "builtin") {
             out.detail = "builtin gradient, CPU prefilter";

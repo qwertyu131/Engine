@@ -758,7 +758,9 @@ TEST_CASE("r.IBL.DiffuseMode = SH, r.AO.Mode = SSAO; a builtin environment is th
     s.set("r.IBL.Environment", "builtin");
     const std::vector<FeatureStatus> rows = resolveFull(caps().t2);
     expectRow(rows, "T2", "IBL diffuse", FeatureState::On, "spherical harmonics, 9 coefficients");
-    expectRow(rows, "T2", "ambient occlusion", FeatureState::Fallback, "glTF occlusion only: SSAO from F8");
+    expectRow(rows, "T2", "ambient occlusion", FeatureState::On, "glTF occlusion and SSAO, radius 0.5 (r.AO.Radius)");
+    expectRow(resolveFull(caps().t0), "T0", "ambient occlusion", FeatureState::Fallback,
+              "glTF occlusion only: T0 budget, no depth prepass");
     expectRow(rows, "T2", "IBL", FeatureState::On, "builtin gradient, CPU prefilter");
 }
 

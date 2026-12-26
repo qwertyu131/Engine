@@ -669,6 +669,26 @@ if(TARGET shaders)
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
 
+    # Plan F8 Task 10: ambient occlusion from depth. ctest unit.renderer.ssao.<backend> (its own process: cvars).
+    add_executable(renderer_ssao_tests renderer/test_ssao.cpp renderer/FacadeTestUtil.h renderer/DirectScene.h
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_ssao_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene
+        engine::asset nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_ssao_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_ssao_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_ssao_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b IN LISTS renderer_backends)
+        add_test(NAME unit.renderer.ssao.${b} COMMAND renderer_ssao_tests --backend=${b} --no-version=true)
+        set_tests_properties(unit.renderer.ssao.${b} PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+
     # Plan F8 Task 7: hardware instancing (engine/renderer/InstanceBatches.h). Its own process (cvars at Console).
     # ctest unit.renderer.instancing.<backend> (vulkan, d3d11, d3d11-fl10_0, d3d12).
     add_executable(renderer_instancing_tests renderer/test_instancing.cpp renderer/FacadeTestUtil.h renderer/DirectScene.h

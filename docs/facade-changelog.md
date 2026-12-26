@@ -74,6 +74,13 @@ With the HDR path BLEND surfaces and splats are blended in linear light, before 
 |---|---|
 | `r.IBL.DiffuseMode = SH` has an effect on every tier, read every frame; the capability row "IBL diffuse" is then On, "spherical harmonics, 9 coefficients". The default stays IrradianceMap | diffuse environment light without a cube texture; docs/scalability.md, "Diffuse environment light" |
 
+### F8 Task 10: ambient occlusion from depth
+
+| Change | Why |
+|---|---|
+| `r.AO.Mode = SSAO` has an effect on tiers 1 and 2, read every frame; the capability row "ambient occlusion" is then On, on tier 0 Fallback "glTF occlusion only: T0 budget, no depth prepass". The default stays Material | contact shadows of the environment light; docs/scalability.md, "Ambient occlusion" |
+| cvars `r.AO.Radius` (0.5) and `r.AO.Intensity` (1). Reference mode forces both to the defaults | its reach in world units and its strength |
+
 ## 1.2.1 (material gaps)
 
 No declaration in `include/engine` changes; these change what a glTF scene looks like or reports.

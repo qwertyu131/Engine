@@ -28,6 +28,8 @@
     "shaders/splat/sort_scatter.permutations.json",
     "shaders/post/tonemap_pass.permutations.json",
     "shaders/post/upscale.permutations.json",
+    "shaders/post/ssao.permutations.json",
+    "shaders/post/ssao_blur.permutations.json",
     "shaders/post/taa.permutations.json",
     "shaders/post/reactive.permutations.json",
     "shaders/post/fxaa.permutations.json",

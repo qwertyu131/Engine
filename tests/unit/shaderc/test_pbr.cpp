@@ -111,8 +111,9 @@ std::set<Binding> expectedBindings(Stage stage, const Perm& p) {
                   {"Shadows", "cbuffer", 1, 1},
                   {"shadowAtlas", "texture", 1, 2},
                   {"shadowSampler", "sampler", 1, 3}});
-        if (p.tier >= 1) { // plan F8 Task 8: the light lists of the clusters
-            s.insert({{"clusterLights", "storage_ro", 1, 7}, {"clusterCells", "storage_ro", 1, 8}, {"clusterIndices", "storage_ro", 1, 10}});
+        if (p.tier >= 1) { // plan F8 Tasks 8 and 10: the light lists of the clusters, the ambient occlusion
+            s.insert({{"clusterLights", "storage_ro", 1, 7}, {"clusterCells", "storage_ro", 1, 8}, {"clusterIndices", "storage_ro", 1, 10},
+                      {"ssaoTexture", "texture", 1, 9}});
         }
     }
     return s;

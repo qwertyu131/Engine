@@ -193,7 +193,7 @@ void registerSettingsCVars(CVarRegistry& r) {
     text(r, "r.IBL.DiffuseMode", "IrradianceMap",
          "IBL diffuse: IrradianceMap (prefiltered cube) | SH (spherical harmonics, 9 coefficients; plan F8 Task 9)");
     text(r, "r.AO.Mode", "Material",
-         "Ambient occlusion: Material (glTF occlusion) | SSAO (FALLBACK glTF occlusion only: SSAO from F8)");
+         "Ambient occlusion: Material (glTF occlusion) | SSAO (and from the depth of the scene; T0: Material); r.AO.Radius");
     // EffectsQuality, PostProcessQuality, AntiAliasingQuality, ResolutionQuality, TextureQuality.
     integer(r, "r.Transmission.Quality", 3, "Transmission quality 0..3; effect from F6", 0, 3);
     // Plan F6b Task 3 (KHR_gaussian_splatting, renderer/Splats.h). Both are read every frame.

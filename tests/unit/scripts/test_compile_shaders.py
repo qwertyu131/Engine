@@ -279,8 +279,8 @@ class LibraryTest(unittest.TestCase):
             # post/fxaa the same, post/taa and post/reactive 2 targets x 2 entries (T1 / T2 only). Task 6:
             # post/bloom_down and post/bloom_up, 2 targets x 2 entries + the dxbc T0 variant (2) each.
             # Plan F8 Task 7: INST1 adds 10 define sets to pbr and 2 to shadow, for spirv T2 and dxbc T1 each.
-            # Plan F8 Task 8: shadow_merged, 2 targets x 2 entries.
-            self.assertEqual(s["total"], 48 + 120 + 4 + 6 + 6 + 6 + 4 + 4 * 4 + 6 + 12 + 24 + 6 + 4 + 2 * (2 + 2 + 5) + 2 * 6 + 2 * 8 + 2 * 6 + 2 * 2 + 2 * 8 + 6 + 2 * 4 + 2 * 6 + 2 * 2)
+            # Plan F8 Task 8: shadow_merged, 2 targets x 2 entries. Task 10: post/ssao and post/ssao_blur, the same each.
+            self.assertEqual(s["total"], 48 + 120 + 4 + 6 + 6 + 6 + 4 + 4 * 4 + 6 + 12 + 24 + 6 + 4 + 2 * (2 + 2 + 5) + 2 * 6 + 2 * 8 + 2 * 6 + 2 * 2 + 2 * 8 + 6 + 2 * 4 + 2 * 6 + 2 * 2 + 2 * 4)
             self.assertEqual(s["failed"], [])
             self.assertEqual({i["target"] for i in s["items"]}, {"spirv", "dxbc"})
             dirs = {Path(c[c.index("--out") + 1]).relative_to(out).as_posix() for c in fake.calls}
@@ -315,14 +315,15 @@ class LibraryTest(unittest.TestCase):
         # had none add 28 jobs to the F6 totals 406 / 358 / 0 / 48. A wrong total here means the plan's gate line changes.
         # Plan F6b's shaders (merged for F8) add 81 jobs, 14 of them msl. Plan F8 Task 3 adds 20, 4 of them msl, Task 5
         # 26, 6 of them msl, Task 6 20, 4 of them msl,
-        # Task 7 (INST1) 132, 24 of them msl, Task 8 (shadow_merged) 8, 2 of them msl.
+        # Task 7 (INST1) 132, 24 of them msl, Task 8 (shadow_merged) 8, 2 of them msl, Task 10 (ssao) 16,
+        # 4 of them msl.
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "lib"
             rc, text = self.run_main(FakeShaderc(), out, ["--library", str(LIBRARY)])
             self.assertEqual(rc, 0, text)
             s = json.loads((out / "summary.json").read_text(encoding="utf-8"))
-            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (761, 649, 0, 112))
-            self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 112)
+            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (777, 661, 0, 116))
+            self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 116)
             by_shader: dict[str, dict[str, set[tuple[str, str]]]] = {}
             for i in s["items"]:
                 by_shader.setdefault(i["shader"], {}).setdefault(i["target"], set()).add((i["entry"], i["key"]))

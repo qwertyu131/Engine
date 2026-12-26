@@ -34,6 +34,8 @@ add_library(engine_renderer STATIC
     Taa.cpp
     Bloom.h
     Bloom.cpp
+    Ssao.h
+    Ssao.cpp
     PostChain.h
     PostChain.cpp
     RenderSettings.h

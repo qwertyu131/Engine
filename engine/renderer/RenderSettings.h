@@ -135,6 +135,9 @@ struct RenderCVars {
     CVar* bloomQuality;
     CVar* bloomIntensity; // r.Bloom.Intensity, registered here (plan F8 Task 6)
     CVar* screenPercentage;
+    CVar* aoMode;      // r.AO.Mode (plan F8 Task 10, Ssao.h)
+    CVar* aoRadius;    // r.AO.Radius, registered here
+    CVar* aoIntensity; // r.AO.Intensity
 };
 
 // Plan F6 Task 4: the per-extension switches of the frame (true = the extension renders when the material has it).
