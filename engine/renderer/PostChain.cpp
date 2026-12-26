@@ -150,6 +150,7 @@ Result<void> PostChain::addFxaa(FrameGraph& graph, FgTexture source, FgTexture t
 
 Result<void> PostChain::addPasses(FrameGraph& graph, const UpscalerInputs& in, FgTexture target, Format targetFormat,
                                   const PostSettings& settings, const FrameParams& frame) {
+    lastInputs_ = in;
     FgTexture color = in.color;
     if (settings.taa && in.motion) {
         auto t = addTaa(graph, in, settings.taaHistoryWeight);
@@ -259,6 +260,7 @@ Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::uniq
     in.znear = frame.znear;
     in.zfar = frame.zfar;
     in.yfov = frame.yfov;
+    in.deltaSeconds = in.reset ? 0.0f : frame.deltaSeconds;
     if (auto r = post->addPasses(graph, in, display, targetFormat, settings, frame); !r) {
         return std::unexpected(r.error());
     }

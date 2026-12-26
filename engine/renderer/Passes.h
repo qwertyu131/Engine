@@ -83,6 +83,7 @@ struct FrameParams {
     // Plan F8 Task 4: moves the rasterised image by this many pixels of the render size (x right, y down; Jitter.h). `proj`
     // is without it, and so are the shadows and the motion vectors.
     std::array<float, 2> jitterPixels{};
+    float deltaSeconds = 0.0f; // from the frame before, by the animation time (UpscalerInputs)
     // Set = keep the colour before the first BLEND, transmissive or splat draw (ModelRenderer::opaqueColor()). Adds a pass
     // that copies its argument, the colour target, and returns the copy; called when such a draw exists.
     std::function<Result<FgTexture>(FgTexture)> copyColor;

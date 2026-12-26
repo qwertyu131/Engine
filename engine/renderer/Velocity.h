@@ -120,14 +120,16 @@ public:
     // Once per frame: true = reset. The first frame does.
     bool changed(const State& state, double time) {
         const bool r = !last_ || *last_ != state || !continuousStep(time - time_);
+        step_ = r ? 0.0 : time - time_;
         last_ = state;
         time_ = time;
         return r;
     }
+    double step() const { return step_; } // seconds from the frame before to that of the last changed(); 0 on a reset
 
 private:
     std::optional<State> last_;
-    double time_ = 0.0;
+    double time_ = 0.0, step_ = 0.0;
 };
 
 } // namespace eng::renderer

@@ -119,11 +119,17 @@ TEST_CASE("HistoryGuard: what starts a new history") {
     HistoryGuard g;
     HistoryGuard::State s{1, 640, 480, true, 100};
     CHECK(g.changed(s, 0.0)); // the first frame
+    CHECK(g.step() == 0.0);
     CHECK_FALSE(g.changed(s, 0.0));
+    CHECK(g.step() == 0.0);
     CHECK_FALSE(g.changed(s, 0.25));
+    CHECK(g.step() == 0.25);
     CHECK(g.changed(s, 0.51));
+    CHECK(g.step() == 0.0); // a jump is not a step
     CHECK_FALSE(g.changed(s, 0.52));
+    CHECK(g.step() == doctest::Approx(0.01));
     CHECK(g.changed(s, 0.5)); // back
+    CHECK(g.step() == 0.0);
     CHECK_FALSE(g.changed(s, 0.5));
     for (HistoryGuard::State t : {HistoryGuard::State{2, 640, 480, true, 100}, HistoryGuard::State{1, 641, 480, true, 100},
                                   HistoryGuard::State{1, 640, 481, true, 100}, HistoryGuard::State{1, 640, 480, false, 100},

@@ -39,7 +39,8 @@ struct UpscalerInputs {
     std::array<float, 2> jitterPixels{}; // offset of this frame in render pixels, x right, y down
     FgSize renderSize, outputSize;
     float exposure = 1.0f;               // linear factor of r.Exposure, not yet applied to color
-    float znear = 0, zfar = 0, yfov = 0, deltaSeconds = 0;
+    float znear = 0, zfar = 0, yfov = 0;
+    float deltaSeconds = 0;              // from the frame before (FrameParams::deltaSeconds); 0 with `reset`
     bool reset = false;                  // the history is invalid
 };
 
@@ -65,6 +66,8 @@ public:
     Result<FgTexture> addReactive(FrameGraph& graph, FgTexture opaqueColor, FgTexture finalColor, FgSize size);
     void releaseHistory(); // of TAA; a frame without it frees the textures
     uint32_t historyTextures() const { return taa_ ? taa_->historyTextures() : 0u; }
+    // Of the last addPasses(), for tests: its textures belong to that graph.
+    const UpscalerInputs& lastInputs() const { return lastInputs_; }
 
 private:
     PostChain(rhi::IDevice& device, const std::filesystem::path& shaderDir)
@@ -80,6 +83,7 @@ private:
     std::unique_ptr<BloomPass> bloom_;
     std::unique_ptr<PostPass> fxaa_;
     rhi::SamplerHandle linearClamp_;
+    UpscalerInputs lastInputs_;
 };
 
 // The passes of a scene from its draws to `target`, by the direct path or, when `settings` ask for it, the HDR path (`post`

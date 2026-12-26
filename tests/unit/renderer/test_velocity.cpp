@@ -716,6 +716,84 @@ TEST_CASE("lastMovedDraws counts every moving draw of fox-x10") {
     s.close();
 }
 
+TEST_CASE("the inputs of an upscaler: time step and reset") {
+    if (t0()) {
+        return;
+    }
+    Device dev;
+    DirectScene s(*dev.d, sample("BoxAnimated"), 64);
+    s.settings.taa = true;
+    s.frame.deltaSeconds = 0.02f;
+    s.render(0.5);
+    CHECK(s.post->lastInputs().reset);
+    CHECK(s.post->lastInputs().deltaSeconds == 0.0f);
+    s.render(0.52);
+    CHECK_FALSE(s.post->lastInputs().reset);
+    CHECK(s.post->lastInputs().deltaSeconds == 0.02f);
+    CHECK(bool(s.post->lastInputs().motion));
+    s.mr->resetHistory();
+    s.render(0.54);
+    CHECK(s.post->lastInputs().reset);
+    CHECK(s.post->lastInputs().deltaSeconds == 0.0f);
+    s.close();
+}
+
+TEST_CASE("a running behaviour graph through the facade") {
+    if (t0()) {
+        return;
+    }
+    // onStart plays an animation that moves node 0 and stops it at 0.5 s; node 1 stays.
+    Fixture f = open(u8(ENG_TEST_ASSET_DIR) / "f16" / "animation.gltf");
+    const Cvar taa("r.TAA.Enable", "1");
+    const auto x = [&] {
+        const auto m = f.r->nodeWorldMatrix(f.scene, 0);
+        REQUIRE(m.has_value());
+        return (*m)[12];
+    };
+    const auto at = [&](double seconds) {
+        REQUIRE(f.r->tickInteractivity(seconds).has_value());
+        REQUIRE(f.r->renderFrame().has_value());
+        return f.r->frameStats();
+    };
+    REQUIRE(f.r->startInteractivity(f.scene).has_value());
+    CHECK(at(0.0).historyFrame == 0);
+    const float x0 = x();
+    for (uint64_t i = 1; i <= 3; ++i) {
+        const eng::FrameStats s = at(0.1 * double(i));
+        CHECK(s.historyFrame == i);
+        CHECK(s.movedDraws == 1);
+    }
+    CHECK(x() != x0);
+    CHECK(at(0.7).movedDraws == 1); // to the stop time
+    const eng::FrameStats still = at(0.8);
+    CHECK(still.historyFrame == 5);
+    CHECK(still.movedDraws == 0);
+    done(f);
+}
+
+TEST_CASE("a material variant starts a new history") {
+    if (t0()) {
+        return;
+    }
+    Fixture f = open(sample("MaterialsVariantsShoe")); // nothing moves in it
+    const Cvar taa("r.TAA.Enable", "1");
+    const auto frame = [&] {
+        REQUIRE(f.r->renderFrame().has_value());
+        return f.r->frameStats().historyFrame;
+    };
+    CHECK(frame() == 0);
+    CHECK(frame() == 1);
+    for (const int variant : {1, 0, -1}) {
+        CAPTURE(variant);
+        REQUIRE(f.r->setMaterialVariant(f.scene, variant).has_value());
+        CHECK(frame() == 0);
+        CHECK(frame() == 1);
+        REQUIRE(f.r->setMaterialVariant(f.scene, variant).has_value()); // the current one: no change
+        CHECK(frame() == 2);
+    }
+    done(f);
+}
+
 TEST_CASE("the facade starts a new history by itself") {
     Fixture f = open(sample("Fox"));
     const Cvar taa("r.TAA.Enable", "1");

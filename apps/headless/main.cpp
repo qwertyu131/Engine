@@ -1076,7 +1076,7 @@ int run(const std::vector<std::string>& args) {
     // Plan F4 Task 7: an animated bench advances the time by 1/60 s per frame. Plan F8 Task 4: --frames by --time-step.
     std::vector<eng::AnimationLayer> benchLayers;
     bool animatedBench = false;
-    const double timeStep = opts->frames ? opts->timeStep.value_or(0.0) : 1.0 / 60.0;
+    const double timeStep = opts->timeStep.value_or(0.0); // of --frames
     if (renderer && (opts->benchFrames || opts->frames)) {
         animatedBench = opts->frames ? timeStep != 0.0 : !renderer->animations(benchScene).empty();
         benchLayers = renderer->animationLayers(benchScene);
@@ -1086,7 +1086,9 @@ int run(const std::vector<std::string>& args) {
         if (!animatedBench) {
             return;
         }
-        const double dt = static_cast<double>(benchIndex++) * timeStep;
+        // --bench keeps the division of plan F4: a product with 1.0 / 60.0 differs from it in the last bit.
+        const double dt = opts->frames ? benchIndex * timeStep : benchIndex / 60.0;
+        ++benchIndex;
         renderer->setTime(opts->time + dt);
         if (!benchLayers.empty()) {
             std::vector<eng::AnimationLayer> at = benchLayers;

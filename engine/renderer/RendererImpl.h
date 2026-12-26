@@ -480,6 +480,7 @@ struct Renderer::Impl {
         // An infinite far plane: the shadow cascades get the fit camera's near / far ratio (MaxNearFarRatio 10000).
         fp.zfar = camera.zfar > 0.0f ? camera.zfar : camera.znear * 10000.0f;
         fp.lighting = renderer::effectiveLighting();
+        fp.deltaSeconds = static_cast<float>(history.step());
         clearValue(f, fp.clear);
         auto at = renderer::addScenePasses(graph, *s.model, post, desc.shaderDir, color, f, {width, height}, fp, settingsNow);
         if (!at) {
