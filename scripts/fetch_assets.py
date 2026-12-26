@@ -40,6 +40,8 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -50,6 +52,7 @@ DEFAULT_ROOT = REPO / "tests" / "assets"
 DEFAULT_SETTINGS = REPO / "tests" / "golden" / "ref" / "sample-viewer" / "settings.json"
 USER_AGENT = "engine-fetch-assets/1.0"
 CHUNK = 1 << 20
+RETRY_WAITS = (5, 15, 45, 90)  # seconds before each new try of a download
 # Lock entries that are git checkouts; the directory under tests/assets/ has the same name.
 SAMPLE_ASSETS = "glTF-Sample-Assets"
 INTERACTIVITY_ASSETS = "glTF-Test-Assets-Interactivity"
@@ -76,13 +79,21 @@ def run_git(args: list[str], cwd: Path) -> str:
 
 
 def http_download(url: str, dest: Path) -> None:
+    """One file. A busy server (429, 5xx; raw.githubusercontent.com answers 503 at times) or a broken connection is tried
+    again after RETRY_WAITS; any other answer fails at once."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as out:
-        while True:
-            chunk = resp.read(CHUNK)
-            if not chunk:
-                break
-            out.write(chunk)
+    for wait in (*RETRY_WAITS, None):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as out:
+                while chunk := resp.read(CHUNK):
+                    out.write(chunk)
+            return
+        except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+            busy = not isinstance(e, urllib.error.HTTPError) or e.code == 429 or e.code >= 500
+            if wait is None or not busy:
+                raise
+            print(f"fetch_assets: {e or type(e).__name__}, next try in {wait} s: {url}", file=sys.stderr, flush=True)
+            time.sleep(wait)
 
 
 def sha256_file(path: Path) -> str:
