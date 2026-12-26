@@ -834,6 +834,54 @@ public:
 - A: on by default, off in reference mode. **Recommended:** the author's intent; no old golden uses such an asset.
 - B: off by default.
 
+## Open questions for the plan owner (Batch B review, 2026-12-26)
+
+Not answered yet. The code of Batches B and C is built with the first option of each question; the interface blocks of Tasks 3 to 6 above still show the plan as it was accepted.
+
+**Q1. Are the interfaces of Tasks 3 and 4 accepted as built?** The review found the code right and the reasons true, but the signatures are not those of the plan, and later batches read the plan.
+
+```cpp
+// Velocity.h, in place of keepPrevious(draw, object, joints, weights, cpuVertices) and addPasses(graph, depth, motion, opaque)
+struct PreviousPose {
+    ObjectCB object;
+    std::vector<float> joints, weights;
+    std::vector<PbrVertex> vertices; // stream 0 of a CPU-deformed draw
+};
+struct VelocityDraw { PermutationKey key; rhi::VertexLayout layout; rhi::CullMode cull; std::map<std::string, Resource> resources; };
+void VelocityPass::keepPrevious(uint32_t draw, uint32_t primitive, PreviousPose pose);
+Result<FgTexture> VelocityPass::addPasses(FrameGraph&, FgTexture depth, FgSize size, const MotionFrame&, std::span<const DrawItem> opaque,
+                                          const std::function<VelocityDraw(const DrawItem&)>& describe);
+class HistoryGuard; // the resets that the facade sees: scene, size, settings, time; step() = the time step of the frame
+
+// Passes.h
+std::array<float, 2> FrameParams::jitterPixels;
+float FrameParams::deltaSeconds;                                        // step of the animation time, 0 when unknown
+std::function<Result<FgTexture>(FgTexture)> FrameParams::copyColor;     // makes opaqueColor()
+Result<void> ModelRenderer::enableMotion(bool on);
+FgTexture ModelRenderer::motion() const;
+bool ModelRenderer::motionReset() const;
+FgTexture ModelRenderer::sceneDepth() const;
+
+// PostChain.h
+bool PostSettings::opaqueColor;
+Result<FgTexture> PostChain::addCopy(FrameGraph&, FgTexture source, FgSize size, const char* name, FgTexture target = {});
+const UpscalerInputs& PostChain::lastInputs() const;                    // of the last addPasses(), for tests
+Result<FgSize> addScenePasses(...);                                     // the scene and its post passes, by the direct or the HDR path
+
+// include/engine/Scene.h (public, appended)
+uint64_t FrameStats::historyFrame;
+uint32_t FrameStats::movedDraws;
+```
+
+- Why: a CPU-deformed draw has one vertex buffer per primitive, so the draw alone does not name it. The RHI has no buffer copy, so the previous data is kept by value and uploaded once, in `addPasses`. The graph does not give the size of a texture before it runs. `describe` keeps the pipeline state and bindings of a draw in `ModelRenderer`.
+- Batch C added in the same way: `PostSettings::taaSamples` and `taaHistoryWeight`, the size argument of `BloomPass::addPasses`, the class `ReactivePass` in place of the function `addReactivePass`, `PostPass`, and `PostChain::addFxaa`, `addReactive`, `releaseHistory`, `historyTextures`.
+- A: accept as built, and copy these signatures into the interface blocks of Tasks 3 to 6. **Recommended:** Batch C is built on them, and the tests of both batches pass.
+- B: change the code to the plan's text. It needs a buffer copy in the RHI on three backends (or a second set of vertex buffers per draw), and changes Tasks 5 and 6 with it.
+
+**Q2. The diff check of Task 14 Step 2.** `git diff <merge commit> -- tests/golden/f0[2-7]* tests/golden/f16` cannot be empty: the d3d12 mirror of f08 needs `f08` in `phases` of `tests/golden/f07/mirror.json` (plus its comment), and the new file `tests/golden/f07/render_hashes.f08.txt`. No old hash, threshold or override changed.
+- A: the check leaves out `render_hashes.f08.txt` and expects in `mirror.json` only the change of `phases` and `comment`. **Recommended.**
+- B: move the mirror configuration of f08 into a file of its own; `run_golden.py` then reads two configurations.
+
 ## Code and spec: contradictions found
 
 Task 13 corrects the spec text; the plan owner decides where the code should change instead.
