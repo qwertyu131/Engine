@@ -112,7 +112,7 @@ private:
 
 class FrameGraph {
 public:
-    FrameGraph(rhi::IDevice& device, TransientPool& pool) : device_(device), pool_(pool) {}
+    FrameGraph(rhi::IDevice& /*device*/, TransientPool& pool) : pool_(pool) {}
     FrameGraph(const FrameGraph&) = delete;
     FrameGraph& operator=(const FrameGraph&) = delete;
 
@@ -172,7 +172,6 @@ private:
     Result<void> record(rhi::ICommandList& cmd);
     Result<void> recordPass(rhi::ICommandList& cmd, size_t index);
 
-    rhi::IDevice& device_;
     TransientPool& pool_;
     std::vector<Texture> textures_;
     std::vector<Pass> passes_;
