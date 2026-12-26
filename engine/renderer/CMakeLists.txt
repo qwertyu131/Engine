@@ -10,6 +10,9 @@ add_library(engine_renderer STATIC
     GpuModel.cpp
     DrawList.h
     DrawList.cpp
+    GrowingBuffer.h
+    InstanceBatches.h
+    InstanceBatches.cpp
     Passes.h
     Passes.cpp
     Ibl.h

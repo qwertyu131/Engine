@@ -26,8 +26,14 @@
 #ifndef FG_UNLIT
 #define FG_UNLIT 0
 #endif
+#ifndef FG_INSTANCED
+#define FG_INSTANCED 0
+#endif
 #if TIER < 0 || TIER > 2
 #error "TIER must be 0, 1 or 2"
+#endif
+#if FG_INSTANCED && (TIER == 0 || FG_SKIN)
+#error "FG_INSTANCED needs TIER >= 1 and no FG_SKIN"
 #endif
 #endif
 
@@ -169,6 +175,22 @@ StructuredBuffer<float4x4> jointMatrices : register(t2, space3); // same [2 * j]
 // Deltas of target t for vertex v: [(t * vertexCount + v) * 3 + {0 position, 1 normal, 2 tangent}].
 StructuredBuffer<float4> morphDeltas : register(t3, space3);
 StructuredBuffer<float> morphTargetWeights : register(t4, space3); // weight of target t in [t]
+#endif
+
+// Plan F8 Task 7: one draw of several objects that share everything but their matrices. The vertex stage reads them here
+// instead of Object (which holds the first object's values). The index is instanceInfo.x + SV_InstanceID and the draw's
+// first instance is 0: Vulkan adds that to SV_InstanceID, D3D does not.
+#if FG_INSTANCED
+StructuredBuffer<float4x4> instanceMatrices : register(t5, space3); // [2 * i] = world, [2 * i + 1] = normal matrix
+cbuffer Instance : register(b6, space3)
+{
+    uint4 instanceInfo; // x = the draw's first index into instanceMatrices / 2
+};
+#define OBJECT_WORLD instanceMatrices[2u * (instanceInfo.x + input.instanceId)]
+#define OBJECT_NORMAL_MATRIX instanceMatrices[2u * (instanceInfo.x + input.instanceId) + 1u]
+#else
+#define OBJECT_WORLD world
+#define OBJECT_NORMAL_MATRIX normalMatrix
 #endif
 
 #endif // BINDINGS_HLSLI

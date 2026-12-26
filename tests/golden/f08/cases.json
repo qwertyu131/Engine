@@ -433,6 +433,80 @@
       "compareWith": "sp.200.AlphaBlendModeTest.d3d11",
       "thresholdFlip": 0.02,
       "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
+    },
+    {
+      "name": "inst.grid.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f08/instances_grid.gltf",
+      "gltfCamera": 0,
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=0",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/inst.grid.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (generated once at plan F8 Task 7)",
+      "set": "f08-t7"
+    },
+    {
+      "name": "inst.grid.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f08/instances_grid.gltf",
+      "gltfCamera": 0,
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=0",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/inst.grid.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 7)",
+      "set": "f08-t7"
+    },
+    {
+      "name": "inst.grid.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/f08/instances_grid.gltf",
+      "gltfCamera": 0,
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=0",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/inst.grid.d3d11_fl10_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 vs its own FL10_0 golden (generated once at plan F8 Task 7, spec K-C (a)); validation 0 is the headless exit code",
+      "set": "f08-t7"
+    },
+    {
+      "name": "inst.grid.vulkan_vs_d3d11",
+      "test": "inst.grid.vulkan",
+      "compareWith": "inst.grid.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
     }
   ]
 }

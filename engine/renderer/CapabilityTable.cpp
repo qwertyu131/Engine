@@ -108,7 +108,8 @@ constexpr Cell kUvTransform{S::On, "shader-only UV matrix (base texture slots; e
 constexpr Cell kUnlit{S::On, "shader-only (UNLIT key)"};          // plan F6 Task 3
 constexpr Cell kUniform{S::On, "shader-only (uniform)"};            // plan F6 Task 3: a base-key uniform
 constexpr Cell kVisibility{S::On, "per-frame: hidden subtrees skip draws, shadow casters and lights"};
-constexpr Cell kInstancing{S::Fallback, "per-instance draws: instanced draw from F8"};
+constexpr Cell kInstancing{S::On, "instanced draws (storage buffer)"}; // plan F8 Task 7
+constexpr Cell kNoInstancing{S::Fallback, "per-instance draws: no vertex storage buffers"};
 constexpr Cell kSplatCpu{S::Fallback, "CPU sort"}; // Detail::Splats (plan F6b Task 3)
 constexpr Cell kSplatGpu{S::On, "GPU sort"};       // plan F6b Task 4
 constexpr Cell kGraph{S::On, "behaviour graph"}; // plan F16 Task 6
@@ -178,9 +179,8 @@ constexpr CapabilityRow kRows[] = {
         Use::Extension, "KHR_materials_ior", Detail::None},
     {"KHR_node_visibility", {kVisibility, kVisibility, kVisibility}, CapsReq::None, kVisibility, "", kNone,
         Use::Extension, "KHR_node_visibility", Detail::None},
-    // Spec §6.2: T1 / T2 ON -> FALLBACK until F8 (hardware instancing: one instanced draw per mesh, the K-E high-fps
-    // goal; plan F6 Global Constraints, plan owner decision 2026-12-04).
-    {"EXT_mesh_gpu_instancing", {kInstancing, kInstancing, kInstancing}, CapsReq::None, kInstancing, "", kNone,
+    {"EXT_mesh_gpu_instancing", {kNoInstancing, kInstancing, kInstancing}, CapsReq::VertexStorageBuffers, kNoInstancing,
+        "r.Instancing.Enable", {"0", S::Fallback, "per-instance draws: r.Instancing.Enable = 0"},
         Use::Extension, "EXT_mesh_gpu_instancing", Detail::None},
     // Plan F6 Task 4: one row per remaining material extension (they replace the F5 "transmission" row). Each is OFF
     // "renders from F6, Task <n>" until its task renders it (kMaterialExt), which wins over its cvar's 0 (the cvar cannot

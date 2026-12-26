@@ -38,6 +38,7 @@
 #include "FrameGraph.h"
 #include "GpuModel.h"
 #include "Ibl.h"
+#include "InstanceBatches.h"
 #include "Lights.h"
 #include "Permutation.h"
 #include "RenderSettings.h"
@@ -263,6 +264,18 @@ private:
     using DrawGroups = std::map<std::tuple<uint32_t, uint32_t, bool, bool>, rhi::BindGroupHandle>;
     Result<rhi::BindGroupHandle> materialGroup(const Pipeline& p, const DrawItem& item, MaterialGroups& cache);
     Result<rhi::BindGroupHandle> drawGroup(const Pipeline& p, const DrawItem& item, DrawGroups& cache);
+    std::map<std::string, Resource> drawResources(const DrawItem& item) const; // of space 3
+    // Plan F8 Task 7: space 3 of an instanced draw; made for this frame, because `buffers` are.
+    Result<rhi::BindGroupHandle> instancedGroup(const Pipeline& p, const DrawItem& item, const InstanceBuffers& buffers,
+                                                Frame& frame);
+    // A value for draws that differ in nothing but their matrices: `item` and what else the pass takes from the first draw
+    // of a batch. Not `batchable`: a value of its own.
+    struct BatchIds {
+        using Key = std::tuple<const GpuPrimitive*, uint32_t, bool, uint8_t, size_t, uint32_t>;
+        std::map<Key, uint64_t> ids;
+        uint64_t next = 0;
+    };
+    uint64_t batchKey(BatchIds& ids, const DrawItem& item, bool batchable, bool front, uint8_t groups, size_t lights) const;
     rhi::VertexLayout vertexLayout(const DrawItem& item) const;
     Result<const Permutation*> shadowPermutation(const PermutationKey& key);
     Result<const Pipeline*> shadowPipeline(const DrawItem& item);
@@ -279,6 +292,8 @@ private:
     // Plan F5 Task 5: `cache` = r.Shadow.Cache (only tiles whose TileKey changed are cleared and redrawn).
     // `opaqueOnly`: opaqueAtlas_ instead of atlas_, without the casters that transmit light (transmitsLight).
     Result<FgTexture> addShadowPass(FrameGraph& graph, const std::shared_ptr<Frame>& frame, bool cache, bool opaqueOnly);
+    // `batchOf`: a value per caster, equal for neighbours that can share a draw.
+    Result<void> shadowTileDraws(Frame& frame, AtlasPass& pass, std::span<const uint64_t> batchOf, InstanceBuffers& buffers);
     void drawShadowTile(rhi::ICommandList& cmd, const ShadowTile& tile, const AtlasPass& pass, size_t t);
     Result<void> drawBackground(rhi::ICommandList& cmd, const Frame& frame, BackgroundPass& pass);
     void drawPrepared(rhi::ICommandList& cmd, std::span<const PreparedDraw> items) const;
@@ -300,6 +315,7 @@ private:
     int tierIndex_ = 0; // plan F5 Task 4: 0 / 1 / 2 (Vulkan 2; D3D11 by DeviceCaps::tier), the PermutationKey tier
     std::unique_ptr<GpuModel> gpu_;
     std::vector<rhi::Handle> owned_;
+    InstanceBuffers mainInstances_, shadowInstances_, opaqueShadowInstances_; // plan F8 Task 7
     std::map<uint8_t, Permutation> permutations_; // by FeatureGroup bits (plan F6 Task 3)
     std::map<PipelineKey, Pipeline> pipelines_;
     BackgroundPass background_;
@@ -365,8 +381,8 @@ private:
     uint32_t tierMaxLights_ = kMaxLightsT12;
     std::map<std::pair<uint32_t, uint32_t>, std::pair<scene::Vec3, float>> drawSpheres_; // world bounding spheres
     ShadowSceneBounds sceneBounds_;
-    std::map<std::pair<bool, bool>, Permutation> shadowPermutations_;
-    using ShadowPipelineKey = std::tuple<bool, bool, rhi::PrimitiveTopology>;
+    std::map<uint8_t, Permutation> shadowPermutations_; // by FeatureGroup bits
+    using ShadowPipelineKey = std::tuple<uint8_t, rhi::PrimitiveTopology>;
     std::map<ShadowPipelineKey, Pipeline> shadowPipelines_;
     MaterialGroups shadowMaterialGroups_;
     DrawGroups shadowDrawGroups_;

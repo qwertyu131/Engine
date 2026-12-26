@@ -1,5 +1,5 @@
 {
-  "comment": "Shadow-map depth pass (plan F3 Task 7, shaders/shadow/shadow.hlsl). Axes: TIER x FG_SKIN x FG_MORPH = 12 define sets per stage; each target compiles the define sets of its backend tier(s), as shaders/pbr/permutations.json (dxbc: T0 = SM 4.0, T1 = SM 5.0). The reserved feature groups are fixed to 0 and FG_UNLIT keeps its bindings.hlsli default 0 (a shadow caster has no material extension).",
+  "comment": "Shadow-map depth pass (plan F3 Task 7, shaders/shadow/shadow.hlsl). Axes: TIER x FG_SKIN x FG_MORPH x FG_INSTANCED (plan F8 Task 7: without FG_SKIN and not at T0) = 4 + 6 + 6 define sets per stage; each target compiles the define sets of its backend tier(s), as shaders/pbr/permutations.json (dxbc: T0 = SM 4.0, T1 = SM 5.0). The reserved feature groups are fixed to 0 and FG_UNLIT keeps its bindings.hlsli default 0 (a shadow caster has no material extension).",
   "source": "shaders/shadow/shadow.hlsl",
   "entries": [
     {
@@ -24,8 +24,25 @@
     "FG_MORPH": [
       0,
       1
+    ],
+    "FG_INSTANCED": [
+      0,
+      1
     ]
   },
+  "exclusive": [
+    [
+      "FG_SKIN",
+      "FG_INSTANCED"
+    ]
+  ],
+  "tierAxisOff": [
+    {
+      "TIER": 0,
+      "axis": "FG_INSTANCED",
+      "reason": "no storage buffers in the vertex stage (spec K-E, docs/caps/d3d11-fl10_0-*.json vertexStorageBuffers)"
+    }
+  ],
   "fixed": {
     "FG_CLEARCOAT_SHEEN_SPEC": 0,
     "FG_TRANSMISSION_VOLUME": 0

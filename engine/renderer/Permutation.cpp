@@ -23,6 +23,7 @@ constexpr Axis kAxes[] = {
     {"FG_UNLIT", "UNLIT", FG_UNLIT},
     {"FG_CLEARCOAT_SHEEN_SPEC", "LAYER", FG_CLEARCOAT_SHEEN_SPEC}, // plan F6 Task 4
     {"FG_TRANSMISSION_VOLUME", "TRANS", FG_TRANSMISSION_VOLUME},
+    {"FG_INSTANCED", "INST", FG_INSTANCED}, // plan F8 Task 7
 };
 
 const Axis* findAxis(std::string_view name) {

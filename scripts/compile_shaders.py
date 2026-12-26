@@ -10,12 +10,13 @@ Usage:
 For every (target, define set, entry) of shaders/pbr/permutations.json, runs
     shaderc compile --src <source> --entry <e> --stage <s> --target <t> --define K=V... --out <dir> --validate
 with one output directory per target and define set: <out>/<target>/<key>/ (key e.g.
-T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0: the axes only), so parallel jobs never write the same file. Defines are passed in
+T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0_INST0: the axes only), so parallel jobs never write the same file. Defines are passed in
 a canonical order (axes, then fixed ones) so the same permutation always produces the same command. Plan F6 Task 4:
 "exclusive" pairs of axes are never both 1 (pbr: FG_UNLIT excludes the LAYER / TRANS feature groups).
 "targetAxisOff" entries ({"target", "axis", "reason"}) build no define set with that axis at 1 for that target (plan F6
 Task 5: the GLSL ES targets get no LAYER keys; their space * 16 + index binding flattening cannot hold the LAYER
-bindings).
+bindings). "tierAxisOff" entries ({"TIER", "axis", "reason"}) do the same for one tier of every target (plan F8 Task 7:
+no FG_INSTANCED at T0).
 
 Library mode (plan F2 Task 2; the CMake target `shaders`): --library lists permutation files (one per
 shader); every shader is compiled into <out>/<shader>/<target>/<key>/ (shader = source file stem), the
@@ -59,10 +60,11 @@ REPO = Path(__file__).resolve().parents[1]
 DEFAULT_PERMUTATIONS = REPO / "shaders" / "pbr" / "permutations.json"
 TARGETS = ["dxil", "dxbc", "spirv", "msl", "glsl-es300", "glsl-es320", "wgsl"]  # shaderc order
 # Spec K-A: <= 64 keys per shader per target; dxbc carries two tiers (T0 + T1, plan F2 Task 7), so 32 define sets per
-# tier per target per stage, counted after the "exclusive" rule (plan F6 Task 4: pbr 20; F1-F5: 8).
+# tier per target per stage, counted after the "exclusive" and "tierAxisOff" rules (pbr: T0 20, T1 / T2 30).
 MAX_PER_TIER_PER_TARGET_PER_STAGE = 32
 KEY_NAMES = {"TIER": "T", "FG_SKIN": "SKIN", "FG_MORPH": "MORPH", "FG_UNLIT": "UNLIT",
-             "FG_CLEARCOAT_SHEEN_SPEC": "LAYER", "FG_TRANSMISSION_VOLUME": "TRANS"}  # plan F6 Task 4: LAYER / TRANS
+             "FG_CLEARCOAT_SHEEN_SPEC": "LAYER", "FG_TRANSMISSION_VOLUME": "TRANS",  # plan F6 Task 4
+             "FG_INSTANCED": "INST"}  # plan F8 Task 7
 RESULT_LINE = re.compile(r"-> (?P<path>.+?) \[(?P<status>passed|PENDING-CI)\]\s*$")
 
 Runner = Callable[[list[str]], "tuple[int, str, str]"]
@@ -125,6 +127,17 @@ def check_permutations(perms: dict) -> None:
             raise ValueError("targetAxisOff: TIER cannot be switched off (use 'tiers' / 'excluded')")
         if not isinstance(e.get("reason"), str) or not e["reason"]:
             raise ValueError(f"targetAxisOff: {e['target']} {e['axis']} needs a reason")
+    for e in perms.get("tierAxisOff", []):
+        if not isinstance(e, dict):
+            raise ValueError(f"tierAxisOff: {e!r} is not an object")
+        if e.get("TIER") not in perms["axes"].get("TIER", []):
+            raise ValueError(f"tierAxisOff: unknown TIER {e.get('TIER')}")
+        if e.get("axis") not in perms["axes"]:
+            raise ValueError(f"tierAxisOff: unknown axis {e.get('axis')}")
+        if e["axis"] == "TIER":
+            raise ValueError("tierAxisOff: TIER cannot be switched off (use 'tiers' / 'excluded')")
+        if not isinstance(e.get("reason"), str) or not e["reason"]:
+            raise ValueError(f"tierAxisOff: TIER {e['TIER']} {e['axis']} needs a reason")
     for target, spec in perms["targets"].items():
         paths = spec.get("dxbcPaths")
         if paths is None:
@@ -147,9 +160,11 @@ def check_permutations(perms: dict) -> None:
             raise ValueError("'tiers' / 'excluded' need a TIER axis")
         return
     all_tiers = set(perms["axes"]["TIER"])
-    other_axes = [(a, v) for a, v in perms["axes"].items() if a != "TIER"]
-    other = sum(1 for values in itertools.product(*[v for _, v in other_axes])
-                if not excluded_by_exclusive(perms, {a: str(x) for (a, _), x in zip(other_axes, values)}))
+    per_tier = dict.fromkeys(all_tiers, 0)
+    for values in itertools.product(*perms["axes"].values()):
+        defines = {a: str(x) for a, x in zip(perms["axes"], values)}
+        if not excluded_by_exclusive(perms, defines) and not excluded_for_tier(perms, defines):
+            per_tier[int(defines["TIER"])] += 1
     for target, spec in perms["targets"].items():
         tiers = set(spec["tiers"])
         if not tiers <= all_tiers:
@@ -161,6 +176,7 @@ def check_permutations(perms: dict) -> None:
         if excluded & tiers or excluded | tiers != all_tiers:
             raise ValueError(f"{target}: 'excluded' TIER {sorted(excluded)} is not the complement of tiers "
                              f"{sorted(tiers)}")
+        other = max((per_tier[t] for t in tiers), default=0)
         if other > MAX_PER_TIER_PER_TARGET_PER_STAGE:
             raise ValueError(f"{target}: {other} define sets per tier per stage > {MAX_PER_TIER_PER_TARGET_PER_STAGE}")
 
@@ -173,6 +189,12 @@ def excluded_by_exclusive(perms: dict, defines: dict[str, str]) -> bool:
 def excluded_for_target(perms: dict, target: str, defines: dict[str, str]) -> bool:
     """Plan F6 Task 5: a define set with a 'targetAxisOff' axis at 1 for `target`."""
     return any(e["target"] == target and defines.get(e["axis"]) == "1" for e in perms.get("targetAxisOff", []))
+
+
+def excluded_for_tier(perms: dict, defines: dict[str, str]) -> bool:
+    """Plan F8 Task 7: a define set with a 'tierAxisOff' axis at 1 at that tier."""
+    return any(defines.get("TIER") == str(e["TIER"]) and defines.get(e["axis"]) == "1"
+               for e in perms.get("tierAxisOff", []))
 
 
 def permutation_key(defines: dict[str, str]) -> str:
@@ -192,7 +214,8 @@ def expand_jobs(perms: dict, targets: list[str] | None = None, library: bool = F
             defines = {k: str(v) for (k, _), v in zip(axes, values)}
             if "TIER" in defines and int(defines["TIER"]) not in tiers:
                 continue
-            if excluded_by_exclusive(perms, defines) or excluded_for_target(perms, target, defines):
+            if (excluded_by_exclusive(perms, defines) or excluded_for_target(perms, target, defines)
+                    or excluded_for_tier(perms, defines)):
                 continue
             key = permutation_key(defines)  # the axes only: a "fixed" define never names a key (plan F6 Task 4)
             defines.update({k: str(v) for k, v in perms.get("fixed", {}).items()})

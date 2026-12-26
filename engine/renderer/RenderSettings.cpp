@@ -251,6 +251,9 @@ const RenderCVars& renderCVars() {
         c.upscaleFilter = str("r.Upscale.Filter", "CatmullRom",
                               "Filter from the render to the output size with r.ScreenPercentage below 100: CatmullRom | "
                               "Bilinear (T0: always bilinear); above 100 a box filter");
+        c.instancing = boolean("r.Instancing.Enable", true,
+                               "1 = opaque draws that differ in nothing but their matrices share one instanced draw, 0 = one "
+                               "draw per instance (T0: always)");
         c.taaEnable = need("r.TAA.Enable");
         c.bloomQuality = need("r.Bloom.Quality");
         c.screenPercentage = need("r.ScreenPercentage");

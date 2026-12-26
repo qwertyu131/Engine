@@ -381,8 +381,8 @@ TEST_CASE("a pipeline change with another root signature keeps the bound groups 
 
 TEST_CASE("setBindGroup: a group whose layout differs from the bound pipeline's -> exit 4, bind skipped") {
     auto dev = makeDevice();
-    const PipelineHandle lit = pbrPipeline(*dev, "T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0");
-    const PipelineHandle unlit = pbrPipeline(*dev, "T2_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0");
+    const PipelineHandle lit = pbrPipeline(*dev, "T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0");
+    const PipelineHandle unlit = pbrPipeline(*dev, "T2_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0_INST0");
     const TextureHandle tex = valuesTexture(*dev);
     const BindGroupHandle material = makeGroup(*dev, unlit, 2,
                                                {{"Material", BufferBinding{uniformBuffer(*dev, 512), 0, 0}},
@@ -498,8 +498,8 @@ TEST_CASE("a vertex shader that declares inputs it does not read makes a pipelin
     // signature keeps them, the reflection does not list them.
     auto dev = makeDevice();
     GraphicsPipelineDesc pd;
-    pd.vs = makeShader(*dev, eng::rhi::test::shaderLibDir(), "shadow", "VSMain", "T2_SKIN0_MORPH0");
-    pd.ps = makeShader(*dev, eng::rhi::test::shaderLibDir(), "shadow", "PSMain", "T2_SKIN0_MORPH0");
+    pd.vs = makeShader(*dev, eng::rhi::test::shaderLibDir(), "shadow", "VSMain", "T2_SKIN0_MORPH0_INST0");
+    pd.ps = makeShader(*dev, eng::rhi::test::shaderLibDir(), "shadow", "PSMain", "T2_SKIN0_MORPH0_INST0");
     pd.vertexLayout.buffers = {{48, false}};
     pd.vertexLayout.attributes = {{"POSITION", Format::RGB32_FLOAT, 0, 0},
                                   {"TEXCOORD0", Format::RG32_FLOAT, 0, 12},
@@ -553,7 +553,7 @@ TEST_CASE("pipeline and bind group usage errors are Error{2}") {
     CHECK(dev->createBindGroup(g).error().message ==
           "bind group space 0 entry Frame: invalid buffer or buffer without uniform buffer usage");
     // The pbr Object cbuffer has 176 bytes; a root CBV would read past a buffer that ends before.
-    const PipelineHandle lit = pbrPipeline(*dev, "T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0");
+    const PipelineHandle lit = pbrPipeline(*dev, "T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0");
     BindGroupDesc m;
     m.pipeline = lit;
     m.space = 3;

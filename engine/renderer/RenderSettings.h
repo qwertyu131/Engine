@@ -124,6 +124,7 @@ struct RenderCVars {
     CVar* iblSheenAlbedoLut;
     CVar* hdrForce;      // r.HDR.Force (plan F8 Task 3, PostChain.h): 1 = the HDR path with every effect off
     CVar* upscaleFilter; // r.Upscale.Filter: CatmullRom | Bilinear (T0: always bilinear)
+    CVar* instancing;    // r.Instancing.Enable (plan F8 Task 7, InstanceBatches.h)
     // Plan F8: registered by engine/settings.
     CVar* taaEnable;
     CVar* bloomQuality;

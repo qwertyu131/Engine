@@ -5,7 +5,7 @@
 // alphaCutoff exactly as pbr.hlsl (baseColorFactor x baseColorTexture x COLOR_0 alpha); OPAQUE never discards. BLEND
 // materials cast no shadow (the renderer does not draw them here).
 //
-// Permutations (shaders/shadow/permutations.json): TIER x FG_SKIN x FG_MORPH; the same bindings as the PBR shader
+// Permutations (shaders/shadow/permutations.json): TIER x FG_SKIN x FG_MORPH x FG_INSTANCED; the same bindings as the PBR shader
 // (shaders/common/bindings.hlsli: space0 Frame, space2 Material + base colour, space3 Object / joints / morph).
 #include "../common/bindings.hlsli"
 #include "../common/vertex.hlsli"
@@ -28,7 +28,7 @@ ShadowVSOutput VSMain(VSInput input)
     position = mul(skinMatrix(input, 0u), position);
 #endif
     ShadowVSOutput o;
-    o.position = mul(viewProj, mul(world, position));
+    o.position = mul(viewProj, mul(OBJECT_WORLD, position));
     o.uv0 = input.uv0 + morph.uv0; // the same TEXCOORD / COLOR_0 morph as pbr.hlsl (MASK alpha)
     o.uv1 = input.uv1 + morph.uv1;
     o.color = morphColor(input.color, morph);

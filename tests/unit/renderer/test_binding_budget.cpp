@@ -121,9 +121,10 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
             ++keys[target];
         }
         // dxil has no Task 3 record (plan F7): its base keys equal the spirv ones by construction (one T2 source).
-        if (!bits.layer && !bits.transmission && target != "dxil") {
-            const std::string t3 = key.substr(0, key.size() - std::string("_LAYER0_TRANS0").size());
-            REQUIRE(key.ends_with("_LAYER0_TRANS0"));
+        const bool instanced = (k->groups & eng::renderer::FG_INSTANCED) != 0; // plan F8 Task 7: no Task 3 key
+        if (!bits.layer && !bits.transmission && !instanced && target != "dxil") {
+            const std::string t3 = key.substr(0, key.size() - std::string("_LAYER0_TRANS0_INST0").size());
+            REQUIRE(key.ends_with("_LAYER0_TRANS0_INST0"));
             nlohmann::json want = base.at("targets").at(target).at(t3).at(entry);
             for (nlohmann::json& r : want) {
                 if (r.at("name") == "Frame") {
@@ -136,12 +137,12 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
             ++baseKeys;
         }
     }
-    CHECK(keys["spirv"] == 20); // plan F6 Task 4: 20 per tier (budget line "pbr spirv 20")
-    CHECK(keys["dxbc"] == 40);  // T0 + T1
-    CHECK(fullKeys["spirv"] == 4); // the four deform combinations
-    CHECK(fullKeys["dxbc"] == 8);  // x T0 / T1
-    CHECK(keys["dxil"] == 20);     // plan F7 Task 5: D3D12, T2 only
-    CHECK(fullKeys["dxil"] == 4);
+    CHECK(keys["spirv"] == 30); // plan F6 Task 4: 20 per tier; plan F8 Task 7: + 10 INST1 at T1 / T2
+    CHECK(keys["dxbc"] == 50);  // T0 + T1 (spec K-A: <= 64)
+    CHECK(fullKeys["spirv"] == 6); // the four deform combinations, and the two without SKIN instanced
+    CHECK(fullKeys["dxbc"] == 10); // 4 at T0
+    CHECK(keys["dxil"] == 30);     // plan F7 Task 5: D3D12, T2 only
+    CHECK(fullKeys["dxil"] == 6);
     CHECK(baseKeys == 2 * (8 + 16)); // VSMain + PSMain of every Task 3 key
     CHECK(eng::renderer::pbrSamplerBudget({}) == 8);
     CHECK(eng::renderer::pbrSamplerBudget({false, true, false}) == 13);

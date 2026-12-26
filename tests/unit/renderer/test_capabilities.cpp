@@ -258,9 +258,9 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
          {"per-frame: hidden subtrees skip draws, shadow casters and lights",
           "per-frame: hidden subtrees skip draws, shadow casters and lights",
           "per-frame: hidden subtrees skip draws, shadow casters and lights"}},
-        {"EXT_mesh_gpu_instancing", {S::Fallback, S::Fallback, S::Fallback},
-         {"per-instance draws: instanced draw from F8", "per-instance draws: instanced draw from F8",
-          "per-instance draws: instanced draw from F8"}},
+        {"EXT_mesh_gpu_instancing", {S::Fallback, S::On, S::On}, // plan F8 Task 7
+         {"per-instance draws: no vertex storage buffers", "instanced draws (storage buffer)",
+          "instanced draws (storage buffer)"}},
         // Plan F6 Task 4: one row per material extension; OFF "renders from F6, Task <n>" until its task flips it.
         // Plan F6 Task 5: clearcoat, sheen, specular render (LAYER group).
         {"KHR_materials_clearcoat", {S::On, S::On, S::On},
@@ -368,7 +368,7 @@ TEST_CASE("switching cvars: each row names its cvar") {
         {"KHR_materials_emissive_strength", "r.Material.EmissiveStrength"},
         {"KHR_materials_ior", "r.Material.Ior"},
         {"KHR_node_visibility", ""},
-        {"EXT_mesh_gpu_instancing", ""},
+        {"EXT_mesh_gpu_instancing", "r.Instancing.Enable"},
         // plan F6 Task 4
         {"KHR_materials_clearcoat", "r.Material.Clearcoat"},
         {"KHR_materials_sheen", "r.Material.Sheen"},
@@ -918,6 +918,17 @@ TEST_CASE("plan F6b Task 3: KHR_gaussian_splatting: sort path, budget, SH degree
               "CPU sort, 4000 of 100000 splats");
 }
 
+TEST_CASE("plan F8 Task 7: hardware instancing row: r.Instancing.Enable = 0; T0 keeps its own reason") {
+    CVarScope s;
+    s.set("r.Instancing.Enable", "0");
+    for (const eng::rhi::DeviceCaps* c : {&caps().t1, &caps().t2}) {
+        expectRow(resolveFull(*c), "any", "EXT_mesh_gpu_instancing", FeatureState::Fallback,
+                  "per-instance draws: r.Instancing.Enable = 0");
+    }
+    expectRow(resolveFull(caps().t0), "T0", "EXT_mesh_gpu_instancing", FeatureState::Fallback,
+              "per-instance draws: no vertex storage buffers");
+}
+
 TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching cvar x 8 usages") {
     const eng::rhi::DeviceCaps* all[] = {&caps().t0, &caps().t1, &caps().t2, &caps().warp, &caps().t1NoCompression};
     std::vector<AssetUsage> usages(8);
@@ -975,6 +986,7 @@ TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching 
         {"r.Material.DiffuseTransmission", {"0", "1"}},
         {"r.Transmission.Enable", {"0", "1"}},
         {"r.Interactivity.Enable", {"0", "1"}}, // plan F16 Task 6
+        {"r.Instancing.Enable", {"0", "1"}},    // plan F8 Task 7
     };
     // Every switching cvar of the table is stepped.
     for (std::string_view c : eng::renderer::capabilitySwitchCVars()) {

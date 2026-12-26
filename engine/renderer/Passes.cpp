@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <format>
 
 namespace eng::renderer {
@@ -96,8 +97,10 @@ struct ModelRenderer::AtlasPass { // a shadow pass: the frame's ShadowPlan into 
         BindGroupHandle material, draw;
         const DrawItem* item;
     };
-    std::vector<Caster> casters;
-    std::vector<std::vector<uint32_t>> tileCasters; // per tile, indices of `casters`
+    std::vector<Caster> casters;                    // the ones that can share a draw stand together
+    std::vector<std::vector<uint32_t>> tileCasters; // per tile, indices of `casters`, ascending
+    std::vector<std::vector<Caster>> tileDraws;     // per drawn tile: a caster, or the first of several
+    std::deque<DrawItem> instanced;                 // the items of the latter
     std::vector<TileKey> tileKeys;
     std::vector<bool> tileDirty;
     std::vector<std::map<const Pipeline*, BindGroupHandle>> tileGroups; // per drawn tile: the space-0 group with its Frame cbuffer
@@ -130,6 +133,8 @@ struct ModelRenderer::Frame {
     std::vector<BindGroupHandle> groups; // made for this frame only
     DrawLists lists;
     std::vector<DrawItem> mainOpaque, mainBlend, transmissiveItems;
+    std::vector<InstanceBatch> opaqueBatches; // of mainOpaque (plan F8 Task 7)
+    std::vector<DrawItem> opaqueDraws;        // one per batch: what the passes draw
     std::vector<PreparedDraw> opaque, blend, transmissive, copyOpaque, copyBlend;
     ShadowPlan plan;
     AtlasPass shadow, opaqueShadow; // into atlas_ and opaqueAtlas_
@@ -155,6 +160,9 @@ ModelRenderer::~ModelRenderer() {
         if (a->texture) {
             dev_.destroy(a->texture);
         }
+    }
+    for (InstanceBuffers* b : {&mainInstances_, &shadowInstances_, &opaqueShadowInstances_}) {
+        b->release(dev_);
     }
     for (auto it = owned_.rbegin(); it != owned_.rend(); ++it) {
         dev_.destroy(*it);
@@ -926,7 +934,7 @@ PermutationKey ModelRenderer::keyOf(const DrawItem& item) const {
 
 PermutationKey ModelRenderer::shadowKeyOf(const DrawItem& item) const {
     PermutationKey k = keyOf(item);
-    k.groups &= FG_SKIN | FG_MORPH;
+    k.groups &= FG_SKIN | FG_MORPH | FG_INSTANCED;
     return k;
 }
 
@@ -1305,10 +1313,12 @@ Result<void> ModelRenderer::addMotion(FrameGraph& graph, const std::shared_ptr<F
     mf.prevViewProj = prevViewProj_.m;
     mf.jitterPixels = f->params.jitterPixels;
     mf.reset = historyReset_;
-    std::vector<DrawItem> drawn;
-    drawn.reserve(f->opaque.size());
+    std::vector<DrawItem> drawn; // one by one: each instance has its own motion
+    drawn.reserve(f->mainOpaque.size());
     for (const PreparedDraw& p : f->opaque) {
-        drawn.push_back(*p.item);
+        const InstanceBatch& b = f->opaqueBatches[static_cast<size_t>(p.item - f->opaqueDraws.data())];
+        const auto first = f->mainOpaque.begin() + b.firstDraw;
+        drawn.insert(drawn.end(), first, first + b.count);
     }
     auto t = velocity_->addPasses(graph, depth, {width_, height_}, mf, drawn,
                                   [this](const DrawItem& item) { return velocityDraw(item); });
@@ -1357,7 +1367,7 @@ VertexLayout ModelRenderer::vertexLayout(const DrawItem& item) const {
 }
 
 Result<const ModelRenderer::Permutation*> ModelRenderer::shadowPermutation(const PermutationKey& pk) {
-    const auto key = std::make_pair((pk.groups & FG_SKIN) != 0, (pk.groups & FG_MORPH) != 0);
+    const uint8_t key = pk.groups;
     if (auto it = shadowPermutations_.find(key); it != shadowPermutations_.end()) {
         return &it->second;
     }
@@ -1391,11 +1401,11 @@ Result<const ModelRenderer::Permutation*> ModelRenderer::shadowPermutation(const
 // Depth-only caster pipeline (shaders/shadow/shadow.hlsl): no colour target, cull none (open meshes and back faces
 // cast too; the lit pass offsets along the normal instead of a raster depth bias), depth test / write Less.
 Result<const ModelRenderer::Pipeline*> ModelRenderer::shadowPipeline(const DrawItem& item) {
-    const ShadowPipelineKey key{item.skinned, item.morph, item.prim->topology};
+    const PermutationKey pk = shadowKeyOf(item);
+    const ShadowPipelineKey key{pk.groups, item.prim->topology};
     if (auto it = shadowPipelines_.find(key); it != shadowPipelines_.end()) {
         return &it->second;
     }
-    const PermutationKey pk = shadowKeyOf(item);
     auto perm = shadowPermutation(pk);
     if (!perm) {
         return std::unexpected(perm.error());
@@ -1476,6 +1486,26 @@ Result<FgTexture> ModelRenderer::addShadowPass(FrameGraph& graph, const std::sha
         }
         casters.push_back({*p, *mg, *dg, &it});
     }
+    // Plan F8 Task 7: casters that can share a draw side by side, in an order that does not follow the camera. The depth
+    // of a tile does not depend on the order of its casters.
+    const bool instancing = tierIndex_ > 0 && renderCVars().instancing->getBool();
+    std::vector<uint64_t> batchOf(casters.size());
+    if (instancing) {
+        BatchIds ids;
+        std::vector<std::pair<uint64_t, AtlasPass::Caster>> order;
+        order.reserve(casters.size());
+        for (const AtlasPass::Caster& c : casters) {
+            order.emplace_back(batchKey(ids, *c.item, true, false, shadowKeyOf(*c.item).groups, 0), c);
+        }
+        std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) {
+            return std::tie(a.first, a.second.item->draw, a.second.item->primitive) <
+                   std::tie(b.first, b.second.item->draw, b.second.item->primitive);
+        });
+        for (size_t i = 0; i < order.size(); ++i) {
+            batchOf[i] = order[i].first;
+            casters[i] = order[i].second;
+        }
+    }
     std::vector<CasterSphere> spheres(casters.size());
     for (size_t i = 0; i < casters.size(); ++i) {
         if (auto sp = drawSpheres_.find({casters[i].item->draw, casters[i].item->primitive}); sp != drawSpheres_.end()) {
@@ -1539,6 +1569,9 @@ Result<FgTexture> ModelRenderer::addShadowPass(FrameGraph& graph, const std::sha
         }
         pass.tileClear = *c;
     }
+    if (auto r = shadowTileDraws(*frame, pass, batchOf, opaqueOnly ? opaqueShadowInstances_ : shadowInstances_); !r) {
+        return std::unexpected(r.error());
+    }
     std::vector<std::map<const Pipeline*, BindGroupHandle>>& tileGroups = pass.tileGroups;
     tileGroups.resize(plan.tiles.size());
     for (size_t t = 0; t < plan.tiles.size(); ++t) {
@@ -1553,7 +1586,7 @@ Result<FgTexture> ModelRenderer::addShadowPass(FrameGraph& graph, const std::sha
         }
         std::memcpy(cb.cpu, &fcb, sizeof(fcb));
         const std::map<std::string, Resource> res{{"Frame", cb}};
-        for (const AtlasPass::Caster& c : casters) {
+        for (const AtlasPass::Caster& c : pass.tileDraws[t]) {
             if (tileGroups[t].count(c.pipeline)) {
                 continue;
             }
@@ -1588,6 +1621,82 @@ Result<FgTexture> ModelRenderer::addShadowPass(FrameGraph& graph, const std::sha
     return atlas;
 }
 
+// The draws of every drawn tile: neighbours in `casters` with the same `batchOf` value become one instanced draw.
+Result<void> ModelRenderer::shadowTileDraws(Frame& frame, AtlasPass& pass, std::span<const uint64_t> batchOf,
+                                            InstanceBuffers& buffers) {
+    struct Run {
+        size_t tile;
+        uint32_t first, count;
+    };
+    const std::vector<AtlasPass::Caster>& casters = pass.casters;
+    std::vector<Run> runs;
+    bool instances = false;
+    for (size_t t = 0; t < pass.tileCasters.size(); ++t) {
+        if (!pass.tileDirty[t]) {
+            continue;
+        }
+        const size_t begin = runs.size();
+        for (const uint32_t ci : pass.tileCasters[t]) {
+            if (runs.size() > begin && ci == runs.back().first + runs.back().count && batchOf[ci] == batchOf[ci - 1] &&
+                tierIndex_ > 0 && renderCVars().instancing->getBool()) {
+                ++runs.back().count;
+                instances = true;
+            } else {
+                runs.push_back({t, ci, 1});
+            }
+        }
+    }
+    // Every caster is in the buffer, at its own index: the tiles share the matrices.
+    std::map<uint32_t, uint32_t> slots; // first caster -> InstanceBuffers::draw
+    buffers.clear();
+    if (instances) {
+        for (const AtlasPass::Caster& c : casters) {
+            const scene::DrawNode& dn = scene_.draws[c.item->draw];
+            buffers.add(dn.world, dn.normalMatrix);
+        }
+        for (const Run& r : runs) {
+            if (r.count > 1 && !slots.contains(r.first)) {
+                slots[r.first] = buffers.addDraw(r.first);
+            }
+        }
+        if (auto r = buffers.upload(dev_); !r) {
+            return r;
+        }
+    }
+    pass.tileDraws.resize(pass.tileCasters.size());
+    std::map<uint32_t, AtlasPass::Caster> made; // by first caster, for any count
+    for (const Run& r : runs) {
+        if (r.count == 1) {
+            pass.tileDraws[r.tile].push_back(casters[r.first]);
+            continue;
+        }
+        DrawItem& item = pass.instanced.emplace_back(*casters[r.first].item);
+        item.groups |= FG_INSTANCED;
+        item.instances = r.count;
+        item.instanceDraw = slots.at(r.first);
+        auto it = made.find(r.first);
+        if (it == made.end()) {
+            auto p = shadowPipeline(item);
+            if (!p) {
+                return std::unexpected(p.error());
+            }
+            auto mg = materialGroup(**p, item, shadowMaterialGroups_);
+            if (!mg) {
+                return std::unexpected(mg.error());
+            }
+            auto dg = instancedGroup(**p, item, buffers, frame);
+            if (!dg) {
+                return std::unexpected(dg.error());
+            }
+            it = made.emplace(r.first, AtlasPass::Caster{*p, *mg, *dg, nullptr}).first;
+        }
+        AtlasPass::Caster draw = it->second;
+        draw.item = &item;
+        pass.tileDraws[r.tile].push_back(draw);
+    }
+    return {};
+}
+
 void ModelRenderer::drawShadowTile(ICommandList& cmd, const ShadowTile& tile, const AtlasPass& pass, size_t t) {
     const auto x = static_cast<int32_t>(tile.rect[0]), y = static_cast<int32_t>(tile.rect[1]);
     const auto size = static_cast<uint32_t>(tile.rect[2]);
@@ -1597,8 +1706,7 @@ void ModelRenderer::drawShadowTile(ICommandList& cmd, const ShadowTile& tile, co
         cmd.setPipeline(pass.tileClear->handle);
         cmd.draw(3, 1, 0, 0); // depth 1 inside the tile's rect only
     }
-    for (const uint32_t ci : pass.tileCasters[t]) {
-        const AtlasPass::Caster& c = pass.casters[ci];
+    for (const AtlasPass::Caster& c : pass.tileDraws[t]) {
         cmd.setPipeline(c.pipeline->handle);
         if (BindGroupHandle g = pass.tileGroups[t].at(c.pipeline)) {
             cmd.setBindGroup(0, g);
@@ -1627,7 +1735,7 @@ void ModelRenderer::drawGeometry(ICommandList& cmd, const DrawItem& item) const 
         cmd.setVertexBuffer(slot++, g.morphAttributes, 0);
     }
     cmd.setIndexBuffer(g.indices, IndexType::Uint32, 0);
-    cmd.drawIndexed(g.indexCount, 1, 0, 0, 0);
+    cmd.drawIndexed(g.indexCount, item.instances, 0, 0, 0);
 }
 
 // Plan F5 Task 5: the r.Shadow.Cache tile clear (shaders/shadow/tile_clear.hlsl): a fullscreen triangle at clip depth 1
@@ -1749,6 +1857,15 @@ Result<BindGroupHandle> ModelRenderer::drawGroup(const Pipeline& p, const DrawIt
     if (auto it = cache.find(key); it != cache.end()) {
         return it->second;
     }
+    auto g = group(p, 3, drawResources(item));
+    if (!g) {
+        return std::unexpected(g.error());
+    }
+    cache[key] = *g;
+    return *g;
+}
+
+std::map<std::string, ModelRenderer::Resource> ModelRenderer::drawResources(const DrawItem& item) const {
     const DrawResources& r = drawRes_.at({item.draw, item.primitive});
     std::map<std::string, Resource> res;
     BufferBinding ob;
@@ -1771,12 +1888,31 @@ Result<BindGroupHandle> ModelRenderer::drawGroup(const Pipeline& p, const DrawIt
         wb.buffer = r.morphWeights;
         res["morphTargetWeights"] = wb;
     }
+    return res;
+}
+
+Result<BindGroupHandle> ModelRenderer::instancedGroup(const Pipeline& p, const DrawItem& item, const InstanceBuffers& buffers,
+                                                      Frame& frame) {
+    std::map<std::string, Resource> res = drawResources(item);
+    res["instanceMatrices"] = buffers.matrices();
+    res["Instance"] = buffers.draw(item.instanceDraw);
     auto g = group(p, 3, res);
-    if (!g) {
-        return std::unexpected(g.error());
+    if (g && *g) {
+        frame.groups.push_back(*g);
     }
-    cache[key] = *g;
-    return *g;
+    return g;
+}
+
+uint64_t ModelRenderer::batchKey(BatchIds& ids, const DrawItem& item, bool batchable, bool front, uint8_t groups,
+                                 size_t lights) const {
+    if (!batchable || item.skinned) {
+        return ids.next++;
+    }
+    // The morph weights are the node's: the same for its instances only.
+    const uint32_t node = item.morph ? static_cast<uint32_t>(scene_.draws[item.draw].node) : 0u;
+    const auto [it, added] = ids.ids.try_emplace(BatchIds::Key{item.prim, item.vertices.id, front, groups, lights, node}, ids.next);
+    ids.next += added ? 1 : 0;
+    return it->second;
 }
 
 void ModelRenderer::resize(uint32_t width, uint32_t height) {
@@ -2081,6 +2217,47 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
             lastShadowTiles_ *= 2;
         }
     }
+    // Plan F8 Task 7: neighbours in the sorted opaque list that differ in nothing but their matrices become one draw. BLEND
+    // and transmissive draws stay single (their order counts), and so does diffuse transmission, whose pixel shader reads
+    // the scale of Object.world.
+    {
+        const bool instancing = tierIndex_ > 0 && renderCVars().instancing->getBool();
+        BatchIds ids;
+        std::vector<uint64_t> keys;
+        keys.reserve(mainOpaque.size());
+        for (const DrawItem& it : mainOpaque) {
+            size_t lights = 0;
+            if (instancing) {
+                auto sel = selectionOf(it);
+                if (!sel) {
+                    return std::unexpected(sel.error());
+                }
+                lights = *sel;
+            }
+            const bool ownScale = (it.groups & FG_TRANSMISSION_VOLUME) != 0 &&
+                                  (it.material->ext.extFlags[0] & kExtDiffuseTransmission) != 0;
+            keys.push_back(batchKey(ids, it, instancing && !ownScale, it.flipWinding, it.groups, lights));
+        }
+        f->opaqueBatches = buildInstanceBatches(mainOpaque, [&](const DrawItem& it) { return keys[size_t(&it - mainOpaque.data())]; });
+        mainInstances_.clear();
+        f->opaqueDraws.reserve(f->opaqueBatches.size());
+        for (const InstanceBatch& b : f->opaqueBatches) {
+            DrawItem& it = f->opaqueDraws.emplace_back(mainOpaque[b.firstDraw]);
+            if (b.count == 1) {
+                continue;
+            }
+            it.groups |= FG_INSTANCED;
+            it.instances = b.count;
+            it.instanceDraw = mainInstances_.addDraw(b.firstInstance);
+            for (uint32_t i = 0; i < b.count; ++i) {
+                const scene::DrawNode& dn = scene_.draws[mainOpaque[b.firstDraw + i].draw];
+                mainInstances_.add(dn.world, dn.normalMatrix);
+            }
+        }
+        if (auto r = mainInstances_.upload(dev_); !r) {
+            return r;
+        }
+    }
     const TextureHandle shadowTexture = atlas ? atlas_.texture : noShadowTexture_;
     const TextureHandle opaqueShadowTexture = opaqueAtlas ? opaqueAtlas_.texture : shadowTexture;
     const auto prepare = [&](const std::vector<DrawItem>& in, std::vector<PreparedDraw>& out, int pass,
@@ -2141,7 +2318,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
             if (!mg) {
                 return std::unexpected(mg.error());
             }
-            auto dg = drawGroup(**p, it, drawGroups_);
+            auto dg = it.instances > 1 ? instancedGroup(**p, it, mainInstances_, *f) : drawGroup(**p, it, drawGroups_);
             if (!dg) {
                 return std::unexpected(dg.error());
             }
@@ -2150,7 +2327,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
         return {};
     };
     if (transmissionPass) {
-        if (auto r = prepare(mainOpaque, f->copyOpaque, kCopyPass, Format::RGBA8_UNORM); !r) {
+        if (auto r = prepare(f->opaqueDraws, f->copyOpaque, kCopyPass, Format::RGBA8_UNORM); !r) {
             return r;
         }
         if (tset.blendInCopy) {
@@ -2159,7 +2336,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
             }
         }
     }
-    if (auto r = prepare(mainOpaque, f->opaque, kMainPass, mainFormat); !r) {
+    if (auto r = prepare(f->opaqueDraws, f->opaque, kMainPass, mainFormat); !r) {
         return r;
     }
     if (auto r = prepare(transmissiveItems, f->transmissive, kMainPass, mainFormat); !r) {

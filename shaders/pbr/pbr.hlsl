@@ -14,6 +14,7 @@
 // and LINEAR_OUTPUT (Frame.frameFlags.w = 1: no exposure, tonemap or gamma, the transmission pass). Plan F6 Task 8:
 // MATERIAL_DIFFUSE_TRANSMISSION (getDiffuseTransmissionInfo, the IBL term getDiffuseLight(-n), the punctual
 // diffuse_btdf).
+// Plan F8 Task 7: x FG_INSTANCED (key INST, bindings.hlsli OBJECT_WORLD): the vertex stage only.
 // alphaMode, double-sided, texture-coordinate sets and KHR_texture_transform are uniforms
 // (Material cbuffer), not defines, to stay within K-A's <= 64 variants per backend.
 #include "../common/bindings.hlsli"
@@ -45,12 +46,12 @@ VSOutput VSMain(VSInput input)
     normal = normalize(normal);
     tangent = normalize(tangent);
 
-    const float4 worldPos = mul(world, position);
+    const float4 worldPos = mul(OBJECT_WORLD, position);
     VSOutput o;
     o.position = mul(viewProj, worldPos);
     o.worldPosition = worldPos.xyz / worldPos.w;
-    o.normalW = normalize(mul(normalMatrix, float4(normal, 0.0)).xyz);
-    o.tangentW = normalize(mul(world, float4(tangent, 0.0)).xyz);
+    o.normalW = normalize(mul(OBJECT_NORMAL_MATRIX, float4(normal, 0.0)).xyz);
+    o.tangentW = normalize(mul(OBJECT_WORLD, float4(tangent, 0.0)).xyz);
     o.bitangentW = cross(o.normalW, o.tangentW) * input.tangent.w;
     o.uv0 = input.uv0 + morph.uv0; // plan F4 Task 4: TEXCOORD_0 / 1 and COLOR_0 morph deltas (zero without them)
     o.uv1 = input.uv1 + morph.uv1;

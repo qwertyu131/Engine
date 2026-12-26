@@ -206,10 +206,10 @@ public:
         // Vulkan and D3D12 T2 (spirv, dxil); D3D11 T1 (dxbc SM 5.0, FL11_x) or T0 (dxbc SM 4.0, FL10_x; plan F2
         // Task 7).
         const std::string tier = "T" + std::to_string(dev_.caps().tier);
-        if (auto r = makePipeline(lit_, "pbr", tier + "_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0", true); !r) {
+        if (auto r = makePipeline(lit_, "pbr", tier + "_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0", true); !r) {
             return r;
         }
-        if (auto r = makePipeline(unlit_, "pbr", tier + "_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0", true); !r) {
+        if (auto r = makePipeline(unlit_, "pbr", tier + "_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0_INST0", true); !r) {
             return r;
         }
         if (auto r = makePipeline(sky_, "skybox", tierKey(dev_, "default"), false); !r) {

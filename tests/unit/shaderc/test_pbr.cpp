@@ -63,7 +63,8 @@ CompileRequest request(const std::string& entry, Stage stage, Target target, con
                    {"FG_MORPH", std::to_string(p.morph)},
                    {"FG_UNLIT", std::to_string(p.unlit)},
                    {"FG_CLEARCOAT_SHEEN_SPEC", "0"},
-                   {"FG_TRANSMISSION_VOLUME", "0"}};
+                   {"FG_TRANSMISSION_VOLUME", "0"},
+                   {"FG_INSTANCED", "0"}};
     return req;
 }
 

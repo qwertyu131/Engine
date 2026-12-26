@@ -45,7 +45,7 @@ struct DrawNode {
     bool nodeVisible = true;
     // Plan F6 Task 3, EXT_mesh_gpu_instancing: the instance of the node this draw is (index into asset::Node::instances;
     // -1 = a node without instancing). world = the node's world matrix x the instance's local TRS. Each instance is
-    // its own draw (FALLBACK "per-instance draws: instanced draw from F8").
+    // its own draw here; the renderer joins them again (renderer/InstanceBatches.h).
     int instance = -1;
 };
 

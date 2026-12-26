@@ -3,9 +3,10 @@
 // plan the capability resolver reports (Capabilities.h). name() reproduces the scripts/compile_shaders.py key of a
 // shader's axis list (KEY_NAMES: TIER -> T, FG_SKIN -> SKIN, FG_MORPH -> MORPH, FG_UNLIT -> UNLIT), the key a
 // .shaderpack entry / loose library directory carries:
-//   pbr    {TIER, FG_SKIN, FG_MORPH, FG_UNLIT, FG_CLEARCOAT_SHEEN_SPEC, FG_TRANSMISSION_VOLUME}
-//          "T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0" (plan F6 Task 4: KEY_NAMES LAYER / TRANS)
-//   shadow {TIER, FG_SKIN, FG_MORPH}            "T2_SKIN1_MORPH0"
+//   pbr    {TIER, FG_SKIN, FG_MORPH, FG_UNLIT, FG_CLEARCOAT_SHEEN_SPEC, FG_TRANSMISSION_VOLUME, FG_INSTANCED}
+//          "T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0_INST0" (plan F6 Task 4: KEY_NAMES LAYER / TRANS)
+//   shadow {TIER, FG_SKIN, FG_MORPH, FG_INSTANCED} "T2_SKIN1_MORPH0_INST0"
+// Plan F8 Task 7: FG_INSTANCED comes from the frame (InstanceBatches.h), never from permutationFor.
 // Fine features stay uniform branches inside a permutation (r.Lighting.Specular, sg.LightingQuality, ...): they never
 // change a key. Plan F6 Task 4: FG_CLEARCOAT_SHEEN_SPEC / FG_TRANSMISSION_VOLUME from the material (MaterialKeyBits).
 // Plan F6 Task 3: FG_UNLIT comes from the draw's material (MaterialKeyBits: KHR_materials_unlit and r.Material.Unlit).
@@ -27,6 +28,7 @@ enum FeatureGroup : uint8_t {
     FG_UNLIT = 4,
     FG_CLEARCOAT_SHEEN_SPEC = 8,
     FG_TRANSMISSION_VOLUME = 16,
+    FG_INSTANCED = 32, // plan F8 Task 7: not with FG_SKIN, not at T0
 };
 
 struct PermutationKey {
@@ -38,8 +40,9 @@ struct PermutationKey {
 };
 
 inline constexpr std::string_view kPbrAxes[] = {"TIER", "FG_SKIN", "FG_MORPH", "FG_UNLIT",
-                                                "FG_CLEARCOAT_SHEEN_SPEC", "FG_TRANSMISSION_VOLUME"}; // plan F6 Task 4
-inline constexpr std::string_view kShadowAxes[] = {"TIER", "FG_SKIN", "FG_MORPH"};
+                                                "FG_CLEARCOAT_SHEEN_SPEC", "FG_TRANSMISSION_VOLUME", "FG_INSTANCED"};
+inline constexpr std::string_view kShadowAxes[] = {"TIER", "FG_SKIN", "FG_MORPH", "FG_INSTANCED"};
+inline constexpr std::string_view kVelocityAxes[] = {"TIER", "FG_SKIN", "FG_MORPH"};
 
 // The material part of a draw's key (plan F6 Task 3). unlit = KHR_materials_unlit with r.Material.Unlit = 1; plan F6
 // Task 4: layer / transmission = the LAYER / TRANS feature groups (GpuModel.h materialKeyBits).
@@ -65,7 +68,7 @@ uint32_t pbrSamplerBudget(const MaterialKeyBits& material);
 // samplers > <limit>)", empty when nothing is dropped.
 MaterialKeyBits fitMaterialBindings(MaterialKeyBits material, const rhi::DeviceCaps& caps, std::string* why);
 
-// The inverse of name() for `axes` (pbr "T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0", shadow "T2_SKIN1_MORPH0"); nullopt when
+// The inverse of name() for `axes` (pbr "T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0_INST0", shadow "T2_SKIN1_MORPH0_INST0"); nullopt when
 // the text is not exactly such a key.
 std::optional<PermutationKey> parsePermutationKey(std::string_view key, std::span<const std::string_view> axes);
 

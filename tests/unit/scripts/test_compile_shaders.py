@@ -51,51 +51,55 @@ class FakeShaderc:
 
 
 class MatrixTest(unittest.TestCase):
-    def test_matrix_is_20_per_target_per_stage_dxbc_40(self) -> None:
+    def test_matrix_is_30_per_target_per_stage_dxbc_50(self) -> None:
         # Plan F2 Task 7: dxbc carries T0 (SM 4.0, D3D11 FL10_x) and T1 (SM 5.0, FL11_x). Plan F6 Task 4: per tier
         # 4 deform combinations x (1 unlit + 4 lit LAYER x TRANS) = 20 define sets (the "exclusive" rule drops UNLIT1
-        # with a lit group), so 20 per target and stage, dxbc 40.
+        # with a lit group), so 20 per target and stage, dxbc 40. Plan F8 Task 7: + 10 per T1 / T2 tier with FG_INSTANCED
+        # (2 deform combinations without SKIN x 5), none at T0 ("tierAxisOff"): 30, dxbc 20 + 30 = 50.
         perms = cs.load_permutations(PERMS)
         jobs = cs.expand_jobs(perms)
         # Plan F6 Task 5: the GLSL ES targets build 12 (no LAYER1, "targetAxisOff"); Task 7: 8 (no TRANS1 either).
-        self.assertEqual(len(jobs), (4 * 20 + 2 * 8 + 40) * 2)
+        self.assertEqual(len(jobs), (4 * 30 + 8 + 12 + 50) * 2)
         per = {}
         for j in jobs:
             per[(j.target, j.stage)] = per.get((j.target, j.stage), 0) + 1
-        self.assertEqual({k: v for k, v in per.items() if v != 20},
-                         {("dxbc", "vs"): 40, ("dxbc", "fs"): 40, ("glsl-es300", "vs"): 8, ("glsl-es300", "fs"): 8,
-                          ("glsl-es320", "vs"): 8, ("glsl-es320", "fs"): 8})
+        self.assertEqual({k: v for k, v in per.items() if v != 30},
+                         {("dxbc", "vs"): 50, ("dxbc", "fs"): 50, ("glsl-es300", "vs"): 8, ("glsl-es300", "fs"): 8,
+                          ("glsl-es320", "vs"): 12, ("glsl-es320", "fs"): 12})
         self.assertEqual(len(per), 14)
         self.assertEqual({t for j in jobs if j.target == "glsl-es300" for t in [j.defines["TIER"]]}, {"0"})
         self.assertEqual({t for j in jobs if j.target == "dxil" for t in [j.defines["TIER"]]}, {"2"})
         self.assertEqual({t for j in jobs if j.target == "wgsl" for t in [j.defines["TIER"]]}, {"1"})
         self.assertEqual({t for j in jobs if j.target == "dxbc" for t in [j.defines["TIER"]]}, {"0", "1"})
-        self.assertIn("T0_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0", {j.key for j in jobs if j.target == "dxbc"})
+        self.assertIn("T0_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0", {j.key for j in jobs if j.target == "dxbc"})
         keys = {j.key for j in jobs if j.target == "spirv"}
-        self.assertEqual(len(keys), 20)
-        self.assertIn("T2_SKIN1_MORPH1_UNLIT0_LAYER1_TRANS1", keys)
-        self.assertNotIn("T2_SKIN0_MORPH0_UNLIT1_LAYER1_TRANS0", keys)  # exclusive
-        self.assertNotIn("T2_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS1", keys)
+        self.assertEqual(len(keys), 30)
+        self.assertIn("T2_SKIN1_MORPH1_UNLIT0_LAYER1_TRANS1_INST0", keys)
+        self.assertNotIn("T2_SKIN0_MORPH0_UNLIT1_LAYER1_TRANS0_INST0", keys)  # exclusive
+        self.assertNotIn("T2_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS1_INST0", keys)
+        self.assertIn("T2_SKIN0_MORPH1_UNLIT0_LAYER1_TRANS1_INST1", keys)
+        self.assertNotIn("T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0_INST1", keys)
+        self.assertEqual({j.defines["TIER"] for j in jobs if j.defines["FG_INSTANCED"] == "1"}, {"1", "2"})
 
     def test_exclusive_drops_define_sets_where_both_axes_are_1(self) -> None:
         perms = json.loads(PERMS.read_text(encoding="utf-8"))
         self.assertEqual(perms["exclusive"], [["FG_UNLIT", "FG_CLEARCOAT_SHEEN_SPEC"],
-                                              ["FG_UNLIT", "FG_TRANSMISSION_VOLUME"]])
+                                              ["FG_UNLIT", "FG_TRANSMISSION_VOLUME"], ["FG_SKIN", "FG_INSTANCED"]])
         self.assertNotIn("fixed", perms)
         per_tier = [j for j in cs.expand_jobs(perms, targets=["spirv"]) if j.entry == "PSMain"]
-        self.assertEqual(len(per_tier), 20)
+        self.assertEqual(len(per_tier), 30)
         for j in per_tier:
             self.assertFalse(j.defines["FG_UNLIT"] == "1" and
                              "1" in (j.defines["FG_CLEARCOAT_SHEEN_SPEC"], j.defines["FG_TRANSMISSION_VOLUME"]), j.key)
-        del perms["exclusive"]  # without the rule: 2^5 = 32
-        self.assertEqual(len([j for j in cs.expand_jobs(perms, targets=["spirv"]) if j.entry == "PSMain"]), 32)
+        del perms["exclusive"]  # without the rule: 2^6 = 64
+        self.assertEqual(len([j for j in cs.expand_jobs(perms, targets=["spirv"]) if j.entry == "PSMain"]), 64)
 
     def test_glsl_es_targets_build_no_layer_keys(self) -> None:
         # Plan F6 Task 5 (accepted for F6 only, plan owner decision answer 3, 2026-12-05): GLSL ES flattens (space, index) to
         # space * 16 + index, and the LAYER bindings (space2 t12..t21, s22..s26) do not fit 16 per space. The
         # "targetAxisOff" rule drops the LAYER1 define sets of glsl-es300 / glsl-es320; plan F6 Task 7 (the same answer:
         # "no TRANS1") also the TRANS1 ones (space2 t27..t30, s31, s32): 4 deform x (1 unlit + 1 lit) = 8 per tier there,
-        # every other target keeps 20.
+        # + 4 INST1 at T1; every other target keeps 30.
         perms = cs.load_permutations(PERMS)
         self.assertEqual({(e["target"], e["axis"]) for e in perms["targetAxisOff"]},
                          {("glsl-es300", "FG_CLEARCOAT_SHEEN_SPEC"), ("glsl-es320", "FG_CLEARCOAT_SHEEN_SPEC"),
@@ -104,7 +108,7 @@ class MatrixTest(unittest.TestCase):
         per: dict[str, int] = {}
         for j in jobs:
             per[j.target] = per.get(j.target, 0) + 1
-        self.assertEqual(per, {"dxil": 20, "spirv": 20, "msl": 20, "dxbc": 40, "glsl-es320": 8, "wgsl": 20,
+        self.assertEqual(per, {"dxil": 30, "spirv": 30, "msl": 30, "dxbc": 50, "glsl-es320": 12, "wgsl": 30,
                                "glsl-es300": 8})
         for j in jobs:
             if j.target.startswith("glsl-es"):
@@ -126,6 +130,18 @@ class MatrixTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "targetAxisOff: .* needs a reason"):
             cs.check_permutations(perms)
 
+    def test_tier_axis_off(self) -> None:
+        # Plan F8 Task 7: no key with FG_INSTANCED at T0 (no storage buffers there).
+        perms = json.loads(PERMS.read_text(encoding="utf-8"))
+        self.assertEqual([(e["TIER"], e["axis"]) for e in perms["tierAxisOff"]], [(0, "FG_INSTANCED")])
+        for entry, message in (({"TIER": 0, "axis": "FG_NO_SUCH_AXIS", "reason": "x"}, "unknown axis FG_NO_SUCH_AXIS"),
+                               ({"TIER": 3, "axis": "FG_UNLIT", "reason": "x"}, "unknown TIER 3"),
+                               ({"TIER": 0, "axis": "TIER", "reason": "x"}, "TIER cannot be switched off"),
+                               ({"TIER": 0, "axis": "FG_UNLIT"}, "needs a reason")):
+            perms["tierAxisOff"] = [entry]
+            with self.assertRaisesRegex(ValueError, f"tierAxisOff: .*{message}"):
+                cs.check_permutations(perms)
+
     def test_exclusive_names_must_be_axes(self) -> None:
         perms = json.loads(PERMS.read_text(encoding="utf-8"))
         perms["exclusive"] = [["FG_UNLIT", "FG_NO_SUCH_AXIS"]]
@@ -140,17 +156,18 @@ class MatrixTest(unittest.TestCase):
 
     def test_budget_is_32_per_tier_per_target_per_stage(self) -> None:
         # Spec K-A: <= 64 keys per shader per target; dxbc has two tiers, so 32 define sets per tier, counted after the
-        # exclusive rule (plan F6 Task 4: 20).
+        # exclusive rule (plan F6 Task 4: 20; plan F8 Task 7: 30, no room for another axis).
         perms = json.loads(PERMS.read_text(encoding="utf-8"))
-        perms["axes"]["FG_EXTRA"] = [0, 1]  # 40 define sets per tier
-        with self.assertRaisesRegex(ValueError, "dxil: 40 define sets per tier per stage > 32"):
+        perms["axes"]["FG_EXTRA"] = [0, 1]  # 60 define sets per tier
+        with self.assertRaisesRegex(ValueError, "dxil: 60 define sets per tier per stage > 32"):
             cs.check_permutations(perms)
 
     def test_defines_are_in_canonical_order(self) -> None:
         jobs = cs.expand_jobs(cs.load_permutations(PERMS))
         self.assertEqual(list(jobs[0].defines),
-                         ["TIER", "FG_SKIN", "FG_MORPH", "FG_UNLIT", "FG_CLEARCOAT_SHEEN_SPEC", "FG_TRANSMISSION_VOLUME"])
-        self.assertEqual(jobs[0].key, "T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0")
+                         ["TIER", "FG_SKIN", "FG_MORPH", "FG_UNLIT", "FG_CLEARCOAT_SHEEN_SPEC", "FG_TRANSMISSION_VOLUME",
+                          "FG_INSTANCED"])
+        self.assertEqual(jobs[0].key, "T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0")
 
     def test_excluded_must_be_complement_of_tiers(self) -> None:
         perms = json.loads(PERMS.read_text(encoding="utf-8"))
@@ -178,28 +195,29 @@ class RunTest(unittest.TestCase):
             # Plan F6 Task 4: 20 define sets per tier (dxbc 40): (6 x 20 + 40) x 2 entries = 320; msl 40 PENDING-CI.
             # Plan F6 Task 5: the two GLSL ES targets build 12 (no LAYER1): (4 x 20 + 2 x 12 + 40) x 2 = 288.
             # Plan F6 Task 7: 8 (no TRANS1 either): (4 x 20 + 2 x 8 + 40) x 2 = 272.
-            self.assertEqual(s["total"], 272)
-            self.assertEqual(s["ok"], 232)
+            # Plan F8 Task 7: + INST1: (4 x 30 + 8 + 12 + 50) x 2 = 380, msl 60.
+            self.assertEqual(s["total"], 380)
+            self.assertEqual(s["ok"], 320)
             self.assertEqual(s["failed"], [])
-            self.assertEqual(len(s["pendingCi"]), 40)
+            self.assertEqual(len(s["pendingCi"]), 60)
             self.assertTrue(all("msl" in p for p in s["pendingCi"]))
             self.assertIsInstance(s["msTotal"], (int, float))
-            self.assertEqual(len(s["items"]), 272)
+            self.assertEqual(len(s["items"]), 380)
             self.assertEqual(s["items"][0]["bytes"], 10)
             # One output directory per (target, permutation): nothing overwritten.
             dirs = {c[c.index("--out") + 1] for c in fake.calls}
-            self.assertEqual(len(dirs), 136)  # plan F6 Task 5: 160 - 2 GLSL ES x 8 LAYER1; Task 7: - 2 x 4 TRANS1
+            self.assertEqual(len(dirs), 190)  # plan F6 Task 5: 160 - 2 GLSL ES x 8 LAYER1; Task 7: - 2 x 4 TRANS1
             self.assertTrue(all("--validate" in c for c in fake.calls))
 
     def test_failure_exits_1_and_is_listed(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "out"
-            fake = FakeShaderc(fail={("wgsl", "PSMain", "T1_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0")})
+            fake = FakeShaderc(fail={("wgsl", "PSMain", "T1_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0_INST0")})
             rc, _ = self.run_main(fake, out)
             self.assertEqual(rc, 1)
             s = json.loads((out / "summary.json").read_text(encoding="utf-8"))
             self.assertEqual(len(s["failed"]), 1)
-            self.assertEqual(s["failed"][0]["id"], "wgsl/T1_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0/PSMain")
+            self.assertEqual(s["failed"][0]["id"], "wgsl/T1_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0_INST0/PSMain")
             self.assertIn("dxc failed", s["failed"][0]["error"])
             self.assertEqual(s["ok"] + len(s["failed"]) + len(s["pendingCi"]), s["total"])
 
@@ -258,13 +276,14 @@ class LibraryTest(unittest.TestCase):
             # splat/composite, 2 targets x 2 entries + the dxbc T0 variant (2) each. Plan F6b Task 4, 2 targets each:
             # splat/{splat_gpu 2, prepare 1, sort_count 1, sort_scan 3, sort_scatter 1} entries. Plan F8 Task 3:
             # post/tonemap_pass and post/upscale, 2 targets x 2 entries + the dxbc T0 variant (2) each.
-            self.assertEqual(s["total"], 120 + 4 + 6 + 6 + 6 + 4 + 4 * 4 + 6 + 12 + 24 + 6 + 4 + 2 * (2 + 2 + 5) + 2 * 6 + 2 * 8 + 2 * 6 + 2 * 2 + 2 * 8)
+            # Plan F8 Task 7: INST1 adds 10 define sets to pbr and 2 to shadow, for spirv T2 and dxbc T1 each.
+            self.assertEqual(s["total"], 48 + 120 + 4 + 6 + 6 + 6 + 4 + 4 * 4 + 6 + 12 + 24 + 6 + 4 + 2 * (2 + 2 + 5) + 2 * 6 + 2 * 8 + 2 * 6 + 2 * 2 + 2 * 8)
             self.assertEqual(s["failed"], [])
             self.assertEqual({i["target"] for i in s["items"]}, {"spirv", "dxbc"})
             dirs = {Path(c[c.index("--out") + 1]).relative_to(out).as_posix() for c in fake.calls}
-            self.assertIn("pbr/spirv/T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0", dirs)
-            self.assertIn("pbr/dxbc/T1_SKIN1_MORPH1_UNLIT1_LAYER0_TRANS0", dirs)
-            self.assertIn("pbr/dxbc/T0_SKIN0_MORPH0_UNLIT0_LAYER1_TRANS1", dirs)
+            self.assertIn("pbr/spirv/T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0", dirs)
+            self.assertIn("pbr/dxbc/T1_SKIN1_MORPH1_UNLIT1_LAYER0_TRANS0_INST0", dirs)
+            self.assertIn("pbr/dxbc/T0_SKIN0_MORPH0_UNLIT0_LAYER1_TRANS1_INST0", dirs)
             self.assertIn("color_triangle/dxbc/default-t0", dirs)
             self.assertIn("skybox/dxbc/default-t0", dirs)
             self.assertIn("triangle/spirv/default", dirs)
@@ -276,8 +295,8 @@ class LibraryTest(unittest.TestCase):
             self.assertIn("prefilter_ggx/spirv/default", dirs)
             self.assertIn("background/dxbc/default-t0", dirs)
             self.assertIn("depth_sample/dxbc/default-t0", dirs)
-            self.assertIn("shadow/spirv/T2_SKIN1_MORPH1", dirs)
-            self.assertIn("shadow/dxbc/T0_SKIN0_MORPH0", dirs)
+            self.assertIn("shadow/spirv/T2_SKIN1_MORPH1_INST0", dirs)
+            self.assertIn("shadow/dxbc/T0_SKIN0_MORPH0_INST0", dirs)
             self.assertIn("splat/spirv/default", dirs)
             self.assertIn("composite/dxbc/default-t0", dirs)
             self.assertIn("prepare/spirv/default", dirs)
@@ -286,19 +305,20 @@ class LibraryTest(unittest.TestCase):
             self.assertIn("compute_probe/spirv/default", dirs)
             self.assertIn("tile_clear/spirv/default", dirs)
             self.assertIn("tile_clear/dxbc/default-t0", dirs)
-            self.assertIn("pbr/spirv/T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0/PSMain", {i["id"] for i in s["items"]})
+            self.assertIn("pbr/spirv/T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0/PSMain", {i["id"] for i in s["items"]})
 
     def test_library_totals_and_dxil_for_every_shader(self) -> None:
         # Plan F7 Task 1: every shader of the library has a dxil target with one key per T2 define set: the 12 files that
         # had none add 28 jobs to the F6 totals 406 / 358 / 0 / 48. A wrong total here means the plan's gate line changes.
-        # Plan F6b's shaders (merged for F8) add 81 jobs, 14 of them msl. Plan F8 Task 3 adds 20, 4 of them msl.
+        # Plan F6b's shaders (merged for F8) add 81 jobs, 14 of them msl. Plan F8 Task 3 adds 20, 4 of them msl. Plan F8 Task 7 (INST1)
+        # adds 132, 24 of them msl.
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "lib"
             rc, text = self.run_main(FakeShaderc(), out, ["--library", str(LIBRARY)])
             self.assertEqual(rc, 0, text)
             s = json.loads((out / "summary.json").read_text(encoding="utf-8"))
-            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (575, 499, 0, 76))
-            self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 76)
+            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (707, 607, 0, 100))
+            self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 100)
             by_shader: dict[str, dict[str, set[tuple[str, str]]]] = {}
             for i in s["items"]:
                 by_shader.setdefault(i["shader"], {}).setdefault(i["target"], set()).add((i["entry"], i["key"]))
