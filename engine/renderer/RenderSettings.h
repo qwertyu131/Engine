@@ -124,6 +124,9 @@ struct RenderCVars {
     CVar* iblSheenAlbedoLut;
     CVar* hdrForce;      // r.HDR.Force (plan F8 Task 3, PostChain.h): 1 = the HDR path with every effect off
     CVar* upscaleFilter; // r.Upscale.Filter: CatmullRom | Bilinear (T0: always bilinear)
+    CVar* instancing;    // r.Instancing.Enable (plan F8 Task 7, InstanceBatches.h)
+    CVar* clustered;     // r.Lighting.Clustered (plan F8 Task 8, Clusters.h)
+    CVar* mergeCasters;  // r.Shadow.MergeCasters (plan F8 Task 8, Shadows.h)
     // Plan F8: registered by engine/settings.
     CVar* taaEnable;
     CVar* taaSamples;       // r.TAA.Samples, registered here (plan F8 Task 5)
@@ -176,6 +179,8 @@ struct LightingSettings {
     float shadowDistance = 100.0f;
     uint32_t maxPointShadows = 10; // r.Shadow.MaxPointLights (plan F5 Task 5)
     bool shadowCache = true;       // r.Shadow.Cache (plan F5 Task 5; default 1 from plan F6 Task 1)
+    bool clustered = false;        // r.Lighting.Clustered (plan F8 Task 8, Clusters.h); T1 / T2
+    bool mergeCasters = true;      // r.Shadow.MergeCasters (plan F8 Task 8, Shadows.h); T1 / T2
 };
 LightingSettings effectiveLighting();
 

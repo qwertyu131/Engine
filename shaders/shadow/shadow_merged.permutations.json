@@ -1,0 +1,76 @@
+{
+  "comment": "Merged shadow casters (plan F8 Task 8, shaders/shadow/shadow_merged.hlsl). Axis: TIER. No TIER 0: a T0 device has no storage buffers and draws every caster by itself.",
+  "source": "shaders/shadow/shadow_merged.hlsl",
+  "entries": [
+    {
+      "entry": "VSMain",
+      "stage": "vs"
+    },
+    {
+      "entry": "PSMain",
+      "stage": "fs"
+    }
+  ],
+  "axes": {
+    "TIER": [
+      1,
+      2
+    ]
+  },
+  "targets": {
+    "dxil": {
+      "tiers": [
+        2
+      ],
+      "backend": "D3D12"
+    },
+    "spirv": {
+      "tiers": [
+        2
+      ],
+      "backend": "Vulkan 1.2+"
+    },
+    "msl": {
+      "tiers": [
+        2
+      ],
+      "backend": "Metal 3"
+    },
+    "dxbc": {
+      "tiers": [
+        1
+      ],
+      "backend": "D3D11 FL11_x (SM 5.0)"
+    }
+  },
+  "excluded": [
+    {
+      "target": "dxil",
+      "TIER": [
+        1
+      ],
+      "reason": "D3D12 is T2 (spec 6.1)"
+    },
+    {
+      "target": "spirv",
+      "TIER": [
+        1
+      ],
+      "reason": "Vulkan 1.2+ is T2 (spec 6.1)"
+    },
+    {
+      "target": "msl",
+      "TIER": [
+        1
+      ],
+      "reason": "Metal 3 is T2 (spec 6.1)"
+    },
+    {
+      "target": "dxbc",
+      "TIER": [
+        2
+      ],
+      "reason": "D3D11 is not T2 (spec 6.1)"
+    }
+  ]
+}

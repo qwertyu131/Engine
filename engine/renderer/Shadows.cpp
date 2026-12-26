@@ -96,6 +96,126 @@ std::vector<uint32_t> casterIndicesInTile(const ShadowTile& tile, std::span<cons
     return out;
 }
 
+namespace {
+
+// 10 bits of x, y and z, interleaved.
+uint32_t mortonCode(const Vec3& p, const Vec3& lo, const Vec3& hi) {
+    uint32_t code = 0;
+    for (int k = 0; k < 3; ++k) {
+        const float extent = hi[k] - lo[k];
+        const float t = extent > 0.0f ? std::clamp((p[k] - lo[k]) / extent, 0.0f, 1.0f) : 0.0f;
+        const auto cell = static_cast<uint32_t>(t * 1023.0f);
+        for (int b = 0; b < 10; ++b) {
+            code |= (cell >> b & 1u) << (3 * b + k);
+        }
+    }
+    return code;
+}
+
+struct MergedVertex {
+    float position[3];
+    uint32_t caster;
+};
+static_assert(sizeof(MergedVertex) == 16);
+
+} // namespace
+
+void MergedCasters::release(rhi::IDevice& device) {
+    for (rhi::BufferHandle* b : {&vertices, &indices, &matrices}) {
+        if (*b) {
+            device.destroy(*b);
+        }
+        *b = {};
+    }
+}
+
+Result<MergedCasters> mergeCasters(rhi::IDevice& device, std::span<const MergeInput> inputs) {
+    MergedCasters m;
+    uint64_t vertexCount = 0, indexCount = 0;
+    Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    for (const MergeInput& in : inputs) {
+        vertexCount += in.positions.size();
+        indexCount += in.indices.size();
+        for (int k = 0; k < 3; ++k) {
+            lo[k] = std::min(lo[k], in.centre[k]);
+            hi[k] = std::max(hi[k], in.centre[k]);
+        }
+    }
+    if (indexCount == 0 || indexCount > kMaxMergedIndices || vertexCount > kMaxMergedIndices) {
+        return m;
+    }
+    std::vector<std::pair<uint32_t, uint32_t>> order; // Morton code, input
+    for (uint32_t i = 0; i < inputs.size(); ++i) {
+        order.emplace_back(mortonCode(inputs[i].centre, lo, hi), i);
+    }
+    std::sort(order.begin(), order.end());
+    std::vector<MergedVertex> vertices;
+    std::vector<uint32_t> indices;
+    vertices.reserve(vertexCount);
+    indices.reserve(indexCount);
+    for (uint32_t c = 0; c < order.size(); ++c) {
+        const MergeInput& in = inputs[order[c].second];
+        const auto base = static_cast<uint32_t>(vertices.size());
+        m.firstIndex.push_back(static_cast<uint32_t>(indices.size()));
+        m.indexCount.push_back(static_cast<uint32_t>(in.indices.size()));
+        m.worlds.push_back(in.world);
+        m.source.push_back(order[c].second);
+        for (const Vec3& p : in.positions) {
+            vertices.push_back({{p[0], p[1], p[2]}, c});
+        }
+        for (const uint32_t i : in.indices) {
+            indices.push_back(base + i);
+        }
+    }
+    const auto make = [&](rhi::BufferHandle& out, std::span<const std::byte> data, rhi::BufferUsage usage, const char* name) -> Result<void> {
+        rhi::BufferDesc bd;
+        bd.size = data.size();
+        bd.usage = usage;
+        bd.debugName = name;
+        auto b = device.createBuffer(bd, data);
+        if (!b) {
+            m.release(device);
+            return std::unexpected(b.error());
+        }
+        out = *b;
+        m.bytes += data.size();
+        return {};
+    };
+    if (auto r = make(m.vertices, std::as_bytes(std::span(vertices)), rhi::BufferUsage::Vertex, "merged casters"); !r) {
+        return std::unexpected(r.error());
+    }
+    if (auto r = make(m.indices, std::as_bytes(std::span(indices)), rhi::BufferUsage::Index, "merged caster indices"); !r) {
+        return std::unexpected(r.error());
+    }
+    if (auto r = make(m.matrices, std::as_bytes(std::span(m.worlds)), rhi::BufferUsage::Storage, "merged caster matrices"); !r) {
+        return std::unexpected(r.error());
+    }
+    return m;
+}
+
+std::vector<IndexRange> mergedRanges(const MergedCasters& m, std::span<const uint32_t> casters, const std::vector<bool>& drawable) {
+    std::vector<IndexRange> out;
+    uint32_t previous = 0;
+    for (const uint32_t c : casters) {
+        bool joins = !out.empty();
+        if (joins) {
+            IndexRange& r = out.back();
+            joins = m.firstIndex[c] - (r.first + r.count) <= kMaxGapIndices;
+            for (uint32_t between = previous + 1; joins && between < c; ++between) {
+                joins = drawable[between];
+            }
+            if (joins) {
+                r.count = m.firstIndex[c] + m.indexCount[c] - r.first;
+            }
+        }
+        if (!joins) {
+            out.push_back({m.firstIndex[c], m.indexCount[c]});
+        }
+        previous = c;
+    }
+    return out;
+}
+
 ShadowPlan planShadows(const std::vector<SceneLight>& lights, const LightingSettings& s, const ShadowCamera& cam,
                        const ShadowSceneBounds& bounds, uint32_t maxAtlasSize) {
     ShadowPlan plan;

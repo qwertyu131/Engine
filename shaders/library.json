@@ -18,6 +18,7 @@
     "shaders/test/buffer_view.permutations.json",
     "shaders/shadow/permutations.json",
     "shaders/shadow/tile_clear.permutations.json",
+    "shaders/shadow/shadow_merged.permutations.json",
     "shaders/splat/splat.permutations.json",
     "shaders/splat/composite.permutations.json",
     "shaders/splat/splat_gpu.permutations.json",

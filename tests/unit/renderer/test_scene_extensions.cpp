@@ -187,6 +187,7 @@ TEST_CASE("KHR_node_visibility: CubeVisibility hides the red subtree; the pointe
     const eng::Image t125 = renderAt(f, 1.25); // key 1.0 -> visible 1
     CHECK(count(t125, isBlue) > 100);
     REQUIRE(f.r->addLight(f.scene, sun()).has_value());
+    restore.set("r.Shadow.MergeCasters", "0"); // the counts below are one draw per caster; merged: test_clusters.cpp
     const uint32_t shown = shadowDraws(f, 0.25), hidden = shadowDraws(f, 0.75);
     CAPTURE(shown);
     CAPTURE(hidden);
@@ -198,6 +199,7 @@ TEST_CASE("KHR_node_visibility: CubeVisibility hides the red subtree; the pointe
     Fixture all = open(withoutVisibility("CubeVisibility"));
     Restore restoreAll{*all.r};
     restoreAll.set("r.Shadow.Cache", "0");
+    restoreAll.set("r.Shadow.MergeCasters", "0");
     CHECK(count(renderAt(all, 0.25), isRed) > 100);
     REQUIRE(all.r->addLight(all.scene, sun()).has_value());
     const uint32_t every = shadowDraws(all, 0.25);

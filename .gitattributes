@@ -17,3 +17,6 @@ tests/assets/f06b/** -text
 
 # F16 interactivity fixtures (scripts/make_f16_assets.py --check compares bytes).
 tests/assets/f16/** -text
+
+# F8 geometry fixtures (scripts/make_f08_assets.py --check compares bytes).
+tests/assets/f08/** -text

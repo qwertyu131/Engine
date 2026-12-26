@@ -23,6 +23,9 @@ struct DrawItem {
     bool flipWinding = false; // negative-determinant world transform
     rhi::BufferHandle vertices; // stream 0: the primitive's, or its CPU-deformed copy (plan F4 Task 4)
     float distance = 0.0f;  // camera -> world bounds centre
+    // Plan F8 Task 7: above 1 = the first of a batch, with FG_INSTANCED in `groups` and its slot in InstanceBuffers::draw().
+    uint32_t instances = 1;
+    uint32_t instanceDraw = 0;
 };
 
 struct DrawLists {

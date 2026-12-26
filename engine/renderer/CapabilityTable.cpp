@@ -48,7 +48,7 @@ enum class Detail : uint8_t {
     Skin,              // F4 texts: "CPU skinning: <where>: <reason>", "uniform array (<= N joints)", "storage buffer"
     Morph,             // "CPU morph: ...", "vertex attributes (<= N position-only targets)", "storage buffer"
     Pointer,           // "<kinds> properties"
-    Lights,            // reference mode / r.Lighting.Punctual / r.Lighting.MaxLights, "forward, <= N lights per object"
+    Lights,            // reference mode / r.Lighting.Punctual / r.Lighting.MaxLights, "forward, <= N lights per object" or clustered
     Ibl,               // r.IBL.Environment = builtin: the CPU gradient
     ShadowDirectional, // "<n> cascades, <res> px tiles, <filter>, <distance> m"
     ShadowSpot,        // "<res> px tile, <filter>"
@@ -96,7 +96,8 @@ constexpr Cell kStorage{S::On, "storage buffer"};
 constexpr Cell kComputed{S::On, ""};
 constexpr Cell kComputedFallback{S::Fallback, ""};
 constexpr Cell kDecode{S::On, "CPU decode"};
-constexpr Cell kClustered{S::Fallback, "forward: clustered lighting from F8"};
+constexpr Cell kClustered{S::On, "16 x 9 x 24 clusters, <= 1024 lights"}; // plan F8 Task 8
+constexpr Cell kForward{S::Fallback, "forward, 8 lights: no storage buffers"};
 constexpr Cell kSpecular{S::On, "GGX specular lobe"};
 constexpr Cell kIrradiance{S::On, "irradiance map"};
 constexpr Cell kOcclusion{S::On, "glTF occlusion texture"};
@@ -108,7 +109,8 @@ constexpr Cell kUvTransform{S::On, "shader-only UV matrix (base texture slots; e
 constexpr Cell kUnlit{S::On, "shader-only (UNLIT key)"};          // plan F6 Task 3
 constexpr Cell kUniform{S::On, "shader-only (uniform)"};            // plan F6 Task 3: a base-key uniform
 constexpr Cell kVisibility{S::On, "per-frame: hidden subtrees skip draws, shadow casters and lights"};
-constexpr Cell kInstancing{S::Fallback, "per-instance draws: instanced draw from F8"};
+constexpr Cell kInstancing{S::On, "instanced draws (storage buffer)"}; // plan F8 Task 7
+constexpr Cell kNoInstancing{S::Fallback, "per-instance draws: no vertex storage buffers"};
 constexpr Cell kSplatCpu{S::Fallback, "CPU sort"}; // Detail::Splats (plan F6b Task 3)
 constexpr Cell kSplatGpu{S::On, "GPU sort"};       // plan F6b Task 4
 constexpr Cell kGraph{S::On, "behaviour graph"}; // plan F16 Task 6
@@ -135,7 +137,7 @@ constexpr CapabilityRow kRows[] = {
         "", Detail::Pointer},
     {"KHR_lights_punctual", {kComputed, kComputed, kComputed}, CapsReq::None, kComputed, "r.Lighting.Punctual", kNone,
         Use::AnyLight, "", Detail::Lights},
-    {"clustered lighting", {kClustered, kClustered, kClustered}, CapsReq::None, kClustered, "r.Lighting.Clustered",
+    {"clustered lighting", {kForward, kClustered, kClustered}, CapsReq::None, kClustered, "r.Lighting.Clustered",
         {"0", S::Off, ""}, Use::AnyLight, "", Detail::None},
     {"punctual specular", {kSpecular, kSpecular, kSpecular}, CapsReq::None, kSpecular, "r.Lighting.Specular",
         {"0", S::Off, ""}, Use::AnyLight, "", Detail::None},
@@ -182,9 +184,8 @@ constexpr CapabilityRow kRows[] = {
         Use::Extension, "KHR_materials_ior", Detail::None},
     {"KHR_node_visibility", {kVisibility, kVisibility, kVisibility}, CapsReq::None, kVisibility, "", kNone,
         Use::Extension, "KHR_node_visibility", Detail::None},
-    // Spec §6.2: T1 / T2 ON -> FALLBACK until F8 (hardware instancing: one instanced draw per mesh, the K-E high-fps
-    // goal; plan F6 Global Constraints, plan owner decision 2026-12-04).
-    {"EXT_mesh_gpu_instancing", {kInstancing, kInstancing, kInstancing}, CapsReq::None, kInstancing, "", kNone,
+    {"EXT_mesh_gpu_instancing", {kNoInstancing, kInstancing, kInstancing}, CapsReq::VertexStorageBuffers, kNoInstancing,
+        "r.Instancing.Enable", {"0", S::Fallback, "per-instance draws: r.Instancing.Enable = 0"},
         Use::Extension, "EXT_mesh_gpu_instancing", Detail::None},
     // Plan F6 Task 4: one row per remaining material extension (they replace the F5 "transmission" row). Each is OFF
     // "renders from F6, Task <n>" until its task renders it (kMaterialExt), which wins over its cvar's 0 (the cvar cannot
@@ -416,6 +417,7 @@ bool referenceRow(FeatureStatus& out, const CapabilityRow& row) {
         {"r.AO.Mode", S::On, "reference mode: glTF occlusion texture only"},
         {"r.IBL.DiffuseMode", S::On, "reference mode: irradiance map"},
         {"r.Lighting.Clustered", S::Off, "reference mode: forward lighting"},
+        {"r.Instancing.Enable", S::Fallback, "reference mode: per-instance draws"},
     };
     if (row.cvar.empty() || !renderCVars().referenceMode->getBool()) {
         return false;
@@ -474,8 +476,10 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
         }
         const uint32_t tierMax = in.caps.tier == 0 ? kMaxLightsT0 : kMaxLightsT12;
         out.state = S::On;
-        out.detail = std::format("forward, <= {} lights per object (r.Lighting.MaxLights)",
-                                 std::min<uint32_t>(uint32_t(maxLights), tierMax));
+        out.detail = std::format("{} (r.Lighting.MaxLights)",
+                                 in.caps.tier > 0 && c.clustered->getBool()
+                                     ? std::format("clustered, <= {} lights per cluster", std::min<uint32_t>(uint32_t(maxLights), tierMax))
+                                     : std::format("forward, <= {} lights per object", std::min<uint32_t>(uint32_t(maxLights), tierMax)));
         return;
     }
     case Detail::Ibl:

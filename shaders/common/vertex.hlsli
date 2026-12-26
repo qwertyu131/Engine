@@ -52,6 +52,9 @@ struct VSInput
 #if FG_MORPH && TIER >= 1
     uint vertexId : SV_VertexID;
 #endif
+#if FG_INSTANCED
+    uint instanceId : SV_InstanceID;
+#endif
 };
 
 struct VSOutput

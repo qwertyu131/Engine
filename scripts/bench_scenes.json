@@ -1,5 +1,5 @@
 {
-  "comment": "K-E bench scenes (plan F5 Task 1; the F4 set of worklist f04.t08, build/f4_t8/bench.py). Paths are repo-relative; args follow --scene. Sponza uses the f03.t08 light set: one sun and 8 point lights. Plan F5 Task 6: reference-sg2 = the K-E reference scene (tests/assets/f05/reference_scene.gltf, glTF camera 0) at High: sg.ShadowQuality=2 and sg.LightingQuality=2 as --cvar (the F4 gate binary has these two cvars but not --sg; the other five groups change no image or cost yet). Plan F6 Task 7: DragonAttenuation (KHR_materials_transmission + volume: the transmission pass at r.Transmission.Quality 3, reference mode) was the new baseline scene of F6; it is gated from F7 on. Plan F6b Task 5: splats-1m-sg2 = 1,000,000 splats (KHR_gaussian_splatting, SH degree 3) at sg.EffectsQuality=2, seen by the file's own camera (the overdraw of 20..30 is defined there); 30 warm-up frames, because the first frame uploads the splats. Its baseline binary is the F6b one (the F6 binary draws the file as points). Plan F8 Task 1: the pinned scenes measure what they measured before F8 (tests/golden/f08/pins.json); a pass against the F6 or F6b binary needs --only-backend vulkan --only-backend d3d11 (no d3d12 there). reference-high and reference-high-87 are the reference scene with all seven groups at 2, unpinned, at 100 and 87 % screen percentage: only for --absolute, 8.33 ms at 2560x1440 (spec K-E: 120 fps at High).",
+  "comment": "K-E bench scenes (plan F5 Task 1; the F4 set of worklist f04.t08, build/f4_t8/bench.py). Paths are repo-relative; args follow --scene. Sponza uses the f03.t08 light set: one sun and 8 point lights. Plan F5 Task 6: reference-sg2 = the K-E reference scene (tests/assets/f05/reference_scene.gltf, glTF camera 0) at High: sg.ShadowQuality=2 and sg.LightingQuality=2 as --cvar (the F4 gate binary has these two cvars but not --sg; the other five groups change no image or cost yet). Plan F6 Task 7: DragonAttenuation (KHR_materials_transmission + volume: the transmission pass at r.Transmission.Quality 3, reference mode) was the new baseline scene of F6; it is gated from F7 on. Plan F6b Task 5: splats-1m-sg2 = 1,000,000 splats (KHR_gaussian_splatting, SH degree 3) at sg.EffectsQuality=2, seen by the file's own camera (the overdraw of 20..30 is defined there); 30 warm-up frames, because the first frame uploads the splats. Its baseline binary is the F6b one (the F6 binary draws the file as points). Plan F8 Task 1: the pinned scenes measure what they measured before F8 (tests/golden/f08/pins.json); a pass against the F6 or F6b binary needs --only-backend vulkan --only-backend d3d11 (no d3d12 there). reference-high and reference-high-87 are the reference scene with all seven groups at 2, unpinned, at 100 and 87 % screen percentage: only for --absolute, 8.33 ms at 2560x1440 (spec K-E: 120 fps at High). Plan F8 Task 8: sponza-nocache = Sponza with every shadow tile drawn in every frame, binary B with merged casters; lights-512 = 512 point lights without shadows, binary B clustered (the forward loop of A draws at most 64 of them per object); 30 warm-up frames, because slow first frames on d3d12 with validation hid the difference.",
   "scenes": [
     {
       "name": "DamagedHelmet",
@@ -22,6 +22,33 @@
         "--light", "type=point:pos=10,2,-2.5:color=1,0.8,0.6:intensity=20",
         "--light", "type=point:pos=10,2,2.5:color=1,0.8,0.6:intensity=20"
       ],
+      "backends": ["vulkan", "d3d11", "d3d12"],
+      "pins": true
+    },
+    {
+      "name": "sponza-nocache",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/Sponza/glTF/Sponza.gltf",
+      "args": [
+        "--light", "type=directional:dir=0.2,-1,0.25:intensity=3:name=sun",
+        "--light", "type=point:pos=-10,2,-2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=-10,2,2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=-3.5,2,-2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=-3.5,2,2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=3.5,2,-2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=3.5,2,2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=10,2,-2.5:color=1,0.8,0.6:intensity=20",
+        "--light", "type=point:pos=10,2,2.5:color=1,0.8,0.6:intensity=20",
+        "--cvar", "r.Shadow.Cache=0"
+      ],
+      "argsB": ["--cvar", "r.Shadow.MergeCasters=1"],
+      "backends": ["vulkan", "d3d11", "d3d12"],
+      "pins": true
+    },
+    {
+      "name": "lights-512",
+      "scene": "tests/assets/f08/lights_512.gltf",
+      "args": ["--gltf-camera", "0", "--cvar", "r.Shadow.Enable=0", "--cvar", "r.Bench.WarmupFrames=30"],
+      "argsB": ["--cvar", "r.Lighting.Clustered=1"],
       "backends": ["vulkan", "d3d11", "d3d12"],
       "pins": true
     },

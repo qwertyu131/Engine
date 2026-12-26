@@ -18,6 +18,8 @@
 // no shadow (warned once per renderer).
 #include "Lights.h"
 #include "RenderSettings.h"
+#include "core/Result.h"
+#include "rhi/Rhi.h"
 #include "scene/Math.h"
 
 #include <array>
@@ -78,5 +80,36 @@ struct CasterSphere {
 };
 // Indices of the casters drawn into `tile`: those whose sphere touches its frustum, and every invalid one.
 std::vector<uint32_t> casterIndicesInTile(const ShadowTile& tile, std::span<const CasterSphere> casters);
+
+// Plan F8 Task 8: the rigid opaque casters of a scene in one vertex and one index buffer (shaders/shadow/shadow_merged.hlsl),
+// so that a tile takes a few index ranges instead of a draw per caster. The casters' world matrices are fixed when it is
+// made: a caster that has moved since is not drawn from here.
+struct MergeInput {
+    std::span<const scene::Vec3> positions;
+    std::span<const uint32_t> indices;
+    scene::Mat4 world;
+    scene::Vec3 centre{0, 0, 0}; // of its world bounds
+};
+struct MergedCasters {
+    rhi::BufferHandle vertices, indices, matrices; // float3 position + uint caster; uint32; world matrix per caster
+    std::vector<uint32_t> firstIndex, indexCount;  // per caster, in the order of the index buffer
+    std::vector<scene::Mat4> worlds;               // per caster
+    std::vector<uint32_t> source;                  // per caster: its position in `inputs`
+    uint64_t bytes = 0;                            // of the three buffers
+    void release(rhi::IDevice& device);
+};
+inline constexpr uint64_t kMaxMergedIndices = 4'000'000;
+// Casters that are near each other get neighbouring places (Morton order), because a tile sees casters that are near each
+// other. Null buffers when there are no inputs or more than kMaxMergedIndices indices or vertices.
+Result<MergedCasters> mergeCasters(rhi::IDevice& device, std::span<const MergeInput> inputs);
+
+struct IndexRange {
+    uint32_t first = 0, count = 0;
+    bool operator==(const IndexRange&) const = default;
+};
+// The index ranges that draw `casters` (ascending places in `m`). Neighbours join, also over a gap of at most kMaxGapIndices
+// indices whose casters are all `drawable`: the caller promises that drawing one of those changes nothing.
+inline constexpr uint32_t kMaxGapIndices = 6000;
+std::vector<IndexRange> mergedRanges(const MergedCasters& m, std::span<const uint32_t> casters, const std::vector<bool>& drawable);
 
 } // namespace eng::renderer

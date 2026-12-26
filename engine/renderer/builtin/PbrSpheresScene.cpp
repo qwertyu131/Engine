@@ -206,10 +206,10 @@ public:
         // Vulkan and D3D12 T2 (spirv, dxil); D3D11 T1 (dxbc SM 5.0, FL11_x) or T0 (dxbc SM 4.0, FL10_x; plan F2
         // Task 7).
         const std::string tier = "T" + std::to_string(dev_.caps().tier);
-        if (auto r = makePipeline(lit_, "pbr", tier + "_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0", true); !r) {
+        if (auto r = makePipeline(lit_, "pbr", tier + "_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0", true); !r) {
             return r;
         }
-        if (auto r = makePipeline(unlit_, "pbr", tier + "_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0", true); !r) {
+        if (auto r = makePipeline(unlit_, "pbr", tier + "_SKIN0_MORPH0_UNLIT1_LAYER0_TRANS0_INST0", true); !r) {
             return r;
         }
         if (auto r = makePipeline(sky_, "skybox", tierKey(dev_, "default"), false); !r) {
@@ -631,9 +631,23 @@ private:
                         return std::unexpected(nearest.error());
                     }
                     own_.keep(*nearest);
-                    auto lg = makeGroup(dev_, pi, 1,
-                                        {{"Lights", *lb}, {"Shadows", *sb}, {"shadowAtlas", *whiteTex},
-                                         {"shadowSampler", *nearest}});
+                    std::map<std::string, Resource> lightRes{{"Lights", *lb}, {"Shadows", *sb}, {"shadowAtlas", *whiteTex},
+                                                             {"shadowSampler", *nearest}};
+                    if (!t0) { // plan F8 Task 8: declared, not read without clustered lighting
+                        BufferDesc bd;
+                        bd.size = 256;
+                        bd.usage = BufferUsage::Storage;
+                        bd.debugName = "pbr-spheres clusters (none)";
+                        auto none = dev_.createBuffer(bd, std::span(zeros).first(256));
+                        if (!none) {
+                            return std::unexpected(none.error());
+                        }
+                        own_.keep(*none);
+                        BufferBinding nb;
+                        nb.buffer = *none;
+                        lightRes["clusterLights"] = lightRes["clusterCells"] = lightRes["clusterIndices"] = nb;
+                    }
+                    auto lg = makeGroup(dev_, pi, 1, lightRes);
                     if (!lg) {
                         return std::unexpected(lg.error());
                     }

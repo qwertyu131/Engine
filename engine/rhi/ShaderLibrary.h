@@ -6,7 +6,7 @@
 //   <dir>/<shader>/<target>/<key>/<shader>.<entry>.<target>.refl.json
 //
 // target = spirv (Backend::Vulkan), dxbc (Backend::D3D11) or dxil (Backend::D3D12); key = permutation key, e.g.
-// T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0 (pbr since plan F6 Task 4), or "default" for a shader without permutations. Paths are UTF-8 safe.
+// T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0 (pbr since plan F6 Task 4), or "default" for a shader without permutations. Paths are UTF-8 safe.
 #include "Types.h"
 
 #include <cstdint>

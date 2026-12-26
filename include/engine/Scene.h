@@ -160,15 +160,15 @@ struct FrameStats {
 };
 
 struct SceneInfo {
-    uint32_t drawCount = 0;    // node-primitive draws
+    uint32_t drawCount = 0;    // node-primitive instances (FrameStats::drawCalls: what they became)
     bool extentsValid = false; // false: nothing with bounds (empty scene)
     std::array<float, 3> extentMin{0, 0, 0};
     std::array<float, 3> extentMax{0, 0, 0};
     // The resolver rows the scene uses (FeatureStatus::used), resolved with the current cvars, core PBR, IBL and the render
     // features every glTF scene goes through included.
     std::vector<FeatureStatus> features;
-    // The distinct pbr permutation keys the scene's draws use, sorted ("T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0"; a
-    // CPU-deformed primitive uses SKIN0 MORPH0). For display, as FeatureStatus::feature. Follows a RequiresPipelineRebuild
+    // The distinct pbr permutation keys the scene's draws use, sorted ("T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0_INST0"; a
+    // CPU-deformed primitive uses SKIN0 MORPH0; always INST0: which draws share an instanced one changes per frame). For display, as FeatureStatus::feature. Follows a RequiresPipelineRebuild
     // cvar after the rebuild.
     std::vector<std::string> permutations;
     // Plan F6b Task 3: KHR_gaussian_splatting primitives and splats the scene instantiates (nodes x instances, hidden

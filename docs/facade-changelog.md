@@ -544,3 +544,19 @@ with `loadAsset`.
 |---|---|
 | `cmake --install <build> --config <cfg> --prefix dist` writes the library as a package: `find_package(Engine 1.0 CONFIG)` gives the target `engine::facade` (one merged `engine.lib`, the public headers, Dear ImGui's `imgui.h` / `imconfig.h`, the system libraries, C++23, `/utf-8`) | a host builds without the source tree (`tests/install/consumer` is the example). The package holds one configuration: a Debug host needs a Debug install |
 | the installed `headless` and `viewer` take shaders and `Config` from `<exe dir>/..`; an explicit option still wins. Without `assets/environments` they set `r.IBL.Environment=builtin` and log it | the test environment map is not shipped. A host passes `RendererDesc::shaderDir` itself, as before |
+
+## F8 (plan F8 Task 7): hardware instancing
+
+| Change | Why |
+|---|---|
+| cvar `r.Instancing.Enable` (bool, default 1): on tiers 1 and 2, opaque draws that differ in nothing but their matrices become one instanced draw, in the main pass and in the shadow atlases. No header change | `EXT_mesh_gpu_instancing` is ON there ("instanced draws (storage buffer)"); tier 0 has no vertex storage buffers and stays FALLBACK |
+| `SceneInfo::drawCount` still counts every instance; `FrameStats::drawCalls` and `shadowDraws` count draw commands, so an instanced draw counts once | the first describes the scene, the others the work of a frame |
+| `SceneInfo::permutations`: pbr keys end with `_INST0` (`T<t>_SKIN<s>_MORPH<m>_UNLIT<u>_LAYER<l>_TRANS<x>_INST<i>`). `_INST1` is never listed | the `FG_INSTANCED` axis; which draws share an instanced one changes per frame |
+
+## F8 (plan F8 Task 8): clustered lighting, merged shadow casters
+
+| Change | Why |
+|---|---|
+| `r.Lighting.Clustered = 1` has an effect on tiers 1 and 2: the lights of a pixel come from the list of its cell in a 16 x 9 x 24 grid of the view, up to 1024 lights in a scene, and `r.Lighting.MaxLights` limits the lights of a cell instead of those of an object. The default stays 0 | "clustered lighting" is ON there; tier 0 is FALLBACK "forward, 8 lights: no storage buffers" |
+| cvar `r.Shadow.MergeCasters` (bool, default 1): on tiers 1 and 2 the shadow atlas draws the rigid opaque casters from one merged buffer | `FrameStats::shadowDraws` counts the draw commands, so it falls; the atlas is the same |
+| reference mode also sets `r.Instancing.Enable` and `r.Shadow.MergeCasters` to 0 | it draws like Sample-Viewer, one draw per object; no pixel differs |

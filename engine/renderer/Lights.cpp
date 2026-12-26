@@ -36,6 +36,30 @@ std::vector<SceneLight> sceneLights(const asset::ModelData& model, const scene::
     return out;
 }
 
+// Directional first (infinite), then intensity x attenuation at the nearest point of the bounding sphere (punctual.glsl
+// range / spot terms; the colour's largest channel).
+float lightScore(const SceneLight& l, const scene::Vec3& centre, float radius) {
+    if (l.type == asset::Light::Type::Directional) {
+        return std::numeric_limits<float>::infinity();
+    }
+    const float c = std::max({l.color[0], l.color[1], l.color[2]}) * l.intensity;
+    const scene::Vec3 toObj = scene::sub(centre, l.position);
+    const float dist = std::max(std::sqrt(scene::dot(toObj, toObj)) - radius, 1e-3f);
+    float att = 1.0f / (dist * dist);
+    if (l.range > 0.0f) {
+        att *= std::clamp(1.0f - std::pow(dist / l.range, 4.0f), 0.0f, 1.0f);
+    }
+    if (l.type == asset::Light::Type::Spot && std::sqrt(scene::dot(toObj, toObj)) > radius) {
+        const scene::Vec3 d = scene::normalize(toObj);
+        const float cosA = scene::dot(d, l.direction);
+        const float sinR = std::min(1.0f, radius / std::sqrt(scene::dot(toObj, toObj)));
+        // the sphere's angular radius widens the cone: lit if any of it is inside the outer cone
+        const float cosOuter = std::cos(std::min(3.14159265f, l.outerConeAngle + std::asin(sinR)));
+        att *= cosA > cosOuter ? 1.0f : 0.0f;
+    }
+    return c * att;
+}
+
 std::vector<uint32_t> selectLights(const std::vector<SceneLight>& lights, uint32_t maxLights, const scene::Vec3& centre,
                                    float radius) {
     std::vector<uint32_t> enabled;
@@ -47,36 +71,33 @@ std::vector<uint32_t> selectLights(const std::vector<SceneLight>& lights, uint32
     if (enabled.size() <= maxLights) {
         return enabled;
     }
-    // Strongest at the object's bounds: directional first (infinite), then intensity x attenuation at the nearest
-    // point of the bounding sphere (punctual.glsl range / spot terms; the colour's largest channel).
     std::vector<float> score(lights.size(), 0.0f);
     for (uint32_t i : enabled) {
-        const SceneLight& l = lights[i];
-        const float c = std::max({l.color[0], l.color[1], l.color[2]}) * l.intensity;
-        if (l.type == asset::Light::Type::Directional) {
-            score[i] = std::numeric_limits<float>::infinity();
-            continue;
-        }
-        const scene::Vec3 toObj = scene::sub(centre, l.position);
-        const float dist = std::max(std::sqrt(scene::dot(toObj, toObj)) - radius, 1e-3f);
-        float att = 1.0f / (dist * dist);
-        if (l.range > 0.0f) {
-            att *= std::clamp(1.0f - std::pow(dist / l.range, 4.0f), 0.0f, 1.0f);
-        }
-        if (l.type == asset::Light::Type::Spot && std::sqrt(scene::dot(toObj, toObj)) > radius) {
-            const scene::Vec3 d = scene::normalize(toObj);
-            const float cosA = scene::dot(d, l.direction);
-            const float sinR = std::min(1.0f, radius / std::sqrt(scene::dot(toObj, toObj)));
-            // the sphere's angular radius widens the cone: lit if any of it is inside the outer cone
-            const float cosOuter = std::cos(std::min(3.14159265f, l.outerConeAngle + std::asin(sinR)));
-            att *= cosA > cosOuter ? 1.0f : 0.0f;
-        }
-        score[i] = c * att;
+        score[i] = lightScore(lights[i], centre, radius);
     }
     std::stable_sort(enabled.begin(), enabled.end(), [&](uint32_t a, uint32_t b) { return score[a] > score[b]; });
     enabled.resize(maxLights);
     std::sort(enabled.begin(), enabled.end()); // getVisibleLights order inside the kept set
     return enabled;
+}
+
+void packLight(const SceneLight& l, const LightShadow& sh, float* p) {
+    p[0] = l.direction[0];
+    p[1] = l.direction[1];
+    p[2] = l.direction[2];
+    p[3] = l.range;
+    p[4] = l.color[0];
+    p[5] = l.color[1];
+    p[6] = l.color[2];
+    p[7] = l.intensity;
+    p[8] = l.position[0];
+    p[9] = l.position[1];
+    p[10] = l.position[2];
+    p[11] = std::cos(l.innerConeAngle);
+    p[12] = std::cos(l.outerConeAngle);
+    p[13] = l.type == asset::Light::Type::Directional ? 0.0f : l.type == asset::Light::Type::Point ? 1.0f : 2.0f;
+    p[14] = float(sh.firstTile);
+    p[15] = float(sh.tileCount);
 }
 
 void packLights(const std::vector<SceneLight>& lights, const std::vector<LightShadow>& shadows,
@@ -90,25 +111,7 @@ void packLights(const std::vector<SceneLight>& lights, const std::vector<LightSh
     auto* f = reinterpret_cast<float*>(out + sizeof(LightsHeader));
     for (uint32_t k = 0; k < n; ++k) {
         const uint32_t i = selection[k];
-        const SceneLight& l = lights[i];
-        float* p = f + k * 16;
-        p[0] = l.direction[0];
-        p[1] = l.direction[1];
-        p[2] = l.direction[2];
-        p[3] = l.range;
-        p[4] = l.color[0];
-        p[5] = l.color[1];
-        p[6] = l.color[2];
-        p[7] = l.intensity;
-        p[8] = l.position[0];
-        p[9] = l.position[1];
-        p[10] = l.position[2];
-        p[11] = std::cos(l.innerConeAngle);
-        p[12] = std::cos(l.outerConeAngle);
-        p[13] = l.type == asset::Light::Type::Directional ? 0.0f : l.type == asset::Light::Type::Point ? 1.0f : 2.0f;
-        const LightShadow sh = i < shadows.size() ? shadows[i] : LightShadow{};
-        p[14] = float(sh.firstTile);
-        p[15] = float(sh.tileCount);
+        packLight(lights[i], i < shadows.size() ? shadows[i] : LightShadow{}, f + k * 16);
     }
 }
 

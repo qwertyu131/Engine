@@ -186,7 +186,7 @@ Result<PipelineHandle> VelocityPass::pipeline(const VelocityDraw& draw, const Dr
     }
     Shaders& s = shaders_[draw.key.groups];
     if (!s.ps) {
-        if (auto r = load(s, "velocity", draw.key.name(kShadowAxes)); !r) {
+        if (auto r = load(s, "velocity", draw.key.name(kVelocityAxes)); !r) {
             return std::unexpected(r.error());
         }
     }
@@ -204,7 +204,7 @@ Result<PipelineHandle> VelocityPass::pipeline(const VelocityDraw& draw, const Dr
     pd.depth = {true, false, CompareOp::LessEqual};
     pd.colorFormats = {Format::RG16_FLOAT};
     pd.depthFormat = Format::D32_FLOAT;
-    pd.debugName = "motion " + draw.key.name(kShadowAxes);
+    pd.debugName = "motion " + draw.key.name(kVelocityAxes);
     auto p = dev_.createGraphicsPipeline(pd);
     if (!p) {
         return std::unexpected(p.error());

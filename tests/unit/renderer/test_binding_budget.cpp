@@ -121,27 +121,47 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
             ++keys[target];
         }
         // dxil has no Task 3 record (plan F7): its base keys equal the spirv ones by construction (one T2 source).
-        if (!bits.layer && !bits.transmission && target != "dxil") {
-            const std::string t3 = key.substr(0, key.size() - std::string("_LAYER0_TRANS0").size());
-            REQUIRE(key.ends_with("_LAYER0_TRANS0"));
+        const bool instanced = (k->groups & eng::renderer::FG_INSTANCED) != 0; // plan F8 Task 7: no Task 3 key
+        if (!bits.layer && !bits.transmission && !instanced && target != "dxil") {
+            const std::string t3 = key.substr(0, key.size() - std::string("_LAYER0_TRANS0_INST0").size());
+            REQUIRE(key.ends_with("_LAYER0_TRANS0_INST0"));
             nlohmann::json want = base.at("targets").at(target).at(t3).at(entry);
             for (nlohmann::json& r : want) {
+                // dxbc numbers its t registers in the order of space and index: the three light lists of space 1 (plan F8
+                // Task 8) push the textures of space 2 back.
+                if (target == "dxbc" && entry == "PSMain" && !bits.unlit && !key.starts_with("T0") && r.at("space") == 2 &&
+                    r.at("kind") == "texture") {
+                    const std::string reg = r.at("targetBinding").at("register");
+                    r["targetBinding"]["register"] = "t" + std::to_string(std::stoi(reg.substr(1)) + 3);
+                }
                 if (r.at("name") == "Frame") {
                     CHECK(r.at("sizeBytes") == 176);
                     r["sizeBytes"] = 176 + 144 + 64; // plan F8 Task 1: the appended tail
                 }
             }
-            CHECK_MESSAGE(resources == want, "base key bindings moved:\n" << resources.dump(1) << "\nTask 3:\n"
+            // Plan F8 Task 8: the light lists of the clusters, on top of the Task 3 bindings.
+            nlohmann::json before = nlohmann::json::array();
+            int clusterLists = 0;
+            for (const nlohmann::json& r : resources) {
+                if (r.at("name").get<std::string>().starts_with("cluster")) {
+                    CHECK(r.at("space") == 1);
+                    ++clusterLists;
+                } else {
+                    before.push_back(r);
+                }
+            }
+            CHECK(clusterLists == (entry == "PSMain" && !bits.unlit && !key.starts_with("T0") ? 3 : 0));
+            CHECK_MESSAGE(before == want, "base key bindings moved:\n" << resources.dump(1) << "\nTask 3:\n"
                                                                             << want.dump(1));
             ++baseKeys;
         }
     }
-    CHECK(keys["spirv"] == 20); // plan F6 Task 4: 20 per tier (budget line "pbr spirv 20")
-    CHECK(keys["dxbc"] == 40);  // T0 + T1
-    CHECK(fullKeys["spirv"] == 4); // the four deform combinations
-    CHECK(fullKeys["dxbc"] == 8);  // x T0 / T1
-    CHECK(keys["dxil"] == 20);     // plan F7 Task 5: D3D12, T2 only
-    CHECK(fullKeys["dxil"] == 4);
+    CHECK(keys["spirv"] == 30); // plan F6 Task 4: 20 per tier; plan F8 Task 7: + 10 INST1 at T1 / T2
+    CHECK(keys["dxbc"] == 50);  // T0 + T1 (spec K-A: <= 64)
+    CHECK(fullKeys["spirv"] == 6); // the four deform combinations, and the two without SKIN instanced
+    CHECK(fullKeys["dxbc"] == 10); // 4 at T0
+    CHECK(keys["dxil"] == 30);     // plan F7 Task 5: D3D12, T2 only
+    CHECK(fullKeys["dxil"] == 6);
     CHECK(baseKeys == 2 * (8 + 16)); // VSMain + PSMain of every Task 3 key
     CHECK(eng::renderer::pbrSamplerBudget({}) == 8);
     CHECK(eng::renderer::pbrSamplerBudget({false, true, false}) == 13);

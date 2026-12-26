@@ -1,5 +1,5 @@
 // builtin:pbr-spheres (plan F2 Task 5): the F1 glTF PBR shader (pbr.hlsl) on every backend configuration,
-// Vulkan with spirv T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0, D3D11 with dxbc T1_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0
+// Vulkan with spirv T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0, D3D11 with dxbc T1_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0
 // (+ UNLIT1), D3D12 with the dxil T2 keys, IBL generated on the CPU (engine/renderer/builtin/Ibl.h), environment
 // background (shaders/test/skybox.hlsl).
 //

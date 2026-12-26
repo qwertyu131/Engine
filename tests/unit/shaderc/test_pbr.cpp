@@ -63,7 +63,8 @@ CompileRequest request(const std::string& entry, Stage stage, Target target, con
                    {"FG_MORPH", std::to_string(p.morph)},
                    {"FG_UNLIT", std::to_string(p.unlit)},
                    {"FG_CLEARCOAT_SHEEN_SPEC", "0"},
-                   {"FG_TRANSMISSION_VOLUME", "0"}};
+                   {"FG_TRANSMISSION_VOLUME", "0"},
+                   {"FG_INSTANCED", "0"}};
     return req;
 }
 
@@ -110,13 +111,17 @@ std::set<Binding> expectedBindings(Stage stage, const Perm& p) {
                   {"Shadows", "cbuffer", 1, 1},
                   {"shadowAtlas", "texture", 1, 2},
                   {"shadowSampler", "sampler", 1, 3}});
+        if (p.tier >= 1) { // plan F8 Task 8: the light lists of the clusters
+            s.insert({{"clusterLights", "storage_ro", 1, 7}, {"clusterCells", "storage_ro", 1, 8}, {"clusterIndices", "storage_ro", 1, 10}});
+        }
     }
     return s;
 }
 
-// GLSL ES 3.00 has no storage buffers: T1/T2 skin and morph live in StructuredBuffers (vertex stage).
+// GLSL ES 3.00 has no storage buffers: T1/T2 skin and morph (vertex stage) and the light lists of the clusters (lit pixel
+// stage, plan F8 Task 8) live in StructuredBuffers.
 bool expressible(Target t, const Perm& p, Stage stage) {
-    return !(t == Target::GLSL_ES300 && stage == Stage::Vertex && p.tier >= 1 && (p.skin || p.morph));
+    return !(t == Target::GLSL_ES300 && p.tier >= 1 && (stage == Stage::Vertex ? p.skin || p.morph : !p.unlit));
 }
 
 nlohmann::json loadPermutations() {
