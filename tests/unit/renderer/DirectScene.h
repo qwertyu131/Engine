@@ -7,12 +7,18 @@
 #include "scene/Scene.h"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace facade_test {
 
 struct DirectScene {
+    struct Setup {
+        std::function<void(eng::asset::ModelData&)> edit; // before the scene is made
+        std::function<eng::interactivity::WriteSet(const eng::asset::ModelData&)> writes; // ModelRenderer::create
+    };
     eng::rhi::IDevice& d;
     uint32_t size; // of the square output
     eng::rhi::Format format;
@@ -29,17 +35,24 @@ struct DirectScene {
     eng::renderer::FgSize renderedAt;
 
     DirectScene(eng::rhi::IDevice& device, const std::filesystem::path& file, uint32_t outputSize = kSize,
-                eng::rhi::Format colorFormat = eng::rhi::Format::RGBA8_UNORM)
+                eng::rhi::Format colorFormat = eng::rhi::Format::RGBA8_UNORM, const Setup& setup = {})
         : d(device), size(outputSize), format(colorFormat) {
         std::vector<eng::asset::Diagnostic> diags;
         auto m = eng::asset::loadGltf(file, eng::asset::LoadOptions{}, &diags);
         REQUIRE_MESSAGE(m.has_value(), (m ? std::string() : m.error().message));
         model = std::move(*m);
+        if (setup.edit) {
+            setup.edit(model);
+        }
+        std::optional<eng::interactivity::WriteSet> writes;
+        if (setup.writes) {
+            writes = setup.writes(model);
+        }
         auto i = eng::scene::instantiate(model, -1);
         REQUIRE(i.has_value());
         inst = std::move(*i);
         auto r = eng::renderer::ModelRenderer::create(d, u8(ENG_TEST_SHADER_LIB_DIR), format, model, inst,
-                                                      eng::renderer::EnvironmentDesc{}, diags);
+                                                      eng::renderer::EnvironmentDesc{}, diags, -1, writes ? &*writes : nullptr);
         REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
         mr = std::move(*r);
         eng::rhi::TextureDesc td;
@@ -70,10 +83,12 @@ struct DirectScene {
         frame.znear = c.znear;
         frame.zfar = c.zfar;
     }
-    // One frame at `time`: the passes of the scene, then `last`. Without `execute` the graph is dropped. The frame is
+    // One frame at `time`: the passes of the scene, those of `more`, then `last`. Without `execute` the graph is dropped. The frame is
     // submitted also after an error.
-    eng::Result<void> run(double time, bool execute = true, eng::renderer::FgExecute last = {}) {
+    eng::Result<void> run(double time, bool execute = true, eng::renderer::FgExecute last = {},
+                          const std::function<void(eng::renderer::FrameGraph&)>& more = {}) {
         eng::rhi::ICommandList& cmd = d.beginFrame();
+        REQUIRE(mr->enableMotion(settings.taa).has_value());
         REQUIRE(mr->update(time, false).has_value());
         eng::renderer::FrameGraph graph(d, pool);
         const eng::renderer::FgTexture target =
@@ -86,6 +101,9 @@ struct DirectScene {
                                                 frame, settings);
         REQUIRE_MESSAGE(at.has_value(), (at ? std::string() : at.error().message));
         renderedAt = *at;
+        if (more) {
+            more(graph);
+        }
         if (last) {
             graph.raw("last", std::move(last)).sideEffect();
         }

@@ -19,6 +19,7 @@ struct PostSettings {
     float bloomIntensity = 0.04f;
     uint32_t screenPercentage = 100;
     bool catmullRom = true;
+    bool opaqueColor = false; // plan F8 Task 4: ask for ModelRenderer::opaqueColor() (the reactive mask of TAA)
     // FXAA alone (T0) works on the display-referred image after either path.
     bool hdrPath() const { return taa || bloomQuality != 0 || screenPercentage != 100 || forceHdr; }
 };
@@ -50,6 +51,10 @@ public:
     // encoding. The graph is executed before the end of this object.
     Result<void> addPasses(FrameGraph& graph, const UpscalerInputs& in, FgTexture target, rhi::Format targetFormat,
                            const PostSettings& settings, const FrameParams& frame);
+
+    // Plan F8 Task 4: a pass that copies `source`, a texture of `size`, into `target` (RGBA16_FLOAT; null: a new texture).
+    // Returns the copy.
+    Result<FgTexture> addCopy(FrameGraph& graph, FgTexture source, FgSize size, const char* name, FgTexture target = {});
 
 private:
     struct Pass {

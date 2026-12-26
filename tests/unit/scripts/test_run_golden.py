@@ -1118,8 +1118,27 @@ class InteractCaseKeysTest(unittest.TestCase):
         self.assertNotIn("--interact", rg.headless_command(Path("headless"), render_case(), Path("o.png")))
         for bad in ("", 3, None, ["a.json"]):
             self.bad([render_case(interact=bad)], "'interact' must be a script path")
-        for key, value in (("animations", "all"), ("layers", ["anim=0"]), ("time", 1.0), ("bench", 3)):
+        for key, value in (("animations", "all"), ("layers", ["anim=0"]), ("time", 1.0), ("bench", 3), ("frames", 2)):
             self.bad([render_case(interact="a.json", **{key: value})], f"'interact' and '{key}' are exclusive")
+
+    def test_frames_and_time_step(self):
+        c = render_case(frames=3, timeStep=0.0166667)
+        rg.load_manifest(write_cases(self.tmp, [c]))
+        cmd = rg.headless_command(Path("headless"), c, Path("o.png"))
+        self.assertEqual(cmd[cmd.index("--frames") + 1], "3")
+        self.assertEqual(cmd[cmd.index("--time-step") + 1], "0.0166667")
+        plain = rg.headless_command(Path("headless"), render_case(), Path("o.png"))
+        self.assertNotIn("--frames", plain)
+        self.assertNotIn("--time-step", plain)
+        for bad in (0, -1, 1.5, True, "3", None):
+            self.bad([render_case(frames=bad)], "'frames' must be a positive integer")
+        for bad in (True, "1", None, float("inf")):
+            self.bad([render_case(frames=2, timeStep=bad)], "'timeStep' must be a finite number")
+        self.bad([render_case(timeStep=0.1)], "'timeStep' needs 'frames'")
+        self.bad([render_case(frames=2, bench=2)], "'frames' and 'bench' are exclusive")
+        self.bad([render_case("a"), render_case("b"),
+                  {"name": "c", "test": "a", "compareWith": "b", "thresholdFlip": 0.1, "thresholdReason": "x",
+                   "frames": 2}], "render-case key")
 
     def test_ref_is_needed_without_hash_only_and_same_as(self):
         self.bad([self.no_ref("a")], "'ref' must be a string")

@@ -85,6 +85,13 @@ headless_cli_test(backend_unavailable 3 EXPECT_IN_OUTPUT "backend 'metal' not av
                   ARGS --backend metal ${tp} --out @WORK@/tp.png)
 headless_cli_test(bench 0 EXPECT_IN_OUTPUT "frame_ms_p95=" EXPECT_FILE @WORK@/tp.png
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png --bench 5 --cvar r.Bench.WarmupFrames=2)
+# --frames / --time-step (plan F8 Task 4).
+headless_cli_test(frames_bad 2 EXPECT_IN_OUTPUT "--frames must be an integer"
+                  ARGS --backend cpu ${tp} --out @WORK@/tp.png --frames 0)
+headless_cli_test(frames_bench 2 EXPECT_IN_OUTPUT "--frames and --bench are exclusive"
+                  ARGS --backend cpu ${tp} --out @WORK@/tp.png --frames 2 --bench 2)
+headless_cli_test(time_step_alone 2 EXPECT_IN_OUTPUT "--time-step needs --frames"
+                  ARGS --backend cpu ${tp} --out @WORK@/tp.png --time-step 0.1)
 headless_cli_test(cvar_unknown 2 EXPECT_IN_OUTPUT "unknown cvar 'r.No.Such'"
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png --cvar r.No.Such=1)
 headless_cli_test(cvar_bad_value 2 EXPECT_IN_OUTPUT "rejected value"
@@ -218,6 +225,12 @@ if(ENG_RHI_VULKAN)
     headless_cli_test(animations_bad_index 2 EXPECT_IN_OUTPUT "animation 5 does not exist (1 animations)"
                       ARGS --backend vulkan --scene ${box} --width 64 --height 64 --animations 5 --out @WORK@/b.png)
     string(REPLACE ";" "|" pins "${eng_f8_pins}")
+    add_test(NAME headless.cli.frames_time_step # plan F8 Task 4: the third frame is the one at 0.5 + 2 x 0.1
+             COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:headless> -DWORK=${work}/headless_frames
+                     "-DARGS_A=${pins}|--backend|vulkan|--scene|${box}|--width|128|--height|128|--time|0.5|--frames|3|--time-step|0.1|--out|@WORK@/a.png"
+                     "-DARGS_B=${pins}|--backend|vulkan|--scene|${box}|--width|128|--height|128|--time|0.7|--out|@WORK@/b.png"
+                     -DOUT_A=@WORK@/a.png -DOUT_B=@WORK@/b.png
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/headless_same_png.cmake)
     add_test(NAME headless.cli.time_negative_equals_zero
              COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:headless> -DWORK=${work}/headless_time_negative
                      "-DARGS_A=${pins}|--backend|vulkan|--scene|${box}|--width|128|--height|128|--time|-5|--out|@WORK@/neg.png"
@@ -337,7 +350,7 @@ endif()
 foreach(t interact_ok interact_failed_expect interact_unknown_event interact_unknown_variable interact_no_graph interact_builtin
           ${interact_bad} dump_caps_d3d11_fl10_0 dump_caps_d3d11_warp dump_caps_vulkan bench_gpu_d3d11 bench_gpu_vulkan
           bench_gpu_d3d12 light_gpu_d3d11 d3d11_wait_fence d3d11_wait_fence_fl10_0 d3d12_ok d3d12_warp d3d12_caps
-          maxlights_t0_cmdline time_huge animations_bad_index time_negative_equals_zero gltf_camera_ortho
+          maxlights_t0_cmdline time_huge animations_bad_index frames_time_step time_negative_equals_zero gltf_camera_ortho
           gltf_camera_bad_index layer_bad layer_bad_node bench_anim)
     if(TEST headless.cli.${t})
         set_tests_properties(headless.cli.${t} PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")

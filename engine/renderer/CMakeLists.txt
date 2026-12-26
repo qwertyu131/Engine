@@ -18,6 +18,9 @@ add_library(engine_renderer STATIC
     Skybox.h
     Skybox.cpp
     Tonemap.cpp
+    Jitter.h
+    Velocity.h
+    Velocity.cpp
     PostChain.h
     PostChain.cpp
     RenderSettings.h

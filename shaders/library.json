@@ -26,6 +26,8 @@
     "shaders/splat/sort_scan.permutations.json",
     "shaders/splat/sort_scatter.permutations.json",
     "shaders/post/tonemap_pass.permutations.json",
-    "shaders/post/upscale.permutations.json"
+    "shaders/post/upscale.permutations.json",
+    "shaders/velocity/camera.permutations.json",
+    "shaders/velocity/velocity.permutations.json"
   ]
 }

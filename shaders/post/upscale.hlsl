@@ -7,7 +7,7 @@
 cbuffer Upscale : register(b0, space0)
 {
     uint4 upscaleSizes; // render width, height, output width, height
-    uint4 upscaleMode;  // x: 0 = bilinear, 1 = Catmull-Rom, 2 = box
+    uint4 upscaleMode;  // x: 0 = bilinear, 1 = Catmull-Rom, 2 = box, 3 = copy (equal sizes)
 };
 Texture2D<float4> sceneColor : register(t1, space0);
 
@@ -51,6 +51,10 @@ float4 box(float2 pixel, float2 scale)
 
 float4 PSMain(VSOutput input) : SV_Target0
 {
+    if (upscaleMode.x == 3u)
+    {
+        return sceneColor.Load(int3(int2(input.position.xy), 0));
+    }
     const float2 scale = float2(upscaleSizes.xy) / float2(upscaleSizes.zw);
     if (upscaleMode.x == 2u)
     {

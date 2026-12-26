@@ -24,7 +24,7 @@ struct UpscaleCB { // upscale.hlsl
     uint32_t sizes[4];
     uint32_t mode[4];
 };
-enum : uint32_t { kBilinear = 0, kCatmullRom = 1, kBox = 2 };
+enum : uint32_t { kBilinear = 0, kCatmullRom = 1, kBox = 2, kCopy = 3 };
 
 bool catmullRomFromCVar() {
     const std::string& v = renderCVars().upscaleFilter->getString();
@@ -158,6 +158,22 @@ Result<void> PostChain::draw(FgContext& c, PipelineHandle pipeline, FgTexture ta
     return {};
 }
 
+Result<FgTexture> PostChain::addCopy(FrameGraph& graph, FgTexture source, FgSize size, const char* name,
+                                     FgTexture target) {
+    auto p = pipeline(upscale_, Format::RGBA16_FLOAT, "upscale");
+    if (!p) {
+        return std::unexpected(p.error());
+    }
+    const UpscaleCB cb{{size.width, size.height, size.width, size.height}, {kCopy, 0, 0, 0}};
+    const FgTexture out = target ? target : graph.create(name, hdrTexture(size));
+    graph.raster(name, [this, p = *p, out, cb, source](FgContext& c) {
+             return draw(c, p, out, "Upscale", std::as_bytes(std::span(&cb, 1)), source);
+         })
+        .color(out, FgLoad::DontCare)
+        .read(source);
+    return out;
+}
+
 Result<void> PostChain::addPasses(FrameGraph& graph, const UpscalerInputs& in, FgTexture target, Format targetFormat,
                                   const PostSettings& settings, const FrameParams& frame) {
     FgTexture color = in.color;
@@ -218,10 +234,18 @@ Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::uniq
     model.resize(in.renderSize.width, in.renderSize.height);
     FrameParams scene = frame;
     scene.linearOutput = true;
+    if (settings.opaqueColor) {
+        scene.copyColor = [&graph, &post, size = in.renderSize](FgTexture color) {
+            return post->addCopy(graph, color, size, "opaque color");
+        };
+    }
     if (auto r = model.addPasses(graph, in.color, scene); !r) {
         return std::unexpected(r.error());
     }
     in.depth = model.sceneDepth();
+    in.motion = model.motion();
+    in.jitterPixels = frame.jitterPixels;
+    in.reset = model.motionReset();
     in.exposure = frame.exposure;
     in.znear = frame.znear;
     in.zfar = frame.zfar;

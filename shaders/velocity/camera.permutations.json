@@ -1,0 +1,15 @@
+{
+  "comment": "Camera motion of every pixel (plan F8 Task 4). No permutation axes: key 'default'. No tier0Variant: T0 has no motion vectors.",
+  "source": "shaders/velocity/camera.hlsl",
+  "entries": [
+    { "entry": "VSMain", "stage": "vs" },
+    { "entry": "PSMain", "stage": "fs" }
+  ],
+  "axes": {},
+  "targets": {
+    "spirv": { "backend": "Vulkan" },
+    "dxbc":  { "backend": "D3D11" },
+    "dxil":  { "backend": "D3D12" },
+    "msl":   { "backend": "Metal 3" }
+  }
+}

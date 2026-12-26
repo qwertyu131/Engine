@@ -190,6 +190,7 @@ struct Renderer::Impl {
     uint32_t nextAsset = 1, nextScene = 1, active = 0;
     Camera camera;
     double time = 0.0; // setTime (plan F4 Task 3)
+    renderer::HistoryGuard history; // plan F8 Task 4
     uint32_t nextSession = 1; // plan F16 Task 6: marks the refs of one run of a graph
     FrameStats stats;  // plan F4 Task 7: the last renderFrame
     uint64_t cvarListener = 0; // plan F5 Task 3: marks the glTF scenes dirty on a RequiresPipelineRebuild change
@@ -415,6 +416,8 @@ struct Renderer::Impl {
     Result<void> addScene(renderer::FrameGraph& graph, renderer::FgTexture color, Format f) {
         stats.renderWidth = width;
         stats.renderHeight = height;
+        const renderer::PostSettings settingsNow = renderer::resolvePostSettings(caps);
+        const bool cut = history.changed({active, width, height, settingsNow.taa, settingsNow.screenPercentage}, time);
         auto it = scenes.find(active);
         if (it == scenes.end()) {
             // No scene: the background colour only.
@@ -431,6 +434,13 @@ struct Renderer::Impl {
                 .use(color, renderer::FgAccess::Color);
             return {};
         }
+        if (auto r = s.model->enableMotion(settingsNow.taa); !r) { // plan F8 Task 4
+            return r;
+        }
+        if (cut) {
+            s.model->resetHistory();
+        }
+        const uint64_t historyFrame = s.model->historyFrame();
         // Plan F4 Task 3: the pose at `time` (inside the frame: updateBuffer), before the frame's draw lists.
         if (auto r = s.model->update(time, renderer::renderCVars().animationLoop->getBool()); !r) {
             return r;
@@ -470,13 +480,14 @@ struct Renderer::Impl {
         fp.zfar = camera.zfar > 0.0f ? camera.zfar : camera.znear * 10000.0f;
         fp.lighting = renderer::effectiveLighting();
         clearValue(f, fp.clear);
-        auto at = renderer::addScenePasses(graph, *s.model, post, desc.shaderDir, color, f, {width, height}, fp,
-                                           renderer::resolvePostSettings(caps));
+        auto at = renderer::addScenePasses(graph, *s.model, post, desc.shaderDir, color, f, {width, height}, fp, settingsNow);
         if (!at) {
             return std::unexpected(at.error());
         }
         stats.renderWidth = at->width;
         stats.renderHeight = at->height;
+        stats.historyFrame = historyFrame;
+        stats.movedDraws = s.model->lastMovedDraws();
         return {};
     }
 

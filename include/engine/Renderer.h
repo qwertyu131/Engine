@@ -180,6 +180,11 @@ public:
     // animations, r.Animation.Loop; built-in scenes: the viewer's spinning cube). A non-finite value is ignored with a
     // warning.
     void setTime(double seconds);
+    // The next frame does not continue the last one: the temporal history (r.TAA.Enable) starts again with it. Call it for a
+    // camera cut. The renderer does it by itself when the active scene, the size, r.ScreenPercentage or an r.TAA cvar changes,
+    // when a scene is rebuilt (its variant changed, or a cvar that needs it), when setTime steps back or by more than
+    // 0.25 s, and when setAnimationLayers changes more than the weights and advances the times by up to 0.25 s.
+    void resetTemporalHistory();
     // Draws the active scene (no active scene: the background colour) to the window or the offscreen target. It polls the
     // loads first (pollAssets) and rebuilds the scenes whose cvars or variant changed. Error{2}: after finish(), or a rebuild
     // that failed (the scene keeps its old objects); 4: validation messages were counted, in this frame or before it;

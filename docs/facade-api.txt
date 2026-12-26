@@ -220,6 +220,7 @@ eng::Renderer: std::vector<FeatureStatus> capabilityTable(SceneHandle scene) con
 eng::Renderer: void setCamera(const Camera& camera);
 eng::Renderer: Camera fitCamera(SceneHandle scene, float aspect) const;
 eng::Renderer: void setTime(double seconds);
+eng::Renderer: void resetTemporalHistory();
 eng::Renderer: Result<void> renderFrame();
 eng::Renderer: Result<Image> readback();
 eng::Renderer: void requestCapture();
@@ -352,6 +353,8 @@ eng::FrameStats: uint32_t splatsDrawn = 0;
 eng::FrameStats: double splatCpuMs = 0.0;
 eng::FrameStats: uint32_t renderWidth = 0, renderHeight = 0;
 eng::FrameStats: uint32_t graphPasses = 0, graphBarriers = 0, graphTransients = 0;
+eng::FrameStats: uint64_t historyFrame = 0;
+eng::FrameStats: uint32_t movedDraws = 0;
 eng: struct SceneInfo
 eng::SceneInfo: uint32_t drawCount = 0;
 eng::SceneInfo: bool extentsValid = false;

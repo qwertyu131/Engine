@@ -31,6 +31,13 @@ Declarations are only added.
 
 With the HDR path BLEND surfaces and splats are blended in linear light, before the tonemap; the direct path (every F8 effect off, 100 %) blends as before.
 
+### F8 Task 4: motion vectors
+
+| Change | Why |
+|---|---|
+| `Renderer::resetTemporalHistory()` | a host that cuts its camera says so; scene, size, time and settings changes are seen by the renderer |
+| `FrameStats::historyFrame`, `movedDraws` | the frames in the temporal history before this one, and the draws that got motion vectors of their own |
+
 ## 1.2.1 (material gaps)
 
 No declaration in `include/engine` changes; these change what a glTF scene looks like or reports.

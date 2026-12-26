@@ -1,0 +1,88 @@
+{
+  "comment": "Motion of the moved draws (plan F8 Task 4). Axes: TIER x FG_SKIN x FG_MORPH = 8 define sets per stage. No TIER 0: a T0 device has no motion vectors (Velocity.h).",
+  "source": "shaders/velocity/velocity.hlsl",
+  "entries": [
+    {
+      "entry": "VSMain",
+      "stage": "vs"
+    },
+    {
+      "entry": "PSMain",
+      "stage": "fs"
+    }
+  ],
+  "axes": {
+    "TIER": [
+      1,
+      2
+    ],
+    "FG_SKIN": [
+      0,
+      1
+    ],
+    "FG_MORPH": [
+      0,
+      1
+    ]
+  },
+  "fixed": {
+    "FG_CLEARCOAT_SHEEN_SPEC": 0,
+    "FG_TRANSMISSION_VOLUME": 0
+  },
+  "targets": {
+    "dxil": {
+      "tiers": [
+        2
+      ],
+      "backend": "D3D12"
+    },
+    "spirv": {
+      "tiers": [
+        2
+      ],
+      "backend": "Vulkan 1.2+"
+    },
+    "msl": {
+      "tiers": [
+        2
+      ],
+      "backend": "Metal 3"
+    },
+    "dxbc": {
+      "tiers": [
+        1
+      ],
+      "backend": "D3D11 FL11_x (SM 5.0)"
+    }
+  },
+  "excluded": [
+    {
+      "target": "dxil",
+      "TIER": [
+        1
+      ],
+      "reason": "D3D12 is T2 (spec 6.1)"
+    },
+    {
+      "target": "spirv",
+      "TIER": [
+        1
+      ],
+      "reason": "Vulkan 1.2+ is T2 (spec 6.1)"
+    },
+    {
+      "target": "msl",
+      "TIER": [
+        1
+      ],
+      "reason": "Metal 3 is T2 (spec 6.1)"
+    },
+    {
+      "target": "dxbc",
+      "TIER": [
+        2
+      ],
+      "reason": "D3D11 is not T2 (spec 6.1)"
+    }
+  ]
+}
