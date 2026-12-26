@@ -836,7 +836,15 @@ public:
 
 ## Open questions for the plan owner (Batch B review, 2026-12-26)
 
-Not answered yet. The code of Batches B and C is built with the first option of each question; the interface blocks of Tasks 3 to 6 above still show the plan as it was accepted.
+**ANSWERED (plan owner, 2026-12-26).** Q1 = A, Q2 = A. The code of Batches B and C is the accepted form; where the interface blocks of Tasks 3 to 6 differ from the lists below, the lists below win. Also accepted:
+
+- Q1 covers the whole surface: also `FrameParams::linearOutput`, `ModelRenderer::device()` and `lastMovedDraws()`, `Reprojection` / `reprojection()`, `continuousStep()`, and the CPU `toneMap` / `inverseToneMap` in RenderSettings.h.
+- The history continues when only layer weights change or layer times advance by 0 to 0.25 s (Task 4 said: reset).
+- `UpscalerInputs::deltaSeconds` is the step of `setTime`. F9 decides about a wall-clock step; Batch E adds the missing facade test (two `setTime` calls, read the step).
+- TAA: history weight min(r.TAA.HistoryWeight, n/(n+1)) after a reset, clip per YCoCg axis, `ReactivePass` as a class. Bloom: the size argument, and 4 % instead of 2 % energy error for a pixel of brightness 1000.
+- Task 8: registers t7 / t8 / t10 and the larger `MergedCasters` struct.
+
+**Still open, a user decision before Task 13 turns TAA on in the levels:** a still image flickers under TAA (DamagedHelmet, 512x512: consecutive frames differ by up to 93/255, 547 pixels vary by more than 16/255 over one jitter period; the 1.25 sigma clip causes it). An anti-flicker term changes the f08 `taa.*` renders, so their hashes need the user's approval.
 
 **Q1. Are the interfaces of Tasks 3 and 4 accepted as built?** The review found the code right and the reasons true, but the signatures are not those of the plan, and later batches read the plan.
 
