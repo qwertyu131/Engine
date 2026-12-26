@@ -1067,7 +1067,7 @@ class MirrorTest(unittest.TestCase):
     def test_committed_manifests_give_the_planned_counts(self):
         rg.GOLDEN_DIR = REPO / "tests" / "golden"
         counts, pairs, skipped = [], 0, 0
-        for phase in ("f02", "f03", "f04", "f05", "f06", "f06b", "f06n", "f16"):
+        for phase in ("f02", "f03", "f04", "f05", "f06", "f06b", "f06n", "f16", "f08"):
             m = rg.load_mirror("d3d12", phase)
             renders = [c for c in m.cases if "compareWith" not in c]
             counts.append(len(renders))
@@ -1076,9 +1076,9 @@ class MirrorTest(unittest.TestCase):
             for c in renders:
                 self.assertEqual(c["backend"], "d3d12")
                 self.assertNotIn("d3d11", c["name"] + c.get("out", ""))
-        self.assertEqual(counts, [4, 96, 59, 13, 117, 55, 37, 25])
-        self.assertEqual(skipped, 65 + 4 + 2)
-        self.assertEqual(pairs, 7 + 192 + 118 + 18 + 233 + 102 + 74 + 43)  # every vulkan / d3d11 render case with a mirror
+        self.assertEqual(counts, [4, 96, 59, 13, 117, 55, 37, 25, 6])
+        self.assertEqual(skipped, 65 + 4 + 2 + 6)
+        self.assertEqual(pairs, 7 + 192 + 118 + 18 + 233 + 102 + 74 + 43 + 12)  # every vulkan / d3d11 render case with a mirror
 
 
 class InteractCaseKeysTest(unittest.TestCase):
@@ -1118,8 +1118,27 @@ class InteractCaseKeysTest(unittest.TestCase):
         self.assertNotIn("--interact", rg.headless_command(Path("headless"), render_case(), Path("o.png")))
         for bad in ("", 3, None, ["a.json"]):
             self.bad([render_case(interact=bad)], "'interact' must be a script path")
-        for key, value in (("animations", "all"), ("layers", ["anim=0"]), ("time", 1.0), ("bench", 3)):
+        for key, value in (("animations", "all"), ("layers", ["anim=0"]), ("time", 1.0), ("bench", 3), ("frames", 2)):
             self.bad([render_case(interact="a.json", **{key: value})], f"'interact' and '{key}' are exclusive")
+
+    def test_frames_and_time_step(self):
+        c = render_case(frames=3, timeStep=0.0166667)
+        rg.load_manifest(write_cases(self.tmp, [c]))
+        cmd = rg.headless_command(Path("headless"), c, Path("o.png"))
+        self.assertEqual(cmd[cmd.index("--frames") + 1], "3")
+        self.assertEqual(cmd[cmd.index("--time-step") + 1], "0.0166667")
+        plain = rg.headless_command(Path("headless"), render_case(), Path("o.png"))
+        self.assertNotIn("--frames", plain)
+        self.assertNotIn("--time-step", plain)
+        for bad in (0, -1, 1.5, True, "3", None):
+            self.bad([render_case(frames=bad)], "'frames' must be a positive integer")
+        for bad in (True, "1", None, float("inf")):
+            self.bad([render_case(frames=2, timeStep=bad)], "'timeStep' must be a finite number")
+        self.bad([render_case(timeStep=0.1)], "'timeStep' needs 'frames'")
+        self.bad([render_case(frames=2, bench=2)], "'frames' and 'bench' are exclusive")
+        self.bad([render_case("a"), render_case("b"),
+                  {"name": "c", "test": "a", "compareWith": "b", "thresholdFlip": 0.1, "thresholdReason": "x",
+                   "frames": 2}], "render-case key")
 
     def test_ref_is_needed_without_hash_only_and_same_as(self):
         self.bad([self.no_ref("a")], "'ref' must be a string")

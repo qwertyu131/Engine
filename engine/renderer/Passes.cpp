@@ -1,6 +1,8 @@
 // Passes of a glTF scene (plan F3 Task 4). See Passes.h.
 #include "Passes.h"
 
+#include "Jitter.h"
+
 #include "CpuDeform.h"
 #include "builtin/Ibl.h"
 #include "core/Log.h"
@@ -102,9 +104,17 @@ struct ModelRenderer::AtlasPass { // a shadow pass: the frame's ShadowPlan into 
     const Pipeline* tileClear = nullptr; // null: the whole atlas is cleared and every tile drawn
 };
 
+// `frame` with its jitter in the projection. Without jitter the matrix keeps its bits.
+static FrameParams jittered(FrameParams frame, FgSize size) {
+    if (frame.jitterPixels != std::array<float, 2>{}) {
+        applyJitter(frame.proj.m, frame.jitterPixels, size);
+    }
+    return frame;
+}
+
 // The callbacks of a frame's passes hold it. The items point into its own lists, so it is filled in place and not moved.
 struct ModelRenderer::Frame {
-    Frame(IDevice& d, const FrameParams& p) : dev(d), params(p) {}
+    Frame(IDevice& d, const FrameParams& p, FgSize size) : dev(d), params(jittered(p, size)), unjitteredProj(p.proj) {}
     ~Frame() { // deferred until the GPU is done with this frame
         for (BindGroupHandle g : groups) {
             dev.destroy(g);
@@ -114,7 +124,8 @@ struct ModelRenderer::Frame {
     Frame& operator=(const Frame&) = delete;
 
     IDevice& dev;
-    const FrameParams params;
+    const FrameParams params;          // proj with the jitter
+    const scene::Mat4 unjitteredProj;
     scene::Mat4 envRotation;
     std::vector<BindGroupHandle> groups; // made for this frame only
     DrawLists lists;
@@ -127,6 +138,7 @@ struct ModelRenderer::Frame {
 ModelRenderer::~ModelRenderer() {
     releaseIbl();
     background_.release(dev_);
+    hdrBackground_.release(dev_);
     transmissionBackground_.release(dev_); // plan F6 Task 7 (a no-op when never made)
     transmission_.release(dev_);
     for (const DrawGroups* m : {&drawGroups_, &shadowDrawGroups_}) {
@@ -940,8 +952,8 @@ void ModelRenderer::adoptState(const ModelRenderer& old) {
     poseDirty_ = true;
 }
 
-Result<void> ModelRenderer::writeCpuVertices(uint32_t d, uint32_t p, bool create) {
-    DrawResources& res = drawRes_.at({d, p});
+std::vector<PbrVertex> ModelRenderer::cpuVertexData(uint32_t d, uint32_t p) const {
+    const DrawResources& res = drawRes_.at({d, p});
     const scene::DrawNode& dn = scene_.draws[d];
     const asset::Primitive& ap = model_.meshes[dn.mesh].primitives[p];
     std::vector<PbrVertex> v(ap.vertexCount);
@@ -950,8 +962,18 @@ Result<void> ModelRenderer::writeCpuVertices(uint32_t d, uint32_t p, bool create
     const int material = gpu_->meshes()[dn.mesh][p].material; // the selected variant's, as the GPU vertices
     deformCpu(ap, joints, dn.morphWeights, v,
               material >= 0 ? &model_.materials[static_cast<size_t>(material)] : nullptr);
+    return v;
+}
+
+Result<void> ModelRenderer::writeCpuVertices(uint32_t d, uint32_t p, bool create) {
+    DrawResources& res = drawRes_.at({d, p});
+    std::vector<PbrVertex> v = cpuVertexData(d, p);
     if (!create) {
-        return dev_.updateBuffer(res.cpuVertices, std::as_bytes(std::span(v)));
+        auto r = dev_.updateBuffer(res.cpuVertices, std::as_bytes(std::span(v)));
+        if (motion_) {
+            res.cpuData = std::move(v);
+        }
+        return r;
     }
     BufferDesc bd;
     bd.size = std::max<uint64_t>(v.size() * sizeof(PbrVertex), 16);
@@ -986,6 +1008,25 @@ void ModelRenderer::setExternalPose(const scene::Pose* pose, uint64_t version) {
     }
 }
 
+// The buffer contents of the last update(), read back from the scene.
+PreviousPose ModelRenderer::currentPose(uint32_t d, uint32_t p) {
+    DrawResources& res = drawRes_.at({d, p});
+    const GpuPrimitive& g = gpu_->meshes()[scene_.draws[d].mesh][p];
+    PreviousPose pose;
+    pose.object = objectData(d, g);
+    if (res.joints) {
+        pose.joints = jointData(d);
+    }
+    if (res.morphWeights) {
+        pose.weights = weightData(d, g);
+    }
+    if (res.cpuDynamic) {
+        pose.vertices = res.cpuData.empty() ? cpuVertexData(d, p) : std::move(res.cpuData);
+        res.cpuData.clear();
+    }
+    return pose;
+}
+
 Result<void> ModelRenderer::update(double time, bool loop) {
     // Plan F16 Task 6: an external pose changes only through setExternalPose.
     // Layered mode (plan F4 Task 7): only setLayers re-poses (the layers carry their own times).
@@ -1002,6 +1043,14 @@ Result<void> ModelRenderer::update(double time, bool loop) {
     } timer{lastUpdateMs_, started};
     // Always from the rest pose (a property no active animation drives returns to its rest value).
     pose_ = poseAt(time, loop);
+    std::map<std::pair<uint32_t, uint32_t>, PreviousPose> before; // plan F8 Task 4
+    if (motion_) {
+        for (const auto& [key, res] : drawRes_) {
+            if (res.objectDynamic || res.jointsDynamic || res.weightsDynamic || res.cpuDynamic) {
+                before.emplace(key, currentPose(key.first, key.second));
+            }
+        }
+    }
     scene::updatePose(model_, pose_, scene_);
     poseDirty_ = false;
     posedTime_ = time;
@@ -1034,6 +1083,19 @@ Result<void> ModelRenderer::update(double time, bool loop) {
         if (res.cpuDynamic) {
             if (auto r = writeCpuVertices(d, p, false); !r) {
                 return r;
+            }
+        }
+        if (const auto it = before.find(key); it != before.end()) {
+            PreviousPose& old = it->second;
+            const auto differs = [](const auto& a, const auto& b) {
+                return a.size() != b.size() || std::memcmp(a.data(), b.data(), a.size() * sizeof(a[0])) != 0;
+            };
+            const bool drawMoved = std::memcmp(old.object.world, scene_.draws[d].world.m.data(), sizeof(old.object.world)) != 0 ||
+                                   (res.jointsDynamic && differs(old.joints, jointData(d))) ||
+                                   (res.weightsDynamic && differs(old.weights, weightData(d, g))) ||
+                                   (res.cpuDynamic && differs(old.vertices, res.cpuData));
+            if (drawMoved) {
+                velocity_->keepPrevious(d, p, std::move(old));
             }
         }
     }
@@ -1179,6 +1241,86 @@ Result<const ModelRenderer::Pipeline*> ModelRenderer::pipeline(const DrawItem& i
     p.handle = keep(*pipe);
     p.layouts = (*perm)->layouts;
     return &(pipelines_[key] = std::move(p));
+}
+
+Result<void> ModelRenderer::enableMotion(bool on) {
+    on = on && tierIndex_ > 0;
+    if (on == motion_) {
+        return {};
+    }
+    if (on && !velocity_) {
+        auto v = VelocityPass::create(dev_, shaderDir_);
+        if (!v) {
+            return std::unexpected(v.error());
+        }
+        velocity_ = std::move(*v);
+    }
+    motion_ = on;
+    for (auto& [key, res] : drawRes_) {
+        res.cpuData = {};
+    }
+    resetHistory();
+    return {};
+}
+
+void ModelRenderer::resetHistory() {
+    historyReset_ = true;
+    historyFrame_ = 0;
+    if (velocity_) {
+        velocity_->resetHistory();
+    }
+}
+
+// pipeline()'s state and the bindings of materialGroup() and drawGroup() that velocity.hlsl reads.
+VelocityDraw ModelRenderer::velocityDraw(const DrawItem& item) const {
+    const GpuMaterial& m = *item.material;
+    const DrawResources& r = drawRes_.at({item.draw, item.primitive});
+    VelocityDraw v;
+    v.key = shadowKeyOf(item);
+    v.layout = vertexLayout(item);
+    v.cull = m.doubleSided || !item.prim->triangles ? CullMode::None : CullMode::Back;
+    const auto bind = [&](const char* name, BufferHandle buffer, uint64_t size) {
+        if (buffer) {
+            BufferBinding b;
+            b.buffer = buffer;
+            b.size = size;
+            v.resources[name] = b;
+        }
+    };
+    const auto animated = materialBuffers_.find(item.prim->material);
+    bind("Material", animated != materialBuffers_.end() ? animated->second : m.cbuffer, sizeof(MaterialCB));
+    v.resources["baseColorTexture"] = m.textures[0];
+    v.resources["baseColorSampler"] = m.samplers[0];
+    bind("Object", r.object, sizeof(ObjectCB));
+    bind("jointMatrices", r.joints, 0);
+    bind("morphDeltas", item.prim->morphDeltas, 0);
+    bind("morphTargetWeights", r.morphWeights, 0);
+    return v;
+}
+
+Result<void> ModelRenderer::addMotion(FrameGraph& graph, const std::shared_ptr<Frame>& f, FgTexture depth) {
+    const scene::Mat4 viewProj = f->unjitteredProj * f->params.view;
+    MotionFrame mf;
+    mf.viewProj = viewProj.m;
+    mf.prevViewProj = prevViewProj_.m;
+    mf.jitterPixels = f->params.jitterPixels;
+    mf.reset = historyReset_;
+    std::vector<DrawItem> drawn;
+    drawn.reserve(f->opaque.size());
+    for (const PreparedDraw& p : f->opaque) {
+        drawn.push_back(*p.item);
+    }
+    auto t = velocity_->addPasses(graph, depth, {width_, height_}, mf, drawn,
+                                  [this](const DrawItem& item) { return velocityDraw(item); });
+    if (!t) {
+        return std::unexpected(t.error());
+    }
+    motionTexture_ = *t;
+    motionReset_ = historyReset_;
+    prevViewProj_ = viewProj;
+    historyReset_ = false;
+    ++historyFrame_;
+    return {};
 }
 
 // Vertex streams of a draw item (GpuModel.h): PbrVertex, then the skin stream, then the T0 morph stream.
@@ -1645,9 +1787,11 @@ void ModelRenderer::resize(uint32_t width, uint32_t height) {
     }
 }
 
-// drawEnvironmentMap: u_GGXEnvSampler at LOD u_EnvBlurNormalized * (u_MipCount - 1). `linear`: into the transmission
-// target (plan F6 Task 7: drawEnvironmentMap(..., ["LINEAR_OUTPUT 1"])).
-Result<void> ModelRenderer::drawBackground(ICommandList& cmd, const Frame& f, bool linear) {
+// drawEnvironmentMap: u_GGXEnvSampler at LOD u_EnvBlurNormalized * (u_MipCount - 1). `pass` is the pass of the target's
+// format; every one but the direct path's writes linear colour (plan F6 Task 7: drawEnvironmentMap(...,
+// ["LINEAR_OUTPUT 1"])).
+Result<void> ModelRenderer::drawBackground(ICommandList& cmd, const Frame& f, BackgroundPass& pass) {
+    const bool linear = &pass != &background_;
     BackgroundParams bp;
     bp.viewProj = f.params.proj * f.params.view;
     bp.envRotation = f.envRotation;
@@ -1657,9 +1801,8 @@ Result<void> ModelRenderer::drawBackground(ICommandList& cmd, const Frame& f, bo
     bp.gammaEncode = f.params.gammaEncode && !linear;
     bp.tonemap = f.params.tonemap;
     bp.linearOutput = linear;
-    return (linear ? transmissionBackground_ : background_)
-        .record(dev_, cmd, bp, std::get<TextureHandle>(frameResources_.at("specularEnvTexture")),
-                std::get<SamplerHandle>(frameResources_.at("envSampler")));
+    return pass.record(dev_, cmd, bp, std::get<TextureHandle>(frameResources_.at("specularEnvTexture")),
+                       std::get<SamplerHandle>(frameResources_.at("envSampler")));
 }
 
 void ModelRenderer::drawPrepared(ICommandList& cmd, std::span<const PreparedDraw> items) const {
@@ -1681,11 +1824,13 @@ void ModelRenderer::drawPrepared(ICommandList& cmd, std::span<const PreparedDraw
     }
 }
 
-Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const FrameParams& frame) {
+Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const FrameParams& output) {
     if (width_ == 0) {
         return std::unexpected(Error{2, "glTF passes: addPasses before resize"});
     }
-    const auto f = std::make_shared<Frame>(dev_, frame);
+    const auto f = std::make_shared<Frame>(dev_, output, FgSize{width_, height_});
+    const FrameParams& frame = f->params;
+    motionTexture_ = opaqueColor_ = {};
     DrawLists& lists = f->lists;
     lists = buildDrawLists(scene_, model_, *gpu_, frame.cameraPosition);
     // Plan F4 Task 4: CPU-deformed primitives draw their own stream 0 with the SKIN0 MORPH0 pipeline; skinned / morphed
@@ -1740,6 +1885,21 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
     fcb.iblParams[2] = static_cast<float>(specularMips_);
     fcb.frameFlags[0] = frame.gammaEncode ? 1u : 0u;
     fcb.frameFlags[1] = frame.tonemap;
+    fcb.frameFlags[3] = frame.linearOutput ? 1u : 0u;
+    const Format mainFormat = frame.linearOutput ? Format::RGBA16_FLOAT : colorFormat_;
+    if (frame.linearOutput) {
+        if (frame.environmentBackground && !hdrBackgroundReady_) {
+            if (auto r = hdrBackground_.init(dev_, shaderDir_, mainFormat, Format::D32_FLOAT, tier_ == "T0"); !r) {
+                return r;
+            }
+            hdrBackgroundReady_ = true;
+        }
+        if (splats_) {
+            if (auto r = splats_->prepareLinearOutput(); !r) {
+                return r;
+            }
+        }
+    }
     const BufferBinding frameCb = dev_.allocTransient(sizeof(fcb), 256);
     if (!frameCb.buffer) {
         return std::unexpected(Error{2, "glTF passes: allocTransient failed"});
@@ -1999,13 +2159,13 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
             }
         }
     }
-    if (auto r = prepare(mainOpaque, f->opaque, kMainPass, colorFormat_); !r) {
+    if (auto r = prepare(mainOpaque, f->opaque, kMainPass, mainFormat); !r) {
         return r;
     }
-    if (auto r = prepare(transmissiveItems, f->transmissive, kMainPass, colorFormat_); !r) {
+    if (auto r = prepare(transmissiveItems, f->transmissive, kMainPass, mainFormat); !r) {
         return r;
     }
-    if (auto r = prepare(mainBlend, f->blend, kMainPass, colorFormat_); !r) {
+    if (auto r = prepare(mainBlend, f->blend, kMainPass, mainFormat); !r) {
         return r;
     }
 
@@ -2021,7 +2181,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
         }
         auto t = transmission_.addPasses(graph, clear, {{atlas, opaqueAtlas}}, [this, f](FgContext& c) -> Result<void> {
             if (f->params.environmentBackground) {
-                if (auto b = drawBackground(c.cmd(), *f, true); !b) {
+                if (auto b = drawBackground(c.cmd(), *f, transmissionBackground_); !b) {
                     return b;
                 }
             }
@@ -2046,30 +2206,47 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
     dd.width = width_;
     dd.height = height_;
     dd.format = Format::D32_FLOAT;
-    dd.usage = TextureUsage::DepthStencil;
+    dd.usage = frame.linearOutput || motion_ ? TextureUsage::DepthStencil | TextureUsage::Sampled : TextureUsage::DepthStencil;
     const FgTexture depth = graph.create("scene depth", dd);
-    // main.<n>: the blend draws [first, end); main.0 also clears and draws what comes before them.
+    sceneDepth_ = depth;
+    std::array<float, 4> clear{frame.clear[0], frame.clear[1], frame.clear[2], frame.clear[3]};
+    if (frame.linearOutput) { // the linear colour that the output shows as frame.clear
+        std::array<float, 3> display{clear[0], clear[1], clear[2]};
+        if (frame.gammaEncode) {
+            for (float& v : display) {
+                v = std::pow(v, 2.2f);
+            }
+        }
+        const std::array<float, 3> linear = inverseToneMap(display, static_cast<TonemapOp>(frame.tonemap));
+        for (size_t k = 0; k < 3; ++k) {
+            clear[k] = linear[k] / std::max(frame.exposure, 1e-4f);
+        }
+    }
+    // main.<n>: the blend draws [first, end), before them the transmissive draws when asked for; main.0 also clears and
+    // draws the background and the opaque draws.
     uint32_t mains = 0;
-    const auto addMain = [&](size_t first, size_t end) {
+    const auto addMain = [&](bool transmissive, size_t first, size_t end) {
         const bool opening = mains == 0;
-        FgPassBuilder main = graph.raster(std::format("main.{}", mains++), [this, f, first, end, opening](FgContext& c) -> Result<void> {
+        FgPassBuilder main = graph.raster(std::format("main.{}", mains++), [this, f, transmissive, first, end, opening](FgContext& c) -> Result<void> {
             ICommandList& cmd = c.cmd();
             cmd.setViewport({0.0f, 0.0f, float(width_), float(height_), 0.0f, 1.0f});
             cmd.setScissor({0, 0, width_, height_});
             if (opening) {
                 if (f->params.environmentBackground) {
-                    if (auto r = drawBackground(cmd, *f, false); !r) {
+                    if (auto r = drawBackground(cmd, *f, f->params.linearOutput ? hdrBackground_ : background_); !r) {
                         return r;
                     }
                 }
                 drawPrepared(cmd, f->opaque);
+            }
+            if (transmissive) {
                 drawPrepared(cmd, f->transmissive); // plan F6 Task 7
             }
             drawPrepared(cmd, std::span(f->blend).subspan(first, end - first));
             return {};
         });
         const FgLoad load = opening ? FgLoad::Clear : FgLoad::Load;
-        main.color(color, load, {frame.clear[0], frame.clear[1], frame.clear[2], frame.clear[3]}).depth(depth, load, 1.0f);
+        main.color(color, load, clear).depth(depth, load, 1.0f);
         for (const FgTexture shadows : {atlas, opaqueAtlas}) {
             if (shadows) {
                 main.read(shadows);
@@ -2088,11 +2265,24 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
         return next;
     };
     size_t next = blendUntil(0, splatRuns.empty() ? mainBlend.size() : splatRuns[0].afterBlend);
-    addMain(0, next);
+    if (frame.copyColor && (!f->transmissive.empty() || !f->blend.empty() || !splatRuns.empty())) { // plan F8 Task 4
+        addMain(false, 0, 0);
+        auto copy = frame.copyColor(color);
+        if (!copy) {
+            return std::unexpected(copy.error());
+        }
+        opaqueColor_ = *copy;
+        if (!f->transmissive.empty() || next > 0) {
+            addMain(true, 0, next);
+        }
+    } else {
+        addMain(true, 0, next);
+    }
     const FgTexture layer = splatRuns.empty() ? FgTexture{} : splats_->createLayer(graph);
     for (size_t i = 0; i < splatRuns.size(); ++i) {
         graph.raw(std::format("splats.{}", i), [this, f, run = splatRuns[i], color, depth, layer](FgContext& c) {
-                 return splats_->record(c, run, color, depth, layer, f->params.gammaEncode);
+                 const FrameParams& p = f->params;
+                 return splats_->record(c, run, color, depth, layer, {p.gammaEncode, p.linearOutput, p.exposure, p.tonemap});
              })
             .use(color, FgAccess::Color)
             .use(depth, FgAccess::Depth)
@@ -2100,11 +2290,11 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
             .leaves(layer, ResourceState::ShaderRead);
         const size_t end = blendUntil(next, i + 1 < splatRuns.size() ? splatRuns[i + 1].afterBlend : mainBlend.size());
         if (end != next) {
-            addMain(next, end);
+            addMain(false, next, end);
             next = end;
         }
     }
-    return {};
+    return motion_ ? addMotion(graph, f, depth) : Result<void>{};
 }
 
 } // namespace eng::renderer

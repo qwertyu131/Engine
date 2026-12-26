@@ -272,6 +272,14 @@ void Renderer::setTime(double seconds) {
     impl_->time = seconds;
 }
 
+void Renderer::resetTemporalHistory() {
+    for (auto& [id, s] : impl_->scenes) {
+        if (s.model) {
+            s.model->resetHistory();
+        }
+    }
+}
+
 std::vector<AnimationInfo> Renderer::animations(SceneHandle handle) const {
     std::vector<AnimationInfo> out;
     auto it = impl_->scenes.find(handle.id);
@@ -469,6 +477,15 @@ Result<void> Renderer::setAnimationLayers(SceneHandle handle, std::span<const An
             resolved.push_back(scene::resolveLayer(model, l.animation, l.time, l.loop, l.weight, l.maskRoots,
                                                    l.maskExclude));
         }
+    }
+    // Plan F8 Task 4: a host that plays its layers calls this every frame; only another set of layers or a jump is a cut.
+    const bool continues = std::equal(layers.begin(), layers.end(), s.layers.begin(), s.layers.end(),
+                                      [](const AnimationLayer& a, const AnimationLayer& b) {
+                                          return a.animation == b.animation && a.loop == b.loop && a.maskRoots == b.maskRoots &&
+                                                 a.maskExclude == b.maskExclude && renderer::continuousStep(a.time - b.time);
+                                      });
+    if (!continues) {
+        s.model->resetHistory();
     }
     s.layers.assign(layers.begin(), layers.end());
     s.model->setLayers(std::move(resolved));

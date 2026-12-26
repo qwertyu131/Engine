@@ -83,7 +83,14 @@ public:
     // The callback of a raw pass that uses `layer` and `color` as Color and `depth` as Depth and leaves `layer` in
     // ShaderRead. It opens two render passes: splats -> layer (depth test), layer -> color, and orders its attachment
     // writes against the passes around it.
-    Result<void> record(FgContext& c, const Run& run, FgTexture color, FgTexture depth, FgTexture layer, bool gammaEncode);
+    struct Output { // what `color` holds
+        bool gammaEncode = true;   // the output is a UNORM target: gamma 2.2 values
+        bool linearOutput = false; // plan F8 Task 3: `color` is linear RGBA16_FLOAT before `exposure` and `tonemap`
+        float exposure = 1.0f;
+        uint32_t tonemap = 0; // TonemapOp
+    };
+    Result<void> record(FgContext& c, const Run& run, FgTexture color, FgTexture depth, FgTexture layer, const Output& output);
+    Result<void> prepareLinearOutput(); // the pipeline of Output::linearOutput, made once
     // Of the last prepare(): the elements of all runs, and its CPU milliseconds (with recordSort()).
     uint32_t lastDrawn() const { return lastDrawn_; }
     double lastCpuMs() const { return lastCpuMs_; }
@@ -130,6 +137,7 @@ private:
     int tier_ = 0;
     rhi::Format colorFormat_ = rhi::Format::RGBA8_UNORM;
     Pass splat_, composite_;
+    rhi::PipelineHandle compositeLinear_; // composite_ into RGBA16_FLOAT
     uint32_t width_ = 0, height_ = 0;
 
     std::vector<Instance> instances_;

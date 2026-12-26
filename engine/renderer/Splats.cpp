@@ -51,7 +51,8 @@ BufferBinding whole(BufferHandle b) {
 }
 
 struct CompositeCB {
-    uint32_t mode[4]; // x: composite.hlsl compositeMode
+    uint32_t mode[4]; // x: composite.hlsl compositeMode, y: tonemap operator
+    float params[4];  // x: exposure
 };
 
 double millisecondsSince(std::chrono::steady_clock::time_point t) {
@@ -134,7 +135,7 @@ SplatRenderer::~SplatRenderer() {
     for (Handle h : {Handle(gpuGeometry_), Handle(gpuSh_), Handle(gpuRefs_), Handle(gpuInstances_), Handle(gpuKeys_),
                      Handle(gpuOrder_), Handle(gpuViews_), Handle(preparePipeline_), Handle(prepareShader_),
                      Handle(gpuSplat_.pipeline), Handle(gpuSplat_.ps), Handle(gpuSplat_.vs), Handle(views_), Handle(prepareGroup_), Handle(splat_.pipeline), Handle(splat_.ps), Handle(splat_.vs),
-                     Handle(composite_.pipeline), Handle(composite_.ps), Handle(composite_.vs)}) {
+                     Handle(compositeLinear_), Handle(composite_.pipeline), Handle(composite_.ps), Handle(composite_.vs)}) {
         if (h.id) {
             dev_.destroy(h);
         }
@@ -226,6 +227,24 @@ Result<void> SplatRenderer::init(const std::filesystem::path& shaderDir, Format 
     GraphicsPipelineDesc cd;
     cd.colorFormats = {colorFormat_};
     return make(composite_, "composite", cd);
+}
+
+Result<void> SplatRenderer::prepareLinearOutput() {
+    if (compositeLinear_) {
+        return {};
+    }
+    GraphicsPipelineDesc pd;
+    pd.vs = composite_.vs;
+    pd.ps = composite_.ps;
+    pd.blend = {BlendState{true, true}}; // premultiplied
+    pd.colorFormats = {Format::RGBA16_FLOAT};
+    pd.debugName = "composite, linear output";
+    auto p = dev_.createGraphicsPipeline(pd);
+    if (!p) {
+        return std::unexpected(p.error());
+    }
+    compositeLinear_ = *p;
+    return {};
 }
 
 void SplatRenderer::resize(uint32_t width, uint32_t height) {
@@ -626,7 +645,7 @@ FgTexture SplatRenderer::createLayer(FrameGraph& graph) const {
 }
 
 Result<void> SplatRenderer::record(FgContext& c, const Run& run, FgTexture colorTexture, FgTexture depthTexture,
-                                   FgTexture layerTexture, bool gammaEncode) {
+                                   FgTexture layerTexture, const Output& output) {
     ICommandList& cmd = c.cmd();
     const TextureHandle color = c.texture(colorTexture), depth = c.texture(depthTexture), layer = c.texture(layerTexture);
     // The space the colour target blends in: gamma-encoded values (UNORM, the shaders encode) or linear (sRGB format).
@@ -635,10 +654,14 @@ Result<void> SplatRenderer::record(FgContext& c, const Run& run, FgTexture color
     if (!cb.buffer) {
         return std::unexpected(Error{2, "splat pass: allocTransient failed"});
     }
-    const CompositeCB data{{gammaEncode ? (srgb ? 0u : 1u) : (srgb ? 2u : 0u), 0, 0, 0}};
+    CompositeCB data{{output.gammaEncode ? (srgb ? 0u : 1u) : (srgb ? 2u : 0u), 0, 0, 0}, {}};
+    if (output.linearOutput) {
+        data = {{srgb ? (output.gammaEncode ? 4u : 5u) : 3u, output.tonemap, 0, 0}, {output.exposure, 0, 0, 0}};
+    }
+    const PipelineHandle composite = output.linearOutput ? compositeLinear_ : composite_.pipeline;
     std::memcpy(cb.cpu, &data, sizeof(data));
     BindGroupDesc gd;
-    gd.pipeline = composite_.pipeline;
+    gd.pipeline = composite;
     gd.space = 0;
     gd.entries = {{"SplatComposite", cb}, {"splatLayer", layer}};
     auto group = dev_.createBindGroup(gd);
@@ -694,7 +717,7 @@ Result<void> SplatRenderer::record(FgContext& c, const Run& run, FgTexture color
     cmd.beginRenderPass(over);
     cmd.setViewport(viewport);
     cmd.setScissor(scissor);
-    cmd.setPipeline(composite_.pipeline);
+    cmd.setPipeline(composite);
     cmd.setBindGroup(0, *group);
     cmd.draw(3, 1, 0, 0);
     cmd.endRenderPass();

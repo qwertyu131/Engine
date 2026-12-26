@@ -8,7 +8,8 @@
 //   2. environment background (r.Background=Environment): Skybox.h, shaders/ibl/background.hlsl, depth test off;
 //   3. opaque + mask front-to-back (MASK discards below alphaCutoff in pbr.hlsl);
 //   4. blend back-to-front (standard alpha blending, depth test, no depth write).
-// The tonemap runs in the fragment shaders (shaders/post/tonemap.hlsl).
+// Plan F8 Task 4: with enableMotion() the motion vectors of the frame follow (Velocity.h: "motion.camera", "motion.draws").
+// The tonemap runs in the fragment shaders (shaders/post/tonemap.hlsl), or after this in the HDR path (PostChain.h).
 // Plan F6 Task 7 (KHR_materials_transmission, Transmission.h): a draw whose key keeps the TRANS group and whose
 // material has the transmission bit (kExtTransmission, with r.Transmission.Enable = 1) is transmissive: it leaves the
 // opaque / blend lists. With at least one, before the render pass the transmission pass renders the environment, the
@@ -44,12 +45,14 @@
 #include "Skybox.h"
 #include "Splats.h"
 #include "Transmission.h"
+#include "Velocity.h"
 #include "interactivity/ObjectModel.h"
 #include "scene/Animation.h"
 #include "scene/Scene.h"
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <tuple>
@@ -73,6 +76,16 @@ struct FrameParams {
     uint32_t tonemap = 0;          // TonemapOp
     float znear = 0.01f, zfar = 100.0f; // the camera's planes (cascade splits)
     LightingSettings lighting;     // effectiveLighting() of this frame (punctual lights / shadows)
+    // Plan F8 Task 3, the HDR path (PostChain.h): `color` is RGBA16_FLOAT and gets linear colour, before exposure, tonemap
+    // and output encoding. The other values stay those of the output, and display-referred colours (`clear`, splats) go
+    // through the inverse of its transform, so they come out as in the direct path.
+    bool linearOutput = false;
+    // Plan F8 Task 4: moves the rasterised image by this many pixels of the render size (x right, y down; Jitter.h). `proj`
+    // is without it, and so are the shadows and the motion vectors.
+    std::array<float, 2> jitterPixels{};
+    // Set = keep the colour before the first BLEND, transmissive or splat draw (ModelRenderer::opaqueColor()). Adds a pass
+    // that copies its argument, the colour target, and returns the copy; called when such a draw exists.
+    std::function<Result<FgTexture>(FgTexture)> copyColor;
 };
 
 // The IBL environment of a scene: "builtin" or an .hdr file, filtered with `params`.
@@ -97,13 +110,29 @@ public:
     ModelRenderer(const ModelRenderer&) = delete;
     ModelRenderer& operator=(const ModelRenderer&) = delete;
 
-    void resize(uint32_t width, uint32_t height); // of the colour target
+    void resize(uint32_t width, uint32_t height); // of the colour target; costs nothing, called every frame
+    rhi::IDevice& device() const { return dev_; }
     // Rebuilds the IBL when `environment` differs from the current one (outside a frame).
     Result<void> setEnvironment(const EnvironmentDesc& environment);
     const EnvironmentDesc& environment() const { return environment_; }
     // Inside a frame: adds the scene's passes into `color` (size = the last resize). The graph is executed in the same
     // frame, before the next update(), addPasses() or the end of this object. After an error the graph is not executed.
     Result<void> addPasses(FrameGraph& graph, FgTexture color, const FrameParams& frame);
+    // Plan F8 Task 3: the depth of the passes that the last addPasses() added (readable with FrameParams::linearOutput).
+    FgTexture sceneDepth() const { return sceneDepth_; }
+    // Plan F8 Task 4: motion vectors (Velocity.h) of every following frame; call it before update(). Off and without cost at
+    // the start; always off on T0. A change resets the history.
+    Result<void> enableMotion(bool on);
+    // The frame before the next one does not belong to it (camera cut, time jump, resize, scene switch): no motion, and
+    // whoever keeps earlier frames drops them. A new renderer starts so.
+    void resetHistory();
+    uint64_t historyFrame() const { return historyFrame_; } // frames added since the last reset; selects the jitter
+    // Of the last addPasses(): the motion texture (null with motion off), whether its frame was the first after a reset, the
+    // draws that moved, and the copy that FrameParams::copyColor made (null without a transparent draw).
+    FgTexture motion() const { return motionTexture_; }
+    bool motionReset() const { return motionReset_; }
+    uint32_t lastMovedDraws() const { return motion_ ? velocity_->lastMovedDraws() : 0u; }
+    FgTexture opaqueColor() const { return opaqueColor_; }
     // The scene's punctual lights (Lights.h): the asset's, then added ones; the facade toggles / appends them.
     std::vector<SceneLight>& lights() { return lights_; }
     // Shadow tiles of the last frame's plan (0 without shadows; twice when a caster transmits light: atlas_ and
@@ -114,10 +143,11 @@ public:
     uint32_t lastShadowDraws() const { return lastShadowDraws_; }
     // Plan F6 Task 7: CPU milliseconds of the last frame from the draw-list split to the end of the transmission pass
     // (shadow recording and the main pass's pipelines / groups included, see FrameStats::transmissionMs; 0 when the pass
-    // did not run: no transmissive draw), and whether the target exists.
+    // did not run: no transmissive draw, or the frame's graph was not executed or failed before the pass), and whether the
+    // target exists.
     double lastTransmissionMs() const {
-        return transmissionPass_ ? std::chrono::duration<double, std::milli>(transmission_.recorded() - transmissionStart_).count()
-                                 : 0.0;
+        const bool ran = transmissionPass_ && transmission_.recorded() >= transmissionStart_;
+        return ran ? std::chrono::duration<double, std::milli>(transmission_.recorded() - transmissionStart_).count() : 0.0;
     }
     bool transmissionTargetAllocated() const { return transmission_.allocated(); }
     const TransmissionSettings& transmissionTargetSettings() const { return transmission_.settings(); }
@@ -181,6 +211,7 @@ public:
 
 private:
     using Resource = std::variant<rhi::BufferBinding, rhi::TextureHandle, rhi::SamplerHandle>;
+    struct Frame; // what the callbacks of one frame's passes share
     struct Pipeline {
         rhi::PipelineHandle handle;
         std::vector<rhi::BindGroupLayout> layouts;
@@ -214,7 +245,11 @@ private:
     void reportPointers(std::vector<asset::Diagnostic>& diags); // KHR_animation_pointer warnings / info
     void refreshBounds(); // drawSpheres_ / sceneBounds_ from the current draw worlds and animated bounds
     void planDeformation(); // deform plans of every draw
-    Result<void> writeCpuVertices(uint32_t draw, uint32_t primitive, bool create); // CpuDeform.h
+    std::vector<PbrVertex> cpuVertexData(uint32_t draw, uint32_t primitive) const; // CpuDeform.h
+    Result<void> writeCpuVertices(uint32_t draw, uint32_t primitive, bool create);
+    PreviousPose currentPose(uint32_t draw, uint32_t primitive); // plan F8 Task 4: before update() changes it
+    Result<void> addMotion(FrameGraph& graph, const std::shared_ptr<Frame>& frame, FgTexture depth);
+    VelocityDraw velocityDraw(const DrawItem& item) const;
     // Plan F5 Task 4: the draw's permutation key (its flags come from DrawResources::key = permutationFor in addPasses()).
     // Plan F6 Task 3: every group bit (UNLIT too); shadowKeyOf keeps SKIN / MORPH only (the shadow shader's axes).
     PermutationKey keyOf(const DrawItem& item) const;
@@ -237,7 +272,6 @@ private:
         const DrawItem* item;
     };
     struct AtlasPass; // of a Frame, one per shadow atlas
-    struct Frame; // what the callbacks of one frame's passes share
     // The draw lets punctual light through: the TRANS group kept and KHR_materials_transmission or _diffuse_transmission on
     // with a factor above 0 (the posed one when it is animated). A factor texture is not looked at.
     bool transmitsLight(const DrawItem& item) const;
@@ -246,7 +280,7 @@ private:
     // `opaqueOnly`: opaqueAtlas_ instead of atlas_, without the casters that transmit light (transmitsLight).
     Result<FgTexture> addShadowPass(FrameGraph& graph, const std::shared_ptr<Frame>& frame, bool cache, bool opaqueOnly);
     void drawShadowTile(rhi::ICommandList& cmd, const ShadowTile& tile, const AtlasPass& pass, size_t t);
-    Result<void> drawBackground(rhi::ICommandList& cmd, const Frame& frame, bool linear);
+    Result<void> drawBackground(rhi::ICommandList& cmd, const Frame& frame, BackgroundPass& pass);
     void drawPrepared(rhi::ICommandList& cmd, std::span<const PreparedDraw> items) const;
     void drawGeometry(rhi::ICommandList& cmd, const DrawItem& item) const;
     Result<const Pipeline*> tileClearPipeline(); // plan F5 Task 5: shaders/shadow/tile_clear.hlsl
@@ -269,10 +303,21 @@ private:
     std::map<uint8_t, Permutation> permutations_; // by FeatureGroup bits (plan F6 Task 3)
     std::map<PipelineKey, Pipeline> pipelines_;
     BackgroundPass background_;
+    BackgroundPass hdrBackground_; // plan F8 Task 3: into RGBA16_FLOAT, made on the first frame with linearOutput
+    bool hdrBackgroundReady_ = false;
     // Plan F6 Task 7: the transmission pass and its RGBA8_UNORM background pipeline (made on the first transmissive frame).
     TransmissionPass transmission_;
     BackgroundPass transmissionBackground_;
     bool transmissionBackgroundReady_ = false;
+    FgTexture sceneDepth_;
+    // Plan F8 Task 4.
+    std::unique_ptr<VelocityPass> velocity_; // made by the first enableMotion(true)
+    bool motion_ = false;
+    bool historyReset_ = true; // the next frame has no previous one
+    uint64_t historyFrame_ = 0;
+    scene::Mat4 prevViewProj_; // of the last frame, unjittered
+    FgTexture motionTexture_, opaqueColor_;
+    bool motionReset_ = true;
     bool transmissionPass_ = false; // of the last frame
     std::chrono::steady_clock::time_point transmissionStart_;
     std::unique_ptr<SplatRenderer> splats_; // plan F6b Task 3: null without a splat primitive (or r.Splat.Enable = 0)
@@ -292,6 +337,7 @@ private:
                             // pbr key (the shadow key: its SKIN / MORPH bits)
         rhi::BufferHandle cpuVertices;
         bool cpuDynamic = false;
+        std::vector<PbrVertex> cpuData; // plan F8 Task 4: what cpuVertices holds; empty = not kept (motion off)
         bool animatedBounds = false; // skinned / morphed: `bounds` give the current box (Deform.h)
         PrimitiveBounds bounds;
         uint64_t poseVersion = 0; // plan F5 Task 5: poseVersion_ of the last update() that rewrote a dynamic buffer

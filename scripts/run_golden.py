@@ -21,6 +21,10 @@ Render case (rendered by headless, compared against a reference PNG):
                                        #   cases of a set may carry it (EXPECTED_FAIL_CAP), otherwise the run fails
     "set": str,                        # optional (plan F4 Task 1): the case set the expectedFail cap counts in
     "time": number,                    # optional (plan F4 Task 1): headless --time <seconds> (finite)
+    "frames": int,                     # optional (plan F8 Task 4): headless --frames <n>: render n frames, write the last;
+                                       #   exclusive with "bench" and "interact"
+    "timeStep": number,                # optional, with "frames": headless --time-step <seconds> between them (default 0:
+                                       #   a still scene)
     "animations": "default" | "all" | "none" | [int, ...],   # optional: headless --animations (a list: i,j,...)
     "layers": [str, ...],              # optional (plan F4 Task 7): headless --layer <spec> per entry, bottom first
                                        #   (include/engine/LayerSpec.h syntax); exclusive with "animations"
@@ -44,7 +48,7 @@ Render case (rendered by headless, compared against a reference PNG):
     "variant": str,                    # optional (plan F6 Task 1): headless --variant <name|index> (a
                                        #   KHR_materials_variants name or index; the option arrives in F6 Task 8)
     "interact": str,                   # optional (plan F16 Task 6): headless --interact <repo-relative script>;
-                                       #   exclusive with "animations", "layers", "time" and "bench"
+                                       #   exclusive with "animations", "layers", "time", "bench" and "frames"
     "differsFrom": {"case": str, "minMeanFlip": number > 0},   # optional (plan F5 Task 1): after both renders, mean
                                        #   FLIP(this, that case) >= minMeanFlip, else FAIL "renders equal to <case>"
                                        #   (computed by golden as a helper comparison "<name>.differsFrom")
@@ -314,7 +318,7 @@ def check_cases(cases: list) -> None:
             if "set" not in c:
                 raise DriverError(f"case '{name}': 'expectedFail' needs a 'set' (the 10 % cap is per case set)")
         if "compareWith" in c:
-            for key in ("sg", "ini", "differsFrom", "sameAs", "variant", "interact", "hashOnly"):
+            for key in ("sg", "ini", "differsFrom", "sameAs", "variant", "interact", "hashOnly", "frames", "timeStep"):
                 if key in c:
                     raise DriverError(f"case '{name}': '{key}' is a render-case key (not for a compare case)")
             for key in ("test", "compareWith"):
@@ -339,7 +343,7 @@ def check_cases(cases: list) -> None:
         if "interact" in c:
             if not isinstance(c["interact"], str) or not c["interact"]:
                 raise DriverError(f"case '{name}': 'interact' must be a script path")
-            for key in ("animations", "layers", "time", "bench"):
+            for key in ("animations", "layers", "time", "bench", "frames"):
                 if key in c:
                     raise DriverError(f"case '{name}': 'interact' and '{key}' are exclusive")
         for key in ("width", "height"):
@@ -351,6 +355,17 @@ def check_cases(cases: list) -> None:
         bench = c.get("bench")
         if bench is not None and (not _int(bench) or bench < 1):
             raise DriverError(f"case '{name}': 'bench' must be a positive integer")
+        if "frames" in c:
+            if not _int(c["frames"]) or c["frames"] < 1:
+                raise DriverError(f"case '{name}': 'frames' must be a positive integer")
+            if "bench" in c:
+                raise DriverError(f"case '{name}': 'frames' and 'bench' are exclusive")
+        if "timeStep" in c:
+            v = c["timeStep"]
+            if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v):
+                raise DriverError(f"case '{name}': 'timeStep' must be a finite number (seconds)")
+            if "frames" not in c:
+                raise DriverError(f"case '{name}': 'timeStep' needs 'frames'")
         if "time" in c and (not isinstance(c["time"], (int, float)) or isinstance(c["time"], bool) or
                             not math.isfinite(c["time"])):
             raise DriverError(f"case '{name}': 'time' must be a finite number (seconds)")
@@ -907,6 +922,10 @@ def headless_command(headless: Path, case: dict, png: Path) -> list[str]:
         cmd += ["--d3d11-feature-level", case["d3d11FeatureLevel"]]
     if case.get("time") is not None:
         cmd += ["--time", repr(case["time"])]
+    if case.get("frames") is not None:  # plan F8 Task 4
+        cmd += ["--frames", str(case["frames"])]
+    if case.get("timeStep") is not None:
+        cmd += ["--time-step", repr(case["timeStep"])]
     if case.get("animations") is not None:
         an = case["animations"]
         cmd += ["--animations", ",".join(str(i) for i in an) if isinstance(an, list) else an]

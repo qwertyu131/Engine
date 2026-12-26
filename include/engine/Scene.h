@@ -146,6 +146,17 @@ struct FrameStats {
     // cpuRecordMs). Both 0 without splats or with r.Splat.Enable = 0.
     uint32_t splatsDrawn = 0;
     double splatCpuMs = 0.0;
+    // Plan F8 Task 3: the size the active glTF scene was rendered at, before the upscale to the output (r.ScreenPercentage);
+    // the output size at 100 and for a built-in scene.
+    uint32_t renderWidth = 0, renderHeight = 0;
+    // Plan F8 Task 3: the frame graph of the frame: its passes (debug UI included), the barriers it recorded and the
+    // textures it made for this frame only (scene depth, HDR colour).
+    uint32_t graphPasses = 0, graphBarriers = 0, graphTransients = 0;
+    // Plan F8 Task 4: the frames of the active glTF scene in its temporal history before this one (0 = this frame started a new
+    // one, see Renderer::resetTemporalHistory, or r.TAA.Enable is off or the device T0), and the draws that moved since the
+    // last frame.
+    uint64_t historyFrame = 0;
+    uint32_t movedDraws = 0;
 };
 
 struct SceneInfo {

@@ -20,6 +20,24 @@ Declarations are only added.
 | `rhi::Format::R8_UNORM`, `rhi::Format::RG16_FLOAT` | render targets and textures of the F8 passes (ambient occlusion, motion vectors); appended, so the values of the other formats stay |
 | reference mode (`r.ReferenceMode`) forces `r.TAA.Enable` 0, `r.Bloom.Quality` 0, `r.ScreenPercentage` 100, `r.AO.Mode` Material, `r.IBL.DiffuseMode` IrradianceMap, `r.Lighting.Clustered` 0; their capability rows then start with "reference mode:" | Sample-Viewer has none of these effects |
 
+### F8 Task 3: HDR path, `r.ScreenPercentage`
+
+| Change | Why |
+|---|---|
+| `FrameStats::renderWidth`, `renderHeight` | the size the glTF scene was rendered at; the target, `resize`, `pixelRay` and `pick` keep the output size |
+| `FrameStats::graphPasses`, `graphBarriers`, `graphTransients` | what the frame graph recorded |
+| `r.ScreenPercentage` (25..200) has an effect, read every frame; the capability row "screen percentage" is On and names the filter | the scene is rendered in linear HDR at that size, scaled to the output and tonemapped after that |
+| cvars `r.Upscale.Filter` (`CatmullRom`, `Bilinear`; T0 always bilinear) and `r.HDR.Force` (0) | the filter below 100 %; the HDR path without an effect that needs it. Reference mode forces both to the defaults |
+
+With the HDR path BLEND surfaces and splats are blended in linear light, before the tonemap; the direct path (every F8 effect off, 100 %) blends as before.
+
+### F8 Task 4: motion vectors
+
+| Change | Why |
+|---|---|
+| `Renderer::resetTemporalHistory()` | a host that cuts its camera says so; scene, size, time and settings changes are seen by the renderer |
+| `FrameStats::historyFrame`, `movedDraws` | the frames in the temporal history before this one, and the draws that got motion vectors of their own |
+
 ## 1.2.1 (material gaps)
 
 No declaration in `include/engine` changes; these change what a glTF scene looks like or reports.

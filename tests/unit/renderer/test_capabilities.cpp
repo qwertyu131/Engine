@@ -237,7 +237,7 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
         {"KHR_mesh_quantization", {S::On, S::On, S::On}, {"CPU decode", "CPU decode", "CPU decode"}},
         {"TAA", {S::Off, S::Off, S::Off}, {"from F8", "from F8", "from F8"}},
         {"bloom", {S::Off, S::Off, S::Off}, {"from F8", "from F8", "from F8"}},
-        {"screen percentage", {S::Off, S::Off, S::Off}, {"from F8", "from F8", "from F8"}},
+        {"screen percentage", {S::On, S::On, S::On}, {"bilinear", "Catmull-Rom", "Catmull-Rom"}},
         {"upscaler", {S::Off, S::Off, S::Off}, {"from F9", "from F9", "from F9"}},
         // Plan F6 Task 2: r.Texture.MaxAnisotropy default 8, docs/caps maxSamplerAnisotropy 16 at every tier.
         {"texture anisotropy", {S::On, S::On, S::On},
@@ -763,6 +763,16 @@ TEST_CASE("future rows: their disabled value names the cvar") {
     const std::vector<FeatureStatus> rows = resolveFull(caps().t1);
     expectRow(rows, "T1", "TAA", FeatureState::Off, "r.TAA.Enable = 0");
     expectRow(rows, "T1", "bloom", FeatureState::Off, "r.Bloom.Quality = 0");
+}
+
+TEST_CASE("screen percentage: the filter in use") {
+    CVarScope s;
+    s.set("r.ScreenPercentage", "50");
+    s.set("r.Upscale.Filter", "Bilinear");
+    expectRow(resolveFull(caps().t1), "T1", "screen percentage", FeatureState::On, "bilinear");
+    s.set("r.ScreenPercentage", "200");
+    expectRow(resolveFull(caps().t0), "T0", "screen percentage", FeatureState::On, "box filter");
+    expectRow(resolveFull(caps().t2), "T2", "screen percentage", FeatureState::On, "box filter");
 }
 
 TEST_CASE("deformation rows keep the F4 texts: 100-joint plan CPU, 24-joint plan uniform array, T2 storage buffer") {

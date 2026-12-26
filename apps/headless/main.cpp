@@ -4,7 +4,7 @@
 //            [--width N=256] [--height N=256] [--cvar name=value]... [--bench <frames>]
 //            [--warp] [--adapter <index>] [--shader-dir <dir>] [--asset-dir <dir>]
 //            [--d3d11-feature-level 10_0|10_1|11_0|11_1] [--dump-caps <json>] [--png-channels 3|4]
-//            [--light <spec>]... [--time <seconds>] [--animations default|all|none|<i,j,...>]
+//            [--light <spec>]... [--time <seconds>] [--frames <n>] [--time-step <seconds>] [--animations default|all|none|<i,j,...>]
 //            [--gltf-camera <index>] [--layer <spec>]... [--variant <name|index>] [--interact <script.json>]
 //            [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...
 //            [--dump-cvars <json>] [--no-validation] [--autodetect]
@@ -202,6 +202,8 @@ struct Options {
     std::string dumpCaps;
     std::vector<eng::LightInfo> lights; // --light
     double time = 0.0;                  // --time (plan F4 Task 3)
+    std::optional<int> frames;          // --frames (plan F8 Task 4): render this many, write the last
+    std::optional<double> timeStep;     // --time-step: added to the time (and to every layer's) from frame to frame
     bool timeGiven = false;             // --time on the command line (exclusive with --interact)
     std::optional<eng::headless::InteractScript> interact; // --interact (plan F16 Task 6)
     std::string animations = "default"; // --animations: default | all | none | list (animationList)
@@ -477,15 +479,27 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
                 return std::nullopt;
             }
             o.lights.push_back(*l);
-        } else if (key == "--time") {
+        } else if (key == "--time" || key == "--time-step") {
             double t = 0.0;
             const auto [p, ec] = std::from_chars(val.data(), val.data() + val.size(), t);
             if (val.empty() || ec != std::errc() || p != val.data() + val.size() || !std::isfinite(t)) {
-                std::cerr << "headless: --time must be a finite number (got '" << val << "')\n";
+                std::cerr << "headless: " << key << " must be a finite number (got '" << val << "')\n";
                 return std::nullopt;
             }
-            o.time = t;
-            o.timeGiven = true;
+            if (key == "--time") {
+                o.time = t;
+                o.timeGiven = true;
+            } else {
+                o.timeStep = t;
+            }
+        } else if (key == "--frames") {
+            auto v = parseInt(val, 1, kMaxBenchFrames);
+            if (!v) {
+                std::cerr << "headless: --frames must be an integer in [1, " << kMaxBenchFrames << "] (got '" << val
+                          << "')\n";
+                return std::nullopt;
+            }
+            o.frames = *v;
         } else if (key == "--layer") {
             auto spec = eng::parseLayerSpec(val);
             if (!spec) {
@@ -551,12 +565,21 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
     }
     if (o.interact) {
         for (const auto& [given, name] : {std::pair{o.animationsGiven, "--animations"}, std::pair{!o.layers.empty(), "--layer"},
-                                          std::pair{o.timeGiven, "--time"}, std::pair{o.benchFrames.has_value(), "--bench"}}) {
+                                          std::pair{o.timeGiven, "--time"}, std::pair{o.benchFrames.has_value(), "--bench"},
+                                          std::pair{o.frames.has_value(), "--frames"}}) {
             if (given) {
                 std::cerr << "headless: --interact and " << name << " are exclusive\n";
                 return std::nullopt;
             }
         }
+    }
+    if (o.frames && o.benchFrames) {
+        std::cerr << "headless: --frames and --bench are exclusive\n";
+        return std::nullopt;
+    }
+    if (o.timeStep && !o.frames) {
+        std::cerr << "headless: --time-step needs --frames\n";
+        return std::nullopt;
     }
     const bool capsOnly = (!o.dumpCaps.empty() || !o.dumpCvars.empty()) && !haveScene && !haveOut;
     if (!haveBackend || (!capsOnly && (!haveScene || !haveOut))) {
@@ -1050,11 +1073,12 @@ int run(const std::vector<std::string>& args) {
         }
     };
     eng::Image8 frame;
-    // Plan F4 Task 7: an animated bench advances the time by 1/60 s per frame.
+    // Plan F4 Task 7: an animated bench advances the time by 1/60 s per frame. Plan F8 Task 4: --frames by --time-step.
     std::vector<eng::AnimationLayer> benchLayers;
     bool animatedBench = false;
-    if (renderer && opts->benchFrames) {
-        animatedBench = !renderer->animations(benchScene).empty();
+    const double timeStep = opts->frames ? opts->timeStep.value_or(0.0) : 1.0 / 60.0;
+    if (renderer && (opts->benchFrames || opts->frames)) {
+        animatedBench = opts->frames ? timeStep != 0.0 : !renderer->animations(benchScene).empty();
         benchLayers = renderer->animationLayers(benchScene);
     }
     int benchIndex = 0;
@@ -1062,7 +1086,7 @@ int run(const std::vector<std::string>& args) {
         if (!animatedBench) {
             return;
         }
-        const double dt = static_cast<double>(benchIndex++) / 60.0;
+        const double dt = static_cast<double>(benchIndex++) * timeStep;
         renderer->setTime(opts->time + dt);
         if (!benchLayers.empty()) {
             std::vector<eng::AnimationLayer> at = benchLayers;
@@ -1141,7 +1165,10 @@ int run(const std::vector<std::string>& args) {
             std::cout << line << "\n";
         }
     } else if (renderer) {
-        gpuFrame();
+        for (int i = 0; i < opts->frames.value_or(1); ++i) {
+            advance();
+            gpuFrame();
+        }
     } else {
         frame = eng::makeTestPattern(opts->width, opts->height);
     }

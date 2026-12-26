@@ -7,6 +7,7 @@
 #include "GraphValues.h"
 #include "Lights.h"
 #include "Passes.h"
+#include "PostChain.h"
 #include "RenderSettings.h"
 #include "asset/AsyncLoader.h"
 #include "asset/GltfLoader.h"
@@ -129,6 +130,7 @@ struct Renderer::Impl {
     RendererDesc desc;
     std::unique_ptr<IDevice> dev;
     std::unique_ptr<renderer::TransientPool> pool; // plan F8 Task 2: the textures of the frame graph; goes before `dev`
+    std::unique_ptr<renderer::PostChain> post; // plan F8 Task 3: made by the first frame of the HDR path
     Settings settings;
     CVar* background = nullptr;
     CVar* backgroundColor = nullptr;
@@ -188,6 +190,7 @@ struct Renderer::Impl {
     uint32_t nextAsset = 1, nextScene = 1, active = 0;
     Camera camera;
     double time = 0.0; // setTime (plan F4 Task 3)
+    renderer::HistoryGuard history; // plan F8 Task 4
     uint32_t nextSession = 1; // plan F16 Task 6: marks the refs of one run of a graph
     FrameStats stats;  // plan F4 Task 7: the last renderFrame
     uint64_t cvarListener = 0; // plan F5 Task 3: marks the glTF scenes dirty on a RequiresPipelineRebuild change
@@ -247,6 +250,7 @@ struct Renderer::Impl {
 
     void releaseGpuObjects() {
         scenes.clear();
+        post.reset();
         pool.reset();
 #if defined(_WIN32)
         ui.reset();
@@ -398,7 +402,6 @@ struct Renderer::Impl {
                 return std::unexpected(mr.error());
             }
             (*mr)->adoptState(*s.model);
-            (*mr)->resize(width, height);
             s.model = std::move(*mr);
             ++rebuilt;
             ENG_LOG_INFO("{}: pipeline rebuild (RequiresPipelineRebuild cvar or material variant changed)", a.info.source);
@@ -411,6 +414,10 @@ struct Renderer::Impl {
 
     // Adds the active scene's passes into `color`, whose format is `f`. The scene stays as it is until the graph has run.
     Result<void> addScene(renderer::FrameGraph& graph, renderer::FgTexture color, Format f) {
+        stats.renderWidth = width;
+        stats.renderHeight = height;
+        const renderer::PostSettings settingsNow = renderer::resolvePostSettings(caps);
+        const bool cut = history.changed({active, width, height, settingsNow.taa, settingsNow.screenPercentage}, time);
         auto it = scenes.find(active);
         if (it == scenes.end()) {
             // No scene: the background colour only.
@@ -427,6 +434,13 @@ struct Renderer::Impl {
                 .use(color, renderer::FgAccess::Color);
             return {};
         }
+        if (auto r = s.model->enableMotion(settingsNow.taa); !r) { // plan F8 Task 4
+            return r;
+        }
+        if (cut) {
+            s.model->resetHistory();
+        }
+        const uint64_t historyFrame = s.model->historyFrame();
         // Plan F4 Task 3: the pose at `time` (inside the frame: updateBuffer), before the frame's draw lists.
         if (auto r = s.model->update(time, renderer::renderCVars().animationLoop->getBool()); !r) {
             return r;
@@ -466,7 +480,15 @@ struct Renderer::Impl {
         fp.zfar = camera.zfar > 0.0f ? camera.zfar : camera.znear * 10000.0f;
         fp.lighting = renderer::effectiveLighting();
         clearValue(f, fp.clear);
-        return s.model->addPasses(graph, color, fp);
+        auto at = renderer::addScenePasses(graph, *s.model, post, desc.shaderDir, color, f, {width, height}, fp, settingsNow);
+        if (!at) {
+            return std::unexpected(at.error());
+        }
+        stats.renderWidth = at->width;
+        stats.renderHeight = at->height;
+        stats.historyFrame = historyFrame;
+        stats.movedDraws = s.model->lastMovedDraws();
+        return {};
     }
 
     // FrameStats of the active glTF scene, once its passes are recorded.
@@ -491,6 +513,9 @@ struct Renderer::Impl {
                           ResourceState& state, ResourceState last) {
         Result<void> r = added ? graph.execute(cmd) : std::move(added);
         pool->endFrame();
+        stats.graphPasses = graph.stats().passes;
+        stats.graphBarriers = graph.stats().barriers;
+        stats.graphTransients = graph.stats().transients;
         sceneStats();
         if (state != last) {
             const TextureBarrier b{output, state, last};

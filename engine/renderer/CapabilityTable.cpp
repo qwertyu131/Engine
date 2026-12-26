@@ -5,6 +5,7 @@
 
 #include "Lights.h"
 #include "Permutation.h"
+#include "PostChain.h"
 #include "RenderSettings.h"
 #include "TextureUpload.h"
 #include "Splats.h"
@@ -61,6 +62,7 @@ enum class Detail : uint8_t {
     Variants,          // plan F6 Task 8: "<n> variants, active <name|default>"
     Splats,            // plan F6b Task 3: the sort path, the budget and the SH degree
     Graph,             // plan F16 Task 6: Off with AssetUsage::graphOff
+    ScreenPercentage,  // plan F8 Task 3: the filter to the output size
 };
 
 struct Cell {
@@ -159,8 +161,8 @@ constexpr CapabilityRow kRows[] = {
         "KHR_mesh_quantization", Detail::None},
     {"TAA", {kF8, kF8, kF8}, CapsReq::None, kF8, "r.TAA.Enable", {"0", S::Off, ""}, Use::Always, "", Detail::None},
     {"bloom", {kF8, kF8, kF8}, CapsReq::None, kF8, "r.Bloom.Quality", {"0", S::Off, ""}, Use::Always, "", Detail::None},
-    {"screen percentage", {kF8, kF8, kF8}, CapsReq::None, kF8, "r.ScreenPercentage", kNone, Use::Always, "",
-        Detail::None},
+    {"screen percentage", {kComputed, kComputed, kComputed}, CapsReq::None, kComputed, "r.ScreenPercentage", kNone, Use::Always,
+        "", Detail::ScreenPercentage},
     {"upscaler", {kF9, kF9, kF9}, CapsReq::None, kF9, "r.Upscaler.Mode", kNone, Use::Always, "", Detail::None},
     {"texture anisotropy", {kComputed, kComputed, kComputed}, CapsReq::None, kComputed, "r.Texture.MaxAnisotropy", kNone,
         Use::Always, "", Detail::Anisotropy},
@@ -434,6 +436,11 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
     case Detail::None: return;
     case Detail::Skin: deformRow(out, in, true); return;
     case Detail::Morph: deformRow(out, in, false); return;
+    case Detail::ScreenPercentage: {
+        const PostSettings p = resolvePostSettings(in.caps);
+        out.detail = p.screenPercentage > 100 ? "box filter" : p.catmullRom ? "Catmull-Rom" : "bilinear";
+        return;
+    }
     case Detail::Pointer: {
         if (!in.usage || in.usage->pointerKinds.empty()) {
             out.detail = "node, material, light, camera properties";

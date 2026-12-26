@@ -29,7 +29,7 @@ Every `sg.<Group>` cvar (0 Low, 1 Medium, 2 High, 3 Epic, 4 Cinematic) sets the 
 | AntiAliasingQuality | `r.TAA.Enable` | `0` | `1` | `1` | `1` | `1` |
 | ResolutionQuality | `r.ScreenPercentage` | `50` | `71` | `87` | `100` | `100` |
 
-Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` effect from F8; `r.Texture.MaxAnisotropy` implemented (F6 Task 2; cost below); `r.Transmission.Quality` implemented (F6 Task 7; cost below); `r.Splat.MaxSplats` and `r.Splat.SHDegree` implemented (F6b Task 4: KHR_gaussian_splatting, read every frame; `r.ReferenceMode` forces 4194304 and 3; T0 also applies `r.Splat.T0MaxSplats`; cost below); `r.TAA.Enable` effect from F8; `r.ScreenPercentage` effect from F8. `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
+Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH from F8; `r.AO.Mode` SSAO from F8; `r.Bloom.Quality` effect from F8; `r.Texture.MaxAnisotropy` implemented (F6 Task 2; cost below); `r.Transmission.Quality` implemented (F6 Task 7; cost below); `r.Splat.MaxSplats` and `r.Splat.SHDegree` implemented (F6b Task 4: KHR_gaussian_splatting, read every frame; `r.ReferenceMode` forces 4194304 and 3; T0 also applies `r.Splat.T0MaxSplats`; cost below); `r.TAA.Enable` effect from F8; `r.ScreenPercentage` implemented (F8 Task 3, section "The HDR path"). `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
 
 ## Measured frame times (all groups at one level)
 
@@ -111,6 +111,16 @@ EffectsQuality also sets `r.Splat.MaxSplats` and `r.Splat.SHDegree` (F6b Task 4;
 | 65,536 of 1 M splats, turning node (T0, sorts every frame) | d3d11 FL10_0 | `bench_1m_spin.gltf` | 24.437 | 16.623 |
 
 The K-E budget is 8.33 ms on T1 / T2 at EffectsQuality 2 and 33.3 ms on T0. T1 / T2 meet it with a wide margin. T0 with a sort every frame meets it only with a small margin and only on a machine that is otherwise idle: 24.4 ms in the gate, 30.2 ms (26.0 to 31.2) in the final review on a partly loaded machine, 59.0 ms while another build was running. T0 sorts on the CPU and keeps the sorted buffer while the camera, the nodes and the settings stand still; `bench_1m_spin.gltf` (the same splats on a turning node) makes it sort every frame.
+
+## The HDR path (plan F8 Task 3)
+
+A glTF scene takes one of two paths to the output. The **direct path** tonemaps in the scene's fragment shaders and writes the output, as before F8. The **HDR path** renders linear colour into an RGBA16_FLOAT target, scales it to the output size and tonemaps in a pass of its own. It is used when TAA, bloom or `r.HDR.Force` is on, or when `r.ScreenPercentage` is not 100. Both are chosen every frame; no scene is rebuilt.
+
+- **Same image without effects.** Opaque and MASK surfaces, the background and opaque splats look the same in both paths (at most 2/255, splats 3/255). `tests/unit/renderer/test_post_chain.cpp` checks this.
+- **BLEND and splats with partial coverage differ.** The HDR path blends linear light before the tonemap; the direct path blends display values. The first is what light does, the second what Sample-Viewer does.
+- **`r.Background.Color`** is a display colour and goes through the inverse of the tonemap in the HDR path. PbrNeutral never makes a bright saturated colour, so such a background comes out darker with the same hue: `1,0,1` becomes 225,0,225. Aces and None show it unchanged.
+- **Filters.** Below 100 %: `r.Upscale.Filter` CatmullRom (default) or Bilinear; T0 always uses bilinear. Above 100 %: a box filter, so 200 is supersampling with 4 samples per pixel.
+- The render size is rounded up and never larger than the device's texture limit. `pick` and `pixelRay` use output pixels.
 
 ## sg 3 vs sg 4 (plan F6 Task 1, F5 carry-over)
 

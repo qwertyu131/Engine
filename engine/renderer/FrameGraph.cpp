@@ -302,7 +302,7 @@ Result<void> FrameGraph::recordPass(ICommandList& cmd, size_t index) {
         cmd.endRenderPass();
     }
     for (const Use& u : p.uses) {
-        if (u.leaves) {
+        if (r && u.leaves) { // a pass that failed did not get there
             *textures_[u.texture.index].state = *u.leaves;
         }
     }
