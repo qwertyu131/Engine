@@ -351,6 +351,62 @@ TEST_CASE("up to 64 lights: clustered and forward give the same image") {
     done(f);
 }
 
+// Every feature of the frame at once (review of the merge of F8 Batches C and D): batches, merged casters and clusters render
+// at 71 %, and their motion vectors feed TAA. Instancing and merging change no pixel of any frame; clusters at most what they
+// change in the plain frame (the case above).
+TEST_CASE("TAA, bloom, 71 %, clusters, instances and merged casters in one moving frame") {
+    if (t0()) {
+        return; // no instancing, merging, clusters or TAA there
+    }
+    constexpr int kFrames = 16;
+    struct Run {
+        std::vector<std::vector<uint8_t>> images;
+        uint32_t draws = 0, shadowDraws = 0, moved = 0;
+    };
+    const auto run = [&](const char* batches, const char* clustered) {
+        CAPTURE(batches);
+        CAPTURE(clustered);
+        Fixture f = open(f08("instances_grid.gltf")); // a sun and three point lights with shadows, a row that turns
+        f.camera = *f.r->sceneCamera(f.scene, 0);
+        f.r->setCamera(f.camera);
+        Restore cv;
+        cv.set("r.TAA.Enable", "1");
+        cv.set("r.Bloom.Quality", "3");
+        cv.set("r.ScreenPercentage", "71");
+        cv.set("r.Lighting.Clustered", clustered);
+        cv.set("r.Instancing.Enable", batches);
+        cv.set("r.Shadow.MergeCasters", batches);
+        Run r;
+        for (int i = 0; i < kFrames; ++i) {
+            f.r->setTime(double(i) / 60.0);
+            r.images.push_back(render(f).rgba8);
+            const eng::FrameStats s = f.r->frameStats();
+            CHECK(s.historyFrame == uint64_t(i));
+            CHECK(s.renderWidth == 273); // 71 % of 384
+            r.draws += s.drawCalls;
+            r.shadowDraws += s.shadowDraws;
+            r.moved += s.movedDraws;
+        }
+        CHECK(r.shadowDraws > 0);
+        CHECK(r.moved > 0);
+        done(f); // no validation message
+        return r;
+    };
+    const Run on = run("1", "1"), off = run("0", "1"), forward = run("1", "0");
+    CHECK(on.draws < off.draws);
+    CHECK(on.shadowDraws < off.shadowDraws);
+    CHECK(on.moved == off.moved);
+    CHECK(on.images.back() != on.images.front());
+    int clusterDiff = 0;
+    for (int i = 0; i < kFrames; ++i) {
+        CAPTURE(i);
+        CHECK(on.images[i] == off.images[i]);
+        clusterDiff = std::max(clusterDiff, maxDifference(on.images[i], forward.images[i]));
+    }
+    MESSAGE("largest difference of clustered to forward " << clusterDiff << " / 255");
+    CHECK(clusterDiff <= 1);
+}
+
 TEST_CASE("512 lights: clustered draws every one, forward 64 per object") {
     Fixture f = open(f08("lights_512.gltf"));
     f.camera = *f.r->sceneCamera(f.scene, 0);

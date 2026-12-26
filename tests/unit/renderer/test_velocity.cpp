@@ -14,6 +14,7 @@
 #include "RendererTestMain.h"
 #include "renderer/CpuDeform.h"
 #include "renderer/RenderSettings.h"
+#include "renderer/RendererImpl.h"
 
 #include <cmath>
 #include <format>
@@ -56,6 +57,17 @@ struct Cvar { // set at Console, put back at the end
     }
     ~Cvar() { (void)c->set(before, eng::CVarSource::Console); }
 };
+
+// The post chain behind a facade renderer. Hosts cannot reach it; an explicit instantiation may name the private member.
+const PostChain& postChain(const eng::Renderer& r);
+template <auto Impl>
+struct PrivateState {
+    friend const PostChain& postChain(const eng::Renderer& r) {
+        REQUIRE((r.*Impl)->post != nullptr);
+        return *(r.*Impl)->post;
+    }
+};
+template struct PrivateState<&eng::Renderer::impl_>;
 
 double half(uint16_t h) {
     const int e = (h >> 10) & 31, m = h & 1023;
@@ -747,6 +759,31 @@ TEST_CASE("the inputs of an upscaler: time step and reset") {
     CHECK(s.post->lastInputs().reset);
     CHECK(s.post->lastInputs().deltaSeconds == 0.0f);
     s.close();
+}
+
+TEST_CASE("the time step of an upscaler through the facade: the one between two setTime calls") {
+    if (t0()) {
+        return;
+    }
+    Fixture f = open(sample("BoxAnimated"));
+    const Cvar taa("r.TAA.Enable", "1");
+    const auto inputsAt = [&](double time) {
+        f.r->setTime(time);
+        (void)render(f);
+        return postChain(*f.r).lastInputs();
+    };
+    const UpscalerInputs first = inputsAt(0.5);
+    CHECK(first.reset);
+    CHECK(first.deltaSeconds == 0.0f);
+    const UpscalerInputs second = inputsAt(0.52);
+    CHECK_FALSE(second.reset);
+    CHECK(second.deltaSeconds == doctest::Approx(0.02).epsilon(1e-6));
+    CHECK(inputsAt(0.52).deltaSeconds == 0.0f); // the time stands still
+    CHECK(inputsAt(0.6).deltaSeconds == doctest::Approx(0.08).epsilon(1e-6));
+    const UpscalerInputs back = inputsAt(0.1);
+    CHECK(back.reset);
+    CHECK(back.deltaSeconds == 0.0f);
+    done(f);
 }
 
 TEST_CASE("a running behaviour graph through the facade") {
