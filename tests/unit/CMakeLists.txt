@@ -634,6 +634,7 @@ if(TARGET shaders)
         common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_async_tests PRIVATE renderer_test_teardown engine::facade nlohmann_json::nlohmann_json doctest::doctest)
     target_compile_definitions(renderer_async_tests PRIVATE
+        ENG_TEST_TIMEOUT_SCALE=${ENG_TEST_TIMEOUT_SCALE}
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
         ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
         ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")

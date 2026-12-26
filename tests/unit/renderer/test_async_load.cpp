@@ -137,7 +137,7 @@ TEST_CASE("frames go on while an asset loads; then its first frame equals the sy
                     break;
                 }
                 ms.push_back(frameMs);
-                REQUIRE(msSince(t0) < 600000.0);
+                REQUIRE(msSince(t0) < 600000.0 * ENG_TEST_TIMEOUT_SCALE);
             }
         }
         const double loadMs = msSince(t0);

@@ -410,6 +410,8 @@ TEST_CASE("reference mode forces its values at Code over CommandLine, and report
 
 namespace {
 
+std::pair<double, double> lutTexelF64(uint32_t row, uint32_t x, uint32_t res, uint32_t n); // below: one LUT texel in float64
+
 // CPU (IblCpu.cpp) vs GPU (Ibl.cpp buildGpu) prefilter of Cannon_Exterior with `p`: the source cube, every GGX level,
 // the Lambertian cube and the LUT agree within 2 / 255 (relative above 1) on every texel. T1 / T2 devices only.
 //
@@ -420,7 +422,9 @@ namespace {
 //     D3D11 WARP gives exactly the CPU values in rows 0 .. 12 (0.997559, 0.995821, 0.954125: the HLSL port and the C++
 //     twin agree), so the RTX gap there is its float arithmetic; from row ~20 the reflected L.z of some samples is within
 //     1e-6 of 0 (in or out of the NdotL > 0 sum by rounding): CPU 0.88412, WARP 0.87120, RTX 0.87475 and a float64
-//     evaluation 0.87730 at row 21 all differ. Those 32 texels get 5 / 255. Per-row evidence (GPU / CPU / float64,
+//     evaluation 0.87730 at row 21 all differ. Those 32 texels get 5 / 255, against the CPU value or the float64 one,
+//     whichever is closer (owner decision 2026-12-24: the CPU float LUT is itself up to 9.43 / 255 from float64; Mesa
+//     llvmpipe is 10.85 / 255 from the CPU at row 13 and 1.42 / 255 from float64). Per-row evidence (GPU / CPU / float64,
 //     every backend and WARP): the case "LUT grazing column ..." below (ctest unit.reference.lut_grazing.*). This
 //     exemption is NOT the plan's bound (plan F4 Task 1 carry-over 9): it waits for the plan owner's decision;
 //   - GGX: on D3D11 (FXC) 2 level-0 texels near the sun at 2.2 / 255 (Vulkan worst 0.92 / 255): at most 4 texels over
@@ -483,6 +487,17 @@ void comparePrefilter(const eng::renderer::ibl::Params& p, bool measuredGpuPreci
             auto& cd = grazing ? cCol : cRest;
             gd.insert(gd.end(), g.begin() + t * 4, g.begin() + t * 4 + 4);
             cd.insert(cd.end(), lut.begin() + t * 4, lut.begin() + t * 4 + 4);
+            if (grazing) { // the closer reference of the two: CPU float or float64
+                const uint32_t row = static_cast<uint32_t>(t / p.lutResolution);
+                const auto [a, b] = lutTexelF64(row, 0, p.lutResolution, p.lutSampleCount);
+                const double ga = g[t * 4], gb = g[t * 4 + 1];
+                const double toCpu = std::max(std::abs(ga - lut[t * 4]), std::abs(gb - lut[t * 4 + 1]));
+                const double toF64 = std::max(std::abs(ga - a), std::abs(gb - b));
+                if (toF64 < toCpu) {
+                    cd[cd.size() - 4] = static_cast<float>(a);
+                    cd[cd.size() - 3] = static_cast<float>(b);
+                }
+            }
         }
         accumulate(lutDiff, gRest, cRest, kTol);
         accumulate(lutGrazing, gCol, cCol, 5.0 / 255.0);

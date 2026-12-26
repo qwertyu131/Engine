@@ -320,12 +320,21 @@ else()
     list(APPEND _ljt_args "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}" "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}")
     set(_ljt_build ${CMAKE_COMMAND} --build <BINARY_DIR> --target turbojpeg-static)
 endif()
+if(CMAKE_CONFIGURATION_TYPES AND NOT MSVC) # Ninja Multi-Config
+    list(APPEND _ljt_args "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}")
+endif()
 if(MSVC)
     set(_ljt_lib "${ENG_LJT_PREFIX}/build/$<CONFIG>/turbojpeg-static.lib")
     set(_ljt_byproducts "${ENG_LJT_PREFIX}/build/Debug/turbojpeg-static.lib"
                         "${ENG_LJT_PREFIX}/build/Release/turbojpeg-static.lib"
                         "${ENG_LJT_PREFIX}/build/RelWithDebInfo/turbojpeg-static.lib"
                         "${ENG_LJT_PREFIX}/build/MinSizeRel/turbojpeg-static.lib")
+elseif(CMAKE_CONFIGURATION_TYPES) # Ninja Multi-Config: one directory per configuration, like the Visual Studio generators
+    set(_ljt_lib "${ENG_LJT_PREFIX}/build/$<CONFIG>/libturbojpeg.a")
+    set(_ljt_byproducts)
+    foreach(cfg IN LISTS CMAKE_CONFIGURATION_TYPES)
+        list(APPEND _ljt_byproducts "${ENG_LJT_PREFIX}/build/${cfg}/libturbojpeg.a")
+    endforeach()
 else()
     set(_ljt_lib "${ENG_LJT_PREFIX}/build/libturbojpeg.a")
     set(_ljt_byproducts "${_ljt_lib}")
