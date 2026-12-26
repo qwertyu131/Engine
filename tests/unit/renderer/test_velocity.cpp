@@ -153,7 +153,7 @@ struct MotionScene : DirectScene {
         REQUIRE(bytes.has_value());
         return std::move(*bytes);
     }
-    // What the last frame drew, from the scene that it left. Without BLEND draws: they write no motion.
+    // What the last frame drew, from the scene that it left.
     Snapshot snapshot() const {
         Snapshot s;
         s.viewProj = frame.proj * frame.view;
@@ -163,9 +163,6 @@ struct MotionScene : DirectScene {
                 continue;
             }
             for (const asset::Primitive& p : model.meshes[dn.mesh].primitives) {
-                if (p.material >= 0 && model.materials[p.material].alphaMode == asset::AlphaMode::Blend) {
-                    continue;
-                }
                 Shape shape;
                 shape.draw = i;
                 shape.prim = &p;

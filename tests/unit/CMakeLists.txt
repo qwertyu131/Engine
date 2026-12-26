@@ -925,6 +925,8 @@ if(TARGET shaders)
         set_tests_properties(unit.renderer.material_toggles.d3d12 PROPERTIES TIMEOUT 3776)
         set_tests_properties(unit.renderer.variants.d3d12 PROPERTIES TIMEOUT 1907)
         set_tests_properties(unit.renderer.transmission.d3d12 PROPERTIES TIMEOUT 5269)
+        # Plan F8, Batch D review: 4 x 396.84 s, measured with `ctest -j 4` beside the builds of another lane.
+        set_tests_properties(unit.renderer.velocity.d3d12 PROPERTIES TIMEOUT 1587)
     endif()
 endif()
 
