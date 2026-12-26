@@ -21,7 +21,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/hdr.force.DamagedHelmet.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 3)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 3)",
       "set": "f08-t3"
     },
     {
@@ -43,7 +43,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/hdr.force.DamagedHelmet.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 3)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 3)",
       "set": "f08-t3"
     },
     {
@@ -95,7 +95,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/hdr.force.AlphaBlendModeTest.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 3)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 3)",
       "set": "f08-t3"
     },
     {
@@ -117,7 +117,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/hdr.force.AlphaBlendModeTest.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 3)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 3)",
       "set": "f08-t3"
     },
     {
@@ -168,7 +168,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/sp.50.DamagedHelmet.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 3)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 3)",
       "set": "f08-t3"
     },
     {
@@ -189,7 +189,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/sp.50.DamagedHelmet.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 3)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 3)",
       "set": "f08-t3"
     },
     {
@@ -239,7 +239,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/sp.50.AlphaBlendModeTest.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 3)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 3)",
       "set": "f08-t3"
     },
     {
@@ -260,7 +260,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/sp.50.AlphaBlendModeTest.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 3)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 3)",
       "set": "f08-t3"
     },
     {
@@ -310,7 +310,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/sp.200.DamagedHelmet.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 3)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 3)",
       "set": "f08-t3"
     },
     {
@@ -331,7 +331,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/sp.200.DamagedHelmet.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 3)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 3)",
       "set": "f08-t3"
     },
     {
@@ -381,7 +381,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/sp.200.AlphaBlendModeTest.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 3)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 3)",
       "set": "f08-t3"
     },
     {
@@ -402,7 +402,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/sp.200.AlphaBlendModeTest.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 3)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 3)",
       "set": "f08-t3"
     },
     {
@@ -454,7 +454,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.DamagedHelmet.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -477,7 +477,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.DamagedHelmet.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -507,7 +507,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.DamagedHelmet.sp71.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -530,7 +530,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.DamagedHelmet.sp71.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -560,7 +560,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.fox-x10.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -583,7 +583,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.fox-x10.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -613,7 +613,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.fox-x10.sp71.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -636,7 +636,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.fox-x10.sp71.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -666,7 +666,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.AlphaBlendModeTest.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -689,7 +689,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.AlphaBlendModeTest.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -719,7 +719,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.AlphaBlendModeTest.sp71.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -742,7 +742,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.AlphaBlendModeTest.sp71.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -772,7 +772,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.MeshInSplats.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -795,7 +795,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.MeshInSplats.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -825,7 +825,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.MeshInSplats.sp71.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -848,7 +848,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/taa.MeshInSplats.sp71.n16.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 5)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 5)",
       "set": "f08-t5"
     },
     {
@@ -942,7 +942,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/bloom.q1.EmissiveStrengthTest.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 6)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 6)",
       "set": "f08-t6"
     },
     {
@@ -963,7 +963,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/bloom.q1.EmissiveStrengthTest.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 6)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 6)",
       "set": "f08-t6"
     },
     {
@@ -1013,7 +1013,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/bloom.q3.EmissiveStrengthTest.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden (generated once at plan F8 Task 6)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 6)",
       "set": "f08-t6"
     },
     {
@@ -1034,7 +1034,7 @@
       "pngChannels": 3,
       "ref": "../ref/f08/bloom.q3.EmissiveStrengthTest.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 6)",
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 6)",
       "set": "f08-t6"
     },
     {
