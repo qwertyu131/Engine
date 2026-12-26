@@ -446,6 +446,7 @@ void comparePrefilter(const eng::renderer::ibl::Params& p, bool measuredGpuPreci
     dd.backend = g_desc.backend;
     dd.validation = g_desc.validation;
     dd.warp = g_desc.warp;
+    dd.gpuValidation = g_desc.gpuValidation;
     dd.d3d11FeatureLevelCap = g_desc.d3d11FeatureLevelCap;
     auto dev = eng::rhi::createDevice(dd);
     REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
@@ -574,6 +575,7 @@ TEST_CASE("plan F6 Task 5: CPU and GPU Charlie (sheen) cube and LUT agree (mean 
     dd.backend = g_desc.backend;
     dd.validation = g_desc.validation;
     dd.warp = g_desc.warp;
+    dd.gpuValidation = g_desc.gpuValidation;
     dd.d3d11FeatureLevelCap = g_desc.d3d11FeatureLevelCap;
     auto dev = eng::rhi::createDevice(dd);
     REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
@@ -709,6 +711,7 @@ TEST_CASE("LUT grazing column at the default size: GPU vs CPU float vs float64 (
     dd.backend = g_desc.backend;
     dd.validation = g_desc.validation;
     dd.warp = g_desc.warp;
+    dd.gpuValidation = g_desc.gpuValidation;
     auto dev = eng::rhi::createDevice(dd);
     REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
     MESSAGE("adapter: " << (*dev)->caps().adapterName);

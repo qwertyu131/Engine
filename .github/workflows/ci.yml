@@ -110,6 +110,10 @@ jobs:
         run: python scripts/fetch_assets.py --only interactivity-assets
       - name: Unit tests (ctest; a Skipped shaderc test fails the job)
         shell: pwsh
+        env:
+          # The runners have no GPU. With GPU-based validation the pixel shader compiler of WARP fails on the lit shaders:
+          # the renderer tests on D3D12 keep the debug layer only; the RHI tests keep both.
+          ENG_TEST_D3D12_GBV: 0
         run: |
           ctest --preset win-msvc -C Debug -j 2 -I "${{ matrix.shard }},,11" --output-junit "$PWD/junit.xml" 2>&1 | Tee-Object -FilePath ctest.log
           $ctestExit = $LASTEXITCODE

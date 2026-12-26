@@ -66,6 +66,7 @@ eng::RendererDesc desc(eng::rhi::Backend b, int fl = 0, const fs::path& shaders 
     d.width = d.height = 256;
     d.shaderDir = shaders;
     d.assetDir = u8(ENG_TEST_ASSET_DIR);
+    eng::test::applyEnvironment(d);
     return d;
 }
 
