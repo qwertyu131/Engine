@@ -1,0 +1,15 @@
+{
+  "comment": "Bloom, one step up (plan F8 Task 6). No permutation axes: key 'default'. dxbc tier0Variant: also SM 4.0 under 'default-t0' for D3D11 FL10_x (T0).",
+  "source": "shaders/post/bloom_up.hlsl",
+  "entries": [
+    { "entry": "VSMain", "stage": "vs" },
+    { "entry": "PSMain", "stage": "fs" }
+  ],
+  "axes": {},
+  "targets": {
+    "spirv": { "backend": "Vulkan" },
+    "dxbc":  { "backend": "D3D11", "tier0Variant": true },
+    "dxil":  { "backend": "D3D12" },
+    "msl":   { "backend": "Metal 3" }
+  }
+}

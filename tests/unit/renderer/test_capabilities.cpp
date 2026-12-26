@@ -237,7 +237,8 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
         {"KHR_mesh_quantization", {S::On, S::On, S::On}, {"CPU decode", "CPU decode", "CPU decode"}},
         {"TAA", {S::Fallback, S::On, S::On},
          {"FXAA: T0 budget, no motion vector pass", "jitter, motion vectors, reactive mask", "jitter, motion vectors, reactive mask"}},
-        {"bloom", {S::Off, S::Off, S::Off}, {"from F8", "from F8", "from F8"}},
+        {"bloom", {S::On, S::On, S::On},
+         {"quality 1: T0 budget", "r.Bloom.Quality: 3, 5 or 6 levels", "r.Bloom.Quality: 3, 5 or 6 levels"}},
         {"screen percentage", {S::On, S::On, S::On}, {"bilinear", "Catmull-Rom", "Catmull-Rom"}},
         {"upscaler", {S::Off, S::Off, S::Off}, {"from F9", "from F9", "from F9"}},
         // Plan F6 Task 2: r.Texture.MaxAnisotropy default 8, docs/caps maxSamplerAnisotropy 16 at every tier.

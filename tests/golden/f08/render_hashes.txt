@@ -1,4 +1,10 @@
-# adapter: NVIDIA GeForce RTX 3070 Ti; vulkan 1.4.357; d3d11 11_1; config Debug; commit 0e4f7c7
+# adapter: NVIDIA GeForce RTX 3070 Ti; vulkan 1.4.357; d3d11 11_1; config Debug; commit 10513da
+29c80a797b8776959f00196cabec47c8fb49403adf7aea17c89510a5d82d7ac0  bloom.q1.EmissiveStrengthTest.d3d11
+29c80a797b8776959f00196cabec47c8fb49403adf7aea17c89510a5d82d7ac0  bloom.q1.EmissiveStrengthTest.d3d11_fl10_0
+3de3d0551a15b21478215b33f63c06f59dfd6d94bd84194f0edc4c69a7610f63  bloom.q1.EmissiveStrengthTest.vulkan
+b90036ac4c8a3f897ca98e792d476d7127686b801b007258c8b44f39a775d0e7  bloom.q3.EmissiveStrengthTest.d3d11
+29c80a797b8776959f00196cabec47c8fb49403adf7aea17c89510a5d82d7ac0  bloom.q3.EmissiveStrengthTest.d3d11_fl10_0
+f24d2f3402a7ea8eb3384ef8af9fc35d83f522dd70a3bc17e994a070747027b8  bloom.q3.EmissiveStrengthTest.vulkan
 58a8291335d82b1fd460f536520627a1a72a31be7c6e5fab5b4dc4c026d345ac  fxaa.AlphaBlendModeTest.d3d11_fl10_0
 a96d928ea8882c283e0a4205913aa57709e8a0a0a2b5f522c11ad3d768ca0a96  fxaa.DamagedHelmet.d3d11_fl10_0
 246b808d1e76875ee6dc1b22dcfd736e18c75ea51e1afef9fd07a405d8500f35  fxaa.DamagedHelmet.sp71.d3d11_fl10_0

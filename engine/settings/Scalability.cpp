@@ -201,7 +201,7 @@ void registerSettingsCVars(CVarRegistry& r) {
             "r.Splat.T0MaxSplats)",
             1, 4194304);
     integer(r, "r.Splat.SHDegree", 3, "Highest spherical-harmonics degree evaluated for splats 0..3", 0, 3);
-    integer(r, "r.Bloom.Quality", 3, "Bloom quality 0..3 (0 = off); effect from F8", 0, 3);
+    integer(r, "r.Bloom.Quality", 3, "Bloom quality 0..3 (0 = off, T0: at most 1); r.Bloom.Intensity", 0, 3);
     boolean(r, "r.TAA.Enable", true, "Temporal anti-aliasing with motion vectors; FXAA on T0");
     integer(r, "r.ScreenPercentage", 100, "Render resolution in % of the output, 25..200; read every frame (upscalers from F9)",
             25, 200);

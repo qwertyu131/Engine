@@ -116,6 +116,8 @@ constexpr Cell kHover{S::On, "hover events of the behaviour graph"};
 constexpr Cell kSelect{S::On, "select events of the behaviour graph"};
 constexpr Cell kTaa{S::On, "jitter, motion vectors, reactive mask"}; // plan F8 Task 5
 constexpr Cell kFxaa{S::Fallback, "FXAA: T0 budget, no motion vector pass"};
+constexpr Cell kBloom{S::On, "r.Bloom.Quality: 3, 5 or 6 levels"}; // plan F8 Task 6
+constexpr Cell kBloomT0{S::On, "quality 1: T0 budget"};
 constexpr Cell kF8{S::Off, "from F8"};
 constexpr Cell kF9{S::Off, "from F9"};
 constexpr Cell kNoDepth{S::Off, "no D32_FLOAT depth attachment"};
@@ -162,7 +164,7 @@ constexpr CapabilityRow kRows[] = {
     {"KHR_mesh_quantization", {kDecode, kDecode, kDecode}, CapsReq::None, kDecode, "", kNone, Use::Extension,
         "KHR_mesh_quantization", Detail::None},
     {"TAA", {kFxaa, kTaa, kTaa}, CapsReq::None, kFxaa, "r.TAA.Enable", {"0", S::Off, ""}, Use::Always, "", Detail::None},
-    {"bloom", {kF8, kF8, kF8}, CapsReq::None, kF8, "r.Bloom.Quality", {"0", S::Off, ""}, Use::Always, "", Detail::None},
+    {"bloom", {kBloomT0, kBloom, kBloom}, CapsReq::None, kBloomT0, "r.Bloom.Quality", {"0", S::Off, ""}, Use::Always, "", Detail::None},
     {"screen percentage", {kComputed, kComputed, kComputed}, CapsReq::None, kComputed, "r.ScreenPercentage", kNone, Use::Always,
         "", Detail::ScreenPercentage},
     {"upscaler", {kF9, kF9, kF9}, CapsReq::None, kF9, "r.Upscaler.Mode", kNone, Use::Always, "", Detail::None},

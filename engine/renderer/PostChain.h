@@ -3,6 +3,7 @@
 // the display-referred target at output size. Taken when an effect or r.ScreenPercentage needs it (PostSettings::hdrPath);
 // otherwise the fragment shaders tonemap (the direct path) and nothing of this file records a command.
 #include "FrameGraph.h"
+#include "Bloom.h"
 #include "Passes.h"
 #include "PostPass.h"
 #include "Taa.h"
@@ -49,8 +50,8 @@ public:
     PostChain(const PostChain&) = delete;
     PostChain& operator=(const PostChain&) = delete;
 
-    // Adds the passes from linear scene colour to `target` (display-referred, output size): TAA, upscale, tonemap and output
-    // encoding. The graph is executed before the end of this object.
+    // Adds the passes from linear scene colour to `target` (display-referred, output size): TAA, upscale, bloom, tonemap
+    // and output encoding. The graph is executed before the end of this object.
     Result<void> addPasses(FrameGraph& graph, const UpscalerInputs& in, FgTexture target, rhi::Format targetFormat,
                            const PostSettings& settings, const FrameParams& frame);
 
@@ -76,6 +77,7 @@ private:
     // Made by the first frame that needs them.
     std::unique_ptr<TaaPass> taa_;
     std::unique_ptr<ReactivePass> reactive_;
+    std::unique_ptr<BloomPass> bloom_;
     std::unique_ptr<PostPass> fxaa_;
     rhi::SamplerHandle linearClamp_;
 };

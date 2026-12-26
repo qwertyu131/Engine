@@ -59,6 +59,7 @@ PostSettings resolvePostSettings(const DeviceCaps& caps) {
     s.taaSamples = static_cast<uint32_t>(std::clamp(c.taaSamples->getInt(), 1, 64));
     s.taaHistoryWeight = std::clamp(c.taaHistoryWeight->getFloat(), 0.0f, 0.98f);
     s.forceHdr = c.hdrForce->getBool();
+    s.bloomIntensity = std::clamp(c.bloomIntensity->getFloat(), 0.0f, 1.0f);
     s.bloomQuality = static_cast<uint32_t>(std::clamp(c.bloomQuality->getInt(), 0, t0 ? 1 : 3));
     s.screenPercentage = static_cast<uint32_t>(std::clamp(c.screenPercentage->getInt(), 25, 200));
     s.catmullRom = catmullRomFromCVar() && !t0;
@@ -169,8 +170,25 @@ Result<void> PostChain::addPasses(FrameGraph& graph, const UpscalerInputs& in, F
         }
         color = out;
     }
-    const TonemapCB cb{{in.exposure, 0, 0, 0}, {frame.gammaEncode ? 1u : 0u, frame.tonemap, 0, 0}};
-    return tonemap_.add(graph, "tonemap", target, targetFormat, "TonemapPass", bytes(cb), {{"sceneColor", color}});
+    FgTexture bloom;
+    if (const BloomPlan plan = bloomPlan(settings.bloomQuality, in.outputSize); plan.levels > 0) {
+        if (!bloom_) {
+            auto b = BloomPass::create(dev_, shaderDir_);
+            if (!b) {
+                return std::unexpected(b.error());
+            }
+            bloom_ = std::move(*b);
+        }
+        auto b = bloom_->addPasses(graph, color, in.outputSize, plan);
+        if (!b) {
+            return std::unexpected(b.error());
+        }
+        bloom = *b;
+    }
+    const TonemapCB cb{{in.exposure, settings.bloomIntensity, 1.0f / float(in.outputSize.width), 1.0f / float(in.outputSize.height)},
+                       {frame.gammaEncode ? 1u : 0u, frame.tonemap, bloom ? 1u : 0u, 0}};
+    return tonemap_.add(graph, "tonemap", target, targetFormat, "TonemapPass", bytes(cb),
+                        {{"sceneColor", color}, {"bloomColor", bloom ? bloom : color}, {"linearClamp", linearClamp_}});
 }
 
 Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::unique_ptr<PostChain>& post,

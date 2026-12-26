@@ -25,6 +25,8 @@ add_library(engine_renderer STATIC
     PostPass.cpp
     Taa.h
     Taa.cpp
+    Bloom.h
+    Bloom.cpp
     PostChain.h
     PostChain.cpp
     RenderSettings.h

@@ -923,6 +923,146 @@
       "thresholdFlip": 0.01,
       "thresholdReason": "T0 vs its own FL10_0 golden (generated once at plan F8 Task 5, spec K-C (a)); validation 0 is the headless exit code",
       "set": "f08-t5"
+    },
+    {
+      "name": "bloom.q1.EmissiveStrengthTest.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/EmissiveStrengthTest/glTF/EmissiveStrengthTest.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=1",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/bloom.q1.EmissiveStrengthTest.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (generated once at plan F8 Task 6)",
+      "set": "f08-t6"
+    },
+    {
+      "name": "bloom.q1.EmissiveStrengthTest.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/EmissiveStrengthTest/glTF/EmissiveStrengthTest.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=1",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/bloom.q1.EmissiveStrengthTest.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 6)",
+      "set": "f08-t6"
+    },
+    {
+      "name": "bloom.q1.EmissiveStrengthTest.vulkan_vs_d3d11",
+      "test": "bloom.q1.EmissiveStrengthTest.vulkan",
+      "compareWith": "bloom.q1.EmissiveStrengthTest.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
+    },
+    {
+      "name": "bloom.q1.EmissiveStrengthTest.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/EmissiveStrengthTest/glTF/EmissiveStrengthTest.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=1",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/bloom.q1.EmissiveStrengthTest.d3d11_fl10_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 vs its own FL10_0 golden (generated once at plan F8 Task 6, spec K-C (a)); validation 0 is the headless exit code",
+      "set": "f08-t6"
+    },
+    {
+      "name": "bloom.q3.EmissiveStrengthTest.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/EmissiveStrengthTest/glTF/EmissiveStrengthTest.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=3",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/bloom.q3.EmissiveStrengthTest.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden (generated once at plan F8 Task 6)",
+      "set": "f08-t6"
+    },
+    {
+      "name": "bloom.q3.EmissiveStrengthTest.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/EmissiveStrengthTest/glTF/EmissiveStrengthTest.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=3",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/bloom.q3.EmissiveStrengthTest.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "the golden of the vulkan render (generated once at plan F8 Task 6)",
+      "set": "f08-t6"
+    },
+    {
+      "name": "bloom.q3.EmissiveStrengthTest.vulkan_vs_d3d11",
+      "test": "bloom.q3.EmissiveStrengthTest.vulkan",
+      "compareWith": "bloom.q3.EmissiveStrengthTest.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
+    },
+    {
+      "name": "bloom.q3.EmissiveStrengthTest.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/glTF-Sample-Assets/Models/EmissiveStrengthTest/glTF/EmissiveStrengthTest.gltf",
+      "width": 512,
+      "height": 512,
+      "cvars": [
+        "r.IBL.Environment=builtin",
+        "r.TAA.Enable=0",
+        "r.Bloom.Quality=3",
+        "r.ScreenPercentage=100",
+        "r.AO.Mode=Material",
+        "r.IBL.DiffuseMode=IrradianceMap",
+        "r.Lighting.Clustered=0"
+      ],
+      "pngChannels": 3,
+      "set": "f08-t6",
+      "sameAs": "bloom.q1.EmissiveStrengthTest.d3d11_fl10_0"
     }
   ]
 }

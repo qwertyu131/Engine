@@ -1,4 +1,6 @@
-# adapter: NVIDIA GeForce RTX 3070 Ti; d3d12 12_2; config Debug; commit 0e4f7c7
+# adapter: NVIDIA GeForce RTX 3070 Ti; d3d12 12_2; config Debug; commit 10513da
+cb02cb8109ab8b2be1efcfaaa3d00da743153e65a254f489f9b22e96691e82f1  bloom.q1.EmissiveStrengthTest.d3d12
+74fb62b3e1c46a588a6eb8a7b4880a78444531f28d87937d5703ce59944fb937  bloom.q3.EmissiveStrengthTest.d3d12
 2fce30ad11ca80755041a1c4a47f961ffe440d459cac6fa5ef4337e5c81cc8a8  hdr.force.AlphaBlendModeTest.d3d12
 516ba2cc3041ec54272a0894b260324f48966a9a1ac98e26d80c66a0caca7c40  hdr.force.DamagedHelmet.d3d12
 f77c88b616559439709f2c40ce8bb559e3de210503985624c1929b5f5ae9941b  sp.200.AlphaBlendModeTest.d3d12

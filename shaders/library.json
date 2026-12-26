@@ -30,6 +30,8 @@
     "shaders/post/taa.permutations.json",
     "shaders/post/reactive.permutations.json",
     "shaders/post/fxaa.permutations.json",
+    "shaders/post/bloom_down.permutations.json",
+    "shaders/post/bloom_up.permutations.json",
     "shaders/velocity/camera.permutations.json",
     "shaders/velocity/velocity.permutations.json"
   ]

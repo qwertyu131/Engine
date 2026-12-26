@@ -129,6 +129,7 @@ struct RenderCVars {
     CVar* taaSamples;       // r.TAA.Samples, registered here (plan F8 Task 5)
     CVar* taaHistoryWeight; // r.TAA.HistoryWeight
     CVar* bloomQuality;
+    CVar* bloomIntensity; // r.Bloom.Intensity, registered here (plan F8 Task 6)
     CVar* screenPercentage;
 };
 

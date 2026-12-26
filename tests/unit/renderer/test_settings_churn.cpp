@@ -152,7 +152,7 @@ TEST_CASE("Review Focus 3: settings churn while rendering an animated scene; val
     // The HDR path (plan F8 Task 3) on and off, with every kind of upscale.
     for (const auto& [name, value] : {std::pair{"r.HDR.Force", "1"}, {"r.ScreenPercentage", "50"}, {"r.Upscale.Filter", "Bilinear"},
                                       {"r.ScreenPercentage", "200"}, {"r.HDR.Force", "0"}, {"r.TAA.Enable", "1"}, {"r.ScreenPercentage", "100"},
-                                      {"r.TAA.Enable", "0"}, {"r.TAA.Enable", "1"}}) {
+                                      {"r.TAA.Enable", "0"}, {"r.TAA.Enable", "1"}, {"r.Bloom.Quality", "3"}, {"r.Bloom.Quality", "1"}}) {
         CAPTURE(name);
         restore.set(name, value);
         frame();

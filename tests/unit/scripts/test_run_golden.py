@@ -1076,9 +1076,9 @@ class MirrorTest(unittest.TestCase):
             for c in renders:
                 self.assertEqual(c["backend"], "d3d12")
                 self.assertNotIn("d3d11", c["name"] + c.get("out", ""))
-        self.assertEqual(counts, [4, 96, 59, 13, 117, 55, 37, 25, 14])
-        self.assertEqual(skipped, 65 + 4 + 2 + 9)
-        self.assertEqual(pairs, 7 + 192 + 118 + 18 + 233 + 102 + 74 + 43 + 28)  # every vulkan / d3d11 render case with a mirror
+        self.assertEqual(counts, [4, 96, 59, 13, 117, 55, 37, 25, 16])
+        self.assertEqual(skipped, 65 + 4 + 2 + 11)
+        self.assertEqual(pairs, 7 + 192 + 118 + 18 + 233 + 102 + 74 + 43 + 32)  # every vulkan / d3d11 render case with a mirror
 
 
 class InteractCaseKeysTest(unittest.TestCase):

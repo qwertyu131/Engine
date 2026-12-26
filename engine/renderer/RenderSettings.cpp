@@ -79,6 +79,7 @@ constexpr ReferenceValue kReference[] = {
     {"r.TAA.Samples", "8", "no effect without TAA"},
     {"r.TAA.HistoryWeight", "0.9", "no effect without TAA"},
     {"r.Bloom.Quality", "0", "Sample-Viewer has no bloom"},
+    {"r.Bloom.Intensity", "0.04", "no effect without bloom"},
     {"r.ScreenPercentage", "100", "Sample-Viewer renders at the canvas size"},
     {"r.HDR.Force", "0", "Sample-Viewer tonemaps in the fragment shaders, before blending"},
     {"r.Upscale.Filter", "CatmullRom", "no effect at 100 %"},
@@ -259,6 +260,7 @@ const RenderCVars& renderCVars() {
         c.taaHistoryWeight = flt("r.TAA.HistoryWeight", 0.9f, "Weight of the last frames in r.TAA.Enable: higher = smoother, "
                                                                "slower to follow changes of the light; 0 = none", 0.0f, 0.98f);
         c.bloomQuality = need("r.Bloom.Quality");
+        c.bloomIntensity = flt("r.Bloom.Intensity", 0.04f, "Share of the light that bloom spreads (r.Bloom.Quality), 0..1", 0.0f, 1.0f);
         c.screenPercentage = need("r.ScreenPercentage");
         return c;
     }();

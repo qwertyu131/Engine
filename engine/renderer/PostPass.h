@@ -1,6 +1,6 @@
 #pragma once
 // One full-screen post shader (plan F8): VSMain of shaders/post/fullscreen.hlsli, one cbuffer, textures and samplers in
-// space 0. PostChain and TaaPass add their graph passes with it.
+// space 0. PostChain, TaaPass and BloomPass add their graph passes with it.
 #include "FrameGraph.h"
 
 #include <cstddef>

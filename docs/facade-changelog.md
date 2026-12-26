@@ -45,6 +45,13 @@ With the HDR path BLEND surfaces and splats are blended in linear light, before 
 | `r.TAA.Enable` has an effect, read every frame; the capability row "TAA" is On, and Fallback (FXAA) on T0 | temporal anti-aliasing with motion vectors; docs/scalability.md, "Anti-aliasing" |
 | cvars `r.TAA.Samples` (8, 1..64) and `r.TAA.HistoryWeight` (0.9, 0..0.98) | length of the jitter sequence, share of the frames before. Reference mode turns TAA off |
 
+### F8 Task 6: bloom
+
+| Change | Why |
+|---|---|
+| `r.Bloom.Quality` has an effect, read every frame; the capability row "bloom" is On | light around bright areas; docs/scalability.md, "Bloom" |
+| cvar `r.Bloom.Intensity` (0.04, 0..1) | the share of the light that bloom spreads. Reference mode turns bloom off |
+
 ## 1.2.1 (material gaps)
 
 No declaration in `include/engine` changes; these change what a glTF scene looks like or reports.
