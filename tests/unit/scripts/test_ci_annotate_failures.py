@@ -27,6 +27,16 @@ class CiAnnotateFailures(unittest.TestCase):
     def test_no_failure_writes_nothing(self):
         self.assertEqual(caf.annotations([]), [])
 
+    def test_crash_frames_follow_the_decisive_lines(self):
+        self.assertEqual(caf.excerpt("[crash]   #0 a.dll+0x1\nnoise\n[crash] first-chance EXCEPTION at 0x1"),
+                         "[crash] first-chance EXCEPTION at 0x1\n[crash]   #0 a.dll+0x1")
+
+    def test_build_log_gives_distinct_errors_messages_first(self):
+        log = "FAILED: a.o\na.cpp:1:2: error: no type\nnote\na.cpp:1:2: error: no type\nld: undefined reference to `f'"
+        self.assertEqual(caf.build_annotations(log), [
+            "::error title=build errors::a.cpp:1:2: error: no type%0Ald: undefined reference to `f'%0AFAILED: a.o"])
+        self.assertEqual(caf.build_annotations("all fine"), [])
+
     def test_stays_inside_the_limit_of_github(self):
         lines = caf.annotations([(f"t{i}", "Failed", "error " * 5000) for i in range(30)])
         self.assertEqual(len(lines), 10)

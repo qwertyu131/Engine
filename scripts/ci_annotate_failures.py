@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Write the failed tests of a ctest JUnit file as GitHub Actions error annotations.
+"""Write the failed tests of a ctest JUnit file, or the errors of a build log, as GitHub Actions error annotations.
 
     python scripts/ci_annotate_failures.py junit.xml
+    python scripts/ci_annotate_failures.py --build-log build.log
 
 The log of a job needs a GitHub login, its annotations do not. GitHub keeps 10 error annotations per step, so the first
 annotation names every failed test and at most MAX_DETAILS more carry the decisive output lines of one test each.
@@ -14,6 +15,21 @@ import xml.etree.ElementTree as ET
 MAX_DETAILS = 9
 MAX_CHARS = 3000
 DECISIVE = re.compile(r"error|fail|expected|actual|exception|assert|timeout|removed|not supported", re.IGNORECASE)
+
+CRASH_FRAME = re.compile(r"\[crash\]\s+#\d+")  # tests/unit/common/CrashReport.cpp
+BUILD_ERROR = re.compile(r"error:|undefined reference|FAILED:", re.IGNORECASE)
+
+
+def build_annotations(log):
+    """The distinct error lines of a compiler and linker log in at most 10 annotations."""
+    lines = list(dict.fromkeys(line.strip()[:400] for line in log.splitlines() if BUILD_ERROR.search(line)))
+    lines.sort(key=lambda line: line.startswith("FAILED:"))  # the messages first
+    chunks = [""]
+    for line in lines:
+        if len(chunks[-1]) + len(line) > MAX_CHARS:
+            chunks.append("")
+        chunks[-1] += line + "\n"
+    return [f"::error title=build errors::{escape(chunk.strip())}" for chunk in chunks[:10] if chunk]
 
 
 def failures(root):
@@ -31,7 +47,9 @@ def failures(root):
 def excerpt(output):
     """The decisive lines, or the end of the output when no line looks decisive; at most MAX_CHARS."""
     lines = [line.rstrip() for line in output.splitlines() if line.strip()]
-    text = "\n".join([line for line in lines if DECISIVE.search(line)] or lines[-20:])
+    decisive = [line for line in lines if DECISIVE.search(line)]
+    decisive += [line for line in lines if CRASH_FRAME.match(line)][:40]
+    text = "\n".join(decisive or lines[-20:])
     return text if len(text) <= MAX_CHARS else text[:MAX_CHARS] + "\n[cut]"
 
 
@@ -50,6 +68,10 @@ def annotations(failed):
 
 
 def main(argv):
+    if len(argv) == 2 and argv[0] == "--build-log":
+        with open(argv[1], encoding="utf-8", errors="replace") as f:
+            print("\n".join(build_annotations(f.read())))
+        return 0
     if len(argv) != 1:
         print(__doc__, file=sys.stderr)
         return 2

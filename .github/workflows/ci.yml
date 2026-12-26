@@ -150,7 +150,11 @@ jobs:
       - name: Configure
         run: cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20
       - name: Build (Debug)
-        run: cmake --build --preset linux-clang --config Debug
+        shell: bash
+        run: cmake --build --preset linux-clang --config Debug -- -k 0 2>&1 | tee build.log # -k 0: every error in one run
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
       - name: Interactivity test assets (Khronos, pinned)
         run: python3 scripts/fetch_assets.py --only interactivity-assets
       - name: Unit tests (ctest)
