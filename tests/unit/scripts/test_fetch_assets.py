@@ -13,6 +13,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -392,6 +393,28 @@ class FetchAssetsTest(unittest.TestCase):
                 self.assertEqual(fa.fail("50% off\nline 2"), 1)
             self.assertEqual(out.getvalue(), expected)
             self.assertIn("50% off", err.getvalue())
+
+    def test_a_busy_server_is_asked_again_a_missing_file_is_not(self) -> None:
+        def error(code: int) -> urllib.error.HTTPError:
+            return urllib.error.HTTPError("https://x/f", code, "busy", {}, None)
+
+        ok = mock.MagicMock()
+        ok.__enter__.return_value.read.side_effect = [b"data", b""]
+        dest = self.root / "f"
+        self.root.mkdir(parents=True, exist_ok=True)
+        with mock.patch.object(fa.time, "sleep") as sleep:
+            with mock.patch.object(fa.urllib.request, "urlopen", side_effect=[error(503), TimeoutError(), ok]):
+                fa.http_download("https://x/f", dest)
+            self.assertEqual(dest.read_bytes(), b"data")
+            self.assertEqual([c.args[0] for c in sleep.call_args_list], [5, 15])
+            with mock.patch.object(fa.urllib.request, "urlopen", side_effect=error(404)) as call, \
+                    self.assertRaises(urllib.error.HTTPError):
+                fa.http_download("https://x/f", dest)
+            self.assertEqual(call.call_count, 1)
+            with mock.patch.object(fa.urllib.request, "urlopen", side_effect=error(503)) as call, \
+                    self.assertRaises(urllib.error.HTTPError):
+                fa.http_download("https://x/f", dest)
+            self.assertEqual(call.call_count, len(fa.RETRY_WAITS) + 1)
 
 
 if __name__ == "__main__":
