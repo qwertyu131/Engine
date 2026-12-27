@@ -1,9 +1,9 @@
 # Optional upscaler SDKs (plan F9 Task 1; docs/upscaler-sdks.md): AMD FSR SDK, NVIDIA DLSS, Intel XeSS. Windows only.
 #
 # Options ENG_UPSCALE_FSR, ENG_UPSCALE_DLSS, ENG_UPSCALE_XESS:
-#   AUTO  on when scripts/fetch_upscaler_sdks.py --verify accepts the fetched files (default)
+#   AUTO  on when scripts/fetch_upscaler_sdks.py --verify accepts the fetched files (only the preset win-msvc-sdk sets it)
 #   ON    the configure fails without them
-#   OFF   the files are not even looked at (preset win-msvc, which CI uses)
+#   OFF   the files are not even looked at (default, so that a fetch never changes an existing build directory)
 # Configure again after a fetch.
 #
 # Contract for the users: the interface target eng_sdk_<fsr|dlss|xess> exists exactly when that SDK is on, so ask with
@@ -47,7 +47,7 @@ function(eng_upscaler_sdks)
     set(summary "")
     foreach(sdk IN ITEMS fsr dlss xess)
         string(TOUPPER "ENG_UPSCALE_${sdk}" option)
-        set(${option} AUTO CACHE STRING "Upscaler SDK ${sdk}: AUTO (on when fetched), ON, OFF")
+        set(${option} OFF CACHE STRING "Upscaler SDK ${sdk}: AUTO (on when fetched), ON, OFF")
         set_property(CACHE ${option} PROPERTY STRINGS AUTO ON OFF)
         string(TOUPPER "${${option}}" value)
         if(NOT value MATCHES "^(AUTO|ON|OFF)$")

@@ -51,12 +51,14 @@ pinned yet. Their header lists are still open too: `--pin` reads them from GitHu
 
 ## Build
 
-| Option | `AUTO` (default) | `ON` | `OFF` |
+| Option | `AUTO` | `ON` | `OFF` (default) |
 |---|---|---|---|
 | `ENG_UPSCALE_FSR`, `ENG_UPSCALE_DLSS`, `ENG_UPSCALE_XESS` | on when the verified files exist | the configure fails without them | not used, even when fetched |
 
-The preset `win-msvc` sets all three to `OFF`, so a fetched SDK does not change the normal build. `win-msvc-sdk` uses `AUTO` and
-has its own directory `build/win-msvc-sdk`. The configure prints one line, for example
+All three are `OFF` unless something sets them, so a fetched SDK does not change the normal build. Only the preset `win-msvc-sdk`
+uses `AUTO`; it has its own directory `build/win-msvc-sdk`. The preset `win-msvc` sets `OFF` again: a build directory that was
+configured while the default was `AUTO` (before 2026-12-28) keeps that value in its cache until `cmake --preset win-msvc` runs
+there once. The configure prints one line, for example
 `upscalers: fsr not fetched, dlss ON, xess OFF`; `not verified` means that files are there but are incomplete or changed. After
 a fetch, configure again. The DLLs are copied next to each program whose target calls
 `eng_copy_upscaler_dlls`. The SDKs are for Windows only.

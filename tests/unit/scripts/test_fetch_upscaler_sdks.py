@@ -393,6 +393,8 @@ class LockFileTest(unittest.TestCase):
 class CMakeTest(Base):
     """cmake/Upscalers.cmake in a project of its own, so that no real build directory is touched."""
 
+    AUTO = tuple(f"-DENG_UPSCALE_{sdk}=AUTO" for sdk in ("FSR", "DLSS", "XESS"))  # as the preset win-msvc-sdk
+
     def configure(self, *args: str) -> tuple[int, str]:
         src = self.tmp / "src"
         src.mkdir(exist_ok=True)
@@ -416,8 +418,18 @@ message(STATUS "copied [${{copied}}]")
                            encoding="utf-8", errors="replace")
         return r.returncode, re.sub(r"\s+", " ", r.stdout + r.stderr)
 
-    def test_without_files(self):
+    def test_the_default_is_off_also_with_files(self):
+        """A build directory that was configured before the options existed must not take up a fetched SDK."""
+        for sdk, licence in (("dlss", DLSS), ("xess", XESS)):
+            self.check(0, "--sdk", sdk, "--accept-license", licence)
         code, out = self.configure()
+        self.assertEqual(code, 0, out)
+        self.assertIn("upscalers: fsr OFF, dlss OFF, xess OFF", out)
+        self.assertNotRegex(out, "target (fsr|dlss|xess)")
+        self.assertIn("copied []", out)
+
+    def test_without_files(self):
+        code, out = self.configure(*self.AUTO)
         self.assertEqual(code, 0, out)
         self.assertIn("upscalers: fsr not fetched, dlss not fetched, xess not fetched", out)
         self.assertNotRegex(out, "target (fsr|dlss|xess)")
@@ -432,7 +444,7 @@ message(STATUS "copied [${{copied}}]")
     def test_with_files(self):
         for sdk, licence in (("dlss", DLSS), ("xess", XESS)):
             self.check(0, "--sdk", sdk, "--accept-license", licence)
-        code, out = self.configure("-DENG_UPSCALE_DLSS=ON")
+        code, out = self.configure(*self.AUTO, "-DENG_UPSCALE_DLSS=ON")
         self.assertEqual(code, 0, out)
         self.assertIn("upscalers: fsr not fetched, dlss ON, xess ON", out)
         self.assertRegex(out, r"target dlss \[[^]]*dlss/bin/nvngx_dlss\.dll\] \[[^]]*dlss/include\]")
@@ -443,7 +455,7 @@ message(STATUS "copied [${{copied}}]")
         self.assertNotRegex(out, "target (fsr|dlss|xess)")
 
         (self.root / "dlss/bin/nvngx_dlss.dll").write_bytes(b"patched")
-        code, out = self.configure("-DENG_UPSCALE_DLSS=AUTO", "-DENG_UPSCALE_FSR=AUTO", "-DENG_UPSCALE_XESS=AUTO")
+        code, out = self.configure(*self.AUTO)
         self.assertEqual(code, 0, out)
         self.assertIn("dlss not verified, xess ON", out)
         self.assertIn("nvngx_dlss.dll", out)
@@ -460,7 +472,8 @@ add_executable(app main.cpp)
 eng_copy_upscaler_dlls(app)
 ''', encoding="utf-8")
         for args in (["-S", str(src), "-B", str(self.tmp / "e"), f"-DENG_UPSCALER_SDK_ROOT={self.root.as_posix()}",
-                      f"-DENG_UPSCALER_SDK_LOCK={self.lock_path.as_posix()}"], ["--build", str(self.tmp / "e")]):
+                      f"-DENG_UPSCALER_SDK_LOCK={self.lock_path.as_posix()}", *self.AUTO],
+                     ["--build", str(self.tmp / "e")]):
             r = subprocess.run([find_cmake(), *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         exe, = (self.tmp / "e").glob("**/Debug/app.exe")
