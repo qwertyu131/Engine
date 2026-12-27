@@ -11,6 +11,14 @@ std::string hrString(long hr) {
     return std::format("HRESULT 0x{:08X}", static_cast<unsigned long>(hr));
 }
 
+Result<void> requireWin32Window(const SwapchainDesc& desc, const char* backend) {
+    if (desc.windowSystem == WindowSystem::Default || desc.windowSystem == WindowSystem::Win32) {
+        return {};
+    }
+    return std::unexpected(Error{kExitUsage, std::format("{}: createSwapchain needs a Win32 window, got {}", backend,
+                                                         toString(desc.windowSystem))});
+}
+
 std::string narrow(const wchar_t* w) {
     const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
     if (n <= 1) {

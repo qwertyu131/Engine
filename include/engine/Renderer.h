@@ -45,10 +45,19 @@
 
 namespace eng {
 
-// A host window handle (HWND on Windows). Null = offscreen.
+namespace platform {
+class Window; // engine/Window.h
+}
+
+// A host window. handle null = offscreen. What the handles are: rhi::WindowSystem (HWND and no display on Windows).
 struct NativeWindow {
     void* handle = nullptr;
+    void* display = nullptr;
+    rhi::WindowSystem system = rhi::WindowSystem::Default;
 };
+
+// The handles of a platform::Window, for RendererDesc::window.
+NativeWindow nativeWindowOf(const platform::Window& w);
 
 // RGBA8, rows top-down, tightly packed.
 struct Image {

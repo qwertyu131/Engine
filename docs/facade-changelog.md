@@ -9,6 +9,21 @@ To change a public header: edit it, raise `include/engine/Version.h` and `projec
 says, add the entry here, then run `python scripts/facade_api.py --update`, which refuses a version that is too low.
 `tests/unit/scripts/test_facade_api.py` fails until the four agree.
 
+## 1.4.0 (plans F10, F12, F13): new platforms
+
+Declarations are only added. One version for the first merge of the three phases; what a phase adds is listed under it.
+
+### F12 Task 1: window-handle contract (shared with F10 and F13)
+
+| Change | Why |
+|---|---|
+| `rhi::WindowSystem` (`Default`, `Win32`, `Xcb`, `Wayland`, `MetalLayer`) with `toString` | says which API a native window handle belongs to |
+| `NativeWindow::display`, `NativeWindow::system` | xcb and Wayland need two handles. `NativeWindow{hwnd}` of 1.3 keeps its meaning |
+| `nativeWindowOf(const platform::Window&)` | fills `RendererDesc::window` from a `platform::Window` on every platform |
+| `platform::Window::windowSystem()`, `nativeDisplay()` | the source of the two new members |
+| `platform::WindowDesc::system` | the window system to use; on Windows any other than Win32 is Error{2} |
+| comment of `rhi::Backend`: the numbers of `GLES`, `WebGPU` and `Metal` are reserved | the phases may finish in any order; a host must not use a `Backend` as a dense index |
+
 ## 1.3.0 (plan F8): post effects
 
 Declarations are only added.

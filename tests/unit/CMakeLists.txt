@@ -381,6 +381,16 @@ if(MSVC)
 endif()
 add_test(NAME unit.facade.version COMMAND facade_version_tests)
 
+# --- window-handle contract (F12 Task 1) ------------------------------------------------------------
+# NativeWindow / WindowSystem of the public headers. No GPU, on every platform.
+add_executable(window_contract_tests test_window_contract.cpp)
+target_link_libraries(window_contract_tests PRIVATE engine::facade doctest::doctest)
+if(MSVC)
+    target_compile_options(window_contract_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+endif()
+add_test(NAME unit.facade.window_contract COMMAND window_contract_tests --no-version=true)
+set_tests_properties(unit.facade.window_contract PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+
 # --- frame graph (F8 Task 2) ----------------------------------------------------------------------
 # On a device that records its calls (renderer/FakeDevice.h): no GPU, no shaders. Registered in every tree (build/asan too).
 add_executable(renderer_frame_graph_tests renderer/test_frame_graph.cpp renderer/FakeDevice.h)

@@ -244,6 +244,20 @@ SamplerHandle makeSampler(IDevice& dev, const SamplerDesc& desc) {
 
 TEST_SUITE("rhi.d3d12") {
 
+TEST_CASE("createSwapchain: a window of another system is Error{2} (plan F12 Task 1)") {
+    auto dev = makeDevice();
+    SwapchainDesc sd;
+    sd.nativeWindow = reinterpret_cast<void*>(0x1234); // never used
+    for (const WindowSystem s : {WindowSystem::Xcb, WindowSystem::Wayland, WindowSystem::MetalLayer}) {
+        sd.windowSystem = s;
+        auto sc = dev->createSwapchain(sd);
+        REQUIRE_FALSE(sc.has_value());
+        CHECK(sc.error().exitCode == 2);
+        CHECK(sc.error().message == std::string("d3d12: createSwapchain needs a Win32 window, got ") + toString(s));
+    }
+    CHECK(dev->validationErrorCount() == 0);
+}
+
 TEST_CASE("1000 material groups of 12 samplers from 3 lists share 3 sampler tables (Review Focus 1)") {
     auto dev = makeDevice();
     const PipelineHandle pipe = testPipeline(*dev, "sampler_tables", "VSMain");
