@@ -300,6 +300,8 @@ Vulkan is slower in six of these seven passes. Diagnosis without validation laye
 
 ## Standing notes
 
+- **TO CHECK WHEN THE PHASES ARE DONE (user, 2026-12-27): flicker of still images under TAA.** A local prototype exists: commit `81c65b5`, branch `taa-antiflicker` (from `042aedf`, not pushed) in `C:\tmp\eng-ci`, comparison page `C:\tmp\eng-taa-proto\taa_karsilastirma.html`. Pixels that vary by more than 16/255: DamagedHelmet 553 to 28, Sponza 2444 to 171. Cost: uncovered fine textures stay blurred longer (mean error 2.9 to 6.3 in frames 8 to 19); the settle test would need 3/255 in place of 1/255 at frame 32; the 24 `taa.*` hashes change. Decide then: A take it, B add a per-pixel history age first, C leave it. Do not merge it and do not change these hashes or limits before the user decides.
+
 - **K2: Metal runtime unverified.** No Mac or iOS device. Metal and iOS are checked only by build and
   MSL compile (`xcrun metal`) on hosted macOS runners. Every phase report repeats this.
 - **K3: Android emulator only.** No physical Android device. Android runtime tests run on the
