@@ -276,6 +276,14 @@ Vulkan is slower in six of these seven passes. Diagnosis without validation laye
 | tests with default cvars | the renderer executables, those of F6b and F16 included, use `RendererTestMain.h`; without it: `test_binding_budget.cpp`, `test_capabilities.cpp`, `test_splat_math.cpp` (no rendering). Drivers of their own: `tests/viewer/run_viewer.py`, the headless tests of `tests/golden/CMakeLists.txt`; auto-detect is in `test_settings_churn.cpp` |
 | runner | `run_medium.py` has `--log`, `--cwd`, `--temp`, `--timeout` |
 
+## F9: Upscalers on Windows
+
+Plan: `docs/superpowers/plans/2026-12-27-f09-upscalers.md`. Tasks 1 to 4 on `lane/f09-contract`.
+
+| ID | Task | Status | Evidence | Note |
+|---|---|---|---|---|
+| f09.t01 | SDK fetch script, pins, CMake options, licence guard | DONE, review pending | Commit `feat(build): optional upscaler SDKs, fetched with consent, pinned by hash`; logs build/f9/t01_*. RED first: `ModuleNotFoundError: No module named 'fetch_upscaler_sdks'`; the index test passes from the start and its sample list with `nvngx_dlss.dll` is found. Then 31 OK, with made-up files on a local server. `--pin` run once against the MIT-licensed FSR1 repository (listing, size, blob id): the three sha256 values equal those of plan Task 4. `cmake --preset win-msvc`: `upscalers: fsr OFF, dlss OFF, xess OFF`; Debug build exit 0, 0 warnings; `unittest discover tests` 427 OK. ctest 325 / 327, 0 skipped, with three other lanes testing at the same time: `unit.renderer.velocity.d3d12` and `unit.renderer.scene_ext.d3d12` timed out (1588 s, 1746 s); the two rerun together without the rest (`-j 2`): passed, 556 s and 751 s. `not fetched`, `ON` without files (fails with the fetch command) and `AUTO` with files are tested in a small CMake project; `cmake --preset win-msvc-sdk` itself was not run, because `build/win-msvc-sdk` was not to be created | No SDK was downloaded, opened or accepted (D1 is open): FSR and DLSS have no sha256 yet, XeSS is pinned by the hash of its release zip. `docs/upscaler-sdks.md` |
+
 ## Later phases (spec §11)
 
 | ID | Task | Status | Evidence | Note |
@@ -289,7 +297,7 @@ Vulkan is slower in six of these seven passes. Diagnosis without validation laye
 | f06b | Gaussian splatting (`KHR_gaussian_splatting`) | DONE, ACCEPTED (Fable final gate PASS 2026-12-24 at `a8e929a`, row f06b.t06) | gate at the code of `d72156e` in a fresh origin clone: builds 0 warnings, ctest 172 / 173 (`viewer.captable` failed once, probably on its 60 s limit, passed in two reruns), golden f02 to f06b PASS with every hash compared, unittest 280, ASan 4 / 4; 1 M splats 3.29 ms vulkan / 3.22 ms d3d11 (budget 8.33), T0 24.4 ms with a sort every frame (budget 33.3); F6 scenes within 10 % in the passes that met the noise rule (row f06b.t06 lists the noisy ones; DamagedHelmet and reference-sg2 repeated on 2026-12-24); after the F6 merge `59882c0` every `viewer.*` (27) and `unit.asset.*` (8) test and unittest 287 pass, `viewer.captable` without a rerun; report `C:\tmp\eng-f06b\build\f06b_t6\gate\f06b\report.html` | plan `docs/superpowers/plans/2026-12-22-f06b-splatting.md` (branch `f06b-splat`, tree `C:\tmp\eng-f06b`, built in parallel with f07 and f16); batches A = t01 + t02, B = t03 + t04, C = t05 + t06 (gate). **Open items**: CI and Metal PENDING-CI (K2, f00.t08); D3D12 goldens and compute backend at the f07 merge; F16 picking ignores splats; splats in the transmission copy (F8); GLSL ES / WGSL splat shaders (F10 / F11: T1 WebGPU and GLES 3.2 need the GPU path, K-C); compression extensions when ratified; the Khronos sample assets of PRs #322 / #332 when merged; the Sample-Viewer 1.2.0 deviations and the sanity numbers (rows f06b.t03 and f06b.t04) |
 | f07 | D3D12 backend | DONE, ACCEPTED (Fable final gate PASS 2026-12-25 at `eb77ec3`, all bench items valid, section "F7 gate bench") | plan `docs/superpowers/plans/2026-12-22-f07-d3d12.md` (branch `f07-d3d12`) | 10 tasks in 5 batches; runs in parallel with F6b and F16 (merge points in the plan, all still open). Open items: CI repaired on `fix-ci-build`, to be merged; Metal PENDING-CI (K2); F8: `instantiate` time on the render thread, `--compare` viewer mode of K-G; F9: external device import, per-resource native handles, Agility SDK question |
 | f08 | Frame graph + TAA + post | WIP | branch `f08-frame-graph`: rows f08.m01, f08.t01, f08.t02, f08.t03, f08.t04, f08.t05, f08.t06, f08.b2; `f08-ambient`: f08.t08c, f08.t09, f08.t10 | |
-| f09 | Upscalers (Windows) | TODO | | |
+| f09 | Upscalers (Windows) | WIP | `lane/f09-contract`: row f09.t01 | |
 | f10 | Web: WebGPU + WebGL2 | TODO | | |
 | f11 | Android: Vulkan + GLES3 | TODO | | K3: emulator only |
 | f12 | Linux | TODO | | |

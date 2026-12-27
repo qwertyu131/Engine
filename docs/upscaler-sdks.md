@@ -1,0 +1,61 @@
+# Optional upscaler SDKs
+
+`r.Upscaler.Mode` can use the AMD FSR SDK, NVIDIA DLSS and Intel XeSS. None of them is part of this repository: their files
+are never committed, the build works without them, and the install package contains no SDK file. FSR1 is different: it is
+MIT-licensed source and needs nothing from this page.
+
+You fetch an SDK yourself, after you have read and accepted its licence. An automated agent must not accept a licence for you.
+
+## What the licences ask for
+
+This is a short summary (read on 2026-12-27), not legal advice. The licence text decides.
+
+| SDK | Version | Licence id | Text | Main points |
+|---|---|---|---|---|
+| AMD FSR SDK | 2.4.0 | `amd-fidelityfx-sdk-2.4` | [license.md](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/docs/license.md) | API headers are MIT; the DLLs may be redistributed only as binaries and with the notice |
+| NVIDIA DLSS | 310.9.16 | `nvidia-rtx-sdks-2024-03-14` | [LICENSE.txt](https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/LICENSE.txt) | accepted by a person of legal age; object code only, inside an application with its own functionality; never under an open source licence; only for NVIDIA GPUs; attribution in the application; NVIDIA informed before a commercial release |
+| Intel XeSS | 3.0.2 | `intel-simplified-2022-10` | in the repository and the zip of the [release](https://github.com/intel/xess/releases/tag/v3.0.2) | redistribution of the unmodified binaries with notice and terms; no reverse engineering |
+
+**NVIDIA attribution.** An application that uses DLSS must show the NVIDIA marks as the licence describes. The viewer shows
+them while DLSS is active. An application of your own that is built with DLSS has to do the same.
+
+**Signatures.** NVIDIA's runtime loads `nvngx_dlss.dll` only with its original signature, and the machine learning part of FSR
+needs the DLL signed by AMD. Never change or strip a DLL.
+
+**Network.** The engine never asks NVIDIA's runtime for model updates. NVIDIA's guide says that the runtime itself can look
+for updates.
+
+## Fetch
+
+```
+python scripts/fetch_upscaler_sdks.py --list                    # versions, licences, sizes, state
+python scripts/fetch_upscaler_sdks.py --sdk dlss                # prints the licence address and the size, downloads nothing
+python scripts/fetch_upscaler_sdks.py --sdk dlss --accept-license nvidia-rtx-sdks-2024-03-14
+python scripts/fetch_upscaler_sdks.py --verify [--sdk dlss]     # hashes the installed files, no network
+```
+
+| SDK | Download |
+|---|---|
+| FSR | about 94 MB |
+| DLSS | about 68 MB; `--with-dev-dll` adds 59 MB: the development DLL, which draws a watermark and must not be distributed |
+| XeSS | 77 MB (a zip; only the XeSS-SR headers, `libxess.dll` and the licence are extracted) |
+
+The files go to `third_party/tools/upscalers/{fsr,dlss,xess}/`, which git ignores, with the licence text of each SDK. The script
+checks every file against `scripts/upscaler_sdks.lock.json`. `--verify` without `--sdk` wants all three SDKs and fails when one
+is missing.
+
+**First fetch of a version.** A lock file entry without `sha256` is refused by a normal fetch. The person or agent that adds the
+version runs `--pin --sdk <name> --accept-license <id>` once, after the licence is accepted. That downloads the files from the
+pinned commit, checks size and git blob id and writes the `sha256` values, which are then committed. FSR and DLSS are not
+pinned yet. Their header lists are still open too: `--pin` reads them from GitHub's directory listing at the same commit.
+
+## Build
+
+| Option | `AUTO` (default) | `ON` | `OFF` |
+|---|---|---|---|
+| `ENG_UPSCALE_FSR`, `ENG_UPSCALE_DLSS`, `ENG_UPSCALE_XESS` | on when the verified files exist | the configure fails without them | not used, even when fetched |
+
+The preset `win-msvc` sets all three to `OFF`, so a fetched SDK does not change the normal build. `win-msvc-sdk` uses `AUTO` and
+has its own directory `build/win-msvc-sdk`. The configure prints one line, for example
+`upscalers: fsr not fetched, dlss ON, xess OFF`; `not verified` means that files are there but are incomplete or changed. After
+a fetch, configure again. The DLLs are copied next to the programs that use them. The SDKs are for Windows only.

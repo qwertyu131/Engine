@@ -1,0 +1,146 @@
+{
+  "comment": "Pins of the optional upscaler SDKs (plan F9 Task 1), read and written by scripts/fetch_upscaler_sdks.py. sha256 null and listings: not pinned yet, because the licence is not accepted; see docs/upscaler-sdks.md.",
+  "fsr": {
+    "version": "2.4.0",
+    "commit": "7539ae8b6568ad29ed78a753404351daf3b5cca7",
+    "licence": "amd-fidelityfx-sdk-2.4",
+    "licenceUrl": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/docs/license.md",
+    "files": [
+      {
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_dx12.dll",
+        "size": 57664272,
+        "blob": "6d01d9f52c412fc336350f04e948eb1bee196a38",
+        "sha256": null,
+        "dest": "fsr/bin/amd_fidelityfx_upscaler_dx12.dll"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_vk.dll",
+        "size": 36135696,
+        "blob": "9e2fade37c51fc2fd6323218bf3d736969e9dd2a",
+        "sha256": null,
+        "dest": "fsr/bin/amd_fidelityfx_upscaler_vk.dll"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll",
+        "size": 39184,
+        "blob": "f1afee09dd3bcded005c722b1e94befb3ee3f9e6",
+        "sha256": null,
+        "dest": "fsr/bin/amd_fidelityfx_loader_dx12.dll"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_vk.dll",
+        "size": 39184,
+        "blob": "fb9877780927cd41ee0a25d5cd9314da118ddd27",
+        "sha256": null,
+        "dest": "fsr/bin/amd_fidelityfx_loader_vk.dll"
+      }
+    ],
+    "listings": [
+      {
+        "url": "https://api.github.com/repos/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/contents/Kits/FidelityFX/api/include?ref=7539ae8b6568ad29ed78a753404351daf3b5cca7",
+        "raw": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/api/include/",
+        "dest": "fsr/include/api/include/",
+        "names": null
+      },
+      {
+        "url": "https://api.github.com/repos/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/contents/Kits/FidelityFX/upscalers/include?ref=7539ae8b6568ad29ed78a753404351daf3b5cca7",
+        "raw": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/upscalers/include/",
+        "dest": "fsr/include/upscalers/include/",
+        "names": {
+          "ffx_upscale.h": 19576
+        }
+      },
+      {
+        "url": "https://api.github.com/repos/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/contents/Kits/FidelityFX/docs?ref=7539ae8b6568ad29ed78a753404351daf3b5cca7",
+        "raw": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/docs/",
+        "dest": "fsr/",
+        "names": {
+          "license.md": null
+        }
+      }
+    ]
+  },
+  "dlss": {
+    "version": "310.9.16",
+    "commit": "9981c6350dc58c0ce21f024fd65e31e851c31689",
+    "licence": "nvidia-rtx-sdks-2024-03-14",
+    "licenceUrl": "https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/LICENSE.txt",
+    "files": [
+      {
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/rel/nvngx_dlss.dll",
+        "size": 58956912,
+        "blob": "23c4672e4a31ef303e8f98ff4f0d146bd1718ccf",
+        "sha256": null,
+        "dest": "dlss/bin/nvngx_dlss.dll"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/x64/nvsdk_ngx_d.lib",
+        "size": 4090658,
+        "blob": "0ce76bb837102e2c695e89eb1a3d3317811feadf",
+        "sha256": null,
+        "dest": "dlss/lib/nvsdk_ngx_d.lib"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/x64/nvsdk_ngx_d_dbg.lib",
+        "size": 4266536,
+        "blob": "0ca2927333fec119cd18460104946e6e3b7896c4",
+        "sha256": null,
+        "dest": "dlss/lib/nvsdk_ngx_d_dbg.lib"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/dev/nvngx_dlss.dll",
+        "size": 59383920,
+        "blob": "8fb8a6b4d90c2b6ae00abb0836a6706dbb3a23dc",
+        "sha256": null,
+        "dest": "dlss/bin/dev/nvngx_dlss.dll",
+        "dev": true
+      }
+    ],
+    "listings": [
+      {
+        "url": "https://api.github.com/repos/NVIDIA/DLSS/contents/include?ref=9981c6350dc58c0ce21f024fd65e31e851c31689",
+        "raw": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/include/",
+        "dest": "dlss/include/",
+        "names": {
+          "nvsdk_ngx.h": null,
+          "nvsdk_ngx_defs.h": null,
+          "nvsdk_ngx_defs_vk.h": null,
+          "nvsdk_ngx_vk.h": null,
+          "nvsdk_ngx_params.h": null,
+          "nvsdk_ngx_loader.h": null,
+          "nvsdk_ngx_helpers.h": null,
+          "nvsdk_ngx_helpers_d3d.h": null,
+          "nvsdk_ngx_helpers_vk.h": null,
+          "nvsdk_ngx_helpers_cuda.h": null
+        }
+      },
+      {
+        "url": "https://api.github.com/repos/NVIDIA/DLSS/contents/?ref=9981c6350dc58c0ce21f024fd65e31e851c31689",
+        "raw": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/",
+        "dest": "dlss/",
+        "names": {
+          "LICENSE.txt": null
+        }
+      }
+    ]
+  },
+  "xess": {
+    "version": "3.0.2",
+    "commit": "8fe81bdbbaf00b3c1b733fd0d830c333dc84e6f0",
+    "licence": "intel-simplified-2022-10",
+    "licenceUrl": "https://github.com/intel/xess/releases/tag/v3.0.2",
+    "files": [
+      {
+        "url": "https://github.com/intel/xess/releases/download/v3.0.2/XeSS_SDK_3.0.2.zip",
+        "size": 76839749,
+        "sha256": "88b8a373f30e33f3558a77a93e634f11b8132fc3047ea1a8edeead32b8471990",
+        "dest": "xess/downloads/XeSS_SDK_3.0.2.zip",
+        "extract": {
+          "inc/xess/": "xess/include/xess/",
+          "bin/libxess.dll": "xess/bin/libxess.dll",
+          "LICENSE*": "xess/"
+        }
+      }
+    ]
+  }
+}

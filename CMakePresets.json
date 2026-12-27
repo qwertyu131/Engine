@@ -13,7 +13,14 @@
       "inherits": "base",
       "generator": "Visual Studio 18 2026",
       "architecture": { "value": "x64", "strategy": "set" },
+      "cacheVariables": { "ENG_UPSCALE_FSR": "OFF", "ENG_UPSCALE_DLSS": "OFF", "ENG_UPSCALE_XESS": "OFF" },
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "win-msvc-sdk",
+      "displayName": "Windows MSVC with the fetched upscaler SDKs (docs/upscaler-sdks.md)",
+      "inherits": "win-msvc",
+      "cacheVariables": { "ENG_UPSCALE_FSR": "AUTO", "ENG_UPSCALE_DLSS": "AUTO", "ENG_UPSCALE_XESS": "AUTO" }
     },
     {
       "name": "linux-clang",
@@ -34,11 +41,13 @@
   ],
   "buildPresets": [
     { "name": "win-msvc", "configurePreset": "win-msvc" },
+    { "name": "win-msvc-sdk", "configurePreset": "win-msvc-sdk" },
     { "name": "linux-clang", "configurePreset": "linux-clang" },
     { "name": "macos-clang", "configurePreset": "macos-clang" }
   ],
   "testPresets": [
     { "name": "win-msvc", "configurePreset": "win-msvc", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
+    { "name": "win-msvc-sdk", "configurePreset": "win-msvc-sdk", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
     { "name": "linux-clang", "configurePreset": "linux-clang", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
     { "name": "macos-clang", "configurePreset": "macos-clang", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } }
   ]

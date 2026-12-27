@@ -56,6 +56,7 @@ if(MSVC AND CMAKE_GENERATOR MATCHES "Visual Studio")
 endif()
 
 include(cmake/Dependencies.cmake)
+include(cmake/Upscalers.cmake)
 if(ENG_BUILD_SHADERC)
     include(cmake/ShaderTools.cmake)
 endif()
