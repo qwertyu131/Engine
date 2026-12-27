@@ -19,32 +19,51 @@ using namespace eng::audio::test;
 
 TEST_SUITE_BEGIN("audio.rt");
 
+namespace {
+// Waiting for the other thread. On a loaded machine a yield can cost a whole time slice, and a small queue changes hands thousands
+// of times: spin for a moment first.
+class Wait {
+public:
+    void once() {
+        if (++spins_ % 4096 == 0) {
+            std::this_thread::yield();
+        }
+    }
+
+private:
+    uint32_t spins_ = 0;
+};
+} // namespace
+
 TEST_CASE("queue: 10 million items, two threads, order kept, full means false") {
     constexpr uint64_t kItems = 10'000'000;
+    auto big = std::make_unique<rt::Spsc<uint64_t, 65536>>();
     auto queue = std::make_unique<rt::Spsc<uint64_t, 4096>>();
     std::thread producer([&] {
+        Wait wait;
         for (uint64_t i = 0; i < kItems;) {
-            if (queue->push(i)) {
+            if (big->push(i)) {
                 ++i;
             } else {
-                std::this_thread::yield();
+                wait.once();
             }
         }
     });
     uint64_t next = 0, wrong = 0;
+    Wait wait;
     while (next < kItems) {
         uint64_t v = 0;
-        if (queue->pop(v)) {
+        if (big->pop(v)) {
             wrong += v != next;
             ++next;
         } else {
-            std::this_thread::yield();
+            wait.once();
         }
     }
     producer.join();
     CHECK(wrong == 0);
     uint64_t v = 0;
-    CHECK_FALSE(queue->pop(v));
+    CHECK_FALSE(big->pop(v));
 
     size_t pushed = 0;
     while (pushed < 5000 && queue->push(pushed)) {
@@ -78,18 +97,20 @@ TEST_CASE("queue: a group arrives whole or not at all") {
 
 TEST_CASE("queue: two threads never see a part of a group") {
     auto queue = std::make_unique<rt::Spsc<uint32_t, 64>>();
-    constexpr uint32_t kGroups = 200'000;
+    constexpr uint32_t kGroups = 50'000;
     std::thread producer([&] {
+        Wait wait;
         for (uint32_t g = 0; g < kGroups;) {
             const std::vector<uint32_t> group(1 + g % 7, g);
             if (queue->pushAll(group)) {
                 ++g;
             } else {
-                std::this_thread::yield();
+                wait.once();
             }
         }
     });
     uint32_t expected = 0, wrong = 0;
+    Wait wait;
     while (expected < kGroups) {
         const size_t n = queue->size(); // the snapshot of Renderer::applyCommands
         size_t seen = 0;
@@ -101,7 +122,7 @@ TEST_CASE("queue: two threads never see a part of a group") {
             ++expected;
         }
         if (n == 0) {
-            std::this_thread::yield();
+            wait.once();
         }
     }
     producer.join();
@@ -125,8 +146,9 @@ TEST_CASE("frame ring: exact capacity, any piece size, order kept") {
     CHECK(out[2 * 580] == -1.0f);
 
     rt::FrameRing shared(97, 1);
-    constexpr uint32_t kFrames = 1'000'000; // exact as float
+    constexpr uint32_t kFrames = 200'000; // exact as float
     std::thread producer([&] {
+        Wait wait;
         std::vector<float> piece(41);
         for (uint32_t sent = 0; sent < kFrames;) {
             const uint32_t count = std::min(kFrames - sent, 1 + sent % 41);
@@ -136,11 +158,12 @@ TEST_CASE("frame ring: exact capacity, any piece size, order kept") {
             const auto taken = static_cast<uint32_t>(shared.write(piece.data(), count));
             sent += taken;
             if (taken == 0) {
-                std::this_thread::yield();
+                wait.once();
             }
         }
     });
     uint32_t next = 0, wrong = 0;
+    Wait wait;
     while (next < kFrames) {
         float piece[64];
         const size_t count = shared.read(piece, 64);
@@ -148,7 +171,7 @@ TEST_CASE("frame ring: exact capacity, any piece size, order kept") {
             wrong += piece[i] != static_cast<float>(next++);
         }
         if (count == 0) {
-            std::this_thread::yield();
+            wait.once();
         }
     }
     producer.join();

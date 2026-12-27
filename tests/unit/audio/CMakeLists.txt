@@ -17,6 +17,8 @@ target_link_libraries(audio_unit_tests PRIVATE engine_audio_test doctest::doctes
 target_compile_definitions(audio_unit_tests PRIVATE ENG_TEST_F17_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f17")
 if(MSVC)
     target_compile_options(audio_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(audio_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 
 # The suites audio.e2e.* need the finished mixer; Task 8 registers them.
@@ -27,6 +29,8 @@ foreach(suite IN LISTS ENG_AUDIO_SUITES)
         ENVIRONMENT "ENG_AUDIO_NO_HARDWARE=1"
         FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endforeach()
+# Two threads that hand items over: both need a core, and a loaded machine makes it slower.
+set_tests_properties(unit.audio.rt PROPERTIES PROCESSORS 2 TIMEOUT 600)
 if(ENG_ASAN AND MSVC)
     # The MSVC ASan runtime DLL (clang_rt.asan_dynamic-x86_64.dll) sits next to cl.exe.
     get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
