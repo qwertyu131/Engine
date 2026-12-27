@@ -45,13 +45,25 @@ def select(cases=None):
 
 def pushed(cases):
     """The files that the cases read: the folder of each model, or one file from a folder with many models."""
-    out = {REPO / "tests" / "assets" / "environments"}
+    out = {REPO / "tests" / "assets" / d for d in ("environments", "f02")}  # f02: the texture of the built-in cube
     for _, case, ref in cases:
         out.add(ref)
         if not case["scene"].startswith("builtin:"):
             scene = REPO / case["scene"]
             out.add(scene.parent if "Models" in scene.parts or scene.suffix == ".gltf" else scene)
     return sorted(out)
+
+
+def differences(png, ref, most=16):
+    """What a FLIP value cannot say: how many pixels differ, by how much, and the first ones."""
+    (w, h, a), (rw, rh, b) = run_golden.read_rgba(png), run_golden.read_rgba(ref)
+    if (w, h) != (rw, rh) or not a:
+        return f"{w} x {h} pixels, the reference has {rw} x {rh}"
+    found = [(i // 4, max(abs(a[i + c] - b[i + c]) for c in range(3))) for i in range(0, len(a), 4) if a[i:i + 3] != b[i:i + 3]]
+    steps = {n: sum(d >= n for _, d in found) for n in (1, 3, 9, 33, 129)}
+    worst = sorted(found, key=lambda f: -f[1])[:most]
+    return (f"{len(found)} of {w * h} pixels differ; by at least {steps}; the largest (x, y, image, reference): "
+            + ", ".join(f"({i % w}, {i // w}, {tuple(a[i * 4:i * 4 + 3])}, {tuple(b[i * 4:i * 4 + 3])})" for i, _ in worst))
 
 
 def run_case(device, build, shader_dir, out, phase, case, ref):
@@ -80,6 +92,8 @@ def run_case(device, build, shader_dir, out, phase, case, ref):
     probes = run_golden.check_probes(*run_golden.read_rgba(png), case.get("probes", []))
     r["probesFailed"] = [p for p in probes if not p["pass"]]
     r["ok"] = code == 0 and not r["probesFailed"]
+    if not r["ok"]:
+        r["differences"] = differences(png, ref)
     return r
 
 
@@ -109,7 +123,7 @@ def main(argv):
             flip = (r.get("compare") or {}).get("flipMean")
             print(f"{'ok  ' if r.get('ok') else 'FAIL'} {phase} {r['name']}: headless {r['headless']}, FLIP {flip} "
                   f"(limit {r.get('threshold')}), {len(r.get('probesFailed', []))} probes failed, {r['seconds']} s"
-                  + (f"\n{r['error']}" if "error" in r else ""), flush=True)
+                  + "".join(f"\n     {r[k]}" for k in ("error", "differences") if k in r), flush=True)
     except android_run.RunError as e:
         print(f"android_smoke: {e}", file=sys.stderr)
         return 2
