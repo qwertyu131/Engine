@@ -16,8 +16,8 @@ This is a short summary (read on 2026-12-27), not legal advice. The licence text
 | NVIDIA DLSS | 310.9.16 | `nvidia-rtx-sdks-2024-03-14` | [LICENSE.txt](https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/LICENSE.txt) | accepted by a person of legal age; object code only, inside an application with its own functionality; never under an open source licence; only for NVIDIA GPUs; attribution in the application; NVIDIA informed before a commercial release |
 | Intel XeSS | 3.0.2 | `intel-simplified-2022-10` | in the repository and the zip of the [release](https://github.com/intel/xess/releases/tag/v3.0.2) | redistribution of the unmodified binaries with notice and terms; no reverse engineering |
 
-**NVIDIA attribution.** An application that uses DLSS must show the NVIDIA marks as the licence describes. The viewer shows
-them while DLSS is active. An application of your own that is built with DLSS has to do the same.
+**NVIDIA attribution.** An application that uses DLSS must show the NVIDIA marks as the licence describes. Our viewer
+gets this with the upscaler panel (plan F9 Task 10). An application of your own that is built with DLSS has to do the same.
 
 **Signatures.** NVIDIA's runtime loads `nvngx_dlss.dll` only with its original signature, and the machine learning part of FSR
 needs the DLL signed by AMD. Never change or strip a DLL.
@@ -58,4 +58,5 @@ pinned yet. Their header lists are still open too: `--pin` reads them from GitHu
 The preset `win-msvc` sets all three to `OFF`, so a fetched SDK does not change the normal build. `win-msvc-sdk` uses `AUTO` and
 has its own directory `build/win-msvc-sdk`. The configure prints one line, for example
 `upscalers: fsr not fetched, dlss ON, xess OFF`; `not verified` means that files are there but are incomplete or changed. After
-a fetch, configure again. The DLLs are copied next to the programs that use them. The SDKs are for Windows only.
+a fetch, configure again. The DLLs are copied next to each program whose target calls
+`eng_copy_upscaler_dlls`. The SDKs are for Windows only.
