@@ -127,6 +127,23 @@ if(ENG_BUILD_SHADERC)
         SKIP_RETURN_CODE 77
         FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
+    # Child processes and temp files of shaderc (plan F12 Task 3): no shader tool needed, never skipped.
+    add_executable(shaderc_test_helper shaderc/process_helper.cpp)
+    target_compile_features(shaderc_test_helper PRIVATE cxx_std_20)
+    add_executable(shaderc_process_tests shaderc/test_process.cpp)
+    target_link_libraries(shaderc_process_tests PRIVATE shaderc_core doctest::doctest)
+    target_compile_definitions(shaderc_process_tests PRIVATE ENG_TEST_PROCESS_HELPER="$<TARGET_FILE:shaderc_test_helper>")
+    add_dependencies(shaderc_process_tests shaderc_test_helper)
+    foreach(t shaderc_test_helper shaderc_process_tests)
+        if(MSVC)
+            target_compile_options(${t} PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+        else()
+            target_compile_options(${t} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endif()
+    endforeach()
+    add_test(NAME unit.shaderc.process COMMAND shaderc_process_tests --no-version=true)
+    set_tests_properties(unit.shaderc.process PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+
     # CLI exit codes (0 ok / 1 failure / 2 usage or tool missing), outputs under a non-ASCII path.
     set(sc_script "${PROJECT_SOURCE_DIR}/tests/golden/cli_exit_code.cmake")
     set(sc_src "${PROJECT_SOURCE_DIR}/shaders/test/triangle.hlsl")

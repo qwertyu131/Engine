@@ -1,0 +1,37 @@
+# Temporary (plan F12 Task 3): shaderc on Linux, this lane only. Task 4 replaces it with the job `build` of linux-gfx.yml.
+name: linux-shaderc
+
+on:
+  push:
+    branches: ['lane/f12-shaders']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-shaderc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shaderc:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Packages of the Ubuntu snapshot of 2026-12-20
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list
+          printf '%s\n' 'Types: deb' 'URIs: https://snapshot.ubuntu.com/ubuntu/20261220T000000Z/' \
+            'Suites: resolute resolute-updates resolute-security' 'Components: main universe' \
+            'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' | sudo tee /etc/apt/sources.list.d/snapshot.sources
+          for i in 1 2 3; do sudo apt-get update && break; sleep $((i * 20)); done
+          sudo apt-get install -y ninja-build clang-20 spirv-tools
+          dpkg-query -W ninja-build clang-20 spirv-tools
+      - name: Configure
+        run: for i in 1 2 3; do cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DENG_BUILD_SHADERC=ON && exit 0; sleep $((i * 60)); done; exit 1
+      - name: Build shaderc and its tests (Debug)
+        shell: bash
+        run: cmake --build --preset linux-clang --config Debug --target shaderc shaderc_unit_tests shaderc_process_tests -- -k 0 2>&1 | tee build.log
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
