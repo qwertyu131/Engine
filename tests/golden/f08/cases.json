@@ -1455,8 +1455,8 @@
       ],
       "pngChannels": 3,
       "ref": "../ref/f08/ssao.sponza.png",
-      "thresholdFlip": 0.02,
-      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 10); the backend limit of plan F8: this view differs by 0.013 between vulkan and d3d12 without ambient occlusion too",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 10)",
       "set": "f08-t10",
       "gltfCamera": 0
     },

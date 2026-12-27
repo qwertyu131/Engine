@@ -631,11 +631,12 @@ struct ImageBasedLight {
 
 // renderer/IblSh.h
 using ShIrradiance = std::array<std::array<float, 4>, 9>;  // evaluates directly to irradiance / pi
-ShIrradiance projectIrradiance(const CpuCube& radiance);    // l <= 2, texel solid angles, cosine lobe applied
+ShIrradiance projectIrradiance(uint32_t size, std::span<const float> faces); // l <= 2, texel solid angles, cosine lobe applied
+Result<ShIrradiance> irradianceOf(const std::filesystem::path& hdr, uint32_t size); // through a cube, cached per process
 std::array<float, 3> evaluateIrradiance(const ShIrradiance&, std::array<float, 3> n); // the CPU twin of the HLSL
 ```
 
-- `CpuCube { uint32_t size; std::array<std::vector<float>, 6> faces; }` (RGBA32F, +X -X +Y -Y +Z -Z) is declared in `IblSh.h`, unless `IblCpu.cpp` already exposes such a type at the merge; then use that one everywhere in this task.
+- `faces` = 6 · size · size RGBA32F texels, +X -X +Y -Y +Z -Z, the layout of `ibl::Cube::levels`. (Accepted as built, 2026-12-27; the plan had a type `CpuCube`.)
 - HLSL: `diffuseIrradiance(n)` with a uniform branch on `featureFlags.x` bit 0; the other arm is the old cube sample, unchanged. Available at every tier (no texture, no sampler).
 - Loader errors as in the other extensions: a light index out of range, not 9 x 3 coefficients, a mip without 6 faces, a non-square or wrongly sized image, a non-finite number: exit 2 when the extension is required, otherwise a warning and no asset light. `Extensions.cpp`: Supported, "F8".
 - With `r.IBL.AssetLight=1` and a scene light, the asset's light replaces `r.IBL.Environment` for lighting and background. `intensity` multiplies `r.IBL.Intensity`, `rotation` replaces `r.IBL.Rotation`. The specular cube goes to `GpuIbl::specular` with its own mip count; sheen (Charlie) is prefiltered from mip 0. Diffuse always uses the coefficients.
@@ -657,8 +658,8 @@ std::array<float, 3> evaluateIrradiance(const ShIrradiance&, std::array<float, 3
   The rule asks for at most 0.05. So the file differs from the listed readings in more than the two points the plan names.
   Outside the list, tried after these numbers were known: with the vertical mirror, coefficients = 2 · K · A · L (K = the
   constants of the harmonics, A = the cosine lobe) and rgb decoded from sRGB twice, the error is 0.033 to 0.063 at mip 0 and
-  0.003 to 0.008 at mip 2, depending on whether alpha divides before or after the second decode (four such rows are inside
-  0.05 at mip 0, so the 4 x margin fails too). The factor 2 has no derivation and the form was chosen with the data in view:
+  0.003 to 0.008 at mip 2, depending on whether alpha divides before or after the second decode (at mip 0 the two such rows
+  have 0.0627 and 0.0340, so the 4 x margin fails too). The factor 2 has no derivation and the form was chosen with the data in view:
   a hint about this file, not a rule of the extension. Babylon.js 8.0.0, the implementation the README names, decodes
   linear(rgb) / a once, takes the coefficients as irradiance (E, K applied by the shader), and divides by π; that is the row
   with 1.467, so in Babylon.js the diffuse and the specular part of this file do not belong to one environment.
@@ -673,8 +674,26 @@ std::array<float, 3> evaluateIrradiance(const ShIrradiance&, std::array<float, 3
   - **C: read and check only** (what the code does now): the registry keeps "from F8", the renderer ignores the light, and
     the phase ends with the extension OFF.
 
-  Recommended: A, with the RGBD texture and the coefficients each converted in one function, so another answer changes one
-  place. Until the answer there is no `r.IBL.AssetLight`, no `ibl.asset.*` golden and no change of the registry.
+  **ANSWERED (plan owner, 2026-12-27): A.** Checked in the sources, not taken from memory:
+  - The README of the extension calls the coefficients irradiance and says that rgb is divided by alpha. It gives no colour
+    space of rgb, no basis constants, no 1/π, no order and no axes. So A follows Babylon.js where the README is silent.
+  - Babylon.js 8.0.0: `fromRGBD` decodes sRGB once and then divides by alpha (its default is pow 2.2; use the exact sRGB
+    curve, as everywhere in this engine). The loader divides the coefficients by π and applies no cosine lobe; the shader
+    path `SPHERICAL_HARMONICS` gets them times K (`preScaleForRendering`, bound in `pbrBaseMaterial.ts`).
+  - So diffuse = Σ coefficient · K · P(n) / π, with the order l00, l1-1, l10, l11, l2-2, l2-1, l20, l21, l22.
+  - **Signs and axes:** K is positive for all nine, and the cube is read with the vertical mirror. Babylon.js has a minus at
+    l1-1, l11, l2-1 and l21, which belongs to its own axis conventions; do not copy it. Measured without regard to scale on the sample
+    (mip 2, coefficients K-weighted, two decodes): 0.006 with positive signs and the vertical mirror, 0.99 with Babylon's
+    signs. Every other mirror has at least 0.62.
+  - Known limit, to be written into `docs/gltf-extensions.md` and the worklist row: in the sample the brightness of the diffuse and of the specular
+    part do not match under A. The directions do.
+  - `r.IBL.AssetLight` is on by default and 0 in reference mode. `EnvironmentTest` has the extension only in its `glTF-IBL`
+    variant: when it leaves the exclusion list, no case may join or leave f03 or f06; the new cases go to f08. If a generator
+    would add one to an old phase, keep the model out there with a new reason that names f08.
+  - The 18 bad fixtures also run in a variant that requires the extension: exit code 2.
+
+  Recommended was: A, with the RGBD texture and the coefficients each converted in one function, so another answer changes one
+  place. Until the answer there was no `r.IBL.AssetLight`, no `ibl.asset.*` golden and no change of the registry.
 - [ ] **Step 2: Write the failing tests:** SH of a constant cube, of a cosine lobe and of a single-axis gradient against closed forms (≤ 1e-3); CPU and shader evaluation equal ≤ 1e-3; SH against the irradiance cube for Cannon_Exterior (record the maximum error, expected below 10 %); every bad fixture; the asset light is chosen, turned off by the cvar and by reference mode; scene without the extension creates no new object; `r.IBL.DiffuseMode` switches without a rebuild of the scene. The "later phase" tests use a synthetic registry entry, because no real one is left.
 - [ ] **Step 3: Implement.** Rows "IBL diffuse" (SH: ON) and `EXT_lights_image_based` (ON at all tiers). `EnvironmentTest` leaves the exclusion list of `gen_material_subset.py`; both generators `--check` clean.
 - [ ] **Step 4: Run the checks.** Goldens: `ibl.sh.*` (DamagedHelmet, SH) and `ibl.asset.*` (EnvironmentTest) on three backends and FL10_0. `ibl.asset` also against the Python model's probes (irradiance on the matte sphere, mirror sphere direction), ± 4/255, since no reference renderer supports the extension. Byte-identity phases, ASan on `unit.asset`, `unittest discover`.
@@ -695,7 +714,9 @@ class SsaoPass {
 public:
     static Result<std::unique_ptr<SsaoPass>> create(rhi::IDevice&, const std::filesystem::path& shaderDir);
     // Half-size AO from a depth prepass, blurred and upsampled to render size, R8_UNORM, 1 = open.
-    Result<FgTexture> addPasses(FrameGraph&, FgTexture prepassDepth, const FrameParams&, float radius, float intensity);
+    // Accepted as built (2026-12-27): the size, and texture(), which bind groups of space 1 need before the graph runs.
+    Result<FgTexture> addPasses(FrameGraph&, FgTexture prepassDepth, FgSize, const FrameParams&, float radius, float intensity);
+    rhi::TextureHandle texture() const;
 };
 ```
 

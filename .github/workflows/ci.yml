@@ -120,7 +120,10 @@ jobs:
             third_party/tools/downloads
           key: shader-tools-${{ runner.os }}-${{ hashFiles('third_party/tools/tools.lock.json') }}
       - name: Configure
-        run: cmake --preset win-msvc -DENG_TEST_TIMEOUT_SCALE=3 # software rendering: cmake/TestTimeouts.cmake
+        # TIMEOUT_SCALE: software rendering, cmake/TestTimeouts.cmake. 3 tries: FetchContent downloads pinned headers from
+        # raw.githubusercontent.com, which answers 503 at times.
+        shell: bash
+        run: for i in 1 2 3; do cmake --preset win-msvc -DENG_TEST_TIMEOUT_SCALE=3 && exit 0; sleep $((i * 60)); done; exit 1
       - name: Build (Debug)
         run: cmake --build --preset win-msvc --config Debug
       - name: Interactivity test assets (Khronos, pinned)
@@ -165,7 +168,7 @@ jobs:
       - name: Test assets (glTF-Sample-Assets, glTF-Validator, environments; pinned)
         run: for i in 1 2 3; do python3 scripts/fetch_assets.py && exit 0; sleep $((i * 20)); done; exit 1
       - name: Configure
-        run: cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20
+        run: for i in 1 2 3; do cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 && exit 0; sleep $((i * 60)); done; exit 1
       - name: Build (Debug)
         shell: bash
         run: cmake --build --preset linux-clang --config Debug -- -k 0 2>&1 | tee build.log # -k 0: every error in one run
