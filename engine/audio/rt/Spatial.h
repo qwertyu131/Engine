@@ -13,6 +13,7 @@ float coneGain(const Spatial&, const Vec3& toListener) noexcept;
 float dopplerPitch(const Spatial&, const Listener&, float speedOfSound, float globalFactor) noexcept; // clamped to 0.5..2
 // Constant power: the squares add up to 1. {0, 0, 0} pans as ahead. Channel order as miniaudio's standard map: 6 = FL FR FC LFE SL
 // SR, 8 = FL FR FC LFE BL BR SL SR; the height is ignored there, and the LFE gets nothing.
+// Any other count than 1, 2, 6 and 8 has no order: zeros, at most kMaxChannels of them.
 void panGains(const Vec3& directionInListenerSpace, uint32_t channels, float* gains) noexcept;
 // x = right, y = up, -z = ahead; {0, 0, 0} at the listener's position or with a degenerate listener.
 Vec3 listenerDirection(const Listener&, const Vec3& position) noexcept;

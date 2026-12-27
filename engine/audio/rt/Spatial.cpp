@@ -129,7 +129,7 @@ float dopplerPitch(const Spatial& s, const Listener& listener, float speedOfSoun
 }
 
 void panGains(const Vec3& direction, uint32_t channels, float* gains) noexcept {
-    std::fill_n(gains, channels, 0.0f);
+    std::fill_n(gains, std::min(channels, kMaxChannels), 0.0f);
     if (channels == 1) {
         gains[0] = 1;
         return;
@@ -142,6 +142,9 @@ void panGains(const Vec3& direction, uint32_t channels, float* gains) noexcept {
         const bool level = std::abs(d[0]) + std::abs(d[2]) > 1e-6; // else straight above or below: as ahead
         const double degrees = level ? std::atan2(d[0], -d[2]) * 180 / kPi : 0;
         panRing(channels == 6 ? std::span<const Speaker>(kSpeakers51) : std::span<const Speaker>(kSpeakers71), degrees, gains);
+        return;
+    }
+    if (channels != 2) {
         return;
     }
     gains[0] = static_cast<float>(std::sqrt(std::max(0.0, (1 - d[0]) / 2)));

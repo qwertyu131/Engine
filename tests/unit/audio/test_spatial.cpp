@@ -99,6 +99,19 @@ TEST_CASE("attenuation: odd values stay between 0 and 1") {
     }
 }
 
+TEST_CASE("pan: a channel count without an order is silent and writes nothing beyond the count") {
+    for (const uint32_t channels : {0u, 3u, 4u, 5u, 7u, 9u, 16u, 32u}) {
+        CAPTURE(channels);
+        std::array<float, 32> gains;
+        gains.fill(7.0f);
+        rt::panGains(at(30), channels, gains.data());
+        for (uint32_t i = 0; i < gains.size(); ++i) {
+            CAPTURE(i);
+            CHECK(gains[i] == (i < std::min(channels, rt::kMaxChannels) ? 0.0f : 7.0f));
+        }
+    }
+}
+
 TEST_CASE("cone") {
     Spatial s;
     CHECK(rt::coneGain(s, {0, 0, 1}) == 1.0f); // the default has no cone: the same behind the source
