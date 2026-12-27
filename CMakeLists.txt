@@ -49,6 +49,12 @@ if(ENG_ASAN)
     endif()
 endif()
 
+# One rounding per operation, as MSVC and x86-64 without FMA do it: clang's default fuses a * b + c on arm64, and then every
+# recorded float (the pose hashes of unit.scene.guard, the splat sort keys) is a different one.
+if(NOT MSVC)
+    add_compile_options(-ffp-contract=off)
+endif()
+
 # Parallel compile of the files inside each MSBuild project (Visual Studio generators only; Ninja already runs one
 # cl.exe per file). Project-level parallelism (-maxCpuCount) comes from Directory.Build.rsp in the repo root.
 if(MSVC AND CMAKE_GENERATOR MATCHES "Visual Studio")
