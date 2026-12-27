@@ -20,3 +20,6 @@ tests/assets/f16/** -text
 
 # F8 geometry fixtures (scripts/make_f08_assets.py --check compares bytes).
 tests/assets/f08/** -text
+
+# F17 sound fixtures (scripts/make_f17_assets.py --check compares bytes).
+tests/assets/f17/** -text
