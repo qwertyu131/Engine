@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -26,10 +27,9 @@
 namespace eng::audio {
 namespace {
 
-// A default device of WASAPI is stopped, rebuilt and started by miniaudio when the system moves the default or the device is
+// The default output of WASAPI is stopped, rebuilt and started by miniaudio when the system moves the default or the device is
 // unplugged. Only a device that stays stopped is lost.
-constexpr double kRerouteSeconds = 0.5;
-constexpr double kMaxPollSeconds = 0.1; // of one poll, so a hitch of the host does not use up kRerouteSeconds
+constexpr std::chrono::milliseconds kRerouteTime{500};
 
 bool hardwareBlocked() {
 #ifdef _MSC_VER
@@ -101,7 +101,8 @@ public:
         config.periodSizeInFrames = static_cast<ma_uint32>(std::clamp(request.bufferMs, 1.0f, 1000.0f) * 0.001f *
                                                            static_cast<float>(request.sampleRate));
         config.dataCallback = onOutput;
-        return init(context, config, id);
+        followsDefault_ = !id && context.backend == ma_backend_wasapi;
+        return init(context, config);
     }
     ma_result open(ma_context& context, const CaptureRequest& request, const ma_device_id* id) {
         capture_ = request.fn;
@@ -112,13 +113,15 @@ public:
         config.capture.channels = request.desc.channels;
         config.sampleRate = request.desc.sampleRate;
         config.dataCallback = onCapture;
-        return init(context, config, id);
+        // A microphone that goes away is lost (DeviceLost). miniaudio would go on with another microphone and tell nobody.
+        config.wasapi.noAutoStreamRouting = MA_TRUE;
+        return init(context, config);
     }
 
     ma_result start() {
         gate_ = true;
         started_ = true;
-        stoppedSeconds_ = 0;
+        stoppedSince_.reset();
         return ma_device_start(&device_);
     }
     // After it no callback runs. miniaudio promises that too, but it can start a rerouted device by itself, and its stop does not
@@ -133,13 +136,16 @@ public:
     }
 
     // Did the device stop without us, for good?
-    bool lost(double seconds) {
+    bool lost() {
         if (!started_ || ma_device_get_state(&device_) != ma_device_state_stopped) {
-            stoppedSeconds_ = 0;
+            stoppedSince_.reset();
             return false;
         }
-        stoppedSeconds_ += std::min(seconds, kMaxPollSeconds);
-        return !followsDefault_ || stoppedSeconds_ >= kRerouteSeconds;
+        const auto now = std::chrono::steady_clock::now(); // not the host's time: update(0) is allowed
+        if (!stoppedSince_) {
+            stoppedSince_ = now;
+        }
+        return !followsDefault_ || now - *stoppedSince_ >= kRerouteTime;
     }
     bool takeRerouted() { return rerouted_.exchange(false); }
     ma_device* handle() { return &device_; }
@@ -150,10 +156,9 @@ public:
     }
 
 private:
-    ma_result init(ma_context& context, ma_device_config& config, const ma_device_id* id) {
+    ma_result init(ma_context& context, ma_device_config& config) {
         config.notificationCallback = onNotification;
         config.pUserData = this;
-        followsDefault_ = !id && context.backend == ma_backend_wasapi;
         return ma_device_init(&context, &config, &device_);
     }
 
@@ -190,7 +195,7 @@ private:
     std::atomic<bool> rerouted_{false};
     bool started_ = false; // by us
     bool followsDefault_ = false;
-    double stoppedSeconds_ = 0;
+    std::optional<std::chrono::steady_clock::time_point> stoppedSince_;
 };
 
 class MaBackend final : public IBackend {
@@ -307,14 +312,14 @@ public:
         }
     }
 
-    void poll(double seconds, std::vector<BackendEvent>& events) override {
+    void poll(double, std::vector<BackendEvent>& events) override {
         if (output_ && output_->takeRerouted()) {
             events_.push_back({BackendEvent::Type::OutputRerouted, {}, output_->outputName()});
         }
-        if (output_ && output_->lost(seconds)) {
+        if (output_ && output_->lost()) {
             loseOutput();
         }
-        if (capture_ && capture_->lost(seconds)) {
+        if (capture_ && capture_->lost()) {
             capture_.reset();
             const MicPermission now = permission_->state();
             if (now == MicPermission::Denied || now == MicPermission::Restricted) { // withdrawn while recording
