@@ -47,7 +47,8 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        image: [macos-15, macos-26] # arm64
+        image: [macos-26] # for now: macos-15 has its three results
+        attempt: [1, 2]
     runs-on: ${{ matrix.image }}
     timeout-minutes: 10
     steps:
@@ -68,7 +69,7 @@ jobs:
         if: always() && hashFiles('probe.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: metal-probe-${{ matrix.image }}
+          name: metal-probe-${{ matrix.image }}-${{ matrix.attempt }}
           path: probe.json
       - name: Judge the required checks
         run: python3 tests/tools/metal_probe/check.py probe.json --require device,triangle,compute
