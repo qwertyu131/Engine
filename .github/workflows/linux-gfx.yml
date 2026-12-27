@@ -50,7 +50,8 @@ jobs:
 
   # Everything that builds on Linux, all ctest entries, and the shader library (plan F12 Tasks 3 and 4). lavapipe renders on
   # the 4 cores of the runner, and the whole ctest list took longer than 35 minutes (run 52097185306), so shard k takes the
-  # tests k, k + 8, k + 16, ... and every test runs in one shard. 187 tests at Task 4: 23 or 24 per shard.
+  # tests k, k + 8, k + 16, ... and every test runs (a fixture may run
+  # in more than one shard). Task 4: 187 entries, 23 or 24 per shard.
   build:
     name: build (tests ${{ matrix.shard }}/8)
     strategy:
@@ -136,7 +137,7 @@ jobs:
           cases = list(ET.parse("junit.xml").getroot().iter("testcase"))
           shapes = collections.Counter(f"{c.get('status')}: {' '.join(c.keys())} > {' '.join(e.tag for e in c)}" for c in cases)
           adapters = collections.Counter(a for c in cases
-                                         for a in re.findall(r"RHI backend: .*", c.findtext("system-out") or ""))
+                                         for a in re.findall(r"(?:RHI|renderer) backend: .*", c.findtext("system-out") or ""))
           listed = re.findall(r"^ *Test +#\d+: (\S+)", open("ctest-list.log").read(), re.M)
           missing = sorted(set(listed) - {c.get("name") for c in cases})
           slow = sorted(cases, key=lambda c: -float(c.get("time")))[:12]
@@ -166,9 +167,12 @@ jobs:
         if: ${{ matrix.shard == 1 && !cancelled() && hashFiles('build/linux-clang/apps/headless/Debug/headless') != '' }}
         run: |
           build/linux-clang/apps/headless/Debug/headless --backend vulkan --dump-caps vulkan-lavapipe.json
-          text=$(cat vulkan-lavapipe.json)
-          text=${text//%/%25}
-          echo "::notice title=vulkan-lavapipe.json::${text//$'\n'/%0A}"
+          python3 - <<'PY' # compact and in parts: GitHub cuts a notice at 4096 characters
+          import json
+          text = json.dumps(json.load(open("vulkan-lavapipe.json")), separators=(",", ":"))
+          for i in range(0, len(text), 3500):
+              print(f"::notice title=vulkan-lavapipe.json part {i // 3500 + 1}::" + text[i:i + 3500].replace("%", "%25"))
+          PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
