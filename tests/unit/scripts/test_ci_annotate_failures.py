@@ -37,6 +37,23 @@ class CiAnnotateFailures(unittest.TestCase):
             "::error title=build errors::a.cpp:1:2: error: no type%0Ald: undefined reference to `f'%0AFAILED: a.o"])
         self.assertEqual(caf.build_annotations("all fine"), [])
 
+    def test_macos_linker_and_cmake_errors(self):
+        log = """Undefined symbols for architecture arm64:
+  "_f", referenced from:
+      _main in main.o
+ld: symbol(s) not found for architecture arm64
+CMake Error at a/CMakeLists.txt:7 (message):
+  no such variant
+
+  second paragraph
+Call Stack (most recent call first):
+  CMakeLists.txt:3 (include)
+-- Configuring incomplete, errors occurred!"""
+        self.assertEqual(caf.build_annotations(log), [
+            "::error title=build errors::Undefined symbols for architecture arm64:%0A\"_f\", referenced from:%0A"
+            "ld: symbol(s) not found for architecture arm64%0ACMake Error at a/CMakeLists.txt:7 (message):%0A"
+            "no such variant%0Asecond paragraph%0ACall Stack (most recent call first):%0ACMakeLists.txt:3 (include)"])
+
     def test_stays_inside_the_limit_of_github(self):
         lines = caf.annotations([(f"t{i}", "Failed", "error " * 5000) for i in range(30)])
         self.assertEqual(len(lines), 10)
