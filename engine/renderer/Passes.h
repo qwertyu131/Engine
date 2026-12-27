@@ -54,6 +54,8 @@
 #include "scene/Animation.h"
 #include "scene/Scene.h"
 
+#include <engine/Scene.h>
+
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -125,6 +127,7 @@ public:
 
     void resize(uint32_t width, uint32_t height); // of the colour target; costs nothing, called every frame
     rhi::IDevice& device() const { return dev_; }
+    const InstantiateStats& createStats() const { return createStats_; } // plan F8 Task 12: of create(); otherMs is 0
     // Rebuilds the IBL when `environment` differs from the current one (outside a frame).
     Result<void> setEnvironment(const EnvironmentDesc& environment);
     const EnvironmentDesc& environment() const { return environment_; }
@@ -368,6 +371,7 @@ private:
     EnvironmentDesc environment_;
     std::vector<rhi::Handle> iblOwned_;              // IBL textures / samplers (released on setEnvironment)
     std::map<std::string, Resource> frameResources_; // IBL textures / samplers
+    InstantiateStats createStats_;
     uint32_t specularMips_ = 0;                      // u_MipCount
     // Plan F8 Task 9: of environment_. The asset's light has them from the start, else the first frame that wants them does it.
     std::optional<ShIrradiance> shIrradiance_;

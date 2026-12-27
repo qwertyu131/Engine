@@ -5,6 +5,7 @@
 
 #include "AssetIbl.h"
 #include "CpuDeform.h"
+#include "StageTimer.h"
 #include "builtin/Ibl.h"
 #include "core/Log.h"
 #include "rhi/ShaderLibrary.h"
@@ -207,13 +208,18 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     const DeviceCaps& caps = dev_.caps();
     tier_ = "T" + std::to_string(caps.tier);
     tierIndex_ = tier_ == "T0" ? 0 : tier_ == "T1" ? 1 : 2;
-    auto gpu = GpuModel::create(dev_, model_, diags, variant_);
-    if (!gpu) {
-        return std::unexpected(gpu.error());
+    InstantiateStats& ms = createStats_; // plan F8 Task 12
+    {
+        const StageTimer timer(ms.geometryMs, &ms.textureMs);
+        auto gpu = GpuModel::create(dev_, model_, diags, variant_, &ms.textureMs);
+        if (!gpu) {
+            return std::unexpected(gpu.error());
+        }
+        gpu_ = std::move(*gpu);
     }
-    gpu_ = std::move(*gpu);
     // Plan F6b Task 3: GpuModel leaves splat primitives without a point cloud when r.Splat.Enable = 1.
     if (splatCVars().enable->getBool() && splatTotals(model_, scene_).primitives > 0) {
+        const StageTimer timer(ms.geometryMs);
         auto splats = SplatRenderer::create(dev_, shaderDir_, colorFormat_, model_, scene_);
         if (!splats) {
             return std::unexpected(splats.error());
@@ -227,8 +233,11 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     // frame); then the KHR_animation_pointer report (warnings for the ones nothing animates, Off features).
     targets_ = scene::channelTargets(model_);
     reportPointers(diags);
-    if (auto r = background_.init(dev_, shaderDir_, colorFormat_, Format::D32_FLOAT, tier_ == "T0"); !r) {
-        return r;
+    {
+        const StageTimer timer(ms.pipelineMs);
+        if (auto r = background_.init(dev_, shaderDir_, colorFormat_, Format::D32_FLOAT, tier_ == "T0"); !r) {
+            return r;
+        }
     }
     // Punctual lights (plan F3 Task 7): the scene's lights, the tier's loop limit, world bounding spheres of the draws
     // (per-object light selection, shadow-tile culling) and the scene box (shadow ranges).
@@ -263,9 +272,13 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
         }
         shadowSampler_ = keep(*smp);
     }
-    if (auto r = makeIbl(environment_); !r) {
-        return r;
+    {
+        const StageTimer timer(ms.iblMs);
+        if (auto r = makeIbl(environment_); !r) {
+            return r;
+        }
     }
+    const StageTimer timer(ms.geometryMs);
     return makeDrawResources(writes);
 }
 

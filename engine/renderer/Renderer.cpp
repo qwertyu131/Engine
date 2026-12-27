@@ -169,6 +169,7 @@ std::span<const std::string_view> Renderer::builtinScenes() {
 }
 
 Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
+    const auto start = std::chrono::steady_clock::now();
     Impl& m = *impl_;
     auto it = m.assets.find(handle.id);
     if (it == m.assets.end()) {
@@ -235,7 +236,14 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
             a.info.messages.push_back("[info] " + line);
         }
     }
+    InstantiateStats& t = m.instantiateStats; // plan F8 Task 12
+    t = m.scenes[id].model ? m.scenes[id].model->createStats() : InstantiateStats{};
+    t.otherMs = msSince(start) - (t.iblMs + t.textureMs + t.geometryMs + t.pipelineMs);
     return SceneHandle{id};
+}
+
+const InstantiateStats& Renderer::instantiateStats() const {
+    return impl_->instantiateStats;
 }
 
 void Renderer::setActiveScene(SceneHandle scene) {

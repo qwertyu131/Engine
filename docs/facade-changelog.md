@@ -92,6 +92,13 @@ With the HDR path BLEND surfaces and splats are blended in linear light, before 
 
 A splat brighter than 1 in linear light is cut off in that copy, as every bright surface is.
 
+### F8 Task 12: stages of `instantiate`
+
+| Change | Why |
+|---|---|
+| `InstantiateStats`, `Renderer::instantiateStats()`: the time of the last `instantiate` by stage; headless prints them as `instantiate_ms=<f> ibl=<f> textures=<f> geometry=<f> pipelines=<f>` for a glTF scene | the call blocks the render thread; `scripts/bench_instantiate.py` compares two binaries with it |
+| `loadAssetAsync` reads the behaviour graph of the asset on the worker thread, with the `r.Interactivity.*` values of the call | the graph was read later, on the render thread, with the values of that moment |
+
 ## 1.2.1 (material gaps)
 
 No declaration in `include/engine` changes; these change what a glTF scene looks like or reports.

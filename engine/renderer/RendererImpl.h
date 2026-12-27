@@ -123,6 +123,12 @@ inline renderer::ibl::Params iblParams() {
     return p;
 }
 
+struct ParsedGraph { // plan F16 Task 6, F8 Task 12: the behaviour graph of an asset
+    std::shared_ptr<const interactivity::Graph> graph;
+    std::string off;                   // why `graph` is null
+    std::vector<std::string> problems; // of an invalid graph, for the messages
+};
+
 } // namespace facade_impl
 using namespace facade_impl;
 
@@ -165,6 +171,7 @@ struct Renderer::Impl {
         AssetState state = AssetState::Ready;
         std::optional<Error> error; // Failed
         uint64_t ticket = 0;        // Loading: the AsyncLoader's
+        std::shared_ptr<ParsedGraph> parsed; // Loading: the load's worker writes it before the load can be taken over
     };
     struct SceneEntry {
         uint32_t asset = 0;
@@ -193,6 +200,7 @@ struct Renderer::Impl {
     renderer::HistoryGuard history; // plan F8 Task 4
     uint32_t nextSession = 1; // plan F16 Task 6: marks the refs of one run of a graph
     FrameStats stats;  // plan F4 Task 7: the last renderFrame
+    InstantiateStats instantiateStats; // plan F8 Task 12: the last instantiate
     uint64_t cvarListener = 0; // plan F5 Task 3: marks the glTF scenes dirty on a RequiresPipelineRebuild change
 
     // Plan F7 Task 7: made by the first loadAssetAsync, so a host without it has no worker thread. The loader goes first.
@@ -200,7 +208,7 @@ struct Renderer::Impl {
     std::unique_ptr<asset::AsyncLoader> loader;
 
     // RendererAssets.cpp: a finished load -> the asset's data (Ready) or its error (Failed). Render thread.
-    static void publish(Asset& a, Result<asset::LoadedAsset> loaded);
+    static void publish(Asset& a, Result<asset::LoadedAsset> loaded, ParsedGraph parsed);
     void pollAssets();
     void cancelLoads(); // finish(): ends the worker threads; Loading assets become Failed
 
