@@ -85,10 +85,16 @@ def run_case(device, build, shader_dir, out, phase, case, ref):
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="android_smoke.py")
-    ap.add_argument("--build", required=True, type=Path)
-    ap.add_argument("--shader-dir", required=True, type=Path)
-    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--build", type=Path)
+    ap.add_argument("--shader-dir", type=Path)
+    ap.add_argument("--out", type=Path)
+    ap.add_argument("--list-assets", action="store_true", help="print the files and folders the cases read, then end")
     o = ap.parse_args(argv)
+    if o.list_assets:
+        print("\n".join(p.relative_to(REPO).as_posix() for p in pushed(select())))
+        return 0
+    if not (o.build and o.shader_dir and o.out):
+        ap.error("--build, --shader-dir and --out are needed")
     build, shader_dir, out = (p.resolve() for p in (o.build, o.shader_dir, o.out))
     cases = select()
     results = []

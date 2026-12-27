@@ -11,6 +11,7 @@ sdk=${ANDROID_HOME:?ANDROID_HOME is not set}
 tools=$sdk/cmdline-tools/latest/bin
 adb=$sdk/platform-tools/adb
 pid_file=${RUNNER_TEMP:-/tmp}/android-emulator.pid
+export ANDROID_AVD_HOME=${RUNNER_TEMP:-/tmp}/avd # avdmanager follows XDG_CONFIG_HOME, the emulator does not
 image="system-images;android-${2:-};default;x86_64"
 
 case ${1:-} in
@@ -27,13 +28,14 @@ start)
   echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
   sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
   "$sdk/emulator/emulator" -accel-check
+  mkdir -p "$ANDROID_AVD_HOME"
   echo no | "$tools/avdmanager" create avd --force --name eng --package "$image" > /dev/null
   nohup "$sdk/emulator/emulator" -avd eng -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -camera-back none \
     -camera-front none -gpu software -cores 4 -memory 6144 -partition-size 6144 > emulator.log 2>&1 &
   echo $! > "$pid_file"
   begin=$SECONDS
-  until [ "$("$adb" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; do
-    kill -0 "$(cat "$pid_file")" || { echo "the emulator ended"; tail -30 emulator.log; exit 1; }
+  until [ "$(timeout 20 "$adb" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; do
+    kill -0 "$(cat "$pid_file")" 2> /dev/null || { echo "the emulator ended"; tail -30 emulator.log; exit 1; }
     [ $((SECONDS - begin)) -lt 420 ] || { echo "no boot after 420 s"; tail -30 emulator.log; exit 1; }
     sleep 3
   done
@@ -42,7 +44,7 @@ start)
   "$adb" shell 'id -un; getprop ro.build.fingerprint; getprop ro.hardware.vulkan; getprop ro.hardware.egl; getconf PAGE_SIZE'
   ;;
 stop)
-  kill "$(cat "$pid_file")"
+  if kill "$(cat "$pid_file")" 2> /dev/null; then echo "stopped"; else echo "it was not running"; fi
   ;;
 *)
   sed -n '4,7p' "$0" >&2

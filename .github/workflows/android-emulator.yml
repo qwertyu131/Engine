@@ -145,10 +145,24 @@ jobs:
         with:
           name: android-emulator-spirv
           path: build/shaders-spirv
-      - name: Test assets (pinned)
+      - name: Cached models and environments of the render cases
+        id: assets
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: smoke-assets.tar
+          key: android-smoke-assets-${{ hashFiles('tests/assets/assets.lock.json', 'tests/golden/ref/sample-viewer/settings.json', 'scripts/ci/android_smoke.py') }}
+      - name: Models and environments (pinned)
         run: |
           tar -xzf programs.tar.gz -C build
-          for i in 1 2 3; do python3 scripts/fetch_assets.py && exit 0; sleep $((i * 20)); done; exit 1
+          if [ -e smoke-assets.tar ]; then tar -xf smoke-assets.tar; exit 0; fi
+          for i in 1 2 3; do python3 scripts/fetch_assets.py && break; [ "$i" -lt 3 ] || exit 1; sleep $((i * 20)); done
+          python3 scripts/ci/android_smoke.py --list-assets | tar -cf smoke-assets.tar -T -
+      - name: Save them
+        if: steps.assets.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: smoke-assets.tar
+          key: ${{ steps.assets.outputs.cache-primary-key }}
       - name: Khronos validation layer for Android (pinned)
         run: |
           curl -fsSL --retry 3 -o layer.zip "https://github.com/KhronosGroup/Vulkan-ValidationLayers/releases/download/vulkan-sdk-$LAYER/android-binaries-$LAYER.zip"
@@ -190,7 +204,7 @@ jobs:
       - name: Log of the system when a step failed
         if: failure()
         run: |
-          adb logcat -d -v brief '*:W' 2>/dev/null | grep -iE 'vulkan|headless|probe|DEBUG|egl' | tail -80 || true
+          timeout 60 adb logcat -d -v brief '*:W' 2>/dev/null | grep -iE 'vulkan|headless|probe|DEBUG|egl' | tail -80 || true
           tail -40 emulator.log || true
       - name: Stop
         if: always()
