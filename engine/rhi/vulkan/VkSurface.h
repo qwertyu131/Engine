@@ -33,6 +33,8 @@ SurfaceSupport querySurfaceSupport(std::span<const VkExtensionProperties> availa
 // VK_KHR_surface, then each window system that is there; nothing when !s.any().
 void appendSurfaceExtensions(const SurfaceSupport& s, std::vector<const char*>& extensions);
 
+// Looks at desc.windowSystem before any Vulkan call: Error{2} when it names no window system of Vulkan on this platform,
+// Error{3} with the extension name when the loader lacks it.
 Result<VkSurfaceKHR> createSurface(VkInstance instance, const SurfaceSupport& s, const SwapchainDesc& desc);
 
 // The size of the swapchain images: currentExtent, or the wanted size clamped to the surface's limits when the surface has no

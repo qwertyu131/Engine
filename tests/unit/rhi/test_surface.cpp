@@ -1,6 +1,7 @@
 // Window surfaces of the Vulkan backend (plan F12 Task 4): the functions that need no window, no device and no loader.
 #if defined(ENG_RHI_HAS_VULKAN)
 
+#include "RhiTestEnv.h"
 #include "rhi/vulkan/VkSurface.h"
 
 #include <doctest/doctest.h>
@@ -87,6 +88,72 @@ TEST_CASE("appendSurfaceExtensions: VK_KHR_surface first, then what is there") {
           std::vector<std::string>{"VK_KHR_surface", "VK_KHR_xcb_surface", "VK_KHR_wayland_surface"});
     CHECK(enabled(querySurfaceSupport(loaderWith({"VK_KHR_surface"}))).empty());
     CHECK(enabled(querySurfaceSupport(loaderWith({"VK_KHR_win32_surface"}))).empty());
+}
+
+TEST_CASE("createSurface: a window system that the loader lacks is Error{3} with the extension's name") {
+    SwapchainDesc d;
+    d.nativeWindow = reinterpret_cast<void*>(0x1234); // never used: refused before any Vulkan call
+    d.nativeDisplay = reinterpret_cast<void*>(0x1234);
+    struct Case {
+        WindowSystem system;
+        const char* extension;
+    };
+    for (const Case& c : {Case{WindowSystem::Win32, "VK_KHR_win32_surface"}, Case{WindowSystem::Xcb, "VK_KHR_xcb_surface"},
+                          Case{WindowSystem::Wayland, "VK_KHR_wayland_surface"}}) {
+        CAPTURE(c.extension);
+        d.windowSystem = c.system;
+        const auto r = createSurface(VK_NULL_HANDLE, querySurfaceSupport(loaderWith({"VK_KHR_surface"})), d);
+        REQUIRE_FALSE(r.has_value());
+        CHECK(r.error().exitCode == 3);
+        CHECK(r.error().message.find(c.extension) != std::string::npos);
+    }
+}
+
+TEST_CASE("createSurface: a window system that Vulkan has no surface for, and Default") {
+    const SurfaceSupport none;
+    SwapchainDesc d;
+    d.nativeWindow = reinterpret_cast<void*>(0x1234);
+    d.windowSystem = WindowSystem::MetalLayer;
+    const auto metal = createSurface(VK_NULL_HANDLE, none, d);
+    REQUIRE_FALSE(metal.has_value());
+    CHECK(metal.error().exitCode == 2);
+    CHECK(metal.error().message == "vulkan: no surface for a metal-layer window");
+
+    d.windowSystem = WindowSystem::Default;
+    const auto r = createSurface(VK_NULL_HANDLE, none, d);
+    REQUIRE_FALSE(r.has_value());
+#ifdef _WIN32
+    CHECK(r.error().exitCode == 3); // Default is Win32
+    CHECK(r.error().message.find("VK_KHR_win32_surface") != std::string::npos);
+#else
+    CHECK(r.error().exitCode == 2);
+    CHECK(r.error().message == "vulkan: SwapchainDesc::windowSystem must be xcb or wayland");
+#endif
+}
+
+} // TEST_SUITE
+
+TEST_SUITE("rhi.vulkan") {
+
+TEST_CASE("createSwapchain looks at SwapchainDesc::windowSystem") {
+    auto dev = createDevice(eng::rhi::test::currentBackend().desc);
+    REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
+    SwapchainDesc d;
+    d.nativeWindow = d.nativeDisplay = reinterpret_cast<void*>(0x1234); // never used
+#ifdef _WIN32
+    d.windowSystem = WindowSystem::Wayland;
+    const int exitCode = 3;
+    const std::string text = "VK_KHR_wayland_surface";
+#else
+    d.windowSystem = WindowSystem::Default;
+    const int exitCode = 2;
+    const std::string text = "SwapchainDesc::windowSystem must be xcb or wayland";
+#endif
+    const auto sc = (*dev)->createSwapchain(d);
+    REQUIRE_FALSE(sc.has_value());
+    CHECK(sc.error().exitCode == exitCode);
+    CHECK_MESSAGE(sc.error().message.find(text) != std::string::npos, sc.error().message);
+    CHECK((*dev)->validationErrorCount() == 0);
 }
 
 } // TEST_SUITE
