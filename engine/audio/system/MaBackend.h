@@ -3,8 +3,22 @@
 #include "audio/Backend.h"
 #include "audio/third_party/Miniaudio.h"
 
+#include <optional>
+#include <string>
+#include <string_view>
+
 namespace eng::audio {
 
 CaptureFailure captureFailure(ma_result) noexcept;
+
+// DeviceInfo::id = "<backend>:<hex>", the bytes of the ma_device_id without the zeros at the end. The way back is empty for text
+// that is no id, or the id of another backend.
+std::string deviceIdText(ma_backend, const ma_device_id&);
+std::optional<ma_device_id> deviceIdFromText(ma_backend, std::string_view);
+
+#if ENG_AUDIO_TEST_BACKENDS
+// The open device of a backend from createSystemBackend, else null: a test stops it, as a device does that goes away.
+ma_device* openDevice(IBackend&, DeviceKind);
+#endif
 
 } // namespace eng::audio
