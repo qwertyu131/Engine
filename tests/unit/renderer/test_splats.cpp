@@ -444,6 +444,8 @@ TEST_CASE("an sRGB target gives the UNORM result where the coverage is 1 (engine
     d.node({{"mesh", d.cloud(stack)}});
     r::DeviceDesc dd;
     dd.backend = g_desc.backend;
+    dd.warp = g_desc.warp;
+    dd.gpuValidation = g_desc.gpuValidation;
     dd.d3d11FeatureLevelCap = g_desc.d3d11FeatureLevelCap;
     auto dev = r::createDevice(dd);
     REQUIRE(dev.has_value());
