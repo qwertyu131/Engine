@@ -1,6 +1,7 @@
 // Starts the installed Firefox for the web tests (plan F10 Task 1): Puppeteer over WebDriver BiDi, a throw-away profile,
-// no browser download. Start every script that uses it through scripts/run_medium.py: an elevated Firefox starts itself
-// again outside the process tree, and the job of run_medium.py ends the whole tree in every case.
+// no browser download. Start every script that uses it through scripts/run_medium.py: its job ends the whole process tree in
+// every case, and Firefox gets medium integrity (assumed, not tested: an elevated Firefox starts itself again outside the
+// tree).
 //
 // Puppeteer is the pinned one of tools/refgen (no second install). ENG_REFGEN_DIR names another directory that has the
 // installed node_modules, for a tree without its own.
@@ -19,7 +20,7 @@ export const MODES = ['headless-gpu-process', 'headless-in-parent', 'headed-offs
 const MODE_PREFS = {
   'headless-gpu-process': { 'layers.gpu-process.allow-headless': true },
   'headless-in-parent': { 'dom.webgpu.allow-in-parent': true },
-  'headed-offscreen': { 'widget.windows.window_occlusion_tracking.enabled': false }, // else the page counts as hidden
+  'headed-offscreen': { 'widget.windows.window_occlusion_tracking.enabled': false }, // assumed: else the page can count as hidden
 };
 
 function checkMode(mode) {
