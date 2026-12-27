@@ -72,29 +72,32 @@ set(ENG_AUDIO_SOURCES
     system/DevicePoll.cpp
     system/Permission.h
     third_party/Miniaudio.h
-    third_party/Miniaudio.cpp)
+    third_party/Miniaudio.cpp
+    third_party/MiniaudioDecoders.h
+    third_party/StbVorbis.h)
 if(WIN32)
     list(APPEND ENG_AUDIO_SOURCES system/PermissionWin32.cpp)
 else()
     message(FATAL_ERROR "ENG_AUDIO: this platform comes with plan F17 Tasks 11 to 14; configure with -DENG_AUDIO=OFF")
 endif()
 
-add_library(eng_stb_vorbis STATIC EXCLUDE_FROM_ALL third_party/stb_vorbis_impl.c)
-target_include_directories(eng_stb_vorbis SYSTEM PUBLIC "${stb_vorbis_c_SOURCE_DIR}")
-if(MSVC)
-    target_compile_options(eng_stb_vorbis PRIVATE /W0)
-else()
-    target_compile_options(eng_stb_vorbis PRIVATE -w)
-endif()
+# The two C files that hold a library and code of ours: the SYSTEM directory of the library turns its warnings off, ours are errors.
+function(eng_own_warnings name)
+    if(MSVC)
+        target_compile_options(${name} PRIVATE /W4 /WX /utf-8 /external:W0)
+    else()
+        target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+endfunction()
+
+add_library(eng_stb_vorbis STATIC EXCLUDE_FROM_ALL third_party/StbVorbis.h third_party/stb_vorbis_impl.c)
+target_include_directories(eng_stb_vorbis SYSTEM PRIVATE "${stb_vorbis_c_SOURCE_DIR}")
+eng_own_warnings(eng_stb_vorbis)
 
 function(eng_add_audio_library name miniaudio)
     add_library(${miniaudio} STATIC EXCLUDE_FROM_ALL third_party/Miniaudio.h third_party/miniaudio_impl.c)
     target_include_directories(${miniaudio} SYSTEM PUBLIC "${miniaudio_h_SOURCE_DIR}")
-    if(MSVC)
-        target_compile_options(${miniaudio} PRIVATE /W0 /utf-8)
-    else()
-        target_compile_options(${miniaudio} PRIVATE -w)
-    endif()
+    eng_own_warnings(${miniaudio})
 
     add_library(${name} STATIC ${ENG_AUDIO_SOURCES})
     target_include_directories(${name} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
