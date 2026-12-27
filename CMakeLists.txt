@@ -5,6 +5,13 @@ project(Engine
     DESCRIPTION "Cross-platform native glTF 2.0 renderer"
     LANGUAGES C CXX) # C: MikkTSpace (engine/asset, plan F3 Task 2)
 
+if(APPLE) # Metal, Cocoa (plan F13)
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 20)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+    set(CMAKE_OBJCXX_EXTENSIONS OFF)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
