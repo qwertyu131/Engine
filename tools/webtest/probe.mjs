@@ -71,15 +71,17 @@ function deadline(ms) {
   return { promise, clear: () => clearTimeout(timer) };
 }
 
-async function probe(api, mode, exe, url) {
+/** One mode of one API. Never throws: a failure is the `error` of the result. `launch` is replaced in the tests. */
+export async function probe(api, mode, exe, url, launch = launchFirefox) {
   const run = { mode, prefs: prefsOf(mode), firefox: null, window: null };
   let browser;
   const limit = deadline(PROBE_TIMEOUT_MS);
   try {
     let version;
-    ({ browser, version, window: run.window } = await launchFirefox({ mode, exe }));
+    ({ browser, version, window: run.window } = await launch({ mode, exe }));
     run.firefox = version;
     const gone = new Promise((_, reject) => { browser.once('disconnected', () => reject(new Error('Firefox ended during the probe (crash)'))); });
+    gone.catch(() => {}); // our own close() also disconnects, and nothing may wait for `gone` then
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));

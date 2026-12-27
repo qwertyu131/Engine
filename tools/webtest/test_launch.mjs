@@ -1,12 +1,13 @@
 // node --test tools/webtest/test_launch.mjs   (no browser, no puppeteer needed)
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { MODES, prefsOf, serve } from './launch.mjs';
-import { capsFile, judgeWebgl2, judgeWebgpu, parseArgs } from './probe.mjs';
+import { capsFile, judgeWebgl2, judgeWebgpu, parseArgs, probe } from './probe.mjs';
 
 test('prefs', () => {
   assert.equal(prefsOf('headless-gpu-process')['layers.gpu-process.allow-headless'], true);
@@ -101,4 +102,17 @@ test('command line', () => {
   assert.throws(() => parseArgs([]), /--all or --mode/);
   assert.throws(() => parseArgs(['--mode', 'chrome']), /unknown mode/);
   assert.throws(() => parseArgs(['--all', '--bogus']), /--bogus/);
+});
+
+test('a page that does not load is a FAIL with its own error, not an unhandled rejection', async () => {
+  const launch = async () => {
+    const browser = new EventEmitter();
+    browser.newPage = async () => ({ on() {}, goto: async () => { throw new Error('NS_ERROR_CONNECTION_REFUSED'); } });
+    browser.close = async () => { browser.emit('disconnected'); };
+    return { browser, version: 'firefox/0', window: null };
+  };
+  const run = await probe('webgpu', MODES[0], undefined, 'http://127.0.0.1:9', launch);
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.equal(run.error, 'browser: NS_ERROR_CONNECTION_REFUSED');
+  assert.equal(run.report, null);
 });
