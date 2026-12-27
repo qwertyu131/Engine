@@ -1,4 +1,9 @@
+# Standard library gaps, header only, no engine types: also for the apps and tools/golden (#include "FromChars.h").
+add_library(eng_compat INTERFACE)
+target_include_directories(eng_compat INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/compat")
+
 add_library(engine STATIC
+    compat/FromChars.h
     core/Assert.h
     core/CVar.h
     core/CVar.cpp

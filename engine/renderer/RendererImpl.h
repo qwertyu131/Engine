@@ -12,6 +12,7 @@
 #include "asset/AsyncLoader.h"
 #include "asset/GltfLoader.h"
 #include "builtin/Scenes.h"
+#include "compat/FromChars.h"
 #include "core/JobSystem.h"
 #include "core/Log.h"
 #include "interactivity/Cvars.h"
@@ -27,7 +28,6 @@
 #endif
 
 #include <algorithm>
-#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <format>
@@ -83,7 +83,7 @@ inline std::optional<std::array<float, 3>> parseColor(std::string_view s) {
         while (!part.empty() && part.back() == ' ') {
             part.remove_suffix(1);
         }
-        const auto [p, ec] = std::from_chars(part.data(), part.data() + part.size(), c[k]);
+        const auto [p, ec] = compat::fromChars(part.data(), part.data() + part.size(), c[k]);
         if (ec != std::errc() || p != part.data() + part.size() || !(c[k] >= 0.0f && c[k] <= 1.0f)) {
             return std::nullopt;
         }

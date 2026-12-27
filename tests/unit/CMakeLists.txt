@@ -3,9 +3,11 @@ add_executable(engine_unit_tests
     core/test_log.cpp
     core/test_cvar.cpp
     core/test_jobs.cpp
+    core/test_from_chars.cpp
     golden/test_compare.cpp
     headless/test_pattern.cpp
-    apps/test_install_paths.cpp)
+    apps/test_install_paths.cpp
+    facade/test_layer_spec.cpp)
 
 target_include_directories(engine_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/common") # InstallPaths.h
 target_link_libraries(engine_unit_tests PRIVATE engine::engine golden_core headless_core nlohmann_json::nlohmann_json doctest::doctest)
@@ -13,7 +15,7 @@ target_compile_definitions(engine_unit_tests PRIVATE
     ENG_GOLDEN_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/golden/fixtures")
 
 # One CTest entry per doctest suite, so `ctest -R <suite>` selects real test cases.
-set(ENG_UNIT_SUITES log assert cvar jobs golden headless install_paths)
+set(ENG_UNIT_SUITES log assert cvar jobs from_chars golden headless install_paths layer_spec)
 foreach(suite IN LISTS ENG_UNIT_SUITES)
     add_test(NAME unit.${suite}
              COMMAND engine_unit_tests --test-suite=${suite} --no-version=true)
