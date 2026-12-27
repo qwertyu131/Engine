@@ -25,7 +25,8 @@ void silence(float* out, uint32_t got, uint32_t frames, uint32_t channels, bool 
 StreamVoice::StreamVoice(std::unique_ptr<IDecoder> decoder, const Desc& desc)
     : desc_(desc), loopEnd_(desc.loopEnd == 0 ? UINT64_MAX : desc.loopEnd), decoder_(std::move(decoder)),
       scratch_(kChunkFrames * desc.channels) {
-    target_ = std::make_shared<Segment>(desc_.ringFrames, desc_.channels, desc_.startFrame);
+    target_ = std::make_shared<Segment>(desc_, desc_.startFrame, 0);
+    target_->heard = true; // Audio::play decodes the first frames itself
     alive_.push_back(target_);
     current_ = target_.get();
 }
@@ -33,44 +34,60 @@ StreamVoice::StreamVoice(std::unique_ptr<IDecoder> decoder, const Desc& desc)
 // --- reader
 
 uint32_t StreamVoice::read(float* out, uint32_t frames) noexcept {
-    // The place for the old ring is free again as soon as the control side has collected; until then the old ring goes on.
-    if (next_.load(std::memory_order_relaxed) && !retired_.load(std::memory_order_acquire)) {
-        if (Segment* next = next_.exchange(nullptr, std::memory_order_acq_rel)) {
-            retired_.store(current_, std::memory_order_release);
-            current_ = next;
-        }
-    }
     const auto got = static_cast<uint32_t>(current_->ring.read(out, frames));
     if (got < frames) {
         const bool atEnd = current_->ended.load(std::memory_order_acquire) && current_->ring.available() == 0;
-        silence(out, got, frames, desc_.channels, !atEnd, desc_.counters);
+        const bool seeking = !current_->heard || waiting_ || next_.load(std::memory_order_relaxed);
+        silence(out, got, frames, desc_.channels, !atEnd && !seeking, desc_.counters);
     }
+    current_->heard |= got > 0;
     return got;
 }
 
 bool StreamVoice::finished() const noexcept {
-    return !next_.load(std::memory_order_acquire) && current_->ended.load(std::memory_order_acquire) &&
+    return !waiting_ && !next_.load(std::memory_order_acquire) && current_->ended.load(std::memory_order_acquire) &&
            current_->ring.available() == 0;
+}
+
+void StreamVoice::seeked() noexcept {
+    ++seeked_;
+    if (Segment* next = next_.exchange(nullptr, std::memory_order_acq_rel)) {
+        if (waiting_) {
+            retire(waiting_);
+        }
+        waiting_ = next;
+    }
+    if (waiting_ && waiting_->number <= seeked_) { // else the command of a later seek is still on its way
+        retire(current_);
+        current_ = waiting_;
+        waiting_ = nullptr;
+    }
+}
+
+void StreamVoice::retire(Segment* segment) noexcept {
+    segment->below = retired_.load(std::memory_order_relaxed);
+    while (!retired_.compare_exchange_weak(segment->below, segment, std::memory_order_release, std::memory_order_relaxed)) {
+    } // again only when `collect` has just emptied it
 }
 
 // --- control
 
 void StreamVoice::seek(uint64_t frame) {
-    auto segment = std::make_shared<Segment>(desc_.ringFrames, desc_.channels, frame);
+    auto segment = std::make_shared<Segment>(desc_, frame, ++seeks_);
     collect();
     alive_.push_back(segment);
-    {
-        const std::lock_guard lock(mutex_);
-        target_ = segment;
-    }
     if (Segment* skipped = next_.exchange(segment.get(), std::memory_order_acq_rel)) { // the reader never saw it
         std::erase_if(alive_, [skipped](const auto& s) { return s.get() == skipped; });
     }
+    const std::lock_guard lock(mutex_);
+    target_ = std::move(segment);
 }
 
 void StreamVoice::collect() {
-    if (Segment* old = retired_.exchange(nullptr, std::memory_order_acq_rel)) {
+    for (Segment* old = retired_.exchange(nullptr, std::memory_order_acquire); old;) {
+        Segment* const below = old->below;
         std::erase_if(alive_, [old](const auto& s) { return s.get() == old; });
+        old = below;
     }
 }
 

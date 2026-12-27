@@ -44,6 +44,9 @@ public:
     // Up to `frames` interleaved frames, the count that was there. Fewer while !finished(): starved, and the source counts it.
     virtual uint32_t read(float* out, uint32_t frames) noexcept = 0;
     virtual bool finished() const noexcept = 0; // the end was read
+    // The mixer applies a cmd::SeekVoice: what read gives from here on is the new place. Once for each command, before the read of
+    // that block; VoiceSource::seek has told the source on the control side.
+    virtual void seeked() noexcept {}
 };
 
 // Gets every mixed block after the limiter (Task 16: the reference signal of the echo canceller).

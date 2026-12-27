@@ -12,11 +12,11 @@
 namespace eng::audio {
 
 // One playing file stream. Three sides, each one thread at a time:
-//   real-time  read, finished: atomics and one ring, nothing else
+//   real-time  read, finished, seeked: atomics and one ring, nothing else
 //   filler     fill: decodes ahead (the pump thread, or soundsFill); the only user of the decoder after the constructor
 //   control    seek, collect
-// A seek makes a new ring: the reader changes over at its next read, so it never plays what was decoded before the seek, and never
-// has to skip it.
+// A seek makes a new ring, which is filled at once. The reader changes over in `seeked`, when the mixer applies the command of that
+// seek and sets its position, so the two agree. Of several seeks on their way only the last one is played.
 class StreamVoice final : public rt::ISourceStream {
 public:
     struct Desc {
@@ -29,25 +29,31 @@ public:
     };
     StreamVoice(std::unique_ptr<IDecoder>, const Desc&);
 
-    // The rest of `out` is filled with zeros. Fewer frames before the end count as one starved block.
+    // The rest of `out` is filled with zeros. Fewer frames before the end count as one starved block, but not while a seek is on its
+    // way or its first frames are not decoded yet: that silence is short, and no buffer was too small.
     uint32_t read(float* out, uint32_t frames) noexcept override;
-    bool finished() const noexcept override;
+    bool finished() const noexcept override; // not while a seek is on its way
+    void seeked() noexcept override;
 
     void fill(size_t frames = SIZE_MAX) noexcept; // until so many frames are ready, or the ring is full, or the sound ends
     size_t ready() const noexcept;                // frames; filler side
 
-    void seek(uint64_t frame); // a frame beyond the end ends the stream, or wraps when it loops
+    void seek(uint64_t frame); // one `seeked` follows. A frame beyond the end ends the stream, or wraps when it loops
     void collect();            // frees what the reader has left behind; now and then
 
 private:
     struct Segment { // what plays from one start or seek on
-        Segment(size_t frames, uint32_t channels, uint64_t first) : ring(frames, channels), start(first) {}
+        Segment(const Desc& desc, uint64_t first, uint64_t seek) : ring(desc.ringFrames, desc.channels), start(first), number(seek) {}
         rt::FrameRing ring;
         const uint64_t start;
+        const uint64_t number;          // of the seek; 0 = the start
         std::atomic<bool> ended{false}; // nothing more comes
+        bool heard = false;             // reader: it gave a frame
+        Segment* below = nullptr;       // in the stack `retired_`
     };
 
     void start(uint64_t frame);
+    void retire(Segment*) noexcept;
     uint64_t produce(uint64_t frames); // decodes into scratch_, wraps; 0 = the end
     bool wrap();
 
@@ -70,9 +76,12 @@ private:
 
     // control -> reader -> control
     std::vector<std::shared_ptr<Segment>> alive_; // control: all that the reader can see
+    uint64_t seeks_ = 0;                          // control
     std::atomic<Segment*> next_{nullptr};
-    std::atomic<Segment*> retired_{nullptr};
-    Segment* current_ = nullptr; // reader
+    std::atomic<Segment*> retired_{nullptr}; // a stack: the reader pushes, `collect` takes all
+    Segment* current_ = nullptr;             // reader
+    Segment* waiting_ = nullptr;             // reader: taken from next_, its command has not come yet
+    uint64_t seeked_ = 0;                    // reader: calls so far
 };
 
 // Audio::createPcmStream: the ring outlives the voice that plays it, and the other way round.

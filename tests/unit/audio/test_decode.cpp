@@ -98,6 +98,13 @@ std::vector<float> pull(Audio& audio, VoiceSource& voice, size_t frames, uint32_
     return out;
 }
 
+// As Audio::seek and the mixer at the next block do.
+void seekVoice(VoiceSource& voice, uint64_t frame) {
+    voice.seek(frame);
+    const rt::CallbackScope callback;
+    voice.stream->seeked();
+}
+
 std::vector<float> slice(const std::vector<float>& samples, uint32_t channels, size_t first, size_t frames) {
     const auto begin = samples.begin() + static_cast<ptrdiff_t>(first * channels);
     return {begin, begin + static_cast<ptrdiff_t>(frames * channels)};
@@ -925,20 +932,20 @@ TEST_CASE("start and seek in a stream") {
 
         voice = openVoice(*a, stream);
         CHECK(pull(*a, voice, 300) == slice(samples, channels, 0, 300));
-        voice.seek(12345);
+        seekVoice(voice, 12345);
         CHECK(pull(*a, voice, 1'000'000) == rest);
         CHECK(voice.stream->finished());
-        voice.seek(100); // back from the end
+        seekVoice(voice, 100); // back from the end
         CHECK_FALSE(voice.stream->finished());
-        voice.seek(7000); // the last one counts
-        voice.seek(12345);
+        seekVoice(voice, 7000); // the last one counts
+        seekVoice(voice, 12345);
         CHECK(pull(*a, voice, 1'000'000) == rest);
-        voice.seek(0);
+        seekVoice(voice, 0);
         CHECK(pull(*a, voice, 1'000'000) == samples);
-        voice.seek(frames);
+        seekVoice(voice, frames);
         CHECK(pull(*a, voice, 100).empty());
         CHECK(voice.stream->finished());
-        voice.seek(uint64_t{1} << 40);
+        seekVoice(voice, uint64_t{1} << 40);
         CHECK(pull(*a, voice, 100).empty());
         CHECK(voice.stream->finished());
     }
@@ -947,12 +954,12 @@ TEST_CASE("start and seek in a stream") {
     const SoundHandle memory = load(*a, "tone.wav", false), stream = load(*a, "tone.wav", true);
     VoiceSource voice = openVoice(*a, stream, {.loop = true, .loopStart = 1000, .loopEnd = 2000});
     CHECK(pull(*a, voice, 2500).size() == 5000);
-    voice.seek(500); // before the range
+    seekVoice(voice, 500); // before the range
     auto expected = slice(samplesOf(*a, memory), 2, 500, 1500);
     const auto part = slice(samplesOf(*a, memory), 2, 1000, 1000);
     expected.insert(expected.end(), part.begin(), part.end());
     CHECK(pull(*a, voice, 2500) == expected);
-    voice.seek(3250); // behind the range: wraps into it
+    seekVoice(voice, 3250); // behind the range: wraps into it
     CHECK(pull(*a, voice, 750) == slice(samplesOf(*a, memory), 2, 1250, 750));
 }
 
@@ -1016,7 +1023,7 @@ TEST_CASE("Opus: a seek goes to the right frame") {
     auto a = offline();
     const SoundHandle memory = load(*a, "tone.opus", false), stream = load(*a, "tone.opus", true);
     VoiceSource voice = openVoice(*a, stream);
-    voice.seek(12345);
+    seekVoice(voice, 12345);
     const auto got = pull(*a, voice, 1'000'000);
     const auto wanted = slice(samplesOf(*a, memory), 1, 12345, a->soundInfo(memory)->frames - 12345);
     REQUIRE(got.size() == wanted.size());
@@ -1072,6 +1079,85 @@ TEST_CASE("a device stream without a worker thread: update fills, a gap is silen
     CHECK(got == samplesOf(*a, memory)); // nothing was lost in the gap
 }
 
+TEST_CASE("a device stream changes over when the mixer applies the seek, not before") {
+    registerCVars();
+    CVarRegistry::get().set("au.Stream.BufferMs", "50", CVarSource::Code);
+    auto [a, fake] = make(); // no thread: update decodes
+    REQUIRE(a);
+    const SoundHandle memory = load(*a, "tone.wav", false), stream = load(*a, "tone.wav", true);
+    const std::vector<float>& samples = samplesOf(*a, memory);
+    VoiceSource voice = openVoice(*a, stream);
+    const auto read = [&] {
+        std::vector<float> block(2 * 128, 7.0f);
+        const rt::CallbackScope callback;
+        const uint32_t n = voice.stream->read(block.data(), 128);
+        CHECK(std::all_of(block.begin() + 2 * n, block.end(), [](float v) { return v == 0; }));
+        block.resize(2 * n);
+        return block;
+    };
+    const auto seeked = [&] {
+        const rt::CallbackScope callback;
+        voice.stream->seeked();
+    };
+    CHECK(read() == slice(samples, 2, 0, 128));
+    voice.seek(12345);
+    a->update(0.01); // the new place is ready
+    CHECK(read() == slice(samples, 2, 128, 128));
+    seeked();
+    CHECK(read() == slice(samples, 2, 12345, 128));
+
+    // Each seek has its command. The first of two changes nothing: the place of the second would play under the time of the first.
+    voice.seek(5000);
+    voice.seek(7000);
+    a->update(0.01);
+    seeked();
+    CHECK(read() == slice(samples, 2, 12473, 128));
+    voice.seek(9000); // and one more while the first command is through
+    a->update(0.01);
+    seeked();
+    CHECK(read() == slice(samples, 2, 12601, 128));
+    seeked();
+    CHECK(read() == slice(samples, 2, 9000, 128));
+    CHECK(a->stats().streamStarved == 0);
+
+    // The new place is not decoded yet: silence, but no gap that anybody should look for.
+    voice.seek(3000);
+    seeked();
+    CHECK(read().empty());
+    CHECK(read().empty());
+    CHECK_FALSE(voice.stream->finished());
+    CHECK(a->stats().streamStarved == 0);
+    a->update(0.01);
+    CHECK(read() == slice(samples, 2, 3000, 128));
+    CHECK(a->stats().streamStarved == 0);
+    while (read().size() == 2 * 128) { // no update: now it is one
+    }
+    CHECK(a->stats().streamStarved == 1);
+
+    // Nor when the old ring runs dry before the command arrives: nobody fills it any more.
+    a->update(0.01);
+    voice.seek(4000);
+    while (read().size() == 2 * 128) {
+    }
+    CHECK(a->stats().streamStarved == 1);
+    CHECK_FALSE(voice.stream->finished());
+    seeked();
+    a->update(0.01);
+    CHECK(read() == slice(samples, 2, 4000, 128));
+
+    // At the end of the sound a seek that is on its way keeps the voice.
+    seekVoice(voice, 23990);
+    a->update(0.01);
+    CHECK(read() == slice(samples, 2, 23990, 10));
+    CHECK(voice.stream->finished());
+    voice.seek(100);
+    CHECK_FALSE(voice.stream->finished());
+    a->update(0.01);
+    seeked();
+    CHECK(read() == slice(samples, 2, 100, 128));
+    CHECK(testAllocationsInCallback() == 0);
+}
+
 TEST_CASE("a device stream with its thread: nobody calls update") {
     registerCVars();
     CVarRegistry::get().set("au.Stream.BufferMs", "50", CVarSource::Code);
@@ -1101,7 +1187,7 @@ TEST_CASE("a device stream with its thread: nobody calls update") {
     };
     CHECK(play(1'000'000) == samples);
     for (uint64_t frame : {12345u, 0u, 20000u, 3u}) {
-        voice.seek(frame);
+        seekVoice(voice, frame);
         const auto got = play(2000);
         const size_t frames = got.size() / 2;
         CHECK(frames >= 2000);
@@ -1114,12 +1200,15 @@ TEST_CASE("a device stream with its thread: nobody calls update") {
             voices.push_back(openVoice(*a, stream, {.startFrame = static_cast<uint64_t>(k) * 1000}));
         }
         voices[1].seek(static_cast<uint64_t>(i) * 100);
+        if (i % 2) { // else the voice ends before its command arrives
+            voices[1].stream->seeked();
+        }
         a->update(0.001);
     }
     CHECK(testAllocationsInCallback() == 0);
     CHECK(testLogLinesInCallback() == 0);
     CHECK(std::chrono::steady_clock::now() < deadline);
-    voice.seek(0);
+    seekVoice(voice, 0);
     a.reset(); // while the thread decodes
 }
 
