@@ -405,15 +405,11 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
         }
         const StageTimer timer(textureMs);
         const asset::Image& img = model.images[image];
-        auto data = prepareTexture(img, caps, srgb);
+        auto data = prepareTexture(img, caps, srgb, imageMips[image]);
         if (!data) {
             warn(std::format("image {}: {}: the default texture is used", image, data.error().message));
             textures[key] = whiteTexture;
             return whiteTexture;
-        }
-        if (!img.ktx2 && !imageMips[image]) {
-            data->levels.resize(1);
-            data->desc.mipLevels = 1;
         }
         auto t = createTexture(dev_, *data);
         if (!t) {
