@@ -13,6 +13,17 @@ const char* toString(Backend b) {
     return "unknown";
 }
 
+const char* toString(WindowSystem s) {
+    switch (s) {
+    case WindowSystem::Default: return "default";
+    case WindowSystem::Win32: return "win32";
+    case WindowSystem::Xcb: return "xcb";
+    case WindowSystem::Wayland: return "wayland";
+    case WindowSystem::MetalLayer: return "metal-layer";
+    }
+    return "unknown";
+}
+
 const char* toString(Format f) {
     switch (f) {
     case Format::Unknown: return "Unknown";

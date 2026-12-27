@@ -123,6 +123,20 @@ void beginPass(ICommandList& cmd, TextureHandle rt) {
 
 TEST_SUITE("rhi.d3d11") {
 
+TEST_CASE("createSwapchain: a window of another system is Error{2} (plan F12 Task 1)") {
+    auto dev = makeDevice();
+    SwapchainDesc sd;
+    sd.nativeWindow = reinterpret_cast<void*>(0x1234); // never used
+    for (const WindowSystem s : {WindowSystem::Xcb, WindowSystem::Wayland, WindowSystem::MetalLayer}) {
+        sd.windowSystem = s;
+        auto sc = dev->createSwapchain(sd);
+        REQUIRE_FALSE(sc.has_value());
+        CHECK(sc.error().exitCode == 2);
+        CHECK(sc.error().message == std::string("d3d11: createSwapchain needs a Win32 window, got ") + toString(s));
+    }
+    CHECK(dev->validationErrorCount() == 0);
+}
+
 TEST_CASE("setBindGroup: a group whose layout differs from the bound pipeline's -> exit 4, bind skipped") {
     auto dev = makeDevice();
     const PipelineHandle lit = pbrPipeline(*dev, "T1_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0");
