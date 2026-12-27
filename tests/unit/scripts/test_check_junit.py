@@ -71,6 +71,14 @@ class CheckJunit(unittest.TestCase):
         code, _, _ = self.check([RUN, FAILED], "--min-tests", "1", "--allow-skip", "unit.f=flaky")
         self.assertEqual(code, 1)
 
+    def test_unused_allow_skip_is_printed(self):
+        code, out, _ = self.check([RUN, SKIPPED], "--min-tests", "1", "--allow-skip", "unit.x=needs a GPU",
+                                  "--allow-skip", "unit.a=it runs now", "--allow-skip", "unit.gone=renamed")
+        self.assertEqual(code, 0)
+        self.assertEqual([line for line in out.splitlines() if line.startswith("unused")],
+                         ["unused --allow-skip: unit.a: no skipped test has this name",
+                          "unused --allow-skip: unit.gone: no skipped test has this name"])
+
     def test_allow_skip_needs_a_reason(self):
         for value in ("unit.x", "unit.x=", "=why"):
             self.assertEqual(self.check([SKIPPED], "--min-tests", "0", "--allow-skip", value)[0], 2)

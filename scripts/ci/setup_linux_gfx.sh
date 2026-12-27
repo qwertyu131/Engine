@@ -25,7 +25,7 @@ for suite in resolute resolute-updates resolute-security; do
        "https://snapshot.ubuntu.com/ubuntu/$SNAPSHOT/ $suite main universe"
 done | sudo tee "$dir/sources.list"
 # The runner image may be newer than the snapshot, and a -dev package needs exactly its library's version. Priority 1001
-# makes the snapshot's version win, also as a downgrade; apt lists each one under "DOWNGRADED".
+# makes the snapshot's version win, also as a downgrade; the packages notice names each one.
 printf 'Package: *\nPin: origin snapshot.ubuntu.com\nPin-Priority: 1001\n' | sudo tee "$dir/preferences"
 apt_options=(-o "Dir::Etc::sourcelist=$dir/sources.list" -o Dir::Etc::sourceparts=/dev/null
              -o "Dir::Etc::preferences=$dir/preferences" -o Dir::Etc::preferencesparts=/dev/null
@@ -37,18 +37,21 @@ retry() {
   for i in 1 2 3; do
     "$@" && return 0
     echo "::warning title=download retry::apt-get try $i of 3 failed"
-    sleep $((i * 20))
+    [ "$i" -lt 3 ] && sleep $((i * 20))
   done
   return 1
 }
 retry sudo apt-get "${apt_options[@]}" update
 retry sudo apt-get "${apt_options[@]}" install -y --no-install-recommends --allow-downgrades --download-only "${PACKAGES[@]}"
+log=$(mktemp)
 sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_options[@]}" install -y --no-install-recommends --allow-downgrades \
-  "${PACKAGES[@]}"
+  "${PACKAGES[@]}" | tee "$log"
+# "The following packages will be DOWNGRADED:" and its indented name lines.
+downgraded=$(awk '/DOWNGRADED:$/ { on = 1; next } !/^ / { on = 0 } on { $1 = $1; print }' "$log" | paste -sd ' ')
 
 versions=$(dpkg-query -W -f '${Package} ${Version}\n' "${PACKAGES[@]}")
 echo "$versions"
-echo "::notice title=packages from snapshot $SNAPSHOT::${versions//$'\n'/%0A}"
+echo "::notice title=packages from snapshot $SNAPSHOT::${versions//$'\n'/%0A}%0Adowngraded: ${downgraded:-none}"
 
 mapfile -t icds < <(dpkg -L mesa-vulkan-drivers | grep -E '/lvp_icd[^/]*\.json$')
 if [ "${#icds[@]}" -ne 1 ]; then

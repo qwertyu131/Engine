@@ -4,7 +4,8 @@
     python scripts/ci/check_junit.py junit.xml --min-tests N [--allow-skip NAME=REASON]...
 
 Skipped = a <skipped> element, or any status other than "run" and "fail" (ctest writes "notrun" and "disabled").
-Only tests that ran count for --min-tests; an allowed skip does not. Names are exact, and every reason is printed.
+Only tests that ran count for --min-tests; an allowed skip does not. Names are exact, and every reason is printed,
+also the name of an --allow-skip that matched no skipped test (no failure: the entry can go).
 Exit code: 0 ok, 1 the file breaks a rule, 2 usage error or unreadable file.
 """
 import argparse
@@ -32,6 +33,7 @@ def main(argv):
         return 2
 
     allowed = dict(args.allow_skip)
+    unused = dict(allowed)
     ran = failed = skipped = 0
     ok = True
     for case in root.iter("testcase"):
@@ -44,6 +46,7 @@ def main(argv):
             print(f"failed: {name}: {problem.get('message', '') if problem is not None else status}")
         elif case.find("skipped") is not None or status != "run":
             skipped += 1
+            unused.pop(name, None)
             if name in allowed:
                 print(f"allowed skip: {name}: {allowed[name]}")
             else:
@@ -51,6 +54,8 @@ def main(argv):
                 print(f"skipped: {name}: not in the --allow-skip list")
         else:
             ran += 1
+    for name in unused:
+        print(f"unused --allow-skip: {name}: no skipped test has this name")
     if ran < args.min_tests:
         ok = False
         print(f"{ran} tests ran, expected at least {args.min_tests}")

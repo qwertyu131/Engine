@@ -121,6 +121,8 @@ if(ENG_BUILD_SHADERC)
         ENG_TEST_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders")
     if(MSVC)
         target_compile_options(shaderc_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    else()
+        target_compile_options(shaderc_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME unit.shaderc COMMAND shaderc_unit_tests --test-suite=shaderc --no-version=true)
     set_tests_properties(unit.shaderc PROPERTIES
