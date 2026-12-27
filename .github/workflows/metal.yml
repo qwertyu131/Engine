@@ -1,0 +1,74 @@
+# F13 (plan 2026-12-27-f13-metal.md): the macOS jobs of the Metal phase, apart from ci.yml.
+# Words (decision M1): COMPILED, PASS (paravirtual, CI), NOT VERIFIED (hardware). The hosted arm64 runners have an
+# "Apple Paravirtual device"; a green job here is no proof for a physical Mac, iPhone or iPad.
+name: metal
+
+on:
+  push:
+    branches: ['lane/f13-*', 'f13-*']
+    paths: ['engine/**', 'include/**', 'apps/**', 'shaders/**', 'tests/**', 'tools/shaderc/**',
+            'scripts/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', '.github/workflows/metal.yml']
+  workflow_dispatch: # usable only after the file is on the default branch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: metal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The probe shares its branch with the CPU build (Task 3), so it runs only when its own files change.
+  changes:
+    if: startsWith(github.ref, 'refs/heads/lane/f13-probe')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      probe: ${{ steps.diff.outputs.probe }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Did the push change the probe?
+        id: diff
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          probe=true # a new branch or a run by hand has no earlier commit
+          if [[ -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+            git fetch --no-tags --depth=1 origin "$BEFORE"
+            if git diff --quiet "$BEFORE" HEAD -- tests/tools/metal_probe; then probe=false; fi
+          fi
+          echo "probe=$probe" | tee -a "$GITHUB_OUTPUT"
+
+  probe:
+    needs: changes
+    if: needs.changes.outputs.probe == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        image: [macos-15, macos-26] # arm64
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        shell: bash
+        run: bash tests/tools/metal_probe/build.sh build/metal_probe 2>&1 | tee build.log
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: Run the checks, each in its own process
+        timeout-minutes: 7
+        run: build/metal_probe/metal_probe --out probe.json --simulator "$PWD/build/metal_probe/metal_probe_simulator"
+      - name: Results as annotations (readable without a login)
+        if: always() && hashFiles('probe.json') != ''
+        run: python3 tests/tools/metal_probe/check.py probe.json --annotate "metal_probe ${{ matrix.image }}"
+      - name: Upload the results
+        if: always() && hashFiles('probe.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: metal-probe-${{ matrix.image }}
+          path: probe.json
+      - name: Judge the required checks
+        run: python3 tests/tools/metal_probe/check.py probe.json --require device,triangle,compute
