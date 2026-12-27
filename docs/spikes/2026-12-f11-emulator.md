@@ -1,6 +1,6 @@
 # F11 spike: the engine in the Android emulator (2026-12-27)
 
-Plan F11 Task 2. Workflow `.github/workflows/android-emulator.yml`, runs 52166330309 and 52167562064 on GitHub's `ubuntu-24.04`.
+Plan F11 Task 2. Workflow `.github/workflows/android-emulator.yml`, runs 52166330309, 52167562064 and 52168622651 (green) on GitHub's `ubuntu-24.04`.
 **No Android phone was used.** The processor is x86_64, and the GPU is Mesa's CPU driver behind the emulator's gfxstream layer.
 
 | What | Value |
@@ -15,8 +15,8 @@ Plan F11 Task 2. Workflow `.github/workflows/android-emulator.yml`, runs 5216633
 ## Render cases
 
 The 12 smoke cases of plan F12 Task 8 with their own references and thresholds, compared by `golden` on the device. In the
-second run every `headless` ended with 0, so the validation layer reported nothing; in the first the texture of `textured-cube`
-was not on the device (the script's fault). Both runs gave the same FLIP values to the last digit.
+second and third run every `headless` ended with 0, so the validation layer reported nothing; in the first the texture of `textured-cube`
+was not on the device (the script's fault). All runs gave the same FLIP values to the last digit.
 
 | Phase | Case | FLIP | Limit | Within |
 |---|---|---|---|---|
