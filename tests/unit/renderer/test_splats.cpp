@@ -206,6 +206,46 @@ int maxDifference(const eng::Image& a, const eng::Image& b) {
     return m;
 }
 
+// Plan F8 Task 11: a pane of glass in the plane z = 0 that only transmits: no volume, so no refraction. With an index of 1 it
+// does not reflect, but then the roughness has no effect either (applyIorToRoughness).
+void addGlass(Doc& d, float roughness = 0.0f) {
+    for (const char* e : {"KHR_materials_transmission", "KHR_materials_ior"}) {
+        d.d["extensionsUsed"].push_back(e);
+    }
+    d.d["materials"].push_back({{"pbrMetallicRoughness", {{"metallicFactor", 0}, {"roughnessFactor", roughness}}},
+                                {"extensions", {{"KHR_materials_transmission", {{"transmissionFactor", 1}}},
+                                                {"KHR_materials_ior", {{"ior", roughness > 0 ? 1.5 : 1.0}}}}}});
+    const int quad = d.accessor({-3, -3, 0, 3, -3, 0, 3, 3, 0, -3, -3, 0, 3, 3, 0, -3, 3, 0}, "VEC3", 3);
+    const int normal = d.accessor({0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1}, "VEC3", 3);
+    d.d["meshes"].push_back({{"primitives", {{{"attributes", {{"POSITION", quad}, {"NORMAL", normal}}},
+                                              {"material", d.d["materials"].size() - 1}}}}});
+    d.node({{"mesh", d.d["meshes"].size() - 1}, {"name", "glass"}});
+}
+// An unlit rectangle from (x0, -3) to (x1, 3) at depth z; one for each document.
+void addUnlit(Doc& d, float x0, float x1, float z, const std::array<float, 4>& color) {
+    d.d["extensionsUsed"].push_back("KHR_materials_unlit");
+    d.d["materials"].push_back({{"alphaMode", color[3] < 1 ? "BLEND" : "OPAQUE"},
+                                {"pbrMetallicRoughness", {{"baseColorFactor", color}}},
+                                {"extensions", {{"KHR_materials_unlit", json::object()}}}});
+    const int quad = d.accessor({x0, -3, z, x1, -3, z, x1, 3, z, x0, -3, z, x1, 3, z, x0, 3, z}, "VEC3", 3);
+    d.d["meshes"].push_back({{"primitives", {{{"attributes", {{"POSITION", quad}}}, {"material", d.d["materials"].size() - 1}}}}});
+    d.node({{"mesh", d.d["meshes"].size() - 1}});
+}
+constexpr std::array<float, 3> kCloudColor{0.7f, 0.3f, 0.15f};
+// A cloud with coverage 1 around its centre.
+int denseCloud(Doc& d, const char* space = "srgb_rec709_display") {
+    std::vector<Splat> s;
+    for (int i = 0; i < 6; ++i) {
+        s.push_back({{0, 0, 0.02f * float(i)}, {0.3f, 0.3f, 0.3f}, kCloudColor, 1.0f});
+    }
+    return d.cloud(s, space);
+}
+int distance(const std::array<int, 3>& a, const std::array<int, 3>& b) {
+    return std::max({std::abs(a[0] - b[0]), std::abs(a[1] - b[1]), std::abs(a[2] - b[2])});
+}
+const std::array<int, 3> kCloudPixel{179, 77, 38}; // kCloudColor x 255
+const std::array<int, 3> kBack{kMagenta[0], kMagenta[1], kMagenta[2]};
+
 } // namespace
 
 TEST_SUITE("renderer.splats") {
@@ -434,6 +474,177 @@ TEST_CASE("fitCamera of the 12 Khronos files equals the Python model's camera") 
     }
 }
 
+TEST_CASE("plan F8 Task 11: a cloud behind glass shows with its display colour, and not with r.Transmission.Splats = 0") {
+    for (const char* space : {"srgb_rec709_display", "lin_rec709_display"}) {
+        CAPTURE(space);
+        const bool linear = space[0] == 'l';
+        Doc d;
+        d.node({{"mesh", denseCloud(d, space)}, {"translation", {0, 0, -1}}});
+        addGlass(d);
+        Fixture f = openAt(d.save(std::string("through_glass_") + space));
+        Restore restore{*f.r};
+        std::array<int, 3> want = kCloudPixel;
+        if (linear) {
+            for (size_t k = 0; k < 3; ++k) {
+                want[k] = int(std::lround(255 * std::pow(double(kCloudColor[k]), 1 / 2.2)));
+            }
+        }
+        for (const char* force : {"0", "1"}) { // the direct and the HDR path
+            restore.set("r.HDR.Force", force);
+            for (const auto& [tonemap, exposure] : {std::pair{"None", "1"}, {"PbrNeutral", "0.5"}, {"Aces", "2"}}) {
+                if (linear && tonemap != std::string("None")) { // composite.hlsl: a display colour of its own
+                    continue;
+                }
+                CAPTURE(force);
+                CAPTURE(tonemap);
+                restore.set("r.Tonemap", tonemap);
+                restore.set("r.Exposure", exposure);
+                restore.set("r.Transmission.Splats", "1");
+                const eng::Image on = render(f);
+                const uint32_t draws = f.r->frameStats().drawCalls;
+                CAPTURE(pixel(on, kMid, kMid)[0]);
+                CAPTURE(pixel(on, kMid, kMid)[1]);
+                CAPTURE(pixel(on, kMid, kMid)[2]);
+                CHECK(distance(pixel(on, kMid, kMid), want) <= 6);
+                restore.set("r.Transmission.Splats", "0");
+                const eng::Image off = render(f);
+                CHECK(distance(pixel(off, kMid, kMid), pixel(off, 8, 8)) <= 4); // the background alone
+                CHECK(draws == f.r->frameStats().drawCalls + 2);                // the run once: its splats, their composite
+                CHECK(distance(pixel(on, 8, 8), pixel(off, 8, 8)) <= 1);
+            }
+        }
+        done(f);
+    }
+}
+
+TEST_CASE("plan F8 Task 11: opaque geometry before the cloud hides it; blend draws and runs keep their order in the copy") {
+    {
+        Doc d;
+        d.node({{"mesh", denseCloud(d)}, {"translation", {0, 0, -1}}});
+        addGlass(d);
+        addUnlit(d, -3, 0, -0.5f, {0, 1, 0, 1}); // between the cloud and the glass, the left half
+        Fixture f = openAt(d.save("behind_wall"));
+        Restore restore{*f.r};
+        restore.set("r.Tonemap", "None");
+        const eng::Image img = render(f);
+        CHECK(distance(pixel(img, kMid - 6, kMid), {0, 255, 0}) <= 3);
+        CHECK(distance(pixel(img, kMid + 6, kMid), kCloudPixel) <= 6);
+        done(f);
+    }
+    // Far cloud, a BLEND pane, a near cloud, then the glass: through the glass the same as without it. Linear cloud colours,
+    // no operator: the copy blends linear colours, the direct path display colours, so the HDR path is the one to compare.
+    eng::Image images[2];
+    for (const int i : {0, 1}) {
+        Doc d;
+        d.node({{"mesh", denseCloud(d)}, {"translation", {0, 0, -2}}});
+        d.node({{"mesh", denseCloud(d)}, {"translation", {0.9f, 0, -1}}});
+        addUnlit(d, -3, 3, -1.5f, {0, 0, 1, 0.5f});
+        if (i == 1) {
+            addGlass(d);
+        }
+        Fixture f = openAt(d.save("order_" + std::to_string(i)));
+        Restore restore{*f.r};
+        restore.set("r.Tonemap", "None");
+        restore.set("r.HDR.Force", "1");
+        images[i] = render(f);
+        done(f);
+    }
+    const int nearX = kMid + int(kSize / 2.0 / std::tan(0.4) * 0.9 / 6);
+    for (const int x : {kMid, nearX, 40}) {
+        CAPTURE(x);
+        for (int k = 0; k < 3; ++k) {
+            CAPTURE(k);
+            CAPTURE(pixel(images[0], x, kMid)[size_t(k)]);
+            CAPTURE(pixel(images[1], x, kMid)[size_t(k)]);
+        }
+        CHECK(distance(pixel(images[0], x, kMid), pixel(images[1], x, kMid)) <= 6);
+    }
+    CHECK(distance(pixel(images[1], nearX, kMid), kCloudPixel) <= 6);  // not under the BLEND pane
+    CHECK(distance(pixel(images[1], kMid, kMid), kCloudPixel) >= 40); // under it
+}
+
+TEST_CASE("plan F8 Task 11: a cloud before the glass is drawn once into the copy and keeps its colour") {
+    Doc d;
+    addGlass(d);
+    d.node({{"mesh", denseCloud(d)}, {"translation", {0, 0, 1}}});
+    Fixture f = openAt(d.save("before_glass"));
+    Restore restore{*f.r};
+    restore.set("r.Tonemap", "None");
+    const eng::Image on = render(f);
+    const uint32_t draws = f.r->frameStats().drawCalls;
+    CHECK(distance(pixel(on, kMid, kMid), kCloudPixel) <= 2);
+    restore.set("r.Transmission.Splats", "0");
+    const eng::Image off = render(f);
+    CHECK(distance(pixel(off, kMid, kMid), kCloudPixel) <= 2);
+    CHECK(draws == f.r->frameStats().drawCalls + 2);
+    done(f);
+}
+
+TEST_CASE("plan F8 Task 11: a rough pane blurs the cloud behind it") {
+    // Outside the cloud: beyond 3 sigma, so nothing of it shows through smooth glass.
+    const int outside = kMid + int(std::ceil(kSize / 2.0 / std::tan(0.4) * 0.95 / 6)) + 4;
+    for (const float roughness : {0.0f, 0.8f}) {
+        CAPTURE(roughness);
+        Doc d;
+        d.node({{"mesh", denseCloud(d)}, {"translation", {0, 0, -1}}});
+        addGlass(d, roughness);
+        Fixture f = openAt(d.save("rough_" + std::to_string(int(roughness * 10))));
+        Restore restore{*f.r};
+        restore.set("r.Tonemap", "None");
+        const eng::Image on = render(f);
+        restore.set("r.Transmission.Splats", "0");
+        const eng::Image off = render(f);
+        const int change = pixel(off, outside, kMid)[2] - pixel(on, outside, kMid)[2]; // the cloud has little blue
+        CAPTURE(change);
+        CHECK((roughness > 0 ? change >= 4 : std::abs(change) <= 1));
+        if (roughness == 0) {
+            CHECK(pixel(off, kMid, kMid)[2] - pixel(on, kMid, kMid)[2] > 60);
+        }
+        done(f);
+    }
+}
+
+TEST_CASE("plan F8 Task 11: r.Transmission.Splats changes nothing without glass; the CPU and the GPU path agree") {
+    {
+        Fixture f = openAt(f06b("cloud_glass_cloud.gltf")); // its pane is BLEND
+        Restore restore{*f.r};
+        const eng::Image on = render(f);
+        const eng::FrameStats a = f.r->frameStats();
+        restore.set("r.Transmission.Splats", "0");
+        CHECK(maxDifference(on, render(f)) == 0);
+        const eng::FrameStats b = f.r->frameStats();
+        CHECK(a.transmissionMs == 0.0);
+        CHECK(a.drawCalls == b.drawCalls);
+        CHECK(a.graphPasses == b.graphPasses);
+        CHECK(a.graphBarriers == b.graphBarriers);
+        CHECK(a.graphTransients == b.graphTransients);
+        done(f);
+    }
+    Doc d;
+    std::vector<Splat> s;
+    for (int i = 0; i < 400; ++i) {
+        const float t = float(i) * 0.61803f, u = float(i) / 400;
+        s.push_back({{1.4f * std::cos(6.2832f * t) * std::sqrt(u), 1.4f * std::sin(6.2832f * t) * std::sqrt(u), -1.0f - u},
+                     {0.12f, 0.03f, 0.05f},
+                     {0.2f + 0.6f * u, 0.8f - 0.6f * u, 0.3f},
+                     0.6f});
+    }
+    d.node({{"mesh", d.cloud(s)}});
+    addGlass(d);
+    Fixture f = openAt(d.save("paths"));
+    Restore restore{*f.r};
+    const eng::Image gpu = render(f);
+    restore.set("r.Splat.ForceCpu", "1");
+    const eng::Image cpu = render(f);
+    CHECK(maxDifference(gpu, cpu) <= 2);
+    CHECK(maxDifference(cpu, render(f)) == 0); // the views of the frame before are kept
+    restore.set("r.Transmission.Quality", "1"); // a copy of another size: they are not
+    const eng::Image cpuSmall = render(f);
+    restore.set("r.Splat.ForceCpu", "0");
+    CHECK(maxDifference(render(f), cpuSmall) <= 2);
+    done(f);
+}
+
 TEST_CASE("an sRGB target gives the UNORM result where the coverage is 1 (engine internals)") {
     namespace r = eng::rhi;
     Doc d;
@@ -638,7 +849,7 @@ TEST_CASE("Review Focus 4: budget and SH degree change every frame for 30 frames
 
 TEST_CASE("reference mode forces the splat budget and SH degree 3") { // applied by Renderer::create, CVarSource::Code
     eng::CVarRegistry& r = eng::CVarRegistry::get();
-    for (const char* name : {"r.Splat.MaxSplats", "r.Splat.SHDegree", "r.ReferenceMode"}) {
+    for (const char* name : {"r.Splat.MaxSplats", "r.Splat.SHDegree", "r.Transmission.Splats", "r.ReferenceMode"}) {
         REQUIRE(r.reset(name)); // the cases above set them from the console
     }
     REQUIRE(r.set("r.Splat.MaxSplats", "1000", eng::CVarSource::ProjectIni));
@@ -648,6 +859,7 @@ TEST_CASE("reference mode forces the splat budget and SH degree 3") { // applied
         Fixture f = openAt(f06b("many_10k.glb"));
         CHECK(r.find("r.Splat.MaxSplats")->getInt() == 4194304);
         CHECK(r.find("r.Splat.SHDegree")->getInt() == 3);
+        CHECK_FALSE(r.find("r.Transmission.Splats")->getBool()); // plan F8 Task 11
         (void)render(f);
         CHECK(f.r->frameStats().splatsDrawn == 10000);
         done(f);

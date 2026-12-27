@@ -931,11 +931,12 @@ TEST_CASE("plan F6b Task 3: KHR_gaussian_splatting: sort path, budget, SH degree
     };
     for (const eng::rhi::DeviceCaps* c : {&caps().t1, &caps().t2}) {
         expectRow(splats(*c, 10000, 3), "T1 / T2", "KHR_gaussian_splatting", FeatureState::On,
-                  "GPU sort, 10000 splats, SH degree 3, not visible through transmission");
+                  "GPU sort, 10000 splats, SH degree 3, visible through transmission");
         CVarScope s;
         s.set("r.Splat.SHDegree", "1"); // the evaluated degree: the lower of cvar and file
         expectRow(splats(*c, 10000, 3), "T1 / T2", "KHR_gaussian_splatting", FeatureState::On,
-                  "GPU sort, 10000 splats, SH degree 1, not visible through transmission");
+                  "GPU sort, 10000 splats, SH degree 1, visible through transmission");
+        s.set("r.Transmission.Splats", "0"); // plan F8 Task 11
         expectRow(splats(*c, 10000, 0), "T1 / T2", "KHR_gaussian_splatting", FeatureState::On,
                   "GPU sort, 10000 splats, SH degree 0, not visible through transmission");
         s.set("r.Splat.MaxSplats", "4000");
@@ -995,6 +996,7 @@ TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching 
         {"r.Shadow.PointLights", {"0", "1"}},
         {"r.Shadow.Filter", {"Hard", "PCF", "PCSS"}},
         {"r.Transmission.Quality", {"0", "1", "2", "3"}},
+        {"r.Transmission.Splats", {"0", "1"}},
         {"r.TAA.Enable", {"0", "1"}},
         {"r.Bloom.Quality", {"0", "1", "2", "3"}},
         {"r.ScreenPercentage", {"25", "100", "150", "200"}},

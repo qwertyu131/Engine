@@ -14,6 +14,9 @@ Layout:
     ibl_light.gltf        EXT_lights_image_based: scene 0 has the second of two lights, scene 1 none; a cube of 4 x 4 with
                           two mips, every face a grey of its own.
     ssao_box.gltf         a box and a low slab on a floor, a small box on the slab, a wall behind. Camera 0. No light.
+    splat_glass.gltf      KHR_gaussian_splatting behind glass: a cloud of 300 splats, a blended pane before its far half, a
+                          post before the middle, then three panes of glass (smooth, rough, thick with refraction) and a
+                          small cloud before the first one. Camera 0. No light.
     ibl_bad/              the same file with one fault each, named after it.
 Every value goes through float32, so the bytes do not depend on the machine. Stdlib only.
 """
@@ -269,13 +272,56 @@ def ssao_box() -> bytes:
     return d.bytes()
 
 
+def splat_cloud(d: Doc, splats: list[tuple]) -> int:
+    """A mesh of splats (position, scale, display colour, opacity) of SH degree 0 without rotation."""
+    d.use("KHR_gaussian_splatting")
+    prefix = "KHR_gaussian_splatting:"
+    attributes = {"POSITION": d.floats([s[0] for s in splats], True),
+                  prefix + "ROTATION": d.floats([(0, 0, 0, 1)] * len(splats)),
+                  prefix + "SCALE": d.floats([s[1] for s in splats]),
+                  prefix + "OPACITY": d.floats([s[3] for s in splats]),
+                  prefix + "SH_DEGREE_0_COEF_0": d.floats([tuple((c - 0.5) / 0.28209479 for c in s[2]) for s in splats])}
+    d.doc["meshes"].append({"primitives": [{"mode": 0, "attributes": attributes, "extensions": {
+        "KHR_gaussian_splatting": {"kernel": "ellipse", "colorSpace": "srgb_rec709_display"}}}]})
+    return len(d.doc["meshes"]) - 1
+
+
+def splat_glass() -> bytes:
+    d = Doc()
+    cube = d.cube()
+    d.node(name="floor", mesh=d.mesh(cube, d.material("grey", [0.6, 0.6, 0.6, 1], 0.8)), translation=[0, -1.3, -1], scale=[6, 0.2, 6])
+    cloud = []
+    for i in range(300):  # a wavy band, 4.4 wide, in two depths
+        u, v = (i * 0.618034) % 1.0, (i * 0.754878) % 1.0
+        far = i % 2
+        cloud.append(((4.4 * u - 2.2, 1.6 * v - 0.8 + 0.25 * math.sin(6 * u), -1.2 - 1.4 * far - 0.3 * v),
+                      (0.16, 0.06, 0.06) if far else (0.06, 0.14, 0.06),
+                      (0.15 + 0.7 * u, 0.8 - 0.6 * v, 0.2 + 0.6 * far), 0.85))
+    d.node(name="cloud", mesh=splat_cloud(d, cloud))
+    d.node(name="blended pane", translation=[0, 0.7, -2.0], scale=[4.6, 0.8, 0.02],
+           mesh=d.mesh(cube, d.material("blended", [0.1, 0.3, 0.9, 0.5], 0.9, alphaMode="BLEND")))
+    d.node(name="post", mesh=d.mesh(cube, d.material("red", [0.8, 0.2, 0.15, 1], 0.6)), translation=[0.35, -0.2, -0.7], scale=[0.2, 2.0, 0.2])
+    for e in ("KHR_materials_transmission", "KHR_materials_volume", "KHR_materials_ior"):
+        d.use(e)
+    for name, x, roughness, thickness in (("smooth", -1.45, 0.0, 0.0), ("rough", 0.0, 0.35, 0.0), ("thick", 1.45, 0.0, 0.5)):
+        more = {"KHR_materials_transmission": {"transmissionFactor": 1.0}}
+        if thickness > 0:
+            more |= {"KHR_materials_volume": {"thicknessFactor": thickness}, "KHR_materials_ior": {"ior": 1.4}}
+        d.node(name=name, mesh=d.mesh(cube, d.material(name, [0.95, 0.95, 0.95, 1], roughness, extensions=more)),
+               translation=[x, 0, 0], scale=[1.3, 1.8, 0.04])
+    near = [((-1.8 + 0.12 * k, -0.5 + 0.05 * k, 0.6), (0.07, 0.07, 0.07), (0.95, 0.85, 0.1), 0.95) for k in range(6)]
+    d.node(name="near cloud", mesh=splat_cloud(d, near))
+    d.camera([0, 0.5, 5.0], -5.0, 0.7, 40.0)
+    return d.bytes()
+
+
 def text(doc: dict) -> bytes:
     return (json.dumps(doc, indent=1) + "\n").encode("utf-8")
 
 
 def fixtures() -> dict[str, bytes]:
     return {**ibl_bad(), "ibl_light.gltf": text(ibl_light()), "instances_grid.gltf": instances_grid(), "instances_10k.gltf": instances_10k(), "lights_512.gltf": lights_512(),
-            "ssao_box.gltf": ssao_box()}
+            "ssao_box.gltf": ssao_box(), "splat_glass.gltf": splat_glass()}
 
 
 def main(argv: list[str] | None = None) -> int:

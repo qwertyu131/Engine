@@ -84,6 +84,14 @@ With the HDR path BLEND surfaces and splats are blended in linear light, before 
 | `r.AO.Mode = SSAO` has an effect on tiers 1 and 2, read every frame; the capability row "ambient occlusion" is then On, on tier 0 Fallback "glTF occlusion only: T0 budget, no depth prepass". The default stays Material | contact shadows of the environment light; docs/scalability.md, "Ambient occlusion" |
 | cvars `r.AO.Radius` (0.5) and `r.AO.Intensity` (1). Reference mode forces both to the defaults | its reach in world units and its strength |
 
+### F8 Task 11: splats through transmission
+
+| Change | Why |
+|---|---|
+| cvar `r.Transmission.Splats` (bool, default 1), read every frame: `KHR_gaussian_splatting` shows through transmissive surfaces and is blurred by their roughness. No header change; on tiers 1 and 2 the capability row of the extension ends with "visible through transmission", or "not visible through transmission" at 0 (when every splat is within the budget) | the splats were missing in the copy of the scene that transmissive surfaces sample. Reference mode forces 0 |
+
+A splat brighter than 1 in linear light is cut off in that copy, as every bright surface is.
+
 ## 1.2.1 (material gaps)
 
 No declaration in `include/engine` changes; these change what a glTF scene looks like or reports.

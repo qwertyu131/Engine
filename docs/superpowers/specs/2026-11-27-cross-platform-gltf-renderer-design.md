@@ -251,6 +251,7 @@ Registry'de olmayan / taslak extension: `extensionsRequired` içindeyse anlamlı
   | `r.Splat.SHDegree` | 3 | highest evaluated SH degree, read every frame; `[EffectsQuality@0..4]` 1 / 2 / 3 / 3 / 3; reference mode forces 3 |
   | `r.Splat.T0MaxSplats` | 65536 | the T0 budget (the smaller of this and `r.Splat.MaxSplats`), no group |
   | `r.Splat.ForceCpu` | 0 | 1 = the CPU sort on T1 / T2 (tests, diagnosis), no group |
+  | `r.Transmission.Splats` | 1 | splats are visible through transmissive surfaces (F8 Task 11), read every frame, no group; reference mode forces 0 |
   | `r.Asset.MaxSplats` | 4194304 | loader cap per splat primitive: the first N, with a warning |
 
   `r.Shadow.Filter=PCSS` F3 uyarısı + PCF olarak kalır (hiçbir satır kullanmaz). `r.Upscaler.Mode` / `r.Upscaler.Quality` grupsuz, etkisi F9'dan. `RequiresRestart`: `r.RHI.PreferredBackend`; `RequiresPipelineRebuild`: `r.Deform.ForceCpu`, `r.Skin.T0MaxJoints`, `r.Morph.T0MaxTargets`, the 13 per-extension cvars above (`r.Material.*`, `r.Transmission.Enable`), `r.IBL.SheenAlbedoLut`, `r.Splat.Enable`.

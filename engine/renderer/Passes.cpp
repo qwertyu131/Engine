@@ -2466,7 +2466,17 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
     }
     std::stable_sort(transmissiveItems.begin(), transmissiveItems.end(),
                      [](const DrawItem& a, const DrawItem& b) { return a.distance > b.distance; });
+    const bool transmissionPass = !transmissiveItems.empty();
+    TransmissionSettings tset;
+    if (transmissionPass) {
+        const RenderCVars& rc = renderCVars();
+        tset = transmissionSettings(rc.transmissionQuality->getInt(), rc.referenceMode->getBool(), tierIndex_);
+    }
+    FgSize splatCopy; // plan F8 Task 11
     if (splats_) { // plan F6b Task 3
+        if (transmissionPass && renderCVars().transmissionSplats->getBool()) {
+            splatCopy = {tset.size, tset.size};
+        }
         SplatCamera sc;
         sc.view = frame.view;
         sc.proj = frame.proj;
@@ -2475,17 +2485,13 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
         sc.height = float(height_);
         sc.znear = frame.znear;
         sc.orthographic = frame.proj.at(3, 3) == 1.0f;
-        if (auto r = splats_->prepare(sc, mainBlend); !r) {
+        if (auto r = splats_->prepare(sc, mainBlend, splatCopy); !r) {
             return r;
         }
     }
-    const bool transmissionPass = !transmissiveItems.empty();
     transmissionPass_ = transmissionPass;
     transmissionStart_ = std::chrono::steady_clock::now();
-    TransmissionSettings tset;
     if (transmissionPass) {
-        const RenderCVars& rc = renderCVars();
-        tset = transmissionSettings(rc.transmissionQuality->getInt(), rc.referenceMode->getBool(), tierIndex_);
         if (auto r = transmission_.ensure(dev_, tset); !r) {
             return r;
         }
@@ -2689,8 +2695,31 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
         return r;
     }
 
+    // The first draw of a prepared blend list, from `next`, that comes after `end` draws of mainBlend: the list may lack
+    // skipped items, so a splat run's position counts in mainBlend.
+    const auto blendUntil = [&](const std::vector<PreparedDraw>& blend, size_t next, size_t end) {
+        while (next < blend.size() && size_t(blend[next].item - mainBlend.data()) < end) {
+            ++next;
+        }
+        return next;
+    };
+    std::span<const SplatRenderer::Run> splatRuns;
+    if (splats_) {
+        splatRuns = splats_->runs();
+    }
+    const auto addSplatSort = [&] {
+        if (splats_ && splats_->gpuSort()) {
+            graph.raw("splats.sort", [this](FgContext& c) { return splats_->recordSort(c.cmd()); }).sideEffect(); // buffers
+        }
+    };
+    const SplatRenderer::Output splatOutput{frame.gammaEncode, frame.linearOutput, frame.exposure, frame.tonemap};
     FgTexture transmissionTarget;
+    const bool splatsInCopy = splatCopy.width > 0 && !splatRuns.empty();
+    if (splatsInCopy) {
+        addSplatSort();
+    }
     if (transmissionPass) {
+        const size_t copyBlendFirst = splatsInCopy ? blendUntil(f->copyBlend, 0, splatRuns[0].afterBlend) : f->copyBlend.size();
         // Sample-Renderer clears the target with the canvas clear colour as given (clearFrame); frame.clear is the main
         // target's value (linearised for an sRGB target), so an sRGB main target's value is encoded back.
         std::array<float, 4> clear{frame.clear[0], frame.clear[1], frame.clear[2], frame.clear[3]};
@@ -2699,27 +2728,60 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
                 clear[k] = linearToSrgb(clear[k]);
             }
         }
-        auto t = transmission_.addPasses(graph, clear, {{atlas, opaqueAtlas}}, [this, f](FgContext& c) -> Result<void> {
+        // Plan F8 Task 11: as main.<n> and splats.<n> below, into the copy.
+        const auto addSplats = [&](FgTexture copy, FgTexture copyDepth) {
+            const FgTexture copyLayer = splats_->createLayer(graph, splatCopy);
+            size_t next = copyBlendFirst;
+            for (size_t i = 0; i < splatRuns.size(); ++i) {
+                graph.raw(std::format("transmission.splats.{}", i),
+                          [this, run = splatRuns[i], copy, copyDepth, copyLayer, splatCopy, splatOutput](FgContext& c) {
+                              auto r = splats_->recordIntoCopy(c, run, copy, copyDepth, copyLayer, splatCopy, splatOutput);
+                              transmission_.markRecorded();
+                              return r;
+                          })
+                    .use(copy, FgAccess::Color)
+                    .use(copyDepth, FgAccess::Depth)
+                    .use(copyLayer, FgAccess::Color)
+                    .leaves(copyLayer, ResourceState::ShaderRead);
+                const size_t end = i + 1 < splatRuns.size() ? blendUntil(f->copyBlend, next, splatRuns[i + 1].afterBlend) : f->copyBlend.size();
+                if (end == next) {
+                    continue;
+                }
+                FgPassBuilder blend = graph.raster(std::format("transmission.blend.{}", i), [this, f, next, end, splatCopy](FgContext& c) -> Result<void> {
+                    c.cmd().setViewport({0.0f, 0.0f, float(splatCopy.width), float(splatCopy.height), 0.0f, 1.0f});
+                    c.cmd().setScissor({0, 0, splatCopy.width, splatCopy.height});
+                    drawPrepared(c.cmd(), std::span(f->copyBlend).subspan(next, end - next));
+                    transmission_.markRecorded();
+                    return {};
+                });
+                blend.color(copy, FgLoad::Load).depth(copyDepth, FgLoad::Load);
+                for (const FgTexture shadows : {atlas, opaqueAtlas}) {
+                    if (shadows) {
+                        blend.read(shadows);
+                    }
+                }
+                next = end;
+            }
+        };
+        const FgExecute drawScene = [this, f, copyBlendFirst](FgContext& c) -> Result<void> {
             if (f->params.environmentBackground) {
                 if (auto b = drawBackground(c.cmd(), *f, transmissionBackground_); !b) {
                     return b;
                 }
             }
             drawPrepared(c.cmd(), f->copyOpaque);
-            drawPrepared(c.cmd(), f->copyBlend);
+            drawPrepared(c.cmd(), std::span(f->copyBlend).first(copyBlendFirst));
             return {};
-        });
+        };
+        auto t = splatsInCopy ? transmission_.addPasses(graph, clear, {{atlas, opaqueAtlas}}, drawScene, addSplats)
+                              : transmission_.addPasses(graph, clear, {{atlas, opaqueAtlas}}, drawScene);
         if (!t) {
             return std::unexpected(t.error());
         }
         transmissionTarget = *t;
     }
-    std::span<const SplatRenderer::Run> splatRuns;
-    if (splats_) {
-        splatRuns = splats_->runs();
-        if (splats_->gpuSort()) {
-            graph.raw("splats.sort", [this](FgContext& c) { return splats_->recordSort(c.cmd()); }).sideEffect(); // buffers
-        }
+    if (!splatsInCopy) {
+        addSplatSort();
     }
 
     TextureDesc dd;
@@ -2779,15 +2841,8 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
             main.read(ambientOcclusion_);
         }
     };
-    // Plan F6b Task 3: the blend draws up to each splat run, the run in its own passes, then the rest. `blend` may lack
-    // skipped items, so a run's position counts in mainBlend.
-    const auto blendUntil = [&](size_t next, size_t end) {
-        while (next < f->blend.size() && size_t(f->blend[next].item - mainBlend.data()) < end) {
-            ++next;
-        }
-        return next;
-    };
-    size_t next = blendUntil(0, splatRuns.empty() ? mainBlend.size() : splatRuns[0].afterBlend);
+    // Plan F6b Task 3: the blend draws up to each splat run, the run in its own passes, then the rest.
+    size_t next = blendUntil(f->blend, 0, splatRuns.empty() ? mainBlend.size() : splatRuns[0].afterBlend);
     if (frame.copyColor && (!f->transmissive.empty() || !f->blend.empty() || !splatRuns.empty())) { // plan F8 Task 4
         addMain(false, 0, 0);
         auto copy = frame.copyColor(color);
@@ -2803,15 +2858,14 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
     }
     const FgTexture layer = splatRuns.empty() ? FgTexture{} : splats_->createLayer(graph);
     for (size_t i = 0; i < splatRuns.size(); ++i) {
-        graph.raw(std::format("splats.{}", i), [this, f, run = splatRuns[i], color, depth, layer](FgContext& c) {
-                 const FrameParams& p = f->params;
-                 return splats_->record(c, run, color, depth, layer, {p.gammaEncode, p.linearOutput, p.exposure, p.tonemap});
+        graph.raw(std::format("splats.{}", i), [this, run = splatRuns[i], color, depth, layer, splatOutput](FgContext& c) {
+                 return splats_->record(c, run, color, depth, layer, splatOutput);
              })
             .use(color, FgAccess::Color)
             .use(depth, FgAccess::Depth)
             .use(layer, FgAccess::Color)
             .leaves(layer, ResourceState::ShaderRead);
-        const size_t end = blendUntil(next, i + 1 < splatRuns.size() ? splatRuns[i + 1].afterBlend : mainBlend.size());
+        const size_t end = blendUntil(f->blend, next, i + 1 < splatRuns.size() ? splatRuns[i + 1].afterBlend : mainBlend.size());
         if (end != next) {
             addMain(false, next, end);
             next = end;

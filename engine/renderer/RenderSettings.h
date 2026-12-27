@@ -121,6 +121,7 @@ struct RenderCVars {
     CVar* materialDispersion;
     CVar* materialDiffuseTransmission;
     CVar* transmissionEnable; // r.Transmission.Enable
+    CVar* transmissionSplats; // r.Transmission.Splats (plan F8 Task 11, Transmission.h)
     // Plan F6 Task 5: r.IBL.SheenAlbedoLut (bool, 1, RequiresPipelineRebuild; r.Material.SheenAlbedoLut before the Task
     // 5 / 6 review, not a per-extension switch): 1 = u_SheenELUT is
     // engine/renderer/data/lut_sheen_E.png; 0 = it samples 0 (albedoSheenScaling = 1), as glTF-Sample-Viewer 1.1.0

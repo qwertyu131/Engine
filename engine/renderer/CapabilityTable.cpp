@@ -667,9 +667,9 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
             out = {out.feature, S::Fallback, std::format("{} of {} splats (r.Splat.MaxSplats)", budget, in.splatCount),
                    out.cvar, out.used};
         } else {
-            out.detail = std::format("{} sort, {} splats, SH degree {}, not visible through transmission", gpu ? "GPU" : "CPU",
-                                     in.splatCount,
-                                     std::min(in.splatDegree, splatCVars().shDegree->getInt()));
+            out.detail = std::format("{} sort, {} splats, SH degree {}, {}visible through transmission", gpu ? "GPU" : "CPU",
+                                     in.splatCount, std::min(in.splatDegree, splatCVars().shDegree->getInt()),
+                                     renderCVars().transmissionSplats->getBool() ? "" : "not ");
         }
         return;
     }
