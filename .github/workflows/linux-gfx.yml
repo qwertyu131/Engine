@@ -1,0 +1,49 @@
+# F12 (plan F12 Task 2): Vulkan on Linux with Mesa's CPU driver lavapipe. Separate from ci.yml and path-filtered, goal at most
+# 20 minutes per push. Lane branches are named lane/f12-*, which the branch filter of ci.yml ('f*') does not match.
+# Jobs to come: build (Task 4), golden (Task 8), window (Task 10).
+name: linux-gfx
+
+on:
+  push:
+    branches: ['lane/f12-*', 'f12-*']
+    paths:
+      - 'engine/**'
+      - 'apps/**'
+      - 'include/**'
+      - 'shaders/**'
+      - 'tools/shaderc/**'
+      - 'tests/unit/**'
+      - 'tests/viewer/**'
+      - 'tests/golden/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'scripts/**'
+      - '.github/workflows/linux-gfx.yml'
+  workflow_dispatch: # works only once this file is on the default branch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-gfx-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # What the driver, the validation layer and the two window systems can do on this image. Removed in Task 11.
+  probe:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Graphics packages (dated Ubuntu snapshot)
+        run: bash scripts/ci/setup_linux_gfx.sh
+      - name: Probe
+        run: bash scripts/ci/probe_linux_gfx.sh probe
+      - name: Upload probe
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-gfx-probe
+          path: probe
+          if-no-files-found: warn
