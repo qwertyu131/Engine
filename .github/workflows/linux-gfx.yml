@@ -48,8 +48,15 @@ jobs:
           path: probe
           if-no-files-found: warn
 
-  # Everything that builds on Linux, all ctest entries, and the shader library (plan F12 Tasks 3 and 4).
+  # Everything that builds on Linux, all ctest entries, and the shader library (plan F12 Tasks 3 and 4). lavapipe renders on
+  # the 4 cores of the runner, and the whole ctest list took longer than 35 minutes (run 52097185306), so shard k takes the
+  # tests k, k + 6, k + 12, ... and every test runs in one shard.
   build:
+    name: build (tests ${{ matrix.shard }}/6)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
@@ -98,13 +105,21 @@ jobs:
         if: failure() && hashFiles('build.log') != ''
         run: python3 scripts/ci_annotate_failures.py --build-log build.log
       - name: Python tests of the CI and shader scripts
-        if: ${{ !cancelled() }}
+        if: ${{ matrix.shard == 1 && !cancelled() }}
         run: >-
           python3 -m unittest tests/unit/scripts/test_check_junit.py tests/unit/scripts/test_compare_trees.py
           tests/unit/scripts/test_fetch_shader_tools.py tests/unit/scripts/test_compile_shaders.py
           tests/unit/scripts/test_msl_artifacts.py
       - name: Unit tests (ctest)
-        run: ctest --preset linux-clang -C Debug --output-junit "$PWD/junit.xml"
+        shell: bash
+        timeout-minutes: 30 # below the job's limit, so that the next steps still report
+        run: ctest --preset linux-clang -C Debug -j 4 -I "${{ matrix.shard }},,6" --output-junit "$PWD/junit.xml" 2>&1 | tee ctest.log
+      - name: The end of the ctest log when there is no result file
+        shell: bash
+        if: failure() && hashFiles('ctest.log') != '' && hashFiles('junit.xml') == ''
+        run: |
+          text=$(grep -E '^ *[0-9]+/[0-9]+ |^ *Start ' ctest.log | tail -60)
+          echo "::error title=ctest did not finish::${text//$'\n'/%0A}"
       - name: Failed tests as annotations (readable without a login)
         if: failure() && hashFiles('junit.xml') != ''
         run: python3 scripts/ci_annotate_failures.py junit.xml
@@ -113,16 +128,27 @@ jobs:
         if: ${{ !cancelled() && hashFiles('junit.xml') != '' }}
         run: |
           summary=$(python3 scripts/ci/check_junit.py junit.xml --min-tests 1) && ok=0 || ok=$?
-          adapters=$(grep -ohE "RHI backend: [^&]*" junit.xml | sort | uniq -c) || true
-          printf '%s\n' "$summary" "$adapters"
-          text="$summary"$'\n'"$adapters"
-          text=${text//%/%25}
-          echo "::notice title=ctest::${text//$'\n'/%0A}"
-          grep -q llvmpipe <<< "$adapters" || { echo "::error title=ctest::no test names the adapter llvmpipe"; ok=1; }
+          printf '%s\n' "$summary"
+          python3 - "$summary" <<'PY' || ok=1
+          import collections, re, sys, xml.etree.ElementTree as ET
+          cases = list(ET.parse("junit.xml").getroot().iter("testcase"))
+          shapes = collections.Counter(f"{c.get('status')}: {' '.join(c.keys())} > {' '.join(e.tag for e in c)}" for c in cases)
+          adapters = collections.Counter(a for c in cases
+                                         for a in re.findall(r"RHI backend: .*", c.findtext("system-out") or ""))
+          slow = sorted(cases, key=lambda c: -float(c.get("time")))[:12]
+          lines = [sys.argv[1]] + [f"{n} x {a}" for a, n in adapters.items()] + [f"{n} x {s}" for s, n in shapes.items()]
+          lines += [f"{float(c.get('time')):.0f} s {c.get('name')}" for c in slow]
+          text = "\n".join(lines).replace("%", "%25").replace("\n", "%0A")
+          print(f"::notice title=ctest shard ${{ matrix.shard }}::{text}")
+          wrong = [a for a in adapters if "llvmpipe" not in a]
+          if wrong:
+              print(f"::error title=ctest::not llvmpipe: {wrong}")
+          sys.exit(bool(wrong))
+          PY
           exit "$ok"
       - name: The shader library, SPIR-V and MSL, and the library of the build
         shell: bash
-        if: ${{ !cancelled() && hashFiles('build/linux-clang/shaders/.stamp') != '' }}
+        if: ${{ matrix.shard == 1 && !cancelled() && hashFiles('build/linux-clang/shaders/.stamp') != '' }}
         run: |
           python3 scripts/compile_shaders.py --library shaders/library.json --targets spirv --out build/shaders | tee compile.log
           python3 scripts/compile_shaders.py --library shaders/library.json --targets msl --out build/shaders-msl | tee -a compile.log
@@ -132,7 +158,7 @@ jobs:
           echo "::notice title=shader library::${text//$'\n'/%0A}"
       - name: Capabilities of the driver
         shell: bash
-        if: ${{ !cancelled() && hashFiles('build/linux-clang/apps/headless/Debug/headless') != '' }}
+        if: ${{ matrix.shard == 1 && !cancelled() && hashFiles('build/linux-clang/apps/headless/Debug/headless') != '' }}
         run: |
           build/linux-clang/apps/headless/Debug/headless --backend vulkan --dump-caps vulkan-lavapipe.json
           text=$(cat vulkan-lavapipe.json)
@@ -141,9 +167,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: linux-gfx-build
+          name: linux-gfx-build-${{ matrix.shard }}
           path: |
             build.log
+            ctest.log
             junit.xml
             vulkan-lavapipe.json
           if-no-files-found: warn
