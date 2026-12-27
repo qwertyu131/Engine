@@ -14,7 +14,8 @@
 //                         (visible in the ctest summary, never a silent pass);
 //   - any other error  -> printed, exit 1 (a missing validation layer is exit 4 from createDevice and a
 //                         failure here, plan F2 Global Constraints).
-// Without --rhi-backend only the backend-independent suites run (rhi.shaderlib, rhi.layout, rhi.ibl, rhi.caps).
+// Without --rhi-backend only the backend-independent suites run (rhi.shaderlib, rhi.layout, rhi.ibl, rhi.caps,
+// rhi.surface).
 // --caps-json=<file> (plan F3 Task 1) runs only suite rhi.dumpcaps on that `headless --dump-caps` output.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
@@ -130,7 +131,7 @@ int main(int argc, char** argv) {
             explicitSuite = explicitSuite || std::strncmp(a, "--test-suite=", 13) == 0 || std::strncmp(a, "-ts=", 4) == 0;
         }
         if (!explicitSuite) {
-            ctx.setOption("test-suite", "rhi.shaderlib,rhi.layout,rhi.ibl,rhi.caps");
+            ctx.setOption("test-suite", "rhi.shaderlib,rhi.layout,rhi.ibl,rhi.caps,rhi.surface");
         }
     }
     return ctx.run();

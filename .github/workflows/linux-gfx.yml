@@ -1,6 +1,6 @@
 # F12 (plan F12 Task 2): Vulkan on Linux with Mesa's CPU driver lavapipe. Separate from ci.yml and path-filtered, goal at most
 # 20 minutes per push. Lane branches are named lane/f12-*, which the branch filter of ci.yml ('f*') does not match.
-# Jobs to come: build (Task 4), golden (Task 8), window (Task 10).
+# Jobs to come: golden (Task 8), window (Task 10).
 name: linux-gfx
 
 on:
@@ -46,4 +46,104 @@ jobs:
         with:
           name: linux-gfx-probe
           path: probe
+          if-no-files-found: warn
+
+  # Everything that builds on Linux, all ctest entries, and the shader library (plan F12 Tasks 3 and 4).
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      CONFIGURE: >-
+        cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20
+        -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_TEST_TIMEOUT_SCALE=3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Graphics packages (dated Ubuntu snapshot)
+        run: bash scripts/ci/setup_linux_gfx.sh
+      - name: Cached dependency sources and DXC archive
+        id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/linux-clang/_deps
+            third_party/tools/downloads
+          key: linux-gfx-deps-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ShaderTools.cmake', 'third_party/tools/tools.lock.json') }}
+      - name: Test assets (glTF-Sample-Assets, glTF-Validator, environments, interactivity; pinned)
+        run: |
+          fetch() { for i in 1 2 3; do python3 scripts/fetch_assets.py "$@" && return 0; sleep $((i * 20)); done; return 1; }
+          fetch
+          fetch --only interactivity-assets
+      - name: Configure without the DXC (shaderc is off and the log says why)
+        shell: bash
+        run: |
+          for i in 1 2 3; do $CONFIGURE | tee configure.log && break; [ "$i" -lt 3 ] && sleep $((i * 60)); done
+          grep 'shaderc and the shaders are not built: no DXC' configure.log
+          test ! -e build/linux-clang/tools/shaderc
+      - name: Shader toolchain (DXC; checks spirv-val)
+        run: for i in 1 2 3; do python3 scripts/fetch_shader_tools.py && exit 0; sleep $((i * 20)); done; exit 1
+      - name: Configure (ENG_BUILD_SHADERC is on by itself when the DXC is there)
+        run: for i in 1 2 3; do $CONFIGURE && test -e build/linux-clang/tools/shaderc && exit 0; sleep $((i * 60)); done; exit 1
+      - name: Save the dependency sources and the DXC archive (also when a later step fails)
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/linux-clang/_deps
+            third_party/tools/downloads
+          key: linux-gfx-deps-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ShaderTools.cmake', 'third_party/tools/tools.lock.json') }}
+      - name: Build (Debug)
+        shell: bash
+        run: cmake --build --preset linux-clang --config Debug -- -k 0 2>&1 | tee build.log # -k 0: every error in one run
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: Python tests of the CI and shader scripts
+        if: ${{ !cancelled() }}
+        run: >-
+          python3 -m unittest tests/unit/scripts/test_check_junit.py tests/unit/scripts/test_compare_trees.py
+          tests/unit/scripts/test_fetch_shader_tools.py tests/unit/scripts/test_compile_shaders.py
+          tests/unit/scripts/test_msl_artifacts.py
+      - name: Unit tests (ctest)
+        run: ctest --preset linux-clang -C Debug --output-junit "$PWD/junit.xml"
+      - name: Failed tests as annotations (readable without a login)
+        if: failure() && hashFiles('junit.xml') != ''
+        run: python3 scripts/ci_annotate_failures.py junit.xml
+      - name: Enough tests, none skipped, on llvmpipe
+        shell: bash
+        if: ${{ !cancelled() && hashFiles('junit.xml') != '' }}
+        run: |
+          summary=$(python3 scripts/ci/check_junit.py junit.xml --min-tests 1) && ok=0 || ok=$?
+          adapters=$(grep -ohE "RHI backend: [^&]*" junit.xml | sort | uniq -c) || true
+          printf '%s\n' "$summary" "$adapters"
+          text="$summary"$'\n'"$adapters"
+          text=${text//%/%25}
+          echo "::notice title=ctest::${text//$'\n'/%0A}"
+          grep -q llvmpipe <<< "$adapters" || { echo "::error title=ctest::no test names the adapter llvmpipe"; ok=1; }
+          exit "$ok"
+      - name: The shader library, SPIR-V and MSL, and the library of the build
+        shell: bash
+        if: ${{ !cancelled() && hashFiles('build/linux-clang/shaders/.stamp') != '' }}
+        run: |
+          python3 scripts/compile_shaders.py --library shaders/library.json --targets spirv --out build/shaders | tee compile.log
+          python3 scripts/compile_shaders.py --library shaders/library.json --targets msl --out build/shaders-msl | tee -a compile.log
+          mkdir -p build/packs && mv build/linux-clang/shaders/*.shaderpack build/packs/ # only the build's tree has them
+          python3 scripts/compare_trees.py build/shaders build/linux-clang/shaders | tail -5 | tee -a compile.log
+          text=$(cat compile.log)
+          echo "::notice title=shader library::${text//$'\n'/%0A}"
+      - name: Capabilities of the driver
+        shell: bash
+        if: ${{ !cancelled() && hashFiles('build/linux-clang/apps/headless/Debug/headless') != '' }}
+        run: |
+          build/linux-clang/apps/headless/Debug/headless --backend vulkan --dump-caps vulkan-lavapipe.json
+          text=$(cat vulkan-lavapipe.json)
+          text=${text//%/%25}
+          echo "::notice title=vulkan-lavapipe.json::${text//$'\n'/%0A}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-gfx-build
+          path: |
+            build.log
+            junit.xml
+            vulkan-lavapipe.json
           if-no-files-found: warn

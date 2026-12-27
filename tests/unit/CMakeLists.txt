@@ -304,6 +304,7 @@ if(TARGET shaders)
         rhi/test_dynamic_buffer.cpp
         rhi/test_gpu_time.cpp
         rhi/test_compute.cpp
+        rhi/test_surface.cpp
         rhi/SceneProbes.h
         common/CrashReport.h
         common/CrashReport.cpp)
@@ -328,6 +329,9 @@ if(TARGET shaders)
     set_tests_properties(unit.rhi.caps PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     set(rhi_backends)
     if(ENG_RHI_VULKAN)
+        # Plan F12 Task 4: window surfaces, the part without a window. No device; unit.rhi.shaderlib runs it too.
+        add_test(NAME unit.rhi.surface COMMAND rhi_unit_tests --no-version=true --test-suite=rhi.surface)
+        set_tests_properties(unit.rhi.surface PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
         list(APPEND rhi_backends vulkan)
     endif()
     if(ENG_RHI_D3D11)
