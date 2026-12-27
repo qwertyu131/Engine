@@ -9,11 +9,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts" / "ci"))
 import check_junit  # noqa: E402
 
-# The shapes ctest --output-junit writes.
-RUN = '<testcase name="unit.a" time="1" status="run"><system-out>ok</system-out></testcase>'
-FAILED = '<testcase name="unit.f" time="1" status="fail"><failure message="Failed"/></testcase>'
-SKIPPED = '<testcase name="unit.x" time="0" status="notrun"><skipped message="SKIP_RETURN_CODE=77"/></testcase>'
-DISABLED = '<testcase name="unit.d" time="0" status="disabled"><skipped message="Disabled"/></testcase>'
+# The shapes that ctest --output-junit writes: attributes and child elements as in the junit.xml of Actions run 52102834413
+# (run, fail and notrun; that run had no disabled test).
+RUN = '<testcase name="unit.a" classname="unit.a" time="1" status="run"><properties/><system-out>ok</system-out></testcase>'
+FAILED = ('<testcase name="unit.f" classname="unit.f" time="1" status="fail"><failure message="Failed"/><properties/>'
+          '<system-out>no</system-out></testcase>')
+SKIPPED = ('<testcase name="unit.x" classname="unit.x" time="0" status="notrun"><skipped message="SKIP_RETURN_CODE=77"/>'
+           '<properties/><system-out>SKIP</system-out></testcase>')
+DISABLED = ('<testcase name="unit.d" classname="unit.d" time="0" status="disabled"><skipped message="Disabled"/><properties/>'
+            '<system-out/></testcase>')
 
 
 class CheckJunit(unittest.TestCase):

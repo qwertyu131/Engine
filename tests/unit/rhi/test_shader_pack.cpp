@@ -26,6 +26,8 @@
 #include <string>
 #include <vector>
 
+#include "../common/HostShaders.h"
+
 using namespace eng::rhi;
 namespace fs = std::filesystem;
 
@@ -88,7 +90,7 @@ TEST_CASE("library: every loose (shader, entry, key) is in the build's packs, by
     REQUIRE(in.good());
     const nlohmann::json summary = nlohmann::json::parse(in);
     std::map<std::string, size_t> perTarget;
-    for (const char* target : {"spirv", "dxbc", "dxil"}) {
+    for (const char* target : eng::test::kShaderTargets) {
         auto pack = ShaderPack::open(lib / (std::string(target) + ".shaderpack"));
         REQUIRE_MESSAGE(pack.has_value(), (pack ? std::string() : pack.error().message));
         CHECK(pack->target() == target);
@@ -137,9 +139,11 @@ TEST_CASE("library: every loose (shader, entry, key) is in the build's packs, by
         perTarget[target] = found;
     }
     CHECK(perTarget["spirv"] > 0);
-    CHECK(perTarget["dxbc"] > 0);
-    CHECK(perTarget["dxil"] > 0);          // plan F7 Task 1
-    CHECK(perTarget["dxil"] == perTarget["spirv"]); // the T2 keys of every shader, as spirv
+    if constexpr (eng::test::kD3DShaders) {
+        CHECK(perTarget["dxbc"] > 0);
+        CHECK(perTarget["dxil"] > 0);          // plan F7 Task 1
+        CHECK(perTarget["dxil"] == perTarget["spirv"]); // the T2 keys of every shader, as spirv
+    }
 }
 #endif
 

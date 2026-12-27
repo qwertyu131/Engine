@@ -27,6 +27,7 @@
 #include <string>
 
 #include "../common/CrashReport.h"
+#include "../common/HostShaders.h"
 
 namespace fs = std::filesystem;
 
@@ -76,7 +77,7 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
     const nlohmann::json summary = readJson(dir / "summary.json");
     const nlohmann::json base = readJson(u8(ENG_TEST_DATA_DIR) / "pbr_base_bindings_t3.json");
     std::map<std::string, eng::rhi::ShaderPack> packs;
-    for (const char* target : {"spirv", "dxbc", "dxil"}) {
+    for (const char* target : eng::test::kShaderTargets) {
         auto p = eng::rhi::ShaderPack::open(dir / (std::string(target) + ".shaderpack"));
         REQUIRE_MESSAGE(p.has_value(), (p ? std::string() : p.error().message));
         packs.emplace(target, std::move(*p));
@@ -157,12 +158,14 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
         }
     }
     CHECK(keys["spirv"] == 30); // plan F6 Task 4: 20 per tier; plan F8 Task 7: + 10 INST1 at T1 / T2
-    CHECK(keys["dxbc"] == 50);  // T0 + T1 (spec K-A: <= 64)
     CHECK(fullKeys["spirv"] == 6); // the four deform combinations, and the two without SKIN instanced
-    CHECK(fullKeys["dxbc"] == 10); // 4 at T0
-    CHECK(keys["dxil"] == 30);     // plan F7 Task 5: D3D12, T2 only
-    CHECK(fullKeys["dxil"] == 6);
-    CHECK(baseKeys == 2 * (8 + 16)); // VSMain + PSMain of every Task 3 key
+    if constexpr (eng::test::kD3DShaders) {
+        CHECK(keys["dxbc"] == 50);     // T0 + T1 (spec K-A: <= 64)
+        CHECK(fullKeys["dxbc"] == 10); // 4 at T0
+        CHECK(keys["dxil"] == 30);     // plan F7 Task 5: D3D12, T2 only
+        CHECK(fullKeys["dxil"] == 6);
+    }
+    CHECK(baseKeys == 2 * (8 + (eng::test::kD3DShaders ? 16 : 0))); // VSMain + PSMain of every Task 3 key: spirv, dxbc
     CHECK(eng::renderer::pbrSamplerBudget({}) == 8);
     CHECK(eng::renderer::pbrSamplerBudget({false, true, false}) == 13);
     CHECK(eng::renderer::pbrSamplerBudget({false, false, true}) == 13);

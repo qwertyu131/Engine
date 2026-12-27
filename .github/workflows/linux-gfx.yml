@@ -50,19 +50,19 @@ jobs:
 
   # Everything that builds on Linux, all ctest entries, and the shader library (plan F12 Tasks 3 and 4). lavapipe renders on
   # the 4 cores of the runner, and the whole ctest list took longer than 35 minutes (run 52097185306), so shard k takes the
-  # tests k, k + 6, k + 12, ... and every test runs in one shard.
+  # tests k, k + 8, k + 16, ... and every test runs in one shard. 187 tests at Task 4: 23 or 24 per shard.
   build:
-    name: build (tests ${{ matrix.shard }}/6)
+    name: build (tests ${{ matrix.shard }}/8)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
       CONFIGURE: >-
         cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20
-        -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_TEST_TIMEOUT_SCALE=3
+        -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_TEST_TIMEOUT_SCALE=3 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
@@ -113,7 +113,9 @@ jobs:
       - name: Unit tests (ctest)
         shell: bash
         timeout-minutes: 30 # below the job's limit, so that the next steps still report
-        run: ctest --preset linux-clang -C Debug -j 4 -I "${{ matrix.shard }},,6" --output-junit "$PWD/junit.xml" 2>&1 | tee ctest.log
+        run: |
+          ctest --preset linux-clang -C Debug -N -I "${{ matrix.shard }},,8" > ctest-list.log
+          ctest --preset linux-clang -C Debug -j 4 -I "${{ matrix.shard }},,8" --output-junit "$PWD/junit.xml" 2>&1 | tee ctest.log
       - name: The end of the ctest log when there is no result file
         shell: bash
         if: failure() && hashFiles('ctest.log') != '' && hashFiles('junit.xml') == ''
@@ -127,7 +129,7 @@ jobs:
         shell: bash
         if: ${{ !cancelled() && hashFiles('junit.xml') != '' }}
         run: |
-          summary=$(python3 scripts/ci/check_junit.py junit.xml --min-tests 1) && ok=0 || ok=$?
+          summary=$(python3 scripts/ci/check_junit.py junit.xml --min-tests 23) && ok=0 || ok=$?
           printf '%s\n' "$summary"
           python3 - "$summary" <<'PY' || ok=1
           import collections, re, sys, xml.etree.ElementTree as ET
@@ -135,15 +137,18 @@ jobs:
           shapes = collections.Counter(f"{c.get('status')}: {' '.join(c.keys())} > {' '.join(e.tag for e in c)}" for c in cases)
           adapters = collections.Counter(a for c in cases
                                          for a in re.findall(r"RHI backend: .*", c.findtext("system-out") or ""))
+          listed = re.findall(r"^ *Test +#\d+: (\S+)", open("ctest-list.log").read(), re.M)
+          missing = sorted(set(listed) - {c.get("name") for c in cases})
           slow = sorted(cases, key=lambda c: -float(c.get("time")))[:12]
-          lines = [sys.argv[1]] + [f"{n} x {a}" for a, n in adapters.items()] + [f"{n} x {s}" for s, n in shapes.items()]
+          lines = [sys.argv[1], f"{len(listed)} tests in this shard, not in junit.xml: {missing or 'none'}"]
+          lines += [f"{n} x {a}" for a, n in adapters.items()] + [f"{n} x {s}" for s, n in shapes.items()]
           lines += [f"{float(c.get('time')):.0f} s {c.get('name')}" for c in slow]
           text = "\n".join(lines).replace("%", "%25").replace("\n", "%0A")
           print(f"::notice title=ctest shard ${{ matrix.shard }}::{text}")
           wrong = [a for a in adapters if "llvmpipe" not in a]
           if wrong:
               print(f"::error title=ctest::not llvmpipe: {wrong}")
-          sys.exit(bool(wrong))
+          sys.exit(bool(wrong or missing or not listed))
           PY
           exit "$ok"
       - name: The shader library, SPIR-V and MSL, and the library of the build
