@@ -27,10 +27,16 @@ jobs:
           for i in 1 2 3; do sudo apt-get update && break; sleep $((i * 20)); done
           sudo apt-get install -y ninja-build clang-20 spirv-tools
           dpkg-query -W ninja-build clang-20 spirv-tools
+      - name: Configure without the DXC (shaderc is off and the log says why)
+        shell: bash
+        run: |
+          for i in 1 2 3; do cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 | tee configure.log && break; sleep $((i * 60)); done
+          grep 'shaderc and the shaders are not built: no DXC' configure.log
+          test ! -e build/linux-clang/tools/shaderc
       - name: Shader toolchain (DXC; checks spirv-val)
         run: for i in 1 2 3; do python3 scripts/fetch_shader_tools.py && exit 0; sleep $((i * 20)); done; exit 1
-      - name: Configure (ENG_BUILD_SHADERC is on by itself when the DXC is there)
-        run: for i in 1 2 3; do cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 && exit 0; sleep $((i * 60)); done; exit 1
+      - name: Configure again (ENG_BUILD_SHADERC is on by itself when the DXC is there)
+        run: for i in 1 2 3; do cmake build/linux-clang && test -e build/linux-clang/tools/shaderc && exit 0; sleep $((i * 60)); done; exit 1
       - name: Build shaderc and its tests (Debug)
         shell: bash
         run: cmake --build --preset linux-clang --config Debug --target shaderc shaderc_unit_tests shaderc_process_tests -- -k 0 2>&1 | tee build.log
@@ -66,8 +72,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cmake --build --preset linux-clang --config Debug --target shaders
+          mv build/linux-clang/shaders/spirv.shaderpack build/ # only this tree has it
           python3 scripts/compare_trees.py build/shaders build/linux-clang/shaders | tail -5
-          ls -l build/linux-clang/shaders/spirv.shaderpack
       - name: Digests for the comparison with a Windows tree (annotations, readable without a login)
         if: ${{ !cancelled() }}
         run: |
