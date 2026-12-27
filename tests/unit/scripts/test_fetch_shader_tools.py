@@ -162,7 +162,7 @@ class FetchShaderToolsTest(unittest.TestCase):
 
     def test_committed_lock_has_plan_schema(self) -> None:
         lock = json.loads((REPO / "third_party" / "tools" / "tools.lock.json").read_text(encoding="utf-8"))
-        self.assertEqual(set(lock), {"dxc", "dawn", "spirv-cross"})
+        self.assertLessEqual({"dxc", "dawn", "spirv-cross"}, set(lock)) # the others: test_fetch_web_tools.py
         self.assertEqual(set(lock["dxc"]), {"tag", "url", "sha256"})
         self.assertEqual(set(lock["dawn"]), {"repo", "commit"})
         self.assertEqual(set(lock["spirv-cross"]), {"commit"})

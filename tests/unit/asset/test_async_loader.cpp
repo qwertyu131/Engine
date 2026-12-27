@@ -105,7 +105,24 @@ TEST_CASE("an asynchronous load equals the synchronous one") {
     }
 }
 
-TEST_CASE("8 parallel loads all finish; poll returns each once, in start order") {
+// Plan F10 Task 11: no worker threads (the web build).
+TEST_CASE("inline jobs: wait() runs the load, pump() feeds poll()") {
+    JobSystem jobs(JobSystem::kInline);
+    AsyncLoader loader(jobs);
+    const std::filesystem::path box = sampleFile("BoxTextured", "glTF");
+    const uint64_t first = loader.start(box, {}), second = loader.start(box, {}), third = loader.start(box, {});
+    CHECK(loader.poll().empty());
+    CHECK(loader.wait(second).has_value()); // runs the first one too: jobs run in order
+    CHECK(jobs.pump(0.0) == 1);
+    const std::vector<AsyncLoader::Done> done = loader.poll();
+    REQUIRE(done.size() == 2);
+    CHECK(done[0].ticket == first);
+    CHECK(done[1].ticket == third);
+    CHECK(done[0].result.has_value());
+    CHECK(done[1].result.has_value());
+}
+
+TEST_CASE("8 parallel loads all finish; poll returns each once, in start order" * doctest::skip(!eng::jobs::kThreads)) {
     const std::filesystem::path box = sampleFile("BoxTextured", "glTF"), helmet = sampleFile("DamagedHelmet", "glTF-Binary");
     const Result<ModelData> syncBox = loadGltf(box, {}, nullptr), syncHelmet = loadGltf(helmet, {}, nullptr);
     REQUIRE(syncBox.has_value());
@@ -137,7 +154,8 @@ TEST_CASE("8 parallel loads all finish; poll returns each once, in start order")
     CHECK(loader.poll().empty());
 }
 
-TEST_CASE("a cancelled loadGltf stops at the next image, primitive or animation: Error{2, \"load cancelled\"}") {
+TEST_CASE("a cancelled loadGltf stops at the next image, primitive or animation: Error{2, \"load cancelled\"}"
+          * doctest::skip(!eng::jobs::kThreads)) {
     const std::filesystem::path game = sampleFile("ABeautifulGame", "glTF");
     CancelToken before;
     before.cancel();
@@ -160,7 +178,8 @@ TEST_CASE("a cancelled loadGltf stops at the next image, primitive or animation:
     CHECK(mid.error().message == "load cancelled");
 }
 
-TEST_CASE("cancel in the middle of a load, then destroy the loader: no result, no crash") {
+TEST_CASE("cancel in the middle of a load, then destroy the loader: no result, no crash"
+          * doctest::skip(!eng::jobs::kThreads)) {
     const std::filesystem::path helmet = sampleFile("DamagedHelmet", "glTF-Binary");
     JobSystem jobs(2);
     for (const int ms : {0, 1, 5, 20, 60, 150, 400}) {
@@ -187,7 +206,8 @@ TEST_CASE("cancel in the middle of a load, then destroy the loader: no result, n
     }
 }
 
-TEST_CASE("the job system destroyed right after the loader, with loads running and queued") {
+TEST_CASE("the job system destroyed right after the loader, with loads running and queued"
+          * doctest::skip(!eng::jobs::kThreads)) {
     const std::filesystem::path helmet = sampleFile("DamagedHelmet", "glTF-Binary");
     for (const int ms : {0, 30}) {
         JobSystem jobs(1);
@@ -200,7 +220,8 @@ TEST_CASE("the job system destroyed right after the loader, with loads running a
 }
 
 // A load that ends in any other way than by its result still ends: a waiting host would block forever (plan F7 Task 10).
-TEST_CASE("a load that starts while the job system stops is an error at once: its job never runs") {
+TEST_CASE("a load that starts while the job system stops is an error at once: its job never runs"
+          * doctest::skip(!eng::jobs::kThreads)) {
     std::vector<AsyncLoader::Done> done;
     bool waited = false;
     uint64_t ticket = 0;
@@ -233,7 +254,8 @@ TEST_CASE("a load that starts while the job system stops is an error at once: it
     CHECK(waited);
 }
 
-TEST_CASE("a load whose queued job is dropped when the job system stops is an error: its job never runs") {
+TEST_CASE("a load whose queued job is dropped when the job system stops is an error: its job never runs"
+          * doctest::skip(!eng::jobs::kThreads)) {
     auto jobs = std::make_unique<JobSystem>(1);
     AsyncLoader loader(*jobs);
     std::atomic<bool> running{false};
@@ -284,7 +306,7 @@ TEST_CASE("the error of a load that ran out of memory needs no memory") {
 }
 #endif
 
-TEST_CASE("an exception that is not a std::exception ends the load with an error") {
+TEST_CASE("an exception that is not a std::exception ends the load with an error" * doctest::skip(!eng::jobs::kThreads)) {
     // The way in: a load that fails logs its warnings on the worker, and this sink throws an int for them.
     const std::filesystem::path file = tempFile("eng_async_warning", ".gltf");
     {
@@ -337,7 +359,7 @@ TEST_CASE("every file of f03/bad, f04 and f06/bad gives the synchronous result")
     struct Restore {
         ~Restore() { eng::log::setSink({}); }
     } restore;
-    JobSystem jobs(4);
+    JobSystem jobs(eng::jobs::kThreads ? 4 : 0);
     AsyncLoader loader(jobs);
     std::vector<uint64_t> tickets;
     for (const auto& f : files) {

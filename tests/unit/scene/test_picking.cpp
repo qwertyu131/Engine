@@ -1,6 +1,7 @@
 // CPU picking (plan F16 Task 5): hand-made scenes and, against a test of every triangle, Sample-Assets models.
 #include "SceneTestEnv.h"
 
+#include "core/JobSystem.h"
 #include "scene/Animation.h"
 #include "scene/Picking.h"
 
@@ -411,9 +412,10 @@ TEST_CASE("picking.brute_force: the same hits as a test of every triangle") {
             return out;
         };
         constexpr size_t kThreads = 4;
+        const std::launch policy = jobs::kThreads ? std::launch::async : std::launch::deferred; // deferred: in get()
         std::vector<std::future<std::vector<Best>>> parts;
         for (size_t i = 0; i < kThreads; ++i) {
-            parts.push_back(std::async(std::launch::async, nearest, i * kRays / kThreads, (i + 1) * kRays / kThreads));
+            parts.push_back(std::async(policy, nearest, i * kRays / kThreads, (i + 1) * kRays / kThreads));
         }
         std::vector<Best> expected;
         for (auto& p : parts) {

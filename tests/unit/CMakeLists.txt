@@ -1,3 +1,8 @@
+if(EMSCRIPTEN) # the programs run under Node, with the source tree mounted (web_pre.js; plan F10 Task 11)
+    configure_file(web_pre.js.in "${CMAKE_CURRENT_BINARY_DIR}/web_pre.js" @ONLY)
+    add_link_options(-lnodefs.js -sFORCE_FILESYSTEM -sEXIT_RUNTIME "SHELL:--pre-js \"${CMAKE_CURRENT_BINARY_DIR}/web_pre.js\"")
+endif()
+
 add_executable(engine_unit_tests
     test_main.cpp
     core/test_log.cpp
@@ -68,6 +73,9 @@ if(MSVC)
 endif()
 # Plan F6 Task 3: asset.f06 (the test_loader F6 suite of Task 2) was not registered; it runs as unit.asset.f06.
 foreach(suite loader missing paths bad conformance decoders f06 async splat ibl)
+    if(EMSCRIPTEN AND suite STREQUAL "conformance")
+        continue() # it starts the glTF-Validator, a second program: not possible in WebAssembly (docs/web.md)
+    endif()
     add_test(NAME unit.asset.${suite} COMMAND asset_unit_tests --test-suite=asset.${suite} --no-version=true)
     set_tests_properties(unit.asset.${suite} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endforeach()
@@ -75,7 +83,10 @@ endforeach()
 # `ctest -j 8` the review tree measured decoders > 1200 s twice (f04.t02 review round 3), so 3600 s as under ASan.
 # After TIMEOUT 3600 + PROCESSORS 4 (main tree, `ctest -j 8`, 92/92, build/f4_r5/ctest.txt): decoders 619.8 s,
 # conformance 325.7 s. The cause of the > 1200 s runs is inferred (CPU contention from the CPU-IBL tests), not measured.
-set_tests_properties(unit.asset.conformance unit.asset.decoders PROPERTIES TIMEOUT 3600)
+set_tests_properties(unit.asset.decoders PROPERTIES TIMEOUT 3600)
+if(TEST unit.asset.conformance)
+    set_tests_properties(unit.asset.conformance PROPERTIES TIMEOUT 3600)
+endif()
 # unit.asset.bad compares the CPU time of two loads (linear parent chain): alone, so no other test shares its cores
 # (review of f04.t02: the ratio failed once under `ctest -j 8`).
 set_tests_properties(unit.asset.bad PROPERTIES RUN_SERIAL TRUE)
@@ -390,6 +401,16 @@ if(MSVC)
 endif()
 add_test(NAME unit.renderer.frame_graph COMMAND renderer_frame_graph_tests --no-version=true)
 set_tests_properties(unit.renderer.frame_graph PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+
+# --- CPU image based lighting (F10 Task 11) ---------------------------------------------------------
+# No GPU, no shaders: registered in every tree, the web build too.
+add_executable(renderer_ibl_cpu_tests renderer/test_ibl_cpu.cpp)
+target_link_libraries(renderer_ibl_cpu_tests PRIVATE engine::renderer doctest::doctest)
+if(MSVC)
+    target_compile_options(renderer_ibl_cpu_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+endif()
+add_test(NAME unit.renderer.ibl_cpu COMMAND renderer_ibl_cpu_tests --no-version=true)
+set_tests_properties(unit.renderer.ibl_cpu PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
 # --- renderer facade (F3 Task 4) -----------------------------------------------------------------
 # renderer_unit_tests links only engine::facade (include/engine/*.h, spec K-D) + nlohmann/json + doctest: no
