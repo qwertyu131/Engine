@@ -119,6 +119,14 @@ class MetalProbeCheck(unittest.TestCase):
         self.assertTrue(self.run_cli(runs(*[("macos-26", GOOD)] * 2, ("macos-26", bad)), "--gate")[1]
                         .endswith("gate variant: C\n"))
 
+    def test_the_committed_results_are_six_runs_of_one_probe_and_give_variant_r(self):
+        path = CHECK_PY.parents[3] / "docs" / "spikes" / "f13-metal-runner.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(sorted(run["image"] for run in data["runs"]), ["macos-15"] * 3 + ["macos-26"] * 3)
+        self.assertEqual(len({run["jobId"] for run in data["runs"]}), 6)
+        self.assertEqual(len({run["probe"]["sourceSha256"] for run in data["runs"]}), 1)
+        self.assertEqual(mpc.gate(data), ("R", ["macos-15: R (3 runs)", "macos-26: R (3 runs)"]))
+
 
 if __name__ == "__main__":
     unittest.main()

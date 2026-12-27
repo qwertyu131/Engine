@@ -1,0 +1,2033 @@
+{
+ "note": "No Mac or iPhone was used. Results come from the Apple Paravirtual device of a GitHub runner. NOT VERIFIED (hardware).",
+ "judgedBy": "python tests/tools/metal_probe/check.py docs/spikes/f13-metal-runner.json --gate",
+ "jobsWithoutResult": [
+  {
+   "image": "macos-26",
+   "runId": 52082805796,
+   "jobId": 161043363250,
+   "commit": "75905b6ef8da8e2d2af55f1df930fdb6a7b4990e",
+   "reason": "The job was not acquired by Runner of type hosted even after multiple attempts"
+  },
+  {
+   "image": "macos-26",
+   "runId": 52086952035,
+   "jobId": 161056558057,
+   "commit": "529b399252ce1f96e1b07c811066044fef83b2ea",
+   "reason": "The job was not acquired by Runner of type hosted even after multiple attempts"
+  }
+ ],
+ "runs": [
+  {
+   "image": "macos-15",
+   "runId": 52082805796,
+   "jobId": 161043363394,
+   "commit": "75905b6ef8da8e2d2af55f1df930fdb6a7b4990e",
+   "probe": {
+    "checks": {
+     "compute": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "values": 1024,
+       "wrong": 0
+      },
+      "seconds": "0.27",
+      "signal": 0,
+      "stderr": "2026-12-27 08:41:01.629 metal_probe[1318:6955] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "depth_clear": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "iterations": 20,
+       "wrongBlit": 0,
+       "wrongShader": 0
+      },
+      "seconds": "0.44",
+      "signal": 0,
+      "stderr": "2026-12-27 08:41:00.803 metal_probe[1312:6916] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "device": {
+      "exit": 0,
+      "result": {
+       "argumentBuffersSupport": 1,
+       "depth24Stencil8": false,
+       "deviceClass": "MTLDebugDevice",
+       "families": {
+        "Apple1": true,
+        "Apple10": false,
+        "Apple2": true,
+        "Apple3": true,
+        "Apple4": true,
+        "Apple5": true,
+        "Apple6": false,
+        "Apple7": false,
+        "Apple8": false,
+        "Apple9": false,
+        "Common1": true,
+        "Common2": true,
+        "Common3": true,
+        "Mac2": true,
+        "Metal3": false,
+        "Metal4": false
+       },
+       "hasUnifiedMemory": true,
+       "maxBufferLength": 3758096384,
+       "name": "Apple Paravirtual device",
+       "os": "Version 15.8.3 (Build 24H241)",
+       "readWriteTextureSupport": 2,
+       "recommendedMaxWorkingSetSize": 5010800640,
+       "sampleCounts": [
+        1,
+        2,
+        4
+       ],
+       "supportsBCTextureCompression": true
+      },
+      "seconds": "0.22",
+      "signal": 0,
+      "stderr": "2026-12-27 08:41:00.156 metal_probe[1308:6894] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "layer": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "framesRgba": [
+        [
+         64,
+         128,
+         191,
+         255
+        ],
+        [
+         64,
+         128,
+         191,
+         255
+        ],
+        [
+         64,
+         128,
+         191,
+         255
+        ]
+       ]
+      },
+      "seconds": "0.29",
+      "signal": 0,
+      "stderr": "2026-12-27 08:41:03.246 metal_probe[1327:7016] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "metalfx": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "spatial": true,
+       "temporal": false
+      },
+      "seconds": "0.17",
+      "signal": 0,
+      "stderr": "2026-12-27 08:41:02.474 metal_probe[1324:6992] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "sample": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 120,
+       "samplers": 16,
+       "textures": 30,
+       "wrong": 0
+      },
+      "seconds": "0.37",
+      "signal": 0,
+      "stderr": "2026-12-27 08:41:01.254 metal_probe[1315:6938] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "sample31": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 124,
+       "samplers": 16,
+       "textures": 31,
+       "wrong": 0
+      },
+      "seconds": "0.27",
+      "signal": 0,
+      "stderr": "2026-12-27 08:41:01.897 metal_probe[1320:6970] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "simulator": {
+      "boot": {
+       "exit": 0,
+       "seconds": "86.69",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      },
+      "device": {
+       "exit": 0,
+       "result": {
+        "argumentBuffersSupport": 0,
+        "deviceClass": "MTLDebugDevice",
+        "families": {
+         "Apple1": true,
+         "Apple10": false,
+         "Apple2": true,
+         "Apple3": false,
+         "Apple4": false,
+         "Apple5": false,
+         "Apple6": false,
+         "Apple7": false,
+         "Apple8": false,
+         "Apple9": false,
+         "Common1": true,
+         "Common2": false,
+         "Common3": false,
+         "Mac2": false,
+         "Metal3": false,
+         "Metal4": false
+        },
+        "hasUnifiedMemory": false,
+        "maxBufferLength": 268435456,
+        "name": "Apple iOS simulator GPU",
+        "os": "Version 26.2 (Build 23C54)",
+        "readWriteTextureSupport": 0,
+        "recommendedMaxWorkingSetSize": 0,
+        "sampleCounts": [
+         1,
+         4
+        ],
+        "supportsBCTextureCompression": false
+       },
+       "seconds": "15.63",
+       "signal": 0,
+       "stderr": "2026-12-27 08:44:05.786 metal_probe_simulator[4589:18098] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-26-2",
+      "shutdownExit": 0,
+      "simulatedDevice": "iPhone 17 Pro",
+      "triangle": {
+       "exit": 0,
+       "result": {
+        "centre": [
+         255,
+         51,
+         102,
+         255
+        ],
+        "corner": [
+         0,
+         0,
+         255,
+         255
+        ],
+        "deviceClass": "MTLDebugDevice"
+       },
+       "seconds": "15.85",
+       "signal": 0,
+       "stderr": "2026-12-27 08:44:20.136 metal_probe_simulator[4697:18451] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "triangleWithoutLayer": {
+       "exit": 0,
+       "result": {
+        "centre": [
+         255,
+         51,
+         102,
+         255
+        ],
+        "corner": [
+         0,
+         0,
+         255,
+         255
+        ],
+        "deviceClass": "MTLSimDevice"
+       },
+       "seconds": "4.07",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      }
+     },
+     "timestamps": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "milliseconds": [
+        "2.6800",
+        "0.9588",
+        "1.5851",
+        "0.5708",
+        "0.7137"
+       ],
+       "ordered": true,
+       "positive": true
+      },
+      "seconds": "0.30",
+      "signal": 0,
+      "stderr": "2026-12-27 08:41:02.164 metal_probe[1322:6982] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "triangle": {
+      "exit": 0,
+      "result": {
+       "centre": [
+        255,
+        51,
+        102,
+        255
+       ],
+       "corner": [
+        0,
+        0,
+        255,
+        255
+       ],
+       "deviceClass": "MTLDebugDevice"
+      },
+      "seconds": "0.42",
+      "signal": 0,
+      "stderr": "2026-12-27 08:41:00.382 metal_probe[1310:6904] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "validation.api": {
+      "assert": {
+       "exit": 0,
+       "seconds": "0.21",
+       "signal": 6,
+       "stderr": "2026-12-27 08:41:04.089 metal_probe[1380:7131] Metal API Validation Enabled\nprobe: before the wrong call\n-[MTLDebugRenderCommandEncoder validateCommonDrawErrors:instanceCount:baseInstance:maxVertexID:]:5737: failed assertion `Draw Errors Validation\nrenderPipelineState must be set.\n'",
+       "stdout": "",
+       "timedOut": false
+      },
+      "nslog": {
+       "exit": 0,
+       "seconds": "0.16",
+       "signal": 11,
+       "stderr": "2026-12-27 08:41:04.307 metal_probe[1381:7141] Metal API Validation Enabled\nprobe: before the wrong call\n2026-12-27 08:41:04.321 metal_probe[1381:7141] Draw Errors Validation\nrenderPipelineState must be set.",
+       "stdout": "",
+       "timedOut": false
+      },
+      "setenvInMain": {
+       "exit": 0,
+       "result": {
+        "deviceClass": "MTLDebugDevice",
+        "values": 1024,
+        "wrong": 0
+       },
+       "seconds": "0.30",
+       "signal": 0,
+       "stderr": "2026-12-27 08:41:03.788 metal_probe[1330:7028] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "withoutLayer": {
+       "exit": 0,
+       "result": {
+        "deviceClass": "AppleParavirtDevice",
+        "values": 1024,
+        "wrong": 0
+       },
+       "seconds": "0.25",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      }
+     },
+     "validation.shader": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 120,
+       "samplers": 16,
+       "textures": 30,
+       "wrong": 0
+      },
+      "seconds": "0.60",
+      "signal": 0,
+      "stderr": "2026-12-27 08:41:02.651 metal_probe[1325:6996] Metal API Validation Enabled\n2026-12-27 08:41:02.652 metal_probe[1325:6996] Metal GPU Validation Enabled",
+      "timedOut": false
+     }
+    },
+    "host": {
+     "arch": "arm64",
+     "imageVersion": "20261215.0602.1",
+     "model": "VirtualMac2,1",
+     "os": "Version 15.8.3 (Build 24H241)",
+     "xcode": "Xcode 16.4 Build version 16F6 "
+    },
+    "schema": 1,
+    "sourceSha256": "1458aa160833babf9f214bdaf0b3b53ac88101ad94cfae5a535ce13255b8a66a"
+   }
+  },
+  {
+   "image": "macos-15",
+   "runId": 52084910132,
+   "jobId": 161050139200,
+   "commit": "f3c43a35958fb9ee505b131313f1fb0730765606",
+   "probe": {
+    "checks": {
+     "compute": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "values": 1024,
+       "wrong": 0
+      },
+      "seconds": "0.30",
+      "signal": 0,
+      "stderr": "2026-12-27 09:05:36.778 metal_probe[1196:6092] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "depth_clear": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "iterations": 20,
+       "wrongBlit": 0,
+       "wrongShader": 0
+      },
+      "seconds": "0.31",
+      "signal": 0,
+      "stderr": "2026-12-27 09:05:36.163 metal_probe[1192:6072] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "device": {
+      "exit": 0,
+      "result": {
+       "argumentBuffersSupport": 1,
+       "depth24Stencil8": false,
+       "deviceClass": "MTLDebugDevice",
+       "families": {
+        "Apple1": true,
+        "Apple10": false,
+        "Apple2": true,
+        "Apple3": true,
+        "Apple4": true,
+        "Apple5": true,
+        "Apple6": false,
+        "Apple7": false,
+        "Apple8": false,
+        "Apple9": false,
+        "Common1": true,
+        "Common2": true,
+        "Common3": true,
+        "Mac2": true,
+        "Metal3": false,
+        "Metal4": false
+       },
+       "hasUnifiedMemory": true,
+       "maxBufferLength": 3758096384,
+       "name": "Apple Paravirtual device",
+       "os": "Version 15.8.3 (Build 24H241)",
+       "readWriteTextureSupport": 2,
+       "recommendedMaxWorkingSetSize": 5010800640,
+       "sampleCounts": [
+        1,
+        2,
+        4
+       ],
+       "supportsBCTextureCompression": true
+      },
+      "seconds": "0.21",
+      "signal": 0,
+      "stderr": "2026-12-27 09:05:35.294 metal_probe[1188:6051] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "layer": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "framesRgba": [
+        [
+         64,
+         128,
+         191,
+         255
+        ],
+        [
+         64,
+         128,
+         191,
+         255
+        ],
+        [
+         64,
+         128,
+         191,
+         255
+        ]
+       ]
+      },
+      "seconds": "0.25",
+      "signal": 0,
+      "stderr": "2026-12-27 09:05:38.349 metal_probe[1209:6183] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "metalfx": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "spatial": true,
+       "temporal": false
+      },
+      "seconds": "0.23",
+      "signal": 0,
+      "stderr": "2026-12-27 09:05:37.653 metal_probe[1202:6125] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "sample": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 120,
+       "samplers": 16,
+       "textures": 30,
+       "wrong": 0
+      },
+      "seconds": "0.30",
+      "signal": 0,
+      "stderr": "2026-12-27 09:05:36.471 metal_probe[1194:6081] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "sample31": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 124,
+       "samplers": 16,
+       "textures": 31,
+       "wrong": 0
+      },
+      "seconds": "0.36",
+      "signal": 0,
+      "stderr": "2026-12-27 09:05:37.078 metal_probe[1199:6108] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "simulator": {
+      "boot": {
+       "exit": 0,
+       "seconds": "75.38",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      },
+      "device": {
+       "exit": 0,
+       "result": {
+        "argumentBuffersSupport": 0,
+        "deviceClass": "MTLDebugDevice",
+        "families": {
+         "Apple1": true,
+         "Apple10": false,
+         "Apple2": true,
+         "Apple3": false,
+         "Apple4": false,
+         "Apple5": false,
+         "Apple6": false,
+         "Apple7": false,
+         "Apple8": false,
+         "Apple9": false,
+         "Common1": true,
+         "Common2": false,
+         "Common3": false,
+         "Mac2": false,
+         "Metal3": false,
+         "Metal4": false
+        },
+        "hasUnifiedMemory": false,
+        "maxBufferLength": 268435456,
+        "name": "Apple iOS simulator GPU",
+        "os": "Version 26.2 (Build 23C54)",
+        "readWriteTextureSupport": 0,
+        "recommendedMaxWorkingSetSize": 0,
+        "sampleCounts": [
+         1,
+         4
+        ],
+        "supportsBCTextureCompression": false
+       },
+       "seconds": "28.88",
+       "signal": 0,
+       "stderr": "2026-12-27 09:07:51.076 metal_probe_simulator[3114:13836] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-26-2",
+      "shutdownExit": 0,
+      "simulatedDevice": "iPhone 17 Pro",
+      "triangle": {
+       "exit": 0,
+       "result": {
+        "centre": [
+         255,
+         51,
+         102,
+         255
+        ],
+        "corner": [
+         0,
+         0,
+         255,
+         255
+        ],
+        "deviceClass": "MTLDebugDevice"
+       },
+       "seconds": "52.00",
+       "signal": 0,
+       "stderr": "2026-12-27 09:08:44.122 metal_probe_simulator[3795:15963] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "triangleWithoutLayer": {
+       "exit": 0,
+       "result": {
+        "centre": [
+         255,
+         51,
+         102,
+         255
+        ],
+        "corner": [
+         0,
+         0,
+         255,
+         255
+        ],
+        "deviceClass": "MTLSimDevice"
+       },
+       "seconds": "1.32",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      }
+     },
+     "timestamps": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "milliseconds": [
+        "1.9614",
+        "0.4250",
+        "0.3978",
+        "0.4040",
+        "0.3886"
+       ],
+       "ordered": true,
+       "positive": true
+      },
+      "seconds": "0.21",
+      "signal": 0,
+      "stderr": "2026-12-27 09:05:37.439 metal_probe[1201:6120] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "triangle": {
+      "exit": 0,
+      "result": {
+       "centre": [
+        255,
+        51,
+        102,
+        255
+       ],
+       "corner": [
+        0,
+        0,
+        255,
+        255
+       ],
+       "deviceClass": "MTLDebugDevice"
+      },
+      "seconds": "0.65",
+      "signal": 0,
+      "stderr": "2026-12-27 09:05:35.508 metal_probe[1189:6058] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "validation.api": {
+      "assert": {
+       "exit": 0,
+       "seconds": "0.19",
+       "signal": 6,
+       "stderr": "2026-12-27 09:05:39.202 metal_probe[1216:6244] Metal API Validation Enabled\nprobe: before the wrong call\n-[MTLDebugRenderCommandEncoder validateCommonDrawErrors:instanceCount:baseInstance:maxVertexID:]:5737: failed assertion `Draw Errors Validation\nrenderPipelineState must be set.\n'",
+       "stdout": "",
+       "timedOut": false
+      },
+      "nslog": {
+       "exit": 0,
+       "seconds": "0.22",
+       "signal": 11,
+       "stderr": "2026-12-27 09:05:39.392 metal_probe[1217:6252] Metal API Validation Enabled\nprobe: before the wrong call\n2026-12-27 09:05:39.401 metal_probe[1217:6252] Draw Errors Validation\nrenderPipelineState must be set.",
+       "stdout": "",
+       "timedOut": false
+      },
+      "setenvInMain": {
+       "exit": 0,
+       "result": {
+        "deviceClass": "MTLDebugDevice",
+        "values": 1024,
+        "wrong": 0
+       },
+       "seconds": "0.36",
+       "signal": 0,
+       "stderr": "2026-12-27 09:05:38.857 metal_probe[1214:6213] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "withoutLayer": {
+       "exit": 0,
+       "result": {
+        "deviceClass": "AppleParavirtDevice",
+        "values": 1024,
+        "wrong": 0
+       },
+       "seconds": "0.25",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      }
+     },
+     "validation.shader": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 120,
+       "samplers": 16,
+       "textures": 30,
+       "wrong": 0
+      },
+      "seconds": "0.46",
+      "signal": 0,
+      "stderr": "2026-12-27 09:05:37.882 metal_probe[1206:6151] Metal API Validation Enabled\n2026-12-27 09:05:37.882 metal_probe[1206:6151] Metal GPU Validation Enabled",
+      "timedOut": false
+     }
+    },
+    "host": {
+     "arch": "arm64",
+     "imageVersion": "20261215.0602.1",
+     "model": "VirtualMac2,1",
+     "os": "Version 15.8.3 (Build 24H241)",
+     "xcode": "Xcode 16.4 Build version 16F6 "
+    },
+    "schema": 1,
+    "sourceSha256": "1458aa160833babf9f214bdaf0b3b53ac88101ad94cfae5a535ce13255b8a66a"
+   }
+  },
+  {
+   "image": "macos-15",
+   "runId": 52086952035,
+   "jobId": 161056558042,
+   "commit": "529b399252ce1f96e1b07c811066044fef83b2ea",
+   "probe": {
+    "checks": {
+     "compute": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "values": 1024,
+       "wrong": 0
+      },
+      "seconds": "0.29",
+      "signal": 0,
+      "stderr": "2026-12-27 09:23:17.831 metal_probe[1283:6637] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "depth_clear": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "iterations": 20,
+       "wrongBlit": 0,
+       "wrongShader": 0
+      },
+      "seconds": "0.41",
+      "signal": 0,
+      "stderr": "2026-12-27 09:23:17.058 metal_probe[1279:6607] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "device": {
+      "exit": 0,
+      "result": {
+       "argumentBuffersSupport": 1,
+       "depth24Stencil8": false,
+       "deviceClass": "MTLDebugDevice",
+       "families": {
+        "Apple1": true,
+        "Apple10": false,
+        "Apple2": true,
+        "Apple3": true,
+        "Apple4": true,
+        "Apple5": true,
+        "Apple6": false,
+        "Apple7": false,
+        "Apple8": false,
+        "Apple9": false,
+        "Common1": true,
+        "Common2": true,
+        "Common3": true,
+        "Mac2": true,
+        "Metal3": false,
+        "Metal4": false
+       },
+       "hasUnifiedMemory": true,
+       "maxBufferLength": 3758096384,
+       "name": "Apple Paravirtual device",
+       "os": "Version 15.8.3 (Build 24H241)",
+       "readWriteTextureSupport": 2,
+       "recommendedMaxWorkingSetSize": 5010800640,
+       "sampleCounts": [
+        1,
+        2,
+        4
+       ],
+       "supportsBCTextureCompression": true
+      },
+      "seconds": "0.25",
+      "signal": 0,
+      "stderr": "2026-12-27 09:23:16.024 metal_probe[1275:6574] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "layer": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "framesRgba": [
+        [
+         64,
+         128,
+         191,
+         255
+        ],
+        [
+         64,
+         128,
+         191,
+         255
+        ],
+        [
+         64,
+         128,
+         191,
+         255
+        ]
+       ]
+      },
+      "seconds": "0.21",
+      "signal": 0,
+      "stderr": "2026-12-27 09:23:19.505 metal_probe[1344:6789] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "metalfx": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "spatial": true,
+       "temporal": false
+      },
+      "seconds": "0.15",
+      "signal": 0,
+      "stderr": "2026-12-27 09:23:18.851 metal_probe[1340:6768] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "sample": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 120,
+       "samplers": 16,
+       "textures": 30,
+       "wrong": 0
+      },
+      "seconds": "0.36",
+      "signal": 0,
+      "stderr": "2026-12-27 09:23:17.467 metal_probe[1281:6622] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "sample31": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 124,
+       "samplers": 16,
+       "textures": 31,
+       "wrong": 0
+      },
+      "seconds": "0.45",
+      "signal": 0,
+      "stderr": "2026-12-27 09:23:18.135 metal_probe[1286:6650] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "simulator": {
+      "error": "no iPhone simulator is available",
+      "list": {
+       "exit": 0,
+       "seconds": "90.18",
+       "signal": 9,
+       "stderr": "",
+       "timedOut": true
+      }
+     },
+     "timestamps": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "milliseconds": [
+        "2.8249",
+        "0.9981",
+        "0.6046",
+        "0.6705",
+        "0.5220"
+       ],
+       "ordered": true,
+       "positive": true
+      },
+      "seconds": "0.27",
+      "signal": 0,
+      "stderr": "2026-12-27 09:23:18.571 metal_probe[1322:6728] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "triangle": {
+      "exit": 0,
+      "result": {
+       "centre": [
+        255,
+        51,
+        102,
+        255
+       ],
+       "corner": [
+        0,
+        0,
+        255,
+        255
+       ],
+       "deviceClass": "MTLDebugDevice"
+      },
+      "seconds": "0.78",
+      "signal": 0,
+      "stderr": "2026-12-27 09:23:16.274 metal_probe[1276:6579] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "validation.api": {
+      "assert": {
+       "exit": 0,
+       "seconds": "0.21",
+       "signal": 6,
+       "stderr": "2026-12-27 09:23:20.325 metal_probe[1349:6813] Metal API Validation Enabled\nprobe: before the wrong call\n-[MTLDebugRenderCommandEncoder validateCommonDrawErrors:instanceCount:baseInstance:maxVertexID:]:5737: failed assertion `Draw Errors Validation\nrenderPipelineState must be set.\n'",
+       "stdout": "",
+       "timedOut": false
+      },
+      "nslog": {
+       "exit": 0,
+       "seconds": "0.19",
+       "signal": 11,
+       "stderr": "2026-12-27 09:23:20.540 metal_probe[1350:6822] Metal API Validation Enabled\nprobe: before the wrong call\n2026-12-27 09:23:20.550 metal_probe[1350:6822] Draw Errors Validation\nrenderPipelineState must be set.",
+       "stdout": "",
+       "timedOut": false
+      },
+      "setenvInMain": {
+       "exit": 0,
+       "result": {
+        "deviceClass": "MTLDebugDevice",
+        "values": 1024,
+        "wrong": 0
+       },
+       "seconds": "0.33",
+       "signal": 0,
+       "stderr": "2026-12-27 09:23:19.997 metal_probe[1348:6808] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "withoutLayer": {
+       "exit": 0,
+       "result": {
+        "deviceClass": "AppleParavirtDevice",
+        "values": 1024,
+        "wrong": 0
+       },
+       "seconds": "0.28",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      }
+     },
+     "validation.shader": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 120,
+       "samplers": 16,
+       "textures": 30,
+       "wrong": 0
+      },
+      "seconds": "0.50",
+      "signal": 0,
+      "stderr": "2026-12-27 09:23:19.012 metal_probe[1342:6774] Metal API Validation Enabled\n2026-12-27 09:23:19.012 metal_probe[1342:6774] Metal GPU Validation Enabled",
+      "timedOut": false
+     }
+    },
+    "host": {
+     "arch": "arm64",
+     "imageVersion": "20261215.0602.1",
+     "model": "VirtualMac2,1",
+     "os": "Version 15.8.3 (Build 24H241)",
+     "xcode": "Xcode 16.4 Build version 16F6 "
+    },
+    "schema": 1,
+    "sourceSha256": "1458aa160833babf9f214bdaf0b3b53ac88101ad94cfae5a535ce13255b8a66a"
+   }
+  },
+  {
+   "image": "macos-26",
+   "runId": 52084910132,
+   "jobId": 161050139168,
+   "commit": "f3c43a35958fb9ee505b131313f1fb0730765606",
+   "probe": {
+    "checks": {
+     "compute": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "values": 1024,
+       "wrong": 0
+      },
+      "seconds": "0.25",
+      "signal": 0,
+      "stderr": "2026-12-27 09:10:37.077 metal_probe[1287:7099] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "depth_clear": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "iterations": 20,
+       "wrongBlit": 0,
+       "wrongShader": 0
+      },
+      "seconds": "0.31",
+      "signal": 0,
+      "stderr": "2026-12-27 09:10:36.442 metal_probe[1282:7067] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "device": {
+      "exit": 0,
+      "result": {
+       "argumentBuffersSupport": 1,
+       "depth24Stencil8": false,
+       "deviceClass": "MTLDebugDevice",
+       "families": {
+        "Apple1": true,
+        "Apple10": false,
+        "Apple2": true,
+        "Apple3": true,
+        "Apple4": true,
+        "Apple5": true,
+        "Apple6": false,
+        "Apple7": false,
+        "Apple8": false,
+        "Apple9": false,
+        "Common1": true,
+        "Common2": true,
+        "Common3": true,
+        "Mac2": true,
+        "Metal3": false,
+        "Metal4": false
+       },
+       "hasUnifiedMemory": true,
+       "maxBufferLength": 3758096384,
+       "name": "Apple Paravirtual device",
+       "os": "Version 26.7.3 (Build 25G342)",
+       "readWriteTextureSupport": 2,
+       "recommendedMaxWorkingSetSize": 5010800640,
+       "sampleCounts": [
+        1,
+        2,
+        4
+       ],
+       "supportsBCTextureCompression": true
+      },
+      "seconds": "0.17",
+      "signal": 0,
+      "stderr": "2026-12-27 09:10:35.438 metal_probe[1278:7040] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "layer": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "framesRgba": [
+        [
+         64,
+         128,
+         191,
+         255
+        ],
+        [
+         64,
+         128,
+         191,
+         255
+        ],
+        [
+         64,
+         128,
+         191,
+         255
+        ]
+       ]
+      },
+      "seconds": "0.31",
+      "signal": 0,
+      "stderr": "2026-12-27 09:10:38.898 metal_probe[1297:7153] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "metalfx": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "spatial": true,
+       "temporal": false
+      },
+      "seconds": "0.19",
+      "signal": 0,
+      "stderr": "2026-12-27 09:10:38.225 metal_probe[1294:7136] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "sample": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 120,
+       "samplers": 16,
+       "textures": 30,
+       "wrong": 0
+      },
+      "seconds": "0.32",
+      "signal": 0,
+      "stderr": "2026-12-27 09:10:36.756 metal_probe[1285:7079] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "sample31": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 124,
+       "samplers": 16,
+       "textures": 31,
+       "wrong": 0
+      },
+      "seconds": "0.32",
+      "signal": 0,
+      "stderr": "2026-12-27 09:10:37.326 metal_probe[1290:7112] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "simulator": {
+      "boot": {
+       "exit": 0,
+       "seconds": "89.29",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      },
+      "device": {
+       "exit": 0,
+       "result": {
+        "argumentBuffersSupport": 0,
+        "deviceClass": "MTLDebugDevice",
+        "families": {
+         "Apple1": true,
+         "Apple10": false,
+         "Apple2": true,
+         "Apple3": false,
+         "Apple4": false,
+         "Apple5": false,
+         "Apple6": false,
+         "Apple7": false,
+         "Apple8": false,
+         "Apple9": false,
+         "Common1": true,
+         "Common2": false,
+         "Common3": false,
+         "Mac2": false,
+         "Metal3": false,
+         "Metal4": false
+        },
+        "hasUnifiedMemory": false,
+        "maxBufferLength": 268435456,
+        "name": "Apple iOS simulator GPU",
+        "os": "Version 26.5 (Build 23F77)",
+        "readWriteTextureSupport": 0,
+        "recommendedMaxWorkingSetSize": 0,
+        "sampleCounts": [
+         1,
+         4
+        ],
+        "supportsBCTextureCompression": false
+       },
+       "seconds": "47.55",
+       "signal": 0,
+       "stderr": "2026-12-27 09:13:02.192 metal_probe_simulator[3017:14921] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-26-5",
+      "shutdownExit": 0,
+      "simulatedDevice": "iPhone 17 Pro",
+      "triangle": {
+       "exit": 0,
+       "result": {
+        "centre": [
+         255,
+         51,
+         102,
+         255
+        ],
+        "corner": [
+         0,
+         0,
+         255,
+         255
+        ],
+        "deviceClass": "MTLDebugDevice"
+       },
+       "seconds": "5.07",
+       "signal": 0,
+       "stderr": "2026-12-27 09:13:04.915 metal_probe_simulator[3068:15086] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "triangleWithoutLayer": {
+       "exit": 0,
+       "result": {
+        "centre": [
+         255,
+         51,
+         102,
+         255
+        ],
+        "corner": [
+         0,
+         0,
+         255,
+         255
+        ],
+        "deviceClass": "MTLSimDevice"
+       },
+       "seconds": "1.32",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      }
+     },
+     "timestamps": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "milliseconds": [
+        "1.7234",
+        "0.3502",
+        "0.3741",
+        "0.3362",
+        "0.3489"
+       ],
+       "ordered": true,
+       "positive": true
+      },
+      "seconds": "0.28",
+      "signal": 0,
+      "stderr": "2026-12-27 09:10:37.957 metal_probe[1292:7126] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "triangle": {
+      "exit": 0,
+      "result": {
+       "centre": [
+        255,
+        51,
+        102,
+        255
+       ],
+       "corner": [
+        0,
+        0,
+        255,
+        255
+       ],
+       "deviceClass": "MTLDebugDevice"
+      },
+      "seconds": "0.83",
+      "signal": 0,
+      "stderr": "2026-12-27 09:10:35.610 metal_probe[1279:7047] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "validation.api": {
+      "assert": {
+       "exit": 0,
+       "seconds": "0.14",
+       "signal": 6,
+       "stderr": "2026-12-27 09:10:39.679 metal_probe[1302:7178] Metal API Validation Enabled\nprobe: before the wrong call\n-[MTLDebugRenderCommandEncoder validateCommonDrawErrors:instanceCount:baseInstance:maxVertexID:]:5870: failed assertion `Draw Errors Validation\nrenderPipelineState must be set.\n'",
+       "stdout": "",
+       "timedOut": false
+      },
+      "nslog": {
+       "exit": 0,
+       "seconds": "0.12",
+       "signal": 11,
+       "stderr": "2026-12-27 09:10:39.824 metal_probe[1303:7186] Metal API Validation Enabled\nprobe: before the wrong call\n2026-12-27 09:10:39.831 metal_probe[1303:7186] Draw Errors Validation\nrenderPipelineState must be set.",
+       "stdout": "",
+       "timedOut": false
+      },
+      "setenvInMain": {
+       "exit": 0,
+       "result": {
+        "deviceClass": "MTLDebugDevice",
+        "values": 1024,
+        "wrong": 0
+       },
+       "seconds": "0.19",
+       "signal": 0,
+       "stderr": "2026-12-27 09:10:39.484 metal_probe[1300:7172] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "withoutLayer": {
+       "exit": 0,
+       "result": {
+        "deviceClass": "AppleParavirtDevice",
+        "values": 1024,
+        "wrong": 0
+       },
+       "seconds": "0.28",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      }
+     },
+     "validation.shader": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "firstWrong": "texture 0, row 0: (0, 0, 0, 0), expected (0, 0, 0, 255)",
+       "pixels": 120,
+       "samplers": 16,
+       "textures": 30,
+       "wrong": 100
+      },
+      "seconds": "0.48",
+      "signal": 0,
+      "stderr": "2026-12-27 09:10:38.413 metal_probe[1295:7141] Metal API Validation Enabled\n2026-12-27 09:10:38.413 metal_probe[1295:7141] Metal GPU Validation Enabled",
+      "timedOut": false
+     }
+    },
+    "host": {
+     "arch": "arm64",
+     "imageVersion": "20261215.0569.1",
+     "model": "VirtualMac2,1",
+     "os": "Version 26.7.3 (Build 25G342)",
+     "xcode": "Xcode 26.6 Build version 17F113 "
+    },
+    "schema": 1,
+    "sourceSha256": "1458aa160833babf9f214bdaf0b3b53ac88101ad94cfae5a535ce13255b8a66a"
+   }
+  },
+  {
+   "image": "macos-26",
+   "runId": 52089094174,
+   "jobId": 161063411825,
+   "commit": "2fff74dc73d149aa678b4a34a8761243a706d316",
+   "probe": {
+    "checks": {
+     "compute": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "values": 1024,
+       "wrong": 0
+      },
+      "seconds": "0.29",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:08.513 metal_probe[1341:7293] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "depth_clear": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "iterations": 20,
+       "wrongBlit": 0,
+       "wrongShader": 0
+      },
+      "seconds": "0.47",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:07.651 metal_probe[1336:7260] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "device": {
+      "exit": 0,
+      "result": {
+       "argumentBuffersSupport": 1,
+       "depth24Stencil8": false,
+       "deviceClass": "MTLDebugDevice",
+       "families": {
+        "Apple1": true,
+        "Apple10": false,
+        "Apple2": true,
+        "Apple3": true,
+        "Apple4": true,
+        "Apple5": true,
+        "Apple6": false,
+        "Apple7": false,
+        "Apple8": false,
+        "Apple9": false,
+        "Common1": true,
+        "Common2": true,
+        "Common3": true,
+        "Mac2": true,
+        "Metal3": false,
+        "Metal4": false
+       },
+       "hasUnifiedMemory": true,
+       "maxBufferLength": 3758096384,
+       "name": "Apple Paravirtual device",
+       "os": "Version 26.7.3 (Build 25G342)",
+       "readWriteTextureSupport": 2,
+       "recommendedMaxWorkingSetSize": 5010800640,
+       "sampleCounts": [
+        1,
+        2,
+        4
+       ],
+       "supportsBCTextureCompression": true
+      },
+      "seconds": "0.21",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:06.447 metal_probe[1283:7132] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "layer": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "framesRgba": [
+        [
+         64,
+         128,
+         191,
+         255
+        ],
+        [
+         64,
+         128,
+         191,
+         255
+        ],
+        [
+         64,
+         128,
+         191,
+         255
+        ]
+       ]
+      },
+      "seconds": "0.24",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:10.291 metal_probe[1351:7352] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "metalfx": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "spatial": true,
+       "temporal": false
+      },
+      "seconds": "0.26",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:09.439 metal_probe[1347:7321] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "sample": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 120,
+       "samplers": 16,
+       "textures": 30,
+       "wrong": 0
+      },
+      "seconds": "0.39",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:08.124 metal_probe[1339:7278] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "sample31": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 124,
+       "samplers": 16,
+       "textures": 31,
+       "wrong": 0
+      },
+      "seconds": "0.32",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:08.801 metal_probe[1344:7306] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "simulator": {
+      "boot": {
+       "exit": 0,
+       "seconds": "121.66",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      },
+      "device": {
+       "exit": 0,
+       "result": {
+        "argumentBuffersSupport": 0,
+        "deviceClass": "MTLDebugDevice",
+        "families": {
+         "Apple1": true,
+         "Apple10": false,
+         "Apple2": true,
+         "Apple3": false,
+         "Apple4": false,
+         "Apple5": false,
+         "Apple6": false,
+         "Apple7": false,
+         "Apple8": false,
+         "Apple9": false,
+         "Common1": true,
+         "Common2": false,
+         "Common3": false,
+         "Mac2": false,
+         "Metal3": false,
+         "Metal4": false
+        },
+        "hasUnifiedMemory": false,
+        "maxBufferLength": 268435456,
+        "name": "Apple iOS simulator GPU",
+        "os": "Version 26.5 (Build 23F77)",
+        "readWriteTextureSupport": 0,
+        "recommendedMaxWorkingSetSize": 0,
+        "sampleCounts": [
+         1,
+         4
+        ],
+        "supportsBCTextureCompression": false
+       },
+       "seconds": "19.95",
+       "signal": 0,
+       "stderr": "2026-12-27 09:39:39.385 metal_probe_simulator[3029:14541] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-26-5",
+      "shutdownExit": 0,
+      "simulatedDevice": "iPhone 17 Pro",
+      "triangle": {
+       "exit": 0,
+       "result": {
+        "centre": [
+         255,
+         51,
+         102,
+         255
+        ],
+        "corner": [
+         0,
+         0,
+         255,
+         255
+        ],
+        "deviceClass": "MTLDebugDevice"
+       },
+       "seconds": "10.75",
+       "signal": 0,
+       "stderr": "2026-12-27 09:39:46.083 metal_probe_simulator[3200:15022] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "triangleWithoutLayer": {
+       "exit": 0,
+       "result": {
+        "centre": [
+         255,
+         51,
+         102,
+         255
+        ],
+        "corner": [
+         0,
+         0,
+         255,
+         255
+        ],
+        "deviceClass": "MTLSimDevice"
+       },
+       "seconds": "8.93",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      }
+     },
+     "timestamps": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "milliseconds": [
+        "2.2633",
+        "0.6324",
+        "0.8046",
+        "0.6661",
+        "0.8433"
+       ],
+       "ordered": true,
+       "positive": true
+      },
+      "seconds": "0.32",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:09.114 metal_probe[1346:7317] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "triangle": {
+      "exit": 0,
+      "result": {
+       "centre": [
+        255,
+        51,
+        102,
+        255
+       ],
+       "corner": [
+        0,
+        0,
+        255,
+        255
+       ],
+       "deviceClass": "MTLDebugDevice"
+      },
+      "seconds": "0.98",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:06.659 metal_probe[1285:7140] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "validation.api": {
+      "assert": {
+       "exit": 0,
+       "seconds": "0.18",
+       "signal": 6,
+       "stderr": "2026-12-27 09:37:11.101 metal_probe[1355:7381] Metal API Validation Enabled\nprobe: before the wrong call\n-[MTLDebugRenderCommandEncoder validateCommonDrawErrors:instanceCount:baseInstance:maxVertexID:]:5870: failed assertion `Draw Errors Validation\nrenderPipelineState must be set.\n'",
+       "stdout": "",
+       "timedOut": false
+      },
+      "nslog": {
+       "exit": 0,
+       "seconds": "0.13",
+       "signal": 11,
+       "stderr": "2026-12-27 09:37:11.274 metal_probe[1356:7387] Metal API Validation Enabled\nprobe: before the wrong call\n2026-12-27 09:37:11.287 metal_probe[1356:7387] Draw Errors Validation\nrenderPipelineState must be set.",
+       "stdout": "",
+       "timedOut": false
+      },
+      "setenvInMain": {
+       "exit": 0,
+       "result": {
+        "deviceClass": "MTLDebugDevice",
+        "values": 1024,
+        "wrong": 0
+       },
+       "seconds": "0.30",
+       "signal": 0,
+       "stderr": "2026-12-27 09:37:10.799 metal_probe[1354:7369] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "withoutLayer": {
+       "exit": 0,
+       "result": {
+        "deviceClass": "AppleParavirtDevice",
+        "values": 1024,
+        "wrong": 0
+       },
+       "seconds": "0.27",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      }
+     },
+     "validation.shader": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "firstWrong": "texture 0, row 0: (0, 0, 0, 0), expected (0, 0, 0, 255)",
+       "pixels": 120,
+       "samplers": 16,
+       "textures": 30,
+       "wrong": 100
+      },
+      "seconds": "0.58",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:09.705 metal_probe[1348:7325] Metal API Validation Enabled\n2026-12-27 09:37:09.706 metal_probe[1348:7325] Metal GPU Validation Enabled",
+      "timedOut": false
+     }
+    },
+    "host": {
+     "arch": "arm64",
+     "imageVersion": "20261215.0569.1",
+     "model": "VirtualMac2,1",
+     "os": "Version 26.7.3 (Build 25G342)",
+     "xcode": "Xcode 26.6 Build version 17F113 "
+    },
+    "schema": 1,
+    "sourceSha256": "1458aa160833babf9f214bdaf0b3b53ac88101ad94cfae5a535ce13255b8a66a"
+   }
+  },
+  {
+   "image": "macos-26",
+   "runId": 52089094174,
+   "jobId": 161063411948,
+   "commit": "2fff74dc73d149aa678b4a34a8761243a706d316",
+   "probe": {
+    "checks": {
+     "compute": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "values": 1024,
+       "wrong": 0
+      },
+      "seconds": "0.31",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:09.013 metal_probe[1338:7241] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "depth_clear": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "iterations": 20,
+       "wrongBlit": 0,
+       "wrongShader": 0
+      },
+      "seconds": "0.37",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:08.268 metal_probe[1333:7209] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "device": {
+      "exit": 0,
+      "result": {
+       "argumentBuffersSupport": 1,
+       "depth24Stencil8": false,
+       "deviceClass": "MTLDebugDevice",
+       "families": {
+        "Apple1": true,
+        "Apple10": false,
+        "Apple2": true,
+        "Apple3": true,
+        "Apple4": true,
+        "Apple5": true,
+        "Apple6": false,
+        "Apple7": false,
+        "Apple8": false,
+        "Apple9": false,
+        "Common1": true,
+        "Common2": true,
+        "Common3": true,
+        "Mac2": true,
+        "Metal3": false,
+        "Metal4": false
+       },
+       "hasUnifiedMemory": true,
+       "maxBufferLength": 3758096384,
+       "name": "Apple Paravirtual device",
+       "os": "Version 26.7.3 (Build 25G342)",
+       "readWriteTextureSupport": 2,
+       "recommendedMaxWorkingSetSize": 5010800640,
+       "sampleCounts": [
+        1,
+        2,
+        4
+       ],
+       "supportsBCTextureCompression": true
+      },
+      "seconds": "0.25",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:06.895 metal_probe[1282:7090] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "layer": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "framesRgba": [
+        [
+         64,
+         128,
+         191,
+         255
+        ],
+        [
+         64,
+         128,
+         191,
+         255
+        ],
+        [
+         64,
+         128,
+         191,
+         255
+        ]
+       ]
+      },
+      "seconds": "0.31",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:10.717 metal_probe[1350:7334] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "metalfx": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "spatial": true,
+       "temporal": false
+      },
+      "seconds": "0.22",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:10.044 metal_probe[1346:7305] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "sample": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 120,
+       "samplers": 16,
+       "textures": 30,
+       "wrong": 0
+      },
+      "seconds": "0.37",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:08.635 metal_probe[1336:7223] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "sample31": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "pixels": 124,
+       "samplers": 16,
+       "textures": 31,
+       "wrong": 0
+      },
+      "seconds": "0.41",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:09.328 metal_probe[1340:7257] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "simulator": {
+      "boot": {
+       "exit": 0,
+       "seconds": "131.58",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      },
+      "device": {
+       "exit": 0,
+       "result": {
+        "argumentBuffersSupport": 0,
+        "deviceClass": "MTLDebugDevice",
+        "families": {
+         "Apple1": true,
+         "Apple10": false,
+         "Apple2": true,
+         "Apple3": false,
+         "Apple4": false,
+         "Apple5": false,
+         "Apple6": false,
+         "Apple7": false,
+         "Apple8": false,
+         "Apple9": false,
+         "Common1": true,
+         "Common2": false,
+         "Common3": false,
+         "Mac2": false,
+         "Metal3": false,
+         "Metal4": false
+        },
+        "hasUnifiedMemory": false,
+        "maxBufferLength": 268435456,
+        "name": "Apple iOS simulator GPU",
+        "os": "Version 26.5 (Build 23F77)",
+        "readWriteTextureSupport": 0,
+        "recommendedMaxWorkingSetSize": 0,
+        "sampleCounts": [
+         1,
+         4
+        ],
+        "supportsBCTextureCompression": false
+       },
+       "seconds": "39.63",
+       "signal": 0,
+       "stderr": "2026-12-27 09:40:10.850 metal_probe_simulator[3349:15495] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-26-5",
+      "shutdownExit": 0,
+      "simulatedDevice": "iPhone 17 Pro",
+      "triangle": {
+       "exit": 0,
+       "result": {
+        "centre": [
+         255,
+         51,
+         102,
+         255
+        ],
+        "corner": [
+         0,
+         0,
+         255,
+         255
+        ],
+        "deviceClass": "MTLDebugDevice"
+       },
+       "seconds": "2.73",
+       "signal": 0,
+       "stderr": "2026-12-27 09:40:12.487 metal_probe_simulator[3404:15637] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "triangleWithoutLayer": {
+       "exit": 0,
+       "result": {
+        "centre": [
+         255,
+         51,
+         102,
+         255
+        ],
+        "corner": [
+         0,
+         0,
+         255,
+         255
+        ],
+        "deviceClass": "MTLSimDevice"
+       },
+       "seconds": "1.20",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      }
+     },
+     "timestamps": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "milliseconds": [
+        "2.7049",
+        "0.6629",
+        "0.5394",
+        "0.4761",
+        "0.5034"
+       ],
+       "ordered": true,
+       "positive": true
+      },
+      "seconds": "0.31",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:09.742 metal_probe[1344:7291] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "triangle": {
+      "exit": 0,
+      "result": {
+       "centre": [
+        255,
+        51,
+        102,
+        255
+       ],
+       "corner": [
+        0,
+        0,
+        255,
+        255
+       ],
+       "deviceClass": "MTLDebugDevice"
+      },
+      "seconds": "1.09",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:07.152 metal_probe[1304:7138] Metal API Validation Enabled",
+      "timedOut": false
+     },
+     "validation.api": {
+      "assert": {
+       "exit": 0,
+       "seconds": "0.19",
+       "signal": 6,
+       "stderr": "2026-12-27 09:37:11.589 metal_probe[1354:7358] Metal API Validation Enabled\nprobe: before the wrong call\n-[MTLDebugRenderCommandEncoder validateCommonDrawErrors:instanceCount:baseInstance:maxVertexID:]:5870: failed assertion `Draw Errors Validation\nrenderPipelineState must be set.\n'",
+       "stdout": "",
+       "timedOut": false
+      },
+      "nslog": {
+       "exit": 0,
+       "seconds": "0.18",
+       "signal": 11,
+       "stderr": "2026-12-27 09:37:11.789 metal_probe[1355:7365] Metal API Validation Enabled\nprobe: before the wrong call\n2026-12-27 09:37:11.811 metal_probe[1355:7365] Draw Errors Validation\nrenderPipelineState must be set.",
+       "stdout": "",
+       "timedOut": false
+      },
+      "setenvInMain": {
+       "exit": 0,
+       "result": {
+        "deviceClass": "MTLDebugDevice",
+        "values": 1024,
+        "wrong": 0
+       },
+       "seconds": "0.23",
+       "signal": 0,
+       "stderr": "2026-12-27 09:37:11.368 metal_probe[1352:7349] Metal API Validation Enabled",
+       "timedOut": false
+      },
+      "withoutLayer": {
+       "exit": 0,
+       "result": {
+        "deviceClass": "AppleParavirtDevice",
+        "values": 1024,
+        "wrong": 0
+       },
+       "seconds": "0.32",
+       "signal": 0,
+       "stderr": "",
+       "timedOut": false
+      }
+     },
+     "validation.shader": {
+      "exit": 0,
+      "result": {
+       "deviceClass": "MTLDebugDevice",
+       "firstWrong": "texture 0, row 0: (0, 0, 0, 0), expected (0, 0, 0, 255)",
+       "pixels": 120,
+       "samplers": 16,
+       "textures": 30,
+       "wrong": 100
+      },
+      "seconds": "0.44",
+      "signal": 0,
+      "stderr": "2026-12-27 09:37:10.270 metal_probe[1347:7310] Metal API Validation Enabled\n2026-12-27 09:37:10.271 metal_probe[1347:7310] Metal GPU Validation Enabled",
+      "timedOut": false
+     }
+    },
+    "host": {
+     "arch": "arm64",
+     "imageVersion": "20261215.0569.1",
+     "model": "VirtualMac2,1",
+     "os": "Version 26.7.3 (Build 25G342)",
+     "xcode": "Xcode 26.6 Build version 17F113 "
+    },
+    "schema": 1,
+    "sourceSha256": "1458aa160833babf9f214bdaf0b3b53ac88101ad94cfae5a535ce13255b8a66a"
+   }
+  }
+ ]
+}
