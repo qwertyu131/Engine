@@ -52,6 +52,19 @@ float clampVolume(float v) {
     return std::clamp(v, 0.0f, kMaxVolume);
 }
 
+bool isFinite(const Vec3& v) {
+    return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
+}
+bool isFinite(const Spatial& s) {
+    return isFinite(s.position) && isFinite(s.velocity) && isFinite(s.direction) && std::isfinite(s.refDistance) &&
+           std::isfinite(s.maxDistance) && std::isfinite(s.rolloff) && std::isfinite(s.innerConeAngle) &&
+           std::isfinite(s.outerConeAngle) && std::isfinite(s.outerConeGain) && std::isfinite(s.dopplerFactor) &&
+           std::isfinite(s.occlusion);
+}
+bool isFinite(const Listener& l) {
+    return isFinite(l.position) && isFinite(l.velocity) && isFinite(l.forward) && isFinite(l.up);
+}
+
 } // namespace
 
 struct VoicesState {
@@ -271,6 +284,9 @@ Result<VoiceHandle> playSource(Audio::Impl& impl, VoiceSource source, const Play
         !std::isfinite(desc.fadeInSeconds)) {
         return usage("volume, pitch, pan and fadeInSeconds must be numbers");
     }
+    if (desc.spatial && !isFinite(*desc.spatial)) {
+        return usage("the values of `spatial` must be numbers");
+    }
     if (source.channels < 1 || source.channels > rt::kMaxChannels) {
         return usage(std::format("a sound to play has 1 to {} channels, not {}", rt::kMaxChannels, source.channels));
     }
@@ -425,7 +441,7 @@ std::optional<uint64_t> Audio::position(VoiceHandle voice) const {
 
 bool Audio::setSpatial(VoiceHandle voice, const Spatial& spatial) {
     VoiceInfo* v = find(*impl_, voice);
-    if (!v) {
+    if (!v || !isFinite(spatial)) {
         return false;
     }
     v->spatial = spatial;
@@ -434,6 +450,9 @@ bool Audio::setSpatial(VoiceHandle voice, const Spatial& spatial) {
 }
 
 void Audio::setListener(const Listener& listener) {
+    if (!isFinite(listener)) {
+        return;
+    }
     impl_->voicesState->listener = listener;
     impl_->send(rt::cmd::SetListener{listener});
 }

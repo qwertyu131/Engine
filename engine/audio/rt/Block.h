@@ -9,6 +9,8 @@
 //   SetOutputTap                 -> TapReleased, after the next SetOutputTap
 //   CreateBus (the slot)         -> BusReleased, after DestroyBus
 // Such an event is never lost: when the event queue is full, the real-time side keeps it and tries again at the next block.
+// Except EffectReleased and BinauralReleased after more than 8192 of them without an Audio::update: the owner of the effects and
+// binaurals frees what never came back when Audio ends (plan F17 D11).
 #include <engine/audio/Types.h>
 
 #include <array>

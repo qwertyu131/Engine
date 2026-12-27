@@ -56,7 +56,8 @@ void Mixer::emit(const EngineEvent& event) noexcept {
         return;
     }
     // Every voice slot and bus has one event at most, so there is always room for them. Effects and binaurals have none of their
-    // own: after 4096 in the queue and 4096 here, while nobody calls Audio::update, their owner keeps the next ones to its end.
+    // own: after 4096 in the queue and 4096 here, while nobody calls Audio::update, their owner keeps the next ones to its end
+    // (plan D11).
     const bool other = !std::holds_alternative<evt::VoiceEnded>(event) && !std::holds_alternative<evt::BusReleased>(event);
     if (other && waitingOthers_ == kEventCapacity) {
         return;

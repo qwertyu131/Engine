@@ -543,6 +543,46 @@ TEST_CASE("bad values") {
     CHECK(a->position(voice) == 800u); // pitch 8
 }
 
+TEST_CASE("bad values: a Spatial or a Listener that is not finite changes nothing") { // plan D12
+    const auto a = offline();
+    const SoundHandle sound = makePcm(*a, constant(10000));
+    const VoiceHandle voice = start(*a, sound);
+    a->update(0);
+    REQUIRE(implOf(*a).commands.waiting() == 0);
+    for (const float bad : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+        std::vector<Spatial> places;
+        for (Vec3 Spatial::*vector : {&Spatial::position, &Spatial::velocity, &Spatial::direction}) {
+            for (size_t i = 0; i < 3; ++i) {
+                (places.emplace_back().*vector)[i] = bad;
+            }
+        }
+        for (float Spatial::*value : {&Spatial::refDistance, &Spatial::maxDistance, &Spatial::rolloff, &Spatial::innerConeAngle,
+                                      &Spatial::outerConeAngle, &Spatial::outerConeGain, &Spatial::dopplerFactor,
+                                      &Spatial::occlusion}) {
+            places.emplace_back().*value = bad;
+        }
+        for (const Spatial& place : places) {
+            CHECK_FALSE(a->setSpatial(voice, place));
+            const auto refused = a->play(sound, {.spatial = place});
+            REQUIRE_FALSE(refused);
+            CHECK(refused.error().exitCode == 2);
+        }
+        for (Vec3 Listener::*vector : {&Listener::position, &Listener::velocity, &Listener::forward, &Listener::up}) {
+            for (size_t i = 0; i < 3; ++i) {
+                Listener listener;
+                (listener.*vector)[i] = bad;
+                a->setListener(listener);
+            }
+        }
+    }
+    CHECK(implOf(*a).commands.waiting() == 0);
+    CHECK(a->stats().realVoices == 1);
+    CHECK(a->setPan(voice, 0)); // still no 3D voice
+    a->setListener({});
+    CHECK(a->setSpatial(voice, {}));
+    CHECK(implOf(*a).commands.waiting() == 3);
+}
+
 // ------------------------------------------------------------------------------------------ channels, pan
 
 TEST_CASE("pan of a mono sound") {
@@ -706,7 +746,7 @@ TEST_CASE("slots") {
     CHECK(refused.error().exitCode == 2);
     CHECK(refused.error().message == "audio: no free voice");
     const VoiceHandle urgent = start(*a, sound, {.priority = 129});
-    // Equal voices: the older one wins (Decisions of Task 2), so the youngest is the lowest.
+    // Equal voices: the older one wins, so the youngest is the lowest (plan D10).
     CHECK(a->voiceState(voices[3]) == VoiceState::Ended);
     CHECK_FALSE(a->setVolume(voices[3], 1));
     CHECK(largestStep(left(*a, 1000)) <= 0.125f + 1e-6f); // the new voice starts at once, the old one fades
