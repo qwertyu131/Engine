@@ -99,10 +99,12 @@ struct FrameParams {
     std::function<Result<FgTexture>(FgTexture)> copyColor;
 };
 
-// The IBL environment of a scene: "builtin" or an .hdr file, filtered with `params`.
+// The IBL environment of a scene: "builtin" or an .hdr file, filtered with `params`, or the light of the asset (plan F8
+// Task 9, EXT_lights_image_based; AssetIbl.h), which takes the place of `source`.
 struct EnvironmentDesc {
     std::string source = "builtin";
     ibl::Params params;
+    int assetLight = -1; // ModelData::imageBasedLights
     bool operator==(const EnvironmentDesc&) const = default;
 };
 
@@ -367,7 +369,8 @@ private:
     std::vector<rhi::Handle> iblOwned_;              // IBL textures / samplers (released on setEnvironment)
     std::map<std::string, Resource> frameResources_; // IBL textures / samplers
     uint32_t specularMips_ = 0;                      // u_MipCount
-    std::optional<ShIrradiance> shIrradiance_;       // plan F8 Task 9: of environment_, made by the first frame that wants it
+    // Plan F8 Task 9: of environment_. The asset's light has them from the start, else the first frame that wants them does it.
+    std::optional<ShIrradiance> shIrradiance_;
     // Per node-primitive resources: Object cbuffer, joints (storage or T0 cbuffer), morph weights (storage).
     struct DrawResources {
         rhi::BufferHandle object, joints, morphWeights;

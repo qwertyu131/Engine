@@ -73,6 +73,9 @@ With the HDR path BLEND surfaces and splats are blended in linear light, before 
 | Change | Why |
 |---|---|
 | `r.IBL.DiffuseMode = SH` has an effect on every tier, read every frame; the capability row "IBL diffuse" is then On, "spherical harmonics, 9 coefficients". The default stays IrradianceMap | diffuse environment light without a cube texture; docs/scalability.md, "Diffuse environment light" |
+| `EXT_lights_image_based` is rendered: a scene with such a light uses it in place of `r.IBL.Environment`, `r.IBL.Rotation` and `r.IBL.DiffuseMode`. An asset that requires the extension loads now | the light belongs to the asset; docs/gltf-extensions.md says how it is read |
+| cvar `r.IBL.AssetLight` (1), read every frame; 0 ignores the extension. Reference mode forces 0 | glTF-Sample-Viewer ignores the extension |
+| capability row `EXT_lights_image_based`; with such a light the rows "IBL" and "IBL diffuse" name it | which light the scene has |
 
 ### F8 Task 10: ambient occlusion from depth
 

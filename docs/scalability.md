@@ -141,6 +141,8 @@ A glTF scene takes one of two paths to the output. The **direct path** tonemaps 
 
 `r.IBL.DiffuseMode=SH` takes the diffuse light of the environment from nine spherical harmonics coefficients in the frame's constants instead of a prefiltered cube. They are projected on the CPU from the environment itself, once per environment (`r.IBL.Resolution` is the size of the cube in between), so the first frame with SH takes longer. Against the prefiltered cube of Cannon_Exterior the largest difference is 1.6 % of the brightest value. The irradiance cube is still made; the mode only decides which of the two the shader reads. Reference mode uses the cube.
 
+A scene with an `EXT_lights_image_based` light has its own coefficients and its own prefiltered cube: with `r.IBL.AssetLight` = 1 (the default) neither the mode nor `r.IBL.SpecularSamples` matters to it, and `r.IBL.Resolution` only limits the cube of KHR_materials_sheen.
+
 ## Ambient occlusion (plan F8 Task 10)
 
 `r.AO.Mode = SSAO` darkens the environment light where the depth of the scene shows an occluder within `r.AO.Radius` (0.5 world units); `r.AO.Intensity` 0 turns it off without removing its cost. Both are read every frame. It costs one more depth pass over the opaque and MASK triangles, eight depth samples per pixel at half size and one pass at render size that averages 4 x 4 of them within a surface. The smaller of this value and the glTF occlusion texture counts, scaled by the material's `occlusionTexture.strength` (1 without a texture). Punctual lights, unlit and BLEND surfaces, splats and what is seen through transmission do not change. Tier 0 has no depth pass: the row "ambient occlusion" is then FALLBACK. No level turns it on.

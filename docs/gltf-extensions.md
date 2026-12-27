@@ -92,3 +92,25 @@ To be folded back into the spec by the reviewer phase.
 - `KHR_meshopt_compression`: spec §7.2 target, but **not listed** in the registry README at this commit. A spec folder exists but is not in the list: [extensions/2.0/Khronos/KHR_meshopt_compression/README.md](https://github.com/KhronosGroup/glTF/blob/da88a3bbbe168cc728eddf71fa5e1915cc2c0629/extensions/2.0/Khronos/KHR_meshopt_compression/README.md).
 - `EXT_texture_avif`: spec §7.2 target, but **not listed** in the registry README at this commit. No spec folder under extensions/2.0/Khronos or Vendor either.
 - `EXT_lights_image_based`: spec §7.2 optional ("status to be verified"); registry status: **Multi-Vendor**.
+
+## EXT_lights_image_based: how the renderer reads it
+
+The extension does not say how a texel holds radiance or which constants the coefficients include. Its only sample,
+`EnvironmentTest`, fits none of the usual readings (`python scripts/f08_ibl_model.py` measures them), so plan F8 Task 9 fixes
+one reading (`engine/renderer/AssetIbl.h`):
+
+- radiance of a texel = rgb decoded from sRGB, divided by alpha; every face image is upside down;
+- diffuse light in direction n = sum of coefficient x basis constant x polynomial(n) / pi, in the order l00, l1-1, l10, l11,
+  l2-2, l2-1, l20, l21, l22;
+- `rotation` turns the lookup direction, in the sense of `r.IBL.Rotation`; `intensity` scales both parts, times
+  `r.IBL.Intensity`;
+- mip 0 is roughness 0 and the last mip in the file is roughness 1; the Charlie cube of sheen is filtered from mip 0; the
+  background shows the cube.
+
+`r.IBL.AssetLight` = 0 ignores the extension, and so does reference mode, as glTF-Sample-Viewer does. A broken light is a
+warning and the asset loads without it, or exit code 2 when the file requires the extension. `specularImageSize` goes up to
+4096.
+
+**Known limit:** in `EnvironmentTest` the brightness of the coefficients does not match the brightness of the cube in this
+reading (the light comes from the same directions). Diffuse and mirroring surfaces of that sample are therefore not equally
+bright.

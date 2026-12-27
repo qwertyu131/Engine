@@ -87,6 +87,7 @@ constexpr ReferenceValue kReference[] = {
     {"r.AO.Radius", "0.5", "no effect without SSAO"},
     {"r.AO.Intensity", "1", "no effect without SSAO"},
     {"r.IBL.DiffuseMode", "IrradianceMap", "Sample-Viewer samples the Lambertian prefiltered cube"},
+    {"r.IBL.AssetLight", "0", "Sample-Viewer ignores EXT_lights_image_based"},
     {"r.Lighting.Clustered", "0", "Sample-Viewer loops over every light"},
     {"r.Instancing.Enable", "0", "Sample-Viewer draws every instance by itself (same pixels)"},
     {"r.Shadow.MergeCasters", "0", "reference mode has no shadows"},
@@ -178,6 +179,9 @@ const RenderCVars& renderCVars() {
         const auto boolean = [&](const char* name, bool def, const char* help) {
             return r.find(name) ? r.find(name) : r.registerBool(name, def, help);
         };
+        c.iblAssetLight = boolean("r.IBL.AssetLight", true,
+                                  "1 = a scene with an EXT_lights_image_based light is lit by it, in place of r.IBL.Environment and "
+                                  "r.IBL.Rotation; 0 = the extension is ignored");
         // Lighting / shadows (plan F3 Task 7). Defaults = the sg.* level 3 rows of Config/DefaultScalability.ini.
         c.referencePunctual = boolean("r.ReferenceMode.Punctual", false,
                                       "Reference mode: draw KHR_lights_punctual lights (Sample-Viewer usePunctual; the "

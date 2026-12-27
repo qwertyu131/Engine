@@ -206,12 +206,24 @@ struct Renderer::Impl {
 
     bool windowed() const { return desc.window.handle != nullptr; }
 
+    // Plan F8 Task 9: the scene's EXT_lights_image_based light, -1 = none.
+    static int sceneLight(const asset::ModelData& model, const scene::SceneInstance& scene) {
+        return scene.sceneIndex >= 0 && size_t(scene.sceneIndex) < model.scenes.size()
+                   ? model.scenes[size_t(scene.sceneIndex)].imageBasedLight
+                   : -1;
+    }
+
     // Reference mode first (it may change the cvars below), then the scene's environment.
-    renderer::EnvironmentDesc environmentDesc() {
+    renderer::EnvironmentDesc environmentDesc(const asset::ModelData& model, const scene::SceneInstance& scene) {
         for (std::string& line : renderer::applyReferenceMode()) {
             referenceLog.push_back(std::move(line));
         }
         renderer::EnvironmentDesc e;
+        if (const int light = sceneLight(model, scene); light >= 0 && renderer::renderCVars().iblAssetLight->getBool()) {
+            e.assetLight = light; // r.IBL.Environment is not read: its file need not exist
+            e.params.textureSize = iblParams().textureSize;
+            return e;
+        }
         e.source = environmentSource(renderer::renderCVars().environment->getString(), desc.assetDir);
         e.params = iblParams();
         return e;
@@ -355,6 +367,7 @@ struct Renderer::Impl {
             renderer::splatTotals(*assets.at(it->second.asset).model, *it->second.instance);
         in.splatCount = splats.splats;
         in.splatDegree = splats.shDegree;
+        in.sceneLight = sceneLight(*assets.at(it->second.asset).model, *it->second.instance) >= 0;
         return renderer::resolveCapabilities(in);
     }
 

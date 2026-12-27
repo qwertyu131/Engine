@@ -212,7 +212,7 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
         // IBL and pipelines are made here, on the first glTF scene, not at Renderer::create (a run with only
         // built-in scenes does the same GPU work as before the facade).
         std::vector<asset::Diagnostic> diags;
-        const renderer::EnvironmentDesc env = m.environmentDesc();
+        const renderer::EnvironmentDesc env = m.environmentDesc(*a.model, *s.instance);
         auto mr = renderer::ModelRenderer::create(*m.dev, m.desc.shaderDir, s.format, *a.model, *s.instance, env, diags, -1,
                                                   s.writeSet());
         for (const asset::Diagnostic& d : diags) {
@@ -651,7 +651,7 @@ Result<void> Renderer::renderFrame() {
         f = it->second.format;
         if (it->second.model) {
             // Reference mode / r.IBL.* changes since the last frame: rebuilt outside the frame.
-            if (auto r = it->second.model->setEnvironment(m.environmentDesc()); !r) {
+            if (auto r = it->second.model->setEnvironment(m.environmentDesc(*m.assets.at(it->second.asset).model, *it->second.instance)); !r) {
                 return r;
             }
         }

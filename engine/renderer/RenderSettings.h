@@ -9,6 +9,9 @@
 //   r.IBL.Resolution      int     256   iblSampler.textureSize (K-F); a power of two
 //   r.IBL.SpecularSamples int     1024  iblSampler.ggxSampleCount (K-F)
 //   r.IBL.DiffuseSamples  int     2048  iblSampler.lambertianSampleCount
+//   r.IBL.AssetLight      bool    1     (plan F8 Task 9) a scene with an EXT_lights_image_based light is lit by it (cube,
+//                                       coefficients, rotation; its intensity x r.IBL.Intensity) in place of
+//                                       r.IBL.Environment, .Rotation and .DiffuseMode; reference mode forces 0
 //   r.Exposure            float   1     u_Exposure
 //   r.Tonemap             string  PbrNeutral   PbrNeutral | Aces | None (shaders/post/tonemap.hlsl)
 //   r.Background          string  Environment  Environment (the blurred environment) | Color (r.Background.Color)
@@ -78,6 +81,7 @@ struct RenderCVars {
     CVar* specularSamples;
     CVar* diffuseSamples;
     CVar* iblDiffuseMode;    // plan F8 Task 9
+    CVar* iblAssetLight;     // r.IBL.AssetLight
     CVar* exposure;
     CVar* tonemap;
     CVar* background;

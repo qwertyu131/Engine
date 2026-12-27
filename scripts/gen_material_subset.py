@@ -83,8 +83,6 @@ IGNORED = {
 EXCLUDED: dict[str, str] = {
     "SpecGlossVsMetalRough": "archived KHR_materials_pbrSpecularGlossiness (not in spec §7.2; docs/gltf-extensions.md "
                              "Archived)",
-    "EnvironmentTest": "EXT_lights_image_based (its glTF-IBL variant; optional, spec §7.2): moved to F8 with the IBL "
-                       "work (plan F6 Global Constraints)",
 }
 # Plan F6 Task 9 (plan owner decision answer 4 of f06.t05 / f06.t06, 2026-12-05): models whose cases are hand-written
 # in tests/golden/f06/cases.json; the generator writes no second set for them.

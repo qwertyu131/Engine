@@ -144,11 +144,11 @@ class FakeTreeTest(unittest.TestCase):
     def test_exclusions_with_reasons_and_other_extensions(self):
         s = self.subset()
         ex = {x["name"]: x["reason"] for x in s["excluded"]}
-        self.assertEqual(sorted(ex), ["AnimF6", "Big", "Deferred", "EnvironmentTest", "SpecGlossVsMetalRough"])
+        self.assertEqual(sorted(ex), ["AnimF6", "Big", "Deferred", "SpecGlossVsMetalRough"])
         self.assertIn("anim_cases.json", ex["AnimF6"])
         self.assertIn("KHR_materials_pbrSpecularGlossiness", ex["SpecGlossVsMetalRough"])
-        self.assertIn("EXT_lights_image_based", ex["EnvironmentTest"])
-        self.assertIn("F8", ex["EnvironmentTest"])
+        # Plan F8 Task 9: EnvironmentTest has the light in its glTF-IBL variant only; the plain variant has no F6 extension.
+        self.assertNotIn("EnvironmentTest", {x["name"] for x in s["models"] + s["otherExtensions"]})
         self.assertIn("Task 9", ex["Deferred"])
         self.assertRegex(ex["Big"], r"^plain variant is \d+ bytes \(> 4096\)$")
         other = {x["name"]: x["extensions"] for x in s["otherExtensions"]}
@@ -273,7 +273,8 @@ class CommittedSubsetTest(unittest.TestCase):
         self.assertEqual(m["TextureTransformTest"]["task"], 2)
         self.assertEqual(m["MaterialsVariantsShoe"]["task"], 8)
         self.assertEqual(m["SimpleInstancing"]["reference"], "own")
-        self.assertTrue({"SpecGlossVsMetalRough", "EnvironmentTest", "AnimationPointerUVs", "CubeVisibility"} <= ex)
+        self.assertTrue({"SpecGlossVsMetalRough", "AnimationPointerUVs", "CubeVisibility"} <= ex)
+        self.assertNotIn("EnvironmentTest", ex | set(m))  # its light is in the glTF-IBL variant: goldens of f08
         self.assertEqual(m["TrafficCone"]["task"], 9)
         self.assertIn("TransmissionTest", m)  # KHR_xmp does not exclude it
         self.assertIn("ScatteringSkull", m)   # KHR_materials_scatter does not exclude it

@@ -1362,10 +1362,6 @@
       "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json, phase f06): plan F6 Task 9 renders it at its F4 timestamps, tests/golden/f06/anim_cases.json"
     },
     {
-      "name": "EnvironmentTest",
-      "reason": "EXT_lights_image_based (its glTF-IBL variant; optional, spec §7.2): moved to F8 with the IBL work (plan F6 Global Constraints)"
-    },
-    {
       "name": "IridescentDishWithOlives",
       "reason": "deferred F4 animated asset (tests/golden/f04/anim_subset.json, phase f06): plan F6 Task 9 renders it at its F4 timestamps, tests/golden/f06/anim_cases.json"
     },

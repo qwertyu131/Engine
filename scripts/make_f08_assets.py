@@ -241,6 +241,7 @@ def ibl_bad() -> dict[str, bytes]:
             png_stored(4, 2, bytes(32))).decode()),
         "size_zero": lambda d, light: light.update(specularImageSize=0),
         "size_three": lambda d, light: light.update(specularImageSize=3),
+        "size_8192": lambda d, light: light.update(specularImageSize=8192),
         "zero_rotation": lambda d, light: light.update(rotation=[0, 0, 0, 0]),
         "infinite_rotation": lambda d, light: light["rotation"].__setitem__(0, 1e300),
         "negative_intensity": lambda d, light: light.update(intensity=-1),
