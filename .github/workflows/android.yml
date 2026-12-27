@@ -1,7 +1,7 @@
 # F11 (plan F11 Task 1): the engine built with the Android NDK for arm64-v8a and x86_64. No emulator and no device here: the
-# test programs are linked statically (bionic and libc++ inside), so a plain Linux kernel runs them. The x86_64 ones run in the
-# build job, the arm64 ones on GitHub's arm64 machine. A static program has no dynamic loader, so nothing here loads a Vulkan
-# driver: the Vulkan backend is compiled and linked only.
+# test programs are linked statically (bionic and libc++ inside), so a plain Linux kernel runs them, x86_64 and arm64 each on a
+# machine of its kind. A static program has no dynamic loader, so nothing here loads a Vulkan driver: the Vulkan backend is
+# compiled and linked only.
 # The NDK is the one of the runner image; nothing is installed and no licence is accepted here.
 # Branch names do not match the filter of ci.yml ('f*').
 name: android
@@ -85,70 +85,56 @@ jobs:
           bin="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
           "$bin/llvm-readelf" -hdlW "$so" | grep -E 'Machine|NEEDED|LOAD'
           ! "$bin/llvm-readelf" -lW "$so" | awk '$1 == "LOAD" { print $NF }' | grep -vE '^0x(4000|10000)$'
-      - name: Test assets (glTF-Sample-Assets, glTF-Validator, environments, interactivity; pinned)
-        if: matrix.abi == 'x86_64'
-        run: |
-          fetch() { for i in 1 2 3; do python3 scripts/fetch_assets.py "$@" && return 0; sleep $((i * 20)); done; return 1; }
-          fetch
-          fetch --only interactivity-assets
-      - name: Unit tests on the kernel of this machine (x86_64)
-        if: matrix.abi == 'x86_64'
-        shell: bash
-        run: |
-          sudo mkdir -p /system/bin && sudo ln -sf /bin/sh /system/bin/sh # popen of bionic, for the glTF-Validator
-          TMPDIR=/tmp ctest --test-dir build/${{ matrix.preset }} -C Debug -j 4 --output-on-failure --output-junit "$PWD/junit.xml"
-      - name: Failed tests as annotations (readable without a login)
-        if: failure() && hashFiles('junit.xml') != ''
-        run: python3 scripts/ci_annotate_failures.py junit.xml
-      - name: Enough tests, none skipped
-        if: ${{ !cancelled() && hashFiles('junit.xml') != '' }}
-        run: python3 scripts/ci/check_junit.py junit.xml --min-tests 1
-      - name: Pack the test programs for the arm64 machine
-        if: matrix.abi == 'arm64-v8a'
+      - name: Pack the test programs (without debug information)
         run: |
           find build/${{ matrix.preset }} -path '*/_deps' -prune -o -type f \( -name CTestTestfile.cmake -o -perm -u+x \) -print > files.txt
           strip="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
           while read -r f; do if head -c 4 "$f" | grep -q ELF; then "$strip" --strip-debug "$f"; fi; done < files.txt
-          tar -czf android-arm64-tests.tar.gz -T files.txt && ls -lh android-arm64-tests.tar.gz && cat files.txt
+          tar -czf android-tests.tar.gz -T files.txt && ls -lh android-tests.tar.gz && cat files.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.abi == 'arm64-v8a'
         with:
-          name: android-arm64-tests
-          path: android-arm64-tests.tar.gz
+          name: android-tests-${{ matrix.abi }}
+          path: android-tests.tar.gz
           retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: android-build-${{ matrix.abi }}
-          path: |
-            build.log
-            junit.xml
+          path: build.log
           if-no-files-found: warn
 
-  # The arm64 programs on an arm64 processor: the code that an arm64 phone would run, but no Android system and no GPU.
-  arm64-tests:
-    name: unit tests (arm64-v8a, on arm64 Linux)
+  # The programs on a processor of their kind: the machine code that a phone or the emulator would run, but no Android system
+  # and no GPU.
+  tests:
+    name: unit tests (${{ matrix.abi }}, on Linux)
     needs: build
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, preset: android-vulkan, os: ubuntu-24.04-arm }
+          - { abi: x86_64, preset: android-vulkan-x64, os: ubuntu-24.04 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: android-arm64-tests
-      - name: Test assets
+          name: android-tests-${{ matrix.abi }}
+      - name: Test assets (glTF-Sample-Assets, glTF-Validator, environments, interactivity; pinned)
         run: |
           fetch() { for i in 1 2 3; do python3 scripts/fetch_assets.py "$@" && return 0; sleep $((i * 20)); done; return 1; }
           fetch
           fetch --only interactivity-assets
       - name: Unit tests
-        # Without unit.asset.conformance: it starts the glTF-Validator, which exists only for x86-64. It runs in the x86_64 job.
+        # arm64 without unit.asset.conformance: it starts the glTF-Validator, which exists only for x86-64.
         shell: bash
         run: |
           uname -m && lscpu | grep 'Model name'
-          tar -xzf android-arm64-tests.tar.gz
-          TMPDIR=/tmp ctest --test-dir build/android-vulkan -C Debug -j 4 -E '^unit\.asset\.conformance$' --output-on-failure --output-junit "$PWD/junit.xml"
+          sudo mkdir -p /system/bin && sudo ln -sf /bin/sh /system/bin/sh # popen of bionic, for the glTF-Validator
+          tar -xzf android-tests.tar.gz
+          skip=() && if [ '${{ matrix.abi }}' = arm64-v8a ]; then skip=(-E '^unit\.asset\.conformance$'); fi
+          TMPDIR=/tmp ctest --test-dir build/${{ matrix.preset }} -C Debug -j 4 "${skip[@]}" --output-on-failure --output-junit "$PWD/junit.xml"
       - name: Failed tests as annotations (readable without a login)
         if: failure() && hashFiles('junit.xml') != ''
         run: python3 scripts/ci_annotate_failures.py junit.xml
@@ -158,6 +144,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: android-tests-arm64
+          name: android-junit-${{ matrix.abi }}
           path: junit.xml
           if-no-files-found: warn
