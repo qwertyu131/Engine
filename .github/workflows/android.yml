@@ -2,7 +2,8 @@
 # test programs are linked statically (bionic and libc++ inside), so a plain Linux kernel runs them, x86_64 and arm64 each on a
 # machine of its kind. A static program has no dynamic loader, so nothing here loads a Vulkan driver: the Vulkan backend is
 # compiled and linked only.
-# The NDK is the one of the runner image; nothing is installed and no licence is accepted here.
+# The NDK is the one of the runner image; nothing is installed here. Google counts the use of its Android SDK as acceptance of
+# the SDK licence (plan F11, decision D2).
 # Branch names do not match the filter of ci.yml ('f*').
 name: android
 
