@@ -100,7 +100,23 @@ else()
     set(ENG_RHI_D3D11 OFF CACHE BOOL "Build the D3D11 RHI backend (Windows only)" FORCE)
     set(ENG_RHI_D3D12 OFF CACHE BOOL "Build the D3D12 RHI backend (Windows only)" FORCE)
 endif()
-find_package(Vulkan QUIET)
+if(ANDROID)
+    # The sysroot of the NDK has older headers (r29: 1.3.275). The pinned release of the licence files below is used, so that
+    # every platform compiles the same Vulkan-Headers (plan F11 Task 1). Apache-2.0 / MIT. Only include/ is used.
+    FetchContent_Declare(vulkan_headers
+        GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git
+        GIT_TAG        b5c8f996196ba4aa6d8f97e52b5d3b6e70f7e4e2 # vulkan-sdk-1.4.341.0
+        SOURCE_SUBDIR  _no_cmake_)
+    FetchContent_MakeAvailable(vulkan_headers)
+    set(Vulkan_VERSION 1.4.341)
+    if(NOT TARGET Vulkan::Headers)
+        add_library(eng_vulkan_headers INTERFACE)
+        add_library(Vulkan::Headers ALIAS eng_vulkan_headers)
+        target_include_directories(eng_vulkan_headers SYSTEM INTERFACE "${vulkan_headers_SOURCE_DIR}/include")
+    endif()
+else()
+    find_package(Vulkan QUIET)
+endif()
 if(TARGET Vulkan::Headers)
     option(ENG_RHI_VULKAN "Build the Vulkan RHI backend" ON)
 else()
@@ -281,6 +297,17 @@ FetchContent_Declare(fastgltf
     GIT_TAG        87cfbceeeda127ccc9092694279437b700046119 # v1.0.1
     SYSTEM)
 FetchContent_MakeAvailable(fastgltf)
+if(ENG_ANDROID_STATIC_PROGRAMS)
+    # fastgltf links libandroid (files inside an APK), which the NDK has only as a shared library: programs get the stub.
+    add_library(eng_android_asset_stub STATIC "${PROJECT_SOURCE_DIR}/tests/android/asset_manager_stub.c")
+    get_target_property(_eng_fastgltf_libs fastgltf INTERFACE_LINK_LIBRARIES)
+    if(NOT "$<LINK_ONLY:android>" IN_LIST _eng_fastgltf_libs)
+        message(FATAL_ERROR "fastgltf no longer links libandroid (${_eng_fastgltf_libs}): remove the stub")
+    endif()
+    list(REMOVE_ITEM _eng_fastgltf_libs "$<LINK_ONLY:android>")
+    set_property(TARGET fastgltf PROPERTY INTERFACE_LINK_LIBRARIES ${_eng_fastgltf_libs}
+        "$<LINK_ONLY:$<IF:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>,eng_android_asset_stub,android>>")
+endif()
 if(NOT TARGET eng_mikktspace)
     add_library(eng_mikktspace STATIC "${mikktspace_c_SOURCE_DIR}/mikktspace.c")
     target_include_directories(eng_mikktspace SYSTEM PUBLIC "${mikktspace_h_SOURCE_DIR}")
@@ -322,6 +349,10 @@ else()
 endif()
 if(CMAKE_CONFIGURATION_TYPES AND NOT MSVC) # Ninja Multi-Config
     list(APPEND _ljt_args "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}")
+endif()
+if(ANDROID) # without the toolchain file clang compiles for the build machine
+    list(APPEND _ljt_args "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}" "-DANDROID_ABI=${ANDROID_ABI}"
+        "-DANDROID_PLATFORM=${ANDROID_PLATFORM}")
 endif()
 if(MSVC)
     set(_ljt_lib "${ENG_LJT_PREFIX}/build/$<CONFIG>/turbojpeg-static.lib")

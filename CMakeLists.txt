@@ -60,6 +60,16 @@ if(MSVC AND CMAKE_GENERATOR MATCHES "Visual Studio")
     add_compile_options(/MP)
 endif()
 
+# Android programs without an Android system (plan F11 Task 1): linked statically with bionic, a plain Linux kernel of the same
+# CPU runs them, so CI runs the unit tests without an emulator. They cannot load a driver (no dynamic loader). Shared
+# libraries, the form an app loads, are linked as usual.
+if(ANDROID)
+    option(ENG_ANDROID_STATIC_PROGRAMS "Link the programs statically, to run them on a Linux kernel without Android" OFF)
+    if(ENG_ANDROID_STATIC_PROGRAMS)
+        add_link_options("$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-static>")
+    endif()
+endif()
+
 include(cmake/Dependencies.cmake)
 if(ENG_BUILD_SHADERC)
     include(cmake/ShaderTools.cmake)
@@ -122,6 +132,9 @@ if(ENG_BUILD_TESTS)
     add_subdirectory(tests/golden)
     if(WIN32)
         add_subdirectory(tests/viewer)
+    endif()
+    if(ANDROID)
+        add_subdirectory(tests/android)
     endif()
 endif()
 
