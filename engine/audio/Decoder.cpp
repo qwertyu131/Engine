@@ -2,9 +2,8 @@
 
 #include "audio/rt/Block.h"
 #include "audio/third_party/MiniaudioDecoders.h"
+#include "audio/third_party/StbVorbis.h"
 
-#define STB_VORBIS_HEADER_ONLY
-#include <stb_vorbis.c>
 #if ENG_AUDIO_OPUS
 #include <opusfile.h>
 #endif
@@ -175,7 +174,7 @@ private:
 
 class VorbisDecoder final : public Decoder {
 public:
-    ~VorbisDecoder() override { stb_vorbis_close(vorbis_); }
+    ~VorbisDecoder() override { eng_vorbis_close(vorbis_); }
     Result<void> open(std::unique_ptr<IByteSource> source) {
         if (source->size() > INT_MAX) {
             return failure("audio: a Vorbis file over 2 GB is not supported");
@@ -185,35 +184,26 @@ public:
             return failure("audio: cannot read the file");
         }
         int error = 0;
-        vorbis_ = stb_vorbis_open_memory(reinterpret_cast<const unsigned char*>(bytes_->data()), static_cast<int>(bytes_->size()),
-                                         &error, nullptr);
+        eng_vorbis_info info{};
+        vorbis_ = eng_vorbis_open(reinterpret_cast<const unsigned char*>(bytes_->data()), static_cast<int>(bytes_->size()), &info,
+                                  &error);
         if (!vorbis_) {
             return failure(std::format("audio: damaged or unsupported Vorbis file (stb_vorbis error {})", error));
         }
-        const stb_vorbis_info info = stb_vorbis_get_info(vorbis_);
-        info_ = {.frames = stb_vorbis_stream_length_in_samples(vorbis_),
-                 .channels = static_cast<uint32_t>(info.channels),
-                 .sampleRate = info.sample_rate,
-                 .format = "vorbis"};
+        info_ = {.frames = info.frames, .channels = info.channels, .sampleRate = info.sampleRate, .format = "vorbis"};
         order_ = vorbisChannelOrder(info_.channels);
         return {};
     }
 
 private:
     uint64_t decode(float* out, uint64_t frames) override {
-        const auto channels = static_cast<int>(info_.channels);
         const auto part = static_cast<int>(std::min<uint64_t>(frames, 1 << 16)); // the length is an int, in samples
-        return static_cast<uint64_t>(stb_vorbis_get_samples_float_interleaved(vorbis_, channels, out, part * channels));
+        return static_cast<uint64_t>(eng_vorbis_read(vorbis_, info_.channels, out, part));
     }
-    bool seekTo(uint64_t frame) override {
-        if (frame == 0) {
-            return stb_vorbis_seek_start(vorbis_) != 0;
-        }
-        return frame < info_.frames && stb_vorbis_seek(vorbis_, static_cast<unsigned>(frame)) != 0;
-    }
+    bool seekTo(uint64_t frame) override { return eng_vorbis_seek(vorbis_, frame) != 0; }
 
     Bytes bytes_;
-    stb_vorbis* vorbis_ = nullptr;
+    eng_vorbis* vorbis_ = nullptr;
 };
 
 #if ENG_AUDIO_OPUS

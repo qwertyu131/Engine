@@ -12,6 +12,8 @@
 #include "core/CVar.h"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -370,15 +372,138 @@ struct BitWriter { // Vorbis: the lowest bit first
     }
 };
 
-void addPage(std::vector<uint8_t>& file, const std::vector<uint8_t>& packet, uint8_t flags, uint8_t number) {
-    std::vector<uint8_t> page = {'O', 'g', 'g', 'S', 0, flags};
-    page.resize(26);
-    page[18] = number;
-    page.push_back(static_cast<uint8_t>(packet.size() / 255 + 1));
-    page.insert(page.end(), packet.size() / 255, 255);
-    page.push_back(static_cast<uint8_t>(packet.size() % 255));
-    file.insert(file.end(), page.begin(), page.end());
-    file.insert(file.end(), packet.begin(), packet.end());
+// Puts the right checksum on the page at `at`: stb_vorbis looks for the last page, and only there it wants one.
+void sealPage(std::span<uint8_t> file, size_t at) {
+    size_t size = 27 + size_t{file[at + 26]};
+    for (size_t i = 0; i < file[at + 26]; ++i) {
+        size += file[at + 27 + i];
+    }
+    std::fill_n(file.begin() + static_cast<ptrdiff_t>(at) + 22, 4, uint8_t{0});
+    uint32_t crc = 0;
+    for (const uint8_t byte : file.subspan(at, size)) {
+        crc ^= uint32_t{byte} << 24;
+        for (int i = 0; i < 8; ++i) {
+            crc = crc << 1 ^ (crc >> 31 ? 0x04C11DB7u : 0);
+        }
+    }
+    std::memcpy(file.data() + at + 22, &crc, 4);
+}
+
+void addPage(std::vector<uint8_t>& file, const std::vector<uint8_t>& lacing, const std::vector<uint8_t>& body, uint8_t flags,
+             uint8_t number, uint64_t granule) {
+    const size_t at = file.size();
+    file.insert(file.end(), {'O', 'g', 'g', 'S', 0, flags});
+    file.resize(at + 26);
+    std::memcpy(file.data() + at + 6, &granule, 8);
+    file[at + 18] = number;
+    file.push_back(static_cast<uint8_t>(lacing.size()));
+    file.insert(file.end(), lacing.begin(), lacing.end());
+    file.insert(file.end(), body.begin(), body.end());
+    sealPage(file, at);
+}
+
+// A page with one packet. `open`: the packet (n * 255 bytes) goes on in the next page.
+void addPage(std::vector<uint8_t>& file, const std::vector<uint8_t>& packet, uint8_t flags, uint8_t number, uint64_t granule = 0,
+             bool open = false) {
+    std::vector<uint8_t> lacing(packet.size() / 255, 255);
+    if (!open) {
+        lacing.push_back(static_cast<uint8_t>(packet.size() % 255));
+    }
+    addPage(file, lacing, packet, flags, number, granule);
+}
+
+struct VorbisSpec {
+    uint32_t channels = 1;
+    uint8_t blocks = 0xD8; // the exponents of the long and the short block: 8192 and 256
+    uint32_t residueType = 2, partSize = 1;
+    bool values = false;    // the residue has values; else it only has classes
+    bool coupled = false;   // the first two channels
+    bool noClasses = false; // the code book of the classes has 8 entries and no code for any of them
+};
+
+// The three headers of a Vorbis file with the smallest setup: one floor without partitions, one residue, one mapping, one mode with
+// long blocks. Each header has its page.
+std::vector<uint8_t> vorbisHeaders(const VorbisSpec& spec) {
+    std::vector<uint8_t> file;
+    BitWriter first;
+    first.put(1, 8);
+    first.text("vorbis");
+    first.put(0, 32); // version
+    first.put(spec.channels, 8);
+    first.put(48000, 32);
+    first.put(0, 64); // bit rates
+    first.put(0, 32);
+    first.put(spec.blocks, 8);
+    first.put(1, 8);
+    addPage(file, first.bytes, 2, 0);
+
+    BitWriter comment;
+    comment.put(3, 8);
+    comment.text("vorbis");
+    comment.put(0, 64);
+    comment.put(1, 8);
+    addPage(file, comment.bytes, 0, 1);
+
+    BitWriter setup;
+    setup.put(5, 8);
+    setup.text("vorbis");
+    setup.put(spec.values ? 1 : 0, 8); // code books - 1
+    setup.put(0x564342, 24);           // the book of the classes
+    setup.put(1, 16);                  // dimensions
+    setup.put(spec.noClasses ? 8 : 2, 24);
+    setup.put(0, 1); // not ordered
+    setup.put(spec.noClasses, 1);
+    setup.put(0, spec.noClasses ? 8 : 2 * 5); // sparse: no entry is used; else two codes of one bit
+    setup.put(0, 4);
+    if (spec.values) {
+        setup.put(0x564342, 24);
+        setup.put(2, 16);
+        setup.put(4, 24);
+        setup.put(0, 2);
+        for (int i = 0; i < 4; ++i) {
+            setup.put(1, 5); // two bits each
+        }
+        setup.put(2, 4);          // a table with a value per entry and dimension
+        setup.put(0, 32);         // minimum
+        setup.put(0x60A00001, 32); // step
+        setup.put(3, 4);
+        setup.put(0, 1);
+        for (uint64_t i = 0; i < 8; ++i) {
+            setup.put(i, 4);
+        }
+    }
+    setup.put(0, 6 + 16); // time
+    setup.put(0, 6);      // one floor
+    setup.put(1, 16);
+    setup.put(0, 5 + 2);
+    setup.put(8, 4); // range bits
+    const uint32_t blockSize = 1u << (spec.blocks >> 4);
+    setup.put(0, 6); // one residue
+    setup.put(spec.residueType, 16);
+    setup.put(0, 24);
+    setup.put(spec.residueType == 2 ? blockSize / 2 * spec.channels : blockSize / 2, 24);
+    setup.put(spec.partSize - 1, 24);
+    setup.put(0, 6 + 8); // one class
+    setup.put(spec.values ? 1 : 0, 3 + 1);
+    if (spec.values) {
+        setup.put(1, 8);
+    }
+    setup.put(0, 6 + 16); // one mapping
+    setup.put(0, 1);
+    setup.put(spec.coupled, 1);
+    if (spec.coupled) {
+        const int bits = std::bit_width(spec.channels - 1);
+        setup.put(0, 8);
+        setup.put(0, bits);
+        setup.put(1, bits);
+    }
+    setup.put(0, 2 + 3 * 8);
+    setup.put(0, 6); // one mode
+    setup.put(1, 1);
+    setup.put(0, 16 + 16 + 8);
+    setup.put(1, 1);
+    addPage(file, setup.bytes, 0, 2);
+    return file;
 }
 
 } // namespace
@@ -541,6 +666,112 @@ TEST_CASE("hostile: headers that lie") {
         const auto bytes = std::as_bytes(std::span(file));
         checkHostile(bytes);
         CHECK_FALSE(openBytes(bytes));
+    }
+    SUBCASE("Vorbis: 218 bytes that ask for megabytes of temporary memory for one block") {
+        for (uint32_t channels : {8u, 16u}) {
+            CAPTURE(channels);
+            std::vector<uint8_t> file = vorbisHeaders({.channels = channels});
+            addPage(file, std::vector<uint8_t>(8), 0, 3);
+            const auto bytes = std::as_bytes(std::span(file));
+            checkHostile(bytes);
+            const auto decoder = openBytes(bytes);
+            REQUIRE_FALSE(decoder);
+            CHECK(decoder.error().exitCode == 2);
+        }
+    }
+    SUBCASE("Vorbis: a code book of the classes without a code") {
+        std::vector<uint8_t> file = vorbisHeaders({.channels = 2, .partSize = 32, .noClasses = true});
+        for (uint8_t i = 0; i < 4; ++i) {
+            addPage(file, std::vector<uint8_t>(40, 0xFE), i == 3 ? 4 : 0, static_cast<uint8_t>(3 + i), 4096u * i);
+        }
+        checkHostile(std::as_bytes(std::span(file)));
+    }
+    SUBCASE("Vorbis: the last page has a time below zero, or zero") {
+        const std::vector<std::byte> ogg = readFile(kAssets / "tone.ogg");
+        for (uint64_t granule : {uint64_t{1} << 63, ~uint64_t{0} - 5, uint64_t{1} << 62, uint64_t{0}}) {
+            CAPTURE(granule);
+            std::vector<uint8_t> bad(ogg.size());
+            std::memcpy(bad.data(), ogg.data(), ogg.size());
+            const std::string_view mark = "OggS";
+            const auto last = std::ranges::find_end(bad, mark);
+            const auto at = static_cast<size_t>(last.begin() - bad.begin());
+            std::memcpy(bad.data() + at + 6, &granule, 8);
+            sealPage(bad, at);
+            const auto bytes = std::as_bytes(std::span(bad));
+            checkHostile(bytes);
+            auto decoder = openBytes(bytes); // as a stream reads it: nobody compares the length with a limit
+            REQUIRE(decoder);
+            CHECK((*decoder)->info().frames == 0);
+            std::vector<float> out(512);
+            CHECK((*decoder)->read(out.data(), 512) <= 512);
+        }
+    }
+    SUBCASE("Vorbis: a seek to a page on which no packet ends") {
+        std::vector<uint8_t> file = vorbisHeaders({.blocks = 0x88, .partSize = 32});
+        for (uint8_t i = 0; i < 8; ++i) { // 128 frames per packet; the one of page 2 goes on in page 3
+            const bool open = i == 2;
+            addPage(file, std::vector<uint8_t>(open ? 255 : 4), i == 3 ? 1 : i == 7 ? 4 : 0, static_cast<uint8_t>(3 + i), 128u * (i + 1u), open);
+        }
+        const auto bytes = std::as_bytes(std::span(file));
+        checkHostile(bytes);
+        for (uint64_t frame = 0; frame < 1200; frame += 50) {
+            auto decoder = openBytes(bytes);
+            REQUIRE(decoder);
+            CAPTURE(frame);
+            std::vector<float> out(512);
+            if ((*decoder)->seek(frame)) {
+                CHECK((*decoder)->read(out.data(), 512) <= 512);
+            }
+        }
+    }
+    SUBCASE("Vorbis: 1.5 MB of page headers that lead nowhere") {
+        std::vector<uint8_t> file = vorbisHeaders({.blocks = 0x88, .partSize = 32});
+        for (uint8_t i = 0; i < 8; ++i) {
+            addPage(file, std::vector<uint8_t>(60'000), 0, static_cast<uint8_t>(3 + i), 128u * (i + 1u));
+        }
+        for (int i = 0; i < 60'000; ++i) { // each names 56 KB of body
+            file.insert(file.end(), {'O', 'g', 'g', 'S', 0});
+            file.resize(file.size() + 22, 255);
+        }
+        file.resize(file.size() + 400);
+        addPage(file, std::vector<uint8_t>(4), 4, 200, 100'000);
+        const auto bytes = std::as_bytes(std::span(file));
+        checkHostile(bytes);
+        const auto start = std::chrono::steady_clock::now();
+        auto decoder = openBytes(bytes);
+        REQUIRE(decoder);
+        for (uint64_t frame : {uint64_t{500}, uint64_t{50'000}}) {
+            std::vector<float> out(512);
+            if ((*decoder)->seek(frame)) {
+                CHECK((*decoder)->read(out.data(), 512) <= 512);
+            }
+        }
+        CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < 1.0);
+    }
+    SUBCASE("Vorbis: noise behind every kind of setup") {
+        std::mt19937 random(17);
+        for (int i = 0; i < 200; ++i) {
+            const VorbisSpec spec = {.channels = 1 + random() % 8,
+                                     .blocks = std::array<uint8_t, 4>{0x88, 0xB8, 0xD8, 0xDD}[random() % 4],
+                                     .residueType = random() % 3,
+                                     .partSize = std::array<uint32_t, 4>{1, 3, 32, 128}[random() % 4],
+                                     .values = random() % 4 != 0,
+                                     .coupled = random() % 2 != 0,
+                                     .noClasses = random() % 8 == 0};
+            VorbisSpec valid = spec;
+            valid.coupled = spec.coupled && spec.channels > 1;
+            std::vector<uint8_t> file = vorbisHeaders(valid);
+            uint64_t granule = 0;
+            for (uint8_t page = 0; page < 6; ++page) {
+                std::vector<uint8_t> packet(1 + random() % 600);
+                std::ranges::generate(packet, [&] { return static_cast<uint8_t>(random()); });
+                packet[0] &= 0xFE; // audio
+                granule += random() % 5000;
+                addPage(file, packet, page == 5 ? 4 : 0, static_cast<uint8_t>(3 + page), granule);
+            }
+            CAPTURE(i);
+            checkHostile(std::as_bytes(std::span(file)));
+        }
     }
     CHECK(committedPeak() - before < size_t{128} << 20);
 }
@@ -723,6 +954,62 @@ TEST_CASE("start and seek in a stream") {
     CHECK(pull(*a, voice, 2500) == expected);
     voice.seek(3250); // behind the range: wraps into it
     CHECK(pull(*a, voice, 750) == slice(samplesOf(*a, memory), 2, 1250, 750));
+}
+
+TEST_CASE("Vorbis: a seek in a file of many pages") {
+    // tone.ogg has one page of sound. Here its packets are on many.
+    const std::vector<std::byte> ogg = readFile(kAssets / "tone.ogg");
+    std::vector<uint8_t> tone(ogg.size());
+    std::memcpy(tone.data(), ogg.data(), ogg.size());
+    const std::string_view mark = "OggS";
+    const auto at = static_cast<size_t>(std::ranges::find_end(tone, mark).begin() - tone.begin());
+    for (const size_t perPage : {size_t{1}, size_t{3}}) {
+        CAPTURE(perPage);
+        std::vector<uint8_t> file(tone.begin(), tone.begin() + static_cast<ptrdiff_t>(at));
+        const size_t count = tone[at + 26];
+        size_t next = at + 27 + count;
+        uint64_t time = 0, before = 0; // block sizes 256 and 2048, two modes: bit 1 of a packet says which
+        std::vector<uint8_t> lacing, body;
+        for (size_t i = 0; i < count; ++i) {
+            const uint8_t size = tone[at + 27 + i];
+            REQUIRE(size < 255);
+            const uint64_t block = tone[next] & 2 ? 2048 : 256;
+            time += i == 0 ? 0 : (before + block) / 4;
+            before = block;
+            lacing.push_back(size);
+            body.insert(body.end(), tone.begin() + static_cast<ptrdiff_t>(next), tone.begin() + static_cast<ptrdiff_t>(next + size));
+            next += size;
+            const bool end = i + 1 == count;
+            if (end || lacing.size() == perPage) {
+                addPage(file, lacing, body, end ? 4 : 0, static_cast<uint8_t>(3 + i), end ? 22050 : time);
+                lacing.clear();
+                body.clear();
+            }
+        }
+        CHECK(time >= 22050);
+        auto decoder = openBytes(std::as_bytes(std::span(file)));
+        REQUIRE(decoder);
+        CHECK((*decoder)->info().frames == 22050);
+        const std::vector<float> samples = decodeFile("tone.ogg").samples;
+        const auto all = decodeAll(**decoder, uint64_t{1} << 20);
+        REQUIRE(all);
+        CHECK(all->samples == samples);
+        std::vector<float> out(700);
+        for (uint64_t frame = 1; frame < 22050; frame += frame % 7 == 0 ? 61 : 37) {
+            CAPTURE(frame);
+            REQUIRE((*decoder)->seek(frame));
+            size_t got = 0;
+            while (got < out.size()) {
+                const auto n = static_cast<size_t>((*decoder)->read(out.data() + got, out.size() - got));
+                if (n == 0) {
+                    break;
+                }
+                got += n;
+            }
+            REQUIRE(got == std::min<size_t>(out.size(), 22050 - frame));
+            REQUIRE(std::equal(out.begin(), out.begin() + static_cast<ptrdiff_t>(got), samples.begin() + static_cast<ptrdiff_t>(frame)));
+        }
+    }
 }
 
 TEST_CASE("Opus: a seek goes to the right frame") {
