@@ -48,3 +48,8 @@ add_subdirectory(renderer)
 # Window + UI (plan F2 Task 6).
 add_subdirectory(platform)
 add_subdirectory(ui)
+
+# Audio (plan F17): a library of its own; the renderer does not link it.
+if(ENG_AUDIO)
+    add_subdirectory(audio)
+endif()

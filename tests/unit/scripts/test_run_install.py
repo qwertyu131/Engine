@@ -40,6 +40,19 @@ class InstallChecks(unittest.TestCase):
         self.assertIn("engine.lib holds libb.lib", self.ri.merged_lib_errors(ours + '"C:/b/libb.lib"\n', [self.entry])[0])
         self.assertIn("liba.lib, which is not merged", self.ri.merged_lib_errors("", [self.entry])[0])
 
+    def test_a_package_entry_is_not_part_of_engine_lib(self):
+        # Plan F17: the audio library is a package of its own; its licences are not in the install tree before Task 9.
+        audio = {"name": "b", "title": "B", "use": "linked", "package": "audio", "declares": ["b"], "libs": ["libb"], "files": [{}]}
+        entries = [self.entry, audio]
+        self.assertEqual(self.ri.license_errors(entries, ["a", "b"]), [])
+        self.assertEqual(self.ri.merged_lib_errors('"C:/b/liba.lib"\n', entries), [])
+        self.assertIn("engine.lib holds libb.lib", self.ri.merged_lib_errors('"C:/b/liba.lib"\n"C:/b/libb.lib"\n', entries)[0])
+        files = self.ri.expected_files(REPO, entries)
+        self.assertIn("licenses/a.txt", files)
+        self.assertNotIn("licenses/b.txt", files)
+        audio["package"] = "video"
+        self.assertIn("package 'video'", self.ri.license_errors(entries, ["a", "b"])[0])
+
     def test_an_internal_include_in_an_installed_header_fails(self):
         with TemporaryDirectory() as d:
             include = Path(d)

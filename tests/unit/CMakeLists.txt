@@ -1022,3 +1022,8 @@ if(ENG_ASAN AND MSVC)
         set_tests_properties(${_eng_tests} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
     endif()
 endif()
+
+# --- audio (F17) ------------------------------------------------------------------------------------
+if(ENG_AUDIO)
+    add_subdirectory(audio)
+endif()

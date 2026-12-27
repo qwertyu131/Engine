@@ -448,3 +448,68 @@ if(ENG_BUILD_TESTS)
         target_include_directories(eng_bcdec SYSTEM INTERFACE "${bcdec_SOURCE_DIR}")
     endif()
 endif()
+
+# --- audio (engine/audio, F17 Task 1) ---------------------------------------------------------------
+# Every hash was checked against the file or the publisher's list (plan F17 section 9).
+#   miniaudio 0.11.26 (commit 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6), public domain or MIT-0: device layer, WAV / FLAC / MP3.
+#   stb_vorbis 1.25, the stb commit of stb_image above, MIT or public domain.
+#   With ENG_AUDIO_OPUS: libogg 1.3.6 (tag commit be05b13e98b048f0b5a0f5fa8ce514d56db5f822), Opus 1.6.1 (tag commit
+#   22244de5a79bd1d6d623c32e72bf1954b56235be) and opusfile 0.12 (tag commit a55c164e9891a9326188b7d4d216ec9a88373739),
+#   BSD-3-Clause, the release archives of xiph.org. opusfile has no CMake project; its http.c (OpenSSL) is not built.
+if(ENG_AUDIO)
+    FetchContent_Declare(miniaudio_h
+        URL      https://raw.githubusercontent.com/mackron/miniaudio/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6/miniaudio.h
+        URL_HASH SHA256=6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e
+        DOWNLOAD_NO_EXTRACT TRUE
+        SOURCE_SUBDIR _no_cmake_)
+    FetchContent_Declare(miniaudio_license
+        URL      https://raw.githubusercontent.com/mackron/miniaudio/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6/LICENSE
+        URL_HASH SHA256=457f1b500e0adf6bc059edddfa78a2f62012e7c3bb43476c20e0bd23b25ba0eb
+        DOWNLOAD_NO_EXTRACT TRUE
+        SOURCE_SUBDIR _no_cmake_)
+    FetchContent_Declare(stb_vorbis_c
+        URL      https://raw.githubusercontent.com/nothings/stb/6b5799bae8a1fe3792691ef4b72ae26434c3e799/stb_vorbis.c
+        URL_HASH SHA256=97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764
+        DOWNLOAD_NO_EXTRACT TRUE
+        SOURCE_SUBDIR _no_cmake_)
+    FetchContent_MakeAvailable(miniaudio_h miniaudio_license stb_vorbis_c)
+    if(ENG_AUDIO_OPUS)
+        FetchContent_Declare(libogg
+            URL      https://downloads.xiph.org/releases/ogg/libogg-1.3.6.tar.gz
+            URL_HASH SHA256=83e6704730683d004d20e21b8f7f55dcb3383cdf84c0daedf30bde175f774638
+            EXCLUDE_FROM_ALL
+            SYSTEM)
+        set(OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+        set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+        set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+        set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(opus
+            URL      https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+            URL_HASH SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+            EXCLUDE_FROM_ALL
+            SYSTEM)
+        FetchContent_Declare(opusfile
+            URL      https://downloads.xiph.org/releases/opus/opusfile-0.12.tar.gz
+            URL_HASH SHA256=118d8601c12dd6a44f52423e68ca9083cc9f2bfe72da7a8c1acb22a80ae3550b
+            SOURCE_SUBDIR _no_cmake_)
+        # Another dependency includes CTest, which puts BUILD_TESTING=ON into the cache; Opus and libogg would add their tests to
+        # ours. A normal variable hides the cache entry for these projects only.
+        set(BUILD_TESTING OFF)
+        FetchContent_MakeAvailable(libogg opus opusfile)
+        unset(BUILD_TESTING)
+        if(NOT TARGET eng_opusfile)
+            add_library(eng_opusfile STATIC EXCLUDE_FROM_ALL
+                "${opusfile_SOURCE_DIR}/src/info.c"
+                "${opusfile_SOURCE_DIR}/src/internal.c"
+                "${opusfile_SOURCE_DIR}/src/opusfile.c"
+                "${opusfile_SOURCE_DIR}/src/stream.c")
+            target_include_directories(eng_opusfile SYSTEM PUBLIC "${opusfile_SOURCE_DIR}/include")
+            target_link_libraries(eng_opusfile PUBLIC Opus::opus Ogg::ogg)
+            if(MSVC)
+                target_compile_options(eng_opusfile PRIVATE /W0 /utf-8)
+            else()
+                target_compile_options(eng_opusfile PRIVATE -w)
+            endif()
+        endif()
+    endif()
+endif()

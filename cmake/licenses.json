@@ -1,5 +1,5 @@
 {
-  "comment": "Every dependency declared in cmake/Dependencies.cmake (plan F7 Task 8). use: linked = part of engine.lib or the apps, its licence is installed as licenses/<name>.txt; test / tool = never shipped. declares: the names in Dependencies.cmake. libs: its static libraries as merged into engine.lib (none for header-only code). files: root deps = <build>/_deps, repo = the source tree; from / to = the licence is a part of that file. tests/install/run_install.py checks all of it.",
+  "comment": "Every dependency declared in cmake/Dependencies.cmake (plan F7 Task 8). use: linked = part of engine.lib or the apps, its licence is installed as licenses/<name>.txt; test / tool = never shipped. declares: the names in Dependencies.cmake. libs: its static libraries as merged into engine.lib (none for header-only code). files: root deps = <build>/_deps, repo = the source tree; from / to = the licence is a part of that file. package: audio = part of the audio library, not of engine.lib (plan F17; installed from its Task 9 on). tests/install/run_install.py checks all of it.",
   "dependencies": [
     {"name": "bcdec", "use": "test", "declares": ["bcdec"]},
     {"name": "doctest", "use": "test", "declares": ["doctest"]},
@@ -39,6 +39,16 @@
     {"name": "vulkan-headers", "title": "Vulkan-Headers (Apache-2.0 or MIT), Copyright The Khronos Group Inc.: headers of the installed Vulkan SDK", "use": "linked", "declares": ["Vulkan", "vulkan_headers_license", "vulkan_headers_apache"], "libs": [],
      "files": [{"root": "deps", "path": "vulkan_headers_license-src/LICENSE.md"}, {"root": "deps", "path": "vulkan_headers_apache-src/Apache-2.0.txt"}]},
     {"name": "vulkan-memory-allocator", "title": "Vulkan Memory Allocator (MIT)", "use": "linked", "declares": ["vma"], "libs": [],
-     "files": [{"root": "deps", "path": "vma-src/LICENSE.txt"}]}
+     "files": [{"root": "deps", "path": "vma-src/LICENSE.txt"}]},
+    {"name": "libogg", "title": "libogg (BSD-3-Clause)", "use": "linked", "package": "audio", "declares": ["libogg"], "libs": ["ogg"],
+     "files": [{"root": "deps", "path": "libogg-src/COPYING"}]},
+    {"name": "miniaudio", "title": "miniaudio (public domain or MIT-0)", "use": "linked", "package": "audio", "declares": ["miniaudio_h", "miniaudio_license"], "libs": ["eng_miniaudio"],
+     "files": [{"root": "deps", "path": "miniaudio_license-src/LICENSE"}]},
+    {"name": "opus", "title": "Opus (BSD-3-Clause)", "use": "linked", "package": "audio", "declares": ["opus"], "libs": ["opus"],
+     "files": [{"root": "deps", "path": "opus-src/COPYING"}]},
+    {"name": "opusfile", "title": "opusfile (BSD-3-Clause)", "use": "linked", "package": "audio", "declares": ["opusfile"], "libs": ["eng_opusfile"],
+     "files": [{"root": "deps", "path": "opusfile-src/COPYING"}]},
+    {"name": "stb-vorbis", "title": "stb_vorbis (MIT or public domain)", "use": "linked", "package": "audio", "declares": ["stb_vorbis_c"], "libs": ["eng_stb_vorbis"],
+     "files": [{"root": "deps", "path": "stb_vorbis_c-src/stb_vorbis.c", "from": "This software is available under 2 licenses", "to": "OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."}]}
   ]
 }

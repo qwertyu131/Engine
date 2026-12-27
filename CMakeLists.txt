@@ -32,6 +32,14 @@ else()
     option(ENG_BUILD_SHADERC "Build the offline shader compiler tools/shaderc" OFF)
 endif()
 
+# The audio library engine::audio (plan F17), separate from the renderer. ON where its platform task is accepted.
+if(WIN32)
+    option(ENG_AUDIO "Build the audio library" ON)
+else()
+    option(ENG_AUDIO "Build the audio library" OFF)
+endif()
+option(ENG_AUDIO_OPUS "Audio library: decode Opus files" ON)
+
 # AddressSanitizer build (plan F3 Task 2 Review Focus 1: the malformed-file tests run under it). Applied to every
 # target, dependencies included, before any is declared (mixed ASan / non-ASan objects do not link on MSVC). MSVC:
 # /fsanitize=address is incompatible with /RTC1 (CMake's Debug default), which is removed here.

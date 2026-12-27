@@ -1,0 +1,23 @@
+#pragma once
+// The only way to include miniaudio.h (plan F17): its structures depend on these switches, so the implementation file and every
+// user need the same ones. ENG_AUDIO_TEST_BACKENDS=1 (engine_audio_test) leaves only the backend without hardware.
+#if ENG_AUDIO_TEST_BACKENDS
+#define MA_ENABLE_ONLY_SPECIFIC_BACKENDS
+#define MA_ENABLE_NULL
+#endif
+#define MA_NO_ENGINE
+#define MA_NO_NODE_GRAPH
+#define MA_NO_RESOURCE_MANAGER
+#define MA_NO_GENERATION
+#define MA_NO_ENCODING
+#include <miniaudio.h>
+
+#ifdef __cplusplus
+namespace eng::audio {
+
+// For every ma_* configuration that takes allocation callbacks. The test program puts counting ones here before it makes an Audio;
+// else they are miniaudio's defaults.
+ma_allocation_callbacks& miniaudioAllocations() noexcept;
+
+} // namespace eng::audio
+#endif

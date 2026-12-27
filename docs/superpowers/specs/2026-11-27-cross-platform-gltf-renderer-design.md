@@ -16,7 +16,7 @@ Kullanıcının öncelikleri:
 3. **Aç/kapat sistemi**: ek glTF özellikleri ve render özellikleri; (a) API/donanım desteğine göre otomatik, (b) Unreal benzeri settings sistemiyle elle açılıp kapanır.
 4. **Upscaler'lar**: DLSS, FSR, XeSS (ve Apple'da MetalFX) desteklendiği her yerde native entegrasyon.
 
-Bu bir **renderer**dır, oyun motoru değil (fizik, ses, oyun mantığı, editör kapsam dışı — bkz. §2.2).
+Bu bir **renderer**dır, oyun motoru değil (fizik, oyun mantığı, editör kapsam dışı — bkz. §2.2; ses ayrı ve isteğe bağlı bir kütüphanedir, renderer ona bağlı değildir — F17).
 
 ## 2. Hedefler
 
@@ -41,7 +41,7 @@ Bu bir **renderer**dır, oyun motoru değil (fizik, ses, oyun mantığı, editö
 - Headless, otomatik doğrulanabilir render (golden-image testleri) — her fazın kalite kapısı (bkz. §10).
 
 ### 2.2 Non-goals (kapsam dışı)
-- Oyun motoru alt sistemleri: fizik, ses, input-tabanlı oyun mantığı, scripting, networking.
+- Oyun motoru alt sistemleri: fizik, input-tabanlı oyun mantığı, scripting, networking. Ses: 2026-12-27'de kullanıcı isteğiyle kapsama alındı (F17), ayrı hedef engine::audio. glTF ses eklentileri (KHR_audio_graph: Proposal) ratified olana kadar kapsam dışı.
 - Editör / level editor. (Sadece bir **viewer** örnek uygulaması + debug UI: Dear ImGui.)
 - glTF **export**/yazma.
 - Konsol platformları (Xbox/PlayStation/Switch) — NDA SDK'ları gerektirir.
@@ -96,6 +96,7 @@ engine/
                #  post: tonemap/bloom/TAA), IBL, capability resolver
   upscale/     # IUpscaler arayüzü + dlss/ fsr/ xess/ metalfx/ (her biri koşullu derleme)
   settings/    # scalability grupları, preset'ler, ini katmanları
+  audio/       # isteğe bağlı ses kütüphanesi: aygıt, mikser, 3B ses, mikrofon (F17); renderer'dan bağımsız
 apps/
   viewer/      # örnek glTF viewer + ImGui debug UI (capability tablosu, cvar konsolu)
   headless/    # offscreen render → PNG (test kapısı)
@@ -309,9 +310,10 @@ Her faz: **hedef → çıktılar → kapı (gate)**. Kapı geçilmeden sonraki f
 | **F14 — Frame generation + RT extras (opsiyonel)** | DLSS-FG / FSR-FG / XeSS-FG, DXR/VK RT yansıma-gölge | bu makinede çalışan alt küme |
 | **F6b — Gaussian splatting** | `KHR_gaussian_splatting` (§7.2) | splat sample asset golden (Vulkan + D3D11) |
 | **F16 — Etkileşim** | `KHR_interactivity`, `KHR_node_hoverability`, `KHR_node_selectability` + facade olay API'si | Khronos interactivity test asset'leri; picking/hover unit testleri |
+| **F17 — Ses (isteğe bağlı kütüphane)** | aygıtlar, çalma, mikser, efektler, 3B ses, offline render, mikrofon; Windows çekirdeği, sonra Linux / Apple / Web / Android | hesaplanmış referans sinyallere karşı offline testler; null aygıt; gerçek donanım kullanıcı listesiyle |
 | **F15 — Gerçek Mac doğrulaması (ertelenmiş)** | kiralık Mac / kullanıcı Mac edinirse | Metal golden seti |
 
-Fazlar arası bağımlılık: F0 → F1 → F2 → F3 → {F4, F5} → F6 → F7 → F8 → F9; F10/F11/F12 F6 sonrasında paralel yürüyebilir; F13 F7 sonrası herhangi bir zaman.
+Fazlar arası bağımlılık: F0 → F1 → F2 → F3 → {F4, F5} → F6 → F7 → F8 → F9; F10/F11/F12 F6 sonrasında paralel yürüyebilir; F13 F7 sonrası herhangi bir zaman. F17 çekirdeği hemen başlayabilir; platform kısımları F10–F13'ü bekler.
 
 ## 12. İş akışı (Opus 5.5 uygular, Fable 5.2 kontrol eder)
 

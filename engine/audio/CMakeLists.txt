@@ -1,0 +1,122 @@
+# The audio library (plan F17), beside the renderer: it links engine::engine (cvars, log, jobs) and nothing of the renderer, and
+# nothing of the renderer links it. Two targets from one source list:
+#   engine_audio       (engine::audio) for programs
+#   engine_audio_test  for test programs: no hardware backend is compiled in, so a test cannot open a device
+set(ENG_AUDIO_SOURCES
+    include/engine/audio/Types.h
+    include/engine/audio/Audio.h
+    include/engine/audio/Capture.h
+    include/engine/audio/SceneAudio.h
+    include/engine/audio/Version.h
+    Impl.h
+    NotBuilt.h
+    Audio.cpp
+    Backend.h
+    NullBackend.cpp
+    Cvars.h
+    Cvars.cpp
+    Worker.h
+    Worker.cpp
+    rt/Spsc.h
+    rt/FrameRing.h
+    rt/Block.h
+    rt/Guard.h
+    rt/Guard.cpp
+    rt/Renderer.h
+    rt/Renderer.cpp
+    # Task 2
+    AudioVoices.cpp
+    rt/Mixer.h
+    rt/Mixer.cpp
+    rt/Voice.h
+    rt/Voice.cpp
+    rt/Bus.h
+    rt/Bus.cpp
+    rt/Resampler.h
+    rt/Resampler.cpp
+    # Task 3
+    AudioSounds.cpp
+    Decoder.h
+    Decoder.cpp
+    Sound.h
+    Sound.cpp
+    Stream.h
+    Stream.cpp
+    # Task 4
+    AudioEffects.cpp
+    rt/fx/Effect.h
+    rt/fx/Effect.cpp
+    rt/fx/Biquad.h
+    rt/fx/Biquad.cpp
+    rt/fx/Delay.h
+    rt/fx/Delay.cpp
+    rt/fx/Reverb.h
+    rt/fx/Reverb.cpp
+    rt/fx/Dynamics.h
+    rt/fx/Dynamics.cpp
+    # Task 5
+    SceneAudio.cpp
+    rt/Spatial.h
+    rt/Spatial.cpp
+    # Task 6
+    Capture.cpp
+    WavWriter.h
+    WavWriter.cpp
+    rt/Meter.h
+    rt/Meter.cpp
+    # Task 7
+    AudioDevices.cpp
+    system/MaBackend.h
+    system/MaBackend.cpp
+    system/DevicePoll.h
+    system/DevicePoll.cpp
+    system/Permission.h
+    third_party/Miniaudio.h
+    third_party/Miniaudio.cpp)
+if(WIN32)
+    list(APPEND ENG_AUDIO_SOURCES system/PermissionWin32.cpp)
+else()
+    message(FATAL_ERROR "ENG_AUDIO: this platform comes with plan F17 Tasks 11 to 14; configure with -DENG_AUDIO=OFF")
+endif()
+
+add_library(eng_stb_vorbis STATIC EXCLUDE_FROM_ALL third_party/stb_vorbis_impl.c)
+target_include_directories(eng_stb_vorbis SYSTEM PUBLIC "${stb_vorbis_c_SOURCE_DIR}")
+if(MSVC)
+    target_compile_options(eng_stb_vorbis PRIVATE /W0)
+else()
+    target_compile_options(eng_stb_vorbis PRIVATE -w)
+endif()
+
+function(eng_add_audio_library name miniaudio)
+    add_library(${miniaudio} STATIC EXCLUDE_FROM_ALL third_party/Miniaudio.h third_party/miniaudio_impl.c)
+    target_include_directories(${miniaudio} SYSTEM PUBLIC "${miniaudio_h_SOURCE_DIR}")
+    if(MSVC)
+        target_compile_options(${miniaudio} PRIVATE /W0 /utf-8)
+    else()
+        target_compile_options(${miniaudio} PRIVATE -w)
+    endif()
+
+    add_library(${name} STATIC ${ENG_AUDIO_SOURCES})
+    target_include_directories(${name} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_compile_features(${name} PUBLIC cxx_std_23)
+    target_link_libraries(${name} PUBLIC engine::engine PRIVATE ${miniaudio} eng_stb_vorbis)
+    if(ENG_AUDIO_OPUS)
+        target_link_libraries(${name} PRIVATE eng_opusfile)
+        target_compile_definitions(${name} PRIVATE ENG_AUDIO_OPUS=1)
+    endif()
+    if(MSVC)
+        target_compile_options(${name} PRIVATE /W4 /WX /permissive- /external:W0)
+    else()
+        target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+endfunction()
+
+eng_add_audio_library(engine_audio eng_miniaudio)
+add_library(engine::audio ALIAS engine_audio)
+
+if(ENG_BUILD_TESTS)
+    eng_add_audio_library(engine_audio_test eng_miniaudio_test)
+    target_compile_definitions(eng_miniaudio_test PUBLIC ENG_AUDIO_TEST_BACKENDS=1)
+    target_link_libraries(engine_audio_test PUBLIC eng_miniaudio_test) # the tests ask miniaudio for its backends
+    set_target_properties(engine_audio_test PROPERTIES EXCLUDE_FROM_ALL ON)
+endif()

@@ -276,6 +276,22 @@ Vulkan is slower in six of these seven passes. Diagnosis without validation laye
 | tests with default cvars | the renderer executables, those of F6b and F16 included, use `RendererTestMain.h`; without it: `test_binding_budget.cpp`, `test_capabilities.cpp`, `test_splat_math.cpp` (no rendering). Drivers of their own: `tests/viewer/run_viewer.py`, the headless tests of `tests/golden/CMakeLists.txt`; auto-detect is in `test_settings_churn.cpp` |
 | runner | `run_medium.py` has `--log`, `--cwd`, `--temp`, `--timeout` |
 
+## F17: Audio
+
+Plan: `docs/superpowers/plans/2026-12-27-f17-audio.md`. Branch `lane/f17-core`. No test, tool or command opens a real microphone or plays a sound; hardware checks are the user's manual list (plan, section 8).
+
+| ID | Task | Status | Evidence | Note |
+|---|---|---|---|---|
+| f17.t01 | Contracts, target, pins, offline skeleton | DONE, review pending | Commit `feat(audio): contracts, target, offline skeleton; spec: F17`. RED first: with the public headers moved away the test target fails with C1083 `engine/audio/Audio.h`; `test_run_install.py` with the old script reports `libb.lib, which is not merged into engine.lib`. The test files and the implementation were written before the first build, so the single cases were **not seen RED**. Verification (2026-12-27, Debug, shared machine): `audio_unit_tests` and `engine_audio` build with 0 warnings; ctest `unit.audio|install.licenses` 11 / 11, 0 skipped (logs build/f17/). `python -m unittest discover tests`: **not clean in this tree**, 404 tests, 9 failed or in error, 18 skipped: all 9 need glTF-Sample-Assets or the splat test assets, which this clone does not have; the same 9 fail at the base `6cf633f` (396 tests). `-DENG_AUDIO=OFF` in `build/f17-off` (configure only): no audio target, no audio source fetched. `git diff --stat 6cf633f` over the renderer directories of the plan: empty. The six downloads match the hashes of the plan, section 9. Library sizes, **Debug**: `engine_audio.lib` 24.3 MB, `eng_miniaudio.lib` 2.6 MB, `opus.lib` 2.9 MB, `eng_stb_vorbis.lib` 0.2 MB, `eng_opusfile.lib` 0.2 MB, `ogg.lib` 0.08 MB | **Open:** the Release sizes that Step 4 asks for are NOT MEASURED (this lane builds Debug only; Task 10 builds Release). ASan was not run. The hardware variant was built and never run. `ENG_AUDIO` is ON by default on Windows and OFF elsewhere: Step 4 needs it ON, decision A1 says ON only after the platform's task is accepted; question to the plan owner. BUILD_TESTING is hidden from Opus and libogg, because another dependency switches it on and five tests of Opus appeared in our ctest list. The first two builds of this task (about 45 s, 16:23) ran while lane `f08-ambient` held the bench lock (`dv.py`, from 16:22:27) |
+
+**What Task 1 freezes for the lanes** (public headers, `Backend.h`, `rt/Block.h`, `Impl.h`, `FakeBackend.h`):
+
+- `Audio.cpp` calls one set of hooks per task (list and order at the top of `Impl.h`). A task fills the bodies in its own files and keeps its state behind its own opaque pointer, so no lane edits `Audio.cpp` or `Impl.h`. A neutral body returns `audio: not built yet (F17 Task n)`; the task replaces the test case that pins it.
+- Every sound goes through `Impl::addSound`; the tests use `makePcm` (`AudioTestUtil.h`), so Task 2 does not need Task 3.
+- A pointer in a command belongs to the control side until the engine event that gives it back (list in `rt/Block.h`).
+- Additions to the interfaces in the plan: `Capture::id()` (the value of `Event::capture`), `IBackend::underruns()`, the third parameter of `createWithBackend` (jobs inside `update`, repeatable tests), the commands `SetBinaural` (Task 15) and `SetOutputTap` (Task 16), `rt::FrameRing` (Tasks 3 and 6), `rt::Meter` with its real body (Tasks 2 and 6 both need it).
+- The suites `audio.e2e.*` are registered by Task 8. A test there that an earlier task writes is reported as "pending Task 8", not as passed.
+
 ## Later phases (spec §11)
 
 | ID | Task | Status | Evidence | Note |
@@ -297,6 +313,7 @@ Vulkan is slower in six of these seven passes. Diagnosis without validation laye
 | f14 | Frame generation + RT extras (optional) | TODO | | |
 | f15 | Real Mac verification (deferred) | TODO | | K2 |
 | f16 | Interactivity (KHR_interactivity, KHR_node_selectability, KHR_node_hoverability) | DONE, ACCEPTED at `b4312a0` (plan owner, 2026-12-24, on the Fable final gate: all but the bench step passed in a fresh clone; bench evidence from `c0ca137` and `9b69b3b`, same headless code; plan section "Final gate"). CI: run 51593107838 started its jobs, macos-metal passed, linux and windows fail (open, branch `fix-ci-build`) | rows f16.t01..f16.t08; gate commit `4ab5b0e` (from scratch), again at `9b69b3b` (incremental), evidence in f16.t08 | Plan: `docs/superpowers/plans/2026-12-22-f16-interactivity.md` (8 tasks, 4 batches; branch `f16-interactivity`, built in parallel with F7 and F6b). Open: the Flocking margin of about 7 to 15 % (f16.t08); CI is PENDING-CI (run 51415231804 of `4ab5b0e`: linux and windows failed and macos-metal was cancelled without a runner and with 0 steps; annotation "The job was not started because your account is locked due to a billing issue."); Metal PENDING-CI (K2); D3D12 and Web run the f16 cases after the merge of those lanes; points and lines are not pickable (D7); XR controllers are only an index in the API; the merge points with F7 and F6b in the plan |
+| f17 | Audio (optional library `engine::audio`) | WIP (Task 1 of 18) | branch `lane/f17-core`, section "F17: Audio" | Plan: `docs/superpowers/plans/2026-12-27-f17-audio.md`. Independent of the renderer phases; the platform tasks wait for F10 to F13 |
 
 ## Standing notes
 

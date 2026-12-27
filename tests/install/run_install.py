@@ -52,6 +52,11 @@ def declared_dependencies(text: str) -> list[str]:
     return re.findall(r"\b(?:FetchContent_Declare|ExternalProject_Add|find_package)\s*\(\s*([A-Za-z0-9_]+)", code)
 
 
+def in_engine_lib(e: dict) -> bool:
+    """A linked entry without "package" is part of engine.lib or the apps; "package": "audio" (plan F17) is not installed yet."""
+    return e["use"] == "linked" and "package" not in e
+
+
 def license_errors(entries: list[dict], declared: list[str]) -> list[str]:
     errors = []
     named = [d for e in entries for d in e["declares"]]
@@ -61,6 +66,8 @@ def license_errors(entries: list[dict], declared: list[str]) -> list[str]:
     for e in entries:
         if e["use"] not in ("linked", "test", "tool"):
             errors.append(f"{e['name']}: use '{e['use']}'")
+        if e.get("package", "audio") != "audio":
+            errors.append(f"{e['name']}: package '{e['package']}'")
         if e["use"] == "linked" and not (e.get("title") and e.get("files") and "libs" in e):
             errors.append(f"{e['name']}: a linked dependency needs title, libs and files")
         for f in e.get("files", []):  # <name>-src: the fetched source of FetchContent_Declare(<name>)
@@ -78,7 +85,7 @@ def expected_files(repo: Path, entries: list[dict]) -> set[str]:
     files |= {"include/imgui.h", "include/imconfig.h", "lib/engine.lib", "bin/viewer.exe", "bin/headless.exe", "CHANGELOG.md"}
     files |= {f"lib/cmake/Engine/EngineConfig{v}.cmake" for v in ("", "Version")}
     files |= {f"shaders/{t}.shaderpack" for t in ("spirv", "dxbc", "dxil")}
-    files |= {f"licenses/{e['name']}.txt" for e in entries if e["use"] == "linked"}
+    files |= {f"licenses/{e['name']}.txt" for e in entries if in_engine_lib(e)}
     return files
 
 
@@ -97,7 +104,7 @@ def header_errors(include: Path) -> list[str]:
 
 
 def merged_lib_errors(rsp: str, entries: list[dict]) -> list[str]:
-    known = {lib for e in entries if e["use"] == "linked" for lib in e["libs"]}
+    known = {lib for e in entries if in_engine_lib(e) for lib in e["libs"]}
     merged = {Path(line.strip().strip('"').replace("\\", "/")).stem for line in rsp.splitlines() if line.strip()}
     third = {m for m in merged if not OUR_LIBS.match(m)}
     return [f"engine.lib holds {m}.lib, which no linked entry of licenses.json lists" for m in sorted(third - known)] + \
@@ -115,7 +122,7 @@ def check_tree(a, dist: Path) -> int:
     have = {f.relative_to(dist).as_posix() for f in dist.rglob("*") if f.is_file()}
     want = expected_files(REPO, entries)
     errors = [f"missing: {f}" for f in sorted(want - have)] + [f"not expected: {f}" for f in sorted(have - want)]
-    for e in (e for e in entries if e["use"] == "linked"):
+    for e in (e for e in entries if in_engine_lib(e)):
         f = dist / "licenses" / f"{e['name']}.txt"
         if f.is_file() and not re.search(r"copyright|licen[sc]e", f.read_text(encoding="utf-8", errors="replace")[200:], re.I):
             errors.append(f"licenses/{f.name} has no licence text")
