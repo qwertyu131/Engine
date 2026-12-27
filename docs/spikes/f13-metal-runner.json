@@ -17,6 +17,9 @@
    "reason": "The job was not acquired by Runner of type hosted even after multiple attempts"
   }
  ],
+ "remarks": [
+  "macos-15 job 161056558042, check simulator: \"no iPhone simulator is available\" is wrong; `simctl list` hit the 90 s limit of the probe (list.timedOut)."
+ ],
  "runs": [
   {
    "image": "macos-15",
