@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 
 MAX_DETAILS = 9
 MAX_CHARS = 3000
-DECISIVE = re.compile(r"error|fail|expected|actual|exception|assert|timeout|removed|not supported", re.IGNORECASE)
+DECISIVE = re.compile(r"^\s+(values|logged): | := |error|fail|expected|actual|exception|assert|timeout|removed|not supported", re.IGNORECASE)
 
 CRASH_FRAME = re.compile(r"\[crash\]\s+#\d+")  # tests/unit/common/CrashReport.cpp
 BUILD_ERROR = re.compile(r"error:|undefined reference|FAILED:|^Undefined symbols|referenced from:$|^ld: ", re.IGNORECASE)
