@@ -25,11 +25,16 @@ endif()
 
 option(ENG_BUILD_TESTS "Build unit tests" ON)
 set(ENG_TEST_TIMEOUT_SCALE 1 CACHE STRING "Factor on every time limit of the tests (cmake/TestTimeouts.cmake)")
-# shaderc is an offline Windows build tool (DXC/FXC/Tint toolchain of plan F1); other hosts skip it.
-if(WIN32)
+# shaderc is an offline build tool. Windows: every target (DXC/FXC/Tint toolchain of plan F1). Linux: SPIR-V and MSL, on
+# when the pinned DXC is there (plan F12 Task 3). Without it the variable is off but not cached, so the first configure
+# after the fetch turns it on. Other hosts: DXC has no build for them.
+if(WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "${PROJECT_SOURCE_DIR}/third_party/tools/dxc-linux/bin/dxc"))
     option(ENG_BUILD_SHADERC "Build the offline shader compiler tools/shaderc" ON)
-else()
-    option(ENG_BUILD_SHADERC "Build the offline shader compiler tools/shaderc" OFF)
+elseif(NOT DEFINED CACHE{ENG_BUILD_SHADERC})
+    set(ENG_BUILD_SHADERC OFF)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(STATUS "shaderc and the shaders are not built: no DXC (run python3 scripts/fetch_shader_tools.py)")
+    endif()
 endif()
 
 # AddressSanitizer build (plan F3 Task 2 Review Focus 1: the malformed-file tests run under it). Applied to every
@@ -73,7 +78,11 @@ if(ENG_BUILD_SHADERC)
     set(ENG_SHADER_LIB_DIR "${CMAKE_BINARY_DIR}/shaders")
     # The runtime targets of the RHI backends (engine/rhi ShaderLibrary.h shaderTarget): the library, its packs and the
     # RHI test shaders (tests/unit/CMakeLists.txt) use this one list (plan F7 Task 1).
-    set(ENG_RHI_SHADER_TARGETS "spirv,dxbc,dxil")
+    if(WIN32)
+        set(ENG_RHI_SHADER_TARGETS "spirv,dxbc,dxil")
+    else()
+        set(ENG_RHI_SHADER_TARGETS "spirv") # the Vulkan backend is the only one
+    endif()
     file(GLOB_RECURSE ENG_SHADER_INPUTS CONFIGURE_DEPENDS
         "${PROJECT_SOURCE_DIR}/shaders/*.hlsl" "${PROJECT_SOURCE_DIR}/shaders/*.hlsli" "${PROJECT_SOURCE_DIR}/shaders/*.json")
     add_custom_command(

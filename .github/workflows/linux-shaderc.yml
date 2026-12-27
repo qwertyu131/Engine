@@ -27,11 +27,65 @@ jobs:
           for i in 1 2 3; do sudo apt-get update && break; sleep $((i * 20)); done
           sudo apt-get install -y ninja-build clang-20 spirv-tools
           dpkg-query -W ninja-build clang-20 spirv-tools
-      - name: Configure
-        run: for i in 1 2 3; do cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DENG_BUILD_SHADERC=ON && exit 0; sleep $((i * 60)); done; exit 1
+      - name: Shader toolchain (DXC; checks spirv-val)
+        run: for i in 1 2 3; do python3 scripts/fetch_shader_tools.py && exit 0; sleep $((i * 20)); done; exit 1
+      - name: Configure (ENG_BUILD_SHADERC is on by itself when the DXC is there)
+        run: for i in 1 2 3; do cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 && exit 0; sleep $((i * 60)); done; exit 1
       - name: Build shaderc and its tests (Debug)
         shell: bash
         run: cmake --build --preset linux-clang --config Debug --target shaderc shaderc_unit_tests shaderc_process_tests -- -k 0 2>&1 | tee build.log
       - name: Build errors as annotations (readable without a login)
         if: failure() && hashFiles('build.log') != ''
         run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: Python tests of the shader scripts
+        run: python3 -m unittest tests/unit/scripts/test_compare_trees.py tests/unit/scripts/test_fetch_shader_tools.py tests/unit/scripts/test_compile_shaders.py tests/unit/scripts/test_msl_artifacts.py
+      - name: shaderc tests (none may be skipped)
+        run: |
+          ctest --test-dir build/linux-clang -C Debug -j 4 -R shaderc --no-tests=error --output-on-failure --output-junit "$PWD/junit.xml"
+          python3 - <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          cases = list(ET.parse("junit.xml").getroot().iter("testcase"))
+          bad = [c.get("name") for c in cases if c.get("status") != "run"]
+          print(f"::notice title=ctest -R shaderc::{len(cases)} tests, not run or failed: {bad or 'none'}%0A" + " ".join(c.get("name") for c in cases))
+          sys.exit(bool(bad))
+          PY
+      - name: Failed tests as annotations (readable without a login)
+        if: failure() && hashFiles('junit.xml') != ''
+        run: python3 scripts/ci_annotate_failures.py junit.xml
+      - name: The shader library, SPIR-V and MSL
+        shell: bash
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/compile_shaders.py --library shaders/library.json --targets spirv --out build/shaders | tee compile.log
+          python3 scripts/compile_shaders.py --library shaders/library.json --targets msl --out build/shaders-msl | tee -a compile.log
+          python3 - <<'PY'
+          print("::notice title=compile_shaders::" + open("compile.log").read().strip().replace("\n", "%0A"))
+          PY
+      - name: The build step `shaders` (library and pack)
+        shell: bash
+        if: ${{ !cancelled() }}
+        run: |
+          cmake --build --preset linux-clang --config Debug --target shaders
+          python3 scripts/compare_trees.py build/shaders build/linux-clang/shaders | tail -5
+          ls -l build/linux-clang/shaders/spirv.shaderpack
+      - name: Digests for the comparison with a Windows tree (annotations, readable without a login)
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          for root, suffix in (("shaders", ".spv"), ("shaders", ".refl.json"), ("shaders-msl", ".metal"), ("shaders-msl", ".refl.json")):
+              base = Path("build") / root
+              names = sorted(p.relative_to(base).as_posix() for p in base.rglob("*" + suffix))
+              sums = [hashlib.sha256((base / n).read_bytes()).hexdigest() for n in names]
+              total = hashlib.sha256("".join(f"{n} {s}\n" for n, s in zip(names, sums)).encode()).hexdigest()
+              print(f"::notice title=digest {root} {suffix}::{len(names)} files {total} " + "".join(s[:6] for s in sums))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: shaders-linux
+          path: |
+            build/shaders
+            build/shaders-msl
+            junit.xml

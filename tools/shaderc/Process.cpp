@@ -1,8 +1,5 @@
+// runProcess on Windows (CreateProcessW). ProcessPosix.cpp is the other host, ProcessCommon.cpp the shared part.
 #include "Process.h"
-
-#include <atomic>
-#include <fstream>
-#include <stdexcept>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -15,17 +12,6 @@
 namespace fs = std::filesystem;
 
 namespace eng::sc {
-
-fs::path fromUtf8(std::string_view utf8) {
-    return fs::path(std::u8string(utf8.begin(), utf8.end()));
-}
-
-std::string toUtf8(const fs::path& p) {
-    const std::u8string s = p.u8string();
-    return std::string(s.begin(), s.end());
-}
-
-Arg::Arg(std::string_view utf8) : value(fromUtf8(utf8).wstring()) {}
 
 namespace {
 
@@ -108,50 +94,6 @@ std::expected<ProcessResult, std::string> runProcess(const fs::path& exe, const 
     CloseHandle(pi.hThread);
     result.exitCode = static_cast<int>(code);
     return result;
-}
-
-TempDir::TempDir() {
-    static std::atomic<unsigned> counter{0};
-    const fs::path base = fs::temp_directory_path() / "eng-shaderc";
-    for (int attempt = 0;; ++attempt) {
-        if (attempt == 1000) {
-            throw std::runtime_error("shaderc: cannot create a temp directory under '" + toUtf8(base) + "'");
-        }
-        fs::path candidate = base / (std::to_string(GetCurrentProcessId()) + "-" + std::to_string(counter++) + "-" +
-                                     std::to_string(GetTickCount64()));
-        std::error_code ec;
-        fs::create_directories(base, ec);
-        if (fs::create_directory(candidate, ec)) {
-            path_ = std::move(candidate);
-            return;
-        }
-    }
-}
-
-TempDir::~TempDir() {
-    std::error_code ec;
-    fs::remove_all(path_, ec);
-}
-
-std::expected<std::vector<uint8_t>, std::string> readFile(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary);
-    if (!f) {
-        return std::unexpected("cannot read '" + toUtf8(p) + "'");
-    }
-    std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    return data;
-}
-
-std::expected<void, std::string> writeFile(const fs::path& p, const void* data, size_t size) {
-    std::ofstream f(p, std::ios::binary | std::ios::trunc);
-    if (!f) {
-        return std::unexpected("cannot write '" + toUtf8(p) + "'");
-    }
-    f.write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
-    if (!f) {
-        return std::unexpected("write failed for '" + toUtf8(p) + "'");
-    }
-    return {};
 }
 
 } // namespace eng::sc

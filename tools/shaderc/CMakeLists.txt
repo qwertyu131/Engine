@@ -1,13 +1,20 @@
 # Offline shader compiler (plan F1 Task 2): library `shaderc_core` + CLI `shaderc`.
 # HLSL -> DXC -> DXIL / SPIR-V; SPIR-V -> SPIRV-Cross (library) -> MSL / GLSL ES / HLSL SM5 (-> FXC -> DXBC);
-# SPIR-V -> Tint -> WGSL. Windows-only (CreateProcessW, FXC); see ENG_BUILD_SHADERC.
+# SPIR-V -> Tint -> WGSL. Linux: the SPIR-V and MSL targets only (no FXC, no Tint; plan F12 Task 3); see
+# ENG_BUILD_SHADERC.
 #
 # C++23 for these targets only (std::expected, as tools/golden); the `engine` library stays C++20.
+if(WIN32)
+    set(ENG_SHADERC_PROCESS Process.cpp)
+else()
+    set(ENG_SHADERC_PROCESS ProcessPosix.cpp)
+endif()
 add_library(shaderc_core STATIC
     Targets.h
     Targets.cpp
     Process.h
-    Process.cpp
+    ProcessCommon.cpp
+    ${ENG_SHADERC_PROCESS}
     Compiler.h
     Compiler.cpp
     Reflection.h

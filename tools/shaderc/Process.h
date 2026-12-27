@@ -1,6 +1,7 @@
 #pragma once
-// Child processes and temp files for shaderc. Arguments are passed as UTF-16 (CreateProcessW), so
-// non-ASCII paths reach the tools intact; never system()/_popen (ANSI codepage).
+// Child processes and temp files for shaderc. Arguments are passed in the native form of a path: UTF-16 on Windows
+// (CreateProcessW, Process.cpp), bytes elsewhere (posix_spawn, ProcessPosix.cpp), so non-ASCII paths reach the tools
+// intact; never system()/_popen (ANSI codepage, shell quoting).
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -15,15 +16,15 @@ std::string toUtf8(const std::filesystem::path& p);
 
 // One command-line argument: either UTF-8 text or a path.
 struct Arg {
-    std::wstring value;
+    std::filesystem::path::string_type value; // wchar_t on Windows, char elsewhere
     Arg(const char* utf8) : Arg(std::string_view(utf8)) {}
     Arg(std::string_view utf8);
     Arg(const std::string& utf8) : Arg(std::string_view(utf8)) {}
-    Arg(const std::filesystem::path& p) : value(p.wstring()) {}
+    Arg(const std::filesystem::path& p) : value(p.native()) {}
 };
 
 struct ProcessResult {
-    int exitCode = -1;
+    int exitCode = -1; // 128 + signal for a child that a signal ended (not on Windows)
     std::string output; // stdout + stderr, as the tool wrote it
 };
 
@@ -31,7 +32,7 @@ struct ProcessResult {
 std::expected<ProcessResult, std::string> runProcess(const std::filesystem::path& exe, const std::vector<Arg>& args,
                                                      const std::filesystem::path& cwd);
 
-// Unique directory under %TEMP%/eng-shaderc, removed on destruction.
+// Unique directory under %TEMP%/eng-shaderc (Linux: $TMPDIR or /tmp, eng-shaderc-<uid>), removed on destruction.
 class TempDir {
 public:
     TempDir();

@@ -92,14 +92,14 @@ TEST_SUITE("shaderc") {
 
 TEST_CASE("bindings_ok: identical (name, kind, space, index) on every target, convention-derived target bindings") {
     const fs::path src = test::shaderSrc("test/bindings_ok.hlsl");
-    // TIER=0: all 7 targets. TIER=1 adds storage buffers: every target except GLSL ES 3.00.
+    // TIER=0: every target of the host. TIER=1 adds storage buffers: every target except GLSL ES 3.00.
     for (int tier : {0, 1}) {
         for (const auto& [entry, stage] : kEntries) {
             CAPTURE(tier);
             CAPTURE(entry);
             std::set<Binding> first;
             bool haveFirst = false;
-            for (Target t : kAllTargets) {
+            for (Target t : test::hostTargets()) {
                 if (tier >= 1 && t == Target::GLSL_ES300) {
                     continue;
                 }
@@ -150,6 +150,7 @@ TEST_CASE("bindings_ok: identical (name, kind, space, index) on every target, co
     }
 }
 
+#ifdef _WIN32
 TEST_CASE("bindings_ok: emitted WGSL and GLSL ES 3.20 carry the convention's bindings") {
     const fs::path src = test::shaderSrc("test/bindings_ok.hlsl");
     auto wgsl = compile(request(src, "PSMain", Stage::Fragment, Target::WGSL, 0), test::tools());
@@ -167,11 +168,12 @@ TEST_CASE("bindings_ok: emitted WGSL and GLSL ES 3.20 carry the convention's bin
     CHECK(es->text.find("layout(binding = 32, std140) uniform type_Material") != std::string::npos);
     CHECK(es->text.find("layout(binding = 16, std140) uniform type_Pass") != std::string::npos);
 }
+#endif
 
 TEST_CASE("bindings_collide: b0 and t0 in one space is rejected on every target, for both stages") {
     const fs::path src = test::shaderSrc("test/bindings_collide.hlsl");
     for (const auto& [entry, stage] : kEntries) {
-        for (Target t : kAllTargets) {
+        for (Target t : test::hostTargets()) {
             CAPTURE(entry);
             CAPTURE(toString(t));
             auto r = compile(request(src, entry, stage, t), test::tools());
@@ -183,6 +185,7 @@ TEST_CASE("bindings_collide: b0 and t0 in one space is rejected on every target,
 
 TEST_CASE("needs_storage: StructuredBuffer is rejected on GLSL ES 3.00 by name, accepted elsewhere") {
     const fs::path src = test::shaderSrc("test/needs_storage.hlsl");
+#ifdef _WIN32
     auto es300 = compile(request(src, "VSMain", Stage::Vertex, Target::GLSL_ES300, 1), test::tools());
     REQUIRE_FALSE(es300.has_value());
     CHECK(es300.error() == "target glsl-es300 does not support storage buffers (TIER=1)");
@@ -190,8 +193,9 @@ TEST_CASE("needs_storage: StructuredBuffer is rejected on GLSL ES 3.00 by name, 
     auto noTier = compile(request(src, "VSMain", Stage::Vertex, Target::GLSL_ES300), test::tools());
     REQUIRE_FALSE(noTier.has_value());
     CHECK(noTier.error() == "target glsl-es300 does not support storage buffers (TIER undefined)");
+#endif
 
-    for (Target t : {Target::SPIRV, Target::DXIL, Target::DXBC, Target::MSL, Target::GLSL_ES320, Target::WGSL}) {
+    for (Target t : test::onHost({Target::SPIRV, Target::DXIL, Target::DXBC, Target::MSL, Target::GLSL_ES320, Target::WGSL})) {
         CAPTURE(toString(t));
         auto r = compile(request(src, "VSMain", Stage::Vertex, t, 1), test::tools());
         REQUIRE_MESSAGE(r.has_value(), (r.has_value() ? std::string() : r.error()));
@@ -204,6 +208,7 @@ TEST_CASE("needs_storage: StructuredBuffer is rejected on GLSL ES 3.00 by name, 
 
 TEST_CASE("needs_storage: a vertex-stage storage write is rejected on WGSL and GLSL ES 3.00") {
     const fs::path src = test::shaderSrc("test/needs_storage.hlsl");
+#ifdef _WIN32
     auto wgsl = compile(request(src, "VSWrite", Stage::Vertex, Target::WGSL, 1), test::tools());
     REQUIRE_FALSE(wgsl.has_value());
     CHECK(wgsl.error() == "target wgsl does not support read-write storage in the vertex stage (TIER=1)");
@@ -212,6 +217,7 @@ TEST_CASE("needs_storage: a vertex-stage storage write is rejected on WGSL and G
     REQUIRE_FALSE(es300.has_value());
     CHECK(es300.error() == "target glsl-es300 does not support storage buffers (TIER=1)");
 
+#endif
     auto spirv = compile(request(src, "VSWrite", Stage::Vertex, Target::SPIRV, 1), test::tools());
     REQUIRE_MESSAGE(spirv.has_value(), (spirv.has_value() ? std::string() : spirv.error()));
     CHECK(bindingSet(spirv->reflection) == std::set<Binding>{{"vertexOut", "storage_rw", 3, 1}});
@@ -219,7 +225,7 @@ TEST_CASE("needs_storage: a vertex-stage storage write is rejected on WGSL and G
 
 TEST_CASE("glsl_array_overflow: a range past index 15 and unbounded arrays are rejected on GLSL targets only") {
     const fs::path src = test::shaderSrc("test/glsl_array_overflow.hlsl");
-    for (Target t : {Target::GLSL_ES320, Target::GLSL_ES300}) {
+    for (Target t : test::onHost({Target::GLSL_ES320, Target::GLSL_ES300})) {
         CAPTURE(toString(t));
         auto r = compile(request(src, "PSMain", Stage::Fragment, t, 0), test::tools());
         REQUIRE_FALSE(r.has_value());
@@ -229,7 +235,7 @@ TEST_CASE("glsl_array_overflow: a range past index 15 and unbounded arrays are r
         CHECK(u.error() == "binding range t0..(unbounded) exceeds 16 per space for " + toString(t));
     }
     // The same ranges are fine where (space, index) is not flattened.
-    for (Target t : {Target::SPIRV, Target::DXIL}) {
+    for (Target t : test::onHost({Target::SPIRV, Target::DXIL})) {
         CAPTURE(toString(t));
         auto r = compile(request(src, "PSMain", Stage::Fragment, t, 0), test::tools());
         REQUIRE_MESSAGE(r.has_value(), (r.has_value() ? std::string() : r.error()));
@@ -242,7 +248,7 @@ TEST_CASE("glsl_array_overflow: a range past index 15 and unbounded arrays are r
 
 TEST_CASE("no_register: a resource without an explicit register() is rejected on every target") {
     const fs::path src = test::shaderSrc("test/no_register.hlsl");
-    for (Target t : kAllTargets) {
+    for (Target t : test::hostTargets()) {
         CAPTURE(toString(t));
         auto r = compile(request(src, "PSMain", Stage::Fragment, t, 0), test::tools());
         REQUIRE_FALSE(r.has_value());
@@ -259,6 +265,7 @@ TEST_CASE("reflection: dxbcPath on dxbc targets only, renderTargets on pixel sha
     const fs::path src = test::triangleSrc();
     for (const auto& [entry, stage] : kEntries) {
         CAPTURE(entry);
+#ifdef _WIN32
         for (DxbcPath path : {DxbcPath::Cross, DxbcPath::Direct}) {
             CompileRequest req = request(src, entry, stage, Target::DXBC);
             req.dxbcPath = path;
@@ -271,7 +278,8 @@ TEST_CASE("reflection: dxbcPath on dxbc targets only, renderTargets on pixel sha
                 CHECK_FALSE(r->reflection.contains("renderTargets"));
             }
         }
-        for (Target t : {Target::SPIRV, Target::DXIL, Target::WGSL}) {
+#endif
+        for (Target t : test::onHost({Target::SPIRV, Target::DXIL, Target::WGSL})) {
             CAPTURE(toString(t));
             auto r = compile(request(src, entry, stage, t), test::tools());
             REQUIRE_MESSAGE(r.has_value(), (r.has_value() ? std::string() : r.error()));

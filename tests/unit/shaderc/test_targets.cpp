@@ -1,4 +1,4 @@
-// shaderc: one trivial shader (shaders/test/triangle.hlsl) through all 7 targets (plan F1 Task 2).
+// shaderc: one trivial shader (shaders/test/triangle.hlsl) through every target of the host (Windows: all 7; plan F1 Task 2).
 #include "Compiler.h"
 #include "Targets.h"
 #include "Validate.h"
@@ -60,15 +60,38 @@ void compileAndValidate(const fs::path& src, Target target, DxbcPath dxbcPath = 
 TEST_SUITE("shaderc") {
 
 TEST_CASE("triangle VS+FS compiles and validates for every target") {
-    for (Target t : kAllTargets) {
+    for (Target t : test::hostTargets()) {
         compileAndValidate(test::triangleSrc(), t);
     }
 }
 
+TEST_CASE("a target that this host cannot compile is refused by name, never by a missing tool") {
+#ifdef _WIN32
+    CHECK(test::hostTargets().size() == kAllTargets.size());
+#else
+    CHECK(test::hostTargets() == std::vector<Target>{Target::SPIRV, Target::MSL});
+#endif
+    for (Target t : kAllTargets) {
+        CAPTURE(toString(t));
+        auto r = compile(request(test::triangleSrc(), "VSMain", Stage::Vertex, t), test::tools());
+        if (const auto e = hostTargetError(t)) {
+            REQUIRE_FALSE(r.has_value());
+            CHECK(r.error() == *e);
+            const bool windowsTool = t == Target::DXIL || t == Target::DXBC || t == Target::WGSL;
+            CHECK(*e == "target '" + toString(t) + "' " +
+                            (windowsTool ? "needs the Windows toolchain" : "is not supported on this host (only spirv and msl are)"));
+        } else {
+            CHECK(r.has_value());
+        }
+    }
+}
+
+#ifdef _WIN32
 TEST_CASE("DXBC: both the direct FXC path and the SPIRV-Cross path work") {
     compileAndValidate(test::triangleSrc(), Target::DXBC, DxbcPath::Direct);
     compileAndValidate(test::triangleSrc(), Target::DXBC, DxbcPath::Cross);
 }
+#endif
 
 TEST_CASE("source and output under a non-ASCII path with spaces") {
     const fs::path dir = fs::temp_directory_path() / u8"eng-shaderc-test" / u8"ç ğ ü test";
@@ -76,8 +99,10 @@ TEST_CASE("source and output under a non-ASCII path with spaces") {
     fs::create_directories(dir);
     const fs::path src = dir / u8"triangle.hlsl";
     fs::copy_file(test::triangleSrc(), src);
+#ifdef _WIN32
     compileAndValidate(src, Target::DXBC, DxbcPath::Direct); // FXC sees the DXC-preprocessed copy
-    for (Target t : kAllTargets) {
+#endif
+    for (Target t : test::hostTargets()) {
         compileAndValidate(src, t);
         auto r = compile(request(src, "PSMain", Stage::Fragment, t), test::tools());
         REQUIRE(r.has_value());
@@ -133,6 +158,7 @@ TEST_CASE("each validator rejects a broken output") {
     truncated.bytecode.resize(truncated.bytecode.size() / 2);
     check(Target::SPIRV, truncated);
 
+#ifdef _WIN32
     for (Target t : {Target::GLSL_ES300, Target::GLSL_ES320}) {
         auto glsl = compile(request(src, "PSMain", Stage::Fragment, t), test::tools());
         REQUIRE(glsl.has_value());
@@ -153,8 +179,10 @@ TEST_CASE("each validator rejects a broken output") {
     REQUIRE(zeroDigest.bytecode.size() > 20);
     std::fill(zeroDigest.bytecode.begin() + 4, zeroDigest.bytecode.begin() + 20, uint8_t(0));
     check(Target::DXBC, zeroDigest);
+#endif
 }
 
+#ifdef _WIN32
 TEST_CASE("DXIL validation needs dxil.dll next to dxc.exe") {
     // dxc.exe + dxcompiler.dll without dxil.dll, as `shaderc --tool dxc=<copy>` would see it.
     const fs::path dir = fs::temp_directory_path() / u8"eng-shaderc-nodxil" / u8"ç dxc";
@@ -172,5 +200,6 @@ TEST_CASE("DXIL validation needs dxil.dll next to dxc.exe") {
     CHECK(v.error().rfind("tool not found: dxil.dll (", 0) == 0);
     fs::remove_all(dir.parent_path());
 }
+#endif
 
 } // TEST_SUITE
