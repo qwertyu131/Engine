@@ -21,7 +21,7 @@ on:
       - 'cmake/**'
       - 'CMakeLists.txt'
       - 'CMakePresets.json'
-      - 'scripts/ci/**'
+      - 'scripts/ci/check_junit.py'
       - '.github/workflows/android.yml'
   workflow_dispatch: # works only once this file is on the default branch
 

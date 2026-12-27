@@ -1,0 +1,190 @@
+# F11 (plan F11 Task 2): the Vulkan backend on an Android system, in Google's emulator on a hosted runner. The emulator's GPU is
+# Mesa's CPU driver (lavapipe), so this shows that the code runs and draws the right image on Android, not what a phone's GPU
+# does. Installed under the Android SDK licence, accepted by the owner on 2026-12-27 (decision D2); scripts/ci/
+# android_sdk_licences.py stops the job before a package with another licence.
+# Branch names do not match the filter of ci.yml ('f*').
+name: android-emulator
+
+on:
+  push:
+    branches: ['claude/f11-*', 'lane/f11-*', 'f11-*']
+    paths:
+      - 'engine/**'
+      - 'apps/**'
+      - 'include/**'
+      - 'shaders/**'
+      - 'tools/**'
+      - 'tests/golden/**'
+      - 'tests/tools/android_probe/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'scripts/android_run.py'
+      - 'scripts/run_golden.py'
+      - 'scripts/ci/android_*'
+      - 'tests/unit/scripts/test_android_*'
+      - '.github/workflows/android-emulator.yml'
+  workflow_dispatch: # works only once this file is on the default branch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/29.0.14206865
+
+jobs:
+  # The SPIR-V of the shader library, the same for every system; it is built again only when its sources change.
+  shaders:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cached pack
+        id: pack
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/shaders-spirv
+          key: android-spirv-${{ hashFiles('shaders/**', 'tools/shaderc/**', 'third_party/tools/tools.lock.json', 'cmake/ShaderTools.cmake', 'scripts/compile_shaders.py', 'scripts/pack_shaders.py') }}
+      - name: Graphics packages (dated Ubuntu snapshot)
+        if: steps.pack.outputs.cache-hit != 'true'
+        run: bash scripts/ci/setup_linux_gfx.sh
+      - name: Shader toolchain (DXC)
+        if: steps.pack.outputs.cache-hit != 'true'
+        run: for i in 1 2 3; do python3 scripts/fetch_shader_tools.py && exit 0; sleep $((i * 20)); done; exit 1
+      - name: Shader library
+        if: steps.pack.outputs.cache-hit != 'true'
+        run: |
+          for i in 1 2 3; do
+            cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF && break
+            [ "$i" -lt 3 ] || exit 1; sleep $((i * 60))
+          done
+          cmake --build --preset linux-clang --config Debug --target shaders
+          mkdir -p build/shaders-spirv && cp build/linux-clang/shaders/spirv.shaderpack build/shaders-spirv/
+      - name: Save the pack
+        if: steps.pack.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/shaders-spirv
+          key: ${{ steps.pack.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-emulator-spirv
+          path: build/shaders-spirv
+          retention-days: 3
+
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tests of the device scripts (no device)
+        run: python3 -m unittest tests/unit/scripts/test_android_run.py tests/unit/scripts/test_android_ci.py
+      - name: The probe
+        run: |
+          cmake -S tests/tools/android_probe -B build/android-probe -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" -DANDROID_ABI=x86_64 \
+            -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static
+          cmake --build build/android-probe
+      - name: Cached dependency sources
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: # saved by android.yml
+          path: build/android-vulkan-x64/_deps
+          key: android-deps-android-vulkan-x64-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: headless and golden (Debug, loading the libraries of the system)
+        run: |
+          for i in 1 2 3; do
+            cmake --preset android-vulkan-x64 -DENG_REQUIRE_RHI_BACKENDS=vulkan && break
+            [ "$i" -lt 3 ] || exit 1; sleep $((i * 60))
+          done
+          cmake --build --preset android-vulkan-x64 --config Debug --target headless golden
+          bin="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          cd build && files="android-probe/android_probe android-vulkan-x64/apps/headless/Debug/headless android-vulkan-x64/tools/golden/Debug/golden"
+          "$bin/llvm-strip" --strip-debug $files
+          "$bin/llvm-readelf" -dW $files | grep -E 'File:|NEEDED'
+          tar -czf ../programs.tar.gz $files && ls -l $files
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-emulator-programs
+          path: programs.tar.gz
+          retention-days: 3
+
+  emulator:
+    needs: [shaders, programs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      LAYER: 1.4.341.0
+      LAYER_SHA256: b47aa5c4a65d9787ef051276587f50cfd70dcd822a8c1b7d4d4a92e28e993459
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-emulator-programs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-emulator-spirv
+          path: build/shaders-spirv
+      - name: Test assets (pinned)
+        run: |
+          tar -xzf programs.tar.gz -C build
+          for i in 1 2 3; do python3 scripts/fetch_assets.py && exit 0; sleep $((i * 20)); done; exit 1
+      - name: Khronos validation layer for Android (pinned)
+        run: |
+          curl -fsSL --retry 3 -o layer.zip "https://github.com/KhronosGroup/Vulkan-ValidationLayers/releases/download/vulkan-sdk-$LAYER/android-binaries-$LAYER.zip"
+          echo "$LAYER_SHA256  layer.zip" | sha256sum -c -
+          unzip -q layer.zip -d layer
+      - name: Emulator and system image (Android SDK licence only)
+        run: |
+          bash scripts/ci/android_emulator.sh install 35
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH" # adb
+      - name: Start (at most 2 tries, a retry is reported)
+        run: |
+          bash scripts/ci/android_emulator.sh start 35 && exit 0
+          echo "::warning title=emulator::the first start failed, second try"
+          bash scripts/ci/android_emulator.sh stop || true
+          sleep 10
+          bash scripts/ci/android_emulator.sh start 35
+      - name: The validation layer on the device
+        run: |
+          adb shell mkdir -p /data/local/debug/vulkan
+          adb push "layer/android-binaries-$LAYER/x86_64/libVkLayer_khronos_validation.so" /data/local/debug/vulkan/
+          adb shell 'getprop ro.debuggable; ls -lZ /data/local/debug/vulkan'
+      - name: What Vulkan and OpenGL ES can do
+        run: |
+          python3 tests/tools/android_probe/check.py --run build/android-probe/android_probe --out probe.json
+          cat probe.json
+      - name: The engine's own capabilities report
+        if: ${{ !cancelled() && hashFiles('probe.json') != '' }}
+        run: |
+          python3 scripts/android_run.py --timeout 300 --pull caps.json -- build/android-vulkan-x64/apps/headless/Debug/headless \
+            --backend vulkan --dump-caps "$PWD/caps.json"
+          cat caps.json
+      - name: Render cases
+        if: ${{ !cancelled() && hashFiles('probe.json') != '' }}
+        run: >-
+          python3 scripts/ci/android_smoke.py --build build/android-vulkan-x64 --shader-dir build/shaders-spirv --out android-smoke
+      - name: Every answer of the probe that the backends need
+        if: ${{ !cancelled() && hashFiles('probe.json') != '' }}
+        run: python3 tests/tools/android_probe/check.py probe.json --require vulkan.device,vulkan.formats,vulkan.layer,vulkan.surface,gles
+      - name: Log of the system when a step failed
+        if: failure()
+        run: |
+          adb logcat -d -v brief '*:W' 2>/dev/null | grep -iE 'vulkan|headless|probe|DEBUG|egl' | tail -80 || true
+          tail -40 emulator.log || true
+      - name: Stop
+        if: always()
+        run: bash scripts/ci/android_emulator.sh stop || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: android-emulator
+          path: |
+            probe.json
+            caps.json
+            android-smoke
+            emulator.log
+          if-no-files-found: warn

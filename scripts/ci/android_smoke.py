@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Renders a few golden cases on an Android device or emulator and compares them there (plan F11 Task 2).
+
+    python3 scripts/ci/android_smoke.py --build build/android-vulkan-x64 --shader-dir build/shaders-spirv --out android-smoke
+
+The cases, commands, references, thresholds and probes are the ones of tests/golden, unchanged; one case per mechanism of the
+renderer. Every case prints one line; <out>/results.json has all of them, next to the images.
+Exit code: 0 = every case renders without a validation message, within its threshold and with its probes; 1 = not; 2 = usage.
+"""
+import argparse
+import json
+import re
+import sys
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "scripts"))
+import android_run  # noqa: E402
+import run_golden  # noqa: E402
+
+CASES = {
+    "f02": ["triangle.vulkan", "textured-cube.vulkan", "pbr-spheres.vulkan"],
+    "f03": ["DamagedHelmet.vulkan", "AlphaBlendModeTest.vulkan"],
+    "f04": ["anim.AnimatedColorsCube.t0.900.vulkan", "anim.BrainStem.t24.416.vulkan"],
+    "f06": ["CubeVisibility.t0.000.vulkan"],
+    "f06b": ["MixedDegrees.sanity"],
+    "f08": ["hdr.force.DamagedHelmet.vulkan", "taa.DamagedHelmet.n16.vulkan", "cluster.512.shadow.vulkan"],
+}
+
+
+def select(cases=None):
+    """[(phase, case, reference file)] with the pins of the phases that F8 must not change."""
+    out = []
+    for phase, names in (cases or CASES).items():
+        path = run_golden.manifest_path(run_golden.GOLDEN_DIR, phase)
+        found = {c["name"]: c for c in run_golden.load_manifest(path)["cases"]}
+        for name in names:
+            case = dict(found[name])
+            if phase in run_golden.PINNED_PHASES:
+                case["cvars"] = run_golden.load_pins(run_golden.PINS_FILE, True) + case.get("cvars", [])
+            out.append((phase, case, (path.parent / case["ref"]).resolve()))
+    return out
+
+
+def pushed(cases):
+    """The files that the cases read: the folder of each model, or one file from a folder with many models."""
+    out = {REPO / "tests" / "assets" / "environments"}
+    for _, case, ref in cases:
+        out.add(ref)
+        if not case["scene"].startswith("builtin:"):
+            scene = REPO / case["scene"]
+            out.add(scene.parent if "Models" in scene.parts or scene.suffix == ".gltf" else scene)
+    return sorted(out)
+
+
+def run_case(device, build, shader_dir, out, phase, case, ref):
+    headless, golden = (build / d / "Debug" / d.name for d in (Path("apps/headless"), Path("tools/golden")))
+    png, diff, js = (out / phase / f"{case['name']}{s}" for s in (".png", ".diff.png", ".json"))
+    r = {"phase": phase, "name": case["name"]}
+    cmd = run_golden.headless_command(headless, case, png)[1:]
+    cmd += ["--shader-dir", str(shader_dir), "--asset-dir", str(REPO / "tests" / "assets")]
+    begin = time.monotonic()
+    code, text = device.run(headless, cmd, pull=[png], timeout=900)
+    r.update(headless=code, seconds=round(time.monotonic() - begin, 1))
+    (out / phase / f"{case['name']}.log").write_text(text, encoding="utf-8")
+    adapter = re.search(r"\[info\] backend vulkan: (.*)", text)
+    r["adapter"] = adapter.group(1) if adapter else None
+    if code != 0:
+        r["error"] = text.strip()[-1500:]
+        return r
+    threshold = case.get("thresholdFlip", run_golden.GOLDEN_DEFAULT_FLIP)
+    code, text = device.run(golden, ["compare", "--test", str(png), "--ref", str(ref), "--out-diff", str(diff),
+                                     "--threshold-flip", str(threshold), "--json", str(js)], pull=[diff, js])
+    r.update(golden=code, threshold=threshold)
+    if js.exists():
+        r["compare"] = json.loads(js.read_text(encoding="utf-8"))
+    else:
+        r["error"] = text.strip()[-1500:]
+    probes = run_golden.check_probes(*run_golden.read_rgba(png), case.get("probes", []))
+    r["probesFailed"] = [p for p in probes if not p["pass"]]
+    r["ok"] = code == 0 and not r["probesFailed"]
+    return r
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="android_smoke.py")
+    ap.add_argument("--build", required=True, type=Path)
+    ap.add_argument("--shader-dir", required=True, type=Path)
+    ap.add_argument("--out", required=True, type=Path)
+    o = ap.parse_args(argv)
+    build, shader_dir, out = (p.resolve() for p in (o.build, o.shader_dir, o.out))
+    cases = select()
+    results = []
+    try:
+        device = android_run.Device(android_run.find_adb())
+        for p in (shader_dir, *pushed(cases)):
+            device.push(p)
+        for phase, case, ref in cases:
+            (out / phase).mkdir(parents=True, exist_ok=True)
+            r = run_case(device, build, shader_dir, out, phase, case, ref)
+            results.append(r)
+            flip = (r.get("compare") or {}).get("flipMean")
+            print(f"{'ok  ' if r.get('ok') else 'FAIL'} {phase} {r['name']}: headless {r['headless']}, FLIP {flip} "
+                  f"(limit {r.get('threshold')}), {len(r.get('probesFailed', []))} probes failed, {r['seconds']} s"
+                  + (f"\n{r['error']}" if "error" in r else ""), flush=True)
+    except android_run.RunError as e:
+        print(f"android_smoke: {e}", file=sys.stderr)
+        return 2
+    finally:
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "results.json").write_text(json.dumps(results, indent=1) + "\n", encoding="utf-8")
+    passed = sum(bool(r.get("ok")) for r in results)
+    print(f"{passed} of {len(results)} cases on {sorted({str(r['adapter']) for r in results})}")
+    return 0 if passed == len(cases) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
