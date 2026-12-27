@@ -527,6 +527,9 @@ eng::rhi::BindingLimits: uint32_t texture = 0;
 eng::rhi::BindingLimits: uint32_t sampler = 0;
 eng::rhi::BindingLimits: uint32_t storage = 0;
 eng::rhi::BindingLimits: friend bool operator==(const BindingLimits&, const BindingLimits&) = default;
+eng::rhi: struct StorageLimits
+eng::rhi::StorageLimits: uint32_t vertex = 0, fragment = 0, compute = 0, combined = 0;
+eng::rhi::StorageLimits: friend bool operator==(const StorageLimits&, const StorageLimits&) = default;
 eng::rhi: struct DeviceCaps
 eng::rhi::DeviceCaps: Backend backend = Backend::Vulkan;
 eng::rhi::DeviceCaps: int tier = 0;
@@ -556,6 +559,7 @@ eng::rhi::DeviceCaps: bool waveOps = false;
 eng::rhi::DeviceCaps: bool rayTracing = false;
 eng::rhi::DeviceCaps: bool bindless = false;
 eng::rhi::DeviceCaps: bool timestampQueries = false;
+eng::rhi::DeviceCaps: StorageLimits maxStorageBuffers;
 eng::rhi::DeviceCaps: friend bool operator==(const DeviceCaps&, const DeviceCaps&) = default;
 eng::rhi: using CapsValue = std::variant<bool, int64_t, std::string, FormatCaps>;
 eng::rhi: void forEachCapsField(const DeviceCaps& caps, const std::function<void(std::string_view, const CapsValue&)>& fn);
@@ -570,6 +574,8 @@ eng::rhi: enum class Backend : uint8_t
 eng::rhi::Backend: Vulkan
 eng::rhi::Backend: D3D11
 eng::rhi::Backend: D3D12
+eng::rhi::Backend: GLES
+eng::rhi::Backend: WebGPU
 eng::rhi: const char* toString(Backend b);
 eng::rhi: enum class WindowSystem : uint8_t
 eng::rhi::WindowSystem: Default

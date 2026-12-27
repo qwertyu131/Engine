@@ -24,6 +24,13 @@ Declarations are only added. One version for the first merge of the three phases
 | `platform::WindowDesc::system` | the window system to use; on Windows any other than Win32 is Error{2} |
 | comment of `rhi::Backend`: the numbers of `GLES`, `WebGPU` and `Metal` are reserved | the phases may finish in any order; a host must not use a `Backend` as a dense index |
 
+### F10 Task 2: the seam for WebGPU and OpenGL ES
+
+| Change | Why |
+|---|---|
+| `rhi::Backend::GLES`, `rhi::Backend::WebGPU` ("gles", "webgpu") | the backends of plan F10. No build has them yet: `Renderer::create` returns Error{3} |
+| `rhi::StorageLimits`, `DeviceCaps::maxStorageBuffers` | OpenGL ES limits storage buffers per kind of stage, and a device may have none in the vertex stage. `capsFromJson` accepts files without the field |
+
 ## 1.3.0 (plan F8): post effects
 
 Declarations are only added.

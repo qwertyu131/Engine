@@ -74,6 +74,11 @@ if(ENG_BUILD_SHADERC)
     # The runtime targets of the RHI backends (engine/rhi ShaderLibrary.h shaderTarget): the library, its packs and the
     # RHI test shaders (tests/unit/CMakeLists.txt) use this one list (plan F7 Task 1).
     set(ENG_RHI_SHADER_TARGETS "spirv,dxbc,dxil")
+    # Plan F10: the targets of the WebGPU and GLES backends too. The web build takes their packs from such a host build.
+    option(ENG_WEB_SHADERS "Also compile and pack the shader targets wgsl, glsl-es300 and glsl-es320" OFF)
+    if(ENG_WEB_SHADERS)
+        string(APPEND ENG_RHI_SHADER_TARGETS ",wgsl,glsl-es300,glsl-es320")
+    endif()
     file(GLOB_RECURSE ENG_SHADER_INPUTS CONFIGURE_DEPENDS
         "${PROJECT_SOURCE_DIR}/shaders/*.hlsl" "${PROJECT_SOURCE_DIR}/shaders/*.hlsli" "${PROJECT_SOURCE_DIR}/shaders/*.json")
     add_custom_command(

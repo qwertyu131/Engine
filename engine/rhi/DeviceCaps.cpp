@@ -52,6 +52,21 @@ void forEachCapsField(const DeviceCaps& c, const std::function<void(std::string_
     flag("rayTracing", c.rayTracing);
     flag("bindless", c.bindless);
     flag("timestampQueries", c.timestampQueries);
+    num("maxStorageBuffers.vertex", c.maxStorageBuffers.vertex);
+    num("maxStorageBuffers.fragment", c.maxStorageBuffers.fragment);
+    num("maxStorageBuffers.compute", c.maxStorageBuffers.compute);
+    num("maxStorageBuffers.combined", c.maxStorageBuffers.combined);
+}
+
+StorageLimits uniformStorageLimits(const DeviceCaps& c) {
+    const uint32_t n = c.maxBindingsPerStage.storage;
+    StorageLimits s;
+    s.vertex = c.vertexStorageBuffers ? n : 0;
+    s.fragment = c.storageBuffers ? n : 0;
+    s.compute = c.computeShaders ? n : 0;
+    s.combined = s.vertex > std::numeric_limits<uint32_t>::max() - s.fragment ? std::numeric_limits<uint32_t>::max()
+                                                                            : s.vertex + s.fragment;
+    return s;
 }
 
 std::string toString(const FormatCaps& f) {
@@ -170,13 +185,14 @@ Result<DeviceCaps> capsFromJson(std::string_view json) {
         }
         DeviceCaps c;
         const std::string backend = text(j, "backend");
-        if (backend == toString(Backend::Vulkan)) {
-            c.backend = Backend::Vulkan;
-        } else if (backend == toString(Backend::D3D11)) {
-            c.backend = Backend::D3D11;
-        } else if (backend == toString(Backend::D3D12)) {
-            c.backend = Backend::D3D12;
-        } else {
+        bool known = false;
+        for (const Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12, Backend::GLES, Backend::WebGPU}) {
+            if (backend == toString(b)) {
+                c.backend = b;
+                known = true;
+            }
+        }
+        if (!known) {
             throw CapsJsonError("unknown backend '" + backend + "'");
         }
         c.tier = static_cast<int>(number(j, "tier", 2));
@@ -232,6 +248,13 @@ Result<DeviceCaps> capsFromJson(std::string_view json) {
         c.rayTracing = boolean(j, "rayTracing");
         c.bindless = boolean(j, "bindless");
         c.timestampQueries = boolean(j, "timestampQueries");
+        // Plan F10 Task 2: the one field that older files (docs/caps) may lack.
+        if (j.contains("maxStorageBuffers")) {
+            const nlohmann::json& s = member(j, "maxStorageBuffers");
+            c.maxStorageBuffers = {u32(s, "vertex"), u32(s, "fragment"), u32(s, "compute"), u32(s, "combined")};
+        } else {
+            c.maxStorageBuffers = uniformStorageLimits(c);
+        }
         return c;
     } catch (const std::exception& e) {
         return std::unexpected(Error{kExitUsage, std::string("caps JSON: ") + e.what()});

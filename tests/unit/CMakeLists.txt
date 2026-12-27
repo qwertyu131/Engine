@@ -296,6 +296,13 @@ if(TARGET shaders)
         # Plan F7 Task 3: d3d12 / d3d12-warp run suites rhi.device and rhi.d3d12.
         list(APPEND rhi_backends d3d12 d3d12-warp d3d12-core d3d12-warp-core d3d12-removed)
     endif()
+    if(ENG_RHI_GLES)
+        # Plan F10 Task 2: ES 3.0 (tier 0) and ES 3.2 (tier 1) contexts, DeviceDesc::glesVersionCap.
+        list(APPEND rhi_backends gles-es300 gles-es320)
+    endif()
+    if(ENG_RHI_WEBGPU)
+        list(APPEND rhi_backends webgpu)
+    endif()
     foreach(b IN LISTS rhi_backends)
         add_test(NAME unit.rhi.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --no-version=true)
         set_tests_properties(unit.rhi.${b} PROPERTIES

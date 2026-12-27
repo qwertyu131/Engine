@@ -15,7 +15,7 @@ Budget (spec K-A): at most 64 permutation keys per shader per target; over it th
 
 Format v1, little-endian (engine/rhi/ShaderPack.h reads it with bounds checks):
     header (32 bytes)  magic "ENGSPACK", u32 version = 1, u32 entryCount, u32 target (0 spirv, 1 dxbc,
-                       2 dxil: plan F7 Task 1, a new value of the v1 field),
+                       2 dxil, 3 wgsl, 4 glsl-es300, 5 glsl-es320: new values of the v1 field),
                        u32 stringTableOffset, u64 fileSize
     entries (48 bytes each, sorted by (shader, entry, key))
                        u32 shaderName, u32 entryName, u32 keyName   offsets into the string table (from its start)
@@ -44,7 +44,8 @@ MAGIC = b"ENGSPACK"
 VERSION = 1
 HEADER = struct.Struct("<8sIIIIQ")  # 32 bytes
 ENTRY = struct.Struct("<IIIIQQQII")  # 48 bytes
-TARGETS = {"spirv": 0, "dxbc": 1, "dxil": 2}  # = engine/rhi/ShaderLibrary.cpp shaderTarget().packId
+# = engine/rhi/ShaderLibrary.cpp shaderTargets(); msl = 6 is reserved (plan F13)
+TARGETS = {"spirv": 0, "dxbc": 1, "dxil": 2, "wgsl": 3, "glsl-es300": 4, "glsl-es320": 5}
 STAGES = {"vs": 0, "fs": 1, "cs": 2}
 MAX_ENTRIES = 4096
 MAX_NAME = 255
@@ -181,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--in", dest="inp", required=True, help="the compile_shaders.py --library output directory")
     ap.add_argument("--out", required=True, help="directory for <target>.shaderpack")
-    ap.add_argument("--targets", default="spirv,dxbc,dxil", help="comma-separated runtime targets (spirv, dxbc, dxil)")
+    ap.add_argument("--targets", default="spirv,dxbc,dxil", help=f"comma-separated runtime targets ({', '.join(TARGETS)})")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:

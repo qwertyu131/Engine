@@ -140,6 +140,18 @@ class PackShaders(unittest.TestCase):
             self.assertIn("budget dxil: max 20 keys (pbr) <= 64", out.splitlines())
             self.assertEqual(parse((Path(tmp) / "o" / "dxil.shaderpack").read_bytes())["target"], 2)
 
+    def test_web_targets(self):
+        # plan F10 Task 2: the pack ids of engine/rhi/ShaderLibrary.cpp; msl = 6 is reserved for plan F13
+        self.assertEqual(ps.TARGETS, {"spirv": 0, "dxbc": 1, "dxil": 2, "wgsl": 3, "glsl-es300": 4, "glsl-es320": 5})
+        self.assertEqual(ps.VERSION, 1)
+        for target, pack_id in (("wgsl", 3), ("glsl-es300", 4), ("glsl-es320", 5)):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                lib = Path(tmp) / "lib"
+                fake_library(lib, {"tri": ["default"]}, target=target)
+                code, _, err = self.run_main(["--in", str(lib), "--out", str(Path(tmp) / "o"), "--targets", target])
+                self.assertEqual(code, 0, err)
+                self.assertEqual(parse((Path(tmp) / "o" / f"{target}.shaderpack").read_bytes())["target"], pack_id)
+
     def test_usage_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(self.run_main(["--in", tmp, "--out", tmp])[0], 2)  # no summary.json

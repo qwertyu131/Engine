@@ -171,13 +171,159 @@ TEST_CASE("shaderTarget is the one backend -> shader target map; backendOfShader
         CHECK((*back == w.backend));
         CHECK(ShaderLibrary::targetName(w.backend) == w.name);
     }
-    CHECK_FALSE(backendOfShaderTarget("msl").has_value());
+    CHECK_FALSE(backendOfShaderTarget("msl").has_value()); // plan F13
     CHECK_FALSE(backendOfShaderTarget("").has_value());
     CHECK(std::string(toString(Backend::D3D12)) == "d3d12");
     // Appended: the values of the existing backends do not change.
     CHECK(static_cast<int>(Backend::Vulkan) == 0);
     CHECK(static_cast<int>(Backend::D3D11) == 1);
     CHECK(static_cast<int>(Backend::D3D12) == 2);
+}
+
+TEST_CASE("web backends: names, targets, pack ids (plan F10 Task 2)") {
+    CHECK(std::string_view(toString(Backend::GLES)) == "gles");
+    CHECK(std::string_view(toString(Backend::WebGPU)) == "webgpu");
+    CHECK(static_cast<int>(Backend::D3D12) == 2);
+    CHECK(static_cast<int>(Backend::GLES) == 3);
+    CHECK(static_cast<int>(Backend::WebGPU) == 4);
+    CHECK(shaderTarget(Backend::GLES, 0).name == "glsl-es300");
+    CHECK(shaderTarget(Backend::GLES, 0).extension == "glsl");
+    CHECK(shaderTarget(Backend::GLES, 0).packId == 4);
+    CHECK(shaderTarget(Backend::GLES, 1).name == "glsl-es320");
+    CHECK(shaderTarget(Backend::GLES, 1).extension == "glsl");
+    CHECK(shaderTarget(Backend::GLES, 1).packId == 5);
+    CHECK(shaderTarget(Backend::WebGPU, 1).name == "wgsl");
+    CHECK(shaderTarget(Backend::WebGPU, 1).extension == "wgsl");
+    CHECK(shaderTarget(Backend::WebGPU, 1).packId == 3);
+    CHECK(shaderTarget(Backend::Vulkan, 2).packId == 0);
+    CHECK(shaderTarget(Backend::D3D11, 0).name == "dxbc"); // the tier changes nothing for the other backends
+    CHECK(shaderTarget(Backend::D3D11, 1).name == "dxbc");
+    CHECK((backendOfShaderTarget("wgsl") == Backend::WebGPU));
+    CHECK((backendOfShaderTarget("glsl-es300") == Backend::GLES));
+    CHECK((backendOfShaderTarget("glsl-es320") == Backend::GLES));
+}
+
+TEST_CASE("GLES without a tier has no shader target; the load is Error{2} (plan F10 Task 2)") {
+    CHECK(shaderTarget(Backend::GLES).name.empty());
+    CHECK(ShaderLibrary::targetName(Backend::GLES).empty());
+    CHECK(shaderTarget(Backend::WebGPU).name == "wgsl");
+    auto r = ShaderLibrary::load(eng::rhi::test::shaderLibDir(), "triangle", "VSMain", Backend::GLES, "default");
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.error().exitCode == 2);
+    CHECK(r.error().message == "gles: the shader target depends on the tier");
+}
+
+TEST_CASE("load with DeviceCaps takes the target of backend and tier (plan F10 Task 2)") {
+    const fs::path dir = eng::rhi::test::shaderLibDir();
+    DeviceCaps c;
+    c.backend = Backend::D3D11;
+    c.tier = 1;
+    auto byCaps = ShaderLibrary::load(dir, "triangle", "VSMain", c, "default");
+    auto byBackend = ShaderLibrary::load(dir, "triangle", "VSMain", Backend::D3D11, "default");
+    REQUIRE(byCaps.has_value());
+    REQUIRE(byBackend.has_value());
+    CHECK(byCaps->code == byBackend->code);
+    CHECK((byCaps->backend == Backend::D3D11));
+
+    // Loose files of the two GLES targets: the tier decides which one is read.
+    const fs::path tmp = fs::temp_directory_path() / "eng-rhi-shaderlib-gles";
+    fs::remove_all(tmp);
+    for (int tier : {0, 1}) {
+        const ShaderTarget& t = shaderTarget(Backend::GLES, tier);
+        const fs::path blob = ShaderLibrary::blobPath(tmp, "tri", "VSMain", t, "k");
+        CHECK(pathToUtf8(blob.filename()) == "tri.VSMain." + std::string(t.name) + ".glsl");
+        fs::create_directories(blob.parent_path());
+        std::ofstream(blob, std::ios::binary) << "#version " << (tier ? "320" : "300") << " es";
+        fs::path refl = blob;
+        refl.replace_extension(".refl.json");
+        std::ofstream(refl, std::ios::binary) << R"({"stage": "vs", "entry": "VSMain", "target": ")" << t.name
+                                              << R"(", "resources": [], "vertexInputs": []})";
+    }
+    c.backend = Backend::GLES;
+    for (int tier : {0, 1, 2}) {
+        CAPTURE(tier);
+        c.tier = tier;
+        auto b = ShaderLibrary::load(tmp, "tri", "VSMain", c, "k");
+        REQUIRE_MESSAGE(b.has_value(), (b ? std::string() : b.error().message));
+        CHECK(std::string(b->code.begin(), b->code.end()) == (tier ? "#version 320 es" : "#version 300 es"));
+        CHECK((b->backend == Backend::GLES));
+    }
+    fs::remove_all(tmp);
+}
+
+TEST_CASE("tierKey (plan F10 Task 2)") {
+    DeviceCaps c;
+    c.backend = Backend::GLES;
+    c.tier = 0;
+    CHECK(tierKey(c, "default") == "default-t0");
+    c.tier = 1;
+    CHECK(tierKey(c, "default") == "default");
+    c.backend = Backend::D3D11; // as before: T0 = FL10_x
+    CHECK(tierKey(c, "default") == "default");
+    c.tier = 0;
+    CHECK(tierKey(c, "default") == "default-t0");
+}
+
+TEST_CASE("reflection: how a texture and a sampler are bound; defaults without the fields (plan F10 Task 2)") {
+    const auto parse = [](const std::string& resources) {
+        const std::string json = R"({"stage": "fs", "entry": "PSMain", "target": "wgsl", "vertexInputs": [], "resources": [)" +
+                                 resources + "]}";
+        return parseShaderReflection(std::span(reinterpret_cast<const uint8_t*>(json.data()), json.size()), "PSMain", "here");
+    };
+    const std::string base = R"("space": 0, "index": 1, "arraySize": 1, "targetBinding": {}, "name": "r")";
+    auto old = parse(R"({"kind": "texture", )" + base + "}");
+    REQUIRE_MESSAGE(old.has_value(), (old ? std::string() : old.error().message));
+    CHECK((old->resources[0].dim == TextureDim::Unknown));
+    CHECK((old->resources[0].sample == TextureSample::Unknown));
+    CHECK_FALSE(old->resources[0].nonFiltering);
+    CHECK(old->resources[0].glslUnits.empty());
+    CHECK(old->resources[0].glslBlock == -1);
+
+    auto full = parse(R"({"kind": "texture", "dim": "cube", "sample": "unfilterable-float", "glslUnits": [)"
+                      R"({"uniform": "u_a", "sampler": "s0", "unit": 0}, {"uniform": "u_b", "sampler": "", "unit": 3}], )" +
+                      base + R"(}, {"kind": "sampler", "nonFiltering": true, )" + base +
+                      R"(}, {"kind": "texture", "dim": "2d", "sample": "float", )" + base +
+                      R"(}, {"kind": "texture", "dim": "2d", "sample": "uint", )" + base +
+                      R"(}, {"kind": "cbuffer", "glslBlock": 2, )" + base + "}");
+    REQUIRE_MESSAGE(full.has_value(), (full ? std::string() : full.error().message));
+    const auto& r = full->resources;
+    CHECK((r[0].dim == TextureDim::Cube));
+    CHECK((r[0].sample == TextureSample::UnfilterableFloat));
+    REQUIRE(r[0].glslUnits.size() == 2);
+    CHECK(r[0].glslUnits[0].uniform == "u_a");
+    CHECK(r[0].glslUnits[0].sampler == "s0");
+    CHECK(r[0].glslUnits[1].sampler.empty());
+    CHECK(r[0].glslUnits[1].unit == 3);
+    CHECK(r[1].nonFiltering);
+    CHECK((r[2].dim == TextureDim::Tex2D));
+    CHECK((r[2].sample == TextureSample::Float));
+    CHECK((r[3].sample == TextureSample::Uint));
+    CHECK(r[4].glslBlock == 2);
+
+    for (const char* bad : {R"("dim": "3d")", R"("sample": "depth")", R"("glslUnits": 1)"}) {
+        CAPTURE(bad);
+        auto e = parse(std::string(R"({"kind": "texture", )") + bad + ", " + base + "}");
+        REQUIRE_FALSE(e.has_value());
+        CHECK(e.error().exitCode == 2);
+        CHECK(e.error().message.starts_with("invalid shader reflection here: "));
+    }
+}
+
+TEST_CASE("a backend that is not in the build is exit 3 (plan F10 Task 2)") {
+    for (const Backend b : {Backend::GLES, Backend::WebGPU}) {
+        CAPTURE(toString(b));
+        const auto built = compiledBackends();
+        if (std::find(built.begin(), built.end(), b) != built.end()) {
+            continue;
+        }
+        DeviceDesc d;
+        d.backend = b;
+        auto r = createDevice(d);
+        REQUIRE_FALSE(r.has_value());
+        CHECK(r.error().exitCode == 3);
+        CHECK(r.error().message == std::string("backend '") + toString(b) + "' not available in this build");
+    }
+    CHECK(DeviceDesc{}.glesVersionCap == 0);
 }
 
 TEST_CASE("a missing shader is Error{2, shader not found: <path>}") {
