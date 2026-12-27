@@ -133,6 +133,36 @@ void setCvar(const char* name, const char* value) {
     CVarRegistry::get().set(name, value, CVarSource::Code);
 }
 
+struct Counting final : rt::ISourceStream { // k / 128, `have` frames there now
+    uint64_t have = 0, length = ~uint64_t{0}, at = 0;
+    uint32_t starved = 0;
+    uint32_t read(float* out, uint32_t frames) noexcept override {
+        const auto n = static_cast<uint32_t>(std::min<uint64_t>(frames, have - at));
+        for (uint32_t i = 0; i < n; ++i) {
+            out[i] = static_cast<float>((at + i) % 1024) / 128;
+        }
+        at += n;
+        starved += n < frames && !finished();
+        return n;
+    }
+    bool finished() const noexcept override { return at == length; }
+};
+
+SoundHandle streamSound(Audio& a, const std::shared_ptr<Counting>& stream, uint32_t sampleRate = 48000) {
+    SoundEntry entry;
+    entry.info = {.channels = 1, .sampleRate = sampleRate, .streamed = true, .format = "pcm"};
+    entry.open = [stream, sampleRate](const PlayDesc&) -> Result<VoiceSource> {
+        VoiceSource s;
+        s.stream = stream.get();
+        s.channels = 1;
+        s.sampleRate = sampleRate;
+        s.owner = stream;
+        s.seek = [stream](uint64_t frame) { stream->at = frame; };
+        return s;
+    };
+    return implOf(a).addSound(std::move(entry));
+}
+
 } // namespace
 
 // ------------------------------------------------------------------------------------------------ voices
@@ -190,6 +220,38 @@ TEST_CASE("any split gives the same samples") {
     CHECK(peak(whole) > 0.3f);
     CHECK(run({7, 64, 929, 2000}) == whole);
     CHECK(run(std::vector<size_t>(3000, 1)) == whole);
+}
+
+TEST_CASE("any split gives the same samples: 1-frame loop, 0 frames, seek to the end, 44100 Hz stream") { // Review Focus 5
+    std::vector<uint64_t> positions;
+    const auto run = [&](const std::vector<size_t>& parts) { // all commands before the first render: they enter at one block
+        const auto a = offline();
+        const auto stream = std::make_shared<Counting>();
+        stream->have = stream->length = 2000;
+        const VoiceHandle single = start(*a, makePcm(*a, {0.5f}), {.pitch = 1.25f, .loop = true});
+        start(*a, makePcm(*a, {}), {.atClock = 130});
+        const VoiceHandle seeking = start(*a, makePcm(*a, ramp(1000)));
+        REQUIRE(a->seek(seeking, 1000));
+        const VoiceHandle nearly = start(*a, makePcm(*a, ramp(1000)));
+        REQUIRE(a->seek(nearly, 995));
+        const VoiceHandle streamed = start(*a, streamSound(*a, stream, 44100));
+        a->fadeTo(single, 0, 0.05f);
+        std::vector<float> out;
+        for (size_t part : parts) {
+            const auto piece = renderFrames(*a, part);
+            out.insert(out.end(), piece.begin(), piece.end());
+        }
+        positions.push_back(a->position(single).value_or(77));
+        CHECK(endedVoices(*a).size() == 4); // all but the loop: the stream has 2177 output frames
+        CHECK(a->voiceState(streamed) == VoiceState::Ended);
+        CHECK(stream->starved == 0);
+        return out;
+    };
+    const auto whole = run({3000});
+    CHECK(peak(whole) > 5.0f); // 0.5, the end of the ramp and the stream
+    CHECK(run({7, 64, 929, 2000}) == whole);
+    CHECK(run(std::vector<size_t>(3000, 1)) == whole);
+    CHECK(positions == std::vector<uint64_t>{0, 0, 0});
 }
 
 TEST_CASE("loop") {
@@ -850,40 +912,6 @@ TEST_CASE("bus level") {
 }
 
 // -------------------------------------------------------------------- the seams to Tasks 3, 4, 5, 6 and 15
-
-namespace {
-
-struct Counting final : rt::ISourceStream { // k / 128, `have` frames there now
-    uint64_t have = 0, length = ~uint64_t{0}, at = 0;
-    uint32_t starved = 0;
-    uint32_t read(float* out, uint32_t frames) noexcept override {
-        const auto n = static_cast<uint32_t>(std::min<uint64_t>(frames, have - at));
-        for (uint32_t i = 0; i < n; ++i) {
-            out[i] = static_cast<float>((at + i) % 1024) / 128;
-        }
-        at += n;
-        starved += n < frames && !finished();
-        return n;
-    }
-    bool finished() const noexcept override { return at == length; }
-};
-
-SoundHandle streamSound(Audio& a, const std::shared_ptr<Counting>& stream) {
-    SoundEntry entry;
-    entry.info = {.channels = 1, .sampleRate = 48000, .streamed = true, .format = "pcm"};
-    entry.open = [stream](const PlayDesc&) -> Result<VoiceSource> {
-        VoiceSource s;
-        s.stream = stream.get();
-        s.channels = 1;
-        s.sampleRate = 48000;
-        s.owner = stream;
-        s.seek = [stream](uint64_t frame) { stream->at = frame; };
-        return s;
-    };
-    return implOf(a).addSound(std::move(entry));
-}
-
-} // namespace
 
 TEST_CASE("stream: exact, starved without a loss, ended") {
     const auto a = offline();
