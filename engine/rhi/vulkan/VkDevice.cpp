@@ -176,14 +176,8 @@ Result<void> VulkanDevice::createInstance(const DeviceDesc& desc) {
         vkEnumerateInstanceExtensionProperties(nullptr, &gn, nullptr);
         std::vector<VkExtensionProperties> exts(gn);
         vkEnumerateInstanceExtensionProperties(nullptr, &gn, exts.data());
-#if defined(VK_USE_PLATFORM_WIN32_KHR)
-        surfaceExtensions_ = hasExtension(exts, VK_KHR_SURFACE_EXTENSION_NAME) &&
-                             hasExtension(exts, VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
-        if (surfaceExtensions_) {
-            extensions.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
-            extensions.push_back(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
-        }
-#endif
+        surfaceSupport_ = querySurfaceSupport(exts);
+        appendSurfaceExtensions(surfaceSupport_, extensions);
     }
 
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
@@ -430,7 +424,7 @@ Result<void> VulkanDevice::createLogicalDevice() {
         vkEnumerateDeviceExtensionProperties(physical_, nullptr, &en, nullptr);
         std::vector<VkExtensionProperties> avail(en);
         vkEnumerateDeviceExtensionProperties(physical_, nullptr, &en, avail.data());
-        swapchainExtension_ = surfaceExtensions_ && hasExtension(avail, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+        swapchainExtension_ = surfaceSupport_.any() && hasExtension(avail, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
         if (swapchainExtension_) {
             exts.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
         }

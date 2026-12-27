@@ -33,6 +33,8 @@ if(ENG_RHI_VULKAN)
         vulkan/VkBindGroups.cpp
         vulkan/VkCompute.cpp
         vulkan/VkValidation.cpp
+        vulkan/VkSurface.h
+        vulkan/VkSurface.cpp
         vulkan/VkSwapchain.cpp)
     target_link_libraries(engine_rhi PRIVATE eng_volk eng_vma)
     target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_VULKAN=1)

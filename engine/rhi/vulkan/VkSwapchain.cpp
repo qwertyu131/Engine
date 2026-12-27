@@ -1,11 +1,9 @@
-// Vulkan swapchain (plan F2 Task 6): VK_KHR_win32_surface + VK_KHR_swapchain.
+// Vulkan swapchain (plan F2 Task 6): VK_KHR_swapchain on the surface of VkSurface.h.
 //   - present mode: FIFO with vsync; MAILBOX, else IMMEDIATE, else FIFO without;
 //   - images registered as RHI textures (RenderTarget | CopySrc, so --screenshot can read the back buffer);
 //   - one acquire semaphore per frame slot, one render-finished semaphore per image;
 //   - a zero-size surface (minimised window) gives a swapchain without images: acquireNextImage returns a
 //     null handle and present() only submits the frame.
-#include <windows.h> // GetModuleHandleW, HWND
-
 #include "VkCommon.h"
 
 #include "core/Assert.h"
@@ -40,10 +38,9 @@ const char* presentModeName(VkPresentModeKHR m) {
 } // namespace
 
 Result<SwapchainHandle> VulkanDevice::createSwapchain(const SwapchainDesc& desc) {
-#if defined(VK_USE_PLATFORM_WIN32_KHR)
     if (!swapchainExtension_) {
-        return std::unexpected(Error{kExitNoBackend, "vulkan: VK_KHR_surface / VK_KHR_win32_surface / VK_KHR_swapchain "
-                                                     "not available"});
+        return std::unexpected(Error{kExitNoBackend, std::string("vulkan: ") + kSurfaceExtensionNames +
+                                                         " / VK_KHR_swapchain not available"});
     }
     if (!desc.nativeWindow) {
         return std::unexpected(Error{kExitUsage, "vulkan: createSwapchain without a native window"});
@@ -55,12 +52,16 @@ Result<SwapchainHandle> VulkanDevice::createSwapchain(const SwapchainDesc& desc)
         return std::unexpected(Error{kExitUsage, std::string("vulkan: swapchain format ") + toString(desc.format) +
                                                      " not supported (RGBA8 / BGRA8 UNORM or SRGB)"});
     }
-    VkWin32SurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
-    sci.hinstance = GetModuleHandleW(nullptr);
-    sci.hwnd = static_cast<HWND>(desc.nativeWindow);
-    if (const VkResult r = vkCreateWin32SurfaceKHR(instance_, &sci, nullptr, &sc.surface); r != VK_SUCCESS) {
-        return std::unexpected(vkError("vkCreateWin32SurfaceKHR", r));
+    auto surface = createSurface(instance_, surfaceSupport_, desc);
+    if (!surface) {
+        if (validationErrors_.load() > 0) { // as vkError
+            Error e = validationError();
+            e.message = surface.error().message + "; " + e.message;
+            return std::unexpected(std::move(e));
+        }
+        return std::unexpected(surface.error());
     }
+    sc.surface = *surface;
     VkBool32 supported = VK_FALSE;
     vkGetPhysicalDeviceSurfaceSupportKHR(physical_, queueFamily_, sc.surface, &supported);
     if (!supported) {
@@ -88,10 +89,6 @@ Result<SwapchainHandle> VulkanDevice::createSwapchain(const SwapchainDesc& desc)
         return std::unexpected(r.error());
     }
     return SwapchainHandle{swapchains_.add(std::move(sc))};
-#else
-    (void)desc;
-    return std::unexpected(Error{kExitNoBackend, "vulkan: no window surface support on this platform yet"});
-#endif
 }
 
 void VulkanDevice::releaseSwapchainImages(Swapchain& sc) {
@@ -146,13 +143,7 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
     if (const VkResult r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, sc.surface, &caps); r != VK_SUCCESS) {
         return std::unexpected(vkError("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", r));
     }
-    VkExtent2D extent{width, height};
-    if (caps.currentExtent.width != UINT32_MAX) {
-        extent = caps.currentExtent;
-    } else {
-        extent.width = std::clamp(width, caps.minImageExtent.width, caps.maxImageExtent.width);
-        extent.height = std::clamp(height, caps.minImageExtent.height, caps.maxImageExtent.height);
-    }
+    const VkExtent2D extent = surfaceExtent(caps, width, height);
     sc.outOfDate = false;
     if (extent.width == 0 || extent.height == 0) {
         // Minimised: no images until a resize to a non-zero size.

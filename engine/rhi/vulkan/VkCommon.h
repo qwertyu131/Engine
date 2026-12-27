@@ -8,6 +8,8 @@
 #include "rhi/HandlePool.h"
 #include "rhi/Rhi.h"
 
+#include "VkSurface.h"
+
 #include <volk.h>
 
 #if defined(_MSC_VER)
@@ -264,7 +266,7 @@ private:
     uint32_t queueFamily_ = 0;
     uint32_t apiVersion_ = 0;
     bool khrDynamicRendering_ = false;
-    bool surfaceExtensions_ = false;   // VK_KHR_surface + VK_KHR_win32_surface enabled on the instance
+    SurfaceSupport surfaceSupport_;    // the surface extensions enabled on the instance
     bool swapchainExtension_ = false;  // VK_KHR_swapchain enabled on the device
     bool maintenance5_ = false;        // VK_KHR_maintenance5 enabled: point lists without a PointSize write
     VmaAllocator allocator_ = nullptr;
