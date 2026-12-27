@@ -4,14 +4,16 @@ add_executable(engine_unit_tests
     core/test_cvar.cpp
     core/test_jobs.cpp
     golden/test_compare.cpp
-    headless/test_pattern.cpp)
+    headless/test_pattern.cpp
+    apps/test_install_paths.cpp)
 
+target_include_directories(engine_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/common") # InstallPaths.h
 target_link_libraries(engine_unit_tests PRIVATE engine::engine golden_core headless_core nlohmann_json::nlohmann_json doctest::doctest)
 target_compile_definitions(engine_unit_tests PRIVATE
     ENG_GOLDEN_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/golden/fixtures")
 
 # One CTest entry per doctest suite, so `ctest -R <suite>` selects real test cases.
-set(ENG_UNIT_SUITES log assert cvar jobs golden headless)
+set(ENG_UNIT_SUITES log assert cvar jobs golden headless install_paths)
 foreach(suite IN LISTS ENG_UNIT_SUITES)
     add_test(NAME unit.${suite}
              COMMAND engine_unit_tests --test-suite=${suite} --no-version=true)
@@ -39,6 +41,8 @@ file(READ "${PROJECT_SOURCE_DIR}/tests/assets/assets.lock.json" _eng_assets_lock
 string(JSON ENG_GLTF_VALIDATOR_VERSION GET "${_eng_assets_lock}" "gltf-validator" "version")
 if(WIN32)
     set(ENG_GLTF_VALIDATOR "${PROJECT_SOURCE_DIR}/tests/assets/tools/gltf_validator-${ENG_GLTF_VALIDATOR_VERSION}-win64/gltf_validator.exe")
+elseif(APPLE)
+    set(ENG_GLTF_VALIDATOR "${PROJECT_SOURCE_DIR}/tests/assets/tools/gltf_validator-${ENG_GLTF_VALIDATOR_VERSION}-macos64/gltf_validator")
 else()
     set(ENG_GLTF_VALIDATOR "${PROJECT_SOURCE_DIR}/tests/assets/tools/gltf_validator-${ENG_GLTF_VALIDATOR_VERSION}-linux64/gltf_validator")
 endif()
