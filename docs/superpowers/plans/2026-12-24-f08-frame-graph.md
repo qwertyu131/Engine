@@ -773,6 +773,12 @@ public:
 
 ### Task 13: Scalability levels, viewer, documents
 
+**Split (plan owner, 2026-12-27): Task 13 runs as 13a and 13b.** Task 13a starts at once on the branch `f08-viewer` (tree `C:\tmp\eng-f08`), parallel to Batch F on `f08-ambient`. Task 13b follows after Batch F, on the merged branch.
+
+- **13a:** `viewer --compare` with `--compare-out` (`apps/viewer/Compare.{h,cpp}` and its tests), the viewer panels (post effects, graph statistics, render size), `docs/frame-graph.md`. The panels show the current cvar values and change no default. 13a edits only `apps/viewer/*`, `tests/viewer/*` and the new document. If the facade lacks something that a panel needs, 13a leaves it out and names it as an open point for 13b.
+- **13b:** everything else of Task 13: scalability rows, registered defaults and help texts, `docs/scalability.md`, the spec corrections, `Transmission.h`, facade changelog and version, `sg.<n>` goldens, bench tables, worklist rows. It needs the user's decision about TAA.
+- 13a does not edit `docs/worklist.md`: its evidence goes into the commit messages and the final report, and the plan owner writes the row at the merge.
+
 **Files:**
 - Create: `apps/viewer/Compare.{h,cpp}`, `tests/viewer/*` cases for it, `docs/frame-graph.md`
 - Modify: `Config/DefaultScalability.ini`, `engine/settings/Scalability.cpp` (registered defaults, help texts), `tests/unit/settings/test_scalability.cpp`, `docs/scalability.md`, `apps/viewer/{main,Panels}.cpp`, `apps/viewer/Session.*` **[merge]**, `engine/renderer/Transmission.h` (comment: MSAA in F11), spec §5.2, §6.2, §7.2, §8, §11, `docs/facade-changelog.md`, `docs/facade-api.txt` and `include/engine/Version.h` **[merge]**
