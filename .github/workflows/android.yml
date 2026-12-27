@@ -1,0 +1,81 @@
+# F11 (plan F11 Task 1): the engine built with the Android NDK for arm64-v8a and x86_64. No emulator and no device here: the
+# test programs are linked statically (bionic and libc++ inside), so a plain Linux kernel runs them. The x86_64 ones run in the
+# build job, the arm64 ones on GitHub's arm64 machine. A static program has no dynamic loader, so nothing here loads a Vulkan
+# driver: the Vulkan backend is compiled and linked only.
+# The NDK is the one of the runner image; nothing is installed and no licence is accepted here.
+# Branch names do not match the filter of ci.yml ('f*').
+name: android
+
+on:
+  push:
+    branches: ['claude/f11-*', 'lane/f11-*', 'f11-*']
+    paths:
+      - 'engine/**'
+      - 'apps/**'
+      - 'include/**'
+      - 'tools/golden/**'
+      - 'tests/unit/**'
+      - 'tests/android/**'
+      - 'tests/golden/CMakeLists.txt'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'scripts/ci/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch: # works only once this file is on the default branch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/29.0.14206865
+
+jobs:
+  build:
+    name: build (${{ matrix.abi }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, preset: android-vulkan }
+          - { abi: x86_64, preset: android-vulkan-x64 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: NDK of the image
+        run: |
+          ls /usr/local/lib/android/sdk/ndk
+          cat "$ANDROID_NDK_ROOT/source.properties"
+          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version
+          grep -h '#define VK_HEADER_VERSION ' -r "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/vulkan"
+      - name: Cached dependency sources
+        id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/${{ matrix.preset }}/_deps
+          key: android-deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Configure
+        # 3 tries: FetchContent downloads pinned headers from raw.githubusercontent.com, which answers 503 at times.
+        run: |
+          for i in 1 2 3; do
+            cmake --preset ${{ matrix.preset }} -DCMAKE_EXE_LINKER_FLAGS=-static -DENG_TEST_TIMEOUT_SCALE=3 && exit 0
+            sleep $((i * 60))
+          done
+          exit 1
+      - name: Save the dependency sources (also when a later step fails)
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/${{ matrix.preset }}/_deps
+          key: android-deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Build (Debug)
+        shell: bash
+        run: cmake --build --preset ${{ matrix.preset }} --config Debug -- -k 0 2>&1 | tee build.log # -k 0: every error in one run
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log

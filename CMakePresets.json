@@ -30,12 +30,34 @@
       "generator": "Ninja Multi-Config",
       "cacheVariables": { "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++" },
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
+    },
+    {
+      "name": "android-base",
+      "hidden": true,
+      "inherits": "base",
+      "generator": "Ninja Multi-Config",
+      "toolchainFile": "$env{ANDROID_NDK_ROOT}/build/cmake/android.toolchain.cmake",
+      "cacheVariables": { "ANDROID_PLATFORM": "android-29", "ANDROID_STL": "c++_static" }
+    },
+    {
+      "name": "android-vulkan",
+      "displayName": "Android arm64-v8a, Vulkan (NDK r29, ANDROID_NDK_ROOT)",
+      "inherits": "android-base",
+      "cacheVariables": { "ANDROID_ABI": "arm64-v8a" }
+    },
+    {
+      "name": "android-vulkan-x64",
+      "displayName": "Android x86_64 (emulator), Vulkan (NDK r29, ANDROID_NDK_ROOT)",
+      "inherits": "android-base",
+      "cacheVariables": { "ANDROID_ABI": "x86_64" }
     }
   ],
   "buildPresets": [
     { "name": "win-msvc", "configurePreset": "win-msvc" },
     { "name": "linux-clang", "configurePreset": "linux-clang" },
-    { "name": "macos-clang", "configurePreset": "macos-clang" }
+    { "name": "macos-clang", "configurePreset": "macos-clang" },
+    { "name": "android-vulkan", "configurePreset": "android-vulkan" },
+    { "name": "android-vulkan-x64", "configurePreset": "android-vulkan-x64" }
   ],
   "testPresets": [
     { "name": "win-msvc", "configurePreset": "win-msvc", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
