@@ -276,7 +276,7 @@ TEST_CASE("loss and return: the clock runs on without a device") { // with a voi
     CHECK(textsOf(events, EventType::OutputChanged) == Texts{"Fake output 3"});
     CHECK(countEvents(events, EventType::StateChanged) == 1);
     REQUIRE(fake->output);
-    CHECK(fake->output->device.empty()); // the default, followed by the backend
+    CHECK(fake->output->device.empty()); // the default, not that device by name
     const uint64_t back = audio->clock();
     updates(*audio, 60); // the device is the clock again
     CHECK(audio->clock() == back);
@@ -325,17 +325,183 @@ TEST_CASE("a named device disappears: the default is opened, and it stays open")
     CHECK(fake->outputOpens == 2);
 }
 
-TEST_CASE("the system moves the default output") {
+TEST_CASE("another default output in the list: it is opened once") {
+    const DeviceInfo old1{"out-1", "Fake output 1", DeviceKind::Output, false};
+    const DeviceInfo new2{"out-2", "Fake output 2", DeviceKind::Output, true};
     auto [audio, fake] = make();
     REQUIRE(audio);
-    fake->emit({BackendEvent::Type::OutputRerouted, {}, "Fake output 2"});
-    audio->update(0);
-    CHECK(textsOf(audio->takeEvents(), EventType::OutputChanged) == Texts{"Fake output 2"});
+    (void)fake->pull(500);
+    SUBCASE("the backend reports it") { fake->changeList({old1, new2, kMic1}); }
+    SUBCASE("found by the poll") { fake->list = {old1, new2, kMic1}; }
+    updates(*audio, 130);
+    REQUIRE(fake->output);
+    CHECK(fake->output->device.empty());
+    CHECK(fake->outputOpens == 2);
+    CHECK(audio->state() == DeviceState::Running);
+    std::vector<Event> events = audio->takeEvents();
+    CHECK(textsOf(events, EventType::OutputChanged) == Texts{"Fake output 2"});
+    CHECK(countEvents(events, EventType::OutputLost) == 0);
+    CHECK(countEvents(events, EventType::StateChanged) == 0);
+    CHECK(audio->clock() == 500); // the clock goes on at the same position
+    CHECK(fake->pull(10).size() == 20);
+
+    updates(*audio, 300); // the same list again and again
+    CHECK(fake->outputOpens == 2);
+    CHECK(audio->takeEvents().empty());
+
+    fake->changeList({kOut1, kOut2, kMic1}); // and back
+    updates(*audio, 130);
+    CHECK(fake->outputOpens == 3);
+    CHECK(textsOf(audio->takeEvents(), EventType::OutputChanged) == Texts{"Fake output 1"});
+}
+
+TEST_CASE("the default output is unplugged: the same events in every order") {
+    auto [audio, fake] = make();
+    REQUIRE(audio);
+    SUBCASE("only the list shows it") { fake->changeList({kOut3, kMic1}); }
+    SUBCASE("the device stops first") {
+        fake->list = {kOut3, kMic1};
+        fake->loseOutput();
+        audio->update(0);
+        fake->changeList({kOut3, kMic1});
+    }
+    SUBCASE("both at once") {
+        fake->loseOutput();
+        fake->changeList({kOut3, kMic1});
+    }
+    updates(*audio, 130);
+    const std::vector<Event> events = audio->takeEvents();
+    CHECK(textsOf(events, EventType::OutputLost) == Texts{"Fake output 1"});
+    CHECK(textsOf(events, EventType::OutputChanged) == Texts{"Fake output 3"});
+    CHECK(countEvents(events, EventType::StateChanged) == 0);
+    CHECK(fake->outputOpens == 2);
+}
+
+TEST_CASE("a list that the worker read before the output was opened moves nothing") {
+    auto [audio, fake] = make({.desc = {.outputDevice = "out-2"}});
+    REQUIRE(audio);
+    fake->changeList({kOut1, kOut2});
+    updates(*audio, 2, 0); // the report, then the worker reads; the next update uses it
+    fake->list = {kOut3, kOut2};
+    REQUIRE(audio->setOutputDevice(""));
+    CHECK(fake->outputOpens == 2);
+    (void)audio->takeEvents();
+    updates(*audio, 130);
+    CHECK(fake->outputOpens == 2);
+    const std::vector<Event> events = audio->takeEvents();
+    CHECK(countEvents(events, EventType::OutputLost) == 0);
+    CHECK(countEvents(events, EventType::OutputChanged) == 0);
+}
+
+TEST_CASE("the last output goes away, and only the list shows it") {
+    auto [audio, fake] = make();
+    REQUIRE(audio);
+    fake->changeList({kMic1});
+    updates(*audio, 130);
+    CHECK(audio->state() == DeviceState::NoDevice);
+    CHECK_FALSE(fake->output);
+    CHECK(countEvents(audio->takeEvents(), EventType::OutputLost) == 1);
+}
+
+TEST_CASE("another default output does not move a named device, and a list without a default moves nothing") {
+    DeviceInfo out1 = kOut1, out2 = kOut2;
+    out1.isDefault = false;
+    SUBCASE("named") {
+        out2.isDefault = true;
+        auto [audio, fake] = make({.desc = {.outputDevice = "out-1"}});
+        REQUIRE(audio);
+        fake->changeList({out1, out2});
+        updates(*audio, 130);
+        CHECK(fake->output->device == "out-1");
+        CHECK(fake->outputOpens == 1);
+        CHECK(countEvents(audio->takeEvents(), EventType::OutputChanged) == 0);
+    }
+    SUBCASE("no default") {
+        auto [audio, fake] = make();
+        REQUIRE(audio);
+        fake->changeList({out1, out2});
+        updates(*audio, 130);
+        CHECK(fake->outputOpens == 1);
+        CHECK(countEvents(audio->takeEvents(), EventType::OutputLost) == 0);
+    }
+}
+
+TEST_CASE("another default output while suspended: opened, but silent until resume") {
+    auto [audio, fake] = make();
+    REQUIRE(audio);
+    audio->suspend();
+    fake->changeList({kOut3, kOut2});
+    updates(*audio, 130);
+    CHECK(fake->outputOpens == 2);
+    CHECK(audio->state() == DeviceState::Suspended);
+    CHECK(fake->pull(10).empty());
+    CHECK(audio->clock() == 0);
+    audio->resume();
+    CHECK(fake->pull(10).size() == 20);
+}
+
+TEST_CASE("another default output that does not open: no device, a running clock, tried again") {
+    struct Busy final : IBackend { // out-2 becomes the default and refuses, as when another program holds it exclusively
+        bool moved = false, refuse = true, open = false;
+        int opens = 0;
+        std::vector<DeviceInfo> devices(DeviceKind kind) override {
+            DeviceInfo a = kOut1, b = kOut2;
+            a.isDefault = !moved;
+            b.isDefault = moved;
+            return kind == DeviceKind::Output ? std::vector{a, b} : std::vector<DeviceInfo>{};
+        }
+        Result<void> openOutput(const OutputRequest&) override {
+            ++opens;
+            open = !(moved && refuse); // Backend.h: an open output is closed first
+            if (!open) {
+                return std::unexpected(Error{3, "audio: output device: busy"});
+            }
+            return {};
+        }
+        void closeOutput() override { open = false; }
+        Result<void> openCapture(const CaptureRequest&) override { return {}; }
+        void closeCapture() override {}
+        MicPermission microphonePermission() override { return MicPermission::Unknown; }
+        void requestMicrophone() override {}
+        void suspend() override {}
+        void resume() override {}
+        void poll(double, std::vector<BackendEvent>&) override {}
+    };
+    auto owned = std::make_unique<Busy>();
+    Busy& backend = *owned;
+    auto created = createWithBackend({}, std::move(owned), false);
+    REQUIRE(created);
+    Audio& audio = **created;
+    backend.moved = true;
+    updates(audio, 25, 0.1);
+    CHECK(audio.state() == DeviceState::NoDevice);
+    CHECK_FALSE(backend.open);
+    std::vector<Event> events = audio.takeEvents();
+    CHECK(textsOf(events, EventType::OutputLost) == Texts{"Fake output 1"});
+    CHECK(countEvents(events, EventType::OutputChanged) == 0);
+    CHECK(countEvents(events, EventType::StateChanged) == 1);
+    const uint64_t before = audio.clock();
+    updates(audio, 1000, 0.1); // 100 polls
+    CHECK(std::abs(static_cast<double>(audio.clock() - before) - 4800000) <= 128);
+    CHECK(backend.opens <= 14);
+    backend.refuse = false;
+    updates(audio, 700, 0.1);
+    CHECK(audio.state() == DeviceState::Running);
+    CHECK(textsOf(audio.takeEvents(), EventType::OutputChanged) == Texts{"Fake output 2"});
+}
+
+TEST_CASE("a backend that moves the default output itself: no second move") {
+    auto [audio, fake] = make();
+    REQUIRE(audio);
+    fake->list = {kOut3, kOut2};
+    fake->emit({BackendEvent::Type::OutputRerouted, {}, "Fake output 3"});
+    updates(*audio, 130);
+    CHECK(textsOf(audio->takeEvents(), EventType::OutputChanged) == Texts{"Fake output 3"});
     CHECK(fake->outputOpens == 1);
     fake->list.clear();
     fake->loseOutput();
     audio->update(0);
-    CHECK(textsOf(audio->takeEvents(), EventType::OutputLost) == Texts{"Fake output 2"});
+    CHECK(textsOf(audio->takeEvents(), EventType::OutputLost) == Texts{"Fake output 3"});
 }
 
 TEST_CASE("no device at create: no error, no sound, a running clock") {
@@ -811,6 +977,33 @@ TEST_CASE("miniaudio Null: suspend and resume") {
     backend.closeOutput();
     backend.suspend();
     backend.resume();
+}
+
+// miniaudio's stop returns too early when the device had stopped by itself before: the signal of that stop is still there.
+TEST_CASE("miniaudio Null: suspend waits for the last call, also after a stop that nobody waited for") {
+    const BlockHardware open("");
+    auto created = createSystemBackend({});
+    REQUIRE(created);
+    IBackend& backend = **created;
+    std::atomic<bool> inside{false};
+    OutputRequest request{.device = {},
+                          .sampleRate = 48000,
+                          .channels = 2,
+                          .bufferMs = 5,
+                          .fn =
+                              [](void* user, float*, uint32_t) noexcept {
+                                  auto& flag = *static_cast<std::atomic<bool>*>(user);
+                                  flag = true;
+                                  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                                  flag = false;
+                              },
+                          .user = &inside};
+    REQUIRE(backend.openOutput(request));
+    REQUIRE(ma_event_signal(&openDevice(backend, DeviceKind::Output)->stopEvent) == MA_SUCCESS);
+    CHECK(waitFor([&] { return inside.load(); }));
+    backend.suspend();
+    CHECK_FALSE(inside);
+    backend.closeOutput();
 }
 
 TEST_CASE("miniaudio Null: the microphone gives zeros, and only openCapture opens it") {

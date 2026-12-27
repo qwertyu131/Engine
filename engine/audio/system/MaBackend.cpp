@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -26,10 +25,6 @@
 
 namespace eng::audio {
 namespace {
-
-// The default output of WASAPI is stopped, rebuilt and started by miniaudio when the system moves the default or the device is
-// unplugged. Only a device that stays stopped is lost.
-constexpr std::chrono::milliseconds kRerouteTime{500};
 
 bool hardwareBlocked() {
 #ifdef _MSC_VER
@@ -85,6 +80,11 @@ public:
     Device() = default;
     ~Device() {
         gate_ = false;
+        if (wasapi_) {
+            // Wakes the device's thread. Without it uninit waits for that thread up to 5 s (MA_WASAPI_WAIT_TIMEOUT_MILLISECONDS)
+            // when the device was unplugged and gives no more signal.
+            ma_device_stop(&device_);
+        }
         ma_device_uninit(&device_); // joins the device's thread; no effect when nothing is open
     }
     Device(const Device&) = delete;
@@ -101,7 +101,6 @@ public:
         config.periodSizeInFrames = static_cast<ma_uint32>(std::clamp(request.bufferMs, 1.0f, 1000.0f) * 0.001f *
                                                            static_cast<float>(request.sampleRate));
         config.dataCallback = onOutput;
-        followsDefault_ = !id && context.backend == ma_backend_wasapi;
         return init(context, config);
     }
     ma_result open(ma_context& context, const CaptureRequest& request, const ma_device_id* id) {
@@ -113,19 +112,16 @@ public:
         config.capture.channels = request.desc.channels;
         config.sampleRate = request.desc.sampleRate;
         config.dataCallback = onCapture;
-        // A microphone that goes away is lost (DeviceLost). miniaudio would go on with another microphone and tell nobody.
-        config.wasapi.noAutoStreamRouting = MA_TRUE;
         return init(context, config);
     }
 
     ma_result start() {
         gate_ = true;
         started_ = true;
-        stoppedSince_.reset();
         return ma_device_start(&device_);
     }
-    // After it no callback runs. miniaudio promises that too, but it can start a rerouted device by itself, and its stop does not
-    // wait when the device had stopped on its own before.
+    // After it no callback runs. miniaudio promises that too, but its stop does not wait when the device had stopped on its own
+    // before (the signal of that stop is still set), and Core Audio and AAudio rebuild and start a rerouted device by themselves.
     void stop() {
         started_ = false;
         gate_ = false;
@@ -135,18 +131,8 @@ public:
         }
     }
 
-    // Did the device stop without us, for good?
-    bool lost() {
-        if (!started_ || ma_device_get_state(&device_) != ma_device_state_stopped) {
-            stoppedSince_.reset();
-            return false;
-        }
-        const auto now = std::chrono::steady_clock::now(); // not the host's time: update(0) is allowed
-        if (!stoppedSince_) {
-            stoppedSince_ = now;
-        }
-        return !followsDefault_ || now - *stoppedSince_ >= kRerouteTime;
-    }
+    // Did the device stop without us?
+    bool lost() const { return started_ && ma_device_get_state(&device_) == ma_device_state_stopped; }
     bool takeRerouted() { return rerouted_.exchange(false); }
     ma_device* handle() { return &device_; }
     std::string outputName() {
@@ -157,6 +143,11 @@ public:
 
 private:
     ma_result init(ma_context& context, ma_device_config& config) {
+        // Decision D8. miniaudio's own way for WASAPI rebuilds the device on a thread of Windows and can start it without a
+        // client; AudioDevices.cpp opens the new default output instead. A microphone that goes away is lost (DeviceLost):
+        // miniaudio would go on with another one and tell nobody.
+        config.wasapi.noAutoStreamRouting = MA_TRUE;
+        wasapi_ = context.backend == ma_backend_wasapi;
         config.notificationCallback = onNotification;
         config.pUserData = this;
         return ma_device_init(&context, &config, &device_);
@@ -194,8 +185,7 @@ private:
     std::atomic<bool> inside_{false};
     std::atomic<bool> rerouted_{false};
     bool started_ = false; // by us
-    bool followsDefault_ = false;
-    std::optional<std::chrono::steady_clock::time_point> stoppedSince_;
+    bool wasapi_ = false;
 };
 
 class MaBackend final : public IBackend {

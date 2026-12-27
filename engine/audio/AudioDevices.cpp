@@ -2,6 +2,9 @@
 //
 // The device list is read on the worker: each au.DevicePollSeconds, and when the backend reports a change. The answer is used by a
 // later update. While there is no device, a Null backend is the clock, so voices go on.
+//
+// The default output is followed here (decision D8): when the list shows another default, it is opened. A backend that moves the
+// output itself reports OutputRerouted, and is then not moved a second time.
 #include "audio/Impl.h"
 #include "audio/system/DevicePoll.h"
 #include "core/Log.h"
@@ -40,6 +43,7 @@ struct DevicesState {
     bool blocked = false;     // by the browser
 
     std::string device; // of the open output: DeviceInfo::id, empty = the system default
+    std::string id;     // DeviceInfo::id of the same, also of the default; empty = the list did not have it
     std::string name;   // of the same, for events; never for the log
     std::string cvar;   // the au.OutputDevice that was used last
     std::unique_ptr<IBackend> clock; // while the state is NoDevice
@@ -90,9 +94,19 @@ void refresh(Audio::Impl& impl) {
     }
 }
 
+// What `id` ("" = the default) is now; the polled list may be older.
+void identify(Audio::Impl& impl, std::string_view id) {
+    DevicesState& s = *impl.devicesState;
+    const DevicePoll::List list = impl.backend->devices(DeviceKind::Output);
+    const DeviceInfo* info = findOutput(list, id);
+    s.id = info ? info->id : std::string();
+    s.name = info ? info->name : std::string();
+}
+
 // Closes what is open. The caller sends the events and calls refresh.
 Result<void> openOutput(Audio::Impl& impl, const std::string& id) {
     DevicesState& s = *impl.devicesState;
+    identify(impl, id); // before it is opened: a default that moves in between is then seen as another one, not missed
     auto result = impl.backend->openOutput({.device = id,
                                             .sampleRate = impl.desc.sampleRate,
                                             .channels = impl.desc.channels,
@@ -100,15 +114,14 @@ Result<void> openOutput(Audio::Impl& impl, const std::string& id) {
                                             .fn = renderOutput,
                                             .user = &impl});
     s.open = result.has_value();
-    s.device = s.open ? id : std::string();
-    s.name.clear();
     if (s.open) {
-        const DevicePoll::List list = impl.backend->devices(DeviceKind::Output); // the polled list may be older than this device
-        if (const DeviceInfo* info = findOutput(list, id)) {
-            s.name = info->name;
-        }
+        s.device = id;
         s.retryWait = 1;
         s.pollsToRetry = 0;
+    } else {
+        s.device.clear();
+        s.id.clear();
+        s.name.clear();
     }
     return result;
 }
@@ -126,6 +139,17 @@ void outputLost(Audio::Impl& impl) {
         outputChanged(impl);
     }
     refresh(impl);
+}
+
+void moveToDefault(Audio::Impl& impl) {
+    DevicesState& s = *impl.devicesState;
+    std::string oldName = s.name;
+    if (openOutput(impl, {})) {
+        outputChanged(impl);
+    } else { // the old one is closed already
+        s.name = std::move(oldName);
+        outputLost(impl);
+    }
 }
 
 Error unknownDevice() {
@@ -174,8 +198,16 @@ void followCvar(Audio::Impl& impl) {
 
 void useList(Audio::Impl& impl, DevicePoll::List list) {
     DevicesState& s = *impl.devicesState;
-    const bool named = s.open && !s.device.empty();
-    const bool missing = named && !findOutput(list, s.device);
+    const auto gone = [&s](const DevicePoll::List& l) { return s.open && !s.id.empty() && !findOutput(l, s.id); };
+    const auto moved = [&s](const DevicePoll::List& l) {
+        const DeviceInfo* now = findOutput(l, {});
+        return s.open && s.device.empty() && now && now->id != s.id;
+    };
+    if (gone(list) || moved(list)) {
+        list = readList(*impl.backend); // the worker may have read this one before the device was opened
+    }
+    const bool missing = gone(list);
+    const bool anotherDefault = moved(list);
     const bool anyOutput = std::ranges::any_of(list, [](const DeviceInfo& d) { return d.kind == DeviceKind::Output; });
     const bool changed = s.poll.compare(std::move(list)).has_value();
     if (changed) {
@@ -185,6 +217,8 @@ void useList(Audio::Impl& impl, DevicePoll::List list) {
     }
     if (missing) { // the backend may see it later, or not at all
         outputLost(impl);
+    } else if (anotherDefault) {
+        moveToDefault(impl);
     } else if (!s.open && anyOutput) {
         if (s.pollsToRetry > 0) {
             --s.pollsToRetry;
@@ -280,6 +314,9 @@ void devicesEvent(Audio::Impl& impl, const BackendEvent& e) {
     switch (e.type) {
     case Type::ListChanged: s.readAgain = true; return; // an event only if the list is another one
     case Type::OutputRerouted:
+        if (s.open && s.device.empty()) {
+            identify(impl, {});
+        }
         s.name = e.text;
         outputChanged(impl);
         return;
