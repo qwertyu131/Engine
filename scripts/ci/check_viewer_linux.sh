@@ -10,6 +10,7 @@
 set -euo pipefail
 mode=$1 viewer=$2 out=$3
 mkdir -p "$out"
+trap 'code=$?; [ "$code" = 0 ] || tail -n 5 "$out"/*.log' EXIT # what a run in the background said
 
 finished() { # <log>: what every run must print
   grep -q '^viewer: first frame presented$' "$1" && grep -q '^viewer: validation messages: 0$' "$1" ||

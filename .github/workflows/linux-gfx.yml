@@ -69,11 +69,12 @@ jobs:
             third_party/tools/downloads
           key: linux-gfx-deps-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ShaderTools.cmake', 'third_party/tools/tools.lock.json') }}
           restore-keys: linux-gfx-deps-
-      - name: Shader toolchain and the sample models (for the viewer)
+      - name: Shader toolchain, sample models and environments (for the viewer)
         run: |
           fetch() { for i in 1 2 3; do python3 "$@" && return 0; sleep $((i * 20)); done; return 1; }
           fetch scripts/fetch_shader_tools.py
           fetch scripts/fetch_assets.py --only sample-assets
+          fetch scripts/fetch_assets.py --only environments
       - name: Configure
         run: |
           for i in 1 2 3; do
