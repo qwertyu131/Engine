@@ -46,11 +46,18 @@ struct TempDir {
 // CHECK((a == b)) on long vectors: with one pair of parentheses doctest makes a text of every value, which takes seconds.
 
 std::vector<char> bytesOf(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary | std::ios::ate); // it may be a file that grows
+    // From the front to the end, not up to a size that was asked before: in a file that grows, the samples that the header counts
+    // are there when the header is.
+    std::ifstream in(path, std::ios::binary);
     REQUIRE(in);
-    std::vector<char> bytes(static_cast<size_t>(in.tellg()));
-    in.seekg(0);
-    in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    std::vector<char> bytes;
+    for (std::streamsize got = 1; got > 0;) {
+        const size_t old = bytes.size();
+        bytes.resize(old + (1 << 16));
+        in.read(bytes.data() + old, 1 << 16);
+        got = in.gcount();
+        bytes.resize(old + static_cast<size_t>(got));
+    }
     return bytes;
 }
 
@@ -654,8 +661,7 @@ TEST_CASE("kill during recording: a copy of the open file is readable") {
         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
         Wav wav;
         do {
-            fs::copy_file(path, dir.path / "copy.wav", fs::copy_options::overwrite_existing);
-            wav = readWav(dir.path / "copy.wav");
+            wav = readWav(path); // the copy: what another program finds in the open file now
         } while (threaded && wav.samples.size() < 96000 && std::chrono::steady_clock::now() < end);
         REQUIRE(wav.ok);
         CHECK(wav.samples.size() >= 96000);
