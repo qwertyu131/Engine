@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import sys
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -25,6 +26,16 @@ def make_zip(files: dict[str, str]) -> bytes:
     with zipfile.ZipFile(data, "w") as z:
         for name, text in files.items():
             z.writestr(name, text)
+    return data.getvalue()
+
+
+def make_tar_gz(files: dict[str, str]) -> bytes:
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as t:
+        for name, text in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(text)
+            t.addfile(info, io.BytesIO(text.encode()))
     return data.getvalue()
 
 
@@ -63,6 +74,30 @@ class FetchWebToolsTest(unittest.TestCase):
         self.assertEqual((self.tmp / "sdk" / "upstream" / "bin" / "tool.txt").read_text(), "tool")
         self.assertFalse((self.tmp / "sdk" / "upstream" / "install").exists())
 
+    def test_unpacks_a_tar_gz_archive(self):
+        data = make_tar_gz({"Dawn-x/lib/webgpu.lib": "lib", "Dawn-x/include/webgpu.h": "h"})
+        fetch(entry(url="https://example.invalid/Dawn-x.tar.gz", size=len(data), sha256=hashlib.sha256(data).hexdigest(),
+                    archive_root="Dawn-x", dir="dawn-native"), root=self.tmp, download=fake_download(data))
+        self.assertEqual((self.tmp / "dawn-native" / "lib" / "webgpu.lib").read_text(), "lib")
+
+    def test_a_tar_archive_cannot_write_outside_its_directory(self):
+        data = make_tar_gz({"Dawn-x/a.txt": "a", "../outside.txt": "x"})
+        with self.assertRaises((tarfile.TarError, OSError)):
+            fetch(entry(url="https://example.invalid/Dawn-x.tar.gz", sha256=hashlib.sha256(data).hexdigest(),
+                        archive_root="Dawn-x", dir="tools/dawn-native"), root=self.tmp, download=fake_download(data))
+        self.assertEqual(list(self.tmp.rglob("outside.txt")), [])
+
+    def test_the_default_set_has_no_native_library(self):
+        """The Dawn library is a test tool of the WebGPU backend: only --only dawn-native fetches it."""
+        lock = self.tmp / "lock.json"
+        lock.write_text(json.dumps({"emsdk": entry(dir="emsdk/upstream"), "emdawnwebgpu": entry(dir="port"),
+                                    "dawn-native": entry(dir="dawn-native")}), encoding="utf-8")
+        args = ["--root", str(self.tmp / "tools"), "--lock", str(lock)]
+        self.assertEqual(main(args, download=fake_download(DATA)), 0)
+        self.assertFalse((self.tmp / "tools" / "dawn-native").exists())
+        self.assertEqual(main([*args, "--only", "dawn-native"], download=forbidden), 0) # the archive of the others
+        self.assertTrue((self.tmp / "tools" / "dawn-native" / "bin" / "tool.txt").is_file())
+
     def test_second_run_is_offline(self):
         fetch(self.good, root=self.tmp, download=fake_download(DATA))
         fetch(self.good, root=self.tmp, download=forbidden)  # raises when called
@@ -91,7 +126,7 @@ class FetchWebToolsTest(unittest.TestCase):
         self.assertEqual([p.name for p in (self.tmp / "sdk" / "upstream" / "bin").iterdir()], ["new.txt"])
 
     def test_lock_entries_are_complete(self):
-        for name in ("emsdk", "emdawnwebgpu"):
+        for name in ("emsdk", "emdawnwebgpu", "dawn-native"):
             self.assertLessEqual({"url", "size", "sha256", "licence"}, LOCK[name].keys())
 
     def test_command_line_writes_the_emscripten_config_and_keeps_the_archives(self):

@@ -28,5 +28,14 @@
     "licence": "BSD-3-Clause; some files MIT OR NCSA",
     "archive_root": "emdawnwebgpu_pkg",
     "dir": "emdawnwebgpu_pkg"
+  },
+  "dawn-native": {
+    "version": "v20261105.214757",
+    "url": "https://github.com/google/dawn/releases/download/v20261105.214757/Dawn-dfc836b2dea35488fd0488302b27cd47f0ffcec1-windows-latest-Release.tar.gz",
+    "size": 118818633,
+    "sha256": "de26b4ec845662e1e2d2d6053e570f2442eb8b1cbcb0ac4ac35c6a44f366dec5",
+    "licence": "BSD-3-Clause",
+    "archive_root": "Dawn-dfc836b2dea35488fd0488302b27cd47f0ffcec1-windows-latest-Release",
+    "dir": "dawn-native"
   }
 }
