@@ -310,6 +310,7 @@ bool D3D12CommandList::applyState() {
             return false;
         }
         setRootArguments(params, b, false);
+        ++drawRootArgumentSets_;
         b.stale = false;
     }
     if (vertexBuffersStale_) {
