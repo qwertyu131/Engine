@@ -8,6 +8,17 @@ option `ENG_AUDIO` (ON on Windows, OFF on the other platforms until their part i
 **The microphone opens only in `Audio::openCapture`.** Creating an `Audio`, listing devices, reading the permission, asking for it
 (`requestMicrophone`) and loading an ini with a device name open nothing.
 
+In a project that uses an installed package (`README.md`, "Use as a library"):
+
+```cmake
+find_package(Engine 1.0 REQUIRED CONFIG COMPONENTS audio)   # fails when the package was built with ENG_AUDIO=OFF
+target_link_libraries(my_app PRIVATE engine::audio)
+```
+
+`tests/install/audio_consumer` is a complete small program. The licences of the libraries inside (miniaudio, stb_vorbis, Opus, opusfile,
+libogg) are in `licenses/` of the package. `docs/audio-changelog.md` lists the changes of the interface; before 1.0.0 a MINOR version may
+change a declaration.
+
 ## Play a sound
 
 ```cpp

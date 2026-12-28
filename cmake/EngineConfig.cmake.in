@@ -1,5 +1,7 @@
 # Engine package (plan F7 Task 8). find_package(Engine 1.0 REQUIRED CONFIG) defines engine::facade: the headers
 # <engine/...> and Dear ImGui's <imgui.h>, and the static library with every third-party library in it.
+# find_package(Engine 1.0 REQUIRED CONFIG COMPONENTS audio) also defines engine::audio, the audio library with the headers
+# <engine/audio/...> (plan F17); a package that was built with ENG_AUDIO=OFF does not have it.
 # One package holds one build configuration, because the MSVC runtime of the library and of the program must be the same:
 # a Debug program needs a package installed with --config Debug.
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -7,6 +9,22 @@ if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     set(Engine_NOT_FOUND_MESSAGE "this Engine package is for 64-bit Windows")
     return()
 endif()
+set(_engine_audio @ENG_PACKAGE_AUDIO@)
+foreach(_engine_component IN LISTS Engine_FIND_COMPONENTS)
+    set(Engine_${_engine_component}_FOUND FALSE)
+    if(_engine_component STREQUAL "audio" AND _engine_audio)
+        set(Engine_audio_FOUND TRUE)
+    elseif(Engine_FIND_REQUIRED_${_engine_component})
+        set(Engine_FOUND FALSE)
+        set(Engine_NOT_FOUND_MESSAGE "this Engine package has no component '${_engine_component}'")
+        if(_engine_component STREQUAL "audio")
+            string(APPEND Engine_NOT_FOUND_MESSAGE ": it was built with ENG_AUDIO=OFF")
+        endif()
+        return()
+    endif()
+endforeach()
+unset(_engine_component)
+unset(_engine_audio)
 set(Engine_CONFIGURATION "$<CONFIG>")
 if(CMAKE_CONFIGURATION_TYPES)
     string(TOUPPER "${CMAKE_CONFIGURATION_TYPES}" _engine_configurations)
@@ -35,5 +53,12 @@ if(NOT TARGET engine::facade)
     if(MSVC)
         set_target_properties(engine::facade PROPERTIES INTERFACE_COMPILE_OPTIONS "/utf-8")
     endif()
+endif()
+if(Engine_audio_FOUND AND NOT TARGET engine::audio)
+    add_library(engine::audio STATIC IMPORTED)
+    set_target_properties(engine::audio PROPERTIES
+        IMPORTED_LOCATION "${_engine_root}/lib/engine_audio.lib"
+        INTERFACE_COMPILE_FEATURES cxx_std_23
+        INTERFACE_LINK_LIBRARIES "@ENG_PACKAGE_AUDIO_LINK@") # the core, and the include directory of both
 endif()
 unset(_engine_root)

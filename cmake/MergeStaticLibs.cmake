@@ -1,12 +1,25 @@
 # eng_collect_static_libs (plan F7 Task 8, D10): every static library behind a target, so cmake/Install.cmake can merge them
 # into one engine.lib. A consumer of the package then needs no third-party target.
 
-# eng_collect_static_libs(<out> <target>): walks LINK_LIBRARIES and INTERFACE_LINK_LIBRARIES recursively.
+# eng_collect_static_libs(<out> <target> [EXCLUDE <targets>]): walks LINK_LIBRARIES and INTERFACE_LINK_LIBRARIES recursively.
 #   <out>          the static libraries, as $<TARGET_FILE:...> or full paths (they can hold $<CONFIG>), <target> first
 #   <out>_SYSTEM   the system libraries, lower case, without ".lib"
+#   EXCLUDE        targets that are left out, with what only they link: another library of the package holds them
 # An item it does not understand is a configure error: a library must never be left out silently.
 function(eng_collect_static_libs out target)
-    set_property(GLOBAL PROPERTY _eng_msl_seen "")
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "" "EXCLUDE")
+    set(excluded "")
+    foreach(item IN LISTS arg_EXCLUDE)
+        if(NOT TARGET "${item}")
+            message(FATAL_ERROR "eng_collect_static_libs: EXCLUDE ${item} is not a target")
+        endif()
+        get_target_property(real "${item}" ALIASED_TARGET)
+        if(real)
+            set(item "${real}")
+        endif()
+        list(APPEND excluded "${item}")
+    endforeach()
+    set_property(GLOBAL PROPERTY _eng_msl_seen "${excluded}")
     set_property(GLOBAL PROPERTY _eng_msl_static "")
     set_property(GLOBAL PROPERTY _eng_msl_system "")
     _eng_msl_visit("${target}")

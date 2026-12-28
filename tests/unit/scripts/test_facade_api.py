@@ -1,4 +1,5 @@
-"""scripts/facade_api.py (plan F7 Task 9): the snapshot docs/facade-api.txt of the public headers and the version rule.
+"""scripts/facade_api.py (plan F7 Task 9): the snapshot docs/facade-api.txt of the public headers and the version rule; the same
+for the audio library, docs/audio-api.txt (plan F17 Task 9).
 
 The cases that change a header work on a small tree in a temp directory, never on the repository's headers.
 """
@@ -13,6 +14,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
+AUDIO = ("--headers", "engine/audio/include", "--snapshot", "docs/audio-api.txt")
 spec = importlib.util.spec_from_file_location("facade_api", REPO / "scripts" / "facade_api.py")
 api = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(api)
@@ -102,6 +104,22 @@ class Repository(unittest.TestCase):
         self.assertEqual(first(r"^project\(Engine\s+VERSION (\S+)", "CMakeLists.txt"), version)
         self.assertEqual(first(r"\Aversion (\S+)$", "docs/facade-api.txt"), version)
         self.assertEqual(first(r"^## (\S+)", "docs/facade-changelog.md"), version, "the top entry")
+
+    def test_the_audio_interface(self):
+        self.assertEqual(api.main(["--check", *AUDIO]), 0)
+        headers = REPO / "engine/audio/include"
+        text = (headers / "engine/audio/Version.h").read_text(encoding="utf-8")
+        version = ".".join(re.search(rf"^#define ENG_AUDIO_VERSION_{p} (\d+)$", text, re.M).group(1)
+                           for p in ("MAJOR", "MINOR", "PATCH"))
+        lines = (REPO / "docs/audio-api.txt").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines[0], f"version {version}")
+        changelog = (REPO / "docs/audio-changelog.md").read_text(encoding="utf-8")
+        self.assertEqual(re.search(r"^## (\S+)", changelog, re.M).group(1), version, "the top entry")
+        self.assertIn(f"Version {version}", (REPO / "docs/audio.md").read_text(encoding="utf-8"))
+        self.assertEqual({line[1:-1] for line in lines if line.startswith("[")},
+                         {f.relative_to(headers).as_posix() for f in headers.rglob("*.h")})
+        self.assertIn("eng::audio::Audio: Result<Capture*> openCapture(const CaptureDesc& = {});", lines)
+        self.assertFalse([line for line in lines if "impl_" in line or "ENG_AUDIO_VERSION" in line])
 
     def test_every_public_header_is_in_the_snapshot(self):
         lines = (REPO / "docs" / "facade-api.txt").read_text(encoding="utf-8").splitlines()
@@ -210,8 +228,49 @@ class Snapshot(unittest.TestCase):
         self.expect(1, "--update", text="--initial")
         self.expect(0, "--update", "--initial")
 
+    def test_before_1_0_0_a_minor_step_may_change_a_line(self):
+        self.t.snapshot.unlink()
+        self.t.version(0, 9, 0)
+        self.expect(0, "--update", "--initial")
+        self.t.replace("int count = 1", "int count")
+        self.expect(1, "--check")
+        self.t.version(0, 9, 1)
+        self.expect(1, "--update", text="raise MINOR")
+        self.t.version(0, 10, 0)
+        self.expect(0, "--update")
+        self.t.version(1, 0, 0) # frozen from here on
+        self.expect(0, "--update")
+        self.t.replace("int count", "int number")
+        self.t.version(1, 1, 0)
+        self.expect(1, "--update", text="MAJOR")
+
+    def test_other_headers_with_a_snapshot_of_their_own(self):
+        other = ("--headers", "lib/include", "--snapshot", "docs/lib-api.txt")
+        facade = self.t.snapshot.read_bytes()
+        directory = self.t.root / "lib" / "include" / "engine" / "lib"
+        directory.mkdir(parents=True)
+        version = VERSION_H.replace("ENG_VERSION", "ENG_LIB_VERSION")
+        (directory / "Version.h").write_text(version.format(0, 9, 0), encoding="utf-8")
+        (directory / "Lib.h").write_text("namespace eng::lib { void a(); void b(); }\n", encoding="utf-8")
+        self.expect(1, "--check", *other, text="lib-api.txt")
+        self.expect(0, "--update", "--initial", *other)
+        self.assertEqual((self.t.root / "docs/lib-api.txt").read_text(encoding="utf-8").splitlines(), [
+            "version 0.9.0", "[engine/lib/Lib.h]", "eng::lib: void a();", "eng::lib: void b();",
+            "[engine/lib/Version.h]", "eng: const char* versionString();"])
+        self.expect(0, "--check", *other)
+
+        (directory / "Lib.h").write_text("namespace eng::lib { void a(); }\n", encoding="utf-8") # a line less, the same version
+        self.expect(1, "--check", *other, text="- eng::lib: void b();")
+        self.expect(1, "--update", *other, text="raise MINOR")
+        (directory / "Version.h").write_text(version.format(0, 10, 0), encoding="utf-8")
+        self.expect(0, "--update", *other)
+        self.expect(0, "--check") # the facade has nothing to do with it
+        self.assertEqual(self.t.snapshot.read_bytes(), facade)
+
     def test_usage(self):
         self.expect(2)
+        self.expect(2, "--check", "--headers", "lib/include") # would compare it with the snapshot of the facade
+        self.expect(2, "--check", "--snapshot", "docs/x.txt")
         self.expect(2, "--check", "--update")
         self.expect(2, "--check", "--initial")
 

@@ -1,0 +1,22 @@
+# Changelog of the audio interface
+
+The public headers of the audio library (`engine/audio/include/engine/audio/*.h`, target `engine::audio`) have a version of their own,
+`<engine/audio/Version.h>`, apart from the renderer facade (`docs/facade-changelog.md`). Every version has an entry `## <x.y.z>`
+here, the newest first.
+
+The rule is that of the facade: MAJOR when a declaration was removed or changed, MINOR when declarations were only added, PATCH when no
+declaration differs. Before 1.0.0 a MINOR step may also change or remove a declaration. The interface becomes 1.0.0 with the final gate
+of plan F17 (Task 18).
+
+To change a header: edit it, raise `Version.h`, add the entry here, change the version in `docs/audio.md`, then run
+
+```
+python scripts/facade_api.py --update --headers engine/audio/include --snapshot docs/audio-api.txt
+```
+
+which refuses a version that is too low. `tests/unit/scripts/test_facade_api.py` fails until all of them agree.
+
+## 0.9.0 (plan F17): the first version
+
+`Audio` (devices, sounds, voices, buses, effects, offline rendering), `Capture` (microphone, recording, level, monitoring),
+`SceneAudio` (sounds on scene nodes), and the cvars `au.*`. Windows only so far.

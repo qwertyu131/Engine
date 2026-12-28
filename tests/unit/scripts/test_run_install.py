@@ -41,7 +41,7 @@ class InstallChecks(unittest.TestCase):
         self.assertIn("liba.lib, which is not merged", self.ri.merged_lib_errors("", [self.entry])[0])
 
     def test_a_package_entry_is_not_part_of_engine_lib(self):
-        # Plan F17: the audio library is a package of its own; its licences are not in the install tree before Task 9.
+        # Plan F17: the audio library is a library of its own; without it (ENG_AUDIO=OFF) nothing of it is installed.
         audio = {"name": "b", "title": "B", "use": "linked", "package": "audio", "declares": ["b"], "libs": ["libb"], "files": [{}]}
         entries = [self.entry, audio]
         self.assertEqual(self.ri.license_errors(entries, ["a", "b"]), [])
@@ -52,6 +52,53 @@ class InstallChecks(unittest.TestCase):
         self.assertNotIn("licenses/b.txt", files)
         audio["package"] = "video"
         self.assertIn("package 'video'", self.ri.license_errors(entries, ["a", "b"])[0])
+
+    def test_the_audio_library_and_its_options(self):
+        audio = {"name": "b", "title": "B", "use": "linked", "package": "audio", "declares": ["b"], "libs": ["libb"], "files": [{}]}
+        opus = dict(audio, name="c", declares=["c"], libs=["libc"], option="ENG_AUDIO_OPUS")
+        entries = [self.entry, audio, opus]
+        self.assertEqual(self.ri.license_errors(entries, ["a", "b", "c"]), [])
+        self.assertIn("option 'X'", self.ri.license_errors([self.entry, dict(audio, option="X")], ["a", "b"])[0])
+
+        off = self.ri.expected_files(REPO, entries)
+        self.assertFalse([f for f in off if "audio" in f])
+        self.assertEqual(self.ri.expected_files(REPO, entries, {"ENG_AUDIO_OPUS"}), off)
+        some = self.ri.expected_files(REPO, entries, {"ENG_AUDIO"})
+        self.assertEqual(some - off, {"lib/engine_audio.lib", "licenses/b.txt"} | {
+            f"include/engine/audio/{h}.h" for h in ("Audio", "Capture", "SceneAudio", "Types", "Version")})
+        self.assertEqual(self.ri.expected_files(REPO, entries, {"ENG_AUDIO", "ENG_AUDIO_OPUS"}) - some, {"licenses/c.txt"})
+
+        both, first = {"ENG_AUDIO", "ENG_AUDIO_OPUS"}, '"C:/b/engine_audio.lib"\n"C:/b/libb.lib"\n'
+        self.assertEqual(self.ri.merged_lib_errors(first + '"C:/b/libc.lib"\n', entries, both), [])
+        self.assertEqual(self.ri.merged_lib_errors(first, entries, {"ENG_AUDIO"}), [])
+        self.assertIn("libc.lib, which is not merged into engine_audio.lib", self.ri.merged_lib_errors(first, entries, both)[0])
+        for wrong in ("engine", "engine_audio_test", "engine_renderer", "liba"): # the core is in engine.lib, a test library in none
+            self.assertIn(f"engine_audio.lib holds {wrong}.lib",
+                          self.ri.merged_lib_errors(first + f'"C:/b/{wrong}.lib"\n', entries, {"ENG_AUDIO"})[0])
+
+    def test_an_audio_library_in_engine_lib_fails(self):
+        for name in ("engine_audio", "engine_audio_test"):
+            self.assertIn(f"engine.lib holds {name}.lib",
+                          self.ri.merged_lib_errors(f'"C:/b/liba.lib"\n"C:/b/{name}.lib"\n', [self.entry])[0])
+
+    def test_options_of_the_build(self):
+        cache = "ENG_AUDIO:BOOL=ON\nENG_AUDIO_OPUS:BOOL=OFF\nOTHER:BOOL=ON\n//ENG_AUDIO_OPUS:BOOL=ON\n"
+        self.assertEqual(self.ri.audio_options(cache), {"ENG_AUDIO"})
+        self.assertEqual(self.ri.audio_options("ENG_AUDIO:BOOL=0\nENG_AUDIO_OPUS:BOOL=1\n"), {"ENG_AUDIO_OPUS"})
+        self.assertEqual(self.ri.audio_options(""), set())
+
+    def test_audio_names_in_a_map_file(self):
+        clean = """ 0001:00000010  ?create@Renderer@eng@@SA?AV1@XZ 0000000140001010 f   engine:Renderer.obj
+ 0001:00000020  schema_ma_x  0000000140001020 f   engine:ma.obj
+ 0001:00000030  ?KHR_audio_graph@@3HA 0000000140001030     engine:Extensions.obj
+"""
+        self.assertEqual(self.ri.audio_names(clean), [])
+        for line, name in ((" 0001:00000040  ma_device_init 0000000140001040 f   x:y.obj", "ma_device_init"),
+                           (" 0001:00000040  ?create@Audio@audio@eng@@SA?AV1@XZ 00 f   x:y.obj", "?create@Audio@audio@eng@@SA?AV1@XZ"),
+                           ("eng::audio::Audio::create", "eng::audio::Audio::create"),
+                           (" 0001:00000040  opus_decode 0000000140001040 f   engine_audio:opus_decoder.obj",
+                            "engine_audio:opus_decoder.obj")):
+            self.assertEqual(self.ri.audio_names(clean + line + "\n"), [name])
 
     def test_an_internal_include_in_an_installed_header_fails(self):
         with TemporaryDirectory() as d:

@@ -1,0 +1,330 @@
+version 0.9.0
+[engine/audio/Audio.h]
+#include <engine/Result.h>
+#include <engine/audio/Capture.h>
+#include <engine/audio/Types.h>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
+eng::audio: class Audio
+eng::audio::Audio: static Result<std::unique_ptr<Audio>> create(const AudioDesc&);
+eng::audio::Audio: ~Audio();
+eng::audio::Audio: Audio(const Audio&) = delete;
+eng::audio::Audio: Audio& operator=(const Audio&) = delete;
+eng::audio::Audio: void update(double seconds);
+eng::audio::Audio: std::vector<Event> takeEvents();
+eng::audio::Audio: DeviceState state() const;
+eng::audio::Audio: Stats stats() const;
+eng::audio::Audio: uint64_t clock() const;
+eng::audio::Audio: uint32_t sampleRate() const;
+eng::audio::Audio: uint32_t channels() const;
+eng::audio::Audio: uint32_t outputLatencyFrames() const;
+eng::audio::Audio: void suspend();
+eng::audio::Audio: void resume();
+eng::audio::Audio: Result<void> render(std::span<float> interleaved);
+eng::audio::Audio: std::vector<DeviceInfo> devices(DeviceKind) const;
+eng::audio::Audio: Result<void> setOutputDevice(std::string_view id);
+eng::audio::Audio: Result<SoundHandle> loadSound(const std::filesystem::path&, bool stream = false);
+eng::audio::Audio: Result<SoundHandle> loadSound(std::span<const std::byte> file, bool stream = false);
+eng::audio::Audio: Result<SoundHandle> createSound(const PcmView&);
+eng::audio::Audio: Result<SoundHandle> createPcmStream(uint32_t channels, uint32_t sampleRate, float bufferSeconds);
+eng::audio::Audio: size_t writePcm(SoundHandle, std::span<const float> interleaved);
+eng::audio::Audio: std::optional<SoundInfo> soundInfo(SoundHandle) const;
+eng::audio::Audio: void releaseSound(SoundHandle);
+eng::audio::Audio: Result<VoiceHandle> play(SoundHandle, const PlayDesc& = {});
+eng::audio::Audio: void stop(VoiceHandle, float fadeSeconds = 0.0f);
+eng::audio::Audio: bool setPaused(VoiceHandle, bool);
+eng::audio::Audio: bool setVolume(VoiceHandle, float);
+eng::audio::Audio: bool setPitch(VoiceHandle, float);
+eng::audio::Audio: bool setPan(VoiceHandle, float);
+eng::audio::Audio: bool fadeTo(VoiceHandle, float volume, float seconds, Fade = Fade::Linear);
+eng::audio::Audio: bool seek(VoiceHandle, uint64_t frame);
+eng::audio::Audio: std::optional<uint64_t> position(VoiceHandle) const;
+eng::audio::Audio: bool setSpatial(VoiceHandle, const Spatial&);
+eng::audio::Audio: void setListener(const Listener&);
+eng::audio::Audio: VoiceState voiceState(VoiceHandle) const;
+eng::audio::Audio: Result<BusHandle> createBus(std::string_view name, BusHandle parent = {});
+eng::audio::Audio: void destroyBus(BusHandle);
+eng::audio::Audio: bool setBusVolume(BusHandle, float, float seconds = 0.0f);
+eng::audio::Audio: bool setBusMuted(BusHandle, bool);
+eng::audio::Audio: bool setSend(BusHandle from, BusHandle to, float volume);
+eng::audio::Audio: bool setDuck(BusHandle target, const std::optional<DuckDesc>&);
+eng::audio::Audio: Level busLevel(BusHandle) const;
+eng::audio::Audio: Result<EffectHandle> addEffect(BusHandle, const EffectDesc&);
+eng::audio::Audio: bool setEffect(EffectHandle, const EffectDesc&);
+eng::audio::Audio: void removeEffect(EffectHandle);
+eng::audio::Audio: MicPermission microphonePermission() const;
+eng::audio::Audio: void requestMicrophone();
+eng::audio::Audio: Result<Capture*> openCapture(const CaptureDesc& = {});
+eng::audio::Audio: void closeCapture(Capture*);
+eng::audio::Audio: struct Impl;
+[engine/audio/Capture.h]
+#include <engine/Result.h>
+#include <engine/audio/Types.h>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <span>
+#include <string>
+eng::audio: enum class MicPermission : uint8_t
+eng::audio::MicPermission: Unknown
+eng::audio::MicPermission: NotRequired
+eng::audio::MicPermission: NotAsked
+eng::audio::MicPermission: Granted
+eng::audio::MicPermission: Denied
+eng::audio::MicPermission: Restricted
+eng::audio: enum class CaptureFailure : uint8_t
+eng::audio::CaptureFailure: None
+eng::audio::CaptureFailure: PermissionDenied
+eng::audio::CaptureFailure: NotAsked
+eng::audio::CaptureFailure: NotSecureContext
+eng::audio::CaptureFailure: UsageDescriptionMissing
+eng::audio::CaptureFailure: NoDevice
+eng::audio::CaptureFailure: DeviceBusy
+eng::audio::CaptureFailure: DeviceLost
+eng::audio::CaptureFailure: Unsupported
+eng::audio: enum class CaptureState : uint8_t
+eng::audio::CaptureState: Opening
+eng::audio::CaptureState: Running
+eng::audio::CaptureState: Stopped
+eng::audio::CaptureState: Failed
+eng::audio: struct CaptureDesc
+eng::audio::CaptureDesc: std::string device;
+eng::audio::CaptureDesc: uint32_t sampleRate = 48000;
+eng::audio::CaptureDesc: uint32_t channels = 1;
+eng::audio::CaptureDesc: float ringSeconds = 2.0f;
+eng::audio::CaptureDesc: bool echoCancellation = false;
+eng::audio::CaptureDesc: bool noiseSuppression = false;
+eng::audio::CaptureDesc: bool autoGain = false;
+eng::audio: enum class SampleFormat : uint8_t
+eng::audio::SampleFormat: Pcm16
+eng::audio::SampleFormat: Pcm24
+eng::audio::SampleFormat: Float32
+eng::audio: struct RecordDesc
+eng::audio::RecordDesc: std::filesystem::path path;
+eng::audio::RecordDesc: SampleFormat format = SampleFormat::Pcm16;
+eng::audio::RecordDesc: double maxSeconds = 0;
+eng::audio::RecordDesc: bool overwrite = false;
+eng::audio: struct RecordInfo
+eng::audio::RecordInfo: uint64_t frames = 0;
+eng::audio::RecordInfo: double seconds = 0;
+eng::audio::RecordInfo: uint64_t overruns = 0;
+eng::audio: struct CaptureImpl;
+eng::audio: class Capture
+eng::audio::Capture: Capture(const Capture&) = delete;
+eng::audio::Capture: Capture& operator=(const Capture&) = delete;
+eng::audio::Capture: uint32_t id() const;
+eng::audio::Capture: CaptureState state() const;
+eng::audio::Capture: CaptureFailure failure() const;
+eng::audio::Capture: std::string message() const;
+eng::audio::Capture: size_t available() const;
+eng::audio::Capture: size_t read(std::span<float> interleaved);
+eng::audio::Capture: Level level() const;
+eng::audio::Capture: uint64_t overruns() const;
+eng::audio::Capture: std::string appliedProcessing() const;
+eng::audio::Capture: Result<void> startRecording(const RecordDesc&);
+eng::audio::Capture: Result<RecordInfo> stopRecording();
+eng::audio::Capture: Result<void> setMonitor(BusHandle bus, float volume);
+eng::audio::Capture: void stopMonitor();
+[engine/audio/SceneAudio.h]
+#include <engine/AssetHandle.h>
+#include <engine/Camera.h>
+#include <engine/Scene.h>
+#include <engine/audio/Audio.h>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+eng::audio: using NodeMatrix = std::function<std::optional<Mat4>(SceneHandle, uint32_t node)>;
+eng::audio: class SceneAudio
+eng::audio::SceneAudio: explicit SceneAudio(Audio&);
+eng::audio::SceneAudio: ~SceneAudio();
+eng::audio::SceneAudio: SceneAudio(const SceneAudio&) = delete;
+eng::audio::SceneAudio: SceneAudio& operator=(const SceneAudio&) = delete;
+eng::audio::SceneAudio: void attach(VoiceHandle, SceneHandle, uint32_t node, const Spatial& = {});
+eng::audio::SceneAudio: void detach(VoiceHandle);
+eng::audio::SceneAudio: void listenerFromCamera(const Camera&);
+eng::audio::SceneAudio: void listenerFromNode(SceneHandle, uint32_t node);
+eng::audio::SceneAudio: void update(double seconds, const NodeMatrix&);
+eng::audio::SceneAudio: void teleport();
+[engine/audio/Types.h]
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <variant>
+eng::audio: struct SoundHandle
+eng::audio::SoundHandle: uint32_t id = 0;
+eng::audio::SoundHandle: explicit operator bool() const;
+eng::audio::SoundHandle: bool operator==(const SoundHandle&) const = default;
+eng::audio: struct VoiceHandle
+eng::audio::VoiceHandle: uint64_t id = 0;
+eng::audio::VoiceHandle: explicit operator bool() const;
+eng::audio::VoiceHandle: bool operator==(const VoiceHandle&) const = default;
+eng::audio: struct BusHandle
+eng::audio::BusHandle: uint32_t id = 0;
+eng::audio::BusHandle: explicit operator bool() const;
+eng::audio::BusHandle: bool operator==(const BusHandle&) const = default;
+eng::audio: struct EffectHandle
+eng::audio::EffectHandle: uint32_t id = 0;
+eng::audio::EffectHandle: explicit operator bool() const;
+eng::audio::EffectHandle: bool operator==(const EffectHandle&) const = default;
+eng::audio: using Vec3 = std::array<float, 3>;
+eng::audio: enum class DeviceKind : uint8_t
+eng::audio::DeviceKind: Output
+eng::audio::DeviceKind: Input
+eng::audio: struct DeviceInfo
+eng::audio::DeviceInfo: std::string id;
+eng::audio::DeviceInfo: std::string name;
+eng::audio::DeviceInfo: DeviceKind kind = DeviceKind::Output;
+eng::audio::DeviceInfo: bool isDefault = false;
+eng::audio: enum class Output : uint8_t
+eng::audio::Output: System
+eng::audio::Output: Null
+eng::audio::Output: Offline
+eng::audio: struct AudioDesc
+eng::audio::AudioDesc: Output output = Output::System;
+eng::audio::AudioDesc: std::string outputDevice;
+eng::audio::AudioDesc: uint32_t sampleRate = 48000;
+eng::audio::AudioDesc: uint32_t channels = 2;
+eng::audio::AudioDesc: float bufferMs = 20.0f;
+eng::audio::AudioDesc: uint32_t voicePool = 256;
+eng::audio::AudioDesc: uint32_t virtualVoices = 1024;
+eng::audio::AudioDesc: void* nativeContext = nullptr;
+eng::audio: AudioDesc descFromCVars();
+eng::audio: void registerCVars();
+eng::audio: struct PcmView
+eng::audio::PcmView: std::span<const float> samples;
+eng::audio::PcmView: uint32_t channels = 1;
+eng::audio::PcmView: uint32_t sampleRate = 48000;
+eng::audio: struct SoundInfo
+eng::audio::SoundInfo: uint64_t frames = 0;
+eng::audio::SoundInfo: uint32_t channels = 0;
+eng::audio::SoundInfo: uint32_t sampleRate = 0;
+eng::audio::SoundInfo: bool streamed = false;
+eng::audio::SoundInfo: std::string format;
+eng::audio: enum class Fade : uint8_t
+eng::audio::Fade: Linear
+eng::audio::Fade: EqualPower
+eng::audio: enum class Attenuation : uint8_t
+eng::audio::Attenuation: None
+eng::audio::Attenuation: Inverse
+eng::audio::Attenuation: Linear
+eng::audio::Attenuation: Exponential
+eng::audio: struct Spatial
+eng::audio::Spatial: Vec3 position{};
+eng::audio::Spatial: Vec3 velocity{};
+eng::audio::Spatial: Vec3 direction{0, 0, -1};
+eng::audio::Spatial: Attenuation attenuation = Attenuation::Inverse;
+eng::audio::Spatial: float refDistance = 1.0f;
+eng::audio::Spatial: float maxDistance = 100.0f;
+eng::audio::Spatial: float rolloff = 1.0f;
+eng::audio::Spatial: float innerConeAngle = 6.2831853f;
+eng::audio::Spatial: float outerConeAngle = 6.2831853f;
+eng::audio::Spatial: float outerConeGain = 0.0f;
+eng::audio::Spatial: float dopplerFactor = 1.0f;
+eng::audio::Spatial: float occlusion = 0.0f;
+eng::audio: struct Listener
+eng::audio::Listener: Vec3 position{};
+eng::audio::Listener: Vec3 velocity{};
+eng::audio::Listener: Vec3 forward{0, 0, -1};
+eng::audio::Listener: Vec3 up{0, 1, 0};
+eng::audio: struct PlayDesc
+eng::audio::PlayDesc: BusHandle bus;
+eng::audio::PlayDesc: float volume = 1.0f;
+eng::audio::PlayDesc: float pitch = 1.0f;
+eng::audio::PlayDesc: float pan = 0.0f;
+eng::audio::PlayDesc: uint8_t priority = 128;
+eng::audio::PlayDesc: bool loop = false;
+eng::audio::PlayDesc: uint64_t loopStart = 0;
+eng::audio::PlayDesc: uint64_t loopEnd = 0;
+eng::audio::PlayDesc: uint64_t startFrame = 0;
+eng::audio::PlayDesc: uint64_t atClock = 0;
+eng::audio::PlayDesc: float fadeInSeconds = 0.0f;
+eng::audio::PlayDesc: bool paused = false;
+eng::audio::PlayDesc: std::optional<Spatial> spatial;
+eng::audio: enum class VoiceState : uint8_t
+eng::audio::VoiceState: Unknown
+eng::audio::VoiceState: Playing
+eng::audio::VoiceState: Paused
+eng::audio::VoiceState: Virtual
+eng::audio::VoiceState: Ended
+eng::audio: struct FilterDesc
+eng::audio::FilterDesc: enum class Type : uint8_t
+eng::audio::FilterDesc::Type: LowPass
+eng::audio::FilterDesc::Type: HighPass
+eng::audio::FilterDesc::Type: BandPass
+eng::audio::FilterDesc::Type: Notch
+eng::audio::FilterDesc::Type: Peak
+eng::audio::FilterDesc::Type: LowShelf
+eng::audio::FilterDesc::Type: HighShelf
+eng::audio::FilterDesc: type{};
+eng::audio::FilterDesc: float hz = 1000;
+eng::audio::FilterDesc: float q = 0.70710678f;
+eng::audio::FilterDesc: float gainDb = 0;
+eng::audio: struct DelayDesc
+eng::audio::DelayDesc: float seconds = 0.25f;
+eng::audio::DelayDesc: float feedback = 0.3f;
+eng::audio::DelayDesc: float wet = 0.5f;
+eng::audio::DelayDesc: float dry = 1.0f;
+eng::audio: struct ReverbDesc
+eng::audio::ReverbDesc: float rt60 = 1.5f;
+eng::audio::ReverbDesc: float preDelay = 0.02f;
+eng::audio::ReverbDesc: float damping = 0.5f;
+eng::audio::ReverbDesc: float wet = 0.3f;
+eng::audio::ReverbDesc: float dry = 1.0f;
+eng::audio: struct CompressorDesc
+eng::audio::CompressorDesc: float thresholdDb = -18;
+eng::audio::CompressorDesc: float ratio = 4;
+eng::audio::CompressorDesc: float attack = 0.01f;
+eng::audio::CompressorDesc: float release = 0.1f;
+eng::audio::CompressorDesc: float makeupDb = 0;
+eng::audio: struct LimiterDesc
+eng::audio::LimiterDesc: float ceilingDb = -1;
+eng::audio::LimiterDesc: float release = 0.05f;
+eng::audio: using EffectDesc = std::variant<FilterDesc, DelayDesc, ReverbDesc, CompressorDesc, LimiterDesc>;
+eng::audio: struct DuckDesc
+eng::audio::DuckDesc: BusHandle trigger;
+eng::audio::DuckDesc: float thresholdDb = -40;
+eng::audio::DuckDesc: float depthDb = 12;
+eng::audio::DuckDesc: float attack = 0.05f;
+eng::audio::DuckDesc: float release = 0.3f;
+eng::audio: struct Level
+eng::audio::Level: float peak = 0;
+eng::audio::Level: float rms = 0;
+eng::audio: enum class DeviceState : uint8_t
+eng::audio::DeviceState: Running
+eng::audio::DeviceState: Blocked
+eng::audio::DeviceState: Suspended
+eng::audio::DeviceState: NoDevice
+eng::audio::DeviceState: Offline
+eng::audio: struct Stats
+eng::audio::Stats: uint32_t realVoices = 0;
+eng::audio::Stats: uint32_t virtualVoices = 0;
+eng::audio::Stats: uint64_t underruns = 0;
+eng::audio::Stats: uint64_t streamStarved = 0;
+eng::audio::Stats: uint64_t droppedEvents = 0;
+eng::audio::Stats: double renderMsPeak = 0;
+eng::audio: enum class EventType : uint8_t
+eng::audio::EventType: VoiceEnded
+eng::audio::EventType: DeviceListChanged
+eng::audio::EventType: OutputChanged
+eng::audio::EventType: OutputLost
+eng::audio::EventType: StateChanged
+eng::audio::EventType: MicPermissionChanged
+eng::audio::EventType: CaptureStarted
+eng::audio::EventType: CaptureFailed
+eng::audio: struct Event
+eng::audio::Event: EventType type{};
+eng::audio::Event: VoiceHandle voice;
+eng::audio::Event: uint32_t capture = 0;
+eng::audio::Event: std::string text;
+[engine/audio/Version.h]
+#include <string_view>
+eng::audio: std::string_view versionString();

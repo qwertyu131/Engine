@@ -29,13 +29,15 @@ ctest --preset linux-clang -C Debug --output-on-failure
 ## Use as a library
 
 ```powershell
-cmake --build build/win-msvc --config Release --target headless viewer engine_facade
+cmake --build build/win-msvc --config Release --target headless viewer engine_facade engine_audio
 cmake --install build/win-msvc --config Release --prefix dist
 ```
 
 `dist/` then holds the public headers (`include/engine`, plus Dear ImGui's `imgui.h`), one static library
 (`lib/engine.lib`, every dependency inside), the CMake package, the shader packs, the two programs, the default ini files
-and the licences of the dependencies. In your project:
+and the licences of the dependencies. The audio library is a second library (`lib/engine_audio.lib`) with its own headers
+(`include/engine/audio`); it is missing when the build has `-DENG_AUDIO=OFF`, and then the target `engine_audio` is not built either.
+In your project:
 
 ```cmake
 cmake_minimum_required(VERSION 3.28)
@@ -52,6 +54,8 @@ until the asset is ready, `instantiate`, `readback`. Notes:
   program.
 - A package holds one configuration. A Debug program needs a package installed with `--config Debug` (the MSVC runtime must
   match). Programs need C++23 and the Visual C++ runtime.
+- Audio: `find_package(Engine 1.0 REQUIRED CONFIG COMPONENTS audio)` and `engine::audio`, see `docs/audio.md` and
+  `tests/install/audio_consumer`. A program that does not ask for it gets nothing of it.
 - The environment of the tests (`Cannon_Exterior.hdr`) is not installed. The installed programs use
   `r.IBL.Environment=builtin`; set the cvar to your own `.hdr` file.
 - `docs/facade-changelog.md` (installed as `CHANGELOG.md`) lists every change of the public headers and the versioning rule:

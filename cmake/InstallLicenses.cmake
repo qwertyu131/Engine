@@ -1,7 +1,7 @@
 # Install-time script of cmake/Install.cmake (plan F7 Task 8): cmake/licenses.json -> <prefix>/licenses/<name>.txt.
 # In: ENG_LICENSES_JSON, ENG_LICENSES_OUT (a directory of the build tree), and the roots a file path may start with:
-# ENG_LICENSES_deps (<build>/_deps) and ENG_LICENSES_repo (the source tree). It runs at install time because the
-# libjpeg-turbo source is fetched by the build, not by configure.
+# ENG_LICENSES_deps (<build>/_deps) and ENG_LICENSES_repo (the source tree); ENG_AUDIO and ENG_AUDIO_OPUS as in the build.
+# It runs at install time because the libjpeg-turbo source is fetched by the build, not by configure.
 file(READ "${ENG_LICENSES_JSON}" _json)
 file(REMOVE_RECURSE "${ENG_LICENSES_OUT}")
 file(MAKE_DIRECTORY "${ENG_LICENSES_OUT}")
@@ -14,7 +14,11 @@ foreach(_i RANGE ${_last})
         continue()
     endif()
     string(JSON _package ERROR_VARIABLE _none GET "${_json}" "dependencies" ${_i} "package")
-    if(_package STREQUAL "audio") # not part of engine.lib: the audio library is installed from plan F17 Task 9 on
+    if(_package STREQUAL "audio" AND NOT ENG_AUDIO) # the audio library is not in this package (plan F17)
+        continue()
+    endif()
+    string(JSON _option ERROR_VARIABLE _none GET "${_json}" "dependencies" ${_i} "option")
+    if(_option AND NOT ${_option}) # not built, and not downloaded
         continue()
     endif()
     string(JSON _name GET "${_json}" "dependencies" ${_i} "name")
