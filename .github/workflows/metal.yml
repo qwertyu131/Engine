@@ -134,7 +134,7 @@ jobs:
         if: ${{ !cancelled() && hashFiles('gpu.xml') != '' }}
         shell: bash
         run: |
-          grep -E 'RHI backend: metal|gpuFrameMs|currentAllocatedSize|colour formats|compressed formats|test cases:' gpu.log | cut -c1-300 |
+          grep -E '^[0-9]+: .*(RHI backend: metal|gpuFrameMs|currentAllocatedSize|colour formats|compressed formats|test cases:)' gpu.log | cut -c1-300 |
             sed 's/^/::notice title=metal::/' || true
           grep -c 'Metal API Validation Enabled' gpu.log
           python3 scripts/check_ctest.py gpu.xml
