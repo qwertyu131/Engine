@@ -11,7 +11,8 @@ std::span<const Provider> providers() {
 
 StatusSet probeAll(rhi::IDevice& device, const Options& options) {
     StatusSet set;
-    set[size_t(Kind::Fsr1)] = {.available = true, .reason = {}, .provider = "FSR 1.0.2"}; // pixel passes: every tier
+    set[size_t(Kind::Fsr1)].available = true; // pixel passes: every tier
+    set[size_t(Kind::Fsr1)].provider = "FSR 1.0.2";
     set[size_t(Kind::MetalFx)].reason = reason::unsupportedDevice(Kind::MetalFx, device.caps());
     for (const Provider& p : providers()) {
         set[size_t(p.kind)] = p.probe(device, options);

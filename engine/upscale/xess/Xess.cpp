@@ -7,7 +7,12 @@ namespace eng::upscale::detail {
 Provider xessProvider() {
     return {
         .kind = Kind::Xess,
-        .probe = [](rhi::IDevice&, const Options&) { return Status{.reason = reason::builtWithout(Kind::Xess)}; },
+        .probe =
+            [](rhi::IDevice&, const Options&) {
+                Status s;
+                s.reason = reason::builtWithout(Kind::Xess);
+                return s;
+            },
         .create = [](rhi::IDevice&, const Options&) -> Result<std::unique_ptr<IUpscaler>> {
             return std::unexpected(Error{2, reason::builtWithout(Kind::Xess)});
         },

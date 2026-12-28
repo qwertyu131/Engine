@@ -7,7 +7,12 @@ namespace eng::upscale::detail {
 Provider fsrProvider() {
     return {
         .kind = Kind::Fsr,
-        .probe = [](rhi::IDevice&, const Options&) { return Status{.reason = reason::builtWithout(Kind::Fsr)}; },
+        .probe =
+            [](rhi::IDevice&, const Options&) {
+                Status s;
+                s.reason = reason::builtWithout(Kind::Fsr);
+                return s;
+            },
         .create = [](rhi::IDevice&, const Options&) -> Result<std::unique_ptr<IUpscaler>> {
             return std::unexpected(Error{2, reason::builtWithout(Kind::Fsr)});
         },
