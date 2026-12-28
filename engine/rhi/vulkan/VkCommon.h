@@ -98,6 +98,7 @@ struct Shader {
     ShaderStage stage = ShaderStage::Vertex;
     std::string entry;
     ShaderReflection reflection;
+    std::vector<uint32_t> pointWords; // vertex shader, only without VK_KHR_maintenance5: the module for point lists
 };
 
 struct Pipeline {

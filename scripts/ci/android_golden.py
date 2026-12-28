@@ -11,7 +11,9 @@ The repository must have the same path on both systems (ROOT/repo of scripts/and
 
 A case that fails is in tests/golden/f11/emulator.json with its cause, or the run fails. The entry has the largest mean FLIP that the
 cause was found for ("maxFlip"); a case that passes although it is listed fails the run too, so an entry goes when its cause goes.
-Prints one line `RESULT <json>` per phase, for logs. Exit code: 0 as described, 1 not, 2 usage.
+Prints one line `RESULT <json>` per phase, for logs: per case the status, mean FLIP, limit and, unless it passed, the SHA-256 of the
+image. With --host the listed cases run on this machine instead: with the emulator's own driver (VK_DRIVER_FILES) the same images
+come out if the driver is the cause, and not Android. Exit code: 0 as described, 1 not, 2 usage.
 """
 import argparse
 import json
@@ -19,6 +21,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import unquote
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO / "scripts"), str(REPO / "scripts" / "ci")]
@@ -127,33 +130,59 @@ class OnDevice:
                                      timeout=1800)
         return subprocess.CompletedProcess(cmd, code, text, "")
 
-    def install(self, cases_of):
+    def install(self):
         run_golden.find_exe = self.find_exe
         run_golden.render_case = self.render_case
         run_golden.subprocess = SimpleNamespace(run=self.run)
-        run_golden.load_manifest = lambda path: {"phase": path.parent.name, "cases": cases_of[path.parent.name]}
-        run_golden.device_identity = lambda *a: {}
-        run_golden.baseline_mismatch = lambda *a: "another adapter (plan F11 D8)"
-        run_golden.expected_fail_caps = lambda cases: []  # of whole sets; the usual run checks them
+
+
+def take_over(cases_of):
+    """run_golden with these cases, and without what belongs to one adapter or to whole sets."""
+    run_golden.load_manifest = lambda path: {"phase": path.parent.name, "cases": cases_of[path.parent.name]}
+    run_golden.device_identity = lambda *a: {}
+    run_golden.baseline_mismatch = lambda *a: "another adapter (plan F11 D8)"
+    run_golden.expected_fail_caps = lambda cases: []  # of whole sets; the usual run checks them
+
+
+def listed(cases_of, known):
+    """The groups with a case of `known`."""
+    out = {p: [c for g in groups(cases) if any(c["name"] in known for c in g) for c in g] for p, cases in cases_of.items()}
+    return {p: cases for p, cases in out.items() if cases}
+
+
+def line(case, png):
+    out = [case["status"], case.get("flipMean"), case.get("thresholdFlip")]
+    return out if case["status"] == "PASS" or not png.is_file() else out + [run_golden.file_sha256(png)]
+
+
+def inputs(cases):
+    """What the scenes of `cases` need: a .glb alone, else its folder and the folders a .gltf refers to."""
+    found = {REPO / "tests" / "assets" / d for d in ("environments", "f02")}
+    for case in (c for c in cases if "scene" in c and not c["scene"].startswith("builtin:")):
+        scene = REPO / case["scene"]
+        alone = scene.suffix == ".glb" and scene.parent.name != "glTF-Binary"
+        found.add(scene if alone else scene.parent)
+        if scene.suffix == ".gltf" and scene.is_file():
+            gltf = json.loads(scene.read_text(encoding="utf-8"))
+            for item in gltf.get("buffers", []) + gltf.get("images", []):
+                uri = item.get("uri", "data:")
+                if not uri.startswith("data:"):
+                    found.add((scene.parent / unquote(uri)).resolve().parent)
+    return sorted(f for f in found if not any(f != g and f.is_relative_to(g) for g in found))
 
 
 def push_inputs(device, cases_of):
     device.push(REPO / "tests" / "golden")
-    folders = set()
-    for case in (c for cases in cases_of.values() for c in cases if "scene" in c and not c["scene"].startswith("builtin:")):
-        scene = REPO / case["scene"]
-        alone = scene.suffix == ".glb" and scene.parent.name != "glTF-Binary"
-        folders.add(scene if alone else scene.parent)
-    for d in ("environments", "f02"):
-        folders.add(REPO / "tests" / "assets" / d)
-    for f in sorted(folders):
+    folders = inputs(c for cases in cases_of.values() for c in cases)
+    for f in folders:
         device.push(f)
 
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="android_golden.py", allow_abbrev=False)
     for name in ("--build", "--shader-dir", "--out"):
-        ap.add_argument(name, type=lambda p: Path(p).absolute(), required=True)
+        ap.add_argument(name, type=lambda p: Path(p).absolute(), required=name != "--shader-dir")
+    ap.add_argument("--host", action="store_true", help="the cases of emulator.json, on this machine")
     ap.add_argument("--shard", default="1/1")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--phases", default=",".join(PHASES))
@@ -161,19 +190,23 @@ def main(argv):
     k, n = (int(x) for x in o.shard.split("/"))
     if not 1 <= k <= n:
         ap.error("--shard K/N with 1 <= K <= N")
-    if android_run.device_path(REPO) != str(REPO):
-        ap.error(f"the repository must be at {android_run.device_path(REPO)}")
+    if not o.host and (o.shader_dir is None or android_run.device_path(REPO) != str(REPO)):
+        ap.error(f"the repository must be at {android_run.device_path(REPO)}, and --shader-dir is needed")
     phases = {p: run_golden.load_manifest(run_golden.manifest_path(run_golden.GOLDEN_DIR, p))["cases"] for p in o.phases.split(",")}
     cases_of = shard(phases, k, n)
     known = json.loads(KNOWN_FILE.read_text(encoding="utf-8"))["known"]
-    try:
-        device = android_run.Device(android_run.find_adb())
-        push_inputs(device, cases_of)
-        device.push(o.shader_dir)
-    except android_run.RunError as e:
-        print(f"android_golden: {e}", file=sys.stderr)
-        return e.code
-    OnDevice(device, o.build, o.shader_dir).install(cases_of)
+    if o.host:
+        cases_of = listed(cases_of, known)
+    else:
+        try:
+            device = android_run.Device(android_run.find_adb())
+            push_inputs(device, cases_of)
+            device.push(o.shader_dir)
+        except android_run.RunError as e:
+            print(f"android_golden: {e}", file=sys.stderr)
+            return e.code
+        OnDevice(device, o.build, o.shader_dir).install()
+    take_over(cases_of)
     total, problems = {}, []
     for phase, cases in cases_of.items():
         out = o.out / phase
@@ -192,7 +225,7 @@ def main(argv):
                 bad[i] += "; " + android_smoke.differences(png, ref, 4)[1]
         problems += [f"{phase}: {b}" for b in bad]
         print("RESULT " + json.dumps({"phase": phase, "counts": counts, "cases": {
-            c["name"]: [c["status"], c.get("flipMean"), c.get("thresholdFlip")] for c in results["cases"]}}))
+            c["name"]: line(c, out / "render" / f"{c['name']}.png") for c in results["cases"]}}))
         for state, number in counts.items():
             total[state] = total.get(state, 0) + number
     for p in problems:

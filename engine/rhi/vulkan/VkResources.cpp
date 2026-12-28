@@ -1,5 +1,6 @@
 // Vulkan resources: buffers, textures, samplers, shaders, graphics pipelines (plan F2 Task 2), bind groups,
 // staging uploads, transient uniforms (plan F2 Task 3).
+#include "SpirvPointSize.h"
 #include "VkCommon.h"
 
 #include "core/Log.h"
@@ -409,6 +410,9 @@ Result<ShaderHandle> VulkanDevice::createShader(const ShaderBlob& blob) {
     if (const VkResult r = vkCreateShaderModule(device_, &ci, nullptr, &s.module); r != VK_SUCCESS) {
         return std::unexpected(vkError("vkCreateShaderModule", r));
     }
+    if (s.stage == ShaderStage::Vertex && !maintenance5_) {
+        s.pointWords = std::move(words);
+    }
     return ShaderHandle{shaders_.add(std::move(s))};
 }
 
@@ -494,11 +498,25 @@ Result<PipelineHandle> VulkanDevice::createGraphicsPipeline(const GraphicsPipeli
 
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology = toVk(desc.topology);
+    // Without VK_KHR_maintenance5 the vertex shader must write PointSize, which the HLSL shaders do not: a module with the write
+    // for this pipeline alone.
+    struct PointModule {
+        VkDevice device;
+        VkShaderModule module = VK_NULL_HANDLE;
+        ~PointModule() { vkDestroyShaderModule(device, module, nullptr); }
+    } pointModule{device_};
     if (desc.topology == PrimitiveTopology::PointList && !maintenance5_) {
-        // Without VK_KHR_maintenance5 the vertex shader must write PointSize (the HLSL shaders do not): refused here,
-        // before the driver sees it, instead of a validation error (plan F3 Task 4).
-        return std::unexpected(Error{kExitUsage, "vulkan: point-list pipeline needs VK_KHR_maintenance5 (the vertex "
-                                                 "shader does not write PointSize)"});
+        const std::vector<uint32_t> words = withPointSize(vs->pointWords, vs->entry);
+        if (words.empty()) {
+            return std::unexpected(Error{kExitUsage, "vulkan: point-list pipeline: no vertex shader '" + vs->entry + "' in the module"});
+        }
+        VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        ci.codeSize = words.size() * sizeof(uint32_t);
+        ci.pCode = words.data();
+        if (const VkResult r = vkCreateShaderModule(device_, &ci, nullptr, &pointModule.module); r != VK_SUCCESS) {
+            return std::unexpected(vkError("vkCreateShaderModule", r));
+        }
+        stages[0].module = pointModule.module;
     }
     VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
     vp.viewportCount = 1;

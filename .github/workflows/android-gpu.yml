@@ -120,6 +120,43 @@ jobs:
           path: programs.tar.gz
           retention-days: 3
 
+  driver:
+    # The cases of tests/golden/f11/emulator.json on Linux with the driver that the emulator brings along: the SHA-256 values in the
+    # RESULT lines are those of the golden jobs if the driver is the cause of a difference, and not Android.
+    needs: shaders
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-gpu-shaders
+      - run: tar -xzf prebuilt.tar.gz
+      - name: Graphics packages (dated Ubuntu snapshot)
+        run: bash scripts/ci/setup_linux_gfx.sh
+      - name: Cached dependency sources
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/linux-clang/_deps
+          key: android-emulator-linux-deps-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Build headless and golden
+        run: |
+          for i in 1 2 3; do
+            cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
+              -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_PREBUILT_SHADER_DIR="$PWD/build/prebuilt" && break
+            [ "$i" -lt 3 ] || exit 1; sleep $((i * 60))
+          done
+          cmake --build --preset linux-clang --config Debug --target headless golden
+      - name: Test assets (pinned)
+        run: for i in 1 2 3; do python3 scripts/fetch_assets.py && exit 0; sleep $((i * 20)); done; exit 1
+      - name: Emulator (Android SDK licence only)
+        run: bash scripts/ci/android_emulator.sh install 35
+      - name: Cases of emulator.json with the emulator's driver
+        run: |
+          find "$ANDROID_HOME/emulator/lib64/vulkan" -name '*.json' | tee icd.txt
+          export VK_DRIVER_FILES="$(grep -m1 lvp icd.txt)"
+          python3 scripts/ci/android_golden.py --host --build build/linux-clang --out golden-out --jobs 4
+
   run:
     name: ${{ matrix.kind }} ${{ matrix.shard }}/6
     needs: build

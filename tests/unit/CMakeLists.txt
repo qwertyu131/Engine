@@ -309,6 +309,7 @@ if(TARGET shaders)
         rhi/test_dynamic_buffer.cpp
         rhi/test_gpu_time.cpp
         rhi/test_compute.cpp
+        rhi/test_point_size.cpp
         rhi/test_surface.cpp
         rhi/SceneProbes.h
         common/CrashReport.h

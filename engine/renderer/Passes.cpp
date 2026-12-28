@@ -2572,7 +2572,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
         for (const DrawItem& it : in) {
             auto p = pipeline(it, color);
             if (!p && it.prim->topology == PrimitiveTopology::PointList) {
-                // A device that cannot draw points with these shaders (Vulkan without VK_KHR_maintenance5): the point
+                // A device that cannot draw points with these shaders (none of today's backends, plan F11 Task 6): the point
                 // primitives are skipped, logged once (never a silent wrong render).
                 if (!pointsWarned_) {
                     ENG_LOG_WARN("glTF passes: POINTS primitives are not drawn: {}", p.error().message);

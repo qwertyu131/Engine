@@ -23,6 +23,8 @@ target_link_libraries(engine_rhi PUBLIC engine::engine PRIVATE nlohmann_json::nl
 if(ENG_RHI_VULKAN)
     target_sources(engine_rhi PRIVATE
         vulkan/VkCommon.h
+        vulkan/SpirvPointSize.h
+        vulkan/SpirvPointSize.cpp
         vulkan/VkFeatureCheck.h
         vulkan/VkFeatureCheck.cpp
         vulkan/VkLibs.cpp

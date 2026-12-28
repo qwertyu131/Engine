@@ -39,6 +39,17 @@ class ShardTest(unittest.TestCase):
         self.assertLess(max(sizes) - min(sizes), 12)
 
 
+    def test_inputs_follow_the_files_of_a_gltf(self):
+        cases = [case("a", scene="tests/assets/f05/reference_scene.gltf"), case("b")]
+        found = {f.relative_to(REPO).as_posix() for f in ag.inputs(cases)}
+        self.assertLessEqual({"tests/assets/environments", "tests/assets/f02", "tests/assets/f05",
+                              "tests/assets/glTF-Sample-Assets/Models/Sponza/glTF"}, found)
+
+    def test_listed_keeps_whole_groups(self):
+        got = ag.listed({"f1": ag.vulkan_cases(self.CASES), "f2": [case("z")]}, {"c": {}})
+        self.assertEqual({p: self.names(c) for p, c in got.items()}, {"f1": ["a", "c"]})
+
+
 class VerdictTest(unittest.TestCase):
     def verdict(self, known=None, **c):
         result = {"name": "x", "status": "FAIL", "reason": "over-threshold", "flipMean": 0.06, "thresholdFlip": 0.05, **c}

@@ -435,7 +435,7 @@ Result<void> VulkanDevice::createLogicalDevice() {
         }
         // Plan F3 Task 4: VK_KHR_maintenance5 lets a point-list pipeline's vertex shader leave PointSize unwritten
         // (size 1.0, as D3D11 and glTF POINTS); the PBR shader does not write it (VUID ...-topology-08773 otherwise).
-        // The extension needs dynamic rendering, so a device on the RenderPass path has no points of this kind.
+        // The extension needs dynamic rendering. Without it a point list gets a module with the write (SpirvPointSize.h).
         if (renderingPath_ == RenderingPath::Dynamic && hasExtension(avail, VK_KHR_MAINTENANCE_5_EXTENSION_NAME)) {
             VkPhysicalDeviceMaintenance5FeaturesKHR m5{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR};
             VkPhysicalDeviceFeatures2 q{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};

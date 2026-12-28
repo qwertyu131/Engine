@@ -185,6 +185,9 @@ TEST_CASE("createSurface: a window system that Vulkan has no surface for, and De
 #ifdef _WIN32
     CHECK(r.error().exitCode == 3); // Default is Win32
     CHECK(r.error().message.find("VK_KHR_win32_surface") != std::string::npos);
+#elif defined(__ANDROID__)
+    CHECK(r.error().exitCode == 3); // Default is AndroidNative
+    CHECK(r.error().message.find("VK_KHR_android_surface") != std::string::npos);
 #else
     CHECK(r.error().exitCode == 2);
     CHECK(r.error().message == "vulkan: SwapchainDesc::windowSystem must be xcb or wayland");
@@ -200,7 +203,7 @@ TEST_CASE("createSwapchain looks at SwapchainDesc::windowSystem") {
     REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
     SwapchainDesc d;
     d.nativeWindow = d.nativeDisplay = reinterpret_cast<void*>(0x1234); // never used
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__) // Default has a window system there, which would use the handle
     d.windowSystem = WindowSystem::Wayland;
     const int exitCode = 3;
     const std::string text = "VK_KHR_wayland_surface";

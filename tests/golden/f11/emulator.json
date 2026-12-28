@@ -1,4 +1,225 @@
 {
   "comment": "Vulkan golden cases that are over their threshold on the Android emulator (Mesa lavapipe behind gfxstream) for a cause that was found (plan F11 Task 6, decision D8). maxFlip = the measured mean FLIP, rounded up; no threshold of a case is changed. Read by scripts/ci/android_golden.py.",
-  "known": {}
+  "known": {
+    "Animated.t1.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.039
+    },
+    "Animated.t3.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0389
+    },
+    "Blending.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0387
+    },
+    "Blending.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0387
+    },
+    "Depths.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0362
+    },
+    "Depths.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0362
+    },
+    "MeshInSplats.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0225
+    },
+    "MixedDegrees.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0372
+    },
+    "MixedDegrees.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0372
+    },
+    "RotationsX.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0363
+    },
+    "RotationsX.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0363
+    },
+    "RotationsY.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0376
+    },
+    "RotationsY.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0376
+    },
+    "RotationsZ.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0367
+    },
+    "RotationsZ.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0367
+    },
+    "ScaledScales.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.041
+    },
+    "ScaledScales.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.041
+    },
+    "Scales.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0402
+    },
+    "Scales.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0402
+    },
+    "ShGrid.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0366
+    },
+    "ShGrid.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0366
+    },
+    "SplatsInMesh.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0211
+    },
+    "TransmissionTest.q0.vulkan": {
+      "cause": "The driver, not Android: llvmpipe filters textures a little differently from the GPU of the reference; Linux with llvmpipe is over or just under the limit too.",
+      "maxFlip": 0.011
+    },
+    "bloom.q1.EmissiveStrengthTest.vulkan": {
+      "cause": "The driver, not Android: llvmpipe filters textures a little differently from the GPU of the reference; Linux with llvmpipe is over or just under the limit too.",
+      "maxFlip": 0.0133
+    },
+    "bloom.q3.EmissiveStrengthTest.vulkan": {
+      "cause": "The driver, not Android: llvmpipe filters textures a little differently from the GPU of the reference; Linux with llvmpipe is over or just under the limit too.",
+      "maxFlip": 0.0126
+    },
+    "close_splat.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0298
+    },
+    "close_splat.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0298
+    },
+    "cloud_glass_cloud.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0396
+    },
+    "instanced.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0383
+    },
+    "lin_colorspace.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0348
+    },
+    "lin_colorspace.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0348
+    },
+    "many_10k.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0311
+    },
+    "node_anim.t0.5.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.038
+    },
+    "node_anim.t1.25.hidden": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0399
+    },
+    "node_anim.t1.25.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0399
+    },
+    "one_splat.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0384
+    },
+    "one_splat.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0384
+    },
+    "opaque_overlap.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0304
+    },
+    "quantized.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0277
+    },
+    "quantized.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0277
+    },
+    "required.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0377
+    },
+    "sg.all.3.vulkan": {
+      "cause": "The driver, not Android: llvmpipe filters textures a little differently from the GPU of the reference; Linux with llvmpipe is over or just under the limit too.",
+      "maxFlip": 0.0219
+    },
+    "sh1.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0295
+    },
+    "sh1.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0295
+    },
+    "sh2.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0289
+    },
+    "sh2.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0289
+    },
+    "sh3.sh0": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0299
+    },
+    "sh3.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0292
+    },
+    "sh3.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0292
+    },
+    "sp.50.DamagedHelmet.vulkan": {
+      "cause": "The driver, not Android: llvmpipe filters textures a little differently from the GPU of the reference; Linux with llvmpipe is over or just under the limit too.",
+      "maxFlip": 0.011
+    },
+    "srgb_and_lin.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0302
+    },
+    "srgb_and_lin.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0302
+    },
+    "triangle.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so the 0.1 clear colour is 26 and not 25 (most pixels are 1/255 off).",
+      "maxFlip": 0.0265
+    },
+    "two_clouds_interleaved.vulkan": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0338
+    },
+    "two_clouds_interleaved.vulkan.cpu": {
+      "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "maxFlip": 0.0338
+    }
+  }
 }
