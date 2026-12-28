@@ -469,7 +469,7 @@ TEST_CASE("F16: a file loads that requires an extension fastgltf does not know")
     }
     SUBCASE("an unknown or a later extension beside it is still refused, a name that is not a string too") {
         CHECK_FALSE(loadBytes("a.gltf", text(R"("KHR_interactivity","EXT_does_not_exist")", "")).model.has_value());
-        CHECK_FALSE(loadBytes("b.gltf", text(R"("KHR_interactivity","EXT_lights_image_based")", "")).model.has_value());
+        CHECK_FALSE(loadBytes("b.gltf", text(R"("KHR_interactivity","ENG_test_later_phase")", "")).model.has_value());
         CHECK_FALSE(loadBytes("c.gltf", text(R"("KHR_interactivity",3)", "")).model.has_value());
     }
     SUBCASE("in a file nested deeper than fastgltf reads: refused without recursion") {
@@ -782,12 +782,11 @@ TEST_CASE("KHR_materials_retroreflection from the raw JSON: factor and texture w
     CHECK_MESSAGE(!l.has(Diagnostic::Info, "KHR_materials_retroreflection"), l.all());
 }
 
-TEST_CASE("Extensions.cpp: KHR_texture_transform Supported (no info line), EXT_lights_image_based from F8") {
+TEST_CASE("Extensions.cpp: KHR_texture_transform and EXT_lights_image_based Supported (no info line)") {
     const Loaded tt = load(sampleFile("TextureTransformTest", "glTF"));
     CHECK_FALSE(tt.has(Diagnostic::Info, "KHR_texture_transform"));
     const Loaded ibl = load(sampleFile("EnvironmentTest", "glTF-IBL"));
-    CHECK_MESSAGE(ibl.has(Diagnostic::Info, "EXT_lights_image_based"), ibl.all());
-    CHECK_MESSAGE(ibl.has(Diagnostic::Info, "supported from F8"), ibl.all());
+    CHECK_FALSE_MESSAGE(ibl.has(Diagnostic::Info, "EXT_lights_image_based"), ibl.all());
 }
 
 TEST_CASE("Extensions.cpp (plan F6 Task 3): unlit, emissive_strength, ior, KHR_node_visibility, EXT_mesh_gpu_instancing "
@@ -835,20 +834,22 @@ TEST_CASE("Extensions.cpp (plan F6 Task 3): unlit, emissive_strength, ior, KHR_n
     CHECK(eng::asset::extensionInfo("KHR_materials_diffuse_transmission").status == St::Supported);
     CHECK(eng::asset::extensionInfo("KHR_materials_variants").status == St::Supported);
     CHECK(eng::asset::extensionInfo("KHR_interactivity").status == St::Supported); // plan F16 Task 6
-    CHECK(eng::asset::extensionInfo("EXT_lights_image_based").status == St::LaterPhase);
+    CHECK(eng::asset::extensionInfo("EXT_lights_image_based").status == St::Supported); // plan F8 Task 9
+    // Plan F8 Task 9: no real extension is left for a later phase, the entry ENG_test_later_phase stands for one.
+    CHECK(eng::asset::extensionInfo("ENG_test_later_phase").status == St::LaterPhase);
     // No Sample-Asset uses a later-phase extension without requiring it any more (unit.asset.conformance's info
     // checks count 0 since plan F6 Task 8), so the info rule is checked here on a minimal file: a used later-phase
     // extension loads with the "parsed and ignored, supported from <phase>" info line.
     const std::filesystem::path tmp = tempFile("eng_f06t8_later_phase ç", ".gltf");
     {
         std::ofstream out(tmp, std::ios::binary);
-        out << R"({"asset": {"version": "2.0"}, "extensionsUsed": ["EXT_lights_image_based"]})";
+        out << R"({"asset": {"version": "2.0"}, "extensionsUsed": ["ENG_test_later_phase"]})";
     }
     const Loaded lp = load(tmp);
     std::filesystem::remove(tmp);
     (void)ok(lp);
-    CHECK_MESSAGE(lp.has(Diagnostic::Info, "EXT_lights_image_based"), lp.all());
-    CHECK_MESSAGE(lp.has(Diagnostic::Info, "supported from F8"), lp.all());
+    CHECK_MESSAGE(lp.has(Diagnostic::Info, "ENG_test_later_phase"), lp.all());
+    CHECK_MESSAGE(lp.has(Diagnostic::Info, "supported from F99"), lp.all());
 }
 
 } // TEST_SUITE

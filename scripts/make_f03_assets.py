@@ -211,14 +211,13 @@ def fixtures() -> dict[str, bytes]:
         dumps(gltf_doc(layout, embedded, len(tri), extra={"extensionsUsed": ["EXT_does_not_exist"],
                                                           "extensionsRequired": ["EXT_does_not_exist"]})),
         "unsupported required extension EXT_does_not_exist", "spec 7.2 unknown required extension")
-    # Plan F6 Task 5: KHR_materials_clearcoat (the F3 choice) is Supported now, and plan F16 Task 6: KHR_interactivity too;
-    # EXT_lights_image_based stays later-phase (F8).
+    # Plan F8 Task 9: every real extension of the plans is Supported now; ENG_test_later_phase is the registry's stand-in.
     bad("later_phase_required_extension.gltf",
         dumps(gltf_doc(layout, embedded, len(tri),
-                       extra={"extensionsUsed": ["EXT_lights_image_based"],
-                              "extensionsRequired": ["EXT_lights_image_based"],
-                              "extensions": {"EXT_lights_image_based": {}}})),
-        "EXT_lights_image_based is supported from F8", "spec 7.2 later-phase required extension")
+                       extra={"extensionsUsed": ["ENG_test_later_phase"],
+                              "extensionsRequired": ["ENG_test_later_phase"],
+                              "extensions": {"ENG_test_later_phase": {}}})),
+        "ENG_test_later_phase is supported from F99", "spec 7.2 later-phase required extension")
     # --- bad/ decoder inputs (plan F3 Task 3, Review Focus 1): built from small Sample-Assets files --------------------
     sample = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models"
     if not sample.is_dir():

@@ -49,8 +49,31 @@ SPEC_KHR_TARGETS = [
 ]
 SPEC_EXT_TARGETS = ["EXT_meshopt_compression", "EXT_mesh_gpu_instancing", "EXT_texture_webp", "EXT_texture_avif"]
 SPEC_EXT_OPTIONAL = ["EXT_lights_image_based"]
-# Plan F6 (plan owner decisions 2026-12-04, spec 7.2 "re-phased by plan F6"): EXT_lights_image_based moves to F8.
+# Plan F6 (plan owner decisions 2026-12-04, spec 7.2 "re-phased by plan F6"): EXT_lights_image_based moves to F8 (rendered
+# since plan F8 Task 9).
 SPEC_EXT_OPTIONAL_PHASE = {"EXT_lights_image_based": "F8"}
+IMAGE_BASED_LIGHTS = """
+## EXT_lights_image_based: how the renderer reads it
+
+The extension does not say how a texel holds radiance or which constants the coefficients include. Its only sample,
+`EnvironmentTest`, fits none of the usual readings (`python scripts/f08_ibl_model.py` measures them), so plan F8 Task 9 fixes
+one reading (`engine/renderer/AssetIbl.h`):
+
+- radiance of a texel = rgb decoded from sRGB, divided by alpha; every face image is upside down;
+- diffuse light in direction n = sum of coefficient x basis constant x polynomial(n) / pi, in the order l00, l1-1, l10, l11,
+  l2-2, l2-1, l20, l21, l22;
+- `rotation` turns the lookup direction, in the sense of `r.IBL.Rotation`; `intensity` scales both parts, times
+  `r.IBL.Intensity`;
+- mip 0 is roughness 0 and the last mip in the file is roughness 1; the Charlie cube of sheen is filtered from mip 0; the
+  background shows the cube.
+
+`r.IBL.AssetLight` = 0 ignores the extension, and so does reference mode, as glTF-Sample-Viewer does. A broken light is a
+warning and the asset loads without it, or exit code 2 when the file requires the extension. `specularImageSize` goes up to
+4096.
+
+**Known limit:** in `EnvironmentTest` the brightness of the coefficients does not match the brightness of the cube in this
+reading (the light comes from the same directions). Diffuse and mirroring surfaces of that sample are therefore not equally
+bright."""
 
 LINK = re.compile(r"^\*\s+\[([A-Za-z0-9_]+)\]\(")
 TABLE_ROW = re.compile(r"^\|\s*([A-Z][A-Za-z0-9]*_[A-Za-z0-9_]+)\s*\|\s*([^|]+?)\s*\|")
@@ -220,6 +243,7 @@ def render(registry: dict[str, str], used: dict[str, set[str]], scanned: int, ba
     lines += ["", "## Differences from spec §7.2", "",
               "To be folded back into the spec by the reviewer phase.", ""]
     lines += diffs or ["None."]
+    lines += IMAGE_BASED_LIGHTS.splitlines()
     if bad:
         lines += ["", "## Unreadable sample files", ""] + [f"- `{b}`" for b in bad]
     return "\n".join(lines) + "\n"

@@ -9,7 +9,36 @@
 
 namespace eng {
 
-void Renderer::Impl::publish(Asset& a, Result<asset::LoadedAsset> loaded) {
+namespace {
+
+// r.Interactivity.* at the time of the load call. The parse runs on any thread: it reads no cvar and logs nothing.
+struct GraphSettings {
+    bool enabled = interactivity::enabledFromCVars();
+    interactivity::Limits limits = interactivity::limitsFromCVars();
+};
+
+ParsedGraph parseGraph(const asset::ModelData& model, const GraphSettings& settings) {
+    ParsedGraph out;
+    if (!model.interactivityProblem.empty()) { // a loader warning already
+        out.off = "invalid graph: " + model.interactivityProblem;
+    } else if (model.interactivityJson.empty()) {
+        out.off = "the asset has no behaviour graph";
+    } else if (!settings.enabled) {
+        out.off = "r.Interactivity.Enable was 0 when the asset was loaded";
+    } else {
+        interactivity::ParseResult parsed = interactivity::parseInteractivity(model.interactivityJson, settings.limits);
+        out.graph = std::move(parsed.graph);
+        if (!out.graph) {
+            out.off = "invalid graph: " + parsed.problems.front();
+            out.problems = std::move(parsed.problems);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+void Renderer::Impl::publish(Asset& a, Result<asset::LoadedAsset> loaded, ParsedGraph parsed) {
     if (!loaded) {
         a.state = AssetState::Failed;
         a.error = std::move(loaded.error());
@@ -40,22 +69,11 @@ void Renderer::Impl::publish(Asset& a, Result<asset::LoadedAsset> loaded) {
     a.model = std::make_unique<asset::ModelData>(std::move(model));
     a.usage = renderer::assetUsage(*a.model); // plan F5 Task 3: once per asset
     // Plan F16 Task 6: the behaviour graph, parsed once per asset.
-    if (!a.model->interactivityProblem.empty()) { // a loader warning already
-        a.usage.graphOff = "invalid graph: " + a.model->interactivityProblem;
-    } else if (a.model->interactivityJson.empty()) {
-        a.usage.graphOff = "the asset has no behaviour graph";
-    } else if (!interactivity::enabledFromCVars()) {
-        a.usage.graphOff = "r.Interactivity.Enable was 0 when the asset was loaded";
-    } else {
-        interactivity::ParseResult parsed = interactivity::parseInteractivityWithCVars(a.model->interactivityJson);
-        a.graph = std::move(parsed.graph);
-        if (!a.graph) {
-            a.usage.graphOff = "invalid graph: " + parsed.problems.front();
-            for (const std::string& problem : parsed.problems) {
-                a.info.messages.push_back("[warning] KHR_interactivity: " + problem);
-                ENG_LOG_WARN("{}: KHR_interactivity: {}", a.info.source, problem);
-            }
-        }
+    a.graph = std::move(parsed.graph);
+    a.usage.graphOff = std::move(parsed.off);
+    for (const std::string& problem : parsed.problems) {
+        a.info.messages.push_back("[warning] KHR_interactivity: " + problem);
+        ENG_LOG_WARN("{}: KHR_interactivity: {}", a.info.source, problem);
     }
     a.state = AssetState::Ready;
 }
@@ -67,7 +85,8 @@ void Renderer::Impl::pollAssets() {
     for (asset::AsyncLoader::Done& d : loader->poll()) {
         for (auto& [id, a] : assets) {
             if (a.state == AssetState::Loading && a.ticket == d.ticket) {
-                publish(a, std::move(d.result));
+                publish(a, std::move(d.result), std::move(*a.parsed));
+                a.parsed.reset();
                 break;
             }
         }
@@ -110,7 +129,8 @@ Result<AssetHandle> Renderer::loadAsset(const std::filesystem::path& path) {
             return std::unexpected(model.error());
         }
         loaded.model = std::move(*model);
-        Impl::publish(a, std::move(loaded));
+        ParsedGraph graph = parseGraph(loaded.model, GraphSettings{});
+        Impl::publish(a, std::move(loaded), std::move(graph));
     }
     const uint32_t id = m.nextAsset++;
     m.assets[id] = std::move(a);
@@ -133,7 +153,11 @@ Result<AssetHandle> Renderer::loadAssetAsync(const std::filesystem::path& path) 
     Impl::Asset a;
     a.info.source = src;
     a.state = AssetState::Loading;
-    a.ticket = m.loader->start(path, asset::loadOptionsFromCVars());
+    a.parsed = std::make_shared<ParsedGraph>(); // the job holds it too: a released asset may go first
+    a.ticket = m.loader->start(path, asset::loadOptionsFromCVars(),
+                               [parsed = a.parsed, settings = GraphSettings{}](const asset::ModelData& model) {
+                                   *parsed = parseGraph(model, settings);
+                               });
     const uint32_t id = m.nextAsset++;
     m.assets[id] = std::move(a);
     return AssetHandle{id};
@@ -156,7 +180,9 @@ Result<void> Renderer::waitForAsset(AssetHandle asset) {
     }
     Impl::Asset& a = it->second;
     if (a.state == AssetState::Loading) {
-        Impl::publish(a, m.loader->wait(a.ticket));
+        auto loaded = m.loader->wait(a.ticket); // before `parsed` is read: the worker writes it
+        Impl::publish(a, std::move(loaded), std::move(*a.parsed));
+        a.parsed.reset();
     }
     if (a.state == AssetState::Failed) {
         return std::unexpected(*a.error);

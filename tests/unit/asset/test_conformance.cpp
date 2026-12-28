@@ -77,7 +77,8 @@ bool supportedRequired(const std::string& e) {
            e == "KHR_materials_transmission" || e == "KHR_materials_volume" || e == "KHR_materials_dispersion" ||
            // plan F6 Task 8
            e == "KHR_materials_diffuse_transmission" || e == "KHR_materials_variants" ||
-           e == "KHR_gaussian_splatting"; // plan F6b Task 3
+           e == "KHR_gaussian_splatting" || // plan F6b Task 3
+           e == "EXT_lights_image_based";   // plan F8 Task 9
 }
 
 // Extensions with a planned phase F4..F16 (spec §11 / §7.2): in extensionsUsed they must give an info message.
@@ -108,10 +109,9 @@ bool laterPhase(const std::string& e) {
     if (e.rfind("KHR_materials_", 0) == 0) {
         return true; // F6
     }
-    return // KHR_texture_transform: Supported from plan F6 Task 2
-           // KHR_gaussian_splatting: Supported from plan F6b Task 3; KHR_interactivity, KHR_node_hoverability,
-           // KHR_node_selectability: Supported from plan F16 Task 6
-           e == "EXT_lights_image_based";
+    // KHR_texture_transform: Supported from plan F6 Task 2; KHR_gaussian_splatting from plan F6b Task 3; KHR_interactivity,
+    // KHR_node_hoverability, KHR_node_selectability from plan F16 Task 6; EXT_lights_image_based from plan F8 Task 9.
+    return false;
 }
 
 std::vector<std::string> stringList(const nlohmann::json& j, const char* key) {

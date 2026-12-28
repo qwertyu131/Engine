@@ -73,6 +73,9 @@ With the HDR path BLEND surfaces and splats are blended in linear light, before 
 | Change | Why |
 |---|---|
 | `r.IBL.DiffuseMode = SH` has an effect on every tier, read every frame; the capability row "IBL diffuse" is then On, "spherical harmonics, 9 coefficients". The default stays IrradianceMap | diffuse environment light without a cube texture; docs/scalability.md, "Diffuse environment light" |
+| `EXT_lights_image_based` is rendered: a scene with such a light uses it in place of `r.IBL.Environment`, `r.IBL.Rotation` and `r.IBL.DiffuseMode`. An asset that requires the extension loads now | the light belongs to the asset; docs/gltf-extensions.md says how it is read |
+| cvar `r.IBL.AssetLight` (1), read every frame; 0 ignores the extension. Reference mode forces 0 | glTF-Sample-Viewer ignores the extension |
+| capability row `EXT_lights_image_based`; with such a light the rows "IBL" and "IBL diffuse" name it | which light the scene has |
 
 ### F8 Task 10: ambient occlusion from depth
 
@@ -80,6 +83,21 @@ With the HDR path BLEND surfaces and splats are blended in linear light, before 
 |---|---|
 | `r.AO.Mode = SSAO` has an effect on tiers 1 and 2, read every frame; the capability row "ambient occlusion" is then On, on tier 0 Fallback "glTF occlusion only: T0 budget, no depth prepass". The default stays Material | contact shadows of the environment light; docs/scalability.md, "Ambient occlusion" |
 | cvars `r.AO.Radius` (0.5) and `r.AO.Intensity` (1). Reference mode forces both to the defaults | its reach in world units and its strength |
+
+### F8 Task 11: splats through transmission
+
+| Change | Why |
+|---|---|
+| cvar `r.Transmission.Splats` (bool, default 1), read every frame: `KHR_gaussian_splatting` shows through transmissive surfaces and is blurred by their roughness. No header change; on tiers 1 and 2 the capability row of the extension ends with "visible through transmission", or "not visible through transmission" at 0 (when every splat is within the budget) | the splats were missing in the copy of the scene that transmissive surfaces sample. Reference mode forces 0 |
+
+A splat brighter than 1 in linear light is cut off in that copy, as every bright surface is.
+
+### F8 Task 12: stages of `instantiate`
+
+| Change | Why |
+|---|---|
+| `InstantiateStats`, `Renderer::instantiateStats()`: the time of the last `instantiate` by stage; headless prints them as `instantiate_ms=<f> ibl=<f> textures=<f> geometry=<f> pipelines=<f>` for a glTF scene | the call blocks the render thread; `scripts/bench_instantiate.py` compares two binaries with it |
+| `loadAssetAsync` reads the behaviour graph of the asset on the worker thread, with the `r.Interactivity.*` values of the call | the graph was read later, on the render thread, with the values of that moment |
 
 ## 1.2.1 (material gaps)
 

@@ -685,6 +685,12 @@ std::array<float, 3> evaluateIrradiance(const ShIrradiance&, std::array<float, 3
     l1-1, l11, l2-1 and l21, which belongs to its own axis conventions; do not copy it. Measured without regard to scale on the sample
     (mip 2, coefficients K-weighted, two decodes): 0.006 with positive signs and the vertical mirror, 0.99 with Babylon's
     signs. Every other mirror has at least 0.62.
+  - **Handedness (Batch F review; answer A said nothing about it):** world direction d looks the cube, the background and the
+    coefficients up at Mz · R(rotation) · d, Mz = z negated after the rotation. This is Babylon.js 8.0.0 in a right-handed
+    scene, which answer A follows where the README is silent. Without Mz the environment is mirrored. Plan owner, 2026-12-28:
+    Q3 below = A, this rule. **It is not on `f08-ambient`:** it changes the picture of `ibl.asset.EnvironmentTest` (4 hashes, 2
+    reference pictures), and the user has not approved that yet. The code, its model script, tests, documents and goldens are
+    on the branch `lane/f08-ibl-frame`; until it is merged the engine looks up at R(rotation) · d.
   - Known limit, to be written into `docs/gltf-extensions.md` and the worklist row: in the sample the brightness of the diffuse and of the specular
     part do not match under A. The directions do.
   - `r.IBL.AssetLight` is on by default and 0 in reference mode. `EnvironmentTest` has the extension only in its `glTF-IBL`
@@ -695,7 +701,7 @@ std::array<float, 3> evaluateIrradiance(const ShIrradiance&, std::array<float, 3
   Recommended was: A, with the RGBD texture and the coefficients each converted in one function, so another answer changes one
   place. Until the answer there was no `r.IBL.AssetLight`, no `ibl.asset.*` golden and no change of the registry.
 - [ ] **Step 2: Write the failing tests:** SH of a constant cube, of a cosine lobe and of a single-axis gradient against closed forms (≤ 1e-3); CPU and shader evaluation equal ≤ 1e-3; SH against the irradiance cube for Cannon_Exterior (record the maximum error, expected below 10 %); every bad fixture; the asset light is chosen, turned off by the cvar and by reference mode; scene without the extension creates no new object; `r.IBL.DiffuseMode` switches without a rebuild of the scene. The "later phase" tests use a synthetic registry entry, because no real one is left.
-- [ ] **Step 3: Implement.** Rows "IBL diffuse" (SH: ON) and `EXT_lights_image_based` (ON at all tiers). `EnvironmentTest` leaves the exclusion list of `gen_material_subset.py`; both generators `--check` clean.
+- [ ] **Step 3: Implement.** Rows "IBL diffuse" (SH: ON) and `EXT_lights_image_based` (ON at all tiers). `EnvironmentTest` keeps its entry in the exclusion list of `gen_material_subset.py`, with its old reason, which names F8 (changed after the Batch F review: without the entry a file of f06 changes, and Task 14 Step 2 wants none to); both generators `--check` clean.
 - [ ] **Step 4: Run the checks.** Goldens: `ibl.sh.*` (DamagedHelmet, SH) and `ibl.asset.*` (EnvironmentTest) on three backends and FL10_0. `ibl.asset` also against the Python model's probes (irradiance on the matte sphere, mirror sphere direction), ± 4/255, since no reference renderer supports the extension. Byte-identity phases, ASan on `unit.asset`, `unittest discover`.
 - [ ] **Step 5: Commit** `feat(ibl): SH irradiance, EXT_lights_image_based`.
 
@@ -741,7 +747,23 @@ public:
 
 **Interfaces:**
 - Consumes: `inverseToneMapOutput` (Task 3), `SplatRenderer::runs()`.
-- Produces: `Result<void> SplatRenderer::recordIntoCopy(FgContext&, const Run&, FgTexture copy, FgTexture copyDepth, FgSize size)`.
+- Produced (as built; the plan had `recordIntoCopy` without `layer` and `output`, and nothing else; accepted by the plan owner on 2026-12-28, Q4 below):
+
+```cpp
+// Splats.h
+Result<void> SplatRenderer::prepare(const SplatCamera&, std::span<const DrawItem> blend, FgSize copySize = {});
+FgTexture SplatRenderer::createLayer(FrameGraph&, FgSize size) const;
+Result<void> SplatRenderer::recordIntoCopy(FgContext&, const Run&, FgTexture copy, FgTexture copyDepth, FgTexture layer, FgSize size,
+                                           const Output& output); // the output of the main pass
+
+// Transmission.h
+Result<FgTexture> TransmissionPass::addPasses(FrameGraph&, const std::array<float, 4>& clear, const std::array<FgTexture, 2>& shadowAtlases,
+                                              FgExecute drawScene, const std::function<void(FgTexture target, FgTexture depth)>& more = {});
+void TransmissionPass::markRecorded(); // by the last pass of `more`
+```
+
+- `shaders/splat/composite.hlsl` and `test_transmission.cpp` did not change: modes 3 to 5 of the shader already invert the tonemap, and
+  the tests are in `test_splats.cpp`.
 
 - The copy holds linear colour, so the splats go through the same inverse tonemap as in the HDR path. All runs are drawn, in order, behind the opaque depth of the copy. Splats are projected at the copy's size; the sort result of `prepare` is reused (same camera).
 - The copy is RGBA8_UNORM: a splat brighter than 1 after the inverse tonemap clips there. This limit exists for every bright surface today and is noted in the row.
@@ -752,6 +774,9 @@ public:
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run the checks.** Golden `splat.glass.*` on three backends and FL10_0. f06 and f06b identical (no asset there has both; if one has, pin the cvar with evidence). Validation 0.
 - [ ] **Step 5: Commit** `feat(renderer): splats visible through transmission`.
+- **Open item (plan owner, 2026-12-28):** the frame time of splats through transmission (`tests/assets/f08/splat_glass.gltf`,
+  `r.Transmission.Splats` 0 / 1, bench lock) is measured with the long measurements at the end of all work, not before; see
+  "Standing notes" of the worklist.
 
 ### Task 12: `instantiate` time, d3d12 outliers
 
@@ -943,6 +968,45 @@ uint32_t FrameStats::movedDraws;
 **Q2. The diff check of Task 14 Step 2.** `git diff <merge commit> -- tests/golden/f0[2-7]* tests/golden/f16` cannot be empty: the d3d12 mirror of f08 needs `f08` in `phases` of `tests/golden/f07/mirror.json` (plus its comment), and the new file `tests/golden/f07/render_hashes.f08.txt`. No old hash, threshold or override changed.
 - A: the check leaves out `render_hashes.f08.txt` and expects in `mirror.json` only the change of `phases` and `comment`. **Recommended.**
 - B: move the mirror configuration of f08 into a file of its own; `run_golden.py` then reads two configurations.
+
+## Questions of the Batch F review (2026-12-27), answered by the plan owner on 2026-12-28: Q3 = A, Q4 = A
+
+**Q3. How does the cube of `EXT_lights_image_based` sit in the scene?** Task 9 Step 1, answer A, fixed decode, row order, constants and
+signs, but not this. The first version looked the cube up at R(q) · d and showed the environment mirrored. The review found it.
+
+- The README gives a cube cross (−X, +Z, +X, −Z from left to right, +Y above +Z) and calls `rotation` the "rotation of the IBL
+  environment". Seen from inside, that cross is a left-handed frame. glTF is right-handed, so one axis of the lookup must be
+  negated. The text does not say which one.
+- Measured on the sample, q = 90° about y, luminance of the metal spheres 0 to 7 of `screenshot_large.png` (glTF-Sample-Assets at
+  the pinned commit) against the cube, correlation of the logarithms per sphere:
+
+  | Lookup of world direction d | correlation | highlight of spheres 4 / 5, radii right of the centre |
+  |---|---|---|
+  | screenshot | | +0.08 / +0.16 |
+  | R(q) · d (first version) | 0.70 to 0.85 | −0.16 / −0.12 |
+  | **Mz · R(q) · d** | 0.84 to 0.97 | +0.07 / +0.12 |
+  | Mx · R(q)⁻¹ · d | the same picture | the same |
+  | R(q)⁻¹ · Mx · d (Babylon.js in its default left-handed scene) | 0.65 to 0.74 | −0.07 / −0.09 |
+
+- So the mirroring is settled, and the sample cannot decide the rest: its quarter turn makes the second and the third candidate equal.
+  Without a rotation they differ by half a turn about y; no other file with this extension is in the pinned assets.
+- A: Mz · R(q) · d. **Chosen.** Built on `lane/f08-ibl-frame`, which waits for the user's approval of the changed picture. What Babylon.js 8.0.0 computes in a right-handed scene
+  (`REFLECTIONMAP_OPPOSITEZ`), so diffuse, specular and rotation all follow one implementation. The environment turns by the
+  inverse of `rotation`, and the +Z face of an unrotated light stands at −Z of the scene. In its default, left-handed scene the
+  same Babylon.js version gets another picture for this sample (last row), so "as Babylon.js" holds for one of its two modes.
+- B: Mx · R(q)⁻¹ · d. The literal reading of the README: the environment turns by `rotation`, the +Y and +Z faces stand where
+  their labels say, only ±X change places. No known implementation does it.
+- Changing from A to B is one line in `assetRotation()` and one in `lookup()` of `scripts/f08_ibl_model.py`, plus the expected
+  directions of two cases in `test_ibl_sh.cpp`; the picture of the golden stays, its hashes are checked again.
+
+**Q4. Are the interfaces of Task 11 accepted as built?** Yes. They are in the interface block of Task 11 now. The layer of a run is a
+texture of the graph, so its owner passes it in; the inverse tonemap needs exposure, operator and encoding of the main pass; the
+splats must be drawn between the pass and the mips of the copy.
+- A: accept as built. **Chosen.**
+- B: `recordIntoCopy` creates its layer and reads the settings itself: a second path to the frame settings inside `SplatRenderer`.
+
+The third finding of this kind needs no decision: `tests/golden/f06/material_subset.json` is as it was before Task 9, so the check of
+Task 14 Step 2 needs no further exception.
 
 ## Code and spec: contradictions found
 
