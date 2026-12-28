@@ -8,8 +8,10 @@
 #include <cstring>
 
 int main(int argc, char** argv) {
+    // An X server starts anew when its last client leaves, and refuses the next one for a moment: this one stays.
+    eng::platform::test::X11TestClient keepsServer;
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--needs-window-manager") == 0 && !eng::platform::test::X11TestClient().hasWindowManager()) {
+        if (std::strcmp(argv[i], "--needs-window-manager") == 0 && !keepsServer.hasWindowManager()) {
             std::puts("SKIP: no window manager on this display (_NET_SUPPORTING_WM_CHECK)");
             return 77;
         }

@@ -87,14 +87,14 @@ jobs:
         shell: bash
         timeout-minutes: 5
         run: |
-          xvfb-run -a -s "-screen 0 1280x720x24" ctest --preset linux-clang -C Debug -R 'unit\.platform\.' -E wayland \
+          xvfb-run -a -s "-screen 0 1280x720x24 -noreset" ctest --preset linux-clang -C Debug -R 'unit\.platform\.' -E wayland \
             --output-junit "$PWD/junit-x11.xml" 2>&1 | tee ctest-x11.log
       - name: X11 with the window manager openbox
         if: ${{ !cancelled() && steps.x11.outcome != 'skipped' }}
         shell: bash
         timeout-minutes: 5
         run: |
-          xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
+          xvfb-run -a -s "-screen 0 1280x720x24 -noreset" bash -c '
             openbox --sm-disable > openbox.log 2>&1 & wm=$!
             for ((i = 0; i < 100; i++)); do
               build/linux-clang/tests/unit/Debug/platform_unit_tests --needs-window-manager --count > /dev/null && break
