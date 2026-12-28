@@ -141,9 +141,10 @@ applies.
 leaves the state at `NotAsked`.
 
 **Linux.** The library looks for PulseAudio, ALSA and JACK, in this order, when the program runs, so a build needs none of their
-packages. It passes in CI without a sound device, on the silent devices of miniaudio. **Not verified:** everything that needs a sound
-system. From the source: when none of the three can be loaded, `Audio::create` is an error (exit code 3); when one is there but has
-no output device, the engine runs on without output; a desktop with PipeWire is reached through its PulseAudio server.
+packages. It passes in CI without a sound device, on the silent devices of miniaudio. There `audio_lab --list-devices` also ran with
+the real ALSA library: without a sound card the engine runs on without output, and the lists hold only ALSA's own `null` device
+("Discard all samples"). **Not verified:** real devices, PulseAudio and JACK. From the source: when none of the three can be loaded,
+`Audio::create` is an error (exit code 3); a desktop with PipeWire is reached through its PulseAudio server.
 
 ## Sounds on scene nodes
 
