@@ -51,7 +51,7 @@ jobs:
           path: probe
           if-no-files-found: warn
 
-  # The windows of engine/platform on their display servers (plan F12 Task 5): only the targets this needs, no shaders. The
+  # The windows of engine/platform on their display servers (plan F12 Tasks 5 and 6): only the targets this needs, no shaders. The
   # viewer's window tests come with Task 10.
   window:
     runs-on: ubuntu-26.04
@@ -103,9 +103,25 @@ jobs:
             ctest --preset linux-clang -C Debug -R unit.platform.x11_wm --output-junit "$PWD/junit-x11-wm.xml"; code=$?
             kill "$wm"; wait "$wm"
             exit "$code"' 2>&1 | tee ctest-x11-wm.log
+      # Xvfb as well: without title bars from the compositor the automatic choice is X11 (plan F12, D5).
+      - name: Wayland under weston without a screen
+        if: ${{ !cancelled() && steps.x11.outcome != 'skipped' }}
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          XDG_RUNTIME_DIR=$(mktemp -d) # mode 0700
+          export XDG_RUNTIME_DIR
+          weston --backend=headless --no-config --width=1280 --height=720 --socket=eng-test > weston.log 2>&1 & pid=$!
+          for ((i = 0; i < 100; i++)); do [ -S "$XDG_RUNTIME_DIR/eng-test" ] && break; sleep 0.1; done
+          code=0
+          WAYLAND_DISPLAY=eng-test xvfb-run -a -s "-screen 0 1280x720x24 -noreset" \
+            ctest --preset linux-clang -C Debug -R 'unit\.platform\.wayland' \
+            --output-junit "$PWD/junit-wayland.xml" 2>&1 | tee ctest-wayland.log || code=$?
+          kill "$pid"; wait "$pid" || true
+          exit "$code"
       - name: Failed tests as annotations (readable without a login)
         if: failure() && steps.x11.outcome != 'skipped'
-        run: for f in junit-x11.xml junit-x11-wm.xml; do [ ! -e "$f" ] || python3 scripts/ci_annotate_failures.py "$f"; done
+        run: for f in junit-x11.xml junit-x11-wm.xml junit-wayland.xml; do [ ! -e "$f" ] || python3 scripts/ci_annotate_failures.py "$f"; done
       - name: Enough tests, no unlisted skip
         if: ${{ !cancelled() && steps.x11.outcome != 'skipped' }}
         shell: bash
@@ -114,8 +130,10 @@ jobs:
           x11=$(python3 scripts/ci/check_junit.py junit-x11.xml --min-tests 3 \
             --allow-skip "unit.platform.x11_wm=there is no window manager in this step, the next one has openbox") || ok=1
           wm=$(python3 scripts/ci/check_junit.py junit-x11-wm.xml --min-tests 1) || ok=1
-          cases=$(grep -hoE '\[doctest\] (test cases|assertions):.*' junit-x11.xml junit-x11-wm.xml)
-          text=$(printf 'X11, no window manager: %s\nX11, openbox: %s\n%s' "$x11" "$wm" "$cases")
+          wayland=$(python3 scripts/ci/check_junit.py junit-wayland.xml --min-tests 2) || ok=1
+          cases=$(grep -hoE '\[doctest\] (test cases|assertions):.*|automatic choice on this compositor: .*' \
+            junit-x11.xml junit-x11-wm.xml junit-wayland.xml)
+          text=$(printf 'X11, no window manager: %s\nX11, openbox: %s\nWayland, weston: %s\n%s' "$x11" "$wm" "$wayland" "$cases")
           printf '%s\n' "$text"
           echo "::notice title=window tests::${text//$'\n'/%0A}"
           exit "$ok"
@@ -126,14 +144,17 @@ jobs:
           path: |
             build.log
             ctest-x11*.log
+            ctest-wayland.log
             junit-x11*.xml
+            junit-wayland.xml
             openbox.log
+            weston.log
           if-no-files-found: warn
 
   # Everything that builds on Linux, all ctest entries, and the shader library (plan F12 Tasks 3 and 4). lavapipe renders on
   # the 4 cores of the runner, and the whole ctest list took longer than 35 minutes (run 52097185306), so shard k takes the
-  # tests k, k + 8, k + 16, ... and every test runs (a fixture may run in more than one shard). 189 entries: 187 of Task 4,
-  # unit.platform.keys and unit.platform.uri_list.
+  # tests k, k + 8, k + 16, ... and every test runs (a fixture may run in more than one shard). 190 entries: 187 of Task 4,
+  # unit.platform.keys, .uri_list and .wayland_protocol.
   build:
     if: ${{ !contains(github.event.head_commit.message, '[ci window]') }}
     name: build (tests ${{ matrix.shard }}/8)
@@ -146,7 +167,7 @@ jobs:
     env:
       # The ctest entries of all shards together, each counted once (the shards ran 188 in Task 4, because a fixture runs in
       # two of them); a shard fails when the tree registers fewer. Raise it with new tests.
-      MIN_TESTS_TOTAL: 189
+      MIN_TESTS_TOTAL: 190
       # CMAKE_CXX_SCAN_FOR_MODULES=OFF: the project has no C++ modules, and for C++20 sources CMake would run a scan step per
       # file with Ninja and clang (policy CMP0155).
       CONFIGURE: >-

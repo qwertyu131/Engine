@@ -1091,19 +1091,24 @@ if(ENG_ASAN AND MSVC)
     endif()
 endif()
 
-# --- windows on Linux (F12 Task 5) ------------------------------------------------------------------
-# unit.platform.keys and .uri_list need no display. The entries with the label `window` open real windows: they need an X
-# server (CI: xvfb-run), and x11_wm a window manager too (skipped without one).
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET engine_platform)
+# --- windows on Linux (F12 Tasks 5 and 6) -----------------------------------------------------------
+# unit.platform.keys, .uri_list and .wayland_protocol (its compositor is in the test) need no display. The entries with the
+# label `window` open real windows: they need an X server (CI: xvfb-run), x11_wm a window manager too (skipped without one), and
+# wayland a compositor at WAYLAND_DISPLAY too (CI: weston).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET engine_platform AND ENG_WAYLAND_SERVER_FOUND)
     add_executable(platform_unit_tests
         platform/test_main.cpp
         platform/X11TestClient.h
         platform/test_xkb_keys.cpp
         platform/test_uri_list.cpp
-        platform/test_x11_window.cpp)
-    target_link_libraries(platform_unit_tests PRIVATE engine::platform PkgConfig::ENG_X11 doctest::doctest)
+        platform/test_x11_window.cpp
+        platform/ScopedVariable.h
+        platform/TestCompositor.h
+        platform/test_wayland_window.cpp)
+    target_link_libraries(platform_unit_tests PRIVATE engine::platform eng_wayland_protocols PkgConfig::ENG_X11
+        PkgConfig::ENG_WAYLAND_SERVER doctest::doctest)
     target_compile_options(platform_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    foreach(suite keys uri_list x11 x11_wm)
+    foreach(suite keys uri_list x11 x11_wm wayland wayland_protocol)
         set(needs)
         if(suite STREQUAL "x11_wm")
             set(needs --needs-window-manager)
@@ -1114,5 +1119,5 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET engine_platform)
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
     # One display, one keyboard focus: not at the same time.
-    set_tests_properties(unit.platform.x11 unit.platform.x11_wm PROPERTIES LABELS window RESOURCE_LOCK eng_display)
+    set_tests_properties(unit.platform.x11 unit.platform.x11_wm unit.platform.wayland PROPERTIES LABELS window RESOURCE_LOCK eng_display)
 endif()
