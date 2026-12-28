@@ -1090,3 +1090,29 @@ if(ENG_ASAN AND MSVC)
         set_tests_properties(${_eng_tests} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
     endif()
 endif()
+
+# --- windows on Linux (F12 Task 5) ------------------------------------------------------------------
+# unit.platform.keys and .uri_list need no display. The entries with the label `window` open real windows: they need an X
+# server (CI: xvfb-run), and x11_wm a window manager too (skipped without one).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET engine_platform)
+    add_executable(platform_unit_tests
+        platform/test_main.cpp
+        platform/X11TestClient.h
+        platform/test_xkb_keys.cpp
+        platform/test_uri_list.cpp
+        platform/test_x11_window.cpp)
+    target_link_libraries(platform_unit_tests PRIVATE engine::platform PkgConfig::ENG_X11 doctest::doctest)
+    target_compile_options(platform_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    foreach(suite keys uri_list x11 x11_wm)
+        set(needs)
+        if(suite STREQUAL "x11_wm")
+            set(needs --needs-window-manager)
+        endif()
+        add_test(NAME unit.platform.${suite}
+                 COMMAND platform_unit_tests --no-version=true --test-suite=platform.${suite} ${needs})
+        set_tests_properties(unit.platform.${suite} PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+    # One display, one keyboard focus: not at the same time.
+    set_tests_properties(unit.platform.x11 unit.platform.x11_wm PROPERTIES LABELS window RESOURCE_LOCK eng_display)
+endif()
