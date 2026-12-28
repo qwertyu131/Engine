@@ -140,9 +140,10 @@ applies.
 `openCapture` never shows a prompt: in the state `NotAsked` it is an error that names `requestMicrophone`. A prompt that nobody answers
 leaves the state at `NotAsked`.
 
-**Linux.** The library loads PulseAudio, ALSA or JACK when the program runs, the first one that answers, so a build needs none of
-their packages; without a sound system `Audio::create` is an error (exit code 3). A desktop with PipeWire is reached through its
-PulseAudio server. All of it passes in CI without a sound device; real devices on Linux are **not verified**.
+**Linux.** The library looks for PulseAudio, ALSA and JACK, in this order, when the program runs, so a build needs none of their
+packages. It passes in CI without a sound device, on the silent devices of miniaudio. **Not verified:** everything that needs a sound
+system. From the source: when none of the three can be loaded, `Audio::create` is an error (exit code 3); when one is there but has
+no output device, the engine runs on without output; a desktop with PipeWire is reached through its PulseAudio server.
 
 ## Sounds on scene nodes
 
