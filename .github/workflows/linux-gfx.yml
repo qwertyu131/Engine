@@ -219,8 +219,16 @@ jobs:
       TSAN_OPTIONS: external_symbolizer_path=/usr/lib/llvm-20/bin/llvm-symbolizer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Graphics packages (the configure step needs them) and the sanitizer runtimes
-        run: bash scripts/ci/setup_linux_gfx.sh libclang-rt-20-dev llvm-20
+      # No graphics packages: without them the configure step leaves out Vulkan and the windows, which this job does not build.
+      # clang 20 and its sanitizers are part of the runner image; apt is the fallback.
+      - name: clang 20
+        shell: bash
+        run: |
+          if ! { command -v clang++-20 ninja && [ -x /usr/lib/llvm-20/bin/llvm-symbolizer ] &&
+                 ls /usr/lib/llvm-20/lib/clang/20/lib/*/libclang_rt.rtsan*; }; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 libclang-rt-20-dev llvm-20 ninja-build
+          fi
+          echo "::notice title=compiler::$(clang++-20 --version | head -1), ninja $(ninja --version), $(ld --version | head -1)"
       - name: Cached dependency sources
         id: deps
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

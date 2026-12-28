@@ -69,8 +69,6 @@ private:
     CO_MTA_USAGE_COOKIE cookie_{};
     bool ok_ = false;
 };
-#else
-struct ComForAllThreads {};
 #endif
 
 // One ma_device and what its callback needs. It is opened, stopped and closed on the control side only: miniaudio forbids it in a
@@ -342,7 +340,9 @@ private:
         events_.push_back({BackendEvent::Type::OutputStopped, {}, {}});
     }
 
-    [[no_unique_address]] ComForAllThreads com_; // before everything that uses COM
+#ifdef _WIN32
+    ComForAllThreads com_; // before everything that uses COM
+#endif
     ma_context context_{};
     bool ready_ = false;
     std::unique_ptr<MicrophonePermission> permission_;

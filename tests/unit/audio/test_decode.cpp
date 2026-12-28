@@ -816,7 +816,8 @@ TEST_CASE("hostile: headers that lie") {
         CHECK(processorSeconds() - start < kMostSeconds);
     }
     SUBCASE("Vorbis: noise behind every kind of setup") {
-        std::mt19937 random(17);
+        std::mt19937 engine(17);
+        const auto random = [&] { return static_cast<uint32_t>(engine()); }; // its own type has 64 bits on Linux
         for (int i = 0; i < 200; ++i) {
             const VorbisSpec spec = {.channels = 1 + random() % 8,
                                      .blocks = std::array<uint8_t, 4>{0x88, 0xB8, 0xD8, 0xDD}[random() % 4],
