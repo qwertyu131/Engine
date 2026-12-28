@@ -1,16 +1,422 @@
 #include "audio/system/MaBackend.h"
 
-#include "audio/NotBuilt.h"
+#include "audio/rt/Guard.h"
+#include "audio/system/Permission.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <format>
+#include <iterator>
+#include <mutex>
+#include <span>
+#include <thread>
+#include <utility>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <objbase.h>
+#endif
 
 namespace eng::audio {
+namespace {
 
-// Neutral bodies: F17 Task 7 replaces them. Until then no build of the library opens a device.
-CaptureFailure captureFailure(ma_result) noexcept {
-    return CaptureFailure::Unsupported;
+bool hardwareBlocked() {
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4996) // getenv
+#endif
+    const char* value = std::getenv("ENG_AUDIO_NO_HARDWARE");
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    return value && *value && std::string_view(value) != "0";
 }
 
-Result<std::unique_ptr<IBackend>> createSystemBackend(const AudioDesc&) {
-    return notBuilt(7);
+std::string backendPrefix(ma_backend backend) { // "wasapi:"
+    std::string out;
+    for (const char c : std::string_view(ma_get_backend_name(backend))) { // e.g. "Core Audio"
+        if (std::isalnum(static_cast<unsigned char>(c))) {
+            out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+    }
+    return out + ':';
+}
+
+int hexDigit(char c) {
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+
+#ifdef _WIN32
+// The worker reads device lists and the host's thread may be a single-threaded apartment: COM must work on both.
+class ComForAllThreads {
+public:
+    ComForAllThreads() { ok_ = SUCCEEDED(CoIncrementMTAUsage(&cookie_)); }
+    ~ComForAllThreads() {
+        if (ok_) {
+            CoDecrementMTAUsage(cookie_);
+        }
+    }
+    ComForAllThreads(const ComForAllThreads&) = delete;
+    ComForAllThreads& operator=(const ComForAllThreads&) = delete;
+
+private:
+    CO_MTA_USAGE_COOKIE cookie_{};
+    bool ok_ = false;
+};
+#else
+struct ComForAllThreads {};
+#endif
+
+// One ma_device and what its callback needs. It is opened, stopped and closed on the control side only: miniaudio forbids it in a
+// callback.
+class Device {
+public:
+    Device() = default;
+    ~Device() {
+        gate_ = false;
+        if (wasapi_) {
+            // Wakes the device's thread. Without it uninit waits for that thread up to 5 s (MA_WASAPI_WAIT_TIMEOUT_MILLISECONDS)
+            // when the device was unplugged and gives no more signal.
+            ma_device_stop(&device_);
+        }
+        ma_device_uninit(&device_); // joins the device's thread; no effect when nothing is open
+    }
+    Device(const Device&) = delete;
+    Device& operator=(const Device&) = delete;
+
+    ma_result open(ma_context& context, const OutputRequest& request, const ma_device_id* id) {
+        render_ = request.fn;
+        user_ = request.user;
+        ma_device_config config = ma_device_config_init(ma_device_type_playback);
+        config.playback.pDeviceID = id;
+        config.playback.format = ma_format_f32;
+        config.playback.channels = request.channels;
+        config.sampleRate = request.sampleRate;
+        config.periodSizeInFrames = static_cast<ma_uint32>(std::clamp(request.bufferMs, 1.0f, 1000.0f) * 0.001f *
+                                                           static_cast<float>(request.sampleRate));
+        config.dataCallback = onOutput;
+        return init(context, config);
+    }
+    ma_result open(ma_context& context, const CaptureRequest& request, const ma_device_id* id) {
+        capture_ = request.fn;
+        user_ = request.user;
+        ma_device_config config = ma_device_config_init(ma_device_type_capture);
+        config.capture.pDeviceID = id;
+        config.capture.format = ma_format_f32;
+        config.capture.channels = request.desc.channels;
+        config.sampleRate = request.desc.sampleRate;
+        config.dataCallback = onCapture;
+        return init(context, config);
+    }
+
+    ma_result start() {
+        gate_ = true;
+        started_ = true;
+        return ma_device_start(&device_);
+    }
+    // After it no callback runs. miniaudio promises that too, but its stop does not wait when the device had stopped on its own
+    // before (the signal of that stop is still set), and Core Audio and AAudio rebuild and start a rerouted device by themselves.
+    void stop() {
+        started_ = false;
+        gate_ = false;
+        ma_device_stop(&device_);
+        while (inside_) {
+            std::this_thread::yield();
+        }
+    }
+
+    // Did the device stop without us?
+    bool lost() const { return started_ && ma_device_get_state(&device_) == ma_device_state_stopped; }
+    bool takeRerouted() { return rerouted_.exchange(false); }
+    ma_device* handle() { return &device_; }
+    std::string outputName() {
+        char name[MA_MAX_DEVICE_NAME_LENGTH + 1] = {};
+        ma_device_get_name(&device_, ma_device_type_playback, name, sizeof(name), nullptr);
+        return name;
+    }
+
+private:
+    ma_result init(ma_context& context, ma_device_config& config) {
+        // Decision D8. miniaudio's own way for WASAPI rebuilds the device on a thread of Windows and can start it without a
+        // client; AudioDevices.cpp opens the new default output instead. A microphone that goes away is lost (DeviceLost):
+        // miniaudio would go on with another one and tell nobody.
+        config.wasapi.noAutoStreamRouting = MA_TRUE;
+        wasapi_ = context.backend == ma_backend_wasapi;
+        config.notificationCallback = onNotification;
+        config.pUserData = this;
+        return ma_device_init(&context, &config, &device_);
+    }
+
+    template <class F>
+    void guarded(const F& call) noexcept {
+        const rt::CallbackScope scope;
+        inside_ = true; // sequentially consistent, as in stop: one of the two sees the other
+        if (gate_) {
+            call();
+        }
+        inside_ = false;
+    }
+    static Device& self(const ma_device* device) { return *static_cast<Device*>(device->pUserData); }
+    static void onOutput(ma_device* device, void* out, const void*, ma_uint32 frames) noexcept { // `out` holds silence
+        Device& d = self(device);
+        d.guarded([&] { d.render_(d.user_, static_cast<float*>(out), frames); });
+    }
+    static void onCapture(ma_device* device, void*, const void* in, ma_uint32 frames) noexcept {
+        Device& d = self(device);
+        d.guarded([&] { d.capture_(d.user_, static_cast<const float*>(in), frames); });
+    }
+    static void onNotification(const ma_device_notification* n) noexcept { // on a thread of the system
+        if (n->type == ma_device_notification_type_rerouted) {
+            self(n->pDevice).rerouted_ = true;
+        }
+    }
+
+    ma_device device_{};
+    RenderFn render_ = nullptr;
+    CaptureFn capture_ = nullptr;
+    void* user_ = nullptr;
+    std::atomic<bool> gate_{false};
+    std::atomic<bool> inside_{false};
+    std::atomic<bool> rerouted_{false};
+    bool started_ = false; // by us
+    bool wasapi_ = false;
+};
+
+class MaBackend final : public IBackend {
+public:
+    ~MaBackend() override {
+        capture_.reset();
+        output_.reset();
+        if (ready_) {
+            ma_context_uninit(&context_);
+        }
+    }
+
+    ma_result create(const AudioDesc& desc) {
+        permission_ = createMicrophonePermission(desc);
+        ma_backend backends[MA_BACKEND_COUNT];
+        size_t count = 0;
+        ma_get_enabled_backends(backends, std::size(backends), &count);
+#if !ENG_AUDIO_TEST_BACKENDS
+        // Its silent device would hide that there is no device.
+        count = static_cast<size_t>(std::remove(backends, backends + count, ma_backend_null) - backends);
+#endif
+        ma_context_config config = ma_context_config_init();
+        config.allocationCallbacks = miniaudioAllocations();
+        const ma_result result = ma_context_init(backends, static_cast<ma_uint32>(count), &config, &context_);
+        ready_ = result == MA_SUCCESS;
+        return result;
+    }
+
+    std::vector<DeviceInfo> devices(DeviceKind kind) override {
+        const std::lock_guard lock(listMutex_); // miniaudio's list lives until the next call
+        ma_device_info *outputs = nullptr, *inputs = nullptr;
+        ma_uint32 outputCount = 0, inputCount = 0;
+        // Never ma_context_get_device_info: for an input it can open the microphone's audio client.
+        if (ma_context_get_devices(&context_, &outputs, &outputCount, &inputs, &inputCount) == MA_SUCCESS) {
+            known_.clear();
+            const auto add = [&](std::span<const ma_device_info> list, DeviceKind k) {
+                for (const ma_device_info& d : list) {
+                    known_.push_back({deviceIdText(context_.backend, d.id), d.name, k, d.isDefault != MA_FALSE});
+                }
+            };
+            add({outputs, outputCount}, DeviceKind::Output);
+            add({inputs, inputCount}, DeviceKind::Input);
+        } // else the last list: a failed call does not mean that all devices are gone
+        std::vector<DeviceInfo> out;
+        std::ranges::copy_if(known_, std::back_inserter(out), [kind](const DeviceInfo& d) { return d.kind == kind; });
+        return out;
+    }
+
+    Result<void> openOutput(const OutputRequest& request) override {
+        output_.reset();
+        std::optional<ma_device_id> id;
+        if (!request.device.empty() && !(id = deviceIdFromText(context_.backend, request.device))) {
+            return outputError(MA_NO_DEVICE);
+        }
+        auto device = std::make_unique<Device>();
+        ma_result result = device->open(context_, request, id ? &*id : nullptr);
+        if (result == MA_SUCCESS && !suspended_) {
+            result = device->start();
+        }
+        if (result != MA_SUCCESS) {
+            return outputError(result);
+        }
+        output_ = std::move(device);
+        return {};
+    }
+    void closeOutput() override { output_.reset(); }
+
+    Result<void> openCapture(const CaptureRequest& request) override {
+        capture_.reset();
+        std::optional<ma_device_id> id;
+        ma_result result = MA_SUCCESS;
+        if (!request.desc.device.empty() && !(id = deviceIdFromText(context_.backend, request.desc.device))) {
+            result = MA_NO_DEVICE; // not the default: that would be another microphone than the host named
+        }
+        auto device = std::make_unique<Device>();
+        if (result == MA_SUCCESS) {
+            result = device->open(context_, request, id ? &*id : nullptr);
+        }
+        if (result == MA_SUCCESS) {
+            result = device->start();
+        }
+        if (result == MA_SUCCESS) {
+            capture_ = std::move(device);
+            events_.push_back({BackendEvent::Type::CaptureStarted, {}, "none"});
+            return {};
+        }
+        device.reset();
+        CaptureFailure failure = captureFailure(result);
+        if (failure == CaptureFailure::Unsupported && devices(DeviceKind::Input).empty()) {
+            failure = CaptureFailure::NoDevice; // WASAPI has only a general error for it
+        }
+        events_.push_back({BackendEvent::Type::CaptureFailed, failure,
+                           failure == CaptureFailure::Unsupported ? std::string("microphone: ") + ma_result_description(result)
+                                                                  : std::string()});
+        return {};
+    }
+    void closeCapture() override { capture_.reset(); }
+
+    MicPermission microphonePermission() override { return permission_->state(); }
+    void requestMicrophone() override {
+        permission_->request();
+        asked_ = true;
+    }
+
+    void suspend() override {
+        suspended_ = true;
+        if (output_) {
+            output_->stop();
+        }
+    }
+    void resume() override {
+        if (std::exchange(suspended_, false) && output_ && output_->start() != MA_SUCCESS) {
+            loseOutput(); // it went away meanwhile
+        }
+    }
+
+    void poll(double, std::vector<BackendEvent>& events) override {
+        if (output_ && output_->takeRerouted()) {
+            events_.push_back({BackendEvent::Type::OutputRerouted, {}, output_->outputName()});
+        }
+        if (output_ && output_->lost()) {
+            loseOutput();
+        }
+        if (capture_ && capture_->lost()) {
+            capture_.reset();
+            const MicPermission now = permission_->state();
+            if (now == MicPermission::Denied || now == MicPermission::Restricted) { // withdrawn while recording
+                events_.push_back({BackendEvent::Type::CaptureFailed, CaptureFailure::PermissionDenied, {}});
+            } else {
+                events_.push_back({BackendEvent::Type::CaptureStopped, CaptureFailure::DeviceLost, {}});
+            }
+        }
+        if (asked_ && permission_->state() != MicPermission::NotAsked) {
+            asked_ = false;
+            events_.push_back({BackendEvent::Type::Permission, {}, {}});
+        }
+        std::ranges::move(std::exchange(events_, {}), std::back_inserter(events));
+    }
+
+    ma_device* handle(DeviceKind kind) {
+        const auto& device = kind == DeviceKind::Output ? output_ : capture_;
+        return device ? device->handle() : nullptr;
+    }
+
+private:
+    static std::unexpected<Error> outputError(ma_result result) {
+        return std::unexpected(Error{3, std::format("audio: output device: {}", ma_result_description(result))});
+    }
+    void loseOutput() {
+        output_.reset(); // first: after the event the control side may render
+        events_.push_back({BackendEvent::Type::OutputStopped, {}, {}});
+    }
+
+    [[no_unique_address]] ComForAllThreads com_; // before everything that uses COM
+    ma_context context_{};
+    bool ready_ = false;
+    std::unique_ptr<MicrophonePermission> permission_;
+    bool asked_ = false;
+
+    std::mutex listMutex_;
+    std::vector<DeviceInfo> known_;
+
+    std::unique_ptr<Device> output_;
+    std::unique_ptr<Device> capture_;
+    bool suspended_ = false;
+    std::vector<BackendEvent> events_; // for the next poll
+};
+
+} // namespace
+
+CaptureFailure captureFailure(ma_result result) noexcept {
+    switch (result) {
+    case MA_ACCESS_DENIED: return CaptureFailure::PermissionDenied;
+    case MA_NO_DEVICE: return CaptureFailure::NoDevice;
+    case MA_BUSY: return CaptureFailure::DeviceBusy;
+    default: return CaptureFailure::Unsupported;
+    }
+}
+
+std::string deviceIdText(ma_backend backend, const ma_device_id& id) {
+    unsigned char bytes[sizeof(id)];
+    std::memcpy(bytes, &id, sizeof(id));
+    size_t size = sizeof(id);
+    while (size > 1 && bytes[size - 1] == 0) {
+        --size;
+    }
+    std::string out = backendPrefix(backend);
+    for (size_t i = 0; i < size; ++i) {
+        out += "0123456789abcdef"[bytes[i] >> 4];
+        out += "0123456789abcdef"[bytes[i] & 15];
+    }
+    return out;
+}
+
+std::optional<ma_device_id> deviceIdFromText(ma_backend backend, std::string_view text) {
+    const std::string prefix = backendPrefix(backend);
+    if (!text.starts_with(prefix)) {
+        return std::nullopt;
+    }
+    text.remove_prefix(prefix.size());
+    unsigned char bytes[sizeof(ma_device_id)] = {};
+    if (text.empty() || text.size() % 2 != 0 || text.size() / 2 > sizeof(bytes)) {
+        return std::nullopt;
+    }
+    for (size_t i = 0; i < text.size(); i += 2) {
+        const int high = hexDigit(text[i]), low = hexDigit(text[i + 1]);
+        if (high < 0 || low < 0) {
+            return std::nullopt;
+        }
+        bytes[i / 2] = static_cast<unsigned char>(high << 4 | low);
+    }
+    ma_device_id id;
+    std::memcpy(&id, bytes, sizeof(id));
+    return id;
+}
+
+#if ENG_AUDIO_TEST_BACKENDS
+ma_device* openDevice(IBackend& backend, DeviceKind kind) {
+    return static_cast<MaBackend&>(backend).handle(kind);
+}
+#endif
+
+Result<std::unique_ptr<IBackend>> createSystemBackend(const AudioDesc& desc) {
+    if (hardwareBlocked()) { // first, before anything of the system is touched
+        return std::unexpected(Error{3, "audio: hardware is blocked by ENG_AUDIO_NO_HARDWARE"});
+    }
+    auto backend = std::make_unique<MaBackend>();
+    if (const ma_result result = backend->create(desc); result != MA_SUCCESS) {
+        return std::unexpected(Error{3, std::format("audio: no sound system: {}", ma_result_description(result))});
+    }
+    return backend;
 }
 
 } // namespace eng::audio
