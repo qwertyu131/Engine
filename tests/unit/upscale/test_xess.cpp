@@ -247,10 +247,15 @@ TEST_CASE("xess: responsive mask") {
     CHECK(device->validationErrorCount() == 0);
 }
 
-TEST_CASE("xess: a device for every SDK") { // the needs of the others are in the feature chain too
+// The needs of FSR are in the feature chain too. Not those of DLSS: asking them starts NGX, which only its own tests may do
+// (decision D14 of the plan).
+TEST_CASE("xess: a device for FSR and XeSS") {
     std::vector<rhi::IVulkanNeeds*> needs;
     for (const Provider& p : providers()) {
-        if (rhi::IVulkanNeeds* n = p.vulkanNeeds(); n && onVulkan()) {
+        if (p.kind == Kind::Dlss || !onVulkan()) {
+            continue;
+        }
+        if (rhi::IVulkanNeeds* n = p.vulkanNeeds()) {
             needs.push_back(n);
         }
     }

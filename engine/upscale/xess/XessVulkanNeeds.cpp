@@ -17,8 +17,8 @@ namespace {
 
 // The SDK names what it needs. Measured with SDK 3.0.2 on an RTX 3070 Ti: Vulkan 1.3, no instance extension, the device
 // extension VK_EXT_mutable_descriptor_type, and the features mutableDescriptorType and shaderStorageImageWriteWithoutFormat,
-// with shaderInt8 and shaderIntegerDotProduct for speed. Without mutable descriptors a context can be made, and only its
-// initialisation fails.
+// with scalarBlockLayout, shaderInt8 and shaderIntegerDotProduct (the guide: the last two for speed). Without mutable
+// descriptors a context can be made, and only its initialisation fails.
 //
 // One object for the process; the structures that the SDK adds to the chain belong to the SDK.
 class XessVulkanNeeds final : public rhi::IVulkanNeeds {
