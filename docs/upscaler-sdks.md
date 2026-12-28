@@ -34,7 +34,7 @@ needs the DLL signed by AMD. Never change or strip a DLL.
 
 We found no switch for this in the SDK headers. A build without DLSS contains none of it. In a build with DLSS it happens when DLSS
 is probed or used; a GPU of another vendor is refused before that (not measured: on Vulkan NGX is also asked for its extensions
-when a device is created for DLSS). The rule for the renderer (plan F9, decision D14; built in Tasks 8 and 10):
+when a device is created for DLSS). The rule for the renderer, which Tasks 8 and 10 of plan F9 will build (decision D14):
 `r.Upscaler.Mode=None`, the default, never touches NGX, `Auto` and `DLSS` do, and the upscaler panel does only after a button that
 says so.
 
