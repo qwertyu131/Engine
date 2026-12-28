@@ -38,6 +38,8 @@ target_compile_definitions(interactivity_unit_tests PRIVATE
     ENG_TEST_INTERACTIVITY_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Test-Assets-Interactivity")
 if(MSVC)
     target_compile_options(interactivity_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(interactivity_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 set(ENG_INTERACTIVITY_SUITES operations invalid graph hostile pointer math value runtime runtime_hostile object_model animation hover)
 foreach(suite IN LISTS ENG_INTERACTIVITY_SUITES)
@@ -61,6 +63,8 @@ target_compile_definitions(interactivity_conformance PRIVATE
     ENG_TEST_INTERACTIVITY_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Test-Assets-Interactivity")
 if(MSVC)
     target_compile_options(interactivity_conformance PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(interactivity_conformance PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 foreach(shard RANGE 3)
     add_test(NAME unit.interactivity.conformance.${shard}
@@ -76,6 +80,8 @@ target_compile_definitions(interactivity_perf PRIVATE
     ENG_PERF_INTERACTIVITY_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Test-Assets-Interactivity/Models")
 if(MSVC)
     target_compile_options(interactivity_perf PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(interactivity_perf PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 add_test(NAME unit.interactivity.perf_smoke COMMAND interactivity_perf --iterations=2)
 list(APPEND ENG_INTERACTIVITY_SUITES perf_smoke) # the ASan environment below

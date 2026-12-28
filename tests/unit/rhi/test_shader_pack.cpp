@@ -57,9 +57,11 @@ fs::path tempDir(const char* tag) {
     return d;
 }
 
+#if defined(ENG_TEST_SHADER_LIB_DIR)
 bool sameBytes(std::span<const std::byte> a, const std::vector<std::byte>& b) {
     return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size()) == 0);
 }
+#endif
 
 // Opens a pack and exercises it (find of every name the test knows); the sweeps only need "no crash, Error{2} or ok".
 void exercise(const std::vector<std::byte>& bytes) {

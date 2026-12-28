@@ -20,6 +20,8 @@ target_compile_definitions(scene_unit_tests PRIVATE
     ENG_TEST_ANIM_GUARD="${CMAKE_CURRENT_SOURCE_DIR}/anim_guard_f3.json")
 if(MSVC)
     target_compile_options(scene_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(scene_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 foreach(suite animation guard hostile pointer layers picking)
     add_test(NAME unit.scene.${suite} COMMAND scene_unit_tests --test-suite=scene.${suite} --no-version=true)
