@@ -689,7 +689,7 @@ std::array<float, 3> evaluateIrradiance(const ShIrradiance&, std::array<float, 3
     coefficients up at Mz · R(rotation) · d, Mz = z negated after the rotation. This is Babylon.js 8.0.0 in a right-handed
     scene, which answer A follows where the README is silent. Without Mz the environment is mirrored. Plan owner, 2026-12-28:
     Q3 below = A, this rule. It changes the picture of `ibl.asset.EnvironmentTest` (4 hashes, 2 reference pictures), so it is on
-    the branch `lane/f08-ibl-frame`, which is merged only when the user has approved that picture.
+    the branch `lane/f08-ibl-frame`, which is merged since the user approved that picture (2026-12-28).
   - Known limit, to be written into `docs/gltf-extensions.md` and the worklist row: in the sample the brightness of the diffuse and of the specular
     part do not match under A. The directions do.
   - `r.IBL.AssetLight` is on by default and 0 in reference mode. `EnvironmentTest` has the extension only in its `glTF-IBL`
@@ -796,6 +796,18 @@ void TransmissionPass::markRecorded(); // by the last pass of `more`
 ## Batch G: levels, viewer, gate
 
 ### Task 13: Scalability levels, viewer, documents
+
+**Split (plan owner, 2026-12-27): Task 13 runs as 13a and 13b.** Task 13a starts at once on the branch `f08-viewer` (tree `C:\tmp\eng-f08`), parallel to Batch F on `f08-ambient`. Task 13b follows after Batch F, on the merged branch.
+
+- **13a:** `viewer --compare` with `--compare-out` (`apps/viewer/Compare.{h,cpp}` and its tests), the viewer panels (post effects, graph statistics, render size), `docs/frame-graph.md`. The panels show the current cvar values and change no default. 13a edits only `apps/viewer/*`, `tests/viewer/*` and the new document. If the facade lacks something that a panel needs, 13a leaves it out and names it as an open point for 13b.
+- **13b:** everything else of Task 13: scalability rows, registered defaults and help texts, `docs/scalability.md`, the spec corrections, `Transmission.h`, facade changelog and version, `sg.<n>` goldens, bench tables, worklist rows. It needs the user's decision about TAA.
+- **13b, plan owner, 2026-12-28.** Tasks 9, 11, 12 and 13a are merged. The user moved every long frame-time measurement to the end of all work: 13b writes the tables of `docs/scalability.md` without numbers ("NOT MEASURED, end of all work") and runs no bench. It first closes the small findings, as one commit:
+  1. 13a: `Compare.h` in `GOLDEN_TOOLS` of `test_facade_includes.py`; a test of exit 3 for a backend that is in the build but not on this machine; the number of culled passes in `FrameStats`; the lock note; one run of `drive_debug_ui.py`.
+  2. Task 12: a test that fails when `D3D12CommandList::dispatch` no longer marks the root arguments as stale (a counter for tests is allowed); a file name of its own per process in `test_async_load.cpp`; the comment of `FrameStats` in `Scene.h` back above that struct; the third open item in the status column of row f08.t12.
+  3. Row f08.t11: say how the sha256 values of the Release renders were compared (`run_golden.py` compares hashes of Debug renders only). The reviewer's Debug runs compared every hash.
+- **Time limits under load.** `unit.renderer.scene_ext.d3d12` (1741 s) and `velocity.d3d12` miss their ctest limit when other lanes fill the CPU and pass alone. The limits stay; a gate run on the loaded machine uses `ENG_TEST_TIMEOUT_SCALE=2` in its build directory and says so.
+- **EnvironmentTest.** The mirrored environment of `EXT_lights_image_based` is fixed on `lane/f08-ibl-frame`. It changes 4 hashes and 2 references; the user approved them on 2026-12-28, and the plan owner merges the branch after Task 13b.
+- 13a does not edit `docs/worklist.md`: its evidence goes into the commit messages and the final report, and the plan owner writes the row at the merge.
 
 **Files:**
 - Create: `apps/viewer/Compare.{h,cpp}`, `tests/viewer/*` cases for it, `docs/frame-graph.md`
@@ -989,7 +1001,7 @@ signs, but not this. The first version looked the cube up at R(q) · d and showe
 
 - So the mirroring is settled, and the sample cannot decide the rest: its quarter turn makes the second and the third candidate equal.
   Without a rotation they differ by half a turn about y; no other file with this extension is in the pinned assets.
-- A: Mz · R(q) · d. **Chosen.** Built on `lane/f08-ibl-frame`, which waits for the user's approval of the changed picture. What Babylon.js 8.0.0 computes in a right-handed scene
+- A: Mz · R(q) · d. **Chosen.** Built on `lane/f08-ibl-frame`, whose changed picture the user approved on 2026-12-28. What Babylon.js 8.0.0 computes in a right-handed scene
   (`REFLECTIONMAP_OPPOSITEZ`), so diffuse, specular and rotation all follow one implementation. The environment turns by the
   inverse of `rotation`, and the +Z face of an unrotated light stands at −Z of the scene. In its default, left-handed scene the
   same Babylon.js version gets another picture for this sample (last row), so "as Babylon.js" holds for one of its two modes.

@@ -1,6 +1,7 @@
 # apps/viewer ctest entries (plan F2 Task 6): viewer.{frames,resize,ui,click}.{vulkan,d3d11,d3d12} (plan F5 Task 1:
 # viewer.timeline.{vulkan,d3d11}; plan F6 Task 9: viewer.material.{vulkan,d3d11}; plan F6b Task 5:
-# viewer.splats.{vulkan,d3d11,d3d12}; plan F16 Task 7: viewer.interact.{vulkan,d3d11,d3d12}; plan F4 Task 7:
+# viewer.splats.{vulkan,d3d11,d3d12}; plan F16 Task 7: viewer.interact.{vulkan,d3d11,d3d12}; plan F8 Task 13:
+# viewer.compare.*, viewer.post.{vulkan,d3d11,d3d12}; plan F4 Task 7:
 # viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers), driven by
 # tests/viewer/run_viewer.py (pixel checks on the screenshots; a run that does not exit within 60 s is
 # reported as a hang, never killed). The viewer opens a real window on the desktop.
@@ -140,4 +141,33 @@ foreach(b IN LISTS eng_viewer_backends)
                      --viewer "${eng_viewer_exe}" --backend ${b} --check timeline
                      --work "${CMAKE_CURRENT_BINARY_DIR}/timeline_${b}")
     set_tests_properties(viewer.timeline.${b} PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+endforeach()
+# Plan F8 Task 13: `--compare <A>,<B>`: the image and FLIP value of --compare-out for three pairs (d3d12,d3d12 = two live
+# D3D12 renderers in one process), and the window.
+if(ENG_RHI_VULKAN AND ENG_RHI_D3D11)
+    set(eng_compare_pairs "vulkan,d3d11")
+    if(ENG_RHI_D3D12)
+        list(APPEND eng_compare_pairs "vulkan,d3d12" "d3d12,d3d12")
+    endif()
+    foreach(pair IN LISTS eng_compare_pairs)
+        string(REPLACE "," "_" name "${pair}")
+        add_test(NAME viewer.compare.${name}
+                 COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                         --viewer "${eng_viewer_exe}" --backend ${pair} --check compare --golden "$<TARGET_FILE:golden>"
+                         --work "${CMAKE_CURRENT_BINARY_DIR}/compare_${name}")
+        set_tests_properties(viewer.compare.${name} PROPERTIES TIMEOUT 560 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+    endforeach()
+    add_test(NAME viewer.compare.window
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend vulkan,d3d11 --check compare_window
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/compare_window")
+    set_tests_properties(viewer.compare.window PROPERTIES TIMEOUT 340 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+endif()
+# Plan F8 Task 13: post effects, render size and frame graph numbers in the Frame tab.
+foreach(b IN LISTS eng_viewer_backends)
+    add_test(NAME viewer.post.${b}
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend ${b} --check post
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/post_${b}")
+    set_tests_properties(viewer.post.${b} PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
 endforeach()
