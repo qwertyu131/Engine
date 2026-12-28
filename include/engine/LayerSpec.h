@@ -66,7 +66,7 @@ inline std::expected<LayerSpec, std::string> parseLayerSpec(std::string_view spe
                     v = std::stod(std::string(s), &used);
                 }
                 return used == s.size();
-            } catch (const std::exception&) { // no number, or out of range
+            } catch (...) { // no number, or out of range
                 return false;
             }
         }

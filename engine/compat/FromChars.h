@@ -48,7 +48,17 @@ std::from_chars_result fromCharsFallback(const char* first, const char* last, T&
         ++p;
     }
     if (word(p, "inf") || word(p, "nan")) {
+        const bool nan = word(p, "nan");
         p += word(p, "infinity") ? 8 : 3;
+        if (nan && p != last && *p == '(') { // nan(n-char-sequence), only with its closing bracket
+            const char* q = p + 1;
+            while (q != last && (*q == '_' || (*q >= '0' && *q <= '9') || (lower(*q) >= 'a' && lower(*q) <= 'z'))) {
+                ++q;
+            }
+            if (q != last && *q == ')') {
+                p = q + 1;
+            }
+        }
     } else {
         bool any = digits(p);
         if (p != last && *p == '.') {

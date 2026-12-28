@@ -7,6 +7,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 
 using eng::compat::fromChars;
 using eng::compat::fromCharsFallback;
@@ -62,6 +63,18 @@ TEST_CASE_TEMPLATE("fromChars and its fallback: infinity, NaN and values out of 
         CHECK(v == -std::numeric_limits<T>::infinity());
         CHECK(run("nan", v).ec == std::errc{});
         CHECK(std::isnan(v));
+        // nan(n-char-sequence): the brackets belong to the text only when the sequence is closed and has no other character.
+        const std::pair<std::string_view, size_t> nans[] = {{"nan(ab_1)x", 9}, {"-NaN()", 6}, {"nan(", 3},
+                                                            {"nan(ab", 3},     {"nan(a-b)", 3}, {"nanx", 3}};
+        for (const auto& n : nans) {
+            const std::string text(n.first);
+            CAPTURE(text);
+            v = T{};
+            const auto [p, ec] = run(text, v);
+            CHECK(ec == std::errc{});
+            CHECK(static_cast<size_t>(p - text.data()) == n.second);
+            CHECK(std::isnan(v));
+        }
         const std::string_view big = "1e400", small = "-1e-400";
         CHECK(run(big, v).ec == std::errc::result_out_of_range);
         CHECK(run(big, v).ptr == big.data() + big.size());
