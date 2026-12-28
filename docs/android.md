@@ -3,7 +3,8 @@
 The engine builds for Android 10 (API 29) and newer with the NDK, for `arm64-v8a` (phones) and `x86_64` (emulator). It draws with
 Vulkan. OpenGL ES comes with phase F10 (plan F11 Tasks 9 and 10).
 
-**No Android phone was used.** Everything below was checked on Google's emulator (Android 15), whose GPU is Mesa's CPU driver.
+**No Android phone was used.** Everything below was checked on Google's emulator (Android 15, the app
+also on Android 10), whose GPU is Mesa's CPU driver.
 Frame rates, the drivers of real phones, heat and the cost of a rotated screen are not verified.
 
 ## Build
@@ -57,7 +58,7 @@ A host of its own passes its `android_app*` as `WindowDesc::nativeApp`, and give
 | Workflow | When | What |
 |---|---|---|
 | `android.yml` | changes of code or tests on `claude/f11-*` | both builds, the CPU tests on Linux servers |
-| `android-emulator.yml` | changes of engine, app or shaders | the app (start, touch, open, home, rotate, reopen) and 12 render cases |
+| `android-emulator.yml` | changes of engine, app or shaders | the app (start, touch, open, home, rotate, reopen; on Android 10 all but open) and 12 render cases |
 | `android-gpu.yml` | a commit with `[ci android-gpu]` in its message | every GPU test and every Vulkan golden case |
 
 `scripts/android_run.py` runs one program of an Android build on the connected device, with the arguments and the exit code that it
