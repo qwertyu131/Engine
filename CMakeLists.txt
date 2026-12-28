@@ -78,6 +78,8 @@ if(ENG_BUILD_SHADERC)
     option(ENG_WEB_SHADERS "Also compile and pack the shader targets wgsl, glsl-es300 and glsl-es320" OFF)
     if(ENG_WEB_SHADERS)
         string(APPEND ENG_RHI_SHADER_TARGETS ",wgsl,glsl-es300,glsl-es320")
+    elseif(ENG_RHI_WEBGPU) # the shaders of the backend's own tests
+        string(APPEND ENG_RHI_SHADER_TARGETS ",wgsl")
     endif()
     file(GLOB_RECURSE ENG_SHADER_INPUTS CONFIGURE_DEPENDS
         "${PROJECT_SOURCE_DIR}/shaders/*.hlsl" "${PROJECT_SOURCE_DIR}/shaders/*.hlsli" "${PROJECT_SOURCE_DIR}/shaders/*.json")

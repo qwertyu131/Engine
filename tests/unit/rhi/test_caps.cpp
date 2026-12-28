@@ -381,6 +381,23 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
         CHECK(c.bc6h7);
         CHECK_FALSE(c.etc2);
         CHECK_FALSE(c.astc);
+    } else if (c.backend == Backend::WebGPU) {
+        // Plan F10 Task 9: tier 1 with the default limits of the specification (test_webgpu.cpp has the binding limits).
+        CHECK(c.tier == 1);
+        CHECK(c.apiVersion.starts_with("WebGPU"));
+        CHECK(c.maxTexture2D == 8192);
+        CHECK(c.maxCubeSize == 8192);
+        CHECK(c.maxColorAttachments == 8);
+        CHECK(c.maxVertexAttributes == 16);
+        CHECK(c.maxSamplerAnisotropy == 16);
+        CHECK(c.computeShaders);
+        CHECK(c.storageBuffers);
+        CHECK(c.vertexStorageBuffers);
+        CHECK(c.msaaSampleCounts == 0b101u); // 1 and 4
+        CHECK_FALSE(c.format(Format::RGB32_FLOAT).sample);
+        CHECK_FALSE(c.waveOps);
+        CHECK_FALSE(c.rayTracing);
+        CHECK_FALSE(c.bindless);
     } else {
         // D3D11 at FL11_x (the FL10_0 configurations run suite rhi.t0): D3D11_* SDK limits.
         CHECK(c.tier == 1);

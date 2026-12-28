@@ -273,6 +273,7 @@ if(TARGET shaders)
         rhi/test_dynamic_buffer.cpp
         rhi/test_gpu_time.cpp
         rhi/test_compute.cpp
+        rhi/test_webgpu.cpp
         rhi/SceneProbes.h
         common/CrashReport.h
         common/CrashReport.cpp)
@@ -315,8 +316,11 @@ if(TARGET shaders)
     if(ENG_RHI_WEBGPU)
         list(APPEND rhi_backends webgpu)
     endif()
+    # Plan F10 Task 9: the files whose cases the WebGPU backend can run. Task 10 adds compute, mip generation, timestamps and
+    # swapchains (test_compute, test_generate_mips, test_gpu_time, test_pbr_spheres) and removes this filter.
+    set(rhi_filter_webgpu "--source-file=*test_triangle.cpp,*test_bind_group.cpp,*test_depth_sample.cpp,*test_texture_upload.cpp,*test_subresource.cpp,*test_cube.cpp,*test_dynamic_buffer.cpp,*test_caps.cpp,*test_webgpu.cpp")
     foreach(b IN LISTS rhi_backends)
-        add_test(NAME unit.rhi.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --no-version=true)
+        add_test(NAME unit.rhi.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --no-version=true ${rhi_filter_${b}})
         set_tests_properties(unit.rhi.${b} PROPERTIES
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
