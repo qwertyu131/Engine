@@ -4,6 +4,9 @@
 
 #include "core/Log.h"
 #include "upscale/fsr/FsrApi.h"
+#if defined(ENG_RHI_HAS_VULKAN)
+#include "rhi/vulkan/VkTesting.h"
+#endif
 
 #include <doctest/doctest.h>
 
@@ -37,17 +40,6 @@ const Provider& fsr() {
 }
 bool onVulkan() {
     return deviceDesc().backend == rhi::Backend::Vulkan;
-}
-
-// Validation is off on Vulkan (fsr.cmake) but for the devices of validatedDevice().
-std::unique_ptr<rhi::IDevice> validatedDevice(bool needs = true) {
-    rhi::DeviceDesc d = deviceDesc();
-    d.validation = true;
-    rhi::IVulkanNeeds* const list[] = {fsr().vulkanNeeds()};
-    if (needs && list[0]) {
-        d.vulkanNeeds = list;
-    }
-    return must(rhi::createDevice(d));
 }
 
 std::unique_ptr<IUpscaler> make(rhi::IDevice& device, const Options& options = {}) {
@@ -102,17 +94,6 @@ private:
     std::function<void()> after_;
 };
 
-// `frames` runs of one frame. On Vulkan with validation the error of submitAndWait() is expected (see imageDevice) and the
-// history goes on; any other error fails.
-void runFrames(rhi::IDevice& device, IUpscaler& upscaler, Run r, uint32_t frames) {
-    r.frames = 1;
-    for (uint32_t i = 0; i < frames; ++i) {
-        const auto done = run(device, upscaler, r);
-        const bool expected = done.has_value() || (onVulkan() && done.error().exitCode == rhi::kExitValidation);
-        REQUIRE_MESSAGE(expected, (done ? std::string() : done.error().message));
-    }
-}
-
 } // namespace
 
 TEST_SUITE("upscale.fsr") {
@@ -156,16 +137,17 @@ TEST_CASE("fsr: a missing DLL is a reason") {
 }
 
 TEST_CASE("fsr: the provider is 3.1 on NVIDIA") { // and on every other GPU: the default never takes machine learning
-    const auto device = validatedDevice();
+    const auto device = makeDevice(fsr());
     const Status s = fsr().probe(*device, {});
     CHECK(s.available);
     CHECK_MESSAGE(s.reason.empty(), s.reason);
     CHECK_MESSAGE(s.provider.starts_with("FSR 3.1."), s.provider); // 3.1.6 with SDK 2.4.0
     CHECK(!s.machineLearning);
+    CHECK(s.provider.ends_with(" (Vulkan: checked on NVIDIA only)") == onVulkan()); // T5-Q1, rule 5
 }
 
 TEST_CASE("fsr: the other versions") {
-    const auto device = validatedDevice();
+    const auto device = makeDevice(fsr());
     const auto status = [&](const char* version) {
         Options o;
         o.fsrVersion = version;
@@ -192,7 +174,7 @@ TEST_CASE("fsr: a Vulkan device without the needs") {
         CHECK(fsr().vulkanNeeds() != nullptr);
         return;
     }
-    const auto device = validatedDevice(false);
+    const auto device = must(rhi::createDevice(deviceDesc()));
     const Status s = fsr().probe(*device, {});
     CHECK(!s.available);
     CHECK(s.reason == "the Vulkan device was created without the extensions of FSR: set r.Upscaler.Mode before the renderer is "
@@ -323,7 +305,7 @@ TEST_CASE("fsr: an infinite far plane") {
 TEST_CASE("fsr: the debug checker is silent") {
     LogCapture log;
     {
-        const auto device = validatedDevice();
+        const auto device = makeDevice(fsr());
         for (const char* version : {"Analytic", "2"}) {
             Options o;
             o.fsrVersion = version;
@@ -331,12 +313,14 @@ TEST_CASE("fsr: the debug checker is silent") {
             Run r;
             r.output = {640, 360};
             r.reactiveMask = true;
-            runFrames(*device, *upscaler, r, 32);
+            r.frames = 32;
+            must(run(*device, *upscaler, r));
             Changed infinite(*upscaler, [](Frame& f) {
                 f.infiniteFar = true;
                 f.zfar = f.znear * 10000.0f;
             });
-            runFrames(*device, infinite, r, 4);
+            r.frames = 4;
+            must(run(*device, infinite, r));
         }
     }
     const std::vector<std::string> messages = log.with("FSR:");
@@ -345,23 +329,25 @@ TEST_CASE("fsr: the debug checker is silent") {
 
 TEST_CASE("fsr: a frame time in seconds is reported") { // the debug checker is connected
     LogCapture log;
-    const auto device = validatedDevice();
+    const auto device = makeDevice(fsr());
     const auto upscaler = make(*device);
     Changed seconds(*upscaler, [](Frame& f) { f.frameMs /= 1000.0f; });
     Run r;
     r.output = {640, 360};
-    runFrames(*device, seconds, r, 2);
+    r.frames = 2;
+    must(run(*device, seconds, r));
     const std::vector<std::string> messages = log.with("FSR:");
     REQUIRE(!messages.empty());
     CHECK_MESSAGE(messages.front().find("frameTimeDelta") != std::string::npos, messages.front());
 }
 
 TEST_CASE("fsr: the validation layer") {
-    // Silent on D3D12. On Vulkan the shaders of SDK 2.4.0 declare 32-bit formats for storage images of other formats (T5-Q1
-    // in the plan). Nothing but that one warning may come: not in the frames, at a change of size, or when all is destroyed.
+    // On Vulkan the shaders of SDK 2.4.0 declare 32-bit formats for storage images of other formats (T5-Q1 in the plan). The
+    // RHI counts that one warning apart and logs it once. Nothing else may come: not in the frames, at a change of size, or
+    // when all is destroyed.
     LogCapture log;
     {
-        const auto device = validatedDevice();
+        const auto device = makeDevice(fsr());
         for (const char* version : {"Analytic", "2"}) {
             Options o;
             o.fsrVersion = version;
@@ -370,23 +356,31 @@ TEST_CASE("fsr: the validation layer") {
                 Run r;
                 r.quality = Quality::Performance;
                 r.output = output;
+                r.frames = 20;
                 r.reactiveMask = true;
-                runFrames(*device, *upscaler, r, 20);
+                must(run(*device, *upscaler, r));
                 // The context goes while the frame that uses it is still open.
                 Changed resized(*upscaler, [](Frame&) {}, [&] {
                     REQUIRE(upscaler->configure(Quality::Native, {200, 100}).has_value());
                 });
-                runFrames(*device, resized, r, 3);
+                r.frames = 1; // the size of configure() is another one afterwards
+                for (int i = 0; i < 3; ++i) {
+                    must(run(*device, resized, r));
+                }
             }
         }
+        CHECK(device->validationErrorCount() == 0);
+#if defined(ENG_RHI_HAS_VULKAN)
+        if (onVulkan()) {
+            CHECK(rhi::vk::fsrWarningCount(*device) > 0); // 0 with a later SDK: then the exception in VkValidation.cpp goes
+        }
+#endif
     }
     CHECK(log.with("d3d12 ").empty()); // "d3d12 debug layer", "d3d12 rhi validation"
     const std::vector<std::string> messages = log.with("vulkan validation:");
-    CHECK(messages.empty() != onVulkan()); // when a later SDK is clean, --no-validation goes
+    REQUIRE(messages.size() == (onVulkan() ? 1 : 0));
     for (const std::string& m : messages) {
-        CHECK_MESSAGE((m.find("vkCmdDispatch(): the storage image descriptor") != std::string::npos &&
-                       m.find("is accessed by a OpTypeImage that has a Format operand") != std::string::npos),
-                      m);
+        CHECK_MESSAGE(m.starts_with("vulkan validation: caused by the shaders of the AMD FSR SDK, "), m);
     }
 }
 

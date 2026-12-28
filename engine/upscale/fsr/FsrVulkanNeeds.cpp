@@ -19,6 +19,9 @@ namespace {
 // use is enabled when the GPU has it. Measured with SDK 2.4.0 on an RTX 3070 Ti under the validation layer, leaving out one
 // at a time: without shaderInt16 or computeDerivativeGroupLinear no context can be created, FSR 2.3.4 also wants
 // shaderFloat16. The others gave no message; the public source of the SDK's backend asks the GPU for them.
+//
+// One object for the process, whose structures are in the chain of vkCreateDevice: only one thread may create devices with it
+// at a time. The name is also how the RHI knows a device made for FSR (rhi/vulkan/VkForeign.cpp).
 class FsrVulkanNeeds final : public rhi::IVulkanNeeds {
 public:
     std::string_view name() const override { return "FSR"; }

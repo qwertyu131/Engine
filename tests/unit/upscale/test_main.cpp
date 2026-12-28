@@ -1,8 +1,8 @@
 // main() of upscale_tests (plan F9 Task 3).
-//   upscale_tests [--backend=vulkan|d3d11|d3d12] [--no-validation] [doctest options]
+//   upscale_tests [--backend=vulkan|d3d11|d3d12] [doctest options]
 // Without --backend only the suites that need no GPU run (upscale.resolve). With it, the suite is upscale.harness, or the one
 // given with --test-suite (Tasks 5 to 7: upscale.fsr, upscale.dlss, upscale.xess).
-// The debug layer or the validation layer is on, except with --no-validation (only unit.upscale.fsr.vulkan: fsr.cmake). GPU-based validation is off on D3D12: it would instrument the shaders of the
+// The debug layer or the validation layer is on. GPU-based validation is off on D3D12: it would instrument the shaders of the
 // SDKs, and the setting holds for the whole process.
 //   exit 0 pass, 1 a test failed, 2 usage, 4 every test passed but a D3D12 device left live objects behind, 77 the backend is
 //   absent on this machine (ctest Skipped).
@@ -38,10 +38,6 @@ int main(int argc, char** argv) {
             backend = a.substr(10);
             continue;
         }
-        if (a == "--no-validation") {
-            g_desc.validation = false;
-            continue;
-        }
         suite = suite || a.starts_with("--test-suite=") || a.starts_with("-ts=");
         args.push_back(argv[i]);
     }
@@ -49,7 +45,7 @@ int main(int argc, char** argv) {
         constexpr rhi::Backend kBackends[] = {rhi::Backend::Vulkan, rhi::Backend::D3D11, rhi::Backend::D3D12};
         const auto it = std::ranges::find(kBackends, backend, [](rhi::Backend b) { return std::string(rhi::toString(b)); });
         if (it == std::end(kBackends)) {
-            std::printf("usage: upscale_tests [--backend=vulkan|d3d11|d3d12] [--no-validation] [doctest options]\n");
+            std::printf("usage: upscale_tests [--backend=vulkan|d3d11|d3d12] [doctest options]\n");
             return 2;
         }
         g_desc.backend = *it;

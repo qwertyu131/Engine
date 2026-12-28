@@ -88,6 +88,10 @@ const CreateRecord& createRecord(const IDevice& device) {
     return static_cast<const VulkanDevice&>(device).created();
 }
 
+uint32_t fsrWarningCount(const IDevice& device) {
+    return static_cast<const VulkanDevice&>(device).fsrWarnings();
+}
+
 std::string vkResultString(VkResult r) {
     switch (r) {
     case VK_SUCCESS: return "VK_SUCCESS";

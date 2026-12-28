@@ -442,6 +442,10 @@ Status probe(rhi::IDevice& device, const Options& options) {
     }
     s.available = true;
     s.provider = "FSR " + sdk->version.name;
+    if (device.caps().backend == rhi::Backend::Vulkan) {
+        // By the specification the shaders of the SDK give undefined values there (rhi/vulkan/VkValidation.cpp).
+        s.provider += " (Vulkan: checked on NVIDIA only)";
+    }
     s.machineLearning = sdk->version.number[0] >= 4;
     return s;
 }

@@ -228,6 +228,7 @@ VkResult VulkanDevice::createDeviceWithNeeds(VkDeviceCreateInfo& ci, const std::
         n.needs = nullptr; // valid during createDevice only
         if (n.reason.empty()) {
             ENG_LOG_INFO("vulkan: enabled for {}", n.name);
+            fsrNeeds_ = fsrNeeds_ || n.name == "FSR"; // VkValidation.cpp
         } else {
             ENG_LOG_WARN("vulkan: not enabled for {}: {}", n.name, n.reason);
         }

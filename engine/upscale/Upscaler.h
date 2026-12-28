@@ -61,7 +61,8 @@ public:
     virtual Result<Size> optimalRenderSize(Quality q, Size output) = 0;
     // Makes or remakes the feature of the SDK; cheap when nothing changed.
     virtual Result<void> configure(Quality q, Size output) = 0;
-    // Outside a render pass. Afterwards pipeline and bind groups count as unset (rhi::IForeignAccess::record).
+    // Outside a render pass. Afterwards pipeline and bind groups count as unset (rhi::IForeignAccess::record). The caller
+    // keeps the values of Frame::reactive at most 0.9, as the guide of FSR asks (renderer/Taa.cpp ReactivePass does).
     virtual Result<void> record(rhi::ICommandList& cmd, const Frame& frame) = 0;
 };
 

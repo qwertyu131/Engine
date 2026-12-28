@@ -25,6 +25,17 @@ needs the DLL signed by AMD. Never change or strip a DLL.
 **Network.** The engine never asks NVIDIA's runtime for model updates. NVIDIA's guide says that the runtime itself can look
 for updates.
 
+## FSR on Vulkan: checked on NVIDIA only
+
+The Vulkan shaders of FSR SDK 2.4.0 declare 32-bit formats for storage images that have 16-bit formats, most of them images that
+the SDK makes itself. By the Vulkan specification the values read and written there are undefined. On an NVIDIA RTX 3070 Ti the
+images are as right as on D3D12; no other GPU or driver was tested, so the status text of FSR on Vulkan ends with
+"checked on NVIDIA only".
+
+With the validation layer on, this gives the warning `Undefined-Value-StorageImage-FormatMismatch-ImageView`. On a device that
+was created for FSR the RHI logs it once, counts it apart and goes on. Every other message still fails the frame, and so does
+this one on any other device.
+
 ## Fetch
 
 ```
