@@ -3,15 +3,24 @@ add_executable(engine_unit_tests
     core/test_log.cpp
     core/test_cvar.cpp
     core/test_jobs.cpp
+    core/test_from_chars.cpp
     golden/test_compare.cpp
-    headless/test_pattern.cpp)
+    headless/test_pattern.cpp
+    apps/test_install_paths.cpp
+    facade/test_layer_spec.cpp)
 
+target_include_directories(engine_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/common") # InstallPaths.h
 target_link_libraries(engine_unit_tests PRIVATE engine::engine golden_core headless_core nlohmann_json::nlohmann_json doctest::doctest)
 target_compile_definitions(engine_unit_tests PRIVATE
     ENG_GOLDEN_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/golden/fixtures")
+if(MSVC)
+    target_compile_options(engine_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(engine_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
 
 # One CTest entry per doctest suite, so `ctest -R <suite>` selects real test cases.
-set(ENG_UNIT_SUITES log assert cvar jobs golden headless)
+set(ENG_UNIT_SUITES log assert cvar jobs from_chars golden headless install_paths layer_spec)
 foreach(suite IN LISTS ENG_UNIT_SUITES)
     add_test(NAME unit.${suite}
              COMMAND engine_unit_tests --test-suite=${suite} --no-version=true)
@@ -39,6 +48,8 @@ file(READ "${PROJECT_SOURCE_DIR}/tests/assets/assets.lock.json" _eng_assets_lock
 string(JSON ENG_GLTF_VALIDATOR_VERSION GET "${_eng_assets_lock}" "gltf-validator" "version")
 if(WIN32)
     set(ENG_GLTF_VALIDATOR "${PROJECT_SOURCE_DIR}/tests/assets/tools/gltf_validator-${ENG_GLTF_VALIDATOR_VERSION}-win64/gltf_validator.exe")
+elseif(APPLE)
+    set(ENG_GLTF_VALIDATOR "${PROJECT_SOURCE_DIR}/tests/assets/tools/gltf_validator-${ENG_GLTF_VALIDATOR_VERSION}-macos64/gltf_validator")
 else()
     set(ENG_GLTF_VALIDATOR "${PROJECT_SOURCE_DIR}/tests/assets/tools/gltf_validator-${ENG_GLTF_VALIDATOR_VERSION}-linux64/gltf_validator")
 endif()
@@ -65,6 +76,8 @@ target_compile_definitions(asset_unit_tests PRIVATE
     ENG_TEST_CONFORMANCE_OUT="${PROJECT_SOURCE_DIR}/build/f03/conformance.json")
 if(MSVC)
     target_compile_options(asset_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(asset_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 # Plan F6 Task 3: asset.f06 (the test_loader F6 suite of Task 2) was not registered; it runs as unit.asset.f06.
 foreach(suite loader missing paths bad conformance decoders f06 async splat ibl)
@@ -392,6 +405,8 @@ if(TARGET shaders AND NOT ENG_ASAN)
 endif()
 if(MSVC)
     target_compile_options(rhi_shader_pack_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(rhi_shader_pack_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 add_test(NAME unit.rhi.shader_pack COMMAND rhi_shader_pack_tests --no-version=true)
 set_tests_properties(unit.rhi.shader_pack PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
@@ -425,6 +440,8 @@ target_link_libraries(facade_version_tests PRIVATE engine::facade)
 target_compile_definitions(facade_version_tests PRIVATE ENG_TEST_PROJECT_VERSION="${PROJECT_VERSION}")
 if(MSVC)
     target_compile_options(facade_version_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(facade_version_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 add_test(NAME unit.facade.version COMMAND facade_version_tests)
 
@@ -444,6 +461,8 @@ add_executable(renderer_frame_graph_tests renderer/test_frame_graph.cpp renderer
 target_link_libraries(renderer_frame_graph_tests PRIVATE engine::renderer doctest::doctest)
 if(MSVC)
     target_compile_options(renderer_frame_graph_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(renderer_frame_graph_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 add_test(NAME unit.renderer.frame_graph COMMAND renderer_frame_graph_tests --no-version=true)
 set_tests_properties(unit.renderer.frame_graph PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")

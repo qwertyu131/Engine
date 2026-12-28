@@ -14,17 +14,26 @@ import xml.etree.ElementTree as ET
 
 MAX_DETAILS = 9
 MAX_CHARS = 3000
-DECISIVE = re.compile(r"error|fail|expected|actual|exception|assert|timeout|removed|not supported", re.IGNORECASE)
+DECISIVE = re.compile(r"^\s+(values|logged): | := |error|fail|expected|actual|exception|assert|timeout|removed|not supported", re.IGNORECASE)
 
 # A report of a sanitizer: its head, the call and the frames, without the path of the module.
 SANITIZER = re.compile(r"Sanitizer: |^Intercepted call|^  (Read|Write|Previous|Location|Mutex|Thread|As if) |^ +#\d+ ")
 CRASH_FRAME = re.compile(r"\[crash\]\s+#\d+")  # tests/unit/common/CrashReport.cpp
-BUILD_ERROR = re.compile(r"error:|undefined reference|multiple definition|FAILED:", re.IGNORECASE)
+BUILD_ERROR = re.compile(r"error:|undefined reference|multiple definition|FAILED:|^Undefined symbols|referenced from:$|^ld: ",
+                         re.IGNORECASE)
 
 
 def build_annotations(log):
-    """The distinct error lines of a compiler and linker log in at most 10 annotations."""
-    lines = list(dict.fromkeys(line.strip()[:400] for line in log.splitlines() if BUILD_ERROR.search(line)))
+    """The distinct error lines of a CMake, compiler and linker log in at most 10 annotations."""
+    found, in_cmake_error = [], False
+    for raw in log.splitlines():
+        line = raw.strip()
+        # The text of a CMake error is the indented lines below its first line.
+        in_cmake_error = line.startswith("CMake Error") or (
+            in_cmake_error and (not line or raw.startswith("  ") or line.startswith("Call Stack")))
+        if line and (in_cmake_error or BUILD_ERROR.search(line)):
+            found.append(line[:400])
+    lines = list(dict.fromkeys(found))
     lines.sort(key=lambda line: line.startswith("FAILED:"))  # the messages first
     chunks = [""]
     for line in lines:

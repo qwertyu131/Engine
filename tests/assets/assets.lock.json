@@ -28,6 +28,10 @@
     "linux64": {
       "url": "https://github.com/KhronosGroup/glTF-Validator/releases/download/2.0.0-dev.3.10/gltf_validator-2.0.0-dev.3.10-linux64.tar.xz",
       "sha256": "168eba887964125abe17ae97899b38d0b3cfd73c266c78424c194929ddcbc522"
+    },
+    "macos64": {
+      "url": "https://github.com/KhronosGroup/glTF-Validator/releases/download/2.0.0-dev.3.10/gltf_validator-2.0.0-dev.3.10-macos64.tar.xz",
+      "sha256": "bce89ceea00b4d3191a8779018f41744b84a4539b127465d63ba83ad0f243fef"
     }
   },
   "glTF-registry": {

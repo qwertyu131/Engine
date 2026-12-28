@@ -48,6 +48,29 @@ inline bool isIndex(std::string_view v) {
 
 // Parses one spec. The error is the message without the host's "--layer <n>: " prefix.
 inline std::expected<LayerSpec, std::string> parseLayerSpec(std::string_view spec) {
+    // The whole of `s` as a number: std::from_chars, or std::stod where the standard library has it only for integers (libc++
+    // of Xcode 16.4). std::stod reads the C locale of the process: "0.5" needs its decimal point to be '.' there.
+    const auto parseNumber = [](std::string_view s, auto& v) {
+        if constexpr (requires { std::from_chars(s.data(), s.data(), v); }) {
+            const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+            return !s.empty() && ec == std::errc() && p == s.data() + s.size();
+        } else {
+            if (s.starts_with('+') || s.find_first_not_of("0123456789.eE+-") != std::string_view::npos) {
+                return false;
+            }
+            try {
+                size_t used = 0;
+                if constexpr (sizeof(v) == sizeof(float)) {
+                    v = std::stof(std::string(s), &used);
+                } else {
+                    v = std::stod(std::string(s), &used);
+                }
+                return used == s.size();
+            } catch (...) { // no number, or out of range
+                return false;
+            }
+        }
+    };
     LayerSpec out;
     bool haveAnim = false;
     size_t pos = 0;
@@ -69,15 +92,13 @@ inline std::expected<LayerSpec, std::string> parseLayerSpec(std::string_view spe
             haveAnim = true;
         } else if (key == "time") {
             double t = 0.0;
-            const auto [p, ec] = std::from_chars(val.data(), val.data() + val.size(), t);
-            if (val.empty() || ec != std::errc() || p != val.data() + val.size() || !std::isfinite(t)) {
+            if (!parseNumber(val, t) || !std::isfinite(t)) {
                 return std::unexpected(std::format("bad value '{}' for time (a finite number of seconds)", val));
             }
             out.time = t;
         } else if (key == "weight") {
             float w = 0.0f;
-            const auto [p, ec] = std::from_chars(val.data(), val.data() + val.size(), w);
-            if (val.empty() || ec != std::errc() || p != val.data() + val.size() || !(w >= 0.0f && w <= 1.0f)) {
+            if (!parseNumber(val, w) || !(w >= 0.0f && w <= 1.0f)) {
                 return std::unexpected(std::format("bad value '{}' for weight (a number in [0, 1])", val));
             }
             out.weight = w;

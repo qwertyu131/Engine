@@ -15,7 +15,7 @@ target_compile_features(golden_core PUBLIC cxx_std_23)
 target_link_libraries(golden_core PRIVATE eng_flip eng_stb nlohmann_json::nlohmann_json)
 
 add_executable(golden main.cpp)
-target_link_libraries(golden PRIVATE golden_core nlohmann_json::nlohmann_json)
+target_link_libraries(golden PRIVATE golden_core eng_compat nlohmann_json::nlohmann_json)
 
 foreach(t golden_core golden)
     if(MSVC)

@@ -5,6 +5,13 @@ project(Engine
     DESCRIPTION "Cross-platform native glTF 2.0 renderer"
     LANGUAGES C CXX) # C: MikkTSpace (engine/asset, plan F3 Task 2)
 
+if(APPLE) # Metal, Cocoa (plan F13)
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 20)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+    set(CMAKE_OBJCXX_EXTENSIONS OFF)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -60,6 +67,12 @@ if(ENG_ASAN)
         add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
         add_link_options(-fsanitize=address)
     endif()
+endif()
+
+# One rounding per operation, as MSVC and x86-64 without FMA do it: clang's default fuses a * b + c on arm64, and then every
+# recorded float (the pose hashes of unit.scene.guard, the splat sort keys) is a different one.
+if(NOT MSVC)
+    add_compile_options(-ffp-contract=off)
 endif()
 
 # Parallel compile of the files inside each MSBuild project (Visual Studio generators only; Ninja already runs one

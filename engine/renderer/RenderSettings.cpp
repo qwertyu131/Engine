@@ -3,6 +3,7 @@
 
 #include "Splats.h"
 
+#include "compat/FromChars.h"
 #include "core/Assert.h"
 #include "core/Log.h"
 #include "interactivity/Cvars.h"
@@ -10,7 +11,6 @@
 #include <engine/rhi/DeviceCaps.h>
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <format>
 
@@ -39,7 +39,7 @@ bool holds(const CVar& c, std::string_view value) {
         return std::get<std::string>(v) == value;
     }
     double want = 0.0;
-    const auto [p, ec] = std::from_chars(value.data(), value.data() + value.size(), want);
+    const auto [p, ec] = compat::fromChars(value.data(), value.data() + value.size(), want);
     if (ec != std::errc() || p != value.data() + value.size()) {
         return false;
     }

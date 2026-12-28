@@ -3,7 +3,8 @@
 Mechanical check, two parts:
   - includes: every #include of apps/** names a standard header, an existing public header <engine/...>, Dear ImGui
     (<imgui.h>, the facade's debug UI), nlohmann/json (JSON files, plan F16 Tasks 6 and 7), an app-local header (or one of
-    apps/common, plan F7 Task 8), or a tools/golden header (PNG / UTF-8 helpers of the test tooling); never an
+    apps/common, plan F7 Task 8), a tools/golden header (PNG / UTF-8 helpers of the test tooling), engine/compat/FromChars.h
+    or a system header of PLATFORM; never an
     engine-internal path (core/, rhi/, asset/, scene/, renderer/, platform/, ui/) or a moved built-in scene header. The
     RHI's pipeline, bind-group and command types (engine/rhi/RhiTypes.h, plan F7 Task 9) are internal: no app and no public
     header includes them;
@@ -26,7 +27,9 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
 INTERNAL = ("core/", "rhi/", "asset/", "scene/", "renderer/", "platform/", "ui/")
 MOVED = {"Scenes.h", "SceneUtil.h", "Ibl.h"}  # the F2 built-in scenes, now engine/renderer/builtin
 THIRD_PARTY = {"nlohmann/json.hpp"}            # exact names; not an engine header (plan F16 Task 6: InteractScript.cpp)
-GOLDEN_TOOLS = {"Image.h", "Utf8.h"}           # tools/golden (test tooling, not the engine)
+PLATFORM = {"mach-o/dyld.h"}                   # macOS system header (plan F13 Task 3: InstallPaths.h)
+# tools/golden (test tooling, not the engine); engine/compat (standard library gaps without engine types, plan F13 Task 3)
+SHARED_TOOLS = {"Image.h", "Utf8.h", "FromChars.h"}
 
 
 def include_error(kind: str, name: str, local: set[str], app: str = "") -> str | None:
@@ -35,9 +38,9 @@ def include_error(kind: str, name: str, local: set[str], app: str = "") -> str |
         return None
     if name.startswith(INTERNAL) or name in MOVED or name.split("/")[-1] == "RhiTypes.h":
         return "engine-internal"
-    if kind == '"' and name not in local and name not in GOLDEN_TOOLS:
-        return "not an app-local or tools/golden header"
-    if kind == "<" and "/" in name and name not in THIRD_PARTY and not (
+    if kind == '"' and name not in local and name not in SHARED_TOOLS:
+        return "not an app-local, tools/golden or engine/compat header"
+    if kind == "<" and "/" in name and name not in THIRD_PARTY | PLATFORM and not (
             name.startswith("engine/") and (REPO / "include" / name).is_file()):
         return "not a public header of include/engine"
     return None
@@ -77,6 +80,11 @@ class FacadeIncludes(unittest.TestCase):
         self.assertTrue((APPS / "common" / "InstallPaths.h").is_file())
         self.assertIn("engine/Settings.h", [n for _, n in INCLUDE.findall(
             (APPS / "common" / "InstallPaths.h").read_text(encoding="utf-8"))])
+
+    def test_engine_compat_holds_no_engine_type(self):
+        for h in sorted((REPO / "engine" / "compat").iterdir()):
+            with self.subTest(h.name):
+                self.assertEqual([n for _, n in INCLUDE.findall(h.read_text(encoding="utf-8")) if "/" in n], [])
 
     def test_apps_link_only_the_facade(self):
         self.assertEqual(engine_targets(), [])

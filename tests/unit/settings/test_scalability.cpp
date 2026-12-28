@@ -3,12 +3,12 @@
 // set it.
 #include "SettingsTestEnv.h"
 
+#include "compat/FromChars.h"
 #include "settings/Config.h"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <ostream>
 #include <string>
@@ -32,7 +32,7 @@ bool sameValue(const eng::CVarValue& v, const std::string& text) {
         return *s == text;
     }
     double want = 0.0;
-    const auto [p, ec] = std::from_chars(text.data(), text.data() + text.size(), want);
+    const auto [p, ec] = eng::compat::fromChars(text.data(), text.data() + text.size(), want);
     if (ec != std::errc() || p != text.data() + text.size()) {
         return false;
     }

@@ -118,6 +118,7 @@
 #include "InteractScript.h"
 #include "TestPattern.h"
 
+#include "FromChars.h"
 #include "Image.h"
 #include "InstallPaths.h"
 #include "Utf8.h"
@@ -272,7 +273,7 @@ std::optional<std::array<float, 3>> parseVec3(const std::string& s) {
         }
         const char* b = s.data() + pos;
         const char* e = s.data() + end;
-        const auto [p, ec] = std::from_chars(b, e, v[k]);
+        const auto [p, ec] = eng::compat::fromChars(b, e, v[k]);
         if (ec != std::errc() || p != e || !std::isfinite(v[k])) {
             return std::nullopt;
         }
@@ -283,7 +284,7 @@ std::optional<std::array<float, 3>> parseVec3(const std::string& s) {
 
 std::optional<float> parseFloat(const std::string& s) {
     float f = 0.0f;
-    const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), f);
+    const auto [p, ec] = eng::compat::fromChars(s.data(), s.data() + s.size(), f);
     if (ec != std::errc() || p != s.data() + s.size() || !std::isfinite(f)) {
         return std::nullopt;
     }
@@ -481,7 +482,7 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
             o.lights.push_back(*l);
         } else if (key == "--time" || key == "--time-step") {
             double t = 0.0;
-            const auto [p, ec] = std::from_chars(val.data(), val.data() + val.size(), t);
+            const auto [p, ec] = eng::compat::fromChars(val.data(), val.data() + val.size(), t);
             if (val.empty() || ec != std::errc() || p != val.data() + val.size() || !std::isfinite(t)) {
                 std::cerr << "headless: " << key << " must be a finite number (got '" << val << "')\n";
                 return std::nullopt;

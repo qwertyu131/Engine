@@ -91,6 +91,8 @@ class FetchAssetsTest(unittest.TestCase):
                                "url": f"https://example.invalid/{self.archive_name}",
                                "sha256": hashlib.sha256(self.zip_bytes).hexdigest(),
                                "linux64": {"url": f"https://example.invalid/gltf_validator-{VERSION}-linux64.zip",
+                                           "sha256": hashlib.sha256(self.zip_bytes).hexdigest()},
+                               "macos64": {"url": f"https://example.invalid/gltf_validator-{VERSION}-macos64.zip",
                                            "sha256": hashlib.sha256(self.zip_bytes).hexdigest()}},
         }
         self.lock_path = self.root / "assets.lock.json"
@@ -111,6 +113,17 @@ class FetchAssetsTest(unittest.TestCase):
         return fa.Fetcher(root=self.root, lock_path=self.lock_path, git=git,
                           download=self.fake_download(self.zip_bytes if payload is None else payload),
                           log=self.log.append, platform_key="win64")
+
+    def test_macos_has_its_own_pinned_validator(self) -> None:
+        with mock.patch.object(fa.platform, "system", return_value="Darwin"):
+            f = fa.Fetcher(root=self.root, lock_path=self.lock_path, git=FakeGit(head=COMMIT),
+                           download=self.fake_download(self.zip_bytes), log=self.log.append)
+        f.validator()
+        self.assertEqual(self.downloads, [f"https://example.invalid/gltf_validator-{VERSION}-macos64.zip"])
+        self.assertEqual(f.validator_exe().parent, self.root / "tools" / f"gltf_validator-{VERSION}-macos64")
+        pin = json.loads((REPO / "tests" / "assets" / "assets.lock.json").read_text(encoding="utf-8"))["gltf-validator"]
+        self.assertTrue(pin["macos64"]["url"].endswith(f"{pin['version']}-macos64.tar.xz"))
+        self.assertRegex(pin["macos64"]["sha256"], r"^[0-9a-f]{64}$")
 
     # --- sample assets --------------------------------------------------------------------------
 
