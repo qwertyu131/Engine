@@ -1,7 +1,7 @@
 # F12 (plan F12 Task 2): Vulkan on Linux with Mesa's CPU driver lavapipe. Separate from ci.yml and path-filtered, goal at most
 # 20 minutes per push. Lane branches are named lane/f12-*, which the branch filter of ci.yml ('f*') does not match.
 # Jobs to come: golden (Task 8).
-# A push whose last commit message has [ci: window] runs the job window alone, next to a full run of an earlier push: short
+# A push whose last commit message has [ci window] runs the job window alone, next to a full run of an earlier push: short
 # rounds while a window class is written. The commit that ends a task needs the full run.
 name: linux-gfx
 
@@ -28,13 +28,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: linux-gfx-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[ci: window]') && 'window' || 'full' }}
+  group: linux-gfx-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[ci window]') && 'window' || 'full' }}
   cancel-in-progress: true
 
 jobs:
   # What the driver, the validation layer and the two window systems can do on this image. Removed in Task 11.
   probe:
-    if: ${{ !contains(github.event.head_commit.message, '[ci: window]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[ci window]') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -135,7 +135,7 @@ jobs:
   # tests k, k + 8, k + 16, ... and every test runs (a fixture may run
   # in more than one shard). Task 4: 188 entries, 23 to 25 per shard.
   build:
-    if: ${{ !contains(github.event.head_commit.message, '[ci: window]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[ci window]') }}
     name: build (tests ${{ matrix.shard }}/8)
     strategy:
       fail-fast: false
