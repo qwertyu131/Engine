@@ -195,7 +195,7 @@ jobs:
         run: |
           # What audio_lab --mic-status answered, without and with the usage description in the program.
           log=build/macos-clang/Testing/Temporary/LastTest.log
-          text=$(grep -E -A2 -- '--mic-status|usage description of audio_lab' "$log" | grep -v '^--$' || true)
+          text=$(grep -E -A2 -- '^\$ .* --mic-status$|^usage description of' "$log" | grep -v '^--$' || true)
           echo "::notice title=microphone permission::${text//$'\n'/%0A}"
           python3 scripts/check_ctest.py junit.xml
           python3 scripts/ci/check_junit.py junit.xml --min-tests 25
