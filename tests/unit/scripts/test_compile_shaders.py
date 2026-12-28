@@ -332,13 +332,14 @@ class LibraryTest(unittest.TestCase):
         # Plan F6b's shaders (merged for F8) add 81 jobs, 14 of them msl. Plan F8 Task 3 adds 20, 4 of them msl, Task 5
         # 26, 6 of them msl, Task 6 20, 4 of them msl,
         # Task 7 (INST1) 132, 24 of them msl, Task 8 (shadow_merged) 8, 2 of them msl, Task 10 (ssao) 16,
-        # 4 of them msl.
+        # 4 of them msl. Plan F10 Task 2 adds the web targets of the test shaders: 54 (5 x 3 targets with 2 or 4 entries:
+        # 36; compute_fill, compute_probe and buffer_view 2 targets: 18).
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "lib"
             rc, text = self.run_main(FakeShaderc(), out, ["--library", str(LIBRARY)])
             self.assertEqual(rc, 0, text)
             s = json.loads((out / "summary.json").read_text(encoding="utf-8"))
-            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (777, 661, 0, 116))
+            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (831, 715, 0, 116))
             self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 116)
             by_shader: dict[str, dict[str, set[tuple[str, str]]]] = {}
             for i in s["items"]:
@@ -351,8 +352,10 @@ class LibraryTest(unittest.TestCase):
     def test_shader_without_tier_axis_has_key_default(self) -> None:
         perms = cs.load_permutations(REPO / "shaders" / "test" / "triangle.permutations.json")
         jobs = cs.expand_jobs(perms)
-        self.assertEqual({j.key for j in jobs}, {"default"})
-        self.assertEqual({j.target for j in jobs}, {"dxil", "spirv", "dxbc"})
+        # Plan F10 Task 2: glsl-es300 is tier 0 and has the tier 0 key only.
+        self.assertEqual({(j.target, j.key) for j in jobs},
+                         {(t, "default") for t in ("dxil", "spirv", "dxbc", "glsl-es320", "wgsl")}
+                         | {("glsl-es300", "default-t0")})
         self.assertEqual({j.shader for j in jobs}, {"triangle"})
 
     def test_dxbc_paths_build_a_direct_variant_with_its_own_key(self) -> None:
@@ -386,6 +389,34 @@ class LibraryTest(unittest.TestCase):
         cmd = cs.command(Path("shaderc"), t0.source, t0, Path("out"), None)
         self.assertEqual(cmd[cmd.index("--define") + 1], "TIER=0")
         self.assertEqual(t0.out_dir(Path("o")).as_posix(), "o/color_triangle/dxbc/default-t0")
+
+    def test_glsl_es300_without_a_tier_axis_builds_the_t0_key_only(self) -> None:
+        # Plan F10 Task 2: every tier 0 device loads "<key>-t0" (engine/rhi tierKey), and glsl-es300 has no other device.
+        perms = cs.load_permutations(REPO / "shaders" / "test" / "color_triangle.permutations.json")
+        jobs = [j for j in cs.expand_jobs(perms, ["glsl-es300", "glsl-es320", "wgsl"], library=True)]
+        self.assertEqual([(j.target, j.key, j.entry, j.defines) for j in jobs],
+                         [("glsl-es300", "default-t0", "PSMain", {"TIER": "0"}),
+                          ("glsl-es300", "default-t0", "VSMain", {"TIER": "0"}),
+                          ("glsl-es320", "default", "PSMain", {}), ("glsl-es320", "default", "VSMain", {}),
+                          ("wgsl", "default", "PSMain", {}), ("wgsl", "default", "VSMain", {})])
+        # With a TIER axis the key names the tier: no suffix.
+        pbr = cs.expand_jobs(cs.load_permutations(PERMS), ["glsl-es300"])
+        self.assertTrue(all(j.key.startswith("T0_") and not j.key.endswith("-t0") for j in pbr))
+
+    def test_test_shaders_have_the_web_targets(self) -> None:
+        # Plan F10 Task 2: the shaders of the RHI suites. Compute and storage buffers need tier 1.
+        web = {"glsl-es300", "glsl-es320", "wgsl"}
+        tier1 = {"compute_fill", "compute_probe", "buffer_view", "dynamic_buffer"}
+        d3d12_only = {"root_args", "sampler_tables"}
+        seen = set()
+        for folder in ("shaders/test", "tests/unit/rhi/shaders"):
+            for file in (REPO / folder).glob("*.permutations.json"):
+                shader = file.name.removesuffix(".permutations.json")
+                seen.add(shader)
+                with self.subTest(shader=shader):
+                    want = set() if shader in d3d12_only else web - {"glsl-es300"} if shader in tier1 else web
+                    self.assertEqual(set(cs.load_permutations(file)["targets"]) & web, want)
+        self.assertLessEqual(tier1 | d3d12_only | {"triangle", "color_triangle", "textured", "skybox", "depth_sample"}, seen)
 
     def test_tier0_variant_is_checked(self) -> None:
         base = json.loads((REPO / "shaders" / "test" / "color_triangle.permutations.json").read_text(encoding="utf-8"))

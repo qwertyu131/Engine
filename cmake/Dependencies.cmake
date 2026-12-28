@@ -148,6 +148,10 @@ if(WIN32)
 else()
     set(ENG_REQUIRE_RHI_BACKENDS "" CACHE STRING "RHI backends this build must contain (configure fails otherwise)")
 endif()
+# Plan F10: OFF until the backends exist (Tasks 7 to 10). ENG_BUILT_RHI_BACKENDS does not list them: it is the loop of the
+# renderer, golden and viewer tests, which follow in Task 13. Their own tests are unit.rhi.gles-* and unit.rhi.webgpu.
+option(ENG_RHI_GLES "Build the OpenGL ES RHI backend (GLES 3.2 / WebGL2)" OFF)
+option(ENG_RHI_WEBGPU "Build the WebGPU RHI backend" OFF)
 set(ENG_BUILT_RHI_BACKENDS)
 if(ENG_RHI_VULKAN)
     list(APPEND ENG_BUILT_RHI_BACKENDS vulkan)

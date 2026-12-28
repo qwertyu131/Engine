@@ -81,6 +81,7 @@ void D3D11Device::queryCaps(D3D_FEATURE_LEVEL level) {
     // Structured buffers in the graphics stages (T1/T2 skin + morph in the VS) need FL11.
     caps_.storageBuffers = fl11;
     caps_.vertexStorageBuffers = fl11;
+    caps_.maxStorageBuffers = uniformStorageLimits(caps_);
 
     auto support = [&](DXGI_FORMAT f) {
         UINT s = 0;

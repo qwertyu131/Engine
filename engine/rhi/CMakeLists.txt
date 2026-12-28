@@ -81,6 +81,13 @@ if(ENG_RHI_D3D12)
     target_link_libraries(engine_rhi PRIVATE eng_d3d12ma d3d12 dxgi dxguid)
     target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_D3D12=1)
 endif()
+# Plan F10: the backends of the web and of Android; each owns the CMake file of its directory.
+if(ENG_RHI_GLES)
+    add_subdirectory(gles)
+endif()
+if(ENG_RHI_WEBGPU)
+    add_subdirectory(webgpu)
+endif()
 
 if(MSVC)
     target_compile_options(engine_rhi PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)

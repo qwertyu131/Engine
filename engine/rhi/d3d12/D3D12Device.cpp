@@ -244,6 +244,7 @@ void D3D12Device::queryCaps() {
     caps_.computeShaders = true;
     caps_.storageBuffers = true;
     caps_.vertexStorageBuffers = true;
+    caps_.maxStorageBuffers = uniformStorageLimits(caps_);
 
     const auto support = [&](DXGI_FORMAT f) {
         D3D12_FEATURE_DATA_FORMAT_SUPPORT s{f, D3D12_FORMAT_SUPPORT1_NONE, D3D12_FORMAT_SUPPORT2_NONE};

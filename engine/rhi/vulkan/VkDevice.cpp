@@ -409,6 +409,7 @@ void VulkanDevice::queryCaps(const VkPhysicalDeviceProperties& props) {
     timestampPeriodNs_ = l.timestampPeriod;
     timestampMask_ = timestampBits >= 64 ? UINT64_MAX : (1ull << timestampBits) - 1;
     caps_.computeShaders = queueFamily_ < qn && (qf[queueFamily_].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
+    caps_.maxStorageBuffers = uniformStorageLimits(caps_);
 }
 
 Result<void> VulkanDevice::createLogicalDevice() {
