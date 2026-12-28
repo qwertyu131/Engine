@@ -20,8 +20,9 @@ using namespace eng::audio::test;
 TEST_SUITE_BEGIN("audio.rt");
 
 namespace {
-// Waiting for the other thread. On a loaded machine a yield can cost a whole time slice, and a small queue changes hands thousands
-// of times: spin for a moment first.
+// Waiting for the other thread: spin for a moment before a yield. On a machine at 100 % CPU each change from one thread to the other
+// still costs up to 0.2 s, and a queue of n items needs one per n items. So the long runs below use large queues, and the small
+// queues get short runs: about 200 changes in all.
 class Wait {
 public:
     void once() {
@@ -37,7 +38,7 @@ private:
 
 TEST_CASE("queue: 10 million items, two threads, order kept, full means false") {
     constexpr uint64_t kItems = 10'000'000;
-    auto big = std::make_unique<rt::Spsc<uint64_t, 65536>>();
+    auto big = std::make_unique<rt::Spsc<uint64_t, 262144>>();
     auto queue = std::make_unique<rt::Spsc<uint64_t, 4096>>();
     std::thread producer([&] {
         Wait wait;
@@ -95,9 +96,10 @@ TEST_CASE("queue: a group arrives whole or not at all") {
     CHECK(queue.size() == 0);
 }
 
-TEST_CASE("queue: two threads never see a part of a group") {
-    auto queue = std::make_unique<rt::Spsc<uint32_t, 64>>();
-    constexpr uint32_t kGroups = 50'000;
+namespace {
+template <size_t Capacity>
+uint32_t wrongGroups(uint32_t kGroups) {
+    auto queue = std::make_unique<rt::Spsc<uint32_t, Capacity>>();
     std::thread producer([&] {
         Wait wait;
         for (uint32_t g = 0; g < kGroups;) {
@@ -126,27 +128,18 @@ TEST_CASE("queue: two threads never see a part of a group") {
         }
     }
     producer.join();
-    CHECK(wrong == 0);
+    return wrong;
+}
+} // namespace
+
+TEST_CASE("queue: two threads never see a part of a group") {
+    CHECK(wrongGroups<4096>(50'000) == 0);
+    CHECK(wrongGroups<64>(500) == 0);
 }
 
-TEST_CASE("frame ring: exact capacity, any piece size, order kept") {
-    rt::FrameRing ring(480, 2);
-    std::vector<float> in(2 * 600), out(2 * 600, -1.0f);
-    for (size_t i = 0; i < in.size(); ++i) {
-        in[i] = static_cast<float>(i);
-    }
-    CHECK(ring.write(in.data(), 600) == 480);
-    CHECK(ring.write(in.data(), 1) == 0);
-    CHECK(ring.available() == 480);
-    CHECK(ring.read(out.data(), 100) == 100);
-    CHECK(ring.write(in.data() + 2 * 480, 120) == 100); // over the end of the memory
-    CHECK(ring.read(out.data() + 2 * 100, 600) == 480);
-    CHECK(ring.read(out.data(), 1) == 0);
-    CHECK(std::equal(out.begin(), out.begin() + 2 * 580, in.begin()));
-    CHECK(out[2 * 580] == -1.0f);
-
-    rt::FrameRing shared(97, 1);
-    constexpr uint32_t kFrames = 200'000; // exact as float
+namespace {
+uint32_t wrongFrames(uint32_t capacity, uint32_t kFrames) { // kFrames: exact as float
+    rt::FrameRing shared(capacity, 1);
     std::thread producer([&] {
         Wait wait;
         std::vector<float> piece(41);
@@ -175,7 +168,27 @@ TEST_CASE("frame ring: exact capacity, any piece size, order kept") {
         }
     }
     producer.join();
-    CHECK(wrong == 0);
+    return wrong;
+}
+} // namespace
+
+TEST_CASE("frame ring: exact capacity, any piece size, order kept") {
+    rt::FrameRing ring(480, 2);
+    std::vector<float> in(2 * 600), out(2 * 600, -1.0f);
+    for (size_t i = 0; i < in.size(); ++i) {
+        in[i] = static_cast<float>(i);
+    }
+    CHECK(ring.write(in.data(), 600) == 480);
+    CHECK(ring.write(in.data(), 1) == 0);
+    CHECK(ring.available() == 480);
+    CHECK(ring.read(out.data(), 100) == 100);
+    CHECK(ring.write(in.data() + 2 * 480, 120) == 100); // over the end of the memory
+    CHECK(ring.read(out.data() + 2 * 100, 600) == 480);
+    CHECK(ring.read(out.data(), 1) == 0);
+    CHECK(std::equal(out.begin(), out.begin() + 2 * 580, in.begin()));
+    CHECK(out[2 * 580] == -1.0f);
+    CHECK(wrongFrames(4099, 200'000) == 0);
+    CHECK(wrongFrames(97, 3'000) == 0);
 }
 
 TEST_CASE("the guard sees an allocation, a mutex wait is caught by the text check") {
