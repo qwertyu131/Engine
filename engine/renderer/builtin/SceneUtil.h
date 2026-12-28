@@ -127,12 +127,11 @@ inline std::string tierKey(const rhi::IDevice& dev, std::string_view key) {
 
 inline rhi::Result<ShaderPair> loadShaderPair(rhi::IDevice& dev, Owned& own, const std::filesystem::path& dir,
                                               std::string_view shader, std::string_view key) {
-    const rhi::Backend backend = dev.caps().backend;
-    auto vsBlob = rhi::ShaderLibrary::load(dir, shader, "VSMain", backend, key);
+    auto vsBlob = rhi::ShaderLibrary::load(dir, shader, "VSMain", dev.caps(), key);
     if (!vsBlob) {
         return std::unexpected(vsBlob.error());
     }
-    auto psBlob = rhi::ShaderLibrary::load(dir, shader, "PSMain", backend, key);
+    auto psBlob = rhi::ShaderLibrary::load(dir, shader, "PSMain", dev.caps(), key);
     if (!psBlob) {
         return std::unexpected(psBlob.error());
     }

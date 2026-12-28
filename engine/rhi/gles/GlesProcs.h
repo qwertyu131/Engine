@@ -1,0 +1,105 @@
+#pragma once
+// The OpenGL ES functions of the backend, loaded through GlesContext::proc() (plan F10 Task 7). No loader library: the types
+// come from the Khronos headers in third_party/khronos, the same files as Emscripten's. No other file includes a GL header.
+#include "GlesContext.h"
+
+#define GL_GLES_PROTOTYPES 0
+#include <GLES3/gl32.h>
+#include <GLES2/gl2ext.h>
+
+namespace eng::rhi::gles {
+
+// Every function here is in OpenGL ES 3.0 and in WebGL2.
+#define ENG_GLES_PROCS(X)                                                                                                    \
+    X(ActiveTexture, ACTIVETEXTURE)                                                                                          \
+    X(AttachShader, ATTACHSHADER)                                                                                            \
+    X(BindBuffer, BINDBUFFER)                                                                                                \
+    X(BindBufferRange, BINDBUFFERRANGE)                                                                                      \
+    X(BindFramebuffer, BINDFRAMEBUFFER)                                                                                      \
+    X(BindSampler, BINDSAMPLER)                                                                                              \
+    X(BindTexture, BINDTEXTURE)                                                                                              \
+    X(BindVertexArray, BINDVERTEXARRAY)                                                                                      \
+    X(BlendEquation, BLENDEQUATION)                                                                                          \
+    X(BlendFuncSeparate, BLENDFUNCSEPARATE)                                                                                  \
+    X(BufferData, BUFFERDATA)                                                                                                \
+    X(BufferSubData, BUFFERSUBDATA)                                                                                          \
+    X(CheckFramebufferStatus, CHECKFRAMEBUFFERSTATUS)                                                                        \
+    X(ClearBufferfi, CLEARBUFFERFI)                                                                                          \
+    X(ClearBufferfv, CLEARBUFFERFV)                                                                                          \
+    X(ColorMask, COLORMASK)                                                                                                  \
+    X(CompileShader, COMPILESHADER)                                                                                          \
+    X(CompressedTexSubImage2D, COMPRESSEDTEXSUBIMAGE2D)                                                                      \
+    X(CreateProgram, CREATEPROGRAM)                                                                                          \
+    X(CreateShader, CREATESHADER)                                                                                            \
+    X(CullFace, CULLFACE)                                                                                                    \
+    X(DeleteBuffers, DELETEBUFFERS)                                                                                          \
+    X(DeleteFramebuffers, DELETEFRAMEBUFFERS)                                                                                \
+    X(DeleteProgram, DELETEPROGRAM)                                                                                          \
+    X(DeleteSamplers, DELETESAMPLERS)                                                                                        \
+    X(DeleteShader, DELETESHADER)                                                                                            \
+    X(DeleteTextures, DELETETEXTURES)                                                                                        \
+    X(DeleteVertexArrays, DELETEVERTEXARRAYS)                                                                                \
+    X(DepthFunc, DEPTHFUNC)                                                                                                  \
+    X(DepthMask, DEPTHMASK)                                                                                                  \
+    X(DepthRangef, DEPTHRANGEF)                                                                                              \
+    X(Disable, DISABLE)                                                                                                      \
+    X(DrawArraysInstanced, DRAWARRAYSINSTANCED)                                                                              \
+    X(DrawBuffers, DRAWBUFFERS)                                                                                              \
+    X(DrawElementsInstanced, DRAWELEMENTSINSTANCED)                                                                          \
+    X(Enable, ENABLE)                                                                                                        \
+    X(EnableVertexAttribArray, ENABLEVERTEXATTRIBARRAY)                                                                      \
+    X(Finish, FINISH)                                                                                                        \
+    X(FramebufferTexture2D, FRAMEBUFFERTEXTURE2D)                                                                            \
+    X(FrontFace, FRONTFACE)                                                                                                  \
+    X(GenBuffers, GENBUFFERS)                                                                                                \
+    X(GenFramebuffers, GENFRAMEBUFFERS)                                                                                      \
+    X(GenSamplers, GENSAMPLERS)                                                                                              \
+    X(GenTextures, GENTEXTURES)                                                                                              \
+    X(GenVertexArrays, GENVERTEXARRAYS)                                                                                      \
+    X(GenerateMipmap, GENERATEMIPMAP)                                                                                        \
+    X(GetActiveUniformBlockiv, GETACTIVEUNIFORMBLOCKIV)                                                                      \
+    X(GetError, GETERROR)                                                                                                    \
+    X(GetFloatv, GETFLOATV)                                                                                                  \
+    X(GetIntegerv, GETINTEGERV)                                                                                              \
+    X(GetInternalformativ, GETINTERNALFORMATIV)                                                                              \
+    X(GetProgramInfoLog, GETPROGRAMINFOLOG)                                                                                  \
+    X(GetProgramiv, GETPROGRAMIV)                                                                                            \
+    X(GetShaderInfoLog, GETSHADERINFOLOG)                                                                                    \
+    X(GetShaderiv, GETSHADERIV)                                                                                              \
+    X(GetString, GETSTRING)                                                                                                  \
+    X(GetStringi, GETSTRINGI)                                                                                                \
+    X(GetUniformBlockIndex, GETUNIFORMBLOCKINDEX)                                                                            \
+    X(GetUniformLocation, GETUNIFORMLOCATION)                                                                                \
+    X(InvalidateFramebuffer, INVALIDATEFRAMEBUFFER)                                                                          \
+    X(LinkProgram, LINKPROGRAM)                                                                                              \
+    X(PixelStorei, PIXELSTOREI)                                                                                              \
+    X(ReadPixels, READPIXELS)                                                                                                \
+    X(SamplerParameterf, SAMPLERPARAMETERF)                                                                                  \
+    X(SamplerParameteri, SAMPLERPARAMETERI)                                                                                  \
+    X(Scissor, SCISSOR)                                                                                                      \
+    X(ShaderSource, SHADERSOURCE)                                                                                            \
+    X(TexParameteri, TEXPARAMETERI)                                                                                          \
+    X(TexStorage2D, TEXSTORAGE2D)                                                                                            \
+    X(TexSubImage2D, TEXSUBIMAGE2D)                                                                                          \
+    X(Uniform1i, UNIFORM1I)                                                                                                  \
+    X(UniformBlockBinding, UNIFORMBLOCKBINDING)                                                                              \
+    X(UseProgram, USEPROGRAM)                                                                                                \
+    X(VertexAttribDivisor, VERTEXATTRIBDIVISOR)                                                                              \
+    X(VertexAttribIPointer, VERTEXATTRIBIPOINTER)                                                                            \
+    X(VertexAttribPointer, VERTEXATTRIBPOINTER)                                                                              \
+    X(Viewport, VIEWPORT)
+
+struct GlesProcs {
+#define ENG_GLES_MEMBER(name, type) PFNGL##type##PROC name = nullptr;
+    ENG_GLES_PROCS(ENG_GLES_MEMBER)
+#undef ENG_GLES_MEMBER
+    // Extensions; null where the context does not have them.
+    PFNGLDEBUGMESSAGECALLBACKKHRPROC DebugMessageCallback = nullptr; // GL_KHR_debug
+    PFNGLOBJECTLABELKHRPROC ObjectLabel = nullptr;
+    PFNGLGETGRAPHICSRESETSTATUSKHRPROC GetGraphicsResetStatus = nullptr; // GL_KHR_robustness
+};
+
+// Error{3} that names the first function which is missing.
+Result<GlesProcs> loadProcs(const GlesContext& context);
+
+} // namespace eng::rhi::gles

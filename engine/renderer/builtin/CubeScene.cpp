@@ -113,7 +113,9 @@ public:
     }
 
     Result<void> init() {
-        auto sp = loadShaderPair(dev_, own_, desc_.shaderDir, "textured", "default");
+        // D3D11 at FL10_x is tier 0 too, but this shader has no dxbc variant for it.
+        const std::string key = dev_.caps().backend == Backend::GLES ? tierKey(dev_, "default") : "default";
+        auto sp = loadShaderPair(dev_, own_, desc_.shaderDir, "textured", key);
         if (!sp) {
             return std::unexpected(sp.error());
         }

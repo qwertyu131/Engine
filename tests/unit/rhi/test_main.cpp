@@ -128,6 +128,13 @@ int main(int argc, char** argv) {
             ctx.setOption("test-suite", backend == "d3d12-removed"    ? "rhi.d3d12.removed"
                                         : backend.ends_with("-core") ? "rhi.d3d12.core"
                                                                      : "rhi.device,rhi.d3d12");
+        } else if (backend == "gles-es300") {
+            ctx.setOption("test-suite", "rhi.device,rhi.gles");
+            // Plan F10 Task 8: what these files test needs OpenGL ES 3.2.
+            const char* const later = "*test_compute.cpp,*test_dynamic_buffer.cpp,*test_gpu_time.cpp";
+            std::printf("not run on gles-es300: %s\n", later);
+            std::fflush(stdout);
+            ctx.setOption("source-file-exclude", later);
         } else if (cfg.desc.backend == Backend::GLES || cfg.desc.backend == Backend::WebGPU) {
             ctx.setOption("test-suite", cfg.desc.backend == Backend::GLES ? "rhi.device,rhi.gles" : "rhi.device,rhi.webgpu");
         } else {

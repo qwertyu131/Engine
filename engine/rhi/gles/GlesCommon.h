@@ -1,0 +1,379 @@
+#pragma once
+// OpenGL ES backend internals (plan F10 Task 7). Not part of the public RHI.
+//   - Commands run at once in the context (as the D3D11 backend does); barriers are no-ops.
+//   - Orientation: row 0 of every texture is the top row, in uploads, targets and readbacks. The shaders negate clip space y
+//     (shaderc --flip-vert-y), so window coordinates are rows too and only the front face changes its sign.
+//   - What the GL context has bound is in StateCache; the state of the RHI is in the command list and is applied before a draw.
+//   - GL ends the binding of a deleted name and gives the name out again, so deleting an object clears it from every cache.
+//   - Validation (GlesDebug.cpp): GL_KHR_debug, synchronous, and glGetError at the end of a pass and of a frame. WebGL2 has only
+//     the second one.
+//   - GlesFeatures says what the context can do. No code here asks for the platform.
+#include "GlesContext.h"
+#include "GlesProcs.h"
+#include "rhi/HandlePool.h"
+#include "rhi/Rhi.h"
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace eng::rhi::gles {
+
+inline constexpr uint32_t kFramesInFlight = 2;
+inline constexpr uint32_t kMaxSpaces = 4;       // the binding convention: frame, view, material, draw
+inline constexpr uint32_t kMaxUnits = 32;       // texture units of a program: the least that OpenGL ES 3.0 has
+inline constexpr uint32_t kMaxUniformBlocks = 24; // of a program: the same
+inline constexpr uint32_t kMaxVertexBuffers = 8;
+inline constexpr uint32_t kMaxColorTargets = 8;
+inline constexpr uint64_t kOffsetAlignment = 256; // of uniform ranges; no driver may ask for more
+
+constexpr uint64_t alignUp(uint64_t v, uint64_t a) {
+    return (v + a - 1) / a * a;
+}
+
+// Read once; every branch asks this, never the platform.
+struct GlesFeatures {
+    int version = 300;
+    bool compute = false, storage = false;
+    int vertexStorage = 0, fragmentStorage = 0, computeStorage = 0;
+    bool colorFloat = false, floatBlend = false, floatLinear = false, anisotropy = false, timerQuery = false, debugOutput = false,
+         clipControl = false;
+    bool bc = false, bc6h7 = false, etc2 = false, astc = false;
+};
+
+// Formats (GlesResources.cpp).
+struct TexFormat {
+    GLenum internal = 0; // sized; 0 = not a texture format of OpenGL ES
+    GLenum format = 0, type = 0; // of uploads; 0 for a compressed format
+    bool bgra = false;           // stored as RGBA: the first and third byte change places in uploads and readbacks
+};
+TexFormat texFormat(Format f);
+struct AttribFormat {
+    GLint components = 0; // 0 = not a vertex format
+    GLenum type = 0;
+    bool integer = false, normalized = false;
+    const char* shaderType = ""; // reflection name without the count: float32 | uint32 | sint32
+};
+AttribFormat attribFormat(Format f);
+bool isDepthFormat(Format f);
+
+// --- resources ------------------------------------------------------------------------------------
+// The GL names live as long as the last user: the pool, a command list that has them bound. GlesDevice makes the shared
+// pointers with a deleter that also cleans the caches.
+
+struct Buffer {
+    std::array<GLuint, kFramesInFlight> names{}; // dynamic buffers and the transient ring have one per frame in flight
+    uint32_t copies = 1, current = 0;
+    uint64_t size = 0;       // BufferDesc::size
+    uint64_t allocBytes = 0; // of each GL buffer
+    BufferUsage usage = BufferUsage::None;
+    bool dynamic = false, hostVisible = false;
+    uint64_t updatedFrame = 0; // of the last updateBuffer (at most one per frame)
+    GLuint name() const { return names[current]; }
+};
+
+struct Texture {
+    GLuint name = 0;
+    GLenum target = GL_TEXTURE_2D; // or GL_TEXTURE_CUBE_MAP
+    TextureDesc desc;
+    TexFormat format;
+    bool filterable = false;
+};
+
+struct Sampler {
+    GLuint name = 0;
+    GLuint oneLevel = 0; // the same with a nearest mip filter, when only the mip filter is linear; else 0
+    bool linear = false, linearMips = false;
+};
+
+struct ShaderObject { // equal texts are one object
+    GLuint name = 0;
+    uint64_t id = 0;
+};
+
+struct Shader {
+    std::shared_ptr<const ShaderObject> object; // null: a shader of a higher tier, no pipeline of this device takes it
+    ShaderStage stage = ShaderStage::Vertex;
+    int requiredTier = 0;
+    std::string entry;
+    ShaderReflection reflection;
+};
+
+// A linked program with its uniform blocks and texture units numbered.
+struct Program {
+    GLuint name = 0;
+    std::map<std::string, uint32_t> blocks; // uniform block name -> binding point
+    std::map<std::string, uint32_t> units;  // sampler uniform name -> texture unit
+};
+
+struct Pipeline {
+    std::shared_ptr<const Program> program;
+    // [space]; null: no resources there. Equal layouts are one object, so most groups match by pointer.
+    std::array<std::shared_ptr<const BindGroupLayout>, kMaxSpaces> layouts;
+    struct Entry {
+        uint32_t space = 0, index = 0; // into layouts[space]->entries
+    };
+    struct Block {
+        uint32_t binding = 0;
+        Entry buffer;
+    };
+    struct Unit {
+        uint32_t unit = 0;
+        Entry texture;
+        std::optional<Entry> sampler; // none: the shader only loads texels
+    };
+    std::vector<Block> blocks;
+    std::vector<Unit> units;
+
+    struct Attribute {
+        GLuint location = 0;
+        AttribFormat format;
+        uint32_t buffer = 0, offset = 0;
+    };
+    std::vector<Attribute> attributes;
+    std::vector<VertexBufferLayout> buffers;
+    uint32_t vertexLayout = 0; // number of the equal vertex layouts (VAO cache)
+
+    GLenum topology = GL_TRIANGLES;
+    RasterState raster;
+    DepthState depth;
+    GLenum depthFunc = GL_LESS;
+    BlendState blend; // of every target
+    bool writesColor = false;
+    bool vsHasMorphStorage = false;
+};
+
+struct BindGroup {
+    std::shared_ptr<const BindGroupLayout> layout;
+    std::vector<std::variant<BufferBinding, TextureHandle, SamplerHandle>> resources; // per layout entry
+};
+
+// A group as the command list holds it: the objects themselves, so that a destroy before the draw does no harm.
+struct BoundBuffer {
+    std::shared_ptr<const Buffer> buffer;
+    uint64_t offset = 0, size = 0;
+};
+struct BoundGroup {
+    std::shared_ptr<const BindGroupLayout> layout; // null: no group
+    std::vector<std::variant<BoundBuffer, std::shared_ptr<const Texture>, std::shared_ptr<const Sampler>>> resources;
+};
+
+// What the GL context has bound now, so that a call which changes nothing is not made. reset() when something else used the
+// context (a new frame: a host may draw between two frames).
+class StateCache {
+public:
+    explicit StateCache(const GlesProcs& gl) : gl_(gl) {}
+    // `restartIndex`: GL_PRIMITIVE_RESTART_FIXED_INDEX can be enabled (WebGL2 has it always on and refuses the call).
+    void reset(bool restartIndex);
+    void program(GLuint name);
+    void vertexArray(GLuint name);
+    void framebuffer(GLuint name); // draw and read
+    void texture(uint32_t unit, GLenum target, GLuint name);
+    void sampler(uint32_t unit, GLuint name);
+    void uniformBuffer(uint32_t binding, GLuint name, uint64_t offset, uint64_t size);
+    void enable(GLenum capability, bool on); // blend, cull face, depth test, scissor test
+    void blendFunc(bool premultiplied);
+    void colorMask(bool on);
+    void depthMask(bool on);
+    void depthFunc(GLenum func);
+    void cullFace(GLenum face);
+    void frontFace(GLenum face);
+    void viewport(const Viewport& v);
+    void scissor(const Rect& r);
+    void forgetBuffer(GLuint name);
+    void forgetTexture(GLuint name);
+    void forgetSampler(GLuint name);
+    void forgetProgram(GLuint name);
+    void forgetVertexArray(GLuint name);
+    void forgetFramebuffer(GLuint name);
+
+private:
+    struct Unit {
+        GLuint tex2D = 0, cube = 0, sampler = 0;
+    };
+    struct Range {
+        GLuint name = 0;
+        uint64_t offset = 0, size = 0;
+    };
+    const GlesProcs& gl_;
+    // Empty = not known: the next call is made.
+    std::optional<GLuint> program_, vertexArray_, framebuffer_;
+    std::optional<uint32_t> activeUnit_;
+    std::array<std::optional<Unit>, kMaxUnits> units_;
+    std::array<std::optional<Range>, kMaxUniformBlocks> ranges_;
+    std::map<GLenum, bool> enabled_;
+    std::optional<bool> premultiplied_, colorMask_, depthMask_;
+    std::optional<GLenum> depthFunc_, cullFace_, frontFace_;
+    std::optional<std::array<float, 6>> viewport_;
+    std::optional<std::array<int64_t, 4>> scissor_;
+};
+
+class GlesDevice;
+
+class GlesCommandList final : public ICommandList {
+public:
+    explicit GlesCommandList(GlesDevice& device) : dev_(device) {}
+    void begin();
+    // Something outside the list changed what is bound (an upload, a deleted object) or which copy of a buffer is current.
+    void invalidate() { groupsStale_ = buffersStale_ = true; }
+
+    void barrier(std::span<const TextureBarrier>) override {} // the API orders the work
+    void barrier(std::span<const BufferBarrier>) override {}
+    void beginRenderPass(const RenderPassDesc& desc) override;
+    void endRenderPass() override;
+    void setPipeline(PipelineHandle pipeline) override;
+    void setBindGroup(uint32_t space, BindGroupHandle group) override; // GlesBindGroups.cpp
+    void setVertexBuffer(uint32_t slot, BufferHandle buffer, uint64_t offset) override;
+    void setIndexBuffer(BufferHandle buffer, IndexType type, uint64_t offset) override;
+    void setViewport(const Viewport& viewport) override;
+    void setScissor(const Rect& rect) override;
+    void draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) override;
+    void drawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t baseVertex,
+                     uint32_t firstInstance) override;
+    void dispatch(uint32_t x, uint32_t y, uint32_t z) override;
+    void generateMips(TextureHandle texture) override;
+
+private:
+    // Everything a draw needs; false: something is missing, the draw is skipped (reported).
+    bool applyDraw(bool indexed, int32_t baseVertex, uint32_t firstInstance);
+    bool applyBindGroups(const Pipeline& p); // GlesBindGroups.cpp
+    bool applyVertexArray(const Pipeline& p, bool indexed, int32_t baseVertex, uint32_t firstInstance);
+
+    struct VertexBuffer {
+        std::shared_ptr<const Buffer> buffer;
+        uint64_t offset = 0;
+    };
+    GlesDevice& dev_;
+    std::shared_ptr<const Pipeline> pipeline_;
+    std::array<BoundGroup, kMaxSpaces> groups_;
+    std::array<VertexBuffer, kMaxVertexBuffers> vertexBuffers_;
+    std::shared_ptr<const Buffer> indexBuffer_;
+    IndexType indexType_ = IndexType::Uint16;
+    uint64_t indexOffset_ = 0;
+    Viewport viewport_;
+    Rect scissor_;
+    bool groupsStale_ = true, buffersStale_ = true; // since the last draw
+    int32_t baseVertex_ = 0;   // what the bound vertex array was made for
+    uint32_t firstInstance_ = 0;
+    bool indexed_ = false;
+    // The open pass.
+    bool inRenderPass_ = false;
+    std::vector<std::shared_ptr<const Texture>> attachments_;
+    std::vector<GLenum> discard_; // attachments with StoreOp::DontCare
+};
+
+class GlesDevice final : public IDevice {
+public:
+    static Result<std::unique_ptr<IDevice>> create(const DeviceDesc& desc);
+    ~GlesDevice() override;
+
+    const DeviceCaps& caps() const override { return caps_; }
+    Result<BufferHandle> createBuffer(const BufferDesc& desc, std::span<const std::byte> init) override;
+    Result<void> updateBuffer(BufferHandle buffer, std::span<const std::byte> data) override;
+    Result<TextureHandle> createTexture(const TextureDesc& desc, std::span<const SubresourceData> init) override;
+    Result<SamplerHandle> createSampler(const SamplerDesc& desc) override;
+    Result<ShaderHandle> createShader(const ShaderBlob& blob) override;
+    Result<PipelineHandle> createGraphicsPipeline(const GraphicsPipelineDesc& desc) override;
+    Result<PipelineHandle> createComputePipeline(const ComputePipelineDesc& desc) override;
+    Result<BindGroupHandle> createBindGroup(const BindGroupDesc& desc) override;
+    BufferBinding allocTransient(uint64_t size, uint64_t align) override;
+    Result<SwapchainHandle> createSwapchain(const SwapchainDesc& desc) override;
+    Result<TextureHandle> acquireNextImage(SwapchainHandle swapchain) override;
+    Result<void> resizeSwapchain(SwapchainHandle swapchain, uint32_t width, uint32_t height) override;
+    Result<void> setSwapchainVsync(SwapchainHandle swapchain, bool vsync) override;
+    Result<void> present(SwapchainHandle swapchain) override;
+    void destroy(Handle handle) override;
+    ICommandList& beginFrame() override;
+    Result<void> submitAndWait() override;
+    Result<Image> readback(TextureHandle texture) override;
+    Result<std::vector<std::byte>> readbackSubresource(TextureHandle texture, uint32_t mip, uint32_t layer) override;
+    uint32_t validationErrorCount() const override { return validationErrors_; }
+    NativeHandles nativeHandles() const override;
+    double gpuFrameMs() const override { return 0.0; } // DeviceCaps::timestampQueries is false (plan F10 Task 8)
+
+    // --- internal (backend files) ---
+    bool enter(); // the context is current on return; false after a loss
+    const GlesProcs& gl() const { return gl_; }
+    StateCache& state() { return state_; }
+    HandlePool<std::shared_ptr<Buffer>>& buffers() { return buffers_; }
+    HandlePool<std::shared_ptr<const Texture>>& textures() { return textures_; }
+    HandlePool<std::shared_ptr<const Sampler>>& samplers() { return samplers_; }
+    HandlePool<std::shared_ptr<const Pipeline>>& pipelines() { return pipelines_; }
+    HandlePool<BindGroup>& bindGroups() { return bindGroups_; }
+    void flushTransient();
+    // From the caches, made when missing. The framebuffer is bound on return; 0 = incomplete (reported).
+    GLuint framebuffer(const RenderPassDesc& desc);
+    GLuint vertexArray(const Pipeline& p, std::span<const std::pair<GLuint, uint64_t>> buffers, GLuint indexBuffer);
+    // --- errors (GlesDebug.cpp)
+    void reportValidation(const std::string& message); // an RHI-level validation error (counted: exit 4)
+    // glGetError. Without validation it does nothing, because in a browser the call waits for the GPU process; `sync`: the
+    // caller waits anyway, so look for a lost context.
+    void drainErrors(const char* where, bool sync = false);
+    void onDebugMessage(GLenum source, GLenum type, GLuint id, GLenum severity, std::string_view text);
+
+private:
+    static constexpr uint64_t kTransientRingBytes = 4ull << 20;
+    static constexpr size_t kMaxVertexArrays = 4096; // base vertices and offsets make new ones: start again above this
+
+    GlesDevice() : state_(gl_) {}
+    Result<void> init(const DeviceDesc& desc);
+    void readFeatures();
+    void fillCaps();
+    FormatCaps formatCaps(Format f) const;
+    bool hasExtension(std::string_view name) const; // without "GL_"
+    void label(GLenum type, GLuint name, const std::string& text);
+    std::shared_ptr<Buffer> makeBuffer(Buffer desc, std::span<const std::byte> init, const std::string& name);
+    Result<std::shared_ptr<const Program>> link(const Shader& vs, const Shader& ps);
+    std::shared_ptr<const BindGroupLayout> internLayout(BindGroupLayout&& layout);
+    void forgetVertexArrays();
+    Result<std::vector<std::byte>> readPixels(const Texture& t, uint32_t mip, uint32_t layer, GLenum format, GLenum type,
+                                              uint32_t texelBytes);
+    // --- errors (GlesDebug.cpp)
+    void startDebugOutput();
+    void count(const std::string& text);
+    Error lostError() const { return Error{kExitDeviceLost, "gles: context lost"}; }
+    Result<void> status() const; // Error{4} with the first message when errors were counted
+
+    std::unique_ptr<GlesContext> context_;
+    GlesProcs gl_;
+    StateCache state_;
+    GlesFeatures features_;
+    std::string extensions_; // " GL_a GL_b "
+    bool restartIndex_ = false; // StateCache::reset
+    DeviceCaps caps_;
+    bool validation_ = false, lost_ = false, recording_ = false;
+    uint64_t frame_ = 0;
+    uint64_t nextId_ = 1;
+
+    uint32_t validationErrors_ = 0;
+    std::string firstMessage_;
+    uint32_t debugErrors_ = 0; // GL errors that GL_KHR_debug reported and glGetError has not given yet
+
+    HandlePool<std::shared_ptr<Buffer>> buffers_;
+    HandlePool<std::shared_ptr<const Texture>> textures_;
+    HandlePool<std::shared_ptr<const Sampler>> samplers_;
+    HandlePool<Shader> shaders_;
+    HandlePool<std::shared_ptr<const Pipeline>> pipelines_;
+    HandlePool<BindGroup> bindGroups_;
+    std::vector<std::shared_ptr<const BindGroupLayout>> layouts_;
+    std::map<std::vector<uint8_t>, std::weak_ptr<const ShaderObject>> shaderObjects_; // key: stage, text
+    std::map<std::pair<uint64_t, uint64_t>, std::weak_ptr<const Program>> programs_;  // key: ShaderObject::id
+    std::map<std::vector<uint32_t>, uint32_t> vertexLayouts_;
+    std::map<std::vector<uint64_t>, GLuint> vertexArrays_;
+    std::map<std::vector<uint32_t>, GLuint> framebuffers_; // key: name, level, layer of every attachment
+    GLuint readFramebuffer_ = 0;
+
+    BufferHandle ring_; // transient uniforms
+    std::vector<std::byte> ringShadow_;
+    uint64_t ringUsed_ = 0, ringFlushed_ = 0;
+    std::unique_ptr<GlesCommandList> cmdList_; // last: it holds resources
+};
+
+} // namespace eng::rhi::gles

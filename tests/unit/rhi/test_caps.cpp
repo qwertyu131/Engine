@@ -322,7 +322,7 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
     CHECK(c.maxColorAttachments >= 4);
     CHECK(c.maxBindingsPerStage.sampler >= 16);
     CHECK(c.maxUniformBufferBytes >= 16384);
-    CHECK(c.timestampQueries);
+    CHECK(c.timestampQueries == (c.backend != Backend::GLES)); // GLES: plan F10 Task 8
     // Plan F10 Task 2: every stage with storage buffers has the same limit (FL10_x: compute shaders, but no binding).
     const uint32_t storage = c.maxBindingsPerStage.storage;
     CHECK(c.maxStorageBuffers.vertex == (c.vertexStorageBuffers ? storage : 0));
@@ -364,6 +364,11 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
         CHECK(c.maxSamplerAnisotropy ==
               (pf.samplerAnisotropy ? static_cast<uint32_t>(pp.limits.maxSamplerAnisotropy) : 1u));
 #endif
+    } else if (c.backend == Backend::GLES) { // plan F10 Task 7; test_gles.cpp has the rest
+        CHECK(c.tier == 0);
+        CHECK(c.maxTexture2D >= 2048); // the minimums of OpenGL ES 3.0
+        CHECK(c.maxCubeSize >= 2048);
+        CHECK(c.maxVertexAttributes >= 16);
     } else if (c.backend == Backend::D3D12) {
         // Plan F7 Task 2, 3: tier 2 at FL 12_0 or higher, the D3D12_REQ_* limits of the SDK.
         CHECK(c.tier == 2);
