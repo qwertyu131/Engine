@@ -8,6 +8,11 @@
 #include <cstring>
 #include <format>
 #include <mutex>
+#include <string_view>
+
+#if defined(__ANDROID__)
+#include <sys/system_properties.h>
+#endif
 
 namespace eng::rhi {
 Result<std::unique_ptr<IDevice>> createVulkanDevice(const DeviceDesc& desc) {
@@ -18,6 +23,17 @@ Result<std::unique_ptr<IDevice>> createVulkanDevice(const DeviceDesc& desc) {
 namespace eng::rhi::vk {
 
 namespace {
+
+// The Vulkan driver of Google's Android emulator (vulkan.ranchu.so) keeps VK_EXT_debug_utils names in a part of the object that its
+// images and buffers do not have: naming one frees whatever stands behind it, a crash now and then (plan F11 Task 4).
+bool namesBreakTheDriver() {
+#if defined(__ANDROID__)
+    char value[PROP_VALUE_MAX] = {};
+    return __system_property_get("ro.hardware.vulkan", value) > 0 && std::string_view(value) == "ranchu";
+#else
+    return false;
+#endif
+}
 
 constexpr const char* kValidationLayer = "VK_LAYER_KHRONOS_validation";
 
@@ -483,6 +499,10 @@ Result<void> VulkanDevice::createLogicalDevice() {
         return std::unexpected(vkError("vkCreateDevice", r));
     }
     volkLoadDevice(device_);
+    if (namesBreakTheDriver()) {
+        vkSetDebugUtilsObjectNameEXT = nullptr;
+        ENG_LOG_INFO("vulkan: the emulator's driver cannot store object names, none are given");
+    }
     vkGetDeviceQueue(device_, queueFamily_, 0, &queue_);
     if (renderingPath_ == RenderingPath::Dynamic) {
         cmdBeginRendering = khrDynamicRendering_ ? vkCmdBeginRenderingKHR : vkCmdBeginRendering;

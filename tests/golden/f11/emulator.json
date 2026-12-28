@@ -90,15 +90,15 @@
       "maxFlip": 0.0211
     },
     "TransmissionTest.q0.vulkan": {
-      "cause": "The driver, not Android: llvmpipe filters textures a little differently from the GPU of the reference; Linux with llvmpipe is over or just under the limit too.",
+      "cause": "The driver, not Android: Linux with the llvmpipe of the emulator gives the same image byte for byte (job `driver` of android-gpu.yml).",
       "maxFlip": 0.011
     },
     "bloom.q1.EmissiveStrengthTest.vulkan": {
-      "cause": "The driver, not Android: llvmpipe filters textures a little differently from the GPU of the reference; Linux with llvmpipe is over or just under the limit too.",
+      "cause": "The driver, not Android: Linux with the llvmpipe of the emulator gives the same image byte for byte (job `driver` of android-gpu.yml).",
       "maxFlip": 0.0133
     },
     "bloom.q3.EmissiveStrengthTest.vulkan": {
-      "cause": "The driver, not Android: llvmpipe filters textures a little differently from the GPU of the reference; Linux with llvmpipe is over or just under the limit too.",
+      "cause": "The driver, not Android: Linux with the llvmpipe of the emulator gives the same image byte for byte (job `driver` of android-gpu.yml).",
       "maxFlip": 0.0126
     },
     "close_splat.vulkan": {
@@ -165,8 +165,12 @@
       "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "maxFlip": 0.0377
     },
+    "sg.all.2.vulkan": {
+      "cause": "The driver, not Android: Linux with the llvmpipe of the emulator gives the same image byte for byte (job `driver` of android-gpu.yml).",
+      "maxFlip": 0.0208
+    },
     "sg.all.3.vulkan": {
-      "cause": "The driver, not Android: llvmpipe filters textures a little differently from the GPU of the reference; Linux with llvmpipe is over or just under the limit too.",
+      "cause": "The driver, not Android: Linux with the llvmpipe of the emulator gives the same image byte for byte (job `driver` of android-gpu.yml).",
       "maxFlip": 0.0219
     },
     "sh1.vulkan": {
@@ -198,7 +202,7 @@
       "maxFlip": 0.0292
     },
     "sp.50.DamagedHelmet.vulkan": {
-      "cause": "The driver, not Android: llvmpipe filters textures a little differently from the GPU of the reference; Linux with llvmpipe is over or just under the limit too.",
+      "cause": "The driver, not Android: Linux with the llvmpipe of the emulator gives the same image byte for byte (job `driver` of android-gpu.yml).",
       "maxFlip": 0.011
     },
     "srgb_and_lin.vulkan": {
