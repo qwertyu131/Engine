@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -141,6 +142,20 @@ size_t committedPeak() { // bytes of this process, the highest so far; 0 where i
     return 0;
 #endif
 }
+
+// What this process has worked so far, in seconds. The work that a file causes is the same on a machine that is busy with other
+// programs; the time on the wall is not. A load that waits forever is ended by ctest.
+double processorSeconds() {
+#ifdef _WIN32 // std::clock is wall time there
+    FILETIME created{}, ended{}, kernel{}, user{};
+    REQUIRE(GetProcessTimes(GetCurrentProcess(), &created, &ended, &kernel, &user));
+    const auto ticks = [](const FILETIME& t) { return uint64_t{t.dwHighDateTime} << 32 | t.dwLowDateTime; }; // of 100 ns
+    return static_cast<double>(ticks(kernel) + ticks(user)) * 1e-7;
+#else
+    return static_cast<double>(std::clock()) / static_cast<double>(CLOCKS_PER_SEC);
+#endif
+}
+constexpr double kMostSeconds = 1.0; // for one hostile file
 
 Result<std::unique_ptr<IDecoder>> openBytes(std::span<const std::byte> bytes) {
     return openDecoder(openMemory(bytes));
@@ -344,7 +359,7 @@ namespace {
 
 // Opens, decodes, seeks and decodes again. What is allowed: an Error 2 with a text, or a sound.
 void checkHostile(std::span<const std::byte> bytes) {
-    const auto start = std::chrono::steady_clock::now();
+    const double start = processorSeconds();
     const uint64_t cap = uint64_t{64} << 20;
     if (auto decoder = openBytes(bytes)) {
         const SoundInfo info = (*decoder)->info();
@@ -369,8 +384,8 @@ void checkHostile(std::span<const std::byte> bytes) {
         REQUIRE(decoder.error().exitCode == 2);
         REQUIRE(decoder.error().message.starts_with("audio: "));
     }
-    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    REQUIRE(seconds < 1.0);
+    const double seconds = processorSeconds() - start;
+    REQUIRE(seconds < kMostSeconds);
 }
 
 struct BitWriter { // Vorbis: the lowest bit first
@@ -530,6 +545,15 @@ std::vector<uint8_t> vorbisHeaders(const VorbisSpec& spec) {
 }
 
 } // namespace
+
+TEST_CASE("the limit of the hostile files counts work, not waiting") {
+    const double start = processorSeconds();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    const double afterSleep = processorSeconds();
+    CHECK(afterSleep - start < 0.5);
+    while (processorSeconds() - afterSleep < 0.2) { // ends only when work is counted
+    }
+}
 
 TEST_CASE("hostile: every fixture cut and changed") {
     const size_t before = committedPeak();
@@ -780,7 +804,7 @@ TEST_CASE("hostile: headers that lie") {
         addPage(file, std::vector<uint8_t>(4), 4, 200, 100'000);
         const auto bytes = std::as_bytes(std::span(file));
         checkHostile(bytes);
-        const auto start = std::chrono::steady_clock::now();
+        const double start = processorSeconds();
         auto decoder = openBytes(bytes);
         REQUIRE(decoder);
         for (uint64_t frame : {uint64_t{500}, uint64_t{50'000}}) {
@@ -789,7 +813,7 @@ TEST_CASE("hostile: headers that lie") {
                 CHECK((*decoder)->read(out.data(), 512) <= 512);
             }
         }
-        CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < 1.0);
+        CHECK(processorSeconds() - start < kMostSeconds);
     }
     SUBCASE("Vorbis: noise behind every kind of setup") {
         std::mt19937 random(17);
