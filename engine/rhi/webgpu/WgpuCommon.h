@@ -317,6 +317,8 @@ private:
     // Runs `create` with error scopes of its own and waits for them: Error{4, "webgpu: <what>: <message>"}, counted.
     Result<void> scoped(const std::string& what, const std::function<void()>& create);
 
+    std::string compilerErrors(WGPUShaderModule module); // of a module that failed: "\n<line>:<column>: <message>" each
+
     // --- submission
     struct Frame {
         std::vector<WGPUFuture> pending; // its error scopes, the end of its work on the GPU, the timestamps

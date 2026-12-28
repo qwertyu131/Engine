@@ -359,6 +359,27 @@ Result<SamplerHandle> WebGpuDevice::createSampler(const SamplerDesc& desc) {
     return SamplerHandle{samplers_.add(std::move(s))};
 }
 
+// Firefox only says "parsing error" in the validation error, the compiler's own messages have to be asked for. Dawn gives both.
+std::string WebGpuDevice::compilerErrors(WGPUShaderModule module) {
+    const auto text = std::make_shared<std::string>();
+    WGPUCompilationInfoCallbackInfo cb = WGPU_COMPILATION_INFO_CALLBACK_INFO_INIT;
+    cb.mode = WGPUCallbackMode_WaitAnyOnly;
+    cb.userdata1 = share(text);
+    cb.callback = [](WGPUCompilationInfoRequestStatus, WGPUCompilationInfo const* info, void* user, void*) {
+        const auto out = takeShared<std::string>(user);
+        for (size_t i = 0; info && i < info->messageCount; ++i) {
+            const WGPUCompilationMessage& m = info->messages[i];
+            if (m.type == WGPUCompilationMessageType_Error) {
+                *out += std::format("\n{}:{}: {}", m.lineNum, m.linePos, str(m.message));
+            }
+        }
+    };
+    if (!await(instance_.get(), wgpuShaderModuleGetCompilationInfo(module, cb), "compilation info")) {
+        return {};
+    }
+    return *text;
+}
+
 Result<ShaderHandle> WebGpuDevice::createShader(const ShaderBlob& blob) {
     if (lost()) {
         return std::unexpected(lostError());
@@ -380,7 +401,11 @@ Result<ShaderHandle> WebGpuDevice::createShader(const ShaderBlob& blob) {
         s.module = ShaderModuleRef(wgpuDeviceCreateShaderModule(device_.get(), &md));
     });
     if (!ok) {
-        return std::unexpected(ok.error());
+        Error e = ok.error();
+        if (s.module && !lost()) {
+            e.message += compilerErrors(s.module.get());
+        }
+        return std::unexpected(std::move(e));
     }
     return ShaderHandle{shaders_.add(std::move(s))};
 }

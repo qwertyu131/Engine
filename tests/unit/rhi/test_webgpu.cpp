@@ -325,6 +325,17 @@ TEST_CASE("webgpu: a lost device is exit 5, also for the calls that follow") {
     CHECK(r.dev->validationErrorCount() == 0);
 }
 
+#if defined(__EMSCRIPTEN__)
+TEST_CASE("webgpu: a page can make any number of devices, one after the other") {
+    // A destroyed device that stays alive in the browser makes the 65th request fail: "Not enough memory left".
+    for (int i = 0; i < 70; ++i) {
+        CAPTURE(i);
+        auto d = createDevice(currentBackend().desc);
+        REQUIRE_MESSAGE(d.has_value(), (d ? std::string() : d.error().message));
+    }
+}
+#endif
+
 TEST_CASE("webgpu: a depth texture is read through an unfilterable layout") {
     Rig r;
     IDevice& dev = *r.dev;
@@ -590,7 +601,7 @@ TEST_CASE("webgpu: a storage buffer read by two stages and written by none is le
     CHECK(dev.validationErrorCount() == 0);
 }
 
-// A dispatch that takes much longer than the 0.1 ms to which a browser rounds timestamps.
+// A dispatch that takes some milliseconds, also where the timestamps are rounded.
 struct HeavyDispatch {
     PipelineHandle pipeline;
     BindGroupHandle group;

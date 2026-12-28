@@ -1,6 +1,9 @@
 // IDevice::gpuFrameMs on WebGPU (plan F10 Task 10). The API writes timestamps only at the begin and the end of a pass, and which
-// pass of a frame is the last is known too late. So the frame starts and ends with an empty compute pass that writes one.
-// A browser rounds the values (100 us and more), so a short frame can take 0 ms there. Natively that is off (WebGpuDevice.cpp).
+// pass of a frame is the last is known too late. So the frame starts and ends with an empty compute pass. Each writes both of
+// its timestamps, although the inner two are not used: the emdawnwebgpu port gives WGPU_QUERY_SET_INDEX_UNDEFINED to the
+// browser as the number 4294967295, which is a validation error.
+// A browser may round the values, so a short frame can take 0 ms there. Firefox 162 does not (measured: steps of 1.024 us, the
+// tick of the GPU, as natively). Dawn does by default; WebGpuDevice.cpp turns that off.
 #include "WgpuCommon.h"
 
 #include <cstring>
@@ -9,13 +12,14 @@ namespace eng::rhi::webgpu {
 
 namespace {
 
-constexpr uint64_t kTimestampBytes = 2 * sizeof(uint64_t);
+constexpr uint32_t kTimestamps = 4; // begin and end of the first pass, begin and end of the last one
+constexpr uint64_t kTimestampBytes = kTimestamps * sizeof(uint64_t);
 
-void writeTimestamp(WGPUCommandEncoder encoder, WGPUQuerySet queries, uint32_t begin, uint32_t end) {
+void writeTimestamps(WGPUCommandEncoder encoder, WGPUQuerySet queries, uint32_t first) {
     WGPUPassTimestampWrites writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
     writes.querySet = queries;
-    writes.beginningOfPassWriteIndex = begin;
-    writes.endOfPassWriteIndex = end;
+    writes.beginningOfPassWriteIndex = first;
+    writes.endOfPassWriteIndex = first + 1;
     WGPUComputePassDescriptor pd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
     pd.timestampWrites = &writes;
     const ComputePassRef pass(wgpuCommandEncoderBeginComputePass(encoder, &pd));
@@ -32,7 +36,7 @@ void WebGpuDevice::beginTimer() {
     if (!f.queries) {
         WGPUQuerySetDescriptor qd = WGPU_QUERY_SET_DESCRIPTOR_INIT;
         qd.type = WGPUQueryType_Timestamp;
-        qd.count = 2;
+        qd.count = kTimestamps;
         f.queries = QuerySetRef(wgpuDeviceCreateQuerySet(device_.get(), &qd));
         WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
         bd.size = kTimestampBytes;
@@ -41,15 +45,15 @@ void WebGpuDevice::beginTimer() {
         bd.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
         f.timestamps = BufferRef(wgpuDeviceCreateBuffer(device_.get(), &bd));
     }
-    writeTimestamp(encoder_.get(), f.queries.get(), 0, WGPU_QUERY_SET_INDEX_UNDEFINED);
+    writeTimestamps(encoder_.get(), f.queries.get(), 0);
 }
 
 void WebGpuDevice::endTimer(Frame& f) {
     if (!limits_.timestamps) {
         return;
     }
-    writeTimestamp(encoder_.get(), f.queries.get(), WGPU_QUERY_SET_INDEX_UNDEFINED, 1);
-    wgpuCommandEncoderResolveQuerySet(encoder_.get(), f.queries.get(), 0, 2, f.resolved.get(), 0);
+    writeTimestamps(encoder_.get(), f.queries.get(), 2);
+    wgpuCommandEncoderResolveQuerySet(encoder_.get(), f.queries.get(), 0, kTimestamps, f.resolved.get(), 0);
     wgpuCommandEncoderCopyBufferToBuffer(encoder_.get(), f.resolved.get(), 0, f.timestamps.get(), 0, kTimestampBytes);
     f.timedEpoch = frameEpoch_;
 }
@@ -73,12 +77,12 @@ void WebGpuDevice::readTimer(Frame& f) {
     if (!data) {
         return; // the device is lost
     }
-    uint64_t ns[2];
+    uint64_t ns[kTimestamps];
     std::memcpy(ns, data, sizeof ns);
     wgpuBufferUnmap(f.timestamps.get());
     if (epoch > gpuMsEpoch_) { // submitAndWait looks at both frames
         gpuMsEpoch_ = epoch;
-        gpuMs_ = ns[1] > ns[0] ? static_cast<double>(ns[1] - ns[0]) * 1e-6 : 0.0;
+        gpuMs_ = ns[3] > ns[0] ? static_cast<double>(ns[3] - ns[0]) * 1e-6 : 0.0;
     }
 }
 

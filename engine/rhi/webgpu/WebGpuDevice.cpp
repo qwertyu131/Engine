@@ -12,7 +12,16 @@
 #include <cstring>
 #include <format>
 
-#if !defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/em_js.h>
+
+// The emdawnwebgpu port sets `onuncapturederror` again when the device is lost, also by its destruction. Firefox never frees a
+// device that has such a handler, and a page gets no more than 64 devices. The port's `lost` callback runs before this one.
+EM_JS(void, engFreeWhenLost, (WGPUDevice handle), {
+    const device = WebGPU.getJsObject(handle);
+    device.lost.then(() => { device.onuncapturederror = null; });
+});
+#else
 #include "DawnShim.h"
 
 #include <windows.h>
@@ -309,6 +318,9 @@ Result<void> WebGpuDevice::init(const DeviceDesc& desc) {
     }
     device_ = std::move(dr->device);
     queue_ = QueueRef(wgpuDeviceGetQueue(device_.get()));
+#if defined(__EMSCRIPTEN__)
+    engFreeWhenLost(device_.get());
+#endif
 
     WGPULimits limits = WGPU_LIMITS_INIT;
     WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
