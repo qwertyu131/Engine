@@ -1,70 +1,470 @@
-// The microphone (plan F17 Task 6). Neutral bodies until then: nothing here opens it.
+// The microphone (plan F17 Task 6). Audio::openCapture is the only function of the library that opens it.
+//
+// Threads:
+//   device    feed: the level, and one ring for each reader (read, the recorder, the monitor), so a slow host cannot damage a
+//             recording
+//   writer    from the first recording on, a thread of its own (a Worker): neither a host that loads a level nor a slow job on the
+//             shared worker delays the file. Without threads Audio::update writes it
+//   output    MonitorStream::read, through the mixer
+//   control   the rest
 #include "audio/Impl.h"
-#include "audio/NotBuilt.h"
+#include "audio/WavWriter.h"
+#include "audio/rt/Guard.h"
+#include "audio/rt/Meter.h"
+#include "audio/rt/Monitor.h"
+#include "core/Log.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <mutex>
 
 namespace eng::audio {
+namespace {
+
+constexpr double kRecordSeconds = 2;                // the least that the recorder's ring holds
+constexpr std::chrono::milliseconds kWriterWait{50};
+constexpr size_t kChunkFrames = 4096;
+constexpr float kMonitorMs = 40;
+constexpr float kMonitorFade = 0.01f; // seconds
+constexpr float kMaxVolume = 16;      // PlayDesc
+
+std::string failureText(CaptureFailure failure, const std::string& detail) {
+    switch (failure) {
+    case CaptureFailure::PermissionDenied:
+#ifdef _WIN32
+        return "microphone: access denied by the system (Settings: ms-settings:privacy-microphone)";
+#else
+        return "microphone: access denied by the system";
+#endif
+    case CaptureFailure::NotAsked: return "microphone: permission was not asked; call requestMicrophone() first";
+    case CaptureFailure::NotSecureContext: return "microphone: this page is not a secure context (use https or localhost)";
+    case CaptureFailure::UsageDescriptionMissing: return "microphone: NSMicrophoneUsageDescription is missing in Info.plist";
+    case CaptureFailure::NoDevice: return "microphone: no input device";
+    case CaptureFailure::DeviceBusy: return "microphone: in use by another program";
+    case CaptureFailure::DeviceLost: return "microphone: device lost";
+    case CaptureFailure::None:
+    case CaptureFailure::Unsupported: break;
+    }
+    return detail.empty() ? "microphone: not supported" : "microphone: not supported: " + detail;
+}
+
+std::unexpected<Error> refused(CaptureFailure failure) {
+    return std::unexpected(Error{3, failureText(failure, {})});
+}
+std::unexpected<Error> usage(std::string text) {
+    return std::unexpected(Error{2, "microphone: " + std::move(text)});
+}
+
+size_t framesOf(double seconds, uint32_t sampleRate) {
+    return static_cast<size_t>(std::max(1.0, std::round(seconds * sampleRate)));
+}
+
+uint32_t nextId() { // Event::capture tells one capture from the next
+    static std::atomic<uint32_t> last{0};
+    const uint32_t id = ++last;
+    return id != 0 ? id : ++last;
+}
+
+// The microphone of au.InputDevice when the host names none.
+std::string chosenDevice(IBackend& backend, const std::string& wanted) {
+    if (!wanted.empty()) {
+        return wanted;
+    }
+    std::string device = readCVars().inputDevice; // as it is now, not as of the last update
+    if (!device.empty()) {
+        const auto inputs = backend.devices(DeviceKind::Input);
+        if (std::ranges::none_of(inputs, [&](const DeviceInfo& d) { return d.id == device; })) {
+            ENG_LOG_WARN("microphone: the device of au.InputDevice is not there; using the default");
+            device.clear();
+        }
+    }
+    return device;
+}
+
+} // namespace
 
 struct CaptureImpl {
-    Capture capture{*this}; // the host's object; a second openCapture is an error, so there is one
+    CaptureImpl(Audio& a, Audio::Impl& i, const CaptureDesc& d, uint32_t number)
+        : audio(a), owner(i), desc(d), id(number), hostRing(framesOf(d.ringSeconds, d.sampleRate), d.channels),
+          recordRing(framesOf(std::max<double>(d.ringSeconds, kRecordSeconds), d.sampleRate), d.channels),
+          scratch(kChunkFrames * d.channels), writer(i.worker->threaded()) {
+        meter.prepare(d.sampleRate, d.channels);
+    }
+    ~CaptureImpl() { // the backend has closed the microphone; `audio` may be half gone
+        finishRecording();
+    }
+
+    static void feed(void* user, const float* in, uint32_t frames) noexcept; // the CaptureFn
+
+    Audio& audio;
+    Audio::Impl& owner;
+    const CaptureDesc desc;
+    const uint32_t id;
+    Capture capture{*this};
+    CaptureState state = CaptureState::Opening;
+    CaptureFailure failure = CaptureFailure::None;
+    std::string message;
+    std::string processing = "none";
+    void fail(CaptureFailure, const std::string& detail);
+
+    // --- device -> readers
+    rt::Meter meter;
+    rt::FrameRing hostRing;
+    std::atomic<uint64_t> hostOverruns{0};
+    rt::FrameRing recordRing; // used while recordOn
+    std::atomic<bool> recordOn{false};
+    std::atomic<uint64_t> recordOverruns{0};
+    std::atomic<rt::MonitorStream*> monitorTarget{nullptr};
+    std::atomic<bool> feeding{false};
+
+    // --- the recorder. `recordMutex` guards the next five and the reading side of recordRing
+    Result<void> startRecording(const RecordDesc&);
+    void writeRecording();  // what the ring holds
+    void closeRecording();  // the file; the result stays for stopRecording
+    void finishRecording(); // everything that was fed until now, then closeRecording
+    std::mutex recordMutex;
+    std::unique_ptr<WavWriter> wav; // null = no recording runs
+    uint64_t recordLeft = 0;        // frames until RecordDesc::maxSeconds
+    std::optional<Result<RecordInfo>> recorded; // of the last recording, until stopRecording
+    std::vector<float> scratch;
+    std::condition_variable recordWake;
+
+    // --- the monitor, control side
+    void releaseMonitors(); // those that `feed` cannot see any more
+    void stopMonitor();
+    std::shared_ptr<rt::MonitorStream> monitor;
+    std::vector<std::shared_ptr<rt::MonitorStream>> oldMonitors;
+    VoiceHandle monitorVoice;
+    BusHandle monitorBus;
+    bool warned = false;
+
+    Worker writer; // the last member: its thread ends before the others go
 };
 
-Result<void> captureCreate(Audio::Impl&) {
-    return {}; // captureState is made by the first openCapture
+void CaptureImpl::feed(void* user, const float* in, uint32_t frames) noexcept {
+    const rt::CallbackScope scope;
+    CaptureImpl& c = *static_cast<CaptureImpl*>(user);
+    c.feeding.store(true); // before monitorTarget is read, see releaseMonitors
+    c.meter.process(in, frames);
+    if (const size_t taken = c.hostRing.write(in, frames); taken < frames) {
+        c.hostOverruns.fetch_add(frames - taken, std::memory_order_relaxed);
+    }
+    if (c.recordOn.load(std::memory_order_acquire)) {
+        if (const size_t taken = c.recordRing.write(in, frames); taken < frames) {
+            c.recordOverruns.fetch_add(frames - taken, std::memory_order_relaxed);
+        }
+    }
+    if (rt::MonitorStream* stream = c.monitorTarget.load()) {
+        stream->write(in, frames);
+    }
+    c.feeding.store(false);
 }
-void captureUpdate(Audio::Impl&, double) {}
-void captureEvent(Audio::Impl&, const BackendEvent&) {}
+
+void CaptureImpl::fail(CaptureFailure why, const std::string& detail) {
+    if (state == CaptureState::Failed) { // one failure, one event
+        return;
+    }
+    owner.backend->closeCapture(); // from here on nobody feeds
+    state = CaptureState::Failed;
+    failure = why == CaptureFailure::None ? CaptureFailure::Unsupported : why;
+    message = failureText(failure, detail);
+    finishRecording();
+    stopMonitor();
+    owner.event({.type = EventType::CaptureFailed, .capture = id, .text = message});
+}
+
+// --------------------------------------------------------------------------------------------- recording
+
+Result<void> CaptureImpl::startRecording(const RecordDesc& record) {
+    if (!std::isfinite(record.maxSeconds) || record.maxSeconds < 0) {
+        return usage("maxSeconds must be 0 or more");
+    }
+    if (state == CaptureState::Failed) {
+        return std::unexpected(Error{3, message});
+    }
+    {
+        const std::lock_guard lock(recordMutex);
+        if (wav) {
+            return usage("already recording");
+        }
+        auto file = WavWriter::open(record, desc.sampleRate, desc.channels);
+        if (!file) {
+            return std::unexpected(std::move(file.error()));
+        }
+        while (recordRing.read(scratch.data(), kChunkFrames) > 0) { // of a block that was on its way when the last one ended
+        }
+        const double frames = record.maxSeconds * desc.sampleRate;
+        recordLeft = frames > 0 && frames < 1e18 ? framesOf(record.maxSeconds, desc.sampleRate) : UINT64_MAX;
+        recordOverruns.store(0, std::memory_order_relaxed);
+        recorded.reset();
+        wav = std::move(*file);
+        recordOn.store(true, std::memory_order_release);
+    }
+    const std::u8string name = record.path.u8string();
+    ENG_LOG_INFO("microphone: recording to {}", std::string(name.begin(), name.end()));
+    if (writer.threaded()) {
+        writer.post([this] {
+            std::unique_lock lock(recordMutex);
+            while (wav) {
+                writeRecording();
+                recordWake.wait_for(lock, kWriterWait, [this] { return !wav; });
+            }
+        });
+    }
+    return {};
+}
+
+void CaptureImpl::writeRecording() {
+    while (wav) {
+        const size_t frames = recordRing.read(scratch.data(), static_cast<size_t>(std::min<uint64_t>(kChunkFrames, recordLeft)));
+        if (frames == 0) {
+            return;
+        }
+        recordLeft -= frames;
+        const auto written = wav->write(std::span(scratch).first(frames * desc.channels));
+        if (!written) {
+            ENG_LOG_WARN("{}; the recording ends", written.error().message);
+        }
+        if (!written || recordLeft == 0) {
+            closeRecording();
+        }
+    }
+}
+
+void CaptureImpl::closeRecording() {
+    recordOn.store(false, std::memory_order_release);
+    recorded = wav->close();
+    if (*recorded) {
+        (*recorded)->overruns = recordOverruns.load(std::memory_order_relaxed);
+    }
+    wav.reset();
+}
+
+void CaptureImpl::finishRecording() {
+    {
+        const std::lock_guard lock(recordMutex);
+        recordOn.store(false, std::memory_order_release);
+        writeRecording();
+        if (wav) {
+            closeRecording();
+        }
+    }
+    recordWake.notify_all();
+}
+
+// ----------------------------------------------------------------------------------------------- monitor
+
+void CaptureImpl::releaseMonitors() {
+    // `feed` says that it runs before it takes the pointer, and all of that is in one order: a feed that is seen idle here takes
+    // the new pointer when it starts again.
+    if (!oldMonitors.empty() && !feeding.load()) {
+        oldMonitors.clear(); // the voice keeps its own reference
+    }
+}
+
+void CaptureImpl::stopMonitor() {
+    if (!monitor) {
+        return;
+    }
+    monitorTarget.store(nullptr);
+    monitor->end();
+    audio.stop(monitorVoice, kMonitorFade);
+    oldMonitors.push_back(std::move(monitor));
+    monitorVoice = {};
+    releaseMonitors();
+}
+
+// ------------------------------------------------------------------------------------------------- hooks
+
+Result<void> captureCreate(Audio::Impl&) {
+    return {}; // captureState is made by openCapture
+}
+
+void captureUpdate(Audio::Impl& impl, double) {
+    if (CaptureImpl* c = impl.captureState.get()) {
+        c->releaseMonitors();
+        if (!c->writer.threaded()) {
+            const std::lock_guard lock(c->recordMutex);
+            c->writeRecording();
+        }
+    }
+}
+
+void captureEvent(Audio::Impl& impl, const BackendEvent& event) {
+    CaptureImpl* c = impl.captureState.get();
+    switch (event.type) {
+    case BackendEvent::Type::Permission:
+        impl.event({.type = EventType::MicPermissionChanged});
+        if (c) { // withdrawn while the microphone is open; not every system ends the signal by itself
+            const MicPermission now = impl.backend->microphonePermission();
+            if (now == MicPermission::Denied || now == MicPermission::Restricted) {
+                c->fail(CaptureFailure::PermissionDenied, {});
+            }
+        }
+        break;
+    case BackendEvent::Type::CaptureStarted:
+        if (c && c->state != CaptureState::Failed) {
+            c->processing = event.text.empty() ? "none" : event.text;
+            if (c->state == CaptureState::Opening) {
+                c->state = CaptureState::Running;
+                impl.event({.type = EventType::CaptureStarted, .capture = c->id});
+            }
+        }
+        break;
+    case BackendEvent::Type::CaptureFailed:
+        if (c) {
+            c->fail(event.failure, event.text);
+        }
+        break;
+    case BackendEvent::Type::CaptureStopped:
+        if (c) {
+            c->fail(event.failure == CaptureFailure::None ? CaptureFailure::DeviceLost : event.failure, event.text);
+        }
+        break;
+    default: break;
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- Audio
 
 MicPermission Audio::microphonePermission() const {
     return impl_->backend ? impl_->backend->microphonePermission() : MicPermission::NotRequired;
 }
+
 void Audio::requestMicrophone() {
     if (impl_->backend) {
         impl_->backend->requestMicrophone();
     }
 }
-Result<Capture*> Audio::openCapture(const CaptureDesc&) {
-    return notBuilt(6);
+
+Result<Capture*> Audio::openCapture(const CaptureDesc& desc) {
+    if (impl_->captureState) { // one that failed too: the host still has its pointer
+        return usage("already open");
+    }
+    if (desc.sampleRate < 8000 || desc.sampleRate > 192000) {
+        return usage("sampleRate must be 8000 to 192000");
+    }
+    if (desc.channels != 1 && desc.channels != 2) {
+        return usage("channels must be 1 or 2");
+    }
+    if (!(desc.ringSeconds > 0 && desc.ringSeconds <= 60)) {
+        return usage("ringSeconds must be above 0 and at most 60");
+    }
+    IBackend* backend = impl_->backend.get();
+    if (!backend) { // Output::Offline
+        return refused(CaptureFailure::NoDevice);
+    }
+    switch (backend->microphonePermission()) {
+    case MicPermission::Denied:
+    case MicPermission::Restricted: return refused(CaptureFailure::PermissionDenied);
+    case MicPermission::NotAsked: return refused(CaptureFailure::NotAsked);
+    case MicPermission::Unknown: // the attempt tells
+    case MicPermission::NotRequired:
+    case MicPermission::Granted: break;
+    }
+    CaptureRequest request{desc, &CaptureImpl::feed, nullptr};
+    request.desc.device = chosenDevice(*backend, desc.device);
+    impl_->captureState = makeOpaque<CaptureImpl>(*this, *impl_, request.desc, nextId());
+    request.user = impl_->captureState.get();
+    if (auto opened = backend->openCapture(request); !opened) {
+        impl_->captureState.reset();
+        return std::unexpected(std::move(opened.error()));
+    }
+    return &impl_->captureState->capture;
 }
-void Audio::closeCapture(Capture*) {}
+
+void Audio::closeCapture(Capture* capture) {
+    CaptureImpl* c = impl_->captureState.get();
+    if (!c || capture != &c->capture) {
+        return;
+    }
+    impl_->backend->closeCapture();
+    c->stopMonitor();
+    impl_->captureState.reset(); // ends the recording
+}
+
+// ----------------------------------------------------------------------------------------------- Capture
 
 uint32_t Capture::id() const {
-    return 1;
+    return impl_->id;
 }
 CaptureState Capture::state() const {
-    return CaptureState::Failed;
+    return impl_->state;
 }
 CaptureFailure Capture::failure() const {
-    return CaptureFailure::Unsupported;
+    return impl_->failure;
 }
 std::string Capture::message() const {
-    return notBuilt(6).error().message;
+    return impl_->message;
 }
 size_t Capture::available() const {
-    return 0;
+    return impl_->hostRing.available();
 }
-size_t Capture::read(std::span<float>) {
-    return 0;
+size_t Capture::read(std::span<float> interleaved) {
+    return impl_->hostRing.read(interleaved.data(), interleaved.size() / impl_->desc.channels);
 }
 Level Capture::level() const {
-    return {};
+    return impl_->state == CaptureState::Failed ? Level{} : impl_->meter.level();
 }
 uint64_t Capture::overruns() const {
-    return 0;
+    return impl_->hostOverruns.load(std::memory_order_relaxed);
 }
 std::string Capture::appliedProcessing() const {
-    return "none";
+    return impl_->processing;
 }
-Result<void> Capture::startRecording(const RecordDesc&) {
-    return notBuilt(6);
+
+Result<void> Capture::startRecording(const RecordDesc& desc) {
+    return impl_->startRecording(desc);
 }
+
 Result<RecordInfo> Capture::stopRecording() {
-    return notBuilt(6);
+    impl_->finishRecording();
+    const std::lock_guard lock(impl_->recordMutex);
+    if (!impl_->recorded) {
+        return usage("not recording");
+    }
+    return *std::exchange(impl_->recorded, std::nullopt);
 }
-Result<void> Capture::setMonitor(BusHandle, float) {
-    return notBuilt(6);
+
+Result<void> Capture::setMonitor(BusHandle bus, float volume) {
+    CaptureImpl& c = *impl_;
+    if (c.state == CaptureState::Failed) {
+        return std::unexpected(Error{3, c.message});
+    }
+    if (!(volume >= 0 && volume <= kMaxVolume)) {
+        return usage("the volume of the monitor must be 0 to 16");
+    }
+    if (c.monitor && c.monitorBus == bus && busSlot(c.owner, bus) && c.audio.setVolume(c.monitorVoice, volume)) {
+        return {};
+    }
+    // Room for two periods of the output, which takes a whole period at once.
+    const float target = std::max(kMonitorMs, 2 * std::min(c.owner.desc.bufferMs, 500.0f));
+    auto stream = std::make_shared<rt::MonitorStream>(rt::MonitorStream::Desc{
+        .channels = c.desc.channels, .sampleRate = c.desc.sampleRate, .targetMs = target, .counters = &c.owner.counters});
+    VoiceSource source;
+    source.stream = stream.get();
+    source.channels = c.desc.channels;
+    source.sampleRate = c.desc.sampleRate;
+    source.owner = stream;
+    const auto voice = playSource(c.owner, std::move(source), {.bus = bus, .volume = volume, .priority = 255});
+    if (!voice) {
+        return std::unexpected(voice.error());
+    }
+    c.stopMonitor();
+    c.monitor = std::move(stream);
+    c.monitorVoice = *voice;
+    c.monitorBus = bus;
+    c.monitorTarget.store(c.monitor.get());
+    if (!std::exchange(c.warned, true)) {
+        ENG_LOG_WARN("microphone: live monitoring is on; with loudspeakers it can howl (feedback), use headphones");
+    }
+    return {};
 }
+
 void Capture::stopMonitor() {
-    (void)impl_;
+    impl_->stopMonitor();
 }
 
 } // namespace eng::audio

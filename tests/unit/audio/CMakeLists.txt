@@ -15,6 +15,9 @@ add_executable(audio_unit_tests
     test_device.cpp)       # audio.device          Task 7
 target_link_libraries(audio_unit_tests PRIVATE engine_audio_test doctest::doctest)
 target_compile_definitions(audio_unit_tests PRIVATE ENG_TEST_F17_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f17")
+if(ENG_AUDIO_OPUS)
+    target_compile_definitions(audio_unit_tests PRIVATE ENG_AUDIO_OPUS=1)
+endif()
 if(MSVC)
     target_compile_options(audio_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 else()
