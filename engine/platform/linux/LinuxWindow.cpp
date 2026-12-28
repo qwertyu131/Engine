@@ -1,6 +1,7 @@
 // Window::create on Linux (plan F12 Task 5): which window system. WindowDesc::system, then the environment variable
-// ENG_WINDOW_SYSTEM (x11 | wayland), then automatic: Wayland when WAYLAND_DISPLAY is set and it works, else X11. A choice that
-// was asked for and fails is an error; the automatic one says in the log why it left Wayland.
+// ENG_WINDOW_SYSTEM (x11 | wayland), then automatic: Wayland when WAYLAND_DISPLAY is set and it works, else X11. A compositor
+// that draws no title bars is left for X11 (XWayland) too, when DISPLAY is set. A choice that was asked for and fails is an
+// error; the automatic one says in the log why it left Wayland.
 #include "platform/linux/WaylandWindow.h"
 #include "platform/linux/X11Window.h"
 
@@ -48,7 +49,8 @@ rhi::Result<std::unique_ptr<Window>> Window::create(const WindowDesc& desc) {
     if (!variable("WAYLAND_DISPLAY")) {
         return createX11Window(desc);
     }
-    auto window = createWaylandWindow(desc);
+    const bool haveX11 = variable("DISPLAY") != nullptr;
+    auto window = createWaylandWindow(desc, /*needTitleBar=*/haveX11);
     if (window) {
         return window;
     }
@@ -57,7 +59,7 @@ rhi::Result<std::unique_ptr<Window>> Window::create(const WindowDesc& desc) {
     if (reason.starts_with(kPrefix)) {
         reason.remove_prefix(kPrefix.size());
     }
-    if (!variable("DISPLAY")) {
+    if (!haveX11) {
         return std::unexpected(rhi::Error{rhi::kExitUsage, "window: wayland unavailable (" + std::string(reason) +
                                                                "), and there is no x11: DISPLAY is not set"});
     }

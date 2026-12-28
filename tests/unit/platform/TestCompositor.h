@@ -105,18 +105,18 @@ public:
 
     // --- for run() only ---
 
-    // The first living object of the client with this interface; the window's surface is older than the cursor's.
-    wl_resource* object(std::string_view interface) const {
-        const auto at = std::find_if(objects_.begin(), objects_.end(), [&](const wl_resource* r) {
-            return interface == wl_resource_get_class(const_cast<wl_resource*>(r));
+    // The first living object with this interface (of this client); the window's surface is older than the cursor's.
+    wl_resource* object(std::string_view interface, const wl_client* client = nullptr) const {
+        const auto at = std::find_if(objects_.begin(), objects_.end(), [&](wl_resource* r) {
+            return interface == wl_resource_get_class(r) && (!client || client == wl_resource_get_client(r));
         });
         return at == objects_.end() ? nullptr : *at;
     }
 
-    void configure(int32_t width, int32_t height, std::vector<uint32_t> states = {}) {
+    void configure(int32_t width, int32_t height, std::vector<uint32_t> states = {}, const wl_client* client = nullptr) {
         wl_array array{states.size() * sizeof(uint32_t), 0, states.data()};
-        xdg_toplevel_send_configure(object("xdg_toplevel"), width, height, &array);
-        xdg_surface_send_configure(object("xdg_surface"), ++serial);
+        xdg_toplevel_send_configure(object("xdg_toplevel", client), width, height, &array);
+        xdg_surface_send_configure(object("xdg_surface", client), ++serial);
     }
 
     wl_resource* offer(std::vector<const char*> types) { // a new wl_data_offer
@@ -155,7 +155,9 @@ private:
     wl_resource* add(wl_client* client, const wl_interface* interface, int version, uint32_t id) {
         wl_resource* r = wl_resource_create(client, interface, version, id);
         wl_resource_set_dispatcher(r, &dispatch, nullptr, this, [](wl_resource* gone) {
-            std::erase(static_cast<TestCompositor*>(wl_resource_get_user_data(gone))->objects_, gone);
+            auto& self = *static_cast<TestCompositor*>(wl_resource_get_user_data(gone));
+            std::erase(self.objects_, gone);
+            std::erase(self.configured_, gone);
         });
         objects_.push_back(r);
         return r;
@@ -194,12 +196,14 @@ private:
             ++i;
         }
         self.requests_.push_back(name + "(" + text + ")");
-        if (name == "wl_surface.commit" && !self.configured_ && self.object("xdg_toplevel")) {
-            self.configured_ = true;
-            if (wl_resource* decoration = self.object("zxdg_toplevel_decoration_v1")) {
+        const wl_client* client = wl_resource_get_client(r);
+        wl_resource* toplevel = self.object("xdg_toplevel", client);
+        if (name == "wl_surface.commit" && toplevel && std::ranges::find(self.configured_, toplevel) == self.configured_.end()) {
+            self.configured_.push_back(toplevel);
+            if (wl_resource* decoration = self.object("zxdg_toplevel_decoration_v1", client)) {
                 zxdg_toplevel_decoration_v1_send_configure(decoration, self.options_.decorationMode);
             }
-            self.configure(self.options_.width, self.options_.height);
+            self.configure(self.options_.width, self.options_.height, {}, client);
         } else if (name == "wl_data_offer.receive") {
             const std::string& data = self.options_.dropText;
             if (write(fd, data.data(), data.size()) != static_cast<ssize_t>(data.size())) {
@@ -243,7 +247,7 @@ private:
     std::deque<Global> globals_; // a deque keeps the addresses
     std::vector<wl_resource*> objects_;
     std::vector<std::string> requests_;
-    bool configured_ = false;
+    std::vector<wl_resource*> configured_; // the toplevels that got their first configure
     bool stop_ = false; // the thread's
     std::mutex mutex_;
     std::deque<std::packaged_task<void()>> tasks_;

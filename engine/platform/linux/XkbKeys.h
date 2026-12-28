@@ -35,6 +35,8 @@ public:
     // The Unicode character that a press of the key types; 0 for none, for control characters and with Ctrl or Alt held.
     // Dead keys type nothing: there is no compose table.
     uint32_t character(xkb_keycode_t code) const;
+    // Whether a held key repeats; the X server repeats by itself, a Wayland client has to do it.
+    bool repeats(xkb_keycode_t code) const;
 
 private:
     struct Unref {

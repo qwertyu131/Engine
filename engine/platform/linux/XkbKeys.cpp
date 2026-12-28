@@ -159,4 +159,6 @@ uint32_t XkbKeyboard::character(xkb_keycode_t code) const {
     return ch < 32 || ch == 127 ? 0 : ch;
 }
 
+bool XkbKeyboard::repeats(xkb_keycode_t code) const { return keymap_ && xkb_keymap_key_repeats(keymap_.get(), code) != 0; }
+
 } // namespace eng::platform
