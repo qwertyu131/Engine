@@ -23,8 +23,8 @@ if(NOT TARGET eng_sdk_fsr AND NOT TARGET eng_sdk_dlss AND NOT TARGET eng_sdk_xes
 endif()
 eng_copy_upscaler_dlls(upscale_tests) # nothing without an SDK
 
-# eng_add_upscale_test(<suite> [<backend>]): ctest entry unit.upscale.<suite>[.<backend>] of the doctest suite
-# upscale.<suite>. A backend that the build does not have is left out; one that the machine lacks is Skipped.
+# eng_add_upscale_test(<suite> [<backend> [<argument>...]]): ctest entry unit.upscale.<suite>[.<backend>] of the doctest suite
+# upscale.<suite>, with further arguments of upscale_tests. A backend that the build does not have is left out; one that the machine lacks is Skipped.
 function(eng_add_upscale_test suite)
     set(name unit.upscale.${suite})
     set(args --test-suite=upscale.${suite} --no-version=true)
@@ -33,7 +33,7 @@ function(eng_add_upscale_test suite)
             return()
         endif()
         string(APPEND name .${ARGV1})
-        list(APPEND args --backend=${ARGV1})
+        list(APPEND args --backend=${ARGN})
     endif()
     add_test(NAME ${name} COMMAND upscale_tests ${args})
     set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
