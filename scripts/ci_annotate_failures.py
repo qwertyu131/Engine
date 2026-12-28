@@ -19,7 +19,7 @@ DECISIVE = re.compile(r"error|fail|expected|actual|exception|assert|timeout|remo
 # A report of a sanitizer: its head, the call and the frames, without the path of the module.
 SANITIZER = re.compile(r"Sanitizer: |^Intercepted call|^  (Read|Write|Previous|Location|Mutex|Thread|As if) |^ +#\d+ ")
 CRASH_FRAME = re.compile(r"\[crash\]\s+#\d+")  # tests/unit/common/CrashReport.cpp
-BUILD_ERROR = re.compile(r"error:|undefined reference|FAILED:", re.IGNORECASE)
+BUILD_ERROR = re.compile(r"error:|undefined reference|multiple definition|FAILED:", re.IGNORECASE)
 
 
 def build_annotations(log):

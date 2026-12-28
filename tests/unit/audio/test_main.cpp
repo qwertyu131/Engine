@@ -16,6 +16,13 @@
 #include <mutex>
 #include <new>
 
+#ifdef __has_feature
+#if __has_feature(thread_sanitizer)
+#define ENG_TEST_TSAN 1
+#include <sanitizer/allocator_interface.h>
+#endif
+#endif
+
 namespace {
 
 std::atomic<uint64_t> allocations{0};
@@ -40,6 +47,7 @@ void release(void* p) noexcept {
     }
 }
 
+#ifndef ENG_TEST_TSAN
 void* allocateAligned(size_t size, std::align_val_t alignment) noexcept {
     count(allocations);
     const auto a = static_cast<size_t>(alignment);
@@ -66,9 +74,15 @@ void* orThrow(void* p) {
     }
     return p;
 }
+#endif
 
 } // namespace
 
+#ifdef ENG_TEST_TSAN
+// The runtime of ThreadSanitizer has these operators itself, and a second set does not link. It calls these for every allocation.
+[[maybe_unused]] const int hooked = __sanitizer_install_malloc_and_free_hooks(
+    [](const volatile void*, size_t) { count(allocations); }, [](const volatile void*) { count(allocations); });
+#else
 // The array and nothrow forms of the standard library call these.
 void* operator new(size_t size) { return orThrow(allocate(size)); }
 void* operator new(size_t size, std::align_val_t a) { return orThrow(allocateAligned(size, a)); }
@@ -76,6 +90,7 @@ void operator delete(void* p) noexcept { release(p); }
 void operator delete(void* p, size_t) noexcept { release(p); }
 void operator delete(void* p, std::align_val_t) noexcept { releaseAligned(p); }
 void operator delete(void* p, size_t, std::align_val_t) noexcept { releaseAligned(p); }
+#endif
 
 namespace eng::audio::test {
 

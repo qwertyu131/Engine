@@ -999,7 +999,10 @@ TEST_CASE("miniaudio Null: suspend waits for the last call, also after a stop th
                               [](void* user, float*, uint32_t) noexcept {
                                   auto& flag = *static_cast<std::atomic<bool>*>(user);
                                   flag = true;
-                                  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                                  // Busy, not asleep: RealtimeSanitizer reports a sleep in a device callback.
+                                  const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
+                                  while (std::chrono::steady_clock::now() < end) {
+                                  }
                                   flag = false;
                               },
                           .user = &inside};

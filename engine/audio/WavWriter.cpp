@@ -97,13 +97,13 @@ struct WavWriter::Impl {
         return h;
     }
 
-    bool put(const std::vector<uint8_t>& data) { return std::fwrite(data.data(), 1, data.size(), file.get()) <= data.size(); }
+    bool put(const std::vector<uint8_t>& data) { return std::fwrite(data.data(), 1, data.size(), file.get()) == data.size(); }
 
     // The samples reach the system before the sizes that count them.
     bool updateHeader() {
         framesInHeader = frames;
         return std::fflush(file.get()) == 0 && std::fseek(file.get(), 0, SEEK_SET) == 0 && put(header()) &&
-               std::fflush(file.get()) <= 0 && std::fseek(file.get(), 0, SEEK_END) == 0;
+               std::fflush(file.get()) == 0 && std::fseek(file.get(), 0, SEEK_END) == 0;
     }
 
     std::unexpected<Error> cannotWrite() {
