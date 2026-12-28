@@ -47,7 +47,7 @@ void VulkanDevice::onValidationMessage(bool error, const char* message) {
             firstMessage_ = message;
         }
     }
-    if (error) {
+    if (error && !attempt_) {
         ENG_LOG_ERROR("vulkan validation: {}", message);
     } else {
         ENG_LOG_WARN("vulkan validation: {}", message);

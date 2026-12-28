@@ -5,8 +5,10 @@
 //   - negative-height viewport: NDC +Y up, framebuffer origin top-left (RHI convention);
 //   - validation: VK_LAYER_KHRONOS_validation + synchronization validation (VK_EXT_layer_settings),
 //     messages of severity warning or above are logged and counted (VkValidation.cpp).
+#include "rhi/Foreign.h"
 #include "rhi/HandlePool.h"
 #include "rhi/Rhi.h"
+#include "VkTesting.h"
 
 #include <volk.h>
 
@@ -164,6 +166,24 @@ private:
     PipelineHandle pipeline_;
     std::vector<uint32_t> computeSpaces_; // spaces set for the bound compute pipeline since the last setPipeline
     bool inRenderPass_ = false;
+    // True from IForeignAccess::record to the next graphics setPipeline: the pipeline the native code bound may still be
+    // there, so the layer would accept a draw. Reports it then (VkForeign.cpp).
+    bool drawWithoutPipeline();
+    bool foreignRecorded_ = false;
+    friend class VulkanForeign;
+};
+
+// Foreign.h (plan F9 Task 2).
+class VulkanForeign final : public IForeignAccess {
+public:
+    explicit VulkanForeign(VulkanDevice& device) : dev_(device) {}
+    Result<ForeignTexture> texture(TextureHandle texture) override;
+    Result<void> record(ICommandList& cmd, const std::function<Result<void>(const ForeignCommands&)>& record) override;
+    void defer(std::function<void()> release) override;
+    std::string vulkanNeedsMissing(std::string_view name) const override;
+
+private:
+    VulkanDevice& dev_;
 };
 
 class VulkanDevice final : public IDevice {
@@ -194,8 +214,10 @@ public:
     uint32_t validationErrorCount() const override { return validationErrors_.load(); }
     double gpuFrameMs() const override { return gpuFrameMs_; }
     NativeHandles nativeHandles() const override;
+    IForeignAccess* foreign() override { return &foreign_; }
 
     // --- internal (backend files) ---
+    const CreateRecord& created() const { return created_; }   // VkTesting.h
     void onValidationMessage(bool error, const char* message); // VkValidation.cpp
     // An error the RHI finds itself (the layer cannot see it): counted and returned like a validation message.
     void reportValidation(const std::string& message);
@@ -218,12 +240,31 @@ public:
     PFN_vkCmdEndRendering cmdEndRendering = nullptr;
 
 private:
+    friend class VulkanForeign;
     VulkanDevice() = default;
     Result<void> init(const DeviceDesc& desc);
     Result<void> createInstance(const DeviceDesc& desc);
     Result<void> pickPhysicalDevice(const DeviceDesc& desc);
     void queryCaps(const VkPhysicalDeviceProperties& props); // plan F2 Task 7: limits, formats, features of caps_
     Result<void> createLogicalDevice();
+
+    // VkForeign.cpp (plan F9 Task 2, DeviceDesc::vulkanNeeds).
+    struct Need {
+        IVulkanNeeds* needs = nullptr; // during createDevice
+        std::string name, reason;      // reason: why it was dropped
+        bool use = true;
+        bool active() const { return use && reason.empty(); }
+    };
+    void takeNeeds(const DeviceDesc& desc);
+    // False, with Need::reason: `asked` failed or names an extension that is not available.
+    static bool addExtensions(Need& need, const char* kind, Result<std::vector<std::string>> asked,
+                              const std::vector<VkExtensionProperties>& available, std::vector<std::string>& into);
+    // Calls `create`, which uses the active needs. While it fails or the layer reports something, the needs that cause it
+    // are dropped, so that the last call is one without them. `destroy` undoes a successful call.
+    VkResult createWithNeeds(const char* what, const std::function<VkResult()>& create, const std::function<void()>& destroy);
+    // vkCreateInstance / vkCreateDevice; without needs with exactly `ci`. Both fill created_.
+    VkResult createInstanceWithNeeds(VkInstanceCreateInfo& ci);
+    VkResult createDeviceWithNeeds(VkDeviceCreateInfo& ci, const std::vector<VkExtensionProperties>& available);
     void runDeferred(bool all);
     Result<void> waitFrame(uint32_t index);
     // Records `record` into a one-shot command buffer, submits it and waits (staging uploads).
@@ -255,6 +296,11 @@ private:
     VkDescriptorPool newDescriptorPool();
 
     DeviceCaps caps_;
+    CreateRecord created_;
+    std::vector<Need> needs_;
+    bool attempt_ = false; // inside createWithNeeds: validation messages are warnings
+    VulkanForeign foreign_{*this};
+    float maxSamplerLodBias_ = 0.0f;
     bool validation_ = false;
     VkInstance instance_ = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT messenger_ = VK_NULL_HANDLE;

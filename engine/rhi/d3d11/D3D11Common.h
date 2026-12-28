@@ -6,6 +6,7 @@
 //   - validation: D3D11_CREATE_DEVICE_DEBUG + ID3D11InfoQueue. The queue is drained after every call
 //     that can produce messages; WARNING / ERROR / CORRUPTION are logged and counted.
 #include "rhi/DxgiCommon.h"
+#include "rhi/Foreign.h"
 #include "rhi/HandlePool.h"
 #include "rhi/Rhi.h"
 
@@ -15,6 +16,7 @@
 #include <wrl/client.h>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <variant>
 #include <utility>
@@ -169,6 +171,24 @@ private:
     std::array<std::pair<BufferHandle, uint64_t>, kMaxVertexBuffers> vertexBuffers_{};
     bool vertexBuffersDirty_ = false;
     std::vector<ComputeGroup> computeGroups_; // of the bound compute pipeline, one per space
+    // True from IForeignAccess::record to the next graphics setPipeline. The runtime drops a draw without shaders, and says
+    // nothing; reports it (D3D11Foreign.cpp).
+    bool drawWithoutPipeline();
+    bool foreignRecorded_ = false;
+    friend class D3D11Foreign;
+};
+
+// Foreign.h (plan F9 Task 2).
+class D3D11Foreign final : public IForeignAccess {
+public:
+    explicit D3D11Foreign(D3D11Device& device) : dev_(device) {}
+    Result<ForeignTexture> texture(TextureHandle texture) override;
+    Result<void> record(ICommandList& cmd, const std::function<Result<void>(const ForeignCommands&)>& record) override;
+    void defer(std::function<void()> release) override;
+    std::string vulkanNeedsMissing(std::string_view name) const override;
+
+private:
+    D3D11Device& dev_;
 };
 
 class D3D11Device final : public IDevice {
@@ -199,6 +219,7 @@ public:
     uint32_t validationErrorCount() const override { return validationErrors_; }
     double gpuFrameMs() const override { return gpuFrameMs_; }
     NativeHandles nativeHandles() const override;
+    IForeignAccess* foreign() override { return &foreign_; }
 
     // --- internal (backend files) ---
     void drainMessages();         // D3D11Validation.cpp: info queue -> log + counter
@@ -220,6 +241,7 @@ public:
     void resetTransient(); // beginFrame
 
 private:
+    friend class D3D11Foreign;
     D3D11Device() = default;
     Result<void> init(const DeviceDesc& desc);
     void queryCaps(D3D_FEATURE_LEVEL level); // plan F2 Task 7: limits, formats, features of caps_
@@ -258,6 +280,17 @@ private:
     bool timing_ = false;     // the open frame has begun a timer
     double gpuFrameMs_ = 0.0;
     uint64_t frameSerial_ = 0; // incremented by every beginFrame (updateBuffer: once per buffer per frame)
+
+    // IForeignAccess::defer (D3D11Foreign.cpp).
+    struct Release {
+        uint64_t frame = 0;       // frameSerial_ of the defer
+        ComPtr<ID3D11Query> done; // event query behind that frame; null while the frame is open
+        std::function<void()> fn;
+    };
+    void closeReleases();                 // at the end of a frame: the event query
+    void runReleases(uint64_t lastFrame); // those of the frames up to lastFrame; waits for the GPU
+    std::vector<Release> releases_;
+    D3D11Foreign foreign_{*this};
 
     HandlePool<Buffer> buffers_;
     HandlePool<Texture> textures_;

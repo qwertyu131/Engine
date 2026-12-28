@@ -4,6 +4,7 @@
 # MSVC does not provide it under /std:c++20), as tools/golden does. The `engine` core library stays C++20.
 add_library(engine_rhi STATIC
     Rhi.h
+    Foreign.h
     RhiTypes.h
     Types.h
     Types.cpp
@@ -25,6 +26,10 @@ if(ENG_RHI_VULKAN)
         vulkan/VkCommon.h
         vulkan/VkFeatureCheck.h
         vulkan/VkFeatureCheck.cpp
+        vulkan/VkNeeds.h
+        vulkan/VkNeeds.cpp
+        vulkan/VkTesting.h
+        vulkan/VkForeign.cpp
         vulkan/VkLibs.cpp
         vulkan/VkDevice.cpp
         vulkan/VkCommandList.cpp
@@ -51,6 +56,7 @@ if(ENG_RHI_D3D11)
         d3d11/D3D11Resources.cpp
         d3d11/D3D11BindGroups.cpp
         d3d11/D3D11Compute.cpp
+        d3d11/D3D11Foreign.cpp
         d3d11/D3D11Validation.cpp
         d3d11/D3D11Swapchain.cpp)
     target_link_libraries(engine_rhi PRIVATE d3d11 dxgi dxguid)
@@ -67,6 +73,7 @@ if(ENG_RHI_D3D12)
         d3d12/D3D12Pipeline.cpp
         d3d12/D3D12BindGroups.cpp
         d3d12/D3D12Compute.cpp
+        d3d12/D3D12Foreign.cpp
         d3d12/D3D12Mips.cpp
         d3d12/MipDownsampleDxil.h
         d3d12/D3D12Libs.cpp

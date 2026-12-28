@@ -15,6 +15,7 @@ void D3D11CommandList::begin() {
     vertexBuffersDirty_ = false;
     inRenderPass_ = false;
     computeGroups_.clear();
+    foreignRecorded_ = false;
     dev_.context()->ClearState();
 }
 
@@ -104,6 +105,7 @@ void D3D11CommandList::setPipeline(PipelineHandle pipeline) {
     const float factor[4] = {0, 0, 0, 0};
     ctx->OMSetBlendState(p->blend.Get(), factor, 0xFFFFFFFFu);
     pipeline_ = pipeline;
+    foreignRecorded_ = false;
     vertexBuffersDirty_ = true; // strides come from the pipeline
 }
 
@@ -159,6 +161,9 @@ void D3D11CommandList::setScissor(const Rect& r) {
 }
 
 void D3D11CommandList::draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) {
+    if (drawWithoutPipeline()) {
+        return;
+    }
     dev_.flushTransient(); // transient uniforms written since the last draw -> the (unmapped) ring
     flushVertexBuffers();
     if (instanceCount == 1 && firstInstance == 0) {
@@ -176,6 +181,9 @@ void D3D11CommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount, 
             ENG_ASSERT_MSG(!p->vsHasMorphStorage || baseVertex == 0,
                            "morph meshes draw with base vertex 0 (SV_VertexID includes it on Vulkan)");
         }
+    }
+    if (drawWithoutPipeline()) {
+        return;
     }
     dev_.flushTransient();
     flushVertexBuffers();

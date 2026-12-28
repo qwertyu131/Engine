@@ -67,6 +67,9 @@ Result<std::vector<BindGroupLayout>> deriveBindGroupLayouts(const ShaderReflecti
 // resource <name>", "bind group space <S> entry <name> must be a <kind>".
 Result<std::vector<size_t>> matchBindGroupEntries(const BindGroupLayout& layout, const BindGroupDesc& desc);
 
+class IForeignAccess; // Foreign.h (plan F9 Task 2)
+class IVulkanNeeds;
+
 struct DeviceDesc {
     Backend backend = Backend::Vulkan;
     bool validation = true;
@@ -76,6 +79,9 @@ struct DeviceDesc {
     bool warp = false;            // D3D11 / D3D12: WARP software rasterizer
     int adapterIndex = -1;        // -1 = default adapter (Vulkan: first discrete GPU, else the first device)
     int d3d11FeatureLevelCap = 0; // 0 = highest; 0xa000 = FL10_0 (plan F2 Task 7)
+    // Vulkan only (plan F9 Task 2): what foreign libraries need enabled; read during createDevice only. A need that
+    // cannot be met is dropped with its reason (IForeignAccess::vulkanNeedsMissing) and never fails the device.
+    std::span<IVulkanNeeds* const> vulkanNeeds;
 };
 
 class ICommandList {
@@ -178,6 +184,8 @@ public:
     // DeviceCaps::timestampQueries. The backend brackets every frame itself; reading never waits for the GPU. Initial-data
     // uploads and readbacks are not part of a frame.
     virtual double gpuFrameMs() const = 0;
+    // Plan F9 Task 2 (Foreign.h): recording by native code. Null: the backend has none. Owned by the device.
+    virtual IForeignAccess* foreign() { return nullptr; }
 };
 
 // Exit 3 if the backend is not compiled into this build or not available on this machine.

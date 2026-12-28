@@ -19,6 +19,8 @@ inline const char* stateName(rhi::ResourceState s) {
     case rhi::ResourceState::CopySrc: return "CopySrc";
     case rhi::ResourceState::CopyDst: return "CopyDst";
     case rhi::ResourceState::Present: return "Present";
+    case rhi::ResourceState::ComputeRead: return "ComputeRead";
+    case rhi::ResourceState::ComputeWrite: return "ComputeWrite";
     }
     return "?";
 }

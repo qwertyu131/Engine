@@ -261,6 +261,7 @@ if(TARGET shaders)
         rhi/test_dynamic_buffer.cpp
         rhi/test_gpu_time.cpp
         rhi/test_compute.cpp
+        rhi/test_foreign.cpp
         rhi/SceneProbes.h
         common/CrashReport.h
         common/CrashReport.cpp)
@@ -312,6 +313,17 @@ if(TARGET shaders)
         set_tests_properties(unit.rhi.d3d12 PROPERTIES TIMEOUT 1197)
         set_tests_properties(unit.rhi.d3d12-warp PROPERTIES TIMEOUT 852)
     endif()
+    # Plan F9 Task 2: suite rhi.foreign in its own entries, so that a gate can run it alone (ASan). Not on FL10_0: no
+    # storage textures there.
+    foreach(b vulkan d3d11 d3d11-warp d3d12 d3d12-warp)
+        if(b IN_LIST rhi_backends)
+            add_test(NAME unit.rhi.foreign.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --foreign --no-version=true)
+            set_tests_properties(unit.rhi.foreign.${b} PROPERTIES
+                TIMEOUT 600
+                SKIP_RETURN_CODE 77
+                FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        endif()
+    endforeach()
     set_tests_properties(unit.rhi.shaderlib PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     # ENG_REQUIRE_RHI_BACKENDS (plan F3 Task 1): every required backend has its ctest entry.
     foreach(b IN LISTS ENG_REQUIRE_RHI_BACKENDS)
@@ -1012,12 +1024,12 @@ if(TARGET shaders)
     endif()
 endif()
 
-# --- ASan runtime for the renderer tests (review of the F8 base) --------------------------------------
+# --- ASan runtime for the RHI and renderer tests (review of the F8 base) ------------------------------
 if(ENG_ASAN AND MSVC)
-    # As for unit.asset.* above. Last in this file: every unit.renderer.* test exists here.
+    # As for unit.asset.* above. Last in this file: every unit.rhi.* and unit.renderer.* test exists here.
     get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
     get_property(_eng_tests DIRECTORY PROPERTY TESTS)
-    list(FILTER _eng_tests INCLUDE REGEX "^unit\\.renderer")
+    list(FILTER _eng_tests INCLUDE REGEX "^unit\\.(rhi|renderer)")
     if(_eng_tests)
         set_tests_properties(${_eng_tests} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
     endif()
