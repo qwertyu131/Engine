@@ -82,8 +82,12 @@ endif()
 if(ENG_RHI_METAL)
     target_sources(engine_rhi PRIVATE
         metal/MtlCommon.h
+        metal/MtlCommandList.mm
         metal/MtlDevice.mm
-        metal/MtlFormats.mm)
+        metal/MtlFormats.mm
+        metal/MtlResources.mm
+        metal/MtlUpload.mm
+        metal/MtlValidation.mm)
     target_link_libraries(engine_rhi PRIVATE "-framework Metal" "-framework Foundation")
     target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_METAL=1)
 endif()
