@@ -54,6 +54,7 @@ constexpr std::array<std::string_view, AtomCount> kAtomNames = {
     "XdndLeave", "XdndDrop", "XdndFinished", "XdndSelection", "XdndTypeList", "XdndActionCopy", "text/uri-list", "INCR"};
 
 constexpr uint32_t kXdndVersion = 5;
+constexpr uint32_t kXdndLowest = 3;     // the protocol's own rule: earlier versions are not compatible
 constexpr uint32_t kIconicState = 3;    // ICCCM 4.1.3.1
 constexpr uint32_t kAnswerMs = 1000;    // how long a call waits for the window manager before it returns
 constexpr uint32_t kMaxExtent = 32767;  // coordinates are 16 bits, signed
@@ -186,7 +187,8 @@ public:
         if (clientSize_ == Size{size[0], size[1]}) {
             return;
         }
-        // The next ConfigureNotify tells the result, also when the window manager refuses (ICCCM 4.1.5).
+        // The answer is a new size, or a synthetic ConfigureNotify when the window manager refuses (ICCCM 4.1.5). A real one
+        // with the old size is something else, for example a move.
         resizeAnswered_ = false;
         resizeRequest_ = xcb_configure_window(conn_, window_, XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, size.data())
                              .sequence;
@@ -232,10 +234,10 @@ private:
 
     // --- properties ---
 
-    std::string property(xcb_window_t window, xcb_atom_t name, bool remove = false, xcb_atom_t* type = nullptr) const {
+    std::string property(xcb_window_t window, xcb_atom_t name, xcb_atom_t* type = nullptr) const {
         constexpr uint32_t kMaxWords = 1u << 24;
         const Reply<xcb_get_property_reply_t> reply{xcb_get_property_reply(
-            conn_, xcb_get_property(conn_, remove, window, name, XCB_ATOM_ANY, 0, kMaxWords), nullptr)};
+            conn_, xcb_get_property(conn_, 0, window, name, XCB_ATOM_ANY, 0, kMaxWords), nullptr)};
         if (type) {
             *type = reply ? reply->type : xcb_atom_t{XCB_ATOM_NONE};
         }
@@ -395,7 +397,12 @@ private:
     void onDropMessage(const xcb_client_message_event_t& e) {
         const uint32_t* data = e.data.data32;
         if (e.type == atoms_[XdndEnter]) {
-            dropSource_ = data[0];
+            const uint32_t version = data[1] >> 24; // the source takes the lower one of its own and XdndAware's
+            dropSource_ = version >= kXdndLowest && version <= kXdndVersion ? data[0] : xcb_window_t{XCB_NONE};
+            if (dropSource_ == XCB_NONE) {
+                ENG_LOG_WARN("window: a drag with XDND version {} is ignored", version);
+                return;
+            }
             std::vector<uint32_t> types(data + 2, data + 5);
             if (data[1] & 1u) { // more than three
                 types = values(dropSource_, atoms_[XdndTypeList]);
@@ -423,10 +430,11 @@ private:
         std::vector<std::string> paths;
         if (e.property != XCB_ATOM_NONE) {
             xcb_atom_t type = XCB_ATOM_NONE;
-            const std::string text = property(window_, e.property, true, &type);
+            const std::string text = property(window_, e.property, &type);
             if (type == atoms_[Incr]) { // only for lists larger than one request, 256 KB at least
-                ENG_LOG_WARN("window: the list of dropped files is too long");
+                ENG_LOG_WARN("window: the list of dropped files is too long"); // to delete the property would start the transfer
             } else {
+                xcb_delete_property(conn_, window_, e.property);
                 paths = pathsFromUriList(text);
             }
         }
@@ -458,8 +466,11 @@ private:
         case XCB_MAP_NOTIFY: mapped_ = true; break;
         case XCB_CONFIGURE_NOTIFY: {
             const auto& e = reinterpret_cast<const xcb_configure_notify_event_t&>(event);
-            clientSize_ = {e.width, e.height};
-            resizeAnswered_ |= static_cast<int32_t>(event.full_sequence - resizeRequest_) >= 0;
+            const Size size{e.width, e.height};
+            const bool synthetic = (event.response_type & 0x80u) != 0;
+            resizeAnswered_ |= static_cast<int32_t>(event.full_sequence - resizeRequest_) >= 0 &&
+                               (synthetic || size != clientSize_);
+            clientSize_ = size;
             break;
         }
         case XCB_PROPERTY_NOTIFY:
