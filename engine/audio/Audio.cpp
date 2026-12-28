@@ -174,11 +174,14 @@ Result<std::unique_ptr<Audio>> createWithBackend(const AudioDesc& desc, std::uni
     return AudioAccess::make(std::move(impl));
 }
 
-Result<std::unique_ptr<Audio>> Audio::create(const AudioDesc& desc) {
-    if (auto error = descError(desc)) { // before a device is touched
+Result<std::unique_ptr<Audio>> Audio::create(const AudioDesc& wanted) {
+    if (auto error = descError(wanted)) { // before a device is touched
         return std::unexpected(Error{2, std::move(*error)});
     }
-    registerCVars();
+    AudioDesc desc = wanted;
+    if (desc.output == Output::System && !readCVars().enable) { // au.Enable 0: the program runs on, silent and without a device
+        desc.output = Output::Null;
+    }
     std::unique_ptr<IBackend> backend;
     if (desc.output == Output::Null) {
         backend = createNullBackend(desc.sampleRate, desc.channels);

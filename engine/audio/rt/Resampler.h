@@ -44,6 +44,7 @@ public:
 
     double position() const noexcept { return static_cast<double>(base_) + phase_; } // not folded
     bool ended() const noexcept;
+    ISourceStream* stream() const noexcept { return source_.stream; } // null = a sound in memory
 
 private:
     uint32_t fetch(float* out, uint32_t frames) noexcept; // the next ones, in order

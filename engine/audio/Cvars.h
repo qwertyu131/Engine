@@ -3,6 +3,10 @@
 #include <cstdint>
 #include <string>
 
+namespace eng {
+class CVarRegistry;
+}
+
 namespace eng::audio {
 
 struct CvarValues { // the defaults of the cvars
@@ -27,5 +31,7 @@ struct CvarValues { // the defaults of the cvars
 
 // Registers them if needed. Audio::update copies them into Impl::cvars once per frame.
 CvarValues readCVars();
+// The same in a registry of the caller, once per registry: the tests see what an ini does before the registration.
+CvarValues readCVars(CVarRegistry&);
 
 } // namespace eng::audio

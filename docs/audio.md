@@ -1,0 +1,212 @@
+# Audio (`engine::audio`)
+
+A separate, optional library: playback, mixing, effects, 3D sound, offline rendering and the microphone. The renderer does not
+need it, and it does not need the renderer. Headers: `<engine/audio/*.h>`, namespace `eng::audio`, CMake target `engine::audio`,
+option `ENG_AUDIO` (ON on Windows, OFF on the other platforms until their part is built). Version 0.9.0
+(`<engine/audio/Version.h>`), counted apart from the renderer facade.
+
+**The microphone opens only in `Audio::openCapture`.** Creating an `Audio`, listing devices, reading the permission, asking for it
+(`requestMicrophone`) and loading an ini with a device name open nothing.
+
+## Play a sound
+
+```cpp
+#include <engine/audio/Audio.h>
+using namespace eng::audio;
+
+auto created = Audio::create(descFromCVars());          // or Audio::create({}): the system default output
+if (!created) { /* created.error().message, exitCode 2 or 3 */ }
+Audio& audio = **created;
+
+auto step  = audio.loadSound("sounds/step.wav");        // decoded into memory
+auto music = audio.loadSound("sounds/music.ogg", true); // decoded while it plays
+if (!step || !music) { /* the error names the reason */ }
+auto effects = audio.createBus("effects");
+(void)audio.play(*music, {.volume = 0.5f, .loop = true, .fadeInSeconds = 1.0f});
+(void)audio.play(*step, {.bus = *effects, .spatial = Spatial{.position = {2, 0, -1}}});
+
+// once per frame
+audio.update(frameSeconds);
+for (const Event& e : audio.takeEvents()) { /* VoiceEnded, OutputChanged, ... */ }
+```
+
+A computer without a sound device is no error: `state()` is `NoDevice`, the clock runs on, voices keep their time, and the output
+starts when a device appears.
+
+## Record
+
+```cpp
+if (audio.microphonePermission() == MicPermission::NotAsked) {
+    audio.requestMicrophone();      // the answer comes later as the event MicPermissionChanged
+}
+auto mic = audio.openCapture();     // from here on the microphone is open
+if (!mic) { /* e.g. "microphone: access denied by the system (Settings: ms-settings:privacy-microphone)" */ }
+(void)(*mic)->startRecording({.path = "Saved/Recordings/take.wav"});   // 16-bit WAV; the directory must exist
+// ... update() each frame; (*mic)->level() for a meter, (*mic)->read(buffer) for the samples ...
+auto info = (*mic)->stopRecording();                                   // frames, seconds, lost frames
+audio.closeCapture(*mic);           // closed; the pointer is no longer valid
+```
+
+- One capture at a time. A refusal can also come after `openCapture`: `state()` is then `Failed`, `failure()` and `message()` say why,
+  and there is one event `CaptureFailed`. Close it in that case too.
+- `CaptureState::Stopped` is reserved: nothing in the library sets it. A capture is `Opening`, `Running` or `Failed` until
+  `closeCapture`.
+- `read`, a recording and the monitor each have their own buffer, so a slow reader does not damage a recording.
+- A recording never overwrites a file unless `overwrite` is set, and stays readable when the program is killed: at most the last
+  second is missing. `Pcm16` and `Pcm24` clamp to -1..1; `Float32` keeps every value as it came.
+- `setMonitor(bus, volume)` lets the user hear the microphone. It is off until that call, and with loudspeakers it can howl.
+- Echo cancellation, noise suppression and automatic gain in `CaptureDesc` are wishes. `appliedProcessing()` says what runs; on
+  Windows that is `"none"` today.
+
+## Rules
+
+**Threads.** One thread at a time calls the functions of an `Audio`, of its `Capture` and of `SceneAudio`, as with
+`eng::Renderer`. The library never calls the host from another thread: everything that happens is an event, collected by `update`
+and fetched with `takeEvents`. Call both once per frame; from 4096 waiting events on, new ones are dropped and counted
+(`Stats::droppedEvents`).
+
+**Time.** Sound is made in blocks of 128 frames. What was called since the last `update`, `play` or `render` takes effect together
+at the start of a block. Changes of volume, pan and pitch ramp over 10 ms; the first values of a voice apply at once. `atClock`
+starts a sound at an exact frame of `clock()`. The limiter at the end delays the output by 5 ms (`outputLatencyFrames()`: 240 at
+48 kHz); the delay of the device comes on top.
+
+**Units and axes.** As glTF: metres, seconds, radians, +Y up, right-handed, a listener or node looks along its -Z. Volumes are linear
+(0.5 is -6 dB), levels in effects are in dB. Cone angles are full angles.
+
+**Errors.** A `Result` error has exit code 2 for wrong use and files, 3 for devices and permission. An unknown or ended handle gives
+`false`, an empty value or no effect. Numbers that are not finite are refused and change nothing.
+
+**Real-time safety.** The device's thread takes no lock, allocates nothing and writes no log. Problems there are counted in `stats()`
+and logged by `update`.
+
+## Events
+
+| Event | When | Filled in |
+|---|---|---|
+| `VoiceEnded` | a voice is over, whatever ended it; once per voice | `voice` |
+| `DeviceListChanged` | a device came or went | |
+| `OutputChanged` | the output moved to another device | `text` = its name |
+| `OutputLost` | the output device is gone; the default is tried next | `text` = its name |
+| `StateChanged` | `state()` has another value | |
+| `MicPermissionChanged` | `microphonePermission()` has an answer | |
+| `CaptureStarted`, `CaptureFailed` | the microphone runs, or it was refused or lost | `capture`; `text` = the reason |
+
+## Cvars
+
+Call `registerCVars()` before `Renderer::create`, else the ini layer reports `au.*` as unknown. An ini that was loaded earlier still
+applies.
+
+| Cvar | Default | Range | Effect |
+|---|---|---|---|
+| `au.Enable` | 1 | 0, 1 | 0: the next `create` opens no device and no microphone; the program runs on, silent. `Output::Offline` is not affected |
+| `au.MasterVolume` | 1.0 | 0..4 | live |
+| `au.Mute` | 0 | 0, 1 | live; the sounds go on |
+| `au.MaxVoices` | 64 | 1..256 | live; most voices that are mixed, at most `AudioDesc::voicePool` |
+| `au.Limiter` | 1 | 0, 1 | live; without it there is no delay of 5 ms, and loud sums can clip |
+| `au.DopplerFactor` | 1.0 | 0..10 | live |
+| `au.SpeedOfSound` | 343 | 1..10000 | live, metres per second |
+| `au.DevicePollSeconds` | 1.0 | 0..60 | live; how often the device list is read. 0 = never: then only an unplugged output moves |
+| `au.OutputDevice` | empty | device id | live; empty = the system default |
+| `au.InputDevice` | empty | device id | the next `openCapture` with an empty `device` |
+| `au.SampleRate`, `au.Channels`, `au.BufferMs` | 48000, 2, 20 | 8000..192000; 1, 2, 6, 8; 1..1000 | through `descFromCVars`, the next `create` |
+| `au.Stream.BufferMs` | 500 | 50..5000 | the next streamed voice; how far it is decoded ahead |
+| `au.Asset.MaxDecodedMB` | 512 | 1..4096 | the next sound in memory; stream longer ones |
+
+## Permission for the microphone
+
+| Platform | State before the first use | What the host must do |
+|---|---|---|
+| Windows | `Granted`, `Denied`, `Restricted` or `Unknown`. There is no prompt for desktop programs, only the switch "Let desktop apps access your microphone" | nothing; when it is denied, offer the page `ms-settings:privacy-microphone` |
+| macOS, iOS (not built yet) | `NotAsked` | `NSMicrophoneUsageDescription` in `Info.plist`, or the system ends the program; with the hardened runtime also the entitlement `com.apple.security.device.audio-input` |
+| Android (not built yet) | `NotAsked` | `<uses-permission android:name="android.permission.RECORD_AUDIO"/>` in the manifest, and pass on the answer of the Activity |
+| Web (not built yet) | `NotAsked` or `Unknown` | serve the page by https or from localhost; start sound and ask for the microphone from a click |
+| Linux (not built yet) | `NotRequired` | nothing |
+
+`openCapture` never shows a prompt: in the state `NotAsked` it is an error that names `requestMicrophone`. A prompt that nobody answers
+leaves the state at `NotAsked`.
+
+## Sounds on scene nodes
+
+`SceneAudio` needs no renderer, only a function that gives world matrices. Velocities for the Doppler effect come from the positions
+of two updates; call `teleport()` after a jump.
+
+```cpp
+#include <engine/audio/SceneAudio.h>
+
+SceneAudio sceneAudio(audio);
+auto engineSound = audio.play(*motor, {.loop = true, .spatial = Spatial{}});
+if (engineSound) { sceneAudio.attach(*engineSound, scene, nodeOfTheCar, {.refDistance = 2}); }
+// once per frame, before audio.update
+sceneAudio.listenerFromCamera(camera);
+sceneAudio.update(frameSeconds, [&](eng::SceneHandle s, uint32_t node) -> std::optional<eng::Mat4> {
+    auto m = renderer.nodeWorldMatrix(s, node);
+    return m ? std::optional(*m) : std::nullopt;
+});
+```
+
+A behaviour graph of the scene (KHR_interactivity, `docs/interactivity.md`) starts sounds through its custom events:
+
+```cpp
+for (const eng::GraphEvent& e : renderer.takeGraphEvents(scene)) {
+    if (e.id == "door/open") {                             // a name of your scene
+        if (auto voice = audio.play(*doorSound, {.spatial = Spatial{}})) {
+            sceneAudio.attach(*voice, scene, doorNode);
+        }
+    }
+}
+```
+
+**glTF.** No audio extension of glTF is read. `KHR_audio_graph` is still a proposal and `KHR_audio_emitter` only an open pull request;
+both wait until one is ratified. Sounds are attached by the host, as above.
+
+## Limits
+
+- Formats: WAV (8, 16, 24, 32-bit and float), FLAC, MP3, Ogg Vorbis (no floor 0, no chained files), Ogg Opus. The content decides, not
+  the file name.
+- 1, 2, 6 or 8 output channels in the order FL FR FC LFE BL BR SL SR (6: FL FR FC LFE SL SR). 3D sound pans between the speakers;
+  there is no HRTF yet, so headphones do not tell front from back.
+- At most 32 buses beside the master, 8 effects per bus. The kind of an effect cannot change.
+- When all `virtualVoices` are in use, a new voice needs a higher priority than one that plays; that one ends.
+- A filter and a delay work on each channel alone. A compressor and the limiter have one gain for all channels, taken from the loudest
+  one, so the stereo image does not move. The reverb is one room: a sound on the left is heard on every channel except the LFE channel.
+- When the ceiling of a limiter is lowered while it runs, the output may stay above the new ceiling for up to 240 frames (at 48 kHz)
+  while the ceiling ramps down.
+- `Stats::streamStarved` counts blocks in which a stream had too little data; a larger `au.Stream.BufferMs` helps.
+- Without `update` for a long time, events and the ranking of the voices wait; the sound itself goes on.
+
+## Tests and `audio_lab`
+
+No automated test plays a sound or opens a microphone: the test programs hold no hardware backend. A program that does hold one
+refuses devices while the environment variable `ENG_AUDIO_NO_HARDWARE=1` is set (`Error` with exit code 3); set it for programs under
+test in your own CI too. For repeatable output use `Output::Offline` and `render`.
+
+`audio_lab` (target `audio_lab`) tries the library with real devices. Without an option it prints its help and opens nothing.
+
+```
+audio_lab --list-devices
+audio_lab --play <file> [--loop] [--3d-orbit] [--seconds <s>] [--device <id>]
+audio_lab --tone <hz> [--seconds <s>]              -20 dB
+audio_lab --render <file> --out <wav>              offline, no device
+audio_lab --mic-status | --mic-request             opens no microphone
+audio_lab --record <wav> | --level | --monitor     [--seconds <s>] [--device <id>]
+```
+
+Exit codes: 0, 2 = wrong use or a file, 3 = device or permission. The three modes that use the microphone print `microphone: OPEN` and
+`microphone: CLOSED`. No mode overwrites a file.
+
+### Checks by hand
+
+Lower the volume first. Recordings stay on this computer, in `Saved/Recordings/` (not in git), and can be deleted afterwards.
+
+| # | Action | Expected |
+|---|---|---|
+| M1 | `--list-devices` | your outputs and microphones, one default each; the Windows microphone sign does not appear |
+| M2 | `--tone 440 --seconds 3` | a clean quiet tone, no click at start and end |
+| M3 | `--play <your file> --3d-orbit` | the sound circles around you |
+| M4 | unplug the headphones during M3, plug them in again; then choose another output in the Windows sound settings; then let the computer sleep and wake while it plays, and unplug again | the sound moves to the other device each time, after about 1 s at most; no crash. Sleep and wake while playing, then unplug: no hang |
+| M5 | `--record Saved/Recordings/test.wav --seconds 5`, then `--play` it | your voice, right speed; the Windows sign is on only during these 5 s |
+| M6 | `--level`, speak | the meter follows |
+| M7 | Windows Settings, Privacy, Microphone: turn "Let desktop apps access your microphone" off; `--mic-status`, then `--record` | a refusal with the settings hint, exit 3. If the file is silent instead, note it |
+| M8 | with headphones: `--monitor` for 10 s | you hear yourself with a short delay, no crackling |
+| M9 | web page (when it exists): open, click, allow, record; reload and refuse | sound only after the click; a clear text after the refusal |
+| M10 | optional: Bluetooth headset during M5 | the recording works; the sound quality of the headset may drop (normal for Bluetooth) |

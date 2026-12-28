@@ -16,7 +16,7 @@
 namespace eng::audio {
 
 // For every ma_* configuration that takes allocation callbacks. The test program puts counting ones here before it makes an Audio;
-// else they are miniaudio's defaults.
+// else they are malloc, realloc and free.
 ma_allocation_callbacks& miniaudioAllocations() noexcept;
 
 } // namespace eng::audio

@@ -1,7 +1,8 @@
 // Output devices: default, loss, fallback, events (plan F17 Task 7, decision A8). The microphone is Capture.cpp's.
 //
 // The device list is read on the worker: each au.DevicePollSeconds, and when the backend reports a change. The answer is used by a
-// later update. While there is no device, a Null backend is the clock, so voices go on.
+// later update. While there is no device, a Null backend is the clock, so voices go on. An open and a suspected move read the list
+// once more on the control side, inside create, update or setOutputDevice.
 //
 // The default output is followed here (decision D8): when the list shows another default, it is opened. A backend that moves the
 // output itself reports OutputRerouted, and is then not moved a second time.

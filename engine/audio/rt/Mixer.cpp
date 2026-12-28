@@ -154,6 +154,9 @@ void Mixer::on(const cmd::SetVoicePan& c) noexcept {
 void Mixer::on(const cmd::SeekVoice& c) noexcept {
     if (Voice* v = find(c.voice)) {
         v->source.seek(c.frame);
+        if (ISourceStream* stream = v->source.stream()) { // here and not in Resampler::seek, which the start of a voice uses too
+            stream->seeked();
+        }
         status_[c.voice.slot].write({.generation = v->id.generation,
                                      .seeks = ++v->seeks,
                                      .volume = v->volume.value(),

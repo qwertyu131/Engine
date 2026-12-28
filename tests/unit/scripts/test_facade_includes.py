@@ -8,15 +8,19 @@ Mechanical check, two parts:
     RHI's pipeline, bind-group and command types (engine/rhi/RhiTypes.h, plan F7 Task 9) are internal: no app and no public
     header includes them;
   - CMake: the apps link engine::facade and no other engine:: target.
+  - apps/audio_lab is the program of the audio library (plan F17): it may use engine::audio and <engine/audio/...>, no other app may.
 """
 from __future__ import annotations
 
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 APPS = REPO / "apps"
+AUDIO_APPS = {"audio_lab"}
+AUDIO_HEADERS = REPO / "engine" / "audio" / "include"
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
 INTERNAL = ("core/", "rhi/", "asset/", "scene/", "renderer/", "platform/", "ui/")
@@ -25,8 +29,10 @@ THIRD_PARTY = {"nlohmann/json.hpp"}            # exact names; not an engine head
 GOLDEN_TOOLS = {"Image.h", "Utf8.h"}           # tools/golden (test tooling, not the engine)
 
 
-def include_error(kind: str, name: str, local: set[str]) -> str | None:
+def include_error(kind: str, name: str, local: set[str], app: str = "") -> str | None:
     """Why a host must not write this #include, None when it may. `local`: the header names of the app."""
+    if app in AUDIO_APPS and kind == "<" and name.startswith("engine/audio/") and (AUDIO_HEADERS / name).is_file():
+        return None
     if name.startswith(INTERNAL) or name in MOVED or name.split("/")[-1] == "RhiTypes.h":
         return "engine-internal"
     if kind == '"' and name not in local and name not in GOLDEN_TOOLS:
@@ -47,18 +53,19 @@ def violations() -> list[str]:
             kind, name = m.group(1), m.group(2)
             close = '"' if kind == '"' else ">"
             rel = f"{f.relative_to(REPO).as_posix()}: #include {kind}{name}{close}"
-            if why := include_error(kind, name, local):
+            if why := include_error(kind, name, local, f.relative_to(APPS).parts[0]):
                 bad.append(f"{rel} ({why})")
     return bad
 
 
-def engine_targets() -> list[str]:
+def engine_targets(apps: Path = APPS) -> list[str]:
     out = []
-    for cm in sorted(APPS.rglob("CMakeLists.txt")):
+    for cm in sorted(apps.rglob("CMakeLists.txt")):
+        app = cm.relative_to(apps).parts[0]
         text = cm.read_text(encoding="utf-8")
         for t in re.findall(r"\bengine(?:_|::)[A-Za-z_]+", text):
-            if t not in ("engine::facade", "engine_facade"):
-                out.append(f"{cm.relative_to(REPO).as_posix()}: {t}")
+            if t not in ("engine::facade", "engine_facade") and not (app in AUDIO_APPS and t in ("engine::audio", "engine_audio")):
+                out.append(f"{cm.relative_to(apps.parent).as_posix()}: {t}")
     return out
 
 
@@ -84,6 +91,21 @@ class FacadeIncludes(unittest.TestCase):
                 self.assertIsNotNone(m)
                 self.assertIsNotNone(include_error(m.group(1), m.group(2), {"RhiTypes.h"}))
         self.assertIsNone(include_error("<", "engine/Renderer.h", set()))
+
+    def test_only_audio_lab_uses_the_audio_library(self):
+        header = ("<", "engine/audio/Audio.h", set())
+        self.assertIsNone(include_error(*header, "audio_lab"))
+        self.assertIsNotNone(include_error(*header, "viewer"))
+        self.assertIsNotNone(include_error(*header))
+        self.assertIsNotNone(include_error("<", "engine/audio/NoSuchHeader.h", set(), "audio_lab"))
+        for internal in ("audio/Impl.h", "audio/Backend.h"):
+            self.assertIsNotNone(include_error('"', internal, set(), "audio_lab"))
+        with tempfile.TemporaryDirectory() as d:
+            for app in ("audio_lab", "viewer"):
+                f = Path(d) / "apps" / app / "CMakeLists.txt"
+                f.parent.mkdir(parents=True)
+                f.write_text(f"target_link_libraries({app} PRIVATE engine::audio)\n", encoding="utf-8")
+            self.assertEqual(engine_targets(Path(d) / "apps"), ["apps/viewer/CMakeLists.txt: engine::audio"])
 
     def test_public_headers_hold_no_pipeline_or_command_types(self):
         self.assertTrue((REPO / "engine" / "rhi" / "RhiTypes.h").is_file())

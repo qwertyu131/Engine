@@ -12,7 +12,9 @@ add_executable(audio_unit_tests
     test_spatial.cpp       # audio.spatial         Task 5
     test_scene_audio.cpp   # audio.scene           Task 5
     test_capture.cpp       # audio.capture         Task 6
-    test_device.cpp)       # audio.device          Task 7
+    test_device.cpp        # audio.device          Task 7
+    test_cvars.cpp         # audio.cvars           Task 8
+    test_system.cpp)       # audio.e2e.system      Task 8
 target_link_libraries(audio_unit_tests PRIVATE engine_audio_test doctest::doctest)
 target_compile_definitions(audio_unit_tests PRIVATE ENG_TEST_F17_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f17")
 if(ENG_AUDIO_OPUS)
@@ -24,8 +26,9 @@ else()
     target_compile_options(audio_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 
-# The suites audio.e2e.* need the finished mixer; Task 8 registers them.
-set(ENG_AUDIO_SUITES contract rt mix decode stream fx spatial scene capture device)
+# audio.e2e.*: through Audio and the finished mixer; each in the file of its task.
+set(ENG_AUDIO_SUITES contract rt mix decode stream fx spatial scene capture device cvars
+    e2e.decode e2e.scene e2e.capture e2e.device e2e.system)
 foreach(suite IN LISTS ENG_AUDIO_SUITES)
     add_test(NAME unit.audio.${suite} COMMAND audio_unit_tests --test-suite=audio.${suite} --no-version=true)
     set_tests_properties(unit.audio.${suite} PROPERTIES
@@ -41,3 +44,26 @@ if(ENG_ASAN AND MSVC)
         set_tests_properties(unit.audio.${suite} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
     endforeach()
 endif()
+
+# The program of apps/audio_lab, and the same source without a hardware backend (run_audio_lab.py says which one a test may run).
+# The script sets ENG_AUDIO_NO_HARDWARE itself.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_executable(audio_lab_test "${PROJECT_SOURCE_DIR}/apps/audio_lab/main.cpp")
+target_link_libraries(audio_lab_test PRIVATE engine_audio_test)
+target_compile_options(audio_lab_test PRIVATE $<TARGET_PROPERTY:audio_lab,COMPILE_OPTIONS>)
+function(eng_add_audio_lab_test program)
+    foreach(case IN LISTS ARGN)
+        add_test(NAME audio.lab.${case} COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_audio_lab.py"
+                 --exe "$<TARGET_FILE:${program}>" --case ${case})
+        if(ENG_ASAN AND MSVC)
+            set_tests_properties(audio.lab.${case} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
+        endif()
+    endforeach()
+endfunction()
+eng_add_audio_lab_test(audio_lab render no_option list_blocked)
+eng_add_audio_lab_test(audio_lab_test usage play_blocked null_play null_microphone)
+
+# The cost of the mixer: by hand, in Release, on a quiet machine. Not a ctest.
+add_executable(audio_perf EXCLUDE_FROM_ALL audio_perf.cpp)
+target_link_libraries(audio_perf PRIVATE engine_audio_test)
+target_compile_options(audio_perf PRIVATE $<TARGET_PROPERTY:audio_lab,COMPILE_OPTIONS>)

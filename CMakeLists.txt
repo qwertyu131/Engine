@@ -105,6 +105,9 @@ add_subdirectory(apps/headless)
 if(WIN32)
     add_subdirectory(apps/viewer)
 endif()
+if(ENG_AUDIO)
+    add_subdirectory(apps/audio_lab)
+endif()
 
 # D3D11 VS -> PS linkage checker (plan F2 Task 1; spike tool, not run by ctest). Windows-only, optional.
 if(WIN32)
