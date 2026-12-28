@@ -299,13 +299,14 @@ jobs:
         run: |
           rc=0
           timeout 60 env -u ENG_AUDIO_NO_HARDWARE LD_DEBUG=libs LD_DEBUG_OUTPUT="$PWD/ld-debug" \
-            build/linux-clang/apps/audio_lab/Debug/audio_lab --list-devices > devices.log 2>&1 || rc=$?
+            build/linux-clang/apps/audio_lab/Debug/audio_lab --list-devices > devices.log 2> devices.err || rc=$?
           # What the program looked for at run time, and what it found.
           asked=$(cat ld-debug.* | grep -oE '(find library=|calling init: ).*lib(pulse|asound|jack)[^ ]*' | sort -u || true)
-          text=$(printf 'exit %s\n%s\n%s' "$rc" "$(cat devices.log)" "${asked:-no sound library was looked for}")
+          text=$(printf 'exit %s\n%s\n%s\nstderr:\n%s' "$rc" "$(cat devices.log)" "${asked:-no sound library was looked for}" \
+            "$(cut -c1-160 devices.err | sort | uniq -c | head -20)") # ALSA itself writes there
           printf '%s\n' "$text"
           echo "::notice title=audio_lab --list-devices::${text//$'\n'/%0A}"
-          if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ] || [ -z "$asked" ] || grep -q ENG_AUDIO_NO_HARDWARE devices.log; then
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ] || [ -z "$asked" ] || grep -q ENG_AUDIO_NO_HARDWARE devices.err; then
             echo "::error title=audio_lab --list-devices::needs exit 0 or 3 from the real backend, got $rc"
             exit 1
           fi
@@ -317,5 +318,7 @@ jobs:
             configure.log
             build.log
             ctest.log
+            devices.log
+            devices.err
             build/linux-clang/Testing/Temporary/LastTest.log
           if-no-files-found: warn
