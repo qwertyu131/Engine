@@ -228,7 +228,8 @@ if(TARGET shaders)
     # RHI-only test shaders (plan F4 Task 3: test_dynamic_buffer), outside shaders/library.json so the engine library's
     # compile_shaders counts stay as F3. Same layout as the `shaders` step (ShaderLibrary).
     set(ENG_RHI_TEST_SHADER_DIR "${CMAKE_BINARY_DIR}/shaders_rhi_test")
-    file(GLOB ENG_RHI_TEST_SHADER_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/*")
+    file(GLOB ENG_RHI_TEST_SHADER_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/*"
+        "${PROJECT_SOURCE_DIR}/shaders/test/upscale_pattern.*") # plan F9 Task 3
     add_custom_command(
         OUTPUT "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
         COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
@@ -1034,3 +1035,6 @@ if(ENG_ASAN AND MSVC)
         set_tests_properties(${_eng_tests} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
     endif()
 endif()
+
+# --- upscalers (F9 Task 3) ----------------------------------------------------------------------------
+add_subdirectory(upscale) # after the RHI tests: it uses rhi_test_shaders
