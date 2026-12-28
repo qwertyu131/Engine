@@ -245,7 +245,9 @@ jobs:
           sleep 10
           bash scripts/ci/android_emulator.sh start 35
       - name: The app with the validation layer
-        run: python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/validation --options validation
+        run: >-
+          python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/validation --options validation
+          --model tests/assets/glTF-Sample-Assets/Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb
       - name: The app as on a Vulkan 1.1 phone
         if: ${{ !cancelled() && hashFiles('android-app/validation/engine.log') != '' }}
         run: python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/vulkan11 --options 'validation vulkan11' --quick

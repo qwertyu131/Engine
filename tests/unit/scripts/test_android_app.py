@@ -70,6 +70,12 @@ class ApkTest(unittest.TestCase):
             Path(args[-1 if name == "zipalign" else 3]).write_bytes(Path(args[-2 if name == "zipalign" else 4]).read_bytes())
         elif name == "apksigner" and args[1] == "sign":
             Path(args[args.index("--out") + 1]).write_bytes(Path(args[-1]).read_bytes())
+        elif name == "javac":
+            self.assertTrue(args[-1].endswith("EngineActivity.java"))
+            (Path(args[args.index("-d") + 1]) / "A.class").write_bytes(b"class")
+        elif name == "d8":
+            self.assertTrue(args[-1].endswith("A.class"))
+            (Path(args[args.index("--output") + 1]) / "classes.dex").write_bytes(b"dex")
         elif name == "keytool":
             Path(args[args.index("-keystore") + 1]).write_bytes(b"key")
         return subprocess.CompletedProcess(args, 0, "package: name='eng.viewer'\n", "")
@@ -95,8 +101,8 @@ class ApkTest(unittest.TestCase):
             library = z.getinfo("lib/x86_64/lib.so")
         self.assertEqual(library.compress_type, zipfile.ZIP_STORED)
         self.assertEqual(files[1:], ["Config/DefaultEngine.ini", "Config/DefaultScalability.ini", "models/Box.glb", "shaders/spirv.shaderpack"])
-        self.assertLessEqual({"assets/" + f for f in files[1:]} | {"assets/licenses/lib.txt", "assets/licenses/model-Box.md"}, names)
-        self.assertEqual(self.calls, ["aapt2", "llvm-strip", "zipalign", "keytool", "apksigner", "apksigner", "zipalign", "aapt2"])
+        self.assertLessEqual({"assets/" + f for f in files[1:]} | {"assets/licenses/lib.txt", "assets/licenses/model-Box.md", "classes.dex"}, names)
+        self.assertEqual(self.calls, ["aapt2", "javac", "d8", "llvm-strip", "zipalign", "keytool", "apksigner", "apksigner", "zipalign", "aapt2"])
 
     def test_the_key_stays_and_the_first_line_names_the_content(self):
         def first_line():
@@ -161,6 +167,17 @@ class PictureTest(unittest.TestCase):
         self.assertEqual(android_app.difference(plain, picture(32, 64, lambda x, y: (9, 9, 9))), 255)
         self.assertFalse(android_app.shows_model(corner))
         self.assertTrue(android_app.shows_model(model))
+
+
+class ElementTest(unittest.TestCase):
+    XML = ('<hierarchy><node text="" content-desc="Open a .glb file" bounds="[0,0][0,0]" /><node text="OPEN" bounds="[200,30][300,90]" />'
+           '<node text="a &amp; b.glb" content-desc="" bounds="[0,100][320,140]" /></hierarchy>')
+
+    def test_the_middle(self):
+        self.assertEqual(android_app.element(self.XML, "Open"), (250, 60))
+        self.assertEqual(android_app.element(self.XML, "x", "a & b.glb"), (160, 120))
+        self.assertIsNone(android_app.element(self.XML, "Open a .glb file"))  # not on the screen
+        self.assertIsNone(android_app.element("", "Open"))
 
 
 class FingerTest(unittest.TestCase):

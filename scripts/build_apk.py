@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Packs the Android app (plan F11 Task 7) with the tools of the Android SDK: no Gradle, nothing is downloaded.
+"""Packs the Android app (plan F11 Task 7) with the tools of the Android SDK and a JDK: no Gradle, nothing is downloaded.
 
     python3 scripts/build_apk.py --lib arm64-v8a=<libeng_viewer.so> [--lib x86_64=<...>]... --shaders <dir> --model <file.glb>
         --deps <build dir>/_deps --ndk <NDK> --sdk <ANDROID_HOME> --work <dir> --out engine-viewer.apk [--debuggable]
@@ -159,6 +159,12 @@ def build(o, run=subprocess.run):
          "-A", assets, "--min-sdk-version", MIN_SDK, "--target-sdk-version", TARGET_SDK,
          "--version-code", major * 10000 + minor * 100 + patch, "--version-name", f"{major}.{minor}.{patch}",
          *(["--debug-mode"] if o.debuggable else []))
+    classes = stage / "classes"
+    classes.mkdir()
+    tool("javac", "-source", "11", "-target", "11", "-Xlint:all,-options,-deprecation", "-Werror", "-classpath", platform / "android.jar",
+         "-d", classes, *sorted((REPO / "apps/android/java").rglob("*.java")))
+    tool(tools / ("d8.bat" if os.name == "nt" else "d8"), "--release", "--min-api", MIN_SDK, "--lib", platform / "android.jar",
+         "--output", stage, *sorted(classes.rglob("*.class")))
     with zipfile.ZipFile(base, "a", zipfile.ZIP_STORED) as z:  # not compressed: loaded from the APK itself
         for abi, path in libraries:
             stripped = stage / abi / path.name
@@ -166,6 +172,7 @@ def build(o, run=subprocess.run):
             tool(strip, "--strip-unneeded", "-o", stripped, path)
             check_library(stripped, abi)
             z.write(stripped, f"lib/{abi}/{path.name}")
+        z.write(stage / "classes.dex", "classes.dex")
     aligned = stage / "aligned.apk"
     tool(tools / "zipalign", "-P", 16, "4", base, aligned)
     if not key.is_file():

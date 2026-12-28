@@ -1,4 +1,5 @@
-// The viewer as an Android app (plan F11 Task 7): one model, touched to turn, move and zoom it.
+// The viewer as an Android app (plan F11 Task 7): one model, touched to turn, move and zoom it. EngineActivity.java adds the
+// button that opens a .glb file of the phone.
 //
 // One finger turns the model, two move it, a pinch zooms, a double tap goes back to the start view. The panels of the desktop viewer
 // come with plan F11 Task 8. The data (shader pack, Config/, the model) is in the APK, listed by assets/files.txt
@@ -17,7 +18,9 @@
 
 #include <android/asset_manager.h>
 #include <android/log.h>
+#include <android/looper.h>
 #include <android_native_app_glue.h>
+#include <jni.h>
 #include <sys/system_properties.h>
 #include <unistd.h>
 
@@ -27,9 +30,12 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -152,9 +158,57 @@ eng::Result<Data> unpackData(android_app* app) {
     return data;
 }
 
+// A file from EngineActivity.opened(), on its way from Java's thread to the app's. Only the newest counts.
+struct OpenedFile {
+    fs::path path; // a copy in the cache directory; whoever takes it deletes it
+    std::string name;
+};
+std::mutex openedMutex;
+std::optional<OpenedFile> openedFile;
+ALooper* openedLooper = nullptr; // of the thread to wake
+
+void removeFile(const fs::path& file) {
+    std::error_code ec;
+    fs::remove(file, ec);
+}
+
+// EngineActivity.message(text): a note that the user sees.
+void showMessage(const ANativeActivity* activity, const std::string& text) {
+    JNIEnv* env = nullptr;
+    if (activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) {
+        return;
+    }
+    // NewStringUTF takes no arbitrary bytes; the text can hold a file name.
+    const auto size = static_cast<jsize>(text.size());
+    jbyteArray bytes = env->NewByteArray(size);
+    jclass type = env->GetObjectClass(activity->clazz);
+    jclass stringType = env->FindClass("java/lang/String");
+    jstring charset = env->NewStringUTF("UTF-8");
+    if (bytes && type && stringType && charset) {
+        env->SetByteArrayRegion(bytes, 0, size, reinterpret_cast<const jbyte*>(text.data()));
+        jobject string = env->NewObject(stringType, env->GetMethodID(stringType, "<init>", "([BLjava/lang/String;)V"), bytes, charset);
+        jmethodID message = env->GetMethodID(type, "message", "(Ljava/lang/String;)V");
+        if (string && message) {
+            env->CallVoidMethod(activity->clazz, message, string);
+        }
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+    }
+    activity->vm->DetachCurrentThread(); // frees the local references too
+}
+
 class App {
 public:
-    explicit App(android_app* app) : app_(app) {}
+    explicit App(android_app* app) : app_(app) {
+        const std::lock_guard lock(openedMutex);
+        openedLooper = app->looper;
+    }
+    ~App() {
+        const std::lock_guard lock(openedMutex);
+        openedLooper = nullptr;
+    }
 
     // Until the activity ends (nothing) or something fails.
     eng::Result<void> run() {
@@ -202,16 +256,12 @@ public:
 
         for (const std::string& name : data->files) {
             if (name.starts_with("models/") && (name.ends_with(".glb") || name.ends_with(".gltf"))) {
-                auto asset = renderer_->loadAssetAsync(data->root / name);
-                if (!asset) {
-                    return std::unexpected(asset.error());
-                }
-                asset_ = *asset;
+                ownModel_ = data->root / name;
                 break;
             }
         }
-        if (!asset_) {
-            return std::unexpected(error("the APK has no model"));
+        if (auto r = loadOwnModel(); !r) {
+            return r;
         }
         auto result = loop();
         const eng::Result<void> finished = renderer_->finish();
@@ -261,19 +311,84 @@ private:
 
     float aspect() const { return size_.height ? float(size_.width) / float(size_.height) : 1.0f; }
 
-    eng::Result<void> showWhenLoaded() {
-        const eng::AssetStatus status = renderer_->assetStatus(asset_);
+    eng::Result<void> loadOwnModel() {
+        if (ownModel_.empty()) {
+            return std::unexpected(error("the APK has no model"));
+        }
+        auto asset = renderer_->loadAssetAsync(ownModel_);
+        if (!asset) {
+            return std::unexpected(asset.error());
+        }
+        next_ = *asset;
+        nextName_ = ownModel_.filename().string();
+        return {};
+    }
+
+    // Starts to load a file that the user has chosen; a load that is still running is dropped.
+    eng::Result<void> takeOpenedFile() {
+        std::optional<OpenedFile> file;
+        {
+            const std::lock_guard lock(openedMutex);
+            file.swap(openedFile);
+        }
+        if (!file) {
+            return {};
+        }
+        dropNext();
+        nextName_ = file->name;
+        nextFile_ = file->path;
+        auto asset = renderer_->loadAssetAsync(file->path);
+        if (!asset) {
+            return refuse(asset.error());
+        }
+        next_ = *asset;
+        return {};
+    }
+
+    void dropNext() {
+        if (next_) {
+            renderer_->releaseAsset(next_);
+            next_ = {};
+        }
+        if (!nextFile_.empty()) {
+            removeFile(nextFile_);
+            nextFile_.clear();
+        }
+    }
+
+    // The file cannot be shown: the user hears why and keeps the model that is there, or gets the APK's.
+    eng::Result<void> refuse(const eng::Error& why) {
+        say("cannot open {}: {}", nextName_, why.message);
+        showMessage(app_->activity, "Cannot open " + nextName_ + ": " + why.message);
+        dropNext();
+        changed_ = kSettleFrames;
+        return scene_ ? eng::Result<void>{} : loadOwnModel();
+    }
+
+    // The next model, once it is loaded, takes the place of the one that is shown. An error: the APK's own model is broken.
+    eng::Result<void> showNextWhenLoaded() {
+        const eng::AssetStatus status = renderer_->assetStatus(next_);
         if (status.state == eng::AssetState::Loading) {
             return {};
         }
-        if (status.state != eng::AssetState::Ready) {
-            return std::unexpected(status.error.value_or(error("the model cannot be loaded")));
+        eng::Result<eng::SceneHandle> scene = std::unexpected(status.error.value_or(error("the model cannot be loaded")));
+        if (status.state == eng::AssetState::Ready) {
+            scene = renderer_->instantiate(next_); // makes it the active scene
         }
-        auto scene = renderer_->instantiate(asset_);
         if (!scene) {
-            return std::unexpected(scene.error());
+            if (nextFile_.empty()) {
+                return std::unexpected(scene.error());
+            }
+            renderer_->setActiveScene(scene_);
+            return refuse(scene.error());
         }
+        if (asset_) {
+            renderer_->releaseAsset(asset_);
+        }
+        asset_ = std::exchange(next_, {});
         scene_ = *scene;
+        dropNext(); // the file: the asset holds all of it
+        say("opened {}", nextName_);
         orbit_.reset(renderer_->fitCamera(scene_, aspect()));
         animated_ = !renderer_->activeAnimations(scene_).empty();
         changed_ = kSettleFrames;
@@ -317,7 +432,7 @@ private:
         bool first = true;
         for (;;) {
             // Nothing to draw: no window, or a still picture that is on the screen.
-            const bool idle = !attached_ || (scene_ && !animated_ && changed_ <= 0);
+            const bool idle = !attached_ || (scene_ && !next_ && !animated_ && changed_ <= 0);
             if (idle) {
                 window_->waitEvents(1000);
                 last = Clock::now();
@@ -333,11 +448,14 @@ private:
             if (auto r = followWindow(); !r) {
                 return r;
             }
+            if (auto r = takeOpenedFile(); !r) {
+                return r;
+            }
             const auto events = window_->takeEvents();
             if (scene_) {
                 handle(events);
             }
-            if (scene_ && !animated_ && changed_ <= 0) {
+            if (scene_ && !next_ && !animated_ && changed_ <= 0) {
                 continue;
             }
             const auto now = Clock::now();
@@ -355,8 +473,8 @@ private:
                 first = false;
                 say("first frame presented, validation messages: {}", renderer_->validationErrorCount());
             }
-            if (!scene_) {
-                if (auto r = showWhenLoaded(); !r) {
+            if (next_) {
+                if (auto r = showNextWhenLoaded(); !r) {
                     return r;
                 }
             }
@@ -368,7 +486,10 @@ private:
     android_app* app_;
     std::unique_ptr<eng::platform::Window> window_;
     std::unique_ptr<eng::Renderer> renderer_; // destroyed before the window
-    eng::AssetHandle asset_;
+    eng::AssetHandle asset_, next_; // shown, and still loading
+    fs::path ownModel_; // the one in the APK
+    std::string nextName_;
+    fs::path nextFile_; // the copy to delete; empty for the APK's model
     eng::SceneHandle scene_;
     eng::viewer::Orbit orbit_;
     eng::platform::Window::Size size_;
@@ -380,6 +501,24 @@ private:
 };
 
 } // namespace
+
+extern "C" JNIEXPORT void JNICALL Java_eng_viewer_EngineActivity_opened(JNIEnv* env, jclass, jstring path, jstring name) {
+    const auto text = [env](jstring s) { // Java's modified UTF-8 is enough: a name for the log and a message, a path of our own
+        const char* chars = env->GetStringUTFChars(s, nullptr);
+        std::string out = chars ? chars : "";
+        env->ReleaseStringUTFChars(s, chars);
+        return out;
+    };
+    OpenedFile file{text(path), text(name)};
+    const std::lock_guard lock(openedMutex);
+    if (openedFile) {
+        removeFile(openedFile->path);
+    }
+    openedFile = std::move(file);
+    if (openedLooper) {
+        ALooper_wake(openedLooper);
+    }
+}
 
 void android_main(android_app* app) {
     sendOutputToLog();

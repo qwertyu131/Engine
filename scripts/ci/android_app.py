@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 """Installs the viewer's APK on an emulator and uses it as a person would (plan F11 Task 7).
 
-    python3 scripts/ci/android_app.py engine-viewer.apk --out android-app [--options "validation vulkan11"] [--quick]
+    python3 scripts/ci/android_app.py engine-viewer.apk --out android-app [--model other.glb] [--options "validation vulkan11"] [--quick]
 
 start         the first frame is on the screen: the model in the middle, not one colour
 touch         a finger turns the model, two fingers zoom it, a double tap brings the start view back
+open          the button "Open" and the system's file picker: another model, then a broken file, which changes nothing
 home          20 times to the home screen and back: the same process, the window released and made again
 rotate        the screen turned and turned back: the picture has the new shape
 reopen        a new activity takes the place of the old one in the same process
 --quick       only start
+--model       the file for `open`; without it that check is left out
 Every check prints one line. After each the engine's log must hold no failure and no validation message, and the system no crash.
 Pictures go to --out; small copies of them are printed as base64, to be looked at where only the log can be read.
 Needs `adb root`: two fingers are written to the touch screen's device. Exit code: 0 all passed, 1 not, 2 usage.
 """
 import argparse
 import base64
+import html
 import re
 import struct
 import sys
@@ -27,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import android_run  # noqa: E402
 
 PACKAGE = "eng.viewer"
-ACTIVITY = f"{PACKAGE}/android.app.NativeActivity"
+ACTIVITY = f"{PACKAGE}/{PACKAGE}.EngineActivity"
 
 
 class Failed(Exception):
@@ -126,6 +129,20 @@ def finger_frames(paths, axes):
     return frames
 
 
+# --- the screen's elements --------------------------------------------------------------------------------------------
+
+def element(xml, *texts):
+    """The middle of the first element in a `uiautomator dump` whose text or description is one of `texts`, in any case."""
+    wanted = {t.lower() for t in texts}
+    for node in re.findall(r"<node [^>]*>", xml):
+        attributes = {k: html.unescape(v) for k, v in re.findall(r'([\w-]+)="([^"]*)"', node)}
+        if {attributes.get("text", "").lower(), attributes.get("content-desc", "").lower()} & wanted:
+            box = [int(n) for n in re.findall(r"\d+", attributes.get("bounds", ""))]
+            if len(box) == 4 and box[2] > box[0] and box[3] > box[1]:
+                return (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+    return None
+
+
 # --- the app ----------------------------------------------------------------------------------------------------------
 
 class Phone:
@@ -204,6 +221,27 @@ class Phone:
         self.sh(" ; ".join(f"cat {n} > {device} ; usleep 30000" for n in names))
 
 
+    def tap(self, *texts, seconds=30):
+        """Taps the element with one of these texts as soon as it is there."""
+        end = time.monotonic() + seconds
+        while True:
+            xml = self.sh("rm -f /data/local/tmp/ui.xml; uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null 2>&1 ; "
+                          "cat /data/local/tmp/ui.xml", check=False, timeout=60)
+            if at := element(xml, *texts):
+                self.sh(f"input tap {at[0]} {at[1]}")
+                return
+            if time.monotonic() > end:
+                self.picture("no-element")
+                raise Failed(f"nothing on the screen says {' or '.join(texts)}: " + ", ".join(
+                    t for t in re.findall(r'(?:text|content-desc)="([^"]+)"', xml)))
+            time.sleep(0.5)
+
+    def pick(self, name):
+        """Opens a file of the Download folder with the app's button and the system's picker."""
+        self.tap("Open")
+        self.tap(name)
+
+
 def check_start(phone, o):
     phone.sh(f"am force-stop {PACKAGE}")
     phone.device.call("install", "-r", str(o.apk), timeout=300)
@@ -237,6 +275,30 @@ def check_touch(phone, o):
     if values["turned"] < 2 or values["zoomed"] < 2 or values["back"] > 0.5:
         raise Failed(f"mean differences of the pictures (0..255): {text}")
     return text
+
+
+def check_open(phone, o):
+    pid, before = phone.pid(), phone.still("before-open")
+    broken = o.out / "broken.glb"
+    broken.write_bytes(b"glTF" + bytes(60))
+    phone.sh("mkdir -p /sdcard/Download")
+    phone.device.call("push", str(o.model), "/sdcard/Download/other model ü.glb")
+    phone.device.call("push", str(broken), "/sdcard/Download/broken.glb")
+    phone.pick("other model ü.glb")
+    phone.wait("viewer: opened other model ü.glb", seconds=120)
+    opened = phone.still("opened")
+    if difference(before, opened) < 2 or not shows_model(opened):
+        raise Failed(f"mean difference to the first model {difference(before, opened):.2f}, model {shows_model(opened)}")
+    phone.pick("broken.glb")
+    phone.wait("viewer: cannot open broken.glb")
+    time.sleep(5)  # the message goes away
+    kept = difference(opened, phone.still("after-broken"))
+    if kept > 0.5 or phone.pid() != pid:
+        raise Failed(f"after the broken file: mean difference {kept:.2f}, process {pid} -> {phone.pid()}")
+    left = phone.sh(f"ls /data/data/{PACKAGE}/cache | grep opened || true").split()
+    if left:
+        raise Failed(f"copies that nobody deleted: {left}")
+    return f"another model (difference {difference(before, opened):.2f}); a broken file keeps it ({kept:.2f})"
 
 
 def check_home(phone, o):
@@ -283,7 +345,7 @@ def check_reopen(phone, o):
     return f"the same process {pid}"
 
 
-CHECKS = {"start": check_start, "touch": check_touch, "home": check_home, "rotate": check_rotate, "reopen": check_reopen}
+CHECKS = {"start": check_start, "touch": check_touch, "open": check_open, "home": check_home, "rotate": check_rotate, "reopen": check_reopen}
 
 
 def main(argv):
@@ -292,6 +354,7 @@ def main(argv):
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--options", default="", choices=["", "validation", "vulkan11", "validation vulkan11"])
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--model", type=Path)
     o = ap.parse_args(argv)
     if not o.apk.is_file():
         ap.error(f"no {o.apk}")
@@ -303,7 +366,7 @@ def main(argv):
         return e.code
     failed = 0
     for name, check in CHECKS.items():
-        if o.quick and name != "start":
+        if (o.quick and name != "start") or (name == "open" and not o.model):
             continue
         begin = time.monotonic()
         try:

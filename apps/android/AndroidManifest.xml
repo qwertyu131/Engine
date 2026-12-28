@@ -3,16 +3,27 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="eng.viewer">
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-    <!-- hasCode: no Java. extractNativeLibs: the library is loaded from the APK itself. allowBackup: the app keeps nothing of
+    <!-- extractNativeLibs: the library is loaded from the APK itself. allowBackup: the app keeps nothing of
          the user. configChanges: the activity stays when the screen turns or its size changes. -->
-    <application android:label="Engine" android:hasCode="false" android:extractNativeLibs="false" android:allowBackup="false"
+    <application android:label="Engine" android:extractNativeLibs="false" android:allowBackup="false"
                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-        <activity android:name="android.app.NativeActivity" android:exported="true" android:launchMode="singleTask"
+        <activity android:name="eng.viewer.EngineActivity" android:exported="true" android:launchMode="singleTask"
                   android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|layoutDirection|locale|colorMode">
             <meta-data android:name="android.app.lib_name" android:value="eng_viewer" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- "Open with" in a file manager. Files of unknown type only when their address ends with .glb. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="model/gltf-binary" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*" android:mimeType="application/octet-stream" android:pathPattern=".*\\.glb" />
             </intent-filter>
         </activity>
     </application>

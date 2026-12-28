@@ -22,7 +22,7 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
 INTERNAL = ("core/", "rhi/", "asset/", "scene/", "renderer/", "platform/", "ui/")
 MOVED = {"Scenes.h", "SceneUtil.h", "Ibl.h"}  # the F2 built-in scenes, now engine/renderer/builtin
 THIRD_PARTY = {"nlohmann/json.hpp"}            # exact names; not an engine header (plan F16 Task 6: InteractScript.cpp)
-ANDROID_SYSTEM = {"android/asset_manager.h", "android/log.h", "sys/system_properties.h"}  # the NDK (plan F11 Task 7)
+ANDROID_SYSTEM = {"android/asset_manager.h", "android/log.h", "android/looper.h", "sys/system_properties.h"}  # the NDK (plan F11 Task 7)
 GOLDEN_TOOLS = {"Image.h", "Utf8.h"}           # tools/golden (test tooling, not the engine)
 
 
