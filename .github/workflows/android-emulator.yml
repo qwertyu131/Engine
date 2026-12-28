@@ -103,7 +103,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Tests of the device scripts (no device)
-        run: python3 -m unittest tests/unit/scripts/test_android_run.py tests/unit/scripts/test_android_ci.py tests/unit/scripts/test_android_app.py
+        run: python3 -m unittest tests/unit/scripts/test_android_run.py tests/unit/scripts/test_android_ci.py tests/unit/scripts/test_android_app.py tests/unit/scripts/test_android_golden.py
       - name: The probe
         run: |
           cmake -S tests/tools/android_probe -B build/android-probe -G Ninja -DCMAKE_BUILD_TYPE=Release \

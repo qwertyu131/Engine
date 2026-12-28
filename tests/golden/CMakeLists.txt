@@ -2,10 +2,18 @@
 set(fx "${PROJECT_SOURCE_DIR}/tests/golden/fixtures")
 set(script "${CMAKE_CURRENT_SOURCE_DIR}/cli_exit_code.cmake")
 set(work "${CMAKE_CURRENT_BINARY_DIR}/cli")
+# A program of another system runs through CMAKE_CROSSCOMPILING_EMULATOR (Android: scripts/android_run.py, plan F11 Task 4), which
+# also brings the scratch directory there and back.
+set(runner)
+if(CMAKE_CROSSCOMPILING_EMULATOR)
+    string(REPLACE ";" "|" runner "${CMAKE_CROSSCOMPILING_EMULATOR}")
+    string(REGEX REPLACE "--$" "--sync|@WORK@|--" runner "${runner}")
+    set(runner "-DRUNNER=${runner}")
+endif()
 
 function(golden_cli_test name expect)
     cmake_parse_arguments(PARSE_ARGV 2 T "" "EXPECT_IN_RESULTS;UTF8_FIXTURE" "ARGS")
-    set(defs -DGOLDEN=$<TARGET_FILE:golden> -DEXPECT=${expect} -DWORK=${work}/${name})
+    set(defs -DGOLDEN=$<TARGET_FILE:golden> -DEXPECT=${expect} -DWORK=${work}/${name} ${runner})
     if(T_EXPECT_IN_RESULTS)
         list(APPEND defs -DEXPECT_IN_RESULTS=${T_EXPECT_IN_RESULTS})
     endif()
@@ -58,7 +66,7 @@ endforeach()
 function(headless_cli_test name expect)
     cmake_parse_arguments(PARSE_ARGV 2 T "" "EXPECT_IN_OUTPUT;EXPECT_FILE;EXPECT_REGEX;EXPECT_FILE_REGEX;EXPECT_FILE_REGEX2"
                           "ARGS")
-    set(defs -DTOOL=$<TARGET_FILE:headless> -DEXPECT=${expect} -DWORK=${work}/headless_${name})
+    set(defs -DTOOL=$<TARGET_FILE:headless> -DEXPECT=${expect} -DWORK=${work}/headless_${name} ${runner})
     if(T_EXPECT_IN_OUTPUT)
         list(APPEND defs "-DEXPECT_IN_OUTPUT=${T_EXPECT_IN_OUTPUT}")
     endif()
@@ -228,13 +236,13 @@ if(ENG_RHI_VULKAN)
                       ARGS --backend vulkan --scene ${box} --width 64 --height 64 --animations 5 --out @WORK@/b.png)
     string(REPLACE ";" "|" pins "${eng_f8_pins}")
     add_test(NAME headless.cli.frames_time_step # plan F8 Task 4: the third frame is the one at 0.5 + 2 x 0.1
-             COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:headless> -DWORK=${work}/headless_frames
+             COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:headless> -DWORK=${work}/headless_frames ${runner}
                      "-DARGS_A=${pins}|--backend|vulkan|--scene|${box}|--width|128|--height|128|--time|0.5|--frames|3|--time-step|0.1|--out|@WORK@/a.png"
                      "-DARGS_B=${pins}|--backend|vulkan|--scene|${box}|--width|128|--height|128|--time|0.7|--out|@WORK@/b.png"
                      -DOUT_A=@WORK@/a.png -DOUT_B=@WORK@/b.png
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/headless_same_png.cmake)
     add_test(NAME headless.cli.time_negative_equals_zero
-             COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:headless> -DWORK=${work}/headless_time_negative
+             COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:headless> -DWORK=${work}/headless_time_negative ${runner}
                      "-DARGS_A=${pins}|--backend|vulkan|--scene|${box}|--width|128|--height|128|--time|-5|--out|@WORK@/neg.png"
                      "-DARGS_B=${pins}|--backend|vulkan|--scene|${box}|--width|128|--height|128|--time|0|--out|@WORK@/zero.png"
                      -DOUT_A=@WORK@/neg.png -DOUT_B=@WORK@/zero.png

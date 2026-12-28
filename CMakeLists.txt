@@ -80,8 +80,16 @@ if(ENG_BUILD_SHADERC)
     include(cmake/ShaderTools.cmake)
 endif()
 
+if(ANDROID AND NOT ENG_ANDROID_STATIC_PROGRAMS AND NOT DEFINED CMAKE_CROSSCOMPILING_EMULATOR)
+    # ctest starts the programs on the device or emulator (plan F11 Task 4). After Dependencies.cmake: their checks at configure
+    # time need no device. The time limit of a test is ctest's.
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(CMAKE_CROSSCOMPILING_EMULATOR "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/scripts/android_run.py" --timeout 7200 --)
+endif()
+
 add_subdirectory(engine)
 add_subdirectory(tools/golden)
+set(ENG_PREBUILT_SHADER_DIR "" CACHE PATH "Without shaderc: a directory with the folders shaders and shaders_rhi_test of a build that has it")
 if(ENG_BUILD_SHADERC)
     add_subdirectory(tools/shaderc)
 
@@ -116,6 +124,12 @@ if(ENG_BUILD_SHADERC)
         COMMENT "Compiling RHI shaders (shaders/library.json -> ${ENG_SHADER_LIB_DIR})"
         VERBATIM)
     add_custom_target(shaders ALL DEPENDS "${ENG_SHADER_LIB_DIR}/.stamp")
+elseif(ENG_PREBUILT_SHADER_DIR) # plan F11 Task 4: a target system without a shader compiler
+    set(ENG_SHADER_LIB_DIR "${ENG_PREBUILT_SHADER_DIR}/shaders")
+    if(NOT EXISTS "${ENG_SHADER_LIB_DIR}/spirv.shaderpack")
+        message(FATAL_ERROR "ENG_PREBUILT_SHADER_DIR: no ${ENG_SHADER_LIB_DIR}/spirv.shaderpack")
+    endif()
+    add_custom_target(shaders)
 endif()
 add_subdirectory(apps/headless)
 if(WIN32)

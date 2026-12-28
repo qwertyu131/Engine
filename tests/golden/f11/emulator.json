@@ -1,0 +1,4 @@
+{
+  "comment": "Vulkan golden cases that are over their threshold on the Android emulator (Mesa lavapipe behind gfxstream) for a cause that was found (plan F11 Task 6, decision D8). maxFlip = the measured mean FLIP, rounded up; no threshold of a case is changed. Read by scripts/ci/android_golden.py.",
+  "known": {}
+}

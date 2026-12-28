@@ -1,4 +1,5 @@
 """scripts/android_run.py with a fake adb: paths, exit codes, time limit (plan F11 Task 4). No device."""
+import os
 import subprocess
 import sys
 import tempfile
@@ -53,6 +54,23 @@ class AndroidRunTest(unittest.TestCase):
         ar.Device("adb", run=adb).push(REPO / "tests" / "golden" / "fixtures")
         self.assertIn(["-s", "emulator-5554", "push", "--sync", str(REPO / "tests" / "golden" / "fixtures"),
                        "/data/local/tmp/eng/repo/tests/golden/"], adb.calls)
+
+    def test_a_scratch_directory_goes_there_and_back(self):
+        adb = FakeAdb()
+        work = Path(self.dir.name) / "work"
+        ar.Device("adb", run=adb).run(self.exe, [str(work / "a.png")], sync=work)
+        there = ar.device_path(work)
+        moves = [c[2:] for c in adb.calls if c[2:3] in (["push"], ["pull"])]
+        self.assertEqual(moves[1:], [["push", f"{work}/.", there], ["pull", f"{there}/.", str(work)]])
+        self.assertIn(["-s", "emulator-5554", "shell", f"rm -rf '{there}' && mkdir -p '{there}'"], adb.calls)
+
+    def test_it_starts_in_the_current_directory(self):
+        adb = FakeAdb()
+        before = os.getcwd()
+        self.addCleanup(os.chdir, before)
+        os.chdir(REPO / "tests")
+        ar.Device("adb", run=adb).run(self.exe, [])
+        self.assertTrue(adb.program_line().startswith(f"mkdir -p {ar.ROOT}/repo/tests && cd {ar.ROOT}/repo/tests && "))
 
     def test_time_limit_keeps_the_last_output(self):
         code, out = ar.Device("adb", run=FakeAdb(hang=True)).run(self.exe, [], timeout=5)
