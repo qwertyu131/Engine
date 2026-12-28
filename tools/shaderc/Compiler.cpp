@@ -359,7 +359,7 @@ std::expected<void, std::string> Job::toGlsl(CompileResult& out, uint32_t versio
         // Only ES 3.00 runs on ANGLE on D3D11.
         if (const std::string texture = version == 300 ? implicitLevelInBrokenLoop(out.text) : ""; !texture.empty()) {
             return std::unexpected("target " + toString(req_.target) + ": " + req_.entry + " samples " + texture +
-                                   " with an implicit level in a loop that a break, return or discard can leave: ANGLE on "
+                                   " with an implicit level in a loop with a break, continue, return or discard: ANGLE on "
                                    "D3D11 reads level 0 there");
         }
     }

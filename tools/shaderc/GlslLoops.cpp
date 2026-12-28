@@ -14,7 +14,7 @@ struct Loop {
     size_t open = 0;  // line of `{`
     size_t close = 0; // line of `}`
     std::vector<size_t> breaks;
-    bool left = false; // by a break, a return or a discard
+    bool left = false; // by a break, a continue, a return or a discard
 };
 
 std::vector<std::string> splitLines(const std::string& text) {
@@ -59,6 +59,13 @@ std::vector<Loop> findLoops(const std::vector<std::string>& lines) {
                                                     [](const Scope& x) { return x.loop.has_value() || x.isSwitch; });
             if (inner != scopes.rend() && inner->loop) {
                 loops[*inner->loop].breaks.push_back(i);
+                loops[*inner->loop].left = true;
+            }
+        } else if (s == "continue;") {
+            const auto inner = std::ranges::find_if(scopes.rbegin(), scopes.rend(),
+                                                    [](const Scope& x) { return x.loop.has_value(); });
+            // Not the one at the end of the loop body: SPIRV-Cross writes it, and ANGLE does not count it.
+            if (inner != scopes.rend() && inner != scopes.rbegin()) {
                 loops[*inner->loop].left = true;
             }
         } else if (s.starts_with("return") || s == "discard;") {

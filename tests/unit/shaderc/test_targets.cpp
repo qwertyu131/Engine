@@ -2,6 +2,7 @@
 // orientation of the GLSL ES targets (plan F10 Task 3); how textures and samplers are bound (Task 4); early
 // returns on GLSL ES (Task 6).
 #include "Compiler.h"
+#include "GlslLoops.h"
 #include "Process.h"
 #include "Targets.h"
 #include "Validate.h"
@@ -341,11 +342,24 @@ TEST_CASE("glsl es300: an implicit level in a loop that a break can leave is an 
     const char* file = "tests/unit/shaderc/data/early_return.hlsl";
     auto r = compile(file, "PSLoop", "glsl-es300", {});
     CHECK_FALSE(r.ok);
-    CHECK(r.error == "target glsl-es300: PSLoop samples color_linearClamp with an implicit level in a loop that a break, "
-                     "return or discard can leave: ANGLE on D3D11 reads level 0 there");
+    CHECK(r.error == "target glsl-es300: PSLoop samples color_linearClamp with an implicit level in a loop with a break, "
+                     "continue, return or discard: ANGLE on D3D11 reads level 0 there");
     CHECK(compile(file, "PSLoop", "glsl-es320", {}).ok);
     auto level = compile(file, "PSLoopLevel", "glsl-es300", {});
     CHECK_MESSAGE(level.ok, level.error);
+
+    // What ANGLE does, seen in its HLSL: a `continue` counts too, unless it is the end of the loop body as in PSLoopLevel. A
+    // `break` of a switch does not count.
+    const auto loop = [](const std::string& statement) {
+        return implicitLevelInBrokenLoop("void main()\n{\n    for (int i = 0; i < n; i++)\n    {\n        " + statement +
+                                         "\n        c += texture(t, uv);\n    }\n}\n");
+    };
+    for (const char* way : {"break;", "continue;", "return;", "discard;"}) {
+        CAPTURE(way);
+        CHECK(loop("if (i == 3)\n        {\n            " + std::string(way) + "\n        }") == "t");
+    }
+    CHECK(loop("switch (i)\n        {\n            default:\n            {\n                break;\n            }\n        }") == "");
+    CHECK(loop("switch (i)\n        {\n            default:\n            {\n                continue;\n            }\n        }") == "t");
 }
 
 TEST_CASE("glsl: vertex output is flipped") {

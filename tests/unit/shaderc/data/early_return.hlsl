@@ -1,5 +1,5 @@
-// shaderc test fixture (plan F10 Task 6): what ANGLE does with loops on D3D11. In a loop that a `break`, a `return` or a
-// `discard` can leave it reads every texture at level 0, and SPIRV-Cross writes an early return as such a loop.
+// shaderc test fixture (plan F10 Task 6): what ANGLE does with loops on D3D11. In a loop with a `break`, `continue`,
+// `return` or `discard` it reads every texture at level 0, and SPIRV-Cross writes an early return as such a loop.
 Texture2D<float4> color : register(t0, space0);
 SamplerState linearClamp : register(s1, space0);
 cbuffer Params : register(b2, space0)

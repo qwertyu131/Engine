@@ -50,6 +50,7 @@ export function parseArgs(argv) {
 }
 
 class TimeoutError extends Error {}
+class CrashError extends Error {}
 
 /** Runs `check(call)` on a page of the first mode with the hardware adapter; call(fn, ...args) runs fn in the page.
  *  check returns the number of errors. Resolves to the exit code: 0 no error, 1 errors or a dead Firefox, 2 a usage error,
@@ -82,13 +83,20 @@ export async function runCheck({ argv, backend, target, prepare, check }) {
     const reasons = [];
     for (const mode of options.modes) {
       const { browser, version, pid } = await launchFirefox({ mode, exe: options.firefox });
-      const gone = new Promise((_, reject) => { browser.once('disconnected', () => reject(new Error('Firefox ended during the check (crash)'))); });
+      const gone = new Promise((_, reject) => { browser.once('disconnected', () => reject(new CrashError('Firefox ended during the check (crash)'))); });
       gone.catch(() => {});
       const guarded = (promise) => Promise.race([promise, gone, limit]);
       try {
         const page = await guarded(browser.newPage());
         await guarded(page.goto(`${server.url}/harness.html`, { waitUntil: 'load' }));
-        const id = await guarded(page.evaluate(async (b) => (await import('/harness.js')).identity(b), backend));
+        let id;
+        try {
+          id = await guarded(page.evaluate(async (b) => (await import('/harness.js')).identity(b), backend));
+        } catch (e) {
+          if (backend !== 'webgpu' || !(e instanceof CrashError)) throw e;
+          reasons.push(`${mode}: Firefox ended at the request for an adapter`); // that is how it refuses a software adapter
+          continue;
+        }
         const { spawnargs } = browser.process();
         log(JSON.stringify({ firefox: version, mode, backend, ...id, pid, profile: spawnargs[spawnargs.indexOf('--profile') + 1] }));
         const reason = judge(backend, id);
