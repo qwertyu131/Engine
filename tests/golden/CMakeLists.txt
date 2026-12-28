@@ -420,6 +420,17 @@ if(ENG_BUILT_RHI_BACKENDS)
     set_tests_properties(headless.cli.bench_reference PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
 endif()
 
+# Plan F8 Task 12: the stages of Renderer::instantiate, one line for a glTF scene.
+if(ENG_BUILT_RHI_BACKENDS)
+    set(ms "[0-9]+\\.[0-9]+")
+    headless_cli_test(instantiate_stats 0
+                      EXPECT_REGEX "instantiate_ms=${ms} ibl=${ms} textures=${ms} geometry=${ms} pipelines=${ms}"
+                      EXPECT_FILE @WORK@/box.png
+                      ARGS --backend ${eng_cvars_backend} --scene ${box} --width 64 --height 64 ${eng_f8_pins}
+                           --out @WORK@/box.png)
+    set_tests_properties(headless.cli.instantiate_stats PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
+endif()
+
 # Plan F5 Task 6: --autodetect prints the benchmark result and applies the level at UserIni before rendering (the dumped
 # sg.ShadowQuality comes from UserIni); without a GPU backend it is a usage error.
 headless_cli_test(autodetect_needs_gpu 2 EXPECT_IN_OUTPUT "--autodetect needs a GPU backend"

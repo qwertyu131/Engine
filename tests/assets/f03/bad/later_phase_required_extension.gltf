@@ -99,12 +99,12 @@
   }
  ],
  "extensionsUsed": [
-  "EXT_lights_image_based"
+  "ENG_test_later_phase"
  ],
  "extensionsRequired": [
-  "EXT_lights_image_based"
+  "ENG_test_later_phase"
  ],
  "extensions": {
-  "EXT_lights_image_based": {}
+  "ENG_test_later_phase": {}
  }
 }

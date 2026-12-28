@@ -119,17 +119,43 @@ jobs:
             third_party/tools/tint
             third_party/tools/downloads
           key: shader-tools-${{ runner.os }}-${{ hashFiles('third_party/tools/tools.lock.json') }}
+      - name: Cached dependency downloads (FetchContent archives and pinned headers, about 18 MB)
+        # Only the downloaded files, not the stamps: CMake checks the hash of each and skips the download.
+        id: cmake-downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/win-msvc/_deps/*-subbuild/*-populate-prefix/src/*
+            !build/win-msvc/_deps/*-subbuild/*-populate-prefix/src/*-stamp
+          key: cmake-downloads-${{ runner.os }}-${{ hashFiles('cmake/Dependencies.cmake') }}
       - name: Configure
         # TIMEOUT_SCALE: software rendering, cmake/TestTimeouts.cmake. 3 tries: FetchContent downloads pinned headers from
         # raw.githubusercontent.com, which answers 503 at times.
         shell: bash
-        run: for i in 1 2 3; do cmake --preset win-msvc -DENG_TEST_TIMEOUT_SCALE=3 && exit 0; sleep $((i * 60)); done; exit 1
+        run: |
+          set -o pipefail
+          for i in 1 2 3; do cmake --preset win-msvc -DENG_TEST_TIMEOUT_SCALE=3 2>&1 | tee configure.log && exit 0; sleep $((i * 60)); done
+          # Readable without a login: the first error lines as one annotation.
+          grep -n -i -A6 'error' configure.log | head -40 | cut -c1-300 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g;s/^/::error title=Configure::/'
+          exit 1
+      - name: Save the dependency downloads (also when a later step fails)
+        if: steps.cmake-downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/win-msvc/_deps/*-subbuild/*-populate-prefix/src/*
+            !build/win-msvc/_deps/*-subbuild/*-populate-prefix/src/*-stamp
+          key: cmake-downloads-${{ runner.os }}-${{ hashFiles('cmake/Dependencies.cmake') }}
       - name: Build (Debug)
         run: cmake --build --preset win-msvc --config Debug
       - name: Interactivity test assets (Khronos, pinned)
         run: python scripts/fetch_assets.py --only interactivity-assets
       - name: Unit tests (ctest; a Skipped shaderc test fails the job)
         shell: pwsh
+        env:
+          # The runners have no GPU. With GPU-based validation the pixel shader compiler of WARP fails on the lit shaders:
+          # the renderer tests on D3D12 keep the debug layer only; the RHI tests keep both.
+          ENG_TEST_D3D12_GBV: 0
         run: |
           ctest --preset win-msvc -C Debug -j 2 -I "${{ matrix.shard }},,11" --output-junit "$PWD/junit.xml" 2>&1 | Tee-Object -FilePath ctest.log
           $ctestExit = $LASTEXITCODE

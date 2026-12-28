@@ -21,6 +21,7 @@
 #include <engine/rhi/DeviceCaps.h>
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -62,6 +63,8 @@ struct ResolveInput {
     // Plan F6b Task 3: the scene's splats (Splats.h splatTotals): their number and highest SH degree. 0 = no scene.
     uint64_t splatCount = 0;
     int splatDegree = 0;
+    // Plan F8 Task 9: the scene has an EXT_lights_image_based light that can be used. Not set = no scene.
+    std::optional<bool> sceneLight = {};
 };
 
 // Rows in CapabilityTable.cpp order, then the dynamic Off rows. Never an empty detail for Fallback / Off; ids unique.

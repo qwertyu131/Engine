@@ -64,7 +64,8 @@ Result<void> TransmissionPass::ensure(IDevice& device, const TransmissionSetting
 }
 
 Result<FgTexture> TransmissionPass::addPasses(FrameGraph& graph, const std::array<float, 4>& clear,
-                                              const std::array<FgTexture, 2>& shadowAtlases, FgExecute drawScene) {
+                                              const std::array<FgTexture, 2>& shadowAtlases, FgExecute drawScene,
+                                              const std::function<void(FgTexture target, FgTexture depth)>& more) {
     if (!target_) {
         return std::unexpected(Error{2, "transmission pass: addPasses before ensure"});
     }
@@ -79,7 +80,7 @@ Result<FgTexture> TransmissionPass::addPasses(FrameGraph& graph, const std::arra
         c.cmd().setViewport({0.0f, 0.0f, float(size), float(size), 0.0f, 1.0f});
         c.cmd().setScissor({0, 0, size, size});
         Result<void> drawn = draw(c);
-        recorded_ = std::chrono::steady_clock::now();
+        markRecorded();
         return drawn;
     });
     copy.color(target, FgLoad::Clear, clear).depth(depth, FgLoad::Clear);
@@ -88,10 +89,13 @@ Result<FgTexture> TransmissionPass::addPasses(FrameGraph& graph, const std::arra
             copy.read(shadows);
         }
     }
+    if (more) {
+        more(target, depth);
+    }
     if (settings_.mips) {
         graph.raw("transmission.mips", [this, target](FgContext& c) -> Result<void> {
                  c.cmd().generateMips(c.texture(target));
-                 recorded_ = std::chrono::steady_clock::now();
+                 markRecorded();
                  return {};
              })
             .use(target, FgAccess::Color)

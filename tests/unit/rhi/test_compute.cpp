@@ -284,6 +284,48 @@ TEST_CASE("compute: a dispatch with allocTransient uniforms fills 100,000 elemen
     CHECK(d.validationErrorCount() == 0);
 }
 
+TEST_CASE("compute: a draw reads what a dispatch wrote after an earlier draw with the same bind group") {
+    // The group is bound before the first draw and only named again after the dispatches, so a backend that skips the bind of
+    // a bound group must still let the draw see the new data (D3D12: the root argument promises static data while it is set).
+    auto dev = makeDevice();
+    IDevice& d = *dev;
+    const PipelineHandle fill = computePipeline(d, "compute_fill", "CSFill");
+    const PipelineHandle view = viewPipeline(d, "VSValue", "PSValue");
+    const uint32_t first = 0xFF102030u;
+    const BufferHandle b = storageBuffer(d, 4, std::as_bytes(std::span<const uint32_t>(&first, 1)));
+    BindGroupDesc g;
+    g.pipeline = view;
+    g.space = 3;
+    g.entries = {{"viewValues", whole(b)}};
+    const BindGroupHandle group = must(d.createBindGroup(g));
+    constexpr uint32_t kDraws = 4, kSize = 8;
+    const auto value = [&](uint32_t i) { return first + i * 0x00112233u; };
+    std::vector<TextureHandle> targets;
+    ICommandList& cmd = d.beginFrame();
+    for (uint32_t i = 0; i < kDraws; ++i) {
+        if (i > 0) {
+            bufferBarrier(cmd, b, BufferState::ShaderRead, BufferState::ShaderWrite);
+            cmd.setPipeline(fill);
+            bind(d, cmd, fill, {{"FillParams", transient(d, FillParams{1, 0, value(i), 0})}, {"fillOutput", whole(b)}});
+            cmd.dispatch(1, 1, 1);
+            bufferBarrier(cmd, b, BufferState::ShaderWrite, BufferState::ShaderRead);
+        }
+        targets.push_back(target(d, kSize, kSize));
+        beginTarget(cmd, targets[i], kSize, kSize);
+        cmd.setPipeline(view);
+        cmd.setBindGroup(3, group);
+        cmd.draw(3, 1, 0, 0);
+        endTarget(cmd, targets[i]);
+    }
+    must(d.submitAndWait());
+    for (uint32_t i = 0; i < kDraws; ++i) {
+        CAPTURE(i);
+        const std::vector<uint32_t> px = readElements(d, targets[i], kSize * kSize);
+        checkEqual(px, std::vector<uint32_t>(px.size(), value(i)));
+    }
+    CHECK(d.validationErrorCount() == 0);
+}
+
 #ifdef _WIN32
 TEST_CASE("compute: a draw's vertex stage reads what a dispatch wrote in the same frame, 10 frames, 2 in flight") {
     auto dev = makeDevice();

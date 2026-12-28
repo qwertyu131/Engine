@@ -126,7 +126,8 @@ AssetUsage fullUsage() {
                         "KHR_materials_variants",
                         "KHR_gaussian_splatting", // plan F6b Task 3
                         // plan F16 Task 6
-                        "KHR_interactivity", "KHR_node_hoverability", "KHR_node_selectability"};
+                        "KHR_interactivity", "KHR_node_hoverability", "KHR_node_selectability",
+                        "EXT_lights_image_based"}; // plan F8 Task 9
     u.pointerKinds = {"node", "material"};
     return u;
 }
@@ -263,6 +264,9 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
         {"EXT_mesh_gpu_instancing", {S::Fallback, S::On, S::On}, // plan F8 Task 7
          {"per-instance draws: no vertex storage buffers", "instanced draws (storage buffer)",
           "instanced draws (storage buffer)"}},
+        {"EXT_lights_image_based", {S::On, S::On, S::On}, // plan F8 Task 9
+         {"the scene's light: specular cube, 9 irradiance coefficients", "the scene's light: specular cube, 9 irradiance coefficients",
+          "the scene's light: specular cube, 9 irradiance coefficients"}},
         // Plan F6 Task 4: one row per material extension; OFF "renders from F6, Task <n>" until its task flips it.
         // Plan F6 Task 5: clearcoat, sheen, specular render (LAYER group).
         {"KHR_materials_clearcoat", {S::On, S::On, S::On},
@@ -371,6 +375,7 @@ TEST_CASE("switching cvars: each row names its cvar") {
         {"KHR_materials_ior", "r.Material.Ior"},
         {"KHR_node_visibility", ""},
         {"EXT_mesh_gpu_instancing", "r.Instancing.Enable"},
+        {"EXT_lights_image_based", "r.IBL.AssetLight"}, // plan F8 Task 9
         // plan F6 Task 4
         {"KHR_materials_clearcoat", "r.Material.Clearcoat"},
         {"KHR_materials_sheen", "r.Material.Sheen"},
@@ -764,6 +769,29 @@ TEST_CASE("r.IBL.DiffuseMode = SH, r.AO.Mode = SSAO; a builtin environment is th
     expectRow(rows, "T2", "IBL", FeatureState::On, "builtin gradient, CPU prefilter");
 }
 
+TEST_CASE("plan F8 Task 9: the rows of a scene with an EXT_lights_image_based light, without one, and with r.IBL.AssetLight = 0") {
+    const AssetUsage u = fullUsage();
+    for (const eng::rhi::DeviceCaps* c : {&caps().t0, &caps().t2}) {
+        CAPTURE(c->tier);
+        ResolveInput in{*c, &u};
+        in.sceneLight = true;
+        std::vector<FeatureStatus> rows = resolveCapabilities(in);
+        expectRow(rows, "any", "EXT_lights_image_based", FeatureState::On, "the scene's light: specular cube, 9 irradiance coefficients");
+        expectRow(rows, "any", "IBL", FeatureState::On, "EXT_lights_image_based: the cube of the asset");
+        expectRow(rows, "any", "IBL diffuse", FeatureState::On, "EXT_lights_image_based: the coefficients of the asset");
+        in.sceneLight = false;
+        rows = resolveCapabilities(in);
+        expectRow(rows, "any", "EXT_lights_image_based", FeatureState::Off, "the scene has no usable light");
+        expectRow(rows, "any", "IBL diffuse", FeatureState::On, "irradiance map");
+        CVarScope s;
+        s.set("r.IBL.AssetLight", "0");
+        in.sceneLight = true;
+        rows = resolveCapabilities(in);
+        expectRow(rows, "any", "EXT_lights_image_based", FeatureState::Off, "r.IBL.AssetLight = 0");
+        expectRow(rows, "any", "IBL diffuse", FeatureState::On, "irradiance map");
+    }
+}
+
 TEST_CASE("TAA and bloom: their disabled value names the cvar") {
     CVarScope s;
     s.set("r.TAA.Enable", "0");
@@ -835,7 +863,7 @@ TEST_CASE("KHR_texture_basisu: T0 / WARP BC1-BC5, T1 / T2 BC7, no compressed for
 
 TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; no pointer Off row (plan F6 Task 9)") {
     AssetUsage u;
-    u.extensionsUsed = {"KHR_materials_transmission", "KHR_animation_pointer", "EXT_lights_image_based", "EXT_unknown_thing"};
+    u.extensionsUsed = {"KHR_materials_transmission", "KHR_animation_pointer", "ENG_test_later_phase", "EXT_unknown_thing"};
     u.pointer = true;
     const std::vector<FeatureStatus> rows = resolve(caps().t1, &u);
     // Plan F6 Task 4: a material extension has its table row (Off until its task renders it), not a dynamic row.
@@ -844,7 +872,7 @@ TEST_CASE("a used later-phase extension is Off \"renders from F<n>\"; no pointer
               "transmission pass: 1024\u00b2, mips, environment + opaque + blend");
     CHECK(std::count_if(rows.begin(), rows.end(),
                         [](const FeatureStatus& f) { return f.feature == "KHR_materials_transmission"; }) == 1);
-    expectRow(rows, "T1", "EXT_lights_image_based", FeatureState::Off, "renders from F8");
+    expectRow(rows, "T1", "ENG_test_later_phase", FeatureState::Off, "renders from F99");
     // Plan F6 Task 9: resolvePointer has no Off rule, so AssetUsage has no pointer Off extensions and the resolver writes
     // no "KHR_animation_pointer: <extension>" row.
     CHECK(std::none_of(rows.begin(), rows.end(),
@@ -880,7 +908,8 @@ TEST_CASE("device table (usage null): every row used = false, no dynamic rows") 
         const std::vector<FeatureStatus> rows = resolve(*c, nullptr);
         // Plan F6 Task 2: + KHR_texture_transform; Task 3: + 5 extension rows; Task 4: "transmission" replaced by one
         // row per material extension (+ 11). Plan F6b Task 3: + KHR_gaussian_splatting. Plan F16 Task 6: + 3.
-        CHECK(rows.size() == 46);
+        // Plan F8 Task 9: + EXT_lights_image_based.
+        CHECK(rows.size() == 47);
         for (const FeatureStatus& r : rows) {
             CAPTURE(r.feature);
             CHECK_FALSE(r.used);
@@ -902,11 +931,12 @@ TEST_CASE("plan F6b Task 3: KHR_gaussian_splatting: sort path, budget, SH degree
     };
     for (const eng::rhi::DeviceCaps* c : {&caps().t1, &caps().t2}) {
         expectRow(splats(*c, 10000, 3), "T1 / T2", "KHR_gaussian_splatting", FeatureState::On,
-                  "GPU sort, 10000 splats, SH degree 3, not visible through transmission");
+                  "GPU sort, 10000 splats, SH degree 3, visible through transmission");
         CVarScope s;
         s.set("r.Splat.SHDegree", "1"); // the evaluated degree: the lower of cvar and file
         expectRow(splats(*c, 10000, 3), "T1 / T2", "KHR_gaussian_splatting", FeatureState::On,
-                  "GPU sort, 10000 splats, SH degree 1, not visible through transmission");
+                  "GPU sort, 10000 splats, SH degree 1, visible through transmission");
+        s.set("r.Transmission.Splats", "0"); // plan F8 Task 11
         expectRow(splats(*c, 10000, 0), "T1 / T2", "KHR_gaussian_splatting", FeatureState::On,
                   "GPU sort, 10000 splats, SH degree 0, not visible through transmission");
         s.set("r.Splat.MaxSplats", "4000");
@@ -960,11 +990,13 @@ TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching 
         {"r.Lighting.Clustered", {"0", "1"}},
         {"r.Lighting.Specular", {"0", "1"}},
         {"r.IBL.DiffuseMode", {"IrradianceMap", "SH"}},
+        {"r.IBL.AssetLight", {"0", "1"}},
         {"r.AO.Mode", {"Material", "SSAO"}},
         {"r.Shadow.Enable", {"0", "1"}},
         {"r.Shadow.PointLights", {"0", "1"}},
         {"r.Shadow.Filter", {"Hard", "PCF", "PCSS"}},
         {"r.Transmission.Quality", {"0", "1", "2", "3"}},
+        {"r.Transmission.Splats", {"0", "1"}},
         {"r.TAA.Enable", {"0", "1"}},
         {"r.Bloom.Quality", {"0", "1", "2", "3"}},
         {"r.ScreenPercentage", {"25", "100", "150", "200"}},
