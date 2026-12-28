@@ -1,9 +1,10 @@
 // The --compare mode of the viewer (plan F8 Task 13). See Compare.h.
 //
-// The renderers draw offscreen and the images come back to the CPU, where FLIP needs them. The window has no swapchain: GDI
-// draws the images, so no third device takes part.
+// The renderers draw offscreen and the images come back to the CPU, where FLIP needs them. The window has no swapchain:
+// paintPanes (Host.h) draws the images, so no third device takes part.
 #include "Compare.h"
 
+#include "Host.h"
 #include "Panels.h"
 #include "Session.h"
 
@@ -20,14 +21,6 @@
 #include <iostream>
 #include <memory>
 #include <utility>
-
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
 
 namespace eng::viewer {
 
@@ -148,57 +141,10 @@ Result<void> saveSideBySide(const fs::path& out, const golden::Image& a, const g
 
 // --- window ---------------------------------------------------------------------------------------
 
-struct Pane {
-    std::string title;
-    const golden::Image* image = nullptr; // null or empty: black
-};
-
-int captionHeight(const platform::Window& window) { return static_cast<int>(24.0f * window.dpiScale()); }
-
-// The panes side by side in equal columns, each under its title; an image is scaled to its column and keeps its shape.
-void paint(const platform::Window& window, const std::vector<Pane>& panes) {
-    const HWND hwnd = static_cast<HWND>(window.nativeHandle());
-    const int width = static_cast<int>(window.size().width), height = static_cast<int>(window.size().height);
-    const int caption = captionHeight(window), count = static_cast<int>(panes.size());
-    const HDC dc = GetDC(hwnd);
-    SetStretchBltMode(dc, HALFTONE);
-    SetBrushOrgEx(dc, 0, 0, nullptr);
-    SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
-    SetTextColor(dc, RGB(230, 230, 230));
-    SetBkColor(dc, RGB(30, 30, 30));
-    for (int i = 0; i < count; ++i) {
-        const Pane& p = panes[static_cast<size_t>(i)];
-        const RECT column{width * i / count, 0, width * (i + 1) / count, height};
-        const RECT title{column.left, 0, column.right, caption};
-        const std::wstring text = golden::fromUtf8(p.title).wstring();
-        ExtTextOutW(dc, title.left + 8, caption / 4, ETO_OPAQUE | ETO_CLIPPED, &title, text.c_str(), static_cast<UINT>(text.size()), nullptr);
-        RECT rest{column.left, caption, column.right, height};
-        const int w = rest.right - rest.left, h = rest.bottom - rest.top;
-        const int savedClip = SaveDC(dc);
-        if (p.image && !p.image->rgba8.empty() && w > 0 && h > 0) {
-            const double scale = std::min(double(w) / p.image->width, double(h) / p.image->height);
-            const int iw = std::max(1, int(p.image->width * scale)), ih = std::max(1, int(p.image->height * scale));
-            const int x = rest.left + (w - iw) / 2, y = rest.top + (h - ih) / 2;
-            struct {
-                BITMAPINFOHEADER header;
-                DWORD masks[3];
-            } info{{sizeof(BITMAPINFOHEADER), p.image->width, -p.image->height, 1, 32, BI_BITFIELDS, 0, 0, 0, 0, 0},
-                   {0x000000FF, 0x0000FF00, 0x00FF0000}}; // RGBA in memory, rows top-down
-            StretchDIBits(dc, x, y, iw, ih, 0, 0, p.image->width, p.image->height, p.image->rgba8.data(),
-                          reinterpret_cast<const BITMAPINFO*>(&info), DIB_RGB_COLORS, SRCCOPY);
-            ExcludeClipRect(dc, x, y, x + iw, y + ih); // only the border below: no flicker
-        }
-        FillRect(dc, &rest, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-        RestoreDC(dc, savedClip);
-    }
-    ReleaseDC(hwnd, dc);
-}
-
 // Both images at full size, or smaller so that the window fits on the desktop.
 platform::Window::Size windowSize(uint32_t width, uint32_t height) {
-    RECT work{0, 0, 1280, 720};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    const double scale = std::min({1.0, (work.right - work.left - 40) / (2.0 * width), (work.bottom - work.top - 100) / double(height)});
+    const platform::Window::Size work = workArea();
+    const double scale = std::min({1.0, (double(work.width) - 40) / (2.0 * width), (double(work.height) - 100) / double(height)});
     return {std::max(1u, static_cast<uint32_t>(2.0 * width * scale)), std::max(1u, static_cast<uint32_t>(height * scale)) + 24};
 }
 
@@ -306,10 +252,10 @@ Result<void> loop(const CompareOptions& o, Sides& sides, platform::Window& windo
             if (difference) {
                 panes.push_back({"difference (FLIP)", result ? &result->diffHeatmap : nullptr});
             }
-            paint(window, panes);
+            paintPanes(window, panes);
         }
         // tests/viewer/run_viewer.py waits on this counter and for the line below.
-        SetPropW(static_cast<HWND>(window.nativeHandle()), L"eng.Viewer.Frames", reinterpret_cast<HANDLE>(static_cast<intptr_t>(frame) + 1));
+        publishFrameCount(window, static_cast<uint64_t>(frame) + 1);
         if (frame == 0) {
             std::printf("viewer: first frame presented\n");
             std::fflush(stdout);

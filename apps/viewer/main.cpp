@@ -104,6 +104,7 @@
 // 5 device lost / GPU error. On exit it prints the frame count, the average fps of the rendered frames and
 // the validation message count. All path arguments are UTF-8 (taken from the wide command line).
 #include "Compare.h"
+#include "Host.h"
 #include "InteractPanel.h"
 #include "Panels.h"
 #include "Session.h"
@@ -133,10 +134,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#define NOMINMAX
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
 
 namespace fs = std::filesystem;
 
@@ -525,8 +522,7 @@ eng::Result<Host> openHost(eng::platform::WindowDesc wd, eng::RendererDesc rd, c
 
 std::string timestamp() {
     const std::time_t t = std::time(nullptr);
-    std::tm tm{};
-    localtime_s(&tm, &t);
+    const std::tm tm = eng::viewer::localTime(t);
     char buf[32];
     std::strftime(buf, sizeof(buf), "%Y%m%d-%H%M%S", &tm);
     return buf;
@@ -1171,9 +1167,7 @@ int run(const std::vector<std::string>& args) {
             if (pending) {
                 ++pending->frames;
             }
-            // The frame counter tests/viewer/run_viewer.py waits on (GetPropW from another process).
-            SetPropW(static_cast<HWND>(host->window->nativeHandle()), L"eng.Viewer.Frames",
-                     reinterpret_cast<HANDLE>(static_cast<intptr_t>(rendered)));
+            eng::viewer::publishFrameCount(*host->window, static_cast<uint64_t>(rendered));
             if (!firstShown && scene) { // the first frame with the scene
                 firstShown = true;
                 std::printf("viewer: first frame presented\n"); // tests/viewer/run_viewer.py waits for it
@@ -1210,7 +1204,9 @@ int run(const std::vector<std::string>& args) {
     return exitCode;
 }
 
-int guardedRun(const std::vector<std::string>& args) {
+} // namespace
+
+int eng::viewer::runViewer(const std::vector<std::string>& args) {
     try {
         return run(args);
     } catch (const std::exception& e) {
@@ -1219,19 +1215,4 @@ int guardedRun(const std::vector<std::string>& args) {
         std::cerr << "viewer: unknown error\n";
     }
     return kExitError;
-}
-
-} // namespace
-
-int wmain(int argc, wchar_t** argv) {
-    std::vector<std::string> args;
-    try {
-        for (int i = 0; i < argc; ++i) {
-            args.push_back(eng::golden::toUtf8(fs::path(argv[i])));
-        }
-    } catch (const std::exception& e) {
-        std::cerr << "viewer: cannot decode command line: " << e.what() << "\n";
-        return kExitError;
-    }
-    return guardedRun(args);
 }
