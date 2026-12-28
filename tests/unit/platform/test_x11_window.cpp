@@ -1,5 +1,6 @@
 // The X11 window (plan F12 Task 5) on a real X server (CI: Xvfb). A second client (X11TestClient.h) sends the events and
 // reads what the server holds. Suite platform.x11_wm needs a window manager as well.
+#include "ScopedVariable.h"
 #include "X11TestClient.h"
 
 #include "core/Log.h"
@@ -10,40 +11,17 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include <chrono>
-#include <cstdlib>
 #include <optional>
+#include <thread>
 
 using namespace eng::platform;
 using eng::platform::test::Reply;
+using eng::platform::test::ScopedVariable;
 using eng::platform::test::X11TestClient;
 using eng::rhi::WindowSystem;
 using Type = InputEvent::Type;
 
 namespace {
-
-class ScopedVariable { // sets (or unsets: null) an environment variable
-public:
-    ScopedVariable(const char* name, const char* value) : name_(name) {
-        if (const char* old = std::getenv(name)) {
-            old_ = old;
-        }
-        assign(value);
-    }
-    ~ScopedVariable() { assign(old_ ? old_->c_str() : nullptr); }
-    ScopedVariable(const ScopedVariable&) = delete;
-    ScopedVariable& operator=(const ScopedVariable&) = delete;
-
-private:
-    void assign(const char* value) {
-        if (value) {
-            setenv(name_, value, 1);
-        } else {
-            unsetenv(name_);
-        }
-    }
-    const char* name_;
-    std::optional<std::string> old_;
-};
 
 WindowDesc desc320x240() {
     WindowDesc d;
@@ -129,6 +107,42 @@ TEST_CASE("a size that somebody else sets") {
     client.sync();
     settle(*w);
     CHECK(w->size() == Window::Size{200, 100});
+}
+
+TEST_CASE("setClientSize: a window manager that moves the window first") {
+    X11TestClient client;
+    if (client.hasWindowManager()) {
+        return; // there can be only one
+    }
+    const auto w = open();
+    const uint32_t redirect = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT;
+    xcb_change_window_attributes(client.conn, client.root, XCB_CW_EVENT_MASK, &redirect);
+    client.sync();
+    bool asked = false;
+    std::thread manager([&] {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!asked && std::chrono::steady_clock::now() < end) {
+            const Reply<xcb_generic_event_t> e{xcb_poll_for_event(client.conn)};
+            if (e && (e->response_type & 0x7F) == XCB_CONFIGURE_REQUEST) {
+                asked = true;
+                const auto& r = reinterpret_cast<const xcb_configure_request_event_t&>(*e);
+                const uint32_t place[] = {7, 9};
+                xcb_configure_window(client.conn, r.window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, place);
+                client.sync();
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                const uint32_t size[] = {r.width, r.height};
+                xcb_configure_window(client.conn, r.window, XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, size);
+                client.sync();
+            } else if (!e) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        }
+    });
+    w->setClientSize(400, 300);
+    const Window::Size size = w->size();
+    manager.join();
+    CHECK(asked);
+    CHECK(size == Window::Size{400, 300});
 }
 
 TEST_CASE("position: the desc's place") {
@@ -346,7 +360,7 @@ TEST_CASE("the window system: desc, then ENG_WINDOW_SYSTEM, then the display var
         }
         {
             const ScopedVariable chosen("ENG_WINDOW_SYSTEM", "wayland");
-            errorOf(d); // no fallback for a choice
+            CHECK(contains(errorOf(d), "wl_display_connect")); // no fallback for a choice
         }
         const ScopedVariable chosen("ENG_WINDOW_SYSTEM", "mir");
         CHECK(errorOf(d) == "window: ENG_WINDOW_SYSTEM must be x11 or wayland, got 'mir'");
@@ -361,7 +375,7 @@ TEST_CASE("the window system: desc, then ENG_WINDOW_SYSTEM, then the display var
         eng::log::setSink({});
         REQUIRE_MESSAGE(w.has_value(), (w ? std::string() : w.error().message));
         CHECK(((*w)->windowSystem() == WindowSystem::Xcb));
-        CHECK_MESSAGE(contains(log, "window: wayland unavailable ("), log);
+        CHECK_MESSAGE(contains(log, "window: wayland unavailable (wl_display_connect failed"), log);
         CHECK_MESSAGE(contains(log, "), using x11"), log);
 
         const ScopedVariable display("DISPLAY", nullptr);
@@ -436,7 +450,7 @@ public:
             if (e->response_type == XCB_SELECTION_REQUEST) {
                 const auto& r = reinterpret_cast<const xcb_selection_request_event_t&>(*e);
                 CHECK(r.target == type_);
-                xcb_change_property(client.conn, XCB_PROP_MODE_REPLACE, r.requestor, r.property, type_, 8,
+                xcb_change_property(client.conn, XCB_PROP_MODE_REPLACE, r.requestor, r.property, answerType ? answerType : type_, 8,
                                     static_cast<uint32_t>(data_.size()), data_.data());
                 xcb_selection_notify_event_t n{};
                 n.requestor = r.requestor;
@@ -451,6 +465,7 @@ public:
     }
 
     X11TestClient client;
+    xcb_atom_t answerType = XCB_ATOM_NONE; // of the data, when it is not the type that was asked for
 
 private:
     void answers() { // the window has handled the last message, and what it sent is in this client's queue
@@ -518,6 +533,29 @@ TEST_CASE("drag and drop of files (XDND 5)") {
         REQUIRE(finished);
         CHECK(finished->type == source.client.atom("XdndFinished"));
         CHECK((finished->data.data32[1] & 1) == 0);
+        CHECK(w->takeDroppedFiles().empty());
+    }
+    SUBCASE("data in parts (INCR) is refused, and the transfer does not start") {
+        DragSource source(*w, "text/uri-list", std::string("\0\0\x10\0", 4)); // the size, at least
+        source.answerType = source.client.atom("INCR");
+        source.send("XdndEnter", {0, 5u << 24, source.client.atom("text/uri-list")});
+        source.send("XdndDrop", {});
+        const auto finished = source.answer();
+        REQUIRE(finished);
+        CHECK(finished->type == source.client.atom("XdndFinished"));
+        CHECK((finished->data.data32[1] & 1) == 0);
+        CHECK(w->takeDroppedFiles().empty());
+        CHECK_FALSE(source.client.property(idOf(*w), "XdndSelection").empty()); // to delete it is the start signal
+    }
+    SUBCASE("a version that this window does not speak") {
+        DragSource source(*w, "text/uri-list", "file:///1\r\n");
+        for (const uint32_t version : {2u, 6u}) {
+            CAPTURE(version);
+            source.send("XdndEnter", {0, version << 24, source.client.atom("text/uri-list")});
+            source.send("XdndPosition", {});
+            source.send("XdndDrop", {});
+            CHECK_FALSE(source.answer());
+        }
         CHECK(w->takeDroppedFiles().empty());
     }
     SUBCASE("a drag that leaves again") {

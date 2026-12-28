@@ -1,6 +1,7 @@
 // Window::create on Linux (plan F12 Task 5): which window system. WindowDesc::system, then the environment variable
 // ENG_WINDOW_SYSTEM (x11 | wayland), then automatic: Wayland when WAYLAND_DISPLAY is set and it works, else X11. A choice that
 // was asked for and fails is an error; the automatic one says in the log why it left Wayland.
+#include "platform/linux/WaylandWindow.h"
 #include "platform/linux/X11Window.h"
 
 #include "core/Log.h"
@@ -12,11 +13,6 @@
 namespace eng::platform {
 
 namespace {
-
-// Plan F12 Task 6.
-rhi::Result<std::unique_ptr<Window>> createWaylandWindow(const WindowDesc&) {
-    return std::unexpected(rhi::Error{rhi::kExitUsage, "window: the Wayland window is not built"});
-}
 
 const char* variable(const char* name) { // null for an empty one too
     const char* value = std::getenv(name);

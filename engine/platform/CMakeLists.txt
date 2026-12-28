@@ -7,6 +7,8 @@ elseif(ENG_X11_FOUND)
     add_library(engine_platform STATIC
         Window.h
         linux/LinuxWindow.cpp
+        linux/WaylandWindow.h
+        linux/WaylandWindow.cpp
         linux/X11Window.h
         linux/X11Window.cpp
         linux/XkbKeys.h
