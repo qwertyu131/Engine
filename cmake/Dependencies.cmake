@@ -152,6 +152,14 @@ endif()
 # renderer, golden and viewer tests, which follow in Task 13. Their own tests are unit.rhi.gles-* and unit.rhi.webgpu.
 option(ENG_RHI_GLES "Build the OpenGL ES RHI backend (GLES 3.2 / WebGL2)" OFF)
 option(ENG_RHI_WEBGPU "Build the WebGPU RHI backend" OFF)
+# The window libraries of Linux (engine/platform, plan F12 Task 5): the system's, linked dynamically. Without them there is no
+# engine_platform; the engine and headless do not need it.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(ENG_X11 QUIET IMPORTED_TARGET GLOBAL xcb xcb-xkb xkbcommon xkbcommon-x11)
+    endif()
+endif()
 set(ENG_BUILT_RHI_BACKENDS)
 if(ENG_RHI_VULKAN)
     list(APPEND ENG_BUILT_RHI_BACKENDS vulkan)

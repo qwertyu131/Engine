@@ -1,9 +1,12 @@
 {
-  "comment": "Every dependency declared in cmake/Dependencies.cmake (plan F7 Task 8). use: linked = part of engine.lib or the apps, its licence is installed as licenses/<name>.txt; test / tool = never shipped. declares: the names in Dependencies.cmake. libs: its static libraries as merged into engine.lib (none for header-only code). files: root deps = <build>/_deps, repo = the source tree; from / to = the licence is a part of that file. tests/install/run_install.py checks all of it.",
+  "comment": "Every dependency declared in cmake/Dependencies.cmake (plan F7 Task 8). use: linked = part of engine.lib or the apps, its licence is installed as licenses/<name>.txt; test / tool = never shipped; system = a library of the Linux distribution, linked dynamically and not shipped. declares: the names in Dependencies.cmake. libs: its static libraries as merged into engine.lib (none for header-only code). files: root deps = <build>/_deps, repo = the source tree; from / to = the licence is a part of that file. tests/install/run_install.py checks all of it.",
   "dependencies": [
     {"name": "bcdec", "use": "test", "declares": ["bcdec"]},
     {"name": "doctest", "use": "test", "declares": ["doctest"]},
     {"name": "spirv-cross", "use": "tool", "declares": ["spirv_cross"]},
+    {"name": "pkg-config", "use": "tool", "declares": ["PkgConfig"]},
+    {"name": "libxcb", "title": "libxcb (MIT)", "use": "system", "declares": ["xcb", "xcb-xkb"]},
+    {"name": "libxkbcommon", "title": "libxkbcommon (MIT)", "use": "system", "declares": ["xkbcommon", "xkbcommon-x11"]},
     {"name": "d3d12-memory-allocator", "title": "D3D12 Memory Allocator (MIT)", "use": "linked", "declares": ["d3d12ma"], "libs": [],
      "files": [{"root": "deps", "path": "d3d12ma-src/LICENSE.txt"}, {"root": "deps", "path": "d3d12ma-src/NOTICES.txt"}]},
     {"name": "draco", "title": "Draco (Apache-2.0)", "use": "linked", "declares": ["draco"], "libs": ["draco"],
