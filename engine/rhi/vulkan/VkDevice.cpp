@@ -24,12 +24,12 @@ namespace eng::rhi::vk {
 
 namespace {
 
-// The Vulkan driver of Google's Android emulator (vulkan.ranchu.so) keeps VK_EXT_debug_utils names in a part of the object that its
+// The Vulkan driver of Google's Android emulator (ro.hardware = ranchu) keeps VK_EXT_debug_utils names in a part of the object that its
 // images and buffers do not have: naming one frees whatever stands behind it, a crash now and then (plan F11 Task 4).
 bool namesBreakTheDriver() {
 #if defined(__ANDROID__)
     char value[PROP_VALUE_MAX] = {};
-    return __system_property_get("ro.hardware.vulkan", value) > 0 && std::string_view(value) == "ranchu";
+    return __system_property_get("ro.hardware", value) > 0 && std::string_view(value) == "ranchu";
 #else
     return false;
 #endif
@@ -499,9 +499,10 @@ Result<void> VulkanDevice::createLogicalDevice() {
         return std::unexpected(vkError("vkCreateDevice", r));
     }
     volkLoadDevice(device_);
-    if (namesBreakTheDriver()) {
+    // Without validation the extension is not enabled. A loader can give the function all the same: Android 10's emulator does, and
+    // ends the process when it is called.
+    if (!validation_ || namesBreakTheDriver()) {
         vkSetDebugUtilsObjectNameEXT = nullptr;
-        ENG_LOG_INFO("vulkan: the emulator's driver cannot store object names, none are given");
     }
     vkGetDeviceQueue(device_, queueFamily_, 0, &queue_);
     if (renderingPath_ == RenderingPath::Dynamic) {

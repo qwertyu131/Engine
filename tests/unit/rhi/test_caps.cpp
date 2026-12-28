@@ -385,6 +385,24 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
 
 } // TEST_SUITE
 
+#if defined(ENG_RHI_HAS_VULKAN)
+TEST_SUITE("rhi.vulkan") {
+
+TEST_CASE("without validation no object gets a debug name: VK_EXT_debug_utils is not enabled then") {
+    DeviceDesc d = currentBackend().desc;
+    d.validation = false;
+    auto dev = createDevice(d);
+    REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
+    CHECK(vkSetDebugUtilsObjectNameEXT == nullptr); // Android 10's emulator gives it and ends the process at the first call
+    TextureDesc td;
+    td.width = td.height = 4;
+    td.debugName = "named";
+    CHECK((*dev)->createTexture(td).has_value());
+}
+
+} // TEST_SUITE
+#endif
+
 #if defined(ENG_RHI_HAS_D3D11)
 TEST_SUITE("rhi.t0") {
 
