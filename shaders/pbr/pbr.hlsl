@@ -15,6 +15,7 @@
 // MATERIAL_DIFFUSE_TRANSMISSION (getDiffuseTransmissionInfo, the IBL term getDiffuseLight(-n), the punctual
 // diffuse_btdf).
 // Plan F8 Task 7: x FG_INSTANCED (key INST, bindings.hlsli OBJECT_WORLD): the vertex stage only.
+// Plan F10 Task 5: PACKED_MATERIAL_TEXTURES (material_slots.hlsli), a define of the web targets, not an axis.
 // alphaMode, double-sided, texture-coordinate sets and KHR_texture_transform are uniforms
 // (Material cbuffer), not defines, to stay within K-A's <= 64 variants per backend.
 #include "../common/bindings.hlsli"
@@ -371,7 +372,7 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
 {
     // getBaseColor(): factor * texture * COLOR_0.
     float4 baseColor = baseColorFactor *
-                       baseColorTexture.Sample(baseColorSampler, textureUV(input, TEX_BASE_COLOR, texCoordSets.x)) *
+                       SAMPLE_MATERIAL(TEX_BASE_COLOR, baseColor, textureUV(input, TEX_BASE_COLOR, texCoordSets.x)) *
                        input.color;
     const uint alphaMode = materialFlags.x;
     if (alphaMode == 0u)
@@ -417,7 +418,7 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
         ng = -ng;
     }
     const float3 normalSample =
-        normalTexture.Sample(normalSampler, textureUV(input, TEX_NORMAL, texCoordSets.z)).rgb;
+        SAMPLE_MATERIAL(TEX_NORMAL, normal, textureUV(input, TEX_NORMAL, texCoordSets.z)).rgb;
     float3 n = ng;
     if (materialFlags.z != 0u && (input.drawFlags & 2u) == 0u)
     {
@@ -427,8 +428,8 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
     }
 
     // getMetallicRoughnessInfo(): B = metal, G = rough.
-    const float4 mrSample = metallicRoughnessTexture.Sample(metallicRoughnessSampler,
-                                                            textureUV(input, TEX_METALLIC_ROUGHNESS, texCoordSets.y));
+    const float4 mrSample = SAMPLE_MATERIAL(TEX_METALLIC_ROUGHNESS, metallicRoughness,
+                                            textureUV(input, TEX_METALLIC_ROUGHNESS, texCoordSets.y));
     const float metallic = clamp(pbrParams.x * mrSample.b, 0.0, 1.0);
     const float perceptualRoughness = clamp(pbrParams.y * mrSample.g, 0.0, 1.0);
 
@@ -442,7 +443,7 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
 #endif
 
     // Occlusion applies to the IBL term only (sampled here, in uniform control flow, for both branches below).
-    float ao = occlusionTexture.Sample(occlusionSampler, textureUV(input, TEX_OCCLUSION, texCoordSets.w)).r;
+    float ao = SAMPLE_MATERIAL(TEX_OCCLUSION, occlusion, textureUV(input, TEX_OCCLUSION, texCoordSets.w)).r;
 #if TIER >= 1
     // Plan F8 Task 10: the occlusion made from the depth of the opaque draws, so not for BLEND.
     [branch] if ((featureFlags.x & FEATURE_SSAO) != 0u && materialFlags.x != 2u)
@@ -478,7 +479,7 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
 #endif
 
     const float3 emissiveSample =
-        emissiveTexture.Sample(emissiveSampler, textureUV(input, TEX_EMISSIVE, texCoordSets2.x)).rgb;
+        SAMPLE_MATERIAL(TEX_EMISSIVE, emissive, textureUV(input, TEX_EMISSIVE, texCoordSets2.x)).rgb;
     // pbrShader: f_emissive = u_EmissiveFactor; MATERIAL_EMISSIVE_STRENGTH: f_emissive *= u_EmissiveStrength (plan F6
     // Task 3; 1 without the extension); HAS_EMISSIVE_MAP: f_emissive *= texture(...).rgb.
     const float3 f_emissive = emissiveFactor.rgb * extParams0.x * emissiveSample;

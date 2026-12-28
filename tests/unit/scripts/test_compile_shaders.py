@@ -1,16 +1,19 @@
 """Tests for scripts/compile_shaders.py (stdlib unittest; the shaderc process is faked).
 
 Run: python -m unittest discover tests   (or: python -m unittest tests/unit/scripts/test_compile_shaders.py)
-The real compile of every permutation is the gate command `python scripts/compile_shaders.py --out <dir>`.
+The real compile of every permutation is the gate command `python scripts/compile_shaders.py --out <dir>`; WebBudgetTest
+compiles the pixel stage of the web keys of pbr (needs a built shaderc).
 """
 from __future__ import annotations
 
 import importlib.util
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
@@ -27,6 +30,33 @@ def _load_module():
 
 cs = _load_module()
 PERMS = REPO / "shaders" / "pbr" / "permutations.json"
+WEB_TARGETS = ("glsl-es300", "glsl-es320", "wgsl")
+
+
+def pbr_jobs(target: str) -> list:
+    return cs.expand_jobs(cs.load_permutations(PERMS), [target])
+
+
+def job_defines(job) -> list[str]:
+    """The --define values of the shaderc command."""
+    cmd = cs.command(Path("shaderc"), job.source, job, Path("out"), None)
+    return [cmd[i + 1] for i, a in enumerate(cmd) if a == "--define"]
+
+
+def defines(shader: str, target: str, key: str) -> list[str]:
+    assert shader == "pbr"
+    return job_defines(next(j for j in pbr_jobs(target) if j.key == key))
+
+
+def all_defines(shader: str, target: str) -> list[str]:
+    assert shader == "pbr"
+    return [d for j in pbr_jobs(target) for d in job_defines(j)]
+
+
+def count(shader: str, target: str) -> int:
+    """Permutation keys per stage."""
+    assert shader == "pbr"
+    return sum(1 for j in pbr_jobs(target) if j.entry == "PSMain")
 
 
 class FakeShaderc:
@@ -58,14 +88,13 @@ class MatrixTest(unittest.TestCase):
         # (2 deform combinations without SKIN x 5), none at T0 ("tierAxisOff"): 30, dxbc 20 + 30 = 50.
         perms = cs.load_permutations(PERMS)
         jobs = cs.expand_jobs(perms)
-        # Plan F6 Task 5: the GLSL ES targets build 12 (no LAYER1, "targetAxisOff"); Task 7: 8 (no TRANS1 either).
-        self.assertEqual(len(jobs), (4 * 30 + 8 + 12 + 50) * 2)
+        # Plan F10 Task 5: glsl-es300 has the 20 of T0, glsl-es320 the 30 of T1 (F6 built neither LAYER1 nor TRANS1 there).
+        self.assertEqual(len(jobs), (5 * 30 + 20 + 50) * 2)
         per = {}
         for j in jobs:
             per[(j.target, j.stage)] = per.get((j.target, j.stage), 0) + 1
         self.assertEqual({k: v for k, v in per.items() if v != 30},
-                         {("dxbc", "vs"): 50, ("dxbc", "fs"): 50, ("glsl-es300", "vs"): 8, ("glsl-es300", "fs"): 8,
-                          ("glsl-es320", "vs"): 12, ("glsl-es320", "fs"): 12})
+                         {("dxbc", "vs"): 50, ("dxbc", "fs"): 50, ("glsl-es300", "vs"): 20, ("glsl-es300", "fs"): 20})
         self.assertEqual(len(per), 14)
         self.assertEqual({t for j in jobs if j.target == "glsl-es300" for t in [j.defines["TIER"]]}, {"0"})
         self.assertEqual({t for j in jobs if j.target == "dxil" for t in [j.defines["TIER"]]}, {"2"})
@@ -94,26 +123,38 @@ class MatrixTest(unittest.TestCase):
         del perms["exclusive"]  # without the rule: 2^6 = 64
         self.assertEqual(len([j for j in cs.expand_jobs(perms, targets=["spirv"]) if j.entry == "PSMain"]), 64)
 
-    def test_glsl_es_targets_build_no_layer_keys(self) -> None:
-        # Plan F6 Task 5 (accepted for F6 only, plan owner decision answer 3, 2026-12-05): GLSL ES flattens (space, index) to
-        # space * 16 + index, and the LAYER bindings (space2 t12..t21, s22..s26) do not fit 16 per space. The
-        # "targetAxisOff" rule drops the LAYER1 define sets of glsl-es300 / glsl-es320; plan F6 Task 7 (the same answer:
-        # "no TRANS1") also the TRANS1 ones (space2 t27..t30, s31, s32): 4 deform x (1 unlit + 1 lit) = 8 per tier there,
-        # + 4 INST1 at T1; every other target keeps 30.
-        perms = cs.load_permutations(PERMS)
-        self.assertEqual({(e["target"], e["axis"]) for e in perms["targetAxisOff"]},
-                         {("glsl-es300", "FG_CLEARCOAT_SHEEN_SPEC"), ("glsl-es320", "FG_CLEARCOAT_SHEEN_SPEC"),
-                          ("glsl-es300", "FG_TRANSMISSION_VOLUME"), ("glsl-es320", "FG_TRANSMISSION_VOLUME")})
-        jobs = [j for j in cs.expand_jobs(perms) if j.entry == "PSMain"]
-        per: dict[str, int] = {}
-        for j in jobs:
-            per[j.target] = per.get(j.target, 0) + 1
-        self.assertEqual(per, {"dxil": 30, "spirv": 30, "msl": 30, "dxbc": 50, "glsl-es320": 12, "wgsl": 30,
-                               "glsl-es300": 8})
-        for j in jobs:
-            if j.target.startswith("glsl-es"):
-                self.assertEqual(j.defines["FG_CLEARCOAT_SHEEN_SPEC"], "0", j.key)
-                self.assertEqual(j.defines["FG_TRANSMISSION_VOLUME"], "0", j.key)
+    def test_key_counts(self) -> None:
+        # Plan F10 Task 5: the packed material slots bring LAYER1 and TRANS1 to the GLSL ES targets, so no target leaves out
+        # an axis: every one has the keys of its tiers.
+        self.assertNotIn("targetAxisOff", cs.load_permutations(PERMS))
+        self.assertEqual({t: count("pbr", t) for t in cs.TARGETS},
+                         {"dxil": 30, "dxbc": 50, "spirv": 30, "msl": 30, "glsl-es300": 20, "glsl-es320": 30, "wgsl": 30})
+
+    def test_packed_only_for_web_targets(self) -> None:
+        self.assertIn("PACKED_MATERIAL_TEXTURES=1", defines("pbr", "wgsl", "T1_SKIN0_MORPH0_UNLIT0_LAYER1_TRANS1_INST0"))
+        self.assertNotIn("PACKED_MATERIAL_TEXTURES=1", defines("pbr", "wgsl", "T1_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0"))
+        for target in ("spirv", "dxbc", "dxil", "msl"):
+            self.assertFalse(any("PACKED" in d for d in all_defines("pbr", target)))
+        for target in WEB_TARGETS:
+            for j in pbr_jobs(target):  # both stages of a key
+                lit_group = "LAYER1" in j.key or "TRANS1" in j.key
+                self.assertEqual(j.defines.get("PACKED_MATERIAL_TEXTURES"), "1" if lit_group else None, j.id)
+                self.assertNotIn("PACKED", j.key)
+
+    def test_target_defines_are_checked(self) -> None:
+        perms = json.loads(PERMS.read_text(encoding="utf-8"))
+        good = {"targets": ["wgsl"], "whenAny": ["FG_TRANSMISSION_VOLUME"], "define": "PACKED_MATERIAL_TEXTURES=1"}
+        perms["targetDefines"] = [good]
+        cs.check_permutations(perms)
+        for change, message in (({"targets": ["hlsl"]}, "unknown target hlsl"), ({"targets": []}, "needs targets"),
+                                ({"whenAny": ["FG_NO_SUCH_AXIS"]}, "unknown axis FG_NO_SUCH_AXIS"),
+                                ({"whenAny": ["TIER"]}, "TIER"), ({"whenAny": []}, "needs whenAny"),
+                                ({"define": "PACKED"}, "'PACKED' is not NAME=VALUE"),
+                                ({"define": "FG_UNLIT=1"}, "FG_UNLIT is an axis")):
+            with self.subTest(change=change):
+                perms["targetDefines"] = [{**good, **change}]
+                with self.assertRaisesRegex(ValueError, f"targetDefines: .*{message}"):
+                    cs.check_permutations(perms)
 
     def test_target_axis_off_names_must_exist(self) -> None:
         perms = json.loads(PERMS.read_text(encoding="utf-8"))
@@ -176,6 +217,55 @@ class MatrixTest(unittest.TestCase):
             cs.check_permutations(perms)
 
 
+@unittest.skipUnless(cs.default_shaderc(), "shaderc not built; ctest unit.shaderc checks the fullest keys")
+class WebBudgetTest(unittest.TestCase):
+    """Plan F10 Task 5: every pbr key fits the 16 textures and 16 samplers per stage that WebGPU, ES 3.0 and WebGL2 promise.
+    Compiles and validates the pixel stage of every web key with the real shaderc."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        out = Path(tmp.name)
+        jobs = [j for t in WEB_TARGETS for j in pbr_jobs(t) if j.entry == "PSMain"]
+        with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 4)) as pool:
+            items = list(pool.map(
+                lambda j: cs.run_job(cs.run_process, cs.default_shaderc(), j.source, j, out, None), jobs))
+        cls.failed = [f"{i['id']}: {i['error']}" for i in items if i["status"] != "ok"]
+        cls.resources = {}
+        for i in items:
+            if i["status"] == "ok":
+                refl = (out / i["output"]).with_suffix(".refl.json").read_text(encoding="utf-8")
+                cls.resources[(i["target"], i["key"])] = json.loads(refl)["resources"]
+
+    def units(self, target: str, key: str) -> list[str]:
+        """What takes a texture unit: a texture, on GLSL ES a (texture, sampler) pair."""
+        out: list[str] = []
+        for r in self.resources[(target, key)]:
+            if r["kind"] == "texture":
+                out += [r["name"]] if target == "wgsl" else [u["uniform"] for u in r["glslUnits"]]
+        return out
+
+    def samplers(self, target: str, key: str) -> list[str]:
+        return [r["name"] for r in self.resources[(target, key)] if r["kind"] == "sampler"]
+
+    def test_every_key_compiles_and_validates(self) -> None:
+        self.assertEqual(self.failed, [])
+        self.assertEqual(len(self.resources), 20 + 30 + 30)
+
+    def test_budget(self) -> None:
+        most: dict[str, tuple[int, int]] = {}
+        for target, key in self.resources:
+            with self.subTest(target=target, key=key):
+                n = (len(self.units(target, key)), len(self.samplers(target, key)))
+                self.assertLessEqual(n[0], 16)
+                self.assertLessEqual(n[1], 16)
+                most[target] = max(most.get(target, (0, 0)), n)
+        # Plan F10 section 1.4: 3 cubes, iblLut, 2 shadow atlases, the transmission target, 8 pairs, at T1 the SSAO target;
+        # the samplers of the environment, the LUT, the shadow atlas and the transmission target, 8 of the pairs.
+        self.assertEqual(most, {"glsl-es300": (15, 12), "glsl-es320": (16, 12), "wgsl": (16, 12)})
+
+
 class RunTest(unittest.TestCase):
     def run_main(self, fake: FakeShaderc, out: Path, extra: list[str] | None = None) -> tuple[int, str]:
         shaderc = out.parent / "shaderc.exe"
@@ -196,17 +286,18 @@ class RunTest(unittest.TestCase):
             # Plan F6 Task 5: the two GLSL ES targets build 12 (no LAYER1): (4 x 20 + 2 x 12 + 40) x 2 = 288.
             # Plan F6 Task 7: 8 (no TRANS1 either): (4 x 20 + 2 x 8 + 40) x 2 = 272.
             # Plan F8 Task 7: + INST1: (4 x 30 + 8 + 12 + 50) x 2 = 380, msl 60.
-            self.assertEqual(s["total"], 380)
-            self.assertEqual(s["ok"], 320)
+            # Plan F10 Task 5: LAYER1 and TRANS1 for GLSL ES (packed slots): (5 x 30 + 20 + 50) x 2 = 440.
+            self.assertEqual(s["total"], 440)
+            self.assertEqual(s["ok"], 380)
             self.assertEqual(s["failed"], [])
             self.assertEqual(len(s["pendingCi"]), 60)
             self.assertTrue(all("msl" in p for p in s["pendingCi"]))
             self.assertIsInstance(s["msTotal"], (int, float))
-            self.assertEqual(len(s["items"]), 380)
+            self.assertEqual(len(s["items"]), 440)
             self.assertEqual(s["items"][0]["bytes"], 10)
             # One output directory per (target, permutation): nothing overwritten.
             dirs = {c[c.index("--out") + 1] for c in fake.calls}
-            self.assertEqual(len(dirs), 190)  # plan F6 Task 5: 160 - 2 GLSL ES x 8 LAYER1; Task 7: - 2 x 4 TRANS1
+            self.assertEqual(len(dirs), 220)  # one per key: 5 x 30 + 20 + 50
             self.assertTrue(all("--validate" in c for c in fake.calls))
 
     def test_failure_exits_1_and_is_listed(self) -> None:
@@ -270,8 +361,7 @@ class LibraryTest(unittest.TestCase):
             # T0 variant (2). Plan F3 Task 7: test/depth_sample 2 targets x 4 entries + its dxbc T0 variant (4);
             # shadow: spirv T2 x 4 + dxbc (T0 + T1) x 4 define sets, 2 entries. Plan F5 Task 5: shadow/tile_clear
             # 2 targets x 2 entries + its dxbc T0 variant (2). Plan F6 Task 5: ibl/prefilter_ggx and ibl/brdf_lut gain
-            # a PSCharlie entry (the sheen cube / LUT): + 2 targets x 2. (spirv / dxbc only: the GLSL ES LAYER rule does
-            # not change this count.) Plan F6b Task 2, 2 targets each: test/compute_fill 2 entries, test/compute_probe 2
+            # a PSCharlie entry (the sheen cube / LUT): + 2 targets x 2. Plan F6b Task 2, 2 targets each: test/compute_fill 2 entries, test/compute_probe 2
             # (its dxil / msl targets are filtered out here), test/buffer_view 5. Plan F6b Task 3: splat/splat and
             # splat/composite, 2 targets x 2 entries + the dxbc T0 variant (2) each. Plan F6b Task 4, 2 targets each:
             # splat/{splat_gpu 2, prepare 1, sort_count 1, sort_scan 3, sort_scatter 1} entries. Plan F8 Task 3:
@@ -317,13 +407,14 @@ class LibraryTest(unittest.TestCase):
         # 26, 6 of them msl, Task 6 20, 4 of them msl,
         # Task 7 (INST1) 132, 24 of them msl, Task 8 (shadow_merged) 8, 2 of them msl, Task 10 (ssao) 16,
         # 4 of them msl. Plan F10 Task 2 adds the web targets of the test shaders: 54 (5 x 3 targets with 2 or 4 entries:
-        # 36; compute_fill, compute_probe and buffer_view 2 targets: 18).
+        # 36; compute_fill, compute_probe and buffer_view 2 targets: 18). Task 5 adds 60: the LAYER1 / TRANS1 keys of pbr for
+        # glsl-es300 (12) and glsl-es320 (18), 2 entries each.
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "lib"
             rc, text = self.run_main(FakeShaderc(), out, ["--library", str(LIBRARY)])
             self.assertEqual(rc, 0, text)
             s = json.loads((out / "summary.json").read_text(encoding="utf-8"))
-            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (831, 715, 0, 116))
+            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (891, 775, 0, 116))
             self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 116)
             by_shader: dict[str, dict[str, set[tuple[str, str]]]] = {}
             for i in s["items"]:

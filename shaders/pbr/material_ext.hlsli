@@ -66,7 +66,12 @@ cbuffer MaterialExt : register(b11, space2)
 };
 #endif
 
+// Plan F10 Task 5: the web targets read the material textures and the lookup tables through these bindings instead of the
+// ones below.
+#include "material_slots.hlsli"
+
 #if FG_CLEARCOAT_SHEEN_SPEC
+#if !PACKED_MATERIAL_TEXTURES
 // LAYER: clearcoat x 3, sheen x 2, specular x 2, iridescence x 2, anisotropy x 1, retroreflection x 1 (plan F6 Task 6);
 // one sampler per extension, except retroreflection, which shares the anisotropy sampler (16-sampler budget). A material
 // whose extension uses several glTF samplers takes the same registers as a list of its distinct samplers instead
@@ -87,13 +92,17 @@ SamplerState sheenSampler : register(s23, space2);
 SamplerState specularSampler : register(s24, space2);
 SamplerState iridescenceSampler : register(s25, space2);
 SamplerState anisotropySampler : register(s26, space2);
+#endif
 // Frame: the sheen Charlie IBL (plan F6 Task 5), sampled through envSampler / brdfLutSampler.
 TextureCube<float4> charlieEnvTexture : register(t6, space0); // u_CharlieEnvSampler
+#if !PACKED_MATERIAL_TEXTURES
 Texture2D<float4> charlieLutTexture : register(t7, space0);   // u_CharlieLUT
 Texture2D<float4> sheenELutTexture : register(t8, space0);    // u_SheenELUT
 #endif
+#endif
 
 #if FG_TRANSMISSION_VOLUME
+#if !PACKED_MATERIAL_TEXTURES
 // TRANS: transmission, thickness (volume), diffuse transmission x 2; the transmission sampler is shared by thickness. Without
 // the LAYER group two of its sampler registers are declared too: with them the four textures can have four samplers.
 Texture2D<float4> transmissionTexture : register(t27, space2);
@@ -105,6 +114,7 @@ SamplerState diffuseTransmissionSampler : register(s32, space2);
 #if !FG_CLEARCOAT_SHEEN_SPEC
 SamplerState clearcoatSampler : register(s22, space2);
 SamplerState sheenSampler : register(s23, space2);
+#endif
 #endif
 // View / pass: the transmission target (u_TransmissionFramebufferSampler, plan F6 Task 7).
 Texture2D<float4> transmissionFramebufferTexture : register(t4, space1);
