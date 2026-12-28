@@ -81,8 +81,11 @@ if(WIN32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND ENG_AUDIO_SOURCES system/PermissionPosix.cpp)
     find_package(Threads REQUIRED)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin") # macOS; miniaudio loads Core Audio at run time
+    list(APPEND ENG_AUDIO_SOURCES system/PermissionApple.mm)
+    set_source_files_properties(system/PermissionApple.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 else()
-    message(FATAL_ERROR "ENG_AUDIO: this platform comes with plan F17 Tasks 12 to 14; configure with -DENG_AUDIO=OFF")
+    message(FATAL_ERROR "ENG_AUDIO: this platform comes with plan F17 Tasks 12 (iOS) to 14; configure with -DENG_AUDIO=OFF")
 endif()
 
 # The two C files that hold a library and code of ours: the SYSTEM directory of the library turns its warnings off, ours are errors.
@@ -110,6 +113,10 @@ function(eng_add_audio_library name miniaudio)
     target_include_directories(${name} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_compile_features(${name} PUBLIC cxx_std_23)
     target_link_libraries(${name} PUBLIC engine::engine PRIVATE ${miniaudio} eng_stb_vorbis)
+    if(APPLE)
+        set_target_properties(${name} PROPERTIES OBJCXX_STANDARD 23) # as cxx_std_23, for the .mm
+        target_link_libraries(${name} PRIVATE "-framework AVFoundation" "-framework Foundation")
+    endif()
     if(ENG_AUDIO_OPUS)
         target_link_libraries(${name} PRIVATE eng_opusfile)
         target_compile_definitions(${name} PRIVATE ENG_AUDIO_OPUS=1)

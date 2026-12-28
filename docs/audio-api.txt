@@ -1,4 +1,4 @@
-version 0.9.0
+version 0.10.0
 [engine/audio/Audio.h]
 #include <engine/Result.h>
 #include <engine/audio/Capture.h>
@@ -78,6 +78,7 @@ eng::audio::MicPermission: NotAsked
 eng::audio::MicPermission: Granted
 eng::audio::MicPermission: Denied
 eng::audio::MicPermission: Restricted
+eng::audio::MicPermission: UsageDescriptionMissing
 eng::audio: enum class CaptureFailure : uint8_t
 eng::audio::CaptureFailure: None
 eng::audio::CaptureFailure: PermissionDenied

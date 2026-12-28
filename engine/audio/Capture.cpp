@@ -362,6 +362,7 @@ Result<Capture*> Audio::openCapture(const CaptureDesc& desc) {
     case MicPermission::Denied:
     case MicPermission::Restricted: return refused(CaptureFailure::PermissionDenied);
     case MicPermission::NotAsked: return refused(CaptureFailure::NotAsked);
+    case MicPermission::UsageDescriptionMissing: return refused(CaptureFailure::UsageDescriptionMissing); // macOS would end the program
     case MicPermission::Unknown: // the attempt tells
     case MicPermission::NotRequired:
     case MicPermission::Granted: break;

@@ -51,6 +51,14 @@ int hexDigit(char c) {
     return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 }
 
+// Two habits of miniaudio on Core Audio need code of their own: it tells a stop only by a notification, and it moves a default
+// microphone. Read in its source; no Mac was here. The Null backend of the tests takes the same way, so that this code has run.
+bool likeCoreAudio(ma_backend backend) {
+    return backend == ma_backend_coreaudio || backend == ma_backend_null;
+}
+
+constexpr double kPermissionSeconds = 1; // how often the permission is looked at while the microphone is open
+
 #ifdef _WIN32
 // The worker reads device lists and the host's thread may be a single-threaded apartment: COM must work on both.
 class ComForAllThreads {
@@ -82,6 +90,7 @@ public:
             // when the device was unplugged and gives no more signal.
             ma_device_stop(&device_);
         }
+        waitForCallback(); // Core Audio has no thread of miniaudio that uninit could join
         ma_device_uninit(&device_); // joins the device's thread; no effect when nothing is open
     }
     Device(const Device&) = delete;
@@ -113,6 +122,7 @@ public:
     }
 
     ma_result start() {
+        stoppedItself_ = false;
         gate_ = true;
         started_ = true;
         return ma_device_start(&device_);
@@ -123,13 +133,11 @@ public:
         started_ = false;
         gate_ = false;
         ma_device_stop(&device_);
-        while (inside_) {
-            std::this_thread::yield();
-        }
+        waitForCallback();
     }
 
     // Did the device stop without us?
-    bool lost() const { return started_ && ma_device_get_state(&device_) == ma_device_state_stopped; }
+    bool lost() const { return started_ && (ma_device_get_state(&device_) == ma_device_state_stopped || stoppedItself_); }
     bool takeRerouted() { return rerouted_.exchange(false); }
     ma_device* handle() { return &device_; }
     std::string outputName() {
@@ -145,9 +153,16 @@ private:
         // miniaudio would go on with another one and tell nobody.
         config.wasapi.noAutoStreamRouting = MA_TRUE;
         wasapi_ = context.backend == ma_backend_wasapi;
+        likeCoreAudio_ = likeCoreAudio(context.backend);
         config.notificationCallback = onNotification;
         config.pUserData = this;
         return ma_device_init(&context, &config, &device_);
+    }
+
+    void waitForCallback() const { // after gate_ = false
+        while (inside_) {
+            std::this_thread::yield();
+        }
     }
 
     template <class F>
@@ -169,8 +184,13 @@ private:
         d.guarded([&] { d.capture_(d.user_, static_cast<const float*>(in), frames); });
     }
     static void onNotification(const ma_device_notification* n) noexcept { // on a thread of the system
+        Device& d = self(n->pDevice);
         if (n->type == ma_device_notification_type_rerouted) {
-            self(n->pDevice).rerouted_ = true;
+            d.rerouted_ = true;
+        } else if (n->type == ma_device_notification_type_stopped && d.likeCoreAudio_ && d.gate_) {
+            // Not by our stop, which closes the gate first. On Core Audio the state stays "started". The other backends set the
+            // state after this call, and a device must not be closed in between.
+            d.stoppedItself_ = true;
         }
     }
 
@@ -181,8 +201,10 @@ private:
     std::atomic<bool> gate_{false};
     std::atomic<bool> inside_{false};
     std::atomic<bool> rerouted_{false};
+    std::atomic<bool> stoppedItself_{false};
     bool started_ = false; // by us
     bool wasapi_ = false;
+    bool likeCoreAudio_ = false; // set before the device exists
 };
 
 class MaBackend final : public IBackend {
@@ -257,6 +279,14 @@ public:
         if (!request.desc.device.empty() && !(id = deviceIdFromText(context_.backend, request.desc.device))) {
             result = MA_NO_DEVICE; // not the default: that would be another microphone than the host named
         }
+        if (request.desc.device.empty() && likeCoreAudio(context_.backend)) {
+            // By its id. Without one miniaudio moves the capture to the next default microphone and tells nobody.
+            const auto inputs = devices(DeviceKind::Input);
+            const auto first = std::ranges::find_if(inputs, &DeviceInfo::isDefault);
+            if (first == inputs.end() || !(id = deviceIdFromText(context_.backend, first->id))) {
+                result = MA_NO_DEVICE;
+            }
+        }
         auto device = std::make_unique<Device>();
         if (result == MA_SUCCESS) {
             result = device->open(context_, request, id ? &*id : nullptr);
@@ -266,6 +296,7 @@ public:
         }
         if (result == MA_SUCCESS) {
             capture_ = std::move(device);
+            sincePermission_ = 0;
             events_.push_back({BackendEvent::Type::CaptureStarted, {}, "none"});
             return {};
         }
@@ -302,20 +333,26 @@ public:
         }
     }
 
-    void poll(double, std::vector<BackendEvent>& events) override {
+    void poll(double seconds, std::vector<BackendEvent>& events) override {
         if (output_ && output_->takeRerouted()) {
             events_.push_back({BackendEvent::Type::OutputRerouted, {}, output_->outputName()});
         }
         if (output_ && output_->lost()) {
             loseOutput();
         }
-        if (capture_ && capture_->lost()) {
-            capture_.reset();
-            const MicPermission now = permission_->state();
-            if (now == MicPermission::Denied || now == MicPermission::Restricted) { // withdrawn while recording
-                events_.push_back({BackendEvent::Type::CaptureFailed, CaptureFailure::PermissionDenied, {}});
-            } else {
-                events_.push_back({BackendEvent::Type::CaptureStopped, CaptureFailure::DeviceLost, {}});
+        if (capture_) {
+            const bool lost = capture_->lost();
+            sincePermission_ += seconds;
+            if (lost || sincePermission_ >= kPermissionSeconds) {
+                sincePermission_ = 0;
+                const MicPermission now = permission_->state();
+                if (now == MicPermission::Denied || now == MicPermission::Restricted) { // withdrawn; macOS would go on with silence
+                    capture_.reset();
+                    events_.push_back({BackendEvent::Type::CaptureFailed, CaptureFailure::PermissionDenied, {}});
+                } else if (lost) {
+                    capture_.reset();
+                    events_.push_back({BackendEvent::Type::CaptureStopped, CaptureFailure::DeviceLost, {}});
+                }
             }
         }
         if (asked_ && permission_->state() != MicPermission::NotAsked) {
@@ -355,6 +392,7 @@ private:
 
     std::unique_ptr<Device> output_;
     std::unique_ptr<Device> capture_;
+    double sincePermission_ = 0;
     bool suspended_ = false;
     std::vector<BackendEvent> events_; // for the next poll
 };

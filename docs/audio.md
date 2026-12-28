@@ -2,7 +2,7 @@
 
 A separate, optional library: playback, mixing, effects, 3D sound, offline rendering and the microphone. The renderer does not
 need it, and it does not need the renderer. Headers: `<engine/audio/*.h>`, namespace `eng::audio`, CMake target `engine::audio`,
-option `ENG_AUDIO` (ON on Windows and in the preset `linux-clang`, OFF on the other platforms until their part is built). Version 0.9.0
+option `ENG_AUDIO` (ON on Windows and in the presets `linux-clang` and `macos-clang`, OFF elsewhere until that part is built). Version 0.10.0
 (`<engine/audio/Version.h>`), counted apart from the renderer facade.
 
 **The microphone opens only in `Audio::openCapture`.** Creating an `Audio`, listing devices, reading the permission, asking for it
@@ -67,7 +67,7 @@ audio.closeCapture(*mic);           // closed; the pointer is no longer valid
   second is missing. `Pcm16` and `Pcm24` clamp to -1..1; `Float32` keeps every value as it came.
 - `setMonitor(bus, volume)` lets the user hear the microphone. It is off until that call, and with loudspeakers it can howl.
 - Echo cancellation, noise suppression and automatic gain in `CaptureDesc` are wishes. `appliedProcessing()` says what runs; on
-  Windows that is `"none"` today.
+  Windows, Linux and macOS that is `"none"` today.
 
 ## Rules
 
@@ -132,13 +132,23 @@ applies.
 | Platform | State before the first use | What the host must do |
 |---|---|---|
 | Windows | `Granted`, `Denied`, `Restricted` or `Unknown`. There is no prompt for desktop programs, only the switch "Let desktop apps access your microphone" | nothing; when it is denied, offer the page `ms-settings:privacy-microphone` |
-| macOS, iOS (not built yet) | `NotAsked` | `NSMicrophoneUsageDescription` in `Info.plist`, or the system ends the program; with the hardened runtime also the entitlement `com.apple.security.device.audio-input` |
+| macOS | `NotAsked`, or `UsageDescriptionMissing`: see below | `NSMicrophoneUsageDescription` in `Info.plist`; with the hardened runtime also the entitlement `com.apple.security.device.audio-input` |
+| iOS (not built yet) | `NotAsked` | `NSMicrophoneUsageDescription` in `Info.plist` |
 | Android (not built yet) | `NotAsked` | `<uses-permission android:name="android.permission.RECORD_AUDIO"/>` in the manifest, and pass on the answer of the Activity |
 | Web (not built yet) | `NotAsked` or `Unknown` | serve the page by https or from localhost; start sound and ask for the microphone from a click |
 | Linux | `NotRequired` | nothing |
 
 `openCapture` never shows a prompt: in the state `NotAsked` it is an error that names `requestMicrophone`. A prompt that nobody answers
 leaves the state at `NotAsked`.
+
+**macOS.** The system ends a program that asks for the microphone, or opens it, without `NSMicrophoneUsageDescription`. The library looks
+for that text first: without it the state is `UsageDescriptionMissing`, `requestMicrophone` asks nobody, and `openCapture` is an error
+that names the key. A program without a bundle carries its `Info.plist` in itself, as `audio_lab` does
+(`-Wl,-sectcreate,__TEXT,__info_plist,<file>`). When the user takes the permission back, macOS goes on with silence and no error; so while
+the microphone is open the library looks at the permission once per second and ends the capture with `CaptureFailed`. A microphone that is
+unplugged is `CaptureFailed` too: the library never goes on with another one by itself. It passes in CI on arm64, on the silent
+devices of miniaudio. **Not verified,** because no Mac was used: real devices, the prompt (for a program in a terminal it may name the
+terminal), and all of Core Audio, which is compiled and linked but has not run.
 
 **Linux.** The library looks for PulseAudio, ALSA and JACK, in this order, when the program runs, so a build needs none of their
 packages. It passes in CI without a sound device, on the silent devices of miniaudio. There `audio_lab --list-devices` also ran with

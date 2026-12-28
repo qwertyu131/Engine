@@ -16,6 +16,12 @@ python scripts/facade_api.py --update --headers engine/audio/include --snapshot 
 
 which refuses a version that is too low. `tests/unit/scripts/test_facade_api.py` fails until all of them agree.
 
+## 0.10.0 (plan F17 Task 12): macOS
+
+`MicPermission::UsageDescriptionMissing`: the program has no `NSMicrophoneUsageDescription` in its `Info.plist`, so it can neither ask
+for the microphone nor open it. Only macOS gives it. `openCapture` then refuses with the text of
+`CaptureFailure::UsageDescriptionMissing`. A `switch` over `MicPermission` needs the new case.
+
 ## 0.9.0 (plan F17): the first version
 
 `Audio` (devices, sounds, voices, buses, effects, offline rendering), `Capture` (microphone, recording, level, monitoring),

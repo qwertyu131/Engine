@@ -2,13 +2,13 @@
 //
 // It opens a microphone only for --record, --monitor and --level, and then prints "microphone: OPEN" and "microphone: CLOSED".
 // Without an option it prints the help and opens nothing. Exit codes: 0, 2 = wrong use or a file, 3 = device or permission.
+#include "FromChars.h"
 #include "Microphone.h"
 
 #include <engine/audio/Audio.h>
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -86,7 +86,7 @@ struct Options {
 
 std::optional<double> numberOf(const std::string& text) {
     double value = 0;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    const auto [end, error] = eng::compat::fromChars(text.data(), text.data() + text.size(), value);
     return error == std::errc() && end == text.data() + text.size() && std::isfinite(value) ? std::optional(value) : std::nullopt;
 }
 
@@ -407,8 +407,14 @@ const char* textOf(MicPermission permission) {
     case MicPermission::NotRequired: return "not required";
     case MicPermission::NotAsked: return "not asked yet; use --mic-request";
     case MicPermission::Granted: return "granted";
-    case MicPermission::Denied: return "denied by the user (Windows: ms-settings:privacy-microphone)";
+    case MicPermission::Denied:
+#ifdef __APPLE__
+        return "denied by the user (System Settings, Privacy & Security, Microphone)";
+#else
+        return "denied by the user (Windows: ms-settings:privacy-microphone)";
+#endif
     case MicPermission::Restricted: return "restricted by the system (Windows: ms-settings:privacy-microphone)";
+    case MicPermission::UsageDescriptionMissing: return "usage description missing (NSMicrophoneUsageDescription in Info.plist)";
     }
     return "";
 }
@@ -425,7 +431,7 @@ Result<void> microphoneState(bool request) {
     }
     const MicPermission state = audio.microphonePermission();
     say("microphone permission: {}", textOf(state));
-    const bool refused = state == MicPermission::Denied || state == MicPermission::Restricted || state == MicPermission::NotAsked;
+    const bool refused = state != MicPermission::Granted && state != MicPermission::NotRequired && state != MicPermission::Unknown;
     if (request && refused) {
         return std::unexpected(Error{3, "microphone: no permission"});
     }

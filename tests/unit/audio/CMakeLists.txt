@@ -64,7 +64,7 @@ endif()
 # The script sets ENG_AUDIO_NO_HARDWARE itself.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_executable(audio_lab_test "${PROJECT_SOURCE_DIR}/apps/audio_lab/main.cpp")
-target_link_libraries(audio_lab_test PRIVATE engine_audio_test)
+target_link_libraries(audio_lab_test PRIVATE engine_audio_test eng_compat)
 target_compile_options(audio_lab_test PRIVATE $<TARGET_PROPERTY:audio_lab,COMPILE_OPTIONS>)
 function(eng_add_audio_lab_test program)
     foreach(case IN LISTS ARGN)
@@ -77,6 +77,14 @@ function(eng_add_audio_lab_test program)
 endfunction()
 eng_add_audio_lab_test(audio_lab render no_option list_blocked)
 eng_add_audio_lab_test(audio_lab_test usage play_blocked null_play null_microphone)
+if(APPLE) # the usage description in the program (Task 12); audio_unit_tests and audio_lab_test must not have one
+    add_executable(audio_lab_plist_test "${PROJECT_SOURCE_DIR}/apps/audio_lab/main.cpp")
+    target_link_libraries(audio_lab_plist_test PRIVATE engine_audio_test eng_compat)
+    target_compile_options(audio_lab_plist_test PRIVATE $<TARGET_PROPERTY:audio_lab,COMPILE_OPTIONS>)
+    target_link_options(audio_lab_plist_test PRIVATE $<TARGET_PROPERTY:audio_lab,LINK_OPTIONS>)
+    eng_add_audio_lab_test(audio_lab usage_string)
+    eng_add_audio_lab_test(audio_lab_plist_test mic_status_with_usage)
+endif()
 
 # The cost of the mixer: by hand, in Release, on a quiet machine. Not a ctest.
 add_executable(audio_perf EXCLUDE_FROM_ALL audio_perf.cpp)
