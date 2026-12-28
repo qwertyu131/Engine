@@ -91,6 +91,9 @@ Result<SwapchainHandle> D3D12Device::createSwapchain(const SwapchainDesc& desc) 
     if (removed()) {
         return std::unexpected(removedError());
     }
+    if (auto win32 = dxgi::requireWin32Window(desc, "d3d12"); !win32) {
+        return std::unexpected(win32.error());
+    }
     if (!desc.nativeWindow) {
         return std::unexpected(Error{kExitUsage, "d3d12: createSwapchain without a native window"});
     }

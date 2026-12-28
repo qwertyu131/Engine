@@ -28,6 +28,8 @@ over --dxbc-path.
 A dxbc target of a shader WITHOUT a TIER axis may set "tier0Variant": true (plan F2 Task 7): it is also
 compiled with TIER=0 (shaderc then emits SM 4.0, vs_4_0 / ps_4_0, for D3D11 FL10_x = T0) under the key
 "<key>-t0" (cross path); the "<key>" output stays SM 5.0.
+A glsl-es300 target of a shader WITHOUT a TIER axis is compiled with TIER=0 under the key "<key>-t0" only (plan F10
+Task 2): every tier 0 device loads that key (engine/rhi ShaderLibrary.h tierKey), and ES 3.0 has no other tier.
 
 Writes <out>/summary.json:
     {"total", "ok", "failed": [{"id", "target", "stage", "key", "error"}], "pendingCi": [id...], "msTotal",
@@ -219,6 +221,11 @@ def expand_jobs(perms: dict, targets: list[str] | None = None, library: bool = F
                 continue
             key = permutation_key(defines)  # the axes only: a "fixed" define never names a key (plan F6 Task 4)
             defines.update({k: str(v) for k, v in perms.get("fixed", {}).items()})
+            if target == "glsl-es300" and "TIER" not in perms["axes"]:
+                t0 = {"TIER": "0", **defines}
+                for e in perms["entries"]:
+                    jobs.append(Job(target, e["entry"], e["stage"], f"{key}-t0", t0, stem, src, library))
+                continue
             for path in perms["targets"][target].get("dxbcPaths", [None]):
                 path_key = f"{key}-direct" if path == "direct" else key
                 for e in perms["entries"]:

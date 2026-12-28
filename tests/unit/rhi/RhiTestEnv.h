@@ -8,6 +8,12 @@
 #include <string>
 #include <vector>
 
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace eng::rhi::test {
 
 inline std::filesystem::path shaderLibDir() {
@@ -17,6 +23,17 @@ inline std::filesystem::path shaderLibDir() {
 // tests/assets of the source tree (cube_faces.png: plan F2 Task 3).
 inline std::filesystem::path assetDir() {
     return pathFromUtf8(ENG_TEST_ASSET_DIR);
+}
+
+// <temp>/<stem>_<process id>: two build trees may run the same test at once, and a fixed name lets one process remove the
+// other's files.
+inline std::filesystem::path perProcessTempDir(const std::string& stem) {
+#if defined(_WIN32)
+    const int pid = _getpid();
+#else
+    const int pid = static_cast<int>(getpid());
+#endif
+    return std::filesystem::temp_directory_path() / (stem + "_" + std::to_string(pid));
 }
 
 struct BackendConfig {
