@@ -9,6 +9,7 @@ add_executable(upscale_tests
     test_harness.cpp
     UpscaleHarness.h
     UpscaleHarness.cpp
+    UpscaleContract.cpp
     ../renderer/FakeDevice.h
     ../common/CrashReport.h ../common/CrashReport.cpp
     ../common/TeardownCheck.h ../common/TeardownCheck.cpp)
