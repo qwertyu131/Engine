@@ -484,11 +484,16 @@ TEST_CASE("createShader takes a metallib of the committed MSL and refuses everyt
     auto wrongBackend = dev->createShader(spirv);
     REQUIRE_FALSE(wrongBackend.has_value());
     CHECK(wrongBackend.error().exitCode == 2);
-    CHECK(dev->validationErrorCount() == 0);
     // A failed creation inside Metal is counted: exit 4 now and at the end of the frame.
-    ShaderBlob garbage = spirv;
-    garbage.backend = Backend::Metal;
-    garbage.code.assign(64, 0x5A);
+    ShaderBlob text = spirv;
+    text.backend = Backend::Metal;
+    text.code.assign(64, 0x5A);
+    auto notALibrary = dev->createShader(text);
+    REQUIRE_FALSE(notALibrary.has_value());
+    CHECK(notALibrary.error().exitCode == 2);
+    ShaderBlob garbage = metallib("pbr.VSMain.metallib", "VSMain", ShaderStage::Vertex);
+    garbage.code.resize(100); // cut off after the header
+    CHECK(dev->validationErrorCount() == 0);
     auto bad = dev->createShader(garbage);
     REQUIRE_FALSE(bad.has_value());
     CHECK(bad.error().exitCode == 4);
@@ -546,6 +551,14 @@ TEST_CASE("100 frames with a new texture each do not grow the allocated size by 
     td.width = td.height = 1024; // 4 MiB
     const TextureData data(td);
     NSUInteger before = 0, alive = 0, after = 0;
+    // Metal releases what a completed command buffer retained on a thread of its own, some time after the wait. A leak of
+    // 100 textures never gets below the limit.
+    const auto settled = [&](NSUInteger limit) {
+        for (int i = 0; i < 200 && mtl.currentAllocatedSize > limit; ++i) {
+            [NSThread sleepForTimeInterval:0.01];
+        }
+        return mtl.currentAllocatedSize;
+    };
     for (int frame = 0; frame < 105; ++frame) {
         dev->beginFrame();
         auto t = dev->createTexture(td, data.init);
@@ -553,11 +566,11 @@ TEST_CASE("100 frames with a new texture each do not grow the allocated size by 
         alive = mtl.currentAllocatedSize;
         dev->destroy(*t);
         REQUIRE(dev->submitAndWait().has_value());
-        after = mtl.currentAllocatedSize;
         if (frame == 4) {
-            before = after; // the rings exist now
+            before = settled(alive - 4u * 1024u * 1024u); // the rings exist now
         }
     }
+    after = settled(before);
     MESSAGE("currentAllocatedSize after 5 frames " << before << ", after 105 " << after << ", with one texture " << alive);
     CHECK(alive >= after + 4u * 1024u * 1024u); // the counter sees a texture
     CHECK(double(after) <= double(before) * 1.1);
