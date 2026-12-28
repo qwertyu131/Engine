@@ -662,6 +662,29 @@ if(TARGET shaders)
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
 
+    # Plan F9 Task 4: FSR1 (engine/renderer/Fsr1.h), against the pattern of the upscaler harness. ctest
+    # unit.renderer.fsr1.<backend>.
+    add_executable(renderer_fsr1_tests renderer/test_fsr1.cpp renderer/FacadeTestUtil.h
+        upscale/UpscaleHarness.h upscale/UpscaleHarness.cpp
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_fsr1_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::upscale
+        nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_fsr1_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_RHI_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders_rhi_test" # UpscaleHarness.cpp; not used by these tests
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_fsr1_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_fsr1_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b IN LISTS renderer_backends)
+        add_test(NAME unit.renderer.fsr1.${b} COMMAND renderer_fsr1_tests --backend=${b} --no-version=true)
+        set_tests_properties(unit.renderer.fsr1.${b} PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+
     # Plan F8 Task 9: diffuse light from spherical harmonics. ctest unit.renderer.ibl_sh.<backend> (its own process: cvars).
     add_executable(renderer_ibl_sh_tests renderer/test_ibl_sh.cpp renderer/FacadeTestUtil.h renderer/DirectScene.h
         common/CrashReport.h common/CrashReport.cpp)

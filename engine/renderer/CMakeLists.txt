@@ -32,6 +32,8 @@ add_library(engine_renderer STATIC
     PostPass.cpp
     Taa.h
     Taa.cpp
+    Fsr1.h
+    Fsr1.cpp
     Bloom.h
     Bloom.cpp
     Ssao.h
