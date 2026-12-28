@@ -150,6 +150,13 @@ def rotated(q: list[float], v: list[float]) -> list[float]:
     return [v[0] + w * t[0] + y * t[2] - z * t[1], v[1] + w * t[1] + z * t[0] - x * t[2], v[2] + w * t[2] + x * t[1] - y * t[0]]
 
 
+def lookup(q: list[float], d: list[float]) -> list[float]:
+    """Where a world direction meets the cube: turned by the light's rotation, then z negated, because the frame of a cube
+    map is left-handed and that of glTF right-handed (plan F8 Task 9, handedness)."""
+    v = rotated(q, d)
+    return [v[0], v[1], -v[2]]
+
+
 def dot(a: list[float], b: list[float]) -> float:
     return sum(p * q for p, q in zip(a, b))
 
@@ -187,6 +194,18 @@ def fresnel(ndotv: float, roughness: float, f0: float) -> float:
     single = (f0 + (max(1 - roughness, f0) - f0) * (1 - ndotv) ** 5) * a + b
     ems, average = 1 - (a + b), f0 + (1 - f0) / 21
     return single + ems * single * average / (1 - average * ems)
+
+
+def scene_pixel(x: float, y: float, width: int, height: int, path: Path = MODEL) -> tuple[int, int]:
+    """Where the camera of the sample sees the centre of the sphere at (x, y) of the group ENV_Spheres."""
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    node = next(n for n in doc["nodes"] if "camera" in n)
+    m, half = node["matrix"], math.tan(doc["cameras"][node["camera"]]["perspective"]["yfov"] / 2)
+    group = next(n for n in doc["nodes"] if n.get("name") == "ENV_Spheres")["matrix"][12:15]
+    v = [a - b for a, b in zip([x + group[0], y + group[1], group[2]], m[12:15])]
+    c = [dot(m[4 * i:4 * i + 3], v) for i in range(3)]
+    return (round((c[0] / -c[2] / half * height / width + 1) / 2 * width - 0.5),
+            round((1 - c[1] / -c[2] / half) / 2 * height - 0.5))
 
 
 def scene_probes(path: Path = MODEL, width: int = 1280, height: int = 960) -> list[dict]:
@@ -250,34 +269,28 @@ def scene_probes(path: Path = MODEL, width: int = 1280, height: int = 960) -> li
             # shaders/ibl/background.hlsl draws a cube of edge 2 from 0.1 behind its centre, as Sample-Viewer does.
             o = [0.1 * v for v in m[8:11]]
             t = min((math.copysign(1, v) - p) / v for p, v in zip(o, d) if v)
-            c = cube.sample(rotated(q, [p + t * v for p, v in zip(o, d)]), 0)
+            c = cube.sample(lookup(q, [p + t * v for p, v in zip(o, d)]), 0)
         else:
             n = hit(mirror if what == "mirror sphere" else matte, d)
             if n is None:
                 return None
             r = reflected(d, n)
             if what == "mirror sphere":  # F0 = 1: all of the light comes back
-                c = cube.sample(rotated(q, r), 0)
+                c = cube.sample(lookup(q, r), 0)
             else:
-                b = basis(*rotated(q, n))
+                b = basis(*lookup(q, n))
                 irradiance = [sum(f * row[k] for f, row in zip(b, coefficients)) / math.pi for k in range(3)]
                 f = fresnel(-dot(d, n), 1.0, 0.04)
-                c = [i + (s - i) * f for i, s in zip(irradiance, cube.sample(rotated(q, r), 1))]
+                c = [i + (s - i) * f for i, s in zip(irradiance, cube.sample(lookup(q, r), 1))]
         return [255 * min(max(v, 0.0), 1.0) ** (1 / 2.2) for v in c]
-
-    def project_center(x: float, y: float) -> tuple[int, int]:
-        v = [a - b for a, b in zip([x + group[0], y + group[1], group[2]], eye)]
-        c = [dot(m[4 * i:4 * i + 3], v) for i in range(3)]
-        return (round((c[0] / -c[2] / half * height / width + 1) / 2 * width - 0.5),
-                round((1 - c[1] / -c[2] / half) / 2 * height - 0.5))
 
     out: list[dict] = []
     ring = [(0, 0)] + [(round(20 * math.cos(k * math.pi / 4)), round(20 * math.sin(k * math.pi / 4))) for k in range(8)]
     disc = [(x, y) for y in range(-28, 29, 4) for x in range(-28, 29, 4) if x * x + y * y <= 28 * 28]
     for what, candidates, most in (
             ("background", [(x, y) for x in range(60, width, 290) for y in (200, 800)], 10),
-            ("mirror sphere", [(cx + x, cy + y) for cx, cy in [project_center(-10, 1)] for x, y in disc], 5),
-            ("matte sphere", [(cx + x, cy + y) for cx, cy in [project_center(10, -1)] for x, y in ring], 5)):
+            ("mirror sphere", [(cx + x, cy + y) for cx, cy in [scene_pixel(-10, 1, width, height, path)] for x, y in disc], 5),
+            ("matte sphere", [(cx + x, cy + y) for cx, cy in [scene_pixel(10, -1, width, height, path)] for x, y in ring], 5)):
         found = 0
         for x, y in candidates:
             if any((x - p["x"]) ** 2 + (y - p["y"]) ** 2 < 100 for p in out):

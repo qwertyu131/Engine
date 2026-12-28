@@ -688,9 +688,8 @@ std::array<float, 3> evaluateIrradiance(const ShIrradiance&, std::array<float, 3
   - **Handedness (Batch F review; answer A said nothing about it):** world direction d looks the cube, the background and the
     coefficients up at Mz · R(rotation) · d, Mz = z negated after the rotation. This is Babylon.js 8.0.0 in a right-handed
     scene, which answer A follows where the README is silent. Without Mz the environment is mirrored. Plan owner, 2026-12-28:
-    Q3 below = A, this rule. **It is not on `f08-ambient`:** it changes the picture of `ibl.asset.EnvironmentTest` (4 hashes, 2
-    reference pictures), and the user has not approved that yet. The code, its model script, tests, documents and goldens are
-    on the branch `lane/f08-ibl-frame`; until it is merged the engine looks up at R(rotation) · d.
+    Q3 below = A, this rule. It changes the picture of `ibl.asset.EnvironmentTest` (4 hashes, 2 reference pictures), so it is on
+    the branch `lane/f08-ibl-frame`, which is merged only when the user has approved that picture.
   - Known limit, to be written into `docs/gltf-extensions.md` and the worklist row: in the sample the brightness of the diffuse and of the specular
     part do not match under A. The directions do.
   - `r.IBL.AssetLight` is on by default and 0 in reference mode. `EnvironmentTest` has the extension only in its `glTF-IBL`
