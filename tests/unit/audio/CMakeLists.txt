@@ -40,9 +40,15 @@ endforeach()
 # A build with -DCMAKE_C_FLAGS=-fsanitize=realtime (or thread) and the same CMAKE_CXX_FLAGS: this test does what the sanitizer
 # must report, so a sanitizer that sees nothing fails.
 if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=(realtime|thread)")
+    if(CMAKE_MATCH_1 STREQUAL "realtime")
+        set(report "RealtimeSanitizer: unsafe-library-call")
+    else()
+        set(report "ThreadSanitizer: data race")
+    endif()
     add_test(NAME unit.audio.sanitizer COMMAND audio_unit_tests --test-suite=audio.sanitizer --no-version=true)
     set_tests_properties(unit.audio.sanitizer PROPERTIES
-        PASS_REGULAR_EXPRESSION "RealtimeSanitizer: unsafe-library-call;ThreadSanitizer: data race")
+        PASS_REGULAR_EXPRESSION "${report}" # ctest then ignores the exit code, so a failed CHECK needs the next line
+        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|;Status: FAILURE")
 endif()
 # Two threads that hand items over: both need a core, and a loaded machine makes it slower.
 set_tests_properties(unit.audio.rt PROPERTIES PROCESSORS 2 TIMEOUT 600)
