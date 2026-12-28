@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <format>
+#include <utility>
 
 namespace eng::rhi::vk {
 
@@ -84,6 +85,7 @@ Result<SwapchainHandle> VulkanDevice::createSwapchain(const SwapchainDesc& desc)
         VkSemaphoreCreateInfo ci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         vkCreateSemaphore(device_, &ci, nullptr, &s);
     }
+    sc.frameSignal = createFrameSignal(desc);
     if (auto r = buildSwapchain(sc, desc.width, desc.height); !r) {
         destroySwapchain(sc);
         return std::unexpected(r.error());
@@ -106,6 +108,7 @@ void VulkanDevice::releaseSwapchainImages(Swapchain& sc) {
 
 void VulkanDevice::destroySwapchain(Swapchain& sc) {
     releaseSwapchainImages(sc);
+    sc.frameSignal.reset();
     if (sc.swapchain) {
         vkDestroySwapchainKHR(device_, sc.swapchain, nullptr);
         sc.swapchain = VK_NULL_HANDLE;
@@ -131,6 +134,11 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
     }
     runDeferred(false);
     releaseSwapchainImages(sc);
+    // A frame that waits for a hidden window is dropped, and the first one of the new swapchain does not wait.
+    sc.unpresented = -1;
+    if (sc.frameSignal) {
+        sc.frameSignal->forget();
+    }
     // The acquire semaphores may be signalled by an acquire that was never waited on (out of date): fresh ones.
     sc.pendingWait = VK_NULL_HANDLE;
     for (VkSemaphore& s : sc.acquired) {
@@ -200,6 +208,7 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
         return std::unexpected(vkError("vkCreateSwapchainKHR", r));
     }
     sc.swapchain = created;
+    sc.fifo = mode == VK_PRESENT_MODE_FIFO_KHR;
     sc.desc.width = extent.width;
     sc.desc.height = extent.height;
 
@@ -247,6 +256,14 @@ Result<TextureHandle> VulkanDevice::acquireNextImage(SwapchainHandle handle) {
     }
     if (sc->acquiredIndex >= 0) {
         return sc->images[static_cast<size_t>(sc->acquiredIndex)];
+    }
+    if (sc->unpresented >= 0) {
+        if (auto r = presentImage(*sc); !r) {
+            return std::unexpected(r.error());
+        }
+        if (sc->unpresented >= 0) {
+            return TextureHandle{};
+        }
     }
     for (int attempt = 0; attempt < 2; ++attempt) {
         if (sc->outOfDate || (!sc->swapchain && sc->desc.width > 0)) {
@@ -314,6 +331,32 @@ Result<void> VulkanDevice::setSwapchainVsync(SwapchainHandle handle, bool vsync)
     return buildSwapchain(*sc, sc->desc.width, sc->desc.height);
 }
 
+Result<void> VulkanDevice::presentImage(Swapchain& sc) {
+    if (sc.frameSignal && !sc.frameSignal->wait(kHiddenWaitMs)) {
+        return {};
+    }
+    const auto index = static_cast<uint32_t>(std::exchange(sc.unpresented, -1));
+    if (sc.frameSignal && sc.fifo) {
+        sc.frameSignal->request();
+    }
+    VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+    pi.waitSemaphoreCount = 1;
+    pi.pWaitSemaphores = &sc.renderFinished[index];
+    pi.swapchainCount = 1;
+    pi.pSwapchains = &sc.swapchain;
+    pi.pImageIndices = &index;
+    const VkResult r = vkQueuePresentKHR(queue_, &pi);
+    if (sc.frameSignal && r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
+        sc.frameSignal->forget(); // no frame went out: no answer
+    }
+    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) {
+        sc.outOfDate = true;
+    } else if (r != VK_SUCCESS) {
+        return std::unexpected(vkError("vkQueuePresentKHR", r));
+    }
+    return {};
+}
+
 Result<void> VulkanDevice::present(SwapchainHandle handle) {
     if (deviceLost_) {
         return std::unexpected(Error{kExitDeviceLost, "vulkan: device lost"});
@@ -332,18 +375,9 @@ Result<void> VulkanDevice::present(SwapchainHandle handle) {
     }
     if (index >= 0) {
         sc->acquiredIndex = -1;
-        const auto idx = static_cast<uint32_t>(index);
-        VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
-        pi.waitSemaphoreCount = 1;
-        pi.pWaitSemaphores = &signal;
-        pi.swapchainCount = 1;
-        pi.pSwapchains = &sc->swapchain;
-        pi.pImageIndices = &idx;
-        const VkResult r = vkQueuePresentKHR(queue_, &pi);
-        if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) {
-            sc->outOfDate = true;
-        } else if (r != VK_SUCCESS) {
-            return std::unexpected(vkError("vkQueuePresentKHR", r));
+        sc->unpresented = index;
+        if (auto r = presentImage(*sc); !r) {
+            return r;
         }
     }
     if (validationErrors_.load() > 0) {
