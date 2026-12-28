@@ -109,6 +109,7 @@ test('a page that does not load is a FAIL with its own error, not an unhandled r
     const browser = new EventEmitter();
     browser.newPage = async () => ({ on() {}, goto: async () => { throw new Error('NS_ERROR_CONNECTION_REFUSED'); } });
     browser.close = async () => { browser.emit('disconnected'); };
+    browser.process = () => ({ exitCode: 0 });
     return { browser, version: 'firefox/0', window: null };
   };
   const run = await probe('webgpu', MODES[0], undefined, 'http://127.0.0.1:9', launch);

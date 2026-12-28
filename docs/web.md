@@ -67,10 +67,35 @@ stay in the memory file system.
 | `unit.scene.picking`: brute force comparison | threads for speed only | the same work, on the calling thread |
 | `unit.renderer.ibl_cpu`: 1 thread against 8 | threads | both sides use the calling thread, so the bytes are equal by construction; the native run is the real check |
 | `unit.asset.conformance` | starts the glTF-Validator | not registered; the native run covers the loader |
-| golden, shader compiler, RHI and renderer tests | processes, host tools, a GPU | not registered; in the browser from plan F10 Tasks 12 and 15 |
+| golden, shader compiler, RHI and renderer tests | processes, host tools, a GPU | not registered; in the browser from plan F10 Tasks 12b and 15 |
 
 A test selector that matches nothing passes in CTest. Use `--no-tests=error`. The core suites are `unit.log`, `unit.assert`,
 `unit.cvar`, `unit.jobs`, `unit.golden`, `unit.headless` and `unit.all`; there is no `unit.core`.
+
+## Programs in Firefox
+
+`tools/webtest/run.mjs` runs a program of the web build in the installed Firefox as if it were a native one: `main()` gets the
+arguments, stdout and stderr are passed on line by line, and the exit code is the program's.
+
+```
+python scripts/run_medium.py --timeout 900 --temp build/f10/tmp -- node tools/webtest/run.mjs \
+  --module build/web-webgpu/tests/unit/web_test_program.js --backend webgpu -- exit 0
+```
+
+- Link the program with `eng_web_program(<target>)` and register it with `eng_add_web_test(...)`, both in
+  `cmake/WebTest.cmake`. The tests have the CTest label `browser`.
+- `--assets <dir>` (more than once) copies files into the memory file system, `--out <dir>` copies the program's files back,
+  both at their absolute host path. Paths in the program arguments have to be absolute.
+- The first line on stderr, `web: {...}`, is the report: Firefox version, mode, `isFallbackAdapter`, WebGL2 renderer, limits.
+- `--mode auto` takes the first mode of `launch.mjs` that has the hardware adapter.
+- Exit codes of the harness: 77 = no Firefox or no hardware adapter, with the reason (CTest: Skipped); 124 = `--timeout`; 1 =
+  a trap, an uncaught exception, an error in a callback, or a Firefox that ended or did not start; 2 = usage error.
+- The program is entered once, through `main`. Each run has a new profile, which is deleted afterwards.
+
+Needed: Puppeteer in `tools/refgen` (`npm ci` there), or `ENG_REFGEN_DIR` with the `tools/refgen` of another tree. Tests of the
+harness: CTest `web.harness` and `web.program`, or `node --test "tools/webtest/test_*.mjs"` with a built `web_test_program`.
+`node --test tools/webtest/` finds no test and still passes. `tools/webtest/adapter_control.mjs` shows that
+`isFallbackAdapter` tells the hardware adapter from the software one.
 
 ## Waiting for a promise
 

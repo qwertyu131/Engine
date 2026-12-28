@@ -10,14 +10,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs as parse } from 'node:util';
-import { launchFirefox, MODES, prefsOf, serve } from './launch.mjs';
+import { closeFirefox, launchFirefox, MODES, prefsOf, serve } from './launch.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APIS = ['webgpu', 'webgl2'];
 const PROBE_TIMEOUT_MS = 90000;
 const CLEAR = [255, 128, 64, 255];
 const TRIANGLE = [0, 255, 0, 255];
-const SOFTWARE = /Basic Render|WARP|SwiftShader|llvmpipe|softpipe|software/i;
+export const SOFTWARE = /Basic Render|WARP|SwiftShader|llvmpipe|softpipe|software/i;
 
 function judgePixels(pixels) {
   const near = (a, b) => a?.length === 4 && a.every((v, i) => Math.abs(v - b[i]) <= 1);
@@ -95,7 +95,7 @@ export async function probe(api, mode, exe, url, launch = launchFirefox) {
     return { ...run, error: `browser: ${e.message}`, report: null };
   } finally {
     limit.clear();
-    await browser?.close().catch(() => {}); // already gone after a crash
+    if (browser) await closeFirefox(browser);
   }
 }
 

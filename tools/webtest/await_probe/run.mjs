@@ -6,7 +6,7 @@
 //   python scripts/run_medium.py --timeout 120 -- node tools/webtest/await_probe/run.mjs build/f10/await [mode] [argument]
 //
 // Exit code: that of the program; 3 = the page or the module failed.
-import { launchFirefox, MODES, serve } from '../launch.mjs';
+import { closeFirefox, launchFirefox, MODES, serve } from '../launch.mjs';
 
 const [dir, mode = MODES[0], argument] = process.argv.slice(2);
 const server = await serve(dir, { '/': () => ({ type: 'text/html; charset=utf-8', body: '<!doctype html><link rel="icon" href="data:,">' }) });
@@ -35,6 +35,6 @@ try {
   console.log(`exit code of the program: ${r.code}`);
   process.exitCode = r.errors.length || r.code === null || r.fallback !== false ? 3 : r.code;
 } finally {
-  await firefox?.browser.close();
+  if (firefox) await closeFirefox(firefox.browser);
   await server.close();
 }

@@ -1044,3 +1044,20 @@ if(ENG_ASAN AND MSVC)
         set_tests_properties(${_eng_tests} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
     endif()
 endif()
+
+# --- programs in the browser (plan F10 Task 12) ------------------------------------------------------
+if(EMSCRIPTEN)
+    include("${PROJECT_SOURCE_DIR}/cmake/WebTest.cmake")
+    # The harness itself: its own tests with a trivial program, and that program as a CTest entry like the later suites.
+    add_executable(web_test_program "${PROJECT_SOURCE_DIR}/tools/webtest/test_program.cpp")
+    eng_web_program(web_test_program)
+    add_test(NAME web.harness COMMAND "${NODE_JS_EXECUTABLE}" --test "${PROJECT_SOURCE_DIR}/tools/webtest/test_*.mjs")
+    set_tests_properties(web.harness PROPERTIES LABELS browser TIMEOUT 1800
+        ENVIRONMENT "ENG_WEB_TEST_PROGRAM=$<TARGET_FILE:web_test_program>"
+        FAIL_REGULAR_EXPRESSION "tests 0[\r\n]") # a pattern without a match passes in Node
+    if(ENG_RHI_WEBGPU)
+        eng_add_web_test(NAME web.program TARGET web_test_program BACKEND webgpu ARGS exit 0)
+    else()
+        eng_add_web_test(NAME web.program TARGET web_test_program BACKEND webgl2 ARGS exit 0)
+    endif()
+endif()

@@ -5,6 +5,7 @@
 //
 // Puppeteer is the pinned one of tools/refgen (no second install). ENG_REFGEN_DIR names another directory that has the
 // installed node_modules, for a tree without its own.
+import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
@@ -45,6 +46,12 @@ export function firefoxPath(exe) {
   return found;
 }
 
+// Puppeteer ends a Firefox that needs more than 5 s to exit with taskkill. Its lines about child processes that ended by
+// themselves would stand in the log of a passing run ("could not be terminated"). Its exit code still counts.
+const execSync = childProcess.execSync;
+childProcess.execSync = (command, options) =>
+  execSync(command, command.startsWith('taskkill ') ? { ...options, stdio: 'ignore' } : options);
+
 async function loadPuppeteer() {
   const dirs = [path.join(HERE, '..', 'refgen'), process.env.ENG_REFGEN_DIR].filter(Boolean);
   for (const dir of dirs) {
@@ -72,6 +79,7 @@ export async function launchFirefox({ mode, exe }) {
     browser: 'firefox', executablePath: firefoxPath(exe), headless,
     args: headless ? [] : ['-width', String(OFFSCREEN.width), '-height', String(OFFSCREEN.height)],
     extraPrefsFirefox: prefsOf(mode),
+    timeout: 90000, // a start on a busy machine needs more than the default of 30 s
     env: { ...process.env, MOZ_CRASHREPORTER_DISABLE: '1' }, // a crash is a test result, not a report of the user
   });
   try {
@@ -88,25 +96,55 @@ export async function launchFirefox({ mode, exe }) {
   }
 }
 
+// Ends this Firefox and only this one, also when it does not answer. It resolves after the process ended.
+export async function closeFirefox(browser) {
+  const child = browser.process();
+  const ended = child.exitCode !== null || child.signalCode !== null ? Promise.resolve()
+    : new Promise((resolve) => { child.once('exit', resolve); });
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, 20000, 'late'); });
+  const closed = Promise.all([browser.close().catch(() => {}), ended]); // close() fails when Firefox is already gone
+  if (await Promise.race([closed, late]) === 'late') {
+    try { if (process.platform === 'win32') childProcess.execSync(`taskkill /pid ${child.pid} /T /F`); } catch { /* kill() is next */ }
+    child.kill('SIGKILL');
+    await ended;
+  }
+  clearTimeout(timer);
+}
+
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json', '.wasm': 'application/wasm', '.css': 'text/css; charset=utf-8', '.png': 'image/png',
 };
 
-// Serves the files below `root` on 127.0.0.1 (a secure context) with a random port. routes: { '/path': async (req) =>
-// ({ status = 200, type, body }) }, they win over files.
-export async function serve(root, routes = {}) {
+// The absolute path of `name` below `root`, or null when it leads out of it.
+export function below(root, name) {
   const base = path.resolve(root) + path.sep;
+  const file = path.resolve(base, `.${path.sep}${name}`);
+  return file.startsWith(base) ? file : null;
+}
+
+// The answer of a route with the content of a file below `root`.
+export async function answerFile(root, name) {
+  const file = below(root, name);
+  if (!file) return { status: 403, type: 'text/plain', body: 'forbidden' };
+  try {
+    return { type: MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', body: await fsp.readFile(file) };
+  } catch {
+    return { status: 404, type: 'text/plain', body: 'not found' };
+  }
+}
+
+// Serves the files below `root` on 127.0.0.1 (a secure context) with a random port. routes: { '/path': async (req) =>
+// ({ status = 200, type, body }) }, they win over files. A route that ends with '/' takes every path below it:
+// async (req, rest) => ...
+export async function serve(root, routes = {}) {
   const answer = async (req) => {
     const name = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
     if (Object.hasOwn(routes, name)) return routes[name](req);
-    const file = path.resolve(base, `.${path.sep}${name}`);
-    if (!file.startsWith(base)) return { status: 403, type: 'text/plain', body: 'forbidden' };
-    try {
-      return { type: MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', body: await fsp.readFile(file) };
-    } catch {
-      return { status: 404, type: 'text/plain', body: 'not found' };
-    }
+    const prefix = Object.keys(routes).find((r) => r.length > 1 && r.endsWith('/') && name.startsWith(r));
+    if (prefix) return routes[prefix](req, name.slice(prefix.length));
+    return answerFile(root, name);
   };
   const server = http.createServer(async (req, res) => {
     let r;
