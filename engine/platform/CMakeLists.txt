@@ -42,8 +42,6 @@ elseif(ENG_X11_FOUND AND ENG_WAYLAND_FOUND AND ENG_WAYLAND_PROTOCOLS_FOUND AND E
         linux/X11Window.cpp
         linux/XkbKeys.h
         linux/XkbKeys.cpp)
-    # A newer libwayland adds events to its listener structs; they belong to interface versions that the window does not bind.
-    set_source_files_properties(linux/WaylandWindow.cpp PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
     target_link_libraries(engine_platform PRIVATE PkgConfig::ENG_X11 eng_wayland_protocols)
     # A program that links the facade but opens no window (headless) does not list the window libraries.
     target_link_options(engine_platform INTERFACE LINKER:--as-needed)

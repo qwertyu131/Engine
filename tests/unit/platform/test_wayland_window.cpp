@@ -321,6 +321,18 @@ TEST_CASE("mouse: moves, buttons, wheel, leave, cursor") {
         CHECK(e[2 + i].down == (i % 2 == 0));
     }
 
+    e = events([&](wl_resource* p) { // a drag in one batch: press, move, release
+        wl_pointer_send_button(p, 3, 0, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
+        wl_pointer_send_motion(p, 0, wl_fixed_from_int(30), wl_fixed_from_int(40));
+        wl_pointer_send_button(p, 4, 0, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+        wl_pointer_send_frame(p);
+    });
+    REQUIRE(e.size() == 3);
+    CHECK((e[0].type == Type::MouseButton && e[0].down));
+    CHECK(e[1].type == Type::MouseMove);
+    CHECK(e[1].x == 30.0f);
+    CHECK((e[2].type == Type::MouseButton && !e[2].down));
+
     const struct {
         uint32_t axis;
         int32_t value120; // 0: a touchpad, which sends distances only
