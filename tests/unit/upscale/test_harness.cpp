@@ -67,6 +67,11 @@ public:
     Result<Size> optimalRenderSize(Quality q, Size output) override { return renderSize(q, output); }
     Result<void> configure(Quality q, Size output) override {
         configured = q;
+        if (output == size_) {
+            return {};
+        }
+        size_ = output;
+        fresh_ = true;
         freeTextures();
         for (rhi::TextureHandle& t : sums_) {
             rhi::TextureDesc d;
@@ -84,7 +89,7 @@ public:
         if (!failWith.empty()) {
             return std::unexpected(Error{5, failWith});
         }
-        const bool first = seen.empty();
+        const bool first = std::exchange(fresh_, false);
         seen.push_back(f);
         std::vector<rhi::TextureHandle> inputs = {f.color, f.depth, f.motion};
         if (f.reactive) {
@@ -106,7 +111,7 @@ public:
 
         const std::vector<rhi::TextureHandle> sums(sums_.begin(), sums_.end());
         barrier(cmd, sums, first ? ResourceState::Undefined : ResourceState::ShaderRead, ResourceState::RenderTarget);
-        const rhi::LoadOp load = first || onlyLast ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
+        const rhi::LoadOp load = first || onlyLast || f.reset ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
         draw(cmd, average_, sums, load, f.outputSize, {{"AverageParams", cb}, {"colorTexture", f.color}, {"motionTexture", f.motion}});
         barrier(cmd, sums, ResourceState::RenderTarget, ResourceState::ShaderRead);
 
@@ -177,9 +182,40 @@ private:
     TestSigns signs_;
     uint32_t frames_;
     Show show_;
+    Size size_;
+    bool fresh_ = true; // the sums are new textures
     rhi::PipelineHandle average_, resolve_, inputs_;
     std::array<rhi::TextureHandle, 2> sums_{}; // sum of the samples, their number
 };
+
+// The Averager as a provider. Its runs with a moving pattern must have 64 frames.
+template <int JitterSign, int MotionSign>
+Provider averagerProvider() {
+    return {
+        .kind = Kind::None,
+        .probe =
+            [](rhi::IDevice&, const Options&) {
+                Status s;
+                s.available = true;
+                return s;
+            },
+        .create = [](rhi::IDevice& device, const Options& o) -> Result<std::unique_ptr<IUpscaler>> {
+            Run r;
+            r.frames = 64;
+            r.signs = {o.signs.jitter * JitterSign, o.signs.motion * MotionSign};
+            return std::make_unique<Averager>(device, r);
+        },
+        .vulkanNeeds = [] { return static_cast<rhi::IVulkanNeeds*>(nullptr); },
+    };
+}
+
+ContractOptions averagerContract(std::vector<int> checks) {
+    ContractOptions o;
+    o.output = {240, 160};
+    o.pixelsPerFrame = {0.37f, -0.23f}; // see the motion test
+    o.checks = std::move(checks);
+    return o;
+}
 
 double error(rhi::IDevice& device, const Run& r) {
     Averager a(device, r);
@@ -325,6 +361,16 @@ TEST_CASE("an error of the upscaler is the error of the run, and the device goes
     Averager good(*device, r);
     CHECK(run(*device, good, r).has_value());
     CHECK(device->validationErrorCount() == 0);
+}
+
+TEST_CASE("the contract holds for the exact upscaler") {
+    upscalerContract(averagerProvider<1, 1>(), averagerContract({1, 2, 3, 4, 5, 6, 7, 8, 9}));
+}
+TEST_CASE("the contract finds a wrong jitter sign" * doctest::should_fail()) {
+    upscalerContract(averagerProvider<-1, 1>(), averagerContract({3}));
+}
+TEST_CASE("the contract finds a wrong motion sign" * doctest::should_fail()) {
+    upscalerContract(averagerProvider<1, -1>(), averagerContract({4}));
 }
 
 TEST_CASE("rms") {
