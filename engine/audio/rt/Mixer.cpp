@@ -516,11 +516,9 @@ void Mixer::renderBus(uint32_t slot, bool needPeak) noexcept {
     const uint32_t count = kBlockFrames * channels;
     float* samples = busSamples(slot);
     uint32_t bad = 0;
-    if (b.effectCount > 0) {
+    for (uint32_t i = 0; i < b.effectCount; ++i) {
         bad += cleanSamples(samples, count);
-        for (uint32_t i = 0; i < b.effectCount; ++i) {
-            b.effects[i]->process(samples, kBlockFrames, channels);
-        }
+        b.effects[i]->process(samples, kBlockFrames, channels);
     }
     std::array<float, kBlockFrames> gain;
     gain.fill(1);
@@ -547,8 +545,8 @@ void Mixer::renderBus(uint32_t slot, bool needPeak) noexcept {
     b.meter.process(samples, kBlockFrames);
     b.audible.store(b.volume.value() * b.unmuted.value(), std::memory_order_relaxed);
     b.fresh = false;
+    b.blockPeak = 0; // also when nobody asks: a duck that is switched on later must not see an old level
     if (needPeak) {
-        b.blockPeak = 0;
         for (uint32_t i = 0; i < count; ++i) {
             b.blockPeak = std::max(b.blockPeak, std::fabs(samples[i]));
         }
