@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -39,6 +40,28 @@ inline constexpr BackendConfig kBackendConfigs[] = {
     {"d3d11-fl10_0", rhi::Backend::D3D11, false, 0xa000}, // T0
     {"d3d12", rhi::Backend::D3D12},
 };
+
+// Environment switches for D3D12 on a machine without a GPU (the GitHub runners); unset, nothing changes.
+//   ENG_TEST_WARP=1       --backend=d3d12 uses the software rasterizer WARP, also on a machine with a GPU
+//   ENG_TEST_D3D12_GBV=0  the debug layer without GPU-based validation: the pixel shader compiler of WARP crashes or
+//                         removes the device when that validation patches the lit shaders
+inline bool envIs(const char* name, char value) {
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4996) // getenv: read before any thread starts
+#endif
+    const char* v = std::getenv(name);
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    return v && v[0] == value && v[1] == '\0';
+}
+inline void applyEnvironment(RendererDesc& desc) {
+    if (desc.backend == rhi::Backend::D3D12) {
+        desc.warp = desc.warp || envIs("ENG_TEST_WARP", '1');
+        desc.gpuValidation = desc.gpuValidation && !envIs("ENG_TEST_D3D12_GBV", '0');
+    }
+}
 
 // False (with a line on stdout) when the file or a cvar is missing. The renderer cvars exist: call it after a create().
 inline bool applyPins(Settings& settings) {
@@ -75,7 +98,8 @@ inline int probeBackend(const RendererDesc& desc, std::string_view name) {
         return 1;
     }
     const rhi::DeviceCaps& c = (*r)->caps();
-    std::printf("renderer backend: %s (%s, %s, tier %d)\n", n.c_str(), c.adapterName.c_str(), c.apiVersion.c_str(), c.tier);
+    std::printf("renderer backend: %s (%s, %s, tier %d)%s\n", n.c_str(), c.adapterName.c_str(), c.apiVersion.c_str(), c.tier,
+                desc.backend == rhi::Backend::D3D12 && !desc.gpuValidation ? ", no GPU-based validation" : "");
     std::fflush(stdout);
     if (c.backend != desc.backend || !name.starts_with(rhi::toString(c.backend))) {
         std::printf("FAIL: backend %s: the device is %s\n", n.c_str(), rhi::toString(c.backend));
@@ -125,6 +149,7 @@ inline int rendererTestMain(int argc, char** argv, const char* exe, std::initial
     desc.d3d11FeatureLevelCap = config->d3d11FeatureLevelCap;
     desc.shaderDir = path(ENG_TEST_SHADER_LIB_DIR);
     desc.assetDir = path(ENG_TEST_ASSET_DIR);
+    applyEnvironment(desc);
     if (backendName) {
         *backendName = backend;
     }

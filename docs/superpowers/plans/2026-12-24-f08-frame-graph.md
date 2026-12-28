@@ -898,7 +898,7 @@ public:
 - TAA: history weight min(r.TAA.HistoryWeight, n/(n+1)) after a reset, clip per YCoCg axis, `ReactivePass` as a class. Bloom: the size argument, and 4 % instead of 2 % energy error for a pixel of brightness 1000.
 - Task 8: registers t7 / t8 / t10 and the larger `MergedCasters` struct.
 
-**Still open, a user decision before Task 13 turns TAA on in the levels:** a still image flickers under TAA (DamagedHelmet, 512x512: consecutive frames differ by up to 93/255, 547 pixels vary by more than 16/255 over one jitter period; the 1.25 sigma clip causes it). An anti-flicker term changes the f08 `taa.*` renders, so their hashes need the user's approval.
+**DEFERRED by the user on 2026-12-27 ("leave it for now, mark it to be checked when the work is finished"): F8 closes with TAA as it is, Task 13b does not wait for this, no TAA hash or test limit changes; see "Standing notes" of the worklist.** Background, a still image under TAA: a still image flickers under TAA (DamagedHelmet, 512x512: consecutive frames differ by up to 93/255, 547 pixels vary by more than 16/255 over one jitter period; the 1.25 sigma clip causes it). An anti-flicker term changes the f08 `taa.*` renders, so their hashes need the user's approval.
 
 **Q1. Are the interfaces of Tasks 3 and 4 accepted as built?** The review found the code right and the reasons true, but the signatures are not those of the plan, and later batches read the plan.
 
