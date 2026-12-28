@@ -88,6 +88,7 @@ struct ContractOptions {
     Size output{1280, 720};                   // of the checks 1 to 5, 8 and 9
     std::array<float, 2> pixelsPerFrame{3.25f, -1.5f}; // of check 4
     std::vector<int> checks{1, 2, 3, 4, 5, 6, 7, 8, 9};
+    uint32_t resetFrames = 2; // of check 5: frames of pattern B
     uint32_t repeatSizes = 1; // how often check 6 goes through its sizes, with one upscaler
 };
 

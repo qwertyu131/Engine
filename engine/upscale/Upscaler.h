@@ -34,8 +34,8 @@ using StatusSet = std::array<Status, 6>; // by Kind; the entry of None is not us
 struct Frame {
     // color: linear HDR, jittered, RGBA16_FLOAT; depth: D32_FLOAT, 0 near .. 1 far; motion: RG16_FLOAT, uv(current) -
     // uv(previous) without the jitter; reactive: R8_UNORM, 0 = trust the history, may be null. All of render size and in
-    // ComputeRead. output: RGBA16_FLOAT with TextureUsage::Storage, of output size and in ComputeWrite. Each texture is in the
-    // same state after record().
+    // ComputeRead. output: RGBA16_FLOAT with TextureUsage::Storage and CopyDst (DLSS clears it with a transfer command on
+    // Vulkan), of output size and in ComputeWrite. Each texture is in the same state after record().
     rhi::TextureHandle color, depth, motion, reactive, output;
     std::array<float, 2> jitterPixels{}; // the image was moved by this: x right, y down, render pixels
     Size render, outputSize;
