@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.28)
 
-# macOS 13 is the first system with MSL 3.0 (plan F13, M2). Must be set before project(); other platforms ignore it.
-set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Oldest macOS (or iOS) that the build runs on")
+# macOS 13 is the first system with MSL 3.0 (plan F13, M2); 13.3 is the first whose C++ library has std::format for
+# floating-point numbers. Must be set before project(); other platforms ignore it.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "Oldest macOS (or iOS) that the build runs on")
 
 project(Engine
     VERSION 1.4.0
