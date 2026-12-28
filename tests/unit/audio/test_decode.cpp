@@ -1319,6 +1319,84 @@ TEST_CASE("many seeks in a playing stream: each command arrives once") {
     CHECK(a->stats().streamStarved == 0);
 }
 
+namespace {
+
+struct CountingStream final : rt::ISourceStream { // gives the number of its seeked() calls as samples
+    uint32_t read(float* out, uint32_t frames) noexcept override {
+        std::fill_n(out, frames, static_cast<float>(seeks) / 64);
+        return frames;
+    }
+    bool finished() const noexcept override { return false; }
+    void seeked() noexcept override { ++seeks; }
+    int seeks = 0;
+};
+
+} // namespace
+
+TEST_CASE("the mixer calls seeked() once for each SeekVoice, before it reads that block") {
+    // StreamVoice counts these calls against its seeks. A call too many is not heard offline, where a seek and its command meet at
+    // the same block, so they are counted here.
+    makeExact();
+    auto a = offline();
+    CountingStream stream;
+    int told = 0;
+    VoiceSource source;
+    source.stream = &stream;
+    source.channels = 1;
+    source.sampleRate = 48000;
+    source.seek = [&told](uint64_t) { ++told; };
+    const auto voice = playSource(implOf(*a), source, {});
+    REQUIRE(voice);
+    CHECK(renderFrames(*a, 128).back() == 0.0f);
+    CHECK(stream.seeks == 0); // the start of a voice is no seek
+
+    REQUIRE(a->seek(*voice, 500));
+    CHECK(stream.seeks == 0); // not before the command is applied
+    CHECK(renderFrames(*a, 128).front() == 1.0f / 64);
+    CHECK(stream.seeks == 1);
+    for (uint64_t frame : {10, 20, 30}) { // three in one block
+        REQUIRE(a->seek(*voice, frame));
+    }
+    CHECK(renderFrames(*a, 256).front() == 4.0f / 64);
+    CHECK(stream.seeks == 4);
+    REQUIRE(a->setPaused(*voice, true));
+    CHECK(renderFrames(*a, 1280).size() == 2560);
+    REQUIRE(a->seek(*voice, 40)); // while it stands
+    CHECK(renderFrames(*a, 128).size() == 256);
+    CHECK(stream.seeks == 5);
+    REQUIRE(a->setPaused(*voice, false));
+    CHECK(renderFrames(*a, 1280).back() == 5.0f / 64);
+    CHECK(stream.seeks == 5);
+    CHECK(told == 5);
+
+    a->stop(*voice);
+    REQUIRE(a->seek(*voice, 50)); // the voice ends in the same group of commands: nobody reads the stream any more
+    CHECK(renderFrames(*a, 128).size() == 256);
+    CHECK(stream.seeks == 5);
+}
+
+TEST_CASE("a device goes on with the old place until update sends the seek") {
+    makeExact();
+    auto [audio, fake] = make();
+    REQUIRE(audio);
+    const SoundHandle memory = load(*audio, "tone.wav", false), stream = load(*audio, "tone.wav", true);
+    const std::vector<float>& samples = samplesOf(*audio, memory);
+    const auto voice = audio->play(stream);
+    REQUIRE(voice);
+    audio->update(0);
+    uint64_t at = 0;
+    for (const uint64_t frame : {5000, 9000, 1000, 12'000}) {
+        CAPTURE(frame);
+        REQUIRE(fake->pull(256) == slice(samples, 2, at, 256));
+        REQUIRE(audio->seek(*voice, frame));
+        REQUIRE(fake->pull(256) == slice(samples, 2, at + 256, 256)); // the callback comes before update
+        audio->update(0);
+        at = frame;
+    }
+    CHECK(fake->pull(256) == slice(samples, 2, at, 256));
+    CHECK(audio->stats().streamStarved == 0);
+}
+
 TEST_CASE("seek in a playing stream; a PCM stream until its release") {
     makeExact();
     auto a = offline();
