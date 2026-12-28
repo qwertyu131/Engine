@@ -225,7 +225,9 @@ void CaptureImpl::writeRecording() {
         recordLeft -= frames;
         const auto written = wav->write(std::span(scratch).first(frames * desc.channels));
         if (!written) {
-            ENG_LOG_WARN("{}; the recording ends", written.error().message);
+            // Not the message of the writer: it names the path, which is in the log once, at Info.
+            ENG_LOG_WARN("recording: {}; the recording ends",
+                         wav->full() ? "the file is full (a WAV file ends below 4 GiB)" : "cannot write");
         }
         if (!written || recordLeft == 0) {
             closeRecording();

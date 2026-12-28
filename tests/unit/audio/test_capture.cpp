@@ -20,6 +20,14 @@
 #include <numbers>
 #include <thread>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 using namespace eng;
 using namespace eng::audio;
 using namespace eng::audio::test;
@@ -44,6 +52,11 @@ struct TempDir {
 };
 
 // CHECK((a == b)) on long vectors: with one pair of parentheses doctest makes a text of every value, which takes seconds.
+
+std::string utf8(const fs::path& path) {
+    const std::u8string text = path.u8string();
+    return {text.begin(), text.end()};
+}
 
 std::vector<char> bytesOf(const fs::path& path) {
     // From the front to the end, not up to a size that was asked before: in a file that grows, the samples that the header counts
@@ -253,7 +266,6 @@ TEST_CASE("refusal: the open call reports it, with the text of each failure") {
 }
 
 TEST_CASE("refusal: never answered") {
-    const auto start = std::chrono::steady_clock::now();
     auto [audio, fake] = make({.permission = MicPermission::NotAsked, .answerRequests = false});
     REQUIRE(audio);
     audio->requestMicrophone();
@@ -264,8 +276,21 @@ TEST_CASE("refusal: never answered") {
     CHECK(captureEvents(*audio, EventType::MicPermissionChanged).empty());
     CHECK_FALSE(audio->openCapture());
     CHECK(fake->captureOpens == 0);
-    audio.reset();
-    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(30)); // no wait for an answer
+}
+
+TEST_CASE("refusal: never answered; destroying Audio does not wait for it") {
+    // A wait costs no processor time, so this one is measured on the wall. Other programs can hold up one try, not the best of five.
+    auto best = std::chrono::steady_clock::duration::max();
+    for (int i = 0; i < 5; ++i) {
+        auto [audio, fake] = make({.permission = MicPermission::NotAsked, .answerRequests = false});
+        REQUIRE(audio);
+        audio->requestMicrophone();
+        audio->update(0.01);
+        const auto start = std::chrono::steady_clock::now();
+        audio.reset();
+        best = std::min(best, std::chrono::steady_clock::now() - start);
+    }
+    CHECK(best < std::chrono::milliseconds(500));
 }
 
 TEST_CASE("one capture at a time; its life") {
@@ -472,7 +497,6 @@ TEST_CASE("record: Float32, Pcm16 and Pcm24 against a reader of the test") {
             const fs::path path = dir.path / (u8"ç ses ü " + std::u8string(1, static_cast<char8_t>('0' + static_cast<int>(format))) +
                                               std::u8string(1, static_cast<char8_t>('0' + channels)) + u8".wav");
             REQUIRE(mic->startRecording({.path = path, .format = format}));
-            CHECK(testLogCount("ç ses ü") >= 1); // the path, once
             fake->feed(signal);
             const auto info = mic->stopRecording();
             fake->feed(ramp(64 * channels)); // after it
@@ -480,6 +504,8 @@ TEST_CASE("record: Float32, Pcm16 and Pcm24 against a reader of the test") {
             CHECK(info->frames == signal.size() / channels);
             CHECK(info->seconds == doctest::Approx(static_cast<double>(info->frames) / 44100));
             CHECK(info->overruns == 0);
+            CHECK(testLogCount(utf8(path)) == 1);
+            CHECK(testLogCount("info: microphone: recording to " + utf8(path)) == 1);
 
             const Wav wav = readWav(path);
             REQUIRE(wav.ok);
@@ -528,13 +554,15 @@ TEST_CASE("record: existing file, missing directory, wrong use") {
     REQUIRE(audio);
     Capture* mic = openMic(*audio);
     const fs::path old = dir.path / "old.wav";
-    std::ofstream(old, std::ios::binary) << "my old recording";
+    const std::string before = "my old recording";
+    std::ofstream(old, std::ios::binary) << before;
 
     const auto refused = mic->startRecording({.path = old});
     REQUIRE_FALSE(refused);
     CHECK(refused.error().exitCode == 2);
     CHECK(refused.error().message.contains("old.wav"));
-    CHECK(bytesOf(old).size() == 16);
+    const auto after = bytesOf(old);
+    CHECK(std::string(after.begin(), after.end()) == before);
 
     CHECK(mic->startRecording({.path = dir.path / "none" / "a.wav"}).error().exitCode == 2);
     CHECK_FALSE(fs::exists(dir.path / "none"));
@@ -550,6 +578,36 @@ TEST_CASE("record: existing file, missing directory, wrong use") {
     CHECK(mic->stopRecording().error().message == "microphone: not recording");
     CHECK(readWav(old).samples.size() == 100);
 }
+
+#ifdef _WIN32
+TEST_CASE("record: a write error ends the file; the warning does not name it") {
+    const TempDir dir;
+    auto [audio, fake] = make();
+    REQUIRE(audio);
+    Capture* mic = openMic(*audio);
+    const fs::path path = dir.path / "a.wav";
+    REQUIRE(mic->startRecording({.path = path, .format = SampleFormat::Float32}));
+    // Another program locks what comes next in the file: the write fails, as on a full disk.
+    const HANDLE other =
+        CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    REQUIRE(other != INVALID_HANDLE_VALUE);
+    const bool locked = LockFile(other, 1024, 0, 1 << 20, 0) != 0;
+    fake->feed(ramp(20'000));
+    audio->update(0.01);
+    fake->feed(ramp(20'000));
+    audio->update(0.01);
+    CloseHandle(other); // takes the lock away too
+    REQUIRE(locked);
+    CHECK(testLogCount("warn: recording: cannot write; the recording ends") == 1);
+    CHECK(testLogCount(utf8(path)) == 1);
+    CHECK(testLogCount("info: microphone: recording to " + utf8(path)) == 1);
+    const auto info = mic->stopRecording(); // the host gets the whole error
+    REQUIRE_FALSE(info);
+    CHECK(info.error().exitCode == 2);
+    CHECK(info.error().message == "recording: cannot write " + utf8(path));
+    CHECK(mic->failure() == CaptureFailure::None); // the microphone goes on
+}
+#endif
 
 TEST_CASE("record: a slow reader costs the recording nothing, and the other way round") {
     const TempDir dir;
