@@ -1,6 +1,7 @@
 #pragma once
 // The devices of the native platforms through miniaudio (plan F17 Task 7): createSystemBackend of Backend.h.
 #include "audio/Backend.h"
+#include "audio/system/Permission.h"
 #include "audio/third_party/Miniaudio.h"
 
 #include <optional>
@@ -19,6 +20,8 @@ std::optional<ma_device_id> deviceIdFromText(ma_backend, std::string_view);
 #if ENG_AUDIO_TEST_BACKENDS
 // The open device of a backend from createSystemBackend, else null: a test stops it, as a device does that goes away.
 ma_device* openDevice(IBackend&, DeviceKind);
+// Instead of the permission of the system.
+void usePermission(IBackend&, std::unique_ptr<MicrophonePermission>);
 #endif
 
 } // namespace eng::audio

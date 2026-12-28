@@ -812,6 +812,10 @@ TEST_CASE("the state of the microphone permission: asks nobody, opens nothing") 
 #ifdef __linux__
     CHECK(state == MicPermission::NotRequired); // this one is the same everywhere
 #endif
+#ifdef __APPLE__
+    // This program must never get an Info.plist with a usage description: then the request below would show a prompt.
+    REQUIRE(state == MicPermission::UsageDescriptionMissing);
+#endif
     permission->request();
     CHECK(permission->state() == state);
 }
@@ -849,6 +853,16 @@ TEST_CASE("miniaudio Null: the devices") {
 }
 
 namespace {
+
+struct ScriptedPermission final : MicrophonePermission {
+    MicPermission now = MicPermission::Granted;
+    int states = 0, requests = 0;
+    MicPermission state() override {
+        ++states;
+        return now;
+    }
+    void request() override { ++requests; }
+};
 
 std::atomic<int64_t> liveBlocks; // of miniaudio
 
@@ -953,6 +967,103 @@ TEST_CASE("miniaudio Null: a device that stops by itself is lost, and closed bef
     CHECK(waitFor([&] { return (*audio)->clock() > at; }));
 }
 
+// On Core Audio miniaudio calls a device that was unplugged still started; there is only this notification.
+TEST_CASE("miniaudio Null: a device that only tells that it stopped is lost") {
+    const BlockHardware open("");
+    auto created = createSystemBackend({});
+    REQUIRE(created);
+    IBackend& backend = **created;
+    std::vector<BackendEvent> events;
+    Pulled pulled, heard;
+    usePermission(backend, std::make_unique<ScriptedPermission>());
+    REQUIRE(backend.openOutput(outputInto(pulled)));
+    REQUIRE(backend.openCapture(captureInto(heard)));
+    backend.poll(0, events);
+    REQUIRE(events.size() == 1); // CaptureStarted
+    events.clear();
+    for (const DeviceKind kind : {DeviceKind::Output, DeviceKind::Input}) {
+        ma_device_notification stopped{};
+        stopped.pDevice = openDevice(backend, kind);
+        stopped.type = ma_device_notification_type_stopped;
+        stopped.pDevice->onNotification(&stopped);
+    }
+    backend.poll(0, events);
+    REQUIRE(events.size() == 2);
+    CHECK(events[0].type == BackendEvent::Type::OutputStopped);
+    CHECK(events[1].type == BackendEvent::Type::CaptureStopped);
+    CHECK(events[1].failure == CaptureFailure::DeviceLost);
+    CHECK(openDevice(backend, DeviceKind::Output) == nullptr);
+    CHECK(openDevice(backend, DeviceKind::Input) == nullptr);
+}
+
+// On Core Audio miniaudio moves a microphone that was opened without an id to the next default and tells nobody. The output may
+// move (plan F17, D14).
+TEST_CASE("miniaudio Null: the default microphone is opened by its id, the default output is not") {
+    const BlockHardware open("");
+    auto created = createSystemBackend({});
+    REQUIRE(created);
+    IBackend& backend = **created;
+    Pulled pulled, heard;
+    REQUIRE(backend.openOutput(outputInto(pulled)));
+    REQUIRE(backend.openCapture(captureInto(heard)));
+    REQUIRE(openDevice(backend, DeviceKind::Input));
+    CHECK(openDevice(backend, DeviceKind::Input)->capture.pID != nullptr);
+    REQUIRE(openDevice(backend, DeviceKind::Output));
+    CHECK(openDevice(backend, DeviceKind::Output)->playback.pID == nullptr);
+}
+
+// macOS gives silence then, without an error.
+TEST_CASE("miniaudio Null: the permission is withdrawn while the microphone is open") {
+    for (const MicPermission refusal : {MicPermission::Denied, MicPermission::Restricted}) {
+        const BlockHardware open("");
+        auto created = createSystemBackend({});
+        REQUIRE(created);
+        IBackend& backend = **created;
+        auto owned = std::make_unique<ScriptedPermission>();
+        ScriptedPermission& permission = *owned;
+        usePermission(backend, std::move(owned));
+        std::vector<BackendEvent> events;
+        Pulled heard;
+        REQUIRE(backend.openCapture(captureInto(heard)));
+        backend.poll(5, events);
+        REQUIRE(events.size() == 1); // CaptureStarted
+        events.clear();
+        permission.now = refusal;
+        const int asked = permission.states;
+        for (int i = 0; i < 90; ++i) { // the system is not asked in every frame
+            backend.poll(0.01, events);
+        }
+        CHECK(events.empty());
+        CHECK(permission.states == asked);
+        backend.poll(0.2, events);
+        REQUIRE(events.size() == 1);
+        CHECK(events[0].type == BackendEvent::Type::CaptureFailed);
+        CHECK(events[0].failure == CaptureFailure::PermissionDenied);
+        CHECK(openDevice(backend, DeviceKind::Input) == nullptr);
+        backend.poll(5, events);
+        CHECK(events.size() == 1); // once
+        CHECK(permission.requests == 0);
+    }
+}
+
+TEST_CASE("miniaudio Null: a request without a usage description has an answer") {
+    const BlockHardware open("");
+    auto created = createSystemBackend({});
+    REQUIRE(created);
+    auto permission = std::make_unique<ScriptedPermission>();
+    permission->now = MicPermission::UsageDescriptionMissing;
+    usePermission(**created, std::move(permission));
+    auto audio = createWithBackend({.bufferMs = 5}, std::move(*created));
+    REQUIRE(audio);
+    (*audio)->requestMicrophone();
+    (*audio)->update(0.01);
+    CHECK(countEvents((*audio)->takeEvents(), EventType::MicPermissionChanged) == 1);
+    CHECK((*audio)->microphonePermission() == MicPermission::UsageDescriptionMissing);
+    const auto capture = (*audio)->openCapture();
+    REQUIRE_FALSE(capture);
+    CHECK(capture.error().exitCode == 3);
+}
+
 TEST_CASE("miniaudio Null: suspend and resume") {
     const BlockHardware open("");
     auto created = createSystemBackend({});
@@ -1022,7 +1133,7 @@ TEST_CASE("miniaudio Null: the microphone gives zeros, and only openCapture open
     std::vector<BackendEvent> events;
     const auto poll = [&] {
         events.clear();
-        backend.poll(1, events);
+        backend.poll(0, events); // no time passes: the permission of this PC does not matter
         return events.size();
     };
     Pulled heard;

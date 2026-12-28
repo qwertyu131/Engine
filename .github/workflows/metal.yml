@@ -1,11 +1,12 @@
 # F13 (plan 2026-12-27-f13-metal.md): the macOS jobs of the Metal phase, apart from ci.yml.
 # Words (decision M1): COMPILED, PASS (paravirtual, CI), NOT VERIFIED (hardware). The hosted arm64 runners have an
 # "Apple Paravirtual device"; a green job here is no proof for a physical Mac, iPhone or iPad.
+# A push to lane/f17-* runs the job audio alone (plan F17 Task 12); with [ci full] in its last commit message, all jobs.
 name: metal
 
 on:
   push:
-    branches: ['lane/f13-*', 'f13-*']
+    branches: ['lane/f13-*', 'f13-*', 'lane/f17-*']
     paths: ['engine/**', 'include/**', 'apps/**', 'shaders/**', 'tests/**', 'tools/shaderc/**',
             'scripts/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', '.github/workflows/metal.yml']
   workflow_dispatch: # usable only after the file is on the default branch
@@ -75,6 +76,7 @@ jobs:
 
   # The CPU part of the engine on macOS arm64 (Task 3). No RHI backend is built: no Vulkan headers on the image, no Metal yet.
   cpu:
+    if: ${{ !startsWith(github.ref_name, 'lane/f17-') || contains(github.event.head_commit.message, '[ci full]') }}
     runs-on: macos-15 # decision D2
     timeout-minutes: 45
     steps:
@@ -96,7 +98,8 @@ jobs:
         id: configure
         shell: bash
         run: |
-          for i in 1 2 3; do cmake --preset macos-clang 2>&1 | tee build.log && exit 0; sleep $((i * 60)); done; exit 1
+          # ENG_AUDIO=OFF: the job audio builds and tests the audio library.
+          for i in 1 2 3; do cmake --preset macos-clang -DENG_AUDIO=OFF 2>&1 | tee build.log && exit 0; sleep $((i * 60)); done; exit 1
       - name: Build (Debug)
         shell: bash
         run: cmake --build --preset macos-clang --config Debug -- -k 0 2>&1 | tee build.log # -k 0: every error in one run
@@ -133,7 +136,75 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build clang-20
-          for i in 1 2 3; do cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 && break; sleep $((i * 60)); done
+          for i in 1 2 3; do cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DENG_AUDIO=OFF && break; sleep $((i * 60)); done
           ctest --test-dir build/linux-clang -C Debug --show-only=json-v1 > names.json
       - name: Compare the names
         run: python3 scripts/check_ctest.py junit.xml --names names.json
+
+  # The audio library on macOS arm64 (plan F17 Task 12). No step opens or requests a microphone, opens a device or plays a sound:
+  # the test programs hold no hardware backend, and ENG_AUDIO_NO_HARDWARE stops the real library in every step. So Core Audio is
+  # compiled and linked here, not run.
+  audio:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      ENG_AUDIO_NO_HARDWARE: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools
+        shell: bash
+        run: |
+          ninja --version || { echo '::error::ninja is missing on this image: install a pinned release (URL and sha256)'; exit 1; }
+          echo "::notice title=compiler::macOS $(sw_vers -productVersion) $(uname -m), $(xcodebuild -version | paste -sd ' ' -), $(clang --version | head -1)"
+      - name: Cached dependency sources
+        id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/macos-clang/_deps
+          key: macos-audio-deps-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Configure
+        shell: bash
+        run: |
+          for i in 1 2 3; do cmake --preset macos-clang 2>&1 | tee build.log && exit 0; [ "$i" -lt 3 ] && sleep $((i * 20)); done; exit 1
+      - name: Save the dependency sources (also when a later step fails)
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/macos-clang/_deps
+          key: macos-audio-deps-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Build (Debug)
+        shell: bash
+        run: >-
+          cmake --build --preset macos-clang --config Debug --target audio_unit_tests audio_lab audio_lab_test audio_lab_plist_test
+          -- -k 0 2>&1 | tee build.log
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: Tests
+        shell: bash
+        timeout-minutes: 15
+        run: >-
+          ctest --preset macos-clang -C Debug -j 3 -R '^(unit\.audio|audio\.lab)\.' --output-junit "$PWD/junit.xml" 2>&1
+          | tee ctest.log
+      - name: Failed tests as annotations (readable without a login)
+        if: failure() && hashFiles('junit.xml') != ''
+        run: python3 scripts/ci_annotate_failures.py junit.xml
+      - name: Enough tests, none skipped
+        shell: bash
+        if: ${{ !cancelled() && hashFiles('junit.xml') != '' }}
+        run: |
+          # What audio_lab --mic-status answered, without and with the usage description in the program.
+          log=build/macos-clang/Testing/Temporary/LastTest.log
+          text=$(grep -E -A2 -- '--mic-status|usage description of audio_lab' "$log" | grep -v '^--$' || true)
+          echo "::notice title=microphone permission::${text//$'\n'/%0A}"
+          python3 scripts/check_ctest.py junit.xml
+          python3 scripts/ci/check_junit.py junit.xml --min-tests 25
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: macos-audio
+          path: |
+            build.log
+            ctest.log
+            build/macos-clang/Testing/Temporary/LastTest.log
+          if-no-files-found: warn

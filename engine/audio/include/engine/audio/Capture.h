@@ -12,7 +12,15 @@
 
 namespace eng::audio {
 
-enum class MicPermission : uint8_t { Unknown, NotRequired, NotAsked, Granted, Denied, Restricted };
+enum class MicPermission : uint8_t {
+    Unknown,
+    NotRequired,
+    NotAsked,
+    Granted,
+    Denied,
+    Restricted,
+    UsageDescriptionMissing, // macOS: no NSMicrophoneUsageDescription in the program's Info.plist; it cannot ask or open
+};
 
 enum class CaptureFailure : uint8_t {
     None,

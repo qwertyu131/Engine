@@ -8,6 +8,9 @@ Nothing here may play a sound or open a microphone. There are two programs from 
                   ENG_AUDIO_NO_HARDWARE=1, which this script sets itself.
   audio_lab_test  linked with engine_audio_test: it holds no hardware backend, only the silent null device of miniaudio. The
                   cases that need a device run with it, and this script refuses to run them with another program.
+On macOS (plan F17 Task 12) audio_lab_test has no usage description for the microphone, so it cannot make the system ask for the
+permission. A third program does have one, audio_lab_plist_test: audio_lab_test with the Info.plist of audio_lab. This script
+asks it for the state of the permission only, which shows no prompt.
 Exit code: 0 = passed, 1 = failed.
 """
 from __future__ import annotations
@@ -24,6 +27,7 @@ ASSETS = Path(__file__).resolve().parents[2] / "assets" / "f17"
 TONE = ASSETS / "tone.wav"  # 24000 frames, 48000 Hz, stereo
 BLOCKED = "audio: hardware is blocked by ENG_AUDIO_NO_HARDWARE"
 OPEN, CLOSED = "microphone: OPEN", "microphone: CLOSED"
+NO_USAGE = "usage description missing"
 HANG_SECONDS = 300  # catches a hang only: the machine may be busy
 
 
@@ -34,7 +38,8 @@ class Lab:
     def run(self, *args: object, blocked: bool = True) -> tuple[int, str]:
         env = dict(os.environ, ENG_AUDIO_NO_HARDWARE="1")
         if not blocked:
-            assert self.exe.stem == "audio_lab_test", "only the program without a hardware backend may open a device"
+            allowed = self.exe.stem == "audio_lab_test" or (self.exe.stem == "audio_lab_plist_test" and args == ("--mic-status",))
+            assert allowed, "only the program without a hardware backend may open a device"
             del env["ENG_AUDIO_NO_HARDWARE"]
         done = subprocess.run([str(self.exe), *map(str, args)], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, timeout=HANG_SECONDS)
@@ -123,7 +128,10 @@ def null_play(lab: Lab, _: Path) -> None:
 def null_microphone(lab: Lab, out: Path) -> None:
     code, status = lab.run("--mic-status", blocked=False)
     check(code == 0 and "microphone permission: " in status and OPEN not in status, "the state opens nothing")
-    refused = "permission: denied" in status or "permission: restricted" in status  # a setting of this PC
+    missing = NO_USAGE in status
+    check(missing == (sys.platform == "darwin"), "this program has no Info.plist, which matters on macOS only")
+    refused = missing or "permission: denied" in status or "permission: restricted" in status  # a setting of this PC
+    hint = "NSMicrophoneUsageDescription" if missing else "ms-settings:privacy-microphone"
     code, text = lab.run("--mic-request", blocked=False)
     check(code == (3 if refused else 0) and OPEN not in text, "the request opens nothing")
 
@@ -131,7 +139,7 @@ def null_microphone(lab: Lab, out: Path) -> None:
     for args in (["--record", target, "--seconds", "0.5"], ["--level", "--seconds", "0.3"], ["--monitor", "--seconds", "0.3"]):
         code, text = lab.run(*args, blocked=False)
         if refused:
-            check(code == 3 and OPEN not in text and "ms-settings:privacy-microphone" in text, f"{args[0]}: refused")
+            check(code == 3 and OPEN not in text and hint in text and not target.exists(), f"{args[0]}: refused")
             continue
         check(code == 0, f"{args[0]}: exit 0")
         check(text.count(OPEN) == 1 and text.count(CLOSED) == 1 and text.index(OPEN) < text.index(CLOSED),
@@ -144,7 +152,26 @@ def null_microphone(lab: Lab, out: Path) -> None:
     check(code == 2 and OPEN not in text, "an unknown microphone is an error")
 
 
-CASES = {f.__name__: f for f in (render, no_option, usage, list_blocked, play_blocked, null_play, null_microphone)}
+# --------------------------------------------------------------------------------------------- macOS only
+
+def usage_string(lab: Lab, out: Path) -> None:  # reads the real program, does not run it
+    plist = out / "Info.plist"
+    subprocess.run(["xcrun", "segedit", str(lab.exe), "-extract", "__TEXT", "__info_plist", str(plist)], check=True)
+    subprocess.run(["plutil", "-lint", str(plist)], check=True)
+    text = subprocess.run(["plutil", "-extract", "NSMicrophoneUsageDescription", "raw", str(plist)], check=True,
+                          stdout=subprocess.PIPE).stdout.decode("utf-8").strip()
+    print(f"usage description of {lab.exe.name}: {text}")
+    check(len(text) > 10, "a sentence for the user")
+
+
+def mic_status_with_usage(lab: Lab, _: Path) -> None:  # the system finds the Info.plist in a program without a bundle
+    assert lab.exe.stem == "audio_lab_plist_test"
+    code, text = lab.run("--mic-status", blocked=False)
+    check(code == 0 and "microphone permission: " in text and NO_USAGE not in text and OPEN not in text, "the state of the system")
+
+
+CASES = {f.__name__: f for f in (render, no_option, usage, list_blocked, play_blocked, null_play, null_microphone, usage_string,
+                                 mic_status_with_usage)}
 
 
 def main() -> int:

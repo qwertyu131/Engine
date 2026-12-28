@@ -1,7 +1,6 @@
 #include "audio/system/MaBackend.h"
 
 #include "audio/rt/Guard.h"
-#include "audio/system/Permission.h"
 
 #include <algorithm>
 #include <atomic>
@@ -330,6 +329,9 @@ public:
         const auto& device = kind == DeviceKind::Output ? output_ : capture_;
         return device ? device->handle() : nullptr;
     }
+#if ENG_AUDIO_TEST_BACKENDS
+    void use(std::unique_ptr<MicrophonePermission> permission) { permission_ = std::move(permission); }
+#endif
 
 private:
     static std::unexpected<Error> outputError(ma_result result) {
@@ -408,6 +410,9 @@ std::optional<ma_device_id> deviceIdFromText(ma_backend backend, std::string_vie
 #if ENG_AUDIO_TEST_BACKENDS
 ma_device* openDevice(IBackend& backend, DeviceKind kind) {
     return static_cast<MaBackend&>(backend).handle(kind);
+}
+void usePermission(IBackend& backend, std::unique_ptr<MicrophonePermission> permission) {
+    static_cast<MaBackend&>(backend).use(std::move(permission));
 }
 #endif
 

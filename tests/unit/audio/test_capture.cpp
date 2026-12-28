@@ -213,7 +213,9 @@ TEST_CASE("refusal: before the backend is asked") {
         std::string text;
     };
     for (const Row& row : {Row{MicPermission::Denied, deniedText()}, Row{MicPermission::Restricted, deniedText()},
-                           Row{MicPermission::NotAsked, "microphone: permission was not asked; call requestMicrophone() first"}}) {
+                           Row{MicPermission::NotAsked, "microphone: permission was not asked; call requestMicrophone() first"},
+                           Row{MicPermission::UsageDescriptionMissing,
+                               "microphone: NSMicrophoneUsageDescription is missing in Info.plist"}}) {
         auto [audio, fake] = make({.permission = row.permission});
         REQUIRE(audio);
         const auto capture = audio->openCapture();
