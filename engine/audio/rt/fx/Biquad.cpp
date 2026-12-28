@@ -131,7 +131,8 @@ private:
     }
 
     void filter(float* samples, uint32_t frames, uint32_t channels, const Coefficients& step) noexcept {
-        const bool moves = left_ > 0 || step.b0 != 0 || step.b1 != 0 || step.b2 != 0 || step.a1 != 0 || step.a2 != 0;
+        const bool moves = left_ > 0 || step.b0 != 0 || step.b1 != 0 || step.b2 != 0 ||
+                           step.a1 != 0 || step.a2 != 0;
         for (uint32_t c = 0; c < channels; ++c) {
             State s = states_[c];
             Coefficients k = now_;

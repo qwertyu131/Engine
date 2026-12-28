@@ -407,6 +407,18 @@ TEST_CASE("a parameter change makes no step") {
     }
 }
 
+TEST_CASE("a filter whose move changes b2 only") {
+    // At a quarter of the rate with q 0.5 the band-pass and the notch differ in b2 alone, so nothing else shows the move.
+    const auto effect = rt::makeEffect(FilterDesc{.type = Type::BandPass, .hz = 12000, .q = 0.5f}, 48000, 1);
+    std::vector<float> out(9600, 1.0f);
+    std::vector<float> settle(960, 1.0f);
+    run(*effect, settle);
+    effect->set(FilterDesc{.type = Type::Notch, .hz = 12000, .q = 0.5f});
+    run(*effect, out);
+    CHECK(out.back() == doctest::Approx(1));
+    CHECK(largestStep(out) < 0.004f); // 1 in 480 frames is 0.0021 per frame
+}
+
 TEST_CASE("a description of another kind changes nothing") {
     const std::vector<EffectDesc> all{FilterDesc{}, DelayDesc{}, ReverbDesc{}, CompressorDesc{}, LimiterDesc{}};
     const auto input = noise(14400, 5);
