@@ -24,7 +24,7 @@ struct Size {
 struct Status {
     bool available = false;
     std::string reason;           // empty when available
-    std::string provider;         // e.g. "FSR 3.1.6", "DLSS 310.9.16 preset K", "XeSS 3.0.2 DP4a"
+    std::string provider;         // e.g. "FSR 3.1.6", "DLSS 310.9.16 preset K", "XeSS 2.0.2 DP4a"
     bool machineLearning = false; // FSR 4
     bool xmx = false;             // XeSS on Intel XMX units
 };

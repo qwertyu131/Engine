@@ -36,6 +36,13 @@ With the validation layer on, this gives the warning `Undefined-Value-StorageIma
 was created for FSR the RHI logs it once, counts it apart and goes on. Every other message still fails the frame, and so does
 this one on any other device.
 
+## XeSS: versions and GPUs
+
+The DLL of the XeSS SDK 3.0.2 calls itself 2.0.2, and so does our status text. On a GPU of another vendor than Intel the SDK runs
+its shaders with DP4a; that path was tested on an NVIDIA RTX 3070 Ti with D3D12 and Vulkan. On an Intel GPU it loads Intel's own
+library, which was not tested. `libxess.dll` needs the Microsoft Visual C++ runtime 14.40.33810 or newer. On Vulkan the GPU must
+have `VK_EXT_mutable_descriptor_type`.
+
 ## Fetch
 
 ```
