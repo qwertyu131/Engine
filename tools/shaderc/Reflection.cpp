@@ -69,6 +69,7 @@ std::expected<Reflection, std::string> reflectSpirv(const std::vector<uint32_t>&
             x.space = comp.get_decoration(r.id, spv::DecorationDescriptorSet);
             x.index = comp.get_decoration(r.id, spv::DecorationBinding);
             x.arraySize = arraySizeOf(comp.get_type(r.type_id));
+            x.isArray = !comp.get_type(r.type_id).array.empty();
             if (kind == "cbuffer") {
                 x.sizeBytes = static_cast<uint32_t>(comp.get_declared_struct_size(comp.get_type(r.base_type_id)));
             }
@@ -253,6 +254,12 @@ nlohmann::json toJson(const Reflection& r, Stage stage, const std::string& entry
                          {"index", x.index}, {"arraySize", x.arraySize}, {"targetBinding", x.targetBinding}};
         if (x.sizeBytes) {
             e["sizeBytes"] = *x.sizeBytes;
+        }
+        for (const GlslUnit& u : x.glslUnits) {
+            e["glslUnits"].push_back({{"uniform", u.uniform}, {"sampler", u.sampler}, {"unit", u.unit}});
+        }
+        if (x.glslBlock) {
+            e["glslBlock"] = *x.glslBlock;
         }
         j["resources"].push_back(std::move(e));
     }

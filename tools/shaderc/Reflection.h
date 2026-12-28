@@ -16,16 +16,27 @@
 
 namespace eng::sc {
 
+// GLSL ES (plan F10): a combined sampler uniform and its texture unit.
+struct GlslUnit {
+    std::string uniform; // name in the text; "<name>[<i>]" for an element of an array
+    std::string sampler; // HLSL name; empty: the texture is read without one (Load)
+    uint32_t unit = 0;   // dense per stage
+};
+
 struct Resource {
     std::string name;
     std::string kind; // cbuffer | texture | sampler | storage_ro | storage_rw
     uint32_t space = 0;
     uint32_t index = 0;
     uint32_t arraySize = 1; // 0 = unbounded
+    bool isArray = false;   // declared as an array, also of one element
     std::optional<uint32_t> sizeBytes;
     uint32_t spirvId = 0; // variable id in the SPIR-V module it was reflected from
     bool image = false;   // storage_rw: RWTexture (storage image) rather than a RWStructuredBuffer
     nlohmann::json targetBinding = nlohmann::json::object();
+    // GLSL ES targets only (plan F10 Task 3), see toJson.
+    std::vector<GlslUnit> glslUnits;   // texture: one entry per unit that reads it
+    std::optional<uint32_t> glslBlock; // cbuffer, storage_ro, storage_rw
 };
 
 struct VertexInput {
@@ -61,7 +72,7 @@ std::map<RegisterKey, uint32_t> d3d11FlatRegisters(const Reflection& r, const st
 std::vector<RegisterKey> declaredRegisters(const std::string& preprocessedHlsl);
 
 // Binding convention (plan F1 Global Constraints): within one space the index is unique across
-// b/t/s/u, because Vulkan/WGSL bind (set = space, binding = index) and GLSL ES flattens space*16+index.
+// b/t/s/u, because Vulkan/WGSL bind (set = space, binding = index).
 // Checks the declared registers (all of them, also the ones this entry does not use) plus the ranges of
 // reflected resource arrays. Error: "binding collision in space<S>: <c><i> and <c><j>".
 std::expected<void, std::string> checkBindingConvention(const Reflection& r, const std::vector<RegisterKey>& declared);
@@ -74,6 +85,11 @@ std::expected<void, std::string> checkExplicitRegisters(const Reflection& r, con
 
 // Pixel shaders also get "renderTargets"; Compiler adds "dxbcPath" (cross | direct) and "shaderModel"
 // ("4_0" for TIER=0, else "5_0"; plan F2 Task 7) for the dxbc target.
+// GLSL ES targets (plan F10 Task 3): textures get "glslUnits":[{"uniform","sampler","unit"}], the others "glslBlock":
+//   cbuffer        number among the uniform blocks of this stage; the text has no binding. The backend numbers the blocks of
+//                  the linked program (block name "type_<name>") and calls glUniformBlockBinding
+//   storage block  the binding in the text: fragment 0..2, vertex 3..7, compute from 0
+//   storage image  the image unit in the text, from 0
 nlohmann::json toJson(const Reflection& r, Stage stage, const std::string& entry, Target target);
 
 } // namespace eng::sc

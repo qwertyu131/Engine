@@ -1,4 +1,5 @@
-// shaderc: one trivial shader (shaders/test/triangle.hlsl) through all 7 targets (plan F1 Task 2).
+// shaderc: one trivial shader (shaders/test/triangle.hlsl) through all 7 targets (plan F1 Task 2); the units, blocks and
+// orientation of the GLSL ES targets (plan F10 Task 3).
 #include "Compiler.h"
 #include "Process.h"
 #include "Targets.h"
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -55,6 +57,71 @@ void compileAndValidate(const fs::path& src, Target target, DxbcPath dxbcPath = 
         CHECK(*v == (target == Target::MSL ? ValidateStatus::PendingCI : ValidateStatus::Passed));
     }
 }
+
+// compile() + validate() of one entry with its reflection as a struct (plan F10). `file` is relative to the repository.
+struct GlslUnitRow {
+    std::string uniform;
+    std::string sampler;
+    uint32_t unit = 0;
+};
+
+struct ResourceRow {
+    std::string name;
+    std::string glslName;
+    std::vector<GlslUnitRow> glslUnits;
+    int glslBlock = -1;
+};
+
+struct ReflectionRows {
+    std::vector<ResourceRow> resources;
+    const ResourceRow& find(const std::string& name) const {
+        const auto it = std::find_if(resources.begin(), resources.end(), [&](const auto& r) { return r.name == name; });
+        REQUIRE_MESSAGE(it != resources.end(), "no resource " << name);
+        return *it;
+    }
+};
+
+struct Compiled {
+    bool ok = false;
+    std::string error;
+    std::string source;
+    ReflectionRows reflection;
+};
+
+Compiled compile(const std::string& file, const std::string& entry, const std::string& target,
+                 const std::vector<std::pair<std::string, int>>& defines) {
+    CompileRequest req = request(test::shaderSrc("..") / test::u8path(file), entry,
+                                 entry[0] == 'V' ? Stage::Vertex : entry[0] == 'P' ? Stage::Fragment : Stage::Compute,
+                                 parseTarget(target).value());
+    for (const auto& [k, v] : defines) {
+        req.defines.emplace_back(k, std::to_string(v));
+    }
+    Compiled out;
+    auto r = eng::sc::compile(req, test::tools());
+    if (!r) {
+        out.error = r.error();
+        return out;
+    }
+    out.source = r->text;
+    for (const auto& j : r->reflection.at("resources")) {
+        ResourceRow row;
+        row.name = j.at("name");
+        row.glslName = j.at("targetBinding").value("glslName", std::string());
+        row.glslBlock = j.value("glslBlock", -1);
+        for (const auto& u : j.value("glslUnits", nlohmann::json::array())) {
+            row.glslUnits.push_back({u.at("uniform"), u.at("sampler"), u.at("unit")});
+        }
+        out.reflection.resources.push_back(std::move(row));
+    }
+    if (auto v = validate(req.target, *r, test::tools()); !v) {
+        out.error = v.error();
+        return out;
+    }
+    out.ok = true;
+    return out;
+}
+
+const std::string kGlslFixture = "tests/unit/shaderc/data/glsl_bindings.hlsl";
 
 } // namespace
 
@@ -168,6 +235,129 @@ TEST_CASE("DXIL validation needs dxil.dll next to dxc.exe") {
     auto v = validate(Target::DXIL, *ok, tools);
     REQUIRE_FALSE(v.has_value());
     CHECK(v.error().rfind("tool not found: dxil.dll (", 0) == 0);
+}
+
+// --- GLSL ES (plan F10 Task 3) ------------------------------------------------------------------------
+
+TEST_CASE("glsl: units are dense per stage and below 16") {
+    for (const char* target : {"glsl-es300", "glsl-es320"}) {
+        CAPTURE(target);
+        auto r = compile("shaders/pbr/pbr.hlsl", "PSMain", target, {{"TIER", target == std::string("glsl-es320") ? 1 : 0}});
+        REQUIRE_MESSAGE(r.ok, r.error);
+        std::set<uint32_t> units;
+        for (const auto& res : r.reflection.resources) {
+            for (const auto& u : res.glslUnits) {
+                CHECK(units.insert(u.unit).second);
+                CHECK(r.source.find(" " + u.uniform + ";") != std::string::npos); // the uniform that the backend looks up
+            }
+        }
+        REQUIRE_FALSE(units.empty());
+        CHECK(*units.rbegin() == units.size() - 1);
+        CHECK(units.size() <= 16);
+        CHECK(r.reflection.find("specularEnvTexture").glslUnits.at(0).unit == 0); // space0 first
+        CHECK(r.reflection.find("baseColorTexture").glslUnits.at(0).sampler == "baseColorSampler");
+    }
+}
+
+TEST_CASE("glsl: a texture read with Load only gets a unit") {
+    auto r = compile("shaders/post/taa.hlsl", "PSMain", "glsl-es320", {});
+    REQUIRE_MESSAGE(r.ok, r.error);
+    CHECK(r.source.find("texelFetch") != std::string::npos);
+    REQUIRE(r.reflection.find("sceneDepth").glslUnits.size() == 1);
+    CHECK(r.reflection.find("sceneDepth").glslUnits[0].sampler.empty());
+    CHECK(r.reflection.find("historyColor").glslUnits.at(0).sampler == "linearClamp");
+    auto t0 = compile("shaders/test/depth_sample.hlsl", "PSMain", "glsl-es300", {});
+    CHECK_MESSAGE(t0.ok, t0.error);
+}
+
+TEST_CASE("glsl: a unit per (texture, sampler) pair and per array element, in (space, index) order") {
+    for (const char* target : {"glsl-es300", "glsl-es320"}) {
+        CAPTURE(target);
+        auto r = compile(kGlslFixture, "PSUnits", target, {});
+        REQUIRE_MESSAGE(r.ok, r.error);
+        const auto check = [&](const std::string& name, const std::vector<GlslUnitRow>& want) {
+            CAPTURE(name);
+            const auto& got = r.reflection.find(name).glslUnits;
+            REQUIRE(got.size() == want.size());
+            for (size_t i = 0; i < want.size(); ++i) {
+                CHECK(got[i].uniform == want[i].uniform);
+                CHECK(got[i].sampler == want[i].sampler);
+                CHECK(got[i].unit == want[i].unit);
+            }
+        };
+        check("loaded", {{"loaded_load", "", 0}});
+        check("pairs", {{"pairs_samplerA", "samplerA", 1}, {"pairs_samplerB", "samplerB", 2}, {"pairs_load", "", 3}});
+        check("list", {{"list_samplerA[0]", "samplerA", 4}, {"list_samplerA[1]", "samplerA", 5}});
+        check("samplerA", {});
+    }
+}
+
+TEST_CASE("glsl: more than 16 units is an error with the count") {
+    auto r = compile("shaders/pbr/pbr.hlsl", "PSMain", "glsl-es320",
+                     {{"TIER", 1}, {"FG_CLEARCOAT_SHEEN_SPEC", 1}, {"FG_TRANSMISSION_VOLUME", 1}});
+    CHECK_FALSE(r.ok);
+    CHECK(r.error.find("texture units > 16") != std::string::npos);
+    CHECK(r.error == "target glsl-es320: PSMain needs 120 texture units > 16");
+}
+
+TEST_CASE("glsl: vertex output is flipped") {
+    for (const char* target : {"glsl-es300", "glsl-es320"}) {
+        CAPTURE(target);
+        auto r = compile("shaders/pbr/pbr.hlsl", "VSMain", target, {{"TIER", 0}});
+        CHECK_MESSAGE(r.ok, r.error); // glslangValidator ran
+        CHECK(r.source.find("gl_Position.y = -gl_Position.y") != std::string::npos);
+        CHECK(r.source.find("gl_Position.z = 2.0 * gl_Position.z - gl_Position.w") != std::string::npos);
+    }
+}
+
+TEST_CASE("glsl es320: storage blocks of the two stages do not collide") {
+    auto fs = compile("shaders/pbr/pbr.hlsl", "PSMain", "glsl-es320", {{"TIER", 1}}).reflection;
+    auto vs = compile("shaders/pbr/pbr.hlsl", "VSMain", "glsl-es320", {{"TIER", 1}, {"FG_SKIN", 1}}).reflection;
+    CHECK(fs.find("clusterLights").glslBlock == 0);
+    CHECK(fs.find("clusterIndices").glslBlock == 2);
+    CHECK(vs.find("jointMatrices").glslBlock == 3);
+}
+
+TEST_CASE("glsl es320: only storage blocks have a binding in the text, in the range of their stage") {
+    auto fs = compile(kGlslFixture, "PSBlocks", "glsl-es320", {});
+    REQUIRE_MESSAGE(fs.ok, fs.error);
+    CHECK(fs.reflection.find("First").glslBlock == 0); // uniform blocks count on their own, (space, index) order
+    CHECK(fs.reflection.find("Second").glslBlock == 1);
+    CHECK(fs.reflection.find("First").glslName == "type_First");
+    CHECK(fs.source.find("layout(std140) uniform type_First") != std::string::npos);
+    CHECK(fs.source.find("layout(std140) uniform type_Second") != std::string::npos);
+    std::set<std::string> names;
+    for (const auto& [name, block] : {std::pair{"buffer0", 0}, std::pair{"buffer1", 1}, std::pair{"buffer2", 2}}) {
+        CAPTURE(name);
+        const auto& b = fs.reflection.find(name);
+        CHECK(b.glslBlock == block);
+        CHECK(names.insert(b.glslName).second); // also for two buffers of one element type
+        CHECK(fs.source.find("layout(binding = " + std::to_string(block) + ", std430) readonly buffer " + b.glslName) !=
+              std::string::npos);
+    }
+    auto units = compile(kGlslFixture, "PSUnits", "glsl-es320", {});
+    REQUIRE_MESSAGE(units.ok, units.error);
+    CHECK(units.source.find("binding") == std::string::npos);
+
+    auto vs = compile(kGlslFixture, "VSBlocks", "glsl-es320", {});
+    REQUIRE_MESSAGE(vs.ok, vs.error);
+    CHECK(vs.reflection.find("buffer0").glslBlock == 3);
+    CHECK(vs.reflection.find("buffer4").glslBlock == 7);
+
+    auto cs = compile(kGlslFixture, "CSBlocks", "glsl-es320", {});
+    REQUIRE_MESSAGE(cs.ok, cs.error);
+    CHECK(cs.reflection.find("buffer0").glslBlock == 0);
+    CHECK(cs.reflection.find("result").glslBlock == 7);
+    CHECK(cs.reflection.find("image").glslBlock == 0); // image units count on their own
+}
+
+TEST_CASE("glsl es320: a graphics shader with more storage blocks than its stage has is an error") {
+    auto fs = compile(kGlslFixture, "PSTooMany", "glsl-es320", {});
+    CHECK_FALSE(fs.ok);
+    CHECK(fs.error == "target glsl-es320: PSTooMany needs 4 storage blocks > 3 of the fragment stage");
+    auto vs = compile(kGlslFixture, "VSTooMany", "glsl-es320", {});
+    CHECK_FALSE(vs.ok);
+    CHECK(vs.error == "target glsl-es320: VSTooMany needs 6 storage blocks > 5 of the vertex stage");
 }
 
 } // TEST_SUITE
