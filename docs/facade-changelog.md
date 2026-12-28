@@ -37,6 +37,14 @@ Declarations are only added. One version for the first merge of the three phases
 |---|---|
 | `rhi::Backend::Metal` ("metal") | the backend of plan F13. No build has it yet: `Renderer::create` returns Error{3} |
 
+### F13 Task 5: the Metal device
+
+| Change | Why |
+|---|---|
+| `rhi::NativeHandles::metalDevice`, `metalQueue` | `id<MTLDevice>` and `id<MTLCommandQueue>` for upscalers and other third-party code. Not retained for the caller |
+| `Renderer::compiledBackends()` holds `Metal` in a macOS build; `capsFromJson` accepts "metal" | the device exists. Pipelines follow in Task 6, so nothing is drawn yet |
+| macOS: a host that wants validation sets `MTL_DEBUG_LAYER=1` before its first `MTLDevice` | Metal reads it only then. Without it, `RendererDesc::validation` is Error{4} |
+
 ## 1.3.0 (plan F8): post effects
 
 Declarations are only added.

@@ -73,7 +73,8 @@ jobs:
       - name: Judge the required checks
         run: python3 tests/tools/metal_probe/check.py probe.json --require device,triangle,compute
 
-  # The CPU part of the engine on macOS arm64 (Task 3). No RHI backend is built: no Vulkan headers on the image, no Metal yet.
+  # The engine on macOS arm64: the tests of the CPU part (Task 3) and those of the Metal backend on the paravirtual device
+  # (label `gpu`, Task 5). One job for both, because they share the build and a push may use two macOS jobs.
   cpu:
     runs-on: macos-15 # decision D2
     timeout-minutes: 45
@@ -88,6 +89,7 @@ jobs:
           ninja --version || { echo '::error::ninja is missing on this image: install a pinned release (URL and sha256)'; exit 1; }
           cmake --version
           python3 --version
+          xcrun -sdk macosx metal --version
           # The macOS binary of the glTF-Validator is x86_64.
           arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
       - name: Test assets (glTF-Sample-Assets, glTF-Test-Assets-Interactivity, glTF-Validator, environments; pinned)
@@ -105,7 +107,7 @@ jobs:
         run: python3 scripts/ci_annotate_failures.py --build-log build.log
       - name: Unit tests (ctest; also after a failed build, for what was built)
         if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
-        run: ctest --preset macos-clang -C Debug -j 3 --output-junit "$PWD/junit.xml"
+        run: ctest --preset macos-clang -C Debug -j 3 -LE gpu --output-junit "$PWD/junit.xml"
       - name: Failed tests as annotations (readable without a login)
         if: failure() && hashFiles('junit.xml') != ''
         run: python3 scripts/ci_annotate_failures.py junit.xml
@@ -118,6 +120,49 @@ jobs:
         with:
           name: cpu-junit
           path: junit.xml
+
+      - name: Metal tests (one at a time, API validation on, its warnings are errors)
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        shell: bash
+        env:
+          MTL_DEBUG_LAYER_WARNING_MODE: assert
+        run: ctest --preset macos-clang -C Debug -j 1 -L gpu -V --output-junit "$PWD/gpu.xml" 2>&1 | tee gpu.log
+      - name: Failed Metal tests as annotations
+        if: ${{ !cancelled() && hashFiles('gpu.xml') != '' }}
+        run: python3 scripts/ci_annotate_failures.py gpu.xml
+      - name: No Metal test was skipped, and the validation layer was active
+        if: ${{ !cancelled() && hashFiles('gpu.xml') != '' }}
+        shell: bash
+        run: |
+          grep -E 'RHI backend: metal|gpuFrameMs|currentAllocatedSize|colour formats|compressed formats|test cases:' gpu.log | cut -c1-300 |
+            sed 's/^/::notice title=metal::/' || true
+          grep -c 'Metal API Validation Enabled' gpu.log
+          python3 scripts/check_ctest.py gpu.xml
+
+  # The newer Xcode (decision D2): everything compiles and links, nothing runs. No runner for this job = NOT RUN.
+  build-macos-26:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools
+        run: |
+          xcodebuild -version
+          clang --version
+          ninja --version
+          # Xcode 26 ships the Metal toolchain as a separate component.
+          xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
+          xcrun -sdk macosx metal --version
+      - name: Configure
+        shell: bash
+        run: |
+          for i in 1 2 3; do cmake --preset macos-clang 2>&1 | tee build.log && exit 0; sleep $((i * 60)); done; exit 1
+      - name: Build (Debug)
+        shell: bash
+        run: cmake --build --preset macos-clang --config Debug -- -k 0 2>&1 | tee build.log
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
 
   # Every test that the Linux CPU build registers ran on macOS too.
   cpu-names:

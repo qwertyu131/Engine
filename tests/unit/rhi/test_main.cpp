@@ -1,6 +1,7 @@
 // RHI tests (plan F2 Task 2). One ctest entry per backend configuration:
 //   rhi_unit_tests --rhi-backend=vulkan|d3d11|d3d11-warp|d3d11-fl10_0|d3d11-warp-fl10_0|d3d12|d3d12-warp|cross
 //                  |gles-es300|gles-es320|webgpu
+//                  |metal|metal-no-layer
 //                  [doctest options]
 // `cross` (plan F2 Task 4, F7 Task 3) runs the backend-vs-backend suite rhi.cross and needs Vulkan, D3D11 and D3D12,
 // the last two on hardware and WARP.
@@ -11,6 +12,8 @@
 // (its own process: the test removes the device).
 // `gles-es300` / `gles-es320` (plan F10 Task 2) cap the OpenGL ES version (tier 0 / tier 1) and run suites rhi.device and
 // rhi.gles; `webgpu` runs rhi.device and rhi.webgpu.
+// `metal` (plan F13 Task 5) sets up the API validation layer and runs suites rhi.device and rhi.metal; `metal-no-layer` runs
+// rhi.metal.nolayer without the layer, and creates no device up front.
 // The backend is created once up front:
 //   - created          -> "RHI backend: <name> (<adapter>, <api>)" is printed and the cases run;
 //   - exit 3 (absent)  -> "SKIP: backend <name> not available: <reason>", exit 77 = ctest Skipped
@@ -29,6 +32,9 @@
 
 #include "RhiTestEnv.h"
 #include "../common/CrashReport.h"
+#if defined(ENG_RHI_HAS_METAL)
+#include "MetalValidation.h"
+#endif
 
 namespace eng::rhi::test {
 namespace {
@@ -58,6 +64,13 @@ int main(int argc, char** argv) {
         }
     }
     doctest::Context ctx(static_cast<int>(args.size()), args.data());
+#if defined(ENG_RHI_HAS_METAL)
+    if (backend == "metal-no-layer") {
+        ctx.setOption("test-suite", "rhi.metal.nolayer");
+        return ctx.run();
+    }
+    eng::app::prepareMetalValidation(backend == "metal");
+#endif
     if (!test::g_capsJson.empty()) {
         ctx.setOption("test-suite", "rhi.dumpcaps");
     } else if (backend == "cross") {
@@ -104,6 +117,8 @@ int main(int argc, char** argv) {
             cfg.desc.glesVersionCap = backend == "gles-es300" ? 300 : 320;
         } else if (backend == "webgpu") {
             cfg.desc.backend = Backend::WebGPU;
+        } else if (backend == "metal") {
+            cfg.desc.backend = Backend::Metal;
         } else {
             std::printf("unknown --rhi-backend=%s\n", backend.c_str());
             return 2;
@@ -130,6 +145,8 @@ int main(int argc, char** argv) {
                                                                      : "rhi.device,rhi.d3d12");
         } else if (cfg.desc.backend == Backend::GLES || cfg.desc.backend == Backend::WebGPU) {
             ctx.setOption("test-suite", cfg.desc.backend == Backend::GLES ? "rhi.device,rhi.gles" : "rhi.device,rhi.webgpu");
+        } else if (cfg.desc.backend == Backend::Metal) {
+            ctx.setOption("test-suite", "rhi.device,rhi.metal");
         } else {
             ctx.setOption("test-suite", ("rhi.device," + std::string(backend == "vulkan" ? "rhi.vulkan" : "rhi.d3d11")).c_str());
         }

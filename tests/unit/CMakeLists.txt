@@ -379,6 +379,55 @@ if(TARGET shaders)
 endif()
 
 
+# --- Metal (F13 Task 5) ----------------------------------------------------------------------------
+# rhi_unit_tests needs the shader library, which a Mac build does not have before plan F13 Task 4b. This program holds the
+# tests that need none; its shaders are three metallibs of the committed MSL (tests/shaders/msl). Label `gpu`: needs a Metal
+# device.
+if(ENG_RHI_METAL)
+    set(metallib_dir "${CMAKE_CURRENT_BINARY_DIR}/metallib")
+    set(airs)
+    foreach(entry VSMain PSMain)
+        set(msl "${PROJECT_SOURCE_DIR}/tests/shaders/msl/pbr.T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0.${entry}.metal")
+        set(air "${metallib_dir}/pbr.${entry}.air")
+        add_custom_command(OUTPUT "${air}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${metallib_dir}"
+            COMMAND xcrun -sdk macosx metal -std=metal3.0 "-mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}" -c "${msl}" -o "${air}"
+            DEPENDS "${msl}" VERBATIM)
+        add_custom_command(OUTPUT "${metallib_dir}/pbr.${entry}.metallib"
+            COMMAND xcrun -sdk macosx metallib "${air}" -o "${metallib_dir}/pbr.${entry}.metallib"
+            DEPENDS "${air}" VERBATIM)
+        list(APPEND airs "${air}")
+    endforeach()
+    add_custom_command(OUTPUT "${metallib_dir}/two_functions.metallib"
+        COMMAND xcrun -sdk macosx metallib ${airs} -o "${metallib_dir}/two_functions.metallib"
+        DEPENDS ${airs} VERBATIM)
+
+    add_executable(rhi_metal_tests
+        rhi/test_main.cpp
+        rhi/test_metal.mm
+        rhi/test_subresource.cpp
+        common/CrashReport.h
+        common/CrashReport.cpp
+        "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.h"
+        "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.mm"
+        "${metallib_dir}/pbr.VSMain.metallib"
+        "${metallib_dir}/pbr.PSMain.metallib"
+        "${metallib_dir}/two_functions.metallib")
+    target_include_directories(rhi_metal_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
+    target_link_libraries(rhi_metal_tests PRIVATE engine::rhi doctest::doctest "-framework Metal" "-framework Foundation")
+    target_compile_definitions(rhi_metal_tests PRIVATE ENG_TEST_METALLIB_DIR="${metallib_dir}"
+        ENG_TEST_SHADER_LIB_DIR="" ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
+    target_compile_options(rhi_metal_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME unit.rhi.metal_formats COMMAND rhi_metal_tests --test-suite=rhi.metal.formats --no-version=true)
+    add_test(NAME unit.rhi.metal COMMAND rhi_metal_tests --rhi-backend=metal --no-version=true)
+    add_test(NAME unit.rhi.metal_no_layer COMMAND rhi_metal_tests --rhi-backend=metal-no-layer --no-version=true)
+    set_tests_properties(unit.rhi.metal_formats unit.rhi.metal unit.rhi.metal_no_layer PROPERTIES
+        TIMEOUT 300
+        SKIP_RETURN_CODE 77
+        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    set_tests_properties(unit.rhi.metal unit.rhi.metal_no_layer PROPERTIES LABELS gpu)
+endif()
+
 # --- shader pack (F5 Task 4) -----------------------------------------------------------------------
 # The .shaderpack reader on its own (no GPU, no shaders needed): the hostile fixtures of tests/assets/f05, the byte-flip
 # and truncation sweeps and ShaderLibrary's pack rule; with the shader library of the `shaders` step also every loose

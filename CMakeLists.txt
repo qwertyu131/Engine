@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.28)
 
+# macOS 13 is the first system with MSL 3.0 (plan F13, M2). Must be set before project(); other platforms ignore it.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Oldest macOS (or iOS) that the build runs on")
+
 project(Engine
     VERSION 1.4.0
     DESCRIPTION "Cross-platform native glTF 2.0 renderer"
@@ -7,9 +10,10 @@ project(Engine
 
 if(APPLE) # Metal, Cocoa (plan F13)
     enable_language(OBJCXX)
-    set(CMAKE_OBJCXX_STANDARD 20)
+    set(CMAKE_OBJCXX_STANDARD 23) # cxx_std_23 of a target does not reach its .mm files
     set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
     set(CMAKE_OBJCXX_EXTENSIONS OFF)
+    add_compile_options($<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 endif()
 
 set(CMAKE_CXX_STANDARD 20)

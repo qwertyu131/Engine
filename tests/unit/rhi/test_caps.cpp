@@ -225,8 +225,8 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
     auto rt = capsFromJson(capsToJson(t1, ""));
     REQUIRE(rt.has_value());
     CHECK(*rt == t1);
-    // Plan F10 Task 2: the two web backends by name, and storage limits that differ per stage.
-    for (const Backend b : {Backend::GLES, Backend::WebGPU}) {
+    // Plan F10 Task 2, F13 Task 5: the later backends by name, and storage limits that differ per stage.
+    for (const Backend b : {Backend::GLES, Backend::WebGPU, Backend::Metal}) {
         DeviceCaps web = t1;
         web.backend = b;
         web.maxStorageBuffers = {0, 4, 4, 4};
@@ -243,7 +243,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
     nlohmann::json wrongTier = nlohmann::json::parse(good);
     wrongTier["tier"] = "one";
     nlohmann::json wrongBackend = nlohmann::json::parse(good);
-    wrongBackend["backend"] = "metal";
+    wrongBackend["backend"] = "opengl";
     nlohmann::json missing = nlohmann::json::parse(good);
     missing.erase("bc");
     nlohmann::json badFormat = nlohmann::json::parse(good);

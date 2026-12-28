@@ -15,6 +15,7 @@
 //   d3d11   F2: through engine/rhi, with the debug layer; --warp = WARP software rasterizer.
 //   d3d12   F7: through engine/rhi, with the debug layer, GPU-based validation and the live-object report at device
 //           teardown (a live object is a validation message, exit 4); --warp = WARP software rasterizer.
+//   metal   F13 (macOS): through engine/rhi, with the Metal API validation layer; an assertion of it is exit 4.
 // GPU scenes through the library facade (include/engine, spec K-D, plan F3 Task 4): builtin:triangle,
 // builtin:textured-cube, builtin:pbr-spheres, or a .gltf / .glb file (fit camera of its default scene, rest pose).
 // --adapter selects the adapter by index
@@ -121,6 +122,9 @@
 #include "FromChars.h"
 #include "Image.h"
 #include "InstallPaths.h"
+#if defined(ENG_HEADLESS_METAL)
+#include "MetalValidation.h"
+#endif
 #include "Utf8.h"
 
 #include <engine/LayerSpec.h>
@@ -649,6 +653,13 @@ std::string capsNote(const eng::rhi::DeviceCaps& c, const Options& o) {
         n = "D3D12 device (feature level " + c.apiVersion + ") on '" + c.adapterName + "'" + warp +
             ": limits are the Windows SDK constants, bindings per stage follow the resource binding tier (1000000 = the "
             "whole descriptor heap); format and feature support as the driver reports it.";
+    } else if (c.backend == eng::rhi::Backend::Metal) {
+        n = "Metal device '" + c.adapterName + "' (" + c.apiVersion +
+            "): limits and format features are the entries of Apple's Metal Feature Set Tables for the families the device "
+            "reports; BC, 32-bit float filtering, sample counts and ray tracing are queried." +
+            (c.adapterName == "Apple Paravirtual device"
+                 ? " A paravirtual device of a virtual machine, not Apple hardware."
+                 : "");
     } else {
         n = "Vulkan physical device '" + c.adapterName + "' (API " + c.apiVersion +
             "): limits, formats and features the device SUPPORTS (vkGetPhysicalDevice*); the RHI enables "
@@ -793,6 +804,13 @@ int run(const std::vector<std::string>& args) {
         printUsage(std::cout);
         return kExitOk;
     }
+#if defined(ENG_HEADLESS_METAL) && !defined(NDEBUG)
+    // Debug builds only, not in the usage text (plan F13 Task 5): the negative test of the validation exit code.
+    if (args.size() == 2 && args[1] == "--metal-validation-selftest") {
+        eng::app::prepareMetalValidation(true);
+        return eng::app::metalValidationSelfTest();
+    }
+#endif
     auto opts = parseArgs(args);
     if (!opts) {
         printUsage(std::cerr);
@@ -876,6 +894,11 @@ int run(const std::vector<std::string>& args) {
         return kExitError;
     }
 
+#if defined(ENG_HEADLESS_METAL)
+    if (gpu == eng::rhi::Backend::Metal) { // before the first MTLDevice
+        eng::app::prepareMetalValidation(!opts->noValidation);
+    }
+#endif
     // GPU: everything through the facade (spec K-D, plan F3 Task 4).
     std::unique_ptr<eng::Renderer> renderer;
     eng::SceneHandle benchScene{}; // the scene rendered (plan F4 Task 7: --bench)

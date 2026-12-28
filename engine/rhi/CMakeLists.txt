@@ -79,6 +79,14 @@ if(ENG_RHI_D3D12)
     target_link_libraries(engine_rhi PRIVATE eng_d3d12ma d3d12 dxgi dxguid)
     target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_D3D12=1)
 endif()
+if(ENG_RHI_METAL)
+    target_sources(engine_rhi PRIVATE
+        metal/MtlCommon.h
+        metal/MtlDevice.mm
+        metal/MtlFormats.mm)
+    target_link_libraries(engine_rhi PRIVATE "-framework Metal" "-framework Foundation")
+    target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_METAL=1)
+endif()
 # Plan F10: the backends of the web and of Android; each owns the CMake file of its directory.
 if(ENG_RHI_GLES)
     add_subdirectory(gles)

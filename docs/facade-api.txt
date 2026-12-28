@@ -652,3 +652,5 @@ eng::rhi::NativeHandles: void* d3d11Device = nullptr;
 eng::rhi::NativeHandles: void* d3d11Context = nullptr;
 eng::rhi::NativeHandles: void* d3d12Device = nullptr;
 eng::rhi::NativeHandles: void* d3d12Queue = nullptr;
+eng::rhi::NativeHandles: void* metalDevice = nullptr;
+eng::rhi::NativeHandles: void* metalQueue = nullptr;

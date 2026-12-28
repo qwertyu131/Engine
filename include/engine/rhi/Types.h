@@ -136,6 +136,9 @@ struct NativeHandles {
     // D3D12: ID3D12Device*, ID3D12CommandQueue* (the direct queue).
     void* d3d12Device = nullptr;
     void* d3d12Queue = nullptr;
+    // Metal: id<MTLDevice>, id<MTLCommandQueue> (a __bridge cast; not retained for the caller).
+    void* metalDevice = nullptr;
+    void* metalQueue = nullptr;
 };
 
 } // namespace eng::rhi
