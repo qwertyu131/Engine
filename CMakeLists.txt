@@ -76,7 +76,8 @@ if(ENG_BUILD_SHADERC)
     # RHI test shaders (tests/unit/CMakeLists.txt) use this one list (plan F7 Task 1).
     set(ENG_RHI_SHADER_TARGETS "spirv,dxbc,dxil")
     file(GLOB_RECURSE ENG_SHADER_INPUTS CONFIGURE_DEPENDS
-        "${PROJECT_SOURCE_DIR}/shaders/*.hlsl" "${PROJECT_SOURCE_DIR}/shaders/*.hlsli" "${PROJECT_SOURCE_DIR}/shaders/*.json")
+        "${PROJECT_SOURCE_DIR}/shaders/*.hlsl" "${PROJECT_SOURCE_DIR}/shaders/*.hlsli" "${PROJECT_SOURCE_DIR}/shaders/*.json"
+        "${PROJECT_SOURCE_DIR}/third_party/fsr1/*.h") # included by shaders/post/fsr1_*.hlsl
     add_custom_command(
         OUTPUT "${ENG_SHADER_LIB_DIR}/.stamp"
         COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_SHADER_LIB_DIR}/.stamp"
