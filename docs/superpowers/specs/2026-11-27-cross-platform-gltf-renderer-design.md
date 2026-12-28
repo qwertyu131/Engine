@@ -28,7 +28,7 @@ Bu bir **renderer**dır, oyun motoru değil (fizik, ses, oyun mantığı, editö
 |---|---|---|
 | D3D12 | Windows | birincil Windows backend |
 | D3D11 | Windows | Feature Level 11_0 / 11_1 **ve** 10_0 / 10_1 ("DX10" ihtiyacı burada karşılanır — ayrı D3D10 backend YAZILMAZ, bkz. §4) |
-| Vulkan 1.2+ (1.3 tercih) | Windows, Linux, Android | Android birincil |
+| Vulkan 1.1+ (1.3 tercih; dynamic rendering olmayan cihazda VkRenderPass, F11) | Windows, Linux, Android | Android birincil |
 | Metal 3 | macOS, iOS | Mac yok → bkz. §3 kısıt K2 |
 | OpenGL ES 3.0 / 3.2 | Android (eski cihaz yedek) | yedek backend |
 | WebGPU | Web (Emscripten + `webgpu.h`, emdawnwebgpu) | web birincil; tarayıcının kendi WebGPU'sunu doğrudan çağırır |
@@ -146,7 +146,7 @@ Sonuç her zaman şu üçünden biri: **ON**, **FALLBACK(<belgelenmiş yöntem>)
 |---|---|---|
 | **T0** | D3D11 FL10_0/10_1, GLES 3.0, WebGL2 | compute yok/sınırlı (FL10: CS4.x opsiyonel; GLES3.0/WebGL2: yok), storage buffer yok, sınırlı texture formatları, vertex texture fetch sınırlı |
 | **T1** | D3D11 FL11, GLES 3.2, WebGPU | compute var, storage buffer var, BC (desktop) / ASTC-ETC2 (mobil) |
-| **T2** | D3D12, Vulkan 1.2+, Metal 3 | explicit API, bindless opsiyonel, async compute, wave ops, upscaler'lar |
+| **T2** | D3D12, Vulkan 1.1+, Metal 3 | explicit API, bindless opsiyonel, async compute, wave ops, upscaler'lar |
 | **T2+RT** | D3D12 DXR 1.1, Vulkan RT, Metal RT | ray tracing extra'ları (opsiyonel, glTF dışı) |
 
 ### 6.2 Özellik × tier tablosu (ilk sürüm — Faz 0'da tamamlanır, her faz günceller)

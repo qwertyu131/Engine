@@ -101,6 +101,10 @@ const SplatCVars& splatCVars() {
     return cvars;
 }
 
+bool splatGpuSort(const DeviceCaps& caps) {
+    return caps.tier > 0 && caps.computeShaders && caps.maxBindingsPerStage.storage >= 7 && !splatCVars().forceCpu->getBool();
+}
+
 uint32_t splatBudget(int tier) {
     const SplatCVars& c = splatCVars();
     const int32_t n = tier == 0 ? std::min(c.maxSplats->getInt(), c.t0MaxSplats->getInt()) : c.maxSplats->getInt();
@@ -348,7 +352,7 @@ Result<void> SplatRenderer::prepare(const SplatCamera& camera, std::span<const D
         lastCpuMs_ = millisecondsSince(started);
         return {};
     }
-    gpuFrame_ = tier_ > 0 && !splatCVars().forceCpu->getBool();
+    gpuFrame_ = splatGpuSort(dev_.caps());
     const int shDegree = splatCVars().shDegree->getInt();
     auto r = gpuFrame_ ? prepareGpu(camera, shDegree) : prepareCpu(camera, shDegree);
     lastCpuMs_ = millisecondsSince(started);

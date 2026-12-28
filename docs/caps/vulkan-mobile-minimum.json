@@ -1,0 +1,360 @@
+{
+  "backend": "vulkan",
+  "tier": 2,
+  "apiVersion": "1.1.0",
+  "adapterName": "Vulkan 1.1 minimum (made by hand)",
+  "vendorId": 0,
+  "software": false,
+  "maxTexture2D": 4096,
+  "maxCubeSize": 4096,
+  "maxColorAttachments": 4,
+  "maxVertexAttributes": 16,
+  "maxUniformBufferBytes": 16384,
+  "maxSamplerAnisotropy": 1,
+  "maxBindingsPerStage": {
+    "cbuffer": 12,
+    "texture": 16,
+    "sampler": 16,
+    "storage": 4
+  },
+  "computeShaders": false,
+  "storageBuffers": true,
+  "vertexStorageBuffers": true,
+  "formatSupport": {
+    "RGBA8_UNORM": {
+      "sample": true,
+      "filter": true,
+      "render": true,
+      "blend": true,
+      "depth": false,
+      "vertex": true,
+      "mipGen": true
+    },
+    "RGBA8_SRGB": {
+      "sample": true,
+      "filter": true,
+      "render": true,
+      "blend": true,
+      "depth": false,
+      "vertex": false,
+      "mipGen": true
+    },
+    "BGRA8_UNORM": {
+      "sample": true,
+      "filter": true,
+      "render": true,
+      "blend": true,
+      "depth": false,
+      "vertex": true,
+      "mipGen": true
+    },
+    "BGRA8_SRGB": {
+      "sample": true,
+      "filter": true,
+      "render": true,
+      "blend": true,
+      "depth": false,
+      "vertex": false,
+      "mipGen": true
+    },
+    "RGBA16_FLOAT": {
+      "sample": true,
+      "filter": true,
+      "render": true,
+      "blend": true,
+      "depth": false,
+      "vertex": true,
+      "mipGen": true
+    },
+    "RGBA32_FLOAT": {
+      "sample": true,
+      "filter": false,
+      "render": true,
+      "blend": false,
+      "depth": false,
+      "vertex": true,
+      "mipGen": false
+    },
+    "D32_FLOAT": {
+      "sample": true,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": true,
+      "vertex": false,
+      "mipGen": false
+    },
+    "D24_UNORM_S8_UINT": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "R32_FLOAT": {
+      "sample": true,
+      "filter": false,
+      "render": true,
+      "blend": false,
+      "depth": false,
+      "vertex": true,
+      "mipGen": false
+    },
+    "RG32_FLOAT": {
+      "sample": true,
+      "filter": false,
+      "render": true,
+      "blend": false,
+      "depth": false,
+      "vertex": true,
+      "mipGen": false
+    },
+    "RGB32_FLOAT": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": true,
+      "mipGen": false
+    },
+    "R32_UINT": {
+      "sample": true,
+      "filter": false,
+      "render": true,
+      "blend": false,
+      "depth": false,
+      "vertex": true,
+      "mipGen": false
+    },
+    "RG32_UINT": {
+      "sample": true,
+      "filter": false,
+      "render": true,
+      "blend": false,
+      "depth": false,
+      "vertex": true,
+      "mipGen": false
+    },
+    "RGB32_UINT": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": true,
+      "mipGen": false
+    },
+    "RGBA32_UINT": {
+      "sample": true,
+      "filter": false,
+      "render": true,
+      "blend": false,
+      "depth": false,
+      "vertex": true,
+      "mipGen": false
+    },
+    "R32_SINT": {
+      "sample": true,
+      "filter": false,
+      "render": true,
+      "blend": false,
+      "depth": false,
+      "vertex": true,
+      "mipGen": false
+    },
+    "RGBA32_SINT": {
+      "sample": true,
+      "filter": false,
+      "render": true,
+      "blend": false,
+      "depth": false,
+      "vertex": true,
+      "mipGen": false
+    },
+    "RGBA16_UINT": {
+      "sample": true,
+      "filter": false,
+      "render": true,
+      "blend": false,
+      "depth": false,
+      "vertex": true,
+      "mipGen": false
+    },
+    "RGBA8_UINT": {
+      "sample": true,
+      "filter": false,
+      "render": true,
+      "blend": false,
+      "depth": false,
+      "vertex": true,
+      "mipGen": false
+    },
+    "BC1_UNORM": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "BC1_SRGB": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "BC2_UNORM": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "BC2_SRGB": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "BC3_UNORM": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "BC3_SRGB": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "BC4_UNORM": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "BC5_UNORM": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "BC6H_UFLOAT": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "BC7_UNORM": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "BC7_SRGB": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "ETC2_RGBA8_UNORM": {
+      "sample": true,
+      "filter": true,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "ETC2_RGBA8_SRGB": {
+      "sample": true,
+      "filter": true,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "ASTC_4x4_UNORM": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "ASTC_4x4_SRGB": {
+      "sample": false,
+      "filter": false,
+      "render": false,
+      "blend": false,
+      "depth": false,
+      "vertex": false,
+      "mipGen": false
+    },
+    "R8_UNORM": {
+      "sample": true,
+      "filter": true,
+      "render": true,
+      "blend": true,
+      "depth": false,
+      "vertex": true,
+      "mipGen": true
+    },
+    "RG16_FLOAT": {
+      "sample": true,
+      "filter": true,
+      "render": true,
+      "blend": true,
+      "depth": false,
+      "vertex": true,
+      "mipGen": true
+    }
+  },
+  "bc": false,
+  "bc6h7": false,
+  "etc2": true,
+  "astc": false,
+  "msaaSampleCounts": 5,
+  "float16": false,
+  "waveOps": false,
+  "rayTracing": false,
+  "bindless": false,
+  "timestampQueries": false,
+  "note": "NOT a measurement: a Vulkan 1.1 device with the smallest limits and the fewest optional formats the specification allows (tables 'Required Limits' and 'Mandatory format support', Vulkan 1.1), with ETC2 as phones have it. computeShaders is false because the engine's compute groups of 256 are larger than the guaranteed 128. Made by hand for the resolver tests (plan F11 Task 5)."
+}

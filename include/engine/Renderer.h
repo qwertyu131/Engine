@@ -85,6 +85,9 @@ struct RendererDesc {
     // (Error{2}), never a fallback.
     std::filesystem::path shaderDir;
     std::filesystem::path assetDir;  // textures of the built-in scenes, environments/<name>.hdr of r.IBL.Environment
+    // Vulkan only: use nothing newer than this version, as on a device that has no more. 0 = no limit, 11 = Vulkan 1.1
+    // (render passes in place of dynamic rendering), 12, 13; another value is Error{2}.
+    int vulkanVersionCap = 0;
 };
 
 class Renderer {

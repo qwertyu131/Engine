@@ -9,6 +9,14 @@ To change a public header: edit it, raise `include/engine/Version.h` and `projec
 says, add the entry here, then run `python scripts/facade_api.py --update`, which refuses a version that is too low.
 `tests/unit/scripts/test_facade_api.py` fails until the four agree.
 
+## 1.5.0 (plan F11): Vulkan 1.1 devices
+
+Declarations are only added.
+
+| Change | Why |
+|---|---|
+| `RendererDesc::vulkanVersionCap` (0 = highest, 11 = Vulkan 1.1) | tests on any device what a device with that version does; the Vulkan backend now accepts Vulkan 1.1 and uses render passes where dynamic rendering is missing |
+
 ## 1.4.0 (plans F10, F12, F13): new platforms
 
 Declarations are only added. One version for the first merge of the three phases; what a phase adds is listed under it.

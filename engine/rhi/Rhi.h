@@ -76,6 +76,7 @@ struct DeviceDesc {
     bool warp = false;            // D3D11 / D3D12: WARP software rasterizer
     int adapterIndex = -1;        // -1 = default adapter (Vulkan: first discrete GPU, else the first device)
     int d3d11FeatureLevelCap = 0; // 0 = highest; 0xa000 = FL10_0 (plan F2 Task 7)
+    int vulkanVersionCap = 0;     // 0 = highest; 11 = as on a Vulkan 1.1 device: nothing newer is used (plan F11 Task 5)
 };
 
 class ICommandList {

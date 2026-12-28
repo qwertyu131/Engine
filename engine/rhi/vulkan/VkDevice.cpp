@@ -1,7 +1,6 @@
 // Vulkan device: instance, validation, physical / logical device, frames, submission, readback,
 // deferred destruction (plan F2 Task 2).
 #include "VkCommon.h"
-#include "VkFeatureCheck.h"
 
 #include "core/Log.h"
 
@@ -128,9 +127,9 @@ Result<void> VulkanDevice::createInstance(const DeviceDesc& desc) {
     if (vkEnumerateInstanceVersion) {
         vkEnumerateInstanceVersion(&loaderVersion);
     }
-    if (loaderVersion < VK_API_VERSION_1_2) {
+    if (loaderVersion < VK_API_VERSION_1_1) {
         return std::unexpected(Error{kExitNoBackend, "vulkan: loader supports Vulkan " + versionString(loaderVersion) +
-                                                         ", need 1.2 or newer"});
+                                                         ", need 1.1 or newer"});
     }
     std::vector<const char*> layers;
     std::vector<const char*> extensions;
@@ -183,7 +182,7 @@ Result<void> VulkanDevice::createInstance(const DeviceDesc& desc) {
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "eng";
     app.pEngineName = "eng";
-    app.apiVersion = VK_API_VERSION_1_3;
+    app.apiVersion = versionCap_; // with a cap the validation layer reports every use of something newer
 
     // Synchronization validation (plan F2 Global Constraints) through VK_EXT_layer_settings.
     const VkBool32 on = VK_TRUE;
@@ -241,12 +240,15 @@ Result<void> VulkanDevice::pickPhysicalDevice(const DeviceDesc& desc) {
         VkPhysicalDevice device;
         VkPhysicalDeviceProperties props;
         uint32_t queueFamily;
-        bool khrDynamicRendering;
+        RenderingPath path;
         std::string missing; // empty = usable
     };
-    auto evaluate = [](VkPhysicalDevice pd) {
-        Candidate c{pd, {}, UINT32_MAX, false, {}};
+    auto evaluate = [this](VkPhysicalDevice pd) {
+        Candidate c{pd, {}, UINT32_MAX, RenderingPath::Dynamic, {}};
         vkGetPhysicalDeviceProperties(pd, &c.props);
+        if (versionCap_ < VK_API_VERSION_1_3) {
+            c.props.apiVersion = std::min(c.props.apiVersion, versionCap_);
+        }
         uint32_t qn = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(pd, &qn, nullptr);
         std::vector<VkQueueFamilyProperties> qf(qn);
@@ -277,7 +279,7 @@ Result<void> VulkanDevice::pickPhysicalDevice(const DeviceDesc& desc) {
             s.khrDynamicRenderingExtension = hasExtension(exts, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
         }
         c.missing = missingRequiredFeature(s);
-        c.khrDynamicRendering = c.missing.empty() && c.props.apiVersion < VK_API_VERSION_1_3;
+        c.path = vk::renderingPath(s);
         return c;
     };
 
@@ -312,7 +314,8 @@ Result<void> VulkanDevice::pickPhysicalDevice(const DeviceDesc& desc) {
     }
     physical_ = chosen->device;
     queueFamily_ = chosen->queueFamily;
-    khrDynamicRendering_ = chosen->khrDynamicRendering;
+    renderingPath_ = chosen->path;
+    khrDynamicRendering_ = chosen->path == RenderingPath::Dynamic && chosen->props.apiVersion < VK_API_VERSION_1_3;
     apiVersion_ = std::min<uint32_t>(chosen->props.apiVersion, VK_API_VERSION_1_3);
     caps_.backend = Backend::Vulkan;
     caps_.tier = 2;
@@ -339,14 +342,15 @@ void VulkanDevice::queryCaps(const VkPhysicalDeviceProperties& props) {
     caps_.maxBindingsPerStage.sampler = l.maxPerStageDescriptorSamplers;
     caps_.maxBindingsPerStage.storage = l.maxPerStageDescriptorStorageBuffers;
     // computeShaders: the RHI's queue family (the first with VK_QUEUE_GRAPHICS_BIT) has VK_QUEUE_COMPUTE_BIT
-    // (plan F3 Task 1; set below with the queue family query). Storage buffers are core; read-only storage in
+    // (plan F3 Task 1; set below with the queue family query) and runs groups of 256, the size of the engine's compute
+    // shaders (plan F11 Task 5: Vulkan guarantees 128). Storage buffers are core; read-only storage in
     // the vertex stage needs no feature.
     caps_.storageBuffers = true;
     caps_.vertexStorageBuffers = true;
 
-    VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES}; // stays 0 on 1.1
     VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-    f2.pNext = &f12;
+    f2.pNext = props.apiVersion >= VK_API_VERSION_1_2 ? &f12 : nullptr;
     vkGetPhysicalDeviceFeatures2(physical_, &f2);
     const VkPhysicalDeviceFeatures& f = f2.features;
     // Plan F6 Task 2: anisotropic filtering needs the samplerAnisotropy feature (createLogicalDevice enables it).
@@ -408,7 +412,8 @@ void VulkanDevice::queryCaps(const VkPhysicalDeviceProperties& props) {
     caps_.timestampQueries = l.timestampPeriod > 0.0f && timestampBits > 0;
     timestampPeriodNs_ = l.timestampPeriod;
     timestampMask_ = timestampBits >= 64 ? UINT64_MAX : (1ull << timestampBits) - 1;
-    caps_.computeShaders = queueFamily_ < qn && (qf[queueFamily_].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
+    caps_.computeShaders = queueFamily_ < qn && (qf[queueFamily_].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0 &&
+                           l.maxComputeWorkGroupInvocations >= 256 && l.maxComputeWorkGroupSize[0] >= 256;
 }
 
 Result<void> VulkanDevice::createLogicalDevice() {
@@ -430,7 +435,8 @@ Result<void> VulkanDevice::createLogicalDevice() {
         }
         // Plan F3 Task 4: VK_KHR_maintenance5 lets a point-list pipeline's vertex shader leave PointSize unwritten
         // (size 1.0, as D3D11 and glTF POINTS); the PBR shader does not write it (VUID ...-topology-08773 otherwise).
-        if (hasExtension(avail, VK_KHR_MAINTENANCE_5_EXTENSION_NAME)) {
+        // The extension needs dynamic rendering, so a device on the RenderPass path has no points of this kind.
+        if (renderingPath_ == RenderingPath::Dynamic && hasExtension(avail, VK_KHR_MAINTENANCE_5_EXTENSION_NAME)) {
             VkPhysicalDeviceMaintenance5FeaturesKHR m5{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR};
             VkPhysicalDeviceFeatures2 q{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
             q.pNext = &m5;
@@ -446,7 +452,9 @@ Result<void> VulkanDevice::createLogicalDevice() {
     VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     VkPhysicalDeviceDynamicRenderingFeaturesKHR fdr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR};
     VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-    if (khrDynamicRendering_) {
+    if (renderingPath_ == RenderingPath::RenderPass) {
+        // Nothing newer than 1.1 is enabled.
+    } else if (khrDynamicRendering_) {
         exts.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
         fdr.dynamicRendering = VK_TRUE;
         f2.pNext = &fdr;
@@ -476,8 +484,10 @@ Result<void> VulkanDevice::createLogicalDevice() {
     }
     volkLoadDevice(device_);
     vkGetDeviceQueue(device_, queueFamily_, 0, &queue_);
-    cmdBeginRendering = khrDynamicRendering_ ? vkCmdBeginRenderingKHR : vkCmdBeginRendering;
-    cmdEndRendering = khrDynamicRendering_ ? vkCmdEndRenderingKHR : vkCmdEndRendering;
+    if (renderingPath_ == RenderingPath::Dynamic) {
+        cmdBeginRendering = khrDynamicRendering_ ? vkCmdBeginRenderingKHR : vkCmdBeginRendering;
+        cmdEndRendering = khrDynamicRendering_ ? vkCmdEndRenderingKHR : vkCmdEndRendering;
+    }
 
     VmaVulkanFunctions fns{};
     fns.vkGetInstanceProcAddr = vkGetInstanceProcAddr;
@@ -537,6 +547,12 @@ Result<void> VulkanDevice::init(const DeviceDesc& desc) {
     if (desc.warp) {
         return std::unexpected(Error{kExitUsage, "vulkan: --warp is a D3D11 option"});
     }
+    if (desc.vulkanVersionCap != 0) {
+        if (desc.vulkanVersionCap < 11 || desc.vulkanVersionCap > 13) {
+            return std::unexpected(Error{kExitUsage, "vulkan: the version cap must be 11, 12 or 13 (0 = none)"});
+        }
+        versionCap_ = VK_MAKE_API_VERSION(0, 1, uint32_t(desc.vulkanVersionCap) - 10, 0);
+    }
     if (const VkResult r = volkInitialize(); r != VK_SUCCESS) {
         return std::unexpected(Error{kExitNoBackend, "vulkan: Vulkan loader not found (" + vkResultString(r) + ")"});
     }
@@ -553,7 +569,8 @@ Result<void> VulkanDevice::init(const DeviceDesc& desc) {
     if (validationErrors_.load() > 0) {
         return std::unexpected(validationError());
     }
-    ENG_LOG_INFO("vulkan: {} (API {}){}", caps_.adapterName, caps_.apiVersion,
+    ENG_LOG_INFO("vulkan: {} (API {}{}){}", caps_.adapterName, caps_.apiVersion,
+                 renderingPath_ == RenderingPath::RenderPass ? ", render passes" : "",
                  validation_ ? ", VK_LAYER_KHRONOS_validation + sync validation" : "");
     return {};
 }
@@ -587,6 +604,7 @@ VulkanDevice::~VulkanDevice() {
                 vkDestroyDescriptorPool(device_, dp, nullptr);
             }
         }
+        renderPasses_.clear(device_);
         vkDestroyQueryPool(device_, timestampPool_, nullptr);
         vkDestroyFence(device_, transferFence_, nullptr);
         vkDestroyCommandPool(device_, transferPool_, nullptr);

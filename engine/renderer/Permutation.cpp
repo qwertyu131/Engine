@@ -93,14 +93,27 @@ uint32_t pbrSamplerBudget(const MaterialKeyBits& material) {
     return 8u + (material.layer ? 5u : 0u) + (material.transmission ? (material.layer ? 3u : 5u) : 0u);
 }
 
+uint32_t pbrTextureBudget(const MaterialKeyBits& material) {
+    return 10u + (material.layer ? 14u : 0u) + (material.transmission ? 6u : 0u);
+}
+
+std::string bindingExcess(const MaterialKeyBits& material, const rhi::DeviceCaps& caps) {
+    if (const uint32_t n = pbrSamplerBudget(material); n > caps.maxBindingsPerStage.sampler) {
+        return std::format("{} samplers > {}", n, caps.maxBindingsPerStage.sampler);
+    }
+    if (const uint32_t n = pbrTextureBudget(material); n > caps.maxBindingsPerStage.texture) {
+        return std::format("{} textures > {}", n, caps.maxBindingsPerStage.texture);
+    }
+    return {};
+}
+
 MaterialKeyBits fitMaterialBindings(MaterialKeyBits material, const rhi::DeviceCaps& caps, std::string* why) {
-    const uint32_t limit = caps.maxBindingsPerStage.sampler;
     if (why) {
         why->clear();
     }
     for (const bool layerFirst : {true, false}) {
-        const uint32_t need = pbrSamplerBudget(material);
-        if (need <= limit) {
+        const std::string excess = bindingExcess(material, caps);
+        if (excess.empty()) {
             break;
         }
         bool& group = layerFirst ? material.layer : material.transmission;
@@ -109,8 +122,7 @@ MaterialKeyBits fitMaterialBindings(MaterialKeyBits material, const rhi::DeviceC
         }
         group = false;
         if (why && why->empty()) {
-            *why = std::format("base PBR: {} group dropped ({} samplers > {})", layerFirst ? "LAYER" : "TRANS", need,
-                               limit);
+            *why = std::format("base PBR: {} group dropped ({})", layerFirst ? "LAYER" : "TRANS", excess);
         }
     }
     return material;

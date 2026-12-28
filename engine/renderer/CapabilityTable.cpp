@@ -253,31 +253,30 @@ const MaterialExtRow* materialExtRow(std::string_view id) {
 // The group-drop text of `group` for an asset (the binding budget, Permutation.h fitMaterialBindings). Plan F6 Task 4
 // review: each drawn material's key (AssetUsage::materialExtensions, the r.Material.* / r.Transmission.Enable switches
 // applied by materialKeyBits) is fitted as the draws fit it (Passes.cpp), so the row says FALLBACK exactly when some
-// draw's key drops the group; the text gives the largest such key's sampler count. Empty: every draw keeps the group.
+// draw's key drops the group; the text gives the largest such key's count. Empty: every draw keeps the group.
 std::string groupDrop(Group group, const ResolveInput& in) {
     if (!in.usage || group == Group::None) {
         return {};
     }
     const MaterialSettings s = materialSettings();
-    const uint32_t limit = in.caps.maxBindingsPerStage.sampler;
-    uint32_t worst = 0; // the sampler count of the largest key that drops `group` (0: none)
+    MaterialKeyBits worst; // the largest key that drops `group`
+    bool dropped = false;
     for (const uint32_t bits : in.usage->materialExtensions) {
         const MaterialKeyBits want = materialKeyBits(bits & ~kUsageUnlit, (bits & kUsageUnlit) != 0, s);
         const MaterialKeyBits kept = fitMaterialBindings(want, in.caps, nullptr);
         if (group == Group::Layer && want.layer && !kept.layer) {
-            worst = std::max(worst, pbrSamplerBudget(want));
+            worst.layer = dropped = true;
+            worst.transmission = worst.transmission || want.transmission;
         }
         if (group == Group::Trans && want.transmission && !kept.transmission) {
-            MaterialKeyBits alone;
-            alone.transmission = true; // LAYER went first
-            worst = std::max(worst, pbrSamplerBudget(alone));
+            worst.transmission = dropped = true; // alone: LAYER went first
         }
     }
-    if (worst == 0) {
+    if (!dropped) {
         return {};
     }
-    return std::format("base PBR: {} group dropped ({} samplers > {})", group == Group::Layer ? "LAYER" : "TRANS",
-                       worst, limit);
+    return std::format("base PBR: {} group dropped ({})", group == Group::Layer ? "LAYER" : "TRANS",
+                       bindingExcess(worst, in.caps));
 }
 // clang-format on
 
@@ -641,7 +640,7 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
         if (whenApplied) { // r.Splat.Enable = 0
             return;
         }
-        const bool gpu = in.caps.tier != 0 && !splatCVars().forceCpu->getBool();
+        const bool gpu = splatGpuSort(in.caps);
         if (!gpu) {
             out.state = S::Fallback;
             out.detail = "CPU sort";

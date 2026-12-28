@@ -86,8 +86,9 @@ int main(int argc, char** argv) {
     } else if (!backend.empty()) {
         test::BackendConfig& cfg = const_cast<test::BackendConfig&>(test::currentBackend());
         cfg.name = backend;
-        if (backend == "vulkan") {
+        if (backend == "vulkan" || backend == "vulkan-1.1") { // vulkan-1.1: as on a 1.1 device (plan F11 Task 5)
             cfg.desc.backend = Backend::Vulkan;
+            cfg.desc.vulkanVersionCap = backend == "vulkan-1.1" ? 11 : 0;
         } else if (backend == "d3d11" || backend == "d3d11-warp" || backend == "d3d11-fl10_0" ||
                    backend == "d3d11-warp-fl10_0") {
             cfg.desc.backend = Backend::D3D11;
@@ -122,7 +123,7 @@ int main(int argc, char** argv) {
                                         : backend.ends_with("-core") ? "rhi.d3d12.core"
                                                                      : "rhi.device,rhi.d3d12");
         } else {
-            ctx.setOption("test-suite", ("rhi.device," + std::string(backend == "vulkan" ? "rhi.vulkan" : "rhi.d3d11")).c_str());
+            ctx.setOption("test-suite", ("rhi.device," + std::string(cfg.desc.backend == Backend::Vulkan ? "rhi.vulkan" : "rhi.d3d11")).c_str());
         }
     } else {
         // Plan F5 Task 3: an explicit --test-suite (ctest unit.rhi.caps) selects within the backend-independent suites.

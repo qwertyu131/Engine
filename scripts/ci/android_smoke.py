@@ -3,6 +3,9 @@
 
     python3 scripts/ci/android_smoke.py --build build/android-vulkan-x64 --shader-dir build/shaders-spirv --out android-smoke
 
+Every case is rendered twice: with the best Vulkan the device has, and capped at Vulkan 1.1, where the engine uses render
+passes (plan F11 Task 5). The two images must be equal byte for byte.
+
 The cases, commands, references, thresholds and probes are the ones of tests/golden, unchanged; one case per mechanism of the
 renderer. Every case prints one line; <out>/results.json has all of them, next to the images.
 Exit code: 0 = every case renders without a validation message, within its threshold and with its probes, or is over its
@@ -77,10 +80,13 @@ def run_case(device, build, shader_dir, out, phase, case, ref):
     headless, golden = (build / d / "Debug" / d.name for d in (Path("apps/headless"), Path("tools/golden")))
     png, diff, js = (out / phase / f"{case['name']}{s}" for s in (".png", ".diff.png", ".json"))
     r = {"phase": phase, "name": case["name"], "state": "FAIL"}
-    cmd = run_golden.headless_command(headless, case, png)[1:]
-    cmd += ["--shader-dir", str(shader_dir), "--asset-dir", str(REPO / "tests" / "assets")]
+
+    def cmd_for(image):
+        return run_golden.headless_command(headless, case, image)[1:] + ["--shader-dir", str(shader_dir), "--asset-dir",
+                                                                         str(REPO / "tests" / "assets")]
+
     begin = time.monotonic()
-    code, log = device.run(headless, cmd, pull=[png], timeout=900)
+    code, log = device.run(headless, cmd_for(png), pull=[png], timeout=900)
     r.update(headless=code, seconds=round(time.monotonic() - begin, 1))
     (out / phase / f"{case['name']}.log").write_text(log, encoding="utf-8")
     adapter = re.search(r"\[info\] backend vulkan: (.*)", log)
@@ -89,6 +95,14 @@ def run_case(device, build, shader_dir, out, phase, case, ref):
         r["error"] = log.strip()[-1500:]
         return r
     threshold = case.get("thresholdFlip", run_golden.GOLDEN_DEFAULT_FLIP)
+    old = out / phase / f"{case['name']}.vulkan-1.1.png"
+    code, old_log = device.run(headless, cmd_for(old) + ["--vulkan-version", "1.1"], pull=[old], timeout=900)
+    if code != 0 or "render passes" not in old_log or VALIDATION not in old_log:
+        r["error"] = f"Vulkan 1.1: headless {code}: " + old_log.strip()[-1500:]
+        return r
+    if run_golden.read_rgba(old) != run_golden.read_rgba(png):
+        r["error"] = "Vulkan 1.1 gives another image: " + differences(old, png)[1]
+        return r
     code, text = device.run(golden, ["compare", "--test", str(png), "--ref", str(ref), "--out-diff", str(diff),
                                      "--threshold-flip", str(threshold), "--json", str(js)], pull=[diff, js])
     r.update(golden=code, threshold=threshold)
@@ -146,7 +160,7 @@ def main(argv):
         (out / "results.json").write_text(json.dumps(results, indent=1) + "\n", encoding="utf-8")
     count = {s: sum(r["state"] == s for r in results) for s in ("ok", "known", "FAIL")}
     print(f"{len(cases)} cases on {sorted({str(r['adapter']) for r in results})}: {count['ok']} within their thresholds, "
-          f"{count['known']} over it for a known reason, {count['FAIL']} failed")
+          f"{count['known']} over it for a known reason, {count['FAIL']} failed; ok and known are also equal with Vulkan 1.1")
     return 0 if count["ok"] + count["known"] == len(cases) else 1
 
 

@@ -94,7 +94,7 @@ Result<SwapchainHandle> VulkanDevice::createSwapchain(const SwapchainDesc& desc)
 void VulkanDevice::releaseSwapchainImages(Swapchain& sc) {
     for (TextureHandle h : sc.images) {
         if (auto t = textures_.remove(h.id)) {
-            vkDestroyImageView(device_, t->view, nullptr);
+            destroyViews(*t);
         }
     }
     sc.images.clear();

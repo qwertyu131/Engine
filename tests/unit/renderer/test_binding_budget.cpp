@@ -112,6 +112,20 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
         bits.layer = (k->groups & eng::renderer::FG_CLEARCOAT_SHEEN_SPEC) != 0;
         bits.transmission = (k->groups & eng::renderer::FG_TRANSMISSION_VOLUME) != 0;
         CHECK(c.samplers <= static_cast<int>(eng::renderer::pbrSamplerBudget(bits)));
+        // Plan F11 Task 5: the texture budget is exact for the pixel stage of a lit T2 key. Every stage stays within the other
+        // limits Vulkan 1.1 guarantees: 12 uniform buffers, 4 storage buffers.
+        if (target == "spirv") {
+            int textures = 0, storage = 0;
+            for (const nlohmann::json& r : resources) {
+                textures += r.at("kind") == "texture";
+                storage += r.at("kind") == "storage_ro" || r.at("kind") == "storage_rw";
+            }
+            CHECK(c.cbuffers <= 12);
+            CHECK(storage <= 4);
+            if (entry == "PSMain" && !bits.unlit) {
+                CHECK(textures == static_cast<int>(eng::renderer::pbrTextureBudget(bits)));
+            }
+        }
         // Plan F6 Task 8: with every group body filled, a LAYER1_TRANS1 pixel stage samples every declared sampler:
         // exactly the D3D11 maximum of 16 (dxbc T0 / T1 and spirv).
         if (entry == "PSMain" && bits.layer && bits.transmission) {

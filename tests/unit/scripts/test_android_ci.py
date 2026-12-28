@@ -43,13 +43,14 @@ class LicenceTest(unittest.TestCase):
 
 
 class FakeDevice:
-    """headless writes the reference (or another image) as its output; golden answers with `golden`."""
-    def __init__(self, image, golden, log="[info] vulkan: x, VK_LAYER_KHRONOS_validation + sync validation\n[info] backend vulkan: x\n"):
-        self.image, self.golden, self.log = image, golden, log
+    """headless writes the reference (or another image) as its output; golden answers with `golden`. `old`: Vulkan 1.1's image."""
+    def __init__(self, image, golden, log="[info] vulkan: x, render passes), VK_LAYER_KHRONOS_validation\n[info] backend vulkan: x\n",
+                 old=None):
+        self.image, self.golden, self.log, self.old = image, golden, log, old or image
 
     def run(self, program, args, push=(), pull=(), env=(), timeout=0):
         if program.name == "headless":
-            Path(pull[0]).write_bytes(self.image.read_bytes())
+            Path(pull[0]).write_bytes((self.old if "--vulkan-version" in args else self.image).read_bytes())
             return 0, self.log
         Path(pull[1]).write_text(json.dumps({"flipMean": 0.5}), encoding="utf-8")
         return self.golden, ""
@@ -77,6 +78,11 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(self.state("triangle.vulkan", FakeDevice(triangle, 1)), "known")
         self.assertEqual(self.state("triangle.vulkan", FakeDevice(triangle, 0)), "FAIL")  # known, but it passes
         self.assertEqual(self.state("triangle.vulkan", FakeDevice(cube, 1)), "FAIL")
+
+    def test_vulkan_1_1_must_give_the_same_image(self):
+        ref = {c["name"]: r for _, c, r in smoke.select({"f02": ["textured-cube.vulkan", "triangle.vulkan"]})}
+        cube, triangle = ref["textured-cube.vulkan"], ref["triangle.vulkan"]
+        self.assertEqual(self.state("textured-cube.vulkan", FakeDevice(cube, 0, old=triangle)), "FAIL")
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@
 #include "renderer/GpuModel.h"
 #include "renderer/Permutation.h"
 #include "renderer/RenderSettings.h"
+#include "renderer/Splats.h"
 #include "settings/Scalability.h"
 
 #include <engine/CVar.h>
@@ -65,6 +66,7 @@ struct AllCaps {
     eng::rhi::DeviceCaps t2 = loadCaps("vulkan-hw.json");
     eng::rhi::DeviceCaps warp = loadCaps("d3d11-fl10_0-warp.json");
     eng::rhi::DeviceCaps d3d12 = loadCaps("d3d12-hw.json");
+    eng::rhi::DeviceCaps vulkan11 = loadCaps("vulkan-mobile-minimum.json"); // the smallest Vulkan 1.1 device (plan F11 Task 5)
     eng::rhi::DeviceCaps t1NoCompression = [this] {
         eng::rhi::DeviceCaps c = t1;
         c.bc = c.bc6h7 = c.etc2 = c.astc = false;
@@ -582,6 +584,35 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
     }
 }
 
+TEST_CASE("plan F11 Task 5: the smallest Vulkan 1.1 device: what falls back names the number") {
+    using namespace eng::renderer;
+    const eng::rhi::DeviceCaps& c = caps().vulkan11;
+    AssetUsage u = fullUsage();
+    u.materialExtensions = {kExtClearcoat, kExtTransmission};
+    std::vector<FeatureStatus> rows = resolve(c, &u);
+    expectRow(rows, "1.1", "KHR_materials_clearcoat", FeatureState::Fallback, "base PBR: LAYER group dropped (24 textures > 16)");
+    REQUIRE(row(rows, "KHR_materials_transmission") != nullptr);
+    CHECK(stateName(row(rows, "KHR_materials_transmission")->state) == "On"); // exactly 16 textures
+    expectRow(rows, "1.1", "KHR_gaussian_splatting", FeatureState::Fallback, "CPU sort");
+    u.materialExtensions = {kExtClearcoat | kExtTransmission};
+    expectRow(resolve(c, &u), "1.1", "KHR_materials_clearcoat", FeatureState::Fallback,
+              "base PBR: LAYER group dropped (30 textures > 16)");
+    const MaterialKeyBits kept = eng::renderer::fitMaterialBindings({false, true, true}, c, nullptr);
+    CHECK_FALSE(kept.layer);
+    CHECK(kept.transmission);
+    for (const FeatureStatus& r : resolveFull(c)) { // a row that falls back or is off says why
+        CAPTURE(r.feature);
+        CHECK((r.state == FeatureState::On || !r.detail.empty()));
+    }
+    // The GPU sort needs 7 storage buffers and compute; one of them missing is enough.
+    CHECK(eng::renderer::splatGpuSort(caps().t2));
+    eng::rhi::DeviceCaps six = caps().t2, noCompute = caps().t2;
+    six.maxBindingsPerStage.storage = 6;
+    noCompute.computeShaders = false;
+    CHECK_FALSE(eng::renderer::splatGpuSort(six));
+    CHECK_FALSE(eng::renderer::splatGpuSort(noCompute));
+}
+
 TEST_CASE("plan F6 Task 7: the transmission rows follow r.Transmission.Quality / reference mode / tier; volume and "
           "dispersion follow transmission") {
     using enum eng::renderer::ExtBit;
@@ -937,8 +968,9 @@ TEST_CASE("plan F8 Task 7: hardware instancing row: r.Instancing.Enable = 0; T0 
               "per-instance draws: no vertex storage buffers");
 }
 
-TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching cvar x 8 usages") {
-    const eng::rhi::DeviceCaps* all[] = {&caps().t0, &caps().t1, &caps().t2, &caps().warp, &caps().t1NoCompression};
+TEST_CASE("Review Focus 4 property test: 6 caps x every value of each switching cvar x 8 usages") {
+    const eng::rhi::DeviceCaps* all[] = {&caps().t0, &caps().t1, &caps().t2, &caps().warp, &caps().t1NoCompression,
+                                         &caps().vulkan11};
     std::vector<AssetUsage> usages(8);
     usages[1] = fullUsage();
     usages[2].skins = true;

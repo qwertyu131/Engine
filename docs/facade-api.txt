@@ -1,4 +1,4 @@
-version 1.4.0
+version 1.5.0
 [engine/AssetHandle.h]
 #include <cstdint>
 eng: struct AssetHandle
@@ -196,6 +196,7 @@ eng::RendererDesc: bool vsync = true;
 eng::RendererDesc: bool debugUi = false;
 eng::RendererDesc: std::filesystem::path shaderDir;
 eng::RendererDesc: std::filesystem::path assetDir;
+eng::RendererDesc: int vulkanVersionCap = 0;
 eng: class Renderer
 eng::Renderer: static Result<std::unique_ptr<Renderer>> create(const RendererDesc& desc);
 eng::Renderer: ~Renderer();

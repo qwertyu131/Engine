@@ -171,7 +171,8 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         reinterpret_cast<const char8_t*>(ENG_TEST_CAPS_DIR)));
     int files = 0;
     for (const char* name : {"d3d11-fl10_0-hw.json", "d3d11-fl10_0-warp.json", "d3d11-fl11_1-hw.json", "vulkan-hw.json",
-                             "d3d12-hw.json", "d3d12-warp.json"}) {
+                             "d3d12-hw.json", "d3d12-warp.json", "vulkan-android-emulator.json",
+                             "vulkan-mobile-minimum.json"}) {
         CAPTURE(name);
         std::ifstream in(dir / name, std::ios::binary);
         REQUIRE(in.good());
@@ -183,7 +184,8 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         auto again = capsFromJson(capsToJson(*c, "round trip"));
         REQUIRE_MESSAGE(again.has_value(), (again ? std::string() : again.error().message));
         CHECK(*again == *c);
-        CHECK(c->maxSamplerAnisotropy == 16); // plan F6 Task 2: D3D11 16 at every FL, RTX 3070 Ti Vulkan limit 16
+        const bool minimum = std::string(name) == "vulkan-mobile-minimum.json"; // plan F11 Task 5: made by hand
+        CHECK(c->maxSamplerAnisotropy == (minimum ? 1 : 16)); // plan F6 Task 2: D3D11 16 at every FL, RTX 3070 Ti Vulkan limit 16
         // Plan F6 Task 7: RGBA8_UNORM (the transmission target) has mip generation on every recorded device; depth none.
         CHECK(c->format(Format::RGBA8_UNORM).mipGen);
         CHECK_FALSE(c->format(Format::D32_FLOAT).mipGen);
@@ -198,7 +200,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         }
         ++files;
     }
-    CHECK(files == 6);
+    CHECK(files == 8);
     DeviceCaps t1;
     t1.backend = Backend::D3D11;
     t1.tier = 1;
@@ -250,21 +252,28 @@ TEST_CASE("Vulkan: a device without a required feature is unusable, exit 3 with 
     PhysicalDeviceSupport ok12{true, 1, 2, 199, false, true};
     CHECK(eng::rhi::vk::missingRequiredFeature(ok12).empty());
 
-    PhysicalDeviceSupport noDr13 = ok13;
-    noDr13.dynamicRenderingFeature = false;
-    CHECK(eng::rhi::vk::missingRequiredFeature(noDr13) == "dynamicRendering");
-    PhysicalDeviceSupport noDr12 = ok12;
-    noDr12.khrDynamicRenderingExtension = false;
-    CHECK(eng::rhi::vk::missingRequiredFeature(noDr12) == "dynamicRendering (Vulkan 1.3 or VK_KHR_dynamic_rendering)");
-    PhysicalDeviceSupport v11{true, 1, 1, 128, true, true};
-    CHECK(eng::rhi::vk::missingRequiredFeature(v11) == "Vulkan 1.2 (device has 1.1.128)");
+    // Plan F11 Task 5: Vulkan 1.1 is enough, with VkRenderPass where dynamic rendering is missing.
+    PhysicalDeviceSupport v11{true, 1, 1, 128, false, false};
+    CHECK(eng::rhi::vk::missingRequiredFeature(v11).empty());
+    PhysicalDeviceSupport v10{true, 1, 0, 3, false, false};
+    CHECK(eng::rhi::vk::missingRequiredFeature(v10) == "Vulkan 1.1 (device has 1.0.3)");
     PhysicalDeviceSupport noQueue = ok13;
     noQueue.graphicsQueue = false;
     CHECK(eng::rhi::vk::missingRequiredFeature(noQueue) == "graphics queue");
 
-    const Error e = eng::rhi::vk::missingFeatureError("Test GPU", "dynamicRendering");
+    const Error e = eng::rhi::vk::missingFeatureError("Test GPU", "graphics queue");
     CHECK(e.exitCode == 3);
-    CHECK(e.message == "vulkan: device 'Test GPU' lacks required feature: dynamicRendering");
+    CHECK(e.message == "vulkan: device 'Test GPU' lacks required feature: graphics queue");
+}
+
+TEST_CASE("Vulkan: dynamic rendering where the device has it, else render passes") {
+    using namespace eng::rhi::vk;
+    CHECK(renderingPath({true, 1, 3, 0, true, false}) == RenderingPath::Dynamic);
+    CHECK(renderingPath({true, 1, 3, 0, false, false}) == RenderingPath::RenderPass);
+    CHECK(renderingPath({true, 1, 2, 199, false, true}) == RenderingPath::Dynamic);
+    CHECK(renderingPath({true, 1, 2, 199, false, false}) == RenderingPath::RenderPass);
+    // 1.1: the extension there needs four more extensions; such a device takes the render passes.
+    CHECK(renderingPath({true, 1, 1, 128, false, true}) == RenderingPath::RenderPass);
 }
 #endif
 

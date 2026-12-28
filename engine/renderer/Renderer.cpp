@@ -99,6 +99,7 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
     dd.warp = desc.warp;
     dd.adapterIndex = desc.adapterIndex;
     dd.d3d11FeatureLevelCap = desc.d3d11FeatureLevelCap;
+    dd.vulkanVersionCap = desc.vulkanVersionCap;
     auto dev = createDevice(dd);
     if (!dev) {
         return std::unexpected(dev.error());

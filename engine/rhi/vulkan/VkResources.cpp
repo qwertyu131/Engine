@@ -256,8 +256,10 @@ Result<BufferHandle> VulkanDevice::createBuffer(const BufferDesc& desc, std::spa
 
 void VulkanDevice::destroyViews(const Texture& t) {
     for (VkImageView v : t.subViews) {
+        renderPasses_.forget(device_, v);
         vkDestroyImageView(device_, v, nullptr);
     }
+    renderPasses_.forget(device_, t.view);
     vkDestroyImageView(device_, t.view, nullptr);
 }
 
@@ -553,8 +555,26 @@ Result<PipelineHandle> VulkanDevice::createGraphicsPipeline(const GraphicsPipeli
     if (auto l = createPipelineLayout(p); !l) { // VkBindGroups.cpp
         return std::unexpected(l.error());
     }
+    const auto destroyLayouts = [&] {
+        vkDestroyPipelineLayout(device_, p.layout, nullptr);
+        for (VkDescriptorSetLayout l : p.setLayouts) {
+            vkDestroyDescriptorSetLayout(device_, l, nullptr);
+        }
+    };
     VkGraphicsPipelineCreateInfo gci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
-    gci.pNext = &ri;
+    if (renderingPath_ == RenderingPath::Dynamic) {
+        gci.pNext = &ri;
+    } else {
+        PassLayout layout; // any operations: only the formats have to match the pass of the draw
+        for (const VkFormat f : colorFormats) {
+            layout.colors.push_back({f});
+        }
+        layout.depth = {ri.depthAttachmentFormat};
+        if (const VkResult r = renderPasses_.renderPass(device_, layout, gci.renderPass); r != VK_SUCCESS) {
+            destroyLayouts();
+            return std::unexpected(vkError("vkCreateRenderPass", r));
+        }
+    }
     gci.stageCount = 2;
     gci.pStages = stages;
     gci.pVertexInputState = &vi;
@@ -568,10 +588,7 @@ Result<PipelineHandle> VulkanDevice::createGraphicsPipeline(const GraphicsPipeli
     gci.layout = p.layout;
     if (const VkResult r = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gci, nullptr, &p.pipeline);
         r != VK_SUCCESS) {
-        vkDestroyPipelineLayout(device_, p.layout, nullptr);
-        for (VkDescriptorSetLayout l : p.setLayouts) {
-            vkDestroyDescriptorSetLayout(device_, l, nullptr);
-        }
+        destroyLayouts();
         return std::unexpected(vkError("vkCreateGraphicsPipelines", r));
     }
     p.vsHasMorphStorage = std::any_of(vs->reflection.resources.begin(), vs->reflection.resources.end(), isMorphStorage);

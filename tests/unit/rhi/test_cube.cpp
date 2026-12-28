@@ -26,8 +26,11 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cstdint>
 #include <cstdlib>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "RhiTestEnv.h"
 
@@ -123,6 +126,40 @@ TEST_CASE("builtin:textured-cube twice on one device: resources are released and
     const Image b = renderCube(*dev, Format::RGBA8_SRGB);
     CHECK(a.rgba8 == b.rgba8);
     CHECK(dev->validationErrorCount() == 0);
+}
+
+} // TEST_SUITE
+
+TEST_SUITE("rhi.vulkan") {
+
+// Plan F11 Task 5. Exactly equal: the same shaders and draws, only the way a pass begins differs.
+TEST_CASE("builtin:textured-cube: Vulkan 1.1 with render passes gives the bytes of dynamic rendering") {
+    std::vector<uint8_t> images[2];
+    for (const int cap : {0, 11}) {
+        CAPTURE(cap);
+        DeviceDesc d;
+        d.backend = Backend::Vulkan;
+        d.vulkanVersionCap = cap;
+        auto dev = createDevice(d);
+        REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
+        if (cap == 11) {
+            CHECK((*dev)->caps().apiVersion == "1.1.0");
+        }
+        auto img = eng::scenes::renderTexturedCube(**dev, shaderLibDir(), assetDir(), {});
+        REQUIRE_MESSAGE(img.has_value(), (img ? std::string() : img.error().message));
+        CHECK((*dev)->validationErrorCount() == 0);
+        images[cap == 11] = std::move(img->rgba8);
+    }
+    CHECK(images[0] == images[1]);
+}
+
+TEST_CASE("Vulkan: a version cap other than 11, 12, 13 is Error{2}") {
+    DeviceDesc d;
+    d.backend = Backend::Vulkan;
+    d.vulkanVersionCap = 10;
+    const auto dev = createDevice(d);
+    REQUIRE_FALSE(dev.has_value());
+    CHECK(dev.error().exitCode == 2);
 }
 
 } // TEST_SUITE

@@ -332,7 +332,7 @@ if(TARGET shaders)
         # Plan F12 Task 4: window surfaces, the part without a window. No device; unit.rhi.shaderlib runs it too.
         add_test(NAME unit.rhi.surface COMMAND rhi_unit_tests --no-version=true --test-suite=rhi.surface)
         set_tests_properties(unit.rhi.surface PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
-        list(APPEND rhi_backends vulkan)
+        list(APPEND rhi_backends vulkan vulkan-1.1) # vulkan-1.1: capped at Vulkan 1.1, render passes (plan F11 Task 5)
     endif()
     if(ENG_RHI_D3D11)
         # d3d11-fl10_0 / d3d11-warp-fl10_0: D3D11 capped at FL10_0 = T0 (plan F2 Task 7, suite rhi.t0).

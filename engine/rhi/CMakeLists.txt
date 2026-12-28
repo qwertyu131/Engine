@@ -28,6 +28,8 @@ if(ENG_RHI_VULKAN)
         vulkan/VkLibs.cpp
         vulkan/VkDevice.cpp
         vulkan/VkCommandList.cpp
+        vulkan/VkRenderPass.h
+        vulkan/VkRenderPass.cpp
         vulkan/VkResources.cpp
         vulkan/VkUpload.cpp
         vulkan/VkBindGroups.cpp

@@ -41,6 +41,10 @@ const SplatCVars& splatCVars();
 // The splats a scene on a tier-`tier` device may draw per frame (r.Splat.MaxSplats, on T0 also r.Splat.T0MaxSplats).
 uint32_t splatBudget(int tier);
 
+// The GPU path: T1 / T2 without r.Splat.ForceCpu, on a device whose compute stage binds the 7 storage buffers of
+// shaders/splat/prepare.hlsl (plan F11 Task 5: Vulkan guarantees 4). Every other device sorts on the CPU.
+bool splatGpuSort(const rhi::DeviceCaps& caps);
+
 // What a scene instantiates (nodes x instances), hidden nodes included.
 struct SplatTotals {
     uint32_t primitives = 0;

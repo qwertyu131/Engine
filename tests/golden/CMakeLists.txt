@@ -110,6 +110,8 @@ headless_cli_test(png_channels_bad 2 EXPECT_IN_OUTPUT "--png-channels must be 3 
 
 # headless --dump-caps (plan F2 Task 7): the DeviceCaps table as JSON, without --scene / --out. The FL10_0
 # entry caps D3D11 at feature level 10_0 (T0); the JSON lands under a non-ASCII path with spaces.
+headless_cli_test(bad_vulkan_version 2 EXPECT_IN_OUTPUT "--vulkan-version must be one of"
+                  ARGS --backend vulkan --vulkan-version 1.0 --dump-caps @WORK@/caps.json)
 headless_cli_test(dump_caps_bad_feature_level 2 EXPECT_IN_OUTPUT "--d3d11-feature-level must be one of"
                   ARGS --backend d3d11 --d3d11-feature-level 9_3 --dump-caps @WORK@/caps.json)
 if(ENG_RHI_D3D11)
