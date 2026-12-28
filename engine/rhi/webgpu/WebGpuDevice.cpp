@@ -212,10 +212,11 @@ Result<void> WebGpuDevice::init(const DeviceDesc& desc) {
         return absent("no adapter " + std::to_string(desc.adapterIndex) + ": the API chooses the adapter");
     }
 #if !defined(__EMSCRIPTEN__)
-    // Stays loaded; the delay-loaded imports then find it by its name.
+    // Stays loaded; the delay-loaded imports then find it by its name. The build made this file, so a machine that cannot load
+    // it is a broken build, not a missing backend: no exit 3, which the tests report as Skipped.
     static const HMODULE dawn = LoadLibraryA(ENG_WEBGPU_DAWN_DLL);
     if (!dawn) {
-        return absent("cannot load " ENG_WEBGPU_DAWN_DLL);
+        return std::unexpected(Error{kExitUsage, "webgpu: the Dawn library of this build does not load: " ENG_WEBGPU_DAWN_DLL});
     }
 #endif
     instance_ = sharedInstance();
