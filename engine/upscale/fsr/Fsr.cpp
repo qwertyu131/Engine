@@ -350,7 +350,7 @@ public:
         }
         ffxDispatchDescUpscale d{};
         d.header.type = FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
-        // A mask above 0.9 makes the image unstable (guide of the SDK); ReactivePass of the renderer stays below.
+        // The guide of the SDK wants at most 0.9 in the mask. It goes through unchanged: ReactivePass (Taa.cpp) has that limit.
         const std::tuple<FfxApiResource*, rhi::TextureHandle, uint32_t> textures[] = {
             {&d.color, f.color, FFX_API_RESOURCE_STATE_COMPUTE_READ},
             {&d.depth, f.depth, FFX_API_RESOURCE_STATE_COMPUTE_READ},

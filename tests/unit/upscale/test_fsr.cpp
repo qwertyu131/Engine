@@ -155,18 +155,22 @@ TEST_CASE("fsr: a missing DLL is a reason") {
     CHECK(fsr().probe(*device, {}).available);
 }
 
-TEST_CASE("fsr: the versions") {
+TEST_CASE("fsr: the provider is 3.1 on NVIDIA") { // and on every other GPU: the default never takes machine learning
+    const auto device = validatedDevice();
+    const Status s = fsr().probe(*device, {});
+    CHECK(s.available);
+    CHECK_MESSAGE(s.reason.empty(), s.reason);
+    CHECK_MESSAGE(s.provider.starts_with("FSR 3.1."), s.provider); // 3.1.6 with SDK 2.4.0
+    CHECK(!s.machineLearning);
+}
+
+TEST_CASE("fsr: the other versions") {
     const auto device = validatedDevice();
     const auto status = [&](const char* version) {
         Options o;
         o.fsrVersion = version;
         return fsr().probe(*device, o);
     };
-    const Status analytic = status("Analytic");
-    CHECK(analytic.available);
-    CHECK_MESSAGE(analytic.reason.empty(), analytic.reason);
-    CHECK_MESSAGE(analytic.provider.starts_with("FSR 3.1."), analytic.provider); // 3.1.6 with SDK 2.4.0
-    CHECK(!analytic.machineLearning);
     const Status two = status("2");
     CHECK(two.available);
     CHECK_MESSAGE(two.provider.starts_with("FSR 2.3."), two.provider);
@@ -175,7 +179,7 @@ TEST_CASE("fsr: the versions") {
     CHECK(automatic.available);
     CHECK_MESSAGE(automatic.machineLearning == automatic.provider.starts_with("FSR 4."), automatic.provider);
     if (device->caps().vendorId == 0x10DE) {
-        CHECK(automatic.provider == analytic.provider);
+        CHECK(automatic.provider == fsr().probe(*device, {}).provider);
     }
     const Status unknown = status("7");
     CHECK(!unknown.available);
@@ -334,16 +338,19 @@ TEST_CASE("fsr: the debug checker is silent") {
             });
             runFrames(*device, infinite, r, 4);
         }
-        const std::vector<std::string> messages = log.with("FSR:");
-        CHECK_MESSAGE(messages.empty(), (messages.empty() ? std::string() : messages.front()));
-
-        // The checker is connected: seconds instead of milliseconds.
-        const auto upscaler = make(*device);
-        Changed seconds(*upscaler, [](Frame& f) { f.frameMs /= 1000.0f; });
-        Run r;
-        r.output = {640, 360};
-        runFrames(*device, seconds, r, 2);
     }
+    const std::vector<std::string> messages = log.with("FSR:");
+    CHECK_MESSAGE(messages.empty(), (messages.empty() ? std::string() : messages.front()));
+}
+
+TEST_CASE("fsr: a frame time in seconds is reported") { // the debug checker is connected
+    LogCapture log;
+    const auto device = validatedDevice();
+    const auto upscaler = make(*device);
+    Changed seconds(*upscaler, [](Frame& f) { f.frameMs /= 1000.0f; });
+    Run r;
+    r.output = {640, 360};
+    runFrames(*device, seconds, r, 2);
     const std::vector<std::string> messages = log.with("FSR:");
     REQUIRE(!messages.empty());
     CHECK_MESSAGE(messages.front().find("frameTimeDelta") != std::string::npos, messages.front());
