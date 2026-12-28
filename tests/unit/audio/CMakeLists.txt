@@ -42,7 +42,7 @@ endforeach()
 if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=(realtime|thread)")
     add_test(NAME unit.audio.sanitizer COMMAND audio_unit_tests --test-suite=audio.sanitizer --no-version=true)
     set_tests_properties(unit.audio.sanitizer PROPERTIES
-        PASS_REGULAR_EXPRESSION "RealtimeSanitizer: unsafe-library-call;ThreadSanitizer: data race")
+        FAIL_REGULAR_EXPRESSION "Sanitizer: ")
 endif()
 # Two threads that hand items over: both need a core, and a loaded machine makes it slower.
 set_tests_properties(unit.audio.rt PROPERTIES PROCESSORS 2 TIMEOUT 600)
