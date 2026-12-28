@@ -88,7 +88,7 @@ jobs:
         timeout-minutes: 5
         run: |
           xvfb-run -a -s "-screen 0 1280x720x24 -noreset" ctest --preset linux-clang -C Debug -R 'unit\.(platform|rhi\.swapchain_linux)\.' -E wayland \
-            --output-junit "$PWD/junit-x11.xml" 2>&1 | tee ctest-x11.log
+            --test-output-size-passed 65536 --output-junit "$PWD/junit-x11.xml" 2>&1 | tee ctest-x11.log
       - name: X11 with the window manager openbox
         if: ${{ !cancelled() && steps.x11.outcome != 'skipped' }}
         shell: bash
@@ -116,7 +116,7 @@ jobs:
           code=0
           WAYLAND_DISPLAY=eng-test xvfb-run -a -s "-screen 0 1280x720x24 -noreset" \
             ctest --preset linux-clang -C Debug -R 'unit\.(platform|rhi\.swapchain_linux)\.wayland' \
-            --output-junit "$PWD/junit-wayland.xml" 2>&1 | tee ctest-wayland.log || code=$?
+            --test-output-size-passed 65536 --output-junit "$PWD/junit-wayland.xml" 2>&1 | tee ctest-wayland.log || code=$?
           kill "$pid"; wait "$pid" || true
           exit "$code"
       - name: Failed tests as annotations (readable without a login)
