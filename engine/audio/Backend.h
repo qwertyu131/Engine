@@ -22,7 +22,9 @@ using RenderFn = void (*)(void* user, float* out, uint32_t frames) noexcept;
 using CaptureFn = void (*)(void* user, const float* in, uint32_t frames) noexcept;
 
 struct OutputRequest {
-    std::string device; // DeviceInfo::id; empty = the system default, which the backend then follows
+    // DeviceInfo::id; empty = the system default now. AudioDevices.cpp opens it again when the list shows another one; a backend
+    // that moves by itself reports OutputRerouted (plan F17, D8 and D14).
+    std::string device;
     uint32_t sampleRate, channels; // of `fn`; the backend converts to what the device wants
     float bufferMs;
     RenderFn fn;
