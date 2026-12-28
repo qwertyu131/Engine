@@ -37,6 +37,34 @@ Result<VkSurfaceKHR> createWin32Surface(VkInstance instance, const SwapchainDesc
 }
 #endif
 
+#if defined(VK_USE_PLATFORM_XCB_KHR)
+Result<VkSurfaceKHR> createXcbSurface(VkInstance instance, const SwapchainDesc& desc,
+                                      const std::function<Error(const char* what, VkResult r)>& vkError) {
+    VkXcbSurfaceCreateInfoKHR ci{VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR};
+    ci.connection = static_cast<xcb_connection_t*>(desc.nativeDisplay);
+    ci.window = static_cast<xcb_window_t>(reinterpret_cast<uintptr_t>(desc.nativeWindow));
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    if (const VkResult r = vkCreateXcbSurfaceKHR(instance, &ci, nullptr, &surface); r != VK_SUCCESS) {
+        return std::unexpected(vkError("vkCreateXcbSurfaceKHR", r));
+    }
+    return surface;
+}
+#endif
+
+#if defined(VK_USE_PLATFORM_WAYLAND_KHR)
+Result<VkSurfaceKHR> createWaylandSurface(VkInstance instance, const SwapchainDesc& desc,
+                                          const std::function<Error(const char* what, VkResult r)>& vkError) {
+    VkWaylandSurfaceCreateInfoKHR ci{VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR};
+    ci.display = static_cast<wl_display*>(desc.nativeDisplay);
+    ci.surface = static_cast<wl_surface*>(desc.nativeWindow);
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    if (const VkResult r = vkCreateWaylandSurfaceKHR(instance, &ci, nullptr, &surface); r != VK_SUCCESS) {
+        return std::unexpected(vkError("vkCreateWaylandSurfaceKHR", r));
+    }
+    return surface;
+}
+#endif
+
 } // namespace
 
 SurfaceSupport querySurfaceSupport(std::span<const VkExtensionProperties> available) {
@@ -92,13 +120,27 @@ Result<VkSurfaceKHR> createSurface([[maybe_unused]] VkInstance instance, const S
     if (!s.surface || !supported) {
         return std::unexpected(surfaceMissing(extension));
     }
+    if (system != WindowSystem::Win32 && !desc.nativeDisplay) {
+        return std::unexpected(Error{kExitUsage, std::string("vulkan: a ") + toString(system) +
+                                                     " window needs SwapchainDesc::nativeDisplay"});
+    }
 #if defined(VK_USE_PLATFORM_WIN32_KHR)
     if (system == WindowSystem::Win32) {
         return createWin32Surface(instance, desc, vkError);
     }
 #endif
-    // The xcb and Wayland surfaces come with the Linux windows (plan F12 Task 7).
-    return std::unexpected(Error{kExitNoBackend, std::string("vulkan: ") + toString(system) + " windows are not supported yet"});
+#if defined(VK_USE_PLATFORM_XCB_KHR)
+    if (system == WindowSystem::Xcb) {
+        return createXcbSurface(instance, desc, vkError);
+    }
+#endif
+#if defined(VK_USE_PLATFORM_WAYLAND_KHR)
+    if (system == WindowSystem::Wayland) {
+        return createWaylandSurface(instance, desc, vkError);
+    }
+#endif
+    return std::unexpected(Error{kExitNoBackend, std::string("vulkan: this build has no surface for a ") + toString(system) +
+                                                     " window"});
 }
 
 VkExtent2D surfaceExtent(const VkSurfaceCapabilitiesKHR& caps, uint32_t wantedWidth, uint32_t wantedHeight) {

@@ -3,7 +3,8 @@
 //   - images registered as RHI textures (RenderTarget | CopySrc, so --screenshot can read the back buffer);
 //   - one acquire semaphore per frame slot, one render-finished semaphore per image;
 //   - a zero-size surface (minimised window) gives a swapchain without images: acquireNextImage returns a
-//     null handle and present() only submits the frame.
+//     null handle and present() only submits the frame;
+//   - Wayland: the same while the compositor does not show the window (plan F12 Task 7).
 #include "VkCommon.h"
 
 #include "core/Assert.h"
@@ -15,6 +16,9 @@
 namespace eng::rhi::vk {
 
 namespace {
+
+// Wayland: a hidden window gets no answers from the compositor. No call waits longer for one; the frame is not drawn then.
+constexpr uint32_t kHiddenWaitMs = 100;
 
 VkFormat swapchainFormat(Format f) {
     switch (f) {
@@ -256,7 +260,12 @@ Result<TextureHandle> VulkanDevice::acquireNextImage(SwapchainHandle handle) {
         }
         VkSemaphore sem = sc->acquired[frameIndex_];
         uint32_t index = 0;
-        const VkResult r = vkAcquireNextImageKHR(device_, sc->swapchain, UINT64_MAX, sem, VK_NULL_HANDLE, &index);
+        const uint64_t timeoutNs =
+            sc->desc.windowSystem == WindowSystem::Wayland ? uint64_t{kHiddenWaitMs} * 1'000'000u : UINT64_MAX;
+        const VkResult r = vkAcquireNextImageKHR(device_, sc->swapchain, timeoutNs, sem, VK_NULL_HANDLE, &index);
+        if (r == VK_TIMEOUT) {
+            return TextureHandle{};
+        }
         if (r == VK_ERROR_OUT_OF_DATE_KHR) {
             sc->outOfDate = true;
             continue;
