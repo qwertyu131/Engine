@@ -64,6 +64,7 @@ set(ENG_AUDIO_SOURCES
     WavWriter.cpp
     rt/Meter.h
     rt/Meter.cpp
+    rt/Monitor.h
     # Task 7
     AudioDevices.cpp
     system/MaBackend.h
