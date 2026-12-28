@@ -93,7 +93,7 @@ TEST_CASE("create: size, handles and title") {
     X11TestClient client;
     const auto w = open();
     CHECK(w->size() == Window::Size{320, 240});
-    CHECK(w->windowSystem() == WindowSystem::Xcb);
+    CHECK((w->windowSystem() == WindowSystem::Xcb));
     CHECK(w->nativeDisplay() != nullptr);
     CHECK_FALSE(w->minimized());
     CHECK_FALSE(w->shouldClose());
@@ -335,14 +335,14 @@ TEST_CASE("the window system: desc, then ENG_WINDOW_SYSTEM, then the display var
     }
     SUBCASE("the desc wins over the variable") {
         const ScopedVariable chosen("ENG_WINDOW_SYSTEM", "wayland");
-        CHECK(open(d)->windowSystem() == WindowSystem::Xcb);
+        CHECK((open(d)->windowSystem() == WindowSystem::Xcb));
     }
     SUBCASE("the variable") {
         d.system.reset();
         const ScopedVariable wayland("WAYLAND_DISPLAY", "eng-does-not-exist");
         {
             const ScopedVariable chosen("ENG_WINDOW_SYSTEM", "x11");
-            CHECK(open(d)->windowSystem() == WindowSystem::Xcb);
+            CHECK((open(d)->windowSystem() == WindowSystem::Xcb));
         }
         {
             const ScopedVariable chosen("ENG_WINDOW_SYSTEM", "wayland");
@@ -360,7 +360,7 @@ TEST_CASE("the window system: desc, then ENG_WINDOW_SYSTEM, then the display var
         const auto w = Window::create(d);
         eng::log::setSink({});
         REQUIRE_MESSAGE(w.has_value(), (w ? std::string() : w.error().message));
-        CHECK((*w)->windowSystem() == WindowSystem::Xcb);
+        CHECK(((*w)->windowSystem() == WindowSystem::Xcb));
         CHECK_MESSAGE(contains(log, "window: wayland unavailable ("), log);
         CHECK_MESSAGE(contains(log, "), using x11"), log);
 
