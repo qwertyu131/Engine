@@ -6,7 +6,10 @@
 
 #include <doctest/doctest.h>
 
+#include "core/Log.h"
+
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -20,6 +23,8 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
 #endif
 
 using namespace eng::rhi;
@@ -113,21 +118,68 @@ struct Rig {
     }
 };
 
+#if defined(__EMSCRIPTEN__)
+// What the canvas shows, as 0x00RRGGBB per pixel: a 2D canvas takes a copy of it. False: the canvas has another size.
+EM_JS(bool, canvasPixels, (uint32_t * out, int width, int height), {
+    const canvas = document.getElementById('canvas');
+    if (canvas.width !== width || canvas.height !== height) return false;
+    const context = new OffscreenCanvas(width, height).getContext('2d');
+    context.drawImage(canvas, 0, 0);
+    const data = context.getImageData(0, 0, width, height).data;
+    for (let i = 0; i < width * height; ++i) HEAPU32[(out >> 2) + i] = data[4 * i] << 16 | data[4 * i + 1] << 8 | data[4 * i + 2];
+    return true;
+});
+#endif
+
 // What a swapchain shows its images in: a window left of every screen, or the canvas of the test page (plan F10 Task 12).
 struct TestWindow {
+    TestWindow(const TestWindow&) = delete;
+    TestWindow& operator=(const TestWindow&) = delete;
 #ifdef _WIN32
     HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"webgpu test", WS_POPUP, -30000, 0, 64, 32,
                                 nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     TestWindow() { REQUIRE(hwnd != nullptr); }
     ~TestWindow() { DestroyWindow(hwnd); }
     void* native() const { return hwnd; }
+    void show(uint32_t width, uint32_t height) const {
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        SetWindowPos(hwnd, nullptr, 0, 0, int(width), int(height), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    static void pause() { Sleep(20); }
+    // What the desktop has for the window: PrintWindow asks the compositor for the presented image. 0x00RRGGBB per pixel.
+    std::vector<uint32_t> pixels(uint32_t width, uint32_t height) const {
+        const HDC screen = GetDC(nullptr), dc = CreateCompatibleDC(screen);
+        BITMAPINFO bi{};
+        bi.bmiHeader = {sizeof(BITMAPINFOHEADER), int(width), -int(height), 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+        void* bits = nullptr;
+        const HBITMAP bitmap = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        REQUIRE(bitmap != nullptr);
+        const HGDIOBJ old = SelectObject(dc, bitmap);
+        PrintWindow(hwnd, dc, PW_CLIENTONLY | 2 /* PW_RENDERFULLCONTENT */);
+        GdiFlush();
+        const auto* first = static_cast<const uint32_t*>(bits);
+        std::vector<uint32_t> out(first, first + size_t(width) * height);
+        SelectObject(dc, old);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(nullptr, screen);
+        for (uint32_t& p : out) {
+            p &= 0xFFFFFF;
+        }
+        return out;
+    }
 #else
-    void* native() const { return const_cast<char*>("#canvas"); }
-#endif
-    TestWindow(const TestWindow&) = delete;
-    TestWindow& operator=(const TestWindow&) = delete;
-#ifndef _WIN32
     TestWindow() = default;
+    void* native() const { return const_cast<char*>("#canvas"); }
+    void show(uint32_t, uint32_t) const {} // the swapchain sets the size of the canvas
+#if defined(__EMSCRIPTEN__)
+    static void pause() { emscripten_sleep(20); } // the browser shows the canvas meanwhile
+    std::vector<uint32_t> pixels(uint32_t width, uint32_t height) const {
+        std::vector<uint32_t> out(size_t(width) * height);
+        CHECK(canvasPixels(out.data(), int(width), int(height)));
+        return out;
+    }
+#endif
 #endif
     SwapchainDesc desc(uint32_t width, uint32_t height, Format format = Format::BGRA8_SRGB) const {
         SwapchainDesc sd;
@@ -138,6 +190,26 @@ struct TestWindow {
         return sd;
     }
 };
+
+#if defined(_WIN32) || defined(__EMSCRIPTEN__)
+#define ENG_TEST_SEES_WINDOW 1
+// Waits until the window shows `want` (the compositor takes the image some time after present()), then compares.
+void checkShown(const TestWindow& window, uint32_t width, uint32_t height, const std::vector<uint32_t>& want) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    std::vector<uint32_t> got;
+    do {
+        TestWindow::pause();
+        got = window.pixels(width, height);
+    } while (got != want && std::chrono::steady_clock::now() < end);
+    size_t different = 0;
+    for (size_t i = 0; i < want.size(); ++i) {
+        different += got[i] != want[i] ? 1u : 0u;
+    }
+    CAPTURE(got[0]);
+    CAPTURE(want[0]);
+    CHECK(different == 0);
+}
+#endif
 
 const char* const kUniformPs = R"(
 struct S { color : vec4<f32> }
@@ -518,31 +590,43 @@ TEST_CASE("webgpu: a storage buffer read by two stages and written by none is le
     CHECK(dev.validationErrorCount() == 0);
 }
 
-TEST_CASE("webgpu: gpuFrameMs of presented frames comes with a later one, without waiting") {
-    Rig r;
-    IDevice& dev = *r.dev;
-    REQUIRE(dev.caps().timestampQueries);
-    const TestWindow window;
-    const SwapchainHandle none = ok(dev.createSwapchain(window.desc(0, 0)));
-    ComputePipelineDesc cd;
-    cd.cs = ok(dev.createShader(blob(ShaderStage::Compute, "CSMain", R"(
+// A dispatch that takes much longer than the 0.1 ms to which a browser rounds timestamps.
+struct HeavyDispatch {
+    PipelineHandle pipeline;
+    BindGroupHandle group;
+    explicit HeavyDispatch(IDevice& dev) {
+        ComputePipelineDesc cd;
+        cd.cs = ok(dev.createShader(blob(ShaderStage::Compute, "CSMain", R"(
 @group(3) @binding(0) var<storage, read_write> data : array<f32>;
 @compute @workgroup_size(64) fn CSMain(@builtin(global_invocation_id) id : vec3<u32>) {
   var x = f32(id.x);
   for (var i = 0u; i < 20000u; i++) { x = sin(x) + 1.0; }
   data[id.x] = x;
 })",
-                                     {resource("data", "storage_rw", 3, 0)})));
-    const PipelineHandle p = ok(dev.createComputePipeline(cd));
-    const BufferHandle b = ok(dev.createBuffer({4 * 65536, BufferUsage::Storage, false, false, {}}));
-    const BindGroupHandle g = ok(dev.createBindGroup({p, 3, {{"data", BufferBinding{b}}}}));
+                                         {resource("data", "storage_rw", 3, 0)})));
+        pipeline = ok(dev.createComputePipeline(cd));
+        const BufferHandle b = ok(dev.createBuffer({4 * 65536, BufferUsage::Storage, false, false, {}}));
+        group = ok(dev.createBindGroup({pipeline, 3, {{"data", BufferBinding{b}}}}));
+    }
+    void record(ICommandList& cmd) const {
+        cmd.setPipeline(pipeline);
+        cmd.setBindGroup(3, group);
+        cmd.dispatch(1024, 1, 1);
+    }
+};
+
+TEST_CASE("webgpu: gpuFrameMs of presented frames comes with a later one, without waiting") {
+    Rig r;
+    IDevice& dev = *r.dev;
+    REQUIRE(dev.caps().timestampQueries);
+    const TestWindow window;
+    const SwapchainHandle none = ok(dev.createSwapchain(window.desc(0, 0)));
+    const HeavyDispatch work(dev);
     for (int frame = 0; frame < 4; ++frame) {
         ICommandList& cmd = dev.beginFrame();
         CAPTURE(frame);
         CHECK((dev.gpuFrameMs() > 0.0) == (frame >= 2)); // beginFrame has waited for the frame before the last
-        cmd.setPipeline(p);
-        cmd.setBindGroup(3, g);
-        cmd.dispatch(1024, 1, 1);
+        work.record(cmd);
         auto s = dev.present(none);
         REQUIRE_MESSAGE(s.has_value(), (s ? std::string() : s.error().message));
     }
@@ -551,6 +635,25 @@ TEST_CASE("webgpu: gpuFrameMs of presented frames comes with a later one, withou
     REQUIRE(dev.submitAndWait().has_value()); // an empty frame; both frames in flight are done now
     MESSAGE("gpuFrameMs of a dispatch " << heavy << ", of an empty frame " << dev.gpuFrameMs());
     CHECK(dev.gpuFrameMs() < heavy / 4); // the time of the last frame, not of an earlier one
+}
+
+TEST_CASE("webgpu: after a wait without an answer the next frames are valid and have their time") {
+    Rig r;
+    IDevice& dev = *r.dev;
+    const HeavyDispatch work(dev);
+    work.record(dev.beginFrame());
+    webgpu::failWait(dev);
+    auto s = dev.submitAndWait();
+    REQUIRE_FALSE(s);
+    CHECK(s.error().exitCode == 5);
+    for (int frame = 0; frame < 4; ++frame) { // each of the two frames in flight twice
+        CAPTURE(frame);
+        work.record(dev.beginFrame());
+        s = dev.submitAndWait();
+        CHECK_MESSAGE(s.has_value(), (s ? std::string() : s.error().message));
+        CHECK(dev.gpuFrameMs() > 0.0);
+    }
+    CHECK(dev.validationErrorCount() == 0);
 }
 
 // --- swapchain (Task 10) ---
@@ -588,33 +691,7 @@ TEST_CASE("webgpu: createSwapchain without a window, with an unknown format; cal
     CHECK(dev.validationErrorCount() == 0);
 }
 
-#ifdef _WIN32
-namespace {
-
-// What the desktop has for the window: PrintWindow asks the compositor for the presented image.
-std::vector<uint32_t> windowPixels(HWND hwnd, int width, int height) {
-    const HDC screen = GetDC(nullptr), dc = CreateCompatibleDC(screen);
-    BITMAPINFO bi{};
-    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-    void* bits = nullptr;
-    const HBITMAP bitmap = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    REQUIRE(bitmap != nullptr);
-    const HGDIOBJ old = SelectObject(dc, bitmap);
-    PrintWindow(hwnd, dc, PW_CLIENTONLY | 2 /* PW_RENDERFULLCONTENT */);
-    GdiFlush();
-    std::vector<uint32_t> out(static_cast<const uint32_t*>(bits), static_cast<const uint32_t*>(bits) + size_t(width) * height);
-    SelectObject(dc, old);
-    DeleteObject(bitmap);
-    DeleteDC(dc);
-    ReleaseDC(nullptr, screen);
-    for (uint32_t& p : out) {
-        p &= 0xFFFFFF; // 0x00RRGGBB
-    }
-    return out;
-}
-
-} // namespace
-
+#if defined(ENG_TEST_SEES_WINDOW)
 TEST_CASE("webgpu: the window shows what was drawn, in every swapchain format, after a resize and without vsync") {
     // BGRA8 is the format of the surface: drawn to directly. RGBA8 goes through a blit, as every format in a browser.
     Format format = Format::BGRA8_SRGB;
@@ -627,7 +704,6 @@ TEST_CASE("webgpu: the window shows what was drawn, in every swapchain format, a
     Rig r;
     IDevice& dev = *r.dev;
     const TestWindow window;
-    ShowWindow(window.hwnd, SW_SHOWNOACTIVATE);
     // Four quadrants of other colours: a flip, a mirror image and swapped channels are found.
     GraphicsPipelineDesc pd;
     pd.vs = r.vs;
@@ -649,7 +725,7 @@ struct S { half : vec4<f32> }
     for (const Step& step : {Step{64, 32, true, 0.2f}, Step{100, 50, true, 0.5f}, Step{100, 50, false, 0.9f}}) {
         CAPTURE(step.width);
         CAPTURE(step.vsync);
-        SetWindowPos(window.hwnd, nullptr, 0, 0, int(step.width), int(step.height), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        window.show(step.width, step.height);
         REQUIRE(dev.resizeSwapchain(sc, step.width, step.height).has_value());
         REQUIRE(dev.setSwapchainVsync(sc, step.vsync).has_value());
         Image drawn;
@@ -693,25 +769,13 @@ struct S { half : vec4<f32> }
         CHECK(at(0, 0) != at(0, step.height - 1));
         const bool srgb = format == Format::BGRA8_SRGB || format == Format::RGBA8_SRGB;
         CHECK(std::abs(int(at(0, 0) >> 16) - (srgb ? 89 : 26)) <= 1); // red 0.1
-        // The compositor takes the image some time after present().
-        std::vector<uint32_t> want, got;
+        std::vector<uint32_t> want;
         for (uint32_t y = 0; y < step.height; ++y) {
             for (uint32_t x = 0; x < step.width; ++x) {
                 want.push_back(at(x, y));
             }
         }
-        const ULONGLONG end = GetTickCount64() + 20000;
-        do {
-            Sleep(20);
-            got = windowPixels(window.hwnd, int(step.width), int(step.height));
-        } while (got != want && GetTickCount64() < end);
-        size_t different = 0;
-        for (size_t i = 0; i < want.size(); ++i) {
-            different += got[i] != want[i] ? 1u : 0u;
-        }
-        CAPTURE(got[0]);
-        CAPTURE(want[0]);
-        CHECK(different == 0);
+        checkShown(window, step.width, step.height, want);
     }
     // A window takes a second swapchain after the first one is gone: destroyed, or with its device.
     dev.destroy(sc);
@@ -728,6 +792,83 @@ struct S { half : vec4<f32> }
             r.dev = ok(createDevice(currentBackend().desc));
         }
     }
+}
+
+TEST_CASE("webgpu: a surface without a texture is configured again once, then it is reported") {
+    Format format = Format::BGRA8_UNORM; // direct, except in a browser
+    SUBCASE("BGRA8") {}
+    SUBCASE("RGBA8, through a blit") { format = Format::RGBA8_UNORM; }
+    Rig r;
+    IDevice& dev = *r.dev;
+    const TestWindow window;
+    window.show(8, 8);
+    const SwapchainHandle sc = ok(dev.createSwapchain(window.desc(8, 8, format)));
+    std::vector<std::string> warnings;
+    struct Restore {
+        ~Restore() { eng::log::setSink({}); }
+    } restore;
+    eng::log::setSink([&](eng::log::Level level, std::string_view line) {
+        if (level >= eng::log::Level::Warn) {
+            warnings.emplace_back(line);
+        }
+    });
+    const auto frame = [&](float red) { // true: the application had an image to draw to
+        ICommandList& cmd = dev.beginFrame();
+        const TextureHandle image = ok(dev.acquireNextImage(sc));
+        if (image) {
+            const TextureBarrier toRt{image, ResourceState::Undefined, ResourceState::RenderTarget};
+            cmd.barrier({&toRt, 1});
+            RenderPassDesc rp;
+            rp.colors.push_back({image, LoadOp::Clear, StoreOp::Store, {red, 0, 0, 1}});
+            cmd.beginRenderPass(rp);
+            cmd.endRenderPass();
+        }
+        auto s = dev.present(sc);
+        REQUIRE_MESSAGE(s.has_value(), (s ? std::string() : s.error().message));
+        return bool(image);
+    };
+    CHECK(frame(1.0f));
+    checkShown(window, 8, 8, std::vector<uint32_t>(64, 0xFF0000));
+    webgpu::failSurface(dev, sc, 1);
+    CHECK(frame(0.0f)); // this very frame is shown
+    checkShown(window, 8, 8, std::vector<uint32_t>(64, 0x000000));
+    CHECK(warnings.empty());
+    webgpu::failSurface(dev, sc, 4); // two frames
+    (void)frame(1.0f);
+    (void)frame(1.0f);
+    REQUIRE(warnings.size() == 1); // once, not every frame
+    CHECK(warnings[0].find("no texture") != std::string::npos);
+    CHECK(frame(0.2f)); // it comes back
+    checkShown(window, 8, 8, std::vector<uint32_t>(64, 0x330000));
+    CHECK(warnings.size() == 1);
+    CHECK(dev.submitAndWait().has_value());
+    CHECK(dev.validationErrorCount() == 0);
+}
+#endif
+
+TEST_CASE("webgpu: a resize frees the bind groups that hold the old swapchain image") {
+    // RGBA8: the image is a texture of the backend, which a shader can read.
+    Rig r;
+    IDevice& dev = *r.dev;
+    const TestWindow window;
+    const SwapchainHandle sc = ok(dev.createSwapchain(window.desc(16, 16, Format::RGBA8_UNORM)));
+    ReflectedResource tex = resource("image", "texture", 2, 0);
+    tex.dim = TextureDim::Tex2D;
+    tex.sample = TextureSample::Float;
+    const PipelineHandle p = ok(r.pipeline(R"(
+@group(2) @binding(0) var image : texture_2d<f32>;
+@fragment fn PSMain() -> @location(0) vec4<f32> { return textureLoad(image, vec2<i32>(0, 0), 0); })",
+                                           {tex}));
+    const size_t before = webgpu::objectCounts(dev).bindGroups;
+    dev.beginFrame();
+    const BindGroupHandle g = ok(dev.createBindGroup({p, 2, {{"image", ok(dev.acquireNextImage(sc))}}}));
+    CHECK(webgpu::objectCounts(dev).bindGroups == before + 1);
+    dev.destroy(g);
+    CHECK(dev.submitAndWait().has_value());
+    REQUIRE(dev.resizeSwapchain(sc, 32, 16).has_value());
+    CHECK(webgpu::objectCounts(dev).bindGroups == before);
+    CHECK(dev.submitAndWait().has_value());
+    CHECK(dev.validationErrorCount() == 0);
 }
 
 TEST_CASE("webgpu: a swapchain of size 0 has no image until it is resized") {
@@ -747,7 +888,6 @@ TEST_CASE("webgpu: a swapchain of size 0 has no image until it is resized") {
     CHECK(dev.submitAndWait().has_value());
     CHECK(dev.validationErrorCount() == 0);
 }
-#endif
 
 } // TEST_SUITE
 #endif

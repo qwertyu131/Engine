@@ -82,4 +82,12 @@ void WebGpuDevice::readTimer(Frame& f) {
     }
 }
 
+void WebGpuDevice::dropTimer(Frame& f) {
+    // The buffer is still being mapped, so no later frame can copy into it: beginTimer makes new objects.
+    f.timedEpoch = 0;
+    f.queries.reset();
+    f.resolved.reset();
+    f.timestamps.reset();
+}
+
 } // namespace eng::rhi::webgpu

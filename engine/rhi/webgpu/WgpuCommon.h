@@ -175,6 +175,8 @@ struct Swapchain {
     bool copySrc = false; // the texture of the surface can be read back
     bool immediate = false, mailbox = false; // present modes without vsync
     bool acquired = false;
+    bool noTexture = false; // the surface had none for the last frame (reported once)
+    int failTextures = 0; // WgpuTesting.h failSurface
     TextureHandle image;
     BindGroupRef source; // not direct: `image` for the draw
 };
@@ -294,6 +296,8 @@ public:
     // The API bind group of `group` for a compatible layout of a pipeline, from the cache. Error{2}: a resource is gone or too
     // small for the layout.
     Result<SharedBindGroup> apiGroup(const Layout& layout, const BindGroup& group);
+    void failSurface(SwapchainHandle swapchain, int times) { swapchains_.get(swapchain.id)->failTextures = times; }
+    void failWait() { failWait_ = true; }
     size_t layoutCount() const { return layouts_.size(); }
     size_t groupCount() const { return groups_.size(); }
     WGPUDevice device() const { return device_.get(); }
@@ -329,9 +333,11 @@ private:
     void endTimer(Frame& f);   // last command of the frame
     void mapTimer(Frame& f);   // after the submit
     void readTimer(Frame& f);  // after the wait
+    void dropTimer(Frame& f);  // after a wait that failed
 
     // --- swapchains, WgpuSwapchain.cpp
     Result<void> configure(Swapchain& sc, uint32_t width, uint32_t height); // between frames, or before the first use of an image
+    Result<void> configureSurface(Swapchain& sc, uint32_t width, uint32_t height); // without the image
     Result<TextureRef> surfaceTexture(Swapchain& sc); // of this frame; null: the surface has none now
     void dropImage(Swapchain& sc);
     void destroySwapchain(Swapchain& sc);
@@ -360,6 +366,7 @@ private:
     Frame frames_[kFramesInFlight];
     uint32_t frameIndex_ = 0;
     uint64_t frameEpoch_ = 0;
+    bool failWait_ = false; // WgpuTesting.h
     bool recording_ = false;
     CommandEncoderRef encoder_;
     WgpuCommandList cmdList_{*this};

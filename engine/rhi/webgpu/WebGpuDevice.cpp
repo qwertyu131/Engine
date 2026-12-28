@@ -472,11 +472,15 @@ Result<void> WebGpuDevice::waitFrame(Frame& frame) {
     Result<void> out;
     for (const WGPUFuture& f : std::exchange(frame.pending, {})) {
         if (out) { // after a timeout the others would wait as long again
-            out = await(instance_.get(), f, "wait for the GPU", queue_.get());
+            out = std::exchange(failWait_, false)
+                      ? std::unexpected(Error{kExitDeviceLost, "webgpu: wait for the GPU: failed by a test"})
+                      : await(instance_.get(), f, "wait for the GPU", queue_.get());
         }
     }
     if (out) {
         readTimer(frame);
+    } else {
+        dropTimer(frame);
     }
     return out;
 }
@@ -646,6 +650,14 @@ ObjectCounts objectCounts(const IDevice& device) {
 
 void loseDevice(IDevice& device) {
     wgpuDeviceDestroy(static_cast<WebGpuDevice&>(device).device());
+}
+
+void failSurface(IDevice& device, SwapchainHandle swapchain, int times) {
+    static_cast<WebGpuDevice&>(device).failSurface(swapchain, times);
+}
+
+void failWait(IDevice& device) {
+    static_cast<WebGpuDevice&>(device).failWait();
 }
 
 } // namespace eng::rhi::webgpu

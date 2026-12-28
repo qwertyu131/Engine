@@ -105,14 +105,14 @@ void WebGpuDevice::dropImage(Swapchain& sc) {
     sc.acquired = false;
     if (sc.image) {
         const auto t = textures_.remove(std::exchange(sc.image, {}).id);
-        if (t && !sc.direct) { // the other one belongs to the surface
+        if (t && !sc.direct) { // the other one belongs to the surface, and no shader reads it
+            forgetGroups(t->id);
             wgpuTextureDestroy(t->texture.get());
         }
     }
 }
 
-Result<void> WebGpuDevice::configure(Swapchain& sc, uint32_t width, uint32_t height) {
-    dropImage(sc);
+Result<void> WebGpuDevice::configureSurface(Swapchain& sc, uint32_t width, uint32_t height) {
     WGPUSurfaceConfiguration c = WGPU_SURFACE_CONFIGURATION_INIT;
     c.device = device_.get();
     c.format = sc.surfaceFormat;
@@ -128,7 +128,12 @@ Result<void> WebGpuDevice::configure(Swapchain& sc, uint32_t width, uint32_t hei
                     : sc.immediate            ? WGPUPresentMode_Immediate
                     : sc.mailbox              ? WGPUPresentMode_Mailbox
                                               : WGPUPresentMode_Fifo;
-    if (auto r = scoped("configure the swapchain", [&] { wgpuSurfaceConfigure(sc.surface.get(), &c); }); !r) {
+    return scoped("configure the swapchain", [&] { wgpuSurfaceConfigure(sc.surface.get(), &c); });
+}
+
+Result<void> WebGpuDevice::configure(Swapchain& sc, uint32_t width, uint32_t height) {
+    dropImage(sc);
+    if (auto r = configureSurface(sc, width, height); !r) {
         return r;
     }
     sc.desc.width = width;
@@ -151,23 +156,35 @@ Result<void> WebGpuDevice::configure(Swapchain& sc, uint32_t width, uint32_t hei
 }
 
 Result<TextureRef> WebGpuDevice::surfaceTexture(Swapchain& sc) {
+    const auto none = [&] { // this frame is not shown; a surface that stays like that must not be silent
+        if (!std::exchange(sc.noTexture, true)) {
+            ENG_LOG_WARN("webgpu: the surface has no texture: frames are not shown");
+        }
+        return TextureRef();
+    };
     for (int attempt = 0; attempt < 2; ++attempt) {
         WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
-        wgpuSurfaceGetCurrentTexture(sc.surface.get(), &st);
+        if (sc.failTextures > 0) {
+            --sc.failTextures;
+            st.status = WGPUSurfaceGetCurrentTextureStatus_Outdated;
+        } else {
+            wgpuSurfaceGetCurrentTexture(sc.surface.get(), &st);
+        }
         TextureRef texture(st.texture);
         switch (st.status) {
         case WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal:
-        case WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal: return texture;
-        case WGPUSurfaceGetCurrentTextureStatus_Timeout: return TextureRef();
+        case WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal:
+            sc.noTexture = false;
+            return texture;
+        case WGPUSurfaceGetCurrentTextureStatus_Timeout: return none();
         case WGPUSurfaceGetCurrentTextureStatus_Outdated:
         case WGPUSurfaceGetCurrentTextureStatus_Lost: // the window changed: once more with a new configuration
-            if (sc.direct && attempt == 0) {
-                if (auto r = configure(sc, sc.desc.width, sc.desc.height); !r) {
+            if (attempt == 0) { // the surface alone: an image of ours has the frame that present() shows
+                if (auto r = configureSurface(sc, sc.desc.width, sc.desc.height); !r) {
                     return std::unexpected(r.error());
                 }
-                continue;
             }
-            return TextureRef();
+            break;
         default:
             if (lost()) {
                 return std::unexpected(lostError());
@@ -175,7 +192,7 @@ Result<TextureRef> WebGpuDevice::surfaceTexture(Swapchain& sc) {
             return std::unexpected(Error{kExitDeviceLost, "webgpu: the surface has no texture for this frame"});
         }
     }
-    return TextureRef();
+    return none();
 }
 
 Result<TextureHandle> WebGpuDevice::acquireNextImage(SwapchainHandle handle) {
