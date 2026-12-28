@@ -200,7 +200,7 @@ TEST_CASE("the guard sees an allocation, a mutex wait is caught by the text chec
         CHECK(rt::CallbackScope::active());
         const uint64_t before = testAllocationsInCallback(); // doctest itself may allocate
         auto p = std::make_unique<int>(1);
-        static int* volatile sink; // else a compiler may remove the pair
+        [[maybe_unused]] static int* volatile sink; // else a compiler may remove the pair
         sink = p.get();
         allocations = testAllocationsInCallback() - before;
         p.reset();

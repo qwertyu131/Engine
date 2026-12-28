@@ -5,6 +5,7 @@
 // callback, or the control side with Output::Null and Offline). applyCommands is for the control side while nobody calls render.
 //
 // About 1 MB because of its queues: make it on the heap.
+#include "audio/rt/Guard.h"
 #include "audio/rt/Mixer.h"
 
 #include <array>
@@ -26,7 +27,7 @@ public:
     uint64_t clock() const noexcept { return clock_.load(std::memory_order_acquire); } // frames handed out by render
 
     // Any count of frames: what is left of the last block is used first. Marks itself with CallbackScope.
-    void render(float* interleaved, uint32_t frames) noexcept;
+    void render(float* interleaved, uint32_t frames) noexcept ENG_RT;
     // Takes the waiting commands without rendering: a stopped output must not let them pile up.
     void applyCommands() noexcept;
 

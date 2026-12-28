@@ -78,8 +78,11 @@ set(ENG_AUDIO_SOURCES
     third_party/StbVorbis.h)
 if(WIN32)
     list(APPEND ENG_AUDIO_SOURCES system/PermissionWin32.cpp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND ENG_AUDIO_SOURCES system/PermissionPosix.cpp)
+    find_package(Threads REQUIRED)
 else()
-    message(FATAL_ERROR "ENG_AUDIO: this platform comes with plan F17 Tasks 11 to 14; configure with -DENG_AUDIO=OFF")
+    message(FATAL_ERROR "ENG_AUDIO: this platform comes with plan F17 Tasks 12 to 14; configure with -DENG_AUDIO=OFF")
 endif()
 
 # The two C files that hold a library and code of ours: the SYSTEM directory of the library turns its warnings off, ours are errors.
@@ -99,6 +102,9 @@ function(eng_add_audio_library name miniaudio)
     add_library(${miniaudio} STATIC EXCLUDE_FROM_ALL third_party/Miniaudio.h third_party/miniaudio_impl.c)
     target_include_directories(${miniaudio} SYSTEM PUBLIC "${miniaudio_h_SOURCE_DIR}")
     eng_own_warnings(${miniaudio})
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # miniaudio loads PulseAudio and ALSA at run time: no package to build with
+        target_link_libraries(${miniaudio} PUBLIC ${CMAKE_DL_LIBS} Threads::Threads m)
+    endif()
 
     add_library(${name} STATIC ${ENG_AUDIO_SOURCES})
     target_include_directories(${name} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -111,7 +117,8 @@ function(eng_add_audio_library name miniaudio)
     if(MSVC)
         target_compile_options(${name} PRIVATE /W4 /WX /permissive- /external:W0)
     else()
-        target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        # {.field = value} names what it sets on purpose; clang calls the other fields missing.
+        target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Werror -Wno-missing-field-initializers)
     endif()
 endfunction()
 

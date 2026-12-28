@@ -31,6 +31,19 @@ class CiAnnotateFailures(unittest.TestCase):
         self.assertEqual(caf.excerpt("[crash]   #0 a.dll+0x1\nnoise\n[crash] first-chance EXCEPTION at 0x1"),
                          "[crash] first-chance EXCEPTION at 0x1\n[crash]   #0 a.dll+0x1")
 
+    def test_a_sanitizer_report_keeps_its_frames(self):
+        report = """[doctest] run with error
+==7==ERROR: RealtimeSanitizer: unsafe-library-call
+Intercepted call to real-time unsafe function `malloc' in real-time context!
+    #0 0x55 in malloc (/home/runner/work/Engine/Engine/build/t+0x1) (BuildId: ab)
+    #1 0x56 in write /home/runner/work/Engine/Engine/tests/a.cpp:3:4
+SUMMARY: noise
+"""
+        self.assertEqual(caf.excerpt(report + report), """==7==ERROR: RealtimeSanitizer: unsafe-library-call
+Intercepted call to real-time unsafe function `malloc' in real-time context!
+    #0 0x55 in malloc
+    #1 0x56 in write tests/a.cpp:3:4""")
+
     def test_build_log_gives_distinct_errors_messages_first(self):
         log = "FAILED: a.o\na.cpp:1:2: error: no type\nnote\na.cpp:1:2: error: no type\nld: undefined reference to `f'"
         self.assertEqual(caf.build_annotations(log), [

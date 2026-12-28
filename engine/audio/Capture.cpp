@@ -96,7 +96,7 @@ struct CaptureImpl {
         finishRecording();
     }
 
-    static void feed(void* user, const float* in, uint32_t frames) noexcept; // the CaptureFn
+    static void feed(void* user, const float* in, uint32_t frames) noexcept ENG_RT; // the CaptureFn
 
     Audio& audio;
     Audio::Impl& owner;
@@ -143,7 +143,7 @@ struct CaptureImpl {
     Worker writer; // the last member: its thread ends before the others go
 };
 
-void CaptureImpl::feed(void* user, const float* in, uint32_t frames) noexcept {
+void CaptureImpl::feed(void* user, const float* in, uint32_t frames) noexcept ENG_RT {
     const rt::CallbackScope scope;
     CaptureImpl& c = *static_cast<CaptureImpl*>(user);
     c.feeding.store(true); // before monitorTarget is read, see releaseMonitors

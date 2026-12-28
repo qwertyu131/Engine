@@ -809,6 +809,9 @@ TEST_CASE("the state of the microphone permission: asks nobody, opens nothing") 
     REQUIRE(permission);
     const MicPermission state = permission->state();
     CHECK(state != MicPermission::NotAsked); // Windows has no prompt for desktop programs: openCapture must stay possible
+#ifdef __linux__
+    CHECK(state == MicPermission::NotRequired); // this one is the same everywhere
+#endif
     permission->request();
     CHECK(permission->state() == state);
 }

@@ -16,6 +16,8 @@ MAX_DETAILS = 9
 MAX_CHARS = 3000
 DECISIVE = re.compile(r"error|fail|expected|actual|exception|assert|timeout|removed|not supported", re.IGNORECASE)
 
+# A report of a sanitizer: its head, the call and the frames, without the path of the module.
+SANITIZER = re.compile(r"Sanitizer: |^Intercepted call|^  (Read|Write|Previous|Location|Mutex|Thread|As if) |^ +#\d+ ")
 CRASH_FRAME = re.compile(r"\[crash\]\s+#\d+")  # tests/unit/common/CrashReport.cpp
 BUILD_ERROR = re.compile(r"error:|undefined reference|FAILED:", re.IGNORECASE)
 
@@ -47,6 +49,9 @@ def failures(root):
 def excerpt(output):
     """The decisive lines, or the end of the output when no line looks decisive; at most MAX_CHARS."""
     lines = [line.rstrip() for line in output.splitlines() if line.strip()]
+    if any("Sanitizer: " in line for line in lines):
+        report = [re.sub(r" \(.*BuildId.*\)$|/home/runner/work/\w+/\w+/", "", line) for line in lines if SANITIZER.search(line)]
+        return "\n".join(dict.fromkeys(report))[:MAX_CHARS]  # the same report again adds nothing
     decisive = [line for line in lines if DECISIVE.search(line)]
     decisive += [line for line in lines if CRASH_FRAME.match(line)][:40]
     text = "\n".join(decisive or lines[-20:])

@@ -14,7 +14,8 @@ add_executable(audio_unit_tests
     test_capture.cpp       # audio.capture         Task 6
     test_device.cpp        # audio.device          Task 7
     test_cvars.cpp         # audio.cvars           Task 8
-    test_system.cpp)       # audio.e2e.system      Task 8
+    test_system.cpp        # audio.e2e.system      Task 8
+    test_sanitizer.cpp)    # audio.sanitizer       Task 11
 target_include_directories(audio_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/audio_lab") # Microphone.h
 target_link_libraries(audio_unit_tests PRIVATE engine_audio_test doctest::doctest)
 target_compile_definitions(audio_unit_tests PRIVATE ENG_TEST_F17_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f17")
@@ -24,7 +25,7 @@ endif()
 if(MSVC)
     target_compile_options(audio_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 else()
-    target_compile_options(audio_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_compile_options(audio_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror -Wno-missing-field-initializers)
 endif()
 
 # audio.e2e.*: through Audio and the finished mixer; each in the file of its task.
@@ -34,8 +35,15 @@ foreach(suite IN LISTS ENG_AUDIO_SUITES)
     add_test(NAME unit.audio.${suite} COMMAND audio_unit_tests --test-suite=audio.${suite} --no-version=true)
     set_tests_properties(unit.audio.${suite} PROPERTIES
         ENVIRONMENT "ENG_AUDIO_NO_HARDWARE=1"
-        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|;Sanitizer: ")
 endforeach()
+# A build with -DCMAKE_C_FLAGS=-fsanitize=realtime (or thread) and the same CMAKE_CXX_FLAGS: this test does what the sanitizer
+# must report, so a sanitizer that sees nothing fails.
+if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=(realtime|thread)")
+    add_test(NAME unit.audio.sanitizer COMMAND audio_unit_tests --test-suite=audio.sanitizer --no-version=true)
+    set_tests_properties(unit.audio.sanitizer PROPERTIES
+        PASS_REGULAR_EXPRESSION "RealtimeSanitizer: unsafe-library-call;ThreadSanitizer: data race")
+endif()
 # Two threads that hand items over: both need a core, and a loaded machine makes it slower.
 set_tests_properties(unit.audio.rt PROPERTIES PROCESSORS 2 TIMEOUT 600)
 if(ENG_ASAN AND MSVC)

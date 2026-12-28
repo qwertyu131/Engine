@@ -1,6 +1,5 @@
 #include "audio/rt/Renderer.h"
 
-#include "audio/rt/Guard.h"
 #include "audio/rt/fx/Effect.h"
 
 #include <algorithm>
@@ -18,7 +17,7 @@ MixerDesc withQueue(MixerDesc desc, EventQueue& events) {
 
 Renderer::Renderer(const MixerDesc& desc) : desc_(withQueue(desc, events_)), mixer_(desc_) {}
 
-void Renderer::render(float* out, uint32_t frames) noexcept {
+void Renderer::render(float* out, uint32_t frames) noexcept ENG_RT {
     const CallbackScope callback;
     const DenormalScope denormals;
     const auto start = std::chrono::steady_clock::now(); // no system call on our platforms: a counter of the CPU

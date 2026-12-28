@@ -27,6 +27,9 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <csignal>
+#include <sys/resource.h>
 #endif
 
 using namespace eng;
@@ -624,7 +627,43 @@ TEST_CASE("record: existing file, missing directory, wrong use") {
     CHECK(readWav(old).samples.size() == 100);
 }
 
+namespace {
+// While it lives, a write into `path` behind the first 1024 bytes fails, as on a full disk; `on` = that works.
 #ifdef _WIN32
+struct FullDisk { // another program locks what comes next in the file
+    explicit FullDisk(const fs::path& path) {
+        file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        on = file != INVALID_HANDLE_VALUE && LockFile(file, 1024, 0, 1 << 20, 0);
+    }
+    ~FullDisk() {
+        if (file != INVALID_HANDLE_VALUE) {
+            CloseHandle(file); // takes the lock away too
+        }
+    }
+    HANDLE file = INVALID_HANDLE_VALUE;
+    bool on = false;
+};
+#else
+struct FullDisk { // the system's limit on the size of the files that this process writes
+    explicit FullDisk(const fs::path&) : signal(std::signal(SIGXFSZ, SIG_IGN)) { // else such a write ends the program
+        on = getrlimit(RLIMIT_FSIZE, &before) == 0;
+        rlimit limit = before;
+        limit.rlim_cur = 1024;
+        on = on && setrlimit(RLIMIT_FSIZE, &limit) == 0;
+    }
+    ~FullDisk() {
+        if (on) {
+            setrlimit(RLIMIT_FSIZE, &before);
+        }
+        std::signal(SIGXFSZ, signal);
+    }
+    void (*signal)(int);
+    rlimit before{};
+    bool on = false;
+};
+#endif
+} // namespace
+
 TEST_CASE("record: a write error ends the file; the warning does not name it") {
     const TempDir dir;
     auto [audio, fake] = make();
@@ -632,17 +671,16 @@ TEST_CASE("record: a write error ends the file; the warning does not name it") {
     Capture* mic = openMic(*audio);
     const fs::path path = dir.path / "a.wav";
     REQUIRE(mic->startRecording({.path = path, .format = SampleFormat::Float32}));
-    // Another program locks what comes next in the file: the write fails, as on a full disk.
-    const HANDLE other =
-        CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-    REQUIRE(other != INVALID_HANDLE_VALUE);
-    const bool locked = LockFile(other, 1024, 0, 1 << 20, 0) != 0;
-    fake->feed(ramp(20'000));
-    audio->update(0.01);
-    fake->feed(ramp(20'000));
-    audio->update(0.01);
-    CloseHandle(other); // takes the lock away too
-    REQUIRE(locked);
+    bool full = false;
+    {
+        const FullDisk disk(path);
+        full = disk.on;
+        fake->feed(ramp(20'000));
+        audio->update(0.01);
+        fake->feed(ramp(20'000));
+        audio->update(0.01);
+    }
+    REQUIRE(full);
     CHECK(testLogCount("warn: recording: cannot write; the recording ends") == 1);
     CHECK(testLogCount(utf8(path)) == 1);
     CHECK(testLogCount("info: microphone: recording to " + utf8(path)) == 1);
@@ -651,6 +689,19 @@ TEST_CASE("record: a write error ends the file; the warning does not name it") {
     CHECK(info.error().exitCode == 2);
     CHECK(info.error().message == "recording: cannot write " + utf8(path));
     CHECK(mic->failure() == CaptureFailure::None); // the microphone goes on
+}
+
+#ifdef __linux__
+TEST_CASE("record: a disk that is full from the start refuses the recording") {
+    auto [audio, fake] = make();
+    REQUIRE(audio);
+    Capture* mic = openMic(*audio);
+    const auto started = mic->startRecording({.path = "/dev/full", .overwrite = true}); // every write there fails
+    REQUIRE_FALSE(started);
+    CHECK(started.error().exitCode == 2);
+    CHECK(started.error().message == "recording: cannot write /dev/full");
+    CHECK(mic->stopRecording().error().message == "microphone: not recording");
+    CHECK(mic->state() != CaptureState::Failed); // the microphone goes on
 }
 #endif
 

@@ -163,11 +163,11 @@ private:
         inside_ = false;
     }
     static Device& self(const ma_device* device) { return *static_cast<Device*>(device->pUserData); }
-    static void onOutput(ma_device* device, void* out, const void*, ma_uint32 frames) noexcept { // `out` holds silence
+    static void onOutput(ma_device* device, void* out, const void*, ma_uint32 frames) noexcept ENG_RT { // `out` holds silence
         Device& d = self(device);
         d.guarded([&] { d.render_(d.user_, static_cast<float*>(out), frames); });
     }
-    static void onCapture(ma_device* device, void*, const void* in, ma_uint32 frames) noexcept {
+    static void onCapture(ma_device* device, void*, const void* in, ma_uint32 frames) noexcept ENG_RT {
         Device& d = self(device);
         d.guarded([&] { d.capture_(d.user_, static_cast<const float*>(in), frames); });
     }
