@@ -93,6 +93,12 @@ void GlesDevice::drainErrors(const char* where, bool sync) {
     debugErrors_ = 0;
 }
 
+void GlesDevice::checkReset() {
+    if (gl_.GetGraphicsResetStatus && gl_.GetGraphicsResetStatus() != GL_NO_ERROR) {
+        lost_ = true;
+    }
+}
+
 Result<void> GlesDevice::status() const {
     if (lost_) {
         return std::unexpected(lostError());
@@ -110,6 +116,16 @@ namespace eng::rhi {
 
 void injectGlError(IDevice& device) {
     static_cast<gles::GlesDevice&>(device).gl().Enable(0xFFFF);
+}
+
+int glesInteger(IDevice& device, uint32_t name) {
+    GLint v = 0;
+    static_cast<gles::GlesDevice&>(device).gl().GetIntegerv(name, &v);
+    return v;
+}
+
+Result<Image> windowImage(IDevice& device, SwapchainHandle swapchain) {
+    return static_cast<gles::GlesDevice&>(device).windowImage(swapchain);
 }
 
 } // namespace eng::rhi

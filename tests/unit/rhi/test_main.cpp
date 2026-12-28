@@ -3,7 +3,7 @@
 //                  |gles-es300|gles-es320|webgpu
 //                  [doctest options]
 // `cross` (plan F2 Task 4, F7 Task 3) runs the backend-vs-backend suite rhi.cross and needs Vulkan, D3D11 and D3D12,
-// the last two on hardware and WARP.
+// the last two on hardware and WARP; with the GLES backend in the build also OpenGL ES 3.2 (plan F10 Task 8).
 // `d3d11-fl10_0` / `d3d11-warp-fl10_0` (plan F2 Task 7) cap the D3D11 feature level at 10_0 (T0) and run only
 // suite rhi.t0: the FL11 suites use SM 5.0 shaders, which a T0 device rejects by design.
 // `d3d12` / `d3d12-warp` (plan F7 Task 3) run suites rhi.device and rhi.d3d12.
@@ -62,6 +62,9 @@ int main(int argc, char** argv) {
         ctx.setOption("test-suite", "rhi.dumpcaps");
     } else if (backend == "cross") {
         for (const char* name : {"vulkan", "d3d11", "d3d11-warp",
+#if defined(ENG_RHI_HAS_GLES)
+                                 "gles-es320",
+#endif
 #if defined(ENG_RHI_HAS_D3D12)
                                  "d3d12", "d3d12-warp",
 #endif
@@ -70,6 +73,10 @@ int main(int argc, char** argv) {
             DeviceDesc d;
             d.backend = s == "vulkan" ? Backend::Vulkan : s.starts_with("d3d11") ? Backend::D3D11 : Backend::D3D12;
             d.warp = s.ends_with("-warp");
+            if (s == "gles-es320") { // plan F10 Task 8
+                d.backend = Backend::GLES;
+                d.glesVersionCap = 320;
+            }
             auto dev = createDevice(d);
             if (!dev) {
                 if (dev.error().exitCode == kExitNoBackend) {
@@ -130,11 +137,11 @@ int main(int argc, char** argv) {
                                                                      : "rhi.device,rhi.d3d12");
         } else if (backend == "gles-es300") {
             ctx.setOption("test-suite", "rhi.device,rhi.gles");
-            // Plan F10 Task 8: what these files test needs OpenGL ES 3.2.
-            const char* const later = "*test_compute.cpp,*test_dynamic_buffer.cpp,*test_gpu_time.cpp";
-            std::printf("not run on gles-es300: %s\n", later);
+            // Their shaders read storage buffers, which need OpenGL ES 3.2: unit.rhi.gles-es320 runs them.
+            const char* const storage = "*test_compute.cpp,*test_dynamic_buffer.cpp";
+            std::printf("not run on gles-es300: %s\n", storage);
             std::fflush(stdout);
-            ctx.setOption("source-file-exclude", later);
+            ctx.setOption("source-file-exclude", storage);
         } else if (cfg.desc.backend == Backend::GLES || cfg.desc.backend == Backend::WebGPU) {
             ctx.setOption("test-suite", cfg.desc.backend == Backend::GLES ? "rhi.device,rhi.gles" : "rhi.device,rhi.webgpu");
         } else {

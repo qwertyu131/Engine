@@ -1,5 +1,5 @@
-// OpenGL ES bind groups (plan F10 Task 7). GL has no such object: a draw binds the uniform ranges, textures and samplers that
-// differ from what is bound.
+// OpenGL ES bind groups (plan F10 Tasks 7 and 8). GL has no such object: a draw or a dispatch binds the buffer ranges, textures
+// and samplers that differ from what is bound.
 #include "GlesCommon.h"
 
 #include "core/Assert.h"
@@ -12,7 +12,10 @@ namespace eng::rhi::gles {
 namespace {
 
 const char* stagesText(const BindGroupLayoutEntry& e) {
-    return !e.stages[kStageFragment].used ? "vertex" : !e.stages[kStageVertex].used ? "pixel" : "vertex and pixel";
+    return e.stages[kStageCompute].used     ? "compute"
+           : !e.stages[kStageFragment].used ? "vertex"
+           : !e.stages[kStageVertex].used   ? "pixel"
+                                            : "vertex and pixel";
 }
 
 bool sameStages(const BindGroupLayoutEntry& a, const BindGroupLayoutEntry& b) {
@@ -83,7 +86,10 @@ Result<BindGroupHandle> GlesDevice::createBindGroup(const BindGroupDesc& desc) {
             if (!b || !any((*b)->usage, uniform ? BufferUsage::Uniform : BufferUsage::Storage)) {
                 return fail(std::format("invalid buffer or buffer without {} usage", bindingKindName(e.kind)));
             }
-            if (bb->offset >= (*b)->size || (uniform && bb->offset % kOffsetAlignment != 0)) {
+            if (e.kind == BindingKind::StorageBufferRW && ((*b)->dynamic || (*b)->hostVisible)) {
+                return fail("a dynamic or host-visible buffer is not compute-writable");
+            }
+            if (bb->offset >= (*b)->size || bb->offset % kOffsetAlignment != 0) {
                 return fail(std::format("offset {} not aligned to {} or past the buffer", bb->offset, kOffsetAlignment));
             }
             if (uniform && bb->offset + e.sizeBytes > (*b)->allocBytes) {
@@ -121,7 +127,7 @@ void GlesCommandList::setBindGroup(uint32_t space, BindGroupHandle handle) {
         dev_.reportValidation(std::format("bind group space {} layout does not match pipeline ({}); bind skipped", space, diff));
         return;
     }
-    BoundGroup& bound = groups_[space];
+    BoundGroup& bound = (pipeline_->compute ? computeGroups_ : groups_)[space];
     bound.layout = g->layout;
     bound.resources.clear();
     for (size_t i = 0; i < g->resources.size(); ++i) {
@@ -167,12 +173,17 @@ bool GlesCommandList::applyBindGroups(const Pipeline& p) {
             return false;
         }
     }
-    const auto resource = [&](const Pipeline::Entry& e) -> const auto& { return groups_[e.space].resources[e.index]; };
+    return bindResources(p, groups_, "draw");
+}
+
+bool GlesCommandList::bindResources(const Pipeline& p, const BoundGroups& groups, const char* call) {
+    const auto resource = [&](const Pipeline::Entry& e) -> const auto& { return groups[e.space].resources[e.index]; };
     for (const Pipeline::Unit& u : p.units) {
         const Texture& t = *std::get<std::shared_ptr<const Texture>>(resource(u.texture));
         const std::string& name = p.layouts[u.texture.space]->entries[u.texture.index].name;
         if (std::ranges::any_of(attachments_, [&](const auto& a) { return a.get() == &t; })) {
-            dev_.reportValidation(std::format("draw: the texture {} is an attachment of the open pass; draw skipped", name));
+            dev_.reportValidation(
+                std::format("{}: the texture {} is an attachment of the open pass; {} skipped", call, name, call));
             return false;
         }
         GLuint sampler = 0; // the texture's own state: nearest
@@ -181,9 +192,9 @@ bool GlesCommandList::applyBindGroups(const Pipeline& p) {
             // One level needs no filter between levels, and then the format may be one that cannot be filtered.
             sampler = s.oneLevel && t.desc.mipLevels == 1 ? s.oneLevel : s.name;
             if (!t.filterable && (s.linear || (s.linearMips && t.desc.mipLevels > 1))) {
-                dev_.reportValidation(std::format("draw: the texture {} ({}) cannot be filtered on this device, its sampler is "
-                                                  "linear; draw skipped",
-                                                  name, toString(t.desc.format)));
+                dev_.reportValidation(std::format("{}: the texture {} ({}) cannot be filtered on this device, its sampler is "
+                                                  "linear; {} skipped",
+                                                  call, name, toString(t.desc.format), call));
                 return false;
             }
         }
@@ -196,6 +207,11 @@ bool GlesCommandList::applyBindGroups(const Pipeline& p) {
         const uint64_t size =
             std::min(alignUp(std::max<uint64_t>(r.size, reads), kOffsetAlignment), r.buffer->allocBytes - r.offset);
         dev_.state().uniformBuffer(b.binding, r.buffer->name(), r.offset, size);
+    }
+    for (const Pipeline::Block& b : p.storage) {
+        const BoundBuffer& r = std::get<BoundBuffer>(resource(b.buffer));
+        const uint64_t rest = r.buffer->allocBytes - r.offset;
+        dev_.state().storageBuffer(b.binding, r.buffer->name(), r.offset, r.size ? std::min(alignUp(r.size, 4), rest) : rest);
     }
     return true;
 }

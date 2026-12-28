@@ -34,6 +34,7 @@ void StateCache::reset(bool restartIndex) {
     activeUnit_.reset();
     units_.fill(std::nullopt);
     ranges_.fill(std::nullopt);
+    storageRanges_.fill(std::nullopt);
     enabled_.clear();
     premultiplied_.reset();
     colorMask_.reset();
@@ -97,12 +98,19 @@ void StateCache::sampler(uint32_t unit, GLuint name) { // after texture() of the
     }
 }
 
-void StateCache::uniformBuffer(uint32_t binding, GLuint name, uint64_t offset, uint64_t size) {
-    std::optional<Range>& r = ranges_[binding];
-    if (!r || r->name != name || r->offset != offset || r->size != size) {
-        gl_.BindBufferRange(GL_UNIFORM_BUFFER, binding, name, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(size));
-        r = Range{name, offset, size};
+void StateCache::bufferRange(GLenum target, std::span<std::optional<Range>> ranges, uint32_t binding, const Range& range) {
+    if (changes(ranges[binding], range)) {
+        gl_.BindBufferRange(target, binding, range.name, static_cast<GLintptr>(range.offset),
+                            static_cast<GLsizeiptr>(range.size));
     }
+}
+
+void StateCache::uniformBuffer(uint32_t binding, GLuint name, uint64_t offset, uint64_t size) {
+    bufferRange(GL_UNIFORM_BUFFER, ranges_, binding, {name, offset, size});
+}
+
+void StateCache::storageBuffer(uint32_t binding, GLuint name, uint64_t offset, uint64_t size) {
+    bufferRange(GL_SHADER_STORAGE_BUFFER, storageRanges_, binding, {name, offset, size});
 }
 
 void StateCache::enable(GLenum capability, bool on) {
@@ -165,11 +173,15 @@ void StateCache::scissor(const Rect& r) {
 }
 
 void StateCache::forgetBuffer(GLuint name) {
-    for (std::optional<Range>& r : ranges_) {
-        if (r && r->name == name) {
-            r.reset();
+    const auto drop = [&](auto& ranges) {
+        for (std::optional<Range>& r : ranges) {
+            if (r && r->name == name) {
+                r.reset();
+            }
         }
-    }
+    };
+    drop(ranges_);
+    drop(storageRanges_);
 }
 
 void StateCache::forgetTexture(GLuint name) {
@@ -203,6 +215,7 @@ void StateCache::forgetFramebuffer(GLuint name) {
 void GlesCommandList::begin() {
     pipeline_.reset();
     groups_ = {};
+    computeGroups_ = {};
     vertexBuffers_ = {};
     indexBuffer_.reset();
     viewport_ = {};
@@ -294,6 +307,7 @@ void GlesCommandList::endRenderPass() {
 }
 
 void GlesCommandList::setPipeline(PipelineHandle pipeline) {
+    computeGroups_ = {};
     if (const auto* p = dev_.pipelines().get(pipeline.id); p && *p != pipeline_) {
         pipeline_ = *p;
         groupsStale_ = buffersStale_ = true;
@@ -364,8 +378,9 @@ bool GlesCommandList::applyDraw(bool indexed, int32_t baseVertex, uint32_t first
     if (!dev_.enter()) {
         return false;
     }
-    if (!inRenderPass_ || !pipeline_) {
-        dev_.reportValidation(std::format("draw without {}; draw skipped", pipeline_ ? "a render pass" : "a pipeline"));
+    const bool graphics = pipeline_ && !pipeline_->compute;
+    if (!inRenderPass_ || !graphics) {
+        dev_.reportValidation(std::format("draw without {}; draw skipped", graphics ? "a render pass" : "a graphics pipeline"));
         return false;
     }
     if (indexed && !indexBuffer_) {
@@ -423,10 +438,6 @@ void GlesCommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount, u
                                         wide ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT, reinterpret_cast<const void*>(offset),
                                         static_cast<GLsizei>(instanceCount));
     }
-}
-
-void GlesCommandList::dispatch(uint32_t, uint32_t, uint32_t) {
-    dev_.reportValidation("dispatch without a compute pipeline (setPipeline first); dispatch skipped");
 }
 
 void GlesCommandList::generateMips(TextureHandle texture) {

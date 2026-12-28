@@ -11,6 +11,9 @@ target_sources(engine_rhi PRIVATE
     GlesPipeline.cpp
     GlesBindGroups.cpp
     GlesCommandList.cpp
+    GlesCompute.cpp
+    GlesQueries.cpp
+    GlesSwapchain.cpp
     GlesDebug.cpp)
 # The one platform-specific file: the context.
 if(EMSCRIPTEN)

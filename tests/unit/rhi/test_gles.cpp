@@ -1,4 +1,4 @@
-// OpenGL ES backend (plan F10 Task 7), suite rhi.gles. The shaders are GLSL ES text with a reflection written by hand, in the
+// OpenGL ES backend (plan F10 Tasks 7 and 8), suite rhi.gles; rhi.caps has the parts that need no context. The shaders are GLSL ES text with a reflection written by hand, in the
 // form that shaderc gives them (clip space y negated, combined samplers with their units), so each case controls what the
 // backend reads (the suites of rhi.device use the shaders and the reflection of shaderc).
 #if defined(ENG_RHI_HAS_GLES)
@@ -13,6 +13,16 @@
 #include <cstring>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 using namespace eng::rhi;
 using eng::rhi::test::currentBackend;
@@ -81,8 +91,10 @@ struct Rig {
     std::unique_ptr<IDevice> dev;
     ShaderHandle vs;
     ICommandList* cmd = nullptr;
-    Rig() {
-        dev = ok(createDevice(currentBackend().desc));
+    explicit Rig(void* nativeWindow = nullptr) {
+        DeviceDesc dd = currentBackend().desc;
+        dd.nativeWindow = nativeWindow;
+        dev = ok(createDevice(dd));
         vs = ok(dev->createShader(blob(ShaderStage::Vertex, "VSMain", kFullscreenVs)));
     }
     TextureHandle texture(TextureUsage usage = TextureUsage::RenderTarget | TextureUsage::Sampled | TextureUsage::CopySrc) {
@@ -140,7 +152,64 @@ struct Rig {
     }
 };
 
+// What a swapchain shows its images in: a window that is never shown, or the canvas of the test page.
+struct TestWindow {
+#ifdef _WIN32
+    HWND hwnd;
+    explicit TestWindow(int width = 64, int height = 32)
+        : hwnd(CreateWindowExW(0, L"STATIC", L"gles test", WS_POPUP, 0, 0, width, height, nullptr, nullptr,
+                               GetModuleHandleW(nullptr), nullptr)) {
+        REQUIRE(hwnd != nullptr);
+    }
+    ~TestWindow() { DestroyWindow(hwnd); }
+    void* native() const { return hwnd; }
+    void resize(uint32_t width, uint32_t height) const {
+        SetWindowPos(hwnd, nullptr, 0, 0, int(width), int(height), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+#else
+    explicit TestWindow(int = 0, int = 0) {}
+    void* native() const { return const_cast<char*>("#canvas"); }
+    void resize(uint32_t, uint32_t) const {} // the swapchain sets the size of the canvas
+#endif
+    TestWindow(const TestWindow&) = delete;
+    TestWindow& operator=(const TestWindow&) = delete;
+    SwapchainDesc desc(uint32_t width, uint32_t height, Format format = Format::BGRA8_SRGB) const {
+        SwapchainDesc sd;
+        sd.nativeWindow = native();
+        sd.width = width;
+        sd.height = height;
+        sd.format = format;
+        return sd;
+    }
+};
+
 } // namespace
+
+TEST_SUITE("rhi.caps") {
+
+TEST_CASE("gles: the minimum OpenGL ES 3.2 device has no vertex storage") {
+    // shaderc gives fragment blocks the bindings 0..2 and vertex blocks 3..7; `velocity` reads 5 in the vertex stage.
+    CHECK_FALSE(vertexStorageUsable({0, 4, 4, 4}, 4));
+    CHECK(vertexStorageUsable({16, 16, 16, 48}, 48));
+    CHECK(vertexStorageUsable({5, 4, 4, 8}, 8));
+    CHECK_FALSE(vertexStorageUsable({4, 4, 4, 8}, 8));
+    CHECK_FALSE(vertexStorageUsable({5, 4, 4, 7}, 8));
+    CHECK_FALSE(vertexStorageUsable({5, 4, 4, 8}, 7));
+}
+
+TEST_CASE("gles: a buffer barrier has the bits of the uses that follow, and no others") {
+    constexpr uint32_t kVertexAttribArray = 0x1, kUniform = 0x4, kShaderStorage = 0x2000; // GL_*_BARRIER_BIT
+    const auto read = BufferState::ShaderRead, write = BufferState::ShaderWrite;
+    CHECK(bufferBarrierBits(BufferUsage::Storage, read, read) == 0);
+    CHECK(bufferBarrierBits(BufferUsage::Storage, write, read) == kShaderStorage);
+    CHECK(bufferBarrierBits(BufferUsage::Storage, write, write) == kShaderStorage);
+    CHECK(bufferBarrierBits(BufferUsage::Storage, read, write) == kShaderStorage); // the reads end before the writes start
+    const BufferUsage all = BufferUsage::Storage | BufferUsage::Vertex | BufferUsage::Uniform;
+    CHECK(bufferBarrierBits(all, write, read) == (kShaderStorage | kVertexAttribArray | kUniform));
+    CHECK(bufferBarrierBits(all, write, write) == kShaderStorage);
+}
+
+} // TEST_SUITE
 
 TEST_SUITE("rhi.gles") {
 
@@ -194,6 +263,276 @@ TEST_CASE("gles es300 caps") {
     CHECK(caps.maxVertexAttributes >= 16);
     CHECK(caps.maxUniformBufferBytes >= 16384);
 }
+
+TEST_CASE("gles es320 caps follow the queried limits") {
+    if (currentBackend().desc.glesVersionCap != 320) {
+        return;
+    }
+    Rig r;
+    const DeviceCaps& caps = r.dev->caps();
+    const auto get = [&](uint32_t name) { return static_cast<uint32_t>(glesInteger(*r.dev, name)); };
+    CHECK(caps.tier == 1);
+    CHECK(caps.apiVersion == "3.2");
+    CHECK(caps.computeShaders);
+    CHECK(caps.storageBuffers);
+    CHECK(caps.maxStorageBuffers.vertex == get(0x90D6));   // GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS
+    CHECK(caps.maxStorageBuffers.fragment == get(0x90DA)); // GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS
+    CHECK(caps.maxStorageBuffers.compute == get(0x90DB));  // GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS
+    CHECK(caps.maxStorageBuffers.combined == get(0x90DC)); // GL_MAX_COMBINED_SHADER_STORAGE_BLOCKS
+    CHECK(caps.maxStorageBuffers.fragment >= 4);           // the minimum of OpenGL ES 3.2
+    CHECK(caps.maxStorageBuffers.compute >= 4);
+    const uint32_t bindings = get(0x90DD); // GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS
+    CHECK(caps.vertexStorageBuffers == vertexStorageUsable(caps.maxStorageBuffers, bindings));
+    CHECK(caps.maxBindingsPerStage.storage >= 4);
+    CHECK(caps.maxBindingsPerStage.storage <= bindings);
+}
+
+TEST_CASE("gles: version cap 0 is the highest version of the driver, an unknown cap is Error 2") {
+    DeviceDesc dd = currentBackend().desc;
+    dd.glesVersionCap = 0;
+    const int highest = ok(createDevice(dd))->caps().tier;
+    CHECK(highest >= (currentBackend().desc.glesVersionCap == 320 ? 1 : 0));
+    dd.glesVersionCap = 310;
+    const auto unknown = createDevice(dd);
+    REQUIRE_FALSE(unknown);
+    CHECK(unknown.error().exitCode == kExitUsage);
+}
+
+TEST_CASE("gles: createSwapchain without a window, with an unknown format or window system; invalid handles: exit 2") {
+    const TestWindow window;
+    Rig r(window.native());
+    IDevice& dev = *r.dev;
+    SwapchainDesc sd = window.desc(16, 16);
+    sd.nativeWindow = nullptr;
+    const auto noWindow = dev.createSwapchain(sd);
+    REQUIRE_FALSE(noWindow);
+    CHECK(noWindow.error().exitCode == kExitUsage);
+    const auto format = dev.createSwapchain(window.desc(16, 16, Format::RGBA16_FLOAT));
+    REQUIRE_FALSE(format);
+    CHECK(format.error().exitCode == kExitUsage);
+    CHECK(format.error().message.find("RGBA16_FLOAT") != std::string::npos);
+    sd = window.desc(16, 16);
+    sd.windowSystem = WindowSystem::Xcb;
+    const auto system = dev.createSwapchain(sd);
+    REQUIRE_FALSE(system);
+    CHECK(system.error().exitCode == kExitUsage);
+#ifdef _WIN32
+    CHECK(system.error().message == "gles: createSwapchain needs a Win32 window, got xcb");
+#endif
+    CHECK(dev.resizeSwapchain({}, 1, 1).error().exitCode == kExitUsage);
+    CHECK(dev.setSwapchainVsync({}, false).error().exitCode == kExitUsage);
+    const SwapchainHandle sc = ok(dev.createSwapchain(window.desc(0, 0)));
+    const auto outside = dev.present(sc); // no beginFrame
+    REQUIRE_FALSE(outside);
+    CHECK(outside.error().exitCode == kExitUsage);
+    dev.beginFrame();
+    CHECK(dev.acquireNextImage({}).error().exitCode == kExitUsage);
+    CHECK(dev.present({}).error().exitCode == kExitUsage);
+    CHECK(dev.submitAndWait().has_value()); // the frame is still open
+    CHECK(dev.validationErrorCount() == 0);
+}
+
+TEST_CASE("gles: the window gets the bytes of the back buffer, in every swapchain format, after a resize and without vsync") {
+    Format format = Format::BGRA8_SRGB;
+    SUBCASE("BGRA8_SRGB") {}
+    SUBCASE("BGRA8_UNORM") { format = Format::BGRA8_UNORM; }
+    SUBCASE("RGBA8_SRGB") { format = Format::RGBA8_SRGB; }
+    SUBCASE("RGBA8_UNORM") { format = Format::RGBA8_UNORM; }
+    const std::string formatName = toString(format);
+    CAPTURE(formatName);
+    const TestWindow window;
+    Rig r(window.native());
+    IDevice& dev = *r.dev;
+    // A ramp that reaches every 8-bit value, another one from top to bottom, and a blue that changes with the frame.
+    ReflectedResource params = resource("Params", "cbuffer", 3, 0);
+    params.sizeBytes = 16;
+    GraphicsPipelineDesc pd = r.desc(kPsHead + "layout(std140) uniform type_Params { vec4 value; } Params;\n"
+                                               "void main() { vec2 p = floor(gl_FragCoord.xy);\n"
+                                               "  color = vec4(p.x / 255.0, p.y * Params.value.y, Params.value.z, 1.0); }\n",
+                                     {params});
+    pd.colorFormats = {format};
+    const PipelineHandle pipeline = ok(dev.createGraphicsPipeline(pd));
+    const bool srgb = format == Format::BGRA8_SRGB || format == Format::RGBA8_SRGB;
+    const SwapchainHandle sc = ok(dev.createSwapchain(window.desc(256, 32, format)));
+    struct Step {
+        uint32_t width, height;
+        bool vsync;
+        float blue;
+    };
+    for (const Step& step : {Step{256, 32, true, 0.2f}, Step{100, 50, true, 0.5f}, Step{256, 40, false, 0.9f}}) {
+        CAPTURE(step.width);
+        CAPTURE(step.vsync);
+        window.resize(step.width, step.height);
+        REQUIRE(dev.resizeSwapchain(sc, step.width, step.height));
+        REQUIRE(dev.setSwapchainVsync(sc, step.vsync));
+        for (int frame = 0; frame < 3; ++frame) {
+            ICommandList& cmd = dev.beginFrame();
+            const TextureHandle image = ok(dev.acquireNextImage(sc));
+            REQUIRE(image);
+            CHECK((ok(dev.acquireNextImage(sc)) == image)); // the same until present
+            const float value[4] = {0, 1.0f / float(step.height), step.blue, 0};
+            const BufferBinding u = dev.allocTransient(16);
+            REQUIRE(u.cpu != nullptr);
+            std::memcpy(u.cpu, value, 16);
+            const BindGroupHandle group = ok(dev.createBindGroup({pipeline, 3, {{"Params", u}}}));
+            RenderPassDesc rp;
+            rp.colors.push_back({image, LoadOp::Clear, StoreOp::Store, {0, 0, 0, 1}});
+            cmd.beginRenderPass(rp);
+            cmd.setViewport({0, 0, float(step.width), float(step.height), 0, 1});
+            cmd.setScissor({0, 0, step.width, step.height});
+            cmd.setPipeline(pipeline);
+            cmd.setBindGroup(3, group);
+            cmd.draw(3, 1, 0, 0);
+            cmd.endRenderPass();
+            dev.destroy(group);
+            const Image shown = ok(windowImage(dev, sc)); // what present() is about to show
+            const Image drawn = ok(dev.readback(image));
+            const auto presented = dev.present(sc);
+            REQUIRE_MESSAGE(presented.has_value(), (presented ? std::string() : presented.error().message));
+            REQUIRE(drawn.width == step.width);
+            REQUIRE(drawn.height == step.height);
+            REQUIRE(shown.width == step.width);
+            REQUIRE(shown.height == step.height);
+            size_t different = 0;
+            for (size_t i = 0; i < drawn.rgba8.size(); ++i) {
+                different += i % 4 != 3 && drawn.rgba8[i] != shown.rgba8[i] ? 1u : 0u; // a window has no alpha
+            }
+            CHECK(different == 0);
+            // The back buffer has its rows top-down and the encoding of its format.
+            const uint8_t* top = drawn.rgba8.data();
+            const uint8_t* bottom = top + size_t(step.width) * (step.height - 1) * 4;
+            CHECK(top[1] == 0);
+            CHECK(bottom[1] > 200);
+            CHECK(std::abs(int(top[51 * 4]) - (srgb ? 124 : 51)) <= 1); // 0.2
+        }
+    }
+    dev.beginFrame();
+    REQUIRE(dev.submitAndWait());
+    CHECK((dev.gpuFrameMs() > 0.0) == dev.caps().timestampQueries); // of a presented frame: the last one has no work
+    CHECK(dev.validationErrorCount() == 0);
+    dev.destroy(sc);
+}
+
+TEST_CASE("gles: a swapchain of size 0 has no image until it is resized") {
+    const TestWindow window;
+    Rig r(window.native());
+    IDevice& dev = *r.dev;
+    const SwapchainHandle sc = ok(dev.createSwapchain(window.desc(0, 0)));
+    dev.beginFrame();
+    CHECK_FALSE(ok(dev.acquireNextImage(sc)));
+    CHECK(dev.present(sc));
+    REQUIRE(dev.resizeSwapchain(sc, 0, 20)); // minimised: nothing changes
+    REQUIRE(dev.setSwapchainVsync(sc, false));
+    REQUIRE(dev.resizeSwapchain(sc, 64, 32));
+    dev.beginFrame();
+    CHECK(ok(dev.acquireNextImage(sc)));
+    CHECK(dev.present(sc));
+    dev.beginFrame();
+    CHECK(dev.submitAndWait());
+    CHECK(dev.validationErrorCount() == 0);
+}
+
+TEST_CASE("gles: a GL error makes present() Error 4") {
+    const TestWindow window;
+    Rig r(window.native());
+    IDevice& dev = *r.dev;
+    const SwapchainHandle sc = ok(dev.createSwapchain(window.desc(64, 32)));
+    dev.beginFrame();
+    injectGlError(dev);
+    const auto presented = dev.present(sc);
+    REQUIRE_FALSE(presented);
+    CHECK(presented.error().exitCode == kExitValidation);
+    CHECK(dev.validationErrorCount() == 1);
+    dev.destroy(sc);
+}
+
+TEST_CASE("gles: a frame after present() and a frame between those of another device draw as before") {
+    const TestWindow window;
+    Rig r(window.native());
+    const PipelineHandle copy = ok(r.dev->createGraphicsPipeline(r.desc(kImagePs, imageResources())));
+    const PipelineHandle green = ok(r.dev->createGraphicsPipeline(r.desc(kPsHead + "void main() { color = vec4(0, 1, 0, 1); }\n")));
+    const TextureHandle source = r.texture(), target = r.texture();
+    const BindGroupHandle group = r.imageGroup(copy, source);
+    const SwapchainHandle sc = ok(r.dev->createSwapchain(window.desc(64, 32)));
+    Rig other; // its context is current now
+    const PipelineHandle red = ok(other.dev->createGraphicsPipeline(other.desc(kPsHead + "void main() { color = vec4(1, 0, 0, 1); }\n")));
+    const TextureHandle otherTarget = other.texture();
+    for (int frame = 0; frame < 3; ++frame) {
+        CAPTURE(frame);
+        r.draw(source, green);
+        other.draw(otherTarget, red); // inside the frame of the first device
+        r.draw(target, copy, group);
+        if (frame == 1) {
+            REQUIRE(ok(r.dev->acquireNextImage(sc)));
+            r.cmd = nullptr;
+            REQUIRE(r.dev->present(sc));
+        } else {
+            REQUIRE(r.submit());
+        }
+        REQUIRE(other.submit());
+        CHECK(r.pixel(target, 9, 9) == kGreen);
+        CHECK(other.pixel(otherTarget, 9, 9) == kRed);
+    }
+}
+
+#ifdef _WIN32
+TEST_CASE("gles: a window that has another size than the swapchain gets the picture stretched, an empty one nothing") {
+    Rig r;
+    IDevice& dev = *r.dev;
+    const TestWindow window(2 * kSize, 3 * kSize);
+    const SwapchainHandle sc = ok(dev.createSwapchain(window.desc(kSize, kSize, Format::RGBA8_UNORM)));
+    const PipelineHandle quadrant = ok(dev.createGraphicsPipeline(
+        r.desc(kPsHead + "void main() { color = vec4(gl_FragCoord.x < 32.0 && gl_FragCoord.y < 32.0 ? 1.0 : 0.0, 0, 0, 1); }\n")));
+    const auto frame = [&] {
+        r.cmd = &dev.beginFrame();
+        r.draw(ok(dev.acquireNextImage(sc)), quadrant);
+        r.cmd = nullptr;
+        Image shown = ok(windowImage(dev, sc));
+        REQUIRE(dev.present(sc));
+        return shown;
+    };
+    const Image shown = frame();
+    REQUIRE(shown.width == 2 * kSize);
+    REQUIRE(shown.height == 3 * kSize);
+    size_t wrong = 0;
+    for (uint32_t y = 0; y < shown.height; ++y) {
+        for (uint32_t x = 0; x < shown.width; ++x) {
+            wrong += shown.rgba8[(size_t(y) * shown.width + x) * 4] != (x < kSize && y < 3 * kSize / 2 ? 255 : 0) ? 1u : 0u;
+        }
+    }
+    CHECK(wrong == 0);
+    window.resize(0, 0); // as a minimised window
+    CHECK(frame().width == 0);
+    CHECK(dev.validationErrorCount() == 0);
+    dev.destroy(sc); // before its window
+}
+
+TEST_CASE("gles: two windows, and a window that is made after another one was destroyed") {
+    Rig r;
+    IDevice& dev = *r.dev;
+    const TestWindow first(64, 32);
+    const SwapchainHandle a = ok(dev.createSwapchain(first.desc(64, 32)));
+    for (int i = 0; i < 4; ++i) { // Windows may give a destroyed window's handle out again
+        CAPTURE(i);
+        const TestWindow second(32, 32);
+        const SwapchainHandle b = ok(dev.createSwapchain(second.desc(32, 32)));
+        for (const auto& [sc, green] : {std::pair{a, 0.0f}, std::pair{b, 1.0f}, std::pair{a, 0.0f}}) {
+            ICommandList& cmd = dev.beginFrame();
+            RenderPassDesc rp;
+            rp.colors.push_back({ok(dev.acquireNextImage(sc)), LoadOp::Clear, StoreOp::Store, {1, green, 0, 1}});
+            cmd.beginRenderPass(rp);
+            cmd.endRenderPass();
+            const Image shown = ok(windowImage(dev, sc));
+            CHECK(shown.width == (green > 0 ? 32u : 64u));
+            CHECK(shown.rgba8[0] == 255);
+            CHECK(shown.rgba8[1] == (green > 0 ? 255 : 0));
+            REQUIRE(dev.present(sc));
+        }
+        dev.destroy(b);
+    }
+    CHECK(dev.validationErrorCount() == 0);
+}
+#endif
 
 TEST_CASE("gles: a GL error makes submitAndWait fail with exit 4") {
     Rig r;

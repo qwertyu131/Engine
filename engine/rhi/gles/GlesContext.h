@@ -5,7 +5,9 @@
 // A context belongs to the thread that made it.
 #include "rhi/Types.h"
 
+#include <cstdint>
 #include <memory>
+#include <utility>
 
 namespace eng::rhi {
 
@@ -22,9 +24,15 @@ public:
     // 300, 310, 320; never above the cap. The driver may give more than was asked for, so the backend keeps to this number.
     virtual int version() const = 0;
     virtual void* proc(const char* name) const = 0; // null = not there
-    // null = no window (hidden window, pbuffer). Cheap when nothing changes: the backend calls it at every entry.
+    // Error{2}: `desc.windowSystem` is not one of this platform.
+    virtual Result<void> checkWindow(const SwapchainDesc& desc) const = 0;
+    // null = no window (hidden window, pbuffer). Cheap when nothing changes: the backend calls it at every entry. A window that
+    // was current is let go, so that it can be destroyed.
     virtual Result<void> makeCurrent(void* nativeWindow) = 0;
-    virtual void swap(bool vsync) = 0; // the window that is current
+    // For the window that is current. Gives its framebuffer this size where the program decides that (a canvas), and returns the
+    // size that it has: a window of the desktop can have another one than the swapchain, or 0 x 0 when it is minimised.
+    virtual std::pair<uint32_t, uint32_t> fitWindow(uint32_t width, uint32_t height) = 0;
+    virtual Result<void> swap(bool vsync) = 0; // the window that is current
 };
 
 } // namespace eng::rhi

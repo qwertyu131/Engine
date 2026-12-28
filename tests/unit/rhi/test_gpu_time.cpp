@@ -19,8 +19,17 @@ TEST_CASE("gpuFrameMs: 0 before the first frame, then > 0 and at most the wall t
     auto device = createDevice(eng::rhi::test::currentBackend().desc);
     REQUIRE_MESSAGE(device.has_value(), (device ? std::string() : device.error().message));
     IDevice& dev = **device;
-    REQUIRE(dev.caps().timestampQueries); // every adapter the gate runs on has them
     CHECK(dev.gpuFrameMs() == 0.0);
+    if (!dev.caps().timestampQueries) { // every adapter the gate runs on has them, but not OpenGL ES in Firefox
+        REQUIRE((dev.caps().backend == Backend::GLES));
+        for (int i = 0; i < 3; ++i) {
+            dev.beginFrame();
+            REQUIRE(dev.submitAndWait());
+        }
+        CHECK(dev.gpuFrameMs() == 0.0);
+        CHECK(dev.validationErrorCount() == 0);
+        return;
+    }
 
     eng::scenes::SceneDesc sd;
     sd.shaderDir = eng::rhi::test::shaderLibDir();

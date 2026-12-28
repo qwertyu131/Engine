@@ -1,9 +1,10 @@
-// OpenGL ES device (plan F10 Task 7): context, features and caps, frames, readback.
+// OpenGL ES device (plan F10 Tasks 7 and 8): context, features and caps, frames, readback.
 #include "GlesDevice.h"
 
 #include "GlesCommon.h"
 #include "core/Assert.h"
 #include "core/Log.h"
+#include "rhi/gles/GlesTesting.h"
 
 #include <algorithm>
 #include <bit>
@@ -58,17 +59,19 @@ Result<void> GlesDevice::init(const DeviceDesc& desc) {
     if (desc.glesVersionCap != 0 && desc.glesVersionCap != 300 && desc.glesVersionCap != 320) {
         return std::unexpected(Error{kExitUsage, std::format("gles: glesVersionCap {} is not 0, 300 or 320", desc.glesVersionCap)});
     }
-    if (desc.glesVersionCap == 320) {
-        return std::unexpected(Error{kExitNoBackend, "gles: OpenGL ES 3.2 (tier 1) is not implemented yet (plan F10 Task 8)"});
-    }
     GlesContextDesc cd;
-    cd.versionCap = 300; // the highest version that the backend implements
+    cd.versionCap = desc.glesVersionCap;
     cd.debug = desc.validation;
+    cd.nativeWindow = desc.nativeWindow;
     auto context = GlesContext::create(cd);
     if (!context) {
         return std::unexpected(context.error());
     }
     context_ = std::move(*context);
+    if (desc.glesVersionCap > context_->version()) { // 320 is asked for by name: no lower tier in its place
+        return std::unexpected(Error{kExitNoBackend, std::format("gles: OpenGL ES 3.2 is not available, the driver gives {}.{}",
+                                                                 context_->version() / 100, context_->version() / 10 % 10)});
+    }
     auto procs = loadProcs(*context_);
     if (!procs) {
         return std::unexpected(procs.error());
@@ -81,11 +84,20 @@ Result<void> GlesDevice::init(const DeviceDesc& desc) {
     }
     GLint alignment = 0;
     gl_.GetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &alignment);
-    if (alignment > GLint(kOffsetAlignment)) {
-        return std::unexpected(Error{kExitNoBackend, std::format("gles: uniform buffer offsets need {} bytes", alignment)});
+    GLint storageAlignment = 0;
+    if (features_.storage) {
+        gl_.GetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &storageAlignment);
+    }
+    if (const GLint most = std::max(alignment, storageAlignment); most > GLint(kOffsetAlignment)) {
+        return std::unexpected(Error{kExitNoBackend, std::format("gles: buffer offsets need {} bytes", most)});
     }
     fillCaps();
     gl_.GenFramebuffers(1, &readFramebuffer_);
+    for (FrameTimer& t : timers_) {
+        if (features_.timerQuery) {
+            gl_.GenQueries(1, &t.query);
+        }
+    }
     state_.reset(restartIndex_);
     cmdList_ = std::make_unique<GlesCommandList>(*this);
     drainErrors("while the device was made");
@@ -108,6 +120,8 @@ GlesDevice::~GlesDevice() {
     enter();
     // Every object goes through its deleter while the caches are alive.
     cmdList_.reset();
+    copyProgram_.reset();
+    swapchains_.clear([](Swapchain&) {});
     bindGroups_.clear([](BindGroup&) {});
     pipelines_.clear([](auto&) {});
     shaders_.clear([](Shader&) {});
@@ -119,13 +133,16 @@ GlesDevice::~GlesDevice() {
         gl_.DeleteFramebuffers(1, &name);
     }
     gl_.DeleteFramebuffers(1, &readFramebuffer_);
+    for (const FrameTimer& t : timers_) {
+        gl_.DeleteQueries(1, &t.query); // 0: ignored
+    }
     if (gl_.DebugMessageCallback) {
         gl_.DebugMessageCallback(nullptr, nullptr);
     }
 }
 
 bool GlesDevice::enter() {
-    if (auto r = context_->makeCurrent(nullptr); !r) {
+    if (auto r = context_->makeCurrent(window_); !r) {
         if (!lost_) {
             ENG_LOG_ERROR("{}", r.error().message);
         }
@@ -157,7 +174,22 @@ void GlesDevice::readFeatures() {
     }
     GlesFeatures& f = features_;
     f.version = context_->version();
-    // compute, storage, timerQuery: plan F10 Task 8.
+    f.compute = f.storage = f.version >= 320;
+    if (f.storage) {
+        const auto integer = [&](GLenum name) {
+            GLint v = 0;
+            gl_.GetIntegerv(name, &v);
+            return static_cast<uint32_t>(std::max(0, v));
+        };
+        f.storageBlocks = {integer(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS), integer(GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS),
+                           integer(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS), integer(GL_MAX_COMBINED_SHADER_STORAGE_BLOCKS)};
+        f.storageBindings = integer(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
+    }
+    if (gl_.GetQueryObjectui64v) {
+        GLint bits = 0; // 0: the extension is there, but no clock
+        gl_.GetQueryiv(GL_TIME_ELAPSED_EXT, GL_QUERY_COUNTER_BITS_EXT, &bits);
+        f.timerQuery = bits > 0;
+    }
     f.colorFloat = hasExtension("EXT_color_buffer_float");
     f.floatBlend = f.colorFloat && hasExtension("EXT_float_blend");
     f.floatLinear = hasExtension("OES_texture_float_linear");
@@ -225,7 +257,7 @@ void GlesDevice::fillCaps() {
     };
     DeviceCaps& c = caps_;
     c.backend = Backend::GLES;
-    c.tier = 0;
+    c.tier = features_.compute ? 1 : 0;
     c.apiVersion = std::format("{}.{}", features_.version / 100, features_.version / 10 % 10);
     c.adapterName = text(GL_RENDERER);
     c.vendorId = vendorIdOf(text(GL_VENDOR) + " " + c.adapterName);
@@ -246,6 +278,16 @@ void GlesDevice::fillCaps() {
     // A texture unit holds a texture and its sampler. The shaders are made for 16 units per stage (ReflectedResource::glslUnits).
     c.maxBindingsPerStage.texture = c.maxBindingsPerStage.sampler =
         std::min({16u, integer(GL_MAX_TEXTURE_IMAGE_UNITS), integer(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS)});
+    if (features_.compute) {
+        c.maxBindingsPerStage.cbuffer = std::min(c.maxBindingsPerStage.cbuffer, integer(GL_MAX_COMPUTE_UNIFORM_BLOCKS));
+        // The numbers of the blocks are fixed in the shader texts: the bindings limit a stage too.
+        const StorageLimits& s = c.maxStorageBuffers = features_.storageBlocks;
+        c.computeShaders = c.storageBuffers = true;
+        c.vertexStorageBuffers = vertexStorageUsable(s, features_.storageBindings);
+        c.maxBindingsPerStage.storage = std::min({s.fragment, s.compute, features_.storageBindings,
+                                                  c.vertexStorageBuffers ? s.vertex : UINT32_MAX});
+    }
+    c.timestampQueries = features_.timerQuery;
     for (const Format f : allFormats()) {
         c.formatSupport.emplace_back(f, formatCaps(f));
     }
@@ -278,6 +320,8 @@ ICommandList& GlesDevice::beginFrame() {
     }
     state_.reset(restartIndex_);
     cmdList_->begin();
+    readTimers();
+    beginTimer();
     return *cmdList_;
 }
 
@@ -288,11 +332,11 @@ Result<void> GlesDevice::submitAndWait() {
     }
     flushTransient();
     recording_ = false;
+    endTimer();
     gl_.Finish();
+    readTimers();
     drainErrors("in the frame", true);
-    if (gl_.GetGraphicsResetStatus && gl_.GetGraphicsResetStatus() != GL_NO_ERROR) {
-        lost_ = true;
-    }
+    checkReset();
     return status();
 }
 
@@ -301,12 +345,21 @@ void GlesDevice::destroy(Handle h) {
     cmdList_->invalidate();
     switch (h.type) {
     case HandleType::Buffer: buffers_.remove(h.id); break;
+    case HandleType::Swapchain:
+        if (const auto sc = swapchains_.remove(h.id)) {
+            if (sc->image) {
+                textures_.remove(sc->image.id);
+            }
+            window_ = nullptr; // it may be destroyed after this
+            enter();
+        }
+        break;
     case HandleType::Texture: textures_.remove(h.id); break;
     case HandleType::Shader: shaders_.remove(h.id); break;
     case HandleType::Pipeline: pipelines_.remove(h.id); break;
     case HandleType::Sampler: samplers_.remove(h.id); break;
     case HandleType::BindGroup: bindGroups_.remove(h.id); break;
-    default: ENG_ASSERT_MSG(false, "destroy: handle type not supported by the GLES backend yet"); break;
+    default: ENG_ASSERT_MSG(false, "destroy: unknown handle type"); break;
     }
 }
 
@@ -314,30 +367,6 @@ NativeHandles GlesDevice::nativeHandles() const {
     NativeHandles h;
     h.backend = Backend::GLES;
     return h;
-}
-
-// --- swapchains: plan F10 Task 8 --------------------------------------------------------------------
-
-namespace {
-Error noSwapchain() {
-    return Error{kExitNoBackend, "gles: swapchains are not implemented yet (plan F10 Task 8)"};
-}
-} // namespace
-
-Result<SwapchainHandle> GlesDevice::createSwapchain(const SwapchainDesc&) {
-    return std::unexpected(noSwapchain());
-}
-Result<TextureHandle> GlesDevice::acquireNextImage(SwapchainHandle) {
-    return std::unexpected(noSwapchain());
-}
-Result<void> GlesDevice::resizeSwapchain(SwapchainHandle, uint32_t, uint32_t) {
-    return std::unexpected(noSwapchain());
-}
-Result<void> GlesDevice::setSwapchainVsync(SwapchainHandle, bool) {
-    return std::unexpected(noSwapchain());
-}
-Result<void> GlesDevice::present(SwapchainHandle) {
-    return std::unexpected(noSwapchain());
 }
 
 // --- readback ---------------------------------------------------------------------------------------

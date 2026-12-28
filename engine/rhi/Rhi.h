@@ -77,6 +77,9 @@ struct DeviceDesc {
     int adapterIndex = -1;        // -1 = default adapter (Vulkan: first discrete GPU, else the first device)
     int d3d11FeatureLevelCap = 0; // 0 = highest; 0xa000 = FL10_0 (plan F2 Task 7)
     int glesVersionCap = 0;       // GLES: 0 = highest; 300 = ES 3.0 (tier 0); 320 = ES 3.2 (tier 1) (plan F10)
+    // GLES: SwapchainDesc::nativeWindow of the swapchain that will be made. A browser needs it, because a WebGL2 context belongs
+    // to one canvas for its whole life; elsewhere it can stay null (plan F10 Task 8).
+    void* nativeWindow = nullptr;
 };
 
 class ICommandList {

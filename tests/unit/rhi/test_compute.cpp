@@ -3,7 +3,7 @@
 // The shaders are shaders/test/{compute_fill,compute_probe,buffer_view}.hlsl. The RHI reads back textures only, so a
 // storage buffer is checked through buffer_view.hlsl PSMain: element y * width + x as one RGBA8 texel. Every expected
 // value is computed here from the shader's formula. The device suites run on vulkan (with synchronization validation),
-// d3d11, d3d11-warp, d3d12 and d3d12-warp (GPU-based validation); validation must stay at 0.
+// d3d11, d3d11-warp, d3d12 and d3d12-warp (GPU-based validation) and gles-es320; validation must stay at 0.
 #include "rhi/Rhi.h"
 #include "rhi/ShaderLibrary.h"
 
@@ -54,7 +54,7 @@ std::unique_ptr<IDevice> makeDevice() {
 }
 
 ShaderHandle loadShader(IDevice& d, const char* shader, const char* entry) {
-    return must(d.createShader(must(ShaderLibrary::load(shaderLibDir(), shader, entry, d.caps().backend, "default"))));
+    return must(d.createShader(must(ShaderLibrary::load(shaderLibDir(), shader, entry, d.caps(), "default"))));
 }
 
 PipelineHandle computePipeline(IDevice& d, const char* shader, const char* entry) {

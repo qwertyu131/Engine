@@ -1,5 +1,6 @@
-// OpenGL ES shaders and pipelines (plan F10 Task 7). A program is a pair of shaders: equal texts are one GL shader and equal
-// pairs one program, because linking is what costs time and many pipelines differ only in their state.
+// OpenGL ES shaders and pipelines (plan F10 Tasks 7 and 8; GlesCompute.cpp has the compute pipeline). A program is a pair of
+// shaders or one compute shader: equal texts are one GL shader and equal pairs one program, because linking is what costs time
+// and many pipelines differ only in their state.
 #include "GlesCommon.h"
 
 #include <algorithm>
@@ -71,6 +72,13 @@ Result<ShaderHandle> GlesDevice::createShader(const ShaderBlob& blob) {
     if (s.requiredTier > caps_.tier) { // the pipeline that uses it is refused with the tier named, as on D3D11
         return ShaderHandle{shaders_.add(std::move(s))};
     }
+    for (const ReflectedResource& r : s.reflection.resources) {
+        if (r.kind.starts_with("storage_") && (r.glslBlock < 0 || r.glslBlock >= int32_t(kMaxStorageBlocks))) {
+            return std::unexpected(Error{kExitUsage, std::format("gles: {}: the storage buffer {} has the binding {}, not one of 0 "
+                                                                 "to {}",
+                                                                 blob.entry, r.name, r.glslBlock, kMaxStorageBlocks - 1)});
+        }
+    }
     std::vector<uint8_t> key{static_cast<uint8_t>(blob.stage)};
     key.insert(key.end(), blob.code.begin(), blob.code.end());
     std::weak_ptr<const ShaderObject>& cached = shaderObjects_[key];
@@ -105,8 +113,8 @@ Result<ShaderHandle> GlesDevice::createShader(const ShaderBlob& blob) {
     return ShaderHandle{shaders_.add(std::move(s))};
 }
 
-Result<std::shared_ptr<const Program>> GlesDevice::link(const Shader& vs, const Shader& ps) {
-    const std::pair key{vs.object->id, ps.object->id};
+Result<std::shared_ptr<const Program>> GlesDevice::link(std::span<const Shader* const> shaders) {
+    const std::pair key{shaders.front()->object->id, shaders.size() > 1 ? shaders.back()->object->id : 0};
     std::weak_ptr<const Program>& cached = programs_[key];
     if (auto p = cached.lock()) {
         return p;
@@ -121,27 +129,29 @@ Result<std::shared_ptr<const Program>> GlesDevice::link(const Shader& vs, const 
         gl_.DeleteProgram(o->name);
         delete o;
     });
-    const std::string pair = std::format("{} + {}", vs.entry, ps.entry);
-    gl_.AttachShader(made->name, vs.object->name);
-    gl_.AttachShader(made->name, ps.object->name);
+    std::string names;
+    for (const Shader* s : shaders) {
+        names += (names.empty() ? "" : " + ") + s->entry;
+        gl_.AttachShader(made->name, s->object->name);
+    }
     gl_.LinkProgram(made->name);
     GLint linked = 0;
     gl_.GetProgramiv(made->name, GL_LINK_STATUS, &linked);
     if (!linked) {
         return std::unexpected(
-            Error{kExitValidation, std::format("gles: {} do not link: {}", pair, infoLog(gl_, made->name, true))});
+            Error{kExitValidation, std::format("gles: {} does not link: {}", names, infoLog(gl_, made->name, true))});
     }
-    label(GL_PROGRAM_KHR, made->name, pair);
+    label(GL_PROGRAM_KHR, made->name, names);
     // OpenGL ES 3.0 has no binding numbers in the text. A block or a uniform of the same name in both stages is one.
     state_.program(made->name);
-    for (const Shader* s : {&vs, &ps}) {
+    for (const Shader* s : shaders) {
         for (const ReflectedResource& r : s->reflection.resources) {
             if (r.kind == "cbuffer") {
                 const auto binding = static_cast<uint32_t>(made->blocks.size());
                 const std::string block = "type_" + r.name; // SPIRV-Cross names the block after the HLSL type
                 const GLuint index = gl_.GetUniformBlockIndex(made->name, block.c_str());
                 if (index == GL_INVALID_INDEX) {
-                    return std::unexpected(Error{kExitValidation, std::format("gles: {}: no uniform block {}", pair, block)});
+                    return std::unexpected(Error{kExitValidation, std::format("gles: {}: no uniform block {}", names, block)});
                 }
                 if (made->blocks.emplace(r.name, binding).second) {
                     gl_.UniformBlockBinding(made->name, index, binding);
@@ -158,7 +168,7 @@ Result<std::shared_ptr<const Program>> GlesDevice::link(const Shader& vs, const 
     if (made->blocks.size() > kMaxUniformBlocks || made->units.size() > kMaxUnits) {
         return std::unexpected(Error{kExitUsage, std::format("gles: {}: {} uniform blocks and {} texture units, the limits are {} "
                                                              "and {}",
-                                                             pair, made->blocks.size(), made->units.size(), kMaxUniformBlocks,
+                                                             names, made->blocks.size(), made->units.size(), kMaxUniformBlocks,
                                                              kMaxUnits)});
     }
     cached = p;
@@ -187,13 +197,13 @@ Result<PipelineHandle> GlesDevice::createGraphicsPipeline(const GraphicsPipeline
         return fail(std::format("{} colour targets, the device has {}", desc.colorFormats.size(), caps_.maxColorAttachments));
     }
     Pipeline p;
-    // One blend state for all targets: OpenGL ES 3.0 has no other.
+    // One blend state for all targets: OpenGL ES 3.0 has no other, and no pipeline of the engine needs more.
     const auto blendOf = [&](size_t i) { return i < desc.blend.size() ? desc.blend[i] : BlendState{}; };
     p.blend = blendOf(0);
     for (size_t i = 1; i < desc.colorFormats.size(); ++i) {
         const BlendState b = blendOf(i);
         if (b.enable != p.blend.enable || (b.enable && b.premultiplied != p.blend.premultiplied)) {
-            return fail("a blend state per colour target needs OpenGL ES 3.2");
+            return fail("a blend state per colour target is not supported");
         }
     }
     p.writesColor = !desc.colorFormats.empty();
@@ -229,7 +239,16 @@ Result<PipelineHandle> GlesDevice::createGraphicsPipeline(const GraphicsPipeline
     }
     p.vertexLayout = vertexLayouts_.emplace(std::move(vertexKey), static_cast<uint32_t>(vertexLayouts_.size())).first->second;
 
-    for (BindGroupLayout& l : *layouts) {
+    const Shader* const shaders[] = {vs, ps};
+    if (auto r = bindProgram(p, shaders, std::move(*layouts)); !r) {
+        return std::unexpected(r.error());
+    }
+    return PipelineHandle{pipelines_.add(std::make_shared<const Pipeline>(std::move(p)))};
+}
+
+Result<void> GlesDevice::bindProgram(Pipeline& p, std::span<const Shader* const> shaders, std::vector<BindGroupLayout>&& layouts) {
+    const auto fail = [](const std::string& what) { return std::unexpected(Error{kExitUsage, "gles: " + what}); };
+    for (BindGroupLayout& l : layouts) {
         if (l.space >= kMaxSpaces) {
             return fail(std::format("register space {} not supported", l.space));
         }
@@ -241,9 +260,9 @@ Result<PipelineHandle> GlesDevice::createGraphicsPipeline(const GraphicsPipeline
         const uint32_t space = l.space;
         p.layouts[space] = internLayout(std::move(l));
     }
-    auto program = link(*vs, *ps);
+    auto program = link(shaders);
+    drainErrors("when a pipeline was made");
     if (!program) {
-        drainErrors("in createGraphicsPipeline");
         return std::unexpected(program.error());
     }
     p.program = std::move(*program);
@@ -262,8 +281,12 @@ Result<PipelineHandle> GlesDevice::createGraphicsPipeline(const GraphicsPipeline
         p.blocks.push_back({binding, *entryOf(name, BindingKind::UniformBuffer)});
     }
     std::vector<bool> seen(p.program->units.size());
-    for (const Shader* s : {vs, ps}) {
+    for (const Shader* s : shaders) {
         for (const ReflectedResource& r : s->reflection.resources) {
+            if (r.kind.starts_with("storage_")) {
+                const auto kind = r.kind == "storage_rw" ? BindingKind::StorageBufferRW : BindingKind::StorageBuffer;
+                p.storage.push_back({static_cast<uint32_t>(r.glslBlock), *entryOf(r.name, kind)});
+            }
             for (const GlslUnit& u : r.glslUnits) {
                 const uint32_t unit = p.program->units.at(u.uniform);
                 if (seen[unit]) {
@@ -280,17 +303,7 @@ Result<PipelineHandle> GlesDevice::createGraphicsPipeline(const GraphicsPipeline
             }
         }
     }
-    drainErrors("in createGraphicsPipeline");
-    return PipelineHandle{pipelines_.add(std::make_shared<const Pipeline>(std::move(p)))};
-}
-
-Result<PipelineHandle> GlesDevice::createComputePipeline(const ComputePipelineDesc& desc) {
-    const Shader* cs = shaders_.tryGet(desc.cs.id);
-    if (!cs || cs->stage != ShaderStage::Compute) {
-        return std::unexpected(Error{kExitUsage, "gles: createComputePipeline needs a compute shader"});
-    }
-    return std::unexpected(
-        Error{kExitUsage, std::format("gles: compute shaders need OpenGL ES 3.1, the device has {}", caps_.apiVersion)});
+    return {};
 }
 
 // --- vertex arrays ----------------------------------------------------------------------------------

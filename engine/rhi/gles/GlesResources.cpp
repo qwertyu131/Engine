@@ -140,7 +140,7 @@ Result<BufferHandle> GlesDevice::createBuffer(const BufferDesc& desc, std::span<
         return fail("a buffer for indices can have no other use (WebGL2)");
     }
     if (any(desc.usage, BufferUsage::Storage) && !features_.storage) {
-        return fail(std::format("a Storage buffer needs OpenGL ES 3.1, the device has {}", caps_.apiVersion));
+        return fail(std::format("a Storage buffer needs OpenGL ES 3.2, the device has {}", caps_.apiVersion));
     }
     Buffer b;
     b.size = desc.size;

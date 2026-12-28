@@ -13,6 +13,7 @@ namespace eng::rhi::gles {
 #define ENG_GLES_PROCS(X)                                                                                                    \
     X(ActiveTexture, ACTIVETEXTURE)                                                                                          \
     X(AttachShader, ATTACHSHADER)                                                                                            \
+    X(BeginQuery, BEGINQUERY)                                                                                                \
     X(BindBuffer, BINDBUFFER)                                                                                                \
     X(BindBufferRange, BINDBUFFERRANGE)                                                                                      \
     X(BindFramebuffer, BINDFRAMEBUFFER)                                                                                      \
@@ -35,6 +36,7 @@ namespace eng::rhi::gles {
     X(DeleteBuffers, DELETEBUFFERS)                                                                                          \
     X(DeleteFramebuffers, DELETEFRAMEBUFFERS)                                                                                \
     X(DeleteProgram, DELETEPROGRAM)                                                                                          \
+    X(DeleteQueries, DELETEQUERIES)                                                                                          \
     X(DeleteSamplers, DELETESAMPLERS)                                                                                        \
     X(DeleteShader, DELETESHADER)                                                                                            \
     X(DeleteTextures, DELETETEXTURES)                                                                                        \
@@ -48,11 +50,14 @@ namespace eng::rhi::gles {
     X(DrawElementsInstanced, DRAWELEMENTSINSTANCED)                                                                          \
     X(Enable, ENABLE)                                                                                                        \
     X(EnableVertexAttribArray, ENABLEVERTEXATTRIBARRAY)                                                                      \
+    X(EndQuery, ENDQUERY)                                                                                                    \
     X(Finish, FINISH)                                                                                                        \
+    X(Flush, FLUSH)                                                                                                          \
     X(FramebufferTexture2D, FRAMEBUFFERTEXTURE2D)                                                                            \
     X(FrontFace, FRONTFACE)                                                                                                  \
     X(GenBuffers, GENBUFFERS)                                                                                                \
     X(GenFramebuffers, GENFRAMEBUFFERS)                                                                                      \
+    X(GenQueries, GENQUERIES)                                                                                                \
     X(GenSamplers, GENSAMPLERS)                                                                                              \
     X(GenTextures, GENTEXTURES)                                                                                              \
     X(GenVertexArrays, GENVERTEXARRAYS)                                                                                      \
@@ -60,10 +65,13 @@ namespace eng::rhi::gles {
     X(GetActiveUniformBlockiv, GETACTIVEUNIFORMBLOCKIV)                                                                      \
     X(GetError, GETERROR)                                                                                                    \
     X(GetFloatv, GETFLOATV)                                                                                                  \
+    X(GetFramebufferAttachmentParameteriv, GETFRAMEBUFFERATTACHMENTPARAMETERIV)                                              \
     X(GetIntegerv, GETINTEGERV)                                                                                              \
     X(GetInternalformativ, GETINTERNALFORMATIV)                                                                              \
     X(GetProgramInfoLog, GETPROGRAMINFOLOG)                                                                                  \
     X(GetProgramiv, GETPROGRAMIV)                                                                                            \
+    X(GetQueryObjectuiv, GETQUERYOBJECTUIV)                                                                                  \
+    X(GetQueryiv, GETQUERYIV)                                                                                                \
     X(GetShaderInfoLog, GETSHADERINFOLOG)                                                                                    \
     X(GetShaderiv, GETSHADERIV)                                                                                              \
     X(GetString, GETSTRING)                                                                                                  \
@@ -93,10 +101,14 @@ struct GlesProcs {
 #define ENG_GLES_MEMBER(name, type) PFNGL##type##PROC name = nullptr;
     ENG_GLES_PROCS(ENG_GLES_MEMBER)
 #undef ENG_GLES_MEMBER
+    // OpenGL ES 3.2 (GlesContext::version()); null below it.
+    PFNGLDISPATCHCOMPUTEPROC DispatchCompute = nullptr;
+    PFNGLMEMORYBARRIERPROC MemoryBarrier = nullptr;
     // Extensions; null where the context does not have them.
     PFNGLDEBUGMESSAGECALLBACKKHRPROC DebugMessageCallback = nullptr; // GL_KHR_debug
     PFNGLOBJECTLABELKHRPROC ObjectLabel = nullptr;
     PFNGLGETGRAPHICSRESETSTATUSKHRPROC GetGraphicsResetStatus = nullptr; // GL_KHR_robustness
+    PFNGLGETQUERYOBJECTUI64VEXTPROC GetQueryObjectui64v = nullptr;       // GL_EXT_disjoint_timer_query
 };
 
 // Error{3} that names the first function which is missing.

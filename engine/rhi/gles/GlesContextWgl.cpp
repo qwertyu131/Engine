@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <format>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -135,14 +136,22 @@ public:
     int version() const override { return version_; }
     void* proc(const char* name) const override { return wglProc(name); }
 
+    Result<void> checkWindow(const SwapchainDesc& desc) const override {
+        if (desc.windowSystem == WindowSystem::Default || desc.windowSystem == WindowSystem::Win32) {
+            return {};
+        }
+        return std::unexpected(Error{
+            kExitUsage, std::format("gles: createSwapchain needs a Win32 window, got {}", toString(desc.windowSystem))});
+    }
+
     Result<void> makeCurrent(void* nativeWindow) override {
         const HWND window = static_cast<HWND>(nativeWindow);
-        if (window && window != window_) {
-            const HDC dc = GetDC(window);
-            if (!dc) {
+        if (window != window_) {
+            const HDC dc = window ? GetDC(window) : nullptr;
+            if (window && !dc) {
                 return std::unexpected(Error{kExitUsage, "gles: the native window is not a window"});
             }
-            if (auto r = setPixelFormat(dc); !r) {
+            if (auto r = window ? setPixelFormat(dc) : Result<void>(); !r) {
                 ReleaseDC(window, dc);
                 return r;
             }
@@ -159,12 +168,21 @@ public:
         return {};
     }
 
-    void swap(bool vsync) override {
+    std::pair<uint32_t, uint32_t> fitWindow(uint32_t, uint32_t) override {
+        RECT r{};
+        GetClientRect(window_, &r);
+        return {static_cast<uint32_t>(r.right), static_cast<uint32_t>(r.bottom)};
+    }
+
+    Result<void> swap(bool vsync) override {
         if (swapInterval_ && vsync != vsync_) {
             swapInterval_(vsync ? 1 : 0);
             vsync_ = vsync;
         }
-        SwapBuffers(wglGetCurrentDC());
+        if (!SwapBuffers(wglGetCurrentDC())) {
+            return std::unexpected(lastError(kExitDeviceLost, "SwapBuffers"));
+        }
+        return {};
     }
 
 private:
@@ -177,6 +195,7 @@ private:
         }
         window_ = nullptr;
         windowDc_ = nullptr;
+        vsync_.reset();
     }
 
     HWND hidden_ = nullptr, window_ = nullptr;
@@ -184,7 +203,7 @@ private:
     HGLRC context_ = nullptr;
     int version_ = 0;
     SwapInterval swapInterval_ = nullptr;
-    bool vsync_ = true; // the initial interval is 1
+    std::optional<bool> vsync_; // the interval belongs to the window; empty = not set for this one
 };
 
 } // namespace

@@ -15,6 +15,14 @@ Result<GlesProcs> loadProcs(const GlesContext& context) {
     }
     ENG_GLES_PROCS(ENG_GLES_LOAD)
 #undef ENG_GLES_LOAD
+    if (context.version() >= 320) {
+        p.DispatchCompute = reinterpret_cast<PFNGLDISPATCHCOMPUTEPROC>(context.proc("glDispatchCompute"));
+        p.MemoryBarrier = reinterpret_cast<PFNGLMEMORYBARRIERPROC>(context.proc("glMemoryBarrier"));
+        missing = missing              ? missing
+                  : !p.DispatchCompute ? "glDispatchCompute"
+                  : !p.MemoryBarrier   ? "glMemoryBarrier"
+                                       : nullptr;
+    }
     if (missing) {
         return std::unexpected(Error{kExitNoBackend, std::string("gles: the driver has no ") + missing});
     }
@@ -33,6 +41,11 @@ Result<GlesProcs> loadProcs(const GlesContext& context) {
     if (extensions.find(" GL_KHR_robustness ") != std::string::npos) {
         p.GetGraphicsResetStatus =
             reinterpret_cast<PFNGLGETGRAPHICSRESETSTATUSKHRPROC>(context.proc("glGetGraphicsResetStatusKHR"));
+    }
+    if (extensions.find(" GL_EXT_disjoint_timer_query ") != std::string::npos ||
+        extensions.find(" GL_EXT_disjoint_timer_query_webgl2 ") != std::string::npos) {
+        p.GetQueryObjectui64v =
+            reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(context.proc("glGetQueryObjectui64vEXT"));
     }
     return p;
 }
