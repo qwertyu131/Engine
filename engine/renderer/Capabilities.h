@@ -64,7 +64,7 @@ struct ResolveInput {
     uint64_t splatCount = 0;
     int splatDegree = 0;
     // Plan F8 Task 9: the scene has an EXT_lights_image_based light that can be used. Not set = no scene.
-    std::optional<bool> sceneLight;
+    std::optional<bool> sceneLight = {};
 };
 
 // Rows in CapabilityTable.cpp order, then the dynamic Off rows. Never an empty detail for Fallback / Off; ids unique.
