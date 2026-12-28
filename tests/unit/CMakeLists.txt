@@ -1,5 +1,6 @@
 if(EMSCRIPTEN) # the programs run under Node, with the source tree mounted (web_pre.js; plan F10 Task 11)
     configure_file(web_pre.js.in "${CMAKE_CURRENT_BINARY_DIR}/web_pre.js" @ONLY)
+    add_compile_options(-Wall -Wextra -Werror) # all of the test programs; the library targets set their own
     add_link_options(-lnodefs.js -sFORCE_FILESYSTEM -sEXIT_RUNTIME "SHELL:--pre-js \"${CMAKE_CURRENT_BINARY_DIR}/web_pre.js\"")
 endif()
 

@@ -320,7 +320,6 @@ TEST_CASE("picking.brute_force: the same hits as a test of every triangle") {
         uint32_t node, primitive, triangle;
     };
     const auto minus = [](const D3& a, const D3& b) { return D3{a.x - b.x, a.y - b.y, a.z - b.z}; };
-    const auto cross = [](const D3& a, const D3& b) { return D3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
     const auto dot = [](const D3& a, const D3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
     struct Best {
         double t = kInf;
