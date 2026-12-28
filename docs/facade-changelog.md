@@ -64,7 +64,7 @@ With the HDR path BLEND surfaces and splats are blended in linear light, before 
 
 | Change | Why |
 |---|---|
-| `r.Lighting.Clustered = 1` has an effect on tiers 1 and 2: the lights of a pixel come from the list of its cell in a 16 x 9 x 24 grid of the view, up to 1024 lights in a scene, and `r.Lighting.MaxLights` limits the lights of a cell instead of those of an object. The default stays 0 | "clustered lighting" is ON there; tier 0 is FALLBACK "forward, 8 lights: no storage buffers" |
+| `r.Lighting.Clustered = 1` has an effect on tiers 1 and 2: the lights of a pixel come from the list of its cell in a 16 x 9 x 24 grid of the view, up to 1024 lights in a scene, and `r.Lighting.MaxLights` limits the lights of a cell instead of those of an object. The default is 1 since F8 Task 13 | "clustered lighting" is ON there; tier 0 is FALLBACK "forward, 8 lights: no storage buffers" |
 | cvar `r.Shadow.MergeCasters` (bool, default 1): on tiers 1 and 2 the shadow atlas draws the rigid opaque casters from one merged buffer | `FrameStats::shadowDraws` counts the draw commands, so it falls; the atlas is the same |
 | reference mode also sets `r.Instancing.Enable` and `r.Shadow.MergeCasters` to 0 | it draws like Sample-Viewer, one draw per object; no pixel differs |
 
@@ -81,7 +81,7 @@ With the HDR path BLEND surfaces and splats are blended in linear light, before 
 
 | Change | Why |
 |---|---|
-| `r.AO.Mode = SSAO` has an effect on tiers 1 and 2, read every frame; the capability row "ambient occlusion" is then On, on tier 0 Fallback "glTF occlusion only: T0 budget, no depth prepass". The default stays Material | contact shadows of the environment light; docs/scalability.md, "Ambient occlusion" |
+| `r.AO.Mode = SSAO` has an effect on tiers 1 and 2, read every frame; the capability row "ambient occlusion" is then On, on tier 0 Fallback "glTF occlusion only: T0 budget, no depth prepass". The default is SSAO since F8 Task 13 | contact shadows of the environment light; docs/scalability.md, "Ambient occlusion" |
 | cvars `r.AO.Radius` (0.5) and `r.AO.Intensity` (1). Reference mode forces both to the defaults | its reach in world units and its strength |
 
 ### F8 Task 11: splats through transmission
@@ -103,6 +103,8 @@ A splat brighter than 1 in linear light is cut off in that copy, as every bright
 
 | Change | Why |
 |---|---|
+| the registered defaults of `r.Lighting.Clustered` (1, was 0) and `r.AO.Mode` (SSAO, was Material); both are the values of `sg.LightingQuality` 3 | the effects of F8 are on at the default level. A host that wants the image of 1.2 sets the six cvars of `tests/golden/f08/pins.json` |
+| `sg.LightingQuality`: `r.Lighting.Clustered` 1 at the levels 2 to 4, `r.AO.Mode` SSAO at 3 and 4, `r.IBL.DiffuseMode` SH at 0 and 1 | the levels of the F8 effects; docs/scalability.md has the table |
 | `FrameStats::graphCulled` | the passes that the frame graph left out; the viewer's Frame tab shows them |
 
 ## 1.2.1 (material gaps)
