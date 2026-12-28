@@ -316,9 +316,10 @@ if(TARGET shaders)
     if(ENG_RHI_WEBGPU)
         list(APPEND rhi_backends webgpu)
     endif()
-    # Plan F10 Task 9: the files whose cases the WebGPU backend can run. Task 10 adds compute, mip generation, timestamps and
-    # swapchains (test_compute, test_generate_mips, test_gpu_time, test_pbr_spheres) and removes this filter.
-    set(rhi_filter_webgpu "--source-file=*test_triangle.cpp,*test_bind_group.cpp,*test_depth_sample.cpp,*test_texture_upload.cpp,*test_subresource.cpp,*test_cube.cpp,*test_dynamic_buffer.cpp,*test_caps.cpp,*test_webgpu.cpp")
+    # Plan F10 Task 9: these four files (11 cases) need compute, mip generation or timestamps. Task 10 implements them and
+    # removes this filter.
+    set(rhi_filter_webgpu
+        "--source-file-exclude=*test_compute.cpp,*test_generate_mips.cpp,*test_gpu_time.cpp,*test_pbr_spheres.cpp")
     foreach(b IN LISTS rhi_backends)
         add_test(NAME unit.rhi.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --no-version=true ${rhi_filter_${b}})
         set_tests_properties(unit.rhi.${b} PROPERTIES
