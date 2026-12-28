@@ -366,10 +366,11 @@ TEST_CASE("KTX2 on a device without BC: ASTC 4x4, then ETC2, then RGBA8, each cl
         std::string name;
         const DeviceCaps& caps;
         Format srgb, linear;
+        double minPsnr; // measured on the emulator: ASTC 46.3 to 68.8 dB; ETC2 the same bytes for ETC1S images, 30.6 and 31.9 for UASTC
     };
-    const Step steps[] = {{"RGBA8", none, Format::RGBA8_SRGB, Format::RGBA8_UNORM},
-                          {"ASTC 4x4", noBc, Format::ASTC_4x4_SRGB, Format::ASTC_4x4_UNORM},
-                          {"ETC2", noAstc, Format::ETC2_RGBA8_SRGB, Format::ETC2_RGBA8_UNORM}};
+    const Step steps[] = {{"RGBA8", none, Format::RGBA8_SRGB, Format::RGBA8_UNORM, 0},
+                          {"ASTC 4x4", noBc, Format::ASTC_4x4_SRGB, Format::ASTC_4x4_UNORM, 45},
+                          {"ETC2", noAstc, Format::ETC2_RGBA8_SRGB, Format::ETC2_RGBA8_UNORM, 30}};
     for (const char* model : {"FlightHelmet", "StainedGlassLamp"}) {
         const asset::ModelData m = loadModel(sampleModel(model, "glTF-KTX-BasisU"));
         const asset::Image* chosen[2] = {}; // the first image of each colour space
@@ -412,7 +413,7 @@ TEST_CASE("KTX2 on a device without BC: ASTC 4x4, then ETC2, then RGBA8, each cl
                 }
                 const double psnr = squares == 0 ? 99 : 10 * std::log10(255.0 * 255.0 * double(plain.size() / 4 * 3) / squares);
                 MESSAGE(img->uri << ": " << step.name << " against RGBA8: PSNR " << psnr << " dB");
-                CHECK(psnr >= 30);
+                CHECK(psnr >= step.minPsnr);
             }
         }
     }
