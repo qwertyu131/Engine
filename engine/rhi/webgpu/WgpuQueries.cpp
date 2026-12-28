@@ -1,6 +1,6 @@
 // IDevice::gpuFrameMs on WebGPU (plan F10 Task 10). The API writes timestamps only at the begin and the end of a pass, and which
 // pass of a frame is the last is known too late. So the frame starts and ends with an empty compute pass that writes one.
-// A browser may round the values (100 us and more).
+// A browser rounds the values (100 us and more), so a short frame can take 0 ms there. Natively that is off (WebGpuDevice.cpp).
 #include "WgpuCommon.h"
 
 #include <cstring>

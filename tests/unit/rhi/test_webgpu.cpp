@@ -546,10 +546,11 @@ TEST_CASE("webgpu: gpuFrameMs of presented frames comes with a later one, withou
         auto s = dev.present(none);
         REQUIRE_MESSAGE(s.has_value(), (s ? std::string() : s.error().message));
     }
-    MESSAGE("gpuFrameMs " << dev.gpuFrameMs());
-    dev.beginFrame(); // empty
-    REQUIRE(dev.submitAndWait().has_value());
-    CHECK(dev.gpuFrameMs() < 1.0); // the time of the last frame, not of an earlier one
+    dev.beginFrame(); // has waited for the third frame
+    const double heavy = dev.gpuFrameMs();
+    REQUIRE(dev.submitAndWait().has_value()); // an empty frame; both frames in flight are done now
+    MESSAGE("gpuFrameMs of a dispatch " << heavy << ", of an empty frame " << dev.gpuFrameMs());
+    CHECK(dev.gpuFrameMs() < heavy / 4); // the time of the last frame, not of an earlier one
 }
 
 // --- swapchain (Task 10) ---

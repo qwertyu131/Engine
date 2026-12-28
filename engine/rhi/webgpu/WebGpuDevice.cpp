@@ -267,6 +267,14 @@ Result<void> WebGpuDevice::init(const DeviceDesc& desc) {
     WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
     dd.requiredFeatureCount = features.size();
     dd.requiredFeatures = features.data();
+#if !defined(__EMSCRIPTEN__)
+    // Dawn rounds timestamps to 65,536 ns by default, as a browser does for a page: a short frame would often take 0 ms.
+    const char* const exactTime = "timestamp_quantization";
+    WGPUDawnTogglesDescriptor toggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
+    toggles.disabledToggleCount = 1;
+    toggles.disabledToggles = &exactTime;
+    dd.nextInChain = &toggles.chain;
+#endif
     dd.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowSpontaneous;
     dd.deviceLostCallbackInfo.userdata1 = share(events_);
     dd.deviceLostCallbackInfo.callback = [](WGPUDevice const*, WGPUDeviceLostReason, WGPUStringView message, void* user,
