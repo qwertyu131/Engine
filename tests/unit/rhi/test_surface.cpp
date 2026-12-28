@@ -95,6 +95,18 @@ TEST_CASE("swapchainFits: suboptimal only because the system turns the image") {
     CHECK_FALSE(swapchainFits(c, {1080, 2400}, VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR));
 }
 
+// Android answers with the size of the last presented image until the next present: after a turn that is the old size, while the
+// window already knows the new one.
+TEST_CASE("surfaceExtent: on Android the host's size wins") {
+    CHECK(surfaceExtent(caps({640, 320}, {1, 1}, {4096, 4096}), 320, 640, true).height == 640);
+    CHECK(surfaceExtent(caps({640, 320}, {1, 1}, {4096, 4096}), 9000, 640, true).width == 4096);
+    CHECK(surfaceExtent(caps({640, 320}, {1, 1}, {4096, 4096}), 0, 0, true).width == 640); // the host does not know it
+    VkSurfaceCapabilitiesKHR c = caps({640, 320});
+    c.supportedTransforms = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    c.currentTransform = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+    CHECK(swapchainFits(c, {320, 640}, VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR, true));
+}
+
 TEST_CASE("querySurfaceSupport: what the loader offers") {
     const SurfaceSupport none = querySurfaceSupport({});
     CHECK_FALSE(none.surface);

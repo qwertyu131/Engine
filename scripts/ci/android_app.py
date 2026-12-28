@@ -7,7 +7,7 @@ start         the first frame is on the screen: the model in the middle, not one
 touch         a finger turns the model, two fingers zoom it, a double tap brings the start view back
 home          20 times to the home screen and back: the same process, the window released and made again
 rotate        the screen turned and turned back: the picture has the new shape
-reopen        the system destroys the activity and starts it again in the same process
+reopen        a new activity takes the place of the old one in the same process
 --quick       only start
 Every check prints one line. After each the engine's log must hold no failure and no validation message, and the system no crash.
 Pictures go to --out; small copies of them are printed as base64, to be looked at where only the log can be read.
@@ -273,17 +273,14 @@ def check_rotate(phone, o):
 
 def check_reopen(phone, o):
     pid, frames = phone.pid(), phone.log().count("viewer: first frame presented")
-    phone.sh("settings put global always_finish_activities 1")  # "Don't keep activities" of the developer options
-    try:
-        phone.sh("input keyevent KEYCODE_HOME")
-        phone.wait("viewer: closed", 1)
-        phone.start()
-        phone.wait("viewer: first frame presented", frames + 1, seconds=240)
-    finally:
-        phone.sh("settings put global always_finish_activities 0")
+    phone.sh(f"am start -W --activity-clear-task -n {ACTIVITY}", timeout=120)
+    phone.wait("viewer: closed")
+    phone.wait("viewer: first frame presented", frames + 1, seconds=240)
     if not shows_model(phone.still("reopened")):
         raise Failed("the middle of the screen shows no model")
-    return f"process {pid} -> {phone.pid()}"
+    if phone.pid() != pid:
+        raise Failed(f"another process: {pid} -> {phone.pid()}")
+    return f"the same process {pid}"
 
 
 CHECKS = {"start": check_start, "touch": check_touch, "home": check_home, "rotate": check_rotate, "reopen": check_reopen}

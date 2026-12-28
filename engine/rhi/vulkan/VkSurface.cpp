@@ -128,8 +128,8 @@ Result<VkSurfaceKHR> createSurface([[maybe_unused]] VkInstance instance, const S
     return std::unexpected(Error{kExitNoBackend, std::string("vulkan: ") + toString(system) + " windows are not supported yet"});
 }
 
-VkExtent2D surfaceExtent(const VkSurfaceCapabilitiesKHR& caps, uint32_t wantedWidth, uint32_t wantedHeight) {
-    if (caps.currentExtent.width != UINT32_MAX) {
+VkExtent2D surfaceExtent(const VkSurfaceCapabilitiesKHR& caps, uint32_t wantedWidth, uint32_t wantedHeight, bool hostKnows) {
+    if (caps.currentExtent.width != UINT32_MAX && !(hostKnows && wantedWidth > 0 && wantedHeight > 0)) {
         return caps.currentExtent;
     }
     return {std::clamp(wantedWidth, caps.minImageExtent.width, caps.maxImageExtent.width),
@@ -150,8 +150,9 @@ VkSurfaceTransformFlagBitsKHR pickPreTransform(const VkSurfaceCapabilitiesKHR& c
                                                                                   : caps.currentTransform;
 }
 
-bool swapchainFits(const VkSurfaceCapabilitiesKHR& caps, VkExtent2D extent, VkSurfaceTransformFlagBitsKHR preTransform) {
-    const VkExtent2D now = surfaceExtent(caps, extent.width, extent.height);
+bool swapchainFits(const VkSurfaceCapabilitiesKHR& caps, VkExtent2D extent, VkSurfaceTransformFlagBitsKHR preTransform,
+                   bool hostKnows) {
+    const VkExtent2D now = surfaceExtent(caps, extent.width, extent.height, hostKnows);
     return caps.currentTransform != preTransform && pickPreTransform(caps) == preTransform && now.width == extent.width &&
            now.height == extent.height;
 }

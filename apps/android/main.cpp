@@ -21,6 +21,7 @@
 #include <sys/system_properties.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -382,7 +383,23 @@ private:
 
 void android_main(android_app* app) {
     sendOutputToLog();
+    const auto poll = [app](int timeoutMs) {
+        android_poll_source* source = nullptr;
+        if (ALooper_pollOnce(timeoutMs, nullptr, nullptr, reinterpret_cast<void**>(&source)) >= 0 && source) {
+            source->process(app, source);
+        }
+    };
+    // Android can start a new activity in this process before it ends the old one, whose thread still uses the settings and the
+    // copied data. The events must go on meanwhile: the system waits for some of them.
+    static std::atomic<bool> busy{false};
+    while (busy.exchange(true)) {
+        if (app->destroyRequested) {
+            return;
+        }
+        poll(20);
+    }
     const eng::Result<void> result = App(app).run();
+    busy = false;
     if (!result) {
         const std::string line = "viewer: failed (" + std::to_string(result.error().exitCode) + "): " + result.error().message;
         __android_log_write(ANDROID_LOG_ERROR, "engine", line.c_str());
@@ -390,9 +407,6 @@ void android_main(android_app* app) {
     }
     // The system waits for this thread's answers until the activity is gone.
     while (!app->destroyRequested) {
-        android_poll_source* source = nullptr;
-        if (ALooper_pollOnce(-1, nullptr, nullptr, reinterpret_cast<void**>(&source)) >= 0 && source) {
-            source->process(app, source);
-        }
+        poll(-1);
     }
 }

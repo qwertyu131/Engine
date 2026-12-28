@@ -41,8 +41,9 @@ void appendSurfaceExtensions(const SurfaceSupport& s, std::vector<const char*>& 
 Result<VkSurfaceKHR> createSurface(VkInstance instance, const SurfaceSupport& s, const SwapchainDesc& desc);
 
 // The size of the swapchain images: currentExtent, or the wanted size clamped to the surface's limits when the surface has no
-// size of its own (currentExtent 0xFFFFFFFF, Wayland).
-VkExtent2D surfaceExtent(const VkSurfaceCapabilitiesKHR& caps, uint32_t wantedWidth, uint32_t wantedHeight);
+// size of its own (currentExtent 0xFFFFFFFF, Wayland). hostKnows: the wanted size, when there is one, also wins over the
+// surface's. That is for Android, whose surface has the size of the last presented image: the old one after a turn.
+VkExtent2D surfaceExtent(const VkSurfaceCapabilitiesKHR& caps, uint32_t wantedWidth, uint32_t wantedHeight, bool hostKnows = false);
 
 // Plan F11 Task 3. OPAQUE, else INHERIT (Android's only one: the window has an opaque format), else the lowest bit.
 VkCompositeAlphaFlagBitsKHR pickCompositeAlpha(VkCompositeAlphaFlagsKHR supported);
@@ -52,6 +53,7 @@ VkSurfaceTransformFlagBitsKHR pickPreTransform(const VkSurfaceCapabilitiesKHR& c
 
 // After VK_SUBOPTIMAL_KHR: true when a new swapchain would be the same as the one with this extent and transform, because the
 // only difference to the surface is that the system turns the image.
-bool swapchainFits(const VkSurfaceCapabilitiesKHR& caps, VkExtent2D extent, VkSurfaceTransformFlagBitsKHR preTransform);
+bool swapchainFits(const VkSurfaceCapabilitiesKHR& caps, VkExtent2D extent, VkSurfaceTransformFlagBitsKHR preTransform,
+                   bool hostKnows = false);
 
 } // namespace eng::rhi::vk

@@ -26,6 +26,14 @@ VkFormat swapchainFormat(Format f) {
     }
 }
 
+bool hostKnowsSize(const SwapchainDesc& d) { // surfaceExtent (VkSurface.h)
+#if defined(__ANDROID__)
+    return d.windowSystem == WindowSystem::Default || d.windowSystem == WindowSystem::AndroidNative;
+#else
+    return d.windowSystem == WindowSystem::AndroidNative;
+#endif
+}
+
 const char* presentModeName(VkPresentModeKHR m) {
     switch (m) {
     case VK_PRESENT_MODE_FIFO_KHR: return "FIFO";
@@ -143,7 +151,7 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
     if (const VkResult r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, sc.surface, &caps); r != VK_SUCCESS) {
         return std::unexpected(vkError("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", r));
     }
-    const VkExtent2D extent = surfaceExtent(caps, width, height);
+    const VkExtent2D extent = surfaceExtent(caps, width, height, hostKnowsSize(sc.desc));
     sc.outOfDate = false;
     if (extent.width == 0 || extent.height == 0) {
         // Minimised: no images until a resize to a non-zero size.
@@ -244,7 +252,7 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
 bool VulkanDevice::stillFits(const Swapchain& sc) const {
     VkSurfaceCapabilitiesKHR caps{};
     return vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, sc.surface, &caps) == VK_SUCCESS &&
-           swapchainFits(caps, {sc.desc.width, sc.desc.height}, sc.preTransform);
+           swapchainFits(caps, {sc.desc.width, sc.desc.height}, sc.preTransform, hostKnowsSize(sc.desc));
 }
 
 Result<TextureHandle> VulkanDevice::acquireNextImage(SwapchainHandle handle) {
