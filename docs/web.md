@@ -1,7 +1,7 @@
 # Web build
 
-The engine libraries compile to WebAssembly with a pinned Emscripten (plan F10 Task 11). There is no web backend and no
-browser viewer yet: plan F10 Tasks 7 to 16.
+The engine libraries compile to WebAssembly with a pinned Emscripten (plan F10 Task 11). The WebGPU backend runs
+in Firefox (its tests, Task 12b). There is no WebGL2 backend and no browser viewer yet: plan F10 Tasks 7 to 16.
 
 ## Tools
 
@@ -29,8 +29,9 @@ tests need the assets of `scripts/fetch_assets.py`.
 
 CMake 4.2.0 to 4.2.5 and 4.3.0 to 4.3.2 print a warning of Emscripten about shared libraries. The build has none.
 
-The presets set `ENG_RHI_WEBGPU` or `ENG_RHI_GLES`. CMake reports them as unused until the backends exist. Shaders are not
-compiled here: the web build takes its shader packs from a host build.
+The presets set `ENG_RHI_WEBGPU` or `ENG_RHI_GLES`. Shaders are not compiled here: the web build takes them from a host build
+with `ENG_RHI_WEBGPU` or `ENG_WEB_SHADERS` ON. `ENG_HOST_BUILD_DIR` names it (default `build/win-msvc`). The tests read its
+`shaders/wgsl.shaderpack` and `shaders_rhi_test/` when they run, so build the host first; a missing file is a failure.
 
 ## How it is built
 
@@ -67,7 +68,8 @@ stay in the memory file system.
 | `unit.scene.picking`: brute force comparison | threads for speed only | the same work, on the calling thread |
 | `unit.renderer.ibl_cpu`: 1 thread against 8 | threads | both sides use the calling thread, so the bytes are equal by construction; the native run is the real check |
 | `unit.asset.conformance` | starts the glTF-Validator | not registered; the native run covers the loader |
-| golden, shader compiler, RHI and renderer tests | processes, host tools, a GPU | not registered; in the browser from plan F10 Tasks 12b and 15 |
+| golden, shader compiler and renderer tests | processes, host tools, a GPU | not registered; in the browser from plan F10 Task 15 |
+| RHI suites | a GPU | `web.rhi.webgpu` in Firefox, see below; the WebGL2 half comes with plan F10 Tasks 7 and 8 |
 
 A test selector that matches nothing passes in CTest. Use `--no-tests=error`. The core suites are `unit.log`, `unit.assert`,
 `unit.cvar`, `unit.jobs`, `unit.golden`, `unit.headless` and `unit.all`; there is no `unit.core`.
@@ -84,13 +86,34 @@ python scripts/run_medium.py --timeout 900 --temp build/f10/tmp -- node tools/we
 
 - Link the program with `eng_web_program(<target>)` and register it with `eng_add_web_test(...)`, both in
   `cmake/WebTest.cmake`. The tests have the CTest label `browser`.
-- `--assets <dir>` (more than once) copies files into the memory file system, `--out <dir>` copies the program's files back,
+- `--assets <dir or file>` (more than once) copies files into the memory file system, `--out <dir>` copies the program's files back,
   both at their absolute host path. Paths in the program arguments have to be absolute.
 - The first line on stderr, `web: {...}`, is the report: Firefox version, mode, `isFallbackAdapter`, WebGL2 renderer, limits.
 - `--mode auto` takes the first mode of `launch.mjs` that has the hardware adapter.
 - Exit codes of the harness: 77 = no Firefox or no hardware adapter, with the reason (CTest: Skipped); 124 = `--timeout`; 1 =
   a trap, an uncaught exception, an error in a callback, or a Firefox that ended or did not start; 2 = usage error.
 - The program is entered once, through `main`. Each run has a new profile, which is deleted afterwards.
+- `eng_add_web_test(... REQUIRED ...)` makes exit 77 a failure instead of Skipped.
+
+## RHI suites in Firefox
+
+```
+python scripts/run_medium.py --timeout 1200 --temp build/f10/tmp -- ctest --test-dir build/web-webgpu -R web.rhi --no-tests=error -V
+```
+
+`web.rhi.webgpu` runs `rhi_unit_tests --rhi-backend=webgpu`: the same cases as the native `unit.rhi.webgpu`, and one more for
+the browser. It is `REQUIRED`: without Firefox, without the hardware adapter or without a device it fails. The window cases use
+the canvas of the page and read what it shows. What differs from the native Dawn, and what the backend does about it:
+
+| In the browser | In the code |
+|---|---|
+| WGSL has no `precise`; the compiler fuses and reorders float operations | `shaders/common/exact.hlsli`, only for `wgsl` |
+| The port gives `WGPU_QUERY_SET_INDEX_UNDEFINED` to the browser as a number, a validation error | each timer pass writes both timestamps (`WgpuQueries.cpp`) |
+| The validation error of a shader has no text of the compiler | `createShader` adds the messages of `getCompilationInfo` |
+| The port sets `onuncapturederror` on a lost device again, and Firefox then never frees it: a page gets 64 devices | `engFreeWhenLost` (`WebGpuDevice.cpp`) |
+| A surface texture is there or an error, never "Outdated" | the retry is tested with `failSurface` (`WgpuTesting.h`) |
+
+A GPU time of 0 fails two cases (`gpuFrameMs ...`); Firefox 162 does not round the timestamps.
 
 Needed: Puppeteer in `tools/refgen` (`npm ci` there), or `ENG_REFGEN_DIR` with the `tools/refgen` of another tree. Tests of the
 harness: CTest `web.harness` and `web.program`, or `node --test "tools/webtest/test_*.mjs"` with a built `web_test_program`.

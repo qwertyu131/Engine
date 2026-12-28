@@ -237,6 +237,14 @@ endif()
 # rhi_unit_tests needs the shader library of the `shaders` build step (built first). One ctest entry
 # per backend configuration; a backend that is compiled in but absent on the machine reports ctest
 # "Skipped" with the reason (exit 77), a missing validation layer is a failure (tests/unit/rhi/test_main.cpp).
+# The web build has no shader compiler: its program reads the shaders of a host build when it runs (plan F10 Task 12b).
+if(EMSCRIPTEN)
+    set(ENG_HOST_BUILD_DIR "${PROJECT_SOURCE_DIR}/build/win-msvc" CACHE PATH
+        "Host build with ENG_RHI_WEBGPU or ENG_WEB_SHADERS ON: the browser tests read its shaders/ and shaders_rhi_test/")
+    set(ENG_SHADER_LIB_DIR "${ENG_HOST_BUILD_DIR}/shaders")
+    set(ENG_RHI_TEST_SHADER_DIR "${ENG_HOST_BUILD_DIR}/shaders_rhi_test")
+    set(ENG_WGSL_TEST_REFLECTION "${ENG_HOST_BUILD_DIR}/shaders_wgsl_test/pbr.PSMain.wgsl.refl.json")
+endif()
 if(TARGET shaders)
     # Plan F10 Task 2: no change may touch an existing shader output. Reads the library that the `shaders` step made. After a
     # wanted change of a shader: shader_digest.py --write (plan F10, section 3, says from which tree). The ASan build
@@ -273,7 +281,9 @@ if(TARGET shaders)
         COMMENT "Compiling pbr PSMain for wgsl (${ENG_WGSL_TEST_REFLECTION})"
         VERBATIM)
     add_custom_target(rhi_test_shaders DEPENDS "${ENG_RHI_TEST_SHADER_DIR}/.stamp" "${ENG_WGSL_TEST_REFLECTION}")
+endif()
 
+if(TARGET shaders OR (EMSCRIPTEN AND ENG_RHI_WEBGPU))
     add_executable(rhi_unit_tests
         rhi/test_main.cpp
         rhi/RhiTestEnv.h
@@ -309,10 +319,12 @@ if(TARGET shaders)
         ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
         ENG_TEST_RHI_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/rhi/data"
         ENG_TEST_CAPS_DIR="${PROJECT_SOURCE_DIR}/docs/caps")
-    add_dependencies(rhi_unit_tests shaders rhi_test_shaders)
     if(MSVC)
         target_compile_options(rhi_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
+endif()
+if(TARGET shaders)
+    add_dependencies(rhi_unit_tests shaders rhi_test_shaders)
     add_test(NAME unit.rhi.shaderlib COMMAND rhi_unit_tests --no-version=true)
     # Plan F5 Task 3: the backend-independent caps suite on its own (capsFromJson / capsToJson, docs/caps), so
     # `ctest -R unit.rhi.caps` selects it; unit.rhi.shaderlib runs it too.
@@ -1097,6 +1109,15 @@ if(EMSCRIPTEN)
         FAIL_REGULAR_EXPRESSION "tests 0[\r\n]") # a pattern without a match passes in Node
     if(ENG_RHI_WEBGPU)
         eng_add_web_test(NAME web.program TARGET web_test_program BACKEND webgpu ARGS exit 0)
+        # The complete RHI suites, the ones of unit.rhi.webgpu.
+        set(_models "${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+        eng_web_program(rhi_unit_tests)
+        eng_add_web_test(NAME web.rhi.webgpu TARGET rhi_unit_tests BACKEND webgpu REQUIRED TIMEOUT 900
+            ASSETS "${ENG_SHADER_LIB_DIR}/wgsl.shaderpack" "${ENG_RHI_TEST_SHADER_DIR}"
+                "${PROJECT_SOURCE_DIR}/tests/assets/f02/cube_faces.png" "${PROJECT_SOURCE_DIR}/tests/assets/f03/colorspace"
+                "${_models}/TextureLinearInterpolationTest/glTF" "${_models}/FlightHelmet/glTF-KTX-BasisU"
+            ARGS --rhi-backend=webgpu --no-version=true --no-colors=true)
+        set_tests_properties(web.rhi.webgpu PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     else()
         eng_add_web_test(NAME web.program TARGET web_test_program BACKEND webgl2 ARGS exit 0)
     endif()

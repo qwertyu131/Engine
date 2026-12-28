@@ -2,12 +2,13 @@
 //
 //   python scripts/run_medium.py --timeout 900 --temp build/f10/tmp -- node tools/webtest/run.mjs \
 //     --module build/web-webgpu/tests/unit/<program>.js --backend webgpu|webgl2 [--mode auto|<mode of launch.mjs>]
-//     [--assets <dir>]... [--out <dir>] [--timeout <s>] [--firefox <exe>] -- <program arguments>
+//     [--assets <dir or file>]... [--out <dir>] [--timeout <s>] [--firefox <exe>] -- <program arguments>
 //
 // The program is linked with eng_web_program() of cmake/WebTest.cmake. Its stdout and stderr are passed on line by line; the
 // lines of this script start with "web: " and go to stderr, the first one is the report of the browser and its GPU.
 //
-// --assets  every file below the directory is copied into the memory file system of the program, at its absolute path
+// --assets  the file, or every file below the directory, is copied into the memory file system of the program, at its
+//           absolute path
 // --out     what the program wrote below this directory (absolute path) is copied back, also after a failure
 // --timeout seconds for everything (default 300)
 // --mode    auto (default): the first mode in which the hardware adapter is there
@@ -91,8 +92,8 @@ class TimeoutError extends Error {}
 class CrashError extends Error {}
 
 async function runProgram(o) {
-  const files = o.assets.flatMap((dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter((e) => e.isFile()).map((e) => path.resolve(e.parentPath, e.name)));
+  const files = o.assets.flatMap((asset) => (fs.statSync(asset).isFile() ? [path.resolve(asset)]
+    : fs.readdirSync(asset, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.resolve(e.parentPath, e.name))));
   const text = new TextOrder((l) => (l.err ? process.stderr : process.stdout).write(`${l.text}\n`));
   let finished;
   const result = new Promise((resolve) => { finished = resolve; });

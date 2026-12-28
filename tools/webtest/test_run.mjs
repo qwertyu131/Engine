@@ -185,6 +185,19 @@ test('files go in and come out at the paths of the host', async (t) => {
   assert.deepEqual(fs.readdirSync(out), ['new']); // not the assets
 });
 
+test('--assets takes one file too, without the files beside it', async (t) => {
+  const dir = temp(t);
+  const file = path.join(dir, 'one.bin'), other = path.join(dir, 'other.bin');
+  for (const f of [file, other]) fs.writeFileSync(f, 'x');
+  const out = path.join(dir, 'out');
+  const unix = (p) => p.replaceAll('\\', '/');
+  const copy = (from) => run(['--assets', file, '--out', out], 'copy', unix(from), unix(path.join(out, 'a')));
+  const r = await copy(file);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(fs.readFileSync(path.join(out, 'a'), 'utf8'), 'x');
+  assert.match((await copy(other)).stderr, /cannot read/);
+});
+
 test('after a timeout: exit 124, the output so far, no process and no profile left', async () => {
   const { child, r, done } = start(['--timeout', '60'], ['hang']);
   while (!r.stdout.includes('before the hang') && child.exitCode === null) await new Promise((resolve) => { setTimeout(resolve, 100); });
