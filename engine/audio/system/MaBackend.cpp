@@ -282,7 +282,10 @@ public:
                                                                   : std::string()});
         return {};
     }
-    void closeCapture() override { capture_.reset(); }
+    void closeCapture() override {
+        capture_.reset();
+        dropCaptureEvents(events_);
+    }
 
     MicPermission microphonePermission() override { return permission_->state(); }
     void requestMicrophone() override {

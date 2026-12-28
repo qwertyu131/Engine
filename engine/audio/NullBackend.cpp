@@ -26,7 +26,7 @@ public:
         events_.push_back({BackendEvent::Type::CaptureFailed, CaptureFailure::NoDevice, "microphone: no input device"});
         return {};
     }
-    void closeCapture() override {}
+    void closeCapture() override { dropCaptureEvents(events_); }
     MicPermission microphonePermission() override { return MicPermission::NotRequired; }
     void requestMicrophone() override { events_.push_back({BackendEvent::Type::Permission, {}, {}}); }
 

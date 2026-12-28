@@ -22,6 +22,7 @@ struct FakeBackend final : IBackend {
     MicPermission answer = MicPermission::Granted; // of requestMicrophone
     bool answerRequests = true;                    // false: the prompt is never answered
     std::optional<CaptureFailure> nextOpenFails;   // the next openCapture is refused
+    bool answerOpens = true;                       // false: openCapture is not answered yet, as on the web
 
     // --- what the library did
     int captureOpens = 0, captureCloses = 0, outputOpens = 0, outputCloses = 0, permissionRequests = 0;
@@ -98,10 +99,15 @@ struct FakeBackend final : IBackend {
             return {};
         }
         capture = request;
-        emit({BackendEvent::Type::CaptureStarted, {}, {}});
+        if (answerOpens) {
+            emit({BackendEvent::Type::CaptureStarted, {}, {}});
+        }
         return {};
     }
-    void closeCapture() override { captureCloses += std::exchange(capture, std::nullopt).has_value(); }
+    void closeCapture() override {
+        captureCloses += std::exchange(capture, std::nullopt).has_value();
+        dropCaptureEvents(events_);
+    }
     MicPermission microphonePermission() override { return permission; }
     void requestMicrophone() override {
         ++permissionRequests;

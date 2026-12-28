@@ -1035,6 +1035,17 @@ TEST_CASE("miniaudio Null: the microphone gives zeros, and only openCapture open
     CHECK(heard.wrongCalls == 0);
     CHECK(poll() == 0);
 
+    heard.forbidden = false; // closed before the event was fetched: it is dropped, nobody can tell whose it is
+    REQUIRE(backend.openCapture(captureInto(heard)));
+    backend.closeCapture();
+    CHECK(poll() == 0);
+    REQUIRE(backend.openCapture(captureInto(heard, "no id")));
+    backend.requestMicrophone();
+    backend.closeCapture();
+    REQUIRE(poll() == 1);
+    CHECK(events[0].type == BackendEvent::Type::Permission);
+    heard.forbidden = true;
+
     REQUIRE(backend.openCapture(captureInto(heard, "no id"))); // never another microphone than the named one
     REQUIRE(poll() == 1);
     CHECK(events[0].type == BackendEvent::Type::CaptureFailed);
@@ -1046,6 +1057,18 @@ TEST_CASE("miniaudio Null: the microphone gives zeros, and only openCapture open
     REQUIRE(poll() == 1);
     CHECK(events[0].type == BackendEvent::Type::Permission);
     CHECK(poll() == 0);
+}
+
+TEST_CASE("Output::Null: closeCapture drops the refusal that nobody has fetched") {
+    const auto backend = createNullBackend(48000, 2);
+    Pulled heard;
+    std::vector<BackendEvent> events;
+    REQUIRE(backend->openCapture(captureInto(heard)));
+    backend->requestMicrophone();
+    backend->closeCapture();
+    backend->poll(0, events);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].type == BackendEvent::Type::Permission);
 }
 
 TEST_CASE("miniaudio Null: a whole Audio, and an output id that is none") {

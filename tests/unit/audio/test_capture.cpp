@@ -304,6 +304,43 @@ TEST_CASE("one capture at a time; its life") {
     CHECK(mic->appliedProcessing() == "browser: echo, noise");
 }
 
+TEST_CASE("events of a closed capture do not reach the next one") {
+    for (const char* left : {"started", "refused", "failed", "lost"}) {
+        CAPTURE(left);
+        const std::string name = left;
+        auto [audio, fake] = make();
+        REQUIRE(audio);
+        fake->answerOpens = name == "started";
+        if (name == "refused") {
+            fake->nextOpenFails = CaptureFailure::DeviceBusy;
+        }
+        Capture* old = openMic(*audio);
+        if (name == "failed") {
+            fake->failCapture(CaptureFailure::PermissionDenied);
+        } else if (name == "lost") {
+            fake->loseCapture();
+        }
+        audio->requestMicrophone(); // its answer belongs to no capture
+        audio->closeCapture(old);   // before an update has fetched the event
+
+        fake->answerOpens = false;
+        Capture* mic = openMic(*audio);
+        audio->update(0.01);
+        audio->update(0.01);
+        CHECK(mic->state() == CaptureState::Opening);
+        CHECK(mic->failure() == CaptureFailure::None);
+        CHECK(fake->capture);
+        const auto events = audio->takeEvents();
+        CHECK(countEvents(events, EventType::CaptureStarted) == 0);
+        CHECK(countEvents(events, EventType::CaptureFailed) == 0);
+        CHECK(countEvents(events, EventType::MicPermissionChanged) == 1);
+
+        fake->emit({BackendEvent::Type::CaptureStarted, {}, {}}); // its own
+        audio->update(0.01);
+        CHECK(mic->state() == CaptureState::Running);
+    }
+}
+
 TEST_CASE("bad descriptions, no devices, an unknown device in the ini") {
     auto [audio, fake] = make();
     REQUIRE(audio);

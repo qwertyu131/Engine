@@ -9,6 +9,9 @@
 // Errors: an open function gives an Error only when nothing was started and no event will follow. A capture that the system
 // refuses, now or while it runs, is a CaptureFailed event with its CaptureFailure, also when the system says so at once: the web
 // can only answer later, and the callers see one way.
+//
+// closeCapture drops the capture events (CaptureStarted, CaptureFailed, CaptureStopped) that `poll` has not handed out yet: an event
+// does not say which capture it belongs to, and it must not reach the next one (plan F17, D30).
 #include <engine/audio/Audio.h>
 
 #include <cstdint>
@@ -54,6 +57,14 @@ struct BackendEvent {
     CaptureFailure failure{};
     std::string text;
 };
+
+// What closeCapture does to the events that wait in a backend.
+inline void dropCaptureEvents(std::vector<BackendEvent>& waiting) {
+    using Type = BackendEvent::Type;
+    std::erase_if(waiting, [](const BackendEvent& e) {
+        return e.type == Type::CaptureStarted || e.type == Type::CaptureFailed || e.type == Type::CaptureStopped;
+    });
+}
 
 class IBackend {
 public:
