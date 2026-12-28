@@ -2,7 +2,8 @@
 # viewer.timeline.{vulkan,d3d11}; plan F6 Task 9: viewer.material.{vulkan,d3d11}; plan F6b Task 5:
 # viewer.splats.{vulkan,d3d11,d3d12}; plan F16 Task 7: viewer.interact.{vulkan,d3d11,d3d12}; plan F8 Task 13:
 # viewer.compare.*, viewer.post.{vulkan,d3d11,d3d12}; plan F4 Task 7:
-# viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers), driven by
+# viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers; plan F12 Task 9: viewer.script_input.vulkan, the only
+# one on Linux before Task 10), driven by
 # tests/viewer/run_viewer.py (pixel checks on the screenshots; a run that does not exit within 60 s is
 # reported as a hang, never killed). The viewer opens a real window on the desktop.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)

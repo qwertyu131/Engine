@@ -114,7 +114,7 @@ Checks:
     script_input  plan F12 Task 9 (Windows and Linux): the input actions of --script, without a message to the window (Box.glb,
             r.Viewer.ShowUI=0). `drag:300,300,420,300@20;shot:<png>@40` turns the camera: more than 5 % of the pixels differ from
             the run without the drag; a `key:F` after it fits the camera again: the image is that of the run without the drag.
-            `click:` on the checkbox of r.Viewer.ShowUI takes the panels away. `drop:<Box.glb>@10` over the built-in cube logs
+            Panels are drawn, and a `click:` on the checkbox of r.Viewer.ShowUI takes them away. `drop:<Box.glb>@10` over the built-in cube logs
             what a real drop does. An unknown action, key or position is exit 2.
 Every run on Windows has --marked-input: the viewer takes only the mouse messages that this script marks, so the real mouse
 cursor may rest over its window. An unmarked move before each posted mouse message shows it.
@@ -1436,6 +1436,7 @@ def check_script_input(base: list[str], work: Path) -> int:
     images = {}
     for name, extra, script in (("still", [str(box), *noui], ""), ("drag", [str(box), *noui], f"{drag};"),
                                 ("dragfit", [str(box), *noui], f"{drag};key:F@32;"),
+                                ("panels", ["--size", "800x600"], ""),
                                 ("click", ["--size", "800x600"], f"click:{CHECKBOX[0]},{CHECKBOX[1]}@20;"),
                                 ("drop", noui, f"drop:{box}@10;")):
         shot = work / f"script_{name}.png"
@@ -1459,14 +1460,17 @@ def check_script_input(base: list[str], work: Path) -> int:
         return sum(a[i:i + 4] != b[i:i + 4] for i in range(0, w * h * 4, 4)) / (w * h)
 
     moved, fitted = changed("drag"), changed("dragfit")
-    probe = pixel(work / "script_click.png", *UI_PROBE)
+    shown, probe = pixel(work / "script_panels.png", *UI_PROBE), pixel(work / "script_click.png", *UI_PROBE)
     print(f"script_input: {moved:.1%} of the pixels changed after the drag, {fitted:.1%} after the drag and F, "
-          f"probe {UI_PROBE} after the click {probe}")
+          f"probe {UI_PROBE} without a click {shown}, after it {probe}")
     if moved <= 0.05:
         print("FAIL: the drag changed 5 % of the pixels or less")
         return 1
     if fitted != 0:
         print("FAIL: F did not bring the camera back")
+        return 1
+    if all(abs(shown[c] - BACKGROUND[c]) <= 3 for c in range(3)):
+        print("FAIL: without the click the probe is the background: there are no panels")
         return 1
     if any(abs(probe[c] - BACKGROUND[c]) > 3 for c in range(3)):
         print("FAIL: the panels are still drawn: the click did not turn r.Viewer.ShowUI off")
