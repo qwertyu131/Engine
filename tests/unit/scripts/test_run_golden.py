@@ -1165,6 +1165,196 @@ class InteractCaseKeysTest(unittest.TestCase):
         self.assertEqual((st["a"]["status"], st["a"]["reason"]), ("FAIL", "no-hash"))
 
 
+class FilterFakeRun(KeysFakeRun):
+    """KeysFakeRun whose golden applies the batch's thresholdFlip to `flips` (as the real one does)."""
+
+    def __call__(self, cmd, **kw):
+        res = super().__call__(cmd, **kw)
+        if cmd[0] == "golden":
+            limits = {c["name"]: c.get("thresholdFlip", 0.05) for c in
+                      json.loads(Path(cmd[cmd.index("--manifest") + 1]).read_text(encoding="utf-8"))["cases"]}
+            results = Path(cmd[cmd.index("--out") + 1], "results.json")
+            data = json.loads(results.read_text(encoding="utf-8"))
+            for c in data["cases"]:
+                if c["flipMean"] > limits[c["name"]]:
+                    c.update(status="FAIL", reason="over-threshold")
+                    res.returncode = 1
+            results.write_text(json.dumps(data), encoding="utf-8")
+        return res
+
+
+class FilterTest(unittest.TestCase):
+    """Plan F12 Task 8: --backends, --only and --adapter-overrides (the committed goldens on lavapipe)."""
+
+    LAVAPIPE = {"vulkan": ("llvmpipe (LLVM 21.1.8, 256 bits)", "1.4.335"), "d3d11": ("llvmpipe", "11_1")}
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="eng-rg-"))
+        self.golden_dir = self.tmp / "tests" / "golden"
+        (self.golden_dir / "fx").mkdir(parents=True)
+        self._orig = (rg.find_exe, rg.subprocess.run, rg.GOLDEN_DIR, rg.current_commit)
+        rg.find_exe = lambda build_dir, subdir, name, config: Path(name)
+        rg.GOLDEN_DIR = self.golden_dir
+        rg.current_commit = lambda: "def5678"
+
+    def tearDown(self):
+        rg.find_exe, rg.subprocess.run, rg.GOLDEN_DIR, rg.current_commit = self._orig
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    PAIR = [render_case("a.vulkan"), render_case("a.d3d11", backend="d3d11"),
+            {"name": "a.vulkan_vs_d3d11", "test": "a.vulkan", "compareWith": "a.d3d11", "thresholdFlip": 0.01,
+             "thresholdReason": "x"}]
+
+    def write_hashes(self, names: list[str]) -> None:
+        import hashlib
+        black = hashlib.sha256(png_rgba(4, 4, bytes(64))).hexdigest()
+        (self.golden_dir / "fx" / "render_hashes.txt").write_text(
+            "\n".join([HashBaselineTest.HEADER] + [f"{black}  {n}" for n in sorted(names)]) + "\n", encoding="utf-8")
+
+    def overrides(self, overrides: dict, **kw) -> str:
+        path = self.tmp / "lavapipe.json"
+        path.write_text(json.dumps({"comment": "test", "adapter": "llvmpipe*", "smoke": [], "overrides": overrides, **kw}),
+                        encoding="utf-8")
+        return str(path)
+
+    def main(self, cases: list[dict], fake, *args: str) -> tuple[int, dict, str]:
+        import contextlib
+        import io
+        (self.golden_dir / "fx" / "cases.json").write_text(json.dumps({"phase": "fx", "cases": cases}), encoding="utf-8")
+        rg.subprocess.run = fake
+        so = io.StringIO()
+        with contextlib.redirect_stdout(so), contextlib.redirect_stderr(so):
+            rc = rg.main(["--phase", "fx", "--build-dir", str(self.tmp), "--out-dir", str(self.tmp / "out"), *args])
+        results = self.tmp / "out" / "results.json"
+        res = json.loads(results.read_text(encoding="utf-8")) if results.is_file() else {"cases": []}
+        results.unlink(missing_ok=True)
+        return rc, res, so.getvalue()
+
+    def names(self, res: dict) -> list[str]:
+        return [c["name"] for c in res["cases"]]
+
+    def test_backends_filter_lists_what_was_not_run(self):
+        fake = FilterFakeRun()
+        rc, res, log = self.main(self.PAIR, fake, "--backends", "vulkan")
+        self.assertEqual(rc, 0, log)
+        self.assertEqual(self.names(res), ["a.vulkan"])
+        self.assertEqual((res["notRun"], res["notRunCases"]), (2, ["a.d3d11", "a.vulkan_vs_d3d11"]))
+        self.assertIn("run_golden: notRun: 2 (a.d3d11, a.vulkan_vs_d3d11)", log)
+        self.assertEqual(len(fake.headless_calls), 1)
+        rc, res, _ = self.main(self.PAIR, FilterFakeRun(), "--backends", "vulkan,d3d11")
+        self.assertEqual((rc, self.names(res), res["notRun"]), (0, ["a.vulkan", "a.d3d11", "a.vulkan_vs_d3d11"], 0))
+        rc, res, log = self.main(self.PAIR[1:2], FilterFakeRun(), "--backends", "vulkan")
+        self.assertEqual((rc, res["cases"]), (2, []))
+        self.assertIn("no case left", log)
+        rc, _, log = self.main(self.PAIR, FilterFakeRun(), "--backends", "vulcan")
+        self.assertEqual(rc, 2)
+        self.assertIn("vulcan", log)
+
+    def test_only_filter(self):
+        cases = [render_case(n) for n in ("a.vulkan", "b.vulkan", "c.vulkan")] + self.PAIR[1:]
+        rc, res, log = self.main(cases, FilterFakeRun(), "--only", "a.v*", "--only", "c.vulkan")
+        self.assertEqual((rc, self.names(res)), (0, ["a.vulkan", "c.vulkan"]), log)
+        self.assertEqual(res["notRunCases"], ["b.vulkan", "a.d3d11", "a.vulkan_vs_d3d11"])
+        rc, _, log = self.main(cases, FilterFakeRun(), "--only", "a.*", "--only", "zz*")  # a typo is never a smaller run
+        self.assertEqual(rc, 2)
+        self.assertIn("--only 'zz*' matches no render case", log)
+
+    def test_a_filtered_case_keeps_the_case_its_rule_needs(self):
+        cases = [render_case("a"), render_case("b", differsFrom={"case": "a", "minMeanFlip": 0.1})]
+        rc, _, log = self.main(cases, FilterFakeRun(), "--only", "b")
+        self.assertEqual(rc, 2)
+        self.assertIn("case 'b': its differsFrom case 'a' is not in this run", log)
+
+    def test_the_cap_does_not_depend_on_only(self):
+        cases = [render_case(f"c{i}", set="s") for i in range(10)]
+        cases[0]["expectedFail"] = "known"
+        rc, res, log = self.main(cases, FilterFakeRun(flips={"c0": 0.5}), "--only", "c0")
+        self.assertEqual((rc, res["cases"][0]["status"]), (0, "XFAIL"), log)
+
+    def test_filters_and_a_new_baseline_or_a_mirror_exclude_each_other(self):
+        for option in (["--backends", "vulkan"], ["--only", "a.*"], ["--adapter-overrides", self.overrides({})]):
+            for other in (["--update-hashes"], ["--mirror", "d3d12"]):
+                rc, _, log = self.main(self.PAIR, FilterFakeRun(), *option, *other)
+                self.assertEqual(rc, 2, log)
+                self.assertIn(f"exclude {other[0]}", log)
+        self.assertFalse((self.golden_dir / "fx" / "render_hashes.txt").exists())
+
+    def test_a_filtered_run_on_the_baseline_adapter_compares_its_hashes(self):
+        self.write_hashes(["a.vulkan", "a.d3d11"])
+        rc, _, log = self.main(self.PAIR, FilterFakeRun(), "--backends", "vulkan")
+        self.assertEqual(rc, 0, log)
+        self.assertIn("hash baseline: 1 render(s) compared (render_hashes.txt, 2 listed)", log)
+
+    def override(self, **kw) -> dict:
+        return {"fx:a.vulkan": {"thresholdFlip": 0.032, "measuredFlip": 0.03, "thresholdReason": "cause", **kw}}
+
+    def test_override_raises_the_threshold_on_its_adapter(self):
+        fake = FilterFakeRun(flips={"a.vulkan": 0.03}, identity=self.LAVAPIPE)
+        rc, res, log = self.main(self.PAIR, fake, "--backends", "vulkan", "--adapter-overrides",
+                                 self.overrides(self.override()))
+        self.assertEqual((rc, res["cases"][0]["status"]), (0, "PASS"), log)
+        self.assertEqual(res["cases"][0]["thresholdReason"], "cause")
+        self.assertIn("adapter overrides: 1 used on llvmpipe (LLVM 21.1.8, 256 bits): a.vulkan", log)
+
+    def test_override_ignored_on_other_adapter(self):
+        rc, res, log = self.main(self.PAIR, FilterFakeRun(flips={"a.vulkan": 0.03}), "--adapter-overrides",
+                                 self.overrides(self.override()))
+        self.assertEqual(rc, 1, log)
+        self.assertEqual({c["name"]: c["status"] for c in res["cases"]}["a.vulkan"], "FAIL")
+        self.assertIn("adapter overrides not used: GPU X is not llvmpipe*", log)
+
+    def test_override_without_reason_is_an_error(self):
+        bad = [({"thresholdReason": None}, "thresholdReason"), ({"thresholdReason": " "}, "thresholdReason"),
+               ({"measuredFlip": None}, "measuredFlip"), ({"thresholdFlip": 0.0321}, "measuredFlip"),
+               ({"thresholdFlip": 0.011, "measuredFlip": 0.009}, "not over"), ({"probes": []}, "probes")]
+        for change, message in bad:
+            entry = {k: v for k, v in self.override(**change)["fx:a.vulkan"].items() if v is not None}
+            for identity in (None, self.LAVAPIPE):  # the file is checked on every adapter
+                rc, _, log = self.main(self.PAIR, FilterFakeRun(identity=identity), "--adapter-overrides",
+                                       self.overrides({"fx:a.vulkan": entry}))
+                self.assertEqual(rc, 2, (change, log))
+                self.assertIn(message, log)
+        for name in ("fx:nope", "a.vulkan", "fx:a.vulkan_vs_d3d11", "nope:a.vulkan"):
+            for kw in ({"overrides": {name: self.override()["fx:a.vulkan"]}}, {"overrides": {}, "smoke": [name]}):
+                rc, _, log = self.main(self.PAIR, FilterFakeRun(), "--adapter-overrides", self.overrides(**kw))
+                self.assertEqual(rc, 2, log)
+                self.assertIn(name.partition(":")[0], log)
+
+    def test_hash_only_case_without_a_compared_baseline_is_rendered_not_compared(self):
+        only = {k: v for k, v in render_case("h", hashOnly=True).items()
+                if k not in ("ref", "thresholdFlip", "thresholdReason")}
+        ruled = {**only, "name": "r", "differsFrom": {"case": "h", "minMeanFlip": 0.1}}
+        self.write_hashes(["h", "r"])
+        fake = FilterFakeRun(flips={"r.differsFrom": 0.5}, identity=self.LAVAPIPE)
+        rc, res, log = self.main([only, ruled], fake, "--backends", "vulkan")
+        self.assertEqual(rc, 0, log)
+        h, r = res["cases"]
+        self.assertEqual((h["status"], h["reason"], h["detail"]), ("RENDERED", "no-comparison", "rendered, not compared"))
+        self.assertEqual(r["status"], "PASS")
+        self.assertIn("run_golden: rendered, not compared: 1 (h)", log)
+        rc, res, log = self.main([only, ruled], FilterFakeRun(exits={"h": 4}, identity=self.LAVAPIPE), "--backends", "vulkan")
+        self.assertEqual((rc, res["cases"][0]["status"]), (1, "FAIL"), log)
+        # the committed adapter compares the hash, as before
+        rc, res, log = self.main([only, ruled], FilterFakeRun(flips={"r.differsFrom": 0.5}), "--backends", "vulkan")
+        self.assertEqual((rc, res["cases"][0]["status"]), (0, "PASS"), log)
+
+    def test_hash_header_unchanged_without_new_options(self):
+        self.write_hashes(["a.vulkan", "a.d3d11"])
+        case = {"status": "PASS", "reason": "ok", "detail": "", "flipMean": 0.0}
+        expected = {"phase": "fx", "cases": [
+            {"name": "a.vulkan", **case, "backend": "vulkan", "scene": "builtin:triangle", "thresholdReason": "test"},
+            {"name": "a.d3d11", **case, "backend": "d3d11", "scene": "builtin:triangle", "thresholdReason": "test"},
+            {"name": "a.vulkan_vs_d3d11", **case, "backendPair": "vulkan vs d3d11", "scene": "builtin:triangle",
+             "compare": "a.vulkan vs a.d3d11", "thresholdReason": "x"}]}
+        rc, res, log = self.main(self.PAIR, KeysFakeRun())
+        self.assertEqual((rc, res), (0, expected), log)
+        self.assertIn("hash baseline: 2 render(s) compared (render_hashes.txt, 2 listed)", log)
+        rc, res, log = self.main(self.PAIR, KeysFakeRun(identity=self.LAVAPIPE))
+        self.assertEqual((rc, res), (0, expected), log)
+        self.assertIn("hash baseline not compared: adapter GPU X; vulkan 1.4.1; d3d11 11_1 != ", log)
+        self.assertNotIn("notRun", log)
+
+
 class AnimationCaseKeysTest(unittest.TestCase):
     """plan F4 Task 1: "time", "animations", "d3d11FeatureLevel", "set" (validated; passed to headless)."""
 
