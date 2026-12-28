@@ -139,11 +139,21 @@ if(WIN32)
     endif()
 endif()
 
+# OpenGL ES contexts of the Windows driver (plan F10 Task 1; probe, not run by ctest).
+if(WIN32)
+    option(ENG_BUILD_GLPROBE "Build tools/glprobe" OFF)
+    if(ENG_BUILD_GLPROBE)
+        add_subdirectory(tools/glprobe)
+    endif()
+endif()
+
 if(ENG_BUILD_TESTS)
     enable_testing()
     include(cmake/TestSkip.cmake) # ENG_BACKEND_ABSENT_SKIP_REGEX (GPU ctest entries)
     add_subdirectory(tests/unit)
-    add_subdirectory(tests/golden)
+    if(NOT EMSCRIPTEN) # they start programs; the browser runs come with plan F10 Tasks 12 and 15
+        add_subdirectory(tests/golden)
+    endif()
     if(WIN32)
         add_subdirectory(tests/viewer)
     endif()

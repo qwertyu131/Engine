@@ -39,13 +39,17 @@ void waitFor(const std::atomic<int>& value, int target) {
 
 TEST_SUITE("jobs") {
 
-TEST_CASE("the default worker count is in [1, 4], an explicit one is used as given") {
+TEST_CASE("the default worker count is in [1, 4], an explicit one is used as given; without threads it is 0") {
+    if (!eng::jobs::kThreads) {
+        CHECK(JobSystem().workerCount() == 0);
+        return;
+    }
     CHECK(JobSystem().workerCount() >= 1);
     CHECK(JobSystem().workerCount() <= 4);
     CHECK(JobSystem(7).workerCount() == 7);
 }
 
-TEST_CASE("10000 jobs from 4 submitters all run exactly once") {
+TEST_CASE("10000 jobs from 4 submitters all run exactly once" * doctest::skip(!eng::jobs::kThreads)) {
     constexpr int kSubmitters = 4, kPerSubmitter = 2500, kJobs = kSubmitters * kPerSubmitter;
     std::vector<std::atomic<int>> runs(kJobs);
     std::atomic<int> done{0};
@@ -73,7 +77,7 @@ TEST_CASE("10000 jobs from 4 submitters all run exactly once") {
     CHECK(wrong == 0);
 }
 
-TEST_CASE("one worker runs the jobs in submission order") {
+TEST_CASE("one worker runs the jobs in submission order" * doctest::skip(!eng::jobs::kThreads)) {
     std::vector<int> order; // written by the one worker only, read after its last job
     std::atomic<int> done{0};
     JobSystem jobs(1);
@@ -91,7 +95,8 @@ TEST_CASE("one worker runs the jobs in submission order") {
     }
 }
 
-TEST_CASE("the destructor drops queued jobs, cancels every token and joins the running one") {
+TEST_CASE("the destructor drops queued jobs, cancels every token and joins the running one"
+          * doctest::skip(!eng::jobs::kThreads)) {
     Gate started, release;
     std::atomic<int> ran{0};
     std::atomic<bool> sawCancel{false}, finished{false};
@@ -125,7 +130,7 @@ TEST_CASE("the destructor drops queued jobs, cancels every token and joins the r
     releaser.join();
 }
 
-TEST_CASE("a job cancelled before it starts does not run") {
+TEST_CASE("a job cancelled before it starts does not run" * doctest::skip(!eng::jobs::kThreads)) {
     Gate started, release;
     std::atomic<bool> cancelledRan{false};
     std::atomic<int> done{0};
@@ -146,7 +151,7 @@ TEST_CASE("a job cancelled before it starts does not run") {
     CHECK_FALSE(cancelledRan.load());
 }
 
-TEST_CASE("an exception that escapes a job is logged and the worker goes on") {
+TEST_CASE("an exception that escapes a job is logged and the worker goes on" * doctest::skip(!eng::jobs::kThreads)) {
     std::mutex m;
     std::string text;
     eng::log::setSink([&](eng::log::Level, std::string_view line) {
@@ -167,6 +172,59 @@ TEST_CASE("an exception that escapes a job is logged and the worker goes on") {
     eng::log::setSink({});
     CHECK(text.find("job: exception: boom") != std::string::npos);
     CHECK(text.find("job: unknown exception") != std::string::npos);
+}
+
+// Plan F10 Task 11: no worker threads (the web build).
+TEST_CASE("inline job system runs jobs in pump, in order, on the caller") {
+    JobSystem jobs(JobSystem::kInline);
+    CHECK(jobs.workerCount() == 0);
+    std::vector<int> order;
+    std::thread::id id;
+    jobs.submit([&](const CancelToken&) {
+        order.push_back(1);
+        id = std::this_thread::get_id();
+    });
+    jobs.submit([&](const CancelToken&) { order.push_back(2); });
+    CHECK(order.empty());
+    CHECK(jobs.pump(1000.0) == 2);
+    CHECK(order == std::vector{1, 2});
+    CHECK(id == std::this_thread::get_id());
+    CHECK(jobs.pump(1000.0) == 0);
+}
+
+TEST_CASE("inline: a used-up budget ends pump after one job, cancelled jobs do not count") {
+    JobSystem jobs(JobSystem::kInline);
+    int ran = 0;
+    jobs.submit([&](const CancelToken&) { ran += 100; }).cancel();
+    for (int i = 0; i < 3; ++i) {
+        jobs.submit([&](const CancelToken&) { ++ran; });
+    }
+    CHECK(jobs.pump(0.0) == 1);
+    CHECK(ran == 1);
+    CHECK(jobs.pump(1000.0) == 2);
+    CHECK(ran == 3);
+}
+
+TEST_CASE("inline: an escaped exception is logged, the destructor drops and cancels queued jobs") {
+    std::string text;
+    eng::log::setSink([&](eng::log::Level, std::string_view line) { text += line; });
+    bool ran = false;
+    CancelToken token;
+    {
+        JobSystem jobs(JobSystem::kInline);
+        jobs.submit([](const CancelToken&) { throw std::runtime_error("boom"); });
+        CHECK(jobs.pump(0.0) == 1);
+        token = jobs.submit([&](const CancelToken&) { ran = true; });
+    }
+    eng::log::setSink({});
+    CHECK(text.find("job: exception: boom") != std::string::npos);
+    CHECK(token.cancelled());
+    CHECK_FALSE(ran);
+}
+
+TEST_CASE("pump does nothing with worker threads" * doctest::skip(!eng::jobs::kThreads)) {
+    JobSystem jobs(1);
+    CHECK(jobs.pump(1000.0) == 0);
 }
 
 }

@@ -30,16 +30,40 @@
       "generator": "Ninja Multi-Config",
       "cacheVariables": { "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++", "ENG_AUDIO": "ON" },
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
+    },
+    {
+      "name": "web",
+      "hidden": true,
+      "inherits": "base",
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/cmake/Web.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "web-webgpu",
+      "displayName": "Browser, WebGPU (Emscripten, scripts/fetch_web_tools.py)",
+      "inherits": "web",
+      "cacheVariables": { "ENG_RHI_WEBGPU": "ON" }
+    },
+    {
+      "name": "web-webgl2",
+      "displayName": "Browser, WebGL2 (Emscripten, scripts/fetch_web_tools.py)",
+      "inherits": "web",
+      "cacheVariables": { "ENG_RHI_GLES": "ON" }
     }
   ],
   "buildPresets": [
     { "name": "win-msvc", "configurePreset": "win-msvc" },
     { "name": "linux-clang", "configurePreset": "linux-clang" },
-    { "name": "macos-clang", "configurePreset": "macos-clang" }
+    { "name": "macos-clang", "configurePreset": "macos-clang" },
+    { "name": "web-webgpu", "configurePreset": "web-webgpu" },
+    { "name": "web-webgl2", "configurePreset": "web-webgl2" }
   ],
   "testPresets": [
     { "name": "win-msvc", "configurePreset": "win-msvc", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
     { "name": "linux-clang", "configurePreset": "linux-clang", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
-    { "name": "macos-clang", "configurePreset": "macos-clang", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } }
+    { "name": "macos-clang", "configurePreset": "macos-clang", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
+    { "name": "web-webgpu", "configurePreset": "web-webgpu", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
+    { "name": "web-webgl2", "configurePreset": "web-webgl2", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } }
   ]
 }

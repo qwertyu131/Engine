@@ -1,0 +1,145 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>F10 probe</title>
+<link rel="icon" href="data:,">
+<script type="module">
+// probe.mjs calls these two functions and judges what they return. `stage` names the step that failed.
+// Both draw the same 64 x 64 image: clear (1, 0.5, 0.25, 1), a green triangle around the centre, corner (0,0) untouched.
+const SIZE = 64;
+const CENTRE = (32 * SIZE + 32) * 4;
+const errorText = (e) => (e instanceof Error || e instanceof DOMException ? `${e.name}: ${e.message}` : String(e?.message ?? e));
+// Attributes of a platform object are getters of its prototype: JSON.stringify gives {}.
+const members = (o) => { const r = {}; for (const k in o) if (typeof o[k] !== 'function') r[k] = o[k]; return r; };
+const pixel = (bytes, at) => [...bytes.slice(at, at + 4)];
+
+window.probeWebgpu = async () => {
+  const r = { stage: 'environment', error: null, isSecureContext, jspi: typeof WebAssembly.Suspending === 'function' && typeof WebAssembly.promising === 'function', uncapturedErrors: [] };
+  try {
+    r.stage = 'navigator.gpu';
+    if (!navigator.gpu) throw new Error('navigator.gpu is missing');
+    r.canvasFormat = navigator.gpu.getPreferredCanvasFormat();
+    r.wgslLanguageFeatures = [...(navigator.gpu.wgslLanguageFeatures ?? [])].sort();
+    r.stage = 'requestAdapter';
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (!adapter) throw new Error('no adapter');
+    r.adapter = { info: members(adapter.info), features: [...adapter.features].sort(), limits: members(adapter.limits) };
+    r.stage = 'requestDevice';
+    const device = await adapter.requestDevice();
+    device.addEventListener('uncapturederror', (e) => r.uncapturedErrors.push(errorText(e.error)));
+    r.defaultDeviceLimits = members(device.limits);
+
+    r.stage = 'draw';
+    for (const filter of ['validation', 'out-of-memory', 'internal']) device.pushErrorScope(filter);
+    const module = device.createShaderModule({ code: `
+      @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+        var p = array<vec2f, 3>(vec2f(0.0, 0.6), vec2f(-0.6, -0.6), vec2f(0.6, -0.6));
+        return vec4f(p[i], 0.0, 1.0);
+      }
+      @fragment fn fs() -> @location(0) vec4f { return vec4f(0.0, 1.0, 0.0, 1.0); }` });
+    r.shaderMessages = (await module.getCompilationInfo()).messages.map((m) => `${m.type}: ${m.message}`);
+    const format = 'rgba8unorm';
+    const texture = device.createTexture({ size: [SIZE, SIZE], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+    const pipeline = device.createRenderPipeline({ layout: 'auto', vertex: { module }, fragment: { module, targets: [{ format }] } });
+    const bytesPerRow = SIZE * 4; // 256, the required alignment
+    const buffer = device.createBuffer({ size: bytesPerRow * SIZE, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: texture.createView(), clearValue: [1, 0.5, 0.25, 1], loadOp: 'clear', storeOp: 'store' }] });
+    pass.setPipeline(pipeline);
+    pass.draw(3);
+    pass.end();
+    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow }, [SIZE, SIZE]);
+    device.queue.submit([encoder.finish()]);
+    for (const e of [await device.popErrorScope(), await device.popErrorScope(), await device.popErrorScope()]) if (e) throw e;
+    r.stage = 'readback';
+    await buffer.mapAsync(GPUMapMode.READ);
+    const bytes = new Uint8Array(buffer.getMappedRange());
+    r.pixels = { corner: pixel(bytes, 0), triangle: pixel(bytes, CENTRE) };
+    buffer.unmap();
+
+    // Firefox looks for finished GPU work every 100 ms and at each submit, so a lone mapAsync waits for its timer. The
+    // second number submits nothing again until the map is done.
+    r.stage = 'round trips';
+    const roundTrips = async (nudge) => {
+      const start = performance.now();
+      for (let i = 0; i < 100; ++i) {
+        const e = device.createCommandEncoder();
+        e.copyTextureToBuffer({ texture }, { buffer, bytesPerRow }, [SIZE, SIZE]);
+        device.queue.submit([e.finish()]);
+        let done = false;
+        const mapped = buffer.mapAsync(GPUMapMode.READ).then(() => { done = true; });
+        while (nudge && !done) {
+          device.queue.submit([]);
+          await Promise.race([mapped, new Promise((resolve) => { const c = new MessageChannel(); c.port1.onmessage = resolve; c.port2.postMessage(0); })]);
+        }
+        await mapped;
+        buffer.unmap();
+      }
+      return Math.round((performance.now() - start) * 10) / 10;
+    };
+    r.submitAndMap100Ms = await roundTrips(false);
+    r.submitAndMapNudged100Ms = await roundTrips(true);
+    r.stage = 'done';
+  } catch (e) {
+    r.error = errorText(e);
+  }
+  return r;
+};
+
+window.probeWebgl2 = () => {
+  const r = { stage: 'getContext', error: null };
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
+    if (!gl) throw new Error('null');
+    const debug = gl.getExtension('WEBGL_debug_renderer_info');
+    r.version = gl.getParameter(gl.VERSION);
+    r.shadingLanguageVersion = gl.getParameter(gl.SHADING_LANGUAGE_VERSION);
+    r.renderer = gl.getParameter(gl.RENDERER);
+    r.unmaskedVendor = debug && gl.getParameter(debug.UNMASKED_VENDOR_WEBGL);
+    r.unmaskedRenderer = debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL);
+    r.extensions = gl.getSupportedExtensions().sort();
+    r.stage = 'limits';
+    r.limits = {};
+    for (const k in gl) {
+      if (!k.startsWith('MAX_')) continue;
+      const v = gl.getParameter(gl[k]);
+      r.limits[k] = ArrayBuffer.isView(v) ? [...v] : v;
+    }
+    const anisotropic = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (anisotropic) r.limits.MAX_TEXTURE_MAX_ANISOTROPY_EXT = gl.getParameter(anisotropic.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
+    const check = (what) => { const e = gl.getError(); if (e) throw new Error(`${what}: GL error 0x${e.toString(16)}`); };
+    check('limits');
+
+    r.stage = 'draw';
+    const program = gl.createProgram();
+    const shader = (type, body) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, `#version 300 es\nprecision highp float;\n${body}`);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      gl.attachShader(program, s);
+    };
+    shader(gl.VERTEX_SHADER, 'const vec2 p[3] = vec2[3](vec2(0.0, 0.6), vec2(-0.6, -0.6), vec2(0.6, -0.6)); void main() { gl_Position = vec4(p[gl_VertexID], 0.0, 1.0); }');
+    shader(gl.FRAGMENT_SHADER, 'out vec4 color; void main() { color = vec4(0.0, 1.0, 0.0, 1.0); }');
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, SIZE, SIZE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D), 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('framebuffer incomplete');
+    gl.viewport(0, 0, SIZE, SIZE);
+    gl.clearColor(1, 0.5, 0.25, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(program);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const bytes = new Uint8Array(SIZE * SIZE * 4);
+    gl.readPixels(0, 0, SIZE, SIZE, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    check('draw');
+    r.pixels = { corner: pixel(bytes, 0), triangle: pixel(bytes, CENTRE) };
+    r.stage = 'done';
+  } catch (e) {
+    r.error = errorText(e);
+  }
+  return r;
+};
+</script>

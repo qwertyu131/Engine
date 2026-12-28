@@ -66,6 +66,34 @@ void expect(const asset::ModelData& m, std::string_view ptr, Kind kind, int inde
     CHECK(t.components == components);
 }
 
+// Every member bit for bit. Not a memcmp of the struct: TextureTransform ends with 3 padding bytes, and a copy need not keep
+// them (it does not in the WebAssembly build).
+void checkSameFactors(const scene::MaterialFactors& a, const scene::MaterialFactors& b) {
+    const auto same = [](const auto& x, const auto& y) { return std::memcmp(&x, &y, sizeof(x)) == 0; }; // no padding inside
+    CHECK(same(a.baseColorFactor, b.baseColorFactor));
+    CHECK(same(a.metallicFactor, b.metallicFactor));
+    CHECK(same(a.roughnessFactor, b.roughnessFactor));
+    CHECK(same(a.emissiveFactor, b.emissiveFactor));
+    CHECK(same(a.alphaCutoff, b.alphaCutoff));
+    CHECK(same(a.normalScale, b.normalScale));
+    CHECK(same(a.occlusionStrength, b.occlusionStrength));
+    CHECK(same(a.emissiveStrength, b.emissiveStrength));
+    CHECK(same(a.ior, b.ior));
+    CHECK(same(a.ext, b.ext));
+    const auto sameTransforms = [&](const auto& x, const auto& y) {
+        for (size_t i = 0; i < x.size(); ++i) {
+            CAPTURE(i);
+            CHECK(same(x[i].offset, y[i].offset));
+            CHECK(same(x[i].rotation, y[i].rotation));
+            CHECK(same(x[i].scale, y[i].scale));
+            CHECK(x[i].texCoord == y[i].texCoord);
+            CHECK(x[i].present == y[i].present);
+        }
+    };
+    sameTransforms(a.uv, b.uv);
+    sameTransforms(a.extUv, b.extUv);
+}
+
 void unsupported(const asset::ModelData& m, std::string_view ptr) {
     const scene::PointerTarget t = scene::resolvePointer(m, ptr);
     CAPTURE(ptr);
@@ -621,7 +649,10 @@ TEST_CASE("channelTargets: resolved once per asset; applyAnimations with the cac
         scene::applyAnimations(m, active, t, true, a);
         scene::applyAnimations(m, targets, active, t, true, b);
         CAPTURE(t);
-        CHECK(std::memcmp(a.materials.data(), b.materials.data(), a.materials.size() * sizeof(a.materials[0])) == 0);
+        REQUIRE(a.materials.size() == b.materials.size());
+        for (size_t i = 0; i < a.materials.size(); ++i) {
+            checkSameFactors(a.materials[i], b.materials[i]);
+        }
         CHECK(a.lights[0].intensity == b.lights[0].intensity);
         CHECK(a.cameras[0].yfov == b.cameras[0].yfov);
         CHECK(a.nodes[0].rotation == b.nodes[0].rotation);
