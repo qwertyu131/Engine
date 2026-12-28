@@ -1,0 +1,154 @@
+"""Tests for scripts/ci/golden_lavapipe.py (plan F12 Task 8): which cases a job runs, when it fails, and the annotations that
+carry the results out of GitHub Actions without a login.
+
+Run: python -m unittest tests/unit/scripts/test_golden_lavapipe.py
+"""
+from __future__ import annotations
+
+import base64
+import contextlib
+import importlib.util
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+spec = importlib.util.spec_from_file_location("golden_lavapipe", REPO / "scripts" / "ci" / "golden_lavapipe.py")
+gl = importlib.util.module_from_spec(spec)
+sys.modules["golden_lavapipe"] = gl
+spec.loader.exec_module(gl)
+RULES = json.loads((REPO / "tests" / "golden" / "f12" / "lavapipe.json").read_text(encoding="utf-8"))
+
+
+class SelectionTest(unittest.TestCase):
+    def test_the_smoke_set_has_12_vulkan_cases_with_a_reference(self):
+        plan = gl.smoke_plan(RULES)
+        self.assertEqual(sum(len(names) for names in plan.values()), 12)
+        for phase, names in plan.items():
+            by_name = {c["name"]: c for c in gl.vulkan_cases(phase)}
+            for name in names:
+                self.assertIn("ref", by_name[name])
+
+    def test_parts_cover_a_phase_once(self):
+        everything = [c["name"] for c in gl.vulkan_cases("f03")]
+        parts = [gl.phase_part("f03", f"{k}/3") for k in (1, 2, 3)]
+        self.assertEqual(sorted(sum(parts, [])), sorted(everything))
+        self.assertEqual(gl.phase_part("f03", "1/1"), everything)
+        for bad in ("0/2", "3/2", "x", "1/0"):
+            with self.assertRaises(ValueError):
+                gl.phase_part("f03", bad)
+
+
+class VerdictTest(unittest.TestCase):
+    CAPS = {"adapterName": "llvmpipe (LLVM 21)"}
+
+    def problems(self, statuses: dict[str, str], names=("a", "b"), caps=None, smoke=True) -> list[str]:
+        results = {"cases": [{"name": n, "status": s, "flipMean": 0.0} for n, s in statuses.items()]}
+        return gl.problems("fx", list(names), results, caps or self.CAPS, "llvmpipe*", smoke)
+
+    def test_all_pass(self):
+        self.assertEqual(self.problems({"a": "PASS", "b": "PASS"}), [])
+
+    def test_a_case_that_did_not_run_is_a_problem(self):
+        self.assertIn("b", self.problems({"a": "PASS"})[0])
+        self.assertTrue(self.problems({}))
+
+    def test_another_adapter_is_a_problem(self):
+        found = self.problems({"a": "PASS", "b": "PASS"}, caps={"adapterName": "NVIDIA"})
+        self.assertIn("NVIDIA", found[0])
+
+    def test_smoke_cases_must_pass_and_the_full_set_may_have_xfail_and_rendered(self):
+        for status in ("XFAIL", "RENDERED"):
+            self.assertTrue(self.problems({"a": "PASS", "b": status}))
+            self.assertEqual(self.problems({"a": "PASS", "b": status}, smoke=False), [])
+        for status in ("FAIL", "XPASS"):
+            self.assertTrue(self.problems({"a": "PASS", "b": status}, smoke=False))
+
+
+class AnnotationTest(unittest.TestCase):
+    def test_lines_are_split_below_the_limit_of_github(self):
+        lines = [f"case {i} " + "x" * 60 for i in range(200)]
+        out = gl.annotations("notice", "t", lines)
+        self.assertGreater(len(out), 1)
+        self.assertTrue(all(len(a.partition("::")[2].partition("::")[2]) <= 4096 for a in out))
+        text = "%0A".join(a.split("::", 2)[2] for a in out)
+        self.assertEqual(text.split("%0A"), lines)
+        self.assertEqual(gl.annotations("notice", "t", ["50 %"]), ["::notice title=t::50 %25"])
+
+    def test_difference_text_has_numbers_and_a_small_picture(self):
+        w, h = 200, 100
+        ref = bytes([100, 100, 100, 255]) * (w * h)
+        test = bytearray(ref)
+        for y in range(40, 50):
+            for x in range(20, 40):
+                test[(y * w + x) * 4] = 140
+        text = gl.difference(w, h, bytes(test), ref)
+        self.assertIn("200 pixels differ by more than 2, 200 by more than 16, 0 by more than 64", text)
+        self.assertIn("largest 40", text)
+        self.assertIn("box x 20..39, y 40..49", text)
+        picture = base64.b64decode(text.rsplit(" ", 1)[1])
+        self.assertTrue(picture.startswith(b"\x89PNG"))
+        width, height, pixels = gl.run_golden.decode_png(gl.gray_as_rgb(picture))
+        self.assertLessEqual(max(width, height), 96)
+        self.assertEqual(pixels[0], 128)  # no difference = middle gray
+        self.assertLess(len(text), 3600)
+        noise = bytes((x * 7919 + x // 3) & 255 for x in range(w * h * 4))
+        self.assertLess(len(gl.difference(w, h, noise, ref)), 3600)  # a smaller picture instead of a cut one
+
+
+class MainTest(unittest.TestCase):
+    """main() with a fake run_golden.py process."""
+
+    def run_main(self, statuses, rc, *args) -> tuple[int, str, list[list[str]]]:
+        import types
+        calls = []
+
+        def fake(cmd, **kw):
+            calls.append(cmd)
+            out = Path(cmd[cmd.index("--out-dir") + 1])
+            (out / "render").mkdir(parents=True, exist_ok=True)
+            names = [cmd[i + 1] for i, a in enumerate(cmd) if a == "--only"]
+            for n in names:
+                (out / "render" / f"{n}.png").write_bytes(b"x")
+            (out / "caps_vulkan.json").write_text(json.dumps({"adapterName": "llvmpipe (LLVM 21)"}), encoding="utf-8")
+            (out / "results.json").write_text(json.dumps({"notRun": 3, "cases": [
+                {"name": n, "status": statuses.get(n, "PASS"), "flipMean": 0.001, "thresholdFlip": 0.01, "detail": "why"}
+                for n in names]}), encoding="utf-8")
+            return types.SimpleNamespace(returncode=rc)
+
+        original, gl.subprocess.run = gl.subprocess.run, fake
+        so = io.StringIO()
+        try:
+            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(so):
+                code = gl.main(["--build-dir", "b", "--out-dir", tmp, *args])
+        finally:
+            gl.subprocess.run = original
+        return code, so.getvalue(), calls
+
+    def test_smoke(self):
+        code, out, calls = self.run_main({}, 0, "--smoke")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(calls), len(gl.smoke_plan(RULES)))
+        for c in calls:
+            self.assertIn("--backends", c)
+            self.assertIn("--adapter-overrides", c)
+        self.assertIn("12 of 12 PASS", out)
+        self.assertIn("::notice title=golden render hashes::cpu: ", out)
+
+    def test_a_failure_is_an_error_annotation_and_the_exit_code(self):
+        code, out, _ = self.run_main({"DamagedHelmet.vulkan": "FAIL"}, 1, "--smoke")
+        self.assertEqual(code, 1)
+        self.assertIn("11 of 12 PASS", out)
+        self.assertRegex(out, r"::error title=golden f03::DamagedHelmet.vulkan: FAIL.*why")
+
+    def test_a_run_golden_that_fails_without_a_failed_case_fails_the_job(self):
+        code, out, _ = self.run_main({}, 2, "--phase", "f02")
+        self.assertEqual(code, 1)
+        self.assertIn("run_golden.py exited 2", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

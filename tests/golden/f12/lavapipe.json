@@ -1,0 +1,19 @@
+{
+  "comment": "Plan F12 Task 8: the committed goldens on Mesa's CPU driver lavapipe (Linux, GitHub Actions, linux-gfx.yml). Each Vulkan render is compared with the reference image of its case (FLIP, the case's own threshold) and with its probes; the D3D cases and the Vulkan against D3D pairs do not run, and the hash baselines belong to another adapter. smoke: the cases of every push, run by scripts/ci/golden_lavapipe.py. overrides: thresholds that count only when the adapter name matches; every one has the measured mean FLIP, is at most 0.002 above it, and names its cause (rules: scripts/run_golden.py).",
+  "adapter": "llvmpipe*",
+  "smoke": [
+    "f02:triangle.vulkan",
+    "f02:textured-cube.vulkan",
+    "f02:pbr-spheres.vulkan",
+    "f03:DamagedHelmet.vulkan",
+    "f03:AlphaBlendModeTest.vulkan",
+    "f04:anim.AnimatedColorsCube.t0.900.vulkan",
+    "f04:anim.BrainStem.t24.416.vulkan",
+    "f06:CubeVisibility.t0.000.vulkan",
+    "f06b:MixedDegrees.sanity",
+    "f08:hdr.force.DamagedHelmet.vulkan",
+    "f08:taa.DamagedHelmet.n16.vulkan",
+    "f08:cluster.512.shadow.vulkan"
+  ],
+  "overrides": {}
+}
