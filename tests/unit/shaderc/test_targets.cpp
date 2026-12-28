@@ -1,5 +1,6 @@
 // shaderc: one trivial shader (shaders/test/triangle.hlsl) through all 7 targets (plan F1 Task 2); the units, blocks and
-// orientation of the GLSL ES targets (plan F10 Task 3); how textures and samplers are bound (Task 4).
+// orientation of the GLSL ES targets (plan F10 Task 3); how textures and samplers are bound (Task 4); early
+// returns on GLSL ES (Task 6).
 #include "Compiler.h"
 #include "Process.h"
 #include "Targets.h"
@@ -126,6 +127,14 @@ Compiled compile(const std::string& file, const std::string& entry, const std::s
     }
     out.ok = true;
     return out;
+}
+
+size_t count(const std::string& text, const std::string& what) {
+    size_t n = 0;
+    for (size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + what.size())) {
+        ++n;
+    }
+    return n;
 }
 
 const std::string kGlslFixture = "tests/unit/shaderc/data/glsl_bindings.hlsl";
@@ -306,6 +315,37 @@ TEST_CASE("glsl: more than 16 units is an error with the count") {
     CHECK_FALSE(r.ok);
     CHECK(r.error.find("texture units > 16") != std::string::npos);
     CHECK(r.error == "target glsl-es320: PSMain needs 120 texture units > 16");
+}
+
+// Plan F10 Task 6: in a loop that a break can leave, ANGLE on D3D11 (WebGL2 on Windows) reads every texture at level 0.
+TEST_CASE("glsl: the early returns of a pixel shader are no loop") {
+    for (const char* target : {"glsl-es300", "glsl-es320"}) {
+        CAPTURE(target);
+        const int tier = std::string(target) == "glsl-es300" ? 0 : 1;
+        auto pbr = compile("shaders/pbr/pbr.hlsl", "PSMain", target, {{"TIER", tier}});
+        REQUIRE_MESSAGE(pbr.ok, pbr.error); // glslangValidator ran
+        CHECK(pbr.source.find("\n    do\n") == std::string::npos); // main's own level; inner loops stay
+        CHECK(count(pbr.source, "return;\n") == 1); // LINEAR_OUTPUT
+
+        auto r = compile("tests/unit/shaderc/data/early_return.hlsl", "PSReturns", target, {});
+        REQUIRE_MESSAGE(r.ok, r.error);
+        CHECK(r.source.find("\n    do\n") == std::string::npos);
+        const size_t returns = count(r.source, "return;\n");
+        CHECK(returns >= 1);
+        // Every way out writes both outputs, the end of main too.
+        CHECK(count(r.source, "out_var_SV_Target0 = ") == returns + 1);
+        CHECK(count(r.source, "out_var_SV_Target1 = ") == returns + 1);
+    }
+}
+TEST_CASE("glsl es300: an implicit level in a loop that a break can leave is an error") {
+    const char* file = "tests/unit/shaderc/data/early_return.hlsl";
+    auto r = compile(file, "PSLoop", "glsl-es300", {});
+    CHECK_FALSE(r.ok);
+    CHECK(r.error == "target glsl-es300: PSLoop samples color_linearClamp with an implicit level in a loop that a break, "
+                     "return or discard can leave: ANGLE on D3D11 reads level 0 there");
+    CHECK(compile(file, "PSLoop", "glsl-es320", {}).ok);
+    auto level = compile(file, "PSLoopLevel", "glsl-es300", {});
+    CHECK_MESSAGE(level.ok, level.error);
 }
 
 TEST_CASE("glsl: vertex output is flipped") {

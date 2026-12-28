@@ -408,13 +408,15 @@ class LibraryTest(unittest.TestCase):
         # Task 7 (INST1) 132, 24 of them msl, Task 8 (shadow_merged) 8, 2 of them msl, Task 10 (ssao) 16,
         # 4 of them msl. Plan F10 Task 2 adds the web targets of the test shaders: 54 (5 x 3 targets with 2 or 4 entries:
         # 36; compute_fill, compute_probe and buffer_view 2 targets: 18). Task 5 adds 60: the LAYER1 / TRANS1 keys of pbr for
-        # glsl-es300 (12) and glsl-es320 (18), 2 entries each.
+        # glsl-es300 (12) and glsl-es320 (18), 2 entries each. Task 6 adds the web targets of the other shaders, 146:
+        # 14 shaders with 3 targets (12 with 2 entries, 2 with 3: 90); 6 with 2 targets and 2 entries (24), splat_gpu too (4),
+        # the four compute shaders of the splat sort with 6 entries (12) and velocity with 4 keys (16).
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "lib"
             rc, text = self.run_main(FakeShaderc(), out, ["--library", str(LIBRARY)])
             self.assertEqual(rc, 0, text)
             s = json.loads((out / "summary.json").read_text(encoding="utf-8"))
-            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (891, 775, 0, 116))
+            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (1037, 921, 0, 116))
             self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 116)
             by_shader: dict[str, dict[str, set[tuple[str, str]]]] = {}
             for i in s["items"]:
@@ -492,6 +494,42 @@ class LibraryTest(unittest.TestCase):
                     want = set() if shader in d3d12_only else web - {"glsl-es300"} if shader in tier1 else web
                     self.assertEqual(set(cs.load_permutations(file)["targets"]) & web, want)
         self.assertLessEqual(tier1 | d3d12_only | {"triangle", "color_triangle", "textured", "skybox", "depth_sample"}, seen)
+
+    def test_web_targets_of_the_whole_library(self) -> None:
+        # Plan F10 Task 6, its table: which shader has which web target. Every shader of the library is in one row. The key
+        # of glsl-es300 is that of tier 0, the keys of the others are those of tier 1.
+        every = ("glsl-es300", "glsl-es320", "wgsl")
+        tier1 = ("glsl-es320", "wgsl")  # storage buffers, compute or a tier 1 feature
+        rows = {
+            every: "pbr shadow triangle color_triangle textured skybox depth_sample imgui background brdf_lut "
+                   "equirect_to_cube prefilter_ggx prefilter_lambert tile_clear bloom_down bloom_up fxaa tonemap_pass "
+                   "upscale composite splat",
+            tier1: "reactive ssao ssao_blur taa camera velocity shadow_merged prepare sort_count sort_scan sort_scatter "
+                   "splat_gpu compute_fill compute_probe buffer_view",
+        }
+        want = {shader: targets for targets, names in rows.items() for shader in names.split()}
+        emitted: dict[str, dict[str, set[tuple[str, str, str]]]] = {}
+        tiered = set()
+        for perms in cs.load_library(LIBRARY):
+            jobs = cs.expand_jobs(perms, library=True)
+            if "TIER" in perms["axes"]:
+                tiered.add(jobs[0].shader)
+            for j in jobs:
+                emitted.setdefault(j.shader, {}).setdefault(j.target, set()).add((j.entry, j.key, j.defines.get("TIER")))
+        self.assertEqual(set(emitted), set(want))
+        for shader, targets in emitted.items():
+            with self.subTest(shader=shader):
+                self.assertEqual(tuple(sorted(set(targets) & set(every))), want[shader])
+                if shader not in tiered:
+                    base = {entry for entry, _, _ in targets["spirv"]}
+                    self.assertEqual({t: targets[t] for t in want[shader]},
+                                     {t: {(e, "default-t0", "0") if t == "glsl-es300" else (e, "default", None) for e in base}
+                                      for t in want[shader]})
+                    continue
+                for t in want[shader]:
+                    self.assertEqual({tier for _, _, tier in targets[t]}, {"0" if t == "glsl-es300" else "1"})
+                    # The keys of D3D11, which has both tiers.
+                    self.assertEqual(targets[t], {k for k in targets["dxbc"] if k[2] == ("0" if t == "glsl-es300" else "1")})
 
     def test_tier0_variant_is_checked(self) -> None:
         base = json.loads((REPO / "shaders" / "test" / "color_triangle.permutations.json").read_text(encoding="utf-8"))

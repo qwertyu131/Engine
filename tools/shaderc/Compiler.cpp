@@ -1,5 +1,6 @@
 #include "Compiler.h"
 
+#include "GlslLoops.h"
 #include "Process.h"
 
 #include <spirv_glsl.hpp>
@@ -349,6 +350,19 @@ std::expected<void, std::string> Job::toGlsl(CompileResult& out, uint32_t versio
     }
 
     out.text = glsl.compile();
+    if (req_.stage == Stage::Fragment) {
+        std::vector<std::string> outputs = {"gl_FragDepth"};
+        for (const auto& v : res.stage_outputs) {
+            outputs.push_back(glsl.get_name(v.id));
+        }
+        out.text = returnInsteadOfMainLoop(out.text, outputs);
+        // Only ES 3.00 runs on ANGLE on D3D11.
+        if (const std::string texture = version == 300 ? implicitLevelInBrokenLoop(out.text) : ""; !texture.empty()) {
+            return std::unexpected("target " + toString(req_.target) + ": " + req_.entry + " samples " + texture +
+                                   " with an implicit level in a loop that a break, return or discard can leave: ANGLE on "
+                                   "D3D11 reads level 0 there");
+        }
+    }
 
     // The names as emitted: SPIRV-Cross renames a duplicate, and storage buffers of one element type share a block type.
     for (Resource& r : refl_.resources) {
