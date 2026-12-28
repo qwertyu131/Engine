@@ -372,3 +372,62 @@ jobs:
           name: linux-gfx-golden-${{ strategy.job-index }}
           path: golden-out
           if-no-files-found: warn
+
+  # TEMPORARY (Task 8): causes of the differences.
+  cause:
+    name: cause (${{ matrix.key }})
+    strategy:
+      fail-fast: false
+      matrix:
+        key: ["f08:splat.glass.on.vulkan", "f05:sg.all.2.vulkan", "f08:sp.50.DamagedHelmet.vulkan", "f08:bloom.q1.EmissiveStrengthTest.vulkan"]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Graphics packages (dated Ubuntu snapshot)
+        run: bash scripts/ci/setup_linux_gfx.sh
+      - name: Cached dependency sources and DXC archive (saved by the job build)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/linux-clang/_deps
+            third_party/tools/downloads
+          key: linux-gfx-deps-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ShaderTools.cmake', 'third_party/tools/tools.lock.json') }}
+          restore-keys: linux-gfx-deps-
+      - name: Test assets and the DXC (pinned)
+        run: |
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "::warning title=download retry::$* try $i"; sleep $((i * 20)); done; return 1; }
+          retry python3 scripts/fetch_assets.py
+          retry python3 scripts/fetch_shader_tools.py
+      - name: Configure
+        run: |
+          for i in 1 2 3; do
+            cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 \
+              -DENG_REQUIRE_RHI_BACKENDS=vulkan -DCMAKE_CXX_SCAN_FOR_MODULES=OFF && test -e build/linux-clang/tools/shaderc && exit 0
+            sleep $((i * 60))
+          done
+          exit 1
+      - name: Build (Debug)
+        shell: bash
+        run: cmake --build --preset linux-clang --config Debug --target headless golden shaders -- -k 0 2>&1 | tee build.log
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: The validation layer is installed
+        shell: bash
+        run: vulkaninfo --summary 2>/dev/null | grep '^VK_LAYER_KHRONOS_validation '
+      - name: Numbers
+        run: >-
+          python3 scripts/ci/golden_experiment.py numbers "${{ matrix.key }}" -- base GALLIVM_PERF=no_filter_hacks
+          GALLIVM_PERF=no_aos_sampling GALLIVM_PERF=no_filter_hacks,no_aos_sampling LP_NATIVE_VECTOR_WIDTH=128 r.Texture.MaxAnisotropy=1
+          GALLIVM_PERF=no_filter_hacks+r.Texture.MaxAnisotropy=1
+      - name: Clear colour
+        if: startsWith(matrix.key, 'f08:splat')
+        run: >-
+          python3 scripts/ci/golden_experiment.py numbers f06b:one_splat.vulkan f06b:cloud_glass_cloud.vulkan f06b:MeshInSplats.vulkan
+          f06b:many_10k.vulkan -- base r.Background.Color=0.25,0.499,0.75
+      - name: The render
+        run: python3 scripts/ci/golden_experiment.py image "${{ matrix.key }}"
+      - name: The render without anisotropy
+        if: ${{ !startsWith(matrix.key, 'f08:splat') }}
+        run: python3 scripts/ci/golden_experiment.py image "${{ matrix.key }}" r.Texture.MaxAnisotropy=1
