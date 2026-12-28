@@ -185,8 +185,8 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
     ci.imageArrayLayers = 1;
     ci.imageUsage = usage;
     ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    ci.preTransform = caps.currentTransform;
-    ci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    ci.preTransform = pickPreTransform(caps);
+    ci.compositeAlpha = pickCompositeAlpha(caps.supportedCompositeAlpha);
     ci.presentMode = mode;
     ci.clipped = VK_TRUE;
     ci.oldSwapchain = sc.swapchain;
@@ -200,6 +200,7 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
         return std::unexpected(vkError("vkCreateSwapchainKHR", r));
     }
     sc.swapchain = created;
+    sc.preTransform = ci.preTransform;
     sc.desc.width = extent.width;
     sc.desc.height = extent.height;
 
@@ -239,6 +240,13 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
     return {};
 }
 
+// VK_SUBOPTIMAL_KHR that a new swapchain would not end (swapchainFits, VkSurface.h).
+bool VulkanDevice::stillFits(const Swapchain& sc) const {
+    VkSurfaceCapabilitiesKHR caps{};
+    return vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, sc.surface, &caps) == VK_SUCCESS &&
+           swapchainFits(caps, {sc.desc.width, sc.desc.height}, sc.preTransform);
+}
+
 Result<TextureHandle> VulkanDevice::acquireNextImage(SwapchainHandle handle) {
     ENG_ASSERT_MSG(recording_, "acquireNextImage outside beginFrame / present");
     Swapchain* sc = swapchains_.get(handle.id);
@@ -269,7 +277,7 @@ Result<TextureHandle> VulkanDevice::acquireNextImage(SwapchainHandle handle) {
             return std::unexpected(vkError("vkAcquireNextImageKHR", r));
         }
         if (r == VK_SUBOPTIMAL_KHR) {
-            sc->outOfDate = true; // rebuilt after this frame's present
+            sc->outOfDate = !stillFits(*sc); // rebuilt after this frame's present
         }
         sc->acquiredIndex = static_cast<int32_t>(index);
         sc->pendingWait = sem;
@@ -335,8 +343,10 @@ Result<void> VulkanDevice::present(SwapchainHandle handle) {
         pi.pSwapchains = &sc->swapchain;
         pi.pImageIndices = &idx;
         const VkResult r = vkQueuePresentKHR(queue_, &pi);
-        if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) {
+        if (r == VK_ERROR_OUT_OF_DATE_KHR) {
             sc->outOfDate = true;
+        } else if (r == VK_SUBOPTIMAL_KHR) {
+            sc->outOfDate = sc->outOfDate || !stillFits(*sc);
         } else if (r != VK_SUCCESS) {
             return std::unexpected(vkError("vkQueuePresentKHR", r));
         }

@@ -1,4 +1,4 @@
-# engine_platform: native windows (plan F2 Task 6). Win32 only for now.
+# engine_platform: native windows (plan F2 Task 6): Win32, Android (plan F11 Task 7).
 if(WIN32)
     add_library(engine_platform STATIC Window.h win32/Win32Window.cpp)
     add_library(engine::platform ALIAS engine_platform)
@@ -8,4 +8,15 @@ if(WIN32)
     if(MSVC)
         target_compile_options(engine_platform PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
+endif()
+if(ANDROID)
+    add_library(engine_platform STATIC Window.h android/AndroidWindow.cpp android/TouchInput.h android/TouchInput.cpp)
+    add_library(engine::platform ALIAS engine_platform)
+    target_include_directories(engine_platform PUBLIC "${PROJECT_SOURCE_DIR}/engine")
+    target_include_directories(engine_platform SYSTEM PRIVATE "${ENG_ANDROID_GLUE_DIR}")
+    target_link_libraries(engine_platform PUBLIC engine::rhi)
+    if(NOT ENG_ANDROID_STATIC_PROGRAMS) # libandroid exists only on a device; those programs have no window
+        target_link_libraries(engine_platform PRIVATE android)
+    endif()
+    target_compile_options(engine_platform PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()

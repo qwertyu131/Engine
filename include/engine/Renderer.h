@@ -76,7 +76,7 @@ struct RendererDesc {
     bool warp = false;            // D3D11 / D3D12 WARP
     int adapterIndex = -1;        // -1 = the backend's default adapter
     int d3d11FeatureLevelCap = 0; // 0 = highest; 0xa000 = FL10_0 (T0)
-    NativeWindow window;          // null = offscreen; it must outlive the renderer (or its finish())
+    NativeWindow window;          // null = offscreen; it must outlive the renderer (or its finish(), setWindow())
     uint32_t width = 256, height = 256; // pixels. 0: offscreen 1; window: nothing is drawn until resize()
     bool vsync = true;            // window only
     bool debugUi = false;         // window only: Dear ImGui overlay (beginUi)
@@ -213,6 +213,11 @@ public:
     void resize(uint32_t width, uint32_t height);
     // Window: vertical synchronization. Does nothing offscreen and after finish(). Error: the swapchain cannot be changed.
     Result<void> setVsync(bool vsync);
+    // Window: another native window, for systems that take the window away while the app goes on (Android). handle null: lets go
+    // of the window; every asset, scene and setting stays, and renderFrame() draws nothing until there is a window again. When
+    // the call returns, the old window is no longer in use. width and height: as resize(). Error{2}: offscreen or after
+    // finish(). Another error: the renderer has no window then, and the call can be made again.
+    Result<void> setWindow(const NativeWindow& window, uint32_t width, uint32_t height);
     // Window + RendererDesc::debugUi: starts a Dear ImGui frame (ImGui:: calls follow until renderFrame(), which draws it).
     // A second call before renderFrame() drops the frame that is open. Without debugUi it does nothing, there is no ImGui
     // context, and the host must not make ImGui:: calls.

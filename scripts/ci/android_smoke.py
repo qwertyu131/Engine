@@ -35,6 +35,7 @@ CASES = {
 # Over the threshold for a found reason, until the adapter rules of plan F12 Task 8 exist. Allowed is only this: every pixel
 # within 1 of 255. It counts as "known", not as passed, and passing the threshold is a failure too (then the entry goes).
 KNOWN = {"triangle.vulkan": "clear colour 0.1 is 25.5 of 255: this driver rounds it to 26, the reference's hardware to 25"}
+APP_MODEL = "tests/assets/glTF-Sample-Assets/Models/BoomBox"  # in the viewer's APK (plan F11 Task 7): CC0, no animation
 VALIDATION = "VK_LAYER_KHRONOS_validation"  # in headless' line about the device when the layer is on
 
 
@@ -131,9 +132,14 @@ def main(argv):
     ap.add_argument("--shader-dir", type=Path)
     ap.add_argument("--out", type=Path)
     ap.add_argument("--list-assets", action="store_true", help="print the files and folders the cases read, then end")
+    ap.add_argument("--app-model", action="store_true", help="print the model of the viewer's APK, then end")
     o = ap.parse_args(argv)
     if o.list_assets:
-        print("\n".join(p.relative_to(REPO).as_posix() for p in pushed(select())))
+        print("\n".join([*(p.relative_to(REPO).as_posix() for p in pushed(select())),
+                         f"{APP_MODEL}/glTF-Binary", f"{APP_MODEL}/LICENSE.md"]))
+        return 0
+    if o.app_model:
+        print(f"{APP_MODEL}/glTF-Binary/{APP_MODEL.rsplit('/', 1)[1]}.glb")
         return 0
     if not (o.build and o.shader_dir and o.out):
         ap.error("--build, --shader-dir and --out are needed")

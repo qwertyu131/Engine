@@ -438,6 +438,19 @@ endif()
 add_test(NAME unit.facade.window_contract COMMAND window_contract_tests --no-version=true)
 set_tests_properties(unit.facade.window_contract PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
+# --- touch input (F11 Task 7) ---------------------------------------------------------------------------
+# The gestures of the Android window; the source has no Android header, so every platform tests it.
+add_executable(touch_input_tests platform/test_touch_input.cpp "${PROJECT_SOURCE_DIR}/engine/platform/android/TouchInput.cpp")
+target_link_libraries(touch_input_tests PRIVATE engine::rhi doctest::doctest)
+target_include_directories(touch_input_tests PRIVATE "${PROJECT_SOURCE_DIR}/engine")
+if(MSVC)
+    target_compile_options(touch_input_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(touch_input_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME unit.platform.touch_input COMMAND touch_input_tests --no-version=true)
+set_tests_properties(unit.platform.touch_input PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+
 # --- frame graph (F8 Task 2) ----------------------------------------------------------------------
 # On a device that records its calls (renderer/FakeDevice.h): no GPU, no shaders. Registered in every tree (build/asan too).
 add_executable(renderer_frame_graph_tests renderer/test_frame_graph.cpp renderer/FakeDevice.h)
@@ -460,6 +473,7 @@ if(TARGET shaders)
         target_compile_options(renderer_test_teardown PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
     add_executable(renderer_unit_tests renderer/test_facade.cpp renderer/test_lights.cpp renderer/test_teardown.cpp
+        renderer/test_set_window.cpp
         renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_unit_tests PRIVATE renderer_test_teardown engine::facade nlohmann_json::nlohmann_json doctest::doctest)

@@ -14,6 +14,8 @@ namespace eng::rhi::vk {
 // The instance extensions that createSwapchain needs on this platform, for error texts.
 #if defined(_WIN32)
 inline constexpr const char* kSurfaceExtensionNames = "VK_KHR_surface / VK_KHR_win32_surface";
+#elif defined(__ANDROID__)
+inline constexpr const char* kSurfaceExtensionNames = "VK_KHR_surface / VK_KHR_android_surface";
 #else
 inline constexpr const char* kSurfaceExtensionNames = "VK_KHR_surface / VK_KHR_xcb_surface / VK_KHR_wayland_surface";
 #endif
@@ -24,9 +26,10 @@ struct SurfaceSupport {
     bool win32 = false;
     bool xcb = false;
     bool wayland = false;
+    bool android = false;
 
     // A window of some system can be presented to.
-    bool any() const { return surface && (win32 || xcb || wayland); }
+    bool any() const { return surface && (win32 || xcb || wayland || android); }
 };
 SurfaceSupport querySurfaceSupport(std::span<const VkExtensionProperties> available);
 
@@ -40,5 +43,15 @@ Result<VkSurfaceKHR> createSurface(VkInstance instance, const SurfaceSupport& s,
 // The size of the swapchain images: currentExtent, or the wanted size clamped to the surface's limits when the surface has no
 // size of its own (currentExtent 0xFFFFFFFF, Wayland).
 VkExtent2D surfaceExtent(const VkSurfaceCapabilitiesKHR& caps, uint32_t wantedWidth, uint32_t wantedHeight);
+
+// Plan F11 Task 3. OPAQUE, else INHERIT (Android's only one: the window has an opaque format), else the lowest bit.
+VkCompositeAlphaFlagBitsKHR pickCompositeAlpha(VkCompositeAlphaFlagsKHR supported);
+
+// IDENTITY when the surface takes it (decision D6: the system turns the image on a turned phone), else the current one.
+VkSurfaceTransformFlagBitsKHR pickPreTransform(const VkSurfaceCapabilitiesKHR& caps);
+
+// After VK_SUBOPTIMAL_KHR: true when a new swapchain would be the same as the one with this extent and transform, because the
+// only difference to the surface is that the system turns the image.
+bool swapchainFits(const VkSurfaceCapabilitiesKHR& caps, VkExtent2D extent, VkSurfaceTransformFlagBitsKHR preTransform);
 
 } // namespace eng::rhi::vk

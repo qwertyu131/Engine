@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(Engine
-    VERSION 1.5.0
+    VERSION 1.4.0
     DESCRIPTION "Cross-platform native glTF 2.0 renderer"
     LANGUAGES C CXX) # C: MikkTSpace (engine/asset, plan F3 Task 2)
 
@@ -68,6 +68,11 @@ if(ANDROID)
     if(ENG_ANDROID_STATIC_PROGRAMS)
         add_link_options("$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-static>")
     endif()
+    # The glue between NativeActivity and android_main (engine/platform/android, apps/android): Apache-2.0, part of the NDK.
+    set(ENG_ANDROID_GLUE_DIR "${ANDROID_NDK}/sources/android/native_app_glue")
+    if(NOT EXISTS "${ENG_ANDROID_GLUE_DIR}/android_native_app_glue.h")
+        message(FATAL_ERROR "android_native_app_glue.h not found in ${ENG_ANDROID_GLUE_DIR}")
+    endif()
 endif()
 
 include(cmake/Dependencies.cmake)
@@ -115,6 +120,9 @@ endif()
 add_subdirectory(apps/headless)
 if(WIN32)
     add_subdirectory(apps/viewer)
+endif()
+if(ANDROID)
+    add_subdirectory(apps/android)
 endif()
 
 # D3D11 VS -> PS linkage checker (plan F2 Task 1; spike tool, not run by ctest). Windows-only, optional.

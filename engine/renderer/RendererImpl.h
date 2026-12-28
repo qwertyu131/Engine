@@ -204,7 +204,38 @@ struct Renderer::Impl {
     void pollAssets();
     void cancelLoads(); // finish(): ends the worker threads; Loading assets become Failed
 
-    bool windowed() const { return desc.window.handle != nullptr; }
+    bool onWindow = false; // created with a window; it may have none for a while (setWindow)
+    bool windowed() const { return onWindow; }
+
+    // Android's surfaces have the RGBA order (every device has RGBA8_SRGB), the desktop's the BGRA order.
+    static Format windowFormat(const NativeWindow& w) {
+#if defined(__ANDROID__)
+        return w.system == rhi::WindowSystem::Default || w.system == rhi::WindowSystem::AndroidNative ? Format::RGBA8_SRGB
+                                                                                                    : Format::BGRA8_SRGB;
+#else
+        (void)w;
+        return Format::BGRA8_SRGB;
+#endif
+    }
+
+    // desc.window -> swapchain.
+    Result<void> makeSwapchain(uint32_t w, uint32_t h) {
+        SwapchainDesc sd;
+        sd.nativeWindow = desc.window.handle;
+        sd.nativeDisplay = desc.window.display;
+        sd.windowSystem = desc.window.system;
+        sd.width = w;
+        sd.height = h;
+        sd.format = swapchainFormat;
+        sd.vsync = desc.vsync;
+        auto sc = dev->createSwapchain(sd);
+        if (!sc) {
+            return std::unexpected(sc.error());
+        }
+        swapchain = *sc;
+        return {};
+    }
+    void resizeScenes(); // to width x height
 
     // Reference mode first (it may change the cvars below), then the scene's environment.
     renderer::EnvironmentDesc environmentDesc() {

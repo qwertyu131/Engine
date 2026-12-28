@@ -20,6 +20,7 @@ const char* toString(WindowSystem s) {
     case WindowSystem::Xcb: return "xcb";
     case WindowSystem::Wayland: return "wayland";
     case WindowSystem::MetalLayer: return "metal-layer";
+    case WindowSystem::AndroidNative: return "android";
     }
     return "unknown";
 }

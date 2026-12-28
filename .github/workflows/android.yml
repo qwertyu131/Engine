@@ -113,8 +113,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { abi: arm64-v8a, preset: android-vulkan, os: ubuntu-24.04-arm, min: 103 }
-          - { abi: x86_64, preset: android-vulkan-x64, os: ubuntu-24.04, min: 104 }
+          - { abi: arm64-v8a, preset: android-vulkan, os: ubuntu-24.04-arm, min: 104 }
+          - { abi: x86_64, preset: android-vulkan-x64, os: ubuntu-24.04, min: 105 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:

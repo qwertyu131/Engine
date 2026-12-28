@@ -1,4 +1,4 @@
-"""K-D (spec §14, plan F3 Task 4): apps/headless and apps/viewer use only the public facade include/engine/*.h.
+"""K-D (spec §14, plan F3 Task 4): apps/headless, apps/viewer and apps/android use only the public facade include/engine/*.h.
 
 Mechanical check, two parts:
   - includes: every #include of apps/** names a standard header, an existing public header <engine/...>, Dear ImGui
@@ -22,16 +22,18 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
 INTERNAL = ("core/", "rhi/", "asset/", "scene/", "renderer/", "platform/", "ui/")
 MOVED = {"Scenes.h", "SceneUtil.h", "Ibl.h"}  # the F2 built-in scenes, now engine/renderer/builtin
 THIRD_PARTY = {"nlohmann/json.hpp"}            # exact names; not an engine header (plan F16 Task 6: InteractScript.cpp)
+ANDROID_SYSTEM = {"android/asset_manager.h", "android/log.h", "sys/system_properties.h"}  # the NDK (plan F11 Task 7)
 GOLDEN_TOOLS = {"Image.h", "Utf8.h"}           # tools/golden (test tooling, not the engine)
 
 
-def include_error(kind: str, name: str, local: set[str]) -> str | None:
-    """Why a host must not write this #include, None when it may. `local`: the header names of the app."""
+def include_error(kind: str, name: str, local: set[str], app: str = "") -> str | None:
+    """Why a host must not write this #include, None when it may. `local`: the header names of the app `app`."""
     if name.startswith(INTERNAL) or name in MOVED or name.split("/")[-1] == "RhiTypes.h":
         return "engine-internal"
     if kind == '"' and name not in local and name not in GOLDEN_TOOLS:
         return "not an app-local or tools/golden header"
     if kind == "<" and "/" in name and name not in THIRD_PARTY and not (
+            app == "android" and name in ANDROID_SYSTEM) and not (
             name.startswith("engine/") and (REPO / "include" / name).is_file()):
         return "not a public header of include/engine"
     return None
@@ -47,7 +49,7 @@ def violations() -> list[str]:
             kind, name = m.group(1), m.group(2)
             close = '"' if kind == '"' else ">"
             rel = f"{f.relative_to(REPO).as_posix()}: #include {kind}{name}{close}"
-            if why := include_error(kind, name, local):
+            if why := include_error(kind, name, local, f.relative_to(APPS).parts[0]):
                 bad.append(f"{rel} ({why})")
     return bad
 

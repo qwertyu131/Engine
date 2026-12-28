@@ -45,6 +45,7 @@ TEST_CASE("WindowSystem and Backend numbers are fixed") {
     CHECK(int(eng::rhi::WindowSystem::Xcb) == 2);
     CHECK(int(eng::rhi::WindowSystem::Wayland) == 3);
     CHECK(int(eng::rhi::WindowSystem::MetalLayer) == 4);
+    CHECK(int(eng::rhi::WindowSystem::AndroidNative) == 5);
     CHECK(int(eng::rhi::Backend::D3D12) == 2);
 }
 
@@ -55,6 +56,7 @@ TEST_CASE("toString(WindowSystem)") {
     CHECK(std::string(toString(WindowSystem::Xcb)) == "xcb");
     CHECK(std::string(toString(WindowSystem::Wayland)) == "wayland");
     CHECK(std::string(toString(WindowSystem::MetalLayer)) == "metal-layer");
+    CHECK(std::string(toString(WindowSystem::AndroidNative)) == "android");
     CHECK(std::string(toString(static_cast<WindowSystem>(200))) == "unknown");
 }
 

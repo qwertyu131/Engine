@@ -1,4 +1,4 @@
-version 1.5.0
+version 1.4.0
 [engine/AssetHandle.h]
 #include <cstdint>
 eng: struct AssetHandle
@@ -231,6 +231,7 @@ eng::Renderer: Result<Image> readback();
 eng::Renderer: void requestCapture();
 eng::Renderer: void resize(uint32_t width, uint32_t height);
 eng::Renderer: Result<void> setVsync(bool vsync);
+eng::Renderer: Result<void> setWindow(const NativeWindow& window, uint32_t width, uint32_t height);
 eng::Renderer: void beginUi(float deltaSeconds, float dpiScale, std::span<const platform::InputEvent> events);
 eng::Renderer: FrameStats frameStats() const;
 eng::Renderer: std::vector<LightInfo> lights(SceneHandle scene) const;
@@ -424,6 +425,7 @@ eng: std::string_view versionString();
 [engine/Window.h]
 #include <engine/rhi/Types.h>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -435,6 +437,8 @@ eng::platform::WindowDesc: uint32_t height = 720;
 eng::platform::WindowDesc: std::optional<int32_t> x, y;
 eng::platform::WindowDesc: bool markedMouseOnly = false;
 eng::platform::WindowDesc: std::optional<rhi::WindowSystem> system;
+eng::platform::WindowDesc: void* nativeApp = nullptr;
+eng::platform::WindowDesc: std::function<void()> onWindowLost;
 eng::platform: inline constexpr uint64_t kMarkedMouse = uint64_t{1} << 32;
 eng::platform: enum class Key : uint8_t
 eng::platform::Key: None
@@ -578,6 +582,7 @@ eng::rhi::WindowSystem: Win32
 eng::rhi::WindowSystem: Xcb
 eng::rhi::WindowSystem: Wayland
 eng::rhi::WindowSystem: MetalLayer
+eng::rhi::WindowSystem: AndroidNative
 eng::rhi: const char* toString(WindowSystem s);
 eng::rhi: enum class Format : uint16_t
 eng::rhi::Format: Unknown

@@ -1,5 +1,5 @@
 #pragma once
-// Native window (spec §5.2 platform/), Win32 only in this version. A host may bring its own window instead: the renderer
+// Native window (spec §5.2 platform/): Win32 and Android in this version. A host may bring its own window instead: the renderer
 // needs only its native handle (RendererDesc::window), Renderer::beginUi only InputEvents.
 //
 // Thread: the thread that created a Window makes every call on it and destroys it (the operating system delivers its messages
@@ -11,6 +11,7 @@
 #include <engine/rhi/Types.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -30,6 +31,13 @@ struct WindowDesc {
     // The window system to use. Unset (or Default): the environment variable ENG_WINDOW_SYSTEM (x11 | wayland), else the
     // platform's choice. Windows has only Win32 and does not read the variable: any other value is Error{2}.
     std::optional<rhi::WindowSystem> system;
+    // Android: the android_app* of the NDK's native_app_glue, whose thread makes every call on the window; the other members
+    // have no meaning there. create waits until the system has given the app its window; the system can take it away again:
+    // size() is 0 x 0 and nativeHandle() null then (Renderer::setWindow). Null on every other system.
+    void* nativeApp = nullptr;
+    // Android: called inside pollEvents / waitEvents just before the system takes the window. Let go of it there
+    // (Renderer::setWindow with a null handle): the system waits for the end of the call, not longer.
+    std::function<void()> onWindowLost;
 };
 
 inline constexpr uint64_t kMarkedMouse = uint64_t{1} << 32; // Win32 uses the low 32 bits of a mouse message's wParam only
@@ -67,7 +75,7 @@ public:
     static rhi::Result<std::unique_ptr<Window>> create(const WindowDesc& desc);
     virtual ~Window() = default;
 
-    virtual void* nativeHandle() const = 0; // HWND on Windows (rhi::WindowSystem)
+    virtual void* nativeHandle() const = 0; // HWND on Windows (rhi::WindowSystem); null while Android has none
     virtual void pollEvents() = 0;          // handles every pending message, never blocks
     // Blocks until a message arrives or timeoutMs passes, then handles every pending message (for a
     // minimised window: no busy spin while nothing is drawn).

@@ -2,6 +2,8 @@
 # Mesa's CPU driver (lavapipe), so this shows that the code runs and draws the right image on Android, not what a phone's GPU
 # does. Installed under the Android SDK licence, accepted by the owner on 2026-12-27 (decision D2); scripts/ci/
 # android_sdk_licences.py stops the job before a package with another licence.
+# Then the viewer as an app (plan F11 Task 7): installed, touched, left and opened again. The artifact engine-viewer-apk is the one
+# to install on a phone (arm64-v8a and x86_64, signed with a debug key).
 # Branch names do not match the filter of ci.yml ('f*').
 name: android-emulator
 
@@ -19,7 +21,9 @@ on:
       - 'cmake/**'
       - 'CMakeLists.txt'
       - 'CMakePresets.json'
+      - 'Config/**'
       - 'scripts/android_run.py'
+      - 'scripts/build_apk.py'
       - 'scripts/run_golden.py'
       - 'scripts/ci/android_*'
       - 'tests/unit/scripts/test_android_*'
@@ -99,7 +103,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Tests of the device scripts (no device)
-        run: python3 -m unittest tests/unit/scripts/test_android_run.py tests/unit/scripts/test_android_ci.py
+        run: python3 -m unittest tests/unit/scripts/test_android_run.py tests/unit/scripts/test_android_ci.py tests/unit/scripts/test_android_app.py
       - name: The probe
         run: |
           cmake -S tests/tools/android_probe -B build/android-probe -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -129,8 +133,50 @@ jobs:
           path: programs.tar.gz
           retention-days: 3
 
+  app-library:
+    name: app library (${{ matrix.abi }})
+    strategy:
+      matrix:
+        include:
+          - { abi: arm64-v8a, preset: android-vulkan }
+          - { abi: x86_64, preset: android-vulkan-x64 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cached dependency sources
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: # saved by android.yml
+          path: build/${{ matrix.preset }}/_deps
+          key: android-deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: libeng_viewer.so (Release)
+        run: |
+          for i in 1 2 3; do
+            cmake --preset ${{ matrix.preset }} -DENG_BUILD_TESTS=OFF -DENG_REQUIRE_RHI_BACKENDS=vulkan && break
+            [ "$i" -lt 3 ] || exit 1; sleep $((i * 60))
+          done
+          cmake --build --preset ${{ matrix.preset }} --config Release --target eng_viewer
+          mkdir -p app/${{ matrix.abi }} && cp build/${{ matrix.preset }}/apps/android/Release/libeng_viewer.so app/${{ matrix.abi }}/
+          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -dW app/*/libeng_viewer.so | grep -E 'NEEDED|SONAME'
+      - name: The licence texts of the linked libraries
+        run: |
+          python3 - build/${{ matrix.preset }}/_deps app/deps <<'EOF'
+          import json, pathlib, shutil, sys
+          source, target = map(pathlib.Path, sys.argv[1:])
+          for d in json.load(open("cmake/licenses.json"))["dependencies"]:
+              for f in d.get("files", []):
+                  if f["root"] == "deps" and (source / f["path"]).is_file():
+                      (target / f["path"]).parent.mkdir(parents=True, exist_ok=True)
+                      shutil.copyfile(source / f["path"], target / f["path"])
+          EOF
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-app-${{ matrix.abi }}
+          path: app
+          retention-days: 3
+
   emulator:
-    needs: [shaders, programs]
+    needs: [shaders, programs, app-library]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -145,6 +191,11 @@ jobs:
         with:
           name: android-emulator-spirv
           path: build/shaders-spirv
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: android-app-*
+          merge-multiple: true
+          path: app
       - name: Cached models and environments of the render cases
         id: assets
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -168,6 +219,20 @@ jobs:
           curl -fsSL --retry 3 -o layer.zip "https://github.com/KhronosGroup/Vulkan-ValidationLayers/releases/download/vulkan-sdk-$LAYER/android-binaries-$LAYER.zip"
           echo "$LAYER_SHA256  layer.zip" | sha256sum -c -
           unzip -q layer.zip -d layer
+      - name: The APK for a phone, and one for x86_64 with the validation layer (SDK tools of the image)
+        run: |
+          model=$(python3 scripts/ci/android_smoke.py --app-model)
+          pack() { python3 scripts/build_apk.py --shaders build/shaders-spirv --model "$model" --deps app/deps --ndk "$ANDROID_NDK_ROOT" \
+            --sdk "$ANDROID_HOME" --work build/apk "$@"; }
+          pack --lib arm64-v8a=app/arm64-v8a/libeng_viewer.so --lib x86_64=app/x86_64/libeng_viewer.so --out engine-viewer.apk
+          pack --lib x86_64=app/x86_64/libeng_viewer.so --debuggable --out engine-viewer-test.apk \
+            --lib "x86_64=layer/android-binaries-$LAYER/x86_64/libVkLayer_khronos_validation.so"
+          sha256sum engine-viewer.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-viewer-apk
+          path: engine-viewer.apk
+          retention-days: 30
       - name: Emulator and system image (Android SDK licence only)
         run: |
           bash scripts/ci/android_emulator.sh install 35
@@ -179,7 +244,18 @@ jobs:
           bash scripts/ci/android_emulator.sh stop || true
           sleep 10
           bash scripts/ci/android_emulator.sh start 35
+      - name: The app with the validation layer
+        run: python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/validation --options validation
+      - name: The app as on a Vulkan 1.1 phone
+        if: ${{ !cancelled() && hashFiles('android-app/validation/engine.log') != '' }}
+        run: python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/vulkan11 --options 'validation vulkan11' --quick
+      - name: The app as a phone gets it
+        if: ${{ !cancelled() && hashFiles('android-app/validation/engine.log') != '' }}
+        run: |
+          adb uninstall eng.viewer || true
+          python3 scripts/ci/android_app.py engine-viewer.apk --out android-app/phone --quick
       - name: The validation layer on the device
+        if: ${{ !cancelled() && hashFiles('engine-viewer.apk') != '' }}
         run: |
           adb shell mkdir -p /data/local/debug/vulkan
           adb push "layer/android-binaries-$LAYER/x86_64/libVkLayer_khronos_validation.so" /data/local/debug/vulkan/
@@ -204,7 +280,7 @@ jobs:
       - name: Log of the system when a step failed
         if: failure()
         run: |
-          timeout 60 adb logcat -d -v brief '*:W' 2>/dev/null | grep -iE 'vulkan|headless|probe|DEBUG|egl' | tail -80 || true
+          timeout 60 adb logcat -d -v brief '*:W' 2>/dev/null | grep -iE 'vulkan|headless|probe|DEBUG|egl|eng.viewer|AndroidRuntime' | tail -80 || true
           tail -40 emulator.log || true
       - name: Stop
         if: always()
@@ -217,5 +293,6 @@ jobs:
             probe.json
             caps.json
             android-smoke
+            android-app
             emulator.log
           if-no-files-found: warn

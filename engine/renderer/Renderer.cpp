@@ -83,6 +83,8 @@ Renderer::~Renderer() = default;
 Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
     auto impl = std::make_unique<Impl>();
     impl->desc = desc;
+    impl->onWindow = desc.window.handle != nullptr;
+    impl->swapchainFormat = Impl::windowFormat(desc.window);
     impl->width = std::max(1u, desc.width);
     impl->height = std::max(1u, desc.height);
     // Renderer cvars (RenderSettings.h: r.ReferenceMode, r.IBL.*, r.Exposure, r.Tonemap, r.Background*).
@@ -115,19 +117,9 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
         (void)rc.maxLights->set(int32_t(renderer::kMaxLightsT0), CVarSource::PlatformIni);
     }
     if (impl->windowed()) {
-        SwapchainDesc sd;
-        sd.nativeWindow = desc.window.handle;
-        sd.nativeDisplay = desc.window.display;
-        sd.windowSystem = desc.window.system;
-        sd.width = desc.width;
-        sd.height = desc.height;
-        sd.format = impl->swapchainFormat;
-        sd.vsync = desc.vsync;
-        auto sc = impl->dev->createSwapchain(sd);
-        if (!sc) {
-            return std::unexpected(sc.error());
+        if (auto r = impl->makeSwapchain(desc.width, desc.height); !r) {
+            return std::unexpected(r.error());
         }
-        impl->swapchain = *sc;
 #if defined(_WIN32)
         if (desc.debugUi) {
             auto ui = ui::ImGuiRenderer::create(*impl->dev, desc.shaderDir, impl->swapchainFormat);
@@ -689,6 +681,15 @@ Result<void> Renderer::renderFrame() {
         return {};
     }
     // Window.
+    if (!m.swapchain) { // the system has taken it away (setWindow)
+#if defined(_WIN32)
+        if (m.uiOpen) {
+            ImGui::EndFrame();
+            m.uiOpen = false;
+        }
+#endif
+        return {};
+    }
     CountingCommandList cmd(m.dev->beginFrame());
     auto bb = m.dev->acquireNextImage(m.swapchain);
     if (!bb) {
@@ -796,8 +797,10 @@ void Renderer::resize(uint32_t width, uint32_t height) {
     m.width = width;
     m.height = height;
     if (m.windowed()) {
-        if (auto r = m.dev->resizeSwapchain(m.swapchain, width, height); !r) {
-            ENG_LOG_ERROR("resize: {}", r.error().message);
+        if (m.swapchain) {
+            if (auto r = m.dev->resizeSwapchain(m.swapchain, width, height); !r) {
+                ENG_LOG_ERROR("resize: {}", r.error().message);
+            }
         }
     } else if (m.target) {
         (void)m.dev->submitAndWait();
@@ -805,8 +808,12 @@ void Renderer::resize(uint32_t width, uint32_t height) {
         m.target = {};
         m.rendered = false;
     }
-    m.pool->clear(); // textures of the old size
-    for (auto& [id, s] : m.scenes) {
+    m.resizeScenes();
+}
+
+void Renderer::Impl::resizeScenes() {
+    pool->clear(); // textures of the old size
+    for (auto& [id, s] : scenes) {
         if (s.model) {
             s.model->resize(width, height);
         } else if (auto r = s.builtin->resize(width, height); !r) {
@@ -951,7 +958,39 @@ Result<void> Renderer::setVsync(bool vsync) {
     if (!impl_->windowed() || impl_->finished) {
         return {};
     }
-    return impl_->dev->setSwapchainVsync(impl_->swapchain, vsync);
+    impl_->desc.vsync = vsync; // of the next window too
+    return impl_->swapchain ? impl_->dev->setSwapchainVsync(impl_->swapchain, vsync) : Result<void>{};
+}
+
+Result<void> Renderer::setWindow(const NativeWindow& window, uint32_t width, uint32_t height) {
+    Impl& m = *impl_;
+    if (m.finished) {
+        return std::unexpected(Error{2, "setWindow after finish()"});
+    }
+    if (!m.windowed()) {
+        return std::unexpected(Error{2, "setWindow: the renderer was created without a window"});
+    }
+    if (m.swapchain) {
+        m.dev->destroy(m.swapchain); // waits for the GPU
+        m.swapchain = {};
+    }
+    m.desc.window = window;
+    if (!window.handle) {
+        return {};
+    }
+    // The scenes' pipelines have the format of the first window; a device gives every window of a system the same formats.
+    if (auto r = m.makeSwapchain(width, height); !r) {
+        m.desc.window = {};
+        return r;
+    }
+    width = std::max(1u, width);
+    height = std::max(1u, height);
+    if (width != m.width || height != m.height) {
+        m.width = width;
+        m.height = height;
+        m.resizeScenes();
+    }
+    return {};
 }
 
 void Renderer::beginUi(float deltaSeconds, float dpiScale, std::span<const platform::InputEvent> events) {

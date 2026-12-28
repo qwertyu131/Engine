@@ -1,0 +1,198 @@
+"""scripts/build_apk.py and scripts/ci/android_app.py (plan F11 Task 7). No SDK, no device."""
+import argparse
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+import zlib
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path[:0] = [str(REPO / "scripts"), str(REPO / "scripts" / "ci")]
+import android_app  # noqa: E402
+import build_apk  # noqa: E402
+
+
+def elf(machine, align):
+    """The headers of a 64-bit library with one loaded segment."""
+    head = b"\x7fELF\x02\x01\x01" + bytes(9) + struct.pack("<HHIQQQIHHH", 3, machine, 1, 0, 64, 0, 0, 64, 56, 1) + bytes(6)
+    return head + struct.pack("<IIQQQQQQ", 1, 5, 0, 0, 0, 0, 0, align)
+
+
+class LibraryTest(unittest.TestCase):
+    def check(self, data, abi):
+        with tempfile.TemporaryDirectory() as tmp:
+            so = Path(tmp) / "lib.so"
+            so.write_bytes(data)
+            build_apk.check_library(so, abi)
+
+    def test_segments_for_16_kb_pages(self):
+        self.check(elf(183, 16384), "arm64-v8a")
+        self.check(elf(62, 65536), "x86_64")
+        with self.assertRaisesRegex(build_apk.ApkError, "4096"):
+            self.check(elf(183, 4096), "arm64-v8a")
+
+    def test_the_abi(self):
+        with self.assertRaisesRegex(build_apk.ApkError, "not arm64-v8a"):
+            self.check(elf(62, 16384), "arm64-v8a")
+        with self.assertRaisesRegex(build_apk.ApkError, "not a 64-bit"):
+            self.check(b"\x7fELF\x01\x01" + bytes(60), "arm64-v8a")
+
+
+class ApkTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        for d in ("sdk/build-tools/35.0.0", "sdk/build-tools/9.0.0", "sdk/build-tools/37.0.0-rc1", "sdk/platforms/android-35",
+                  "sdk/platforms/android-CANARY", "ndk/sources/android/native_app_glue", "ndk/toolchains/llvm/prebuilt/x/bin",
+                  "shaders", "Box/glTF-Binary", "deps"):
+            (self.tmp / d).mkdir(parents=True)
+        (self.tmp / "ndk/toolchains/llvm/prebuilt/x/bin/llvm-strip").touch()
+        (self.tmp / "ndk/sources/android/native_app_glue/android_native_app_glue.h").write_text("/* glue licence */\nint x;")
+        (self.tmp / "shaders/spirv.shaderpack").write_bytes(b"pack")
+        (self.tmp / "Box/glTF-Binary/Box.glb").write_bytes(b"model")
+        (self.tmp / "Box/LICENSE.md").write_text("free")
+        (self.tmp / "lib.so").write_bytes(elf(62, 16384))
+        self.calls = []
+
+    def run_tool(self, args, **_):
+        name = Path(args[0]).name
+        self.calls.append(name)
+        if name == "aapt2" and args[1] == "link":
+            with zipfile.ZipFile(args[args.index("-o") + 1], "w") as z:
+                for f in Path(args[args.index("-A") + 1]).rglob("*"):
+                    if f.is_file():
+                        z.write(f, "assets/" + f.relative_to(args[args.index("-A") + 1]).as_posix())
+        elif name == "llvm-strip" or (name == "zipalign" and args[1] != "-c"):
+            Path(args[-1 if name == "zipalign" else 3]).write_bytes(Path(args[-2 if name == "zipalign" else 4]).read_bytes())
+        elif name == "apksigner" and args[1] == "sign":
+            Path(args[args.index("--out") + 1]).write_bytes(Path(args[-1]).read_bytes())
+        elif name == "keytool":
+            Path(args[args.index("-keystore") + 1]).write_bytes(b"key")
+        return subprocess.CompletedProcess(args, 0, "package: name='eng.viewer'\n", "")
+
+    def options(self, **more):
+        t = self.tmp
+        return argparse.Namespace(**{"lib": [f"x86_64={t / 'lib.so'}"], "shaders": t / "shaders", "model": t / "Box/glTF-Binary/Box.glb",
+                                     "deps": t / "deps", "ndk": t / "ndk", "sdk": t / "sdk", "work": t / "work", "out": t / "out/a.apk",
+                                     "debuggable": False, **more})
+
+    def build(self, **more):
+        real, build_apk.notices = build_apk.notices, lambda deps, ndk: {"lib.txt": "MIT"}
+        try:
+            return build_apk.build(self.options(**more), self.run_tool)
+        finally:
+            build_apk.notices = real
+
+    def test_what_is_in_the_apk(self):
+        self.build()
+        with zipfile.ZipFile(self.tmp / "out/a.apk") as z:
+            names = set(z.namelist())
+            files = z.read("assets/files.txt").decode().splitlines()
+            library = z.getinfo("lib/x86_64/lib.so")
+        self.assertEqual(library.compress_type, zipfile.ZIP_STORED)
+        self.assertEqual(files[1:], ["Config/DefaultEngine.ini", "Config/DefaultScalability.ini", "models/Box.glb", "shaders/spirv.shaderpack"])
+        self.assertLessEqual({"assets/" + f for f in files[1:]} | {"assets/licenses/lib.txt", "assets/licenses/model-Box.md"}, names)
+        self.assertEqual(self.calls, ["aapt2", "llvm-strip", "zipalign", "keytool", "apksigner", "apksigner", "zipalign", "aapt2"])
+
+    def test_the_key_stays_and_the_first_line_names_the_content(self):
+        def first_line():
+            with zipfile.ZipFile(self.tmp / "out/a.apk") as z:
+                return z.read("assets/files.txt").splitlines()[0]
+        self.build()
+        one = first_line()
+        self.build()
+        self.assertEqual(first_line(), one)
+        self.assertEqual(self.calls.count("keytool"), 1)
+        (self.tmp / "shaders/spirv.shaderpack").write_bytes(b"other")
+        self.build()
+        self.assertNotEqual(first_line(), one)
+
+    def test_errors(self):
+        with self.assertRaisesRegex(build_apk.ApkError, "--lib mips"):
+            self.build(lib=["mips=x"])
+        (self.tmp / "lib.so").write_bytes(elf(62, 4096))
+        with self.assertRaisesRegex(build_apk.ApkError, "16 KB"):
+            self.build()
+        (self.tmp / "shaders/spirv.shaderpack").unlink()
+        with self.assertRaisesRegex(build_apk.ApkError, "spirv.shaderpack"):
+            self.build()
+
+    def test_newest_takes_released_versions_only(self):
+        self.assertEqual(build_apk.newest(self.tmp / "sdk/build-tools", r"(\d+\.\d+\.\d+)").name, "35.0.0")
+        self.assertEqual(build_apk.newest(self.tmp / "sdk/platforms", r"android-(\d+(?:\.\d+)?)").name, "android-35")
+
+    def test_a_missing_licence_text_is_an_error(self):
+        with self.assertRaisesRegex(build_apk.ApkError, "no licence text"):
+            build_apk.notices(self.tmp / "deps", self.tmp / "ndk")
+
+
+def picture(w, h, colour):
+    return w, h, b"".join(bytes(colour(x, y)) + b"\xff" for y in range(h) for x in range(w))
+
+
+class PictureTest(unittest.TestCase):
+    def test_screencap(self):
+        for head in (struct.pack("<III", 2, 1, 1), struct.pack("<IIII", 2, 1, 1, 0)):
+            self.assertEqual(android_app.parse_screencap(head + b"abcdefgh"), (2, 1, b"abcdefgh"))
+        with self.assertRaises(android_app.Failed):
+            android_app.parse_screencap(struct.pack("<III", 2, 1, 4) + b"abcd")
+
+    def test_png(self):
+        data = android_app.png(picture(3, 2, lambda x, y: (x, y, 7)))
+        at = data.index(b"IDAT")
+        size, = struct.unpack(">I", data[at - 4:at])
+        self.assertEqual(zlib.decompress(data[at + 4:at + 4 + size]), bytes([0, 0, 0, 7, 1, 0, 7, 2, 0, 7, 0, 0, 1, 7, 1, 1, 7, 2, 1, 7]))
+
+    def test_smaller(self):
+        self.assertEqual(android_app.smaller(picture(8, 4, lambda x, y: (x, y, 0)), 4),
+                         (4, 2, bytes([0, 0, 0, 255, 2, 0, 0, 255, 4, 0, 0, 255, 6, 0, 0, 255,
+                                       0, 2, 0, 255, 2, 2, 0, 255, 4, 2, 0, 255, 6, 2, 0, 255])))
+
+    def test_only_the_middle_counts(self):
+        plain = picture(64, 64, lambda x, y: (9, 9, 9))
+        corner = picture(64, 64, lambda x, y: (200, 9, 9) if y < 8 else (9, 9, 9))  # the clock of the status bar
+        model = picture(64, 64, lambda x, y: (x * 4, y * 4, 9))
+        self.assertEqual(android_app.difference(plain, corner), 0)
+        self.assertGreater(android_app.difference(plain, model), 2)
+        self.assertEqual(android_app.difference(plain, picture(32, 64, lambda x, y: (9, 9, 9))), 255)
+        self.assertFalse(android_app.shows_model(corner))
+        self.assertTrue(android_app.shows_model(model))
+
+
+class FingerTest(unittest.TestCase):
+    LISTING = """add device 1: /dev/input/event0
+  name:     "Power Button"
+  events:
+    KEY (0001): 0074
+add device 2: /dev/input/event3
+  name:     "virtio_input_multi_touch_1"
+  events:
+    KEY (0001): 014a
+    ABS (0003): 002f  : value 0, min 0, max 9, fuzz 0, flat 0, resolution 0
+                0035  : value 0, min 0, max 32767, fuzz 0, flat 0, resolution 0
+                0036  : value 0, min 0, max 32767, fuzz 0, flat 0, resolution 0
+                0039  : value 0, min 0, max 65535, fuzz 0, flat 0, resolution 0
+"""
+
+    def test_the_screen(self):
+        self.assertEqual(android_app.touch_device(self.LISTING),
+                         ("/dev/input/event3", {0x2f: 9, 0x35: 32767, 0x36: 32767, 0x39: 65535}))
+        with self.assertRaises(android_app.Failed):
+            android_app.touch_device("add device 1: /dev/input/event0\n")
+
+    def test_two_fingers(self):
+        frames = android_app.finger_frames([[(0, 0), (0.5, 0)], [(1, 1), (1, 0.5)]], {0x35: 100, 0x36: 200})
+        events = [[struct.unpack_from("<HHi", f, i + 16) for i in range(0, len(f), 24)] for f in frames]
+        self.assertEqual(events, [
+            [(3, 0x2f, 0), (3, 0x39, 100), (3, 0x35, 0), (3, 0x36, 0),
+             (3, 0x2f, 1), (3, 0x39, 101), (3, 0x35, 100), (3, 0x36, 200), (1, 0x14a, 1), (0, 0, 0)],
+            [(3, 0x2f, 0), (3, 0x35, 50), (3, 0x36, 0), (3, 0x2f, 1), (3, 0x35, 100), (3, 0x36, 100), (0, 0, 0)],
+            [(3, 0x2f, 0), (3, 0x39, -1), (3, 0x2f, 1), (3, 0x39, -1), (1, 0x14a, 0), (0, 0, 0)]])
+
+
+if __name__ == "__main__":
+    unittest.main()

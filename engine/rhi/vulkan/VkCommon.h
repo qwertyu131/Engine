@@ -84,6 +84,7 @@ struct Swapchain {
     SwapchainDesc desc;                         // width / height = the current extent (0 = no images)
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkColorSpaceKHR colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    VkSurfaceTransformFlagBitsKHR preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
     std::vector<TextureHandle> images;
     std::vector<VkSemaphore> renderFinished;    // per image (signalled by the frame's submit, waited by present)
     VkSemaphore acquired[kFramesInFlight] = {}; // per frame slot (signalled by vkAcquireNextImageKHR)
@@ -244,6 +245,7 @@ private:
     void destroyViews(const Texture& t); // view + subViews, and the framebuffers that use them
     Result<void> createPipelineLayout(Pipeline& p); // set layouts per space + VkPipelineLayout into p
     // VkSwapchain.cpp
+    bool stillFits(const Swapchain& sc) const;
     Result<void> buildSwapchain(Swapchain& sc, uint32_t width, uint32_t height); // (re)creates images
     void releaseSwapchainImages(Swapchain& sc);
     void destroySwapchain(Swapchain& sc);
