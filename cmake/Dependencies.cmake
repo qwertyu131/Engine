@@ -335,6 +335,9 @@ endif()
 if(CMAKE_CONFIGURATION_TYPES AND NOT MSVC) # Ninja Multi-Config
     list(APPEND _ljt_args "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}")
 endif()
+if(APPLE)
+    list(APPEND _ljt_args "-DCMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+endif()
 if(MSVC)
     set(_ljt_lib "${ENG_LJT_PREFIX}/build/$<CONFIG>/turbojpeg-static.lib")
     set(_ljt_byproducts "${ENG_LJT_PREFIX}/build/Debug/turbojpeg-static.lib"

@@ -179,7 +179,8 @@ TEST_CASE("the device: validation layer active, tier 2, native handles") {
     CHECK(h.vkDevice == nullptr);
     id<MTLDevice> mtl = (__bridge id<MTLDevice>)h.metalDevice;
     CHECK(validationLayerActive(mtl));
-    CHECK(((__bridge id<MTLCommandQueue>)h.metalQueue).device == mtl);
+    const bool sameDevice = ((__bridge id<MTLCommandQueue>)h.metalQueue).device == mtl;
+    CHECK(sameDevice);
     CHECK(dev->caps().tier == 2);
     CHECK(dev->caps().adapterName == std::string(mtl.name.UTF8String));
     CHECK_FALSE(dev->caps().software);

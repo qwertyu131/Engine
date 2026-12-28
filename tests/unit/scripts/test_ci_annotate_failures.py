@@ -36,7 +36,7 @@ class CiAnnotateFailures(unittest.TestCase):
                          "[crash] first-chance EXCEPTION at 0x1\n[crash]   #0 a.dll+0x1")
 
     def test_build_log_gives_distinct_errors_messages_first(self):
-        log = "FAILED: a.o\na.cpp:1:2: error: no type\nnote\na.cpp:1:2: error: no type\nld: undefined reference to `f'"
+        log = "ld: warning: built for newer version\nFAILED: a.o\na.cpp:1:2: error: no type\nnote\na.cpp:1:2: error: no type\nld: undefined reference to `f'"
         self.assertEqual(caf.build_annotations(log), [
             "::error title=build errors::a.cpp:1:2: error: no type%0Ald: undefined reference to `f'%0AFAILED: a.o"])
         self.assertEqual(caf.build_annotations("all fine"), [])
