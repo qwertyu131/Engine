@@ -219,10 +219,12 @@ jobs:
           done
           adb shell df -h /data | tail -1
           ctest --test-dir "$BUILD" -C Debug -j 2 -R '\.vulkan(-1\.1)?$|^headless\.' -I "${{ matrix.shard }},,6" \
-            --output-on-failure --output-junit "$PWD/junit.xml" 2>&1 | tee ctest.log
+            --test-output-size-passed 500000 --output-on-failure --output-junit "$PWD/junit.xml" 2>&1 | tee ctest.log
       - name: Enough tests, none skipped
         if: ${{ matrix.kind == 'tests' && !cancelled() && hashFiles('junit.xml') != '' }}
-        run: python3 scripts/ci/check_junit.py junit.xml --min-tests 15
+        run: |
+          grep -o 'MESSAGE: .*PSNR.*dB' junit.xml || true
+          python3 scripts/ci/check_junit.py junit.xml --min-tests 15
       - name: Golden cases
         if: matrix.kind == 'golden'
         working-directory: ${{ env.ROOT }}/repo

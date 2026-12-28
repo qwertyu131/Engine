@@ -9,6 +9,7 @@
 //       swapped view (the mutation, committed here as a negative check) misses the probe by > 20 / 255;
 //     - KTX2 (KHR_texture_basisu): FlightHelmet's base colour (sRGB DFD) is uploaded as BC7_SRGB, its normal map as
 //       BC7_UNORM; a mip level read back through point sampling equals the CPU (bcdec) decode of the same transcode;
+//     - without BC (phones): ASTC 4x4, ETC2 or RGBA8, compared with the RGBA8 transcode;
 //     - formats the device lacks (ETC2 / ASTC on a desktop GPU, no DXGI format on D3D11) are refused (exit 2).
 //   rhi.t0      (d3d11-fl10_0, d3d11-warp-fl10_0): no BC7 at FL10_0 -> the KTX2 images go to BC1 / BC3 (*_SRGB for the
 //               sRGB DFD) and upload with validation 0.
@@ -32,9 +33,11 @@
 #pragma warning(pop)
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <string>
 
 using namespace eng;
@@ -344,6 +347,74 @@ TEST_CASE("KTX2: sRGB DFD -> BC7_SRGB, linear -> BC7_UNORM; a mip level reads ba
         MESSAGE(img.uri << ": level 5 GPU vs CPU decode, worst channel difference " << worst);
         CHECK(worst <= 1);
         dev->destroy(*tex);
+    }
+    CHECK(dev->validationErrorCount() == 0);
+}
+
+TEST_CASE("KTX2 on a device without BC: ASTC 4x4, then ETC2, then RGBA8, each close to the uncompressed transcode") {
+    // Plan F11 Task 6 Step 3. Phones have no BC formats; the emulator and some desktop drivers have all of them, so BC (and ASTC)
+    // are masked off here. A format that this device lacks is named in the output and not checked.
+    auto dev = device();
+    Probe probe(*dev);
+    DeviceCaps noBc = dev->caps();
+    noBc.bc = noBc.bc6h7 = false;
+    DeviceCaps noAstc = noBc;
+    noAstc.astc = false;
+    DeviceCaps none = noAstc;
+    none.etc2 = false;
+    struct Step {
+        std::string name;
+        const DeviceCaps& caps;
+        Format srgb, linear;
+    };
+    const Step steps[] = {{"RGBA8", none, Format::RGBA8_SRGB, Format::RGBA8_UNORM},
+                          {"ASTC 4x4", noBc, Format::ASTC_4x4_SRGB, Format::ASTC_4x4_UNORM},
+                          {"ETC2", noAstc, Format::ETC2_RGBA8_SRGB, Format::ETC2_RGBA8_UNORM}};
+    for (const char* model : {"FlightHelmet", "StainedGlassLamp"}) {
+        const asset::ModelData m = loadModel(sampleModel(model, "glTF-KTX-BasisU"));
+        const asset::Image* chosen[2] = {}; // the first image of each colour space
+        for (const asset::Image& img : m.images) {
+            if (img.ktx2 && !chosen[img.ktx2Srgb]) {
+                chosen[img.ktx2Srgb] = &img;
+            }
+        }
+        for (const asset::Image* img : chosen) {
+            REQUIRE(img);
+            CAPTURE(img->uri);
+            std::vector<uint8_t> plain;
+            for (const Step& step : steps) {
+                CAPTURE(step.name);
+                const Format wanted = img->ktx2Srgb ? step.srgb : step.linear;
+                if (!dev->caps().format(wanted).sample) {
+                    MESSAGE(img->uri << ": this device has no " << step.name);
+                    continue;
+                }
+                const auto data = renderer::prepareTexture(*img, step.caps, false);
+                REQUIRE_MESSAGE(data.has_value(), (data ? std::string() : data.error().message));
+                CHECK(std::string(toString(data->desc.format)) == toString(wanted));
+                const auto tex = renderer::createTexture(*dev, *data);
+                REQUIRE_MESSAGE(tex.has_value(), (tex ? std::string() : tex.error().message));
+                SamplerDesc sd; // a 64 x 64 target takes the 64 x 64 level texel for texel, as in the BC7 case
+                sd.minFilter = sd.magFilter = sd.mipFilter = Filter::Nearest;
+                sd.addressU = sd.addressV = AddressMode::ClampToEdge;
+                const Image out = probe.render(*tex, sd, img->ktx2Srgb ? Format::RGBA8_SRGB : Format::RGBA8_UNORM, 64, 64, 0.0f,
+                                               0.0f, 1.0f, 1.0f);
+                dev->destroy(*tex);
+                if (plain.empty()) {
+                    plain = out.rgba8;
+                    CHECK(std::adjacent_find(plain.begin(), plain.end(), std::not_equal_to<>()) != plain.end()); // a picture
+                    continue;
+                }
+                double squares = 0;
+                for (size_t i = 0; i < plain.size(); ++i) {
+                    const double d = i % 4 == 3 ? 0 : double(plain[i]) - out.rgba8[i];
+                    squares += d * d;
+                }
+                const double psnr = squares == 0 ? 99 : 10 * std::log10(255.0 * 255.0 * double(plain.size() / 4 * 3) / squares);
+                MESSAGE(img->uri << ": " << step.name << " against RGBA8: PSNR " << psnr << " dB");
+                CHECK(psnr >= 30);
+            }
+        }
     }
     CHECK(dev->validationErrorCount() == 0);
 }
