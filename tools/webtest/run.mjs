@@ -118,7 +118,7 @@ async function runProgram(o) {
 
   // { reason } = no hardware adapter in this mode, else { code }.
   const inMode = async (mode) => {
-    const { browser, version } = await launchFirefox({ mode, exe: o.firefox }); // it gives up after 90 s
+    const { browser, version } = await launchFirefox({ mode, exe: o.firefox }); // it gives up after 90 s, also when --timeout is shorter
     const gone = new Promise((_, reject) => { browser.once('disconnected', () => reject(new CrashError('Firefox ended during the run (crash)'))); });
     gone.catch(() => {});
     const guarded = (promise) => Promise.race([promise, gone, limit]);

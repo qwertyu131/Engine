@@ -54,10 +54,13 @@ async function processes() {
     .map(([, pid, parent, begin]) => ({ pid: Number(pid), parent: Number(parent), begin }));
 }
 
+// Windows keeps the id of an ended parent and uses ids again, so a process that is older than its "parent" is a foreign one.
+const olderThan = (a, b) => process.platform === 'win32' && BigInt(a.begin) < BigInt(b.begin);
+
 async function processTree(root) {
   const all = await processes();
   const found = all.filter((p) => p.pid === root);
-  for (const p of found) found.push(...all.filter((c) => c.parent === p.pid && !found.includes(c)));
+  for (const p of found) found.push(...all.filter((c) => c.parent === p.pid && !olderThan(c, p) && !found.includes(c)));
   return found;
 }
 
