@@ -413,7 +413,12 @@ const char* textOf(MicPermission permission) {
 #else
         return "denied by the user (Windows: ms-settings:privacy-microphone)";
 #endif
-    case MicPermission::Restricted: return "restricted by the system (Windows: ms-settings:privacy-microphone)";
+    case MicPermission::Restricted:
+#ifdef __APPLE__
+        return "restricted by the system";
+#else
+        return "restricted by the system (Windows: ms-settings:privacy-microphone)";
+#endif
     case MicPermission::UsageDescriptionMissing: return "usage description missing (NSMicrophoneUsageDescription in Info.plist)";
     }
     return "";

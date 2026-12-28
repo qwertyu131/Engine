@@ -51,8 +51,9 @@ int hexDigit(char c) {
     return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 }
 
-// Two habits of miniaudio on Core Audio need code of their own: it tells a stop only by a notification, and it moves a default
-// microphone. Read in its source; no Mac was here. The Null backend of the tests takes the same way, so that this code has run.
+// What needs code of its own on Core Audio: miniaudio tells a stop only by a notification, it moves a default microphone, and the
+// system goes on with silence when the permission is withdrawn. No Mac was here. The Null backend of the tests takes the
+// same way, so that this code has run.
 bool likeCoreAudio(ma_backend backend) {
     return backend == ma_backend_coreaudio || backend == ma_backend_null;
 }
@@ -342,7 +343,7 @@ public:
         }
         if (capture_) {
             const bool lost = capture_->lost();
-            sincePermission_ += seconds;
+            sincePermission_ += likeCoreAudio(context_.backend) ? seconds : 0; // others end the signal or report an error
             if (lost || sincePermission_ >= kPermissionSeconds) {
                 sincePermission_ = 0;
                 const MicPermission now = permission_->state();
