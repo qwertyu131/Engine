@@ -7,8 +7,8 @@
 #define STB_VORBIS_NO_INTEGER_CONVERSION
 #define STB_VORBIS_NO_PUSHDATA_API
 
-/* A file can reach some of its assertions (a seek to a page on which no packet ends): no reason to end the program. Without them the
-   seek fails, or lands at another place of the same buffers; eng_vorbis_seek checks what is left. */
+/* A file can reach some of its assertions (a seek into a packet that is shorter than its head): no reason to end the program. Without
+   them the seek fails, or lands at another place of the same buffers; eng_vorbis_seek checks what is left. */
 #ifndef NDEBUG
 #define NDEBUG
 #endif

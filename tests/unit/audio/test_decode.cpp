@@ -1301,11 +1301,11 @@ TEST_CASE("seek in a playing stream; a PCM stream until its release") {
     const SoundHandle memory = load(*a, "tone.wav", false), stream = load(*a, "tone.wav", true);
     const auto voice = a->play(stream);
     REQUIRE(voice);
-    CHECK(renderFrames(*a, 1280).size() == 2560);
+    CHECK(renderFrames(*a, 1280).size() == 2560); // whole blocks: a command waits for the next one
     REQUIRE(a->seek(*voice, 12345));
-    CHECK(renderFrames(*a, 2000) == slice(samplesOf(*a, memory), 2, 12345, 2000));
+    CHECK(renderFrames(*a, 2048) == slice(samplesOf(*a, memory), 2, 12345, 2048));
     a->stop(*voice);
-    CHECK(renderFrames(*a, 4800).size() == 9600);
+    CHECK(renderFrames(*a, 4864).size() == 9728);
 
     const auto pcm = a->createPcmStream(2, 48000, 0.1f);
     REQUIRE(pcm);
