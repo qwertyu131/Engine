@@ -151,6 +151,11 @@ TEST_CASE("capsFrom: tier 2 with Mac2 or Apple4, no Metal3 family needed; exit 3
     // docs/caps and headless --dump-caps.
     auto back = capsFromJson(capsToJson(c, "a note"));
     REQUIRE_MESSAGE(back.has_value(), (back ? std::string() : back.error().message));
+    for (const Format f : allFormats()) {
+        CAPTURE(toString(f));
+        CHECK(back->format(f) == c.format(f));
+    }
+    back->formatSupport = c.formatSupport; // the reader sorts the table by name
     CHECK(*back == c);
 }
 
