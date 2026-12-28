@@ -1,5 +1,5 @@
 #pragma once
-// What the viewer does differently on each operating system (plan F12 Task 9): HostWin32.cpp.
+// What the viewer does differently on each operating system (plan F12 Task 9): HostWin32.cpp and HostPosix.cpp (Linux).
 #include "Image.h"
 
 #include <engine/Window.h>
@@ -11,13 +11,21 @@
 
 namespace eng::viewer {
 
-// main.cpp; the entry point (wmain) of the host file calls it with the command line in UTF-8 and returns its result.
+// main.cpp; the entry point (wmain, main) of the host file calls it with the command line in UTF-8 and returns its result.
 int runViewer(const std::vector<std::string>& args);
 
 std::tm localTime(std::time_t t);
 
+#if defined(_WIN32)
+inline constexpr const char* kConfigPlatform = "Windows"; // ConfigPaths::platform: Config/Windows/Windows*.ini
+inline constexpr rhi::WindowSystem kPaneWindowSystem = rhi::WindowSystem::Win32;
+#else
+inline constexpr const char* kConfigPlatform = "Linux";
+inline constexpr rhi::WindowSystem kPaneWindowSystem = rhi::WindowSystem::Xcb; // on a Wayland desktop: XWayland
+#endif
+
 // The frame counter that tests/viewer/run_viewer.py waits on from another process.
-// Windows: the window property eng.Viewer.Frames.
+// Windows: the window property eng.Viewer.Frames. X11: the property _ENG_VIEWER_FRAMES (CARDINAL). Wayland: nothing.
 void publishFrameCount(const platform::Window& window, uint64_t rendered);
 
 // --- the window of --compare, which has no swapchain (Compare.cpp) ---
@@ -26,7 +34,8 @@ struct Pane {
     std::string title;
     const golden::Image* image = nullptr; // null or empty: black
 };
-// The panes side by side in equal columns, each under its title; an image is scaled to its column and keeps its shape.
+// The panes side by side in equal columns, each under its title; an image is scaled to its column and keeps its shape. The
+// window must be one of kPaneWindowSystem.
 void paintPanes(const platform::Window& window, const std::vector<Pane>& panes);
 
 // The part of the desktop that a window can use, in pixels.

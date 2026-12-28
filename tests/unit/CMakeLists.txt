@@ -658,7 +658,8 @@ if(TARGET shaders)
     target_link_libraries(renderer_jitter_tests PRIVATE engine::renderer engine::scene doctest::doctest)
     add_executable(renderer_velocity_tests renderer/test_velocity.cpp renderer/FacadeTestUtil.h renderer/DirectScene.h
         common/CrashReport.h common/CrashReport.cpp)
-    target_link_libraries(renderer_velocity_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene
+    # engine::ui: the test includes RendererImpl.h, whose Impl has a UI member only with ENG_HAS_PLATFORM_WINDOW (engine_platform).
+    target_link_libraries(renderer_velocity_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene engine::ui
         engine::asset nlohmann_json::nlohmann_json doctest::doctest)
     target_compile_definitions(renderer_velocity_tests PRIVATE
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"

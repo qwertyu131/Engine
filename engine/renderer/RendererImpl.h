@@ -22,7 +22,7 @@
 #include "scene/Animation.h"
 #include "scene/Picking.h"
 #include "scene/Scene.h"
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
 #include "ui/ImGuiRenderer.h"
 #endif
 
@@ -152,7 +152,7 @@ struct Renderer::Impl {
     Format swapchainFormat = Format::BGRA8_SRGB;
     bool captureNext = false;
     std::optional<Image> captured;
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
     std::unique_ptr<ui::ImGuiRenderer> ui;
 #endif
     bool uiOpen = false;
@@ -272,7 +272,7 @@ struct Renderer::Impl {
         scenes.clear();
         post.reset();
         pool.reset();
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
         ui.reset();
 #endif
         if (dev) {

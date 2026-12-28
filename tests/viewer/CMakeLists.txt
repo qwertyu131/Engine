@@ -22,6 +22,18 @@ endif()
 if(ENG_RHI_D3D12)
     list(APPEND eng_viewer_backends d3d12) # plan F7 Task 6; last: the single-backend entries use the first one
 endif()
+# Plan F12 Task 9: the input actions of --script; no message to the window, so the same check runs on Linux. The label is that
+# of the entries that open real windows (tests/unit/CMakeLists.txt).
+if(ENG_RHI_VULKAN)
+    add_test(NAME viewer.script_input.vulkan
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend vulkan --check script_input
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/script_input_vulkan")
+    set_tests_properties(viewer.script_input.vulkan PROPERTIES TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77 LABELS window)
+endif()
+if(NOT WIN32)
+    return() # the other checks drive the window with Win32 messages (Task 10)
+endif()
 foreach(b IN LISTS eng_viewer_backends)
     foreach(check frames resize ui click glb)
         add_test(NAME viewer.${check}.${b}

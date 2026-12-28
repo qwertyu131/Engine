@@ -245,9 +245,10 @@ Result<void> loop(const CompareOptions& o, Sides& sides, platform::Window& windo
             }
         }
         if (!window.minimized()) {
-            char flip[96];
-            std::snprintf(flip, sizeof(flip), result ? "mean FLIP %.6f, PSNR %.2f dB" : "mean FLIP: when the picture stands still",
-                          result ? result->flipMean : 0.0, result ? result->psnr : 0.0);
+            char flip[96] = "mean FLIP: when the picture stands still";
+            if (result) {
+                std::snprintf(flip, sizeof(flip), "mean FLIP %.6f, PSNR %.2f dB", result->flipMean, result->psnr);
+            }
             std::vector<Pane> panes{{std::string(nameOf(sides[0])) + "   " + flip, &sides[0].image}, {nameOf(sides[1]), &sides[1].image}};
             if (difference) {
                 panes.push_back({"difference (FLIP)", result ? &result->diffHeatmap : nullptr});
@@ -322,6 +323,7 @@ int runCompare(const CompareOptions& o) {
         wd.width = size.width;
         wd.height = size.height;
         wd.markedMouseOnly = o.markedInput;
+        wd.system = kPaneWindowSystem;
         const auto window = platform::Window::create(wd);
         result = window ? loop(o, sides, **window, o.frames ? *o.frames : o.out.empty() ? -1 : 1)
                         : Result<void>(std::unexpected(window.error()));

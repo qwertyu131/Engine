@@ -2,7 +2,7 @@
 //
 //   viewer [--backend vulkan|d3d11|d3d12] [--warp] [--adapter <index>] [--scene builtin:...|<file.gltf|.glb>] [--cvar n=v]...
 //          [--frames N] [--screenshot <png>] [--size WxH] [--shader-dir <dir>] [--gpu-validation]
-//          [--script resize | --script switch:<backend>@<frame> | --script shot:<png>@<frame>]...
+//          [--script <action>[;<action>]...]...
 //          [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>] [--user-dir <dir>]
 //          [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect] [--no-interact] [--marked-input]
 //          [<file.gltf|.glb>]
@@ -72,8 +72,6 @@
 //                    layers.
 //   --no-interact    (plan F16 Task 7) does not start the behaviour graph; the Interact tab can. --layer does the same: the
 //                    layers and a graph cannot both own the pose.
-//   --marked-input   (tests) takes only the mouse messages that the test marks (WindowDesc::markedMouseOnly), so the real
-//                    mouse cursor over the window has no effect.
 //   --screenshot     saves the last frame (read back from the swapchain back buffer before present).
 //   --script resize  drives the window over 60 frames: 800x600 -> 1x1 -> minimise -> restore -> 1280x720
 //                    (12 frames each) and logs the client size the window really got at every step.
@@ -82,8 +80,15 @@
 //                    its state are restored (Session.h), logged "viewer: backend <old> -> <new>". A target that cannot be
 //                    created or cannot show the scene is logged and the old backend comes back.
 //   --script shot:<png>@<frame>        (plan F7 Task 6, repeatable) saves that frame, as --screenshot the last one.
+//   --script key:<name>@<frame>, click:<x>,<y>@<frame>, drag:<x0>,<y0>,<x1>,<y1>@<frame>  (plan F12 Task 9) input without a
+//                    message to the window: the events join those of the window, one per frame from that frame on, as a user
+//                    makes them. key: a name of eng::platform::Key, pressed and released (2 frames; no character is typed);
+//                    click: the left button (move, press, release); drag: the same with 6 moves in between (9 frames).
+//                    Positions are client pixels.
+//   --script drop:<file>@<frame>       (plan F12 Task 9) as if the file were dropped onto the window.
+//                    Several actions go into one --script with ';' between them.
 //   --marked-input   (tests) takes only the mouse messages that the test marks (WindowDesc::markedMouseOnly), so the real
-//                    mouse cursor over the window has no effect.
+//                    mouse cursor over the window has no effect. Windows only.
 //   --gpu-validation (plan F7 D6) GPU-based validation on D3D12 (slow); the debug layer is always on.
 //   --compare <A>,<B>  (plan F8 Task 13, Compare.h) both backends in one process draw the same scene, time and camera
 //                    offscreen at --size; the window shows A, B and the FLIP value of the two, which is computed when the
@@ -102,7 +107,10 @@
 //
 // Exit codes (plan F2 Global Constraints): 0 ok, 2 usage / IO, 3 backend not available, 4 validation error,
 // 5 device lost / GPU error. On exit it prints the frame count, the average fps of the rendered frames and
-// the validation message count. All path arguments are UTF-8 (taken from the wide command line).
+// the validation message count. All path arguments are UTF-8 (on Windows from the wide command line).
+//
+// Linux (plan F12 Task 9): the Vulkan backend in an X11 or Wayland window; the environment variable ENG_WINDOW_SYSTEM (x11 |
+// wayland) chooses (engine/Window.h). The window of --compare is an X11 window. What depends on the system is in Host.h.
 #include "Compare.h"
 #include "Host.h"
 #include "InteractPanel.h"
@@ -132,6 +140,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -144,11 +153,18 @@ constexpr int kExitError = 2;
 using eng::rhi::kExitNoBackend;
 using eng::rhi::kExitValidation;
 
-// --script steps (plan F7 Task 6): `switch:<backend>@<frame>` and `shot:<png>@<frame>`, at the start / end of that frame.
+// --script steps (plan F7 Task 6): `switch:<backend>@<frame>` and `shot:<png>@<frame>`, at the start / end of that frame;
+// `drop:<file>@<frame>` (plan F12 Task 9).
 struct ScriptStep {
-    bool shot = false;
-    std::string value; // the backend's name, or the PNG path
+    enum class Kind { Switch, Shot, Drop };
+    Kind kind = Kind::Switch;
+    std::string value; // the backend's name, the PNG path or the file
     int frame = 0;
+};
+// One event of `key:`, `click:` or `drag:` (plan F12 Task 9).
+struct ScriptInput {
+    int frame = 0;
+    eng::platform::InputEvent event;
 };
 
 struct Options {
@@ -161,6 +177,7 @@ struct Options {
     std::string screenshot;
     bool scriptResize = false;
     std::vector<ScriptStep> script;
+    std::vector<ScriptInput> scriptInput;
     bool gpuValidation = false; // --gpu-validation (plan F7 D6)
     uint32_t width = 1280, height = 720;
     std::string shaderDir, assetDir;
@@ -181,11 +198,13 @@ void printUsage(std::ostream& os) {
     os << "usage:\n"
           "  viewer [--backend vulkan|d3d11|d3d12] [--warp] [--adapter <index>] [--scene builtin:...] [--cvar n=v]...\n"
           "         [--frames N] [--screenshot <png>] [--size WxH] [--shader-dir <dir>] [--gpu-validation]\n"
-          "         [--script resize | --script switch:<backend>@<frame> | --script shot:<png>@<frame>]...\n"
+          "         [--script <action>[;<action>]...]...\n"
           "         [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>]\n"
           "         [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect]\n"
           "         [--no-interact] [--marked-input] [<file.gltf|.glb>]\n"
           "  viewer --compare <backendA>,<backendB> [--compare-out <png>] [options without --backend, --screenshot, --script]\n"
+          "script actions: resize, switch:<backend>@<frame>, shot:<png>@<frame>, key:<name>@<frame>, click:<x>,<y>@<frame>,\n"
+          "                drag:<x0>,<y0>,<x1>,<y1>@<frame>, drop:<file>@<frame>\n"
           "--gpu-validation adds GPU-based validation to the D3D12 debug layer (slow)\n"
           "--backend defaults to r.RHI.PreferredBackend (ini / user ini) when that is set\n"
           "scenes: builtin:triangle, builtin:textured-cube (default), builtin:pbr-spheres, <file>.gltf / .glb\n"
@@ -219,6 +238,127 @@ std::optional<std::pair<int, int>> parseSg(const std::string& v) {
         }
     }
     return std::nullopt;
+}
+
+// The names of eng::platform::Key, for `--script key:`.
+constexpr std::pair<std::string_view, eng::platform::Key> kKeyNames[] = {
+#define ENG_KEY(name) {#name, eng::platform::Key::name}
+    ENG_KEY(Tab), ENG_KEY(Left), ENG_KEY(Right), ENG_KEY(Up), ENG_KEY(Down), ENG_KEY(PageUp), ENG_KEY(PageDown),
+    ENG_KEY(Home), ENG_KEY(End), ENG_KEY(Insert), ENG_KEY(Delete), ENG_KEY(Backspace), ENG_KEY(Space), ENG_KEY(Enter),
+    ENG_KEY(Escape), ENG_KEY(A), ENG_KEY(C), ENG_KEY(V), ENG_KEY(X), ENG_KEY(Y), ENG_KEY(Z), ENG_KEY(F12), ENG_KEY(Ctrl),
+    ENG_KEY(Shift), ENG_KEY(Alt), ENG_KEY(F), ENG_KEY(F1),
+#undef ENG_KEY
+};
+
+// `count` integers with commas between them; empty when `s` is something else.
+std::vector<int> parseInts(std::string_view s, size_t count) {
+    std::vector<int> out;
+    for (size_t from = 0; from <= s.size();) {
+        const size_t comma = std::min(s.find(',', from), s.size());
+        const auto v = parseInt(std::string(s.substr(from, comma - from)), -16384, 16384);
+        if (!v) {
+            return {};
+        }
+        out.push_back(*v);
+        from = comma + 1;
+    }
+    return out.size() == count ? out : std::vector<int>{};
+}
+
+// The actions of one --script value. A ';' ends an action only when another one follows, so that a path may have one.
+std::vector<std::string> splitScript(const std::string& v) {
+    const auto isAction = [](std::string_view s) {
+        for (const std::string_view kind : {"switch:", "shot:", "key:", "click:", "drag:", "drop:", "resize;"}) {
+            if (s.starts_with(kind)) {
+                return true;
+            }
+        }
+        return s == "resize" || s.empty(); // a ';' at the end
+    };
+    std::vector<std::string> out;
+    size_t from = 0;
+    for (size_t i = v.find(';'); i != std::string::npos; i = v.find(';', i + 1)) {
+        if (isAction(std::string_view(v).substr(i + 1))) {
+            out.push_back(v.substr(from, i - from));
+            from = i + 1;
+        }
+    }
+    if (from == 0 || from < v.size()) {
+        out.push_back(v.substr(from));
+    }
+    return out;
+}
+
+// One action of --script; false (with a message) when it is none.
+bool parseScriptAction(const std::string& action, Options& o) {
+    using eng::platform::InputEvent;
+    if (action == "resize") {
+        o.scriptResize = true;
+        return true;
+    }
+    const auto fail = [&action](const std::string& why) {
+        std::cerr << "viewer: unknown --script '" << action << "' (" << why << ")\n";
+        return false;
+    };
+    const char* const kActions = "resize, switch:<backend>@<frame>, shot:<png>@<frame>, key:<name>@<frame>, click:<x>,<y>@<frame>, "
+                                 "drag:<x0>,<y0>,<x1>,<y1>@<frame>, drop:<file>@<frame>";
+    const size_t colon = action.find(':'), at = action.rfind('@');
+    const std::string kind = colon == std::string::npos ? std::string() : action.substr(0, colon);
+    const auto frame = at == std::string::npos ? std::nullopt : parseInt(action.substr(at + 1), 0, 10'000'000);
+    if (kind.empty() || !frame || at <= colon + 1) {
+        return fail(kActions);
+    }
+    const std::string value = action.substr(colon + 1, at - colon - 1);
+    for (const auto& [name, k] : {std::pair{"switch", ScriptStep::Kind::Switch}, std::pair{"shot", ScriptStep::Kind::Shot},
+                                  std::pair{"drop", ScriptStep::Kind::Drop}}) {
+        if (kind == name) {
+            o.script.push_back({k, value, *frame});
+            return true;
+        }
+    }
+    int next = *frame; // one event per frame, so that the panels see a press before its release
+    const auto add = [&](const InputEvent& e) { o.scriptInput.push_back({next++, e}); };
+    if (kind == "key") {
+        const auto key = std::find_if(std::begin(kKeyNames), std::end(kKeyNames), [&](const auto& k) { return k.first == value; });
+        if (key == std::end(kKeyNames)) {
+            std::string names;
+            for (const auto& [name, k] : kKeyNames) {
+                names += (names.empty() ? "the keys are " : ", ") + std::string(name);
+            }
+            return fail(names);
+        }
+        InputEvent e;
+        e.type = InputEvent::Type::Key;
+        e.key = key->second;
+        for (const bool down : {true, false}) {
+            e.down = down;
+            add(e);
+        }
+        return true;
+    }
+    const std::vector<int> p = parseInts(value, kind == "click" ? 2 : 4);
+    if ((kind != "click" && kind != "drag") || p.empty()) {
+        return fail(kActions);
+    }
+    const auto move = [&](int x, int y) {
+        InputEvent e;
+        e.x = static_cast<float>(x);
+        e.y = static_cast<float>(y);
+        add(e);
+    };
+    const auto button = [&](bool down) {
+        InputEvent e;
+        e.type = InputEvent::Type::MouseButton;
+        e.down = down;
+        add(e);
+    };
+    move(p[0], p[1]);
+    button(true);
+    for (int i = 1; kind == "drag" && i <= 6; ++i) {
+        move(p[0] + (p[2] - p[0]) * i / 6, p[1] + (p[3] - p[1]) * i / 6);
+    }
+    button(false);
+    return true;
 }
 
 std::optional<Options> parseArgs(const std::vector<std::string>& args) {
@@ -290,18 +430,11 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
         } else if (k == "--screenshot") {
             o.screenshot = v;
         } else if (k == "--script") {
-            if (v == "resize") {
-                o.scriptResize = true;
-                continue;
+            for (const std::string& action : splitScript(v)) {
+                if (!parseScriptAction(action, o)) {
+                    return std::nullopt;
+                }
             }
-            const size_t colon = v.find(':'), at = v.rfind('@');
-            const std::string kind = colon == std::string::npos ? std::string() : v.substr(0, colon);
-            const auto frame = at == std::string::npos ? std::nullopt : parseInt(v.substr(at + 1), 0, 10'000'000);
-            if ((kind != "switch" && kind != "shot") || !frame || at <= colon + 1) {
-                std::cerr << "viewer: unknown --script '" << v << "' (resize, switch:<backend>@<frame>, shot:<png>@<frame>)\n";
-                return std::nullopt;
-            }
-            o.script.push_back({kind == "shot", v.substr(colon + 1, at - colon - 1), *frame});
         } else if (k == "--size") {
             const size_t x = v.find('x');
             auto w = x == std::string::npos ? std::nullopt : parseInt(v.substr(0, x), 1, 16384);
@@ -355,7 +488,7 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
     }
     if (!o.compare.empty()) {
         for (const auto& [name, given] : {std::pair{"--backend", !o.backend.empty()}, std::pair{"--screenshot", !o.screenshot.empty()},
-                                          std::pair{"--script", o.scriptResize || !o.script.empty()}}) {
+                                          std::pair{"--script", o.scriptResize || !o.script.empty() || !o.scriptInput.empty()}}) {
             if (given) {
                 std::cerr << "viewer: --compare does not go with " << name << "\n";
                 return std::nullopt;
@@ -384,6 +517,7 @@ bool applySettingsOptions(eng::Settings& settings, const Options& o, const fs::p
     if (!configDir.empty() || !userDir.empty()) {
         eng::ConfigPaths paths;
         paths.configDir = configDir;
+        paths.platform = eng::viewer::kConfigPlatform;
         paths.userDir = userDir;
         if (!report(settings.loadConfig(paths))) {
             return false;
@@ -507,7 +641,7 @@ eng::Result<Host> openHost(eng::platform::WindowDesc wd, eng::RendererDesc rd, c
         return std::unexpected(window.error());
     }
     h.window = std::move(*window);
-    rd.window.handle = h.window->nativeHandle();
+    rd.window = eng::nativeWindowOf(*h.window);
     rd.width = h.window->size().width;
     rd.height = h.window->size().height;
     auto renderer = eng::Renderer::create(rd);
@@ -624,7 +758,7 @@ int run(const std::vector<std::string>& args) {
         return kExitNoBackend;
     }
     for (const ScriptStep& step : opts->script) {
-        if (!step.shot && !compiledBackend(step.value)) {
+        if (step.kind == ScriptStep::Kind::Switch && !compiledBackend(step.value)) {
             std::cerr << "viewer: --script switch: backend '" << step.value << "' not available in this build\n";
             return kExitNoBackend;
         }
@@ -984,6 +1118,11 @@ int run(const std::vector<std::string>& args) {
                 }
             }
             std::vector<eng::platform::InputEvent> events = host->window->takeEvents();
+            for (const ScriptInput& input : opts->scriptInput) {
+                if (input.frame == frame) {
+                    events.push_back(input.event);
+                }
+            }
             for (const auto& e : events) {
                 if (e.type == eng::platform::InputEvent::Type::Key && e.key == eng::platform::Key::F12 && e.down) {
                     f12 = true;
@@ -993,7 +1132,13 @@ int run(const std::vector<std::string>& args) {
                 }
             }
             // Drag-and-drop (plan F3 Task 8): the last dropped .gltf / .glb replaces the scene.
-            for (const std::string& path : host->window->takeDroppedFiles()) {
+            std::vector<std::string> droppedFiles = host->window->takeDroppedFiles();
+            for (const ScriptStep& step : opts->script) {
+                if (step.kind == ScriptStep::Kind::Drop && step.frame == frame) {
+                    droppedFiles.push_back(step.value);
+                }
+            }
+            for (const std::string& path : droppedFiles) {
                 if (!isGltfPath(path)) {
                     std::cerr << "[warn] viewer: dropped file is not a .gltf / .glb: " << path << "\n";
                     continue;
@@ -1037,7 +1182,7 @@ int run(const std::vector<std::string>& args) {
             // Plan F7 Task 6: before the frame, never while minimised (a minimised window has no size to recreate).
             // Without a scene (the first file still loads) the request waits.
             for (const ScriptStep& step : opts->script) {
-                if (!step.shot && step.frame == frame) {
+                if (step.kind == ScriptStep::Kind::Switch && step.frame == frame) {
                     ui.requestedBackend = compiledBackend(step.value);
                 }
             }
@@ -1133,7 +1278,7 @@ int run(const std::vector<std::string>& args) {
             interact.tick(*host->renderer, scene, anim.clock, ws, uiMouse); // plan F16 Task 7: with the camera of this frame
             const bool lastFrame = total > 0 && frame == total - 1;
             const auto shot = std::find_if(opts->script.begin(), opts->script.end(),
-                                           [&](const ScriptStep& step) { return step.shot && step.frame == frame; });
+                                           [&](const ScriptStep& step) { return step.kind == ScriptStep::Kind::Shot && step.frame == frame; });
             const bool shoot = (lastFrame && !opts->screenshot.empty()) || f12 || shot != opts->script.end();
             if (shoot) {
                 host->renderer->requestCapture();

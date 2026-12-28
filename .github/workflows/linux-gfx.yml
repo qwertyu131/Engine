@@ -52,10 +52,11 @@ jobs:
           if-no-files-found: warn
 
   # The windows of engine/platform on their display servers (plan F12 Tasks 5 and 6) and the Vulkan swapchains in them (Task 7):
-  # only the targets this needs, no shaders. The viewer's window tests come with Task 10.
+  # then the viewer (Task 9), which needs the shaders and the sample models. The windows go first: a viewer that does not build
+  # does not hide them. The viewer's other tests come with Task 10.
   window:
     runs-on: ubuntu-26.04
-    timeout-minutes: 40 # about 7; the package snapshot alone took 18 in run 52351673435
+    timeout-minutes: 40 # about 15; the package snapshot alone took 18 in run 52351673435
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
@@ -68,17 +69,27 @@ jobs:
             third_party/tools/downloads
           key: linux-gfx-deps-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ShaderTools.cmake', 'third_party/tools/tools.lock.json') }}
           restore-keys: linux-gfx-deps-
+      - name: Shader toolchain and the sample models (for the viewer)
+        run: |
+          fetch() { for i in 1 2 3; do python3 "$@" && return 0; sleep $((i * 20)); done; return 1; }
+          fetch scripts/fetch_shader_tools.py
+          fetch scripts/fetch_assets.py --only sample-assets
       - name: Configure
         run: |
           for i in 1 2 3; do
             cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 \
-              -DENG_REQUIRE_RHI_BACKENDS=vulkan -DCMAKE_CXX_SCAN_FOR_MODULES=OFF && exit 0
+              -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_TEST_TIMEOUT_SCALE=3 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF && exit 0
             sleep $((i * 60))
           done
           exit 1
       - name: Build (Debug)
         shell: bash
         run: cmake --build --preset linux-clang --config Debug --target platform_unit_tests window_contract_tests rhi_swapchain_tests -- -k 0 2>&1 | tee build.log
+      - name: Build the viewer (Debug)
+        id: viewer
+        if: ${{ !cancelled() && hashFiles('build.log') != '' }}
+        shell: bash
+        run: cmake --build --preset linux-clang --config Debug --target viewer -- -k 0 2>&1 | tee -a build.log
       - name: Build errors as annotations (readable without a login)
         if: failure() && hashFiles('build.log') != ''
         run: python3 scripts/ci_annotate_failures.py --build-log build.log
@@ -119,9 +130,42 @@ jobs:
             --test-output-size-passed 65536 --output-junit "$PWD/junit-wayland.xml" 2>&1 | tee ctest-wayland.log || code=$?
           kill "$pid"; wait "$pid" || true
           exit "$code"
+      - name: Viewer on X11, without a window manager
+        if: ${{ !cancelled() && steps.viewer.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          mkdir -p viewer-out
+          xvfb-run -a -s "-screen 0 1280x720x24 -noreset -fbdir $PWD/viewer-out" bash -c '
+            bash scripts/ci/check_viewer_linux.sh x11 build/linux-clang/apps/viewer/Debug/viewer viewer-out; code=$?
+            ctest --preset linux-clang -C Debug -R "^viewer\." --test-output-size-passed 65536 --output-junit "$PWD/junit-viewer.xml" || code=1
+            exit "$code"' 2>&1 | tee viewer-x11.log
+      - name: Viewer on Wayland, under weston without a screen
+        if: ${{ !cancelled() && steps.viewer.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          XDG_RUNTIME_DIR=$(mktemp -d) # mode 0700
+          export XDG_RUNTIME_DIR
+          weston --backend=headless --no-config --width=1280 --height=720 --socket=eng-test > weston-viewer.log 2>&1 & pid=$!
+          for ((i = 0; i < 100; i++)); do [ -S "$XDG_RUNTIME_DIR/eng-test" ] && break; sleep 0.1; done
+          code=0
+          WAYLAND_DISPLAY=eng-test bash scripts/ci/check_viewer_linux.sh wayland build/linux-clang/apps/viewer/Debug/viewer viewer-out \
+            2>&1 | tee viewer-wayland.log || code=$?
+          kill "$pid"; wait "$pid" || true
+          exit "$code"
+      - name: What the viewer printed (readable without a login)
+        if: ${{ !cancelled() && steps.viewer.outcome == 'success' }}
+        shell: bash
+        run: |
+          for f in viewer-x11.log viewer-wayland.log; do
+            [ -e "$f" ] || continue
+            text=$(grep -vE '^\[info\] cvar|^ *$' "$f" | cut -c1-240 | tail -40)
+            echo "::notice title=$f::${text//$'\n'/%0A}"
+          done
       - name: Failed tests as annotations (readable without a login)
         if: failure() && steps.x11.outcome != 'skipped'
-        run: for f in junit-x11.xml junit-x11-wm.xml junit-wayland.xml; do [ ! -e "$f" ] || python3 scripts/ci_annotate_failures.py "$f"; done
+        run: for f in junit-x11.xml junit-x11-wm.xml junit-wayland.xml junit-viewer.xml; do [ ! -e "$f" ] || python3 scripts/ci_annotate_failures.py "$f"; done
       - name: Enough tests, no unlisted skip
         if: ${{ !cancelled() && steps.x11.outcome != 'skipped' }}
         shell: bash
@@ -131,13 +175,14 @@ jobs:
             --allow-skip "unit.platform.x11_wm=there is no window manager in this step, the next one has openbox") || ok=1
           wm=$(python3 scripts/ci/check_junit.py junit-x11-wm.xml --min-tests 1) || ok=1
           wayland=$(python3 scripts/ci/check_junit.py junit-wayland.xml --min-tests 3) || ok=1
+          viewer=$(python3 scripts/ci/check_junit.py junit-viewer.xml --min-tests 1) || ok=1
           cases=$(grep -hoE '\[doctest\] (test cases|assertions):.*|automatic choice on this compositor: .*|RHI backend: .*|vulkan: swapchain .*' \
             junit-x11.xml junit-x11-wm.xml junit-wayland.xml)
-          for f in junit-x11.xml junit-wayland.xml; do # the swapchains are those of lavapipe
-            grep -q 'RHI backend: vulkan (adapter .*llvmpipe' "$f" || { echo "::error title=window tests::no llvmpipe in $f"; ok=1; }
+          for f in junit-x11.xml junit-wayland.xml junit-viewer.xml viewer-wayland.log; do # the swapchains are those of lavapipe
+            grep -qE '(RHI backend: vulkan \(adapter|viewer: backend vulkan:) .*llvmpipe' "$f" || { echo "::error title=window tests::no llvmpipe in $f"; ok=1; }
           done
           vulkaninfo --summary 2>/dev/null | grep '^VK_LAYER_KHRONOS_validation ' || { echo "::error title=window tests::no validation layer"; ok=1; }
-          text=$(printf 'X11, no window manager: %s\nX11, openbox: %s\nWayland, weston: %s\n%s' "$x11" "$wm" "$wayland" "$cases")
+          text=$(printf 'X11, no window manager: %s\nX11, openbox: %s\nWayland, weston: %s\nviewer: %s\n%s' "$x11" "$wm" "$wayland" "$viewer" "$cases")
           printf '%s\n' "$text"
           echo "::notice title=window tests::${text//$'\n'/%0A}"
           exit "$ok"
@@ -151,8 +196,11 @@ jobs:
             ctest-wayland.log
             junit-x11*.xml
             junit-wayland.xml
+            junit-viewer.xml
+            viewer-*.log
+            viewer-out
             openbox.log
-            weston.log
+            weston*.log
           if-no-files-found: warn
 
   # Everything that builds on Linux, all ctest entries, and the shader library (plan F12 Tasks 3 and 4). lavapipe renders on

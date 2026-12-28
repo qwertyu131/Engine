@@ -52,6 +52,8 @@ endif()
 add_library(engine::platform ALIAS engine_platform)
 target_include_directories(engine_platform PUBLIC "${PROJECT_SOURCE_DIR}/engine")
 target_link_libraries(engine_platform PUBLIC engine::rhi)
+# "There is a Window": for code that needs only Window.h and InputEvent (engine/ui, engine/renderer). Real Win32 code asks for _WIN32.
+target_compile_definitions(engine_platform PUBLIC ENG_HAS_PLATFORM_WINDOW=1)
 if(MSVC)
     target_compile_options(engine_platform PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 else()

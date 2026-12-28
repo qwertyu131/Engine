@@ -111,8 +111,13 @@ Checks:
     post     plan F8 Task 13: the Frame tab of the CVar panel (DamagedHelmet, 800x600): a click on r.TAA.Enable, a drag of
             r.ScreenPercentage to 25 and the choice of SSAO are logged by the cvar listener, and the tab logs the render size
             and the frame graph's numbers ("viewer: frame tab render 200x150 of 800x600, graph <p> passes, ...").
-Every run has --marked-input: the viewer takes only the mouse messages that this script marks, so the real mouse cursor may
-rest over its window. An unmarked move before each posted mouse message shows it.
+    script_input  plan F12 Task 9 (Windows and Linux): the input actions of --script, without a message to the window (Box.glb,
+            r.Viewer.ShowUI=0). `drag:300,300,420,300@20;shot:<png>@40` turns the camera: more than 5 % of the pixels differ from
+            the run without the drag; a `key:F` after it fits the camera again: the image is that of the run without the drag.
+            `click:` on the checkbox of r.Viewer.ShowUI takes the panels away. `drop:<Box.glb>@10` over the built-in cube logs
+            what a real drop does. An unknown action, key or position is exit 2.
+Every run on Windows has --marked-input: the viewer takes only the mouse messages that this script marks, so the real mouse
+cursor may rest over its window. An unmarked move before each posted mouse message shows it.
 A viewer that exits 3 AND logs "backend not available:" (device creation failed: the backend is absent on this
 machine) gives exit 77 = ctest Skipped. Any other exit 3 (e.g. a tier rejection on a present backend) is a
 failure (plan F3 Task 1).
@@ -470,7 +475,8 @@ def run(cmd: list[str], during=None) -> tuple[int | None, str]:
     """Runs the viewer; `during` is called once the viewer logged its first presented frame (it can
     wait for the frame counter, wait_frames, or for a log line, wait_log)."""
     import threading
-    cmd = [cmd[0], "--marked-input", *cmd[1:]]
+    if sys.platform == "win32":  # Window.h, WindowDesc::markedMouseOnly
+        cmd = [cmd[0], "--marked-input", *cmd[1:]]
     print("run:", subprocess.list2cmdline(cmd), flush=True)
     proc = subprocess.Popen(pinned(cmd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             errors="replace")
@@ -1419,6 +1425,60 @@ def check_post(base: list[str], work: Path) -> int:
     return 0
 
 
+def check_script_input(base: list[str], work: Path) -> int:
+    """Plan F12 Task 9: --script key, click, drag and drop (see the module docstring)."""
+    box = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models" / "Box" / "glTF-Binary" / "Box.glb"
+    if not box.is_file():
+        print(f"FAIL: {box} missing (run scripts/fetch_assets.py)")
+        return 1
+    drag = "drag:300,300,420,300@20"
+    noui = ["--cvar", "r.Viewer.ShowUI=0", "--cvar", "r.Background=Color"]  # else the drag turns the background too
+    images = {}
+    for name, extra, script in (("still", [str(box), *noui], ""), ("drag", [str(box), *noui], f"{drag};"),
+                                ("dragfit", [str(box), *noui], f"{drag};key:F@32;"),
+                                ("click", ["--size", "800x600"], f"click:{CHECKBOX[0]},{CHECKBOX[1]}@20;"),
+                                ("drop", noui, f"drop:{box}@10;")):
+        shot = work / f"script_{name}.png"
+        shot.unlink(missing_ok=True)
+        rc, out = run(base + extra + ["--frames", "60", "--script", f"{script}shot:{shot}@40"])
+        if backend_absent(rc, out):
+            print("SKIP: backend not available on this machine (viewer exit 3)")
+            return SKIP
+        if rc != 0 or "validation messages: 0" not in out or not shot.is_file():
+            print(f"FAIL: {name}: exit {rc} (or validation messages, or no image)")
+            return 1
+        if name == "drop" and (error := drop_log_error(out, box)):
+            print(f"FAIL: {name}: {error}")
+            return 1
+        images[name] = decode_png(shot.read_bytes())
+
+    def changed(name: str) -> float:  # the part of the pixels that differ from `still`
+        (w, h, a), (w2, h2, b) = images["still"], images[name]
+        if (w, h) != (w2, h2):
+            raise ValueError(f"{name}: {w2}x{h2}, not {w}x{h}")
+        return sum(a[i:i + 4] != b[i:i + 4] for i in range(0, w * h * 4, 4)) / (w * h)
+
+    moved, fitted = changed("drag"), changed("dragfit")
+    probe = pixel(work / "script_click.png", *UI_PROBE)
+    print(f"script_input: {moved:.1%} of the pixels changed after the drag, {fitted:.1%} after the drag and F, "
+          f"probe {UI_PROBE} after the click {probe}")
+    if moved <= 0.05:
+        print("FAIL: the drag changed 5 % of the pixels or less")
+        return 1
+    if fitted != 0:
+        print("FAIL: F did not bring the camera back")
+        return 1
+    if any(abs(probe[c] - BACKGROUND[c]) > 3 for c in range(3)):
+        print("FAIL: the panels are still drawn: the click did not turn r.Viewer.ShowUI off")
+        return 1
+    for bad in ("push:1,2@3", "key:Nope@3", "click:1@3", "drag:1,2,3@4", "drop:@3", "click:1,2"):
+        rc, out = run(base + ["--frames", "5", "--script", bad])
+        if rc != 2 or f"viewer: unknown --script '{bad}'" not in out:
+            print(f"FAIL: --script {bad}: exit {rc}, not 2 with a reason")
+            return 1
+    return 0
+
+
 def check_own_window(base: list[str], work: Path) -> int:
     """Plan F7 Task 3 Step 0: with a second viewer open, the click goes to the viewer this script drives."""
     import threading
@@ -1557,7 +1617,7 @@ def main(argv: list[str] | None = None) -> int:
                                                        "scalability", "captable", "restart_pending",
                                                        "material", "own_window", "splats", "interact", "backend_switch",
                                                        "backend_switch_variant", "backend_switch_fail", "backend_switch_async",
-                                                       "compare", "compare_window", "post"])
+                                                       "compare", "compare_window", "post", "script_input"])
     ap.add_argument("--work", required=True)
     ap.add_argument("--golden", help="the golden CLI (backend_switch*, compare)")
     ap.add_argument("--shader-dir", help="the build's shader library (backend_switch_fail)")
@@ -1574,6 +1634,8 @@ def main(argv: list[str] | None = None) -> int:
         return check_compare_window(a.viewer, a.backend, work)
     if a.check == "post":
         return check_post(base, work)
+    if a.check == "script_input":
+        return check_script_input(base, work)
     if a.check == "backend_switch":
         return check_backend_switch(a.viewer, a.golden, work)
     if a.check == "backend_switch_variant":
