@@ -51,8 +51,8 @@ jobs:
           path: probe
           if-no-files-found: warn
 
-  # The windows of engine/platform on their display servers (plan F12 Tasks 5 and 6): only the targets this needs, no shaders. The
-  # viewer's window tests come with Task 10.
+  # The windows of engine/platform on their display servers (plan F12 Tasks 5 and 6) and the Vulkan swapchains in them (Task 7):
+  # only the targets this needs, no shaders. The viewer's window tests come with Task 10.
   window:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -78,7 +78,7 @@ jobs:
           exit 1
       - name: Build (Debug)
         shell: bash
-        run: cmake --build --preset linux-clang --config Debug --target platform_unit_tests window_contract_tests -- -k 0 2>&1 | tee build.log
+        run: cmake --build --preset linux-clang --config Debug --target platform_unit_tests window_contract_tests rhi_swapchain_tests -- -k 0 2>&1 | tee build.log
       - name: Build errors as annotations (readable without a login)
         if: failure() && hashFiles('build.log') != ''
         run: python3 scripts/ci_annotate_failures.py --build-log build.log
@@ -87,7 +87,7 @@ jobs:
         shell: bash
         timeout-minutes: 5
         run: |
-          xvfb-run -a -s "-screen 0 1280x720x24 -noreset" ctest --preset linux-clang -C Debug -R 'unit\.platform\.' -E wayland \
+          xvfb-run -a -s "-screen 0 1280x720x24 -noreset" ctest --preset linux-clang -C Debug -R 'unit\.(platform|rhi\.swapchain_linux)\.' -E wayland \
             --output-junit "$PWD/junit-x11.xml" 2>&1 | tee ctest-x11.log
       - name: X11 with the window manager openbox
         if: ${{ !cancelled() && steps.x11.outcome != 'skipped' }}
@@ -115,7 +115,7 @@ jobs:
           for ((i = 0; i < 100; i++)); do [ -S "$XDG_RUNTIME_DIR/eng-test" ] && break; sleep 0.1; done
           code=0
           WAYLAND_DISPLAY=eng-test xvfb-run -a -s "-screen 0 1280x720x24 -noreset" \
-            ctest --preset linux-clang -C Debug -R 'unit\.platform\.wayland' \
+            ctest --preset linux-clang -C Debug -R 'unit\.(platform|rhi\.swapchain_linux)\.wayland' \
             --output-junit "$PWD/junit-wayland.xml" 2>&1 | tee ctest-wayland.log || code=$?
           kill "$pid"; wait "$pid" || true
           exit "$code"
@@ -127,12 +127,16 @@ jobs:
         shell: bash
         run: |
           ok=0
-          x11=$(python3 scripts/ci/check_junit.py junit-x11.xml --min-tests 3 \
+          x11=$(python3 scripts/ci/check_junit.py junit-x11.xml --min-tests 5 \
             --allow-skip "unit.platform.x11_wm=there is no window manager in this step, the next one has openbox") || ok=1
           wm=$(python3 scripts/ci/check_junit.py junit-x11-wm.xml --min-tests 1) || ok=1
-          wayland=$(python3 scripts/ci/check_junit.py junit-wayland.xml --min-tests 2) || ok=1
-          cases=$(grep -hoE '\[doctest\] (test cases|assertions):.*|automatic choice on this compositor: .*' \
+          wayland=$(python3 scripts/ci/check_junit.py junit-wayland.xml --min-tests 3) || ok=1
+          cases=$(grep -hoE '\[doctest\] (test cases|assertions):.*|automatic choice on this compositor: .*|RHI backend: .*|vulkan: swapchain .*' \
             junit-x11.xml junit-x11-wm.xml junit-wayland.xml)
+          for f in junit-x11.xml junit-wayland.xml; do # the swapchains are those of lavapipe
+            grep -q 'RHI backend: vulkan (adapter .*llvmpipe' "$f" || { echo "::error title=window tests::no llvmpipe in $f"; ok=1; }
+          done
+          vulkaninfo --summary 2>/dev/null | grep '^VK_LAYER_KHRONOS_validation ' || { echo "::error title=window tests::no validation layer"; ok=1; }
           text=$(printf 'X11, no window manager: %s\nX11, openbox: %s\nWayland, weston: %s\n%s' "$x11" "$wm" "$wayland" "$cases")
           printf '%s\n' "$text"
           echo "::notice title=window tests::${text//$'\n'/%0A}"
@@ -153,8 +157,8 @@ jobs:
 
   # Everything that builds on Linux, all ctest entries, and the shader library (plan F12 Tasks 3 and 4). lavapipe renders on
   # the 4 cores of the runner, and the whole ctest list took longer than 35 minutes (run 52097185306), so shard k takes the
-  # tests k, k + 8, k + 16, ... and every test runs (a fixture may run in more than one shard). 190 entries: 187 of Task 4,
-  # unit.platform.keys, .uri_list and .wayland_protocol.
+  # tests k, k + 8, k + 16, ... and every test runs (a fixture may run in more than one shard). 191 entries: 187 of Task 4,
+  # unit.platform.keys, .uri_list and .wayland_protocol, unit.rhi.swapchain_linux.hidden (Task 7).
   build:
     if: ${{ !contains(github.event.head_commit.message, '[ci window]') }}
     name: build (tests ${{ matrix.shard }}/8)
@@ -167,7 +171,7 @@ jobs:
     env:
       # The ctest entries of all shards together, each counted once (the shards ran 188 in Task 4, because a fixture runs in
       # two of them); a shard fails when the tree registers fewer. Raise it with new tests.
-      MIN_TESTS_TOTAL: 190
+      MIN_TESTS_TOTAL: 191
       # CMAKE_CXX_SCAN_FOR_MODULES=OFF: the project has no C++ modules, and for C++20 sources CMake would run a scan step per
       # file with Ninja and clang (policy CMP0155).
       CONFIGURE: >-

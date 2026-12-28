@@ -121,16 +121,26 @@ TEST_CASE("createSurface: a window system that the loader lacks is Error{3} with
     }
 }
 
-TEST_CASE("createSurface: xcb and Wayland are Error{3} until plan F12 Task 7, also when the loader has them") {
+TEST_CASE("createSurface: xcb and Wayland need nativeDisplay too") { // the windows themselves: test_swapchain_linux.cpp
     const SurfaceSupport all{.surface = true, .win32 = true, .xcb = true, .wayland = true};
     SwapchainDesc d;
-    d.nativeWindow = d.nativeDisplay = reinterpret_cast<void*>(0x1234);
+    d.nativeWindow = reinterpret_cast<void*>(0x1234);
     for (const WindowSystem system : {WindowSystem::Xcb, WindowSystem::Wayland}) {
         d.windowSystem = system;
+        d.nativeDisplay = nullptr;
         const auto r = createSurface(VK_NULL_HANDLE, all, d, noVulkanCall);
         REQUIRE_FALSE(r.has_value());
-        CHECK(r.error().exitCode == 3);
-        CHECK(r.error().message == std::string("vulkan: ") + toString(system) + " windows are not supported yet");
+        CHECK(r.error().exitCode == 2);
+        CHECK(r.error().message ==
+              std::string("vulkan: a ") + toString(system) + " window needs SwapchainDesc::nativeDisplay");
+#ifdef _WIN32
+        // A loader that has the extension on a platform whose build does not.
+        d.nativeDisplay = d.nativeWindow;
+        const auto other = createSurface(VK_NULL_HANDLE, all, d, noVulkanCall);
+        REQUIRE_FALSE(other.has_value());
+        CHECK(other.error().exitCode == 3);
+        CHECK(other.error().message == std::string("vulkan: this build has no surface for a ") + toString(system) + " window");
+#endif
     }
 }
 

@@ -41,6 +41,7 @@ public:
         int32_t outputScale = 1;
         int32_t width = 0, height = 0; // of the first configure; 0: the window chooses
         std::string dropText;          // what the source of a drag sends
+        bool releaseBuffers = true;    // at once, as a compositor that copies them
     };
 
     explicit TestCompositor(Options options) : options_(std::move(options)), display_(wl_display_create()) {
@@ -117,6 +118,14 @@ public:
         wl_array array{states.size() * sizeof(uint32_t), 0, states.data()};
         xdg_toplevel_send_configure(object("xdg_toplevel", client), width, height, &array);
         xdg_surface_send_configure(object("xdg_surface", client), ++serial);
+    }
+
+    // The answer to every frame so far; until then they are frames of a hidden window.
+    void showFrames() {
+        while (wl_resource* callback = object("wl_callback")) {
+            wl_callback_send_done(callback, 0);
+            wl_resource_destroy(callback);
+        }
     }
 
     wl_resource* offer(std::vector<const char*> types) { // a new wl_data_offer
@@ -206,6 +215,8 @@ private:
                 zxdg_toplevel_decoration_v1_send_configure(decoration, self.options_.decorationMode);
             }
             self.configure(self.options_.width, self.options_.height, {}, client);
+        } else if (name == "wl_surface.attach" && args[0].o && self.options_.releaseBuffers) {
+            wl_buffer_send_release(reinterpret_cast<wl_resource*>(args[0].o)); // the wl_object is its first member
         } else if (name == "wl_data_offer.receive") {
             const std::string& data = self.options_.dropText;
             if (write(fd, data.data(), data.size()) != static_cast<ssize_t>(data.size())) {
