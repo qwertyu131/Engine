@@ -3,9 +3,13 @@
 // and counted; submitAndWait() then returns exit 4 with the first message (which carries the VUID).
 // An ERROR from the validation layer returns VK_TRUE: the layer skips the invalid call instead of
 // passing it to the driver (a draw without a pipeline must not reach the driver).
+// One message is not counted, only logged as information: the advice to turn the image ourselves on a turned phone. Letting the
+// system do it is decision D6 of plan F11 (pickPreTransform, VkSurface.h), and the layer repeats it for every such swapchain.
 #include "VkCommon.h"
 
 #include "core/Log.h"
+
+#include <cstring>
 
 namespace eng::rhi::vk {
 
@@ -21,6 +25,10 @@ VKAPI_ATTR VkBool32 VKAPI_CALL messengerCallback(VkDebugUtilsMessageSeverityFlag
         return VK_FALSE;
     }
     const char* msg = data && data->pMessage ? data->pMessage : "(no message)";
+    if (!error && data && data->pMessageIdName && std::strcmp(data->pMessageIdName, "WARNING-Swapchain-PreTransform") == 0) {
+        ENG_LOG_INFO("vulkan: the system turns the image (preTransform is IDENTITY)");
+        return VK_FALSE;
+    }
     if (dev) {
         dev->onValidationMessage(error, msg);
     }

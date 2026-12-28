@@ -210,7 +210,7 @@ def check_start(phone, o):
     phone.sh(f"setprop debug.eng.viewer '{o.options}'")
     phone.sh("logcat -G 16M; logcat -b all -c", check=False)
     phone.sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard", check=False)
-    phone.sh("settings put system accelerometer_rotation 0; settings put system user_rotation 0")
+    phone.sh("settings put system accelerometer_rotation 0; settings put system user_rotation 0; sleep 2")
     phone.start()
     log = phone.wait("viewer: first frame presented", seconds=240)
     if "validation" in o.options.split() and "VK_LAYER_KHRONOS_validation" not in log:
