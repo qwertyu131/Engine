@@ -261,6 +261,9 @@ jobs:
       - name: Build errors as annotations (readable without a login)
         if: failure() && hashFiles('build.log') != ''
         run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: The library stays apart, silent in tests, and clean in its callback
+        if: matrix.kind == 'plain'
+        run: python3 -m unittest tests/unit/scripts/test_audio_isolation.py tests/unit/scripts/test_ci_annotate_failures.py
       - name: Tests
         shell: bash
         timeout-minutes: 12
@@ -276,7 +279,7 @@ jobs:
           log=build/linux-clang/Testing/Temporary/LastTest.log
           names=$(grep -oE '^[0-9]+/[0-9]+ Test: .*' "$log" | sed 's/.*Test: //' | paste -sd ' ' || true)
           cases=$(grep -hE '^\[doctest\] (test cases|assertions):' "$log" | paste - - | sed 's/\[doctest\] //g; s/  */ /g' || true)
-          reports=$(grep -E '(Realtime|Thread)Sanitizer:' "$log" | sort | uniq -c || true)
+          reports=$(grep -E '(ERROR|WARNING): (Realtime|Thread)Sanitizer: ' "$log" | sort | uniq -c || true)
           text=$(printf '%s\n%s\nsanitizer reports in the whole log (the control has its own):\n%s\n%s' \
             "$summary" "$names" "${reports:-none}" "$cases")
           printf '%s\n' "$text"

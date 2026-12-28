@@ -2,7 +2,7 @@
 
 A separate, optional library: playback, mixing, effects, 3D sound, offline rendering and the microphone. The renderer does not
 need it, and it does not need the renderer. Headers: `<engine/audio/*.h>`, namespace `eng::audio`, CMake target `engine::audio`,
-option `ENG_AUDIO` (ON on Windows, OFF on the other platforms until their part is built). Version 0.9.0
+option `ENG_AUDIO` (ON on Windows and in the preset `linux-clang`, OFF on the other platforms until their part is built). Version 0.9.0
 (`<engine/audio/Version.h>`), counted apart from the renderer facade.
 
 **The microphone opens only in `Audio::openCapture`.** Creating an `Audio`, listing devices, reading the permission, asking for it
@@ -135,10 +135,14 @@ applies.
 | macOS, iOS (not built yet) | `NotAsked` | `NSMicrophoneUsageDescription` in `Info.plist`, or the system ends the program; with the hardened runtime also the entitlement `com.apple.security.device.audio-input` |
 | Android (not built yet) | `NotAsked` | `<uses-permission android:name="android.permission.RECORD_AUDIO"/>` in the manifest, and pass on the answer of the Activity |
 | Web (not built yet) | `NotAsked` or `Unknown` | serve the page by https or from localhost; start sound and ask for the microphone from a click |
-| Linux (not built yet) | `NotRequired` | nothing |
+| Linux | `NotRequired` | nothing |
 
 `openCapture` never shows a prompt: in the state `NotAsked` it is an error that names `requestMicrophone`. A prompt that nobody answers
 leaves the state at `NotAsked`.
+
+**Linux.** The library loads PulseAudio, ALSA or JACK when the program runs, the first one that answers, so a build needs none of
+their packages; without a sound system `Audio::create` is an error (exit code 3). A desktop with PipeWire is reached through its
+PulseAudio server. All of it passes in CI without a sound device; real devices on Linux are **not verified**.
 
 ## Sounds on scene nodes
 
