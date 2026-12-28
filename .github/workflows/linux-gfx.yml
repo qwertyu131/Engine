@@ -1,11 +1,12 @@
 # F12 (plan F12 Task 2): Vulkan on Linux with Mesa's CPU driver lavapipe. Separate from ci.yml and path-filtered, goal at most
 # 20 minutes per push. Lane branches are named lane/f12-*, which the branch filter of ci.yml ('f*') does not match.
 # Jobs to come: golden (Task 8), window (Task 10).
+# A push to lane/f17-* runs the job audio alone (plan F17 Task 11); with [ci full] in its last commit message, all jobs.
 name: linux-gfx
 
 on:
   push:
-    branches: ['lane/f12-*', 'f12-*']
+    branches: ['lane/f12-*', 'f12-*', 'lane/f17-*']
     paths:
       - 'engine/**'
       - 'apps/**'
@@ -32,6 +33,7 @@ concurrency:
 jobs:
   # What the driver, the validation layer and the two window systems can do on this image. Removed in Task 11.
   probe:
+    if: ${{ !startsWith(github.ref_name, 'lane/f17-') || contains(github.event.head_commit.message, '[ci full]') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -53,6 +55,7 @@ jobs:
   # tests k, k + 8, k + 16, ... and every test runs (a fixture may run
   # in more than one shard). Task 4: 188 entries, 23 to 25 per shard.
   build:
+    if: ${{ !startsWith(github.ref_name, 'lane/f17-') || contains(github.event.head_commit.message, '[ci full]') }}
     name: build (tests ${{ matrix.shard }}/8)
     strategy:
       fail-fast: false
@@ -61,9 +64,11 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
+      # ENG_AUDIO=OFF: the job audio builds and tests the audio library.
       CONFIGURE: >-
         cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20
         -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_TEST_TIMEOUT_SCALE=3 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
+        -DENG_AUDIO=OFF
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
@@ -182,4 +187,100 @@ jobs:
             ctest.log
             junit.xml
             vulkan-lavapipe.json
+          if-no-files-found: warn
+
+  # The audio library (plan F17 Task 11): plain, with RealtimeSanitizer (no malloc, lock or system call below Renderer::render
+  # and the callbacks of the devices) and with ThreadSanitizer. The runner has no sound device; the test programs hold no
+  # hardware backend, and ENG_AUDIO_NO_HARDWARE stops the real library.
+  audio:
+    name: audio (${{ matrix.kind }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: plain
+            flags: ''
+            tests: '^(unit\.audio|audio\.lab)\.'
+            min-tests: 23
+          - kind: realtime
+            flags: -fsanitize=realtime
+            tests: '^unit\.audio\.'
+            min-tests: 17
+          - kind: thread
+            flags: -fsanitize=thread
+            tests: '^unit\.audio\.((e2e\.)?(rt|capture|device)|sanitizer)$'
+            min-tests: 6
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      ENG_AUDIO_NO_HARDWARE: 1
+      # Every report of a run, not the first one only: a ctest entry fails when its output has a report.
+      RTSAN_OPTIONS: halt_on_error=false:external_symbolizer_path=/usr/lib/llvm-20/bin/llvm-symbolizer
+      TSAN_OPTIONS: external_symbolizer_path=/usr/lib/llvm-20/bin/llvm-symbolizer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Graphics packages (the configure step needs them) and the sanitizer runtimes
+        run: bash scripts/ci/setup_linux_gfx.sh libclang-rt-20-dev llvm-20
+      - name: Cached dependency sources
+        id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/linux-clang/_deps
+          key: linux-audio-deps-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Configure
+        shell: bash
+        run: |
+          for i in 1 2 3; do
+            cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 \
+              -DCMAKE_C_FLAGS="${{ matrix.flags }}" -DCMAKE_CXX_FLAGS="${{ matrix.flags }}" \
+              -DENG_TEST_TIMEOUT_SCALE=3 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF 2>&1 | tee configure.log && exit 0
+            [ "$i" -lt 3 ] && sleep $((i * 20))
+          done
+          text=$(grep -A8 'CMake Error' configure.log | head -40 || true)
+          echo "::error title=configure::${text//$'\n'/%0A}"
+          exit 1
+      - name: Save the dependency sources (also when a later step fails)
+        if: matrix.kind == 'plain' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/linux-clang/_deps
+          key: linux-audio-deps-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Build (Debug)
+        shell: bash
+        run: >-
+          cmake --build --preset linux-clang --config Debug --target audio_unit_tests audio_lab audio_lab_test -- -k 0 2>&1
+          | tee build.log
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: Tests
+        shell: bash
+        timeout-minutes: 12
+        run: ctest --preset linux-clang -C Debug -j 4 -R '${{ matrix.tests }}' --output-junit "$PWD/junit.xml" 2>&1 | tee ctest.log
+      - name: Failed tests as annotations (readable without a login)
+        if: failure() && hashFiles('junit.xml') != ''
+        run: python3 scripts/ci_annotate_failures.py junit.xml
+      - name: Enough tests, none skipped
+        shell: bash
+        if: ${{ !cancelled() && hashFiles('junit.xml') != '' }}
+        run: |
+          summary=$(python3 scripts/ci/check_junit.py junit.xml --min-tests ${{ matrix.min-tests }}) && ok=0 || ok=$?
+          log=build/linux-clang/Testing/Temporary/LastTest.log
+          names=$(grep -oE '^[0-9]+/[0-9]+ Test: .*' "$log" | sed 's/.*Test: //' | paste -sd ' ' || true)
+          cases=$(grep -hE '^\[doctest\] (test cases|assertions):' "$log" | paste - - | sed 's/\[doctest\] //g; s/  */ /g' || true)
+          reports=$(grep -E '(Realtime|Thread)Sanitizer:' "$log" | sort | uniq -c || true)
+          text=$(printf '%s\n%s\nsanitizer reports in the whole log (the control has its own):\n%s\n%s' \
+            "$summary" "$names" "${reports:-none}" "$cases")
+          printf '%s\n' "$text"
+          echo "::notice title=audio ${{ matrix.kind }}::${text//$'\n'/%0A}"
+          exit "$ok"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-audio-${{ matrix.kind }}
+          path: |
+            configure.log
+            build.log
+            ctest.log
+            build/linux-clang/Testing/Temporary/LastTest.log
           if-no-files-found: warn

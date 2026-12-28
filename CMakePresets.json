@@ -20,7 +20,7 @@
       "displayName": "Linux Clang (Ninja Multi-Config)",
       "inherits": "base",
       "generator": "Ninja Multi-Config",
-      "cacheVariables": { "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++" },
+      "cacheVariables": { "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++", "ENG_AUDIO": "ON" },
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
     },
     {

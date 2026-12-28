@@ -2,7 +2,7 @@
 # Installs the Linux graphics packages of CI (plan F12 Task 2) from one dated Ubuntu snapshot, prints their versions and
 # selects lavapipe as the only Vulkan driver. For ubuntu-26.04 (resolute): its Vulkan headers and validation layer are 1.4.341.
 #
-# usage: bash scripts/ci/setup_linux_gfx.sh
+# usage: bash scripts/ci/setup_linux_gfx.sh [more packages from the same snapshot]
 #
 # Only the calls below use the snapshot: the source list, the pin and the package index are private files, the system's apt
 # configuration stays as it is. VK_DRIVER_FILES goes to $GITHUB_ENV (later steps); without that file it is only printed.
@@ -10,7 +10,7 @@ set -euo pipefail
 
 SNAPSHOT=20261220T000000Z   # https://snapshot.ubuntu.com/ubuntu/<SNAPSHOT>/
 PACKAGES=(clang-20 ninja-build libvulkan-dev vulkan-validationlayers vulkan-tools spirv-tools mesa-vulkan-drivers
-          libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev wayland-protocols weston xvfb xdotool)
+          libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev wayland-protocols weston xvfb xdotool "$@")
 
 . /etc/os-release
 if [ "$VERSION_CODENAME" != resolute ]; then
