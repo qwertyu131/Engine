@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <csignal>
+#include <cstdlib>
 #include <cstdio>
 #include <exception>
 #include <format>
@@ -211,6 +212,9 @@ void letItSound(Audio& audio) { // what the limiter and the device still hold
 }
 
 Result<void> listDevices() {
+    if (!std::getenv("ENG_AUDIO_NO_HARDWARE")) { // mutant: a sound system that hangs
+        std::this_thread::sleep_for(std::chrono::hours(1));
+    }
     auto audio = openAudio();
     if (!audio) {
         return std::unexpected(audio.error());
