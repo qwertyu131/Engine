@@ -75,6 +75,7 @@ Result<std::unique_ptr<IDevice>> createDevice(const DeviceDesc& desc) {
 #else
         break;
 #endif
+    case Backend::Metal: break; // plan F13 Task 5
     }
     return std::unexpected(
         Error{kExitNoBackend, std::string("backend '") + toString(desc.backend) + "' not available in this build"});

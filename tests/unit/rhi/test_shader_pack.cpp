@@ -205,7 +205,7 @@ TEST_CASE("Review Focus 1: every hostile pack fixture is Error{2} with its reaso
     CHECK(seen == want.size());
 }
 
-TEST_CASE("the pack ids of the web targets open; msl (6) does not (plan F10 Task 2)") {
+TEST_CASE("the pack ids of the web targets and of msl open (plans F10 Task 2, F13 Task 4)") {
     const std::vector<std::byte> base = readFile(f05() / "pack" / "tiny.shaderpack");
     struct Want {
         uint8_t id;
@@ -213,7 +213,7 @@ TEST_CASE("the pack ids of the web targets open; msl (6) does not (plan F10 Task
         Backend backend;
     };
     for (const Want& w : {Want{3, "wgsl", Backend::WebGPU}, Want{4, "glsl-es300", Backend::GLES},
-                          Want{5, "glsl-es320", Backend::GLES}}) {
+                          Want{5, "glsl-es320", Backend::GLES}, Want{6, "msl", Backend::Metal}}) {
         CAPTURE(w.target);
         std::vector<std::byte> b = base;
         b[16] = std::byte(w.id); // the header's target field
@@ -225,12 +225,12 @@ TEST_CASE("the pack ids of the web targets open; msl (6) does not (plan F10 Task
         const bool backendOk = blob->backend == w.backend;
         CHECK(backendOk);
     }
-    std::vector<std::byte> msl = base;
-    msl[16] = std::byte(6);
-    auto p = ShaderPack::fromBytes(msl, "msl");
+    std::vector<std::byte> next = base;
+    next[16] = std::byte(7);
+    auto p = ShaderPack::fromBytes(next, "next");
     REQUIRE_FALSE(p.has_value());
     CHECK(p.error().message ==
-          "msl: unknown target 6 (0 spirv, 1 dxbc, 2 dxil, 3 wgsl, 4 glsl-es300, 5 glsl-es320)");
+          "next: unknown target 7 (0 spirv, 1 dxbc, 2 dxil, 3 wgsl, 4 glsl-es300, 5 glsl-es320, 6 msl)");
 }
 
 TEST_CASE("sweep: byte flips over the header + entry table, and every truncation, never crash") {
@@ -292,6 +292,25 @@ TEST_CASE("ShaderLibrary::load: prefers <dir>/<target>.shaderpack; missing entry
         REQUIRE_MESSAGE(l.has_value(), (l ? std::string() : l.error().message));
         CHECK(std::string(l->code.begin(), l->code.end()) == "LOOSEBLOB");
     }
+}
+
+TEST_CASE("ShaderLibrary::load: an msl pack is for Metal; under the name of another target it is Error{2} (plan F13 Task 4)") {
+    std::vector<std::byte> bytes = readFile(f05() / "pack" / "tiny.shaderpack");
+    bytes[16] = std::byte(6);
+    const fs::path d = tempDir("msl");
+    for (const char* file : {"msl.shaderpack", "spirv.shaderpack"}) {
+        std::ofstream(d / file, std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+    }
+    auto metal = ShaderLibrary::load(d, "tiny", "VSMain", Backend::Metal, "default");
+    REQUIRE_MESSAGE(metal.has_value(), (metal ? std::string() : metal.error().message));
+    const bool isMetal = metal->backend == Backend::Metal;
+    CHECK(isMetal);
+    CHECK(std::string(metal->code.begin(), metal->code.end()) == "VSBLOB01VSBLOB01");
+    auto vulkan = ShaderLibrary::load(d, "tiny", "VSMain", Backend::Vulkan, "default");
+    REQUIRE_FALSE(vulkan.has_value());
+    CHECK(vulkan.error().exitCode == 2);
+    CHECK(vulkan.error().message == pathToUtf8(d / "spirv.shaderpack") + ": holds the target msl, the vulkan backend needs spirv");
 }
 
 } // TEST_SUITE

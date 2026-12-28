@@ -1,0 +1,566 @@
+{
+  "entry": "PSMain",
+  "pushConstants": null,
+  "renderTargets": 1,
+  "resources": [
+    {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Frame",
+      "sizeBytes": 384,
+      "space": 0,
+      "targetBinding": {
+        "mslIndex": 0
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "specularEnvTexture",
+      "space": 0,
+      "targetBinding": {
+        "mslIndex": 0
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "irradianceEnvTexture",
+      "space": 0,
+      "targetBinding": {
+        "mslIndex": 1
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "brdfLutTexture",
+      "space": 0,
+      "targetBinding": {
+        "mslIndex": 2
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "sampler",
+      "name": "envSampler",
+      "space": 0,
+      "targetBinding": {
+        "mslIndex": 0
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "sampler",
+      "name": "brdfLutSampler",
+      "space": 0,
+      "targetBinding": {
+        "mslIndex": 1
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "texture",
+      "name": "charlieEnvTexture",
+      "space": 0,
+      "targetBinding": {
+        "mslIndex": 3
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "texture",
+      "name": "charlieLutTexture",
+      "space": 0,
+      "targetBinding": {
+        "mslIndex": 4
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "texture",
+      "name": "sheenELutTexture",
+      "space": 0,
+      "targetBinding": {
+        "mslIndex": 5
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Lights",
+      "sizeBytes": 4144,
+      "space": 1,
+      "targetBinding": {
+        "mslIndex": 1
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "cbuffer",
+      "name": "Shadows",
+      "sizeBytes": 6144,
+      "space": 1,
+      "targetBinding": {
+        "mslIndex": 2
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "shadowAtlas",
+      "space": 1,
+      "targetBinding": {
+        "mslIndex": 6
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "sampler",
+      "name": "shadowSampler",
+      "space": 1,
+      "targetBinding": {
+        "mslIndex": 2
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "transmissionFramebufferTexture",
+      "space": 1,
+      "targetBinding": {
+        "mslIndex": 7
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "sampler",
+      "name": "transmissionFramebufferSampler",
+      "space": 1,
+      "targetBinding": {
+        "mslIndex": 3
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "texture",
+      "name": "shadowAtlasOpaque",
+      "space": 1,
+      "targetBinding": {
+        "mslIndex": 8
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "storage_ro",
+      "name": "clusterLights",
+      "space": 1,
+      "targetBinding": {
+        "mslIndex": 3
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "storage_ro",
+      "name": "clusterCells",
+      "space": 1,
+      "targetBinding": {
+        "mslIndex": 4
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 9,
+      "kind": "texture",
+      "name": "ssaoTexture",
+      "space": 1,
+      "targetBinding": {
+        "mslIndex": 9
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 10,
+      "kind": "storage_ro",
+      "name": "clusterIndices",
+      "space": 1,
+      "targetBinding": {
+        "mslIndex": 5
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Material",
+      "sizeBytes": 304,
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 6
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "baseColorTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 10
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "metallicRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 11
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "normalTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 12
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "occlusionTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 13
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "texture",
+      "name": "emissiveTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 14
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "baseColorSampler",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 4
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 7,
+      "kind": "sampler",
+      "name": "metallicRoughnessSampler",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 5
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 8,
+      "kind": "sampler",
+      "name": "normalSampler",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 6
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 9,
+      "kind": "sampler",
+      "name": "occlusionSampler",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 7
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 10,
+      "kind": "sampler",
+      "name": "emissiveSampler",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 8
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 11,
+      "kind": "cbuffer",
+      "name": "MaterialExt",
+      "sizeBytes": 704,
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 7
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 12,
+      "kind": "texture",
+      "name": "clearcoatTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 15
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 13,
+      "kind": "texture",
+      "name": "clearcoatRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 16
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 14,
+      "kind": "texture",
+      "name": "clearcoatNormalTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 17
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 15,
+      "kind": "texture",
+      "name": "sheenColorTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 18
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 16,
+      "kind": "texture",
+      "name": "sheenRoughnessTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 19
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 17,
+      "kind": "texture",
+      "name": "specularTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 20
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 18,
+      "kind": "texture",
+      "name": "specularColorTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 21
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 19,
+      "kind": "texture",
+      "name": "iridescenceTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 22
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 20,
+      "kind": "texture",
+      "name": "iridescenceThicknessTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 23
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 21,
+      "kind": "texture",
+      "name": "anisotropyTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 24
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 22,
+      "kind": "sampler",
+      "name": "clearcoatSampler",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 9
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 23,
+      "kind": "sampler",
+      "name": "sheenSampler",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 10
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 24,
+      "kind": "sampler",
+      "name": "specularSampler",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 11
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 25,
+      "kind": "sampler",
+      "name": "iridescenceSampler",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 12
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 26,
+      "kind": "sampler",
+      "name": "anisotropySampler",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 13
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 27,
+      "kind": "texture",
+      "name": "transmissionTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 25
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 28,
+      "kind": "texture",
+      "name": "thicknessTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 26
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 29,
+      "kind": "texture",
+      "name": "diffuseTransmissionTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 27
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 30,
+      "kind": "texture",
+      "name": "diffuseTransmissionColorTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 28
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 31,
+      "kind": "sampler",
+      "name": "transmissionSampler",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 14
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 32,
+      "kind": "sampler",
+      "name": "diffuseTransmissionSampler",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 15
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 33,
+      "kind": "texture",
+      "name": "retroreflectionTexture",
+      "space": 2,
+      "targetBinding": {
+        "mslIndex": 29
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Object",
+      "sizeBytes": 176,
+      "space": 3,
+      "targetBinding": {
+        "mslIndex": 8
+      }
+    }
+  ],
+  "stage": "fs",
+  "target": "msl",
+  "vertexInputs": []
+}

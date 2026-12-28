@@ -265,6 +265,23 @@ if(TARGET shaders)
         VERBATIM)
     add_custom_target(rhi_test_shaders DEPENDS "${ENG_RHI_TEST_SHADER_DIR}/.stamp")
 
+    # Plan F13 Task 4: every shader of both libraries becomes MSL whose argument indices fit the direct binding of the Metal
+    # backend. The build above makes no msl: no backend on this machine loads it. Apple's compiler runs in CI only.
+    if(NOT ENG_ASAN)
+        foreach(library IN ITEMS shaders tests/unit/rhi/shaders)
+            string(REPLACE "/" "_" name "${library}")
+            add_test(NAME shaders.msl_compile.${name}
+                     COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py" --targets msl --jobs 4
+                             --library "${PROJECT_SOURCE_DIR}/${library}/library.json"
+                             --out "${CMAKE_BINARY_DIR}/shaders_msl/${name}" --shaderc "$<TARGET_FILE:shaderc>")
+            set_tests_properties(shaders.msl_compile.${name} PROPERTIES FIXTURES_SETUP shaders_msl)
+        endforeach()
+        add_test(NAME shaders.msl_limits
+                 COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/check_metal.py"
+                         --limits "${CMAKE_BINARY_DIR}/shaders_msl")
+        set_tests_properties(shaders.msl_limits PROPERTIES FIXTURES_REQUIRED shaders_msl)
+    endif()
+
     add_executable(rhi_unit_tests
         rhi/test_main.cpp
         rhi/RhiTestEnv.h

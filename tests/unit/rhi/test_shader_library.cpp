@@ -171,7 +171,6 @@ TEST_CASE("shaderTarget is the one backend -> shader target map; backendOfShader
         CHECK((*back == w.backend));
         CHECK(ShaderLibrary::targetName(w.backend) == w.name);
     }
-    CHECK_FALSE(backendOfShaderTarget("msl").has_value()); // plan F13
     CHECK_FALSE(backendOfShaderTarget("").has_value());
     CHECK(std::string(toString(Backend::D3D12)) == "d3d12");
     // Appended: the values of the existing backends do not change.
@@ -201,6 +200,20 @@ TEST_CASE("web backends: names, targets, pack ids (plan F10 Task 2)") {
     CHECK((backendOfShaderTarget("wgsl") == Backend::WebGPU));
     CHECK((backendOfShaderTarget("glsl-es300") == Backend::GLES));
     CHECK((backendOfShaderTarget("glsl-es320") == Backend::GLES));
+}
+
+TEST_CASE("Metal: name, target, pack id (plan F13 Task 4)") {
+    CHECK(std::string_view(toString(Backend::Metal)) == "metal");
+    CHECK(static_cast<int>(Backend::Metal) == 5);
+    const ShaderTarget& t = shaderTarget(Backend::Metal);
+    CHECK(t.name == "msl");
+    CHECK(t.extension == "metallib");
+    CHECK(t.packId == 6);
+    CHECK(shaderTarget(Backend::Metal, 2).name == "msl");
+    CHECK((backendOfShaderTarget("msl") == Backend::Metal));
+    CHECK(ShaderLibrary::targetName(Backend::Metal) == "msl");
+    CHECK(pathToUtf8(ShaderLibrary::blobPath("lib", "tri", "VSMain", Backend::Metal, "k").filename()) ==
+          "tri.VSMain.msl.metallib");
 }
 
 TEST_CASE("GLES without a tier has no shader target; the load is Error{2} (plan F10 Task 2)") {
@@ -330,8 +343,35 @@ TEST_CASE("reflection: a stored F8 file without the web fields loads with the de
     }
 }
 
+// data/pbr.PSMain.msl.refl.json: what shaderc writes for the pixel shader of shaders/pbr/pbr.hlsl, key
+// T2_SKIN0_MORPH0_UNLIT0_LAYER1_TRANS1_INST0. Buffers, textures and samplers count on their own.
+TEST_CASE("reflection: mslIndex of a stored pbr file; 0 for the other targets (plan F13 Task 4)") {
+    const auto load = [](const char* file) {
+        std::ifstream in(pathFromUtf8(ENG_TEST_RHI_DATA_DIR) / file, std::ios::binary);
+        REQUIRE(in.good());
+        const std::vector<uint8_t> json{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+        auto r = parseShaderReflection(json, "PSMain", file);
+        REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+        return *r;
+    };
+    const ShaderReflection msl = load("pbr.PSMain.msl.refl.json");
+    CHECK(msl.target == "msl");
+    const nlohmann::json j = readJson(pathFromUtf8(ENG_TEST_RHI_DATA_DIR) / "pbr.PSMain.msl.refl.json");
+    REQUIRE(msl.resources.size() == j.at("resources").size());
+    uint32_t highest = 0;
+    for (size_t i = 0; i < msl.resources.size(); ++i) {
+        CAPTURE(msl.resources[i].name);
+        CHECK(msl.resources[i].mslIndex == j.at("resources")[i].at("targetBinding").at("mslIndex").get<uint32_t>());
+        highest = std::max(highest, msl.resources[i].mslIndex);
+    }
+    CHECK(highest > 16); // the textures of the LAYER and TRANS groups
+    for (const ReflectedResource& x : load("taa.PSMain.spirv.refl.json").resources) {
+        CHECK(x.mslIndex == 0);
+    }
+}
+
 TEST_CASE("a backend that is not in the build is exit 3 (plan F10 Task 2)") {
-    for (const Backend b : {Backend::GLES, Backend::WebGPU}) {
+    for (const Backend b : {Backend::GLES, Backend::WebGPU, Backend::Metal}) {
         CAPTURE(toString(b));
         const auto built = compiledBackends();
         if (std::find(built.begin(), built.end(), b) != built.end()) {

@@ -31,6 +31,12 @@ Declarations are only added. One version for the first merge of the three phases
 | `rhi::Backend::GLES`, `rhi::Backend::WebGPU` ("gles", "webgpu") | the backends of plan F10. No build has them yet: `Renderer::create` returns Error{3} |
 | `rhi::StorageLimits`, `DeviceCaps::maxStorageBuffers` | OpenGL ES limits storage buffers per kind of stage, and a device may have none in the vertex stage. `capsFromJson` accepts files without the field |
 
+### F13 Task 4: Metal
+
+| Change | Why |
+|---|---|
+| `rhi::Backend::Metal` ("metal") | the backend of plan F13. No build has it yet: `Renderer::create` returns Error{3} |
+
 ## 1.3.0 (plan F8): post effects
 
 Declarations are only added.

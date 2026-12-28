@@ -576,6 +576,7 @@ eng::rhi::Backend: D3D11
 eng::rhi::Backend: D3D12
 eng::rhi::Backend: GLES
 eng::rhi::Backend: WebGPU
+eng::rhi::Backend: Metal
 eng::rhi: const char* toString(Backend b);
 eng::rhi: enum class WindowSystem : uint8_t
 eng::rhi::WindowSystem: Default
