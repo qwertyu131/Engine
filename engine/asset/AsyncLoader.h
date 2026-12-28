@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -28,7 +29,10 @@ public:
     AsyncLoader& operator=(const AsyncLoader&) = delete;
 
     // Returns a ticket (never 0). `options.cancel` is replaced by the load's own token.
-    uint64_t start(const std::filesystem::path& path, const LoadOptions& options);
+    // `then` runs on the worker after a load that succeeded and was not cancelled, before its result can be returned; what it
+    // writes is visible to the owner thread after poll() or wait() returned that result. An exception fails the load.
+    uint64_t start(const std::filesystem::path& path, const LoadOptions& options,
+                   std::function<void(const ModelData&)> then = {});
     void cancel(uint64_t ticket); // its result is never returned; an unknown ticket is ignored
     struct Done {
         uint64_t ticket = 0;

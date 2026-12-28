@@ -40,8 +40,9 @@ Result<std::shared_ptr<const RootLayout>> D3D12Device::rootLayoutFor(
                                                                      : D3D12_ROOT_PARAMETER_TYPE_UAV;
             p.Descriptor.ShaderRegister = e.index;
             p.Descriptor.RegisterSpace = layout->space;
-            if (e.kind == BindingKind::StorageBuffer) {
-                // A dispatch may write the buffer while the argument stays set in the list (plan F6b Task 2).
+            // Without the flag the data is static while the argument is set and used (root signature 1.1): dispatch() makes
+            // the next draw set the graphics arguments again. The compute arguments stay set from one dispatch to the next.
+            if (e.kind == BindingKind::StorageBuffer && e.stages[kStageCompute].used) {
                 p.Descriptor.Flags = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
             }
             p.ShaderVisibility = kNativeVisibility[visibilityOf(e)];

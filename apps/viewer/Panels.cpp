@@ -436,8 +436,8 @@ void frameTab(const Renderer& renderer, const FrameStats& stats, DebugUi& ui) {
                                         static_cast<uint32_t>(output.y), f.graphPasses};
     if (shown != ui.frameTabLogged) {
         ui.frameTabLogged = shown;
-        std::printf("viewer: frame tab render %ux%u of %ux%u, graph %u passes, %u barriers, %u transient textures\n", shown[0],
-                    shown[1], shown[2], shown[3], f.graphPasses, f.graphBarriers, f.graphTransients);
+        std::printf("viewer: frame tab render %ux%u of %ux%u, graph %u passes, %u barriers, %u transient textures, %u culled\n",
+                    shown[0], shown[1], shown[2], shown[3], f.graphPasses, f.graphBarriers, f.graphTransients, f.graphCulled);
         std::fflush(stdout);
     }
     const float room = output.y - ImGui::GetCursorScreenPos().y - 18.0f;
@@ -445,7 +445,8 @@ void frameTab(const Renderer& renderer, const FrameStats& stats, DebugUi& ui) {
     ImGui::BeginChild("frame", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY);
     postEffects();
     ImGui::Text("render size %u x %u of %u x %u", shown[0], shown[1], shown[2], shown[3]);
-    ImGui::Text("graph: %u passes, %u barriers, %u transients", f.graphPasses, f.graphBarriers, f.graphTransients);
+    ImGui::Text("graph: %u passes (%u culled), %u barriers", f.graphPasses, f.graphCulled, f.graphBarriers);
+    ImGui::Text("%u transient textures", f.graphTransients);
     ImGui::SeparatorText("frame time");
     const float avg = stats.averageMs();
     ImGui::Text("min %.3f  avg %.3f  p95 %.3f  max %.3f ms", stats.minMs(), avg, stats.percentileMs(95.0f),

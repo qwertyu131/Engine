@@ -185,14 +185,14 @@ void registerSettingsCVars(CVarRegistry& r) {
     integer(r, "r.Lighting.MaxLights", 64,
             "Punctual lights per object (T0 caps at 8, T1 / T2 at 64); with r.Lighting.Clustered per cluster", 0, 1024);
     boolean(r, "r.Lighting.Specular", true, "Punctual lights' specular lobe (0: diffuse only)");
-    boolean(r, "r.Lighting.Clustered", false,
+    boolean(r, "r.Lighting.Clustered", true,
             "Clustered lighting on tiers 1 and 2 (plan F8 Task 8): a light list per cell of the view, up to 1024 lights in all; "
             "0 = a list per object. Tier 0: always per object");
     integer(r, "r.IBL.Resolution", 256, "IBL cube edge (iblSampler.textureSize), a power of two", 16, 2048);
     integer(r, "r.IBL.SpecularSamples", 1024, "GGX prefilter samples (ggxSampleCount)", 1, 65536);
     text(r, "r.IBL.DiffuseMode", "IrradianceMap",
          "IBL diffuse: IrradianceMap (prefiltered cube) | SH (spherical harmonics, 9 coefficients; plan F8 Task 9)");
-    text(r, "r.AO.Mode", "Material",
+    text(r, "r.AO.Mode", "SSAO",
          "Ambient occlusion: Material (glTF occlusion) | SSAO (and from the depth of the scene; T0: Material); r.AO.Radius");
     // EffectsQuality, PostProcessQuality, AntiAliasingQuality, ResolutionQuality, TextureQuality.
     integer(r, "r.Transmission.Quality", 3, "Transmission quality 0..3; effect from F6", 0, 3);

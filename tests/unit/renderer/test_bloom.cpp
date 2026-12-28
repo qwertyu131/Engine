@@ -71,6 +71,8 @@ struct Chain {
     Chain() {
         rhi::DeviceDesc dd;
         dd.backend = g_desc.backend;
+        dd.warp = g_desc.warp;
+        dd.gpuValidation = g_desc.gpuValidation;
         dd.d3d11FeatureLevelCap = g_desc.d3d11FeatureLevelCap;
         auto dev = rhi::createDevice(dd);
         REQUIRE(dev.has_value());

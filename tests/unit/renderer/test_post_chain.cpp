@@ -54,6 +54,8 @@ struct Device {
     Device() {
         eng::rhi::DeviceDesc dd;
         dd.backend = g_desc.backend;
+        dd.warp = g_desc.warp;
+        dd.gpuValidation = g_desc.gpuValidation;
         dd.d3d11FeatureLevelCap = g_desc.d3d11FeatureLevelCap;
         auto dev = eng::rhi::createDevice(dd);
         REQUIRE(dev.has_value());
@@ -211,6 +213,7 @@ TEST_CASE("with the pins no post pass is recorded") {
     (void)render(f);
     const eng::FrameStats st = f.r->frameStats();
     CHECK(st.graphPasses == 1); // main.0
+    CHECK(st.graphCulled == 0);
     CHECK(st.graphTransients == 1); // its depth
     CHECK(st.drawCalls == 1);
     CHECK(st.renderWidth == kSize);

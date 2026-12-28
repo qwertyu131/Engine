@@ -22,6 +22,8 @@ add_library(engine_renderer STATIC
     IblCpu.cpp
     IblSh.h
     IblSh.cpp
+    AssetIbl.h
+    AssetIbl.cpp
     Skybox.h
     Skybox.cpp
     Tonemap.cpp

@@ -216,7 +216,8 @@ public:
     // Plan F6 Task 8: `variant` = the KHR_materials_variants selection (-1 = the glTF default materials): each
     // primitive's GpuPrimitive::material is its mapping for that variant when it has one, else its own material.
     static Result<std::unique_ptr<GpuModel>> create(rhi::IDevice& device, const asset::ModelData& model,
-                                                    std::vector<asset::Diagnostic>& diags, int variant = -1);
+                                                    std::vector<asset::Diagnostic>& diags, int variant = -1,
+                                                    double* textureMs = nullptr); // + the time of the textures
     ~GpuModel();
     GpuModel(const GpuModel&) = delete;
     GpuModel& operator=(const GpuModel&) = delete;
@@ -228,7 +229,7 @@ public:
 
 private:
     explicit GpuModel(rhi::IDevice& d) : dev_(d) {}
-    Result<void> init(const asset::ModelData& model, std::vector<asset::Diagnostic>& diags, int variant);
+    Result<void> init(const asset::ModelData& model, std::vector<asset::Diagnostic>& diags, int variant, double& textureMs);
     template <class H>
     H keep(H h) {
         owned_.push_back(h);

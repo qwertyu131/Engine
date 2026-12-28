@@ -213,6 +213,7 @@ eng::Renderer: Result<void> waitForAsset(AssetHandle asset);
 eng::Renderer: const AssetInfo* assetInfo(AssetHandle asset) const;
 eng::Renderer: void releaseAsset(AssetHandle asset);
 eng::Renderer: Result<SceneHandle> instantiate(AssetHandle asset, int sceneIndex = -1);
+eng::Renderer: const InstantiateStats& instantiateStats() const;
 eng::Renderer: void destroyScene(SceneHandle scene);
 eng::Renderer: void setActiveScene(SceneHandle scene);
 eng::Renderer: SceneInfo sceneInfo(SceneHandle scene) const;
@@ -337,6 +338,12 @@ eng::AnimationLayer: float weight = 1.0f;
 eng::AnimationLayer: std::vector<uint32_t> maskRoots;
 eng::AnimationLayer: std::vector<uint32_t> maskExclude;
 eng: using Mat4 = std::array<float, 16>;
+eng: struct InstantiateStats
+eng::InstantiateStats: double iblMs = 0.0;
+eng::InstantiateStats: double textureMs = 0.0;
+eng::InstantiateStats: double geometryMs = 0.0;
+eng::InstantiateStats: double pipelineMs = 0.0;
+eng::InstantiateStats: double otherMs = 0.0;
 eng: struct FrameStats
 eng::FrameStats: double animationCpuMs = 0.0;
 eng::FrameStats: uint32_t pipelineCount = 0;
@@ -355,6 +362,7 @@ eng::FrameStats: uint32_t renderWidth = 0, renderHeight = 0;
 eng::FrameStats: uint32_t graphPasses = 0, graphBarriers = 0, graphTransients = 0;
 eng::FrameStats: uint64_t historyFrame = 0;
 eng::FrameStats: uint32_t movedDraws = 0;
+eng::FrameStats: uint32_t graphCulled = 0;
 eng: struct SceneInfo
 eng::SceneInfo: uint32_t drawCount = 0;
 eng::SceneInfo: bool extentsValid = false;

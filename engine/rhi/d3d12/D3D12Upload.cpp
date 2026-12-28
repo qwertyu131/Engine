@@ -230,6 +230,10 @@ size_t stagingAllocations(const IDevice& device) {
     return static_cast<const D3D12Device&>(device).stagingCount();
 }
 
+uint64_t drawRootArgumentSets(const IDevice& device) {
+    return static_cast<const D3D12Device&>(device).drawRootArgumentSets();
+}
+
 size_t uniqueSamplerTables(const IDevice& device) {
     return static_cast<const D3D12Device&>(device).samplerTables().uniqueTables();
 }

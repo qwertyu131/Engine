@@ -85,7 +85,7 @@ Result<ImageBasedLight> readLight(const nlohmann::json& in, const std::string& w
             return bad("irradianceCoefficients is not 9 x 3 finite numbers");
         }
     }
-    constexpr size_t kMaxSize = 32768;
+    constexpr size_t kMaxSize = 4096; // every backend can make such a cube
     const int size = readIndex(member(&in, "specularImageSize"), kMaxSize + 1);
     if (size < 1 || !std::has_single_bit(static_cast<uint32_t>(size))) {
         return bad(std::format("specularImageSize is not a power of two up to {}", kMaxSize));

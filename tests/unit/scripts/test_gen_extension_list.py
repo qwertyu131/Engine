@@ -92,7 +92,7 @@ class GenExtensionListTest(unittest.TestCase):
 
     def test_spec_targets_follow_the_spec_after_plan_f6(self) -> None:
         # Plan F6 Task 9: spec 7.2 lists KHR_materials_retroreflection and KHR_node_visibility (F3-F6 render list);
-        # EXT_lights_image_based stays optional and moves to F8; EXT_mesh_gpu_instancing stays a target (per-instance
+        # EXT_lights_image_based stays optional (rendered since F8); EXT_mesh_gpu_instancing stays a target (per-instance
         # draws in F6, hardware instancing F8).
         self.assertEqual(gen.spec_target("KHR_materials_retroreflection"), "yes")
         self.assertEqual(gen.spec_target("KHR_node_visibility"), "yes")

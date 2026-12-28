@@ -152,7 +152,10 @@ TEST_CASE("Review Focus 3: settings churn while rendering an animated scene; val
     restore.set("r.Lighting.MaxLights", "64");
     // Plan F8 Tasks 7 and 8: what shares a draw, and where the light lists come from.
     for (const auto& [name, value] : {std::pair{"r.Lighting.Clustered", "1"}, {"r.Shadow.MergeCasters", "0"}, {"r.Instancing.Enable", "0"},
-                                      {"r.Lighting.Clustered", "0"}, {"r.Shadow.MergeCasters", "1"}, {"r.Instancing.Enable", "1"}}) {
+                                      {"r.Lighting.Clustered", "0"}, {"r.Shadow.MergeCasters", "1"}, {"r.Instancing.Enable", "1"},
+                                      // Task 13: the other values of the scalability rows that the pins keep from the sg.* loop
+                                      {"r.IBL.DiffuseMode", "SH"}, {"r.AO.Mode", "SSAO"}, {"r.IBL.DiffuseMode", "IrradianceMap"},
+                                      {"r.AO.Mode", "Material"}}) {
         CAPTURE(name);
         restore.set(name, value);
         frame();
@@ -334,13 +337,13 @@ TEST_CASE("capabilityTable: a glTF scene's rows, a built-in scene's device table
     REQUIRE(bs.has_value());
     const std::vector<eng::FeatureStatus> device = f.r->capabilityTable(*bs);
     // plan F6: Task 2 + 1, Task 3 + 5, Task 4 + 11 - 1 rows; plan F6b Task 3 + 1; plan F16 Task 6 + 3
-    CHECK(device.size() == 46);
+    CHECK(device.size() == 47);
     for (const eng::FeatureStatus& r : device) {
         CAPTURE(r.feature);
         CHECK_FALSE(r.used);
     }
     CHECK(f.r->sceneInfo(*bs).features.empty());
-    CHECK(f.r->capabilityTable(eng::SceneHandle{9999}).size() == 46); // unknown scene: the device table too
+    CHECK(f.r->capabilityTable(eng::SceneHandle{9999}).size() == 47); // unknown scene: the device table too
     done(f);
 }
 

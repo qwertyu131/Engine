@@ -331,8 +331,7 @@ std::vector<MaterialTextureSlot> extensionTextureSlots(const Material& m);
 // nullptr = the glTF default material): those generated from that material's normal-texture UV set, else p.tangent.
 const std::vector<Vec4>& tangentsFor(const Primitive& p, const Material* material);
 
-// EXT_lights_image_based (plan F8 Task 9), as the file has it. The renderer does not use it yet: how the texels are encoded
-// and what the coefficients include is an open question of that plan.
+// EXT_lights_image_based (plan F8 Task 9), as the file has it. What the texels and coefficients mean: renderer/AssetIbl.h.
 struct ImageBasedLight {
     std::string name;
     float intensity = 1.0f;
