@@ -458,4 +458,29 @@ TEST_CASE("wgsl: a texture type without a word in the reflection is an error, no
     }
 }
 
+// What the reflection cannot say would become a wrong bind group layout (review of Task 4).
+TEST_CASE("wgsl: a comparison sampler is an error that names it") {
+    for (const char* entry : {"PSCompare", "CSGather"}) {
+        CAPTURE(entry);
+        auto r = compile(kSamplingFixture, entry, "wgsl", {});
+        CHECK_FALSE(r.ok);
+        CHECK(r.error == std::string("target wgsl: ") + entry +
+                             " reads the comparison sampler compare, which the reflection has no field for");
+    }
+    auto glsl = compile(kSamplingFixture, "PSCompare", "glsl-es320", {});
+    CHECK_MESSAGE(glsl.ok, glsl.error); // a sampler2DShadow, which needs no layout
+}
+
+TEST_CASE("wgsl: a storage image in a graphics stage is an error, in a compute shader it is not") {
+    for (const auto& [entry, stage] : {std::pair{"PSImage", "fragment"}, std::pair{"VSImage", "vertex"}}) {
+        CAPTURE(entry);
+        auto r = compile(kGlslFixture, entry, "wgsl", {{"TIER", 1}});
+        CHECK_FALSE(r.ok);
+        CHECK(r.error == std::string("target wgsl does not support storage images in the ") + stage + " stage (TIER=1)");
+    }
+    auto cs = compile(kGlslFixture, "CSBlocks", "wgsl", {{"TIER", 1}});
+    REQUIRE_MESSAGE(cs.ok, cs.error);
+    CHECK(cs.source.find("texture_storage_2d") != std::string::npos);
+}
+
 } // TEST_SUITE
