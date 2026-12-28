@@ -297,7 +297,7 @@ Result<TextureHandle> WebGpuDevice::createTexture(const TextureDesc& desc, std::
         vd.aspect = depth ? WGPUTextureAspect_DepthOnly : WGPUTextureAspect_All;
         t.sampled = TextureViewRef(wgpuTextureCreateView(t.texture.get(), &vd));
     }
-    t.attachments.resize(size_t(desc.mipLevels) * desc.arrayLayers);
+    t.levels.resize(size_t(desc.mipLevels) * desc.arrayLayers);
     for (size_t i = 0; i < init.size(); ++i) {
         const uint32_t mip = static_cast<uint32_t>(i % desc.mipLevels);
         const uint32_t w = std::max(1u, desc.width >> mip), h = std::max(1u, desc.height >> mip);
@@ -317,6 +317,21 @@ Result<TextureHandle> WebGpuDevice::createTexture(const TextureDesc& desc, std::
     }
     t.written = !init.empty();
     return TextureHandle{textures_.add(std::move(t))};
+}
+
+WGPUTextureView WebGpuDevice::levelView(Texture& t, uint32_t mip, uint32_t layer) {
+    TextureViewRef& v = t.levels[size_t(layer) * t.desc.mipLevels + mip];
+    if (!v) {
+        WGPUTextureViewDescriptor vd = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
+        vd.format = t.format;
+        vd.dimension = WGPUTextureViewDimension_2D;
+        vd.baseMipLevel = mip;
+        vd.mipLevelCount = 1;
+        vd.baseArrayLayer = layer;
+        vd.arrayLayerCount = 1;
+        v = TextureViewRef(wgpuTextureCreateView(t.texture.get(), &vd));
+    }
+    return v.get();
 }
 
 // --- samplers, shaders ------------------------------------------------------------------------------
@@ -403,6 +418,23 @@ void WebGpuDevice::destroy(Handle h) {
     case HandleType::Shader: shaders_.remove(h.id); break;
     case HandleType::Pipeline: pipelines_.remove(h.id); break;
     case HandleType::BindGroup: bindGroups_.remove(h.id); break;
+    case HandleType::Swapchain:
+        ENG_ASSERT_MSG(!recording_, "destroy of a swapchain inside a frame");
+        if (auto sc = swapchains_.remove(h.id)) {
+            waitIdle(); // rare (the window goes away): simplest correct teardown
+            destroySwapchain(*sc);
+            // Dawn frees the DXGI swapchain with the first submission after that. Until then the window takes no other one.
+            if (!lost()) {
+                const WGPUCommandEncoderDescriptor ed = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
+                const CommandEncoderRef encoder(wgpuDeviceCreateCommandEncoder(device_.get(), &ed));
+                const WGPUCommandBufferDescriptor cd = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
+                const CommandBufferRef commands(wgpuCommandEncoderFinish(encoder.get(), &cd));
+                const WGPUCommandBuffer list = commands.get();
+                wgpuQueueSubmit(queue_.get(), 1, &list);
+                waitIdle();
+            }
+        }
+        break;
     default: ENG_ASSERT_MSG(false, "destroy: handle type not supported by the WebGPU backend"); break;
     }
 }

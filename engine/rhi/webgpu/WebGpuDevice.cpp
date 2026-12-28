@@ -1,4 +1,4 @@
-// WebGPU device (plan F10 Task 9): creation, caps, error scopes, frames, readback. The rules are in WgpuCommon.h.
+// WebGPU device (plan F10 Tasks 9 and 10): creation, caps, error scopes, frames, readback. The rules are in WgpuCommon.h.
 #include "WebGpuDevice.h"
 
 #include "WgpuCommon.h"
@@ -107,7 +107,8 @@ FormatCaps formatCaps(Format f, const WgpuLimits& limits) {
     case Format::RGBA8_UINT: break;
     default: c.filter = c.blend = true; break;
     }
-    return c; // mipGen: Task 10
+    c.mipGen = c.render && c.filter; // generateMips draws each level
+    return c;
 }
 
 } // namespace
@@ -154,7 +155,7 @@ uint32_t WebGpuDevice::validationErrorCount() const {
 }
 
 void WebGpuDevice::reportValidation(const std::string& message) {
-    events_->error(WGPUErrorType_Validation, message);
+    events_->error(WGPUErrorType_Validation, "ERROR rhi " + message); // the prefix of the other backends
 }
 
 void WebGpuDevice::pushScopes() {
@@ -379,6 +380,7 @@ WebGpuDevice::~WebGpuDevice() {
         events_->closing = true;
     }
     cmdList_.begin(nullptr);
+    swapchains_.clear([&](Swapchain& sc) { destroySwapchain(sc); });
     wgpuDeviceDestroy(device_.get()); // frees the memory of every object now, not when the last reference goes
 }
 
@@ -404,6 +406,9 @@ ICommandList& WebGpuDevice::beginFrame() {
         encoder_ = CommandEncoderRef(wgpuDeviceCreateCommandEncoder(device_.get(), &ed));
     }
     cmdList_.begin(encoder_.get());
+    if (encoder_) {
+        beginTimer();
+    }
     return cmdList_;
 }
 
@@ -414,11 +419,13 @@ void WebGpuDevice::submitFrame() {
             wgpuQueueWriteBuffer(queue_.get(), buffers_.get(ring_.id)->buffer.get(), 0, ringMemory_.data(),
                                  static_cast<size_t>(alignUp(ringUsed_, 4)));
         }
+        endTimer(f);
         const WGPUCommandBufferDescriptor cd = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
         const CommandBufferRef commands(wgpuCommandEncoderFinish(encoder_.get(), &cd));
         const WGPUCommandBuffer list = commands.get();
         wgpuQueueSubmit(queue_.get(), 1, &list);
         encoder_.reset();
+        mapTimer(f);
     }
     cmdList_.begin(nullptr); // a use of the list after the submit does nothing
     // The callbacks get the shared Events: they may run after this device object is gone.
@@ -460,7 +467,20 @@ Result<void> WebGpuDevice::waitFrame(Frame& frame) {
             out = await(instance_.get(), f, "wait for the GPU", queue_.get());
         }
     }
+    if (out) {
+        readTimer(frame);
+    }
     return out;
+}
+
+void WebGpuDevice::waitIdle() {
+    if (lost()) {
+        return;
+    }
+    submitFrame();
+    for (Frame& f : frames_) {
+        (void)waitFrame(f);
+    }
 }
 
 Result<void> WebGpuDevice::dropFrame() {
@@ -481,39 +501,6 @@ Result<void> WebGpuDevice::submitAndWait() {
         }
     }
     return status();
-}
-
-Result<void> WebGpuDevice::present(SwapchainHandle swapchain) {
-    if (swapchain) {
-        return std::unexpected(Error{kExitUsage, "webgpu: present with an invalid swapchain handle"});
-    }
-    if (lost()) {
-        return dropFrame();
-    }
-    submitFrame();
-    return status(); // the errors of this frame come with a later call: nothing waits here
-}
-
-namespace {
-std::unexpected<Error> task10(const char* what) {
-    return std::unexpected(Error{kExitNoBackend, std::string("webgpu: ") + what + ": not implemented yet (plan F10 Task 10)"});
-}
-} // namespace
-
-Result<SwapchainHandle> WebGpuDevice::createSwapchain(const SwapchainDesc&) {
-    return task10("createSwapchain");
-}
-Result<TextureHandle> WebGpuDevice::acquireNextImage(SwapchainHandle) {
-    return task10("acquireNextImage");
-}
-Result<void> WebGpuDevice::resizeSwapchain(SwapchainHandle, uint32_t, uint32_t) {
-    return task10("resizeSwapchain");
-}
-Result<void> WebGpuDevice::setSwapchainVsync(SwapchainHandle, bool) {
-    return task10("setSwapchainVsync");
-}
-Result<PipelineHandle> WebGpuDevice::createComputePipeline(const ComputePipelineDesc&) {
-    return task10("createComputePipeline");
 }
 
 // --- readback ---------------------------------------------------------------------------------------

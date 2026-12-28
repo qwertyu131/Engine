@@ -14,6 +14,7 @@ void WgpuCommandList::begin(WGPUCommandEncoder encoder) {
     inRenderPass_ = false;
     pipeline_ = {};
     bound_ = {};
+    computeBound_ = {};
     vertexBuffers_ = {};
     index_ = {};
     viewport_.reset();
@@ -67,20 +68,10 @@ void WgpuCommandList::beginRenderPass(const RenderPassDesc& desc) {
         if (!inRange) {
             return nullptr;
         }
-        TextureViewRef& v = t->attachments[size_t(layer) * t->desc.mipLevels + mip];
-        if (!v) {
-            WGPUTextureViewDescriptor vd = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
-            vd.dimension = WGPUTextureViewDimension_2D;
-            vd.baseMipLevel = mip;
-            vd.mipLevelCount = 1;
-            vd.baseArrayLayer = layer;
-            vd.arrayLayerCount = 1;
-            v = TextureViewRef(wgpuTextureCreateView(t->texture.get(), &vd));
-        }
         passWidth_ = std::min(passWidth_, std::max(1u, t->desc.width >> mip));
         passHeight_ = std::min(passHeight_, std::max(1u, t->desc.height >> mip));
         t->written = true;
-        return v.get();
+        return dev_.levelView(*t, mip, layer);
     };
     // There is no "don't care": a clear is what tile-based GPUs want, and the contents are defined.
     const auto loadOp = [](LoadOp o) { return o == LoadOp::Load ? WGPULoadOp_Load : WGPULoadOp_Clear; };
@@ -125,6 +116,7 @@ void WgpuCommandList::endRenderPass() {
 }
 
 void WgpuCommandList::setPipeline(PipelineHandle pipeline) {
+    computeBound_ = {}; // Rhi.h dispatch: compute bind groups are set again after any setPipeline
     if (!dev_.pipelines().get(pipeline.id) || pipeline == pipeline_) {
         return;
     }
@@ -183,6 +175,10 @@ bool WgpuCommandList::applyState() {
             dev_.reportValidation("draw with a destroyed pipeline; draw skipped");
             return false;
         }
+        if (!p->render) {
+            dev_.reportValidation("draw with a compute pipeline; draw skipped");
+            return false;
+        }
         if (pipelineStale_) {
             wgpuRenderPassEncoderSetPipeline(pass_.get(), p->render.get());
             pipelineStale_ = false;
@@ -235,14 +231,6 @@ void WgpuCommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount, u
         indexStale_ = false;
     }
     wgpuRenderPassEncoderDrawIndexed(pass_.get(), indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
-}
-
-void WgpuCommandList::dispatch(uint32_t, uint32_t, uint32_t) {
-    dev_.reportValidation("dispatch: not implemented yet (plan F10 Task 10)");
-}
-
-void WgpuCommandList::generateMips(TextureHandle) {
-    dev_.reportValidation("generateMips: not implemented yet (plan F10 Task 10)");
 }
 
 } // namespace eng::rhi::webgpu

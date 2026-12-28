@@ -293,10 +293,29 @@ void WgpuCommandList::setBindGroup(uint32_t space, BindGroupHandle handle) {
             std::format("bind group space {} layout does not match pipeline ({}); bind skipped", space, diff));
         return;
     }
+    if (p->compute) {
+        computeBound_[space] = *held;
+        return;
+    }
     if (bound_[space] != *held) {
         bound_[space] = *held;
         staleSpaces_ |= 1u << space;
     }
+}
+
+SharedBindGroup WgpuCommandList::resolveGroup(const Layout& layout, const BindGroup& g, const char* skipped) {
+    auto group = dev_.apiGroup(layout, g);
+    if (!group) {
+        dev_.reportValidation(group.error().message + "; " + skipped);
+        return nullptr;
+    }
+    offsets_.clear(); // in the order of the binding numbers
+    for (size_t i = 0; i < g.resources.size(); ++i) {
+        if (layout.dynamic(i)) {
+            offsets_.push_back(static_cast<uint32_t>(std::get<BufferBinding>(g.resources[i]).offset));
+        }
+    }
+    return std::move(*group);
 }
 
 bool WgpuCommandList::applyBindGroups(const Pipeline& p) {
@@ -317,20 +336,13 @@ bool WgpuCommandList::applyBindGroups(const Pipeline& p) {
                 std::format("bind group space {}: no group that matches the pipeline is bound; draw skipped", space));
             return false;
         }
-        auto group = dev_.apiGroup(*layout, *g);
+        SharedBindGroup group = resolveGroup(*layout, *g, "draw skipped");
         if (!group) {
-            dev_.reportValidation(group.error().message + "; draw skipped");
             return false;
         }
-        offsets_.clear(); // in the order of the binding numbers
-        for (size_t i = 0; i < g->resources.size(); ++i) {
-            if (layout->dynamic(i)) {
-                offsets_.push_back(static_cast<uint32_t>(std::get<BufferBinding>(g->resources[i]).offset));
-            }
-        }
-        if (set.group != *group || set.offsets != offsets_) {
-            wgpuRenderPassEncoderSetBindGroup(pass_.get(), space, (*group)->get(), offsets_.size(), offsets_.data());
-            set.group = std::move(*group);
+        if (set.group != group || set.offsets != offsets_) {
+            wgpuRenderPassEncoderSetBindGroup(pass_.get(), space, group->get(), offsets_.size(), offsets_.data());
+            set.group = std::move(group);
             set.offsets = offsets_;
         }
     }

@@ -327,12 +327,8 @@ if(TARGET shaders)
     if(ENG_RHI_WEBGPU)
         list(APPEND rhi_backends webgpu)
     endif()
-    # Plan F10 Task 9: these four files (11 cases) need compute, mip generation or timestamps. Task 10 implements them and
-    # removes this filter.
-    set(rhi_filter_webgpu
-        "--source-file-exclude=*test_compute.cpp,*test_generate_mips.cpp,*test_gpu_time.cpp,*test_pbr_spheres.cpp")
     foreach(b IN LISTS rhi_backends)
-        add_test(NAME unit.rhi.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --no-version=true ${rhi_filter_${b}})
+        add_test(NAME unit.rhi.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --no-version=true)
         set_tests_properties(unit.rhi.${b} PROPERTIES
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")

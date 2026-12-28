@@ -9,7 +9,12 @@ target_sources(engine_rhi PRIVATE
     WgpuResources.cpp
     WgpuPipeline.cpp
     WgpuBindGroups.cpp
-    WgpuCommandList.cpp)
+    WgpuCommandList.cpp
+    WgpuCompute.cpp
+    WgpuMips.cpp
+    mip.wgsl.h
+    WgpuQueries.cpp
+    WgpuSwapchain.cpp)
 target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_WEBGPU=1)
 
 if(EMSCRIPTEN)

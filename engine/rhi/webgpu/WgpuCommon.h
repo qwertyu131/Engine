@@ -1,5 +1,5 @@
 #pragma once
-// WebGPU backend internals (plan F10 Task 9). Not part of the public RHI. One code for the browser (emdawnwebgpu) and the
+// WebGPU backend internals (plan F10 Tasks 9 and 10). Not part of the public RHI. One code for the browser (emdawnwebgpu) and the
 // native test library (Dawn): only the functions that both have.
 //   - Tier 1 with the default limits; features only where a DeviceCaps field reports them (WebGpuDevice.cpp).
 //   - The API validates everything and orders all work itself. Errors go to error scopes: one set is open from each submit to
@@ -72,9 +72,13 @@ using BindGroupLayoutRef = Ref<WGPUBindGroupLayout, wgpuBindGroupLayoutRelease>;
 using PipelineLayoutRef = Ref<WGPUPipelineLayout, wgpuPipelineLayoutRelease>;
 using BindGroupRef = Ref<WGPUBindGroup, wgpuBindGroupRelease>;
 using RenderPipelineRef = Ref<WGPURenderPipeline, wgpuRenderPipelineRelease>;
+using ComputePipelineRef = Ref<WGPUComputePipeline, wgpuComputePipelineRelease>;
 using CommandEncoderRef = Ref<WGPUCommandEncoder, wgpuCommandEncoderRelease>;
 using RenderPassRef = Ref<WGPURenderPassEncoder, wgpuRenderPassEncoderRelease>;
+using ComputePassRef = Ref<WGPUComputePassEncoder, wgpuComputePassEncoderRelease>;
 using CommandBufferRef = Ref<WGPUCommandBuffer, wgpuCommandBufferRelease>;
+using QuerySetRef = Ref<WGPUQuerySet, wgpuQuerySetRelease>;
+using SurfaceRef = Ref<WGPUSurface, wgpuSurfaceRelease>;
 
 inline WGPUStringView view(std::string_view s) {
     return {s.data(), s.size()};
@@ -110,9 +114,10 @@ struct Texture {
     TextureRef texture;
     uint64_t id = 0;
     TextureDesc desc;
-    WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+    WGPUTextureFormat format = WGPUTextureFormat_Undefined; // of the views; a swapchain image may have a texture of its UNORM twin
     TextureViewRef sampled;                  // the whole texture; null without Sampled usage
-    std::vector<TextureViewRef> attachments; // per subresource (layer * mipLevels + mip), made by the first pass
+    std::vector<TextureViewRef> levels;      // per subresource (layer * mipLevels + mip), WebGpuDevice::levelView
+    std::vector<BindGroupRef> mipSources;    // per subresource, made by the first generateMips
     bool written = false;                    // uploaded or rendered into (readback refuses a texture that never was)
 };
 
@@ -147,7 +152,8 @@ struct Layout {
 };
 
 struct Pipeline {
-    RenderPipelineRef render;
+    RenderPipelineRef render;   // one of the two
+    ComputePipelineRef compute;
     std::vector<std::shared_ptr<const Layout>> layouts; // [space]; null: no resources in this space
     bool vsHasMorphStorage = false;
 };
@@ -157,6 +163,21 @@ struct BindGroup {
     std::vector<std::variant<BufferBinding, TextureHandle, SamplerHandle>> resources; // per layout entry
 };
 using SharedBindGroup = std::shared_ptr<const BindGroupRef>;
+
+// WgpuSwapchain.cpp. `direct`: the RHI image is the texture of the surface, from acquireNextImage to present. Otherwise it is a
+// texture of ours that lives until the size changes, and present() draws it into the surface.
+struct Swapchain {
+    SwapchainDesc desc; // width 0: no image
+    SurfaceRef surface;
+    WGPUTextureFormat surfaceFormat = WGPUTextureFormat_Undefined; // what the surface prefers, UNORM
+    WGPUTextureFormat viewFormat = WGPUTextureFormat_Undefined;    // the same, sRGB for an sRGB swapchain
+    bool direct = false;
+    bool copySrc = false; // the texture of the surface can be read back
+    bool immediate = false, mailbox = false; // present modes without vsync
+    bool acquired = false;
+    TextureHandle image;
+    BindGroupRef source; // not direct: `image` for the draw
+};
 
 // What callbacks report. They may run after the device object is gone, so they share it (share() / takeShared()).
 struct Events {
@@ -189,8 +210,8 @@ public:
     void draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) override;
     void drawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t baseVertex,
                      uint32_t firstInstance) override;
-    void dispatch(uint32_t x, uint32_t y, uint32_t z) override; // Task 10
-    void generateMips(TextureHandle texture) override;          // Task 10
+    void dispatch(uint32_t x, uint32_t y, uint32_t z) override; // WgpuCompute.cpp
+    void generateMips(TextureHandle texture) override;          // WgpuMips.cpp
 
 private:
     struct VertexBuffer {
@@ -208,6 +229,8 @@ private:
     };
     bool applyState();                       // before a draw; false: the draw is skipped (reported)
     bool applyBindGroups(const Pipeline& p); // the same for the groups, WgpuBindGroups.cpp
+    // The API group of `g` for a pipeline's layout, its dynamic offsets in offsets_. Null: `skipped` is reported.
+    SharedBindGroup resolveGroup(const Layout& layout, const BindGroup& g, const char* skipped);
 
     WebGpuDevice& dev_;
     WGPUCommandEncoder encoder_ = nullptr;
@@ -217,6 +240,7 @@ private:
     // The state of the RHI lives as long as the frame, that of WebGPU as long as the pass: a pass applies it again.
     PipelineHandle pipeline_;
     std::array<std::shared_ptr<const BindGroup>, kMaxSpaces> bound_; // kept here: a group may be destroyed before the draw
+    std::array<std::shared_ptr<const BindGroup>, kMaxSpaces> computeBound_; // dropped by every setPipeline (Rhi.h dispatch)
     std::array<VertexBuffer, kMaxVertexBuffers> vertexBuffers_{};
     IndexBuffer index_;
     std::optional<Viewport> viewport_;
@@ -224,7 +248,7 @@ private:
     bool pipelineStale_ = false, vertexBuffersStale_ = false, indexStale_ = false, viewportStale_ = false, scissorStale_ = false;
     uint32_t staleSpaces_ = 0; // bit per space
     std::array<SetGroup, kMaxSpaces> set_;
-    std::vector<uint32_t> offsets_; // scratch of applyBindGroups
+    std::vector<uint32_t> offsets_; // scratch of resolveGroup
 };
 
 class WebGpuDevice final : public IDevice {
@@ -239,10 +263,9 @@ public:
     Result<SamplerHandle> createSampler(const SamplerDesc& desc) override;
     Result<ShaderHandle> createShader(const ShaderBlob& blob) override;
     Result<PipelineHandle> createGraphicsPipeline(const GraphicsPipelineDesc& desc) override;
-    Result<PipelineHandle> createComputePipeline(const ComputePipelineDesc& desc) override; // Task 10
+    Result<PipelineHandle> createComputePipeline(const ComputePipelineDesc& desc) override;
     Result<BindGroupHandle> createBindGroup(const BindGroupDesc& desc) override;
     BufferBinding allocTransient(uint64_t size, uint64_t align) override;
-    // Task 10. Until then no swapchain exists, and present() takes the null handle only: it ends a frame without an image.
     Result<SwapchainHandle> createSwapchain(const SwapchainDesc& desc) override;
     Result<TextureHandle> acquireNextImage(SwapchainHandle swapchain) override;
     Result<void> resizeSwapchain(SwapchainHandle swapchain, uint32_t width, uint32_t height) override;
@@ -254,7 +277,7 @@ public:
     Result<Image> readback(TextureHandle texture) override;
     Result<std::vector<std::byte>> readbackSubresource(TextureHandle texture, uint32_t mip, uint32_t layer) override;
     uint32_t validationErrorCount() const override;
-    double gpuFrameMs() const override { return 0.0; } // Task 10
+    double gpuFrameMs() const override { return gpuMs_; }
     NativeHandles nativeHandles() const override;
 
     // --- internal (backend files) ---
@@ -263,6 +286,10 @@ public:
     HandlePool<Texture>& textures() { return textures_; }
     HandlePool<Pipeline>& pipelines() { return pipelines_; }
     HandlePool<std::shared_ptr<const BindGroup>>& bindGroups() { return bindGroups_; }
+    WGPUTextureView levelView(Texture& t, uint32_t mip, uint32_t layer); // one subresource: attachment or source of drawLevel
+    // WgpuMips.cpp: `source` (levelSource) over the whole of `target`, through a linear sampler.
+    BindGroupRef levelSource(WGPUTextureView source);
+    void drawLevel(WGPUCommandEncoder encoder, const BindGroupRef& source, WGPUTextureView target, WGPUTextureFormat format);
     WGPUBindGroup emptyGroup() const { return emptyGroup_.get(); }
     // The API bind group of `group` for a compatible layout of a pipeline, from the cache. Error{2}: a resource is gone or too
     // small for the layout.
@@ -288,17 +315,37 @@ private:
 
     // --- submission
     struct Frame {
-        std::vector<WGPUFuture> pending; // its error scopes and the end of its work on the GPU
+        std::vector<WGPUFuture> pending; // its error scopes, the end of its work on the GPU, the timestamps
+        QuerySetRef queries;             // WgpuQueries.cpp: begin and end
+        BufferRef resolved, timestamps;  // the second one is mapped after the submit
+        uint64_t timedEpoch = 0;         // the frame whose timestamps are under way; 0 = none
     };
     void submitFrame();             // also without an open frame: closes the error scopes of the work since the last one
     Result<void> dropFrame();       // the end of a frame after a loss: Error{5}
     Result<void> waitFrame(Frame& frame);
+    void waitIdle(); // between frames
+    // --- GPU time, WgpuQueries.cpp
+    void beginTimer();         // first and
+    void endTimer(Frame& f);   // last command of the frame
+    void mapTimer(Frame& f);   // after the submit
+    void readTimer(Frame& f);  // after the wait
+
+    // --- swapchains, WgpuSwapchain.cpp
+    Result<void> configure(Swapchain& sc, uint32_t width, uint32_t height); // between frames, or before the first use of an image
+    Result<TextureRef> surfaceTexture(Swapchain& sc); // of this frame; null: the surface has none now
+    void dropImage(Swapchain& sc);
+    void destroySwapchain(Swapchain& sc);
+
     Result<std::vector<std::byte>> copyOut(const Texture& t, uint32_t mip, uint32_t layer); // tightly packed rows
 
     // --- bind groups
     std::shared_ptr<const Layout> internLayout(BindGroupLayout&& desc, std::vector<Layout::How>&& how);
     Result<std::vector<std::shared_ptr<const Layout>>> layoutsFor(std::vector<BindGroupLayout>&& derived,
                                                                   std::span<const ShaderReflection* const> stages);
+    // p.layouts. Error{2}: more dynamic uniform buffers than the API allows.
+    Result<void> setLayouts(Pipeline& p, std::vector<BindGroupLayout>&& derived,
+                            std::span<const ShaderReflection* const> stages, const std::string& name);
+    PipelineLayoutRef pipelineLayout(const Pipeline& p); // of p.layouts, inside the scope of the pipeline
     void forgetGroups(uint64_t resource); // the cached groups that hold a destroyed resource
 
     DeviceCaps caps_;
@@ -329,6 +376,7 @@ private:
     HandlePool<Shader> shaders_;
     HandlePool<Pipeline> pipelines_;
     HandlePool<std::shared_ptr<const BindGroup>> bindGroups_;
+    HandlePool<Swapchain> swapchains_;
     std::vector<Buffer> dyingBuffers_; // destroyed during the open frame: released after its submit
     std::vector<Texture> dyingTextures_;
 
@@ -338,6 +386,15 @@ private:
     BindGroupLayoutRef emptyLayout_;
     // Key: layout id, then per entry the resource's id and, for a buffer, its offset (0 when it is dynamic) and size.
     std::map<std::vector<uint64_t>, SharedBindGroup> groups_;
+
+    // drawLevel, made by its first use
+    BindGroupLayoutRef levelLayout_;
+    SamplerRef levelSampler_;
+    ShaderModuleRef levelShader_;
+    std::map<WGPUTextureFormat, RenderPipelineRef> levelPipelines_; // per target format
+
+    double gpuMs_ = 0.0;
+    uint64_t gpuMsEpoch_ = 0; // the frame of gpuMs_
 };
 
 } // namespace eng::rhi::webgpu

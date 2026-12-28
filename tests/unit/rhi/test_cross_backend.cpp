@@ -83,4 +83,20 @@ TEST_CASE("builtin:textured-cube: D3D12 (hardware and WARP) vs Vulkan and vs D3D
 }
 #endif
 
+#if defined(ENG_RHI_HAS_WEBGPU) && defined(ENG_RHI_HAS_D3D12)
+TEST_CASE("builtin:textured-cube: WebGPU vs D3D12 and vs Vulkan, mean FLIP <= 0.01 (plan F10 Task 10)") {
+    DeviceDesc web, d12, vk;
+    web.backend = Backend::WebGPU;
+    d12.backend = Backend::D3D12;
+    vk.backend = Backend::Vulkan;
+    const eng::golden::Image img = renderCubeOn(web);
+    for (const DeviceDesc& other : {d12, vk}) {
+        auto cmp = eng::golden::compare(img, renderCubeOn(other));
+        REQUIRE_MESSAGE(cmp.has_value(), (cmp ? std::string() : cmp.error()));
+        MESSAGE("cube webgpu vs " << std::string(toString(other.backend)) << ": flipMean=" << cmp->flipMean << " psnr=" << cmp->psnr);
+        CHECK(cmp->flipMean <= 0.01);
+    }
+}
+#endif
+
 } // TEST_SUITE

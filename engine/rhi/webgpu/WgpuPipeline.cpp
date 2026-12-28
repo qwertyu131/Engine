@@ -1,4 +1,4 @@
-// WebGPU graphics pipelines (plan F10 Task 9).
+// WebGPU pipeline layouts and graphics pipelines (plan F10 Task 9). Compute: WgpuCompute.cpp.
 #include "WgpuCommon.h"
 
 #include <algorithm>
@@ -41,6 +41,36 @@ bool isMorphStorage(const ReflectedResource& r) {
 
 } // namespace
 
+Result<void> WebGpuDevice::setLayouts(Pipeline& p, std::vector<BindGroupLayout>&& derived,
+                                      std::span<const ShaderReflection* const> stages, const std::string& name) {
+    auto layouts = layoutsFor(std::move(derived), stages);
+    if (!layouts) {
+        return std::unexpected(layouts.error());
+    }
+    p.layouts = std::move(*layouts);
+    uint32_t dynamic = 0;
+    for (const auto& l : p.layouts) {
+        dynamic += l ? l->dynamicBuffers : 0;
+    }
+    if (dynamic > kMaxDynamicUniformBuffers) {
+        return std::unexpected(Error{
+            kExitUsage, std::format("webgpu: pipeline {} has {} dynamic uniform buffers (spaces 0, 1 and 3), WebGPU allows {}",
+                                    name, dynamic, kMaxDynamicUniformBuffers)});
+    }
+    return {};
+}
+
+PipelineLayoutRef WebGpuDevice::pipelineLayout(const Pipeline& p) {
+    std::vector<WGPUBindGroupLayout> groups;
+    for (const auto& l : p.layouts) {
+        groups.push_back(l ? l->layout.get() : emptyLayout_.get());
+    }
+    WGPUPipelineLayoutDescriptor ld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    ld.bindGroupLayoutCount = groups.size();
+    ld.bindGroupLayouts = groups.data();
+    return PipelineLayoutRef(wgpuDeviceCreatePipelineLayout(device_.get(), &ld));
+}
+
 Result<PipelineHandle> WebGpuDevice::createGraphicsPipeline(const GraphicsPipelineDesc& desc) {
     if (lost()) {
         return std::unexpected(lostError());
@@ -59,21 +89,9 @@ Result<PipelineHandle> WebGpuDevice::createGraphicsPipeline(const GraphicsPipeli
         return fail(derived.error().message);
     }
     const ShaderReflection* const stages[] = {&vs->reflection, &ps->reflection};
-    auto layouts = layoutsFor(std::move(*derived), stages);
-    if (!layouts) {
-        return std::unexpected(layouts.error());
-    }
     Pipeline p;
-    p.layouts = std::move(*layouts);
-    uint32_t dynamic = 0;
-    std::vector<WGPUBindGroupLayout> groups;
-    for (const auto& l : p.layouts) {
-        dynamic += l ? l->dynamicBuffers : 0;
-        groups.push_back(l ? l->layout.get() : emptyLayout_.get());
-    }
-    if (dynamic > kMaxDynamicUniformBuffers) {
-        return fail(std::format("pipeline {} has {} dynamic uniform buffers (spaces 0, 1 and 3), WebGPU allows {}",
-                                desc.debugName, dynamic, kMaxDynamicUniformBuffers));
+    if (auto r = setLayouts(p, std::move(*derived), stages, desc.debugName); !r) {
+        return std::unexpected(r.error());
     }
 
     // Vertex buffers: the attributes that the VS reads (by semantic). A slot without any is a hole.
@@ -151,10 +169,7 @@ Result<PipelineHandle> WebGpuDevice::createGraphicsPipeline(const GraphicsPipeli
     pd.depthStencil = desc.depthFormat != Format::Unknown ? &depth : nullptr;
     pd.fragment = &fragment;
     const auto ok = scoped("createGraphicsPipeline " + desc.debugName, [&] {
-        WGPUPipelineLayoutDescriptor ld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
-        ld.bindGroupLayoutCount = groups.size();
-        ld.bindGroupLayouts = groups.data();
-        const PipelineLayoutRef layout(wgpuDeviceCreatePipelineLayout(device_.get(), &ld));
+        const PipelineLayoutRef layout = pipelineLayout(p);
         pd.layout = layout.get();
         p.render = RenderPipelineRef(wgpuDeviceCreateRenderPipeline(device_.get(), &pd));
     });
