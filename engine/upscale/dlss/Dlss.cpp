@@ -248,6 +248,32 @@ private:
     Size output_, render_;
 };
 
+Result<NgxCapabilities> startNgx(rhi::IDevice& device, std::shared_ptr<NgxInstance>& ngx) {
+    auto started = NgxInstance::acquire(device);
+    if (!started) {
+        return std::unexpected(started.error());
+    }
+    ngx = std::move(*started);
+    const std::scoped_lock lock(ngxMutex());
+    NVSDK_NGX_Parameter* parameters = nullptr;
+    if (const uint32_t r = ngx->capabilities(&parameters); NVSDK_NGX_FAILED(r)) {
+        return std::unexpected(Error{3, ngxError(r)});
+    }
+    int oldDriver = 0, available = 0, result = 0;
+    unsigned int major = 0, minor = 0;
+    parameters->Get(NVSDK_NGX_Parameter_SuperSampling_NeedsUpdatedDriver, &oldDriver);
+    parameters->Get(NVSDK_NGX_Parameter_SuperSampling_MinDriverVersionMajor, &major);
+    parameters->Get(NVSDK_NGX_Parameter_SuperSampling_MinDriverVersionMinor, &minor);
+    parameters->Get(NVSDK_NGX_Parameter_SuperSampling_Available, &available);
+    parameters->Get(NVSDK_NGX_Parameter_SuperSampling_FeatureInitResult, &result);
+    ngx->destroy(parameters);
+    return NgxCapabilities{.oldDriver = oldDriver != 0,
+                           .driverMajor = major,
+                           .driverMinor = minor,
+                           .available = available != 0,
+                           .result = static_cast<uint32_t>(result)};
+}
+
 // Why DLSS is off on this device; empty when it is on, and then `ngx` is started.
 std::string offReason(rhi::IDevice& device, std::shared_ptr<NgxInstance>& ngx) {
     const rhi::DeviceCaps& caps = device.caps();
@@ -264,41 +290,8 @@ std::string offReason(rhi::IDevice& device, std::shared_ptr<NgxInstance>& ngx) {
     if (caps.backend == rhi::Backend::Vulkan && !device.foreign()->vulkanNeedsMissing(kDlssNeeds).empty()) {
         return reason::vulkanNeedsMissing(Kind::Dlss);
     }
-    if (caps.vendorId != kNvidia) {
-        return reason::dlssGpu();
-    }
-    const NgxRequirements needs = ngxRequirements(device);
-    if (needs.wrongGpu) {
-        return reason::dlssGpu();
-    }
-    if (!needs.supported && !needs.oldDriver) { // the version that is needed comes from the capabilities below
-        return reason::failedToStart(Kind::Dlss, needs.text);
-    }
-    auto started = NgxInstance::acquire(device);
-    if (!started) {
-        return reason::failedToStart(Kind::Dlss, started.error().message);
-    }
-    ngx = std::move(*started);
-    const std::scoped_lock lock(ngxMutex());
-    NVSDK_NGX_Parameter* parameters = nullptr;
-    if (const uint32_t r = ngx->capabilities(&parameters); NVSDK_NGX_FAILED(r)) {
-        return reason::failedToStart(Kind::Dlss, ngxError(r));
-    }
-    int oldDriver = 0, available = 0, result = 0;
-    unsigned int major = 0, minor = 0;
-    parameters->Get(NVSDK_NGX_Parameter_SuperSampling_NeedsUpdatedDriver, &oldDriver);
-    parameters->Get(NVSDK_NGX_Parameter_SuperSampling_MinDriverVersionMajor, &major);
-    parameters->Get(NVSDK_NGX_Parameter_SuperSampling_MinDriverVersionMinor, &minor);
-    parameters->Get(NVSDK_NGX_Parameter_SuperSampling_Available, &available);
-    parameters->Get(NVSDK_NGX_Parameter_SuperSampling_FeatureInitResult, &result);
-    ngx->destroy(parameters);
-    if (oldDriver != 0 || needs.oldDriver) {
-        return reason::dlssDriver(major, minor);
-    }
-    if (available == 0) {
-        return reason::failedToStart(Kind::Dlss, ngxError(static_cast<uint32_t>(result)));
-    }
-    return {};
+    return ngxOffReason(caps.vendorId, {.requirements = [&] { return ngxRequirements(device); },
+                                        .start = [&] { return startNgx(device, ngx); }});
 }
 
 Status probe(rhi::IDevice& device, const Options& options) {
@@ -337,6 +330,31 @@ Result<std::unique_ptr<IUpscaler>> createDlss(rhi::IDevice& device, const Option
 }
 
 } // namespace
+
+std::string ngxOffReason(uint32_t vendorId, const NgxQuestions& ask) {
+    if (vendorId != kNvidia) {
+        return reason::dlssGpu();
+    }
+    const NgxRequirements needs = ask.requirements();
+    if (needs.wrongGpu) {
+        return reason::dlssGpu();
+    }
+    // An old driver: the version that is needed comes from the capabilities. No answer: they decide alone.
+    if (needs.answered && !needs.supported && !needs.oldDriver) {
+        return reason::failedToStart(Kind::Dlss, needs.text);
+    }
+    const Result<NgxCapabilities> can = ask.start();
+    if (!can) {
+        return reason::failedToStart(Kind::Dlss, can.error().message);
+    }
+    if (can->oldDriver || needs.oldDriver) {
+        return reason::dlssDriver(can->driverMajor, can->driverMinor);
+    }
+    if (!can->available) {
+        return reason::failedToStart(Kind::Dlss, ngxError(can->result));
+    }
+    return {};
+}
 
 Provider dlssProvider() {
     return {.kind = Kind::Dlss, .probe = probe, .create = createDlss, .vulkanNeeds = dlssVulkanNeeds};

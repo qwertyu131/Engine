@@ -3,6 +3,7 @@
 // are right when the checks 3 and 4 of the contract pass: they fail with either sign flipped.
 #include "UpscaleHarness.h"
 
+#include "core/Log.h"
 #include "rhi/ShaderLibrary.h" // pathFromUtf8
 #include "upscale/dlss/NgxInstance.h"
 
@@ -20,6 +21,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -139,6 +141,127 @@ TEST_CASE("dlss: a device goes on when another one stops NGX") { // on D3D11 the
     }
     must(run(*a, *upscaler, r));
     CHECK(a->validationErrorCount() == 0);
+}
+
+// After its first shutdown on a graphics API NGX does not answer any more whether that API's GPU is supported; that is no reason
+// to say that DLSS does not start. Here each backend is probed again after a shutdown, by make() and by the last works().
+TEST_CASE("dlss: two backends one after the other, each used again after a shutdown") {
+    const auto works = [](Backend backend) {
+        CAPTURE(std::string(rhi::toString(backend)));
+        rhi::DeviceDesc desc = deviceDesc();
+        desc.backend = backend;
+        rhi::IVulkanNeeds* const needs = dlss().vulkanNeeds();
+        if (needs && backend == Backend::Vulkan) {
+            desc.vulkanNeeds = {&needs, 1};
+        }
+        const auto created = rhi::createDevice(desc);
+        if (!created && created.error().exitCode == rhi::kExitNoBackend) {
+            return;
+        }
+        REQUIRE_MESSAGE(created.has_value(), (created ? std::string() : created.error().message));
+        rhi::IDevice& device = **created;
+        const Status s = dlss().probe(device, {});
+        CHECK_MESSAGE(s.available, s.reason);
+        CHECK(detail::liveNgxInstances() == 0); // shut down again
+        if (s.available) {
+            Run r;
+            r.quality = Quality::Performance;
+            r.output = {640, 360};
+            r.frames = 2;
+            must(run(device, *make(device), r));
+        }
+        CHECK(device.validationErrorCount() == 0);
+    };
+    const Backend first = deviceDesc().backend;
+    works(first);
+    for (const Backend second : {Backend::Vulkan, Backend::D3D11, Backend::D3D12}) {
+        if (second != first) {
+            works(second);
+        }
+    }
+    works(first);
+}
+
+TEST_CASE("dlss: the shutdown of several devices gives no warning") {
+    std::vector<std::string> warnings;
+    log::setSink([&](log::Level level, std::string_view text) {
+        if (level >= log::Level::Warn) {
+            warnings.emplace_back(text);
+        }
+    });
+    struct Restore {
+        ~Restore() { log::setSink({}); }
+    } restore;
+    {
+        const auto a = makeDevice(dlss());
+        const auto b = makeDevice(dlss());
+        const auto c = makeDevice(dlss());
+        const auto ua = make(*a), ub = make(*b), uc = make(*c);
+        CHECK(detail::liveNgxInstances() == (deviceDesc().backend == Backend::D3D12 ? 1 : 3)); // D3D12: one native device
+    }
+    CHECK(detail::liveNgxInstances() == 0);
+    for (const std::string& w : warnings) {
+        FAIL_CHECK(w);
+    }
+}
+
+// The decision without NGX: this machine has one RTX GPU with a new driver, so the answers of other machines are made up.
+TEST_CASE("dlss: the reasons for other GPUs and drivers") {
+    constexpr uint32_t kNvidia = 0x10DE, kAmd = 0x1002;
+    int asked = 0, started = 0;
+    const auto decide = [&](uint32_t vendor, const detail::NgxRequirements& needs, const Result<detail::NgxCapabilities>& start) {
+        asked = started = 0;
+        return detail::ngxOffReason(vendor, {.requirements =
+                                                 [&] {
+                                                     ++asked;
+                                                     return needs;
+                                                 },
+                                             .start =
+                                                 [&] {
+                                                     ++started;
+                                                     return start;
+                                                 }});
+    };
+    const detail::NgxRequirements supported{.answered = true, .supported = true};
+    const detail::NgxRequirements silent{.text = "no answer"}; // the call failed: after a shutdown
+    const detail::NgxCapabilities works{.available = true};
+
+    CHECK(decide(kNvidia, supported, works).empty());
+    CHECK(asked == 1);
+    CHECK(started == 1);
+
+    // Another vendor: NGX is not even asked, so nothing contacts NVIDIA.
+    CHECK(decide(kAmd, supported, works) == "DLSS needs an NVIDIA RTX GPU");
+    CHECK(asked == 0);
+    CHECK(started == 0);
+
+    // An NVIDIA GPU without RTX, also when its driver is too old: a new driver would not help.
+    CHECK(decide(kNvidia, {.answered = true, .wrongGpu = true}, works) == "DLSS needs an NVIDIA RTX GPU");
+    CHECK(started == 0);
+    CHECK(decide(kNvidia, {.answered = true, .wrongGpu = true, .oldDriver = true}, works) == "DLSS needs an NVIDIA RTX GPU");
+    CHECK(started == 0);
+
+    // An old driver: only the started NGX knows the version that is needed.
+    const detail::NgxCapabilities old{.oldDriver = true, .driverMajor = 528, .driverMinor = 2};
+    const detail::NgxCapabilities version{.driverMajor = 528, .driverMinor = 2, .available = true};
+    CHECK(decide(kNvidia, {.answered = true, .oldDriver = true}, old) == "DLSS needs driver 528.02 or newer");
+    CHECK(started == 1);
+    CHECK(decide(kNvidia, {.answered = true, .oldDriver = true}, version) == "DLSS needs driver 528.02 or newer");
+    CHECK(decide(kNvidia, supported, old) == "DLSS needs driver 528.02 or newer");
+    CHECK(decide(kNvidia, silent, old) == "DLSS needs driver 528.02 or newer");
+
+    // Another answer against it, such as an old Windows.
+    CHECK(decide(kNvidia, {.answered = true, .text = "it needs Windows 10.0.15063 or newer"}, works) ==
+          "DLSS failed to start: it needs Windows 10.0.15063 or newer");
+    CHECK(started == 0);
+
+    // No answer is no reason: the started NGX decides.
+    CHECK(decide(kNvidia, silent, works).empty());
+    CHECK(started == 1);
+    CHECK(decide(kNvidia, silent, detail::NgxCapabilities{.result = 0xBAD00001}) ==
+          "DLSS failed to start: NVSDK_NGX_Result_FAIL_FeatureNotSupported (0xBAD00001)");
+    CHECK(decide(kNvidia, silent, std::unexpected(Error{3, "no start"})) == "DLSS failed to start: no start");
+    CHECK(decide(kNvidia, supported, std::unexpected(Error{3, "no start"})) == "DLSS failed to start: no start");
 }
 
 TEST_CASE("dlss: the provider and the sizes") {

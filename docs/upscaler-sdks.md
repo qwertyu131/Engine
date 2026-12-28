@@ -22,8 +22,21 @@ gets this with the upscaler panel (plan F9 Task 10). An application of your own 
 **Signatures.** NVIDIA's runtime loads `nvngx_dlss.dll` only with its original signature, and the machine learning part of FSR
 needs the DLL signed by AMD. Never change or strip a DLL.
 
-**Network.** The engine never asks NVIDIA's runtime for model updates. NVIDIA's guide says that the runtime itself can look
-for updates.
+**Network.** DLSS uses the network, although the engine never asks NVIDIA's runtime (NGX) for an update. Measured on
+2026-12-28 with DLSS 310.9.16, driver 621.40 and an RTX 3070 Ti, on D3D11, D3D12 and Vulkan:
+
+- When NGX starts, and already when it is only asked whether the GPU is supported, it runs the driver's updater
+  (`nvngx_update.exe -api update -feature dlss -bootstrap`) as child processes, up to five for each run of our program.
+- These processes connect to port 443 of a server; the name `ngx.download.nvidia.com` was new in the DNS cache afterwards.
+  Our own process opened no connection. What is sent was not examined.
+- NGX works in `C:\ProgramData\NVIDIA\NGX\models`, outside the data directory that the engine gives it (`<temp>/eng-ngx`, which
+  stays empty). It sets the access list of that folder, and three configuration files below `models\config` were rewritten.
+
+We found no switch for this in the SDK headers. A build without DLSS contains none of it. In a build with DLSS it happens when DLSS
+is probed or used; a GPU of another vendor is refused before that (not measured: on Vulkan NGX is also asked for its extensions
+when a device is created for DLSS). The rule for the renderer (plan F9, decision D14; built in Tasks 8 and 10):
+`r.Upscaler.Mode=None`, the default, never touches NGX, `Auto` and `DLSS` do, and the upscaler panel does only after a button that
+says so.
 
 ## Fetch
 

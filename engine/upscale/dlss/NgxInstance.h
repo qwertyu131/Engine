@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -30,12 +31,31 @@ std::mutex& ngxMutex();
 
 std::string ngxError(uint32_t result); // the text of the SDK for an NVSDK_NGX_Result
 
-// What the adapter alone says, before NGX is started. A function that fails gives supported = false with its text.
+// What NGX says about the adapter before it is started. Once NGX was shut down on a graphics API, the call fails for that API
+// until the process ends, with FAIL_NotImplemented (measured with 310.9.16 and driver 621.40): then there is no answer.
 struct NgxRequirements {
+    bool answered = false; // false: the call failed, and only `text` is set
     bool supported = false, wrongGpu = false, oldDriver = false;
     std::string text; // why not, in other cases
 };
 NgxRequirements ngxRequirements(rhi::IDevice& device);
+
+// What the started NGX says about DLSS (NVSDK_NGX_Parameter_SuperSampling_*).
+struct NgxCapabilities {
+    bool oldDriver = false;
+    uint32_t driverMajor = 0, driverMinor = 0; // the oldest driver that works
+    bool available = false;
+    uint32_t result = 0; // NVSDK_NGX_Result, why it is not available
+};
+
+// Why DLSS is off, from the PCI vendor and the answers of NGX; empty when it is on. Each question is asked at most once, and
+// not at all when the reason is already clear: asking NGX can make the driver contact NVIDIA. Pure otherwise, so a test can
+// give the answers of GPUs and drivers that are not in the machine.
+struct NgxQuestions {
+    std::function<NgxRequirements()> requirements;
+    std::function<Result<NgxCapabilities>()> start; // starts NGX; an error has the text of the SDK
+};
+std::string ngxOffReason(uint32_t vendorId, const NgxQuestions& ask);
 
 // NGX on one device, shared by the upscalers of that device. The last owner shuts it down; an upscaler gives up its share in
 // rhi::IForeignAccess::defer(), after its features are released.

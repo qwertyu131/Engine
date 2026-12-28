@@ -56,8 +56,12 @@ NVSDK_NGX_Result shutdown11(ID3D11Device* device) {
         return NVSDK_NGX_Result_Success;
     }
     NVSDK_NGX_Result result = NVSDK_NGX_Result_Success;
+    bool down = false;
     for (const ComPtr<ID3D11Device>& d : std::exchange(waiting11(), {})) {
-        if (const NVSDK_NGX_Result r = NVSDK_NGX_D3D11_Shutdown1(d.Get()); NVSDK_NGX_FAILED(r)) {
+        const NVSDK_NGX_Result r = NVSDK_NGX_D3D11_Shutdown1(d.Get());
+        if (NVSDK_NGX_SUCCEED(r)) {
+            down = true;
+        } else if (!down || r != NVSDK_NGX_Result_FAIL_NotInitialized) { // the first shutdown was already that of all devices
             result = r;
         }
     }
@@ -156,25 +160,11 @@ NgxIdentity::NgxIdentity() {
 }
 
 NgxRequirements ngxRequirements(rhi::IDevice& device) {
-    // NGX answers only until it is shut down for the first time in the process, then with FAIL_NotImplemented (measured with
-    // 310.9.16 and driver 621.40), so the first answer for an adapter is kept.
-    struct Answer {
-        rhi::Backend backend;
-        std::string adapter;
-        NgxRequirements result;
-    };
-    static std::vector<Answer> answers; // with ngxMutex()
     const rhi::NativeHandles n = device.nativeHandles();
-    const std::string adapter = device.caps().adapterName;
     const NgxIdentity id;
     NVSDK_NGX_FeatureRequirement needs{};
     NVSDK_NGX_Result r = NVSDK_NGX_Result_FAIL_NotImplemented;
     const std::scoped_lock lock(ngxMutex());
-    for (const Answer& a : answers) {
-        if (a.backend == n.backend && a.adapter == adapter) {
-            return a.result;
-        }
-    }
     if (n.backend == rhi::Backend::D3D11) {
         r = NVSDK_NGX_D3D11_GetFeatureRequirements(adapterOf(n).Get(), &id.discovery, &needs);
     } else if (n.backend == rhi::Backend::D3D12) {
@@ -192,6 +182,7 @@ NgxRequirements ngxRequirements(rhi::IDevice& device) {
         return out;
     }
     const uint32_t why = needs.FeatureSupported;
+    out.answered = true;
     out.supported = why == NVSDK_NGX_FeatureSupportResult_Supported;
     out.wrongGpu = (why & NVSDK_NGX_FeatureSupportResult_AdapterUnsupported) != 0;
     out.oldDriver = (why & NVSDK_NGX_FeatureSupportResult_DriverVersionUnsupported) != 0;
@@ -201,7 +192,6 @@ NgxRequirements ngxRequirements(rhi::IDevice& device) {
     } else if (!out.supported) {
         out.text = std::format("feature support result {}", why);
     }
-    answers.push_back({n.backend, adapter, out});
     return out;
 }
 
