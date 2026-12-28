@@ -253,8 +253,8 @@ TEST_CASE("fsr1: no ringing") {
 }
 
 // The thin lines of the pattern run at 20 degrees to the vertical. The rest of its tiles: horizontal and vertical edges, corners
-// of small cells, a gradient, round spots. There EASU is not always closer to the truth than CatmullRom (its long kernel rounds
-// corners), so the whole pattern is reported, not checked.
+// of small cells, a gradient, round spots. EASU is farther from the truth than CatmullRom in the small cells, and so on the whole
+// pattern: that is reported, not checked.
 TEST_CASE("fsr1: a diagonal edge is better than CatmullRom") {
     Bench b;
     for (const up::Quality quality : {up::Quality::Quality, up::Quality::Performance}) { // 1.5x, 2x
