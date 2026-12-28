@@ -2,8 +2,8 @@
 // fractional-scale-v1, keys through xkbcommon, files through wl_data_device.
 //
 // Sizes: Wayland counts in units of the desktop, a frame is units x scale pixels. The compositor may choose the units
-// (configure); 0 x 0 leaves the choice to the window. The Vulkan driver gives the surface its frames on the same connection with
-// an event queue of its own, so nothing here may block in a dispatch or a read: pump() is the only place that waits.
+// (configure); 0 x 0 leaves the choice to the window. The Vulkan driver gives the surface its frames on the same connection
+// with an event queue of its own, so nothing here may block in a dispatch or a read: pump() is the only place that waits.
 #include "platform/linux/WaylandWindow.h"
 
 #include "core/Log.h"
@@ -395,7 +395,8 @@ private:
 
     void applySize() { // part of the next commit, which is the driver's with the next frame
         if (viewport_) {
-            wp_viewport_set_destination(viewport_.get(), static_cast<int32_t>(units_.width), static_cast<int32_t>(units_.height));
+            wp_viewport_set_destination(viewport_.get(), static_cast<int32_t>(units_.width),
+                                        static_cast<int32_t>(units_.height));
         } else {
             wl_surface_set_buffer_scale(surface_.get(), static_cast<int32_t>(scale_ / kScaleOne));
         }

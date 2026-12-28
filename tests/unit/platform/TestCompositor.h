@@ -140,16 +140,18 @@ private:
 
     void global(const wl_interface& interface, int version) {
         globals_.push_back({this, &interface});
-        wl_global_create(display_, &interface, version, &globals_.back(), [](wl_client* client, void* data, uint32_t v, uint32_t id) {
-            const Global& g = *static_cast<const Global*>(data);
-            wl_resource* r = g.self->add(client, g.interface, static_cast<int>(v), id);
-            if (g.interface == &wl_seat_interface) {
-                wl_seat_send_capabilities(r, WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
-            } else if (g.interface == &wl_output_interface) {
-                wl_output_send_scale(r, g.self->options_.outputScale);
-                wl_output_send_done(r);
-            }
-        });
+        wl_global_create(display_, &interface, version, &globals_.back(), &bind);
+    }
+
+    static void bind(wl_client* client, void* data, uint32_t version, uint32_t id) {
+        const Global& g = *static_cast<const Global*>(data);
+        wl_resource* r = g.self->add(client, g.interface, static_cast<int>(version), id);
+        if (g.interface == &wl_seat_interface) {
+            wl_seat_send_capabilities(r, WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
+        } else if (g.interface == &wl_output_interface) {
+            wl_output_send_scale(r, g.self->options_.outputScale);
+            wl_output_send_done(r);
+        }
     }
 
     wl_resource* add(wl_client* client, const wl_interface* interface, int version, uint32_t id) {
@@ -198,7 +200,7 @@ private:
         self.requests_.push_back(name + "(" + text + ")");
         const wl_client* client = wl_resource_get_client(r);
         wl_resource* toplevel = self.object("xdg_toplevel", client);
-        if (name == "wl_surface.commit" && toplevel && std::ranges::find(self.configured_, toplevel) == self.configured_.end()) {
+        if (name == "wl_surface.commit" && toplevel && std::ranges::count(self.configured_, toplevel) == 0) {
             self.configured_.push_back(toplevel);
             if (wl_resource* decoration = self.object("zxdg_toplevel_decoration_v1", client)) {
                 zxdg_toplevel_decoration_v1_send_configure(decoration, self.options_.decorationMode);

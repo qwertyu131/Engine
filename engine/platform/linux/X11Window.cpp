@@ -431,8 +431,9 @@ private:
         if (e.property != XCB_ATOM_NONE) {
             xcb_atom_t type = XCB_ATOM_NONE;
             const std::string text = property(window_, e.property, &type);
-            if (type == atoms_[Incr]) { // only for lists larger than one request, 256 KB at least
-                ENG_LOG_WARN("window: the list of dropped files is too long"); // to delete the property would start the transfer
+            // Only for lists larger than one request, 256 KB at least. To delete the property would start the transfer.
+            if (type == atoms_[Incr]) {
+                ENG_LOG_WARN("window: the list of dropped files is too long");
             } else {
                 xcb_delete_property(conn_, window_, e.property);
                 paths = pathsFromUriList(text);

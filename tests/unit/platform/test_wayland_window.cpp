@@ -258,8 +258,8 @@ TEST_CASE("scale: fractional-scale-v1") {
     CHECK(contains(server.requests(), "wp_viewport.set_destination(200,150)"));
 
     server.run([&] { // pointer positions are pixels
-        wl_pointer_send_enter(server.object("wl_pointer"), ++server.serial, server.object("wl_surface"), wl_fixed_from_double(10.5),
-                              wl_fixed_from_int(20));
+        wl_pointer_send_enter(server.object("wl_pointer"), ++server.serial, server.object("wl_surface"),
+                              wl_fixed_from_double(10.5), wl_fixed_from_int(20));
     });
     w->pollEvents();
     const auto e = w->takeEvents();
@@ -381,7 +381,8 @@ TEST_CASE("keyboard: focus, keys, characters, modifiers, repeat") {
     };
     auto key = [&](uint32_t code, bool down) {
         return [=, &server](wl_resource* k) {
-            wl_keyboard_send_key(k, ++server.serial, 0, code, down ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED);
+            wl_keyboard_send_key(k, ++server.serial, 0, code,
+                                 down ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED);
         };
     };
     CHECK(events(key(KEY_A, true)).empty()); // no keymap yet
@@ -419,7 +420,7 @@ TEST_CASE("keyboard: focus, keys, characters, modifiers, repeat") {
     events([&](wl_resource* k) { wl_keyboard_send_modifiers(k, ++server.serial, 0, 0, 0, 0); });
 
     // A held key repeats as presses without releases, as on Win32. The client does it, also without any message.
-    events([&](wl_resource* k) { wl_keyboard_send_repeat_info(k, 50, 60); }); // per second; first after 60 ms
+    events([&](wl_resource* k) { wl_keyboard_send_repeat_info(k, 50, 250); }); // per second; first after 250 ms
     CHECK(events(key(KEY_Z, true)).size() == 2);
     const auto start = Clock::now();
     w->waitEvents(5000);
@@ -446,7 +447,7 @@ TEST_CASE("keyboard: focus, keys, characters, modifiers, repeat") {
     REQUIRE(e.size() == 1);
     CHECK(e[0].type == Type::Focus);
     CHECK_FALSE(e[0].down);
-    std::this_thread::sleep_for(milliseconds(100));
+    std::this_thread::sleep_for(milliseconds(300));
     CHECK(events([](wl_resource*) {}).empty()); // no repeat without the focus
 }
 
