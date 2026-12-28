@@ -173,6 +173,10 @@
       "cause": "The driver, not Android: Linux with the llvmpipe of the emulator gives the same image byte for byte (job `driver` of android-gpu.yml).",
       "maxFlip": 0.0219
     },
+    "sg.all.4.vulkan": {
+      "cause": "The driver, not Android: Linux with the llvmpipe of the emulator gives the same image byte for byte (job `driver` of android-gpu.yml).",
+      "maxFlip": 0.022
+    },
     "sh1.vulkan": {
       "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "maxFlip": 0.0295
