@@ -84,8 +84,8 @@ jobs:
           sw_vers
           xcodebuild -version
           clang --version
-          command -v ninja || brew install ninja
-          ninja --version
+          # Part of the image. Nothing is installed here: an unpinned version would change the build unseen.
+          ninja --version || { echo '::error::ninja is missing on this image: install a pinned release (URL and sha256)'; exit 1; }
           cmake --version
           python3 --version
           # The macOS binary of the glTF-Validator is x86_64.
