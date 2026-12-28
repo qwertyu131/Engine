@@ -27,6 +27,9 @@ struct WindowDesc {
     // For UI tests (plan F16, appended): the window ignores every mouse message without kMarkedMouse in its wParam, so the
     // real cursor over the window does not disturb the messages that a test posts. Win32 only.
     bool markedMouseOnly = false;
+    // The window system to use. Unset (or Default): the environment variable ENG_WINDOW_SYSTEM (x11 | wayland), else the
+    // platform's choice. Windows has only Win32 and does not read the variable: any other value is Error{2}.
+    std::optional<rhi::WindowSystem> system;
 };
 
 inline constexpr uint64_t kMarkedMouse = uint64_t{1} << 32; // Win32 uses the low 32 bits of a mouse message's wParam only
@@ -64,7 +67,7 @@ public:
     static rhi::Result<std::unique_ptr<Window>> create(const WindowDesc& desc);
     virtual ~Window() = default;
 
-    virtual void* nativeHandle() const = 0; // HWND on Windows
+    virtual void* nativeHandle() const = 0; // HWND on Windows (rhi::WindowSystem)
     virtual void pollEvents() = 0;          // handles every pending message, never blocks
     // Blocks until a message arrives or timeoutMs passes, then handles every pending message (for a
     // minimised window: no busy spin while nothing is drawn).
@@ -84,6 +87,10 @@ public:
     virtual void setClientSize(uint32_t width, uint32_t height) = 0;
     virtual void minimize() = 0;
     virtual void restore() = 0;
+
+    // With nativeHandle(), the members of eng::NativeWindow (nativeWindowOf, engine/Renderer.h).
+    virtual rhi::WindowSystem windowSystem() const = 0;
+    virtual void* nativeDisplay() const = 0; // null on Windows and macOS
 };
 
 } // namespace eng::platform

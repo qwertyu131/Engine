@@ -7,6 +7,7 @@
 #include <spirv_msl.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <map>
 #include <regex>
@@ -26,6 +27,24 @@ std::expected<fs::path, std::string> requireTool(const fs::path& path, std::stri
         return std::unexpected(toolNotFound(name));
     }
     return path;
+}
+
+std::optional<std::string> hostTargetError(Target target) {
+#ifdef _WIN32
+    (void)target;
+    return std::nullopt;
+#else
+    switch (target) {
+    case Target::SPIRV:
+    case Target::MSL: return std::nullopt;
+    case Target::DXIL:
+    case Target::DXBC:
+    case Target::WGSL: return "target '" + toString(target) + "' needs the Windows toolchain";
+    case Target::GLSL_ES300:
+    case Target::GLSL_ES320: break;
+    }
+    return "target '" + toString(target) + "' is not supported on this host (only spirv and msl are)";
+#endif
 }
 
 namespace {
@@ -534,6 +553,9 @@ std::expected<CompileResult, std::string> Job::run() {
 } // namespace
 
 std::expected<CompileResult, std::string> compile(const CompileRequest& req, const ToolPaths& tools) {
+    if (auto e = hostTargetError(req.target)) {
+        return std::unexpected(*e);
+    }
     Job job(req, tools);
     return job.run();
 }

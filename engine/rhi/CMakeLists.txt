@@ -33,6 +33,8 @@ if(ENG_RHI_VULKAN)
         vulkan/VkBindGroups.cpp
         vulkan/VkCompute.cpp
         vulkan/VkValidation.cpp
+        vulkan/VkSurface.h
+        vulkan/VkSurface.cpp
         vulkan/VkSwapchain.cpp)
     target_link_libraries(engine_rhi PRIVATE eng_volk eng_vma)
     target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_VULKAN=1)
@@ -85,4 +87,9 @@ if(MSVC)
     target_compile_definitions(engine_rhi PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 else()
     target_compile_options(engine_rhi PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    # `VkFoo info{VK_STRUCTURE_TYPE_FOO};` is how every Vulkan struct starts: the other fields are zero on purpose. Only for
+    # the Vulkan sources (plan F12 Task 4).
+    get_target_property(_eng_rhi_sources engine_rhi SOURCES)
+    list(FILTER _eng_rhi_sources INCLUDE REGEX "^vulkan/.*\\.cpp$")
+    set_source_files_properties(${_eng_rhi_sources} PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
 endif()

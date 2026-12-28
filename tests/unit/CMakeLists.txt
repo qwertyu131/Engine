@@ -121,17 +121,40 @@ if(ENG_BUILD_SHADERC)
         ENG_TEST_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders")
     if(MSVC)
         target_compile_options(shaderc_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    else()
+        target_compile_options(shaderc_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME unit.shaderc COMMAND shaderc_unit_tests --test-suite=shaderc --no-version=true)
     set_tests_properties(unit.shaderc PROPERTIES
         SKIP_RETURN_CODE 77
         FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
+    # Child processes and temp files of shaderc (plan F12 Task 3): no shader tool needed, never skipped.
+    add_executable(shaderc_test_helper shaderc/process_helper.cpp)
+    target_compile_features(shaderc_test_helper PRIVATE cxx_std_20)
+    add_executable(shaderc_process_tests shaderc/test_process.cpp)
+    target_link_libraries(shaderc_process_tests PRIVATE shaderc_core doctest::doctest)
+    target_compile_definitions(shaderc_process_tests PRIVATE ENG_TEST_PROCESS_HELPER="$<TARGET_FILE:shaderc_test_helper>")
+    add_dependencies(shaderc_process_tests shaderc_test_helper)
+    foreach(t shaderc_test_helper shaderc_process_tests)
+        if(MSVC)
+            target_compile_options(${t} PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+        else()
+            target_compile_options(${t} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endif()
+    endforeach()
+    add_test(NAME unit.shaderc.process COMMAND shaderc_process_tests --no-version=true)
+    set_tests_properties(unit.shaderc.process PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+
     # CLI exit codes (0 ok / 1 failure / 2 usage or tool missing), outputs under a non-ASCII path.
     set(sc_script "${PROJECT_SOURCE_DIR}/tests/golden/cli_exit_code.cmake")
     set(sc_src "${PROJECT_SOURCE_DIR}/shaders/test/triangle.hlsl")
     set(sc_have_tools TRUE)
-    foreach(v ENG_DXC ENG_FXC ENG_TINT ENG_SPIRV_VAL ENG_GLSLANG)
+    set(sc_tools ENG_DXC ENG_SPIRV_VAL)
+    if(WIN32)
+        list(APPEND sc_tools ENG_FXC ENG_TINT ENG_GLSLANG)
+    endif()
+    foreach(v IN LISTS sc_tools)
         if(NOT ${v})
             set(sc_have_tools FALSE)
         endif()
@@ -159,6 +182,8 @@ if(ENG_BUILD_SHADERC)
         add_test(NAME shaderc.cli.${name} COMMAND ${CMAKE_COMMAND} ${defs} "-DARGS=${args}" -P ${sc_script})
     endfunction()
 
+    if(WIN32)
+    set(sc_any_target all)
     shaderc_cli_test(all_targets_vs 0 EXPECT_FILE "@WORK@/ç ğ ü out/triangle.VSMain.wgsl.wgsl"
         ARGS compile --src ${sc_src} --entry VSMain --stage vs --target all --out "@WORK@/ç ğ ü out" --validate)
     shaderc_cli_test(all_targets_fs 0 EXPECT_FILE "@WORK@/ç ğ ü out/triangle.PSMain.glsl-es300.refl.json"
@@ -174,6 +199,26 @@ if(ENG_BUILD_SHADERC)
              --out "@UTF8DIR@/out" --validate)
     shaderc_cli_test(dxbc_direct 0 EXPECT_FILE "@WORK@/out/triangle.PSMain.dxbc.dxbc"
         ARGS compile --src ${sc_src} --entry PSMain --stage fs --target dxbc --dxbc-path direct --out @WORK@/out --validate)
+    shaderc_cli_test(unsupported_feature 1
+        EXPECT_IN_OUTPUT "target glsl-es300 does not support storage buffers (TIER=1)"
+        ARGS compile --src ${PROJECT_SOURCE_DIR}/shaders/test/needs_storage.hlsl --entry VSMain --stage vs
+             --target glsl-es300 --define TIER=1 --out @WORK@/out)
+    else()
+    # Plan F12 Task 3: spirv and msl; every other target is refused by name before any output.
+    set(sc_any_target spirv)
+    shaderc_cli_test(linux_dxbc_refused 2 EXPECT_IN_OUTPUT "target 'dxbc' needs the Windows toolchain"
+        ARGS compile --src ${sc_src} --entry PSMain --stage fs --target dxbc --out @WORK@/out --validate)
+    shaderc_cli_test(linux_all_refused 2 EXPECT_IN_OUTPUT "target 'dxil' needs the Windows toolchain"
+        ARGS compile --src ${sc_src} --entry PSMain --stage fs --target all --out @WORK@/out --validate)
+    shaderc_cli_test(utf8_src_and_out_spirv 0 UTF8_SRC ${sc_src}
+        EXPECT_FILE "@UTF8DIR@/çıktı ğ/triangle.PSMain.spirv.spv"
+        ARGS compile --src "@UTF8DIR@/triangle.hlsl" --entry PSMain --stage fs --target spirv
+             --out "@UTF8DIR@/çıktı ğ" --validate)
+    shaderc_cli_test(utf8_src_and_out_msl 0 UTF8_SRC ${sc_src}
+        EXPECT_FILE "@UTF8DIR@/çıktı ğ/triangle.VSMain.msl.metal"
+        ARGS compile --src "@UTF8DIR@/triangle.hlsl" --entry VSMain --stage vs --target msl
+             --out "@UTF8DIR@/çıktı ğ" --validate)
+    endif()
     shaderc_cli_test(tool_missing 2 EXPECT_IN_OUTPUT "tool not found: spirv-val (run scripts/fetch_shader_tools.py)"
         ARGS compile --src ${sc_src} --entry VSMain --stage vs --target spirv --out @WORK@/out --validate
              --tool spirv-val=@WORK@/no-such-spirv-val.exe)
@@ -184,11 +229,7 @@ if(ENG_BUILD_SHADERC)
     # Review Focus 1 + 2: convention violation / unsupported feature -> exit 1 with the error text.
     shaderc_cli_test(binding_collision 1 EXPECT_IN_OUTPUT "binding collision in space2: b0 and t0"
         ARGS compile --src ${PROJECT_SOURCE_DIR}/shaders/test/bindings_collide.hlsl --entry PSMain --stage fs
-             --target all --out @WORK@/out)
-    shaderc_cli_test(unsupported_feature 1
-        EXPECT_IN_OUTPUT "target glsl-es300 does not support storage buffers (TIER=1)"
-        ARGS compile --src ${PROJECT_SOURCE_DIR}/shaders/test/needs_storage.hlsl --entry VSMain --stage vs
-             --target glsl-es300 --define TIER=1 --out @WORK@/out)
+             --target ${sc_any_target} --out @WORK@/out)
     shaderc_cli_test(compile_error 1 EXPECT_IN_OUTPUT "NoSuchEntry"
         ARGS compile --src ${sc_src} --entry NoSuchEntry --stage vs --target spirv --out @WORK@/out)
 
@@ -207,7 +248,9 @@ if(ENG_BUILD_SHADERC)
         message(WARNING "Python 3 not found: ctest shaderc.msl_artifacts_fresh is not registered")
     endif()
     # Plan F7 Task 3: the committed DXIL of the D3D12 generateMips shader equals a fresh compilation.
-    if(NOT sc_have_tools)
+    if(NOT WIN32)
+        # dxil needs the Windows toolchain
+    elseif(NOT sc_have_tools)
         add_test(NAME shaderc.mip_dxil_fresh COMMAND shaderc_unit_tests)
         set_tests_properties(shaderc.mip_dxil_fresh PROPERTIES SKIP_RETURN_CODE 77)
     elseif(Python3_Interpreter_FOUND)
@@ -261,6 +304,7 @@ if(TARGET shaders)
         rhi/test_dynamic_buffer.cpp
         rhi/test_gpu_time.cpp
         rhi/test_compute.cpp
+        rhi/test_surface.cpp
         rhi/SceneProbes.h
         common/CrashReport.h
         common/CrashReport.cpp)
@@ -285,6 +329,9 @@ if(TARGET shaders)
     set_tests_properties(unit.rhi.caps PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     set(rhi_backends)
     if(ENG_RHI_VULKAN)
+        # Plan F12 Task 4: window surfaces, the part without a window. No device; unit.rhi.shaderlib runs it too.
+        add_test(NAME unit.rhi.surface COMMAND rhi_unit_tests --no-version=true --test-suite=rhi.surface)
+        set_tests_properties(unit.rhi.surface PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
         list(APPEND rhi_backends vulkan)
     endif()
     if(ENG_RHI_D3D11)
@@ -380,6 +427,16 @@ if(MSVC)
     target_compile_options(facade_version_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 endif()
 add_test(NAME unit.facade.version COMMAND facade_version_tests)
+
+# --- window-handle contract (F12 Task 1) ------------------------------------------------------------
+# NativeWindow / WindowSystem of the public headers. No GPU, on every platform.
+add_executable(window_contract_tests test_window_contract.cpp)
+target_link_libraries(window_contract_tests PRIVATE engine::facade doctest::doctest)
+if(MSVC)
+    target_compile_options(window_contract_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+endif()
+add_test(NAME unit.facade.window_contract COMMAND window_contract_tests --no-version=true)
+set_tests_properties(unit.facade.window_contract PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
 # --- frame graph (F8 Task 2) ----------------------------------------------------------------------
 # On a device that records its calls (renderer/FakeDevice.h): no GPU, no shaders. Registered in every tree (build/asan too).

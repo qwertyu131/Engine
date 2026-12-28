@@ -8,6 +8,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -238,6 +239,21 @@ class RunTest(unittest.TestCase):
                              runner=FakeShaderc())
             self.assertEqual(rc, 2)
             self.assertIn("tool not found: shaderc", buf.getvalue())
+
+    def test_default_shaderc_is_the_newest_of_the_hosts_preset(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            made = {}
+            for host, preset, exe in (("win32", "win-msvc", "shaderc.exe"), ("linux", "linux-clang", "shaderc")):
+                self.assertIsNone(cs.default_shaderc(host, repo))
+                for i, cfg in enumerate(("Debug", "Release")):
+                    f = repo / "build" / preset / "tools" / "shaderc" / cfg / exe
+                    f.parent.mkdir(parents=True)
+                    f.write_bytes(b"")
+                    os.utime(f, (1000 - i, 1000 - i))
+                    made[host, cfg] = f
+            for host in ("win32", "linux"):
+                self.assertEqual(cs.default_shaderc(host, repo), made[host, "Debug"])
 
 
 LIBRARY = REPO / "shaders" / "library.json"

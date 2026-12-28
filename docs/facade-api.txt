@@ -1,4 +1,4 @@
-version 1.3.0
+version 1.4.0
 [engine/AssetHandle.h]
 #include <cstdint>
 eng: struct AssetHandle
@@ -173,8 +173,12 @@ eng: inline std::expected<AnimationLayer, std::string> resolveLayerSpec(const Re
 #include <span>
 #include <string_view>
 #include <vector>
+eng::platform: class Window;
 eng: struct NativeWindow
 eng::NativeWindow: void* handle = nullptr;
+eng::NativeWindow: void* display = nullptr;
+eng::NativeWindow: rhi::WindowSystem system = rhi::WindowSystem::Default;
+eng: NativeWindow nativeWindowOf(const platform::Window& w);
 eng: struct Image
 eng::Image: uint32_t width = 0;
 eng::Image: uint32_t height = 0;
@@ -429,6 +433,7 @@ eng::platform::WindowDesc: uint32_t width = 1280;
 eng::platform::WindowDesc: uint32_t height = 720;
 eng::platform::WindowDesc: std::optional<int32_t> x, y;
 eng::platform::WindowDesc: bool markedMouseOnly = false;
+eng::platform::WindowDesc: std::optional<rhi::WindowSystem> system;
 eng::platform: inline constexpr uint64_t kMarkedMouse = uint64_t{1} << 32;
 eng::platform: enum class Key : uint8_t
 eng::platform::Key: None
@@ -496,6 +501,8 @@ eng::platform::Window: virtual std::vector<std::string> takeDroppedFiles() = 0;
 eng::platform::Window: virtual void setClientSize(uint32_t width, uint32_t height) = 0;
 eng::platform::Window: virtual void minimize() = 0;
 eng::platform::Window: virtual void restore() = 0;
+eng::platform::Window: virtual rhi::WindowSystem windowSystem() const = 0;
+eng::platform::Window: virtual void* nativeDisplay() const = 0;
 [engine/rhi/DeviceCaps.h]
 #include "Types.h"
 #include <cstdint>
@@ -564,6 +571,13 @@ eng::rhi::Backend: Vulkan
 eng::rhi::Backend: D3D11
 eng::rhi::Backend: D3D12
 eng::rhi: const char* toString(Backend b);
+eng::rhi: enum class WindowSystem : uint8_t
+eng::rhi::WindowSystem: Default
+eng::rhi::WindowSystem: Win32
+eng::rhi::WindowSystem: Xcb
+eng::rhi::WindowSystem: Wayland
+eng::rhi::WindowSystem: MetalLayer
+eng::rhi: const char* toString(WindowSystem s);
 eng::rhi: enum class Format : uint16_t
 eng::rhi::Format: Unknown
 eng::rhi::Format: RGBA8_UNORM

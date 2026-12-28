@@ -119,6 +119,8 @@ public:
     }
 
     void* nativeHandle() const override { return hwnd_; }
+    rhi::WindowSystem windowSystem() const override { return rhi::WindowSystem::Win32; }
+    void* nativeDisplay() const override { return nullptr; }
 
     Position position() const override {
         RECT r{};
@@ -340,6 +342,11 @@ private:
 } // namespace
 
 rhi::Result<std::unique_ptr<Window>> Window::create(const WindowDesc& desc) {
+    const rhi::WindowSystem system = desc.system.value_or(rhi::WindowSystem::Default);
+    if (system != rhi::WindowSystem::Default && system != rhi::WindowSystem::Win32) {
+        return std::unexpected(rhi::Error{
+            rhi::kExitUsage, std::string("window: the window system must be win32 on Windows, got ") + toString(system)});
+    }
     auto w = std::make_unique<Win32Window>();
     if (auto r = w->init(desc); !r) {
         return std::unexpected(r.error());

@@ -38,6 +38,9 @@ Writes <out>/summary.json:
     failed    = compile or validation failure, or shaderc exit 2 (usage / tool missing);
     msTotal   = wall-clock time of the whole run; ms per item = wall-clock time of its shaderc process.
 
+Hosts other than Windows: shaderc compiles spirv and msl only (plan F12 Task 3), so pass --targets there; the jobs of
+any other target are "failed" items that name the reason.
+
 Exit codes: 0 no failure, 1 any failure, 2 usage error / shaderc not found / invalid permutations file.
 Stdlib only.
 """
@@ -238,8 +241,10 @@ def load_library(path: Path) -> list[dict]:
     return [load_permutations(REPO / rel) for rel in lib["shaders"]]
 
 
-def default_shaderc() -> Path | None:
-    candidates = [REPO / "build" / "win-msvc" / "tools" / "shaderc" / cfg / "shaderc.exe"
+def default_shaderc(host: str = sys.platform, repo: Path = REPO) -> Path | None:
+    """The newest shaderc in the build directory of the host's preset."""
+    preset, exe = ("win-msvc", "shaderc.exe") if host == "win32" else ("linux-clang", "shaderc")
+    candidates = [repo / "build" / preset / "tools" / "shaderc" / cfg / exe
                   for cfg in ("Release", "RelWithDebInfo", "Debug")]
     existing = [c for c in candidates if c.is_file()]
     return max(existing, key=lambda p: p.stat().st_mtime) if existing else None
@@ -295,7 +300,8 @@ def main(argv: list[str] | None = None, runner: Runner = run_process) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", required=True, type=Path, help="output directory (created)")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
-    ap.add_argument("--shaderc", type=Path, help="shaderc executable (default: newest build/win-msvc one)")
+    ap.add_argument("--shaderc", type=Path, help="shaderc executable (default: newest build/win-msvc one, "
+                                                 "build/linux-clang on Linux)")
     ap.add_argument("--permutations", type=Path, default=DEFAULT_PERMUTATIONS)
     ap.add_argument("--dxbc-path", choices=["direct", "cross"], help="passed to shaderc for the dxbc target")
     ap.add_argument("--library", type=Path, help="library file: compile every listed shader into "

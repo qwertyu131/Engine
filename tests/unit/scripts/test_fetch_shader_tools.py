@@ -12,6 +12,7 @@ import os
 import shutil
 import stat
 import sys
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -156,19 +157,22 @@ class FetchShaderToolsTest(unittest.TestCase):
         return fst.ShaderToolsFetcher(
             root=self.root, lock_path=self.lock_path, git=git or FakeGit(), run=run or FakeRunner(),
             download=self.fake_download(self.zip_bytes if payload is None else payload),
-            log=self.log.append, env=env if env is not None else {})
+            log=self.log.append, env=env if env is not None else {}, host="win32")
 
     # --- lock -----------------------------------------------------------------------------------
 
     def test_committed_lock_has_plan_schema(self) -> None:
         lock = json.loads((REPO / "third_party" / "tools" / "tools.lock.json").read_text(encoding="utf-8"))
-        self.assertEqual(set(lock), {"dxc", "dawn", "spirv-cross"})
-        self.assertEqual(set(lock["dxc"]), {"tag", "url", "sha256"})
+        self.assertEqual(set(lock), {"dxc", "dxc-linux", "dawn", "spirv-cross"})
+        for name in ("dxc", "dxc-linux"):
+            self.assertEqual(set(lock[name]), {"tag", "url", "sha256"})
+            self.assertIn(f"/{lock[name]['tag']}/", lock[name]["url"])
+            self.assertRegex(lock[name]["sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(lock["dxc"]["tag"], lock["dxc-linux"]["tag"], "both hosts use one DXC release")
         self.assertEqual(set(lock["dawn"]), {"repo", "commit"})
         self.assertEqual(set(lock["spirv-cross"]), {"commit"})
         for sha in (lock["dawn"]["commit"], lock["spirv-cross"]["commit"]):
             self.assertRegex(sha, r"^[0-9a-f]{40}$")
-        self.assertRegex(lock["dxc"]["sha256"], r"^[0-9a-f]{64}$")
 
     # --- DXC ------------------------------------------------------------------------------------
 
@@ -307,7 +311,7 @@ class FetchShaderToolsTest(unittest.TestCase):
         git, run = FakeGit(), FakeRunner()
         f = fst.ShaderToolsFetcher(root=self.root, lock_path=self.lock_path, git=git, run=run,
                                    download=self.fake_download(self.zip_bytes), log=self.log.append, env={},
-                                   build_dir=work)
+                                   build_dir=work, host="win32")
         f.tint()
         configure = run.calls[0]
         self.assertEqual(Path(configure[configure.index("-S") + 1]), work / "dawn")
@@ -362,6 +366,117 @@ class FetchShaderToolsTest(unittest.TestCase):
         fst.rmtree_force(d)
         self.assertFalse(d.exists())
         fst.rmtree_force(d)  # missing directory is fine
+
+
+def make_dxc_tar(names=("bin/dxc", "lib/libdxcompiler.so", "lib/libdxil.so")) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        for name in names:
+            info = tarfile.TarInfo(f"./{name}")  # the release archive has the "./"
+            data = b"fake " + name.encode()
+            info.size, info.mode = len(data), 0o755
+            t.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+class LinuxShaderToolsTest(unittest.TestCase):
+    """Plan F12 Task 3: DXC from the Linux archive, spirv-val from the system, no Tint."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory(prefix="eng-shtools-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "tools"
+        self.root.mkdir()
+        self.log: list[str] = []
+        self.downloads: list[str] = []
+        self.set_archive(make_dxc_tar())
+
+    def set_archive(self, payload: bytes) -> None:
+        self.payload = payload
+        lock = {"dxc": {"tag": DXC_TAG, "url": "https://example.invalid/windows.zip", "sha256": "0" * 64},
+                "dxc-linux": {"tag": DXC_TAG, "url": "https://example.invalid/linux_dxc.x86_x64.tar.gz",
+                              "sha256": hashlib.sha256(payload).hexdigest()},
+                "dawn": {"repo": "https://example.invalid/dawn", "commit": DAWN_COMMIT}}
+        (self.root / "tools.lock.json").write_text(json.dumps(lock), encoding="utf-8")
+
+    def fetcher(self, env: dict[str, str] | None = None) -> "fst.ShaderToolsFetcher":
+        def download(url: str, dest: Path) -> None:
+            self.downloads.append(url)
+            dest.write_bytes(self.payload)
+        self.git, self.run_cmake = FakeGit(), FakeRunner()
+        return fst.ShaderToolsFetcher(root=self.root, git=self.git, run=self.run_cmake, download=download,
+                                      log=self.log.append, env=env or {}, host="linux")
+
+    def main(self, *args: str, env: dict[str, str] | None = None) -> tuple[int, str]:
+        err = io.StringIO()
+        return fst.main(list(args), fetcher_factory=lambda build_dir=None: self.fetcher(env), stderr=err), err.getvalue()
+
+    def spirv_val_dir(self) -> Path:
+        d = self.root.parent / "usr-bin"
+        d.mkdir()
+        exe = d / ("spirv-val" + (".exe" if os.name == "nt" else ""))  # what shutil.which finds on the machine of the test
+        exe.write_bytes(b"x")
+        exe.chmod(0o755)
+        return d
+
+    def test_fetches_the_linux_archive_once(self) -> None:
+        f = self.fetcher()
+        f.dxc()
+        f.dxc()
+        self.assertEqual(self.downloads, ["https://example.invalid/linux_dxc.x86_x64.tar.gz"])
+        self.assertTrue(any("up to date" in line for line in self.log), self.log)
+        exe = self.root / "dxc-linux" / "bin" / "dxc"
+        self.assertEqual(f.tool("dxc"), exe)
+        self.assertEqual((self.root / "dxc-linux" / "lib" / "libdxil.so").read_bytes(), b"fake lib/libdxil.so")
+        if os.name != "nt":
+            self.assertTrue(os.access(exe, os.X_OK))
+
+    def test_wrong_sha256_leaves_nothing(self) -> None:
+        self.payload = b"tampered"
+        with self.assertRaisesRegex(fst.FetchError, "sha256 mismatch"):
+            self.fetcher().dxc()
+        self.assertFalse((self.root / "dxc-linux").exists())
+        self.assertEqual(list((self.root / "downloads").iterdir()), [])
+
+    def test_incomplete_archive_is_rejected(self) -> None:
+        self.set_archive(make_dxc_tar(("bin/dxc", "lib/libdxcompiler.so")))
+        with self.assertRaisesRegex(fst.FetchError, "has no lib/libdxil.so"):
+            self.fetcher().dxc()
+        self.assertFalse((self.root / "dxc-linux").exists())
+
+    def test_path_outside_the_archive_is_rejected(self) -> None:
+        self.set_archive(make_dxc_tar(("bin/dxc", "lib/libdxcompiler.so", "lib/libdxil.so", "../../evil")))
+        with self.assertRaisesRegex(fst.FetchError, "unsafe path"):
+            self.fetcher().dxc()
+        self.assertFalse((self.root.parent / "evil").exists())
+
+    def test_all_fetches_dxc_and_checks_spirv_val_without_building_tint(self) -> None:
+        rc, err = self.main(env={"PATH": str(self.spirv_val_dir())})
+        self.assertEqual((rc, err), (0, ""))
+        self.assertEqual((self.git.calls, self.run_cmake.calls), ([], []))
+        self.assertEqual([line.split(":")[0] for line in self.log[-2:]], ["dxc", "spirv-val"])
+        self.assertEqual(self.main("--verify", env={"PATH": str(self.root.parent / "usr-bin")})[0], 0)
+
+    def test_missing_spirv_val_names_the_package(self) -> None:
+        rc, err = self.main(env={"PATH": str(self.root)})
+        self.assertEqual(rc, 2)
+        self.assertIn("tool not found: spirv-val (install the package spirv-tools, or set VULKAN_SDK)", err)
+
+    def test_spirv_val_of_the_vulkan_sdk_comes_first(self) -> None:
+        sdk = self.root.parent / "sdk"
+        (sdk / "bin").mkdir(parents=True)
+        (sdk / "bin" / "spirv-val").write_bytes(b"x")
+        f = self.fetcher({"VULKAN_SDK": str(sdk), "PATH": str(self.spirv_val_dir())})
+        self.assertEqual(f.tool("spirv-val"), sdk / "bin" / "spirv-val")
+
+    def test_only_tint_is_a_usage_error(self) -> None:
+        rc, err = self.main("--only", "tint")
+        self.assertEqual(rc, 2)
+        self.assertIn("tint is not built on linux", err)
+
+    def test_other_hosts_are_refused(self) -> None:
+        with self.assertRaisesRegex(fst.FetchError, "no shader tools for the host 'darwin'"):
+            fst.ShaderToolsFetcher(root=self.root, host="darwin")
 
 
 if __name__ == "__main__":

@@ -288,6 +288,8 @@ struct SwapchainDesc {
     Format format = Format::BGRA8_SRGB;
     bool vsync = true;
     uint32_t imageCount = 3;
+    void* nativeDisplay = nullptr; // WindowSystem says what the two handles are
+    WindowSystem windowSystem = WindowSystem::Default;
 };
 
 // --- command recording ----------------------------------------------------------------------------

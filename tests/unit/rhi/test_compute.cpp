@@ -292,6 +292,7 @@ TEST_CASE("compute: a draw's vertex stage reads what a dispatch wrote in the sam
     REQUIRE(window.hwnd != nullptr);
     SwapchainDesc sd;
     sd.nativeWindow = window.hwnd;
+    sd.windowSystem = WindowSystem::Win32; // plan F12 Task 1; the viewer tests cover Default
     sd.vsync = false;
     const SwapchainHandle swapchain = must(d.createSwapchain(sd)); // size 0: present() only submits
     const PipelineHandle fill = computePipeline(d, "compute_fill", "CSFill");

@@ -1,6 +1,7 @@
 // eng::Renderer facade (plan F3 Task 4, spec K-D). See include/engine/Renderer.h and docs/facade-changelog.md.
 #include <engine/Renderer.h>
 #include <engine/Version.h>
+#include <engine/Window.h>
 
 #include "RendererImpl.h"
 
@@ -115,6 +116,8 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
     if (impl->windowed()) {
         SwapchainDesc sd;
         sd.nativeWindow = desc.window.handle;
+        sd.nativeDisplay = desc.window.display;
+        sd.windowSystem = desc.window.system;
         sd.width = desc.width;
         sd.height = desc.height;
         sd.format = impl->swapchainFormat;
@@ -158,6 +161,10 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
     }
     CVarRegistry::get().markStarted();
     return std::unique_ptr<Renderer>(new Renderer(std::move(impl)));
+}
+
+NativeWindow nativeWindowOf(const platform::Window& w) {
+    return {w.nativeHandle(), w.nativeDisplay(), w.windowSystem()};
 }
 
 std::span<const Backend> Renderer::compiledBackends() {
