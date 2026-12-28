@@ -439,10 +439,11 @@ struct VorbisSpec {
     bool values = false;    // the residue has values; else it only has classes
     bool coupled = false;   // the first two channels
     bool noClasses = false; // the code book of the classes has 8 entries and no code for any of them
+    uint32_t modes = 1;     // all the same; 33 to 64 of them: the head of a packet has 9 bits
 };
 
-// The three headers of a Vorbis file with the smallest setup: one floor without partitions, one residue, one mapping, one mode with
-// long blocks. Each header has its page.
+// The three headers of a Vorbis file with the smallest setup: one floor without partitions, one residue, one mapping, and modes with
+// long blocks only. Each header has its page.
 std::vector<uint8_t> vorbisHeaders(const VorbisSpec& spec) {
     std::vector<uint8_t> file;
     BitWriter first;
@@ -518,9 +519,11 @@ std::vector<uint8_t> vorbisHeaders(const VorbisSpec& spec) {
         setup.put(1, bits);
     }
     setup.put(0, 2 + 3 * 8);
-    setup.put(0, 6); // one mode
-    setup.put(1, 1);
-    setup.put(0, 16 + 16 + 8);
+    setup.put(spec.modes - 1, 6);
+    for (uint32_t i = 0; i < spec.modes; ++i) {
+        setup.put(1, 1);
+        setup.put(0, 16 + 16 + 8);
+    }
     setup.put(1, 1);
     addPage(file, setup.bytes, 0, 2);
     return file;
@@ -742,6 +745,26 @@ TEST_CASE("hostile: headers that lie") {
             if ((*decoder)->seek(frame)) {
                 CHECK((*decoder)->read(out.data(), 512) <= 512);
             }
+        }
+    }
+    SUBCASE("Vorbis: a seek into a packet that is shorter than its head") {
+        // The head (9 bits) of the last packet, 1 byte long, passes the look ahead of stb_vorbis. It then goes back 2 bytes, not 1, and
+        // decodes the 1 before it: no audio. So the block that holds the frame never comes: an assertion of seek64, or a wrong place.
+        std::vector<uint8_t> file = vorbisHeaders({.blocks = 0x88, .partSize = 32, .modes = 64});
+        for (uint8_t i = 0; i < 7; ++i) {
+            addPage(file, std::vector<uint8_t>(4), 0, static_cast<uint8_t>(3 + i), 128u * i);
+        }
+        addPage(file, {4, 1}, {0, 0, 0, 1, 0}, 4, 10, 128 * 8);
+        const auto bytes = std::as_bytes(std::span(file));
+        checkHostile(bytes);
+        for (const uint64_t frame : {uint64_t{800}, uint64_t{128 * 7 + 1}, uint64_t{1000}}) {
+            CAPTURE(frame);
+            auto decoder = openBytes(bytes);
+            REQUIRE(decoder);
+            CHECK((*decoder)->info().frames == 128 * 8);
+            CHECK((*decoder)->seek(frame) == (frame < 128 * 7));
+            std::vector<float> out(512);
+            CHECK((*decoder)->read(out.data(), 512) <= 512);
         }
     }
     SUBCASE("Vorbis: 1.5 MB of page headers that lead nowhere") {
@@ -1249,6 +1272,27 @@ TEST_CASE("a stream sounds like the memory sound, also in a loop") {
             CHECK(out[0] == out[1]);
         }
     }
+}
+
+TEST_CASE("many seeks in a playing stream: each command arrives once") {
+    // One command that the mixer does not hand on, or hands on twice, and every later seek plays at the wrong time (Stream.h).
+    makeExact();
+    auto a = offline();
+    const SoundHandle memory = load(*a, "tone.wav", false), stream = load(*a, "tone.wav", true);
+    const std::vector<float>& samples = samplesOf(*a, memory);
+    const auto voice = a->play(stream);
+    REQUIRE(voice);
+    std::mt19937 random(17);
+    for (int round = 0; round < 300; ++round) {
+        CAPTURE(round);
+        uint64_t frame = 0;
+        for (uint32_t seeks = 1 + random() % 3; seeks > 0; --seeks) { // up to three in one block: the last one is played
+            frame = random() % 20'000;
+            REQUIRE(a->seek(*voice, frame));
+        }
+        REQUIRE(renderFrames(*a, 256) == slice(samples, 2, frame, 256));
+    }
+    CHECK(a->stats().streamStarved == 0);
 }
 
 TEST_CASE("seek in a playing stream; a PCM stream until its release") {
