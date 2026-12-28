@@ -802,6 +802,12 @@ void TransmissionPass::markRecorded(); // by the last pass of `more`
 
 - **13a:** `viewer --compare` with `--compare-out` (`apps/viewer/Compare.{h,cpp}` and its tests), the viewer panels (post effects, graph statistics, render size), `docs/frame-graph.md`. The panels show the current cvar values and change no default. 13a edits only `apps/viewer/*`, `tests/viewer/*` and the new document. If the facade lacks something that a panel needs, 13a leaves it out and names it as an open point for 13b.
 - **13b:** everything else of Task 13: scalability rows, registered defaults and help texts, `docs/scalability.md`, the spec corrections, `Transmission.h`, facade changelog and version, `sg.<n>` goldens, bench tables, worklist rows. It needs the user's decision about TAA.
+- **13b, plan owner, 2026-12-28.** Tasks 9, 11, 12 and 13a are merged. The user moved every long frame-time measurement to the end of all work: 13b writes the tables of `docs/scalability.md` without numbers ("NOT MEASURED, end of all work") and runs no bench. It first closes the small findings, as one commit:
+  1. 13a: `Compare.h` in `GOLDEN_TOOLS` of `test_facade_includes.py`; a test of exit 3 for a backend that is in the build but not on this machine; the number of culled passes in `FrameStats`; the lock note; one run of `drive_debug_ui.py`.
+  2. Task 12: a test that fails when `D3D12CommandList::dispatch` no longer marks the root arguments as stale (a counter for tests is allowed); a file name of its own per process in `test_async_load.cpp`; the comment of `FrameStats` in `Scene.h` back above that struct; the third open item in the status column of row f08.t12.
+  3. Row f08.t11: say how the sha256 values of the Release renders were compared (`run_golden.py` compares hashes of Debug renders only). The reviewer's Debug runs compared every hash.
+- **Time limits under load.** `unit.renderer.scene_ext.d3d12` (1741 s) and `velocity.d3d12` miss their ctest limit when other lanes fill the CPU and pass alone. The limits stay; a gate run on the loaded machine uses `ENG_TEST_TIMEOUT_SCALE=2` in its build directory and says so.
+- **EnvironmentTest.** The mirrored environment of `EXT_lights_image_based` is fixed on `lane/f08-ibl-frame` only. It changes 4 hashes and 2 references and waits for the user. No task merges that branch.
 - 13a does not edit `docs/worklist.md`: its evidence goes into the commit messages and the final report, and the plan owner writes the row at the merge.
 
 **Files:**
