@@ -139,6 +139,14 @@ Result<LoadedAsset> AsyncLoader::wait(uint64_t ticket) {
     if (it == shared_->slots.end()) {
         return std::unexpected(Error{2, std::format("no asset load with ticket {}", ticket)});
     }
+    while (!it->second.result) { // inline jobs run here, one at a time; with worker threads pump() returns 0
+        lock.unlock();
+        const size_t ran = jobs_.pump(0.0);
+        lock.lock();
+        if (ran == 0) {
+            break;
+        }
+    }
     shared_->finished.wait(lock, [&] { return it->second.result.has_value(); }); // only this thread erases slots
     Result<LoadedAsset> result = std::move(*it->second.result);
     shared_->slots.erase(it);

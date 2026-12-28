@@ -1,0 +1,6 @@
+// Unit tests of the web build run under Node (plan F10 Task 11). The source tree is mounted at its own path, so the paths that
+// CMake compiles into the tests are valid: "C:/x" is a relative path for the C library, and the working directory is "/".
+Module['preRun'] = [() => {
+  FS.mkdirTree('@PROJECT_SOURCE_DIR@');
+  FS.mount(NODEFS, { root: '@PROJECT_SOURCE_DIR@' }, '@PROJECT_SOURCE_DIR@');
+}];

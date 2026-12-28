@@ -3,12 +3,16 @@
 #include "core/Log.h"
 
 #include <algorithm>
+#include <chrono>
 #include <exception>
 #include <utility>
 
 namespace eng::jobs {
 
 JobSystem::JobSystem(uint32_t workers) {
+    if (workers == kInline || (workers == 0 && !kThreads)) {
+        return;
+    }
     if (workers == 0) {
         const uint32_t hardware = std::thread::hardware_concurrency(); // 0 = unknown
         workers = std::clamp(hardware > 0 ? hardware - 1 : 1u, 1u, 4u);
@@ -63,6 +67,41 @@ CancelToken JobSystem::submit(std::function<void(const CancelToken&)> job) {
     return token;
 }
 
+void JobSystem::run(const Item& item) {
+    try {
+        item.job(item.token);
+    } catch (const std::exception& e) {
+        ENG_LOG_ERROR("job: exception: {}", e.what());
+    } catch (...) {
+        ENG_LOG_ERROR("job: unknown exception");
+    }
+}
+
+size_t JobSystem::pump(double budgetMs) {
+    if (!threads_.empty()) {
+        return 0;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const std::chrono::duration<double, std::milli> budget(budgetMs);
+    size_t ran = 0;
+    while (ran == 0 || std::chrono::steady_clock::now() - start < budget) {
+        Item item;
+        {
+            std::lock_guard lock(mutex_);
+            if (queue_.empty()) {
+                break;
+            }
+            item = std::move(queue_.front());
+            queue_.pop_front();
+        }
+        if (!item.token.cancelled()) {
+            run(item);
+            ++ran;
+        }
+    }
+    return ran;
+}
+
 void JobSystem::work(size_t worker) {
     for (;;) {
         Item item;
@@ -76,15 +115,8 @@ void JobSystem::work(size_t worker) {
             queue_.pop_front();
             running_[worker] = item.token;
         }
-        if (item.token.cancelled()) {
-            continue;
-        }
-        try {
-            item.job(item.token);
-        } catch (const std::exception& e) {
-            ENG_LOG_ERROR("job: exception: {}", e.what());
-        } catch (...) {
-            ENG_LOG_ERROR("job: unknown exception");
+        if (!item.token.cancelled()) {
+            run(item);
         }
     }
 }

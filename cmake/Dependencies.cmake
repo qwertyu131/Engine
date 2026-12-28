@@ -100,7 +100,9 @@ else()
     set(ENG_RHI_D3D11 OFF CACHE BOOL "Build the D3D11 RHI backend (Windows only)" FORCE)
     set(ENG_RHI_D3D12 OFF CACHE BOOL "Build the D3D12 RHI backend (Windows only)" FORCE)
 endif()
-find_package(Vulkan QUIET)
+if(NOT EMSCRIPTEN) # not the SDK of the host
+    find_package(Vulkan QUIET)
+endif()
 if(TARGET Vulkan::Headers)
     option(ENG_RHI_VULKAN "Build the Vulkan RHI backend" ON)
 else()
@@ -314,7 +316,11 @@ if(ENG_ASAN)
         string(APPEND _ljt_c_flags " -fsanitize=address -fno-omit-frame-pointer")
     endif()
 endif()
-set(_ljt_args
+set(_ljt_toolchain)
+if(EMSCRIPTEN)
+    set(_ljt_toolchain "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}" "-DENG_WEB_TOOLS_DIR=${ENG_WEB_TOOLS_DIR}")
+endif()
+set(_ljt_args ${_ljt_toolchain}
     -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DWITH_SIMD=OFF -DWITH_TURBOJPEG=ON -DWITH_TOOLS=OFF -DWITH_TESTS=OFF
     -DWITH_CRT_DLL=ON -DWITH_JAVA=OFF "-DCMAKE_C_FLAGS=${_ljt_c_flags}" "-DCMAKE_C_FLAGS_DEBUG=${_ljt_c_flags_debug}"
     "-DCMAKE_C_FLAGS_RELEASE=${_ljt_c_flags_release}" -DCMAKE_POLICY_VERSION_MINIMUM=3.5)
