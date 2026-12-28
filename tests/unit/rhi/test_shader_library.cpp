@@ -225,15 +225,16 @@ TEST_CASE("GLES without a tier has no shader target; the load is Error{2} (plan 
 
 TEST_CASE("load with DeviceCaps takes the target of backend and tier (plan F10 Task 2)") {
     const fs::path dir = eng::rhi::test::shaderLibDir();
+    const Backend host = eng::test::kD3DShaders ? Backend::D3D11 : Backend::Vulkan; // one whose shaders this build has
     DeviceCaps c;
-    c.backend = Backend::D3D11;
+    c.backend = host;
     c.tier = 1;
     auto byCaps = ShaderLibrary::load(dir, "triangle", "VSMain", c, "default");
-    auto byBackend = ShaderLibrary::load(dir, "triangle", "VSMain", Backend::D3D11, "default");
+    auto byBackend = ShaderLibrary::load(dir, "triangle", "VSMain", host, "default");
     REQUIRE(byCaps.has_value());
     REQUIRE(byBackend.has_value());
     CHECK(byCaps->code == byBackend->code);
-    CHECK((byCaps->backend == Backend::D3D11));
+    CHECK((byCaps->backend == host));
 
     // Loose files of the two GLES targets: the tier decides which one is read.
     const fs::path tmp = fs::temp_directory_path() / "eng-rhi-shaderlib-gles";

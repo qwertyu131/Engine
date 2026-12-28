@@ -144,8 +144,9 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
-      # The ctest entries of all shards together; a shard fails when the tree registers fewer. Raise it with new tests.
-      MIN_TESTS_TOTAL: 188
+      # The ctest entries of all shards together, each counted once (the shards ran 188 in Task 4, because a fixture runs in
+      # two of them); a shard fails when the tree registers fewer. Raise it with new tests.
+      MIN_TESTS_TOTAL: 189
       # CMAKE_CXX_SCAN_FOR_MODULES=OFF: the project has no C++ modules, and for C++20 sources CMake would run a scan step per
       # file with Ninja and clang (policy CMP0155).
       CONFIGURE: >-

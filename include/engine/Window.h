@@ -1,5 +1,5 @@
 #pragma once
-// Native window (spec §5.2 platform/), Win32 only in this version. A host may bring its own window instead: the renderer
+// Native window (spec §5.2 platform/): Win32 on Windows, X11 on Linux. A host may bring its own window instead: the renderer
 // needs only its native handle (RendererDesc::window), Renderer::beginUi only InputEvents.
 //
 // Thread: the thread that created a Window makes every call on it and destroys it (the operating system delivers its messages
@@ -25,7 +25,7 @@ struct WindowDesc {
     // Outer top-left corner in screen pixels (Window::position()); the OS chooses the place unless both are set.
     std::optional<int32_t> x, y;
     // For UI tests (plan F16, appended): the window ignores every mouse message without kMarkedMouse in its wParam, so the
-    // real cursor over the window does not disturb the messages that a test posts. Win32 only.
+    // real cursor over the window does not disturb the messages that a test posts. Win32 only: Error{2} elsewhere.
     bool markedMouseOnly = false;
     // The window system to use. Unset (or Default): the environment variable ENG_WINDOW_SYSTEM (x11 | wayland), else the
     // platform's choice. Windows has only Win32 and does not read the variable: any other value is Error{2}.
@@ -67,7 +67,7 @@ public:
     static rhi::Result<std::unique_ptr<Window>> create(const WindowDesc& desc);
     virtual ~Window() = default;
 
-    virtual void* nativeHandle() const = 0; // HWND on Windows (rhi::WindowSystem)
+    virtual void* nativeHandle() const = 0; // HWND, xcb_window_t (rhi::WindowSystem)
     virtual void pollEvents() = 0;          // handles every pending message, never blocks
     // Blocks until a message arrives or timeoutMs passes, then handles every pending message (for a
     // minimised window: no busy spin while nothing is drawn).
@@ -78,12 +78,12 @@ public:
     virtual bool shouldClose() const = 0;   // the user asked to close it; it stays open until the host destroys it
     virtual float dpiScale() const = 0;
     virtual std::vector<InputEvent> takeEvents() = 0; // input since the last call
-    // Files dropped onto the window since the last call (UTF-8 paths; Win32 WM_DROPFILES, the window accepts drops from
-    // creation).
+    // Files dropped onto the window since the last call (UTF-8 paths; Win32 WM_DROPFILES, X11 XDND; the window accepts drops
+    // from creation).
     virtual std::vector<std::string> takeDroppedFiles() = 0;
 
     // Programmatic control; pending messages are handled as in pollEvents. The OS may clamp the size: size() tells the result.
-    // setClientSize restores a minimised window.
+    // setClientSize restores a minimised window. X11: minimize and restore need a window manager, without one they do nothing.
     virtual void setClientSize(uint32_t width, uint32_t height) = 0;
     virtual void minimize() = 0;
     virtual void restore() = 0;

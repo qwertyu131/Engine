@@ -321,9 +321,13 @@ private:
 
     void loadKeymap() {
         const int32_t device = xkb_x11_get_core_keyboard_device_id(conn_);
-        keyboard_.setKeymap(device < 0 ? nullptr
-                                       : xkb_x11_keymap_new_from_device(keyboard_.context(), conn_, device,
-                                                                        XKB_KEYMAP_COMPILE_NO_FLAGS));
+        xkb_keymap* keymap = device < 0 ? nullptr
+                                        : xkb_x11_keymap_new_from_device(keyboard_.context(), conn_, device,
+                                                                         XKB_KEYMAP_COMPILE_NO_FLAGS);
+        if (!keymap) {
+            ENG_LOG_WARN("window: cannot read the keymap of the X server, there is no keyboard input");
+        }
+        keyboard_.setKeymap(keymap);
     }
 
     void onKey(const xcb_key_press_event_t& e, bool down) {
