@@ -9,6 +9,8 @@
   "targets": {
     "spirv": { "backend": "Vulkan" },
     "dxbc": { "backend": "D3D11" },
-    "dxil": { "backend": "D3D12" }
+    "dxil": { "backend": "D3D12" },
+    "glsl-es320": { "backend": "OpenGL ES 3.2" },
+    "wgsl": { "backend": "WebGPU" }
   }
 }

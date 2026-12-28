@@ -1,6 +1,13 @@
 // Backend registry (plan F2 Task 2): createDevice dispatches to the backends compiled into this build.
 #include "Rhi.h"
 
+#if defined(ENG_RHI_HAS_GLES)
+#include "gles/GlesDevice.h"
+#endif
+#if defined(ENG_RHI_HAS_WEBGPU)
+#include "webgpu/WebGpuDevice.h"
+#endif
+
 #include <vector>
 
 namespace eng::rhi {
@@ -26,6 +33,12 @@ std::span<const Backend> compiledBackends() {
 #if defined(ENG_RHI_HAS_D3D12)
         Backend::D3D12,
 #endif
+#if defined(ENG_RHI_HAS_GLES)
+        Backend::GLES,
+#endif
+#if defined(ENG_RHI_HAS_WEBGPU)
+        Backend::WebGPU,
+#endif
     };
     return backends;
 }
@@ -47,6 +60,18 @@ Result<std::unique_ptr<IDevice>> createDevice(const DeviceDesc& desc) {
     case Backend::D3D12:
 #if defined(ENG_RHI_HAS_D3D12)
         return createD3D12Device(desc);
+#else
+        break;
+#endif
+    case Backend::GLES:
+#if defined(ENG_RHI_HAS_GLES)
+        return createGlesDevice(desc);
+#else
+        break;
+#endif
+    case Backend::WebGPU:
+#if defined(ENG_RHI_HAS_WEBGPU)
+        return createWebGpuDevice(desc);
 #else
         break;
 #endif

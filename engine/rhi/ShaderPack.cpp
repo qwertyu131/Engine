@@ -1,13 +1,11 @@
 // .shaderpack reader (plan F5 Task 4). See ShaderPack.h; scripts/pack_shaders.py writes the format.
 #include "ShaderPack.h"
 
-#include "ShaderLibrary.h"
-
 #include <algorithm>
 #include <cstring>
 #include <format>
 #include <fstream>
-#include <optional>
+#include <span>
 #include <system_error>
 
 namespace eng::rhi {
@@ -47,13 +45,17 @@ bool inside(uint64_t off, uint64_t size, uint64_t limit) {
     return off <= limit && size <= limit - off;
 }
 
-std::optional<Backend> backendOfPackId(uint32_t id) {
-    for (const Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12}) {
-        if (shaderTarget(b).packId == id) {
-            return b;
-        }
+const ShaderTarget* targetOfPackId(uint32_t id) {
+    const std::span<const ShaderTarget> targets = shaderTargets();
+    return id < targets.size() ? &targets[id] : nullptr;
+}
+
+std::string knownTargets() {
+    std::string s;
+    for (const ShaderTarget& t : shaderTargets()) {
+        s += std::format("{}{} {}", s.empty() ? "" : ", ", t.packId, t.name);
     }
-    return std::nullopt;
+    return s;
 }
 
 } // namespace
@@ -94,9 +96,9 @@ Result<ShaderPack> ShaderPack::fromBytes(std::vector<std::byte> bytes, std::stri
     if (version != kVersion) {
         return fail(std::format("unsupported version {} (expected {})", version, kVersion));
     }
-    const std::optional<Backend> backend = backendOfPackId(target);
-    if (!backend) {
-        return fail(std::format("unknown target {} (0 spirv, 1 dxbc, 2 dxil)", target));
+    const ShaderTarget* const shaderTargetOfPack = targetOfPackId(target);
+    if (!shaderTargetOfPack) {
+        return fail(std::format("unknown target {} ({})", target, knownTargets()));
     }
     if (count > kMaxEntries) {
         return fail(std::format("entry count {} > {}", count, kMaxEntries));
@@ -204,7 +206,7 @@ Result<ShaderPack> ShaderPack::fromBytes(std::vector<std::byte> bytes, std::stri
     }
     pack.bytes_ = std::move(bytes);
     pack.name_ = std::string(name);
-    pack.backend_ = *backend;
+    pack.target_ = shaderTargetOfPack;
     return pack;
 }
 
@@ -231,7 +233,7 @@ Result<ShaderBlob> ShaderPack::find(std::string_view shader, std::string_view en
         return std::unexpected(refl.error());
     }
     ShaderBlob out;
-    out.backend = backend_;
+    out.backend = target_->backend;
     out.entry = std::string(entry);
     out.code.resize(e->blob.size());
     if (!e->blob.empty()) {
@@ -243,7 +245,7 @@ Result<ShaderBlob> ShaderPack::find(std::string_view shader, std::string_view en
 }
 
 std::string_view ShaderPack::target() const {
-    return shaderTarget(backend_).name;
+    return target_->name;
 }
 
 size_t ShaderPack::size() const {

@@ -308,6 +308,13 @@ if(TARGET shaders)
         # Plan F7 Task 3: d3d12 / d3d12-warp run suites rhi.device and rhi.d3d12.
         list(APPEND rhi_backends d3d12 d3d12-warp d3d12-core d3d12-warp-core d3d12-removed)
     endif()
+    if(ENG_RHI_GLES)
+        # Plan F10 Task 2: ES 3.0 (tier 0) and ES 3.2 (tier 1) contexts, DeviceDesc::glesVersionCap.
+        list(APPEND rhi_backends gles-es300 gles-es320)
+    endif()
+    if(ENG_RHI_WEBGPU)
+        list(APPEND rhi_backends webgpu)
+    endif()
     foreach(b IN LISTS rhi_backends)
         add_test(NAME unit.rhi.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --no-version=true)
         set_tests_properties(unit.rhi.${b} PROPERTIES
@@ -392,6 +399,16 @@ if(MSVC)
     target_compile_options(facade_version_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
 endif()
 add_test(NAME unit.facade.version COMMAND facade_version_tests)
+
+# --- window-handle contract (F12 Task 1) ------------------------------------------------------------
+# NativeWindow / WindowSystem of the public headers. No GPU, on every platform.
+add_executable(window_contract_tests test_window_contract.cpp)
+target_link_libraries(window_contract_tests PRIVATE engine::facade doctest::doctest)
+if(MSVC)
+    target_compile_options(window_contract_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+endif()
+add_test(NAME unit.facade.window_contract COMMAND window_contract_tests --no-version=true)
+set_tests_properties(unit.facade.window_contract PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
 # --- frame graph (F8 Task 2) ----------------------------------------------------------------------
 # On a device that records its calls (renderer/FakeDevice.h): no GPU, no shaders. Registered in every tree (build/asan too).

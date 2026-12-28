@@ -149,6 +149,19 @@ struct SamplerDesc {
 
 enum class ShaderStage : uint8_t { Vertex, Fragment, Compute };
 
+// How a texture or a sampler is bound (plan F10). shaderc fills these for the wgsl and GLSL ES targets; the other targets
+// keep the defaults. In the reflection JSON they are optional members of a resource with the names of the fields below:
+//   "dim": "2d" | "cube", "sample": "float" | "unfilterable-float" | "uint", "nonFiltering": bool,
+//   "glslUnits": [{"uniform", "sampler", "unit"}], "glslBlock": int
+enum class TextureDim : uint8_t { Unknown, Tex2D, Cube };
+enum class TextureSample : uint8_t { Unknown, Float, UnfilterableFloat, Uint };
+
+struct GlslUnit {
+    std::string uniform; // name of the combined sampler uniform in the GLSL text
+    std::string sampler; // HLSL name of the sampler; empty for a texture that is only read without one (Load)
+    uint32_t unit = 0;   // 0..15, dense per stage in (space, index) order
+};
+
 // One resource of the shaderc reflection JSON (plan F1 Task 3 schema).
 struct ReflectedResource {
     std::string name;
@@ -163,6 +176,12 @@ struct ReflectedResource {
     uint32_t binding = 0;
     char registerClass = 0;
     uint32_t registerSlot = 0;
+    TextureDim dim = TextureDim::Unknown;
+    TextureSample sample = TextureSample::Unknown;
+    bool nonFiltering = false; // sampler used only with unfilterable textures
+    // GLSL ES: one entry per texture unit that reads this texture (texture, sampler) pair.
+    std::vector<GlslUnit> glslUnits;
+    int32_t glslBlock = -1; // uniform / storage block binding, dense per kind over the whole program; -1 = none
 };
 
 struct ReflectedVertexInput {
@@ -174,7 +193,7 @@ struct ReflectedVertexInput {
 struct ShaderReflection {
     ShaderStage stage = ShaderStage::Vertex;
     std::string entry;
-    std::string target; // spirv | dxbc | dxil
+    std::string target; // ShaderTarget::name: spirv | dxbc | dxil | wgsl | glsl-es300 | glsl-es320
     std::string dxbcPath; // dxbc: "cross" | "direct" (shaderc records it since plan F2 Task 4), else empty
     std::string shaderModel; // dxbc: "4_0" (T0, D3D11 FL10_x) | "5_0" (T1) (plan F2 Task 7), else empty
     uint32_t renderTargets = 0; // pixel shader: highest SV_Target + 1 (D3D11 UAVStartSlot), else 0
@@ -187,7 +206,7 @@ struct ShaderBlob {
     Backend backend = Backend::Vulkan;
     ShaderStage stage = ShaderStage::Vertex;
     std::string entry;
-    std::vector<uint8_t> code; // SPIR-V words (little endian) or a DXBC / DXIL container
+    std::vector<uint8_t> code; // SPIR-V words (little endian), a DXBC / DXIL container, or WGSL / GLSL ES text (UTF-8, no terminating zero)
     ShaderReflection reflection;
 };
 
@@ -282,12 +301,14 @@ struct BindGroupDesc {
 
 // Swapchains (plan F2 Task 6).
 struct SwapchainDesc {
-    void* nativeWindow = nullptr;
+    void* nativeWindow = nullptr; // in a browser (WebGPU, GLES): const char*, the CSS selector of the canvas ("#canvas")
     uint32_t width = 0;
     uint32_t height = 0;
     Format format = Format::BGRA8_SRGB;
     bool vsync = true;
     uint32_t imageCount = 3;
+    void* nativeDisplay = nullptr; // WindowSystem says what the two handles are
+    WindowSystem windowSystem = WindowSystem::Default;
 };
 
 // --- command recording ----------------------------------------------------------------------------

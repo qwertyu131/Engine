@@ -50,6 +50,9 @@ Result<void> D3D11Device::wrapBackBuffer(Swapchain& sc) {
 }
 
 Result<SwapchainHandle> D3D11Device::createSwapchain(const SwapchainDesc& desc) {
+    if (auto win32 = dxgi::requireWin32Window(desc, "d3d11"); !win32) {
+        return std::unexpected(win32.error());
+    }
     if (!desc.nativeWindow) {
         return std::unexpected(Error{kExitUsage, "d3d11: createSwapchain without a native window"});
     }
