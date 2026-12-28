@@ -244,7 +244,61 @@ int distance(const std::array<int, 3>& a, const std::array<int, 3>& b) {
     return std::max({std::abs(a[0] - b[0]), std::abs(a[1] - b[1]), std::abs(a[2] - b[2])});
 }
 const std::array<int, 3> kCloudPixel{179, 77, 38}; // kCloudColor x 255
-const std::array<int, 3> kBack{kMagenta[0], kMagenta[1], kMagenta[2]};
+
+// The file through ModelRenderer alone, camera of openAt(), once into a UNORM and once into an sRGB target.
+std::array<eng::rhi::Image, 2> unormAndSrgb(const std::filesystem::path& file) {
+    namespace r = eng::rhi;
+    r::DeviceDesc dd;
+    dd.backend = g_desc.backend;
+    dd.warp = g_desc.warp;
+    dd.gpuValidation = g_desc.gpuValidation;
+    dd.d3d11FeatureLevelCap = g_desc.d3d11FeatureLevelCap;
+    auto dev = r::createDevice(dd);
+    REQUIRE(dev.has_value());
+    std::vector<eng::asset::Diagnostic> diags;
+    auto model = eng::asset::loadGltf(file, eng::asset::LoadOptions{}, &diags);
+    REQUIRE(model.has_value());
+    auto inst = eng::scene::instantiate(*model, -1);
+    REQUIRE(inst.has_value());
+    std::array<eng::rhi::Image, 2> images;
+    for (const int i : {0, 1}) {
+        const r::Format format = i == 0 ? r::Format::RGBA8_UNORM : r::Format::RGBA8_SRGB;
+        auto mr = eng::renderer::ModelRenderer::create(**dev, u8(ENG_TEST_SHADER_LIB_DIR), format, *model, *inst,
+                                                       eng::renderer::EnvironmentDesc{}, diags);
+        REQUIRE_MESSAGE(mr.has_value(), (mr ? std::string() : mr.error().message));
+        (*mr)->resize(kSize, kSize);
+        r::TextureDesc td;
+        td.width = td.height = kSize;
+        td.format = format;
+        td.usage = r::TextureUsage::RenderTarget | r::TextureUsage::CopySrc;
+        auto color = (*dev)->createTexture(td);
+        REQUIRE(color.has_value());
+        r::ICommandList& cmd = (*dev)->beginFrame();
+        eng::renderer::FrameParams fp;
+        fp.cameraPosition = {0, 0, 5};
+        fp.view = eng::scene::lookAt(fp.cameraPosition, {0, 0, 0}, {0, 1, 0});
+        fp.znear = 0.1f;
+        fp.proj = eng::scene::perspectiveRhZo(0.8f, 1.0f, fp.znear, 100.0f);
+        fp.gammaEncode = i == 0;
+        REQUIRE((*mr)->update(0.0, true).has_value());
+        eng::renderer::TransientPool pool(**dev);
+        eng::renderer::FrameGraph graph(**dev, pool);
+        r::ResourceState state = r::ResourceState::Undefined;
+        auto rec = (*mr)->addPasses(graph, graph.import("color", *color, &state, r::ResourceState::CopySrc), fp);
+        if (rec) {
+            rec = graph.execute(cmd);
+        }
+        REQUIRE_MESSAGE(rec.has_value(), (rec ? std::string() : rec.error().message));
+        REQUIRE((*dev)->submitAndWait().has_value());
+        auto img = (*dev)->readback(*color);
+        REQUIRE(img.has_value());
+        images[size_t(i)] = std::move(*img);
+        (*dev)->destroy(*color);
+    }
+    REQUIRE((*dev)->submitAndWait().has_value());
+    CHECK((*dev)->validationErrorCount() == 0);
+    return images;
+}
 
 } // namespace
 
@@ -646,61 +700,13 @@ TEST_CASE("plan F8 Task 11: r.Transmission.Splats changes nothing without glass;
 }
 
 TEST_CASE("an sRGB target gives the UNORM result where the coverage is 1 (engine internals)") {
-    namespace r = eng::rhi;
     Doc d;
     std::vector<Splat> stack; // eight opaque splats: coverage 1 around the centre
     for (int i = 0; i < 8; ++i) {
         stack.push_back({{0, 0, i * 0.1f}, {0.6f, 0.6f, 0.6f}, {0.2f + 0.05f * float(i), 0.7f, 0.4f}, 1.0f});
     }
     d.node({{"mesh", d.cloud(stack)}});
-    r::DeviceDesc dd;
-    dd.backend = g_desc.backend;
-    dd.warp = g_desc.warp;
-    dd.gpuValidation = g_desc.gpuValidation;
-    dd.d3d11FeatureLevelCap = g_desc.d3d11FeatureLevelCap;
-    auto dev = r::createDevice(dd);
-    REQUIRE(dev.has_value());
-    std::vector<eng::asset::Diagnostic> diags;
-    auto model = eng::asset::loadGltf(d.save("srgb"), eng::asset::LoadOptions{}, &diags);
-    REQUIRE(model.has_value());
-    auto inst = eng::scene::instantiate(*model, -1);
-    REQUIRE(inst.has_value());
-    eng::rhi::Image images[2];
-    for (const int i : {0, 1}) {
-        const r::Format format = i == 0 ? r::Format::RGBA8_UNORM : r::Format::RGBA8_SRGB;
-        auto mr = eng::renderer::ModelRenderer::create(**dev, u8(ENG_TEST_SHADER_LIB_DIR), format, *model, *inst,
-                                                       eng::renderer::EnvironmentDesc{}, diags);
-        REQUIRE_MESSAGE(mr.has_value(), (mr ? std::string() : mr.error().message));
-        (*mr)->resize(kSize, kSize);
-        r::TextureDesc td;
-        td.width = td.height = kSize;
-        td.format = format;
-        td.usage = r::TextureUsage::RenderTarget | r::TextureUsage::CopySrc;
-        auto color = (*dev)->createTexture(td);
-        REQUIRE(color.has_value());
-        r::ICommandList& cmd = (*dev)->beginFrame();
-        eng::renderer::FrameParams fp;
-        fp.cameraPosition = {0, 0, 5};
-        fp.view = eng::scene::lookAt(fp.cameraPosition, {0, 0, 0}, {0, 1, 0});
-        fp.znear = 0.1f;
-        fp.proj = eng::scene::perspectiveRhZo(0.8f, 1.0f, fp.znear, 100.0f);
-        fp.gammaEncode = i == 0;
-        REQUIRE((*mr)->update(0.0, true).has_value());
-        eng::renderer::TransientPool pool(**dev);
-        eng::renderer::FrameGraph graph(**dev, pool);
-        r::ResourceState state = r::ResourceState::Undefined;
-        auto rec = (*mr)->addPasses(graph, graph.import("color", *color, &state, r::ResourceState::CopySrc), fp);
-        if (rec) {
-            rec = graph.execute(cmd);
-        }
-        REQUIRE_MESSAGE(rec.has_value(), (rec ? std::string() : rec.error().message));
-        REQUIRE((*dev)->submitAndWait().has_value());
-        auto img = (*dev)->readback(*color);
-        REQUIRE(img.has_value());
-        images[i] = std::move(*img);
-        (*dev)->destroy(*color);
-    }
-    REQUIRE((*dev)->submitAndWait().has_value());
+    const std::array<eng::rhi::Image, 2> images = unormAndSrgb(d.save("srgb"));
     for (const auto& [x, y] : {std::pair{kMid, kMid}, {kMid - 8, kMid + 5}, {kMid + 12, kMid - 3}, {kMid, kMid + 15}}) {
         const size_t at = (size_t(y) * kSize + size_t(x)) * 4;
         CAPTURE(x);
@@ -710,7 +716,28 @@ TEST_CASE("an sRGB target gives the UNORM result where the coverage is 1 (engine
             CHECK(std::abs(int(images[0].rgba8[at + k]) - int(images[1].rgba8[at + k])) <= 2);
         }
     }
-    CHECK((*dev)->validationErrorCount() == 0);
+}
+
+TEST_CASE("plan F8 Task 11: a cloud behind glass keeps its display colour on an sRGB target too (engine internals)") {
+    // Dark red: there the curves of the two targets, gamma 2.2 and sRGB, are furthest apart. All three values fall next to a
+    // step of the copy, which holds linear colour in 8 bits.
+    constexpr std::array<float, 3> kColor{0.15f, 0.7f, 0.4f};
+    Doc d;
+    std::vector<Splat> stack;
+    for (int i = 0; i < 6; ++i) {
+        stack.push_back({{0, 0, 0.02f * float(i)}, {0.3f, 0.3f, 0.3f}, kColor, 1.0f});
+    }
+    d.node({{"mesh", d.cloud(stack)}, {"translation", {0, 0, -1}}});
+    addGlass(d);
+    const std::array<eng::rhi::Image, 2> images = unormAndSrgb(d.save("srgb_glass"));
+    for (const eng::rhi::Image& image : images) {
+        const size_t at = (size_t(kMid) * kSize + size_t(kMid)) * 4;
+        CAPTURE(&image - images.data());
+        for (size_t k = 0; k < 3; ++k) {
+            CAPTURE(k);
+            CHECK(std::abs(double(image.rgba8[at + k]) - 255.0 * double(kColor[k])) <= 2.0);
+        }
+    }
 }
 
 TEST_CASE("a mesh-only scene records no splat work") {
