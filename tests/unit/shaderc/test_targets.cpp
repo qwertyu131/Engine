@@ -1,5 +1,5 @@
 // shaderc: one trivial shader (shaders/test/triangle.hlsl) through all 7 targets (plan F1 Task 2); the units, blocks and
-// orientation of the GLSL ES targets (plan F10 Task 3).
+// orientation of the GLSL ES targets (plan F10 Task 3); how textures and samplers are bound (Task 4).
 #include "Compiler.h"
 #include "Process.h"
 #include "Targets.h"
@@ -70,6 +70,10 @@ struct ResourceRow {
     std::string glslName;
     std::vector<GlslUnitRow> glslUnits;
     int glslBlock = -1;
+    // The words of the JSON (engine/rhi/ShaderLibrary.cpp reads them); "-" = the field is not there.
+    std::string dim;
+    std::string sample;
+    std::string nonFiltering;
 };
 
 struct ReflectionRows {
@@ -108,6 +112,9 @@ Compiled compile(const std::string& file, const std::string& entry, const std::s
         row.name = j.at("name");
         row.glslName = j.at("targetBinding").value("glslName", std::string());
         row.glslBlock = j.value("glslBlock", -1);
+        row.dim = j.value("dim", "-");
+        row.sample = j.value("sample", "-");
+        row.nonFiltering = j.contains("nonFiltering") ? j.at("nonFiltering").dump() : "-";
         for (const auto& u : j.value("glslUnits", nlohmann::json::array())) {
             row.glslUnits.push_back({u.at("uniform"), u.at("sampler"), u.at("unit")});
         }
@@ -122,6 +129,7 @@ Compiled compile(const std::string& file, const std::string& entry, const std::s
 }
 
 const std::string kGlslFixture = "tests/unit/shaderc/data/glsl_bindings.hlsl";
+const std::string kSamplingFixture = "tests/unit/shaderc/data/sampling_types.hlsl";
 
 } // namespace
 
@@ -358,6 +366,96 @@ TEST_CASE("glsl es320: a graphics shader with more storage blocks than its stage
     auto vs = compile(kGlslFixture, "VSTooMany", "glsl-es320", {});
     CHECK_FALSE(vs.ok);
     CHECK(vs.error == "target glsl-es320: VSTooMany needs 6 storage blocks > 5 of the vertex stage");
+}
+
+TEST_CASE("glsl: a storage image in a graphics stage is an error") {
+    // The image units of the two stages are both counted from 0, so a program could bind two images to one unit.
+    for (const auto& [entry, stage] : {std::pair{"PSImage", "fragment"}, std::pair{"VSImage", "vertex"}}) {
+        CAPTURE(entry);
+        auto r = compile(kGlslFixture, entry, "glsl-es320", {{"TIER", 1}});
+        CHECK_FALSE(r.ok);
+        CHECK(r.error == std::string("target glsl-es320 does not support storage images in the ") + stage + " stage (TIER=1)");
+    }
+}
+
+// --- how textures and samplers are bound (plan F10 Task 4) --------------------------------------------
+
+TEST_CASE("wgsl reflection: dimension, sample type, sampler type") {
+    auto r = compile("shaders/pbr/pbr.hlsl", "PSMain", "wgsl", {{"TIER", 1}});
+    REQUIRE_MESSAGE(r.ok, r.error);
+    const auto& refl = r.reflection;
+    CHECK(refl.find("specularEnvTexture").dim == "cube");
+    CHECK(refl.find("specularEnvTexture").sample == "float");
+    CHECK(refl.find("baseColorTexture").dim == "2d");
+    CHECK(refl.find("baseColorTexture").sample == "float");
+    CHECK(refl.find("shadowAtlas").sample == "unfilterable-float");
+    CHECK(refl.find("ssaoTexture").sample == "unfilterable-float");
+    CHECK(refl.find("shadowSampler").nonFiltering == "true");
+    CHECK(refl.find("envSampler").nonFiltering == "false");
+}
+
+TEST_CASE("wgsl: an unfilterable texture with a filtering sampler is an error that names both") {
+    auto r = compile("tests/unit/shaderc/data/linear_depth.hlsl", "PSMain", "wgsl", {});
+    CHECK_FALSE(r.ok);
+    CHECK(r.error == "target wgsl: PSMain reads the one-channel texture depth (unfilterable) with the sampler linearClamp, "
+                     "which filters color");
+}
+
+TEST_CASE("web targets: the binding types of every spelling, in every stage") {
+    for (const char* target : {"wgsl", "glsl-es300", "glsl-es320"}) {
+        CAPTURE(target);
+        auto r = compile(kSamplingFixture, "PSTypes", target, {});
+        REQUIRE_MESSAGE(r.ok, r.error);
+        const auto check = [&](const std::string& name, const std::string& dim, const std::string& sample,
+                               const std::string& nonFiltering) {
+            CAPTURE(name);
+            const auto& x = r.reflection.find(name);
+            CHECK(x.dim == dim);
+            CHECK(x.sample == sample);
+            CHECK(x.nonFiltering == nonFiltering);
+        };
+        for (const char* name : {"one", "oneHalf", "oneUnorm", "oneVector"}) {
+            check(name, "2d", "unfilterable-float", "-");
+        }
+        check("oneCube", "cube", "unfilterable-float", "-");
+        for (const char* name : {"two", "four", "noTemplate"}) {
+            check(name, "2d", "float", "-");
+        }
+        check("ids", "2d", "uint", "-");
+        check("ids4", "2d", "uint", "-");
+        check("nearestOne", "-", "-", "true");
+        check("filtering", "-", "-", "false");
+
+        auto vs = compile(kSamplingFixture, "VSTypes", target, {});
+        REQUIRE_MESSAGE(vs.ok, vs.error);
+        CHECK(vs.reflection.find("one").sample == "unfilterable-float");
+        CHECK(vs.reflection.find("four").sample == "float");
+        CHECK(vs.reflection.find("nearestOne").nonFiltering == "true");
+        if (target != std::string("glsl-es300")) { // no compute shaders
+            auto cs = compile(kSamplingFixture, "CSTypes", target, {});
+            REQUIRE_MESSAGE(cs.ok, cs.error);
+            CHECK(cs.reflection.find("one").sample == "unfilterable-float");
+            CHECK(cs.reflection.find("two").sample == "float");
+            CHECK(cs.reflection.find("result").dim == "-");
+        }
+    }
+    // The other targets do not get the fields.
+    auto spirv = compile(kSamplingFixture, "PSTypes", "spirv", {});
+    REQUIRE_MESSAGE(spirv.ok, spirv.error);
+    CHECK(spirv.reflection.find("one").dim == "-");
+    CHECK(spirv.reflection.find("one").sample == "-");
+    CHECK(spirv.reflection.find("nearestOne").nonFiltering == "-");
+}
+
+TEST_CASE("wgsl: a texture type without a word in the reflection is an error, not a guess") {
+    for (const auto& [entry, what] : {std::pair{"PSInt", "signedIds (texture2d:<int>)"},
+                                      std::pair{"PSMultisample", "samples (texture2dms:<float4>)"},
+                                      std::pair{"PSAlias", "alias (depthtexture)"}}) {
+        CAPTURE(entry);
+        auto r = compile(kSamplingFixture, entry, "wgsl", {});
+        CHECK_FALSE(r.ok);
+        CHECK(r.error == std::string("target wgsl: ") + entry + " reads a texture whose type has no bind group layout: " + what);
+    }
 }
 
 } // TEST_SUITE

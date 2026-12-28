@@ -125,6 +125,7 @@ if(ENG_BUILD_SHADERC)
     add_test(NAME unit.shaderc COMMAND shaderc_unit_tests --test-suite=shaderc --no-version=true)
     set_tests_properties(unit.shaderc PROPERTIES
         SKIP_RETURN_CODE 77
+        TIMEOUT 5400 # 2827.8 s on the machine at 100 % CPU (plan F10 Task 3), 683 s when it was quieter
         FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
     # CLI exit codes (0 ok / 1 failure / 2 usage or tool missing), outputs under a non-ASCII path.
@@ -282,6 +283,7 @@ if(TARGET shaders)
     target_compile_definitions(rhi_unit_tests PRIVATE ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
         ENG_TEST_RHI_SHADER_DIR="${ENG_RHI_TEST_SHADER_DIR}"
         ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_RHI_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/rhi/data"
         ENG_TEST_CAPS_DIR="${PROJECT_SOURCE_DIR}/docs/caps")
     add_dependencies(rhi_unit_tests shaders rhi_test_shaders)
     if(MSVC)

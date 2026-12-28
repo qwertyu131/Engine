@@ -85,6 +85,7 @@ private:
     std::expected<void, std::string> toDxbcCross(CompileResult& out);
     std::expected<void, std::string> toDxbcDirect(CompileResult& out);
     std::expected<void, std::string> checkTargetFeatures() const;
+    std::expected<void, std::string> addSampling(const std::vector<uint32_t>& userTypes);
     // DXBC shader model (plan F2 Task 7): "4_0" with TIER=0 (D3D11 FL10_x = T0), else "5_0" (FL11_x).
     const char* dxbcShaderModel() const;
 
@@ -455,7 +456,8 @@ const char* Job::dxbcShaderModel() const {
 // Features a target cannot express are rejected here, by name, instead of emitting a shader that a
 // validator or the driver rejects later (Review Focus 2):
 //   GLSL ES 3.00 (T0: GLES 3.0 / WebGL2): no storage buffers, no storage images, no compute.
-//   GLSL ES (both): no unbounded arrays. toGlsl() counts the texture units and the storage blocks.
+//   GLSL ES (both): no storage images in the graphics stages: the two stages are compiled apart, so both would start at
+//   image unit 0. No unbounded arrays. toGlsl() counts the texture units and the storage blocks.
 //   WGSL (WebGPU): no read-write storage in the vertex stage; no resource arrays (binding_array is
 //   not core WGSL).
 std::expected<void, std::string> Job::checkTargetFeatures() const {
@@ -486,6 +488,10 @@ std::expected<void, std::string> Job::checkTargetFeatures() const {
             if (r.arraySize == 0) {
                 return unsupported("unbounded resource arrays");
             }
+            if (r.image && req_.stage != Stage::Compute) {
+                return unsupported(std::string("storage images in the ") +
+                                   (req_.stage == Stage::Vertex ? "vertex" : "fragment") + " stage");
+            }
         }
     }
     if (req_.target == Target::WGSL) {
@@ -497,6 +503,29 @@ std::expected<void, std::string> Job::checkTargetFeatures() const {
                 return unsupported("resource arrays");
             }
         }
+    }
+    return {};
+}
+
+// The web targets need the kind of every texture and sampler (plan F10 Task 4). WebGPU has explicit bind group layouts, so
+// what no layout can describe is an error here.
+std::expected<void, std::string> Job::addSampling(const std::vector<uint32_t>& userTypes) {
+    auto conflict = reflectSampling(refl_, spirv_, userTypes);
+    if (!conflict) {
+        return std::unexpected(conflict.error());
+    }
+    if (req_.target != Target::WGSL) {
+        return {};
+    }
+    const std::string reads = "target wgsl: " + req_.entry + " reads ";
+    for (const Resource& r : refl_.resources) {
+        if (r.kind == "texture" && (r.dim.empty() || r.sample.empty())) {
+            return std::unexpected(reads + "a texture whose type has no bind group layout: " + r.name + " (" + r.userType + ")");
+        }
+    }
+    if (const auto& c = *conflict) {
+        return std::unexpected(reads + "the one-channel texture " + c->unfilterable + " (unfilterable) with the sampler " +
+                               c->sampler + ", which filters " + c->filterable);
     }
     return {};
 }
@@ -530,8 +559,9 @@ std::expected<CompileResult, std::string> Job::run() {
     }
     spirvBytes_ = std::move(*spv);
     spirv_ = toWords(spirvBytes_);
-    std::vector<uint32_t> semantics;
-    if (req_.stage == Stage::Vertex) {
+    const bool web = req_.target == Target::WGSL || req_.target == Target::GLSL_ES300 || req_.target == Target::GLSL_ES320;
+    std::vector<uint32_t> semantics; // a module of its own: -fspv-reflect would change the output
+    if (req_.stage == Stage::Vertex || web) {
         auto sem = dxc({"-spirv", "-fspv-target-env=vulkan1.1", "-fspv-reflect", "-Fo"}, "reflect.spv");
         if (!sem) {
             return std::unexpected(sem.error());
@@ -551,6 +581,11 @@ std::expected<CompileResult, std::string> Job::run() {
     }
     if (auto f = checkTargetFeatures(); !f) {
         return std::unexpected(f.error());
+    }
+    if (web) {
+        if (auto s = addSampling(semantics); !s) {
+            return std::unexpected(s.error());
+        }
     }
 
     CompileResult out;

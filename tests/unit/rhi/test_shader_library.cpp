@@ -309,6 +309,27 @@ TEST_CASE("reflection: how a texture and a sampler are bound; defaults without t
     }
 }
 
+// data/taa.PSMain.spirv.refl.json: what shaderc wrote for shaders/post/taa.hlsl in F8, before those fields existed.
+TEST_CASE("reflection: a stored F8 file without the web fields loads with the defaults (plan F10 Task 4)") {
+    std::ifstream in(pathFromUtf8(ENG_TEST_RHI_DATA_DIR) / "taa.PSMain.spirv.refl.json", std::ios::binary);
+    REQUIRE(in.good());
+    const std::vector<uint8_t> json{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    auto r = parseShaderReflection(json, "PSMain", "F8 file");
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    REQUIRE(r->resources.size() == 7);
+    CHECK(r->resources[2].name == "sceneDepth");
+    CHECK(r->resources[2].binding == 2);
+    CHECK(r->resources[6].kind == "sampler");
+    for (const ReflectedResource& x : r->resources) {
+        CAPTURE(x.name);
+        CHECK((x.dim == TextureDim::Unknown));
+        CHECK((x.sample == TextureSample::Unknown));
+        CHECK_FALSE(x.nonFiltering);
+        CHECK(x.glslUnits.empty());
+        CHECK(x.glslBlock == -1);
+    }
+}
+
 TEST_CASE("a backend that is not in the build is exit 3 (plan F10 Task 2)") {
     for (const Backend b : {Backend::GLES, Backend::WebGPU}) {
         CAPTURE(toString(b));

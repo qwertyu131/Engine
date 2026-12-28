@@ -1,0 +1,88 @@
+{
+  "entry": "PSMain",
+  "pushConstants": null,
+  "renderTargets": 1,
+  "resources": [
+    {
+      "arraySize": 1,
+      "index": 0,
+      "kind": "cbuffer",
+      "name": "Taa",
+      "sizeBytes": 32,
+      "space": 0,
+      "targetBinding": {
+        "binding": 0,
+        "set": 0
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 1,
+      "kind": "texture",
+      "name": "sceneColor",
+      "space": 0,
+      "targetBinding": {
+        "binding": 1,
+        "set": 0
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 2,
+      "kind": "texture",
+      "name": "sceneDepth",
+      "space": 0,
+      "targetBinding": {
+        "binding": 2,
+        "set": 0
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 3,
+      "kind": "texture",
+      "name": "motionVectors",
+      "space": 0,
+      "targetBinding": {
+        "binding": 3,
+        "set": 0
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 4,
+      "kind": "texture",
+      "name": "reactiveMask",
+      "space": 0,
+      "targetBinding": {
+        "binding": 4,
+        "set": 0
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 5,
+      "kind": "texture",
+      "name": "historyColor",
+      "space": 0,
+      "targetBinding": {
+        "binding": 5,
+        "set": 0
+      }
+    },
+    {
+      "arraySize": 1,
+      "index": 6,
+      "kind": "sampler",
+      "name": "linearClamp",
+      "space": 0,
+      "targetBinding": {
+        "binding": 6,
+        "set": 0
+      }
+    }
+  ],
+  "stage": "fs",
+  "target": "spirv",
+  "vertexInputs": []
+}

@@ -141,6 +141,79 @@ std::expected<Reflection, std::string> reflectSpirv(const std::vector<uint32_t>&
     }
 }
 
+namespace {
+
+// The components of a texture type as DXC writes it in lower case: "texture2d:<float4>", "texture2d" (float4),
+// "texture2d:<unorm float>". 0: not one of these, e.g. the name of a typedef.
+uint32_t componentsOf(const std::string& userType) {
+    static const std::regex type(R"(texture\w+(:<\s*(?:[us]norm\s+)?(?:float|half|uint|int|min\d+(?:float|int|uint))([1-4]?)\s*>)?)");
+    std::smatch m;
+    if (!std::regex_match(userType, m, type)) {
+        return 0;
+    }
+    return !m[1].matched ? 4 : m[2].length() == 0 ? 1 : static_cast<uint32_t>(m[2].str()[0] - '0');
+}
+
+} // namespace
+
+std::expected<std::optional<SamplerConflict>, std::string>
+reflectSampling(Reflection& r, const std::vector<uint32_t>& spirv, const std::vector<uint32_t>& userTypes) {
+    try {
+        std::map<std::pair<uint32_t, uint32_t>, std::string> typeAt; // the ids of the two modules differ, the bindings do not
+        const spirv_cross::Compiler user(userTypes);
+        for (const auto& t : user.get_shader_resources().separate_images) {
+            typeAt[{user.get_decoration(t.id, spv::DecorationDescriptorSet), user.get_decoration(t.id, spv::DecorationBinding)}] =
+                user.get_decoration_string(t.id, spv::DecorationUserTypeGOOGLE);
+        }
+
+        spirv_cross::Compiler comp(spirv);
+        std::map<uint32_t, Resource*> byId;
+        for (Resource& x : r.resources) {
+            byId[x.spirvId] = &x;
+            if (x.kind != "texture") {
+                continue;
+            }
+            const auto& image = comp.get_type_from_variable(x.spirvId).image;
+            if (!image.arrayed && !image.ms) {
+                x.dim = image.dim == spv::Dim2D ? "2d" : image.dim == spv::DimCube ? "cube" : "";
+            }
+            x.userType = typeAt[{x.space, x.index}];
+            const auto base = comp.get_type(image.type).basetype;
+            const uint32_t components = componentsOf(x.userType);
+            if (base == spirv_cross::SPIRType::UInt) {
+                x.sample = "uint";
+            } else if (components > 0 && (base == spirv_cross::SPIRType::Float || base == spirv_cross::SPIRType::Half)) {
+                x.sample = components == 1 ? "unfilterable-float" : "float";
+            }
+        }
+
+        comp.build_dummy_sampler_for_combined_images(); // required for a texture that is read without a sampler
+        comp.build_combined_image_samplers();
+        std::map<Resource*, std::pair<std::set<std::string>, std::set<std::string>>> readBy; // unfilterable, other textures
+        for (const auto& c : comp.get_combined_image_samplers()) {
+            const auto texture = byId.find(c.image_id), sampler = byId.find(c.sampler_id);
+            if (texture != byId.end() && sampler != byId.end()) {
+                auto& [unfilterable, others] = readBy[sampler->second];
+                (texture->second->sample == "unfilterable-float" ? unfilterable : others).insert(texture->second->name);
+            }
+        }
+        std::optional<SamplerConflict> conflict;
+        for (Resource& x : r.resources) {
+            if (x.kind != "sampler") {
+                continue;
+            }
+            const auto& [unfilterable, others] = readBy[&x];
+            x.nonFiltering = !unfilterable.empty() && others.empty();
+            if (!conflict && !unfilterable.empty() && !others.empty()) {
+                conflict = SamplerConflict{x.name, *unfilterable.begin(), *others.begin()};
+            }
+        }
+        return conflict;
+    } catch (const std::exception& e) {
+        return std::unexpected(std::string("reflection of the samplers failed: ") + e.what());
+    }
+}
+
 std::map<RegisterKey, uint32_t> d3d11FlatRegisters(const Reflection& r, const std::vector<RegisterKey>& extra) {
     std::set<RegisterKey> used;
     for (const Resource& x : r.resources) {
@@ -260,6 +333,15 @@ nlohmann::json toJson(const Reflection& r, Stage stage, const std::string& entry
         }
         if (x.glslBlock) {
             e["glslBlock"] = *x.glslBlock;
+        }
+        if (!x.dim.empty()) {
+            e["dim"] = x.dim;
+        }
+        if (!x.sample.empty()) {
+            e["sample"] = x.sample;
+        }
+        if (x.nonFiltering) {
+            e["nonFiltering"] = *x.nonFiltering;
         }
         j["resources"].push_back(std::move(e));
     }

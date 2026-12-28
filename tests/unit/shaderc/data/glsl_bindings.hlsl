@@ -5,6 +5,7 @@
 //   VSBlocks     5 storage blocks: a vertex shader has the bindings 3..7
 //   VSTooMany    6 storage blocks
 //   CSBlocks     8 storage blocks and a storage image: a compute shader counts from 0
+//   PSImage, VSImage   a storage image in a graphics stage: refused
 cbuffer Second : register(b9, space1)
 {
     float4 second;
@@ -55,6 +56,18 @@ float4 VSBlocks(float4 pos : POSITION, uint i : SV_VertexID) : SV_Position
 float4 VSTooMany(float4 pos : POSITION, uint i : SV_VertexID) : SV_Position
 {
     return VSBlocks(pos, i) + float4(buffer5[i]);
+}
+
+float4 PSImage(float4 pos : SV_Position) : SV_Target0
+{
+    image[uint2(pos.xy)] = first;
+    return first;
+}
+
+float4 VSImage(float4 pos : POSITION, uint i : SV_VertexID) : SV_Position
+{
+    image[uint2(i, 0)] = first;
+    return pos;
 }
 
 [numthreads(1, 1, 1)]
