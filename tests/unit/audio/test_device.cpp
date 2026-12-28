@@ -430,7 +430,9 @@ TEST_CASE("another default output while suspended: opened, but silent until resu
     auto [audio, fake] = make();
     REQUIRE(audio);
     audio->suspend();
-    fake->changeList({kOut3, kOut2});
+    DeviceInfo out1 = kOut1;
+    out1.isDefault = false;
+    fake->changeList({out1, kOut3});
     updates(*audio, 130);
     CHECK(fake->outputOpens == 2);
     CHECK(audio->state() == DeviceState::Suspended);
