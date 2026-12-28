@@ -34,7 +34,7 @@ public:
         for (size_t i = 0; i < items.size(); ++i) {
             items_[static_cast<size_t>(tail + i) & (N - 1)] = items[i];
         }
-        tail_.store(tail + items.size(), std::memory_order_relaxed);
+        tail_.store(tail + items.size(), std::memory_order_release);
         return true;
     }
 
