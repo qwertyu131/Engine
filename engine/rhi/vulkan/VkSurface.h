@@ -6,6 +6,7 @@
 #include <volk.h>
 
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -34,8 +35,10 @@ SurfaceSupport querySurfaceSupport(std::span<const VkExtensionProperties> availa
 void appendSurfaceExtensions(const SurfaceSupport& s, std::vector<const char*>& extensions);
 
 // Looks at desc.windowSystem before any Vulkan call: Error{2} when it names no window system of Vulkan on this platform,
-// Error{3} with the extension name when the loader lacks it.
-Result<VkSurfaceKHR> createSurface(VkInstance instance, const SurfaceSupport& s, const SwapchainDesc& desc);
+// Error{3} with the extension name when the loader lacks it. `vkError` makes the error of a failed Vulkan call
+// (VulkanDevice::vkError: device loss, validation messages).
+Result<VkSurfaceKHR> createSurface(VkInstance instance, const SurfaceSupport& s, const SwapchainDesc& desc,
+                                   const std::function<Error(const char* what, VkResult r)>& vkError);
 
 // The size of the swapchain images: currentExtent, or the wanted size clamped to the surface's limits when the surface has no
 // size of its own (currentExtent 0xFFFFFFFF, Wayland).

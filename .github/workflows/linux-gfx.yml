@@ -61,6 +61,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
+      # The ctest entries of all shards together; a shard fails when the tree registers fewer. Raise it with new tests.
+      MIN_TESTS_TOTAL: 188
+      # CMAKE_CXX_SCAN_FOR_MODULES=OFF: the project has no C++ modules, and for C++20 sources CMake would run a scan step per
+      # file with Ninja and clang (policy CMP0155).
       CONFIGURE: >-
         cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20
         -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_TEST_TIMEOUT_SCALE=3 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
@@ -115,6 +119,7 @@ jobs:
         shell: bash
         timeout-minutes: 30 # below the job's limit, so that the next steps still report
         run: |
+          ctest --preset linux-clang -C Debug -N > ctest-all.log
           ctest --preset linux-clang -C Debug -N -I "${{ matrix.shard }},,8" > ctest-list.log
           ctest --preset linux-clang -C Debug -j 4 -I "${{ matrix.shard }},,8" --output-junit "$PWD/junit.xml" 2>&1 | tee ctest.log
       - name: The end of the ctest log when there is no result file
@@ -132,8 +137,9 @@ jobs:
         run: |
           summary=$(python3 scripts/ci/check_junit.py junit.xml --min-tests 23) && ok=0 || ok=$?
           printf '%s\n' "$summary"
+          vulkaninfo --summary 2>/dev/null | grep '^VK_LAYER_KHRONOS_validation ' > layer.log || ok=1
           python3 - "$summary" <<'PY' || ok=1
-          import collections, re, sys, xml.etree.ElementTree as ET
+          import collections, os, re, sys, xml.etree.ElementTree as ET
           cases = list(ET.parse("junit.xml").getroot().iter("testcase"))
           shapes = collections.Counter(f"{c.get('status')}: {' '.join(c.keys())} > {' '.join(e.tag for e in c)}" for c in cases)
           adapters = collections.Counter(a for c in cases
@@ -141,7 +147,11 @@ jobs:
           listed = re.findall(r"^ *Test +#\d+: (\S+)", open("ctest-list.log").read(), re.M)
           missing = sorted(set(listed) - {c.get("name") for c in cases})
           slow = sorted(cases, key=lambda c: -float(c.get("time")))[:12]
-          lines = [sys.argv[1], f"{len(listed)} tests in this shard, not in junit.xml: {missing or 'none'}"]
+          total = len(re.findall(r"^ *Test +#\d+: ", open("ctest-all.log").read(), re.M))
+          minimum = int(os.environ["MIN_TESTS_TOTAL"])
+          layer = " ".join(open("layer.log").read().split())
+          lines = [sys.argv[1], f"{len(listed)} tests in this shard, not in junit.xml: {missing or 'none'}",
+                   f"{total} tests in all shards, at least {minimum} expected", f"layer: {layer or 'missing'}"]
           lines += [f"{n} x {a}" for a, n in adapters.items()] + [f"{n} x {s}" for s, n in shapes.items()]
           lines += [f"{float(c.get('time')):.0f} s {c.get('name')}" for c in slow]
           text = "\n".join(lines).replace("%", "%25").replace("\n", "%0A")
@@ -149,7 +159,11 @@ jobs:
           wrong = [a for a in adapters if "llvmpipe" not in a]
           if wrong:
               print(f"::error title=ctest::not llvmpipe: {wrong}")
-          sys.exit(bool(wrong or missing or not listed))
+          if not adapters:
+              print("::error title=ctest::no test of this shard printed its adapter")
+          if total < minimum:
+              print(f"::error title=ctest::{total} tests are registered, expected at least {minimum}")
+          sys.exit(bool(wrong or missing or not listed or not adapters or total < minimum or not layer))
           PY
           exit "$ok"
       - name: The shader library, SPIR-V and MSL, and the library of the build

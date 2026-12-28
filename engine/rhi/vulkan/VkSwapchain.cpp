@@ -52,13 +52,9 @@ Result<SwapchainHandle> VulkanDevice::createSwapchain(const SwapchainDesc& desc)
         return std::unexpected(Error{kExitUsage, std::string("vulkan: swapchain format ") + toString(desc.format) +
                                                      " not supported (RGBA8 / BGRA8 UNORM or SRGB)"});
     }
-    auto surface = createSurface(instance_, surfaceSupport_, desc);
+    auto surface = createSurface(instance_, surfaceSupport_, desc,
+                                 [this](const char* what, VkResult r) { return vkError(what, r); });
     if (!surface) {
-        if (validationErrors_.load() > 0) { // as vkError
-            Error e = validationError();
-            e.message = surface.error().message + "; " + e.message;
-            return std::unexpected(std::move(e));
-        }
         return std::unexpected(surface.error());
     }
     sc.surface = *surface;

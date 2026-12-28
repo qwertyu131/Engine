@@ -24,14 +24,14 @@ Error surfaceMissing(const char* extension) {
 }
 
 #if defined(VK_USE_PLATFORM_WIN32_KHR)
-Result<VkSurfaceKHR> createWin32Surface(VkInstance instance, const SwapchainDesc& desc) {
+Result<VkSurfaceKHR> createWin32Surface(VkInstance instance, const SwapchainDesc& desc,
+                                        const std::function<Error(const char* what, VkResult r)>& vkError) {
     VkWin32SurfaceCreateInfoKHR ci{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
     ci.hinstance = GetModuleHandleW(nullptr);
     ci.hwnd = static_cast<HWND>(desc.nativeWindow);
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     if (const VkResult r = vkCreateWin32SurfaceKHR(instance, &ci, nullptr, &surface); r != VK_SUCCESS) {
-        return std::unexpected(
-            Error{kExitDeviceLost, std::string("vulkan: vkCreateWin32SurfaceKHR failed: ") + vkResultString(r)});
+        return std::unexpected(vkError("vkCreateWin32SurfaceKHR", r));
     }
     return surface;
 }
@@ -68,7 +68,8 @@ void appendSurfaceExtensions(const SurfaceSupport& s, std::vector<const char*>& 
     }
 }
 
-Result<VkSurfaceKHR> createSurface([[maybe_unused]] VkInstance instance, const SurfaceSupport& s, const SwapchainDesc& desc) {
+Result<VkSurfaceKHR> createSurface([[maybe_unused]] VkInstance instance, const SurfaceSupport& s, const SwapchainDesc& desc,
+                                   [[maybe_unused]] const std::function<Error(const char* what, VkResult r)>& vkError) {
     WindowSystem system = desc.windowSystem;
 #if defined(_WIN32)
     if (system == WindowSystem::Default) {
@@ -93,7 +94,7 @@ Result<VkSurfaceKHR> createSurface([[maybe_unused]] VkInstance instance, const S
     }
 #if defined(VK_USE_PLATFORM_WIN32_KHR)
     if (system == WindowSystem::Win32) {
-        return createWin32Surface(instance, desc);
+        return createWin32Surface(instance, desc, vkError);
     }
 #endif
     // The xcb and Wayland surfaces come with the Linux windows (plan F12 Task 7).

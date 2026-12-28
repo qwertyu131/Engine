@@ -3,9 +3,12 @@ fixed time. No viewer runs here: the counter, the window and PostMessageW are re
 import contextlib
 import importlib.util
 import io
+import os
 import re
+import subprocess
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 SOURCE = REPO / "tests" / "viewer" / "run_viewer.py"
@@ -91,6 +94,44 @@ class MarkedMouseTest(unittest.TestCase):
         text = (REPO / "include" / "engine" / "Window.h").read_text(encoding="utf-8")
         self.assertIn("kMarkedMouse = uint64_t{1} << 32;", text)
         self.assertEqual(load().MOUSE_MARK, 1 << 32)
+
+
+class ExitWaitTest(unittest.TestCase):
+    """run() waits 60 s for the viewer to exit, times ENG_TEST_TIMEOUT_SCALE (a loaded machine needs more)."""
+
+    def exit_wait(self, scale):
+        """The timeout of the wait for the viewer's exit, with the environment variable set to `scale` (None: unset)."""
+        env = {k: v for k, v in os.environ.items() if k != "ENG_TEST_TIMEOUT_SCALE"}
+        if scale is not None:
+            env["ENG_TEST_TIMEOUT_SCALE"] = scale
+        with mock.patch.dict(os.environ, env, clear=True):
+            rv = load()
+        rv.pinned = lambda cmd: cmd
+        rv.drive_viewer = lambda _pid: None
+        waits = []
+
+        class Viewer:
+            pid, returncode, stdout = 1, 0, io.StringIO("")
+
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def wait(self, timeout):
+                waits.append(timeout)
+                raise subprocess.TimeoutExpired("viewer", timeout)
+
+        out = io.StringIO()
+        with mock.patch.object(rv.subprocess, "Popen", Viewer), contextlib.redirect_stdout(out):
+            self.assertEqual(rv.run(["viewer"]), (None, ""))
+        self.assertIn(f"HANG: viewer did not exit within {waits[0]} s", out.getvalue())
+        return waits
+
+    def test_default(self):
+        self.assertEqual(self.exit_wait(None), [60])
+        self.assertEqual(self.exit_wait("1"), [60])
+
+    def test_scaled(self):
+        self.assertEqual(self.exit_wait("3"), [180])
 
 
 class DropLogTest(unittest.TestCase):
