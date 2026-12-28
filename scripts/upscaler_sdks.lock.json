@@ -10,53 +10,113 @@
         "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_dx12.dll",
         "size": 57664272,
         "blob": "6d01d9f52c412fc336350f04e948eb1bee196a38",
-        "sha256": null,
+        "sha256": "aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace",
         "dest": "fsr/bin/amd_fidelityfx_upscaler_dx12.dll"
       },
       {
         "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_vk.dll",
         "size": 36135696,
         "blob": "9e2fade37c51fc2fd6323218bf3d736969e9dd2a",
-        "sha256": null,
+        "sha256": "4a7e895af6e0b615d40a84d59eb8c2b1054ad91cdd0c739567940270d51bdab7",
         "dest": "fsr/bin/amd_fidelityfx_upscaler_vk.dll"
       },
       {
         "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll",
         "size": 39184,
         "blob": "f1afee09dd3bcded005c722b1e94befb3ee3f9e6",
-        "sha256": null,
+        "sha256": "e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb",
         "dest": "fsr/bin/amd_fidelityfx_loader_dx12.dll"
       },
       {
         "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_vk.dll",
         "size": 39184,
         "blob": "fb9877780927cd41ee0a25d5cd9314da118ddd27",
-        "sha256": null,
+        "sha256": "38a56a01fb3565c0757d9f5c1e4e69de4b65e5f2e5769b323b200dc1f142bab9",
         "dest": "fsr/bin/amd_fidelityfx_loader_vk.dll"
-      }
-    ],
-    "listings": [
-      {
-        "url": "https://api.github.com/repos/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/contents/Kits/FidelityFX/api/include?ref=7539ae8b6568ad29ed78a753404351daf3b5cca7",
-        "raw": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/api/include/",
-        "dest": "fsr/include/api/include/",
-        "names": null
       },
       {
-        "url": "https://api.github.com/repos/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/contents/Kits/FidelityFX/upscalers/include?ref=7539ae8b6568ad29ed78a753404351daf3b5cca7",
-        "raw": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/upscalers/include/",
-        "dest": "fsr/include/upscalers/include/",
-        "names": {
-          "ffx_upscale.h": 19576
-        }
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/api/include/dx12/ffx_api_dx12.h",
+        "size": 11323,
+        "blob": "1b711807c597630f4a8d2dfa2572a845c069829a",
+        "sha256": "c9afbc3c4c673723e9e5369a666f0ff54560543b5a93537f8ff453bf1c3bf530",
+        "dest": "fsr/include/api/include/dx12/ffx_api_dx12.h"
       },
       {
-        "url": "https://api.github.com/repos/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/contents/Kits/FidelityFX/docs?ref=7539ae8b6568ad29ed78a753404351daf3b5cca7",
-        "raw": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/docs/",
-        "dest": "fsr/",
-        "names": {
-          "license.md": null
-        }
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/api/include/dx12/ffx_api_dx12.hpp",
+        "size": 1860,
+        "blob": "accebb1943d16c00dcc244fa4044e1d6cfb8d2f4",
+        "sha256": "a4f02dcf86ed5c05f76b3cb83d8b3410f0b8c96f5d6042e48cca30dd25bac7f2",
+        "dest": "fsr/include/api/include/dx12/ffx_api_dx12.hpp"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/api/include/ffx_api.h",
+        "size": 10848,
+        "blob": "d351c168edad86d0f7851bfd8ff5eb77be3667f0",
+        "sha256": "4d9dcf243ef5efbf03340a02f16b51a22053243a22e8a9a0b3ce91c26982b4bf",
+        "dest": "fsr/include/api/include/ffx_api.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/api/include/ffx_api.hpp",
+        "size": 5980,
+        "blob": "53879977a9d83853afeda48815d4187fa7ebc9dc",
+        "sha256": "af441486342abfeb189c5672f3216a28446b582ad314ec4e754b81e20bb8a840",
+        "dest": "fsr/include/api/include/ffx_api.hpp"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/api/include/ffx_api_loader.h",
+        "size": 2977,
+        "blob": "ac05ec4bbd5d338643825d81c0ffccd5fbbd1c3e",
+        "sha256": "18d1901dbbc881e8131b91c65ad44bb3b4a1de6c31435d5b75236f16727ba80e",
+        "dest": "fsr/include/api/include/ffx_api_loader.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/api/include/ffx_api_matrix_helpers.h",
+        "size": 3343,
+        "blob": "bb8a48231b03571d62c6b4d79381577f1c612cd1",
+        "sha256": "f37055b1980562b75295ac0ee3f4b60dd314c8c2f21a41b7d71d9f9070858bd5",
+        "dest": "fsr/include/api/include/ffx_api_matrix_helpers.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/api/include/ffx_api_matrix_helpers.hpp",
+        "size": 1923,
+        "blob": "901f708e7d32d7b8e08afc3cf4e86fd39922b725",
+        "sha256": "8f671dadf9e1267dd8a51d224e11b27656ddb9da51ef9524a177b89114548737",
+        "dest": "fsr/include/api/include/ffx_api_matrix_helpers.hpp"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/api/include/ffx_api_types.h",
+        "size": 13637,
+        "blob": "380c4c0a1bcc7eb9bb4097f1046de886f9f4c587",
+        "sha256": "53f07c113a9ba493f297656e4481b6539aed0afc9f3cc8da682aa477d270c46c",
+        "dest": "fsr/include/api/include/ffx_api_types.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/api/include/vk/ffx_api_vk.h",
+        "size": 12253,
+        "blob": "1bbe1d9e4c6ce1d5253399ced757a9104ea4ac9b",
+        "sha256": "09ac1855bc4c2f711243d6982909385072ca3f8d30db44d1a82ee5bd637832ad",
+        "dest": "fsr/include/api/include/vk/ffx_api_vk.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/api/include/vk/ffx_api_vk.hpp",
+        "size": 1866,
+        "blob": "be91bef567396ae335cfb0961f2fd6ab3bba992c",
+        "sha256": "7757c3ffa6b1e189bca5eec3b8c93aa8f802386642648a0dfeb8c2c52502e5ba",
+        "dest": "fsr/include/api/include/vk/ffx_api_vk.hpp"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/upscalers/include/ffx_upscale.h",
+        "size": 19576,
+        "blob": "9d4a3e5f6c60cf601c42bfb9953c6e1a1a481891",
+        "sha256": "13091e7fe5fd9c82b1fb7c044b9f08f664d9653f599d2ea500738709236fca4d",
+        "dest": "fsr/include/upscalers/include/ffx_upscale.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/docs/license.md",
+        "size": 65770,
+        "blob": "aef7adddbcf121c1f7f1248fe97de0f7f7a3d719",
+        "sha256": "32357259b965d6a8001e9e508ba60eda6034027c5923a7d226ffbaff813c2bfb",
+        "dest": "fsr/license.md"
       }
     ]
   },
@@ -70,21 +130,21 @@
         "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/rel/nvngx_dlss.dll",
         "size": 58956912,
         "blob": "23c4672e4a31ef303e8f98ff4f0d146bd1718ccf",
-        "sha256": null,
+        "sha256": "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e",
         "dest": "dlss/bin/nvngx_dlss.dll"
       },
       {
         "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/x64/nvsdk_ngx_d.lib",
         "size": 4090658,
         "blob": "0ce76bb837102e2c695e89eb1a3d3317811feadf",
-        "sha256": null,
+        "sha256": "bc43df9ec032004fde681d3e3afd01cde239e03a0125b822e88674c84287f99c",
         "dest": "dlss/lib/nvsdk_ngx_d.lib"
       },
       {
         "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/x64/nvsdk_ngx_d_dbg.lib",
         "size": 4266536,
         "blob": "0ca2927333fec119cd18460104946e6e3b7896c4",
-        "sha256": null,
+        "sha256": "3f804d50b0323baa2c4976c4c94e2454c4a3f9c6c04e7d1f2302392d5add0009",
         "dest": "dlss/lib/nvsdk_ngx_d_dbg.lib"
       },
       {
@@ -94,33 +154,83 @@
         "sha256": null,
         "dest": "dlss/bin/dev/nvngx_dlss.dll",
         "dev": true
-      }
-    ],
-    "listings": [
-      {
-        "url": "https://api.github.com/repos/NVIDIA/DLSS/contents/include?ref=9981c6350dc58c0ce21f024fd65e31e851c31689",
-        "raw": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/include/",
-        "dest": "dlss/include/",
-        "names": {
-          "nvsdk_ngx.h": null,
-          "nvsdk_ngx_defs.h": null,
-          "nvsdk_ngx_defs_vk.h": null,
-          "nvsdk_ngx_vk.h": null,
-          "nvsdk_ngx_params.h": null,
-          "nvsdk_ngx_loader.h": null,
-          "nvsdk_ngx_helpers.h": null,
-          "nvsdk_ngx_helpers_d3d.h": null,
-          "nvsdk_ngx_helpers_vk.h": null,
-          "nvsdk_ngx_helpers_cuda.h": null
-        }
       },
       {
-        "url": "https://api.github.com/repos/NVIDIA/DLSS/contents/?ref=9981c6350dc58c0ce21f024fd65e31e851c31689",
-        "raw": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/",
-        "dest": "dlss/",
-        "names": {
-          "LICENSE.txt": null
-        }
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx.h",
+        "size": 40289,
+        "blob": "ae6b49174049eed69cc377b2fffd3c901651f764",
+        "sha256": "dc38e7467cf415379c9d12ae1b6e4a494c453ed92720fb53e92aecb523e7b848",
+        "dest": "dlss/include/nvsdk_ngx.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_defs.h",
+        "size": 44313,
+        "blob": "807fa2475e90214f6846b9b4840be92e7bd66b5b",
+        "sha256": "ea23f33497cd274860d1c25a97644fce807dcb0037c594547203343103fad03e",
+        "dest": "dlss/include/nvsdk_ngx_defs.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_defs_vk.h",
+        "size": 3196,
+        "blob": "f02503e1ce90e5320053ca10883883ae71100136",
+        "sha256": "0a24d0861ace7d6b9362a67b7f08bea1b33ea123c5ce730b19133de8a891d031",
+        "dest": "dlss/include/nvsdk_ngx_defs_vk.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_helpers.h",
+        "size": 5317,
+        "blob": "e6a0f2581e1586240821afa7523a65a75654e847",
+        "sha256": "5bcbadfe7478b802cf6d3aca4dc5ddd7d0889b99726e69c63f9e9bd555f44471",
+        "dest": "dlss/include/nvsdk_ngx_helpers.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_helpers_cuda.h",
+        "size": 3593,
+        "blob": "251ba9d5fcf0800bbc3fbb5e8870c61739c6d98a",
+        "sha256": "f2851a76107bdf4fbcb7b261f3c35573c312d8ecb4bc18fb02d9e2cec7705042",
+        "dest": "dlss/include/nvsdk_ngx_helpers_cuda.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_helpers_d3d.h",
+        "size": 31976,
+        "blob": "664f99d95d3f8375304dc558ec601a66635ade7b",
+        "sha256": "ec75224f36ed6580baaf250fa83620405ad81a1d98c2c436654a0c9cf6a6b8ba",
+        "dest": "dlss/include/nvsdk_ngx_helpers_d3d.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_helpers_vk.h",
+        "size": 19720,
+        "blob": "664ac5302ea62cb57cd03a3779cbe2fc0a418397",
+        "sha256": "c192bff72138f12f770db48e12c1d8f712dfc81ea0e8e055ebb27d8dd1b31623",
+        "dest": "dlss/include/nvsdk_ngx_helpers_vk.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_loader.h",
+        "size": 13252,
+        "blob": "13756a449673327b08dfc9e6715937636de4ca48",
+        "sha256": "abdf5f66a692620538357d29fdf78e3e2a677ee8140b7a638962ecb766585e75",
+        "dest": "dlss/include/nvsdk_ngx_loader.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_params.h",
+        "size": 7744,
+        "blob": "014d9f4adec600ea3677947b7f98258da9f9c7fc",
+        "sha256": "943bc8cc5cdae03b6303016fbad3183636f2335ae27a2d18776798c3b4efabbc",
+        "dest": "dlss/include/nvsdk_ngx_params.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_vk.h",
+        "size": 38382,
+        "blob": "70d895409132b68eff0d6027fb1ea2552d8c749b",
+        "sha256": "2d364ce7132881eb669e9498fd570d74cba563b1fbebc82c235f8e1ad2dd8b6d",
+        "dest": "dlss/include/nvsdk_ngx_vk.h"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/LICENSE.txt",
+        "size": 26620,
+        "blob": "80756566d773cdac55179c5ae16c4495df7f73b5",
+        "sha256": "d4216e39ebef5f9b50a6712ebb37beeb5379862a67733a9999c651f21592aaf0",
+        "dest": "dlss/LICENSE.txt"
       }
     ]
   },
@@ -128,7 +238,7 @@
     "version": "3.0.2",
     "commit": "8fe81bdbbaf00b3c1b733fd0d830c333dc84e6f0",
     "licence": "intel-simplified-2022-10",
-    "licenceUrl": "https://github.com/intel/xess/releases/tag/v3.0.2",
+    "licenceUrl": "https://github.com/intel/xess/blob/8fe81bdbbaf00b3c1b733fd0d830c333dc84e6f0/LICENSE.txt",
     "files": [
       {
         "url": "https://github.com/intel/xess/releases/download/v3.0.2/XeSS_SDK_3.0.2.zip",
