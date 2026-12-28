@@ -35,7 +35,7 @@ Declarations are only added. One version for the first merge of the three phases
 
 | Change | Why |
 |---|---|
-| `rhi::Backend::Metal` ("metal") | the backend of plan F13. No build has it yet: `Renderer::create` returns Error{3} |
+| `rhi::Backend::Metal` ("metal") | the backend of plan F13. A build without it returns Error{3} from `Renderer::create` |
 
 ### F13 Task 5: the Metal device
 

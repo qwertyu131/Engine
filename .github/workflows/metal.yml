@@ -1,6 +1,7 @@
 # F13 (plan 2026-12-27-f13-metal.md): the macOS jobs of the Metal phase, apart from ci.yml.
 # Words (decision M1): COMPILED, PASS (paravirtual, CI), NOT VERIFIED (hardware). The hosted arm64 runners have an
 # "Apple Paravirtual device"; a green job here is no proof for a physical Mac, iPhone or iPad.
+# "The job was not acquired by Runner of type hosted" = no Mac was free within 15 minutes: the job is NOT RUN; push again.
 name: metal
 
 on:
