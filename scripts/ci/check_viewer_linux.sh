@@ -80,6 +80,6 @@ for left in (0, half):  # the title, then the image: a box in front of blue
     assert set(title) == {(30, 30, 30), (230, 230, 230)}, sorted(set(title))[:9]
     corner, centre = pixel(left + 2, 26), pixel(left + half // 2, 24 + 150)
     print(f"compare window: {title.count((230, 230, 230))} text pixels, corner {corner}, centre {centre}")
-    assert corner == (0, 0, 255) and centre[0] > centre[2], (corner, centre)
+    assert corner[2] > 200 > 30 > max(corner[:2]) and centre[0] > centre[2], (corner, centre)  # tone-mapped blue, the red box
 assert all(pixel(x, y) == pixel(half + x, y) for y in range(24, height) for x in range(half)), "the halves differ"
 PY
