@@ -165,6 +165,18 @@ jobs:
         if: failure() && hashFiles('build.log') != ''
         run: python3 scripts/ci_annotate_failures.py --build-log build.log
 
+      # TEMPORARY (Task 5): no macos-15 runner in three runs. Diagnosis only, reverted afterwards (D2: compile-only).
+      - name: Metal tests, diagnosis
+        shell: bash
+        env:
+          MTL_DEBUG_LAYER_WARNING_MODE: assert
+        run: |
+          rc=0
+          ctest --preset macos-clang -C Debug -j 1 -R 'metal' -V --output-junit "$PWD/gpu.xml" 2>&1 | tee gpu.log || rc=$?
+          python3 scripts/ci_annotate_failures.py gpu.xml
+          grep -E '^[0-9]+: .*(RHI backend: metal|gpuFrameMs|currentAllocatedSize|colour formats|compressed formats|test cases:|Validation Enabled)' gpu.log | cut -c1-300 | sed 's/^/::notice title=metal26::/' || true
+          exit $rc
+
   # Every test that the Linux CPU build registers ran on macOS too.
   cpu-names:
     needs: cpu
