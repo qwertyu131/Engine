@@ -2,6 +2,9 @@
 // no property of the code alone. It links engine_audio_test and renders offline, so it cannot open a device.
 //
 //   audio_perf [blocks]     default 20000. Exit code 0 = within the budgets, 1 = above, 2 = wrong use
+//
+// The median is held against the budget (plan D34): other programs of the machine raise the mean, the p99 and the maximum, which
+// are printed beside it.
 #include <engine/audio/Audio.h>
 
 #include <algorithm>
@@ -60,10 +63,10 @@ void timed(Times& times, F&& f) {
 }
 
 bool report(const char* what, Times& times, double budget) {
-    const double mean = times.mean();
-    std::printf("  %-28s mean %.4f  median %.4f  p99 %.4f  max %.4f ms, budget %.2f ms: %s\n", what, mean, times.part(0.5),
-                times.part(0.99), times.part(1), budget, mean <= budget ? "within" : "ABOVE");
-    return mean <= budget;
+    const double median = times.part(0.5);
+    std::printf("  %-28s median %.4f  mean %.4f  p99 %.4f  max %.4f ms, budget %.2f ms: %s\n", what, median, times.mean(),
+                times.part(0.99), times.part(1), budget, median <= budget ? "within" : "ABOVE");
+    return median <= budget;
 }
 
 SoundHandle sine(Audio& audio, uint32_t channels, uint32_t rate) {

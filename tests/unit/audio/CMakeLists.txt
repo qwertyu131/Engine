@@ -15,6 +15,7 @@ add_executable(audio_unit_tests
     test_device.cpp        # audio.device          Task 7
     test_cvars.cpp         # audio.cvars           Task 8
     test_system.cpp)       # audio.e2e.system      Task 8
+target_include_directories(audio_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/audio_lab") # Microphone.h
 target_link_libraries(audio_unit_tests PRIVATE engine_audio_test doctest::doctest)
 target_compile_definitions(audio_unit_tests PRIVATE ENG_TEST_F17_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f17")
 if(ENG_AUDIO_OPUS)

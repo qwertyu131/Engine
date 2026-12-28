@@ -2,6 +2,8 @@
 //
 // It opens a microphone only for --record, --monitor and --level, and then prints "microphone: OPEN" and "microphone: CLOSED".
 // Without an option it prints the help and opens nothing. Exit codes: 0, 2 = wrong use or a file, 3 = device or permission.
+#include "Microphone.h"
+
 #include <engine/audio/Audio.h>
 
 #include <algorithm>
@@ -54,7 +56,6 @@ Exit code: 0, 2 = wrong use or a file, 3 = device or permission.
 )";
 
 constexpr double kMaxSeconds = 24 * 3600;
-constexpr double kStallSeconds = 10; // without a single frame of the microphone
 
 volatile std::sig_atomic_t stopRequested = 0;
 
@@ -431,63 +432,9 @@ Result<void> microphoneState(bool request) {
     return {};
 }
 
-// Open from the constructor of a mode until its end, whatever ends it.
-class Microphone {
-public:
-    explicit Microphone(Audio& audio) : audio_(audio) {}
-    ~Microphone() {
-        if (capture_) {
-            audio_.closeCapture(capture_);
-        }
-        if (announced_) {
-            say("microphone: CLOSED");
-        }
-    }
-    Microphone(const Microphone&) = delete;
-    Microphone& operator=(const Microphone&) = delete;
-
-    Result<void> open(const Options& o) {
-        if (o.device && std::ranges::none_of(audio_.devices(DeviceKind::Input),
-                                             [&](const DeviceInfo& d) { return d.id == *o.device; })) {
-            return usage("this microphone is not there; see --list-devices");
-        }
-        auto opened = audio_.openCapture({.device = o.device.value_or("")});
-        if (!opened) {
-            return std::unexpected(opened.error());
-        }
-        capture_ = *opened;
-        run(audio_, [&](double seconds) { return capture_->state() == CaptureState::Opening && seconds < kStallSeconds; });
-        if (auto failed = failure()) {
-            return std::unexpected(*failed);
-        }
-        announced_ = true;
-        say("microphone: OPEN");
-        return {};
-    }
-
-    std::optional<Error> failure() const {
-        return capture_->state() == CaptureState::Failed ? std::optional(Error{3, capture_->message()}) : std::nullopt;
-    }
-    Capture& capture() { return *capture_; }
-
-    // Takes everything that has arrived; frames, with those that came too fast.
-    uint64_t drain() {
-        uint64_t frames = 0;
-        for (size_t got; (got = capture_->read(buffer_)) > 0;) {
-            frames += got;
-        }
-        const uint64_t lost = capture_->overruns();
-        frames += lost - std::exchange(lost_, lost);
-        return frames;
-    }
-
-private:
-    Audio& audio_;
-    Capture* capture_ = nullptr;
-    bool announced_ = false;
-    std::array<float, 4096> buffer_{}; // mono
-    uint64_t lost_ = 0;
-};
+Microphone microphoneOf(Audio& audio) {
+    return Microphone(audio, [&audio](const Microphone::Step& step) { run(audio, step); }, [](const char* line) { say("{}", line); });
+}
 
 // Until `length` seconds of the microphone have arrived. By its own frames: a busy computer may deliver them late.
 Result<void> listen(Audio& audio, Microphone& microphone, double length, const std::function<void(double)>& step) {
@@ -522,8 +469,8 @@ Result<void> record(const Options& o) {
     if (!created) {
         return std::unexpected(created.error());
     }
-    Microphone microphone(**created);
-    if (auto opened = microphone.open(o); !opened) {
+    Microphone microphone = microphoneOf(**created);
+    if (auto opened = microphone.open(o.device); !opened) {
         return opened;
     }
     if (target.has_parent_path()) {
@@ -551,8 +498,8 @@ Result<void> level(const Options& o) {
     if (!created) {
         return std::unexpected(created.error());
     }
-    Microphone microphone(**created);
-    if (auto opened = microphone.open(o); !opened) {
+    Microphone microphone = microphoneOf(**created);
+    if (auto opened = microphone.open(o.device); !opened) {
         return opened;
     }
     double next = 0;
@@ -571,8 +518,8 @@ Result<void> monitor(const Options& o) {
     if (!created) {
         return std::unexpected(created.error());
     }
-    Microphone microphone(**created);
-    if (auto opened = microphone.open(o); !opened) {
+    Microphone microphone = microphoneOf(**created);
+    if (auto opened = microphone.open(o.device); !opened) {
         return opened;
     }
     if (auto on = microphone.capture().setMonitor({}, 1); !on) {

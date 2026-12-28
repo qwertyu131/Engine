@@ -70,6 +70,10 @@ at the start of a block. Changes of volume, pan and pitch ramp over 10 ms; the f
 starts a sound at an exact frame of `clock()`. The limiter at the end delays the output by 5 ms (`outputLatencyFrames()`: 240 at
 48 kHz); the delay of the device comes on top.
 
+**COM (Windows).** `Audio::create` makes the thread that calls it part of the multithreaded COM apartment (`CoInitializeEx`) while
+the `Audio` lives, unless the thread has chosen an apartment before. A thread that needs `OleInitialize` or a single-threaded apartment, for a window with
+drag and drop for example, calls that first.
+
 **Units and axes.** As glTF: metres, seconds, radians, +Y up, right-handed, a listener or node looks along its -Z. Volumes are linear
 (0.5 is -6 dB), levels in effects are in dB. Cone angles are full angles.
 
@@ -163,6 +167,8 @@ both wait until one is ratified. Sounds are attached by the host, as above.
 
 - Formats: WAV (8, 16, 24, 32-bit and float), FLAC, MP3, Ogg Vorbis (no floor 0, no chained files), Ogg Opus. The content decides, not
   the file name.
+- A streamed sound is decoded while it plays, but Ogg Vorbis keeps the whole encoded file in memory (up to 2 GB, one copy for all its
+  voices).
 - 1, 2, 6 or 8 output channels in the order FL FR FC LFE BL BR SL SR (6: FL FR FC LFE SL SR). 3D sound pans between the speakers;
   there is no HRTF yet, so headphones do not tell front from back.
 - At most 32 buses beside the master, 8 effects per bus. The kind of an effect cannot change.
@@ -192,7 +198,7 @@ audio_lab --record <wav> | --level | --monitor     [--seconds <s>] [--device <id
 ```
 
 Exit codes: 0, 2 = wrong use or a file, 3 = device or permission. The three modes that use the microphone print `microphone: OPEN` and
-`microphone: CLOSED`. No mode overwrites a file.
+`microphone: CLOSED`; the first line comes only when the microphone runs. No mode overwrites a file.
 
 ### Checks by hand
 

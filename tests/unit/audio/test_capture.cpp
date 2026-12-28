@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "FakeBackend.h"
+#include "Microphone.h" // apps/audio_lab
 
 #include "audio/WavWriter.h"
 #include "audio/rt/Monitor.h"
@@ -291,6 +292,50 @@ TEST_CASE("refusal: never answered; destroying Audio does not wait for it") {
         best = std::min(best, std::chrono::steady_clock::now() - start);
     }
     CHECK(best < std::chrono::milliseconds(500));
+}
+
+TEST_CASE("audio_lab says that the microphone is open only when it runs") {
+    struct Row {
+        std::string what;
+        bool answered;
+        std::optional<CaptureFailure> refused;
+        double stoppedAfter; // Ctrl+C, in seconds
+        std::vector<std::string> lines;
+        std::string error;
+    };
+    const std::string noAnswer = "microphone: it did not start";
+    for (const Row& row : {Row{"runs", true, {}, 1e9, {"microphone: OPEN", "microphone: CLOSED"}, ""},
+                           Row{"refused", true, CaptureFailure::DeviceBusy, 1e9, {}, "microphone: in use by another program"},
+                           Row{"never answered", false, {}, 1e9, {}, noAnswer},
+                           Row{"stopped before the answer", false, {}, 1, {}, noAnswer}}) {
+        CAPTURE(row.what);
+        auto [audio, fake] = make();
+        REQUIRE(audio);
+        fake->answerOpens = row.answered;
+        fake->nextOpenFails = row.refused;
+        std::vector<std::string> lines;
+        double waited = 0;
+        {
+            Microphone microphone(
+                *audio,
+                [&](const Microphone::Step& step) {
+                    for (waited = 0; waited < row.stoppedAfter && step(waited); waited += 0.01) {
+                        audio->update(0.01);
+                    }
+                },
+                [&](const char* line) { lines.emplace_back(line); });
+            const auto opened = microphone.open(std::nullopt);
+            CHECK(opened.has_value() == row.error.empty());
+            if (!opened) {
+                CHECK(opened.error().exitCode == 3);
+                CHECK(opened.error().message == row.error);
+            }
+        }
+        CHECK(waited < 11);
+        CHECK(lines == row.lines);
+        CHECK(fake->captureOpens == 1);
+        CHECK_FALSE(fake->capture); // closed again
+    }
 }
 
 TEST_CASE("one capture at a time; its life") {
