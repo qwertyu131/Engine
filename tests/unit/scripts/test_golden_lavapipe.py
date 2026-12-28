@@ -10,9 +10,11 @@ import contextlib
 import importlib.util
 import io
 import json
+import struct
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
@@ -21,6 +23,13 @@ gl = importlib.util.module_from_spec(spec)
 sys.modules["golden_lavapipe"] = gl
 spec.loader.exec_module(gl)
 RULES = json.loads((REPO / "tests" / "golden" / "f12" / "lavapipe.json").read_text(encoding="utf-8"))
+
+
+def gray_pixels(png: bytes) -> tuple[int, int, bytes]:
+    """The pixels of a gray PNG of golden_lavapipe.png()."""
+    w, h = struct.unpack(">II", png[16:24])
+    raw = zlib.decompress(png[41:41 + struct.unpack(">I", png[33:37])[0]])
+    return w, h, b"".join(raw[y * (w + 1) + 1:(y + 1) * (w + 1)] for y in range(h))
 
 
 class SelectionTest(unittest.TestCase):
@@ -37,6 +46,13 @@ class SelectionTest(unittest.TestCase):
         parts = [gl.phase_part("f03", f"{k}/3") for k in (1, 2, 3)]
         self.assertEqual(sorted(sum(parts, [])), sorted(everything))
         self.assertEqual(gl.phase_part("f03", "1/1"), everything)
+        for phase in ("f06", "f08", "f16"):  # a case and the case its rule needs are in the same part
+            cases = {c["name"]: c for c in gl.vulkan_cases(phase)}
+            parts = [gl.phase_part(phase, f"{k}/2") for k in (1, 2)]
+            self.assertEqual(sorted(sum(parts, [])), sorted(cases))
+            for part in parts:
+                for name in part:
+                    self.assertLessEqual(gl.needs(cases[name]), set(part))
         for bad in ("0/2", "3/2", "x", "1/0"):
             with self.assertRaises(ValueError):
                 gl.phase_part("f03", bad)
@@ -78,6 +94,11 @@ class AnnotationTest(unittest.TestCase):
         self.assertEqual(text.split("%0A"), lines)
         self.assertEqual(gl.annotations("notice", "t", ["50 %"]), ["::notice title=t::50 %25"])
 
+    def test_the_flip_without_one_step_differences(self):
+        ref, test = bytes([10, 20, 30, 255] * 3), bytes([11, 19, 30, 255, 12, 20, 30, 255, 10, 20, 30, 255])
+        self.assertEqual(gl.without_one_step(test, ref), bytes([10, 20, 30, 255, 12, 20, 30, 255, 10, 20, 30, 255]))
+        self.assertEqual(gl.run_golden.decode_png(gl.png(3, 1, test, 4)), (3, 1, test))
+
     def test_difference_text_has_numbers_and_a_small_picture(self):
         w, h = 200, 100
         ref = bytes([100, 100, 100, 255]) * (w * h)
@@ -85,18 +106,19 @@ class AnnotationTest(unittest.TestCase):
         for y in range(40, 50):
             for x in range(20, 40):
                 test[(y * w + x) * 4] = 140
-        text = gl.difference(w, h, bytes(test), ref)
+        text, picture = gl.difference(w, h, bytes(test), ref), gl.difference_picture(w, h, bytes(test), ref)
         self.assertIn("200 pixels differ by more than 2, 200 by more than 16, 0 by more than 64", text)
         self.assertIn("largest 40", text)
         self.assertIn("box x 20..39, y 40..49", text)
-        picture = base64.b64decode(text.rsplit(" ", 1)[1])
+        self.assertIn("most common: +40 0 0 0 on 100 100 100 255 (200)", text)
+        picture = base64.b64decode(picture.rsplit(" ", 1)[1])
         self.assertTrue(picture.startswith(b"\x89PNG"))
-        width, height, pixels = gl.run_golden.decode_png(gl.gray_as_rgb(picture))
+        width, height, pixels = gray_pixels(picture)
         self.assertLessEqual(max(width, height), 96)
         self.assertEqual(pixels[0], 128)  # no difference = middle gray
-        self.assertLess(len(text), 3600)
+        self.assertLess(len(text), 400)
         noise = bytes((x * 7919 + x // 3) & 255 for x in range(w * h * 4))
-        self.assertLess(len(gl.difference(w, h, noise, ref)), 3600)  # a smaller picture instead of a cut one
+        self.assertLess(len(gl.difference_picture(w, h, noise, ref)), 3600)  # a smaller picture instead of a cut one
 
 
 class MainTest(unittest.TestCase):
@@ -116,16 +138,20 @@ class MainTest(unittest.TestCase):
             (out / "caps_vulkan.json").write_text(json.dumps({"adapterName": "llvmpipe (LLVM 21)"}), encoding="utf-8")
             (out / "results.json").write_text(json.dumps({"notRun": 3, "cases": [
                 {"name": n, "status": statuses.get(n, "PASS"), "flipMean": 0.001, "thresholdFlip": 0.01, "detail": "why"}
-                for n in names]}), encoding="utf-8")
+                for n in names] + [{"name": "pair", "status": "PASS", "flipMean": 0.0}]}), encoding="utf-8")
+            if rc == 2:
+                kw["stderr"].write(b"run_golden: the reason\n")
             return types.SimpleNamespace(returncode=rc)
 
         original, gl.subprocess.run = gl.subprocess.run, fake
+        find_exe, gl.run_golden.find_exe = gl.run_golden.find_exe, lambda *a: Path("golden")
         so = io.StringIO()
         try:
-            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(so):
+            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(so), \
+                    contextlib.redirect_stderr(so):
                 code = gl.main(["--build-dir", "b", "--out-dir", tmp, *args])
         finally:
-            gl.subprocess.run = original
+            gl.subprocess.run, gl.run_golden.find_exe = original, find_exe
         return code, so.getvalue(), calls
 
     def test_smoke(self):
@@ -142,12 +168,12 @@ class MainTest(unittest.TestCase):
         code, out, _ = self.run_main({"DamagedHelmet.vulkan": "FAIL"}, 1, "--smoke")
         self.assertEqual(code, 1)
         self.assertIn("11 of 12 PASS", out)
-        self.assertRegex(out, r"::error title=golden f03::DamagedHelmet.vulkan: FAIL.*why")
+        self.assertRegex(out, r"::error title=golden f03::run_golden.py exited 1.*DamagedHelmet.vulkan: FAIL.*why")
 
     def test_a_run_golden_that_fails_without_a_failed_case_fails_the_job(self):
         code, out, _ = self.run_main({}, 2, "--phase", "f02")
         self.assertEqual(code, 1)
-        self.assertIn("run_golden.py exited 2", out)
+        self.assertIn("run_golden.py exited 2: run_golden: the reason", out)
 
 
 if __name__ == "__main__":
