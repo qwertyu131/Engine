@@ -96,13 +96,17 @@ SLOT, TOUCH_MAJOR, POS_X, POS_Y, TRACKING, PRESSURE, BTN_TOUCH = 0x2f, 0x30, 0x3
 
 
 def touch_device(listing):
-    """(device, {axis: maximum}) of the first multi-touch screen in the output of `getevent -p`."""
+    """(device, {axis: maximum}) of the multi-touch screen in the output of `getevent -p`. The emulator has one for each display it
+    can have, in any order: `..._multi_touch_1` is the first display's."""
+    found = []
     for block in re.split(r"(?m)^add device ", listing)[1:]:
         device = re.search(r": (/dev/input/event\d+)", block)
         axes = {int(a, 16): int(m) for a, m in re.findall(r"\b([0-9a-f]{4})\s+: value -?\d+, min -?\d+, max (-?\d+)", block)}
         if device and POS_X in axes and POS_Y in axes:
-            return device[1], axes
-    raise Failed("no touch screen in getevent -p")
+            found.append((not re.search(r'name:\s+"\w*_multi_touch_1"', block), device[1], axes))
+    if not found:
+        raise Failed("no touch screen in getevent -p")
+    return min(found, key=lambda f: f[0])[1:]
 
 
 def finger_frames(paths, axes):
@@ -210,7 +214,9 @@ class Phone:
         return self.picture(name)
 
     def fingers(self, paths):
-        device, axes = touch_device(self.sh("getevent -p"))
+        listing = self.sh("getevent -p")
+        device, axes = touch_device(listing)
+        print(f"two fingers on {device}, axes {axes}; names: {re.findall(r'name: +(.*)', listing)}")
         with tempfile.TemporaryDirectory() as tmp:
             frames = finger_frames(paths, axes)
             names = []

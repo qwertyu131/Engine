@@ -198,6 +198,8 @@ add device 2: /dev/input/event3
     def test_the_screen(self):
         self.assertEqual(android_app.touch_device(self.LISTING),
                          ("/dev/input/event3", {0x2f: 9, 0x35: 32767, 0x36: 32767, 0x39: 65535}))
+        second = self.LISTING[self.LISTING.index("add device 2"):].replace("event3", "event9").replace("touch_1", "touch_11")
+        self.assertEqual(android_app.touch_device(second + self.LISTING)[0], "/dev/input/event3")
         with self.assertRaises(android_app.Failed):
             android_app.touch_device("add device 1: /dev/input/event0\n")
 
