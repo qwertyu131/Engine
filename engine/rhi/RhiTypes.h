@@ -181,7 +181,7 @@ struct ReflectedResource {
     bool nonFiltering = false; // sampler used only with unfilterable textures
     // GLSL ES: one entry per texture unit that reads this texture (texture, sampler) pair.
     std::vector<GlslUnit> glslUnits;
-    int32_t glslBlock = -1; // uniform / storage block binding, dense per kind over the whole program; -1 = none
+    int32_t glslBlock = -1; // uniform block: number within its stage; storage block: binding in the text; -1 = none
 };
 
 struct ReflectedVertexInput {

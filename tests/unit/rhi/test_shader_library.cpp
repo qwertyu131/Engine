@@ -226,7 +226,7 @@ TEST_CASE("load with DeviceCaps takes the target of backend and tier (plan F10 T
     CHECK((byCaps->backend == Backend::D3D11));
 
     // Loose files of the two GLES targets: the tier decides which one is read.
-    const fs::path tmp = fs::temp_directory_path() / "eng-rhi-shaderlib-gles";
+    const fs::path tmp = eng::rhi::test::perProcessTempDir("eng-rhi-shaderlib-gles");
     fs::remove_all(tmp);
     for (int tier : {0, 1}) {
         const ShaderTarget& t = shaderTarget(Backend::GLES, tier);
@@ -309,6 +309,27 @@ TEST_CASE("reflection: how a texture and a sampler are bound; defaults without t
     }
 }
 
+// data/taa.PSMain.spirv.refl.json: what shaderc wrote for shaders/post/taa.hlsl in F8, before those fields existed.
+TEST_CASE("reflection: a stored F8 file without the web fields loads with the defaults (plan F10 Task 4)") {
+    std::ifstream in(pathFromUtf8(ENG_TEST_RHI_DATA_DIR) / "taa.PSMain.spirv.refl.json", std::ios::binary);
+    REQUIRE(in.good());
+    const std::vector<uint8_t> json{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    auto r = parseShaderReflection(json, "PSMain", "F8 file");
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    REQUIRE(r->resources.size() == 7);
+    CHECK(r->resources[2].name == "sceneDepth");
+    CHECK(r->resources[2].binding == 2);
+    CHECK(r->resources[6].kind == "sampler");
+    for (const ReflectedResource& x : r->resources) {
+        CAPTURE(x.name);
+        CHECK((x.dim == TextureDim::Unknown));
+        CHECK((x.sample == TextureSample::Unknown));
+        CHECK_FALSE(x.nonFiltering);
+        CHECK(x.glslUnits.empty());
+        CHECK(x.glslBlock == -1);
+    }
+}
+
 TEST_CASE("a backend that is not in the build is exit 3 (plan F10 Task 2)") {
     for (const Backend b : {Backend::GLES, Backend::WebGPU}) {
         CAPTURE(toString(b));
@@ -348,7 +369,7 @@ TEST_CASE("a missing shader is Error{2, shader not found: <path>}") {
 
 TEST_CASE("shader directory under a non-ASCII path with spaces") {
     const fs::path src = eng::rhi::test::shaderLibDir() / "triangle";
-    const fs::path dir = fs::temp_directory_path() / u8"eng-rhi-shaderlib" / u8"ç ğ ü shaders";
+    const fs::path dir = eng::rhi::test::perProcessTempDir("eng-rhi-shaderlib") / u8"ç ğ ü shaders";
     fs::remove_all(dir.parent_path());
     fs::create_directories(dir);
     fs::copy(src, dir / "triangle", fs::copy_options::recursive);
