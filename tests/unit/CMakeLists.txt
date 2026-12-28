@@ -262,7 +262,17 @@ if(TARGET shaders)
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
         COMMENT "Compiling RHI test shaders (tests/unit/rhi/shaders/library.json -> ${ENG_RHI_TEST_SHADER_DIR})"
         VERBATIM)
-    add_custom_target(rhi_test_shaders DEPENDS "${ENG_RHI_TEST_SHADER_DIR}/.stamp")
+    # Plan F10 Task 4: one real wgsl reflection for test_shader_library.cpp, also without ENG_WEB_SHADERS.
+    set(ENG_WGSL_TEST_DIR "${CMAKE_BINARY_DIR}/shaders_wgsl_test")
+    set(ENG_WGSL_TEST_REFLECTION "${ENG_WGSL_TEST_DIR}/pbr.PSMain.wgsl.refl.json")
+    add_custom_command(
+        OUTPUT "${ENG_WGSL_TEST_REFLECTION}"
+        COMMAND "$<TARGET_FILE:shaderc>" compile --src "${PROJECT_SOURCE_DIR}/shaders/pbr/pbr.hlsl" --entry PSMain --stage fs
+                --target wgsl --define TIER=1 --out "${ENG_WGSL_TEST_DIR}"
+        DEPENDS shaderc ${ENG_SHADER_INPUTS}
+        COMMENT "Compiling pbr PSMain for wgsl (${ENG_WGSL_TEST_REFLECTION})"
+        VERBATIM)
+    add_custom_target(rhi_test_shaders DEPENDS "${ENG_RHI_TEST_SHADER_DIR}/.stamp" "${ENG_WGSL_TEST_REFLECTION}")
 
     add_executable(rhi_unit_tests
         rhi/test_main.cpp
@@ -295,6 +305,7 @@ if(TARGET shaders)
     endif()
     target_compile_definitions(rhi_unit_tests PRIVATE ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
         ENG_TEST_RHI_SHADER_DIR="${ENG_RHI_TEST_SHADER_DIR}"
+        ENG_TEST_WGSL_REFLECTION="${ENG_WGSL_TEST_REFLECTION}"
         ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
         ENG_TEST_RHI_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/rhi/data"
         ENG_TEST_CAPS_DIR="${PROJECT_SOURCE_DIR}/docs/caps")

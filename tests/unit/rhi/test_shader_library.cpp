@@ -330,6 +330,36 @@ TEST_CASE("reflection: a stored F8 file without the web fields loads with the de
     }
 }
 
+// The words that shaderc writes are the words that the parser knows: the reflection of shaders/pbr/pbr.hlsl PSMain that this
+// build compiled for wgsl (tests/unit/CMakeLists.txt).
+TEST_CASE("reflection: what shaderc writes for wgsl has the types of every texture and sampler (plan F10 Task 4)") {
+    std::ifstream in(pathFromUtf8(ENG_TEST_WGSL_REFLECTION), std::ios::binary);
+    REQUIRE_MESSAGE(in.good(), ENG_TEST_WGSL_REFLECTION);
+    const std::vector<uint8_t> json{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    auto r = parseShaderReflection(json, "PSMain", ENG_TEST_WGSL_REFLECTION);
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    CHECK(r->target == "wgsl");
+    const auto find = [&](const std::string& name) -> const ReflectedResource& {
+        const auto it = std::find_if(r->resources.begin(), r->resources.end(), [&](const auto& x) { return x.name == name; });
+        REQUIRE_MESSAGE(it != r->resources.end(), "no resource " << name);
+        return *it;
+    };
+    CHECK((find("specularEnvTexture").dim == TextureDim::Cube));
+    CHECK((find("specularEnvTexture").sample == TextureSample::Float));
+    CHECK((find("baseColorTexture").dim == TextureDim::Tex2D));
+    CHECK((find("baseColorTexture").sample == TextureSample::Float));
+    CHECK((find("shadowAtlas").sample == TextureSample::UnfilterableFloat));
+    CHECK(find("shadowSampler").nonFiltering);
+    CHECK_FALSE(find("envSampler").nonFiltering);
+    for (const ReflectedResource& x : r->resources) {
+        CAPTURE(x.name);
+        CHECK((x.dim != TextureDim::Unknown) == (x.kind == "texture"));
+        CHECK((x.sample != TextureSample::Unknown) == (x.kind == "texture"));
+        CHECK(x.set == x.space);
+        CHECK(x.binding == x.index);
+    }
+}
+
 TEST_CASE("a backend that is not in the build is exit 3 (plan F10 Task 2)") {
     for (const Backend b : {Backend::GLES, Backend::WebGPU}) {
         CAPTURE(toString(b));

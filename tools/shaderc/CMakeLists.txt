@@ -10,6 +10,8 @@ add_library(shaderc_core STATIC
     Process.cpp
     Compiler.h
     Compiler.cpp
+    GlslLoops.h
+    GlslLoops.cpp
     Reflection.h
     Reflection.cpp
     Validate.h

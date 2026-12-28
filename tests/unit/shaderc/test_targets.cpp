@@ -1,6 +1,8 @@
 // shaderc: one trivial shader (shaders/test/triangle.hlsl) through all 7 targets (plan F1 Task 2); the units, blocks and
-// orientation of the GLSL ES targets (plan F10 Task 3); how textures and samplers are bound (Task 4).
+// orientation of the GLSL ES targets (plan F10 Task 3); how textures and samplers are bound (Task 4); early
+// returns on GLSL ES (Task 6).
 #include "Compiler.h"
+#include "GlslLoops.h"
 #include "Process.h"
 #include "Targets.h"
 #include "Validate.h"
@@ -126,6 +128,14 @@ Compiled compile(const std::string& file, const std::string& entry, const std::s
     }
     out.ok = true;
     return out;
+}
+
+size_t count(const std::string& text, const std::string& what) {
+    size_t n = 0;
+    for (size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + what.size())) {
+        ++n;
+    }
+    return n;
 }
 
 const std::string kGlslFixture = "tests/unit/shaderc/data/glsl_bindings.hlsl";
@@ -308,6 +318,50 @@ TEST_CASE("glsl: more than 16 units is an error with the count") {
     CHECK(r.error == "target glsl-es320: PSMain needs 120 texture units > 16");
 }
 
+// Plan F10 Task 6: in a loop that a break can leave, ANGLE on D3D11 (WebGL2 on Windows) reads every texture at level 0.
+TEST_CASE("glsl: the early returns of a pixel shader are no loop") {
+    for (const char* target : {"glsl-es300", "glsl-es320"}) {
+        CAPTURE(target);
+        const int tier = std::string(target) == "glsl-es300" ? 0 : 1;
+        auto pbr = compile("shaders/pbr/pbr.hlsl", "PSMain", target, {{"TIER", tier}});
+        REQUIRE_MESSAGE(pbr.ok, pbr.error); // glslangValidator ran
+        CHECK(pbr.source.find("\n    do\n") == std::string::npos); // main's own level; inner loops stay
+        CHECK(count(pbr.source, "return;\n") == 1); // LINEAR_OUTPUT
+
+        auto r = compile("tests/unit/shaderc/data/early_return.hlsl", "PSReturns", target, {});
+        REQUIRE_MESSAGE(r.ok, r.error);
+        CHECK(r.source.find("\n    do\n") == std::string::npos);
+        const size_t returns = count(r.source, "return;\n");
+        CHECK(returns >= 1);
+        // Every way out writes both outputs, the end of main too.
+        CHECK(count(r.source, "out_var_SV_Target0 = ") == returns + 1);
+        CHECK(count(r.source, "out_var_SV_Target1 = ") == returns + 1);
+    }
+}
+TEST_CASE("glsl es300: an implicit level in a loop that a break can leave is an error") {
+    const char* file = "tests/unit/shaderc/data/early_return.hlsl";
+    auto r = compile(file, "PSLoop", "glsl-es300", {});
+    CHECK_FALSE(r.ok);
+    CHECK(r.error == "target glsl-es300: PSLoop samples color_linearClamp with an implicit level in a loop with a break, "
+                     "continue, return or discard: ANGLE on D3D11 reads level 0 there");
+    CHECK(compile(file, "PSLoop", "glsl-es320", {}).ok);
+    auto level = compile(file, "PSLoopLevel", "glsl-es300", {});
+    CHECK_MESSAGE(level.ok, level.error);
+
+    // What ANGLE does, seen in its HLSL: a `continue` counts too, unless it is the end of the loop body as in PSLoopLevel. A
+    // `break` of a switch does not count.
+    const auto loop = [](const std::string& statement) {
+        return implicitLevelInBrokenLoop("void main()\n{\n    for (int i = 0; i < n; i++)\n    {\n        " + statement +
+                                         "\n        c += texture(t, uv);\n    }\n}\n");
+    };
+    for (const char* way : {"break;", "continue;", "return;", "discard;"}) {
+        CAPTURE(way);
+        CHECK(loop("if (i == 3)\n        {\n            " + std::string(way) + "\n        }") == "t");
+    }
+    CHECK(loop("switch (i)\n        {\n            default:\n            {\n                break;\n            }\n        }") == "");
+    CHECK(loop("switch (i)\n        {\n            default:\n            {\n                continue;\n            }\n        }") == "t");
+}
+
 TEST_CASE("glsl: vertex output is flipped") {
     for (const char* target : {"glsl-es300", "glsl-es320"}) {
         CAPTURE(target);
@@ -456,6 +510,31 @@ TEST_CASE("wgsl: a texture type without a word in the reflection is an error, no
         CHECK_FALSE(r.ok);
         CHECK(r.error == std::string("target wgsl: ") + entry + " reads a texture whose type has no bind group layout: " + what);
     }
+}
+
+// What the reflection cannot say would become a wrong bind group layout (review of Task 4).
+TEST_CASE("wgsl: a comparison sampler is an error that names it") {
+    for (const char* entry : {"PSCompare", "CSGather"}) {
+        CAPTURE(entry);
+        auto r = compile(kSamplingFixture, entry, "wgsl", {});
+        CHECK_FALSE(r.ok);
+        CHECK(r.error == std::string("target wgsl: ") + entry +
+                             " reads the comparison sampler compare, which the reflection has no field for");
+    }
+    auto glsl = compile(kSamplingFixture, "PSCompare", "glsl-es320", {});
+    CHECK_MESSAGE(glsl.ok, glsl.error); // a sampler2DShadow, which needs no layout
+}
+
+TEST_CASE("wgsl: a storage image in a graphics stage is an error, in a compute shader it is not") {
+    for (const auto& [entry, stage] : {std::pair{"PSImage", "fragment"}, std::pair{"VSImage", "vertex"}}) {
+        CAPTURE(entry);
+        auto r = compile(kGlslFixture, entry, "wgsl", {{"TIER", 1}});
+        CHECK_FALSE(r.ok);
+        CHECK(r.error == std::string("target wgsl does not support storage images in the ") + stage + " stage (TIER=1)");
+    }
+    auto cs = compile(kGlslFixture, "CSBlocks", "wgsl", {{"TIER", 1}});
+    REQUIRE_MESSAGE(cs.ok, cs.error);
+    CHECK(cs.source.find("texture_storage_2d") != std::string::npos);
 }
 
 } // TEST_SUITE
