@@ -1,5 +1,6 @@
 // shaderc: one trivial shader (shaders/test/triangle.hlsl) through all 7 targets (plan F1 Task 2).
 #include "Compiler.h"
+#include "Process.h"
 #include "Targets.h"
 #include "Validate.h"
 
@@ -71,8 +72,8 @@ TEST_CASE("DXBC: both the direct FXC path and the SPIRV-Cross path work") {
 }
 
 TEST_CASE("source and output under a non-ASCII path with spaces") {
-    const fs::path dir = fs::temp_directory_path() / u8"eng-shaderc-test" / u8"ç ğ ü test";
-    fs::remove_all(dir.parent_path());
+    const TempDir tmp; // of this process: another build tree may run the suite at the same time
+    const fs::path dir = tmp.path() / u8"ç ğ ü test";
     fs::create_directories(dir);
     const fs::path src = dir / u8"triangle.hlsl";
     fs::copy_file(test::triangleSrc(), src);
@@ -90,7 +91,6 @@ TEST_CASE("source and output under a non-ASCII path with spaces") {
         const fs::path refl = dir / u8"out ç" / test::u8path(base + ".refl.json");
         CHECK(fs::exists(refl));
     }
-    fs::remove_all(dir.parent_path());
 }
 
 TEST_CASE("a missing tool is reported by name") {
@@ -110,14 +110,12 @@ TEST_CASE("a missing tool is reported by name") {
 }
 
 TEST_CASE("a compile error is reported, not an empty output") {
-    const fs::path dir = fs::temp_directory_path() / u8"eng-shaderc-bad";
-    fs::create_directories(dir);
-    const fs::path src = dir / "bad.hlsl";
+    const TempDir dir;
+    const fs::path src = dir.path() / "bad.hlsl";
     std::ofstream(src) << "float4 VSMain() : SV_Position { return undefined_symbol; }\n";
     auto r = compile(request(src, "VSMain", Stage::Vertex, Target::SPIRV), test::tools());
     REQUIRE_FALSE(r.has_value());
     CHECK(r.error().find("undefined_symbol") != std::string::npos);
-    fs::remove_all(dir);
 }
 
 TEST_CASE("each validator rejects a broken output") {
@@ -157,8 +155,8 @@ TEST_CASE("each validator rejects a broken output") {
 
 TEST_CASE("DXIL validation needs dxil.dll next to dxc.exe") {
     // dxc.exe + dxcompiler.dll without dxil.dll, as `shaderc --tool dxc=<copy>` would see it.
-    const fs::path dir = fs::temp_directory_path() / u8"eng-shaderc-nodxil" / u8"ç dxc";
-    fs::remove_all(dir.parent_path());
+    const TempDir tmp;
+    const fs::path dir = tmp.path() / u8"ç dxc";
     fs::create_directories(dir);
     const fs::path real = test::tools().dxc;
     fs::copy_file(real, dir / "dxc.exe");
@@ -170,7 +168,6 @@ TEST_CASE("DXIL validation needs dxil.dll next to dxc.exe") {
     auto v = validate(Target::DXIL, *ok, tools);
     REQUIRE_FALSE(v.has_value());
     CHECK(v.error().rfind("tool not found: dxil.dll (", 0) == 0);
-    fs::remove_all(dir.parent_path());
 }
 
 } // TEST_SUITE

@@ -225,6 +225,15 @@ endif()
 # per backend configuration; a backend that is compiled in but absent on the machine reports ctest
 # "Skipped" with the reason (exit 77), a missing validation layer is a failure (tests/unit/rhi/test_main.cpp).
 if(TARGET shaders)
+    # Plan F10 Task 2: no change may touch an existing shader output. Reads the library that the `shaders` step made. After a
+    # wanted change of a shader: shader_digest.py --write (plan F10, section 3, says from which tree). The ASan build
+    # compiles no shader library.
+    if(NOT ENG_ASAN)
+        add_test(NAME shaders.digest
+                 COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/shader_digest.py" --dir "${ENG_SHADER_LIB_DIR}"
+                         --check "${PROJECT_SOURCE_DIR}/tests/golden/f10/shader_digest.json")
+    endif()
+
     # RHI-only test shaders (plan F4 Task 3: test_dynamic_buffer), outside shaders/library.json so the engine library's
     # compile_shaders counts stay as F3. Same layout as the `shaders` step (ShaderLibrary).
     set(ENG_RHI_TEST_SHADER_DIR "${CMAKE_BINARY_DIR}/shaders_rhi_test")

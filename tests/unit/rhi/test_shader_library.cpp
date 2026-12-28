@@ -226,7 +226,7 @@ TEST_CASE("load with DeviceCaps takes the target of backend and tier (plan F10 T
     CHECK((byCaps->backend == Backend::D3D11));
 
     // Loose files of the two GLES targets: the tier decides which one is read.
-    const fs::path tmp = fs::temp_directory_path() / "eng-rhi-shaderlib-gles";
+    const fs::path tmp = eng::rhi::test::perProcessTempDir("eng-rhi-shaderlib-gles");
     fs::remove_all(tmp);
     for (int tier : {0, 1}) {
         const ShaderTarget& t = shaderTarget(Backend::GLES, tier);
@@ -348,7 +348,7 @@ TEST_CASE("a missing shader is Error{2, shader not found: <path>}") {
 
 TEST_CASE("shader directory under a non-ASCII path with spaces") {
     const fs::path src = eng::rhi::test::shaderLibDir() / "triangle";
-    const fs::path dir = fs::temp_directory_path() / u8"eng-rhi-shaderlib" / u8"ç ğ ü shaders";
+    const fs::path dir = eng::rhi::test::perProcessTempDir("eng-rhi-shaderlib") / u8"ç ğ ü shaders";
     fs::remove_all(dir.parent_path());
     fs::create_directories(dir);
     fs::copy(src, dir / "triangle", fs::copy_options::recursive);
