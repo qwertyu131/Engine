@@ -40,7 +40,13 @@ namespace {
 
 namespace fs = std::filesystem;
 const fs::path kAssets = ENG_TEST_F17_ASSETS;
-const std::vector<std::string> kTones = {"tone.wav", "tone.flac", "tone.mp3", "tone.ogg", "tone.opus"};
+#if ENG_AUDIO_OPUS // CMake option; tests/unit/audio/CMakeLists.txt hands it on
+constexpr bool kOpus = true;
+#else
+constexpr bool kOpus = false;
+#endif
+const std::vector<std::string> kTones = kOpus ? std::vector<std::string>{"tone.wav", "tone.flac", "tone.mp3", "tone.ogg", "tone.opus"}
+                                              : std::vector<std::string>{"tone.wav", "tone.flac", "tone.mp3", "tone.ogg"};
 
 std::vector<std::byte> readFile(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
@@ -177,6 +183,13 @@ TEST_CASE("MP3, Vorbis, Opus: the right tone") {
     for (const Row& row : {Row{"tone.mp3", "mp3", 44100, 22050, 1152}, Row{"tone.ogg", "vorbis", 44100, 22050, 1024},
                            Row{"tone.opus", "opus", 48000, 24000, 960}}) {
         CAPTURE(row.name);
+        if (!kOpus && row.format == std::string_view("opus")) {
+            const auto decoder = openBytes(readFile(kAssets / row.name));
+            REQUIRE_FALSE(decoder);
+            CHECK(decoder.error().exitCode == 2);
+            CHECK(decoder.error().message == "audio: this build has no Opus decoder (ENG_AUDIO_OPUS)");
+            continue;
+        }
         const DecodedSound sound = decodeFile(row.name);
         CHECK(sound.info.format == row.format);
         CHECK(sound.info.channels == 1);
@@ -201,10 +214,10 @@ TEST_CASE("the format comes from the content; anything else is an error") {
     auto a = offline();
     const auto dir = fs::temp_directory_path() / ("eng_f17_names_" + std::to_string(std::random_device{}()));
     fs::create_directories(dir);
-    fs::copy_file(kAssets / "tone.opus", dir / "wrong.wav");
+    fs::copy_file(kAssets / "tone.flac", dir / "wrong.wav");
     const auto sound = a->loadSound(dir / "wrong.wav");
     REQUIRE(sound);
-    CHECK(a->soundInfo(*sound)->format == "opus");
+    CHECK(a->soundInfo(*sound)->format == "flac");
     CHECK_FALSE(a->soundInfo(*sound)->streamed);
 
     const auto missing = a->loadSound(dir / "missing.wav");
@@ -1020,6 +1033,9 @@ TEST_CASE("Vorbis: a seek in a file of many pages") {
 }
 
 TEST_CASE("Opus: a seek goes to the right frame") {
+    if (!kOpus) {
+        return;
+    }
     auto a = offline();
     const SoundHandle memory = load(*a, "tone.opus", false), stream = load(*a, "tone.opus", true);
     VoiceSource voice = openVoice(*a, stream);
