@@ -53,6 +53,11 @@ export function judge(backend, id) {
   return SOFTWARE.test(id.renderer) ? `software renderer: ${id.renderer}` : null;
 }
 
+// The exit code of a run. A program without an exit code did not finish, so it is a failure.
+export function exitCode({ code, errors }) {
+  return Number.isInteger(code) && !(errors.length && code === 0) ? code : 1;
+}
+
 // The lines of the program come in parallel requests; write() gets them in the order of their `seq`.
 export class TextOrder {
   #next = 0;
@@ -134,9 +139,10 @@ async function runProgram(o) {
       // Returns at once: the result comes to the server, so no time limit of the browser protocol applies.
       await guarded(page.evaluate((config) => { import('/harness.js').then((m) => m.run(config)); }, {
         base, module: path.basename(o.module), args: o.args, assets: files.map(inMemory), out: o.out ? inMemory(o.out) : null }));
-      const { code, errors } = await guarded(result);
-      for (const e of errors) log(e);
-      return { code: errors.length && !code ? 1 : code };
+      const r = await guarded(result);
+      for (const e of r.errors) log(e);
+      if (r.code === null && !r.errors.length) log('the program gave no exit code');
+      return { code: exitCode(r) };
     } finally {
       await closeFirefox(browser);
     }

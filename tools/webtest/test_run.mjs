@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { enter } from './harness.js';
 import { MODES } from './launch.mjs';
-import { judge, parseArgs, TextOrder } from './run.mjs';
+import { exitCode, judge, parseArgs, TextOrder } from './run.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BUILDS = ['web-webgpu', 'web-webgl2'].map((d) => path.join(HERE, '..', '..', 'build', d, 'tests', 'unit', 'web_test_program.js'));
@@ -92,6 +92,15 @@ test('a missing or a software adapter is refused', () => {
   assert.match(judge('webgl2', { renderer: null }), /no WebGL2/);
 });
 
+test('an exit code of 0 needs a program that ended without an error', () => {
+  assert.equal(exitCode({ code: 0, errors: [] }), 0);
+  assert.equal(exitCode({ code: 4, errors: [] }), 4);
+  assert.equal(exitCode({ code: 4, errors: ['lost'] }), 4);
+  assert.equal(exitCode({ code: 0, errors: ['lost'] }), 1);
+  assert.equal(exitCode({ code: null, errors: ['trap'] }), 1);
+  assert.equal(exitCode({ code: null, errors: [] }), 1); // main went back to the event loop
+});
+
 test('text that arrives out of order is written in order, and nothing is lost', () => {
   const lines = [];
   const order = new TextOrder((l) => lines.push(l.text));
@@ -122,7 +131,6 @@ test('the exit code of the program comes back, with its output and the browser r
   assert.equal(id.mode, MODES[0]);
   assert.equal(judge('webgl2', id), null);
   assert.ok(id.limits.MAX_TEXTURE_IMAGE_UNITS >= 16);
-  assert.doesNotMatch(r.stderr, /PID/); // nothing from the taskkill of Puppeteer
 });
 
 test('WebGPU runs report a hardware adapter and its limits', async () => {
@@ -181,6 +189,7 @@ test('after a timeout: exit 124, the output so far, no process and no profile le
   const result = await done;
   assert.equal(result.code, 124, result.stderr);
   assert.match(result.stderr, /timeout: 60 s/);
+  assert.doesNotMatch(result.stderr, /PID/); // Puppeteer ends this Firefox with taskkill
   assert.equal(result.stdout, 'before the hang\n');
   assert.ok(alive.length >= 4, `run.mjs and Firefox with its content processes: ${JSON.stringify(alive)}`);
   assert.deepEqual(await running(alive), []);
