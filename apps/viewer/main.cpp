@@ -5,7 +5,7 @@
 //          [--script <action>[;<action>]...]...
 //          [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>] [--user-dir <dir>]
 //          [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect] [--no-interact] [--marked-input]
-//          [<file.gltf|.glb>]
+//          [--audio] [<file.gltf|.glb>]
 //   viewer --compare <backendA>,<backendB> [--compare-out <png>] [the options above but --backend, --screenshot, --script]
 //
 //   <file>           (plan F3 Task 8) the asset to show, as --scene. A .gltf / .glb dropped onto the window replaces the
@@ -45,6 +45,12 @@
 //                    switch starts a running graph again from its beginning. Logged as
 //                    "viewer: interact start | stop | restart | hover <node|none> | select (<x>, <y>) | send <id> |
 //                    event <id> <name>=<value>... | log <severity> <text> | tab shown | error: <text>".
+//   Sound (plan F17 Task 17, docs/audio.md; only a build with ENG_AUDIO=ON): the Audio tab of the CVar panel: output device,
+//                    volume, mute, levels, a sound file on a node of the scene, and the microphone, which opens only by a click
+//                    on "Record"; a red mark is in the window while it is open. An interactive run has the tab; the library starts
+//                    when it is opened for the first time. Recordings: Saved/Recordings/<yyyymmdd-hhmmss>.wav. Logged as
+//                    "viewer: audio tab shown | play <file> on node <n> <name> | sound ended | recorded <path> (<s> s, <n> frames
+//                    lost) | error: <text>" and "viewer: microphone OPEN | CLOSED".
 //
 // Settings (plan F5 Task 7, spec 8): the ini layers load before the renderer exists (Settings::loadConfig), then --ini
 // (UserIni) and --sg (CommandLine), as headless.
@@ -72,6 +78,8 @@
 //                    layers.
 //   --no-interact    (plan F16 Task 7) does not start the behaviour graph; the Interact tab can. --layer does the same: the
 //                    layers and a graph cannot both own the pose.
+//   --audio          (plan F17 Task 17, ENG_AUDIO=ON) starts the sound library at once, and gives a run with --frames or
+//                    --screenshot the Audio tab too. Without a usable sound system the viewer logs why and goes on.
 //   --screenshot     saves the last frame (read back from the swapchain back buffer before present). When it has no back buffer
 //                    (a Wayland compositor that is slow, or hides the window) it is drawn again, for at most 10 s.
 //   --script resize  drives the window over 60 frames: 800x600 -> 1x1 -> minimise -> restore -> 1280x720
@@ -115,6 +123,9 @@
 //
 // Linux (plan F12 Task 9): the Vulkan backend in an X11 or Wayland window; the environment variable ENG_WINDOW_SYSTEM (x11 |
 // wayland) chooses (engine/Window.h). The window of --compare is an X11 window. What depends on the system is in Host.h.
+#if defined(ENG_VIEWER_AUDIO)
+#include "AudioPanel.h"
+#endif
 #include "Compare.h"
 #include "Host.h"
 #include "InteractPanel.h"
@@ -195,6 +206,7 @@ struct Options {
     bool noAutodetect = false;
     bool noInteract = false; // plan F16 Task 7
     bool markedInput = false;
+    bool audio = false; // --audio (plan F17 Task 17)
     std::string compare, compareOut; // --compare, --compare-out (plan F8 Task 13)
 };
 
@@ -205,7 +217,11 @@ void printUsage(std::ostream& os) {
           "         [--script <action>[;<action>]...]...\n"
           "         [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>]\n"
           "         [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect]\n"
-          "         [--no-interact] [--marked-input] [<file.gltf|.glb>]\n"
+          "         [--no-interact] [--marked-input] "
+#if defined(ENG_VIEWER_AUDIO)
+          "[--audio] "
+#endif
+          "[<file.gltf|.glb>]\n"
           "  viewer --compare <backendA>,<backendB> [--compare-out <png>] [options without --backend, --screenshot, --script]\n"
           "script actions: resize, switch:<backend>@<frame>, shot:<png>@<frame>, key:<name>@<frame>, click:<x>,<y>@<frame>,\n"
           "                drag:<x0>,<y0>,<x1>,<y1>@<frame>, rightdrag:<x0>,<y0>,<x1>,<y1>@<frame>,\n"
@@ -409,6 +425,12 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
             o.markedInput = true;
             continue;
         }
+#if defined(ENG_VIEWER_AUDIO)
+        if (k == "--audio") {
+            o.audio = true;
+            continue;
+        }
+#endif
         if (k == "--gpu-validation") {
             o.gpuValidation = true;
             continue;
@@ -515,6 +537,7 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
     }
     if (!o.compare.empty()) {
         for (const auto& [name, given] : {std::pair{"--backend", !o.backend.empty()}, std::pair{"--screenshot", !o.screenshot.empty()},
+                                          std::pair{"--audio", o.audio},
                                           std::pair{"--script", o.scriptResize || !o.script.empty() || !o.scriptInput.empty()}}) {
             if (given) {
                 std::cerr << "viewer: --compare does not go with " << name << "\n";
@@ -741,6 +764,13 @@ int run(const std::vector<std::string>& args) {
     });
     // Plan F5 Task 7: the ini layers (defaults only in an interactive run), --ini and --sg, then the backend.
     const bool interactive = !opts->frames && opts->screenshot.empty() && opts->compareOut.empty();
+#if defined(ENG_VIEWER_AUDIO)
+    // Only a run that has the Audio tab: the au.* rows would move the others in the CVars tab. Before the ini layers.
+    const bool audioTab = interactive || opts->audio;
+    if (audioTab) {
+        eng::audio::registerCVars();
+    }
+#endif
     // Plan F7 Task 8: explicit option, else the install, else the build tree.
 #if defined(ENG_DEFAULT_SHADER_DIR)
     const char* const buildShaderDir = ENG_DEFAULT_SHADER_DIR;
@@ -875,6 +905,15 @@ int run(const std::vector<std::string>& args) {
         anim.clock = opts->time.value_or(0.0);
         anim.play(opts->play || !opts->time);
         eng::viewer::Interact interact; // plan F16 Task 7: the behaviour graph of `scene`
+#if defined(ENG_VIEWER_AUDIO)
+        eng::viewer::AudioPanel audio; // plan F17 Task 17
+        if (audioTab) {
+            ui.audioTab = [&audio](eng::Renderer& renderer, eng::SceneHandle s) { audio.drawTab(renderer, s); };
+        }
+        if (opts->audio) {
+            audio.open();
+        }
+#endif
 
         // Plan F7 Task 7: loading. A new load cancels the running one; finishLoad shows the asset once it is Ready.
         std::string sceneName = opts->scene;
@@ -929,6 +968,9 @@ int run(const std::vector<std::string>& args) {
             scene = *s;
             logSplats(*host->renderer, scene);
             sceneName = done.path;
+#if defined(ENG_VIEWER_AUDIO)
+            audio.sceneReplaced();
+#endif
             anim.layers.clear(); // node / animation indices of the old asset (plan F4 Task 7)
             orbit.reset(host->renderer->fitCamera(scene, aspectOf(host->window->size())));
             host->renderer->setCamera(orbit.camera());
@@ -1065,6 +1107,9 @@ int run(const std::vector<std::string>& args) {
             base.layers = anim.layersAtClock();
             base.vsync = vsync;
             base.graphRuns = interact.running();
+#if defined(ENG_VIEWER_AUDIO)
+            audio.closeMicrophone(); // never open while no window shows its mark
+#endif
             const eng::viewer::SessionState state = eng::viewer::captureSession(*host->renderer, scene, base);
             const eng::platform::Window::Position p = host->window->position();
             eng::platform::WindowDesc at;
@@ -1196,6 +1241,9 @@ int run(const std::vector<std::string>& args) {
             const auto now = std::chrono::steady_clock::now();
             const float dt = std::chrono::duration<float>(now - last).count();
             last = now;
+#if defined(ENG_VIEWER_AUDIO)
+            audio.update(*host->renderer, scene, orbit.camera(), dt);
+#endif
 
             eng::platform::Window::Size ws = host->window->size();
             if (const bool wantVsync = vsyncVar->getInt() != 0; wantVsync != vsync) {
@@ -1294,6 +1342,9 @@ int run(const std::vector<std::string>& args) {
                 eng::viewer::drawScenePanels(*host->renderer, asset, scene, float(ws.width));
                 eng::viewer::drawAnimationPanel(*host->renderer, scene, anim, float(ws.width), float(ws.height));
             }
+#if defined(ENG_VIEWER_AUDIO)
+            audio.drawMark(); // also without the panels
+#endif
             // The animation clock (plan F4 Task 7): with --frames a fixed 1/60 s per frame, else real time.
             if (anim.playing && scene && !repeated) {
                 if (opts->frames) {

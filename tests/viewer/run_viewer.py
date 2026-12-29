@@ -120,6 +120,12 @@ Checks:
             the run without the drag, and also after `rightdrag:` and `wheel:` (Task 10), and `type:` writes into the console; a `key:F` after it fits the camera again: the image is that of the run without the drag.
             Panels are drawn, and a `click:` on the checkbox of r.Viewer.ShowUI takes them away. `drop:<Box.glb>@10` over the built-in cube logs
             what a real drop does. An unknown action, key or position is exit 2.
+    audio    plan F17 Task 17: the Audio tab (only a build with ENG_AUDIO=ON; BoxAnimated, 800x600). No run opens a sound device or a
+            microphone: ENG_AUDIO_NO_HARDWARE=1 for every viewer that this script starts. A --frames run without --audio has no line of
+            the audio library. With --audio it logs the refusal "audio: hardware is blocked by ENG_AUDIO_NO_HARDWARE" without a click
+            and goes on. An interactive run (neither option) has no line until its tab is clicked, then the same one. With au.Enable=0
+            (no device, the clock runs) the tab is used: volume, mute, a file that is not there, a tone on the node, whose
+            level shows (AUDIO_LEVEL) and which ends, and Record, which has no microphone: no "microphone OPEN", no file.
 Every run on Windows has --marked-input: the viewer takes only the mouse messages that this script marks, so the real mouse
 cursor may rest over its window. An unmarked move before each posted mouse message shows it.
 A viewer that exits 3 AND logs "backend not available:" (device creation failed: the backend is absent on this
@@ -142,6 +148,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+os.environ["ENG_AUDIO_NO_HARDWARE"] = "1"  # plan F17: no viewer that a test starts opens a sound device or a microphone
 TIMEOUT_SCALE = int(os.environ.get("ENG_TEST_TIMEOUT_SCALE", "1"))  # cmake/TestTimeouts.cmake
 TIMEOUT_S = 60 * TIMEOUT_SCALE
 SKIP = 77
@@ -1512,6 +1519,114 @@ def check_post(base: list[str], work: Path) -> int:
     return 0
 
 
+# Plan F17 Task 17, 800x600: the Audio tab is the seventh one here, and only with --audio or in an interactive run, so the
+# positions above stay valid for every other run. Its widgets, 100 % scaling.
+TAB_AUDIO = (312, 380)
+AUDIO_VOLUME_LOW_END = (22, 443)
+AUDIO_MUTE = (252, 443)
+AUDIO_LEVEL = (179, 466)  # the left end of the bar of the sound's bus
+AUDIO_FILE = (100, 489)
+AUDIO_PLAY = (243, 511)
+AUDIO_RECORD = (42, 552)
+AUDIO_BLOCKED = "viewer: audio error: audio: hardware is blocked by ENG_AUDIO_NO_HARDWARE"
+
+
+def write_tone(path: Path, seconds: float) -> None:
+    """A WAV file, 440 Hz at half of the full scale. Nobody hears it."""
+    import array
+    import math
+    import wave
+    rate = 48000
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(rate)
+        f.writeframes(array.array("h", (int(16384 * math.sin(2 * math.pi * 440 * i / rate))
+                                        for i in range(int(seconds * rate)))).tobytes())
+
+
+def check_audio(base: list[str], work: Path) -> int:
+    """Plan F17 Task 17: the Audio tab without any hardware (see the module docstring)."""
+    common = base + [str(sample_model("BoxAnimated")), "--size", "800x600", "--user-dir", str(work / "user")]
+    recordings = Path("Saved") / "Recordings"
+    before = set(recordings.glob("*")) if recordings.is_dir() else set()
+
+    def audio_lines(out: str) -> list[str]:
+        return [line for line in out.splitlines() if re.search(r"\baudio\b|\bmicrophone\b", line, re.I)]
+
+    # Not drawn: without --audio nothing of the library runs. --audio creates it at the start, and a refusal does not end the viewer.
+    for extra, expected in (([], []), (["--audio"], [AUDIO_BLOCKED])):
+        rc, out = run(common + ["--frames", "30"] + extra)
+        if backend_absent(rc, out):
+            print("SKIP: backend not available on this machine (viewer exit 3)")
+            return SKIP
+        if rc != 0 or "validation messages: 0" not in out or audio_lines(out) != expected:
+            print(f"FAIL: {extra}: exit {rc}, or validation messages, or other audio lines than {expected}: {audio_lines(out)}")
+            return 1
+
+    # The first use of the tab creates it. Only a window can end a run without --frames.
+    if not use_script:
+        early: list[str] = []
+
+        def first_use() -> bool:
+            early.extend(audio_lines("".join(list(_viewer_log))))
+            ok = post_click(*TAB_AUDIO) and wait_log(AUDIO_BLOCKED) and settle()
+            return post_close() and ok
+
+        driven: list[bool] = []
+        rc, out = run(common + ["--no-autodetect"], during=lambda: driven.append(first_use()) or driven[-1])
+        if rc != 0 or "validation messages: 0" not in out or driven != [True] or early or \
+                audio_lines(out) != ["viewer: audio tab shown", AUDIO_BLOCKED]:
+            print(f"FAIL: first use: exit {rc}, or validation messages, or audio before the click {early}, or after it "
+                  f"{audio_lines(out)}")
+            return 1
+
+    # The panel at work, on the clock without a device.
+    silent, short, long = work / "not there.wav", work / "short.wav", work / "long.wav"
+    silent.unlink(missing_ok=True)
+    write_tone(short, 0.2)
+    write_tone(long, 60)
+
+    def play(path: Path) -> bool:  # the field selects its whole text when it is clicked
+        return post_click(*AUDIO_FILE) and settle() and post_chars(os.path.relpath(path)) and post_key("Enter") and settle() and \
+            post_click(*AUDIO_PLAY)
+
+    def use() -> bool:
+        return (post_click(*TAB_AUDIO) and wait_log("viewer: audio tab shown") and settle() and
+                post_click(*AUDIO_MUTE) and wait_log("[info] cvar au.Mute = 1 (Console)") and
+                play(silent) and wait_log("viewer: audio error: ") and
+                play(short) and wait_log("viewer: audio play short.wav on node 0") and wait_log("viewer: audio sound ended") and
+                post_click(*AUDIO_RECORD) and wait_log("viewer: audio error: microphone: no input device") and
+                play(long) and wait_log("viewer: audio play long.wav on node 0") and settle(20) and
+                post_click(*AUDIO_VOLUME_LOW_END) and wait_log("[info] cvar au.MasterVolume = 0.000000 (Console)") and settle())
+
+    def look() -> bool:
+        return post_click(*TAB_AUDIO) and wait_log("viewer: audio tab shown") and settle()
+
+    levels = {}
+    for name, drive, frames in (("idle", look, "120"), ("used", use, "600")):
+        shot = work / f"audio_{name}.png"
+        shot.unlink(missing_ok=True)
+        driven = []
+        rc, out = run(common + ["--audio", "--cvar", "au.Enable=0", "--frames", frames, "--screenshot", str(shot)],
+                      during=lambda drive=drive, driven=driven: driven.append(drive()) or driven[-1])
+        if rc != 0 or "validation messages: 0" not in out or driven not in ([True], []):
+            print(f"FAIL: {name}: exit {rc}, or validation messages, or the tab did not answer")
+            return 1
+        levels[name] = pixel(shot, *AUDIO_LEVEL)
+        if "microphone OPEN" in out:
+            print("FAIL: a microphone was opened")
+            return 1
+    print(f"audio: the bar of the sound at {AUDIO_LEVEL}: {levels}")
+    if sum(abs(levels["used"][c] - levels["idle"][c]) for c in range(3)) < 60:
+        print("FAIL: the tone does not show in the level of its bus")
+        return 1
+    if (set(recordings.glob("*")) if recordings.is_dir() else set()) != before:
+        print("FAIL: a recording was made")
+        return 1
+    return 0
+
+
 def check_script_input(base: list[str], work: Path) -> int:
     """Plan F12 Task 9: --script key, click, drag and drop (see the module docstring)."""
     box = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models" / "Box" / "glTF-Binary" / "Box.glb"
@@ -1715,7 +1830,7 @@ def main(argv: list[str] | None = None) -> int:
                                                        "scalability", "captable", "restart_pending",
                                                        "material", "own_window", "splats", "interact", "backend_switch",
                                                        "backend_switch_variant", "backend_switch_fail", "backend_switch_async",
-                                                       "compare", "compare_window", "post", "script_input"])
+                                                       "compare", "compare_window", "post", "script_input", "audio"])
     ap.add_argument("--work", required=True)
     ap.add_argument("--golden", help="the golden CLI (backend_switch*, compare)")
     ap.add_argument("--shader-dir", help="the build's shader library (backend_switch_fail)")
@@ -1738,6 +1853,8 @@ def main(argv: list[str] | None = None) -> int:
         return check_compare_window(a.viewer, a.backend, work)
     if a.check == "post":
         return check_post(base, work)
+    if a.check == "audio":
+        return check_audio(base, work)
     if a.check == "script_input":
         return check_script_input(base, work)
     if a.check == "backend_switch":

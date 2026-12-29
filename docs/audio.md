@@ -192,6 +192,14 @@ for (const eng::GraphEvent& e : renderer.takeGraphEvents(scene)) {
 }
 ```
 
+**In the viewer.** The CVars panel of `apps/viewer` has the tab Audio in an interactive run (one without `--frames` and
+`--screenshot`): the output device, volume, mute, the levels of the buses, a sound file on a node of a glTF scene, and Record. The
+library starts when the tab is opened for the first time, or at once with `--audio`; without a usable sound system the tab shows the
+reason and the viewer goes on. The microphone opens only by a click on Record. While it is open a red mark is in the window, whichever
+tab is shown; Stop, a failure, a switch of the backend and the end of the viewer close it. Recordings go to
+`Saved/Recordings/<yyyymmdd-hhmmss>.wav` under the working directory. A viewer that was built with `ENG_AUDIO=OFF` has neither the tab
+nor the option.
+
 **glTF.** No audio extension of glTF is read. `KHR_audio_graph` is still a proposal and `KHR_audio_emitter` only an open pull request;
 both wait until one is ratified. Sounds are attached by the host, as above.
 
@@ -276,3 +284,4 @@ Lower the volume first. Recordings stay on this computer, in `Saved/Recordings/`
 | M8 | with headphones: `--monitor` for 10 s | you hear yourself with a short delay, no crackling |
 | M9 | web page: build `audio_page` (`docs/web.md`), `node tests/web/audio/serve.mjs`, open the address, click, allow, record; reload and refuse | sound only after the click; a clear text after the refusal |
 | M10 | optional: Bluetooth headset during M5 | the recording works; the sound quality of the headset may drop (normal for Bluetooth) |
+| M11 | `viewer --backend vulkan <a .gltf file>`, tab Audio: play a file on a node, orbit, choose another output; Record, look at another tab, Stop | the sound comes from the node's side; the red mark is there from the click on Record until Stop, also over the other tab; the file plays |

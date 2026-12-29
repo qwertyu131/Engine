@@ -9,7 +9,8 @@ Mechanical check, two parts:
     RHI's pipeline, bind-group and command types (engine/rhi/RhiTypes.h, plan F7 Task 9) are internal: no app and no public
     header includes them;
   - CMake: the apps link engine::facade and no other engine:: target.
-  - apps/audio_lab is the program of the audio library (plan F17): it may use engine::audio and <engine/audio/...>, no other app may.
+  - apps/audio_lab is the program of the audio library and the viewer has an Audio tab (plan F17 Tasks 8 and 17): they may use
+    engine::audio and <engine/audio/...>, no other app may.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 APPS = REPO / "apps"
-AUDIO_APPS = {"audio_lab"}
+AUDIO_APPS = {"audio_lab", "viewer"}
 AUDIO_HEADERS = REPO / "engine" / "audio" / "include"
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
@@ -102,20 +103,22 @@ class FacadeIncludes(unittest.TestCase):
         self.assertIsNone(include_error("<", "engine/Renderer.h", set()))
         self.assertIsNone(include_error("<", "xcb/xcb.h", set()))
 
-    def test_only_audio_lab_uses_the_audio_library(self):
+    def test_only_audio_lab_and_the_viewer_use_the_audio_library(self):
         header = ("<", "engine/audio/Audio.h", set())
-        self.assertIsNone(include_error(*header, "audio_lab"))
-        self.assertIsNotNone(include_error(*header, "viewer"))
+        for app in ("audio_lab", "viewer"):
+            self.assertIsNone(include_error(*header, app))
+        self.assertIsNotNone(include_error(*header, "headless"))
         self.assertIsNotNone(include_error(*header))
         self.assertIsNotNone(include_error("<", "engine/audio/NoSuchHeader.h", set(), "audio_lab"))
         for internal in ("audio/Impl.h", "audio/Backend.h"):
-            self.assertIsNotNone(include_error('"', internal, set(), "audio_lab"))
-        with tempfile.TemporaryDirectory() as d:
             for app in ("audio_lab", "viewer"):
+                self.assertIsNotNone(include_error('"', internal, set(), app))
+        with tempfile.TemporaryDirectory() as d:
+            for app in ("audio_lab", "viewer", "headless"):
                 f = Path(d) / "apps" / app / "CMakeLists.txt"
                 f.parent.mkdir(parents=True)
                 f.write_text(f"target_link_libraries({app} PRIVATE engine::audio)\n", encoding="utf-8")
-            self.assertEqual(engine_targets(Path(d) / "apps"), ["apps/viewer/CMakeLists.txt: engine::audio"])
+            self.assertEqual(engine_targets(Path(d) / "apps"), ["apps/headless/CMakeLists.txt: engine::audio"])
 
     def test_public_headers_hold_no_pipeline_or_command_types(self):
         self.assertTrue((REPO / "engine" / "rhi" / "RhiTypes.h").is_file())

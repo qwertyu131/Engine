@@ -51,6 +51,9 @@ if(NOT WIN32)
         eng_viewer_window_test(viewer.dragdrop dragdrop vulkan 270 --script-input) # XDND: unit.platform.x11
         eng_viewer_window_test(viewer.own_window own_window vulkan 250)
         eng_viewer_window_test(viewer.compare.window compare_window vulkan,vulkan 340)
+        if(ENG_AUDIO)
+            eng_viewer_window_test(viewer.audio audio vulkan 500)
+        endif()
     endif()
     return()
 endif()
@@ -203,3 +206,11 @@ foreach(b IN LISTS eng_viewer_backends)
                      --work "${CMAKE_CURRENT_BINARY_DIR}/post_${b}")
     set_tests_properties(viewer.post.${b} PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
 endforeach()
+# Plan F17 Task 17: the Audio tab, without any sound device or microphone.
+if(ENG_AUDIO AND eng_viewer_backends)
+    add_test(NAME viewer.audio
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend ${eng_dragdrop_backend} --check audio
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/audio")
+    set_tests_properties(viewer.audio PROPERTIES TIMEOUT 500 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+endif()

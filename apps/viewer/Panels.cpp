@@ -617,6 +617,10 @@ void cvarPanel(Renderer& renderer, SceneHandle scene, const FrameStats& stats, D
         } else {
             interact.tabHidden();
         }
+        if (ui.audioTab && ImGui::BeginTabItem("Audio")) {
+            ui.audioTab(renderer, scene);
+            ImGui::EndTabItem();
+        }
         ImGui::EndTabBar();
     }
     ImGui::End();

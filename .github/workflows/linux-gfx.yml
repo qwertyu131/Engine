@@ -59,6 +59,8 @@ jobs:
     if: ${{ !startsWith(github.ref_name, 'lane/f17-') || contains(github.event.head_commit.message, '[ci full]') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 70 # about 25; the package snapshot alone took 27 in run 52411278734
+    env:
+      ENG_AUDIO_NO_HARDWARE: 1 # the viewer has the audio library (plan F17 Task 17); no step opens a device
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
@@ -77,12 +79,11 @@ jobs:
           fetch scripts/fetch_shader_tools.py
           fetch scripts/fetch_assets.py --only sample-assets
           fetch scripts/fetch_assets.py --only environments
-      - name: Configure
+      - name: Configure (with ENG_AUDIO=ON for the viewer's Audio tab; the job build has the viewer without it)
         run: |
           for i in 1 2 3; do
             cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 \
-              -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_TEST_TIMEOUT_SCALE=3 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
-              -DENG_AUDIO=OFF && exit 0
+              -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_TEST_TIMEOUT_SCALE=3 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF && exit 0
             sleep $((i * 60))
           done
           exit 1
@@ -201,9 +202,9 @@ jobs:
             --allow-skip "unit.platform.x11_wm=there is no window manager in this step, the next one has openbox") || ok=1
           wm=$(python3 scripts/ci/check_junit.py junit-x11-wm.xml --min-tests 1) || ok=1
           wayland=$(python3 scripts/ci/check_junit.py junit-wayland.xml --min-tests 3) || ok=1
-          viewer=$(python3 scripts/ci/check_junit.py junit-viewer.xml --min-tests 10) || ok=1
+          viewer=$(python3 scripts/ci/check_junit.py junit-viewer.xml --min-tests 11) || ok=1
           viewer_wm=$(python3 scripts/ci/check_junit.py junit-viewer-wm.xml --min-tests 1) || ok=1
-          viewer_wayland=$(python3 scripts/ci/check_junit.py junit-viewer-wayland.xml --min-tests 9 \
+          viewer_wayland=$(python3 scripts/ci/check_junit.py junit-viewer-wayland.xml --min-tests 10 \
             --allow-skip "viewer.own_window=nobody but the compositor can find a Wayland window or send it input" \
             --allow-skip "viewer.compare.window=the window of --compare is an X11 window") || ok=1
           cases=$(grep -hoE '\[doctest\] (test cases|assertions):.*|automatic choice on this compositor: .*|RHI backend: .*|vulkan: swapchain .*' \
