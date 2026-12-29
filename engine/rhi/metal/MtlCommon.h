@@ -33,8 +33,10 @@ inline constexpr uint32_t kSamplerSlots = 16;
 // Vertex buffer i is the buffer argument 30 - i of the vertex stage (plan F13, M3).
 constexpr uint32_t vertexBufferSlot(uint32_t i) { return kBufferSlots - 1 - i; }
 
+// Never nil: the validation layer refuses a pipeline descriptor whose label is nil.
 inline NSString* label(const std::string& name) {
-    return name.empty() ? nil : [NSString stringWithUTF8String:name.c_str()];
+    NSString* s = [NSString stringWithUTF8String:name.c_str()]; // nil when the name is not UTF-8
+    return s ? s : @"";
 }
 
 // --- MtlFormats.mm: no device needed ----------------------------------------------------------------
