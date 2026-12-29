@@ -4,6 +4,8 @@
 
 #include <doctest/doctest.h>
 
+#import <QuartzCore/CAMetalLayer.h>
+
 #include <array>
 #include <cstdlib>
 #include <cstring>
@@ -439,6 +441,67 @@ TEST_CASE("metal: compute, render and blit encoders in one frame; vertex and pix
         }
     }
     CHECK(d.validationErrorCount() == 0);
+}
+
+// The counterpart of the case with a Win32 window in test_compute.cpp: present() does not wait, so the next frame is
+// recorded while the GPU still reads the buffer that it writes.
+TEST_CASE("metal: a draw's vertex stage reads what a dispatch wrote in the same frame, 10 frames, 2 in flight") {
+    auto dev = device();
+    IDevice& d = *dev;
+    CAMetalLayer* layer = [CAMetalLayer layer];
+    SwapchainDesc sd;
+    sd.nativeWindow = (__bridge void*)layer;
+    sd.windowSystem = WindowSystem::MetalLayer;
+    const SwapchainHandle swapchain = must(d.createSwapchain(sd)); // size 0: present() only submits
+    ComputePipelineDesc cd;
+    cd.cs = must(d.createShader(blobOf("compute_fill", "CSFill", false)));
+    const PipelineHandle fill = must(d.createComputePipeline(cd));
+    const PipelineHandle view = must(d.createGraphicsPipeline(
+        pipelineDesc(d, blobOf("buffer_view", "VSValue", false), blobOf("buffer_view", "PSValue", false))));
+    BufferDesc bd;
+    bd.size = 256;
+    bd.usage = BufferUsage::Storage;
+    const BufferHandle b = must(d.createBuffer(bd));
+    constexpr uint32_t kFrames = 10;
+    const auto value = [](uint32_t f) { return 0xFF000000u | (f * 20u + 5u) | ((250u - f * 9u) << 8) | ((f * f) << 16); };
+    std::vector<TextureHandle> targets;
+    for (uint32_t f = 0; f < kFrames; ++f) {
+        targets.push_back(target(d));
+    }
+    for (uint32_t f = 0; f < kFrames; ++f) {
+        ICommandList& cmd = d.beginFrame();
+        const BufferBinding params = d.allocTransient(16);
+        const uint32_t fillParams[4] = {64, 0, value(f), 0};
+        std::memcpy(params.cpu, fillParams, sizeof(fillParams));
+        cmd.setPipeline(fill);
+        const BindGroupHandle fg = group(d, fill, 3, {{"FillParams", params}, {"fillOutput", whole(b)}});
+        cmd.setBindGroup(3, fg);
+        d.destroy(fg);
+        cmd.dispatch(1, 1, 1);
+        beginPass(cmd, targets[f]);
+        cmd.setPipeline(view);
+        const BindGroupHandle vg = group(d, view, 3, {{"viewValues", whole(b)}});
+        cmd.setBindGroup(3, vg);
+        d.destroy(vg);
+        cmd.setViewport({0, 0, float(kSize), float(kSize), 0, 1});
+        cmd.setScissor({0, 0, kSize, kSize});
+        cmd.draw(3, 1, 0, 0);
+        cmd.endRenderPass();
+        must(d.present(swapchain));
+    }
+    must(d.submitAndWait());
+    for (uint32_t f = 0; f < kFrames; ++f) {
+        CAPTURE(f);
+        const std::vector<std::byte> bytes = must(d.readbackSubresource(targets[f], 0, 0));
+        const uint32_t want = value(f);
+        size_t wrong = 0;
+        for (size_t at = 0; at < bytes.size(); at += 4) {
+            wrong += std::memcmp(&bytes[at], &want, 4) != 0;
+        }
+        CHECK(wrong == 0);
+    }
+    CHECK(d.validationErrorCount() == 0);
+    d.destroy(swapchain);
 }
 
 } // TEST_SUITE

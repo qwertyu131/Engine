@@ -415,13 +415,14 @@ if(TARGET shaders)
         target_sources(rhi_unit_tests PRIVATE
             rhi/test_metal.mm
             rhi/test_metal_draw.mm
+            rhi/test_metal_swapchain.mm
             "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.h"
             "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.mm"
             "${metallib_dir}/pbr.VSMain.metallib"
             "${metallib_dir}/pbr.PSMain.metallib"
             "${metallib_dir}/two_functions.metallib")
         target_include_directories(rhi_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
-        target_link_libraries(rhi_unit_tests PRIVATE "-framework Metal" "-framework Foundation")
+        target_link_libraries(rhi_unit_tests PRIVATE "-framework Metal" "-framework Foundation" "-framework QuartzCore")
         target_compile_definitions(rhi_unit_tests PRIVATE ENG_TEST_METALLIB_DIR="${metallib_dir}")
     endif()
     if(MSVC)
@@ -458,13 +459,14 @@ if(TARGET shaders)
         list(APPEND rhi_backends webgpu)
     endif()
     if(ENG_RHI_METAL)
-        # Plan F13 Task 5, 6: one process for the device; one without the validation layer; one for point lists, which the
-        # layer may stop; one that needs no device.
+        # Plan F13 Task 5 to 7: one process for the device; one without the validation layer; one for point lists, which the
+        # layer may stop; one for swapchains on a CAMetalLayer without a window; one that needs no device.
         list(APPEND rhi_backends metal)
         add_test(NAME unit.rhi.metal_formats COMMAND rhi_unit_tests --test-suite=rhi.metal.formats --no-version=true)
         add_test(NAME unit.rhi.metal_no_layer COMMAND rhi_unit_tests --rhi-backend=metal-no-layer --no-version=true)
         add_test(NAME unit.rhi.metal_points COMMAND rhi_unit_tests --rhi-backend=metal-points --no-version=true)
-        set_tests_properties(unit.rhi.metal_formats unit.rhi.metal_no_layer unit.rhi.metal_points PROPERTIES
+        add_test(NAME unit.rhi.metal_swapchain COMMAND rhi_unit_tests --rhi-backend=metal-swapchain --no-version=true)
+        set_tests_properties(unit.rhi.metal_formats unit.rhi.metal_no_layer unit.rhi.metal_points unit.rhi.metal_swapchain PROPERTIES
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endif()
@@ -475,7 +477,8 @@ if(TARGET shaders)
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
     if(ENG_RHI_METAL)
-        set_tests_properties(unit.rhi.metal unit.rhi.metal_no_layer unit.rhi.metal_points PROPERTIES TIMEOUT 300 LABELS gpu)
+        set_tests_properties(unit.rhi.metal unit.rhi.metal_no_layer unit.rhi.metal_points unit.rhi.metal_swapchain
+            PROPERTIES TIMEOUT 300 LABELS gpu)
     endif()
     if(ENG_RHI_D3D12)
         # Plan F7 Task 3 Step 0: 4 x the time measured in one `ctest -j 8 -R "unit.rhi|headless.cli|viewer.own"` (Debug,
@@ -1265,4 +1268,26 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET engine_platform AND ENG_WAYLAND
         set_tests_properties(unit.rhi.swapchain_linux.x11 unit.rhi.swapchain_linux.wayland
             PROPERTIES LABELS window RESOURCE_LOCK eng_display)
     endif()
+endif()
+
+# --- windows on macOS (F13 Task 7) ------------------------------------------------------------------
+# unit.platform.keys needs no window. The entries with the label `window` open real ones: one session, one keyboard focus, so
+# not at the same time. Where the session cannot open a window they are skipped with the error text.
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND ENG_RHI_METAL)
+    add_executable(platform_unit_tests
+        platform/test_cocoa_window.mm
+        "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.h"
+        "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.mm")
+    target_include_directories(platform_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
+    target_link_libraries(platform_unit_tests PRIVATE engine_platform engine::rhi doctest::doctest "-framework Cocoa"
+        "-framework Metal" "-framework QuartzCore")
+    target_compile_options(platform_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME unit.platform.keys COMMAND platform_unit_tests --no-version=true --test-suite=platform.keys)
+    foreach(suite cocoa cocoa_swapchain)
+        add_test(NAME unit.platform.${suite}
+                 COMMAND platform_unit_tests --no-version=true --test-suite=platform.${suite} --needs-window)
+        set_tests_properties(unit.platform.${suite} PROPERTIES SKIP_RETURN_CODE 77 LABELS window RESOURCE_LOCK eng_display)
+    endforeach()
+    set_tests_properties(unit.platform.keys unit.platform.cocoa unit.platform.cocoa_swapchain PROPERTIES TIMEOUT 120
+        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endif()

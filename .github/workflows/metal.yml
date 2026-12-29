@@ -201,7 +201,7 @@ jobs:
           if-no-files-found: error
       - name: Unit tests (ctest; also after a failed build, for what was built)
         if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
-        run: ctest --preset macos-clang -C Debug -j 3 -LE gpu --output-junit "$PWD/junit.xml"
+        run: ctest --preset macos-clang -C Debug -j 3 -LE "gpu|window" --output-junit "$PWD/junit.xml"
       - name: Failed tests as annotations (readable without a login)
         if: failure() && hashFiles('junit.xml') != ''
         run: python3 scripts/ci_annotate_failures.py junit.xml
@@ -235,13 +235,35 @@ jobs:
           grep -c 'Metal API Validation Enabled' gpu.log
           # unit.rhi.vulkan has these cases, unit.rhi.metal does not:
           # - rhi.device "compute: a draw's vertex stage reads what a dispatch wrote in the same frame, 10 frames, 2 in flight":
-          #   uses a Win32 window; "metal: compute, render and blit encoders in one frame..." does it without one, the
-          #   swapchain comes with plan F13 Task 7.
-          # - rhi.vulkan "createSwapchain ..." (2 cases): VkSurface. "negative: draw without setPipeline ...": a VUID text;
+          #   uses a Win32 window; the case "metal: a draw's vertex stage reads..." does the same with a CAMetalLayer.
+          # - rhi.vulkan "createSwapchain ..." (2 cases): VkSurface; unit.rhi.metal_swapchain has those of a layer. "negative: draw without setPipeline ...": a VUID text;
           #   "metal: draws without a pipeline, ..." is the Metal counterpart.
           names=$(build/macos-clang/tests/unit/Debug/rhi_unit_tests --list-test-cases --test-suite=rhi.device --no-version=true)
           echo "::notice title=cases of rhi.device::${names//$'\n'/%0A}" # compared with unit.rhi.vulkan (plan F13 Task 6, step 4)
           python3 scripts/check_ctest.py gpu.xml
+
+      # Plan F13 Task 7. A session that cannot open a window is NOT RUN with the error text, not a failure of the code.
+      - name: Window tests (Cocoa)
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        timeout-minutes: 8
+        shell: bash
+        env:
+          MTL_DEBUG_LAYER_WARNING_MODE: assert
+        run: ctest --preset macos-clang -C Debug -j 1 -L window -V --output-junit "$PWD/window.xml" 2>&1 | tee window.log
+      - name: Failed window tests as annotations
+        if: ${{ !cancelled() && hashFiles('window.xml') != '' }}
+        run: python3 scripts/ci_annotate_failures.py window.xml
+      - name: The window tests ran, or say why not
+        if: ${{ !cancelled() && hashFiles('window.xml') != '' }}
+        shell: bash
+        run: |
+          text=$(grep -E '^[0-9]+: .*(SKIP: |MESSAGE: |backingScaleFactor|setClientSize\(|test cases:)' window.log | cut -c1-300 || true)
+          echo "::notice title=window::${text//$'\n'/%0A}"
+          if grep -q 'SKIP: NOT RUN: ' window.log; then
+            echo "::warning title=window::NOT RUN: $(grep -m1 -o 'window: .*' window.log)"
+          else
+            python3 scripts/check_ctest.py window.xml
+          fi
 
   # The newer Xcode (decision D2): everything compiles and links, nothing runs. No runner for this job = NOT RUN.
   build-macos-26:
