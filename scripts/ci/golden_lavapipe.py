@@ -10,8 +10,9 @@ hashOnly case) are no failure there, and both are counted on their own.
 
 The comparison is that of scripts/run_golden.py. This script only selects the cases and checks that every selected one has a
 result and that the adapter is the one of the rule file. The log and the artifacts of a job need a GitHub login, its annotations
-do not. So the mean FLIP of every case, the sha256 of the smoke renders with the CPU model, and for a failed case the numbers and,
-when it is more than rounding, a small picture of the difference to the reference are annotations (GitHub keeps 10 per kind and step, 4096 characters each).
+do not. So these are annotations: the mean FLIP of every case, the sha256 of the smoke renders with the CPU model, the numbers of
+the difference to the reference for a failed case and for one with an override, and a small picture of a failure that is more
+than rounding (GitHub keeps 10 annotations per kind and step, 50 per job, 4096 characters each).
 Exit code: 0 ok, 1 a case failed or is missing, 2 usage error.
 """
 from __future__ import annotations
@@ -167,8 +168,8 @@ def without_one_step(test: bytes, ref: bytes) -> bytes:
     return bytes(out)
 
 
-def describe_failure(case: dict, out_dir: Path, golden: Path | None) -> tuple[str, str | None]:
-    """(numbers, picture) of a failed case. The numbers include the mean FLIP of the render without its one-step differences:
+def describe(case: dict, out_dir: Path, golden: Path) -> tuple[str, str | None]:
+    """(numbers, picture) of the difference to the reference. The numbers include the mean FLIP of the render without its one-step differences:
     a value near 0 says that rounding is the whole difference. No picture then."""
     name = case["name"]
     try:
@@ -179,15 +180,14 @@ def describe_failure(case: dict, out_dir: Path, golden: Path | None) -> tuple[st
     if (w, h) != (rw, rh):
         return f"{name}: {w}x{h}, reference {rw}x{rh}", None
     rest = None
-    if golden:
-        with tempfile.TemporaryDirectory() as tmp:
-            t, r, diff, result = (str(Path(tmp, f)) for f in ("test.png", "ref.png", "diff.png", "result.json"))
-            Path(t).write_bytes(png(w, h, without_one_step(test, ref), 4))
-            Path(r).write_bytes(png(w, h, ref, 4))
-            subprocess.run([str(golden), "compare", "--test", t, "--ref", r, "--out-diff", diff, "--json", result],
-                           stdout=subprocess.DEVNULL)
-            if Path(result).is_file():
-                rest = json.loads(Path(result).read_text(encoding="utf-8")).get("flipMean")
+    with tempfile.TemporaryDirectory() as tmp:
+        t, r, diff, result = (str(Path(tmp, f)) for f in ("test.png", "ref.png", "diff.png", "result.json"))
+        Path(t).write_bytes(png(w, h, without_one_step(test, ref), 4))
+        Path(r).write_bytes(png(w, h, ref, 4))
+        subprocess.run([str(golden), "compare", "--test", t, "--ref", r, "--out-diff", diff, "--json", result],
+                       stdout=subprocess.DEVNULL)
+        if Path(result).is_file():
+            rest = json.loads(Path(result).read_text(encoding="utf-8")).get("flipMean")
     text = f"{name}: mean FLIP without one-step differences {rest}; {difference(w, h, test, ref)}"
     rounding = rest is not None and rest <= (case.get("thresholdFlip") or 0.0)
     return text, None if rounding else f"{name}: {difference_picture(w, h, test, ref)}"
@@ -221,7 +221,7 @@ def main(argv: list[str]) -> int:
         print(f"golden_lavapipe: {e}", file=sys.stderr)
         return 2
 
-    ok, passed, table, hashes, failed, seconds = True, 0, [], [], [], 0.0
+    ok, passed, table, hashes, described, seconds = True, 0, [], [], [], 0.0
     for phase, names in plan.items():
         out_dir = Path(args.out_dir) / phase
         cmd = [sys.executable, str(REPO / "scripts" / "run_golden.py"), "--phase", phase, "--build-dir", args.build_dir,
@@ -259,7 +259,7 @@ def main(argv: list[str]) -> int:
         for n in names:
             sha = run_golden.file_sha256(out_dir / "render" / f"{n}.png")
             hashes.append(f"{sha}  {phase}:{n}")
-        failed += [(c, out_dir) for c in cases if c["status"] in ("FAIL", "XPASS")]
+        described += [(c, out_dir) for c in cases if c["status"] == "FAIL" or f"{phase}:{c['name']}" in rules["overrides"]]
 
     total = sum(len(names) for names in plan.values())
     title = "golden smoke" if args.smoke else f"golden {' '.join(plan)} {args.part}"
@@ -267,14 +267,14 @@ def main(argv: list[str]) -> int:
     (Path(args.out_dir) / "render_hashes.txt").write_text("\n".join([f"# cpu: {cpu_model()}", *hashes]) + "\n", encoding="utf-8")
     if args.smoke:
         print("\n".join(annotations("notice", "golden render hashes", [f"cpu: {cpu_model()}", *hashes])))
-    golden = None
-    if failed:
+    if described:
         golden = run_golden.find_exe(Path(args.build_dir), "tools/golden", "golden", args.config)
-    described = [describe_failure(case, out_dir, golden)
-                 for case, out_dir in sorted(failed, key=lambda f: -(f[0].get("flipMean") or 1.0))]
-    print("\n".join(annotations("notice", "golden differences", [text for text, _ in described])[:5]))
-    for picture in [p for _, p in described if p][:MAX_PICTURES]:
-        print("\n".join(annotations("warning", "golden picture", [picture])[:1]))
+        described.sort(key=lambda d: -(d[0].get("flipMean") or 1.0))
+        texts = [(case, *describe(case, out_dir, golden)) for case, out_dir in described]
+        print("\n".join(annotations("notice", "golden differences", [text for _, text, _ in texts])[:5]))
+        pictures = [p for case, _, p in texts if p and case["status"] == "FAIL"]
+        for picture in pictures[:MAX_PICTURES]:
+            print("\n".join(annotations("warning", "golden picture", [picture])[:1]))
     return 0 if ok else 1
 
 

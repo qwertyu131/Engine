@@ -56,10 +56,11 @@ if sys.argv[1] == "numbers":  # numbers <key>... -- <variant>...; a variant is N
             lines.append(f"{key} {v}: {flip(png, ref)} {(rg.file_sha256(png) or '-')[:12]}")
             print(lines[-1], flush=True)
     print("::notice title=experiment numbers::" + "%0A".join(lines))
-else:  # image <key> [cvar...]
+else:  # image <planes> <key> [cvar...]
+    planes = ["RGB".index(p) for p in sys.argv.pop(2)]
     png, ref = render(sys.argv[2], sys.argv[3:])
     (_, _, a), (_, _, b) = rg.decode_png(png.read_bytes()), rg.decode_png(ref.read_bytes())
-    data = base64.b64encode(lzma.compress(b"".join(bytes((x - y) & 255 for x, y in zip(a[c::4], b[c::4])) for c in range(3)),
+    data = base64.b64encode(lzma.compress(b"".join(bytes((x - y) & 255 for x, y in zip(a[c::4], b[c::4])) for c in planes),
                                           preset=9)).decode()
     parts = [data[i:i + 3900] for i in range(0, len(data), 3900)]
     print(len(data), len(parts), flush=True)

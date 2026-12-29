@@ -375,11 +375,12 @@ jobs:
 
   # TEMPORARY (Task 8): causes of the differences.
   cause:
-    name: cause (${{ matrix.key }})
+    name: cause (${{ matrix.what }})
     strategy:
       fail-fast: false
       matrix:
-        key: ["f08:splat.glass.on.vulkan", "f05:sg.all.2.vulkan", "f08:sp.50.DamagedHelmet.vulkan", "f08:bloom.q1.EmissiveStrengthTest.vulkan"]
+        what: ["RGB f08:sp.50.DamagedHelmet.vulkan", "RGB f08:bloom.q3.EmissiveStrengthTest.vulkan",
+               "G f05:sg.all.2.vulkan", "G f05:sg.all.3.vulkan", "G f05:sg.all.4.vulkan"]
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -416,18 +417,5 @@ jobs:
       - name: The validation layer is installed
         shell: bash
         run: vulkaninfo --summary 2>/dev/null | grep '^VK_LAYER_KHRONOS_validation '
-      - name: Numbers
-        run: >-
-          python3 scripts/ci/golden_experiment.py numbers "${{ matrix.key }}" -- base GALLIVM_PERF=no_filter_hacks
-          GALLIVM_PERF=no_aos_sampling GALLIVM_PERF=no_filter_hacks,no_aos_sampling LP_NATIVE_VECTOR_WIDTH=128 r.Texture.MaxAnisotropy=1
-          GALLIVM_PERF=no_filter_hacks+r.Texture.MaxAnisotropy=1
-      - name: Clear colour
-        if: startsWith(matrix.key, 'f08:splat')
-        run: >-
-          python3 scripts/ci/golden_experiment.py numbers f06b:one_splat.vulkan f06b:cloud_glass_cloud.vulkan f06b:MeshInSplats.vulkan
-          f06b:many_10k.vulkan -- base r.Background.Color=0.25,0.499,0.75
-      - name: The render
-        run: python3 scripts/ci/golden_experiment.py image "${{ matrix.key }}"
       - name: The render without anisotropy
-        if: ${{ !startsWith(matrix.key, 'f08:splat') }}
-        run: python3 scripts/ci/golden_experiment.py image "${{ matrix.key }}" r.Texture.MaxAnisotropy=1
+        run: python3 scripts/ci/golden_experiment.py image ${{ matrix.what }} r.Texture.MaxAnisotropy=1
