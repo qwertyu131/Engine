@@ -31,7 +31,7 @@ std::optional<ScalabilityGroup> scalabilityGroupFromName(std::string_view name);
 void registerSettingsCVars(CVarRegistry& reg);
 
 // The allowed values of a string cvar with a fixed value set (r.Shadow.Filter, r.IBL.DiffuseMode, r.AO.Mode,
-// r.Upscaler.Mode, r.Upscaler.Quality); empty for any other cvar.
+// r.Upscaler.Mode, .Quality, .DLSS.Preset, .FSR.Version); empty for any other cvar.
 std::span<const std::string_view> cvarValueSet(std::string_view name);
 
 using ScalabilityRow = std::vector<std::pair<std::string, std::string>>;

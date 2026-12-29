@@ -20,7 +20,7 @@ Result<ForeignTexture> D3D12Foreign::texture(TextureHandle texture) {
 
 Result<void> D3D12Foreign::record(ICommandList& cmd, const std::function<Result<void>(const ForeignCommands&)>& record) {
     D3D12CommandList& list = *dev_.cmdList_;
-    if (&cmd != &list || !dev_.recording_ || list.inRenderPass_) {
+    if (&cmd.target() != &list || !dev_.recording_ || list.inRenderPass_) {
         return std::unexpected(Error{kExitUsage, "d3d12: foreign commands need the open frame, outside a render pass"});
     }
     if (!list.cmd_) { // after a device removal (beginFrame)

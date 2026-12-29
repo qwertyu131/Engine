@@ -81,6 +81,7 @@ constexpr ReferenceValue kReference[] = {
     {"r.Bloom.Quality", "0", "Sample-Viewer has no bloom"},
     {"r.Bloom.Intensity", "0.04", "no effect without bloom"},
     {"r.ScreenPercentage", "100", "Sample-Viewer renders at the canvas size"},
+    {"r.Upscaler.Mode", "None", "Sample-Viewer renders at the canvas size"},
     {"r.HDR.Force", "0", "Sample-Viewer tonemaps in the fragment shaders, before blending"},
     {"r.Upscale.Filter", "CatmullRom", "no effect at 100 %"},
     {"r.AO.Mode", "Material", "Sample-Viewer reads the glTF occlusion texture only"},
@@ -284,6 +285,13 @@ const RenderCVars& renderCVars() {
         c.bloomQuality = need("r.Bloom.Quality");
         c.bloomIntensity = flt("r.Bloom.Intensity", 0.04f, "Share of the light that bloom spreads (r.Bloom.Quality), 0..1", 0.0f, 1.0f);
         c.screenPercentage = need("r.ScreenPercentage");
+        c.upscalerMode = need("r.Upscaler.Mode");
+        c.upscalerQuality = need("r.Upscaler.Quality");
+        c.upscalerSharpness = need("r.Upscaler.Sharpness");
+        c.upscalerMipBias = need("r.Upscaler.MipBias");
+        c.upscalerFrameTimeMs = need("r.Upscaler.FrameTimeMs");
+        c.upscalerDlssPreset = need("r.Upscaler.DLSS.Preset");
+        c.upscalerFsrVersion = need("r.Upscaler.FSR.Version");
         c.aoMode = need("r.AO.Mode");
         c.aoRadius = flt("r.AO.Radius", 0.5f, "How far r.AO.Mode = SSAO looks for occluders, in world units", 0.001f, 1000.0f);
         c.aoIntensity = flt("r.AO.Intensity", 1.0f, "Strength of r.AO.Mode = SSAO: 0 = none, 1 = as measured", 0.0f, 8.0f);

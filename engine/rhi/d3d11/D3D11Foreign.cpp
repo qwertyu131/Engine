@@ -26,7 +26,7 @@ Result<ForeignTexture> D3D11Foreign::texture(TextureHandle texture) {
 
 Result<void> D3D11Foreign::record(ICommandList& cmd, const std::function<Result<void>(const ForeignCommands&)>& record) {
     D3D11CommandList& list = *dev_.cmdList_;
-    if (&cmd != &list || !dev_.recording_ || list.inRenderPass_) {
+    if (&cmd.target() != &list || !dev_.recording_ || list.inRenderPass_) {
         return std::unexpected(Error{kExitUsage, "d3d11: foreign commands need the open frame, outside a render pass"});
     }
     list.begin(); // ClearState: no view of a texture stays bound where the native code binds another one

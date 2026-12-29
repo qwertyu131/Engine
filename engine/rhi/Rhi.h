@@ -87,6 +87,8 @@ struct DeviceDesc {
 class ICommandList {
 public:
     virtual ~ICommandList() = default;
+    // The list of the device: a list that only forwards to another one (Renderer.cpp counts draws that way) returns that one's.
+    virtual ICommandList& target() { return *this; }
     virtual void barrier(std::span<const TextureBarrier> barriers) = 0; // D3D11: no-op; D3D12: `before` is advisory
     // Plan F6b Task 2: outside a render pass. ShaderWrite -> ShaderWrite orders two dispatches (a UAV barrier). The
     // caller tracks the state of its compute-written buffers across frames; every buffer starts in ShaderRead.

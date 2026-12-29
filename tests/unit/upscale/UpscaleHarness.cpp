@@ -32,6 +32,11 @@ Rgba patternAt(float x, float y, Pattern pattern, bool lit) {
     if (pattern == Pattern::Constant) {
         return {0.18f, 0.18f, 0.18f, 1.0f};
     }
+    if (pattern == Pattern::Box) {
+        const bool in = x > kBox[0] && y > kBox[1] && x < kBox[2] && y < kBox[3];
+        const std::array<float, 3>& c = in ? kBoxColor : kPlateColor;
+        return {c[0], c[1], c[2], 1.0f};
+    }
     const bool b = pattern == Pattern::B;
     if (b) {
         std::swap(x, y);
@@ -242,6 +247,10 @@ Result<void> Session::frame(rhi::ICommandList& cmd, IUpscaler& upscaler, const R
     if (!solid) {
         return std::unexpected(solid.error());
     }
+    // The pass after the upscaler reads the output in the same command list, as in a renderer: an SDK may have written it in
+    // another stage than ComputeWrite has.
+    barrier(cmd, {&output_, 1}, ResourceState::ComputeWrite, ResourceState::ShaderRead);
+    barrier(cmd, {&output_, 1}, ResourceState::ShaderRead, ResourceState::ComputeWrite);
     barrier(cmd, {&after_, 1}, index == 0 ? ResourceState::Undefined : ResourceState::RenderTarget, ResourceState::RenderTarget);
     rhi::RenderPassDesc ap;
     ap.colors.push_back({after_, rhi::LoadOp::Clear, rhi::StoreOp::Store, {0, 0, 0, 0}});

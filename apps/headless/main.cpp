@@ -909,6 +909,13 @@ int run(const std::vector<std::string>& args) {
         }
         rd.shaderDir = shaderDir;
         rd.assetDir = assetDir;
+        // Plan F9 Task 8: a Vulkan device is made with what the upscaler needs. The cvar registers in create(); applyCVars below
+        // reports a value that it rejects.
+        for (const std::string& kv : opts->cvars) {
+            if (kv.starts_with("r.Upscaler.Mode=")) {
+                (void)settings.registry().setOrDefer("r.Upscaler.Mode", kv.substr(kv.find('=') + 1), eng::CVarSource::CommandLine);
+            }
+        }
         auto r = eng::Renderer::create(rd);
         if (!r) {
             // Only device creation's exit 3 is "backend not available" (cmake/TestSkip.cmake skips on that text).
@@ -949,6 +956,10 @@ int run(const std::vector<std::string>& args) {
                 return f.error().exitCode;
             }
             return kExitOk;
+        }
+        // Plan F9 Task 8: the same frame time for an upscaler in every run.
+        if (settings.find("r.Upscaler.FrameTimeMs")->source() == eng::CVarSource::Default) {
+            (void)settings.set("r.Upscaler.FrameTimeMs", "16.667", eng::CVarSource::Code);
         }
         auto asset = renderer->loadAsset(eng::golden::fromUtf8(opts->scene));
         if (!asset) {

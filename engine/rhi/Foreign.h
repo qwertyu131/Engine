@@ -8,6 +8,8 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -47,6 +49,12 @@ public:
     virtual void defer(std::function<void()> release) = 0;
     // Empty = the needs with this name were enabled; else the reason why not. Vulkan only.
     virtual std::string vulkanNeedsMissing(std::string_view name) const = 0;
+    // What a library remembers about the device, by an address of its own; null at first, gone with the device. It is destroyed
+    // after the deferred releases. The native device lives then only if the library holds a reference to it (COM).
+    std::shared_ptr<void>& memory(const void* library) { return memory_[library]; }
+
+private:
+    std::map<const void*, std::shared_ptr<void>> memory_;
 };
 
 // What a library needs of a Vulkan device before it exists. Handles as void*, so that no Vulkan header is needed.

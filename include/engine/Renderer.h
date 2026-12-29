@@ -40,6 +40,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -76,6 +77,20 @@ struct RendererDesc {
     // (Error{2}), never a fallback.
     std::filesystem::path shaderDir;
     std::filesystem::path assetDir;  // textures of the built-in scenes, environments/<name>.hdr of r.IBL.Environment
+    // Vulkan: creates the device with what every upscaler of this build needs, so that r.Upscaler.Mode can be changed later.
+    // Without it the device gets what the mode at this moment needs (Auto: all of them). It starts no upscaler. The other
+    // backends do not need it.
+    bool prepareUpscalers = false;
+};
+
+// One upscaler on the device of a renderer (Renderer::upscalers).
+struct UpscalerInfo {
+    std::string name; // the value of r.Upscaler.Mode
+    bool available = false;
+    bool active = false;  // the last frame used it
+    bool checked = true;  // false: `available` is not known, `reason` is "not checked"
+    std::string reason;   // why it is not available
+    std::string provider; // e.g. "FSR 1.0.2", "DLSS 310.9.16 preset K"; empty when it is not available
 };
 
 class Renderer {
@@ -172,6 +187,11 @@ public:
     // r.Skin.T0MaxJoints, r.Morph.T0MaxTargets) rebuilds every glTF scene at the next renderFrame (the active
     // animations, layers, lights and environment are kept), and the rows follow it.
     std::vector<FeatureStatus> capabilityTable(SceneHandle scene) const;
+    // Which upscalers work on this device: FSR1, FSR, DLSS, XeSS, MetalFX. Asking whether DLSS works makes NVIDIA's driver
+    // contact NVIDIA; that happens only when r.Upscaler.Mode is DLSS or Auto, or with `checkAll`. Otherwise its entry has
+    // checked = false, unless the reason is known without it. An upscaler that failed in a frame is not available any more. Not
+    // inside a frame. After finish() the last answer.
+    std::vector<UpscalerInfo> upscalers(bool checkAll = false) const;
 
     // --- frames -----------------------------------------------------------------------------------------------------------
     // The camera of the glTF scenes, for every following frame. The values are not checked (engine/Camera.h).

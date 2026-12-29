@@ -218,11 +218,14 @@ private:
                                                               static_cast<VkFormat>(x.vkFormat), x.width, x.height, readWrite);
             };
             // The first evaluation clears the output with vkCmdClearColorImage without a barrier of its own, but ComputeWrite
-            // covers the compute stage only.
-            const VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT,
-                                          VK_ACCESS_TRANSFER_WRITE_BIT};
-            vkCmdPipelineBarrier(static_cast<VkCommandBuffer>(c.vkCommandBuffer), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                 VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+            // covers the compute stage only: one barrier before NGX, and one after it for the next pass.
+            const auto between = [cmd = static_cast<VkCommandBuffer>(c.vkCommandBuffer)](
+                                     VkPipelineStageFlags from, VkAccessFlags written, VkPipelineStageFlags to, VkAccessFlags access) {
+                const VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, written, access};
+                vkCmdPipelineBarrier(cmd, from, to, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+            };
+            between(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_ACCESS_TRANSFER_WRITE_BIT);
             NVSDK_NGX_Resource_VK color = resource(t.color, false), depth = resource(t.depth, false), motion = resource(t.motion, false),
                                   output = resource(t.output, true);
             auto p = parametersOf<NVSDK_NGX_VK_DLSS_Eval_Params>(f);
@@ -230,7 +233,10 @@ private:
             p.Feature.pInOutput = &output;
             p.pInDepth = &depth;
             p.pInMotionVectors = &motion;
-            return NGX_VULKAN_EVALUATE_DLSS_EXT(static_cast<VkCommandBuffer>(c.vkCommandBuffer), feature_, parameters_, &p);
+            const NVSDK_NGX_Result r = NGX_VULKAN_EVALUATE_DLSS_EXT(static_cast<VkCommandBuffer>(c.vkCommandBuffer), feature_, parameters_, &p);
+            between(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+            return r;
         }
 #endif
         return NVSDK_NGX_Result_FAIL_NotImplemented;
@@ -274,8 +280,8 @@ Result<NgxCapabilities> startNgx(rhi::IDevice& device, std::shared_ptr<NgxInstan
                            .result = static_cast<uint32_t>(result)};
 }
 
-// Why DLSS is off on this device; empty when it is on, and then `ngx` is started.
-std::string offReason(rhi::IDevice& device, std::shared_ptr<NgxInstance>& ngx) {
+// What can be told without NGX.
+std::string quickReason(rhi::IDevice& device) {
     const rhi::DeviceCaps& caps = device.caps();
     if (std::string why = reason::unsupportedDevice(Kind::Dlss, caps); !why.empty()) {
         return why;
@@ -290,8 +296,24 @@ std::string offReason(rhi::IDevice& device, std::shared_ptr<NgxInstance>& ngx) {
     if (caps.backend == rhi::Backend::Vulkan && !device.foreign()->vulkanNeedsMissing(kDlssNeeds).empty()) {
         return reason::vulkanNeedsMissing(Kind::Dlss);
     }
-    return ngxOffReason(caps.vendorId, {.requirements = [&] { return ngxRequirements(device); },
-                                        .start = [&] { return startNgx(device, ngx); }});
+    return caps.vendorId == kNvidia ? std::string() : reason::dlssGpu();
+}
+
+// Why DLSS is off on this device; empty when it is on. NGX is asked once per device: each answer can make the driver contact
+// NVIDIA, and after a shutdown it answers less. `ngx`: started when this call asked, so that a caller who needs NGX goes on
+// with it instead of a shutdown and a second start.
+std::string offReason(rhi::IDevice& device, std::shared_ptr<NgxInstance>& ngx) {
+    if (std::string why = quickReason(device); !why.empty()) {
+        return why;
+    }
+    static const char key = 0;
+    std::shared_ptr<void>& known = device.foreign()->memory(&key);
+    if (!known) {
+        known = std::make_shared<std::string>(
+            ngxOffReason(device.caps().vendorId, {.requirements = [&] { return ngxRequirements(device); },
+                                                  .start = [&] { return startNgx(device, ngx); }}));
+    }
+    return *std::static_pointer_cast<std::string>(known);
 }
 
 Status probe(rhi::IDevice& device, const Options& options) {
@@ -313,6 +335,13 @@ Result<std::unique_ptr<IUpscaler>> createDlss(rhi::IDevice& device, const Option
     std::shared_ptr<NgxInstance> ngx;
     if (std::string why = offReason(device, ngx); !why.empty()) {
         return std::unexpected(Error{3, std::move(why)});
+    }
+    if (!ngx) { // the answer is from an earlier call
+        auto started = NgxInstance::acquire(device);
+        if (!started) {
+            return std::unexpected(Error{3, reason::failedToStart(Kind::Dlss, started.error().message)});
+        }
+        ngx = std::move(*started);
     }
     NVSDK_NGX_Parameter *query = nullptr, *parameters = nullptr;
     {
@@ -357,7 +386,7 @@ std::string ngxOffReason(uint32_t vendorId, const NgxQuestions& ask) {
 }
 
 Provider dlssProvider() {
-    return {.kind = Kind::Dlss, .probe = probe, .create = createDlss, .vulkanNeeds = dlssVulkanNeeds};
+    return {.kind = Kind::Dlss, .probe = probe, .create = createDlss, .vulkanNeeds = dlssVulkanNeeds, .quickReason = quickReason};
 }
 
 #else

@@ -1,6 +1,7 @@
 // The harness of the upscaler tests tests itself (plan F9 Task 3): an exact temporal upscaler, written with plain RHI passes,
 // must rebuild the pattern from the jittered inputs, and must fail when the sign of the jitter or of the motion is wrong.
 // Suite upscale.harness: ctest unit.upscale.harness.<vulkan | d3d11 | d3d12>.
+#include "Averager.h"
 #include "UpscaleHarness.h"
 
 #include "renderer/Jitter.h"
@@ -20,173 +21,12 @@
 using namespace eng;
 using namespace eng::upscale;
 using namespace eng::upscale::test;
-using rhi::ResourceState;
-using rhi::TextureUsage;
 
 namespace {
-
-template <class T>
-T must(Result<T> r) {
-    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
-    return std::move(*r);
-}
 
 std::unique_ptr<rhi::IDevice> makeDevice() {
     return must(rhi::createDevice(deviceDesc()));
 }
-
-// Puts every input texel back to where its scene point is in the last frame of the run and averages what falls into an output
-// pixel. A pixel without a sample shows the nearest texel of the last input.
-class Averager final : public IUpscaler {
-public:
-    enum class Show : uint8_t {
-        Average,
-        Inputs, // (depth, motion.x, motion.y, reactive) of the last frame
-    };
-    // `frames`: the length of the run. The signs are used as an SDK adapter uses them: on the values of Frame.
-    Averager(rhi::IDevice& device, const Run& r, Show show = Show::Average)
-        : device_(device), signs_(r.signs), frames_(r.frames), show_(show) {
-        using rhi::Format;
-        average_ = pipeline("PSAverage", {Format::RGBA16_FLOAT, Format::RGBA16_FLOAT}, true);
-        resolve_ = pipeline("PSResolve", {Format::RGBA16_FLOAT}, false);
-        inputs_ = pipeline("PSInputs", {Format::RGBA16_FLOAT}, false);
-    }
-    ~Averager() override {
-        freeTextures();
-        for (const rhi::PipelineHandle p : {average_, resolve_, inputs_}) {
-            device_.destroy(p);
-        }
-    }
-
-    std::vector<Frame> seen;
-    std::string failWith;  // record() returns this error
-    bool onlyLast = false; // no average: every frame starts anew
-    Quality configured = Quality::Native;
-
-    Kind kind() const override { return Kind::None; }
-    Result<Size> optimalRenderSize(Quality q, Size output) override { return renderSize(q, output); }
-    Result<void> configure(Quality q, Size output) override {
-        configured = q;
-        if (output == size_) {
-            return {};
-        }
-        size_ = output;
-        fresh_ = true;
-        freeTextures();
-        for (rhi::TextureHandle& t : sums_) {
-            rhi::TextureDesc d;
-            d.width = output.width;
-            d.height = output.height;
-            d.format = rhi::Format::RGBA16_FLOAT;
-            d.usage = TextureUsage::RenderTarget | TextureUsage::Sampled;
-            d.debugName = "averager";
-            t = must(device_.createTexture(d));
-        }
-        return {};
-    }
-
-    Result<void> record(rhi::ICommandList& cmd, const Frame& f) override {
-        if (!failWith.empty()) {
-            return std::unexpected(Error{5, failWith});
-        }
-        const bool first = std::exchange(fresh_, false);
-        seen.push_back(f);
-        std::vector<rhi::TextureHandle> inputs = {f.color, f.depth, f.motion};
-        if (f.reactive) {
-            inputs.push_back(f.reactive);
-        }
-        barrier(cmd, inputs, ResourceState::ComputeRead, ResourceState::ShaderRead);
-        const float left = float(frames_ - seen.size());
-        const float params[8] = {float(f.render.width),
-                                 float(f.render.height),
-                                 float(f.outputSize.width),
-                                 float(f.outputSize.height),
-                                 f.jitterPixels[0] * signs_.jitter,
-                                 f.jitterPixels[1] * signs_.jitter,
-                                 signs_.motion * left,
-                                 0.0f};
-        const rhi::BufferBinding cb = device_.allocTransient(sizeof(params));
-        REQUIRE(cb.buffer);
-        std::memcpy(cb.cpu, params, sizeof(params));
-
-        const std::vector<rhi::TextureHandle> sums(sums_.begin(), sums_.end());
-        barrier(cmd, sums, first ? ResourceState::Undefined : ResourceState::ShaderRead, ResourceState::RenderTarget);
-        const rhi::LoadOp load = first || onlyLast || f.reset ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
-        draw(cmd, average_, sums, load, f.outputSize, {{"AverageParams", cb}, {"colorTexture", f.color}, {"motionTexture", f.motion}});
-        barrier(cmd, sums, ResourceState::RenderTarget, ResourceState::ShaderRead);
-
-        barrier(cmd, {f.output}, ResourceState::ComputeWrite, ResourceState::RenderTarget);
-        if (show_ == Show::Average) {
-            draw(cmd, resolve_, {f.output}, rhi::LoadOp::Clear, f.outputSize,
-                 {{"AverageParams", cb}, {"colorTexture", f.color}, {"sumTexture", sums_[0]}, {"countTexture", sums_[1]}});
-        } else {
-            draw(cmd, inputs_, {f.output}, rhi::LoadOp::Clear, f.outputSize,
-                 {{"AverageParams", cb}, {"depthTexture", f.depth}, {"motionTexture", f.motion},
-                  {"reactiveTexture", f.reactive ? f.reactive : f.depth}});
-        }
-        barrier(cmd, {f.output}, ResourceState::RenderTarget, ResourceState::ComputeWrite);
-        barrier(cmd, inputs, ResourceState::ShaderRead, ResourceState::ComputeRead);
-        return {};
-    }
-
-private:
-    rhi::PipelineHandle pipeline(const char* ps, std::vector<rhi::Format> formats, bool add) {
-        const auto shader = [&](const char* entry) {
-            return must(device_.createShader(must(rhi::ShaderLibrary::load(rhi::pathFromUtf8(ENG_TEST_RHI_SHADER_DIR), "upscale_pattern",
-                                                                           entry, device_.caps().backend, "default"))));
-        };
-        rhi::GraphicsPipelineDesc pd;
-        pd.vs = shader("VSFull");
-        pd.ps = shader(ps);
-        pd.blend.assign(formats.size(), {add, add}); // the shader writes alpha 0: a sum
-        pd.colorFormats = std::move(formats);
-        pd.debugName = ps;
-        const rhi::PipelineHandle p = must(device_.createGraphicsPipeline(pd));
-        device_.destroy(pd.vs);
-        device_.destroy(pd.ps);
-        return p;
-    }
-    static void barrier(rhi::ICommandList& cmd, const std::vector<rhi::TextureHandle>& textures, ResourceState from, ResourceState to) {
-        std::vector<rhi::TextureBarrier> b;
-        for (const rhi::TextureHandle t : textures) {
-            b.push_back({t, from, to});
-        }
-        cmd.barrier(std::span<const rhi::TextureBarrier>(b));
-    }
-    void draw(rhi::ICommandList& cmd, rhi::PipelineHandle p, const std::vector<rhi::TextureHandle>& targets, rhi::LoadOp load, Size size,
-              std::vector<rhi::BindGroupEntry> entries) {
-        rhi::RenderPassDesc rp;
-        for (const rhi::TextureHandle t : targets) {
-            rp.colors.push_back({t, load, rhi::StoreOp::Store, {0, 0, 0, 0}});
-        }
-        const rhi::BindGroupHandle group = must(device_.createBindGroup({p, 3, std::move(entries)}));
-        cmd.beginRenderPass(rp);
-        cmd.setViewport({0, 0, float(size.width), float(size.height), 0, 1});
-        cmd.setScissor({0, 0, size.width, size.height});
-        cmd.setPipeline(p);
-        cmd.setBindGroup(3, group);
-        cmd.draw(3, 1, 0, 0);
-        cmd.endRenderPass();
-        device_.destroy(group);
-    }
-    void freeTextures() {
-        for (rhi::TextureHandle& t : sums_) {
-            if (t) {
-                device_.destroy(t);
-            }
-            t = {};
-        }
-    }
-
-    rhi::IDevice& device_;
-    TestSigns signs_;
-    uint32_t frames_;
-    Show show_;
-    Size size_;
-    bool fresh_ = true; // the sums are new textures
-    rhi::PipelineHandle average_, resolve_, inputs_;
-    std::array<rhi::TextureHandle, 2> sums_{}; // sum of the samples, their number
-};
 
 // The Averager as a provider. Its runs with a moving pattern must have 64 frames.
 template <int JitterSign, int MotionSign>
@@ -228,7 +68,7 @@ TEST_SUITE("upscale.harness") {
 
 TEST_CASE("the inputs are the pattern of the CPU, moved by the jitter") {
     const auto device = makeDevice();
-    for (const Pattern pattern : {Pattern::Constant, Pattern::A, Pattern::B}) {
+    for (const Pattern pattern : {Pattern::Constant, Pattern::A, Pattern::B, Pattern::Box}) {
         CAPTURE(int(pattern));
         Run r;
         r.quality = Quality::Native; // one input texel per output pixel: the output is the last input

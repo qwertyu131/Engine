@@ -33,10 +33,11 @@ needs the DLL signed by AMD. Never change or strip a DLL.
   stays empty). It sets the access list of that folder, and three configuration files below `models\config` were rewritten.
 
 We found no switch for this in the SDK headers. A build without DLSS contains none of it. In a build with DLSS it happens when DLSS
-is probed or used; a GPU of another vendor is refused before that (not measured: on Vulkan NGX is also asked for its extensions
-when a device is created for DLSS). The rule for the renderer, which Tasks 8 and 10 of plan F9 will build (decision D14):
-`r.Upscaler.Mode=None`, the default, never touches NGX, `Auto` and `DLSS` do, and the upscaler panel does only after a button that
-says so.
+is probed or used; a GPU of another vendor is refused before that. The rule of the renderer (decision D14 of plan F9): it probes DLSS
+only when `r.Upscaler.Mode` is `DLSS` or `Auto`, or when the host calls `Renderer::upscalers(true)`. Otherwise, so with the default
+`None`, NGX is never touched, and `upscalers()` lists DLSS as "not checked", unless the vendor, the feature level or a missing DLL
+already rules it out. A Vulkan device for DLSS is made from a fixed list of extensions, without asking NGX. The answer is kept for
+the life of the device: one probe, whatever the number of questions.
 
 ## Fetch
 

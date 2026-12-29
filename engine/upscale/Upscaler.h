@@ -70,12 +70,18 @@ struct Provider {
     Status (*probe)(rhi::IDevice& device, const Options& options) = nullptr;
     Result<std::unique_ptr<IUpscaler>> (*create)(rhi::IDevice& device, const Options& options) = nullptr;
     rhi::IVulkanNeeds* (*vulkanNeeds)() = nullptr; // may return null; the object lives as long as the process
+    // Set when probe() has side effects outside the process (DLSS: NVIDIA's driver goes to the network). Why the upscaler is
+    // off, as far as that is known without them; empty: only probe() can tell.
+    std::string (*quickReason)(rhi::IDevice& device) = nullptr;
 };
 
 std::span<const Provider> providers(); // Fsr, Dlss, Xess: always three, a stub when built without the SDK
-StatusSet probeAll(rhi::IDevice& device, const Options& options); // with Fsr1 and MetalFx filled in
+inline constexpr const char* kFsr1Provider = "FSR 1.0.2"; // the version of third_party/fsr1
+StatusSet fixedStatus(rhi::IDevice& device); // Fsr1 and MetalFx, which have no provider; the other entries are empty
+StatusSet probeAll(rhi::IDevice& device, const Options& options); // fixedStatus() and probe() of every provider
 
 namespace detail { // <sdk>/*.cpp, for Registry.cpp
+std::span<const Provider>& testProviders(); // not empty: providers() returns these. Set only by tests
 Provider fsrProvider();
 Provider dlssProvider();
 Provider xessProvider();

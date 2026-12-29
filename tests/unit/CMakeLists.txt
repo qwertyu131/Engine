@@ -685,6 +685,37 @@ if(TARGET shaders)
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
 
+    # Plan F9 Task 8: the upscalers in the renderer, with an exact upscaler in the place of the SDKs. ctest
+    # unit.renderer.upscale_pass.<backend>, unit.renderer.prepared_device.
+    add_executable(renderer_upscale_pass_tests renderer/test_upscale_pass.cpp renderer/FacadeTestUtil.h renderer/DirectScene.h
+        renderer/FakeDevice.h upscale/Averager.h upscale/UpscaleHarness.h upscale/UpscaleHarness.cpp
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_upscale_pass_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene
+        engine::asset engine::upscale nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_upscale_pass_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_RHI_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders_rhi_test"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_upscale_pass_tests shaders rhi_test_shaders)
+    if(MSVC)
+        target_compile_options(renderer_upscale_pass_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b IN LISTS renderer_backends)
+        add_test(NAME unit.renderer.upscale_pass.${b} COMMAND renderer_upscale_pass_tests --backend=${b}
+                 --test-suite=renderer.upscale_pass --no-version=true)
+        set_tests_properties(unit.renderer.upscale_pass.${b} PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+    if("vulkan" IN_LIST renderer_backends)
+        add_test(NAME unit.renderer.prepared_device COMMAND renderer_upscale_pass_tests --backend=vulkan
+                 --test-suite=renderer.prepared_device --no-version=true)
+        set_tests_properties(unit.renderer.prepared_device PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endif()
+
     # Plan F8 Task 9: diffuse light from spherical harmonics. ctest unit.renderer.ibl_sh.<backend> (its own process: cvars).
     add_executable(renderer_ibl_sh_tests renderer/test_ibl_sh.cpp renderer/FacadeTestUtil.h renderer/DirectScene.h
         common/CrashReport.h common/CrashReport.cpp)

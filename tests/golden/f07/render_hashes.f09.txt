@@ -1,0 +1,5 @@
+# adapter: NVIDIA GeForce RTX 3070 Ti; d3d12 12_2; config Debug; commit 8b12996
+36bff8db583bc48a5e0b66faf2c86edd6657e3320d006e811b89bd96f489f1c1  fsr1.DamagedHelmet.Performance.d3d12
+2b1ed49df9e84b6c6382e3d066c5d3d2681b82ff8decc1b5833c666797622ff7  fsr1.DamagedHelmet.Quality.d3d12
+7d68981133ef241ae3c18e2474741a066e7c3ea0a4cbcc899651223f3c1fa0c3  fsr1.Sponza.Performance.d3d12
+52ac7b5510156b1a8bab7c726417ede79571552aa6785665e77fd26653377829  fsr1.Sponza.Quality.d3d12

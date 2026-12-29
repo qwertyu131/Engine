@@ -143,6 +143,28 @@ TEST_CASE("dlss: a device goes on when another one stops NGX") { // on D3D11 the
     CHECK(a->validationErrorCount() == 0);
 }
 
+// What a renderer does: a probe, then an upscaler. D3D11: NGX started twice on one device breaks the next device.
+TEST_CASE("dlss: two devices, each probed before its upscaler is made") {
+    Run r;
+    r.quality = Quality::Performance;
+    r.output = {640, 360};
+    r.frames = 2;
+    const auto a = makeDevice(dlss()), b = makeDevice(dlss());
+    CHECK(dlss().probe(*a, {}).available);
+    auto first = make(*a);
+    CHECK(dlss().probe(*b, {}).available);
+    const auto second = make(*b);
+    must(run(*a, *first, r));
+    must(run(*b, *second, r));
+    first.reset(); // the mode goes to None and back
+    must(run(*b, *second, r));
+    first = make(*a);
+    must(run(*a, *first, r));
+    must(run(*b, *second, r));
+    CHECK(a->validationErrorCount() == 0);
+    CHECK(b->validationErrorCount() == 0);
+}
+
 // After its first shutdown on a graphics API NGX does not answer any more whether that API's GPU is supported; that is no reason
 // to say that DLSS does not start. Here each backend is probed again after a shutdown, by make() and by the last works().
 TEST_CASE("dlss: two backends one after the other, each used again after a shutdown") {
@@ -305,6 +327,42 @@ TEST_CASE("dlss: a missing DLL is a reason") {
     CHECK(s.reason == "nvngx_dlss.dll not found next to the executable");
     CHECK(detail::liveNgxInstances() == 0);
 }
+
+TEST_CASE("dlss: NGX is asked once per device, and not for the quick reason") {
+    const auto device = makeDevice(dlss()); // also Vulkan: the extensions are a list
+    const uint32_t before = detail::ngxCalls();
+    CHECK(dlss().quickReason(*device) == "");
+    CHECK(detail::ngxCalls() == before);
+    const Status first = dlss().probe(*device, {});
+    CHECK(first.available);
+    const uint32_t asked = detail::ngxCalls();
+    CHECK(asked > before);
+    const Status second = dlss().probe(*device, {});
+    CHECK(second.available == first.available);
+    CHECK(second.reason == first.reason);
+    CHECK(second.provider == first.provider);
+    CHECK(detail::ngxCalls() == asked);
+    make(*device);
+    CHECK(detail::ngxCalls() == asked + 1); // the start
+}
+
+#if defined(ENG_RHI_HAS_VULKAN)
+TEST_CASE("dlss: the list of the Vulkan extensions is the answer of NGX") {
+    if (deviceDesc().backend != Backend::Vulkan) {
+        return;
+    }
+    const auto device = makeDevice(dlss());
+    const rhi::NativeHandles n = device->nativeHandles();
+    rhi::IVulkanNeeds* const needs = dlss().vulkanNeeds();
+    REQUIRE(needs != nullptr);
+    const auto sorted = [](std::vector<std::string> v) {
+        std::ranges::sort(v);
+        return v;
+    };
+    CHECK(sorted(must(needs->instanceExtensions())) == sorted(must(detail::ngxInstanceExtensions())));
+    CHECK(sorted(must(needs->deviceExtensions(nullptr, nullptr))) == sorted(must(detail::ngxDeviceExtensions(n.vkInstance, n.vkPhysicalDevice))));
+}
+#endif
 
 TEST_CASE("dlss: an unknown preset is an error, Default is not") {
     const auto device = makeDevice(dlss());

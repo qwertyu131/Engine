@@ -1,4 +1,4 @@
-version 1.3.0
+version 1.4.0
 [engine/AssetHandle.h]
 #include <cstdint>
 eng: struct AssetHandle
@@ -171,6 +171,7 @@ eng: inline std::expected<AnimationLayer, std::string> resolveLayerSpec(const Re
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 eng: struct NativeWindow
@@ -192,6 +193,14 @@ eng::RendererDesc: bool vsync = true;
 eng::RendererDesc: bool debugUi = false;
 eng::RendererDesc: std::filesystem::path shaderDir;
 eng::RendererDesc: std::filesystem::path assetDir;
+eng::RendererDesc: bool prepareUpscalers = false;
+eng: struct UpscalerInfo
+eng::UpscalerInfo: std::string name;
+eng::UpscalerInfo: bool available = false;
+eng::UpscalerInfo: bool active = false;
+eng::UpscalerInfo: bool checked = true;
+eng::UpscalerInfo: std::string reason;
+eng::UpscalerInfo: std::string provider;
 eng: class Renderer
 eng::Renderer: static Result<std::unique_ptr<Renderer>> create(const RendererDesc& desc);
 eng::Renderer: ~Renderer();
@@ -218,6 +227,7 @@ eng::Renderer: void destroyScene(SceneHandle scene);
 eng::Renderer: void setActiveScene(SceneHandle scene);
 eng::Renderer: SceneInfo sceneInfo(SceneHandle scene) const;
 eng::Renderer: std::vector<FeatureStatus> capabilityTable(SceneHandle scene) const;
+eng::Renderer: std::vector<UpscalerInfo> upscalers(bool checkAll = false) const;
 eng::Renderer: void setCamera(const Camera& camera);
 eng::Renderer: Camera fitCamera(SceneHandle scene, float aspect) const;
 eng::Renderer: void setTime(double seconds);

@@ -18,6 +18,10 @@ class Fsr1FilesTest(unittest.TestCase):
     def test_files_are_the_upstream_ones(self):
         self.assertEqual({f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in FSR1.iterdir()}, SHA256)
 
+    def test_provider_text_names_this_version(self):
+        text = (FSR1.parents[1] / "engine" / "upscale" / "Upscaler.h").read_text(encoding="utf-8")
+        self.assertIn('kFsr1Provider = "FSR 1.0.2"', text)  # the release of the commit above
+
 
 if __name__ == "__main__":
     unittest.main()

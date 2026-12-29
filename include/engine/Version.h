@@ -10,7 +10,7 @@
 #include <string_view>
 
 #define ENG_VERSION_MAJOR 1
-#define ENG_VERSION_MINOR 3
+#define ENG_VERSION_MINOR 4
 #define ENG_VERSION_PATCH 0
 
 namespace eng {

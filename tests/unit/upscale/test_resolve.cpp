@@ -232,6 +232,9 @@ TEST_CASE("the other reasons") {
                                                    "r.Upscaler.Mode before the renderer is created");
     CHECK(reason::dlssGpu() == "DLSS needs an NVIDIA RTX GPU");
     CHECK(reason::dlssDriver(528, 2) == "DLSS needs driver 528.02 or newer");
+    CHECK(reason::dlssDriver(0, 0) == "DLSS needs a newer driver"); // NGX did not say which
+    CHECK(reason::notChecked() == "not checked");
+    CHECK(reason::failedToRender(Kind::Dlss, "result -5") == "DLSS failed: result -5");
     CHECK(reason::failedToStart(Kind::Xess, "result -5") == "XeSS failed to start: result -5");
 }
 

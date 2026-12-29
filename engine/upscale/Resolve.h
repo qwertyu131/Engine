@@ -15,6 +15,8 @@ enum class Mode : uint8_t { None, Fsr1, Fsr, Dlss, Xess, MetalFx, Auto };
 
 std::optional<Mode> parseMode(std::string_view text); // the values of the cvars, without case
 std::optional<Quality> parseQuality(std::string_view text);
+std::string_view kindName(Kind kind); // as r.Upscaler.Mode writes it
+std::string_view qualityName(Quality quality);
 
 float ratio(Quality q);                             // output / render per axis: 3.0, 2.0, 1.7, 1.5, 1.3, 1.0
 Size renderSize(Quality q, Size output);            // rounded up, at least 1
@@ -38,8 +40,10 @@ std::string builtWithout(Kind kind);                        // Fsr, Dlss, Xess
 std::string dllMissing(std::string_view dll);
 std::string vulkanNeedsMissing(Kind kind);
 std::string dlssGpu();
-std::string dlssDriver(uint32_t major, uint32_t minor);
+std::string dlssDriver(uint32_t major, uint32_t minor); // 0, 0: NGX did not say which
 std::string failedToStart(Kind kind, std::string_view sdkResult);
+std::string notChecked();                                            // see Provider::quickReason
+std::string failedToRender(Kind kind, std::string_view sdkResult);   // it was started; the frame or the size failed
 } // namespace reason
 
 } // namespace eng::upscale

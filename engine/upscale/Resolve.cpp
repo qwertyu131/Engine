@@ -47,6 +47,13 @@ std::optional<Quality> parseQuality(std::string_view text) {
     return parse<Quality>(kQualities, text);
 }
 
+std::string_view kindName(Kind kind) {
+    return name(kind);
+}
+std::string_view qualityName(Quality quality) {
+    return kQualities[size_t(quality)];
+}
+
 float ratio(Quality q) {
     return float(kRatioTenths[size_t(q)]) / 10.0f;
 }
@@ -147,10 +154,17 @@ std::string dlssGpu() {
     return "DLSS needs an NVIDIA RTX GPU";
 }
 std::string dlssDriver(uint32_t major, uint32_t minor) {
-    return std::format("DLSS needs driver {}.{:02} or newer", major, minor); // as NVIDIA writes it: 528.02
+    return major == 0 ? "DLSS needs a newer driver"
+                      : std::format("DLSS needs driver {}.{:02} or newer", major, minor); // as NVIDIA writes it: 528.02
 }
 std::string failedToStart(Kind kind, std::string_view sdkResult) {
     return std::format("{} failed to start: {}", name(kind), sdkResult);
+}
+std::string notChecked() {
+    return "not checked";
+}
+std::string failedToRender(Kind kind, std::string_view sdkResult) {
+    return std::format("{} failed: {}", name(kind), sdkResult);
 }
 
 } // namespace reason

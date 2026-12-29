@@ -7,6 +7,7 @@ add_executable(upscale_tests
     test_main.cpp
     test_resolve.cpp
     test_harness.cpp
+    Averager.h
     UpscaleHarness.h
     UpscaleHarness.cpp
     UpscaleContract.cpp

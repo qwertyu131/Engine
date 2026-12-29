@@ -30,7 +30,7 @@ Result<ForeignTexture> VulkanForeign::texture(TextureHandle texture) {
 
 Result<void> VulkanForeign::record(ICommandList& cmd, const std::function<Result<void>(const ForeignCommands&)>& record) {
     VulkanCommandList& list = *dev_.cmdList_;
-    if (&cmd != &list || !dev_.recording_ || list.inRenderPass_) {
+    if (&cmd.target() != &list || !dev_.recording_ || list.inRenderPass_) {
         return std::unexpected(Error{kExitUsage, "vulkan: foreign commands need the open frame, outside a render pass"});
     }
     ForeignCommands c;

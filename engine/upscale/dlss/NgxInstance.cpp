@@ -30,7 +30,8 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
-uint32_t g_live = 0; // with ngxMutex()
+uint32_t g_live = 0;  // with ngxMutex()
+uint32_t g_calls = 0; // with ngxMutex()
 
 struct Known {
     void* device = nullptr;
@@ -42,23 +43,33 @@ std::vector<Known>& known() { // with ngxMutex()
 }
 
 // On D3D11 Shutdown1() of one device unloads nvngx_dlss.dll for every device of the process (measured with 310.9.16 and driver
-// 621.40; nvsdk_ngx.h says that the others stay), and the next evaluation on another device crashes. So a D3D11 device whose
-// last owner is gone waits here, with NGX still started on it, until no D3D11 device uses NGX any more.
-uint32_t g_live11 = 0;                          // with ngxMutex()
-std::vector<ComPtr<ID3D11Device>>& waiting11() { // with ngxMutex()
-    static std::vector<ComPtr<ID3D11Device>> list;
+// 621.40; nvsdk_ngx.h says that the others stay), and the next evaluation on another device crashes. Started a second time on
+// the same device, NGX mixes it up with the next one: the first evaluation there uses objects of the other device (debug layer:
+// exception 0x87d). So NGX is started once per D3D11 device and stays started until all these devices end; each waits here for
+// the others.
+struct Started11 {
+    ComPtr<ID3D11Device> device;
+    uint32_t owners = 0; // live instances
+    bool ended = false;  // the rhi::IDevice is gone
+};
+std::vector<Started11>& started11() { // with ngxMutex()
+    static std::vector<Started11> list;
     return list;
 }
 
-NVSDK_NGX_Result shutdown11(ID3D11Device* device) {
-    waiting11().emplace_back(device);
-    if (--g_live11 != 0) {
+Started11* find11(void* device) { // with ngxMutex()
+    const auto it = std::ranges::find_if(started11(), [&](const Started11& s) { return s.device.Get() == device; });
+    return it == started11().end() ? nullptr : &*it;
+}
+
+NVSDK_NGX_Result shutdown11() { // with ngxMutex()
+    if (std::ranges::any_of(started11(), [](const Started11& s) { return s.owners != 0 || !s.ended; })) {
         return NVSDK_NGX_Result_Success;
     }
     NVSDK_NGX_Result result = NVSDK_NGX_Result_Success;
     bool down = false;
-    for (const ComPtr<ID3D11Device>& d : std::exchange(waiting11(), {})) {
-        const NVSDK_NGX_Result r = NVSDK_NGX_D3D11_Shutdown1(d.Get());
+    for (const Started11& s : std::exchange(started11(), {})) {
+        const NVSDK_NGX_Result r = NVSDK_NGX_D3D11_Shutdown1(s.device.Get());
         if (NVSDK_NGX_SUCCEED(r)) {
             down = true;
         } else if (!down || r != NVSDK_NGX_Result_FAIL_NotInitialized) { // the first shutdown was already that of all devices
@@ -67,6 +78,23 @@ NVSDK_NGX_Result shutdown11(ID3D11Device* device) {
     }
     return result;
 }
+
+// In IForeignAccess::memory: tells the end of the device.
+struct End11 {
+    void* device = nullptr;
+    explicit End11(void* d) : device(d) {}
+    End11(const End11&) = delete;
+    End11& operator=(const End11&) = delete;
+    ~End11() {
+        const std::scoped_lock lock(ngxMutex());
+        if (Started11* const s = find11(device)) {
+            s->ended = true;
+            if (const NVSDK_NGX_Result r = shutdown11(); NVSDK_NGX_FAILED(r)) {
+                ENG_LOG_WARN("ngx: shutdown: {}", ngxError(r));
+            }
+        }
+    }
+};
 
 void* nativeDevice(const rhi::NativeHandles& n) {
     switch (n.backend) {
@@ -165,6 +193,7 @@ NgxRequirements ngxRequirements(rhi::IDevice& device) {
     NVSDK_NGX_FeatureRequirement needs{};
     NVSDK_NGX_Result r = NVSDK_NGX_Result_FAIL_NotImplemented;
     const std::scoped_lock lock(ngxMutex());
+    ++g_calls;
     if (n.backend == rhi::Backend::D3D11) {
         r = NVSDK_NGX_D3D11_GetFeatureRequirements(adapterOf(n).Get(), &id.discovery, &needs);
     } else if (n.backend == rhi::Backend::D3D12) {
@@ -207,15 +236,23 @@ Result<std::shared_ptr<NgxInstance>> NgxInstance::acquire(rhi::IDevice& device) 
             }
         }
     }
+    ++g_calls;
     std::shared_ptr<NgxInstance> instance(new NgxInstance(n));
     NVSDK_NGX_Result r = NVSDK_NGX_Result_FAIL_NotImplemented;
     if (n.backend == rhi::Backend::D3D11) {
         auto* const d3d11 = static_cast<ID3D11Device*>(n.d3d11Device);
-        r = std::erase_if(waiting11(), [&](const ComPtr<ID3D11Device>& d) { return d.Get() == d3d11; }) != 0
-                ? NVSDK_NGX_Result_Success // still started
-                : NVSDK_NGX_D3D11_Init_with_ProjectID(kNgxProjectId, NVSDK_NGX_ENGINE_TYPE_CUSTOM, kNgxEngineVersion,
-                                                      id.dataPath.c_str(), d3d11, &id.common);
-        g_live11 += NVSDK_NGX_SUCCEED(r) ? 1 : 0;
+        Started11* started = find11(d3d11);
+        r = started ? NVSDK_NGX_Result_Success
+                    : NVSDK_NGX_D3D11_Init_with_ProjectID(kNgxProjectId, NVSDK_NGX_ENGINE_TYPE_CUSTOM, kNgxEngineVersion,
+                                                          id.dataPath.c_str(), d3d11, &id.common);
+        if (!started && NVSDK_NGX_SUCCEED(r)) {
+            static const char key = 0;
+            device.foreign()->memory(&key) = std::make_shared<End11>(d3d11);
+            started = &started11().emplace_back(Started11{.device = d3d11});
+        }
+        if (started) {
+            ++started->owners;
+        }
     } else if (n.backend == rhi::Backend::D3D12) {
         r = NVSDK_NGX_D3D12_Init_with_ProjectID(kNgxProjectId, NVSDK_NGX_ENGINE_TYPE_CUSTOM, kNgxEngineVersion, id.dataPath.c_str(),
                                                 static_cast<ID3D12Device*>(n.d3d12Device), &id.common);
@@ -243,7 +280,10 @@ NgxInstance::~NgxInstance() {
     const std::scoped_lock lock(ngxMutex());
     NVSDK_NGX_Result r = NVSDK_NGX_Result_FAIL_NotImplemented;
     if (native_.backend == rhi::Backend::D3D11) {
-        r = shutdown11(static_cast<ID3D11Device*>(native_.d3d11Device));
+        if (Started11* const s = find11(native_.d3d11Device)) {
+            --s->owners;
+        }
+        r = shutdown11();
     } else if (native_.backend == rhi::Backend::D3D12) {
         r = NVSDK_NGX_D3D12_Shutdown1(static_cast<ID3D12Device*>(native_.d3d12Device));
     }
@@ -317,9 +357,18 @@ uint32_t liveNgxInstances() {
     return g_live;
 }
 
+uint32_t ngxCalls() {
+    const std::scoped_lock lock(ngxMutex());
+    return g_calls;
+}
+
 #else
 
 uint32_t liveNgxInstances() {
+    return 0;
+}
+
+uint32_t ngxCalls() {
     return 0;
 }
 

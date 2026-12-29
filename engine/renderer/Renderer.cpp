@@ -31,6 +31,7 @@ class CountingCommandList final : public ICommandList {
 public:
     explicit CountingCommandList(ICommandList& inner) : in_(inner) {}
     uint32_t draws() const { return draws_; }
+    ICommandList& target() override { return in_.target(); } // rhi::IForeignAccess::record
     void barrier(std::span<const TextureBarrier> b) override { in_.barrier(b); }
     void barrier(std::span<const rhi::BufferBarrier> b) override { in_.barrier(b); } // plan F6b Task 2
     void dispatch(uint32_t x, uint32_t y, uint32_t z) override { in_.dispatch(x, y, z); } // not a draw
@@ -98,6 +99,12 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
     dd.warp = desc.warp;
     dd.adapterIndex = desc.adapterIndex;
     dd.d3d11FeatureLevelCap = desc.d3d11FeatureLevelCap;
+    // Plan F9 Task 8: a Vulkan device gets extensions only when it is made.
+    std::vector<rhi::IVulkanNeeds*> needs;
+    if (desc.backend == Backend::Vulkan) {
+        needs = renderer::upscalerNeeds(renderer::upscalerMode(), desc.prepareUpscalers);
+    }
+    dd.vulkanNeeds = needs;
     auto dev = createDevice(dd);
     if (!dev) {
         return std::unexpected(dev.error());
@@ -105,6 +112,7 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
     impl->dev = std::move(*dev);
     impl->pool = std::make_unique<renderer::TransientPool>(*impl->dev);
     impl->caps = impl->dev->caps();
+    impl->upscaler = std::make_unique<renderer::UpscalerChoice>(*impl->dev);
     // Plan F4 Task 1 (spec K-E): a T0 device defaults r.Lighting.MaxLights to its light-loop limit (8) at
     // CVarSource::PlatformIni, so it outranks the sg.LightingQuality row (Scalability) while a user ini / command-line
     // / Code / Console value still wins (set only when nothing above PlatformIni set it: no rejection warning). Values
@@ -550,6 +558,10 @@ Result<void> Renderer::setMaterialVariant(SceneHandle handle, int variant) {
     return {};
 }
 
+std::vector<UpscalerInfo> Renderer::upscalers(bool checkAll) const {
+    return impl_->upscalerInfos(checkAll);
+}
+
 int Renderer::materialVariant(SceneHandle handle) const {
     auto it = impl_->scenes.find(handle.id);
     return it == impl_->scenes.end() ? -1 : it->second.variant;
@@ -664,6 +676,7 @@ Result<void> Renderer::renderFrame() {
             }
         }
     }
+    m.updateUpscaler();
     if (!m.windowed()) {
         if (auto r = m.ensureTarget(f); !r) {
             return r;
@@ -1189,6 +1202,10 @@ Result<void> Renderer::finish() {
         m.uiOpen = false;
     }
 #endif
+    m.finalUpscalers = m.upscalerInfos(false);
+    for (UpscalerInfo& u : m.finalUpscalers) {
+        u.active = false;
+    }
     m.releaseGpuObjects();
     m.finished = true;
     Result<void> r2 = m.dev->submitAndWait(); // runs the deferred destruction

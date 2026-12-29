@@ -145,7 +145,7 @@ The K-E budget is 8.33 ms on T1 / T2 at EffectsQuality 2 and 33.3 ms on T0. T1 /
 
 ## The HDR path (plan F8 Task 3)
 
-A glTF scene takes one of two paths to the output. The **direct path** tonemaps in the scene's fragment shaders and writes the output, as before F8. The **HDR path** renders linear colour into an RGBA16_FLOAT target, scales it to the output size and tonemaps in a pass of its own. It is used when TAA, bloom or `r.HDR.Force` is on, or when `r.ScreenPercentage` is not 100. Both are chosen every frame; no scene is rebuilt.
+A glTF scene takes one of two paths to the output. The **direct path** tonemaps in the scene's fragment shaders and writes the output, as before F8. The **HDR path** renders linear colour into an RGBA16_FLOAT target, scales it to the output size and tonemaps in a pass of its own. It is used when TAA, bloom, an upscaler or `r.HDR.Force` is on, or when `r.ScreenPercentage` is not 100. Both are chosen every frame; no scene is rebuilt.
 
 - **Same image without effects.** Opaque and MASK surfaces, the background and opaque splats look the same in both paths (at most 2/255, splats 3/255). `tests/unit/renderer/test_post_chain.cpp` checks this.
 - **BLEND and splats with partial coverage differ.** The HDR path blends linear light before the tonemap; the direct path blends display values. The first is what light does, the second what Sample-Viewer does.
@@ -167,6 +167,16 @@ A glTF scene takes one of two paths to the output. The **direct path** tonemaps 
 ## Bloom (plan F8 Task 6)
 
 `r.Bloom.Quality` (PostProcessQuality 1 and higher) spreads a share of the light around bright areas, `r.Bloom.Intensity` (0.04) of it. There is no threshold: every pixel gives the same share, so the sum of the light stays and a constant image does not change. The linear image at output size is scaled down 3 (quality 1), 5 (2) or 6 times (3) by 2, less often when a level would have no texel, and up again; the tonemap pass mixes the result in. The first step down holds back single very bright pixels, which would flicker. T0 draws quality 1 at most.
+
+## Upscalers (plan F9 Task 8)
+
+`r.Upscaler.Mode` renders the scene smaller and scales it up: `FSR1`, `FSR`, `DLSS`, `XeSS`, `MetalFX` or `Auto`. The default is `None`, and no scalability group sets it. FSR1 is part of the engine and runs on every tier; the others need an SDK (docs/upscaler-sdks.md).
+
+- **Quality.** `r.Upscaler.Quality` sets the render size; `r.ScreenPercentage` has no effect while an upscaler is active. The output is 3.0 (UltraPerformance), 2.0 (Performance), 1.7 (Balanced), 1.5 (Quality), 1.3 (UltraQuality) or 1.0 (Native) times as large per axis. FSR1 has neither UltraPerformance nor Native, DLSS no UltraQuality.
+- **FSR1** scales the output of TAA and sharpens it. It does not smooth edges itself, so without TAA (T0, or `r.TAA.Enable=0`) its input has jagged ones. Bloom reads the image before FSR1, which takes the light of small highlights away. **The SDKs** take the place of TAA and of its jitter and need its motion vectors, also with `r.TAA.Enable=0`.
+- **A mode that cannot run** behaves as `None`, with TAA and `r.ScreenPercentage`; the reason is logged once and is in the row "upscaler" of the capability table and in `Renderer::upscalers()`. Only `Auto` takes another one. An upscaler that fails in a frame gives one black frame and is off after that.
+- **Vulkan** devices get the extensions of an SDK only when they are made: set the mode before `Renderer::create`, or `RendererDesc::prepareUpscalers`.
+- `r.Upscaler.Sharpness` (0.2): FSR1 and FSR; 0 turns it off. `r.Upscaler.MipBias` (1): the factor on the mip bias that the upscaler asks for, log2(render / output), and 1 less for DLSS and FSR; it counts for material textures, not for shadow maps and environments. `r.Upscaler.FrameTimeMs` (0): the frame time that an SDK gets; 0 measures it. `r.Upscaler.DLSS.Preset`, `r.Upscaler.FSR.Version`: the model of DLSS, the version of the FSR SDK.
 
 ## Clustered lighting (plan F8 Task 8)
 

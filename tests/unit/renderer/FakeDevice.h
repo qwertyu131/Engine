@@ -35,6 +35,8 @@ public:
     std::map<uint32_t, rhi::TextureDesc> textures; // alive
     uint32_t created = 0;
     bool failTextures = false; // createTexture gives Error{5}
+    bool resources = false;    // also buffers and samplers, for GpuModel
+    std::map<uint32_t, rhi::SamplerDesc> samplers; // alive; the ids rise
 
     std::string name(rhi::TextureHandle t) const {
         const auto it = textures.find(t.id);
@@ -102,15 +104,29 @@ public:
         if (h.type == rhi::HandleType::Texture) {
             textures.erase(h.id);
         }
+        if (h.type == rhi::HandleType::Sampler) {
+            samplers.erase(h.id);
+        }
     }
     rhi::ICommandList& beginFrame() override { return *this; }
     Result<void> submitAndWait() override { return {}; }
     uint32_t validationErrorCount() const override { return 0; }
     rhi::NativeHandles nativeHandles() const override { return {}; }
     double gpuFrameMs() const override { return 0.0; }
-    Result<rhi::BufferHandle> createBuffer(const rhi::BufferDesc&, std::span<const std::byte> = {}) override { return none(); }
+    Result<rhi::BufferHandle> createBuffer(const rhi::BufferDesc&, std::span<const std::byte> = {}) override {
+        if (!resources) {
+            return none();
+        }
+        return rhi::BufferHandle{++next_};
+    }
     Result<void> updateBuffer(rhi::BufferHandle, std::span<const std::byte>) override { return none(); }
-    Result<rhi::SamplerHandle> createSampler(const rhi::SamplerDesc&) override { return none(); }
+    Result<rhi::SamplerHandle> createSampler(const rhi::SamplerDesc& d) override {
+        if (!resources) {
+            return none();
+        }
+        samplers[++next_] = d;
+        return rhi::SamplerHandle{next_};
+    }
     Result<rhi::ShaderHandle> createShader(const rhi::ShaderBlob&) override { return none(); }
     Result<rhi::PipelineHandle> createGraphicsPipeline(const rhi::GraphicsPipelineDesc&) override { return none(); }
     Result<rhi::PipelineHandle> createComputePipeline(const rhi::ComputePipelineDesc&) override { return none(); }

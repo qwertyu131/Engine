@@ -31,6 +31,7 @@ enum class Pattern : uint8_t {
     Constant, // grey 0.18
     A,        // tiles of checker, thin lines, a gradient and a bright spot (40)
     B,        // the same in other places and colours: a different scene
+    Box,      // a plate with one box: also a glTF scene of ../renderer/test_upscale_pass.cpp
 };
 
 struct Run {
@@ -49,6 +50,11 @@ struct Run {
 // The camera of the harness: Frame gets these, the pattern is a plane at kPlaneDistance.
 inline constexpr float kZnear = 0.1f, kZfar = 100.0f, kYfov = 0.8f, kPlaneDistance = 5.0f, kFrameMs = 16.667f;
 inline constexpr float kPlaneDepth = kZfar / (kZfar - kZnear) * (1.0f - kZnear / kPlaneDistance);
+
+// Pattern::Box: the box in output pixels, before the movement, and the colours, linear. shaders/test/upscale_pattern.hlsl has
+// the same values.
+inline constexpr std::array<float, 4> kBox{70.3f, 90.6f, 151.8f, 140.2f}; // x0, y0, x1, y1
+inline constexpr std::array<float, 3> kBoxColor{0.8f, 0.5f, 0.1f}, kPlateColor{0.05f, 0.1f, 0.3f};
 
 // The last output, linear. Asks the upscaler for its render size and configures it, then for each frame: draws the inputs,
 // leaves them in ComputeRead and the output (RGBA16_FLOAT, Storage) in ComputeWrite, calls record(), and draws a quad after

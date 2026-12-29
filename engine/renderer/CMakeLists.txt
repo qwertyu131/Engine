@@ -42,6 +42,8 @@ add_library(engine_renderer STATIC
     Ssao.cpp
     PostChain.h
     PostChain.cpp
+    UpscalePass.h
+    UpscalePass.cpp
     RenderSettings.h
     RenderSettings.cpp
     Lights.h
@@ -104,7 +106,7 @@ target_compile_features(engine_renderer PUBLIC cxx_std_23)
 target_include_directories(engine_renderer PUBLIC "${PROJECT_SOURCE_DIR}/engine")
 # golden_core: PNG loading of builtin:textured-cube's atlas (as in F2).
 target_link_libraries(engine_renderer PUBLIC engine::engine engine::settings engine::asset engine::scene engine::rhi
-    engine::interactivity
+    engine::interactivity engine::upscale
     PRIVATE golden_core eng_stb nlohmann_json::nlohmann_json) # nlohmann: asset/Extensions.h (CapabilityTable.cpp)
 
 # engine_facade: the public library facade (spec K-D): include/engine/*.h, implemented in Renderer.cpp. Hosts link only

@@ -6,7 +6,7 @@
 cbuffer PatternParams : register(b0, space3)
 {
     float4 sizeShift;  // xy output size, zw movement of the pattern in output pixels
-    float4 offsetDepth; // xy jitter in clip space, z depth, w pattern: 0 constant, 1 A, 2 B
+    float4 offsetDepth; // xy jitter in clip space, z depth, w pattern: 0 constant, 1 A, 2 B, 3 box
     float4 motionFlags; // xy uv(current) - uv(previous), z 1: the flickering patch is lit, w unused
     float4 solidColor;
 };
@@ -52,6 +52,11 @@ float4 patternAt(float2 p, float pattern, float lit)
     if (pattern < 0.5)
     {
         return float4(0.18, 0.18, 0.18, 0.0);
+    }
+    if (pattern > 2.5)
+    {
+        const bool inBox = p.x > 70.3 && p.y > 90.6 && p.x < 151.8 && p.y < 140.2;
+        return float4(inBox ? float3(0.8, 0.5, 0.1) : float3(0.05, 0.1, 0.3), 0.0);
     }
     if (pattern > 1.5)
     {

@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 struct NVSDK_NGX_Parameter;
 struct NVSDK_NGX_Handle;
@@ -16,6 +17,7 @@ namespace eng::upscale::detail {
 
 rhi::IVulkanNeeds* dlssVulkanNeeds(); // null without needs
 uint32_t liveNgxInstances();         // devices on which NGX has an owner
+uint32_t ngxCalls();                 // how often NGX was started or asked about the GPU in this process; for tests
 
 #if ENG_UPSCALE_HAS_DLSS
 
@@ -47,6 +49,12 @@ struct NgxCapabilities {
     bool available = false;
     uint32_t result = 0; // NVSDK_NGX_Result, why it is not available
 };
+
+#if defined(ENG_RHI_HAS_VULKAN)
+// The extensions that NGX asks for, by its own answer (DlssVulkanNeeds.cpp has them as a list). For a test: this asks NGX.
+Result<std::vector<std::string>> ngxInstanceExtensions();
+Result<std::vector<std::string>> ngxDeviceExtensions(void* instance, void* physicalDevice);
+#endif
 
 // Why DLSS is off, from the PCI vendor and the answers of NGX; empty when it is on. Each question is asked at most once, and
 // not at all when the reason is already clear: asking NGX can make the driver contact NVIDIA. Pure otherwise, so a test can

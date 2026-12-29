@@ -44,7 +44,8 @@ struct FgTexture { // of the graph that returned it, until its execute()
     explicit operator bool() const { return index != UINT32_MAX; }
 };
 
-enum class FgAccess : uint8_t { Color, Depth, Sampled, CopySrc, CopyDst };
+// Compute*: the textures of an upscaler SDK (rhi/Foreign.h). ComputeWrite is a write.
+enum class FgAccess : uint8_t { Color, Depth, Sampled, CopySrc, CopyDst, ComputeRead, ComputeWrite };
 enum class FgLoad : uint8_t { Load, Clear, DontCare };
 struct FgSize {
     uint32_t width = 0, height = 0;
@@ -127,6 +128,7 @@ public:
     FgPassBuilder raster(std::string_view name, FgExecute execute);
     // Raw: the callback records its own render passes, dispatches and copies.
     FgPassBuilder raw(std::string_view name, FgExecute execute);
+    std::vector<std::string> passNames() const; // the passes added so far, in order; for tests
     // Outside a render pass. The graph is empty afterwards, also after an error: its callbacks are destroyed.
     Result<void> execute(rhi::ICommandList& cmd);
     struct Stats {
@@ -166,7 +168,10 @@ private:
 
     FgPassBuilder add(std::string_view name, FgExecute execute, bool raster);
     void use(const Use& u);
-    static bool writes(const Use& u) { return u.access == FgAccess::Color || u.access == FgAccess::Depth || u.access == FgAccess::CopyDst; }
+    static bool writes(const Use& u) {
+        return u.access == FgAccess::Color || u.access == FgAccess::Depth || u.access == FgAccess::CopyDst ||
+               u.access == FgAccess::ComputeWrite;
+    }
     static bool discards(const Pass& p, const Use& u); // the earlier contents do not matter to `p`
     Result<void> check() const;
     void cull();

@@ -13,6 +13,7 @@ add_executable(headless main.cpp InteractScript.h InteractScript.cpp)
 # K-D: the facade only (its public include path is include/; tests/unit/scripts/test_facade_includes.py checks it).
 target_include_directories(headless PRIVATE "${PROJECT_SOURCE_DIR}/apps/common") # InstallPaths.h (plan F7 Task 8)
 target_link_libraries(headless PRIVATE engine::facade headless_core golden_core nlohmann_json::nlohmann_json)
+eng_copy_upscaler_dlls(headless) # plan F9 Task 8; nothing without an SDK
 # Default --shader-dir: the build tree's shader library (UTF-8 path; plan F2 Task 2).
 if(TARGET shaders)
     target_compile_definitions(headless PRIVATE ENG_DEFAULT_SHADER_DIR="${ENG_SHADER_LIB_DIR}")
