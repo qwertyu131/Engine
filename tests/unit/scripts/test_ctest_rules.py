@@ -2,6 +2,8 @@
 
   * ENG_REQUIRE_RHI_BACKENDS (cmake/RequireBackends.cmake): configure fails when a listed backend is not
     built, and passes when all are;
+  * ENG_PREBUILT_MSL_DIR (cmake/MslTree.cmake): a Mac build without the MSL tree says so, and fails when Metal is
+    required;
   * the skip rule of the GPU ctest entries (cmake/TestSkip.cmake, ENG_BACKEND_ABSENT_SKIP_REGEX): a tool that
     exits 3 because the backend is absent ("backend not available: ...") is ctest Skipped; a tool that exits 3
     for another reason on a present backend (the T0 tier rejection "pipeline needs TIER 1, device is TIER 0")
@@ -76,6 +78,37 @@ class RequireBackends(unittest.TestCase):
     def test_empty_requirement_passes(self):
         p = self.check("", "")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+
+class MslTree(unittest.TestCase):
+    """The shader library of a Mac build (plan F13 Task 4b, cmake/MslTree.cmake)."""
+    SCRIPT = REPO / "cmake" / "MslTree.cmake"
+
+    def check(self, tree: str, required: str) -> subprocess.CompletedProcess:
+        return run([cmake_exe(), f"-DENG_PREBUILT_MSL_DIR={tree}", f"-DENG_REQUIRE_RHI_BACKENDS={required}",
+                    "-P", str(self.SCRIPT)])
+
+    def test_no_tree_is_a_message(self):
+        p = self.check("", "")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("metal: no MSL tree (ENG_PREBUILT_MSL_DIR); GPU tests are not built", p.stdout)
+
+    def test_no_tree_fails_when_metal_is_required(self):
+        p = self.check("", "vulkan;metal")
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        text = " ".join(p.stderr.split())  # CMake wraps the text
+        self.assertIn("metal: no MSL tree (ENG_PREBUILT_MSL_DIR); GPU tests are not built", text)
+        self.assertIn("ENG_REQUIRE_RHI_BACKENDS lists metal", text)
+
+    def test_a_directory_without_a_library_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.check(Path(d).as_posix(), "")
+            self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn("has no summary.json", " ".join(p.stderr.split()))
+            (Path(d) / "summary.json").write_text("{}", encoding="utf-8")
+            p = self.check(Path(d).as_posix(), "metal")
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertNotIn("no MSL tree", p.stdout + p.stderr)
 
 
 FAKE_TOOL = """# Prints MSG to stderr and exits with CODE (cmake_language(EXIT) needs CMake 3.29).

@@ -174,7 +174,7 @@ if(ENG_BUILD_SHADERC)
         endif()
     endforeach()
     function(shaderc_cli_test name expect)
-        cmake_parse_arguments(PARSE_ARGV 2 T "" "EXPECT_IN_OUTPUT;EXPECT_FILE;UTF8_SRC" "ARGS")
+        cmake_parse_arguments(PARSE_ARGV 2 T "" "EXPECT_IN_OUTPUT;EXPECT_FILE;EXPECT_FILE_REGEX;UTF8_SRC" "ARGS")
         if(NOT sc_have_tools)
             # Same skip path as the unit tests: prints the missing tool, exit 77 -> ctest "Skipped".
             add_test(NAME shaderc.cli.${name} COMMAND shaderc_unit_tests)
@@ -187,6 +187,9 @@ if(ENG_BUILD_SHADERC)
         endif()
         if(T_EXPECT_FILE)
             list(APPEND defs "-DEXPECT_FILE=${T_EXPECT_FILE}")
+        endif()
+        if(T_EXPECT_FILE_REGEX)
+            list(APPEND defs "-DEXPECT_FILE_REGEX=${T_EXPECT_FILE_REGEX}")
         endif()
         if(T_UTF8_SRC) # copied to @UTF8DIR@ (WORK/"ç ğ ü test") under its own file name
             get_filename_component(sc_name "${T_UTF8_SRC}" NAME)
@@ -240,6 +243,12 @@ if(ENG_BUILD_SHADERC)
         ARGS compile --src ${sc_src} --entry VSMain --stage vs --target spirv)
     shaderc_cli_test(bad_target 2 EXPECT_IN_OUTPUT "unknown target"
         ARGS compile --src ${sc_src} --entry VSMain --stage vs --target hlsl --out @WORK@/out)
+    # Plan F13 Task 4b: the CLI hands the platform to the translation.
+    shaderc_cli_test(bad_msl_platform 2 EXPECT_IN_OUTPUT "unknown --msl-platform 'tvos'"
+        ARGS compile --src ${sc_src} --entry VSMain --stage vs --target msl --msl-platform tvos --out @WORK@/out)
+    shaderc_cli_test(msl_platform_ios 0 EXPECT_FILE "@WORK@/out/msl_platform.CSMain.msl.metal" EXPECT_FILE_REGEX "quad_broadcast_first"
+        ARGS compile --src ${CMAKE_CURRENT_SOURCE_DIR}/shaderc/data/msl_platform.hlsl --entry CSMain --stage cs
+             --target msl --msl-platform ios --out @WORK@/out)
     # Review Focus 1 + 2: convention violation / unsupported feature -> exit 1 with the error text.
     shaderc_cli_test(binding_collision 1 EXPECT_IN_OUTPUT "binding collision in space2: b0 and t0"
         ARGS compile --src ${PROJECT_SOURCE_DIR}/shaders/test/bindings_collide.hlsl --entry PSMain --stage fs
@@ -281,7 +290,9 @@ endif()
 # rhi_unit_tests needs the shader library of the `shaders` build step (built first). One ctest entry
 # per backend configuration; a backend that is compiled in but absent on the machine reports ctest
 # "Skipped" with the reason (exit 77), a missing validation layer is a failure (tests/unit/rhi/test_main.cpp).
-if(TARGET shaders)
+# A Mac build has the library (plan F13 Task 4b) but no pipelines before plan F13 Task 6, so its tests start there; what
+# needs shaderc never runs there.
+if(TARGET shaders AND NOT ENG_RHI_METAL)
     # Plan F10 Task 2: no change may touch an existing shader output. Reads the library that the `shaders` step made. After a
     # wanted change of a shader: shader_digest.py --write (plan F10, section 3, says from which tree). The ASan build
     # compiles no shader library.
@@ -429,9 +440,8 @@ endif()
 
 
 # --- Metal (F13 Task 5) ----------------------------------------------------------------------------
-# rhi_unit_tests needs the shader library, which a Mac build does not have before plan F13 Task 4b. This program holds the
-# tests that need none; its shaders are three metallibs of the committed MSL (tests/shaders/msl). Label `gpu`: needs a Metal
-# device.
+# rhi_unit_tests needs pipelines (plan F13 Task 6). This program holds the tests that need none; its shaders are three
+# metallibs of the committed MSL (tests/shaders/msl). Label `gpu`: needs a Metal device.
 if(ENG_RHI_METAL)
     set(metallib_dir "${CMAKE_CURRENT_BINARY_DIR}/metallib")
     set(airs)
@@ -558,7 +568,7 @@ set_tests_properties(unit.renderer.frame_graph PROPERTIES FAIL_REGULAR_EXPRESSIO
 # --- renderer facade (F3 Task 4) -----------------------------------------------------------------
 # renderer_unit_tests links only engine::facade (include/engine/*.h, spec K-D) + nlohmann/json + doctest: no
 # engine-internal include path. One ctest entry per backend; an absent backend is exit 77 = ctest Skipped.
-if(TARGET shaders)
+if(TARGET shaders AND NOT ENG_RHI_METAL) # Metal: plan F13 Task 8
     # Plan F7 Task 5: every renderer test binary ends with the D3D12 live-object check (renderer/RendererTestMain.h). The
     # report is engine-internal, so it sits behind this library: the facade tests get no engine include path from it.
     add_library(renderer_test_teardown STATIC common/TeardownCheck.h common/TeardownCheck.cpp)

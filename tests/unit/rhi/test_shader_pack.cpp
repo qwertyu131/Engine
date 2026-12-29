@@ -97,17 +97,21 @@ TEST_CASE("library: every loose (shader, entry, key) is in the build's packs, by
         REQUIRE_MESSAGE(pack.has_value(), (pack ? std::string() : pack.error().message));
         CHECK(pack->target() == target);
         size_t found = 0;
+        const bool msl = target == std::string_view("msl"); // the list says pendingCi, and the blob is what Apple's compiler made
         for (const auto& it : summary.at("items")) {
-            if (it.at("target") != target || it.at("status") != "ok") {
+            if (it.at("target") != target || it.at("status") != (msl ? "pendingCi" : "ok")) {
                 continue;
             }
             const std::string shader = it.at("shader"), entry = it.at("entry"), key = it.at("key");
             CAPTURE(shader);
             CAPTURE(entry);
             CAPTURE(key);
-            const fs::path blobPath = lib / u8(it.at("output").get<std::string>());
+            fs::path blobPath = lib / u8(it.at("output").get<std::string>());
             fs::path reflPath = blobPath;
             reflPath.replace_extension(".refl.json");
+            if (msl) {
+                blobPath.replace_extension(".metallib");
+            }
             auto e = pack->entryBytes(shader, entry, key);
             REQUIRE_MESSAGE(e.has_value(), (e ? std::string() : e.error().message));
             CHECK(sameBytes(e->blob, readFile(blobPath)));
@@ -119,9 +123,10 @@ TEST_CASE("library: every loose (shader, entry, key) is in the build's packs, by
                 std::span(reinterpret_cast<const uint8_t*>(refl.data()), refl.size()), entry, "loose");
             REQUIRE(loose.has_value());
             CHECK(b->entry == entry);
-            const bool backendOk = b->backend == (std::string(target) == "spirv"  ? Backend::Vulkan
-                                                  : std::string(target) == "dxbc" ? Backend::D3D11
-                                                                                  : Backend::D3D12);
+            const bool backendOk = b->backend == (msl                             ? Backend::Metal
+                                                  : std::string(target) == "spirv" ? Backend::Vulkan
+                                                  : std::string(target) == "dxbc"  ? Backend::D3D11
+                                                                                   : Backend::D3D12);
             CHECK(backendOk);
             const bool stageOk = b->stage == loose->stage;
             CHECK(stageOk);
@@ -140,7 +145,7 @@ TEST_CASE("library: every loose (shader, entry, key) is in the build's packs, by
         CHECK(found == pack->size());
         perTarget[target] = found;
     }
-    CHECK(perTarget["spirv"] > 0);
+    CHECK(perTarget[eng::test::kShaderTargets[0]] > 0);
     if constexpr (eng::test::kD3DShaders) {
         CHECK(perTarget["dxbc"] > 0);
         CHECK(perTarget["dxil"] > 0);          // plan F7 Task 1

@@ -228,7 +228,13 @@ std::expected<void, std::string> Job::toMsl(CompileResult& out) {
     spirv_cross::CompilerMSL msl(spirv_);
     auto opts = msl.get_msl_options();
     opts.set_msl_version(3, 0); // Metal 3 (spec §2.1)
-    opts.platform = spirv_cross::CompilerMSL::Options::macOS;
+    if (req_.mslPlatform == MslPlatform::Ios) {
+        opts.platform = spirv_cross::CompilerMSL::Options::iOS;
+        // iOS and iPadOS 16, the first ones with MSL 3.0, need an A9 or newer (family Apple3), which has these attributes.
+        opts.ios_support_base_vertex_instance = true;
+    } else {
+        opts.platform = spirv_cross::CompilerMSL::Options::macOS;
+    }
     msl.set_msl_options(opts);
     // Explicit, recorded indices: per MSL argument kind, resources in (space, index) order.
     uint32_t buffer = 0, texture = 0, sampler = 0;

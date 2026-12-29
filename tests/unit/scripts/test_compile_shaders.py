@@ -231,6 +231,20 @@ class RunTest(unittest.TestCase):
             self.assertTrue(dxbc)
             self.assertTrue(all(c[c.index("--dxbc-path") + 1] == "direct" for c in dxbc))
 
+    def test_msl_platform_is_passed_to_msl_jobs_only_and_only_when_given(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            fake = FakeShaderc()
+            rc, _ = self.run_main(fake, Path(d) / "out", ["--msl-platform", "ios"])
+            self.assertEqual(rc, 0)
+            for c in fake.calls:
+                if c[c.index("--target") + 1] == "msl":
+                    self.assertEqual(c[c.index("--msl-platform") + 1], "ios")
+                else:
+                    self.assertNotIn("--msl-platform", c)
+            fake = FakeShaderc()
+            self.assertEqual(self.run_main(fake, Path(d) / "out")[0], 0)
+            self.assertFalse([c for c in fake.calls if "--msl-platform" in c])
+
     def test_missing_shaderc_exits_2(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             buf = io.StringIO()

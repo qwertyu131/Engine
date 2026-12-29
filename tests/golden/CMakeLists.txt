@@ -385,7 +385,8 @@ headless_cli_test(sg_bad_group 2 EXPECT_IN_OUTPUT "--sg expects 0..4 or <Group>=
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png --sg Foo=1)
 headless_cli_test(ini_missing 2 EXPECT_IN_OUTPUT "no_such.ini"
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png --ini "${PROJECT_SOURCE_DIR}/tests/assets/f05/ini/no_such.ini")
-# The GPU tests of this file. A Mac build has no shader library before plan F13 Task 4b and no capability rows before Task 8.
+# The GPU tests of this file. The Metal backend has no pipelines before plan F13 Task 6 and no capability rows
+# before Task 8.
 set(eng_headless_backends ${ENG_BUILT_RHI_BACKENDS})
 list(REMOVE_ITEM eng_headless_backends metal)
 if(eng_headless_backends)

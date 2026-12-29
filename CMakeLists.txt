@@ -124,6 +124,31 @@ if(ENG_BUILD_SHADERC)
         COMMENT "Compiling RHI shaders (shaders/library.json -> ${ENG_SHADER_LIB_DIR})"
         VERBATIM)
     add_custom_target(shaders ALL DEPENDS "${ENG_SHADER_LIB_DIR}/.stamp")
+elseif(ENG_RHI_METAL)
+    # Plan F13 Task 4b: the text comes from another machine (metal.yml: the job msl), Apple's compiler makes the libraries here.
+    set(ENG_PREBUILT_MSL_DIR "" CACHE PATH "MSL tree for the shader library of a Mac build (cmake/MslTree.cmake)")
+    include(cmake/MslTree.cmake)
+    eng_check_msl_tree("${ENG_PREBUILT_MSL_DIR}" "${ENG_REQUIRE_RHI_BACKENDS}")
+    if(ENG_PREBUILT_MSL_DIR)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        set(ENG_SHADER_LIB_DIR "${CMAKE_BINARY_DIR}/shaders")
+        file(GLOB_RECURSE ENG_SHADER_INPUTS CONFIGURE_DEPENDS "${ENG_PREBUILT_MSL_DIR}/*.metal" "${ENG_PREBUILT_MSL_DIR}/*.json")
+        add_custom_command(
+            OUTPUT "${ENG_SHADER_LIB_DIR}/.stamp"
+            COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_SHADER_LIB_DIR}/.stamp"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ENG_PREBUILT_MSL_DIR}" "${ENG_SHADER_LIB_DIR}"
+            COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/build_metallib.py"
+                    --in "${ENG_SHADER_LIB_DIR}" --sdk macosx --min-os "${CMAKE_OSX_DEPLOYMENT_TARGET}"
+            COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/pack_shaders.py"
+                    --in "${ENG_SHADER_LIB_DIR}" --out "${ENG_SHADER_LIB_DIR}" --targets msl
+            COMMAND "${CMAKE_COMMAND}" -E touch "${ENG_SHADER_LIB_DIR}/.stamp"
+            DEPENDS ${ENG_SHADER_INPUTS} "${PROJECT_SOURCE_DIR}/scripts/build_metallib.py"
+                    "${PROJECT_SOURCE_DIR}/scripts/pack_shaders.py"
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+            COMMENT "Building the Metal shader library (${ENG_PREBUILT_MSL_DIR} -> ${ENG_SHADER_LIB_DIR})"
+            VERBATIM)
+        add_custom_target(shaders ALL DEPENDS "${ENG_SHADER_LIB_DIR}/.stamp")
+    endif()
 endif()
 add_subdirectory(apps/headless)
 if(WIN32)

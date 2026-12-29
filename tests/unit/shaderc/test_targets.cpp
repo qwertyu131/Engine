@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -171,6 +172,31 @@ TEST_CASE("DXBC: both the direct FXC path and the SPIRV-Cross path work") {
     compileAndValidate(test::triangleSrc(), Target::DXBC, DxbcPath::Cross);
 }
 #endif
+
+TEST_CASE("msl: the platform of the text (plan F13 Task 4b)") {
+    CHECK((parseMslPlatform("macos") == MslPlatform::MacOS));
+    CHECK((parseMslPlatform("ios") == MslPlatform::Ios));
+    CHECK_FALSE(parseMslPlatform("iOS").has_value());
+
+    const auto text = [](const std::string& entry, Stage stage, std::optional<MslPlatform> platform) {
+        CompileRequest req = request(test::shaderSrc("../tests/unit/shaderc/data/msl_platform.hlsl"), entry, stage, Target::MSL);
+        if (platform) {
+            req.mslPlatform = *platform;
+        }
+        auto r = compile(req, test::tools());
+        REQUIRE_MESSAGE(r.has_value(), (r.has_value() ? std::string() : r.error()));
+        return r->text;
+    };
+    // Not every GPU of iOS has the SIMD-group functions.
+    const std::string macos = text("CSMain", Stage::Compute, MslPlatform::MacOS);
+    CHECK(macos.find("simd_broadcast_first(") != std::string::npos);
+    CHECK(text("CSMain", Stage::Compute, std::nullopt) == macos);
+    CHECK(text("CSMain", Stage::Compute, MslPlatform::Ios).find("quad_broadcast_first(") != std::string::npos);
+    // Every GPU of iOS 16 has a base instance (family Apple3 and later).
+    for (MslPlatform p : {MslPlatform::MacOS, MslPlatform::Ios}) {
+        CHECK(text("VSMain", Stage::Vertex, p).find("[[base_instance]]") != std::string::npos);
+    }
+}
 
 TEST_CASE("source and output under a non-ASCII path with spaces") {
     const TempDir tmp; // of this process: another build tree may run the suite at the same time
