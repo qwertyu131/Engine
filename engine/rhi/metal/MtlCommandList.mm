@@ -160,8 +160,14 @@ bool MetalCommandList::checkDraw() {
     }
     for (uint32_t bits = p.vertexBuffers; bits != 0; bits &= bits - 1) {
         const auto i = static_cast<uint32_t>(std::countr_zero(bits));
-        if (const BoundBuffer& b = vertexBuffers_[i]; !b.buffer || b.offset >= b.buffer.length) {
+        const BoundBuffer& b = vertexBuffers_[i];
+        if (!b.buffer) {
             report(std::format("draw: vertex buffer {} is not set; draw skipped", i));
+            return false;
+        }
+        if (b.offset >= b.buffer.length) {
+            report(std::format("draw: the offset {} of vertex buffer {} is not inside the buffer of {} bytes; draw skipped", b.offset,
+                               i, uint64_t(b.buffer.length)));
             return false;
         }
     }

@@ -233,16 +233,9 @@ jobs:
             cut -c1-300 || true)
           echo "::notice title=metal::${text//$'\n'/%0A}"
           grep -c 'Metal API Validation Enabled' gpu.log
-          # unit.rhi.vulkan has these cases, unit.rhi.metal does not:
-          # - rhi.device "compute: a draw's vertex stage reads what a dispatch wrote in the same frame, 10 frames, 2 in flight":
-          #   uses a Win32 window; the case "metal: a draw's vertex stage reads..." does the same with a CAMetalLayer.
-          # - rhi.vulkan "createSwapchain ..." (2 cases): VkSurface; unit.rhi.metal_swapchain has those of a layer. "negative: draw without setPipeline ...": a VUID text;
-          #   "metal: draws without a pipeline, ..." is the Metal counterpart.
-          names=$(build/macos-clang/tests/unit/Debug/rhi_unit_tests --list-test-cases --test-suite=rhi.device --no-version=true)
-          echo "::notice title=cases of rhi.device::${names//$'\n'/%0A}" # compared with unit.rhi.vulkan (plan F13 Task 6, step 4)
           python3 scripts/check_ctest.py gpu.xml
 
-      # Plan F13 Task 7. A session that cannot open a window is NOT RUN with the error text, not a failure of the code.
+      # Plan F13 Task 7. A process without a window server session is NOT RUN with the error text, not a failure of the code.
       - name: Window tests (Cocoa)
         if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
         timeout-minutes: 8
@@ -262,6 +255,7 @@ jobs:
           if grep -q 'SKIP: NOT RUN: ' window.log; then
             echo "::warning title=window::NOT RUN: $(grep -m1 -o 'window: .*' window.log)"
           else
+            grep -c 'Metal API Validation Enabled' window.log
             python3 scripts/check_ctest.py window.xml
           fi
 

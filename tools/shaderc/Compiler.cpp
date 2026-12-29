@@ -236,7 +236,8 @@ std::expected<void, std::string> Job::toMsl(CompileResult& out) {
         opts.platform = spirv_cross::CompilerMSL::Options::macOS;
     }
     // Every vertex shader writes [[point_size]] = 1, the point size of D3D: without it a point list draws nothing on Metal.
-    // Other topologies ignore it.
+    // For other topologies the MSL specification only leaves the attribute unused; draws of triangles were seen to be unchanged on
+    // the paravirtual device of a CI runner, not on Apple hardware.
     opts.enable_point_size_default = true;
     msl.set_msl_options(opts);
     // Explicit, recorded indices: per MSL argument kind, resources in (space, index) order.

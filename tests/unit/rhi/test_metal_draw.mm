@@ -209,6 +209,13 @@ TEST_CASE("metal: draws without a pipeline, a bind group or a buffer are skipped
         cmd.setBindGroup(3, g);
         cmd.draw(6, 1, 0, 0);
     }
+    SUBCASE("a vertex buffer with an offset at its end") {
+        want = "ERROR rhi draw: the offset 48 of vertex buffer 0 is not inside the buffer of 48 bytes; draw skipped";
+        cmd.setPipeline(p);
+        cmd.setBindGroup(3, g);
+        cmd.setVertexBuffer(0, vertices, 48);
+        cmd.draw(6, 1, 0, 0);
+    }
     SUBCASE("no index buffer") {
         want = "ERROR rhi drawIndexed without an index buffer; draw skipped";
         cmd.setPipeline(p);

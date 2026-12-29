@@ -429,7 +429,7 @@ if(eng_headless_backends)
 endif()
 
 # Plan F8 Task 12: the stages of Renderer::instantiate, one line for a glTF scene.
-if(ENG_BUILT_RHI_BACKENDS)
+if(eng_headless_backends)
     set(ms "[0-9]+\\.[0-9]+")
     headless_cli_test(instantiate_stats 0
                       EXPECT_REGEX "instantiate_ms=${ms} ibl=${ms} textures=${ms} geometry=${ms} pipelines=${ms}"

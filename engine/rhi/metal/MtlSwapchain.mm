@@ -1,7 +1,7 @@
 // Metal swapchain (plan F13 Task 7): the CAMetalLayer of the host's window.
 //   - the image is the layer's next drawable; it is held from acquireNextImage to present();
 //   - no drawable (a hidden window, or the GPU still has all of them after a second) is "no image": a null handle, and
-//     present() only submits the frame;
+//     present() only submits the frame; the answer stays the same for that frame, without another wait;
 //   - present: presentDrawable, then commit. The command buffer keeps the drawable until it was shown.
 #include "MtlCommon.h"
 
@@ -82,11 +82,12 @@ Result<TextureHandle> MetalDevice::acquireNextImage(SwapchainHandle handle) {
         if (!sc) {
             return usage("acquireNextImage with an invalid swapchain");
         }
-        if (sc->image || sc->desc.width == 0) {
+        if (sc->image || sc->noImageFrame == frameNumber_ || sc->desc.width == 0) {
             return sc->image;
         }
         sc->drawable = [sc->layer nextDrawable];
         if (!sc->drawable) {
+            sc->noImageFrame = frameNumber_;
             return TextureHandle{};
         }
         Texture t;

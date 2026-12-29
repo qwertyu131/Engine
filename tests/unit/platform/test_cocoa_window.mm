@@ -4,7 +4,8 @@
 //   platform.keys              key codes and text; no window (unit.platform.keys)
 //   platform.cocoa             a real window; the events are made here and handed to it (unit.platform.cocoa)
 //   platform.cocoa_swapchain   a Metal swapchain in such a window (unit.platform.cocoa_swapchain)
-// `--needs-window`: exit 77 with the error text when this session cannot open a window.
+// `--needs-window`: exit 77 with the error text when this process has no window server session. Any other failure of
+// Window::create is one of the code (a CI runner opened windows in run 52584679607), so the tests run and fail.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 
@@ -516,7 +517,7 @@ int main(int argc, char** argv) {
     eng::app::prepareMetalValidation(true);
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--needs-window") == 0) {
-            if (auto w = Window::create({}); !w) {
+            if (auto w = Window::create({}); !w && w.error().message.ends_with("no window server session")) {
                 std::printf("SKIP: NOT RUN: %s\n", w.error().message.c_str());
                 return 77;
             }

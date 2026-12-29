@@ -491,6 +491,12 @@ if(TARGET shaders)
         set_tests_properties(unit.rhi.d3d12-warp PROPERTIES TIMEOUT 852)
     endif()
     set_tests_properties(unit.rhi.shaderlib PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    # Plan F13 Task 8: unit.rhi.metal has the cases of unit.rhi.vulkan, apart from the listed ones. Windows keeps the list right.
+    if(Python3_Interpreter_FOUND AND (ENG_RHI_METAL OR (WIN32 AND ENG_RHI_VULKAN AND NOT ENG_ASAN)))
+        add_test(NAME unit.rhi.case_list
+                 COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/check_rhi_cases.py" --exe $<TARGET_FILE:rhi_unit_tests>
+                         --backend $<IF:$<BOOL:${ENG_RHI_METAL}>,metal,vulkan>)
+    endif()
     # ENG_REQUIRE_RHI_BACKENDS (plan F3 Task 1): every required backend has its ctest entry.
     foreach(b IN LISTS ENG_REQUIRE_RHI_BACKENDS)
         if(NOT TEST unit.rhi.${b})

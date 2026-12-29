@@ -96,6 +96,7 @@ struct Swapchain {
     // From acquireNextImage to present():
     id<CAMetalDrawable> drawable = nil;
     TextureHandle image;
+    uint64_t noImageFrame = 0; // the frame (MetalDevice::frameNumber_, from 1) in which nextDrawable gave nil
 };
 
 struct Sampler {

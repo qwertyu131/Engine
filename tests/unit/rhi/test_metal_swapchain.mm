@@ -21,9 +21,11 @@ using namespace eng::rhi::test;
 // macos-15 runner gave a third one (run 52575167536).
 @interface TestLayer : CAMetalLayer
 @property BOOL busy;
+@property int calls; // of nextDrawable
 @end
 @implementation TestLayer
 - (id<CAMetalDrawable>)nextDrawable {
+    ++self.calls;
     return self.busy ? nil : [super nextDrawable];
 }
 @end
@@ -161,8 +163,11 @@ TEST_CASE("no free drawable: a null handle, and the next frame has one again") {
     const SwapchainHandle sc = must(dev->createSwapchain(descOf(layer, 64, 48)));
     for (int i = 0; i < 3; ++i) {
         layer.busy = YES;
+        layer.calls = 0;
         CHECK_FALSE(clearBackBuffer(*dev, dev->beginFrame(), sc));
         layer.busy = NO;
+        CHECK_FALSE(must(dev->acquireNextImage(sc))); // the same answer in this frame, without a second wait
+        CHECK(layer.calls == 1);
         must(dev->present(sc));
     }
     checkColor(capturedFrame(*dev, sc), 64, 48, {64, 128, 191, 255});
