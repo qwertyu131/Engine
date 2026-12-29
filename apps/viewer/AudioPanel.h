@@ -3,7 +3,7 @@
 // run and with --audio; the sound library starts when the tab is used for the first time, or at once with --audio.
 //
 // The microphone opens only in record(), which only the click on "Record" calls. It is closed by "Stop", a failure, a backend
-// switch and the end of the viewer; while it is open a red mark is in the window, whichever tab is shown.
+// switch, a minimised window and the end of the viewer; while it is open a red mark is in the window, whichever tab is shown.
 #include <engine/Camera.h>
 #include <engine/Renderer.h>
 #include <engine/audio/Audio.h>

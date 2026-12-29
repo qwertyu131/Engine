@@ -196,7 +196,8 @@ for (const eng::GraphEvent& e : renderer.takeGraphEvents(scene)) {
 `--screenshot`): the output device, volume, mute, the levels of the buses, a sound file on a node of a glTF scene, and Record. The
 library starts when the tab is opened for the first time, or at once with `--audio`; without a usable sound system the tab shows the
 reason and the viewer goes on. The microphone opens only by a click on Record. While it is open a red mark is in the window, whichever
-tab is shown; Stop, a failure, a switch of the backend and the end of the viewer close it. Recordings go to
+tab is shown; Stop, a failure, a switch of the backend, a minimised window and the end of the viewer close it, and the recording is
+then a whole file. The sound goes on while the window is minimised. Recordings go to
 `Saved/Recordings/<yyyymmdd-hhmmss>.wav` under the working directory. A viewer that was built with `ENG_AUDIO=OFF` has neither the tab
 nor the option.
 
@@ -284,4 +285,4 @@ Lower the volume first. Recordings stay on this computer, in `Saved/Recordings/`
 | M8 | with headphones: `--monitor` for 10 s | you hear yourself with a short delay, no crackling |
 | M9 | web page: build `audio_page` (`docs/web.md`), `node tests/web/audio/serve.mjs`, open the address, click, allow, record; reload and refuse | sound only after the click; a clear text after the refusal |
 | M10 | optional: Bluetooth headset during M5 | the recording works; the sound quality of the headset may drop (normal for Bluetooth) |
-| M11 | `viewer --backend vulkan <a .gltf file>`, tab Audio: play a file on a node, orbit, choose another output; Record, look at another tab, Stop | the sound comes from the node's side; the red mark is there from the click on Record until Stop, also over the other tab; the file plays |
+| M11 | `viewer --backend vulkan <a .gltf file>`, tab Audio: play a file on a node, orbit, choose another output; Record, look at another tab, Stop; Record again and minimise the window | the sound comes from the node's side; the red mark is there from the click on Record until Stop, also over the other tab; the file plays. Minimised: the Windows sign goes off, the sound goes on, the second file plays too |

@@ -213,4 +213,26 @@ if(ENG_AUDIO AND eng_viewer_backends)
                      --viewer "${eng_viewer_exe}" --backend ${eng_dragdrop_backend} --check audio
                      --work "${CMAKE_CURRENT_BINARY_DIR}/audio")
     set_tests_properties(viewer.audio PROPERTIES TIMEOUT 500 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+    # A minimised window closes the microphone. The same viewer with the library of the tests, which holds no hardware backend, and
+    # with scripted devices, so that a microphone can be open at all.
+    if(TARGET viewer)
+        get_target_property(sources viewer SOURCES)
+        get_target_property(libraries viewer LINK_LIBRARIES)
+        list(TRANSFORM sources PREPEND "${PROJECT_SOURCE_DIR}/apps/viewer/")
+        list(TRANSFORM libraries REPLACE "^engine::audio$" engine_audio_test)
+        add_executable(viewer_audio_test ${sources} ScriptedMicrophone.cpp)
+        target_include_directories(viewer_audio_test PRIVATE $<TARGET_PROPERTY:viewer,INCLUDE_DIRECTORIES>)
+        target_link_libraries(viewer_audio_test PRIVATE ${libraries})
+        target_compile_definitions(viewer_audio_test PRIVATE $<TARGET_PROPERTY:viewer,COMPILE_DEFINITIONS>)
+        target_compile_options(viewer_audio_test PRIVATE $<TARGET_PROPERTY:viewer,COMPILE_OPTIONS>)
+        target_link_options(viewer_audio_test PRIVATE $<TARGET_PROPERTY:viewer,LINK_OPTIONS>)
+        if(TARGET shaders)
+            add_dependencies(viewer_audio_test shaders)
+        endif()
+        add_test(NAME viewer.audio.minimise
+                 COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                         --viewer "$<TARGET_FILE:viewer_audio_test>" --backend ${eng_dragdrop_backend} --check audio_minimise
+                         --work "${CMAKE_CURRENT_BINARY_DIR}/audio_minimise")
+        set_tests_properties(viewer.audio.minimise PROPERTIES TIMEOUT 250 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+    endif()
 endif()

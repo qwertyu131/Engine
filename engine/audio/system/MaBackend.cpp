@@ -485,9 +485,20 @@ ma_device* openDevice(IBackend& backend, DeviceKind kind) {
 void usePermission(IBackend& backend, std::unique_ptr<MicrophonePermission> permission) {
     static_cast<MaBackend&>(backend).use(std::move(permission));
 }
+namespace {
+std::unique_ptr<IBackend> (*scripted)(const AudioDesc&) = nullptr;
+}
+void useSystemBackend(std::unique_ptr<IBackend> (*create)(const AudioDesc&)) {
+    scripted = create;
+}
 #endif
 
 Result<std::unique_ptr<IBackend>> createSystemBackend(const AudioDesc& desc) {
+#if ENG_AUDIO_TEST_BACKENDS
+    if (scripted) {
+        return scripted(desc);
+    }
+#endif
     if (hardwareBlocked()) { // first, before anything of the system is touched
         return std::unexpected(Error{3, "audio: hardware is blocked by ENG_AUDIO_NO_HARDWARE"});
     }

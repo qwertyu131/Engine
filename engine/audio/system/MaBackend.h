@@ -24,6 +24,8 @@ bool isRealDevice(ma_backend, const ma_device_id&) noexcept;
 ma_device* openDevice(IBackend&, DeviceKind);
 // Instead of the permission of the system.
 void usePermission(IBackend&, std::unique_ptr<MicrophonePermission>);
+// What createSystemBackend gives from now on, also with ENG_AUDIO_NO_HARDWARE: a whole program on scripted devices.
+void useSystemBackend(std::unique_ptr<IBackend> (*)(const AudioDesc&));
 #endif
 
 } // namespace eng::audio

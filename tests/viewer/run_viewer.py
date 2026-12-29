@@ -128,6 +128,10 @@ Checks:
             and goes on. An interactive run (neither option) has no line until its tab is clicked, then the same one. With au.Enable=0
             (no device, the clock runs) the tab is used: volume, mute, a file that is not there, a tone on the node, whose
             level shows (AUDIO_LEVEL) and which ends, and Record, which has no microphone: no "microphone OPEN", no file.
+    audio_minimise  plan F17, closing batch before Task 10 (Windows): viewer_audio_test, the viewer on scripted devices
+            (ScriptedMicrophone.cpp), so that its microphone can be open. Record, then the window is minimised: the microphone is
+            closed and its recording is a whole WAV file; the sound of 2 s goes on, for it ends before the window comes back; the
+            window that comes back does not open the microphone again.
 Every run on Windows has --marked-input: the viewer takes only the mouse messages that this script marks, so the real mouse
 cursor may rest over its window. An unmarked move before each posted mouse message shows it.
 A viewer that exits 3 AND logs "backend not available:" (device creation failed: the backend is absent on this
@@ -291,6 +295,13 @@ class Win32Driver:
 
     def close(self, hwnd: int) -> bool:
         return post_message(self._user32(), hwnd, 0x0010, 0, 0)  # WM_CLOSE
+
+    def minimise(self, hwnd: int, on: bool) -> None:
+        """Minimises the window or brings it back; the window of the user keeps the focus."""
+        import ctypes
+        user32 = ctypes.WinDLL("user32")
+        user32.ShowWindowAsync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.ShowWindowAsync(hwnd, 7 if on else 4)  # SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE
 
     def drop(self, hwnd: int, path: Path) -> bool:
         """WM_DROPFILES with an HDROP naming `path`."""
@@ -1641,6 +1652,46 @@ def check_audio(base: list[str], work: Path) -> int:
     return 0
 
 
+def check_audio_minimise(base: list[str], work: Path) -> int:
+    """Plan F17: no window, no microphone (see the module docstring)."""
+    import wave
+    tone = work / "tone.wav"
+    write_tone(tone, 2)
+
+    def use() -> bool:
+        hwnd = find_viewer_window()
+        ok = (post_click(*TAB_AUDIO) and wait_log("viewer: audio tab shown") and settle() and
+              post_click(*AUDIO_FILE) and settle() and post_chars(os.path.relpath(tone)) and post_key("Enter") and settle() and
+              post_click(*AUDIO_RECORD) and wait_log("viewer: microphone OPEN") and settle(10) and
+              post_click(*AUDIO_PLAY) and wait_log("viewer: audio play tone.wav on node 0"))
+        if ok:
+            _driver.minimise(hwnd, True)
+            ok = wait_log("viewer: microphone CLOSED") and wait_log("viewer: audio sound ended")
+            _driver.minimise(hwnd, False)
+            ok = settle(10) and ok
+        return post_close() and ok
+
+    driven: list[bool] = []
+    rc, out = run(base + [str(sample_model("BoxAnimated")), "--size", "800x600", "--user-dir", str(work / "user"),
+                          "--no-autodetect"], during=lambda: driven.append(use()) or driven[-1])
+    if backend_absent(rc, out):
+        print("SKIP: backend not available on this machine (viewer exit 3)")
+        return SKIP
+    recorded = re.findall(r"viewer: audio recorded (.*) \([\d.]+ s, 0 frames lost\)\n", out)
+    seconds = 0.0
+    for name in recorded:
+        with wave.open(name, "rb") as f:
+            seconds = len(f.readframes(f.getnframes())) / f.getsampwidth() / f.getnchannels() / f.getframerate()
+        Path(name).unlink()  # the tone of the scripted microphone
+    if rc != 0 or "validation messages: 0" not in out or driven != [True]:
+        print(f"FAIL: exit {rc}, or validation messages, or the microphone stayed open, or the sound did not go on")
+        return 1
+    if len(recorded) != 1 or seconds <= 0 or out.count("viewer: microphone OPEN") != 1:
+        print(f"FAIL: not one whole recording: {recorded}, {seconds} s, or the microphone was opened again")
+        return 1
+    return 0
+
+
 def check_script_input(base: list[str], work: Path) -> int:
     """Plan F12 Task 9: --script key, click, drag and drop (see the module docstring)."""
     box = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models" / "Box" / "glTF-Binary" / "Box.glb"
@@ -1844,7 +1895,7 @@ def main(argv: list[str] | None = None) -> int:
                                                        "scalability", "captable", "restart_pending",
                                                        "material", "own_window", "splats", "interact", "backend_switch",
                                                        "backend_switch_variant", "backend_switch_fail", "backend_switch_async",
-                                                       "compare", "compare_window", "post", "script_input", "audio"])
+                                                       "compare", "compare_window", "post", "script_input", "audio", "audio_minimise"])
     ap.add_argument("--work", required=True)
     ap.add_argument("--golden", help="the golden CLI (backend_switch*, compare)")
     ap.add_argument("--shader-dir", help="the build's shader library (backend_switch_fail)")
@@ -1869,6 +1920,8 @@ def main(argv: list[str] | None = None) -> int:
         return check_post(base, work)
     if a.check == "audio":
         return check_audio(base, work)
+    if a.check == "audio_minimise":
+        return check_audio_minimise(base, work)
     if a.check == "script_input":
         return check_script_input(base, work)
     if a.check == "backend_switch":

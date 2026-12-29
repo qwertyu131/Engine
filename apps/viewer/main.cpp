@@ -1241,11 +1241,15 @@ int run(const std::vector<std::string>& args) {
             const auto now = std::chrono::steady_clock::now();
             const float dt = std::chrono::duration<float>(now - last).count();
             last = now;
+            eng::platform::Window::Size ws = host->window->size();
+            const bool shown = !host->window->minimized() && ws.width > 0 && ws.height > 0;
 #if defined(ENG_VIEWER_AUDIO)
+            if (!shown) { // before update, which starts the recording of a microphone that has just opened
+                audio.closeMicrophone(); // never open while no window shows its mark; the sound goes on
+            }
             audio.update(*host->renderer, scene, orbit.camera(), dt);
 #endif
 
-            eng::platform::Window::Size ws = host->window->size();
             if (const bool wantVsync = vsyncVar->getInt() != 0; wantVsync != vsync) {
                 vsync = wantVsync;
                 if (auto r = host->renderer->setVsync(vsync); !r) {
@@ -1254,7 +1258,7 @@ int run(const std::vector<std::string>& args) {
                     break;
                 }
             }
-            if (host->window->minimized() || ws.width == 0 || ws.height == 0) {
+            if (!shown) {
                 host->window->waitEvents(16);
                 continue;
             }
