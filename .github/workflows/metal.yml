@@ -134,6 +134,8 @@ jobs:
     needs: msl
     runs-on: macos-15 # decision D2
     timeout-minutes: 90
+    outputs:
+      packed: ${{ steps.pack.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Tools
@@ -289,6 +291,7 @@ jobs:
 
       # Only for the job `golden`. A tar file keeps the executable bits; the paths in the programs are the same on every runner.
       - name: Pack the renderer
+        id: pack
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && startsWith(github.ref, 'refs/heads/lane/f13-gate-') }}
         run: tar -czf renderer.tar.gz build/macos-clang/apps/headless/Debug build/macos-clang/tools/golden/Debug build/macos-clang/shaders
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -301,7 +304,7 @@ jobs:
   # Plan F13 Task 8: every Vulkan case on Metal (429), only on a branch lane/f13-gate-*.
   golden:
     needs: cpu
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/heads/lane/f13-gate-') }}
+    if: ${{ !cancelled() && needs.cpu.outputs.packed == 'success' }} # also when a test of `cpu` failed
     runs-on: macos-15
     timeout-minutes: 75
     strategy:

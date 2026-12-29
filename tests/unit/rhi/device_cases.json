@@ -20,6 +20,7 @@
     "compute errors: a vertex shader in createComputePipeline, a compute shader in createGraphicsPipeline, dynamic and host-visible buffers as compute output: exit 2",
     "compute probe: `precise` d2 of 100,000 random inputs is bit-exact with C++; a groupshared InterlockedOr mask of 1024 elements",
     "compute: a dispatch with allocTransient uniforms fills 100,000 elements; a second dispatch reads and rewrites them after a ShaderWrite -> ShaderWrite barrier",
+    "compute: a draw reads what a dispatch wrote after an earlier draw with the same bind group",
     "compute: a draw's vertex stage reads what a dispatch wrote in the same frame, 10 frames, 2 in flight",
     "createBindGroup: missing / unknown entry -> Error{2, exact message}",
     "createSwapchain looks at SwapchainDesc::windowSystem",
