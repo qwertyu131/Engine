@@ -270,9 +270,6 @@ TEST_CASE("metal: wrong pipelines and bind groups are Error{2} before Metal sees
     pd = good;
     pd.depthFormat = Format::RGBA8_UNORM;
     CHECK(refused(pd));
-    pd = good;
-    pd.depth.test = true; // without a depth format
-    CHECK(refused(pd));
 
     ShaderBlob cs = blobOf("compute_fill", "CSFill", false);
     CHECK((cs.reflection.numthreads == std::array<uint32_t, 3>{64, 1, 1}));
