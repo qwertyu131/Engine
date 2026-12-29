@@ -137,7 +137,7 @@ applies.
 | macOS | `NotAsked`, or `UsageDescriptionMissing`: see below | `NSMicrophoneUsageDescription` in `Info.plist`; with the hardened runtime also the entitlement `com.apple.security.device.audio-input` |
 | iOS (not built yet) | `NotAsked` | `NSMicrophoneUsageDescription` in `Info.plist` |
 | Android (not built yet) | `NotAsked` | `<uses-permission android:name="android.permission.RECORD_AUDIO"/>` in the manifest, and pass on the answer of the Activity |
-| Web | `NotAsked`, `Granted`, `Denied`; `Unknown` when the browser does not tell | serve the page by https or from localhost; start sound and ask for the microphone from a click: see "In a browser" |
+| Web | `NotAsked`, `Granted`, `Denied`; a browser that does not tell gives `NotAsked` until `requestMicrophone` has run, then `Granted`, `Denied` or `Unknown`; without https `Unknown` | serve the page by https or from localhost; start sound and ask for the microphone from a click: see "In a browser" |
 | Linux | `NotRequired` | nothing |
 
 `openCapture` never shows a prompt: in the state `NotAsked` it is an error that names `requestMicrophone`. A prompt that nobody answers
@@ -148,14 +148,17 @@ for that text first: without it the state is `UsageDescriptionMissing`, `request
 that names the key. A program without a bundle carries its `Info.plist` in itself, as `audio_lab` does
 (`-Wl,-sectcreate,__TEXT,__info_plist,<file>`). When the user takes the permission back, macOS goes on with silence and no error; so while
 the microphone is open the library looks at the permission once per second and ends the capture with `CaptureFailed`. A microphone that is
-unplugged is `CaptureFailed` too: the library never goes on with another one by itself. It passes in CI on arm64, on the silent
+unplugged is `CaptureFailed` too: the library never goes on with another one by itself. The sound follows the default output through
+the device list, as on Windows, so it moves within `au.DevicePollSeconds`. It passes in CI on arm64, on the silent
 devices of miniaudio. **Not verified,** because no Mac was used: real devices, the prompt (for a program in a terminal it may name the
-terminal), and all of Core Audio, which is compiled and linked but has not run.
+terminal), and all of Core Audio, which is compiled and linked but has not run. One case to look at: miniaudio says that Core Audio can
+report a stop during an interruption, or after sleep and wake. The library takes it for a lost device: the sound opens its output again,
+but a capture ends with `DeviceLost`, and the host has to open it once more.
 
 **Linux.** The library looks for PulseAudio, ALSA and JACK, in this order, when the program runs, so a build needs none of their
 packages. It passes in CI without a sound device, on the silent devices of miniaudio. There `audio_lab --list-devices` also ran with
-the real ALSA library: without a sound card the engine runs on without output, and the lists hold only ALSA's own `null` device
-("Discard all samples"). **Not verified:** real devices, PulseAudio and JACK. From the source: when none of the three can be loaded,
+the real ALSA library: without a sound card the engine runs on without output, and the lists are empty. ALSA's own `null` device
+("Discard all samples"), which is always there and records silence, is left out. **Not verified:** real devices, PulseAudio and JACK. From the source: when none of the three can be loaded,
 `Audio::create` is an error (exit code 3); a desktop with PipeWire is reached through its PulseAudio server.
 
 ## Sounds on scene nodes
