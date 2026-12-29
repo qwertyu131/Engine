@@ -140,7 +140,13 @@ def merged_lib_errors(rsp: str, entries: list[dict], on: set[str] | None = None)
 def audio_names(text: str) -> list[str]:
     """Names of the audio library in a map file or a symbol list: eng::audio (also decorated), miniaudio's C functions, and
     objects that the linker took from engine_audio.lib (among them those of Opus, Ogg and stb_vorbis)."""
-    return re.findall(r"[^\s]*(?:@audio@eng@@|\beng::audio\b)[^\s]*|(?<!\w)ma_[a-z]\w*|(?<!\w)engine_audio:\S+", text)
+    names = []
+    for word in text.split(): # one pattern for the whole text goes back over each long name; a Debug map took 14 minutes
+        if "@audio@eng@@" in word or re.search(r"\beng::audio\b", word):
+            names.append(word)
+        elif "ma_" in word or "engine_audio:" in word:
+            names += re.findall(r"(?<!\w)ma_[a-z]\w*|(?<!\w)engine_audio:\S+", word)
+    return names
 
 
 def check_tree(a, dist: Path) -> int:
