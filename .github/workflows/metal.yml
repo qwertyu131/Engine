@@ -305,7 +305,7 @@ jobs:
           grep -E '^(macosx: PASS|pack msl|budget msl)' build.log | sed 's/^/::notice title=msl.shaderpack::/' || true
           warnings=$(grep -oE '\.metal:.* warning: .*' build.log | sed 's/^.* warning: //' | sort | uniq -c | sort -rn | cut -c1-200 || true)
           echo "::notice title=warnings of the Metal compiler::${warnings//$'\n'/%0A}"
-      # TEMPORARY (Task 7): no macos-15 runner in the runs 52558346800 and 52566787312. Diagnosis only, removed afterwards (D2: compile-only).
+      # TEMPORARY (Task 7): no macos-15 runner in the runs 52558346800, 52566787312 and 52571619990. Diagnosis only, removed afterwards (D2: compile-only).
       - name: Metal and window tests, diagnosis
         if: ${{ !cancelled() }}
         timeout-minutes: 15
