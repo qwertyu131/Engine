@@ -228,8 +228,10 @@ jobs:
         if: ${{ !cancelled() && hashFiles('gpu.xml') != '' }}
         shell: bash
         run: |
-          grep -E '^[0-9]+: .*(RHI backend: metal|gpuFrameMs|currentAllocatedSize|colour formats|compressed formats|test cases:)' gpu.log | cut -c1-300 |
-            sed 's/^/::notice title=metal::/' || true
+          # One notice: GitHub keeps 10 per step and dropped the count of unit.rhi.metal (run 52527850786).
+          text=$(grep -E '^[0-9]+: .*(RHI backend: metal|gpuFrameMs|currentAllocatedSize|colour formats|compressed formats|test cases:)' gpu.log |
+            cut -c1-300 || true)
+          echo "::notice title=metal::${text//$'\n'/%0A}"
           grep -c 'Metal API Validation Enabled' gpu.log
           # unit.rhi.vulkan has these cases, unit.rhi.metal does not:
           # - rhi.device "compute: a draw's vertex stage reads what a dispatch wrote in the same frame, 10 frames, 2 in flight":
