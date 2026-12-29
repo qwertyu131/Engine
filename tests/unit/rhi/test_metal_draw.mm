@@ -232,6 +232,35 @@ TEST_CASE("metal: draws without a pipeline, a bind group or a buffer are skipped
     CHECK((pixel(must(d.readback(t)), 4, 4) == Pixel{0, 0, 0, 0}));
 }
 
+TEST_CASE("metal: a scissor larger than the target is clipped, an empty one draws nothing, both without an error") {
+    auto dev = device();
+    IDevice& d = *dev;
+    const PipelineHandle p = must(d.createGraphicsPipeline(positionPipeline(d)));
+    const BufferHandle red = buffer(d, BufferUsage::Uniform, std::array<float, 4>{1.0f});
+    const BufferHandle green = buffer(d, BufferUsage::Storage, std::array<float, 4>{1.0f});
+    const BufferHandle vertices = buffer(d, BufferUsage::Vertex, quad(-1.0f, 1.0f));
+    const BindGroupHandle g = group(d, p, 3, {{"Params", whole(red)}, {"storageValues", whole(green)}});
+    const auto draw = [&](Rect scissor) {
+        const TextureHandle t = target(d);
+        ICommandList& cmd = d.beginFrame();
+        beginPass(cmd, t);
+        cmd.setPipeline(p);
+        cmd.setBindGroup(3, g);
+        cmd.setVertexBuffer(0, vertices, 0);
+        cmd.setScissor(scissor);
+        cmd.draw(6, 1, 0, 0);
+        cmd.endRenderPass();
+        must(d.submitAndWait());
+        const Image img = must(d.readback(t));
+        return std::array{pixel(img, 0, 0)[0] != 0, pixel(img, 4, 4)[0] != 0, pixel(img, kSize - 1, kSize - 1)[0] != 0};
+    };
+    CHECK((draw({-3, -3, 2 * kSize, 2 * kSize}) == std::array{true, true, true}));
+    CHECK((draw({4, 4, 2 * kSize, 2 * kSize}) == std::array{false, true, true}));
+    CHECK((draw({4, 4, 0, 4}) == std::array{false, false, false}));
+    CHECK((draw({int32_t(kSize), 0, 4, 4}) == std::array{false, false, false}));
+    CHECK(d.validationErrorCount() == 0);
+}
+
 TEST_CASE("metal: wrong pipelines and bind groups are Error{2} before Metal sees them") {
     auto dev = device();
     IDevice& d = *dev;

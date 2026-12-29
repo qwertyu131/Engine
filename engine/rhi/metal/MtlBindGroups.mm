@@ -129,8 +129,7 @@ void MetalCommandList::setBindGroup(uint32_t space, BindGroupHandle handle) {
     b.layout = g->layout;
 }
 
-bool MetalCommandList::applyBindGroups(std::array<BoundGroup, kSpaces>& groups, const char* what) {
-    // First every check, so that a skipped call leaves no half-changed state behind.
+bool MetalCommandList::checkBindGroups(const std::array<BoundGroup, kSpaces>& groups, const char* what) {
     for (const auto& l : pipeline_->layouts) {
         const BoundGroup& b = groups[l->space];
         if (!b.layout) {
@@ -143,6 +142,10 @@ bool MetalCommandList::applyBindGroups(std::array<BoundGroup, kSpaces>& groups, 
             return false;
         }
     }
+    return true;
+}
+
+void MetalCommandList::applyBindGroups(std::array<BoundGroup, kSpaces>& groups) {
     for (const auto& l : pipeline_->layouts) {
         BoundGroup& b = groups[l->space];
         if (!b.changed && !pipelineChanged_) {
@@ -157,7 +160,6 @@ bool MetalCommandList::applyBindGroups(std::array<BoundGroup, kSpaces>& groups, 
         }
         b.changed = false;
     }
-    return true;
 }
 
 void MetalCommandList::setArgument(uint32_t stage, BindingKind kind, uint32_t index, const BoundResource& r) {

@@ -42,8 +42,8 @@ void MetalCommandList::endEncoder() {
 
 void MetalCommandList::newEncoder() {
     slots_ = {};
+    state_ = {};
     pipelineChanged_ = true;
-    viewportChanged_ = true;
 }
 
 // Metal tracks the hazards of its resources itself.
@@ -100,6 +100,8 @@ void MetalCommandList::beginRenderPass(const RenderPassDesc& desc) {
         }
         render_ = [commands_ renderCommandEncoderWithDescriptor:pass];
         newEncoder();
+        state_.viewport = {0.0f, 0.0f, float(passWidth_), float(passHeight_), 0.0f, 1.0f};
+        state_.scissor = {0, 0, passWidth_, passHeight_};
     }
 }
 
@@ -136,15 +138,13 @@ void MetalCommandList::setIndexBuffer(BufferHandle handle, IndexType type, uint6
 // Metal's viewport is that of D3D: origin top-left, NDC +Y up, depth 0..1.
 void MetalCommandList::setViewport(const Viewport& v) {
     viewport_ = v;
-    viewportChanged_ = true;
 }
 
 void MetalCommandList::setScissor(const Rect& r) {
     scissor_ = r;
-    viewportChanged_ = true;
 }
 
-bool MetalCommandList::prepareDraw() {
+bool MetalCommandList::checkDraw() {
     ENG_ASSERT_MSG(inRenderPass(), "a draw outside a render pass");
     if (!pipeline_ || !pipeline_->render) {
         report("draw without a graphics pipeline (setPipeline first); draw skipped");
@@ -155,6 +155,9 @@ bool MetalCommandList::prepareDraw() {
         report("draw: the pipeline's attachment formats are not those of the render pass; draw skipped");
         return false;
     }
+    if (!checkBindGroups(groups_, "draw")) {
+        return false;
+    }
     for (uint32_t bits = p.vertexBuffers; bits != 0; bits &= bits - 1) {
         const auto i = static_cast<uint32_t>(std::countr_zero(bits));
         if (const BoundBuffer& b = vertexBuffers_[i]; !b.buffer || b.offset >= b.buffer.length) {
@@ -162,20 +165,11 @@ bool MetalCommandList::prepareDraw() {
             return false;
         }
     }
-    if (!applyBindGroups(groups_, "draw")) {
-        return false;
-    }
-    for (uint32_t bits = p.vertexBuffers; bits != 0; bits &= bits - 1) {
-        const auto i = static_cast<uint32_t>(std::countr_zero(bits));
-        setArgument(kStageVertex, BindingKind::StorageBuffer, vertexBufferSlot(i), {vertexBuffers_[i].buffer, vertexBuffers_[i].offset});
-    }
-    if (pipelineChanged_) {
-        [render_ setRenderPipelineState:p.render];
-        [render_ setDepthStencilState:p.depth];
-        [render_ setCullMode:p.cull];
-        [render_ setFrontFacingWinding:p.winding];
-        pipelineChanged_ = false;
-    }
+    return true;
+}
+
+bool MetalCommandList::applyDraw() {
+    const Pipeline& p = *pipeline_;
     // Vulkan and D3D clip a scissor that is larger than the attachments; Metal refuses it.
     int64_t x0 = 0, y0 = 0, x1 = passWidth_, y1 = passHeight_;
     if (scissor_) {
@@ -185,23 +179,49 @@ bool MetalCommandList::prepareDraw() {
         y1 = std::clamp<int64_t>(int64_t(scissor_->y) + scissor_->height, y0, y1);
     }
     if (x0 == x1 || y0 == y1) {
-        return false; // nothing would be drawn, and Metal takes no empty scissor
+        return false; // Metal refuses an empty scissor too
     }
-    if (viewportChanged_) {
-        if (viewport_) {
-            const Viewport& v = *viewport_;
+    applyBindGroups(groups_);
+    pipelineChanged_ = false;
+    for (uint32_t bits = p.vertexBuffers; bits != 0; bits &= bits - 1) {
+        const auto i = static_cast<uint32_t>(std::countr_zero(bits));
+        setArgument(kStageVertex, BindingKind::StorageBuffer, vertexBufferSlot(i), {vertexBuffers_[i].buffer, vertexBuffers_[i].offset});
+    }
+    if (const void* object = (__bridge const void*)p.render; state_.pipeline != object) {
+        [render_ setRenderPipelineState:p.render];
+        state_.pipeline = object;
+    }
+    if (const void* object = (__bridge const void*)p.depth; state_.depth != object) {
+        [render_ setDepthStencilState:p.depth];
+        state_.depth = object;
+    }
+    if (state_.cull != p.cull) {
+        [render_ setCullMode:p.cull];
+        state_.cull = p.cull;
+    }
+    if (state_.winding != p.winding) {
+        [render_ setFrontFacingWinding:p.winding];
+        state_.winding = p.winding;
+    }
+    if (viewport_) {
+        const Viewport &v = *viewport_, &w = state_.viewport;
+        if (v.x != w.x || v.y != w.y || v.width != w.width || v.height != w.height || v.minDepth != w.minDepth ||
+            v.maxDepth != w.maxDepth) {
             [render_ setViewport:MTLViewport{v.x, v.y, v.width, v.height, v.minDepth, v.maxDepth}];
+            state_.viewport = v;
         }
-        [render_ setScissorRect:MTLScissorRect{static_cast<NSUInteger>(x0), static_cast<NSUInteger>(y0),
-                                               static_cast<NSUInteger>(x1 - x0), static_cast<NSUInteger>(y1 - y0)}];
-        viewportChanged_ = false;
+    }
+    const std::array<uint32_t, 4> scissor{uint32_t(x0), uint32_t(y0), uint32_t(x1 - x0), uint32_t(y1 - y0)};
+    if (state_.scissor != scissor) {
+        [render_ setScissorRect:MTLScissorRect{scissor[0], scissor[1], scissor[2], scissor[3]}];
+        state_.scissor = scissor;
     }
     return true;
 }
 
 void MetalCommandList::draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) {
     @autoreleasepool {
-        if (!prepareDraw() || vertexCount == 0 || instanceCount == 0) { // Metal takes no count of 0
+        if (!checkDraw() || vertexCount == 0 || instanceCount == 0 || !applyDraw()) { // Metal takes no count of 0
             return;
         }
         [render_ drawPrimitives:pipeline_->primitive
@@ -217,23 +237,26 @@ void MetalCommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount, 
     ENG_ASSERT_MSG(!pipeline_ || !pipeline_->vsHasMorphStorage || baseVertex == 0,
                    "morph meshes draw with base vertex 0 (SV_VertexID includes it on Metal)");
     @autoreleasepool {
-        if (!prepareDraw() || indexCount == 0 || instanceCount == 0) {
+        if (!checkDraw() || indexCount == 0 || instanceCount == 0) {
             return;
         }
         if (!index_.buffer) {
             report("drawIndexed without an index buffer; draw skipped");
             return;
         }
-        const bool wide = indexType_ == IndexType::Uint32;
-        const uint64_t offset = index_.offset + uint64_t(firstIndex) * (wide ? 4 : 2);
-        if (offset % (wide ? 4 : 2) != 0 || offset + uint64_t(indexCount) * (wide ? 4 : 2) > index_.buffer.length) {
+        const uint64_t size = indexType_ == IndexType::Uint32 ? 4 : 2;
+        const uint64_t offset = index_.offset + firstIndex * size;
+        if (offset % size != 0 || offset + indexCount * size > index_.buffer.length) {
             report(std::format("drawIndexed: {} indices at byte {} of a {}-byte index buffer; draw skipped", indexCount, offset,
                                static_cast<uint64_t>(index_.buffer.length)));
             return;
         }
+        if (!applyDraw()) {
+            return;
+        }
         [render_ drawIndexedPrimitives:pipeline_->primitive
                             indexCount:indexCount
-                             indexType:wide ? MTLIndexTypeUInt32 : MTLIndexTypeUInt16
+                             indexType:size == 4 ? MTLIndexTypeUInt32 : MTLIndexTypeUInt16
                            indexBuffer:index_.buffer
                      indexBufferOffset:offset
                          instanceCount:instanceCount

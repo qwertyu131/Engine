@@ -64,18 +64,20 @@ void MetalCommandList::dispatch(uint32_t x, uint32_t y, uint32_t z) {
         report("dispatch without a compute pipeline (setPipeline first); dispatch skipped");
         return;
     }
+    if (!checkBindGroups(computeGroups_, "dispatch")) {
+        return;
+    }
     @autoreleasepool {
         if (!compute_) {
             endEncoder();
             compute_ = [commands_ computeCommandEncoder]; // serial: a dispatch sees what the one before it wrote
             newEncoder();
         }
-        if (!applyBindGroups(computeGroups_, "dispatch")) {
-            return;
-        }
-        if (pipelineChanged_) {
+        applyBindGroups(computeGroups_);
+        pipelineChanged_ = false;
+        if (const void* p = (__bridge const void*)pipeline_->compute; state_.pipeline != p) {
             [compute_ setComputePipelineState:pipeline_->compute];
-            pipelineChanged_ = false;
+            state_.pipeline = p;
         }
         [compute_ dispatchThreadgroups:MTLSizeMake(x, y, z) threadsPerThreadgroup:pipeline_->threadsPerGroup];
     }

@@ -177,12 +177,26 @@ private:
         std::array<const void*, kTextureSlots> textures{};
         std::array<const void*, kSamplerSlots> samplers{};
     };
+    // The other state of the open encoder, first with Metal's defaults. The validation layer reports a call that changes
+    // nothing, also when it sets the default.
+    struct EncoderState {
+        const void* pipeline = nullptr;
+        const void* depth = nullptr;
+        MTLCullMode cull = MTLCullModeNone;
+        MTLWinding winding = MTLWindingClockwise;
+        Viewport viewport;
+        std::array<uint32_t, 4> scissor{};
+    };
 
     void report(const std::string& message); // counted, exit 4; the call is skipped
     void endEncoder();
     void newEncoder(); // forgets what the last encoder had
-    bool prepareDraw();
-    bool applyBindGroups(std::array<BoundGroup, kSpaces>& groups, const char* what);
+    // Every check of a draw or dispatch comes before the first argument is set: the validation layer also reports arguments
+    // that no draw uses.
+    bool checkDraw();
+    bool applyDraw(); // false: nothing to draw
+    bool checkBindGroups(const std::array<BoundGroup, kSpaces>& groups, const char* what);
+    void applyBindGroups(std::array<BoundGroup, kSpaces>& groups);
     void setArgument(uint32_t stage, BindingKind kind, uint32_t index, const BoundResource& r);
 
     MetalDevice& dev_;
@@ -192,16 +206,16 @@ private:
     id<MTLComputeCommandEncoder> compute_ = nil;
     id<MTLBlitCommandEncoder> blit_ = nil;
     std::array<Slots, kShaderStages> slots_{};
+    EncoderState state_;
 
     std::shared_ptr<const Pipeline> pipeline_;
-    bool pipelineChanged_ = false; // the encoder does not have pipeline_ yet
+    bool pipelineChanged_ = false; // the encoder does not have the arguments of pipeline_ yet
     std::array<BoundGroup, kSpaces> groups_{}, computeGroups_{};
     std::array<BoundBuffer, kBufferSlots> vertexBuffers_{};
     BoundBuffer index_;
     IndexType indexType_ = IndexType::Uint16;
     std::optional<Viewport> viewport_;
     std::optional<Rect> scissor_;
-    bool viewportChanged_ = false;
     // Of the open render pass.
     std::vector<Format> passColors_;
     Format passDepth_ = Format::Unknown;
