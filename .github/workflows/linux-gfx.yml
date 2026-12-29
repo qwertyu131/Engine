@@ -234,8 +234,9 @@ jobs:
 
   # Everything that builds on Linux, all ctest entries, and the shader library (plan F12 Tasks 3 and 4). lavapipe renders on
   # the 4 cores of the runner, and the whole ctest list took longer than 35 minutes (run 52097185306), so shard k takes the
-  # tests k, k + 8, k + 16, ... and every test runs (a fixture may run in more than one shard). 191 entries: 187 of Task 4,
-  # unit.platform.keys, .uri_list and .wayland_protocol, unit.rhi.swapchain_linux.hidden (Task 7).
+  # tests k, k + 8, k + 16, ... and every test runs (a fixture may run in more than one shard). 192 entries: 187 of Task 4,
+  # unit.platform.keys, .uri_list and .wayland_protocol, unit.rhi.swapchain_linux.hidden (Task 7), headless.cli.instantiate_stats
+  # (plan F8 Task 12).
   build:
     if: ${{ !contains(github.event.head_commit.message, '[ci window]') }}
     name: build (tests ${{ matrix.shard }}/8)
@@ -248,7 +249,7 @@ jobs:
     env:
       # The ctest entries of all shards together, each counted once (the shards ran 188 in Task 4, because a fixture runs in
       # two of them); a shard fails when the tree registers fewer. Raise it with new tests.
-      MIN_TESTS_TOTAL: 191
+      MIN_TESTS_TOTAL: 192
       # CMAKE_CXX_SCAN_FOR_MODULES=OFF: the project has no C++ modules, and for C++20 sources CMake would run a scan step per
       # file with Ninja and clang (policy CMP0155).
       CONFIGURE: >-
