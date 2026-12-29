@@ -21,7 +21,9 @@
 //
 // The quality is read every frame (not RequiresPipelineRebuild: every sg.EffectsQuality row sets it, and the F5
 // invariant of test_settings_churn is that no scalability row rebuilds a scene); ensure() recreates the target when the
-// settings change. Sample-Renderer renders the target with 4x MSAA (internalMSAA); this renderer has no MSAA (F8).
+// settings change. Sample-Renderer renders the target with 4x MSAA (internalMSAA); this renderer has no MSAA:
+// it needs sampleCount, a resolve and per-sample pipelines in the RHI of every backend and comes with F11, where tile-based
+// GPUs need it (plan F8 D4). The accepted thresholds of the F6 references contain the difference.
 #include "FrameGraph.h"
 #include "rhi/Rhi.h"
 

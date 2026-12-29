@@ -213,15 +213,17 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
          {"node, material properties", "node, material properties", "node, material properties"}},
         {"KHR_lights_punctual", {S::On, S::On, S::On},
          {"forward, <= 8 lights per object (r.Lighting.MaxLights)",
-          "forward, <= 64 lights per object (r.Lighting.MaxLights)",
-          "forward, <= 64 lights per object (r.Lighting.MaxLights)"}},
-        {"clustered lighting", {S::Off, S::Off, S::Off},
-         {"r.Lighting.Clustered = 0", "r.Lighting.Clustered = 0", "r.Lighting.Clustered = 0"}},
+          "clustered, <= 64 lights per cluster (r.Lighting.MaxLights)",
+          "clustered, <= 64 lights per cluster (r.Lighting.MaxLights)"}},
+        {"clustered lighting", {S::Fallback, S::On, S::On}, // plan F8 Task 13
+         {"forward, 8 lights: no storage buffers", "16 x 9 x 24 clusters, <= 1024 lights",
+          "16 x 9 x 24 clusters, <= 1024 lights"}},
         {"punctual specular", {S::On, S::On, S::On}, {"GGX specular lobe", "GGX specular lobe", "GGX specular lobe"}},
         {"IBL", {S::On, S::On, S::On}, {"CPU prefilter", "GPU prefilter", "GPU prefilter"}},
         {"IBL diffuse", {S::On, S::On, S::On}, {"irradiance map", "irradiance map", "irradiance map"}},
-        {"ambient occlusion", {S::On, S::On, S::On},
-         {"glTF occlusion texture", "glTF occlusion texture", "glTF occlusion texture"}},
+        {"ambient occlusion", {S::Fallback, S::On, S::On}, // plan F8 Task 13
+         {"glTF occlusion only: T0 budget, no depth prepass", "glTF occlusion and SSAO, radius 0.5 (r.AO.Radius)",
+          "glTF occlusion and SSAO, radius 0.5 (r.AO.Radius)"}},
         {"shadows: directional CSM", {S::On, S::On, S::On},
          {"3 cascades, 2048 px tiles, PCF (3 x 3), 100 m", "3 cascades, 2048 px tiles, PCF (3 x 3), 100 m",
           "3 cascades, 2048 px tiles, PCF (3 x 3), 100 m"}},
@@ -754,6 +756,19 @@ TEST_CASE("lights: r.Lighting.Punctual = 0 and r.Lighting.MaxLights = 0 are Off;
         expectRow(low, "T0", "KHR_lights_punctual", FeatureState::On, "forward, <= 4 lights per object (r.Lighting.MaxLights)");
         expectRow(rows, "T2", "punctual specular", FeatureState::Off, "r.Lighting.Specular = 0");
     }
+}
+
+TEST_CASE("the values that are not the default since plan F8 Task 13: r.Lighting.Clustered = 0, r.AO.Mode = Material") {
+    CVarScope s;
+    s.set("r.Lighting.Clustered", "0");
+    s.set("r.AO.Mode", "Material");
+    for (const eng::rhi::DeviceCaps* c : {&caps().t0, &caps().t1, &caps().t2}) {
+        const std::vector<FeatureStatus> rows = resolveFull(*c);
+        expectRow(rows, "any tier", "clustered lighting", FeatureState::Off, "r.Lighting.Clustered = 0");
+        expectRow(rows, "any tier", "ambient occlusion", FeatureState::On, "glTF occlusion texture");
+    }
+    expectRow(resolveFull(caps().t2), "T2", "KHR_lights_punctual", FeatureState::On,
+              "forward, <= 64 lights per object (r.Lighting.MaxLights)");
 }
 
 TEST_CASE("r.IBL.DiffuseMode = SH, r.AO.Mode = SSAO; a builtin environment is the CPU gradient") {

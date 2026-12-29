@@ -213,6 +213,7 @@ TEST_CASE("with the pins no post pass is recorded") {
     (void)render(f);
     const eng::FrameStats st = f.r->frameStats();
     CHECK(st.graphPasses == 1); // main.0
+    CHECK(st.graphCulled == 0);
     CHECK(st.graphTransients == 1); // its depth
     CHECK(st.drawCalls == 1);
     CHECK(st.renderWidth == kSize);

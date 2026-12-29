@@ -31,8 +31,8 @@ The passes of a glTF scene, in this order; most frames have only some of them:
 Without the HDR path the `main` passes write the target directly and the pixel shaders tonemap. A built-in scene is one raw pass
 (`builtin scene`), and a frame without a scene one raster pass (`background`).
 
-`FrameStats::graphPasses`, `graphBarriers`, `graphTransients` and `renderWidth` / `renderHeight` have the numbers of the last
-frame. The viewer shows them in the Frame tab of its CVar panel.
+`FrameStats::graphPasses`, `graphCulled`, `graphBarriers`, `graphTransients` and `renderWidth` / `renderHeight` have the numbers
+of the last frame. The viewer shows them in the Frame tab of its CVar panel.
 
 ## Textures
 

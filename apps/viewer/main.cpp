@@ -34,7 +34,7 @@
 //                    Plan F8 Task 13: the Frame tab begins with the post effects (r.TAA.Enable, r.Bloom.Quality,
 //                    r.ScreenPercentage, r.AO.Mode), then the render size and the frame graph's passes, barriers and transient
 //                    textures, logged "viewer: frame tab render <w>x<h> of <w>x<h>, graph <p> passes, <b> barriers, <t>
-//                    transient textures" when the tab opens and when the size or the passes change.
+//                    transient textures, <c> culled" when the tab opens and when the size or the passes change.
 //   Behaviour graph (plan F16 Task 7, docs/interactivity.md): the KHR_interactivity graph of a scene starts with the scene.
 //                    The pointer over the image hovers; a left click (at most 4 pixels of movement) selects; more movement
 //                    is the orbit drag. The Interact tab of the CVar panel (only for a scene with a valid graph) starts,

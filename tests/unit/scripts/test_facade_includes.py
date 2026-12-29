@@ -31,7 +31,7 @@ MOVED = {"Scenes.h", "SceneUtil.h", "Ibl.h"}  # the F2 built-in scenes, now engi
 THIRD_PARTY = {"nlohmann/json.hpp", "xcb/xcb.h"}
 PLATFORM = {"mach-o/dyld.h"}                   # macOS system header (plan F13 Task 3: InstallPaths.h)
 # tools/golden (test tooling, not the engine); engine/compat (standard library gaps without engine types, plan F13 Task 3)
-SHARED_TOOLS = {"Image.h", "Utf8.h", "FromChars.h"}
+SHARED_TOOLS = {"Compare.h", "Image.h", "Utf8.h", "FromChars.h"}
 
 
 def include_error(kind: str, name: str, local: set[str], app: str = "") -> str | None:
@@ -101,6 +101,7 @@ class FacadeIncludes(unittest.TestCase):
                 self.assertIsNotNone(m)
                 self.assertIsNotNone(include_error(m.group(1), m.group(2), {"RhiTypes.h"}))
         self.assertIsNone(include_error("<", "engine/Renderer.h", set()))
+        self.assertIsNone(include_error('"', "Compare.h", set()))  # tools/golden, for viewer --compare
         self.assertIsNone(include_error("<", "xcb/xcb.h", set()))
 
     def test_only_audio_lab_and_the_viewer_use_the_audio_library(self):

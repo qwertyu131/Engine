@@ -541,6 +541,7 @@ struct Renderer::Impl {
         Result<void> r = added ? graph.execute(cmd) : std::move(added);
         pool->endFrame();
         stats.graphPasses = graph.stats().passes;
+        stats.graphCulled = graph.stats().culled;
         stats.graphBarriers = graph.stats().barriers;
         stats.graphTransients = graph.stats().transients;
         sceneStats();
