@@ -8,7 +8,7 @@ The API leaves the footprint of an anisotropic filter to the driver, so two corr
 those with a "thresholdFlip" in tests/golden/f12/lavapipe.json. Each is rendered here twice, as the case is (16 samples) and with
 r.Texture.MaxAnisotropy=1, and compared with the same two renders of the RTX 3070 Ti, which are the inputs of this script:
 tests/golden/f12/anisotropy/<case>.a16.png and .a1.png, with inputs.json (adapter, commit, sha256). --write-inputs makes them
-again on this adapter.
+again on this adapter. --case <phase>:<case> (may be repeated) adds a case that has no rule yet, to find its cause.
 
 The cause holds for a case when, without the filter, less than half as many pixels differ by more than 2 of 255 and the mean FLIP
 between the two adapters is not over the threshold that the case has everywhere. Run on the adapter of the inputs, the script
@@ -57,11 +57,12 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--config", default="Debug")
     ap.add_argument("--write-inputs", action="store_true")
+    ap.add_argument("--case", action="append", default=[], metavar="<phase>:<case>")
     args = ap.parse_args(argv)
     out_dir = Path(args.out_dir).resolve()
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
-        cases = {key: load_case(key) for key in wider_cases(json.loads(lavapipe.RULES.read_text(encoding="utf-8")))}
+        cases = {key: load_case(key) for key in wider_cases(json.loads(lavapipe.RULES.read_text(encoding="utf-8"))) + args.case}
         headless = run_golden.find_exe(Path(args.build_dir), "apps/headless", "headless", args.config)
         golden = run_golden.find_exe(Path(args.build_dir), "tools/golden", "golden", args.config)
         inputs = None if args.write_inputs else json.loads((INPUTS / "inputs.json").read_text(encoding="utf-8"))

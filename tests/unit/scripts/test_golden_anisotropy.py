@@ -112,6 +112,14 @@ class MainTest(unittest.TestCase):
         code, out = self.run_main(LAVAPIPE, {"16": 8, "1": 2})
         self.assertEqual(code, 1, out)
 
+    def test_a_case_without_a_rule_can_be_measured(self):
+        ga.wider_cases = lambda rules: []
+        code, out = self.run_main(RTX, {"16": 0, "1": 0}, "--case", self.KEY, "--write-inputs")
+        self.assertEqual(code, 0, out)
+        code, out = self.run_main(LAVAPIPE, {"16": 8, "1": 2}, "--case", self.KEY)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"{self.KEY}: 16 samples: mean FLIP 0.00900", out)
+
     def test_a_failed_render_is_an_error(self):
         self.write()
         code, out = self.run_main(LAVAPIPE, {"16": 8})
