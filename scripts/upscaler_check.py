@@ -207,7 +207,7 @@ def judge(result: dict, base: dict, case: Case, info: dict, failures: dict[Path,
         fail(base, "headless", failures[info["base"]])
     for png in (info["up"], info["again"], info["ref"]):
         if png in failures:
-            fail(result, "upscaler-failed" if info["provider"] else "headless", failures[png])
+            fail(result, "upscaler-failed" if info["provider"] and png != info["ref"] else "headless", failures[png])
     if problem := image_problem(info["up"], info["ref"]):
         fail(result, *problem)
     up, plain = result.get("flipMean"), base.get("flipMean")
@@ -248,7 +248,8 @@ def run(args: argparse.Namespace) -> int:
             info = {"up": up, "provider": provider, "again": None, "equal": None}
             if args.repeat and up not in renders.failures:
                 info["again"], _ = renders.up(case, args.mode, ".again")
-                info["equal"] = rg.file_sha256(up) == rg.file_sha256(info["again"])
+                if info["again"] not in renders.failures:
+                    info["equal"] = rg.file_sha256(up) == rg.file_sha256(info["again"])
             info.update(ref=renders.ref(case), base=renders.base(case))
         except Unavailable as e:
             off[case.backend] = str(e)

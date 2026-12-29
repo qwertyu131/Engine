@@ -234,6 +234,16 @@ class UpscalerCheckTest(unittest.TestCase):
         self.assertEqual(self.check(Fake(ref=None)), 1)
         self.assertEqual(self.check(Fake(base=None)), 1)
 
+    def test_no_image_of_the_second_run_is_1(self):
+        self.assertEqual(self.check(Fake(up=[png(110), None])), 1, self.text)
+        r = self.results()["box.Quality.d3d12"]
+        self.assertIn("headless wrote no PNG", r["detail"])
+        self.assertIsNone(r["equalBytes"])
+
+    def test_a_failed_reference_is_not_a_failure_of_the_upscaler(self):
+        self.assertEqual(self.check(Fake(exits={"ref": 4})), 1)
+        self.assertEqual(self.results()["box.Quality.d3d12"]["reason"], "headless")
+
     def test_old_outputs_do_not_count(self):
         self.assertEqual(self.check(Fake()), 0)
         self.assertEqual(self.check(Fake(up=None)), 1)
@@ -286,6 +296,7 @@ class UpscalerCheckTest(unittest.TestCase):
             self.assertLessEqual({"Quality", "Performance"}, set(s["qualities"]), name)
         extra = [n for n, s in doc["scenes"].items() if {"Native", "UltraPerformance"} <= set(s["qualities"])]
         self.assertEqual(len(extra), 1)
+        self.assertIn("r.Bloom.Quality=0", doc["cvars"])
         self.assertEqual(sorted(doc["modes"]["FSR"]["backends"]), ["d3d12", "vulkan"])
         tracked = [s["scene"] for s in doc["scenes"].values() if "glTF-Sample-Assets" not in s["scene"]]
         self.assertTrue(all((REPO / t).is_file() for t in tracked), tracked)
