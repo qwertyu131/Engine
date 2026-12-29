@@ -86,7 +86,8 @@ TEST_CASE("triangle.VSMain loads for every backend; reflection fields equal the 
             CHECK(blob->code[0] == 0x03); // SPIR-V magic 0x07230203, little endian
             CHECK(blob->code[3] == 0x07);
         } else {
-            CHECK(std::string(blob->code.begin(), blob->code.begin() + 4) == "DXBC"); // DXIL uses the same container
+            CHECK(std::string(blob->code.begin(), blob->code.begin() + 4) ==
+                  (b == Backend::Metal ? "MTLB" : "DXBC")); // DXIL uses the same container
         }
         CHECK(blob->reflection.target == shaderTarget(b).name);
         if (b == Backend::D3D12) {
