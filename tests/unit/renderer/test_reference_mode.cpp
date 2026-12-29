@@ -281,7 +281,7 @@ TEST_CASE("reference mode pins the six cvars of the F8 effects; the capability r
         return i ? std::to_string(*i) : std::get<std::string>(v);
     };
     // Process-wide registry: every value back to its source at the end.
-    std::vector<std::pair<std::string, eng::CVarSource>> before;
+    std::vector<std::pair<std::string, eng::CVarSource>> before{};
     for (const Pinned& p : kPinned) {
         const eng::CVar* c = reg.find(p.cvar);
         REQUIRE(c != nullptr);
@@ -830,5 +830,5 @@ TEST_CASE("Review Focus 5: degenerate scenes give a finite fit camera and a back
 
 int main(int argc, char** argv) {
     return eng::test::rendererTestMain(argc, argv, "renderer_reference_tests",
-                                       {"vulkan", "d3d11", "d3d12", "d3d11-warp", "d3d11-fl10_0"}, g_desc, &g_backendName);
+                                       {"vulkan", "d3d11", "d3d12", "metal", "d3d11-warp", "d3d11-fl10_0"}, g_desc, &g_backendName);
 }

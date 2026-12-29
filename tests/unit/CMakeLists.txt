@@ -595,11 +595,17 @@ set_tests_properties(unit.renderer.frame_graph PROPERTIES FAIL_REGULAR_EXPRESSIO
 # --- renderer facade (F3 Task 4) -----------------------------------------------------------------
 # renderer_unit_tests links only engine::facade (include/engine/*.h, spec K-D) + nlohmann/json + doctest: no
 # engine-internal include path. One ctest entry per backend; an absent backend is exit 77 = ctest Skipped.
-if(TARGET shaders AND NOT ENG_RHI_METAL) # Metal: plan F13 Task 8
+if(TARGET shaders)
     # Plan F7 Task 5: every renderer test binary ends with the D3D12 live-object check (renderer/RendererTestMain.h). The
     # report is engine-internal, so it sits behind this library: the facade tests get no engine include path from it.
     add_library(renderer_test_teardown STATIC common/TeardownCheck.h common/TeardownCheck.cpp)
     target_link_libraries(renderer_test_teardown PRIVATE engine::rhi)
+    if(ENG_RHI_METAL)
+        target_sources(renderer_test_teardown PRIVATE "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.h"
+            "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.mm")
+        target_include_directories(renderer_test_teardown PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
+        target_link_libraries(renderer_test_teardown PRIVATE "-framework Metal" "-framework Foundation")
+    endif()
     if(MSVC)
         target_compile_options(renderer_test_teardown PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
@@ -1057,7 +1063,7 @@ if(TARGET shaders AND NOT ENG_RHI_METAL) # Metal: plan F13 Task 8
     if(MSVC)
         target_compile_options(renderer_splat_sort_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
-    foreach(b vulkan d3d11 d3d12)
+    foreach(b vulkan d3d11 d3d12 metal)
         if(b IN_LIST renderer_backends)
             add_test(NAME unit.renderer.splat_sort.${b} COMMAND renderer_splat_sort_tests --backend=${b} --no-version=true)
             set_tests_properties(unit.renderer.splat_sort.${b} PROPERTIES
@@ -1211,6 +1217,23 @@ if(TARGET shaders AND NOT ENG_RHI_METAL) # Metal: plan F13 Task 8
         set_tests_properties(unit.renderer.transmission.d3d12 PROPERTIES TIMEOUT 5269)
         # Plan F8, Batch D review: 4 x 396.84 s, measured with `ctest -j 4` beside the builds of another lane.
         set_tests_properties(unit.renderer.velocity.d3d12 PROPERTIES TIMEOUT 1587)
+    endif()
+
+    # Plan F13 Task 8.
+    if(NOT MSVC)
+        get_property(eng_renderer_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+        list(FILTER eng_renderer_targets INCLUDE REGEX "^renderer_")
+        foreach(t IN LISTS eng_renderer_targets)
+            target_compile_options(${t} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endforeach()
+    endif()
+    if(ENG_RHI_METAL) # label `gpu`: metal.yml runs these one at a time
+        get_property(eng_metal_tests DIRECTORY PROPERTY TESTS)
+        list(FILTER eng_metal_tests INCLUDE REGEX "^unit\\.(renderer|reference)\\.(.*\\.)?metal$|^unit\\.renderer\\.permutation$")
+        foreach(t IN LISTS eng_metal_tests)
+            set_property(TEST ${t} APPEND PROPERTY LABELS gpu)
+            set_property(TEST ${t} PROPERTY TIMEOUT 900)
+        endforeach()
     endif()
 endif()
 

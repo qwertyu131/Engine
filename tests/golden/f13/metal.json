@@ -1,0 +1,19 @@
+{
+  "comment": "Plan F13 Task 8: the Vulkan cases on Metal, on the \"Apple Paravirtual device\" of a GitHub runner (metal.yml). Not Apple hardware. Format and rules: tests/golden/f12/lavapipe.json and scripts/run_golden.py. Each case is compared with the reference image of its Vulkan case (an own Vulkan reference is replaced by the common one) and with its probes; there is no hash baseline. smoke: the cases of every push, run by scripts/ci/golden_lavapipe.py --backend metal.",
+  "adapter": "Apple Paravirtual device",
+  "smoke": [
+    "f02:triangle.metal",
+    "f02:textured-cube.metal",
+    "f02:pbr-spheres.metal",
+    "f03:DamagedHelmet.metal",
+    "f03:AlphaBlendModeTest.metal",
+    "f04:anim.AnimatedColorsCube.t0.900.metal",
+    "f04:anim.BrainStem.t24.416.metal",
+    "f06:CubeVisibility.t0.000.metal",
+    "f06b:MixedDegrees.sanity.metal",
+    "f08:hdr.force.DamagedHelmet.metal",
+    "f08:taa.DamagedHelmet.n16.metal",
+    "f08:cluster.512.shadow.metal"
+  ],
+  "overrides": {}
+}

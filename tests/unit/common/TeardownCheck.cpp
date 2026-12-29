@@ -3,6 +3,9 @@
 #if defined(ENG_RHI_HAS_D3D12)
 #include "rhi/d3d12/D3D12Teardown.h"
 #endif
+#if defined(ENG_RHI_HAS_METAL)
+#include "MetalValidation.h"
+#endif
 
 namespace eng::test {
 
@@ -12,6 +15,12 @@ LiveObjects liveObjects() {
     return {r.totalLiveObjects, r.firstOfAll};
 #else
     return {};
+#endif
+}
+
+void prepareDevice() {
+#if defined(ENG_RHI_HAS_METAL)
+    app::prepareMetalValidation(true);
 #endif
 }
 

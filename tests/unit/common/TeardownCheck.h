@@ -1,5 +1,5 @@
 #pragma once
-// The D3D12 live-object report of a whole test process (plan F7 Task 5). Implemented in TeardownCheck.cpp, a library of its
+// What a test process does around its devices: the D3D12 live-object report (plan F7 Task 5) and the Metal validation (F13 Task 8). Implemented in TeardownCheck.cpp, a library of its
 // own, so the facade tests keep including include/engine only.
 #include <cstdint>
 #include <string>
@@ -11,5 +11,9 @@ struct LiveObjects {
     std::string first;  // text of the first of them
 };
 LiveObjects liveObjects(); // {} in a build without D3D12
+
+// Before the first device of the process: turns on the Metal API validation (apps/common/MetalValidation.h). Nothing in a build
+// without Metal.
+void prepareDevice();
 
 } // namespace eng::test

@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
         return ctx.run();
     }
     return eng::test::rendererTestMain(argc, argv, "renderer_animation_tests",
-                                       {"vulkan", "d3d11", "d3d12", "d3d11-fl10_0"}, g_desc);
+                                       {"vulkan", "d3d11", "d3d12", "metal", "d3d11-fl10_0"}, g_desc);
 }
 
 namespace {

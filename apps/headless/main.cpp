@@ -138,6 +138,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <format>
@@ -656,12 +657,17 @@ std::string capsNote(const eng::rhi::DeviceCaps& c, const Options& o) {
             ": limits are the Windows SDK constants, bindings per stage follow the resource binding tier (1000000 = the "
             "whole descriptor heap); format and feature support as the driver reports it.";
     } else if (c.backend == eng::rhi::Backend::Metal) {
+        std::string machine;
+#if defined(ENG_RHI_HAS_METAL)
+        if (c.adapterName == "Apple Paravirtual device") {
+            machine = std::string(" Apple Paravirtual device of a ") +
+                      (std::getenv("GITHUB_ACTIONS") ? "GitHub runner" : "virtual machine") + "; not Apple hardware.";
+        }
+#endif
         n = "Metal device '" + c.adapterName + "' (" + c.apiVersion +
             "): limits and format features are the entries of Apple's Metal Feature Set Tables for the families the device "
             "reports; BC, 32-bit float filtering, sample counts and ray tracing are queried." +
-            (c.adapterName == "Apple Paravirtual device"
-                 ? " A paravirtual device of a virtual machine, not Apple hardware."
-                 : "");
+            machine;
     } else {
         n = "Vulkan physical device '" + c.adapterName + "' (API " + c.apiVersion +
             "): limits, formats and features the device SUPPORTS (vkGetPhysicalDevice*); the RHI enables "

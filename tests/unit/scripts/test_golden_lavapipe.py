@@ -37,17 +37,17 @@ class SelectionTest(unittest.TestCase):
         plan = gl.smoke_plan(RULES)
         self.assertEqual(sum(len(names) for names in plan.values()), 12)
         for phase, names in plan.items():
-            by_name = {c["name"]: c for c in gl.vulkan_cases(phase)}
+            by_name = {c["name"]: c for c in gl.backend_cases(phase, "vulkan")}
             for name in names:
                 self.assertIn("ref", by_name[name])
 
     def test_parts_cover_a_phase_once(self):
-        everything = [c["name"] for c in gl.vulkan_cases("f03")]
+        everything = [c["name"] for c in gl.backend_cases("f03", "vulkan")]
         parts = [gl.phase_part("f03", f"{k}/3") for k in (1, 2, 3)]
         self.assertEqual(sorted(sum(parts, [])), sorted(everything))
         self.assertEqual(gl.phase_part("f03", "1/1"), everything)
         for phase in ("f06", "f08", "f16"):  # a case and the case its rule needs are in the same part
-            cases = {c["name"]: c for c in gl.vulkan_cases(phase)}
+            cases = {c["name"]: c for c in gl.backend_cases(phase, "vulkan")}
             parts = [gl.phase_part(phase, f"{k}/2") for k in (1, 2)]
             self.assertEqual(sorted(sum(parts, [])), sorted(cases))
             for part in parts:
@@ -72,7 +72,28 @@ class RulesTest(unittest.TestCase):
                          {"f02:triangle.vulkan", "f08:splat.glass.on.vulkan", "f08:splat.glass.cpu.vulkan",
                           "f08:bloom.q1.EmissiveStrengthTest.vulkan", "f08:bloom.q3.EmissiveStrengthTest.vulkan",
                           "f08:sg.1.vulkan", "f08:sg.2.vulkan", "f08:sg.3.vulkan", "f08:sg.4.vulkan"})
-        gl.run_golden.load_adapter_overrides(gl.RULES)
+        gl.run_golden.load_adapter_overrides(gl.RULES["vulkan"])
+
+
+class MetalTest(unittest.TestCase):
+    """Plan F13 Task 8: --backend metal."""
+
+    def test_the_smoke_set_is_that_of_lavapipe(self):
+        rules = json.loads(gl.RULES["metal"].read_text(encoding="utf-8"))
+        gl.run_golden.load_adapter_overrides(gl.RULES["metal"])
+        self.assertEqual(rules["adapter"], "Apple Paravirtual device")
+        sources = [f"{key.partition(':')[0]}:{gl.run_golden.metal_cases(self.manifest(key))[1][key.partition(':')[2]]}"
+                   for key in rules["smoke"]]
+        self.assertEqual(sources, RULES["smoke"])
+
+    @staticmethod
+    def manifest(key: str) -> list[dict]:
+        phase = key.partition(":")[0]
+        return gl.run_golden.load_manifest(gl.run_golden.manifest_path(gl.run_golden.GOLDEN_DIR, phase))["cases"]
+
+    def test_parts_have_metal_cases(self):
+        parts = [gl.phase_part("f08", f"{k}/2", "metal") for k in (1, 2)]
+        self.assertEqual(sorted(sum(parts, [])), sorted(c["name"] for c in gl.backend_cases("f08", "metal")))
 
 
 class VerdictTest(unittest.TestCase):
@@ -152,7 +173,9 @@ class MainTest(unittest.TestCase):
             names = [cmd[i + 1] for i, a in enumerate(cmd) if a == "--only"]
             for n in names:
                 (out / "render" / f"{n}.png").write_bytes(b"x")
-            (out / "caps_vulkan.json").write_text(json.dumps({"adapterName": "llvmpipe (LLVM 21)"}), encoding="utf-8")
+            backend = cmd[cmd.index("--backends") + 1]
+            adapter = {"vulkan": "llvmpipe (LLVM 21)", "metal": "Apple Paravirtual device"}[backend]
+            (out / f"caps_{backend}.json").write_text(json.dumps({"adapterName": adapter}), encoding="utf-8")
             (out / "results.json").write_text(json.dumps({"notRun": 3, "cases": [
                 {"name": n, "status": statuses.get(n, "PASS"), "flipMean": 0.001, "thresholdFlip": 0.01, "detail": "why",
                  **(extra or {}).get(n, {})}
@@ -181,6 +204,14 @@ class MainTest(unittest.TestCase):
             self.assertIn("--adapter-overrides", c)
         self.assertIn("12 of 12 PASS", out)
         self.assertIn("::notice title=golden render hashes::cpu: ", out)
+
+    def test_smoke_on_metal(self):
+        code, out, calls = self.run_main({}, 0, "--backend", "metal", "--smoke")
+        self.assertEqual(code, 0, out)
+        for c in calls:
+            self.assertEqual(c[c.index("--backends") + 1], "metal")
+            self.assertEqual(c[c.index("--adapter-overrides") + 1], str(gl.RULES["metal"]))
+        self.assertIn("12 of 12 PASS", out)
 
     def test_the_totals_of_every_phase_come_before_the_first_case(self):
         _, out, _ = self.run_main({"triangle.vulkan": "FAIL"}, 1, "--phase", "f02", "--phase", "f05")

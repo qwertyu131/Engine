@@ -61,7 +61,7 @@ fs::path sample(const char* model) {
 #ifdef _WIN32
 constexpr eng::rhi::Backend kT2Backends[] = {eng::rhi::Backend::Vulkan, eng::rhi::Backend::D3D12};
 #else
-constexpr eng::rhi::Backend kT2Backends[] = {eng::rhi::Backend::Vulkan};
+constexpr eng::rhi::Backend kT2Backends[] = {eng::test::kHostBackend};
 #endif
 
 eng::RendererDesc desc(eng::rhi::Backend b, int fl = 0, const fs::path& shaders = shaderDir()) {
@@ -85,7 +85,7 @@ std::unique_ptr<eng::Renderer> make(const eng::RendererDesc& d) {
 // Restores every cvar a case set (Console) to its registered default.
 struct Restore {
     eng::Renderer& r;
-    std::vector<std::string> names;
+    std::vector<std::string> names{};
     void set(const std::string& n, const std::string& v) {
         REQUIRE_MESSAGE(r.settings().set(n, v, eng::CVarSource::Console), n << "=" << v);
         names.push_back(n);
@@ -148,7 +148,7 @@ std::vector<uint8_t> renderImage(const eng::RendererDesc& d, const fs::path& ass
 
 int main(int argc, char** argv) {
     eng::test::installCrashReport();
-    for (const char* name : {"vulkan", "d3d11", "d3d12"}) {
+    for (const char* name : {"vulkan", "d3d11", "d3d12", "metal"}) {
         for (const eng::test::BackendConfig& c : eng::test::kBackendConfigs) {
             if (c.name == name && eng::test::hasShaders(c.backend)) {
                 if (const int rc = eng::test::probeBackend(desc(c.backend), name); rc != 0) {
@@ -170,7 +170,8 @@ TEST_CASE("name(): every pbr / shadow key of summary.json round-trips through Pe
     size_t checked = 0;
     for (const auto& it : summary.at("items")) {
         const std::string shader = it.at("shader"), target = it.at("target"), key = it.at("key");
-        if ((shader != "pbr" && shader != "shadow") || (target != "spirv" && target != "dxbc" && target != "dxil")) {
+        if ((shader != "pbr" && shader != "shadow") ||
+            (target != "spirv" && target != "dxbc" && target != "dxil" && target != "msl")) {
             continue;
         }
         CAPTURE(shader);
@@ -229,9 +230,10 @@ TEST_CASE("permutationFor: SKIN / MORPH only off the CPU path; every key it can 
           (eng::renderer::FG_SKIN | eng::renderer::FG_CLEARCOAT_SHEEN_SPEC));
     CHECK(permutationFor(0, DeformPlan{}, false, false, trans).groups == eng::renderer::FG_TRANSMISSION_VOLUME);
     CHECK(permutationFor(1, DeformPlan{}, true, false, unlit).groups == (eng::renderer::FG_SKIN | eng::renderer::FG_UNLIT));
-    auto spirv = eng::rhi::ShaderPack::open(shaderDir() / "spirv.shaderpack");
-    REQUIRE_MESSAGE(spirv.has_value(), (spirv ? std::string() : spirv.error().message));
-    std::vector<std::pair<int, const eng::rhi::ShaderPack*>> packs{{2, &*spirv}};
+    // The first target is a T2 one on every host: spirv, on macOS msl.
+    auto t2 = eng::rhi::ShaderPack::open(shaderDir() / (std::string(eng::test::kShaderTargets[0]) + ".shaderpack"));
+    REQUIRE_MESSAGE(t2.has_value(), (t2 ? std::string() : t2.error().message));
+    std::vector<std::pair<int, const eng::rhi::ShaderPack*>> packs{{2, &*t2}};
 #ifdef _WIN32
     auto dxbc = eng::rhi::ShaderPack::open(shaderDir() / "dxbc.shaderpack");
     REQUIRE_MESSAGE(dxbc.has_value(), (dxbc ? std::string() : dxbc.error().message));
@@ -355,6 +357,7 @@ TEST_CASE("F5 gate: D3D11 FL10_0 BrainStem r.Skin.T0MaxJoints = 16 and SimpleMor
 
 TEST_CASE("plan F6 Task 3: an unlit material gives UNLIT1, r.Material.Unlit = 0 gives UNLIT0 (Vulkan, D3D12, D3D11 FL10_0)") {
     for (const auto& [b, fl] : {std::pair{eng::rhi::Backend::Vulkan, 0}, std::pair{eng::rhi::Backend::D3D12, 0},
+                                std::pair{eng::rhi::Backend::Metal, 0},
                                 std::pair{eng::rhi::Backend::D3D11, 0xa000}}) {
         if (!eng::test::hasShaders(b)) {
             continue;
@@ -426,6 +429,7 @@ TEST_CASE("plan F6 Task 5 / 7: LAYER1 and TRANS1 render differently from their b
     for (const auto& [model, cvar, part, same] : {std::tuple{"ClearCoatTest", "r.Material.Clearcoat", "LAYER1", false},
                                                   std::tuple{"TransmissionTest", "r.Transmission.Enable", "TRANS1", false}}) {
         for (const auto& [b, fl] : {std::pair{eng::rhi::Backend::Vulkan, 0}, std::pair{eng::rhi::Backend::D3D12, 0},
+                                    std::pair{eng::rhi::Backend::Metal, 0},
                                     std::pair{eng::rhi::Backend::D3D11, 0},
                                     std::pair{eng::rhi::Backend::D3D11, 0xa000}}) {
             if (!eng::test::hasShaders(b)) {
@@ -462,6 +466,7 @@ TEST_CASE("plan F6 Task 5 / 7: LAYER1 and TRANS1 render differently from their b
 // returns to the first render at 1. Vulkan, D3D12, D3D11, FL10_0 (the CPU sheen IBL).
 TEST_CASE("plan F6 Task 5: r.IBL.SheenAlbedoLut 1 -> 0 -> 1 changes the SheenChair render and restores it") {
     for (const auto& [b, fl] : {std::pair{eng::rhi::Backend::Vulkan, 0}, std::pair{eng::rhi::Backend::D3D12, 0},
+                                std::pair{eng::rhi::Backend::Metal, 0},
                                 std::pair{eng::rhi::Backend::D3D11, 0},
                                 std::pair{eng::rhi::Backend::D3D11, 0xa000}}) {
         if (!eng::test::hasShaders(b)) {
@@ -543,7 +548,8 @@ TEST_CASE("packs only: builtin:pbr-spheres and DamagedHelmet from the packs = th
     }
     CHECK(entriesInPack == eng::test::kShaderTargets.size()); // the dir holds only the packs
     const fs::path helmet = u8(ENG_TEST_SAMPLE_MODELS) / "DamagedHelmet" / "glTF-Binary" / "DamagedHelmet.glb";
-    for (const auto b : {eng::rhi::Backend::Vulkan, eng::rhi::Backend::D3D11, eng::rhi::Backend::D3D12}) {
+    for (const auto b : {eng::rhi::Backend::Vulkan, eng::rhi::Backend::D3D11, eng::rhi::Backend::D3D12,
+                         eng::rhi::Backend::Metal}) {
         if (!eng::test::hasShaders(b)) {
             continue;
         }

@@ -385,10 +385,7 @@ headless_cli_test(sg_bad_group 2 EXPECT_IN_OUTPUT "--sg expects 0..4 or <Group>=
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png --sg Foo=1)
 headless_cli_test(ini_missing 2 EXPECT_IN_OUTPUT "no_such.ini"
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png --ini "${PROJECT_SOURCE_DIR}/tests/assets/f05/ini/no_such.ini")
-# The GPU tests of this file. The Metal backend has no pipelines before plan F13 Task 6 and no capability rows
-# before Task 8.
 set(eng_headless_backends ${ENG_BUILT_RHI_BACKENDS})
-list(REMOVE_ITEM eng_headless_backends metal)
 if(eng_headless_backends)
     list(GET eng_headless_backends 0 eng_cvars_backend)
     headless_cli_test(dump_cvars 0 EXPECT_FILE @WORK@/cvars.json
@@ -449,6 +446,24 @@ if(eng_headless_backends)
                       EXPECT_FILE_REGEX "sg.ShadowQuality.: ..value.: .[0-3]., .source.: .UserIni."
                       ARGS --backend ${eng_cvars_backend} --autodetect --dump-cvars @WORK@/cvars.json)
     set_tests_properties(headless.cli.autodetect PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
+endif()
+
+# Plan F13 Task 8: the Metal backend; label `gpu`: metal.yml runs these one at a time.
+if(ENG_RHI_METAL)
+    headless_cli_test(metal_ok 0 EXPECT_IN_OUTPUT "metal" EXPECT_FILE @WORK@/tri.png
+                      ARGS --backend metal --scene builtin:triangle --width 64 --height 64 --out @WORK@/tri.png)
+    headless_cli_test(dump_caps_metal 0 EXPECT_IN_OUTPUT "caps: metal tier 2" EXPECT_FILE @WORK@/caps.json
+                      ARGS --backend metal --dump-caps @WORK@/caps.json)
+    headless_cli_test(bench_gpu_metal 0
+                      EXPECT_IN_OUTPUT "bench: metal builtin:triangle 64x64, 3 timed frames after 1 warm-up, one offscreen target"
+                      EXPECT_REGEX "${eng_gpu_frame_ms_positive}"
+                      EXPECT_FILE @WORK@/tri.png
+                      ARGS --backend metal --scene builtin:triangle --width 64 --height 64 --bench 3
+                           --cvar r.Bench.WarmupFrames=1 --out @WORK@/tri.png)
+    foreach(t metal_ok dump_caps_metal bench_gpu_metal dump_cvars restart_pending ini_unknown_cvar bench_reference
+              instantiate_stats autodetect)
+        set_tests_properties(headless.cli.${t} PROPERTIES LABELS gpu TIMEOUT 600)
+    endforeach()
 endif()
 
 # Plan F13 Task 5: a wrong Metal call ends the program with exit code 4 and the text of the validation layer.

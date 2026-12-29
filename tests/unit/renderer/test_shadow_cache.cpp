@@ -40,7 +40,7 @@ using namespace facade_test;
 
 int main(int argc, char** argv) {
     return eng::test::rendererTestMain(argc, argv, "renderer_shadow_tests",
-                                       {"vulkan", "d3d11", "d3d12", "d3d11-fl10_0"}, g_desc);
+                                       {"vulkan", "d3d11", "d3d12", "metal", "d3d11-fl10_0"}, g_desc);
 }
 
 namespace {
@@ -54,7 +54,7 @@ using eng::renderer::ShadowSceneBounds;
 // Sets cvars at Console for the case and restores their registered defaults (Console) afterwards.
 struct Restore {
     eng::Settings& s;
-    std::vector<std::string> names;
+    std::vector<std::string> names{};
     void set(const std::string& name, const std::string& value) {
         REQUIRE_MESSAGE(s.set(name, value, eng::CVarSource::Console), name << "=" << value);
         names.push_back(name);

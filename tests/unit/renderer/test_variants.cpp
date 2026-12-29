@@ -32,7 +32,7 @@ using namespace facade_test;
 
 int main(int argc, char** argv) {
     return eng::test::rendererTestMain(argc, argv, "renderer_variant_tests",
-                                       {"vulkan", "d3d11", "d3d12"}, g_desc);
+                                       {"vulkan", "d3d11", "d3d12", "metal"}, g_desc);
 }
 
 namespace {

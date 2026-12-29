@@ -153,6 +153,12 @@ Part of a phase (plan F12 Task 8; not with --update-hashes or --mirror):
     "flipMean" is still the mean FLIP of the render as it is; the run prints all three.
     "thresholdFlip" is for proven larger differences: a wider threshold, at most measuredFlip + 0.002. Not both.
 
+Metal (plan F13 Task 8): --backends metal runs the Vulkan cases of the phase on Metal, under the names of --mirror (vulkan
+becomes metal, a name without a token gets ".metal"). Each one has the reference, threshold and probes of its Vulkan case; when
+that reference is an own one of Vulkan (*.vulkan.png) and the case has a D3D11 twin, those of the twin. No hashes and no pairs.
+With --partner-dir (the output of a finished run on Windows) the mean FLIP to its Vulkan render is printed and is
+"flipVsVulkan" in results.json: a report, never a verdict.
+
 Exit code: 0 all PASS / XFAIL / RENDERED; 1 at least one FAIL or XPASS, or an expectedFail cap exceeded; 2 usage / IO error (also
 when golden, the report or the manifest cannot be produced). Stdlib only.
 """
@@ -628,6 +634,45 @@ def apply_partner_baseline(results: dict, pairs: list[dict], renders: dict[str, 
         print(f"run_golden: case '{case['name']}': {msg}", file=sys.stderr)
 
 
+# --- the Vulkan cases on Metal (plan F13 Task 8) --------------------------------------------------
+
+def metal_cases(cases: list[dict]) -> tuple[list[dict], dict[str, str]]:
+    """(the metal cases of a manifest's `cases`, {metal case: its vulkan case}); rules: module docstring."""
+    def renamed(name: str, backend: str = "metal") -> str:
+        return BACKEND_TOKEN.sub(backend, name) if BACKEND_TOKEN.search(name) else f"{name}.{backend}"
+
+    by_name = {c["name"]: c for c in cases}
+    out, sources = [], {}
+    for c in cases:
+        if c.get("backend") != "vulkan":
+            continue
+        case = {**c, "name": renamed(c["name"]), "backend": "metal"}
+        twin = by_name.get(renamed(c["name"], "d3d11"), {})
+        if c.get("ref", "").endswith(".vulkan.png") and "ref" in twin:
+            case.update({k: twin[k] for k in ("ref", "thresholdFlip", "thresholdReason") if k in twin})
+        if "out" in case:
+            case["out"] = BACKEND_TOKEN.sub("metal", case["out"])
+        if "sameAs" in case:
+            case["sameAs"] = renamed(case["sameAs"])
+        if "differsFrom" in case:
+            case["differsFrom"] = {**case["differsFrom"], "case": renamed(case["differsFrom"]["case"])}
+        out.append(case)
+        sources[case["name"]] = c["name"]
+    return out, sources
+
+
+def apply_partner_report(results: dict, sources: dict[str, str]) -> None:
+    """Moves the mean FLIP of the "<name>.partner" helper comparisons into "flipVsVulkan" of their cases. No verdict."""
+    helpers = {c["name"]: c for c in results.get("cases", []) if c.get("name", "").endswith(PARTNER_SUFFIX)
+               and c["name"][:-len(PARTNER_SUFFIX)] in sources}
+    results["cases"] = [c for c in results.get("cases", []) if c.get("name") not in helpers]
+    for case in results["cases"]:
+        flip = helpers.get(case.get("name", "") + PARTNER_SUFFIX, {}).get("flipMean")
+        if flip is not None:
+            case["flipVsVulkan"] = flip
+            print(f"run_golden: report only: {case['name']} against the vulkan render of --partner-dir: mean FLIP {flip:.5f}")
+
+
 # --- part of a phase, thresholds of one adapter (plan F12 Task 8) -----------------------------------
 
 def filter_cases(cases: list[dict], backends: list[str] | None, only: list[str]) -> list[dict]:
@@ -666,8 +711,8 @@ def load_adapter_overrides(path: Path) -> tuple[str, dict[str, dict[str, dict]]]
         if not CASE_NAME.match(phase) or not name:
             raise DriverError(f"'{path}': {key!r} is not '<phase>:<render case>'")
         if phase not in phases:
-            phases[phase] = {c["name"]: c for c in load_manifest(manifest_path(GOLDEN_DIR, phase))["cases"]
-                             if "compareWith" not in c}
+            manifest = load_manifest(manifest_path(GOLDEN_DIR, phase))["cases"]
+            phases[phase] = {c["name"]: c for c in [*manifest, *metal_cases(manifest)[0]] if "compareWith" not in c}
         if name not in phases[phase]:
             raise DriverError(f"'{path}': '{key}' is not a render case")
     for key, o in doc["overrides"].items():
@@ -1133,6 +1178,7 @@ def headless_command(headless: Path, case: dict, png: Path) -> list[str]:
 DIFFERS_SUFFIX = ".differsFrom"
 TWINS_SUFFIX = ".twins"
 ONE_STEP_SUFFIX = ".withoutOneStep"
+PARTNER_SUFFIX = ".partner"
 OVERRIDE_MARGIN = 0.002  # plan F7 Global Constraints: a pair override is at most the twins' mean FLIP + this
 
 
@@ -1242,15 +1288,23 @@ def run(args: argparse.Namespace) -> int:
         hash_path = mpath.parent / HASH_FILE
     only, overrides = getattr(args, "only", None) or [], getattr(args, "adapter_overrides", None)
     chosen = args.backends.split(",") if getattr(args, "backends", None) else None
+    metal = "metal" in (chosen or [])
+    vulkan_names: dict[str, str] = {}
+    if metal:
+        if len(chosen) > 1:
+            raise DriverError("--backends: metal runs alone (its cases are the Vulkan cases of the phase)")
+        cases, vulkan_names = metal_cases(cases)
+        check_cases(cases)
     partial = bool(chosen or only or overrides)
-    in_manifest = {c["name"] for c in cases}
+    order = [c["name"] for c in cases]
+    in_manifest = set(order)
     not_run: list[str] = []
     cap_cases = cases
     if partial:
         adapter_glob, adapter_overrides = load_adapter_overrides(Path(overrides)) if overrides else ("", {})
         cap_cases = filter_cases(cases, chosen, [])
         cases = filter_cases(cases, chosen, only)
-        not_run = sorted(in_manifest - {c["name"] for c in cases}, key=[c["name"] for c in manifest["cases"]].index)
+        not_run = sorted(in_manifest - {c["name"] for c in cases}, key=order.index)
         print(f"run_golden: notRun: {len(not_run)}" + (f" ({', '.join(not_run)})" if not_run else ""))
     if args.phase in PINNED_PHASES and not getattr(args, "no_pins", False):
         pins = load_pins(PINS_FILE, added=True)
@@ -1287,15 +1341,16 @@ def run(args: argparse.Namespace) -> int:
     update_hashes = bool(getattr(args, "update_hashes", False))
     baseline: dict[str, str] | None = None
     ident: dict | None = None
-    if hash_path.is_file() or update_hashes:
+    has_hashes = hash_path.is_file() and not metal
+    if has_hashes or update_hashes:
         ident = device_identity(headless, out_dir, backends)
-    if hash_path.is_file() and not update_hashes:
+    if has_hashes and not update_hashes:
         header, hashes = read_hashes(hash_path, backends)
         if why := baseline_mismatch(header, ident, args.config, backends):
             print(f"hash baseline not compared: {why}")
         else:
             baseline = hashes
-    elif not update_hashes:
+    elif not update_hashes and not metal:
         print(f"run_golden: hash baseline: none ({hash_path} does not exist)")
     partner_baseline: dict[str, str] | None = None
     if partners:
@@ -1352,6 +1407,10 @@ def run(args: argparse.Namespace) -> int:
             batch_cases.append({"name": case["name"] + DIFFERS_SUFFIX, "test": str(pngs[case["name"]]),
                                 "ref": str(pngs[case["differsFrom"]["case"]]), "frameTimeMs": None, "thresholdFlip": 1.0})
 
+        if metal and partner_dir and (partner := partner_dir / "render" / f"{vulkan_names[case['name']]}.png").is_file():
+            batch_cases.append({"name": case["name"] + PARTNER_SUFFIX, "test": str(pngs[case["name"]]), "ref": str(partner),
+                                "frameTimeMs": None, "thresholdFlip": 1.0})  # read back by apply_partner_report
+
     for pair in (c for c in pairs if c["name"] in raised):  # the case's own twins, read back by apply_raised_pairs
         a, b = (str(pngs[c["compareWith"]]) for c in pairs if c["test"] == pair["test"])
         batch_cases.append({"name": pair["name"] + TWINS_SUFFIX, "test": a, "ref": b, "frameTimeMs": None,
@@ -1377,6 +1436,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"run_golden: cannot read {results}: {e}", file=sys.stderr)
         return EXIT_ERROR
     current = {name: (None if headless_failed.get(name) else file_sha256(pngs[name])) for name in renders}
+    apply_partner_report(res, vulkan_names)
     apply_one_step(res, one_step_shares)
     apply_relations(res, cases, current)
     apply_raised_pairs(res, pairs, raised)
@@ -1452,12 +1512,14 @@ def main(argv: list[str] | None = None) -> int:
                          "tests/golden/f07/render_hashes.<phase>.txt) from this run's renders (plan F5 Task 1)")
     ap.add_argument("--mirror", choices=MIRROR_BACKENDS, help="run this backend's mirror of the phase (plan F7 Task 4)")
     ap.add_argument("--partner-dir", help="with --mirror: output directory of a finished normal run of the phase, whose "
-                                          "vulkan / d3d11 renders are the partners (default: render them)")
+                                          "vulkan / d3d11 renders are the partners (default: render them); with --backends metal: "
+                                          "its vulkan renders are compared too, as a report")
     ap.add_argument("--jobs", type=int, default=1, help="headless processes in parallel (default 1)")
     ap.add_argument("--no-pins", action="store_true",
                     help="render with the engine's default cvars (plan F8 Task 1): the pins of tests/golden/f08/pins.json "
                          "are not passed, so renders may differ from the baseline")
-    ap.add_argument("--backends", help="only the render cases of these backends (comma-separated), e.g. vulkan")
+    ap.add_argument("--backends", help="only the render cases of these backends (comma-separated), e.g. vulkan; "
+                                       "metal: the vulkan cases of the phase on Metal")
     ap.add_argument("--only", action="append", default=[], metavar="GLOB",
                     help="only the render cases whose name matches (may be repeated)")
     ap.add_argument("--adapter-overrides", metavar="FILE",
@@ -1480,8 +1542,8 @@ def main(argv: list[str] | None = None) -> int:
             if given:
                 print(f"run_golden: --backends, --only and --adapter-overrides exclude {option}", file=sys.stderr)
                 return EXIT_ERROR
-    if args.partner_dir is not None and not args.mirror:
-        print("run_golden: --partner-dir needs --mirror", file=sys.stderr)
+    if args.partner_dir is not None and not args.mirror and args.backends != "metal":
+        print("run_golden: --partner-dir needs --mirror or --backends metal", file=sys.stderr)
         return EXIT_ERROR
     try:
         return run(args)

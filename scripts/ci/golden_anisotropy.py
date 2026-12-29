@@ -62,7 +62,7 @@ def main(argv: list[str]) -> int:
     out_dir = Path(args.out_dir).resolve()
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
-        cases = {key: load_case(key) for key in wider_cases(json.loads(lavapipe.RULES.read_text(encoding="utf-8"))) + args.case}
+        cases = {key: load_case(key) for key in wider_cases(json.loads(lavapipe.RULES["vulkan"].read_text(encoding="utf-8"))) + args.case}
         headless = run_golden.find_exe(Path(args.build_dir), "apps/headless", "headless", args.config)
         golden = run_golden.find_exe(Path(args.build_dir), "tools/golden", "golden", args.config)
         inputs = None if args.write_inputs else json.loads((INPUTS / "inputs.json").read_text(encoding="utf-8"))

@@ -39,6 +39,7 @@ inline constexpr BackendConfig kBackendConfigs[] = {
     {"d3d11-warp", rhi::Backend::D3D11, true},
     {"d3d11-fl10_0", rhi::Backend::D3D11, false, 0xa000}, // T0
     {"d3d12", rhi::Backend::D3D12},
+    {"metal", rhi::Backend::Metal},
 };
 
 // Environment switches for D3D12 on a machine without a GPU (the GitHub runners); unset, nothing changes.
@@ -88,6 +89,7 @@ inline bool applyPins(Settings& settings) {
 // Creates a renderer of `desc` once and applies the pins: 0, 77 (absent backend) or 1. The device must be of the backend that was asked for.
 inline int probeBackend(const RendererDesc& desc, std::string_view name) {
     const std::string n(name);
+    prepareDevice();
     auto r = Renderer::create(desc);
     if (!r) {
         if (r.error().exitCode == rhi::kExitNoBackend) {

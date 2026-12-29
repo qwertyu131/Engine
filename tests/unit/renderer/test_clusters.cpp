@@ -25,7 +25,7 @@ namespace rhi = eng::rhi;
 namespace scene = eng::scene;
 
 int main(int argc, char** argv) {
-    return eng::test::rendererTestMain(argc, argv, "renderer_cluster_tests", {"vulkan", "d3d11", "d3d11-fl10_0", "d3d12"}, g_desc);
+    return eng::test::rendererTestMain(argc, argv, "renderer_cluster_tests", {"vulkan", "d3d11", "d3d11-fl10_0", "d3d12", "metal"}, g_desc);
 }
 
 namespace {
@@ -83,7 +83,7 @@ std::span<const uint32_t> lightsOf(const ClusterGrid& g, size_t cell) {
 }
 
 struct Restore { // sets cvars at Console, puts them back at the end
-    std::vector<std::pair<eng::CVar*, eng::CVarValue>> before;
+    std::vector<std::pair<eng::CVar*, eng::CVarValue>> before{};
     void set(const char* name, const char* value) {
         (void)renderCVars();
         eng::CVar* c = eng::CVarRegistry::get().find(name);

@@ -1359,6 +1359,81 @@ class FilterTest(FilterBase):
         self.assertNotIn("notRun", log)
 
 
+class MetalTest(FilterBase):
+    """Plan F13 Task 8: --backends metal, the Vulkan cases of a phase on Metal, against the committed references only."""
+
+    METAL = {"metal": ("Apple Paravirtual device", "Metal, Apple5"), "vulkan": ("GPU X", "1.4.1"), "d3d11": ("GPU X", "11_1")}
+
+    def fake(self, **kw):
+        return FilterFakeRun(identity=self.METAL, **kw)
+
+    def test_every_vulkan_case_becomes_a_metal_case(self):
+        self.write_hashes(["a.vulkan", "a.d3d11"])
+        cases = [*self.PAIR, render_case("plain", cvars=["r.X=1"], differsFrom={"case": "a.vulkan", "minMeanFlip": 0.1}),
+                 render_case("t0.d3d11_fl10_0", backend="d3d11")]
+        fake = self.fake(flips={"plain.metal.differsFrom": 0.5})
+        rc, res, log = self.main(cases, fake, "--backends", "metal")
+        self.assertEqual((rc, self.names(res)), (0, ["a.metal", "plain.metal"]), log)
+        self.assertEqual([c["backend"] for c in res["cases"]], ["metal", "metal"])
+        self.assertEqual((res["notRun"], res["notRunCases"]), (0, []))
+        self.assertEqual([c[c.index("--backend") + 1] for c in fake.headless_calls], ["metal", "metal"])
+        self.assertIn("r.X=1", fake.headless_calls[1])
+        self.assertNotIn("hash baseline", log)  # no hashes for Metal, and those of the phase are of another backend
+        rc, res, log = self.main(cases, self.fake(flips={"a.metal": 0.02}), "--backends", "metal", "--only", "a.metal")
+        self.assertEqual((rc, res["cases"][0]["status"], res["notRunCases"]), (1, "FAIL", ["plain.metal"]), log)
+
+    def test_metal_runs_alone_and_without_hashes(self):
+        for option, message in ((["--backends", "metal,vulkan"], "metal"), (["--backends", "metal", "--update-hashes"], "exclude")):
+            rc, _, log = self.main(self.PAIR, self.fake(), *option)
+            self.assertEqual(rc, 2, log)
+            self.assertIn(message, log)
+
+    def test_an_own_vulkan_reference_is_not_the_reference_of_metal(self):
+        d3d11 = render_case("s.d3d11", backend="d3d11", ref="s.png", thresholdReason="common")
+        own = render_case("s.vulkan", ref="s.vulkan.png", thresholdReason="own")
+        alone = render_case("q.vulkan", ref="q.vulkan.png")
+        cases, sources = rg.metal_cases([own, d3d11, alone])
+        self.assertEqual([(c["name"], c["ref"], c["thresholdReason"]) for c in cases],
+                         [("s.metal", "s.png", "common"), ("q.metal", "q.vulkan.png", "test")])
+        self.assertEqual(sources, {"s.metal": "s.vulkan", "q.metal": "q.vulkan"})
+
+    def test_overrides_and_smoke_name_metal_cases(self):
+        override = {"thresholdFlip": 0.032, "measuredFlip": 0.03, "thresholdReason": "cause"}
+        path = self.overrides({"fx:a.metal": override}, adapter="Apple Paravirtual device", smoke=["fx:a.metal"])
+        rc, res, log = self.main(self.PAIR, self.fake(flips={"a.metal": 0.03}), "--backends", "metal", "--adapter-overrides", path)
+        self.assertEqual((rc, res["cases"][0]["status"]), (0, "PASS"), log)
+        self.assertIn("metal: adapter overrides: 1 used on Apple Paravirtual device: a.metal", log)
+
+    def test_hash_only_is_rendered_not_compared(self):
+        only = {k: v for k, v in render_case("h", hashOnly=True).items() if k not in ("ref", "thresholdFlip", "thresholdReason")}
+        rc, res, log = self.main([only], self.fake(), "--backends", "metal")
+        self.assertEqual((rc, res["cases"][0]["status"]), (0, "RENDERED"), log)
+
+    def test_the_vulkan_renders_of_a_partner_dir_are_a_report(self):
+        partner = self.tmp / "partner"
+        (partner / "render").mkdir(parents=True)
+        cases = [render_case("a.vulkan"), render_case("b.vulkan")]
+        (partner / "render" / "a.vulkan.png").write_bytes(png_rgba(4, 4, bytes(64)))
+        rc, res, log = self.main(cases, self.fake(flips={"a.metal.partner": 0.5}), "--backends", "metal", "--partner-dir", str(partner))
+        self.assertEqual((rc, self.names(res)), (0, ["a.metal", "b.metal"]), log)
+        self.assertEqual([c.get("flipVsVulkan") for c in res["cases"]], [0.5, None])
+        self.assertIn("run_golden: report only: a.metal against the vulkan render of --partner-dir: mean FLIP 0.50000", log)
+        rc, _, log = self.main(cases, self.fake(), "--backends", "vulkan", "--partner-dir", str(partner))
+        self.assertEqual(rc, 2, log)
+
+    def test_the_committed_phases(self):
+        rg.GOLDEN_DIR = REPO / "tests" / "golden"
+        listed = json.loads((rg.GOLDEN_DIR / "f13" / "cases.json").read_text(encoding="utf-8"))
+        self.assertEqual({p.parent.name for p in rg.GOLDEN_DIR.glob("*/cases.json")} - {"f13"}, set(listed["phases"]))
+        for phase, count in listed["phases"].items():
+            cases, _ = rg.metal_cases(rg.load_manifest(rg.manifest_path(rg.GOLDEN_DIR, phase))["cases"])
+            rg.check_cases(cases)
+            self.assertEqual(len(cases), count, phase)
+            for c in cases:
+                self.assertNotIn("vulkan", c["name"])
+                self.assertEqual("vulkan" in c.get("ref", ""), c["name"] == "TransmissionTest.q0.metal", c["name"])
+
+
 class PixelFakeRun(HashFakeRun):
     """HashFakeRun whose golden reads the two images of a batch case, as the real one does: "flipMean" is the mean over the
     pixels of the largest channel difference / 255. A missing image and different channel counts fail, too."""
