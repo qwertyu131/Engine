@@ -107,6 +107,31 @@ TEST_CASE("skinning, morphing, instancing, shadows and splats draw the same pict
     CHECK(dev->validationErrorCount() == 0);
 }
 
+TEST_CASE("TAA, SSAO, bloom and the motion vectors of a CPU-deformed draw need no vertex storage buffers") {
+    auto dev = device();
+    const auto twoFrames = [](rhi::IDevice& d) {
+        DirectScene s(d, sample("CesiumMan"));
+        s.settings.taa = true; // FacadeTestUtil.h switches the default off
+        s.settings.taaSamples = 8;
+        s.settings.bloomQuality = 2;
+        s.frame.ssao = true;
+        s.render(0.5);
+        CHECK(s.mr->lastMovedDraws() == 0);
+        std::vector<uint8_t> image = s.render(0.525);
+        CHECK(s.mr->lastMovedDraws() == 1);
+        s.close();
+        return image;
+    };
+    const std::vector<uint8_t> want = twoFrames(*dev);
+    CHECK(distinctPixels(want) > 100);
+    LimitedDevice small(*dev, limited(dev->caps()));
+    const std::vector<uint8_t> got = twoFrames(small);
+    const size_t n = different(got, want);
+    MESSAGE(n << " of " << got.size() / 4 << " pixels differ by more than 8 / 255");
+    CHECK(n <= got.size() / 4 / 1000);
+    CHECK(dev->validationErrorCount() == 0);
+}
+
 TEST_CASE("the CPU sort of a device without the storage buffers of the GPU sort has the budget of T0") {
     auto dev = device();
     CHECK(eng::renderer::splatBudget(dev->caps()) == uint32_t(eng::renderer::splatCVars().maxSplats->getInt()));
