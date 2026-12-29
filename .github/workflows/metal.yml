@@ -166,7 +166,8 @@ jobs:
             python3 scripts/ci_annotate_failures.py --build-log "$log"
             failed=$(grep '^FAIL' "$log" | head -40 || true)
             [ -z "$failed" ] || echo "::error title=metallib $sdk::${failed//$'\n'/%0A}"
-            echo "::notice title=metallib::$(tail -1 "$log"); $(grep -c 'warning:' "$log" || true) warnings"
+            warnings=$(grep -o 'warning: .*' "$log" | sort | uniq -c | sort -rn | cut -c1-200 | head -15 || true)
+            echo "::notice title=metallib::$(tail -1 "$log"); $(grep -c 'warning:' "$log" || true) warnings%0A${warnings//$'\n'/%0A}"
           done
           exit "$code"
       - name: Configure
@@ -265,6 +266,10 @@ jobs:
       - name: Build errors as annotations (readable without a login)
         if: failure() && hashFiles('build.log') != ''
         run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: The shader pack of the build (readable without a login)
+        if: ${{ !cancelled() && hashFiles('build.log') != '' }}
+        run: |
+          grep -E '^(macosx: PASS|pack msl|budget msl)' build.log | sed 's/^/::notice title=msl.shaderpack::/' || true
 
   # Every test that the Linux CPU build registers ran on macOS too.
   cpu-names:
