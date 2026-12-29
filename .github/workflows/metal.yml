@@ -2,6 +2,7 @@
 # Words (decision M1): COMPILED, PASS (paravirtual, CI), NOT VERIFIED (hardware). The hosted arm64 runners have an
 # "Apple Paravirtual device"; a green job here is no proof for a physical Mac, iPhone or iPad.
 # "The job was not acquired by Runner of type hosted" = no Mac was free within 15 minutes: the job is NOT RUN; push again.
+# Runs of Task 7 without a macos-15 runner: 52558346800, 52566787312, 52571619990.
 name: metal
 
 on:
@@ -305,36 +306,6 @@ jobs:
           grep -E '^(macosx: PASS|pack msl|budget msl)' build.log | sed 's/^/::notice title=msl.shaderpack::/' || true
           warnings=$(grep -oE '\.metal:.* warning: .*' build.log | sed 's/^.* warning: //' | sort | uniq -c | sort -rn | cut -c1-200 || true)
           echo "::notice title=warnings of the Metal compiler::${warnings//$'\n'/%0A}"
-      # TEMPORARY (Task 7): no macos-15 runner in the runs 52558346800, 52566787312 and 52571619990. Diagnosis only, removed afterwards (D2: compile-only).
-      - name: Metal and window tests, diagnosis
-        if: ${{ !cancelled() }}
-        timeout-minutes: 15
-        shell: bash
-        env:
-          MTL_DEBUG_LAYER_WARNING_MODE: assert
-        run: |
-          rc=0
-          ctest --preset macos-clang -C Debug -j 1 -L 'gpu|window' -V --output-junit "$PWD/gpu.xml" 2>&1 | tee gpu.log || rc=$?
-          ctest --preset macos-clang -C Debug -R '^unit.platform.keys$' || rc=$?
-          python3 scripts/ci_annotate_failures.py gpu.xml
-          grep -E '^[0-9]+: .*(RHI backend: metal|test cases:|MESSAGE: |SKIP: |backingScaleFactor|setClientSize\(|Assertion|assertion)|tests passed|Test +#' gpu.log |
-            sort | uniq -c | cut -c1-300 | head -60 > lines.txt || true
-          text=$(cat lines.txt); echo "::notice title=macos-26::${text//$'\n'/%0A}"
-          touch cases.txt
-          each() { # an abort of the validation layer ends a process: one process per case finds them all
-            count=$1; shift
-            [ -x "$1" ] || { echo "$1 was not built" >> cases.txt; return 0; }
-            for n in $(seq 1 "$count"); do
-              code=0
-              perl -e 'alarm 60; exec @ARGV' "$@" --no-version=true "--first=$n" "--last=$n" > case.log 2>&1 || code=$?
-              [ "$code" = 0 ] || { echo "== ${*:2} case $n exit $code"; grep -vE '^=+$|^$|doctest|RHI backend' case.log | cut -c1-260 | head -24 || true; } >> cases.txt
-            done
-          }
-          bin=$PWD/build/macos-clang/tests/unit/Debug
-          each 12 "$bin/rhi_unit_tests" --rhi-backend=metal-swapchain
-          each 20 "$bin/platform_unit_tests" --test-suite=platform.cocoa
-          text=$(head -c 60000 cases.txt); echo "::notice title=failed cases, one process each::${text//$'\n'/%0A}"
-          exit $rc
 
   # Every test that the Linux CPU build registers ran on macOS too.
   cpu-names:

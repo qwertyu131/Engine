@@ -423,7 +423,7 @@ TEST_CASE("wrong arguments are Error{2} before Metal sees them") {
 
     auto swapchain = dev->createSwapchain({});
     REQUIRE_FALSE(swapchain.has_value());
-    CHECK(swapchain.error().message == "metal: createSwapchain is not implemented");
+    CHECK(swapchain.error().message == "metal: createSwapchain without a native window (CAMetalLayer*)");
     CHECK(dev->validationErrorCount() == 0);
 }
 

@@ -378,12 +378,13 @@ TEST_CASE("files dropped onto the window") {
     CHECK([view.registeredDraggedTypes containsObject:NSPasteboardTypeFileURL]);
     TestDrag* drag = [TestDrag new];
     drag.draggingPasteboard = [NSPasteboard pasteboardWithUniqueName];
-    NSString* first = @"/tmp/eng \u00e7 1.glb"; // composed, as given
-    REQUIRE([drag.draggingPasteboard writeObjects:@[ [NSURL fileURLWithPath:first], [NSURL fileURLWithPath:@"/tmp/2.gltf"] ]]);
+    // Not the literal: the path of a file URL has the accents as characters of their own (c, then U+0327). It is the same file.
+    NSURL* first = [NSURL fileURLWithPath:@"/tmp/eng \u00e7 1.glb"];
+    REQUIRE([drag.draggingPasteboard writeObjects:@[ first, [NSURL fileURLWithPath:@"/tmp/2.gltf"] ]]);
     const id<NSDraggingInfo> info = (id<NSDraggingInfo>)drag;
     CHECK([view draggingEntered:info] == NSDragOperationCopy);
     CHECK([view performDragOperation:info]);
-    CHECK(w->takeDroppedFiles() == std::vector<std::string>{first.UTF8String, "/tmp/2.gltf"});
+    CHECK(w->takeDroppedFiles() == std::vector<std::string>{first.path.UTF8String, "/tmp/2.gltf"});
     CHECK(w->takeDroppedFiles().empty());
 
     [drag.draggingPasteboard clearContents];

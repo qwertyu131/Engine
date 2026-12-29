@@ -17,6 +17,17 @@ using namespace eng;
 using namespace eng::rhi;
 using namespace eng::rhi::test;
 
+// A layer that can be without a free drawable. Holding all drawables does not do it: with two of two held, the layer of a
+// macos-15 runner gave a third one (run 52575167536).
+@interface TestLayer : CAMetalLayer
+@property BOOL busy;
+@end
+@implementation TestLayer
+- (id<CAMetalDrawable>)nextDrawable {
+    return self.busy ? nil : [super nextDrawable];
+}
+@end
+
 namespace {
 
 template <class T>
@@ -146,15 +157,12 @@ TEST_CASE("size 0: no image until a resize, frames still end") {
 
 TEST_CASE("no free drawable: a null handle, and the next frame has one again") {
     auto dev = device();
-    CAMetalLayer* layer = [CAMetalLayer layer];
-    SwapchainDesc sd = descOf(layer, 64, 48);
-    sd.imageCount = 2;
-    const SwapchainHandle sc = must(dev->createSwapchain(sd));
-    @autoreleasepool {
-        id<CAMetalDrawable> first = [layer nextDrawable], second = [layer nextDrawable];
-        REQUIRE(bool(first != nil)); // doctest cannot print an object
-        REQUIRE(bool(second != nil));
-        CHECK_FALSE(clearBackBuffer(*dev, dev->beginFrame(), sc)); // the layer gives up after a second
+    TestLayer* layer = [TestLayer layer];
+    const SwapchainHandle sc = must(dev->createSwapchain(descOf(layer, 64, 48)));
+    for (int i = 0; i < 3; ++i) {
+        layer.busy = YES;
+        CHECK_FALSE(clearBackBuffer(*dev, dev->beginFrame(), sc));
+        layer.busy = NO;
         must(dev->present(sc));
     }
     checkColor(capturedFrame(*dev, sc), 64, 48, {64, 128, 191, 255});
