@@ -2443,9 +2443,9 @@
         "0"
       ],
       "pngChannels": 3,
-      "ref": "../ref/f08/sg.0.png",
+      "ref": "../ref/f08/sg.0.vulkan.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "thresholdReason": "own vulkan golden (user decision, 2026-12-29): the NVIDIA drivers filter anisotropically in different ways, 0.0122 to 0.0155 against the d3d12 render; the pair vulkan_vs_d3d11 compares the backends at 0.02",
       "set": "f08-t13"
     },
     {
@@ -2488,9 +2488,9 @@
         "1"
       ],
       "pngChannels": 3,
-      "ref": "../ref/f08/sg.1.png",
+      "ref": "../ref/f08/sg.1.vulkan.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "thresholdReason": "own vulkan golden (user decision, 2026-12-29): the NVIDIA drivers filter anisotropically in different ways, 0.0122 to 0.0155 against the d3d12 render; the pair vulkan_vs_d3d11 compares the backends at 0.02",
       "set": "f08-t13"
     },
     {
@@ -2553,9 +2553,9 @@
         "2"
       ],
       "pngChannels": 3,
-      "ref": "../ref/f08/sg.2.png",
+      "ref": "../ref/f08/sg.2.vulkan.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "thresholdReason": "own vulkan golden (user decision, 2026-12-29): the NVIDIA drivers filter anisotropically in different ways, 0.0122 to 0.0155 against the d3d12 render; the pair vulkan_vs_d3d11 compares the backends at 0.02",
       "set": "f08-t13"
     },
     {
@@ -2598,9 +2598,9 @@
         "3"
       ],
       "pngChannels": 3,
-      "ref": "../ref/f08/sg.3.png",
+      "ref": "../ref/f08/sg.3.vulkan.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "thresholdReason": "own vulkan golden (user decision, 2026-12-29): the NVIDIA drivers filter anisotropically in different ways, 0.0122 to 0.0155 against the d3d12 render; the pair vulkan_vs_d3d11 compares the backends at 0.02",
       "set": "f08-t13"
     },
     {
@@ -2643,9 +2643,9 @@
         "4"
       ],
       "pngChannels": 3,
-      "ref": "../ref/f08/sg.4.png",
+      "ref": "../ref/f08/sg.4.vulkan.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "thresholdReason": "own vulkan golden (user decision, 2026-12-29): the NVIDIA drivers filter anisotropically in different ways, 0.0122 to 0.0155 against the d3d12 render; the pair vulkan_vs_d3d11 compares the backends at 0.02",
       "set": "f08-t13"
     },
     {
