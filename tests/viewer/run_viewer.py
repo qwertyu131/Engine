@@ -556,6 +556,10 @@ def run(cmd: list[str], during=None, env: dict[str, str] | None = None) -> tuple
             during()
         finally:
             _script = None
+        frames = int(cmd[cmd.index("--frames") + 1]) if "--frames" in cmd else None
+        if frames is not None and script.frame > frames:  # the viewer would drop the last input without a word
+            print(f"FAIL: the script needs {script.frame} frames, the viewer draws {frames}")
+            return 1, ""
         cmd, during = [*cmd, "--script", ";".join(script.actions)], None
     if _driver.marked_input:
         cmd = [cmd[0], "--marked-input", *cmd[1:]]

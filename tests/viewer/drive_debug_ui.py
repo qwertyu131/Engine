@@ -35,7 +35,7 @@ _spec.loader.exec_module(rv)
 
 SCENE = REPO / "tests" / "assets" / "f05" / "reference_scene.gltf"
 AUTO_DETECT = (62, 587)  # the Scalability tab's "Auto detect" button (18..106, 578..596)
-TIMEOUT_S = 120
+TIMEOUT_S = 120 * rv.TIMEOUT_SCALE  # ENG_TEST_TIMEOUT_SCALE, as run_viewer.py
 
 
 def post_close() -> bool:

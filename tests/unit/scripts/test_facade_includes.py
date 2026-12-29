@@ -21,18 +21,19 @@ APPS = REPO / "apps"
 INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
 INTERNAL = ("core/", "rhi/", "asset/", "scene/", "renderer/", "platform/", "ui/")
 MOVED = {"Scenes.h", "SceneUtil.h", "Ibl.h"}  # the F2 built-in scenes, now engine/renderer/builtin
-# exact names; not an engine header (plan F16 Task 6: InteractScript.cpp; plan F12 Task 9: HostPosix.cpp)
-THIRD_PARTY = {"nlohmann/json.hpp", "xcb/xcb.h"}
+THIRD_PARTY = {"nlohmann/json.hpp"}            # exact names; not an engine header (plan F16 Task 6: InteractScript.cpp)
+THIRD_PARTY_OF = {"viewer/HostPosix.cpp": {"xcb/xcb.h"}}  # for one file of apps/ only (plan F12 Task 9)
 GOLDEN_TOOLS = {"Compare.h", "Image.h", "Utf8.h"}  # tools/golden (test tooling, not the engine)
 
 
-def include_error(kind: str, name: str, local: set[str]) -> str | None:
-    """Why a host must not write this #include, None when it may. `local`: the header names of the app."""
+def include_error(kind: str, name: str, local: set[str], file: str = "") -> str | None:
+    """Why a host must not write this #include, None when it may. `local`: the header names of the app; `file`: the path of the
+    including file under apps/."""
     if name.startswith(INTERNAL) or name in MOVED or name.split("/")[-1] == "RhiTypes.h":
         return "engine-internal"
     if kind == '"' and name not in local and name not in GOLDEN_TOOLS:
         return "not an app-local or tools/golden header"
-    if kind == "<" and "/" in name and name not in THIRD_PARTY and not (
+    if kind == "<" and "/" in name and name not in THIRD_PARTY | THIRD_PARTY_OF.get(file, set()) and not (
             name.startswith("engine/") and (REPO / "include" / name).is_file()):
         return "not a public header of include/engine"
     return None
@@ -48,7 +49,7 @@ def violations() -> list[str]:
             kind, name = m.group(1), m.group(2)
             close = '"' if kind == '"' else ">"
             rel = f"{f.relative_to(REPO).as_posix()}: #include {kind}{name}{close}"
-            if why := include_error(kind, name, local):
+            if why := include_error(kind, name, local, f.relative_to(APPS).as_posix()):
                 bad.append(f"{rel} ({why})")
     return bad
 
@@ -85,7 +86,10 @@ class FacadeIncludes(unittest.TestCase):
                 self.assertIsNotNone(m)
                 self.assertIsNotNone(include_error(m.group(1), m.group(2), {"RhiTypes.h"}))
         self.assertIsNone(include_error("<", "engine/Renderer.h", set()))
-        self.assertIsNone(include_error("<", "xcb/xcb.h", set()))
+        self.assertIsNone(include_error("<", "xcb/xcb.h", set(), "viewer/HostPosix.cpp"))
+        self.assertIsNotNone(include_error("<", "xcb/xcb.h", set(), "viewer/main.cpp"))
+        self.assertIsNotNone(include_error("<", "xcb/xcb.h", set(), "headless/HostPosix.cpp"))
+        self.assertIsNone(include_error("<", "nlohmann/json.hpp", set(), "viewer/main.cpp"))
         self.assertIsNone(include_error('"', "Compare.h", set()))  # tools/golden, for viewer --compare
 
     def test_public_headers_hold_no_pipeline_or_command_types(self):

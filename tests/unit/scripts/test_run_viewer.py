@@ -99,7 +99,7 @@ class MarkedMouseTest(unittest.TestCase):
 class ScriptDriverTest(unittest.TestCase):
     """Plan F12 Task 10: with --script-input the input of a check becomes --script actions before the viewer starts."""
 
-    def run_viewer(self, during, log):
+    def run_viewer(self, during, log, options=()):
         rv, commands = load(), []
         rv.pinned = lambda cmd: cmd
         rv.use_script = True
@@ -116,8 +116,10 @@ class ScriptDriverTest(unittest.TestCase):
 
         out = io.StringIO()
         with mock.patch.object(rv.subprocess, "Popen", Viewer), contextlib.redirect_stdout(out):
-            code, _ = rv.run(["viewer", "a.glb"], during=lambda: during(rv))
+            code, _ = rv.run(["viewer", "a.glb", *options], during=lambda: during(rv))
         self.assertIsNone(rv._script)
+        if not commands:
+            return code, None, out.getvalue()
         return code, commands[0][commands[0].index("--script") + 1], out.getvalue()
 
     def test_one_action_after_the_other(self):
@@ -135,6 +137,26 @@ class ScriptDriverTest(unittest.TestCase):
         code, _, out = self.run_viewer(lambda rv: rv.post_drop(drop) and rv.wait_log("viewer: play"), "viewer: dropped x\n")
         self.assertEqual(code, 1)
         self.assertIn("FAIL: not in the viewer log: ['viewer: play']", out)
+
+
+    def test_input_past_the_last_frame_is_an_error(self):
+        # click: frames 5 to 7, and 2 more until the viewer has handled it
+        for frames, code in (("10", 0), ("9", 1)):
+            with self.subTest(frames):
+                got, script, out = self.run_viewer(lambda rv: rv.post_click(1, 2), "", ["--frames", frames])
+                self.assertEqual((got, script is None), (code, code == 1))
+                self.assertEqual("FAIL: the script needs 10 frames, the viewer draws 9" in out, code == 1)
+
+
+class KeyNamesTest(unittest.TestCase):
+    def test_script_input_knows_every_key_of_the_facade(self):
+        header = (REPO / "include" / "engine" / "Window.h").read_text(encoding="utf-8")
+        body = re.sub(r"//.*", "", re.search(r"enum class Key : uint8_t \{(.*?)\};", header, re.S).group(1))
+        keys = re.findall(r"\w+", body)
+        self.assertIn("F1", keys)
+        self.assertEqual(keys.pop(0), "None")
+        names = re.findall(r"\bENG_KEY\((\w+)\)[,\s]", (REPO / "apps" / "viewer" / "main.cpp").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(n for n in names if n != "name"), sorted(keys))
 
 
 class X11DriverTest(unittest.TestCase):

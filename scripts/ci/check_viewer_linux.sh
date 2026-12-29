@@ -33,11 +33,12 @@ if [ "$mode" = wayland ]; then
 
   compositor=$4
   trap 'code=$?; kill -CONT "$compositor"; [ "$code" = 0 ] || tail -n 5 "$out"/*.log' EXIT
-  ENG_WINDOW_SYSTEM=wayland timeout 120 "$viewer" --backend vulkan --frames 60 --screenshot "$out/wayland.png" \
+  # 300 frames: the compositor has to stop while the viewer still draws, also on a slow runner.
+  ENG_WINDOW_SYSTEM=wayland timeout 120 "$viewer" --backend vulkan --frames 300 --screenshot "$out/wayland.png" \
     > "$out/wayland-stopped.log" 2>&1 & pid=$!
   log "$out/wayland-stopped.log" '^viewer: first frame presented$'
   kill -STOP "$compositor"
-  log "$out/wayland-stopped.log" '^viewer: frame 59 had no back buffer: drawn again for the screenshot$'
+  log "$out/wayland-stopped.log" '^viewer: frame 299 had no back buffer: drawn again for the screenshot$'
   kill -CONT "$compositor"
   wait "$pid"
   finished "$out/wayland-stopped.log"
