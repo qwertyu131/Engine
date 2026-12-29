@@ -798,6 +798,23 @@ TEST_CASE("device ids: text and back") {
 }
 
 #endif
+#ifndef __EMSCRIPTEN__
+TEST_CASE("ALSA's device that throws the sound away is not listed") {
+    const auto named = [](const char* name) {
+        ma_device_id id;
+        std::memset(&id, 0, sizeof(id));
+        std::memcpy(id.alsa, name, std::strlen(name));
+        return id;
+    };
+    CHECK_FALSE(isRealDevice(ma_backend_alsa, named("null")));
+    for (const char* name : {"default", ":0,0", "hw:0,0", "null2", "nul", ""}) {
+        CAPTURE(name);
+        CHECK(isRealDevice(ma_backend_alsa, named(name)));
+    }
+    CHECK(isRealDevice(ma_backend_pulseaudio, named("null"))); // there it is a name like any other
+}
+#endif
+
 TEST_CASE("ENG_AUDIO_NO_HARDWARE blocks the system backend") {
     const BlockHardware block("1");
     const auto a = Audio::create({});
@@ -1001,9 +1018,9 @@ TEST_CASE("miniaudio Null: a device that only tells that it stopped is lost") {
     CHECK(openDevice(backend, DeviceKind::Input) == nullptr);
 }
 
-// On Core Audio miniaudio moves a microphone that was opened without an id to the next default and tells nobody. The output may
-// move (plan F17, D14).
-TEST_CASE("miniaudio Null: the default microphone is opened by its id, the default output is not") {
+// On Core Audio miniaudio moves a device that was opened without an id to the next default: a microphone without a word, an output
+// through a unit that it may have disposed already (plan F17, D36). AudioDevices.cpp moves the output.
+TEST_CASE("miniaudio Null: the default microphone and the default output are opened by their id") {
     const BlockHardware open("");
     auto created = createSystemBackend({});
     REQUIRE(created);
@@ -1014,7 +1031,7 @@ TEST_CASE("miniaudio Null: the default microphone is opened by its id, the defau
     REQUIRE(openDevice(backend, DeviceKind::Input));
     CHECK(openDevice(backend, DeviceKind::Input)->capture.pID != nullptr);
     REQUIRE(openDevice(backend, DeviceKind::Output));
-    CHECK(openDevice(backend, DeviceKind::Output)->playback.pID == nullptr);
+    CHECK(openDevice(backend, DeviceKind::Output)->playback.pID != nullptr);
 }
 
 // macOS gives silence then, without an error.

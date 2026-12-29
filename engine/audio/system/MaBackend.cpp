@@ -51,7 +51,7 @@ int hexDigit(char c) {
     return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 }
 
-// What needs code of its own on Core Audio: miniaudio tells a stop only by a notification, it moves a default microphone, and the
+// What needs code of its own on Core Audio: miniaudio tells a stop only by a notification, it moves a default device, and the
 // system goes on with silence when the permission is withdrawn. No Mac was here. The Null backend of the tests takes the
 // same way, so that this code has run.
 bool likeCoreAudio(ma_backend backend) {
@@ -243,7 +243,9 @@ public:
             known_.clear();
             const auto add = [&](std::span<const ma_device_info> list, DeviceKind k) {
                 for (const ma_device_info& d : list) {
-                    known_.push_back({deviceIdText(context_.backend, d.id), d.name, k, d.isDefault != MA_FALSE});
+                    if (isRealDevice(context_.backend, d.id)) {
+                        known_.push_back({deviceIdText(context_.backend, d.id), d.name, k, d.isDefault != MA_FALSE});
+                    }
                 }
             };
             add({outputs, outputCount}, DeviceKind::Output);
@@ -259,6 +261,11 @@ public:
         std::optional<ma_device_id> id;
         if (!request.device.empty() && !(id = deviceIdFromText(context_.backend, request.device))) {
             return outputError(MA_NO_DEVICE);
+        }
+        if (request.device.empty() && likeCoreAudio(context_.backend)) {
+            // By its id, so that miniaudio does not move it (decision D36): it disposes the audio unit first, and when the next
+            // default does not open, it goes on with the disposed one. AudioDevices.cpp moves the output, as on WASAPI.
+            id = defaultId(DeviceKind::Output); // none: there is nothing to open, and miniaudio says so
         }
         auto device = std::make_unique<Device>();
         ma_result result = device->open(context_, request, id ? &*id : nullptr);
@@ -282,9 +289,8 @@ public:
         }
         if (request.desc.device.empty() && likeCoreAudio(context_.backend)) {
             // By its id. Without one miniaudio moves the capture to the next default microphone and tells nobody.
-            const auto inputs = devices(DeviceKind::Input);
-            const auto first = std::ranges::find_if(inputs, &DeviceInfo::isDefault);
-            if (first == inputs.end() || !(id = deviceIdFromText(context_.backend, first->id))) {
+            id = defaultId(DeviceKind::Input);
+            if (!id) {
                 result = MA_NO_DEVICE;
             }
         }
@@ -375,6 +381,11 @@ private:
     static std::unexpected<Error> outputError(ma_result result) {
         return std::unexpected(Error{3, std::format("audio: output device: {}", ma_result_description(result))});
     }
+    std::optional<ma_device_id> defaultId(DeviceKind kind) {
+        const auto list = devices(kind);
+        const auto it = std::ranges::find_if(list, &DeviceInfo::isDefault);
+        return it == list.end() ? std::nullopt : deviceIdFromText(context_.backend, it->id);
+    }
     void loseOutput() {
         output_.reset(); // first: after the event the control side may render
         events_.push_back({BackendEvent::Type::OutputStopped, {}, {}});
@@ -444,6 +455,10 @@ std::optional<ma_device_id> deviceIdFromText(ma_backend backend, std::string_vie
     ma_device_id id;
     std::memcpy(&id, bytes, sizeof(id));
     return id;
+}
+
+bool isRealDevice(ma_backend backend, const ma_device_id& id) noexcept {
+    return backend != ma_backend_alsa || std::strcmp(id.alsa, "null") != 0;
 }
 
 #if ENG_AUDIO_TEST_BACKENDS

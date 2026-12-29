@@ -16,6 +16,8 @@ CaptureFailure captureFailure(ma_result) noexcept;
 // that is no id, or the id of another backend.
 std::string deviceIdText(ma_backend, const ma_device_id&);
 std::optional<ma_device_id> deviceIdFromText(ma_backend, std::string_view);
+// false for ALSA's `null`: it is always there, throws the sound away, and as a microphone it is silence.
+bool isRealDevice(ma_backend, const ma_device_id&) noexcept;
 
 #if ENG_AUDIO_TEST_BACKENDS
 // The open device of a backend from createSystemBackend, else null: a test stops it, as a device does that goes away.
