@@ -5,9 +5,14 @@ window (plan F12, `docs/superpowers/plans/2026-12-27-f12-linux.md`).
 
 ## What is tested
 
-Everything below passes on lavapipe, Mesa's Vulkan driver for the CPU, in GitHub Actions (`.github/workflows/linux-gfx.yml`,
-Ubuntu 26.04, clang 20): the unit tests, the golden images, and the window and viewer tests on Xvfb, with and without the window
-manager openbox, and on a headless weston.
+Everything below, with one golden image as the exception, passes on lavapipe, Mesa's Vulkan driver for the CPU, in GitHub
+Actions (`.github/workflows/linux-gfx.yml`, Ubuntu 26.04, clang 20): the unit tests, the golden images, and the window and
+viewer tests on Xvfb, with and without the window manager openbox, and on a headless weston.
+
+The exception is `sg.0.vulkan` of phase f08: it FAILs, with a mean FLIP of 0.0216 against its threshold of 0.01. The measured
+causes are rounding by one step of 255 (0.0112 is left without it) and the anisotropic filter, which each driver implements in
+its own way. Only a run of the full set has this case, not the run of every push. `sg.0` to `sg.4` are compared with the common
+references `ref/f08/sg.<n>.png` on lavapipe, because their Vulkan references show the filter of the NVIDIA driver.
 
 **NOT VERIFIED:** a Linux GPU driver, a desktop compositor (GNOME, KDE), WSL, another distribution or compiler.
 
