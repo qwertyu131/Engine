@@ -14,6 +14,8 @@
 #include <optional>
 #include <thread>
 
+#include <unistd.h>
+
 using namespace eng::platform;
 using eng::platform::test::Reply;
 using eng::platform::test::ScopedVariable;
@@ -81,6 +83,15 @@ TEST_CASE("create: size, handles and title") {
     CHECK(g->width == 320);
     CHECK(g->height == 240);
     CHECK(client.property(idOf(*w), "_NET_WM_NAME") == desc320x240().title);
+    // How another program finds the window of a process (tests/viewer/drive_x11.py).
+    const std::string pid = client.property(idOf(*w), "_NET_WM_PID");
+    REQUIRE(pid.size() == 4);
+    uint32_t value = 0;
+    std::memcpy(&value, pid.data(), 4);
+    CHECK(value == static_cast<uint32_t>(getpid()));
+    char host[256] = {};
+    REQUIRE(gethostname(host, sizeof(host) - 1) == 0);
+    CHECK(client.property(idOf(*w), "WM_CLIENT_MACHINE") == host);
     const Reply<xcb_get_window_attributes_reply_t> a{
         xcb_get_window_attributes_reply(client.conn, xcb_get_window_attributes(client.conn, idOf(*w)), nullptr)};
     REQUIRE(a);

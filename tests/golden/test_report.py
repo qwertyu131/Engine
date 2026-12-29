@@ -127,6 +127,20 @@ class ReportTest(unittest.TestCase):
         self.assertIn("<b>1</b> XFAIL", html)
         self.assertIn("<b>0</b> FAIL", html)
 
+    def test_rendered_case_is_neither_pass_nor_fail(self) -> None:
+        # plan F12 Task 8: a hashOnly case on an adapter without a baseline.
+        a = self.pass_case(name="only")
+        a.update({"status": "RENDERED", "reason": "no-comparison", "detail": "rendered, not compared"})
+        self.write_results([a, self.pass_case()])
+        self.assertEqual(run_report(self.results, self.out).returncode, 0)
+        html = self.out.read_text(encoding="utf-8")
+        self.assertIn('class="badge RENDERED"', html)
+        for total in ("<b>1</b> PASS", "<b>0</b> FAIL", "<b>1</b> rendered, not compared"):
+            self.assertIn(total, html)
+        self.write_results([self.pass_case()])
+        self.assertEqual(run_report(self.results, self.out).returncode, 0)
+        self.assertNotIn("not compared", self.out.read_text(encoding="utf-8"))
+
     def test_probes_and_backend_pair(self) -> None:
         # plan F2 Task 5: the report shows each case's backend (or backend pair) and its probe table.
         a = self.pass_case(name="tri.vulkan")

@@ -32,8 +32,9 @@ struct TextureData {
 };
 
 // The GPU-ready data of `image` for a view in `srgbView` colour space (ignored for KTX2: its DFD decides). Error{2}
-// for an image without data (over the decode budget) or a KTX2 that does not transcode.
-Result<TextureData> prepareTexture(const asset::Image& image, const rhi::DeviceCaps& caps, bool srgbView);
+// for an image without data (over the decode budget) or a KTX2 that does not transcode. `mips` false: a decoded image
+// gets level 0 only. The mips are made on every hardware thread; the bytes do not depend on their number.
+Result<TextureData> prepareTexture(const asset::Image& image, const rhi::DeviceCaps& caps, bool srgbView, bool mips = true);
 
 // Creates the texture (usage Sampled, every level uploaded).
 Result<rhi::TextureHandle> createTexture(rhi::IDevice& device, const TextureData& data);

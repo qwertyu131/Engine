@@ -6,7 +6,7 @@
 #include "RendererImpl.h"
 
 #include "settings/AutoDetect.h"
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
 #include "ui/ImGuiRenderer.h"
 #include <imgui.h>
 #endif
@@ -127,7 +127,7 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
             return std::unexpected(sc.error());
         }
         impl->swapchain = *sc;
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
         if (desc.debugUi) {
             auto ui = ui::ImGuiRenderer::create(*impl->dev, desc.shaderDir, impl->swapchainFormat);
             if (!ui) {
@@ -176,6 +176,7 @@ std::span<const std::string_view> Renderer::builtinScenes() {
 }
 
 Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
+    const auto start = std::chrono::steady_clock::now();
     Impl& m = *impl_;
     auto it = m.assets.find(handle.id);
     if (it == m.assets.end()) {
@@ -219,7 +220,7 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
         // IBL and pipelines are made here, on the first glTF scene, not at Renderer::create (a run with only
         // built-in scenes does the same GPU work as before the facade).
         std::vector<asset::Diagnostic> diags;
-        const renderer::EnvironmentDesc env = m.environmentDesc();
+        const renderer::EnvironmentDesc env = m.environmentDesc(*a.model, *s.instance);
         auto mr = renderer::ModelRenderer::create(*m.dev, m.desc.shaderDir, s.format, *a.model, *s.instance, env, diags, -1,
                                                   s.writeSet());
         for (const asset::Diagnostic& d : diags) {
@@ -242,7 +243,14 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
             a.info.messages.push_back("[info] " + line);
         }
     }
+    InstantiateStats& t = m.instantiateStats; // plan F8 Task 12
+    t = m.scenes[id].model ? m.scenes[id].model->createStats() : InstantiateStats{};
+    t.otherMs = msSince(start) - (t.iblMs + t.textureMs + t.geometryMs + t.pipelineMs);
     return SceneHandle{id};
+}
+
+const InstantiateStats& Renderer::instantiateStats() const {
+    return impl_->instantiateStats;
 }
 
 void Renderer::setActiveScene(SceneHandle scene) {
@@ -658,7 +666,7 @@ Result<void> Renderer::renderFrame() {
         f = it->second.format;
         if (it->second.model) {
             // Reference mode / r.IBL.* changes since the last frame: rebuilt outside the frame.
-            if (auto r = it->second.model->setEnvironment(m.environmentDesc()); !r) {
+            if (auto r = it->second.model->setEnvironment(m.environmentDesc(*m.assets.at(it->second.asset).model, *it->second.instance)); !r) {
                 return r;
             }
         }
@@ -695,7 +703,7 @@ Result<void> Renderer::renderFrame() {
         return std::unexpected(bb.error());
     }
     if (!*bb) { // nothing to draw (zero size / swapchain being rebuilt)
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
         if (m.uiOpen) {
             ImGui::EndFrame();
             m.uiOpen = false;
@@ -708,7 +716,7 @@ Result<void> Renderer::renderFrame() {
     renderer::FrameGraph graph(*m.dev, *m.pool);
     const renderer::FgTexture target = graph.import("backbuffer", *bb, &bbState, bbLast, {m.width, m.height});
     Result<void> rec = m.addScene(graph, target, f);
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
     if (m.uiOpen && rec) {
         graph.raw("debug ui", [&m, target](renderer::FgContext& c) {
                  m.uiOpen = false;
@@ -718,7 +726,7 @@ Result<void> Renderer::renderFrame() {
     }
 #endif
     rec = m.runGraph(graph, cmd, std::move(rec), *bb, bbState, bbLast);
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
     if (m.uiOpen) { // an error before it was drawn
         ImGui::EndFrame();
         m.uiOpen = false;
@@ -954,7 +962,7 @@ Result<void> Renderer::setVsync(bool vsync) {
 }
 
 void Renderer::beginUi(float deltaSeconds, float dpiScale, std::span<const platform::InputEvent> events) {
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
     Impl& m = *impl_;
     if (!m.ui) {
         return;
@@ -1182,7 +1190,7 @@ Result<void> Renderer::finish() {
     m.cancelLoads(); // plan F7 Task 7
     Result<void> r = m.dev->submitAndWait();
     m.active = 0;
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
     if (m.uiOpen) {
         ImGui::EndFrame();
         m.uiOpen = false;

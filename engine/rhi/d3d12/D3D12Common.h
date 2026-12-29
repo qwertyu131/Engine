@@ -165,6 +165,8 @@ public:
     void dispatch(uint32_t x, uint32_t y, uint32_t z) override; // D3D12Compute.cpp
     void generateMips(TextureHandle texture) override;
 
+    uint64_t drawRootArgumentSets() const { return drawRootArgumentSets_; } // of all frames; D3D12Testing.h
+
 private:
     struct BoundGroup {
         std::shared_ptr<const BindGroup> group; // kept here: a group may be destroyed between its bind and the draw
@@ -185,6 +187,7 @@ private:
     std::array<BoundGroup, kMaxSpaces> computeBound_; // of the bound compute pipeline; every setPipeline clears them
     std::array<D3D12_VERTEX_BUFFER_VIEW, kMaxVertexBuffers> vertexBuffers_{};
     bool vertexBuffersStale_ = false;
+    uint64_t drawRootArgumentSets_ = 0;
     D3D12_VIEWPORT viewport_{};
     D3D12_RECT scissor_{};
 };
@@ -228,6 +231,7 @@ public:
     Error removedError() const;                        // exit 5 "d3d12: device removed (<hr>)"
 
     size_t stagingCount() const; // D3D12Testing.h
+    uint64_t drawRootArgumentSets() const { return cmdList_->drawRootArgumentSets(); } // D3D12Testing.h
     HandlePool<Buffer>& buffers() { return buffers_; }
     HandlePool<Texture>& textures() { return textures_; }
     HandlePool<Pipeline>& pipelines() { return pipelines_; }

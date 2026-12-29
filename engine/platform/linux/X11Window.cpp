@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <poll.h>
+#include <unistd.h>
 
 #include <xcb/xcb.h>
 #if defined(__clang__)
@@ -44,12 +45,12 @@ using Reply = std::unique_ptr<T, Free>; // xcb gives malloc memory
 
 // Every atom the window uses. The order is that of kAtomNames.
 enum AtomIndex {
-    WmProtocols, WmDeleteWindow, WmState, WmChangeState, NetWmName, NetActiveWindow, NetFrameExtents, NetSupportingWmCheck,
-    Utf8String, XdndAware, XdndEnter, XdndPosition, XdndStatus, XdndLeave, XdndDrop, XdndFinished, XdndSelection, XdndTypeList,
-    XdndActionCopy, TextUriList, Incr, AtomCount
+    WmProtocols, WmDeleteWindow, WmState, WmChangeState, NetWmName, NetWmPid, NetActiveWindow, NetFrameExtents,
+    NetSupportingWmCheck, Utf8String, XdndAware, XdndEnter, XdndPosition, XdndStatus, XdndLeave, XdndDrop, XdndFinished,
+    XdndSelection, XdndTypeList, XdndActionCopy, TextUriList, Incr, AtomCount
 };
 constexpr std::array<std::string_view, AtomCount> kAtomNames = {
-    "WM_PROTOCOLS", "WM_DELETE_WINDOW", "WM_STATE", "WM_CHANGE_STATE", "_NET_WM_NAME", "_NET_ACTIVE_WINDOW",
+    "WM_PROTOCOLS", "WM_DELETE_WINDOW", "WM_STATE", "WM_CHANGE_STATE", "_NET_WM_NAME", "_NET_WM_PID", "_NET_ACTIVE_WINDOW",
     "_NET_FRAME_EXTENTS", "_NET_SUPPORTING_WM_CHECK", "UTF8_STRING", "XdndAware", "XdndEnter", "XdndPosition", "XdndStatus",
     "XdndLeave", "XdndDrop", "XdndFinished", "XdndSelection", "XdndTypeList", "XdndActionCopy", "text/uri-list", "INCR"};
 
@@ -111,6 +112,12 @@ public:
         constexpr std::string_view kClass("eng\0eng\0", 8);
         xcb_change_property(conn_, XCB_PROP_MODE_REPLACE, window_, XCB_ATOM_WM_CLASS, XCB_ATOM_STRING, 8,
                             static_cast<uint32_t>(kClass.size()), kClass.data());
+        // The process, and the machine that its number belongs to (the property is only valid together with it).
+        if (char host[256] = {}; gethostname(host, sizeof(host) - 1) == 0) {
+            setValues(atoms_[NetWmPid], XCB_ATOM_CARDINAL, std::array{static_cast<uint32_t>(getpid())});
+            xcb_change_property(conn_, XCB_PROP_MODE_REPLACE, window_, XCB_ATOM_WM_CLIENT_MACHINE, XCB_ATOM_STRING, 8,
+                                static_cast<uint32_t>(std::strlen(host)), host);
+        }
         setValues(atoms_[WmProtocols], XCB_ATOM_ATOM, std::array{atoms_[WmDeleteWindow]});
         setValues(atoms_[XdndAware], XCB_ATOM_ATOM, std::array{xcb_atom_t{kXdndVersion}});
         // XWMHints: flags = InputHint, input = true: the window manager gives this window the keyboard focus.

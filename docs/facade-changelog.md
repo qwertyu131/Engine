@@ -24,6 +24,17 @@ Declarations are only added. One version for the first merge of the three phases
 | `platform::WindowDesc::system` | the window system to use; on Windows any other than Win32 is Error{2} |
 | comment of `rhi::Backend`: the numbers of `GLES`, `WebGPU` and `Metal` are reserved | the phases may finish in any order; a host must not use a `Backend` as a dense index |
 
+### F12 Tasks 5 to 10: windows on Linux
+
+No declaration differs from Task 1. What these calls do on Linux is new:
+
+| Change | Why |
+|---|---|
+| `platform::Window::create` makes an X11 or a Wayland window. `WindowDesc::system` chooses, then the variable `ENG_WINDOW_SYSTEM` (`x11`, `wayland`), then the desktop; docs/linux.md has the rules | there was no window on Linux |
+| `WindowDesc::markedMouseOnly` is Error{2} outside Windows | it filters Win32 messages |
+| comments of `Window.h` name what Wayland cannot do: `position()` is {0, 0}, `restore()` has no effect, `minimized()` follows the compositor | the protocol has no such requests |
+| `Renderer` presents to such a window (Vulkan), and `beginUi` works there | a frame that the compositor does not want has no back buffer, as one of a minimised window on Windows |
+
 ### F10 Task 2: the seam for WebGPU and OpenGL ES
 
 | Change | Why |
@@ -108,7 +119,7 @@ With the HDR path BLEND surfaces and splats are blended in linear light, before 
 
 | Change | Why |
 |---|---|
-| `r.Lighting.Clustered = 1` has an effect on tiers 1 and 2: the lights of a pixel come from the list of its cell in a 16 x 9 x 24 grid of the view, up to 1024 lights in a scene, and `r.Lighting.MaxLights` limits the lights of a cell instead of those of an object. The default stays 0 | "clustered lighting" is ON there; tier 0 is FALLBACK "forward, 8 lights: no storage buffers" |
+| `r.Lighting.Clustered = 1` has an effect on tiers 1 and 2: the lights of a pixel come from the list of its cell in a 16 x 9 x 24 grid of the view, up to 1024 lights in a scene, and `r.Lighting.MaxLights` limits the lights of a cell instead of those of an object. The default is 1 since F8 Task 13 | "clustered lighting" is ON there; tier 0 is FALLBACK "forward, 8 lights: no storage buffers" |
 | cvar `r.Shadow.MergeCasters` (bool, default 1): on tiers 1 and 2 the shadow atlas draws the rigid opaque casters from one merged buffer | `FrameStats::shadowDraws` counts the draw commands, so it falls; the atlas is the same |
 | reference mode also sets `r.Instancing.Enable` and `r.Shadow.MergeCasters` to 0 | it draws like Sample-Viewer, one draw per object; no pixel differs |
 
@@ -117,13 +128,39 @@ With the HDR path BLEND surfaces and splats are blended in linear light, before 
 | Change | Why |
 |---|---|
 | `r.IBL.DiffuseMode = SH` has an effect on every tier, read every frame; the capability row "IBL diffuse" is then On, "spherical harmonics, 9 coefficients". The default stays IrradianceMap | diffuse environment light without a cube texture; docs/scalability.md, "Diffuse environment light" |
+| `EXT_lights_image_based` is rendered: a scene with such a light uses it in place of `r.IBL.Environment`, `r.IBL.Rotation` and `r.IBL.DiffuseMode`. An asset that requires the extension loads now | the light belongs to the asset; docs/gltf-extensions.md says how it is read |
+| cvar `r.IBL.AssetLight` (1), read every frame; 0 ignores the extension. Reference mode forces 0 | glTF-Sample-Viewer ignores the extension |
+| capability row `EXT_lights_image_based`; with such a light the rows "IBL" and "IBL diffuse" name it | which light the scene has |
 
 ### F8 Task 10: ambient occlusion from depth
 
 | Change | Why |
 |---|---|
-| `r.AO.Mode = SSAO` has an effect on tiers 1 and 2, read every frame; the capability row "ambient occlusion" is then On, on tier 0 Fallback "glTF occlusion only: T0 budget, no depth prepass". The default stays Material | contact shadows of the environment light; docs/scalability.md, "Ambient occlusion" |
+| `r.AO.Mode = SSAO` has an effect on tiers 1 and 2, read every frame; the capability row "ambient occlusion" is then On, on tier 0 Fallback "glTF occlusion only: T0 budget, no depth prepass". The default is SSAO since F8 Task 13 | contact shadows of the environment light; docs/scalability.md, "Ambient occlusion" |
 | cvars `r.AO.Radius` (0.5) and `r.AO.Intensity` (1). Reference mode forces both to the defaults | its reach in world units and its strength |
+
+### F8 Task 11: splats through transmission
+
+| Change | Why |
+|---|---|
+| cvar `r.Transmission.Splats` (bool, default 1), read every frame: `KHR_gaussian_splatting` shows through transmissive surfaces and is blurred by their roughness. No header change; on tiers 1 and 2 the capability row of the extension ends with "visible through transmission", or "not visible through transmission" at 0 (when every splat is within the budget) | the splats were missing in the copy of the scene that transmissive surfaces sample. Reference mode forces 0 |
+
+A splat brighter than 1 in linear light is cut off in that copy, as every bright surface is.
+
+### F8 Task 12: stages of `instantiate`
+
+| Change | Why |
+|---|---|
+| `InstantiateStats`, `Renderer::instantiateStats()`: the time of the last `instantiate` by stage; headless prints them as `instantiate_ms=<f> ibl=<f> textures=<f> geometry=<f> pipelines=<f>` for a glTF scene | the call blocks the render thread; `scripts/bench_instantiate.py` compares two binaries with it |
+| `loadAssetAsync` reads the behaviour graph of the asset on the worker thread, with the `r.Interactivity.*` values of the call | the graph was read later, on the render thread, with the values of that moment |
+
+### F8 Task 13: levels
+
+| Change | Why |
+|---|---|
+| the registered defaults of `r.Lighting.Clustered` (1, was 0) and `r.AO.Mode` (SSAO, was Material); both are the values of `sg.LightingQuality` 3 | the effects of F8 are on at the default level. A host that wants the image of 1.2 sets the six cvars of `tests/golden/f08/pins.json` |
+| `sg.LightingQuality`: `r.Lighting.Clustered` 1 at the levels 2 to 4, `r.AO.Mode` SSAO at 3 and 4, `r.IBL.DiffuseMode` SH at 0 and 1 | the levels of the F8 effects; docs/scalability.md has the table |
+| `FrameStats::graphCulled` | the passes that the frame graph left out; the viewer's Frame tab shows them |
 
 ## 1.2.1 (material gaps)
 

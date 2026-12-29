@@ -1,0 +1,87 @@
+# Linux
+
+The library, `headless` and `viewer` build and run on Linux with the Vulkan backend. The viewer opens an X11 or a Wayland
+window (plan F12, `docs/superpowers/plans/2026-12-27-f12-linux.md`).
+
+## What is tested
+
+Everything below passes on lavapipe, Mesa's Vulkan driver for the CPU, in GitHub Actions (`.github/workflows/linux-gfx.yml`,
+Ubuntu 26.04, clang 20): the unit tests, the golden images, and the window and viewer tests on Xvfb, with and without the window
+manager openbox, and on a headless weston.
+
+**NOT VERIFIED:** a Linux GPU driver, a desktop compositor (GNOME, KDE), WSL, another distribution or compiler.
+
+## Build
+
+Packages of Ubuntu 26.04, as far as the CI image does not have them already (`scripts/ci/setup_linux_gfx.sh` installs them, with the test tools, from the package snapshot of one
+day; it is for a CI machine, because it may downgrade packages):
+
+```sh
+sudo apt install git python3 cmake ninja-build clang-20 libvulkan-dev vulkan-validationlayers spirv-tools pkg-config \
+    libxcb1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev wayland-protocols
+```
+
+```sh
+python3 scripts/fetch_shader_tools.py   # the pinned DXC, into third_party/tools
+python3 scripts/fetch_assets.py         # sample models and environments; the viewer's default environment is one of them
+cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DENG_REQUIRE_RHI_BACKENDS=vulkan
+cmake --build --preset linux-clang --config Debug
+ctest --preset linux-clang -C Debug -LE window
+```
+
+The configure step leaves out what it has no tools for, and says so. A complete build has none of these messages:
+
+| Message | Missing | Without it |
+|---|---|---|
+| `Vulkan headers not found` | `libvulkan-dev` | no Vulkan backend. With `ENG_REQUIRE_RHI_BACKENDS=vulkan` this is an error |
+| `shaderc and the shaders are not built: no DXC` | `scripts/fetch_shader_tools.py` | no shaders, so no renderer tests |
+| `engine_platform (windows) is not built` | a window library, `wayland-protocols` or `pkg-config` | no viewer; `headless` works |
+
+The Vulkan headers should be 1.4.341, as on Windows; another version gives a warning about the licence files. Ubuntu 24.04 has
+1.3.275 and is used in CI only for the build without Vulkan.
+
+`shaderc` on Linux compiles the targets `spirv` and `msl`. The other targets end with exit code 2.
+
+## Window system
+
+`eng::platform::Window::create` (and so the viewer) chooses in this order:
+
+1. `WindowDesc::system`, set by the host.
+2. The environment variable `ENG_WINDOW_SYSTEM`: `x11` or `wayland`. Another value is an error.
+3. Wayland, when `WAYLAND_DISPLAY` is set and the compositor draws title bars (`xdg-decoration`); else X11, when `DISPLAY` is
+   set. The log says why: `window: wayland unavailable (<reason>), using x11`.
+
+A choice by 1 or 2 has no fallback. On a compositor without title bars of its own a chosen Wayland window has none either.
+
+Differences between the two (`include/engine/Window.h` has the details):
+
+| | X11 | Wayland |
+|---|---|---|
+| Position of the window | as on Windows | always 0, 0 |
+| Minimise and restore | need a window manager | restore has no effect; `minimized()` only when the compositor tells it |
+| Hidden window with vsync | draws on (seen on Xvfb) | the frame has no back buffer; the viewer draws the frame of a screenshot again, for at most 10 s |
+| Window of `viewer --compare` | X11 | X11, through XWayland |
+
+The window libraries are linked dynamically. `headless` links none of them.
+
+## Run
+
+```sh
+build/linux-clang/apps/headless/Debug/headless --backend vulkan --scene tests/assets/glTF-Sample-Assets/Models/Box/glTF-Binary/Box.glb --out box.png
+ENG_WINDOW_SYSTEM=x11 build/linux-clang/apps/viewer/Debug/viewer --backend vulkan
+```
+
+- `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json` selects lavapipe (package `mesa-vulkan-drivers`; the name of the file
+  can differ, `dpkg -L mesa-vulkan-drivers` lists it).
+- The platform layer of the ini files is `Config/Linux/Linux*.ini`. The repository has none: the defaults hold.
+- The window tests need a display and are left out above (label `window`). On a machine without one:
+  `xvfb-run -a -s "-screen 0 1280x720x24 -noreset" ctest --preset linux-clang -C Debug -L window` (packages `xvfb`, `xdotool`,
+  `x11-utils`). `unit.platform.x11_wm` and `viewer.resize.vulkan` need a window manager in that display as well.
+- Golden images on lavapipe have rules of their own, `tests/golden/f12/lavapipe.json`; `scripts/ci/golden_lavapipe.py` applies
+  them.
+
+WSL 2 can show X11 and Wayland windows on Windows 11, so the steps above should work there; nobody has tried it.
+
+## Not there yet
+
+`cmake --install` has no rules on Linux, so there is no package of the library for other projects.

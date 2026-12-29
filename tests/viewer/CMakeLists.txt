@@ -1,7 +1,8 @@
 # apps/viewer ctest entries (plan F2 Task 6): viewer.{frames,resize,ui,click}.{vulkan,d3d11,d3d12} (plan F5 Task 1:
 # viewer.timeline.{vulkan,d3d11}; plan F6 Task 9: viewer.material.{vulkan,d3d11}; plan F6b Task 5:
-# viewer.splats.{vulkan,d3d11,d3d12}; plan F16 Task 7: viewer.interact.{vulkan,d3d11,d3d12}; plan F4 Task 7:
-# viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers), driven by
+# viewer.splats.{vulkan,d3d11,d3d12}; plan F16 Task 7: viewer.interact.{vulkan,d3d11,d3d12}; plan F8 Task 13:
+# viewer.compare.*, viewer.post.{vulkan,d3d11,d3d12}; plan F4 Task 7:
+# viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers; plan F12 Task 9: viewer.script_input.vulkan), driven by
 # tests/viewer/run_viewer.py (pixel checks on the screenshots; a run that does not exit within 60 s is
 # reported as a hang, never killed). The viewer opens a real window on the desktop.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -20,6 +21,38 @@ if(ENG_RHI_D3D11)
 endif()
 if(ENG_RHI_D3D12)
     list(APPEND eng_viewer_backends d3d12) # plan F7 Task 6; last: the single-backend entries use the first one
+endif()
+# Plan F12 Task 9: the input actions of --script; no message to the window, so the same check runs on Linux. The label is that
+# of the entries that open real windows (tests/unit/CMakeLists.txt).
+if(ENG_RHI_VULKAN)
+    add_test(NAME viewer.script_input.vulkan
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend vulkan --check script_input
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/script_input_vulkan")
+    set_tests_properties(viewer.script_input.vulkan PROPERTIES TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77 LABELS window)
+endif()
+# Plan F12 Task 10, Linux: the window system is that of the environment (engine/Window.h), and CI runs the list once on X11 and
+# once on Wayland, where own_window and compare.window are skipped (run_viewer.py says why). resize needs a window manager on X11,
+# which minimises the window. The other checks below run on Windows only.
+if(NOT WIN32)
+    if(ENG_RHI_VULKAN)
+        function(eng_viewer_window_test name check backend timeout)
+            add_test(NAME ${name}
+                     COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                             --viewer "${eng_viewer_exe}" --backend ${backend} --check ${check}
+                             --work "${CMAKE_CURRENT_BINARY_DIR}/${check}" ${ARGN})
+            set_tests_properties(${name} PROPERTIES TIMEOUT ${timeout} RUN_SERIAL TRUE SKIP_RETURN_CODE 77 LABELS window)
+        endfunction()
+        foreach(check frames resize ui click glb)
+            eng_viewer_window_test(viewer.${check}.vulkan ${check} vulkan 150)
+        endforeach()
+        eng_viewer_window_test(viewer.console.vulkan console vulkan 200)
+        eng_viewer_window_test(viewer.orbit orbit vulkan 622)
+        eng_viewer_window_test(viewer.dragdrop dragdrop vulkan 270 --script-input) # XDND: unit.platform.x11
+        eng_viewer_window_test(viewer.own_window own_window vulkan 250)
+        eng_viewer_window_test(viewer.compare.window compare_window vulkan,vulkan 340)
+    endif()
+    return()
 endif()
 foreach(b IN LISTS eng_viewer_backends)
     foreach(check frames resize ui click glb)
@@ -140,4 +173,33 @@ foreach(b IN LISTS eng_viewer_backends)
                      --viewer "${eng_viewer_exe}" --backend ${b} --check timeline
                      --work "${CMAKE_CURRENT_BINARY_DIR}/timeline_${b}")
     set_tests_properties(viewer.timeline.${b} PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+endforeach()
+# Plan F8 Task 13: `--compare <A>,<B>`: the image and FLIP value of --compare-out for three pairs (d3d12,d3d12 = two live
+# D3D12 renderers in one process), and the window.
+if(ENG_RHI_VULKAN AND ENG_RHI_D3D11)
+    set(eng_compare_pairs "vulkan,d3d11")
+    if(ENG_RHI_D3D12)
+        list(APPEND eng_compare_pairs "vulkan,d3d12" "d3d12,d3d12")
+    endif()
+    foreach(pair IN LISTS eng_compare_pairs)
+        string(REPLACE "," "_" name "${pair}")
+        add_test(NAME viewer.compare.${name}
+                 COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                         --viewer "${eng_viewer_exe}" --backend ${pair} --check compare --golden "$<TARGET_FILE:golden>"
+                         --work "${CMAKE_CURRENT_BINARY_DIR}/compare_${name}")
+        set_tests_properties(viewer.compare.${name} PROPERTIES TIMEOUT 560 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+    endforeach()
+    add_test(NAME viewer.compare.window
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend vulkan,d3d11 --check compare_window
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/compare_window")
+    set_tests_properties(viewer.compare.window PROPERTIES TIMEOUT 340 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+endif()
+# Plan F8 Task 13: post effects, render size and frame graph numbers in the Frame tab.
+foreach(b IN LISTS eng_viewer_backends)
+    add_test(NAME viewer.post.${b}
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend ${b} --check post
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/post_${b}")
+    set_tests_properties(viewer.post.${b} PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
 endforeach()

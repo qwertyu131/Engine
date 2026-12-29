@@ -203,6 +203,8 @@ TEST_CASE("engine internals: ModelRenderer allocates the transmission target onl
     namespace r = eng::rhi;
     r::DeviceDesc dd;
     dd.backend = g_desc.backend;
+    dd.warp = g_desc.warp;
+    dd.gpuValidation = g_desc.gpuValidation;
     auto dev = r::createDevice(dd);
     REQUIRE(dev.has_value());
     r::IDevice& d = **dev;
@@ -614,6 +616,8 @@ TEST_CASE("two shadow atlases: r.Shadow.MapResolution and the output size change
 TEST_CASE("engine internals: a graph that fails after both shadow passes; the next frame draws the same image") {
     eng::rhi::DeviceDesc dd;
     dd.backend = g_desc.backend;
+    dd.warp = g_desc.warp;
+    dd.gpuValidation = g_desc.gpuValidation;
     auto dev = eng::rhi::createDevice(dd);
     REQUIRE(dev.has_value());
     const std::filesystem::path file = idleAtlasScene();
@@ -655,6 +659,8 @@ TEST_CASE("engine internals: a graph that fails after both shadow passes; the ne
 TEST_CASE("engine internals: lastTransmissionMs() is 0 when the graph of the frame did not run") {
     eng::rhi::DeviceDesc dd;
     dd.backend = g_desc.backend;
+    dd.warp = g_desc.warp;
+    dd.gpuValidation = g_desc.gpuValidation;
     auto dev = eng::rhi::createDevice(dd);
     REQUIRE(dev.has_value());
     DirectScene s(**dev, f06("transmission_one.gltf"));

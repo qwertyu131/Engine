@@ -147,6 +147,11 @@ void D3D12CommandList::dispatch(uint32_t x, uint32_t y, uint32_t z) {
         }
     }
     cmd_->Dispatch(x, y, z);
+    // The dispatch may have written a storage buffer that a graphics root argument points to, and that argument promises
+    // static data from the moment it is set (D3D12RootSignature.cpp).
+    for (BoundGroup& b : bound_) {
+        b.stale = true;
+    }
     dev_.drainMessages();
 }
 

@@ -175,7 +175,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         reinterpret_cast<const char8_t*>(ENG_TEST_CAPS_DIR)));
     int files = 0;
     for (const char* name : {"d3d11-fl10_0-hw.json", "d3d11-fl10_0-warp.json", "d3d11-fl11_1-hw.json", "vulkan-hw.json",
-                             "d3d12-hw.json", "d3d12-warp.json"}) {
+                             "d3d12-hw.json", "d3d12-warp.json", "vulkan-lavapipe.json"}) {
         CAPTURE(name);
         std::ifstream in(dir / name, std::ios::binary);
         REQUIRE(in.good());
@@ -192,11 +192,13 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         CHECK(c->format(Format::RGBA8_UNORM).mipGen);
         CHECK_FALSE(c->format(Format::D32_FLOAT).mipGen);
         // The file itself is capsToJson output (+ note): re-serialising gives the same fields. maxStorageBuffers is newer
-        // than these files (plan F10 Task 2): without it every supported stage has maxBindingsPerStage.storage.
+        // than these files but the last (plan F10 Task 2): without it every supported stage has maxBindingsPerStage.storage.
         CHECK(nlohmann::json::parse(capsToJson(*c, "")) == [&] {
             auto j = nlohmann::json::parse(text);
             j.erase("note");
-            REQUIRE_FALSE(j.contains("maxStorageBuffers"));
+            REQUIRE(j.contains("maxStorageBuffers") == (std::string(name) == "vulkan-lavapipe.json"));
+            if (j.contains("maxStorageBuffers"))
+                return j;
             const uint64_t storage = j.at("maxBindingsPerStage").at("storage");
             const uint64_t vs = j.at("vertexStorageBuffers") == true ? storage : 0;
             const uint64_t fs = j.at("storageBuffers") == true ? storage : 0;
@@ -213,7 +215,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         }
         ++files;
     }
-    CHECK(files == 6);
+    CHECK(files == 7);
     DeviceCaps t1;
     t1.backend = Backend::D3D11;
     t1.tier = 1;

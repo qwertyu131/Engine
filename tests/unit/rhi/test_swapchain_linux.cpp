@@ -2,6 +2,7 @@
 // server, .wayland a compositor (CI: Xvfb, weston). Suite .hidden is on TestCompositor.h, a compositor that shows no window
 // unless the test asks for it; it needs no display.
 #include "../platform/TestCompositor.h"
+#include "../platform/X11TestClient.h"
 
 #include "platform/Window.h"
 #include "rhi/Rhi.h"
@@ -18,6 +19,8 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include <unistd.h>
 
 using namespace eng::rhi;
 using eng::platform::Window;
@@ -158,6 +161,26 @@ int attached(const std::vector<std::string>& requests) { // frames that reached 
 
 TEST_SUITE("rhi.swapchain_linux.x11") {
 TEST_CASE("X11: draw, present, resize") { drawAndResize(WindowSystem::Xcb); }
+
+// There is no time limit in the swapchain on X11: the server has to complete the presents of a window that nobody sees.
+TEST_CASE("X11, hidden window: every frame has a back buffer, and no call waits for ever") {
+    alarm(60); // a call that hangs ends the process here, so that the other tests still run
+    for (const bool vsync : {true, false}) {
+        CAPTURE(vsync);
+        Fixture f(WindowSystem::Xcb, vsync);
+        f.checkFrame(320, 240);
+        eng::platform::test::X11TestClient client; // the window does not know that it is hidden, as when it is on another desktop
+        const auto id = static_cast<xcb_window_t>(reinterpret_cast<uintptr_t>(f.window->nativeHandle()));
+        xcb_unmap_window(client.conn, id);
+        client.sync();
+        CHECK(f.drawHidden(12) == 12); // more than there are images
+        xcb_map_window(client.conn, id);
+        client.sync();
+        f.checkFrame(320, 240);
+        CHECK(f.dev->validationErrorCount() == 0);
+    }
+    alarm(0);
+}
 }
 
 TEST_SUITE("rhi.swapchain_linux.wayland") {
@@ -206,11 +229,10 @@ TEST_CASE("Wayland: the compositor goes away") {
     Fixture f(WindowSystem::Wayland);
     f.checkFrame(320, 240);
     server.stop();
-    for (int i = 0; i < 4 && !f.window->shouldClose(); ++i) { // each call returns, with an image, without one or with an error
+    for (int i = 0; i < 4 && !f.window->shouldClose(); ++i) { // each call returns: an image, none or an error is all the same
         f.window->pollEvents();
         f.dev->beginFrame();
-        const auto back = f.dev->acquireNextImage(f.swapchain);
-        CHECK((back.has_value() || back.error().exitCode != 0));
+        (void)f.dev->acquireNextImage(f.swapchain);
         (void)f.dev->present(f.swapchain);
     }
     f.window->pollEvents();

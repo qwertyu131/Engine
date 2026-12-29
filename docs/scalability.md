@@ -1,6 +1,6 @@
 # Scalability: the Low..Cinematic table (spec 14 K-F, plan F5 Task 6)
 
-Every `sg.<Group>` cvar (0 Low, 1 Medium, 2 High, 3 Epic, 4 Cinematic) sets the cvars of its row of `Config/DefaultScalability.ini` at `CVarSource::Scalability`; an ini / command-line / code / console value of one cvar still wins (spec 8). Level 3 equals every cvar's registered default (byte identity at default settings). `tests/unit/scripts/test_scalability_doc.py` checks that the table below equals the ini. Cvars marked "effect from F<n>" are registered with their final names and change no image yet.
+Every `sg.<Group>` cvar (0 Low, 1 Medium, 2 High, 3 Epic, 4 Cinematic) sets the cvars of its row of `Config/DefaultScalability.ini` at `CVarSource::Scalability`; an ini / command-line / code / console value of one cvar still wins (spec 8). Level 3 equals every cvar's registered default (byte identity at default settings). `tests/unit/scripts/test_scalability_doc.py` checks that the table below equals the ini. No row names a cvar that rebuilds a scene, so a level can change between two frames.
 
 ## Table
 
@@ -16,11 +16,11 @@ Every `sg.<Group>` cvar (0 Low, 1 Medium, 2 High, 3 Epic, 4 Cinematic) sets the 
 | ShadowQuality | `r.Shadow.Cache` | `0` | `1` | `1` | `1` | `1` |
 | LightingQuality | `r.Lighting.MaxLights` | `8` | `8` | `16` | `64` | `64` |
 | LightingQuality | `r.Lighting.Specular` | `0` | `1` | `1` | `1` | `1` |
-| LightingQuality | `r.Lighting.Clustered` | `0` | `0` | `0` | `0` | `0` |
+| LightingQuality | `r.Lighting.Clustered` | `0` | `0` | `1` | `1` | `1` |
 | LightingQuality | `r.IBL.Resolution` | `64` | `128` | `256` | `256` | `512` |
 | LightingQuality | `r.IBL.SpecularSamples` | `128` | `256` | `512` | `1024` | `2048` |
-| LightingQuality | `r.IBL.DiffuseMode` | `IrradianceMap` | `IrradianceMap` | `IrradianceMap` | `IrradianceMap` | `IrradianceMap` |
-| LightingQuality | `r.AO.Mode` | `Material` | `Material` | `Material` | `Material` | `Material` |
+| LightingQuality | `r.IBL.DiffuseMode` | `SH` | `SH` | `IrradianceMap` | `IrradianceMap` | `IrradianceMap` |
+| LightingQuality | `r.AO.Mode` | `Material` | `Material` | `Material` | `SSAO` | `SSAO` |
 | PostProcessQuality | `r.Bloom.Quality` | `0` | `1` | `2` | `3` | `3` |
 | TextureQuality | `r.Texture.MaxAnisotropy` | `2` | `4` | `8` | `8` | `16` |
 | EffectsQuality | `r.Transmission.Quality` | `0` | `1` | `2` | `3` | `3` |
@@ -29,9 +29,40 @@ Every `sg.<Group>` cvar (0 Low, 1 Medium, 2 High, 3 Epic, 4 Cinematic) sets the 
 | AntiAliasingQuality | `r.TAA.Enable` | `0` | `1` | `1` | `1` | `1` |
 | ResolutionQuality | `r.ScreenPercentage` | `50` | `71` | `87` | `100` | `100` |
 
-Notes: `r.Lighting.Clustered` effect from F8; `r.IBL.DiffuseMode` SH implemented (F8 Task 9, section "Diffuse environment light"; read every frame, every tier); `r.AO.Mode` SSAO implemented (F8 Task 10, section "Ambient occlusion"; T0: glTF occlusion only); `r.Bloom.Quality` implemented (F8 Task 6, section "Bloom"; T0: at most 1); `r.Texture.MaxAnisotropy` implemented (F6 Task 2; cost below); `r.Transmission.Quality` implemented (F6 Task 7; cost below); `r.Splat.MaxSplats` and `r.Splat.SHDegree` implemented (F6b Task 4: KHR_gaussian_splatting, read every frame; `r.ReferenceMode` forces 4194304 and 3; T0 also applies `r.Splat.T0MaxSplats`; cost below); `r.TAA.Enable` implemented (F8 Task 5, section "Anti-aliasing"; T0: FXAA); `r.ScreenPercentage` implemented (F8 Task 3, section "The HDR path"). `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas); `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). T0 devices cap `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni).
+Notes: `r.Shadow.MaxPointLights` stays <= 10 (10 x 6 point tiles + 4 cascades = the 64-tile atlas). `r.Shadow.Cache` is pixel-neutral (a cached frame is byte-identical), so rows 1..4 use it; plan F6 Task 1 made 1 its registered default and the row 3 value (see "sg 3 vs sg 4" below). `r.Lighting.MaxLights` is per object, with `r.Lighting.Clustered` per cell of the view. `r.Texture.MaxAnisotropy` is read when a scene is instantiated (F6 Task 2; cost below), every other cvar of the table each frame. `r.Transmission.Quality`: F6 Task 7; `r.Splat.*`: F6b Task 4, `r.ReferenceMode` forces 4194304 and 3 (costs below).
 
-## Measured frame times (all groups at one level)
+The effects of F8 (plan F8, Tasks 3 to 10) in the levels, and what a T0 device (D3D11 FL10_x) does with them:
+
+| Cvar | Section | T0 |
+|---|---|---|
+| `r.TAA.Enable` | Anti-aliasing | FALLBACK "FXAA: T0 budget, no motion vector pass" |
+| `r.Bloom.Quality` | Bloom | ON, at most quality 1 |
+| `r.ScreenPercentage` | The HDR path | ON, bilinear |
+| `r.Lighting.Clustered` | Clustered lighting | FALLBACK "forward, 8 lights: no storage buffers" |
+| `r.AO.Mode` | Ambient occlusion | FALLBACK "glTF occlusion only: T0 budget, no depth prepass" |
+| `r.IBL.DiffuseMode` | Diffuse environment light | ON |
+| `r.Instancing.Enable` | no group, on | FALLBACK "per-instance draws: no vertex storage buffers" |
+
+T0 also caps `r.Lighting.MaxLights` at 8 (Renderer::create, PlatformIni) and applies `r.Splat.T0MaxSplats`. Reference mode turns every effect of F8 off, whatever the level.
+
+Levels 0 and 1 are darker in a scene with many lights: an object keeps the 8 strongest of them (`r.Lighting.MaxLights`), and the reference scene has 64 point lights. At level 1 the mean of its `sg.1` render is 104 of 255 (red), with `r.Lighting.MaxLights=64` it is 145, with `r.IBL.DiffuseMode=IrradianceMap` it stays 104.
+
+The goldens `sg.<n>` of phase f08 show the reference scene at each level with all of its row on (`tests/golden/f08/cases.json`: 16 frames, no pins).
+
+## Frame times with the effects of F8
+
+**NOT MEASURED.** The long frame-time measurements of F8 come at the end of all work (user decision, 2026-12-27; `docs/worklist.md`, "Standing notes"). They replace this table: reference scene, 2560x1440, Release, validation off, all groups at one level. The K-E budget (`High` >= 120 fps, <= 8.33 ms) is open for these levels until then; it is judged at `r.ScreenPercentage` = 100 (bench scene `reference-high`), with the 87 % of the level next to it (`reference-high-87`).
+
+| Backend | Level 0 | Level 1 | Level 2 | Level 2 at 100 % | Level 3 | Level 4 |
+|---|---|---|---|---|---|---|
+| vulkan | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work |
+| d3d11 | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work |
+| d3d12 | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work |
+| d3d11 FL10_0 | NOT MEASURED, end of all work | NOT MEASURED, end of all work | not a T0 level | not a T0 level | not a T0 level | not a T0 level |
+
+## Frame times before F8 (all groups at one level)
+
+**These numbers are from before F8:** 100 % of the pixels at every level, forward lighting, no TAA, bloom or SSAO. They say nothing about the levels as they are now.
 
 Reference scene `tests/assets/f05/reference_scene.gltf` (Sponza + 10 skinned Fox playing Survey + 64 point lights + a sun), glTF camera 0, 2560x1440, Release headless `--bench 300 --sg <n>`, medians of 5 runs interleaved over every configuration (`scripts/bench_levels.py`, build/f6_t1/levels_pass1.{log,json}), NVIDIA GeForce RTX 3070 Ti, 2026-12-04, plan F6 Task 1 re-measure after `r.Shadow.Cache` became 1 at level 3: one pass of all 24 configurations, idle machine, every configuration max / min <= 1.25 (no noisy pass) and the 15.6 ms timer-floor check passed. Validation off = headless `--no-validation` (the K-E absolute check; gate numbers keep validation on). frame = record + submit + GPU wait; cpu / gpu = FrameStats cpuRecordMs / gpuWaitMs; tiles = shadow tiles re-rendered / planned per frame. frame ms is the median of the 5 runs' averages; p95 is the frame_ms_p95 of the median run (not a median of p95 values), so a p95 can be below the frame ms of its row. The F5 table (2026-12-03, level 3 without the cache) is in git history (`de75f1d`).
 
@@ -44,7 +75,7 @@ Reference scene `tests/assets/f05/reference_scene.gltf` (Sponza + 10 skinned Fox
 | vulkan | on | 4 | 31.849 | 32.268 | 17.450 | 14.399 | 909 | 13 / 64 |  |
 | vulkan | off | 0 | 3.228 | 11.527 | 1.118 | 2.110 | 114 | 0 / 0 |  |
 | vulkan | off | 1 | 3.495 | 3.747 | 1.249 | 2.245 | 227 | 1 / 1 |  |
-| vulkan | off | 2 | 5.855 | 6.209 | 1.586 | 4.268 | 491 | 6 / 26 | High >= 120 fps (<= 8.33 ms): met |
+| vulkan | off | 2 | 5.855 | 6.209 | 1.586 | 4.268 | 491 | 6 / 26 | High >= 120 fps (<= 8.33 ms): met before F8 |
 | vulkan | off | 3 | 15.527 | 16.264 | 1.925 | 13.602 | 878 | 13 / 63 |  |
 | vulkan | off | 4 | 15.615 | 16.213 | 1.966 | 13.649 | 909 | 13 / 64 |  |
 | d3d11 | on | 0 | 4.767 | 4.719 | 2.489 | 2.277 | 114 | 0 / 0 |  |
@@ -54,7 +85,7 @@ Reference scene `tests/assets/f05/reference_scene.gltf` (Sponza + 10 skinned Fox
 | d3d11 | on | 4 | 23.894 | 24.666 | 7.210 | 16.682 | 909 | 13 / 64 |  |
 | d3d11 | off | 0 | 3.321 | 3.080 | 0.949 | 2.372 | 114 | 0 / 0 |  |
 | d3d11 | off | 1 | 3.428 | 3.418 | 1.057 | 2.370 | 227 | 1 / 1 |  |
-| d3d11 | off | 2 | 5.450 | 5.842 | 1.320 | 4.129 | 491 | 6 / 26 | High >= 120 fps (<= 8.33 ms): met |
+| d3d11 | off | 2 | 5.450 | 5.842 | 1.320 | 4.129 | 491 | 6 / 26 | High >= 120 fps (<= 8.33 ms): met before F8 |
 | d3d11 | off | 3 | 19.416 | 19.926 | 1.656 | 17.760 | 878 | 13 / 63 |  |
 | d3d11 | off | 4 | 19.224 | 19.718 | 1.664 | 17.559 | 909 | 13 / 64 |  |
 | d3d11 FL10_0 | on | 0 | 5.218 | 5.923 | 2.516 | 2.702 | 114 | 0 / 0 | T0 (recorded; the device is the same RTX 3070 Ti) |
@@ -137,13 +168,23 @@ A glTF scene takes one of two paths to the output. The **direct path** tonemaps 
 
 `r.Bloom.Quality` (PostProcessQuality 1 and higher) spreads a share of the light around bright areas, `r.Bloom.Intensity` (0.04) of it. There is no threshold: every pixel gives the same share, so the sum of the light stays and a constant image does not change. The linear image at output size is scaled down 3 (quality 1), 5 (2) or 6 times (3) by 2, less often when a level would have no texel, and up again; the tonemap pass mixes the result in. The first step down holds back single very bright pixels, which would flicker. T0 draws quality 1 at most.
 
+## Clustered lighting (plan F8 Task 8)
+
+`r.Lighting.Clustered` (LightingQuality 2 and higher, the registered default) cuts the view into 16 x 9 x 24 cells and gives each cell the list of the lights that reach it, at most `r.Lighting.MaxLights`; a scene can have 1024 lights. Without it each object has a list of its own. The image is the same as long as no list is full. It is read every frame. T0 has no storage buffers and always uses a list per object, with 8 lights.
+
 ## Diffuse environment light (plan F8 Task 9)
 
-`r.IBL.DiffuseMode=SH` takes the diffuse light of the environment from nine spherical harmonics coefficients in the frame's constants instead of a prefiltered cube. They are projected on the CPU from the environment itself, once per environment (`r.IBL.Resolution` is the size of the cube in between), so the first frame with SH takes longer. Against the prefiltered cube of Cannon_Exterior the largest difference is 1.6 % of the brightest value. The irradiance cube is still made; the mode only decides which of the two the shader reads. Reference mode uses the cube.
+`r.IBL.DiffuseMode=SH` (LightingQuality 0 and 1) takes the diffuse light of the environment from nine spherical harmonics coefficients in the frame's constants instead of a prefiltered cube. They are projected on the CPU from the environment itself, once per environment (`r.IBL.Resolution` is the size of the cube in between), so the first frame with SH takes longer. Against the prefiltered cube of Cannon_Exterior the largest difference is 1.6 % of the brightest value. The irradiance cube is still made; the mode only decides which of the two the shader reads. Reference mode uses the cube.
+
+A scene with an `EXT_lights_image_based` light has its own coefficients and its own prefiltered cube: with `r.IBL.AssetLight` = 1 (the default) neither the mode nor `r.IBL.SpecularSamples` matters to it, and `r.IBL.Resolution` only limits the cube of KHR_materials_sheen.
 
 ## Ambient occlusion (plan F8 Task 10)
 
-`r.AO.Mode = SSAO` darkens the environment light where the depth of the scene shows an occluder within `r.AO.Radius` (0.5 world units); `r.AO.Intensity` 0 turns it off without removing its cost. Both are read every frame. It costs one more depth pass over the opaque and MASK triangles, eight depth samples per pixel at half size and one pass at render size that averages 4 x 4 of them within a surface. The smaller of this value and the glTF occlusion texture counts, scaled by the material's `occlusionTexture.strength` (1 without a texture). Punctual lights, unlit and BLEND surfaces, splats and what is seen through transmission do not change. Tier 0 has no depth pass: the row "ambient occlusion" is then FALLBACK. No level turns it on.
+`r.AO.Mode = SSAO` darkens the environment light where the depth of the scene shows an occluder within `r.AO.Radius` (0.5 world units); `r.AO.Intensity` 0 turns it off without removing its cost. Both are read every frame. It costs one more depth pass over the opaque and MASK triangles, eight depth samples per pixel at half size and one pass at render size that averages 4 x 4 of them within a surface. The smaller of this value and the glTF occlusion texture counts, scaled by the material's `occlusionTexture.strength` (1 without a texture). Punctual lights, unlit and BLEND surfaces, splats and what is seen through transmission do not change. Tier 0 has no depth pass: the row "ambient occlusion" is then FALLBACK. Levels 3 and 4 use it, and it is the registered default.
+
+## Splats through transmission (plan F8 Task 11)
+
+With `r.Transmission.Splats = 1` (default, no scalability group, read every frame) a scene that has both splats and transmissive draws records every splat run a second time, into the copy of the scene that transmissive surfaces sample (`r.Transmission.Quality`: 512 or 1024 pixels wide). The sort is shared; the projection is computed once more at the size of the copy. A scene without a transmissive draw records what it did before. Frame time: NOT MEASURED.
 
 ## sg 3 vs sg 4 (plan F6 Task 1, F5 carry-over)
 
