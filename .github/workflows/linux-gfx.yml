@@ -22,6 +22,7 @@ on:
       - 'CMakePresets.json'
       - 'scripts/**'
       - '.github/workflows/linux-gfx.yml'
+      - '.github/actions/linux-gfx-packages/**'
   workflow_dispatch: # works only once this file is on the default branch
 
 permissions:
@@ -40,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
-        run: bash scripts/ci/setup_linux_gfx.sh
+        uses: ./.github/actions/linux-gfx-packages
       - name: Probe
         run: bash scripts/ci/probe_linux_gfx.sh probe
       - name: Upload probe
@@ -56,11 +57,11 @@ jobs:
   # build does not hide them.
   window:
     runs-on: ubuntu-26.04
-    timeout-minutes: 70 # about 25; the package snapshot alone took 27 in run 52411278734
+    timeout-minutes: 45 # 13 min 41 s in run 52432652104; a first run without the package cache took up to 27 more
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
-        run: bash scripts/ci/setup_linux_gfx.sh
+        uses: ./.github/actions/linux-gfx-packages
       - name: Cached dependency sources (saved by the job build)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -257,7 +258,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
-        run: bash scripts/ci/setup_linux_gfx.sh
+        uses: ./.github/actions/linux-gfx-packages
       - name: Cached dependency sources and DXC archive
         id: deps
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

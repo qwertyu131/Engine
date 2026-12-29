@@ -1,0 +1,27 @@
+# scripts/ci/setup_linux_gfx.sh with a cache of what it downloads (plan F12 Task 11): the package index of the dated Ubuntu
+# snapshot and the .deb files. The snapshot server took up to 30 minutes for them. The key is the snapshot date and the package
+# list, so the pinned versions stay. A cache of another branch is not visible, except that of the default branch.
+name: Linux graphics packages
+description: Installs the packages of scripts/ci/setup_linux_gfx.sh from the pinned Ubuntu snapshot, or from the cache of it
+runs:
+  using: composite
+  steps:
+    - name: Cache key
+      id: key
+      shell: bash
+      run: bash scripts/ci/setup_linux_gfx.sh --cache-key >> "$GITHUB_OUTPUT"
+    - name: Cached packages
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.key.outputs.path }}
+        key: ${{ steps.key.outputs.key }}
+    - name: Install
+      shell: bash
+      run: bash scripts/ci/setup_linux_gfx.sh
+    - name: Save the packages (every job of the first run tries, the first one wins)
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.key.outputs.path }}
+        key: ${{ steps.key.outputs.key }}
