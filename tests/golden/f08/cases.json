@@ -1,6 +1,6 @@
 {
   "phase": "f08",
-  "comment": "Plan F8. The phase is not in PINNED_PHASES (scripts/run_golden.py): a case names the cvars of pins.json itself, with the one it tests changed, so later defaults do not change it. d3d12 renders the cases through --mirror d3d12.",
+  "comment": "Plan F8. The phase is not in PINNED_PHASES (scripts/run_golden.py): a case names the cvars of pins.json itself, with the one it tests changed, so later defaults do not change it. d3d12 renders the cases through --mirror d3d12. The cases sg.<n> are the exception: they show level n as the settings make it, so they name no pin and a change of a scalability row or default shows in them.",
   "cases": [
     {
       "name": "hdr.force.DamagedHelmet.vulkan",
@@ -1314,15 +1314,15 @@
       "gltfCamera": 0,
       "ref": "../ref/f08/ibl.asset.EnvironmentTest.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 9); no reference renderer reads the extension, the probes are scripts/f08_ibl_model.py --probes",
+      "thresholdReason": "own golden, the d3d12 render (generated at plan F8 Task 9, again when the handedness of the cube was corrected); no reference renderer reads the extension, the probes are scripts/f08_ibl_model.py --probes",
       "probes": [
         {
           "x": 60,
           "y": 200,
           "rgba": [
-            203,
-            188,
-            194,
+            187,
+            172,
+            185,
             255
           ],
           "tol": 4,
@@ -1332,9 +1332,9 @@
           "x": 60,
           "y": 800,
           "rgba": [
-            111,
-            104,
-            102,
+            90,
+            90,
+            82,
             255
           ],
           "tol": 4,
@@ -1344,8 +1344,56 @@
           "x": 350,
           "y": 200,
           "rgba": [
-            200,
+            184,
+            170,
             183,
+            255
+          ],
+          "tol": 4,
+          "comment": "background"
+        },
+        {
+          "x": 350,
+          "y": 800,
+          "rgba": [
+            113,
+            103,
+            107,
+            255
+          ],
+          "tol": 4,
+          "comment": "background"
+        },
+        {
+          "x": 640,
+          "y": 200,
+          "rgba": [
+            189,
+            177,
+            189,
+            255
+          ],
+          "tol": 4,
+          "comment": "background"
+        },
+        {
+          "x": 640,
+          "y": 800,
+          "rgba": [
+            118,
+            109,
+            110,
+            255
+          ],
+          "tol": 4,
+          "comment": "background"
+        },
+        {
+          "x": 930,
+          "y": 200,
+          "rgba": [
+            202,
+            184,
             190,
             255
           ],
@@ -1353,60 +1401,12 @@
           "comment": "background"
         },
         {
-          "x": 350,
+          "x": 930,
           "y": 800,
           "rgba": [
-            108,
-            103,
+            102,
             98,
-            255
-          ],
-          "tol": 4,
-          "comment": "background"
-        },
-        {
-          "x": 640,
-          "y": 200,
-          "rgba": [
-            187,
-            175,
-            188,
-            255
-          ],
-          "tol": 4,
-          "comment": "background"
-        },
-        {
-          "x": 640,
-          "y": 800,
-          "rgba": [
-            119,
-            110,
-            108,
-            255
-          ],
-          "tol": 4,
-          "comment": "background"
-        },
-        {
-          "x": 930,
-          "y": 200,
-          "rgba": [
-            184,
-            168,
-            181,
-            255
-          ],
-          "tol": 4,
-          "comment": "background"
-        },
-        {
-          "x": 930,
-          "y": 800,
-          "rgba": [
-            116,
-            110,
-            110,
+            96,
             255
           ],
           "tol": 4,
@@ -1416,9 +1416,9 @@
           "x": 1220,
           "y": 200,
           "rgba": [
-            184,
-            165,
-            178,
+            201,
+            186,
+            193,
             255
           ],
           "tol": 4,
@@ -1428,32 +1428,32 @@
           "x": 1220,
           "y": 800,
           "rgba": [
-            112,
-            98,
-            100,
+            111,
+            108,
+            106,
             255
           ],
           "tol": 4,
           "comment": "background"
         },
         {
-          "x": 97,
+          "x": 85,
           "y": 320,
           "rgba": [
-            197,
-            195,
-            219,
+            190,
+            193,
+            222,
             255
           ],
           "tol": 4,
           "comment": "mirror sphere"
         },
         {
-          "x": 113,
-          "y": 324,
+          "x": 97,
+          "y": 320,
           "rgba": [
-            186,
-            190,
+            196,
+            194,
             218,
             255
           ],
@@ -1464,9 +1464,9 @@
           "x": 1165,
           "y": 450,
           "rgba": [
-            197,
-            149,
-            156,
+            167,
+            129,
+            140,
             255
           ],
           "tol": 4,
@@ -1476,21 +1476,9 @@
           "x": 1185,
           "y": 450,
           "rgba": [
-            172,
-            133,
-            142,
-            255
-          ],
-          "tol": 4,
-          "comment": "matte sphere"
-        },
-        {
-          "x": 1145,
-          "y": 450,
-          "rgba": [
-            185,
-            142,
-            149,
+            195,
+            148,
+            155,
             255
           ],
           "tol": 4,
@@ -1500,9 +1488,9 @@
           "x": 1151,
           "y": 436,
           "rgba": [
-            201,
-            160,
-            175,
+            143,
+            124,
+            150,
             255
           ],
           "tol": 4,
@@ -1512,9 +1500,21 @@
           "x": 1165,
           "y": 430,
           "rgba": [
-            201,
-            164,
-            185,
+            178,
+            150,
+            175,
+            255
+          ],
+          "tol": 4,
+          "comment": "matte sphere"
+        },
+        {
+          "x": 1179,
+          "y": 436,
+          "rgba": [
+            200,
+            160,
+            178,
             255
           ],
           "tol": 4,
@@ -1545,15 +1545,15 @@
       "gltfCamera": 0,
       "ref": "../ref/f08/ibl.asset.EnvironmentTest.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 9); no reference renderer reads the extension, the probes are scripts/f08_ibl_model.py --probes",
+      "thresholdReason": "own golden, the d3d12 render (generated at plan F8 Task 9, again when the handedness of the cube was corrected); no reference renderer reads the extension, the probes are scripts/f08_ibl_model.py --probes",
       "probes": [
         {
           "x": 60,
           "y": 200,
           "rgba": [
-            203,
-            188,
-            194,
+            187,
+            172,
+            185,
             255
           ],
           "tol": 4,
@@ -1563,9 +1563,9 @@
           "x": 60,
           "y": 800,
           "rgba": [
-            111,
-            104,
-            102,
+            90,
+            90,
+            82,
             255
           ],
           "tol": 4,
@@ -1575,8 +1575,56 @@
           "x": 350,
           "y": 200,
           "rgba": [
-            200,
+            184,
+            170,
             183,
+            255
+          ],
+          "tol": 4,
+          "comment": "background"
+        },
+        {
+          "x": 350,
+          "y": 800,
+          "rgba": [
+            113,
+            103,
+            107,
+            255
+          ],
+          "tol": 4,
+          "comment": "background"
+        },
+        {
+          "x": 640,
+          "y": 200,
+          "rgba": [
+            189,
+            177,
+            189,
+            255
+          ],
+          "tol": 4,
+          "comment": "background"
+        },
+        {
+          "x": 640,
+          "y": 800,
+          "rgba": [
+            118,
+            109,
+            110,
+            255
+          ],
+          "tol": 4,
+          "comment": "background"
+        },
+        {
+          "x": 930,
+          "y": 200,
+          "rgba": [
+            202,
+            184,
             190,
             255
           ],
@@ -1584,60 +1632,12 @@
           "comment": "background"
         },
         {
-          "x": 350,
+          "x": 930,
           "y": 800,
           "rgba": [
-            108,
-            103,
+            102,
             98,
-            255
-          ],
-          "tol": 4,
-          "comment": "background"
-        },
-        {
-          "x": 640,
-          "y": 200,
-          "rgba": [
-            187,
-            175,
-            188,
-            255
-          ],
-          "tol": 4,
-          "comment": "background"
-        },
-        {
-          "x": 640,
-          "y": 800,
-          "rgba": [
-            119,
-            110,
-            108,
-            255
-          ],
-          "tol": 4,
-          "comment": "background"
-        },
-        {
-          "x": 930,
-          "y": 200,
-          "rgba": [
-            184,
-            168,
-            181,
-            255
-          ],
-          "tol": 4,
-          "comment": "background"
-        },
-        {
-          "x": 930,
-          "y": 800,
-          "rgba": [
-            116,
-            110,
-            110,
+            96,
             255
           ],
           "tol": 4,
@@ -1647,9 +1647,9 @@
           "x": 1220,
           "y": 200,
           "rgba": [
-            184,
-            165,
-            178,
+            201,
+            186,
+            193,
             255
           ],
           "tol": 4,
@@ -1659,32 +1659,32 @@
           "x": 1220,
           "y": 800,
           "rgba": [
-            112,
-            98,
-            100,
+            111,
+            108,
+            106,
             255
           ],
           "tol": 4,
           "comment": "background"
         },
         {
-          "x": 97,
+          "x": 85,
           "y": 320,
           "rgba": [
-            197,
-            195,
-            219,
+            190,
+            193,
+            222,
             255
           ],
           "tol": 4,
           "comment": "mirror sphere"
         },
         {
-          "x": 113,
-          "y": 324,
+          "x": 97,
+          "y": 320,
           "rgba": [
-            186,
-            190,
+            196,
+            194,
             218,
             255
           ],
@@ -1695,9 +1695,9 @@
           "x": 1165,
           "y": 450,
           "rgba": [
-            197,
-            149,
-            156,
+            167,
+            129,
+            140,
             255
           ],
           "tol": 4,
@@ -1707,21 +1707,9 @@
           "x": 1185,
           "y": 450,
           "rgba": [
-            172,
-            133,
-            142,
-            255
-          ],
-          "tol": 4,
-          "comment": "matte sphere"
-        },
-        {
-          "x": 1145,
-          "y": 450,
-          "rgba": [
-            185,
-            142,
-            149,
+            195,
+            148,
+            155,
             255
           ],
           "tol": 4,
@@ -1731,9 +1719,9 @@
           "x": 1151,
           "y": 436,
           "rgba": [
-            201,
-            160,
-            175,
+            143,
+            124,
+            150,
             255
           ],
           "tol": 4,
@@ -1743,9 +1731,21 @@
           "x": 1165,
           "y": 430,
           "rgba": [
-            201,
-            164,
-            185,
+            178,
+            150,
+            175,
+            255
+          ],
+          "tol": 4,
+          "comment": "matte sphere"
+        },
+        {
+          "x": 1179,
+          "y": 436,
+          "rgba": [
+            200,
+            160,
+            178,
             255
           ],
           "tol": 4,
@@ -1777,15 +1777,15 @@
       "gltfCamera": 0,
       "ref": "../ref/f08/ibl.asset.EnvironmentTest.d3d11_fl10_0.png",
       "thresholdFlip": 0.01,
-      "thresholdReason": "T0 vs its own FL10_0 golden (generated once at plan F8 Task 9, spec K-C (a)); probes: scripts/f08_ibl_model.py --probes",
+      "thresholdReason": "T0 vs its own FL10_0 golden (generated at plan F8 Task 9, again when the handedness of the cube was corrected, spec K-C (a)); probes: scripts/f08_ibl_model.py --probes",
       "probes": [
         {
           "x": 60,
           "y": 200,
           "rgba": [
-            203,
-            188,
-            194,
+            187,
+            172,
+            185,
             255
           ],
           "tol": 4,
@@ -1795,9 +1795,9 @@
           "x": 60,
           "y": 800,
           "rgba": [
-            111,
-            104,
-            102,
+            90,
+            90,
+            82,
             255
           ],
           "tol": 4,
@@ -1807,8 +1807,56 @@
           "x": 350,
           "y": 200,
           "rgba": [
-            200,
+            184,
+            170,
             183,
+            255
+          ],
+          "tol": 4,
+          "comment": "background"
+        },
+        {
+          "x": 350,
+          "y": 800,
+          "rgba": [
+            113,
+            103,
+            107,
+            255
+          ],
+          "tol": 4,
+          "comment": "background"
+        },
+        {
+          "x": 640,
+          "y": 200,
+          "rgba": [
+            189,
+            177,
+            189,
+            255
+          ],
+          "tol": 4,
+          "comment": "background"
+        },
+        {
+          "x": 640,
+          "y": 800,
+          "rgba": [
+            118,
+            109,
+            110,
+            255
+          ],
+          "tol": 4,
+          "comment": "background"
+        },
+        {
+          "x": 930,
+          "y": 200,
+          "rgba": [
+            202,
+            184,
             190,
             255
           ],
@@ -1816,60 +1864,12 @@
           "comment": "background"
         },
         {
-          "x": 350,
+          "x": 930,
           "y": 800,
           "rgba": [
-            108,
-            103,
+            102,
             98,
-            255
-          ],
-          "tol": 4,
-          "comment": "background"
-        },
-        {
-          "x": 640,
-          "y": 200,
-          "rgba": [
-            187,
-            175,
-            188,
-            255
-          ],
-          "tol": 4,
-          "comment": "background"
-        },
-        {
-          "x": 640,
-          "y": 800,
-          "rgba": [
-            119,
-            110,
-            108,
-            255
-          ],
-          "tol": 4,
-          "comment": "background"
-        },
-        {
-          "x": 930,
-          "y": 200,
-          "rgba": [
-            184,
-            168,
-            181,
-            255
-          ],
-          "tol": 4,
-          "comment": "background"
-        },
-        {
-          "x": 930,
-          "y": 800,
-          "rgba": [
-            116,
-            110,
-            110,
+            96,
             255
           ],
           "tol": 4,
@@ -1879,9 +1879,9 @@
           "x": 1220,
           "y": 200,
           "rgba": [
-            184,
-            165,
-            178,
+            201,
+            186,
+            193,
             255
           ],
           "tol": 4,
@@ -1891,32 +1891,32 @@
           "x": 1220,
           "y": 800,
           "rgba": [
-            112,
-            98,
-            100,
+            111,
+            108,
+            106,
             255
           ],
           "tol": 4,
           "comment": "background"
         },
         {
-          "x": 97,
+          "x": 85,
           "y": 320,
           "rgba": [
-            197,
-            195,
-            219,
+            190,
+            193,
+            222,
             255
           ],
           "tol": 4,
           "comment": "mirror sphere"
         },
         {
-          "x": 113,
-          "y": 324,
+          "x": 97,
+          "y": 320,
           "rgba": [
-            186,
-            190,
+            196,
+            194,
             218,
             255
           ],
@@ -1927,9 +1927,9 @@
           "x": 1165,
           "y": 450,
           "rgba": [
-            197,
-            149,
-            156,
+            167,
+            129,
+            140,
             255
           ],
           "tol": 4,
@@ -1939,21 +1939,9 @@
           "x": 1185,
           "y": 450,
           "rgba": [
-            172,
-            133,
-            142,
-            255
-          ],
-          "tol": 4,
-          "comment": "matte sphere"
-        },
-        {
-          "x": 1145,
-          "y": 450,
-          "rgba": [
-            185,
-            142,
-            149,
+            195,
+            148,
+            155,
             255
           ],
           "tol": 4,
@@ -1963,9 +1951,9 @@
           "x": 1151,
           "y": 436,
           "rgba": [
-            201,
-            160,
-            175,
+            143,
+            124,
+            150,
             255
           ],
           "tol": 4,
@@ -1975,9 +1963,21 @@
           "x": 1165,
           "y": 430,
           "rgba": [
-            201,
-            164,
-            185,
+            178,
+            150,
+            175,
+            255
+          ],
+          "tol": 4,
+          "comment": "matte sphere"
+        },
+        {
+          "x": 1179,
+          "y": 436,
+          "rgba": [
+            200,
+            160,
+            178,
             255
           ],
           "tol": 4,
@@ -2428,6 +2428,251 @@
       "thresholdFlip": 0.005,
       "thresholdReason": "the CPU path against the golden of the GPU path (plan F8 Task 11: at most 0.005)",
       "set": "f08-t11"
+    },
+    {
+      "name": "sg.0.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "frames": 16,
+      "timeStep": 0.016666666666666666,
+      "sg": [
+        "0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/sg.0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "set": "f08-t13"
+    },
+    {
+      "name": "sg.0.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "frames": 16,
+      "timeStep": 0.016666666666666666,
+      "sg": [
+        "0"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/sg.0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "set": "f08-t13"
+    },
+    {
+      "name": "sg.0.vulkan_vs_d3d11",
+      "test": "sg.0.vulkan",
+      "compareWith": "sg.0.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
+    },
+    {
+      "name": "sg.1.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "frames": 16,
+      "timeStep": 0.016666666666666666,
+      "sg": [
+        "1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/sg.1.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "set": "f08-t13"
+    },
+    {
+      "name": "sg.1.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "frames": 16,
+      "timeStep": 0.016666666666666666,
+      "sg": [
+        "1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/sg.1.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "set": "f08-t13"
+    },
+    {
+      "name": "sg.1.d3d11_fl10_0",
+      "backend": "d3d11",
+      "d3d11FeatureLevel": "10_0",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "frames": 16,
+      "timeStep": 0.016666666666666666,
+      "sg": [
+        "1"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/sg.1.d3d11_fl10_0.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "T0 vs its own FL10_0 golden (generated once at plan F8 Task 13, spec K-C (a)); validation 0 is the headless exit code",
+      "set": "f08-t13"
+    },
+    {
+      "name": "sg.1.vulkan_vs_d3d11",
+      "test": "sg.1.vulkan",
+      "compareWith": "sg.1.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
+    },
+    {
+      "name": "sg.2.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "frames": 16,
+      "timeStep": 0.016666666666666666,
+      "sg": [
+        "2"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/sg.2.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "set": "f08-t13"
+    },
+    {
+      "name": "sg.2.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "frames": 16,
+      "timeStep": 0.016666666666666666,
+      "sg": [
+        "2"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/sg.2.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "set": "f08-t13"
+    },
+    {
+      "name": "sg.2.vulkan_vs_d3d11",
+      "test": "sg.2.vulkan",
+      "compareWith": "sg.2.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
+    },
+    {
+      "name": "sg.3.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "frames": 16,
+      "timeStep": 0.016666666666666666,
+      "sg": [
+        "3"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/sg.3.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "set": "f08-t13"
+    },
+    {
+      "name": "sg.3.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "frames": 16,
+      "timeStep": 0.016666666666666666,
+      "sg": [
+        "3"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/sg.3.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "set": "f08-t13"
+    },
+    {
+      "name": "sg.3.vulkan_vs_d3d11",
+      "test": "sg.3.vulkan",
+      "compareWith": "sg.3.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
+    },
+    {
+      "name": "sg.4.vulkan",
+      "backend": "vulkan",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "frames": 16,
+      "timeStep": 0.016666666666666666,
+      "sg": [
+        "4"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/sg.4.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "set": "f08-t13"
+    },
+    {
+      "name": "sg.4.d3d11",
+      "backend": "d3d11",
+      "scene": "tests/assets/f05/reference_scene.gltf",
+      "width": 640,
+      "height": 360,
+      "gltfCamera": 0,
+      "time": 0.5,
+      "frames": 16,
+      "timeStep": 0.016666666666666666,
+      "sg": [
+        "4"
+      ],
+      "pngChannels": 3,
+      "ref": "../ref/f08/sg.4.png",
+      "thresholdFlip": 0.01,
+      "thresholdReason": "own golden, the d3d12 render (generated once at plan F8 Task 13)",
+      "set": "f08-t13"
+    },
+    {
+      "name": "sg.4.vulkan_vs_d3d11",
+      "test": "sg.4.vulkan",
+      "compareWith": "sg.4.d3d11",
+      "thresholdFlip": 0.02,
+      "thresholdReason": "backend consistency (plan F8: vulkan against d3d11 at most 0.02)"
     }
   ]
 }

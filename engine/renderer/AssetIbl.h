@@ -18,7 +18,8 @@ uint32_t assetMips(const asset::ImageBasedLight& light);
 std::vector<float> assetRadiance(const asset::ModelData& model, const asset::ImageBasedLight& light, uint32_t mip);
 // Coefficient i times its basis constant over pi, in the order and form of IblSh.h. No intensity.
 ShIrradiance assetIrradiance(const asset::ImageBasedLight& light);
-// The lookup direction of world direction d is assetRotation * d, as with r.IBL.Rotation.
+// The lookup direction of world direction d is assetRotation * d: turned by `rotation`, then z negated, because the frame of a
+// cube map is left-handed and that of glTF right-handed. As Babylon.js 8.0.0 in a right-handed scene (plan F8, question Q3).
 scene::Mat4 assetRotation(const asset::ImageBasedLight& light);
 // The Charlie cube of mip 0, one level per mip of the light (at least 2) and at most `maxSize` wide where that has room for
 // the levels.

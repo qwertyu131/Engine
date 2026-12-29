@@ -152,7 +152,10 @@ TEST_CASE("Review Focus 3: settings churn while rendering an animated scene; val
     restore.set("r.Lighting.MaxLights", "64");
     // Plan F8 Tasks 7 and 8: what shares a draw, and where the light lists come from.
     for (const auto& [name, value] : {std::pair{"r.Lighting.Clustered", "1"}, {"r.Shadow.MergeCasters", "0"}, {"r.Instancing.Enable", "0"},
-                                      {"r.Lighting.Clustered", "0"}, {"r.Shadow.MergeCasters", "1"}, {"r.Instancing.Enable", "1"}}) {
+                                      {"r.Lighting.Clustered", "0"}, {"r.Shadow.MergeCasters", "1"}, {"r.Instancing.Enable", "1"},
+                                      // Task 13: the other values of the scalability rows that the pins keep from the sg.* loop
+                                      {"r.IBL.DiffuseMode", "SH"}, {"r.AO.Mode", "SSAO"}, {"r.IBL.DiffuseMode", "IrradianceMap"},
+                                      {"r.AO.Mode", "Material"}}) {
         CAPTURE(name);
         restore.set(name, value);
         frame();

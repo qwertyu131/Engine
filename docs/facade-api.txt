@@ -366,6 +366,7 @@ eng::FrameStats: uint32_t renderWidth = 0, renderHeight = 0;
 eng::FrameStats: uint32_t graphPasses = 0, graphBarriers = 0, graphTransients = 0;
 eng::FrameStats: uint64_t historyFrame = 0;
 eng::FrameStats: uint32_t movedDraws = 0;
+eng::FrameStats: uint32_t graphCulled = 0;
 eng: struct SceneInfo
 eng::SceneInfo: uint32_t drawCount = 0;
 eng::SceneInfo: bool extentsValid = false;

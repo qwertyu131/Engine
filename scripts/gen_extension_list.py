@@ -62,8 +62,15 @@ one reading (`engine/renderer/AssetIbl.h`):
 - radiance of a texel = rgb decoded from sRGB, divided by alpha; every face image is upside down;
 - diffuse light in direction n = sum of coefficient x basis constant x polynomial(n) / pi, in the order l00, l1-1, l10, l11,
   l2-2, l2-1, l20, l21, l22;
-- `rotation` turns the lookup direction, in the sense of `r.IBL.Rotation`; `intensity` scales both parts, times
-  `r.IBL.Intensity`;
+- handedness and rotation: world direction d reads the cube, the background and the coefficients at Mz * R(`rotation`) * d.
+  R is the usual matrix of the quaternion and Mz negates z: a cube map has a left-handed frame (+Z ahead, +X right, +Y up,
+  seen from inside), glTF a right-handed one. So cube direction c appears in the scene at R^-1 * Mz * c: `rotation` turns the
+  environment by the inverse of the quaternion. This is what Babylon.js 8.0.0 does in a right-handed scene. The text of the
+  extension says nothing about handedness, and calls `rotation` "the rotation of the IBL environment", which can also be read
+  as Mx * R^-1 * d (x negated, the environment turned by the quaternion itself). The screenshot of the sample confirms the
+  mirroring but cannot decide between the two: with its quarter turn about y they give the same picture. Without a rotation
+  they differ by half a turn about y (plan F8, question Q3);
+- `intensity` scales both parts, times `r.IBL.Intensity`;
 - mip 0 is roughness 0 and the last mip in the file is roughness 1; the Charlie cube of sheen is filtered from mip 0; the
   background shows the cube.
 

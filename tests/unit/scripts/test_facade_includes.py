@@ -23,7 +23,7 @@ INTERNAL = ("core/", "rhi/", "asset/", "scene/", "renderer/", "platform/", "ui/"
 MOVED = {"Scenes.h", "SceneUtil.h", "Ibl.h"}  # the F2 built-in scenes, now engine/renderer/builtin
 # exact names; not an engine header (plan F16 Task 6: InteractScript.cpp; plan F12 Task 9: HostPosix.cpp)
 THIRD_PARTY = {"nlohmann/json.hpp", "xcb/xcb.h"}
-GOLDEN_TOOLS = {"Image.h", "Utf8.h"}           # tools/golden (test tooling, not the engine)
+GOLDEN_TOOLS = {"Compare.h", "Image.h", "Utf8.h"}  # tools/golden (test tooling, not the engine)
 
 
 def include_error(kind: str, name: str, local: set[str]) -> str | None:
@@ -86,6 +86,7 @@ class FacadeIncludes(unittest.TestCase):
                 self.assertIsNotNone(include_error(m.group(1), m.group(2), {"RhiTypes.h"}))
         self.assertIsNone(include_error("<", "engine/Renderer.h", set()))
         self.assertIsNone(include_error("<", "xcb/xcb.h", set()))
+        self.assertIsNone(include_error('"', "Compare.h", set()))  # tools/golden, for viewer --compare
 
     def test_public_headers_hold_no_pipeline_or_command_types(self):
         self.assertTrue((REPO / "engine" / "rhi" / "RhiTypes.h").is_file())

@@ -60,7 +60,7 @@ constexpr std::array kTable = {
     Entry{"KHR_materials_variants", {S::Supported, "F6", "material variants (plan F6 Task 8)"}},
     Entry{"KHR_materials_volume", {S::Supported, "F6", "material extension (plan F6 Task 7)"}},
     Entry{"KHR_texture_transform", {S::Supported, "F6", "texture coordinate transform (plan F6 Task 2)"}},
-    Entry{"EXT_mesh_gpu_instancing", {S::Supported, "F6", "GPU instancing (F6 Task 3: per-instance draws until F8)"}},
+    Entry{"EXT_mesh_gpu_instancing", {S::Supported, "F6", "GPU instancing (F6 Task 3; instanced draws on tiers 1 and 2 since F8)"}},
     Entry{"KHR_node_visibility", {S::Supported, "F6", "node visibility (plan F6 Task 3)"}},
     Entry{"EXT_lights_image_based", {S::Supported, "F8", "image-based lights (plan F8 Task 9)"}},
     Entry{"KHR_gaussian_splatting", {S::Supported, "F6b", "Gaussian splats (plan F6b Task 3)"}},

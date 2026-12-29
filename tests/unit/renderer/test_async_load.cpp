@@ -25,6 +25,12 @@
 #include <optional>
 #include <thread>
 
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
 #if defined(_WIN32) && defined(_DEBUG)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -56,6 +62,14 @@ int main(int argc, char** argv) {
 }
 
 namespace {
+
+int processId() {
+#ifdef _WIN32
+    return _getpid();
+#else
+    return static_cast<int>(getpid());
+#endif
+}
 
 double msSince(std::chrono::steady_clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -386,7 +400,7 @@ TEST_CASE("a cancelled and a failed async load of an asset with a graph") {
     // The graph is valid, the node hierarchy is not: the load fails as the synchronous one.
     nlohmann::json doc = nlohmann::json::parse(std::ifstream(graphAsset("click.gltf")));
     doc["nodes"][0]["children"] = {0};
-    const auto bad = std::filesystem::temp_directory_path() / ("eng_async_graph_" + std::to_string(int(g_desc.backend)) + ".gltf");
+    const auto bad = std::filesystem::temp_directory_path() / ("eng_async_graph_" + std::to_string(processId()) + "_" + std::to_string(int(g_desc.backend)) + ".gltf");
     std::ofstream(bad) << doc.dump();
     const auto sync = r->loadAsset(bad);
     REQUIRE_FALSE(sync.has_value());

@@ -21,6 +21,10 @@
 
 #include "RhiTestEnv.h"
 
+#if defined(ENG_RHI_HAS_D3D12)
+#include "rhi/d3d12/D3D12Testing.h"
+#endif
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -301,6 +305,11 @@ TEST_CASE("compute: a draw reads what a dispatch wrote after an earlier draw wit
     constexpr uint32_t kDraws = 4, kSize = 8;
     const auto value = [&](uint32_t i) { return first + i * 0x00112233u; };
     std::vector<TextureHandle> targets;
+#if defined(ENG_RHI_HAS_D3D12)
+    // The driver may show the new data also through an old argument, so the count says what the pixels cannot.
+    const bool d3d12 = currentBackend().desc.backend == Backend::D3D12;
+    const uint64_t setsBefore = d3d12 ? d3d12::drawRootArgumentSets(d) : 0;
+#endif
     ICommandList& cmd = d.beginFrame();
     for (uint32_t i = 0; i < kDraws; ++i) {
         if (i > 0) {
@@ -317,6 +326,11 @@ TEST_CASE("compute: a draw reads what a dispatch wrote after an earlier draw wit
         cmd.draw(3, 1, 0, 0);
         endTarget(cmd, targets[i]);
     }
+#if defined(ENG_RHI_HAS_D3D12)
+    if (d3d12) { // one group: set for the first draw, and again after each dispatch
+        CHECK(d3d12::drawRootArgumentSets(d) - setsBefore == kDraws);
+    }
+#endif
     must(d.submitAndWait());
     for (uint32_t i = 0; i < kDraws; ++i) {
         CAPTURE(i);

@@ -109,7 +109,9 @@ Checks:
             blue background): exit 0, a PNG of 800x300 with the model in both halves, and the FLIP value of the log is the one
             of `golden compare` on the halves (0 for a pair of the same backend). A run with the pair reversed has the same
             halves, reversed. With the pair vulkan,d3d11 also the errors: an unknown backend and an incomplete command line are
-            exit 2, a backend that this build does not have (metal) is exit 3.
+            exit 2, a backend that this build does not have (metal) is exit 3, and so is one that this machine does not have
+            (vulkan with VK_DRIVER_FILES naming no driver; the loader ignores the variable in an elevated process, and then
+            this case is not checked, which the log says).
     compare_window  plan F8 Task 13: the same pair without --compare-out: the window logs a FLIP value once the picture stands
             still, D switches the difference view, a drag turns the camera of both sides (another value), WM_CLOSE ends it.
     post     plan F8 Task 13: the Frame tab of the CVar panel (DamagedHelmet, 800x600): a click on r.TAA.Enable, a drag of
@@ -540,10 +542,11 @@ def settle(n: int = 5) -> bool:
     return hwnd is not None and wait_frames(hwnd, n)
 
 
-def run(cmd: list[str], during=None) -> tuple[int | None, str]:
+def run(cmd: list[str], during=None, env: dict[str, str] | None = None) -> tuple[int | None, str]:
     """Runs the viewer; `during` is called once the viewer logged its first presented frame (it can
     wait for the frame counter, wait_frames, or for a log line, wait_log). With `use_script` it is called before the start
-    and makes a script (ScriptDriver); a log line that it waits for and that never comes is then exit code 1."""
+    and makes a script (ScriptDriver); a log line that it waits for and that never comes is then exit code 1.
+    `env` adds environment variables."""
     import threading
     script = ScriptDriver() if use_script and during is not None else None
     if script:
@@ -558,7 +561,7 @@ def run(cmd: list[str], during=None) -> tuple[int | None, str]:
         cmd = [cmd[0], "--marked-input", *cmd[1:]]
     print("run:", subprocess.list2cmdline(cmd), flush=True)
     proc = subprocess.Popen(pinned(cmd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                            errors="replace")
+                            errors="replace", env={**os.environ, **env} if env else None)
     drive_viewer(proc.pid)
     lines: list[str] = []
     global _viewer_log
@@ -1394,6 +1397,15 @@ def check_compare_errors(viewer: str, work: Path) -> int:
         if rc != code or text not in out or out_png.exists():
             print(f"FAIL: {args}: exit {rc} instead of {code}, or no '{text}' in the log, or an image was written")
             return 1
+    # In the build, but not on this machine: the first renderer is already there when the second one fails.
+    out_png.unlink(missing_ok=True)
+    rc, out = run([viewer, "--compare-out", str(out_png), "--compare", "d3d11,vulkan"],
+                  env={"VK_DRIVER_FILES": str(work / "no_driver.json")})
+    if rc == 0 and "[info] viewer: backend vulkan:" in out:
+        print("not checked: the Vulkan loader ignored VK_DRIVER_FILES (elevated process) and found a driver")
+    elif not backend_absent(rc, out) or "validation messages: 0" not in out or out_png.exists():
+        print(f"FAIL: vulkan without a driver: exit {rc} instead of 3, or no '{BACKEND_ABSENT}' in the log, or an image was written")
+        return 1
     return 0
 
 
@@ -1474,7 +1486,7 @@ TAB_FRAME = (255, 380)
 POST_TAA = (27, 402)
 POST_PERCENT_FROM, POST_PERCENT_TO = (90, 448), (22, 448)
 POST_AO, POST_AO_SSAO = (90, 471), (60, 507)
-FRAME_LOG = re.compile(r"viewer: frame tab render (\d+x\d+) of 800x600, graph (\d+) passes, (\d+) barriers, (\d+) transient textures\n")
+FRAME_LOG = re.compile(r"viewer: frame tab render (\d+x\d+) of 800x600, graph (\d+) passes, (\d+) barriers, (\d+) transient textures, (\d+) culled\n")
 
 
 def check_post(base: list[str], work: Path) -> int:
