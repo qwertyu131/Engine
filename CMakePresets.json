@@ -37,7 +37,7 @@
       "inherits": "base",
       "generator": "Ninja",
       "toolchainFile": "${sourceDir}/cmake/Web.cmake",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "ENG_AUDIO": "ON" }
     },
     {
       "name": "web-webgpu",

@@ -27,6 +27,8 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten.h>
 #else
 #include <csignal>
 #include <sys/resource.h>
@@ -645,6 +647,22 @@ struct FullDisk { // another program locks what comes next in the file
     HANDLE file = INVALID_HANDLE_VALUE;
     bool on = false;
 };
+#elif defined(__EMSCRIPTEN__)
+struct FullDisk { // the memory file system of this program refuses the write
+    explicit FullDisk(const fs::path&) {
+        EM_ASM({
+            Module.eng_write = MEMFS.ops_table.file.stream.write;
+            MEMFS.ops_table.file.stream.write = (stream, buffer, offset, length, position, ...more) => {
+                if (position + length > 1024) throw new FS.ErrnoError(51); // ENOSPC
+                return Module.eng_write.call(MEMFS.ops_table.file.stream, stream, buffer, offset, length, position, ...more);
+            };
+        });
+    }
+    ~FullDisk() {
+        EM_ASM({ MEMFS.ops_table.file.stream.write = Module.eng_write; });
+    }
+    bool on = true;
+};
 #else
 struct FullDisk { // the system's limit on the size of the files that this process writes
     explicit FullDisk(const fs::path&) : signal(std::signal(SIGXFSZ, SIG_IGN)) { // else such a write ends the program
@@ -862,7 +880,7 @@ TEST_CASE("kill during recording: a copy of the open file is readable") {
     }
 }
 
-TEST_CASE("a host that stalls does not damage a recording") {
+TEST_CASE("a host that stalls does not damage a recording" * doctest::skip(!kThreads)) {
     const TempDir dir;
     const fs::path path = dir.path / "a.wav";
     auto [audio, fake] = make({.threadedWorker = true});
@@ -883,7 +901,7 @@ TEST_CASE("a host that stalls does not damage a recording") {
     CHECK((readWav(path).samples == signal));
 }
 
-TEST_CASE("the device's thread against the host's: every frame is read once") {
+TEST_CASE("the device's thread against the host's: every frame is read once" * doctest::skip(!kThreads)) {
     const TempDir dir;
     auto [audio, fake] = make({.threadedWorker = true});
     REQUIRE(audio);
@@ -1163,7 +1181,7 @@ TEST_CASE("drift: 48100 and 47900 Hz against 48000, 60 s") {
     }
 }
 
-TEST_CASE("the monitor is switched while both devices run") {
+TEST_CASE("the monitor is switched while both devices run" * doctest::skip(!kThreads)) {
     auto [audio, fake] = make({.threadedWorker = true});
     REQUIRE(audio);
     Capture* mic = openMic(*audio);

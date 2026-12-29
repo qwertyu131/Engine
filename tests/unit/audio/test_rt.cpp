@@ -36,7 +36,7 @@ private:
 };
 } // namespace
 
-TEST_CASE("queue: 10 million items, two threads, order kept, full means false") {
+TEST_CASE("queue: 10 million items, two threads, order kept, full means false" * doctest::skip(!kThreads)) {
     constexpr uint64_t kItems = 10'000'000;
     auto big = std::make_unique<rt::Spsc<uint64_t, 262144>>();
     auto queue = std::make_unique<rt::Spsc<uint64_t, 4096>>();
@@ -132,7 +132,7 @@ uint32_t wrongGroups(uint32_t kGroups) {
 }
 } // namespace
 
-TEST_CASE("queue: two threads never see a part of a group") {
+TEST_CASE("queue: two threads never see a part of a group" * doctest::skip(!kThreads)) {
     CHECK(wrongGroups<4096>(50'000) == 0);
     CHECK(wrongGroups<64>(500) == 0);
 }
@@ -187,8 +187,10 @@ TEST_CASE("frame ring: exact capacity, any piece size, order kept") {
     CHECK(ring.read(out.data(), 1) == 0);
     CHECK(std::equal(out.begin(), out.begin() + 2 * 580, in.begin()));
     CHECK(out[2 * 580] == -1.0f);
-    CHECK(wrongFrames(4099, 200'000) == 0);
-    CHECK(wrongFrames(97, 3'000) == 0);
+    if (eng::jobs::kThreads) { // a second thread writes
+        CHECK(wrongFrames(4099, 200'000) == 0);
+        CHECK(wrongFrames(97, 3'000) == 0);
+    }
 }
 
 TEST_CASE("the guard sees an allocation, a mutex wait is caught by the text check") {

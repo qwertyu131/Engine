@@ -81,11 +81,22 @@ TEST_CASE("bad descriptions are usage errors") {
 }
 
 TEST_CASE("test programs hold no hardware backend") {
+#ifdef __EMSCRIPTEN__ // the backend of the browser is there, but this program runs in Node, which has neither sound nor microphone
+    auto backend = createSystemBackend({});
+    REQUIRE(backend);
+    const auto opened = (*backend)->openOutput({.device = {}, .sampleRate = 48000, .channels = 2, .bufferMs = 20, .fn = nullptr, .user = nullptr});
+    REQUIRE_FALSE(opened);
+    CHECK(opened.error().exitCode == 3);
+    CHECK(opened.error().message == "audio: this program does not run in a browser with Web Audio");
+    CHECK((*backend)->devices(DeviceKind::Output).empty());
+    CHECK((*backend)->devices(DeviceKind::Input).empty());
+#else
     CHECK(ma_is_backend_enabled(ma_backend_null) == MA_TRUE);
     for (ma_backend b : {ma_backend_wasapi, ma_backend_dsound, ma_backend_winmm, ma_backend_coreaudio, ma_backend_pulseaudio,
                          ma_backend_alsa, ma_backend_aaudio, ma_backend_opensl}) {
         CHECK(ma_is_backend_enabled(b) == MA_FALSE);
     }
+#endif
 }
 
 TEST_CASE("version") {

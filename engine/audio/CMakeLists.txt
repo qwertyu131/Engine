@@ -84,8 +84,11 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin") # macOS; miniaudio loads Core Audio at run time
     list(APPEND ENG_AUDIO_SOURCES system/PermissionApple.mm)
     set_source_files_properties(system/PermissionApple.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+elseif(EMSCRIPTEN) # the devices are the browser's, through JavaScript of our own (Task 13)
+    list(REMOVE_ITEM ENG_AUDIO_SOURCES system/MaBackend.h system/MaBackend.cpp system/Permission.h)
+    list(APPEND ENG_AUDIO_SOURCES web/WebBackend.cpp web/audio_web.js web/audio_worklet.js)
 else()
-    message(FATAL_ERROR "ENG_AUDIO: this platform comes with plan F17 Tasks 12 (iOS) to 14; configure with -DENG_AUDIO=OFF")
+    message(FATAL_ERROR "ENG_AUDIO: this platform comes with plan F17 Tasks 12 (iOS) and 14; configure with -DENG_AUDIO=OFF")
 endif()
 
 # The two C files that hold a library and code of ours: the SYSTEM directory of the library turns its warnings off, ours are errors.
@@ -116,6 +119,12 @@ function(eng_add_audio_library name miniaudio)
     if(APPLE)
         set_target_properties(${name} PROPERTIES OBJCXX_STANDARD 23) # as cxx_std_23, for the .mm
         target_link_libraries(${name} PRIVATE "-framework AVFoundation" "-framework Foundation")
+    endif()
+    if(EMSCRIPTEN) # every program that links the library
+        set(js "${CMAKE_CURRENT_SOURCE_DIR}/web")
+        target_link_options(${name} INTERFACE "$<BUILD_INTERFACE:SHELL:--js-library \"${js}/audio_web.js\">")
+        set_property(TARGET ${name} APPEND PROPERTY INTERFACE_LINK_DEPENDS
+            "$<BUILD_INTERFACE:${js}/audio_web.js;${js}/audio_worklet.js>")
     endif()
     if(ENG_AUDIO_OPUS)
         target_link_libraries(${name} PRIVATE eng_opusfile)

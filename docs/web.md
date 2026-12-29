@@ -97,6 +97,20 @@ harness: CTest `web.harness` and `web.program`, or `node --test "tools/webtest/t
 `node --test tools/webtest/` finds no test and still passes. `tools/webtest/adapter_control.mjs` shows that
 `isFallbackAdapter` tells the hardware adapter from the software one.
 
+## Audio
+
+The presets build `engine::audio` (`docs/audio.md`, "In a browser"). Its JavaScript is `engine/audio/web/`, which every program that
+links the library gets as a `--js-library`.
+
+| Tests | Where | What runs |
+|---|---|---|
+| `unit.audio.*` (16 suites) | Node | the engine with the offline, null and scripted devices. Not there: miniaudio's own devices (`MA_NO_DEVICE_IO`), `audio_lab`; skipped: the cases of a second thread, and one of the processor's clock, because without threads a sleep is a busy loop; the case of the processor's denormal flag, which WebAssembly does not have |
+| `web.audio` | Firefox | `tests/web/audio/test_audio.mjs`: gesture, sound, microphone, permission, errors |
+| `web.audio.steady` | Firefox | 30 s of sound without a gap; it needs a quiet machine |
+
+No test makes a sound or opens a real microphone: `tests/web/audio/firefox.mjs` says how. A missing Firefox fails these tests, it does
+not skip them. The library adds 0.58 MB to the `.wasm` (0.26 MB with gzip) and 15 KB to the JavaScript (Release, with Opus).
+
 ## Waiting for a promise
 
 Rules with their measurements: plan F10 Task 11, "As built, Step 0". In short: a wait is legal only below `main` or a

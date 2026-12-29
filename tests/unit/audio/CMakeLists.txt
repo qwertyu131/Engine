@@ -60,6 +60,10 @@ if(ENG_ASAN AND MSVC)
     endforeach()
 endif()
 
+if(EMSCRIPTEN) # the rest are command line programs
+    return()
+endif()
+
 # The program of apps/audio_lab, and the same source without a hardware backend (run_audio_lab.py says which one a test may run).
 # The script sets ENG_AUDIO_NO_HARDWARE itself.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)

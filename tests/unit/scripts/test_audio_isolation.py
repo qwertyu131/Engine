@@ -80,7 +80,9 @@ class AudioIsolation(unittest.TestCase):
         self.assertEqual(references_to_audio(REPO), [])
 
     def test_only_the_test_variant_in_test_programs(self):
-        self.assertEqual(targets_linking(REPO / "tests", "engine::audio"), [CONSUMER][:consumer_exists(REPO)])
+        # tests/web/audio tests the backend of the browser, only in a web build. A page has the devices that the browser gives it,
+        # whatever it links; tests/web/audio/firefox.mjs starts one without speakers and with a fake microphone.
+        self.assertEqual(targets_linking(REPO / "tests", "engine::audio"), [CONSUMER][:consumer_exists(REPO)] + ["tests/web/audio"])
         self.assertEqual(targets_linking(REPO / "tests", "engine_audio_test"), ["tests/unit/audio"])
 
     def test_public_headers_name_no_third_party_type(self):

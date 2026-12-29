@@ -2,11 +2,13 @@
 
 A separate, optional library: playback, mixing, effects, 3D sound, offline rendering and the microphone. The renderer does not
 need it, and it does not need the renderer. Headers: `<engine/audio/*.h>`, namespace `eng::audio`, CMake target `engine::audio`,
-option `ENG_AUDIO` (ON on Windows and in the presets `linux-clang` and `macos-clang`, OFF elsewhere until that part is built). Version 0.10.0
+option `ENG_AUDIO` (ON on Windows and in the presets `linux-clang`, `macos-clang` and those of the web, OFF elsewhere until that
+part is built). Version 0.10.0
 (`<engine/audio/Version.h>`), counted apart from the renderer facade.
 
 **The microphone opens only in `Audio::openCapture`.** Creating an `Audio`, listing devices, reading the permission, asking for it
-(`requestMicrophone`) and loading an ini with a device name open nothing.
+(`requestMicrophone`) and loading an ini with a device name open nothing. One exception: a browser can only be asked by opening the
+microphone, so on the web `requestMicrophone` opens it and closes it at once when the user allows it.
 
 In a project that uses an installed package (`README.md`, "Use as a library"):
 
@@ -135,7 +137,7 @@ applies.
 | macOS | `NotAsked`, or `UsageDescriptionMissing`: see below | `NSMicrophoneUsageDescription` in `Info.plist`; with the hardened runtime also the entitlement `com.apple.security.device.audio-input` |
 | iOS (not built yet) | `NotAsked` | `NSMicrophoneUsageDescription` in `Info.plist` |
 | Android (not built yet) | `NotAsked` | `<uses-permission android:name="android.permission.RECORD_AUDIO"/>` in the manifest, and pass on the answer of the Activity |
-| Web (not built yet) | `NotAsked` or `Unknown` | serve the page by https or from localhost; start sound and ask for the microphone from a click |
+| Web | `NotAsked`, `Granted`, `Denied`; `Unknown` when the browser does not tell | serve the page by https or from localhost; start sound and ask for the microphone from a click: see "In a browser" |
 | Linux | `NotRequired` | nothing |
 
 `openCapture` never shows a prompt: in the state `NotAsked` it is an error that names `requestMicrophone`. A prompt that nobody answers
@@ -190,6 +192,34 @@ for (const eng::GraphEvent& e : renderer.takeGraphEvents(scene)) {
 **glTF.** No audio extension of glTF is read. `KHR_audio_graph` is still a proposal and `KHR_audio_emitter` only an open pull request;
 both wait until one is ratified. Sounds are attached by the host, as above.
 
+## In a browser
+
+The web build (`docs/web.md`) has the same interface. The library brings its JavaScript with it: a program that links `engine::audio`
+gets it at link time, there is no second file to serve. The sound goes through an AudioWorklet; there are no threads, no shared memory
+and no special HTTP headers.
+
+- **Gesture.** A browser plays nothing before the user has clicked or pressed a key. Until then `state()` is `Blocked` and the clock
+  stands. The first click or key press on the page starts the sound by itself, or call `resume()` from a handler of your own; then
+  `StateChanged` comes.
+- **https.** Without https (or localhost) a browser has neither AudioWorklet nor microphone: `NoDevice`, and `openCapture` ends with
+  `CaptureFailure::NotSecureContext`. A Content-Security-Policy must allow `blob:` in `script-src`, else the state is `NoDevice` too.
+- **Calls that wait.** While an export of your program is suspended (JSPI), nothing else may enter it. Wrap each call that you await:
+  `await Module.engAudioCall(() => Module._frame())`. The library then gives the sound its data right after the call. So a call that
+  waits longer than the queue is a gap in the sound, counted in `Stats::underruns`; so is a page that is busy for that long.
+- **Delay.** The queue holds 100 ms; a larger `bufferMs` raises it, up to 1 s.
+- **Devices.** A browser gives no names before the microphone was allowed, and no default device in the list; it moves the sound to
+  another device by itself. Firefox 162 cannot choose the output: `setOutputDevice` with an id is an error (exit code 3).
+- **Processing.** What the browser does to the microphone (`echo`, `noise`, `gain`) is in `Capture::appliedProcessing()`, as the browser
+  reports it.
+- **Recording** goes to the memory file system of the program; read it with `FS.readFile` and offer it as a download. It is lost with
+  the page.
+- **Hidden tabs.** Browsers do not call `requestAnimationFrame` in a hidden tab. Without `update` no stream is decoded, so a streamed
+  sound falls silent; sounds in memory go on.
+- **Your own graph.** `Module.engAudioSink = (context) => node` sends the sound to that node instead of the speakers.
+
+Tested in Firefox 162 on Windows, with its fake microphone and without speakers. **Not verified:** other browsers, phones, real
+devices (M9).
+
 ## Limits
 
 - Formats: WAV (8, 16, 24, 32-bit and float), FLAC, MP3, Ogg Vorbis (no floor 0, no chained files), Ogg Opus. The content decides, not
@@ -241,5 +271,5 @@ Lower the volume first. Recordings stay on this computer, in `Saved/Recordings/`
 | M6 | `--level`, speak | the meter follows |
 | M7 | Windows Settings, Privacy, Microphone: turn "Let desktop apps access your microphone" off; `--mic-status`, then `--record` | a refusal with the settings hint, exit 3. If the file is silent instead, note it |
 | M8 | with headphones: `--monitor` for 10 s | you hear yourself with a short delay, no crackling |
-| M9 | web page (when it exists): open, click, allow, record; reload and refuse | sound only after the click; a clear text after the refusal |
+| M9 | web page: build `audio_page` (`docs/web.md`), `node tests/web/audio/serve.mjs`, open the address, click, allow, record; reload and refuse | sound only after the click; a clear text after the refusal |
 | M10 | optional: Bluetooth headset during M5 | the recording works; the sound quality of the headset may drop (normal for Bluetooth) |

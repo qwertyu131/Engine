@@ -5,6 +5,9 @@
 #define MA_ENABLE_ONLY_SPECIFIC_BACKENDS
 #define MA_ENABLE_NULL
 #endif
+#if defined(__EMSCRIPTEN__) // the devices of a browser are web/WebBackend.cpp; miniaudio decodes and converts
+#define MA_NO_DEVICE_IO
+#endif
 #define MA_NO_ENGINE
 #define MA_NO_NODE_GRAPH
 #define MA_NO_RESOURCE_MANAGER

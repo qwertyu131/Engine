@@ -127,7 +127,7 @@ add_subdirectory(apps/headless)
 if(WIN32)
     add_subdirectory(apps/viewer)
 endif()
-if(ENG_AUDIO)
+if(ENG_AUDIO AND NOT EMSCRIPTEN) # a command line program; the browser has tests/web/audio/page.html
     add_subdirectory(apps/audio_lab)
 endif()
 
@@ -153,6 +153,8 @@ if(ENG_BUILD_TESTS)
     add_subdirectory(tests/unit)
     if(NOT EMSCRIPTEN) # they start programs; the browser runs come with plan F10 Tasks 12 and 15
         add_subdirectory(tests/golden)
+    elseif(ENG_AUDIO)
+        add_subdirectory(tests/web/audio)
     endif()
     if(WIN32)
         add_subdirectory(tests/viewer)

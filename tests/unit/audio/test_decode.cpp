@@ -31,6 +31,8 @@
 #include <windows.h>
 // after windows.h
 #include <psapi.h>
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten.h>
 #endif
 
 using namespace eng;
@@ -151,6 +153,8 @@ double processorSeconds() {
     REQUIRE(GetProcessTimes(GetCurrentProcess(), &created, &ended, &kernel, &user));
     const auto ticks = [](const FILETIME& t) { return uint64_t{t.dwHighDateTime} << 32 | t.dwLowDateTime; }; // of 100 ns
     return static_cast<double>(ticks(kernel) + ticks(user)) * 1e-7;
+#elif defined(__EMSCRIPTEN__) // and here too
+    return EM_ASM_DOUBLE({ const used = process.cpuUsage(); return (used.user + used.system) * 1e-6; });
 #else
     return static_cast<double>(std::clock()) / static_cast<double>(CLOCKS_PER_SEC);
 #endif
@@ -546,7 +550,7 @@ std::vector<uint8_t> vorbisHeaders(const VorbisSpec& spec) {
 
 } // namespace
 
-TEST_CASE("the limit of the hostile files counts work, not waiting") {
+TEST_CASE("the limit of the hostile files counts work, not waiting" * doctest::skip(!kThreads)) { // without threads a sleep is a busy loop
     const double start = processorSeconds();
     std::this_thread::sleep_for(std::chrono::milliseconds(1100));
     const double afterSleep = processorSeconds();
@@ -1222,7 +1226,7 @@ TEST_CASE("a device stream changes over when the mixer applies the seek, not bef
     CHECK(testAllocationsInCallback() == 0);
 }
 
-TEST_CASE("a device stream with its thread: nobody calls update") {
+TEST_CASE("a device stream with its thread: nobody calls update" * doctest::skip(!kThreads)) {
     registerCVars();
     CVarRegistry::get().set("au.Stream.BufferMs", "50", CVarSource::Code);
     auto [a, fake] = make({.threadedWorker = true});

@@ -5,8 +5,10 @@
 #include "FakeBackend.h"
 
 #include "audio/system/DevicePoll.h"
+#ifndef __EMSCRIPTEN__ // the browser has a backend of its own: tests/web/audio
 #include "audio/system/MaBackend.h"
 #include "audio/system/Permission.h"
+#endif
 #include "core/CVar.h"
 
 #include <atomic>
@@ -90,7 +92,7 @@ private:
 };
 
 // miniaudio's Null device runs in real time.
-bool waitFor(const std::function<bool()>& done, double seconds = 20) {
+[[maybe_unused]] bool waitFor(const std::function<bool()>& done, double seconds = 20) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
     while (!done()) {
         if (std::chrono::steady_clock::now() > end) {
@@ -108,7 +110,7 @@ struct Pulled {
     std::atomic<uint64_t> loudSamples{0}; // capture: samples that are not 0
 };
 
-OutputRequest outputInto(Pulled& pulled, std::string device = {}) {
+[[maybe_unused]] OutputRequest outputInto(Pulled& pulled, std::string device = {}) {
     return {.device = std::move(device),
             .sampleRate = 48000,
             .channels = 2,
@@ -228,7 +230,7 @@ TEST_CASE("the list changes twice between two polls to the same content: no even
     CHECK(audio->takeEvents().empty());
 }
 
-TEST_CASE("the list is read on the worker thread") {
+TEST_CASE("the list is read on the worker thread" * doctest::skip(!kThreads)) {
     auto [audio, fake] = make({.threadedWorker = true});
     REQUIRE(audio);
     fake->changeList({kOut1});
@@ -755,6 +757,7 @@ TEST_CASE("blocked and interrupted by the system") {
     CHECK(audio->state() == DeviceState::Suspended);
 }
 
+#ifndef __EMSCRIPTEN__
 // ------------------------------------------------------------------------------- MaBackend: the pure part
 
 TEST_CASE("captureFailure") {
@@ -794,6 +797,7 @@ TEST_CASE("device ids: text and back") {
     }
 }
 
+#endif
 TEST_CASE("ENG_AUDIO_NO_HARDWARE blocks the system backend") {
     const BlockHardware block("1");
     const auto a = Audio::create({});
@@ -803,6 +807,7 @@ TEST_CASE("ENG_AUDIO_NO_HARDWARE blocks the system backend") {
     CHECK_FALSE(createSystemBackend({}));
 }
 
+#ifndef __EMSCRIPTEN__
 TEST_CASE("the state of the microphone permission: asks nobody, opens nothing") {
     // The answer depends on the machine, so only the ways that cannot happen here are pinned.
     const auto permission = createMicrophonePermission({});
@@ -1176,6 +1181,7 @@ TEST_CASE("miniaudio Null: the microphone gives zeros, and only openCapture open
     CHECK(poll() == 0);
 }
 
+#endif // __EMSCRIPTEN__
 TEST_CASE("Output::Null: closeCapture drops the refusal that nobody has fetched") {
     const auto backend = createNullBackend(48000, 2);
     Pulled heard;
@@ -1188,6 +1194,7 @@ TEST_CASE("Output::Null: closeCapture drops the refusal that nobody has fetched"
     CHECK(events[0].type == BackendEvent::Type::Permission);
 }
 
+#ifndef __EMSCRIPTEN__
 TEST_CASE("miniaudio Null: a whole Audio, and an output id that is none") {
     const BlockHardware open("");
     auto created = createSystemBackend({});
@@ -1215,6 +1222,7 @@ TEST_CASE("miniaudio Null: a whole Audio, and an output id that is none") {
     CHECK(testAllocationsInCallback() == 0);
     CHECK(testLogLinesInCallback() == 0);
 }
+#endif
 
 TEST_SUITE_END();
 
