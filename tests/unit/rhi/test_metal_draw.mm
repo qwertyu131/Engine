@@ -443,8 +443,9 @@ TEST_CASE("metal: compute, render and blit encoders in one frame; vertex and pix
 
 } // TEST_SUITE
 
-// The HLSL shaders write no point size. Metal calls the size undefined then, and what the validation layer says about such a
-// draw is not documented, so this case has a process of its own (unit.rhi.metal_points).
+// The HLSL shaders write no point size; the msl target of shaderc adds size 1. Without it Metal calls the size undefined and
+// drew nothing. What the validation layer does then is not documented, so this case has a process of its own
+// (unit.rhi.metal_points).
 TEST_SUITE("rhi.metal.points") {
 
 TEST_CASE("metal: a point list draws one pixel per point") {
