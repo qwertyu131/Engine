@@ -348,7 +348,10 @@ Result<TextureHandle> D3D12Device::createTexture(const TextureDesc& desc, std::s
         // Attachments get their own heap: a placed one would need a clear, discard or copy before any other first use.
         ad.Flags = D3D12MA::ALLOCATION_FLAG_COMMITTED;
     }
-    const D3D12_RESOURCE_STATES state = init.empty() ? D3D12_RESOURCE_STATE_COMMON : D3D12_RESOURCE_STATE_COPY_DEST;
+    // Also with initial data: uploadTexture records COMMON -> COPY_DEST. GPU-based validation sometimes keeps the initial state of a
+    // texture after the upload has left it, and then reports the first draw that reads a texture made in COPY_DEST (error 1358;
+    // tests/unit/rhi/manual/gbv_initial_state.cpp shows it without the engine).
+    const D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
     if (const HRESULT hr = allocator_->CreateResource(&ad, &rd, state, optimized, &t.allocation, IID_NULL, nullptr);
         FAILED(hr)) {
         return std::unexpected(hrError("CreateResource (texture)", hr));
