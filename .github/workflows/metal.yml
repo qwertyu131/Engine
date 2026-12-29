@@ -335,6 +335,7 @@ jobs:
   # The newer Xcode (decision D2): everything compiles and links, nothing runs. No runner for this job = NOT RUN.
   build-macos-26:
     needs: msl
+    if: ${{ !startsWith(github.ref, 'refs/heads/lane/f13-gate-') }} # those runs need the macOS runners for `golden`
     runs-on: macos-26
     timeout-minutes: 45
     steps:
