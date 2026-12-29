@@ -446,7 +446,9 @@ jobs:
         run: python3 scripts/ci/golden_lavapipe.py --build-dir build/linux-clang --out-dir golden-out ${{ matrix.cases }}
       - name: The cause of the wider thresholds (full set only)
         if: ${{ !cancelled() && contains(matrix.cases, 'f08') && hashFiles('build/linux-clang/apps/headless/Debug/headless') != '' }}
-        run: python3 scripts/ci/golden_anisotropy.py --build-dir build/linux-clang --out-dir golden-out/anisotropy
+        run: >-
+          python3 scripts/ci/golden_anisotropy.py --build-dir build/linux-clang --out-dir golden-out/anisotropy
+          --case f08:sg.0.vulkan --case f08:sg.1.vulkan --case f08:sg.2.vulkan --case f08:sg.3.vulkan --case f08:sg.4.vulkan
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
