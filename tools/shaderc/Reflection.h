@@ -6,6 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <map>
@@ -54,6 +55,7 @@ struct Reflection {
     std::vector<Resource> resources; // sorted by (space, index, name)
     std::vector<VertexInput> vertexInputs;
     uint32_t renderTargets = 0; // fragment stage: highest SV_Target location + 1
+    std::array<uint32_t, 3> numthreads{}; // compute stage
 };
 
 // D3D register class of a resource kind: b (cbuffer), t (texture, storage_ro), s (sampler), u (storage_rw).
@@ -107,6 +109,8 @@ std::expected<void, std::string> checkExplicitRegisters(const Reflection& r, con
 //                  the linked program (block name "type_<name>") and calls glUniformBlockBinding
 //   storage block  the binding in the text: fragment 0..2, vertex 3..7, compute from 0
 //   storage image  the image unit in the text, from 0; compute shaders only
+// The msl target of a compute shader has "numthreads":[x,y,z] (plan F13 Task 6): Metal wants the thread group size at every
+// dispatch. The other targets do not record it, so their files stay as they were.
 // Web targets (GLSL ES and WGSL, plan F10 Task 4): textures get "dim":"2d"|"cube" and
 // "sample":"float"|"unfilterable-float"|"uint", samplers "nonFiltering":bool. WGSL textures always have both fields; on the
 // GLSL ES targets a type without a word has no field.

@@ -198,6 +198,25 @@ TEST_CASE("msl: the platform of the text (plan F13 Task 4b)") {
     }
 }
 
+TEST_CASE("msl: a compute shader records its thread group size; no other target or stage does (plan F13 Task 6)") {
+    const fs::path src = test::shaderSrc("test/compute_fill.hlsl");
+    for (Target t : test::hostTargets()) {
+        if (t == Target::GLSL_ES300) {
+            continue; // no compute shaders
+        }
+        CAPTURE(toString(t));
+        auto r = compile(request(src, "CSFill", Stage::Compute, t), test::tools());
+        REQUIRE_MESSAGE(r.has_value(), (r.has_value() ? std::string() : r.error()));
+        CHECK(r->reflection.contains("numthreads") == (t == Target::MSL));
+        if (t == Target::MSL) {
+            CHECK(r->reflection.at("numthreads") == nlohmann::json({64, 1, 1}));
+        }
+    }
+    auto vs = compile(request(test::triangleSrc(), "VSMain", Stage::Vertex, Target::MSL), test::tools());
+    REQUIRE(vs.has_value());
+    CHECK_FALSE(vs->reflection.contains("numthreads"));
+}
+
 TEST_CASE("source and output under a non-ASCII path with spaces") {
     const TempDir tmp; // of this process: another build tree may run the suite at the same time
     const fs::path dir = tmp.path() / u8"ç ğ ü test";

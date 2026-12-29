@@ -40,6 +40,7 @@ struct StageBinding {
     uint32_t set = 0, binding = 0;   // spirv targetBinding
     char registerClass = 0;          // dxbc targetBinding: 'b' | 't' | 's' | 'u'
     uint32_t registerSlot = 0;
+    uint32_t mslIndex = 0;           // msl targetBinding: buffer, texture or sampler argument index
 };
 
 struct BindGroupLayoutEntry {

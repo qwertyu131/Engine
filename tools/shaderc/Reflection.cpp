@@ -110,6 +110,11 @@ std::expected<Reflection, std::string> reflectSpirv(const std::vector<uint32_t>&
                 }
             }
         }
+        if (stage == Stage::Compute) {
+            for (uint32_t i = 0; i < 3; ++i) {
+                out.numthreads[i] = comp.get_execution_mode_argument(spv::ExecutionModeLocalSize, i);
+            }
+        }
         if (stage == Stage::Vertex) {
             std::map<uint32_t, std::string> semanticByLocation;
             if (semantics) {
@@ -353,6 +358,9 @@ nlohmann::json toJson(const Reflection& r, Stage stage, const std::string& entry
     if (stage == Stage::Fragment) {
         // Highest SV_Target + 1: D3D11 pixel-shader UAV slots start here (UAVStartSlot, plan F2 Task 4).
         j["renderTargets"] = r.renderTargets;
+    }
+    if (stage == Stage::Compute && target == Target::MSL) {
+        j["numthreads"] = r.numthreads;
     }
     return j;
 }

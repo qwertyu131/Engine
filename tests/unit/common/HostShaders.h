@@ -19,11 +19,18 @@ inline constexpr bool kD3DShaders = false;
 inline constexpr std::array<const char*, 1> kShaderTargets = {"spirv"};
 #endif
 
+// The backend of a test that needs any one library.
+#ifdef __APPLE__
+inline constexpr rhi::Backend kHostBackend = rhi::Backend::Metal;
+#else
+inline constexpr rhi::Backend kHostBackend = rhi::Backend::Vulkan;
+#endif
+
 constexpr bool hasShaders(rhi::Backend b) {
 #ifdef __APPLE__
     return b == rhi::Backend::Metal;
 #else
-    return b == rhi::Backend::Vulkan || kD3DShaders;
+    return b == rhi::Backend::Vulkan || (kD3DShaders && (b == rhi::Backend::D3D11 || b == rhi::Backend::D3D12));
 #endif
 }
 

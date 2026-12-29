@@ -11,6 +11,7 @@
 //   - readback images are RGBA8, rows top-down.
 #include <engine/rhi/Types.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -200,6 +201,7 @@ struct ShaderReflection {
     uint32_t renderTargets = 0; // pixel shader: highest SV_Target + 1 (D3D11 UAVStartSlot), else 0
     std::vector<ReflectedResource> resources;
     std::vector<ReflectedVertexInput> vertexInputs;
+    std::array<uint32_t, 3> numthreads{}; // msl compute: threads per group, which Metal wants at every dispatch; else zeros
 };
 
 // A compiled shader as ShaderLibrary loads it: blob + parsed reflection.

@@ -163,6 +163,12 @@ Result<ShaderReflection> parseShaderReflection(std::span<const uint8_t> json, st
         r.dxbcPath = j.value("dxbcPath", std::string());
         r.shaderModel = j.value("shaderModel", std::string());
         r.renderTargets = j.value("renderTargets", 0u);
+        if (const auto n = j.find("numthreads"); n != j.end()) {
+            if (!n->is_array() || n->size() != 3) {
+                throw std::runtime_error("numthreads is not an array of 3");
+            }
+            r.numthreads = n->get<std::array<uint32_t, 3>>();
+        }
         for (const auto& jr : j.at("resources")) {
             ReflectedResource x;
             x.name = jr.at("name").get<std::string>();
