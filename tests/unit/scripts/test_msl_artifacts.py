@@ -180,7 +180,7 @@ class LimitsTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def shader(self, *resources: tuple[str, str, int, int], text: str | None = None, name: str = "a") -> None:
+    def shader(self, *resources: tuple[str, str, int, int], text: str | None = None, name: str = "a", listed: bool = True) -> None:
         """One output of compile_shaders.py --library; resources = (name, kind, mslIndex, arraySize)."""
         out = self.lib / name / "msl" / "default"
         out.mkdir(parents=True, exist_ok=True)
@@ -191,6 +191,12 @@ class LimitsTest(unittest.TestCase):
         (out / f"{name}.PSMain.msl.refl.json").write_text(json.dumps({"resources": [
             {"name": n, "kind": k, "arraySize": c, "targetBinding": {"mslIndex": i}} for n, k, i, c in resources]}),
             encoding="utf-8")
+        summary = self.lib / "summary.json"
+        items = json.loads(summary.read_text(encoding="utf-8"))["items"] if summary.exists() else []
+        item = {"target": "msl", "status": "pendingCi", "output": f"{name}/msl/default/{name}.PSMain.msl.metal"}
+        if listed and item not in items:
+            items.append(item)
+        summary.write_text(json.dumps({"items": items}), encoding="utf-8")
 
     def limits(self) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
@@ -229,6 +235,25 @@ class LimitsTest(unittest.TestCase):
         # RWTexture: storage_rw in the reflection, a texture argument in MSL.
         self.shader(("dst", "storage_rw", 0, 1), text="texture2d<float, access::write> dst [[texture(0)]]")
         self.assertEqual(self.limits()[0], 0)
+
+    def test_a_buffer_and_an_rwtexture_with_the_same_index(self) -> None:
+        # Buffers and textures count separately, so both start at 0.
+        text = "p [[buffer(0)]], texture2d<float, access::write> dst [[texture(0)]]"
+        self.shader(("dst", "storage_rw", 0, 1), ("p", "cbuffer", 0, 1), text=text)
+        self.assertEqual(self.limits()[0], 0, self.limits()[2])
+        self.shader(("dst", "storage_rw", 0, 1), ("p", "cbuffer", 0, 1), text="p [[buffer(0)]]")
+        rc, _, err = self.limits()
+        self.assertEqual(rc, 1)
+        self.assertIn("a.PSMain default: texture(0) is in the reflection only", err)
+
+    def test_only_the_files_of_summary_json_count(self) -> None:
+        self.shader(("r", "cbuffer", 0, 1))
+        self.shader(("old", "cbuffer", 27, 1), name="removed", listed=False)  # of an earlier build
+        rc, out, err = self.limits()
+        self.assertEqual(rc, 0, err)
+        self.assertIn("limits of 1 files", out)
+        (self.lib / "summary.json").unlink()
+        self.assertEqual(self.limits()[0], 2)
 
     def test_no_files_or_a_missing_reflection_is_exit_2(self) -> None:
         self.assertEqual(self.limits()[0], 2)

@@ -13,11 +13,12 @@ the same text checks the language subset only, not iOS-specific codegen choices.
 
     python scripts/check_metal.py --limits <library out> [--limits <library out>...]
 On any platform, without Apple's compiler (plan F13 Task 4): the argument indices of every *.metal below <library out>
-(scripts/compile_shaders.py --library ... --targets msl) fit the direct binding of the Metal backend. The indices come from
-"mslIndex" of the reflection next to the file, the last element of an array counts, and the text must name the same ones.
+(scripts/compile_shaders.py --library ... --targets msl) fit the direct binding of the Metal backend. Every summary.json at
+or below <library out> names the files; what an earlier build left there does not count. The indices come from "mslIndex" of
+the reflection next to the file, the last element of an array counts, and the text must name the same ones.
 
-Exit codes: 0 all passed, 1 any compile failure or an index over a limit, 2 usage error / no .metal files / no reflection /
-xcrun not found.
+Exit codes: 0 all passed, 1 any compile failure or an index over a limit, 2 usage error / no .metal files / no summary.json or
+reflection / xcrun not found.
 Stdlib only.
 """
 from __future__ import annotations
@@ -53,7 +54,15 @@ def metal_command(xcrun: str, sdk: str, std: str, src: Path, air: Path) -> list[
 
 
 def check_limits(libraries: list[Path]) -> int:
-    files = sorted(f for lib in libraries for f in lib.rglob("*.metal"))
+    files = []
+    for summary in sorted(s for lib in libraries for s in lib.rglob("summary.json")):
+        try:
+            files += [summary.parent / it["output"] for it in json.loads(summary.read_text(encoding="utf-8"))["items"]
+                      if it["target"] == "msl" and it["status"] != "failed"]
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print(f"check_metal: {summary}: {e!r}", file=sys.stderr)
+            return 2
+    files.sort()
     if not files:
         print(f"check_metal: no .metal files in {', '.join(map(str, libraries))}", file=sys.stderr)
         return 2
@@ -66,9 +75,9 @@ def check_limits(libraries: list[Path]) -> int:
             in_text = {(table, int(i)) for table, i in ARGUMENT.findall(f.read_text(encoding="utf-8"))}
             resources = json.loads(refl.read_text(encoding="utf-8"))["resources"]
             in_reflection = set()
-            for r in resources:
+            for r in sorted(resources, key=lambda r: r["kind"] == "storage_rw"):  # last: the others say what is left
                 table, index = TABLES[r["kind"]], r["targetBinding"]["mslIndex"]
-                if r["kind"] == "storage_rw" and ("buffer", index) not in in_text:
+                if r["kind"] == "storage_rw" and ("buffer", index) not in in_text - in_reflection:
                     table = "texture"  # RWTexture
                 in_reflection.add((table, index))
                 last = index + max(r["arraySize"], 1) - 1

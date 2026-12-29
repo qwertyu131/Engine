@@ -442,7 +442,7 @@ endif()
 
 # Plan F13 Task 5: a wrong Metal call ends the program with exit code 4 and the text of the validation layer.
 if(ENG_RHI_METAL)
-    add_test(NAME headless.metal_validation_exit
+    add_test(NAME headless.metal_validation_exit CONFIGURATIONS Debug # a Release build has no --metal-validation-selftest
              COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:headless> -DEXPECT=4 -DWORK=${work}/headless_metal_validation_exit
                      "-DEXPECT_IN_OUTPUT=renderPipelineState must be set"
                      "-DEXPECT_REGEX=abort while Metal API validation is on"

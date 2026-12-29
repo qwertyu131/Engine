@@ -84,6 +84,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build clang-20 spirv-tools
+          clang++-20 --version; ninja --version; spirv-val --version # of the image's package source, not pinned
           for i in 1 2 3; do python3 scripts/fetch_shader_tools.py && exit 0; sleep $((i * 20)); done; exit 1
       - name: Configure
         run: |
@@ -166,7 +167,7 @@ jobs:
             python3 scripts/ci_annotate_failures.py --build-log "$log"
             failed=$(grep '^FAIL' "$log" | head -40 || true)
             [ -z "$failed" ] || echo "::error title=metallib $sdk::${failed//$'\n'/%0A}"
-            warnings=$(grep -o 'warning: .*' "$log" | sort | uniq -c | sort -rn | cut -c1-200 | head -15 || true)
+            warnings=$(grep -o 'warning: .*' "$log" | sort | uniq -c | sort -rn | cut -c1-200 || true)
             echo "::notice title=metallib::$(tail -1 "$log"); $(grep -c 'warning:' "$log" || true) warnings%0A${warnings//$'\n'/%0A}"
           done
           exit "$code"
@@ -270,7 +271,7 @@ jobs:
         if: ${{ !cancelled() && hashFiles('build.log') != '' }}
         run: |
           grep -E '^(macosx: PASS|pack msl|budget msl)' build.log | sed 's/^/::notice title=msl.shaderpack::/' || true
-          warnings=$(grep -oE '\.metal:.* warning: .*' build.log | sed 's/^.* warning: //' | sort | uniq -c | sort -rn | cut -c1-200 | head -15 || true)
+          warnings=$(grep -oE '\.metal:.* warning: .*' build.log | sed 's/^.* warning: //' | sort | uniq -c | sort -rn | cut -c1-200 || true)
           echo "::notice title=warnings of the Metal compiler::${warnings//$'\n'/%0A}"
 
   # Every test that the Linux CPU build registers ran on macOS too.

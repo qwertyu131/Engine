@@ -35,6 +35,7 @@ struct MetalFeatures {
     bool rayTracing = false;           // supportsRaytracing
     bool argumentBuffersTier2 = false; // argumentBuffersSupport
     uint32_t sampleCounts = 1;         // bit n = 2^n samples (DeviceCaps::msaaSampleCounts)
+    uint32_t mslMajor = 0, mslMinor = 0; // newest shading language of the system (MTLCompileOptions)
 };
 
 MetalFeatures readFeatures(id<MTLDevice> device);

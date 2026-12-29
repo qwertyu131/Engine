@@ -124,10 +124,13 @@ TEST_CASE("capsFrom: tier 2 with Mac2 or Apple4, no Metal3 family needed; exit 3
     CHECK(old.error().exitCode == 3);
     CHECK(old.error().message == "metal: 'old' has neither family Mac2 nor Apple4");
 
-    const DeviceCaps c = *capsFrom({.mac2 = true, .bc = false, .osMajor = 15, .name = "x", .sampleCounts = 7});
+    const DeviceCaps c =
+        *capsFrom({.mac2 = true, .bc = false, .osMajor = 15, .name = "x", .sampleCounts = 7, .mslMajor = 3, .mslMinor = 2});
     CHECK((c.backend == Backend::Metal));
     CHECK(c.adapterName == "x");
-    CHECK(c.apiVersion.find("15") != std::string::npos);
+    CHECK(c.apiVersion == "MSL 3.2, system 15, families Mac2"); // no word about the family Metal3
+    CHECK(capsFrom({.apple4 = true, .apple7 = true, .osMajor = 16, .mslMajor = 3})->apiVersion ==
+          "MSL 3.0, system 16, families Apple4 Apple7");
     CHECK_FALSE(c.software);
     CHECK_FALSE(c.bc);
     CHECK_FALSE(c.bc6h7);
@@ -148,6 +151,7 @@ TEST_CASE("capsFrom: tier 2 with Mac2 or Apple4, no Metal3 family needed; exit 3
     CHECK(c.format(Format::RGBA8_UINT) == FormatCaps{true, false, true, false, false, true, false});
     CHECK(c.format(Format::D24_UNORM_S8_UINT) == FormatCaps{});
     CHECK(capsFrom({.mac2 = true, .float32Filter = true})->format(Format::RGBA32_FLOAT).mipGen);
+    CHECK(capsFrom({.apple4 = true})->format(Format::RGBA32_FLOAT).blend); // Metal Feature Set Tables, see formatCaps
     // docs/caps and headless --dump-caps.
     auto back = capsFromJson(capsToJson(c, "a note"));
     REQUIRE_MESSAGE(back.has_value(), (back ? std::string() : back.error().message));
@@ -187,6 +191,8 @@ TEST_CASE("the device: validation layer active, tier 2, native handles") {
     const bool sameDevice = ((__bridge id<MTLCommandQueue>)h.metalQueue).device == mtl;
     CHECK(sameDevice);
     CHECK(dev->caps().tier == 2);
+    CHECK(dev->caps().apiVersion.starts_with("MSL "));
+    CHECK(dev->caps().apiVersion[4] >= '3'); // the shader libraries need MSL 3.0
     CHECK(dev->caps().adapterName == std::string(mtl.name.UTF8String));
     CHECK_FALSE(dev->caps().software);
     CHECK(dev->validationErrorCount() == 0);

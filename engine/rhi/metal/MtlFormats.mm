@@ -26,6 +26,9 @@ MetalFeatures readFeatures(id<MTLDevice> device) {
     m.float32Filter = device.supports32BitFloatFiltering;
     m.rayTracing = device.supportsRaytracing;
     m.argumentBuffersTier2 = device.argumentBuffersSupport == MTLArgumentBuffersTier2;
+    const auto language = static_cast<uint64_t>([[MTLCompileOptions alloc] init].languageVersion); // default: the newest
+    m.mslMajor = static_cast<uint32_t>(language >> 16);
+    m.mslMinor = static_cast<uint32_t>(language & 0xFFFF);
     m.sampleCounts = 0;
     for (uint32_t n = 0; n < 4; ++n) {
         if ([device supportsTextureSampleCount:1u << n]) {
@@ -138,6 +141,8 @@ FormatCaps formatCaps(Format f, const MetalFeatures& m) {
     case Format::R32_FLOAT:
     case Format::RG32_FLOAT:
     case Format::RGBA32_FLOAT:
+        // "Texture capabilities by pixel format" in https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf (October 23,
+        // 2026): R32Float, RG32Float and RGBA32Float blend on every family from Apple2 on. The table has no column for Mac2.
         c.render = c.blend = true;
         c.filter = m.float32Filter;
         break;
@@ -164,7 +169,9 @@ Result<DeviceCaps> capsFrom(const MetalFeatures& m) {
     DeviceCaps c;
     c.backend = Backend::Metal;
     c.tier = 2;
-    c.apiVersion = std::format("Metal 3, system {}", m.osMajor);
+    // Only what was queried: the paravirtual device runs MSL 3 and denies the family Metal3.
+    c.apiVersion = std::format("MSL {}.{}, system {}, families{}{}{}", m.mslMajor, m.mslMinor, m.osMajor, m.mac2 ? " Mac2" : "",
+                               m.apple4 ? " Apple4" : "", m.apple7 ? " Apple7" : "");
     c.adapterName = m.name;
     c.vendorId = m.apple4 ? 0x106B : 0; // Metal reports none; an Apple family is Apple's GPU
     c.maxTexture2D = 16384;
