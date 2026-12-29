@@ -21,6 +21,9 @@
 #endif
 #include <objbase.h>
 #endif
+#ifdef __APPLE__
+#include <TargetConditionals.h> // TARGET_OS_IPHONE
+#endif
 
 namespace eng::audio {
 namespace {
@@ -57,6 +60,12 @@ int hexDigit(char c) {
 bool likeCoreAudio(ma_backend backend) {
     return backend == ma_backend_coreaudio || backend == ma_backend_null;
 }
+
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+constexpr bool kListHasDefault = false; // miniaudio marks none there and ignores the id
+#else
+constexpr bool kListHasDefault = true;
+#endif
 
 constexpr double kPermissionSeconds = 1; // how often the permission is looked at while the microphone is open
 
@@ -122,15 +131,20 @@ public:
         return init(context, config);
     }
 
-    ma_result start() {
-        stoppedItself_ = false;
+    ma_result start() { // not when it is lost
         gate_ = true;
         started_ = true;
         return ma_device_start(&device_);
     }
     // After it no callback runs. miniaudio promises that too, but its stop does not wait when the device had stopped on its own
     // before (the signal of that stop is still set), and Core Audio and AAudio rebuild and start a rerouted device by themselves.
+    //
+    // A device that has stopped on its own stays lost and must not start again: with that signal the next ma_device_stop would clear
+    // the counters of the buffer beside the device's thread, and a start after it would find the device still stopping.
     void stop() {
+        if (lost()) {
+            stoppedItself_ = true;
+        }
         started_ = false;
         gate_ = false;
         ma_device_stop(&device_);
@@ -138,7 +152,7 @@ public:
     }
 
     // Did the device stop without us?
-    bool lost() const { return started_ && (ma_device_get_state(&device_) == ma_device_state_stopped || stoppedItself_); }
+    bool lost() const { return stoppedItself_ || (started_ && ma_device_get_state(&device_) == ma_device_state_stopped); }
     bool takeRerouted() { return rerouted_.exchange(false); }
     ma_device* handle() { return &device_; }
     std::string outputName() {
@@ -265,7 +279,10 @@ public:
         if (request.device.empty() && likeCoreAudio(context_.backend)) {
             // By its id, so that miniaudio does not move it (decision D36): it disposes the audio unit first, and when the next
             // default does not open, it goes on with the disposed one. AudioDevices.cpp moves the output, as on WASAPI.
-            id = defaultId(DeviceKind::Output); // none: there is nothing to open, and miniaudio says so
+            id = defaultId(DeviceKind::Output);
+            if (!id && kListHasDefault) {
+                return outputError(MA_NO_DEVICE); // without an id miniaudio would move it; the engine tries again with the list
+            }
         }
         auto device = std::make_unique<Device>();
         ma_result result = device->open(context_, request, id ? &*id : nullptr);
@@ -335,8 +352,8 @@ public:
         }
     }
     void resume() override {
-        if (std::exchange(suspended_, false) && output_ && output_->start() != MA_SUCCESS) {
-            loseOutput(); // it went away meanwhile
+        if (std::exchange(suspended_, false) && output_ && (output_->lost() || output_->start() != MA_SUCCESS)) {
+            loseOutput(); // it went away meanwhile, or before
         }
     }
 

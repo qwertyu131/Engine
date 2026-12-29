@@ -900,6 +900,101 @@ long processHandles() { // threads, events and semaphores are handles
 
 } // namespace
 
+namespace {
+
+// What the system has, for the context of a backend from createSystemBackend: `devices` then runs on this list.
+struct ScriptedSystem {
+    explicit ScriptedSystem(IBackend& backend) {
+        Pulled pulled;
+        REQUIRE(backend.openOutput(outputInto(pulled)));
+        context_ = openDevice(backend, DeviceKind::Output)->pContext;
+        backend.closeOutput();
+        context_->callbacks.onContextEnumerateDevices = [](ma_context* context, ma_enum_devices_callback_proc add, void* user) {
+            for (const auto& [type, info] : list) {
+                if (!add(context, type, &info, user)) {
+                    break;
+                }
+            }
+            return MA_SUCCESS;
+        };
+        list.clear();
+    }
+
+    void call(ma_backend backend) { context_->backend = backend; } // the list and the ids look at it
+    static void add(ma_device_type type, const char* name, bool isDefault, const char* alsa = "") {
+        ma_device_info info;
+        std::memset(&info, 0, sizeof(info));
+        std::memcpy(info.name, name, std::strlen(name));
+        std::memcpy(info.id.alsa, alsa, std::strlen(alsa));
+        info.isDefault = isDefault;
+        list.emplace_back(type, info);
+    }
+
+    static inline std::vector<std::pair<ma_device_type, ma_device_info>> list;
+
+private:
+    ma_context* context_ = nullptr; // of the backend, and gone with it
+};
+
+} // namespace
+
+TEST_CASE("miniaudio Null, called ALSA: the lists do not have the device that throws the sound away") {
+    const BlockHardware open("");
+    auto created = createSystemBackend({});
+    REQUIRE(created);
+    IBackend& backend = **created;
+    ScriptedSystem system(backend);
+    for (const ma_device_type type : {ma_device_type_playback, ma_device_type_capture}) {
+        system.add(type, "Discard all samples", false, "null");
+        system.add(type, "Real", true, "hw:0,0");
+    }
+    system.call(ma_backend_alsa);
+    const std::vector<DeviceInfo> lists[] = {backend.devices(DeviceKind::Output), backend.devices(DeviceKind::Input)};
+    system.call(ma_backend_pulseaudio); // there it is a name like any other
+    CHECK(backend.devices(DeviceKind::Output).size() == 2);
+    system.call(ma_backend_null); // miniaudio asserts it at the end
+    for (const auto& list : lists) {
+        REQUIRE(list.size() == 1);
+        CHECK(list[0].name == "Real");
+    }
+}
+
+// Opened without an id, miniaudio would move the output itself (plan F17, D36).
+TEST_CASE("miniaudio Null: a list without a default output opens nothing, as for the microphone") {
+    const BlockHardware open("");
+    auto created = createSystemBackend({});
+    REQUIRE(created);
+    IBackend& backend = **created;
+    ScriptedSystem system(backend);
+    Pulled pulled, heard;
+    std::vector<BackendEvent> events;
+    for (int outputs = 0; outputs < 2; ++outputs) { // none at all, then one that is not the default
+        CAPTURE(outputs);
+        const auto r = backend.openOutput(outputInto(pulled));
+        REQUIRE_FALSE(r);
+        CHECK(r.error().exitCode == 3);
+        CHECK(openDevice(backend, DeviceKind::Output) == nullptr);
+        REQUIRE(backend.openCapture(captureInto(heard)));
+        events.clear();
+        backend.poll(0, events);
+        REQUIRE(events.size() == 1);
+        CHECK(events[0].failure == CaptureFailure::NoDevice);
+        system.add(ma_device_type_playback, "Not the default", false);
+        system.add(ma_device_type_capture, "Not the default", false);
+    }
+    CHECK(pulled.frames == 0);
+    CHECK(backend.openOutput(outputInto(pulled, "null:00"))); // by its id it opens
+    backend.closeOutput();
+
+    auto audio = createWithBackend({.bufferMs = 5}, std::move(*created), false); // the engine waits for a default
+    REQUIRE(audio);
+    CHECK((*audio)->state() == DeviceState::NoDevice);
+    system.list.front().second.isDefault = MA_TRUE;
+    updates(**audio, 130);
+    CHECK((*audio)->state() == DeviceState::Running);
+    (*audio)->suspend();
+}
+
 TEST_CASE("miniaudio Null: opens, runs, stops and closes 100 times within 60 s, without a leak") {
     const BlockHardware open("");
     liveBlocks = 0;
@@ -1115,6 +1210,57 @@ TEST_CASE("miniaudio Null: suspend and resume") {
     backend.closeOutput();
     backend.suspend();
     backend.resume();
+}
+
+// The signal of such a stop stays in the ma_device. After suspend and resume the next ma_device_stop would take it, not wait, and
+// write beside the thread of the device. So a device that stopped by itself is never started again.
+TEST_CASE("miniaudio Null: a device that stopped by itself before suspend is lost, not started again") {
+    static std::atomic<bool> unplugged;
+    static decltype(ma_backend_callbacks::onDeviceWrite) nullWrite;
+    const BlockHardware open("");
+    auto created = createSystemBackend({});
+    REQUIRE(created);
+    IBackend& backend = **created;
+    ScriptedSystem system(backend);
+    system.add(ma_device_type_playback, "Output", true);
+    Pulled pulled;
+    REQUIRE(backend.openOutput(outputInto(pulled)));
+    ma_context& context = *openDevice(backend, DeviceKind::Output)->pContext;
+    backend.closeOutput();
+    nullWrite = context.callbacks.onDeviceWrite;
+    context.callbacks.onDeviceWrite = [](ma_device* d, const void* frames, ma_uint32 count, ma_uint32* written) {
+        return unplugged ? MA_IO_ERROR : nullWrite(d, frames, count, written);
+    };
+    for (const bool polledWhileSuspended : {true, false}) {
+        CAPTURE(polledWhileSuspended);
+        unplugged = false;
+        const uint64_t before = pulled.frames;
+        REQUIRE(backend.openOutput(outputInto(pulled)));
+        CHECK(waitFor([&] { return pulled.frames > before; }));
+        unplugged = true;
+        ma_device* device = openDevice(backend, DeviceKind::Output);
+        REQUIRE(waitFor([&] { return ma_device_get_state(device) == ma_device_state_stopped; }));
+        std::this_thread::sleep_for(std::chrono::milliseconds(20)); // its signal comes right after the state
+        unplugged = false;                                          // it would start again
+
+        std::vector<BackendEvent> events;
+        backend.suspend();
+        if (polledWhileSuspended) {
+            backend.poll(0, events);
+        }
+        backend.resume();
+        device = openDevice(backend, DeviceKind::Output);
+        CHECK(device == nullptr);
+        if (device) { // what goes wrong then: ma_device_stop returns while the device still stops
+            const uint64_t at = pulled.frames;
+            CHECK(waitFor([&] { return pulled.frames > at; }));
+            backend.suspend();
+            CHECK(ma_device_get_state(device) == ma_device_state_stopped);
+        }
+        backend.poll(0, events);
+        REQUIRE(events.size() == 1);
+        CHECK(events[0].type == BackendEvent::Type::OutputStopped);
+    }
 }
 
 // miniaudio's stop returns too early when the device had stopped by itself before: the signal of that stop is still there.
