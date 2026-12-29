@@ -7,6 +7,8 @@ Everything is pinned in third_party/tools/tools.lock.json (committed; the rest o
 is git-ignored):
     dxc          official DirectXShaderCompiler release zip (tag + url + sha256)
                  -> third_party/tools/dxc/bin/x64/{dxc.exe,dxcompiler.dll,dxil.dll}
+    dxc-linux    the Linux archive of the same release, used on Linux instead of "dxc" (plan F12 Task 3)
+                 -> third_party/tools/dxc-linux/{bin/dxc,lib/libdxcompiler.so,lib/libdxil.so}
     dawn         Dawn repo + exact commit. Tint's CLI is built from it with only the SPIR-V reader and
                  the WGSL writer/reader (the WGSL reader is what lets `tint` validate WGSL). Dawn's own
                  sub-dependencies are taken from the DEPS file of that exact commit (only the ones the
@@ -16,6 +18,9 @@ is git-ignored):
 
 Not downloaded (found on the machine): spirv-val + glslangValidator from $VULKAN_SDK/Bin, fxc.exe from
 Windows SDK 10.0.26100 (bin/x64).
+
+Linux: shaderc compiles the spirv and msl targets only, so the tools are dxc-linux and spirv-val (from $VULKAN_SDK/bin or
+PATH; Ubuntu package spirv-tools). Tint is not built there: --only tint is a usage error.
 
 MAX_PATH (plan F2 Task 1): Dawn's source tree and MSBuild intermediates exceed 260 characters under a
 deep checkout (MSB6003 DirectoryNotFoundException). The Dawn checkout + build therefore go to
@@ -46,7 +51,9 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Mapping, TextIO
 
@@ -106,14 +113,26 @@ TINT_CMAKE_OPTIONS = [
 ]
 TINT_TARGET = "tint_cmd_tint_cmd"
 
-TOOL_NAMES = ["dxc", "tint", "spirv-val", "glslangValidator", "fxc"]
+
+@dataclass(frozen=True)
+class DxcBuild:
+    name: str  # key in tools.lock.json and directory under third_party/tools
+    exe: str
+    files: tuple[str, ...]  # must be in the archive
+
+
+DXC_BUILDS = {  # by sys.platform
+    "win32": DxcBuild("dxc", "bin/x64/dxc.exe", ("bin/x64/dxc.exe", "bin/x64/dxcompiler.dll", "bin/x64/dxil.dll")),
+    "linux": DxcBuild("dxc-linux", "bin/dxc", ("bin/dxc", "lib/libdxcompiler.so", "lib/libdxil.so")),
+}
+TOOL_NAMES = {"win32": ["dxc", "tint", "spirv-val", "glslangValidator", "fxc"], "linux": ["dxc", "spirv-val"]}
 
 Runner = Callable[[list[str], Path], str]
 
 
 class ToolNotFound(FetchError):
-    def __init__(self, name: str):
-        super().__init__(f"tool not found: {name} (run scripts/fetch_shader_tools.py)")
+    def __init__(self, name: str, how: str = "run scripts/fetch_shader_tools.py"):
+        super().__init__(f"tool not found: {name} ({how})")
         self.name = name
 
 
@@ -205,7 +224,11 @@ class ShaderToolsFetcher:
     def __init__(self, root: Path = DEFAULT_ROOT, lock_path: Path | None = None, git=run_git,
                  download=http_download, run: Runner = run_cmd, log: Callable[[str], None] = print,
                  env: Mapping[str, str] | None = None, cmake: str | None = None,
-                 build_dir: Path | None = None):
+                 build_dir: Path | None = None, host: str = sys.platform):
+        if host not in DXC_BUILDS:
+            raise FetchError(f"no shader tools for the host '{host}' (only {', '.join(DXC_BUILDS)})")
+        self.host = host
+        self.dxc_build = DXC_BUILDS[host]
         self.root = Path(root)
         # Dawn checkout + build location (None: <root>/src/dawn and <root>/build/dawn).
         self.build_dir = Path(build_dir) if build_dir else None
@@ -225,10 +248,14 @@ class ShaderToolsFetcher:
 
     @property
     def dxc_dir(self) -> Path:
-        return self.root / "dxc"
+        return self.root / self.dxc_build.name
+
+    @property
+    def dxc_exe(self) -> Path:
+        return self.dxc_dir / self.dxc_build.exe
 
     def _dxc_paths(self) -> tuple[Path, Path]:
-        url = self.lock["dxc"]["url"]
+        url = self.lock[self.dxc_build.name]["url"]
         archive = self.root / "downloads" / url.rsplit("/", 1)[-1]
         return archive, archive.with_name(archive.name + ".part")
 
@@ -237,29 +264,33 @@ class ShaderToolsFetcher:
             ok = (self.dxc_dir / ".archive-sha256").read_text(encoding="utf-8").strip() == sha
         except OSError:
             return False
-        return ok and all((self.dxc_dir / "bin" / "x64" / n).is_file() for n in ("dxc.exe", "dxcompiler.dll", "dxil.dll"))
+        return ok and all((self.dxc_dir / n).is_file() for n in self.dxc_build.files)
 
     def _dxc_extract(self, archive: Path, sha: str) -> None:
-        tmp = self.dxc_dir.with_name("dxc.tmp")
+        tmp = self.dxc_dir.with_name(self.dxc_build.name + ".tmp")
         rmtree_force(tmp)
         tmp.mkdir(parents=True)
-        with zipfile.ZipFile(archive) as z:
-            names = set(z.namelist())
-            missing = [n for n in ("bin/x64/dxc.exe", "bin/x64/dxcompiler.dll", "bin/x64/dxil.dll") if n not in names]
+        is_tar = archive.name.endswith(".tar.gz")
+        with (tarfile.open(archive, "r:gz") if is_tar else zipfile.ZipFile(archive)) as z:
+            names = z.getnames() if is_tar else z.namelist()
+            missing = [n for n in self.dxc_build.files if n not in {name.removeprefix("./") for name in names}]
             if missing:
                 rmtree_force(tmp)
                 raise FetchError(f"dxc: archive '{archive.name}' has no {', '.join(missing)}")
-            for info in z.infolist():
-                target = (tmp / info.filename).resolve()
+            for name in names:
+                target = (tmp / name).resolve()
                 if not target.is_relative_to(tmp.resolve()):
-                    raise FetchError(f"dxc: unsafe path in archive: {info.filename}")
-            z.extractall(tmp)
+                    raise FetchError(f"dxc: unsafe path in archive: {name}")
+            if is_tar:
+                z.extractall(tmp, filter="data")  # also refuses links that leave tmp; keeps the executable bit
+            else:
+                z.extractall(tmp)
         (tmp / ".archive-sha256").write_text(sha + "\n", encoding="utf-8")
         rmtree_force(self.dxc_dir)
         os.replace(tmp, self.dxc_dir)
 
     def dxc(self, verify: bool = False) -> None:
-        entry = self.lock["dxc"]
+        entry = self.lock[self.dxc_build.name]
         tag, url, sha = entry["tag"], entry["url"], entry["sha256"].lower()
         archive, part = self._dxc_paths()
         if part.exists() and not verify:
@@ -269,7 +300,7 @@ class ShaderToolsFetcher:
             actual = sha256_file(archive)
             if actual == sha:
                 if self._dxc_extracted_ok(sha):
-                    self.log(f"dxc: up to date ({tag}, {self.dxc_dir / 'bin' / 'x64' / 'dxc.exe'})")
+                    self.log(f"dxc: up to date ({tag}, {self.dxc_exe})")
                     return
                 if verify:
                     raise FetchError(f"dxc: archive ok but not extracted in '{self.dxc_dir}'")
@@ -296,7 +327,7 @@ class ShaderToolsFetcher:
             raise FetchError(f"dxc: sha256 mismatch for '{archive.name}': expected {sha}, got {actual}")
         os.replace(part, archive)
         self._dxc_extract(archive, sha)
-        self.log(f"dxc: {tag} -> {self.dxc_dir / 'bin' / 'x64' / 'dxc.exe'}")
+        self.log(f"dxc: {tag} -> {self.dxc_exe}")
 
     # --- Tint (built from Dawn) -----------------------------------------------------------------
 
@@ -389,10 +420,17 @@ class ShaderToolsFetcher:
         """Absolute path of a toolchain executable, or ToolNotFound. dxc and tint come only from
         third_party/tools (never the Vulkan SDK's dxc.exe)."""
         candidates: list[Path] = []
+        if name not in TOOL_NAMES[self.host]:
+            raise ToolNotFound(name, f"not used on {self.host}")
         if name == "dxc":
-            candidates = [self.dxc_dir / "bin" / "x64" / "dxc.exe"]
+            candidates = [self.dxc_exe]
         elif name == "tint":
             candidates = [self.tint_dir / "tint.exe"]
+        elif name == "spirv-val" and self.host == "linux":
+            sdk = self.env.get("VULKAN_SDK")
+            found = shutil.which(name, path=self.env.get("PATH", ""))
+            candidates = [Path(sdk) / "bin" / name] if sdk else []
+            candidates += [Path(found)] if found else []
         elif name in ("spirv-val", "glslangValidator"):
             sdk = self.env.get("VULKAN_SDK")
             if sdk:
@@ -406,6 +444,8 @@ class ShaderToolsFetcher:
         for c in candidates:
             if c.is_file():
                 return c
+        if name == "spirv-val" and self.host == "linux":
+            raise ToolNotFound(name, "install the package spirv-tools, or set VULKAN_SDK")
         raise ToolNotFound(name)
 
 
@@ -424,17 +464,20 @@ def main(argv: list[str] | None = None, fetcher_factory: Callable[..., ShaderToo
         return 2 if e.code else 0
     try:
         build_dir = args.build_dir
-        if build_dir is None and fetcher_factory is None:
+        if build_dir is None and fetcher_factory is None and sys.platform == "win32":
             lock = json.loads((DEFAULT_ROOT / "tools.lock.json").read_text(encoding="utf-8"))
             build_dir = default_build_dir(REPO, lock["dawn"]["commit"], os.environ)
         f = (fetcher_factory or ShaderToolsFetcher)(build_dir=build_dir)
-        names = TOOL_NAMES if args.only == "all" else [args.only]
+        if args.only == "tint" and "tint" not in TOOL_NAMES[f.host]:
+            print(f"fetch_shader_tools: tint is not built on {f.host} (shaderc compiles spirv and msl only there)", file=err)
+            return 2
+        names = TOOL_NAMES[f.host] if args.only == "all" else [args.only]
         if args.verify:  # presence first: a missing tool is "tool not found" (exit 2), not a pin error
             for name in names:
                 f.tool(name)
-        if args.only in ("all", "dxc"):
+        if "dxc" in names:
             f.dxc(verify=args.verify)
-        if args.only in ("all", "tint"):
+        if "tint" in names:
             f.tint(verify=args.verify)
         for name in names:
             f.log(f"{name}: {f.tool(name)}")

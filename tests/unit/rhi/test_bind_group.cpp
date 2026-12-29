@@ -9,6 +9,7 @@
 #include <string>
 
 #include "RhiTestEnv.h"
+#include "../common/HostShaders.h"
 
 using namespace eng::rhi;
 using eng::rhi::test::currentBackend;
@@ -61,6 +62,9 @@ TEST_SUITE("rhi.layout") {
 
 TEST_CASE("bind group layouts: one per used space, merged across stages, per-stage target bindings") {
     for (const Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12}) {
+        if (!eng::test::hasShaders(b)) {
+            continue;
+        }
         CAPTURE(toString(b));
         const ShaderReflection vs = reflectionOf(b, "VSMain");
         const ShaderReflection ps = reflectionOf(b, "PSMain");

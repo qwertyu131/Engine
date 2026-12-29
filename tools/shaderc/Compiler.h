@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -30,7 +31,7 @@ struct ToolPaths {
     std::filesystem::path dxc;      // pinned DXC (third_party/tools/dxc), with dxil.dll for signing
     std::filesystem::path fxc;      // Windows SDK fxc.exe
     std::filesystem::path tint;     // third_party/tools/tint/tint.exe
-    std::filesystem::path spirvVal; // Vulkan SDK spirv-val
+    std::filesystem::path spirvVal; // Vulkan SDK spirv-val (Linux: also the one of the package spirv-tools)
     std::filesystem::path glslang;  // Vulkan SDK glslangValidator
 };
 
@@ -54,6 +55,10 @@ struct CompileResult {
 std::string toolNotFound(std::string_view name);
 // Error text if `path` is not an existing file.
 std::expected<std::filesystem::path, std::string> requireTool(const std::filesystem::path& path, std::string_view name);
+
+// Why this host cannot compile for `target`; nothing when it can. Windows compiles every target, the other hosts SPIR-V
+// and MSL only (plan F12 P4). compile() returns this text as its error.
+std::optional<std::string> hostTargetError(Target target);
 
 std::expected<CompileResult, std::string> compile(const CompileRequest& req, const ToolPaths& tools);
 

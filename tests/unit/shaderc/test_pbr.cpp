@@ -135,6 +135,7 @@ std::string what(const std::expected<CompileResult, std::string>& r) {
     return r.has_value() ? std::string() : r.error();
 }
 
+#ifdef _WIN32 // DXBC
 // One element of a DXBC ISGN / OSGN chunk (the D3D11 stage-linkage signature).
 struct SigElement {
     std::string semantic;
@@ -186,6 +187,7 @@ std::vector<SigElement> dxbcSignature(const std::vector<uint8_t>& b, const char 
     FAIL("DXBC chunk " << fourcc << " not found");
     return {};
 }
+#endif
 
 } // namespace
 
@@ -202,7 +204,7 @@ TEST_CASE("pbr: one permutation per tier compiles and validates on every target 
                 CAPTURE(p.unlit);
                 CAPTURE(entry);
                 std::map<Target, nlohmann::json> refl;
-                for (Target t : kAllTargets) {
+                for (Target t : test::hostTargets()) {
                     CAPTURE(toString(t));
                     auto r = compile(request(entry, stage, t, p), test::tools());
                     if (!expressible(t, p, stage)) {
@@ -268,7 +270,7 @@ TEST_CASE("pbr: compiling the same source + defines twice is byte-identical on e
     for (int tier : {0, 1, 2}) {
         const Perm p{tier, 1, 1, 0};
         for (const auto& [entry, stage] : kEntries) {
-            for (Target t : kAllTargets) {
+            for (Target t : test::hostTargets()) {
                 if (!expressible(t, p, stage)) {
                     continue;
                 }
@@ -284,6 +286,7 @@ TEST_CASE("pbr: compiling the same source + defines twice is byte-identical on e
                 CHECK(a->text == b->text);
                 CHECK(a->reflection.dump() == b->reflection.dump());
             }
+#ifdef _WIN32
             // The direct FXC path too (Task 5 compares the two DXBC paths).
             CompileRequest req = request(entry, stage, Target::DXBC, p);
             req.dxbcPath = DxbcPath::Direct;
@@ -292,6 +295,7 @@ TEST_CASE("pbr: compiling the same source + defines twice is byte-identical on e
             REQUIRE_MESSAGE(a.has_value(), what(a));
             REQUIRE_MESSAGE(b.has_value(), what(b));
             CHECK(a->bytecode == b->bytecode);
+#endif
         }
     }
 }
@@ -302,7 +306,7 @@ TEST_CASE("pbr: compiling the same source + defines twice is byte-identical on e
 // Task 3): an extension texture is read through one of several samplers, and each pair takes a unit. So
 // shaders/pbr/permutations.json "targetAxisOff" builds neither key there until the packed slots of plan F10 Task 5.
 TEST_CASE("pbr: LAYER1 and TRANS1 differ from base (GLSL ES: both rejected, too many texture units)") {
-    for (Target t : {Target::SPIRV, Target::DXIL, Target::GLSL_ES300, Target::WGSL}) {
+    for (Target t : test::onHost({Target::SPIRV, Target::DXIL, Target::GLSL_ES300, Target::WGSL})) {
         CAPTURE(toString(t));
         const Perm p{t == Target::GLSL_ES300 ? 0 : 2, 0, 0, 0};
         const CompileRequest base = request("PSMain", Stage::Fragment, t, p);
@@ -336,6 +340,7 @@ TEST_CASE("pbr: LAYER1 and TRANS1 differ from base (GLSL ES: both rejected, too 
     }
 }
 
+#ifdef _WIN32 // DXBC
 TEST_CASE("pbr: D3D11 VS -> PS signatures link on both DXBC paths; the default path is cross") {
     // Task 5 (docs/spikes/f01-shader-pipeline.md): without -fspv-preserve-interface the cross path drops
     // the PS inputs an FG_UNLIT=1 pixel shader does not read, and FXC re-packs the rest from register 0;
@@ -443,5 +448,6 @@ TEST_CASE("pbr: dxbc TIER=0 is SM 4.0 (vs_4_0 / ps_4_0), TIER=1 is SM 5.0, on bo
     REQUIRE_MESSAGE(spv.has_value(), what(spv));
     CHECK_FALSE(spv->reflection.contains("shaderModel"));
 }
+#endif
 
 } // TEST_SUITE

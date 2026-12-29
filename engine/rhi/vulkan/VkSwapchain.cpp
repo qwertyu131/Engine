@@ -1,11 +1,10 @@
-// Vulkan swapchain (plan F2 Task 6): VK_KHR_win32_surface + VK_KHR_swapchain.
+// Vulkan swapchain (plan F2 Task 6): VK_KHR_swapchain on the surface of VkSurface.h.
 //   - present mode: FIFO with vsync; MAILBOX, else IMMEDIATE, else FIFO without;
 //   - images registered as RHI textures (RenderTarget | CopySrc, so --screenshot can read the back buffer);
 //   - one acquire semaphore per frame slot, one render-finished semaphore per image;
 //   - a zero-size surface (minimised window) gives a swapchain without images: acquireNextImage returns a
-//     null handle and present() only submits the frame.
-#include <windows.h> // GetModuleHandleW, HWND
-
+//     null handle and present() only submits the frame;
+//   - Wayland: the same while the compositor does not show the window (plan F12 Task 7).
 #include "VkCommon.h"
 
 #include "core/Assert.h"
@@ -13,10 +12,14 @@
 
 #include <algorithm>
 #include <format>
+#include <utility>
 
 namespace eng::rhi::vk {
 
 namespace {
+
+// Wayland: a hidden window gets no answers from the compositor. No call waits longer for one; the frame is not drawn then.
+constexpr uint32_t kHiddenWaitMs = 100;
 
 VkFormat swapchainFormat(Format f) {
     switch (f) {
@@ -40,10 +43,9 @@ const char* presentModeName(VkPresentModeKHR m) {
 } // namespace
 
 Result<SwapchainHandle> VulkanDevice::createSwapchain(const SwapchainDesc& desc) {
-#if defined(VK_USE_PLATFORM_WIN32_KHR)
     if (!swapchainExtension_) {
-        return std::unexpected(Error{kExitNoBackend, "vulkan: VK_KHR_surface / VK_KHR_win32_surface / VK_KHR_swapchain "
-                                                     "not available"});
+        return std::unexpected(Error{kExitNoBackend, std::string("vulkan: ") + kSurfaceExtensionNames +
+                                                         " / VK_KHR_swapchain not available"});
     }
     if (!desc.nativeWindow) {
         return std::unexpected(Error{kExitUsage, "vulkan: createSwapchain without a native window"});
@@ -55,12 +57,12 @@ Result<SwapchainHandle> VulkanDevice::createSwapchain(const SwapchainDesc& desc)
         return std::unexpected(Error{kExitUsage, std::string("vulkan: swapchain format ") + toString(desc.format) +
                                                      " not supported (RGBA8 / BGRA8 UNORM or SRGB)"});
     }
-    VkWin32SurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
-    sci.hinstance = GetModuleHandleW(nullptr);
-    sci.hwnd = static_cast<HWND>(desc.nativeWindow);
-    if (const VkResult r = vkCreateWin32SurfaceKHR(instance_, &sci, nullptr, &sc.surface); r != VK_SUCCESS) {
-        return std::unexpected(vkError("vkCreateWin32SurfaceKHR", r));
+    auto surface = createSurface(instance_, surfaceSupport_, desc,
+                                 [this](const char* what, VkResult r) { return vkError(what, r); });
+    if (!surface) {
+        return std::unexpected(surface.error());
     }
+    sc.surface = *surface;
     VkBool32 supported = VK_FALSE;
     vkGetPhysicalDeviceSurfaceSupportKHR(physical_, queueFamily_, sc.surface, &supported);
     if (!supported) {
@@ -83,15 +85,12 @@ Result<SwapchainHandle> VulkanDevice::createSwapchain(const SwapchainDesc& desc)
         VkSemaphoreCreateInfo ci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         vkCreateSemaphore(device_, &ci, nullptr, &s);
     }
+    sc.frameSignal = createFrameSignal(desc);
     if (auto r = buildSwapchain(sc, desc.width, desc.height); !r) {
         destroySwapchain(sc);
         return std::unexpected(r.error());
     }
     return SwapchainHandle{swapchains_.add(std::move(sc))};
-#else
-    (void)desc;
-    return std::unexpected(Error{kExitNoBackend, "vulkan: no window surface support on this platform yet"});
-#endif
 }
 
 void VulkanDevice::releaseSwapchainImages(Swapchain& sc) {
@@ -109,6 +108,7 @@ void VulkanDevice::releaseSwapchainImages(Swapchain& sc) {
 
 void VulkanDevice::destroySwapchain(Swapchain& sc) {
     releaseSwapchainImages(sc);
+    sc.frameSignal.reset();
     if (sc.swapchain) {
         vkDestroySwapchainKHR(device_, sc.swapchain, nullptr);
         sc.swapchain = VK_NULL_HANDLE;
@@ -134,6 +134,11 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
     }
     runDeferred(false);
     releaseSwapchainImages(sc);
+    // A frame that waits for a hidden window is dropped, and the first one of the new swapchain does not wait.
+    sc.unpresented = -1;
+    if (sc.frameSignal) {
+        sc.frameSignal->forget();
+    }
     // The acquire semaphores may be signalled by an acquire that was never waited on (out of date): fresh ones.
     sc.pendingWait = VK_NULL_HANDLE;
     for (VkSemaphore& s : sc.acquired) {
@@ -146,13 +151,7 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
     if (const VkResult r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, sc.surface, &caps); r != VK_SUCCESS) {
         return std::unexpected(vkError("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", r));
     }
-    VkExtent2D extent{width, height};
-    if (caps.currentExtent.width != UINT32_MAX) {
-        extent = caps.currentExtent;
-    } else {
-        extent.width = std::clamp(width, caps.minImageExtent.width, caps.maxImageExtent.width);
-        extent.height = std::clamp(height, caps.minImageExtent.height, caps.maxImageExtent.height);
-    }
+    const VkExtent2D extent = surfaceExtent(caps, width, height);
     sc.outOfDate = false;
     if (extent.width == 0 || extent.height == 0) {
         // Minimised: no images until a resize to a non-zero size.
@@ -209,6 +208,7 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
         return std::unexpected(vkError("vkCreateSwapchainKHR", r));
     }
     sc.swapchain = created;
+    sc.fifo = mode == VK_PRESENT_MODE_FIFO_KHR;
     sc.desc.width = extent.width;
     sc.desc.height = extent.height;
 
@@ -257,6 +257,14 @@ Result<TextureHandle> VulkanDevice::acquireNextImage(SwapchainHandle handle) {
     if (sc->acquiredIndex >= 0) {
         return sc->images[static_cast<size_t>(sc->acquiredIndex)];
     }
+    if (sc->unpresented >= 0) {
+        if (auto r = presentImage(*sc); !r) {
+            return std::unexpected(r.error());
+        }
+        if (sc->unpresented >= 0) {
+            return TextureHandle{};
+        }
+    }
     for (int attempt = 0; attempt < 2; ++attempt) {
         if (sc->outOfDate || (!sc->swapchain && sc->desc.width > 0)) {
             // Rebuild at the surface's current size (only between frames on the GPU side: waits idle).
@@ -269,7 +277,12 @@ Result<TextureHandle> VulkanDevice::acquireNextImage(SwapchainHandle handle) {
         }
         VkSemaphore sem = sc->acquired[frameIndex_];
         uint32_t index = 0;
-        const VkResult r = vkAcquireNextImageKHR(device_, sc->swapchain, UINT64_MAX, sem, VK_NULL_HANDLE, &index);
+        const uint64_t timeoutNs =
+            sc->desc.windowSystem == WindowSystem::Wayland ? uint64_t{kHiddenWaitMs} * 1'000'000u : UINT64_MAX;
+        const VkResult r = vkAcquireNextImageKHR(device_, sc->swapchain, timeoutNs, sem, VK_NULL_HANDLE, &index);
+        if (r == VK_TIMEOUT) {
+            return TextureHandle{};
+        }
         if (r == VK_ERROR_OUT_OF_DATE_KHR) {
             sc->outOfDate = true;
             continue;
@@ -318,6 +331,32 @@ Result<void> VulkanDevice::setSwapchainVsync(SwapchainHandle handle, bool vsync)
     return buildSwapchain(*sc, sc->desc.width, sc->desc.height);
 }
 
+Result<void> VulkanDevice::presentImage(Swapchain& sc) {
+    if (sc.frameSignal && !sc.frameSignal->wait(kHiddenWaitMs)) {
+        return {};
+    }
+    const auto index = static_cast<uint32_t>(std::exchange(sc.unpresented, -1));
+    if (sc.frameSignal && sc.fifo) {
+        sc.frameSignal->request();
+    }
+    VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+    pi.waitSemaphoreCount = 1;
+    pi.pWaitSemaphores = &sc.renderFinished[index];
+    pi.swapchainCount = 1;
+    pi.pSwapchains = &sc.swapchain;
+    pi.pImageIndices = &index;
+    const VkResult r = vkQueuePresentKHR(queue_, &pi);
+    if (sc.frameSignal && r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
+        sc.frameSignal->forget(); // no frame went out: no answer
+    }
+    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) {
+        sc.outOfDate = true;
+    } else if (r != VK_SUCCESS) {
+        return std::unexpected(vkError("vkQueuePresentKHR", r));
+    }
+    return {};
+}
+
 Result<void> VulkanDevice::present(SwapchainHandle handle) {
     if (deviceLost_) {
         return std::unexpected(Error{kExitDeviceLost, "vulkan: device lost"});
@@ -336,18 +375,9 @@ Result<void> VulkanDevice::present(SwapchainHandle handle) {
     }
     if (index >= 0) {
         sc->acquiredIndex = -1;
-        const auto idx = static_cast<uint32_t>(index);
-        VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
-        pi.waitSemaphoreCount = 1;
-        pi.pWaitSemaphores = &signal;
-        pi.swapchainCount = 1;
-        pi.pSwapchains = &sc->swapchain;
-        pi.pImageIndices = &idx;
-        const VkResult r = vkQueuePresentKHR(queue_, &pi);
-        if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) {
-            sc->outOfDate = true;
-        } else if (r != VK_SUCCESS) {
-            return std::unexpected(vkError("vkQueuePresentKHR", r));
+        sc->unpresented = index;
+        if (auto r = presentImage(*sc); !r) {
+            return r;
         }
     }
     if (validationErrors_.load() > 0) {

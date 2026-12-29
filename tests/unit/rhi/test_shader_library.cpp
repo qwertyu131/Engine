@@ -15,6 +15,7 @@
 #include <string>
 
 #include "RhiTestEnv.h"
+#include "../common/HostShaders.h"
 
 namespace fs = std::filesystem;
 using namespace eng::rhi;
@@ -69,6 +70,9 @@ TEST_SUITE("rhi.shaderlib") {
 TEST_CASE("triangle.VSMain loads for every backend; reflection fields equal the F1 JSON") {
     const fs::path dir = eng::rhi::test::shaderLibDir();
     for (Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12}) {
+        if (!eng::test::hasShaders(b)) {
+            continue;
+        }
         CAPTURE(toString(b));
         auto blob = ShaderLibrary::load(dir, "triangle", "VSMain", b, "default");
         REQUIRE_MESSAGE(blob.has_value(), (blob ? std::string() : blob.error().message));
@@ -109,17 +113,20 @@ TEST_CASE("reflection carries dxbcPath (D3D11) and renderTargets (pixel shader);
     for (const char* entry : {"VSMain", "PSMain"}) {
         CAPTURE(entry);
         const bool ps = std::string(entry) == "PSMain";
+        auto spirv = ShaderLibrary::load(dir, "textured", entry, Backend::Vulkan, "default");
+        REQUIRE_MESSAGE(spirv.has_value(), (spirv ? std::string() : spirv.error().message));
+        CHECK(spirv->reflection.dxbcPath.empty());
+        CHECK(spirv->reflection.renderTargets == (ps ? 1u : 0u));
+        if constexpr (!eng::test::kD3DShaders) {
+            continue;
+        }
         auto cross = ShaderLibrary::load(dir, "textured", entry, Backend::D3D11, "default");
         auto direct = ShaderLibrary::load(dir, "textured", entry, Backend::D3D11, "default-direct");
-        auto spirv = ShaderLibrary::load(dir, "textured", entry, Backend::Vulkan, "default");
         REQUIRE_MESSAGE(cross.has_value(), (cross ? std::string() : cross.error().message));
         REQUIRE_MESSAGE(direct.has_value(), (direct ? std::string() : direct.error().message));
-        REQUIRE_MESSAGE(spirv.has_value(), (spirv ? std::string() : spirv.error().message));
         CHECK(cross->reflection.dxbcPath == "cross");
         CHECK(direct->reflection.dxbcPath == "direct");
-        CHECK(spirv->reflection.dxbcPath.empty());
         CHECK(cross->reflection.renderTargets == (ps ? 1u : 0u));
-        CHECK(spirv->reflection.renderTargets == (ps ? 1u : 0u));
     }
 }
 
@@ -137,6 +144,9 @@ TEST_CASE("reflection carries the DXBC shaderModel: 5_0 by default, 4_0 for the 
                           Case{"color_triangle", "default", "5_0"},
                           Case{"color_triangle", "default-t0", "4_0"}, Case{"skybox", "default", "5_0"},
                           Case{"skybox", "default-t0", "4_0"}, Case{"textured", "default", "5_0"}}) {
+        if constexpr (!eng::test::kD3DShaders) {
+            break;
+        }
         for (const char* entry : {"VSMain", "PSMain"}) {
             CAPTURE(c.shader);
             CAPTURE(c.key);
@@ -228,15 +238,16 @@ TEST_CASE("GLES without a tier has no shader target; the load is Error{2} (plan 
 
 TEST_CASE("load with DeviceCaps takes the target of backend and tier (plan F10 Task 2)") {
     const fs::path dir = eng::rhi::test::shaderLibDir();
+    const Backend host = eng::test::kD3DShaders ? Backend::D3D11 : Backend::Vulkan; // one whose shaders this build has
     DeviceCaps c;
-    c.backend = Backend::D3D11;
+    c.backend = host;
     c.tier = 1;
     auto byCaps = ShaderLibrary::load(dir, "triangle", "VSMain", c, "default");
-    auto byBackend = ShaderLibrary::load(dir, "triangle", "VSMain", Backend::D3D11, "default");
+    auto byBackend = ShaderLibrary::load(dir, "triangle", "VSMain", host, "default");
     REQUIRE(byCaps.has_value());
     REQUIRE(byBackend.has_value());
     CHECK(byCaps->code == byBackend->code);
-    CHECK((byCaps->backend == Backend::D3D11));
+    CHECK((byCaps->backend == host));
 
     // Loose files of the two GLES targets: the tier decides which one is read.
     const fs::path tmp = eng::rhi::test::perProcessTempDir("eng-rhi-shaderlib-gles");
@@ -414,6 +425,9 @@ TEST_CASE("shader directory under a non-ASCII path with spaces") {
     fs::create_directories(dir);
     fs::copy(src, dir / "triangle", fs::copy_options::recursive);
     for (Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12}) {
+        if (!eng::test::hasShaders(b)) {
+            continue;
+        }
         auto blob = ShaderLibrary::load(dir, "triangle", "PSMain", b, "default");
         REQUIRE_MESSAGE(blob.has_value(), (blob ? std::string() : blob.error().message));
         CHECK((blob->stage == ShaderStage::Fragment));

@@ -49,7 +49,15 @@ def licenses() -> list[dict]:
 def declared_dependencies(text: str) -> list[str]:
     """The dependency names cmake/Dependencies.cmake declares (comments skipped)."""
     code = re.sub(r"#[^\n]*", "", text)
-    return re.findall(r"\b(?:FetchContent_Declare|ExternalProject_Add|find_package)\s*\(\s*([A-Za-z0-9_]+)", code)
+    names = []
+    for call, arguments in re.findall(
+            r"\b(FetchContent_Declare|ExternalProject_Add|find_package|pkg_check_modules)\s*\(\s*([^)]*)", code):
+        words = arguments.split()
+        if call == "pkg_check_modules":  # <prefix> [OPTION...] <module>[<op><version>]...
+            names += [re.split("[<>=]", w)[0] for w in words[1:] if not re.fullmatch("[A-Z_]+", w)]
+        else:
+            names += re.findall(r"^[A-Za-z0-9_]+", arguments)
+    return names
 
 
 def license_errors(entries: list[dict], declared: list[str]) -> list[str]:
@@ -59,8 +67,10 @@ def license_errors(entries: list[dict], declared: list[str]) -> list[str]:
     errors += [f"licenses.json names '{d}', which Dependencies.cmake does not declare" for d in named if d not in declared]
     errors += [f"'{d}' is in licenses.json more than once" for d in sorted(set(named)) if named.count(d) > 1]
     for e in entries:
-        if e["use"] not in ("linked", "test", "tool"):
+        if e["use"] not in ("linked", "test", "tool", "system"):
             errors.append(f"{e['name']}: use '{e['use']}'")
+        if e["use"] == "system" and (not e.get("title") or e.get("files")):
+            errors.append(f"{e['name']}: a system library needs a title and has no licence file here")
         if e["use"] == "linked" and not (e.get("title") and e.get("files") and "libs" in e):
             errors.append(f"{e['name']}: a linked dependency needs title, libs and files")
         for f in e.get("files", []):  # <name>-src: the fetched source of FetchContent_Declare(<name>)

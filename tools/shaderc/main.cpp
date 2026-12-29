@@ -3,6 +3,8 @@
 //                   --out <dir> [--validate] [--dxbc-path direct|cross] [--tool <name>=<path>]...
 // Targets: dxil dxbc spirv msl glsl-es300 glsl-es320 wgsl. Outputs: <stem>.<entry>.<target>.<ext> and
 // <stem>.<entry>.<target>.refl.json. Exit: 0 ok, 1 compile/validate failure, 2 usage error or tool missing.
+// Hosts other than Windows compile spirv and msl only; any other target (`all` included) is exit 2 before any output
+// (plan F12 P4).
 // Tool names for --tool: dxc fxc tint spirv-val glslangValidator (defaults: paths found at configure time).
 #include "Compiler.h"
 #include "Process.h"
@@ -125,6 +127,12 @@ int run(const std::vector<std::string>& args) {
     } else {
         return usage("unknown target '" + *target + "'");
     }
+    for (Target t : targets) {
+        if (auto e = hostTargetError(t)) {
+            print(stderr, "shaderc: " + *e);
+            return kExitUsage;
+        }
+    }
 
     base.src = fromUtf8(*src);
     base.entry = *entry;
@@ -173,7 +181,11 @@ int run(const std::vector<std::string>& args) {
 
 } // namespace
 
+#ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
+#else
+int main(int argc, char** argv) {
+#endif
     std::vector<std::string> args;
     for (int i = 1; i < argc; ++i) {
         args.push_back(toUtf8(fs::path(argv[i])));

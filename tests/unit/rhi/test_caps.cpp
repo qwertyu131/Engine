@@ -71,6 +71,7 @@ std::vector<std::string> fieldNames(const DeviceCaps& caps) {
     return names;
 }
 
+#if defined(ENG_RHI_HAS_D3D11) // for the suite rhi.t0
 eng::golden::Image toGolden(Image&& img) {
     eng::golden::Image g;
     g.width = static_cast<int>(img.width);
@@ -113,6 +114,7 @@ GraphicsPipelineDesc pbrPipelineDesc(ShaderHandle vs, ShaderHandle ps) {
     pd.depthFormat = Format::D32_FLOAT;
     return pd;
 }
+#endif
 
 } // namespace
 

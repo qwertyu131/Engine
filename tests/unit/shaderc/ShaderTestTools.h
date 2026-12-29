@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace eng::sc::test {
 
@@ -21,6 +22,21 @@ inline ToolPaths tools() {
     t.spirvVal = u8path(ENG_TEST_SPIRV_VAL);
     t.glslang = u8path(ENG_TEST_GLSLANG);
     return t;
+}
+
+// The targets of `wanted` that this host compiles (hostTargetError): all of them on Windows, spirv and msl elsewhere.
+inline std::vector<Target> onHost(const std::vector<Target>& wanted) {
+    std::vector<Target> out;
+    for (Target t : wanted) {
+        if (!hostTargetError(t)) {
+            out.push_back(t);
+        }
+    }
+    return out;
+}
+
+inline std::vector<Target> hostTargets() {
+    return onHost({kAllTargets.begin(), kAllTargets.end()});
 }
 
 // `rel` is relative to the repo's shaders/ directory, e.g. "test/triangle.hlsl".
