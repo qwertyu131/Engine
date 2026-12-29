@@ -6,6 +6,7 @@
 //          [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>] [--user-dir <dir>]
 //          [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect] [--no-interact] [--marked-input]
 //          [<file.gltf|.glb>]
+//   viewer --compare <backendA>,<backendB> [--compare-out <png>] [the options above but --backend, --screenshot, --script]
 //
 //   <file>           (plan F3 Task 8) the asset to show, as --scene. A .gltf / .glb dropped onto the window replaces the
 //                    scene (the previous one is released); the viewer logs "viewer: dropped <path>".
@@ -30,6 +31,10 @@
 //                    count changes) and Frame (frame-time graph, min / avg / p95 / max, the last FrameStats).
 //                    Plan F6b Task 5: a scene with KHR_gaussian_splatting logs "viewer: splats <n> primitives, <m>
 //                    splats" when it is loaded, and the CVar panel then has the tab Splats.
+//                    Plan F8 Task 13: the Frame tab begins with the post effects (r.TAA.Enable, r.Bloom.Quality,
+//                    r.ScreenPercentage, r.AO.Mode), then the render size and the frame graph's passes, barriers and transient
+//                    textures, logged "viewer: frame tab render <w>x<h> of <w>x<h>, graph <p> passes, <b> barriers, <t>
+//                    transient textures, <c> culled" when the tab opens and when the size or the passes change.
 //   Behaviour graph (plan F16 Task 7, docs/interactivity.md): the KHR_interactivity graph of a scene starts with the scene.
 //                    The pointer over the image hovers; a left click (at most 4 pixels of movement) selects; more movement
 //                    is the orbit drag. The Interact tab of the CVar panel (only for a scene with a valid graph) starts,
@@ -80,6 +85,15 @@
 //   --marked-input   (tests) takes only the mouse messages that the test marks (WindowDesc::markedMouseOnly), so the real
 //                    mouse cursor over the window has no effect.
 //   --gpu-validation (plan F7 D6) GPU-based validation on D3D12 (slow); the debug layer is always on.
+//   --compare <A>,<B>  (plan F8 Task 13, Compare.h) both backends in one process draw the same scene, time and camera
+//                    offscreen at --size; the window shows A, B and the FLIP value of the two, which is computed when the
+//                    picture stands still (32 frames after the last change). D = a third column with the FLIP difference; the
+//                    camera, Space and dropped files work as above. The clock stands
+//                    still at --time (default 0) without --play or Space. No panels and no behaviour graph; the r.VSync cvar has no
+//                    effect; --adapter and --warp hold for both. An unknown backend is exit 2, one that is not in this build
+//                    or not on this machine exit 3; a validation message on either side is exit 4.
+//   --compare-out <png>  image A left of image B at full size, after --frames frames (default 1; with TAA give 32 or more),
+//                    then the viewer ends. Logged with or without it: "viewer: compare <A> <B> flip <mean> psnr <dB>".
 //   F12              saves Saved/Screenshots/<backend>-<yyyymmdd-hhmmss>.png (relative to the working dir).
 // CVars: r.VSync (default 1), r.Viewer.ShowUI (default 1); --cvar uses CVarSource::CommandLine, the CVar
 // panel CVarSource::Console. Default scene: builtin:textured-cube spinning at 45 deg/s. Everything GPU goes through
@@ -89,6 +103,7 @@
 // Exit codes (plan F2 Global Constraints): 0 ok, 2 usage / IO, 3 backend not available, 4 validation error,
 // 5 device lost / GPU error. On exit it prints the frame count, the average fps of the rendered frames and
 // the validation message count. All path arguments are UTF-8 (taken from the wide command line).
+#include "Compare.h"
 #include "InteractPanel.h"
 #include "Panels.h"
 #include "Session.h"
@@ -162,6 +177,7 @@ struct Options {
     bool noAutodetect = false;
     bool noInteract = false; // plan F16 Task 7
     bool markedInput = false;
+    std::string compare, compareOut; // --compare, --compare-out (plan F8 Task 13)
 };
 
 void printUsage(std::ostream& os) {
@@ -172,6 +188,7 @@ void printUsage(std::ostream& os) {
           "         [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>]\n"
           "         [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]... [--no-autodetect]\n"
           "         [--no-interact] [--marked-input] [<file.gltf|.glb>]\n"
+          "  viewer --compare <backendA>,<backendB> [--compare-out <png>] [options without --backend, --screenshot, --script]\n"
           "--gpu-validation adds GPU-based validation to the D3D12 debug layer (slow)\n"
           "--backend defaults to r.RHI.PreferredBackend (ini / user ini) when that is set\n"
           "scenes: builtin:triangle, builtin:textured-cube (default), builtin:pbr-spheres, <file>.gltf / .glb\n"
@@ -252,6 +269,10 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
         const std::string& v = args[++i];
         if (k == "--backend") {
             o.backend = v;
+        } else if (k == "--compare") {
+            o.compare = v;
+        } else if (k == "--compare-out") {
+            o.compareOut = v;
         } else if (k == "--adapter") {
             auto n = parseInt(v, 0, 64);
             if (!n) {
@@ -329,6 +350,19 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
         } else {
             std::cerr << "viewer: unknown option '" << k << "'\n";
             return std::nullopt;
+        }
+    }
+    if (o.compare.empty() && !o.compareOut.empty()) {
+        std::cerr << "viewer: --compare-out needs --compare\n";
+        return std::nullopt;
+    }
+    if (!o.compare.empty()) {
+        for (const auto& [name, given] : {std::pair{"--backend", !o.backend.empty()}, std::pair{"--screenshot", !o.screenshot.empty()},
+                                          std::pair{"--script", o.scriptResize || !o.script.empty()}}) {
+            if (given) {
+                std::cerr << "viewer: --compare does not go with " << name << "\n";
+                return std::nullopt;
+            }
         }
     }
     return o;
@@ -519,6 +553,16 @@ int run(const std::vector<std::string>& args) {
         return kExitError;
     }
 
+    eng::viewer::CompareOptions compare; // plan F8 Task 13
+    if (!opts->compare.empty()) {
+        const auto pair = eng::viewer::parseBackendPair(opts->compare);
+        if (!pair) {
+            std::cerr << "viewer: " << pair.error().message << "\n";
+            return pair.error().exitCode;
+        }
+        compare.backends = *pair;
+    }
+
     eng::Settings settings;
     // Plan F5 Task 1 / Task 7: every cvar change is logged, from the ini layers on (tests/viewer/run_viewer.py reads
     // "[info] cvar r.Animation.Loop = 0 (Console)" and "[info] cvar sg.ShadowQuality = 0 (UserIni)").
@@ -539,7 +583,7 @@ int run(const std::vector<std::string>& args) {
         std::fflush(stdout);
     });
     // Plan F5 Task 7: the ini layers (defaults only in an interactive run), --ini and --sg, then the backend.
-    const bool interactive = !opts->frames && opts->screenshot.empty();
+    const bool interactive = !opts->frames && opts->screenshot.empty() && opts->compareOut.empty();
     // Plan F7 Task 8: explicit option, else the install, else the build tree.
 #if defined(ENG_DEFAULT_SHADER_DIR)
     const char* const buildShaderDir = ENG_DEFAULT_SHADER_DIR;
@@ -567,7 +611,7 @@ int run(const std::vector<std::string>& args) {
         return kExitError;
     }
     const bool userIniExisted = fs::exists(userDir / "Engine.ini");
-    if (opts->backend.empty()) {
+    if (opts->backend.empty() && opts->compare.empty()) {
         const eng::CVar* preferred = settings.find("r.RHI.PreferredBackend");
         opts->backend = preferred ? preferred->getString() : std::string();
         if (opts->backend.empty()) {
@@ -577,7 +621,8 @@ int run(const std::vector<std::string>& args) {
         }
         std::cerr << "[info] viewer: backend from r.RHI.PreferredBackend: " << opts->backend << "\n";
     }
-    const std::optional<eng::rhi::Backend> backend = compiledBackend(opts->backend);
+    const std::optional<eng::rhi::Backend> backend =
+        opts->compare.empty() ? compiledBackend(opts->backend) : std::optional(compare.backends[0]);
     if (!backend) {
         std::cerr << "viewer: backend '" << opts->backend << "' not available in this build\n";
         return kExitNoBackend;
@@ -619,6 +664,21 @@ int run(const std::vector<std::string>& args) {
     // --cvar before the renderer exists only for the viewer's own cvars; the renderer's are registered by create,
     // so the command line is applied (CommandLine source) right after it, before vsync / the scene are read.
     rd.vsync = true;
+    if (!opts->compare.empty()) {
+        compare.renderer = rd;
+        compare.renderer.debugUi = false;
+        compare.renderer.width = opts->width;
+        compare.renderer.height = opts->height;
+        compare.scene = opts->scene;
+        compare.time = opts->time;
+        compare.play = opts->play;
+        compare.layers = opts->layers;
+        compare.frames = opts->frames;
+        compare.out = eng::golden::fromUtf8(opts->compareOut);
+        compare.markedInput = opts->markedInput;
+        compare.applyCVars = [&] { return applyCVars(settings, opts->cvars); };
+        return eng::viewer::runCompare(compare);
+    }
     auto host = openHost(wd, rd, opts->scene);
     if (!host) {
         std::cerr << "viewer: " << (host.error().exitCode == kExitNoBackend ? "backend not available: " : "")

@@ -14,18 +14,23 @@
 //   3: 1024² + mips, environment + opaque + blend (= Sample-Viewer).
 // Reference mode forces 3. T0 (D3D11 FL10_x) always uses the approximate blur without mips at 1024² (FALLBACK
 // "single-level screen copy, approximate blur (no mips)", §6.2), with the copy set of the quality level.
+// Plan F8 Task 11: with r.Transmission.Splats the runs of KHR_gaussian_splatting are in the copy too, at every quality, in
+// their order among the blend draws. Sample-Viewer shows no splats through transmission: reference mode forces 0.
 // The approximate method samples the target with a linear-filtered sampler (min / mag / mip LINEAR: the 4 bilinear
 // taps of volume.hlsli need a linear magnification filter at LOD 0).
 //
 // The quality is read every frame (not RequiresPipelineRebuild: every sg.EffectsQuality row sets it, and the F5
 // invariant of test_settings_churn is that no scalability row rebuilds a scene); ensure() recreates the target when the
-// settings change. Sample-Renderer renders the target with 4x MSAA (internalMSAA); this renderer has no MSAA (F8).
+// settings change. Sample-Renderer renders the target with 4x MSAA (internalMSAA); this renderer has no MSAA:
+// it needs sampleCount, a resolve and per-sample pipelines in the RHI of every backend and comes with F11, where tile-based
+// GPUs need it (plan F8 D4). The accepted thresholds of the F6 references contain the difference.
 #include "FrameGraph.h"
 #include "rhi/Rhi.h"
 
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 
 namespace eng::renderer {
 
@@ -59,10 +64,14 @@ public:
     // `shadowAtlases` (null ones are skipped) are what the draws sample. Returns the target for the passes that read it. Plan F6 Task 7
     // (implementer's record): `clear` added to the plan's signature (Sample-Renderer clears the target with the frame's
     // clear colour, clearFrame l. 4112-4124).
+    // Plan F8 Task 11: `more` adds passes that draw into the target and its depth after "transmission", before the mips; the
+    // last of them calls markRecorded().
     Result<FgTexture> addPasses(FrameGraph& graph, const std::array<float, 4>& clear,
-                                const std::array<FgTexture, 2>& shadowAtlases, FgExecute drawScene);
+                                const std::array<FgTexture, 2>& shadowAtlases, FgExecute drawScene,
+                                const std::function<void(FgTexture target, FgTexture depth)>& more = {});
     // When the last of these passes was recorded.
     std::chrono::steady_clock::time_point recorded() const { return recorded_; }
+    void markRecorded() { recorded_ = std::chrono::steady_clock::now(); }
     void release(rhi::IDevice& device);
 
     rhi::TextureHandle target() const { return target_; }

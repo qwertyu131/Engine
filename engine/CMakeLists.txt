@@ -5,7 +5,8 @@ add_library(engine STATIC
     core/JobSystem.h
     core/JobSystem.cpp
     core/Log.h
-    core/Log.cpp)
+    core/Log.cpp
+    core/ParallelFor.h)
 add_library(engine::engine ALIAS engine)
 
 # Public facade headers (include/engine, spec K-D, plan F3 Task 4) + the engine-internal tree.

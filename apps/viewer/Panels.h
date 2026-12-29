@@ -67,6 +67,8 @@ struct DebugUi {
     // Material: what the last frame showed, so each opening is logged once ("viewer: material tab shown",
     // "viewer: variant list open"); tests/viewer/run_viewer.py waits for these lines between its posted clicks.
     bool materialTabShown = false;
+    // Frame (plan F8 Task 13): the render size, output size and graph passes last logged; empty while the tab is hidden.
+    std::array<uint32_t, 5> frameTabLogged{};
     bool variantListOpen = false;
     // Appends one line to the console's log (and stdout with `prefix`).
     void print(const std::string& line);
@@ -79,6 +81,8 @@ struct DebugUi {
 // r.Material.* switch and r.Transmission.Enable, the r.Transmission.Quality slider; Console source); plan F6b Task 5:
 // Splats, only for a scene with KHR_gaussian_splatting (r.Splat.Enable, r.Splat.SHDegree, r.Splat.MaxSplats; Console
 // source; "<drawn> / <total> splats, <ms> ms CPU").
+// Plan F8 Task 13: Frame also has the post effects (r.TAA.Enable, r.Bloom.Quality, r.ScreenPercentage, r.AO.Mode; Console
+// source), the render size and the frame graph's passes, barriers and transient textures.
 // Plan F16 Task 7: Interact, only for a scene with a valid behaviour graph (Renderer::hasInteractivity), so that the other
 // tabs keep their places.
 void drawPanels(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui, Interact& interact);

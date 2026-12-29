@@ -4,6 +4,7 @@
 #include "CpuDeform.h"
 #include "RenderSettings.h"
 #include "Splats.h"
+#include "StageTimer.h"
 #include "asset/Geometry.h"
 #include "scene/Animation.h"
 
@@ -315,15 +316,16 @@ Result<rhi::BufferHandle> GpuModel::buffer(std::span<const std::byte> data, rhi:
 }
 
 Result<std::unique_ptr<GpuModel>> GpuModel::create(rhi::IDevice& device, const asset::ModelData& model,
-                                                   std::vector<asset::Diagnostic>& diags, int variant) {
+                                                   std::vector<asset::Diagnostic>& diags, int variant, double* textureMs) {
     std::unique_ptr<GpuModel> m(new GpuModel(device));
-    if (auto r = m->init(model, diags, variant); !r) {
+    double unused = 0.0;
+    if (auto r = m->init(model, diags, variant, textureMs ? *textureMs : unused); !r) {
         return std::unexpected(r.error());
     }
     return m;
 }
 
-Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Diagnostic>& diags, int variant) {
+Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Diagnostic>& diags, int variant, double& textureMs) {
     const auto warn = [&](std::string s) { diags.push_back({asset::Diagnostic::Warning, std::move(s)}); };
     const MaterialSettings settings = materialSettings(); // plan F6 Task 4 (a change rebuilds the scene)
     const DeviceCaps& caps = dev_.caps();
@@ -401,16 +403,13 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
         if (auto it = textures.find(key); it != textures.end()) {
             return it->second;
         }
+        const StageTimer timer(textureMs);
         const asset::Image& img = model.images[image];
-        auto data = prepareTexture(img, caps, srgb);
+        auto data = prepareTexture(img, caps, srgb, imageMips[image]);
         if (!data) {
             warn(std::format("image {}: {}: the default texture is used", image, data.error().message));
             textures[key] = whiteTexture;
             return whiteTexture;
-        }
-        if (!img.ktx2 && !imageMips[image]) {
-            data->levels.resize(1);
-            data->desc.mipLevels = 1;
         }
         auto t = createTexture(dev_, *data);
         if (!t) {

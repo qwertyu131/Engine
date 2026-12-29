@@ -101,6 +101,18 @@ Checks:
     restart_pending  plan F5 Task 7: a vulkan run whose console sets `r.RHI.PreferredBackend d3d11` logs
             "pending: r.RHI.PreferredBackend=d3d11" and stays on vulkan; "Save" (Scalability tab) writes the pending
             value to <work>/user/Engine.ini, and a second run without --backend with that --user-dir starts on d3d11.
+    compare  plan F8 Task 13: `--backend <A>,<B>` = a pair. `--compare <A>,<B> --compare-out <png>` (DamagedHelmet, 400x300,
+            blue background): exit 0, a PNG of 800x300 with the model in both halves, and the FLIP value of the log is the one
+            of `golden compare` on the halves (0 for a pair of the same backend). A run with the pair reversed has the same
+            halves, reversed. With the pair vulkan,d3d11 also the errors: an unknown backend and an incomplete command line are
+            exit 2, a backend that this build does not have (metal) is exit 3, and so is one that this machine does not have
+            (vulkan with VK_DRIVER_FILES naming no driver; the loader ignores the variable in an elevated process, and then
+            this case is not checked, which the log says).
+    compare_window  plan F8 Task 13: the same pair without --compare-out: the window logs a FLIP value once the picture stands
+            still, D switches the difference view, a drag turns the camera of both sides (another value), WM_CLOSE ends it.
+    post     plan F8 Task 13: the Frame tab of the CVar panel (DamagedHelmet, 800x600): a click on r.TAA.Enable, a drag of
+            r.ScreenPercentage to 25 and the choice of SSAO are logged by the cvar listener, and the tab logs the render size
+            and the frame graph's numbers ("viewer: frame tab render 200x150 of 800x600, graph <p> passes, ...").
 Every run has --marked-input: the viewer takes only the mouse messages that this script marks, so the real mouse cursor may
 rest over its window. An unmarked move before each posted mouse message shows it.
 A viewer that exits 3 AND logs "backend not available:" (device creation failed: the backend is absent on this
@@ -456,14 +468,14 @@ def settle(n: int = 5) -> bool:
     return hwnd is not None and wait_frames(hwnd, n)
 
 
-def run(cmd: list[str], during=None) -> tuple[int | None, str]:
+def run(cmd: list[str], during=None, env: dict[str, str] | None = None) -> tuple[int | None, str]:
     """Runs the viewer; `during` is called once the viewer logged its first presented frame (it can
-    wait for the frame counter, wait_frames, or for a log line, wait_log)."""
+    wait for the frame counter, wait_frames, or for a log line, wait_log). `env` adds environment variables."""
     import threading
     cmd = [cmd[0], "--marked-input", *cmd[1:]]
     print("run:", subprocess.list2cmdline(cmd), flush=True)
     proc = subprocess.Popen(pinned(cmd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                            errors="replace")
+                            errors="replace", env={**os.environ, **env} if env else None)
     drive_viewer(proc.pid)
     lines: list[str] = []
     global _viewer_log
@@ -1250,6 +1262,174 @@ def check_interact(base: list[str], work: Path) -> int:
     return 0
 
 
+# Plan F8 Task 13: `--compare`.
+COMPARE_SIZE = (400, 300)
+COMPARE_MAX_FLIP = 0.02  # as SWITCH_MAX_FLIP: two backends of one scene
+COMPARE_LOG = re.compile(r"viewer: compare (\w+) (\w+) flip ([0-9.]+) psnr (\S+)\n")
+
+
+def compare_scene(work: Path) -> list[str]:
+    helmet = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models" / "DamagedHelmet" / "glTF-Binary" / "DamagedHelmet.glb"
+    return [str(helmet), "--size", "{}x{}".format(*COMPARE_SIZE), "--user-dir", str(work / "user"),
+            "--cvar", "r.Background=Color", "--cvar", "r.Background.Color=0,0,1"]
+
+
+def halves(png: Path) -> tuple[bytes, bytes] | None:
+    """The left and the right image of a --compare-out PNG as RGBA; None when it is not twice as wide as one."""
+    w, h, px = decode_png(png.read_bytes())
+    if (w, h) != (2 * COMPARE_SIZE[0], COMPARE_SIZE[1]):
+        print(f"FAIL: {png} is {w}x{h}")
+        return None
+    row = w * 4
+    return tuple(b"".join(px[y * row + x:y * row + x + row // 2] for y in range(h)) for x in (0, row // 2))
+
+
+def write_png(path: Path, width: int, height: int, rgba: bytes) -> None:
+    import struct as st
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return st.pack(">I", len(data)) + kind + data + st.pack(">I", zlib.crc32(kind + data))
+
+    rows = b"".join(b"\0" + rgba[y * width * 4:(y + 1) * width * 4] for y in range(height))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", st.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) +
+                     chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def check_compare_errors(viewer: str, work: Path) -> int:
+    out_png = work / "compare_error.png"
+    for args, code, text in ((["--compare", "vulkan,bogus"], 2, "unknown backend 'bogus'"),
+                             (["--compare", "bogus,metal"], 2, "unknown backend 'bogus'"),
+                             (["--compare", "vulkan"], 2, "--compare expects <backendA>,<backendB>"),
+                             (["--compare", "vulkan,d3d11", "--backend", "vulkan"], 2, "--compare does not go with --backend"),
+                             (["--backend", "vulkan"], 2, "--compare-out needs --compare"),
+                             (["--compare", "vulkan,metal"], 3, "backend 'metal' not available in this build")):
+        out_png.unlink(missing_ok=True)
+        rc, out = run([viewer, "--compare-out", str(out_png)] + args)
+        if rc != code or text not in out or out_png.exists():
+            print(f"FAIL: {args}: exit {rc} instead of {code}, or no '{text}' in the log, or an image was written")
+            return 1
+    # In the build, but not on this machine: the first renderer is already there when the second one fails.
+    out_png.unlink(missing_ok=True)
+    rc, out = run([viewer, "--compare-out", str(out_png), "--compare", "d3d11,vulkan"],
+                  env={"VK_DRIVER_FILES": str(work / "no_driver.json")})
+    if rc == 0 and "[info] viewer: backend vulkan:" in out:
+        print("not checked: the Vulkan loader ignored VK_DRIVER_FILES (elevated process) and found a driver")
+    elif not backend_absent(rc, out) or "validation messages: 0" not in out or out_png.exists():
+        print(f"FAIL: vulkan without a driver: exit {rc} instead of 3, or no '{BACKEND_ABSENT}' in the log, or an image was written")
+        return 1
+    return 0
+
+
+def check_compare(viewer: str, golden: str, pair: str, work: Path) -> int:
+    """Plan F8 Task 13: --compare-out (see the module docstring)."""
+    a, b = pair.split(",")
+    if pair == "vulkan,d3d11" and check_compare_errors(viewer, work):
+        return 1
+    images = {}
+    for first, second in dict.fromkeys(((a, b), (b, a))):
+        # The non-ASCII path with a space is made by the viewer.
+        shot = work / "çıktı klasörü" / f"{first} {second}.png"
+        shutil.rmtree(shot.parent, ignore_errors=True)
+        rc, out = run([viewer, "--compare", f"{first},{second}", "--compare-out", str(shot)] + compare_scene(work))
+        if backend_absent(rc, out):
+            print("SKIP: backend not available on this machine (viewer exit 3)")
+            return SKIP
+        found = COMPARE_LOG.findall(out)
+        if rc != 0 or "validation messages: 0" not in out or not shot.is_file() or len(found) != 1:
+            print(f"FAIL: exit {rc}, or validation messages, or no {shot}, or not one line with the FLIP value")
+            return 1
+        if [m[:2] for m in found] != [(first, second)] or any(f"[info] viewer: backend {n}: " not in out for n in (first, second)):
+            print(f"FAIL: not a comparison of {first} and {second}")
+            return 1
+        parts = halves(shot)
+        if parts is None:
+            return 1
+        images[first, second] = parts
+        pngs = [work / f"compare_{i}.png" for i in range(2)]
+        for png, rgba in zip(pngs, parts):
+            write_png(png, *COMPARE_SIZE, rgba)
+            centre, corner = pixel(png, 200, 150), pixel(png, 395, 295)
+            print(f"compare {first},{second}: {png.name}: centre {centre}, corner {corner}")
+            if corner[:3] != (0, 0, 255) or sum(abs(centre[c] - corner[c]) for c in range(3)) < 60:
+                print("FAIL: a half does not show the model on the background colour")
+                return 1
+        flip, logged = mean_flip(golden, *pngs), float(found[0][2])
+        print(f"compare {first},{second}: mean FLIP {flip}, logged {logged}")
+        if flip is None or abs(flip - logged) > 1e-5 or flip > COMPARE_MAX_FLIP or (first == second and parts[0] != parts[1]):
+            print(f"FAIL: the FLIP value is not the one of the two images, or above {COMPARE_MAX_FLIP}")
+            return 1
+    if images[a, b] != images[b, a][::-1] and a != b:
+        print("FAIL: the reversed pair does not show the reversed images")
+        return 1
+    return 0
+
+
+def check_compare_window(viewer: str, pair: str, work: Path) -> int:
+    """Plan F8 Task 13: the window of --compare (see the module docstring)."""
+    def values() -> list[str]:
+        return [m[2] for m in COMPARE_LOG.findall("".join(list(_viewer_log)))]
+
+    def drive() -> bool:
+        ok = (wait_until(lambda: len(values()) == 1, "first FLIP value", TIMEOUT_S) and post_chars("d") and
+              wait_log("viewer: compare difference view on") and post_drag(100, 150, 220, 150, False) and
+              wait_until(lambda: len(set(values())) > 1, "FLIP value of the turned camera", TIMEOUT_S))
+        return post_close() and ok  # always: a run without --frames ends only this way
+
+    driven: list[bool] = []
+    rc, out = run([viewer, "--compare", pair] + compare_scene(work), during=lambda: driven.append(drive()) or driven[-1])
+    if backend_absent(rc, out):
+        print("SKIP: backend not available on this machine (viewer exit 3)")
+        return SKIP
+    if rc != 0 or "validation messages: 0" not in out or driven != [True]:
+        print(f"FAIL: exit {rc}, or validation messages, or the window did not answer")
+        return 1
+    return 0
+
+
+# Plan F8 Task 13, the Frame tab (six tabs, 100 % scaling): r.TAA.Enable, r.ScreenPercentage, r.AO.Mode and its SSAO item.
+TAB_FRAME = (255, 380)
+POST_TAA = (27, 402)
+POST_PERCENT_FROM, POST_PERCENT_TO = (90, 448), (22, 448)
+POST_AO, POST_AO_SSAO = (90, 471), (60, 507)
+FRAME_LOG = re.compile(r"viewer: frame tab render (\d+x\d+) of 800x600, graph (\d+) passes, (\d+) barriers, (\d+) transient textures, (\d+) culled\n")
+
+
+def check_post(base: list[str], work: Path) -> int:
+    """Plan F8 Task 13: post effects, render size and frame graph numbers in the Frame tab (see the module docstring)."""
+    def frames() -> list[tuple[str, ...]]:
+        return FRAME_LOG.findall("".join(list(_viewer_log)))
+
+    def drive() -> bool:
+        return (post_click(*TAB_FRAME) and wait_until(lambda: len(frames()) == 1, "line of the Frame tab") and
+                post_click(*POST_TAA) and wait_log("[info] cvar r.TAA.Enable = 1 (Console)") and
+                post_drag(*POST_PERCENT_FROM, *POST_PERCENT_TO, False) and
+                wait_until(lambda: frames()[-1][0] == "200x150", "render size 200x150") and
+                post_click(*POST_AO) and settle() and post_click(*POST_AO_SSAO) and
+                wait_log("[info] cvar r.AO.Mode = SSAO (Console)") and settle())
+
+    shot = work / "post.png"
+    shot.unlink(missing_ok=True)
+    driven: list[bool] = []
+    rc, out = run(base + compare_scene(work)[:1] + ["--size", "800x600", "--frames", "900", "--user-dir", str(work / "user"),
+                                                    "--screenshot", str(shot)],
+                  during=lambda: driven.append(drive()) or driven[-1])
+    if backend_absent(rc, out):
+        print("SKIP: backend not available on this machine (viewer exit 3)")
+        return SKIP
+    if rc != 0 or "validation messages: 0" not in out or driven != [True]:
+        print(f"FAIL: exit {rc}, or validation messages, or the Frame tab did not answer")
+        return 1
+    lines = FRAME_LOG.findall(out)
+    print(f"post: {lines}")
+    first, last = lines[0], lines[-1]
+    if first[0] != "800x600" or last[0] != "200x150" or int(last[1]) <= int(first[1]) or int(last[2]) <= int(first[2]) or \
+            int(last[3]) <= int(first[3]):
+        print("FAIL: TAA, SSAO and 25 % screen percentage do not show in the numbers of the frame")
+        return 1
+    return 0
+
+
 def check_own_window(base: list[str], work: Path) -> int:
     """Plan F7 Task 3 Step 0: with a second viewer open, the click goes to the viewer this script drives."""
     import threading
@@ -1382,14 +1562,15 @@ def layered_rig_probes(mk, rig: Path, size: int) -> dict[str, tuple[int, int]]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--viewer", required=True)
-    ap.add_argument("--backend", required=True)
+    ap.add_argument("--backend", required=True, help="compare, compare_window: a pair, <A>,<B>")
     ap.add_argument("--check", required=True, choices=["frames", "resize", "ui", "click", "glb", "dragdrop", "orbit",
                                                        "anim", "dragdrop_anim", "layers", "timeline", "console",
                                                        "scalability", "captable", "restart_pending",
                                                        "material", "own_window", "splats", "interact", "backend_switch",
-                                                       "backend_switch_variant", "backend_switch_fail", "backend_switch_async"])
+                                                       "backend_switch_variant", "backend_switch_fail", "backend_switch_async",
+                                                       "compare", "compare_window", "post"])
     ap.add_argument("--work", required=True)
-    ap.add_argument("--golden", help="the golden CLI (backend_switch*)")
+    ap.add_argument("--golden", help="the golden CLI (backend_switch*, compare)")
     ap.add_argument("--shader-dir", help="the build's shader library (backend_switch_fail)")
     a = ap.parse_args(argv)
     work = Path(a.work)
@@ -1398,6 +1579,12 @@ def main(argv: list[str] | None = None) -> int:
     if a.backend == "d3d12" and a.check in ("frames", "resize"):
         base.append("--gpu-validation")  # plan F7 D6
 
+    if a.check == "compare":
+        return check_compare(a.viewer, a.golden, a.backend, work)
+    if a.check == "compare_window":
+        return check_compare_window(a.viewer, a.backend, work)
+    if a.check == "post":
+        return check_post(base, work)
     if a.check == "backend_switch":
         return check_backend_switch(a.viewer, a.golden, work)
     if a.check == "backend_switch_variant":

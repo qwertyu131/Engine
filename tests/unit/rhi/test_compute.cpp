@@ -21,6 +21,10 @@
 
 #include "RhiTestEnv.h"
 
+#if defined(ENG_RHI_HAS_D3D12)
+#include "rhi/d3d12/D3D12Testing.h"
+#endif
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -289,6 +293,58 @@ TEST_CASE("compute: a dispatch with allocTransient uniforms fills 100,000 elemen
     }
     checkEqual(readElements(d, t0, kElements), want);
     checkEqual(readElements(d, t1, kElements), wantTwice);
+    CHECK(d.validationErrorCount() == 0);
+}
+
+TEST_CASE("compute: a draw reads what a dispatch wrote after an earlier draw with the same bind group") {
+    // The group is bound before the first draw and only named again after the dispatches, so a backend that skips the bind of
+    // a bound group must still let the draw see the new data (D3D12: the root argument promises static data while it is set).
+    auto dev = makeDevice();
+    IDevice& d = *dev;
+    const PipelineHandle fill = computePipeline(d, "compute_fill", "CSFill");
+    const PipelineHandle view = viewPipeline(d, "VSValue", "PSValue");
+    const uint32_t first = 0xFF102030u;
+    const BufferHandle b = storageBuffer(d, 4, std::as_bytes(std::span<const uint32_t>(&first, 1)));
+    BindGroupDesc g;
+    g.pipeline = view;
+    g.space = 3;
+    g.entries = {{"viewValues", whole(b)}};
+    const BindGroupHandle group = must(d.createBindGroup(g));
+    constexpr uint32_t kDraws = 4, kSize = 8;
+    const auto value = [&](uint32_t i) { return first + i * 0x00112233u; };
+    std::vector<TextureHandle> targets;
+#if defined(ENG_RHI_HAS_D3D12)
+    // The driver may show the new data also through an old argument, so the count says what the pixels cannot.
+    const bool d3d12 = currentBackend().desc.backend == Backend::D3D12;
+    const uint64_t setsBefore = d3d12 ? d3d12::drawRootArgumentSets(d) : 0;
+#endif
+    ICommandList& cmd = d.beginFrame();
+    for (uint32_t i = 0; i < kDraws; ++i) {
+        if (i > 0) {
+            bufferBarrier(cmd, b, BufferState::ShaderRead, BufferState::ShaderWrite);
+            cmd.setPipeline(fill);
+            bind(d, cmd, fill, {{"FillParams", transient(d, FillParams{1, 0, value(i), 0})}, {"fillOutput", whole(b)}});
+            cmd.dispatch(1, 1, 1);
+            bufferBarrier(cmd, b, BufferState::ShaderWrite, BufferState::ShaderRead);
+        }
+        targets.push_back(target(d, kSize, kSize));
+        beginTarget(cmd, targets[i], kSize, kSize);
+        cmd.setPipeline(view);
+        cmd.setBindGroup(3, group);
+        cmd.draw(3, 1, 0, 0);
+        endTarget(cmd, targets[i]);
+    }
+#if defined(ENG_RHI_HAS_D3D12)
+    if (d3d12) { // one group: set for the first draw, and again after each dispatch
+        CHECK(d3d12::drawRootArgumentSets(d) - setsBefore == kDraws);
+    }
+#endif
+    must(d.submitAndWait());
+    for (uint32_t i = 0; i < kDraws; ++i) {
+        CAPTURE(i);
+        const std::vector<uint32_t> px = readElements(d, targets[i], kSize * kSize);
+        checkEqual(px, std::vector<uint32_t>(px.size(), value(i)));
+    }
     CHECK(d.validationErrorCount() == 0);
 }
 

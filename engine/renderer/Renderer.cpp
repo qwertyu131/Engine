@@ -176,6 +176,7 @@ std::span<const std::string_view> Renderer::builtinScenes() {
 }
 
 Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
+    const auto start = std::chrono::steady_clock::now();
     Impl& m = *impl_;
     auto it = m.assets.find(handle.id);
     if (it == m.assets.end()) {
@@ -219,7 +220,7 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
         // IBL and pipelines are made here, on the first glTF scene, not at Renderer::create (a run with only
         // built-in scenes does the same GPU work as before the facade).
         std::vector<asset::Diagnostic> diags;
-        const renderer::EnvironmentDesc env = m.environmentDesc();
+        const renderer::EnvironmentDesc env = m.environmentDesc(*a.model, *s.instance);
         auto mr = renderer::ModelRenderer::create(*m.dev, m.desc.shaderDir, s.format, *a.model, *s.instance, env, diags, -1,
                                                   s.writeSet());
         for (const asset::Diagnostic& d : diags) {
@@ -242,7 +243,14 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
             a.info.messages.push_back("[info] " + line);
         }
     }
+    InstantiateStats& t = m.instantiateStats; // plan F8 Task 12
+    t = m.scenes[id].model ? m.scenes[id].model->createStats() : InstantiateStats{};
+    t.otherMs = msSince(start) - (t.iblMs + t.textureMs + t.geometryMs + t.pipelineMs);
     return SceneHandle{id};
+}
+
+const InstantiateStats& Renderer::instantiateStats() const {
+    return impl_->instantiateStats;
 }
 
 void Renderer::setActiveScene(SceneHandle scene) {
@@ -658,7 +666,7 @@ Result<void> Renderer::renderFrame() {
         f = it->second.format;
         if (it->second.model) {
             // Reference mode / r.IBL.* changes since the last frame: rebuilt outside the frame.
-            if (auto r = it->second.model->setEnvironment(m.environmentDesc()); !r) {
+            if (auto r = it->second.model->setEnvironment(m.environmentDesc(*m.assets.at(it->second.asset).model, *it->second.instance)); !r) {
                 return r;
             }
         }

@@ -69,7 +69,8 @@ AsyncLoader::~AsyncLoader() {
     }
 }
 
-uint64_t AsyncLoader::start(const std::filesystem::path& path, const LoadOptions& options) {
+uint64_t AsyncLoader::start(const std::filesystem::path& path, const LoadOptions& options,
+                            std::function<void(const ModelData&)> then) {
     const uint64_t ticket = next_++;
     {
         std::lock_guard lock(shared_->mutex);
@@ -77,7 +78,7 @@ uint64_t AsyncLoader::start(const std::filesystem::path& path, const LoadOptions
     }
     // Without the lock: a stopping job system destroys the job here, which stores its result (EndOfJob).
     const jobs::CancelToken token = jobs_.submit([end = std::make_shared<EndOfJob<Shared>>(shared_, ticket), path,
-                                                  options](const jobs::CancelToken& cancel) {
+                                                  options, then = std::move(then)](const jobs::CancelToken& cancel) {
         Result<LoadedAsset> result;
         try {
             LoadOptions o = options;
@@ -86,6 +87,9 @@ uint64_t AsyncLoader::start(const std::filesystem::path& path, const LoadOptions
             auto model = loadGltf(path, o, &loaded.diagnostics);
             if (model) {
                 loaded.model = std::move(*model);
+                if (then && !cancel.cancelled()) {
+                    then(loaded.model);
+                }
                 result = std::move(loaded);
             } else {
                 if (!cancel.cancelled()) {
