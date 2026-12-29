@@ -143,8 +143,9 @@ Part of a phase (plan F12 Task 8; not with --update-hashes or --mirror):
     ("rendered, not compared"): no failure, and no PASS either.
   - --adapter-overrides <file> changes the FLIP rule of cases on one adapter, e.g. tests/golden/f12/lavapipe.json:
         {"comment": str, "adapter": <glob>, "smoke": ["<phase>:<render case>", ...],   # smoke: scripts/ci/golden_lavapipe.py
-         "overrides": {"<phase>:<render case>": {"ignoreOneStep": true, "measuredFlip", "thresholdReason"}
-                                              | {"thresholdFlip", "measuredFlip", "thresholdReason"}}}
+         "overrides": {"<phase>:<render case>": {"measuredFlip", "thresholdReason", "ignoreOneStep": true}
+                                              | {"measuredFlip", "thresholdReason", "thresholdFlip"}
+                                              | {"measuredFlip", "thresholdReason", "ref", "refReason"}}}
     An override counts only when the adapterName of the case's backend matches the glob. measuredFlip (the mean FLIP of the
     render as it is) is over the case's own threshold, and thresholdReason names the cause.
     "ignoreOneStep" is for a cause that is rounding: the threshold stays the case's own, and the mean FLIP that counts is the
@@ -152,6 +153,9 @@ Part of a phase (plan F12 Task 8; not with --update-hashes or --mirror):
     (render/<name>.withoutOneStep.png). results.json then has "flipWithoutOneStep" and "oneStepShare" (of the pixels), and
     "flipMean" is still the mean FLIP of the render as it is; the run prints all three.
     "thresholdFlip" is for proven larger differences: a wider threshold, at most measuredFlip + 0.002. Not both.
+    "ref" compares the case with another committed reference (relative to the manifest directory, as the "ref" of a case), for a
+    case whose own reference shows another driver; "refReason" says why. It goes alone or with one of the two others. The file
+    has to exist and to be another one than the case's own; the threshold stays. results.json then has "refReason".
 
 Exit code: 0 all PASS / XFAIL / RENDERED; 1 at least one FAIL or XPASS, or an expectedFail cap exceeded; 2 usage / IO error (also
 when golden, the report or the manifest cannot be produced). Stdlib only.
@@ -673,14 +677,21 @@ def load_adapter_overrides(path: Path) -> tuple[str, dict[str, dict[str, dict]]]
     for key, o in doc["overrides"].items():
         phase, _, name = key.partition(":")
         where = f"'{path}': override '{key}'"
-        if not isinstance(o, dict) or not set(o) <= {"ignoreOneStep", "thresholdFlip", "measuredFlip", "thresholdReason"}:
-            raise DriverError(f"{where}: only ignoreOneStep, thresholdFlip, measuredFlip and thresholdReason are known (got {o!r})")
+        if not isinstance(o, dict) or not set(o) <= {"ignoreOneStep", "thresholdFlip", "ref", "refReason", "measuredFlip",
+                                                     "thresholdReason"}:
+            raise DriverError(f"{where}: only ignoreOneStep, thresholdFlip, ref, refReason, measuredFlip and thresholdReason are "
+                              f"known (got {o!r})")
         if "ignoreOneStep" in o:
             if o["ignoreOneStep"] is not True:
                 raise DriverError(f"{where}: 'ignoreOneStep' must be true")
             if "thresholdFlip" in o:
                 raise DriverError(f"{where}: 'ignoreOneStep' and 'thresholdFlip' exclude each other")
-        for number in ("measuredFlip",) if "ignoreOneStep" in o else ("thresholdFlip", "measuredFlip"):
+        if "ref" in o:
+            check_override_ref(o, phases[phase][name], manifest_path(GOLDEN_DIR, phase).parent, where)
+        elif "refReason" in o:
+            raise DriverError(f"{where}: 'refReason' needs a 'ref'")
+        for number in ("measuredFlip",) if "thresholdFlip" not in o and ("ignoreOneStep" in o or "ref" in o) else \
+                ("thresholdFlip", "measuredFlip"):
             v = o.get(number)
             if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v):
                 raise DriverError(f"{where}: '{number}' must be a number")
@@ -695,9 +706,24 @@ def load_adapter_overrides(path: Path) -> tuple[str, dict[str, dict[str, dict]]]
     return doc["adapter"], out
 
 
+def check_override_ref(override: dict, case: dict, base: Path, where: str) -> None:
+    """The "ref" of an override: another existing image than the case's own reference, and a reason for it."""
+    ref = override["ref"]
+    if not isinstance(ref, str):
+        raise DriverError(f"{where}: 'ref' must be a string")
+    if not isinstance(override.get("refReason"), str) or not override["refReason"].strip():
+        raise DriverError(f"{where}: 'ref' needs a 'refReason'")
+    if "ref" not in case:
+        raise DriverError(f"{where}: 'ref': the case has no reference")
+    if (base / ref).resolve() == (base / case["ref"]).resolve():
+        raise DriverError(f"{where}: '{ref}' is the case's own reference")
+    if not (base / ref).is_file():
+        raise DriverError(f"{where}: the reference '{ref}' does not exist")
+
+
 def apply_adapter_overrides(cases: list[dict], glob: str, overrides: dict[str, dict], adapters: dict[str, str]) -> set[str]:
-    """Applies the overrides to the cases whose backend runs on an adapter that matches `glob`: a wider threshold is set in the
-    case, the names of the cases with "ignoreOneStep" are returned."""
+    """Applies the overrides to the cases whose backend runs on an adapter that matches `glob`: a wider threshold and
+    another reference are set in the case, the names of the cases with "ignoreOneStep" are returned."""
     ignore: set[str] = set()
     for b, adapter in adapters.items():
         if not fnmatch.fnmatchcase(adapter, glob):
@@ -710,8 +736,11 @@ def apply_adapter_overrides(cases: list[dict], glob: str, overrides: dict[str, d
                 c["thresholdReason"] = o["thresholdReason"]
                 if "thresholdFlip" in o:
                     c["thresholdFlip"] = o["thresholdFlip"]
-                else:
+                if "ignoreOneStep" in o:
                     ignore.add(c["name"])
+                if "ref" in o:
+                    print(f"run_golden: case '{c['name']}': compared with {o['ref']} instead of {c['ref']}: {o['refReason']}")
+                    c.update(ref=o["ref"], refReason=o["refReason"])
                 used.append(c["name"])
         print(f"run_golden: {b}: adapter overrides: {len(used)} used on {adapter}" + (f": {', '.join(used)}" if used else ""))
     return ignore
@@ -1341,6 +1370,8 @@ def run(args: argparse.Namespace) -> int:
             bc["thresholdFlip"] = case["thresholdFlip"]
         if case.get("thresholdReason"):
             extra.setdefault(case["name"], {})["thresholdReason"] = case["thresholdReason"]
+        if case.get("refReason"):
+            extra[case["name"]]["refReason"] = case["refReason"]
         batch_cases.append(bc)
         if case["name"] in ignore_one_step:  # read back by apply_one_step
             filtered = out_dir / "render" / f"{case['name']}{ONE_STEP_SUFFIX}.png"
