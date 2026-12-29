@@ -176,7 +176,7 @@ bool MetalCommandList::prepareDraw() {
         [render_ setFrontFacingWinding:p.winding];
         pipelineChanged_ = false;
     }
-    // The rest of the attachment is not an error of the caller in Vulkan and D3D, but one in Metal.
+    // Vulkan and D3D clip a scissor that is larger than the attachments; Metal refuses it.
     int64_t x0 = 0, y0 = 0, x1 = passWidth_, y1 = passHeight_;
     if (scissor_) {
         x0 = std::clamp<int64_t>(scissor_->x, 0, x1);
