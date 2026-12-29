@@ -218,7 +218,7 @@ and no special HTTP headers.
 - **Your own graph.** `Module.engAudioSink = (context) => node` sends the sound to that node instead of the speakers.
 
 Tested in Firefox 162 on Windows, with its fake microphone and without speakers. **Not verified:** other browsers, phones, real
-devices (M9).
+devices (M9), hidden tabs.
 
 ## Limits
 
