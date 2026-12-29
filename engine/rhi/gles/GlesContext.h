@@ -35,4 +35,12 @@ public:
     virtual Result<void> swap(bool vsync) = 0; // the window that is current
 };
 
+// The debug output of the context that is current: the functions of GL_KHR_debug, or those of the core of OpenGL ES 3.2, which a
+// driver may have without the name of the extension. A platform that has to have debug output (GlesContextDesc::debug) asks this.
+struct GlesDebugProcs {
+    void* messageCallback = nullptr; // null = no debug output
+    void* objectLabel = nullptr;
+};
+GlesDebugProcs debugProcs(const GlesContext& context); // GlesProcs.cpp
+
 } // namespace eng::rhi

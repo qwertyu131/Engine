@@ -224,7 +224,8 @@ void StateCache::forgetFramebuffer(GLuint name) {
 
 namespace {
 // Clears colour target `index`. The call for floats is undefined for an integer format. As in D3D a number outside the range of
-// the format becomes the nearest one inside; without that OpenGL ES leaves the result open.
+// the format becomes the nearest one inside; without that OpenGL ES leaves the result open. unit.rhi.cross compares it with D3D11
+// and D3D12.
 void clearColor(const GlesProcs& gl, GLint index, Format format, const float (&color)[4]) {
     const AttribFormat f = attribFormat(format);
     if (!f.integer) {

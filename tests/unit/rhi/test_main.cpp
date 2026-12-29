@@ -4,6 +4,8 @@
 //                  [doctest options]
 // `cross` (plan F2 Task 4, F7 Task 3) runs the backend-vs-backend suite rhi.cross and needs Vulkan, D3D11 and D3D12,
 // the last two on hardware and WARP; OpenGL ES 3.2 (plan F10 Task 8) and WebGPU (plan F10 Task 10) when they are in the build.
+// Without an OpenGL ES 3.2 device only the OpenGL ES cases are left out, with the reason. --rhi-missing=<name> runs `cross` as
+// on a machine without that backend.
 // `d3d11-fl10_0` / `d3d11-warp-fl10_0` (plan F2 Task 7) cap the D3D11 feature level at 10_0 (T0) and run only
 // suite rhi.t0: the FL11 suites use SM 5.0 shaders, which a T0 device rejects by design.
 // `d3d12` / `d3d12-warp` (plan F7 Task 3) run suites rhi.device and rhi.d3d12.
@@ -17,6 +19,8 @@
 //                         (visible in the ctest summary, never a silent pass);
 //   - any other error  -> printed, exit 1 (a missing validation layer is exit 4 from createDevice and a
 //                         failure here, plan F2 Global Constraints).
+// A case that a configuration cannot run is in kNotRun, with the reason, and the run prints it. A case that ends without one
+// assertion fails the run: it showed nothing, so it may not count as passed (plan F10 Task 12b-G).
 // Without --rhi-backend only the backend-independent suites run (rhi.shaderlib, rhi.layout, rhi.ibl, rhi.caps).
 // --caps-json=<file> (plan F3 Task 1) runs only suite rhi.dumpcaps on that `headless --dump-caps` output.
 #define DOCTEST_CONFIG_IMPLEMENT
@@ -34,6 +38,52 @@ namespace eng::rhi::test {
 namespace {
 BackendConfig g_backend;
 std::string g_capsJson;
+
+// What a backend configuration does not run. `option`: the doctest option that leaves `filter` out; null: the cases are not in
+// the program at all.
+struct NotRun {
+    std::string_view backend;
+    const char* option;
+    const char* filter;
+    const char* reason;
+};
+constexpr NotRun kNotRun[] = {
+    {"gles-es300", "source-file-exclude", "*test_compute.cpp", "compute shaders and storage buffers need OpenGL ES 3.2"},
+    {"gles-es300", "source-file-exclude", "*test_dynamic_buffer.cpp", "its shader reads a storage buffer: OpenGL ES 3.2"},
+    {"gles-es300", "test-case-exclude", "gles es320 caps*", "for OpenGL ES 3.2"},
+    {"gles-es320", "test-case-exclude", "gles es300 caps*", "for OpenGL ES 3.0"},
+    {"gles-es320", "test-case-exclude", "gles: a compute pipeline on ES 3.0*", "for OpenGL ES 3.0"},
+#if defined(__EMSCRIPTEN__)
+    {"gles-es300", "test-case-exclude", "gles: a texture that has the GL name of a destroyed one*",
+     "Emscripten never gives a name out again"},
+    {"gles-es300", nullptr, "gles: a window that has another size than the swapchain*",
+     "the swapchain sets the size of its canvas"},
+    {"gles-es300", nullptr, "gles: two windows*", "a WebGL2 context belongs to one canvas"},
+    {"gles-es300", nullptr, "gles: the mips of an sRGB texture are those of D3D11", "no D3D11 in a browser"},
+#endif
+};
+
+struct EmptyPasses final : doctest::IReporter {
+    static inline std::vector<std::string> names;
+    const char* current = "";
+    explicit EmptyPasses(const doctest::ContextOptions&) {}
+    void test_case_start(const doctest::TestCaseData& c) override { current = c.m_name; }
+    void test_case_end(const doctest::CurrentTestCaseStats& s) override {
+        if (s.numAssertsCurrentTest == 0) {
+            names.emplace_back(current);
+        }
+    }
+    void report_query(const doctest::QueryData&) override {}
+    void test_run_start() override {}
+    void test_run_end(const doctest::TestRunStats&) override {}
+    void test_case_reenter(const doctest::TestCaseData&) override {}
+    void test_case_exception(const doctest::TestCaseException&) override {}
+    void subcase_start(const doctest::SubcaseSignature&) override {}
+    void subcase_end() override {}
+    void log_assert(const doctest::AssertData&) override {}
+    void log_message(const doctest::MessageData&) override {}
+    void test_case_skipped(const doctest::TestCaseData&) override {}
+};
 }
 const BackendConfig& currentBackend() {
     return g_backend;
@@ -43,14 +93,18 @@ const std::string& capsJsonPath() {
 }
 } // namespace eng::rhi::test
 
+REGISTER_LISTENER("empty-passes", 1, eng::rhi::test::EmptyPasses);
+
 int main(int argc, char** argv) {
     eng::test::installCrashReport(); // first-chance crash stack + minidump (tests/unit/common/CrashReport.h)
     using namespace eng::rhi;
     std::vector<char*> args;
-    std::string backend;
+    std::string backend, missing;
     for (int i = 0; i < argc; ++i) {
         if (std::strncmp(argv[i], "--rhi-backend=", 14) == 0) {
             backend = argv[i] + 14;
+        } else if (std::strncmp(argv[i], "--rhi-missing=", 14) == 0) {
+            missing = argv[i] + 14;
         } else if (std::strncmp(argv[i], "--caps-json=", 12) == 0) {
             test::g_capsJson = argv[i] + 12;
         } else {
@@ -83,8 +137,15 @@ int main(int argc, char** argv) {
                 d.backend = Backend::GLES;
                 d.glesVersionCap = 320;
             }
-            auto dev = createDevice(d);
+            auto dev = s == missing ? Result<std::unique_ptr<IDevice>>(std::unexpected(Error{kExitNoBackend, "--rhi-missing"}))
+                                    : createDevice(d);
             if (!dev) {
+                if (dev.error().exitCode == kExitNoBackend && s == "gles-es320") {
+                    // The comparisons of the other backends do not depend on it.
+                    std::printf("not run: the OpenGL ES cases, backend %s not available: %s\n", name, dev.error().message.c_str());
+                    ctx.setOption("test-case-exclude", "*OpenGL ES*");
+                    continue;
+                }
                 if (dev.error().exitCode == kExitNoBackend) {
                     std::printf("SKIP: backend %s not available: %s\n", name, dev.error().message.c_str());
                     return 77;
@@ -141,18 +202,20 @@ int main(int argc, char** argv) {
             ctx.setOption("test-suite", backend == "d3d12-removed"    ? "rhi.d3d12.removed"
                                         : backend.ends_with("-core") ? "rhi.d3d12.core"
                                                                      : "rhi.device,rhi.d3d12");
-        } else if (backend == "gles-es300") {
-            ctx.setOption("test-suite", "rhi.device,rhi.gles");
-            // Their shaders read storage buffers, which need OpenGL ES 3.2: unit.rhi.gles-es320 runs them.
-            const char* const storage = "*test_compute.cpp,*test_dynamic_buffer.cpp";
-            std::printf("not run on gles-es300: %s\n", storage);
-            std::fflush(stdout);
-            ctx.setOption("source-file-exclude", storage);
         } else if (cfg.desc.backend == Backend::GLES || cfg.desc.backend == Backend::WebGPU) {
             ctx.setOption("test-suite", cfg.desc.backend == Backend::GLES ? "rhi.device,rhi.gles" : "rhi.device,rhi.webgpu");
         } else {
             ctx.setOption("test-suite", ("rhi.device," + std::string(backend == "vulkan" ? "rhi.vulkan" : "rhi.d3d11")).c_str());
         }
+        for (const test::NotRun& n : test::kNotRun) {
+            if (n.backend == backend) {
+                std::printf("not run on %s: \"%s\": %s\n", backend.c_str(), n.filter, n.reason);
+                if (n.option) {
+                    ctx.setOption(n.option, n.filter); // adds to the filters
+                }
+            }
+        }
+        std::fflush(stdout);
     } else {
         // Plan F5 Task 3: an explicit --test-suite (ctest unit.rhi.caps) selects within the backend-independent suites.
         bool explicitSuite = false;
@@ -163,5 +226,9 @@ int main(int argc, char** argv) {
             ctx.setOption("test-suite", "rhi.shaderlib,rhi.layout,rhi.ibl,rhi.caps");
         }
     }
-    return ctx.run();
+    const int result = ctx.run();
+    for (const std::string& name : test::EmptyPasses::names) {
+        std::printf("FAIL: no assertion ran in the case \"%s\"\n", name.c_str());
+    }
+    return result == 0 && !test::EmptyPasses::names.empty() ? 1 : result;
 }

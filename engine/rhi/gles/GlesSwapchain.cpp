@@ -3,7 +3,8 @@
 //
 // The copy is a draw and not glBlitFramebuffer: a blit from an sRGB texture decodes it, and the framebuffer of a window (always
 // that of a canvas) stores the numbers as they are, so the picture would be too dark. The shader keeps the bytes for each pair of
-// encodings. A window that has another size than the swapchain gets the picture stretched, as with DXGI.
+// encodings. A window that has another size than the swapchain gets the picture stretched with a linear filter, as with
+// DXGI.
 #include "GlesCommon.h"
 
 #include "core/Assert.h"
@@ -92,6 +93,14 @@ Result<SwapchainHandle> GlesDevice::createSwapchain(const SwapchainDesc& desc) {
             return std::unexpected(program.error());
         }
         copyProgram_ = std::move(*program); // its sampler is unit 0, the initial value
+        copyConversion_ = gl_.GetUniformLocation(copyProgram_->name, "conversion");
+        gl_.GenSamplers(1, &copySampler_);
+        for (const GLenum filter : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) {
+            gl_.SamplerParameteri(copySampler_, filter, GL_LINEAR);
+        }
+        for (const GLenum wrap : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T}) {
+            gl_.SamplerParameteri(copySampler_, wrap, GL_CLAMP_TO_EDGE);
+        }
     }
     if (auto r = context_->makeCurrent(desc.nativeWindow); !r) {
         return std::unexpected(r.error());
@@ -178,10 +187,11 @@ Result<std::pair<uint32_t, uint32_t>> GlesDevice::copyToWindow(const Swapchain& 
     state_.framebuffer(0);
     state_.program(copyProgram_->name);
     const bool from = isSrgb(sc.desc.format);
-    gl_.Uniform1i(gl_.GetUniformLocation(copyProgram_->name, "conversion"), from == sc.srgbWindow ? 0 : from ? 1 : 2);
+    gl_.Uniform1i(copyConversion_, from == sc.srgbWindow ? 0 : from ? 1 : 2);
     state_.vertexArray(0);
     state_.texture(0, GL_TEXTURE_2D, textures_.get(sc.image.id)->get()->name);
-    state_.sampler(0, 0); // the texture's own state: nearest
+    // The texture's own state is nearest: the same bytes in a window of the same size.
+    state_.sampler(0, size == std::pair{sc.desc.width, sc.desc.height} ? 0 : copySampler_);
     for (const GLenum off : {GL_BLEND, GL_CULL_FACE, GL_DEPTH_TEST, GL_SCISSOR_TEST}) {
         state_.enable(off, false);
     }

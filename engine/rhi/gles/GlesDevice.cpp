@@ -121,6 +121,7 @@ GlesDevice::~GlesDevice() {
     // Every object goes through its deleter while the caches are alive.
     cmdList_.reset();
     copyProgram_.reset();
+    gl_.DeleteSamplers(1, &copySampler_); // 0: ignored
     swapchains_.clear([](Swapchain&) {});
     bindGroups_.clear([](BindGroup&) {});
     pipelines_.clear([](auto&) {});

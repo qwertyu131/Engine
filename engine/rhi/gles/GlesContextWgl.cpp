@@ -9,7 +9,6 @@
 #include <format>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace eng::rhi {
@@ -18,14 +17,12 @@ namespace {
 
 constexpr int kMajorVersion = 0x2091, kMinorVersion = 0x2092, kContextFlags = 0x2094, kProfileMask = 0x9126, kDebugBit = 0x1,
               kEs2ProfileBit = 0x4, kResetStrategy = 0x8256, kLoseContextOnReset = 0x8252;
-constexpr unsigned kGlVersion = 0x1F02, kGlExtensions = 0x1F03, kGlNumExtensions = 0x821D; // GL_VERSION, ...
+constexpr unsigned kGlVersion = 0x1F02; // GL_VERSION
 
 using CreateContextAttribs = HGLRC(WINAPI*)(HDC, HGLRC, const int*);
 using GetExtensionsString = const char*(WINAPI*)(HDC);
 using SwapInterval = BOOL(WINAPI*)(int);
 using GetString = const unsigned char*(WINAPI*)(unsigned);
-using GetStringi = const unsigned char*(WINAPI*)(unsigned, unsigned);
-using GetIntegerv = void(WINAPI*)(unsigned, int*);
 
 void* wglProc(const char* name) {
     void* p = reinterpret_cast<void*>(wglGetProcAddress(name));
@@ -129,7 +126,7 @@ public:
         if (desc.versionCap != 0 && version_ > desc.versionCap) {
             version_ = desc.versionCap;
         }
-        if (desc.debug && !hasDebugOutput()) {
+        if (desc.debug && !debugProcs(*this).messageCallback) {
             return std::unexpected(Error{kExitValidation, "validation layer not available: GL_KHR_debug"});
         }
         swapInterval_ = reinterpret_cast<SwapInterval>(proc("wglSwapIntervalEXT"));
@@ -189,23 +186,6 @@ public:
     }
 
 private:
-    // The name in the list and the function: some drivers return a function for any name. loadProcs asks for the same.
-    bool hasDebugOutput() const {
-        const auto getInteger = reinterpret_cast<GetIntegerv>(proc("glGetIntegerv"));
-        const auto getName = reinterpret_cast<GetStringi>(proc("glGetStringi"));
-        int count = 0;
-        if (getInteger && getName && proc("glDebugMessageCallbackKHR")) {
-            getInteger(kGlNumExtensions, &count);
-        }
-        for (int i = 0; i < count; ++i) {
-            const auto* name = reinterpret_cast<const char*>(getName(kGlExtensions, static_cast<unsigned>(i)));
-            if (name && std::string_view(name) == "GL_KHR_debug") {
-                return true;
-            }
-        }
-        return false;
-    }
-
     void leaveWindow() {
         if (windowDc_) {
             if (wglGetCurrentDC() == windowDc_) {

@@ -382,6 +382,16 @@ if(TARGET shaders)
             TIMEOUT 1189 # 4 x 297.14 s (full `ctest -j 8`, plan F7 Task 4)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        if(ENG_RHI_GLES)
+            # Without an OpenGL ES 3.2 device the older comparisons still run: the cases that are left on such a machine.
+            add_test(NAME unit.rhi.cross.without_gles COMMAND rhi_unit_tests --rhi-backend=cross --rhi-missing=gles-es320
+                     --list-test-cases --no-version=true --no-colors=true)
+            set_tests_properties(unit.rhi.cross.without_gles PROPERTIES
+                TIMEOUT 600
+                PASS_REGULAR_EXPRESSION "D3D11 \\(hardware and WARP\\) vs Vulkan"
+                FAIL_REGULAR_EXPRESSION "builtin:[^\n]*OpenGL ES;integer target"
+                SKIP_REGULAR_EXPRESSION "SKIP: backend (vulkan|d3d1|webgpu)")
+        endif()
     endif()
 endif()
 

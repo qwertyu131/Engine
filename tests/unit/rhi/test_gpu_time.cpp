@@ -20,8 +20,12 @@ TEST_CASE("gpuFrameMs: 0 before the first frame, then > 0 and at most the wall t
     REQUIRE_MESSAGE(device.has_value(), (device ? std::string() : device.error().message));
     IDevice& dev = **device;
     CHECK(dev.gpuFrameMs() == 0.0);
-    if (!dev.caps().timestampQueries) { // every adapter the gate runs on has them, but not OpenGL ES in Firefox
-        REQUIRE((dev.caps().backend == Backend::GLES));
+#if defined(__EMSCRIPTEN__)
+    const bool timed = dev.caps().timestampQueries || dev.caps().backend != Backend::GLES; // Firefox has no timer for WebGL2
+#else
+    const bool timed = true; // every native adapter that the gate runs on has them
+#endif
+    if (!timed) {
         for (int i = 0; i < 3; ++i) {
             dev.beginFrame();
             REQUIRE(dev.submitAndWait());
@@ -30,6 +34,7 @@ TEST_CASE("gpuFrameMs: 0 before the first frame, then > 0 and at most the wall t
         CHECK(dev.validationErrorCount() == 0);
         return;
     }
+    REQUIRE(dev.caps().timestampQueries);
 
     eng::scenes::SceneDesc sd;
     sd.shaderDir = eng::rhi::test::shaderLibDir();

@@ -400,6 +400,8 @@ private:
     HandlePool<BindGroup> bindGroups_;
     HandlePool<Swapchain> swapchains_;
     std::shared_ptr<const Program> copyProgram_; // copyToWindow
+    GLint copyConversion_ = -1; // its uniform
+    GLuint copySampler_ = 0;    // for a window of another size: linear
     std::vector<std::shared_ptr<const BindGroupLayout>> layouts_;
     std::map<std::vector<uint8_t>, std::weak_ptr<const ShaderObject>> shaderObjects_; // key: stage, text
     std::map<std::pair<uint64_t, uint64_t>, std::weak_ptr<const Program>> programs_;  // key: ShaderObject::id

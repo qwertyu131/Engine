@@ -4,6 +4,7 @@
 // of shaderc).
 #if defined(ENG_RHI_HAS_GLES)
 #include "RhiTestEnv.h"
+#include "rhi/gles/GlesContext.h"
 #include "rhi/gles/GlesTesting.h"
 
 #include <doctest/doctest.h>
@@ -145,12 +146,12 @@ struct Rig {
     PipelineHandle solid(const std::string& rgba) {
         return ok(dev->createGraphicsPipeline(desc(kPsHead + "void main() { color = vec4(" + rgba + "); }\n")));
     }
-    void begin(TextureHandle target) {
+    void begin(TextureHandle target, std::array<float, 4> clear = {0, 0, 0, 1}) {
         if (!cmd) {
             cmd = &dev->beginFrame();
         }
         RenderPassDesc rp;
-        rp.colors.push_back({target, LoadOp::Clear, StoreOp::Store, {0, 0, 0, 1}});
+        rp.colors.push_back({target, LoadOp::Clear, StoreOp::Store, {clear[0], clear[1], clear[2], clear[3]}});
         cmd->beginRenderPass(rp);
         cmd->setViewport({0, 0, float(kSize), float(kSize), 0, 1});
         cmd->setScissor({0, 0, kSize, kSize});
@@ -174,6 +175,46 @@ struct Rig {
         const uint8_t* p = img.rgba8.data() + (size_t(y) * img.width + x) * 4;
         return {p[0], p[1], p[2], p[3]};
     }
+};
+
+// A context that has only what debugProcs() asks for: the version, the extension names and the functions of the debug output.
+class FakeContext final : public GlesContext {
+public:
+    FakeContext(int major, int minor, std::vector<const char*> extensions, std::vector<std::string> functions)
+        : functions_(std::move(functions)) {
+        s_ = {major, minor, std::move(extensions)};
+    }
+    int version() const override { return 300; } // the cap, not what the context is
+    void* proc(const char* name) const override {
+        if (std::string_view(name) == "glGetIntegerv") {
+            return reinterpret_cast<void*>(getInteger);
+        }
+        if (std::string_view(name) == "glGetStringi") {
+            return reinterpret_cast<void*>(getStringi);
+        }
+        const auto f = std::ranges::find(functions_, name);
+        return f == functions_.end() ? nullptr : const_cast<std::string*>(&*f);
+    }
+    // The name of the function that debugProcs() took.
+    static std::string nameOf(const void* proc) { return proc ? *static_cast<const std::string*>(proc) : "none"; }
+    eng::Result<void> checkWindow(const SwapchainDesc&) const override { return {}; }
+    eng::Result<void> makeCurrent(void*) override { return {}; }
+    std::pair<uint32_t, uint32_t> fitWindow(uint32_t, uint32_t) override { return {}; }
+    eng::Result<void> swap(bool) override { return {}; }
+
+private:
+    struct State {
+        int major, minor;
+        std::vector<const char*> extensions;
+    };
+    static void getInteger(unsigned name, int* v) {
+        *v = name == 0x821B ? s_.major : name == 0x821C ? s_.minor : name == 0x821D ? int(s_.extensions.size()) : -1;
+    }
+    static const unsigned char* getStringi(unsigned, unsigned i) {
+        return reinterpret_cast<const unsigned char*>(s_.extensions.at(i));
+    }
+    static inline State s_;
+    std::vector<std::string> functions_;
 };
 
 // What a swapchain shows its images in: a window that is never shown, or the canvas of the test page.
@@ -233,6 +274,22 @@ TEST_CASE("gles: a buffer barrier has the bits of the uses that follow, and no o
     CHECK(bufferBarrierBits(all, write, write) == kShaderStorage);
 }
 
+TEST_CASE("gles: debug output is GL_KHR_debug or the core of OpenGL ES 3.2; a function alone does not count") {
+    const std::vector<std::string> khr{"glDebugMessageCallbackKHR", "glObjectLabelKHR"};
+    const std::vector<std::string> core{"glDebugMessageCallback", "glObjectLabel"};
+    std::vector<std::string> both = khr;
+    both.insert(both.end(), core.begin(), core.end());
+    const auto taken = [](const FakeContext& c) {
+        const GlesDebugProcs p = debugProcs(c);
+        return FakeContext::nameOf(p.messageCallback) + " " + FakeContext::nameOf(p.objectLabel);
+    };
+    CHECK(taken({3, 0, {"GL_EXT_a", "GL_KHR_debug"}, both}) == "glDebugMessageCallbackKHR glObjectLabelKHR");
+    CHECK(taken({3, 2, {"GL_EXT_a"}, core}) == "glDebugMessageCallback glObjectLabel");
+    CHECK(taken({3, 2, {"GL_KHR_debug"}, core}) == "glDebugMessageCallback glObjectLabel"); // the name without the functions
+    CHECK(taken({3, 1, {"GL_EXT_a", "GL_KHR_debug_x"}, both}) == "none none"); // some drivers return a function for any name
+    CHECK(taken({3, 2, {"GL_KHR_debug"}, {}}) == "none none");
+}
+
 } // TEST_SUITE
 
 TEST_SUITE("rhi.gles") {
@@ -274,9 +331,6 @@ TEST_CASE("gles: front face, ddy sign and SV_Position.y are as in D3D") {
 }
 
 TEST_CASE("gles es300 caps") {
-    if (currentBackend().desc.glesVersionCap != 300) {
-        return;
-    }
     Rig r;
     const DeviceCaps& caps = r.dev->caps();
     CHECK(caps.tier == 0);
@@ -289,9 +343,6 @@ TEST_CASE("gles es300 caps") {
 }
 
 TEST_CASE("gles es320 caps follow the queried limits") {
-    if (currentBackend().desc.glesVersionCap != 320) {
-        return;
-    }
     Rig r;
     const DeviceCaps& caps = r.dev->caps();
     const auto get = [&](uint32_t name) { return static_cast<uint32_t>(glesInteger(*r.dev, name)); };
@@ -518,13 +569,17 @@ TEST_CASE("gles: a window that has another size than the swapchain gets the pict
     const Image shown = frame();
     REQUIRE(shown.width == 2 * kSize);
     REQUIRE(shown.height == 3 * kSize);
-    size_t wrong = 0;
+    // Filtered linearly, as DXGI does; at the border of the window the last texel goes on.
+    const auto share = [](uint32_t i, uint32_t scale) { // of the red half, in the position of pixel i between two texels
+        return std::clamp(32.0 - ((i + 0.5) / scale - 0.5), 0.0, 1.0);
+    };
+    double worst = 0;
     for (uint32_t y = 0; y < shown.height; ++y) {
         for (uint32_t x = 0; x < shown.width; ++x) {
-            wrong += shown.rgba8[(size_t(y) * shown.width + x) * 4] != (x < kSize && y < 3 * kSize / 2 ? 255 : 0) ? 1u : 0u;
+            worst = std::max(worst, std::abs(shown.rgba8[(size_t(y) * shown.width + x) * 4] - 255 * share(x, 2) * share(y, 3)));
         }
     }
-    CHECK(wrong == 0);
+    CHECK(worst <= 2);
     window.resize(0, 0); // as a minimised window
     CHECK(frame().width == 0);
     CHECK(dev.validationErrorCount() == 0);
@@ -569,9 +624,6 @@ TEST_CASE("gles: a GL error makes submitAndWait fail with exit 4") {
 }
 
 TEST_CASE("gles: a compute pipeline on ES 3.0 is Error 2") {
-    if (currentBackend().desc.glesVersionCap != 300) {
-        return;
-    }
     Rig r;
     ShaderBlob b = blob(ShaderStage::Compute, "CSMain", "#version 320 es\nlayout(local_size_x = 1) in;\nvoid main() {}\n");
     b.reflection.target = "glsl-es320";
@@ -834,21 +886,32 @@ TEST_CASE("gles: a draw without its bind group and a draw that samples its own t
 }
 
 TEST_CASE("gles: a draw that samples its own target is skipped and reported also when an earlier pass bound the group") {
-    Rig r;
+    // A device with an error gives no readback, so the last target is the back buffer: windowImage() reads the window.
+    const TestWindow window(kSize, kSize);
+    Rig r(window.native());
+    const SwapchainHandle sc = ok(r.dev->createSwapchain(window.desc(kSize, kSize, Format::RGBA8_UNORM)));
     const PipelineHandle copy = ok(r.dev->createGraphicsPipeline(r.desc(kImagePs, imageResources())));
-    const TextureHandle a = r.texture(), b = r.texture(), c = r.texture();
+    const TextureHandle a = r.texture(), b = r.texture();
     r.draw(b, r.solid("0, 1, 0, 1"));
     r.draw(a, copy, r.imageGroup(copy, b));
-    for (const TextureHandle target : {b, c}) { // pipeline and group stay set over the passes of a frame
-        r.begin(target);
-        r.cmd->draw(3, 1, 0, 0);
-        r.cmd->endRenderPass();
-        CHECK(r.dev->validationErrorCount() == 1); // of the pass into b
-    }
+    // Pipeline and group stay set over the passes of a frame.
+    r.begin(b, {1, 0, 0, 1});
+    r.cmd->draw(3, 1, 0, 0);
+    r.cmd->endRenderPass();
+    CHECK(r.dev->validationErrorCount() == 1);
+    r.begin(ok(r.dev->acquireNextImage(sc)));
+    r.cmd->draw(3, 1, 0, 0); // another target: drawn
+    r.cmd->endRenderPass();
+    CHECK(r.dev->validationErrorCount() == 1);
+    const Image shown = ok(windowImage(*r.dev, sc));
+    REQUIRE(shown.width == kSize);
+    const uint8_t* p = shown.rgba8.data() + (size_t(9) * kSize + 9) * 4;
+    CHECK((Pixel{p[0], p[1], p[2], 255} == kRed)); // `b`: cleared by its pass and not drawn
     const auto s = r.submit();
     REQUIRE_FALSE(s);
     CHECK(s.error().exitCode == kExitValidation);
     CHECK(s.error().message.find("attachment of the open pass") != std::string::npos);
+    r.dev->destroy(sc);
 }
 
 TEST_CASE("gles: generateMips after a draw in the same frame makes the levels of its own texture") {
@@ -896,9 +959,9 @@ TEST_CASE("gles: a texture that has the GL name of a destroyed one is bound and 
         source = r.texture();
         reused = boundName() == name;
     }
-#ifdef _WIN32
-    REQUIRE(reused); // without it the case shows nothing about the caches. Emscripten never gives a name out again
-#endif
+    // Without it the case shows nothing about the caches. OpenGL ES does not promise it: the drivers of the gate do it, another
+    // one (F11) may need more tries or an entry in kNotRun (test_main.cpp).
+    REQUIRE(reused);
     r.draw(source, blue);
     r.draw(after, pair, r.pairGroup(pair, keep, source));
     REQUIRE(r.submit());
@@ -1041,5 +1104,79 @@ TEST_CASE("gles: the mips of an sRGB texture are those of D3D11") {
 }
 #endif
 
+#if defined(__EMSCRIPTEN__)
+TEST_CASE("gles: a page can make any number of devices, one after the other, and the first one stays alive") {
+    // A browser takes the oldest context away when a page has too many.
+    Rig r;
+    const PipelineHandle green = r.solid("0, 1, 0, 1");
+    const TextureHandle target = r.texture();
+    for (int i = 0; i < 70; ++i) {
+        CAPTURE(i);
+        ok(createDevice(currentBackend().desc));
+    }
+    r.draw(target, green);
+    REQUIRE(r.submit());
+    CHECK(r.pixel(target, 9, 9) == kGreen);
+}
+
+TEST_CASE("gles: a swapchain needs the canvas that the device was made with") {
+    Rig r; // without DeviceDesc::nativeWindow
+    const TestWindow window;
+    const auto sc = r.dev->createSwapchain(window.desc(16, 16));
+    REQUIRE_FALSE(sc);
+    CHECK(sc.error().exitCode == kExitUsage);
+    CHECK(sc.error().message.find("DeviceDesc::nativeWindow") != std::string::npos);
+    CHECK(r.dev->validationErrorCount() == 0);
+}
+#endif
+
 } // TEST_SUITE
+
+#if defined(ENG_RHI_HAS_D3D11) && defined(ENG_RHI_HAS_D3D12)
+TEST_SUITE("rhi.cross") {
+
+TEST_CASE("a clear of an integer target: OpenGL ES = D3D11 = D3D12, also for fractions and numbers outside the format") {
+    const auto cleared = [](Backend backend, Format format, const std::array<float, 4>& c) {
+        DeviceDesc dd;
+        dd.backend = backend;
+        const auto dev = ok(createDevice(dd));
+        TextureDesc td;
+        td.width = td.height = 4;
+        td.format = format;
+        td.usage = TextureUsage::RenderTarget | TextureUsage::CopySrc;
+        const TextureHandle t = ok(dev->createTexture(td));
+        ICommandList& cmd = dev->beginFrame();
+        const TextureBarrier toRt{t, ResourceState::Undefined, ResourceState::RenderTarget};
+        cmd.barrier({&toRt, 1});
+        RenderPassDesc rp;
+        rp.colors.push_back({t, LoadOp::Clear, StoreOp::Store, {c[0], c[1], c[2], c[3]}});
+        cmd.beginRenderPass(rp);
+        cmd.endRenderPass();
+        const auto submitted = dev->submitAndWait();
+        REQUIRE_MESSAGE(submitted.has_value(), (submitted ? std::string() : submitted.error().message));
+        return ok(dev->readbackSubresource(t, 0, 0));
+    };
+    // Not compared: numbers that no 32-bit integer has. For 1e20 D3D11 and D3D12 stored 0 or the least number (NVIDIA 621.40),
+    // the OpenGL ES backend the greatest one.
+    for (const Format format : {Format::RGBA32_UINT, Format::RGBA16_UINT, Format::RGBA8_UINT, Format::RGBA32_SINT}) {
+        const std::string formatName = toString(format);
+        CAPTURE(formatName);
+        for (const std::array<float, 4>& c : {std::array{7.0f, -5.0f, 200.0f, 300.0f}, std::array{1.9f, -1.9f, 70000.0f, 2e9f}}) {
+            CAPTURE(c[0]);
+            const auto gles = cleared(Backend::GLES, format, c);
+            const auto text = [](const std::vector<std::byte>& bytes) { // the first texel
+                std::string t;
+                for (size_t i = 0; i < bytes.size() / 16; ++i) {
+                    t += std::to_string(std::to_integer<int>(bytes[i])) + " ";
+                }
+                return t;
+            };
+            CHECK(text(gles) == text(cleared(Backend::D3D11, format, c)));
+            CHECK(text(gles) == text(cleared(Backend::D3D12, format, c)));
+        }
+    }
+}
+
+} // TEST_SUITE
+#endif
 #endif // ENG_RHI_HAS_GLES

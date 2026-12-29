@@ -2,6 +2,7 @@
 #include "GlesProcs.h"
 
 #include <string>
+#include <string_view>
 
 namespace eng::rhi::gles {
 
@@ -34,10 +35,9 @@ Result<GlesProcs> loadProcs(const GlesContext& context) {
         const auto* name = reinterpret_cast<const char*>(p.GetStringi(GL_EXTENSIONS, GLuint(i)));
         extensions += (name ? std::string(name) : std::string()) + " ";
     }
-    if (extensions.find(" GL_KHR_debug ") != std::string::npos) {
-        p.DebugMessageCallback = reinterpret_cast<PFNGLDEBUGMESSAGECALLBACKKHRPROC>(context.proc("glDebugMessageCallbackKHR"));
-        p.ObjectLabel = reinterpret_cast<PFNGLOBJECTLABELKHRPROC>(context.proc("glObjectLabelKHR"));
-    }
+    const GlesDebugProcs debug = debugProcs(context);
+    p.DebugMessageCallback = reinterpret_cast<PFNGLDEBUGMESSAGECALLBACKKHRPROC>(debug.messageCallback);
+    p.ObjectLabel = reinterpret_cast<PFNGLOBJECTLABELKHRPROC>(debug.objectLabel);
     if (extensions.find(" GL_KHR_robustness ") != std::string::npos) {
         p.GetGraphicsResetStatus =
             reinterpret_cast<PFNGLGETGRAPHICSRESETSTATUSKHRPROC>(context.proc("glGetGraphicsResetStatusKHR"));
@@ -51,3 +51,33 @@ Result<GlesProcs> loadProcs(const GlesContext& context) {
 }
 
 } // namespace eng::rhi::gles
+
+namespace eng::rhi {
+
+GlesDebugProcs debugProcs(const GlesContext& context) {
+    const auto getInteger = reinterpret_cast<PFNGLGETINTEGERVPROC>(context.proc("glGetIntegerv"));
+    const auto getName = reinterpret_cast<PFNGLGETSTRINGIPROC>(context.proc("glGetStringi"));
+    if (!getInteger || !getName) {
+        return {};
+    }
+    // An extension is there when its string is there, a core function when the version has it: some drivers return a function
+    // for any name.
+    GLint count = 0, major = 0, minor = 0;
+    getInteger(GL_NUM_EXTENSIONS, &count);
+    for (GLint i = 0; i < count; ++i) {
+        const auto* name = reinterpret_cast<const char*>(getName(GL_EXTENSIONS, GLuint(i)));
+        if (name && std::string_view(name) == "GL_KHR_debug") {
+            if (void* callback = context.proc("glDebugMessageCallbackKHR")) {
+                return {callback, context.proc("glObjectLabelKHR")};
+            }
+        }
+    }
+    getInteger(GL_MAJOR_VERSION, &major); // of the context, which may be newer than GlesContext::version()
+    getInteger(GL_MINOR_VERSION, &minor);
+    if (major * 100 + minor * 10 >= 320) {
+        return {context.proc("glDebugMessageCallback"), context.proc("glObjectLabel")};
+    }
+    return {};
+}
+
+} // namespace eng::rhi

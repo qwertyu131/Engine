@@ -324,9 +324,11 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
     CHECK(c.maxColorAttachments >= 4);
     CHECK(c.maxBindingsPerStage.sampler >= 16);
     CHECK(c.maxUniformBufferBytes >= 16384);
-    if (c.backend != Backend::GLES) { // OpenGL ES: an extension that a browser may not have
-        CHECK(c.timestampQueries);
-    }
+#if defined(__EMSCRIPTEN__)
+    CHECK((c.timestampQueries || c.backend == Backend::GLES)); // WebGL2: an extension that Firefox does not have
+#else
+    CHECK(c.timestampQueries);
+#endif
     const uint32_t storage = c.maxBindingsPerStage.storage;
     if (c.backend != Backend::GLES) { // OpenGL ES asks for each stage and for the sum: test_gles.cpp
         // Plan F10 Task 2: every stage with storage buffers has the same limit (FL10_x: compute shaders, but no binding).
