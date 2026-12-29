@@ -92,10 +92,13 @@ if(ENG_RHI_D3D12)
 endif()
 if(ENG_RHI_METAL)
     target_sources(engine_rhi PRIVATE
-        metal/MtlCommon.h
+        metal/MtlBindGroups.mm
         metal/MtlCommandList.mm
+        metal/MtlCommon.h
+        metal/MtlCompute.mm
         metal/MtlDevice.mm
         metal/MtlFormats.mm
+        metal/MtlPipeline.mm
         metal/MtlResources.mm
         metal/MtlUpload.mm
         metal/MtlValidation.mm)

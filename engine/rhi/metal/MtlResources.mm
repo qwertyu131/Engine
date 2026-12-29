@@ -17,10 +17,6 @@ std::unexpected<Error> usage(std::string message) {
     return std::unexpected(Error{kExitUsage, "metal: " + std::move(message)});
 }
 
-NSString* label(const std::string& name) {
-    return name.empty() ? nil : [NSString stringWithUTF8String:name.c_str()];
-}
-
 } // namespace
 
 // --- buffers ----------------------------------------------------------------------------------------
@@ -48,8 +44,9 @@ Result<BufferHandle> MetalDevice::createBuffer(const BufferDesc& desc, std::span
         b.dynamic = desc.dynamic;
         b.version = 1;
         for (uint32_t i = 0; i < (desc.dynamic ? kFramesInFlight : 1u); ++i) {
-            // Metal fills a new buffer with zeros.
-            b.copies[i] = [device_ newBufferWithLength:desc.size options:MTLResourceStorageModeShared];
+            // Metal fills a new buffer with zeros. The length is a multiple of 16, as an MSL struct may be: the layer refuses a
+            // buffer that is shorter than the struct.
+            b.copies[i] = [device_ newBufferWithLength:(desc.size + 15) / 16 * 16 options:MTLResourceStorageModeShared];
             if (!b.copies[i]) {
                 return std::unexpected(creationFailed("newBufferWithLength", nil));
             }
@@ -286,10 +283,10 @@ void MetalDevice::destroy(Handle handle) {
         case HandleType::Texture: textures_.remove(handle.id); break;
         case HandleType::Sampler: samplers_.remove(handle.id); break;
         case HandleType::Shader: shaders_.remove(handle.id); break;
+        case HandleType::Pipeline: pipelines_.remove(handle.id); break;
+        case HandleType::BindGroup: bindGroups_.remove(handle.id); break;
         case HandleType::None:
-        case HandleType::Pipeline:
-        case HandleType::BindGroup:
-        case HandleType::Swapchain: break; // none can exist yet (Tasks 6 and 7)
+        case HandleType::Swapchain: break; // no swapchain can exist yet (Task 7)
         }
     }
 }

@@ -1,7 +1,11 @@
-// Command recording (plan F13 Task 5: render passes without draws; Task 6: the rest).
+// Command recording (plan F13 Tasks 5 and 6): render passes, draws, mips. Dispatches: MtlCompute.mm.
 #include "MtlCommon.h"
 
 #include "core/Assert.h"
+
+#include <algorithm>
+#include <bit>
+#include <format>
 
 namespace eng::rhi::metal {
 
@@ -10,13 +14,36 @@ void MetalCommandList::begin(id<MTLCommandBuffer> commands) {
 }
 
 void MetalCommandList::end() {
-    [renderPass_ endEncoding]; // an encoder that is released without this is an assertion of the validation layer
-    renderPass_ = nil;
+    endEncoder();
     commands_ = nil;
+    pipeline_ = nullptr;
+    pipelineChanged_ = false;
+    groups_ = {};
+    computeGroups_ = {};
+    vertexBuffers_ = {};
+    index_ = {};
+    viewport_.reset();
+    scissor_.reset();
 }
 
-void MetalCommandList::notImplemented(const char* what) {
-    dev_.reportValidation(std::string(what) + " is not implemented; skipped");
+void MetalCommandList::report(const std::string& message) {
+    dev_.reportValidation("ERROR rhi " + message);
+}
+
+void MetalCommandList::endEncoder() {
+    // An encoder that is released without this is an assertion of the validation layer.
+    [render_ endEncoding];
+    [compute_ endEncoding];
+    [blit_ endEncoding];
+    render_ = nil;
+    compute_ = nil;
+    blit_ = nil;
+}
+
+void MetalCommandList::newEncoder() {
+    slots_ = {};
+    pipelineChanged_ = true;
+    viewportChanged_ = true;
 }
 
 // Metal tracks the hazards of its resources itself.
@@ -29,6 +56,9 @@ void MetalCommandList::barrier(std::span<const BufferBarrier>) {
 void MetalCommandList::beginRenderPass(const RenderPassDesc& desc) {
     @autoreleasepool {
         ENG_ASSERT_MSG(!inRenderPass(), "beginRenderPass inside a render pass");
+        endEncoder();
+        passColors_.clear();
+        passDepth_ = Format::Unknown;
         MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
         const auto load = [](LoadOp op) {
             return op == LoadOp::Load ? MTLLoadActionLoad : op == LoadOp::Clear ? MTLLoadActionClear : MTLLoadActionDontCare;
@@ -52,6 +82,9 @@ void MetalCommandList::beginRenderPass(const RenderPassDesc& desc) {
             a.storeAction = store(c.store);
             a.clearColor = MTLClearColorMake(double(c.clear[0]), double(c.clear[1]), double(c.clear[2]), double(c.clear[3]));
             t->written = true;
+            passColors_.push_back(t->desc.format);
+            passWidth_ = std::max(1u, t->desc.width >> c.mipLevel);
+            passHeight_ = std::max(1u, t->desc.height >> c.mipLevel);
         }
         if (desc.depth.texture) {
             if (Texture* t = dev_.textures().get(desc.depth.texture.id)) {
@@ -60,27 +93,172 @@ void MetalCommandList::beginRenderPass(const RenderPassDesc& desc) {
                 pass.depthAttachment.storeAction = store(desc.depth.store);
                 pass.depthAttachment.clearDepth = double(desc.depth.clearDepth);
                 t->written = true;
+                passDepth_ = t->desc.format;
+                passWidth_ = t->desc.width;
+                passHeight_ = t->desc.height;
             }
         }
-        renderPass_ = [commands_ renderCommandEncoderWithDescriptor:pass];
+        render_ = [commands_ renderCommandEncoderWithDescriptor:pass];
+        newEncoder();
     }
 }
 
 void MetalCommandList::endRenderPass() {
     ENG_ASSERT_MSG(inRenderPass(), "endRenderPass without beginRenderPass");
-    [renderPass_ endEncoding];
-    renderPass_ = nil;
+    endEncoder();
 }
 
-void MetalCommandList::setPipeline(PipelineHandle) { notImplemented("setPipeline"); }
-void MetalCommandList::setBindGroup(uint32_t, BindGroupHandle) { notImplemented("setBindGroup"); }
-void MetalCommandList::setVertexBuffer(uint32_t, BufferHandle, uint64_t) { notImplemented("setVertexBuffer"); }
-void MetalCommandList::setIndexBuffer(BufferHandle, IndexType, uint64_t) { notImplemented("setIndexBuffer"); }
-void MetalCommandList::setViewport(const Viewport&) { notImplemented("setViewport"); }
-void MetalCommandList::setScissor(const Rect&) { notImplemented("setScissor"); }
-void MetalCommandList::draw(uint32_t, uint32_t, uint32_t, uint32_t) { notImplemented("draw"); }
-void MetalCommandList::drawIndexed(uint32_t, uint32_t, uint32_t, int32_t, uint32_t) { notImplemented("drawIndexed"); }
-void MetalCommandList::dispatch(uint32_t, uint32_t, uint32_t) { notImplemented("dispatch"); }
-void MetalCommandList::generateMips(TextureHandle) { notImplemented("generateMips"); }
+void MetalCommandList::setPipeline(PipelineHandle handle) {
+    const std::shared_ptr<const Pipeline>* p = dev_.pipelines().get(handle.id);
+    if (!p) {
+        return;
+    }
+    pipeline_ = *p;
+    pipelineChanged_ = true;
+    computeGroups_ = {}; // Rhi.h dispatch: compute bind groups are set again after any setPipeline
+}
+
+void MetalCommandList::setVertexBuffer(uint32_t slot, BufferHandle handle, uint64_t offset) {
+    Buffer* b = dev_.buffers().get(handle.id);
+    ENG_ASSERT_MSG(slot < kBufferSlots, "setVertexBuffer: slot out of range");
+    if (b && slot < kBufferSlots) {
+        vertexBuffers_[slot] = {dev_.resolve(*b), offset};
+    }
+}
+
+void MetalCommandList::setIndexBuffer(BufferHandle handle, IndexType type, uint64_t offset) {
+    if (Buffer* b = dev_.buffers().get(handle.id)) {
+        index_ = {dev_.resolve(*b), offset}; // an argument of the draw call
+        indexType_ = type;
+    }
+}
+
+// Metal's viewport is that of D3D: origin top-left, NDC +Y up, depth 0..1.
+void MetalCommandList::setViewport(const Viewport& v) {
+    viewport_ = v;
+    viewportChanged_ = true;
+}
+
+void MetalCommandList::setScissor(const Rect& r) {
+    scissor_ = r;
+    viewportChanged_ = true;
+}
+
+bool MetalCommandList::prepareDraw() {
+    ENG_ASSERT_MSG(inRenderPass(), "a draw outside a render pass");
+    if (!pipeline_ || !pipeline_->render) {
+        report("draw without a graphics pipeline (setPipeline first); draw skipped");
+        return false;
+    }
+    const Pipeline& p = *pipeline_;
+    if (pipelineChanged_ && (p.colorFormats != passColors_ || p.depthFormat != passDepth_)) {
+        report("draw: the pipeline's attachment formats are not those of the render pass; draw skipped");
+        return false;
+    }
+    for (uint32_t bits = p.vertexBuffers; bits != 0; bits &= bits - 1) {
+        const auto i = static_cast<uint32_t>(std::countr_zero(bits));
+        if (const BoundBuffer& b = vertexBuffers_[i]; !b.buffer || b.offset >= b.buffer.length) {
+            report(std::format("draw: vertex buffer {} is not set; draw skipped", i));
+            return false;
+        }
+    }
+    if (!applyBindGroups(groups_, "draw")) {
+        return false;
+    }
+    for (uint32_t bits = p.vertexBuffers; bits != 0; bits &= bits - 1) {
+        const auto i = static_cast<uint32_t>(std::countr_zero(bits));
+        setArgument(kStageVertex, BindingKind::StorageBuffer, vertexBufferSlot(i), {vertexBuffers_[i].buffer, vertexBuffers_[i].offset});
+    }
+    if (pipelineChanged_) {
+        [render_ setRenderPipelineState:p.render];
+        [render_ setDepthStencilState:p.depth];
+        [render_ setCullMode:p.cull];
+        [render_ setFrontFacingWinding:p.winding];
+        pipelineChanged_ = false;
+    }
+    // The rest of the attachment is not an error of the caller in Vulkan and D3D, but one in Metal.
+    int64_t x0 = 0, y0 = 0, x1 = passWidth_, y1 = passHeight_;
+    if (scissor_) {
+        x0 = std::clamp<int64_t>(scissor_->x, 0, x1);
+        y0 = std::clamp<int64_t>(scissor_->y, 0, y1);
+        x1 = std::clamp<int64_t>(int64_t(scissor_->x) + scissor_->width, x0, x1);
+        y1 = std::clamp<int64_t>(int64_t(scissor_->y) + scissor_->height, y0, y1);
+    }
+    if (x0 == x1 || y0 == y1) {
+        return false; // nothing would be drawn, and Metal takes no empty scissor
+    }
+    if (viewportChanged_) {
+        if (viewport_) {
+            const Viewport& v = *viewport_;
+            [render_ setViewport:MTLViewport{v.x, v.y, v.width, v.height, v.minDepth, v.maxDepth}];
+        }
+        [render_ setScissorRect:MTLScissorRect{static_cast<NSUInteger>(x0), static_cast<NSUInteger>(y0),
+                                               static_cast<NSUInteger>(x1 - x0), static_cast<NSUInteger>(y1 - y0)}];
+        viewportChanged_ = false;
+    }
+    return true;
+}
+
+void MetalCommandList::draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) {
+    @autoreleasepool {
+        if (!prepareDraw() || vertexCount == 0 || instanceCount == 0) { // Metal takes no count of 0
+            return;
+        }
+        [render_ drawPrimitives:pipeline_->primitive
+                    vertexStart:firstVertex
+                    vertexCount:vertexCount
+                  instanceCount:instanceCount
+                   baseInstance:firstInstance];
+    }
+}
+
+void MetalCommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t baseVertex,
+                                   uint32_t firstInstance) {
+    ENG_ASSERT_MSG(!pipeline_ || !pipeline_->vsHasMorphStorage || baseVertex == 0,
+                   "morph meshes draw with base vertex 0 (SV_VertexID includes it on Metal)");
+    @autoreleasepool {
+        if (!prepareDraw() || indexCount == 0 || instanceCount == 0) {
+            return;
+        }
+        if (!index_.buffer) {
+            report("drawIndexed without an index buffer; draw skipped");
+            return;
+        }
+        const bool wide = indexType_ == IndexType::Uint32;
+        const uint64_t offset = index_.offset + uint64_t(firstIndex) * (wide ? 4 : 2);
+        if (offset % (wide ? 4 : 2) != 0 || offset + uint64_t(indexCount) * (wide ? 4 : 2) > index_.buffer.length) {
+            report(std::format("drawIndexed: {} indices at byte {} of a {}-byte index buffer; draw skipped", indexCount, offset,
+                               static_cast<uint64_t>(index_.buffer.length)));
+            return;
+        }
+        [render_ drawIndexedPrimitives:pipeline_->primitive
+                            indexCount:indexCount
+                             indexType:wide ? MTLIndexTypeUInt32 : MTLIndexTypeUInt16
+                           indexBuffer:index_.buffer
+                     indexBufferOffset:offset
+                         instanceCount:instanceCount
+                            baseVertex:baseVertex
+                          baseInstance:firstInstance];
+    }
+}
+
+void MetalCommandList::generateMips(TextureHandle texture) {
+    ENG_ASSERT_MSG(!inRenderPass(), "generateMips inside a render pass");
+    const Texture* t = dev_.textures().get(texture.id);
+    if (!t) {
+        return;
+    }
+    ENG_ASSERT_MSG(any(t->desc.usage, TextureUsage::GenerateMips), "generateMips needs TextureUsage::GenerateMips");
+    if (t->desc.mipLevels < 2) {
+        return; // Metal refuses a texture with one level
+    }
+    @autoreleasepool {
+        if (!blit_) {
+            endEncoder();
+            blit_ = [commands_ blitCommandEncoder];
+        }
+        [blit_ generateMipmapsForTexture:t->texture];
+    }
+}
 
 } // namespace eng::rhi::metal

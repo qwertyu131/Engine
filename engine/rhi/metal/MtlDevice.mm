@@ -160,7 +160,7 @@ NativeHandles MetalDevice::nativeHandles() const {
     return h;
 }
 
-// --- Tasks 6 and 7 ----------------------------------------------------------------------------------
+// --- Task 7 ----------------------------------------------------------------------------------
 
 namespace {
 std::unexpected<Error> notImplemented(const char* what) {
@@ -168,13 +168,6 @@ std::unexpected<Error> notImplemented(const char* what) {
 }
 } // namespace
 
-Result<PipelineHandle> MetalDevice::createGraphicsPipeline(const GraphicsPipelineDesc&) {
-    return notImplemented("createGraphicsPipeline");
-}
-Result<PipelineHandle> MetalDevice::createComputePipeline(const ComputePipelineDesc&) {
-    return notImplemented("createComputePipeline");
-}
-Result<BindGroupHandle> MetalDevice::createBindGroup(const BindGroupDesc&) { return notImplemented("createBindGroup"); }
 Result<SwapchainHandle> MetalDevice::createSwapchain(const SwapchainDesc&) { return notImplemented("createSwapchain"); }
 Result<TextureHandle> MetalDevice::acquireNextImage(SwapchainHandle) { return notImplemented("acquireNextImage"); }
 Result<void> MetalDevice::resizeSwapchain(SwapchainHandle, uint32_t, uint32_t) { return notImplemented("resizeSwapchain"); }

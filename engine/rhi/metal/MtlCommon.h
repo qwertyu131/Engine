@@ -1,6 +1,6 @@
 #pragma once
 // Metal backend internals (plan F13). Included by .mm files only; ARC owns every Metal object.
-//   - direct binding, no argument buffers;
+//   - direct binding, no argument buffers: an argument index comes from the reflection of its stage (StageBinding::mslIndex);
 //   - buffers are in shared storage; textures are private and are filled and read by blits;
 //   - Metal tracks the hazards itself (default tracking mode), so barriers are no-ops;
 //   - validation: the API validation layer (MTL_DEBUG_LAYER=1). It has no message callback: a wrong call aborts the process,
@@ -16,12 +16,26 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace eng::rhi::metal {
 
 inline constexpr uint32_t kFramesInFlight = 2; // Rhi.h beginFrame
+inline constexpr uint32_t kSpaces = 4;         // binding convention: frame, view, material, draw
+// Arguments per stage on every family that capsFrom accepts.
+inline constexpr uint32_t kBufferSlots = 31;
+inline constexpr uint32_t kTextureSlots = 128;
+inline constexpr uint32_t kSamplerSlots = 16;
+
+// Vertex buffer i is the buffer argument 30 - i of the vertex stage (plan F13, M3).
+constexpr uint32_t vertexBufferSlot(uint32_t i) { return kBufferSlots - 1 - i; }
+
+inline NSString* label(const std::string& name) {
+    return name.empty() ? nil : [NSString stringWithUTF8String:name.c_str()];
+}
 
 // --- MtlFormats.mm: no device needed ----------------------------------------------------------------
 
@@ -82,14 +96,43 @@ struct Shader {
     ShaderReflection reflection;
 };
 
+struct Pipeline {
+    id<MTLRenderPipelineState> render = nil; // or
+    id<MTLComputePipelineState> compute = nil;
+    std::vector<std::shared_ptr<const BindGroupLayout>> layouts; // at most one per space
+    // render
+    id<MTLDepthStencilState> depth = nil;
+    MTLPrimitiveType primitive = MTLPrimitiveTypeTriangle;
+    MTLCullMode cull = MTLCullModeNone;
+    MTLWinding winding = MTLWindingClockwise;
+    std::vector<Format> colorFormats;
+    Format depthFormat = Format::Unknown;
+    uint32_t vertexBuffers = 0; // bit i: the shader reads vertex buffer i
+    bool vsHasMorphStorage = false;
+    // compute
+    MTLSize threadsPerGroup{};
+
+    Result<void> setLayouts(std::vector<BindGroupLayout> derived);
+};
+
+struct BindGroup {
+    std::shared_ptr<const BindGroupLayout> layout;
+    std::vector<std::variant<BufferBinding, TextureHandle, SamplerHandle>> resources; // in the order of layout->entries
+};
+
+// MtlPipeline.mm. Error{2} when an argument index of the shader does not exist or reaches the vertex buffers.
+Result<void> checkArguments(const ShaderReflection& r, const char* stage, uint32_t vertexBuffers);
+
 class MetalDevice;
 
+// Encoders open when a command needs one and close when a command needs another kind. A new encoder knows nothing of the
+// earlier ones, so the list keeps the state and the next draw or dispatch sets it again.
 class MetalCommandList final : public ICommandList {
 public:
     explicit MetalCommandList(MetalDevice& device) : dev_(device) {}
     void begin(id<MTLCommandBuffer> commands);
     void end(); // closes an open encoder and lets the command buffer go
-    bool inRenderPass() const { return renderPass_ != nil; }
+    bool inRenderPass() const { return render_ != nil; }
 
     void barrier(std::span<const TextureBarrier> barriers) override;
     void barrier(std::span<const BufferBarrier> barriers) override;
@@ -108,11 +151,59 @@ public:
     void generateMips(TextureHandle texture) override;
 
 private:
-    void notImplemented(const char* what); // plan F13 Task 6
+    struct BoundResource {
+        id object = nil;
+        uint64_t offset = 0;
+    };
+    struct BoundGroup {
+        std::shared_ptr<const BindGroupLayout> layout; // null: not set
+        std::vector<BoundResource> resources;
+        bool changed = false;
+    };
+    struct BoundBuffer {
+        id<MTLBuffer> buffer = nil;
+        uint64_t offset = 0;
+    };
+    // What the open encoder has in its argument slots. The command buffer keeps the objects alive, so an address that
+    // compares equal is the same object.
+    struct Slots {
+        struct Buffer {
+            const void* object = nullptr;
+            uint64_t offset = 0;
+        };
+        std::array<Buffer, kBufferSlots> buffers{};
+        std::array<const void*, kTextureSlots> textures{};
+        std::array<const void*, kSamplerSlots> samplers{};
+    };
+
+    void report(const std::string& message); // counted, exit 4; the call is skipped
+    void endEncoder();
+    void newEncoder(); // forgets what the last encoder had
+    bool prepareDraw();
+    bool applyBindGroups(std::array<BoundGroup, kSpaces>& groups, const char* what);
+    void setArgument(uint32_t stage, BindingKind kind, uint32_t index, const BoundResource& r);
 
     MetalDevice& dev_;
     id<MTLCommandBuffer> commands_ = nil;
-    id<MTLRenderCommandEncoder> renderPass_ = nil;
+    // At most one is open.
+    id<MTLRenderCommandEncoder> render_ = nil;
+    id<MTLComputeCommandEncoder> compute_ = nil;
+    id<MTLBlitCommandEncoder> blit_ = nil;
+    std::array<Slots, kShaderStages> slots_{};
+
+    std::shared_ptr<const Pipeline> pipeline_;
+    bool pipelineChanged_ = false; // the encoder does not have pipeline_ yet
+    std::array<BoundGroup, kSpaces> groups_{}, computeGroups_{};
+    std::array<BoundBuffer, kBufferSlots> vertexBuffers_{};
+    BoundBuffer index_;
+    IndexType indexType_ = IndexType::Uint16;
+    std::optional<Viewport> viewport_;
+    std::optional<Rect> scissor_;
+    bool viewportChanged_ = false;
+    // Of the open render pass.
+    std::vector<Format> passColors_;
+    Format passDepth_ = Format::Unknown;
+    uint32_t passWidth_ = 0, passHeight_ = 0;
 };
 
 // Every entry point has its own @autoreleasepool: the caller may have none.
@@ -150,6 +241,9 @@ public:
 
     HandlePool<Buffer>& buffers() { return buffers_; }
     HandlePool<Texture>& textures() { return textures_; }
+    HandlePool<Sampler>& samplers() { return samplers_; }
+    HandlePool<std::shared_ptr<const Pipeline>>& pipelines() { return pipelines_; }
+    HandlePool<BindGroup>& bindGroups() { return bindGroups_; }
     // The Metal buffer that holds the contents of this frame.
     id<MTLBuffer> resolve(Buffer& buffer);
     void reportValidation(const std::string& message);
@@ -195,6 +289,8 @@ private:
     HandlePool<Texture> textures_;
     HandlePool<Sampler> samplers_;
     HandlePool<Shader> shaders_;
+    HandlePool<std::shared_ptr<const Pipeline>> pipelines_; // shared: the list may record with one that was destroyed
+    HandlePool<BindGroup> bindGroups_;
 
     MetalCommandList list_{*this};
     std::array<Frame, kFramesInFlight> frames_;
