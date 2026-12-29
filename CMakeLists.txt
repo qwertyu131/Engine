@@ -151,7 +151,7 @@ elseif(ENG_RHI_METAL)
     endif()
 endif()
 add_subdirectory(apps/headless)
-if(TARGET engine_platform) # a window: Windows, or Linux with the window libraries (plan F12 Task 9)
+if(TARGET engine_platform AND NOT APPLE) # a window: Windows, or Linux with the window libraries (F12 Task 9); macOS: F13 Task 9
     add_subdirectory(apps/viewer)
 endif()
 
