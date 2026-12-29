@@ -46,6 +46,7 @@ struct VSMain_out
     float4 out_var_COLOR0 [[user(locn6)]];
     uint out_var_DRAWFLAGS [[user(locn7)]];
     float4 gl_Position [[position]];
+    float gl_PointSize [[point_size]];
 };
 
 struct VSMain_in
@@ -111,6 +112,7 @@ vertex VSMain_out VSMain(VSMain_in in [[stage_in]], constant type_Frame& Frame [
     out.out_var_TEXCOORD1 = in.in_var_TEXCOORD1 + _95;
     out.out_var_COLOR0 = fast::clamp(in.in_var_COLOR0 + _97, float4(0.0), float4(1.0));
     out.out_var_DRAWFLAGS = Object.morphInfo.w;
+    out.gl_PointSize = 1.0;
     return out;
 }
 

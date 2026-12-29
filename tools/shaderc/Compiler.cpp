@@ -235,6 +235,9 @@ std::expected<void, std::string> Job::toMsl(CompileResult& out) {
     } else {
         opts.platform = spirv_cross::CompilerMSL::Options::macOS;
     }
+    // Every vertex shader writes [[point_size]] = 1, the point size of D3D: without it a point list draws nothing on Metal.
+    // Other topologies ignore it.
+    opts.enable_point_size_default = true;
     msl.set_msl_options(opts);
     // Explicit, recorded indices: per MSL argument kind, resources in (space, index) order.
     uint32_t buffer = 0, texture = 0, sampler = 0;

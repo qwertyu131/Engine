@@ -217,6 +217,16 @@ TEST_CASE("msl: a compute shader records its thread group size; no other target 
     CHECK_FALSE(vs->reflection.contains("numthreads"));
 }
 
+TEST_CASE("msl: a vertex shader writes point size 1, without which Metal draws no point list (plan F13 Task 6)") {
+    auto vs = compile(request(test::triangleSrc(), "VSMain", Stage::Vertex, Target::MSL), test::tools());
+    REQUIRE(vs.has_value());
+    CHECK_MESSAGE(vs->text.find("[[point_size]]") != std::string::npos, vs->text);
+    CHECK_MESSAGE(vs->text.find("gl_PointSize = 1.0") != std::string::npos, vs->text);
+    auto fs = compile(request(test::triangleSrc(), "PSMain", Stage::Fragment, Target::MSL), test::tools());
+    REQUIRE(fs.has_value());
+    CHECK(fs->text.find("point_size") == std::string::npos);
+}
+
 TEST_CASE("source and output under a non-ASCII path with spaces") {
     const TempDir tmp; // of this process: another build tree may run the suite at the same time
     const fs::path dir = tmp.path() / u8"ç ğ ü test";
