@@ -26,7 +26,7 @@ RULES = json.loads((REPO / "tests" / "golden" / "f12" / "lavapipe.json").read_te
 
 
 def gray_pixels(png: bytes) -> tuple[int, int, bytes]:
-    """The pixels of a gray PNG of golden_lavapipe.png()."""
+    """The pixels of a gray PNG of run_golden.encode_png()."""
     w, h = struct.unpack(">II", png[16:24])
     raw = zlib.decompress(png[41:41 + struct.unpack(">I", png[33:37])[0]])
     return w, h, b"".join(raw[y * (w + 1) + 1:(y + 1) * (w + 1)] for y in range(h))
@@ -56,6 +56,20 @@ class SelectionTest(unittest.TestCase):
         for bad in ("0/2", "3/2", "x", "1/0"):
             with self.assertRaises(ValueError):
                 gl.phase_part("f03", bad)
+
+
+class RulesTest(unittest.TestCase):
+    """Plan F12, "Task 8 accepted": no wider threshold for rounding."""
+
+    def test_only_proven_larger_differences_have_a_wider_threshold(self):
+        wider = {k: o for k, o in RULES["overrides"].items() if "thresholdFlip" in o}
+        ignored = {k: o for k, o in RULES["overrides"].items() if o.get("ignoreOneStep")}
+        self.assertEqual((len(wider), len(ignored), len(RULES["overrides"])), (7, 52, 59))
+        for key, o in wider.items():
+            self.assertIn("anisotropic filtering", o["thresholdReason"], key)
+        self.assertEqual({k for k in ignored if not k.startswith("f06b:")},
+                         {"f02:triangle.vulkan", "f08:splat.glass.on.vulkan", "f08:splat.glass.cpu.vulkan"})
+        gl.run_golden.load_adapter_overrides(gl.RULES)
 
 
 class VerdictTest(unittest.TestCase):
@@ -96,8 +110,8 @@ class AnnotationTest(unittest.TestCase):
 
     def test_the_flip_without_one_step_differences(self):
         ref, test = bytes([10, 20, 30, 255] * 3), bytes([11, 19, 30, 255, 12, 20, 30, 255, 10, 20, 30, 255])
-        self.assertEqual(gl.without_one_step(test, ref), bytes([10, 20, 30, 255, 12, 20, 30, 255, 10, 20, 30, 255]))
-        self.assertEqual(gl.run_golden.decode_png(gl.png(3, 1, test, 4)), (3, 1, test))
+        self.assertEqual(gl.run_golden.without_one_step(test, ref), (bytes([10, 20, 30, 255, 12, 20, 30, 255, 10, 20, 30, 255]), 1 / 3))
+        self.assertEqual(gl.run_golden.decode_png(gl.run_golden.encode_png(3, 1, test, 4)), (3, 1, test))
 
     def test_difference_text_has_numbers_and_a_small_picture(self):
         w, h = 200, 100
@@ -124,7 +138,7 @@ class AnnotationTest(unittest.TestCase):
 class MainTest(unittest.TestCase):
     """main() with a fake run_golden.py process."""
 
-    def run_main(self, statuses, rc, *args) -> tuple[int, str, list[list[str]]]:
+    def run_main(self, statuses, rc, *args, extra=None) -> tuple[int, str, list[list[str]]]:
         import types
         calls = []
 
@@ -137,7 +151,8 @@ class MainTest(unittest.TestCase):
                 (out / "render" / f"{n}.png").write_bytes(b"x")
             (out / "caps_vulkan.json").write_text(json.dumps({"adapterName": "llvmpipe (LLVM 21)"}), encoding="utf-8")
             (out / "results.json").write_text(json.dumps({"notRun": 3, "cases": [
-                {"name": n, "status": statuses.get(n, "PASS"), "flipMean": 0.001, "thresholdFlip": 0.01, "detail": "why"}
+                {"name": n, "status": statuses.get(n, "PASS"), "flipMean": 0.001, "thresholdFlip": 0.01, "detail": "why",
+                 **(extra or {}).get(n, {})}
                 for n in names] + [{"name": "pair", "status": "PASS", "flipMean": 0.0}]}), encoding="utf-8")
             if rc == 2:
                 kw["stderr"].write(b"run_golden: the reason\n")
@@ -163,6 +178,19 @@ class MainTest(unittest.TestCase):
             self.assertIn("--adapter-overrides", c)
         self.assertIn("12 of 12 PASS", out)
         self.assertIn("::notice title=golden render hashes::cpu: ", out)
+
+    def test_the_totals_of_every_phase_come_before_the_first_case(self):
+        _, out, _ = self.run_main({"triangle.vulkan": "FAIL"}, 1, "--phase", "f02", "--phase", "f05")
+        lines = next(line for line in out.splitlines() if line.startswith("::notice title=golden f02 f05 ")).split("%0A")
+        self.assertRegex(lines[0], "7 of 8 PASS in ")
+        self.assertRegex(lines[1], "^f02: 3 selected .* 1 FAIL")
+        self.assertRegex(lines[2], "^f05: 5 selected ")
+        self.assertRegex(lines[3], "^FAIL 0.00100 / 0.01 triangle.vulkan")
+
+    def test_a_case_without_its_one_step_differences_has_both_flips_and_the_share(self):
+        extra = {"triangle.vulkan": {"flipMean": 0.02634, "flipWithoutOneStep": 0.0, "oneStepShare": 0.7148}}
+        _, out, _ = self.run_main({}, 0, "--phase", "f02", extra=extra)
+        self.assertIn("%0APASS 0.00000 / 0.01 triangle.vulkan (0.02634 with one step on 71.48 %25 of the pixels)%0A", out)
 
     def test_a_failure_is_an_error_annotation_and_the_exit_code(self):
         code, out, _ = self.run_main({"DamagedHelmet.vulkan": "FAIL"}, 1, "--smoke")

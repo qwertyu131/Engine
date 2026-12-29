@@ -10,9 +10,11 @@ hashOnly case) are no failure there, and both are counted on their own.
 
 The comparison is that of scripts/run_golden.py. This script only selects the cases and checks that every selected one has a
 result and that the adapter is the one of the rule file. The log and the artifacts of a job need a GitHub login, its annotations
-do not. So these are annotations: the mean FLIP of every case, the sha256 of the smoke renders with the CPU model, the numbers of
-the difference to the reference for a failed case and for one with an override, and a small picture of a failure that is more
-than rounding (GitHub keeps 10 annotations per kind and step, 50 per job, 4096 characters each).
+do not. So these are annotations: the totals of every phase; then the mean FLIP of every case (when its one-step differences are
+ignored also the one of the render as it is, and the share of the pixels that differ by one step); the sha256 of the smoke
+renders with the CPU model; the numbers of the difference to the reference for a failed case and for one with an override; and a
+small picture of a failure that is more than rounding (GitHub keeps 10 annotations per kind and step, 50 per job, 4096
+characters each).
 Exit code: 0 ok, 1 a case failed or is missing, 2 usage error.
 """
 from __future__ import annotations
@@ -24,7 +26,6 @@ import fnmatch
 import json
 import platform
 import re
-import struct
 import subprocess
 import sys
 import tempfile
@@ -104,15 +105,6 @@ def annotations(kind: str, title: str, lines: list[str]) -> list[str]:
     return [f"::{kind} title={title}::{c}" for c in chunks]
 
 
-def png(w: int, h: int, px: bytes, channels: int) -> bytes:
-    """An 8-bit gray (1), RGB (3) or RGBA (4) PNG."""
-    def chunk(kind: bytes, body: bytes) -> bytes:
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-    raw = b"".join(b"\0" + px[y * w * channels:(y + 1) * w * channels] for y in range(h))
-    header = struct.pack(">IIBBBBB", w, h, 8, {1: 0, 3: 2, 4: 6}[channels], 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
-
-
 def difference(w: int, h: int, test: bytes, ref: bytes) -> str:
     """The numbers of test - ref (RGBA8)."""
     counts, largest, sums = [0, 0, 0], 0, [0, 0, 0]
@@ -153,24 +145,27 @@ def difference_picture(w: int, h: int, test: bytes, ref: bytes) -> str:
                 block = (diff[y * w + x] for y in range(gy * step, min(h, (gy + 1) * step))
                          for x in range(gx * step, min(w, (gx + 1) * step)))
                 px.append(max(0, min(255, 128 + 2 * max(block, key=abs))))
-        picture = base64.b64encode(png(gw, gh, bytes(px), 1)).decode()
+        picture = base64.b64encode(run_golden.encode_png(gw, gh, bytes(px), 1)).decode()
         if len(picture) <= PICTURE_CHARS:
             break
     return f"signed difference {gw}x{gh}: {picture}"
 
 
-def without_one_step(test: bytes, ref: bytes) -> bytes:
-    """`test` with the reference's pixel wherever no channel differs by more than one step of 255."""
-    out = bytearray(test)
-    for p in range(0, len(test), 4):
-        if test[p:p + 4] != ref[p:p + 4] and all(abs(test[p + c] - ref[p + c]) <= 1 for c in range(4)):
-            out[p:p + 4] = ref[p:p + 4]
-    return bytes(out)
+def mean_flip(golden: Path, test: Path, ref: Path, ignore_one_step: bool = False) -> float | None:
+    """What `golden compare` says about two images; None when it cannot compare them."""
+    with tempfile.TemporaryDirectory() as tmp:
+        result = Path(tmp, "result.json")
+        if ignore_one_step:
+            run_golden.write_without_one_step(test, ref, Path(tmp, "test.png"))
+            test = Path(tmp, "test.png")
+        subprocess.run([str(golden), "compare", "--test", str(test), "--ref", str(ref), "--out-diff", str(Path(tmp, "diff.png")),
+                        "--json", str(result)], stdout=subprocess.DEVNULL)
+        return json.loads(result.read_text(encoding="utf-8")).get("flipMean") if result.is_file() else None
 
 
 def describe(case: dict, out_dir: Path, golden: Path) -> tuple[str, str | None]:
-    """(numbers, picture) of the difference to the reference. The numbers include the mean FLIP of the render without its one-step differences:
-    a value near 0 says that rounding is the whole difference. No picture then."""
+    """(numbers, picture) of the difference to the reference. The numbers include the mean FLIP of the render without its one-step
+    differences: a value near 0 says that rounding is the whole difference. No picture then."""
     name = case["name"]
     try:
         images = [run_golden.decode_png((out_dir / case[key]).read_bytes()) for key in ("test", "ref")]
@@ -179,15 +174,9 @@ def describe(case: dict, out_dir: Path, golden: Path) -> tuple[str, str | None]:
     (w, h, test), (rw, rh, ref) = images
     if (w, h) != (rw, rh):
         return f"{name}: {w}x{h}, reference {rw}x{rh}", None
-    rest = None
-    with tempfile.TemporaryDirectory() as tmp:
-        t, r, diff, result = (str(Path(tmp, f)) for f in ("test.png", "ref.png", "diff.png", "result.json"))
-        Path(t).write_bytes(png(w, h, without_one_step(test, ref), 4))
-        Path(r).write_bytes(png(w, h, ref, 4))
-        subprocess.run([str(golden), "compare", "--test", t, "--ref", r, "--out-diff", diff, "--json", result],
-                       stdout=subprocess.DEVNULL)
-        if Path(result).is_file():
-            rest = json.loads(Path(result).read_text(encoding="utf-8")).get("flipMean")
+    rest = case.get("flipWithoutOneStep")
+    if rest is None:  # a case without "ignoreOneStep"
+        rest = mean_flip(golden, out_dir / case["test"], out_dir / case["ref"], ignore_one_step=True)
     text = f"{name}: mean FLIP without one-step differences {rest}; {difference(w, h, test, ref)}"
     rounding = rest is not None and rest <= (case.get("thresholdFlip") or 0.0)
     return text, None if rounding else f"{name}: {difference_picture(w, h, test, ref)}"
@@ -221,7 +210,7 @@ def main(argv: list[str]) -> int:
         print(f"golden_lavapipe: {e}", file=sys.stderr)
         return 2
 
-    ok, passed, table, hashes, described, seconds = True, 0, [], [], [], 0.0
+    ok, passed, totals, table, hashes, described, seconds = True, 0, [], [], [], [], 0.0
     for phase, names in plan.items():
         out_dir = Path(args.out_dir) / phase
         cmd = [sys.executable, str(REPO / "scripts" / "run_golden.py"), "--phase", phase, "--build-dir", args.build_dir,
@@ -251,11 +240,14 @@ def main(argv: list[str]) -> int:
         count = {s: sum(c["status"] == s for c in cases) for s in ("PASS", "XFAIL", "RENDERED", "XPASS", "FAIL")}
         passed += sum(c["status"] == "PASS" and c["name"] in names for c in cases)
         pairs = len(cases) - sum(c["name"] in names for c in cases)
-        table.append(f"{phase}: {len(names)} selected and {pairs} pairs of them, {', '.join(f'{n} {s}' for s, n in count.items())}, "
-                     f"{results.get('notRun')} not run, {took:.0f} s, {caps.get('adapterName')} {caps.get('apiVersion')}")
+        totals.append(f"{phase}: {len(names)} selected and {pairs} pairs of them, {', '.join(f'{n} {s}' for s, n in count.items())}, "
+                      f"{results.get('notRun')} not run, {took:.0f} s, {caps.get('adapterName')} {caps.get('apiVersion')}")
         for c in cases:
-            flip = c.get("flipMean")
-            table.append(f"{c['status']} {'-' if flip is None else format(flip, '.5f')} / {c.get('thresholdFlip')} {c['name']}")
+            flip, raw = c.get("flipMean"), ""
+            if "oneStepShare" in c:
+                raw = f" ({flip:.5f} with one step on {100 * c['oneStepShare']:.2f} % of the pixels)"
+                flip = c["flipWithoutOneStep"]
+            table.append(f"{c['status']} {'-' if flip is None else format(flip, '.5f')} / {c.get('thresholdFlip')} {c['name']}{raw}")
         for n in names:
             sha = run_golden.file_sha256(out_dir / "render" / f"{n}.png")
             hashes.append(f"{sha}  {phase}:{n}")
@@ -263,7 +255,8 @@ def main(argv: list[str]) -> int:
 
     total = sum(len(names) for names in plan.values())
     title = "golden smoke" if args.smoke else f"golden {' '.join(plan)} {args.part}"
-    print("\n".join(annotations("notice", title, [f"{passed} of {total} PASS in {seconds:.0f} s on {cpu_model()}", *table])[:4]))
+    head = f"{passed} of {total} PASS in {seconds:.0f} s on {cpu_model()}"
+    print("\n".join(annotations("notice", title, [head, *totals, *table])[:4]))  # a cut hides cases, never a total
     (Path(args.out_dir) / "render_hashes.txt").write_text("\n".join([f"# cpu: {cpu_model()}", *hashes]) + "\n", encoding="utf-8")
     if args.smoke:
         print("\n".join(annotations("notice", "golden render hashes", [f"cpu: {cpu_model()}", *hashes])))

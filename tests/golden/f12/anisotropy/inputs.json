@@ -1,0 +1,22 @@
+{
+  "comment": "Inputs of scripts/ci/golden_anisotropy.py --write-inputs: the cases with a wider threshold in ../lavapipe.json, as they are (a16) and with r.Texture.MaxAnisotropy=1 (a1).",
+  "adapter": "NVIDIA GeForce RTX 3070 Ti",
+  "apiVersion": "1.4.357",
+  "commit": "ac994ec",
+  "sha256": {
+    "bloom.q1.EmissiveStrengthTest.vulkan.a1.png": "0fa07b283013f612780a38f257f1b9974863a64499d77bc3380ec98a2cf19037",
+    "bloom.q1.EmissiveStrengthTest.vulkan.a16.png": "3de3d0551a15b21478215b33f63c06f59dfd6d94bd84194f0edc4c69a7610f63",
+    "bloom.q3.EmissiveStrengthTest.vulkan.a1.png": "ff4ac3613ce905627bcf3e93d64c1d5e60695f6760f24e16edd09462530c897b",
+    "bloom.q3.EmissiveStrengthTest.vulkan.a16.png": "f24d2f3402a7ea8eb3384ef8af9fc35d83f522dd70a3bc17e994a070747027b8",
+    "sg.all.2.vulkan.a1.png": "c1b4e0aadffa42adcc9e3faec6a7a49e562ec9cd6474f0a83c12bce4c06abe14",
+    "sg.all.2.vulkan.a16.png": "2ce112ec55ccc99c2605fc459ead3bbc826192bcf217ea468d9120a9c311344b",
+    "sg.all.3.vulkan.a1.png": "70a25acfe15f5c86f9747d0d2523e6f61dc113c76ce4d6f677e948056c1066f3",
+    "sg.all.3.vulkan.a16.png": "2f0681e370bb91be7da3ab5bfa086f899d50a9a53a1b01f83df2d89df71b6e20",
+    "sg.all.4.vulkan.a1.png": "c16d79e50c72987f794d61d86e3ddad2fcb0ce5b9986baa8705e6426ebc2fc08",
+    "sg.all.4.vulkan.a16.png": "8b0949f90ba230886e41980f22fdf8078d2b70561be2213dd7fb4c1387f862a2",
+    "sp.50.DamagedHelmet.vulkan.a1.png": "9548aff80ce5c513524ba03fcec0fc136e7b49e3e97d936e2cc609bbad8de9f0",
+    "sp.50.DamagedHelmet.vulkan.a16.png": "9f73577d86c0578b24946312c5da0ecbdb71adf67995cfecb7d91ae1a459542d",
+    "TransmissionTest.q0.vulkan.a1.png": "bc8b7c118bc6abeda25e057f00ddf343a887aec28389b0dc3e7fa7784d802fa3",
+    "TransmissionTest.q0.vulkan.a16.png": "c3db27d70c440ce804c1b8528e78e05967e4fe3788e778fe020a28d44e831e77"
+  }
+}

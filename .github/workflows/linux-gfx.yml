@@ -222,6 +222,7 @@ jobs:
         run: >-
           python3 -m unittest tests/unit/scripts/test_check_junit.py tests/unit/scripts/test_compare_trees.py
           tests/unit/scripts/test_run_golden.py tests/unit/scripts/test_golden_lavapipe.py
+          tests/unit/scripts/test_golden_anisotropy.py
           tests/unit/scripts/test_fetch_shader_tools.py tests/unit/scripts/test_compile_shaders.py
           tests/unit/scripts/test_msl_artifacts.py
       - name: Unit tests (ctest)
@@ -365,6 +366,9 @@ jobs:
         run: vulkaninfo --summary 2>/dev/null | grep '^VK_LAYER_KHRONOS_validation '
       - name: Render and compare
         run: python3 scripts/ci/golden_lavapipe.py --build-dir build/linux-clang --out-dir golden-out ${{ matrix.cases }}
+      - name: The cause of the wider thresholds (full set only)
+        if: ${{ !cancelled() && contains(matrix.cases, 'f08') && hashFiles('build/linux-clang/apps/headless/Debug/headless') != '' }}
+        run: python3 scripts/ci/golden_anisotropy.py --build-dir build/linux-clang --out-dir golden-out/anisotropy
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
