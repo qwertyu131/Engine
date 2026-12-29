@@ -141,6 +141,14 @@ class MatrixTest(unittest.TestCase):
                 self.assertEqual(j.defines.get("PACKED_MATERIAL_TEXTURES"), "1" if lit_group else None, j.id)
                 self.assertNotIn("PACKED", j.key)
 
+    def test_a_target_define_without_axes_is_for_every_key_of_the_target(self) -> None:
+        # Plan F10 Task 12b: WGSL has no `precise` (shaders/common/exact.hlsli).
+        for name in ("test/compute_probe", "splat/prepare"):
+            perms = cs.load_permutations(REPO / "shaders" / f"{name}.permutations.json")
+            for target in perms["targets"]:
+                with self.subTest(shader=name, target=target):
+                    self.assertEqual(cs.target_defines(perms, target, {}), {"NO_PRECISE": "1"} if target == "wgsl" else {})
+
     def test_target_defines_are_checked(self) -> None:
         perms = json.loads(PERMS.read_text(encoding="utf-8"))
         good = {"targets": ["wgsl"], "whenAny": ["FG_TRANSMISSION_VOLUME"], "define": "PACKED_MATERIAL_TEXTURES=1"}

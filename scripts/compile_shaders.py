@@ -15,8 +15,8 @@ a canonical order (axes, then fixed ones) so the same permutation always produce
 "exclusive" pairs of axes are never both 1 (pbr: FG_UNLIT excludes the LAYER / TRANS feature groups).
 "targetAxisOff" entries ({"target", "axis", "reason"}) build no define set with that axis at 1 for that target (plan F6
 Task 5; no shader needs it since plan F10 Task 5). "targetDefines" entries ({"targets", "whenAny", "define"}, plan F10
-Task 5) add the define "NAME=VALUE" to the define sets of those targets with one of the "whenAny" axes at 1; it is not in
-the key (pbr: the packed material slots of the web targets, which have 16 texture units). "tierAxisOff" entries ({"TIER",
+Task 5) add the define "NAME=VALUE" to the define sets of those targets with one of the "whenAny" axes at 1, or to all of
+them without "whenAny"; it is not in the key (pbr: the packed material slots of the web targets, which have 16 texture units). "tierAxisOff" entries ({"TIER",
 "axis", "reason"}) build no define set with that axis at 1 for one tier of every target (plan F8 Task 7: no FG_INSTANCED
 at T0).
 
@@ -140,12 +140,14 @@ def check_permutations(perms: dict) -> None:
         if name in perms["axes"]:
             raise ValueError(f"targetDefines: {name} is an axis")
         for field_name in ("targets", "whenAny"):
+            if field_name == "whenAny" and field_name not in e:
+                continue  # every define set
             if not isinstance(e.get(field_name), list) or not e[field_name]:
                 raise ValueError(f"targetDefines: {name} needs {field_name}")
         for target in e["targets"]:
             if target not in perms["targets"]:
                 raise ValueError(f"targetDefines: unknown target {target}")
-        for axis in e["whenAny"]:
+        for axis in e.get("whenAny", []):
             if axis not in perms["axes"]:
                 raise ValueError(f"targetDefines: unknown axis {axis}")
             if axis == "TIER":
@@ -223,7 +225,7 @@ def excluded_for_tier(perms: dict, defines: dict[str, str]) -> bool:
 def target_defines(perms: dict, target: str, defines: dict[str, str]) -> dict[str, str]:
     """Plan F10 Task 5: the "targetDefines" of `target` for this define set."""
     return dict(e["define"].split("=", 1) for e in perms.get("targetDefines", [])
-                if target in e["targets"] and any(defines.get(a) == "1" for a in e["whenAny"]))
+                if target in e["targets"] and ("whenAny" not in e or any(defines.get(a) == "1" for a in e["whenAny"])))
 
 
 def permutation_key(defines: dict[str, str]) -> str:

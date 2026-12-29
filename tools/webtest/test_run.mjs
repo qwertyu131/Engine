@@ -54,10 +54,13 @@ async function processes() {
     .map(([, pid, parent, begin]) => ({ pid: Number(pid), parent: Number(parent), begin }));
 }
 
+// Windows keeps the id of an ended parent and uses ids again, so a process that is older than its "parent" is a foreign one.
+const olderThan = (a, b) => process.platform === 'win32' && BigInt(a.begin) < BigInt(b.begin);
+
 async function processTree(root) {
   const all = await processes();
   const found = all.filter((p) => p.pid === root);
-  for (const p of found) found.push(...all.filter((c) => c.parent === p.pid && !found.includes(c)));
+  for (const p of found) found.push(...all.filter((c) => c.parent === p.pid && !olderThan(c, p) && !found.includes(c)));
   return found;
 }
 
@@ -180,6 +183,19 @@ test('files go in and come out at the paths of the host', async (t) => {
   assert.equal(r.code, 0, r.stderr);
   assert.ok(fs.readFileSync(path.join(out, 'new', 'b #%.bin')).equals(data));
   assert.deepEqual(fs.readdirSync(out), ['new']); // not the assets
+});
+
+test('--assets takes one file too, without the files beside it', async (t) => {
+  const dir = temp(t);
+  const file = path.join(dir, 'one.bin'), other = path.join(dir, 'other.bin');
+  for (const f of [file, other]) fs.writeFileSync(f, 'x');
+  const out = path.join(dir, 'out');
+  const unix = (p) => p.replaceAll('\\', '/');
+  const copy = (from) => run(['--assets', file, '--out', out], 'copy', unix(from), unix(path.join(out, 'a')));
+  const r = await copy(file);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(fs.readFileSync(path.join(out, 'a'), 'utf8'), 'x');
+  assert.match((await copy(other)).stderr, /cannot read/);
 });
 
 test('after a timeout: exit 124, the output so far, no process and no profile left', async () => {

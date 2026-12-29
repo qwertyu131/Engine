@@ -223,9 +223,13 @@ struct ProbeParams {
     uint32_t count[4];
 };
 
-#ifdef _WIN32
-// A hidden window for a swapchain of size 0: present() then ends a frame without waiting for the GPU.
+#if defined(_WIN32) || defined(__EMSCRIPTEN__)
+#define ENG_TEST_HAS_WINDOW 1
+// A hidden window, or the canvas of the test page (plan F10 Task 12), for a swapchain of size 0: present() then ends a frame
+// without waiting for the GPU.
 struct HiddenWindow {
+#ifdef _WIN32
+    static constexpr WindowSystem kSystem = WindowSystem::Win32; // plan F12 Task 1; the viewer tests cover Default
     HWND hwnd = CreateWindowExW(0, L"STATIC", L"compute test", WS_POPUP, 0, 0, 16, 16, nullptr, nullptr,
                                 GetModuleHandleW(nullptr), nullptr);
     ~HiddenWindow() {
@@ -233,6 +237,10 @@ struct HiddenWindow {
             DestroyWindow(hwnd);
         }
     }
+#else
+    static constexpr WindowSystem kSystem = WindowSystem::Default;
+    char hwnd[8] = "#canvas";
+#endif
 };
 #endif
 
@@ -284,7 +292,7 @@ TEST_CASE("compute: a dispatch with allocTransient uniforms fills 100,000 elemen
     CHECK(d.validationErrorCount() == 0);
 }
 
-#ifdef _WIN32
+#if defined(ENG_TEST_HAS_WINDOW)
 TEST_CASE("compute: a draw's vertex stage reads what a dispatch wrote in the same frame, 10 frames, 2 in flight") {
     auto dev = makeDevice();
     IDevice& d = *dev;
@@ -292,7 +300,7 @@ TEST_CASE("compute: a draw's vertex stage reads what a dispatch wrote in the sam
     REQUIRE(window.hwnd != nullptr);
     SwapchainDesc sd;
     sd.nativeWindow = window.hwnd;
-    sd.windowSystem = WindowSystem::Win32; // plan F12 Task 1; the viewer tests cover Default
+    sd.windowSystem = HiddenWindow::kSystem;
     sd.vsync = false;
     const SwapchainHandle swapchain = must(d.createSwapchain(sd)); // size 0: present() only submits
     const PipelineHandle fill = computePipeline(d, "compute_fill", "CSFill");

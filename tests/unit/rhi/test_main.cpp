@@ -3,7 +3,7 @@
 //                  |gles-es300|gles-es320|webgpu
 //                  [doctest options]
 // `cross` (plan F2 Task 4, F7 Task 3) runs the backend-vs-backend suite rhi.cross and needs Vulkan, D3D11 and D3D12,
-// the last two on hardware and WARP; with the GLES backend in the build also OpenGL ES 3.2 (plan F10 Task 8).
+// the last two on hardware and WARP; OpenGL ES 3.2 (plan F10 Task 8) and WebGPU (plan F10 Task 10) when they are in the build.
 // `d3d11-fl10_0` / `d3d11-warp-fl10_0` (plan F2 Task 7) cap the D3D11 feature level at 10_0 (T0) and run only
 // suite rhi.t0: the FL11 suites use SM 5.0 shaders, which a T0 device rejects by design.
 // `d3d12` / `d3d12-warp` (plan F7 Task 3) run suites rhi.device and rhi.d3d12.
@@ -68,10 +68,16 @@ int main(int argc, char** argv) {
 #if defined(ENG_RHI_HAS_D3D12)
                                  "d3d12", "d3d12-warp",
 #endif
+#if defined(ENG_RHI_HAS_WEBGPU)
+                                 "webgpu",
+#endif
              }) {
             const std::string s = name;
             DeviceDesc d;
-            d.backend = s == "vulkan" ? Backend::Vulkan : s.starts_with("d3d11") ? Backend::D3D11 : Backend::D3D12;
+            d.backend = s == "vulkan"            ? Backend::Vulkan
+                        : s == "webgpu"          ? Backend::WebGPU
+                        : s.starts_with("d3d11") ? Backend::D3D11
+                                                 : Backend::D3D12;
             d.warp = s.ends_with("-warp");
             if (s == "gles-es320") { // plan F10 Task 8
                 d.backend = Backend::GLES;
