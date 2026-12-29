@@ -84,7 +84,8 @@ void* orThrow(void* p) {
     [](const volatile void*, size_t) { count(allocations); }, [](const volatile void*) { count(allocations); });
 // miniaudio's own race (CI run 52496465340): when the signal of an earlier stop is still set, ma_device_stop does not wait
 // (Device::stop in MaBackend.cpp), and it clears the counters of the device's buffer while the thread of the device writes them.
-// audio.device makes that signal on purpose. race_top: only accesses in that function itself, not in what it calls.
+// audio.device makes that signal on purpose; the library does not start such a device again. race_top: only
+// accesses in that function itself, not in what it calls.
 extern "C" const char* __tsan_default_suppressions() {
     return "race_top:ma_device_stop\n";
 }

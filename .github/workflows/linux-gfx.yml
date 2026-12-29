@@ -425,7 +425,7 @@ jobs:
       ENG_AUDIO_NO_HARDWARE: 1
       # Every report of a run, not the first one only: a ctest entry fails when its output has a report.
       RTSAN_OPTIONS: halt_on_error=false:external_symbolizer_path=/usr/lib/llvm-20/bin/llvm-symbolizer
-      TSAN_OPTIONS: external_symbolizer_path=/usr/lib/llvm-20/bin/llvm-symbolizer
+      TSAN_OPTIONS: print_suppressions=1:external_symbolizer_path=/usr/lib/llvm-20/bin/llvm-symbolizer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # No graphics packages: without them the configure step leaves out Vulkan and the windows, which this job does not build.
@@ -494,8 +494,9 @@ jobs:
           names=$(grep -oE '^[0-9]+/[0-9]+ Test: .*' "$log" | sed 's/.*Test: //' | paste -sd ' ' || true)
           cases=$(grep -hE '^\[doctest\] (test cases|assertions):' "$log" | paste - - | sed 's/\[doctest\] //g; s/  */ /g' || true)
           reports=$(grep -E '(ERROR|WARNING): (Realtime|Thread)Sanitizer: ' "$log" | sort | uniq -c || true)
-          text=$(printf '%s\n%s\nsanitizer reports in the whole log (the control has its own):\n%s\n%s' \
-            "$summary" "$names" "${reports:-none}" "$cases")
+          matched=$(grep -A3 -E 'ThreadSanitizer: Matched [0-9]+ suppressions' "$log" || true) # race_top in test_main.cpp
+          text=$(printf '%s\n%s\nsanitizer reports in the whole log (the control has its own):\n%s\nsuppressed: %s\n%s' \
+            "$summary" "$names" "${reports:-none}" "${matched:-none}" "$cases")
           printf '%s\n' "$text"
           echo "::notice title=audio ${{ matrix.kind }}::${text//$'\n'/%0A}"
           exit "$ok"
