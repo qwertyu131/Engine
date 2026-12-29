@@ -51,7 +51,7 @@ std::string VulkanForeign::vulkanNeedsMissing(std::string_view name) const {
             return n.reason;
         }
     }
-    return "not requested when the device was created";
+    return std::string(kVulkanNeedsNotRequested);
 }
 
 bool VulkanCommandList::drawWithoutPipeline() {

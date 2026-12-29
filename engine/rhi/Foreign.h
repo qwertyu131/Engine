@@ -49,6 +49,9 @@ public:
     virtual std::string vulkanNeedsMissing(std::string_view name) const = 0;
 };
 
+// IForeignAccess::vulkanNeedsMissing() of a name that was not in DeviceDesc::vulkanNeeds: another device could have them.
+inline constexpr std::string_view kVulkanNeedsNotRequested = "not requested when the device was created";
+
 // What a library needs of a Vulkan device before it exists. Handles as void*, so that no Vulkan header is needed.
 // createDevice calls the functions in this order; it may call them again while it looks for the need that fails.
 class IVulkanNeeds {

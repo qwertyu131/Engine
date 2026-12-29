@@ -786,8 +786,8 @@ TEST_CASE("sampler: a bias of 1 reads the next mip") {
 TEST_CASE("vulkan needs: the reason of a name that was not asked for") {
     auto dev = makeDevice();
     const std::string reason = foreignOf(*dev).vulkanNeedsMissing("nothing");
-    CHECK(reason == (currentBackend().desc.backend == Backend::Vulkan ? "not requested when the device was created"
-                                                                      : "not a Vulkan device"));
+    CHECK(reason == (currentBackend().desc.backend == Backend::Vulkan ? kVulkanNeedsNotRequested : "not a Vulkan device"));
+    CHECK(kVulkanNeedsNotRequested == "not requested when the device was created");
 }
 
 #if defined(ENG_RHI_HAS_VULKAN)

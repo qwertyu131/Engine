@@ -94,6 +94,17 @@ private:
     std::function<void()> after_;
 };
 
+// The needs of FSR on a GPU without compute shader derivatives.
+class NoDerivatives final : public rhi::IVulkanNeeds {
+public:
+    std::string_view name() const override { return fsr().vulkanNeeds()->name(); }
+    Result<std::vector<std::string>> instanceExtensions() override { return std::vector<std::string>{}; }
+    Result<std::vector<std::string>> deviceExtensions(void*, void*) override {
+        return std::unexpected(Error{2, detail::fsrVulkanLack(false, true)});
+    }
+    Result<void> patchFeatures(void*, void*, void**) override { return {}; }
+};
+
 } // namespace
 
 TEST_SUITE("upscale.fsr") {
@@ -179,6 +190,23 @@ TEST_CASE("fsr: a Vulkan device without the needs") {
     CHECK(!s.available);
     CHECK(s.reason == "the Vulkan device was created without the extensions of FSR: set r.Upscaler.Mode before the renderer is "
                       "created");
+}
+
+TEST_CASE("fsr: a missing feature is a reason") {
+    if (!onVulkan()) {
+        return;
+    }
+    CHECK(detail::fsrVulkanLack(true, true).empty());
+    CHECK(detail::fsrVulkanLack(true, false) == "the GPU or its driver lacks shaderInt16");
+    CHECK(detail::fsrVulkanLack(false, false) == "the GPU or its driver lacks computeDerivativeGroupLinear (VK_KHR_compute_shader_derivatives)");
+    NoDerivatives lack;
+    rhi::IVulkanNeeds* const needs = &lack;
+    rhi::DeviceDesc d = deviceDesc();
+    d.vulkanNeeds = {&needs, 1};
+    const auto device = must(rhi::createDevice(d));
+    const Status s = fsr().probe(*device, {});
+    CHECK(!s.available);
+    CHECK(s.reason == "FSR failed to start: the GPU or its driver lacks computeDerivativeGroupLinear (VK_KHR_compute_shader_derivatives)");
 }
 
 TEST_CASE("fsr: the render sizes are those of the quality table") {
@@ -394,12 +422,12 @@ TEST_CASE("fsr: reactive mask") {
     const auto error = [&](bool mask) {
         r.reactiveMask = mask;
         const auto upscaler = make(*device);
-        // At most 0.9, as the renderer's mask: the harness writes 1.
         return rms(must(run(*device, *upscaler, r)), truth(r));
     };
     const double with = error(true), without = error(false);
     MESSAGE("with mask ", with, ", without ", without);
-    CHECK(with < without);
+    // Measured, the same in both runs: d3d12 0.0404 and 0.0432, vulkan 0.0411 and 0.0438, so 0.94; without an effect 1.
+    CHECK(with < 0.97 * without);
 }
 
 } // TEST_SUITE

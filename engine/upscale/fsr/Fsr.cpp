@@ -226,8 +226,12 @@ std::expected<Sdk, std::string> open(rhi::IDevice& device, const Options& option
     if (!foreign || !(vulkan ? handles.vkDevice : handles.d3d12Device)) {
         return failed("the device has no native access");
     }
-    if (vulkan && !foreign->vulkanNeedsMissing(fsrVulkanNeeds()->name()).empty()) { // the RHI logged the details
-        return std::unexpected(reason::vulkanNeedsMissing(Kind::Fsr));
+    if (vulkan) {
+        if (const std::string missing = foreign->vulkanNeedsMissing(fsrVulkanNeeds()->name()); !missing.empty()) {
+            // The advice of the first text would be wrong for a GPU that lacks something.
+            return std::unexpected(missing == rhi::kVulkanNeedsNotRequested ? reason::vulkanNeedsMissing(Kind::Fsr)
+                                                                            : reason::failedToStart(Kind::Fsr, missing));
+        }
     }
     Sdk sdk;
     sdk.api = *api;

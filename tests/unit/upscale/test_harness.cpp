@@ -292,8 +292,8 @@ TEST_CASE("what a frame carries") {
     bool same = true;
     for (const std::array<float, 4>& p : got.pixels) {
         same = same && std::abs(p[0] - kPlaneDepth) < 1e-3f && std::abs(p[1] - 2.0f / 192.0f) < 1e-5f &&
-               std::abs(p[2] + 1.5f / 100.0f) < 1e-5f && (p[3] == 0.0f || p[3] == 1.0f);
-        masked += p[3] == 1.0f ? 1 : 0;
+               std::abs(p[2] + 1.5f / 100.0f) < 1e-5f && (p[3] == 0.0f || std::abs(p[3] - 0.9f) < 0.003f); // 229 or 230 of 255
+        masked += p[3] != 0.0f ? 1 : 0;
     }
     CHECK(same);
     CHECK(masked > 0);

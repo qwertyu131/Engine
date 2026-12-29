@@ -4,11 +4,14 @@
 
 #include <filesystem>
 #include <memory>
+#include <string>
 
 namespace eng::upscale::detail {
 
 // Null in a build without the SDK.
 rhi::IVulkanNeeds* fsrVulkanNeeds();
+// What FSR cannot do without on Vulkan: empty when the GPU has both, else the name of the first one it lacks.
+std::string fsrVulkanLack(bool computeDerivativeGroupLinear, bool shaderInt16);
 // Only for tests: the directory of the DLLs. Empty: that of the executable.
 void setFsrDirectory(std::filesystem::path directory);
 

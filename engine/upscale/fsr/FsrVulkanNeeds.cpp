@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace eng::upscale::detail {
 
@@ -28,7 +29,15 @@ public:
     Result<std::vector<std::string>> instanceExtensions() override { return std::vector<std::string>{}; }
 
     Result<std::vector<std::string>> deviceExtensions(void*, void* physicalDevice) override {
-        available_ = supported(static_cast<VkPhysicalDevice>(physicalDevice));
+        const auto gpu = static_cast<VkPhysicalDevice>(physicalDevice);
+        available_ = supported(gpu);
+        VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR derivatives{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_KHR};
+        const bool extension = std::ranges::find(available_, VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME) != available_.end();
+        VkPhysicalDeviceFeatures2 have{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, extension ? &derivatives : nullptr};
+        vkGetPhysicalDeviceFeatures2(gpu, &have);
+        if (std::string lack = fsrVulkanLack(derivatives.computeDerivativeGroupLinear, have.features.shaderInt16); !lack.empty()) {
+            return std::unexpected(Error{rhi::kExitUsage, std::move(lack)});
+        }
         return available_;
     }
 
@@ -129,6 +138,16 @@ rhi::IVulkanNeeds* fsrVulkanNeeds() {
     return &needs;
 }
 
+std::string fsrVulkanLack(bool computeDerivativeGroupLinear, bool shaderInt16) {
+    if (!computeDerivativeGroupLinear) {
+        return "the GPU or its driver lacks computeDerivativeGroupLinear (VK_KHR_compute_shader_derivatives)";
+    }
+    if (!shaderInt16) {
+        return "the GPU or its driver lacks shaderInt16";
+    }
+    return {};
+}
+
 std::unique_ptr<FsrBackend> fsrVulkanBackend(const rhi::NativeHandles& handles) {
     return std::make_unique<VulkanBackend>(handles);
 }
@@ -141,6 +160,9 @@ namespace eng::upscale::detail {
 
 rhi::IVulkanNeeds* fsrVulkanNeeds() {
     return nullptr;
+}
+std::string fsrVulkanLack(bool, bool) {
+    return {};
 }
 #if ENG_UPSCALE_HAS_FSR
 std::unique_ptr<FsrBackend> fsrVulkanBackend(const rhi::NativeHandles&) {

@@ -130,8 +130,8 @@ std::expected<Sdk, std::string> open(rhi::IDevice& device) {
     if (vulkan) {
         if (const std::string missing = foreign->vulkanNeedsMissing(xessVulkanNeeds()->name()); !missing.empty()) {
             // The advice of the first text would be wrong for a GPU that lacks something.
-            return std::unexpected(missing == "not requested when the device was created" ? reason::vulkanNeedsMissing(Kind::Xess)
-                                                                                         : reason::failedToStart(Kind::Xess, missing));
+            return std::unexpected(missing == rhi::kVulkanNeedsNotRequested ? reason::vulkanNeedsMissing(Kind::Xess)
+                                                                            : reason::failedToStart(Kind::Xess, missing));
         }
     }
     Sdk sdk{*library, nullptr};
