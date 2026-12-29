@@ -89,7 +89,7 @@ jobs:
       - name: Configure
         run: |
           for i in 1 2 3; do
-            cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 \
+            timeout 480 cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 \
               -DCMAKE_CXX_SCAN_FOR_MODULES=OFF && exit 0
             sleep $((i * 60))
           done
