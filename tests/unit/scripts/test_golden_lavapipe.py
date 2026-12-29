@@ -64,11 +64,13 @@ class RulesTest(unittest.TestCase):
     def test_only_proven_larger_differences_have_a_wider_threshold(self):
         wider = {k: o for k, o in RULES["overrides"].items() if "thresholdFlip" in o}
         ignored = {k: o for k, o in RULES["overrides"].items() if o.get("ignoreOneStep")}
-        self.assertEqual((len(wider), len(ignored), len(RULES["overrides"])), (7, 52, 59))
+        self.assertEqual((len(wider), len(ignored), len(RULES["overrides"])), (5, 54, 59))
         for key, o in wider.items():
             self.assertIn("anisotropic filtering", o["thresholdReason"], key)
+            self.assertIn("golden_anisotropy.py", o["thresholdReason"], key)
         self.assertEqual({k for k in ignored if not k.startswith("f06b:")},
-                         {"f02:triangle.vulkan", "f08:splat.glass.on.vulkan", "f08:splat.glass.cpu.vulkan"})
+                         {"f02:triangle.vulkan", "f08:splat.glass.on.vulkan", "f08:splat.glass.cpu.vulkan",
+                          "f08:bloom.q1.EmissiveStrengthTest.vulkan", "f08:bloom.q3.EmissiveStrengthTest.vulkan"})
         gl.run_golden.load_adapter_overrides(gl.RULES)
 
 
