@@ -175,6 +175,19 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("run_golden.py exited 2: run_golden: the reason", out)
 
+    def test_a_case_that_passes_with_an_override_has_its_numbers_but_no_picture(self):
+        self.assertIn("f02:triangle.vulkan", RULES["overrides"])
+        original, gl.describe = gl.describe, lambda case, *_: (f"{case['name']}: the numbers", f"{case['name']}: a picture")
+        try:
+            code, out, _ = self.run_main({}, 0, "--phase", "f02")
+            self.assertEqual(code, 0, out)
+            self.assertIn("::notice title=golden differences::triangle.vulkan: the numbers\n", out)
+            self.assertNotIn("golden picture", out)
+            _, out, _ = self.run_main({"triangle.vulkan": "FAIL"}, 1, "--phase", "f02")
+            self.assertIn("::warning title=golden picture::triangle.vulkan: ", out)
+        finally:
+            gl.describe = original
+
 
 if __name__ == "__main__":
     unittest.main()
