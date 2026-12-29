@@ -38,7 +38,7 @@ AUTO_DETECT = (62, 587)  # the Scalability tab's "Auto detect" button (18..106, 
 # An interactive run has the Audio tab too (plan F17 Task 17, only with ENG_AUDIO=ON), so the tabs are narrower than in the runs of
 # run_viewer.py. These points are on the tab with and without it.
 TAB_CAPABILITIES = (185, 380)
-TAB_FRAME = (232, 380)
+TAB_FRAME = (237, 380)
 TIMEOUT_S = 120
 
 

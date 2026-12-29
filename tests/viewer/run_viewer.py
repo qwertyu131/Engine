@@ -1526,6 +1526,7 @@ AUDIO_VOLUME_LOW_END = (22, 443)
 AUDIO_MUTE = (252, 443)
 AUDIO_LEVEL = (179, 466)  # the left end of the bar of the sound's bus
 AUDIO_FILE = (100, 489)
+AUDIO_LOOP = (175, 511)
 AUDIO_PLAY = (243, 511)
 AUDIO_RECORD = (42, 552)
 AUDIO_BLOCKED = "viewer: audio error: audio: hardware is blocked by ENG_AUDIO_NO_HARDWARE"
@@ -1597,6 +1598,7 @@ def check_audio(base: list[str], work: Path) -> int:
                 play(silent) and wait_log("viewer: audio error: ") and
                 play(short) and wait_log("viewer: audio play short.wav on node 0") and wait_log("viewer: audio sound ended") and
                 post_click(*AUDIO_RECORD) and wait_log("viewer: audio error: microphone: no input device") and
+                post_click(*AUDIO_LOOP) and settle() and  # the 60 s are wall time, and a slow run is longer
                 play(long) and wait_log("viewer: audio play long.wav on node 0") and settle(20) and
                 post_click(*AUDIO_VOLUME_LOW_END) and wait_log("[info] cvar au.MasterVolume = 0.000000 (Console)") and settle())
 
