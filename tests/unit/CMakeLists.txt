@@ -12,8 +12,10 @@ add_executable(engine_unit_tests
     core/test_from_chars.cpp
     golden/test_compare.cpp
     headless/test_pattern.cpp
-    apps/test_install_paths.cpp
     facade/test_layer_spec.cpp)
+if(NOT EMSCRIPTEN) # a program in a browser has no file of its own
+    target_sources(engine_unit_tests PRIVATE apps/test_install_paths.cpp)
+endif()
 
 target_include_directories(engine_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/common") # InstallPaths.h
 target_link_libraries(engine_unit_tests PRIVATE engine::engine golden_core headless_core nlohmann_json::nlohmann_json doctest::doctest)
@@ -26,7 +28,10 @@ else()
 endif()
 
 # One CTest entry per doctest suite, so `ctest -R <suite>` selects real test cases.
-set(ENG_UNIT_SUITES log assert cvar jobs from_chars golden headless install_paths layer_spec)
+set(ENG_UNIT_SUITES log assert cvar jobs from_chars golden headless layer_spec)
+if(NOT EMSCRIPTEN)
+    list(APPEND ENG_UNIT_SUITES install_paths)
+endif()
 foreach(suite IN LISTS ENG_UNIT_SUITES)
     add_test(NAME unit.${suite}
              COMMAND engine_unit_tests --test-suite=${suite} --no-version=true)
