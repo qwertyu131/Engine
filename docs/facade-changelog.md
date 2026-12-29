@@ -20,7 +20,7 @@ Declarations are only added.
 | `UpscalerInfo`, `Renderer::upscalers(bool checkAll = false)` | which upscalers work on this device, and why the others do not. Whether DLSS works is asked only when the mode is DLSS or Auto, or with `checkAll`, because the question makes NVIDIA's driver contact NVIDIA (docs/upscaler-sdks.md); until then its entry has `checked = false` |
 | `RendererDesc::prepareUpscalers` (appended, false) | Vulkan: a device that can change to every upscaler later. Without it the device has what `r.Upscaler.Mode` needs when the renderer is created |
 | `r.Upscaler.Mode` (None, FSR1, FSR, DLSS, XeSS, MetalFX, Auto) and `r.Upscaler.Quality` have an effect, read every frame; while an upscaler is active it sets the render size and `r.ScreenPercentage` has none; the capability rows "upscaler", "screen percentage" and "TAA" say so | the scene is rendered smaller; FSR1 scales the output of TAA, the SDKs take the place of TAA |
-| cvars `r.Upscaler.Sharpness` (0.2), `r.Upscaler.MipBias` (1), `r.Upscaler.FrameTimeMs` (0 = measured), `r.Upscaler.DLSS.Preset` (`K`, `Default`), `r.Upscaler.FSR.Version` (`Analytic`, `Auto`, `2`) | docs/scalability.md |
+| cvars `r.Upscaler.Sharpness` (0.2), `r.Upscaler.MipBias` (1), `r.Upscaler.FrameTimeMs` (0 = measured), `r.Upscaler.DLSS.Preset` (`K`, `J`, `L`, `M`, `Default`), `r.Upscaler.FSR.Version` (`Analytic`, `Auto`, `2`) | docs/scalability.md |
 | reference mode forces `r.Upscaler.Mode` None | Sample-Viewer renders at the canvas size |
 
 The default is None: every image stays the same, and no SDK is started.

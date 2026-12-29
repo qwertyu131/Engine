@@ -161,7 +161,7 @@ TEST_SUITE("settings.scalability") {
             {"r.ScreenPercentage", "read every frame"}, {"r.Texture.MaxAnisotropy", "F6 Task 2"},
             {"r.Upscaler.Mode", "read every frame"}, {"r.Upscaler.Quality", "per axis"},
             {"r.Upscaler.Sharpness", "FSR1"}, {"r.Upscaler.MipBias", "material textures"},
-            {"r.Upscaler.FrameTimeMs", "0 = measured"}, {"r.Upscaler.DLSS.Preset", "K | Default"},
+            {"r.Upscaler.FrameTimeMs", "0 = measured"}, {"r.Upscaler.DLSS.Preset", "K | J | L | M | Default"},
             {"r.Upscaler.FSR.Version", "Analytic"},
             {"r.RHI.PreferredBackend", "restart"}, {"r.Scalability.AutoDetected", "auto-detect"},
         };
@@ -177,7 +177,7 @@ TEST_SUITE("settings.scalability") {
         CHECK(cvarValueSet("r.AO.Mode").size() == 2);
         CHECK(cvarValueSet("r.Shadow.Filter").size() == 3);
         CHECK(cvarValueSet("r.Upscaler.Mode").size() == 7);
-        CHECK(cvarValueSet("r.Upscaler.DLSS.Preset").size() == 2);
+        CHECK(cvarValueSet("r.Upscaler.DLSS.Preset").size() == 5);
         CHECK(cvarValueSet("r.Upscaler.FSR.Version").size() == 3);
         CHECK(t.reg.find("r.Upscaler.Mode")->getString() == "None");
         CHECK(t.reg.find("r.Upscaler.Sharpness")->getFloat() == 0.2f);

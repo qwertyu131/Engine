@@ -16,6 +16,9 @@
 #include "renderer/Jitter.h"
 #include "renderer/RenderSettings.h"
 #include "renderer/UpscalePass.h"
+#if defined(ENG_RHI_HAS_VULKAN)
+#include "rhi/vulkan/VkTesting.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -62,8 +65,9 @@ struct Cvars {
 
 struct Device {
     std::unique_ptr<eng::rhi::IDevice> d;
-    Device() {
+    explicit Device(std::span<eng::rhi::IVulkanNeeds* const> needs = {}) {
         eng::rhi::DeviceDesc dd;
+        dd.vulkanNeeds = needs;
         dd.backend = g_desc.backend;
         dd.warp = g_desc.warp;
         dd.gpuValidation = g_desc.gpuValidation;
@@ -83,6 +87,7 @@ struct FakeSdk {
     std::string failRecord;
     std::vector<up::Frame> frames;
     std::vector<up::Options> options;
+    bool extensions = false; // each kind needs a Vulkan device extension of its own
 } g_sdk;
 
 class FakeUpscaler final : public up::IUpscaler {
@@ -150,7 +155,14 @@ eng::rhi::IVulkanNeeds* fakeNeeds() {
     struct Needs final : eng::rhi::IVulkanNeeds {
         std::string_view name() const override { return up::kindName(K); }
         eng::Result<std::vector<std::string>> instanceExtensions() override { return {}; }
-        eng::Result<std::vector<std::string>> deviceExtensions(void*, void*) override { return {}; }
+        eng::Result<std::vector<std::string>> deviceExtensions(void*, void*) override {
+            if (!g_sdk.extensions) {
+                return {};
+            }
+            return std::vector<std::string>{K == up::Kind::Dlss  ? "VK_EXT_descriptor_indexing"
+                                            : K == up::Kind::Fsr ? "VK_KHR_synchronization2"
+                                                                 : "VK_KHR_timeline_semaphore"};
+        }
         eng::Result<void> patchFeatures(void*, void*, void**) override { return {}; }
     };
     static Needs needs;
@@ -299,6 +311,74 @@ TEST_CASE("upscale pass: states") {
         CHECK(eng::rhi::any(t->second.usage, eng::rhi::TextureUsage::Storage));
         CHECK(eng::rhi::any(t->second.usage, eng::rhi::TextureUsage::CopyDst));
     }
+}
+
+// The same on the device: the inputs come as render targets, the next pass samples the output. ~Device looks at the validation
+// messages; the Averager starts from ComputeRead and ComputeWrite and goes back to them, as an SDK does.
+TEST_CASE("upscale pass: states on the device") {
+    if (t0()) {
+        return;
+    }
+    using eng::rhi::Format;
+    using eng::rhi::ResourceState;
+    using eng::rhi::TextureUsage;
+    constexpr FgSize kRender{32, 32}, kOutput{64, 64};
+    Device dev;
+    TransientPool pool(*dev.d);
+    auto post = must(PostChain::create(*dev.d, u8(ENG_TEST_SHADER_LIB_DIR)));
+    auto averager = std::make_unique<Averager>(*dev.d, up::test::Run{}, Averager::Show::Average, up::Kind::Dlss);
+    Averager& upscaler = *averager;
+    auto pass = must(UpscalePass::create(*dev.d, std::move(averager)));
+    REQUIRE(must(pass->configure(up::Quality::Performance, kOutput)) == kRender);
+    eng::rhi::TextureDesc td = postTexture(kOutput, Format::RGBA32_FLOAT);
+    td.usage = TextureUsage::RenderTarget | TextureUsage::CopySrc;
+    const eng::rhi::TextureHandle target = must(dev.d->createTexture(td));
+    ResourceState state = ResourceState::Undefined;
+    for (const char* error : {"", "no frame", ""}) { // after a failure the states are right too
+        CAPTURE(error);
+        upscaler.failWith = error;
+        eng::rhi::ICommandList& cmd = dev.d->beginFrame();
+        FrameGraph graph(*dev.d, pool);
+        UpscalerInputs in;
+        const auto empty = [](FgContext&) -> eng::Result<void> { return {}; };
+        const auto input = [&](const char* name, Format format, const std::array<float, 4>& clear = {}) {
+            const FgTexture t = graph.create(name, postTexture(kRender, format));
+            graph.raster(std::string("write ") + name, empty).color(t, FgLoad::Clear, clear);
+            return t;
+        };
+        in.color = input("c", Format::RGBA16_FLOAT, {0.25f, 0.5f, 1.0f, 1.0f});
+        in.motion = input("m", Format::RG16_FLOAT);
+        in.reactive = input("r", Format::R8_UNORM);
+        eng::rhi::TextureDesc zd = postTexture(kRender, Format::D32_FLOAT);
+        zd.usage = TextureUsage::DepthStencil | TextureUsage::Sampled;
+        in.depth = graph.create("z", zd);
+        graph.raster("write z", empty).depth(in.depth, FgLoad::Clear, 0.0f);
+        in.renderSize = kRender;
+        in.outputSize = kOutput;
+        const FgTexture out = must(pass->addPass(graph, in));
+        const FgTexture last = graph.import("target", target, &state, ResourceState::CopySrc, kOutput);
+        UpscalerInputs next; // the tonemap pass samples the output
+        next.color = out;
+        next.renderSize = next.outputSize = kOutput;
+        PostSettings settings;
+        settings.forceHdr = true;
+        FrameParams frame;
+        frame.gammaEncode = false;
+        frame.tonemap = uint32_t(TonemapOp::None);
+        const auto added = post->addPasses(graph, next, last, Format::RGBA32_FLOAT, settings, frame);
+        REQUIRE_MESSAGE(added.has_value(), (added ? std::string() : added.error().message));
+        REQUIRE(graph.execute(cmd).has_value());
+        pool.endFrame();
+        REQUIRE(dev.d->submitAndWait().has_value());
+        CHECK(pass->takeError().value_or("") == error);
+        const std::vector<std::byte> bytes = must(dev.d->readbackSubresource(target, 0, 0));
+        REQUIRE(bytes.size() == size_t(kOutput.width) * kOutput.height * 16);
+        std::array<float, 3> middle{};
+        std::memcpy(middle.data(), bytes.data() + (32 * kOutput.width + 32) * 16, sizeof(middle));
+        const bool black = *error != 0;
+        CHECK(middle == (black ? std::array<float, 3>{} : std::array<float, 3>{0.25f, 0.5f, 1.0f}));
+    }
+    dev.d->destroy(target);
 }
 
 // The scene of up::test::Pattern::Box as glTF: two unlit quads. One unit is one output pixel, y up, the origin is the top left
@@ -741,6 +821,43 @@ TEST_CASE("vulkan: None and FSR1 pass no needs") {
     for (const up::Mode mode : {up::Mode::None, up::Mode::Fsr1, up::Mode::MetalFx}) { // the real providers
         CHECK(upscalerNeeds(mode, false).empty());
     }
+#if defined(ENG_RHI_HAS_VULKAN)
+    if (g_desc.backend != eng::rhi::Backend::Vulkan) {
+        return;
+    }
+    // The arguments of vkCreateInstance and vkCreateDevice. Those of a device without needs are written down in
+    // tests/unit/rhi/test_foreign.cpp ("vulkan needs: none = the old create infos").
+    const auto record = [](std::optional<up::Mode> mode) {
+        std::vector<eng::rhi::IVulkanNeeds*> needs;
+        if (mode) {
+            needs = upscalerNeeds(*mode, false);
+        }
+        const Device dev(needs);
+        return eng::rhi::vk::createRecord(*dev.d);
+    };
+    const eng::rhi::vk::CreateRecord plain = record(std::nullopt);
+    CHECK(!plain.deviceExtensions.empty());
+    const auto same = [&](up::Mode mode) {
+        const eng::rhi::vk::CreateRecord r = record(mode);
+        CHECK(r.layers == plain.layers);
+        CHECK(r.instanceExtensions == plain.instanceExtensions);
+        CHECK(r.deviceExtensions == plain.deviceExtensions);
+        CHECK(r.features == plain.features);
+    };
+    for (const up::Mode mode : {up::Mode::None, up::Mode::Fsr1, up::Mode::MetalFx}) {
+        same(mode); // the real providers
+    }
+    const FakeSdks sdks;
+    g_sdk.extensions = true;
+    for (const up::Mode mode : {up::Mode::None, up::Mode::Fsr1, up::Mode::MetalFx}) {
+        same(mode);
+    }
+    std::vector<std::string> more = record(up::Mode::Dlss).deviceExtensions; // its own, not those of FSR and XeSS
+    for (const std::string& e : plain.deviceExtensions) {
+        REQUIRE(std::erase(more, e) == 1);
+    }
+    CHECK(more == std::vector<std::string>{"VK_EXT_descriptor_indexing"});
+#endif
 }
 
 // One texel of 1000 on grey 0.1, Performance: what bloom makes of it. EASU works on compressed colours and takes most of the

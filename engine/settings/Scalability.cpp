@@ -52,7 +52,7 @@ constexpr std::string_view kAoModes[] = {"Material", "SSAO"};
 constexpr std::string_view kUpscalerModes[] = {"None", "FSR1", "FSR", "DLSS", "XeSS", "MetalFX", "Auto"};
 constexpr std::string_view kUpscalerQualities[] = {"UltraPerformance", "Performance", "Balanced", "Quality",
                                                    "UltraQuality", "Native"};
-constexpr std::string_view kDlssPresets[] = {"K", "Default"};
+constexpr std::string_view kDlssPresets[] = {"K", "J", "L", "M", "Default"};
 constexpr std::string_view kFsrVersions[] = {"Analytic", "Auto", "2"};
 
 // Registers `name` unless it exists. The help text of an unimplemented cvar names the phase of its effect.
@@ -233,7 +233,7 @@ void registerSettingsCVars(CVarRegistry& r) {
     real(r, "r.Upscaler.Sharpness", 0.2f, "Sharpening of FSR1 and FSR, 0..1 (0 = off)", 0.0f, 1.0f);
     real(r, "r.Upscaler.MipBias", 1.0f, "Factor of the mip bias that the upscaler asks for, for material textures (0 = no bias)", 0.0f, 2.0f);
     real(r, "r.Upscaler.FrameTimeMs", 0.0f, "Frame time that the upscaler gets, in ms; 0 = measured, 1..100", 0.0f, 1000.0f);
-    text(r, "r.Upscaler.DLSS.Preset", "K", "Model of DLSS: K | Default (the choice of the SDK)");
+    text(r, "r.Upscaler.DLSS.Preset", "K", "Model of DLSS: K | J | L | M | Default (the choice of the SDK)");
     text(r, "r.Upscaler.FSR.Version", "Analytic", "Version of the FSR SDK: Analytic (3.1) | Auto (FSR 4 where it runs) | 2");
     text(r, "r.RHI.PreferredBackend", "",
          "Backend the viewer starts with when --backend is absent (vulkan | d3d11; empty = the host's default); "
