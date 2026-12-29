@@ -231,6 +231,12 @@ jobs:
           grep -E '^[0-9]+: .*(RHI backend: metal|gpuFrameMs|currentAllocatedSize|colour formats|compressed formats|test cases:)' gpu.log | cut -c1-300 |
             sed 's/^/::notice title=metal::/' || true
           grep -c 'Metal API Validation Enabled' gpu.log
+          # unit.rhi.vulkan has these cases, unit.rhi.metal does not:
+          # - rhi.device "compute: a draw's vertex stage reads what a dispatch wrote in the same frame, 10 frames, 2 in flight":
+          #   uses a Win32 window; "metal: compute, render and blit encoders in one frame..." does it without one, the
+          #   swapchain comes with plan F13 Task 7.
+          # - rhi.vulkan "createSwapchain ..." (2 cases): VkSurface. "negative: draw without setPipeline ...": a VUID text;
+          #   "metal: draws without a pipeline, ..." is the Metal counterpart.
           names=$(build/macos-clang/tests/unit/Debug/rhi_unit_tests --list-test-cases --test-suite=rhi.device --no-version=true)
           echo "::notice title=cases of rhi.device::${names//$'\n'/%0A}" # compared with unit.rhi.vulkan (plan F13 Task 6, step 4)
           python3 scripts/check_ctest.py gpu.xml
@@ -281,6 +287,7 @@ jobs:
         env:
           MTL_DEBUG_LAYER_WARNING_MODE: assert
         run: |
+          for i in 1 2 3; do python3 scripts/fetch_assets.py && break; sleep $((i * 20)); done
           rc=0
           ctest --preset macos-clang -C Debug -j 1 -L gpu -V --output-junit "$PWD/gpu.xml" 2>&1 | tee gpu.log || rc=$?
           python3 scripts/ci_annotate_failures.py gpu.xml
