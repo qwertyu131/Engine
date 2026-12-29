@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
         ctx.setOption("test-suite", "rhi.metal.nolayer");
         return ctx.run();
     }
-    eng::app::prepareMetalValidation(backend == "metal");
+    eng::app::prepareMetalValidation(backend == "metal" || backend == "metal-points");
 #endif
     if (!test::g_capsJson.empty()) {
         ctx.setOption("test-suite", "rhi.dumpcaps");
@@ -118,7 +118,7 @@ int main(int argc, char** argv) {
             cfg.desc.glesVersionCap = backend == "gles-es300" ? 300 : 320;
         } else if (backend == "webgpu") {
             cfg.desc.backend = Backend::WebGPU;
-        } else if (backend == "metal") {
+        } else if (backend == "metal" || backend == "metal-points") {
             cfg.desc.backend = Backend::Metal;
         } else {
             std::printf("unknown --rhi-backend=%s\n", backend.c_str());
@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
         } else if (cfg.desc.backend == Backend::GLES || cfg.desc.backend == Backend::WebGPU) {
             ctx.setOption("test-suite", cfg.desc.backend == Backend::GLES ? "rhi.device,rhi.gles" : "rhi.device,rhi.webgpu");
         } else if (cfg.desc.backend == Backend::Metal) {
-            ctx.setOption("test-suite", "rhi.device,rhi.metal");
+            ctx.setOption("test-suite", backend == "metal-points" ? "rhi.metal.points" : "rhi.device,rhi.metal");
         } else {
             ctx.setOption("test-suite", ("rhi.device," + std::string(backend == "vulkan" ? "rhi.vulkan" : "rhi.d3d11")).c_str());
         }

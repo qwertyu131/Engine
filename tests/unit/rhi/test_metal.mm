@@ -421,9 +421,6 @@ TEST_CASE("wrong arguments are Error{2} before Metal sees them") {
     bd.size = ~0ull;
     CHECK_FALSE(dev->createBuffer(bd).has_value());
 
-    auto pipe = dev->createGraphicsPipeline({});
-    REQUIRE_FALSE(pipe.has_value());
-    CHECK(pipe.error().message == "metal: createGraphicsPipeline is not implemented");
     auto swapchain = dev->createSwapchain({});
     REQUIRE_FALSE(swapchain.has_value());
     CHECK(swapchain.error().message == "metal: createSwapchain is not implemented");

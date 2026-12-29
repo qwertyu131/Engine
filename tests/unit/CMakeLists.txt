@@ -290,13 +290,13 @@ endif()
 # rhi_unit_tests needs the shader library of the `shaders` build step (built first). One ctest entry
 # per backend configuration; a backend that is compiled in but absent on the machine reports ctest
 # "Skipped" with the reason (exit 77), a missing validation layer is a failure (tests/unit/rhi/test_main.cpp).
-# A Mac build has the library (plan F13 Task 4b) but no pipelines before plan F13 Task 6, so its tests start there; what
-# needs shaderc never runs there.
-if(TARGET shaders AND NOT ENG_RHI_METAL)
+# A Mac build has the library from a prebuilt MSL tree (plan F13 Task 4b) and no shaderc, so what needs shaderc is not
+# registered there.
+if(TARGET shaders)
     # Plan F10 Task 2: no change may touch an existing shader output. Reads the library that the `shaders` step made. After a
     # wanted change of a shader: shader_digest.py --write (plan F10, section 3, says from which tree). The ASan build
     # compiles no shader library.
-    if(NOT ENG_ASAN)
+    if(TARGET shaderc AND NOT ENG_ASAN)
         add_test(NAME shaders.digest
                  COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/shader_digest.py" --dir "${ENG_SHADER_LIB_DIR}"
                          --check "${PROJECT_SOURCE_DIR}/tests/golden/f10/shader_digest.json")
@@ -305,23 +305,45 @@ if(TARGET shaders AND NOT ENG_RHI_METAL)
     # RHI-only test shaders (plan F4 Task 3: test_dynamic_buffer), outside shaders/library.json so the engine library's
     # compile_shaders counts stay as F3. Same layout as the `shaders` step (ShaderLibrary).
     set(ENG_RHI_TEST_SHADER_DIR "${CMAKE_BINARY_DIR}/shaders_rhi_test")
-    file(GLOB ENG_RHI_TEST_SHADER_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/*")
-    add_custom_command(
-        OUTPUT "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
-        COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
-        COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
-                --library "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/library.json" --targets "${ENG_RHI_SHADER_TARGETS}"
-                --out "${ENG_RHI_TEST_SHADER_DIR}" --shaderc "$<TARGET_FILE:shaderc>"
-        COMMAND "${CMAKE_COMMAND}" -E touch "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
-        DEPENDS shaderc ${ENG_RHI_TEST_SHADER_INPUTS} "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        COMMENT "Compiling RHI test shaders (tests/unit/rhi/shaders/library.json -> ${ENG_RHI_TEST_SHADER_DIR})"
-        VERBATIM)
+    if(ENG_RHI_METAL)
+        # Plan F13 Task 6: metal.yml writes one directory per shader list, side by side.
+        cmake_path(GET ENG_PREBUILT_MSL_DIR PARENT_PATH ENG_RHI_TEST_MSL_DIR)
+        string(APPEND ENG_RHI_TEST_MSL_DIR "/tests_unit_rhi_shaders")
+        if(NOT EXISTS "${ENG_RHI_TEST_MSL_DIR}/summary.json")
+            message(FATAL_ERROR "metal: ${ENG_RHI_TEST_MSL_DIR} has no summary.json. ENG_PREBUILT_MSL_DIR needs a neighbour of "
+                                "that name: scripts/compile_shaders.py --library tests/unit/rhi/shaders/library.json --targets msl")
+        endif()
+        file(GLOB_RECURSE ENG_RHI_TEST_SHADER_INPUTS CONFIGURE_DEPENDS
+            "${ENG_RHI_TEST_MSL_DIR}/*.metal" "${ENG_RHI_TEST_MSL_DIR}/*.json")
+        add_custom_command(
+            OUTPUT "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+            COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ENG_RHI_TEST_MSL_DIR}" "${ENG_RHI_TEST_SHADER_DIR}"
+            COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/build_metallib.py"
+                    --in "${ENG_RHI_TEST_SHADER_DIR}" --sdk macosx --min-os "${CMAKE_OSX_DEPLOYMENT_TARGET}"
+            COMMAND "${CMAKE_COMMAND}" -E touch "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+            DEPENDS ${ENG_RHI_TEST_SHADER_INPUTS} "${PROJECT_SOURCE_DIR}/scripts/build_metallib.py"
+            COMMENT "Building the Metal libraries of the RHI test shaders (${ENG_RHI_TEST_MSL_DIR} -> ${ENG_RHI_TEST_SHADER_DIR})"
+            VERBATIM)
+    else()
+        file(GLOB ENG_RHI_TEST_SHADER_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/*")
+        add_custom_command(
+            OUTPUT "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+            COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+            COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
+                    --library "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/library.json" --targets "${ENG_RHI_SHADER_TARGETS}"
+                    --out "${ENG_RHI_TEST_SHADER_DIR}" --shaderc "$<TARGET_FILE:shaderc>"
+            COMMAND "${CMAKE_COMMAND}" -E touch "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+            DEPENDS shaderc ${ENG_RHI_TEST_SHADER_INPUTS} "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+            COMMENT "Compiling RHI test shaders (tests/unit/rhi/shaders/library.json -> ${ENG_RHI_TEST_SHADER_DIR})"
+            VERBATIM)
+    endif()
     add_custom_target(rhi_test_shaders DEPENDS "${ENG_RHI_TEST_SHADER_DIR}/.stamp")
 
     # Plan F13 Task 4: every shader of both libraries becomes MSL whose argument indices fit the direct binding of the Metal
     # backend. The build above makes no msl: no backend on this machine loads it. Apple's compiler runs in CI only.
-    if(NOT ENG_ASAN)
+    if(TARGET shaderc AND NOT ENG_ASAN)
         foreach(library IN ITEMS shaders tests/unit/rhi/shaders)
             string(REPLACE "/" "_" name "${library}")
             add_test(NAME shaders.msl_compile.${name}
@@ -371,6 +393,37 @@ if(TARGET shaders AND NOT ENG_RHI_METAL)
         ENG_TEST_RHI_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/rhi/data"
         ENG_TEST_CAPS_DIR="${PROJECT_SOURCE_DIR}/docs/caps")
     add_dependencies(rhi_unit_tests shaders rhi_test_shaders)
+    if(ENG_RHI_METAL)
+        # Plan F13 Task 5: three libraries of the committed MSL (tests/shaders/msl), one of them with two functions.
+        set(metallib_dir "${CMAKE_CURRENT_BINARY_DIR}/metallib")
+        set(airs)
+        foreach(entry VSMain PSMain)
+            set(msl "${PROJECT_SOURCE_DIR}/tests/shaders/msl/pbr.T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0.${entry}.metal")
+            set(air "${metallib_dir}/pbr.${entry}.air")
+            add_custom_command(OUTPUT "${air}"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${metallib_dir}"
+                COMMAND xcrun -sdk macosx metal -std=metal3.0 "-mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}" -c "${msl}" -o "${air}"
+                DEPENDS "${msl}" VERBATIM)
+            add_custom_command(OUTPUT "${metallib_dir}/pbr.${entry}.metallib"
+                COMMAND xcrun -sdk macosx metallib "${air}" -o "${metallib_dir}/pbr.${entry}.metallib"
+                DEPENDS "${air}" VERBATIM)
+            list(APPEND airs "${air}")
+        endforeach()
+        add_custom_command(OUTPUT "${metallib_dir}/two_functions.metallib"
+            COMMAND xcrun -sdk macosx metallib ${airs} -o "${metallib_dir}/two_functions.metallib"
+            DEPENDS ${airs} VERBATIM)
+        target_sources(rhi_unit_tests PRIVATE
+            rhi/test_metal.mm
+            rhi/test_metal_draw.mm
+            "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.h"
+            "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.mm"
+            "${metallib_dir}/pbr.VSMain.metallib"
+            "${metallib_dir}/pbr.PSMain.metallib"
+            "${metallib_dir}/two_functions.metallib")
+        target_include_directories(rhi_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
+        target_link_libraries(rhi_unit_tests PRIVATE "-framework Metal" "-framework Foundation")
+        target_compile_definitions(rhi_unit_tests PRIVATE ENG_TEST_METALLIB_DIR="${metallib_dir}")
+    endif()
     if(MSVC)
         target_compile_options(rhi_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     else()
@@ -404,12 +457,26 @@ if(TARGET shaders AND NOT ENG_RHI_METAL)
     if(ENG_RHI_WEBGPU)
         list(APPEND rhi_backends webgpu)
     endif()
+    if(ENG_RHI_METAL)
+        # Plan F13 Task 5, 6: one process for the device; one without the validation layer; one for point lists, which the
+        # layer may stop; one that needs no device.
+        list(APPEND rhi_backends metal)
+        add_test(NAME unit.rhi.metal_formats COMMAND rhi_unit_tests --test-suite=rhi.metal.formats --no-version=true)
+        add_test(NAME unit.rhi.metal_no_layer COMMAND rhi_unit_tests --rhi-backend=metal-no-layer --no-version=true)
+        add_test(NAME unit.rhi.metal_points COMMAND rhi_unit_tests --rhi-backend=metal-points --no-version=true)
+        set_tests_properties(unit.rhi.metal_formats unit.rhi.metal_no_layer unit.rhi.metal_points PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endif()
     foreach(b IN LISTS rhi_backends)
         add_test(NAME unit.rhi.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --no-version=true)
         set_tests_properties(unit.rhi.${b} PROPERTIES
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+    if(ENG_RHI_METAL)
+        set_tests_properties(unit.rhi.metal unit.rhi.metal_no_layer unit.rhi.metal_points PROPERTIES TIMEOUT 300 LABELS gpu)
+    endif()
     if(ENG_RHI_D3D12)
         # Plan F7 Task 3 Step 0: 4 x the time measured in one `ctest -j 8 -R "unit.rhi|headless.cli|viewer.own"` (Debug,
         # 170.59 / 60.76 / 32.40 s, other lanes running: GPU-based validation is slow and varies).
@@ -436,55 +503,6 @@ if(TARGET shaders AND NOT ENG_RHI_METAL)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endif()
-endif()
-
-
-# --- Metal (F13 Task 5) ----------------------------------------------------------------------------
-# rhi_unit_tests needs pipelines (plan F13 Task 6). This program holds the tests that need none; its shaders are three
-# metallibs of the committed MSL (tests/shaders/msl). Label `gpu`: needs a Metal device.
-if(ENG_RHI_METAL)
-    set(metallib_dir "${CMAKE_CURRENT_BINARY_DIR}/metallib")
-    set(airs)
-    foreach(entry VSMain PSMain)
-        set(msl "${PROJECT_SOURCE_DIR}/tests/shaders/msl/pbr.T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0.${entry}.metal")
-        set(air "${metallib_dir}/pbr.${entry}.air")
-        add_custom_command(OUTPUT "${air}"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${metallib_dir}"
-            COMMAND xcrun -sdk macosx metal -std=metal3.0 "-mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}" -c "${msl}" -o "${air}"
-            DEPENDS "${msl}" VERBATIM)
-        add_custom_command(OUTPUT "${metallib_dir}/pbr.${entry}.metallib"
-            COMMAND xcrun -sdk macosx metallib "${air}" -o "${metallib_dir}/pbr.${entry}.metallib"
-            DEPENDS "${air}" VERBATIM)
-        list(APPEND airs "${air}")
-    endforeach()
-    add_custom_command(OUTPUT "${metallib_dir}/two_functions.metallib"
-        COMMAND xcrun -sdk macosx metallib ${airs} -o "${metallib_dir}/two_functions.metallib"
-        DEPENDS ${airs} VERBATIM)
-
-    add_executable(rhi_metal_tests
-        rhi/test_main.cpp
-        rhi/test_metal.mm
-        rhi/test_subresource.cpp
-        common/CrashReport.h
-        common/CrashReport.cpp
-        "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.h"
-        "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.mm"
-        "${metallib_dir}/pbr.VSMain.metallib"
-        "${metallib_dir}/pbr.PSMain.metallib"
-        "${metallib_dir}/two_functions.metallib")
-    target_include_directories(rhi_metal_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
-    target_link_libraries(rhi_metal_tests PRIVATE engine::rhi doctest::doctest "-framework Metal" "-framework Foundation")
-    target_compile_definitions(rhi_metal_tests PRIVATE ENG_TEST_METALLIB_DIR="${metallib_dir}"
-        ENG_TEST_SHADER_LIB_DIR="" ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
-    target_compile_options(rhi_metal_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    add_test(NAME unit.rhi.metal_formats COMMAND rhi_metal_tests --test-suite=rhi.metal.formats --no-version=true)
-    add_test(NAME unit.rhi.metal COMMAND rhi_metal_tests --rhi-backend=metal --no-version=true)
-    add_test(NAME unit.rhi.metal_no_layer COMMAND rhi_metal_tests --rhi-backend=metal-no-layer --no-version=true)
-    set_tests_properties(unit.rhi.metal_formats unit.rhi.metal unit.rhi.metal_no_layer PROPERTIES
-        TIMEOUT 300
-        SKIP_RETURN_CODE 77
-        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
-    set_tests_properties(unit.rhi.metal unit.rhi.metal_no_layer PROPERTIES LABELS gpu)
 endif()
 
 # --- shader pack (F5 Task 4) -----------------------------------------------------------------------

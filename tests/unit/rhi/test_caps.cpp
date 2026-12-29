@@ -383,6 +383,15 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
         CHECK(c.bc6h7);
         CHECK_FALSE(c.etc2);
         CHECK_FALSE(c.astc);
+    } else if (c.backend == Backend::Metal) {
+        // The full table: test_metal.mm.
+        CHECK(c.tier == 2);
+        CHECK(c.apiVersion.rfind("MSL ", 0) == 0);
+        CHECK(c.maxTexture2D == 16384);
+        CHECK(c.maxColorAttachments == 8);
+        CHECK(c.computeShaders);
+        CHECK(c.storageBuffers);
+        CHECK(c.vertexStorageBuffers);
     } else {
         // D3D11 at FL11_x (the FL10_0 configurations run suite rhi.t0): D3D11_* SDK limits.
         CHECK(c.tier == 1);
