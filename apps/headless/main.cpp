@@ -658,7 +658,7 @@ std::string capsNote(const eng::rhi::DeviceCaps& c, const Options& o) {
             "whole descriptor heap); format and feature support as the driver reports it.";
     } else if (c.backend == eng::rhi::Backend::Metal) {
         std::string machine;
-#if defined(ENG_RHI_HAS_METAL)
+#if defined(ENG_HEADLESS_METAL)
         if (c.adapterName == "Apple Paravirtual device") {
             machine = std::string(" Apple Paravirtual device of a ") +
                       (std::getenv("GITHUB_ACTIONS") ? "GitHub runner" : "virtual machine") + "; not Apple hardware.";

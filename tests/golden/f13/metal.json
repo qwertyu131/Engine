@@ -15,5 +15,7 @@
     "f08:taa.DamagedHelmet.n16.metal",
     "f08:cluster.512.shadow.metal"
   ],
-  "overrides": {}
+  "overrides": {
+    "f02:triangle.metal": {"ignoreOneStep": true, "measuredFlip": 0.02624, "thresholdReason": "clear colour: 0.1 is 25.5 of 255; this device stores 26, the reference has 25. One step on the background, no pixel differs by more: without it the mean FLIP is 0"}
+  }
 }
