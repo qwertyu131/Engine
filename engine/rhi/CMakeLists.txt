@@ -100,9 +100,11 @@ if(ENG_RHI_METAL)
         metal/MtlFormats.mm
         metal/MtlPipeline.mm
         metal/MtlResources.mm
+        metal/MtlSwapchain.mm
         metal/MtlUpload.mm
         metal/MtlValidation.mm)
-    target_link_libraries(engine_rhi PRIVATE "-framework Metal" "-framework Foundation")
+    target_link_libraries(engine_rhi PRIVATE "-framework Metal" "-framework Foundation" "-framework QuartzCore"
+        "-framework CoreGraphics")
     target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_METAL=1)
 endif()
 # Plan F10: the backends of the web and of Android; each owns the CMake file of its directory.

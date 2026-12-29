@@ -124,15 +124,22 @@ Result<void> MetalDevice::waitFrame(Frame& f) {
     return {};
 }
 
+void MetalDevice::submitFrame(id<CAMetalDrawable> drawable) {
+    list_.end();
+    recording_ = false;
+    if (drawable) {
+        [commands_ presentDrawable:drawable];
+    }
+    [commands_ commit];
+    frames_[frameIndex_].commands = std::exchange(commands_, nil);
+    frameIndex_ = (frameIndex_ + 1) % kFramesInFlight;
+}
+
 Result<void> MetalDevice::submitAndWait() {
     @autoreleasepool {
         if (recording_) {
             ENG_ASSERT_MSG(!list_.inRenderPass(), "submitAndWait inside a render pass");
-            list_.end();
-            recording_ = false;
-            [commands_ commit];
-            frames_[frameIndex_].commands = std::exchange(commands_, nil);
-            frameIndex_ = (frameIndex_ + 1) % kFramesInFlight;
+            submitFrame(nil);
         }
         if (deviceLost_) {
             return std::unexpected(deviceLost());
@@ -159,20 +166,6 @@ NativeHandles MetalDevice::nativeHandles() const {
     h.metalQueue = (__bridge void*)queue_;
     return h;
 }
-
-// --- Task 7 ----------------------------------------------------------------------------------
-
-namespace {
-std::unexpected<Error> notImplemented(const char* what) {
-    return std::unexpected(Error{kExitUsage, std::format("metal: {} is not implemented", what)});
-}
-} // namespace
-
-Result<SwapchainHandle> MetalDevice::createSwapchain(const SwapchainDesc&) { return notImplemented("createSwapchain"); }
-Result<TextureHandle> MetalDevice::acquireNextImage(SwapchainHandle) { return notImplemented("acquireNextImage"); }
-Result<void> MetalDevice::resizeSwapchain(SwapchainHandle, uint32_t, uint32_t) { return notImplemented("resizeSwapchain"); }
-Result<void> MetalDevice::setSwapchainVsync(SwapchainHandle, bool) { return notImplemented("setSwapchainVsync"); }
-Result<void> MetalDevice::present(SwapchainHandle) { return notImplemented("present"); }
 
 } // namespace metal
 } // namespace eng::rhi

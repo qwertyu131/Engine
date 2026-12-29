@@ -45,6 +45,14 @@ Declarations are only added. One version for the first merge of the three phases
 | `Renderer::compiledBackends()` holds `Metal` in a macOS build; `capsFromJson` accepts "metal" | the device exists. Pipelines follow in Task 6, so nothing is drawn yet |
 | macOS: a host that wants validation sets `MTL_DEBUG_LAYER=1` before its first `MTLDevice` | Metal reads it only then. Without it, `RendererDesc::validation` is Error{4} |
 
+### F13 Task 7: the macOS window
+
+| Change | Why |
+|---|---|
+| `platform::Window::create` on macOS: `nativeHandle()` is a `CAMetalLayer*`, `nativeDisplay()` is null, `windowSystem()` is `MetalLayer`. Off the main thread, with `markedMouseOnly` or with another `WindowDesc::system` it is Error{2} | the window of the viewer. No declaration changed |
+| macOS: `Key::Ctrl` stands for Control and Command; keys are places on a US keyboard | Command+C copies as users expect (plan F13, D7) |
+| macOS: Quit in the Dock makes `shouldClose()` true, unless the host has its own `NSApplication` delegate | the default ends the process while the GPU may work on a frame |
+
 ## 1.3.0 (plan F8): post effects
 
 Declarations are only added.

@@ -155,13 +155,13 @@ public:
     // Inside a frame (after beginFrame): the back buffer to draw into this frame (state Undefined on the first
     // acquire of an image; barrier it to RenderTarget, then to Present before present()). Returns the same
     // image until present(). A null handle = nothing to draw (zero size; Vulkan on Wayland: the compositor does not
-    // show the window, known after a wait of 0.1 s): still call present() to end the frame. An out-of-date Vulkan
-    // swapchain is recreated here at its current size.
+    // show the window, known after a wait of 0.1 s; Metal: the layer had no free drawable for 1 s): still call
+    // present() to end the frame. An out-of-date Vulkan swapchain is recreated here at its current size.
     virtual Result<TextureHandle> acquireNextImage(SwapchainHandle swapchain) = 0;
     // Between frames. width or height 0 does nothing (minimised window: rendering skips meanwhile).
     virtual Result<void> resizeSwapchain(SwapchainHandle swapchain, uint32_t width, uint32_t height) = 0;
     // Vulkan: FIFO when on; MAILBOX, else IMMEDIATE when off (recreates the swapchain). D3D11: present
-    // interval 1 / 0 (+ DXGI_PRESENT_ALLOW_TEARING when supported).
+    // interval 1 / 0 (+ DXGI_PRESENT_ALLOW_TEARING when supported). Metal: CAMetalLayer.displaySyncEnabled (macOS only).
     virtual Result<void> setSwapchainVsync(SwapchainHandle swapchain, bool vsync) = 0;
     virtual void destroy(Handle handle) = 0; // deferred until the GPU is done with it
     virtual ICommandList& beginFrame() = 0;  // frames in flight = 2

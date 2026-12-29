@@ -1273,13 +1273,13 @@ endif()
 # --- windows on macOS (F13 Task 7) ------------------------------------------------------------------
 # unit.platform.keys needs no window. The entries with the label `window` open real ones: one session, one keyboard focus, so
 # not at the same time. Where the session cannot open a window they are skipped with the error text.
-if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND ENG_RHI_METAL)
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND TARGET engine_platform AND ENG_RHI_METAL)
     add_executable(platform_unit_tests
         platform/test_cocoa_window.mm
         "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.h"
         "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.mm")
     target_include_directories(platform_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
-    target_link_libraries(platform_unit_tests PRIVATE engine_platform engine::rhi doctest::doctest "-framework Cocoa"
+    target_link_libraries(platform_unit_tests PRIVATE engine::platform engine::rhi doctest::doctest "-framework Cocoa"
         "-framework Metal" "-framework QuartzCore")
     target_compile_options(platform_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     add_test(NAME unit.platform.keys COMMAND platform_unit_tests --no-version=true --test-suite=platform.keys)

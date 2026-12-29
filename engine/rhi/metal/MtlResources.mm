@@ -2,6 +2,7 @@
 // process while the validation layer is on.
 #include "MtlCommon.h"
 
+#include "core/Assert.h"
 #include "core/Log.h"
 
 #include <algorithm>
@@ -280,13 +281,22 @@ void MetalDevice::destroy(Handle handle) {
     @autoreleasepool {
         switch (handle.type) {
         case HandleType::Buffer: buffers_.remove(handle.id); break;
-        case HandleType::Texture: textures_.remove(handle.id); break;
+        case HandleType::Texture:
+            ENG_ASSERT_MSG(!textures_.get(handle.id) || !textures_.get(handle.id)->swapchainImage,
+                           "destroy of a swapchain image (destroy the swapchain instead)");
+            textures_.remove(handle.id);
+            break;
         case HandleType::Sampler: samplers_.remove(handle.id); break;
         case HandleType::Shader: shaders_.remove(handle.id); break;
         case HandleType::Pipeline: pipelines_.remove(handle.id); break;
         case HandleType::BindGroup: bindGroups_.remove(handle.id); break;
-        case HandleType::None:
-        case HandleType::Swapchain: break; // no swapchain can exist yet (Task 7)
+        case HandleType::Swapchain:
+            if (Swapchain* sc = swapchains_.get(handle.id)) {
+                releaseImage(*sc);
+                swapchains_.remove(handle.id);
+            }
+            break;
+        case HandleType::None: break;
         }
     }
 }

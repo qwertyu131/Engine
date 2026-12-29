@@ -49,6 +49,17 @@ Result<void> MetalDevice::waitUploads() {
     return {};
 }
 
+Result<void> MetalDevice::finishCompletedUploads() {
+    while (!uploads_.empty() && uploads_.front().commands.status >= MTLCommandBufferStatusCompleted) {
+        const id<MTLCommandBuffer> done = uploads_.front().commands;
+        uploads_.pop_front();
+        if (auto r = finish(done, "upload"); !r) {
+            return r;
+        }
+    }
+    return {};
+}
+
 Result<MetalDevice::Staging> MetalDevice::stagingRange(uint64_t size) {
     if (size > kStagingRingBytes) {
         id<MTLBuffer> own = [device_ newBufferWithLength:size options:MTLResourceStorageModeShared];
@@ -61,12 +72,8 @@ Result<MetalDevice::Staging> MetalDevice::stagingRange(uint64_t size) {
         return std::find_if(uploads_.begin(), uploads_.end(), [](const Upload& u) { return u.end > u.begin; });
     };
     for (;;) {
-        while (!uploads_.empty() && uploads_.front().commands.status >= MTLCommandBufferStatusCompleted) {
-            const id<MTLCommandBuffer> done = uploads_.front().commands;
-            uploads_.pop_front();
-            if (auto r = finish(done, "upload"); !r) {
-                return std::unexpected(r.error());
-            }
+        if (auto r = finishCompletedUploads(); !r) {
+            return std::unexpected(r.error());
         }
         const auto oldest = oldestInRing();
         if (oldest == uploads_.end()) {

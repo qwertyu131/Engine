@@ -1,13 +1,14 @@
 #pragma once
-// Native window (spec §5.2 platform/): Win32 on Windows, X11 or Wayland on Linux. A host may bring its own window instead:
+// Native window (spec §5.2 platform/): Win32 on Windows, X11 or Wayland on Linux, Cocoa on macOS. A host may bring its own window instead:
 // the renderer needs only its native handle (RendererDesc::window), Renderer::beginUi only InputEvents.
 //
 // Thread: the thread that created a Window makes every call on it and destroys it (the operating system delivers its messages
 // there); with a Renderer on it, that is the render thread. Destroy the Renderer (or call its finish()) before the Window.
+// macOS: that is the main thread; create is Error{2} on another one.
 // Errors: only create can fail. The host uses the class, it does not derive from it: new pure virtual functions are additions.
 //
 // The window owns DPI awareness (per-monitor v2 on Windows): sizes are physical pixels, dpiScale() is
-// the monitor scale (1.0 = 96 DPI). Input is queued as platform-neutral events for the UI layer.
+// the monitor scale (1.0 = 96 DPI; macOS: pixels per point). Input is queued as platform-neutral events for the UI layer.
 #include <engine/rhi/Types.h>
 
 #include <cstdint>
@@ -23,14 +24,15 @@ struct WindowDesc {
     uint32_t width = 1280;     // client area, physical pixels
     uint32_t height = 720;
     // Outer top-left corner in screen pixels (Window::position()); the OS chooses the place unless both are set. Wayland:
-    // ignored (logged once).
+    // ignored (logged once). macOS: pixels of the screen with the menu bar, on every screen.
     std::optional<int32_t> x, y;
     // For UI tests (plan F16, appended): the window ignores every mouse message without kMarkedMouse in its wParam, so the
     // real cursor over the window does not disturb the messages that a test posts. Win32 only: Error{2} elsewhere.
     bool markedMouseOnly = false;
     // The window system to use. Unset (or Default): the environment variable ENG_WINDOW_SYSTEM (x11 | wayland), else the
-    // platform's choice. Windows has only Win32 and does not read the variable: any other value is Error{2}. Linux takes
-    // Wayland when WAYLAND_DISPLAY is set and the compositor draws title bars, else X11 when DISPLAY is set; the log says why.
+    // platform's choice. Windows has only Win32 and macOS only MetalLayer; they do not read the variable, and any other value
+    // is Error{2}. Linux takes Wayland when WAYLAND_DISPLAY is set and the compositor draws title bars, else X11 when DISPLAY
+    // is set; the log says why.
     // A chosen Wayland window has no title bar on a compositor that draws none (GNOME).
     std::optional<rhi::WindowSystem> system;
 };
@@ -70,7 +72,7 @@ public:
     static rhi::Result<std::unique_ptr<Window>> create(const WindowDesc& desc);
     virtual ~Window() = default;
 
-    virtual void* nativeHandle() const = 0; // HWND, xcb_window_t, wl_surface* (rhi::WindowSystem)
+    virtual void* nativeHandle() const = 0; // HWND, xcb_window_t, wl_surface*, CAMetalLayer* (rhi::WindowSystem)
     virtual void pollEvents() = 0;          // handles every pending message, never blocks
     // Blocks until a message arrives or timeoutMs passes, then handles every pending message (for a
     // minimised window: no busy spin while nothing is drawn).
@@ -85,7 +87,7 @@ public:
     virtual float dpiScale() const = 0;
     virtual std::vector<InputEvent> takeEvents() = 0; // input since the last call
     // Files dropped onto the window since the last call (UTF-8 paths; Win32 WM_DROPFILES, X11 XDND, Wayland
-    // wl_data_device; the window accepts drops from creation).
+    // wl_data_device, macOS NSPasteboardTypeFileURL; the window accepts drops from creation).
     virtual std::vector<std::string> takeDroppedFiles() = 0;
 
     // Programmatic control; pending messages are handled as in pollEvents. The OS may clamp the size: size() tells the result.

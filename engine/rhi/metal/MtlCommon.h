@@ -11,6 +11,7 @@
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#import <QuartzCore/CAMetalLayer.h>
 
 #include <array>
 #include <cstdint>
@@ -86,6 +87,15 @@ struct Texture {
     TextureDesc desc;
     id<MTLTexture> texture = nil;
     bool written = false; // has contents: initial data, or it was an attachment
+    bool swapchainImage = false;
+};
+
+struct Swapchain {
+    SwapchainDesc desc; // the current size; 0 x 0 = no images
+    CAMetalLayer* layer = nil;
+    // From acquireNextImage to present():
+    id<CAMetalDrawable> drawable = nil;
+    TextureHandle image;
 };
 
 struct Sampler {
@@ -287,6 +297,10 @@ private:
     Result<void> finish(id<MTLCommandBuffer> commands, const char* what);
     Result<void> waitFrame(Frame& frame);
     Result<void> waitUploads();
+    Result<void> finishCompletedUploads(); // does not wait
+    // Ends the open frame and commits it; the drawable, if any, is shown when the GPU is done.
+    void submitFrame(id<CAMetalDrawable> drawable);
+    void releaseImage(Swapchain& swapchain);
     Result<Staging> stagingRange(uint64_t size);
     Result<void> uploadTexture(const Texture& texture, std::span<const SubresourceData> init);
     Result<std::vector<std::byte>> readSubresource(const Texture& texture, uint32_t mip, uint32_t layer);
@@ -307,6 +321,7 @@ private:
     HandlePool<Shader> shaders_;
     HandlePool<std::shared_ptr<const Pipeline>> pipelines_; // shared: the list may record with one that was destroyed
     HandlePool<BindGroup> bindGroups_;
+    HandlePool<Swapchain> swapchains_;
 
     MetalCommandList list_{*this};
     std::array<Frame, kFramesInFlight> frames_;

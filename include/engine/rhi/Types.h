@@ -24,7 +24,7 @@ const char* toString(Backend b); // "vulkan" | "d3d11" | "d3d12" | "gles" | "web
 // The API that the handles of a native window (NativeWindow, engine/Renderer.h) belong to. Default = the only one that the
 // platform had before 1.4: Win32 on Windows. Platforms with more than one need the exact value.
 enum class WindowSystem : uint8_t {
-    Default,    // Windows: Win32
+    Default,    // Windows: Win32; the Metal backend: MetalLayer
     Win32,      // handle = HWND
     Xcb,        // display = xcb_connection_t*, handle = xcb_window_t as uintptr_t
     Wayland,    // display = wl_display*, handle = wl_surface*
