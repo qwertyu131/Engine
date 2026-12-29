@@ -309,6 +309,40 @@ TEST_CASE("1000 material groups of 12 samplers from 3 lists share 3 sampler tabl
     checkTeardown(dev);
 }
 
+TEST_CASE("a texture filled in the frame that made many others is drawn without a message (plan F12 Task 11a-2)") {
+    // GPU-based validation can lose the end of an upload for a texture that was created in COPY_DEST after other textures, and
+    // then reports the next draw that reads it (id 1358, LEGACY_COPY_DEST). Resizing the viewer in the frame that changes the
+    // atlas of the debug UI did it. It happens to some uploads only, hence their number.
+    auto dev = makeDevice();
+    const PipelineHandle pipe = testPipeline(*dev, "sampler_tables", "VSMain");
+    std::array<SamplerHandle, 12> samplers;
+    samplers.fill(makeSampler(*dev, {}));
+    const TextureHandle rt = makeTexture(*dev, targetDesc());
+    for (int frame = 0; frame < 100 && dev->validationErrorCount() == 0; ++frame) {
+        CAPTURE(frame);
+        ICommandList& cmd = dev->beginFrame();
+        beginPass(cmd, rt, 16, 16);
+        cmd.setPipeline(pipe);
+        std::vector<TextureHandle> made;
+        for (int upload = 0; upload < 5; ++upload) {
+            for (int i = 0; i < 20; ++i) {
+                made.push_back(makeTexture(*dev, targetDesc()));
+            }
+            made.push_back(valuesTexture(*dev));
+            const BindGroupHandle group = makeGroup(*dev, pipe, 2, samplerEntries(made.back(), samplers));
+            cmd.setBindGroup(2, group);
+            cmd.draw(3, 1, 0, 0);
+            dev->destroy(group);
+        }
+        cmd.endRenderPass();
+        for (const TextureHandle t : made) {
+            dev->destroy(t);
+        }
+        checkClean(*dev);
+    }
+    checkTeardown(dev);
+}
+
 TEST_CASE("171 distinct lists of 12 samplers: the heap holds 170, then Error{2}; a release makes room") {
     auto dev = makeDevice();
     const PipelineHandle pipe = testPipeline(*dev, "sampler_tables", "VSMain");
