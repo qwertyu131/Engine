@@ -430,16 +430,16 @@ class LibraryTest(unittest.TestCase):
         # Plan F10 Task 2: the shaders of the RHI suites. Compute and storage buffers need tier 1.
         web = {"glsl-es300", "glsl-es320", "wgsl"}
         tier1 = {"compute_fill", "compute_probe", "buffer_view", "dynamic_buffer"}
-        d3d12_only = {"root_args", "sampler_tables"}
+        one_backend = {"root_args", "sampler_tables", "stage_index"}  # D3D12, D3D12, Metal
         seen = set()
         for folder in ("shaders/test", "tests/unit/rhi/shaders"):
             for file in (REPO / folder).glob("*.permutations.json"):
                 shader = file.name.removesuffix(".permutations.json")
                 seen.add(shader)
                 with self.subTest(shader=shader):
-                    want = set() if shader in d3d12_only else web - {"glsl-es300"} if shader in tier1 else web
+                    want = set() if shader in one_backend else web - {"glsl-es300"} if shader in tier1 else web
                     self.assertEqual(set(cs.load_permutations(file)["targets"]) & web, want)
-        self.assertLessEqual(tier1 | d3d12_only | {"triangle", "color_triangle", "textured", "skybox", "depth_sample"}, seen)
+        self.assertLessEqual(tier1 | one_backend | {"triangle", "color_triangle", "textured", "skybox", "depth_sample"}, seen)
 
     def test_tier0_variant_is_checked(self) -> None:
         base = json.loads((REPO / "shaders" / "test" / "color_triangle.permutations.json").read_text(encoding="utf-8"))
