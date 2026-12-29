@@ -1120,7 +1120,7 @@ int run(const std::vector<std::string>& args) {
         // script steps and at the same time of the animation clock.
         bool again = false;
         std::optional<std::chrono::steady_clock::time_point> againUntil;
-        for (int frame = 0; total < 0 || frame < total; ++frame) {
+        for (int frame = 0; total < 0 || frame < total; frame += again ? 0 : 1) {
             const bool repeated = std::exchange(again, false);
             if (!repeated) {
                 againUntil.reset();
@@ -1340,6 +1340,18 @@ int run(const std::vector<std::string>& args) {
                         break;
                     }
                     screenshotTaken = screenshotTaken || lastFrame;
+                } else if (planned) {
+                    if (!againUntil) {
+                        againUntil = f0 + std::chrono::seconds(10);
+                        std::printf("viewer: frame %d had no back buffer: drawn again for the screenshot\n", frame);
+                        std::fflush(stdout);
+                    }
+                    if (std::chrono::steady_clock::now() > *againUntil) {
+                        exitCode = kExitError;
+                        exitMessage = "no screenshot taken (frame " + std::to_string(frame) + " had no back buffer for 10 s)";
+                        break;
+                    }
+                    again = true;
                 } // else F12: the next frame
             }
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - f0).count();

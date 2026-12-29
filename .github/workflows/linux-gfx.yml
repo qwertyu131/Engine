@@ -56,7 +56,7 @@ jobs:
   # build does not hide them.
   window:
     runs-on: ubuntu-26.04
-    timeout-minutes: 70 # about 8; the package snapshot alone took 27 in run 52411278734
+    timeout-minutes: 70 # about 25; the package snapshot alone took 27 in run 52411278734
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
@@ -165,7 +165,8 @@ jobs:
         run: |
           XDG_RUNTIME_DIR=$(mktemp -d) # mode 0700
           export XDG_RUNTIME_DIR
-          weston --backend=headless --no-config --width=1280 --height=720 --socket=eng-test > weston-viewer.log 2>&1 & pid=$!
+          # Without --idle-time=0 weston turns the screen off after 300 s without input, and then no window gets a frame.
+          weston --backend=headless --no-config --idle-time=0 --width=1280 --height=720 --socket=eng-test > weston-viewer.log 2>&1 & pid=$!
           for ((i = 0; i < 100; i++)); do [ -S "$XDG_RUNTIME_DIR/eng-test" ] && break; sleep 0.1; done
           code=0
           export WAYLAND_DISPLAY=eng-test ENG_WINDOW_SYSTEM=wayland
