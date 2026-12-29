@@ -56,7 +56,7 @@ jobs:
   # does not hide them. The viewer's other tests come with Task 10.
   window:
     runs-on: ubuntu-26.04
-    timeout-minutes: 40 # about 15; the package snapshot alone took 18 in run 52351673435
+    timeout-minutes: 40 # about 8; the package snapshot alone took 27 in run 52411278734
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
