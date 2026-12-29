@@ -2,7 +2,7 @@
 # Words (decision M1): COMPILED, PASS (paravirtual, CI), NOT VERIFIED (hardware). The hosted arm64 runners have an
 # "Apple Paravirtual device"; a green job here is no proof for a physical Mac, iPhone or iPad.
 # "The job was not acquired by Runner of type hosted" = no Mac was free within 15 minutes: the job is NOT RUN; push again.
-# Runs of Task 7 without a macos-15 runner: 52558346800, 52566787312, 52571619990.
+# Runs of Task 7 without a macos-15 runner: 52558346800, 52566787312, 52571619990, 52581314830.
 name: metal
 
 on:
