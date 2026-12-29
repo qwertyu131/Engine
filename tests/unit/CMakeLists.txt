@@ -283,7 +283,7 @@ if(TARGET shaders)
     add_custom_target(rhi_test_shaders DEPENDS "${ENG_RHI_TEST_SHADER_DIR}/.stamp" "${ENG_WGSL_TEST_REFLECTION}")
 endif()
 
-if(TARGET shaders OR (EMSCRIPTEN AND ENG_RHI_WEBGPU))
+if(TARGET shaders OR EMSCRIPTEN)
     add_executable(rhi_unit_tests
         rhi/test_main.cpp
         rhi/RhiTestEnv.h
@@ -1118,18 +1118,24 @@ if(EMSCRIPTEN)
     set_tests_properties(web.harness PROPERTIES LABELS browser TIMEOUT 1800
         ENVIRONMENT "ENG_WEB_TEST_PROGRAM=$<TARGET_FILE:web_test_program>"
         FAIL_REGULAR_EXPRESSION "tests 0[\r\n]") # a pattern without a match passes in Node
+    # The complete RHI suites: the ones of unit.rhi.webgpu, and of unit.rhi.gles-es300 without the cases that
+    # rhi/test_main.cpp names with their reasons.
     if(ENG_RHI_WEBGPU)
-        eng_add_web_test(NAME web.program TARGET web_test_program BACKEND webgpu ARGS exit 0)
-        # The complete RHI suites, the ones of unit.rhi.webgpu.
-        set(_models "${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
-        eng_web_program(rhi_unit_tests)
-        eng_add_web_test(NAME web.rhi.webgpu TARGET rhi_unit_tests BACKEND webgpu REQUIRED TIMEOUT 900
-            ASSETS "${ENG_SHADER_LIB_DIR}/wgsl.shaderpack" "${ENG_RHI_TEST_SHADER_DIR}"
-                "${PROJECT_SOURCE_DIR}/tests/assets/f02/cube_faces.png" "${PROJECT_SOURCE_DIR}/tests/assets/f03/colorspace"
-                "${_models}/TextureLinearInterpolationTest/glTF" "${_models}/FlightHelmet/glTF-KTX-BasisU"
-            ARGS --rhi-backend=webgpu --no-version=true --no-colors=true)
-        set_tests_properties(web.rhi.webgpu PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        set(_web webgpu)
+        set(_rhi webgpu)
+        set(_pack wgsl)
     else()
-        eng_add_web_test(NAME web.program TARGET web_test_program BACKEND webgl2 ARGS exit 0)
+        set(_web webgl2)
+        set(_rhi gles-es300)
+        set(_pack glsl-es300)
     endif()
+    eng_add_web_test(NAME web.program TARGET web_test_program BACKEND ${_web} ARGS exit 0)
+    set(_models "${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    eng_web_program(rhi_unit_tests)
+    eng_add_web_test(NAME web.rhi.${_web} TARGET rhi_unit_tests BACKEND ${_web} REQUIRED TIMEOUT 900
+        ASSETS "${ENG_SHADER_LIB_DIR}/${_pack}.shaderpack" "${ENG_RHI_TEST_SHADER_DIR}"
+            "${PROJECT_SOURCE_DIR}/tests/assets/f02/cube_faces.png" "${PROJECT_SOURCE_DIR}/tests/assets/f03/colorspace"
+            "${_models}/TextureLinearInterpolationTest/glTF" "${_models}/FlightHelmet/glTF-KTX-BasisU"
+        ARGS --rhi-backend=${_rhi} --no-version=true --no-colors=true)
+    set_tests_properties(web.rhi.${_web} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endif()

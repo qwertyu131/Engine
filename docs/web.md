@@ -1,7 +1,8 @@
 # Web build
 
-The engine libraries compile to WebAssembly with a pinned Emscripten (plan F10 Task 11). The WebGPU backend runs
-in Firefox (its tests, Task 12b). There is no WebGL2 backend and no browser viewer yet: plan F10 Tasks 7 to 16.
+The engine libraries compile to WebAssembly with a pinned Emscripten (plan F10 Task 11). The WebGPU and the
+WebGL2 backend run in Firefox (their tests, Task 12b). There is no renderer and no browser viewer there yet: plan F10 Tasks 13
+to 16.
 
 ## Tools
 
@@ -31,7 +32,8 @@ CMake 4.2.0 to 4.2.5 and 4.3.0 to 4.3.2 print a warning of Emscripten about shar
 
 The presets set `ENG_RHI_WEBGPU` or `ENG_RHI_GLES`. Shaders are not compiled here: the web build takes them from a host build
 with `ENG_RHI_WEBGPU` or `ENG_WEB_SHADERS` ON. `ENG_HOST_BUILD_DIR` names it (default `build/win-msvc`). The tests read its
-`shaders/wgsl.shaderpack` and `shaders_rhi_test/` when they run, so build the host first; a missing file is a failure.
+`shaders/wgsl.shaderpack` or `shaders/glsl-es300.shaderpack` and `shaders_rhi_test/` when they run, so build the host first; a
+missing file is a failure.
 
 ## How it is built
 
@@ -69,7 +71,7 @@ stay in the memory file system.
 | `unit.renderer.ibl_cpu`: 1 thread against 8 | threads | both sides use the calling thread, so the bytes are equal by construction; the native run is the real check |
 | `unit.asset.conformance` | starts the glTF-Validator | not registered; the native run covers the loader |
 | golden, shader compiler and renderer tests | processes, host tools, a GPU | not registered; in the browser from plan F10 Task 15 |
-| RHI suites | a GPU | `web.rhi.webgpu` in Firefox, see below; the WebGL2 half comes with plan F10 Tasks 7 and 8 |
+| RHI suites | a GPU | `web.rhi.webgpu` and `web.rhi.webgl2` in Firefox, see below |
 
 A test selector that matches nothing passes in CTest. Use `--no-tests=error`. The core suites are `unit.log`, `unit.assert`,
 `unit.cvar`, `unit.jobs`, `unit.golden`, `unit.headless` and `unit.all`; there is no `unit.core`.
@@ -101,9 +103,14 @@ python scripts/run_medium.py --timeout 900 --temp build/f10/tmp -- node tools/we
 python scripts/run_medium.py --timeout 1200 --temp build/f10/tmp -- ctest --test-dir build/web-webgpu -R web.rhi --no-tests=error -V
 ```
 
+`-R web.rhi` runs `web.rhi.webgpu` in `build/web-webgpu` and `web.rhi.webgl2` in `build/web-webgl2`. Both are `REQUIRED`: without
+Firefox, without the hardware adapter or without a device they fail. A case that ends without one assertion fails the run too.
+
+### WebGPU
+
 `web.rhi.webgpu` runs `rhi_unit_tests --rhi-backend=webgpu`: the same cases as the native `unit.rhi.webgpu`, and one more for
-the browser. It is `REQUIRED`: without Firefox, without the hardware adapter or without a device it fails. The window cases use
-the canvas of the page and read what it shows. What differs from the native Dawn, and what the backend does about it:
+the browser. The window cases use the canvas of the page and read what it shows. What differs from the native Dawn, and what the
+backend does about it:
 
 | In the browser | In the code |
 |---|---|
@@ -114,6 +121,28 @@ the canvas of the page and read what it shows. What differs from the native Dawn
 | A surface texture is there or an error, never "Outdated" | the retry is tested with `failSurface` (`WgpuTesting.h`) |
 
 A GPU time of 0 fails two cases (`gpuFrameMs ...`); Firefox 162 does not round the timestamps.
+
+### WebGL2
+
+`web.rhi.webgl2` runs `rhi_unit_tests --rhi-backend=gles-es300`, 47 cases: those of the native `unit.rhi.gles-es300` without the last
+four rows of this table, and two for the browser (70 devices one after the other while the first one stays alive; a swapchain on a
+canvas that is not the one of the device). These cases of the suites `rhi.device` and `rhi.gles` do not run there. The program
+prints them at its start; the table is `kNotRun` in `tests/unit/rhi/test_main.cpp`.
+
+| Not run | Why |
+|---|---|
+| `test_compute.cpp`, 7 cases: `compute: a dispatch with allocTransient uniforms`, `compute: a draw's vertex stage reads`, `compute probe`, `premultiplied blending`, three `compute errors` | compute shaders and storage buffers need OpenGL ES 3.2. Blending has the case `gles: straight and premultiplied blending` |
+| `test_dynamic_buffer.cpp`, 2 cases: `dynamic buffers`, `updateBuffer contract` | the shader reads a storage buffer. `gles: transient ranges and the copies of dynamic buffers` and `gles: updateBuffer outside a frame` cover the rest |
+| `gles es320 caps follow the queried limits` | for OpenGL ES 3.2 |
+| `gles: a texture that has the GL name of a destroyed one` | Emscripten never gives a name out again, so the case would show nothing |
+| `gles: a window that has another size than the swapchain` | the swapchain sets the size of its canvas |
+| `gles: two windows` | a WebGL2 context belongs to one canvas |
+| `gles: the mips of an sRGB texture are those of D3D11` | no D3D11 in a browser |
+
+WebGL2 has no debug output: errors come from `glGetError` at the end of a pass and of a frame. Firefox has no timer query, so
+`gpuFrameMs` is 0; its case checks that. doctest also counts the cases of the other suites as skipped.
+
+### Needed
 
 Needed: Puppeteer in `tools/refgen` (`npm ci` there), or `ENG_REFGEN_DIR` with the `tools/refgen` of another tree. Tests of the
 harness: CTest `web.harness` and `web.program`, or `node --test "tools/webtest/test_*.mjs"` with a built `web_test_program`.
