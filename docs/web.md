@@ -70,7 +70,7 @@ stay in the memory file system.
 | `unit.scene.picking`: brute force comparison | threads for speed only | the same work, on the calling thread |
 | `unit.renderer.ibl_cpu`: 1 thread against 8 | threads | both sides use the calling thread, so the bytes are equal by construction; the native run is the real check |
 | `unit.asset.conformance` | starts the glTF-Validator | not registered; the native run covers the loader |
-| golden, shader compiler and renderer tests | processes, host tools, a GPU | not registered; in the browser from plan F10 Task 15 |
+| golden, shader compiler and renderer tests | processes, host tools, a GPU | not registered; in the browser: `run_golden.py --mirror`, see below |
 | RHI suites | a GPU | `web.rhi.webgpu` in Firefox, see below; the WebGL2 half comes with plan F10 Tasks 7 and 8 |
 
 A test selector that matches nothing passes in CTest. Use `--no-tests=error`. The core suites are `unit.log`, `unit.assert`,
@@ -121,6 +121,29 @@ Needed: Puppeteer in `tools/refgen` (`npm ci` there), or `ENG_REFGEN_DIR` with t
 harness: CTest `web.harness` and `web.program`, or `node --test "tools/webtest/test_*.mjs"` with a built `web_test_program`.
 `node --test tools/webtest/` finds no test and still passes. `tools/webtest/adapter_control.mjs` shows that
 `isFallbackAdapter` tells the hardware adapter from the software one.
+
+## Golden images in Firefox
+
+```
+cmake --build build/web-webgpu --target headless
+python scripts/run_medium.py --timeout 7200 --temp build/f10/tmp -- python scripts/run_golden.py --phase f02 \
+  --build-dir build/win-msvc --mirror webgpu --partner-dir tests/golden/out/f02
+```
+
+`--mirror webgpu` and `--mirror webgl2` render the cases of a phase with `headless` of the web build (`--web-build-dir`, default
+`build/web-<backend>`) and compare each with the accepted D3D11 render of the host build. The rules are in the docstring of
+`scripts/run_golden.py`, "Web mirrors"; the bounds are in `tests/golden/f10/mirror_<backend>.json`. f02 passes with
+`webgpu`; the other phases wait for plan F10 Tasks 13, 14 and 17, and `webgl2` for the GLES backend (Task 7).
+
+`tools/webtest/webheadless.mjs` is the program behind it. It takes the arguments of `headless`, writes the same files and has the
+same exit codes:
+
+```
+node tools/webtest/webheadless.mjs --module build/web-webgpu/apps/headless/headless.js -- \
+  --backend cpu --scene builtin:test-pattern --out a.png
+```
+
+A GPU backend also needs `--shader-dir <host build>/shaders`. With `--serve` one Firefox renders many cases, each in a new page.
 
 ## Waiting for a promise
 

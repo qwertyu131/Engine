@@ -1105,7 +1105,7 @@ if(EMSCRIPTEN)
     eng_web_program(web_test_program)
     add_test(NAME web.harness COMMAND "${NODE_JS_EXECUTABLE}" --test "${PROJECT_SOURCE_DIR}/tools/webtest/test_*.mjs")
     set_tests_properties(web.harness PROPERTIES LABELS browser TIMEOUT 1800
-        ENVIRONMENT "ENG_WEB_TEST_PROGRAM=$<TARGET_FILE:web_test_program>"
+        ENVIRONMENT "ENG_WEB_TEST_PROGRAM=$<TARGET_FILE:web_test_program>;ENG_WEB_HEADLESS=$<TARGET_FILE:headless>"
         FAIL_REGULAR_EXPRESSION "tests 0[\r\n]") # a pattern without a match passes in Node
     if(ENG_RHI_WEBGPU)
         eng_add_web_test(NAME web.program TARGET web_test_program BACKEND webgpu ARGS exit 0)

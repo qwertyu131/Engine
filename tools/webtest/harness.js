@@ -49,7 +49,8 @@ function* filesBelow(FS, dir) {
 }
 
 // base: where run.mjs answers. assets: [paths in the memory file system]. out: the directory whose files go back, or null.
-export async function run({ base, module: name, args, assets, out }) {
+// outFiles: files that go back when they are there, under their index.
+export async function run({ base, module: name, args, assets, out, outFiles }) {
   const posts = [], errors = [];
   const post = async (path, body) => {
     const r = await fetch(`${base}/${path}`, { method: 'POST', body });
@@ -80,6 +81,9 @@ export async function run({ base, module: name, args, assets, out }) {
   try {
     if (out && module) {
       for (const file of filesBelow(module.FS, out)) await post(`out/${encodeURIComponent(file.slice(out.length + 1))}`, module.FS.readFile(file));
+    }
+    for (const [i, file] of outFiles.entries()) {
+      if (module?.FS.analyzePath(file).exists) await post(`out/${i}`, module.FS.readFile(file));
     }
     await Promise.all(posts);
   } catch (e) {

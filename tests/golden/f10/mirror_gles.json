@@ -1,0 +1,22 @@
+{
+  "comment": "Plan F10 Task 15: the gles (ES 3.2) mirror of the goldens, rendered natively (scripts/run_golden.py --mirror gles). Needs the GLES backend of plan F10 Tasks 7, 8 and 13.",
+  "phase": "f10",
+  "backend": "gles",
+  "phases": [
+    "f02",
+    "f03",
+    "f04",
+    "f05",
+    "f06",
+    "f06b",
+    "f06n",
+    "f08"
+  ],
+  "consistency": {
+    "d3d11": {
+      "thresholdFlip": 0.02,
+      "thresholdReason": "consistency of gles (ES 3.2, T1) with the d3d11 FL11 render (T1) of the same case: starting bound (plan F10 Task 17: measured over all cases, then frozen with the reason)"
+    }
+  },
+  "overrides": {}
+}
