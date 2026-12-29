@@ -521,6 +521,7 @@ void Mixer::renderBus(uint32_t slot, bool needPeak) noexcept {
     uint32_t bad = 0;
     for (uint32_t i = 0; i < b.effectCount; ++i) {
         bad += cleanSamples(samples, count);
+        keepNormal(samples, count);
         b.effects[i]->process(samples, kBlockFrames, channels);
     }
     std::array<float, kBlockFrames> gain;

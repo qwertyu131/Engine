@@ -78,6 +78,10 @@ private:
     uint32_t left_ = 0;
 };
 
+// For the input of an effect. Where DenormalScope can do nothing (WebAssembly), the feedback in an effect that gets silence would fade
+// into denormal numbers and cost up to eight times the time; this gives it something to settle at. Elsewhere it does nothing.
+void keepNormal(float* samples, uint32_t count) noexcept;
+
 // Flushes denormal numbers to zero on this thread and restores the old state. Renderer::render holds one.
 class DenormalScope {
 public:

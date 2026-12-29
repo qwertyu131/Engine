@@ -482,6 +482,7 @@ TEST_CASE("cleanSamples") {
     CHECK(rt::cleanSamples(samples.data(), static_cast<uint32_t>(samples.size())) == 0);
 }
 
+#ifndef __EMSCRIPTEN__ // WebAssembly has no such state (Effect.cpp)
 TEST_CASE("denormal numbers are zero inside the scope only") {
     volatile float small = std::numeric_limits<float>::min();
     volatile float half = 0.5f;
@@ -497,8 +498,32 @@ TEST_CASE("denormal numbers are zero inside the scope only") {
     }
     CHECK(small * half != 0.0f);
 }
+#endif
 
 // ------------------------------------------------------------------------------- through the public interface
+
+TEST_CASE("a tail that has faded away leaves no denormal numbers: they cost up to eight times the time") {
+    for (const EffectDesc& effect : {EffectDesc{DelayDesc{}}, EffectDesc{ReverbDesc{}},
+                                     EffectDesc{FilterDesc{.type = FilterDesc::Type::LowPass, .hz = 800}},
+                                     EffectDesc{FilterDesc{.type = FilterDesc::Type::HighPass, .hz = 800}}}) {
+        CAPTURE(effect.index());
+        const auto a = offline();
+        const auto bus = a->createBus("fx");
+        REQUIRE(bus);
+        REQUIRE(a->addEffect(*bus, effect));
+        std::vector<float> hit(4800);
+        hit[0] = 0.9f;
+        const auto sound = a->createSound({.samples = hit});
+        REQUIRE(sound);
+        REQUIRE(a->play(*sound, {.bus = *bus}));
+        std::vector<float> out(size_t{48000} * a->channels());
+        for (int second = 0; second < 40; ++second) {
+            REQUIRE(a->render(out));
+            REQUIRE(std::ranges::none_of(out, [](float x) { return std::fpclassify(x) == FP_SUBNORMAL; }));
+        }
+        CHECK(peak(out) < 1e-15f); // the tail is over
+    }
+}
 
 TEST_CASE("the master limiter: the last step, 240 frames later") {
     const auto a = offline();

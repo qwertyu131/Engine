@@ -33,7 +33,7 @@ uint64_t control() noexcept {
 void setControl(uint64_t value) noexcept {
     __asm__ __volatile__("msr fpcr, %0" : : "r"(value));
 }
-#else // WebAssembly has no such state: only slower, not wrong
+#else // WebAssembly has no such state: keepNormal
 constexpr uint64_t kFlush = 0;
 uint64_t control() noexcept {
     return 0;
@@ -71,6 +71,14 @@ uint32_t cleanSamples(float* samples, uint32_t count) noexcept {
         bad += !good;
     }
     return bad;
+}
+
+void keepNormal(float* samples, uint32_t count) noexcept {
+    if constexpr (kFlush == 0) {
+        for (uint32_t i = 0; i < count; ++i) {
+            samples[i] += 1e-20f; // -400 dB
+        }
+    }
 }
 
 DenormalScope::DenormalScope() noexcept : old_(control()) {
