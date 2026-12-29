@@ -47,6 +47,14 @@ struct BindingLimits {
     friend bool operator==(const BindingLimits&, const BindingLimits&) = default;
 };
 
+// Storage buffers that the shaders of one stage can bind (read-only or read-write). combined = the graphics stages of one
+// pipeline together. Vulkan and Direct3D: maxBindingsPerStage.storage in every stage that has storage buffers, without a
+// limit of their own for the sum.
+struct StorageLimits {
+    uint32_t vertex = 0, fragment = 0, compute = 0, combined = 0;
+    friend bool operator==(const StorageLimits&, const StorageLimits&) = default;
+};
+
 struct DeviceCaps {
     Backend backend = Backend::Vulkan;
     int tier = 0;            // spec §6.1: 0 = T0, 1 = T1, 2 = T2
@@ -89,6 +97,8 @@ struct DeviceCaps {
     bool bindless = false;         // descriptor indexing (runtime arrays, non-uniform indexing, partially bound)
     bool timestampQueries = false; // GPU timestamps on the graphics queue
 
+    StorageLimits maxStorageBuffers; // buffers per stage / per pipeline
+
     friend bool operator==(const DeviceCaps&, const DeviceCaps&) = default;
 };
 
@@ -109,7 +119,8 @@ std::string capsToJson(const DeviceCaps& caps, std::string_view note);
 
 // The inverse of capsToJson (docs/caps/*.json, `headless --dump-caps`): every field present with its type ("note" ignored,
 // formatSupport in file order). Error{2, "caps JSON: <reason>"} for malformed or truncated JSON, a missing or wrongly typed
-// field (a file of an older version lacks the newer fields), a number out of range, or an unknown backend / format name.
+// field (a file of an older version lacks the newer fields; only maxStorageBuffers may be absent: then every supported stage
+// has maxBindingsPerStage.storage), a number out of range, or an unknown backend / format name.
 Result<DeviceCaps> capsFromJson(std::string_view json);
 
 } // namespace eng::rhi

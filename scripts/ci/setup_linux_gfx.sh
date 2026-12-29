@@ -10,7 +10,8 @@ set -euo pipefail
 
 SNAPSHOT=20261220T000000Z   # https://snapshot.ubuntu.com/ubuntu/<SNAPSHOT>/
 PACKAGES=(clang-20 ninja-build libvulkan-dev vulkan-validationlayers vulkan-tools spirv-tools mesa-vulkan-drivers
-          libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev wayland-protocols weston xvfb xdotool)
+          libxcb1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev wayland-protocols weston xvfb
+          openbox xdotool x11-utils)
 
 . /etc/os-release
 if [ "$VERSION_CODENAME" != resolute ]; then

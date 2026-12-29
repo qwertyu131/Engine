@@ -63,7 +63,7 @@ stay in the memory file system.
 | `unit.asset.*`, `unit.scene.*`, `unit.settings.*`, `unit.interactivity.*` | asset files | the mounted source tree; every case runs |
 | tests that write files (log, config, async loader) | a temporary directory | `/tmp` in memory |
 | `unit.jobs`: 6 cases of worker threads (submitters, order with one worker, destructor, cancel, exception, `pump` with workers) | threads | skipped: `doctest::skip(!eng::jobs::kThreads)`; the inline cases run |
-| `unit.asset.async`: 7 cases of parallel loads, cancel in a running load and a job system that stops | threads | skipped in the same way; the inline case and the file cases run |
+| `unit.asset.async`: 8 cases of parallel loads, a function on the worker, cancel in a running load and a job system that stops | threads | skipped in the same way; the inline case and the file cases run |
 | `unit.scene.picking`: brute force comparison | threads for speed only | the same work, on the calling thread |
 | `unit.renderer.ibl_cpu`: 1 thread against 8 | threads | both sides use the calling thread, so the bytes are equal by construction; the native run is the real check |
 | `unit.asset.conformance` | starts the glTF-Validator | not registered; the native run covers the loader |

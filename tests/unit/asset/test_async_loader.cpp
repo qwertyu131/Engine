@@ -18,6 +18,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -204,6 +205,35 @@ TEST_CASE("cancel in the middle of a load, then destroy the loader: no result, n
         AsyncLoader next(jobs);
         CHECK(next.wait(next.start(sampleFile("BoxTextured", "glTF"), {})).has_value());
     }
+}
+
+TEST_CASE("the function given to start runs on the worker after a good load only; its exception fails the load"
+          * doctest::skip(!eng::jobs::kThreads)) {
+    const std::filesystem::path good = sampleFile("BoxTextured", "glTF");
+    JobSystem jobs(2);
+    AsyncLoader loader(jobs);
+    std::thread::id worker;
+    size_t nodes = 0;
+    const uint64_t a = loader.start(good, {}, [&](const ModelData& m) {
+        worker = std::this_thread::get_id();
+        nodes = m.nodes.size();
+    });
+    const Result<LoadedAsset> loaded = loader.wait(a);
+    REQUIRE(loaded.has_value());
+    CHECK(nodes == loaded->model.nodes.size());
+    CHECK(worker != std::thread::id());
+    CHECK(worker != std::this_thread::get_id());
+
+    std::atomic<bool> called{false};
+    const uint64_t b = loader.start(good.parent_path() / "no such file.gltf", {}, [&](const ModelData&) { called = true; });
+    CHECK_FALSE(loader.wait(b).has_value());
+    CHECK_FALSE(called.load());
+
+    const uint64_t c = loader.start(good, {}, [](const ModelData&) { throw std::runtime_error("from then"); });
+    const Result<LoadedAsset> failed = loader.wait(c);
+    REQUIRE_FALSE(failed.has_value());
+    CHECK(failed.error().exitCode == 2);
+    CHECK(failed.error().message == "from then");
 }
 
 TEST_CASE("the job system destroyed right after the loader, with loads running and queued"

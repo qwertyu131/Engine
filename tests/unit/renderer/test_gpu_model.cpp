@@ -5,6 +5,7 @@
 //
 //   vertices     PbrVertex streams: the defaults of missing attributes; the generated tangents of the selected
 //                KHR_materials_variants material.
+//   mips         the levels of a decoded image: 2 x 2 box, colour averaged in linear light, byte for byte.
 //   mipmapping   a glTF sampler without mipmapping reads level 0 of a texture that has more levels.
 //   uv sets      TEXCOORD_2 / 3 (and their morph deltas) in the shader's two UV inputs.
 //   samplers     the sampler of each extension texture: one per extension while they agree, else one per distinct sampler.
@@ -12,16 +13,19 @@
 #include "asset/ModelData.h"
 #include "renderer/CpuDeform.h"
 #include "renderer/GpuModel.h"
+#include "renderer/TextureUpload.h"
 #include "rhi/Rhi.h"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -365,6 +369,65 @@ TEST_CASE("samplers: textures of one extension keep their own glTF samplers") {
         REQUIRE(b.diags.size() == 1);
         CHECK(b.diags[0].message.find("diffuseTransmissionTexture needs a sampler beyond the 7 different ones") !=
               std::string::npos);
+    }
+}
+
+// The definition of the mip chain, texel by texel (plan F3 Task 3). Golden images hold its last bit.
+std::vector<uint8_t> nextLevel(const std::vector<uint8_t>& src, uint32_t w, uint32_t h, bool srgb) {
+    const auto toLinear = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+    const auto toSrgb = [](float v) { return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f; };
+    const uint32_t nw = std::max(1u, w / 2), nh = std::max(1u, h / 2);
+    std::vector<uint8_t> out;
+    for (uint32_t i = 0; i < nw * nh * 4; ++i) {
+        const uint32_t x = i / 4 % nw, y = i / 4 / nw, c = i % 4;
+        const bool colour = srgb && c < 3;
+        float sum = 0.0f;
+        for (uint32_t k = 0; k < 4; ++k) {
+            const uint32_t sx = std::min(w - 1, 2 * x + k % 2), sy = std::min(h - 1, 2 * y + k / 2);
+            const float v = src[(size_t(sy) * w + sx) * 4 + c] / 255.0f;
+            sum += colour ? toLinear(v) : v;
+        }
+        const float o = colour ? toSrgb(sum * 0.25f) : sum * 0.25f;
+        out.push_back(static_cast<uint8_t>(std::lround(std::clamp(o, 0.0f, 1.0f) * 255.0f)));
+    }
+    return out;
+}
+
+TEST_CASE("the mips of a decoded image equal their definition byte for byte") {
+    const RecordingDevice device;
+    std::mt19937 random(7);
+    struct Case {
+        uint32_t w, h;
+        int step; // the bytes of a texel differ by at most this from their neighbours: small steps test the rounding
+    };
+    for (const Case& c : {Case{512, 300, 255}, Case{301, 517, 3}, Case{256, 256, 1}, Case{1, 97, 40}, Case{5, 1, 255}, Case{1, 1, 0}}) {
+        asset::Image image;
+        image.decoded = true;
+        image.width = c.w;
+        image.height = c.h;
+        for (uint32_t i = 0; i < c.w * c.h * 4; ++i) {
+            const int base = static_cast<int>(i / 4 / c.w % 256); // every value
+            image.rgba8.push_back(static_cast<uint8_t>(std::min(255, base + static_cast<int>(random() % unsigned(c.step + 1)))));
+        }
+        for (const bool srgb : {false, true}) {
+            CAPTURE(c.w);
+            CAPTURE(c.h);
+            CAPTURE(srgb);
+            const auto data = prepareTexture(image, device.caps(), srgb);
+            REQUIRE(data.has_value());
+            CHECK((data->desc.format == (srgb ? rhi::Format::RGBA8_SRGB : rhi::Format::RGBA8_UNORM)));
+            REQUIRE(data->levels.size() == data->desc.mipLevels);
+            std::vector<uint8_t> want = image.rgba8;
+            uint32_t w = c.w, h = c.h;
+            for (size_t level = 0; level < data->levels.size(); ++level) {
+                CAPTURE(level);
+                CHECK((data->levels[level] == want));
+                want = nextLevel(want, w, h, srgb);
+                w = std::max(1u, w / 2);
+                h = std::max(1u, h / 2);
+            }
+            CHECK(data->levels.back().size() == 4);
+        }
     }
 }
 

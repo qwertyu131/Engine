@@ -9,6 +9,8 @@ const char* toString(Backend b) {
     case Backend::Vulkan: return "vulkan";
     case Backend::D3D11: return "d3d11";
     case Backend::D3D12: return "d3d12";
+    case Backend::GLES: return "gles";
+    case Backend::WebGPU: return "webgpu";
     }
     return "unknown";
 }

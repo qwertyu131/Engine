@@ -346,6 +346,8 @@ if(TARGET shaders)
     add_dependencies(rhi_unit_tests shaders rhi_test_shaders)
     if(MSVC)
         target_compile_options(rhi_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    else()
+        target_compile_options(rhi_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     add_test(NAME unit.rhi.shaderlib COMMAND rhi_unit_tests --no-version=true)
     # Plan F5 Task 3: the backend-independent caps suite on its own (capsFromJson / capsToJson, docs/caps), so
@@ -367,6 +369,13 @@ if(TARGET shaders)
         # Plan F7 Task 2: suite rhi.d3d12.core on hardware and WARP; device removal in its own process.
         # Plan F7 Task 3: d3d12 / d3d12-warp run suites rhi.device and rhi.d3d12.
         list(APPEND rhi_backends d3d12 d3d12-warp d3d12-core d3d12-warp-core d3d12-removed)
+    endif()
+    if(ENG_RHI_GLES)
+        # Plan F10 Task 2: ES 3.0 (tier 0) and ES 3.2 (tier 1) contexts, DeviceDesc::glesVersionCap.
+        list(APPEND rhi_backends gles-es300 gles-es320)
+    endif()
+    if(ENG_RHI_WEBGPU)
+        list(APPEND rhi_backends webgpu)
     endif()
     foreach(b IN LISTS rhi_backends)
         add_test(NAME unit.rhi.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --no-version=true)
@@ -463,6 +472,8 @@ add_executable(window_contract_tests test_window_contract.cpp)
 target_link_libraries(window_contract_tests PRIVATE engine::facade doctest::doctest)
 if(MSVC)
     target_compile_options(window_contract_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(window_contract_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 add_test(NAME unit.facade.window_contract COMMAND window_contract_tests --no-version=true)
 set_tests_properties(unit.facade.window_contract PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
@@ -688,7 +699,8 @@ if(TARGET shaders)
     target_link_libraries(renderer_jitter_tests PRIVATE engine::renderer engine::scene doctest::doctest)
     add_executable(renderer_velocity_tests renderer/test_velocity.cpp renderer/FacadeTestUtil.h renderer/DirectScene.h
         common/CrashReport.h common/CrashReport.cpp)
-    target_link_libraries(renderer_velocity_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene
+    # engine::ui: the test includes RendererImpl.h, whose Impl has a UI member only with ENG_HAS_PLATFORM_WINDOW (engine_platform).
+    target_link_libraries(renderer_velocity_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene engine::ui
         engine::asset nlohmann_json::nlohmann_json doctest::doctest)
     target_compile_definitions(renderer_velocity_tests PRIVATE
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
@@ -1140,5 +1152,57 @@ if(EMSCRIPTEN)
         eng_add_web_test(NAME web.program TARGET web_test_program BACKEND webgpu ARGS exit 0)
     else()
         eng_add_web_test(NAME web.program TARGET web_test_program BACKEND webgl2 ARGS exit 0)
+    endif()
+endif()
+
+# --- windows on Linux (F12 Tasks 5 to 7) ------------------------------------------------------------
+# unit.platform.keys, .uri_list and .wayland_protocol (its compositor is in the test) need no display. The entries with the
+# label `window` open real windows: they need an X server (CI: xvfb-run), x11_wm a window manager too (skipped without one), and
+# wayland a compositor at WAYLAND_DISPLAY too (CI: weston).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET engine_platform AND ENG_WAYLAND_SERVER_FOUND)
+    add_executable(platform_unit_tests
+        platform/test_main.cpp
+        platform/X11TestClient.h
+        platform/test_xkb_keys.cpp
+        platform/test_uri_list.cpp
+        platform/test_x11_window.cpp
+        platform/ScopedVariable.h
+        platform/TestCompositor.h
+        platform/test_wayland_window.cpp)
+    target_link_libraries(platform_unit_tests PRIVATE engine::platform eng_wayland_protocols PkgConfig::ENG_X11
+        PkgConfig::ENG_WAYLAND_SERVER doctest::doctest)
+    target_compile_options(platform_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    foreach(suite keys uri_list x11 x11_wm wayland wayland_protocol)
+        set(needs)
+        if(suite STREQUAL "x11_wm")
+            set(needs --needs-window-manager)
+        endif()
+        add_test(NAME unit.platform.${suite}
+                 COMMAND platform_unit_tests --no-version=true --test-suite=platform.${suite} ${needs})
+        set_tests_properties(unit.platform.${suite} PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+    # One display, one keyboard focus: not at the same time.
+    set_tests_properties(unit.platform.x11 unit.platform.x11_wm unit.platform.wayland PROPERTIES LABELS window RESOURCE_LOCK eng_display)
+
+    # Vulkan swapchains in these windows (Task 7). No shaders, so the job `window` can build it. .hidden needs no display.
+    if(ENG_RHI_VULKAN)
+        add_executable(rhi_swapchain_tests
+            platform/test_main.cpp
+            platform/X11TestClient.h
+            platform/ScopedVariable.h
+            platform/TestCompositor.h
+            rhi/test_swapchain_linux.cpp)
+        target_link_libraries(rhi_swapchain_tests PRIVATE engine::rhi engine::platform eng_wayland_protocols PkgConfig::ENG_X11
+            PkgConfig::ENG_WAYLAND_SERVER doctest::doctest)
+        target_compile_options(rhi_swapchain_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        foreach(suite x11 wayland hidden)
+            add_test(NAME unit.rhi.swapchain_linux.${suite}
+                     COMMAND rhi_swapchain_tests --no-version=true --test-suite=rhi.swapchain_linux.${suite})
+            set_tests_properties(unit.rhi.swapchain_linux.${suite} PROPERTIES TIMEOUT 120
+                FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        endforeach()
+        set_tests_properties(unit.rhi.swapchain_linux.x11 unit.rhi.swapchain_linux.wayland
+            PROPERTIES LABELS window RESOURCE_LOCK eng_display)
     endif()
 endif()

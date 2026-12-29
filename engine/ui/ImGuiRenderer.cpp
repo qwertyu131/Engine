@@ -4,7 +4,7 @@
 #include "core/Log.h"
 #include "rhi/ShaderLibrary.h"
 
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
 #include "platform/Window.h"
 #endif
 
@@ -30,7 +30,7 @@ struct UiDrawCB {
     uint32_t flags[4];
 };
 
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
 ImGuiKey toImGuiKey(platform::Key k) {
     using platform::Key;
     switch (k) {
@@ -229,7 +229,7 @@ void ImGuiRenderer::newFrame(float deltaSeconds, uint32_t width, uint32_t height
     io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
     io.DeltaTime = deltaSeconds > 0.0f ? deltaSeconds : 1.0f / 60.0f;
     ImGui::GetStyle().FontScaleDpi = dpiScale;
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
     for (const platform::InputEvent& e : events) {
         switch (e.type) {
         case platform::InputEvent::Type::MouseMove: io.AddMousePosEvent(e.x, e.y); break;

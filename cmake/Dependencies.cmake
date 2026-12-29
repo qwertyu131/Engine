@@ -150,6 +150,24 @@ if(WIN32)
 else()
     set(ENG_REQUIRE_RHI_BACKENDS "" CACHE STRING "RHI backends this build must contain (configure fails otherwise)")
 endif()
+# Plan F10: OFF until the backends exist (Tasks 7 to 10). ENG_BUILT_RHI_BACKENDS does not list them: it is the loop of the
+# renderer, golden and viewer tests, which follow in Task 13. Their own tests are unit.rhi.gles-* and unit.rhi.webgpu.
+option(ENG_RHI_GLES "Build the OpenGL ES RHI backend (GLES 3.2 / WebGL2)" OFF)
+option(ENG_RHI_WEBGPU "Build the WebGPU RHI backend" OFF)
+# The window libraries of Linux (engine/platform, plan F12 Tasks 5 and 6): the system's, linked dynamically. Without them there is no
+# engine_platform; the engine and headless do not need it.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(ENG_X11 QUIET IMPORTED_TARGET GLOBAL xcb xcb-xkb xkbcommon xkbcommon-x11)
+        # wayland-protocols: XML files only, wayland-scanner makes C code of them (engine/platform/CMakeLists.txt). 1.32 has
+        # xdg-shell version 6 (`suspended`). wayland-server is for the compositor of the unit tests.
+        pkg_check_modules(ENG_WAYLAND QUIET IMPORTED_TARGET GLOBAL wayland-client>=1.22 wayland-cursor)
+        pkg_check_modules(ENG_WAYLAND_SERVER QUIET IMPORTED_TARGET GLOBAL wayland-server)
+        pkg_check_modules(ENG_WAYLAND_PROTOCOLS QUIET wayland-protocols>=1.32)
+        find_program(ENG_WAYLAND_SCANNER wayland-scanner)
+    endif()
+endif()
 set(ENG_BUILT_RHI_BACKENDS)
 if(ENG_RHI_VULKAN)
     list(APPEND ENG_BUILT_RHI_BACKENDS vulkan)

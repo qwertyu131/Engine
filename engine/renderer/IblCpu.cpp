@@ -11,18 +11,16 @@
 // Loops over samples precompute what depends only on the sample index (Hammersley point, local direction, pdf, lod).
 #include "Ibl.h"
 
-#include "core/JobSystem.h"
 #include "core/Log.h"
+#include "core/ParallelFor.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <format>
 #include <map>
 #include <mutex>
 #include <span>
-#include <thread>
 
 #include <bit>
 #include <fstream>
@@ -165,29 +163,6 @@ LocalSample localSample(int i, int sampleCount, float roughness, int distributio
 
 float computeLod(float pdf, uint32_t width, uint32_t sampleCount) {
     return 0.5f * std::log2(6.0f * float(width) * float(width) / (float(sampleCount) * pdf));
-}
-
-// Runs fn(i) for i in [0, n) on `maxThreads` threads (0 = one per hardware thread), the calling one included.
-template <class Fn>
-void parallelFor(uint32_t n, uint32_t maxThreads, Fn fn) {
-    if (maxThreads == 0) {
-        maxThreads = std::thread::hardware_concurrency();
-    }
-    const uint32_t workers = jobs::kThreads ? std::max(1u, std::min(n, maxThreads)) : 1u;
-    std::atomic<uint32_t> next{0};
-    const auto run = [&] {
-        for (uint32_t i = next++; i < n; i = next++) {
-            fn(i);
-        }
-    };
-    std::vector<std::thread> threads;
-    for (uint32_t t = 1; t < workers; ++t) {
-        threads.emplace_back(run);
-    }
-    run();
-    for (std::thread& t : threads) {
-        t.join();
-    }
 }
 
 // --- cube sampling ---------------------------------------------------------------------------------------------
