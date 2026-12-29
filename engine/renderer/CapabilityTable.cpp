@@ -1,6 +1,7 @@
 // Capability table (plan F5 Task 3): the executable form of the spec 6.2 table (one row per kRows entry, its id first on
 // the line). See Capabilities.h for the evaluation order.
 #include "Capabilities.h"
+#include "DeviceLimits.h"
 #include "GpuModel.h"
 
 #include "Lights.h"
@@ -26,6 +27,8 @@ enum class CapsReq : uint8_t {
     None,
     VertexStorageBuffers, // skin joints / morph deltas in vertex-stage storage buffers (T1 / T2 path)
     DepthD32,             // the D32_FLOAT shadow atlas
+    SplatCompute,         // plan F10 Task 13: DeviceLimits.h lacksSplatCompute
+    ClusterStorage,       // plan F10 Task 13: DeviceLimits.h lacksClusterStorage
 };
 
 // Which asset use makes the row `used` (a null usage: the device table, never used).
@@ -63,6 +66,7 @@ enum class Detail : uint8_t {
     Splats,            // plan F6b Task 3: the sort path, the budget and the SH degree
     Graph,             // plan F16 Task 6: Off with AssetUsage::graphOff
     ScreenPercentage,  // plan F8 Task 3: the filter to the output size
+    Clustered,         // plan F10 Task 13: the forward fallback and its reason
     AmbientOcclusion,  // plan F8 Task 10: SSAO on T1 / T2
     AssetLight,        // plan F8 Task 9: Off without a light the scene can use
 };
@@ -99,7 +103,7 @@ constexpr Cell kComputed{S::On, ""};
 constexpr Cell kComputedFallback{S::Fallback, ""};
 constexpr Cell kDecode{S::On, "CPU decode"};
 constexpr Cell kClustered{S::On, "16 x 9 x 24 clusters, <= 1024 lights"}; // plan F8 Task 8
-constexpr Cell kForward{S::Fallback, "forward, 8 lights: no storage buffers"};
+constexpr Cell kForward{S::Fallback, ""}; // Detail::Clustered
 constexpr Cell kSpecular{S::On, "GGX specular lobe"};
 constexpr Cell kIrradiance{S::On, "irradiance map"};
 constexpr Cell kOcclusion{S::On, "glTF occlusion texture"};
@@ -139,8 +143,8 @@ constexpr CapabilityRow kRows[] = {
         "", Detail::Pointer},
     {"KHR_lights_punctual", {kComputed, kComputed, kComputed}, CapsReq::None, kComputed, "r.Lighting.Punctual", kNone,
         Use::AnyLight, "", Detail::Lights},
-    {"clustered lighting", {kForward, kClustered, kClustered}, CapsReq::None, kClustered, "r.Lighting.Clustered",
-        {"0", S::Off, ""}, Use::AnyLight, "", Detail::None},
+    {"clustered lighting", {kForward, kClustered, kClustered}, CapsReq::ClusterStorage, kForward, "r.Lighting.Clustered",
+        {"0", S::Off, ""}, Use::AnyLight, "", Detail::Clustered},
     {"punctual specular", {kSpecular, kSpecular, kSpecular}, CapsReq::None, kSpecular, "r.Lighting.Specular",
         {"0", S::Off, ""}, Use::AnyLight, "", Detail::None},
     {"IBL", {{S::On, "CPU prefilter"}, {S::On, "GPU prefilter"}, {S::On, "GPU prefilter"}}, CapsReq::None,
@@ -219,7 +223,7 @@ constexpr CapabilityRow kRows[] = {
     {"KHR_materials_variants", {kVariants, kVariants, kVariants}, CapsReq::None, kVariants, "", kNone, Use::Extension,
         "KHR_materials_variants", Detail::Variants},
     // Plan F6b Task 3.
-    {"KHR_gaussian_splatting", {kSplatCpu, kSplatGpu, kSplatGpu}, CapsReq::None, kSplatCpu, "r.Splat.Enable",
+    {"KHR_gaussian_splatting", {kSplatCpu, kSplatGpu, kSplatGpu}, CapsReq::SplatCompute, kSplatCpu, "r.Splat.Enable",
         {"0", S::Off, "r.Splat.Enable = 0: point cloud"}, Use::Extension, "KHR_gaussian_splatting", Detail::Splats},
     {"KHR_interactivity", {kGraph, kGraph, kGraph}, CapsReq::None, kGraph, "r.Interactivity.Enable", {"0", S::Off, ""},
         Use::Extension, "KHR_interactivity", Detail::Graph}, // plan F16 Task 6
@@ -259,8 +263,13 @@ const MaterialExtRow* materialExtRow(std::string_view id) {
 // applied by materialKeyBits) is fitted as the draws fit it (Passes.cpp), so the row says FALLBACK exactly when some
 // draw's key drops the group; the text gives the largest such key's sampler count. Empty: every draw keeps the group.
 std::string groupDrop(Group group, const ResolveInput& in) {
-    if (!in.usage || group == Group::None) {
+    if (group == Group::None) {
         return {};
+    }
+    const bool packed = packedMaterialSlots(in.caps.backend); // plan F10 Task 13: no draw has the group, whatever the asset
+    const std::string packedDrop = packed ? packedGroupDrop(group == Group::Layer ? "LAYER" : "TRANS") : std::string();
+    if (!in.usage) {
+        return packedDrop;
     }
     const MaterialSettings s = materialSettings();
     const uint32_t limit = in.caps.maxBindingsPerStage.sampler;
@@ -279,6 +288,9 @@ std::string groupDrop(Group group, const ResolveInput& in) {
     }
     if (worst == 0) {
         return {};
+    }
+    if (packed) {
+        return packedDrop;
     }
     return std::format("base PBR: {} group dropped ({} samplers > {})", group == Group::Layer ? "LAYER" : "TRANS",
                        worst, limit);
@@ -327,10 +339,17 @@ std::string cvarText(std::string_view name) {
 bool capsHave(const rhi::DeviceCaps& caps, CapsReq r) {
     switch (r) {
     case CapsReq::None: return true;
-    case CapsReq::VertexStorageBuffers: return caps.tier >= 1 && caps.storageBuffers && caps.vertexStorageBuffers;
+    case CapsReq::VertexStorageBuffers: return lacksVertexStorage(caps).empty();
+    case CapsReq::SplatCompute: return lacksSplatCompute(caps).empty();
+    case CapsReq::ClusterStorage: return lacksClusterStorage(caps).empty();
     case CapsReq::DepthD32: return caps.format(rhi::Format::D32_FLOAT).depth;
     }
     return true;
+}
+
+// Whether the overriding cvar value counts without the caps: a fallback that the cvar switches off as well.
+bool whenApplies(const rhi::DeviceCaps& caps, CapsReq r) {
+    return r == CapsReq::SplatCompute || r == CapsReq::ClusterStorage || capsHave(caps, r);
 }
 
 bool contains(const std::vector<std::string>& list, std::string_view v) {
@@ -397,6 +416,10 @@ void deformRow(FeatureStatus& out, const ResolveInput& in, bool skin) {
     } else if (c.deformForceCpu->getBool()) {
         out.state = S::Fallback;
         out.detail = skin ? "CPU skinning: r.Deform.ForceCpu" : "CPU morph: r.Deform.ForceCpu";
+        return;
+    }
+    if (out.state == S::Fallback && in.caps.tier > 0) { // plan F10 Task 13: planDeform gives such a device the CPU path
+        out.detail = (skin ? "CPU skinning: " : "CPU morph: ") + lacksVertexStorage(in.caps);
         return;
     }
     if (out.state == S::Fallback) { // the T0 entry: uniform array / vertex attributes within the cvar limit
@@ -482,11 +505,17 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
         const uint32_t tierMax = in.caps.tier == 0 ? kMaxLightsT0 : kMaxLightsT12;
         out.state = S::On;
         out.detail = std::format("{} (r.Lighting.MaxLights)",
-                                 in.caps.tier > 0 && c.clustered->getBool()
+                                 lacksClusterStorage(in.caps).empty() && c.clustered->getBool()
                                      ? std::format("clustered, <= {} lights per cluster", std::min<uint32_t>(uint32_t(maxLights), tierMax))
                                      : std::format("forward, <= {} lights per object", std::min<uint32_t>(uint32_t(maxLights), tierMax)));
         return;
     }
+    case Detail::Clustered:
+        if (out.state == S::Fallback) {
+            out.detail = std::format("forward, {} lights: {}", in.caps.tier == 0 ? kMaxLightsT0 : kMaxLightsT12,
+                                     lacksClusterStorage(in.caps));
+        }
+        return;
     case Detail::AmbientOcclusion:
         if (whenApplied && in.caps.tier == 0) {
             out.state = S::Fallback;
@@ -652,17 +681,24 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
         if (whenApplied) { // r.Splat.Enable = 0
             return;
         }
-        const bool gpu = in.caps.tier != 0 && !splatCVars().forceCpu->getBool();
+        const std::string lacks = lacksSplatCompute(in.caps);
+        const bool gpu = lacks.empty() && !splatCVars().forceCpu->getBool();
         if (!gpu) {
             out.state = S::Fallback;
             out.detail = "CPU sort";
         }
+        const bool limited = in.caps.tier != 0 && !lacks.empty(); // plan F10 Task 13: T1 without the GPU sort
+        if (limited) {
+            out.detail += ": " + lacks;
+        }
         if (in.splatCount == 0) { // the device table
             return;
         }
-        const uint32_t budget = splatBudget(in.caps.tier);
+        const uint32_t budget = splatBudget(in.caps);
         if (in.caps.tier == 0) {
             out.detail = std::format("CPU sort, {} of {} splats", std::min<uint64_t>(budget, in.splatCount), in.splatCount);
+        } else if (limited) {
+            out.detail += std::format("; {} of {} splats", std::min<uint64_t>(budget, in.splatCount), in.splatCount);
         } else if (budget < in.splatCount) {
             out = {out.feature, S::Fallback, std::format("{} of {} splats (r.Splat.MaxSplats)", budget, in.splatCount),
                    out.cvar, out.used};
@@ -715,7 +751,7 @@ std::vector<FeatureStatus> resolveCapabilities(const ResolveInput& in) {
         FeatureStatus f{std::string(row.id), cell.state, std::string(cell.detail), std::string(row.cvar),
                         usedBy(row, in)};
         bool whenApplied = false;
-        if (!row.when.value.empty() && capsHave(in.caps, row.caps)) {
+        if (!row.when.value.empty() && whenApplies(in.caps, row.caps)) {
             const std::string v = cvarText(row.cvar);
             if (v == row.when.value) {
                 f.state = row.when.state;

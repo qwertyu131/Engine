@@ -918,6 +918,33 @@ if(TARGET shaders)
         target_compile_options(renderer_splat_math_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
         target_compile_options(renderer_splat_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
+    # Plan F10 Task 13: the renderer on a device with the limits of a minimum GLES 3.2 one. ctest
+    # unit.renderer.limited_device.<backend>, also webgpu.
+    add_executable(renderer_limited_device_tests renderer/test_limited_device.cpp renderer/LimitedDevice.h renderer/FacadeTestUtil.h
+        renderer/DirectScene.h common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_limited_device_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene
+        engine::asset nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_limited_device_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_limited_device_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_limited_device_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    set(eng_webgpu_test_backend)
+    if(ENG_RHI_WEBGPU)
+        set(eng_webgpu_test_backend webgpu) # not in ENG_BUILT_RHI_BACKENDS: only the suites that name it run on it
+    endif()
+    foreach(b vulkan d3d11 d3d12 ${eng_webgpu_test_backend})
+        if(b IN_LIST renderer_backends OR b STREQUAL "webgpu")
+            add_test(NAME unit.renderer.limited_device.${b} COMMAND renderer_limited_device_tests --backend=${b} --no-version=true)
+            set_tests_properties(unit.renderer.limited_device.${b} PROPERTIES
+                SKIP_RETURN_CODE 77
+                FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        endif()
+    endforeach()
+
     # Plan F6b Task 4: the GPU radix sort and the GPU sort keys (engine internals). ctest unit.renderer.splat_sort.<backend>.
     add_executable(renderer_splat_sort_tests renderer/test_splat_sort.cpp common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_splat_sort_tests PRIVATE renderer_test_teardown engine::renderer engine::rhi engine::scene engine::asset
@@ -929,8 +956,8 @@ if(TARGET shaders)
     if(MSVC)
         target_compile_options(renderer_splat_sort_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
-    foreach(b vulkan d3d11 d3d12)
-        if(b IN_LIST renderer_backends)
+    foreach(b vulkan d3d11 d3d12 ${eng_webgpu_test_backend}) # webgpu: plan F10 Task 13
+        if(b IN_LIST renderer_backends OR b STREQUAL "webgpu")
             add_test(NAME unit.renderer.splat_sort.${b} COMMAND renderer_splat_sort_tests --backend=${b} --no-version=true)
             set_tests_properties(unit.renderer.splat_sort.${b} PROPERTIES
                 SKIP_RETURN_CODE 77
@@ -1118,6 +1145,18 @@ if(EMSCRIPTEN)
                 "${_models}/TextureLinearInterpolationTest/glTF" "${_models}/FlightHelmet/glTF-KTX-BasisU"
             ARGS --rhi-backend=webgpu --no-version=true --no-colors=true)
         set_tests_properties(web.rhi.webgpu PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        # Plan F10 Task 13: the GPU splat sort and the bit-exact keys of prepare.hlsl. A browser compiler may fuse a * b + c.
+        add_executable(renderer_splat_sort_tests renderer/test_splat_sort.cpp common/CrashReport.h common/CrashReport.cpp
+            common/TeardownCheck.h common/TeardownCheck.cpp)
+        target_link_libraries(renderer_splat_sort_tests PRIVATE engine::renderer engine::rhi engine::scene engine::asset doctest::doctest)
+        target_compile_definitions(renderer_splat_sort_tests PRIVATE
+            ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+            ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
+        eng_web_program(renderer_splat_sort_tests)
+        eng_add_web_test(NAME web.renderer.splat_sort.webgpu TARGET renderer_splat_sort_tests BACKEND webgpu REQUIRED TIMEOUT 900
+            ASSETS "${ENG_SHADER_LIB_DIR}/wgsl.shaderpack" "${PROJECT_SOURCE_DIR}/tests/assets/f06b/many_10k.glb"
+            ARGS --backend=webgpu --no-version=true --no-colors=true)
+        set_tests_properties(web.renderer.splat_sort.webgpu PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     else()
         eng_add_web_test(NAME web.program TARGET web_test_program BACKEND webgl2 ARGS exit 0)
     endif()

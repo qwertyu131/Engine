@@ -48,7 +48,7 @@ Result<std::unique_ptr<SplatSorter>> SplatSorter::create(IDevice& device, const 
                    {&s->scan_, "sort_scan", "CSScan"},
                    {&s->scatter_, "sort_scatter", "CSScatter"}};
     for (const auto& k : kernels) {
-        auto blob = ShaderLibrary::load(shaderDir, k.shader, k.entry, device.caps().backend, "default");
+        auto blob = ShaderLibrary::load(shaderDir, k.shader, k.entry, device.caps(), "default");
         if (!blob) {
             return std::unexpected(blob.error());
         }

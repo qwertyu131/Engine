@@ -15,6 +15,7 @@
 //   d3d11   F2: through engine/rhi, with the debug layer; --warp = WARP software rasterizer.
 //   d3d12   F7: through engine/rhi, with the debug layer, GPU-based validation and the live-object report at device
 //           teardown (a live object is a validation message, exit 4); --warp = WARP software rasterizer.
+//   webgpu  F10: through engine/rhi, native Dawn (ENG_RHI_WEBGPU=ON) or the browser; uncaptured errors are validation errors.
 // GPU scenes through the library facade (include/engine, spec K-D, plan F3 Task 4): builtin:triangle,
 // builtin:textured-cube, builtin:pbr-spheres, or a .gltf / .glb file (fit camera of its default scene, rest pose).
 // --adapter selects the adapter by index

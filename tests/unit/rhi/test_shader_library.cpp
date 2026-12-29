@@ -264,6 +264,29 @@ TEST_CASE("tierKey (plan F10 Task 2)") {
     CHECK(tierKey(c, "default") == "default-t0");
 }
 
+// Every shader without a TIER axis that a tier 0 device loads has the key that tierKey / singleBuildKey names (plan F10
+// Task 13): the dxbc of these has no "default-t0".
+TEST_CASE("singleBuildKey: the keys of imgui, textured and triangle exist on every tier") {
+    DeviceCaps c;
+    c.backend = Backend::GLES;
+    c.tier = 0;
+    CHECK(singleBuildKey(c, "default") == "default-t0");
+    c.tier = 1;
+    CHECK(singleBuildKey(c, "default") == "default");
+    for (const Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12, Backend::WebGPU}) {
+        c.backend = b;
+        c.tier = 0;
+        CHECK(singleBuildKey(c, "default") == "default");
+    }
+    c.backend = Backend::D3D11;
+    for (const char* shader : {"imgui", "textured", "triangle"}) {
+        CAPTURE(shader);
+        const auto dir = eng::rhi::test::shaderLibDir();
+        CHECK(ShaderLibrary::load(dir, shader, "VSMain", c, singleBuildKey(c, "default")).has_value());
+        CHECK_FALSE(ShaderLibrary::load(dir, shader, "VSMain", c, tierKey(c, "default")).has_value());
+    }
+}
+
 TEST_CASE("reflection: how a texture and a sampler are bound; defaults without the fields (plan F10 Task 2)") {
     const auto parse = [](const std::string& resources) {
         const std::string json = R"({"stage": "fs", "entry": "PSMain", "target": "wgsl", "vertexInputs": [], "resources": [)" +

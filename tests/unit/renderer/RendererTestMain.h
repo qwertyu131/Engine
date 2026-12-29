@@ -39,6 +39,7 @@ inline constexpr BackendConfig kBackendConfigs[] = {
     {"d3d11-warp", rhi::Backend::D3D11, true},
     {"d3d11-fl10_0", rhi::Backend::D3D11, false, 0xa000}, // T0
     {"d3d12", rhi::Backend::D3D12},
+    {"webgpu", rhi::Backend::WebGPU}, // plan F10 Task 13
 };
 
 // Environment switches for D3D12 on a machine without a GPU (the GitHub runners); unset, nothing changes.

@@ -47,6 +47,7 @@ add_library(engine_renderer STATIC
     Shadows.h
     Shadows.cpp
     Deform.h
+    DeviceLimits.h
     Deform.cpp
     CpuDeform.h
     CpuDeform.cpp

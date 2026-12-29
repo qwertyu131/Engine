@@ -102,6 +102,10 @@ struct SheenData {
     std::vector<float> charlieLut;
 };
 
+// Plan F10 Task 13: the format of every texture below: RGBA32_FLOAT, as Sample-Renderer's FLOAT path, or RGBA16_FLOAT on a
+// device that cannot filter it or render into it (WebGPU and GLES promise neither). Values above the largest half are then 65504.
+rhi::Format iblFormat(const rhi::DeviceCaps& caps);
+
 // Uploads CPU results (T0, and the built-in environment).
 Result<GpuIbl> upload(rhi::IDevice& dev, const Cube& specular, const Cube& irradiance, const std::vector<float>& lut,
                       uint32_t lutResolution, uint32_t mipCount, bool copySrc = false, const SheenData* sheen = nullptr);

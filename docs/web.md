@@ -122,6 +122,9 @@ harness: CTest `web.harness` and `web.program`, or `node --test "tools/webtest/t
 `node --test tools/webtest/` finds no test and still passes. `tools/webtest/adapter_control.mjs` shows that
 `isFallbackAdapter` tells the hardware adapter from the software one.
 
+`web.renderer.splat_sort.webgpu` (plan F10 Task 13) runs `renderer_splat_sort_tests` in the same way: the GPU splat sort, and the
+sort keys of `shaders/splat/prepare.hlsl` against the C++ ones, bit for bit.
+
 ## Golden images in Firefox
 
 ```

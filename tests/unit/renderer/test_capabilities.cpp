@@ -19,6 +19,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "renderer/Capabilities.h"
 #include "renderer/GpuModel.h"
+#include "renderer/Ibl.h"
 #include "renderer/Permutation.h"
 #include "renderer/RenderSettings.h"
 #include "settings/Scalability.h"
@@ -1085,6 +1086,113 @@ TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching 
         }
     }
     CHECK(checked > 10000);
+}
+
+// Plan F10 Task 13 (section 1.3): a GLES 3.2 device with the smallest values of the specification. It is a tier 1 device
+// without storage buffers in the vertex stage and with 4 of them in a compute shader.
+TEST_CASE("capability rows of a minimum GLES 3.2 device") {
+    const eng::rhi::DeviceCaps c = loadCaps("gles32-minimum.json");
+    REQUIRE(c.tier == 1);
+    const std::vector<FeatureStatus> t = resolve(c, nullptr);
+    expectRow(t, "device", "skinning", FeatureState::Fallback, "CPU skinning: no vertex storage buffers");
+    expectRow(t, "device", "morph targets", FeatureState::Fallback, "CPU morph: no vertex storage buffers");
+    expectRow(t, "device", "EXT_mesh_gpu_instancing", FeatureState::Fallback,
+              "per-instance draws: no vertex storage buffers");
+    expectRow(t, "device", "KHR_gaussian_splatting", FeatureState::Fallback,
+              "CPU sort: 4 storage buffers per compute stage, 7 needed");
+    // 4 storage buffers in the fragment stage are enough for the 3 of the clustered lights.
+    expectRow(t, "device", "clustered lighting", FeatureState::On, "16 x 9 x 24 clusters, <= 1024 lights");
+    // A scene: the CPU sort has the budget of the CPU sort on T0.
+    const AssetUsage u = fullUsage();
+    ResolveInput in{c, &u, {}};
+    in.splatCount = 100000;
+    expectRow(resolveCapabilities(in), "scene", "KHR_gaussian_splatting", FeatureState::Fallback,
+              "CPU sort: 4 storage buffers per compute stage, 7 needed; 65536 of 100000 splats");
+    // The cvars still win over the missing limits.
+    CVarScope s;
+    s.set("r.Splat.Enable", "0");
+    s.set("r.Lighting.Clustered", "0");
+    const std::vector<FeatureStatus> off = resolve(c, nullptr);
+    expectRow(off, "cvars", "KHR_gaussian_splatting", FeatureState::Off, "r.Splat.Enable = 0: point cloud");
+    expectRow(off, "cvars", "clustered lighting", FeatureState::Off, "r.Lighting.Clustered = 0");
+}
+
+TEST_CASE("plan F10 Task 13: the splat sort and the clustered lights ask for their storage buffers") {
+    struct Case {
+        const char* name;
+        void (*edit)(eng::rhi::DeviceCaps&);
+        FeatureState state;
+        const char* detail;
+    };
+    const Case splats[] = {
+        {"all", [](eng::rhi::DeviceCaps&) {}, FeatureState::On, "GPU sort"},
+        {"7", [](eng::rhi::DeviceCaps& c) { c.maxStorageBuffers.compute = 7; }, FeatureState::On, "GPU sort"},
+        {"6", [](eng::rhi::DeviceCaps& c) { c.maxStorageBuffers.compute = 6; }, FeatureState::Fallback,
+         "CPU sort: 6 storage buffers per compute stage, 7 needed"},
+        {"no compute", [](eng::rhi::DeviceCaps& c) { c.computeShaders = false; }, FeatureState::Fallback,
+         "CPU sort: no compute shaders"},
+        {"no vertex storage", [](eng::rhi::DeviceCaps& c) { c.vertexStorageBuffers = false; }, FeatureState::Fallback,
+         "CPU sort: no vertex storage buffers"}};
+    for (const Case& e : splats) {
+        eng::rhi::DeviceCaps c = caps().t1;
+        e.edit(c);
+        expectRow(resolve(c, nullptr), e.name, "KHR_gaussian_splatting", e.state, e.detail);
+    }
+    eng::rhi::DeviceCaps c = caps().t1;
+    c.maxStorageBuffers.fragment = 3;
+    expectRow(resolve(c, nullptr), "3", "clustered lighting", FeatureState::On, "16 x 9 x 24 clusters, <= 1024 lights");
+    c.maxStorageBuffers.fragment = 2;
+    const std::vector<FeatureStatus> two = resolve(c, nullptr);
+    expectRow(two, "2", "clustered lighting", FeatureState::Fallback,
+              "forward, 64 lights: 2 storage buffers per fragment stage, 3 needed");
+    expectRow(two, "2", "KHR_lights_punctual", FeatureState::On, "forward, <= 64 lights per object (r.Lighting.MaxLights)");
+}
+
+// The wgsl and GLSL ES builds of a LAYER1 / TRANS1 key read their material textures through MaterialSlots. Until the
+// renderer binds it (plan F10 Task 14), a draw uses the base key there, and the rows say so.
+TEST_CASE("plan F10 Task 13: LAYER and TRANS fall back where the shaders have packed material slots") {
+    using enum eng::renderer::ExtBit;
+    AssetUsage u;
+    u.extensionsUsed = {"KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_volume"};
+    u.materialExtensions = {kExtClearcoat, kExtTransmission | kExtVolume};
+    const char* layer = "base PBR: LAYER group dropped (packed material slots, from plan F10 Task 14)";
+    const char* trans = "base PBR: TRANS group dropped (packed material slots, from plan F10 Task 14)";
+    for (const eng::rhi::Backend b : {eng::rhi::Backend::WebGPU, eng::rhi::Backend::GLES}) {
+        eng::rhi::DeviceCaps c = caps().t1;
+        c.backend = b;
+        for (const AssetUsage* usage : {static_cast<const AssetUsage*>(nullptr), static_cast<const AssetUsage*>(&u)}) {
+            const std::vector<FeatureStatus> t = resolve(c, usage);
+            expectRow(t, "packed", "KHR_materials_clearcoat", FeatureState::Fallback, layer);
+            expectRow(t, "packed", "KHR_materials_transmission", FeatureState::Fallback, trans);
+            expectRow(t, "packed", "KHR_materials_volume", FeatureState::Fallback, trans);
+        }
+        std::string why;
+        const eng::renderer::MaterialKeyBits kept =
+            eng::renderer::fitMaterialBindings(eng::renderer::MaterialKeyBits{false, true, true}, c, &why);
+        CHECK_FALSE(kept.layer);
+        CHECK_FALSE(kept.transmission);
+        CHECK(why == layer);
+        CHECK(eng::renderer::fitMaterialBindings(eng::renderer::MaterialKeyBits{true, false, false}, c, &why).unlit);
+        CHECK(why.empty());
+    }
+}
+
+TEST_CASE("IBL without filterable 32-bit float uses 16-bit") {
+    using eng::renderer::ibl::iblFormat;
+    using eng::rhi::Format;
+    CHECK((iblFormat(caps().d3d12) == Format::RGBA32_FLOAT));
+    CHECK((iblFormat(caps().t0) == Format::RGBA32_FLOAT));
+    CHECK((iblFormat(loadCaps("gles32-minimum.json")) == Format::RGBA16_FLOAT));
+    for (const bool filter : {false, true}) { // filterable alone is not enough: the GPU path renders into it
+        eng::rhi::DeviceCaps c = caps().d3d12;
+        for (auto& [format, f] : c.formatSupport) {
+            if (format == Format::RGBA32_FLOAT) {
+                f.filter = filter;
+                f.render = !filter;
+            }
+        }
+        CHECK((iblFormat(c) == Format::RGBA16_FLOAT));
+    }
 }
 
 } // TEST_SUITE

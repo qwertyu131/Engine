@@ -155,11 +155,11 @@ VelocityPass::~VelocityPass() {
 }
 
 Result<void> VelocityPass::load(Shaders& out, const char* shader, const std::string& key) {
-    auto vs = ShaderLibrary::load(shaderDir_, shader, "VSMain", dev_.caps().backend, key);
+    auto vs = ShaderLibrary::load(shaderDir_, shader, "VSMain", dev_.caps(), key);
     if (!vs) {
         return std::unexpected(vs.error());
     }
-    auto ps = ShaderLibrary::load(shaderDir_, shader, "PSMain", dev_.caps().backend, key);
+    auto ps = ShaderLibrary::load(shaderDir_, shader, "PSMain", dev_.caps(), key);
     if (!ps) {
         return std::unexpected(ps.error());
     }

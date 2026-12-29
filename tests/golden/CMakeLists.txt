@@ -442,3 +442,23 @@ if(ENG_BUILT_RHI_BACKENDS)
                       ARGS --backend ${eng_cvars_backend} --autodetect --dump-cvars @WORK@/cvars.json)
     set_tests_properties(headless.cli.autodetect PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
 endif()
+
+# Plan F10 Task 13: glTF scenes on native WebGPU (Dawn). Exit 0 also means that the device had no validation error. The default
+# settings, not the F8 pins: TAA, bloom and SSAO run too. ClearCoatTest and TransmissionTest: the base PBR fallback until Task 14.
+if(ENG_RHI_WEBGPU AND NOT EMSCRIPTEN)
+    set(models "${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    foreach(t "pbr_spheres=builtin:pbr-spheres=backend webgpu"
+              "BoxTextured=${models}/BoxTextured/glTF/BoxTextured.gltf=feature TAA: ON"
+              "CesiumMan=${models}/CesiumMan/glTF/CesiumMan.gltf=feature skinning: ON (storage buffer)"
+              "MorphStressTest=${models}/MorphStressTest/glTF/MorphStressTest.gltf=feature morph targets: ON (storage buffer)"
+              "DamagedHelmet=${models}/DamagedHelmet/glTF/DamagedHelmet.gltf=feature IBL: ON (GPU prefilter)"
+              "many_10k=${PROJECT_SOURCE_DIR}/tests/assets/f06b/many_10k.glb=KHR_gaussian_splatting: ON (GPU sort"
+              "ClearCoatTest=${models}/ClearCoatTest/glTF/ClearCoatTest.gltf=KHR_materials_clearcoat: FALLBACK (base PBR: LAYER group dropped"
+              "TransmissionTest=${models}/TransmissionTest/glTF/TransmissionTest.gltf=KHR_materials_transmission: FALLBACK (base PBR: TRANS group dropped")
+        string(REGEX MATCH "^([^=]+)=([^=]+)=(.+)$" _ "${t}")
+        set(name webgpu_${CMAKE_MATCH_1})
+        headless_cli_test(${name} 0 EXPECT_IN_OUTPUT "${CMAKE_MATCH_3}" EXPECT_FILE @WORK@/out.png
+                          ARGS --backend webgpu --scene ${CMAKE_MATCH_2} --width 256 --height 256 --out @WORK@/out.png)
+        set_tests_properties(headless.cli.${name} PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
+    endforeach()
+endif()
