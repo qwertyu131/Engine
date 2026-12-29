@@ -66,6 +66,7 @@ stay in the memory file system.
 | `unit.asset.async`: 8 cases of parallel loads, a function on the worker, cancel in a running load and a job system that stops | threads | skipped in the same way; the inline case and the file cases run |
 | `unit.scene.picking`: brute force comparison | threads for speed only | the same work, on the calling thread |
 | `unit.renderer.ibl_cpu`: 1 thread against 8 | threads | both sides use the calling thread, so the bytes are equal by construction; the native run is the real check |
+| `unit.install_paths` | the file of the running program | not registered |
 | `unit.asset.conformance` | starts the glTF-Validator | not registered; the native run covers the loader |
 | golden, shader compiler, RHI and renderer tests | processes, host tools, a GPU | not registered; in the browser from plan F10 Tasks 12b and 15 |
 
@@ -106,10 +107,12 @@ links the library gets as a `--js-library`.
 |---|---|---|
 | `unit.audio.*` (16 suites) | Node | the engine with the offline, null and scripted devices. Not there: miniaudio's own devices (`MA_NO_DEVICE_IO`), `audio_lab`; skipped: the cases of a second thread, and one of the processor's clock, because without threads a sleep is a busy loop; the case of the processor's denormal flag, which WebAssembly does not have |
 | `web.audio` | Firefox | `tests/web/audio/test_audio.mjs`: gesture, sound, microphone, permission, errors |
-| `web.audio.steady` | Firefox | 30 s of sound without a gap; it needs a quiet machine |
+| `web.audio.steady` | Firefox | 30 s of sound without a gap; it needs a quiet machine, so a default run does not have it. With no other work on the machine: `ctest --test-dir build/web-webgpu -C steady -L steady` |
 
 No test makes a sound or opens a real microphone: `tests/web/audio/firefox.mjs` says how. A missing Firefox fails these tests, it does
-not skip them. The library adds 0.58 MB to the `.wasm` (0.26 MB with gzip) and 15 KB to the JavaScript (Release, with Opus).
+not skip them. The library adds 0.58 MB to the `.wasm` (0.26 MB with gzip) and 15 KB to the JavaScript (Release, with Opus): measured once on
+2026-12-29 against a small program that is not in the repository, so repeat it with a program of your own before you rely on it. Only
+`web-webgpu` was built with audio; `web-webgl2` has the same setting and was not tried.
 
 ## Waiting for a promise
 

@@ -164,8 +164,7 @@ addToLibrary({
         b.status = await navigator.permissions.query({ name: 'microphone' });
         b.status.onchange = read;
         read();
-      } catch { // this browser does not know the name
-        if (!b.closed && b.permission === Permission.NotAsked) EngAudio.setPermission(b, Permission.Unknown);
+      } catch { // this browser does not know the name: NotAsked until requestMicrophone, else openCapture would make it ask
       }
     },
     async request(b) {

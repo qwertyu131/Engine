@@ -206,6 +206,42 @@ it('never answered: the state stays, nothing hangs, openCapture does not ask', a
   });
 });
 
+// permissions.query for the microphone is refused, as in a browser that does not know the name. The fake microphone would open
+// without a prompt, so the counter tells whether openCapture had made a browser ask (decision A5).
+it('a browser that does not tell the permission: openCapture works only after a request', async () => {
+  await fakeMicrophone('allow');
+  await inPage({ microphone: true, create: false }, async (p) => {
+    await p.run(() => {
+      window.queries = 0;
+      navigator.permissions.query = () => { ++window.queries; return Promise.reject(new TypeError('microphone is not a name')); };
+      page.create(20);
+    });
+    await p.until('the query', () => p.run(() => window.queries > 0));
+    await sleep(300);
+    assert.equal(await p.run(() => page.module._pageOpenCapture(48000, 0)), 0);
+    assert.equal((await p.status()).permission, 'NotAsked');
+    assert.equal((await p.status()).error, 'microphone: permission was not asked; call requestMicrophone() first');
+    assert.equal(await p.run(() => micCalls), 0);
+    await running(p);
+    await p.run(() => { page.module._pageRequestMicrophone(); });
+    await p.until('Granted', (s) => s.permission === 'Granted');
+    assert.equal(await p.run(() => page.module._pageOpenCapture(48000, 0)), 1);
+    await p.until('CaptureStarted', (s) => s.capture === 'Running');
+  });
+  await inPage({ microphone: true, create: false }, async (p) => { // a request without an answer about the permission
+    await p.run(() => {
+      navigator.permissions.query = () => Promise.reject(new TypeError('microphone is not a name'));
+      navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('no microphone', 'NotFoundError'));
+      page.create(20);
+    });
+    assert.equal(await p.run(() => page.module._pageOpenCapture(48000, 0)), 0);
+    await p.run(() => { page.module._pageRequestMicrophone(); });
+    await p.until('Unknown', (s) => s.permission === 'Unknown');
+    assert.equal(await p.run(() => page.module._pageOpenCapture(48000, 0)), 1); // now the attempt tells
+    assert.equal((await p.until('the refusal', (s) => s.capture === 'Failed')).failure, 'NoDevice');
+  });
+});
+
 for (const rate of [48000, 16000]) {
   it(`two seconds of the fake microphone, ${rate} Hz`, async () => {
     await fakeMicrophone('allow');
