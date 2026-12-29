@@ -31,7 +31,9 @@ CMake 4.2.0 to 4.2.5 and 4.3.0 to 4.3.2 print a warning of Emscripten about shar
 
 The presets set `ENG_RHI_WEBGPU` or `ENG_RHI_GLES`. Shaders are not compiled here: the web build takes them from a host build
 with `ENG_RHI_WEBGPU` or `ENG_WEB_SHADERS` ON. `ENG_HOST_BUILD_DIR` names it (default `build/win-msvc`). The tests read its
-`shaders/wgsl.shaderpack` and `shaders_rhi_test/` when they run, so build the host first; a missing file is a failure.
+`shaders/wgsl.shaderpack` and `shaders_rhi_test/` when they run, so build the targets `shaders` and `rhi_test_shaders` of the
+host first; a missing file is a failure. Shaders that are older than their sources are a line `web: warning: ... is older than
+...` of the browser tests: the test still runs, with the old shaders.
 
 ## How it is built
 
@@ -64,7 +66,7 @@ stay in the memory file system.
 | `unit.asset.*`, `unit.scene.*`, `unit.settings.*`, `unit.interactivity.*` | asset files | the mounted source tree; every case runs |
 | tests that write files (log, config, async loader) | a temporary directory | `/tmp` in memory |
 | `unit.jobs`: 6 cases of worker threads (submitters, order with one worker, destructor, cancel, exception, `pump` with workers) | threads | skipped: `doctest::skip(!eng::jobs::kThreads)`; the inline cases run |
-| `unit.asset.async`: 7 cases of parallel loads, cancel in a running load and a job system that stops | threads | skipped in the same way; the inline case and the file cases run |
+| `unit.asset.async`: 8 cases of parallel loads, a function on the worker, cancel in a running load and a job system that stops | threads | skipped in the same way; the inline case and the file cases run |
 | `unit.scene.picking`: brute force comparison | threads for speed only | the same work, on the calling thread |
 | `unit.renderer.ibl_cpu`: 1 thread against 8 | threads | both sides use the calling thread, so the bytes are equal by construction; the native run is the real check |
 | `unit.asset.conformance` | starts the glTF-Validator | not registered; the native run covers the loader |
@@ -109,7 +111,7 @@ the canvas of the page and read what it shows. What differs from the native Dawn
 |---|---|
 | WGSL has no `precise`; the compiler fuses and reorders float operations | `shaders/common/exact.hlsli`, only for `wgsl` |
 | The port gives `WGPU_QUERY_SET_INDEX_UNDEFINED` to the browser as a number, a validation error | each timer pass writes both timestamps (`WgpuQueries.cpp`) |
-| The validation error of a shader has no text of the compiler | `createShader` adds the messages of `getCompilationInfo` |
+| The validation error of a shader has no text of the compiler | `createShader` adds the messages of `getCompilationInfo`, in the browser only |
 | The port sets `onuncapturederror` on a lost device again, and Firefox then never frees it: a page gets 64 devices | `engFreeWhenLost` (`WebGpuDevice.cpp`) |
 | A surface texture is there or an error, never "Outdated" | the retry is tested with `failSurface` (`WgpuTesting.h`) |
 

@@ -20,12 +20,6 @@ namespace eng::rhi::webgpu {
 
 namespace {
 
-#if defined(__EMSCRIPTEN__)
-constexpr bool kBrowser = true;
-#else
-constexpr bool kBrowser = false;
-#endif
-
 struct Order {
     WGPUTextureFormat unorm = WGPUTextureFormat_Undefined, srgb = WGPUTextureFormat_Undefined;
 };

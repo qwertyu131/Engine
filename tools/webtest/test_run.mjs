@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { enter } from './harness.js';
 import { MODES } from './launch.mjs';
-import { exitCode, judge, parseArgs, TextOrder } from './run.mjs';
+import { exitCode, judge, parseArgs, staleShaders, TextOrder } from './run.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BUILDS = ['web-webgpu', 'web-webgl2'].map((d) => path.join(HERE, '..', '..', 'build', d, 'tests', 'unit', 'web_test_program.js'));
@@ -111,6 +111,19 @@ test('text that arrives out of order is written in order, and nothing is lost', 
   assert.deepEqual(lines, ['0', '1']);
   order.flush(); // the page is gone: 2 and 4 do not come
   assert.deepEqual(lines, ['0', '1', '3', '5']);
+});
+
+test('shaders that are older than their sources are named', (t) => {
+  const dir = temp(t);
+  const sources = path.join(dir, 'src');
+  fs.mkdirSync(path.join(sources, 'sub'), { recursive: true });
+  const pack = path.join(dir, 'wgsl.shaderpack'), hlsl = path.join(sources, 'sub', 'a.hlsli');
+  for (const f of [pack, hlsl]) fs.writeFileSync(f, '');
+  fs.utimesSync(hlsl, 1000, 1000);
+  fs.utimesSync(pack, 2000, 2000);
+  assert.equal(staleShaders(pack, [sources]), null);
+  fs.utimesSync(hlsl, 3000, 3000);
+  assert.match(staleShaders(pack, [sources]), /wgsl\.shaderpack is older than .*a\.hlsli.*build the targets shaders and rhi_test_shaders/);
 });
 
 test('the module is entered once', async () => {

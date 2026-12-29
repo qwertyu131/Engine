@@ -29,6 +29,12 @@
 
 namespace eng::rhi::webgpu {
 
+#if defined(__EMSCRIPTEN__)
+inline constexpr bool kBrowser = true;
+#else
+inline constexpr bool kBrowser = false; // the native Dawn
+#endif
+
 inline constexpr uint32_t kFramesInFlight = 2;
 inline constexpr uint32_t kMaxSpaces = 4; // the binding convention: frame, view, material, draw = the default maxBindGroups
 inline constexpr uint32_t kMaterialSpace = 2; // its uniform buffers have no dynamic offset
@@ -296,7 +302,11 @@ public:
     // The API bind group of `group` for a compatible layout of a pipeline, from the cache. Error{2}: a resource is gone or too
     // small for the layout.
     Result<SharedBindGroup> apiGroup(const Layout& layout, const BindGroup& group);
-    void failSurface(SwapchainHandle swapchain, int times) { swapchains_.get(swapchain.id)->failTextures = times; }
+    void failSurface(SwapchainHandle swapchain, int times) { // an invalid handle: nothing to fail
+        if (Swapchain* s = swapchains_.tryGet(swapchain.id)) {
+            s->failTextures = times;
+        }
+    }
     void failWait() { failWait_ = true; }
     size_t layoutCount() const { return layouts_.size(); }
     size_t groupCount() const { return groups_.size(); }

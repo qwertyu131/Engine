@@ -359,7 +359,8 @@ Result<SamplerHandle> WebGpuDevice::createSampler(const SamplerDesc& desc) {
     return SamplerHandle{samplers_.add(std::move(s))};
 }
 
-// Firefox only says "parsing error" in the validation error, the compiler's own messages have to be asked for. Dawn gives both.
+// Firefox only says "parsing error" in the validation error, the compiler's own messages have to be asked for. The error of the
+// native Dawn has them already.
 std::string WebGpuDevice::compilerErrors(WGPUShaderModule module) {
     const auto text = std::make_shared<std::string>();
     WGPUCompilationInfoCallbackInfo cb = WGPU_COMPILATION_INFO_CALLBACK_INFO_INIT;
@@ -402,7 +403,7 @@ Result<ShaderHandle> WebGpuDevice::createShader(const ShaderBlob& blob) {
     });
     if (!ok) {
         Error e = ok.error();
-        if (s.module && !lost()) {
+        if (kBrowser && s.module && !lost()) {
             e.message += compilerErrors(s.module.get());
         }
         return std::unexpected(std::move(e));

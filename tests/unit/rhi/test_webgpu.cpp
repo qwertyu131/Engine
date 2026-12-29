@@ -277,6 +277,13 @@ TEST_CASE("webgpu: WGSL that does not compile is an error of createShader with t
     CAPTURE(s.error().message);
     CHECK(s.error().message.find("unknown_name") != std::string::npos);
     CHECK(s.error().message.find("PSMain") != std::string::npos);
+    size_t times = 0; // the compiler's message, in the words of Dawn or of Firefox (naga)
+    for (const std::string_view words : {"unresolved value", "no definition in scope"}) {
+        for (size_t at = 0; (at = s.error().message.find(words, at)) != std::string::npos; ++at) {
+            ++times;
+        }
+    }
+    CHECK(times == 1);
 }
 
 TEST_CASE("webgpu: an error between two frames belongs to the next submitAndWait") {
@@ -849,6 +856,7 @@ TEST_CASE("webgpu: a surface without a texture is configured again once, then it
     (void)frame(1.0f);
     REQUIRE(warnings.size() == 1); // once, not every frame
     CHECK(warnings[0].find("no texture") != std::string::npos);
+    webgpu::failSurface(dev, SwapchainHandle{}, 1); // no swapchain: ignored
     CHECK(frame(0.2f)); // it comes back
     checkShown(window, 8, 8, std::vector<uint32_t>(64, 0x330000));
     CHECK(warnings.size() == 1);

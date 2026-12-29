@@ -88,12 +88,39 @@ async function body(req) {
   return Buffer.concat(parts);
 }
 
+// The files themselves and every file below the directories.
+export const filesBelow = (paths) => paths.flatMap((p) => (fs.statSync(p).isFile() ? [path.resolve(p)]
+  : fs.readdirSync(p, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.resolve(e.parentPath, e.name))));
+
+const REPO = path.join(HERE, '..', '..');
+const SHADER_SOURCES = [path.join(REPO, 'shaders'), path.join(REPO, 'scripts', 'compile_shaders.py')];
+const TEST_SHADER_SOURCES = [path.join(REPO, 'tests', 'unit', 'rhi', 'shaders'), path.join(REPO, 'scripts', 'compile_shaders.py')];
+
+// The web build does not compile shaders, so nothing else notices that the host build is older than the sources. A text for a
+// warning (null = in order): a checkout can touch a file without a change of its content.
+export function staleShaders(built, sources) {
+  const time = (f) => fs.statSync(f).mtimeMs;
+  const newest = filesBelow(sources).reduce((a, b) => (time(b) > time(a) ? b : a));
+  return time(newest) <= time(built) ? null
+    : `${built} is older than ${newest}: build the targets shaders and rhi_test_shaders of the host build`;
+}
+
+export function warnStaleShaders(files) {
+  for (const f of files) {
+    const name = path.basename(f);
+    const sources = name.endsWith('.shaderpack') ? SHADER_SOURCES
+      : name === '.stamp' && path.basename(path.dirname(f)) === 'shaders_rhi_test' ? TEST_SHADER_SOURCES : null;
+    const stale = sources && staleShaders(f, sources);
+    if (stale) log(`warning: ${stale}`);
+  }
+}
+
 class TimeoutError extends Error {}
 class CrashError extends Error {}
 
 async function runProgram(o) {
-  const files = o.assets.flatMap((asset) => (fs.statSync(asset).isFile() ? [path.resolve(asset)]
-    : fs.readdirSync(asset, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.resolve(e.parentPath, e.name))));
+  const files = filesBelow(o.assets);
+  warnStaleShaders(files);
   const text = new TextOrder((l) => (l.err ? process.stderr : process.stdout).write(`${l.text}\n`));
   let finished;
   const result = new Promise((resolve) => { finished = resolve; });
