@@ -270,6 +270,8 @@ jobs:
         if: ${{ !cancelled() && hashFiles('build.log') != '' }}
         run: |
           grep -E '^(macosx: PASS|pack msl|budget msl)' build.log | sed 's/^/::notice title=msl.shaderpack::/' || true
+          warnings=$(grep -oE '\.metal:.* warning: .*' build.log | sed 's/^.* warning: //' | sort | uniq -c | sort -rn | cut -c1-200 | head -15 || true)
+          echo "::notice title=warnings of the Metal compiler::${warnings//$'\n'/%0A}"
 
   # Every test that the Linux CPU build registers ran on macOS too.
   cpu-names:
