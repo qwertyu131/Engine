@@ -90,7 +90,7 @@ void clearedFrame(rhi::IDevice& device, IUpscaler& upscaler, Quality quality, Si
     f.color = texture(render, Format::RGBA16_FLOAT, kColor);
     f.depth = texture(render, Format::D32_FLOAT, kDepth);
     f.motion = texture(render, Format::RG16_FLOAT, kColor);
-    f.output = texture(output, Format::RGBA16_FLOAT, kColor | TextureUsage::Storage);
+    f.output = texture(output, Format::RGBA16_FLOAT, kColor | TextureUsage::Storage | TextureUsage::CopyDst);
     f.render = render;
     f.outputSize = output;
     f.znear = kZnear;
@@ -175,7 +175,7 @@ public:
     }
     void reset(rhi::IDevice& device) const {
         const Run first = still(32);
-        Run second = still(2, Pattern::B); // few frames: later the history of A is gone anyway
+        Run second = still(o_.resetFrames, Pattern::B); // few frames: later the history of A is gone anyway
         const ImageF want = truth(second);
         const double freshError = rms(fresh(device, second), want);
         double errors[2]{};

@@ -265,10 +265,11 @@ Result<ImageF> Session::run(IUpscaler& upscaler, const Run& r) {
     if (auto done = upscaler.configure(r.quality, r.output); !done) {
         return std::unexpected(done.error());
     }
-    // The usage flags of the renderer (PostPass.cpp, Passes.cpp); the output also Storage, and CopySrc to be read here.
+    // The usage flags of the renderer (PostPass.cpp, Passes.cpp); the output also those of Upscaler.h Frame::output, and
+    // CopySrc to be read here.
     constexpr TextureUsage kTarget = TextureUsage::RenderTarget | TextureUsage::Sampled;
     constexpr TextureUsage kDepth = TextureUsage::DepthStencil | TextureUsage::Sampled;
-    constexpr TextureUsage kOutput = kTarget | TextureUsage::Storage | TextureUsage::CopySrc;
+    constexpr TextureUsage kOutput = kTarget | TextureUsage::Storage | TextureUsage::CopyDst | TextureUsage::CopySrc;
     const auto keep = [](auto& to, auto from, Error& error) {
         if (from) {
             to = *from;
