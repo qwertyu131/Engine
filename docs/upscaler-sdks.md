@@ -76,3 +76,6 @@ there once. The configure prints one line, for example
 `upscalers: fsr not fetched, dlss ON, xess OFF`; `not verified` means that files are there but are incomplete or changed. After
 a fetch, configure again. The DLLs are copied next to each program whose target calls
 `eng_copy_upscaler_dlls`. The SDKs are for Windows only.
+
+`cmake --install` is refused in a build with an SDK, because `engine.lib` would contain NVIDIA's library: make the package from the
+preset `win-msvc`.

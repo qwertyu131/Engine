@@ -7,6 +7,18 @@ if(NOT MSVC OR NOT TARGET shaders)
     message(STATUS "no install rules: they need MSVC and the shader build step")
     return()
 endif()
+# The package is built without the upscaler SDKs (plan F9, decision D2): engine.lib would hold NVIDIA's import library.
+if(TARGET eng_sdk_fsr OR TARGET eng_sdk_dlss OR TARGET eng_sdk_xess)
+    install(CODE "message(FATAL_ERROR \"the install package is built without upscaler SDKs: use the preset win-msvc\")")
+    if(ENG_BUILD_TESTS)
+        add_test(NAME install.refused_with_sdk
+                 COMMAND "${CMAKE_COMMAND}" --install "${CMAKE_BINARY_DIR}" --config $<CONFIG>
+                         --prefix "${CMAKE_BINARY_DIR}/install_test/$<CONFIG>/refused")
+        set_tests_properties(install.refused_with_sdk PROPERTIES LABELS install
+                             PASS_REGULAR_EXPRESSION "the install package is built without upscaler SDKs")
+    endif()
+    return()
+endif()
 include(CMakePackageConfigHelpers)
 include("${CMAKE_CURRENT_LIST_DIR}/MergeStaticLibs.cmake")
 
