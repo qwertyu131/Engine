@@ -286,6 +286,13 @@ jobs:
           python3 scripts/ci_annotate_failures.py gpu.xml
           grep -E '^[0-9]+: .*(RHI backend: metal|gpuFrameMs|currentAllocatedSize|colour formats|compressed formats|test cases:|ERROR:|Assertion|assertion)' gpu.log | sort | uniq -c | cut -c1-300 | head -60 > lines.txt || true
           text=$(cat lines.txt); echo "::notice title=metal26::${text//$'\n'/%0A}"
+          exe=$PWD/build/macos-clang/tests/unit/Debug/rhi_unit_tests; touch cases.txt
+          for n in $(seq 1 60); do # an abort of the validation layer ends a process: one process per case finds them all
+            code=0
+            perl -e 'alarm 60; exec @ARGV' "$exe" --rhi-backend=metal --no-version=true "--first=$n" "--last=$n" > case.log 2>&1 || code=$?
+            [ "$code" = 0 ] || { echo "== case $n exit $code"; grep -vE '^=+$|^$|doctest|RHI backend' case.log | cut -c1-260 | head -14 || true; } >> cases.txt
+          done
+          text=$(head -c 60000 cases.txt); echo "::notice title=failed cases, one process each::${text//$'\n'/%0A}"
           names=$(build/macos-clang/tests/unit/Debug/rhi_unit_tests --list-test-cases --test-suite=rhi.device --no-version=true)
           echo "::notice title=cases of rhi.device::${names//$'\n'/%0A}"
           exit $rc
