@@ -242,7 +242,7 @@ TEST_CASE("metal: a scissor larger than the target is clipped, an empty one draw
     const BufferHandle green = buffer(d, BufferUsage::Storage, std::array<float, 4>{1.0f});
     const BufferHandle vertices = buffer(d, BufferUsage::Vertex, quad(-1.0f, 1.0f));
     const BindGroupHandle g = group(d, p, 3, {{"Params", whole(red)}, {"storageValues", whole(green)}});
-    const auto draw = [&](Rect scissor) {
+    const auto draw = [&](rhi::Rect scissor) {
         const TextureHandle t = target(d);
         ICommandList& cmd = d.beginFrame();
         beginPass(cmd, t);
