@@ -4,6 +4,7 @@
 #include "core/Assert.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 
 namespace eng::rhi::gles {
@@ -73,15 +74,24 @@ void StateCache::framebuffer(GLuint name) {
     }
 }
 
+void StateCache::activeUnit(uint32_t unit) {
+    if (changes(activeUnit_, unit)) {
+        gl_.ActiveTexture(GL_TEXTURE0 + unit);
+    }
+}
+
+void StateCache::textureToEdit(GLenum target, GLuint name) {
+    texture(0, target, name);
+    activeUnit(0); // texture() does nothing when unit 0 has the texture already
+}
+
 void StateCache::texture(uint32_t unit, GLenum target, GLuint name) {
     std::optional<Unit>& u = units_[unit];
     const bool cube = target == GL_TEXTURE_CUBE_MAP;
     if (u && (cube ? u->cube : u->tex2D) == name) {
         return;
     }
-    if (changes(activeUnit_, unit)) {
-        gl_.ActiveTexture(GL_TEXTURE0 + unit);
-    }
+    activeUnit(unit);
     if (!u) {
         gl_.BindTexture(cube ? GL_TEXTURE_2D : GL_TEXTURE_CUBE_MAP, 0);
         gl_.BindSampler(unit, 0);
@@ -212,6 +222,32 @@ void StateCache::forgetFramebuffer(GLuint name) {
 
 // --- command list -----------------------------------------------------------------------------------
 
+namespace {
+// Clears colour target `index`. The call for floats is undefined for an integer format. As in D3D a number outside the range of
+// the format becomes the nearest one inside; without that OpenGL ES leaves the result open.
+void clearColor(const GlesProcs& gl, GLint index, Format format, const float (&color)[4]) {
+    const AttribFormat f = attribFormat(format);
+    if (!f.integer) {
+        gl.ClearBufferfv(GL_COLOR, index, color);
+        return;
+    }
+    const auto convert = [&]<class T>(T (&out)[4], double least, double most) {
+        for (int k = 0; k < 4; ++k) {
+            out[k] = static_cast<T>(std::fmin(std::fmax(color[k], least), most));
+        }
+    };
+    if (f.type == GL_INT) {
+        GLint v[4];
+        convert(v, INT32_MIN, INT32_MAX);
+        gl.ClearBufferiv(GL_COLOR, index, v);
+    } else {
+        GLuint v[4];
+        convert(v, 0, f.type == GL_UNSIGNED_BYTE ? UINT8_MAX : f.type == GL_UNSIGNED_SHORT ? UINT16_MAX : UINT32_MAX);
+        gl.ClearBufferuiv(GL_COLOR, index, v);
+    }
+}
+} // namespace
+
 void GlesCommandList::begin() {
     pipeline_.reset();
     groups_ = {};
@@ -258,6 +294,7 @@ void GlesCommandList::beginRenderPass(const RenderPassDesc& desc) {
         return;
     }
     inRenderPass_ = true;
+    groupsStale_ = true; // a group of an earlier pass may have an attachment of this one (bindResources)
     const GlesProcs& gl = dev_.gl();
     // A clear obeys the scissor and the masks.
     dev_.state().enable(GL_SCISSOR_TEST, false);
@@ -268,7 +305,7 @@ void GlesCommandList::beginRenderPass(const RenderPassDesc& desc) {
         const ColorAttachment& c = desc.colors[i];
         const GLenum attachment = GL_COLOR_ATTACHMENT0 + static_cast<GLenum>(i);
         if (c.load == LoadOp::Clear) {
-            gl.ClearBufferfv(GL_COLOR, static_cast<GLint>(i), c.clear);
+            clearColor(gl, static_cast<GLint>(i), attachments_[i]->desc.format, c.clear);
         } else if (c.load == LoadOp::DontCare) {
             unknown.push_back(attachment);
         }
@@ -447,7 +484,7 @@ void GlesCommandList::generateMips(TextureHandle texture) {
         return;
     }
     ENG_ASSERT_MSG(any((*t)->desc.usage, TextureUsage::GenerateMips), "generateMips needs TextureUsage::GenerateMips");
-    dev_.state().texture(0, (*t)->target, (*t)->name);
+    dev_.state().textureToEdit((*t)->target, (*t)->name);
     dev_.gl().GenerateMipmap((*t)->target);
     groupsStale_ = true; // unit 0 has another texture
 }

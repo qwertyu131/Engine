@@ -72,10 +72,10 @@ public:
         if (nativeWindow && nativeWindow != window_) {
             const auto* selector = static_cast<const char*>(nativeWindow);
             if (canvas_ != selector) {
-                return std::unexpected(Error{kExitUsage, std::format("gles: the WebGL2 context belongs to {}, not to the canvas "
-                                                                     "'{}' (DeviceDesc::nativeWindow)",
-                                                                     canvas_.empty() ? "no canvas of the page" : "'" + canvas_ + "'",
-                                                                     selector)});
+                return std::unexpected(Error{kExitUsage, std::format(
+                                                       "gles: the WebGL2 context belongs to {}, not to the canvas '{}' "
+                                                       "(DeviceDesc::nativeWindow)",
+                                                       canvas_.empty() ? "no canvas of the page" : "'" + canvas_ + "'", selector)});
             }
             window_ = nativeWindow; // the same pointer is not read again: the text may be gone after createSwapchain
         }

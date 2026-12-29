@@ -27,6 +27,8 @@ namespace eng::rhi::gles {
     X(CheckFramebufferStatus, CHECKFRAMEBUFFERSTATUS)                                                                        \
     X(ClearBufferfi, CLEARBUFFERFI)                                                                                          \
     X(ClearBufferfv, CLEARBUFFERFV)                                                                                          \
+    X(ClearBufferiv, CLEARBUFFERIV)                                                                                          \
+    X(ClearBufferuiv, CLEARBUFFERUIV)                                                                                        \
     X(ColorMask, COLORMASK)                                                                                                  \
     X(CompileShader, COMPILESHADER)                                                                                          \
     X(CompressedTexSubImage2D, COMPRESSEDTEXSUBIMAGE2D)                                                                      \

@@ -304,7 +304,7 @@ Result<TextureHandle> GlesDevice::createTexture(const TextureDesc& desc, std::sp
     t.filterable = support.filter;
     cmdList_->invalidate();
     gl_.GenTextures(1, &t.name);
-    state_.texture(0, t.target, t.name);
+    state_.textureToEdit(t.target, t.name);
     gl_.TexStorage2D(t.target, static_cast<GLsizei>(desc.mipLevels), t.format.internal, static_cast<GLsizei>(desc.width),
                      static_cast<GLsizei>(desc.height));
     // Used when no sampler object is bound, for a shader that loads texels: any format is complete with these.

@@ -1,6 +1,7 @@
-// OpenGL ES backend (plan F10 Tasks 7 and 8), suite rhi.gles; rhi.caps has the parts that need no context. The shaders are GLSL ES text with a reflection written by hand, in the
-// form that shaderc gives them (clip space y negated, combined samplers with their units), so each case controls what the
-// backend reads (the suites of rhi.device use the shaders and the reflection of shaderc).
+// OpenGL ES backend (plan F10 Tasks 7 and 8), suite rhi.gles; rhi.caps has the parts that need no context. The shaders are
+// GLSL ES text with a reflection written by hand, in the form that shaderc gives them (clip space y negated, combined samplers
+// with their units), so each case controls what the backend reads (the suites of rhi.device use the shaders and the reflection
+// of shaderc).
 #if defined(ENG_RHI_HAS_GLES)
 #include "RhiTestEnv.h"
 #include "rhi/gles/GlesTesting.h"
@@ -77,15 +78,27 @@ ReflectedResource resource(const char* name, const char* kind, uint32_t space, u
     return r;
 }
 
-// Texture2D image (t0, space2) with SamplerState smp (s1, space2): the uniform image_smp.
-std::vector<ReflectedResource> imageResources() {
-    ReflectedResource t = resource("image", "texture", 2, 0);
+// Texture2D <name> (space2) read with SamplerState smp: the uniform <name>_smp. The units are numbered in the order of the
+// reflection.
+ReflectedResource imageResource(const char* name, uint32_t index) {
+    ReflectedResource t = resource(name, "texture", 2, index);
     t.dim = TextureDim::Tex2D;
     t.sample = TextureSample::Float;
-    t.glslUnits = {{"image_smp", "smp", 0}};
-    return {t, resource("smp", "sampler", 2, 1)};
+    t.glslUnits = {{std::string(name) + "_smp", "smp", index}};
+    return t;
 }
-const std::string kImagePs = kPsHead + "in vec2 uv;\nuniform sampler2D image_smp;\nvoid main() { color = texture(image_smp, uv); }\n";
+// Texture2D image (t0, space2) with SamplerState smp (s1, space2).
+std::vector<ReflectedResource> imageResources() {
+    return {imageResource("image", 0), resource("smp", "sampler", 2, 1)};
+}
+const std::string kImagePs =
+    kPsHead + "in vec2 uv;\nuniform sampler2D image_smp;\nvoid main() { color = texture(image_smp, uv); }\n";
+// Red of `first` (unit 0), green and blue of `second` (unit 1).
+std::vector<ReflectedResource> pairResources() {
+    return {imageResource("first", 0), imageResource("second", 1), resource("smp", "sampler", 2, 2)};
+}
+const std::string kPairPs = kPsHead + "in vec2 uv;\nuniform sampler2D first_smp;\nuniform sampler2D second_smp;\n"
+                                      "void main() { color = vec4(texture(first_smp, uv).r, texture(second_smp, uv).gb, 1); }\n";
 
 struct Rig {
     std::unique_ptr<IDevice> dev;
@@ -112,14 +125,25 @@ struct Rig {
         pd.debugName = "test pipeline";
         return pd;
     }
-    BindGroupHandle imageGroup(PipelineHandle pipeline, TextureHandle texture) {
+    BindGroupHandle textureGroup(PipelineHandle pipeline, std::vector<BindGroupEntry> textures) {
         SamplerDesc sd;
         sd.minFilter = sd.magFilter = sd.mipFilter = Filter::Nearest;
         BindGroupDesc gd;
         gd.pipeline = pipeline;
         gd.space = 2;
-        gd.entries = {{"image", texture}, {"smp", ok(dev->createSampler(sd))}};
+        gd.entries = std::move(textures);
+        gd.entries.push_back({"smp", ok(dev->createSampler(sd))});
         return ok(dev->createBindGroup(gd));
+    }
+    BindGroupHandle imageGroup(PipelineHandle pipeline, TextureHandle texture) {
+        return textureGroup(pipeline, {{"image", texture}});
+    }
+    BindGroupHandle pairGroup(PipelineHandle pipeline, TextureHandle first, TextureHandle second) {
+        return textureGroup(pipeline, {{"first", first}, {"second", second}});
+    }
+    // Every pixel `rgba`, the text of a vec4.
+    PipelineHandle solid(const std::string& rgba) {
+        return ok(dev->createGraphicsPipeline(desc(kPsHead + "void main() { color = vec4(" + rgba + "); }\n")));
     }
     void begin(TextureHandle target) {
         if (!cmd) {
@@ -450,12 +474,12 @@ TEST_CASE("gles: a frame after present() and a frame between those of another de
     const TestWindow window;
     Rig r(window.native());
     const PipelineHandle copy = ok(r.dev->createGraphicsPipeline(r.desc(kImagePs, imageResources())));
-    const PipelineHandle green = ok(r.dev->createGraphicsPipeline(r.desc(kPsHead + "void main() { color = vec4(0, 1, 0, 1); }\n")));
+    const PipelineHandle green = r.solid("0, 1, 0, 1");
     const TextureHandle source = r.texture(), target = r.texture();
     const BindGroupHandle group = r.imageGroup(copy, source);
     const SwapchainHandle sc = ok(r.dev->createSwapchain(window.desc(64, 32)));
     Rig other; // its context is current now
-    const PipelineHandle red = ok(other.dev->createGraphicsPipeline(other.desc(kPsHead + "void main() { color = vec4(1, 0, 0, 1); }\n")));
+    const PipelineHandle red = other.solid("1, 0, 0, 1");
     const TextureHandle otherTarget = other.texture();
     for (int frame = 0; frame < 3; ++frame) {
         CAPTURE(frame);
@@ -570,11 +594,13 @@ TEST_CASE("gles: a buffer for indices and another use is Error 2") {
 
 TEST_CASE("gles: a shader that does not compile and a pair that does not link are errors that name the shaders") {
     Rig r;
-    const auto broken = r.dev->createShader(blob(ShaderStage::Fragment, "PSBroken", kPsHead + "void main() { color = nothing; }\n"));
+    const auto broken =
+        r.dev->createShader(blob(ShaderStage::Fragment, "PSBroken", kPsHead + "void main() { color = nothing; }\n"));
     REQUIRE_FALSE(broken);
     CHECK(broken.error().exitCode == kExitValidation);
     CHECK(broken.error().message.find("PSBroken") != std::string::npos);
-    const auto pair = r.dev->createGraphicsPipeline(r.desc(kPsHead + "in vec3 missing;\nvoid main() { color = vec4(missing, 1); }\n"));
+    const auto pair =
+        r.dev->createGraphicsPipeline(r.desc(kPsHead + "in vec3 missing;\nvoid main() { color = vec4(missing, 1); }\n"));
     REQUIRE_FALSE(pair);
     CHECK(pair.error().exitCode == kExitValidation);
     CHECK(pair.error().message.find("VSMain") != std::string::npos);
@@ -715,11 +741,43 @@ TEST_CASE("gles: transient ranges and the copies of dynamic buffers hold what ea
     }
 }
 
+TEST_CASE("gles: updateBuffer outside a frame, of a buffer that is not dynamic and of too many bytes, and a dynamic Index "
+          "buffer are Error 2") { // the contract case of test_dynamic_buffer.cpp needs a storage buffer for its rig
+    Rig r;
+    const std::array<float, 4> value{1, 2, 3, 4};
+    const std::array<float, 8> tooMuch{};
+    const auto bytes = std::as_bytes(std::span(value));
+    BufferDesc bd;
+    bd.size = 16;
+    bd.usage = BufferUsage::Uniform;
+    const BufferHandle fixed = ok(r.dev->createBuffer(bd, bytes));
+    bd.dynamic = true;
+    const BufferHandle dynamic = ok(r.dev->createBuffer(bd));
+    bd.usage = BufferUsage::Index;
+    const auto index = r.dev->createBuffer(bd);
+    REQUIRE_FALSE(index);
+    CHECK(index.error().exitCode == kExitUsage);
+    const auto refused = [&](BufferHandle buffer, std::span<const std::byte> data, const char* why) {
+        CAPTURE(why);
+        const auto u = r.dev->updateBuffer(buffer, data);
+        REQUIRE_FALSE(u);
+        CHECK(u.error().exitCode == kExitUsage);
+        CHECK(u.error().message.find(why) != std::string::npos);
+    };
+    refused(dynamic, bytes, "outside a frame");
+    r.dev->beginFrame();
+    refused(fixed, bytes, "without BufferDesc::dynamic");
+    refused(dynamic, std::as_bytes(std::span(tooMuch)), "of 32 bytes into a 16-byte buffer");
+    CHECK(r.dev->updateBuffer(dynamic, bytes)); // the refused ones do not count as the update of the frame
+    REQUIRE(r.submit());
+    refused(dynamic, bytes, "outside a frame");
+    CHECK(r.dev->validationErrorCount() == 0);
+}
+
 TEST_CASE("gles: straight and premultiplied blending") {
     Rig r;
     GraphicsPipelineDesc pd = r.desc(kPsHead + "void main() { color = vec4(0.25, 0, 0, 0.5); }\n");
-    const PipelineHandle green =
-        ok(r.dev->createGraphicsPipeline(r.desc(kPsHead + "void main() { color = vec4(0, 1, 0, 1); }\n")));
+    const PipelineHandle green = r.solid("0, 1, 0, 1");
     pd.blend = {{true, true}};
     const PipelineHandle premultiplied = ok(r.dev->createGraphicsPipeline(pd));
     pd.blend = {{true, false}};
@@ -752,7 +810,8 @@ TEST_CASE("gles: an attribute whose type is not the shader's is Error 2, and so 
     pd.colorFormats = {Format::RGBA8_UNORM};
     pd.blend.clear();
     pd.vs = ok(r.dev->createShader(blob(ShaderStage::Vertex, "VSJoints",
-                                        "#version 300 es\nlayout(location = 0) in uvec4 j;\nvoid main() { gl_Position = vec4(j); }\n",
+                                        "#version 300 es\nlayout(location = 0) in uvec4 j;\n"
+                                        "void main() { gl_Position = vec4(j); }\n",
                                         {}, {{0, "JOINTS0", "uint32x4"}})));
     pd.vertexLayout.buffers = {{16, false}};
     pd.vertexLayout.attributes = {{"JOINTS0", Format::RGBA32_FLOAT, 0, 0}};
@@ -774,11 +833,83 @@ TEST_CASE("gles: a draw without its bind group and a draw that samples its own t
     CHECK(r.dev->validationErrorCount() == 2);
 }
 
-TEST_CASE("gles: a texture made after another was destroyed is bound and rendered to, whatever name GL gives it") {
+TEST_CASE("gles: a draw that samples its own target is skipped and reported also when an earlier pass bound the group") {
     Rig r;
     const PipelineHandle copy = ok(r.dev->createGraphicsPipeline(r.desc(kImagePs, imageResources())));
-    const PipelineHandle red = ok(r.dev->createGraphicsPipeline(r.desc(kPsHead + "void main() { color = vec4(1, 0, 0, 1); }\n")));
-    const PipelineHandle green = ok(r.dev->createGraphicsPipeline(r.desc(kPsHead + "void main() { color = vec4(0, 1, 0, 1); }\n")));
+    const TextureHandle a = r.texture(), b = r.texture(), c = r.texture();
+    r.draw(b, r.solid("0, 1, 0, 1"));
+    r.draw(a, copy, r.imageGroup(copy, b));
+    for (const TextureHandle target : {b, c}) { // pipeline and group stay set over the passes of a frame
+        r.begin(target);
+        r.cmd->draw(3, 1, 0, 0);
+        r.cmd->endRenderPass();
+        CHECK(r.dev->validationErrorCount() == 1); // of the pass into b
+    }
+    const auto s = r.submit();
+    REQUIRE_FALSE(s);
+    CHECK(s.error().exitCode == kExitValidation);
+    CHECK(s.error().message.find("attachment of the open pass") != std::string::npos);
+}
+
+TEST_CASE("gles: generateMips after a draw in the same frame makes the levels of its own texture") {
+    Rig r;
+    TextureDesc td;
+    td.width = td.height = 16;
+    td.mipLevels = 5;
+    td.usage = TextureUsage::RenderTarget | TextureUsage::Sampled | TextureUsage::GenerateMips | TextureUsage::CopySrc |
+               TextureUsage::CopyDst;
+    const std::vector<std::byte> white(16 * 16 * 4, std::byte{255}), black(8 * 8 * 4, std::byte{0});
+    std::vector<SubresourceData> init(td.mipLevels, SubresourceData{black});
+    init[0].data = white;
+    const TextureHandle first = ok(r.dev->createTexture(td, init)), second = ok(r.dev->createTexture(td, init));
+    const PipelineHandle pair = ok(r.dev->createGraphicsPipeline(r.desc(kPairPs, pairResources())));
+    r.draw(r.texture(), pair, r.pairGroup(pair, first, second)); // leaves unit 1 active, `first` at unit 0
+    r.cmd->generateMips(first);
+    REQUIRE(r.submit());
+    for (uint32_t mip = 1; mip < td.mipLevels; ++mip) {
+        CAPTURE(mip);
+        const auto isAll = [&](TextureHandle t, std::byte value) {
+            return std::ranges::all_of(ok(r.dev->readbackSubresource(t, mip, 0)), [&](std::byte b) { return b == value; });
+        };
+        CHECK(isAll(first, std::byte{255}));
+        CHECK(isAll(second, std::byte{0}));
+    }
+    CHECK(r.dev->validationErrorCount() == 0);
+}
+
+TEST_CASE("gles: a texture that has the GL name of a destroyed one is bound and rendered to in the same frame") {
+    Rig r;
+    const auto boundName = [&] { return glesInteger(*r.dev, 0x8069); }; // GL_TEXTURE_BINDING_2D: createTexture leaves it bound
+    const PipelineHandle pair = ok(r.dev->createGraphicsPipeline(r.desc(kPairPs, pairResources())));
+    const PipelineHandle red = r.solid("1, 0, 0, 1"), green = r.solid("0, 1, 0, 1"), blue = r.solid("0, 0, 1, 1");
+    const TextureHandle before = r.texture(), after = r.texture(), keep = r.texture();
+    TextureHandle source = r.texture();
+    const int name = boundName();
+    const BindGroupHandle keepGroup = r.pairGroup(pair, keep, keep);
+    r.draw(keep, red);
+    r.draw(source, green);
+    r.draw(before, pair, r.pairGroup(pair, keep, source)); // `source` is at unit 1: createTexture uses unit 0 only
+    r.cmd->setBindGroup(2, keepGroup);                     // the list lets `source` go, unit 1 still has it
+    r.dev->destroy(source);
+    bool reused = false;
+    for (int i = 0; i < 64 && !reused; ++i) {
+        source = r.texture();
+        reused = boundName() == name;
+    }
+#ifdef _WIN32
+    REQUIRE(reused); // without it the case shows nothing about the caches. Emscripten never gives a name out again
+#endif
+    r.draw(source, blue);
+    r.draw(after, pair, r.pairGroup(pair, keep, source));
+    REQUIRE(r.submit());
+    CHECK(r.pixel(before, 9, 9) == Pixel{255, 255, 0, 255});
+    CHECK(r.pixel(after, 9, 9) == Pixel{255, 0, 255, 255});
+}
+
+TEST_CASE("gles: a texture that is destroyed in the frame that samples it is drawn, and so is the one made after it") {
+    Rig r;
+    const PipelineHandle copy = ok(r.dev->createGraphicsPipeline(r.desc(kImagePs, imageResources())));
+    const PipelineHandle red = r.solid("1, 0, 0, 1"), green = r.solid("0, 1, 0, 1");
     const TextureHandle target = r.texture();
     TextureHandle source = r.texture();
     r.draw(source, red);
@@ -791,6 +922,45 @@ TEST_CASE("gles: a texture made after another was destroyed is bound and rendere
     r.draw(target, copy, r.imageGroup(copy, source));
     REQUIRE(r.submit());
     CHECK(r.pixel(target, 9, 9) == kGreen);
+}
+
+TEST_CASE("gles: a clear of an integer target stores the whole numbers of the clear colour") {
+    Rig r;
+    const TextureHandle colour = r.texture();
+    for (const Format format : {Format::R32_UINT, Format::RG32_UINT, Format::RGBA32_UINT, Format::RGBA16_UINT,
+                                Format::RGBA8_UINT, Format::R32_SINT, Format::RGBA32_SINT}) {
+        const std::string formatName = toString(format);
+        CAPTURE(formatName);
+        REQUIRE(r.dev->caps().format(format).render);
+        TextureDesc td;
+        td.width = td.height = kSize;
+        td.format = format;
+        td.usage = TextureUsage::RenderTarget | TextureUsage::CopySrc;
+        const TextureHandle numbers = ok(r.dev->createTexture(td));
+        RenderPassDesc rp; // next to a target of another kind
+        rp.colors.push_back({colour, LoadOp::Clear, StoreOp::Store, {0, 1, 0, 1}});
+        rp.colors.push_back({numbers, LoadOp::Clear, StoreOp::Store, {7, -5, 200, 300}});
+        ICommandList& cmd = r.dev->beginFrame();
+        cmd.beginRenderPass(rp);
+        cmd.endRenderPass();
+        REQUIRE(r.submit());
+        const bool isSigned = format == Format::R32_SINT || format == Format::RGBA32_SINT;
+        // As D3D: a number outside the range of the format is the nearest one inside.
+        const int64_t want[4] = {7, isSigned ? -5 : 0, 200, format == Format::RGBA8_UINT ? 255 : 300};
+        const auto bytes = ok(r.dev->readbackSubresource(numbers, 0, 0));
+        const bool one = format == Format::R32_UINT || format == Format::R32_SINT;
+        const size_t components = one ? 1 : format == Format::RG32_UINT ? 2 : 4;
+        const size_t size = bytes.size() / (size_t(kSize) * kSize * components);
+        size_t wrong = 0;
+        for (size_t i = 0; i < bytes.size() / size; ++i) {
+            uint32_t v = 0; // little endian
+            std::memcpy(&v, bytes.data() + i * size, size);
+            wrong += (isSigned ? int64_t(int32_t(v)) : int64_t(v)) != want[i % components] ? 1u : 0u;
+        }
+        CHECK(wrong == 0);
+        CHECK(r.pixel(colour, 63, 63) == kGreen);
+    }
+    CHECK(r.dev->validationErrorCount() == 0);
 }
 
 TEST_CASE("gles: a clear does not obey the scissor, the colour mask or the depth mask of the draw before it") {

@@ -46,9 +46,9 @@ struct GlesFeatures {
     bool compute = false, storage = false; // the shaders for them (glsl-es320) need the whole of OpenGL ES 3.2
     StorageLimits storageBlocks;
     uint32_t storageBindings = 0;
-    bool colorFloat = false, floatBlend = false, floatLinear = false, anisotropy = false, timerQuery = false, debugOutput = false,
-         clipControl = false;
+    bool colorFloat = false, floatLinear = false, anisotropy = false, timerQuery = false, debugOutput = false, clipControl = false;
     bool bc = false, bc6h7 = false, etc2 = false, astc = false;
+    bool floatBlend = false; // blending into 32-bit float targets
 };
 
 // Formats (GlesResources.cpp).
@@ -186,7 +186,10 @@ public:
     void program(GLuint name);
     void vertexArray(GLuint name);
     void framebuffer(GLuint name); // draw and read
-    void texture(uint32_t unit, GLenum target, GLuint name);
+    void texture(uint32_t unit, GLenum target, GLuint name); // for a draw; another unit may be the active one after it
+    // For a call that names the target and works on the active unit (glTexStorage2D, glGenerateMipmap): makes `name` its texture
+    // and unit 0 the active one.
+    void textureToEdit(GLenum target, GLuint name);
     void sampler(uint32_t unit, GLuint name);
     void uniformBuffer(uint32_t binding, GLuint name, uint64_t offset, uint64_t size);
     void storageBuffer(uint32_t binding, GLuint name, uint64_t offset, uint64_t size);
@@ -215,6 +218,7 @@ private:
         uint64_t offset = 0, size = 0;
         bool operator==(const Range&) const = default;
     };
+    void activeUnit(uint32_t unit);
     void bufferRange(GLenum target, std::span<std::optional<Range>> ranges, uint32_t binding, const Range& range);
     const GlesProcs& gl_;
     // Empty = not known: the next call is made.
