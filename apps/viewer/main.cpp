@@ -72,7 +72,8 @@
 //                    layers.
 //   --no-interact    (plan F16 Task 7) does not start the behaviour graph; the Interact tab can. --layer does the same: the
 //                    layers and a graph cannot both own the pose.
-//   --screenshot     saves the last frame (read back from the swapchain back buffer before present).
+//   --screenshot     saves the last frame (read back from the swapchain back buffer before present). When it has no back buffer
+//                    (a Wayland compositor that is slow, or hides the window) it is drawn again, for at most 10 s.
 //   --script resize  drives the window over 60 frames: 800x600 -> 1x1 -> minimise -> restore -> 1280x720
 //                    (12 frames each) and logs the client size the window really got at every step.
 //   --script switch:<backend>@<frame>  (plan F7 Task 6, repeatable) switches the backend before that frame, as the
@@ -85,6 +86,9 @@
 //                    makes them. key: a name of eng::platform::Key, pressed and released (2 frames; no character is typed);
 //                    click: the left button (move, press, release); drag: the same with 6 moves in between (9 frames).
 //                    Positions are client pixels.
+//   --script rightdrag:<x0>,<y0>,<x1>,<y1>@<frame>, wheel:<x>,<y>,<notches>@<frame>, type:<text>@<frame>  (plan F12 Task 10)
+//                    the right button; the wheel (2 frames; notches > 0 zoom in); characters without keys, printable ASCII,
+//                    one per frame.
 //   --script drop:<file>@<frame>       (plan F12 Task 9) as if the file were dropped onto the window.
 //                    Several actions go into one --script with ';' between them.
 //   --marked-input   (tests) takes only the mouse messages that the test marks (WindowDesc::markedMouseOnly), so the real
@@ -161,7 +165,7 @@ struct ScriptStep {
     std::string value; // the backend's name, the PNG path or the file
     int frame = 0;
 };
-// One event of `key:`, `click:` or `drag:` (plan F12 Task 9).
+// One event of `key:`, `click:`, `drag:` (plan F12 Task 9), `rightdrag:`, `wheel:` or `type:` (Task 10).
 struct ScriptInput {
     int frame = 0;
     eng::platform::InputEvent event;
@@ -204,7 +208,8 @@ void printUsage(std::ostream& os) {
           "         [--no-interact] [--marked-input] [<file.gltf|.glb>]\n"
           "  viewer --compare <backendA>,<backendB> [--compare-out <png>] [options without --backend, --screenshot, --script]\n"
           "script actions: resize, switch:<backend>@<frame>, shot:<png>@<frame>, key:<name>@<frame>, click:<x>,<y>@<frame>,\n"
-          "                drag:<x0>,<y0>,<x1>,<y1>@<frame>, drop:<file>@<frame>\n"
+          "                drag:<x0>,<y0>,<x1>,<y1>@<frame>, rightdrag:<x0>,<y0>,<x1>,<y1>@<frame>,\n"
+          "                wheel:<x>,<y>,<notches>@<frame>, type:<text>@<frame>, drop:<file>@<frame>\n"
           "--gpu-validation adds GPU-based validation to the D3D12 debug layer (slow)\n"
           "--backend defaults to r.RHI.PreferredBackend (ini / user ini) when that is set\n"
           "scenes: builtin:triangle, builtin:textured-cube (default), builtin:pbr-spheres, <file>.gltf / .glb\n"
@@ -268,7 +273,7 @@ std::vector<int> parseInts(std::string_view s, size_t count) {
 // The actions of one --script value. A ';' ends an action only when another one follows, so that a path may have one.
 std::vector<std::string> splitScript(const std::string& v) {
     const auto isAction = [](std::string_view s) {
-        for (const std::string_view kind : {"switch:", "shot:", "key:", "click:", "drag:", "drop:", "resize;"}) {
+        for (const std::string_view kind : {"switch:", "shot:", "key:", "click:", "drag:", "rightdrag:", "wheel:", "type:", "drop:", "resize;"}) {
             if (s.starts_with(kind)) {
                 return true;
             }
@@ -301,7 +306,8 @@ bool parseScriptAction(const std::string& action, Options& o) {
         return false;
     };
     const char* const kActions = "resize, switch:<backend>@<frame>, shot:<png>@<frame>, key:<name>@<frame>, click:<x>,<y>@<frame>, "
-                                 "drag:<x0>,<y0>,<x1>,<y1>@<frame>, drop:<file>@<frame>";
+                                 "drag:<x0>,<y0>,<x1>,<y1>@<frame>, rightdrag:<x0>,<y0>,<x1>,<y1>@<frame>, "
+                                 "wheel:<x>,<y>,<notches>@<frame>, type:<text>@<frame>, drop:<file>@<frame>";
     const size_t colon = action.find(':'), at = action.rfind('@');
     const std::string kind = colon == std::string::npos ? std::string() : action.substr(0, colon);
     const auto frame = at == std::string::npos ? std::nullopt : parseInt(action.substr(at + 1), 0, 10'000'000);
@@ -336,8 +342,21 @@ bool parseScriptAction(const std::string& action, Options& o) {
         }
         return true;
     }
-    const std::vector<int> p = parseInts(value, kind == "click" ? 2 : 4);
-    if ((kind != "click" && kind != "drag") || p.empty()) {
+    if (kind == "type") {
+        for (const char c : value) {
+            if (c < ' ' || c > '~') {
+                return fail("only printable ASCII characters");
+            }
+            InputEvent e;
+            e.type = InputEvent::Type::Char;
+            e.ch = static_cast<uint32_t>(c);
+            add(e);
+        }
+        return true;
+    }
+    const bool wheel = kind == "wheel", right = kind == "rightdrag", drag = right || kind == "drag";
+    const std::vector<int> p = parseInts(value, drag ? 4 : wheel ? 3 : 2);
+    if ((!drag && !wheel && kind != "click") || p.empty()) {
         return fail(kActions);
     }
     const auto move = [&](int x, int y) {
@@ -349,12 +368,20 @@ bool parseScriptAction(const std::string& action, Options& o) {
     const auto button = [&](bool down) {
         InputEvent e;
         e.type = InputEvent::Type::MouseButton;
+        e.button = right ? 1 : 0;
         e.down = down;
         add(e);
     };
     move(p[0], p[1]);
+    if (wheel) {
+        InputEvent e;
+        e.type = InputEvent::Type::MouseWheel;
+        e.y = static_cast<float>(p[2]);
+        add(e);
+        return true;
+    }
     button(true);
-    for (int i = 1; kind == "drag" && i <= 6; ++i) {
+    for (int i = 1; drag && i <= 6; ++i) {
         move(p[0] + (p[2] - p[0]) * i / 6, p[1] + (p[3] - p[1]) * i / 6);
     }
     button(false);
@@ -1089,12 +1116,20 @@ int run(const std::vector<std::string>& args) {
         bool firstShown = false;
         bool f12 = false;
         const int total = opts->frames.value_or(-1);
+        // A frame that a screenshot needs may have no back buffer (acquireNextImage on Wayland). It is drawn again then, without its
+        // script steps and at the same time of the animation clock.
+        bool again = false;
+        std::optional<std::chrono::steady_clock::time_point> againUntil;
         for (int frame = 0; total < 0 || frame < total; ++frame) {
+            const bool repeated = std::exchange(again, false);
+            if (!repeated) {
+                againUntil.reset();
+            }
             host->window->pollEvents();
             if (host->window->shouldClose()) {
                 break;
             }
-            if (opts->scriptResize) {
+            if (opts->scriptResize && !repeated) {
                 const char* step = nullptr;
                 if (frame == 0) {
                     host->window->setClientSize(800, 600);
@@ -1119,7 +1154,7 @@ int run(const std::vector<std::string>& args) {
             }
             std::vector<eng::platform::InputEvent> events = host->window->takeEvents();
             for (const ScriptInput& input : opts->scriptInput) {
-                if (input.frame == frame) {
+                if (input.frame == frame && !repeated) {
                     events.push_back(input.event);
                 }
             }
@@ -1134,7 +1169,7 @@ int run(const std::vector<std::string>& args) {
             // Drag-and-drop (plan F3 Task 8): the last dropped .gltf / .glb replaces the scene.
             std::vector<std::string> droppedFiles = host->window->takeDroppedFiles();
             for (const ScriptStep& step : opts->script) {
-                if (step.kind == ScriptStep::Kind::Drop && step.frame == frame) {
+                if (step.kind == ScriptStep::Kind::Drop && step.frame == frame && !repeated) {
                     droppedFiles.push_back(step.value);
                 }
             }
@@ -1182,7 +1217,7 @@ int run(const std::vector<std::string>& args) {
             // Plan F7 Task 6: before the frame, never while minimised (a minimised window has no size to recreate).
             // Without a scene (the first file still loads) the request waits.
             for (const ScriptStep& step : opts->script) {
-                if (step.kind == ScriptStep::Kind::Switch && step.frame == frame) {
+                if (step.kind == ScriptStep::Kind::Switch && step.frame == frame && !repeated) {
                     ui.requestedBackend = compiledBackend(step.value);
                 }
             }
@@ -1260,7 +1295,7 @@ int run(const std::vector<std::string>& args) {
                 eng::viewer::drawAnimationPanel(*host->renderer, scene, anim, float(ws.width), float(ws.height));
             }
             // The animation clock (plan F4 Task 7): with --frames a fixed 1/60 s per frame, else real time.
-            if (anim.playing && scene) {
+            if (anim.playing && scene && !repeated) {
                 if (opts->frames) {
                     anim.clock = anim.playStart + static_cast<double>(++anim.playedFrames) / 60.0;
                 } else {
@@ -1279,8 +1314,10 @@ int run(const std::vector<std::string>& args) {
             const bool lastFrame = total > 0 && frame == total - 1;
             const auto shot = std::find_if(opts->script.begin(), opts->script.end(),
                                            [&](const ScriptStep& step) { return step.kind == ScriptStep::Kind::Shot && step.frame == frame; });
-            const bool shoot = (lastFrame && !opts->screenshot.empty()) || f12 || shot != opts->script.end();
+            const bool planned = (lastFrame && !opts->screenshot.empty()) || shot != opts->script.end();
+            const bool shoot = planned || f12;
             if (shoot) {
+                (void)host->renderer->readback(); // a request that no frame answered in time: not this frame
                 host->renderer->requestCapture();
             }
             const auto f0 = std::chrono::steady_clock::now();
@@ -1290,9 +1327,9 @@ int run(const std::vector<std::string>& args) {
                 break;
             }
             if (shoot) {
-                f12 = false;
                 auto img = host->renderer->readback();
                 if (img) {
+                    f12 = false;
                     const fs::path out =
                         lastFrame && !opts->screenshot.empty() ? eng::golden::fromUtf8(opts->screenshot)
                         : shot != opts->script.end()
@@ -1303,7 +1340,7 @@ int run(const std::vector<std::string>& args) {
                         break;
                     }
                     screenshotTaken = screenshotTaken || lastFrame;
-                } // no captured frame (zero-size swapchain this frame): nothing to save
+                } // else F12: the next frame
             }
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - f0).count();
             stats.push(dt * 1000.0f);

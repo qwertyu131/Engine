@@ -138,10 +138,11 @@ jobs:
         run: |
           mkdir -p viewer-out
           xvfb-run -a -s "-screen 0 1280x720x24 -noreset -fbdir $PWD/viewer-out" bash -c '
-            bash scripts/ci/check_viewer_linux.sh x11 build/linux-clang/apps/viewer/Debug/viewer viewer-out; code=$?
+            bash scripts/ci/check_viewer_linux.sh x11 build/linux-clang/apps/viewer/Debug/viewer viewer-out 2>&1 | tee viewer-x11.log
+            code=${PIPESTATUS[0]}
             ctest --preset linux-clang -C Debug -R "^viewer\." -E "^viewer\.resize\." --test-output-size-passed 65536 \
               --output-junit "$PWD/junit-viewer.xml" || code=1
-            exit "$code"' 2>&1 | tee viewer-x11.log
+            exit "$code"' 2>&1 | tee ctest-viewer.log
       - name: Viewer on X11 with the window manager openbox (minimise)
         if: ${{ !cancelled() && steps.viewer.outcome == 'success' }}
         shell: bash
@@ -156,7 +157,7 @@ jobs:
             ctest --preset linux-clang -C Debug -R "^viewer\.resize\." --test-output-size-passed 65536 \
               --output-junit "$PWD/junit-viewer-wm.xml"; code=$?
             kill "$wm"; wait "$wm"
-            exit "$code"' 2>&1 | tee viewer-x11-wm.log
+            exit "$code"' 2>&1 | tee ctest-viewer-wm.log
       - name: Viewer on Wayland, under weston without a screen
         if: ${{ !cancelled() && steps.viewer.outcome == 'success' }}
         shell: bash
@@ -171,16 +172,17 @@ jobs:
           bash scripts/ci/check_viewer_linux.sh wayland build/linux-clang/apps/viewer/Debug/viewer viewer-out "$pid" \
             2>&1 | tee viewer-wayland.log || code=$?
           ctest --preset linux-clang -C Debug -R '^viewer\.' --test-output-size-passed 65536 \
-            --output-junit "$PWD/junit-viewer-wayland.xml" 2>&1 | tee -a viewer-wayland.log || code=$?
+            --output-junit "$PWD/junit-viewer-wayland.xml" 2>&1 | tee ctest-viewer-wayland.log || code=$?
           kill "$pid"; wait "$pid" || true
           exit "$code"
       - name: What the viewer printed (readable without a login)
         if: ${{ !cancelled() && steps.viewer.outcome == 'success' }}
         shell: bash
         run: |
-          for f in viewer-x11.log viewer-x11-wm.log viewer-wayland.log; do
+          for f in viewer-x11.log viewer-wayland.log ctest-viewer.log ctest-viewer-wm.log ctest-viewer-wayland.log; do
             [ -e "$f" ] || continue
-            text=$(grep -vE '^\[info\] cvar|^ *$' "$f" | cut -c1-240 | tail -40)
+            text=$(grep -vE '^\[info\] cvar|^ *$|^(run|script|click|drag|wheel|key|chars|close): |^\[info\] (ini|vulkan|viewer): ' "$f" |
+              cut -c1-240 | tail -45)
             echo "::notice title=$f::${text//$'\n'/%0A}"
           done
       - name: Failed tests as annotations (readable without a login)
@@ -219,6 +221,7 @@ jobs:
             build.log
             ctest-x11*.log
             ctest-wayland.log
+            ctest-viewer*.log
             junit-x11*.xml
             junit-wayland.xml
             junit-viewer*.xml

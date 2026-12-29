@@ -48,7 +48,7 @@ if(NOT WIN32)
         endforeach()
         eng_viewer_window_test(viewer.console.vulkan console vulkan 200)
         eng_viewer_window_test(viewer.orbit orbit vulkan 622)
-        eng_viewer_window_test(viewer.dragdrop dragdrop vulkan 270)
+        eng_viewer_window_test(viewer.dragdrop dragdrop vulkan 270 --script-input) # XDND: unit.platform.x11
         eng_viewer_window_test(viewer.own_window own_window vulkan 250)
         eng_viewer_window_test(viewer.compare.window compare_window vulkan,vulkan 340)
     endif()
