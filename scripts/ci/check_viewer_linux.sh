@@ -3,13 +3,23 @@
 #
 # usage: check_viewer_linux.sh x11 <viewer> <out dir>       with an X server without a window manager, whose framebuffer file is
 #                                                           <out dir>/Xvfb_screen0 (Xvfb -fbdir <out dir>)
-#        check_viewer_linux.sh wayland <viewer> <out dir>   with a compositor at WAYLAND_DISPLAY
+#        check_viewer_linux.sh wayland <viewer> <out dir> <pid>   with a compositor at WAYLAND_DISPLAY, whose process is <pid>
 #
 # x11: a run with a screenshot; the frame counter (property _ENG_VIEWER_FRAMES) grows; the --compare window shows both images.
-# wayland: a run of 30 frames. Its last frame may be skipped (the swapchain waits 0.1 s for the compositor), so no screenshot.
+# wayland: a run of 30 frames; and a screenshot while the compositor stands still: the frames have no back buffer then (the
+# swapchain waits 0.1 s for the compositor), and the viewer has to draw the last one again when the compositor goes on.
 set -euo pipefail
 mode=$1 viewer=$2 out=$3
 mkdir -p "$out"
+log() { # <file> <pattern>: until the viewer $pid has logged it; at most 60 s
+  local i
+  for ((i = 0; i < 600; i++)); do
+    grep -q "$2" "$1" 2> /dev/null && return 0
+    kill -0 "$pid" 2> /dev/null || break
+    sleep 0.1
+  done
+  grep -q "$2" "$1" || { echo "check_viewer_linux.sh: $1 has no '$2'" >&2; return 1; }
+}
 trap 'code=$?; [ "$code" = 0 ] || tail -n 5 "$out"/*.log' EXIT # what a run in the background said
 
 finished() { # <log>: what every run must print
@@ -20,6 +30,19 @@ finished() { # <log>: what every run must print
 if [ "$mode" = wayland ]; then
   ENG_WINDOW_SYSTEM=wayland timeout 120 "$viewer" --backend vulkan --frames 30 2>&1 | tee "$out/wayland.log"
   finished "$out/wayland.log"
+
+  compositor=$4
+  trap 'code=$?; kill -CONT "$compositor"; [ "$code" = 0 ] || tail -n 5 "$out"/*.log' EXIT
+  ENG_WINDOW_SYSTEM=wayland timeout 120 "$viewer" --backend vulkan --frames 60 --screenshot "$out/wayland.png" \
+    > "$out/wayland-stopped.log" 2>&1 & pid=$!
+  log "$out/wayland-stopped.log" '^viewer: first frame presented$'
+  kill -STOP "$compositor"
+  log "$out/wayland-stopped.log" '^viewer: frame 59 had no back buffer: drawn again for the screenshot$'
+  kill -CONT "$compositor"
+  wait "$pid"
+  finished "$out/wayland-stopped.log"
+  test -s "$out/wayland.png"
+  echo "screenshot after a stopped compositor: $(grep -c 'had no back buffer' "$out/wayland-stopped.log") frame drawn again"
   exit 0
 fi
 

@@ -52,11 +52,11 @@ jobs:
           if-no-files-found: warn
 
   # The windows of engine/platform on their display servers (plan F12 Tasks 5 and 6) and the Vulkan swapchains in them (Task 7):
-  # then the viewer (Task 9), which needs the shaders and the sample models. The windows go first: a viewer that does not build
-  # does not hide them. The viewer's other tests come with Task 10.
+  # then the viewer (Tasks 9 and 10), which needs the shaders and the sample models. The windows go first: a viewer that does not
+  # build does not hide them.
   window:
     runs-on: ubuntu-26.04
-    timeout-minutes: 40 # about 8; the package snapshot alone took 27 in run 52411278734
+    timeout-minutes: 70 # about 8; the package snapshot alone took 27 in run 52411278734
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
@@ -134,39 +134,58 @@ jobs:
       - name: Viewer on X11, without a window manager
         if: ${{ !cancelled() && steps.viewer.outcome == 'success' }}
         shell: bash
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: |
           mkdir -p viewer-out
           xvfb-run -a -s "-screen 0 1280x720x24 -noreset -fbdir $PWD/viewer-out" bash -c '
             bash scripts/ci/check_viewer_linux.sh x11 build/linux-clang/apps/viewer/Debug/viewer viewer-out; code=$?
-            ctest --preset linux-clang -C Debug -R "^viewer\." --test-output-size-passed 65536 --output-junit "$PWD/junit-viewer.xml" || code=1
+            ctest --preset linux-clang -C Debug -R "^viewer\." -E "^viewer\.resize\." --test-output-size-passed 65536 \
+              --output-junit "$PWD/junit-viewer.xml" || code=1
             exit "$code"' 2>&1 | tee viewer-x11.log
-      - name: Viewer on Wayland, under weston without a screen
+      - name: Viewer on X11 with the window manager openbox (minimise)
         if: ${{ !cancelled() && steps.viewer.outcome == 'success' }}
         shell: bash
         timeout-minutes: 5
+        run: |
+          xvfb-run -a -s "-screen 0 1600x1000x24 -noreset" bash -c '
+            openbox --sm-disable > openbox-viewer.log 2>&1 & wm=$!
+            for ((i = 0; i < 100; i++)); do
+              build/linux-clang/tests/unit/Debug/platform_unit_tests --needs-window-manager --count > /dev/null && break
+              sleep 0.1
+            done
+            ctest --preset linux-clang -C Debug -R "^viewer\.resize\." --test-output-size-passed 65536 \
+              --output-junit "$PWD/junit-viewer-wm.xml"; code=$?
+            kill "$wm"; wait "$wm"
+            exit "$code"' 2>&1 | tee viewer-x11-wm.log
+      - name: Viewer on Wayland, under weston without a screen
+        if: ${{ !cancelled() && steps.viewer.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 20
         run: |
           XDG_RUNTIME_DIR=$(mktemp -d) # mode 0700
           export XDG_RUNTIME_DIR
           weston --backend=headless --no-config --width=1280 --height=720 --socket=eng-test > weston-viewer.log 2>&1 & pid=$!
           for ((i = 0; i < 100; i++)); do [ -S "$XDG_RUNTIME_DIR/eng-test" ] && break; sleep 0.1; done
           code=0
-          WAYLAND_DISPLAY=eng-test bash scripts/ci/check_viewer_linux.sh wayland build/linux-clang/apps/viewer/Debug/viewer viewer-out \
+          export WAYLAND_DISPLAY=eng-test ENG_WINDOW_SYSTEM=wayland
+          bash scripts/ci/check_viewer_linux.sh wayland build/linux-clang/apps/viewer/Debug/viewer viewer-out "$pid" \
             2>&1 | tee viewer-wayland.log || code=$?
+          ctest --preset linux-clang -C Debug -R '^viewer\.' --test-output-size-passed 65536 \
+            --output-junit "$PWD/junit-viewer-wayland.xml" 2>&1 | tee -a viewer-wayland.log || code=$?
           kill "$pid"; wait "$pid" || true
           exit "$code"
       - name: What the viewer printed (readable without a login)
         if: ${{ !cancelled() && steps.viewer.outcome == 'success' }}
         shell: bash
         run: |
-          for f in viewer-x11.log viewer-wayland.log; do
+          for f in viewer-x11.log viewer-x11-wm.log viewer-wayland.log; do
             [ -e "$f" ] || continue
             text=$(grep -vE '^\[info\] cvar|^ *$' "$f" | cut -c1-240 | tail -40)
             echo "::notice title=$f::${text//$'\n'/%0A}"
           done
       - name: Failed tests as annotations (readable without a login)
         if: failure() && steps.x11.outcome != 'skipped'
-        run: for f in junit-x11.xml junit-x11-wm.xml junit-wayland.xml junit-viewer.xml; do [ ! -e "$f" ] || python3 scripts/ci_annotate_failures.py "$f"; done
+        run: for f in junit-x11.xml junit-x11-wm.xml junit-wayland.xml junit-viewer.xml junit-viewer-wm.xml junit-viewer-wayland.xml; do [ ! -e "$f" ] || python3 scripts/ci_annotate_failures.py "$f"; done
       - name: Enough tests, no unlisted skip
         if: ${{ !cancelled() && steps.x11.outcome != 'skipped' }}
         shell: bash
@@ -176,14 +195,19 @@ jobs:
             --allow-skip "unit.platform.x11_wm=there is no window manager in this step, the next one has openbox") || ok=1
           wm=$(python3 scripts/ci/check_junit.py junit-x11-wm.xml --min-tests 1) || ok=1
           wayland=$(python3 scripts/ci/check_junit.py junit-wayland.xml --min-tests 3) || ok=1
-          viewer=$(python3 scripts/ci/check_junit.py junit-viewer.xml --min-tests 1) || ok=1
+          viewer=$(python3 scripts/ci/check_junit.py junit-viewer.xml --min-tests 10) || ok=1
+          viewer_wm=$(python3 scripts/ci/check_junit.py junit-viewer-wm.xml --min-tests 1) || ok=1
+          viewer_wayland=$(python3 scripts/ci/check_junit.py junit-viewer-wayland.xml --min-tests 9 \
+            --allow-skip "viewer.own_window=nobody but the compositor can find a Wayland window or send it input" \
+            --allow-skip "viewer.compare.window=the window of --compare is an X11 window") || ok=1
           cases=$(grep -hoE '\[doctest\] (test cases|assertions):.*|automatic choice on this compositor: .*|RHI backend: .*|vulkan: swapchain .*' \
             junit-x11.xml junit-x11-wm.xml junit-wayland.xml)
-          for f in junit-x11.xml junit-wayland.xml junit-viewer.xml viewer-wayland.log; do # the swapchains are those of lavapipe
+          for f in junit-x11.xml junit-wayland.xml junit-viewer.xml junit-viewer-wm.xml junit-viewer-wayland.xml; do # the swapchains are those of lavapipe
             grep -qE '(RHI backend: vulkan \(adapter|viewer: backend vulkan:) .*llvmpipe' "$f" || { echo "::error title=window tests::no llvmpipe in $f"; ok=1; }
           done
           vulkaninfo --summary 2>/dev/null | grep '^VK_LAYER_KHRONOS_validation ' || { echo "::error title=window tests::no validation layer"; ok=1; }
-          text=$(printf 'X11, no window manager: %s\nX11, openbox: %s\nWayland, weston: %s\nviewer: %s\n%s' "$x11" "$wm" "$wayland" "$viewer" "$cases")
+          text=$(printf 'X11, no window manager: %s\nX11, openbox: %s\nWayland, weston: %s\nviewer on X11: %s\nviewer, openbox: %s\nviewer on Wayland: %s\n%s' \
+            "$x11" "$wm" "$wayland" "$viewer" "$viewer_wm" "$viewer_wayland" "$cases")
           printf '%s\n' "$text"
           echo "::notice title=window tests::${text//$'\n'/%0A}"
           exit "$ok"
@@ -197,10 +221,10 @@ jobs:
             ctest-wayland.log
             junit-x11*.xml
             junit-wayland.xml
-            junit-viewer.xml
+            junit-viewer*.xml
             viewer-*.log
             viewer-out
-            openbox.log
+            openbox*.log
             weston*.log
           if-no-files-found: warn
 

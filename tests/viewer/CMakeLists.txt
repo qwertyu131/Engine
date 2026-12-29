@@ -2,8 +2,7 @@
 # viewer.timeline.{vulkan,d3d11}; plan F6 Task 9: viewer.material.{vulkan,d3d11}; plan F6b Task 5:
 # viewer.splats.{vulkan,d3d11,d3d12}; plan F16 Task 7: viewer.interact.{vulkan,d3d11,d3d12}; plan F8 Task 13:
 # viewer.compare.*, viewer.post.{vulkan,d3d11,d3d12}; plan F4 Task 7:
-# viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers; plan F12 Task 9: viewer.script_input.vulkan, the only
-# one on Linux before Task 10), driven by
+# viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers; plan F12 Task 9: viewer.script_input.vulkan), driven by
 # tests/viewer/run_viewer.py (pixel checks on the screenshots; a run that does not exit within 60 s is
 # reported as a hang, never killed). The viewer opens a real window on the desktop.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -32,8 +31,28 @@ if(ENG_RHI_VULKAN)
                      --work "${CMAKE_CURRENT_BINARY_DIR}/script_input_vulkan")
     set_tests_properties(viewer.script_input.vulkan PROPERTIES TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77 LABELS window)
 endif()
+# Plan F12 Task 10, Linux: the window system is that of the environment (engine/Window.h), and CI runs the list once on X11 and
+# once on Wayland, where own_window and compare.window are skipped (run_viewer.py says why). resize needs a window manager on X11,
+# which minimises the window. The other checks below run on Windows only.
 if(NOT WIN32)
-    return() # the other checks drive the window with Win32 messages (Task 10)
+    if(ENG_RHI_VULKAN)
+        function(eng_viewer_window_test name check backend timeout)
+            add_test(NAME ${name}
+                     COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                             --viewer "${eng_viewer_exe}" --backend ${backend} --check ${check}
+                             --work "${CMAKE_CURRENT_BINARY_DIR}/${check}" ${ARGN})
+            set_tests_properties(${name} PROPERTIES TIMEOUT ${timeout} RUN_SERIAL TRUE SKIP_RETURN_CODE 77 LABELS window)
+        endfunction()
+        foreach(check frames resize ui click glb)
+            eng_viewer_window_test(viewer.${check}.vulkan ${check} vulkan 150)
+        endforeach()
+        eng_viewer_window_test(viewer.console.vulkan console vulkan 200)
+        eng_viewer_window_test(viewer.orbit orbit vulkan 622)
+        eng_viewer_window_test(viewer.dragdrop dragdrop vulkan 270)
+        eng_viewer_window_test(viewer.own_window own_window vulkan 250)
+        eng_viewer_window_test(viewer.compare.window compare_window vulkan,vulkan 340)
+    endif()
+    return()
 endif()
 foreach(b IN LISTS eng_viewer_backends)
     foreach(check frames resize ui click glb)
