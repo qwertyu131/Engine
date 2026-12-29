@@ -24,6 +24,17 @@ Declarations are only added. One version for the first merge of the three phases
 | `platform::WindowDesc::system` | the window system to use; on Windows any other than Win32 is Error{2} |
 | comment of `rhi::Backend`: the numbers of `GLES`, `WebGPU` and `Metal` are reserved | the phases may finish in any order; a host must not use a `Backend` as a dense index |
 
+### F12 Tasks 5 to 10: windows on Linux
+
+No declaration differs from Task 1. What these calls do on Linux is new:
+
+| Change | Why |
+|---|---|
+| `platform::Window::create` makes an X11 or a Wayland window. `WindowDesc::system` chooses, then the variable `ENG_WINDOW_SYSTEM` (`x11`, `wayland`), then the desktop; docs/linux.md has the rules | there was no window on Linux |
+| `WindowDesc::markedMouseOnly` is Error{2} outside Windows | it filters Win32 messages |
+| comments of `Window.h` name what Wayland cannot do: `position()` is {0, 0}, `restore()` has no effect, `minimized()` follows the compositor | the protocol has no such requests |
+| `Renderer` presents to such a window (Vulkan), and `beginUi` works there | a frame that the compositor does not want has no back buffer, as one of a minimised window on Windows |
+
 ### F10 Task 2: the seam for WebGPU and OpenGL ES
 
 | Change | Why |
