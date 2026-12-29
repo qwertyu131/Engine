@@ -1183,8 +1183,8 @@ class FilterFakeRun(KeysFakeRun):
         return res
 
 
-class FilterTest(unittest.TestCase):
-    """Plan F12 Task 8: --backends, --only and --adapter-overrides (the committed goldens on lavapipe)."""
+class FilterBase(unittest.TestCase):
+    """Runs run_golden.main() on a phase "fx" of its own."""
 
     LAVAPIPE = {"vulkan": ("llvmpipe (LLVM 21.1.8, 256 bits)", "1.4.335"), "d3d11": ("llvmpipe", "11_1")}
 
@@ -1232,6 +1232,10 @@ class FilterTest(unittest.TestCase):
 
     def names(self, res: dict) -> list[str]:
         return [c["name"] for c in res["cases"]]
+
+
+class FilterTest(FilterBase):
+    """Plan F12 Task 8: --backends, --only and --adapter-overrides (the committed goldens on lavapipe)."""
 
     def test_backends_filter_lists_what_was_not_run(self):
         fake = FilterFakeRun()
@@ -1353,6 +1357,110 @@ class FilterTest(unittest.TestCase):
         self.assertEqual((rc, res), (0, expected), log)
         self.assertIn("hash baseline not compared: adapter GPU X; vulkan 1.4.1; d3d11 11_1 != ", log)
         self.assertNotIn("notRun", log)
+
+
+class PixelFakeRun(HashFakeRun):
+    """HashFakeRun whose golden reads the two images of a batch case, as the real one does: "flipMean" is the mean over the
+    pixels of the largest channel difference / 255. A missing image and different channel counts fail, too."""
+
+    def __call__(self, cmd, **kw):
+        res = super().__call__(cmd, **kw)
+        if cmd[0] == "golden":
+            manifest = Path(cmd[cmd.index("--manifest") + 1])
+            batch = {c["name"]: c for c in json.loads(manifest.read_text(encoding="utf-8"))["cases"]}
+            results = Path(cmd[cmd.index("--out") + 1], "results.json")
+            data = json.loads(results.read_text(encoding="utf-8"))
+            for c in data["cases"]:
+                b = batch[c["name"]]
+                files = [manifest.parent / b[k] for k in ("test", "ref")]
+                c.update(flipMean=None, thresholdFlip=b.get("thresholdFlip", 0.05), test=b["test"], ref=b["ref"])
+                if not all(f.is_file() for f in files):
+                    c.update(status="FAIL", reason="missing-test")
+                elif files[0].read_bytes()[25] != files[1].read_bytes()[25]:
+                    c.update(status="FAIL", reason="size-mismatch", detail="channel mismatch")
+                else:
+                    (w, h, a), (_, _, r) = (rg.decode_png(f.read_bytes()) for f in files)
+                    c["flipMean"] = sum(max(abs(a[p + k] - r[p + k]) for k in range(4)) for p in range(0, len(a), 4)) / 255 / (w * h)
+                    if c["flipMean"] > c["thresholdFlip"]:
+                        c.update(status="FAIL", reason="over-threshold", detail="flipMean over threshold")
+                res.returncode |= c["status"] == "FAIL"
+            results.write_text(json.dumps(data), encoding="utf-8")
+        return res
+
+
+class IgnoreOneStepTest(FilterBase):
+    """Plan F12, "Task 8 accepted": an override with "ignoreOneStep" compares the mean FLIP without the one-step differences
+    with the threshold that the case has everywhere."""
+
+    REF = bytes([100, 100, 100, 255]) * 16
+    RULE = {"ignoreOneStep": True, "measuredFlip": 0.003, "thresholdReason": "a tie"}
+
+    def one(self, test: bytes, rule: dict | None = None, threshold=0.002, **kw) -> tuple[int, dict, str]:
+        """A run of one 4 x 4 case whose reference is REF; one step on every pixel is 1 / 255 = 0.0039."""
+        (self.golden_dir / "fx" / "ref.png").write_bytes(png_rgba(4, 4, self.REF))
+        fake = PixelFakeRun(**{"pixels": {"a.vulkan": test}, "identity": self.LAVAPIPE, **kw})
+        rc, res, log = self.main([render_case("a.vulkan", thresholdFlip=threshold)], fake, "--adapter-overrides",
+                                 self.overrides({"fx:a.vulkan": rule or self.RULE}))
+        return rc, (res["cases"] or [{}])[0], log
+
+    def change(self, pixels: int, *steps: int) -> bytes:
+        return bytes(v + (steps[i % 4] if i < pixels * 4 else 0) for i, v in enumerate(self.REF))
+
+    def test_one_step_everywhere_passes_and_its_share_and_the_raw_flip_are_printed(self):
+        rc, case, log = self.one(self.change(12, 1, -1, 1, 0))
+        self.assertEqual((rc, case["status"], case["reason"], case["thresholdFlip"]), (0, "PASS", "ok", 0.002), log)
+        self.assertAlmostEqual(case["flipMean"], 0.75 / 255)  # the raw value
+        self.assertEqual((case["flipWithoutOneStep"], case["oneStepShare"], case["thresholdReason"]), (0.0, 0.75, "a tie"))
+        self.assertTrue(case["test"].endswith("render/a.vulkan.png"))  # the report shows the render
+        line = "one-step differences ignored: 75.00 % of the pixels; mean FLIP 0.00294 with them, 0.00000 without, threshold 0.002"
+        self.assertEqual(case["detail"], line)
+        self.assertIn(f"run_golden: case 'a.vulkan': {line}", log)
+
+    def test_two_steps_over_the_own_threshold_fail(self):
+        for steps in ((2, 0, 0, 0), (1, 1, -2, 0), (0, 0, 0, -2)):
+            rc, case, log = self.one(self.change(8, *steps))
+            self.assertEqual((rc, case["status"], case["reason"]), (1, "FAIL", "over-threshold"), log)
+            self.assertAlmostEqual(case["flipWithoutOneStep"], 1 / 255)
+        rc, case, log = self.one(self.change(2, 2, 0, 0, 0))  # below the threshold, as on every adapter
+        self.assertEqual((rc, case["status"]), (0, "PASS"), log)
+
+    def test_one_step_hides_no_larger_difference(self):
+        test = bytearray(self.change(16, 0, 1, 0, 0))
+        test[0:4] = bytes([140, 101, 100, 255])
+        rc, case, log = self.one(bytes(test))
+        self.assertEqual((rc, case["reason"], case["oneStepShare"]), (1, "over-threshold", 15 / 16), log)
+        self.assertAlmostEqual(case["flipWithoutOneStep"], 40 / 255 / 16)
+
+    def test_another_adapter_does_not_ignore_a_step(self):
+        rc, case, log = self.one(self.change(16, 1, 0, 0, 0), identity=None)
+        self.assertEqual((rc, case["status"]), (1, "FAIL"), log)
+        self.assertNotIn("flipWithoutOneStep", case)
+        self.assertNotIn("one-step", log)
+
+    def test_a_failure_that_is_no_difference_stays(self):
+        rc, case, log = self.one(self.REF, exits={"a.vulkan": 4})
+        self.assertEqual((rc, case["status"]), (1, "FAIL"), log)
+        self.assertIn("headless exited 4", case["detail"])
+
+    def test_the_helper_leaves_no_case_and_no_old_file(self):
+        self.one(self.change(16, 1, 0, 0, 0))
+        out = self.tmp / "out"
+        (out / "a.vulkan.withoutOneStep.diff.png").write_bytes(b"old")
+        self.assertTrue((out / "render" / "a.vulkan.withoutOneStep.png").is_file())
+        rc, res, log = self.main([render_case("a.vulkan")], FilterFakeRun(), "--only", "a.vulkan")
+        self.assertEqual((rc, self.names(res)), (0, ["a.vulkan"]), log)
+        self.assertEqual([p.name for p in out.rglob("*withoutOneStep*")], [])
+
+    def test_the_rule_and_a_wider_threshold_exclude_each_other(self):
+        bad = [({"thresholdFlip": 0.004}, "'ignoreOneStep' and 'thresholdFlip' exclude each other"),
+               ({"ignoreOneStep": False}, "'ignoreOneStep' must be true"), ({"ignoreOneStep": 1}, "'ignoreOneStep' must be true"),
+               ({"thresholdReason": " "}, "thresholdReason"), ({"measuredFlip": None}, "measuredFlip"),
+               ({"measuredFlip": 0.002}, "not over")]
+        for change, message in bad:
+            for identity in (None, self.LAVAPIPE):
+                rc, _, log = self.one(self.REF, {**self.RULE, **change}, identity=identity)
+                self.assertEqual(rc, 2, (change, log))
+                self.assertIn(message, log)
 
 
 class AnimationCaseKeysTest(unittest.TestCase):

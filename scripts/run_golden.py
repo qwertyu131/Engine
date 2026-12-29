@@ -141,11 +141,17 @@ Part of a phase (plan F12 Task 8; not with --update-hashes or --mirror):
     "sameAs" / "differsFrom" case is left out. The expectedFail cap still counts the whole set (of these backends).
   - With one of these options a hashOnly case without probes and "differsFrom", whose baseline is not compared, is RENDERED
     ("rendered, not compared"): no failure, and no PASS either.
-  - --adapter-overrides <file> raises thresholds on one adapter, e.g. tests/golden/f12/lavapipe.json:
+  - --adapter-overrides <file> changes the FLIP rule of cases on one adapter, e.g. tests/golden/f12/lavapipe.json:
         {"comment": str, "adapter": <glob>, "smoke": ["<phase>:<render case>", ...],   # smoke: scripts/ci/golden_lavapipe.py
-         "overrides": {"<phase>:<render case>": {"thresholdFlip", "measuredFlip", "thresholdReason"}}}
-    An override counts only when the adapterName of the case's backend matches the glob. thresholdFlip is at most
-    measuredFlip + 0.002, measuredFlip is over the case's own threshold, and thresholdReason names the cause.
+         "overrides": {"<phase>:<render case>": {"ignoreOneStep": true, "measuredFlip", "thresholdReason"}
+                                              | {"thresholdFlip", "measuredFlip", "thresholdReason"}}}
+    An override counts only when the adapterName of the case's backend matches the glob. measuredFlip (the mean FLIP of the
+    render as it is) is over the case's own threshold, and thresholdReason names the cause.
+    "ignoreOneStep" is for a cause that is rounding: the threshold stays the case's own, and the mean FLIP that counts is the
+    one of the render with the reference's pixel wherever no channel differs by more than one step of 255
+    (render/<name>.withoutOneStep.png). results.json then has "flipWithoutOneStep" and "oneStepShare" (of the pixels), and
+    "flipMean" is still the mean FLIP of the render as it is; the run prints all three.
+    "thresholdFlip" is for proven larger differences: a wider threshold, at most measuredFlip + 0.002. Not both.
 
 Exit code: 0 all PASS / XFAIL / RENDERED; 1 at least one FAIL or XPASS, or an expectedFail cap exceeded; 2 usage / IO error (also
 when golden, the report or the manifest cannot be produced). Stdlib only.
@@ -667,9 +673,14 @@ def load_adapter_overrides(path: Path) -> tuple[str, dict[str, dict[str, dict]]]
     for key, o in doc["overrides"].items():
         phase, _, name = key.partition(":")
         where = f"'{path}': override '{key}'"
-        if not isinstance(o, dict) or not set(o) <= {"thresholdFlip", "measuredFlip", "thresholdReason"}:
-            raise DriverError(f"{where}: only thresholdFlip, measuredFlip and thresholdReason are known (got {o!r})")
-        for number in ("thresholdFlip", "measuredFlip"):
+        if not isinstance(o, dict) or not set(o) <= {"ignoreOneStep", "thresholdFlip", "measuredFlip", "thresholdReason"}:
+            raise DriverError(f"{where}: only ignoreOneStep, thresholdFlip, measuredFlip and thresholdReason are known (got {o!r})")
+        if "ignoreOneStep" in o:
+            if o["ignoreOneStep"] is not True:
+                raise DriverError(f"{where}: 'ignoreOneStep' must be true")
+            if "thresholdFlip" in o:
+                raise DriverError(f"{where}: 'ignoreOneStep' and 'thresholdFlip' exclude each other")
+        for number in ("measuredFlip",) if "ignoreOneStep" in o else ("thresholdFlip", "measuredFlip"):
             v = o.get(number)
             if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v):
                 raise DriverError(f"{where}: '{number}' must be a number")
@@ -678,14 +689,16 @@ def load_adapter_overrides(path: Path) -> tuple[str, dict[str, dict[str, dict]]]
         own = phases[phase][name].get("thresholdFlip", GOLDEN_DEFAULT_FLIP)
         if o["measuredFlip"] <= own:
             raise DriverError(f"{where}: measuredFlip {o['measuredFlip']} is not over the case's own threshold {own}")
-        if o["thresholdFlip"] > o["measuredFlip"] + OVERRIDE_MARGIN + 1e-9:  # 1e-9: decimal values in binary
+        if o.get("thresholdFlip", 0.0) > o["measuredFlip"] + OVERRIDE_MARGIN + 1e-9:  # 1e-9: decimal values in binary
             raise DriverError(f"{where}: thresholdFlip {o['thresholdFlip']} is above measuredFlip + {OVERRIDE_MARGIN}")
         out.setdefault(phase, {})[name] = o
     return doc["adapter"], out
 
 
-def apply_adapter_overrides(cases: list[dict], glob: str, overrides: dict[str, dict], adapters: dict[str, str]) -> None:
-    """Raises the thresholds of the cases whose backend runs on an adapter that matches `glob`."""
+def apply_adapter_overrides(cases: list[dict], glob: str, overrides: dict[str, dict], adapters: dict[str, str]) -> set[str]:
+    """Applies the overrides to the cases whose backend runs on an adapter that matches `glob`: a wider threshold is set in the
+    case, the names of the cases with "ignoreOneStep" are returned."""
+    ignore: set[str] = set()
     for b, adapter in adapters.items():
         if not fnmatch.fnmatchcase(adapter, glob):
             print(f"run_golden: {b}: adapter overrides not used: {adapter} is not {glob}")
@@ -694,9 +707,57 @@ def apply_adapter_overrides(cases: list[dict], glob: str, overrides: dict[str, d
         for c in cases:
             if c.get("backend") == b and c["name"] in overrides:
                 o = overrides[c["name"]]
-                c.update(thresholdFlip=o["thresholdFlip"], thresholdReason=o["thresholdReason"])
+                c["thresholdReason"] = o["thresholdReason"]
+                if "thresholdFlip" in o:
+                    c["thresholdFlip"] = o["thresholdFlip"]
+                else:
+                    ignore.add(c["name"])
                 used.append(c["name"])
         print(f"run_golden: {b}: adapter overrides: {len(used)} used on {adapter}" + (f": {', '.join(used)}" if used else ""))
+    return ignore
+
+
+def without_one_step(test: bytes, ref: bytes) -> tuple[bytes, float]:
+    """(RGBA8 `test` with the reference's pixel wherever no channel differs by more than one step of 255, the share of the
+    pixels that were replaced)."""
+    out, replaced = bytearray(test), 0
+    for p in range(0, len(test), 4):
+        if test[p:p + 4] != ref[p:p + 4] and all(abs(test[p + c] - ref[p + c]) <= 1 for c in range(4)):
+            out[p:p + 4] = ref[p:p + 4]
+            replaced += 1
+    return bytes(out), replaced / max(1, len(test) // 4)
+
+
+def write_without_one_step(test: Path, ref: Path, out: Path) -> float | None:
+    """Writes `test` without its one-step differences to `out` (the channels of `test`) and returns their share. None when an
+    image is missing or the sizes differ: golden fails such a case itself."""
+    (w, h, a), (rw, rh, b) = read_rgba(test), read_rgba(ref)
+    if (w, h) != (rw, rh) or not a:
+        return None
+    pixels, share = without_one_step(a, b)
+    channels = {2: 3, 6: 4}[test.read_bytes()[25]]  # IHDR colour type; golden compares equal channel counts only
+    if channels == 3:
+        pixels = b"".join(pixels[p:p + 3] for p in range(0, len(pixels), 4))
+    out.write_bytes(encode_png(w, h, pixels, channels))
+    return share
+
+
+def apply_one_step(results: dict, shares: dict[str, float]) -> None:
+    """Removes the "<name>.withoutOneStep" helper comparisons and gives their verdict to the cases of `shares`. A case that
+    failed for another reason than its mean FLIP (no image, another size) keeps that."""
+    helpers = {c["name"]: c for c in results.get("cases", []) if c.get("name", "").endswith(ONE_STEP_SUFFIX)
+               and c["name"][:-len(ONE_STEP_SUFFIX)] in shares}
+    results["cases"] = [c for c in results.get("cases", []) if c.get("name") not in helpers]
+    for case in results["cases"]:
+        name = case.get("name")
+        if name not in shares or case.get("reason") not in ("ok", "over-threshold"):
+            continue
+        rest = helpers.get(name + ONE_STEP_SUFFIX) or {"status": "FAIL", "reason": "no-result", "flipMean": None}
+        case.update(status=rest["status"], reason=rest["reason"], flipWithoutOneStep=rest["flipMean"], oneStepShare=shares[name])
+        without = "no value" if rest["flipMean"] is None else f"{rest['flipMean']:.5f}"
+        case["detail"] = (f"one-step differences ignored: {shares[name]:.2%} of the pixels; mean FLIP {case['flipMean']:.5f} with "
+                          f"them, {without} without, threshold {case.get('thresholdFlip')}").replace("%", " %", 1)
+        print(f"run_golden: case '{name}': {case['detail']}")
 
 
 def apply_rendered_only(results: dict, cases: list[dict]) -> None:
@@ -779,11 +840,21 @@ def clean_outputs(out_dir: Path, cases: list[dict]) -> None:
         (out_dir / f"{c['name']}.diff.png").unlink(missing_ok=True)
         (out_dir / f"{c['name']}{DIFFERS_SUFFIX}.diff.png").unlink(missing_ok=True)
         (out_dir / f"{c['name']}{TWINS_SUFFIX}.diff.png").unlink(missing_ok=True)
+        (out_dir / f"{c['name']}{ONE_STEP_SUFFIX}.diff.png").unlink(missing_ok=True)
         if "out" in c:
             case_output(c, out_dir).unlink(missing_ok=True)
 
 
-# --- PNG decoding (probes) -----------------------------------------------------------------------
+# --- PNG decoding (probes) and encoding (renders without their one-step differences) --------------
+
+def encode_png(w: int, h: int, px: bytes, channels: int) -> bytes:
+    """An 8-bit gray (1), RGB (3) or RGBA (4) PNG."""
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    raw = b"".join(b"\0" + px[y * w * channels:(y + 1) * w * channels] for y in range(h))
+    header = struct.pack(">IIBBBBB", w, h, 8, {1: 0, 3: 2, 4: 6}[channels], 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+
 
 def decode_png(data: bytes) -> tuple[int, int, bytes]:
     """(width, height, RGBA8 pixels) of an 8-bit RGBA or RGB, non-interlaced PNG (any row filter)."""
@@ -1061,6 +1132,7 @@ def headless_command(headless: Path, case: dict, png: Path) -> list[str]:
 
 DIFFERS_SUFFIX = ".differsFrom"
 TWINS_SUFFIX = ".twins"
+ONE_STEP_SUFFIX = ".withoutOneStep"
 OVERRIDE_MARGIN = 0.002  # plan F7 Global Constraints: a pair override is at most the twins' mean FLIP + this
 
 
@@ -1205,10 +1277,11 @@ def run(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     clean_outputs(out_dir, cases)
     (out_dir / "render").mkdir()
+    ignore_one_step: set[str] = set()
     if overrides:
         adapters = {b: str((dump_caps(headless, out_dir, b) or {}).get("adapterName", "unavailable"))
                     for b in sorted({c["backend"] for c in renders.values()})}
-        apply_adapter_overrides(cases, adapter_glob, adapter_overrides.get(args.phase, {}), adapters)
+        ignore_one_step = apply_adapter_overrides(cases, adapter_glob, adapter_overrides.get(args.phase, {}), adapters)
 
     # Render hash baselines (plan F5 Task 1): read before rendering so a malformed file fails early.
     update_hashes = bool(getattr(args, "update_hashes", False))
@@ -1249,6 +1322,7 @@ def run(args: argparse.Namespace) -> int:
         extra[case["name"]] = info
 
     batch_cases = []
+    one_step_shares: dict[str, float] = {}
     for case in cases:
         if "compareWith" in case:
             a, b = renders[case["test"]], (renders | partners)[case["compareWith"]]
@@ -1268,6 +1342,12 @@ def run(args: argparse.Namespace) -> int:
         if case.get("thresholdReason"):
             extra.setdefault(case["name"], {})["thresholdReason"] = case["thresholdReason"]
         batch_cases.append(bc)
+        if case["name"] in ignore_one_step:  # read back by apply_one_step
+            filtered = out_dir / "render" / f"{case['name']}{ONE_STEP_SUFFIX}.png"
+            share = write_without_one_step(pngs[case["name"]], Path(bc["ref"]), filtered)
+            if share is not None:
+                one_step_shares[case["name"]] = share
+                batch_cases.append({**bc, "name": case["name"] + ONE_STEP_SUFFIX, "test": str(filtered), "frameTimeMs": None})
         if "differsFrom" in case:  # plan F5 Task 1: the mean FLIP of the pair, read back by apply_relations
             batch_cases.append({"name": case["name"] + DIFFERS_SUFFIX, "test": str(pngs[case["name"]]),
                                 "ref": str(pngs[case["differsFrom"]["case"]]), "frameTimeMs": None, "thresholdFlip": 1.0})
@@ -1297,6 +1377,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"run_golden: cannot read {results}: {e}", file=sys.stderr)
         return EXIT_ERROR
     current = {name: (None if headless_failed.get(name) else file_sha256(pngs[name])) for name in renders}
+    apply_one_step(res, one_step_shares)
     apply_relations(res, cases, current)
     apply_raised_pairs(res, pairs, raised)
     merge_case_info(res, extra)
