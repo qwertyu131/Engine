@@ -130,8 +130,8 @@ Checks:
             level shows (AUDIO_LEVEL) and which ends, and Record, which has no microphone: no "microphone OPEN", no file.
     audio_minimise  plan F17, closing batch before Task 10 (Windows): viewer_audio_test, the viewer on scripted devices
             (ScriptedMicrophone.cpp), so that its microphone can be open. Record, then the window is minimised: the microphone is
-            closed and its recording is a whole WAV file; the sound of 2 s goes on, for it ends before the window comes back; the
-            window that comes back does not open the microphone again.
+            closed and its recording is a whole WAV file; the sound of 3 s goes on to its end, neither cut nor held, before the
+            window comes back; the window that comes back does not open the microphone again.
 Every run on Windows has --marked-input: the viewer takes only the mouse messages that this script marks, so the real mouse
 cursor may rest over its window. An unmarked move before each posted mouse message shows it.
 A viewer that exits 3 AND logs "backend not available:" (device creation failed: the backend is absent on this
@@ -1654,9 +1654,11 @@ def check_audio(base: list[str], work: Path) -> int:
 
 def check_audio_minimise(base: list[str], work: Path) -> int:
     """Plan F17: no window, no microphone (see the module docstring)."""
+    import time
     import wave
     tone = work / "tone.wav"
-    write_tone(tone, 2)
+    write_tone(tone, 3)
+    played: list[float] = []
 
     def use() -> bool:
         hwnd = find_viewer_window()
@@ -1665,8 +1667,10 @@ def check_audio_minimise(base: list[str], work: Path) -> int:
               post_click(*AUDIO_RECORD) and wait_log("viewer: microphone OPEN") and settle(10) and
               post_click(*AUDIO_PLAY) and wait_log("viewer: audio play tone.wav on node 0"))
         if ok:
+            start = time.monotonic()
             _driver.minimise(hwnd, True)
             ok = wait_log("viewer: microphone CLOSED") and wait_log("viewer: audio sound ended")
+            played.append(time.monotonic() - start)
             _driver.minimise(hwnd, False)
             ok = settle(10) and ok
         return post_close() and ok
@@ -1685,6 +1689,10 @@ def check_audio_minimise(base: list[str], work: Path) -> int:
         Path(name).unlink()  # the tone of the scripted microphone
     if rc != 0 or "validation messages: 0" not in out or driven != [True]:
         print(f"FAIL: exit {rc}, or validation messages, or the microphone stayed open, or the sound did not go on")
+        return 1
+    print(f"audio: the sound of 3 s ended {played[0]:.2f} s after it began")
+    if played[0] < 2:
+        print("FAIL: the minimised window cut the sound")
         return 1
     if len(recorded) != 1 or seconds <= 0 or out.count("viewer: microphone OPEN") != 1:
         print(f"FAIL: not one whole recording: {recorded}, {seconds} s, or the microphone was opened again")

@@ -1231,11 +1231,16 @@ TEST_CASE("miniaudio Null: a device that stopped by itself before suspend is los
     context.callbacks.onDeviceWrite = [](ma_device* d, const void* frames, ma_uint32 count, ma_uint32* written) {
         return unplugged ? MA_IO_ERROR : nullWrite(d, frames, count, written);
     };
-    for (const bool polledWhileSuspended : {true, false}) {
+    for (const auto [polledWhileSuspended, notifies] : {std::pair{true, true}, {false, true}, {true, false}, {false, false}}) {
         CAPTURE(polledWhileSuspended);
+        CAPTURE(notifies);
         unplugged = false;
         const uint64_t before = pulled.frames;
-        REQUIRE(backend.openOutput(outputInto(pulled)));
+        // Opened under another name the device takes the way of WASAPI and ALSA, where only its state tells the stop.
+        system.call(notifies ? ma_backend_null : ma_backend_alsa);
+        const auto opened = backend.openOutput(outputInto(pulled, notifies ? "null:00" : "alsa:00"));
+        system.call(ma_backend_null);
+        REQUIRE(opened);
         CHECK(waitFor([&] { return pulled.frames > before; }));
         unplugged = true;
         ma_device* device = openDevice(backend, DeviceKind::Output);
