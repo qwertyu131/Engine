@@ -192,7 +192,7 @@ TEST_CASE("msl: the platform of the text (plan F13 Task 4b)") {
     CHECK(macos.find("simd_broadcast_first(") != std::string::npos);
     CHECK(text("CSMain", Stage::Compute, std::nullopt) == macos);
     CHECK(text("CSMain", Stage::Compute, MslPlatform::Ios).find("quad_broadcast_first(") != std::string::npos);
-    // Every GPU of iOS 16 has a base instance (family Apple3 and later).
+    // The family Apple3 and later has a base instance (Metal-Feature-Set-Tables.pdf); assumed for every GPU of iOS 16.
     for (MslPlatform p : {MslPlatform::MacOS, MslPlatform::Ios}) {
         CHECK(text("VSMain", Stage::Vertex, p).find("[[base_instance]]") != std::string::npos);
     }
@@ -204,6 +204,14 @@ TEST_CASE("msl: pow is defined for a negative base (plan F13 Task 8)") {
     REQUIRE_MESSAGE(r.has_value(), (r.has_value() ? std::string() : r.error()));
     CHECK(r->text.find("powr(") == std::string::npos);
     CHECK(r->text.find("pow(") != std::string::npos);
+}
+
+TEST_CASE("msl: only the whole word powr becomes pow (plan F13 Task 10b)") {
+    CHECK(replacePowr("float a = powr(b, 2.0) + powr(powr(c, d), e);") == "float a = pow(b, 2.0) + pow(pow(c, d), e);");
+    CHECK(replacePowr("powr(a, b)") == "pow(a, b)");
+    CHECK(replacePowr("metal::powr(a, b)-powr(c, d)") == "metal::pow(a, b)-pow(c, d)");
+    const std::string others = "mypowr(a) + _powr(b) + x2powr(c) + powr2(d) + powr + pow(e, f)";
+    CHECK(replacePowr(others) == others);
 }
 
 TEST_CASE("msl: a compute shader records its thread group size; no other target or stage does (plan F13 Task 6)") {

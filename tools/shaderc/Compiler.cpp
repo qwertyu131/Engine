@@ -230,7 +230,8 @@ std::expected<void, std::string> Job::toMsl(CompileResult& out) {
     opts.set_msl_version(3, 0); // Metal 3 (spec §2.1)
     if (req_.mslPlatform == MslPlatform::Ios) {
         opts.platform = spirv_cross::CompilerMSL::Options::iOS;
-        // iOS and iPadOS 16, the first ones with MSL 3.0, need an A9 or newer (family Apple3), which has these attributes.
+        // The attributes need the family Apple3, an A9 or newer (https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf).
+        // Assumed: iOS and iPadOS 16, the first ones with MSL 3.0, run on no older GPU.
         opts.ios_support_base_vertex_instance = true;
     } else {
         opts.platform = spirv_cross::CompilerMSL::Options::macOS;
@@ -269,12 +270,7 @@ std::expected<void, std::string> Job::toMsl(CompileResult& out) {
         msl.add_msl_resource_binding(b);
         r.targetBinding = {{"mslIndex", index}};
     }
-    out.text = msl.compile();
-    // SPIRV-Cross writes powr, which is NaN for a negative base. The other targets compute pow(x, 2.0) of the shaders as
-    // x * x (KHR_materials_ior with ior 0 has the base -1), and Metal's pow gives that value too. For a positive base the two agree.
-    for (size_t at = out.text.find("powr("); at != std::string::npos; at = out.text.find("powr(", at)) {
-        out.text.erase(at + 3, 1);
-    }
+    out.text = replacePowr(msl.compile());
     return {};
 }
 
@@ -652,6 +648,16 @@ std::expected<CompileResult, std::string> Job::run() {
 }
 
 } // namespace
+
+std::string replacePowr(std::string msl) {
+    for (size_t at = msl.find("powr("); at != std::string::npos; at = msl.find("powr(", at + 1)) {
+        const char before = at == 0 ? ' ' : msl[at - 1];
+        if (!std::isalnum(static_cast<unsigned char>(before)) && before != '_') {
+            msl.erase(at + 3, 1);
+        }
+    }
+    return msl;
+}
 
 std::expected<CompileResult, std::string> compile(const CompileRequest& req, const ToolPaths& tools) {
     if (auto e = hostTargetError(req.target)) {
