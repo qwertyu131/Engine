@@ -88,16 +88,18 @@ private:
 };
 #endif
 
-// One ma_device and what its callback needs. It is opened, stopped and closed on the control side only: miniaudio forbids it in a
-// callback.
+// One ma_device and what its callback needs. It is opened, started and closed on the control side only: miniaudio forbids it in a
+// callback. It starts at most once. The signal that a device leaves when it stops by itself stays in the ma_device, and a second
+// start could meet it at any time; so there is no stop, only the end, and who wants the sound again opens a new one.
 class Device {
 public:
     Device() = default;
     ~Device() {
-        gate_ = false;
-        if (wasapi_) {
-            // Wakes the device's thread. Without it uninit waits for that thread up to 5 s (MA_WASAPI_WAIT_TIMEOUT_MILLISECONDS)
-            // when the device was unplugged and gives no more signal.
+        gate_ = false; // from here on no callback does anything
+        if (ownThread_) {
+            // WASAPI: wakes the device's thread. Without it uninit waits for that thread up to 5 s
+            // (MA_WASAPI_WAIT_TIMEOUT_MILLISECONDS) when the device was unplugged and gives no more signal. All: a thread that ends
+            // by itself at the same moment has written its last state when this returns, so it cannot hide the one of uninit.
             ma_device_stop(&device_);
         }
         waitForCallback(); // Core Audio has no thread of miniaudio that uninit could join
@@ -131,28 +133,13 @@ public:
         return init(context, config);
     }
 
-    ma_result start() { // not when it is lost
+    ma_result start() { // once
         gate_ = true;
-        started_ = true;
         return ma_device_start(&device_);
     }
-    // After it no callback runs. miniaudio promises that too, but its stop does not wait when the device had stopped on its own
-    // before (the signal of that stop is still set), and Core Audio and AAudio rebuild and start a rerouted device by themselves.
-    //
-    // A device that has stopped on its own stays lost and must not start again: with that signal the next ma_device_stop would clear
-    // the counters of the buffer beside the device's thread, and a start after it would find the device still stopping.
-    void stop() {
-        if (lost()) {
-            stoppedItself_ = true;
-        }
-        started_ = false;
-        gate_ = false;
-        ma_device_stop(&device_);
-        waitForCallback();
-    }
 
-    // Did the device stop without us?
-    bool lost() const { return stoppedItself_ || (started_ && ma_device_get_state(&device_) == ma_device_state_stopped); }
+    // After start: did the device stop by itself?
+    bool lost() const { return stoppedItself_ || ma_device_get_state(&device_) == ma_device_state_stopped; }
     bool takeRerouted() { return rerouted_.exchange(false); }
     ma_device* handle() { return &device_; }
     std::string outputName() {
@@ -167,7 +154,8 @@ private:
         // client; AudioDevices.cpp opens the new default output instead. A microphone that goes away is lost (DeviceLost):
         // miniaudio would go on with another one and tell nobody.
         config.wasapi.noAutoStreamRouting = MA_TRUE;
-        wasapi_ = context.backend == ma_backend_wasapi;
+        const ma_backend_callbacks& calls = context.callbacks; // as miniaudio itself decides it
+        ownThread_ = calls.onDeviceRead || calls.onDeviceWrite || calls.onDeviceDataLoop;
         likeCoreAudio_ = likeCoreAudio(context.backend);
         config.notificationCallback = onNotification;
         config.pUserData = this;
@@ -183,7 +171,7 @@ private:
     template <class F>
     void guarded(const F& call) noexcept {
         const rt::CallbackScope scope;
-        inside_ = true; // sequentially consistent, as in stop: one of the two sees the other
+        inside_ = true; // sequentially consistent, as at the end: one of the two sees the other
         if (gate_) {
             call();
         }
@@ -203,7 +191,7 @@ private:
         if (n->type == ma_device_notification_type_rerouted) {
             d.rerouted_ = true;
         } else if (n->type == ma_device_notification_type_stopped && d.likeCoreAudio_ && d.gate_) {
-            // Not by our stop, which closes the gate first. On Core Audio the state stays "started". The other backends set the
+            // Not at our end, which closes the gate first. On Core Audio the state stays "started". The other backends set the
             // state after this call, and a device must not be closed in between.
             d.stoppedItself_ = true;
         }
@@ -217,8 +205,7 @@ private:
     std::atomic<bool> inside_{false};
     std::atomic<bool> rerouted_{false};
     std::atomic<bool> stoppedItself_{false};
-    bool started_ = false; // by us
-    bool wasapi_ = false;
+    bool ownThread_ = false; // miniaudio's: a stop waits for it
     bool likeCoreAudio_ = false; // set before the device exists
 };
 
@@ -271,7 +258,7 @@ public:
     }
 
     Result<void> openOutput(const OutputRequest& request) override {
-        output_.reset();
+        closeOutput();
         std::optional<ma_device_id> id;
         if (!request.device.empty() && !(id = deviceIdFromText(context_.backend, request.device))) {
             return outputError(MA_NO_DEVICE);
@@ -292,10 +279,16 @@ public:
         if (result != MA_SUCCESS) {
             return outputError(result);
         }
-        output_ = std::move(device);
+        if (!suspended_) {
+            output_ = std::move(device);
+        } // else it was only a try, for the answer; resume opens it
+        request_ = request;
         return {};
     }
-    void closeOutput() override { output_.reset(); }
+    void closeOutput() override {
+        output_.reset();
+        request_.reset();
+    }
 
     Result<void> openCapture(const CaptureRequest& request) override {
         capture_.reset();
@@ -347,13 +340,14 @@ public:
 
     void suspend() override {
         suspended_ = true;
-        if (output_) {
-            output_->stop();
+        if (output_ && output_->lost()) {
+            loseOutput(); // before; nobody has looked yet
         }
+        output_.reset(); // resume opens a new one: see Device
     }
     void resume() override {
-        if (std::exchange(suspended_, false) && output_ && (output_->lost() || output_->start() != MA_SUCCESS)) {
-            loseOutput(); // it went away meanwhile, or before
+        if (std::exchange(suspended_, false) && request_ && !openOutput(OutputRequest(*request_))) { // of a copy: it is cleared first
+            loseOutput(); // it went away meanwhile
         }
     }
 
@@ -404,7 +398,7 @@ private:
         return it == list.end() ? std::nullopt : deviceIdFromText(context_.backend, it->id);
     }
     void loseOutput() {
-        output_.reset(); // first: after the event the control side may render
+        closeOutput(); // first: after the event the control side may render
         events_.push_back({BackendEvent::Type::OutputStopped, {}, {}});
     }
 
@@ -419,7 +413,8 @@ private:
     std::mutex listMutex_;
     std::vector<DeviceInfo> known_;
 
-    std::unique_ptr<Device> output_;
+    std::optional<OutputRequest> request_; // of the output that is open, or that resume opens
+    std::unique_ptr<Device> output_;       // null while suspended
     std::unique_ptr<Device> capture_;
     double sincePermission_ = 0;
     bool suspended_ = false;

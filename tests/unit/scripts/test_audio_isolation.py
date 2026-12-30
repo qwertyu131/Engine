@@ -4,7 +4,8 @@
   - a test program links engine_audio_test, which holds no hardware backend, never the real library; the one exception is the
     package consumer of plan F17 Task 9, which only renders offline;
   - the public audio headers name no third-party type;
-  - the sources of the audio callback (engine/audio/rt) hold no lock, allocation, log or exception by name.
+  - the sources of the audio callback (engine/audio/rt) hold no lock, allocation, log or exception by name;
+  - a report of a sanitizer fails the test that has it in its output, and nothing else that these tests print does.
 """
 from __future__ import annotations
 
@@ -91,6 +92,41 @@ class AudioIsolation(unittest.TestCase):
     def test_rt_sources_use_no_banned_word(self):
         self.assertGreater(len(files_below(REPO / "engine/audio/rt")), 10)
         self.assertEqual(banned_words(REPO / "engine/audio/rt"), [])
+
+
+def failure_patterns() -> list[str]:
+    """What fails a test unit.audio.<suite> when ctest finds it in the output."""
+    text = (REPO / "tests/unit/audio/CMakeLists.txt").read_text(encoding="utf-8")
+    suites = re.search(r"foreach\(suite IN LISTS ENG_AUDIO_SUITES\)\s+add_test.*?endforeach\(\)", text, re.S).group(0)
+    value = re.search(r'FAIL_REGULAR_EXPRESSION "((?:[^"\\]|\\.)*)"', suites).group(1)
+    return value.replace("\\\\", "\\").split(";")
+
+
+class TheOutputOfATest(unittest.TestCase):
+    REPORTS = [
+        "==4711==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x602000000014",
+        "==4711==ERROR: RealtimeSanitizer: unsafe-library-call",
+        "==4711==ERROR: LeakSanitizer: detected memory leaks",
+        "WARNING: ThreadSanitizer: data race (pid=4711)",
+        "FATAL: ThreadSanitizer: unexpected memory mapping",
+        "engine/audio/rt/Voice.cpp:12:9: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type 'int'",
+        "SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior engine/audio/rt/Voice.cpp:12:9 in",
+        "[doctest] test cases:  0 |  0 passed | 0 failed | 243 skipped",
+    ]
+    HARMLESS = [
+        "ThreadSanitizer: Matched 1 suppressions (pid=4711):", "1 race_top:ma_device_stop",  # print_suppressions=1
+        "[doctest] test cases:  47 |  47 passed | 0 failed | 196 skipped",
+        "warn: audio: no output device; the clock runs on without sound",
+    ]
+
+    def matches(self, line: str) -> list[str]:
+        return [p for p in failure_patterns() if re.search(p, line)]
+
+    def test_a_report_fails_it(self):
+        self.assertEqual([line for line in self.REPORTS if not self.matches(line)], [])
+
+    def test_a_suppressed_race_and_ordinary_lines_do_not(self):
+        self.assertEqual([line for line in self.HARMLESS if self.matches(line)], [])
 
 
 class TheChecksFindWhatTheyLookFor(unittest.TestCase):

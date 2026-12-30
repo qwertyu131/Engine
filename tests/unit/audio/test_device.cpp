@@ -1212,6 +1212,137 @@ TEST_CASE("miniaudio Null: suspend and resume") {
     backend.resume();
 }
 
+// A device that was stopped is never started again: whatever it met while it stopped, nothing of it is left (plan F17, closing
+// batch 3). So resume opens a new one, for the same choice of output.
+TEST_CASE("miniaudio Null: resume opens the chosen output again, and the sound goes on") {
+    static int opens, starts;
+    static bool refuse;
+    static decltype(ma_backend_callbacks::onDeviceInit) nullInit;
+    static decltype(ma_backend_callbacks::onDeviceStart) nullStart;
+    makeExact();
+    const BlockHardware open("");
+    auto created = createSystemBackend({});
+    REQUIRE(created);
+    IBackend& backend = **created;
+    ScriptedSystem system(backend);
+    system.add(ma_device_type_playback, "Default", true, "one");
+    system.add(ma_device_type_playback, "Chosen", false, "two");
+    Pulled pulled;
+    REQUIRE(backend.openOutput(outputInto(pulled)));
+    ma_context& context = *openDevice(backend, DeviceKind::Output)->pContext;
+    backend.closeOutput();
+    nullInit = context.callbacks.onDeviceInit;
+    nullStart = context.callbacks.onDeviceStart;
+    opens = starts = 0;
+    refuse = false;
+    context.callbacks.onDeviceInit = [](ma_device* d, const ma_device_config* c, ma_device_descriptor* out, ma_device_descriptor* in) {
+        opens += !refuse;
+        return refuse ? MA_NO_DEVICE : nullInit(d, c, out, in);
+    };
+    context.callbacks.onDeviceStart = [](ma_device* d) {
+        ++starts;
+        return nullStart(d);
+    };
+
+    auto audio = createWithBackend({.bufferMs = 5}, std::move(*created), false);
+    REQUIRE(audio);
+    const auto outputs = (*audio)->devices(DeviceKind::Output);
+    REQUIRE(outputs.size() == 2);
+    REQUIRE((*audio)->setOutputDevice(outputs[1].id));
+    const auto voice = (*audio)->play(makePcm(**audio, std::vector<float>(4800, 0.25f)), {.loop = true});
+    REQUIRE(voice);
+    CHECK(waitFor([&] { return (*audio)->clock() > 1000; }));
+    CHECK(opens == 2);
+    (void)(*audio)->takeEvents();
+
+    double resumeMs = 0;
+    for (int round = 0; round < 3; ++round) {
+        CAPTURE(round);
+        (*audio)->suspend();
+        CHECK(openDevice(backend, DeviceKind::Output) == nullptr); // closed, not only stopped
+        const uint64_t at = (*audio)->clock();
+        updates(**audio, 5);
+        CHECK((*audio)->clock() == at);
+        const auto start = std::chrono::steady_clock::now();
+        (*audio)->resume();
+        resumeMs = std::max(resumeMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+        CHECK((*audio)->state() == DeviceState::Running);
+        CHECK(opens == 3 + round);
+        CHECK(starts == opens); // each device once
+        ma_device* device = openDevice(backend, DeviceKind::Output);
+        REQUIRE(device);
+        CHECK(deviceIdText(ma_backend_null, device->playback.id) == outputs[1].id);
+        CHECK(waitFor([&] { return (*audio)->clock() > at; }));
+        updates(**audio, 5);
+        CHECK((*audio)->voiceState(*voice) == VoiceState::Playing);
+        CHECK(countEvents((*audio)->takeEvents(), EventType::OutputLost) == 0);
+    }
+
+    MESSAGE("resume: at most ", resumeMs, " ms"); // the caller waits for it
+
+    (*audio)->suspend();
+    refuse = true; // the output does not open again
+    (*audio)->resume();
+    CHECK(openDevice(backend, DeviceKind::Output) == nullptr);
+    const uint64_t at = (*audio)->clock();
+    updates(**audio, 10);
+    CHECK((*audio)->state() == DeviceState::NoDevice);
+    CHECK((*audio)->clock() > at); // the clock runs on without a device
+    CHECK((*audio)->voiceState(*voice) == VoiceState::Playing);
+    CHECK(countEvents((*audio)->takeEvents(), EventType::OutputLost) == 1);
+    refuse = false;
+    updates(**audio, 200); // more than a poll of the list
+    CHECK((*audio)->state() == DeviceState::Running);
+    CHECK(countEvents((*audio)->takeEvents(), EventType::OutputChanged) == 1);
+}
+
+TEST_CASE("miniaudio Null: an output that is opened while suspended starts with resume, or its refusal comes then") {
+    static bool refuse;
+    static decltype(ma_backend_callbacks::onDeviceInit) nullInit;
+    const BlockHardware open("");
+    auto created = createSystemBackend({});
+    REQUIRE(created);
+    IBackend& backend = **created;
+    Pulled pulled;
+    std::vector<BackendEvent> events;
+    REQUIRE(backend.openOutput(outputInto(pulled)));
+    ma_context& context = *openDevice(backend, DeviceKind::Output)->pContext;
+    refuse = false;
+    nullInit = context.callbacks.onDeviceInit;
+    context.callbacks.onDeviceInit = [](ma_device* d, const ma_device_config* c, ma_device_descriptor* out, ma_device_descriptor* in) {
+        return refuse ? MA_NO_DEVICE : nullInit(d, c, out, in);
+    };
+    backend.suspend();
+    refuse = true;
+    CHECK_FALSE(backend.openOutput(outputInto(pulled))); // told at once, not at resume
+    refuse = false;
+    backend.resume(); // nothing is chosen
+    CHECK(openDevice(backend, DeviceKind::Output) == nullptr);
+    backend.poll(0, events);
+    CHECK(events.empty());
+
+    backend.suspend();
+    REQUIRE(backend.openOutput(outputInto(pulled)));
+    backend.closeOutput();
+    backend.resume(); // closed meanwhile
+    CHECK(openDevice(backend, DeviceKind::Output) == nullptr);
+
+    backend.suspend();
+    REQUIRE(backend.openOutput(outputInto(pulled)));
+    const uint64_t before = pulled.frames;
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    CHECK(pulled.frames == before);
+    backend.resume();
+    CHECK(waitFor([&] { return pulled.frames > before; }));
+    backend.suspend();
+    refuse = true;
+    backend.resume();
+    backend.resume(); // no effect
+    backend.poll(0, events);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].type == BackendEvent::Type::OutputStopped);
+}
+
 // The signal of such a stop stays in the ma_device. After suspend and resume the next ma_device_stop would take it, not wait, and
 // write beside the thread of the device. So a device that stopped by itself is never started again.
 TEST_CASE("miniaudio Null: a device that stopped by itself before suspend is lost, not started again") {

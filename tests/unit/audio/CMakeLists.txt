@@ -32,12 +32,13 @@ endif()
 set(ENG_AUDIO_SUITES contract rt mix decode stream fx spatial scene capture device cvars
     e2e.decode e2e.scene e2e.capture e2e.device e2e.system)
 # The reports of the sanitizers fail a test. The line "ThreadSanitizer: Matched 1 suppressions" is none: test_main.cpp passes over one
-# race of miniaudio, and print_suppressions shows it.
+# race of miniaudio, and print_suppressions shows it. "runtime error: " is UndefinedBehaviorSanitizer, which has no such word before its
+# name. tests/unit/scripts/test_audio_isolation.py tries the pattern on lines of all kinds.
 foreach(suite IN LISTS ENG_AUDIO_SUITES)
     add_test(NAME unit.audio.${suite} COMMAND audio_unit_tests --test-suite=audio.${suite} --no-version=true)
     set_tests_properties(unit.audio.${suite} PROPERTIES
         ENVIRONMENT "ENG_AUDIO_NO_HARDWARE=1"
-        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|;(ERROR|WARNING|FATAL): [A-Za-z]+Sanitizer: ")
+        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|;(ERROR|WARNING|FATAL): [A-Za-z]+Sanitizer: ;runtime error: ;SUMMARY: UndefinedBehaviorSanitizer")
 endforeach()
 # A build with -DCMAKE_C_FLAGS=-fsanitize=realtime (or thread) and the same CMAKE_CXX_FLAGS: this test does what the sanitizer
 # must report, so a sanitizer that sees nothing fails.

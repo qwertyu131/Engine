@@ -83,6 +83,10 @@ at the start of a block. Changes of volume, pan and pitch ramp over 10 ms; the f
 starts a sound at an exact frame of `clock()`. The limiter at the end delays the output by 5 ms (`outputLatencyFrames()`: 240 at
 48 kHz); the delay of the device comes on top.
 
+**Suspend and resume.** `suspend` closes the output device, `resume` opens the same choice again (a named device, or the system default as
+it is then) and the sound goes on where it was. The caller of `resume` waits for that open: under 1 ms on the silent devices of
+miniaudio, not measured on real ones. When the device is gone meanwhile, the next `update` reports `OutputLost` and tries the default.
+
 **COM (Windows).** `Audio::create` makes the thread that calls it part of the multithreaded COM apartment (`CoInitializeEx`) while
 the `Audio` lives, unless the thread has chosen an apartment before. A thread that needs `OleInitialize` or a single-threaded apartment, for a window with
 drag and drop for example, calls that first.
