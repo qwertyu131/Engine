@@ -19,31 +19,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The probe shares its branch with the CPU build (Task 3), so it runs only when its own files change.
+  # What the push changed. The probe shares its branch with the CPU build (Task 3), so it runs only when its own files change. The
+  # job `ios` runs when the push changed one of IOS_FILES (Task 10b: else two macOS jobs per push). A push that cancels an
+  # older run is compared with that older commit, so its iOS job is lost until the next change or a gate branch.
   changes:
-    if: startsWith(github.ref, 'refs/heads/lane/f13-probe')
+    if: ${{ !startsWith(github.ref, 'refs/heads/lane/f13-gate-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       probe: ${{ steps.diff.outputs.probe }}
+      ios: ${{ steps.diff.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Did the push change the probe?
+      - name: Did the push change the probe, or what the iOS builds use?
         id: diff
         shell: bash
         env:
           BEFORE: ${{ github.event.before }}
+          IOS_FILES: >-
+            engine/rhi/metal engine/platform shaders tools/shaderc cmake CMakeLists.txt CMakePresets.json
+            engine/CMakeLists.txt engine/*/CMakeLists.txt apps/ios_smoke apps/common
+            scripts/ci/build_ios.sh scripts/ci/ios_app.py scripts/build_metallib.py scripts/compile_shaders.py scripts/pack_shaders.py
+            .github/workflows/metal.yml
         run: |
-          probe=true # a new branch or a run by hand has no earlier commit
+          probe=true ios=true # a new branch or a run by hand has no earlier commit
           if [[ -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
             git fetch --no-tags --depth=1 origin "$BEFORE"
             if git diff --quiet "$BEFORE" HEAD -- tests/tools/metal_probe; then probe=false; fi
+            set -f # git reads the patterns
+            if git diff --quiet "$BEFORE" HEAD -- $IOS_FILES; then ios=false; fi
           fi
-          echo "probe=$probe" | tee -a "$GITHUB_OUTPUT"
+          printf 'probe=%s\nios=%s\n' "$probe" "$ios" | tee -a "$GITHUB_OUTPUT"
 
   probe:
     needs: changes
-    if: needs.changes.outputs.probe == 'true'
+    if: startsWith(github.ref, 'refs/heads/lane/f13-probe') && needs.changes.outputs.probe == 'true'
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -387,8 +397,8 @@ jobs:
   # Plan F13 Task 10: the engine and apps/ios_smoke for iPhone and iPad. COMPILED for a device; the app runs in an iPhone and in
   # an iPad simulator, whose Metal device is the runner's. No proof for a real iPhone or iPad. Nothing is signed.
   ios:
-    needs: msl
-    if: ${{ !startsWith(github.ref, 'refs/heads/lane/f13-gate-') }}
+    needs: [changes, msl]
+    if: ${{ !cancelled() && needs.msl.result == 'success' && (needs.changes.outputs.ios == 'true' || startsWith(github.ref, 'refs/heads/lane/f13-gate-')) }}
     runs-on: macos-15 # decision D2
     timeout-minutes: 75
     steps:
