@@ -5,7 +5,7 @@ Usage:
                                       [--golden <exe>] [--shader-dir <dir>] [--script-input]
 
 Input (plan F12 Task 10): on Windows as messages to the viewer's window, on X11 as real input of the X server
-(drive_x11.py), on Wayland (ENG_WINDOW_SYSTEM=wayland) and with --script-input as --script actions of the viewer. The words
+(drive_x11.py), on Wayland (ENG_WINDOW_SYSTEM=wayland), on macOS and with --script-input as --script actions of the viewer. The words
 "posted" and "Win32" below are those of Windows.
 
 Checks:
@@ -312,6 +312,8 @@ class Win32Driver:
 def _native_driver():
     if sys.platform == "win32":
         return Win32Driver()
+    if sys.platform == "darwin":
+        return None
     spec = importlib.util.spec_from_file_location("drive_x11", Path(__file__).with_name("drive_x11.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -324,7 +326,7 @@ _driver = _native_driver()
 class ScriptDriver:
     """Input without a window (plan F12 Task 10): what a check does while the viewer runs becomes --script actions, before the
     viewer starts. The log lines that the check waits for are looked for when it has ended. For Wayland, where no other
-    client can send input, and for dropped files on Linux."""
+    client can send input, for macOS, where that needs a permission of the user, and for dropped files on Linux."""
     FIRST_FRAME = 5
     PAUSE = 2  # frames between two actions: as wait_frames
 
@@ -341,10 +343,13 @@ class ScriptDriver:
         return True
 
 
-WAYLAND = sys.platform != "win32" and os.environ.get("ENG_WINDOW_SYSTEM") == "wayland"
-NEEDS_WINDOW = {"own_window": "on Wayland nobody but the compositor can find a window or send it input",
-                "compare_window": "the window of --compare is an X11 window"}
-use_script = False  # --script-input, or a Wayland window (main)
+MACOS = sys.platform == "darwin"
+WAYLAND = sys.platform not in ("win32", "darwin") and os.environ.get("ENG_WINDOW_SYSTEM") == "wayland"
+_NO_DRIVER = "on macOS this script cannot find a window or send it input"
+NEEDS_WINDOW = {"own_window": _NO_DRIVER, "compare_window": _NO_DRIVER} if MACOS else {
+    "own_window": "on Wayland nobody but the compositor can find a window or send it input",
+    "compare_window": "the window of --compare is an X11 window"}
+use_script = False  # --script-input, or a window that no driver reaches: Wayland, macOS (main)
 _script: ScriptDriver | None = None  # while run() makes the script of a check
 
 
@@ -561,7 +566,7 @@ def run(cmd: list[str], during=None, env: dict[str, str] | None = None) -> tuple
             print(f"FAIL: the script needs {script.frame} frames, the viewer draws {frames}")
             return 1, ""
         cmd, during = [*cmd, "--script", ";".join(script.actions)], None
-    if _driver.marked_input:
+    if _driver and _driver.marked_input:
         cmd = [cmd[0], "--marked-input", *cmd[1:]]
     print("run:", subprocess.list2cmdline(cmd), flush=True)
     proc = subprocess.Popen(pinned(cmd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
@@ -1738,8 +1743,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--script-input", action="store_true", help="the input of the check goes into --script (ScriptDriver)")
     a = ap.parse_args(argv)
     global use_script
-    use_script = a.script_input or WAYLAND
-    if WAYLAND and a.check in NEEDS_WINDOW:
+    use_script = a.script_input or WAYLAND or MACOS
+    if (WAYLAND or MACOS) and a.check in NEEDS_WINDOW:
         print(f"SKIP: {NEEDS_WINDOW[a.check]}")
         return SKIP
     work = Path(a.work)

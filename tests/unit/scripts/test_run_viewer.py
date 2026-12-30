@@ -6,6 +6,8 @@ import io
 import os
 import re
 import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -146,6 +148,46 @@ class ScriptDriverTest(unittest.TestCase):
                 got, script, out = self.run_viewer(lambda rv: rv.post_click(1, 2), "", ["--frames", frames])
                 self.assertEqual((got, script is None), (code, code == 1))
                 self.assertEqual("FAIL: the script needs 10 frames, the viewer draws 9" in out, code == 1)
+
+
+class MacTest(unittest.TestCase):
+    """Plan F13 Task 9: no program reads or drives the window of another one on macOS without the user's permission."""
+
+    def setUp(self):
+        with mock.patch.object(sys, "platform", "darwin"):
+            self.rv = load()
+
+    def main(self, check):
+        commands, out = [], io.StringIO()
+
+        class Viewer:
+            pid, returncode = 1, 3
+
+            def __init__(self, cmd, **_kwargs):
+                commands.append(cmd)
+                self.stdout = io.StringIO("viewer: backend not available: no device\n")
+
+            def wait(self, timeout):
+                pass
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(self.rv.subprocess, "Popen", Viewer), \
+                contextlib.redirect_stdout(out):
+            code = self.rv.main(["--viewer", "viewer", "--backend", "metal", "--check", check, "--work", work])
+        self.assertEqual(code, self.rv.SKIP)
+        return commands, out.getvalue()
+
+    def test_the_input_is_a_script(self):
+        commands, _ = self.main("click")
+        self.assertEqual(len(commands), 1)
+        x, y = self.rv.CHECKBOX
+        self.assertEqual(commands[0][commands[0].index("--script") + 1], f"click:{x},{y}@5")
+        self.assertNotIn("--marked-input", commands[0])  # Error{2} of Window::create
+
+    def test_checks_that_need_the_window_say_why_they_are_skipped(self):
+        for check in ("own_window", "compare_window"):
+            commands, out = self.main(check)
+            self.assertEqual(commands, [])
+            self.assertRegex(out, r"^SKIP: .*macOS")
 
 
 class KeyNamesTest(unittest.TestCase):

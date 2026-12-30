@@ -265,10 +265,10 @@ jobs:
           grep -c 'Metal API Validation Enabled' gpu.log
           python3 scripts/check_ctest.py gpu.xml
 
-      # Plan F13 Task 7. A process without a window server session is NOT RUN with the error text, not a failure of the code.
-      - name: Window tests (Cocoa)
+      # Plan F13 Tasks 7 and 9. A process without a window server session is NOT RUN with the error text, not a failure of the code.
+      - name: Window tests (Cocoa, viewer)
         if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
-        timeout-minutes: 8
+        timeout-minutes: 15
         shell: bash
         env:
           MTL_DEBUG_LAYER_WARNING_MODE: assert
@@ -282,6 +282,13 @@ jobs:
         run: |
           text=$(grep -E '^[0-9]+: .*(SKIP: |MESSAGE: |backingScaleFactor|setClientSize\(|test cases:)' window.log | cut -c1-300 || true)
           echo "::notice title=window::${text//$'\n'/%0A}"
+          python3 - <<'EOF'
+          import re
+          want = re.compile(r"^\d+: (viewer: (?!loading|loaded)|\[(info|warn|error)\] viewer: |cube centre|after the click|ShowUI=|compare |FAIL|HANG)|Test +#\d+: viewer")
+          text = "\n".join(line.rstrip()[:200] for line in open("window.log", encoding="utf-8", errors="replace") if want.search(line))
+          for i in range(0, min(len(text), 21000), 3500):
+              print(f"::notice title=viewer {i // 3500}::" + text[i:i + 3500].replace("%", "%25").replace("\n", "%0A"))
+          EOF
           if grep -q 'SKIP: NOT RUN: ' window.log; then
             echo "::warning title=window::NOT RUN: $(grep -m1 -o 'window: .*' window.log)"
           else
