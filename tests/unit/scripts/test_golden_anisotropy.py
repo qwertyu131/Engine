@@ -28,7 +28,7 @@ class InputsTest(unittest.TestCase):
     """The committed inputs."""
 
     def test_every_wider_threshold_has_its_inputs(self):
-        wider = [k for k, o in RULES["overrides"].items() if "thresholdFlip" in o]
+        wider = [k for k, o in RULES["overrides"].items() if "thresholdFlip" in o or "cvars" in o]
         self.assertEqual(ga.wider_cases(RULES), wider)
         doc = json.loads((ga.INPUTS / "inputs.json").read_text(encoding="utf-8"))
         self.assertIn("RTX 3070 Ti", doc["adapter"])
@@ -38,6 +38,14 @@ class InputsTest(unittest.TestCase):
         for key in wider:
             self.assertIn(f"{key.partition(':')[2]}.a1.png", doc["sha256"])
             self.assertIn(f"{key.partition(':')[2]}.a16.png", doc["sha256"])
+
+
+    def test_a_rule_with_cvars_compares_with_the_input_of_the_same_settings(self):
+        """Plan F12 Task 12: the reference is the render of the RTX 3070 Ti that inputs.json describes."""
+        rules = {k.partition(":")[2]: o for k, o in RULES["overrides"].items() if "cvars" in o}
+        self.assertEqual(sorted(rules), ["sg.0.vulkan"])
+        for name, rule in rules.items():
+            self.assertEqual((rule["cvars"], rule["ref"]), (ga.SETTINGS["1"], f"../f12/anisotropy/{name}.a1.png"))
 
 
 class MainTest(unittest.TestCase):
@@ -50,6 +58,7 @@ class MainTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self._orig = (ga.INPUTS, ga.wider_cases, ga.subprocess.run, ga.run_golden.find_exe, ga.lavapipe.mean_flip)
+        self.addCleanup(setattr, ga, "one_step_cases", ga.one_step_cases)
         ga.INPUTS = self.tmp / "inputs"
         ga.wider_cases = lambda rules: [self.KEY]
         ga.run_golden.find_exe = lambda build_dir, subdir, name, config: Path(name)
@@ -111,6 +120,17 @@ class MainTest(unittest.TestCase):
         ga.lavapipe.mean_flip = lambda *a, **kw: 0.011  # over the threshold that the case has everywhere (0.01)
         code, out = self.run_main(LAVAPIPE, {"16": 8, "1": 2})
         self.assertEqual(code, 1, out)
+
+    def test_the_one_step_differences_count_as_in_the_rule_of_the_case(self):
+        """Plan F12 Task 12: a rule with "ignoreOneStep" and the filter as the other cause."""
+        self.write()
+        ga.lavapipe.mean_flip = lambda *a, ignore_one_step=False, **kw: 0.005 if ignore_one_step else 0.017
+        code, out = self.run_main(LAVAPIPE, {"16": 8, "1": 2})
+        self.assertEqual(code, 1, out)
+        ga.one_step_cases = lambda rules: [self.KEY]
+        code, out = self.run_main(LAVAPIPE, {"16": 8, "1": 2})
+        self.assertEqual(code, 0, out)
+        self.assertIn("r.Texture.MaxAnisotropy=1: mean FLIP 0.01700 (0.00500 without one-step differences), 2 pixels", out)
 
     def test_a_case_without_a_rule_can_be_measured(self):
         ga.wider_cases = lambda rules: []
