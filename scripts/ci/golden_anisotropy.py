@@ -5,7 +5,7 @@
     python scripts/ci/golden_anisotropy.py --build-dir build/win-msvc --out-dir build/f12/anisotropy --write-inputs
 
 The API leaves the footprint of an anisotropic filter to the driver, so two correct drivers give different pixels. The cases are
-those with a "thresholdFlip" or "cvars" in tests/golden/f12/lavapipe.json. Each is rendered here twice, as the case is (16 samples) and with
+those with a "thresholdFlip" or "cvars" in tests/golden/f12/lavapipe.json. Each is rendered here twice, as the case is (up to 16 samples, by its quality level) and with
 r.Texture.MaxAnisotropy=1, and compared with the same two renders of the RTX 3070 Ti, which are the inputs of this script:
 tests/golden/f12/anisotropy/<case>.a16.png and .a1.png, with inputs.json (adapter, commit, sha256). --write-inputs makes them
 again on this adapter. --case <phase>:<case> (may be repeated) adds a case that has no rule yet, to find its cause.
@@ -97,7 +97,7 @@ def main(argv: list[str]) -> int:
             if flip is None or rest is None:
                 errors.append(f"{key}: {name}: golden cannot compare the images")
                 continue
-            texts.append(f"{'r.Texture.MaxAnisotropy=1' if cvars else '16 samples'}: mean FLIP {flip:.5f} ({rest:.5f} without "
+            texts.append(f"{'r.Texture.MaxAnisotropy=1' if cvars else 'as the case is'}: mean FLIP {flip:.5f} ({rest:.5f} without "
                          f"one-step differences), {pixels[value]} pixels of {total} differ by more than 2")
             if adapter == inputs["adapter"] and (out_dir / name).read_bytes() != (INPUTS / name).read_bytes():
                 errors.append(f"{key}: {name}: the render of {adapter} differs from its input")

@@ -109,7 +109,7 @@ class MainTest(unittest.TestCase):
         code, out = self.run_main(LAVAPIPE, {"16": 8, "1": 2})
         self.assertEqual(code, 0, out)
         self.assertIn("::notice title=anisotropic filtering::llvmpipe (LLVM 22) against NVIDIA GeForce RTX 3070 Ti", out)
-        self.assertIn(f"{self.KEY}: 16 samples: mean FLIP 0.00900 (0.00900 without one-step differences), 8 pixels of 16 differ by "
+        self.assertIn(f"{self.KEY}: as the case is: mean FLIP 0.00900 (0.00900 without one-step differences), 8 pixels of 16 differ by "
                       "more than 2 | r.Texture.MaxAnisotropy=1: mean FLIP 0.00900 (0.00900 without one-step differences), 2 pixels", out)
 
     def test_a_difference_that_stays_without_the_filter_is_an_error(self):
@@ -138,7 +138,7 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         code, out = self.run_main(LAVAPIPE, {"16": 8, "1": 2}, "--case", self.KEY)
         self.assertEqual(code, 0, out)
-        self.assertIn(f"{self.KEY}: 16 samples: mean FLIP 0.00900", out)
+        self.assertIn(f"{self.KEY}: as the case is: mean FLIP 0.00900", out)
 
     def test_a_failed_render_is_an_error(self):
         self.write()
