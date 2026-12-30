@@ -129,6 +129,28 @@ TEST_CASE("clear, readback, present, resize") {
     dev->destroy(sc);
 }
 
+// Plan F13 Task 10: the sizes that an iPad gives a window at run time: rotation, a third of the width (Split View), back.
+TEST_CASE("landscape, portrait, a third of the width: every frame has the new size") {
+    auto dev = device();
+    CAMetalLayer* layer = [CAMetalLayer layer];
+    const SwapchainHandle sc = must(dev->createSwapchain(descOf(layer, 1366, 1024)));
+    using Size = std::array<uint32_t, 2>;
+    for (const Size& size : {Size{1366, 1024}, Size{1024, 1366}, Size{455, 1024}, Size{1366, 1024}}) {
+        const uint32_t width = size[0], height = size[1];
+        CAPTURE(width);
+        CAPTURE(height);
+        must(dev->resizeSwapchain(sc, width, height));
+        for (int i = 0; i < 3; ++i) { // frames of the old size are still in flight
+            CHECK(clearBackBuffer(*dev, dev->beginFrame(), sc));
+            must(dev->present(sc));
+        }
+        CHECK(layer.drawableSize.width == width);
+        CHECK(layer.drawableSize.height == height);
+        checkColor(capturedFrame(*dev, sc), width, height, {64, 128, 191, 255});
+    }
+    CHECK(dev->validationErrorCount() == 0);
+}
+
 TEST_CASE("12 frames, 2 in flight, every one with an image") {
     auto dev = device();
     CAMetalLayer* layer = [CAMetalLayer layer];

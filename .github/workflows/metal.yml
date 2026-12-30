@@ -384,6 +384,63 @@ jobs:
           warnings=$(grep -oE '\.metal:.* warning: .*' build.log | sed 's/^.* warning: //' | sort | uniq -c | sort -rn | cut -c1-200 || true)
           echo "::notice title=warnings of the Metal compiler::${warnings//$'\n'/%0A}"
 
+  # Plan F13 Task 10: the engine and apps/ios_smoke for iPhone and iPad. COMPILED for a device; the app runs in an iPhone and in
+  # an iPad simulator, whose Metal device is the runner's. No proof for a real iPhone or iPad. Nothing is signed.
+  ios:
+    needs: msl
+    if: ${{ !startsWith(github.ref, 'refs/heads/lane/f13-gate-') }}
+    runs-on: macos-15 # decision D2
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools
+        run: |
+          xcodebuild -version
+          cmake --version
+          ninja --version # libjpeg-turbo
+          for sdk in iphoneos iphonesimulator; do xcrun -sdk "$sdk" --show-sdk-version; done
+      - name: The oldest iOS that std::format of a floating-point number allows
+        shell: bash
+        run: |
+          printf '#include <format>\nstd::string f(double x) { return std::format("{}", x); }\n' > format.cpp
+          for min in 16.0 16.3; do
+            if xcrun -sdk iphoneos clang++ -target "arm64-apple-ios$min" -std=c++23 -fsyntax-only format.cpp 2> format.log; then
+              result=compiles
+            else
+              result=$(grep -m1 'error:' format.log | cut -c1-300)
+            fi
+            echo "::notice title=std::format, iOS $min::$result"
+          done
+      - name: The model of the smoke app
+        run: for i in 1 2 3; do python3 scripts/fetch_assets.py --only sample-assets && exit 0; sleep $((i * 20)); done; exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: msl
+          path: msl
+      - name: Device, configure and build
+        id: device
+        shell: bash
+        run: bash scripts/ci/build_ios.sh ios-device 2>&1 | tee device.log
+      - name: Simulator, configure and build
+        id: simulator
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash scripts/ci/build_ios.sh ios-simulator 2>&1 | tee simulator.log
+      - name: Build errors as annotations (readable without a login)
+        if: failure()
+        run: for log in device.log simulator.log; do [ ! -f "$log" ] || python3 scripts/ci_annotate_failures.py --build-log "$log"; done
+      - name: The built apps, binary and Info.plist
+        if: ${{ !cancelled() && (steps.device.outcome == 'success' || steps.simulator.outcome == 'success') }}
+        run: |
+          code=0
+          python3 scripts/ci/ios_app.py check build/ios-device/ios_smoke/Release/ios_smoke.app --platform IOS --min-os 16.3 || code=1
+          python3 scripts/ci/ios_app.py check build/ios-simulator/ios_smoke/Release/ios_smoke.app --platform IOSSIMULATOR --min-os 16.3 || code=1
+          exit "$code"
+      - name: The app in an iPhone and in an iPad simulator, API validation on
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        timeout-minutes: 30
+        run: python3 scripts/ci/ios_app.py simulate build/ios-simulator/ios_smoke/Release/ios_smoke.app --family iPhone --family iPad
+
   # Every test that the Linux CPU build registers ran on macOS too.
   cpu-names:
     needs: cpu
