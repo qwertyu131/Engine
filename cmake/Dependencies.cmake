@@ -480,6 +480,8 @@ endif()
 #   With ENG_AUDIO_OPUS: libogg 1.3.6 (tag commit be05b13e98b048f0b5a0f5fa8ce514d56db5f822), Opus 1.6.1 (tag commit
 #   22244de5a79bd1d6d623c32e72bf1954b56235be) and opusfile 0.12 (tag commit a55c164e9891a9326188b7d4d216ec9a88373739),
 #   BSD-3-Clause, the release archives of xiph.org. opusfile has no CMake project; its http.c (OpenSSL) is not built.
+#   With ENG_AUDIO_VOICE: SpeexDSP 1.2.1 (tag commit 1b28a0f61bc31162979e1f26f3981fc3637095c8), BSD-3-Clause, the release archive.
+#   It has no CMake project either; the target below is what its configure script makes with the floating point options.
 if(ENG_AUDIO)
     FetchContent_Declare(miniaudio_h
         URL      https://raw.githubusercontent.com/mackron/miniaudio/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6/miniaudio.h
@@ -533,6 +535,42 @@ if(ENG_AUDIO)
                 target_compile_options(eng_opusfile PRIVATE /W0 /utf-8)
             else()
                 target_compile_options(eng_opusfile PRIVATE -w)
+            endif()
+        endif()
+    endif()
+    if(ENG_AUDIO_VOICE AND NOT EMSCRIPTEN)
+        FetchContent_Declare(speexdsp
+            URL      https://downloads.xiph.org/releases/speex/speexdsp-1.2.1.tar.gz
+            URL_HASH SHA256=8c777343e4a6399569c72abc38a95b24db56882c83dbdb6c6424a5f4aeb54d3d
+            SOURCE_SUBDIR _no_cmake_)
+        FetchContent_MakeAvailable(speexdsp)
+        if(NOT TARGET eng_speexdsp)
+            set(INCLUDE_STDINT "#include <stdint.h>")
+            set(SIZE16 int16_t)
+            set(USIZE16 uint16_t)
+            set(SIZE32 int32_t)
+            set(USIZE32 uint32_t)
+            configure_file("${speexdsp_SOURCE_DIR}/include/speex/speexdsp_config_types.h.in"
+                           "${CMAKE_BINARY_DIR}/speexdsp_config/speexdsp_config_types.h" @ONLY)
+            add_library(eng_speexdsp STATIC EXCLUDE_FROM_ALL
+                "${speexdsp_SOURCE_DIR}/libspeexdsp/fftwrap.c"
+                "${speexdsp_SOURCE_DIR}/libspeexdsp/filterbank.c"
+                "${speexdsp_SOURCE_DIR}/libspeexdsp/mdf.c"
+                "${speexdsp_SOURCE_DIR}/libspeexdsp/preprocess.c"
+                "${speexdsp_SOURCE_DIR}/libspeexdsp/resample.c"
+                "${speexdsp_SOURCE_DIR}/libspeexdsp/smallft.c")
+            target_include_directories(eng_speexdsp SYSTEM PUBLIC
+                "${speexdsp_SOURCE_DIR}/include" "${CMAKE_BINARY_DIR}/speexdsp_config")
+            # RELEASE and the two DISABLE: it prints nothing to stderr.
+            target_compile_definitions(eng_speexdsp PRIVATE
+                FLOATING_POINT USE_SMALLFT EXPORT= RELEASE DISABLE_WARNINGS DISABLE_NOTIFICATIONS)
+            if(MSVC)
+                target_compile_options(eng_speexdsp PRIVATE /W0 /utf-8)
+            else()
+                target_compile_options(eng_speexdsp PRIVATE -w)
+                if(NOT APPLE)
+                    target_link_libraries(eng_speexdsp PUBLIC m)
+                endif()
             endif()
         endif()
     endif()

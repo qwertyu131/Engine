@@ -16,6 +16,9 @@ add_executable(audio_unit_tests
     test_cvars.cpp         # audio.cvars           Task 8
     test_system.cpp        # audio.e2e.system      Task 8
     test_sanitizer.cpp)    # audio.sanitizer       Task 11
+if(ENG_AUDIO_VOICE AND NOT EMSCRIPTEN)
+    target_sources(audio_unit_tests PRIVATE test_voice.cpp) # audio.voice   Task 16
+endif()
 target_include_directories(audio_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/audio_lab") # Microphone.h
 target_link_libraries(audio_unit_tests PRIVATE engine_audio_test doctest::doctest)
 target_compile_definitions(audio_unit_tests PRIVATE ENG_TEST_F17_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f17")
@@ -31,6 +34,9 @@ endif()
 # audio.e2e.*: through Audio and the finished mixer; each in the file of its task.
 set(ENG_AUDIO_SUITES contract rt mix decode stream fx spatial scene capture device cvars
     e2e.decode e2e.scene e2e.capture e2e.device e2e.system)
+if(ENG_AUDIO_VOICE AND NOT EMSCRIPTEN)
+    list(APPEND ENG_AUDIO_SUITES voice)
+endif()
 # The reports of the sanitizers fail a test. The line "ThreadSanitizer: Matched 1 suppressions" is none: test_main.cpp passes over one
 # race of miniaudio, and print_suppressions shows it. "runtime error: " is UndefinedBehaviorSanitizer, which has no such word before its
 # name. tests/unit/scripts/test_audio_isolation.py tries the pattern on lines of all kinds.
@@ -55,6 +61,9 @@ if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=(realtime|thread)")
 endif()
 # Two threads that hand items over: both need a core, and a loaded machine makes it slower.
 set_tests_properties(unit.audio.rt PROPERTIES PROCESSORS 2 TIMEOUT 600)
+if(TEST unit.audio.voice) # some minutes of sound through the filters, slow in Debug and with a sanitizer
+    set_tests_properties(unit.audio.voice PROPERTIES TIMEOUT 600)
+endif()
 if(ENG_ASAN AND MSVC)
     # The MSVC ASan runtime DLL (clang_rt.asan_dynamic-x86_64.dll) sits next to cl.exe.
     get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)

@@ -33,7 +33,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 BACKENDS = ("vulkan", "d3d11", "d3d12")
-AUDIO, OPUS = "ENG_AUDIO", "ENG_AUDIO_OPUS" # the options of the build that change what is installed
+AUDIO, OPUS, VOICE = "ENG_AUDIO", "ENG_AUDIO_OPUS", "ENG_AUDIO_VOICE" # the options of the build that change what is installed
 OUR_LIBS = {"engine": re.compile(r"(engine(_(?!audio)\w+)?|golden_core)$"), "engine_audio": re.compile(r"engine_audio$")}
 INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
 
@@ -82,7 +82,7 @@ def in_audio_lib(e: dict, on: set[str]) -> bool:
 
 def audio_options(cache: str) -> set[str]:
     """Which of the audio options are ON in the text of a CMakeCache.txt."""
-    return {o for o in (AUDIO, OPUS) if re.search(rf"^{o}:\w+=(ON|1|TRUE|YES)$", cache, re.M | re.I)}
+    return {o for o in (AUDIO, OPUS, VOICE) if re.search(rf"^{o}:\w+=(ON|1|TRUE|YES)$", cache, re.M | re.I)}
 
 
 def license_errors(entries: list[dict], declared: list[str]) -> list[str]:
@@ -96,7 +96,7 @@ def license_errors(entries: list[dict], declared: list[str]) -> list[str]:
             errors.append(f"{e['name']}: use '{e['use']}'")
         if e.get("package", "audio") != "audio":
             errors.append(f"{e['name']}: package '{e['package']}'")
-        if e.get("option", OPUS) != OPUS:
+        if e.get("option", OPUS) not in (OPUS, VOICE):
             errors.append(f"{e['name']}: option '{e['option']}'")
         if e["use"] == "system" and (not e.get("title") or e.get("files")):
             errors.append(f"{e['name']}: a system library needs a title and has no licence file here")

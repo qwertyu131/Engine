@@ -69,7 +69,26 @@ audio.closeCapture(*mic);           // closed; the pointer is no longer valid
   second is missing. `Pcm16` and `Pcm24` clamp to -1..1; `Float32` keeps every value as it came.
 - `setMonitor(bus, volume)` lets the user hear the microphone. It is off until that call, and with loudspeakers it can howl.
 - Echo cancellation, noise suppression and automatic gain in `CaptureDesc` are wishes. `appliedProcessing()` says what runs; on
-  Windows, Linux and macOS that is `"none"` today.
+  Windows, Linux and macOS that is `"none"` unless the library was built with `ENG_AUDIO_VOICE` (next section).
+
+### Echo cancellation, noise suppression, gain control
+
+A build with `-DENG_AUDIO_VOICE=ON` (off by default) holds SpeexDSP 1.2.1, and the three wishes work on Windows, Linux and macOS:
+`openCapture({.echoCancellation = true, .noiseSuppression = true})` gives `appliedProcessing()` = `"speexdsp: echo, noise"`. In a browser
+the browser does it, and the option changes nothing. Without a wish the samples are the same as without the option.
+
+- It works on blocks of 8 to 16 ms (512 frames at 48 kHz) on a thread of its own, never in a callback. `read`, the level, a recording
+  and the monitor all get the processed signal, about 30 ms later than without. Less than one block at the end of a capture or a
+  recording is lost.
+- **Echo** means what this `Audio` plays; sound of other programs is not known and stays. The delay between playing and hearing is
+  measured from the two signals, up to 0.6 s, and an echo tail of 0.1 s is covered. After a change of the delay (another device) it takes a few
+  seconds until the echo is gone again. The canceller hears the played sound as one channel, so less is reached with wide stereo sound. The measured values with computed signals: more than 35 dB lower with one clock, 32, 21 and 14 dB when
+  the clocks of the two devices differ by 20, 50 and 100 ppm.
+- **Noise** falls by about 13 dB in the pauses (white noise 20 dB below the voice).
+- **Gain** brings a voice to about -20 dB (rms), from -40 dB within 5 s, with at most 30 dB of gain. It is the same for both channels, and
+  a loud start does not clip.
+
+All of this was measured with computed signals. With a real microphone, loudspeaker and voice it is **not verified**.
 
 ## Rules
 

@@ -364,7 +364,11 @@ TEST_CASE("one capture at a time; its life") {
 
     audio->update(0.01);
     CHECK(mic->state() == CaptureState::Running);
+#if ENG_AUDIO_VOICE
+    CHECK(mic->appliedProcessing() == "speexdsp: echo");
+#else
     CHECK(mic->appliedProcessing() == "none");
+#endif
     const auto started = captureEvents(*audio, EventType::CaptureStarted);
     REQUIRE(started.size() == 1);
     CHECK(started[0].capture == id);

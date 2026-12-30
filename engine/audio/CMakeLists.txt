@@ -91,6 +91,15 @@ else()
     message(FATAL_ERROR "ENG_AUDIO: this platform comes with plan F17 Tasks 12 (iOS) and 14; configure with -DENG_AUDIO=OFF")
 endif()
 
+if(ENG_AUDIO_VOICE AND NOT EMSCRIPTEN) # Task 16
+    list(APPEND ENG_AUDIO_SOURCES
+        rt/PlayedTap.h
+        voice/VoiceProcessor.h
+        voice/SpeexProcessor.cpp
+        voice/PlayedSignal.h
+        voice/PlayedSignal.cpp)
+endif()
+
 # The two C files that hold a library and code of ours: the SYSTEM directory of the library turns its warnings off, ours are errors.
 function(eng_own_warnings name)
     if(MSVC)
@@ -130,6 +139,10 @@ function(eng_add_audio_library name miniaudio)
         target_link_libraries(${name} PRIVATE eng_opusfile)
         target_compile_definitions(${name} PRIVATE ENG_AUDIO_OPUS=1)
     endif()
+    if(ENG_AUDIO_VOICE AND NOT EMSCRIPTEN)
+        target_link_libraries(${name} PRIVATE eng_speexdsp)
+        target_compile_definitions(${name} PRIVATE ENG_AUDIO_VOICE=1)
+    endif()
     if(MSVC)
         target_compile_options(${name} PRIVATE /W4 /WX /permissive- /external:W0)
     else()
@@ -145,5 +158,8 @@ if(ENG_BUILD_TESTS)
     eng_add_audio_library(engine_audio_test eng_miniaudio_test)
     target_compile_definitions(eng_miniaudio_test PUBLIC ENG_AUDIO_TEST_BACKENDS=1)
     target_link_libraries(engine_audio_test PUBLIC eng_miniaudio_test) # the tests ask miniaudio for its backends
+    if(ENG_AUDIO_VOICE AND NOT EMSCRIPTEN) # the tests include Impl.h, which it changes
+        target_compile_definitions(engine_audio_test INTERFACE ENG_AUDIO_VOICE=1)
+    endif()
     set_target_properties(engine_audio_test PROPERTIES EXCLUDE_FROM_ALL ON)
 endif()

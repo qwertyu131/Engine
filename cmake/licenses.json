@@ -53,6 +53,8 @@
      "files": [{"root": "deps", "path": "opus-src/COPYING"}]},
     {"name": "opusfile", "title": "opusfile (BSD-3-Clause)", "use": "linked", "package": "audio", "option": "ENG_AUDIO_OPUS", "declares": ["opusfile"], "libs": ["eng_opusfile"],
      "files": [{"root": "deps", "path": "opusfile-src/COPYING"}]},
+    {"name": "speexdsp", "title": "SpeexDSP (BSD-3-Clause)", "use": "linked", "package": "audio", "option": "ENG_AUDIO_VOICE", "declares": ["speexdsp"], "libs": ["eng_speexdsp"],
+     "files": [{"root": "deps", "path": "speexdsp-src/COPYING"}]},
     {"name": "stb-vorbis", "title": "stb_vorbis (MIT or public domain)", "use": "linked", "package": "audio", "declares": ["stb_vorbis_c"], "libs": ["eng_stb_vorbis"],
      "files": [{"root": "deps", "path": "stb_vorbis_c-src/stb_vorbis.c", "from": "This software is available under 2 licenses", "to": "OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."}]}
   ]

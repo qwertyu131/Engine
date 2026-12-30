@@ -15,6 +15,10 @@
 
 #include <engine/audio/Audio.h>
 
+#if ENG_AUDIO_VOICE
+#include "audio/rt/PlayedTap.h"
+#endif
+
 #include <deque>
 #include <functional>
 #include <memory>
@@ -107,6 +111,10 @@ struct Audio::Impl {
     Opaque<EffectsState> effectsState{nullptr, nullptr};
     Opaque<DevicesState> devicesState{nullptr, nullptr};
     Opaque<CaptureImpl> captureState{nullptr, nullptr};
+
+#if ENG_AUDIO_VOICE
+    std::unique_ptr<rt::PlayedTap> playedTap; // Task 16: made by the first echo canceller; the renderer has it until the end
+#endif
 
     double logWait = 0; // seconds until the counters may be logged again
     uint64_t loggedUnderruns = 0, loggedStarved = 0, loggedBadSamples = 0, loggedDropped = 0;

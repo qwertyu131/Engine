@@ -7,12 +7,19 @@
 //             shared worker delays the file. Without threads Audio::update writes it
 //   output    MonitorStream::read, through the mixer
 //   control   the rest
+//   voice     with a wish of CaptureDesc and ENG_AUDIO_VOICE (Task 16): feed fills one ring, and a thread of its own takes blocks of
+//             it, processes them and does what feed does otherwise. Without threads Audio::update does that
 #include "audio/Impl.h"
 #include "audio/WavWriter.h"
 #include "audio/rt/Guard.h"
 #include "audio/rt/Meter.h"
 #include "audio/rt/Monitor.h"
 #include "core/Log.h"
+
+#if ENG_AUDIO_VOICE
+#include "audio/voice/PlayedSignal.h"
+#include "audio/voice/VoiceProcessor.h"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -26,6 +33,10 @@ namespace {
 constexpr double kRecordSeconds = 2;                // the least that the recorder's ring holds
 constexpr std::chrono::milliseconds kWriterWait{50};
 constexpr size_t kChunkFrames = 4096;
+#if ENG_AUDIO_VOICE
+constexpr double kVoiceSeconds = 2; // that may wait to be processed; no more than the recorder's ring holds
+constexpr std::chrono::milliseconds kVoiceWait{5};
+#endif
 constexpr float kMonitorMs = 40;
 constexpr float kMonitorFade = 0.01f; // seconds
 constexpr float kMaxVolume = 16;      // PlayDesc
@@ -91,9 +102,26 @@ struct CaptureImpl {
           recordRing(framesOf(std::max<double>(d.ringSeconds, kRecordSeconds), d.sampleRate), d.channels),
           scratch(kChunkFrames * d.channels), writer(i.worker->threaded()) {
         meter.prepare(d.sampleRate, d.channels);
+#if ENG_AUDIO_VOICE
+        if (d.echoCancellation || d.noiseSuppression || d.autoGain) {
+            voice = std::make_unique<Voice>(i, d);
+        }
+#endif
     }
     ~CaptureImpl() { // the backend has closed the microphone; `audio` may be half gone
         finishRecording();
+#if ENG_AUDIO_VOICE
+        if (voice) {
+            {
+                const std::lock_guard lock(voice->mutex);
+                voice->on = false;
+            }
+            voice->wake.notify_all();
+            if (voice->played) {
+                owner.playedTap->listen(false);
+            }
+        }
+#endif
     }
 
     static void feed(void* user, const float* in, uint32_t frames) noexcept ENG_RT; // the CaptureFn
@@ -140,12 +168,49 @@ struct CaptureImpl {
     BusHandle monitorBus;
     bool warned = false;
 
-    Worker writer; // the last member: its thread ends before the others go
+#if ENG_AUDIO_VOICE
+    // --- processing (Task 16)
+    struct Voice {
+        Voice(Audio::Impl&, const CaptureDesc&);
+        rt::FrameRing raw; // feed -> process
+        std::mutex mutex;  // the rest, and the writing side of everything that `give` fills
+        std::condition_variable wake;
+        bool on = true;
+        std::unique_ptr<IVoiceProcessor> processor;
+        std::unique_ptr<PlayedSignal> played; // with echo cancellation
+        std::vector<float> block, heard, reference;
+    };
+    void give(const float* in, uint32_t frames) noexcept ENG_RT;
+    void processVoice(); // the whole blocks that wait; what is left over at the end of the capture, less than one block, is lost
+    void startVoice();
+    std::unique_ptr<Voice> voice; // null = no wish: feed does everything
+#endif
+
+    Worker writer; // the last members: their threads end before the others go
+#if ENG_AUDIO_VOICE
+    Worker voiceThread{writer.threaded()};
+#endif
 };
 
 void CaptureImpl::feed(void* user, const float* in, uint32_t frames) noexcept ENG_RT {
     const rt::CallbackScope scope;
     CaptureImpl& c = *static_cast<CaptureImpl*>(user);
+#if ENG_AUDIO_VOICE
+    if (c.voice) {
+        if (const size_t taken = c.voice->raw.write(in, frames); taken < frames) { // lost for every reader
+            c.hostOverruns.fetch_add(frames - taken, std::memory_order_relaxed);
+            if (c.recordOn.load(std::memory_order_acquire)) {
+                c.recordOverruns.fetch_add(frames - taken, std::memory_order_relaxed);
+            }
+        }
+        return;
+    }
+    c.give(in, frames);
+}
+
+void CaptureImpl::give(const float* in, uint32_t frames) noexcept ENG_RT {
+    CaptureImpl& c = *this;
+#endif
     c.feeding.store(true); // before monitorTarget is read, see releaseMonitors
     c.meter.process(in, frames);
     if (const size_t taken = c.hostRing.write(in, frames); taken < frames) {
@@ -175,6 +240,65 @@ void CaptureImpl::fail(CaptureFailure why, const std::string& detail) {
     owner.event({.type = EventType::CaptureFailed, .capture = id, .text = message});
 }
 
+#if ENG_AUDIO_VOICE
+// -------------------------------------------------------------------------------------------- processing
+
+CaptureImpl::Voice::Voice(Audio::Impl& impl, const CaptureDesc& d)
+    : raw(framesOf(kVoiceSeconds, d.sampleRate), d.channels),
+      processor(makeSpeexProcessor({.sampleRate = d.sampleRate, .channels = d.channels, .echo = d.echoCancellation,
+                                    .noise = d.noiseSuppression, .gain = d.autoGain})),
+      block(size_t{voiceBlockFrames(d.sampleRate)} * d.channels), heard(voiceBlockFrames(d.sampleRate)), reference(heard.size()) {
+    if (d.echoCancellation) {
+        if (!impl.playedTap) {
+            impl.playedTap = std::make_unique<rt::PlayedTap>(impl.desc.sampleRate);
+            impl.send(rt::cmd::SetOutputTap{impl.playedTap.get()});
+        }
+        played = std::make_unique<PlayedSignal>(*impl.playedTap, impl.desc.sampleRate, d.sampleRate);
+        impl.playedTap->listen(true);
+    }
+}
+
+void CaptureImpl::processVoice() {
+    if (!voice) {
+        return;
+    }
+    Voice& v = *voice;
+    const auto frames = static_cast<uint32_t>(v.heard.size());
+    const std::lock_guard lock(v.mutex);
+    size_t waiting = v.raw.available(); // before the played signal is asked: that is then not older
+    if (v.played) {
+        v.played->receive(waiting);
+    }
+    for (; waiting >= frames; waiting -= frames) {
+        v.raw.read(v.block.data(), frames);
+        if (v.played) {
+            for (uint32_t i = 0; i < frames; ++i) {
+                v.heard[i] = v.block[size_t{i} * desc.channels];
+            }
+            if (v.played->next(v.heard.data(), v.reference.data(), frames)) {
+                v.processor->playedMoved();
+            }
+        }
+        v.processor->process(v.block.data(), v.played ? v.reference.data() : nullptr, frames);
+        give(v.block.data(), frames);
+    }
+}
+
+void CaptureImpl::startVoice() {
+    if (voice && voiceThread.threaded()) {
+        voiceThread.post([this] {
+            for (;;) {
+                processVoice();
+                std::unique_lock lock(voice->mutex);
+                if (voice->wake.wait_for(lock, kVoiceWait, [this] { return !voice->on; })) { // the callback wakes nobody
+                    return;
+                }
+            }
+        });
+    }
+}
+#endif
+
 // --------------------------------------------------------------------------------------------- recording
 
 Result<void> CaptureImpl::startRecording(const RecordDesc& record) {
@@ -184,6 +308,9 @@ Result<void> CaptureImpl::startRecording(const RecordDesc& record) {
     if (state == CaptureState::Failed) {
         return std::unexpected(Error{3, message});
     }
+#if ENG_AUDIO_VOICE
+    processVoice(); // what was heard before is not part of the recording
+#endif
     {
         const std::lock_guard lock(recordMutex);
         if (wav) {
@@ -245,6 +372,9 @@ void CaptureImpl::closeRecording() {
 }
 
 void CaptureImpl::finishRecording() {
+#if ENG_AUDIO_VOICE
+    processVoice();
+#endif
     {
         const std::lock_guard lock(recordMutex);
         recordOn.store(false, std::memory_order_release);
@@ -287,6 +417,11 @@ Result<void> captureCreate(Audio::Impl&) {
 void captureUpdate(Audio::Impl& impl, double) {
     if (CaptureImpl* c = impl.captureState.get()) {
         c->releaseMonitors();
+#if ENG_AUDIO_VOICE
+        if (!c->voiceThread.threaded()) {
+            c->processVoice();
+        }
+#endif
         if (!c->writer.threaded()) {
             const std::lock_guard lock(c->recordMutex);
             c->writeRecording();
@@ -309,6 +444,11 @@ void captureEvent(Audio::Impl& impl, const BackendEvent& event) {
     case BackendEvent::Type::CaptureStarted:
         if (c && c->state != CaptureState::Failed) {
             c->processing = event.text.empty() ? "none" : event.text;
+#if ENG_AUDIO_VOICE
+            if (c->voice) {
+                c->processing = c->voice->processor->applied();
+            }
+#endif
             if (c->state == CaptureState::Opening) {
                 c->state = CaptureState::Running;
                 impl.event({.type = EventType::CaptureStarted, .capture = c->id});
@@ -375,6 +515,9 @@ Result<Capture*> Audio::openCapture(const CaptureDesc& desc) {
         impl_->captureState.reset();
         return std::unexpected(std::move(opened.error()));
     }
+#if ENG_AUDIO_VOICE
+    impl_->captureState->startVoice();
+#endif
     return &impl_->captureState->capture;
 }
 

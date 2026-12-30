@@ -78,6 +78,10 @@ class InstallChecks(unittest.TestCase):
         self.assertEqual(some - off, {"lib/engine_audio.lib", "licenses/b.txt"} | {
             f"include/engine/audio/{h}.h" for h in ("Audio", "Capture", "SceneAudio", "Types", "Version")})
         self.assertEqual(self.ri.expected_files(REPO, entries, {"ENG_AUDIO", "ENG_AUDIO_OPUS"}) - some, {"licenses/c.txt"})
+        voice = dict(audio, name="d", declares=["d"], libs=["libd"], option="ENG_AUDIO_VOICE") # Task 16
+        self.assertEqual(self.ri.license_errors([*entries, voice], ["a", "b", "c", "d"]), [])
+        self.assertEqual(self.ri.expected_files(REPO, [*entries, voice], {"ENG_AUDIO"}), some)
+        self.assertEqual(self.ri.expected_files(REPO, [*entries, voice], {"ENG_AUDIO", "ENG_AUDIO_VOICE"}) - some, {"licenses/d.txt"})
 
         both, first = {"ENG_AUDIO", "ENG_AUDIO_OPUS"}, '"C:/b/engine_audio.lib"\n"C:/b/libb.lib"\n'
         self.assertEqual(self.ri.merged_lib_errors(first + '"C:/b/libc.lib"\n', entries, both), [])
@@ -96,6 +100,7 @@ class InstallChecks(unittest.TestCase):
         cache = "ENG_AUDIO:BOOL=ON\nENG_AUDIO_OPUS:BOOL=OFF\nOTHER:BOOL=ON\n//ENG_AUDIO_OPUS:BOOL=ON\n"
         self.assertEqual(self.ri.audio_options(cache), {"ENG_AUDIO"})
         self.assertEqual(self.ri.audio_options("ENG_AUDIO:BOOL=0\nENG_AUDIO_OPUS:BOOL=1\n"), {"ENG_AUDIO_OPUS"})
+        self.assertEqual(self.ri.audio_options("ENG_AUDIO:BOOL=ON\nENG_AUDIO_VOICE:BOOL=ON\n"), {"ENG_AUDIO", "ENG_AUDIO_VOICE"})
         self.assertEqual(self.ri.audio_options(""), set())
 
     def test_audio_names_in_a_map_file(self):

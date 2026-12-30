@@ -51,6 +51,7 @@ else()
     option(ENG_AUDIO "Build the audio library" OFF)
 endif()
 option(ENG_AUDIO_OPUS "Audio library: decode Opus files" ON)
+option(ENG_AUDIO_VOICE "Audio library: echo cancellation, noise suppression and gain control of the microphone (SpeexDSP; not on the web, where the browser does it)" OFF)
 
 # AddressSanitizer build (plan F3 Task 2 Review Focus 1: the malformed-file tests run under it). Applied to every
 # target, dependencies included, before any is declared (mixed ASan / non-ASan objects do not link on MSVC). MSVC:
