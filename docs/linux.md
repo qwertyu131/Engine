@@ -21,7 +21,8 @@ references `ref/f08/sg.<n>.png` on lavapipe, because their Vulkan references sho
 
 `linux-gfx.yml` runs for a push to `main`, to a phase branch (`f*`) and to a lane of any phase (`lane/**`), and for a pull request
 into `main`, when a file of its `paths` list changed: engine, apps, headers, shaders, `shaderc`, tests, CMake files, scripts. A
-push of documents only starts nothing. GitHub takes the workflow from the pushed commit, so a branch without this version of the
+push of documents only does not start it, but `ci.yml` has no such list: on `main` and `f*` it runs for every push without
+`[skip ci]`. GitHub takes the workflow from the pushed commit, so a branch without this version of the
 file keeps its old rule until it merges it.
 
 - A lane starts 10 jobs: `window`, `build` in 8 shards (every ctest entry without a window) and `golden` with the smoke set of 12
