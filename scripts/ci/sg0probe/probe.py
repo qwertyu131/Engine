@@ -19,11 +19,13 @@ VARIANTS = {  # name: environment
     "both-lod0": {"ENG_PROBE_SRGB": "exact", "ENG_PROBE_HDR32": "1", "ENG_PROBE_MAXLOD": "0"},
     "mesa": {"ENG_PROBE_SRGB": "mesa"}, "mesa-hdr32": {"ENG_PROBE_SRGB": "mesa", "ENG_PROBE_HDR32": "1"},
 }
-ELLIPSE = {"GALLIVM_PERF": "no_lod_ellipse"}
-# lavapipe variant, its extra environment, the RTX variant it is compared with
-PAIRS = [("base", {}, "base"), ("srgb", {}, "srgb"), ("hdr32", {}, "hdr32"), ("both", {}, "both"), ("both-lod0", {}, "both-lod0"),
-         ("base", {}, "mesa"), ("hdr32", {}, "mesa-hdr32"), ("base", ELLIPSE, "base"), ("both", ELLIPSE, "both")]
-CASES = ["sg.0", "sg.3"]
+ALL = {"ENG_PROBE_SRGB": "exact", "ENG_PROBE_UNORM": "1", "ENG_PROBE_HDR32": "1"}
+VARIANTS |= {"all32": ALL, "all32-lod0": {**ALL, "ENG_PROBE_MAXLOD": "0"}, "maxlod2": {"ENG_PROBE_MAXLOD": "2"}}
+# lavapipe variant, its flags of Mesa, the RTX variant it is compared with
+PAIRS = [("base", "no_aos_sampling", "base"), ("base", "no_quad_lod", "base"), ("base", "rho_approx", "base"), ("all32", "", "all32"),
+         ("all32", "no_quad_lod", "all32"), ("all32-lod0", "", "all32-lod0"), ("both-lod0", "no_aos_sampling", "both-lod0"),
+         ("maxlod2", "", "base")]
+CASES = ["sg.0"]
 
 
 def sweep_case():
@@ -78,10 +80,10 @@ def main():
         for v, extra, ref in PAIRS:
             if not (ins / f"{n}.{ref}.png").is_file():
                 continue
-            key = f"{n}.{v}{'.ellipse-off' if extra else ''}"
+            key = f"{n}.{v}{'.' + extra if extra else ''}"
             png = out / f"{key}.png"
             if key not in rendered:
-                render(c, png, {**VARIANTS[v], **extra})
+                render(c, png, {**VARIANTS[v], **({"GALLIVM_PERF": extra} if extra else {})})
                 rendered[key] = 1
             rp = ins / f"{n}.{ref}.png"
             (w, h, x), (_, _, y) = (rg.decode_png(p.read_bytes()) for p in (png, rp))
@@ -107,7 +109,7 @@ def main():
             lines.append(f"{key} against RTX {ref}: FLIP {f:.5f}, {rest:.5f} without one-step; equal {step['equal']}, one step "
                          f"{step['one']} ({' '.join(f'{k}{step[k]}' for k in ('R+', 'R-', 'G+', 'G-', 'B+', 'B-'))}), over 2: {big[2]}, "
                          f"over 8: {big[8]}, over 16: {big[16]}, over 64: {big[64]}")
-            if n == "sg.0" and key in ("sg.0.both", "sg.0.both-lod0") or key == "sg.3.both":
+            if n == "sg.0" and key in ("sg.0.all32", "sg.0.all32-lod0"):
                 masks.append((key, base64.b64encode(zlib.compress(bytes(min(9, m) for m in mask), 9)).decode()))
     print("\n".join(lavapipe.annotations("notice", "probe", lines)))
     for kind, (key, text) in zip(("warning", "error", "notice"), masks):

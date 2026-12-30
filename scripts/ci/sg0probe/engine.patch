@@ -125,7 +125,7 @@ index 0000000..a21f9e7
 +#endif
 +} // namespace eng::renderer
 diff --git a/engine/renderer/TextureUpload.cpp b/engine/renderer/TextureUpload.cpp
-index a248115..9aebfe6 100644
+index a248115..0a7de0a 100644
 --- a/engine/renderer/TextureUpload.cpp
 +++ b/engine/renderer/TextureUpload.cpp
 @@ -1,5 +1,7 @@
@@ -140,13 +140,13 @@ index a248115..9aebfe6 100644
          h = std::max(1u, h / 2);
      }
      out.desc.mipLevels = static_cast<uint32_t>(out.levels.size());
-+    if (const std::string how = probe("ENG_PROBE_SRGB"); srgbView && !how.empty()) {
++    if (const std::string how = probe(srgbView ? "ENG_PROBE_SRGB" : "ENG_PROBE_UNORM"); !how.empty()) {
 +        std::array<float, 256> table;
 +        for (uint32_t k = 0; k < 256; ++k) {
 +            const float x = float(k) / 255.0f;
 +            const float exact = x <= 0.04045f ? x / 12.92f : std::pow((x + 0.055f) / 1.055f, 2.4f);
 +            const float mesa = k <= 15 ? x / 12.6f : 0.0023f + x * (0.0030f + x * (0.6935f + x * 0.3012f));
-+            table[k] = how == "mesa" ? mesa : exact;
++            table[k] = !srgbView ? x : how == "mesa" ? mesa : exact;
 +        }
 +        for (auto& l : out.levels) {
 +            std::vector<float> f(l.size());
