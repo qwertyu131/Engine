@@ -55,6 +55,7 @@ jobs:
   # then the viewer (Tasks 9 and 10), which needs the shaders and the sample models. The windows go first: a viewer that does not
   # build does not hide them.
   window:
+    if: ${{ !contains(github.event.head_commit.message, '[probe]') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 45 # 13 min 41 s in run 52432652104; a first run without the package cache took up to 27 more
     steps:
@@ -238,7 +239,7 @@ jobs:
   # unit.platform.keys, .uri_list and .wayland_protocol, unit.rhi.swapchain_linux.hidden (Task 7), headless.cli.instantiate_stats
   # (plan F8 Task 12).
   build:
-    if: ${{ !contains(github.event.head_commit.message, '[ci window]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[probe]') }}
     name: build (tests ${{ matrix.shard }}/8)
     strategy:
       fail-fast: false
@@ -399,7 +400,7 @@ jobs:
   # message has [golden full]. [golden smoke] or [golden full] next to [ci window] leaves the job build out.
   # The full set ends red: f08 sg.0.vulkan is a listed FAIL with measured causes (docs/linux.md).
   golden:
-    if: ${{ !contains(github.event.head_commit.message, '[ci window]') || contains(github.event.head_commit.message, '[golden ') }}
+    if: ${{ !contains(github.event.head_commit.message, '[probe]') }}
     name: golden (${{ matrix.cases }})
     strategy:
       fail-fast: false
@@ -453,5 +454,54 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: linux-gfx-golden-${{ strategy.job-index }}
+          path: golden-out
+          if-no-files-found: warn
+
+  probe: # TEMPORARY, plan F12 Task 12
+    name: probe
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Graphics packages (dated Ubuntu snapshot)
+        uses: ./.github/actions/linux-gfx-packages
+      - name: Cached dependency sources and DXC archive (saved by the job build)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/linux-clang/_deps
+            third_party/tools/downloads
+          key: linux-gfx-deps-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ShaderTools.cmake', 'third_party/tools/tools.lock.json') }}
+          restore-keys: linux-gfx-deps-
+      - name: Experiment patch
+        run: git apply --whitespace=nowarn scripts/ci/sg0probe/engine.patch
+      - name: Test assets and the DXC (pinned)
+        run: |
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "::warning title=download retry::$* try $i"; sleep $((i * 20)); done; return 1; }
+          retry python3 scripts/fetch_assets.py
+          retry python3 scripts/fetch_shader_tools.py
+      - name: Configure
+        run: |
+          for i in 1 2 3; do
+            cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 \
+              -DENG_REQUIRE_RHI_BACKENDS=vulkan -DCMAKE_CXX_SCAN_FOR_MODULES=OFF && test -e build/linux-clang/tools/shaderc && exit 0
+            sleep $((i * 60))
+          done
+          exit 1
+      - name: Build (Debug)
+        shell: bash
+        run: cmake --build --preset linux-clang --config Debug --target headless golden shaders -- -k 0 2>&1 | tee build.log
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: The validation layer is installed
+        shell: bash
+        run: vulkaninfo --summary 2>/dev/null | grep '^VK_LAYER_KHRONOS_validation '
+      - name: Probe
+        run: python3 scripts/ci/sg0probe/probe.py --build-dir build/linux-clang --out-dir golden-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: sg0-probe
           path: golden-out
           if-no-files-found: warn

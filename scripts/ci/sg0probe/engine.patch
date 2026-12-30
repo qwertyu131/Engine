@@ -1,0 +1,163 @@
+diff --git a/engine/renderer/GpuModel.cpp b/engine/renderer/GpuModel.cpp
+index 4ea2a3b..0c73a9b 100644
+--- a/engine/renderer/GpuModel.cpp
++++ b/engine/renderer/GpuModel.cpp
+@@ -1,5 +1,6 @@
+ // GPU upload of a ModelData (plan F3 Task 4). See GpuModel.h.
+ #include "GpuModel.h"
++#include "Probe.h"
+ 
+ #include "CpuDeform.h"
+ #include "RenderSettings.h"
+@@ -127,6 +128,9 @@ SamplerDesc samplerOf(const asset::Sampler& s, bool& usesMips, uint32_t maxAniso
+     d.addressU = wrap(s.wrapS);
+     d.addressV = wrap(s.wrapT);
+     d.addressW = AddressMode::Repeat;
++    if (const std::string lod = probe("ENG_PROBE_MAXLOD"); !lod.empty()) {
++        d.maxLod = std::strtof(lod.c_str(), nullptr);
++    }
+     return d;
+ }
+ 
+@@ -348,6 +352,9 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
+     }
+     SamplerDesc defDesc;
+     defDesc.maxAnisotropy = anisotropy;
++    if (const std::string lod = probe("ENG_PROBE_MAXLOD"); !lod.empty()) {
++        defDesc.maxLod = std::strtof(lod.c_str(), nullptr);
++    }
+     auto defSampler = dev_.createSampler(defDesc);
+     if (!defSampler) {
+         return std::unexpected(defSampler.error());
+diff --git a/engine/renderer/Passes.cpp b/engine/renderer/Passes.cpp
+index 0599c6e..e6ed14a 100644
+--- a/engine/renderer/Passes.cpp
++++ b/engine/renderer/Passes.cpp
+@@ -1,5 +1,6 @@
+ // Passes of a glTF scene (plan F3 Task 4). See Passes.h.
+ #include "Passes.h"
++#include "Probe.h"
+ 
+ #include "Jitter.h"
+ 
+@@ -2306,7 +2307,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const
+     fcb.frameFlags[0] = frame.gammaEncode ? 1u : 0u;
+     fcb.frameFlags[1] = frame.tonemap;
+     fcb.frameFlags[3] = frame.linearOutput ? 1u : 0u;
+-    const Format mainFormat = frame.linearOutput ? Format::RGBA16_FLOAT : colorFormat_;
++    const Format mainFormat = !frame.linearOutput ? colorFormat_ : probe("ENG_PROBE_HDR32").empty() ? Format::RGBA16_FLOAT : Format::RGBA32_FLOAT;
+     if (frame.linearOutput) {
+         if (frame.environmentBackground && !hdrBackgroundReady_) {
+             if (auto r = hdrBackground_.init(dev_, shaderDir_, mainFormat, Format::D32_FLOAT, tier_ == "T0"); !r) {
+diff --git a/engine/renderer/PostChain.cpp b/engine/renderer/PostChain.cpp
+index c9430bd..8ed5deb 100644
+--- a/engine/renderer/PostChain.cpp
++++ b/engine/renderer/PostChain.cpp
+@@ -1,5 +1,6 @@
+ // The HDR path (plan F8 Task 3). See PostChain.h.
+ #include "PostChain.h"
++#include "Probe.h"
+ 
+ #include "Jitter.h"
+ #include "RenderSettings.h"
+@@ -14,6 +15,9 @@ namespace eng::renderer {
+ using namespace rhi;
+ 
+ namespace {
++Format probeHdr() {
++    return probe("ENG_PROBE_HDR32").empty() ? Format::RGBA16_FLOAT : Format::RGBA32_FLOAT;
++}
+ 
+ struct TonemapCB { // tonemap_pass.hlsl
+     float params[4];
+@@ -106,8 +110,8 @@ void PostChain::releaseHistory() {
+ Result<FgTexture> PostChain::addCopy(FrameGraph& graph, FgTexture source, FgSize size, const char* name,
+                                      FgTexture target) {
+     const UpscaleCB cb{{size.width, size.height, size.width, size.height}, {kCopy, 0, 0, 0}};
+-    const FgTexture out = target ? target : graph.create(name, postTexture(size, Format::RGBA16_FLOAT));
+-    if (auto r = upscale_.add(graph, name, out, Format::RGBA16_FLOAT, "Upscale", bytes(cb), {{"sceneColor", source}}); !r) {
++    const FgTexture out = target ? target : graph.create(name, postTexture(size, probeHdr()));
++    if (auto r = upscale_.add(graph, name, out, probeHdr(), "Upscale", bytes(cb), {{"sceneColor", source}}); !r) {
+         return std::unexpected(r.error());
+     }
+     return out;
+@@ -165,8 +169,8 @@ Result<void> PostChain::addPasses(FrameGraph& graph, const UpscalerInputs& in, F
+         const bool larger = in.renderSize.width > in.outputSize.width || in.renderSize.height > in.outputSize.height;
+         const UpscaleCB cb{{in.renderSize.width, in.renderSize.height, in.outputSize.width, in.outputSize.height},
+                            {larger ? kBox : settings.catmullRom ? kCatmullRom : kBilinear, 0, 0, 0}};
+-        const FgTexture out = graph.create("scene color, output size", postTexture(in.outputSize, Format::RGBA16_FLOAT));
+-        if (auto r = upscale_.add(graph, "upscale", out, Format::RGBA16_FLOAT, "Upscale", bytes(cb), {{"sceneColor", color}}); !r) {
++        const FgTexture out = graph.create("scene color, output size", postTexture(in.outputSize, probeHdr()));
++        if (auto r = upscale_.add(graph, "upscale", out, probeHdr(), "Upscale", bytes(cb), {{"sceneColor", color}}); !r) {
+             return r;
+         }
+         color = out;
+@@ -229,7 +233,7 @@ Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::uniq
+     if (limit != 0) {
+         in.renderSize = {std::min(in.renderSize.width, limit), std::min(in.renderSize.height, limit)};
+     }
+-    in.color = graph.create("scene color", postTexture(in.renderSize, Format::RGBA16_FLOAT));
++    in.color = graph.create("scene color", postTexture(in.renderSize, probeHdr()));
+     model.resize(in.renderSize.width, in.renderSize.height);
+     FrameParams scene = frame;
+     scene.linearOutput = true;
+diff --git a/engine/renderer/Probe.h b/engine/renderer/Probe.h
+new file mode 100644
+index 0000000..a21f9e7
+--- /dev/null
++++ b/engine/renderer/Probe.h
+@@ -0,0 +1,17 @@
++// TEMPORARY (plan F12 Task 12, experiments only): what a driver leaves open, taken out by an environment variable.
++#pragma once
++#include <cstdlib>
++#include <string>
++namespace eng::renderer {
++#ifdef _MSC_VER
++#pragma warning(push)
++#pragma warning(disable : 4996)
++#endif
++inline std::string probe(const char* name) {
++    const char* v = std::getenv(name);
++    return v ? v : "";
++}
++#ifdef _MSC_VER
++#pragma warning(pop)
++#endif
++} // namespace eng::renderer
+diff --git a/engine/renderer/TextureUpload.cpp b/engine/renderer/TextureUpload.cpp
+index a248115..9aebfe6 100644
+--- a/engine/renderer/TextureUpload.cpp
++++ b/engine/renderer/TextureUpload.cpp
+@@ -1,5 +1,7 @@
+ // glTF image -> GPU texture (plan F3 Task 3). See TextureUpload.h.
+ #include "TextureUpload.h"
++#include "Probe.h"
++#include <cstring>
+ 
+ #include "core/ParallelFor.h"
+ 
+@@ -170,6 +172,24 @@ Result<TextureData> prepareTexture(const asset::Image& image, const rhi::DeviceC
+         h = std::max(1u, h / 2);
+     }
+     out.desc.mipLevels = static_cast<uint32_t>(out.levels.size());
++    if (const std::string how = probe("ENG_PROBE_SRGB"); srgbView && !how.empty()) {
++        std::array<float, 256> table;
++        for (uint32_t k = 0; k < 256; ++k) {
++            const float x = float(k) / 255.0f;
++            const float exact = x <= 0.04045f ? x / 12.92f : std::pow((x + 0.055f) / 1.055f, 2.4f);
++            const float mesa = k <= 15 ? x / 12.6f : 0.0023f + x * (0.0030f + x * (0.6935f + x * 0.3012f));
++            table[k] = how == "mesa" ? mesa : exact;
++        }
++        for (auto& l : out.levels) {
++            std::vector<float> f(l.size());
++            for (size_t n = 0; n < l.size(); ++n) {
++                f[n] = n % 4 == 3 ? float(l[n]) / 255.0f : table[l[n]];
++            }
++            l.resize(f.size() * 4);
++            std::memcpy(l.data(), f.data(), l.size());
++        }
++        out.desc.format = rhi::Format::RGBA32_FLOAT;
++    }
+     return out;
+ }
+ 
