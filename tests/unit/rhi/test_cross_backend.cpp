@@ -60,29 +60,6 @@ TEST_CASE("builtin:textured-cube: D3D11 (hardware and WARP) vs Vulkan, mean FLIP
     }
 }
 
-#if defined(ENG_RHI_HAS_GLES)
-TEST_CASE("builtin:textured-cube: OpenGL ES 3.0 and 3.2 vs Vulkan and vs D3D11, mean FLIP <= 0.01 (plan F10 Task 8)") {
-    DeviceDesc vk, d11;
-    vk.backend = Backend::Vulkan;
-    d11.backend = Backend::D3D11;
-    const eng::golden::Image vkImg = renderCubeOn(vk), d11Img = renderCubeOn(d11);
-    for (const int version : {300, 320}) {
-        CAPTURE(version);
-        DeviceDesc gles;
-        gles.backend = Backend::GLES;
-        gles.glesVersionCap = version;
-        const eng::golden::Image img = renderCubeOn(gles);
-        for (const auto& [name, ref] : {std::pair{"vulkan", &vkImg}, std::pair{"d3d11", &d11Img}}) {
-            auto cmp = eng::golden::compare(img, *ref);
-            REQUIRE_MESSAGE(cmp.has_value(), (cmp ? std::string() : cmp.error()));
-            MESSAGE("cube gles " << version << " vs " << std::string(name) << ": flipMean=" << cmp->flipMean
-                                 << " psnr=" << cmp->psnr);
-            CHECK(cmp->flipMean <= 0.01);
-        }
-    }
-}
-#endif
-
 #if defined(ENG_RHI_HAS_D3D12)
 TEST_CASE("builtin:textured-cube: D3D12 (hardware and WARP) vs Vulkan and vs D3D11, mean FLIP <= 0.01") {
     DeviceDesc vk;
@@ -123,3 +100,30 @@ TEST_CASE("builtin:textured-cube: WebGPU vs D3D12 and vs Vulkan, mean FLIP <= 0.
 #endif
 
 } // TEST_SUITE
+
+#if defined(ENG_RHI_HAS_GLES)
+TEST_SUITE("rhi.cross.gles") {
+
+TEST_CASE("builtin:textured-cube: OpenGL ES 3.0 and 3.2 vs Vulkan and vs D3D11, mean FLIP <= 0.01 (plan F10 Task 8)") {
+    DeviceDesc vk, d11;
+    vk.backend = Backend::Vulkan;
+    d11.backend = Backend::D3D11;
+    const eng::golden::Image vkImg = renderCubeOn(vk), d11Img = renderCubeOn(d11);
+    for (const int version : {300, 320}) {
+        CAPTURE(version);
+        DeviceDesc gles;
+        gles.backend = Backend::GLES;
+        gles.glesVersionCap = version;
+        const eng::golden::Image img = renderCubeOn(gles);
+        for (const auto& [name, ref] : {std::pair{"vulkan", &vkImg}, std::pair{"d3d11", &d11Img}}) {
+            auto cmp = eng::golden::compare(img, *ref);
+            REQUIRE_MESSAGE(cmp.has_value(), (cmp ? std::string() : cmp.error()));
+            MESSAGE("cube gles " << version << " vs " << std::string(name) << ": flipMean=" << cmp->flipMean
+                                 << " psnr=" << cmp->psnr);
+            CHECK(cmp->flipMean <= 0.01);
+        }
+    }
+}
+
+} // TEST_SUITE
+#endif

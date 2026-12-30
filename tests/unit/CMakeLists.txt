@@ -331,6 +331,12 @@ if(TARGET shaders)
     # `ctest -R unit.rhi.caps` selects it; unit.rhi.shaderlib runs it too.
     add_test(NAME unit.rhi.caps COMMAND rhi_unit_tests --no-version=true --test-suite=rhi.caps)
     set_tests_properties(unit.rhi.caps PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    # Plan F10 M1b: the rule of test_main.cpp itself. The case of rhi.selftest asserts nothing, so the program has to fail.
+    add_test(NAME unit.rhi.no_assertion
+             COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:rhi_unit_tests> -DEXPECT=1
+                     "-DEXPECT_IN_OUTPUT=FAIL: no assertion ran in the case"
+                     "-DARGS=--no-version=true|--test-suite=rhi.selftest"
+                     -P ${PROJECT_SOURCE_DIR}/tests/golden/cli_exit_code.cmake)
     set(rhi_backends)
     if(ENG_RHI_VULKAN)
         list(APPEND rhi_backends vulkan)
@@ -383,7 +389,8 @@ if(TARGET shaders)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
         if(ENG_RHI_GLES)
-            # Without an OpenGL ES 3.2 device the older comparisons still run: the cases that are left on such a machine.
+            # Without an OpenGL ES 3.2 device the older comparisons still run: the cases that are left on such a machine. Suite
+            # rhi.cross.gles is left out as a whole.
             add_test(NAME unit.rhi.cross.without_gles COMMAND rhi_unit_tests --rhi-backend=cross --rhi-missing=gles-es320
                      --list-test-cases --no-version=true --no-colors=true)
             set_tests_properties(unit.rhi.cross.without_gles PROPERTIES

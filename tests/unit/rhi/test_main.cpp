@@ -4,8 +4,8 @@
 //                  [doctest options]
 // `cross` (plan F2 Task 4, F7 Task 3) runs the backend-vs-backend suite rhi.cross and needs Vulkan, D3D11 and D3D12,
 // the last two on hardware and WARP; OpenGL ES 3.2 (plan F10 Task 8) and WebGPU (plan F10 Task 10) when they are in the build.
-// Without an OpenGL ES 3.2 device only the OpenGL ES cases are left out, with the reason. --rhi-missing=<name> runs `cross` as
-// on a machine without that backend.
+// Without an OpenGL ES 3.2 device only suite rhi.cross.gles is left out, with the reason: a cross case that uses OpenGL ES belongs
+// there. --rhi-missing=<name> runs `cross` as on a machine without that backend.
 // `d3d11-fl10_0` / `d3d11-warp-fl10_0` (plan F2 Task 7) cap the D3D11 feature level at 10_0 (T0) and run only
 // suite rhi.t0: the FL11 suites use SM 5.0 shaders, which a T0 device rejects by design.
 // `d3d12` / `d3d12-warp` (plan F7 Task 3) run suites rhi.device and rhi.d3d12.
@@ -20,7 +20,8 @@
 //   - any other error  -> printed, exit 1 (a missing validation layer is exit 4 from createDevice and a
 //                         failure here, plan F2 Global Constraints).
 // A case that a configuration cannot run is in kNotRun, with the reason, and the run prints it. A case that ends without one
-// assertion fails the run: it showed nothing, so it may not count as passed (plan F10 Task 12b-G).
+// assertion fails the run: it showed nothing, so it may not count as passed (plan F10 Task 12b-G). Suite rhi.selftest has such a
+// case for unit.rhi.no_assertion; nothing else selects it.
 // Without --rhi-backend only the backend-independent suites run (rhi.shaderlib, rhi.layout, rhi.ibl, rhi.caps).
 // --caps-json=<file> (plan F3 Task 1) runs only suite rhi.dumpcaps on that `headless --dump-caps` output.
 #define DOCTEST_CONFIG_IMPLEMENT
@@ -95,6 +96,10 @@ const std::string& capsJsonPath() {
 
 REGISTER_LISTENER("empty-passes", 1, eng::rhi::test::EmptyPasses);
 
+TEST_SUITE("rhi.selftest") {
+TEST_CASE("a case without an assertion") {}
+}
+
 int main(int argc, char** argv) {
     eng::test::installCrashReport(); // first-chance crash stack + minidump (tests/unit/common/CrashReport.h)
     using namespace eng::rhi;
@@ -115,6 +120,7 @@ int main(int argc, char** argv) {
     if (!test::g_capsJson.empty()) {
         ctx.setOption("test-suite", "rhi.dumpcaps");
     } else if (backend == "cross") {
+        std::string suites = "rhi.cross,rhi.cross.gles";
         for (const char* name : {"vulkan", "d3d11", "d3d11-warp",
 #if defined(ENG_RHI_HAS_GLES)
                                  "gles-es320",
@@ -142,8 +148,8 @@ int main(int argc, char** argv) {
             if (!dev) {
                 if (dev.error().exitCode == kExitNoBackend && s == "gles-es320") {
                     // The comparisons of the other backends do not depend on it.
-                    std::printf("not run: the OpenGL ES cases, backend %s not available: %s\n", name, dev.error().message.c_str());
-                    ctx.setOption("test-case-exclude", "*OpenGL ES*");
+                    std::printf("not run: suite rhi.cross.gles, backend %s not available: %s\n", name, dev.error().message.c_str());
+                    suites = "rhi.cross";
                     continue;
                 }
                 if (dev.error().exitCode == kExitNoBackend) {
@@ -158,7 +164,7 @@ int main(int argc, char** argv) {
                         (*dev)->caps().apiVersion.c_str());
         }
         std::fflush(stdout);
-        ctx.setOption("test-suite", "rhi.cross");
+        ctx.setOption("test-suite", suites.c_str());
     } else if (!backend.empty()) {
         test::BackendConfig& cfg = const_cast<test::BackendConfig&>(test::currentBackend());
         cfg.name = backend;

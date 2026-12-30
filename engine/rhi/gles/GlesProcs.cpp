@@ -80,4 +80,8 @@ GlesDebugProcs debugProcs(const GlesContext& context) {
     return {};
 }
 
+Error noDebugOutput() {
+    return Error{kExitValidation, "validation layer not available: neither GL_KHR_debug nor the debug output of OpenGL ES 3.2"};
+}
+
 } // namespace eng::rhi

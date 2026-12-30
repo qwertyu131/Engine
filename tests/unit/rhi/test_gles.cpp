@@ -288,6 +288,9 @@ TEST_CASE("gles: debug output is GL_KHR_debug or the core of OpenGL ES 3.2; a fu
     CHECK(taken({3, 2, {"GL_KHR_debug"}, core}) == "glDebugMessageCallback glObjectLabel"); // the name without the functions
     CHECK(taken({3, 1, {"GL_EXT_a", "GL_KHR_debug_x"}, both}) == "none none"); // some drivers return a function for any name
     CHECK(taken({3, 2, {"GL_KHR_debug"}, {}}) == "none none");
+    const Error none = noDebugOutput();
+    CHECK(none.exitCode == kExitValidation);
+    CHECK(none.message == "validation layer not available: neither GL_KHR_debug nor the debug output of OpenGL ES 3.2");
 }
 
 } // TEST_SUITE
@@ -1133,7 +1136,7 @@ TEST_CASE("gles: a swapchain needs the canvas that the device was made with") {
 } // TEST_SUITE
 
 #if defined(ENG_RHI_HAS_D3D11) && defined(ENG_RHI_HAS_D3D12)
-TEST_SUITE("rhi.cross") {
+TEST_SUITE("rhi.cross.gles") {
 
 TEST_CASE("a clear of an integer target: OpenGL ES = D3D11 = D3D12, also for fractions and numbers outside the format") {
     const auto cleared = [](Backend backend, Format format, const std::array<float, 4>& c) {

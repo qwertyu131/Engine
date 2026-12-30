@@ -127,7 +127,7 @@ public:
             version_ = desc.versionCap;
         }
         if (desc.debug && !debugProcs(*this).messageCallback) {
-            return std::unexpected(Error{kExitValidation, "validation layer not available: GL_KHR_debug"});
+            return std::unexpected(noDebugOutput());
         }
         swapInterval_ = reinterpret_cast<SwapInterval>(proc("wglSwapIntervalEXT"));
         return {};

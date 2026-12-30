@@ -13,7 +13,7 @@ namespace eng::rhi {
 
 struct GlesContextDesc {
     int versionCap = 0;           // 0 = highest; 300, 310, 320 = not above it
-    bool debug = true;            // a debug context. Error{4} where the platform should have GL_KHR_debug and does not
+    bool debug = true;            // a debug context. noDebugOutput() where the platform should have it and does not
     void* nativeWindow = nullptr; // SwapchainDesc::nativeWindow of the first window; null = none yet
 };
 
@@ -42,5 +42,6 @@ struct GlesDebugProcs {
     void* objectLabel = nullptr;
 };
 GlesDebugProcs debugProcs(const GlesContext& context); // GlesProcs.cpp
+Error noDebugOutput();                                 // Error{4} for a platform that has to have it and got no callback
 
 } // namespace eng::rhi
