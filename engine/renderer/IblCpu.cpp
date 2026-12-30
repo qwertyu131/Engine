@@ -7,7 +7,8 @@
 //             (dirToUV), where mirrored repeat and clamp pick the same edge texels;
 //   cube      textureLod(uCubeMap, dir, lod): lod clamped to [0, levels - 1], trilinear between floor / ceil levels,
 //             seamless bilinear (a tap past a face edge reads the neighbouring face's texel along that direction, a
-//             tap past a corner the mean of the three texels meeting there, as the D3D11 / Vulkan rules).
+//             tap past a corner the mean of the three texels meeting there, as the D3D11 / Vulkan rules, or the
+//             one on a face +X or -X with Cube::cornerFromXFace).
 // Loops over samples precompute what depends only on the sample index (Hammersley point, local direction, pdf, lod).
 #include "Ibl.h"
 
@@ -225,8 +226,8 @@ inline const float* fetchAcross(const float* level, uint32_t size, int face, int
 }
 
 // Seamless fetch (D3D11 / Vulkan / GL seamless cube filtering): past one edge, the neighbouring face's texel; past a
-// corner (both coordinates outside), the mean of the three texels that meet there.
-inline void fetchSeamless(const float* level, uint32_t size, int face, int x, int y, float out[3]) {
+// corner (both coordinates outside), the mean of the three texels that meet there (or Cube::cornerFromXFace).
+inline void fetchSeamless(const float* level, uint32_t size, int face, int x, int y, bool cornerFromXFace, float out[3]) {
     const int n = static_cast<int>(size);
     const bool outX = x < 0 || x >= n, outY = y < 0 || y >= n;
     if (outX && outY) {
@@ -234,6 +235,10 @@ inline void fetchSeamless(const float* level, uint32_t size, int face, int x, in
         const float* a = texel(level, size, face, cx, cy);
         const float* b = fetchAcross(level, size, face, x, cy);
         const float* c = fetchAcross(level, size, face, cx, y);
+        if (cornerFromXFace) {
+            std::copy_n(std::min({a, b, c}), 3, out); // faces 0 and 1 lie first in memory; a corner touches one of them
+            return;
+        }
         for (int k = 0; k < 3; ++k) {
             out[k] = (a[k] + b[k] + c[k]) / 3.0f;
         }
@@ -255,10 +260,10 @@ void bilinearCube(const Cube& c, uint32_t mip, V3 dir, float out[3]) {
     const float fx = x - x0f, fy = y - y0f;
     const int x0 = static_cast<int>(x0f), y0 = static_cast<int>(y0f);
     float a[3], b[3], cc[3], d[3];
-    fetchSeamless(level, size, face, x0, y0, a);
-    fetchSeamless(level, size, face, x0 + 1, y0, b);
-    fetchSeamless(level, size, face, x0, y0 + 1, cc);
-    fetchSeamless(level, size, face, x0 + 1, y0 + 1, d);
+    fetchSeamless(level, size, face, x0, y0, c.cornerFromXFace, a);
+    fetchSeamless(level, size, face, x0 + 1, y0, c.cornerFromXFace, b);
+    fetchSeamless(level, size, face, x0, y0 + 1, c.cornerFromXFace, cc);
+    fetchSeamless(level, size, face, x0 + 1, y0 + 1, c.cornerFromXFace, d);
     for (int k = 0; k < 3; ++k) {
         const float top = a[k] + (b[k] - a[k]) * fx;
         const float bottom = cc[k] + (d[k] - cc[k]) * fx;

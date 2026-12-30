@@ -414,6 +414,17 @@ TEST_CASE("reference mode forces its values at Code over CommandLine, and report
 
 namespace {
 
+// The source cube of the CPU twin, sampled as the device under test samples it. Metal's documents do not say how a tap
+// past a cube corner is filtered. Measured on the CI device with cubes in which one texel is 1 and the others are 0
+// (Actions run 52646576326; edges 1, 2, 4 and 8, 169 directions per face): the weight of that tap goes to the one of the
+// three texels around the corner that lies on a face +X or -X, whichever face is sampled. The other backends give each of
+// the three a third. Along the edges the weights are the same as there.
+eng::renderer::ibl::Cube sourceCube(const eng::renderer::ibl::Panorama& pano, uint32_t size) {
+    eng::renderer::ibl::Cube c = eng::renderer::ibl::panoramaToCube(pano, size);
+    c.cornerFromXFace = g_backendName == "metal";
+    return c;
+}
+
 std::pair<double, double> lutTexelF64(uint32_t row, uint32_t x, uint32_t res, uint32_t n); // below: one LUT texel in float64
 
 // CPU (IblCpu.cpp) vs GPU (Ibl.cpp buildGpu) prefilter of Cannon_Exterior with `p`: the source cube, every GGX level,
@@ -440,7 +451,7 @@ void comparePrefilter(const eng::renderer::ibl::Params& p, bool measuredGpuPreci
     REQUIRE_MESSAGE(pano.has_value(), (pano ? std::string() : pano.error().message));
     CHECK(pano->width == 1024);
     CHECK(pano->height == 512);
-    const ibl::Cube source = ibl::panoramaToCube(*pano, p.textureSize);
+    const ibl::Cube source = sourceCube(*pano, p.textureSize);
     const ibl::Cube lambert = ibl::cubeMapToLambertian(source, p);
     const ibl::Cube ggx = ibl::cubeMapToGGX(source, p);
     const std::vector<float> lut = ibl::sampleGGXLut(p);
@@ -571,7 +582,7 @@ TEST_CASE("plan F6 Task 5: CPU and GPU Charlie (sheen) cube and LUT agree (mean 
     p.lutSampleCount = 128;
     auto pano = ibl::loadHdr(cannon());
     REQUIRE(pano.has_value());
-    const ibl::Cube source = ibl::panoramaToCube(*pano, p.textureSize);
+    const ibl::Cube source = sourceCube(*pano, p.textureSize);
     const ibl::Cube charlie = ibl::cubeMapToSheen(source, p);
     const std::vector<float> lut = ibl::sampleCharlieLut(p);
     REQUIRE(charlie.levels.size() == p.ggxLevels());

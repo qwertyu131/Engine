@@ -65,6 +65,10 @@ Result<Panorama> loadHdr(const std::filesystem::path& path);
 struct Cube {
     uint32_t size = 0;                      // mip 0 edge
     std::vector<std::vector<float>> levels; // [mip] = 6 * s * s * 4 floats, s = max(1, size >> mip)
+    // How sampleCube treats a tap past a corner of a face: false = the mean of the three texels that meet there (D3D11,
+    // D3D12, Vulkan), true = the one of the three on a face +X or -X, as the Metal device of the CI filters. For the
+    // tests that compare with a Metal device; what the engine builds on the CPU keeps the mean.
+    bool cornerFromXFace = false;
 };
 
 // CPU path (IblCpu.cpp).
