@@ -4,7 +4,7 @@
 # viewer.compare.*, viewer.post.{vulkan,d3d11,d3d12}; plan F4 Task 7:
 # viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers), driven by
 # tests/viewer/run_viewer.py (pixel checks on the screenshots; a run that does not exit within 60 s is
-# reported as a hang, never killed). The viewer opens a real window on the desktop.
+# reported as a hang with its state, and then ended). The viewer opens a real window on the desktop.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 if(TARGET viewer)
     set(eng_viewer_exe "$<TARGET_FILE:viewer>")

@@ -4,7 +4,10 @@ import contextlib
 import importlib.util
 import io
 import re
+import subprocess
+import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
@@ -68,6 +71,51 @@ class WaitTest(unittest.TestCase):
         self.assertEqual(re.findall(r"^def (\w+)(?:(?!^def ).)*?time\.sleep", text, re.M | re.S),
                          ["find_viewer_window", "wait_until"])
         self.assertEqual(text.count("time.sleep("), 2)
+
+
+class HungViewerTest(unittest.TestCase):
+    """Plan F10 M1b: a viewer that does not exit is a failure, and it is ended after a dump of its state."""
+
+    def hang(self, code: str) -> str:
+        """run() with a child process that never ends; the log. The child has to be gone afterwards."""
+        rv, children = load(), []
+        rv.pinned = lambda cmd: [sys.executable, "-u", "-c", code]
+        rv.TIMEOUT_S = 4  # the start of Python included, on a busy machine
+        real = subprocess.Popen
+
+        def popen(*args, **kwargs):
+            children.append(real(*args, **kwargs))
+            return children[-1]
+
+        out = io.StringIO()
+        with unittest.mock.patch.object(rv.subprocess, "Popen", popen), contextlib.redirect_stdout(out):
+            result = rv.run(["viewer.exe", "--frames", "1"])
+        try:
+            self.assertEqual(result, (None, ""))
+            self.assertEqual(len(children), 1)
+            self.assertIsNotNone(children[0].poll(), "the viewer still runs")
+        finally:
+            children[0].kill()
+            children[0].wait()
+        return out.getvalue()
+
+    def test_a_viewer_that_waits_is_ended_after_its_last_log_lines(self):
+        log = self.hang("import time\nfor i in range(100): print('line', i)\ntime.sleep(300)")
+        self.assertRegex(log, r"HANG: viewer did not exit within 4 s: viewer.exe --marked-input --frames 1")
+        self.assertIn("line 99\n", log)
+        self.assertNotIn("line 50\n", log)
+        self.assertRegex(log, r"HANG: process \d+ used 0\.\d\d s of CPU time in the last \d+\.\d s \(\d+\.\d\d s in all\)")
+        self.assertRegex(log, r"HANG: process \d+ ended by this script")
+
+    def test_a_viewer_that_spins_shows_its_cpu_time(self):
+        log = self.hang("while True: pass")
+        used = float(re.search(r"used (\d+\.\d\d) s of CPU time in the last", log).group(1))
+        self.assertGreater(used, 0.0)
+
+    def test_every_hang_of_the_script_ends_its_process(self):
+        text = SOURCE.read_text(encoding="utf-8")
+        self.assertNotIn("not killed", text)
+        self.assertEqual(re.findall(r"except subprocess\.TimeoutExpired:\n +(\w+)\(", text), ["end_hung", "end_hung"])
 
 
 class MarkedMouseTest(unittest.TestCase):
