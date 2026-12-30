@@ -21,6 +21,7 @@ sys.modules["golden_anisotropy"] = ga
 spec.loader.exec_module(ga)
 RULES = json.loads((REPO / "tests" / "golden" / "f12" / "lavapipe.json").read_text(encoding="utf-8"))
 RTX = {"adapterName": "NVIDIA GeForce RTX 3070 Ti", "apiVersion": "1.4.1"}
+PARAVIRTUAL = {"adapterName": "Apple Paravirtual device", "apiVersion": "MSL 3.2"}
 LAVAPIPE = {"adapterName": "llvmpipe (LLVM 22)", "apiVersion": "1.4.2"}
 
 
@@ -49,21 +50,21 @@ class MainTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
-        self._orig = (ga.INPUTS, ga.wider_cases, ga.subprocess.run, ga.run_golden.find_exe, ga.lavapipe.mean_flip)
+        self._orig = (ga.INPUTS, ga.wider_cases, ga.subprocess.run, ga.run_golden.find_exe, ga.lavapipe.mean_flip, ga.one_step_cases)
         ga.INPUTS = self.tmp / "inputs"
         ga.wider_cases = lambda rules: [self.KEY]
         ga.run_golden.find_exe = lambda build_dir, subdir, name, config: Path(name)
         ga.lavapipe.mean_flip = lambda golden, test, ref, ignore_one_step=False: 0.0 if test.read_bytes() == ref.read_bytes() else 0.009
 
     def tearDown(self):
-        ga.INPUTS, ga.wider_cases, ga.subprocess.run, ga.run_golden.find_exe, ga.lavapipe.mean_flip = self._orig
+        ga.INPUTS, ga.wider_cases, ga.subprocess.run, ga.run_golden.find_exe, ga.lavapipe.mean_flip, ga.one_step_cases = self._orig
         self._tmp.cleanup()
 
     def image(self, changed: int) -> bytes:
         return ga.run_golden.encode_png(4, 4, bytes([90, 0, 0] * changed + [100, 0, 0] * (16 - changed)), 3)
 
-    def run_main(self, caps: dict, changed: dict[str, int], *args: str) -> tuple[int, str]:
-        """`changed`: anisotropy -> pixels of the render that differ."""
+    def run_main(self, caps: dict, changed: dict[str, int], *args: str, setting: str = "r.Texture.MaxAnisotropy=1") -> tuple[int, str]:
+        """`changed`: "16" (as it is) and "1" (with `setting`) -> pixels of the render that differ."""
         self.commands = []
 
         def fake(cmd, **kw):
@@ -73,7 +74,7 @@ class MainTest(unittest.TestCase):
                 Path(cmd[cmd.index("--dump-caps") + 1]).write_text(json.dumps(caps), encoding="utf-8")
             else:
                 self.commands.append(cmd)
-                value = "1" if "r.Texture.MaxAnisotropy=1" in cmd else "16"
+                value = "1" if setting in cmd else "16"
                 if value not in changed:
                     return types.SimpleNamespace(returncode=4, stdout="", stderr="validation")
                 Path(cmd[cmd.index("--out") + 1]).write_bytes(self.image(changed[value]))
@@ -100,8 +101,9 @@ class MainTest(unittest.TestCase):
         code, out = self.run_main(LAVAPIPE, {"16": 8, "1": 2})
         self.assertEqual(code, 0, out)
         self.assertIn("::notice title=anisotropic filtering::llvmpipe (LLVM 22) against NVIDIA GeForce RTX 3070 Ti", out)
-        self.assertIn(f"{self.KEY}: 16 samples: mean FLIP 0.00900 (0.00900 without one-step differences), 8 pixels of 16 differ by "
-                      "more than 2 | r.Texture.MaxAnisotropy=1: mean FLIP 0.00900 (0.00900 without one-step differences), 2 pixels", out)
+        self.assertIn(f"{self.KEY}: as it is: mean FLIP 0.00900 (0.00900 without one-step differences), 8 pixels of 16 differ by "
+                      "more than 2, the largest difference is 10 | r.Texture.MaxAnisotropy=1: mean FLIP 0.00900 (0.00900 without "
+                      "one-step differences), 2 pixels", out)
 
     def test_a_difference_that_stays_without_the_filter_is_an_error(self):
         self.write()
@@ -118,7 +120,37 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         code, out = self.run_main(LAVAPIPE, {"16": 8, "1": 2}, "--case", self.KEY)
         self.assertEqual(code, 0, out)
-        self.assertIn(f"{self.KEY}: 16 samples: mean FLIP 0.00900", out)
+        self.assertIn(f"{self.KEY}: as it is: mean FLIP 0.00900", out)
+
+    def test_metal_against_inputs_of_d3d12(self):
+        """Plan F13 Task 10b: no Metal device has the inputs' adapter; the common references of the cases are D3D12 renders."""
+        ga.wider_cases = lambda rules: []
+        inputs = ("--backend", "metal", "--case", "f08:sg.0.metal", "--inputs", str(self.tmp / "other"))
+        code, out = self.run_main(RTX, {"16": 0, "1": 0}, *inputs, "--write-inputs")
+        self.assertEqual(code, 0, out)
+        self.assertEqual({c[c.index("--backend") + 1] for c in self.commands}, {"d3d12"})
+        self.assertEqual({p.name for p in (self.tmp / "other").glob("*.png")}, {"sg.0.metal.a16.png", "sg.0.metal.a1.png"})
+        self.assertFalse(ga.INPUTS.exists())
+        # The rounding of this device alone is over the threshold; the case ignores it, so its value without it counts.
+        ga.lavapipe.mean_flip = lambda golden, test, ref, ignore_one_step=False: 0.004 if ignore_one_step else 0.012
+        ga.one_step_cases = lambda rules: ["f08:sg.0.metal"]
+        code, out = self.run_main(PARAVIRTUAL, {"16": 8, "1": 2}, *inputs)
+        self.assertEqual(code, 0, out)
+        self.assertEqual({c[c.index("--backend") + 1] for c in self.commands}, {"metal"})
+        self.assertIn("f08:sg.0.metal: as it is: mean FLIP 0.01200 (0.00400 without one-step differences), 8 pixels", out)
+        ga.one_step_cases = lambda rules: []
+        self.assertEqual(self.run_main(PARAVIRTUAL, {"16": 8, "1": 2}, *inputs)[0], 1)
+
+    def test_other_settings_than_the_filter(self):
+        settings = ("--setting", "r.HDR.Force=1", "--setting", "r.Bloom.Quality=0")
+        code, out = self.run_main(RTX, {"16": 0, "1": 0}, *settings, "--write-inputs", setting="r.HDR.Force=1")
+        self.assertEqual(code, 0, out)
+        code, out = self.run_main(LAVAPIPE, {"16": 8, "1": 0}, *settings, setting="r.HDR.Force=1")
+        self.assertEqual(code, 0, out)
+        self.assertIn("| r.HDR.Force=1 r.Bloom.Quality=0: mean FLIP 0.00000", out)
+        self.assertIn("r.Bloom.Quality=0", self.commands[1])
+        self.assertNotIn("r.Texture.MaxAnisotropy=1", self.commands[1])
+        self.assertEqual(self.run_main(LAVAPIPE, {"16": 8, "1": 0})[0], 2)  # the inputs were made with other settings
 
     def test_a_failed_render_is_an_error(self):
         self.write()
