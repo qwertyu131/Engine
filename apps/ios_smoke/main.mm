@@ -98,6 +98,13 @@ const char* name(Step s) {
     return "done";
 }
 
+[[noreturn]] void leave(int code, const std::string& line) {
+    std::printf("ios_smoke: %s\n", line.c_str());
+    std::fflush(stdout);
+    [NSThread sleepForTimeInterval:2]; // `simctl launch --console` has to pass the line on before the app is gone
+    std::exit(code);
+}
+
 } // namespace
 
 // The view that a host gives the engine: its layer is the CAMetalLayer, and every new size is passed on in pixels. Rotation, Split
@@ -191,13 +198,11 @@ const char* name(Step s) {
     [_link invalidate];
     if (_renderer) { // waits for the GPU
         if (auto r = _renderer->finish(); !r && code == 0) {
-            std::printf("ios_smoke: FAIL finish: %s\n", r.error().message.c_str());
-            std::exit(r.error().exitCode);
+            leave(r.error().exitCode, "FAIL finish: " + r.error().message);
         }
         _renderer.reset();
     }
-    std::printf("ios_smoke: %s\n", line.c_str());
-    std::exit(code);
+    leave(code, line);
 }
 
 - (void)fail:(const eng::Error&)error {
