@@ -26,7 +26,8 @@ namespace {
 
 constexpr uint32_t kBlock = 128;
 constexpr double kBlockMs = 1000.0 * kBlock / 48000; // 2.67 ms of sound
-constexpr double kRenderBudgetMs = 0.2 * kBlockMs;   // 0.53 ms
+constexpr double kRenderBudgetMs = 0.2 * kBlockMs;   // 0.53 ms: the scene with effects and 3D (Task 8)
+constexpr double kVoicesBudgetMs = 0.1 * kBlockMs;   // 0.27 ms: 64 voices with pitch and nothing else (Task 2)
 constexpr double kUpdateBudgetMs = 0.2;
 
 template <class T>
@@ -130,7 +131,7 @@ bool pitches(uint32_t blocks) {
         timed(render, [&] { (void)audio->render(out); });
     }
     std::printf("pitches: %u real stereo voices, a new pitch in every block\n", audio->stats().realVoices);
-    return report("one block of 128 frames", render, kRenderBudgetMs);
+    return report("one block of 128 frames", render, kVoicesBudgetMs);
 }
 
 } // namespace
