@@ -10,7 +10,8 @@ namespace eng::rhi::metal {
 
 namespace {
 
-// Row pitch and offset of a texture-buffer copy. Newer GPUs take less; 256 is enough on every one.
+// Row pitch and offset of a texture-buffer copy. Assumed to be enough on every GPU; the API
+// validation of the paravirtual device and of the simulator accepts it.
 constexpr uint64_t kCopyAlignment = 256;
 
 uint64_t alignUp(uint64_t v) {

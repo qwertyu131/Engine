@@ -16,6 +16,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -26,7 +27,8 @@ namespace eng::rhi::metal {
 
 inline constexpr uint32_t kFramesInFlight = 2; // Rhi.h beginFrame
 inline constexpr uint32_t kSpaces = 4;         // binding convention: frame, view, material, draw
-// Arguments per stage on every family that capsFrom accepts.
+// Arguments per stage, the largest number of any family (https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf; Mac2 has
+// no column there: assumed). DeviceCaps::maxBindingsPerStage has the number of the device.
 inline constexpr uint32_t kBufferSlots = 31;
 inline constexpr uint32_t kTextureSlots = 128;
 inline constexpr uint32_t kSamplerSlots = 16;
@@ -92,13 +94,15 @@ struct Texture {
     bool swapchainImage = false;
 };
 
+inline constexpr uint64_t kNoFrame = std::numeric_limits<uint64_t>::max(); // MetalDevice::frameNumber_ counts up from 0
+
 struct Swapchain {
     SwapchainDesc desc; // the current size; 0 x 0 = no images
     CAMetalLayer* layer = nil;
     // From acquireNextImage to present():
     id<CAMetalDrawable> drawable = nil;
     TextureHandle image;
-    uint64_t noImageFrame = 0; // the frame (MetalDevice::frameNumber_, from 1) in which nextDrawable gave nil
+    uint64_t noImageFrame = kNoFrame; // the frame (MetalDevice::frameNumber_) in which nextDrawable gave nil
 };
 
 struct Sampler {

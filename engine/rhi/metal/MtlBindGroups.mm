@@ -11,7 +11,10 @@ namespace eng::rhi::metal {
 
 namespace {
 
-constexpr uint64_t kConstantsAlign = 256; // constant address space: the largest value of any family (Mac2); RHI rule
+// Constant address space, the rule of the RHI. The Apple families need 4 bytes ("Minimum constant buffer offset alignment" in
+// https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf), the simulator 256 (Apple's page "Developing Metal apps that run
+// in Simulator"). That 256 is enough for Mac2 is assumed.
+constexpr uint64_t kConstantsAlign = 256;
 constexpr uint64_t kStorageAlign = 16;    // device address space: the largest alignment of an MSL type
 
 // The indices may differ: they come from the bound pipeline (applyBindGroups).

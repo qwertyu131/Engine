@@ -15,6 +15,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <set>
 
 using namespace eng;
@@ -115,6 +116,12 @@ TEST_CASE("formatSupported: BC needs supportsBCTextureCompression, ETC2 and ASTC
     CHECK_FALSE(formatSupported(Format::D24_UNORM_S8_UINT, mac));
 }
 
+TEST_CASE("a new swapchain has no frame without an image (plan F13 Task 10b)") {
+    // MetalDevice::frameNumber_ starts at 0 and only counts up.
+    CHECK(Swapchain{}.noImageFrame == kNoFrame);
+    CHECK(kNoFrame == std::numeric_limits<uint64_t>::max());
+}
+
 TEST_CASE("capsFrom: tier 2 with Mac2 or Apple4, no Metal3 family needed; exit 3 without them") {
     REQUIRE(capsFrom({.mac2 = true, .name = "x"}).has_value());
     CHECK(capsFrom({.mac2 = true, .name = "x"})->tier == 2);
@@ -127,7 +134,7 @@ TEST_CASE("capsFrom: tier 2 with Mac2 or Apple4, no Metal3 family needed; exit 3
     auto simulator = capsFrom({.osMajor = 26, .name = "sim", .mslMajor = 3, .simulator = true});
     REQUIRE(simulator.has_value());
     CHECK(simulator->tier == 2);
-    CHECK(simulator->apiVersion == "MSL 3.0, system 26, families none (simulator)");
+    CHECK(simulator->apiVersion == "MSL 3.0, system 26, families none (simulator: the limits are assumed)");
     CHECK(simulator->maxTexture2D == 8192);
     CHECK(simulator->maxBindingsPerStage.texture == 31);
     CHECK_FALSE(simulator->astc);

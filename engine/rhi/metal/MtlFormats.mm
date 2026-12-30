@@ -1,5 +1,7 @@
 // Formats and capabilities (plan F13 Task 5). Pure functions of MetalFeatures; the entries that Metal has no query for come
-// from Apple's "Metal Feature Set Tables" for the families that capsFrom accepts.
+// from Apple's "Metal Feature Set Tables" (https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf, read in the version of
+// October 23, 2026) for the families that capsFrom accepts. That version has no column for the family Mac2, so every value of
+// Mac2 here is assumed, except where a run on the paravirtual device of a CI runner used it.
 #include "MtlCommon.h"
 
 #include "rhi/DeviceCaps.h"
@@ -43,7 +45,9 @@ MetalFeatures readFeatures(id<MTLDevice> device) {
 
 namespace {
 
-// An iPad with an M-series chip has these from iOS 16.4 on.
+// The formats exist in the SDK from iOS 16.4 on. "Some GPU devices in the Apple7 and Apple8 families support BC texture
+// compression in iPadOS", and "as of Apple9 all GPUs have support" (the tables above, note 2 of the features by family), so the
+// device is asked: supportsBCTextureCompression. Not run on any of them.
 MTLPixelFormat bcFormat(Format f) {
     if (@available(macOS 11.0, iOS 16.4, *)) {
         switch (f) {
@@ -76,7 +80,7 @@ MTLPixelFormat pixelFormat(Format f) {
     case Format::RGBA16_FLOAT: return MTLPixelFormatRGBA16Float;
     case Format::RGBA32_FLOAT: return MTLPixelFormatRGBA32Float;
     case Format::D32_FLOAT: return MTLPixelFormatDepth32Float;
-    case Format::D24_UNORM_S8_UINT: return MTLPixelFormatInvalid; // no Apple GPU has it
+    case Format::D24_UNORM_S8_UINT: return MTLPixelFormatInvalid; // not in the tables above, for any family
     case Format::R32_FLOAT: return MTLPixelFormatR32Float;
     case Format::RG32_FLOAT: return MTLPixelFormatRG32Float;
     case Format::RGB32_FLOAT: return MTLPixelFormatInvalid; // vertex data only
@@ -155,8 +159,8 @@ FormatCaps formatCaps(Format f, const MetalFeatures& m) {
     case Format::R32_FLOAT:
     case Format::RG32_FLOAT:
     case Format::RGBA32_FLOAT:
-        // "Texture capabilities by pixel format" in https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf (October 23,
-        // 2026): R32Float, RG32Float and RGBA32Float blend on every family from Apple2 on. The table has no column for Mac2.
+        // "Texture capabilities by pixel format" in the tables above: R32Float, RG32Float and RGBA32Float blend on every family
+        // from Apple2 on. Assumed for Mac2.
         c.render = c.blend = true;
         c.filter = m.float32Filter;
         break;
@@ -183,10 +187,10 @@ Result<DeviceCaps> capsFrom(const MetalFeatures& m) {
     DeviceCaps c;
     c.backend = Backend::Metal;
     c.tier = 2;
-    const bool apple2 = !m.mac2 && !m.apple4; // the simulator
+    const bool apple2 = !m.mac2 && !m.apple4; // the simulator: assumed to have the limits of the family Apple2
     // Only what was queried: the paravirtual device runs MSL 3 and denies the family Metal3.
     c.apiVersion = std::format("MSL {}.{}, system {}, families{}{}{}{}", m.mslMajor, m.mslMinor, m.osMajor, m.mac2 ? " Mac2" : "",
-                               m.apple4 ? " Apple4" : "", m.apple7 ? " Apple7" : "", apple2 ? " none (simulator)" : "");
+                               m.apple4 ? " Apple4" : "", m.apple7 ? " Apple7" : "", apple2 ? " none (simulator: the limits are assumed)" : "");
     c.adapterName = m.name;
     c.vendorId = m.apple4 ? 0x106B : 0; // Metal reports none; an Apple family is Apple's GPU
     c.maxTexture2D = c.maxCubeSize = apple2 ? 8192 : 16384;
