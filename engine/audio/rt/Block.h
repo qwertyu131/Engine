@@ -123,7 +123,7 @@ struct MoveVoice {
 };
 struct SetBinaural { // Task 15
     VoiceId voice;
-    IBinaural* binaural = nullptr; // null = pan again
+    IBinaural* binaural = nullptr; // null = pan again. A voice that sounds moves over in 10 ms; it gives the old one back after them
 };
 
 struct CreateBus {

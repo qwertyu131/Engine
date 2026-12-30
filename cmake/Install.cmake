@@ -65,6 +65,7 @@ install(CODE "
     set(ENG_AUDIO \"${ENG_AUDIO}\")
     set(ENG_AUDIO_OPUS \"${ENG_AUDIO_OPUS}\")
     set(ENG_AUDIO_VOICE \"${ENG_AUDIO_VOICE}\")
+    set(ENG_AUDIO_HRTF \"${ENG_AUDIO_HRTF}\")
     include(\"${CMAKE_CURRENT_LIST_DIR}/InstallLicenses.cmake\")")
 install(DIRECTORY "${ENG_INSTALL_WORK}/$<CONFIG>/licenses" DESTINATION .)
 

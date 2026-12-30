@@ -400,7 +400,8 @@ jobs:
   # The audio library (plan F17 Task 11): plain, with RealtimeSanitizer (no malloc, lock or system call below Renderer::render
   # and the callbacks of the devices) and with ThreadSanitizer. The runner has no sound device; the test programs hold no
   # hardware backend, and ENG_AUDIO_NO_HARDWARE stops the real library in every step but one, "The devices of the runner".
-  # ENG_AUDIO_VOICE (Task 16) is off by default and on here, so all three also cover the processing of the microphone.
+  # ENG_AUDIO_VOICE (Task 16) and ENG_AUDIO_HRTF (Task 15) are off by default and on here, so all three also cover the processing
+  # of the microphone and Steam Audio.
   audio:
     name: audio (${{ matrix.kind }})
     strategy:
@@ -410,15 +411,15 @@ jobs:
           - kind: plain
             flags: ''
             tests: '^(unit\.audio|audio\.lab)\.'
-            min-tests: 24
+            min-tests: 25
           - kind: realtime
             flags: -fsanitize=realtime
             tests: '^unit\.audio\.'
-            min-tests: 18
+            min-tests: 19
           - kind: thread
             flags: -fsanitize=thread
-            tests: '^unit\.audio\.((e2e\.)?(rt|capture|device)|voice|sanitizer)$'
-            min-tests: 7
+            tests: '^unit\.audio\.((e2e\.)?(rt|capture|device)|voice|hrtf|sanitizer)$'
+            min-tests: 8
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
@@ -456,7 +457,7 @@ jobs:
           for i in 1 2 3; do
             cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 \
               -DCMAKE_C_FLAGS="${{ matrix.flags }}" -DCMAKE_CXX_FLAGS="${{ matrix.flags }}" \
-              -DENG_AUDIO_VOICE=ON -DENG_TEST_TIMEOUT_SCALE=3 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF 2>&1 | tee configure.log && exit 0
+              -DENG_AUDIO_VOICE=ON -DENG_AUDIO_HRTF=ON -DENG_TEST_TIMEOUT_SCALE=3 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF 2>&1 | tee configure.log && exit 0
             [ "$i" -lt 3 ] && sleep $((i * 20))
           done
           text=$(grep -A8 'CMake Error' configure.log | head -40 || true)

@@ -55,6 +55,8 @@ struct Voice {
     BiquadState lowPassState;
     float lowPassHz = 0; // 0 = no filter
     IBinaural* binaural = nullptr;
+    Ramp binauralMix{0.0f}; // 1 = only `binaural` is heard, 0 = only the pan; on its way to 0 `binaural` is given back at the end
+    uint32_t tailed = 0;    // frames after the end of the source, for IBinaural::tailFrames
 
     void play(const cmd::PlayVoice&, uint32_t outputs) noexcept;
     void movePan(const ChannelGains& target, uint32_t frames) noexcept; // from the gains of now; 0 = at once

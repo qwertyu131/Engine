@@ -2,6 +2,10 @@
 #include "audio/Impl.h"
 
 #include "audio/rt/Spatial.h"
+#if ENG_AUDIO_HRTF
+#include "audio/hrtf/SteamHrtf.h"
+#include "core/Log.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -36,6 +40,11 @@ struct VoiceInfo {
     std::function<void(uint64_t)> seek;
     std::shared_ptr<const void> owner;
     float audible = 0; // of the last ranking
+#if ENG_AUDIO_HRTF
+    rt::IBinaural* binaural = nullptr; // until the mixer gave it back
+    bool panAgain = false;             // it is on the way back
+    bool wantsHrtf = false;            // memory of shareHrtf
+#endif
 };
 
 struct BusInfo {
@@ -78,6 +87,10 @@ struct VoicesState {
     Listener listener;
     rt::cmd::SetWorld world;
     CvarValues sent; // the cvars that the mixer has
+#if ENG_AUDIO_HRTF
+    std::unique_ptr<SteamHrtf> hrtf; // made when au.Hrtf.Enable is 1 for the first time
+    bool hrtfFailed = false;
+#endif
 };
 
 namespace {
@@ -202,6 +215,60 @@ void rank(Audio::Impl& impl) {
     }
 }
 
+#if ENG_AUDIO_HRTF
+// The first au.Hrtf.MaxVoices of the real 3D voices in the ranking have HRTF; the others are panned. One that has it counts twice as
+// loud, so that two voices of about the same level do not take turns.
+void shareHrtf(Audio::Impl& impl) {
+    VoicesState& s = *impl.voicesState;
+    const bool on = impl.cvars.hrtf;
+    if (on && !s.hrtf && !s.hrtfFailed) {
+        auto made = impl.desc.channels == 2 ? SteamHrtf::create(impl.desc.sampleRate)
+                                            : std::unexpected(Error{2, "audio: HRTF needs 2 output channels"});
+        if (made) {
+            s.hrtf = std::move(*made);
+        } else {
+            s.hrtfFailed = true;
+            ENG_LOG_WARN("{}; 3D sounds are panned", made.error().message);
+        }
+    }
+    if (!s.hrtf) {
+        return;
+    }
+    for (VoiceInfo& v : s.voices) {
+        v.wantsHrtf = false;
+    }
+    if (on) {
+        std::vector<uint32_t>& list = listVoices(impl);
+        std::erase_if(list, [&](uint32_t slot) { return !s.voices[slot].real || !s.voices[slot].spatial; });
+        for (const uint32_t slot : list) {
+            VoiceInfo& v = s.voices[slot];
+            v.audible *= v.binaural && !v.panAgain ? 2.0f : 1.0f;
+        }
+        const auto limit = static_cast<size_t>(impl.cvars.hrtfMaxVoices);
+        if (list.size() > limit) {
+            std::ranges::nth_element(list, list.begin() + static_cast<ptrdiff_t>(limit),
+                                     [&](uint32_t a, uint32_t b) { return ranksBefore(s.voices[a], s.voices[b]); });
+            list.resize(limit);
+        }
+        for (const uint32_t slot : list) {
+            s.voices[slot].wantsHrtf = true;
+        }
+    }
+    for (uint32_t slot = 0; slot < s.voices.size(); ++slot) {
+        VoiceInfo& v = s.voices[slot];
+        if (v.wantsHrtf && !v.binaural) {
+            v.binaural = s.hrtf->take();
+            if (v.binaural) {
+                impl.send(rt::cmd::SetBinaural{{slot, v.generation}, v.binaural});
+            }
+        } else if (!v.wantsHrtf && v.binaural && !v.panAgain) {
+            v.panAgain = true;
+            impl.send(rt::cmd::SetBinaural{{slot, v.generation}, nullptr});
+        }
+    }
+}
+#endif
+
 // A slot for a voice of this priority; ends a lower one when all virtualVoices are in use.
 std::optional<uint32_t> takeSlot(Audio::Impl& impl, uint8_t priority) {
     VoicesState& s = *impl.voicesState;
@@ -249,6 +316,9 @@ Result<void> voicesCreate(Audio::Impl& impl) {
 void voicesUpdate(Audio::Impl& impl, double) {
     sendCvars(impl, false);
     rank(impl);
+#if ENG_AUDIO_HRTF
+    shareHrtf(impl);
+#endif
 }
 
 void voicesEvent(Audio::Impl& impl, const rt::EngineEvent& event) {
@@ -263,6 +333,17 @@ void voicesEvent(Audio::Impl& impl, const rt::EngineEvent& event) {
     } else if (const auto* released = std::get_if<rt::evt::BusReleased>(&event)) {
         s.buses[released->bus].releasing = false;
     }
+#if ENG_AUDIO_HRTF
+    else if (const auto* back = std::get_if<rt::evt::BinauralReleased>(&event)) {
+        for (VoiceInfo& v : s.voices) {
+            if (v.binaural == back->binaural) {
+                v.binaural = nullptr;
+                v.panAgain = false;
+            }
+        }
+        s.hrtf->giveBack(back->binaural);
+    }
+#endif
 }
 
 void voicesStats(const Audio::Impl& impl, Stats& stats) {
@@ -343,6 +424,9 @@ Result<VoiceHandle> playSource(Audio::Impl& impl, VoiceSource source, const Play
                                  .real = v.real,
                                  .placement = desc.spatial.value_or(Spatial{})});
     v.sent = true;
+#if ENG_AUDIO_HRTF
+    shareHrtf(impl); // in the same block as the start
+#endif
     impl.flush();
     return toHandle({*slot, generation});
 }

@@ -55,6 +55,12 @@
      "files": [{"root": "deps", "path": "opusfile-src/COPYING"}]},
     {"name": "speexdsp", "title": "SpeexDSP (BSD-3-Clause)", "use": "linked", "package": "audio", "option": "ENG_AUDIO_VOICE", "declares": ["speexdsp"], "libs": ["eng_speexdsp"],
      "files": [{"root": "deps", "path": "speexdsp-src/COPYING"}]},
+    {"name": "steam-audio", "title": "Steam Audio (Apache-2.0), with the HRTF of subject 124 of the CIPIC database, Google's Spherical Harmonics Library and the headers of FlatBuffers (Apache-2.0)", "use": "linked", "package": "audio", "option": "ENG_AUDIO_HRTF", "declares": ["steam_audio", "flatbuffers"], "libs": ["eng_steam_audio"],
+     "files": [{"root": "deps", "path": "steam_audio-src/LICENSE.md"},
+               {"root": "deps", "path": "steam_audio-src/core/THIRDPARTY.md", "from": "## CIPIC HRTF Database", "to": "See the License for the specific language governing permissions and\n   limitations under the License."},
+               {"root": "deps", "path": "flatbuffers-src/LICENSE.txt"}]},
+    {"name": "pffft", "title": "PFFFT (BSD-like, UCAR)", "use": "linked", "package": "audio", "option": "ENG_AUDIO_HRTF", "declares": ["pffft"], "libs": ["eng_pffft"],
+     "files": [{"root": "deps", "path": "pffft-src/LICENSE.txt"}]},
     {"name": "stb-vorbis", "title": "stb_vorbis (MIT or public domain)", "use": "linked", "package": "audio", "declares": ["stb_vorbis_c"], "libs": ["eng_stb_vorbis"],
      "files": [{"root": "deps", "path": "stb_vorbis_c-src/stb_vorbis.c", "from": "This software is available under 2 licenses", "to": "OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."}]}
   ]

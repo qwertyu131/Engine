@@ -88,6 +88,7 @@ private:
     double steps(Voice&, float doppler, uint32_t frames, double* at) noexcept;
     void mix(Voice&, const float* gain, uint32_t first, uint32_t frames) noexcept;
     void end(Voice&) noexcept;
+    void giveBinauralBack(Voice&) noexcept;
     void renderBus(uint32_t slot, bool needPeak) noexcept;
 
     void emit(const EngineEvent&) noexcept;

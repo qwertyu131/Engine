@@ -52,6 +52,7 @@ else()
 endif()
 option(ENG_AUDIO_OPUS "Audio library: decode Opus files" ON)
 option(ENG_AUDIO_VOICE "Audio library: echo cancellation, noise suppression and gain control of the microphone (SpeexDSP; not on the web, where the browser does it)" OFF)
+option(ENG_AUDIO_HRTF "Audio library: HRTF for headphones (Steam Audio; not on the web)" OFF)
 
 # AddressSanitizer build (plan F3 Task 2 Review Focus 1: the malformed-file tests run under it). Applied to every
 # target, dependencies included, before any is declared (mixed ASan / non-ASan objects do not link on MSVC). MSVC:

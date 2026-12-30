@@ -1,7 +1,7 @@
 # Install-time script of cmake/Install.cmake (plan F7 Task 8): cmake/licenses.json -> <prefix>/licenses/<name>.txt.
 # In: ENG_LICENSES_JSON, ENG_LICENSES_OUT (a directory of the build tree), and the roots a file path may start with:
 # ENG_LICENSES_deps (<build>/_deps) and ENG_LICENSES_repo (the source tree); the options
-# ENG_AUDIO, ENG_AUDIO_OPUS and ENG_AUDIO_VOICE as in the build.
+# ENG_AUDIO, ENG_AUDIO_OPUS, ENG_AUDIO_VOICE and ENG_AUDIO_HRTF as in the build.
 # It runs at install time because the libjpeg-turbo source is fetched by the build, not by configure.
 file(READ "${ENG_LICENSES_JSON}" _json)
 file(REMOVE_RECURSE "${ENG_LICENSES_OUT}")

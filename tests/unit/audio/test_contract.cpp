@@ -134,6 +134,10 @@ TEST_CASE("cvars: the table of plan F17 Task 8") {
         {"au.BufferMs", 20.0f, nullptr, nullptr, {}, {}},
         {"au.Stream.BufferMs", 500.0f, "49", "5001", same(50), same(5000)},
         {"au.Asset.MaxDecodedMB", 512, "0", "4097", 1, 4096},
+#if ENG_AUDIO_HRTF
+        {"au.Hrtf.Enable", false, nullptr, nullptr, {}, {}},
+        {"au.Hrtf.MaxVoices", 16, "0", "257", 1, 256},
+#endif
     };
     CVarRegistry& registry = CVarRegistry::get();
     size_t registered = 0;

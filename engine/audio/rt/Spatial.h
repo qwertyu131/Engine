@@ -51,7 +51,9 @@ struct Motion { // velocity from the difference of two positions
 class IBinaural {
 public:
     virtual ~IBinaural() = default;
+    // At most kBlockFrames. Fewer when the voice starts inside a block, is paused or stops. `direction` as SpatialResult's.
     virtual void process(const float* mono, float* stereo, uint32_t frames, const Vec3& direction) noexcept = 0;
+    virtual uint32_t tailFrames() const noexcept { return 0; } // how long it goes on after the last sample
 };
 
 } // namespace eng::audio::rt

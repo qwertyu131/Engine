@@ -482,6 +482,8 @@ endif()
 #   BSD-3-Clause, the release archives of xiph.org. opusfile has no CMake project; its http.c (OpenSSL) is not built.
 #   With ENG_AUDIO_VOICE: SpeexDSP 1.2.1 (tag commit 1b28a0f61bc31162979e1f26f3981fc3637095c8), BSD-3-Clause, the release archive.
 #   It has no CMake project either; the target below is what its configure script makes with the floating point options.
+#   With ENG_AUDIO_HRTF: Steam Audio 4.8.1 (tag commit 0da18255cca520771f363ee01f100572b39a308e), Apache-2.0, and two of its
+#   dependencies, in the versions of its core/build/dependencies.json: PFFFT (BSD-like) and FlatBuffers (Apache-2.0).
 if(ENG_AUDIO)
     FetchContent_Declare(miniaudio_h
         URL      https://raw.githubusercontent.com/mackron/miniaudio/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6/miniaudio.h
@@ -573,5 +575,29 @@ if(ENG_AUDIO)
                 endif()
             endif()
         endif()
+    endif()
+    if(ENG_AUDIO_HRTF AND NOT EMSCRIPTEN)
+        FetchContent_Declare(steam_audio
+            URL      https://github.com/ValveSoftware/steam-audio/archive/0da18255cca520771f363ee01f100572b39a308e.tar.gz
+            URL_HASH SHA256=e769e43ea2392a7540b6b50588a710d7c674c975a30a8a80a1af85b4d32bd90f
+            SOURCE_SUBDIR _no_cmake_)
+        FetchContent_Declare(pffft
+            URL      https://github.com/marton78/pffft/archive/e0bf595c98ded55cc457a371c1b29c8cab552628.tar.gz
+            URL_HASH SHA256=d80286fbbe128fcad14140d7c77e27d063c2388a898c130f7c2d63c25b55cdcd
+            SOURCE_SUBDIR _no_cmake_)
+        set(FLATBUFFERS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        set(FLATBUFFERS_BUILD_FLATLIB OFF CACHE BOOL "" FORCE)
+        set(FLATBUFFERS_BUILD_FLATHASH OFF CACHE BOOL "" FORCE)
+        set(FLATBUFFERS_INSTALL OFF CACHE BOOL "" FORCE)
+        set(FLATBUFFERS_LIBCXX_WITH_CLANG OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(flatbuffers
+            URL      https://github.com/google/flatbuffers/archive/6df40a2471737b27271bdd9b900ab5f3aec746c7.tar.gz
+            URL_HASH SHA256=4aa372a30703e1801514c95281966bbd7c8fb4029ab73af0d911d43ef1d3ab11
+            EXCLUDE_FROM_ALL
+            SYSTEM)
+        set(CMAKE_POLICY_VERSION_MINIMUM 3.5) # FlatBuffers asks for 2.8, which CMake 4 no longer has
+        FetchContent_MakeAvailable(steam_audio pffft flatbuffers)
+        unset(CMAKE_POLICY_VERSION_MINIMUM)
+        include("${CMAKE_CURRENT_LIST_DIR}/SteamAudio.cmake")
     endif()
 endif()

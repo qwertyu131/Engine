@@ -23,6 +23,10 @@ struct Registered {
     CVar* bufferMs;
     CVar* streamBufferMs;
     CVar* maxDecodedMB;
+#if ENG_AUDIO_HRTF
+    CVar* hrtf;
+    CVar* hrtfMaxVoices;
+#endif
 };
 
 Registered registerIn(CVarRegistry& r) {
@@ -47,6 +51,11 @@ Registered registerIn(CVarRegistry& r) {
         r.registerFloat("au.Stream.BufferMs", d.streamBufferMs, "how far a streamed sound is decoded ahead", none, 50.0f,
                         5000.0f),
         r.registerInt("au.Asset.MaxDecodedMB", d.maxDecodedMB, "largest sound in memory; stream longer ones", none, 1, 4096),
+#if ENG_AUDIO_HRTF
+        r.registerBool("au.Hrtf.Enable", d.hrtf, "1: 3D sounds for headphones, also from behind and above; stereo output only"),
+        r.registerInt("au.Hrtf.MaxVoices", d.hrtfMaxVoices, "most voices with HRTF, the loudest ones; the others are panned", none,
+                      1, 256),
+#endif
     };
 }
 
@@ -72,6 +81,10 @@ CvarValues valuesOf(const Registered& r) {
         .bufferMs = r.bufferMs->getFloat(),
         .streamBufferMs = r.streamBufferMs->getFloat(),
         .maxDecodedMB = r.maxDecodedMB->getInt(),
+#if ENG_AUDIO_HRTF
+        .hrtf = r.hrtf->getBool(),
+        .hrtfMaxVoices = r.hrtfMaxVoices->getInt(),
+#endif
     };
 }
 

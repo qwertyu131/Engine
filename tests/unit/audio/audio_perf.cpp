@@ -7,6 +7,10 @@
 // are printed beside it.
 #include <engine/audio/Audio.h>
 
+#if ENG_AUDIO_HRTF
+#include "core/CVar.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -79,7 +83,7 @@ SoundHandle sine(Audio& audio, uint32_t channels, uint32_t rate) {
 }
 
 // 64 real voices, 16 of them 3D and moving, 8 buses, one reverb, three filters, the limiter.
-bool scene(uint32_t blocks) {
+bool scene(uint32_t blocks, const char* name = "scene") {
     auto audio = must(Audio::create({.output = Output::Offline}));
     std::array<BusHandle, 8> buses;
     for (BusHandle& b : buses) {
@@ -91,12 +95,13 @@ bool scene(uint32_t blocks) {
     }
     const SoundHandle mono = sine(*audio, 1, 44100), stereo = sine(*audio, 2, 48000);
     std::array<VoiceHandle, 64> voices;
+    Times play; // the first one loads the HRTF
     for (size_t i = 0; i < voices.size(); ++i) {
         PlayDesc desc{.bus = buses[i % 8], .pitch = 0.8f + 0.01f * static_cast<float>(i), .loop = true};
         if (i < 16) {
             desc.spatial = Spatial{.occlusion = 0.3f};
         }
-        voices[i] = must(audio->play(i % 2 ? stereo : mono, desc));
+        timed(play, [&] { voices[i] = must(audio->play(i % 2 ? stereo : mono, desc)); });
     }
     Times render, update;
     std::vector<float> out(kBlock * 2);
@@ -108,7 +113,9 @@ bool scene(uint32_t blocks) {
         timed(update, [&] { audio->update(kBlockMs / 1000); });
         timed(render, [&] { (void)audio->render(out); });
     }
-    std::printf("scene: %u real voices\n", audio->stats().realVoices);
+    const double firstPlay = play.ms.front(); // part() moves them
+    std::printf("%s: %u real voices, the first play %.1f ms, the median %.3f ms\n", name, audio->stats().realVoices,
+                firstPlay, play.part(0.5));
     const bool renderOk = report("one block of 128 frames", render, kRenderBudgetMs);
     return report("Audio::update", update, kUpdateBudgetMs) && renderOk;
 }
@@ -149,6 +156,12 @@ int main(int argc, char** argv) {
 #ifdef _DEBUG
     std::puts("a Debug build: these times mean nothing");
 #endif
-    const bool sceneOk = scene(blocks);
+    bool sceneOk = scene(blocks);
+#if ENG_AUDIO_HRTF
+    registerCVars();
+    CVarRegistry::get().set("au.Hrtf.Enable", "1", CVarSource::Code);
+    sceneOk = scene(blocks, "scene with HRTF") && sceneOk;
+    CVarRegistry::get().set("au.Hrtf.Enable", "0", CVarSource::Code);
+#endif
     return pitches(blocks) && sceneOk ? 0 : 1;
 }

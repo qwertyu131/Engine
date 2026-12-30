@@ -154,6 +154,7 @@ void Mixer::on(const cmd::SetVoicePan& c) noexcept {
 void Mixer::on(const cmd::SeekVoice& c) noexcept {
     if (Voice* v = find(c.voice)) {
         v->source.seek(c.frame);
+        v->tailed = 0;
         if (ISourceStream* stream = v->source.stream()) { // here and not in Resampler::seek, which the start of a voice uses too
             stream->seeked();
         }
@@ -190,13 +191,21 @@ void Mixer::on(const cmd::MoveVoice& c) noexcept {
 
 void Mixer::on(const cmd::SetBinaural& c) noexcept {
     Voice* v = find(c.voice);
-    IBinaural* old = c.binaural; // the voice is over: back at once
-    if (v) {
-        old = v->binaural;
+    if (!v) {
+        if (c.binaural) { // the voice is over: back at once
+            emit(evt::BinauralReleased{c.binaural});
+        }
+        return;
+    }
+    if (c.binaural && c.binaural != v->binaural) {
+        if (v->binaural) {
+            emit(evt::BinauralReleased{v->binaural});
+        }
         v->binaural = c.binaural;
     }
-    if (old && !(v && old == c.binaural)) {
-        emit(evt::BinauralReleased{old});
+    v->binauralMix.moveTo(c.binaural ? 1.0f : 0.0f, v->started && sounds(*v) ? ramp_ : 0);
+    if (!c.binaural && v->binauralMix.left() == 0) {
+        giveBinauralBack(*v);
     }
 }
 
@@ -319,12 +328,17 @@ void Mixer::on(const cmd::SetLimiter& c) noexcept {
 
 // ----------------------------------------------------------------------------------------------- voices
 
-void Mixer::end(Voice& v) noexcept {
-    v.active = false;
+void Mixer::giveBinauralBack(Voice& v) noexcept {
     if (v.binaural) {
         emit(evt::BinauralReleased{v.binaural});
         v.binaural = nullptr;
     }
+    v.binauralMix.jump(0);
+}
+
+void Mixer::end(Voice& v) noexcept {
+    v.active = false;
+    giveBinauralBack(v);
     status_[v.id.slot].write({.generation = v.id.generation, .seeks = v.seeks, .ended = true});
     emit(evt::VoiceEnded{v.id});
 }
@@ -418,8 +432,11 @@ bool Mixer::renderVoice(Voice& v) noexcept {
     const double ratio = steps(v, v.spatial ? place.pitch : 1.0f, frames, at.data());
     v.placed = v.spatial;
 
+    const bool binaural = v.spatial && v.binaural && desc_.channels == 2;
+    bool rings = false; // the source has ended, `binaural` not yet
     if (v.mixed.value() > 0 || v.mixed.left() > 0) {
-        const uint32_t got = v.source.render(at.data(), frames, ratio, voice_.data(), work_.data());
+        uint32_t got = v.source.render(at.data(), frames, ratio, voice_.data(), work_.data());
+        const bool ended = v.source.ended();
         std::array<float, kBlockFrames> gain;
         gain.fill(1);
         for (Ramp* ramp : {&v.volume, &v.fadeIn, &v.stop, &v.running, &v.mixed}) {
@@ -444,16 +461,31 @@ bool Mixer::renderVoice(Voice& v) noexcept {
                 }
             }
         }
-        if (got > 0) {
-            if (v.spatial && v.binaural && desc_.channels == 2) {
-                v.binaural->process(voice_.data(), binaural_.data(), got, place.direction);
-                Ramp(v.distance).multiply(gain.data(), got); // a copy: the voice moves on below
-                float* out = busSamples(v.bus) + size_t{first} * 2;
-                addScaled(out, 2, binaural_.data(), 2, gain.data(), 1, got);
-                addScaled(out + 1, 2, binaural_.data() + 1, 2, gain.data(), 1, got);
-            } else {
-                mix(v, gain.data(), first, got);
+        if (binaural) {
+            std::fill(voice_.begin() + got, voice_.begin() + frames, 0.0f); // what it still holds is heard after the last sample
+            v.tailed += ended ? frames - got : 0;
+            rings = v.tailed < v.binaural->tailFrames();
+            got = frames;
+            const uint32_t bad = cleanSamples(voice_.data(), got); // it keeps what it gets for some blocks
+            if (bad > 0) {
+                desc_.counters->badSamples.fetch_add(bad, std::memory_order_relaxed);
             }
+            v.binaural->process(voice_.data(), binaural_.data(), got, place.direction);
+            std::array<float, kBlockFrames> share; // the ramps here are copies: the voice moves on below
+            share.fill(1);
+            Ramp(v.binauralMix).multiply(share.data(), got);
+            std::array<float, kBlockFrames> own = gain;
+            Ramp(v.distance).multiply(own.data(), got);
+            for (uint32_t k = 0; k < got; ++k) {
+                own[k] *= share[k];
+                gain[k] *= 1 - share[k];
+            }
+            float* out = busSamples(v.bus) + size_t{first} * 2;
+            addScaled(out, 2, binaural_.data(), 2, own.data(), 1, got);
+            addScaled(out + 1, 2, binaural_.data() + 1, 2, own.data(), 1, got);
+        }
+        if (got > 0 && !(binaural && v.binauralMix.value() == 1 && v.binauralMix.left() == 0)) {
+            mix(v, gain.data(), first, got);
         }
         v.lowPassHz = v.spatial && place.lowPassHz < kNoLowPassHz ? place.lowPassHz : 0;
     } else {
@@ -465,12 +497,16 @@ bool Mixer::renderVoice(Voice& v) noexcept {
     }
     v.panMove.advance(frames);
     v.distance.advance(frames);
+    v.binauralMix.advance(frames);
+    if (v.binaural && v.binauralMix.left() == 0 && v.binauralMix.target() == 0) {
+        giveBinauralBack(v);
+    }
 
     status.frames = frames;
     status.step = (v.source.position() - status.from) / frames;
     status.volume = v.volume.value();
     status_[v.id.slot].write(status);
-    return !v.source.ended() && !(v.stopping && v.stop.left() == 0);
+    return (!v.source.ended() || rings) && !(v.stopping && v.stop.left() == 0);
 }
 
 void Mixer::mix(Voice& v, const float* gain, uint32_t first, uint32_t frames) noexcept {

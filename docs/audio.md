@@ -90,6 +90,23 @@ the browser does it, and the option changes nothing. Without a wish the samples 
 
 All of this was measured with computed signals. With a real microphone, loudspeaker and voice it is **not verified**.
 
+## HRTF for headphones
+
+A build with `-DENG_AUDIO_HRTF=ON` (off by default) holds the core of Steam Audio 4.8.1. With `au.Hrtf.Enable 1` a 3D sound goes through a
+measured human head and its ears instead of the pan, so that with headphones it can also be behind, above or below the listener.
+It is for headphones: with loudspeakers leave it off. The web build has no HRTF.
+
+- The `au.Hrtf.MaxVoices` loudest real 3D voices have it, the others are panned as before. 2D sounds never change.
+- Both cvars are live. A voice that moves between pan and HRTF does so in 10 ms and goes on where it is.
+- It needs two output channels and a rate of 24000, 44100 or 48000 Hz; otherwise there is one warning in the log and all is panned.
+- The first 3D sound after it is turned on takes about 16 ms longer to start (the HRTF is loaded); each voice costs about 0.5 % of the time
+  of a block (0.0125 ms of 2.67).
+- The sound comes about 1.5 ms later than with the pan, and a voice ends 8 ms after its last sample (384 frames at 48 kHz).
+- The head is one person's (subject 124 of the CIPIC database), so the effect is not equally good for everyone. From straight ahead the
+  two ears are equal within 0.5 dB for sound with the same energy in each octave; single high tones differ by more, 8 dB at 4 kHz.
+
+All of this was measured with computed signals. How it sounds is **not verified**: nobody has listened with headphones yet.
+
 ## Rules
 
 **Threads.** One thread at a time calls the functions of an `Audio`, of its `Capture` and of `SceneAudio`, as with
@@ -151,6 +168,8 @@ applies.
 | `au.SampleRate`, `au.Channels`, `au.BufferMs` | 48000, 2, 20 | 8000..192000; 1, 2, 6, 8; 1..1000 | through `descFromCVars`, the next `create` |
 | `au.Stream.BufferMs` | 500 | 50..5000 | the next streamed voice; how far it is decoded ahead |
 | `au.Asset.MaxDecodedMB` | 512 | 1..4096 | the next sound in memory; stream longer ones |
+| `au.Hrtf.Enable` | 0 | 0, 1 | live; 3D sounds for headphones. Only in a build with `ENG_AUDIO_HRTF` |
+| `au.Hrtf.MaxVoices` | 16 | 1..256 | live; most voices with HRTF, the loudest ones. Only in a build with `ENG_AUDIO_HRTF` |
 
 ## Permission for the microphone
 

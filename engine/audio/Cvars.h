@@ -25,6 +25,10 @@ struct CvarValues { // the defaults of the cvars
     float bufferMs = 20.0f;
     float streamBufferMs = 500.0f;
     int32_t maxDecodedMB = 512;
+#if ENG_AUDIO_HRTF
+    bool hrtf = false;
+    int32_t hrtfMaxVoices = 16;
+#endif
 
     bool operator==(const CvarValues&) const = default;
 };

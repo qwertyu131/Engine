@@ -1,0 +1,67 @@
+# Steam Audio for engine/audio/hrtf (plan F17 Task 15), included by Dependencies.cmake with ENG_AUDIO_HRTF=ON. It makes the target
+# eng_steam_audio: the core of Steam Audio 4.8.1 as a static library with the PFFFT of its dependencies.json.
+#
+# The CMake project of Steam Audio cannot be a part of another one: it takes CMAKE_HOME_DIRECTORY for its own, changes global
+# options and copies its library into the plugins next to it. The target below has the source list and the definitions of its
+# src/core/CMakeLists.txt for a build with STEAMAUDIO_ENABLE_{IPP,MKL,EMBREE,RADEONRAYS,TRUEAUDIONEXT,AVX} off. With
+#   IPL_DISABLE_SOFA   its own switch: no reader for SOFA files, so no libmysofa and no zlib (260 MB of sample files). The HRTF is
+#                      the one that is compiled in, subject 124 of the CIPIC database at 24000, 44100 and 48000 Hz.
+#   eng_prefix.h       phonon.h before STEAMAUDIO_BUILDING_CORE: else every program that links it would export its functions.
+# FlatBuffers is needed by the scene files of Steam Audio: its headers, and its compiler while building.
+if(NOT TARGET eng_steam_audio)
+    set(sa "${steam_audio_SOURCE_DIR}/core/src/core")
+    set(sa_config "${CMAKE_BINARY_DIR}/steam_audio_config")
+    set(PROJECT_VERSION_MAJOR 4)
+    set(PROJECT_VERSION_MINOR 8)
+    set(PROJECT_VERSION_PATCH 1)
+    configure_file("${sa}/phonon_version.h.in" "${sa_config}/phonon_version.h" @ONLY)
+    file(CONFIGURE OUTPUT "${sa_config}/mysofa.h" CONTENT "// empty: pch.h asks for it, IPL_DISABLE_SOFA leaves it unused\n")
+    file(CONFIGURE OUTPUT "${sa_config}/eng_prefix.h"
+         CONTENT "#include \"phonon.h\"\n#define STEAMAUDIO_BUILDING_CORE\n#include \"pch.h\"\n")
+
+    # The compiler runs while building. With the AddressSanitizer of MSVC it needs the DLL beside cl.exe.
+    set(flatc "$<TARGET_FILE:flatc>")
+    if(ENG_ASAN AND MSVC)
+        get_filename_component(cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        set(flatc "${CMAKE_COMMAND}" -E env --modify "PATH=path_list_prepend:${cl_dir}" "${flatc}")
+    endif()
+    set(schemas "")
+    foreach(schema vector sphere triangle mesh material static_mesh scene energy_field reverb baked_reflection_data path_visibility
+                   path_data probe_batch)
+        add_custom_command(OUTPUT "${sa_config}/${schema}.fbs.h"
+            COMMAND ${flatc} --cpp --scoped-enums --filename-suffix .fbs -o "${sa_config}/" "${sa}/${schema}.fbs"
+            DEPENDS flatc "${sa}/${schema}.fbs"
+            VERBATIM)
+        list(APPEND schemas "${sa_config}/${schema}.fbs.h")
+    endforeach()
+
+    # All sources of the directory but those of the parts that are off and of other systems, a tool and a test. The archive is
+    # pinned by its hash, so the list cannot change.
+    file(GLOB sa_sources "${sa}/*.cpp" "${sa}/sh/*.cc")
+    list(FILTER sa_sources EXCLUDE REGEX
+         "/(embree_|ffts_|float8_|hrtf2sh|ipp_|octree_probes|opencl_|pch\\.|radeonrays_|sofa_hrtf_map|tan_|vdsp_)[^/]*$")
+    add_library(eng_steam_audio STATIC EXCLUDE_FROM_ALL ${sa_sources} ${schemas})
+    target_include_directories(eng_steam_audio SYSTEM PUBLIC "${sa}" "${sa_config}"
+                               PRIVATE "${flatbuffers_SOURCE_DIR}/include" "${pffft_SOURCE_DIR}")
+    target_compile_definitions(eng_steam_audio PRIVATE IPL_DISABLE_SOFA)
+    target_precompile_headers(eng_steam_audio PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${sa_config}/eng_prefix.h>")
+    set_target_properties(eng_steam_audio PROPERTIES CXX_STANDARD 14 CXX_EXTENSIONS ON)
+
+    add_library(eng_pffft STATIC EXCLUDE_FROM_ALL "${pffft_SOURCE_DIR}/pffft.c" "${pffft_SOURCE_DIR}/pffft_common.c")
+    target_link_libraries(eng_steam_audio PRIVATE eng_pffft)
+    if(MSVC)
+        target_compile_definitions(eng_steam_audio PRIVATE WIN32 WINDOWS UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN
+            NOMINMAX _DISABLE_EXTENDED_ALIGNED_STORAGE)
+        target_compile_options(eng_steam_audio PRIVATE /W0)
+        target_compile_definitions(eng_pffft PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
+        target_compile_options(eng_pffft PRIVATE /W0)
+    else()
+        target_compile_options(eng_steam_audio PRIVATE -w)
+        target_compile_options(eng_pffft PRIVATE -w)
+        if(NOT APPLE)
+            find_package(Threads REQUIRED)
+            target_link_libraries(eng_pffft PUBLIC m)
+            target_link_libraries(eng_steam_audio PUBLIC ${CMAKE_DL_LIBS} Threads::Threads)
+        endif()
+    endif()
+endif()

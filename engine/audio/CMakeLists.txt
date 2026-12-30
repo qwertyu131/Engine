@@ -100,6 +100,10 @@ if(ENG_AUDIO_VOICE AND NOT EMSCRIPTEN) # Task 16
         voice/PlayedSignal.cpp)
 endif()
 
+if(ENG_AUDIO_HRTF AND NOT EMSCRIPTEN) # Task 15
+    list(APPEND ENG_AUDIO_SOURCES hrtf/SteamHrtf.h hrtf/SteamHrtf.cpp)
+endif()
+
 # The two C files that hold a library and code of ours: the SYSTEM directory of the library turns its warnings off, ours are errors.
 function(eng_own_warnings name)
     if(MSVC)
@@ -143,6 +147,10 @@ function(eng_add_audio_library name miniaudio)
         target_link_libraries(${name} PRIVATE eng_speexdsp)
         target_compile_definitions(${name} PRIVATE ENG_AUDIO_VOICE=1)
     endif()
+    if(ENG_AUDIO_HRTF AND NOT EMSCRIPTEN)
+        target_link_libraries(${name} PRIVATE eng_steam_audio)
+        target_compile_definitions(${name} PRIVATE ENG_AUDIO_HRTF=1)
+    endif()
     if(MSVC)
         target_compile_options(${name} PRIVATE /W4 /WX /permissive- /external:W0)
     else()
@@ -160,6 +168,9 @@ if(ENG_BUILD_TESTS)
     target_link_libraries(engine_audio_test PUBLIC eng_miniaudio_test) # the tests ask miniaudio for its backends
     if(ENG_AUDIO_VOICE AND NOT EMSCRIPTEN) # the tests include Impl.h, which it changes
         target_compile_definitions(engine_audio_test INTERFACE ENG_AUDIO_VOICE=1)
+    endif()
+    if(ENG_AUDIO_HRTF AND NOT EMSCRIPTEN) # and Cvars.h
+        target_compile_definitions(engine_audio_test INTERFACE ENG_AUDIO_HRTF=1)
     endif()
     set_target_properties(engine_audio_test PROPERTIES EXCLUDE_FROM_ALL ON)
 endif()
