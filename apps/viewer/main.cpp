@@ -1,6 +1,6 @@
 // viewer: windowed renderer with an RHI-drawn ImGui (plan F2 Task 6; spec K-G).
 //
-//   viewer [--backend vulkan|d3d11|d3d12] [--warp] [--adapter <index>] [--scene builtin:...|<file.gltf|.glb>] [--cvar n=v]...
+//   viewer [--backend vulkan|d3d11|d3d12|metal] [--warp] [--adapter <index>] [--scene builtin:...|<file.gltf|.glb>] [--cvar n=v]...
 //          [--frames N] [--screenshot <png>] [--size WxH] [--shader-dir <dir>] [--gpu-validation]
 //          [--script <action>[;<action>]...]...
 //          [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>] [--user-dir <dir>]
@@ -115,12 +115,15 @@
 //
 // Linux (plan F12 Task 9): the Vulkan backend in an X11 or Wayland window; the environment variable ENG_WINDOW_SYSTEM (x11 |
 // wayland) chooses (engine/Window.h). The window of --compare is an X11 window. What depends on the system is in Host.h.
+// macOS (plan F13 Task 9): the Metal backend in a Cocoa window, started from a terminal; an assertion of the Metal API
+// validation is exit code 4 (apps/common/MetalValidation.h).
 #include "Compare.h"
 #include "Host.h"
 #include "InteractPanel.h"
 #include "Panels.h"
 #include "Session.h"
 
+#include "FromChars.h"
 #include "Image.h"
 #include "InstallPaths.h"
 #include "Utf8.h"
@@ -200,7 +203,7 @@ struct Options {
 
 void printUsage(std::ostream& os) {
     os << "usage:\n"
-          "  viewer [--backend vulkan|d3d11|d3d12] [--warp] [--adapter <index>] [--scene builtin:...] [--cvar n=v]...\n"
+          "  viewer [--backend vulkan|d3d11|d3d12|metal] [--warp] [--adapter <index>] [--scene builtin:...] [--cvar n=v]...\n"
           "         [--frames N] [--screenshot <png>] [--size WxH] [--shader-dir <dir>] [--gpu-validation]\n"
           "         [--script <action>[;<action>]...]...\n"
           "         [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>]\n"
@@ -474,7 +477,7 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
             o.height = static_cast<uint32_t>(*h);
         } else if (k == "--time") {
             double t = 0.0;
-            const auto [p, ec] = std::from_chars(v.data(), v.data() + v.size(), t);
+            const auto [p, ec] = eng::compat::fromChars(v.data(), v.data() + v.size(), t);
             if (v.empty() || ec != std::errc() || p != v.data() + v.size() || !std::isfinite(t)) {
                 std::cerr << "viewer: --time must be a finite number (got '" << v << "')\n";
                 return std::nullopt;
