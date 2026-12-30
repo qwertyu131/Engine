@@ -10,6 +10,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import re
 import struct
 import sys
 import tempfile
@@ -103,6 +104,17 @@ class MetalTest(unittest.TestCase):
     def test_parts_have_metal_cases(self):
         parts = [gl.phase_part("f08", f"{k}/2", "metal") for k in (1, 2)]
         self.assertEqual(sorted(sum(parts, [])), sorted(c["name"] for c in gl.backend_cases("f08", "metal")))
+
+    def test_an_override_with_larger_differences_names_its_measured_cause(self):
+        """Plan F13 Task 10b: ignoreOneStep hides only one-step differences, so the other pixels need a cause."""
+        overrides = json.loads(gl.RULES["metal"].read_text(encoding="utf-8"))["overrides"]
+        larger = {}
+        for case, o in overrides.items():
+            if o.get("ignoreOneStep") and (m := re.search(r"(\d+) of \d+ pixels differ by more than 2", o["thresholdReason"])):
+                if int(m[1]):
+                    larger[case] = o["thresholdReason"]
+        self.assertTrue(larger)
+        self.assertEqual([c for c, reason in larger.items() if not re.search(r"Cause: .*run \d{11}", reason)], [])
 
 
 class VerdictTest(unittest.TestCase):
