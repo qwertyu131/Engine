@@ -53,13 +53,15 @@ struct MetalFeatures {
     bool argumentBuffersTier2 = false; // argumentBuffersSupport
     uint32_t sampleCounts = 1;         // bit n = 2^n samples (DeviceCaps::msaaSampleCounts)
     uint32_t mslMajor = 0, mslMinor = 0; // newest shading language of the system (MTLCompileOptions)
+    bool simulator = false;              // the iOS simulator, in a build that accepts it (ENG_METAL_SIMULATOR)
 };
 
 MetalFeatures readFeatures(id<MTLDevice> device);
 MTLPixelFormat pixelFormat(Format f); // MTLPixelFormatInvalid: no texture format of that kind
 bool formatSupported(Format f, const MetalFeatures& m);
 // Error{3} without the family Mac2 or Apple4. The Metal3 family is not asked for (plan F13, M2): the paravirtual device of a
-// hosted runner denies it although it runs MSL 3.0.
+// hosted runner denies it although it runs MSL 3.0. The iOS simulator reports no family above Apple2, so it is refused as well,
+// unless the build has the CMake option ENG_METAL_SIMULATOR; then it has the limits of Apple2 (plan F13, D11).
 Result<DeviceCaps> capsFrom(const MetalFeatures& m);
 
 // --- MtlValidation.mm -------------------------------------------------------------------------------

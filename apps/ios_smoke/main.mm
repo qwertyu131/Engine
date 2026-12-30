@@ -67,11 +67,15 @@ std::string wrongIn(const eng::Image& image, uint32_t width, uint32_t height) {
     if (image.width != width || image.height != height) {
         return "the frame has " + std::to_string(image.width) + "x" + std::to_string(image.height);
     }
+    std::string all;
+    bool good = true;
     for (const Probe& probe : kProbes) {
-        if (const Rgb got = pixelAt(image, probe.x, probe.y); !isNear(got, probe.want)) {
-            return "pixel " + text(got) + " instead of " + text(probe.want) + " at " + std::to_string(probe.x) + ", " +
-                   std::to_string(probe.y);
-        }
+        const Rgb got = pixelAt(image, probe.x, probe.y);
+        good = good && isNear(got, probe.want);
+        all += " " + text(got) + "/" + text(probe.want);
+    }
+    if (!good) {
+        return "pixels got/expected" + all;
     }
     if (const Rgb outside = pixelAt(image, 0.4, 0.3); isNear(outside, kProbes[5].want)) {
         return "no edge of the box, pixel " + text(outside);

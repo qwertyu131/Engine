@@ -230,6 +230,10 @@ void MetalCommandList::draw(uint32_t vertexCount, uint32_t instanceCount, uint32
         if (!checkDraw() || vertexCount == 0 || instanceCount == 0 || !applyDraw()) { // Metal takes no count of 0
             return;
         }
+        if (firstInstance == 0) { // the call below needs the family Apple3 or Mac2, which the simulator does not have
+            [render_ drawPrimitives:pipeline_->primitive vertexStart:firstVertex vertexCount:vertexCount instanceCount:instanceCount];
+            return;
+        }
         [render_ drawPrimitives:pipeline_->primitive
                     vertexStart:firstVertex
                     vertexCount:vertexCount
@@ -260,9 +264,19 @@ void MetalCommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount, 
         if (!applyDraw()) {
             return;
         }
+        const MTLIndexType type = size == 4 ? MTLIndexTypeUInt32 : MTLIndexTypeUInt16;
+        if (baseVertex == 0 && firstInstance == 0) { // as in draw()
+            [render_ drawIndexedPrimitives:pipeline_->primitive
+                                indexCount:indexCount
+                                 indexType:type
+                               indexBuffer:index_.buffer
+                         indexBufferOffset:offset
+                             instanceCount:instanceCount];
+            return;
+        }
         [render_ drawIndexedPrimitives:pipeline_->primitive
                             indexCount:indexCount
-                             indexType:size == 4 ? MTLIndexTypeUInt32 : MTLIndexTypeUInt16
+                             indexType:type
                            indexBuffer:index_.buffer
                      indexBufferOffset:offset
                          instanceCount:instanceCount

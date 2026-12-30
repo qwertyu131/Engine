@@ -29,6 +29,9 @@ MetalFeatures readFeatures(id<MTLDevice> device) {
     const auto language = static_cast<uint64_t>([[MTLCompileOptions alloc] init].languageVersion); // default: the newest
     m.mslMajor = static_cast<uint32_t>(language >> 16);
     m.mslMinor = static_cast<uint32_t>(language & 0xFFFF);
+#if TARGET_OS_SIMULATOR && defined(ENG_METAL_SIMULATOR)
+    m.simulator = true;
+#endif
     m.sampleCounts = 0;
     for (uint32_t n = 0; n < 4; ++n) {
         if ([device supportsTextureSampleCount:1u << n]) {
@@ -173,26 +176,26 @@ FormatCaps formatCaps(Format f, const MetalFeatures& m) {
 } // namespace
 
 Result<DeviceCaps> capsFrom(const MetalFeatures& m) {
-    if (!m.mac2 && !m.apple4) {
+    if (!m.mac2 && !m.apple4 && !m.simulator) {
         return std::unexpected(
             Error{kExitNoBackend, std::format("metal: '{}' has neither family Mac2 nor Apple4", m.name)});
     }
     DeviceCaps c;
     c.backend = Backend::Metal;
     c.tier = 2;
+    const bool apple2 = !m.mac2 && !m.apple4; // the simulator
     // Only what was queried: the paravirtual device runs MSL 3 and denies the family Metal3.
-    c.apiVersion = std::format("MSL {}.{}, system {}, families{}{}{}", m.mslMajor, m.mslMinor, m.osMajor, m.mac2 ? " Mac2" : "",
-                               m.apple4 ? " Apple4" : "", m.apple7 ? " Apple7" : "");
+    c.apiVersion = std::format("MSL {}.{}, system {}, families{}{}{}{}", m.mslMajor, m.mslMinor, m.osMajor, m.mac2 ? " Mac2" : "",
+                               m.apple4 ? " Apple4" : "", m.apple7 ? " Apple7" : "", apple2 ? " none (simulator)" : "");
     c.adapterName = m.name;
     c.vendorId = m.apple4 ? 0x106B : 0; // Metal reports none; an Apple family is Apple's GPU
-    c.maxTexture2D = 16384;
-    c.maxCubeSize = 16384;
+    c.maxTexture2D = c.maxCubeSize = apple2 ? 8192 : 16384;
     c.maxColorAttachments = 8;
     c.maxVertexAttributes = 31;
     c.maxUniformBufferBytes = 65536; // no limit in Metal below maxBufferLength; the value of Direct3D
     c.maxSamplerAnisotropy = 16;
     // One table of 31 buffers per stage for uniform, storage and vertex buffers together.
-    c.maxBindingsPerStage = {31, m.mac2 || m.apple7 ? 128u : 96u, 16, 31};
+    c.maxBindingsPerStage = {31, m.mac2 || m.apple7 ? 128u : apple2 ? 31u : 96u, 16, 31};
     c.computeShaders = c.storageBuffers = c.vertexStorageBuffers = true;
     for (const Format f : allFormats()) {
         c.formatSupport.emplace_back(f, formatCaps(f, m));

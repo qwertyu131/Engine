@@ -123,6 +123,15 @@ TEST_CASE("capsFrom: tier 2 with Mac2 or Apple4, no Metal3 family needed; exit 3
     REQUIRE_FALSE(old.has_value());
     CHECK(old.error().exitCode == 3);
     CHECK(old.error().message == "metal: 'old' has neither family Mac2 nor Apple4");
+    // The iOS simulator has neither, too (docs/spikes/f13-metal-runner.json, simulator.device).
+    auto simulator = capsFrom({.osMajor = 26, .name = "sim", .mslMajor = 3, .simulator = true});
+    REQUIRE(simulator.has_value());
+    CHECK(simulator->tier == 2);
+    CHECK(simulator->apiVersion == "MSL 3.0, system 26, families none (simulator)");
+    CHECK(simulator->maxTexture2D == 8192);
+    CHECK(simulator->maxBindingsPerStage.texture == 31);
+    CHECK_FALSE(simulator->astc);
+    CHECK_FALSE(simulator->waveOps);
 
     const DeviceCaps c =
         *capsFrom({.mac2 = true, .bc = false, .osMajor = 15, .name = "x", .sampleCounts = 7, .mslMajor = 3, .mslMinor = 2});
