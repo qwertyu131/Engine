@@ -295,11 +295,17 @@ endif()
 if(TARGET shaders)
     # Plan F10 Task 2: no change may touch an existing shader output. Reads the library that the `shaders` step made. After a
     # wanted change of a shader: shader_digest.py --write (plan F10, section 3, says from which tree). The ASan build
-    # compiles no shader library.
+    # compiles no shader library. shaderc makes no D3D blobs on another system than Windows.
     if(TARGET shaderc AND NOT ENG_ASAN)
+        if(WIN32)
+            set(digest_targets spirv,dxbc,dxil)
+        else()
+            set(digest_targets spirv)
+        endif()
         add_test(NAME shaders.digest
                  COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/shader_digest.py" --dir "${ENG_SHADER_LIB_DIR}"
-                         --check "${PROJECT_SOURCE_DIR}/tests/golden/f10/shader_digest.json")
+                         --check "${PROJECT_SOURCE_DIR}/tests/golden/f10/shader_digest.json"
+                         --targets ${digest_targets})
     endif()
 
     # RHI-only test shaders (plan F4 Task 3: test_dynamic_buffer), outside shaders/library.json so the engine library's
