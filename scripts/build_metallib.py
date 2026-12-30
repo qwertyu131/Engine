@@ -5,9 +5,12 @@ Usage:
                                       [--jobs N] [--min-os 13.0|16.0] [--xcrun xcrun]
 
 For every *.metal below --in (scripts/compile_shaders.py --library ... --targets msl) runs
-    xcrun -sdk <sdk> metal -std=<std> <flag of the oldest system> -c <name>.metal -o <temporary>.air
+    xcrun -sdk <sdk> metal -std=<std> <flag of the oldest system> -fno-fast-math -c <name>.metal \
+        -o <temporary>.air
     xcrun -sdk <sdk> metallib <temporary>.air -o <name>.metallib
-so the library lies next to its text, where engine/rhi ShaderLibrary and scripts/pack_shaders.py look for it. A second SDK
+-fno-fast-math: Apple's compiler reorders float arithmetic by default, which the other three backends do not; the split-sum
+table of the image-based light was up to 3.7 of 255 off with it and 0.65 without (Actions run 52628691378).
+The library lies next to its text, where engine/rhi ShaderLibrary and scripts/pack_shaders.py look for it. A second SDK
 overwrites the libraries of the first one: use a copy of the tree per SDK. iphoneos and iphonesimulator need the text of
 `compile_shaders.py --msl-platform ios`. --min-os: the oldest system, by default the first one with MSL 3.0 (macOS 13.0,
 iOS 16.0).
@@ -43,7 +46,8 @@ def run_process(cmd: list[str]) -> tuple[int, str]:
 
 
 def metal_command(xcrun: str, sdk: str, std: str, min_os: str, src: Path, air: Path) -> list[str]:
-    return [xcrun, "-sdk", sdk, "metal", f"-std={std}", f"{SDKS[sdk][0]}={min_os}", "-c", str(src), "-o", str(air)]
+    return [xcrun, "-sdk", sdk, "metal", f"-std={std}", f"{SDKS[sdk][0]}={min_os}", "-fno-fast-math",
+            "-c", str(src), "-o", str(air)]
 
 
 def metallib_command(xcrun: str, sdk: str, air: Path, lib: Path) -> list[str]:

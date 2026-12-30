@@ -92,8 +92,8 @@ class BuildMetallibTest(unittest.TestCase):
                 for i, src in enumerate(sorted(self.sources)):
                     compile_cmd, link_cmd = fake.calls[2 * i], fake.calls[2 * i + 1]
                     air = compile_cmd[-1]
-                    self.assertEqual(compile_cmd, ["xcrun", "-sdk", sdk, "metal", "-std=metal3.0", min_flag, "-c", str(src),
-                                                   "-o", air])
+                    self.assertEqual(compile_cmd, ["xcrun", "-sdk", sdk, "metal", "-std=metal3.0", min_flag,
+                                                   "-fno-fast-math", "-c", str(src), "-o", air])
                     self.assertEqual(link_cmd, ["xcrun", "-sdk", sdk, "metallib", air, "-o",
                                                 str(src.with_suffix(".metallib"))])
                 self.assertEqual(out.splitlines()[-1], f"{sdk}: PASS 4 FAIL 0")
