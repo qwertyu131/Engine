@@ -117,7 +117,7 @@ void paintPanes(const platform::Window& window, const std::vector<Pane>& panes) 
 
 platform::Window::Size workArea() {
     @autoreleasepool {
-        // The primary screen, whose scale is that of the pixels in engine/Window.h. No screen without a window server session.
+        // The primary screen, whose scale is that of the pixels in engine/Window.h; the default when there is no screen.
         NSScreen* const screen = NSScreen.screens.firstObject;
         const NSSize size = screen.visibleFrame.size;
         const double scale = screen.backingScaleFactor;
