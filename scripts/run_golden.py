@@ -145,7 +145,8 @@ Part of a phase (plan F12 Task 8; not with --update-hashes or --mirror):
         {"comment": str, "adapter": <glob>, "smoke": ["<phase>:<render case>", ...],   # smoke: scripts/ci/golden_lavapipe.py
          "overrides": {"<phase>:<render case>": {"measuredFlip", "thresholdReason", "ignoreOneStep": true}
                                               | {"measuredFlip", "thresholdReason", "thresholdFlip"}
-                                              | {"measuredFlip", "thresholdReason", "ref", "refReason"}}}
+                                              | {"measuredFlip", "thresholdReason", "ref", "refReason"}
+                                              | {"measuredFlip", "thresholdReason", "ref", "refReason", "cvars", "cvarsReason"}}}
     An override counts only when the adapterName of the case's backend matches the glob. measuredFlip (the mean FLIP of the
     render as it is) is over the case's own threshold, and thresholdReason names the cause.
     "ignoreOneStep" is for a cause that is rounding: the threshold stays the case's own, and the mean FLIP that counts is the
@@ -156,6 +157,9 @@ Part of a phase (plan F12 Task 8; not with --update-hashes or --mirror):
     "ref" compares the case with another committed reference (relative to the manifest directory, as the "ref" of a case), for a
     case whose own reference shows another driver; "refReason" says why. It goes alone or with one of the two others. The file
     has to exist and to be another one than the case's own; the threshold stays. results.json then has "refReason".
+    "cvars" (["<name>=<value>", ...], after those of the case) takes something that the API leaves to the driver out of the
+    render, and "cvarsReason" says what. Only with a "ref" that was rendered with the same settings; measuredFlip is then the mean
+    FLIP of these two. The threshold stays. results.json then has "adapterCvars" and "cvarsReason".
 
 Exit code: 0 all PASS / XFAIL / RENDERED; 1 at least one FAIL or XPASS, or an expectedFail cap exceeded; 2 usage / IO error (also
 when golden, the report or the manifest cannot be produced). Stdlib only.
@@ -677,10 +681,10 @@ def load_adapter_overrides(path: Path) -> tuple[str, dict[str, dict[str, dict]]]
     for key, o in doc["overrides"].items():
         phase, _, name = key.partition(":")
         where = f"'{path}': override '{key}'"
-        if not isinstance(o, dict) or not set(o) <= {"ignoreOneStep", "thresholdFlip", "ref", "refReason", "measuredFlip",
-                                                     "thresholdReason"}:
-            raise DriverError(f"{where}: only ignoreOneStep, thresholdFlip, ref, refReason, measuredFlip and thresholdReason are "
-                              f"known (got {o!r})")
+        if not isinstance(o, dict) or not set(o) <= {"ignoreOneStep", "thresholdFlip", "ref", "refReason", "cvars", "cvarsReason",
+                                                     "measuredFlip", "thresholdReason"}:
+            raise DriverError(f"{where}: only ignoreOneStep, thresholdFlip, ref, refReason, cvars, cvarsReason, measuredFlip and "
+                              f"thresholdReason are known (got {o!r})")
         if "ignoreOneStep" in o:
             if o["ignoreOneStep"] is not True:
                 raise DriverError(f"{where}: 'ignoreOneStep' must be true")
@@ -690,6 +694,7 @@ def load_adapter_overrides(path: Path) -> tuple[str, dict[str, dict[str, dict]]]
             check_override_ref(o, phases[phase][name], manifest_path(GOLDEN_DIR, phase).parent, where)
         elif "refReason" in o:
             raise DriverError(f"{where}: 'refReason' needs a 'ref'")
+        check_override_cvars(o, where)
         for number in ("measuredFlip",) if "thresholdFlip" not in o and ("ignoreOneStep" in o or "ref" in o) else \
                 ("thresholdFlip", "measuredFlip"):
             v = o.get(number)
@@ -721,9 +726,24 @@ def check_override_ref(override: dict, case: dict, base: Path, where: str) -> No
         raise DriverError(f"{where}: the reference '{ref}' does not exist")
 
 
+def check_override_cvars(override: dict, where: str) -> None:
+    """The "cvars" of an override: settings, a reason for them, and a "ref" that was rendered with them."""
+    if "cvars" not in override:
+        if "cvarsReason" in override:
+            raise DriverError(f"{where}: 'cvarsReason' needs 'cvars'")
+        return
+    cvars = override["cvars"]
+    if not isinstance(cvars, list) or not cvars or not all(isinstance(v, str) and re.fullmatch(r"[^=\s]+=\S.*", v) for v in cvars):
+        raise DriverError(f"{where}: 'cvars' must be a list of '<name>=<value>'")
+    if not isinstance(override.get("cvarsReason"), str) or not override["cvarsReason"].strip():
+        raise DriverError(f"{where}: 'cvars' needs a 'cvarsReason'")
+    if "ref" not in override:
+        raise DriverError(f"{where}: 'cvars' needs a 'ref' that was rendered with them")
+
+
 def apply_adapter_overrides(cases: list[dict], glob: str, overrides: dict[str, dict], adapters: dict[str, str]) -> set[str]:
-    """Applies the overrides to the cases whose backend runs on an adapter that matches `glob`: a wider threshold and
-    another reference are set in the case, the names of the cases with "ignoreOneStep" are returned."""
+    """Applies the overrides to the cases whose backend runs on an adapter that matches `glob`: a wider threshold, another
+    reference and more cvars are set in the case, the names of the cases with "ignoreOneStep" are returned."""
     ignore: set[str] = set()
     for b, adapter in adapters.items():
         if not fnmatch.fnmatchcase(adapter, glob):
@@ -741,6 +761,9 @@ def apply_adapter_overrides(cases: list[dict], glob: str, overrides: dict[str, d
                 if "ref" in o:
                     print(f"run_golden: case '{c['name']}': compared with {o['ref']} instead of {c['ref']}: {o['refReason']}")
                     c.update(ref=o["ref"], refReason=o["refReason"])
+                if "cvars" in o:
+                    print(f"run_golden: case '{c['name']}': rendered with {' '.join(o['cvars'])}: {o['cvarsReason']}")
+                    c.update(cvars=c.get("cvars", []) + o["cvars"], adapterCvars=o["cvars"], cvarsReason=o["cvarsReason"])
                 used.append(c["name"])
         print(f"run_golden: {b}: adapter overrides: {len(used)} used on {adapter}" + (f": {', '.join(used)}" if used else ""))
     return ignore
@@ -1372,6 +1395,8 @@ def run(args: argparse.Namespace) -> int:
             extra.setdefault(case["name"], {})["thresholdReason"] = case["thresholdReason"]
         if case.get("refReason"):
             extra.setdefault(case["name"], {})["refReason"] = case["refReason"]
+        if case.get("adapterCvars"):
+            extra.setdefault(case["name"], {}).update(adapterCvars=case["adapterCvars"], cvarsReason=case["cvarsReason"])
         batch_cases.append(bc)
         if case["name"] in ignore_one_step:  # read back by apply_one_step
             filtered = out_dir / "render" / f"{case['name']}{ONE_STEP_SUFFIX}.png"

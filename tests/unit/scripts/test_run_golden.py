@@ -1523,6 +1523,58 @@ class OverrideReferenceTest(FilterBase):
         self.assertIn("the case has no reference", log)
 
 
+class OverrideCvarsTest(FilterBase):
+    """Plan F12 Task 12: a rule with "cvars" renders a case with these settings on the adapter of the rule and compares it with
+    a reference that was rendered with them."""
+
+    WHITE, STEP = bytes([255, 255, 255, 255]) * 16, bytes([254, 255, 255, 255]) * 16
+    RULE = {"cvars": ["r.X=1", "r.Y=a"], "cvarsReason": "the filter is the driver's", "ref": "../ref/x1.png",
+            "refReason": "rendered with r.X=1", "measuredFlip": 0.02, "thresholdReason": "a cause"}
+
+    def one(self, rule: dict, **kw) -> tuple[int, dict, str]:
+        ref = self.golden_dir / "ref"
+        ref.mkdir(exist_ok=True)
+        (ref / "x1.png").write_bytes(png_rgba(4, 4, self.WHITE))
+        (self.golden_dir / "fx" / "ref.png").write_bytes(png_rgba(4, 4, bytes([0, 0, 0, 255]) * 16))
+        self.fake = PixelFakeRun(**{"pixels": {"a.vulkan": self.WHITE}, "identity": self.LAVAPIPE, **kw})
+        case = render_case("a.vulkan", thresholdFlip=0.002, cvars=["r.X=16"])
+        rc, res, log = self.main([case], self.fake, "--adapter-overrides", self.overrides({"fx:a.vulkan": rule}))
+        return rc, (res["cases"] or [{}])[0], log
+
+    def rendered_with(self) -> list[str]:
+        cmd = self.fake.headless_calls[-1]
+        return [cmd[i + 1] for i, word in enumerate(cmd) if word == "--cvar"]
+
+    def test_the_settings_are_used_on_the_adapter_of_the_rule_only(self):
+        rc, case, log = self.one(self.RULE)
+        self.assertEqual((rc, case["status"], case["thresholdFlip"]), (0, "PASS", 0.002), log)
+        self.assertEqual(self.rendered_with(), ["r.X=16", "r.X=1", "r.Y=a"])  # the last value of a cvar wins
+        self.assertEqual((case["adapterCvars"], case["cvarsReason"]), (["r.X=1", "r.Y=a"], "the filter is the driver's"))
+        self.assertIn("run_golden: case 'a.vulkan': rendered with r.X=1 r.Y=a: the filter is the driver's", log)
+        rc, case, log = self.one(self.RULE, identity=None)
+        self.assertEqual((rc, case["status"], self.rendered_with()), (1, "FAIL", ["r.X=16"]), log)
+        self.assertNotIn("adapterCvars", case)
+        self.assertNotIn("rendered with", log)
+
+    def test_the_threshold_stays_and_one_step_counts_without_its_own_rule(self):
+        rc, case, log = self.one(self.RULE, pixels={"a.vulkan": self.STEP})
+        self.assertEqual((rc, case["status"], case["reason"]), (1, "FAIL", "over-threshold"), log)
+        rc, case, log = self.one({**self.RULE, "ignoreOneStep": True}, pixels={"a.vulkan": self.STEP})
+        self.assertEqual((rc, case["status"], case["flipWithoutOneStep"]), (0, "PASS", 0.0), log)
+
+    def test_settings_without_a_reason_or_a_reference_are_an_error(self):
+        bad = [({"cvarsReason": None}, "'cvars' needs a 'cvarsReason'"), ({"cvarsReason": " "}, "'cvars' needs a 'cvarsReason'"),
+               ({"cvars": None}, "'cvarsReason' needs 'cvars'"),
+               ({"ref": None, "refReason": None, "ignoreOneStep": True}, "'cvars' needs a 'ref'")]
+        bad += [({"cvars": v}, "'cvars' must be a list of '<name>=<value>'") for v in ([], "r.X=1", ["r.X"], [1], ["=1"], ["r.X="])]
+        for change, message in bad:
+            rule = {k: v for k, v in {**self.RULE, **change}.items() if v is not None}
+            for identity in (None, self.LAVAPIPE):  # checked on every adapter
+                rc, _, log = self.one(rule, identity=identity)
+                self.assertEqual(rc, 2, (change, log))
+                self.assertIn(message, log)
+
+
 class AnimationCaseKeysTest(unittest.TestCase):
     """plan F4 Task 1: "time", "animations", "d3d11FeatureLevel", "set" (validated; passed to headless)."""
 
