@@ -58,6 +58,13 @@ if(NOT TARGET eng_steam_audio)
     else()
         target_compile_options(eng_steam_audio PRIVATE -w)
         target_compile_options(eng_pffft PRIVATE -w)
+        target_compile_options(flatc PRIVATE -w) # its own flags have -Werror
+        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+            # flatbuffers.h assigns a class that cannot be assigned, in a function of a template that nobody uses. Clang 20 reports
+            # that when it reads the function, the flag makes it read only those that are used.
+            target_compile_options(eng_steam_audio PRIVATE -fdelayed-template-parsing)
+            target_compile_options(flatc PRIVATE -fdelayed-template-parsing)
+        endif()
         if(NOT APPLE)
             find_package(Threads REQUIRED)
             target_link_libraries(eng_pffft PUBLIC m)
