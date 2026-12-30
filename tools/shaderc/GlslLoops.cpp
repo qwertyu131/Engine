@@ -64,8 +64,7 @@ std::vector<Loop> findLoops(const std::vector<std::string>& lines) {
         } else if (s == "continue;") {
             const auto inner = std::ranges::find_if(scopes.rbegin(), scopes.rend(),
                                                     [](const Scope& x) { return x.loop.has_value(); });
-            // Not the one at the end of the loop body: SPIRV-Cross writes it, and ANGLE does not count it.
-            if (inner != scopes.rend() && inner != scopes.rbegin()) {
+            if (inner != scopes.rend()) {
                 loops[*inner->loop].left = true;
             }
         } else if (s.starts_with("return") || s == "discard;") {
@@ -86,26 +85,28 @@ std::string returnInsteadOfMainLoop(const std::string& glsl, const std::vector<s
     const std::vector<Loop> loops = findLoops(lines);
     const auto main = std::ranges::find(lines, "void main()");
     const size_t mainAt = static_cast<size_t>(main - lines.begin());
-    const auto loop = std::ranges::find_if(loops, [&](const Loop& l) {
-        return l.open > mainAt && lines[l.open - 1] == "    do" && lines[l.close] == "    } while(false);";
-    });
-    if (main == lines.end() || loop == loops.end()) {
-        return glsl;
-    }
-    std::vector<std::string_view> after; // what follows the loop, without the brace of main
-    for (size_t i = loop->close + 1; i < lines.size(); ++i) {
-        if (const std::string_view s = stripped(lines[i]); !s.empty()) {
-            after.push_back(s);
-        }
-    }
-    if (after.empty() || after.back() != "}") {
-        return glsl;
-    }
-    after.pop_back();
     const auto writesOutput = [&](std::string_view s) {
         return std::ranges::any_of(outputs, [&](const std::string& o) { return s.starts_with(o + " = "); });
     };
-    if (!std::ranges::all_of(after, writesOutput)) {
+    std::vector<std::string_view> after; // what follows the loop, without the brace of main
+    // The loops of inlined helpers look the same, but main goes on after them.
+    const auto loop = std::ranges::find_if(loops, [&](const Loop& l) {
+        if (l.open <= mainAt || lines[l.open - 1] != "    do" || lines[l.close] != "    } while(false);") {
+            return false;
+        }
+        after.clear();
+        for (size_t i = l.close + 1; i < lines.size(); ++i) {
+            if (const std::string_view s = stripped(lines[i]); !s.empty()) {
+                after.push_back(s);
+            }
+        }
+        if (after.empty() || after.back() != "}") {
+            return false;
+        }
+        after.pop_back();
+        return std::ranges::all_of(after, writesOutput);
+    });
+    if (main == lines.end() || loop == loops.end()) {
         return glsl;
     }
 
@@ -131,6 +132,18 @@ std::string returnInsteadOfMainLoop(const std::string& glsl, const std::vector<s
     }
     finish("    ");
     put("}");
+    return out;
+}
+
+std::string withoutFinalContinues(const std::string& glsl) {
+    const std::vector<std::string> lines = splitLines(glsl);
+    const std::vector<Loop> loops = findLoops(lines);
+    std::string out;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (stripped(lines[i]) != "continue;" || std::ranges::none_of(loops, [&](const Loop& l) { return l.close == i + 1; })) {
+            out.append(lines[i]).append("\n");
+        }
+    }
     return out;
 }
 

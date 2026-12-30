@@ -14,6 +14,9 @@ namespace eng::sc {
 // `... <out = x;>... return; ... <out = x;>...`. Only when nothing but assignments to `outputs` follows the loop.
 std::string returnInsteadOfMainLoop(const std::string& glsl, const std::vector<std::string>& outputs);
 
+// Without each `continue` that ends the body of its loop: SPIRV-Cross writes some, and they do nothing.
+std::string withoutFinalContinues(const std::string& glsl);
+
 // The first texture that is read with an implicit level in such a loop; empty = none. It reads one function body at a time:
 // DXC inlines every function into main, so a call from a loop does not occur.
 std::string implicitLevelInBrokenLoop(const std::string& glsl);

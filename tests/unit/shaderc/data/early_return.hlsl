@@ -73,3 +73,28 @@ float4 PSLoopLevel(Input input) : SV_Target0
     }
     return sum;
 }
+
+// The early returns of a helper that runs before main (a global initialiser), then one of main: two loops, main's is the second.
+float4 shade(uint m)
+{
+    if (m == 1u)
+    {
+        return color.SampleLevel(linearClamp, 0.5, 1.0);
+    }
+    if (m == 2u)
+    {
+        return color.SampleLevel(linearClamp, 0.25, 2.0);
+    }
+    return 3.0;
+}
+static const float4 tint = shade(mode);
+float4 PSHelperThenReturn(Input input) : SV_Target0
+{
+    float4 c = tint * color.Sample(linearClamp, input.uv);
+    if (count == 3u)
+    {
+        return c;
+    }
+    c *= color.Sample(linearClamp, input.uv * 2.0);
+    return c;
+}

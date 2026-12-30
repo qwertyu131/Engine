@@ -20,6 +20,12 @@ inline std::filesystem::path shaderLibDir() {
     return pathFromUtf8(ENG_TEST_SHADER_LIB_DIR);
 }
 
+// The key of a shader without permutations: every glsl-es300 output is a "-t0" one (rhi::tierKey). The other tier 0 device,
+// D3D11 at FL10_x, keeps "default": not every shader has "default-t0" there.
+inline const char* defaultKey(const DeviceCaps& caps) {
+    return caps.backend == Backend::GLES && caps.tier == 0 ? "default-t0" : "default";
+}
+
 // tests/assets of the source tree (cube_faces.png: plan F2 Task 3).
 inline std::filesystem::path assetDir() {
     return pathFromUtf8(ENG_TEST_ASSET_DIR);
@@ -37,7 +43,7 @@ inline std::filesystem::path perProcessTempDir(const std::string& stem) {
 }
 
 struct BackendConfig {
-    std::string name; // vulkan | d3d11 | d3d11-warp | d3d12-core | ... (test_main.cpp)
+    std::string name; // vulkan | d3d11 | d3d11-warp | d3d12-core | gles-es300 | ... (test_main.cpp)
     DeviceDesc desc;
 };
 

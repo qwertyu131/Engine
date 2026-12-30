@@ -22,10 +22,9 @@ TEST_CASE("D32 depth texture: depth-only pass, then sampled by the next pass, th
     auto dev = createDevice(currentBackend().desc);
     REQUIRE(dev.has_value());
     IDevice& d = **dev;
-    const Backend b = d.caps().backend;
     const char* key = d.caps().tier == 0 ? "default-t0" : "default";
     const auto shader = [&](const char* entry) {
-        auto blob = ShaderLibrary::load(shaderLibDir(), "depth_sample", entry, b, key);
+        auto blob = ShaderLibrary::load(shaderLibDir(), "depth_sample", entry, d.caps(), key);
         REQUIRE_MESSAGE(blob.has_value(), (blob ? std::string() : blob.error().message));
         return *blob;
     };

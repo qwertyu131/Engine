@@ -16,6 +16,8 @@
      "files": [{"root": "repo", "path": "engine/renderer/data/README.md"}, {"root": "deps", "path": "ktx_software-src/LICENSES/Apache-2.0.txt"}]},
     {"name": "imgui", "title": "Dear ImGui (MIT)", "use": "linked", "declares": ["imgui"], "libs": ["eng_imgui"],
      "files": [{"root": "deps", "path": "imgui-src/LICENSE.txt"}]},
+    {"name": "khronos-gles-headers", "title": "OpenGL ES headers of the Khronos Group (MIT, Apache-2.0), only in a library built with ENG_RHI_GLES", "use": "linked", "declares": [], "libs": [],
+     "files": [{"root": "repo", "path": "third_party/khronos/README.md"}, {"root": "repo", "path": "third_party/khronos/GLES3/gl32.h", "from": "Copyright (c) 2013-2018 The Khronos Group Inc.", "to": "MATERIALS OR THE USE OR OTHER DEALINGS IN THE MATERIALS."}, {"root": "repo", "path": "third_party/khronos/KHR/khrplatform.h", "from": "Copyright (c) 2008-2018 The Khronos Group Inc.", "to": "MATERIALS OR THE USE OR OTHER DEALINGS IN THE MATERIALS."}, {"root": "repo", "path": "third_party/khronos/LICENSE-APACHE-2.0.txt"}]},
     {"name": "ktx-software", "title": "KTX-Software, libktx (Apache-2.0) with the Basis Universal transcoder (Apache-2.0), Zstandard (BSD-3-Clause), astc-encoder (Apache-2.0) and dfdutils (Apache-2.0)", "use": "linked", "declares": ["ktx_software"], "libs": ["ktx_read", "astcenc-avx2-static"],
      "files": [{"root": "deps", "path": "ktx_software-src/LICENSE.md"}, {"root": "deps", "path": "ktx_software-src/LICENSES/Apache-2.0.txt"}, {"root": "deps", "path": "ktx_software-src/external/basisu/zstd/LICENSE"}]},
     {"name": "libjpeg-turbo", "title": "libjpeg-turbo (IJG, BSD-3-Clause, zlib)", "use": "linked", "declares": ["eng_libjpeg_turbo_ep"], "libs": ["turbojpeg-static"],

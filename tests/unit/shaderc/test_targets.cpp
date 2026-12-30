@@ -336,7 +336,31 @@ TEST_CASE("glsl: the early returns of a pixel shader are no loop") {
         // Every way out writes both outputs, the end of main too.
         CHECK(count(r.source, "out_var_SV_Target0 = ") == returns + 1);
         CHECK(count(r.source, "out_var_SV_Target1 = ") == returns + 1);
+
+        // The loop of an inlined helper stays, main's own does not.
+        auto both = compile("tests/unit/shaderc/data/early_return.hlsl", "PSHelperThenReturn", target, {});
+        REQUIRE_MESSAGE(both.ok, both.error);
+        CHECK(count(both.source, "while(false);") == 1);
+        CHECK(count(both.source, "return;\n") == 1);
     }
+}
+
+TEST_CASE("glsl: the loop of main's early return is found behind the loop of an inlined helper") {
+    const std::string helper = "    do\n    {\n        if (a)\n        {\n            h = textureLod(t, uv, 0.0);\n            break;\n"
+                               "        }\n        h = vec4(1.0);\n        break;\n    } while(false);\n";
+    const std::string own = "    do\n    {\n        if (b)\n        {\n            o = h;\n            break;\n        }\n"
+                            "        o = h * texture(t, uv);\n        break;\n    } while(false);\n";
+    const std::string end = "    color = o;\n}\n";
+    const std::string text = "void main()\n{\n" + helper + own + end;
+    CHECK(implicitLevelInBrokenLoop(text) == "t");
+    const std::string want = "void main()\n{\n" + helper +
+                             "    if (b)\n    {\n        o = h;\n        color = o;\n        return;\n    }\n"
+                             "    o = h * texture(t, uv);\n" + end;
+    CHECK(returnInsteadOfMainLoop(text, {"color"}) == want);
+    CHECK(implicitLevelInBrokenLoop(want) == "");
+    // Statements that are no output follow both loops: nothing to rewrite.
+    const std::string more = "void main()\n{\n" + helper + own + "    o *= 2.0;\n" + end;
+    CHECK(returnInsteadOfMainLoop(more, {"color"}) == more);
 }
 TEST_CASE("glsl es300: an implicit level in a loop that a break can leave is an error") {
     const char* file = "tests/unit/shaderc/data/early_return.hlsl";
@@ -348,8 +372,9 @@ TEST_CASE("glsl es300: an implicit level in a loop that a break can leave is an 
     auto level = compile(file, "PSLoopLevel", "glsl-es300", {});
     CHECK_MESSAGE(level.ok, level.error);
 
-    // What ANGLE does, seen in its HLSL: a `continue` counts too, unless it is the end of the loop body as in PSLoopLevel. A
-    // `break` of a switch does not count.
+    CHECK(level.source.find("continue;") == std::string::npos); // SPIRV-Cross ends the body of the second loop with one
+
+    // What ANGLE does, seen in its HLSL: a `continue` counts too. A `break` of a switch does not count.
     const auto loop = [](const std::string& statement) {
         return implicitLevelInBrokenLoop("void main()\n{\n    for (int i = 0; i < n; i++)\n    {\n        " + statement +
                                          "\n        c += texture(t, uv);\n    }\n}\n");
@@ -360,6 +385,12 @@ TEST_CASE("glsl es300: an implicit level in a loop that a break can leave is an 
     }
     CHECK(loop("switch (i)\n        {\n            default:\n            {\n                break;\n            }\n        }") == "");
     CHECK(loop("switch (i)\n        {\n            default:\n            {\n                continue;\n            }\n        }") == "t");
+    // At the end of the loop body a `continue` does nothing. It is no exception to the rule: it is taken out of the text.
+    const std::string last = "void main()\n{\n    for (int i = 0; i < n; i++)\n    {\n        c += texture(t, uv);\n";
+    CHECK(implicitLevelInBrokenLoop(last + "        continue;\n    }\n}\n") == "t");
+    CHECK(withoutFinalContinues(last + "        continue;\n    }\n}\n") == last + "    }\n}\n");
+    const std::string inside = last + "        if (i == 3)\n        {\n            continue;\n        }\n    }\n}\n";
+    CHECK(withoutFinalContinues(inside) == inside);
 }
 
 TEST_CASE("glsl: vertex output is flipped") {

@@ -355,7 +355,7 @@ std::expected<void, std::string> Job::toGlsl(CompileResult& out, uint32_t versio
         for (const auto& v : res.stage_outputs) {
             outputs.push_back(glsl.get_name(v.id));
         }
-        out.text = returnInsteadOfMainLoop(out.text, outputs);
+        out.text = withoutFinalContinues(returnInsteadOfMainLoop(out.text, outputs));
         // Only ES 3.00 runs on ANGLE on D3D11.
         if (const std::string texture = version == 300 ? implicitLevelInBrokenLoop(out.text) : ""; !texture.empty()) {
             return std::unexpected("target " + toString(req_.target) + ": " + req_.entry + " samples " + texture +

@@ -57,9 +57,8 @@ Rig makeRig() {
     auto t = d.createTexture(td);
     REQUIRE(t.has_value());
     r.target = *t;
-    const Backend b = d.caps().backend;
-    auto vsBlob = ShaderLibrary::load(testShaderDir(), "dynamic_buffer", "VSMain", b, "default");
-    auto psBlob = ShaderLibrary::load(testShaderDir(), "dynamic_buffer", "PSMain", b, "default");
+    auto vsBlob = ShaderLibrary::load(testShaderDir(), "dynamic_buffer", "VSMain", d.caps(), "default");
+    auto psBlob = ShaderLibrary::load(testShaderDir(), "dynamic_buffer", "PSMain", d.caps(), "default");
     REQUIRE_MESSAGE(vsBlob.has_value(), (vsBlob ? std::string() : vsBlob.error().message));
     REQUIRE_MESSAGE(psBlob.has_value(), (psBlob ? std::string() : psBlob.error().message));
     auto vs = d.createShader(*vsBlob);
