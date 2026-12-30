@@ -22,9 +22,8 @@ VARIANTS = {  # name: environment
 ALL = {"ENG_PROBE_SRGB": "exact", "ENG_PROBE_UNORM": "1", "ENG_PROBE_HDR32": "1"}
 VARIANTS |= {"all32": ALL, "all32-lod0": {**ALL, "ENG_PROBE_MAXLOD": "0"}, "maxlod2": {"ENG_PROBE_MAXLOD": "2"}}
 # lavapipe variant, its flags of Mesa, the RTX variant it is compared with
-PAIRS = [("base", "no_aos_sampling", "base"), ("base", "no_quad_lod", "base"), ("base", "rho_approx", "base"), ("all32", "", "all32"),
-         ("all32", "no_quad_lod", "all32"), ("all32-lod0", "", "all32-lod0"), ("both-lod0", "no_aos_sampling", "both-lod0"),
-         ("maxlod2", "", "base")]
+VARIANTS |= {"flat": {**ALL, "ENG_PROBE_FLAT": "1"}, "flat-plain": {"ENG_PROBE_FLAT": "1"}}
+PAIRS = [("flat", "", "flat"), ("flat-plain", "", "flat-plain")]
 CASES = ["sg.0"]
 
 
@@ -109,7 +108,7 @@ def main():
             lines.append(f"{key} against RTX {ref}: FLIP {f:.5f}, {rest:.5f} without one-step; equal {step['equal']}, one step "
                          f"{step['one']} ({' '.join(f'{k}{step[k]}' for k in ('R+', 'R-', 'G+', 'G-', 'B+', 'B-'))}), over 2: {big[2]}, "
                          f"over 8: {big[8]}, over 16: {big[16]}, over 64: {big[64]}")
-            if n == "sg.0" and key in ("sg.0.all32", "sg.0.all32-lod0"):
+            if n == "sg.0" and key == "sg.0.flat":
                 masks.append((key, base64.b64encode(zlib.compress(bytes(min(9, m) for m in mask), 9)).decode()))
     print("\n".join(lavapipe.annotations("notice", "probe", lines)))
     for kind, (key, text) in zip(("warning", "error", "notice"), masks):

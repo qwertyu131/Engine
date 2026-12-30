@@ -125,7 +125,7 @@ index 0000000..a21f9e7
 +#endif
 +} // namespace eng::renderer
 diff --git a/engine/renderer/TextureUpload.cpp b/engine/renderer/TextureUpload.cpp
-index a248115..0a7de0a 100644
+index a248115..17399f4 100644
 --- a/engine/renderer/TextureUpload.cpp
 +++ b/engine/renderer/TextureUpload.cpp
 @@ -1,5 +1,7 @@
@@ -136,10 +136,17 @@ index a248115..0a7de0a 100644
  
  #include "core/ParallelFor.h"
  
-@@ -170,6 +172,24 @@ Result<TextureData> prepareTexture(const asset::Image& image, const rhi::DeviceC
+@@ -170,6 +172,31 @@ Result<TextureData> prepareTexture(const asset::Image& image, const rhi::DeviceC
          h = std::max(1u, h / 2);
      }
      out.desc.mipLevels = static_cast<uint32_t>(out.levels.size());
++    if (!probe("ENG_PROBE_FLAT").empty() && out.levels.size() > 1) { // every texel is the average of the texture
++        for (auto& l : out.levels) {
++            for (size_t n = 0; n < l.size(); ++n) {
++                l[n] = out.levels.back()[n % 4];
++            }
++        }
++    }
 +    if (const std::string how = probe(srgbView ? "ENG_PROBE_SRGB" : "ENG_PROBE_UNORM"); !how.empty()) {
 +        std::array<float, 256> table;
 +        for (uint32_t k = 0; k < 256; ++k) {
