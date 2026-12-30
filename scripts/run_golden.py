@@ -1371,7 +1371,7 @@ def run(args: argparse.Namespace) -> int:
         if case.get("thresholdReason"):
             extra.setdefault(case["name"], {})["thresholdReason"] = case["thresholdReason"]
         if case.get("refReason"):
-            extra[case["name"]]["refReason"] = case["refReason"]
+            extra.setdefault(case["name"], {})["refReason"] = case["refReason"]
         batch_cases.append(bc)
         if case["name"] in ignore_one_step:  # read back by apply_one_step
             filtered = out_dir / "render" / f"{case['name']}{ONE_STEP_SUFFIX}.png"
