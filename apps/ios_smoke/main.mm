@@ -32,18 +32,19 @@ using Rgb = std::array<int, 3>;
 
 // The front of the box fills the middle square of the image: (x, y) in parts of the shorter side, from the centre, y down. The
 // colours are those of the Vulkan backend (RTX 3070 Ti, r.IBL.Environment builtin), equal at 603 x 1311, 1311 x 603, 437 x 603
-// and 1024 x 1366 up to 1 of 255. So upright, textured, and with the right aspect ratio.
+// and 1024 x 1366 up to 1 of 255. So upright, textured, and with the right aspect ratio. The headless images have gamma 2.2; the
+// values here are converted to the sRGB curve, with which the layer (BGRA8_SRGB) encodes.
 struct Probe {
     double x, y;
     Rgb want;
 };
 constexpr std::array<Probe, 6> kProbes{{
-    {0.0, -0.15, {55, 117, 182}},
-    {0.0, 0.15, {55, 94, 20}},
-    {-0.3, -0.3, {144, 154, 178}},
-    {0.3, -0.3, {144, 154, 178}},
-    {-0.3, 0.3, {144, 154, 178}},
-    {0.3, 0.3, {144, 154, 178}},
+    {0.0, -0.15, {52, 118, 183}},
+    {0.0, 0.15, {52, 94, 12}},
+    {-0.3, -0.3, {145, 155, 180}},
+    {0.3, -0.3, {145, 155, 180}},
+    {-0.3, 0.3, {145, 155, 180}},
+    {0.3, 0.3, {145, 155, 180}},
 }};
 constexpr int kTolerance = 6;
 
@@ -233,6 +234,7 @@ const char* name(Step s) {
         return NO;
     }
     _scene = *scene;
+    std::printf("ios_smoke: scene loaded\n");
     return YES;
 }
 

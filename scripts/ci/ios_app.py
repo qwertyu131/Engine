@@ -6,7 +6,9 @@
 
 check: architecture, platform and oldest system of the binary, the Info.plist for iPhone and iPad, the bundled files.
 simulate: per family, boots the first shut down device of the newest iOS, runs the app with the Metal API validation layer and
-needs its line `ios_smoke: PASS`, without a line `ios_smoke: FAIL`. It shuts down the devices that it booted and no other.
+needs its line `ios_smoke: PASS`, without a line `ios_smoke: FAIL`. It shuts down the devices that it booted and no other. An app
+that ends with neither line is run once more to learn more: a PASS of the second run is reported as FLAKY and is not a pass. The
+crash report, or else what the system logged about the end of the app, is in the result.
 Exit code: 0 = all good, 1 = not. The results are annotations too: they can be read without a login.
 """
 from __future__ import annotations
@@ -18,10 +20,13 @@ import plistlib
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ORIENTATIONS = {f"UIInterfaceOrientation{o}" for o in ("Portrait", "PortraitUpsideDown", "LandscapeLeft", "LandscapeRight")}
 FILES = ("msl.shaderpack", "scene.glb")
+REPORTS = Path.home() / "Library/Logs/DiagnosticReports"
+REPORT_SECONDS = 40  # the system writes a crash report some time after the crash
 LAUNCH_SECONDS = 420  # the first use of the validation layer in a cold simulator took up to 52 s for one triangle
 
 
@@ -80,7 +85,35 @@ def choose(family: str) -> dict | None:
     return None
 
 
-def simulate(app: Path, family: str) -> bool:
+def crash_report(seen: set[Path]) -> str:
+    """The newest crash report of the app that is not in seen, in short; empty without one."""
+    end = time.monotonic() + REPORT_SECONDS
+    while not (new := [p for p in REPORTS.glob("ios_smoke*.ips") if p not in seen]):
+        if time.monotonic() >= end:
+            return ""
+        time.sleep(2)
+    seen.update(new)
+    text = max(new, key=lambda p: p.stat().st_mtime).read_text(encoding="utf-8", errors="replace")
+    try:
+        report = json.loads(text.split("\n", 1)[1])  # the first line is a header
+        images = report["usedImages"]
+        thread = next(t for t in report["threads"] if t.get("triggered"))
+        frames = [f"{images[f['imageIndex']].get('name', '?')} {f.get('symbol', '')} +{f.get('symbolLocation', f['imageOffset'])}"
+                  for f in thread["frames"][:25]]
+        return "\n".join([json.dumps(report.get(k)) for k in ("exception", "termination", "asi")] + frames)
+    except (ValueError, KeyError, IndexError, StopIteration):
+        return text[:2000]
+
+
+def system_log(udid: str, bundle: str) -> str:
+    """What the simulator's system says about the end of the app."""
+    end = " OR ".join(f'eventMessage CONTAINS[c] "{w}"' for w in ("exited", "terminat", "watchdog", "jetsam", "killed"))
+    text = run(["xcrun", "simctl", "spawn", udid, "log", "show", "--style", "compact", "--last", "10m", "--predicate",
+                f'eventMessage CONTAINS "{bundle}" AND ({end})'], 120)[1]
+    return "\n".join(line[:300] for line in text.splitlines()[-6:])
+
+
+def simulate(app: Path, family: str, seen: set[Path]) -> bool:
     device = choose(family)
     if not device:
         annotate("error", f"ios_smoke {family}", f"NOT RUN {family}: no simulator is available")
@@ -94,10 +127,18 @@ def simulate(app: Path, family: str) -> bool:
             if code != 0:
                 annotate("error", f"ios_smoke {family}", f"NOT RUN {name}: simctl {step} exit {code}\n{text}")
                 return False
-        code, text = run(["xcrun", "simctl", "launch", "--console", "--terminate-running-process", udid, bundle], LAUNCH_SECONDS,
-                         {"SIMCTL_CHILD_MTL_DEBUG_LAYER": "1"})
-        print(text, flush=True)
+        launch = ["xcrun", "simctl", "launch", "--console", "--terminate-running-process", udid, bundle]
+        for attempt in (1, 2):
+            code, text = run(launch, LAUNCH_SECONDS, {"SIMCTL_CHILD_MTL_DEBUG_LAYER": "1"})
+            print(text, flush=True)
+            if code is None or re.search(r"^ios_smoke: (PASS|FAIL)", text, re.M):
+                break
+            why = crash_report(seen) or "no crash report\n" + system_log(udid, bundle)
+            annotate("error", f"ios_smoke {family} run {attempt}", f"{name}: ended without a result\n{text[-1200:]}\n{why[:2200]}")
         passed = code is not None and re.search(r"^ios_smoke: PASS ", text, re.M) and not re.search(r"^ios_smoke: FAIL", text, re.M)
+        if passed and attempt == 2:
+            annotate("error", f"ios_smoke {family}", f"FLAKY {name}: the second run passed, the first one did not")
+            return False
         if passed:
             lines = "\n".join(line for line in text.splitlines() if line.startswith("ios_smoke:") or "API Validation" in line)
             annotate("notice", f"ios_smoke {family}", f"PASS (simulator, CI) {name}\n{lines}")
@@ -122,7 +163,8 @@ def main(argv: list[str]) -> int:
     args = ap.parse_args(argv)
     if args.command == "check":
         return check(args.app, args.platform, args.min_os)
-    return 0 if all([simulate(args.app, family) for family in args.family]) else 1
+    seen = set(REPORTS.glob("ios_smoke*.ips"))
+    return 0 if all([simulate(args.app, family, seen) for family in args.family]) else 1
 
 
 if __name__ == "__main__":

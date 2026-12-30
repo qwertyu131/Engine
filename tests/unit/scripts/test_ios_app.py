@@ -81,6 +81,7 @@ class FakeTools:
         self.platform, self.minos, self.archs, self.output, self.hang, self.boot = platform, minos, archs, output, hang, boot
         self.calls: list[list[str]] = []
         self.env: dict[str, str] = {}
+        self.on_launch = None
 
     def __call__(self, cmd, timeout, env=None):
         assert cmd[0] == "xcrun"
@@ -103,7 +104,10 @@ class FakeTools:
             return self.boot, ""
         if verb == "launch":
             self.env = env or {}
-            return (None if self.hang else 0), self.output
+            if self.on_launch:
+                self.on_launch()
+            output = self.output if isinstance(self.output, str) else self.output.pop(0)
+            return (None if self.hang else 0), output
         return 0, ""
 
     def verbs(self):
@@ -115,6 +119,7 @@ class IosApp(unittest.TestCase):
         self.ios = _load()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self.ios.REPORTS, self.ios.REPORT_SECONDS = Path(tmp.name) / "reports", 0
         self.app = Path(tmp.name) / "ios_smoke.app"
         self.app.mkdir()
         self.plist = template() | {"CFBundleExecutable": "ios_smoke", "CFBundleIdentifier": "org.example.smoke",
@@ -201,6 +206,30 @@ class IosApp(unittest.TestCase):
         self.assertRegex(out, "no end after")
         self.assertIn("size 402x874", out)
         self.assertIn(["shutdown", "PHONE"], tools.verbs())
+
+    def test_a_second_run_that_passes_is_flaky_and_not_a_pass(self):
+        tools = FakeTools(output=["ios_smoke: adapter\n", self.PASS, self.PASS])  # iPhone, iPhone again, iPad
+        code, out = self.simulate(tools)
+        self.assertEqual(code, 1)
+        self.assertIn("FLAKY iPhone 17 Pro", out)
+        self.assertNotIn("PASS (simulator, CI) iPhone", out)
+        self.assertIn("PASS (simulator, CI) iPad Air", out)
+
+    def test_a_crash_report_is_in_the_result(self):
+        self.ios.REPORTS.mkdir()
+        report = {"exception": {"type": "EXC_BAD_ACCESS", "signal": "SIGSEGV"}, "termination": {"indicator": "Segmentation fault: 11"},
+                  "usedImages": [{"name": "ios_smoke"}],
+                  "threads": [{"frames": []}, {"triggered": True, "frames": [{"imageIndex": 0, "symbol": "tick", "imageOffset": 7}]}]}
+        (self.ios.REPORTS / "ios_smoke-0.ips").write_text("a report from before", encoding="utf-8")
+        (self.ios.REPORTS / "other-1.ips").write_text("{}", encoding="utf-8")
+        tools = FakeTools(output="ios_smoke: adapter\n")
+        tools.on_launch = lambda: (self.ios.REPORTS / "ios_smoke-1.ips").write_text(
+            '{"app_name":"ios_smoke"}\n' + json.dumps(report), encoding="utf-8")
+        code, out = self.simulate(tools)
+        self.assertNotIn("a report from before", out)
+        self.assertEqual(code, 1)
+        self.assertIn("EXC_BAD_ACCESS", out)
+        self.assertIn("ios_smoke tick +7", out)
 
     def test_a_simulator_that_does_not_boot_is_not_run(self):
         tools = FakeTools(output=self.PASS, boot=1)
