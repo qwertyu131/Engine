@@ -1135,6 +1135,8 @@ int run(const std::vector<std::string>& args) {
             if (opts->scriptResize && !repeated) {
                 const char* step = nullptr;
                 if (frame == 0) {
+                    const eng::platform::Window::Size work = eng::viewer::workArea(); // the OS may keep a window within it
+                    std::printf("viewer: work area %ux%u, scale %g\n", work.width, work.height, double(host->window->dpiScale()));
                     host->window->setClientSize(800, 600);
                     step = "client";
                 } else if (frame == 12) {

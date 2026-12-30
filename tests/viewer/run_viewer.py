@@ -14,7 +14,7 @@ Checks:
             (400, 300) is not the background (51, 51, 51).
     resize  `--script resize --frames 60` exits 0 (validation errors would be exit 4); the log shows every
             script step with the client size the window really got, including 1x1 and minimised (0x0). On macOS the last
-            height may be that of the screen instead of 720.
+            height may be the one that the work area of the screen (in the log) leaves, instead of 720.
     ui      two runs with r.Viewer.ShowUI=0 / 1: the probe (200, 18) on the first panel's title bar (fixed
             position, where the cube never is) is the background with the UI off and differs from it with
             the UI on.
@@ -345,6 +345,7 @@ class ScriptDriver:
 
 
 MACOS = sys.platform == "darwin"
+TITLE_BAR = 40  # points: the highest title bar that --check resize accepts on macOS
 WAYLAND = sys.platform not in ("win32", "darwin") and os.environ.get("ENG_WINDOW_SYSTEM") == "wayland"
 _NO_DRIVER = "on macOS this script cannot find a window or send it input"
 NEEDS_WINDOW = {"own_window": _NO_DRIVER, "compare_window": _NO_DRIVER} if MACOS else {
@@ -1898,8 +1899,19 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         # A Wayland window does not learn that it is minimised, and nothing can restore it (Window.h).
         minimised = "1x1" if WAYLAND else "0x0"
-        # macOS makes no window higher than the screen (Window.h: the OS may clamp the size).
-        height = next((h for h in re.findall(r"script: client 1280x(\d+)\n", out) if MACOS and 1 < int(h) < 720), "720")
+        height = "720"
+        clamped = re.search(r"script: client 1280x(\d+)\n", out) if MACOS else None
+        if clamped and int(clamped[1]) < 720:
+            # macOS makes no window higher than the work area (Window.h: the OS may clamp the size): the client area is that
+            # height or, at most, a title bar less.
+            area = re.search(r"viewer: work area \d+x(\d+), scale ([\d.]+)\n", out)
+            if not area:
+                print("FAIL: no work area in the viewer log")
+                return 1
+            height, work = clamped[1], int(area[1])
+            if not work - TITLE_BAR * float(area[2]) <= int(height) <= work:
+                print(f"FAIL: a client height of {height}, with a work area of {work} and scale {area[2]}")
+                return 1
         for needle in ("script: client 800x600", "script: client 1x1", f"script: minimised client {minimised}",
                        "script: restored", f"script: client 1280x{height}\n", "validation messages: 0"):
             if needle not in out:

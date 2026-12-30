@@ -191,11 +191,18 @@ class MacTest(unittest.TestCase):
 
     def test_resize_takes_the_height_that_the_screen_leaves(self):
         # AppKit makes no window higher than the screen: 1280x656 on the 1024 x 768 screen of a runner (run 52704691935).
+        # The viewer logs the work area; a client area that is higher, or lower by more than a title bar, is wrong.
         log = "".join(f"viewer: frame {n} script: {step}\n" for n, step in (
             (0, "client 800x600"), (12, "client 1x1"), (24, "minimised client 0x0"), (36, "restored, client 1x1"), (48, "client {}")))
-        for size, code in (("1280x720", 0), ("1280x656", 0), ("1280x1", 1), ("1280x721", 1), ("800x656", 1)):
-            with self.subTest(size):
-                self.main("resize", log.format(size) + "viewer: validation messages: 0\n", 0, code)
+        area = "viewer: work area 1024x{}, scale {}\n"
+        for size, work, scale, code in (
+                ("1280x720", 684, 1, 0), ("1280x656", 684, 1, 0), ("1280x656", 656, 1, 0), ("1280x1", 684, 1, 1), ("1280x721", 684, 1, 1),
+                ("800x656", 684, 1, 1), ("1280x685", 684, 1, 1), ("1280x643", 684, 1, 1), ("1280x656", 1040, 1, 1),
+                ("1280x640", 696, 2, 0)):
+            with self.subTest(size=size, work=work):
+                self.main("resize", area.format(work, scale) + log.format(size) + "viewer: validation messages: 0\n", 0, code)
+        _, out = self.main("resize", log.format("1280x656") + "viewer: validation messages: 0\n", 0, 1)
+        self.assertIn("no work area in the viewer log", out)
 
 
 class KeyNamesTest(unittest.TestCase):
