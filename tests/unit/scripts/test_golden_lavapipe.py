@@ -74,6 +74,15 @@ class RulesTest(unittest.TestCase):
                           "f08:sg.1.vulkan", "f08:sg.2.vulkan", "f08:sg.3.vulkan", "f08:sg.4.vulkan"})
         gl.run_golden.load_adapter_overrides(gl.RULES["vulkan"])
 
+    def test_the_effects_scenes_use_their_common_references(self):
+        """Plan F12 Task 11a-2: their own Vulkan references show the filter of the NVIDIA driver."""
+        other = {k: o["ref"] for k, o in RULES["overrides"].items() if "ref" in o}
+        self.assertEqual(other, {f"f08:sg.{n}.vulkan": f"../ref/f08/sg.{n}.png" for n in range(5)})
+        cases = {c["name"]: c for c in gl.backend_cases("f08", "vulkan")}
+        for n in range(5):
+            self.assertEqual(cases[f"sg.{n}.vulkan"]["ref"], f"../ref/f08/sg.{n}.vulkan.png")
+        self.assertEqual(set(RULES["overrides"]["f08:sg.0.vulkan"]), {"ref", "refReason", "measuredFlip", "thresholdReason"})
+
 
 class MetalTest(unittest.TestCase):
     """Plan F13 Task 8: --backend metal."""
@@ -94,15 +103,6 @@ class MetalTest(unittest.TestCase):
     def test_parts_have_metal_cases(self):
         parts = [gl.phase_part("f08", f"{k}/2", "metal") for k in (1, 2)]
         self.assertEqual(sorted(sum(parts, [])), sorted(c["name"] for c in gl.backend_cases("f08", "metal")))
-
-    def test_the_effects_scenes_use_their_common_references(self):
-        """Plan F12 Task 11a-2: their own Vulkan references show the filter of the NVIDIA driver."""
-        other = {k: o["ref"] for k, o in RULES["overrides"].items() if "ref" in o}
-        self.assertEqual(other, {f"f08:sg.{n}.vulkan": f"../ref/f08/sg.{n}.png" for n in range(5)})
-        cases = {c["name"]: c for c in gl.vulkan_cases("f08")}
-        for n in range(5):
-            self.assertEqual(cases[f"sg.{n}.vulkan"]["ref"], f"../ref/f08/sg.{n}.vulkan.png")
-        self.assertEqual(set(RULES["overrides"]["f08:sg.0.vulkan"]), {"ref", "refReason", "measuredFlip", "thresholdReason"})
 
 
 class VerdictTest(unittest.TestCase):
