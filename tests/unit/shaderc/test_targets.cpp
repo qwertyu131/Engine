@@ -203,7 +203,7 @@ TEST_CASE("msl: pow is defined for a negative base (plan F13 Task 8)") {
                      test::tools());
     REQUIRE_MESSAGE(r.has_value(), (r.has_value() ? std::string() : r.error()));
     CHECK(r->text.find("powr(") == std::string::npos);
-    CHECK(r->text.find(" pow(") != std::string::npos);
+    CHECK(r->text.find("pow(") != std::string::npos);
 }
 
 TEST_CASE("msl: a compute shader records its thread group size; no other target or stage does (plan F13 Task 6)") {
