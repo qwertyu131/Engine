@@ -1,8 +1,8 @@
 # Web build
 
 The engine libraries compile to WebAssembly with a pinned Emscripten (plan F10 Task 11). The WebGPU and the
-WebGL2 backend run in Firefox (their tests, Task 12b). There is no renderer and no browser viewer there yet: plan F10 Tasks 13
-to 16.
+WebGL2 backend run in Firefox (their tests, Task 12b), and `headless` renders there with WebGPU (Tasks 13 and 15). Open: the
+renderer on WebGL2 (13-G, 14) and the browser viewer (Task 16).
 
 ## Tools
 
@@ -31,11 +31,11 @@ tests need the assets of `scripts/fetch_assets.py`.
 CMake 4.2.0 to 4.2.5 and 4.3.0 to 4.3.2 print a warning of Emscripten about shared libraries. The build has none.
 
 The presets set `ENG_RHI_WEBGPU` or `ENG_RHI_GLES`. Shaders are not compiled here: the web build takes them from a host build
-with `ENG_RHI_WEBGPU` or `ENG_WEB_SHADERS` ON. `ENG_HOST_BUILD_DIR` names it (default `build/win-msvc`). The tests read its
-`shaders/wgsl.shaderpack` or `shaders/glsl-es300.shaderpack` and `shaders_rhi_test/` when they run, so build the targets
-`shaders` and `rhi_test_shaders` of the host first; a missing file is a failure. Shaders that are older than their
-sources are a line `web: warning: ... is older than ...` of the browser tests: the test still runs, with the old
-shaders.
+with `ENG_WEB_SHADERS` ON (for WebGPU `ENG_RHI_WEBGPU` is enough). `ENG_HOST_BUILD_DIR` names it (default
+`build/win-msvc`). The tests read its `shaders/wgsl.shaderpack` or `shaders/glsl-es300.shaderpack` and `shaders_rhi_test/` when
+they run, so build the targets `shaders` and `rhi_test_shaders` of the host first; a missing file is a failure. Shaders that are
+older than their sources are a line `web: warning: ... is older than ...` of the browser tests: the test still runs, with the
+old shaders.
 
 ## How it is built
 
@@ -165,7 +165,7 @@ python scripts/run_medium.py --timeout 7200 --temp build/f10/tmp -- python scrip
 `--mirror webgpu` and `--mirror webgl2` render the cases of a phase with `headless` of the web build (`--web-build-dir`, default
 `build/web-<backend>`) and compare each with the accepted D3D11 render of the host build. The rules are in the docstring of
 `scripts/run_golden.py`, "Web mirrors"; the bounds are in `tests/golden/f10/mirror_<backend>.json`. f02 passes with
-`webgpu`; the other phases wait for plan F10 Tasks 13, 14 and 17, and `webgl2` for the GLES backend (Task 7).
+`webgpu`; the other phases wait for plan F10 Tasks 14 and 17, and `webgl2` for the renderer on GLES (13-G, 14).
 
 `tools/webtest/webheadless.mjs` is the program behind it. It takes the arguments of `headless`, writes the same files and has the
 same exit codes:
@@ -176,6 +176,7 @@ node tools/webtest/webheadless.mjs --module build/web-webgpu/apps/headless/headl
 ```
 
 A GPU backend also needs `--shader-dir <host build>/shaders`. With `--serve` one Firefox renders many cases, each in a new page.
+A browser that gives no report within `--report-timeout` (120 s) after its start ends the run with exit code 124.
 
 ## Waiting for a promise
 
