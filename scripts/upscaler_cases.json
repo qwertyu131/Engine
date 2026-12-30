@@ -107,6 +107,31 @@
         "camera-path.Quality": 0.04915,
         "camera-path.Performance": 0.05363
       }
+    },
+    "XeSS": {
+      "backends": [
+        "d3d12",
+        "vulkan"
+      ],
+      "reviewed": {
+        "DamagedHelmet.Quality": 0.00947,
+        "DamagedHelmet.Performance": 0.01016,
+        "DamagedHelmet.Native": 0.00915,
+        "DamagedHelmet.UltraPerformance": 0.01168,
+        "Sponza.Quality": 0.00846,
+        "Sponza.Performance": 0.00875,
+        "reference.Quality": 0.04177,
+        "reference.Performance": 0.0425,
+        "AlphaBlendModeTest.Quality": 0.01147,
+        "AlphaBlendModeTest.Performance": 0.01145,
+        "fox-x10.Quality": 0.01102,
+        "fox-x10.Performance": 0.01272,
+        "camera-path.Quality": 0.04386,
+        "camera-path.Performance": 0.05053
+      },
+      "worseThanBase": {
+        "DamagedHelmet.Native": "At 1.0x the base has every pixel too, and our TAA is near to the box filter of the reference. XeSS is softer than our TAA there: it recommends no mip bias at 1.0x (without one level: 0.0051 against 0.0042 on vulkan)."
+      }
     }
   }
 }
