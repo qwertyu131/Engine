@@ -39,6 +39,15 @@ def png(value: int, w: int = W, h: int = H, holes: int = 0) -> bytes:
             chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
+def levels(quarters: list[int]) -> bytes:
+    """A grey image of four pairs of columns, each with its own level."""
+    rows = b"".join(bytes([0]) + b"".join(bytes([v]) * (3 * W // 4) for v in quarters) for _ in range(H))
+    good = png(0)
+    start, end = good.index(b"IDAT") - 4, good.index(b"IEND") - 4
+    body = zlib.compress(rows)
+    return good[:start] + struct.pack(">I", len(body)) + b"IDAT" + body + struct.pack(">I", zlib.crc32(b"IDAT" + body)) + good[end:]
+
+
 def cvars(cmd: list[str]) -> dict[str, str]:
     """What the renderer ends with: the last value of a cvar wins."""
     return dict(cmd[i + 1].split("=", 1) for i, a in enumerate(cmd) if a == "--cvar")
@@ -141,6 +150,12 @@ class UpscalerCheckTest(unittest.TestCase):
             self.assertEqual((cvars(cmd)["r.Bloom.Quality"], cvars(cmd)["r.Lighting.Punctual"]), ("0", "0"))
             self.assertNotIn("--no-validation", cmd)
 
+    def test_the_shaders_of_an_sdk_are_not_instrumented(self):  # plan F9, Global Constraints: the debug layer stays on
+        self.doc["modes"]["FSR"]["backends"] = ["d3d12", "vulkan"]
+        self.assertEqual(self.check(Fake()), 0, self.text)
+        self.assertEqual({(kind, option(cmd, "--backend")) for kind, cmd in self.fake.calls if "--no-gpu-validation" in cmd},
+                         {("up", "d3d12")})
+
     def test_the_base_has_the_ratio_of_the_quality(self):
         self.doc["scenes"]["box"]["qualities"] = list(uc.RATIOS)
         self.assertEqual(self.check(Fake()), 0, self.text)
@@ -169,6 +184,32 @@ class UpscalerCheckTest(unittest.TestCase):
         self.assertEqual(self.check(Fake(up=png(110), base=png(109))), 1)  # 10 > 1.1 * 9
         self.assertEqual(self.results()["box.Quality.d3d12"]["reason"], "worse-than-base")
         self.assertEqual(self.check(Fake(up=png(111), base=png(110))), 0, self.text)  # 11 = 1.1 * 10
+
+    def test_a_difference_of_one_level_is_not_worse_than_the_base(self):
+        # FSR loses a part of a level in smooth areas; FLIP adds that up over the whole image.
+        some = [100, 100, 100, 104]  # the base: a quarter of the pixels is wrong by 4 levels, 1.0 on average
+        up = [99, 99, 99, 103]   # by 1 everywhere, by 3 where the base is wrong by 4: 1.5 on average
+        self.assertEqual(self.check(Fake(up=levels(up), base=levels(some))), 0, self.text)
+        case = self.results()["box.Quality.d3d12"]
+        self.assertIn("without the differences of one level", case["detail"])
+        self.assertGreater(case["flipMean"], 1.1 * self.results()["box.Quality.d3d12.base"]["flipMean"])
+        # Two levels everywhere can be seen in a smooth area, and an object worse than that of the base stays worse.
+        for bad in ([98, 98, 98, 103], [99, 99, 99, 105]):
+            with self.subTest(up=bad):
+                self.assertEqual(self.check(Fake(up=levels(bad), base=levels(some))), 1, self.text)
+                self.assertEqual(self.results()["box.Quality.d3d12"]["reason"], "worse-than-base")
+        self.assertEqual(self.check(Fake(up=png(102), base=png(101))), 1)  # nothing is left of the base
+
+    def test_one_level_counts_for_the_limit(self):
+        self.doc["modes"]["FSR"]["reviewed"] = {"box.Quality": 0.001}
+        self.assertEqual(self.check(Fake(up=png(101), base=png(120))), 1)  # 1 / 255 > 0.0015
+        self.assertEqual(self.results()["box.Quality.d3d12"]["reason"], "over-threshold")
+
+    def test_a_written_cause_lets_a_case_be_worse_than_the_base(self):
+        self.doc["modes"]["FSR"]["worseThanBase"] = {"box.Quality": "the SDK is soft at 1.0x"}
+        self.assertEqual(self.check(Fake(up=png(110), base=png(103))), 0, self.text)
+        self.assertIn("the SDK is soft at 1.0x", self.results()["box.Quality.d3d12"]["detail"])
+        self.assertEqual(self.check(Fake(up=png(150), base=png(103))), 1)  # the limit stays
 
     def test_a_black_image_is_1(self):
         self.assertEqual(self.check(Fake(up=png(0), ref=png(3), base=png(0))), 1)  # near a dark reference: the limits hold
@@ -283,7 +324,9 @@ class UpscalerCheckTest(unittest.TestCase):
                        lambda d: d["scenes"]["box"].update(gltfcamera=0), lambda d: d["modes"].update(FSR1={"backends": ["d3d12"]}),
                        lambda d: d["modes"]["FSR"].update(backends=["metal"]), lambda d: d.pop("frames"),
                        lambda d: d["modes"]["FSR"].update(reviewed={"box.Best": 0.1}),
-                       lambda d: d["modes"]["FSR"].update(reviewed={"box.Quality": 0})):
+                       lambda d: d["modes"]["FSR"].update(reviewed={"box.Quality": 0}),
+                       lambda d: d["modes"]["FSR"].update(worseThanBase={"box.Best": "soft"}),
+                       lambda d: d["modes"]["FSR"].update(worseThanBase={"box.Quality": ""})):
             self.doc = json.loads(good)
             change(self.doc)
             with self.subTest(doc=self.doc):
@@ -297,7 +340,10 @@ class UpscalerCheckTest(unittest.TestCase):
         extra = [n for n, s in doc["scenes"].items() if {"Native", "UltraPerformance"} <= set(s["qualities"])]
         self.assertEqual(len(extra), 1)
         self.assertIn("r.Bloom.Quality=0", doc["cvars"])
-        self.assertEqual(sorted(doc["modes"]["FSR"]["backends"]), ["d3d12", "vulkan"])
+        # The status table of the plan: FSR and XeSS have no D3D11 path here.
+        self.assertEqual({m: sorted(d["backends"]) for m, d in doc["modes"].items()},
+                         {"FSR": ["d3d12", "vulkan"]})
+        self.assertEqual(set(doc["scenes"]), {"DamagedHelmet", "Sponza", "reference", "AlphaBlendModeTest", "fox-x10", "camera-path"})
         tracked = [s["scene"] for s in doc["scenes"].values() if "glTF-Sample-Assets" not in s["scene"]]
         self.assertTrue(all((REPO / t).is_file() for t in tracked), tracked)
 

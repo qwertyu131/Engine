@@ -16,7 +16,12 @@ A case fails when
   - `up` is black, or black where `ref` is lit (a value that is not finite usually becomes black in the PNG);
   - flip(up, ref) is over the limit: 1.5 times the first reviewed value of the case ("reviewed" in the cases), at most 0.15. A
     reviewed value changes only with the cause in docs/worklist.md;
-  - flip(up, ref) > 1.1 * flip(base, ref).
+  - flip(up, ref) > 1.1 * flip(base, ref), and still so when each pixel within one level of `ref` counts as equal to it, in both
+    images. FSR loses a part of a level in smooth areas, always downwards and more with every frame until about the 64th; nobody
+    can see that, but FLIP adds it up over the whole image (measurements: plan F9 Task 9a). The limit above does count it.
+    "worseThanBase" in the cases names a case of a mode that is not judged by this rule, with the cause.
+
+On d3d12, `up` is rendered with the debug layer but without GPU-based validation, which would instrument the shaders of the SDK.
 
 A mode that cannot run gives an image without an upscaler and exit 0 of headless. So the log of the renderer must name the
 upscaler: UPSCALER_LINE below. Without such a line there is no result for the case.
@@ -33,8 +38,10 @@ import argparse
 import dataclasses
 import json
 import re
+import struct
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -55,6 +62,7 @@ BASE_FACTOR = 1.1
 BLACK = 2                # the largest channel of a black image
 LIT = 64                 # a pixel of `ref` with a channel this bright
 HOLES_ALLOWED = 0.001    # share of the pixels that may be black where `ref` is lit: a dark line may move by a pixel
+ONE_LEVEL = 1            # the largest difference of a channel that the second comparison with the base leaves out
 BASE = ".base"
 
 
@@ -65,6 +73,7 @@ class Case:
     quality: str
     backend: str
     reviewed: float | None
+    worse: str | None = None  # why it may be worse than the base
 
     @property
     def limit(self) -> float:
@@ -97,11 +106,14 @@ def load_cases(path: Path) -> dict:
     known = {f"{n}.{q}" for n, s in doc["scenes"].items() for q in s["qualities"]}
     for mode, m in doc["modes"].items():
         check(mode in MODES, f"mode '{mode}' is not one of {MODES}")
-        keys(m, {"backends"}, {"reviewed"}, f"mode {mode}")
+        keys(m, {"backends"}, {"reviewed", "worseThanBase"}, f"mode {mode}")
         check(bool(m["backends"]) and set(m["backends"]) <= set(BACKENDS), f"mode {mode}: backends are {BACKENDS}")
         for name, flip in m.get("reviewed", {}).items():
             check(name in known, f"mode {mode}: reviewed value of '{name}', which is no <scene>.<quality>")
             check(isinstance(flip, (int, float)) and flip > 0, f"mode {mode}: the reviewed value of '{name}' must be > 0")
+        for name, why in m.get("worseThanBase", {}).items():
+            check(name in known, f"mode {mode}: worseThanBase names '{name}', which is no <scene>.<quality>")
+            check(isinstance(why, str) and bool(why.strip()), f"mode {mode}: worseThanBase of '{name}' needs the cause")
     return doc
 
 
@@ -111,8 +123,8 @@ def select(doc: dict, mode: str, backend: str | None) -> list[Case]:
         raise rg.DriverError(f"no cases of {mode}")
     if backend is not None and backend not in m["backends"]:
         raise rg.DriverError(f"no cases of {mode} on {backend}")
-    reviewed = m.get("reviewed", {})
-    return [Case(f"{s}.{q}.{b}", s, q, b, reviewed.get(f"{s}.{q}")) for b in ([backend] if backend else m["backends"])
+    reviewed, worse = m.get("reviewed", {}), m.get("worseThanBase", {})
+    return [Case(f"{s}.{q}.{b}", s, q, b, reviewed.get(f"{s}.{q}"), worse.get(f"{s}.{q}")) for b in ([backend] if backend else m["backends"])
             for s, scene in doc["scenes"].items() for q in scene["qualities"]]
 
 
@@ -128,14 +140,15 @@ class Renders:
         self.headless, self.out, self.doc = headless, out, doc
         self.failures: dict[Path, str] = {}  # why a render does not count
 
-    def render(self, name: str, scene: str, backend: str, cvars: list[str]) -> tuple[Path, str]:
+    def render(self, name: str, scene: str, backend: str, cvars: list[str], sdk: bool = False) -> tuple[Path, str]:
         """(the image, stderr). Headless exits 2 or 3 when it does not take the command or the backend: Unavailable."""
         s = self.doc["scenes"][scene]
         png = self.out / "render" / f"{name}.png"
         case = {"backend": backend, "pngChannels": 3, "scene": s["scene"], "gltfCamera": s.get("gltfCamera"),
                 **{k: self.doc[k] for k in ("width", "height", "frames", "timeStep")},
                 "cvars": self.doc["cvars"] + s.get("cvars", []) + cvars}
-        p = subprocess.run(rg.headless_command(self.headless, case, png), capture_output=True, text=True, encoding="utf-8",
+        command = rg.headless_command(self.headless, case, png) + ["--no-gpu-validation"] * (sdk and backend == "d3d12")
+        p = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
                            errors="replace")
         if p.returncode in (2, 3):
             raise Unavailable(f"headless exited {p.returncode}: {last_line(p.stderr)}")
@@ -162,7 +175,7 @@ class Renders:
         """(the image, the provider that made it). The provider is empty when headless failed."""
         png, log = self.render(case.name + suffix, case.scene, case.backend,
                                ["r.TAA.Enable=1", "r.ScreenPercentage=100", f"r.Upscaler.Mode={mode}",
-                                f"r.Upscaler.Quality={case.quality}"])
+                                f"r.Upscaler.Quality={case.quality}"], sdk=True)
         if png in self.failures:
             return png, ""
         lines = UPSCALER_LINE.findall(log)
@@ -192,13 +205,49 @@ def image_problem(up: Path, ref: Path) -> tuple[str, str] | None:
     return None
 
 
+def without_one_level(png: Path, ref: Path, out: Path) -> None:
+    """Writes `png` with the pixel of `ref` wherever no channel differs by more than one level."""
+    w, h, a = rg.read_rgba(png)
+    _, _, b = rg.read_rgba(ref)
+    rows = bytearray()
+    for y in range(h):
+        rows.append(0)
+        for i in range(4 * w * y, 4 * w * (y + 1), 4):
+            p, q = a[i:i + 3], b[i:i + 3]
+            rows += p if p != q and any(abs(c - d) > ONE_LEVEL for c, d in zip(p, q)) else q
+    data = b"\x89PNG\r\n\x1a\n"
+    for kind, body in ((b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)), (b"IDAT", zlib.compress(bytes(rows), 1)), (b"IEND", b"")):
+        data += struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    out.write_bytes(data)
+
+
+def worse(up: float | None, base: float | None) -> bool:
+    return up is not None and base is not None and up > BASE_FACTOR * base * (1 + 1e-6)
+
+
+def compare_again(golden: Path, out: Path, phase: str, cases: list[tuple[Case, dict]]) -> dict[str, float]:
+    """The FLIP values of `up` and `base` without the differences of one level."""
+    folder = out / "one-level"
+    folder.mkdir(exist_ok=True)
+    manifest = []
+    for case, info in cases:
+        for name, png in ((case.name, info["up"]), (case.name + BASE, info["base"])):
+            without_one_level(png, info["ref"], folder / f"{name}.png")
+            manifest.append({"name": name, "test": str(folder / f"{name}.png"), "ref": str(info["ref"]), "thresholdFlip": 1.0})
+    (folder / "batch_manifest.json").write_text(json.dumps({"phase": phase, "cases": manifest}, indent=2), encoding="utf-8")
+    results = folder / "results.json"
+    results.unlink(missing_ok=True)
+    run_tool([str(golden), "batch", "--manifest", str(folder / "batch_manifest.json"), "--out", str(folder)], (0, 1), results)
+    return {c["name"]: c["flipMean"] for c in json.loads(results.read_text(encoding="utf-8"))["cases"]}
+
+
 def fail(result: dict, reason: str, detail: str) -> None:
     result["status"], result["reason"] = "FAIL", reason
     result["detail"] = "; ".join(filter(None, (result.get("detail"), detail)))
 
 
-def judge(result: dict, base: dict, case: Case, info: dict, failures: dict[Path, str]) -> None:
-    """Adds to golden's verdict (missing or different images, the limit) the other rules."""
+def judge(result: dict, base: dict, case: Case, info: dict, failures: dict[Path, str], again: dict[str, float]) -> None:
+    """Adds to golden's verdict (missing or different images, the limit) the other rules. `again`: compare_again()."""
     result.update(backend=case.backend, scene=case.scene, provider=info["provider"], equalBytes=info["equal"],
                   thresholdReason="no reviewed value yet: the cap" if case.reviewed is None else
                   f"{REVIEWED_FACTOR} x the first reviewed value {case.reviewed}, at most {FLIP_CAP}")
@@ -210,11 +259,15 @@ def judge(result: dict, base: dict, case: Case, info: dict, failures: dict[Path,
             fail(result, "upscaler-failed" if info["provider"] and png != info["ref"] else "headless", failures[png])
     if problem := image_problem(info["up"], info["ref"]):
         fail(result, *problem)
-    up, plain = result.get("flipMean"), base.get("flipMean")
-    if up is not None and plain is not None and up > BASE_FACTOR * plain * (1 + 1e-6):
-        fail(result, result["reason"] if result["status"] == "FAIL" else "worse-than-base",
-             f"flipMean {up:.6f} > {BASE_FACTOR} x {plain:.6f} of the base")
     notes = [info["provider"]]
+    if worse(result.get("flipMean"), base.get("flipMean")):
+        up, plain = again[case.name], again[base["name"]]
+        text = (f"flipMean {result['flipMean']:.6f} > {BASE_FACTOR} x {base['flipMean']:.6f} of the base; "
+                f"without the differences of one level {up:.6f} against {plain:.6f}")
+        if worse(up, plain) and case.worse is None:
+            fail(result, result["reason"] if result["status"] == "FAIL" else "worse-than-base", text)
+        else:
+            notes += [text] + ([f"allowed: {case.worse}"] if worse(up, plain) else [])
     if info["equal"] is not None:
         notes.append("two runs are equal" if info["equal"] else "two runs differ")
     result["detail"] = "; ".join(filter(None, (*notes, result.get("detail"))))
@@ -267,9 +320,12 @@ def run(args: argparse.Namespace) -> int:
     run_tool([str(golden), "batch", "--manifest", str(out / "batch_manifest.json"), "--out", str(out)], (0, 1), results)
     try:
         by_name = {c["name"]: c for c in json.loads(results.read_text(encoding="utf-8"))["cases"]}
+        second = [(c, rendered[c.name]) for c in cases if c.name in rendered and
+                  worse(by_name[c.name].get("flipMean"), by_name[c.name + BASE].get("flipMean"))]
+        again = compare_again(golden, out, phase, second) if second else {}
         for case in cases:
             if case.name in rendered:
-                judge(by_name[case.name], by_name[case.name + BASE], case, rendered[case.name], renders.failures)
+                judge(by_name[case.name], by_name[case.name + BASE], case, rendered[case.name], renders.failures, again)
             else:
                 by_name[case.name] = {"name": case.name, "status": "FAIL", "reason": "unavailable", "detail": off[case.backend],
                                       "backend": case.backend, "scene": case.scene}

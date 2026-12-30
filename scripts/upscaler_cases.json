@@ -1,5 +1,5 @@
 {
-  "comment": "Plan F9 Task 9, read by scripts/upscaler_check.py. The common cvars are those of the goldens of f08 (tests/golden/f08/pins.json) without TAA and r.ScreenPercentage: an effect that depends on the render size would count as an error of the upscaler. modes: one entry per SDK, added by the task that runs its cases. reviewed: '<scene>.<quality>': the FLIP value of the first image that somebody looked at, the larger one of the backends; the limit is 1.5 times that, at most 0.15. A reviewed value changes only with the cause in docs/worklist.md.",
+  "comment": "Plan F9 Task 9, read by scripts/upscaler_check.py. The common cvars are those of the goldens of f08 (tests/golden/f08/pins.json) without TAA and r.ScreenPercentage: an effect that depends on the render size would count as an error of the upscaler. modes: one entry per SDK, added by the task that runs its cases. reviewed: '<scene>.<quality>': the FLIP value of the first image that somebody looked at, the larger one of the backends; the limit is 1.5 times that, at most 0.15. A reviewed value changes only with the cause in docs/worklist.md. worseThanBase: '<scene>.<quality>': why this case is not judged against the base; the limit still counts for it.",
   "width": 1280,
   "height": 720,
   "frames": 64,
@@ -49,6 +49,14 @@
         "Quality",
         "Performance"
       ]
+    },
+    "camera-path": {
+      "scene": "tests/assets/f09/camera_path.gltf",
+      "gltfCamera": 0,
+      "qualities": [
+        "Quality",
+        "Performance"
+      ]
     }
   },
   "modes": {
@@ -57,7 +65,25 @@
         "d3d12",
         "vulkan"
       ],
-      "reviewed": {}
+      "reviewed": {
+        "DamagedHelmet.Quality": 0.02121,
+        "DamagedHelmet.Performance": 0.02453,
+        "DamagedHelmet.Native": 0.01826,
+        "DamagedHelmet.UltraPerformance": 0.03034,
+        "Sponza.Quality": 0.01956,
+        "Sponza.Performance": 0.02173,
+        "reference.Quality": 0.04699,
+        "reference.Performance": 0.05419,
+        "AlphaBlendModeTest.Quality": 0.02183,
+        "AlphaBlendModeTest.Performance": 0.02496,
+        "fox-x10.Quality": 0.02259,
+        "fox-x10.Performance": 0.02625,
+        "camera-path.Quality": 0.04229,
+        "camera-path.Performance": 0.05395
+      },
+      "worseThanBase": {
+        "DamagedHelmet.Native": "At 1.0x the base has every pixel too, and our TAA is near to the box filter of the reference. FSR sharpens beyond the reference with the default r.Upscaler.Sharpness 0.2 (d3d12, without one level: 0.0046 against 0.0038; 0.0043 with sharpness 0)."
+      }
     }
   }
 }

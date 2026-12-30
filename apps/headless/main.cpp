@@ -7,7 +7,7 @@
 //            [--light <spec>]... [--time <seconds>] [--frames <n>] [--time-step <seconds>] [--animations default|all|none|<i,j,...>]
 //            [--gltf-camera <index>] [--layer <spec>]... [--variant <name|index>] [--interact <script.json>]
 //            [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...
-//            [--dump-cvars <json>] [--no-validation] [--autodetect]
+//            [--dump-cvars <json>] [--no-validation] [--no-gpu-validation] [--autodetect]
 //
 // Backends:
 //   cpu     F0: `--scene builtin:test-pattern` (deterministic CPU pattern, see TestPattern.h).
@@ -40,7 +40,8 @@
 //          with the played animations: node transform and KHR_animation_pointer camera values; perspective with its
 //          aspectRatio when set and an infinite far plane for zfar 0, or orthographic) instead of the fit camera.
 //          Not an integer is a usage error; an index the asset does not have exits 2. Prints
-//          `[info] camera <index>: perspective|orthographic`.
+//          `[info] camera <index>: perspective|orthographic`. With --frames and --time-step each frame gets the camera of its
+//          own time (plan F9 Task 9); --bench keeps the one of --time.
 // --variant  (plan F6 Task 8) selects a KHR_materials_variants variant by name or index (Renderer::setMaterialVariant)
 //          before the first frame. A name or index the asset does not have exits 2
 //          `--variant: no variant <x> (have: <names>)`. Prints `[info] variant <index>: <name>`.
@@ -108,6 +109,9 @@
 //          exit 2 "--no-validation needs --bench"); prints `bench: validation off (diagnostic)`. Used only for the
 //          K-E absolute-target check and the shadow diagnosis; gate numbers and every golden run keep validation on
 //          (scripts/run_golden.py never passes it).
+// --no-gpu-validation  (plan F9 Task 9) d3d12 only, else exit 2: the debug layer stays on, without GPU-based validation
+//          (RendererDesc::gpuValidation = false). For scripts/upscaler_check.py: it would instrument the shaders of the SDK,
+//          which are not ours and take minutes to compile that way.
 // --autodetect  (plan F5 Task 6) runs Renderer::autoDetectScalability after the renderer is created (builtin:pbr-spheres
 //          in its own 1920 x 1080 target, 10 + 30 frames), prints `autodetect: level=<n> gpu_ms=<f> reason=<text>` and
 //          applies the level to every sg.* group at CVarSource::UserIni before anything is rendered (a --sg /
@@ -172,6 +176,7 @@ void printUsage(std::ostream& os) {
           "           [--variant <name|index>] [--interact <script.json>]\n"
           "           [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...\n"
           "           [--dump-cvars <json>] [--no-validation (with --bench only)] [--autodetect]\n"
+          "           [--no-gpu-validation (d3d12)]\n"
           "  headless --backend <gpu> --dump-caps <json> [--warp] [--adapter <index>] [--d3d11-feature-level ...]\n"
           "  headless --backend <gpu> --dump-cvars <json> [settings options]\n"
           "backends in this build: cpu";
@@ -195,6 +200,7 @@ struct Options {
     std::optional<int> benchFrames;
     bool warp = false;
     bool noValidation = false; // --no-validation (plan F5 Task 5): bench-only diagnostic
+    bool noGpuValidation = false; // --no-gpu-validation (plan F9 Task 9)
     bool autodetect = false;   // --autodetect (plan F5 Task 6)
     int adapter = -1;
     std::string shaderDir;
@@ -409,6 +415,10 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
         }
         if (key == "--no-validation") { // flag, no value (plan F5 Task 5)
             o.noValidation = true;
+            continue;
+        }
+        if (key == "--no-gpu-validation") { // flag, no value (plan F9 Task 9)
+            o.noGpuValidation = true;
             continue;
         }
         if (key == "--autodetect") { // flag, no value (plan F5 Task 6)
@@ -826,6 +836,10 @@ int run(const std::vector<std::string>& args) {
         std::cerr << "headless: --no-validation needs --bench\n";
         return kExitError;
     }
+    if (opts->noGpuValidation && gpu != eng::rhi::Backend::D3D12) {
+        std::cerr << "headless: --no-gpu-validation needs --backend d3d12\n";
+        return kExitError;
+    }
     if (!gpu && opts->autodetect) {
         std::cerr << "headless: --autodetect needs a GPU backend\n";
         return kExitError;
@@ -899,6 +913,7 @@ int run(const std::vector<std::string>& args) {
         rd.backend = *gpu;
         rd.warp = opts->warp;
         rd.validation = !opts->noValidation;
+        rd.gpuValidation = !opts->noGpuValidation;
         rd.adapterIndex = opts->adapter;
         rd.d3d11FeatureLevelCap = opts->d3d11FeatureLevel;
         rd.width = static_cast<uint32_t>(opts->width);
@@ -1115,6 +1130,11 @@ int run(const std::vector<std::string>& args) {
                 l.time += dt;
             }
             (void)renderer->setAnimationLayers(benchScene, at); // validated at the first call (same values + dt)
+        }
+        if (opts->frames && opts->gltfCamera >= 0) { // plan F9 Task 9: a camera on a path; the index was checked above
+            if (auto cam = renderer->sceneCamera(benchScene, static_cast<uint32_t>(opts->gltfCamera)); cam) {
+                renderer->setCamera(*cam);
+            }
         }
     };
     double animMs = 0.0;

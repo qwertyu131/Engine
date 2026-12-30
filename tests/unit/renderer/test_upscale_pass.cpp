@@ -1129,13 +1129,51 @@ TEST_CASE("the real SDKs through the facade") {
             cvars.set("r.Upscaler.Quality", "Performance");
         }
     }
+    // Plan F9 Task 9: 20 changes of the mode for each SDK, with frames in flight. Each change makes or releases its context.
     cvars.set("r.Upscaler.Mode", "None");
+    for (const Sdk& sdk : all) {
+        CAPTURE(std::string(sdk.mode));
+        for (int change = 0; change < 20; ++change) {
+            CAPTURE(change);
+            const bool on = change % 2 == 0;
+            cvars.set("r.Upscaler.Mode", on ? sdk.mode : "None");
+            frame(f);
+            CHECK(frame(f).renderWidth == (on && sdk.reason.empty() ? kSize / 2 : kSize));
+        }
+    }
     CHECK(render(f).rgba8 == native.rgba8);
     done(f);
     for (const std::string& w : warnings) {
         const bool expected = w.starts_with("r.Upscaler.Mode: ") || // the reasons above
                               w.starts_with("vulkan validation: caused by the shaders of the AMD FSR SDK");
         CHECK_MESSAGE(expected, w);
+    }
+}
+
+// A built-in scene draws straight into the target: no upscaler, and none is started for it.
+TEST_CASE("a built-in scene is the same with every mode") {
+    std::vector<std::string> lines;
+    eng::log::setSink([&](eng::log::Level, std::string_view text) { lines.emplace_back(text); });
+    struct Restore {
+        ~Restore() { eng::log::setSink({}); }
+    } restore;
+    Cvars cvars{{"r.Upscaler.Mode", "None"}, {"r.Upscaler.Quality", "Performance"}};
+    for (const std::string_view scene : eng::Renderer::builtinScenes()) {
+        CAPTURE(std::string(scene));
+        cvars.set("r.Upscaler.Mode", "None");
+        Fixture f = open(std::filesystem::path(scene));
+        const eng::Image none = render(f);
+        CHECK(largest(none.rgba8) > 0);
+        for (const char* mode : {"FSR1", "FSR", "DLSS", "XeSS"}) {
+            CAPTURE(std::string(mode));
+            cvars.set("r.Upscaler.Mode", mode);
+            CHECK(render(f).rgba8 == none.rgba8);
+        }
+        cvars.set("r.Upscaler.Mode", "None"); // done() asks for the state of the upscalers
+        done(f);
+    }
+    for (const std::string& line : lines) {
+        CHECK_MESSAGE(!line.starts_with("r.Upscaler.Mode: "), line);
     }
 }
 
