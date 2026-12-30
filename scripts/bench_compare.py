@@ -44,6 +44,7 @@ binary without d3d12 (F6, F6b) needs --only-backend vulkan --only-backend d3d11:
 --absolute measures one binary against the scene's "budgetMs": exit 1 when a median is over it, exit 2 for a selected scene
 without the key; --no-validation (only here) leaves the validation layers out. A comparison (and --cross) skips the
 "budgetMs" scenes by name.
+A run whose upscaler is off or fails (headless warns "r.Upscaler.Mode: <reason>") fails the pass, exit 2 (plan F9 Task 10).
 A binary with the shader packs next to it (<dir of headless>/shaders/*.shaderpack, a copied baseline) gets that directory as
 --shader-dir: the shader directory compiled into headless is the one of its build tree.
 
@@ -79,6 +80,7 @@ NOISE_LIMIT = 1.25
 REGRESSION_PCT = 10.0
 FRAME_MS = re.compile(r"frame_ms_avg=([0-9.eE+-]+)")
 GPU_MS = re.compile(r"\bgpu_frame_ms=([0-9.eE+-]+)")
+UPSCALER_OFF = re.compile(r"\[warn\] (r\.Upscaler\.Mode: [^\n]*)")
 FRAME_P95 = re.compile(r"frame_ms_p95=([0-9.eE+-]+)")
 EXIT_TIMER_FLOOR = 4
 TICK_MS = 15.625  # the default Windows system timer period (64 Hz)
@@ -205,6 +207,8 @@ def run_headless(cmd: list[str]) -> tuple[float, float | None, float | None]:
     p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         raise BenchError(f"exit {p.returncode}: {subprocess.list2cmdline(cmd)}\n{(p.stderr or '')[-2000:]}")
+    if off := UPSCALER_OFF.search(p.stderr or ""):  # plan F9 Task 10: it rendered without the upscaler of the scene
+        raise BenchError(f"{off.group(1)}: {subprocess.list2cmdline(cmd)}")
     m = FRAME_MS.search(p.stdout or "")
     if not m:
         raise BenchError(f"no frame_ms_avg in the output of {subprocess.list2cmdline(cmd)}")

@@ -1,5 +1,6 @@
 """tests/install/run_install.py (plan F7 Task 8): its checks find what they look for. Nothing is installed here."""
 import importlib.util
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -47,6 +48,16 @@ class InstallChecks(unittest.TestCase):
             (include / "engine" / "A.h").write_text("#include <engine/B.h>\n#include <vector>\n", encoding="utf-8")
             (include / "engine" / "B.h").write_text('#include "core/Log.h"\n', encoding="utf-8")
             self.assertEqual(self.ri.header_errors(include), ["engine/B.h: #include core/Log.h is not installed"])
+
+    def test_a_file_of_an_upscaler_sdk_fails(self):
+        lock = json.loads((REPO / "scripts" / "upscaler_sdks.lock.json").read_text(encoding="utf-8"))
+        good = {"bin/viewer.exe", "lib/engine.lib", "licenses/fsr1.txt", "include/engine/Renderer.h"}
+        self.assertEqual(self.ri.sdk_file_errors(good, lock), [])
+        for name in ("bin/nvngx_dlss.dll", "bin/libxess.dll", "bin/amd_fidelityfx_loader_vk.dll", "lib/NVSDK_ngx_d.lib"):
+            self.assertEqual(self.ri.sdk_file_errors(good | {name}, lock), [f"{name} is a file of an upscaler SDK"])
+
+    def test_the_licence_of_fsr1_is_installed(self):
+        self.assertIn("licenses/fsr1.txt", self.ri.expected_files(REPO, self.ri.licenses()))
 
 
 if __name__ == "__main__":

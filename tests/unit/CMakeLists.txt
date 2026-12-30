@@ -709,7 +709,8 @@ if(TARGET shaders)
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
     eng_copy_upscaler_dlls(renderer_upscale_pass_tests) # nothing without an SDK
-    # The real SDKs of the build through the facade, all in one process: unit.renderer.upscaler_sdks.<backend>.
+    # The real SDKs of the build through the facade, all in one process: unit.renderer.upscaler_sdks.<backend>. A build without
+    # one has these tests too: there `Auto` gives FSR1.
     set(_eng_sdks "")
     foreach(sdk fsr dlss xess)
         if(TARGET eng_sdk_${sdk})
@@ -717,18 +718,16 @@ if(TARGET shaders)
             list(APPEND _eng_sdks ENG_TEST_UPSCALE_${_eng_sdk}=1)
         endif()
     endforeach()
-    if(_eng_sdks)
-        target_compile_definitions(renderer_upscale_pass_tests PRIVATE ${_eng_sdks})
-        foreach(b IN LISTS renderer_backends)
-            if(b MATCHES "^(vulkan|d3d11|d3d12)$")
-                add_test(NAME unit.renderer.upscaler_sdks.${b} COMMAND renderer_upscale_pass_tests --backend=${b}
-                         --test-suite=renderer.upscaler_sdks --no-version=true)
-                set_tests_properties(unit.renderer.upscaler_sdks.${b} PROPERTIES
-                    SKIP_RETURN_CODE 77
-                    FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
-            endif()
-        endforeach()
-    endif()
+    target_compile_definitions(renderer_upscale_pass_tests PRIVATE ${_eng_sdks})
+    foreach(b IN LISTS renderer_backends)
+        if(b MATCHES "^(vulkan|d3d11|d3d12)$")
+            add_test(NAME unit.renderer.upscaler_sdks.${b} COMMAND renderer_upscale_pass_tests --backend=${b}
+                     --test-suite=renderer.upscaler_sdks --no-version=true)
+            set_tests_properties(unit.renderer.upscaler_sdks.${b} PROPERTIES
+                SKIP_RETURN_CODE 77
+                FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        endif()
+    endforeach()
     if("vulkan" IN_LIST renderer_backends)
         add_test(NAME unit.renderer.prepared_device COMMAND renderer_upscale_pass_tests --backend=vulkan
                  --test-suite=renderer.prepared_device --no-version=true)

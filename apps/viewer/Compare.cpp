@@ -12,6 +12,7 @@
 
 #include <Compare.h> // tools/golden: the include path, not the file beside this one
 
+#include <engine/CVar.h>
 #include <engine/Window.h>
 
 #include <algorithm>
@@ -45,6 +46,7 @@ struct Side {
     AssetHandle asset;
     SceneHandle scene;
     golden::Image image;
+    std::string upscaler; // plan F9 Task 10: the line logged last and the title; empty while r.Upscaler.Mode is None
 };
 using Sides = std::array<Side, 2>;
 
@@ -96,6 +98,28 @@ Result<void> loadScene(Sides& sides, const std::string& path) {
     return loaded;
 }
 
+bool upscalerAsked() {
+    const CVar* const mode = CVarRegistry::get().find("r.Upscaler.Mode");
+    return mode != nullptr && mode->getString() != "None";
+}
+
+// Plan F9 Task 10: which upscaler drew the frame, or why none did. It asks nothing that the frame has not asked.
+void noteUpscaler(Side& s) {
+    if (!upscalerAsked()) {
+        s.upscaler.clear();
+        return;
+    }
+    const FeatureStatus row = upscalerRow(*s.renderer, s.scene);
+    const eng::FrameStats f = s.renderer->frameStats();
+    const std::string size = std::to_string(f.renderWidth) + "x" + std::to_string(f.renderHeight);
+    std::string text = (row.state == FeatureState::On ? "ON, render " : "OFF, render ") + size + ", " + row.detail;
+    if (text != s.upscaler) {
+        std::printf("viewer: compare upscaler %s: %s\n", nameOf(s), text.c_str());
+        std::fflush(stdout);
+        s.upscaler = std::move(text);
+    }
+}
+
 // One frame of both sides: the pose of `anim` through `camera`.
 Result<void> render(Sides& sides, const Camera& camera, const AnimationState& anim) {
     for (Side& s : sides) {
@@ -114,6 +138,7 @@ Result<void> render(Sides& sides, const Camera& camera, const AnimationState& an
             return std::unexpected(image.error());
         }
         s.image = {static_cast<int>(image->width), static_cast<int>(image->height), 4, std::move(image->rgba8)};
+        noteUpscaler(s);
     }
     return {};
 }
@@ -151,27 +176,43 @@ Result<void> saveSideBySide(const fs::path& out, const golden::Image& a, const g
 struct Pane {
     std::string title;
     const golden::Image* image = nullptr; // null or empty: black
+    std::string note;                     // a second line of the title
 };
 
-int captionHeight(const platform::Window& window) { return static_cast<int>(24.0f * window.dpiScale()); }
+int lineHeight(const platform::Window& window) { return static_cast<int>(24.0f * window.dpiScale()); }
+
+std::string upscalerNote(const Side& s) { return s.upscaler.empty() ? "" : "upscaler " + s.upscaler; }
+bool usesDlss(const Side& s) { return s.upscaler.starts_with("ON") && s.upscaler.find(", DLSS ") != std::string::npos; }
+
+void textLine(HDC dc, const RECT& where, const std::string& utf8) {
+    const std::wstring text = golden::fromUtf8(utf8).wstring();
+    ExtTextOutW(dc, where.left + 8, where.top + (where.bottom - where.top) / 4, ETO_OPAQUE | ETO_CLIPPED, &where, text.c_str(),
+                static_cast<UINT>(text.size()), nullptr);
+}
 
 // The panes side by side in equal columns, each under its title; an image is scaled to its column and keeps its shape.
-void paint(const platform::Window& window, const std::vector<Pane>& panes) {
+// `wide` is a line of the whole width under the titles; empty: none.
+void paint(const platform::Window& window, const std::vector<Pane>& panes, const std::string& wide) {
     const HWND hwnd = static_cast<HWND>(window.nativeHandle());
     const int width = static_cast<int>(window.size().width), height = static_cast<int>(window.size().height);
-    const int caption = captionHeight(window), count = static_cast<int>(panes.size());
+    const bool notes = std::any_of(panes.begin(), panes.end(), [](const Pane& p) { return !p.note.empty(); });
+    const int line = lineHeight(window), titles = notes ? 2 * line : line, caption = titles + (wide.empty() ? 0 : line), count = static_cast<int>(panes.size());
     const HDC dc = GetDC(hwnd);
     SetStretchBltMode(dc, HALFTONE);
     SetBrushOrgEx(dc, 0, 0, nullptr);
     SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
     SetTextColor(dc, RGB(230, 230, 230));
     SetBkColor(dc, RGB(30, 30, 30));
+    if (!wide.empty()) {
+        textLine(dc, {0, titles, width, caption}, wide);
+    }
     for (int i = 0; i < count; ++i) {
         const Pane& p = panes[static_cast<size_t>(i)];
         const RECT column{width * i / count, 0, width * (i + 1) / count, height};
-        const RECT title{column.left, 0, column.right, caption};
-        const std::wstring text = golden::fromUtf8(p.title).wstring();
-        ExtTextOutW(dc, title.left + 8, caption / 4, ETO_OPAQUE | ETO_CLIPPED, &title, text.c_str(), static_cast<UINT>(text.size()), nullptr);
+        textLine(dc, {column.left, 0, column.right, line}, p.title);
+        if (notes) {
+            textLine(dc, {column.left, line, column.right, titles}, p.note);
+        }
         RECT rest{column.left, caption, column.right, height};
         const int w = rest.right - rest.left, h = rest.bottom - rest.top;
         const int savedClip = SaveDC(dc);
@@ -199,7 +240,7 @@ platform::Window::Size windowSize(uint32_t width, uint32_t height) {
     RECT work{0, 0, 1280, 720};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     const double scale = std::min({1.0, (work.right - work.left - 40) / (2.0 * width), (work.bottom - work.top - 100) / double(height)});
-    return {std::max(1u, static_cast<uint32_t>(2.0 * width * scale)), std::max(1u, static_cast<uint32_t>(height * scale)) + 24};
+    return {std::max(1u, static_cast<uint32_t>(2.0 * width * scale)), std::max(1u, static_cast<uint32_t>(height * scale)) + (upscalerAsked() ? 3 * 24 : 24)}; // paint: 1 to 3 lines
 }
 
 // The frames until the window closes, or `total` of them (< 0: no end).
@@ -302,11 +343,12 @@ Result<void> loop(const CompareOptions& o, Sides& sides, platform::Window& windo
             char flip[96];
             std::snprintf(flip, sizeof(flip), result ? "mean FLIP %.6f, PSNR %.2f dB" : "mean FLIP: when the picture stands still",
                           result ? result->flipMean : 0.0, result ? result->psnr : 0.0);
-            std::vector<Pane> panes{{std::string(nameOf(sides[0])) + "   " + flip, &sides[0].image}, {nameOf(sides[1]), &sides[1].image}};
+            std::vector<Pane> panes{{std::string(nameOf(sides[0])) + "   " + flip, &sides[0].image, upscalerNote(sides[0])},
+                                    {nameOf(sides[1]), &sides[1].image, upscalerNote(sides[1])}};
             if (difference) {
-                panes.push_back({"difference (FLIP)", result ? &result->diffHeatmap : nullptr});
+                panes.push_back({"difference (FLIP)", result ? &result->diffHeatmap : nullptr, ""});
             }
-            paint(window, panes);
+            paint(window, panes, usesDlss(sides[0]) || usesDlss(sides[1]) ? kDlssAttribution : "");
         }
         // tests/viewer/run_viewer.py waits on this counter and for the line below.
         SetPropW(static_cast<HWND>(window.nativeHandle()), L"eng.Viewer.Frames", reinterpret_cast<HANDLE>(static_cast<intptr_t>(frame) + 1));

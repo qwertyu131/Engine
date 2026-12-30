@@ -16,8 +16,9 @@ This is a short summary (read on 2026-12-27), not legal advice. The licence text
 | NVIDIA DLSS | 310.9.16 | `nvidia-rtx-sdks-2024-03-14` | [LICENSE.txt](https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/LICENSE.txt) | accepted by a person of legal age; object code only, inside an application with its own functionality; never under an open source licence; only for NVIDIA GPUs; attribution in the application; NVIDIA informed before a commercial release |
 | Intel XeSS | 3.0.2 | `intel-simplified-2022-10` | in the repository and the zip of the [release](https://github.com/intel/xess/releases/tag/v3.0.2) | redistribution of the unmodified binaries with notice and terms; no reverse engineering |
 
-**NVIDIA attribution.** An application that uses DLSS must show the NVIDIA marks as the licence describes. Our viewer
-gets this with the upscaler panel (plan F9 Task 10). An application of your own that is built with DLSS has to do the same.
+**NVIDIA attribution.** An application that uses DLSS must show the NVIDIA marks as the licence describes. While DLSS is in use, our
+viewer shows a line of text in its upscaler section and in the titles of `--compare`. It has no logo, and nobody asked NVIDIA whether
+the text is enough: do that before you give a build with DLSS to others. An application of your own has to do the same.
 
 **Signatures.** NVIDIA's runtime loads `nvngx_dlss.dll` only with its original signature, and the machine learning part of FSR
 needs the DLL signed by AMD. Never change or strip a DLL.
@@ -81,8 +82,8 @@ is missing.
 
 **First fetch of a version.** A lock file entry without `sha256` is refused by a normal fetch. The person or agent that adds the
 version runs `--pin --sdk <name> --accept-license <id>` once, after the licence is accepted. That downloads the files from the
-pinned commit, checks size and git blob id and writes the `sha256` values, which are then committed. FSR and DLSS are not
-pinned yet. Their header lists are still open too: `--pin` reads them from GitHub's directory listing at the same commit.
+pinned commit, checks size and git blob id and writes the `sha256` values, which are then committed. All three SDKs are pinned, except
+NVIDIA's DLL for development, which only `--with-dev-dll` asks for.
 
 ## Build
 

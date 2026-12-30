@@ -5,7 +5,7 @@
 //   renderer_upscale_pass_tests --backend=vulkan|d3d11|d3d11-fl10_0|d3d12 [doctest options]
 //                               (ctest unit.renderer.upscale_pass.<backend>; the suite renderer.prepared_device needs Vulkan
 //                               and is unit.renderer.prepared_device; the suite renderer.upscaler_sdks starts the real SDKs of
-//                               the build and is unit.renderer.upscaler_sdks.<backend>, only in a build with one)
+//                               the build and is unit.renderer.upscaler_sdks.<backend>; without an SDK only `Auto` is left)
 // Its own process: it sets cvars at Console in the process-wide registry and puts the pinned values back.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "FacadeTestUtil.h"
@@ -1056,8 +1056,67 @@ TEST_CASE("prepared device: same pixels") {
 
 } // TEST_SUITE
 
-#if ENG_TEST_UPSCALE_FSR || ENG_TEST_UPSCALE_DLSS || ENG_TEST_UPSCALE_XESS // tests/unit/CMakeLists.txt
+#ifndef ENG_TEST_UPSCALE_FSR // tests/unit/CMakeLists.txt: 1 for each SDK of the build
+#define ENG_TEST_UPSCALE_FSR 0
+#endif
+#ifndef ENG_TEST_UPSCALE_DLSS
+#define ENG_TEST_UPSCALE_DLSS 0
+#endif
+#ifndef ENG_TEST_UPSCALE_XESS
+#define ENG_TEST_UPSCALE_XESS 0
+#endif
 TEST_SUITE("renderer.upscaler_sdks") {
+
+// The provider of a build without the SDK of K.
+template <up::Kind K>
+constexpr up::Provider absentProvider() {
+    return {.kind = K,
+            .probe = [](eng::rhi::IDevice&, const up::Options&) { return up::Status{.reason = up::reason::builtWithout(K)}; },
+            .create = [](eng::rhi::IDevice&, const up::Options&) -> eng::Result<std::unique_ptr<up::IUpscaler>> {
+                return std::unexpected(eng::Error{2, up::reason::builtWithout(K)});
+            },
+            .vulkanNeeds = []() -> eng::rhi::IVulkanNeeds* { return nullptr; }};
+}
+
+// Plan F9 Task 10, decision D11: with the real SDKs of this build, then without DLSS, then without FSR as well, then without any.
+TEST_CASE("Auto takes the first upscaler that works here") {
+    struct Restore {
+        ~Restore() { up::detail::testProviders() = {}; }
+    } restore;
+    const std::span<const up::Provider> real = up::providers();
+    REQUIRE(real.size() == 3);
+    std::array<up::Provider, 3> providers{real[0], real[1], real[2]};
+    REQUIRE(bool(providers[0].kind == up::Kind::Fsr && providers[1].kind == up::Kind::Dlss && providers[2].kind == up::Kind::Xess));
+    const bool d3d11 = g_desc.backend == eng::rhi::Backend::D3D11;
+    bool has[] = {ENG_TEST_UPSCALE_FSR && !d3d11, ENG_TEST_UPSCALE_DLSS != 0, ENG_TEST_UPSCALE_XESS && !d3d11};
+    Cvars cvars{{"r.Upscaler.Mode", "Auto"}, {"r.Upscaler.Quality", "Performance"}, {"r.Upscaler.FrameTimeMs", "16.667"}};
+    g_desc.prepareUpscalers = true;
+    g_desc.gpuValidation = false; // as in the next case
+    const auto check = [&](const char* without) {
+        CAPTURE(std::string(without));
+        up::detail::testProviders() = providers;
+        const std::string expected = has[1] ? "DLSS" : has[0] ? "FSR" : has[2] ? "XeSS" : "FSR1";
+        Fixture f = open(sample("Box"));
+        CHECK(frame(f).renderWidth == kSize / 2);
+        for (const eng::UpscalerInfo& u : f.r->upscalers()) {
+            CHECK_MESSAGE(u.active == (u.name == expected), u.name << " " << u.provider << u.reason);
+        }
+        MESSAGE("Auto without ", std::string(without), ": ", expected);
+        done(f);
+    };
+    check("nothing");
+    providers[1] = absentProvider<up::Kind::Dlss>();
+    has[1] = false;
+    check("DLSS");
+    providers[0] = absentProvider<up::Kind::Fsr>();
+    has[0] = false;
+    check("DLSS and FSR");
+    providers[2] = absentProvider<up::Kind::Xess>();
+    has[2] = false;
+    check("any SDK");
+}
+
+#if ENG_TEST_UPSCALE_FSR || ENG_TEST_UPSCALE_DLSS || ENG_TEST_UPSCALE_XESS
 
 // Every SDK of the build in one renderer, one after the other and back. DLSS makes NVIDIA's driver contact NVIDIA
 // (decision D14 of the plan), so this is one case and one process for each backend. The images are judged by
@@ -1177,5 +1236,6 @@ TEST_CASE("a built-in scene is the same with every mode") {
     }
 }
 
-} // TEST_SUITE
 #endif
+
+} // TEST_SUITE

@@ -60,6 +60,10 @@ The goldens `sg.<n>` of phase f08 show the reference scene at each level with al
 | d3d12 | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work | NOT MEASURED, end of all work |
 | d3d11 FL10_0 | NOT MEASURED, end of all work | NOT MEASURED, end of all work | not a T0 level | not a T0 level | not a T0 level | not a T0 level |
 
+**The upscalers (plan F9 Task 10), not measured yet.** `reference-high-{fsr1,fsr,dlss,xess}` in `scripts/bench_scenes.json` are the
+same scene at the levels of `High` with an upscaler at the quality Quality (1.5 per axis); `reference-high-67` has the same number of
+pixels without one. FSR and XeSS have no D3D11. Every cell is NOT MEASURED until the frame-time pass at the end of all work.
+
 ## Frame times before F8 (all groups at one level)
 
 **These numbers are from before F8:** 100 % of the pixels at every level, forward lighting, no TAA, bloom or SSAO. They say nothing about the levels as they are now.
@@ -169,6 +173,8 @@ A glTF scene takes one of two paths to the output. The **direct path** tonemaps 
 `r.Bloom.Quality` (PostProcessQuality 1 and higher) spreads a share of the light around bright areas, `r.Bloom.Intensity` (0.04) of it. There is no threshold: every pixel gives the same share, so the sum of the light stays and a constant image does not change. The linear image at output size is scaled down 3 (quality 1), 5 (2) or 6 times (3) by 2, less often when a level would have no texel, and up again; the tonemap pass mixes the result in. The first step down holds back single very bright pixels, which would flicker. T0 draws quality 1 at most.
 
 ## Upscalers (plan F9 Task 8)
+
+How each upscaler works inside, and which one runs where: docs/upscalers.md.
 
 `r.Upscaler.Mode` renders the scene smaller and scales it up: `FSR1`, `FSR`, `DLSS`, `XeSS`, `MetalFX` or `Auto`. The default is `None`, and no scalability group sets it. FSR1 is part of the engine and runs on every tier; the others need an SDK (docs/upscaler-sdks.md).
 

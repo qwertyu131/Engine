@@ -3,6 +3,7 @@
 add_executable(viewer main.cpp Panels.h Panels.cpp InteractPanel.h InteractPanel.cpp Session.h Session.cpp Compare.h Compare.cpp)
 target_include_directories(viewer PRIVATE "${PROJECT_SOURCE_DIR}/apps/common") # InstallPaths.h (plan F7 Task 8)
 target_link_libraries(viewer PRIVATE engine::facade golden_core nlohmann_json::nlohmann_json)
+eng_copy_upscaler_dlls(viewer) # plan F9 Task 10; nothing without an SDK
 if(TARGET shaders)
     target_compile_definitions(viewer PRIVATE ENG_DEFAULT_SHADER_DIR="${ENG_SHADER_LIB_DIR}")
     add_dependencies(viewer shaders)

@@ -113,6 +113,14 @@ Checks:
     post     plan F8 Task 13: the Frame tab of the CVar panel (DamagedHelmet, 800x600): a click on r.TAA.Enable, a drag of
             r.ScreenPercentage to 25 and the choice of SSAO are logged by the cvar listener, and the tab logs the render size
             and the frame graph's numbers ("viewer: frame tab render 200x150 of 800x600, graph <p> passes, ...").
+    upscaler plan F9 Task 10: the section "upscaler" of the Frame tab (DamagedHelmet, 1280x800). Closed, it asks for nothing. A
+            click on it lists the five upscalers, each with its state and the provider or the true reason for this build
+            (--sdks) and backend; DLSS is only "not checked", so NVIDIA's driver is not asked. The choice of FSR1, of the
+            quality Performance and of FSR is logged as "viewer: upscaler=<kind> render=<w>x<h>".
+    upscaler_dlss  plan F9 Task 10, only with the DLSS SDK: the button "Check DLSS" gives its version, and choosing DLSS
+            shows NVIDIA's attribution. **This makes NVIDIA's driver contact NVIDIA.**
+    compare_fsr, compare_dlss  plan F9 Task 10: `--backend <A>,<B>` = a pair; `--compare` with r.Upscaler.Mode set. Each side
+            logs its render size and the provider, or the reason why the mode is off, and both show the model.
 Every run has --marked-input: the viewer takes only the mouse messages that this script marks, so the real mouse cursor may
 rest over its window. An unmarked move before each posted mouse message shows it.
 A viewer that exits 3 AND logs "backend not available:" (device creation failed: the backend is absent on this
@@ -1430,6 +1438,131 @@ def check_post(base: list[str], work: Path) -> int:
     return 0
 
 
+# Plan F9 Task 10, the section "upscaler" of the Frame tab (100 % scaling): its header, the mode and its items FSR1, FSR and DLSS,
+# the quality and its item Performance, and the button that is there while DLSS is not checked.
+UPS_HEADER = (170, 494)
+UPS_MODE, UPS_MODE_FSR1, UPS_MODE_FSR, UPS_MODE_DLSS = (90, 517), (60, 559), (60, 576), (60, 593)
+UPS_QUALITY, UPS_QUALITY_PERFORMANCE = (90, 540), (60, 582)
+UPS_CHECK_DLSS = (56, 670)
+UPS_ROW_LOG = re.compile(r"viewer: upscaler (\w+) \| ([^|\n]+) \| ([^\n]*)\n")
+
+
+def upscaler_rows(backend: str, sdks: list[str]) -> dict[str, tuple[str, str]]:
+    """Plan F9, the status table: name -> state and the start of the text (on this machine: an RTX GPU)."""
+    def sdk(name: str, title: str, d3d11: str) -> tuple[str, str]:
+        if name.lower() not in sdks:
+            return "off", f"built without the {title} SDK"
+        return ("off", d3d11) if backend == "d3d11" else ("available", f"{name} ")
+
+    return {"FSR1": ("available", "FSR 1.0.2"),
+            "FSR": sdk("FSR", "AMD FSR", "the AMD FSR SDK 2.4 has no D3D11 backend"),
+            "DLSS": ("not checked", "") if "dlss" in sdks else ("off", "built without the NVIDIA DLSS SDK"),
+            "XeSS": sdk("XeSS", "Intel XeSS", "XeSS on D3D11 needs an Intel Arc GPU"),
+            "MetalFX": ("off", "MetalFX exists only on Apple platforms")}
+
+
+def check_upscaler(base: list[str], work: Path, sdks: list[str], dlss: bool) -> int:
+    """Plan F9 Task 10: the upscaler section of the Frame tab (see the module docstring)."""
+    def log() -> str:
+        return "".join(list(_viewer_log))
+
+    def choose(combo: tuple[int, int], item: tuple[int, int], needle: str) -> bool:
+        return post_click(*combo) and settle() and post_click(*item) and wait_log(needle)
+
+    def open_section() -> bool:
+        if not (post_click(*TAB_FRAME) and wait_log("viewer: frame tab render") and settle()):
+            return False
+        if "viewer: upscaler" in log():
+            print("FAIL: the closed section asked for the upscalers")
+            return False
+        return post_click(*UPS_HEADER) and wait_log("viewer: upscaler=None render=1280x800\n")
+
+    def drive_panel() -> bool:
+        works = "fsr" in sdks and base[-1] != "d3d11"
+        return (open_section() and
+                choose(UPS_MODE, UPS_MODE_FSR1, "viewer: upscaler=FSR1 render=854x534\n") and
+                choose(UPS_QUALITY, UPS_QUALITY_PERFORMANCE, "viewer: upscaler=FSR1 render=640x400\n") and
+                choose(UPS_MODE, UPS_MODE_FSR, "[info] cvar r.Upscaler.Mode = FSR (Console)") and
+                wait_until(lambda: re.findall(r"viewer: upscaler=(\S+ \S+)\n", log())[-1] ==
+                           ("FSR render=640x400" if works else "None render=1280x800"), "line of the mode FSR"))
+
+    def drive_dlss() -> bool:
+        return (open_section() and post_click(*UPS_CHECK_DLSS) and wait_log("viewer: upscaler DLSS | available | DLSS ") and
+                choose(UPS_MODE, UPS_MODE_DLSS, "viewer: upscaler=DLSS render=85") and wait_log("viewer: attribution shown: NVIDIA DLSS"))
+
+    driven: list[bool] = []
+
+    def drive() -> bool:
+        driven.append((drive_dlss if dlss else drive_panel)())
+        return post_close() and driven[-1]  # always: a run without --frames ends only this way
+
+    rc, out = run(base + compare_scene(work)[:1] + ["--size", "1280x800", "--no-autodetect", "--user-dir", str(work / "user"),
+                                                    "--config-dir", str(REPO / "Config")], during=drive)
+    if backend_absent(rc, out):
+        print("SKIP: backend not available on this machine (viewer exit 3)")
+        return SKIP
+    if rc != 0 or "validation messages: 0" not in out or driven != [True]:
+        print(f"FAIL: exit {rc}, or validation messages, or the section did not answer")
+        return 1
+    rows = UPS_ROW_LOG.findall(out)
+    print(f"upscaler: {rows}")
+    for name, (state, text) in upscaler_rows(base[-1], sdks).items():
+        first = next((r[1:] for r in rows if r[0] == name), ("", ""))
+        if first[0] != state or not first[1].startswith(text):
+            print(f"FAIL: {name} is first shown as {first}, not as {(state, text)}")
+            return 1
+    if not dlss and [r for r in rows if r[0] == "DLSS"][1:]:
+        print("FAIL: the state of DLSS changed, but nobody asked for it")
+        return 1
+    return 0
+
+
+COMPARE_UPSCALER_LOG = re.compile(r"viewer: compare upscaler (\w+): (ON|OFF), render (\d+)x(\d+), ([^\n]+)\n")
+COMPARE_UPSCALER_MAX_FLIP = 0.05  # only "the same picture": an SDK does not give the same bytes on two backends
+
+
+def check_compare_upscaler(viewer: str, mode: str, pair: str, work: Path, sdks: list[str]) -> int:
+    """Plan F9 Task 10: --compare with an upscaler (see the module docstring)."""
+    shot = work / f"compare_{mode}.png"
+    shot.unlink(missing_ok=True)
+    rc, out = run([viewer, "--compare", pair, "--compare-out", str(shot), "--frames", "40", "--cvar", f"r.Upscaler.Mode={mode}",
+                   "--cvar", "r.HDR.Force=1"] +  # the same path to the output on a side whose upscaler is off
+                  compare_scene(work))
+    if backend_absent(rc, out):
+        print("SKIP: backend not available on this machine (viewer exit 3)")
+        return SKIP
+    if rc != 0 or "validation messages: 0" not in out or not shot.is_file():
+        print(f"FAIL: exit {rc}, or validation messages, or no {shot}")
+        return 1
+    sides = {m[0]: m[1:] for m in COMPARE_UPSCALER_LOG.findall(out)}  # the last line of each
+    print(f"compare {pair} with {mode}: {sides}")
+    for backend in pair.split(","):
+        state, width, height, text = sides.get(backend, ("", "0", "0", ""))
+        off = "" if mode.lower() in sdks else f"built without the {'AMD FSR' if mode == 'FSR' else 'NVIDIA DLSS'} SDK"
+        off = off or ("the AMD FSR SDK 2.4 has no D3D11 backend" if (mode, backend) == ("FSR", "d3d11") else "")
+        size = (int(width), int(height))
+        # The ratio of the quality Quality is 1.5; an SDK rounds its own way.
+        right = size == COMPARE_SIZE if off else all(abs(size[i] - COMPARE_SIZE[i] / 1.5) <= 2 for i in (0, 1))
+        if state != ("OFF" if off else "ON") or not text.startswith(off or mode) or not right:
+            print(f"FAIL: {backend}: {state} at {size}, '{text}'")
+            return 1
+    parts = halves(shot)
+    if parts is None:
+        return 1
+    for i, rgba in enumerate(parts):
+        write_png(work / f"half_{i}.png", *COMPARE_SIZE, rgba)
+        centre, corner = pixel(work / f"half_{i}.png", 200, 150), pixel(work / f"half_{i}.png", 395, 295)
+        # The HDR path shows the background 0,0,255 darker (docs/scalability.md, "The HDR path").
+        if corner[:2] != (0, 0) or corner[2] < 200 or sum(abs(centre[c] - corner[c]) for c in range(3)) < 60:
+            print(f"FAIL: half {i}: centre {centre}, corner {corner}: not the model on the background colour")
+            return 1
+    flip = float(COMPARE_LOG.findall(out)[-1][2])
+    if flip > COMPARE_UPSCALER_MAX_FLIP:
+        print(f"FAIL: mean FLIP {flip} above {COMPARE_UPSCALER_MAX_FLIP}")
+        return 1
+    return 0
+
+
 def check_own_window(base: list[str], work: Path) -> int:
     """Plan F7 Task 3 Step 0: with a second viewer open, the click goes to the viewer this script drives."""
     import threading
@@ -1568,10 +1701,12 @@ def main(argv: list[str] | None = None) -> int:
                                                        "scalability", "captable", "restart_pending",
                                                        "material", "own_window", "splats", "interact", "backend_switch",
                                                        "backend_switch_variant", "backend_switch_fail", "backend_switch_async",
-                                                       "compare", "compare_window", "post"])
+                                                       "compare", "compare_window", "post", "upscaler", "upscaler_dlss",
+                                                       "compare_fsr", "compare_dlss"])
     ap.add_argument("--work", required=True)
     ap.add_argument("--golden", help="the golden CLI (backend_switch*, compare)")
     ap.add_argument("--shader-dir", help="the build's shader library (backend_switch_fail)")
+    ap.add_argument("--sdks", default="", help="the upscaler SDKs of the build, e.g. fsr,dlss,xess (upscaler*, compare_fsr, compare_dlss)")
     a = ap.parse_args(argv)
     work = Path(a.work)
     work.mkdir(parents=True, exist_ok=True)
@@ -1585,6 +1720,11 @@ def main(argv: list[str] | None = None) -> int:
         return check_compare_window(a.viewer, a.backend, work)
     if a.check == "post":
         return check_post(base, work)
+    sdks = [name for name in a.sdks.split(",") if name]
+    if a.check in ("upscaler", "upscaler_dlss"):
+        return check_upscaler(base, work, sdks, a.check == "upscaler_dlss")
+    if a.check in ("compare_fsr", "compare_dlss"):
+        return check_compare_upscaler(a.viewer, a.check.split("_")[1].upper(), a.backend, work, sdks)
     if a.check == "backend_switch":
         return check_backend_switch(a.viewer, a.golden, work)
     if a.check == "backend_switch_variant":
