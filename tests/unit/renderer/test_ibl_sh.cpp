@@ -347,7 +347,9 @@ TEST_CASE("asset light: the background shows the texel of the cube, decoded, mir
             // The middle of the quadrant, column right, row down; the vertical mirror turns the row round.
             const float c = quadrant & 1 ? -0.5f : 0.5f, r = quadrant & 2 ? 0.5f : -0.5f;
             const D3 inCube[6] = {{1, -r, -c}, {-1, -r, c}, {c, 1, r}, {c, -1, -r}, {c, -r, 1}, {-c, -r, -1}};
-            const D3 to = turned({-kTurn[0], -kTurn[1], -kTurn[2], kTurn[3]}, inCube[face]); // cube = turned(kTurn, world)
+            // cube = turned(kTurn, world) with z negated, so world = turned back(cube with z negated)
+            const D3 cube = inCube[face];
+            const D3 to = turned({-kTurn[0], -kTurn[1], -kTurn[2], kTurn[3]}, {cube[0], cube[1], -cube[2]});
             eng::Camera camera; // away from the box, which stands at the origin
             camera.position = {40 * to[0], 40 * to[1], 40 * to[2]};
             camera.target = {80 * to[0], 80 * to[1], 80 * to[2]};
@@ -391,7 +393,7 @@ TEST_CASE("asset light: diffuse light is the sum of coefficient, basis constant 
     double worst = 0;
     for (int i = 0; i < kGrid * kGrid; ++i) {
         const D3 n = turned(kTurn, normals[size_t(i)]);
-        const double x = n[0], y = n[1], z = n[2], pi = 3.14159265358979;
+        const double x = n[0], y = n[1], z = -n[2], pi = 3.14159265358979; // z as in the lookup of the cube
         const double basis[9] = {std::sqrt(1 / (4 * pi)),
                                  std::sqrt(3 / (4 * pi)) * y,
                                  std::sqrt(3 / (4 * pi)) * z,

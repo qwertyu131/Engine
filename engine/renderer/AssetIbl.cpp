@@ -55,7 +55,11 @@ ShIrradiance assetIrradiance(const asset::ImageBasedLight& light) {
 }
 
 scene::Mat4 assetRotation(const asset::ImageBasedLight& light) {
-    return scene::trs({0, 0, 0}, light.rotation, {1, 1, 1});
+    scene::Mat4 m = scene::trs({0, 0, 0}, light.rotation, {1, 1, 1});
+    for (int column = 0; column < 3; ++column) {
+        m.at(2, column) = -m.at(2, column);
+    }
+    return m;
 }
 
 ibl::Cube assetSheen(const asset::ModelData& model, const asset::ImageBasedLight& light, uint32_t maxSize) {
