@@ -2,7 +2,7 @@
 // the native program. Start it through scripts/run_medium.py, as run.mjs.
 //
 //   node tools/webtest/webheadless.mjs --module build/web-webgpu/apps/headless/headless.js [--mode auto|<MODES>]
-//     [--timeout <s per case>] [--firefox <exe>] -- <headless arguments>
+//     [--timeout <s per case>] [--report-timeout <s>] [--firefox <exe>] -- <headless arguments>
 //   node tools/webtest/webheadless.mjs --module ... --serve --backend webgpu|webgl2        (scripts/run_golden.py)
 //
 // headless --backend: webgpu, webgl2 (= gles) or cpu. Before a case its files are copied into the memory file system: the
@@ -14,6 +14,9 @@
 // or {"skipped": reason}. Then each line {"args": [...]} on stdin has one answer {"code", "stdout", "stderr", "ended"}. The
 // end of stdin ends it. "ended" is null, or why Firefox is gone (it ended, or the case was over its time limit): then this
 // program exits too, and the caller starts another one.
+//
+// --report-timeout: seconds from the start of a Firefox to its report (default 120, times ENG_TEST_TIMEOUT_SCALE). Not in it:
+// the start itself, which launch.mjs gives up after 90 s. Over it the exit code is 124, without a line on stdout.
 //
 // Exit codes: those of run.mjs. With --serve: 0 after the end of stdin, 1 / 124 after "ended", 77 after "skipped".
 import crypto from 'node:crypto';
@@ -37,16 +40,20 @@ export function parseArgs(argv) {
   const args = argv.slice(split + 1);
   const { values } = parse({ args: argv.slice(0, split), options: {
     module: { type: 'string' }, serve: { type: 'boolean', default: false }, backend: { type: 'string' },
-    mode: { type: 'string', default: 'auto' }, timeout: { type: 'string', default: '600' }, firefox: { type: 'string' } } });
+    mode: { type: 'string', default: 'auto' }, timeout: { type: 'string', default: '600' }, firefox: { type: 'string' },
+    'report-timeout': { type: 'string', default: String(120 * Number(process.env.ENG_TEST_TIMEOUT_SCALE || 1)) } } });
   if (!values.module) throw new Error('--module <headless.js> is missing');
   if (values.serve && split !== argv.length) throw new Error('--serve takes the arguments of headless on stdin');
   // The backend of the browser. A case on the CPU needs none, so it takes WebGL2, which every Firefox has.
   const backend = values.serve ? values.backend : args[args.indexOf('--backend') + 1] === 'webgpu' ? 'webgpu' : 'webgl2';
   if (!Object.hasOwn(PACKS, backend ?? '')) throw new Error(`--backend ${Object.keys(PACKS).join('|')} is missing or wrong`);
   if (values.mode !== 'auto') prefsOf(values.mode); // throws for an unknown mode
-  const timeout = Number(values.timeout);
-  if (!(timeout > 0 && timeout < 2 ** 31 / 1000)) throw new Error('--timeout must be a number of seconds > 0');
-  return { ...values, backend, timeout, modes: values.mode === 'auto' ? MODES : [values.mode], args };
+  const [timeout, reportTimeout] = ['timeout', 'report-timeout'].map((name) => {
+    const seconds = Number(values[name]);
+    if (!(seconds > 0 && seconds < 2 ** 31 / 1000)) throw new Error(`--${name} must be a number of seconds > 0`);
+    return seconds;
+  });
+  return { ...values, backend, timeout, reportTimeout, modes: values.mode === 'auto' ? MODES : [values.mode], args };
 }
 
 // "../x/a%20b.png" of a .gltf -> its file. Only what lies outside the directory of the scene matters here.
@@ -102,6 +109,14 @@ export function filesOf(argv, backend) {
   return { args, outputs, inputs: [...new Set(filesBelow(inputs.filter((p) => fs.existsSync(p))))] };
 }
 
+// A promise that is rejected after `seconds`, for Promise.race. clear() when it is not needed any more.
+function timeLimit(seconds, text) {
+  let timer;
+  const over = new Promise((_, reject) => { timer = setTimeout(() => reject(new TimeoutError(text)), seconds * 1000); });
+  over.catch(() => {});
+  return { over, clear: () => clearTimeout(timer) };
+}
+
 // One Firefox and the server of its pages. open() before run(), close() at the end.
 class Browser {
   constructor(o) { this.o = o; this.routes = {}; }
@@ -121,15 +136,18 @@ class Browser {
       this.gone = new Promise((_, reject) => { browser.once('disconnected', () => reject(new CrashError('Firefox ended during the run (crash)'))); });
       this.gone.catch(() => {});
       let reason;
+      const limit = timeLimit(this.o.reportTimeout, `no report of the browser within ${this.o.reportTimeout} s (${mode})`);
       try {
-        const page = await this.#page();
-        const report = await this.#guarded(identify(page, this.firefox, mode, this.o.backend));
+        const page = await this.#page(limit.over);
+        const report = await this.#guarded(identify(page, this.firefox, mode, this.o.backend), limit.over);
         reason = judge(this.o.backend, report);
         await page.close();
         if (!reason) return { report };
       } catch (e) {
         if (this.o.backend !== 'webgpu' || !(e instanceof CrashError)) throw e;
         reason = 'Firefox ended at the request for an adapter'; // that is how it refuses a software adapter
+      } finally {
+        limit.clear();
       }
       reasons.push(`${mode}: ${reason}`);
       await closeFirefox(browser);
@@ -138,7 +156,7 @@ class Browser {
     return { skipped: `no hardware adapter for ${this.o.backend} (${reasons.join('; ')})` };
   }
 
-  #guarded(promise, limit = new Promise(() => {})) { return Promise.race([promise, this.gone, limit]); }
+  #guarded(promise, limit) { return Promise.race([promise, this.gone, limit]); }
 
   async #page(limit) {
     const page = await this.#guarded(this.firefox.browser.newPage(), limit);
@@ -152,11 +170,10 @@ class Browser {
     const say = (line) => { streams[line.err ? 'stderr' : 'stdout'] += `${line.text}\n`; write(line); };
     const text = new TextOrder(say);
     const base = `/${crypto.randomUUID()}`; // other pages of this machine cannot guess it
-    let timer, routes = {}, code, ended = null;
+    const time = timeLimit(this.o.timeout, `timeout: ${this.o.timeout} s`), limit = time.over;
+    let routes = {}, code, ended = null;
     try {
       const { args, inputs, outputs } = filesOf(argv, this.o.backend);
-      const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new TimeoutError(`timeout: ${this.o.timeout} s`)), this.o.timeout * 1000); });
-      limit.catch(() => {});
       let finished;
       const result = new Promise((resolve) => { finished = resolve; });
       const save = (i, data) => Object.hasOwn(outputs, i) && saveFile(outputs[i], data);
@@ -178,7 +195,7 @@ class Browser {
       say({ err: true, text: `web: ${ended}` });
       code = e instanceof TimeoutError ? TIMEOUT : 1;
     }
-    clearTimeout(timer);
+    time.clear();
     for (const r of Object.keys(routes)) delete this.routes[r];
     return { code, ...streams, ended };
   }
@@ -224,7 +241,7 @@ async function main() {
     return 0;
   } catch (e) {
     log(e.message);
-    return 1;
+    return e instanceof TimeoutError ? TIMEOUT : 1;
   } finally {
     await browser.close();
   }

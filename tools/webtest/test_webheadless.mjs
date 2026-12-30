@@ -31,8 +31,8 @@ function temp(t) {
   return dir;
 }
 
-function start(options) {
-  const child = spawn(process.execPath, [path.join(HERE, 'webheadless.mjs'), '--module', program(), ...options]);
+function start(options, env = {}) {
+  const child = spawn(process.execPath, [path.join(HERE, 'webheadless.mjs'), '--module', program(), ...options], { env: { ...process.env, ...env } });
   const r = { stderr: '', lines: readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]() };
   child.stderr.setEncoding('utf8').on('data', (d) => { r.stderr += d; });
   const done = new Promise((resolve) => { child.on('close', (code) => resolve(code)); });
@@ -53,6 +53,9 @@ test('command line', () => {
   assert.equal(parseArgs(['--module', 'h.js', '--', '--backend', 'gles']).backend, 'webgl2');
   assert.equal(parseArgs(['--module', 'h.js', '--', '--backend', 'webgpu']).backend, 'webgpu');
   assert.equal(parseArgs(['--module', 'h.js', '--serve', '--backend', 'webgpu']).serve, true);
+  assert.equal(parseArgs(['--module', 'h.js', '--report-timeout', '7', '--']).reportTimeout, 7);
+  assert.ok(a.reportTimeout > 0); // there is always one
+  assert.throws(() => parseArgs(['--module', 'h.js', '--report-timeout', '0', '--']), /--report-timeout/);
   assert.throws(() => parseArgs(['--module', 'h.js', '--serve']), /--backend/);
   assert.throws(() => parseArgs(['--module', 'h.js', '--serve', '--backend', 'gles']), /--backend/);
   assert.throws(() => parseArgs(['--serve', '--backend', 'webgpu']), /--module/);
@@ -143,6 +146,15 @@ test('--serve: a case over its time limit ends the runner too', async (t) => {
   const a = await p.ask([...PATTERN, '--out', path.join(temp(t), 'a.png')]);
   assert.deepEqual([a.code, a.ended], [124, 'timeout: 0.001 s']);
   assert.equal(await p.done, 124, p.r.stderr);
+});
+
+test('a browser that gives no report in time ends the runner, and Firefox with it', async (t) => {
+  const dir = temp(t); // the profile of Firefox goes below TEMP
+  const p = start(['--serve', '--backend', 'webgl2', '--report-timeout', '0.001'], { TEMP: dir, TMP: dir, TMPDIR: dir });
+  assert.equal(await p.next(), null); // no report, and no "skipped": it is a failure
+  assert.equal(await p.done, 124, p.r.stderr);
+  assert.match(p.r.stderr, /^web: no report of the browser within 0\.001 s \(headless-gpu-process\)$/m);
+  assert.deepEqual(fs.readdirSync(dir), []); // closeFirefox: the profile is deleted after the process ended
 });
 
 test('without Firefox: 77 with the reason', async () => {
