@@ -342,7 +342,7 @@ class UpscalerCheckTest(unittest.TestCase):
         self.assertIn("r.Bloom.Quality=0", doc["cvars"])
         # The status table of the plan: FSR and XeSS have no D3D11 path here.
         self.assertEqual({m: sorted(d["backends"]) for m, d in doc["modes"].items()},
-                         {"FSR": ["d3d12", "vulkan"]})
+                         {"FSR": ["d3d12", "vulkan"], "DLSS": ["d3d11", "d3d12", "vulkan"]})
         self.assertEqual(set(doc["scenes"]), {"DamagedHelmet", "Sponza", "reference", "AlphaBlendModeTest", "fox-x10", "camera-path"})
         tracked = [s["scene"] for s in doc["scenes"].values() if "glTF-Sample-Assets" not in s["scene"]]
         self.assertTrue(all((REPO / t).is_file() for t in tracked), tracked)

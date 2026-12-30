@@ -84,6 +84,29 @@
       "worseThanBase": {
         "DamagedHelmet.Native": "At 1.0x the base has every pixel too, and our TAA is near to the box filter of the reference. FSR sharpens beyond the reference with the default r.Upscaler.Sharpness 0.2 (d3d12, without one level: 0.0046 against 0.0038; 0.0043 with sharpness 0)."
       }
+    },
+    "DLSS": {
+      "backends": [
+        "d3d12",
+        "vulkan",
+        "d3d11"
+      ],
+      "reviewed": {
+        "DamagedHelmet.Quality": 0.00631,
+        "DamagedHelmet.Performance": 0.00641,
+        "DamagedHelmet.Native": 0.00545,
+        "DamagedHelmet.UltraPerformance": 0.00852,
+        "Sponza.Quality": 0.00545,
+        "Sponza.Performance": 0.00528,
+        "reference.Quality": 0.02534,
+        "reference.Performance": 0.02816,
+        "AlphaBlendModeTest.Quality": 0.00774,
+        "AlphaBlendModeTest.Performance": 0.00827,
+        "fox-x10.Quality": 0.00868,
+        "fox-x10.Performance": 0.00967,
+        "camera-path.Quality": 0.04915,
+        "camera-path.Performance": 0.05363
+      }
     }
   }
 }
