@@ -5,11 +5,45 @@ window (plan F12, `docs/superpowers/plans/2026-12-27-f12-linux.md`).
 
 ## What is tested
 
-Everything below passes on lavapipe, Mesa's Vulkan driver for the CPU, in GitHub Actions (`.github/workflows/linux-gfx.yml`,
-Ubuntu 26.04, clang 20): the unit tests, the golden images, and the window and viewer tests on Xvfb, with and without the window
-manager openbox, and on a headless weston.
+Everything below, with one golden image as the exception, passes on lavapipe, Mesa's Vulkan driver for the CPU, in GitHub
+Actions (`.github/workflows/linux-gfx.yml`, Ubuntu 26.04, clang 20): the unit tests, the golden images, and the window and
+viewer tests on Xvfb, with and without the window manager openbox, and on a headless weston.
+
+The exception is `sg.0.vulkan` of phase f08: it FAILs, with a mean FLIP of 0.0216 against its threshold of 0.01. The measured
+causes are rounding by one step of 255 (0.0112 is left without it) and the anisotropic filter, which each driver implements in
+its own way. Only a run of the full set has this case, not the run of every push; so the job `golden (--phase f08)` of a full set
+ends red, and any other failure in it is a new one. `sg.0` to `sg.4` are compared with the common
+references `ref/f08/sg.<n>.png` on lavapipe, because their Vulkan references show the filter of the NVIDIA driver.
 
 **NOT VERIFIED:** a Linux GPU driver, a desktop compositor (GNOME, KDE), WSL, another distribution or compiler.
+
+## What a push starts
+
+`linux-gfx.yml` runs for a push to `main`, to a phase branch (`f*`) and to a lane of any phase (`lane/**`), and for a pull request
+into `main`, when a file of its `paths` list changed: engine, apps, headers, shaders, `shaderc`, tests, CMake files, scripts. A
+push of documents only does not start it, but `ci.yml` has no such list: on `main` and `f*` it runs for every push without
+`[skip ci]`. GitHub takes the workflow from the pushed commit, so a branch without this version of the
+file keeps its old rule until it merges it.
+
+- A lane starts 10 jobs: `window`, `build` in 8 shards (every ctest entry without a window) and `golden` with the smoke set of 12
+  images. That takes about 30 to 36 minutes. The first run of a branch may take longer: it downloads the Ubuntu packages, unless
+  `main` has them in its cache.
+- A phase branch and `main` start `ci.yml` as well. A lane does not. GitHub ran 20 jobs of this repository at a time, and later ones
+  waited: with `ci.yml` next to it a full golden set took 51 minutes (run 52652315917).
+- `main`, the branches `lane/f12-gate-*` and `[golden full]` run the full golden set: 8 jobs more.
+- A new push cancels the run of the older push to the same branch. Runs of other branches go on.
+
+Markers in the message of the last commit of the push, the only message that counts:
+
+| Marker | Effect |
+|---|---|
+| `[skip ci]` | starts no workflow and cancels none |
+| `[ci window]` | only the job `window`; a full run of an earlier push goes on |
+| `[golden full]` | the full golden set |
+| `[ci window] [golden smoke]`, `[ci window] [golden full]` | the job `window` and that golden set, no `build` |
+
+The markers work for pushes; a pull request always gets the 10 jobs (but `[skip ci]` holds there too). The triggers for `main` and
+for pull requests have not run yet: NOT VERIFIED before the first merge to `main`.
 
 ## Build
 

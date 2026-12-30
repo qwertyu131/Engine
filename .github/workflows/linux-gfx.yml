@@ -1,13 +1,32 @@
-# F12 (plan F12 Task 2): Vulkan on Linux with Mesa's CPU driver lavapipe. Separate from ci.yml and path-filtered, goal at most
-# 20 minutes per push. Lane branches are named lane/f12-*, which the branch filter of ci.yml ('f*') does not match.
-# A push whose last commit message has [ci window] runs the job window alone, next to a full run of an earlier push: short
-# rounds while a window class is written. The commit that ends a task needs the full run.
+# F12 (plan F12 Task 2): Vulkan on Linux with Mesa's CPU driver lavapipe. Separate from ci.yml and path-filtered; a run takes
+# about 30 to 36 minutes (plan F12, D9). It runs for main, the phase branches (f*) and the lanes (lane/**) of every phase; the
+# branch filter of ci.yml ('f*') does not match a lane. docs/linux.md has the rules for a push.
+# Markers in the message of the last commit of a push: [skip ci] starts nothing (a rule of GitHub). [ci window] runs the job
+# window alone, next to a full run of an earlier push: short rounds while a window class is written. The commit that ends a
+# task needs the full run. [golden full] and [golden smoke]: see the job golden.
 name: linux-gfx
 
 on:
   push:
-    branches: ['lane/f12-*', 'f12-*']
+    branches: [main, 'f*', 'lane/**']
     paths:
+      - 'engine/**'
+      - 'apps/**'
+      - 'include/**'
+      - 'shaders/**'
+      - 'tools/shaderc/**'
+      - 'tests/unit/**'
+      - 'tests/viewer/**'
+      - 'tests/golden/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'scripts/**'
+      - '.github/workflows/linux-gfx.yml'
+      - '.github/actions/linux-gfx-packages/**'
+  pull_request:
+    branches: [main]
+    paths: # the same list as above
       - 'engine/**'
       - 'apps/**'
       - 'include/**'
@@ -32,25 +51,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # What the driver, the validation layer and the two window systems can do on this image. Removed in Task 11.
-  probe:
-    if: ${{ !contains(github.event.head_commit.message, '[ci window]') }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Graphics packages (dated Ubuntu snapshot)
-        uses: ./.github/actions/linux-gfx-packages
-      - name: Probe
-        run: bash scripts/ci/probe_linux_gfx.sh probe
-      - name: Upload probe
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: linux-gfx-probe
-          path: probe
-          if-no-files-found: warn
-
   # The windows of engine/platform on their display servers (plan F12 Tasks 5 and 6) and the Vulkan swapchains in them (Task 7):
   # then the viewer (Tasks 9 and 10), which needs the shaders and the sample models. The windows go first: a viewer that does not
   # build does not hide them.
@@ -326,7 +326,7 @@ jobs:
         run: |
           summary=$(python3 scripts/ci/check_junit.py junit.xml --min-tests 23) && ok=0 || ok=$?
           printf '%s\n' "$summary"
-          vulkaninfo --summary 2>/dev/null | grep '^VK_LAYER_KHRONOS_validation ' > layer.log || ok=1
+          vulkaninfo --summary 2>/dev/null | grep '^VK_LAYER_KHRONOS_validation .* 1\.4\.341 ' > layer.log || ok=1
           python3 - "$summary" <<'PY' || ok=1
           import collections, os, re, sys, xml.etree.ElementTree as ET
           cases = list(ET.parse("junit.xml").getroot().iter("testcase"))
@@ -340,7 +340,7 @@ jobs:
           minimum = int(os.environ["MIN_TESTS_TOTAL"])
           layer = " ".join(open("layer.log").read().split())
           lines = [sys.argv[1], f"{len(listed)} tests in this shard, not in junit.xml: {missing or 'none'}",
-                   f"{total} tests in all shards, at least {minimum} expected", f"layer: {layer or 'missing'}"]
+                   f"{total} tests in all shards, at least {minimum} expected", f"layer: {layer or 'no validation layer 1.4.341'}"]
           lines += [f"{n} x {a}" for a, n in adapters.items()] + [f"{n} x {s}" for s, n in shapes.items()]
           lines += [f"{float(c.get('time')):.0f} s {c.get('name')}" for c in slow]
           text = "\n".join(lines).replace("%", "%25").replace("\n", "%0A")
@@ -395,8 +395,9 @@ jobs:
           if-no-files-found: warn
 
   # The committed golden images on lavapipe (plan F12 Task 8): the smoke set of tests/golden/f12/lavapipe.json in every push.
-  # The full set, all Vulkan cases of nine phases, runs on the branches lane/f12-gate-* and for a push whose last commit message
-  # has [golden full]. [golden smoke] or [golden full] next to [ci window] leaves the jobs probe and build out.
+  # The full set, all Vulkan cases of nine phases, runs on main, on the branches lane/f12-gate-* and for a push whose last commit
+  # message has [golden full]. [golden smoke] or [golden full] next to [ci window] leaves the job build out.
+  # The full set ends red: f08 sg.0.vulkan is a listed FAIL with measured causes (docs/linux.md).
   golden:
     if: ${{ !contains(github.event.head_commit.message, '[ci window]') || contains(github.event.head_commit.message, '[golden ') }}
     name: golden (${{ matrix.cases }})
@@ -404,7 +405,7 @@ jobs:
       fail-fast: false
       matrix:
         cases: >-
-          ${{ fromJSON((startsWith(github.ref_name, 'lane/f12-gate-') || contains(github.event.head_commit.message, '[golden full]'))
+          ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref_name, 'lane/f12-gate-') || contains(github.event.head_commit.message, '[golden full]'))
           && '["--smoke", "--phase f02 --phase f05 --phase f16 --phase f06n", "--phase f03 --part 1/2", "--phase f03 --part 2/2",
           "--phase f04", "--phase f06 --part 1/2", "--phase f06 --part 2/2", "--phase f06b", "--phase f08"]' || '["--smoke"]') }}
     runs-on: ubuntu-26.04

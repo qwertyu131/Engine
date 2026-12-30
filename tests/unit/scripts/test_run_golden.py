@@ -1538,6 +1538,66 @@ class IgnoreOneStepTest(FilterBase):
                 self.assertIn(message, log)
 
 
+class OverrideReferenceTest(FilterBase):
+    """Plan F12 Task 11a-2: a rule with "ref" compares a case with another reference on the adapter of the rule."""
+
+    BLACK, WHITE = bytes([0, 0, 0, 255]) * 16, bytes([255, 255, 255, 255]) * 16
+    RULE = {"ref": "../ref/common.png", "refReason": "own filter", "measuredFlip": 0.02, "thresholdReason": "a cause"}
+
+    def one(self, rule: dict, case: dict | None = None, **kw) -> tuple[int, dict, str]:
+        """The case's own reference is black, the common one is white, and so is the render."""
+        ref = self.golden_dir / "ref"
+        ref.mkdir(exist_ok=True)
+        (ref / "common.png").write_bytes(png_rgba(4, 4, self.WHITE))
+        (self.golden_dir / "fx" / "ref.png").write_bytes(png_rgba(4, 4, self.BLACK))
+        fake = PixelFakeRun(**{"pixels": {"a.vulkan": self.WHITE}, "identity": self.LAVAPIPE, **kw})
+        rc, res, log = self.main([case or render_case("a.vulkan", thresholdFlip=0.01)], fake, "--adapter-overrides",
+                                 self.overrides({"fx:a.vulkan": rule}))
+        return rc, (res["cases"] or [{}])[0], log
+
+    def test_the_reference_of_the_rule_is_used_on_its_adapter_only(self):
+        rc, case, log = self.one(self.RULE)
+        self.assertEqual((rc, case["status"], case["flipMean"], case["thresholdFlip"]), (0, "PASS", 0.0, 0.01), log)
+        self.assertEqual((Path(case["ref"]).name, case["refReason"]), ("common.png", "own filter"))
+        self.assertIn("run_golden: case 'a.vulkan': compared with ../ref/common.png instead of ref.png: own filter", log)
+        rc, case, log = self.one(self.RULE, identity=None)
+        self.assertEqual((rc, case["status"], Path(case["ref"]).name), (1, "FAIL", "ref.png"), log)
+        self.assertNotIn("refReason", case)
+        self.assertNotIn("compared with", log)
+
+    def test_the_reference_alone_changes_no_threshold_and_ignores_no_step(self):
+        for test in (bytes([252, 255, 255, 255]) * 16, bytes([254, 255, 255, 255]) * 16):
+            rc, case, log = self.one(self.RULE, render_case("a.vulkan", thresholdFlip=0.002), pixels={"a.vulkan": test})
+            self.assertEqual((rc, case["status"], case["reason"], case["thresholdFlip"]), (1, "FAIL", "over-threshold", 0.002), log)
+            self.assertNotIn("flipWithoutOneStep", case)
+
+    def test_the_reference_goes_together_with_the_other_rules(self):
+        step = {"a.vulkan": bytes([254, 255, 255, 255]) * 16}
+        own = render_case("a.vulkan", thresholdFlip=0.002)
+        rc, case, log = self.one({**self.RULE, "ignoreOneStep": True}, own, pixels=step)
+        self.assertEqual((rc, case["status"], case["flipWithoutOneStep"], case["oneStepShare"]), (0, "PASS", 0.0, 1.0), log)
+        rc, case, log = self.one({**self.RULE, "thresholdFlip": 0.004, "measuredFlip": 0.0039}, own, pixels=step)
+        self.assertEqual((rc, case["status"], case["thresholdFlip"]), (0, "PASS", 0.004), log)
+
+    def test_a_reference_without_a_reason_or_a_file_is_an_error(self):
+        bad = [({"refReason": None}, "'ref' needs a 'refReason'"), ({"refReason": " "}, "'ref' needs a 'refReason'"),
+               ({"ref": None}, "'refReason' needs a 'ref'"), ({"ref": 1}, "'ref' must be a string"),
+               ({"ref": "../ref/nope.png"}, "'../ref/nope.png' does not exist"), ({"ref": "../ref"}, "'../ref' does not exist"),
+               ({"ref": "ref.png"}, "'ref.png' is the case's own reference"), ({"thresholdReason": None}, "thresholdReason"),
+               ({"measuredFlip": None}, "measuredFlip"), ({"measuredFlip": 0.01}, "not over")]
+        for change, message in bad:
+            rule = {k: v for k, v in {**self.RULE, **change}.items() if v is not None}
+            for identity in (None, self.LAVAPIPE):  # the file is checked on every adapter
+                rc, _, log = self.one(rule, identity=identity)
+                self.assertEqual(rc, 2, (change, log))
+                self.assertIn(message, log)
+        no_ref = {k: v for k, v in render_case("a.vulkan", hashOnly=True).items()
+                  if k not in ("ref", "thresholdFlip", "thresholdReason")}
+        rc, _, log = self.one(self.RULE, no_ref)
+        self.assertEqual(rc, 2, log)
+        self.assertIn("the case has no reference", log)
+
+
 class AnimationCaseKeysTest(unittest.TestCase):
     """plan F4 Task 1: "time", "animations", "d3d11FeatureLevel", "set" (validated; passed to headless)."""
 

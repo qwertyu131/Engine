@@ -64,7 +64,7 @@ class RulesTest(unittest.TestCase):
     def test_only_proven_larger_differences_have_a_wider_threshold(self):
         wider = {k: o for k, o in RULES["overrides"].items() if "thresholdFlip" in o}
         ignored = {k: o for k, o in RULES["overrides"].items() if o.get("ignoreOneStep")}
-        self.assertEqual((len(wider), len(ignored), len(RULES["overrides"])), (5, 58, 63))
+        self.assertEqual((len(wider), len(ignored), len(RULES["overrides"])), (5, 58, 64))
         for key, o in wider.items():
             self.assertIn("anisotropic filtering", o["thresholdReason"], key)
             self.assertIn("golden_anisotropy.py", o["thresholdReason"], key)
@@ -94,6 +94,15 @@ class MetalTest(unittest.TestCase):
     def test_parts_have_metal_cases(self):
         parts = [gl.phase_part("f08", f"{k}/2", "metal") for k in (1, 2)]
         self.assertEqual(sorted(sum(parts, [])), sorted(c["name"] for c in gl.backend_cases("f08", "metal")))
+
+    def test_the_effects_scenes_use_their_common_references(self):
+        """Plan F12 Task 11a-2: their own Vulkan references show the filter of the NVIDIA driver."""
+        other = {k: o["ref"] for k, o in RULES["overrides"].items() if "ref" in o}
+        self.assertEqual(other, {f"f08:sg.{n}.vulkan": f"../ref/f08/sg.{n}.png" for n in range(5)})
+        cases = {c["name"]: c for c in gl.vulkan_cases("f08")}
+        for n in range(5):
+            self.assertEqual(cases[f"sg.{n}.vulkan"]["ref"], f"../ref/f08/sg.{n}.vulkan.png")
+        self.assertEqual(set(RULES["overrides"]["f08:sg.0.vulkan"]), {"ref", "refReason", "measuredFlip", "thresholdReason"})
 
 
 class VerdictTest(unittest.TestCase):
