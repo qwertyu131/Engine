@@ -44,7 +44,13 @@ if(NOT TARGET eng_steam_audio)
     target_include_directories(eng_steam_audio SYSTEM PUBLIC "${sa}" "${sa_config}"
                                PRIVATE "${flatbuffers_SOURCE_DIR}/include" "${pffft_SOURCE_DIR}")
     target_compile_definitions(eng_steam_audio PRIVATE IPL_DISABLE_SOFA)
-    target_precompile_headers(eng_steam_audio PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${sa_config}/eng_prefix.h>")
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
+        # Not precompiled: with the flag below Clang 20 then reads functions of <random> later, when its built-in __is_signed hides
+        # the one of libstdc++.
+        target_compile_options(eng_steam_audio PRIVATE -include "${sa_config}/eng_prefix.h")
+    else()
+        target_precompile_headers(eng_steam_audio PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${sa_config}/eng_prefix.h>")
+    endif()
     set_target_properties(eng_steam_audio PROPERTIES CXX_STANDARD 14 CXX_EXTENSIONS ON)
 
     add_library(eng_pffft STATIC EXCLUDE_FROM_ALL "${pffft_SOURCE_DIR}/pffft.c" "${pffft_SOURCE_DIR}/pffft_common.c")
