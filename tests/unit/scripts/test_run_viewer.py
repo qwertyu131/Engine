@@ -157,15 +157,15 @@ class MacTest(unittest.TestCase):
         with mock.patch.object(sys, "platform", "darwin"):
             self.rv = load()
 
-    def main(self, check):
+    def main(self, check, log="viewer: backend not available: no device\n", exit_code=3, expected=77):
         commands, out = [], io.StringIO()
 
         class Viewer:
-            pid, returncode = 1, 3
+            pid, returncode = 1, exit_code
 
             def __init__(self, cmd, **_kwargs):
                 commands.append(cmd)
-                self.stdout = io.StringIO("viewer: backend not available: no device\n")
+                self.stdout = io.StringIO(log)
 
             def wait(self, timeout):
                 pass
@@ -173,7 +173,7 @@ class MacTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work, mock.patch.object(self.rv.subprocess, "Popen", Viewer), \
                 contextlib.redirect_stdout(out):
             code = self.rv.main(["--viewer", "viewer", "--backend", "metal", "--check", check, "--work", work])
-        self.assertEqual(code, self.rv.SKIP)
+        self.assertEqual(code, expected, out.getvalue())
         return commands, out.getvalue()
 
     def test_the_input_is_a_script(self):
@@ -188,6 +188,14 @@ class MacTest(unittest.TestCase):
             commands, out = self.main(check)
             self.assertEqual(commands, [])
             self.assertRegex(out, r"^SKIP: .*macOS")
+
+    def test_resize_takes_the_height_that_the_screen_leaves(self):
+        # AppKit makes no window higher than the screen: 1280x656 on the 1024 x 768 screen of a runner (run 52704691935).
+        log = "".join(f"viewer: frame {n} script: {step}\n" for n, step in (
+            (0, "client 800x600"), (12, "client 1x1"), (24, "minimised client 0x0"), (36, "restored, client 1x1"), (48, "client {}")))
+        for size, code in (("1280x720", 0), ("1280x656", 0), ("1280x1", 1), ("1280x721", 1), ("800x656", 1)):
+            with self.subTest(size):
+                self.main("resize", log.format(size) + "viewer: validation messages: 0\n", 0, code)
 
 
 class KeyNamesTest(unittest.TestCase):

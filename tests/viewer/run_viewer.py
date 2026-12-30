@@ -13,7 +13,8 @@ Checks:
             the timeout, the screenshot is written under that non-ASCII path with spaces, and its cube centre
             (400, 300) is not the background (51, 51, 51).
     resize  `--script resize --frames 60` exits 0 (validation errors would be exit 4); the log shows every
-            script step with the client size the window really got, including 1x1 and minimised (0x0).
+            script step with the client size the window really got, including 1x1 and minimised (0x0). On macOS the last
+            height may be that of the screen instead of 720.
     ui      two runs with r.Viewer.ShowUI=0 / 1: the probe (200, 18) on the first panel's title bar (fixed
             position, where the cube never is) is the background with the UI off and differs from it with
             the UI on.
@@ -1897,10 +1898,12 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         # A Wayland window does not learn that it is minimised, and nothing can restore it (Window.h).
         minimised = "1x1" if WAYLAND else "0x0"
+        # macOS makes no window higher than the screen (Window.h: the OS may clamp the size).
+        height = next((h for h in re.findall(r"script: client 1280x(\d+)\n", out) if MACOS and 1 < int(h) < 720), "720")
         for needle in ("script: client 800x600", "script: client 1x1", f"script: minimised client {minimised}",
-                       "script: restored", "script: client 1280x720", "validation messages: 0"):
+                       "script: restored", f"script: client 1280x{height}\n", "validation messages: 0"):
             if needle not in out:
-                print(f"FAIL: '{needle}' not in the viewer log")
+                print(f"FAIL: '{needle.strip()}' not in the viewer log")
                 return 1
         return 0
 
