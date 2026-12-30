@@ -270,6 +270,11 @@ std::expected<void, std::string> Job::toMsl(CompileResult& out) {
         r.targetBinding = {{"mslIndex", index}};
     }
     out.text = msl.compile();
+    // SPIRV-Cross writes powr, which is NaN for a negative base. The other targets compute pow(x, 2.0) of the shaders as
+    // x * x (KHR_materials_ior with ior 0 has the base -1), and Metal's pow gives that value too. For a positive base the two agree.
+    for (size_t at = out.text.find("powr("); at != std::string::npos; at = out.text.find("powr(", at)) {
+        out.text.erase(at + 3, 1);
+    }
     return {};
 }
 
