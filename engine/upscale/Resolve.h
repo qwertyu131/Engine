@@ -43,7 +43,8 @@ std::string dlssGpu();
 std::string dlssDriver(uint32_t major, uint32_t minor); // 0, 0: NGX did not say which
 std::string failedToStart(Kind kind, std::string_view sdkResult);
 std::string notChecked();                                            // see Provider::quickReason
-std::string failedToRender(Kind kind, std::string_view sdkResult);   // it was started; the frame or the size failed
+// It was started; the frame or the size failed. A text that says the name of the upscaler itself gets it only once.
+std::string failedToRender(Kind kind, std::string_view sdkResult);
 } // namespace reason
 
 } // namespace eng::upscale

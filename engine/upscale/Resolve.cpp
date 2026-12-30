@@ -164,6 +164,16 @@ std::string notChecked() {
     return "not checked";
 }
 std::string failedToRender(Kind kind, std::string_view sdkResult) {
+    // The adapters begin their errors with the name themselves: "FSR: ..." or a whole sentence.
+    if (const std::string_view who = name(kind); sdkResult.starts_with(who)) {
+        const std::string_view rest = sdkResult.substr(who.size());
+        if (rest.starts_with(' ')) {
+            return std::string(sdkResult);
+        }
+        if (rest.starts_with(": ")) {
+            sdkResult = rest.substr(2);
+        }
+    }
     return std::format("{} failed: {}", name(kind), sdkResult);
 }
 

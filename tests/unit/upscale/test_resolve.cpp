@@ -236,6 +236,11 @@ TEST_CASE("the other reasons") {
     CHECK(reason::notChecked() == "not checked");
     CHECK(reason::failedToRender(Kind::Dlss, "result -5") == "DLSS failed: result -5");
     CHECK(reason::failedToStart(Kind::Xess, "result -5") == "XeSS failed to start: result -5");
+    // The adapters begin their errors with the name of the upscaler: it stands there once.
+    CHECK(reason::failedToRender(Kind::Fsr, "FSR: the dispatch: runtime error") == "FSR failed: the dispatch: runtime error");
+    CHECK(reason::failedToRender(Kind::Xess, "XeSS failed to start: unsupported device") == "XeSS failed to start: unsupported device");
+    CHECK(reason::failedToRender(Kind::Dlss, "DLSS does not offer this quality at 8 x 8") == "DLSS does not offer this quality at 8 x 8");
+    CHECK(reason::failedToRender(Kind::Fsr, "FSRX: no") == "FSR failed: FSRX: no");
 }
 
 TEST_CASE("MetalFX is off with the platform reason, FSR1 is on") {

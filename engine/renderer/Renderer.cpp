@@ -1202,7 +1202,9 @@ Result<void> Renderer::finish() {
         m.uiOpen = false;
     }
 #endif
-    m.finalUpscalers = m.upscalerInfos(false);
+    std::array<bool, 6> checked{};
+    const upscale::StatusSet known = m.upscaler->known(checked); // no probe: it would start an SDK that nobody asked for
+    m.finalUpscalers = m.upscalerInfos(known, checked);
     for (UpscalerInfo& u : m.finalUpscalers) {
         u.active = false;
     }

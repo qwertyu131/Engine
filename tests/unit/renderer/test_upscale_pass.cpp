@@ -1,9 +1,11 @@
 // The upscalers in the renderer (plan F9 Task 8): r.Upscaler.*, the order of the passes, the states, what an upscaler gets, the
-// fallbacks, the mip bias. The SDKs are replaced by an exact upscaler (../upscale/Averager.h); no test here starts a real one.
+// fallbacks, the mip bias. The SDKs are replaced by an exact upscaler (../upscale/Averager.h); only the suite
+// renderer.upscaler_sdks starts the real ones.
 //
 //   renderer_upscale_pass_tests --backend=vulkan|d3d11|d3d11-fl10_0|d3d12 [doctest options]
 //                               (ctest unit.renderer.upscale_pass.<backend>; the suite renderer.prepared_device needs Vulkan
-//                               and is unit.renderer.prepared_device)
+//                               and is unit.renderer.prepared_device; the suite renderer.upscaler_sdks starts the real SDKs of
+//                               the build and is unit.renderer.upscaler_sdks.<backend>, only in a build with one)
 // Its own process: it sets cvars at Console in the process-wide registry and puts the pinned values back.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "FacadeTestUtil.h"
@@ -12,6 +14,7 @@
 #include "DirectScene.h"
 #include "FakeDevice.h"
 #include "RendererTestMain.h"
+#include "core/Log.h"
 #include "renderer/GpuModel.h"
 #include "renderer/Jitter.h"
 #include "renderer/RenderSettings.h"
@@ -690,6 +693,102 @@ TEST_CASE("DLSS is probed only when the mode or the host asks for it") {
     done(h);
 }
 
+TEST_CASE("the end of a renderer probes nothing") {
+    const FakeSdks sdks;
+    for (const char* mode : {"None", "FSR1"}) {
+        CAPTURE(mode);
+        const Cvars cvars{{"r.Upscaler.Mode", mode}, {"r.Upscaler.Quality", "Performance"}};
+        Fixture f = open(sample("Box"));
+        frame(f);
+        done(f);
+        CHECK(std::ranges::count(g_sdk.probes, 0u) == 6);
+        const std::vector<eng::UpscalerInfo> all = f.r->upscalers(true); // what was known at the end
+        CHECK(info(all, "FSR1").available);
+        CHECK(info(all, "XeSS").reason == "not checked");
+        CHECK(!info(all, "XeSS").checked);
+        CHECK(std::ranges::count(g_sdk.probes, 0u) == 6);
+    }
+}
+
+TEST_CASE("another version of FSR gets a new chance") {
+    if (t0()) {
+        return;
+    }
+    FakeSdks sdks;
+    sdks.providers[0].probe = [](eng::rhi::IDevice&, const up::Options& o) {
+        ++g_sdk.probes[size_t(up::Kind::Fsr)];
+        up::Status s;
+        s.available = o.fsrVersion == "Analytic";
+        (s.available ? s.provider : s.reason) = s.available ? "FSR 3.1.6" : "FSR failed to start: no such version";
+        return s;
+    };
+    Cvars cvars{{"r.Upscaler.Mode", "FSR"}, {"r.Upscaler.Quality", "Performance"}, {"r.Upscaler.FSR.Version", "2"}};
+    Fixture f = open(sample("Box"));
+    CHECK(frame(f).renderWidth == kSize);
+    CHECK(info(f.r->upscalers(), "FSR").reason == "FSR failed to start: no such version");
+    const uint32_t probes = g_sdk.probes[size_t(up::Kind::Fsr)];
+    frame(f);
+    cvars.set("r.Upscaler.DLSS.Preset", "Default"); // not of FSR
+    frame(f);
+    CHECK(g_sdk.probes[size_t(up::Kind::Fsr)] == probes);
+    cvars.set("r.Upscaler.FSR.Version", "Analytic");
+    CHECK(frame(f).renderWidth == kSize / 2);
+    CHECK(info(f.r->upscalers(), "FSR").active);
+    done(f);
+}
+
+// The mask is a flag of the context of XeSS: with and without it in turn would drop the history each time.
+TEST_CASE("upscale pass: once there is a mask, every frame has one") {
+    struct Null final : up::IUpscaler {
+        up::Kind kind() const override { return up::Kind::Xess; }
+        eng::Result<up::Size> optimalRenderSize(up::Quality q, up::Size o) override { return up::renderSize(q, o); }
+        eng::Result<void> configure(up::Quality, up::Size) override { return {}; }
+        eng::Result<void> record(eng::rhi::ICommandList&, const up::Frame& f) override {
+            masks.push_back(f.reactive);
+            return {};
+        }
+        std::vector<eng::rhi::TextureHandle> masks;
+    };
+    eng::test::FakeDevice device;
+    TransientPool pool(device);
+    auto upscaler = std::make_unique<Null>();
+    const Null& seen = *upscaler;
+    auto pass = must(UpscalePass::create(device, std::move(upscaler)));
+    const eng::rhi::TextureHandle c = device.texture("c"), z = device.texture("z"), m = device.texture("m"), r = device.texture("r");
+    const auto run = [&](bool mask) {
+        eng::rhi::ResourceState cs = eng::rhi::ResourceState::RenderTarget, zs = eng::rhi::ResourceState::DepthWrite, ms = cs, rs = cs;
+        FrameGraph graph(device, pool);
+        UpscalerInputs in;
+        in.color = graph.import("c", c, &cs);
+        in.depth = graph.import("z", z, &zs);
+        in.motion = graph.import("m", m, &ms);
+        if (mask) {
+            in.reactive = graph.import("r", r, &rs);
+        }
+        in.renderSize = {32, 32};
+        in.outputSize = {64, 64};
+        const FgTexture out = must(pass->addPass(graph, in));
+        graph.raw("reader", [](FgContext&) -> eng::Result<void> { return {}; }).read(out).sideEffect();
+        device.log.clear();
+        REQUIRE(graph.execute(device).has_value());
+        pool.endFrame();
+        return seen.masks.back();
+    };
+    const auto cleared = [&] { return std::ranges::count(device.log, "begin color no reactive Clear Store (0,0,0,0)"); };
+    REQUIRE(pass->configure(up::Quality::Performance, {64, 64}).has_value());
+    CHECK(!run(false)); // an opaque scene never pays for it
+    CHECK(cleared() == 0);
+    CHECK(run(true) == r);
+    CHECK(cleared() == 0);
+    const eng::rhi::TextureHandle zero = run(false); // the BLEND node was hidden
+    CHECK(bool(zero));
+    CHECK(!(zero == r));
+    CHECK(cleared() == 1);
+    CHECK(run(true) == r);
+    REQUIRE(pass->configure(up::Quality::Quality, {64, 64}).has_value()); // a new history anyway
+    CHECK(!run(false));
+}
+
 TEST_CASE("the options of the cvars") {
     if (t0()) {
         return;
@@ -931,6 +1030,15 @@ TEST_CASE("bloom after FSR1 keeps the light of a small highlight") {
 
 TEST_SUITE("renderer.prepared_device") {
 
+TEST_CASE("prepared device: it has what every SDK of the build needs") {
+    const std::vector<eng::rhi::IVulkanNeeds*> needs = upscalerNeeds(up::Mode::None, true);
+    const Device dev(needs);
+    for (eng::rhi::IVulkanNeeds* const n : needs) {
+        CAPTURE(std::string(n->name()));
+        CHECK(dev.d->foreign()->vulkanNeedsMissing(n->name()) == "");
+    }
+}
+
 // The real providers: the device gets what the SDKs of this build need, and no SDK is started.
 TEST_CASE("prepared device: same pixels") {
     REQUIRE(bool(g_desc.backend == eng::rhi::Backend::Vulkan));
@@ -947,3 +1055,89 @@ TEST_CASE("prepared device: same pixels") {
 }
 
 } // TEST_SUITE
+
+#if ENG_TEST_UPSCALE_FSR || ENG_TEST_UPSCALE_DLSS || ENG_TEST_UPSCALE_XESS // tests/unit/CMakeLists.txt
+TEST_SUITE("renderer.upscaler_sdks") {
+
+// Every SDK of the build in one renderer, one after the other and back. DLSS makes NVIDIA's driver contact NVIDIA
+// (decision D14 of the plan), so this is one case and one process for each backend. The images are judged by
+// scripts/upscaler_check.py; here they only have to look like the native one.
+TEST_CASE("the real SDKs through the facade") {
+    std::vector<std::string> warnings; // of our side of FSR and XeSS: their debug checkers write to the log
+    eng::log::setSink([&](eng::log::Level level, std::string_view text) {
+        std::printf("[%s] %s\n", std::string(eng::log::levelName(level)).c_str(), std::string(text).c_str());
+        if (level >= eng::log::Level::Warn) {
+            warnings.emplace_back(text);
+        }
+    });
+    struct Restore {
+        ~Restore() { eng::log::setSink({}); }
+    } restore;
+    const bool d3d11 = g_desc.backend == eng::rhi::Backend::D3D11;
+    struct Sdk {
+        const char* mode;
+        std::string reason; // why it is off
+    };
+    const Sdk all[] = {
+#if ENG_TEST_UPSCALE_FSR
+        {"FSR", d3d11 ? "the AMD FSR SDK 2.4 has no D3D11 backend" : ""},
+#endif
+#if ENG_TEST_UPSCALE_DLSS
+        {"DLSS", ""},
+#endif
+#if ENG_TEST_UPSCALE_XESS
+        {"XeSS", d3d11 ? "XeSS on D3D11 needs an Intel Arc GPU" : ""},
+#endif
+    };
+    Cvars cvars{{"r.Upscaler.Mode", "None"}, {"r.Upscaler.Quality", "Performance"}, {"r.Upscaler.FrameTimeMs", "16.667"}};
+    g_desc.prepareUpscalers = true;
+    g_desc.gpuValidation = false; // it would instrument the shaders of the SDKs (Global Constraints of the plan)
+    Fixture f = open(sample("AlphaBlendModeTest")); // with a reactive mask
+    // The saturated colour of open() is out of the range of the tonemap operator, and the HDR path does not give it back (F8).
+    REQUIRE(f.r->settings().set("r.Background.Color", "0.2,0.4,0.3"));
+    f.camera.znear = 0.1f; // the debug checker of FSR calls the one of the fit camera too low
+    f.r->setCamera(f.camera);
+    const eng::Image native = render(f);
+    const auto difference = [&](const eng::Image& image) { // mean of the colour channels; the alpha of an upscaler counts as 1
+        double sum = 0;
+        for (size_t i = 0; i < image.rgba8.size(); ++i) {
+            sum += i % 4 == 3 ? 0 : std::abs(int(image.rgba8[i]) - int(native.rgba8[i]));
+        }
+        return sum / double(image.rgba8.size() / 4 * 3);
+    };
+    for (int round = 0; round < 2; ++round) {
+        for (const Sdk& sdk : all) {
+            CAPTURE(round);
+            CAPTURE(std::string(sdk.mode));
+            cvars.set("r.Upscaler.Mode", sdk.mode);
+            for (int i = 0; i < 31; ++i) {
+                frame(f);
+            }
+            const eng::Image image = render(f);
+            const std::vector<eng::UpscalerInfo> infos = f.r->upscalers();
+            const eng::UpscalerInfo& now = info(infos, sdk.mode);
+            CHECK(now.reason == sdk.reason);
+            CHECK(now.active == sdk.reason.empty());
+            CHECK(now.provider.starts_with(sdk.reason.empty() ? sdk.mode : ""));
+            CHECK(f.r->frameStats().renderWidth == (sdk.reason.empty() ? kSize / 2 : kSize));
+            const double off = difference(image);
+            MESSAGE(sdk.mode, ": ", now.provider, now.reason, ", mean difference from native ", off);
+            CHECK(off < 6.0);
+            cvars.set("r.Upscaler.Quality", "Quality"); // another size while frames are in flight
+            frame(f);
+            frame(f);
+            cvars.set("r.Upscaler.Quality", "Performance");
+        }
+    }
+    cvars.set("r.Upscaler.Mode", "None");
+    CHECK(render(f).rgba8 == native.rgba8);
+    done(f);
+    for (const std::string& w : warnings) {
+        const bool expected = w.starts_with("r.Upscaler.Mode: ") || // the reasons above
+                              w.starts_with("vulkan validation: caused by the shaders of the AMD FSR SDK");
+        CHECK_MESSAGE(expected, w);
+    }
+}
+
+} // TEST_SUITE
+#endif

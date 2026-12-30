@@ -87,6 +87,7 @@ Result<FgSize> UpscalePass::configure(Quality quality, FgSize output) {
         return std::unexpected(r.error());
     }
     configured_ = {quality, output, fg(*size)};
+    masked_ = false; // a new history in any case
     return configured_->render;
 }
 
@@ -97,13 +98,21 @@ Result<FgTexture> UpscalePass::addPass(FrameGraph& graph, const UpscalerInputs& 
     TextureDesc td = postTexture(in.outputSize, Format::RGBA16_FLOAT);
     td.usage = td.usage | TextureUsage::Storage | TextureUsage::CopyDst; // Upscaler.h Frame::output
     const FgTexture output = graph.create("upscaled color", td);
-    FgPassBuilder pass = graph.raw(std::string("upscale ") + std::string(upscale::kindName(kind())), [this, in, output](FgContext& c) -> Result<void> {
+    // XeSS makes its context again, without the history, when the mask comes or goes (xess/Xess.cpp). So a scene whose last BLEND
+    // draw was hidden goes on with an empty mask; one that never had such a draw pays nothing.
+    FgTexture reactive = in.reactive;
+    if (!reactive && masked_) {
+        reactive = graph.create("no reactive", postTexture(in.renderSize, Format::R8_UNORM));
+        graph.raster("no reactive", [](FgContext&) -> Result<void> { return {}; }).color(reactive, FgLoad::Clear, {});
+    }
+    masked_ = bool(reactive);
+    FgPassBuilder pass = graph.raw(std::string("upscale ") + std::string(upscale::kindName(kind())), [this, in, output, reactive](FgContext& c) -> Result<void> {
         upscale::Frame f;
         f.color = c.texture(in.color);
         f.depth = c.texture(in.depth);
         f.motion = c.texture(in.motion);
-        if (in.reactive) {
-            f.reactive = c.texture(in.reactive);
+        if (reactive) {
+            f.reactive = c.texture(reactive);
         }
         f.output = c.texture(output);
         f.jitterPixels = in.jitterPixels;
@@ -132,8 +141,8 @@ Result<FgTexture> UpscalePass::addPass(FrameGraph& graph, const UpscalerInputs& 
         return {};
     });
     pass.use(in.color, FgAccess::ComputeRead).use(in.depth, FgAccess::ComputeRead).use(in.motion, FgAccess::ComputeRead);
-    if (in.reactive) {
-        pass.use(in.reactive, FgAccess::ComputeRead);
+    if (reactive) {
+        pass.use(reactive, FgAccess::ComputeRead);
     }
     pass.use(output, FgAccess::ComputeWrite);
     return output;
@@ -190,8 +199,9 @@ void UpscalerChoice::readOptions() {
     for (const upscale::Provider& p : upscale::providers()) {
         if (!sameOptions(p.kind, options_, now)) {
             failures_[size_t(p.kind)].reset();
-            if (probed_[size_t(p.kind)].available) {
-                done_[size_t(p.kind)] = false; // its provider text can depend on them
+            // Its provider text can depend on them, and whether a GPU has a version of FSR.
+            if (probed_[size_t(p.kind)].available || (p.kind == Kind::Fsr && options_.fsrVersion != now.fsrVersion)) {
+                done_[size_t(p.kind)] = false;
             }
         }
     }
@@ -219,6 +229,10 @@ upscale::StatusSet UpscalerChoice::report(bool probeAll, std::array<bool, 6>& ch
             }
         }
     }
+    return known(checked);
+}
+
+upscale::StatusSet UpscalerChoice::known(std::array<bool, 6>& checked) const {
     checked = done_;
     return effective();
 }

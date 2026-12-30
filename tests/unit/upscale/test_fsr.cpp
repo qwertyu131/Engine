@@ -369,6 +369,24 @@ TEST_CASE("fsr: a frame time in seconds is reported") { // the debug checker is 
     CHECK_MESSAGE(messages.front().find("frameTimeDelta") != std::string::npos, messages.front());
 }
 
+TEST_CASE("fsr: a message of the debug checker is logged once") { // the SDK repeats it with every frame
+    LogCapture log;
+    const auto device = makeDevice(fsr());
+    const auto upscaler = make(*device);
+    Changed close(*upscaler, [](Frame& f) { f.znear = 0.001f; }); // a glTF scene of a few centimetres
+    Run r;
+    r.output = {640, 360};
+    r.frames = 8;
+    must(run(*device, close, r));
+    std::vector<std::string> messages = log.with("FSR:");
+    REQUIRE(messages.size() == 1);
+    CHECK_MESSAGE(messages.front().find("cameraNear") != std::string::npos, messages.front());
+    r.output = {320, 200}; // another context: once more
+    must(run(*device, close, r));
+    messages = log.with("FSR:");
+    CHECK(messages.size() == 2);
+}
+
 TEST_CASE("fsr: the validation layer") {
     // On Vulkan the shaders of SDK 2.4.0 declare 32-bit formats for storage images of other formats (T5-Q1 in the plan). The
     // RHI counts that one warning apart and logs it once. Nothing else may come: not in the frames, at a change of size, or

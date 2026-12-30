@@ -50,6 +50,9 @@ With the validation layer on, this gives the warning `Undefined-Value-StorageIma
 was created for FSR the RHI logs it once, counts it apart and goes on. Every other message still fails the frame, and so does
 this one on any other device.
 
+With a validation or debug layer on, the SDK also checks its inputs and writes to the log, each message once per context. The
+message "cameraNear value is very low" is normal for a small glTF scene: the near plane follows the size of the scene.
+
 ## XeSS: versions and GPUs
 
 The DLL of the XeSS SDK 3.0.2 calls itself 2.0.2, and so does our status text. On a GPU of another vendor than Intel the SDK runs

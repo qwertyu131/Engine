@@ -34,7 +34,7 @@ public:
         VkPhysicalDeviceFeatures2 supported{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &address_};
         vkGetPhysicalDeviceFeatures2(static_cast<VkPhysicalDevice>(physicalDevice), &supported);
         if (!address_.bufferDeviceAddress) {
-            return std::unexpected(Error{3, "DLSS: the GPU has no bufferDeviceAddress"});
+            return std::unexpected(Error{3, "the GPU or its driver lacks bufferDeviceAddress"});
         }
         address_ = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
         address_.bufferDeviceAddress = VK_TRUE;

@@ -190,7 +190,7 @@ public:
     // Which upscalers work on this device: FSR1, FSR, DLSS, XeSS, MetalFX. Asking whether DLSS works makes NVIDIA's driver
     // contact NVIDIA; that happens only when r.Upscaler.Mode is DLSS or Auto, or with `checkAll`. Otherwise its entry has
     // checked = false, unless the reason is known without it. An upscaler that failed in a frame is not available any more. Not
-    // inside a frame. After finish() the last answer.
+    // inside a frame. After finish() what was known by then: checked = false for the others.
     std::vector<UpscalerInfo> upscalers(bool checkAll = false) const;
 
     // --- frames -----------------------------------------------------------------------------------------------------------

@@ -33,6 +33,7 @@ private:
     std::unique_ptr<upscale::IUpscaler> upscaler_;
     std::optional<std::string> error_;
     bool fresh_ = true; // no frame yet: there is no history
+    bool masked_ = false; // a frame since configure() had a reactive mask: every later one gets one too
     struct Configured {
         upscale::Quality quality;
         FgSize output, render;
@@ -41,7 +42,7 @@ private:
 };
 
 // What a Vulkan device needs so that `mode` works; with `prepare`, or for Auto, so that every mode can be set later. Empty for
-// None, FSR1 and MetalFX. It starts no SDK.
+// None, FSR1 and MetalFX. It starts no SDK, but the device loads libxess.dll, which knows what XeSS needs.
 std::vector<rhi::IVulkanNeeds*> upscalerNeeds(upscale::Mode mode, bool prepare);
 
 // The upscaler of one renderer. It probes an SDK only when the mode asks for it (DLSS makes NVIDIA's driver use the network,
@@ -70,6 +71,8 @@ public:
     // The same without the network (upscale::Provider::quickReason) for what the mode does not ask for. `checked`: false where
     // only a probe can tell. With `probeAll` everything is probed.
     upscale::StatusSet report(bool probeAll, std::array<bool, 6>& checked);
+    // What is known by now: it probes nothing.
+    upscale::StatusSet known(std::array<bool, 6>& checked) const;
 
 private:
     struct Failure {

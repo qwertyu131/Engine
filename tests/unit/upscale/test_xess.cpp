@@ -247,12 +247,12 @@ TEST_CASE("xess: responsive mask") {
     CHECK(device->validationErrorCount() == 0);
 }
 
-// The needs of FSR are in the feature chain too. Not those of DLSS: asking them starts NGX, which only its own tests may do
-// (decision D14 of the plan).
-TEST_CASE("xess: a device for FSR and XeSS") {
+// The device of RendererDesc::prepareUpscalers: the needs of every SDK of the build, in the order of providers(). Those of DLSS
+// are a list, so NGX is not started (decision D14 of the plan).
+TEST_CASE("xess: a device for every upscaler") {
     std::vector<rhi::IVulkanNeeds*> needs;
     for (const Provider& p : providers()) {
-        if (p.kind == Kind::Dlss || !onVulkan()) {
+        if (!onVulkan()) {
             continue;
         }
         if (rhi::IVulkanNeeds* n = p.vulkanNeeds()) {
@@ -262,6 +262,10 @@ TEST_CASE("xess: a device for FSR and XeSS") {
     rhi::DeviceDesc d = deviceDesc();
     d.vulkanNeeds = needs;
     const auto device = must(rhi::createDevice(d));
+    for (rhi::IVulkanNeeds* const n : needs) {
+        CAPTURE(std::string(n->name()));
+        CHECK(device->foreign()->vulkanNeedsMissing(n->name()) == "");
+    }
     const auto upscaler = make(*device);
     Run r;
     r.quality = Quality::Performance;

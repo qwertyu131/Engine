@@ -293,10 +293,15 @@ std::string quickReason(rhi::IDevice& device) {
     if (!device.foreign()) {
         return reason::failedToStart(Kind::Dlss, "the backend has no access for native code");
     }
-    if (caps.backend == rhi::Backend::Vulkan && !device.foreign()->vulkanNeedsMissing(kDlssNeeds).empty()) {
+    const std::string missing = caps.backend == rhi::Backend::Vulkan ? device.foreign()->vulkanNeedsMissing(kDlssNeeds) : std::string();
+    if (missing == rhi::kVulkanNeedsNotRequested) {
         return reason::vulkanNeedsMissing(Kind::Dlss);
     }
-    return caps.vendorId == kNvidia ? std::string() : reason::dlssGpu();
+    if (caps.vendorId != kNvidia) { // before what the GPU lacks: the extensions exist on NVIDIA only
+        return reason::dlssGpu();
+    }
+    // The advice of the first text would be wrong for a GPU or driver that lacks something.
+    return missing.empty() ? std::string() : reason::failedToStart(Kind::Dlss, missing);
 }
 
 // Why DLSS is off on this device; empty when it is on. NGX is asked once per device: each answer can make the driver contact

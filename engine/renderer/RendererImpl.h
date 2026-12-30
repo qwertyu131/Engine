@@ -472,6 +472,9 @@ struct Renderer::Impl {
         }
         std::array<bool, 6> checked{};
         const upscale::StatusSet set = upscaler->report(checkAll, checked);
+        return upscalerInfos(set, checked);
+    }
+    std::vector<UpscalerInfo> upscalerInfos(const upscale::StatusSet& set, const std::array<bool, 6>& checked) const {
         std::vector<UpscalerInfo> out;
         for (const upscale::Kind k : {upscale::Kind::Fsr1, upscale::Kind::Fsr, upscale::Kind::Dlss, upscale::Kind::Xess,
                                       upscale::Kind::MetalFx}) {

@@ -16,6 +16,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -35,9 +36,19 @@ std::string utf8(const wchar_t* text) {
     return out;
 }
 
-// The SDK gives no user pointer, so the messages of every context go to the log.
+std::mutex g_messageMutex;
+std::set<std::string> g_messages; // logged since the last context was made
+
+// The SDK gives no user pointer, so the messages of every context go to the log. Its debug checker repeats a message with every
+// frame, e.g. the one about a low cameraNear, which a small glTF scene has: each is logged once after a context was made.
 void logMessage(uint32_t type, const wchar_t* message) {
     const std::string text = message ? utf8(message) : std::string();
+    {
+        const std::scoped_lock lock(g_messageMutex);
+        if (!g_messages.insert(text).second) {
+            return;
+        }
+    }
     if (type == FFX_API_MESSAGE_TYPE_ERROR) {
         ENG_LOG_ERROR("FSR: {}", text);
     } else {
@@ -154,6 +165,10 @@ public:
     static std::expected<std::shared_ptr<Context>, std::string> create(const FsrApi& api, std::shared_ptr<FsrBackend> backend,
                                                                        uint64_t versionId, Size render, Size output,
                                                                        bool infiniteFar) {
+        {
+            const std::scoped_lock lock(g_messageMutex);
+            g_messages.clear();
+        }
         std::shared_ptr<Context> c(new Context(api, std::move(backend)));
         c->override_.header.type = FFX_API_DESC_TYPE_OVERRIDE_VERSION;
         c->override_.header.pNext = c->backend_->contextDesc();

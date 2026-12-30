@@ -55,6 +55,17 @@ std::unique_ptr<IUpscaler> make(rhi::IDevice& device, const Options& options = {
     return must(dlss().create(device, options));
 }
 
+// The needs of DLSS on a GPU that lacks something.
+class RefusedNeeds final : public rhi::IVulkanNeeds {
+public:
+    std::string_view name() const override { return "DLSS"; }
+    Result<std::vector<std::string>> instanceExtensions() override { return std::vector<std::string>{}; }
+    Result<std::vector<std::string>> deviceExtensions(void*, void*) override {
+        return std::unexpected(Error{3, "the GPU or its driver lacks bufferDeviceAddress"});
+    }
+    Result<void> patchFeatures(void*, void*, void**) override { return {}; }
+};
+
 } // namespace
 
 TEST_SUITE("upscale.dlss") {
@@ -406,6 +417,21 @@ TEST_CASE("dlss: a device that DLSS cannot use is refused before NGX starts") {
         desc.d3d11FeatureLevelCap = 0xa000;
         check("DLSS needs feature level 11_0");
     }
+}
+
+TEST_CASE("dlss: a missing feature is a reason") { // the advice to set the mode earlier would be wrong here
+    if (deviceDesc().backend != Backend::Vulkan) {
+        return;
+    }
+    RefusedNeeds lack;
+    rhi::IVulkanNeeds* const needs = &lack;
+    rhi::DeviceDesc desc = deviceDesc();
+    desc.vulkanNeeds = {&needs, 1};
+    const auto device = must(rhi::createDevice(desc));
+    const Status s = dlss().probe(*device, {});
+    CHECK(!s.available);
+    CHECK(s.reason == "DLSS failed to start: the GPU or its driver lacks bufferDeviceAddress");
+    CHECK(detail::liveNgxInstances() == 0);
 }
 
 TEST_CASE("dlss: the alpha of the output is that of the input") { // the plan left it open: 1 or that
