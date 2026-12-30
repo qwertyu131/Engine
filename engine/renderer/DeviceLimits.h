@@ -32,12 +32,14 @@ inline std::string lacksSplatCompute(const rhi::DeviceCaps& c) {
 }
 
 inline std::string lacksClusterStorage(const rhi::DeviceCaps& c) {
-    if (c.tier == 0 || !c.storageBuffers) {
-        return "no storage buffers";
-    }
-    if (c.maxStorageBuffers.fragment < kClusterFragmentBuffers) {
+    // An OpenGL ES 3.2 driver with too few of them is a tier 0 device (engine/rhi/gles) that still has its counts.
+    const bool counted = c.tier > 0 ? c.storageBuffers : c.maxStorageBuffers != rhi::StorageLimits{};
+    if (counted && c.maxStorageBuffers.fragment < kClusterFragmentBuffers) {
         return std::format("{} storage buffers per fragment stage, {} needed", c.maxStorageBuffers.fragment,
                            kClusterFragmentBuffers);
+    }
+    if (c.tier == 0 || !c.storageBuffers) {
+        return "no storage buffers";
     }
     return {};
 }

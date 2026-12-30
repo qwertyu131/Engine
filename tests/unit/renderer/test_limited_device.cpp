@@ -1,8 +1,9 @@
-// The renderer on a tier 1 / tier 2 device with the limits of a minimum GLES 3.2 device (plan F10 Task 13, section 1.3): no
-// storage buffers in the vertex stage, 4 in a compute shader, no filterable 32-bit float. LimitedDevice.h refuses what these
-// limits forbid, so a draw that takes the wrong path fails here and not on the first such device.
+// The renderer on a tier 1 / tier 2 device with the limits of a minimum GLES 3.2 device (plan F10 Task 13, section 1.3), from
+// docs/caps/gles32-minimum.json: no storage buffers in the vertex stage, 4 in a compute shader, no filterable 32-bit float.
+// LimitedDevice.h refuses what these limits forbid, so a draw that takes the wrong path fails here and not on the first such
+// device. Suite gles, on OpenGL ES 3.2 only: a driver with fewer fragment storage buffers than the tier 1 shaders need.
 //
-//   renderer_limited_device_tests --backend=vulkan|d3d11|d3d12|webgpu [doctest options]
+//   renderer_limited_device_tests --backend=vulkan|d3d11|d3d12|webgpu|gles-es320 [doctest options]
 //                                                                    (ctest unit.renderer.limited_device.<backend>)
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "FacadeTestUtil.h"
@@ -10,10 +11,15 @@
 #include "DirectScene.h"
 #include "LimitedDevice.h"
 #include "RendererTestMain.h"
+#include "renderer/Capabilities.h"
 #include "renderer/Ibl.h"
 #include "renderer/Splats.h"
+#if defined(ENG_RHI_HAS_GLES)
+#include "rhi/gles/GlesTesting.h"
+#endif
 
 #include <cmath>
+#include <iterator>
 
 using namespace facade_test;
 using eng::test::LimitedDevice;
@@ -21,29 +27,83 @@ namespace rhi = eng::rhi;
 namespace ibl = eng::renderer::ibl;
 
 int main(int argc, char** argv) {
-    return eng::test::rendererTestMain(argc, argv, "renderer_limited_device_tests", {"vulkan", "d3d11", "d3d12", "webgpu"}, g_desc);
+    std::vector<char*> args(argv, argv + argc);
+    std::string noGles = "--test-suite-exclude=gles";
+    if (std::find(args.begin(), args.end(), std::string_view("--backend=gles-es320")) == args.end()) {
+        std::printf("not run: suite gles, for --backend=gles-es320\n");
+        args.push_back(noGles.data());
+    }
+    return eng::test::rendererTestMain(int(args.size()), args.data(), "renderer_limited_device_tests",
+                                       {"vulkan", "d3d11", "d3d12", "webgpu", "gles-es320"}, g_desc);
 }
 
 namespace {
 
-std::unique_ptr<rhi::IDevice> device() {
+rhi::DeviceDesc deviceDesc() {
     rhi::DeviceDesc dd;
     dd.backend = g_desc.backend;
     dd.warp = g_desc.warp;
     dd.gpuValidation = g_desc.gpuValidation;
-    auto d = rhi::createDevice(dd);
+    dd.glesVersionCap = g_desc.glesVersionCap;
+    return dd;
+}
+std::unique_ptr<rhi::IDevice> device() {
+    auto d = rhi::createDevice(deviceDesc());
     REQUIRE_MESSAGE(d.has_value(), (d ? std::string() : d.error().message));
     return std::move(*d);
 }
 
+const rhi::DeviceCaps& minimum() {
+    static const rhi::DeviceCaps caps = [] {
+        std::ifstream in(u8(ENG_TEST_CAPS_DIR) / "gles32-minimum.json", std::ios::binary);
+        auto c = rhi::capsFromJson(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
+        REQUIRE_MESSAGE(c.has_value(), (c ? std::string() : c.error().message));
+        return std::move(*c);
+    }();
+    return caps;
+}
+
+// What both the device and the minimum device have. Backend, tier and names stay those of the device: they choose the shaders.
 rhi::DeviceCaps limited(rhi::DeviceCaps c) {
-    c.vertexStorageBuffers = false;
-    c.maxStorageBuffers = {0, 4, 4, 4};
+    const rhi::DeviceCaps& m = minimum();
+    const auto least = [](auto& value, auto limit) { value = std::min<std::remove_reference_t<decltype(value)>>(value, limit); };
+    least(c.maxTexture2D, m.maxTexture2D);
+    least(c.maxCubeSize, m.maxCubeSize);
+    least(c.maxColorAttachments, m.maxColorAttachments);
+    least(c.maxVertexAttributes, m.maxVertexAttributes);
+    least(c.maxUniformBufferBytes, m.maxUniformBufferBytes);
+    least(c.maxSamplerAnisotropy, m.maxSamplerAnisotropy);
+    least(c.maxBindingsPerStage.cbuffer, m.maxBindingsPerStage.cbuffer);
+    least(c.maxBindingsPerStage.texture, m.maxBindingsPerStage.texture);
+    least(c.maxBindingsPerStage.sampler, m.maxBindingsPerStage.sampler);
+    least(c.maxBindingsPerStage.storage, m.maxBindingsPerStage.storage);
+    least(c.maxStorageBuffers.vertex, m.maxStorageBuffers.vertex);
+    least(c.maxStorageBuffers.fragment, m.maxStorageBuffers.fragment);
+    least(c.maxStorageBuffers.compute, m.maxStorageBuffers.compute);
+    least(c.maxStorageBuffers.combined, m.maxStorageBuffers.combined);
+    for (bool rhi::DeviceCaps::* has :
+         {&rhi::DeviceCaps::computeShaders, &rhi::DeviceCaps::storageBuffers, &rhi::DeviceCaps::vertexStorageBuffers,
+          &rhi::DeviceCaps::bc, &rhi::DeviceCaps::bc6h7, &rhi::DeviceCaps::etc2, &rhi::DeviceCaps::astc,
+          &rhi::DeviceCaps::float16, &rhi::DeviceCaps::waveOps, &rhi::DeviceCaps::rayTracing, &rhi::DeviceCaps::bindless,
+          &rhi::DeviceCaps::timestampQueries}) {
+        c.*has = c.*has && m.*has;
+    }
     for (auto& [format, f] : c.formatSupport) {
-        if (format == rhi::Format::RGBA32_FLOAT) {
-            f.filter = f.blend = false;
+        for (bool rhi::FormatCaps::* has :
+             {&rhi::FormatCaps::sample, &rhi::FormatCaps::filter, &rhi::FormatCaps::render, &rhi::FormatCaps::blend,
+              &rhi::FormatCaps::depth, &rhi::FormatCaps::vertex, &rhi::FormatCaps::mipGen}) {
+            f.*has = f.*has && m.format(format).*has;
         }
     }
+    c.msaaSampleCounts &= m.msaaSampleCounts;
+    return c;
+}
+
+// The caps of the device but for two limits that change the picture on every path: the anisotropic filter and the largest
+// texture (the size of the shadow maps).
+rhi::DeviceCaps samePicture(rhi::DeviceCaps c) {
+    c.maxTexture2D = std::min(c.maxTexture2D, minimum().maxTexture2D);
+    c.maxSamplerAnisotropy = std::min(c.maxSamplerAnisotropy, minimum().maxSamplerAnisotropy);
     return c;
 }
 
@@ -87,9 +147,10 @@ TEST_CASE("skinning, morphing, instancing, shadows and splats draw the same pict
                           {"instances_grid", assets / "f08" / "instances_grid.gltf", 0.0},
                           {"many_10k", assets / "f06b" / "many_10k.glb", 0.0}};
     auto dev = device();
+    LimitedDevice reference(*dev, samePicture(dev->caps()));
     for (const Case& c : cases) {
         CAPTURE(c.name);
-        DirectScene full(*dev, c.file);
+        DirectScene full(reference, c.file);
         const std::vector<uint8_t> want = full.render(c.time);
         full.close();
         CHECK(distinctPixels(want) > 100);
@@ -122,7 +183,8 @@ TEST_CASE("TAA, SSAO, bloom and the motion vectors of a CPU-deformed draw need n
         s.close();
         return image;
     };
-    const std::vector<uint8_t> want = twoFrames(*dev);
+    LimitedDevice reference(*dev, samePicture(dev->caps()));
+    const std::vector<uint8_t> want = twoFrames(reference);
     CHECK(distinctPixels(want) > 100);
     LimitedDevice small(*dev, limited(dev->caps()));
     const std::vector<uint8_t> got = twoFrames(small);
@@ -209,3 +271,59 @@ TEST_CASE("the 16-bit IBL has the values of the 32-bit one") {
     REQUIRE(dev->submitAndWait().has_value());
     CHECK(dev->validationErrorCount() == 0);
 }
+
+#if defined(ENG_RHI_HAS_GLES)
+TEST_SUITE("gles") {
+
+// Plan F10, "For 13-G": every tier 1 `pbr` shader declares 3 storage buffers in the fragment stage. A device with 2 is a tier 0
+// device and draws the picture of OpenGL ES 3.0.
+TEST_CASE("a driver with 2 storage buffers in the fragment stage renders on the OpenGL ES 3.0 path, and the row has the count") {
+    rhi::DeviceDesc dd = deviceDesc();
+    dd.glesVersionCap = 0;
+    rhi::GlesDriverClaims claims;
+    claims.fragmentStorageBlocks = 2;
+    auto two = rhi::createGlesDeviceAs(dd, claims);
+    REQUIRE_MESSAGE(two.has_value(), (two ? std::string() : two.error().message));
+    dd.glesVersionCap = 300;
+    auto es300 = rhi::createDevice(dd);
+    REQUIRE_MESSAGE(es300.has_value(), (es300 ? std::string() : es300.error().message));
+    REQUIRE((*two)->caps().tier == 0);
+
+    bool found = false;
+    eng::CVarRegistry& cvars = eng::CVarRegistry::get();
+    REQUIRE(cvars.set("r.Lighting.Clustered", "1", eng::CVarSource::Console)); // the F8 pins have 0
+    for (const eng::FeatureStatus& f : eng::renderer::resolveCapabilities({(*two)->caps(), nullptr, {}})) {
+        if (f.feature == "clustered lighting") {
+            found = true;
+            CHECK((f.state == eng::FeatureState::Fallback));
+            CHECK(f.detail == "forward, 8 lights: 2 storage buffers per fragment stage, 3 needed");
+        }
+    }
+    CHECK(found);
+    REQUIRE(cvars.set("r.Lighting.Clustered", "0", eng::CVarSource::Console));
+
+    const auto assets = u8(ENG_TEST_ASSET_DIR);
+    const std::pair<std::filesystem::path, double> scenes[] = {{sample("CesiumMan"), 0.5}, // joints in a uniform array
+                                                               {sample("MorphStressTest"), 0.5},
+                                                               {assets / "f08" / "instances_grid.gltf", 0.0},
+                                                               {assets / "f03" / "lights" / "spot.gltf", 0.0},
+                                                               {assets / "f06b" / "many_10k.glb", 0.0}};
+    for (const auto& [file, time] : scenes) {
+        const std::string name = file.filename().string();
+        CAPTURE(name);
+        const auto draw = [&, at = time](rhi::IDevice& d) {
+            DirectScene s(d, file);
+            std::vector<uint8_t> image = s.render(at);
+            s.close();
+            return image;
+        };
+        const std::vector<uint8_t> want = draw(**es300);
+        CHECK(distinctPixels(want) > 100);
+        CHECK(different(draw(**two), want) == 0);
+    }
+    CHECK((*two)->validationErrorCount() == 0);
+    CHECK((*es300)->validationErrorCount() == 0);
+}
+
+} // TEST_SUITE
+#endif

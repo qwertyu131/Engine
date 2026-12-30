@@ -25,8 +25,14 @@
 #include <variant>
 #include <vector>
 
+namespace eng::rhi {
+struct GlesDriverClaims; // GlesTesting.h
+}
+
 namespace eng::rhi::gles {
 
+// Storage blocks have fixed numbers in the shader texts (plan F10 section 5): 0..2 in the fragment stage, 3..7 in the vertex stage.
+inline constexpr uint32_t kFragmentBlocks = 3, kVertexBlocks = 5;
 inline constexpr uint32_t kFramesInFlight = 2;
 inline constexpr uint32_t kMaxSpaces = 4;       // the binding convention: frame, view, material, draw
 inline constexpr uint32_t kMaxUnits = 32;       // texture units of a program: the least that OpenGL ES 3.0 has
@@ -43,8 +49,9 @@ constexpr uint64_t alignUp(uint64_t v, uint64_t a) {
 // Read once; every branch asks this, never the platform.
 struct GlesFeatures {
     int version = 300;
-    bool compute = false, storage = false; // the shaders for them (glsl-es320) need the whole of OpenGL ES 3.2
-    StorageLimits storageBlocks;
+    // The shaders for them (glsl-es320) need the whole of OpenGL ES 3.2 and fragmentStorageUsable(). Always both or none.
+    bool compute = false, storage = false;
+    StorageLimits storageBlocks; // of the driver, from OpenGL ES 3.2 on
     uint32_t storageBindings = 0;
     bool colorFloat = false, floatLinear = false, anisotropy = false, timerQuery = false, debugOutput = false, clipControl = false;
     bool bc = false, bc6h7 = false, etc2 = false, astc = false;
@@ -293,7 +300,7 @@ private:
 
 class GlesDevice final : public IDevice {
 public:
-    static Result<std::unique_ptr<IDevice>> create(const DeviceDesc& desc);
+    static Result<std::unique_ptr<IDevice>> create(const DeviceDesc& desc, const GlesDriverClaims& claims);
     ~GlesDevice() override;
 
     const DeviceCaps& caps() const override { return caps_; }
@@ -346,8 +353,8 @@ private:
     static constexpr size_t kMaxVertexArrays = 4096; // base vertices and offsets make new ones: start again above this
 
     GlesDevice() : state_(gl_) {}
-    Result<void> init(const DeviceDesc& desc);
-    void readFeatures();
+    Result<void> init(const DeviceDesc& desc, const GlesDriverClaims& claims);
+    void readFeatures(const GlesDriverClaims& claims);
     void fillCaps();
     FormatCaps formatCaps(Format f) const;
     bool hasExtension(std::string_view name) const; // without "GL_"

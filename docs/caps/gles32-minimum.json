@@ -1,7 +1,7 @@
 {
   "backend": "gles",
   "tier": 1,
-  "apiVersion": "OpenGL ES 3.2",
+  "apiVersion": "3.2",
   "adapterName": "minimum GLES 3.2 device (hand-made)",
   "vendorId": 0,
   "software": false,
@@ -46,22 +46,22 @@
       "mipGen": true
     },
     "BGRA8_UNORM": {
-      "sample": false,
-      "filter": false,
-      "render": false,
-      "blend": false,
+      "sample": true,
+      "filter": true,
+      "render": true,
+      "blend": true,
       "depth": false,
       "vertex": false,
-      "mipGen": false
+      "mipGen": true
     },
     "BGRA8_SRGB": {
-      "sample": false,
-      "filter": false,
-      "render": false,
-      "blend": false,
+      "sample": true,
+      "filter": true,
+      "render": true,
+      "blend": true,
       "depth": false,
       "vertex": false,
-      "mipGen": false
+      "mipGen": true
     },
     "RGBA16_FLOAT": {
       "sample": true,

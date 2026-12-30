@@ -10,8 +10,14 @@
 
 namespace eng::rhi {
 
+using gles::kFragmentBlocks;
+using gles::kVertexBlocks;
+
+bool fragmentStorageUsable(const StorageLimits& limits) {
+    return limits.fragment >= kFragmentBlocks;
+}
+
 bool vertexStorageUsable(const StorageLimits& limits, uint32_t bindings) {
-    constexpr uint32_t kFragmentBlocks = 3, kVertexBlocks = 5;
     return limits.vertex >= kVertexBlocks && limits.combined >= kFragmentBlocks + kVertexBlocks &&
            bindings >= kFragmentBlocks + kVertexBlocks;
 }

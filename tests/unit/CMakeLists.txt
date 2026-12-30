@@ -937,7 +937,7 @@ if(TARGET shaders)
         target_compile_options(renderer_splat_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
     # Plan F10 Task 13: the renderer on a device with the limits of a minimum GLES 3.2 one. ctest
-    # unit.renderer.limited_device.<backend>, also webgpu.
+    # unit.renderer.limited_device.<backend>, also webgpu and gles-es320.
     add_executable(renderer_limited_device_tests renderer/test_limited_device.cpp renderer/LimitedDevice.h renderer/FacadeTestUtil.h
         renderer/DirectScene.h common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_limited_device_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene
@@ -945,17 +945,22 @@ if(TARGET shaders)
     target_compile_definitions(renderer_limited_device_tests PRIVATE
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
         ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_CAPS_DIR="${PROJECT_SOURCE_DIR}/docs/caps"
         ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
     add_dependencies(renderer_limited_device_tests shaders)
     if(MSVC)
         target_compile_options(renderer_limited_device_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
-    set(eng_webgpu_test_backend)
+    # Not in ENG_BUILT_RHI_BACKENDS: only the suites that name them run on them.
+    set(eng_web_test_backends)
     if(ENG_RHI_WEBGPU)
-        set(eng_webgpu_test_backend webgpu) # not in ENG_BUILT_RHI_BACKENDS: only the suites that name it run on it
+        list(APPEND eng_web_test_backends webgpu)
     endif()
-    foreach(b vulkan d3d11 d3d12 ${eng_webgpu_test_backend})
-        if(b IN_LIST renderer_backends OR b STREQUAL "webgpu")
+    if(ENG_RHI_GLES)
+        list(APPEND eng_web_test_backends gles-es320)
+    endif()
+    foreach(b vulkan d3d11 d3d12 ${eng_web_test_backends})
+        if(b IN_LIST renderer_backends OR b IN_LIST eng_web_test_backends)
             add_test(NAME unit.renderer.limited_device.${b} COMMAND renderer_limited_device_tests --backend=${b} --no-version=true)
             set_tests_properties(unit.renderer.limited_device.${b} PROPERTIES
                 SKIP_RETURN_CODE 77
@@ -974,8 +979,8 @@ if(TARGET shaders)
     if(MSVC)
         target_compile_options(renderer_splat_sort_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
-    foreach(b vulkan d3d11 d3d12 ${eng_webgpu_test_backend}) # webgpu: plan F10 Task 13
-        if(b IN_LIST renderer_backends OR b STREQUAL "webgpu")
+    foreach(b vulkan d3d11 d3d12 ${eng_web_test_backends}) # webgpu, gles-es320: plan F10 Task 13
+        if(b IN_LIST renderer_backends OR b IN_LIST eng_web_test_backends)
             add_test(NAME unit.renderer.splat_sort.${b} COMMAND renderer_splat_sort_tests --backend=${b} --no-version=true)
             set_tests_properties(unit.renderer.splat_sort.${b} PROPERTIES
                 SKIP_RETURN_CODE 77

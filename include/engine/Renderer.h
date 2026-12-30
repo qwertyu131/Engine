@@ -80,11 +80,14 @@ struct RendererDesc {
     uint32_t width = 256, height = 256; // pixels. 0: offscreen 1; window: nothing is drawn until resize()
     bool vsync = true;            // window only
     bool debugUi = false;         // window only: Dear ImGui overlay (beginUi)
-    // The compiled shaders: <shaderDir>/<target>.shaderpack (spirv for Vulkan, dxbc for D3D11, dxil for D3D12) when present,
-    // else the loose <shader>/<target>/<key>/ files of a build tree. A pack that exists but is invalid is an error
-    // (Error{2}), never a fallback.
+    // The compiled shaders: <shaderDir>/<target>.shaderpack (spirv for Vulkan, dxbc for D3D11, dxil for D3D12, wgsl for
+    // WebGPU, glsl-es300 (T0) or glsl-es320 (T1) for OpenGL ES) when present, else the loose <shader>/<target>/<key>/ files of
+    // a build tree. A pack that exists but is invalid is an error (Error{2}), never a fallback.
     std::filesystem::path shaderDir;
     std::filesystem::path assetDir;  // textures of the built-in scenes, environments/<name>.hdr of r.IBL.Environment
+    // OpenGL ES: 0 = the highest version of the driver; 300 = ES 3.0 (T0); 320 = ES 3.2 (T1), Error{3} when the device has not
+    // got it; another value is Error{2}. Ignored by the other backends.
+    int glesVersionCap = 0;
 };
 
 class Renderer {

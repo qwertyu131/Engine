@@ -47,15 +47,15 @@ uint32_t vendorIdOf(std::string text) {
 
 } // namespace
 
-Result<std::unique_ptr<IDevice>> GlesDevice::create(const DeviceDesc& desc) {
+Result<std::unique_ptr<IDevice>> GlesDevice::create(const DeviceDesc& desc, const GlesDriverClaims& claims) {
     std::unique_ptr<GlesDevice> dev(new GlesDevice());
-    if (auto r = dev->init(desc); !r) {
+    if (auto r = dev->init(desc, claims); !r) {
         return std::unexpected(r.error());
     }
     return std::unique_ptr<IDevice>(std::move(dev));
 }
 
-Result<void> GlesDevice::init(const DeviceDesc& desc) {
+Result<void> GlesDevice::init(const DeviceDesc& desc, const GlesDriverClaims& claims) {
     if (desc.glesVersionCap != 0 && desc.glesVersionCap != 300 && desc.glesVersionCap != 320) {
         return std::unexpected(Error{kExitUsage, std::format("gles: glesVersionCap {} is not 0, 300 or 320", desc.glesVersionCap)});
     }
@@ -78,7 +78,15 @@ Result<void> GlesDevice::init(const DeviceDesc& desc) {
     }
     gl_ = *procs;
     validation_ = desc.validation;
-    readFeatures();
+    readFeatures(claims);
+    if (features_.version >= 320 && !features_.storage) { // plan F10 Task 13: the tier 1 shaders do not fit
+        const std::string lacks = std::format("{} storage buffers per fragment stage, tier 1 needs {}",
+                                              features_.storageBlocks.fragment, kFragmentBlocks);
+        if (desc.glesVersionCap == 320) {
+            return std::unexpected(Error{kExitNoBackend, "gles: OpenGL ES 3.2 of this device is not usable: " + lacks});
+        }
+        ENG_LOG_WARN("gles: {}: the device is tier 0", lacks);
+    }
     if (validation_ && features_.debugOutput) {
         startDebugOutput();
     }
@@ -165,9 +173,11 @@ void GlesDevice::label(GLenum type, GLuint name, const std::string& text) {
 
 // --- features and caps ------------------------------------------------------------------------------
 
-void GlesDevice::readFeatures() {
+void GlesDevice::readFeatures(const GlesDriverClaims& claims) {
     GLint count = 0;
-    gl_.GetIntegerv(GL_NUM_EXTENSIONS, &count);
+    if (!claims.noExtensions) {
+        gl_.GetIntegerv(GL_NUM_EXTENSIONS, &count);
+    }
     extensions_ = " ";
     for (GLint i = 0; i < count; ++i) {
         const auto* name = reinterpret_cast<const char*>(gl_.GetStringi(GL_EXTENSIONS, GLuint(i)));
@@ -175,8 +185,7 @@ void GlesDevice::readFeatures() {
     }
     GlesFeatures& f = features_;
     f.version = context_->version();
-    f.compute = f.storage = f.version >= 320;
-    if (f.storage) {
+    if (f.version >= 320) {
         const auto integer = [&](GLenum name) {
             GLint v = 0;
             gl_.GetIntegerv(name, &v);
@@ -184,14 +193,16 @@ void GlesDevice::readFeatures() {
         };
         f.storageBlocks = {integer(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS), integer(GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS),
                            integer(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS), integer(GL_MAX_COMBINED_SHADER_STORAGE_BLOCKS)};
+        f.storageBlocks.fragment = claims.fragmentStorageBlocks.value_or(f.storageBlocks.fragment);
         f.storageBindings = integer(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
+        f.compute = f.storage = fragmentStorageUsable(f.storageBlocks);
     }
     if (gl_.GetQueryObjectui64v) {
         GLint bits = 0; // 0: the extension is there, but no clock
         gl_.GetQueryiv(GL_TIME_ELAPSED_EXT, GL_QUERY_COUNTER_BITS_EXT, &bits);
         f.timerQuery = bits > 0;
     }
-    f.colorFloat = hasExtension("EXT_color_buffer_float");
+    f.colorFloat = f.version >= 320 || hasExtension("EXT_color_buffer_float"); // OpenGL ES 3.2, table 8.10
     f.floatBlend = f.colorFloat && hasExtension("EXT_float_blend");
     f.floatLinear = hasExtension("OES_texture_float_linear");
     f.anisotropy = hasExtension("EXT_texture_filter_anisotropic");
@@ -204,7 +215,7 @@ void GlesDevice::readFeatures() {
                          hasExtension("WEBGL_compressed_texture_s3tc_srgb");
     f.bc = dxt && dxtSrgb && hasExtension("EXT_texture_compression_rgtc");
     f.bc6h7 = hasExtension("EXT_texture_compression_bptc");
-    f.astc = hasExtension("KHR_texture_compression_astc_ldr") || hasExtension("WEBGL_compressed_texture_astc");
+    f.astc = f.version >= 320 || hasExtension("KHR_texture_compression_astc_ldr") || hasExtension("WEBGL_compressed_texture_astc");
     // ETC2 is a part of OpenGL ES 3.0, but WebGL2 leaves it out where the GPU has none: ask for the list.
     GLint formats = 0;
     gl_.GetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &formats);
@@ -279,10 +290,11 @@ void GlesDevice::fillCaps() {
     // A texture unit holds a texture and its sampler. The shaders are made for 16 units per stage (ReflectedResource::glslUnits).
     c.maxBindingsPerStage.texture = c.maxBindingsPerStage.sampler =
         std::min({16u, integer(GL_MAX_TEXTURE_IMAGE_UNITS), integer(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS)});
+    c.maxStorageBuffers = features_.storageBlocks; // also of an OpenGL ES 3.2 driver that has too few for tier 1
     if (features_.compute) {
         c.maxBindingsPerStage.cbuffer = std::min(c.maxBindingsPerStage.cbuffer, integer(GL_MAX_COMPUTE_UNIFORM_BLOCKS));
         // The numbers of the blocks are fixed in the shader texts: the bindings limit a stage too.
-        const StorageLimits& s = c.maxStorageBuffers = features_.storageBlocks;
+        const StorageLimits& s = features_.storageBlocks;
         c.computeShaders = c.storageBuffers = true;
         c.vertexStorageBuffers = vertexStorageUsable(s, features_.storageBindings);
         c.maxBindingsPerStage.storage = std::min({s.fragment, s.compute, features_.storageBindings,
@@ -476,7 +488,11 @@ Result<std::vector<std::byte>> GlesDevice::readbackSubresource(TextureHandle han
 namespace eng::rhi {
 
 Result<std::unique_ptr<IDevice>> createGlesDevice(const DeviceDesc& desc) {
-    return gles::GlesDevice::create(desc);
+    return gles::GlesDevice::create(desc, {});
+}
+
+Result<std::unique_ptr<IDevice>> createGlesDeviceAs(const DeviceDesc& desc, const GlesDriverClaims& claims) {
+    return gles::GlesDevice::create(desc, claims);
 }
 
 } // namespace eng::rhi

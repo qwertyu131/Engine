@@ -1148,6 +1148,26 @@ TEST_CASE("plan F10 Task 13: the splat sort and the clustered lights ask for the
     expectRow(two, "2", "KHR_lights_punctual", FeatureState::On, "forward, <= 64 lights per object (r.Lighting.MaxLights)");
 }
 
+TEST_CASE("plan F10 Task 13: an OpenGL ES 3.2 driver with 2 storage buffers in the fragment stage: tier 0, and the row has the count") {
+    eng::rhi::DeviceCaps c = loadCaps("gles32-minimum.json"); // as GlesDevice reports it
+    c.tier = 0;
+    c.computeShaders = c.storageBuffers = false;
+    c.maxBindingsPerStage.storage = 0;
+    c.maxStorageBuffers.fragment = 2;
+    const std::vector<FeatureStatus> two = resolve(c, nullptr);
+    expectRow(two, "2", "clustered lighting", FeatureState::Fallback,
+              "forward, 8 lights: 2 storage buffers per fragment stage, 3 needed");
+    expectRow(two, "2", "KHR_lights_punctual", FeatureState::On, "forward, <= 8 lights per object (r.Lighting.MaxLights)");
+    expectRow(two, "2", "KHR_gaussian_splatting", FeatureState::Fallback, "CPU sort");
+    c.maxStorageBuffers.fragment = 0;
+    expectRow(resolve(c, nullptr), "0", "clustered lighting", FeatureState::Fallback,
+              "forward, 8 lights: 0 storage buffers per fragment stage, 3 needed");
+    c.maxStorageBuffers = {}; // OpenGL ES 3.0
+    expectRow(resolve(c, nullptr), "3.0", "clustered lighting", FeatureState::Fallback, "forward, 8 lights: no storage buffers");
+    expectRow(resolve(caps().t0, nullptr), "d3d11", "clustered lighting", FeatureState::Fallback,
+              "forward, 8 lights: no storage buffers");
+}
+
 // The wgsl and GLSL ES builds of a LAYER1 / TRANS1 key read their material textures through MaterialSlots. Until the
 // renderer binds it (plan F10 Task 14), a draw uses the base key there, and the rows say so.
 TEST_CASE("plan F10 Task 13: LAYER and TRANS fall back where the shaders have packed material slots") {

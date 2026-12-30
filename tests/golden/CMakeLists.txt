@@ -112,6 +112,23 @@ headless_cli_test(png_channels_bad 2 EXPECT_IN_OUTPUT "--png-channels must be 3 
 # entry caps D3D11 at feature level 10_0 (T0); the JSON lands under a non-ASCII path with spaces.
 headless_cli_test(dump_caps_bad_feature_level 2 EXPECT_IN_OUTPUT "--d3d11-feature-level must be one of"
                   ARGS --backend d3d11 --d3d11-feature-level 9_3 --dump-caps @WORK@/caps.json)
+# --gles-version (plan F10 Task 13): the cap of the OpenGL ES version.
+headless_cli_test(gles_version_bad 2 EXPECT_IN_OUTPUT "--gles-version must be 300 or 320 (got '310')"
+                  ARGS --backend gles --gles-version 310 --dump-caps @WORK@/caps.json)
+if(ENG_RHI_D3D11)
+    headless_cli_test(gles_version_other_backend 2 EXPECT_IN_OUTPUT "--gles-version needs --backend gles"
+                      ARGS --backend d3d11 --gles-version 300 --dump-caps @WORK@/caps.json)
+endif()
+if(ENG_RHI_GLES AND NOT EMSCRIPTEN)
+    headless_cli_test(dump_caps_gles_es300 0 EXPECT_IN_OUTPUT "caps: gles tier 0 (3.0," EXPECT_FILE @WORK@/caps.json
+                      EXPECT_FILE_REGEX "OpenGL ES 3.0 context, capped by --gles-version 300,"
+                      ARGS --backend gles --gles-version 300 --dump-caps @WORK@/caps.json)
+    headless_cli_test(dump_caps_gles_es320 0 EXPECT_IN_OUTPUT "caps: gles tier 1 (3.2," EXPECT_FILE @WORK@/caps.json
+                      EXPECT_FILE_REGEX "OpenGL ES 3.2 context,"
+                      ARGS --backend gles --gles-version 320 --dump-caps @WORK@/caps.json)
+    set_tests_properties(headless.cli.dump_caps_gles_es300 headless.cli.dump_caps_gles_es320 PROPERTIES
+        SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
+endif()
 if(ENG_RHI_D3D11)
     headless_cli_test(dump_caps_d3d11_fl10_0 0 EXPECT_IN_OUTPUT "caps: d3d11 tier 0 (10_0"
                       EXPECT_FILE "@UTF8DIR@/caps fl10.json"
@@ -460,5 +477,40 @@ if(ENG_RHI_WEBGPU AND NOT EMSCRIPTEN)
         headless_cli_test(${name} 0 EXPECT_IN_OUTPUT "${CMAKE_MATCH_3}" EXPECT_FILE @WORK@/out.png
                           ARGS --backend webgpu --scene ${CMAKE_MATCH_2} --width 256 --height 256 --out @WORK@/out.png)
         set_tests_properties(headless.cli.${name} PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
+    endforeach()
+endif()
+
+# Plan F10 Task 13-G: the same on OpenGL ES, 3.2 (tier 1) and 3.0 (tier 0, the shaders and the paths of WebGL2). The rows show that
+# the passes of that tier ran.
+if(ENG_RHI_GLES AND NOT EMSCRIPTEN)
+    set(models "${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    set(f06b_10k "${PROJECT_SOURCE_DIR}/tests/assets/f06b/many_10k.glb")
+    set(spot "${PROJECT_SOURCE_DIR}/tests/assets/f03/lights/spot.gltf")
+    foreach(t "320_pbr_spheres=builtin:pbr-spheres=backend gles"
+              "320_BoxTextured=${models}/BoxTextured/glTF/BoxTextured.gltf=feature TAA: ON"
+              "320_CesiumMan=${models}/CesiumMan/glTF/CesiumMan.gltf=feature skinning: ON (storage buffer)"
+              "320_MorphStressTest=${models}/MorphStressTest/glTF/MorphStressTest.gltf=feature morph targets: ON (storage buffer)"
+              "320_DamagedHelmet=${models}/DamagedHelmet/glTF/DamagedHelmet.gltf=feature IBL: ON (GPU prefilter)"
+              "320_many_10k=${f06b_10k}=KHR_gaussian_splatting: ON (GPU sort"
+              "320_spot=${spot}=feature clustered lighting: ON"
+              "320_ClearCoatTest=${models}/ClearCoatTest/glTF/ClearCoatTest.gltf=KHR_materials_clearcoat: FALLBACK (base PBR: LAYER group dropped"
+              "320_TransmissionTest=${models}/TransmissionTest/glTF/TransmissionTest.gltf=KHR_materials_transmission: FALLBACK (base PBR: TRANS group dropped"
+              "300_pbr_spheres=builtin:pbr-spheres=backend gles"
+              "300_BoxTextured=${models}/BoxTextured/glTF/BoxTextured.gltf=feature TAA: FALLBACK (FXAA"
+              "300_CesiumMan=${models}/CesiumMan/glTF/CesiumMan.gltf=feature skinning: FALLBACK (uniform array"
+              "300_MorphStressTest=${models}/MorphStressTest/glTF/MorphStressTest.gltf=feature morph targets: FALLBACK (CPU morph: mesh 0 primitive 0"
+              "300_DamagedHelmet=${models}/DamagedHelmet/glTF/DamagedHelmet.gltf=feature IBL: ON (CPU prefilter)"
+              "300_many_10k=${f06b_10k}=KHR_gaussian_splatting: FALLBACK (CPU sort, 10000 of 10000 splats)"
+              "300_spot=${spot}=feature clustered lighting: FALLBACK (forward, 8 lights: no storage buffers)")
+        string(REGEX MATCH "^(3[02]0)_([^=]+)=([^=]+)=(.+)$" _ "${t}")
+        set(version ${CMAKE_MATCH_1})
+        set(name gles${version}_${CMAKE_MATCH_2})
+        headless_cli_test(${name} 0 EXPECT_IN_OUTPUT "${CMAKE_MATCH_4}" EXPECT_FILE @WORK@/out.png
+                          ARGS --backend gles --gles-version ${version} --scene ${CMAKE_MATCH_3} --width 256 --height 256
+                               --out @WORK@/out.png)
+        set_tests_properties(headless.cli.${name} PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
+        if(version EQUAL 300)
+            set_tests_properties(headless.cli.${name} PROPERTIES PROCESSORS 4) # T0: the CPU IBL, see maxlights_t0_cmdline
+        endif()
     endforeach()
 endif()
