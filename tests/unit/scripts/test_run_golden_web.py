@@ -112,13 +112,13 @@ class WebMirrorFixture(base.MirrorFixture):
 
 class DerivationTest(WebMirrorFixture):
     def test_the_d3d12_mirror_did_not_change(self):
-        # Recorded with run_golden.py of e0348df, before the web mirrors: cases, partners, skipped, raised of every phase.
+        # Recorded with run_golden.py of fb7b17a, the final F8 head without the web mirrors: cases, partners, skipped, raised of every phase.
         rg.GOLDEN_DIR = REPO / "tests" / "golden"
         h = hashlib.sha256()
         for phase in PHASES:
             m = rg.load_mirror("d3d12", phase)
             h.update(json.dumps([m.phase, m.cases, m.partners, m.skipped, m.raised], sort_keys=True).encode())
-        self.assertEqual(h.hexdigest(), "78d543a4e35b6da4ebe5e0f96ef02d426c35f728bbac7fc77af59a4b4fb9dec9")
+        self.assertEqual(h.hexdigest(), "d5c5e7c68a787d267e635239ce1ca2bdc34d22b94634422465c5cc6590a7601b")
 
     def test_webgpu_has_the_d3d12_cases_with_the_named_partner(self):
         cases = self.twins("a") + [base.render_case("only.vulkan", backend="vulkan"),
