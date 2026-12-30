@@ -105,7 +105,9 @@ if(APPLE)
 else()
     set(ENG_RHI_METAL OFF CACHE BOOL "Build the Metal RHI backend (Apple platforms only)" FORCE)
 endif()
-find_package(Vulkan QUIET)
+if(NOT IOS) # its Vulkan is MoltenVK, which this project does not use (plan F13, M6)
+    find_package(Vulkan QUIET)
+endif()
 if(TARGET Vulkan::Headers)
     option(ENG_RHI_VULKAN "Build the Vulkan RHI backend" ON)
 else()
@@ -352,6 +354,14 @@ endif()
 if(APPLE)
     list(APPEND _ljt_args "-DCMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
 endif()
+set(_ljt_generator)
+if(IOS)
+    # With Ninja and not Xcode: a second xcodebuild inside a build step would get the settings of the first one.
+    find_program(ENG_NINJA ninja REQUIRED)
+    set(_ljt_generator CMAKE_GENERATOR "Ninja Multi-Config")
+    list(APPEND _ljt_args "-DCMAKE_MAKE_PROGRAM=${ENG_NINJA}" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_SYSTEM_PROCESSOR=arm64
+        "-DCMAKE_OSX_SYSROOT=${CMAKE_OSX_SYSROOT}" "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}")
+endif()
 if(MSVC)
     set(_ljt_lib "${ENG_LJT_PREFIX}/build/$<CONFIG>/turbojpeg-static.lib")
     set(_ljt_byproducts "${ENG_LJT_PREFIX}/build/Debug/turbojpeg-static.lib"
@@ -377,6 +387,7 @@ ExternalProject_Add(eng_libjpeg_turbo_ep
     BINARY_DIR     "${ENG_LJT_PREFIX}/build"
     STAMP_DIR      "${ENG_LJT_PREFIX}/stamp"
     TMP_DIR        "${ENG_LJT_PREFIX}/tmp"
+    ${_ljt_generator}
     CMAKE_ARGS     ${_ljt_args}
     BUILD_COMMAND  ${_ljt_build}
     INSTALL_COMMAND ""
@@ -453,6 +464,9 @@ FetchContent_Declare(ktx_software
     EXCLUDE_FROM_ALL
     SYSTEM)
 FetchContent_MakeAvailable(meshoptimizer draco libwebp ktx_software)
+if(IOS)
+    set_target_properties(ktx_read PROPERTIES FRAMEWORK FALSE) # a plain static library, as on the other platforms
+endif()
 if(NOT TARGET eng_draco)
     add_library(eng_draco INTERFACE)
     target_link_libraries(eng_draco INTERFACE draco::draco)

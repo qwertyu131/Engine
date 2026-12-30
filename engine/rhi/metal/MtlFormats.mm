@@ -38,6 +38,31 @@ MetalFeatures readFeatures(id<MTLDevice> device) {
     return m;
 }
 
+namespace {
+
+// An iPad with an M-series chip has these from iOS 16.4 on.
+MTLPixelFormat bcFormat(Format f) {
+    if (@available(macOS 11.0, iOS 16.4, *)) {
+        switch (f) {
+        case Format::BC1_UNORM: return MTLPixelFormatBC1_RGBA;
+        case Format::BC1_SRGB: return MTLPixelFormatBC1_RGBA_sRGB;
+        case Format::BC2_UNORM: return MTLPixelFormatBC2_RGBA;
+        case Format::BC2_SRGB: return MTLPixelFormatBC2_RGBA_sRGB;
+        case Format::BC3_UNORM: return MTLPixelFormatBC3_RGBA;
+        case Format::BC3_SRGB: return MTLPixelFormatBC3_RGBA_sRGB;
+        case Format::BC4_UNORM: return MTLPixelFormatBC4_RUnorm;
+        case Format::BC5_UNORM: return MTLPixelFormatBC5_RGUnorm;
+        case Format::BC6H_UFLOAT: return MTLPixelFormatBC6H_RGBUfloat;
+        case Format::BC7_UNORM: return MTLPixelFormatBC7_RGBAUnorm;
+        case Format::BC7_SRGB: return MTLPixelFormatBC7_RGBAUnorm_sRGB;
+        default: break;
+        }
+    }
+    return MTLPixelFormatInvalid;
+}
+
+} // namespace
+
 MTLPixelFormat pixelFormat(Format f) {
     switch (f) {
     case Format::Unknown: return MTLPixelFormatInvalid;
@@ -60,19 +85,6 @@ MTLPixelFormat pixelFormat(Format f) {
     case Format::RGBA32_SINT: return MTLPixelFormatRGBA32Sint;
     case Format::RGBA16_UINT: return MTLPixelFormatRGBA16Uint;
     case Format::RGBA8_UINT: return MTLPixelFormatRGBA8Uint;
-#if TARGET_OS_OSX || __IPHONE_OS_VERSION_MIN_REQUIRED >= 160400
-    case Format::BC1_UNORM: return MTLPixelFormatBC1_RGBA;
-    case Format::BC1_SRGB: return MTLPixelFormatBC1_RGBA_sRGB;
-    case Format::BC2_UNORM: return MTLPixelFormatBC2_RGBA;
-    case Format::BC2_SRGB: return MTLPixelFormatBC2_RGBA_sRGB;
-    case Format::BC3_UNORM: return MTLPixelFormatBC3_RGBA;
-    case Format::BC3_SRGB: return MTLPixelFormatBC3_RGBA_sRGB;
-    case Format::BC4_UNORM: return MTLPixelFormatBC4_RUnorm;
-    case Format::BC5_UNORM: return MTLPixelFormatBC5_RGUnorm;
-    case Format::BC6H_UFLOAT: return MTLPixelFormatBC6H_RGBUfloat;
-    case Format::BC7_UNORM: return MTLPixelFormatBC7_RGBAUnorm;
-    case Format::BC7_SRGB: return MTLPixelFormatBC7_RGBAUnorm_sRGB;
-#else
     case Format::BC1_UNORM:
     case Format::BC1_SRGB:
     case Format::BC2_UNORM:
@@ -83,8 +95,7 @@ MTLPixelFormat pixelFormat(Format f) {
     case Format::BC5_UNORM:
     case Format::BC6H_UFLOAT:
     case Format::BC7_UNORM:
-    case Format::BC7_SRGB: return MTLPixelFormatInvalid;
-#endif
+    case Format::BC7_SRGB: return bcFormat(f);
     case Format::ETC2_RGBA8_UNORM: return MTLPixelFormatEAC_RGBA8;
     case Format::ETC2_RGBA8_SRGB: return MTLPixelFormatEAC_RGBA8_sRGB;
     case Format::ASTC_4x4_UNORM: return MTLPixelFormatASTC_4x4_LDR;

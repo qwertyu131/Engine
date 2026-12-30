@@ -1,8 +1,12 @@
 cmake_minimum_required(VERSION 3.28)
 
 # macOS 13 is the first system with MSL 3.0 (plan F13, M2); 13.3 is the first whose C++ library has std::format for
-# floating-point numbers. Must be set before project(); other platforms ignore it.
-set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "Oldest macOS (or iOS) that the build runs on")
+# floating-point numbers, and iOS 16.3 is its counterpart. Must be set before project(); other platforms ignore it.
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "16.3" CACHE STRING "Oldest iOS that the build runs on")
+else()
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "Oldest macOS that the build runs on")
+endif()
 
 project(Engine
     VERSION 1.4.0
@@ -15,6 +19,12 @@ if(APPLE) # Metal, Cocoa (plan F13)
     set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
     set(CMAKE_OBJCXX_EXTENSIONS OFF)
     add_compile_options($<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+endif()
+if(IOS) # iPhone and iPad (plan F13 Task 10): the engine and apps/ios_smoke, with the Xcode generator
+    set(CMAKE_XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES) # Xcode has one set of C++ options for the .cpp and .mm of a target
+    # One build directory is for one SDK: Release/ instead of Release-iphoneos/, as with every other generator.
+    set_property(GLOBAL PROPERTY XCODE_EMIT_EFFECTIVE_PLATFORM_NAME OFF)
+    set(ENG_BUILD_TESTS OFF) # command-line programs do not run there
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
@@ -132,13 +142,20 @@ elseif(ENG_RHI_METAL)
     if(ENG_PREBUILT_MSL_DIR)
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
         set(ENG_SHADER_LIB_DIR "${CMAKE_BINARY_DIR}/shaders")
+        if(NOT IOS)
+            set(eng_metal_sdk macosx)
+        elseif(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator") # a name or a path
+            set(eng_metal_sdk iphonesimulator)
+        else()
+            set(eng_metal_sdk iphoneos)
+        endif()
         file(GLOB_RECURSE ENG_SHADER_INPUTS CONFIGURE_DEPENDS "${ENG_PREBUILT_MSL_DIR}/*.metal" "${ENG_PREBUILT_MSL_DIR}/*.json")
         add_custom_command(
             OUTPUT "${ENG_SHADER_LIB_DIR}/.stamp"
             COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_SHADER_LIB_DIR}/.stamp"
             COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ENG_PREBUILT_MSL_DIR}" "${ENG_SHADER_LIB_DIR}"
             COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/build_metallib.py"
-                    --in "${ENG_SHADER_LIB_DIR}" --sdk macosx --min-os "${CMAKE_OSX_DEPLOYMENT_TARGET}"
+                    --in "${ENG_SHADER_LIB_DIR}" --sdk ${eng_metal_sdk} --min-os "${CMAKE_OSX_DEPLOYMENT_TARGET}"
             COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/pack_shaders.py"
                     --in "${ENG_SHADER_LIB_DIR}" --out "${ENG_SHADER_LIB_DIR}" --targets msl
             COMMAND "${CMAKE_COMMAND}" -E touch "${ENG_SHADER_LIB_DIR}/.stamp"
@@ -150,7 +167,11 @@ elseif(ENG_RHI_METAL)
         add_custom_target(shaders ALL DEPENDS "${ENG_SHADER_LIB_DIR}/.stamp")
     endif()
 endif()
-add_subdirectory(apps/headless)
+if(NOT IOS)
+    add_subdirectory(apps/headless)
+elseif(TARGET shaders)
+    add_subdirectory(apps/ios_smoke)
+endif()
 if(TARGET engine_platform) # a window: Windows, macOS, or Linux with the window libraries (F12 Task 9)
     add_subdirectory(apps/viewer)
 endif()

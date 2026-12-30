@@ -24,7 +24,8 @@ INTERNAL = ("core/", "rhi/", "asset/", "scene/", "renderer/", "platform/", "ui/"
 MOVED = {"Scenes.h", "SceneUtil.h", "Ibl.h"}  # the F2 built-in scenes, now engine/renderer/builtin
 THIRD_PARTY = {"nlohmann/json.hpp"}            # exact names; not an engine header (plan F16 Task 6: InteractScript.cpp)
 PLATFORM = {"mach-o/dyld.h"}                   # macOS system header (plan F13 Task 3: InstallPaths.h)
-FRAMEWORKS = {"Cocoa/Cocoa.h", "Foundation/Foundation.h", "Metal/Metal.h", "QuartzCore/QuartzCore.h"}  # for .mm files
+FRAMEWORKS = {"Cocoa/Cocoa.h", "Foundation/Foundation.h", "Metal/Metal.h", "QuartzCore/QuartzCore.h",
+              "UIKit/UIKit.h"}  # for .mm files
 THIRD_PARTY_OF = {"viewer/HostPosix.cpp": {"xcb/xcb.h"}}  # for one file of apps/ only (plan F12 Task 9)
 # tools/golden (test tooling, not the engine); engine/compat (standard library gaps without engine types, plan F13 Task 3)
 SHARED_TOOLS = {"Compare.h", "Image.h", "Utf8.h", "FromChars.h"}
