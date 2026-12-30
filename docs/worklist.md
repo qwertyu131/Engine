@@ -414,7 +414,7 @@ Plan: `docs/superpowers/plans/2026-12-27-f12-linux.md`. Phase branch `f12-linux`
 | f12.t08 | Golden images on lavapipe | DONE, accepted (plan owner, 2026-12-29; reviews PASS at `6fcc77a` and `07b6aa2`) | `a1dd479`, run 52450930199, full set, 19 of 19 jobs green: 424 cases, 411 PASS, 3 XFAIL, 10 RENDERED, 0 FAIL, 27 pairs PASS. First measurement without rules: run 52397333258, 59 cases over their threshold | Rules in `tests/golden/f12/lavapipe.json`: `ignoreOneStep` (rounding, `bloom.q1` and `bloom.q3` included) and 5 wider thresholds with anisotropic filtering as the proven cause (`scripts/ci/golden_anisotropy.py`) |
 | f12.t09 | Viewer and UI on Linux | DONE, accepted (plan owner, 2026-12-29; review PASS at `c1119e7`) | `4693e58`, `c1119e7`, run 52419056319 green. Windows: 53 of 53 viewer entries | `Config/Linux` does not exist: no value differs from the defaults |
 | f12.t10 | Window tests in CI | DONE, accepted (plan owner, 2026-12-29; review PASS at `0ecd48f`) | `0ecd48f`, run 52432652104 green, artifact `linux-gfx-window`. RED: runs 52426558129 and 52429073421. The shards ran 193 entries there: 192 registered, one fixture runs in two shards | `viewer.compare.window` on Linux compares vulkan with vulkan: it shows that input arrives, not that two backends are compared. `own_window` and `compare.window` do not run on Wayland (listed skips) |
-| f12.t11 | Merge, documents, phase gate | DONE by the implementer; G1 to G3 and G8 in the fresh clone are open (gate reviewer) | 11a accepted (review PASS at `b7bc400`, run 52490626858 green); 11a-2 accepted (review PASS at `a0f9d7a`, run 52617245014 of `878e93a`); 11b: `abc36ed`, `5705948`, `2c47910`, runs in the section below | 11a-2 also fixed D3D12 error 1358 (`1630960`): a fault of the validation layer, shown by a program without the engine. That the viewer failure came from a resize and a new glyph in one frame is inferred |
+| f12.t11 | Merge, documents, phase gate | DONE, accepted (final gate PASS 2026-12-30 at `8334785`) | 11a accepted (review PASS at `b7bc400`, run 52490626858 green); 11a-2 accepted (review PASS at `a0f9d7a`, run 52617245014 of `878e93a`); 11b: `abc36ed`, `5705948`, `2c47910`, runs in the section below | 11a-2 also fixed D3D12 error 1358 (`1630960`): a fault of the validation layer, shown by a program without the engine. That the viewer failure came from a resize and a new glyph in one frame is inferred |
 
 ### F12 gate evidence (Task 11b)
 
@@ -424,12 +424,14 @@ Gate commit `2c47910`, pushed with `[golden full]`; later commits change documen
 
 | Group | Result |
 |---|---|
-| G1, G2, G8 | open: fresh clone of the gate reviewer |
-| G3 | empty in this tree; the reviewer repeats it |
+| G1 | PASS (gate reviewer, fresh clone, Windows Debug, default time limits, no rerun): 272 + 7 + 53 = 332 of 332 tests, 0 skipped |
+| G2 | PASS (same clone): nine phases, 941 hashes, and their D3D12 mirrors, 438 hashes; every listed hash compared, 0 changed. Expected failures: the marked f03 cases only (6, mirror 3) |
+| G3 | PASS: the diff against `fb7b17a` is empty, also in the clone |
 | G4 | PASS. Run 52652315917, job `build`, 8 of 8 shards green: 192 entries registered, 193 run (one fixture in two shards), 0 failed, 0 skipped; adapter `llvmpipe (LLVM 22.1.2, 256 bits)`, layer 1.4.341 |
 | G5 | PASS with one listed failure. The same run, 9 `golden` jobs, 8 green. 429 cases of nine phases: 415 PASS, 3 XFAIL (f03, their own mark), 10 RENDERED (f16, `hashOnly`), 1 FAIL; 27 of 27 pairs PASS. The FAIL is `f08 sg.0.vulkan`, 0.0216 against 0.01, listed with its causes; it is the only reason why this job and the run end red. The step for the wider thresholds passed in the same job |
 | G6 | PASS. The same run, job `window` green: window and swapchain tests 5 + 1 + 3 run, viewer 10 on Xvfb, 1 with openbox, 9 on weston; 0 failed. Skipped, each listed with its reason: `unit.platform.x11_wm` without a window manager (it ran in the next step), `viewer.own_window` and `viewer.compare.window` on Wayland |
 | G7 | PASS. Run 52652315787 of `ci.yml`: success, 13 of 13 jobs (linux, macos-metal, 11 Windows shards). The Windows shards run the D3D12 renderer tests without GPU-based validation (`ENG_TEST_D3D12_GBV: 0`, from F8) |
+| G8 | PASS (same clone): unittest 505 OK; facade 1.4.0, 661 lines, up to date |
 
 Artifacts of run 52652315917: `linux-gfx-build-<1..8>`, `linux-gfx-golden-<0..8>`, `linux-gfx-window`.
 
@@ -441,6 +443,8 @@ In the implementer's tree, Windows Debug, at `2c47910`: `python -m unittest disc
 - `cmake --install` has no rules on Linux (P6).
 - D3D12-only features do not exist on Linux. F9 decides which upscalers have a Vulkan path there.
 - Golden images: `f08 sg.0.vulkan` FAILs on lavapipe (0.0216 against 0.01) with measured causes, one-step rounding and the anisotropic filter. So every full set ends red, also the one of a push to `main`. For `sg.1` to `sg.4`, 2604 to 3321 pixels still differ by more than 2 without the filter; their cause is not located. The operation of lavapipe that rounds (blend, sRGB encoding or the conversion to UNORM) is not located either.
+- No CI step checks that the validation layer offers `VK_EXT_layer_settings` since the probe job is gone; only its version (1.4.341) is checked.
+- After the merge to `main`: keep the f08 job red for `sg.0.vulkan`, or mark that case as an expected failure on lavapipe so that a new failure shows. The user decides; nothing is marked now.
 - Hash stability: 11 of 12 smoke renders had the same hash on four CPU models, `textured-cube` had two. There is no hash gate on Linux (D4).
 - The triggers for `main` and for pull requests of `linux-gfx.yml` cannot run before the merge to `main`: NOT VERIFIED.
 
@@ -460,7 +464,7 @@ In the implementer's tree, Windows Debug, at `2c47910`: `python -m unittest disc
 | f09 | Upscalers (Windows) | TODO | | |
 | f10 | Web: WebGPU + WebGL2 | TODO | | |
 | f11 | Android: Vulkan + GLES3 | TODO | | K3: emulator only |
-| f12 | Linux | DONE by the implementer at `2c47910`; phase gate review open (fresh clone, G1 to G3 and G8) | plan `docs/superpowers/plans/2026-12-27-f12-linux.md` (branch `f12-linux`); rows f12.t01 to f12.t11 and section "F12 gate evidence (Task 11b)" | Linux results come from lavapipe on GitHub runners; no Linux GPU driver, desktop compositor or WSL run: NOT VERIFIED. CI at `2c47910`: `ci` 13 of 13 jobs green (run 52652315787); `linux-gfx` run 52652315917 red only for the listed golden image `f08 sg.0.vulkan`. No install rules on Linux (P6). Open items are in that section |
+| f12 | Linux | DONE, ACCEPTED (Fable final gate PASS 2026-12-30 at `8334785`, fresh origin clone; code of `2c47910`, later commits are documents only) | plan `docs/superpowers/plans/2026-12-27-f12-linux.md` (branch `f12-linux`); rows f12.t01 to f12.t11 and section "F12 gate evidence (Task 11b)" | Linux results come from lavapipe on GitHub runners; no Linux GPU driver, desktop compositor or WSL run: NOT VERIFIED. CI at `2c47910`: `ci` 13 of 13 jobs green (run 52652315787); `linux-gfx` run 52652315917 red only for the listed golden image `f08 sg.0.vulkan`. No install rules on Linux (P6). Open items are in that section |
 | f13 | Metal (macOS + iOS) | TODO | | K2: build + MSL validation only, runtime NOT verified |
 | f14 | Frame generation + RT extras (optional) | TODO | | |
 | f15 | Real Mac verification (deferred) | TODO | | K2 |
