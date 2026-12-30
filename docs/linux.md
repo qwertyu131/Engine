@@ -27,7 +27,8 @@ file keeps its old rule until it merges it.
 - A lane starts 10 jobs: `window`, `build` in 8 shards (every ctest entry without a window) and `golden` with the smoke set of 12
   images. That takes about 30 to 36 minutes. The first run of a branch may take longer: it downloads the Ubuntu packages, unless
   `main` has them in its cache.
-- A phase branch and `main` start `ci.yml` as well. A lane does not.
+- A phase branch and `main` start `ci.yml` as well. A lane does not. GitHub ran 20 jobs of this repository at a time, and later ones
+  waited: with `ci.yml` next to it a full golden set took 51 minutes (run 52652315917).
 - `main`, the branches `lane/f12-gate-*` and `[golden full]` run the full golden set: 8 jobs more.
 - A new push cancels the run of the older push to the same branch. Runs of other branches go on.
 
