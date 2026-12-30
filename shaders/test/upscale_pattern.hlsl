@@ -46,7 +46,7 @@ VSOutput VSFull(uint id : SV_VertexID)
     return o;
 }
 
-// rgb = linear colour, a = 1 on the flickering patch. p: output pixels, moving with the pattern.
+// rgb = linear colour, a = the mask: 0.9 on the flickering patch, the most that Upscaler.h allows. p: output pixels, moving with the pattern.
 float4 patternAt(float2 p, float pattern, float lit)
 {
     if (pattern < 0.5)
@@ -87,7 +87,7 @@ float4 patternAt(float2 p, float pattern, float lit)
         const float2 e = abs(t - float2(56.2, 87.8));
         if (e.x < 5.1 && e.y < 5.1)
         {
-            mask = 1.0;
+            mask = 0.9;
             c = lit > 0.5 ? float3(2.0, 1.5, 0.5) : c;
         }
     }

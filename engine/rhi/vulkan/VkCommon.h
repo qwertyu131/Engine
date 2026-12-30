@@ -218,7 +218,9 @@ public:
 
     // --- internal (backend files) ---
     const CreateRecord& created() const { return created_; }   // VkTesting.h
-    void onValidationMessage(bool error, const char* message); // VkValidation.cpp
+    // VkValidation.cpp. `id`: the name that the layer gives the message.
+    void onValidationMessage(bool error, const char* message, std::string_view id = {});
+    uint32_t fsrWarnings() const { return fsrWarnings_.load(); } // VkTesting.h
     // An error the RHI finds itself (the layer cannot see it): counted and returned like a validation message.
     void reportValidation(const std::string& message);
     Error validationError() const;                              // exit 4 with the first message
@@ -344,6 +346,8 @@ private:
     std::vector<std::pair<uint64_t, std::function<void()>>> deferred_; // (serial, destroy)
 
     std::atomic<uint32_t> validationErrors_{0};
+    std::atomic<uint32_t> fsrWarnings_{0}; // not in validationErrors_
+    bool fsrNeeds_ = false;                // the device was created with the needs of the FSR SDK
     mutable std::mutex messageMutex_;
     std::string firstMessage_;
     bool deviceLost_ = false;

@@ -786,8 +786,8 @@ TEST_CASE("sampler: a bias of 1 reads the next mip") {
 TEST_CASE("vulkan needs: the reason of a name that was not asked for") {
     auto dev = makeDevice();
     const std::string reason = foreignOf(*dev).vulkanNeedsMissing("nothing");
-    CHECK(reason == (currentBackend().desc.backend == Backend::Vulkan ? "not requested when the device was created"
-                                                                      : "not a Vulkan device"));
+    CHECK(reason == (currentBackend().desc.backend == Backend::Vulkan ? kVulkanNeedsNotRequested : "not a Vulkan device"));
+    CHECK(kVulkanNeedsNotRequested == "not requested when the device was created");
 }
 
 #if defined(ENG_RHI_HAS_VULKAN)
@@ -1052,6 +1052,91 @@ TEST_CASE("vulkan needs: a failing one is dropped") {
     const auto plain = deviceWith({&unsupported, &device});
     CHECK(vk::createRecord(*plain).features == vk::createRecord(*makeDevice()).features);
     CHECK(vk::createRecord(*plain).deviceExtensions == vk::createRecord(*makeDevice()).deviceExtensions);
+}
+
+namespace {
+
+// Sends a warning through the messengers of the instance, as the validation layer does.
+void warn(IDevice& d, const char* id) {
+    VkDebugUtilsMessengerCallbackDataEXT data{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT};
+    data.pMessageIdName = id;
+    data.pMessage = "a warning of the test";
+    vkSubmitDebugUtilsMessageEXT(static_cast<VkInstance>(d.nativeHandles().vkInstance), VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT,
+                                 VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT, &data);
+}
+
+Result<void> emptyFrame(IDevice& d) {
+    d.beginFrame();
+    return d.submitAndWait();
+}
+
+constexpr const char* kFsrWarning = "Undefined-Value-StorageImage-FormatMismatch-ImageView";
+
+} // namespace
+
+TEST_CASE("vulkan needs: the known warning of the FSR SDK is counted apart") { // plan F9, T5-Q1
+    if (currentBackend().desc.backend != Backend::Vulkan) {
+        return;
+    }
+    TestNeeds fsr("FSR");
+    const auto dev = deviceWith({&fsr});
+    REQUIRE(foreignOf(*dev).vulkanNeedsMissing("FSR") == "");
+    CHECK(vk::fsrWarningCount(*dev) == 0);
+    warn(*dev, kFsrWarning);
+    const uint32_t once = vk::fsrWarningCount(*dev);
+    CHECK(once > 0);
+    warn(*dev, kFsrWarning);
+    CHECK(vk::fsrWarningCount(*dev) == 2 * once);
+    CHECK(dev->validationErrorCount() == 0);
+    CHECK(emptyFrame(*dev).has_value());
+}
+
+TEST_CASE("vulkan needs: any other message still fails on a device for the FSR SDK") {
+    if (currentBackend().desc.backend != Backend::Vulkan) {
+        return;
+    }
+    TestNeeds fsr("FSR");
+    for (const char* id : {"Undefined-Value-StorageImage-FormatMismatch-ImageView-2", "Undefined-Value-StorageImage-FormatMismatch",
+                           "", static_cast<const char*>(nullptr)}) {
+        const auto dev = deviceWith({&fsr});
+        warn(*dev, kFsrWarning); // must not become the first message of the error
+        warn(*dev, id);
+        CHECK(dev->validationErrorCount() > 0);
+        const auto r = emptyFrame(*dev);
+        REQUIRE_FALSE(r.has_value());
+        CHECK(r.error().exitCode == kExitValidation);
+        CHECK_MESSAGE(r.error().message.ends_with("first: a warning of the test"), r.error().message);
+    }
+    // One that the layer itself finds.
+    const auto dev = deviceWith({&fsr});
+    ICommandList& cmd = dev->beginFrame();
+    must(foreignOf(*dev).record(cmd, [](const ForeignCommands& c) -> Result<void> {
+        vkCmdDispatch(static_cast<VkCommandBuffer>(c.vkCommandBuffer), 1, 1, 1); // without a pipeline
+        return {};
+    }));
+    const auto r = dev->submitAndWait();
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.error().exitCode == kExitValidation);
+    CHECK_MESSAGE(r.error().message.find("VUID-vkCmdDispatch-None") != std::string::npos, r.error().message);
+    CHECK(vk::fsrWarningCount(*dev) == 0);
+}
+
+TEST_CASE("vulkan needs: the known warning of the FSR SDK fails on any other device") {
+    if (currentBackend().desc.backend != Backend::Vulkan) {
+        return;
+    }
+    TestNeeds other("other"), dropped("FSR");
+    dropped.device = std::vector<std::string>{"VK_ENG_no_such_device_extension"};
+    for (const std::vector<IVulkanNeeds*>& needs : {std::vector<IVulkanNeeds*>{}, {&other}, {&dropped, &other}}) {
+        CAPTURE(needs.size());
+        const auto dev = deviceWith(needs);
+        warn(*dev, kFsrWarning);
+        CHECK(dev->validationErrorCount() > 0);
+        CHECK(vk::fsrWarningCount(*dev) == 0);
+        const auto r = emptyFrame(*dev);
+        REQUIRE_FALSE(r.has_value());
+        CHECK(r.error().exitCode == kExitValidation);
+    }
 }
 
 #endif // ENG_RHI_HAS_VULKAN

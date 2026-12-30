@@ -39,6 +39,24 @@ only when `r.Upscaler.Mode` is `DLSS` or `Auto`, or when the host calls `Rendere
 already rules it out. A Vulkan device for DLSS is made from a fixed list of extensions, without asking NGX. The answer is kept for
 the life of the device: one probe, whatever the number of questions.
 
+## FSR on Vulkan: checked on NVIDIA only
+
+The Vulkan shaders of FSR SDK 2.4.0 declare 32-bit formats for storage images that have 16-bit formats, most of them images that
+the SDK makes itself. By the Vulkan specification the values read and written there are undefined. On an NVIDIA RTX 3070 Ti the
+images are as right as on D3D12; no other GPU or driver was tested, so the status text of FSR on Vulkan ends with
+"checked on NVIDIA only".
+
+With the validation layer on, this gives the warning `Undefined-Value-StorageImage-FormatMismatch-ImageView`. On a device that
+was created for FSR the RHI logs it once, counts it apart and goes on. Every other message still fails the frame, and so does
+this one on any other device.
+
+## XeSS: versions and GPUs
+
+The DLL of the XeSS SDK 3.0.2 calls itself 2.0.2, and so does our status text. On a GPU of another vendor than Intel the SDK runs
+its shaders with DP4a; that path was tested on an NVIDIA RTX 3070 Ti with D3D12 and Vulkan. On an Intel GPU it loads Intel's own
+library, which was not tested. `libxess.dll` needs the Microsoft Visual C++ runtime 14.40.33810 or newer. On Vulkan the GPU must
+have `VK_EXT_mutable_descriptor_type`.
+
 ## Fetch
 
 ```

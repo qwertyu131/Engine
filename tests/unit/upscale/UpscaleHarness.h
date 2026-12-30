@@ -44,7 +44,7 @@ struct Run {
     bool reset = false; // Frame::reset of the first frame: the upscaler has a history of another run
     Pattern pattern = Pattern::A;
     bool flicker = false;      // a patch in every tile of A and B changes its brightness from frame to frame
-    bool reactiveMask = false; // Frame::reactive: 1 on that patch, 0 elsewhere; else a null handle
+    bool reactiveMask = false; // Frame::reactive: 0.9 on that patch, 0 elsewhere; else a null handle
 };
 
 // The camera of the harness: Frame gets these, the pattern is a plane at kPlaneDistance.

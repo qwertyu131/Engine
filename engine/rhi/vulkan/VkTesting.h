@@ -23,4 +23,8 @@ struct CreateRecord {
 };
 const CreateRecord& createRecord(const IDevice& device);
 
+// How often the validation layer gave the one warning that the shaders of the FSR SDK cause (VkValidation.cpp). It is not in
+// IDevice::validationErrorCount().
+uint32_t fsrWarningCount(const IDevice& device);
+
 } // namespace eng::rhi::vk

@@ -24,7 +24,7 @@ struct Size {
 struct Status {
     bool available = false;
     std::string reason;           // empty when available
-    std::string provider;         // e.g. "FSR 3.1.6", "DLSS 310.9.16 preset K", "XeSS 3.0.2 DP4a"
+    std::string provider;         // e.g. "FSR 3.1.6", "DLSS 310.9.16 preset K", "XeSS 2.0.2 DP4a"
     bool machineLearning = false; // FSR 4
     bool xmx = false;             // XeSS on Intel XMX units
 };
@@ -61,7 +61,8 @@ public:
     virtual Result<Size> optimalRenderSize(Quality q, Size output) = 0;
     // Makes or remakes the feature of the SDK; cheap when nothing changed.
     virtual Result<void> configure(Quality q, Size output) = 0;
-    // Outside a render pass. Afterwards pipeline and bind groups count as unset (rhi::IForeignAccess::record).
+    // Outside a render pass. Afterwards pipeline and bind groups count as unset (rhi::IForeignAccess::record). The caller
+    // keeps the values of Frame::reactive at most 0.9, as the guide of FSR asks (renderer/Taa.cpp ReactivePass does).
     virtual Result<void> record(rhi::ICommandList& cmd, const Frame& frame) = 0;
 };
 
