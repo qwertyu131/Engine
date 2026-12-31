@@ -25,8 +25,18 @@ cmake --build --preset android-vulkan --config Release --target eng_viewer
 
 ## The app
 
-`apps/android` is a small viewer: one finger turns the model, two move it, a pinch zooms, a double tap goes
-back to the start view, and "Open" shows a `.glb` file of the phone.
+`apps/android` is the viewer for phones and tablets: one finger turns the model, two move it, a pinch zooms, a double tap goes
+back to the start view. The button "Open" shows a `.glb` file of the device; other apps can hand one over ("Open with").
+
+The button "Panel" opens the panels of the desktop viewer for fingers, one section at a time: Asset, Scalability, Lights,
+Animation (if there is one), Material, Frame, Capabilities, Device, and Splats or Interact for a model that has them. Everything to tap has at
+least 48 dp. In a window of 600 dp or more the panel lies beside the image, else under it, never over it. It follows a turned
+screen, split screen, a fold and another density without a restart.
+
+The first start sets the scalability groups to Medium, or to Low on a tier 0 device; "Save" in the section Scalability keeps other
+choices. The app takes the first backend of the build that starts, Vulkan before OpenGL ES; if that is not the first one, the
+reason is in the log and in the panel. A file that cannot be shown leaves the model on the screen, and the reason stays in the panel.
+
 `scripts/build_apk.py` packs it with the tools of the SDK and a JDK, without Gradle; its help text has every option.
 
 ```sh
@@ -57,8 +67,8 @@ A host of its own passes its `android_app*` as `WindowDesc::nativeApp`, and give
 
 | Workflow | When | What |
 |---|---|---|
-| `android.yml` | changes of code or tests on `claude/f11-*` | both builds, the CPU tests on Linux servers |
-| `android-emulator.yml` | changes of engine, app or shaders | the app (start, touch, open, home, rotate, reopen; on Android 10 all but open) and 12 render cases |
+| `android.yml` | changes of code or tests on `lane/f11-*` | both builds, the CPU tests on Linux servers |
+| `android-emulator.yml` | changes of engine, app or shaders | the app on Android 15 and 10 (start, touch, panel, open, from another app, home, rotate, a tablet's screen, reopen) and 12 render cases |
 | `android-gpu.yml` | a commit with `[ci android-gpu]` in its message | every GPU test and every Vulkan golden case |
 
 `scripts/android_run.py` runs one program of an Android build on the connected device, with the arguments and the exit code that it

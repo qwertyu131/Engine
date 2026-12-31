@@ -221,6 +221,19 @@ class ElementTest(unittest.TestCase):
         self.assertIsNone(android_app.element(self.XML, "Open a .glb file"))  # not on the screen
         self.assertIsNone(android_app.element("", "Open"))
 
+    def test_a_button_from_the_log(self):
+        log = ("I/engine  ( 9): viewer: button 100 32 88 48 Open\nI/engine  ( 9): viewer: button 188 32 88 48 Panel\n"
+               "I/engine  ( 9): viewer: button 300 0 80 60 Open\r\n")
+        self.assertEqual(android_app.logged_button(log, "Open"), (340, 30))  # the last place counts
+        self.assertEqual(android_app.logged_button(log, "Panel"), (232, 56))
+        self.assertIsNone(android_app.logged_button(log, "Close"))
+
+    def test_the_screen_of_a_tablet(self):
+        for width in (320, 600, 1080):
+            dpi, w, h, part = android_app.tablet_screen(width)
+            self.assertEqual((w * 160 // dpi, h * 160 // dpi, part * 160 // dpi), (800, 1280, 533))
+            self.assertLessEqual(w, 2 * width)
+
 
 class FingerTest(unittest.TestCase):
     LISTING = """add device 1: /dev/input/event0

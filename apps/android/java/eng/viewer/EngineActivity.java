@@ -27,7 +27,8 @@ import java.io.OutputStream;
 
 /**
  * What NativeActivity cannot do without Java (plan F11 Tasks 7 and 8): the button "Open" for the system's file picker, the button
- * "Panel" for the engine's settings, and files that another app opens with this one. The engine reads files by path, so the file is copied into the cache directory first.
+ * "Panel" for the engine's settings, and files that another app opens with this one. The engine reads files by path, so the file
+ * is copied into the cache directory first.
  * Everything else is apps/android/main.cpp.
  */
 public final class EngineActivity extends NativeActivity {
@@ -113,6 +114,14 @@ public final class EngineActivity extends NativeActivity {
         buttons.setClippingEnabled(false); // the offsets count from the edges of the screen
         buttons.showAtLocation(decor, Gravity.TOP | Gravity.RIGHT, right + gap, top + gap);
         insets(left, top, right, bottom, row.getMeasuredHeight() + 2 * gap);
+        row.post(() -> { // scripts/ci/android_app.py reads it
+            for (int i = 0; i < row.getChildCount(); ++i) {
+                Button b = (Button) row.getChildAt(i);
+                int[] at = new int[2];
+                b.getLocationOnScreen(at);
+                Log.i("engine", "viewer: button " + at[0] + " " + at[1] + " " + b.getWidth() + " " + b.getHeight() + " " + b.getText());
+            }
+        });
     }
 
     private Button button(String text, String description, View.OnClickListener action) {

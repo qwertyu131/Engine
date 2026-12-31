@@ -162,6 +162,21 @@ def element(xml, *texts):
     return None
 
 
+def logged_button(log, *texts):
+    """The middle of the app's button in the last "viewer: button <x> <y> <width> <height> <text>" line with one of `texts`."""
+    found = [m for m in re.findall(r"viewer: button (-?\d+) (-?\d+) (\d+) (\d+) (.*)", log) if m[4].strip() in texts]
+    if not found:
+        return None
+    x, y, w, h = (int(n) for n in found[-1][:4])
+    return x + w // 2, y + h // 2
+
+
+def tablet_screen(physical_width):
+    """(dpi, width, height, width of a part in split screen): 800 x 1280 dp and 533 dp. Android 10 makes no screen larger than twice the
+    real one."""
+    return (240, 1200, 1920, 800) if physical_width * 2 >= 1200 else (120, 600, 960, 400)
+
+
 # --- the panel --------------------------------------------------------------------------------------------------------
 
 def panel_layout(log):
@@ -206,6 +221,7 @@ class Phone:
     def __init__(self, device, out):
         self.device, self.out = device, out
         self.pictures = 0
+        self.sdk = int(self.sh("getprop ro.build.version.sdk"))
 
     def sh(self, command, check=True, timeout=60):
         return self.device.call("shell", command, check=check, timeout=timeout).stdout
@@ -281,18 +297,23 @@ class Phone:
 
 
     def tap(self, *texts, seconds=30):
-        """Taps the element with one of these texts as soon as it is there."""
+        """Taps the element with one of these texts as soon as it is there. Before Android 11 uiautomator sees only the window that
+        has the focus, not the app's buttons; those say in the log where they are."""
+        windows = "--windows " if self.sdk >= 30 else ""
         end = time.monotonic() + seconds
         while True:
-            xml = self.sh("rm -f /data/local/tmp/ui.xml; uiautomator dump --windows /data/local/tmp/ui.xml > /dev/null 2>&1 ; "
+            xml = self.sh(f"rm -f /data/local/tmp/ui.xml; uiautomator dump {windows}/data/local/tmp/ui.xml 2>&1 ; "
                           "cat /data/local/tmp/ui.xml", check=False, timeout=60)
-            if at := element(xml, *texts):
+            at = element(xml, *texts)
+            if not at and self.sdk < 30 and "eng.viewer" in self.sh("dumpsys window windows | grep mCurrentFocus", check=False):
+                at = logged_button(self.log(), *texts)
+            if at:
                 self.sh(f"input tap {at[0]} {at[1]}")
                 return
             if time.monotonic() > end:
                 self.picture("no-element")
                 raise Failed(f"nothing on the screen says {' or '.join(texts)}: " + ", ".join(
-                    t for t in re.findall(r'(?:text|content-desc)="([^"]+)"', xml)))
+                    t for t in re.findall(r'(?:text|content-desc)="([^"]+)"', xml)) + f"; uiautomator: {xml[:300]}")
             time.sleep(0.5)
 
     def dpi(self):
@@ -300,8 +321,11 @@ class Phone:
 
     def turn(self, rotation):
         """Turns the screen. The system leaves a request out at times; a repeated one is reported, it is not the app's fault."""
+        # Android 10 was seen with its sensor in charge again although accelerometer_rotation had been set to 0.
+        lock = "set-user-rotation" if self.sdk < 31 else "user-rotation"
         for attempt in range(1, 4):
-            self.sh(f"settings put system user_rotation {rotation}")
+            self.sh(f"settings put system accelerometer_rotation 0; settings put system user_rotation {rotation}; "
+                    f"wm {lock} lock {rotation} || true")
             for _ in range(20):
                 w, h = (int(n) for n in self.sh("screencap /data/local/tmp/size.raw; head -c 8 /data/local/tmp/size.raw | "
                                                 "od -An -t u4").split())
@@ -556,27 +580,29 @@ def check_tablet(phone, o):
     results = []
 
     def resize(command, width, height):
+        n = phone.log().count(f"of {width}x{height}")
         phone.sh(command)
-        phone.wait(f"of {width}x{height}", phone.log().count(f"of {width}x{height}") + 1)
+        phone.wait(f"of {width}x{height}", n + 1)
         phone.settle()
 
     try:
-        resize("wm density 240; wm size 1200x1920", 1200, 1920)  # 800 x 1280 dp
+        dpi, w, h, part = tablet_screen(int(re.search(r"Physical size: (\d+)x", phone.sh("wm size"))[1]))
+        resize(f"wm density {dpi}; wm size {w}x{h}", w, h)
         phone.panel(True)
         results.append(picture_with_panel(phone, "tablet-upright")[1])
         phone.section("Capabilities")
         picture_with_panel(phone, "tablet-upright-capabilities")
         phone.turn(1)
-        phone.wait("of 1920x1200")
+        phone.wait(f"of {h}x{w}")
         phone.settle()
         results.append(picture_with_panel(phone, "tablet-turned")[1])
         phone.section("Scalability")
         picture_with_panel(phone, "tablet-turned-scalability")
         phone.turn(0)
         phone.settle()
-        resize("wm size 800x1920", 800, 1920)  # what is left of it in split screen, 533 dp
+        resize(f"wm size {part}x{h}", part, h)  # what is left of it in split screen
         results.append(picture_with_panel(phone, "tablet-split")[1])
-        resize("wm size 1200x1920", 1200, 1920)
+        resize(f"wm size {w}x{h}", w, h)
         phone.section("Asset")
         phone.panel(False)
     finally:
