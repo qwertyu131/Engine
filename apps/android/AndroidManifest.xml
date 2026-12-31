@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The viewer as an Android app (plan F11 Task 7). scripts/build_apk.py adds the SDK levels and the version. No permission. -->
+<!-- The viewer as an Android app (plan F11 Tasks 7 and 8). scripts/build_apk.py adds the SDK levels and the version. No permission. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="eng.viewer">
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- Phones and tablets (plan F11 Task 8). Nothing here needs a telephone, a camera or a sensor. -->
+    <supports-screens android:smallScreens="true" android:normalScreens="true" android:largeScreens="true"
+                      android:xlargeScreens="true" android:anyDensity="true" android:resizeable="true" />
     <!-- extractNativeLibs: the library is loaded from the APK itself. allowBackup: the app keeps nothing of
-         the user. configChanges: the activity stays when the screen turns or its size changes. -->
+         the user. configChanges: the activity stays when the screen turns or its size changes (split screen, a fold). -->
     <application android:label="Engine" android:extractNativeLibs="false" android:allowBackup="false"
-                 android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                 android:theme="@android:style/Theme.DeviceDefault.NoActionBar" android:resizeableActivity="true">
         <activity android:name="eng.viewer.EngineActivity" android:exported="true" android:launchMode="singleTask"
                   android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|layoutDirection|locale|colorMode">
             <meta-data android:name="android.app.lib_name" android:value="eng_viewer" />

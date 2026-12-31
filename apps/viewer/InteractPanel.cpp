@@ -229,7 +229,7 @@ void Interact::tick(Renderer& renderer, SceneHandle scene, double clock, platfor
     takeLines(renderer, scene);
 }
 
-void Interact::drawTab(Renderer& renderer, SceneHandle scene) {
+void Interact::drawTab(Renderer& renderer, SceneHandle scene, float scale, bool keyboard) {
     if (!tabShown_) {
         tabShown_ = true;
         log("tab shown");
@@ -260,12 +260,15 @@ void Interact::drawTab(Renderer& renderer, SceneHandle scene) {
     }
 
     // An event without arguments; a value that the event has gets the initial one of the asset.
-    ImGui::BeginDisabled(!running_);
-    ImGui::SetNextItemWidth(220.0f);
-    bool send = ImGui::InputTextWithHint("##event", "event id", event_.data(), event_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
-    ImGui::SameLine();
-    send = ImGui::Button("Send") || send;
-    ImGui::EndDisabled();
+    bool send = false;
+    if (keyboard) {
+        ImGui::BeginDisabled(!running_);
+        ImGui::SetNextItemWidth(220.0f);
+        send = ImGui::InputTextWithHint("##event", "event id", event_.data(), event_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        send = ImGui::Button("Send") || send;
+        ImGui::EndDisabled();
+    }
     if (send && event_[0] != '\0') {
         const std::string id = event_.data();
         if (auto r = renderer.sendGraphEvent(scene, {id, {}}); r) {
@@ -280,7 +283,7 @@ void Interact::drawTab(Renderer& renderer, SceneHandle scene) {
         ImGui::TextWrapped("%s", error_.c_str());
     }
 
-    if (ImGui::BeginChild("variables", ImVec2(0.0f, 80.0f), ImGuiChildFlags_Borders)) {
+    if (ImGui::BeginChild("variables", ImVec2(0.0f, 80.0f * scale), ImGuiChildFlags_Borders)) {
         ImGuiListClipper clipper; // up to r.Interactivity.MaxVariables
         clipper.Begin(static_cast<int>(variables_.size()));
         while (clipper.Step()) {
@@ -295,7 +298,7 @@ void Interact::drawTab(Renderer& renderer, SceneHandle scene) {
         }
     }
     ImGui::EndChild();
-    if (ImGui::BeginChild("lines", ImVec2(0.0f, 80.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar)) {
+    if (ImGui::BeginChild("lines", ImVec2(0.0f, 80.0f * scale), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar)) {
         for (const std::string& line : lines_) {
             ImGui::TextUnformatted(line.c_str());
         }

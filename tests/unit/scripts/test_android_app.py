@@ -169,6 +169,48 @@ class PictureTest(unittest.TestCase):
         self.assertTrue(android_app.shows_model(model))
 
 
+    def test_a_part_of_a_picture(self):
+        whole = picture(6, 4, lambda x, y: (x, y, 0))
+        self.assertEqual(android_app.crop(whole, 2, 1, 4, 3), (2, 2, bytes([2, 1, 0, 255, 3, 1, 0, 255, 2, 2, 0, 255, 3, 2, 0, 255])))
+        half = picture(64, 64, lambda x, y: (99 if x < 32 else 9, 9, 9))
+        self.assertAlmostEqual(android_app.changed(half, picture(64, 64, lambda x, y: (9, 14, 9))), 0.5)
+        self.assertEqual(android_app.changed(half, half), 0)
+
+
+class PanelTest(unittest.TestCase):
+    LOG = """I/engine  ( 1): viewer: panel closed, image 320x640 of 320x640
+I/engine  ( 1): viewer: targets 1
+I/engine  ( 1): viewer: target 12 300 90 48 section
+I/engine  ( 1): viewer: panel below, image 320x288 of 320x640
+I/engine  ( 1): viewer: panel section Asset
+I/engine  ( 1): viewer: targets 2
+I/engine  ( 1): viewer: target 12 296 296 48 section
+I/engine  ( 1): viewer: target 12 350 56 48 Auto detect
+I/engine  ( 1): viewer: targets 3
+I/engine  ( 1): viewer: target 12 296 296 48 section
+"""
+
+    def test_the_log(self):
+        self.assertEqual(android_app.panel_layout(self.LOG), ("below", 320, 288, 320, 640))
+        # The last list is not complete yet.
+        self.assertEqual(android_app.panel_targets(self.LOG), {"section": (12, 296, 296, 48), "Auto detect": (12, 350, 56, 48)})
+        self.assertEqual(android_app.panel_targets(""), {})
+        with self.assertRaises(android_app.Failed):
+            android_app.panel_layout("viewer: panel section Asset")
+
+    def test_what_is_wrong(self):
+        good = {"section": (12, 296, 296, 48)}
+        self.assertEqual(android_app.panel_problems(("below", 320, 288, 320, 640), good, 160), [])
+        self.assertEqual(android_app.panel_problems(("beside", 720, 1920, 1200, 1920), {"a": (740, 90, 400, 72)}, 240), [])
+        for layout, targets, dpi, words in (
+                (("below", 1200, 800, 1200, 1920), {"a": (0, 900, 80, 80)}, 240, "is below in a window of 800 dp"),
+                (("beside", 1200, 1920, 1200, 1920), {"a": (1200, 0, 0, 80)}, 240, "leaves no room"),
+                (("below", 320, 288, 320, 640), {}, 160, "nothing to tap"),
+                (("below", 320, 288, 320, 640), {"a": (0, 300, 100, 40)}, 160, "a: 100x40 pixels, 48 dp are 48"),
+                (("below", 320, 288, 320, 640), {"a": (0, 200, 100, 48)}, 160, "not in the panel")):
+            self.assertIn(words, "; ".join(android_app.panel_problems(layout, targets, dpi)))
+
+
 class ElementTest(unittest.TestCase):
     XML = ('<hierarchy><node text="" content-desc="Open a .glb file" bounds="[0,0][0,0]" /><node text="OPEN" bounds="[200,30][300,90]" />'
            '<node text="a &amp; b.glb" content-desc="" bounds="[0,100][320,140]" /></hierarchy>')

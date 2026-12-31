@@ -2,7 +2,7 @@
 # Mesa's CPU driver (lavapipe), so this shows that the code runs and draws the right image on Android, not what a phone's GPU
 # does. Installed under the Android SDK licence, accepted by the owner on 2026-12-27 (decision D2); scripts/ci/
 # android_sdk_licences.py stops the job before a package with another licence.
-# Then the viewer as an app (plan F11 Task 7): installed, touched, left and opened again. The artifact engine-viewer-apk is the one
+# Then the viewer as an app (plan F11 Tasks 7 and 8): installed, touched, left and opened again, on a phone's and a tablet's screen. The artifact engine-viewer-apk is the one
 # to install on a phone (arm64-v8a and x86_64, signed with a debug key).
 # Branch names do not match the filter of ci.yml ('f*').
 name: android-emulator
@@ -228,11 +228,18 @@ jobs:
           pack --lib x86_64=app/x86_64/libeng_viewer.so --debuggable --out engine-viewer-test.apk \
             --lib "x86_64=layer/android-binaries-$LAYER/x86_64/libVkLayer_khronos_validation.so"
           sha256sum engine-viewer.apk
+          mkdir -p app-models && cp "$model" app-models/first.glb
+          cp tests/assets/glTF-Sample-Assets/Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb app-models/other.glb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-viewer-apk
           path: engine-viewer.apk
           retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-app-models
+          path: app-models
+          retention-days: 3
       - name: Emulator and system image (Android SDK licence only)
         run: |
           bash scripts/ci/android_emulator.sh install 35
@@ -247,7 +254,7 @@ jobs:
       - name: The app with the validation layer
         run: >-
           python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/validation --options validation
-          --model tests/assets/glTF-Sample-Assets/Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb
+          --model app-models/other.glb --first-model app-models/first.glb
       - name: The app as on a Vulkan 1.1 phone
         if: ${{ !cancelled() && hashFiles('android-app/validation/engine.log') != '' }}
         run: python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/vulkan11 --options 'validation vulkan11' --quick
@@ -310,6 +317,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: engine-viewer-apk
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-app-models
+          path: app-models
       - name: Emulator and system image (Android SDK licence only)
         run: |
           bash scripts/ci/android_emulator.sh install 29
@@ -325,7 +336,9 @@ jobs:
         run: adb shell 'pm list features | grep -i vulkan; ls /vendor/lib64/hw | grep -i vulkan; cmd gpu vkjson | head -60' || true
       - name: The app as a phone gets it
         # Not with the validation layer: this system's driver reports maxMemoryAllocationSize = 0, so the layer refuses all memory.
-        run: python3 scripts/ci/android_app.py engine-viewer.apk --out android-app/phone
+        run: >-
+          python3 scripts/ci/android_app.py engine-viewer.apk --out android-app/android10
+          --model app-models/other.glb --first-model app-models/first.glb
       - name: Log of the system when a step failed
         if: failure()
         run: |
@@ -334,3 +347,9 @@ jobs:
       - name: Stop
         if: always()
         run: bash scripts/ci/android_emulator.sh stop || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: android10-app
+          path: android-app
+          if-no-files-found: warn

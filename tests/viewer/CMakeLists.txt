@@ -31,6 +31,25 @@ if(ENG_RHI_VULKAN)
                      --work "${CMAKE_CURRENT_BINARY_DIR}/script_input_vulkan")
     set_tests_properties(viewer.script_input.vulkan PROPERTIES TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77 LABELS window)
 endif()
+# Plan F11 Task 8: the panel for touch screens, which the Android app draws, in a window of this system.
+if(TARGET viewer AND ENG_RHI_VULKAN)
+    set(viewer_dir "${PROJECT_SOURCE_DIR}/apps/viewer")
+    add_executable(touch_panel_tests test_touch_panel.cpp "${viewer_dir}/Panels.cpp" "${viewer_dir}/InteractPanel.cpp"
+        "${viewer_dir}/TouchLayout.cpp" "${PROJECT_SOURCE_DIR}/engine/platform/android/TouchInput.cpp")
+    target_include_directories(touch_panel_tests PRIVATE "${viewer_dir}" "${PROJECT_SOURCE_DIR}/engine")
+    target_link_libraries(touch_panel_tests PRIVATE engine::facade golden_core nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(touch_panel_tests PRIVATE ENG_TEST_SHADER_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
+    if(MSVC)
+        target_compile_options(touch_panel_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    else()
+        target_compile_options(touch_panel_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME viewer.touch_panel.vulkan
+             COMMAND touch_panel_tests --no-version=true "--pictures=${CMAKE_CURRENT_BINARY_DIR}/touch_panel")
+    set_tests_properties(viewer.touch_panel.vulkan PROPERTIES TIMEOUT 400 RUN_SERIAL TRUE LABELS window
+        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+endif()
 # Plan F12 Task 10, Linux: the window system is that of the environment (engine/Window.h), and CI runs the list once on X11 and
 # once on Wayland, where own_window and compare.window are skipped (run_viewer.py says why). resize needs a window manager on X11,
 # which minimises the window. The other checks below run on Windows only.

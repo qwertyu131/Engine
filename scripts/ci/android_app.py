@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Installs the viewer's APK on an emulator and uses it as a person would (plan F11 Task 7).
+"""Installs the viewer's APK on an emulator and uses it as a person would (plan F11 Tasks 7 and 8).
 
     python3 scripts/ci/android_app.py engine-viewer.apk --out android-app [--model other.glb] [--options "validation vulkan11"] [--quick]
 
 start         the first frame is on the screen: the model in the middle, not one colour
 touch         a finger turns the model, two fingers zoom it, a double tap brings the start view back
+panel         the button "Panel": the panel lies beside or under the image, every part to tap has 48 dp, a finger sets a slider
 open          the button "Open" and the system's file picker: another model, then a broken file, which changes nothing
+intent        the same two files from another app (ACTION_VIEW)
 home          20 times to the home screen and back: the same process, the window released and made again
 rotate        the screen turned and turned back: the picture has the new shape
+tablet        a screen of 800 x 1280 dp, upright and turned, with the panel beside the image; then narrower, as in split screen
 reopen        a new activity takes the place of the old one in the same process
 --quick       only start
---model       the file for `open`; without it that check is left out
+--model       the file for `open` and `intent`; without it those checks are left out
 Every check prints one line. After each the engine's log must hold no failure and no validation message, and the system no crash.
 Pictures go to --out; small copies of them are printed as base64, to be looked at where only the log can be read.
 Needs `adb root`: two fingers are written to the touch screen's device. Exit code: 0 all passed, 1 not, 2 usage.
@@ -75,6 +78,17 @@ def middle(image, part=0.5):
             i = (y * w + x) * 4
             out.append(tuple(px[i:i + 3]))
     return out
+
+
+def crop(image, x0, y0, x1, y1):
+    w, _, px = image
+    return x1 - x0, y1 - y0, b"".join(px[(y * w + x0) * 4:(y * w + x1) * 4] for y in range(y0, y1))
+
+
+def changed(a, b):
+    """The share of the pixels of the middles that differ by more than 8 of 255 in a channel."""
+    pa, pb = middle(a), middle(b)
+    return 1.0 if len(pa) != len(pb) else sum(max(abs(x - y) for x, y in zip(p, q)) > 8 for p, q in zip(pa, pb)) / len(pa)
 
 
 def difference(a, b):
@@ -146,6 +160,44 @@ def element(xml, *texts):
             if len(box) == 4 and box[2] > box[0] and box[3] > box[1]:
                 return (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
     return None
+
+
+# --- the panel --------------------------------------------------------------------------------------------------------
+
+def panel_layout(log):
+    """(where, image width, image height, window width, window height) of the last "viewer: panel ..." line about the layout."""
+    found = re.findall(r"viewer: panel (closed|beside|below), image (\d+)x(\d+) of (\d+)x(\d+)", log)
+    if not found:
+        raise Failed("the log has no line about the panel")
+    return found[-1][0], *(int(n) for n in found[-1][1:])
+
+
+def panel_targets(log):
+    """{name: (x, y, width, height)} of the last complete list of what can be tapped."""
+    parts = re.split(r"viewer: targets (\d+)", log)
+    for count, text in reversed(list(zip(parts[1::2], parts[2::2]))):
+        found = re.findall(r"viewer: target (-?\d+) (-?\d+) (\d+) (\d+) (.*)", text)
+        if len(found) >= int(count):
+            return {m[4].strip(): tuple(int(n) for n in m[:4]) for m in found[:int(count)]}
+    return {}
+
+
+def panel_problems(layout, targets, dpi):
+    """What is wrong with the panel at `dpi`: its place, and parts that are too small for a finger or outside of it."""
+    where, iw, ih, w, h = layout
+    out = []
+    if where != ("beside" if w >= 600 * dpi / 160 else "below"):
+        out.append(f"the panel is {where} in a window of {w * 160 // dpi} dp")
+    if (iw >= w if where == "beside" else ih >= h):
+        out.append(f"the image {iw}x{ih} leaves no room in {w}x{h}")
+    if not targets:
+        out.append("nothing to tap")
+    for name, (x, y, tw, th) in targets.items():
+        if min(tw, th) < 48 * dpi / 160 - 1:
+            out.append(f"{name}: {tw}x{th} pixels, 48 dp are {48 * dpi / 160:.0f}")
+        if x + tw > w + 1 or (x < iw if where == "beside" else y < ih):
+            out.append(f"{name} at {x},{y} is not in the panel")
+    return out
 
 
 # --- the app ----------------------------------------------------------------------------------------------------------
@@ -243,6 +295,78 @@ class Phone:
                     t for t in re.findall(r'(?:text|content-desc)="([^"]+)"', xml)))
             time.sleep(0.5)
 
+    def dpi(self):
+        return int(re.findall(r"density: (\d+)", self.sh("wm density"))[-1])  # the override comes last
+
+    def turn(self, rotation):
+        """Turns the screen. The system leaves a request out at times; a repeated one is reported, it is not the app's fault."""
+        for attempt in range(1, 4):
+            self.sh(f"settings put system user_rotation {rotation}")
+            for _ in range(20):
+                w, h = (int(n) for n in self.sh("screencap /data/local/tmp/size.raw; head -c 8 /data/local/tmp/size.raw | "
+                                                "od -An -t u4").split())
+                if (w > h) == (rotation % 2 == 1):
+                    if attempt > 1:
+                        annotate("warning", "app rotate", f"the system turned the screen at request {attempt}")
+                    return
+                time.sleep(0.5)
+            self.sh(f"settings put system user_rotation {1 - rotation % 2}; sleep 2")
+        raise Failed(f"the system does not turn the screen to {rotation}: " + self.sh("dumpsys window displays | grep -i rotation | head -20", False))
+
+    def panel(self, open_it):
+        """Opens or closes the panel; returns its layout."""
+        if (panel_layout(self.log())[0] != "closed") != open_it:
+            n = self.log().count("viewer: panel closed")
+            self.tap("Panel")
+            end = time.monotonic() + 30
+            while (panel_layout(self.log())[0] != "closed") != open_it or (not open_it and self.log().count("viewer: panel closed") == n):
+                if time.monotonic() > end:
+                    raise Failed("the button Panel does nothing")
+                time.sleep(0.3)
+            self.settle()
+        return panel_layout(self.log())
+
+    def settle(self):
+        """Until the app logs nothing new: what it draws has its place."""
+        last = None
+        for _ in range(40):
+            time.sleep(0.5)
+            now = self.log()
+            if now == last:
+                return
+            last = now
+
+    def tap_target(self, name):
+        targets = panel_targets(self.log())
+        if name not in targets:
+            self.picture("no-target")
+            raise Failed(f"no {name} in the panel: {', '.join(targets)}")
+        x, y, w, h = targets[name]
+        self.sh(f"input tap {x + w // 2} {y + h // 2}")
+        self.settle()
+
+    def section(self, name):
+        n = self.log().count(f"viewer: panel section {name}")
+        self.tap_target("section")
+        self.tap_target(name)
+        self.wait(f"viewer: panel section {name}", n + 1, seconds=20)
+        self.settle()
+
+    def view(self, name):
+        """Opens a file of the Download folder as another app does: the shell user hands it over."""
+        path = f"/sdcard/Download/{name}"
+        self.sh(f"content call --uri content://media --method scan_volume --arg external_primary; "
+                f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{path}", check=False)
+        end = time.monotonic() + 40
+        while not (row := re.search(r"_id=(\d+)", self.sh(
+                f"content query --uri content://media/external/file --projection _id --where \"_display_name='{name}'\"", check=False))):
+            if time.monotonic() > end:
+                raise Failed(f"the system does not list {name}")
+            time.sleep(1)
+        answer = self.sh(f"su 2000 am start -W -a android.intent.action.VIEW -d content://media/external/file/{row[1]} "
+                         f"-t model/gltf-binary --grant-read-uri-permission -n {ACTIVITY} 2>&1", check=False)
+        print(f"intent for {name}: {answer.strip()}")
+
     def pick(self, name):
         """Opens a file of the Download folder with the app's button and the system's picker."""
         self.tap("Open")
@@ -252,7 +376,8 @@ class Phone:
 def check_start(phone, o):
     phone.sh(f"am force-stop {PACKAGE}")
     phone.device.call("install", "-r", str(o.apk), timeout=300)
-    phone.sh(f"setprop debug.eng.viewer '{o.options}'")
+    phone.sh(f"pm clear {PACKAGE}")  # a first start
+    phone.sh(f"setprop debug.eng.viewer '{(o.options + ' targets').strip()}'")
     phone.sh("logcat -G 16M; logcat -b all -c", check=False)
     phone.sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard", check=False)
     phone.sh("settings put system accelerometer_rotation 0; settings put system user_rotation 0; sleep 2")
@@ -264,7 +389,12 @@ def check_start(phone, o):
         raise Failed("the device does not run as Vulkan 1.1:\n" + log)
     if not shows_model(phone.still("start")):
         raise Failed("the middle of the screen shows no model")
-    return next(line for line in log.splitlines() if "viewer: window" in line).split("viewer: ")[1].strip()
+    text = next(line for line in log.splitlines() if "viewer: window" in line).split("viewer: ")[1].strip()
+    if panel_layout(phone.log())[0] != "closed":
+        raise Failed("the panel is open at the start")
+    if "viewer: first start: scalability Medium" not in log:
+        raise Failed("the first start does not say that it sets Medium")
+    return f"{text}, scalability Medium"
 
 
 def check_touch(phone, o):
@@ -277,11 +407,79 @@ def check_touch(phone, o):
     zoomed = phone.still("zoomed")
     phone.sh(f"input tap {w // 2} {y} ; input tap {w // 2} {y}")
     back = phone.still("double-tap")
+    if changed(start, turned) < 0.05:
+        raise Failed(f"the finger changed only {changed(start, turned):.1%} of the picture")
     values = {"turned": difference(start, turned), "zoomed": difference(turned, zoomed), "back": difference(start, back)}
     text = ", ".join(f"{k} {v:.2f}" for k, v in values.items())
     if values["turned"] < 2 or values["zoomed"] < 2 or values["back"] > 0.5:
         raise Failed(f"mean differences of the pictures (0..255): {text}")
     return text
+
+
+def picture_with_panel(phone, name):
+    """A picture with the open panel, whose layout is right and which has the model in the image's part."""
+    layout, targets, dpi = panel_layout(phone.log()), panel_targets(phone.log()), phone.dpi()
+    image = phone.still(name)
+    where, iw, ih, w, h = layout
+    bad = panel_problems(layout, targets, dpi)
+    if (w, h) != image[:2]:
+        bad.append(f"the window is {w}x{h}, the screen {image[0]}x{image[1]}")
+    elif not shows_model(crop(image, 0, 0, iw, ih)):
+        bad.append(f"no model in the image, {iw}x{ih}")
+    if bad:
+        raise Failed("; ".join(bad))
+    return image, f"{w * 160 // dpi}x{h * 160 // dpi} dp: panel {where}, image {iw}x{ih} of {w}x{h}, {len(targets)} targets"
+
+
+def check_panel(phone, o):
+    before = phone.still("panel-closed")
+    phone.panel(True)
+    first, text = picture_with_panel(phone, "panel-open")
+    _, iw, ih, _, _ = panel_layout(phone.log())
+    phone.section("Scalability")
+    scalability, _ = picture_with_panel(phone, "panel-scalability")
+    if changed(crop(first, 0, 0, iw, ih), crop(scalability, 0, 0, iw, ih)) > 0.01:
+        raise Failed("the choice of a section moved the model")
+    # A finger on the panel: sideways on a slider it sets the value, the model stays.
+    x, y, w, h = panel_targets(phone.log())["ShadowQuality"]
+    phone.sh(f"input swipe {x + w // 4} {y + h // 2} {x + w - 4} {y + h // 2} 500")
+    phone.wait("viewer: sg ShadowQuality=4", seconds=20)
+    after = phone.still("panel-slider")
+    if changed(crop(first, 0, 0, iw, ih), crop(after, 0, 0, iw, ih)) > 0.01:
+        raise Failed("a finger on the panel moved the model")
+    # On the image it turns the model, up to the edge of the panel and beyond.
+    phone.sh(f"input swipe {iw // 4} {ih // 2} {iw * 3 // 4} {ih // 2} 400")
+    if (share := changed(crop(after, 0, 0, iw, ih), crop(phone.still("panel-turned"), 0, 0, iw, ih))) < 0.05:
+        raise Failed(f"with the panel open the finger changed only {share:.1%} of the image")
+    phone.sh(f"input tap {iw // 2} {ih // 2} ; input tap {iw // 2} {ih // 2}")
+    phone.section("Asset")
+    phone.panel(False)
+    d = difference(before, phone.still("panel-closed-again"))
+    if d > 0.5:
+        raise Failed(f"with the panel closed again the picture is another one, mean difference {d:.2f}")
+    return text
+
+
+def check_intent(phone, o):
+    pid, before = phone.pid(), phone.still("before-intent")
+    phone.device.call("push", str(o.first_model), "/sdcard/Download/from-app.glb")
+    phone.device.call("push", str(o.out / "broken.glb"), "/sdcard/Download/broken-app.glb")
+    phone.view("from-app.glb")
+    phone.wait("viewer: loaded from-app.glb", seconds=120)
+    opened = phone.still("intent")
+    if difference(before, opened) < 2 or not shows_model(opened):
+        raise Failed(f"mean difference {difference(before, opened):.2f}, model {shows_model(opened)}")
+    phone.view("broken-app.glb")
+    phone.wait("viewer: cannot open broken-app.glb")
+    time.sleep(5)  # the message goes away
+    kept = difference(opened, phone.still("intent-broken"))
+    if kept > 0.5 or phone.pid() != pid:
+        raise Failed(f"after the broken file: mean difference {kept:.2f}, process {pid} -> {phone.pid()}")
+    # The reason stays readable in the panel.
+    phone.panel(True)
+    picture_with_panel(phone, "intent-broken-panel")
+    phone.panel(False)
+    return f"another model (difference {difference(before, opened):.2f}); a broken file keeps it ({kept:.2f})"
 
 
 def check_open(phone, o):
@@ -292,7 +490,7 @@ def check_open(phone, o):
     phone.device.call("push", str(o.model), "/sdcard/Download/other model ü.glb")
     phone.device.call("push", str(broken), "/sdcard/Download/broken.glb")
     phone.pick("other model ü.glb")
-    phone.wait("viewer: opened other model ü.glb", seconds=120)
+    phone.wait("viewer: loaded other model ü.glb", seconds=120)
     opened = phone.still("opened")
     if difference(before, opened) < 2 or not shows_model(opened):
         raise Failed(f"mean difference to the first model {difference(before, opened):.2f}, model {shows_model(opened)}")
@@ -327,10 +525,11 @@ def check_home(phone, o):
 def check_rotate(phone, o):
     before = phone.still("upright")
     resized = phone.log().count("viewer: window resized")
-    phone.sh("settings put system user_rotation 1")
+    phone.turn(1)
     phone.wait("viewer: window resized", resized + 1)
     turned = phone.still("rotated")
-    phone.sh("settings put system user_rotation 0")
+    phone.turn(0)
+    phone.wait("viewer: window resized", resized + 2)
     back = phone.still("upright-again")
     if (turned[0] > turned[1]) == (before[0] > before[1]) or not shows_model(turned):
         raise Failed(f"turned: {turned[0]}x{turned[1]}, before {before[0]}x{before[1]}, model {shows_model(turned)}")
@@ -338,6 +537,47 @@ def check_rotate(phone, o):
     if d > 0.5:
         raise Failed(f"turned back, the picture is another one, mean difference {d:.2f}")
     return f"{before[0]}x{before[1]} -> {turned[0]}x{turned[1]} -> back, picture difference {d:.2f}"
+
+
+def check_tablet(phone, o):
+    pid, starts = phone.pid(), phone.log().count("viewer: first frame presented")
+    before = phone.still("before-tablet")
+    results = []
+
+    def resize(command, width, height):
+        phone.sh(command)
+        phone.wait(f"of {width}x{height}", phone.log().count(f"of {width}x{height}") + 1)
+        phone.settle()
+
+    try:
+        resize("wm density 240; wm size 1200x1920", 1200, 1920)  # 800 x 1280 dp
+        phone.panel(True)
+        results.append(picture_with_panel(phone, "tablet-upright")[1])
+        phone.section("Capabilities")
+        picture_with_panel(phone, "tablet-upright-capabilities")
+        phone.turn(1)
+        phone.wait("of 1920x1200")
+        phone.settle()
+        results.append(picture_with_panel(phone, "tablet-turned")[1])
+        phone.section("Scalability")
+        picture_with_panel(phone, "tablet-turned-scalability")
+        phone.turn(0)
+        phone.settle()
+        resize("wm size 800x1920", 800, 1920)  # what is left of it in split screen, 533 dp
+        results.append(picture_with_panel(phone, "tablet-split")[1])
+        resize("wm size 1200x1920", 1200, 1920)
+        phone.section("Asset")
+        phone.panel(False)
+    finally:
+        phone.sh("settings put system user_rotation 0; wm size reset; wm density reset", check=False)
+    phone.wait(f"of {before[0]}x{before[1]}", phone.log().count(f"of {before[0]}x{before[1]}"))
+    phone.settle()
+    if phone.pid() != pid or phone.log().count("viewer: first frame presented") != starts or "viewer: closed" in phone.log():
+        raise Failed(f"the app started again: process {pid} -> {phone.pid()}")
+    d = difference(before, phone.still("after-tablet"))
+    if d > 0.5:
+        raise Failed(f"on the first screen again the picture is another one, mean difference {d:.2f}")
+    return "; ".join(results) + "; no restart"
 
 
 def check_reopen(phone, o):
@@ -352,7 +592,8 @@ def check_reopen(phone, o):
     return f"the same process {pid}"
 
 
-CHECKS = {"start": check_start, "touch": check_touch, "open": check_open, "home": check_home, "rotate": check_rotate, "reopen": check_reopen}
+CHECKS = {"start": check_start, "touch": check_touch, "panel": check_panel, "open": check_open, "intent": check_intent,
+          "home": check_home, "rotate": check_rotate, "tablet": check_tablet, "reopen": check_reopen}
 
 
 def annotate(kind, title, text):
@@ -369,7 +610,10 @@ def main(argv):
     ap.add_argument("--options", default="", choices=["", "validation", "vulkan11", "validation vulkan11"])
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--model", type=Path)
+    ap.add_argument("--first-model", type=Path, help="the model of the APK, which `intent` opens again")
     o = ap.parse_args(argv)
+    if bool(o.model) != bool(o.first_model):
+        ap.error("--model and --first-model go together")
     if not o.apk.is_file():
         ap.error(f"no {o.apk}")
     o.out.mkdir(parents=True, exist_ok=True)
@@ -381,7 +625,7 @@ def main(argv):
     failed = 0
     results = []
     for name, check in CHECKS.items():
-        if (o.quick and name != "start") or (name == "open" and not o.model):
+        if (o.quick and name != "start") or (name in ("open", "intent") and not o.model):
             continue
         begin = time.monotonic()
         try:

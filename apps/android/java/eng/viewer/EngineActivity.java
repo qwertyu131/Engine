@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.Toast;
 
@@ -25,8 +26,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 /**
- * What NativeActivity cannot do without Java (plan F11 Task 7): a button that opens the system's file picker, and files that
- * another app opens with this one. The engine reads files by path, so the file is copied into the cache directory first.
+ * What NativeActivity cannot do without Java (plan F11 Tasks 7 and 8): the button "Open" for the system's file picker, the button
+ * "Panel" for the engine's settings, and files that another app opens with this one. The engine reads files by path, so the file is copied into the cache directory first.
  * Everything else is apps/android/main.cpp.
  */
 public final class EngineActivity extends NativeActivity {
@@ -37,13 +38,19 @@ public final class EngineActivity extends NativeActivity {
     /** main.cpp: the model at `path`, called `name` for the user, is to be shown. The native side deletes the file. */
     private static native void opened(String path, String name);
 
+    /** main.cpp: opens the panel or closes it. */
+    private static native void togglePanel();
+
+    /** main.cpp: the pixels at the edges of the window that the system's bars cover, and the height of the buttons below `top`. */
+    private static native void insets(int left, int top, int right, int bottom, int buttons);
+
     private static final int PICK = 1;
     private static final Uri DOWNLOADS =
             DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download");
     private static boolean picked; // the picker starts in Downloads once, then where the user left it
     private static int copies;
 
-    private PopupWindow button;
+    private PopupWindow buttons;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -62,48 +69,70 @@ public final class EngineActivity extends NativeActivity {
     @Override
     public void onAttachedToWindow() {
         super.onAttachedToWindow();
-        getWindow().getDecorView().post(this::showButton);
+        View decor = getWindow().getDecorView();
+        decor.post(this::showButtons);
+        decor.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                decor.post(this::showButtons); // the insets of the new size are known now
+            }
+        });
     }
 
     @Override
     public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
-        getWindow().getDecorView().post(this::showButton); // the edges of the screen are elsewhere
+        getWindow().getDecorView().post(this::showButtons); // the edges of the screen are elsewhere
     }
 
     @Override
     protected void onDestroy() {
-        hideButton();
+        hideButtons();
         super.onDestroy();
     }
 
-    /** The engine draws the window itself, so the button is a small window of its own over it. */
-    private void showButton() {
-        hideButton();
+    /** The engine draws the window itself, so the buttons are a small window of their own over it. */
+    private void showButtons() {
+        hideButtons();
         View decor = getWindow().getDecorView();
         if (isFinishing() || isDestroyed() || decor.getWindowToken() == null) {
             return;
         }
-        Button open = new Button(this);
-        open.setText("Open");
-        open.setContentDescription("Open a .glb file");
-        open.setOnClickListener(v -> pick());
-        button = new PopupWindow(open, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        int gap = Math.round(8 * getResources().getDisplayMetrics().density);
-        int top = gap, right = gap;
+        LinearLayout row = new LinearLayout(this);
+        row.addView(button("Open", "Open a .glb file", v -> pick()));
+        row.addView(button("Panel", "Settings and information", v -> togglePanel()));
+        row.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        buttons = new PopupWindow(row, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        int gap = dp(8), left = 0, top = 0, right = 0, bottom = 0;
         WindowInsets insets = decor.getRootWindowInsets();
         if (insets != null) { // status bar, navigation bar and a camera cut-out
-            top += insets.getSystemWindowInsetTop();
-            right += insets.getSystemWindowInsetRight();
+            left = insets.getSystemWindowInsetLeft();
+            top = insets.getSystemWindowInsetTop();
+            right = insets.getSystemWindowInsetRight();
+            bottom = insets.getSystemWindowInsetBottom();
         }
-        button.setClippingEnabled(false); // the offsets count from the edges of the screen
-        button.showAtLocation(decor, Gravity.TOP | Gravity.RIGHT, right, top);
+        buttons.setClippingEnabled(false); // the offsets count from the edges of the screen
+        buttons.showAtLocation(decor, Gravity.TOP | Gravity.RIGHT, right + gap, top + gap);
+        insets(left, top, right, bottom, row.getMeasuredHeight() + 2 * gap);
     }
 
-    private void hideButton() {
-        if (button != null) {
-            button.dismiss();
-            button = null;
+    private Button button(String text, String description, View.OnClickListener action) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setContentDescription(description);
+        b.setMinimumHeight(dp(48));
+        b.setMinimumWidth(dp(64));
+        b.setOnClickListener(action);
+        return b;
+    }
+
+    private int dp(int size) {
+        return Math.round(size * getResources().getDisplayMetrics().density);
+    }
+
+    private void hideButtons() {
+        if (buttons != null) {
+            buttons.dismiss();
+            buttons = null;
         }
     }
 
