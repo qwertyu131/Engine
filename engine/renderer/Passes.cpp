@@ -415,11 +415,12 @@ Result<void> ModelRenderer::makeIbl(const EnvironmentDesc& environment) {
             }
         }
     } else {
-        // An .hdr environment (Ibl.h): the GPU passes on T1 / T2, the CPU twin at T0.
+        // An .hdr environment (Ibl.h): the GPU passes, or the CPU twin on a device that cannot run them.
         Result<ibl::GpuIbl> built = std::unexpected(Error{2, "IBL: not built"});
         ibl::LutTexels* texels = packed && sheen ? &lutTexels : nullptr;
         lutSize = environment.params.lutResolution;
-        if (tier_ == "T0") {
+        if (const std::string lacks = lacksIblPasses(dev_.caps()); !lacks.empty()) {
+            ENG_LOG_INFO("IBL: the environment is filtered on the CPU: {}", lacks);
             built = ibl::buildCpu(dev_, environment.source, environment.params, false, sheen, texels);
         } else {
             auto pano = ibl::loadHdr(environment.source);

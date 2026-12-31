@@ -536,6 +536,11 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
     case Detail::Ibl:
         if (c.environment->getString() == "builtin") {
             out.detail = "builtin gradient, CPU prefilter";
+        } else if (const std::string lacks = lacksIblPasses(in.caps); lacks.empty()) {
+            out.detail = "GPU prefilter";
+        } else if (in.caps.backend == rhi::Backend::GLES) {
+            out.state = S::Fallback;
+            out.detail = "CPU prefilter: " + lacks;
         }
         return;
     case Detail::ShadowDirectional:

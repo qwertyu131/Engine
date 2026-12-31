@@ -501,7 +501,7 @@ if(ENG_RHI_GLES AND NOT EMSCRIPTEN)
               "300_BoxTextured=${models}/BoxTextured/glTF/BoxTextured.gltf=feature TAA: FALLBACK (FXAA"
               "300_CesiumMan=${models}/CesiumMan/glTF/CesiumMan.gltf=feature skinning: FALLBACK (uniform array"
               "300_MorphStressTest=${models}/MorphStressTest/glTF/MorphStressTest.gltf=feature morph targets: FALLBACK (CPU morph: mesh 0 primitive 0"
-              "300_DamagedHelmet=${models}/DamagedHelmet/glTF/DamagedHelmet.gltf=feature IBL: ON (CPU prefilter)"
+              "300_DamagedHelmet=${models}/DamagedHelmet/glTF/DamagedHelmet.gltf=feature IBL: ON (GPU prefilter)"
               "300_many_10k=${f06b_10k}=KHR_gaussian_splatting: FALLBACK (CPU sort, 10000 of 10000 splats)"
               "300_spot=${spot}=feature clustered lighting: FALLBACK (forward, 8 lights: no storage buffers)")
         string(REGEX MATCH "^(3[02]0)_([^=]+)=([^=]+)=(.+)$" _ "${t}")

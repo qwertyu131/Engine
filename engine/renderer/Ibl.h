@@ -19,9 +19,10 @@
 // (lod = roughness * (u_MipCount - 1)), also of the sheen cube (getIBLRadianceCharlie).
 //
 // Two implementations with the same Params and the same functions (names as ibl_filtering.frag):
-//   GPU (Ibl.cpp, T1 / T2): full-screen passes shaders/ibl/{equirect_to_cube, prefilter_ggx, prefilter_lambert,
-//       brdf_lut}.hlsl into each face / mip (ColorAttachment::{arrayLayer, mipLevel});
-//   CPU (IblCpu.cpp, T0): the same math in C++, multi-threaded, with seamless trilinear cube sampling.
+//   GPU (Ibl.cpp, T1 / T2, and OpenGL ES at T0: DeviceLimits.h lacksIblPasses): full-screen passes
+//       shaders/ibl/{equirect_to_cube, prefilter_ggx, prefilter_lambert, brdf_lut}.hlsl into each face / mip
+//       (ColorAttachment::{arrayLayer, mipLevel});
+//   CPU (IblCpu.cpp, D3D11 at T0): the same math in C++, multi-threaded, with seamless trilinear cube sampling.
 // Both give the same cubes and LUT within 2 / 255 (tests/unit/renderer/test_reference_mode.cpp).
 //
 // Cube data layout (CPU): per mip, the 6 faces one after the other (+X, -X, +Y, -Y, +Z, -Z), each s x s RGBA float
@@ -106,9 +107,18 @@ struct SheenData {
 // device that cannot filter it or render into it (WebGPU and GLES promise neither). Values above the largest half are then 65504.
 rhi::Format iblFormat(const rhi::DeviceCaps& caps);
 
-// Uploads CPU results (T0, and the built-in environment).
+// Uploads CPU results (the CPU path, and the built-in environment).
 Result<GpuIbl> upload(rhi::IDevice& dev, const Cube& specular, const Cube& irradiance, const std::vector<float>& lut,
                       uint32_t lutResolution, uint32_t mipCount, bool copySrc = false, const SheenData* sheen = nullptr);
+// Plan F10 Task 14b: the rows of one draw into a target `edge` wide with `samples` samples per texel. OpenGL ES draws a face in
+// such bands and ends the frame after a few of them: phones and browsers take the context away when the GPU works on one piece
+// for seconds. Every texel has all its samples in one draw, so the bands change no value and need no blending into a float target.
+struct Band {
+    uint32_t y = 0, height = 0;
+};
+inline constexpr uint64_t kBandSamples = 1ull << 24;  // of a draw
+inline constexpr uint64_t kFrameSamples = 1ull << 27; // of the draws between two submits
+std::vector<Band> filterBands(uint32_t edge, uint32_t samples);
 // GPU path: runs the passes on `dev` (submits and waits). copySrc adds TextureUsage::CopySrc (tests read back). `sheen`
 // (plan F6 Task 5) also runs cubeMapToSheen and sampleCharlieLut.
 // `texels`: + the texels of the two tables (read back from the device), for uploadIblLut.

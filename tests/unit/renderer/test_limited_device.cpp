@@ -1,7 +1,8 @@
 // The renderer on a tier 1 / tier 2 device with the limits of a minimum GLES 3.2 device (plan F10 Task 13, section 1.3), from
 // docs/caps/gles32-minimum.json: no storage buffers in the vertex stage, 4 in a compute shader, no filterable 32-bit float.
 // LimitedDevice.h refuses what these limits forbid, so a draw that takes the wrong path fails here and not on the first such
-// device. Suite gles, on OpenGL ES 3.2 only: a driver with fewer fragment storage buffers than the tier 1 shaders need.
+// device. Suite gles, on OpenGL ES 3.2 only: a driver with fewer fragment storage buffers than the tier 1 shaders need, and one
+// that cannot render into a float format (plan F10 Task 14b).
 //
 //   renderer_limited_device_tests --backend=vulkan|d3d11|d3d12|webgpu|gles-es320 [doctest options]
 //                                                                    (ctest unit.renderer.limited_device.<backend>)
@@ -323,6 +324,64 @@ TEST_CASE("a driver with 2 storage buffers in the fragment stage renders on the 
     }
     CHECK((*two)->validationErrorCount() == 0);
     CHECK((*es300)->validationErrorCount() == 0);
+}
+
+// Plan F10 Task 14b: the environment is filtered in fragment passes where the context can render into a float format.
+TEST_CASE("OpenGL ES 3.0 filters an environment on the GPU, and without a renderable float format on the CPU: the same picture") {
+    rhi::DeviceDesc dd = deviceDesc();
+    dd.glesVersionCap = 300;
+    auto full = rhi::createDevice(dd);
+    REQUIRE_MESSAGE(full.has_value(), (full ? std::string() : full.error().message));
+    rhi::GlesDriverClaims claims;
+    claims.noExtensions = true;
+    auto bare = rhi::createGlesDeviceAs(dd, claims);
+    REQUIRE_MESSAGE(bare.has_value(), (bare ? std::string() : bare.error().message));
+    REQUIRE(!(*bare)->caps().format(rhi::Format::RGBA16_FLOAT).render);
+
+    eng::CVarRegistry& cvars = eng::CVarRegistry::get();
+    const std::string before(cvars.find("r.IBL.Environment")->getString());
+    REQUIRE(cvars.set("r.IBL.Environment", "Cannon_Exterior", eng::CVarSource::Console));
+    const auto row = [](rhi::IDevice& d) {
+        for (const eng::FeatureStatus& f : eng::renderer::resolveCapabilities({d.caps(), nullptr, {}})) {
+            if (f.feature == "IBL") {
+                return f;
+            }
+        }
+        return eng::FeatureStatus{};
+    };
+    const eng::FeatureStatus on = row(**full), off = row(**bare);
+    REQUIRE(cvars.set("r.IBL.Environment", before, eng::CVarSource::Console));
+    CHECK((on.state == eng::FeatureState::On));
+    CHECK(on.detail == "GPU prefilter");
+    CHECK((off.state == eng::FeatureState::Fallback));
+    CHECK(off.detail == "CPU prefilter: no float format to render into");
+
+    eng::renderer::EnvironmentDesc environment;
+    environment.source = std::string(ENG_TEST_ASSET_DIR) + "/environments/Cannon_Exterior.hdr";
+    environment.params.textureSize = 32;
+    environment.params.lowestMipLevel = 2;
+    environment.params.ggxSampleCount = environment.params.lambertianSampleCount = 64;
+    environment.params.lutResolution = environment.params.lutSampleCount = 64;
+    for (const std::string name : {"MetalRoughSpheresNoTextures", "SheenCloth"}) { // base key; LAYER: the Charlie cube and the merged tables
+        CAPTURE(name);
+        const auto draw = [&](rhi::IDevice& d) {
+            LimitedDevice same(d, samePicture(d.caps()));
+            DirectScene s(same, sample(name.c_str()));
+            const auto set = s.mr->setEnvironment(environment);
+            REQUIRE_MESSAGE(set.has_value(), (set ? std::string() : set.error().message));
+            std::vector<uint8_t> image = s.render(0.0);
+            s.close();
+            return image;
+        };
+        const std::vector<uint8_t> want = draw(**full), got = draw(**bare);
+        CHECK(distinctPixels(want) > 100);
+        const size_t n = different(got, want);
+        MESSAGE(name << ": " << n << " of " << got.size() / 4 << " pixels differ by more than 8 / 255, the largest by "
+                                  << maxDifference(got, want));
+        CHECK(n <= got.size() / 4 / 1000);
+    }
+    CHECK((*full)->validationErrorCount() == 0);
+    CHECK((*bare)->validationErrorCount() == 0);
 }
 
 } // TEST_SUITE
