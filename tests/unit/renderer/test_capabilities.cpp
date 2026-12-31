@@ -1132,7 +1132,7 @@ TEST_CASE("capability rows of a minimum GLES 3.2 device") {
     expectRow(t, "device", "EXT_mesh_gpu_instancing", FeatureState::Fallback,
               "per-instance draws: no vertex storage buffers");
     expectRow(t, "device", "KHR_gaussian_splatting", FeatureState::Fallback,
-              "CPU sort: no compute shaders");
+              "CPU sort: 4 storage buffers per compute stage, 7 needed");
     // 4 storage buffers in the fragment stage are enough for the 3 of the clustered lights.
     expectRow(t, "device", "clustered lighting", FeatureState::On, "16 x 9 x 24 clusters, <= 1024 lights");
     // A scene: the CPU sort has the budget of the CPU sort on T0.
