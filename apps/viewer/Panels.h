@@ -2,6 +2,8 @@
 // ImGui panels of the viewer (plan F2 Task 6): DeviceCaps table, FPS + frame-time graph, CVar list; plan F5 Task 7: the
 // debug UI tabs of the CVar panel (Console, Scalability, Capabilities, Frame); plan F6 Task 9: the Material tab; plan F16
 // Task 7: the Interact tab (InteractPanel.h).
+#include "TouchLayout.h"
+
 #include <engine/Renderer.h>
 #include <engine/Settings.h>
 #include <engine/rhi/DeviceCaps.h>
@@ -126,5 +128,27 @@ struct AnimationState {
 // Not drawn for a built-in scene or a scene without animations.
 void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& state, float windowWidth,
                         float windowHeight);
+
+// Plan F11 Task 8: the same contents for a touch screen, in one panel (TouchLayout) with a combo that chooses the section: Asset,
+// Scalability, Lights, Animation, Material, Frame, Capabilities, Device, Splats, Interact. The console and the list of cvars need
+// a keyboard and are left out.
+struct TouchTarget { // something to tap that the last frame drew, in pixels
+    std::string name;
+    float x = 0, y = 0, width = 0, height = 0;
+    bool operator==(const TouchTarget&) const = default;
+};
+struct TouchPanel {
+    std::string section = "Asset";
+    std::string model;  // the name to show; AssetInfo::source is a copy with a name of its own
+    std::string notice; // why the last file could not be opened
+    Insets insets;
+    float dpiScale = 1.0f;
+    std::vector<TouchTarget> targets;
+};
+// The style of the ImGui context of the renderer that was made last: text of 16 dp, rows of 48 dp. Call it between two frames.
+void setTouchStyle(float dpiScale);
+// After beginUi(). Draws nothing but "Loading <name>" while the panel is closed.
+void drawTouchPanel(Renderer& renderer, AssetHandle asset, SceneHandle scene, const FrameStats& stats, DebugUi& ui, Interact& interact,
+                    AnimationState& anim, const TouchLayout& layout, TouchPanel& panel);
 
 } // namespace eng::viewer

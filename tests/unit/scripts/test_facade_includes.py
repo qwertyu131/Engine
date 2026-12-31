@@ -3,7 +3,7 @@
 Mechanical check, two parts:
   - includes: every #include of apps/** names a standard header, an existing public header <engine/...>, Dear ImGui
     (<imgui.h>, the facade's debug UI), nlohmann/json (JSON files, plan F16 Tasks 6 and 7), an app-local header (or one of
-    apps/common, plan F7 Task 8), or a tools/golden header (PNG / UTF-8 helpers of the test tooling); never an
+    apps/common, plan F7 Task 8; for apps/web also one of apps/viewer, whose panels it draws, plan F10 Task 16), or a tools/golden header (PNG / UTF-8 helpers of the test tooling); never an
     engine-internal path (core/, rhi/, asset/, scene/, renderer/, platform/, ui/) or a moved built-in scene header. The
     RHI's pipeline, bind-group and command types (engine/rhi/RhiTypes.h, plan F7 Task 9) are internal: no app and no public
     header includes them;
@@ -22,6 +22,7 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
 INTERNAL = ("core/", "rhi/", "asset/", "scene/", "renderer/", "platform/", "ui/")
 MOVED = {"Scenes.h", "SceneUtil.h", "Ibl.h"}  # the F2 built-in scenes, now engine/renderer/builtin
 THIRD_PARTY = {"nlohmann/json.hpp"}            # exact names; not an engine header (plan F16 Task 6: InteractScript.cpp)
+APP_LOCAL = {"web": ("viewer",)}  # the other apps whose headers an app may use; they are checked like its own
 GOLDEN_TOOLS = {"Compare.h", "Image.h", "Utf8.h"}  # tools/golden (test tooling, not the engine)
 
 
@@ -42,7 +43,8 @@ def violations() -> list[str]:
     for f in sorted(APPS.rglob("*")):
         if f.suffix not in (".cpp", ".h", ".hpp"):
             continue
-        local = {p.name for d in (f.parent, APPS / "common") for p in d.iterdir()}
+        local = {p.name for d in (f.parent, APPS / "common", *(APPS / a for a in APP_LOCAL.get(f.relative_to(APPS).parts[0], ())))
+                 for p in d.iterdir()}
         for m in INCLUDE.finditer(f.read_text(encoding="utf-8")):
             kind, name = m.group(1), m.group(2)
             close = '"' if kind == '"' else ">"

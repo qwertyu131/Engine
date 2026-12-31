@@ -463,6 +463,32 @@ endif()
 add_test(NAME unit.facade.window_contract COMMAND window_contract_tests --no-version=true)
 set_tests_properties(unit.facade.window_contract PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
+# --- touch input (F11 Task 7) ---------------------------------------------------------------------------
+# The gestures of the Android window; the source has no Android header, so every platform tests it.
+add_executable(touch_input_tests platform/test_touch_input.cpp "${PROJECT_SOURCE_DIR}/engine/platform/android/TouchInput.cpp")
+target_link_libraries(touch_input_tests PRIVATE engine::rhi doctest::doctest)
+target_include_directories(touch_input_tests PRIVATE "${PROJECT_SOURCE_DIR}/engine")
+if(MSVC)
+    target_compile_options(touch_input_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(touch_input_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME unit.platform.touch_input COMMAND touch_input_tests --no-version=true)
+set_tests_properties(unit.platform.touch_input PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+
+# --- the viewer's panel on a touch screen (F11 Task 8) --------------------------------------------------------
+add_executable(touch_layout_tests platform/test_touch_layout.cpp "${PROJECT_SOURCE_DIR}/apps/viewer/TouchLayout.h"
+    "${PROJECT_SOURCE_DIR}/apps/viewer/TouchLayout.cpp" "${PROJECT_SOURCE_DIR}/engine/platform/android/TouchInput.cpp")
+target_link_libraries(touch_layout_tests PRIVATE engine::rhi doctest::doctest)
+target_include_directories(touch_layout_tests PRIVATE "${PROJECT_SOURCE_DIR}/engine" "${PROJECT_SOURCE_DIR}/apps/viewer")
+if(MSVC)
+    target_compile_options(touch_layout_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(touch_layout_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME unit.platform.touch_layout COMMAND touch_layout_tests --no-version=true)
+set_tests_properties(unit.platform.touch_layout PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+
 # --- frame graph (F8 Task 2) ----------------------------------------------------------------------
 # On a device that records its calls (renderer/FakeDevice.h): no GPU, no shaders. Registered in every tree (build/asan too).
 add_executable(renderer_frame_graph_tests renderer/test_frame_graph.cpp renderer/FakeDevice.h)
