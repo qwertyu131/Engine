@@ -172,9 +172,9 @@ TEST_CASE("MetalFX spatial: size and mean colour at every quality") {
     CHECK(device->validationErrorCount() == 0);
 }
 
-// What the scaler does to an edge and to a line, by the native API: no renderer, no adapter of ours. Shows a shift, an overshoot
-// (sharpening) and what the colour processing mode changes.
-TEST_CASE("MetalFX spatial: the profile of an edge") {
+// An edge and a line, by the native API, in every colour processing mode: the scaler does not shift the image, and it sharpens (the
+// values next to the edge go beyond those of the picture).
+TEST_CASE("MetalFX spatial: sharper edges than the bilinear filter, in the right place") {
     const auto device = must(rhi::createDevice(g_device));
     if (!support(*device).spatial) {
         MESSAGE("NOT RUN: no spatial scaler on this device");
@@ -221,18 +221,27 @@ TEST_CASE("MetalFX spatial: the profile of an edge") {
         std::vector<std::array<__fp16, 4>> got(size_t(kOut) * kOut);
         std::memcpy(got.data(), bytes.data(), bytes.size());
         std::string row;
+        double off = 0, bilinearOff = 0; // against the picture with every pixel twice, which is what a render of the output size gives
         for (uint32_t x = 11; x < 46; ++x) {
-            row += std::format("{:.3f} ", float(got[size_t(kOut) / 2 * kOut + x][0]));
+            const float v = float(got[size_t(kOut) / 2 * kOut + x][0]), want = float(picture[x / 2][0]);
+            const float next = float(picture[x % 2 ? x / 2 + 1 : x / 2 - 1][0]);
+            row += std::format("{:.3f} ", v);
+            off += std::abs(double(v - want));
+            bilinearOff += std::abs(0.25 * double(next - want)); // the filter takes 3/4 of the own pixel and 1/4 of the next one
         }
         MESSAGE("MetalFX ", std::string(name), ", usage ", uint32_t(scaler.colorTextureUsage), " and ", uint32_t(scaler.outputTextureUsage),
-                ", columns 11 to 45: ", row);
+                ", off by ", off, ", bilinear by ", bilinearOff, ", columns 11 to 45: ", row);
+        CHECK(off < 0.75 * bilinearOff);
         CHECK(std::abs(float(got[size_t(kOut) / 2 * kOut + 4][0]) - 0.75f) < 0.02f);
         CHECK(std::abs(float(got[size_t(kOut) / 2 * kOut + 30][0]) - 0.125f) < 0.02f);
     }
     CHECK(device->validationErrorCount() == 0);
 }
 
-TEST_CASE("MetalFX spatial: nearer to the native image than the bilinear filter") {
+// Against a render of the output size the mean FLIP of MetalFX is above that of the bilinear filter in most scenes, because it sharpens:
+// without any scaling (Native) it is about as large. FSR1 does the same. So the values are reported, and the checks are that no image
+// moved by a pixel is nearer, and that MetalFX is about as near as FSR1 (plan F13, "Task 11, as built", T11-Q1).
+TEST_CASE("MetalFX spatial: distance to the native image") {
     {
         const auto device = must(rhi::createDevice(g_device));
         if (!support(*device).spatial) {
@@ -271,15 +280,16 @@ TEST_CASE("MetalFX spatial: nearer to the native image than the bilinear filter"
             }
             return flip(out, native);
         };
-        MESSAGE("MetalFX moved left, right, up, down: ", shifted(-1, 0), " ", shifted(1, 0), " ", shifted(0, -1), " ", shifted(0, 1));
+        const double moved[] = {shifted(-1, 0), shifted(1, 0), shifted(0, -1), shifted(0, 1)};
+        MESSAGE("MetalFX moved left, right, up, down: ", moved[0], " ", moved[1], " ", moved[2], " ", moved[3]);
+        CHECK(a < *std::ranges::min_element(moved));
         cvars.set("r.Upscaler.Quality", "Native");
         MESSAGE("MetalFX without scaling: ", flip(render(f), native));
-        cvars.set("r.Upscaler.Quality", "Quality");
-        const eng::Image metalFx15 = render(f);
-        cvars.set("r.Upscaler.Mode", "FSR1");
-        MESSAGE("Quality (1.5x): MetalFX ", flip(metalFx15, native), ", FSR1 ", flip(render(f), native));
         cvars.set("r.Upscaler.Quality", "Performance");
-        MESSAGE("FSR1, to compare with MetalFX: ", flip(render(f), native));
+        cvars.set("r.Upscaler.Mode", "FSR1");
+        const double fsr1 = flip(render(f), native);
+        MESSAGE("FSR1, to compare with MetalFX: ", fsr1);
+        CHECK(a < 1.25 * fsr1); // measured: 1.05, 1.10 and 1.08
         const auto settled = [&] {
             for (int i = 0; i < 32; ++i) {
                 REQUIRE(f.r->renderFrame().has_value());
@@ -296,7 +306,6 @@ TEST_CASE("MetalFX spatial: nearer to the native image than the bilinear filter"
         const eng::Image nativeTaa = settled();
         MESSAGE("with TAA: MetalFX spatial ", flip(metalFxTaa, nativeTaa), ", bilinear ", flip(bilinearTaa, nativeTaa), ", FSR1 ",
                 flip(fsr1Taa, nativeTaa));
-        CHECK(a < b);
         done(f);
     }
 }

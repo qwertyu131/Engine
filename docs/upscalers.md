@@ -45,12 +45,16 @@ spatial scaler and not the temporal one.
 
 | Part | macOS | iOS |
 |---|---|---|
-| Spatial | PENDING-CI; NOT VERIFIED (hardware) | COMPILED, runtime NOT VERIFIED |
+| Spatial | PASS (paravirtual, CI); NOT VERIFIED (hardware) | COMPILED, runtime NOT VERIFIED |
 | Temporal | COMPILED, runtime NOT VERIFIED | COMPILED, runtime NOT VERIFIED |
 
 - **Quality.** MetalFX does not name a render size, so ours is the ratio of the quality. The temporal scaler has a largest ratio per
   device (`supportedInputContentMaxScaleForDevice:`); above it the mode is off with that reason, it does not change to spatial.
 - **Not for `Auto`,** as the order of the spec does not have it.
+- **The spatial scaler sharpens,** as FSR1 does, and has no setting for it. Edges are nearer to a render of the output size than with the
+  bilinear filter, but the values next to them go beyond (0.83 beside an edge of 0.75). By the mean FLIP against a native render it is
+  farther away than the bilinear filter in most scenes: DamagedHelmet at half size 0.046 against 0.029, FSR1 0.044 (plan F13, "Task 11,
+  as built").
 - **Reactive mask:** from macOS 14.4 and iOS 17.4. The scaler is made again when the mask comes or goes.
 - **Mip bias** on Metal needs `MTLSamplerDescriptor.lodBias`, which exists from macOS 26 and iOS 26 and in a build with that SDK. Elsewhere
   `r.Upscaler.MipBias` has no effect on Metal, for FSR1 too: textures are blurrier than on the other backends.
