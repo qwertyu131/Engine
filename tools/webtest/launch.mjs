@@ -135,6 +135,11 @@ export async function answerFile(root, name) {
   }
 }
 
+// Ports from 1024 on that a browser does not open (https://fetch.spec.whatwg.org/#port-blocking; Firefox: "deniedPortAccess").
+// The system can give one of them to listen(0): the dynamic ports of Windows may start at 1024.
+const BLOCKED_PORTS = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679,
+  6697, 10080]);
+
 // Serves the files below `root` on 127.0.0.1 (a secure context) with a random port. routes: { '/path': async (req) =>
 // ({ status = 200, type, body }) }, they win over files. A route that ends with '/' takes every path below it:
 // async (req, rest) => ...
@@ -156,9 +161,15 @@ export async function serve(root, routes = {}) {
     res.writeHead(r.status ?? 200, { 'Content-Type': r.type, 'Cache-Control': 'no-store' });
     res.end(r.body);
   });
-  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  let port;
+  for (;;) {
+    await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+    port = server.address().port;
+    if (!BLOCKED_PORTS.has(port)) break;
+    await new Promise((resolve) => { server.close(resolve); });
+  }
   return {
-    url: `http://127.0.0.1:${server.address().port}`,
+    url: `http://127.0.0.1:${port}`,
     close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }),
   };
 }

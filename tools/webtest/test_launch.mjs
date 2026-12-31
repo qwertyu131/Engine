@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -60,6 +61,19 @@ test('serve: files below the root, routes, nothing outside the root', async () =
 const goodGpu = () => ({
   stage: 'done', error: null, uncapturedErrors: [], adapter: { info: { isFallbackAdapter: false } },
   pixels: { corner: [255, 128, 64, 255], triangle: [0, 255, 0, 255] },
+});
+
+test('serve: another port when the system gives one that Firefox blocks', async (t) => {
+  const real = net.Server.prototype.address;
+  let calls = 0;
+  t.mock.method(net.Server.prototype, 'address', function address() {
+    const a = real.call(this);
+    return ++calls <= 2 ? { ...a, port: [3659, 6000][calls - 1] } : a;
+  });
+  const server = await serve('.', { '/hello': () => ({ type: 'text/plain', body: 'hi' }) });
+  t.after(() => server.close());
+  assert.doesNotMatch(server.url, /:(3659|6000)$/);
+  assert.equal(await (await fetch(`${server.url}/hello`)).text(), 'hi');
 });
 
 test('WebGPU verdict', () => {
