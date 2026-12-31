@@ -1,5 +1,6 @@
 // RHI tests (plan F2 Task 2). One ctest entry per backend configuration:
 //   rhi_unit_tests --rhi-backend=vulkan|d3d11|d3d11-warp|d3d11-fl10_0|d3d11-warp-fl10_0|d3d12|d3d12-warp|cross
+//                  |gles-es300|gles-es320|webgpu
 //                  [doctest options]
 // `cross` (plan F2 Task 4, F7 Task 3) runs the backend-vs-backend suite rhi.cross and needs Vulkan, D3D11 and D3D12,
 // the last two on hardware and WARP.
@@ -8,6 +9,8 @@
 // `d3d12` / `d3d12-warp` (plan F7 Task 3) run suites rhi.device and rhi.d3d12.
 // `d3d12-core` / `d3d12-warp-core` (plan F7 Task 2) run suite rhi.d3d12.core, `d3d12-removed` suite rhi.d3d12.removed
 // (its own process: the test removes the device).
+// `gles-es300` / `gles-es320` (plan F10 Task 2) cap the OpenGL ES version (tier 0 / tier 1) and run suites rhi.device and
+// rhi.gles; `webgpu` runs rhi.device and rhi.webgpu.
 // The backend is created once up front:
 //   - created          -> "RHI backend: <name> (<adapter>, <api>)" is printed and the cases run;
 //   - exit 3 (absent)  -> "SKIP: backend <name> not available: <reason>", exit 77 = ctest Skipped
@@ -98,6 +101,11 @@ int main(int argc, char** argv) {
                    backend == "d3d12-warp-core" || backend == "d3d12-removed") {
             cfg.desc.backend = Backend::D3D12;
             cfg.desc.warp = backend.starts_with("d3d12-warp");
+        } else if (backend == "gles-es300" || backend == "gles-es320") {
+            cfg.desc.backend = Backend::GLES;
+            cfg.desc.glesVersionCap = backend == "gles-es300" ? 300 : 320;
+        } else if (backend == "webgpu") {
+            cfg.desc.backend = Backend::WebGPU;
         } else {
             std::printf("unknown --rhi-backend=%s\n", backend.c_str());
             return 2;
@@ -122,6 +130,8 @@ int main(int argc, char** argv) {
             ctx.setOption("test-suite", backend == "d3d12-removed"    ? "rhi.d3d12.removed"
                                         : backend.ends_with("-core") ? "rhi.d3d12.core"
                                                                      : "rhi.device,rhi.d3d12");
+        } else if (cfg.desc.backend == Backend::GLES || cfg.desc.backend == Backend::WebGPU) {
+            ctx.setOption("test-suite", cfg.desc.backend == Backend::GLES ? "rhi.device,rhi.gles" : "rhi.device,rhi.webgpu");
         } else {
             ctx.setOption("test-suite", ("rhi.device," + std::string(cfg.desc.backend == Backend::Vulkan ? "rhi.vulkan" : "rhi.d3d11")).c_str());
         }

@@ -19,6 +19,7 @@
 
 #include <engine/CVar.h>
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -71,8 +72,9 @@ public:
 
     void resize(uint32_t width, uint32_t height); // of the colour target
     // Inside a frame: the visible items, merged into runs against the sorted blend list. The CPU path sorts them here, the
-    // GPU path (gpuSort()) writes the inputs of recordSort().
-    Result<void> prepare(const SplatCamera& camera, std::span<const DrawItem> blend);
+    // GPU path (gpuSort()) writes the inputs of recordSort(). `copySize` (plan F8 Task 11): the runs are also drawn into the
+    // transmission copy of that size; the order is the same, the views are its own.
+    Result<void> prepare(const SplatCamera& camera, std::span<const DrawItem> blend, FgSize copySize = {});
     bool gpuSort() const { return !runs_.empty() && gpuFrame_; }
     // Outside a render pass, before the first record() of the frame: keys, views and the sort of every run.
     Result<void> recordSort(rhi::ICommandList& cmd);
@@ -83,7 +85,8 @@ public:
     };
     std::span<const Run> runs() const { return runs_; }
     // The RGBA16_FLOAT layer the runs of a frame are drawn into, one after the other.
-    FgTexture createLayer(FrameGraph& graph) const;
+    FgTexture createLayer(FrameGraph& graph) const { return createLayer(graph, {width_, height_}); }
+    FgTexture createLayer(FrameGraph& graph, FgSize size) const;
     // The callback of a raw pass that uses `layer` and `color` as Color and `depth` as Depth and leaves `layer` in
     // ShaderRead. It opens two render passes: splats -> layer (depth test), layer -> color, and orders its attachment
     // writes against the passes around it.
@@ -94,6 +97,10 @@ public:
         uint32_t tonemap = 0; // TonemapOp
     };
     Result<void> record(FgContext& c, const Run& run, FgTexture color, FgTexture depth, FgTexture layer, const Output& output);
+    // Plan F8 Task 11: the same into the transmission copy, linear RGBA8_UNORM of the prepared `copySize`, so what is brighter
+    // than 1 is cut off. `output` is the one of the main pass; its linearOutput does not matter.
+    Result<void> recordIntoCopy(FgContext& c, const Run& run, FgTexture copy, FgTexture copyDepth, FgTexture layer, FgSize size,
+                                const Output& output);
     Result<void> prepareLinearOutput(); // the pipeline of Output::linearOutput, made once
     // Of the last prepare(): the elements of all runs, and its CPU milliseconds (with recordSort()).
     uint32_t lastDrawn() const { return lastDrawn_; }
@@ -126,6 +133,14 @@ private:
     SplatRenderer(rhi::IDevice& d, const asset::ModelData& m, const scene::SceneInstance& s)
         : dev_(d), model_(m), scene_(s) {}
     Result<void> init(const std::filesystem::path& shaderDir, rhi::Format color);
+    Result<void> linearComposite(rhi::PipelineHandle& pipeline, rhi::Format format); // makes it once
+    struct Target { // of drawRun()
+        FgTexture color, depth, layer;
+        FgSize size;
+        rhi::PipelineHandle composite;
+        bool copy; // the views of the transmission copy
+    };
+    Result<void> drawRun(FgContext& c, const Run& run, const Target& t, const std::array<uint32_t, 2>& mode, float exposure);
     Result<void> select(uint32_t budget); // refs_ and the buffers sized by it
     void warnTransforms(uint32_t draw, const SplatInstance& instance);
     void collect(const SplatCamera& camera, std::span<const DrawItem> blend); // runs_ and visible_
@@ -142,7 +157,9 @@ private:
     rhi::Format colorFormat_ = rhi::Format::RGBA8_UNORM;
     Pass splat_, composite_;
     rhi::PipelineHandle compositeLinear_; // composite_ into RGBA16_FLOAT
+    rhi::PipelineHandle compositeCopy_;   // composite_ into RGBA8_UNORM, the transmission copy
     uint32_t width_ = 0, height_ = 0;
+    FgSize copySize_; // of the last prepare(), 0 = no copy
 
     std::vector<Instance> instances_;
     std::vector<SplatRef> refs_;
@@ -154,7 +171,9 @@ private:
     double lastCpuMs_ = 0.0;
 
     // CPU path.
-    rhi::BufferHandle views_; // dynamic, per-instance SplatView
+    rhi::BufferHandle views_;     // dynamic, per-instance SplatView
+    rhi::BufferHandle copyViews_; // the same for the transmission copy, `cpuCopySize_`
+    FgSize cpuCopySize_;
     bool cpuValid_ = false;   // views_ holds the frame described by the members below
     std::vector<Visible> cpuVisible_;
     std::vector<Run> cpuRuns_;
@@ -173,7 +192,8 @@ private:
     uint32_t gpuInstanceRows_ = 0;
     rhi::BufferHandle gpuKeys_, gpuOrder_, gpuViews_; // written by prepare.hlsl, `gpuElements_` elements
     uint32_t gpuElements_ = 0;
-    rhi::BindGroupHandle prepareGroup_; // from prepareGpu() to recordSort()
+    rhi::BufferHandle gpuCopyViews_; // gpuViews_ for the transmission copy, made with the first one
+    rhi::BindGroupHandle prepareGroup_, prepareCopyGroup_; // from prepareGpu() to recordSort()
 };
 
 } // namespace eng::renderer

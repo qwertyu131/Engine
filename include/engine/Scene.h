@@ -111,6 +111,17 @@ struct AnimationLayer {
 // A 4 x 4 matrix, column-major (element row r, column c = m[c * 4 + r]: the glTF layout).
 using Mat4 = std::array<float, 16>;
 
+// Where the time of an instantiate call went (Renderer::instantiateStats): wall-clock milliseconds of the calling thread.
+// The parts do not overlap; their sum is the whole call. The pipelines of materials and shadows are made by the first
+// frames that need them and are in no part.
+struct InstantiateStats {
+    double iblMs = 0.0;      // the environment: file, filtering and its pipelines, upload. The GPU also ends pending uploads here
+    double textureMs = 0.0;  // the asset's textures: transcoding, mips, upload
+    double geometryMs = 0.0; // vertex, index, material and per-draw buffers, splat data and its pipelines
+    double pipelineMs = 0.0; // the pipelines of the environment background
+    double otherMs = 0.0;    // everything else; the whole call for a built-in scene
+};
+
 // Timings of the last renderFrame (Renderer::frameStats).
 struct FrameStats {
     // CPU time of the active scene's animation update: pose evaluation, CPU deformation, animated bounds and the
@@ -157,6 +168,8 @@ struct FrameStats {
     // last frame.
     uint64_t historyFrame = 0;
     uint32_t movedDraws = 0;
+    // Plan F8 Task 13: passes that the frame graph left out because nothing uses what they write (not in graphPasses).
+    uint32_t graphCulled = 0;
 };
 
 struct SceneInfo {

@@ -28,6 +28,17 @@ class InstallChecks(unittest.TestCase):
         self.assertIn("'b' of Dependencies.cmake has no entry", self.ri.license_errors([self.entry], ["a", "b"])[0])
         self.assertIn("does not declare", self.ri.license_errors([self.entry], [])[0])
 
+    def test_declared_dependencies_of_the_system(self):
+        text = "find_package(PkgConfig QUIET)\npkg_check_modules(ENG_X QUIET IMPORTED_TARGET GLOBAL xcb xcb-xkb wayland-client>=1.20)\n"
+        self.assertEqual(self.ri.declared_dependencies(text), ["PkgConfig", "xcb", "xcb-xkb", "wayland-client"])
+
+    def test_a_system_library_needs_a_title_and_ships_no_licence_file(self):
+        entry = {"name": "libxcb", "title": "libxcb (MIT)", "use": "system", "declares": ["xcb"]}
+        self.assertEqual(self.ri.license_errors([entry], ["xcb"]), [])
+        self.assertNotIn("licenses/libxcb.txt", self.ri.expected_files(REPO, [entry]))
+        self.assertIn("needs a title", self.ri.license_errors([{**entry, "title": ""}], ["xcb"])[0])
+        self.assertIn("needs a title", self.ri.license_errors([{**entry, "files": [{}]}], ["xcb"])[0])
+
     def test_a_licence_file_of_another_dependency_fails(self):
         self.entry["files"] = [{"root": "deps", "path": "a-src/LICENSE"}]
         self.assertEqual(self.ri.license_errors([self.entry], ["a"]), [])

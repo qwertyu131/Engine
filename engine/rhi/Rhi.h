@@ -77,6 +77,7 @@ struct DeviceDesc {
     int adapterIndex = -1;        // -1 = default adapter (Vulkan: first discrete GPU, else the first device)
     int d3d11FeatureLevelCap = 0; // 0 = highest; 0xa000 = FL10_0 (plan F2 Task 7)
     int vulkanVersionCap = 0;     // 0 = highest; 11 = as on a Vulkan 1.1 device: nothing newer is used (plan F11 Task 5)
+    int glesVersionCap = 0;       // GLES: 0 = highest; 300 = ES 3.0 (tier 0); 320 = ES 3.2 (tier 1) (plan F10)
 };
 
 class ICommandList {
@@ -153,8 +154,9 @@ public:
     virtual Result<SwapchainHandle> createSwapchain(const SwapchainDesc& desc) = 0; // plan F2 Task 6
     // Inside a frame (after beginFrame): the back buffer to draw into this frame (state Undefined on the first
     // acquire of an image; barrier it to RenderTarget, then to Present before present()). Returns the same
-    // image until present(). A null handle = nothing to draw (zero size): still call present() to end the
-    // frame. An out-of-date Vulkan swapchain is recreated here at its current size.
+    // image until present(). A null handle = nothing to draw (zero size; Vulkan on Wayland: the compositor does not
+    // show the window, known after a wait of 0.1 s): still call present() to end the frame. An out-of-date Vulkan
+    // swapchain is recreated here at its current size.
     virtual Result<TextureHandle> acquireNextImage(SwapchainHandle swapchain) = 0;
     // Between frames. width or height 0 does nothing (minimised window: rendering skips meanwhile).
     virtual Result<void> resizeSwapchain(SwapchainHandle swapchain, uint32_t width, uint32_t height) = 0;

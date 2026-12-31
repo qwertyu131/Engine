@@ -25,6 +25,15 @@
         "cross",
         "direct"
       ]
+    },
+    "glsl-es320": {
+      "backend": "OpenGL ES 3.2"
+    },
+    "wgsl": {
+      "backend": "WebGPU"
+    },
+    "glsl-es300": {
+      "backend": "OpenGL ES 3.0 / WebGL2"
     }
   }
 }

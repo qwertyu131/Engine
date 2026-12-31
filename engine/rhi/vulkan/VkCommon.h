@@ -91,6 +91,9 @@ struct Swapchain {
     int32_t acquiredIndex = -1;                 // image acquired and not yet presented
     VkSemaphore pendingWait = VK_NULL_HANDLE;   // acquire semaphore the next submit must wait on
     bool outOfDate = false;
+    bool fifo = false;                          // the present mode
+    std::unique_ptr<FrameSignal> frameSignal;   // null: presents do not wait for the window to be shown
+    int32_t unpresented = -1;                   // rendered image whose present waits until the window is shown
 };
 
 struct Shader {
@@ -250,6 +253,7 @@ private:
     Result<void> buildSwapchain(Swapchain& sc, uint32_t width, uint32_t height); // (re)creates images
     void releaseSwapchainImages(Swapchain& sc);
     void destroySwapchain(Swapchain& sc);
+    Result<void> presentImage(Swapchain& sc); // sc.unpresented; leaves it there while the window is hidden
     // Ends the open frame's command buffer and submits it, waiting on every pending acquire semaphore and
     // signalling `signal` (VK_NULL_HANDLE = none). Advances the frame slot.
     Result<void> submitFrame(VkSemaphore signal);

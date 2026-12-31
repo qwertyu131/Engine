@@ -32,6 +32,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -70,6 +71,7 @@ std::vector<std::string> fieldNames(const DeviceCaps& caps) {
     return names;
 }
 
+#if defined(ENG_RHI_HAS_D3D11) // for the suite rhi.t0
 eng::golden::Image toGolden(Image&& img) {
     eng::golden::Image g;
     g.width = static_cast<int>(img.width);
@@ -112,6 +114,7 @@ GraphicsPipelineDesc pbrPipelineDesc(ShaderHandle vs, ShaderHandle ps) {
     pd.depthFormat = Format::D32_FLOAT;
     return pd;
 }
+#endif
 
 } // namespace
 
@@ -127,7 +130,8 @@ TEST_CASE("forEachCapsField lists every DeviceCaps field of plan F2 Task 7, once
         "maxBindingsPerStage.cbuffer",
         "maxBindingsPerStage.texture", "maxBindingsPerStage.sampler", "maxBindingsPerStage.storage", "computeShaders",
         "storageBuffers", "vertexStorageBuffers", "formatSupport.RGBA8_UNORM", "formatSupport.D32_FLOAT", "bc", "bc6h7",
-        "etc2", "astc", "msaaSampleCounts", "float16", "waveOps", "rayTracing", "bindless", "timestampQueries"};
+        "etc2", "astc", "msaaSampleCounts", "float16", "waveOps", "rayTracing", "bindless", "timestampQueries",
+        "maxStorageBuffers.vertex", "maxStorageBuffers.fragment", "maxStorageBuffers.compute", "maxStorageBuffers.combined"};
     CHECK(names == expected);
     CHECK(std::set<std::string>(names.begin(), names.end()).size() == names.size());
 }
@@ -172,7 +176,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
     int files = 0;
     for (const char* name : {"d3d11-fl10_0-hw.json", "d3d11-fl10_0-warp.json", "d3d11-fl11_1-hw.json", "vulkan-hw.json",
                              "d3d12-hw.json", "d3d12-warp.json", "vulkan-android-emulator.json",
-                             "vulkan-mobile-minimum.json"}) {
+                             "vulkan-mobile-minimum.json", "vulkan-lavapipe.json"}) {
         CAPTURE(name);
         std::ifstream in(dir / name, std::ios::binary);
         REQUIRE(in.good());
@@ -189,9 +193,22 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         // Plan F6 Task 7: RGBA8_UNORM (the transmission target) has mip generation on every recorded device; depth none.
         CHECK(c->format(Format::RGBA8_UNORM).mipGen);
         CHECK_FALSE(c->format(Format::D32_FLOAT).mipGen);
-        // The file itself is capsToJson output (+ note): re-serialising gives the same fields.
-        CHECK(nlohmann::json::parse(capsToJson(*c, "")) ==
-              [&] { auto j = nlohmann::json::parse(text); j.erase("note"); return j; }());
+        // The file itself is capsToJson output (+ note): re-serialising gives the same fields. maxStorageBuffers is newer
+        // than these files but the last (plan F10 Task 2): without it every supported stage has maxBindingsPerStage.storage.
+        CHECK(nlohmann::json::parse(capsToJson(*c, "")) == [&] {
+            auto j = nlohmann::json::parse(text);
+            j.erase("note");
+            REQUIRE(j.contains("maxStorageBuffers") == (std::string(name) == "vulkan-lavapipe.json"));
+            if (j.contains("maxStorageBuffers"))
+                return j;
+            const uint64_t storage = j.at("maxBindingsPerStage").at("storage");
+            const uint64_t vs = j.at("vertexStorageBuffers") == true ? storage : 0;
+            const uint64_t fs = j.at("storageBuffers") == true ? storage : 0;
+            const uint64_t cs = j.at("computeShaders") == true ? storage : 0;
+            j["maxStorageBuffers"] = {{"vertex", vs}, {"fragment", fs}, {"compute", cs},
+                                      {"combined", std::min<uint64_t>(vs + fs, UINT32_MAX)}};
+            return j;
+        }());
         if (std::string(name).rfind("d3d12", 0) == 0) { // plan F7 Task 2
             CHECK((c->backend == Backend::D3D12));
             CHECK(c->tier == 2);
@@ -200,7 +217,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         }
         ++files;
     }
-    CHECK(files == 8);
+    CHECK(files == 9);
     DeviceCaps t1;
     t1.backend = Backend::D3D11;
     t1.tier = 1;
@@ -214,8 +231,21 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
     auto rt = capsFromJson(capsToJson(t1, ""));
     REQUIRE(rt.has_value());
     CHECK(*rt == t1);
+    // Plan F10 Task 2: the two web backends by name, and storage limits that differ per stage.
+    for (const Backend b : {Backend::GLES, Backend::WebGPU}) {
+        DeviceCaps web = t1;
+        web.backend = b;
+        web.maxStorageBuffers = {0, 4, 4, 4};
+        auto back = capsFromJson(capsToJson(web, ""));
+        REQUIRE_MESSAGE(back.has_value(), (back ? std::string() : back.error().message));
+        CHECK(*back == web);
+    }
     // Malformed / truncated / wrong types: Error{2}, never an exception.
     const std::string good = capsToJson(t1, "");
+    nlohmann::json halfStorage = nlohmann::json::parse(good);
+    halfStorage["maxStorageBuffers"].erase("compute");
+    nlohmann::json storageNotObject = nlohmann::json::parse(good);
+    storageNotObject["maxStorageBuffers"] = 4;
     nlohmann::json wrongTier = nlohmann::json::parse(good);
     wrongTier["tier"] = "one";
     nlohmann::json wrongBackend = nlohmann::json::parse(good);
@@ -234,7 +264,8 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
     flagNotBool["formatSupport"]["RGBA8_UNORM"]["sample"] = 1;
     const std::vector<std::string> bad = {
         "", "{", good.substr(0, good.size() / 2), "[]", "null", "42", wrongTier.dump(), wrongBackend.dump(),
-        missing.dump(), badFormat.dump(), negative.dump(), huge.dump(), formatNotObject.dump(), flagNotBool.dump()};
+        missing.dump(), badFormat.dump(), negative.dump(), huge.dump(), formatNotObject.dump(), flagNotBool.dump(),
+        halfStorage.dump(), storageNotObject.dump()};
     for (const std::string& b : bad) {
         CAPTURE(b.substr(0, 80));
         auto r = capsFromJson(b);
@@ -305,6 +336,12 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
     CHECK(c.maxBindingsPerStage.sampler >= 16);
     CHECK(c.maxUniformBufferBytes >= 16384);
     CHECK(c.timestampQueries);
+    // Plan F10 Task 2: every stage with storage buffers has the same limit (FL10_x: compute shaders, but no binding).
+    const uint32_t storage = c.maxBindingsPerStage.storage;
+    CHECK(c.maxStorageBuffers.vertex == (c.vertexStorageBuffers ? storage : 0));
+    CHECK(c.maxStorageBuffers.fragment == (c.storageBuffers ? storage : 0));
+    CHECK(c.maxStorageBuffers.compute == (c.computeShaders ? storage : 0));
+    CHECK(c.maxStorageBuffers.combined == uint64_t(c.maxStorageBuffers.vertex) + c.maxStorageBuffers.fragment);
     // Plan F6 Task 2: D3D11 16 at every feature level; Vulkan limits.maxSamplerAnisotropy with samplerAnisotropy.
     CHECK(c.maxSamplerAnisotropy >= 1);
     if (c.backend == Backend::D3D11) {

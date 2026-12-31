@@ -83,6 +83,46 @@ TEST_SUITE("settings.scalability") {
         }
     }
 
+    TEST_CASE("the rows of the F8 effects (plan F8 Global Constraints)") {
+        struct Want {
+            ScalabilityGroup group;
+            const char* name;
+            const char* values[kScalabilityLevels]; // level 0..4
+        };
+        const Want want[] = {
+            {ScalabilityGroup::AntiAliasing, "r.TAA.Enable", {"0", "1", "1", "1", "1"}},
+            {ScalabilityGroup::PostProcess, "r.Bloom.Quality", {"0", "1", "2", "3", "3"}},
+            {ScalabilityGroup::Resolution, "r.ScreenPercentage", {"50", "71", "87", "100", "100"}},
+            {ScalabilityGroup::Lighting, "r.Lighting.Clustered", {"0", "0", "1", "1", "1"}},
+            {ScalabilityGroup::Lighting, "r.AO.Mode", {"Material", "Material", "Material", "SSAO", "SSAO"}},
+            {ScalabilityGroup::Lighting, "r.IBL.DiffuseMode", {"SH", "SH", "IrradianceMap", "IrradianceMap", "IrradianceMap"}},
+        };
+        for (const Want& w : want) {
+            for (int level = 0; level < kScalabilityLevels; ++level) {
+                CAPTURE(w.name);
+                CAPTURE(level);
+                TestRegistry t;
+                CHECK(t.scal->setLevel(w.group, level, CVarSource::Console));
+                CHECK(sameValue(t.reg.find(w.name)->value(), w.values[level]));
+            }
+        }
+    }
+
+    TEST_CASE("no row names a cvar that rebuilds a scene, and no help text says that an effect comes with F8") {
+        TestRegistry t;
+        for (ScalabilityGroup g : kGroups) {
+            for (int level = 0; level < kScalabilityLevels; ++level) {
+                for (const auto& [name, value] : t.scal->row(g, level)) {
+                    const eng::CVar* c = t.reg.find(name);
+                    REQUIRE_MESSAGE(c != nullptr, name);
+                    CHECK_MESSAGE(!eng::hasFlag(c->flags(), eng::CVarFlags::RequiresPipelineRebuild), name);
+                    CHECK_MESSAGE(!eng::hasFlag(c->flags(), eng::CVarFlags::RequiresRestart), name);
+                    CHECK_MESSAGE(c->help().find("from F8") == std::string_view::npos, name);
+                }
+            }
+        }
+    }
+
     TEST_CASE("every row of every group names a registered cvar and a value its type accepts") {
         for (ScalabilityGroup g : kGroups) {
             for (int level = 0; level < kScalabilityLevels; ++level) {

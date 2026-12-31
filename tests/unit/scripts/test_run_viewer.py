@@ -3,9 +3,12 @@ fixed time. No viewer runs here: the counter, the window and PostMessageW are re
 import contextlib
 import importlib.util
 import io
+import os
 import re
+import subprocess
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 SOURCE = REPO / "tests" / "viewer" / "run_viewer.py"
@@ -91,6 +94,150 @@ class MarkedMouseTest(unittest.TestCase):
         text = (REPO / "include" / "engine" / "Window.h").read_text(encoding="utf-8")
         self.assertIn("kMarkedMouse = uint64_t{1} << 32;", text)
         self.assertEqual(load().MOUSE_MARK, 1 << 32)
+
+
+class ScriptDriverTest(unittest.TestCase):
+    """Plan F12 Task 10: with --script-input the input of a check becomes --script actions before the viewer starts."""
+
+    def run_viewer(self, during, log, options=()):
+        rv, commands = load(), []
+        rv.pinned = lambda cmd: cmd
+        rv.use_script = True
+
+        class Viewer:
+            pid, returncode = 1, 0
+
+            def __init__(self, cmd, **_kwargs):
+                commands.append(cmd)
+                self.stdout = io.StringIO(log)
+
+            def wait(self, timeout):
+                pass
+
+        out = io.StringIO()
+        with mock.patch.object(rv.subprocess, "Popen", Viewer), contextlib.redirect_stdout(out):
+            code, _ = rv.run(["viewer", "a.glb", *options], during=lambda: during(rv))
+        self.assertIsNone(rv._script)
+        if not commands:
+            return code, None, out.getvalue()
+        return code, commands[0][commands[0].index("--script") + 1], out.getvalue()
+
+    def test_one_action_after_the_other(self):
+        code, script, _ = self.run_viewer(lambda rv: (
+            rv.post_click(1, 2) and rv.settle() and rv.post_drag(1, 2, 3, 4, True) and rv.post_drag(1, 2, 3, 4, False, right=True)
+            and rv.post_drag(1, 2, 1, 2, False, wheel=-6) and rv.post_chars("a b") and rv.post_key("Enter")), "")
+        self.assertEqual(code, 0)
+        # each action starts after the frames of the one before, and 2 more; settle: 5 more
+        self.assertEqual(script, "click:1,2@5;drag:1,2,3,4@15;key:F@26;rightdrag:1,2,3,4@30;wheel:1,2,-6@41;type:a b@45;key:Enter@50")
+
+    def test_the_awaited_lines_are_looked_for_after_the_run(self):
+        drop = Path("new.glb")
+        code, script, _ = self.run_viewer(lambda rv: rv.post_drop(drop), f"viewer: dropped {drop.resolve()}\n")
+        self.assertEqual((code, script), (0, f"drop:{drop.resolve()}@5"))
+        code, _, out = self.run_viewer(lambda rv: rv.post_drop(drop) and rv.wait_log("viewer: play"), "viewer: dropped x\n")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL: not in the viewer log: ['viewer: play']", out)
+
+
+    def test_input_past_the_last_frame_is_an_error(self):
+        # click: frames 5 to 7, and 2 more until the viewer has handled it
+        for frames, code in (("10", 0), ("9", 1)):
+            with self.subTest(frames):
+                got, script, out = self.run_viewer(lambda rv: rv.post_click(1, 2), "", ["--frames", frames])
+                self.assertEqual((got, script is None), (code, code == 1))
+                self.assertEqual("FAIL: the script needs 10 frames, the viewer draws 9" in out, code == 1)
+
+
+class KeyNamesTest(unittest.TestCase):
+    def test_script_input_knows_every_key_of_the_facade(self):
+        header = (REPO / "include" / "engine" / "Window.h").read_text(encoding="utf-8")
+        body = re.sub(r"//.*", "", re.search(r"enum class Key : uint8_t \{(.*?)\};", header, re.S).group(1))
+        keys = re.findall(r"\w+", body)
+        self.assertIn("F1", keys)
+        self.assertEqual(keys.pop(0), "None")
+        names = re.findall(r"\bENG_KEY\((\w+)\)[,\s]", (REPO / "apps" / "viewer" / "main.cpp").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(n for n in names if n != "name"), sorted(keys))
+
+
+class X11DriverTest(unittest.TestCase):
+    """tests/viewer/drive_x11.py without an X server: which commands it runs."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("drive_x11_under_test", SOURCE.with_name("drive_x11.py"))
+        self.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.mod)
+        self.driver, self.commands, self.output = self.mod.X11Driver(), [], ""
+
+        def command(*args):
+            self.commands.append(" ".join(str(a) for a in args))
+            return True, self.output
+
+        self.driver.command = command
+
+    def test_input_is_real_input_after_the_window_got_the_focus(self):
+        for event in (("move", 3, 4), ("down", 3, 4), ("up", 3, 4), ("right down", 3, 4), ("right up", 3, 4), ("wheel", 3, 4, -6),
+                      ("wheel", 3, 4, 1), ("key", "Enter", True), ("key", "Enter", False), ("char", "r")):
+            self.assertTrue(self.driver.send(7, event, 0))
+        self.assertEqual(self.commands, ["xdotool " + c for c in (
+            "windowraise 7 windowfocus 7", "mousemove --window 7 3 4", "mousedown 1", "mouseup 1", "mousedown 3", "mouseup 3",
+            "click --repeat 6 --delay 20 5", "click --repeat 1 --delay 20 4", "keydown Return", "keyup Return",
+            "type --delay 0 -- r")])
+        # `xdotool <key or button command> --window` sends an event (XSendEvent) instead of making input (XTEST).
+        self.assertEqual([c for c in self.commands if "--window" in c], ["xdotool mousemove --window 7 3 4"])
+
+    def test_every_key_and_button_of_the_win32_driver(self):
+        rv = load()
+        self.assertEqual(set(self.driver.KEYS), set(rv.Win32Driver.KEYS))
+        self.assertEqual(set(self.driver.BUTTONS), set(rv.Win32Driver.POINTER) - {"move"})
+
+    def test_frame_counter(self):
+        self.output = "_ENG_VIEWER_FRAMES(CARDINAL) = 42\n"
+        self.assertEqual(self.driver.frames(7), 42)
+        self.output = "_ENG_VIEWER_FRAMES:  not found.\n"
+        self.assertEqual(self.driver.frames(7), 0)
+
+    def test_windows_of_one_process(self):
+        self.output = "7\n8\n"
+        self.assertEqual(self.driver.windows(123), [7, 8])
+        self.assertEqual(self.commands, ["xdotool search --all --onlyvisible --pid 123 --class ^eng$"])
+
+
+class ExitWaitTest(unittest.TestCase):
+    """run() waits 60 s for the viewer to exit, times ENG_TEST_TIMEOUT_SCALE (a loaded machine needs more)."""
+
+    def exit_wait(self, scale):
+        """The timeout of the wait for the viewer's exit, with the environment variable set to `scale` (None: unset)."""
+        env = {k: v for k, v in os.environ.items() if k != "ENG_TEST_TIMEOUT_SCALE"}
+        if scale is not None:
+            env["ENG_TEST_TIMEOUT_SCALE"] = scale
+        with mock.patch.dict(os.environ, env, clear=True):
+            rv = load()
+        rv.pinned = lambda cmd: cmd
+        rv.drive_viewer = lambda _pid: None
+        waits = []
+
+        class Viewer:
+            pid, returncode, stdout = 1, 0, io.StringIO("")
+
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def wait(self, timeout):
+                waits.append(timeout)
+                raise subprocess.TimeoutExpired("viewer", timeout)
+
+        out = io.StringIO()
+        with mock.patch.object(rv.subprocess, "Popen", Viewer), contextlib.redirect_stdout(out):
+            self.assertEqual(rv.run(["viewer"]), (None, ""))
+        self.assertIn(f"HANG: viewer did not exit within {waits[0]} s", out.getvalue())
+        return waits
+
+    def test_default(self):
+        self.assertEqual(self.exit_wait(None), [60])
+        self.assertEqual(self.exit_wait("1"), [60])
+
+    def test_scaled(self):
+        self.assertEqual(self.exit_wait("3"), [180])
 
 
 class DropLogTest(unittest.TestCase):

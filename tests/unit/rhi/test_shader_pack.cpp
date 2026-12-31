@@ -207,6 +207,34 @@ TEST_CASE("Review Focus 1: every hostile pack fixture is Error{2} with its reaso
     CHECK(seen == want.size());
 }
 
+TEST_CASE("the pack ids of the web targets open; msl (6) does not (plan F10 Task 2)") {
+    const std::vector<std::byte> base = readFile(f05() / "pack" / "tiny.shaderpack");
+    struct Want {
+        uint8_t id;
+        const char* target;
+        Backend backend;
+    };
+    for (const Want& w : {Want{3, "wgsl", Backend::WebGPU}, Want{4, "glsl-es300", Backend::GLES},
+                          Want{5, "glsl-es320", Backend::GLES}}) {
+        CAPTURE(w.target);
+        std::vector<std::byte> b = base;
+        b[16] = std::byte(w.id); // the header's target field
+        auto p = ShaderPack::fromBytes(b, "web");
+        REQUIRE_MESSAGE(p.has_value(), (p ? std::string() : p.error().message));
+        CHECK(p->target() == w.target);
+        auto blob = p->find("tiny", "VSMain", "default");
+        REQUIRE(blob.has_value());
+        const bool backendOk = blob->backend == w.backend;
+        CHECK(backendOk);
+    }
+    std::vector<std::byte> msl = base;
+    msl[16] = std::byte(6);
+    auto p = ShaderPack::fromBytes(msl, "msl");
+    REQUIRE_FALSE(p.has_value());
+    CHECK(p.error().message ==
+          "msl: unknown target 6 (0 spirv, 1 dxbc, 2 dxil, 3 wgsl, 4 glsl-es300, 5 glsl-es320)");
+}
+
 TEST_CASE("sweep: byte flips over the header + entry table, and every truncation, never crash") {
     const std::vector<std::byte> base = readFile(f05() / "pack" / "tiny.shaderpack");
     REQUIRE(base.size() > 128);

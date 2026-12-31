@@ -304,6 +304,10 @@ TEST_CASE("reference mode pins the six cvars of the F8 effects; the capability r
         CHECK(s.state == p.state);
         CHECK(s.detail == p.detail);
     }
+    // Plan F8 Task 9: Sample-Viewer ignores EXT_lights_image_based. Not a pin: no old render has such a light.
+    CHECK(text(*reg.find("r.IBL.AssetLight")) == "0");
+    CHECK(rowOf("EXT_lights_image_based").state == S::Off);
+    CHECK(rowOf("EXT_lights_image_based").detail == "reference mode: Sample-Viewer ignores the extension");
     // A Console value outranks reference mode (spec 8): the row then says what the cvar does, not the reference reason.
     REQUIRE(reg.set("r.AO.Mode", "SSAO", eng::CVarSource::Console));
     (void)eng::renderer::applyReferenceMode();
@@ -446,6 +450,7 @@ void comparePrefilter(const eng::renderer::ibl::Params& p, bool measuredGpuPreci
     dd.backend = g_desc.backend;
     dd.validation = g_desc.validation;
     dd.warp = g_desc.warp;
+    dd.gpuValidation = g_desc.gpuValidation;
     dd.d3d11FeatureLevelCap = g_desc.d3d11FeatureLevelCap;
     auto dev = eng::rhi::createDevice(dd);
     REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
@@ -574,6 +579,7 @@ TEST_CASE("plan F6 Task 5: CPU and GPU Charlie (sheen) cube and LUT agree (mean 
     dd.backend = g_desc.backend;
     dd.validation = g_desc.validation;
     dd.warp = g_desc.warp;
+    dd.gpuValidation = g_desc.gpuValidation;
     dd.d3d11FeatureLevelCap = g_desc.d3d11FeatureLevelCap;
     auto dev = eng::rhi::createDevice(dd);
     REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
@@ -709,6 +715,7 @@ TEST_CASE("LUT grazing column at the default size: GPU vs CPU float vs float64 (
     dd.backend = g_desc.backend;
     dd.validation = g_desc.validation;
     dd.warp = g_desc.warp;
+    dd.gpuValidation = g_desc.gpuValidation;
     auto dev = eng::rhi::createDevice(dd);
     REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
     MESSAGE("adapter: " << (*dev)->caps().adapterName);

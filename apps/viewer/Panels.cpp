@@ -11,6 +11,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -383,8 +384,70 @@ void capabilitiesTab(Renderer& renderer, SceneHandle scene, DebugUi& ui) {
     }
 }
 
-// Plan F5 Task 7, Frame tab: the frame-time graph with min / avg / p95 / max, and the last renderFrame's FrameStats.
-void frameTab(const Renderer& renderer, const FrameStats& stats) {
+// Plan F8 Task 13: the post effects with their current cvar values, changed at CVarSource::Console.
+void postEffects() {
+    CVarRegistry& reg = CVarRegistry::get();
+    const auto tooltip = [](const CVar& c) {
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s\nsource: %s", std::string(c.help()).c_str(), std::string(cvarSourceName(c.source())).c_str());
+        }
+    };
+    if (CVar* c = reg.find("r.TAA.Enable")) {
+        bool on = c->getBool();
+        if (ImGui::Checkbox("r.TAA.Enable", &on)) {
+            c->set(on, CVarSource::Console);
+        }
+        tooltip(*c);
+    }
+    const auto slider = [&](const char* name, int lo, int hi) {
+        if (CVar* c = reg.find(name)) {
+            int v = c->getInt();
+            ImGui::SetNextItemWidth(150.0f);
+            if (ImGui::SliderInt(name, &v, lo, hi, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+                c->set(static_cast<int32_t>(v), CVarSource::Console);
+            }
+            tooltip(*c);
+        }
+    };
+    slider("r.Bloom.Quality", 0, 3);
+    slider("r.ScreenPercentage", 25, 200);
+    if (CVar* c = reg.find("r.AO.Mode")) {
+        const std::string mode = c->getString();
+        ImGui::SetNextItemWidth(150.0f);
+        if (ImGui::BeginCombo("r.AO.Mode", mode.c_str())) {
+            for (const char* m : {"Material", "SSAO"}) {
+                if (ImGui::Selectable(m, mode == m) && mode != m) {
+                    c->set(std::string(m), CVarSource::Console);
+                }
+            }
+            ImGui::EndCombo();
+        } else {
+            tooltip(*c);
+        }
+    }
+}
+
+// Plan F5 Task 7, Frame tab: the frame-time graph with min / avg / p95 / max, and the last renderFrame's FrameStats. Plan F8
+// Task 13: the post effects above them, the render size and the frame graph's numbers. It scrolls where the window is too low.
+void frameTab(const Renderer& renderer, const FrameStats& stats, DebugUi& ui) {
+    const eng::FrameStats f = renderer.frameStats();
+    const ImVec2 output = ImGui::GetIO().DisplaySize;
+    const std::array<uint32_t, 5> shown{f.renderWidth, f.renderHeight, static_cast<uint32_t>(output.x),
+                                        static_cast<uint32_t>(output.y), f.graphPasses};
+    if (shown != ui.frameTabLogged) {
+        ui.frameTabLogged = shown;
+        std::printf("viewer: frame tab render %ux%u of %ux%u, graph %u passes, %u barriers, %u transient textures, %u culled\n",
+                    shown[0], shown[1], shown[2], shown[3], f.graphPasses, f.graphBarriers, f.graphTransients, f.graphCulled);
+        std::fflush(stdout);
+    }
+    const float room = output.y - ImGui::GetCursorScreenPos().y - 18.0f;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, std::max(120.0f, room)));
+    ImGui::BeginChild("frame", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY);
+    postEffects();
+    ImGui::Text("render size %u x %u of %u x %u", shown[0], shown[1], shown[2], shown[3]);
+    ImGui::Text("graph: %u passes (%u culled), %u barriers", f.graphPasses, f.graphCulled, f.graphBarriers);
+    ImGui::Text("%u transient textures", f.graphTransients);
+    ImGui::SeparatorText("frame time");
     const float avg = stats.averageMs();
     ImGui::Text("min %.3f  avg %.3f  p95 %.3f  max %.3f ms", stats.minMs(), avg, stats.percentileMs(95.0f),
                 stats.maxMs());
@@ -392,7 +455,6 @@ void frameTab(const Renderer& renderer, const FrameStats& stats) {
     const int offset = stats.count == kFrameHistory ? static_cast<int>(stats.next) : 0;
     ImGui::PlotLines("##frame", stats.ms.data(), static_cast<int>(stats.count), offset, "frame ms", 0.0f,
                      stats.maxMs() * 1.1f + 0.1f, ImVec2(-1.0f, 80.0f));
-    const eng::FrameStats f = renderer.frameStats();
     ImGui::SeparatorText("last frame");
     ImGui::Text("draws %u (shadow draws %u)", f.drawCalls, f.shadowDraws);
     ImGui::Text("shadow tiles %u: drawn %u, cached %u", f.shadowTiles, f.shadowTilesDrawn,
@@ -400,6 +462,7 @@ void frameTab(const Renderer& renderer, const FrameStats& stats) {
     ImGui::Text("CPU record %.3f ms, GPU wait %.3f ms", f.cpuRecordMs, f.gpuWaitMs);
     ImGui::Text("animation CPU %.3f ms", f.animationCpuMs);
     ImGui::Text("pipelines %u, scene rebuilds %u", f.pipelineCount, f.sceneRebuilds);
+    ImGui::EndChild();
 }
 
 // Plan F6 Task 9, Material tab: the KHR_materials_variants combo of `scene` (Renderer::setMaterialVariant; the change
@@ -532,8 +595,10 @@ void cvarPanel(Renderer& renderer, SceneHandle scene, const FrameStats& stats, D
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Frame")) {
-            frameTab(renderer, stats);
+            frameTab(renderer, stats, ui);
             ImGui::EndTabItem();
+        } else {
+            ui.frameTabLogged = {};
         }
         if (ImGui::BeginTabItem("Material")) {
             materialTab(renderer, scene, ui);

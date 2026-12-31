@@ -2,7 +2,11 @@
 
 Usage:
     python tests/viewer/run_viewer.py --viewer <exe> --backend vulkan|d3d11|d3d12 --check frames|resize|ui --work <dir>
-                                      [--golden <exe>] [--shader-dir <dir>]
+                                      [--golden <exe>] [--shader-dir <dir>] [--script-input]
+
+Input (plan F12 Task 10): on Windows as messages to the viewer's window, on X11 as real input of the X server
+(drive_x11.py), on Wayland (ENG_WINDOW_SYSTEM=wayland) and with --script-input as --script actions of the viewer. The words
+"posted" and "Win32" below are those of Windows.
 
 Checks:
     frames  `--frames 120 --size 800x600 --screenshot "<work>/çıktı klasörü/ekran görüntüsü.png"` exits 0 within
@@ -101,8 +105,25 @@ Checks:
     restart_pending  plan F5 Task 7: a vulkan run whose console sets `r.RHI.PreferredBackend d3d11` logs
             "pending: r.RHI.PreferredBackend=d3d11" and stays on vulkan; "Save" (Scalability tab) writes the pending
             value to <work>/user/Engine.ini, and a second run without --backend with that --user-dir starts on d3d11.
-Every run has --marked-input: the viewer takes only the mouse messages that this script marks, so the real mouse cursor may
-rest over its window. An unmarked move before each posted mouse message shows it.
+    compare  plan F8 Task 13: `--backend <A>,<B>` = a pair. `--compare <A>,<B> --compare-out <png>` (DamagedHelmet, 400x300,
+            blue background): exit 0, a PNG of 800x300 with the model in both halves, and the FLIP value of the log is the one
+            of `golden compare` on the halves (0 for a pair of the same backend). A run with the pair reversed has the same
+            halves, reversed. With the pair vulkan,d3d11 also the errors: an unknown backend and an incomplete command line are
+            exit 2, a backend that this build does not have (metal) is exit 3, and so is one that this machine does not have
+            (vulkan with VK_DRIVER_FILES naming no driver; the loader ignores the variable in an elevated process, and then
+            this case is not checked, which the log says).
+    compare_window  plan F8 Task 13: the same pair without --compare-out: the window logs a FLIP value once the picture stands
+            still, D switches the difference view, a drag turns the camera of both sides (another value), WM_CLOSE ends it.
+    post     plan F8 Task 13: the Frame tab of the CVar panel (DamagedHelmet, 800x600): a click on r.TAA.Enable, a drag of
+            r.ScreenPercentage to 25 and the choice of SSAO are logged by the cvar listener, and the tab logs the render size
+            and the frame graph's numbers ("viewer: frame tab render 200x150 of 800x600, graph <p> passes, ...").
+    script_input  plan F12 Task 9 (Windows and Linux): the input actions of --script, without a message to the window (Box.glb,
+            r.Viewer.ShowUI=0). `drag:300,300,420,300@20;shot:<png>@40` turns the camera: more than 5 % of the pixels differ from
+            the run without the drag, and also after `rightdrag:` and `wheel:` (Task 10), and `type:` writes into the console; a `key:F` after it fits the camera again: the image is that of the run without the drag.
+            Panels are drawn, and a `click:` on the checkbox of r.Viewer.ShowUI takes them away. `drop:<Box.glb>@10` over the built-in cube logs
+            what a real drop does. An unknown action, key or position is exit 2.
+Every run on Windows has --marked-input: the viewer takes only the mouse messages that this script marks, so the real mouse
+cursor may rest over its window. An unmarked move before each posted mouse message shows it.
 A viewer that exits 3 AND logs "backend not available:" (device creation failed: the backend is absent on this
 machine) gives exit 77 = ctest Skipped. Any other exit 3 (e.g. a tier rejection on a present backend) is a
 failure (plan F3 Task 1).
@@ -176,30 +197,160 @@ def drive_viewer(pid: int | None) -> None:
 
 _viewer_log: list[str] = []  # the log lines of that viewer so far (set by run())
 
+# The viewer takes only the mouse messages whose wParam has this bit when it runs with --marked-input (Window.h,
+# WindowDesc::markedMouseOnly), so the real mouse cursor over its window changes nothing.
+MOUSE_MARK = 1 << 32
+STRAY = (774, 523)  # where a real cursor could rest: on no control and no node that a check uses
 
-def viewer_windows(pid: int) -> list[int]:
-    """The top-level viewer windows (class eng.Window) of process `pid`. Windows only."""
-    import ctypes
-    from ctypes import wintypes
-    user32 = ctypes.WinDLL("user32")
-    enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    user32.EnumWindows.argtypes = [enum_proc, wintypes.LPARAM]
-    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-    found: list[int] = []
 
-    def visit(hwnd, _):
-        owner = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value == pid:
-            name = ctypes.create_unicode_buffer(64)
-            user32.GetClassNameW(hwnd, name, len(name))
-            if name.value == "eng.Window":
-                found.append(hwnd)
+def post_mouse_message(user32, hwnd, msg: int, wp: int, lp: int) -> bool:
+    """Posts one mouse message of a check. An unmarked move to STRAY goes before it, like one of a real cursor that rests
+    there: every check also shows that such a move has no effect."""
+    user32.PostMessageW(hwnd, 0x0200, wp & 1, (STRAY[1] << 16) | STRAY[0])
+    return bool(user32.PostMessageW(hwnd, msg, wp | MOUSE_MARK, lp))
+
+
+def post_message(user32, hwnd, msg: int, wp: int, lp: int) -> bool:
+    """Posts one message; a mouse message (WM_MOUSEFIRST .. WM_MOUSELAST, WM_MOUSELEAVE) with the mark."""
+    if 0x0200 <= msg <= 0x020E or msg == 0x02A3:
+        return post_mouse_message(user32, hwnd, msg, wp, lp)
+    return bool(user32.PostMessageW(hwnd, msg, wp, lp))
+
+
+# A driver finds the window of a running viewer, reads its frame counter and sends it input: Win32Driver, and X11Driver of
+# drive_x11.py. ScriptDriver has no window. An input event is a tuple:
+#   ("move" | "down" | "up" | "right down" | "right up" | "leave", client x, y), ("wheel", x, y, notches),
+#   ("key", name of eng::platform::Key, down), ("char", character)
+class Win32Driver:
+    """Window messages, posted to the window of the viewer's process."""
+    marked_input = True  # the viewer gets --marked-input
+    KEYS = {"Enter": 0x0D, "Space": 0x20, "F": ord("F"), "F1": 0x70, "F12": 0x7B}
+    POINTER = {"move": 0x0200, "down": 0x0201, "up": 0x0202, "right down": 0x0204, "right up": 0x0205}
+
+    @staticmethod
+    def _user32():
+        import ctypes
+        user32 = ctypes.WinDLL("user32")
+        user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+        return user32
+
+    def windows(self, pid: int) -> list[int]:
+        """The top-level viewer windows (class eng.Window) of process `pid`."""
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.WinDLL("user32")
+        enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        user32.EnumWindows.argtypes = [enum_proc, wintypes.LPARAM]
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        found: list[int] = []
+
+        def visit(hwnd, _):
+            owner = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            if owner.value == pid:
+                name = ctypes.create_unicode_buffer(64)
+                user32.GetClassNameW(hwnd, name, len(name))
+                if name.value == "eng.Window":
+                    found.append(hwnd)
+            return True
+
+        user32.EnumWindows(enum_proc(visit), 0)
+        return found
+
+    def frames(self, hwnd: int) -> int:
+        """The window property that apps/viewer counts its frames in."""
+        import ctypes
+        user32 = ctypes.WinDLL("user32")
+        user32.GetPropW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+        user32.GetPropW.restype = ctypes.c_void_p
+        return user32.GetPropW(hwnd, "eng.Viewer.Frames") or 0
+
+    def send(self, hwnd: int, event: tuple, held: int) -> bool:
+        """`held`: the mouse buttons that are down after the event, 1 = left, 2 = right (MK_LBUTTON, MK_RBUTTON)."""
+        kind, *a = event
+        if kind == "key":
+            message = (0x0100 if a[1] else 0x0101, self.KEYS[a[0]], 0)
+        elif kind == "char":
+            message = (0x0102, ord(a[0]), 0)
+        elif kind == "leave":
+            message = (0x02A3, 0, 0)
+        elif kind == "wheel":
+            # wParam high word = signed wheel delta (120 per notch); lParam = screen coordinates (not used by the viewer)
+            message = (0x020A, ((a[2] * 120) & 0xFFFF) << 16, (a[1] << 16) | (a[0] & 0xFFFF))
+        else:
+            message = (self.POINTER[kind], held, (a[1] << 16) | (a[0] & 0xFFFF))
+        return post_message(self._user32(), hwnd, *message)
+
+    def close(self, hwnd: int) -> bool:
+        return post_message(self._user32(), hwnd, 0x0010, 0, 0)  # WM_CLOSE
+
+    def drop(self, hwnd: int, path: Path) -> bool:
+        """WM_DROPFILES with an HDROP naming `path`."""
+        import ctypes
+        import struct as st
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.GlobalAlloc.restype = ctypes.c_void_p
+        kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+        kernel32.GlobalLock.restype = ctypes.c_void_p
+        kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        # DROPFILES {DWORD pFiles; POINT pt; BOOL fNC; BOOL fWide} = 20 bytes, then the double-NUL-terminated UTF-16 list.
+        files = (str(path) + "\0\0").encode("utf-16-le")
+        body = st.pack("<IiiII", 20, 10, 10, 0, 1) + files
+        GMEM_MOVEABLE, GMEM_ZEROINIT = 0x0002, 0x0040
+        h = kernel32.GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, len(body))
+        ptr = kernel32.GlobalLock(h)
+        if not h or not ptr:
+            print("drop: GlobalAlloc / GlobalLock failed")
+            return False
+        ctypes.memmove(ptr, body, len(body))
+        kernel32.GlobalUnlock(h)
+        return post_message(self._user32(), hwnd, 0x0233, h, 0)
+
+
+def _native_driver():
+    if sys.platform == "win32":
+        return Win32Driver()
+    spec = importlib.util.spec_from_file_location("drive_x11", Path(__file__).with_name("drive_x11.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.X11Driver()
+
+
+_driver = _native_driver()
+
+
+class ScriptDriver:
+    """Input without a window (plan F12 Task 10): what a check does while the viewer runs becomes --script actions, before the
+    viewer starts. The log lines that the check waits for are looked for when it has ended. For Wayland, where no other
+    client can send input, and for dropped files on Linux."""
+    FIRST_FRAME = 5
+    PAUSE = 2  # frames between two actions: as wait_frames
+
+    def __init__(self):
+        self.actions: list[str] = []
+        self.awaited: list[str] = []
+        self.frame = self.FIRST_FRAME
+
+    def add(self, action: str, frames: int) -> bool:
+        """`action` begins at the next free frame and has one event in each of `frames` frames."""
+        self.actions.append(f"{action}@{self.frame}")
+        print(f"script: {self.actions[-1]}", flush=True)
+        self.frame += frames + self.PAUSE
         return True
 
-    user32.EnumWindows(enum_proc(visit), 0)
-    return found
+
+WAYLAND = sys.platform != "win32" and os.environ.get("ENG_WINDOW_SYSTEM") == "wayland"
+NEEDS_WINDOW = {"own_window": "on Wayland nobody but the compositor can find a window or send it input",
+                "compare_window": "the window of --compare is an X11 window"}
+use_script = False  # --script-input, or a Wayland window (main)
+_script: ScriptDriver | None = None  # while run() makes the script of a check
+
+
+def viewer_windows(pid: int) -> list[int]:
+    """The windows of the viewer process `pid`."""
+    return _driver.windows(pid)
 
 
 def find_viewer_window(pid: int | None = None) -> int | None:
@@ -218,17 +369,12 @@ def find_viewer_window(pid: int | None = None) -> int | None:
     return None
 
 
-FRAME_PROPERTY = "eng.Viewer.Frames"  # window property of apps/viewer: the frames it has presented
 WAIT_S = 30.0 * TIMEOUT_SCALE  # bound of every wait for the running viewer
 
 
 def presented_frames(hwnd: int) -> int:
     """The frames the viewer of window `hwnd` has presented (0: none yet, or the window is gone)."""
-    import ctypes
-    user32 = ctypes.WinDLL("user32")
-    user32.GetPropW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
-    user32.GetPropW.restype = ctypes.c_void_p
-    return user32.GetPropW(hwnd, FRAME_PROPERTY) or 0
+    return _driver.frames(hwnd)
 
 
 def wait_until(reached, what: str, timeout: float = WAIT_S) -> bool:
@@ -252,37 +398,19 @@ def wait_frames(hwnd: int, n: int = 2) -> bool:
 
 def wait_log(needle: str, timeout: float = WAIT_S) -> bool:
     """Waits until the running viewer has logged a line with `needle`."""
+    if _script:
+        _script.awaited.append(needle)
+        return True
     return wait_until(lambda: any(needle in line for line in list(_viewer_log)), f"'{needle}' in the viewer log", timeout)
 
 
-# The viewer runs with --marked-input: it takes only the mouse messages whose wParam has this bit (Window.h,
-# WindowDesc::markedMouseOnly), so the real mouse cursor over its window changes nothing.
-MOUSE_MARK = 1 << 32
-STRAY = (774, 523)  # where a real cursor could rest: on no control and no node that a check uses
-
-
-def post_mouse_message(user32, hwnd, msg: int, wp: int, lp: int) -> bool:
-    """Posts one mouse message of a check. An unmarked move to STRAY goes before it, like one of a real cursor that rests
-    there: every check also shows that such a move has no effect."""
-    user32.PostMessageW(hwnd, 0x0200, wp & 1, (STRAY[1] << 16) | STRAY[0])
-    return bool(user32.PostMessageW(hwnd, msg, wp | MOUSE_MARK, lp))
-
-
-def post_message(user32, hwnd, msg: int, wp: int, lp: int) -> bool:
-    """Posts one message; a mouse message (WM_MOUSEFIRST .. WM_MOUSELAST, WM_MOUSELEAVE) with the mark."""
-    if 0x0200 <= msg <= 0x020E or msg == 0x02A3:
-        return post_mouse_message(user32, hwnd, msg, wp, lp)
-    return bool(user32.PostMessageW(hwnd, msg, wp, lp))
-
-
-def post_steps(hwnd: int, messages, what: str) -> bool:
-    """Posts (message, wParam, lParam) one after another; each is handled by a frame before the next one is posted."""
-    import ctypes
-    user32 = ctypes.WinDLL("user32")
-    user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
-    for msg, wp, lp in messages:
-        if not post_message(user32, hwnd, msg, wp, lp):
-            print(f"{what}: PostMessageW failed", flush=True)
+def post_steps(hwnd: int, events, what: str) -> bool:
+    """Sends input events (Win32Driver) one after another; each is handled by a frame before the next one is sent."""
+    held = 0
+    for event in events:
+        held = {"down": 1, "right down": 2, "up": 0, "right up": 0, "leave": 0}.get(event[0], held)
+        if not _driver.send(hwnd, event, held):
+            print(f"{what}: the input was not sent", flush=True)
             return False
         if not wait_frames(hwnd):
             return False
@@ -290,140 +418,95 @@ def post_steps(hwnd: int, messages, what: str) -> bool:
 
 
 def post_close() -> bool:
-    """Posts WM_CLOSE to the viewer window: the end of a run without --frames. Windows only."""
-    import ctypes
-    user32 = ctypes.WinDLL("user32")
-    user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    """Closes the viewer window as its close button does: the end of a run without --frames."""
     hwnd = find_viewer_window()
-    if not hwnd or not post_message(user32, hwnd, 0x0010, 0, 0):
-        print("close: viewer window not found, or PostMessageW failed")
+    if not hwnd or not _driver.close(hwnd):
+        print("close: viewer window not found, or the message was not sent")
         return False
-    print("close: posted WM_CLOSE", flush=True)
+    print("close: asked the window to close", flush=True)
     return True
 
 
-def post_click(x: int, y: int) -> bool:
-    """Posts move / down / up messages at client (x, y) to the viewer window. Windows only."""
+def post_events(events, what: str) -> bool:
+    """post_steps to the window of the running viewer."""
     hwnd = find_viewer_window()
     if not hwnd:
-        print("click: viewer window not found")
+        print(f"{what}: viewer window not found")
         return False
-    lp = (y << 16) | (x & 0xFFFF)
-    WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON = 0x0200, 0x0201, 0x0202, 0x0001
-    if not post_steps(hwnd, ((WM_MOUSEMOVE, 0, lp), (WM_LBUTTONDOWN, MK_LBUTTON, lp), (WM_LBUTTONUP, 0, lp)), "click"):
+    return post_steps(hwnd, events, what)
+
+
+def post_click(x: int, y: int) -> bool:
+    """Moves to client (x, y) and clicks the left button."""
+    if _script:
+        return _script.add(f"click:{x},{y}", 3)
+    if not post_events((("move", x, y), ("down", x, y), ("up", x, y)), "click"):
         return False
     print(f"click: posted at ({x}, {y})", flush=True)
     return True
 
 
 def post_drop(path: Path) -> bool:
-    """Posts WM_DROPFILES with an HDROP naming `path` to the viewer window. Windows only."""
-    import ctypes
-    import struct as st
-    kernel32 = ctypes.windll.kernel32
-    user32 = ctypes.windll.user32
-    kernel32.GlobalAlloc.restype = ctypes.c_void_p
-    kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
-    kernel32.GlobalLock.restype = ctypes.c_void_p
-    kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
-    kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
-    user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    """Drops the file `path` onto the viewer window."""
+    path = path.resolve()
+    if _script:
+        return _script.add(f"drop:{path}", 1) and wait_log("viewer: dropped")
     hwnd = find_viewer_window()
-    if not hwnd:
-        print("drop: viewer window not found")
+    if not hwnd or not _driver.drop(hwnd, path):
+        print("drop: viewer window not found, or the message was not sent")
         return False
-    # DROPFILES {DWORD pFiles; POINT pt; BOOL fNC; BOOL fWide} = 20 bytes, then the double-NUL-terminated UTF-16 list.
-    files = (str(path.resolve()) + "\0\0").encode("utf-16-le")
-    body = st.pack("<IiiII", 20, 10, 10, 0, 1) + files
-    GMEM_MOVEABLE, GMEM_ZEROINIT = 0x0002, 0x0040
-    h = kernel32.GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, len(body))
-    ptr = kernel32.GlobalLock(h)
-    if not h or not ptr:
-        print("drop: GlobalAlloc / GlobalLock failed")
-        return False
-    ctypes.memmove(ptr, body, len(body))
-    kernel32.GlobalUnlock(h)
-    WM_DROPFILES = 0x0233
-    if not user32.PostMessageW(hwnd, WM_DROPFILES, h, 0):
-        print("drop: PostMessageW failed")
-        return False
-    print(f"drop: posted WM_DROPFILES {path}", flush=True)
+    print(f"drop: posted {path}", flush=True)
     return wait_log("viewer: dropped")
 
 
 def post_drag(x0: int, y0: int, x1: int, y1: int, fit: bool, right: bool = False, wheel: int = 0) -> bool:
-    """Posts a left- (or right-) button drag (down at (x0, y0), moves to (x1, y1), up), optionally the F key, or (with
-    `wheel` notches and no movement) WM_MOUSEWHEEL at (x0, y0). Windows only."""
-    hwnd = find_viewer_window()
-    if not hwnd:
-        print("drag: viewer window not found")
-        return False
-    WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON = 0x0200, 0x0201, 0x0202, 0x0001
-    WM_RBUTTONDOWN, WM_RBUTTONUP, MK_RBUTTON, WM_MOUSEWHEEL = 0x0204, 0x0205, 0x0002, 0x020A
-    WM_KEYDOWN, WM_KEYUP = 0x0100, 0x0101
-    if right:
-        WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON = WM_RBUTTONDOWN, WM_RBUTTONUP, MK_RBUTTON
-
-    def lp(x: int, y: int) -> int:
-        return (y << 16) | (x & 0xFFFF)
-
-    steps = [(WM_MOUSEMOVE, 0, lp(x0, y0))]
+    """A left- (or right-) button drag (down at (x0, y0), moves to (x1, y1), up), optionally the F key, or (with `wheel`
+    notches and no movement) the wheel at (x0, y0)."""
+    if _script:
+        if wheel:
+            return _script.add(f"wheel:{x0},{y0},{wheel}", 2)
+        return _script.add(f"{'rightdrag' if right else 'drag'}:{x0},{y0},{x1},{y1}", 9) and (not fit or post_key("F"))
+    steps = [("move", x0, y0)]
     if wheel:
-        # wParam high word = signed wheel delta (120 per notch); lParam = screen coordinates (not used by the viewer)
-        steps.append((WM_MOUSEWHEEL, ((wheel * 120) & 0xFFFF) << 16, lp(x0, y0)))
-        if not post_steps(hwnd, steps, "wheel"):
+        if not post_events([*steps, ("wheel", x0, y0, wheel)], "wheel"):
             return False
         print(f"wheel: posted {wheel} notch(es) at ({x0}, {y0})", flush=True)
         return True
-    steps.append((WM_LBUTTONDOWN, MK_LBUTTON, lp(x0, y0)))
-    steps += [(WM_MOUSEMOVE, MK_LBUTTON, lp(x0 + (x1 - x0) * i // 6, y0 + (y1 - y0) * i // 6)) for i in range(1, 7)]
-    steps.append((WM_LBUTTONUP, 0, lp(x1, y1)))
+    button = "right " if right else ""
+    steps.append((button + "down", x0, y0))
+    steps += [("move", x0 + (x1 - x0) * i // 6, y0 + (y1 - y0) * i // 6) for i in range(1, 7)]
+    steps.append((button + "up", x1, y1))
     if fit:
-        steps += [(WM_KEYDOWN, ord("F"), 0), (WM_KEYUP, ord("F"), 0)]
-    if not post_steps(hwnd, steps, "drag"):
+        steps += [("key", "F", True), ("key", "F", False)]
+    if not post_events(steps, "drag"):
         return False
     print(f"drag: posted ({x0}, {y0}) -> ({x1}, {y1}){' + F' if fit else ''}", flush=True)
     return True
 
 
 def post_mouse(steps: list[tuple[str, int, int]]) -> bool:
-    """Posts left-button and pointer messages: ("move" | "down" | "up" | "leave", client x, y). Windows only."""
-    hwnd = find_viewer_window()
-    if not hwnd:
-        print("mouse: viewer window not found")
-        return False
-    WM = {"move": 0x0200, "down": 0x0201, "up": 0x0202, "leave": 0x02A3}
-    messages, held = [], 0
-    for what, x, y in steps:
-        held = {"down": 1, "up": 0, "leave": 0}.get(what, held)  # MK_LBUTTON
-        messages.append((WM[what], held, 0 if what == "leave" else (y << 16) | (x & 0xFFFF)))
-    if not post_steps(hwnd, messages, "mouse"):
+    """Left-button and pointer events: ("move" | "down" | "up" | "leave", client x, y)."""
+    if not post_events(steps, "mouse"):
         return False
     print("mouse: posted " + ", ".join(f"{w} ({x}, {y})" for w, x, y in steps), flush=True)
     return True
 
 
-def post_key(vk: int) -> bool:
-    """Posts WM_KEYDOWN / WM_KEYUP of virtual key `vk` to the viewer window. Windows only."""
-    hwnd = find_viewer_window()
-    if not hwnd:
-        print("key: viewer window not found")
+def post_key(name: str) -> bool:
+    """Presses and releases the key `name` (eng::platform::Key)."""
+    if _script:
+        return _script.add(f"key:{name}", 2)
+    if not post_events((("key", name, True), ("key", name, False)), "key"):
         return False
-    WM_KEYDOWN, WM_KEYUP = 0x0100, 0x0101
-    if not post_steps(hwnd, ((WM_KEYDOWN, vk, 0), (WM_KEYUP, vk, 0)), "key"):
-        return False
-    print(f"key: posted vk 0x{vk:02x}", flush=True)
+    print(f"key: posted {name}", flush=True)
     return True
 
 
 def post_chars(text: str) -> bool:
-    """Posts `text` to the viewer window as WM_CHAR messages (one per character, no key-downs). Windows only."""
-    hwnd = find_viewer_window()
-    if not hwnd:
-        print("chars: viewer window not found")
-        return False
-    WM_CHAR = 0x0102
-    if not post_steps(hwnd, [(WM_CHAR, ord(ch), 0) for ch in text], "chars"):
+    """Types `text`. On Windows as WM_CHAR messages (one per character, no key-downs)."""
+    if _script:
+        return _script.add(f"type:{text}", len(text))
+    if not post_events([("char", ch) for ch in text], "chars"):
         return False
     print(f"chars: posted '{text}'", flush=True)
     return True
@@ -452,18 +535,37 @@ def drop_log_error(out: str, dropped: Path, replaced: Path | None = None) -> str
 
 def settle(n: int = 5) -> bool:
     """Lets the panels take over the last input (a combo opens, a tab is selected, an input box gets the focus)."""
+    if _script:
+        _script.frame += n
+        return True
     hwnd = find_viewer_window()
     return hwnd is not None and wait_frames(hwnd, n)
 
 
-def run(cmd: list[str], during=None) -> tuple[int | None, str]:
+def run(cmd: list[str], during=None, env: dict[str, str] | None = None) -> tuple[int | None, str]:
     """Runs the viewer; `during` is called once the viewer logged its first presented frame (it can
-    wait for the frame counter, wait_frames, or for a log line, wait_log)."""
+    wait for the frame counter, wait_frames, or for a log line, wait_log). With `use_script` it is called before the start
+    and makes a script (ScriptDriver); a log line that it waits for and that never comes is then exit code 1.
+    `env` adds environment variables."""
     import threading
-    cmd = [cmd[0], "--marked-input", *cmd[1:]]
+    script = ScriptDriver() if use_script and during is not None else None
+    if script:
+        global _script
+        _script = script
+        try:
+            during()
+        finally:
+            _script = None
+        frames = int(cmd[cmd.index("--frames") + 1]) if "--frames" in cmd else None
+        if frames is not None and script.frame > frames:  # the viewer would drop the last input without a word
+            print(f"FAIL: the script needs {script.frame} frames, the viewer draws {frames}")
+            return 1, ""
+        cmd, during = [*cmd, "--script", ";".join(script.actions)], None
+    if _driver.marked_input:
+        cmd = [cmd[0], "--marked-input", *cmd[1:]]
     print("run:", subprocess.list2cmdline(cmd), flush=True)
     proc = subprocess.Popen(pinned(cmd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                            errors="replace")
+                            errors="replace", env={**os.environ, **env} if env else None)
     drive_viewer(proc.pid)
     lines: list[str] = []
     global _viewer_log
@@ -490,6 +592,10 @@ def run(cmd: list[str], during=None) -> tuple[int | None, str]:
     t.join(5)
     out = "".join(lines)
     sys.stdout.write(out)
+    missing = [needle for needle in script.awaited if needle not in out] if script else []
+    if missing and proc.returncode == 0:
+        print(f"FAIL: not in the viewer log: {missing}")
+        return 1, out
     return proc.returncode, out
 
 
@@ -512,7 +618,6 @@ EDGE_PROBE = (400, 18)
 TIMELINE_LOOP = (521, 527)
 TIMELINE_SLIDER_FROM = (560, 549)
 TIMELINE_SLIDER_TO = (502, 549)
-VK_SPACE = 0x20
 
 
 def sample_model(name: str) -> Path:
@@ -620,7 +725,7 @@ def check_timeline(base: list[str], work: Path, shot_run, blue: list[str]) -> in
     box = str(sample_model("BoxAnimated"))
 
     def drive() -> bool:
-        return (post_key(VK_SPACE) and wait_log("viewer: play") and
+        return (post_key("Space") and wait_log("viewer: play") and
                 post_drag(*TIMELINE_SLIDER_FROM, *TIMELINE_SLIDER_TO, False) and wait_log("viewer: scrub t=") and
                 post_click(*TIMELINE_LOOP) and wait_log("cvar r.Animation.Loop = 0"))
 
@@ -693,7 +798,6 @@ INTERACT_TITLE = (150, 330)
 TAB_INTERACT = (312, 380)
 INTERACT_START = (38, 402)  # the tab's "Start" button
 NODE_PROBE = (400, 300)
-VK_RETURN, VK_F1 = 0x0D, 0x70
 
 
 def check_console(base: list[str], work: Path) -> int:
@@ -705,7 +809,7 @@ def check_console(base: list[str], work: Path) -> int:
     text = "r.Shadow.Enable 0"
 
     def drive() -> bool:
-        return (post_key(VK_F1) and settle() and post_chars(text) and post_key(VK_RETURN) and
+        return (post_key("F1") and settle() and post_chars(text) and post_key("Enter") and
                 wait_log(f"viewer: console: {text}"))
 
     px = {}
@@ -1250,6 +1354,245 @@ def check_interact(base: list[str], work: Path) -> int:
     return 0
 
 
+# Plan F8 Task 13: `--compare`.
+COMPARE_SIZE = (400, 300)
+COMPARE_MAX_FLIP = 0.02  # as SWITCH_MAX_FLIP: two backends of one scene
+COMPARE_LOG = re.compile(r"viewer: compare (\w+) (\w+) flip ([0-9.]+) psnr (\S+)\n")
+
+
+def compare_scene(work: Path) -> list[str]:
+    helmet = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models" / "DamagedHelmet" / "glTF-Binary" / "DamagedHelmet.glb"
+    return [str(helmet), "--size", "{}x{}".format(*COMPARE_SIZE), "--user-dir", str(work / "user"),
+            "--cvar", "r.Background=Color", "--cvar", "r.Background.Color=0,0,1"]
+
+
+def halves(png: Path) -> tuple[bytes, bytes] | None:
+    """The left and the right image of a --compare-out PNG as RGBA; None when it is not twice as wide as one."""
+    w, h, px = decode_png(png.read_bytes())
+    if (w, h) != (2 * COMPARE_SIZE[0], COMPARE_SIZE[1]):
+        print(f"FAIL: {png} is {w}x{h}")
+        return None
+    row = w * 4
+    return tuple(b"".join(px[y * row + x:y * row + x + row // 2] for y in range(h)) for x in (0, row // 2))
+
+
+def write_png(path: Path, width: int, height: int, rgba: bytes) -> None:
+    import struct as st
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return st.pack(">I", len(data)) + kind + data + st.pack(">I", zlib.crc32(kind + data))
+
+    rows = b"".join(b"\0" + rgba[y * width * 4:(y + 1) * width * 4] for y in range(height))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", st.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) +
+                     chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def check_compare_errors(viewer: str, work: Path) -> int:
+    out_png = work / "compare_error.png"
+    for args, code, text in ((["--compare", "vulkan,bogus"], 2, "unknown backend 'bogus'"),
+                             (["--compare", "bogus,metal"], 2, "unknown backend 'bogus'"),
+                             (["--compare", "vulkan"], 2, "--compare expects <backendA>,<backendB>"),
+                             (["--compare", "vulkan,d3d11", "--backend", "vulkan"], 2, "--compare does not go with --backend"),
+                             (["--backend", "vulkan"], 2, "--compare-out needs --compare"),
+                             (["--compare", "vulkan,metal"], 3, "backend 'metal' not available in this build")):
+        out_png.unlink(missing_ok=True)
+        rc, out = run([viewer, "--compare-out", str(out_png)] + args)
+        if rc != code or text not in out or out_png.exists():
+            print(f"FAIL: {args}: exit {rc} instead of {code}, or no '{text}' in the log, or an image was written")
+            return 1
+    # In the build, but not on this machine: the first renderer is already there when the second one fails.
+    out_png.unlink(missing_ok=True)
+    rc, out = run([viewer, "--compare-out", str(out_png), "--compare", "d3d11,vulkan"],
+                  env={"VK_DRIVER_FILES": str(work / "no_driver.json")})
+    if rc == 0 and "[info] viewer: backend vulkan:" in out:
+        print("not checked: the Vulkan loader ignored VK_DRIVER_FILES (elevated process) and found a driver")
+    elif not backend_absent(rc, out) or "validation messages: 0" not in out or out_png.exists():
+        print(f"FAIL: vulkan without a driver: exit {rc} instead of 3, or no '{BACKEND_ABSENT}' in the log, or an image was written")
+        return 1
+    return 0
+
+
+def check_compare(viewer: str, golden: str, pair: str, work: Path) -> int:
+    """Plan F8 Task 13: --compare-out (see the module docstring)."""
+    a, b = pair.split(",")
+    if pair == "vulkan,d3d11" and check_compare_errors(viewer, work):
+        return 1
+    images = {}
+    for first, second in dict.fromkeys(((a, b), (b, a))):
+        # The non-ASCII path with a space is made by the viewer.
+        shot = work / "çıktı klasörü" / f"{first} {second}.png"
+        shutil.rmtree(shot.parent, ignore_errors=True)
+        rc, out = run([viewer, "--compare", f"{first},{second}", "--compare-out", str(shot)] + compare_scene(work))
+        if backend_absent(rc, out):
+            print("SKIP: backend not available on this machine (viewer exit 3)")
+            return SKIP
+        found = COMPARE_LOG.findall(out)
+        if rc != 0 or "validation messages: 0" not in out or not shot.is_file() or len(found) != 1:
+            print(f"FAIL: exit {rc}, or validation messages, or no {shot}, or not one line with the FLIP value")
+            return 1
+        if [m[:2] for m in found] != [(first, second)] or any(f"[info] viewer: backend {n}: " not in out for n in (first, second)):
+            print(f"FAIL: not a comparison of {first} and {second}")
+            return 1
+        parts = halves(shot)
+        if parts is None:
+            return 1
+        images[first, second] = parts
+        pngs = [work / f"compare_{i}.png" for i in range(2)]
+        for png, rgba in zip(pngs, parts):
+            write_png(png, *COMPARE_SIZE, rgba)
+            centre, corner = pixel(png, 200, 150), pixel(png, 395, 295)
+            print(f"compare {first},{second}: {png.name}: centre {centre}, corner {corner}")
+            if corner[:3] != (0, 0, 255) or sum(abs(centre[c] - corner[c]) for c in range(3)) < 60:
+                print("FAIL: a half does not show the model on the background colour")
+                return 1
+        flip, logged = mean_flip(golden, *pngs), float(found[0][2])
+        print(f"compare {first},{second}: mean FLIP {flip}, logged {logged}")
+        if flip is None or abs(flip - logged) > 1e-5 or flip > COMPARE_MAX_FLIP or (first == second and parts[0] != parts[1]):
+            print(f"FAIL: the FLIP value is not the one of the two images, or above {COMPARE_MAX_FLIP}")
+            return 1
+    if images[a, b] != images[b, a][::-1] and a != b:
+        print("FAIL: the reversed pair does not show the reversed images")
+        return 1
+    return 0
+
+
+def check_compare_window(viewer: str, pair: str, work: Path) -> int:
+    """Plan F8 Task 13: the window of --compare (see the module docstring)."""
+    a, b = pair.split(",")
+
+    def values() -> list[str]:
+        return [m[2] for m in COMPARE_LOG.findall("".join(list(_viewer_log)))]
+
+    def turned() -> bool:
+        # Two images of one backend are equal from every side: the second value says only that the picture changed.
+        return len(set(values())) > 1 if a != b else len(values()) > 1
+
+    def drive() -> bool:
+        ok = (wait_until(lambda: len(values()) == 1, "first FLIP value", TIMEOUT_S) and post_chars("d") and
+              wait_log("viewer: compare difference view on") and post_drag(100, 150, 220, 150, False) and
+              wait_until(turned, "FLIP value of the turned camera", TIMEOUT_S))
+        return post_close() and ok  # always: a run without --frames ends only this way
+
+    driven: list[bool] = []
+    rc, out = run([viewer, "--compare", pair] + compare_scene(work), during=lambda: driven.append(drive()) or driven[-1])
+    if backend_absent(rc, out):
+        print("SKIP: backend not available on this machine (viewer exit 3)")
+        return SKIP
+    if rc != 0 or "validation messages: 0" not in out or driven != [True]:
+        print(f"FAIL: exit {rc}, or validation messages, or the window did not answer")
+        return 1
+    return 0
+
+
+# Plan F8 Task 13, the Frame tab (six tabs, 100 % scaling): r.TAA.Enable, r.ScreenPercentage, r.AO.Mode and its SSAO item.
+TAB_FRAME = (255, 380)
+POST_TAA = (27, 402)
+POST_PERCENT_FROM, POST_PERCENT_TO = (90, 448), (22, 448)
+POST_AO, POST_AO_SSAO = (90, 471), (60, 507)
+FRAME_LOG = re.compile(r"viewer: frame tab render (\d+x\d+) of 800x600, graph (\d+) passes, (\d+) barriers, (\d+) transient textures, (\d+) culled\n")
+
+
+def check_post(base: list[str], work: Path) -> int:
+    """Plan F8 Task 13: post effects, render size and frame graph numbers in the Frame tab (see the module docstring)."""
+    def frames() -> list[tuple[str, ...]]:
+        return FRAME_LOG.findall("".join(list(_viewer_log)))
+
+    def drive() -> bool:
+        return (post_click(*TAB_FRAME) and wait_until(lambda: len(frames()) == 1, "line of the Frame tab") and
+                post_click(*POST_TAA) and wait_log("[info] cvar r.TAA.Enable = 1 (Console)") and
+                post_drag(*POST_PERCENT_FROM, *POST_PERCENT_TO, False) and
+                wait_until(lambda: frames()[-1][0] == "200x150", "render size 200x150") and
+                post_click(*POST_AO) and settle() and post_click(*POST_AO_SSAO) and
+                wait_log("[info] cvar r.AO.Mode = SSAO (Console)") and settle())
+
+    shot = work / "post.png"
+    shot.unlink(missing_ok=True)
+    driven: list[bool] = []
+    rc, out = run(base + compare_scene(work)[:1] + ["--size", "800x600", "--frames", "900", "--user-dir", str(work / "user"),
+                                                    "--screenshot", str(shot)],
+                  during=lambda: driven.append(drive()) or driven[-1])
+    if backend_absent(rc, out):
+        print("SKIP: backend not available on this machine (viewer exit 3)")
+        return SKIP
+    if rc != 0 or "validation messages: 0" not in out or driven != [True]:
+        print(f"FAIL: exit {rc}, or validation messages, or the Frame tab did not answer")
+        return 1
+    lines = FRAME_LOG.findall(out)
+    print(f"post: {lines}")
+    first, last = lines[0], lines[-1]
+    if first[0] != "800x600" or last[0] != "200x150" or int(last[1]) <= int(first[1]) or int(last[2]) <= int(first[2]) or \
+            int(last[3]) <= int(first[3]):
+        print("FAIL: TAA, SSAO and 25 % screen percentage do not show in the numbers of the frame")
+        return 1
+    return 0
+
+
+def check_script_input(base: list[str], work: Path) -> int:
+    """Plan F12 Task 9: --script key, click, drag and drop (see the module docstring)."""
+    box = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models" / "Box" / "glTF-Binary" / "Box.glb"
+    if not box.is_file():
+        print(f"FAIL: {box} missing (run scripts/fetch_assets.py)")
+        return 1
+    drag, typed = "drag:300,300,420,300@20", "r.Shadow.Enable 0"
+    noui = ["--cvar", "r.Viewer.ShowUI=0", "--cvar", "r.Background=Color"]  # else the drag turns the background too
+    images = {}
+    for name, extra, script in (("still", [str(box), *noui], ""), ("drag", [str(box), *noui], f"{drag};"),
+                                ("dragfit", [str(box), *noui], f"{drag};key:F@32;"),
+                                ("pan", [str(box), *noui], "rightdrag:300,300,420,300@20;"),
+                                ("zoom", [str(box), *noui], "wheel:300,300,-3@20;"),
+                                ("panels", ["--size", "800x600"], f"key:F1@3;type:{typed}@10;key:Enter@30;"),
+                                ("click", ["--size", "800x600"], f"click:{CHECKBOX[0]},{CHECKBOX[1]}@20;"),
+                                ("drop", noui, f"drop:{box}@10;")):
+        shot = work / f"script_{name}.png"
+        shot.unlink(missing_ok=True)
+        rc, out = run(base + extra + ["--frames", "60", "--script", f"{script}shot:{shot}@40"])
+        if backend_absent(rc, out):
+            print("SKIP: backend not available on this machine (viewer exit 3)")
+            return SKIP
+        if rc != 0 or "validation messages: 0" not in out or not shot.is_file():
+            print(f"FAIL: {name}: exit {rc} (or validation messages, or no image)")
+            return 1
+        if name == "panels" and f"viewer: console: {typed}\n" not in out:
+            print(f"FAIL: '{typed}' was not typed into the console")
+            return 1
+        if name == "drop" and (error := drop_log_error(out, box)):
+            print(f"FAIL: {name}: {error}")
+            return 1
+        images[name] = decode_png(shot.read_bytes())
+
+    def changed(name: str) -> float:  # the part of the pixels that differ from `still`
+        (w, h, a), (w2, h2, b) = images["still"], images[name]
+        if (w, h) != (w2, h2):
+            raise ValueError(f"{name}: {w2}x{h2}, not {w}x{h}")
+        return sum(a[i:i + 4] != b[i:i + 4] for i in range(0, w * h * 4, 4)) / (w * h)
+
+    moved, panned, zoomed, fitted = (changed(name) for name in ("drag", "pan", "zoom", "dragfit"))
+    shown, probe = pixel(work / "script_panels.png", *UI_PROBE), pixel(work / "script_click.png", *UI_PROBE)
+    print(f"script_input: {moved:.1%} of the pixels changed after the drag, {panned:.1%} after "
+          f"the right drag, {zoomed:.1%} after the wheel, {fitted:.1%} after the drag and F, "
+          f"probe {UI_PROBE} without a click {shown}, after it {probe}")
+    if min(moved, panned, zoomed) <= 0.05:
+        print("FAIL: a drag or the wheel changed 5 % of the pixels or less")
+        return 1
+    if fitted != 0:
+        print("FAIL: F did not bring the camera back")
+        return 1
+    if all(abs(shown[c] - BACKGROUND[c]) <= 3 for c in range(3)):
+        print("FAIL: without the click the probe is the background: there are no panels")
+        return 1
+    if any(abs(probe[c] - BACKGROUND[c]) > 3 for c in range(3)):
+        print("FAIL: the panels are still drawn: the click did not turn r.Viewer.ShowUI off")
+        return 1
+    for bad in ("push:1,2@3", "key:Nope@3", "click:1@3", "drag:1,2,3@4", "drop:@3", "click:1,2", "wheel:1,2@3", "rightdrag:1,2@3",
+                "type:@3", "type:\u00e7@3"):
+        rc, out = run(base + ["--frames", "5", "--script", bad])
+        if rc != 2 or f"viewer: unknown --script '{bad}'" not in out:
+            print(f"FAIL: --script {bad}: exit {rc}, not 2 with a reason")
+            return 1
+    return 0
+
+
 def check_own_window(base: list[str], work: Path) -> int:
     """Plan F7 Task 3 Step 0: with a second viewer open, the click goes to the viewer this script drives."""
     import threading
@@ -1262,7 +1605,7 @@ def check_own_window(base: list[str], work: Path) -> int:
 
     other_cmd = cmd("other", "1500")
     # The other viewer starts first, runs longer (vsync on: 1500 frames, about 25 s) and gets no input.
-    other = subprocess.Popen(pinned([other_cmd[0], "--marked-input", *other_cmd[1:]]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    other = subprocess.Popen(pinned([other_cmd[0], *(["--marked-input"] if _driver.marked_input else []), *other_cmd[1:]]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              encoding="utf-8", errors="replace")
     lines: list[str] = []
     first = threading.Event()
@@ -1318,7 +1661,7 @@ def check_restart_pending(viewer: str, work: Path) -> int:
     ini = user / "Engine.ini"
 
     def drive() -> bool:
-        if not post_key(VK_F1) or not settle() or not post_chars(text) or not post_key(VK_RETURN):
+        if not post_key("F1") or not settle() or not post_chars(text) or not post_key("Enter"):
             return False
         # The console line is waited for, never retyped (a second Enter would run the command twice).
         if not wait_log(f"viewer: console: {text}"):
@@ -1382,22 +1725,37 @@ def layered_rig_probes(mk, rig: Path, size: int) -> dict[str, tuple[int, int]]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--viewer", required=True)
-    ap.add_argument("--backend", required=True)
+    ap.add_argument("--backend", required=True, help="compare, compare_window: a pair, <A>,<B>")
     ap.add_argument("--check", required=True, choices=["frames", "resize", "ui", "click", "glb", "dragdrop", "orbit",
                                                        "anim", "dragdrop_anim", "layers", "timeline", "console",
                                                        "scalability", "captable", "restart_pending",
                                                        "material", "own_window", "splats", "interact", "backend_switch",
-                                                       "backend_switch_variant", "backend_switch_fail", "backend_switch_async"])
+                                                       "backend_switch_variant", "backend_switch_fail", "backend_switch_async",
+                                                       "compare", "compare_window", "post", "script_input"])
     ap.add_argument("--work", required=True)
-    ap.add_argument("--golden", help="the golden CLI (backend_switch*)")
+    ap.add_argument("--golden", help="the golden CLI (backend_switch*, compare)")
     ap.add_argument("--shader-dir", help="the build's shader library (backend_switch_fail)")
+    ap.add_argument("--script-input", action="store_true", help="the input of the check goes into --script (ScriptDriver)")
     a = ap.parse_args(argv)
+    global use_script
+    use_script = a.script_input or WAYLAND
+    if WAYLAND and a.check in NEEDS_WINDOW:
+        print(f"SKIP: {NEEDS_WINDOW[a.check]}")
+        return SKIP
     work = Path(a.work)
     work.mkdir(parents=True, exist_ok=True)
     base = [a.viewer, "--backend", a.backend]
     if a.backend == "d3d12" and a.check in ("frames", "resize"):
         base.append("--gpu-validation")  # plan F7 D6
 
+    if a.check == "compare":
+        return check_compare(a.viewer, a.golden, a.backend, work)
+    if a.check == "compare_window":
+        return check_compare_window(a.viewer, a.backend, work)
+    if a.check == "post":
+        return check_post(base, work)
+    if a.check == "script_input":
+        return check_script_input(base, work)
     if a.check == "backend_switch":
         return check_backend_switch(a.viewer, a.golden, work)
     if a.check == "backend_switch_variant":
@@ -1532,7 +1890,9 @@ def main(argv: list[str] | None = None) -> int:
         if rc != 0:
             print(f"FAIL: exit {rc}")
             return 1
-        for needle in ("script: client 800x600", "script: client 1x1", "script: minimised client 0x0",
+        # A Wayland window does not learn that it is minimised, and nothing can restore it (Window.h).
+        minimised = "1x1" if WAYLAND else "0x0"
+        for needle in ("script: client 800x600", "script: client 1x1", f"script: minimised client {minimised}",
                        "script: restored", "script: client 1280x720", "validation messages: 0"):
             if needle not in out:
                 print(f"FAIL: '{needle}' not in the viewer log")

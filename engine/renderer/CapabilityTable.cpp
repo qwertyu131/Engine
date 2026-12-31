@@ -64,6 +64,7 @@ enum class Detail : uint8_t {
     Graph,             // plan F16 Task 6: Off with AssetUsage::graphOff
     ScreenPercentage,  // plan F8 Task 3: the filter to the output size
     AmbientOcclusion,  // plan F8 Task 10: SSAO on T1 / T2
+    AssetLight,        // plan F8 Task 9: Off without a light the scene can use
 };
 
 struct Cell {
@@ -121,6 +122,7 @@ constexpr Cell kTaa{S::On, "jitter, motion vectors, reactive mask"}; // plan F8 
 constexpr Cell kFxaa{S::Fallback, "FXAA: T0 budget, no motion vector pass"};
 constexpr Cell kBloom{S::On, "r.Bloom.Quality: 3, 5 or 6 levels"}; // plan F8 Task 6
 constexpr Cell kBloomT0{S::On, "quality 1: T0 budget"};
+constexpr Cell kAssetLight{S::On, "the scene's light: specular cube, 9 irradiance coefficients"}; // plan F8 Task 9
 constexpr Cell kF9{S::Off, "from F9"};
 constexpr Cell kNoDepth{S::Off, "no D32_FLOAT depth attachment"};
 constexpr When kNone{"", S::On, ""};
@@ -145,6 +147,8 @@ constexpr CapabilityRow kRows[] = {
         {S::On, "CPU prefilter"}, "", kNone, Use::Always, "", Detail::Ibl},
     {"IBL diffuse", {kIrradiance, kIrradiance, kIrradiance}, CapsReq::None, kIrradiance, "r.IBL.DiffuseMode",
         {"SH", S::On, "spherical harmonics, 9 coefficients"}, Use::Always, "", Detail::None},
+    {"EXT_lights_image_based", {kAssetLight, kAssetLight, kAssetLight}, CapsReq::None, kAssetLight, "r.IBL.AssetLight",
+        {"0", S::Off, ""}, Use::Extension, "EXT_lights_image_based", Detail::AssetLight},
     {"ambient occlusion", {kOcclusion, kOcclusion, kOcclusion}, CapsReq::None, kOcclusion, "r.AO.Mode",
         {"SSAO", S::On, ""}, Use::Always, "", Detail::AmbientOcclusion},
     {"shadows: directional CSM", {kComputed, kComputed, kComputed}, CapsReq::DepthD32, kNoDepth, "r.Shadow.Enable",
@@ -415,6 +419,7 @@ bool referenceRow(FeatureStatus& out, const CapabilityRow& row) {
         {"r.ScreenPercentage", S::Off, "reference mode: rendered at 100 %"},
         {"r.AO.Mode", S::On, "reference mode: glTF occlusion texture only"},
         {"r.IBL.DiffuseMode", S::On, "reference mode: irradiance map"},
+        {"r.IBL.AssetLight", S::Off, "reference mode: Sample-Viewer ignores the extension"},
         {"r.Lighting.Clustered", S::Off, "reference mode: forward lighting"},
         {"r.Instancing.Enable", S::Fallback, "reference mode: per-instance draws"},
     };
@@ -487,6 +492,12 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
             out.detail = "glTF occlusion only: T0 budget, no depth prepass";
         } else if (whenApplied) {
             out.detail = std::format("glTF occlusion and SSAO, radius {:g} (r.AO.Radius)", c.aoRadius->getFloat());
+        }
+        return;
+    case Detail::AssetLight:
+        if (!whenApplied && !in.sceneLight.value_or(true)) {
+            out.state = S::Off;
+            out.detail = "the scene has no usable light";
         }
         return;
     case Detail::Ibl:
@@ -655,9 +666,9 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
             out = {out.feature, S::Fallback, std::format("{} of {} splats (r.Splat.MaxSplats)", budget, in.splatCount),
                    out.cvar, out.used};
         } else {
-            out.detail = std::format("{} sort, {} splats, SH degree {}, not visible through transmission", gpu ? "GPU" : "CPU",
-                                     in.splatCount,
-                                     std::min(in.splatDegree, splatCVars().shDegree->getInt()));
+            out.detail = std::format("{} sort, {} splats, SH degree {}, {}visible through transmission", gpu ? "GPU" : "CPU",
+                                     in.splatCount, std::min(in.splatDegree, splatCVars().shDegree->getInt()),
+                                     renderCVars().transmissionSplats->getBool() ? "" : "not ");
         }
         return;
     }
@@ -697,6 +708,7 @@ std::vector<FeatureStatus> resolveCapabilities(const ResolveInput& in) {
     std::vector<FeatureStatus> out;
     out.reserve(std::size(kRows) + 8);
     const int tier = std::clamp(in.caps.tier, 0, 2);
+    const bool assetLight = in.sceneLight.value_or(false) && renderCVars().iblAssetLight->getBool();
     for (const CapabilityRow& row : kRows) {
         const Cell cell = capsHave(in.caps, row.caps) ? row.tier[tier] : row.missing;
         FeatureStatus f{std::string(row.id), cell.state, std::string(cell.detail), std::string(row.cvar),
@@ -710,7 +722,11 @@ std::vector<FeatureStatus> resolveCapabilities(const ResolveInput& in) {
                 whenApplied = true;
             }
         }
-        if (!referenceRow(f, row)) {
+        if (assetLight && row.id == "IBL") {
+            f.detail = "EXT_lights_image_based: the cube of the asset";
+        } else if (assetLight && row.id == "IBL diffuse") {
+            f.detail = "EXT_lights_image_based: the coefficients of the asset";
+        } else if (!referenceRow(f, row)) {
             computeDetail(f, row, in, whenApplied);
         }
         out.push_back(std::move(f));

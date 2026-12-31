@@ -169,6 +169,9 @@ public:
     // loading" for a Loading one, the load's error for a Failed one, a scene that does not exist, shaders that are missing,
     // after finish(); 5: a GPU error.
     Result<SceneHandle> instantiate(AssetHandle asset, int sceneIndex = -1);
+    // The stages of the last instantiate call that succeeded; zeros before the first one. A scene that is rebuilt later
+    // (a cvar or variant change) does not change them. The reference stays valid as long as the renderer.
+    const InstantiateStats& instantiateStats() const;
     // Releases a scene after the GPU is idle. If it was the active one, no scene is active. An unknown handle is ignored.
     void destroyScene(SceneHandle scene);
     // The scene renderFrame draws. An unknown handle is ignored (the active scene stays).

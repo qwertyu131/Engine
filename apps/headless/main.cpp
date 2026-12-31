@@ -104,6 +104,8 @@
 //          pass, shadow recording and main-pass preparation included; 0 without the pass; plan F7 Task 4
 //          appends gpu_frame_ms=<f>, FrameStats::gpuFrameMs: the GPU's timestamps, 0 without timestamp queries; plan F6b
 //          Task 3 appends ` splats_drawn=<n> splat_cpu_ms=<f>`, FrameStats::splatsDrawn / splatCpuMs).
+// Every glTF scene on a GPU backend prints one line on stdout: `instantiate_ms=<f> ibl=<f> textures=<f> geometry=<f>
+//          pipelines=<f>`, the milliseconds of Renderer::instantiate and of its stages (InstantiateStats; plan F8 Task 12).
 // --no-validation  (plan F5 Task 5, owner decision: a bounded diagnostic) creates the device without validation
 //          layers / debug layer (RendererDesc::validation = false). Accepted only together with --bench (otherwise
 //          exit 2 "--no-validation needs --bench"); prints `bench: validation off (diagnostic)`. Used only for the
@@ -978,6 +980,12 @@ int run(const std::vector<std::string>& args) {
             return scene.error().exitCode;
         }
         benchScene = *scene;
+        if (!renderer->assetInfo(*asset)->builtin) { // plan F8 Task 12
+            const eng::InstantiateStats& t = renderer->instantiateStats();
+            std::cout << std::format("instantiate_ms={:.3f} ibl={:.3f} textures={:.3f} geometry={:.3f} pipelines={:.3f}\n",
+                                     t.iblMs + t.textureMs + t.geometryMs + t.pipelineMs + t.otherMs, t.iblMs, t.textureMs,
+                                     t.geometryMs, t.pipelineMs);
+        }
         renderer->setCamera(renderer->fitCamera(*scene, float(opts->width) / float(opts->height)));
         // Animation (plan F4 Task 3): the played set and the time (glTF scenes; a built-in scene ignores the set).
         if (opts->animations != "default" && !renderer->assetInfo(*asset)->builtin) {

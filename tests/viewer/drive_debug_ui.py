@@ -35,9 +35,7 @@ _spec.loader.exec_module(rv)
 
 SCENE = REPO / "tests" / "assets" / "f05" / "reference_scene.gltf"
 AUTO_DETECT = (62, 587)  # the Scalability tab's "Auto detect" button (18..106, 578..596)
-TAB_FRAME = (309, 380)
-VK_F12 = 0x7B
-TIMEOUT_S = 120
+TIMEOUT_S = 120 * rv.TIMEOUT_SCALE  # ENG_TEST_TIMEOUT_SCALE, as run_viewer.py
 
 
 def post_close() -> bool:
@@ -95,9 +93,9 @@ def check_backend(viewer: str, b: str, other: str, work: Path) -> list[str]:
     user.mkdir(parents=True)
 
     def console(text: str) -> bool:
-        ok = rv.post_key(rv.VK_F1)
+        ok = rv.post_key("F1")
         time.sleep(0.4)
-        ok = ok and rv.post_chars(text) and rv.post_key(rv.VK_RETURN)
+        ok = ok and rv.post_chars(text) and rv.post_key("Enter")
         time.sleep(0.4)
         return ok
 
@@ -122,11 +120,11 @@ def check_backend(viewer: str, b: str, other: str, work: Path) -> list[str]:
             if p == AUTO_DETECT:
                 ok = ok and wait_for(lines, "viewer: autodetect level=", 2)
                 time.sleep(1.0)
-        for tab in (None, rv.TAB_CAPABILITIES, TAB_FRAME):  # one F12 per tab, > 1 s apart (names carry seconds)
+        for tab in (None, rv.TAB_CAPABILITIES, rv.TAB_FRAME):  # one F12 per tab, > 1 s apart (names carry seconds)
             if tab:
                 ok = ok and rv.post_click(*tab)
                 time.sleep(1.5)
-            ok = ok and rv.post_key(VK_F12)
+            ok = ok and rv.post_key("F12")
             time.sleep(2.0)
         return post_close() and ok
 

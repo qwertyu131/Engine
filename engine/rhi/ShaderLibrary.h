@@ -2,11 +2,14 @@
 // Loose shaderc outputs as written by the `shaders` build step (scripts/compile_shaders.py --library,
 // plan F2 Task 2), or (plan F5 Task 4) the packed <dir>/<target>.shaderpack (ShaderPack.h, scripts/pack_shaders.py).
 //
-//   <dir>/<shader>/<target>/<key>/<shader>.<entry>.<target>.<ext>      (spirv: .spv, dxbc: .dxbc, dxil: .dxil)
+//   <dir>/<shader>/<target>/<key>/<shader>.<entry>.<target>.<ext>      (spirv: .spv, dxbc: .dxbc, dxil: .dxil,
+//                                                                       wgsl: .wgsl, glsl-es300 / glsl-es320: .glsl)
 //   <dir>/<shader>/<target>/<key>/<shader>.<entry>.<target>.refl.json
 //
-// target = spirv (Backend::Vulkan), dxbc (Backend::D3D11) or dxil (Backend::D3D12); key = permutation key, e.g.
+// target = spirv (Backend::Vulkan), dxbc (Backend::D3D11), dxil (Backend::D3D12), wgsl (Backend::WebGPU), glsl-es300 or
+// glsl-es320 (Backend::GLES, tier 0 / tier 1); key = permutation key, e.g.
 // T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0 (pbr since plan F6 Task 4), or "default" for a shader without permutations. Paths are UTF-8 safe.
+#include "DeviceCaps.h"
 #include "Types.h"
 
 #include <cstdint>
@@ -24,9 +27,19 @@ namespace eng::rhi {
 struct ShaderTarget {
     std::string_view name, extension;
     uint32_t packId;
+    Backend backend;
 };
-const ShaderTarget& shaderTarget(Backend backend); // spirv/spv/0, dxbc/dxbc/1, dxil/dxil/2
+std::span<const ShaderTarget> shaderTargets(); // every target, [i].packId == i
+// spirv/spv/0, dxbc/dxbc/1, dxil/dxil/2, wgsl/wgsl/3; GLES by tier: 0 glsl-es300/glsl/4, 1 and higher glsl-es320/glsl/5. The
+// tier changes nothing for the other backends.
+const ShaderTarget& shaderTarget(Backend backend, int tier);
+// For the backends with one target. GLES has none without a tier: the returned target has an empty name.
+const ShaderTarget& shaderTarget(Backend backend);
 std::optional<Backend> backendOfShaderTarget(std::string_view name);
+
+// The key of a shader without a TIER axis on this device: every tier 0 device loads "<key>-t0" (scripts/compile_shaders.py:
+// "tier0Variant" of dxbc, always for glsl-es300), the others "<key>".
+std::string tierKey(const DeviceCaps& caps, std::string_view key);
 
 class ShaderLibrary {
 public:
@@ -36,9 +49,14 @@ public:
     // Error{2, "shader not found: <path>"} if the blob or its reflection is missing;
     // Error{2, "invalid shader reflection <path>: ..."} if the JSON does not match the schema.
     static Result<ShaderBlob> load(const std::filesystem::path& dir, std::string_view shader, std::string_view entry,
+                                   const DeviceCaps& caps, std::string_view key); // shaderTarget(caps.backend, caps.tier)
+    // The same for a backend with one target; Error{2, "gles: the shader target depends on the tier"} for GLES.
+    static Result<ShaderBlob> load(const std::filesystem::path& dir, std::string_view shader, std::string_view entry,
                                    Backend backend, std::string_view key);
 
     static std::string targetName(Backend backend); // shaderTarget(backend).name
+    static std::filesystem::path blobPath(const std::filesystem::path& dir, std::string_view shader,
+                                          std::string_view entry, const ShaderTarget& target, std::string_view key);
     static std::filesystem::path blobPath(const std::filesystem::path& dir, std::string_view shader,
                                           std::string_view entry, Backend backend, std::string_view key);
 };

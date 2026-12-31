@@ -12,6 +12,8 @@
 //   states       Loading until pollAssets / waitForAsset / renderFrame; instantiate, assetInfo and the errors per state.
 //   lifetime     release while Loading, double release, the renderer destroyed or finished while Loading, a load after a
 //                failure.
+//   graph        the behaviour graph of an async load is parsed with the cvars of the loadAssetAsync call (plan F8 Task 12).
+//   stages       Renderer::instantiateStats (plan F8 Task 12).
 // Its own process (cvars at Code).
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "FacadeTestUtil.h"
@@ -20,7 +22,14 @@
 
 #include <chrono>
 #include <new>
+#include <optional>
 #include <thread>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 #if defined(_WIN32) && defined(_DEBUG)
 #ifndef NOMINMAX
@@ -53,6 +62,14 @@ int main(int argc, char** argv) {
 }
 
 namespace {
+
+int processId() {
+#ifdef _WIN32
+    return _getpid();
+#else
+    return static_cast<int>(getpid());
+#endif
+}
 
 double msSince(std::chrono::steady_clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -288,6 +305,169 @@ TEST_CASE("the renderer destroyed, or finished, while assets load") {
     const auto after = r->loadAssetAsync(sample("BoxTextured"));
     REQUIRE_FALSE(after.has_value());
     CHECK(after.error().exitCode == 2);
+}
+
+namespace {
+
+std::filesystem::path graphAsset(const char* name) { return u8(ENG_TEST_ASSET_DIR) / "f16" / name; }
+
+// Sets a cvar and puts the old value back.
+struct Setting {
+    eng::Renderer& r;
+    std::string name, old;
+    Setting(eng::Renderer& renderer, const char* cvar, const char* value)
+        : r(renderer), name(cvar), old(text(*r.settings().find(cvar))) {
+        REQUIRE(r.settings().set(name, value));
+    }
+    static std::string text(const eng::CVar& v) { // a bool or an int
+        const bool* b = std::get_if<bool>(&v.value());
+        return std::to_string(b ? int(*b) : v.getInt());
+    }
+    ~Setting() { CHECK(r.settings().set(name, old)); }
+};
+
+// Without waitForAsset: the load ends on the worker, pollAssets takes it over.
+void pollUntilDone(eng::Renderer& r, eng::AssetHandle asset) {
+    const auto t0 = std::chrono::steady_clock::now();
+    while (r.assetStatus(asset).state == eng::AssetState::Loading && msSince(t0) < 60000.0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        r.pollAssets();
+    }
+}
+
+bool graphStarts(eng::Renderer& r, eng::AssetHandle asset, std::string* why = nullptr) {
+    const auto s = r.instantiate(asset);
+    REQUIRE_MESSAGE(s.has_value(), (s ? std::string() : s.error().message));
+    const auto started = r.startInteractivity(*s);
+    if (why && !started) {
+        *why = started.error().message;
+    }
+    r.destroyScene(*s);
+    return started.has_value();
+}
+
+} // namespace
+
+TEST_CASE("the behaviour graph of an async load uses the cvars of the call") {
+    auto r = create();
+    const auto file = graphAsset("click.gltf");
+    { // on at the call, off when the result is taken over
+        const eng::AssetHandle a = startLoad(*r, file);
+        {
+            const Setting off(*r, "r.Interactivity.Enable", "0");
+            pollUntilDone(*r, a);
+        }
+        REQUIRE(r->assetStatus(a).state == eng::AssetState::Ready);
+        std::string why;
+        CHECK_MESSAGE(graphStarts(*r, a, &why), why);
+    }
+    { // off at the call, on when the result is taken over
+        std::optional<Setting> off;
+        off.emplace(*r, "r.Interactivity.Enable", "0");
+        const eng::AssetHandle a = startLoad(*r, file);
+        off.reset();
+        pollUntilDone(*r, a);
+        std::string why;
+        CHECK_FALSE(graphStarts(*r, a, &why));
+        CHECK(why.find("r.Interactivity.Enable was 0 when the asset was loaded") != std::string::npos);
+    }
+    { // a limit: too low at the call only, then too low at the end only
+        std::optional<Setting> low;
+        low.emplace(*r, "r.Interactivity.MaxNodes", "1");
+        const eng::AssetHandle a = startLoad(*r, file);
+        const auto sync = r->loadAsset(file); // the same messages as the synchronous load with these cvars
+        REQUIRE(sync.has_value());
+        low.reset();
+        pollUntilDone(*r, a);
+        REQUIRE(r->assetInfo(a) != nullptr);
+        CHECK(r->assetInfo(a)->messages == r->assetInfo(*sync)->messages);
+        CHECK_FALSE(graphStarts(*r, a));
+
+        const eng::AssetHandle b = startLoad(*r, file);
+        low.emplace(*r, "r.Interactivity.MaxNodes", "1");
+        pollUntilDone(*r, b);
+        low.reset();
+        CHECK(graphStarts(*r, b));
+    }
+    finish(*r);
+}
+
+TEST_CASE("a cancelled and a failed async load of an asset with a graph") {
+    auto r = create();
+    const eng::AssetHandle cancelled = startLoad(*r, graphAsset("click.gltf"));
+    r->releaseAsset(cancelled);
+    CHECK(r->assetStatus(cancelled).state == eng::AssetState::Unknown);
+    // The graph is valid, the node hierarchy is not: the load fails as the synchronous one.
+    nlohmann::json doc = nlohmann::json::parse(std::ifstream(graphAsset("click.gltf")));
+    doc["nodes"][0]["children"] = {0};
+    const auto bad = std::filesystem::temp_directory_path() / ("eng_async_graph_" + std::to_string(processId()) + "_" + std::to_string(int(g_desc.backend)) + ".gltf");
+    std::ofstream(bad) << doc.dump();
+    const auto sync = r->loadAsset(bad);
+    REQUIRE_FALSE(sync.has_value());
+    const eng::AssetHandle failed = startLoad(*r, bad);
+    pollUntilDone(*r, failed);
+    const eng::AssetStatus s = r->assetStatus(failed);
+    CHECK(s.state == eng::AssetState::Failed);
+    REQUIRE(s.error.has_value());
+    CHECK(s.error->message == sync.error().message);
+    std::filesystem::remove(bad);
+    // A graph that is not valid does not fail the load; the messages are those of the synchronous load.
+    const auto invalid = graphAsset("bad/flow_to_itself.gltf");
+    const auto expected = r->loadAsset(invalid);
+    REQUIRE(expected.has_value());
+    const eng::AssetHandle a = startLoad(*r, invalid);
+    REQUIRE(r->waitForAsset(a).has_value());
+    CHECK(r->assetInfo(a)->messages == r->assetInfo(*expected)->messages);
+    CHECK_FALSE(graphStarts(*r, a));
+    for (int i = 0; i < 20; ++i) { // the cancelled load may still have run
+        r->pollAssets();
+        CHECK(r->assetStatus(cancelled).state == eng::AssetState::Unknown);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    const eng::AssetHandle good = startLoad(*r, graphAsset("click.gltf"));
+    REQUIRE(r->waitForAsset(good).has_value());
+    CHECK(graphStarts(*r, good));
+    finish(*r);
+    { // the renderer goes while graphs are read
+        auto gone = create();
+        for (int i = 0; i < 6; ++i) {
+            (void)startLoad(*gone, graphAsset("click.gltf"));
+        }
+    }
+}
+
+TEST_CASE("instantiateStats: the stages add up to the call") {
+    auto r = create();
+    const auto sum = [](const eng::InstantiateStats& s) {
+        return s.iblMs + s.textureMs + s.geometryMs + s.pipelineMs + s.otherMs;
+    };
+    CHECK(sum(r->instantiateStats()) == 0.0);
+    const auto a = r->loadAsset(sample("DamagedHelmet"));
+    REQUIRE(a.has_value());
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto scene = r->instantiate(*a);
+    const double callMs = msSince(t0);
+    REQUIRE(scene.has_value());
+    const eng::InstantiateStats s = r->instantiateStats();
+    for (const double part : {s.iblMs, s.textureMs, s.geometryMs, s.pipelineMs, s.otherMs}) {
+        CHECK(part >= 0.0);
+    }
+    CHECK(s.iblMs > 0.0);
+    CHECK(s.textureMs > 0.0);
+    CHECK(s.geometryMs > 0.0);
+    CHECK(s.pipelineMs > 0.0);
+    CHECK(sum(s) <= callMs);
+    CHECK(sum(s) >= 0.95 * callMs);
+    // A failed call and a frame leave them; a built-in scene has one stage.
+    CHECK_FALSE(r->instantiate(eng::AssetHandle{99}).has_value());
+    REQUIRE(r->renderFrame().has_value());
+    CHECK(sum(r->instantiateStats()) == sum(s));
+    const auto triangle = r->loadAsset("builtin:triangle");
+    REQUIRE(triangle.has_value());
+    REQUIRE(r->instantiate(*triangle).has_value());
+    CHECK(r->instantiateStats().otherMs > 0.0);
+    CHECK(sum(r->instantiateStats()) == r->instantiateStats().otherMs);
+    finish(*r);
 }
 
 }

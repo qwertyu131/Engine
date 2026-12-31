@@ -1,11 +1,14 @@
-# F12 (plan F12 Task 2): Vulkan on Linux with Mesa's CPU driver lavapipe. Separate from ci.yml and path-filtered, goal at most
-# 20 minutes per push. Lane branches are named lane/f12-*, which the branch filter of ci.yml ('f*') does not match.
-# Jobs to come: golden (Task 8), window (Task 10).
+# F12 (plan F12 Task 2): Vulkan on Linux with Mesa's CPU driver lavapipe. Separate from ci.yml and path-filtered; a run takes
+# about 30 to 36 minutes (plan F12, D9). It runs for main, the phase branches (f*) and the lanes (lane/**) of every phase; the
+# branch filter of ci.yml ('f*') does not match a lane. docs/linux.md has the rules for a push.
+# Markers in the message of the last commit of a push: [skip ci] starts nothing (a rule of GitHub). [ci window] runs the job
+# window alone, next to a full run of an earlier push: short rounds while a window class is written. The commit that ends a
+# task needs the full run. [golden full] and [golden smoke]: see the job golden.
 name: linux-gfx
 
 on:
   push:
-    branches: ['lane/f12-*', 'f12-*']
+    branches: [main, 'f*', 'lane/**']
     paths:
       - 'engine/**'
       - 'apps/**'
@@ -20,39 +23,222 @@ on:
       - 'CMakePresets.json'
       - 'scripts/**'
       - '.github/workflows/linux-gfx.yml'
+      - '.github/actions/linux-gfx-packages/**'
+  pull_request:
+    branches: [main]
+    paths: # the same list as above
+      - 'engine/**'
+      - 'apps/**'
+      - 'include/**'
+      - 'shaders/**'
+      - 'tools/shaderc/**'
+      - 'tests/unit/**'
+      - 'tests/viewer/**'
+      - 'tests/golden/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'scripts/**'
+      - '.github/workflows/linux-gfx.yml'
+      - '.github/actions/linux-gfx-packages/**'
   workflow_dispatch: # works only once this file is on the default branch
 
 permissions:
   contents: read
 
 concurrency:
-  group: linux-gfx-${{ github.ref }}
+  group: linux-gfx-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[ci window]') && 'window' || 'full' }}
   cancel-in-progress: true
 
 jobs:
-  # What the driver, the validation layer and the two window systems can do on this image. Removed in Task 11.
-  probe:
+  # The windows of engine/platform on their display servers (plan F12 Tasks 5 and 6) and the Vulkan swapchains in them (Task 7):
+  # then the viewer (Tasks 9 and 10), which needs the shaders and the sample models. The windows go first: a viewer that does not
+  # build does not hide them.
+  window:
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 45 # 13 min 41 s in run 52432652104; a first run without the package cache took up to 27 more
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
-        run: bash scripts/ci/setup_linux_gfx.sh
-      - name: Probe
-        run: bash scripts/ci/probe_linux_gfx.sh probe
-      - name: Upload probe
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/linux-gfx-packages
+      - name: Cached dependency sources (saved by the job build)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: linux-gfx-probe
-          path: probe
+          path: |
+            build/linux-clang/_deps
+            third_party/tools/downloads
+          key: linux-gfx-deps-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ShaderTools.cmake', 'third_party/tools/tools.lock.json') }}
+          restore-keys: linux-gfx-deps-
+      - name: Shader toolchain, sample models and environments (for the viewer)
+        run: |
+          fetch() { for i in 1 2 3; do python3 "$@" && return 0; sleep $((i * 20)); done; return 1; }
+          fetch scripts/fetch_shader_tools.py
+          fetch scripts/fetch_assets.py --only sample-assets
+          fetch scripts/fetch_assets.py --only environments
+      - name: Configure
+        run: |
+          for i in 1 2 3; do
+            cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 \
+              -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_TEST_TIMEOUT_SCALE=3 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF && exit 0
+            sleep $((i * 60))
+          done
+          exit 1
+      - name: Build (Debug)
+        shell: bash
+        run: cmake --build --preset linux-clang --config Debug --target platform_unit_tests window_contract_tests rhi_swapchain_tests -- -k 0 2>&1 | tee build.log
+      - name: Build the viewer (Debug)
+        id: viewer
+        if: ${{ !cancelled() && hashFiles('build.log') != '' }}
+        shell: bash
+        run: cmake --build --preset linux-clang --config Debug --target viewer -- -k 0 2>&1 | tee -a build.log
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: X11 under Xvfb, without a window manager
+        id: x11
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24 -noreset" ctest --preset linux-clang -C Debug -R 'unit\.(platform|rhi\.swapchain_linux)\.' -E wayland \
+            --test-output-size-passed 65536 --output-junit "$PWD/junit-x11.xml" 2>&1 | tee ctest-x11.log
+      - name: X11 with the window manager openbox
+        if: ${{ !cancelled() && steps.x11.outcome != 'skipped' }}
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24 -noreset" bash -c '
+            openbox --sm-disable > openbox.log 2>&1 & wm=$!
+            for ((i = 0; i < 100; i++)); do
+              build/linux-clang/tests/unit/Debug/platform_unit_tests --needs-window-manager --count > /dev/null && break
+              sleep 0.1
+            done
+            ctest --preset linux-clang -C Debug -R unit.platform.x11_wm --output-junit "$PWD/junit-x11-wm.xml"; code=$?
+            kill "$wm"; wait "$wm"
+            exit "$code"' 2>&1 | tee ctest-x11-wm.log
+      # Xvfb as well: without title bars from the compositor the automatic choice is X11 (plan F12, D5).
+      - name: Wayland under weston without a screen
+        if: ${{ !cancelled() && steps.x11.outcome != 'skipped' }}
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          XDG_RUNTIME_DIR=$(mktemp -d) # mode 0700
+          export XDG_RUNTIME_DIR
+          weston --backend=headless --no-config --width=1280 --height=720 --socket=eng-test > weston.log 2>&1 & pid=$!
+          for ((i = 0; i < 100; i++)); do [ -S "$XDG_RUNTIME_DIR/eng-test" ] && break; sleep 0.1; done
+          code=0
+          WAYLAND_DISPLAY=eng-test xvfb-run -a -s "-screen 0 1280x720x24 -noreset" \
+            ctest --preset linux-clang -C Debug -R 'unit\.(platform|rhi\.swapchain_linux)\.wayland' \
+            --test-output-size-passed 65536 --output-junit "$PWD/junit-wayland.xml" 2>&1 | tee ctest-wayland.log || code=$?
+          kill "$pid"; wait "$pid" || true
+          exit "$code"
+      - name: Viewer on X11, without a window manager
+        if: ${{ !cancelled() && steps.viewer.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 25
+        run: |
+          mkdir -p viewer-out
+          xvfb-run -a -s "-screen 0 1280x720x24 -noreset -fbdir $PWD/viewer-out" bash -c '
+            bash scripts/ci/check_viewer_linux.sh x11 build/linux-clang/apps/viewer/Debug/viewer viewer-out 2>&1 | tee viewer-x11.log
+            code=${PIPESTATUS[0]}
+            ctest --preset linux-clang -C Debug -R "^viewer\." -E "^viewer\.resize\." --test-output-size-passed 65536 \
+              --output-junit "$PWD/junit-viewer.xml" || code=1
+            exit "$code"' 2>&1 | tee ctest-viewer.log
+      - name: Viewer on X11 with the window manager openbox (minimise)
+        if: ${{ !cancelled() && steps.viewer.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          xvfb-run -a -s "-screen 0 1600x1000x24 -noreset" bash -c '
+            openbox --sm-disable > openbox-viewer.log 2>&1 & wm=$!
+            for ((i = 0; i < 100; i++)); do
+              build/linux-clang/tests/unit/Debug/platform_unit_tests --needs-window-manager --count > /dev/null && break
+              sleep 0.1
+            done
+            ctest --preset linux-clang -C Debug -R "^viewer\.resize\." --test-output-size-passed 65536 \
+              --output-junit "$PWD/junit-viewer-wm.xml"; code=$?
+            kill "$wm"; wait "$wm"
+            exit "$code"' 2>&1 | tee ctest-viewer-wm.log
+      - name: Viewer on Wayland, under weston without a screen
+        if: ${{ !cancelled() && steps.viewer.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          XDG_RUNTIME_DIR=$(mktemp -d) # mode 0700
+          export XDG_RUNTIME_DIR
+          # Without --idle-time=0 weston turns the screen off after 300 s without input, and then no window gets a frame.
+          weston --backend=headless --no-config --idle-time=0 --width=1280 --height=720 --socket=eng-test > weston-viewer.log 2>&1 & pid=$!
+          for ((i = 0; i < 100; i++)); do [ -S "$XDG_RUNTIME_DIR/eng-test" ] && break; sleep 0.1; done
+          code=0
+          export WAYLAND_DISPLAY=eng-test ENG_WINDOW_SYSTEM=wayland
+          bash scripts/ci/check_viewer_linux.sh wayland build/linux-clang/apps/viewer/Debug/viewer viewer-out "$pid" \
+            2>&1 | tee viewer-wayland.log || code=$?
+          ctest --preset linux-clang -C Debug -R '^viewer\.' --test-output-size-passed 65536 \
+            --output-junit "$PWD/junit-viewer-wayland.xml" 2>&1 | tee ctest-viewer-wayland.log || code=$?
+          kill "$pid"; wait "$pid" || true
+          exit "$code"
+      - name: What the viewer printed (readable without a login)
+        if: ${{ !cancelled() && steps.viewer.outcome == 'success' }}
+        shell: bash
+        run: |
+          for f in viewer-x11.log viewer-wayland.log ctest-viewer.log ctest-viewer-wm.log ctest-viewer-wayland.log; do
+            [ -e "$f" ] || continue
+            text=$(grep -vE '^\[info\] cvar|^ *$|^(run|script|click|drag|wheel|key|chars|close): |^\[info\] (ini|vulkan|viewer): ' "$f" |
+              cut -c1-240 | tail -45)
+            echo "::notice title=$f::${text//$'\n'/%0A}"
+          done
+      - name: Failed tests as annotations (readable without a login)
+        if: failure() && steps.x11.outcome != 'skipped'
+        run: for f in junit-x11.xml junit-x11-wm.xml junit-wayland.xml junit-viewer.xml junit-viewer-wm.xml junit-viewer-wayland.xml; do [ ! -e "$f" ] || python3 scripts/ci_annotate_failures.py "$f"; done
+      - name: Enough tests, no unlisted skip
+        if: ${{ !cancelled() && steps.x11.outcome != 'skipped' }}
+        shell: bash
+        run: |
+          ok=0
+          x11=$(python3 scripts/ci/check_junit.py junit-x11.xml --min-tests 5 \
+            --allow-skip "unit.platform.x11_wm=there is no window manager in this step, the next one has openbox") || ok=1
+          wm=$(python3 scripts/ci/check_junit.py junit-x11-wm.xml --min-tests 1) || ok=1
+          wayland=$(python3 scripts/ci/check_junit.py junit-wayland.xml --min-tests 3) || ok=1
+          viewer=$(python3 scripts/ci/check_junit.py junit-viewer.xml --min-tests 10) || ok=1
+          viewer_wm=$(python3 scripts/ci/check_junit.py junit-viewer-wm.xml --min-tests 1) || ok=1
+          viewer_wayland=$(python3 scripts/ci/check_junit.py junit-viewer-wayland.xml --min-tests 9 \
+            --allow-skip "viewer.own_window=nobody but the compositor can find a Wayland window or send it input" \
+            --allow-skip "viewer.compare.window=the window of --compare is an X11 window") || ok=1
+          cases=$(grep -hoE '\[doctest\] (test cases|assertions):.*|automatic choice on this compositor: .*|RHI backend: .*|vulkan: swapchain .*' \
+            junit-x11.xml junit-x11-wm.xml junit-wayland.xml)
+          for f in junit-x11.xml junit-wayland.xml junit-viewer.xml junit-viewer-wm.xml junit-viewer-wayland.xml; do # the swapchains are those of lavapipe
+            grep -qE '(RHI backend: vulkan \(adapter|viewer: backend vulkan:) .*llvmpipe' "$f" || { echo "::error title=window tests::no llvmpipe in $f"; ok=1; }
+          done
+          vulkaninfo --summary 2>/dev/null | grep '^VK_LAYER_KHRONOS_validation ' || { echo "::error title=window tests::no validation layer"; ok=1; }
+          text=$(printf 'X11, no window manager: %s\nX11, openbox: %s\nWayland, weston: %s\nviewer on X11: %s\nviewer, openbox: %s\nviewer on Wayland: %s\n%s' \
+            "$x11" "$wm" "$wayland" "$viewer" "$viewer_wm" "$viewer_wayland" "$cases")
+          printf '%s\n' "$text"
+          echo "::notice title=window tests::${text//$'\n'/%0A}"
+          exit "$ok"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-gfx-window
+          path: |
+            build.log
+            ctest-x11*.log
+            ctest-wayland.log
+            ctest-viewer*.log
+            junit-x11*.xml
+            junit-wayland.xml
+            junit-viewer*.xml
+            viewer-*.log
+            viewer-out
+            openbox*.log
+            weston*.log
           if-no-files-found: warn
 
   # Everything that builds on Linux, all ctest entries, and the shader library (plan F12 Tasks 3 and 4). lavapipe renders on
   # the 4 cores of the runner, and the whole ctest list took longer than 35 minutes (run 52097185306), so shard k takes the
-  # tests k, k + 8, k + 16, ... and every test runs (a fixture may run
-  # in more than one shard). Task 4: 188 entries, 23 to 25 per shard.
+  # tests k, k + 8, k + 16, ... and every test runs (a fixture may run in more than one shard). 192 entries: 187 of Task 4,
+  # unit.platform.keys, .uri_list and .wayland_protocol, unit.rhi.swapchain_linux.hidden (Task 7), headless.cli.instantiate_stats
+  # (plan F8 Task 12).
   build:
+    if: ${{ !contains(github.event.head_commit.message, '[ci window]') }}
     name: build (tests ${{ matrix.shard }}/8)
     strategy:
       fail-fast: false
@@ -61,13 +247,18 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
+      # The ctest entries of all shards together, each counted once (the shards ran 188 in Task 4, because a fixture runs in
+      # two of them); a shard fails when the tree registers fewer. Raise it with new tests.
+      MIN_TESTS_TOTAL: 192
+      # CMAKE_CXX_SCAN_FOR_MODULES=OFF: the project has no C++ modules, and for C++20 sources CMake would run a scan step per
+      # file with Ninja and clang (policy CMP0155).
       CONFIGURE: >-
         cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20
         -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_TEST_TIMEOUT_SCALE=3 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
-        run: bash scripts/ci/setup_linux_gfx.sh
+        uses: ./.github/actions/linux-gfx-packages
       - name: Cached dependency sources and DXC archive
         id: deps
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -109,14 +300,17 @@ jobs:
         if: ${{ matrix.shard == 1 && !cancelled() }}
         run: >-
           python3 -m unittest tests/unit/scripts/test_check_junit.py tests/unit/scripts/test_compare_trees.py
+          tests/unit/scripts/test_run_golden.py tests/unit/scripts/test_golden_lavapipe.py
+          tests/unit/scripts/test_golden_anisotropy.py tests/unit/scripts/test_golden_mutants.py
           tests/unit/scripts/test_fetch_shader_tools.py tests/unit/scripts/test_compile_shaders.py
           tests/unit/scripts/test_msl_artifacts.py
       - name: Unit tests (ctest)
         shell: bash
         timeout-minutes: 30 # below the job's limit, so that the next steps still report
         run: |
-          ctest --preset linux-clang -C Debug -N -I "${{ matrix.shard }},,8" > ctest-list.log
-          ctest --preset linux-clang -C Debug -j 4 -I "${{ matrix.shard }},,8" --output-junit "$PWD/junit.xml" 2>&1 | tee ctest.log
+          ctest --preset linux-clang -C Debug -LE window -N > ctest-all.log # label window: the job window
+          ctest --preset linux-clang -C Debug -LE window -N -I "${{ matrix.shard }},,8" > ctest-list.log
+          ctest --preset linux-clang -C Debug -LE window -j 4 -I "${{ matrix.shard }},,8" --output-junit "$PWD/junit.xml" 2>&1 | tee ctest.log
       - name: The end of the ctest log when there is no result file
         shell: bash
         if: failure() && hashFiles('ctest.log') != '' && hashFiles('junit.xml') == ''
@@ -132,8 +326,9 @@ jobs:
         run: |
           summary=$(python3 scripts/ci/check_junit.py junit.xml --min-tests 23) && ok=0 || ok=$?
           printf '%s\n' "$summary"
+          vulkaninfo --summary 2>/dev/null | grep '^VK_LAYER_KHRONOS_validation .* 1\.4\.341 ' > layer.log || ok=1
           python3 - "$summary" <<'PY' || ok=1
-          import collections, re, sys, xml.etree.ElementTree as ET
+          import collections, os, re, sys, xml.etree.ElementTree as ET
           cases = list(ET.parse("junit.xml").getroot().iter("testcase"))
           shapes = collections.Counter(f"{c.get('status')}: {' '.join(c.keys())} > {' '.join(e.tag for e in c)}" for c in cases)
           adapters = collections.Counter(a for c in cases
@@ -141,7 +336,11 @@ jobs:
           listed = re.findall(r"^ *Test +#\d+: (\S+)", open("ctest-list.log").read(), re.M)
           missing = sorted(set(listed) - {c.get("name") for c in cases})
           slow = sorted(cases, key=lambda c: -float(c.get("time")))[:12]
-          lines = [sys.argv[1], f"{len(listed)} tests in this shard, not in junit.xml: {missing or 'none'}"]
+          total = len(re.findall(r"^ *Test +#\d+: ", open("ctest-all.log").read(), re.M))
+          minimum = int(os.environ["MIN_TESTS_TOTAL"])
+          layer = " ".join(open("layer.log").read().split())
+          lines = [sys.argv[1], f"{len(listed)} tests in this shard, not in junit.xml: {missing or 'none'}",
+                   f"{total} tests in all shards, at least {minimum} expected", f"layer: {layer or 'no validation layer 1.4.341'}"]
           lines += [f"{n} x {a}" for a, n in adapters.items()] + [f"{n} x {s}" for s, n in shapes.items()]
           lines += [f"{float(c.get('time')):.0f} s {c.get('name')}" for c in slow]
           text = "\n".join(lines).replace("%", "%25").replace("\n", "%0A")
@@ -149,7 +348,11 @@ jobs:
           wrong = [a for a in adapters if "llvmpipe" not in a]
           if wrong:
               print(f"::error title=ctest::not llvmpipe: {wrong}")
-          sys.exit(bool(wrong or missing or not listed))
+          if not adapters:
+              print("::error title=ctest::no test of this shard printed its adapter")
+          if total < minimum:
+              print(f"::error title=ctest::{total} tests are registered, expected at least {minimum}")
+          sys.exit(bool(wrong or missing or not listed or not adapters or total < minimum or not layer))
           PY
           exit "$ok"
       - name: The shader library, SPIR-V and MSL, and the library of the build
@@ -162,6 +365,13 @@ jobs:
           python3 scripts/compare_trees.py build/shaders build/linux-clang/shaders | tail -5 | tee -a compile.log
           text=$(cat compile.log)
           echo "::notice title=shader library::${text//$'\n'/%0A}"
+      - name: headless does not need the window libraries
+        shell: bash
+        if: ${{ matrix.shard == 1 && !cancelled() && hashFiles('build/linux-clang/apps/headless/Debug/headless') != '' }}
+        run: |
+          libraries=$(ldd build/linux-clang/apps/headless/Debug/headless)
+          echo "::notice title=libraries of headless::${libraries//$'\n'/%0A}"
+          ! grep -E 'xcb|xkbcommon|wayland' <<< "$libraries"
       - name: Capabilities of the driver
         shell: bash
         if: ${{ matrix.shard == 1 && !cancelled() && hashFiles('build/linux-clang/apps/headless/Debug/headless') != '' }}
@@ -182,4 +392,69 @@ jobs:
             ctest.log
             junit.xml
             vulkan-lavapipe.json
+          if-no-files-found: warn
+
+  # The committed golden images on lavapipe (plan F12 Task 8): the smoke set of tests/golden/f12/lavapipe.json in every push.
+  # The full set, all Vulkan cases of nine phases, runs on main, on the branches lane/f12-gate-* and for a push whose last commit
+  # message has [golden full]. [golden smoke] or [golden full] next to [ci window] leaves the job build out.
+  # f08 sg.0.vulkan has settings of its own on lavapipe: docs/linux.md says why, golden_mutants.py what it still finds.
+  golden:
+    if: ${{ !contains(github.event.head_commit.message, '[ci window]') || contains(github.event.head_commit.message, '[golden ') }}
+    name: golden (${{ matrix.cases }})
+    strategy:
+      fail-fast: false
+      matrix:
+        cases: >-
+          ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref_name, 'lane/f12-gate-') || contains(github.event.head_commit.message, '[golden full]'))
+          && '["--smoke", "--phase f02 --phase f05 --phase f16 --phase f06n", "--phase f03 --part 1/2", "--phase f03 --part 2/2",
+          "--phase f04", "--phase f06 --part 1/2", "--phase f06 --part 2/2", "--phase f06b", "--phase f08"]' || '["--smoke"]') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Graphics packages (dated Ubuntu snapshot)
+        uses: ./.github/actions/linux-gfx-packages
+      - name: Cached dependency sources and DXC archive (saved by the job build)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/linux-clang/_deps
+            third_party/tools/downloads
+          key: linux-gfx-deps-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ShaderTools.cmake', 'third_party/tools/tools.lock.json') }}
+          restore-keys: linux-gfx-deps-
+      - name: Test assets and the DXC (pinned)
+        run: |
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "::warning title=download retry::$* try $i"; sleep $((i * 20)); done; return 1; }
+          retry python3 scripts/fetch_assets.py
+          retry python3 scripts/fetch_shader_tools.py
+      - name: Configure
+        run: |
+          for i in 1 2 3; do
+            cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 \
+              -DENG_REQUIRE_RHI_BACKENDS=vulkan -DCMAKE_CXX_SCAN_FOR_MODULES=OFF && test -e build/linux-clang/tools/shaderc && exit 0
+            sleep $((i * 60))
+          done
+          exit 1
+      - name: Build (Debug)
+        shell: bash
+        run: cmake --build --preset linux-clang --config Debug --target headless golden shaders -- -k 0 2>&1 | tee build.log
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: The validation layer is installed
+        shell: bash
+        run: vulkaninfo --summary 2>/dev/null | grep '^VK_LAYER_KHRONOS_validation '
+      - name: Render and compare
+        run: python3 scripts/ci/golden_lavapipe.py --build-dir build/linux-clang --out-dir golden-out ${{ matrix.cases }}
+      - name: The cause of the wider thresholds (full set only)
+        if: ${{ !cancelled() && contains(matrix.cases, 'f08') && hashFiles('build/linux-clang/apps/headless/Debug/headless') != '' }}
+        run: python3 scripts/ci/golden_anisotropy.py --build-dir build/linux-clang --out-dir golden-out/anisotropy
+      - name: A rule with settings of its own still finds a wrong render (full set only)
+        if: ${{ !cancelled() && contains(matrix.cases, 'f08') && hashFiles('build/linux-clang/apps/headless/Debug/headless') != '' }}
+        run: python3 scripts/ci/golden_mutants.py --build-dir build/linux-clang --out-dir golden-out/mutants
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-gfx-golden-${{ strategy.job-index }}
+          path: golden-out
           if-no-files-found: warn

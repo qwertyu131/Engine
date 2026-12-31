@@ -73,7 +73,7 @@
   },
   {
    "file": "later_phase_required_extension.gltf",
-   "message": "EXT_lights_image_based is supported from F8",
+   "message": "ENG_test_later_phase is supported from F99",
    "reviewFocus": "spec 7.2 later-phase required extension"
   },
   {

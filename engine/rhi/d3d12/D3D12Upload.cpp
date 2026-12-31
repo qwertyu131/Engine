@@ -137,6 +137,9 @@ Result<void> D3D12Device::uploadTexture(Texture& dst, std::span<const Subresourc
     if (!cmd) {
         return std::unexpected(cmd.error());
     }
+    std::vector<D3D12_RESOURCE_BARRIER> barriers;
+    transition(dst, D3D12_RESOURCE_STATE_COPY_DEST, barriers); // no implicit promotion: it would hide a missing barrier below
+    (*cmd)->ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
     for (UINT i = 0; i < n; ++i) {
         D3D12_TEXTURE_COPY_LOCATION to{}, from{};
         to.pResource = dst.resource;
@@ -147,11 +150,9 @@ Result<void> D3D12Device::uploadTexture(Texture& dst, std::span<const Subresourc
         from.PlacedFootprint = footprints[i];
         (*cmd)->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
     }
-    std::vector<D3D12_RESOURCE_BARRIER> barriers;
+    barriers.clear();
     transition(dst, toD3D12State(ResourceState::ShaderRead, false), barriers);
-    if (!barriers.empty()) {
-        (*cmd)->ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
-    }
+    (*cmd)->ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
     dst.written = true;
     openBatch_.staging.push_back(std::move(*staging));
     pendingUploadBytes_ += total;
@@ -228,6 +229,10 @@ size_t D3D12Device::stagingCount() const {
 
 size_t stagingAllocations(const IDevice& device) {
     return static_cast<const D3D12Device&>(device).stagingCount();
+}
+
+uint64_t drawRootArgumentSets(const IDevice& device) {
+    return static_cast<const D3D12Device&>(device).drawRootArgumentSets();
 }
 
 size_t uniqueSamplerTables(const IDevice& device) {
