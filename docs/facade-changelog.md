@@ -40,6 +40,16 @@ Declarations are only added. One version for the first merge of the three phases
 | `DeviceCaps::maxStorageBuffers` of an OpenGL ES 3.2 driver with fewer than 3 storage buffers in the fragment stage keeps the numbers, though the device is T0 | the capability row "clustered lighting" gives the count as its reason |
 | `rhi::Backend::GLES` and `rhi::Backend::WebGPU` render glTF scenes in a build with `ENG_RHI_GLES` / `ENG_RHI_WEBGPU` | at Task 2 no build had them |
 
+### F10 Task 16: the browser viewer
+
+| Change | Why |
+|---|---|
+| `engine/Progress.h`: `LoadProgress` with `Stage` (`Images`, `Geometry`, `Textures`, `Environment`, `Programs`), `done` and `total`; `ProgressCallback` | a load takes seconds, and a user wants to see how far it is |
+| `RendererDesc::onProgress` | called on the render thread by `instantiate`, by `renderFrame` (the environment and the shader programs) and, in a build without threads, by the load itself in `pollAssets`. In a browser the callback may wait, so the page reacts meanwhile |
+| `platform::WindowDesc::canvas` | the canvas of a web page, a CSS selector; `platform::Window` exists in the web build now |
+| `Renderer::pollAssets` in a build without threads runs at most one waiting load on the calling thread | nothing else ran it: `loadAssetAsync` finished only through `waitForAsset` |
+| `Renderer::beginUi` and `RendererDesc::debugUi` work in the web build | they were for Windows only |
+
 ## 1.3.0 (plan F8): post effects
 
 Declarations are only added.

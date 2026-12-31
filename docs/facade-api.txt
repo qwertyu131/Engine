@@ -157,10 +157,25 @@ eng::LayerSpec: std::vector<std::string> roots, excludes;
 eng::layer_spec_detail: inline bool isIndex(std::string_view v);
 eng: inline std::expected<LayerSpec, std::string> parseLayerSpec(std::string_view spec);
 eng: inline std::expected<AnimationLayer, std::string> resolveLayerSpec(const Renderer& renderer, SceneHandle scene, const LayerSpec& spec);
+[engine/Progress.h]
+#include <cstdint>
+#include <functional>
+eng: struct LoadProgress
+eng::LoadProgress: enum class Stage : uint8_t
+eng::LoadProgress::Stage: Images
+eng::LoadProgress::Stage: Geometry
+eng::LoadProgress::Stage: Textures
+eng::LoadProgress::Stage: Environment
+eng::LoadProgress::Stage: Programs
+eng::LoadProgress: Stage stage = Stage::Images;
+eng::LoadProgress: uint32_t done = 0;
+eng::LoadProgress: uint32_t total = 0;
+eng: using ProgressCallback = std::function<void(const LoadProgress&)>;
 [engine/Renderer.h]
 #include <engine/AssetHandle.h>
 #include <engine/Camera.h>
 #include <engine/Interactivity.h>
+#include <engine/Progress.h>
 #include <engine/Result.h>
 #include <engine/Scene.h>
 #include <engine/Settings.h>
@@ -197,6 +212,7 @@ eng::RendererDesc: bool debugUi = false;
 eng::RendererDesc: std::filesystem::path shaderDir;
 eng::RendererDesc: std::filesystem::path assetDir;
 eng::RendererDesc: int glesVersionCap = 0;
+eng::RendererDesc: ProgressCallback onProgress;
 eng: class Renderer
 eng::Renderer: static Result<std::unique_ptr<Renderer>> create(const RendererDesc& desc);
 eng::Renderer: ~Renderer();
@@ -443,6 +459,7 @@ eng::platform::WindowDesc: uint32_t height = 720;
 eng::platform::WindowDesc: std::optional<int32_t> x, y;
 eng::platform::WindowDesc: bool markedMouseOnly = false;
 eng::platform::WindowDesc: std::optional<rhi::WindowSystem> system;
+eng::platform::WindowDesc: std::string canvas = "#canvas";
 eng::platform: inline constexpr uint64_t kMarkedMouse = uint64_t{1} << 32;
 eng::platform: enum class Key : uint8_t
 eng::platform::Key: None

@@ -30,6 +30,10 @@ struct WindowDesc {
     // The window system to use. Unset (or Default): the environment variable ENG_WINDOW_SYSTEM (x11 | wayland), else the
     // platform's choice. Windows has only Win32 and does not read the variable: any other value is Error{2}.
     std::optional<rhi::WindowSystem> system;
+    // The canvas of a web page: a CSS selector, also what nativeHandle() points to. Ignored by the other platforms. The page
+    // decides the size and the title: width, height, title, x and y are not used, setClientSize, minimize and restore do
+    // nothing, and a hidden page counts as minimised.
+    std::string canvas = "#canvas";
 };
 
 inline constexpr uint64_t kMarkedMouse = uint64_t{1} << 32; // Win32 uses the low 32 bits of a mouse message's wParam only

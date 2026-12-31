@@ -14,12 +14,25 @@ namespace eng::rhi {
 namespace {
 
 // A canvas that is not in the page, found by emscripten through specialHTMLTargets. Its name needs no selector syntax.
-EM_JS_DEPS(eng_gles_context, "$specialHTMLTargets");
+EM_JS_DEPS(eng_gles_context, "$specialHTMLTargets,$GL");
 EM_JS(void, eng_gles_make_canvas, (), {
     if (!specialHTMLTargets["!engine-gles"]) {
         const canvas = typeof OffscreenCanvas != "undefined" ? new OffscreenCanvas(16, 16) : document.createElement("canvas");
         specialHTMLTargets["!engine-gles"] = canvas;
     }
+});
+// The browser links in its GPU process, and a question about the program stops the thread of the page until that is done: 3 to
+// 15 s for the large ones. A fence behind the link says when the answer is there, and the page lives meanwhile (JSPI).
+EM_ASYNC_JS(void, eng_gles_link_done, (), {
+    const gl = GLctx;
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!fence) return; // the context is lost
+    gl.flush();
+    const start = performance.now();
+    do {
+        await new Promise((resolve) => { setTimeout(resolve, 1); }); // the state of a fence changes between two tasks only
+    } while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && !gl.isContextLost() && performance.now() - start < 120000);
+    gl.deleteSync(fence);
 });
 EM_JS(void, eng_gles_drop_canvas, (), { delete specialHTMLTargets["!engine-gles"]; });
 
@@ -99,6 +112,7 @@ public:
     }
 
     Result<void> swap(bool) override { return {}; } // the browser shows the canvas when the task ends
+    void waitForLink() override { eng_gles_link_done(); }
 
 private:
     EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context_ = 0;

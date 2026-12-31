@@ -3,6 +3,7 @@
 
 #include "asset/Extensions.h"
 #include "asset/GltfLoader.h"
+#include "core/Progress.h"
 
 #include <algorithm>
 #include <format>
@@ -81,6 +82,10 @@ void Renderer::Impl::publish(Asset& a, Result<asset::LoadedAsset> loaded, Parsed
 void Renderer::Impl::pollAssets() {
     if (!loader) {
         return;
+    }
+    if (jobs->workerCount() == 0) { // one load at most per call, on this thread (plan F10 Task 16)
+        const ProgressScope progress(desc.onProgress);
+        jobs->pump(0.0);
     }
     for (asset::AsyncLoader::Done& d : loader->poll()) {
         for (auto& [id, a] : assets) {

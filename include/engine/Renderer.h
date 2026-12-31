@@ -29,6 +29,7 @@
 #include <engine/AssetHandle.h>
 #include <engine/Camera.h>
 #include <engine/Interactivity.h>
+#include <engine/Progress.h>
 #include <engine/Result.h>
 #include <engine/Scene.h>
 #include <engine/Settings.h>
@@ -88,6 +89,10 @@ struct RendererDesc {
     // OpenGL ES: 0 = the highest version of the driver; 300 = ES 3.0 (T0); 320 = ES 3.2 (T1), Error{3} when the device has not
     // got it; another value is Error{2}. Ignored by the other backends.
     int glesVersionCap = 0;
+    // Called while instantiate, renderFrame and, in a build without threads, the load itself (in pollAssets) are at work: for
+    // a progress bar, and in a browser for the pause that lets the page react. On the render thread. It must not call this
+    // renderer. Null = not wanted.
+    ProgressCallback onProgress;
 };
 
 class Renderer {
@@ -152,7 +157,8 @@ public:
     // AssetState::Unknown for an unknown handle. The state changes only in pollAssets, waitForAsset, renderFrame (which polls
     // first) and finish.
     AssetStatus assetStatus(AssetHandle asset) const;
-    // Takes the finished loads over; never blocks. A load that failed shows in assetStatus.
+    // Takes the finished loads over; never blocks. A load that failed shows in assetStatus. In a build without threads (a web
+    // page) it also runs one waiting load, whole.
     void pollAssets();
     // Blocks until the asset is Ready or Failed (then its error). Error{2} for an unknown asset.
     Result<void> waitForAsset(AssetHandle asset);

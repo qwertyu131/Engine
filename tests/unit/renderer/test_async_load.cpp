@@ -436,6 +436,49 @@ TEST_CASE("a cancelled and a failed async load of an asset with a graph") {
     }
 }
 
+// Plan F10 Task 16: the reports come from the calls that work, on their thread, and each stage ends with its total.
+TEST_CASE("onProgress: the stages of instantiate and of the first frame") {
+    using Stage = eng::LoadProgress::Stage;
+    std::vector<eng::LoadProgress> seen;
+    const auto main = std::this_thread::get_id();
+    bool wrongThread = false;
+    eng::RendererDesc d = g_desc;
+    d.shaderDir = u8(ENG_TEST_SHADER_LIB_DIR);
+    d.assetDir = u8(ENG_TEST_ASSET_DIR);
+    d.onProgress = [&](const eng::LoadProgress& p) {
+        wrongThread = wrongThread || std::this_thread::get_id() != main;
+        seen.push_back(p);
+    };
+    auto r = eng::Renderer::create(d);
+    REQUIRE(r.has_value());
+    const auto a = (*r)->loadAssetAsync(sample("DamagedHelmet"));
+    REQUIRE(a.has_value());
+    REQUIRE((*r)->waitForAsset(*a).has_value());
+    CHECK(seen.empty()); // a worker thread does this load
+    REQUIRE((*r)->instantiate(*a).has_value());
+    const auto count = [&](Stage s) { return std::count_if(seen.begin(), seen.end(), [&](const auto& p) { return p.stage == s; }); };
+    const auto last = [&](Stage s) {
+        const auto it = std::find_if(seen.rbegin(), seen.rend(), [&](const auto& p) { return p.stage == s; });
+        return it != seen.rend() && it->done == it->total && it->total > 0;
+    };
+    CHECK(count(Stage::Textures) == 6); // 5 images and the end
+    CHECK(last(Stage::Textures));
+    CHECK(last(Stage::Environment));
+    CHECK(count(Stage::Programs) == 0);
+    REQUIRE((*r)->renderFrame().has_value());
+    CHECK(count(Stage::Programs) >= 2);
+    CHECK(last(Stage::Programs));
+    for (const eng::LoadProgress& p : seen) {
+        CHECK(p.done <= p.total);
+    }
+    seen.clear();
+    REQUIRE((*r)->renderFrame().has_value());
+    CHECK(seen.empty());
+    CHECK_FALSE(wrongThread);
+    REQUIRE((*r)->finish().has_value());
+    CHECK((*r)->validationErrorCount() == 0);
+}
+
 TEST_CASE("instantiateStats: the stages add up to the call") {
     auto r = create();
     const auto sum = [](const eng::InstantiateStats& s) {

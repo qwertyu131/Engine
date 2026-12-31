@@ -5,8 +5,9 @@
 
 #include "RendererImpl.h"
 
+#include "core/Progress.h"
 #include "settings/AutoDetect.h"
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
 #include "ui/ImGuiRenderer.h"
 #include <imgui.h>
 #endif
@@ -129,7 +130,7 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
             return std::unexpected(sc.error());
         }
         impl->swapchain = *sc;
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
         if (desc.debugUi) {
             auto ui = ui::ImGuiRenderer::create(*impl->dev, desc.shaderDir, impl->swapchainFormat);
             if (!ui) {
@@ -180,6 +181,7 @@ std::span<const std::string_view> Renderer::builtinScenes() {
 Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
     const auto start = std::chrono::steady_clock::now();
     Impl& m = *impl_;
+    const ProgressScope progress(m.desc.onProgress);
     auto it = m.assets.find(handle.id);
     if (it == m.assets.end()) {
         return std::unexpected(Error{2, std::format("instantiate: unknown asset {}", handle.id)});
@@ -654,6 +656,7 @@ Result<void> Renderer::renderFrame() {
     if (m.finished) {
         return std::unexpected(Error{2, "renderFrame after finish()"});
     }
+    const ProgressScope progress(m.desc.onProgress);
     m.pollAssets(); // plan F7 Task 7
     m.stats = {};
     const auto frameStart = std::chrono::steady_clock::now(); // plan F5 Task 5: FrameStats::cpuRecordMs
@@ -705,7 +708,7 @@ Result<void> Renderer::renderFrame() {
         return std::unexpected(bb.error());
     }
     if (!*bb) { // nothing to draw (zero size / swapchain being rebuilt)
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
         if (m.uiOpen) {
             ImGui::EndFrame();
             m.uiOpen = false;
@@ -718,7 +721,7 @@ Result<void> Renderer::renderFrame() {
     renderer::FrameGraph graph(*m.dev, *m.pool);
     const renderer::FgTexture target = graph.import("backbuffer", *bb, &bbState, bbLast, {m.width, m.height});
     Result<void> rec = m.addScene(graph, target, f);
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
     if (m.uiOpen && rec) {
         graph.raw("debug ui", [&m, target](renderer::FgContext& c) {
                  m.uiOpen = false;
@@ -728,7 +731,7 @@ Result<void> Renderer::renderFrame() {
     }
 #endif
     rec = m.runGraph(graph, cmd, std::move(rec), *bb, bbState, bbLast);
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
     if (m.uiOpen) { // an error before it was drawn
         ImGui::EndFrame();
         m.uiOpen = false;
@@ -964,7 +967,7 @@ Result<void> Renderer::setVsync(bool vsync) {
 }
 
 void Renderer::beginUi(float deltaSeconds, float dpiScale, std::span<const platform::InputEvent> events) {
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
     Impl& m = *impl_;
     if (!m.ui) {
         return;
@@ -1192,7 +1195,7 @@ Result<void> Renderer::finish() {
     m.cancelLoads(); // plan F7 Task 7
     Result<void> r = m.dev->submitAndWait();
     m.active = 0;
-#if defined(_WIN32)
+#if defined(ENG_HAS_PLATFORM_WINDOW)
     if (m.uiOpen) {
         ImGui::EndFrame();
         m.uiOpen = false;

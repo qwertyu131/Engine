@@ -12,6 +12,7 @@
 #include "Internal.h"
 
 #include "core/Log.h"
+#include "core/Progress.h"
 
 #include <algorithm>
 #include <cmath>
@@ -209,6 +210,7 @@ Result<void> loadImages(const Context& c, ModelData& model) {
         jimages = &*it;
     }
     for (size_t i = 0; i < images.size(); ++i) {
+        reportProgress(LoadProgress::Stage::Images, i, images.size());
         if (auto r = checkCancel(c.options); !r) {
             return r;
         }
@@ -288,6 +290,7 @@ Result<void> loadImages(const Context& c, ModelData& model) {
             fitTextureSize(c, what, img);
         }
     }
+    reportProgress(LoadProgress::Stage::Images, images.size(), images.size());
     return {};
 }
 

@@ -17,6 +17,7 @@
 #include "builtin/Ibl.h"
 
 #include "core/Log.h"
+#include "core/Progress.h"
 #include "rhi/ShaderLibrary.h"
 
 #include <algorithm>
@@ -265,6 +266,7 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
     };
     const char* names[4] = {"equirect_to_cube", "prefilter_lambert", "prefilter_ggx", "brdf_lut"};
     for (int i = 0; i < 4; ++i) {
+        reportProgress(LoadProgress::Stage::Environment, 0, 100);
         auto ps = makePass(dev, shaderDir, names[i], format);
         if (!ps) {
             return fail(ps.error());
@@ -397,6 +399,14 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
     Result<void> rec; // the first error: nothing is drawn after it
     const bool inBands = dev.caps().backend == Backend::GLES; // the other backends keep their one draw per target
     uint64_t frameSamples = 0;
+    // The samples of the whole filter, for the progress.
+    const auto squared = [](uint32_t edge) { return uint64_t(edge) * edge; };
+    uint64_t samplesDone = 0;
+    uint64_t samplesTotal = squared(size) * 6 * (sourceMips + p.lambertianSampleCount) + // a mip of the source: 1 << 2 * mip each
+                            squared(p.lutResolution) * p.lutSampleCount * (sheen ? 2 : 1);
+    for (uint32_t level = 0; level <= mipmapLevels; ++level) {
+        samplesTotal += squared(std::max(1u, size >> level)) * 6 * (p.ggxSampleCount + (sheen ? p.sheenSampleCount : 0));
+    }
     // One face of one mip (or a table): `samples` samples per texel. The edge of the target is cb.floats[3].
     const auto draw = [&](const Pass& pass, const FilterCB& cb, const Input& in, TextureHandle target, uint32_t mip,
                           uint32_t layer, uint32_t samples) {
@@ -404,6 +414,7 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
         for (const Band& band : inBands ? filterBands(edge, samples) : std::vector<Band>{{0, edge}}) {
             if (rec && inBands && frameSamples >= kFrameSamples) {
                 rec = dev.submitAndWait();
+                reportProgress(LoadProgress::Stage::Environment, size_t(samplesDone * 100 / samplesTotal), 100);
                 cmd = &dev.beginFrame();
                 frameSamples = 0;
             }
@@ -429,7 +440,9 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
             cmd->setBindGroup(0, *g);
             cmd->draw(3, 1, 0, 0);
             cmd->endRenderPass();
-            frameSamples += uint64_t(edge) * band.height * samples;
+            const uint64_t drawn = uint64_t(edge) * band.height * samples;
+            frameSamples += drawn;
+            samplesDone += drawn;
         }
     };
     const Input pano2d{*panoTex, *panoSmp, "u_panorama", "u_panoramaSampler"};
@@ -494,6 +507,7 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
                                       {out.lut, ResourceState::RenderTarget, ResourceState::ShaderRead}};
     cmd->barrier(toRead);
     Result<void> sub = dev.submitAndWait();
+    reportProgress(LoadProgress::Stage::Environment, 100, 100);
     cleanup();
     if (!rec) {
         destroy(dev, out);

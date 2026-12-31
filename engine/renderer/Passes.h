@@ -278,6 +278,7 @@ private:
     PermutationKey keyOf(const DrawItem& item) const;
     PermutationKey shadowKeyOf(const DrawItem& item) const;
     Result<const Permutation*> permutation(const PermutationKey& key);
+    static PipelineKey pipelineKey(const DrawItem& item, rhi::Format color);
     Result<const Pipeline*> pipeline(const DrawItem& item, rhi::Format color);
     // Plan F6 Task 7: the draw is transmissive (TRANS group kept and the material's kExtTransmission bit).
     static bool transmissive(const DrawItem& item);
@@ -350,6 +351,9 @@ private:
     InstanceBuffers mainInstances_, shadowInstances_, opaqueShadowInstances_; // plan F8 Task 7
     std::map<uint8_t, Permutation> permutations_; // by FeatureGroup bits (plan F6 Task 3)
     std::map<PipelineKey, Pipeline> pipelines_;
+    // Plan F10 Task 16: for the progress of a frame that makes pipelines. The function is set while a frame prepares its draws.
+    std::function<size_t()> missingPipelines_;
+    size_t programsDone_ = 0, programsTotal_ = 0;
     BackgroundPass background_;
     BackgroundPass hdrBackground_; // plan F8 Task 3: into RGBA16_FLOAT, made on the first frame with linearOutput
     bool hdrBackgroundReady_ = false;
