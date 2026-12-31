@@ -274,8 +274,11 @@ TEST_CASE("MetalFX spatial: nearer to the native image than the bilinear filter"
         MESSAGE("MetalFX moved left, right, up, down: ", shifted(-1, 0), " ", shifted(1, 0), " ", shifted(0, -1), " ", shifted(0, 1));
         cvars.set("r.Upscaler.Quality", "Native");
         MESSAGE("MetalFX without scaling: ", flip(render(f), native));
-        cvars.set("r.Upscaler.Quality", "Performance");
+        cvars.set("r.Upscaler.Quality", "Quality");
+        const eng::Image metalFx15 = render(f);
         cvars.set("r.Upscaler.Mode", "FSR1");
+        MESSAGE("Quality (1.5x): MetalFX ", flip(metalFx15, native), ", FSR1 ", flip(render(f), native));
+        cvars.set("r.Upscaler.Quality", "Performance");
         MESSAGE("FSR1, to compare with MetalFX: ", flip(render(f), native));
         const auto settled = [&] {
             for (int i = 0; i < 32; ++i) {
