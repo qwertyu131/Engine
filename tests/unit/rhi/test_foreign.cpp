@@ -922,6 +922,21 @@ TEST_CASE("vulkan needs: none = the old create infos") {
 #ifdef _WIN32
     instance.insert(instance.end(), {"VK_KHR_surface", "VK_KHR_win32_surface"});
     device.push_back("VK_KHR_swapchain");
+#else // plan F12 Task 7: what the loader offers, and the swapchain extension with any of them
+    n = 0;
+    vkEnumerateInstanceExtensionProperties(nullptr, &n, nullptr);
+    std::vector<VkExtensionProperties> offered(n);
+    vkEnumerateInstanceExtensionProperties(nullptr, &n, offered.data());
+    const size_t withoutSurface = instance.size() + 1; // VK_KHR_surface alone
+    for (const char* name : {"VK_KHR_surface", "VK_KHR_xcb_surface", "VK_KHR_wayland_surface"}) {
+        if (std::any_of(offered.begin(), offered.end(),
+                        [&](const VkExtensionProperties& e) { return std::string_view(e.extensionName) == name; })) {
+            instance.push_back(name);
+        }
+    }
+    if (instance.size() > withoutSurface) {
+        device.push_back("VK_KHR_swapchain");
+    }
 #endif
     if (maintenance5) {
         device.push_back("VK_KHR_maintenance5");
