@@ -74,8 +74,9 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(len(self.verdict(status="XPASS")[1]), 1)
 
     def test_the_images_of_the_known_cases_can_be_compared_between_the_jobs(self):
-        cases = [("a", ["PASS", 0.0, 0.01]), ("b", ["FAIL", 0.0183, 0.01, "0123456789abcdef"]), ("c", ["FAIL", 0.02, 0.01, "ff"])]
-        self.assertEqual(ag.fingerprints(dict(cases), {"a": {}, "b": {}}), ["b 0.0183 0123456789ab"])
+        cases = [("a", ["PASS", 0.0, 0.01]), ("b", ["FAIL", 0.0183, 0.01, "0123456789abcdef"]), ("c", ["FAIL", 0.02, 0.01, "ff"]),
+                 ("d", ["FAIL", None, 0.01, "ee"])]  # d: headless failed
+        self.assertEqual(ag.fingerprints(dict(cases), {"a": {}, "b": {}, "d": {}}), ["b 0.0183 0123456789ab", "d None ee"])
 
     def test_the_committed_list_has_a_cause_for_every_case(self):
         known = json.loads(ag.KNOWN_FILE.read_text(encoding="utf-8"))["known"]

@@ -178,7 +178,7 @@ def line(case, png):
 
 def fingerprints(lines, known):
     """Mean FLIP and the start of the SHA-256 of the images of the known cases: equal in the job `driver` if the driver is the cause."""
-    return [f"{name} {x[1]:.4f} {x[3][:12]}" for name, x in lines.items() if name in known and len(x) > 3]
+    return [f"{name} {x[1] if x[1] is None else format(x[1], '.4f')} {x[3][:12]}" for name, x in lines.items() if name in known and len(x) > 3]
 
 
 def inputs(cases):
