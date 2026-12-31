@@ -2,11 +2,18 @@
 # Words (decision M1): COMPILED, PASS (paravirtual, CI), NOT VERIFIED (hardware). The hosted arm64 runners have an
 # "Apple Paravirtual device"; a green job here is no proof for a physical Mac, iPhone or iPad.
 # "The job was not acquired by Runner of type hosted" = no Mac was free within 15 minutes: the job is NOT RUN; push again.
+# It runs for main, the phase branches (f*) and the lanes (lane/**) of every phase, when a file of `paths` changed. All golden
+# cases run on main and on lane/f13-gate-* only. A marker [skip ci] in the last commit's message starts nothing. docs/metal.md.
 name: metal
 
 on:
   push:
-    branches: ['lane/f13-*', 'f13-*']
+    branches: [main, 'f*', 'lane/**']
+    paths: ['engine/**', 'include/**', 'apps/**', 'shaders/**', 'tests/**', 'tools/shaderc/**',
+            'scripts/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', '.github/workflows/metal.yml']
+  pull_request:
+    branches: [main]
+    # the same list as above
     paths: ['engine/**', 'include/**', 'apps/**', 'shaders/**', 'tests/**', 'tools/shaderc/**',
             'scripts/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', '.github/workflows/metal.yml']
   workflow_dispatch: # usable only after the file is on the default branch
@@ -19,41 +26,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # What the push changed. The probe shares its branch with the CPU build (Task 3), so it runs only when its own files change. The
-  # job `ios` runs when the push changed one of IOS_FILES (Task 10b: else two macOS jobs per push). A push that cancels an
-  # older run is compared with that older commit, so its iOS job is lost until the next change or a gate branch.
+  # The job `ios` runs when the push (or the pull request) changed one of IOS_FILES (Task 10b: else two macOS jobs per push). A
+  # push that cancels an older run is compared with that older commit, so its iOS job is lost until the next change or a gate branch.
   changes:
     if: ${{ !startsWith(github.ref, 'refs/heads/lane/f13-gate-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      probe: ${{ steps.diff.outputs.probe }}
       ios: ${{ steps.diff.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Did the push change the probe, or what the iOS builds use?
+      - name: Did the push change what the iOS builds use?
         id: diff
         shell: bash
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
           IOS_FILES: >-
             engine/rhi/metal engine/upscale engine/platform shaders tools/shaderc cmake CMakeLists.txt CMakePresets.json
             engine/CMakeLists.txt engine/*/CMakeLists.txt apps/ios_smoke apps/common
             scripts/ci/build_ios.sh scripts/ci/ios_app.py scripts/build_metallib.py scripts/compile_shaders.py scripts/pack_shaders.py
             .github/workflows/metal.yml
         run: |
-          probe=true ios=true # a new branch or a run by hand has no earlier commit
+          ios=true # a new branch or a run by hand has no earlier commit
           if [[ -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
             git fetch --no-tags --depth=1 origin "$BEFORE"
-            if git diff --quiet "$BEFORE" HEAD -- tests/tools/metal_probe; then probe=false; fi
             set -f # git reads the patterns
             if git diff --quiet "$BEFORE" HEAD -- $IOS_FILES; then ios=false; fi
           fi
-          printf 'probe=%s\nios=%s\n' "$probe" "$ios" | tee -a "$GITHUB_OUTPUT"
+          printf 'ios=%s\n' "$ios" | tee -a "$GITHUB_OUTPUT"
 
+  # What the Metal device of a runner can do, without engine code (Task 2). Its results are docs/spikes/f13-metal-runner.json.
   probe:
-    needs: changes
-    if: startsWith(github.ref, 'refs/heads/lane/f13-probe') && needs.changes.outputs.probe == 'true'
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -183,6 +187,15 @@ jobs:
             echo "::notice title=metallib::$(tail -1 "$log"); $(grep -c 'warning:' "$log" || true) warnings%0A${warnings//$'\n'/%0A}"
           done
           exit "$code"
+      - name: The committed MSL of the spike (plan F1; the job macos-metal of ci.yml until F13)
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check_metal.py --dir tests/shaders/msl --out metal-results.json
+      - name: Upload the results of the committed MSL
+        if: ${{ !cancelled() && hashFiles('metal-results.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: metal-results-f01
+          path: metal-results.json
       - name: Configure
         id: configure
         if: ${{ !cancelled() }}
@@ -313,7 +326,7 @@ jobs:
       # Only for the job `golden`. A tar file keeps the executable bits; the paths in the programs are the same on every runner.
       - name: Pack the renderer
         id: pack
-        if: ${{ !cancelled() && steps.configure.outcome == 'success' && startsWith(github.ref, 'refs/heads/lane/f13-gate-') }}
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/lane/f13-gate-')) }}
         run: tar -czf renderer.tar.gz build/macos-clang/apps/headless/Debug build/macos-clang/tools/golden/Debug build/macos-clang/shaders
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && hashFiles('renderer.tar.gz') != '' }}
@@ -322,7 +335,7 @@ jobs:
           path: renderer.tar.gz
           retention-days: 2
 
-  # Plan F13 Task 8: every Vulkan case on Metal (433), only on a branch lane/f13-gate-*.
+  # Plan F13 Task 8: every Vulkan case on Metal (433), only on main and on a branch lane/f13-gate-* (Task 12).
   golden:
     needs: cpu
     if: ${{ !cancelled() && needs.cpu.outputs.packed == 'success' }} # also when a test of `cpu` failed

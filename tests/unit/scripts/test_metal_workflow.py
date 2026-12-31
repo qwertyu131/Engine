@@ -1,5 +1,5 @@
-"""Tests for .github/workflows/metal.yml (plan F13 Task 10b): when the job `ios` runs, and which files it looks at. Read as text:
-Python has no YAML parser of its own.
+"""Tests for .github/workflows/metal.yml (plan F13 Tasks 10b and 12): which branches start it, when the jobs `ios`, `golden` and
+`probe` run, and which files `ios` looks at. Read as text: Python has no YAML parser of its own.
 
 Run: python -m unittest tests/unit/scripts/test_metal_workflow.py
 """
@@ -12,6 +12,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 TEXT = (REPO / ".github" / "workflows" / "metal.yml").read_text(encoding="utf-8")
+CI = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 CODE = "\n".join(line for line in TEXT.splitlines() if not line.lstrip().startswith("#"))
 
 
@@ -24,6 +25,59 @@ def job(name: str) -> str:
 
 def condition(name: str) -> str:
     return re.search(r"^    if: (.*)$", job(name), re.M).group(1)
+
+
+def block(text: str, key: str, indent: int) -> str:
+    """The lines below `key:` that are indented deeper than it."""
+    m = re.search(rf"^ {{{indent}}}{re.escape(key)}:.*\n((?: {{{indent + 1},}}.*\n|\n)*)", text + "\n", re.M)
+    if not m:
+        raise AssertionError(f"no '{key}:' with an indent of {indent}")
+    return m.group(1)
+
+
+def branches(event: str) -> list[str]:
+    return re.findall(r"[\w*/.-]+", re.search(r"branches: \[(.*)\]", block(CODE, event, 2)).group(1))
+
+
+def matches(name: str, pattern: str) -> bool:
+    """The branch filter of GitHub: `*` stops at a slash, `**` does not."""
+    return re.fullmatch(re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", "[^/]*"), name) is not None
+
+
+class TriggerTest(unittest.TestCase):
+    def test_every_phase_and_lane_branch_starts_it(self):
+        for name in ("main", "f13-metal", "f10-web", "lane/f13-gate-1", "lane/f13-probe", "lane/f10-webgpu"):
+            self.assertTrue(any(matches(name, p) for p in branches("push")), name)
+        self.assertFalse(any(matches("claude/f11-android", p) for p in branches("push")))
+
+    def test_pull_requests_into_main_start_it_for_the_same_files(self):
+        self.assertEqual(branches("pull_request"), ["main"])
+        paths = [re.findall(r"'(.*?)'", block(block(CODE, "on", 0), event, 2).split("paths:")[1]) for event in ("push", "pull_request")]
+        self.assertIn("engine/**", paths[0])
+        self.assertIn(".github/workflows/metal.yml", paths[0])
+        self.assertEqual(paths[0], paths[1])
+
+    def test_a_pull_request_is_compared_with_its_base(self):
+        self.assertIn("BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}", job("changes"))
+
+    def test_the_probe_runs_only_by_hand(self):
+        self.assertEqual(condition("probe"), "github.event_name == 'workflow_dispatch'")
+        self.assertNotIn("probe", job("changes"))
+
+    def test_the_full_golden_set_runs_on_main_and_on_gate_branches(self):
+        pack = job("cpu")[job("cpu").index("id: pack"):].split("run:")[0]
+        self.assertIn("(github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/lane/f13-gate-'))", pack)
+        self.assertTrue(condition("golden").startswith("${{ !cancelled() && needs.cpu.outputs.packed == 'success' }}"))
+
+    def test_the_committed_msl_is_checked_here_and_not_in_ci_yml(self):
+        self.assertIn("scripts/check_metal.py --dir tests/shaders/msl", job("cpu"))
+        self.assertNotIn("check_metal.py", CI)
+        self.assertNotRegex(CI, r"runs-on: macos")
+
+    def test_the_named_scripts_exist(self):
+        named = set(re.findall(r"(?:scripts|tests)/[\w/.-]+\.(?:py|sh)", CODE))
+        self.assertIn("scripts/ci/golden_lavapipe.py", named)
+        self.assertEqual([n for n in sorted(named) if not (REPO / n).is_file()], [])
 
 
 class IosTest(unittest.TestCase):
@@ -57,14 +111,10 @@ class IosTest(unittest.TestCase):
         self.assertEqual(condition("changes"), "${{ !startsWith(github.ref, 'refs/heads/lane/f13-gate-') }}")
         self.assertIn("ios: ${{ steps.diff.outputs.ios }}", job("changes"))
 
-    def test_the_probe_stays_on_its_branch(self):
-        self.assertEqual(condition("probe"), "startsWith(github.ref, 'refs/heads/lane/f13-probe') && needs.changes.outputs.probe == 'true'")
-
     def test_other_pushes_use_two_macos_jobs(self):
         names = re.findall(r"^  ([\w-]+):$", CODE[CODE.index("\njobs:"):], re.M)
         macos = [n for n in names if re.search(r"^    runs-on: macos-", job(n), re.M)]
-        self.assertEqual(macos, ["cpu", "golden", "build-macos-26", "ios"])  # `golden`: packed only on a gate branch
-        self.assertIn("startsWith(github.ref, 'refs/heads/lane/f13-gate-')", job("cpu")[job("cpu").index("id: pack"):].split("run:")[0])
+        self.assertEqual(macos, ["cpu", "golden", "build-macos-26", "ios"])  # `golden`: packed only on main and on a gate branch
 
 
 if __name__ == "__main__":
