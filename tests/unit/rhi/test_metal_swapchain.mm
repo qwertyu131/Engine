@@ -170,8 +170,8 @@ TEST_CASE("12 frames, 2 in flight, every one with an image") {
     CHECK(images == 12);
     must(dev->submitAndWait());
     times.push_back(dev->gpuFrameMs());
-    // The paravirtual device gave the time 0 for one such small frame in run 53038417508. So every time is at least 0, and some
-    // frame has a longer one.
+    // The paravirtual device gives the time 0 to some of such small frames: in 17 of 40 repetitions of this case (run
+    // 53049363886). So every time is at least 0, and some frame has a longer one.
     std::string text;
     for (const double ms : times) {
         text += std::format("{:.4f} ", ms);

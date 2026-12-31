@@ -31,8 +31,9 @@ Manager on an iPad. Shader validation (`MTL_SHADER_VALIDATION=1`) runs for two t
 `unit.reference.metal`; its result is an annotation of the job `cpu` and fails nothing.
 
 **Golden images.** Metal has no hash baseline. A case is compared with the reference image and the probes of its Vulkan case; the
-thresholds are the same. 59 cases ignore differences of one step of 255 (`tests/golden/f13/metal.json`, each with its measured
-reason): 0.5 is stored as 128 here and as 127 on the RTX 3070 Ti of the references. In `sg.0`, `sg.2`, `sg.3` and `sg.4` of f08 the
+thresholds are the same. 62 cases ignore differences of one step of 255 (`tests/golden/f13/metal.json`, each with its measured
+reason): 0.5 is stored as 128 here and as 127 on the RTX 3070 Ti of the references. Three of them are the FSR1 cases, whose larger
+differences come from the mip bias that Metal does not have before macOS 26. In `sg.0`, `sg.2`, `sg.3` and `sg.4` of f08 the
 anisotropic filter explains most of the larger differences; without it 605 to 879 of 230400 pixels still differ by more than 2, and
 their cause is not known.
 
@@ -87,6 +88,7 @@ iPhone or iPad, a developer account and a signature are needed, which this proje
   `Key::Ctrl`. A dead key types nothing.
 - **Swapchains** are BGRA8, UNORM or SRGB.
 - **`r.Upscaler.MipBias`** needs macOS 26 or iOS 26 (docs/upscalers.md, "MetalFX").
+- **GPU time of a frame:** the paravirtual device gives 0 for some very small frames.
 - **Known difference:** a filter tap past the corner of a cube face goes to one texel here, where D3D and Vulkan take the mean of
   three. Measured on the paravirtual device; NOT VERIFIED (hardware).
 
