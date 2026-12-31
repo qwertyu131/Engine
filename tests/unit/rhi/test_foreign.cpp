@@ -321,24 +321,22 @@ Result<void> nativeStateRoundTrip([[maybe_unused]] const ForeignCommands& c, [[m
     return {};
 }
 
-bool nativeDeviceAlive([[maybe_unused]] const NativeHandles& h) {
+#ifdef _WIN32 // for the cases with a window
+bool nativeDeviceAlive(const NativeHandles& h) {
 #if defined(ENG_RHI_HAS_VULKAN)
     if (h.vkDevice) {
         return vkDeviceWaitIdle(static_cast<VkDevice>(h.vkDevice)) == VK_SUCCESS;
     }
 #endif
-#ifdef _WIN32
     if (h.d3d11Device) {
         return static_cast<ID3D11Device*>(h.d3d11Device)->GetDeviceRemovedReason() == S_OK;
     }
     if (h.d3d12Device) {
         return static_cast<ID3D12Device*>(h.d3d12Device)->GetDeviceRemovedReason() == S_OK;
     }
-#endif
     return false;
 }
 
-#ifdef _WIN32
 // A swapchain of size 0: present() ends a frame without waiting for the GPU.
 struct Frames {
     explicit Frames(IDevice& device) : d(device) {
