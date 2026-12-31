@@ -27,6 +27,8 @@ struct Status {
     std::string provider;         // e.g. "FSR 3.1.6", "DLSS 310.9.16 preset K", "XeSS 2.0.2 DP4a"
     bool machineLearning = false; // FSR 4
     bool xmx = false;             // XeSS on Intel XMX units
+    bool spatial = false;         // IUpscaler::spatial(); not set for FSR1
+    std::string fallback;         // available, but as a weaker kind: why. Else empty
 };
 using StatusSet = std::array<Status, 6>; // by Kind; the entry of None is not used
 
@@ -52,12 +54,15 @@ struct Options {
     std::string dlssPreset = "K", fsrVersion = "Analytic"; // r.Upscaler.DLSS.Preset, r.Upscaler.FSR.Version
     float sharpness = 0.2f;                                 // r.Upscaler.Sharpness
     TestSigns signs;
+    bool metalFxTemporal = true; // false: the spatial kind of MetalFX. Set only by tests
 };
 
 class IUpscaler {
 public:
     virtual ~IUpscaler() = default; // releases what the GPU may still use through rhi::IForeignAccess::defer()
     virtual Kind kind() const = 0;
+    // Only scales: it reads color and output of Frame and nothing else, and TAA stays in front of it. Fixed for the object.
+    virtual bool spatial() const { return false; }
     virtual Result<Size> optimalRenderSize(Quality q, Size output) = 0;
     // Makes or remakes the feature of the SDK; cheap when nothing changed.
     virtual Result<void> configure(Quality q, Size output) = 0;
@@ -76,9 +81,11 @@ struct Provider {
     std::string (*quickReason)(rhi::IDevice& device) = nullptr;
 };
 
-std::span<const Provider> providers(); // Fsr, Dlss, Xess: always three, a stub when built without the SDK
+// Fsr, Dlss, Xess: a stub when built without the SDK. A build with the Metal backend has MetalFx as the fourth.
+std::span<const Provider> providers();
 inline constexpr const char* kFsr1Provider = "FSR 1.0.2"; // the version of third_party/fsr1
-StatusSet fixedStatus(rhi::IDevice& device); // Fsr1 and MetalFx, which have no provider; the other entries are empty
+// Fsr1, and MetalFx for a build without its provider; the other entries are empty.
+StatusSet fixedStatus(rhi::IDevice& device);
 StatusSet probeAll(rhi::IDevice& device, const Options& options); // fixedStatus() and probe() of every provider
 
 namespace detail { // <sdk>/*.cpp, for Registry.cpp
@@ -86,6 +93,7 @@ std::span<const Provider>& testProviders(); // not empty: providers() returns th
 Provider fsrProvider();
 Provider dlssProvider();
 Provider xessProvider();
+Provider metalFxProvider(); // only with the Metal backend
 } // namespace detail
 
 } // namespace eng::upscale

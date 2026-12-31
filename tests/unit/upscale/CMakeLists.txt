@@ -18,9 +18,9 @@ target_link_libraries(upscale_tests PRIVATE engine::upscale engine::settings eng
 target_compile_definitions(upscale_tests PRIVATE ENG_TEST_RHI_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders_rhi_test")
 if(ENG_RHI_METAL) # prepareDevice of TeardownCheck
     target_sources(upscale_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.h"
-        "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.mm")
+        "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.mm" ../rhi/MetalNative.h ../rhi/MetalNative.mm)
     target_include_directories(upscale_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
-    target_link_libraries(upscale_tests PRIVATE "-framework Metal" "-framework Foundation")
+    target_link_libraries(upscale_tests PRIVATE "-framework Metal" "-framework Foundation" "-framework QuartzCore")
 endif()
 if(MSVC)
     target_compile_options(upscale_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)

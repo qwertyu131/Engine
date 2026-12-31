@@ -20,6 +20,7 @@ public:
     UpscalePass& operator=(const UpscalePass&) = delete;
 
     upscale::Kind kind() const { return upscaler_->kind(); }
+    bool spatial() const { return upscaler_->spatial(); } // then addPass() uses only the colour of the inputs
     // Before the passes of a frame are added: the render size for `output`. Cheap when nothing changed.
     Result<FgSize> configure(upscale::Quality quality, FgSize output);
     // Returns linear HDR of the output size, RGBA16_FLOAT with TextureUsage::Storage. When the upscaler fails while the graph

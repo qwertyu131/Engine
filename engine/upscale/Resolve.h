@@ -21,7 +21,8 @@ std::string_view qualityName(Quality quality);
 float ratio(Quality q);                             // output / render per axis: 3.0, 2.0, 1.7, 1.5, 1.3, 1.0
 Size renderSize(Quality q, Size output);            // rounded up, at least 1
 uint32_t jitterPhases(Quality q);                   // ceil(8 * ratio^2): 72, 32, 24, 18, 14, 8
-float mipBias(Kind kind, Size render, Size output); // log2(render / output), DLSS and FSR minus 1, never above 0; None: 0
+// log2(render / output), DLSS, FSR and temporal MetalFX minus 1, never above 0; None: 0. `spatial`: IUpscaler::spatial().
+float mipBias(Kind kind, Size render, Size output, bool spatial = false);
 
 struct Choice {
     Kind kind = Kind::None;
@@ -41,6 +42,10 @@ std::string dllMissing(std::string_view dll);
 std::string vulkanNeedsMissing(Kind kind);
 std::string dlssGpu();
 std::string dlssDriver(uint32_t major, uint32_t minor); // 0, 0: NGX did not say which
+std::string metalFxPlatform();
+std::string metalFxSimulator();
+std::string metalFxNoSpatial(std::string_view device);
+std::string metalFxNoTemporal(std::string_view device); // for Status::fallback
 std::string failedToStart(Kind kind, std::string_view sdkResult);
 std::string notChecked();                                            // see Provider::quickReason
 // It was started; the frame or the size failed. A text that says the name of the upscaler itself gets it only once.

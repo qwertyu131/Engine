@@ -69,12 +69,15 @@ uint32_t jitterPhases(Quality q) {
     return (8 * tenths * tenths + 99) / 100;
 }
 
-float mipBias(Kind kind, Size render, Size output) {
+float mipBias(Kind kind, Size render, Size output, bool spatial) {
     if (kind == Kind::None) {
         return 0.0f;
     }
     const float bias = std::log2(float(std::max(render.width, 1u)) / float(std::max(output.width, 1u)));
-    return std::min(0.0f, kind == Kind::Dlss || kind == Kind::Fsr ? bias - 1.0f : bias);
+    // MetalFX: Apple's sample "Applying temporal antialiasing and upscaling using MetalFX" says "The expected spatial upscaler mipmap
+    // bias is about one unit higher than with the temporal upscaler."
+    const bool oneMore = kind == Kind::Dlss || kind == Kind::Fsr || (kind == Kind::MetalFx && !spatial);
+    return std::min(0.0f, oneMore ? bias - 1.0f : bias);
 }
 
 Choice choose(Mode mode, Quality quality, const StatusSet& set) {
@@ -108,8 +111,8 @@ namespace reason {
 
 std::string unsupportedDevice(Kind kind, const rhi::DeviceCaps& caps) {
     const bool d3d11 = caps.backend == rhi::Backend::D3D11;
-    if (kind == Kind::MetalFx) {
-        return "MetalFX exists only on Apple platforms";
+    if (kind == Kind::MetalFx && caps.backend != rhi::Backend::Metal) {
+        return metalFxPlatform();
     }
     if (kind == Kind::Fsr && d3d11) {
         return "the AMD FSR SDK 2.4 has no D3D11 backend";
@@ -156,6 +159,18 @@ std::string dlssGpu() {
 std::string dlssDriver(uint32_t major, uint32_t minor) {
     return major == 0 ? "DLSS needs a newer driver"
                       : std::format("DLSS needs driver {}.{:02} or newer", major, minor); // as NVIDIA writes it: 528.02
+}
+std::string metalFxPlatform() {
+    return "MetalFX exists only on Apple platforms";
+}
+std::string metalFxSimulator() {
+    return "the iOS simulator has no MetalFX";
+}
+std::string metalFxNoSpatial(std::string_view device) {
+    return std::format("MTLFXSpatialScalerDescriptor supportsDevice is false on '{}'", device);
+}
+std::string metalFxNoTemporal(std::string_view device) {
+    return std::format("temporal scaler not supported by '{}'", device);
 }
 std::string failedToStart(Kind kind, std::string_view sdkResult) {
     return std::format("{} failed to start: {}", name(kind), sdkResult);

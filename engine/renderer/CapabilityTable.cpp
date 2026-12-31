@@ -486,16 +486,20 @@ void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveIn
         }
         const upscale::Choice choice = upscalerInUse(in);
         const upscale::Quality quality = upscalerQuality();
-        out.state = choice.kind == upscale::Kind::None ? S::Off : S::On;
-        out.detail = choice.kind == upscale::Kind::None
-                         ? choice.reason
-                         : std::format("{}, {} ({:.1f}x)", upscalerStatus(in)[size_t(choice.kind)].provider, upscale::qualityName(quality),
-                                       upscale::ratio(quality));
+        if (choice.kind == upscale::Kind::None) {
+            out.state = S::Off;
+            out.detail = choice.reason;
+            return;
+        }
+        const upscale::Status used = upscalerStatus(in)[size_t(choice.kind)];
+        out.state = used.fallback.empty() ? S::On : S::Fallback;
+        out.detail = std::format("{}, {} ({:.1f}x){}{}", used.provider, upscale::qualityName(quality), upscale::ratio(quality),
+                                 used.fallback.empty() ? "" : "; ", used.fallback);
         return;
     }
     case Detail::Taa: {
         const upscale::Kind kind = upscalerInUse(in).kind;
-        if (kind != upscale::Kind::None && kind != upscale::Kind::Fsr1) {
+        if (kind != upscale::Kind::None && kind != upscale::Kind::Fsr1 && !upscalerStatus(in)[size_t(kind)].spatial) {
             out.state = S::On;
             out.detail = std::format("done by the upscaler: {}", upscale::kindName(kind));
         }

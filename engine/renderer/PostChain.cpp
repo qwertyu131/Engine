@@ -153,10 +153,10 @@ Result<void> PostChain::addPasses(FrameGraph& graph, const UpscalerInputs& in, F
                                   const PostSettings& settings, const FrameParams& frame, UpscalePass* upscaler) {
     lastInputs_ = in;
     FgTexture color = in.color;
+    if (settings.sdkUpscaler() && !upscaler) {
+        return std::unexpected(Error{2, "post chain: an upscaler is set, but there is none"});
+    }
     if (settings.temporalUpscaler()) {
-        if (!upscaler) {
-            return std::unexpected(Error{2, "post chain: a temporal upscaler is set, but there is none"});
-        }
         releaseHistory();
         auto t = upscaler->addPass(graph, in);
         if (!t) {
@@ -190,6 +190,15 @@ Result<void> PostChain::addPasses(FrameGraph& graph, const UpscalerInputs& in, F
             return std::unexpected(s.error());
         }
         color = *s;
+    } else if (settings.sdkUpscaler() && settings.spatial) {
+        bloomInput = color; // it compresses the range too (MTLFXSpatialScalerColorProcessingModeHDR)
+        UpscalerInputs scaled = in;
+        scaled.color = color;
+        auto s = upscaler->addPass(graph, scaled);
+        if (!s) {
+            return std::unexpected(s.error());
+        }
+        color = *s;
     } else if (!settings.temporalUpscaler() && in.renderSize != in.outputSize) {
         const bool larger = in.renderSize.width > in.outputSize.width || in.renderSize.height > in.outputSize.height;
         const UpscaleCB cb{{in.renderSize.width, in.renderSize.height, in.outputSize.width, in.outputSize.height},
@@ -216,7 +225,7 @@ Result<void> PostChain::addPasses(FrameGraph& graph, const UpscalerInputs& in, F
         bloom = *b;
     }
     const TonemapCB cb{{in.exposure, settings.bloomIntensity, 1.0f / float(in.outputSize.width), 1.0f / float(in.outputSize.height)},
-                       {frame.gammaEncode ? 1u : 0u, frame.tonemap, bloom ? 1u : 0u, settings.temporalUpscaler() ? 1u : 0u}};
+                       {frame.gammaEncode ? 1u : 0u, frame.tonemap, bloom ? 1u : 0u, settings.sdkUpscaler() ? 1u : 0u}};
     return tonemap_.add(graph, "tonemap", target, targetFormat, "TonemapPass", bytes(cb),
                         {{"sceneColor", color}, {"bloomColor", bloom ? bloom : color}, {"linearClamp", linearClamp_}});
 }
@@ -257,9 +266,9 @@ Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::uniq
     UpscalerInputs in;
     in.outputSize = output;
     const uint32_t limit = model.device().caps().maxTexture2D; // 8192 on T0; 0 = not known
-    if (settings.temporalUpscaler()) {
+    if (settings.sdkUpscaler()) {
         if (!upscaler) {
-            return std::unexpected(Error{2, "post chain: a temporal upscaler is set, but there is none"});
+            return std::unexpected(Error{2, "post chain: an upscaler is set, but there is none"});
         }
         const auto size = upscaler->configure(settings.quality, output);
         if (!size) {
@@ -280,7 +289,7 @@ Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::uniq
     FrameParams scene = frame;
     scene.linearOutput = true;
     if (auto r = model.setMipBias(settings.mipBiasScale * upscale::mipBias(settings.upscaler, {in.renderSize.width, in.renderSize.height},
-                                                                           {output.width, output.height}));
+                                                                           {output.width, output.height}, settings.spatial));
         !r) {
         return std::unexpected(r.error());
     }

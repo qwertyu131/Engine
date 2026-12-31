@@ -64,6 +64,15 @@ No declaration differs from Task 1. What these calls do on Linux is new:
 | macOS: `Key::Ctrl` stands for Control and Command; keys are places on a US keyboard | Command+C copies as users expect (plan F13, D7) |
 | macOS: Quit in the Dock makes `shouldClose()` true, unless the host has its own `NSApplication` delegate | the default ends the process while the GPU may work on a frame |
 
+### F13 Task 11: MetalFX
+
+No declaration changed.
+
+| Change | Why |
+|---|---|
+| `r.Upscaler.Mode=MetalFX` has an effect on Metal; elsewhere it stays off with the same reason. `UpscalerInfo::provider` is "MetalFX temporal" or "MetalFX spatial" | the framework is part of macOS and iOS (docs/upscalers.md, "MetalFX") |
+| the capability row "upscaler" can be FALLBACK | a device without the temporal scaler gets the spatial one, which scales the output of TAA |
+
 ### F9 Task 8: `r.Upscaler.Mode`
 
 | Change | Why |

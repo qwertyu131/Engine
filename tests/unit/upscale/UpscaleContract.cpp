@@ -12,6 +12,15 @@
 #endif
 #include <windows.h>
 #endif
+#if defined(ENG_RHI_HAS_METAL)
+#include "../rhi/MetalNative.h"
+#endif
+
+#if defined(_WIN32) || defined(ENG_RHI_HAS_METAL)
+#define ENG_TEST_FRAMES 1
+#else
+#define ENG_TEST_FRAMES 0
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -36,14 +45,18 @@ void must(Result<void> r) {
     REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
 }
 
-// Ends a frame without waiting for the GPU: a swapchain of size 0. Elsewhere than on Windows it waits.
+// Ends a frame without waiting for the GPU: a swapchain of size 0. Elsewhere than on Windows and Metal it waits.
 class Frames {
 public:
     explicit Frames(rhi::IDevice& device) : device_(device) {
+#if ENG_TEST_FRAMES
+        rhi::SwapchainDesc d;
 #ifdef _WIN32
         REQUIRE(window_ != nullptr);
-        rhi::SwapchainDesc d;
         d.nativeWindow = window_;
+#else
+        d.nativeWindow = layer_.get();
+#endif
         d.vsync = false;
         swapchain_ = must(device.createSwapchain(d));
 #endif
@@ -54,7 +67,7 @@ public:
     Frames(const Frames&) = delete;
     Frames& operator=(const Frames&) = delete;
     void end() {
-#ifdef _WIN32
+#if ENG_TEST_FRAMES
         must(device_.present(swapchain_));
 #else
         must(device_.submitAndWait());
@@ -66,6 +79,10 @@ private:
 #ifdef _WIN32
     HWND window_ = CreateWindowExW(0, L"STATIC", L"upscaler contract", WS_POPUP, 0, 0, 16, 16, nullptr, nullptr,
                                    GetModuleHandleW(nullptr), nullptr);
+#elif ENG_TEST_FRAMES
+    std::shared_ptr<void> layer_ = rhi::test::metalLayer();
+#endif
+#if ENG_TEST_FRAMES
     rhi::SwapchainHandle swapchain_;
 #endif
 };

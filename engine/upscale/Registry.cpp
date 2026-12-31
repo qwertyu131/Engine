@@ -13,7 +13,11 @@ std::span<const Provider> providers() {
     if (!detail::testProviders().empty()) {
         return detail::testProviders();
     }
-    static const Provider all[] = {detail::fsrProvider(), detail::dlssProvider(), detail::xessProvider()};
+    static const Provider all[] = {detail::fsrProvider(), detail::dlssProvider(), detail::xessProvider(),
+#if defined(ENG_RHI_HAS_METAL)
+                                   detail::metalFxProvider(),
+#endif
+    };
     return all;
 }
 
@@ -21,7 +25,11 @@ StatusSet fixedStatus(rhi::IDevice& device) {
     StatusSet set;
     set[size_t(Kind::Fsr1)].available = true; // pixel passes: every tier
     set[size_t(Kind::Fsr1)].provider = kFsr1Provider;
-    set[size_t(Kind::MetalFx)].reason = reason::unsupportedDevice(Kind::MetalFx, device.caps());
+    Status& metalFx = set[size_t(Kind::MetalFx)];
+    metalFx.reason = reason::unsupportedDevice(Kind::MetalFx, device.caps());
+    if (metalFx.reason.empty()) { // the provider of MetalFX answers
+        metalFx.reason = reason::notChecked();
+    }
     return set;
 }
 

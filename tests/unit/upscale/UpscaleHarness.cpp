@@ -180,7 +180,7 @@ Result<rhi::BindGroupHandle> Session::params(rhi::PipelineHandle p, const Patter
 }
 
 Result<void> Session::frame(rhi::ICommandList& cmd, IUpscaler& upscaler, const Run& r, uint32_t index) {
-    const Float2 jitter = renderer::jitterOffset(index, jitterPhases(r.quality));
+    const Float2 jitter = r.jitter ? renderer::jitterOffset(index, jitterPhases(r.quality)) : Float2{};
     std::array<float, 16> proj{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     renderer::applyJitter(proj, jitter, {render_.width, render_.height});
     const Float2 shift = shiftOf(r, index);

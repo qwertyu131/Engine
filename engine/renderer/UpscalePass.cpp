@@ -92,25 +92,28 @@ Result<FgSize> UpscalePass::configure(Quality quality, FgSize output) {
 }
 
 Result<FgTexture> UpscalePass::addPass(FrameGraph& graph, const UpscalerInputs& in) {
-    if (!in.color || !in.depth || !in.motion) {
-        return std::unexpected(Error{2, "upscale pass: colour, depth and motion are needed"});
+    const bool temporal = !spatial();
+    if (!in.color || (temporal && (!in.depth || !in.motion))) {
+        return std::unexpected(Error{2, "upscale pass: colour is needed, for a temporal upscaler depth and motion too"});
     }
     TextureDesc td = postTexture(in.outputSize, Format::RGBA16_FLOAT);
     td.usage = td.usage | TextureUsage::Storage | TextureUsage::CopyDst; // Upscaler.h Frame::output
     const FgTexture output = graph.create("upscaled color", td);
     // XeSS makes its context again, without the history, when the mask comes or goes (xess/Xess.cpp). So a scene whose last BLEND
     // draw was hidden goes on with an empty mask; one that never had such a draw pays nothing.
-    FgTexture reactive = in.reactive;
+    FgTexture reactive = temporal ? in.reactive : FgTexture{};
     if (!reactive && masked_) {
         reactive = graph.create("no reactive", postTexture(in.renderSize, Format::R8_UNORM));
         graph.raster("no reactive", [](FgContext&) -> Result<void> { return {}; }).color(reactive, FgLoad::Clear, {});
     }
     masked_ = bool(reactive);
-    FgPassBuilder pass = graph.raw(std::string("upscale ") + std::string(upscale::kindName(kind())), [this, in, output, reactive](FgContext& c) -> Result<void> {
+    FgPassBuilder pass = graph.raw(std::string("upscale ") + std::string(upscale::kindName(kind())), [this, in, output, reactive, temporal](FgContext& c) -> Result<void> {
         upscale::Frame f;
         f.color = c.texture(in.color);
-        f.depth = c.texture(in.depth);
-        f.motion = c.texture(in.motion);
+        if (temporal) {
+            f.depth = c.texture(in.depth);
+            f.motion = c.texture(in.motion);
+        }
         if (reactive) {
             f.reactive = c.texture(reactive);
         }
@@ -140,7 +143,10 @@ Result<FgTexture> UpscalePass::addPass(FrameGraph& graph, const UpscalerInputs& 
         }
         return {};
     });
-    pass.use(in.color, FgAccess::ComputeRead).use(in.depth, FgAccess::ComputeRead).use(in.motion, FgAccess::ComputeRead);
+    pass.use(in.color, FgAccess::ComputeRead);
+    if (temporal) {
+        pass.use(in.depth, FgAccess::ComputeRead).use(in.motion, FgAccess::ComputeRead);
+    }
     if (reactive) {
         pass.use(reactive, FgAccess::ComputeRead);
     }
@@ -158,6 +164,7 @@ UpscalerChoice::UpscalerChoice(IDevice& device) : device_(device), options_(upsc
     }
     for (const upscale::Provider& p : upscale::providers()) {
         probed_[size_t(p.kind)].reason = upscale::reason::notChecked();
+        done_[size_t(p.kind)] = false; // MetalFX has a provider on Apple platforms
     }
 }
 
@@ -291,7 +298,8 @@ void UpscalerChoice::update(FgSize output) {
             }
             pass_ = std::move(*pass);
             passOptions_ = options_;
-            ENG_LOG_INFO("r.Upscaler.Mode: {} is used", probed_[size_t(kind_)].provider);
+            const upscale::Status& used = probed_[size_t(kind_)];
+            ENG_LOG_INFO("r.Upscaler.Mode: {} is used{}{}", used.provider, used.fallback.empty() ? "" : "; ", used.fallback);
         }
         if (auto size = pass_->configure(quality_, output); !size) {
             fail(kind_, {.reason = upscale::reason::failedToRender(kind_, size.error().message), .always = false, .quality = quality_,
@@ -313,6 +321,7 @@ void UpscalerChoice::frameDone() {
 
 void UpscalerChoice::apply(PostSettings& settings) const {
     settings.upscaler = kind_;
+    settings.spatial = pass_ && pass_->spatial();
     settings.quality = quality_;
     settings.mipBiasScale = std::clamp(renderCVars().upscalerMipBias->getFloat(), 0.0f, 2.0f);
     settings.sharpness = options_.sharpness;

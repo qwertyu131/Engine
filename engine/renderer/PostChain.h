@@ -30,10 +30,12 @@ struct PostSettings {
     // Plan F9 Task 8: the upscaler in use, with the fallbacks applied (UpscalerChoice::apply). While there is one,
     // screenPercentage has no effect.
     upscale::Kind upscaler = upscale::Kind::None;
+    bool spatial = false; // upscale::IUpscaler::spatial() of it
     upscale::Quality quality = upscale::Quality::Quality;
     float sharpness = 0.2f;    // of FSR1; the SDKs get it in upscale::Options
     float mipBiasScale = 1.0f; // of upscale::mipBias(); 0 = off
-    bool temporalUpscaler() const { return upscaler != upscale::Kind::None && upscaler != upscale::Kind::Fsr1; }
+    bool sdkUpscaler() const { return upscaler != upscale::Kind::None && upscaler != upscale::Kind::Fsr1; }
+    bool temporalUpscaler() const { return sdkUpscaler() && !spatial; } // in the place of TAA
     bool needsMotion() const { return taa || temporalUpscaler(); }
     // FXAA (T0) works on the display-referred image after either path.
     bool hdrPath() const {
@@ -67,9 +69,9 @@ public:
     PostChain(const PostChain&) = delete;
     PostChain& operator=(const PostChain&) = delete;
 
-    // Adds the passes from linear scene colour to `target` (display-referred, output size): `upscaler`, or TAA and then FSR1
-    // or the scaling pass; bloom, tonemap and output encoding. The graph is executed before the end of this object.
-    // `upscaler`: for settings.temporalUpscaler(), configured for these sizes.
+    // Adds the passes from linear scene colour to `target` (display-referred, output size): a temporal `upscaler`, or TAA and
+    // then FSR1, a spatial `upscaler` or the scaling pass; bloom, tonemap and output encoding. The graph is executed before the
+    // end of this object. `upscaler`: for settings.sdkUpscaler(), configured for these sizes.
     Result<void> addPasses(FrameGraph& graph, const UpscalerInputs& in, FgTexture target, rhi::Format targetFormat,
                            const PostSettings& settings, const FrameParams& frame, UpscalePass* upscaler = nullptr);
 

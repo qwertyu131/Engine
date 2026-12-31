@@ -922,9 +922,7 @@ if(TARGET shaders)
     if(MSVC)
         target_compile_options(renderer_upscale_pass_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
-    set(upscale_backends ${renderer_backends})
-    list(REMOVE_ITEM upscale_backends metal) # IDevice::foreign() is null there until plan F13 Task 11
-    foreach(b IN LISTS upscale_backends)
+    foreach(b IN LISTS renderer_backends)
         add_test(NAME unit.renderer.upscale_pass.${b} COMMAND renderer_upscale_pass_tests --backend=${b}
                  --test-suite=renderer.upscale_pass --no-version=true)
         set_tests_properties(unit.renderer.upscale_pass.${b} PROPERTIES
@@ -955,6 +953,26 @@ if(TARGET shaders)
         add_test(NAME unit.renderer.prepared_device COMMAND renderer_upscale_pass_tests --backend=vulkan
                  --test-suite=renderer.prepared_device --no-version=true)
         set_tests_properties(unit.renderer.prepared_device PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endif()
+
+    # Plan F13 Task 11: the real MetalFX. ctest unit.renderer.metalfx.metal.
+    if(ENG_RHI_METAL)
+        add_executable(renderer_metalfx_tests renderer/test_metalfx.mm renderer/FacadeTestUtil.h upscale/UpscaleHarness.h
+            upscale/UpscaleHarness.cpp upscale/UpscaleContract.cpp rhi/MetalNative.h rhi/MetalNative.mm
+            common/CrashReport.h common/CrashReport.cpp)
+        target_link_libraries(renderer_metalfx_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::upscale
+            golden_core nlohmann_json::nlohmann_json doctest::doctest "-framework Metal" "-framework Foundation"
+            "-framework QuartzCore" "-framework MetalFX")
+        target_compile_definitions(renderer_metalfx_tests PRIVATE
+            ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+            ENG_TEST_RHI_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders_rhi_test"
+            ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+            ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+        add_dependencies(renderer_metalfx_tests shaders rhi_test_shaders)
+        add_test(NAME unit.renderer.metalfx.metal COMMAND renderer_metalfx_tests --backend=metal --no-version=true)
+        set_tests_properties(unit.renderer.metalfx.metal PROPERTIES
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endif()

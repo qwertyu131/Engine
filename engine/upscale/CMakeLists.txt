@@ -11,6 +11,8 @@ add_library(engine_upscale STATIC
     fsr/Fsr.cpp
     fsr/FsrApi.h
     fsr/FsrVulkanNeeds.cpp
+    metalfx/MetalFxUpscaler.h
+    metalfx/MetalFxChoice.cpp
     dlss/Dlss.cpp
     dlss/NgxInstance.h
     dlss/NgxInstance.cpp
@@ -33,6 +35,17 @@ foreach(sdk fsr dlss xess)
         target_compile_definitions(engine_upscale PRIVATE ENG_UPSCALE_HAS_${SDK}=0)
     endif()
 endforeach()
+if(ENG_RHI_METAL)
+    # Plan F13 Task 11: MetalFX is a framework of the system, nothing is fetched. The SDK of the iOS simulator does not have it.
+    target_sources(engine_upscale PRIVATE metalfx/MetalFxUpscaler.mm)
+    target_link_libraries(engine_upscale PRIVATE "-framework Metal" "-framework Foundation")
+    if(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
+        target_compile_definitions(engine_upscale PRIVATE ENG_UPSCALE_HAS_METALFX=0)
+    else()
+        target_compile_definitions(engine_upscale PRIVATE ENG_UPSCALE_HAS_METALFX=1)
+        target_link_libraries(engine_upscale PRIVATE "-framework MetalFX")
+    endif()
+endif()
 if(MSVC)
     target_compile_options(engine_upscale PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     target_compile_definitions(engine_upscale PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)

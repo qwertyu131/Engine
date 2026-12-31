@@ -17,7 +17,7 @@
 
 namespace eng::upscale::test {
 
-// Set by test_main.cpp from --backend. Validation on; D3D12 without GPU-based validation.
+// Of the test program (test_main.cpp: from --backend). Validation on; D3D12 without GPU-based validation.
 const rhi::DeviceDesc& deviceDesc();
 
 // Linear RGBA, rows top-down.
@@ -45,6 +45,7 @@ struct Run {
     Pattern pattern = Pattern::A;
     bool flicker = false;      // a patch in every tile of A and B changes its brightness from frame to frame
     bool reactiveMask = false; // Frame::reactive: 0.9 on that patch, 0 elsewhere; else a null handle
+    bool jitter = true;        // false: every frame is drawn without an offset, for a spatial scaler
 };
 
 // The camera of the harness: Frame gets these, the pattern is a plane at kPlaneDistance.
@@ -74,7 +75,8 @@ double rms(const ImageF& a, const ImageF& b);
 
 // --- what every SDK upscaler must pass (plan F9 Tasks 5 to 7) -------------------------------------------
 //
-// In UpscaleContract.cpp, which only upscale_tests compiles: it creates its devices from deviceDesc().
+// In UpscaleContract.cpp, for the programs that define deviceDesc() (upscale_tests, renderer_metalfx_tests): it creates its
+// devices from that.
 
 // Factors and limits. The defaults are the start values of the plan; each SDK gives its own, half way between the measured
 // right and wrong values.

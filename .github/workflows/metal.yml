@@ -37,7 +37,7 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
           IOS_FILES: >-
-            engine/rhi/metal engine/platform shaders tools/shaderc cmake CMakeLists.txt CMakePresets.json
+            engine/rhi/metal engine/upscale engine/platform shaders tools/shaderc cmake CMakeLists.txt CMakePresets.json
             engine/CMakeLists.txt engine/*/CMakeLists.txt apps/ios_smoke apps/common
             scripts/ci/build_ios.sh scripts/ci/ios_app.py scripts/build_metallib.py scripts/compile_shaders.py scripts/pack_shaders.py
             .github/workflows/metal.yml
@@ -265,6 +265,10 @@ jobs:
           text=$(grep -E '^[0-9]+: .*(RHI backend: metal|gpuFrameMs|currentAllocatedSize|colour formats|compressed formats)' gpu.log |
             cut -c1-300 || true)
           echo "::notice title=metal::${text//$'\n'/%0A}"
+          # Plan F13 Task 11: which scaler ran, its values, and what was NOT RUN.
+          text=$(grep -E '^[0-9]+: .*MESSAGE: .*(MetalFX|NOT RUN|lodBias|constant: )' gpu.log | sed 's/^\([0-9]*\): .*MESSAGE: /\1: /' |
+            cut -c1-200 | head -60 || true)
+          echo "::notice title=MetalFX::${text//$'\n'/%0A}"
           python3 - <<'EOF'
           import xml.etree.ElementTree as ET
           rows = [f"{c.get('status')} {float(c.get('time')):.0f} s {c.get('name')}" for c in ET.parse("gpu.xml").getroot().iter("testcase")]

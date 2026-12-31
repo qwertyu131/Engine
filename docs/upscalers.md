@@ -5,6 +5,7 @@ How `r.Upscaler.Mode` works inside, for people who change an upscaler or add one
 
 FSR1 is a pass of the renderer (`engine/renderer/Fsr1.cpp`) and scales the output of TAA. FSR, DLSS and XeSS are SDKs behind
 `eng::upscale::IUpscaler` (`engine/upscale/Upscaler.h`) and take the place of TAA. That code knows only the RHI, not the renderer.
+MetalFX is a framework of macOS and iOS behind the same interface: section "MetalFX".
 
 ## Status table
 
@@ -26,6 +27,33 @@ Other reasons: "software rasterizer" (WARP, all three SDKs), "DLSS needs an NVID
 **What was tested:** one machine, an NVIDIA RTX 3070 Ti. There FSR runs its analytic version (the machine learning one needs an AMD
 GPU), and XeSS runs with DP4a (XMX needs an Intel GPU). FSR on Vulkan was checked on NVIDIA only: its shaders declare 32-bit
 formats for storage images that have 16-bit formats, and other drivers may do something else with them (docs/upscaler-sdks.md).
+
+## MetalFX
+
+`engine/upscale/metalfx/`. Nothing is fetched: the framework is part of macOS 13 and iOS 16. A mode, `MetalFX`, stands for two scalers;
+`metalFxStatus` (`MetalFxChoice.cpp`, tested on every platform) takes one by what the device says to `supportsDevice:`.
+
+| Device has | Used | Capability row "upscaler" |
+|---|---|---|
+| the temporal scaler | temporal, in the place of TAA | ON: "MetalFX temporal, Quality (1.5x)" |
+| only the spatial scaler | spatial: it scales the output of TAA, as FSR1 does | FALLBACK: "MetalFX spatial, Quality (1.5x); temporal scaler not supported by '<device>'" |
+| neither | none | OFF: "MTLFXSpatialScalerDescriptor supportsDevice is false on '<device>'" |
+| the iOS simulator | none; its SDK has no MetalFX | OFF: "the iOS simulator has no MetalFX" |
+
+**Status.** No Mac, iPhone or iPad was used; the runs are those on the Apple Paravirtual device of a GitHub runner, which has the
+spatial scaler and not the temporal one.
+
+| Part | macOS | iOS |
+|---|---|---|
+| Spatial | PENDING-CI; NOT VERIFIED (hardware) | COMPILED, runtime NOT VERIFIED |
+| Temporal | COMPILED, runtime NOT VERIFIED | COMPILED, runtime NOT VERIFIED |
+
+- **Quality.** MetalFX does not name a render size, so ours is the ratio of the quality. The temporal scaler has a largest ratio per
+  device (`supportedInputContentMaxScaleForDevice:`); above it the mode is off with that reason, it does not change to spatial.
+- **Not for `Auto`,** as the order of the spec does not have it.
+- **Reactive mask:** from macOS 14.4 and iOS 17.4. The scaler is made again when the mask comes or goes.
+- **Mip bias** on Metal needs `MTLSamplerDescriptor.lodBias`, which exists from macOS 26 and iOS 26 and in a build with that SDK. Elsewhere
+  `r.Upscaler.MipBias` has no effect on Metal, for FSR1 too: textures are blurrier than on the other backends.
 
 ## Which one runs
 
@@ -59,14 +87,14 @@ The names of XeSS are one step off since its version 1.3. We go by the ratio, so
 
 `upscale::Frame` has one meaning for all; each adapter translates it.
 
-| Input | Ours | FSR | DLSS | XeSS |
-|---|---|---|---|---|
-| Colour | linear HDR, before the tonemap, render size, moved by the jitter | HDR flag | HDR flag | HDR |
-| Depth | D32, 0 near to 1 far | not inverted | not inverted | not inverted |
-| Motion | uv(current) - uv(previous), y down, without the jitter, render size | scale -width, -height | scale -width, -height | scale -width, -height |
-| Jitter | how far the image was moved: render pixels, x right, y down, at most 0.5 | as it is | as it is | as it is |
-| Reactive mask | 0 to 0.9, more = less history; may be missing | reactive | not given | responsive pixel mask |
-| Exposure | the colour is without `r.Exposure`; `Frame::exposure` has the value | auto exposure | auto exposure | auto exposure |
+| Input | Ours | FSR | DLSS | XeSS | MetalFX temporal (not run) |
+|---|---|---|---|---|---|
+| Colour | linear HDR, before the tonemap, render size, moved by the jitter | HDR flag | HDR flag | HDR | as it is |
+| Depth | D32, 0 near to 1 far | not inverted | not inverted | not inverted | `depthReversed` = NO |
+| Motion | uv(current) - uv(previous), y down, without the jitter, render size | scale -width, -height | scale -width, -height | scale -width, -height | scale -width, -height |
+| Jitter | how far the image was moved: render pixels, x right, y down, at most 0.5 | as it is | as it is | as it is | as it is |
+| Reactive mask | 0 to 0.9, more = less history; may be missing | reactive | not given | responsive pixel mask | reactive mask |
+| Exposure | the colour is without `r.Exposure`; `Frame::exposure` has the value | auto exposure | auto exposure | auto exposure | auto exposure |
 
 - **Signs.** A wrong sign of jitter or motion still gives an image, only a worse one. So the tests of each adapter render with each
   sign turned round (`Options::signs`) and want the right one to win (`tests/unit/upscale/UpscaleHarness.h`).
@@ -75,7 +103,7 @@ The names of XeSS are one step off since its version 1.3. We go by the ratio, so
 - **Release.** What the GPU may still use is freed through `IForeignAccess::defer()`.
 - **History.** `reset` is set with the first frame, after a change of size, scene or mode, and by
   `Renderer::resetTemporalHistory()`.
-- **Number of offsets.** 8 x ratio x ratio. **Mip bias:** log2(render / output), and 1 less for DLSS and FSR.
+- **Number of offsets.** 8 x ratio x ratio. **Mip bias:** log2(render / output), and 1 less for DLSS, FSR and temporal MetalFX.
 - **Vulkan.** Extensions and features have to be there when the device is made: `Provider::vulkanNeeds`.
 
 ## Add an upscaler
@@ -85,14 +113,11 @@ The names of XeSS are one step off since its version 1.3. We go by the ratio, so
    SDK is never committed nor installed; `tests/install/run_install.py` takes the names from the lock file.
 2. **Adapter.** `engine/upscale/<name>/<Name>.cpp` with a `Provider`: `probe`, `create`, `vulkanNeeds` and, if a probe has an effect
    outside the process, `quickReason`. A second body for the build without the SDK answers `reason::builtWithout`. Add it to
-   `Registry.cpp`; the code that says "always three" has to change with it.
-3. **Resolver.** `Kind` and `Mode` already have `MetalFX`; anything else needs a name there, in `r.Upscaler.Mode` and in `UpscalerInfo`.
-   Then its reasons, its missing qualities and its place in `Auto` (`Resolve.cpp`).
+   `Registry.cpp`; the tests that count the providers have to change with it. One that only scales says so with `IUpscaler::spatial()`:
+   it gets colour and output, and TAA stays.
+3. **Resolver.** A new one needs a name in `Kind` and `Mode`, in `r.Upscaler.Mode` and in `UpscalerInfo`. Then its reasons, its missing qualities and its place in `Auto` (`Resolve.cpp`).
 4. **Tests.** `tests/unit/upscale/test_<name>.cpp` with the shared contract, `unit.renderer.upscaler_sdks` for the changes at run
    time, cases in `scripts/upscaler_cases.json` for the look on real scenes, and the rows of this page.
-
-**MetalFX (F13).** It becomes a fourth provider and replaces the fixed reason in `Resolve.cpp`. It needs `IForeignAccess` on Metal. The
-spatial kind is a scaler like FSR1, the temporal kind fits `IUpscaler`.
 
 **Frame generation (F14)** is not an `IUpscaler`: it makes extra images after the user interface and works together with the
 swapchain. It can use the same depth, motion, `IForeignAccess` and SDK fetching.

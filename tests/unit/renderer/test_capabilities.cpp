@@ -24,6 +24,7 @@
 #include "renderer/RenderSettings.h"
 #include "settings/Scalability.h"
 #include "upscale/Resolve.h"
+#include "upscale/metalfx/MetalFxUpscaler.h"
 
 #include <engine/CVar.h>
 #include <engine/rhi/DeviceCaps.h>
@@ -922,6 +923,33 @@ TEST_CASE("capability: every cell of the status table") {
             expectRow(resolve(c.caps, nullptr), "", "upscaler", off, "not checked");
         }
     }
+}
+
+// Plan F13 Task 11. The probe of Task 2: the device of the runners has the spatial scaler and not the temporal one.
+TEST_CASE("MetalFX: the rows on the paravirtual device") {
+    eng::upscale::StatusSet set;
+    ResolveInput in{loadCaps("metal-paravirtual.json")};
+    CVarScope s;
+    const std::string taa = row(resolveCapabilities(in), "TAA")->detail;
+    s.set("r.Upscaler.Mode", "MetalFX");
+    s.set("r.Upscaler.Quality", "Quality");
+    expectRow(resolveCapabilities(in), "", "upscaler", FeatureState::Off, "not checked"); // the caps alone do not say it
+    in.upscalers = &set;
+    const auto support = [&](bool spatial, bool temporal) {
+        set[size_t(eng::upscale::Kind::MetalFx)] = eng::upscale::metalFxStatus({true, spatial, temporal, in.caps.adapterName}, true);
+    };
+    support(true, false);
+    expectRow(resolveCapabilities(in), "", "upscaler", FeatureState::Fallback,
+              "MetalFX spatial, Quality (1.5x); temporal scaler not supported by 'Apple Paravirtual device'");
+    expectRow(resolveCapabilities(in), "", "TAA", FeatureState::On, taa); // it scales the output of TAA
+    expectRow(resolveCapabilities(in), "", "screen percentage", FeatureState::Off,
+              "ignored: the render size is that of the upscaler MetalFX");
+    support(true, true);
+    expectRow(resolveCapabilities(in), "", "upscaler", FeatureState::On, "MetalFX temporal, Quality (1.5x)");
+    expectRow(resolveCapabilities(in), "", "TAA", FeatureState::On, "done by the upscaler: MetalFX");
+    support(false, false);
+    expectRow(resolveCapabilities(in), "", "upscaler", FeatureState::Off,
+              "MTLFXSpatialScalerDescriptor supportsDevice is false on 'Apple Paravirtual device'");
 }
 
 TEST_CASE("the rows that an upscaler changes") {

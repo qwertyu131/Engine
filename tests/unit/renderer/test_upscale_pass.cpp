@@ -2,7 +2,7 @@
 // fallbacks, the mip bias. The SDKs are replaced by an exact upscaler (../upscale/Averager.h); only the suite
 // renderer.upscaler_sdks starts the real ones.
 //
-//   renderer_upscale_pass_tests --backend=vulkan|d3d11|d3d11-fl10_0|d3d12 [doctest options]
+//   renderer_upscale_pass_tests --backend=vulkan|d3d11|d3d11-fl10_0|d3d12|metal [doctest options]
 //                               (ctest unit.renderer.upscale_pass.<backend>; the suite renderer.prepared_device needs Vulkan
 //                               and is unit.renderer.prepared_device; the suite renderer.upscaler_sdks starts the real SDKs of
 //                               the build and is unit.renderer.upscaler_sdks.<backend>; without an SDK only `Auto` is left)
@@ -13,12 +13,14 @@
 #include "../upscale/Averager.h"
 #include "DirectScene.h"
 #include "FakeDevice.h"
+#include "../rhi/MetalNative.h"
 #include "RendererTestMain.h"
 #include "core/Log.h"
 #include "renderer/GpuModel.h"
 #include "renderer/Jitter.h"
 #include "renderer/RenderSettings.h"
 #include "renderer/UpscalePass.h"
+#include "upscale/metalfx/MetalFxUpscaler.h"
 #if defined(ENG_RHI_HAS_VULKAN)
 #include "rhi/vulkan/VkTesting.h"
 #endif
@@ -36,7 +38,7 @@ using eng::upscale::test::Averager;
 using eng::upscale::test::must;
 
 int main(int argc, char** argv) {
-    return eng::test::rendererTestMain(argc, argv, "renderer_upscale_pass_tests", {"vulkan", "d3d11", "d3d11-fl10_0", "d3d12"},
+    return eng::test::rendererTestMain(argc, argv, "renderer_upscale_pass_tests", {"vulkan", "d3d11", "d3d11-fl10_0", "d3d12", "metal"},
                                        g_desc);
 }
 
@@ -80,7 +82,7 @@ struct Device {
     ~Device() { CHECK(d->validationErrorCount() == 0); }
 };
 
-// --- an SDK that is not one: the three providers, as XeSS the Averager -----------------------------------
+// --- an SDK that is not one: the three providers, as XeSS and spatial MetalFX the Averager -----------------------------------
 
 struct FakeSdk {
     uint32_t probes[6]{}; // by kind
@@ -101,6 +103,7 @@ public:
     }
     ~FakeUpscaler() override { --g_sdk.alive; }
     up::Kind kind() const override { return averager_.kind(); }
+    bool spatial() const override { return kind() == up::Kind::MetalFx; }
     eng::Result<up::Size> optimalRenderSize(up::Quality q, up::Size output) override { return up::renderSize(q, output); }
     eng::Result<void> configure(up::Quality q, up::Size output) override {
         if (q == up::Quality::Balanced && !g_sdk.failConfigure.empty()) {
@@ -123,10 +126,25 @@ public:
         if (!g_sdk.failRecord.empty()) {
             return std::unexpected(eng::Error{5, g_sdk.failRecord});
         }
+        if (spatial()) { // no depth and no motion, which the Averager needs
+            return clearOutput(cmd, f);
+        }
         return averager_.record(cmd, f);
     }
 
 private:
+    static eng::Result<void> clearOutput(eng::rhi::ICommandList& cmd, const up::Frame& f) {
+        using eng::rhi::ResourceState;
+        const eng::rhi::TextureBarrier to{f.output, ResourceState::ComputeWrite, ResourceState::RenderTarget};
+        const eng::rhi::TextureBarrier back{f.output, ResourceState::RenderTarget, ResourceState::ComputeWrite};
+        eng::rhi::RenderPassDesc rp;
+        rp.colors.push_back({f.output, eng::rhi::LoadOp::Clear, eng::rhi::StoreOp::Store, {0.25f, 0.5f, 1.0f, 0.0f}}); // no alpha
+        cmd.barrier({&to, 1});
+        cmd.beginRenderPass(rp);
+        cmd.endRenderPass();
+        cmd.barrier({&back, 1});
+        return {};
+    }
     static up::test::Run run() {
         up::test::Run r;
         r.frames = 1000;
@@ -143,6 +161,8 @@ up::Status fakeProbe(eng::rhi::IDevice&, const up::Options&) {
     if (K == up::Kind::Xess) {
         s.available = true;
         s.provider = "fake 1.0";
+    } else if (K == up::Kind::MetalFx) {
+        s = up::metalFxStatus({true, true, false, "fake GPU"}, true);
     } else {
         s.reason = K == up::Kind::Dlss ? "DLSS needs an NVIDIA RTX GPU" : "built without the AMD FSR SDK";
     }
@@ -177,11 +197,13 @@ constexpr up::Provider fakeProvider() {
 }
 
 struct FakeSdks { // for the length of a test
-    std::array<up::Provider, 3> providers{fakeProvider<up::Kind::Fsr>(), fakeProvider<up::Kind::Dlss>(), fakeProvider<up::Kind::Xess>()};
-    FakeSdks() {
+    std::array<up::Provider, 4> providers{fakeProvider<up::Kind::Fsr>(), fakeProvider<up::Kind::Dlss>(), fakeProvider<up::Kind::Xess>(),
+                                          fakeProvider<up::Kind::MetalFx>()};
+    explicit FakeSdks(bool metalFx = false) { // without it there are the three of a build that is not for Apple
         g_sdk = {};
         providers[1].quickReason = [](eng::rhi::IDevice&) { return g_sdk.dlssQuick; };
-        up::detail::testProviders() = providers;
+        providers[3].vulkanNeeds = []() -> eng::rhi::IVulkanNeeds* { return nullptr; };
+        up::detail::testProviders() = std::span<const up::Provider>(providers).first(metalFx ? 4 : 3);
     }
     ~FakeSdks() {
         up::detail::testProviders() = {};
@@ -261,6 +283,68 @@ TEST_CASE("upscale pass: FSR1 keeps TAA") {
     std::erase(want, "fsr1 rcas");
     CHECK(passes(scene, kPostPasses) == want);
     scene.close();
+}
+
+// Plan F13 Task 11: spatial MetalFX is an SDK that takes the place of the scaling only.
+TEST_CASE("upscale pass: a spatial SDK keeps TAA and its jitter, and bloom reads the image before it") {
+    if (t0()) {
+        return;
+    }
+    const FakeSdks sdks(true);
+    Device dev;
+    DirectScene scene(*dev.d, sample("AlphaBlendModeTest"));
+    auto pass = must(UpscalePass::create(*dev.d, std::make_unique<FakeUpscaler>(*dev.d, up::Kind::MetalFx)));
+    CHECK(pass->spatial());
+    scene.upscaler = pass.get();
+    scene.settings.upscaler = up::Kind::MetalFx;
+    scene.settings.spatial = true;
+    scene.settings.quality = up::Quality::Performance;
+    scene.settings.bloomQuality = 3;
+    scene.settings.taa = true;
+    CHECK(passes(scene, kPostPasses) == std::vector<std::string>{"reactive", "taa", "upscale MetalFX", "bloom.down.0", "tonemap"});
+    CHECK(scene.renderedAt == FgSize{kSize / 2, kSize / 2});
+    CHECK(!pass->takeError());
+    scene.settings.taa = false; // then nothing asks for motion vectors
+    CHECK(passes(scene, kPostPasses) == std::vector<std::string>{"upscale MetalFX", "bloom.down.0", "tonemap"});
+    REQUIRE(g_sdk.frames.size() == 2);
+    for (const up::Frame& f : g_sdk.frames) {
+        CHECK(bool(f.color));
+        CHECK(!f.depth);
+        CHECK(!f.motion);
+        CHECK(!f.reactive);
+        CHECK(f.render == up::Size{kSize / 2, kSize / 2});
+        CHECK(f.outputSize == up::Size{kSize, kSize});
+    }
+    pass.reset();
+    scene.close();
+}
+
+TEST_CASE("upscale pass: spatial MetalFX through the facade") {
+    if (t0()) {
+        return;
+    }
+    const FakeSdks sdks(true);
+    Cvars cvars{{"r.Upscaler.Mode", "MetalFX"}, {"r.Upscaler.Quality", "Performance"}};
+    Fixture f = open(sample("Box"));
+    const eng::Image img = render(f);
+    CHECK(pixel(img, 5, 5) == pixel(img, 100, 100)); // the colour of the fake
+    CHECK(img.rgba8[3] == 255);                      // its alpha does not count
+    CHECK(f.r->frameStats().renderWidth == kSize / 2);
+    const std::vector<eng::UpscalerInfo> all = f.r->upscalers();
+    CHECK(info(all, "MetalFX").active);
+    CHECK(info(all, "MetalFX").checked);
+    CHECK(info(all, "MetalFX").provider == "MetalFX spatial");
+    for (const eng::FeatureStatus& r : f.r->capabilityTable(f.scene)) {
+        if (r.feature == "upscaler") {
+            CHECK(r.state == eng::FeatureState::Fallback);
+            CHECK(r.detail == "MetalFX spatial, Performance (2.0x); temporal scaler not supported by 'fake GPU'");
+        }
+        CHECK(r.detail != "done by the upscaler: MetalFX");
+    }
+    cvars.set("r.Upscaler.Mode", "Auto"); // the order of the spec has no MetalFX
+    frame(f);
+    CHECK(info(f.r->upscalers(), "XeSS").active);
+    done(f);
 }
 
 TEST_CASE("upscale pass: states") {
@@ -661,7 +745,8 @@ TEST_CASE("DLSS is probed only when the mode or the host asks for it") {
     CHECK(info(all, "XeSS").available);
     CHECK(info(all, "FSR1").available);
     CHECK(info(all, "FSR1").provider == "FSR 1.0.2");
-    CHECK(info(all, "MetalFX").reason == "MetalFX exists only on Apple platforms");
+    CHECK(info(all, "MetalFX").reason == // none of the three fakes answers for it
+          (g_desc.backend == eng::rhi::Backend::Metal ? "not checked" : "MetalFX exists only on Apple platforms"));
     cvars.set("r.Upscaler.Mode", "FSR1");
     frame(f);
     cvars.set("r.Upscaler.Mode", "FSR");
@@ -848,6 +933,10 @@ TEST_CASE("mip bias: 0 makes the samplers of today") {
 }
 
 TEST_CASE("mip bias: on the device, with MASK materials and shadows") {
+    if (g_desc.backend == eng::rhi::Backend::Metal && !eng::rhi::test::metalSamplerBias()) {
+        MESSAGE("NOT RUN: no MTLSamplerDescriptor.lodBias before macOS 26");
+        return;
+    }
     Device dev;
     DirectScene scene(*dev.d, sample("AlphaBlendModeTest"));
     scene.settings.forceHdr = true;

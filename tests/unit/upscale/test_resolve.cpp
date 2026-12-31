@@ -3,6 +3,7 @@
 #include "settings/Scalability.h"
 #include "upscale/Resolve.h"
 #include "upscale/Upscaler.h"
+#include "upscale/metalfx/MetalFxUpscaler.h"
 
 #include <doctest/doctest.h>
 
@@ -94,6 +95,8 @@ TEST_CASE("mip bias") {
     CHECK(mipBias(Kind::Xess, {2560, 1440}, {2560, 1440}) == 0.0f);
     CHECK(mipBias(Kind::Xess, {2560, 1440}, {1280, 720}) == 0.0f); // never above 0
     CHECK(mipBias(Kind::None, {1280, 720}, {2560, 1440}) == 0.0f); // no upscaler, no bias
+    CHECK(mipBias(Kind::MetalFx, {1280, 720}, {2560, 1440}) == doctest::Approx(-2.0f)); // temporal
+    CHECK(mipBias(Kind::MetalFx, {1280, 720}, {2560, 1440}, true) == doctest::Approx(-1.0f)); // spatial
 }
 
 TEST_CASE("every value of the cvars parses") {
@@ -217,6 +220,7 @@ TEST_CASE("status table: what the device alone rules out") {
         CHECK(why(Kind::Dlss, caps(b, 2, true)) == "software rasterizer");
         CHECK(why(Kind::Xess, caps(b, 2, true)) == (d3d11 ? "XeSS on D3D11 needs an Intel Arc GPU" : "software rasterizer"));
     }
+    CHECK(why(Kind::MetalFx, caps(Backend::Metal)) == ""); // go on with the device
     CHECK(why(Kind::Fsr1, caps(Backend::D3D11, 0)) == "");
     CHECK(why(Kind::Dlss, caps(Backend::D3D11, 0)) == "DLSS needs feature level 11_0");
     CHECK(why(Kind::Dlss, caps(Backend::D3D11, 0, true)) == "DLSS needs feature level 11_0");
@@ -254,10 +258,51 @@ TEST_CASE("MetalFX is off with the platform reason, FSR1 is on") {
     CHECK(set[size_t(Kind::Fsr1)].provider == "FSR 1.0.2");
 }
 
-TEST_CASE("three providers in every build") {
+// Plan F13 Task 11. No Apple device is needed: the support is a value.
+TEST_CASE("MetalFX: the choice") {
+    struct Row {
+        MetalFxSupport support;
+        bool temporalWanted;
+        MetalFxMode mode;
+        const char* reason;
+    };
+    const char* const kGpu = "Apple Paravirtual device";
+    const Row rows[] = {
+        {{false, false, false, ""}, true, MetalFxMode::Off, "OFF: MetalFX exists only on Apple platforms"},
+        {{true, false, false, kGpu}, true, MetalFxMode::Off,
+         "OFF: MTLFXSpatialScalerDescriptor supportsDevice is false on 'Apple Paravirtual device'"},
+        {{true, true, false, kGpu}, true, MetalFxMode::Spatial,
+         "FALLBACK: spatial; temporal scaler not supported by 'Apple Paravirtual device'"},
+        {{true, true, true, "Apple M1"}, true, MetalFxMode::Temporal, ""},
+        // Spatial asked for: the temporal one does not matter, and it is no stand-in.
+        {{true, true, false, kGpu}, false, MetalFxMode::Spatial, ""},
+        {{true, true, true, "Apple M1"}, false, MetalFxMode::Spatial, ""},
+        {{true, false, true, "Apple M1"}, false, MetalFxMode::Off,
+         "OFF: MTLFXSpatialScalerDescriptor supportsDevice is false on 'Apple M1'"},
+        {{true, false, true, "Apple M1"}, true, MetalFxMode::Temporal, ""},
+    };
+    for (size_t i = 0; i < std::size(rows); ++i) {
+        CAPTURE(i);
+        const Row& row = rows[i];
+        const MetalFxChoice c = chooseMetalFx(row.support, row.temporalWanted);
+        CHECK(int(c.mode) == int(row.mode));
+        CHECK(c.reason == row.reason);
+        const Status s = metalFxStatus(row.support, row.temporalWanted); // the same for the status of the provider
+        CHECK(s.available == (row.mode != MetalFxMode::Off));
+        CHECK(s.spatial == (row.mode == MetalFxMode::Spatial));
+        CHECK(s.provider == (row.mode == MetalFxMode::Off ? "" : s.spatial ? "MetalFX spatial" : "MetalFX temporal"));
+        CHECK((s.reason.empty() ? s.fallback.empty() ? "" : "FALLBACK: spatial; " + s.fallback : "OFF: " + s.reason) == row.reason);
+    }
+}
+
+TEST_CASE("three providers in every build, on Apple MetalFX as well") {
     const auto all = providers();
-    REQUIRE(all.size() == 3);
+#if defined(ENG_RHI_HAS_METAL)
+    const Kind kinds[] = {Kind::Fsr, Kind::Dlss, Kind::Xess, Kind::MetalFx};
+#else
     const Kind kinds[] = {Kind::Fsr, Kind::Dlss, Kind::Xess};
+#endif
+    REQUIRE(all.size() == std::size(kinds));
     for (size_t i = 0; i < all.size(); ++i) {
         CHECK(all[i].kind == kinds[i]);
         CHECK(all[i].probe != nullptr);
@@ -267,13 +312,13 @@ TEST_CASE("three providers in every build") {
 }
 
 #if ENG_TEST_NO_UPSCALER_SDK // tests/unit/upscale/CMakeLists.txt
-TEST_CASE("built without SDKs: three providers, three reasons") {
+TEST_CASE("built without SDKs: three reasons") {
     test::FakeDevice device;
     const std::pair<Kind, std::string> want[] = {{Kind::Fsr, "built without the AMD FSR SDK"},
                                                  {Kind::Dlss, "built without the NVIDIA DLSS SDK"},
                                                  {Kind::Xess, "built without the Intel XeSS SDK"}};
     const StatusSet set = probeAll(device, {});
-    REQUIRE(providers().size() == std::size(want));
+    REQUIRE(providers().size() >= std::size(want));
     for (size_t i = 0; i < std::size(want); ++i) {
         const auto& [kind, text] = want[i];
         const Provider& p = providers()[i];
