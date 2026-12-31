@@ -13,6 +13,7 @@
 #include <engine/Renderer.h>
 
 #include <charconv>
+#include <clocale>
 #include <cmath>
 #include <cstdlib>
 #include <expected>
@@ -24,9 +25,7 @@
 #include <vector>
 
 #if defined(__APPLE__)
-#include <xlocale.h>
-#else
-#include <locale.h>
+#include <xlocale.h> // strtod_l
 #endif
 
 namespace eng {

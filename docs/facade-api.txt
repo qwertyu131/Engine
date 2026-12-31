@@ -140,6 +140,7 @@ eng::PickHit: float distance = 0.0f;
 [engine/LayerSpec.h]
 #include <engine/Renderer.h>
 #include <charconv>
+#include <clocale>
 #include <cmath>
 #include <cstdlib>
 #include <expected>
@@ -151,8 +152,6 @@ eng::PickHit: float distance = 0.0f;
 #include <vector>
 #if defined(__APPLE__)
 #include <xlocale.h>
-#else
-#include <locale.h>
 #endif
 eng: struct LayerSpec
 eng::LayerSpec: std::string anim;

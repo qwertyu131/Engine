@@ -59,6 +59,8 @@ class InstallChecks(unittest.TestCase):
             (include / "engine" / "A.h").write_text("#include <engine/B.h>\n#include <vector>\n", encoding="utf-8")
             (include / "engine" / "B.h").write_text('#include "core/Log.h"\n', encoding="utf-8")
             self.assertEqual(self.ri.header_errors(include), ["engine/B.h: #include core/Log.h is not installed"])
+            (include / "engine" / "B.h").write_text("#if defined(__APPLE__)\n#include <xlocale.h>\n#endif\n#include <volk.h>\n", encoding="utf-8")
+            self.assertEqual(self.ri.header_errors(include), ["engine/B.h: #include volk.h is not installed"])
 
     def test_a_file_of_an_upscaler_sdk_fails(self):
         lock = json.loads((REPO / "scripts" / "upscaler_sdks.lock.json").read_text(encoding="utf-8"))

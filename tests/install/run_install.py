@@ -93,6 +93,9 @@ def expected_files(repo: Path, entries: list[dict]) -> set[str]:
     return files
 
 
+SYSTEM_HEADERS = {"xlocale.h"}  # of an operating system, behind its #if: macOS (LayerSpec.h)
+
+
 def header_errors(include: Path) -> list[str]:
     """Includes of installed headers that a user of the install could not resolve."""
     errors = []
@@ -100,7 +103,7 @@ def header_errors(include: Path) -> list[str]:
         for kind, name in INCLUDE.findall(h.read_text(encoding="utf-8")):
             if h.parent == include: # Dear ImGui: its optional user headers are inside #ifdef
                 continue
-            standard = kind == "<" and "/" not in name and "." not in name
+            standard = kind == "<" and ("/" not in name and "." not in name or name in SYSTEM_HEADERS)
             beside = kind == '"' and (h.parent / name).is_file()
             if not standard and not beside and not (include / name).is_file():
                 errors.append(f"{h.relative_to(include).as_posix()}: #include {name} is not installed")
