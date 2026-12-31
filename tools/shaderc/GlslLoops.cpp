@@ -46,7 +46,7 @@ std::vector<Loop> findLoops(const std::vector<std::string>& lines) {
             scope.isSwitch = head.starts_with("switch (");
             if (head == "do" || head.starts_with("for (") || head.starts_with("while (")) {
                 scope.loop = loops.size();
-                loops.push_back({.open = i});
+                loops.push_back({.open = i, .breaks = {}});
             }
             scopes.push_back(scope);
         } else if (s.starts_with("}") && !scopes.empty()) {
