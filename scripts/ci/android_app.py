@@ -304,16 +304,19 @@ class Phone:
         while True:
             xml = self.sh(f"rm -f /data/local/tmp/ui.xml; uiautomator dump {windows}/data/local/tmp/ui.xml 2>&1 ; "
                           "cat /data/local/tmp/ui.xml", check=False, timeout=60)
-            at = element(xml, *texts)
-            if not at and self.sdk < 30 and "eng.viewer" in self.sh("dumpsys window windows | grep mCurrentFocus", check=False):
-                at = logged_button(self.log(), *texts)
+            at, focus = element(xml, *texts), ""
+            if not at and self.sdk < 30:
+                focus = self.sh("dumpsys window | grep mCurrentFocus", check=False)
+                if PACKAGE in focus:
+                    at = logged_button(self.log(), *texts)
             if at:
                 self.sh(f"input tap {at[0]} {at[1]}")
                 return
             if time.monotonic() > end:
                 self.picture("no-element")
                 raise Failed(f"nothing on the screen says {' or '.join(texts)}: " + ", ".join(
-                    t for t in re.findall(r'(?:text|content-desc)="([^"]+)"', xml)) + f"; uiautomator: {xml[:300]}")
+                    t for t in re.findall(r'(?:text|content-desc)="([^"]+)"', xml)) + 
+                    f"; uiautomator: {xml[:300]}; focus: {focus.strip()}; buttons: {re.findall(r'viewer: button .*', self.log())[-2:]}")
             time.sleep(0.5)
 
     def dpi(self):
