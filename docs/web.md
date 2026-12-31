@@ -4,7 +4,18 @@ The engine libraries compile to WebAssembly with a pinned Emscripten (plan F10 T
 WebGL2 backend run in Firefox (their tests, Task 12b), and `headless` renders there with WebGPU (Tasks 13 and 15). The
 renderer runs natively on OpenGL ES 3.2 and on 3.0, the version of WebGL2 (Task 13-G: `headless --backend gles --gles-version 300`),
 and `headless --backend webgl2` renders in Firefox.
-Open: the time to the first frame on WebGL2 (`ToyCar` 130 s, WebGPU 5 s; plan F10, decision D9) and the browser viewer (Task 16).
+Open: the browser viewer (Task 16).
+
+## Time to the first frame
+
+`ToyCar`, 512 x 512, Release, Firefox 162 headless with a new profile, RTX 3070 Ti, from the start of the page to the PNG (plan F10 Task 14b,
+three runs): **WebGPU 4.9 to 5.0 s, WebGL2 18.3 to 18.6 s**. The target of 10 s is missed on WebGL2. About 16 s are the links of two
+programs: Firefox compiles GLSL ES through ANGLE to D3D11 and links one program after the other (no `KHR_parallel_shader_compile`). One
+lit program takes about 3 s without extensions, 6 s with clearcoat, sheen, specular, iridescence or anisotropy (LAYER), 9 s with transmission,
+volume or diffuse transmission (TRANS), 15 s with both. A scene pays once per kind of material that it has.
+
+An `.hdr` environment is filtered on the GPU (`ibl` in the log: 0.8 s). A WebGL2 context without `EXT_color_buffer_float` filters it on one CPU
+thread, 111 s for the default environment; the log and the capability row `IBL` say so.
 
 ## Tools
 
