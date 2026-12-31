@@ -22,6 +22,9 @@ which refuses a version that is too low. `tests/unit/scripts/test_facade_api.py`
 on and off without closing the microphone. `Capture::appliedProcessing()` can therefore change while a capture runs. The cvars
 `au.Mic.EchoCancellation`, `au.Mic.NoiseSuppression` and `au.Mic.AutoGain` do the same. Nothing was removed.
 
+With plan F17 Task 12 the library is built for iOS too, without a change of its interface: `DeviceState::Suspended` also stands for an
+interruption, and `MicPermission::UsageDescriptionMissing` comes there as on macOS.
+
 ## 0.10.0 (plan F17 Task 12): macOS
 
 `MicPermission::UsageDescriptionMissing`: the program has no `NSMicrophoneUsageDescription` in its `Info.plist`, so it can neither ask

@@ -2,7 +2,7 @@
 
 A separate, optional library: playback, mixing, effects, 3D sound, offline rendering and the microphone. The renderer does not
 need it, and it does not need the renderer. Headers: `<engine/audio/*.h>`, namespace `eng::audio`, CMake target `engine::audio`,
-option `ENG_AUDIO` (ON on Windows and in the presets `linux-clang`, `macos-clang` and those of the web, OFF elsewhere until that
+option `ENG_AUDIO` (ON on Windows and in the presets `linux-clang`, `macos-clang`, `ios` and those of the web, OFF elsewhere until that
 part is built). Version 0.11.0
 (`<engine/audio/Version.h>`), counted apart from the renderer facade.
 
@@ -190,7 +190,7 @@ applies.
 |---|---|---|
 | Windows | `Granted`, `Denied`, `Restricted` or `Unknown`. There is no prompt for desktop programs, only the switch "Let desktop apps access your microphone" | nothing; when it is denied, offer the page `ms-settings:privacy-microphone` |
 | macOS | `NotAsked`, or `UsageDescriptionMissing`: see below | `NSMicrophoneUsageDescription` in `Info.plist`; with the hardened runtime also the entitlement `com.apple.security.device.audio-input` |
-| iOS (not built yet) | `NotAsked` | `NSMicrophoneUsageDescription` in `Info.plist` |
+| iOS | `NotAsked`, or `UsageDescriptionMissing` as on macOS | `NSMicrophoneUsageDescription` in `Info.plist` |
 | Android (not built yet) | `NotAsked` | `<uses-permission android:name="android.permission.RECORD_AUDIO"/>` in the manifest, and pass on the answer of the Activity |
 | Web | `NotAsked`, `Granted`, `Denied`; a browser that does not tell gives `NotAsked` until `requestMicrophone` has run, then `Granted`, `Denied` or `Unknown`; without https `Unknown` | serve the page by https or from localhost; start sound and ask for the microphone from a click: see "In a browser" |
 | Linux | `NotRequired` | nothing |
@@ -209,6 +209,26 @@ devices of miniaudio. **Not verified,** because no Mac was used: real devices, t
 terminal), and all of Core Audio, which is compiled and linked but has not run. One case to look at: miniaudio says that Core Audio can
 report a stop during an interruption, or after sleep and wake. The library takes it for a lost device: the sound opens its output again,
 but a capture ends with `DeviceLost`, and the host has to open it once more.
+
+**iOS.** The library sets the category of the app's `AVAudioSession`: `Playback`, and `PlayAndRecord` only while a microphone is
+open. The program must not set another one while an `Audio` with a device lives. With `Playback` the sound goes on when the ring switch is
+on silent. Other apps are silent meanwhile; `suspend` lets them go on, so call it when the app goes to the background and `resume` when it
+comes back, unless the program has the background mode for audio.
+
+- The system chooses the devices. The lists have only the devices in use, none marked as the default, and a microphone only while one is
+  open; `setOutputDevice` has no effect on the route. A `CaptureDesc::device` that is not in use gives `NoDevice`. When headphones come
+  or go the sound moves at once, with `OutputChanged`. A capture whose microphone changes that way ends with `DeviceLost`.
+- With an open microphone, headphones without a wire keep the sound; their own microphone is not used, because the system would lower
+  the sound to the quality of a phone call.
+- **An interruption** (a phone call, another app): the state is `Suspended`, `clock()` stands still, and a capture ends with
+  `CaptureFailed` and `DeviceLost`; its file is closed and complete. `openCapture` gives `DeviceBusy` until it is over. Then the sound goes
+  on by itself; the microphone stays closed until the host opens it. The system does not always say that an interruption is over. So the
+  library tries again when the app comes to the front, and in `resume()`.
+
+The library is compiled and linked for iPhone, iPad and the simulator (iOS 16.3 or later), and `apps/ios_smoke` starts with it in the
+simulator and reads the state of a silent engine. The rules above are tested with a scripted session on the silent devices of miniaudio.
+**Not verified,** because no iPhone or iPad was used: the session itself, the prompt, real devices, a real interruption. There is no
+echo cancellation or HRTF build for iOS that was tried.
 
 **Linux.** The library looks for PulseAudio, ALSA and JACK, in this order, when the program runs, so a build needs none of their
 packages. It passes in CI without a sound device, on the silent devices of miniaudio. There `audio_lab --list-devices` also ran with

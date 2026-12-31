@@ -1509,7 +1509,7 @@ using Use = DeviceSession::Use;
 
 // An Audio on miniaudio's Null backend, as on iOS: the lists have the device of the route, and none is the default.
 struct Phone {
-    Phone() {
+    explicit Phone(ma_result answer = MA_SUCCESS) {
         const BlockHardware open("");
         auto created = createSystemBackend({});
         REQUIRE(created);
@@ -1519,13 +1519,14 @@ struct Phone {
         system->add(ma_device_type_capture, "Microphone", false, "mic");
         auto s = std::make_unique<ScriptedSession>();
         session = s.get();
+        session->answer = answer;
         useSession(*backend, std::move(s));
         usePermission(*backend, std::make_unique<ScriptedPermission>());
         auto made = createWithBackend({.bufferMs = 5}, std::move(*created), false);
         REQUIRE(made);
         audio = std::move(*made);
-        CHECK(audio->state() == DeviceState::Running);
-        CHECK(session->active);
+        CHECK(audio->state() == (answer == MA_SUCCESS ? DeviceState::Running : DeviceState::NoDevice));
+        CHECK(session->active == (answer == MA_SUCCESS));
     }
     bool plays() { // the clock is that of the device
         const uint64_t at = audio->clock();
@@ -1738,6 +1739,16 @@ TEST_CASE("iOS: after an interruption the output does not open") {
     refuse = false;
     updates(audio, 200); // more than a poll of the list
     CHECK(audio.state() == DeviceState::Running);
+    CHECK(phone.plays());
+}
+
+TEST_CASE("iOS: the program starts during a phone call") { // the system tells no beginning of it
+    Phone phone(MA_BUSY);
+    updates(*phone.audio, 130);
+    CHECK(phone.audio->state() == DeviceState::NoDevice);
+    phone.session->answer = MA_SUCCESS;
+    updates(*phone.audio, 200); // more than a poll of the list
+    CHECK(phone.audio->state() == DeviceState::Running);
     CHECK(phone.plays());
 }
 
