@@ -111,12 +111,16 @@ Result<GpuIbl> upload(rhi::IDevice& dev, const Cube& specular, const Cube& irrad
                       uint32_t lutResolution, uint32_t mipCount, bool copySrc = false, const SheenData* sheen = nullptr);
 // GPU path: runs the passes on `dev` (submits and waits). copySrc adds TextureUsage::CopySrc (tests read back). `sheen`
 // (plan F6 Task 5) also runs cubeMapToSheen and sampleCharlieLut.
+// `texels`: + the texels of the two tables (read back from the device), for uploadIblLut.
+struct LutTexels {
+    std::vector<float> ggx, charlie; // RGBA as GpuIbl::lut and charlieLut
+};
 Result<GpuIbl> buildGpu(rhi::IDevice& dev, const std::filesystem::path& shaderDir, const Panorama& pano,
-                        const Params& p, bool copySrc = false, bool sheen = false);
+                        const Params& p, bool copySrc = false, bool sheen = false, LutTexels* texels = nullptr);
 // CPU path, cached per process by (file, Params): the T0 renderer reuses it across scenes. `sheen`: + the CPU Charlie
 // cube and LUT (cached too, computed on the first request).
 Result<GpuIbl> buildCpu(rhi::IDevice& dev, const std::filesystem::path& hdr, const Params& p, bool copySrc = false,
-                        bool sheen = false);
+                        bool sheen = false, LutTexels* texels = nullptr);
 
 void destroy(rhi::IDevice& dev, GpuIbl& ibl);
 
@@ -129,6 +133,16 @@ struct SheenELut {
     std::vector<uint8_t> rgba8;
 };
 Result<SheenELut> sheenELut(std::span<const uint8_t> png);
+// Plan F10 Task 14 (shaders/pbr/material_slots.hlsli iblLutTexture): the three tables in one texture of one level, texel =
+// (GGX.r, GGX.g, Charlie, sheen E). It has the size of the largest table; the others are read with a bilinear filter, so a
+// table of that size keeps its values. `size`: the edge of ggx and charlie.
+struct IblLut {
+    uint32_t size = 0;
+    std::vector<float> rgba;
+};
+IblLut packLuts(const LutTexels& luts, uint32_t size, const SheenELut& sheenE);
+Result<rhi::TextureHandle> uploadIblLut(rhi::IDevice& dev, const LutTexels& luts, uint32_t size, const SheenELut& sheenE,
+                                        bool copySrc = false);
 // The embedded file (generated at build from engine/renderer/data/lut_sheen_E.png).
 std::span<const uint8_t> embeddedSheenELutPng();
 

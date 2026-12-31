@@ -115,6 +115,12 @@ struct Texels {
     Texels& operator=(const Texels&) = delete;
 };
 
+float halfToFloat(uint16_t h) {
+    const int e = (h >> 10) & 31, m = h & 1023;
+    const float v = e == 0 ? std::ldexp(float(m), -24) : e == 31 ? (m ? NAN : INFINITY) : std::ldexp(float(1024 + m), e - 25);
+    return (h & 0x8000) != 0 ? -v : v;
+}
+
 TextureUsage usage(bool renderTarget, bool copySrc) {
     TextureUsage u = TextureUsage::Sampled;
     if (renderTarget) {
@@ -222,7 +228,7 @@ Result<GpuIbl> upload(IDevice& dev, const Cube& specular, const Cube& irradiance
 }
 
 Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, const Panorama& pano, const Params& p,
-                        bool copySrc, bool sheen) {
+                        bool copySrc, bool sheen, LutTexels* texels) {
     const Format format = iblFormat(dev.caps());
     const uint32_t size = p.textureSize;
     const uint32_t sourceMips = static_cast<uint32_t>(std::floor(std::log2(double(size)))) + 1u;
@@ -316,7 +322,7 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
     TextureDesc ld;
     ld.width = ld.height = p.lutResolution;
     ld.format = format;
-    ld.usage = usage(true, copySrc);
+    ld.usage = usage(true, copySrc || texels);
     ld.debugName = "IBL GGX LUT";
     auto lut = dev.createTexture(ld);
     if (!lut) {
@@ -493,7 +499,41 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
         destroy(dev, out);
         return std::unexpected(sub.error());
     }
+    const std::pair<TextureHandle, std::vector<float>*> tables[2] = {{out.lut, texels ? &texels->ggx : nullptr},
+                                                                     {out.charlieLut, texels ? &texels->charlie : nullptr}};
+    for (const auto& [texture, to] : tables) {
+        if (!to || !texture) {
+            continue;
+        }
+        auto bytes = dev.readbackSubresource(texture, 0, 0);
+        if (!bytes) {
+            destroy(dev, out);
+            return std::unexpected(bytes.error());
+        }
+        to->resize(size_t(p.lutResolution) * p.lutResolution * 4);
+        if (format == Format::RGBA32_FLOAT) {
+            std::memcpy(to->data(), bytes->data(), bytes->size());
+        } else {
+            for (size_t i = 0; i < to->size(); ++i) {
+                uint16_t h = 0;
+                std::memcpy(&h, bytes->data() + i * sizeof(h), sizeof(h));
+                (*to)[i] = halfToFloat(h);
+            }
+        }
+    }
     return out;
+}
+
+Result<TextureHandle> uploadIblLut(IDevice& dev, const LutTexels& luts, uint32_t size, const SheenELut& sheenE, bool copySrc) {
+    const IblLut lut = packLuts(luts, size, sheenE);
+    TextureDesc td;
+    td.width = td.height = lut.size;
+    td.format = iblFormat(dev.caps());
+    td.usage = usage(false, copySrc);
+    td.debugName = "IBL lookup tables (GGX, Charlie, sheen E)";
+    const Texels texels(td.format, lut.rgba);
+    const SubresourceData init{texels.bytes, 0};
+    return dev.createTexture(td, {&init, 1});
 }
 
 } // namespace eng::renderer::ibl

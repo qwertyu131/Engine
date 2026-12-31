@@ -15,6 +15,7 @@
 //   storage   T1/T2 morph: morphDeltas = [(t * vertexCount + v) * stride + k] (float4), stride 3: k = 0 position,
 //             1 normal, 2 tangent; stride 5 (TEXCOORD / COLOR_0 deltas, plan F4 Task 4): also k = 3 (uv0.xy, uv1.xy),
 //             k = 4 colour.
+#include "MaterialSlots.h"
 #include "Permutation.h"
 #include "RenderSettings.h"
 #include "TextureUpload.h"
@@ -86,7 +87,7 @@ std::string materialClampWarning(int index, uint32_t clamped, float emissiveStre
 // A material whose extension textures share a sampler slot but not the glTF sampler uses the 7 slots as a list of its
 // distinct samplers (extFlags.z = 1), each texture with its own: up to 7 distinct ones with both groups, 5 with LAYER only
 // (11 textures), 4 with TRANS only (all of its textures). Past that a texture gets the first sampler, with a warning.
-inline constexpr uint32_t kExtSlots = 15;
+// kExtSlots: MaterialSlots.h.
 inline constexpr uint32_t kExtSamplers = 7; // clearcoat, sheen, specular, iridescence, anisotropy (+ retroreflection),
                                             // transmission (+ thickness), diffuse transmission
 struct MaterialExtCB {
@@ -122,6 +123,10 @@ MaterialKeyBits materialKeyBits(uint32_t extBits, bool unlit, const MaterialSett
 // MaterialKeyBits from the material and the r.Material.* / r.Transmission.Enable cvars:
 //   layer = any of the LAYER bits set; transmission = any of the TRANS bits set; unlit wins over both (exclusive).
 MaterialKeyBits materialKeyBits(const asset::Material& m, const MaterialSettings& s);
+// Plan F10 Task 14: the texture slots of a material without a device. The handles are numbers: equal ones for the same image in
+// the same colour space, and for samplers with the same values. fitMaterial() works with these for the draws and for the
+// capability rows; GpuMaterial::packed has the real handles in the same way.
+MaterialSlots materialSlots(const asset::ModelData& model, const asset::Material& m);
 
 inline constexpr uint32_t kObjectUnlit = 1u;       // ObjectCB::morphInfo[3] bits (shaders/common/bindings.hlsli)
 inline constexpr uint32_t kObjectNoNormalMap = 2u;
@@ -206,6 +211,11 @@ struct GpuMaterial {
     rhi::BufferHandle extCbuffer;
     std::array<rhi::TextureHandle, kExtSlots> extTextures{};
     std::array<rhi::SamplerHandle, kExtSamplers> extSamplers{};
+    // Plan F10 Task 14: the feature groups of its draws on this device (fitMaterial). With one of them on a device that has
+    // packed slots: the units (one without a texture has the white one, as every binding needs a resource) and their cbuffer.
+    MaterialKeyBits key;
+    PackedMaterial packed;
+    rhi::BufferHandle slotsCbuffer;
     asset::AlphaMode alphaMode = asset::AlphaMode::Opaque;
     bool doubleSided = false;
 };

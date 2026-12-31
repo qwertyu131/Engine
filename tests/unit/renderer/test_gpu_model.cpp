@@ -8,6 +8,7 @@
 //   mips         the levels of a decoded image: 2 x 2 box, colour averaged in linear light, byte for byte.
 //   mipmapping   a glTF sampler without mipmapping reads level 0 of a texture that has more levels.
 //   uv sets      TEXCOORD_2 / 3 (and their morph deltas) in the shader's two UV inputs.
+//   units        plan F10 Task 14: the units and the cbuffer of a material whose key has packed slots.
 //   samplers     the sampler of each extension texture: one per extension while they agree, else one per distinct sampler.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "asset/ModelData.h"
@@ -41,9 +42,10 @@ public:
     std::map<uint64_t, rhi::TextureDesc> textures;
     std::map<uint64_t, rhi::SamplerDesc> samplers;
 
-    RecordingDevice() {
-        caps_.backend = rhi::Backend::Vulkan;
-        caps_.tier = 2;
+    explicit RecordingDevice(rhi::Backend backend = rhi::Backend::Vulkan) {
+        caps_.backend = backend;
+        caps_.tier = backend == rhi::Backend::Vulkan ? 2 : 1;
+        caps_.maxBindingsPerStage.sampler = 16;
         caps_.maxSamplerAnisotropy = 16;
     }
     const rhi::DeviceCaps& caps() const override { return caps_; }
@@ -122,8 +124,9 @@ struct Built {
     }
 };
 
-Built build(const asset::ModelData& m, int variant = -1) {
+Built build(const asset::ModelData& m, int variant = -1, rhi::Backend backend = rhi::Backend::Vulkan) {
     Built b;
+    b.dev = std::make_unique<RecordingDevice>(backend);
     auto r = GpuModel::create(*b.dev, m, b.diags, variant);
     REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
     b.gpu = std::move(*r);
@@ -429,6 +432,55 @@ TEST_CASE("the mips of a decoded image equal their definition byte for byte") {
             CHECK(data->levels.back().size() == 4);
         }
     }
+}
+
+TEST_CASE("units: a LAYER material on a target with packed slots") {
+    asset::ModelData m = quadModel(2);
+    m.samplers.resize(3);
+    m.samplers[1].wrapS = m.samplers[2].wrapS = asset::Wrap::ClampToEdge; // 0: the glTF default
+    asset::Material& mat = m.materials[0];
+    const auto ref = [](int sampler) {
+        asset::TextureRef t;
+        t.image = 0;
+        t.sampler = sampler;
+        return t;
+    };
+    mat.metallicRoughness = ref(-1);
+    mat.occlusion = ref(0);
+    mat.clearcoat.emplace();
+    mat.clearcoat->texture = ref(1);
+    mat.clearcoat->roughnessTexture = ref(2);
+    mat.transmission.emplace();
+    mat.transmission->texture = ref(1);
+    for (const rhi::Backend backend : {rhi::Backend::WebGPU, rhi::Backend::GLES}) {
+        const Built b = build(m, -1, backend);
+        const GpuMaterial& g = b.gpu->material(0);
+        CHECK(g.key.layer);
+        CHECK(g.key.transmission);
+        CHECK(g.packed.used == 2);
+        MaterialSlotsCB cb{};
+        const std::vector<std::byte>& bytes = b.dev->buffers.at(g.slotsCbuffer.id);
+        REQUIRE(bytes.size() == sizeof(cb));
+        std::memcpy(&cb, bytes.data(), sizeof(cb));
+        CHECK(cb.slotUnits[0][0] == 254); // base colour
+        CHECK(cb.slotUnits[0][1] == 0);
+        CHECK(cb.slotUnits[0][2] == 255); // normal
+        CHECK(cb.slotUnits[0][3] == 0);   // the same image, the same sampler values
+        CHECK(cb.slotUnits[1][1] == 1);   // clearcoat
+        CHECK(cb.slotUnits[1][2] == 1);
+        CHECK(cb.slotUnits[3][3] == 1);   // transmission
+        CHECK((g.packed.units[0].first == g.textures[1]));
+        CHECK((b.dev->samplers.at(g.packed.units[0].second.id).addressU == rhi::AddressMode::Repeat));
+        CHECK((b.dev->samplers.at(g.packed.units[1].second.id).addressU == rhi::AddressMode::ClampToEdge));
+        for (uint32_t u = 2; u < kMaterialUnits; ++u) { // every binding has a resource: the white texel
+            CHECK((g.packed.units[u].first == g.textures[0]));
+            CHECK(b.dev->samplers.contains(g.packed.units[u].second.id));
+        }
+        CHECK_FALSE(b.gpu->material(1).slotsCbuffer); // a base material
+    }
+    const Built b = build(m);
+    CHECK(b.gpu->material(0).key.layer);
+    CHECK_FALSE(b.gpu->material(0).slotsCbuffer);
 }
 
 } // TEST_SUITE

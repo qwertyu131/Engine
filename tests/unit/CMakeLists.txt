@@ -612,6 +612,20 @@ if(TARGET shaders)
     add_test(NAME unit.renderer.gpu_model COMMAND renderer_gpu_model_tests --no-version=true)
     set_tests_properties(unit.renderer.gpu_model PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
+    # Plan F10 Task 14: the texture units of a material, and the lookup tables in one texture. No GPU. One case loads every
+    # file of the glTF-Sample-Assets on 6 threads.
+    add_executable(renderer_material_slots_tests renderer/test_material_slots.cpp)
+    target_link_libraries(renderer_material_slots_tests PRIVATE engine::renderer engine::asset engine::rhi doctest::doctest)
+    target_compile_definitions(renderer_material_slots_tests PRIVATE
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    if(MSVC)
+        target_compile_options(renderer_material_slots_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    add_test(NAME unit.renderer.material_slots COMMAND renderer_material_slots_tests --no-version=true)
+    set_tests_properties(unit.renderer.material_slots PROPERTIES
+        PROCESSORS 6 TIMEOUT 3600
+        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+
     # Plan F6 Task 3: KHR_node_visibility, EXT_mesh_gpu_instancing and emissive strength through the facade (its own
     # process: cvars at Console). ctest unit.renderer.scene_ext.<backend> (vulkan, d3d11, d3d12).
     add_executable(renderer_scene_ext_tests renderer/test_scene_extensions.cpp renderer/FacadeTestUtil.h
@@ -967,6 +981,36 @@ if(TARGET shaders)
                 FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
         endif()
     endforeach()
+
+    # Plan F10 Task 14: LAYER and TRANS materials with packed slots against D3D11. ctest unit.renderer.packed_materials.<backend>.
+    if(ENG_RHI_D3D11 AND (ENG_RHI_WEBGPU OR ENG_RHI_GLES))
+        add_executable(renderer_packed_materials_tests renderer/test_packed_materials.cpp renderer/FacadeTestUtil.h
+            common/CrashReport.h common/CrashReport.cpp)
+        target_link_libraries(renderer_packed_materials_tests PRIVATE renderer_test_teardown engine::facade golden_core
+            nlohmann_json::nlohmann_json doctest::doctest)
+        target_compile_definitions(renderer_packed_materials_tests PRIVATE
+            ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+            ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+            ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+        add_dependencies(renderer_packed_materials_tests shaders)
+        if(MSVC)
+            target_compile_options(renderer_packed_materials_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+        endif()
+        set(_packed ${eng_web_test_backends})
+        if(ENG_RHI_GLES)
+            list(APPEND _packed gles-es300)
+        endif()
+        foreach(b IN LISTS _packed)
+            add_test(NAME unit.renderer.packed_materials.${b}
+                     COMMAND renderer_packed_materials_tests --backend=${b} --no-version=true)
+            set_tests_properties(unit.renderer.packed_materials.${b} PROPERTIES
+                SKIP_RETURN_CODE 77 TIMEOUT 3600
+                FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        endforeach()
+        if(TEST unit.renderer.packed_materials.gles-es300)
+            set_tests_properties(unit.renderer.packed_materials.gles-es300 PROPERTIES PROCESSORS 4) # T0: the CPU IBL
+        endif()
+    endif()
 
     # Plan F6b Task 4: the GPU radix sort and the GPU sort keys (engine internals). ctest unit.renderer.splat_sort.<backend>.
     add_executable(renderer_splat_sort_tests renderer/test_splat_sort.cpp common/CrashReport.h common/CrashReport.cpp)

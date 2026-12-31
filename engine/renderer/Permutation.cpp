@@ -93,25 +93,10 @@ uint32_t pbrSamplerBudget(const MaterialKeyBits& material) {
     return 8u + (material.layer ? 5u : 0u) + (material.transmission ? (material.layer ? 3u : 5u) : 0u);
 }
 
-bool packedMaterialSlots(rhi::Backend backend) {
-    return backend == rhi::Backend::WebGPU || backend == rhi::Backend::GLES;
-}
-
-std::string packedGroupDrop(std::string_view group) {
-    return std::format("base PBR: {} group dropped (packed material slots, from plan F10 Task 14)", group);
-}
-
 MaterialKeyBits fitMaterialBindings(MaterialKeyBits material, const rhi::DeviceCaps& caps, std::string* why) {
     const uint32_t limit = caps.maxBindingsPerStage.sampler;
     if (why) {
         why->clear();
-    }
-    if (packedMaterialSlots(caps.backend)) {
-        if (why && (material.layer || material.transmission)) {
-            *why = packedGroupDrop(material.layer ? "LAYER" : "TRANS");
-        }
-        material.layer = material.transmission = false;
-        return material;
     }
     for (const bool layerFirst : {true, false}) {
         const uint32_t need = pbrSamplerBudget(material);

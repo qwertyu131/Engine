@@ -258,25 +258,31 @@ const MaterialExtRow* materialExtRow(std::string_view id) {
     return nullptr;
 }
 
-// The group-drop text of `group` for an asset (the binding budget, Permutation.h fitMaterialBindings). Plan F6 Task 4
+// The group-drop text of `group` for an asset (the binding budget, MaterialSlots.h fitMaterial). Plan F6 Task 4
 // review: each drawn material's key (AssetUsage::materialExtensions, the r.Material.* / r.Transmission.Enable switches
-// applied by materialKeyBits) is fitted as the draws fit it (Passes.cpp), so the row says FALLBACK exactly when some
-// draw's key drops the group; the text gives the largest such key's sampler count. Empty: every draw keeps the group.
+// applied by materialKeyBits) is fitted as the draws fit it (GpuModel.cpp), so the row says FALLBACK exactly when some
+// draw's key drops the group; the text gives the largest such key's sampler count, or its count of distinct textures where the slots are packed (plan F10 Task 14). Empty: every draw keeps the group.
 std::string groupDrop(Group group, const ResolveInput& in) {
-    if (group == Group::None) {
+    if (group == Group::None || !in.usage) {
         return {};
-    }
-    const bool packed = packedMaterialSlots(in.caps.backend); // plan F10 Task 13: no draw has the group, whatever the asset
-    const std::string packedDrop = packed ? packedGroupDrop(group == Group::Layer ? "LAYER" : "TRANS") : std::string();
-    if (!in.usage) {
-        return packedDrop;
     }
     const MaterialSettings s = materialSettings();
     const uint32_t limit = in.caps.maxBindingsPerStage.sampler;
     uint32_t worst = 0; // the sampler count of the largest key that drops `group` (0: none)
-    for (const uint32_t bits : in.usage->materialExtensions) {
+    MaterialFit packedDrop; // the packed material with the most textures that drops `group`
+    for (size_t i = 0; i < in.usage->materialExtensions.size(); ++i) {
+        const uint32_t bits = in.usage->materialExtensions[i];
         const MaterialKeyBits want = materialKeyBits(bits & ~kUsageUnlit, (bits & kUsageUnlit) != 0, s);
-        const MaterialKeyBits kept = fitMaterialBindings(want, in.caps, nullptr);
+        const MaterialSlots& slots = i < in.usage->materialTextures.size() ? in.usage->materialTextures[i] : emptySlots();
+        MaterialFit fit = fitMaterial(want, slots, bits & materialExtSwitches(s), in.caps);
+        const MaterialKeyBits kept = fit.key;
+        const bool drops = group == Group::Layer ? want.layer && !kept.layer : want.transmission && !kept.transmission;
+        if (hasPackedSlots(in.caps)) {
+            if (drops && fit.distinct > packedDrop.distinct) {
+                packedDrop = std::move(fit);
+            }
+            continue;
+        }
         if (group == Group::Layer && want.layer && !kept.layer) {
             worst = std::max(worst, pbrSamplerBudget(want));
         }
@@ -287,10 +293,7 @@ std::string groupDrop(Group group, const ResolveInput& in) {
         }
     }
     if (worst == 0) {
-        return {};
-    }
-    if (packed) {
-        return packedDrop;
+        return packedDrop.reason;
     }
     return std::format("base PBR: {} group dropped ({} samplers > {})", group == Group::Layer ? "LAYER" : "TRANS",
                        worst, limit);

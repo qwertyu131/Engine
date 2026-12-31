@@ -63,12 +63,8 @@ PermutationKey permutationFor(int tier, const DeformPlan& plan, bool skinned, bo
 // sheen, specular, iridescence, anisotropy), + 3 TRANS (transmission, diffuse transmission, the transmission target; + 2 of
 // the LAYER registers in a key without LAYER, material_ext.hlsli).
 uint32_t pbrSamplerBudget(const MaterialKeyBits& material);
-// Plan F10 Task 13: shaders/pbr/permutations.json builds the LAYER1 and TRANS1 keys of wgsl and GLSL ES with
-// PACKED_MATERIAL_TEXTURES (material_slots.hlsli). The renderer binds these slots from plan F10 Task 14 on; until then no draw
-// on such a backend has one of the two groups.
-bool packedMaterialSlots(rhi::Backend backend);
-std::string packedGroupDrop(std::string_view group); // the text of the rows; `group` = "LAYER" | "TRANS"
-// The groups of `material` a device can bind (none of the two with packedMaterialSlots): while pbrSamplerBudget > caps.maxBindingsPerStage.sampler, LAYER is
+// The groups of `material` a device can bind with one register per texture slot (packed slots: MaterialSlots.h fitMaterial,
+// which callers use for both): while pbrSamplerBudget > caps.maxBindingsPerStage.sampler, LAYER is
 // dropped first, then TRANS. `why` (optional) gets the first drop: "base PBR: <LAYER|TRANS> group dropped (<n>
 // samplers > <limit>)", empty when nothing is dropped.
 MaterialKeyBits fitMaterialBindings(MaterialKeyBits material, const rhi::DeviceCaps& caps, std::string* why);

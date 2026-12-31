@@ -461,7 +461,7 @@ if(ENG_BUILT_RHI_BACKENDS)
 endif()
 
 # Plan F10 Task 13: glTF scenes on native WebGPU (Dawn). Exit 0 also means that the device had no validation error. The default
-# settings, not the F8 pins: TAA, bloom and SSAO run too. ClearCoatTest and TransmissionTest: the base PBR fallback until Task 14.
+# settings, not the F8 pins: TAA, bloom and SSAO run too.
 if(ENG_RHI_WEBGPU AND NOT EMSCRIPTEN)
     set(models "${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
     foreach(t "pbr_spheres=builtin:pbr-spheres=backend webgpu"
@@ -470,8 +470,8 @@ if(ENG_RHI_WEBGPU AND NOT EMSCRIPTEN)
               "MorphStressTest=${models}/MorphStressTest/glTF/MorphStressTest.gltf=feature morph targets: ON (storage buffer)"
               "DamagedHelmet=${models}/DamagedHelmet/glTF/DamagedHelmet.gltf=feature IBL: ON (GPU prefilter)"
               "many_10k=${PROJECT_SOURCE_DIR}/tests/assets/f06b/many_10k.glb=KHR_gaussian_splatting: ON (GPU sort"
-              "ClearCoatTest=${models}/ClearCoatTest/glTF/ClearCoatTest.gltf=KHR_materials_clearcoat: FALLBACK (base PBR: LAYER group dropped"
-              "TransmissionTest=${models}/TransmissionTest/glTF/TransmissionTest.gltf=KHR_materials_transmission: FALLBACK (base PBR: TRANS group dropped")
+              "ClearCoatTest=${models}/ClearCoatTest/glTF/ClearCoatTest.gltf=KHR_materials_clearcoat: ON (shader-only (LAYER group))"
+              "TransmissionTest=${models}/TransmissionTest/glTF/TransmissionTest.gltf=KHR_materials_transmission: ON (transmission pass")
         string(REGEX MATCH "^([^=]+)=([^=]+)=(.+)$" _ "${t}")
         set(name webgpu_${CMAKE_MATCH_1})
         headless_cli_test(${name} 0 EXPECT_IN_OUTPUT "${CMAKE_MATCH_3}" EXPECT_FILE @WORK@/out.png
@@ -493,8 +493,10 @@ if(ENG_RHI_GLES AND NOT EMSCRIPTEN)
               "320_DamagedHelmet=${models}/DamagedHelmet/glTF/DamagedHelmet.gltf=feature IBL: ON (GPU prefilter)"
               "320_many_10k=${f06b_10k}=KHR_gaussian_splatting: ON (GPU sort"
               "320_spot=${spot}=feature clustered lighting: ON"
-              "320_ClearCoatTest=${models}/ClearCoatTest/glTF/ClearCoatTest.gltf=KHR_materials_clearcoat: FALLBACK (base PBR: LAYER group dropped"
-              "320_TransmissionTest=${models}/TransmissionTest/glTF/TransmissionTest.gltf=KHR_materials_transmission: FALLBACK (base PBR: TRANS group dropped"
+              "320_ClearCoatTest=${models}/ClearCoatTest/glTF/ClearCoatTest.gltf=KHR_materials_clearcoat: ON (shader-only (LAYER group))"
+              "320_TransmissionTest=${models}/TransmissionTest/glTF/TransmissionTest.gltf=KHR_materials_transmission: ON (transmission pass"
+              "300_ClearCoatTest=${models}/ClearCoatTest/glTF/ClearCoatTest.gltf=KHR_materials_clearcoat: ON (shader-only (LAYER group))"
+              "300_TransmissionTest=${models}/TransmissionTest/glTF/TransmissionTest.gltf=KHR_materials_transmission: FALLBACK (single-level screen copy"
               "300_pbr_spheres=builtin:pbr-spheres=backend gles"
               "300_BoxTextured=${models}/BoxTextured/glTF/BoxTextured.gltf=feature TAA: FALLBACK (FXAA"
               "300_CesiumMan=${models}/CesiumMan/glTF/CesiumMan.gltf=feature skinning: FALLBACK (uniform array"
