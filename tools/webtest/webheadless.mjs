@@ -23,6 +23,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs as parse } from 'node:util';
 import { closeFirefox, firefoxPath, launchFirefox, MODES, prefsOf, serve } from './launch.mjs';
@@ -156,7 +157,15 @@ class Browser {
     return { skipped: `no hardware adapter for ${this.o.backend} (${reasons.join('; ')})` };
   }
 
-  #guarded(promise, limit) { return Promise.race([promise, this.gone, limit]); }
+  // The end of Firefox also rejects the open call ("Target closed"), and sometimes before 'disconnected': then the reason is
+  // the end of Firefox, if that event comes within 2 s.
+  #guarded(promise, limit) {
+    const call = promise.catch(async (e) => {
+      if (/closed/i.test(e.message)) await Promise.race([this.gone, delay(2000, null, { ref: false })]);
+      throw e;
+    });
+    return Promise.race([call, this.gone, limit]);
+  }
 
   async #page(limit) {
     const page = await this.#guarded(this.firefox.browser.newPage(), limit);
