@@ -36,6 +36,10 @@ class CiAnnotateFailures(unittest.TestCase):
         self.assertEqual(caf.excerpt(log + "a.cpp:9: ERROR: CHECK( a ) is NOT correct!").splitlines()[:2],
                          ["a.cpp:9: ERROR: CHECK( a ) is NOT correct!", "[error] vulkan validation: wanted by the test"])
 
+    def test_the_reason_of_a_metal_assertion_is_kept(self):
+        text = caf.excerpt("a\n-[X endEncoding]:7504: failed assertion `End Encoding Validation\nno draw calls\nsecond\n'\nb\nc")
+        self.assertEqual(text, "-[X endEncoding]:7504: failed assertion `End Encoding Validation\nno draw calls\nsecond\n'")
+
     def test_crash_frames_follow_the_decisive_lines(self):
         self.assertEqual(caf.excerpt("[crash]   #0 a.dll+0x1\nnoise\n[crash] first-chance EXCEPTION at 0x1"),
                          "[crash] first-chance EXCEPTION at 0x1\n[crash]   #0 a.dll+0x1")

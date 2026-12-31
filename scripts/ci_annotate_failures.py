@@ -55,7 +55,14 @@ def failures(root):
 def excerpt(output):
     """The decisive lines, or the end of the output when no line looks decisive; at most MAX_CHARS."""
     lines = [line.rstrip() for line in output.splitlines() if line.strip()]
-    decisive = [line for line in lines if DECISIVE.search(line)]
+    decisive, assertion = [], 0
+    for line in lines:
+        # An assertion of the Metal validation layer gives its reason on the next lines, up to one that is only a quote.
+        assertion = 6 if "failed assertion `" in line and not line.endswith("'") else max(assertion - 1, 0)
+        if assertion or DECISIVE.search(line):
+            decisive.append(line)
+        if line == "'":
+            assertion = 0
     decisive.sort(key=lambda line: line.startswith(("[error]", "[warn]", "[info]")))  # tests of errors log a lot
     decisive += [line for line in lines if CRASH_FRAME.match(line)][:40]
     text = "\n".join(decisive or lines[-20:])
