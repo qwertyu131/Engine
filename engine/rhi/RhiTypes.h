@@ -11,6 +11,7 @@
 //   - readback images are RGBA8, rows top-down.
 #include <engine/rhi/Types.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -181,7 +182,8 @@ struct ReflectedResource {
     bool nonFiltering = false; // sampler used only with unfilterable textures
     // GLSL ES: one entry per texture unit that reads this texture (texture, sampler) pair.
     std::vector<GlslUnit> glslUnits;
-    int32_t glslBlock = -1; // uniform / storage block binding, dense per kind over the whole program; -1 = none
+    uint32_t mslIndex = 0; // msl: buffer, texture or sampler argument index of this stage (an array: its first element)
+    int32_t glslBlock = -1; // uniform block: number within its stage; storage block: binding in the text; -1 = none
 };
 
 struct ReflectedVertexInput {
@@ -193,12 +195,13 @@ struct ReflectedVertexInput {
 struct ShaderReflection {
     ShaderStage stage = ShaderStage::Vertex;
     std::string entry;
-    std::string target; // ShaderTarget::name: spirv | dxbc | dxil | wgsl | glsl-es300 | glsl-es320
+    std::string target; // ShaderTarget::name: spirv | dxbc | dxil | wgsl | glsl-es300 | glsl-es320 | msl
     std::string dxbcPath; // dxbc: "cross" | "direct" (shaderc records it since plan F2 Task 4), else empty
     std::string shaderModel; // dxbc: "4_0" (T0, D3D11 FL10_x) | "5_0" (T1) (plan F2 Task 7), else empty
     uint32_t renderTargets = 0; // pixel shader: highest SV_Target + 1 (D3D11 UAVStartSlot), else 0
     std::vector<ReflectedResource> resources;
     std::vector<ReflectedVertexInput> vertexInputs;
+    std::array<uint32_t, 3> numthreads{}; // msl compute: threads per group, which Metal wants at every dispatch; else zeros
 };
 
 // A compiled shader as ShaderLibrary loads it: blob + parsed reflection.

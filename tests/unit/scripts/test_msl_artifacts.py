@@ -169,5 +169,100 @@ class CheckMetalTest(unittest.TestCase):
         self.assertIn("tool not found: xcrun", err)
 
 
+class LimitsTest(unittest.TestCase):
+    """check_metal.py --limits (plan F13 Task 4): direct binding holds 31 buffers, of which 27..30 stay for vertex
+    buffers, 31 textures and 16 samplers. No Apple tool is needed."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.lib = Path(self.tmp.name) / "msl ç"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def shader(self, *resources: tuple[str, str, int, int], text: str | None = None, name: str = "a", listed: bool = True) -> None:
+        """One output of compile_shaders.py --library; resources = (name, kind, mslIndex, arraySize)."""
+        out = self.lib / name / "msl" / "default"
+        out.mkdir(parents=True, exist_ok=True)
+        arg = {"cbuffer": "buffer", "storage_ro": "buffer", "storage_rw": "buffer"}
+        (out / f"{name}.PSMain.msl.metal").write_text(
+            text if text is not None else "".join(f"{n} [[{arg.get(k, k)}({i})]]\n" for n, k, i, _ in resources),
+            encoding="utf-8")
+        (out / f"{name}.PSMain.msl.refl.json").write_text(json.dumps({"resources": [
+            {"name": n, "kind": k, "arraySize": c, "targetBinding": {"mslIndex": i}} for n, k, i, c in resources]}),
+            encoding="utf-8")
+        summary = self.lib / "summary.json"
+        items = json.loads(summary.read_text(encoding="utf-8"))["items"] if summary.exists() else []
+        item = {"target": "msl", "status": "pendingCi", "output": f"{name}/msl/default/{name}.PSMain.msl.metal"}
+        if listed and item not in items:
+            items.append(item)
+        summary.write_text(json.dumps({"items": items}), encoding="utf-8")
+
+    def limits(self) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = cm.main(["--limits", str(self.lib)], runner=FakeXcrun(missing=True))
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_the_highest_allowed_indices_pass(self) -> None:
+        self.shader(("frame", "cbuffer", 0, 1), ("bones", "storage_ro", 26, 1), ("maps", "texture", 27, 4),
+                    ("s", "sampler", 15, 1))
+        self.shader(name="b")
+        rc, out, err = self.limits()
+        self.assertEqual(rc, 0, err)
+        self.assertIn("check_metal: limits of 2 files: highest buffer 26 of 26 (a.PSMain default), texture 30 of 30 "
+                      "(a.PSMain default), sampler 15 of 15 (a.PSMain default); 0 over a limit or not recorded", out)
+
+    def test_an_index_over_a_limit_is_exit_1(self) -> None:
+        for kind, index, count, want in (("cbuffer", 27, 1, "buffer index 27 > 26"), ("storage_rw", 27, 1, "buffer index 27 > 26"),
+                                         ("texture", 28, 4, "texture index 31 > 30"), ("sampler", 16, 1, "sampler index 16 > 15")):
+            with self.subTest(kind=kind):
+                self.shader(("r", kind, index, count))
+                rc, _, err = self.limits()
+                self.assertEqual(rc, 1)
+                self.assertIn(f"a.PSMain default: {want} (r)", err)
+
+    def test_the_text_and_the_reflection_name_the_same_arguments(self) -> None:
+        # SPIRV-Cross can add buffers of its own (buffer sizes, swizzles). The backend would not bind them.
+        self.shader(("r", "cbuffer", 0, 1), text="a [[buffer(0)]], constant uint* spvBufferSizeConstants [[buffer(25)]]")
+        rc, _, err = self.limits()
+        self.assertEqual(rc, 1)
+        self.assertIn("a.PSMain default: buffer(25) is in the text only", err)
+        self.shader(("r", "cbuffer", 0, 1), ("t", "texture", 1, 1), text="a [[buffer(0)]]")
+        rc, _, err = self.limits()
+        self.assertEqual(rc, 1)
+        self.assertIn("a.PSMain default: texture(1) is in the reflection only", err)
+        # RWTexture: storage_rw in the reflection, a texture argument in MSL.
+        self.shader(("dst", "storage_rw", 0, 1), text="texture2d<float, access::write> dst [[texture(0)]]")
+        self.assertEqual(self.limits()[0], 0)
+
+    def test_a_buffer_and_an_rwtexture_with_the_same_index(self) -> None:
+        # Buffers and textures count separately, so both start at 0.
+        text = "p [[buffer(0)]], texture2d<float, access::write> dst [[texture(0)]]"
+        self.shader(("dst", "storage_rw", 0, 1), ("p", "cbuffer", 0, 1), text=text)
+        self.assertEqual(self.limits()[0], 0, self.limits()[2])
+        self.shader(("dst", "storage_rw", 0, 1), ("p", "cbuffer", 0, 1), text="p [[buffer(0)]]")
+        rc, _, err = self.limits()
+        self.assertEqual(rc, 1)
+        self.assertIn("a.PSMain default: texture(0) is in the reflection only", err)
+
+    def test_only_the_files_of_summary_json_count(self) -> None:
+        self.shader(("r", "cbuffer", 0, 1))
+        self.shader(("old", "cbuffer", 27, 1), name="removed", listed=False)  # of an earlier build
+        rc, out, err = self.limits()
+        self.assertEqual(rc, 0, err)
+        self.assertIn("limits of 1 files", out)
+        (self.lib / "summary.json").unlink()
+        self.assertEqual(self.limits()[0], 2)
+
+    def test_no_files_or_a_missing_reflection_is_exit_2(self) -> None:
+        self.assertEqual(self.limits()[0], 2)
+        self.shader(("r", "cbuffer", 0, 1))
+        next(self.lib.rglob("*.refl.json")).unlink()
+        rc, _, err = self.limits()
+        self.assertEqual(rc, 2)
+        self.assertIn("a.PSMain.msl.refl.json", err)
+
+
 if __name__ == "__main__":
     unittest.main()

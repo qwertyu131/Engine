@@ -26,6 +26,8 @@ cmake --build --preset linux-clang --config Debug
 ctest --preset linux-clang -C Debug --output-on-failure
 ```
 
+Linux needs some packages first, and has X11 and Wayland windows: `docs/linux.md`.
+
 ## Use as a library
 
 ```powershell

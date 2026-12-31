@@ -5,7 +5,7 @@ Usage:
                                       [--golden <exe>] [--shader-dir <dir>] [--script-input]
 
 Input (plan F12 Task 10): on Windows as messages to the viewer's window, on X11 as real input of the X server
-(drive_x11.py), on Wayland (ENG_WINDOW_SYSTEM=wayland) and with --script-input as --script actions of the viewer. The words
+(drive_x11.py), on Wayland (ENG_WINDOW_SYSTEM=wayland), on macOS and with --script-input as --script actions of the viewer. The words
 "posted" and "Win32" below are those of Windows.
 
 Checks:
@@ -13,7 +13,8 @@ Checks:
             the timeout, the screenshot is written under that non-ASCII path with spaces, and its cube centre
             (400, 300) is not the background (51, 51, 51).
     resize  `--script resize --frames 60` exits 0 (validation errors would be exit 4); the log shows every
-            script step with the client size the window really got, including 1x1 and minimised (0x0).
+            script step with the client size the window really got, including 1x1 and minimised (0x0). On macOS the last
+            height may be that of the screen instead of 720.
     ui      two runs with r.Viewer.ShowUI=0 / 1: the probe (200, 18) on the first panel's title bar (fixed
             position, where the cube never is) is the background with the UI off and differs from it with
             the UI on.
@@ -330,6 +331,8 @@ class Win32Driver:
 def _native_driver():
     if sys.platform == "win32":
         return Win32Driver()
+    if sys.platform == "darwin":
+        return None
     spec = importlib.util.spec_from_file_location("drive_x11", Path(__file__).with_name("drive_x11.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -342,7 +345,7 @@ _driver = _native_driver()
 class ScriptDriver:
     """Input without a window (plan F12 Task 10): what a check does while the viewer runs becomes --script actions, before the
     viewer starts. The log lines that the check waits for are looked for when it has ended. For Wayland, where no other
-    client can send input, and for dropped files on Linux."""
+    client can send input, for macOS, where that needs a permission of the user, and for dropped files on Linux."""
     FIRST_FRAME = 5
     PAUSE = 2  # frames between two actions: as wait_frames
 
@@ -359,10 +362,13 @@ class ScriptDriver:
         return True
 
 
-WAYLAND = sys.platform != "win32" and os.environ.get("ENG_WINDOW_SYSTEM") == "wayland"
-NEEDS_WINDOW = {"own_window": "on Wayland nobody but the compositor can find a window or send it input",
-                "compare_window": "the window of --compare is an X11 window"}
-use_script = False  # --script-input, or a Wayland window (main)
+MACOS = sys.platform == "darwin"
+WAYLAND = sys.platform not in ("win32", "darwin") and os.environ.get("ENG_WINDOW_SYSTEM") == "wayland"
+_NO_DRIVER = "on macOS this script cannot find a window or send it input"
+NEEDS_WINDOW = {"own_window": _NO_DRIVER, "compare_window": _NO_DRIVER} if MACOS else {
+    "own_window": "on Wayland nobody but the compositor can find a window or send it input",
+    "compare_window": "the window of --compare is an X11 window"}
+use_script = False  # --script-input, or a window that no driver reaches: Wayland, macOS (main)
 _script: ScriptDriver | None = None  # while run() makes the script of a check
 
 
@@ -563,8 +569,8 @@ def settle(n: int = 5) -> bool:
 def run(cmd: list[str], during=None, env: dict[str, str] | None = None) -> tuple[int | None, str]:
     """Runs the viewer; `during` is called once the viewer logged its first presented frame (it can
     wait for the frame counter, wait_frames, or for a log line, wait_log). With `use_script` it is called before the start
-    and makes a script (ScriptDriver); a log line that it waits for and that never comes is then exit code 1. `env` adds
-    environment variables."""
+    and makes a script (ScriptDriver); a log line that it waits for and that never comes is then exit code 1.
+    `env` adds environment variables."""
     import threading
     script = ScriptDriver() if use_script and during is not None else None
     if script:
@@ -574,8 +580,12 @@ def run(cmd: list[str], during=None, env: dict[str, str] | None = None) -> tuple
             during()
         finally:
             _script = None
+        frames = int(cmd[cmd.index("--frames") + 1]) if "--frames" in cmd else None
+        if frames is not None and script.frame > frames:  # the viewer would drop the last input without a word
+            print(f"FAIL: the script needs {script.frame} frames, the viewer draws {frames}")
+            return 1, ""
         cmd, during = [*cmd, "--script", ";".join(script.actions)], None
-    if _driver.marked_input:
+    if _driver and _driver.marked_input:
         cmd = [cmd[0], "--marked-input", *cmd[1:]]
     print("run:", subprocess.list2cmdline(cmd), flush=True)
     proc = subprocess.Popen(pinned(cmd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
@@ -1930,8 +1940,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--script-input", action="store_true", help="the input of the check goes into --script (ScriptDriver)")
     a = ap.parse_args(argv)
     global use_script
-    use_script = a.script_input or WAYLAND
-    if WAYLAND and a.check in NEEDS_WINDOW:
+    use_script = a.script_input or WAYLAND or MACOS
+    if (WAYLAND or MACOS) and a.check in NEEDS_WINDOW:
         print(f"SKIP: {NEEDS_WINDOW[a.check]}")
         return SKIP
     work = Path(a.work)
@@ -2088,10 +2098,12 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         # A Wayland window does not learn that it is minimised, and nothing can restore it (Window.h).
         minimised = "1x1" if WAYLAND else "0x0"
+        # macOS makes no window higher than the screen (Window.h: the OS may clamp the size).
+        height = next((h for h in re.findall(r"script: client 1280x(\d+)\n", out) if MACOS and 1 < int(h) < 720), "720")
         for needle in ("script: client 800x600", "script: client 1x1", f"script: minimised client {minimised}",
-                       "script: restored", "script: client 1280x720", "validation messages: 0"):
+                       "script: restored", f"script: client 1280x{height}\n", "validation messages: 0"):
             if needle not in out:
-                print(f"FAIL: '{needle}' not in the viewer log")
+                print(f"FAIL: '{needle.strip()}' not in the viewer log")
                 return 1
         return 0
 

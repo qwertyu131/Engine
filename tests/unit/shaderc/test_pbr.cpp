@@ -302,10 +302,10 @@ TEST_CASE("pbr: compiling the same source + defines twice is byte-identical on e
 
 // Plan F6 Task 4 stubbed both feature groups (no-ops). Plan F6 Task 5 fills the LAYER body (clearcoat / sheen /
 // specular), plan F6 Task 7 the TRANS body (transmission / volume / dispersion): LAYER1 and TRANS1 compile and differ
-// from the base key on SPIR-V, DXIL and WGSL; on GLSL ES both are rejected by name, because their bindings (space2
-// t12.. / t27..) do not fit GLSL ES's space * 16 + index flattening (the reason shaders/pbr/permutations.json
-// "targetAxisOff" builds no LAYER1 / TRANS1 key for glsl-es300 / glsl-es320).
-TEST_CASE("pbr: LAYER1 and TRANS1 differ from base (GLSL ES: both rejected, 16 per space)") {
+// from the base key on SPIR-V, DXIL and WGSL. On GLSL ES both need more than the 16 texture units of a stage (plan F10
+// Task 3): an extension texture is read through one of several samplers, and each pair takes a unit. So
+// shaders/pbr/permutations.json "targetAxisOff" builds neither key there until the packed slots of plan F10 Task 5.
+TEST_CASE("pbr: LAYER1 and TRANS1 differ from base (GLSL ES: both rejected, too many texture units)") {
     for (Target t : test::onHost({Target::SPIRV, Target::DXIL, Target::GLSL_ES300, Target::WGSL})) {
         CAPTURE(toString(t));
         const Perm p{t == Target::GLSL_ES300 ? 0 : 2, 0, 0, 0};
@@ -324,7 +324,7 @@ TEST_CASE("pbr: LAYER1 and TRANS1 differ from base (GLSL ES: both rejected, 16 p
         auto trans = compile(with("FG_TRANSMISSION_VOLUME"), test::tools());
         if (t == Target::GLSL_ES300) {
             REQUIRE_FALSE(trans.has_value());
-            CHECK(trans.error().find("exceeds 16 per space for glsl-es300") != std::string::npos);
+            CHECK(trans.error() == "target glsl-es300: PSMain needs 27 texture units > 16"); // 4 textures x 4 samplers + 11
         } else {
             REQUIRE_MESSAGE(trans.has_value(), what(trans));
             CHECK((a->bytecode != trans->bytecode || a->text != trans->text));
@@ -332,7 +332,7 @@ TEST_CASE("pbr: LAYER1 and TRANS1 differ from base (GLSL ES: both rejected, 16 p
         auto layer = compile(with("FG_CLEARCOAT_SHEEN_SPEC"), test::tools());
         if (t == Target::GLSL_ES300) {
             REQUIRE_FALSE(layer.has_value());
-            CHECK(layer.error().find("exceeds 16 per space for glsl-es300") != std::string::npos);
+            CHECK(layer.error() == "target glsl-es300: PSMain needs 67 texture units > 16"); // 11 textures x 5 samplers + 12
         } else {
             REQUIRE_MESSAGE(layer.has_value(), what(layer));
             CHECK((a->bytecode != layer->bytecode || a->text != layer->text));

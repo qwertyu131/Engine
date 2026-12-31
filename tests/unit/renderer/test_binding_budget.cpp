@@ -126,7 +126,8 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
         if (!bits.layer && !bits.transmission && !instanced && target != "dxil") {
             const std::string t3 = key.substr(0, key.size() - std::string("_LAYER0_TRANS0_INST0").size());
             REQUIRE(key.ends_with("_LAYER0_TRANS0_INST0"));
-            nlohmann::json want = base.at("targets").at(target).at(t3).at(entry);
+            // msl (plan F13 Task 8) has the spirv resources; only its argument indices are its own (scripts/check_metal.py).
+            nlohmann::json want = base.at("targets").at(target == "msl" ? "spirv" : target).at(t3).at(entry);
             for (nlohmann::json& r : want) {
                 // dxbc numbers its t registers in the order of space and index: the three light lists (plan F8 Task 8) and the
                 // ambient occlusion (Task 10) of space 1 push the textures of space 2 back.
@@ -134,6 +135,9 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
                     r.at("kind") == "texture") {
                     const std::string reg = r.at("targetBinding").at("register");
                     r["targetBinding"]["register"] = "t" + std::to_string(std::stoi(reg.substr(1)) + 4);
+                }
+                if (target == "msl") {
+                    r.erase("targetBinding");
                 }
                 if (r.at("name") == "Frame") {
                     CHECK(r.at("sizeBytes") == 176);
@@ -149,6 +153,9 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
                     ++added;
                 } else {
                     before.push_back(r);
+                    if (target == "msl") {
+                        before.back().erase("targetBinding");
+                    }
                 }
             }
             CHECK(added == (entry == "PSMain" && !bits.unlit && !key.starts_with("T0") ? 4 : 0));
@@ -157,8 +164,9 @@ TEST_CASE("every pbr key: D3D11 per-stage limits, the declared sampler budget, b
             ++baseKeys;
         }
     }
-    CHECK(keys["spirv"] == 30); // plan F6 Task 4: 20 per tier; plan F8 Task 7: + 10 INST1 at T1 / T2
-    CHECK(fullKeys["spirv"] == 6); // the four deform combinations, and the two without SKIN instanced
+    const std::string t2 = eng::test::kShaderTargets[0]; // spirv, on macOS msl
+    CHECK(keys[t2] == 30); // plan F6 Task 4: 20 per tier; plan F8 Task 7: + 10 INST1 at T1 / T2
+    CHECK(fullKeys[t2] == 6); // the four deform combinations, and the two without SKIN instanced
     if constexpr (eng::test::kD3DShaders) {
         CHECK(keys["dxbc"] == 50);     // T0 + T1 (spec K-A: <= 64)
         CHECK(fullKeys["dxbc"] == 10); // 4 at T0

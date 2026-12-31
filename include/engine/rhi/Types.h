@@ -12,19 +12,19 @@
 
 namespace eng::rhi {
 
-// Reserved numbers, so that the phases F10 and F13 can run in any order; each adds its enumerator with this value. Nothing
-// may use a Backend as a dense index.
+// The numbers were reserved, so that the phases F10 and F13 can run in any order. Nothing may use a Backend as a dense
+// index.
 //   Backend: GLES = 3, WebGPU = 4 (plan F10), Metal = 5 (plan F13)
 //   shader target id (engine/rhi/ShaderLibrary.h ShaderTarget::packId, scripts/pack_shaders.py TARGETS):
 //     wgsl = 3, glsl-es300 = 4, glsl-es320 = 5, msl = 6
-enum class Backend : uint8_t { Vulkan, D3D11, D3D12, GLES, WebGPU };
+enum class Backend : uint8_t { Vulkan, D3D11, D3D12, GLES, WebGPU, Metal };
 
-const char* toString(Backend b); // "vulkan" | "d3d11" | "d3d12" | "gles" | "webgpu"; "unknown" for any other value
+const char* toString(Backend b); // "vulkan" | "d3d11" | "d3d12" | "gles" | "webgpu" | "metal", else "unknown"
 
 // The API that the handles of a native window (NativeWindow, engine/Renderer.h) belong to. Default = the only one that the
 // platform had before 1.4: Win32 on Windows. Platforms with more than one need the exact value.
 enum class WindowSystem : uint8_t {
-    Default,    // Windows: Win32
+    Default,    // Windows: Win32; the Metal backend: MetalLayer
     Win32,      // handle = HWND
     Xcb,        // display = xcb_connection_t*, handle = xcb_window_t as uintptr_t
     Wayland,    // display = wl_display*, handle = wl_surface*
@@ -136,6 +136,9 @@ struct NativeHandles {
     // D3D12: ID3D12Device*, ID3D12CommandQueue* (the direct queue).
     void* d3d12Device = nullptr;
     void* d3d12Queue = nullptr;
+    // Metal: id<MTLDevice>, id<MTLCommandQueue> (a __bridge cast; not retained for the caller).
+    void* metalDevice = nullptr;
+    void* metalQueue = nullptr;
 };
 
 } // namespace eng::rhi

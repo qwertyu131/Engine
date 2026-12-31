@@ -51,7 +51,7 @@ using namespace facade_test;
 
 int main(int argc, char** argv) {
     return eng::test::rendererTestMain(argc, argv, "renderer_unit_tests",
-                                       {"vulkan", "d3d11", "d3d12", "d3d11-fl10_0"}, g_desc);
+                                       {"vulkan", "d3d11", "d3d12", "metal", "d3d11-fl10_0"}, g_desc);
 }
 
 TEST_SUITE("renderer.facade") {
@@ -542,6 +542,7 @@ TEST_CASE("nativeHandles(): the device and queue of the backend until finish()")
         const bool vulkan = live && d.backend == eng::rhi::Backend::Vulkan;
         const bool d3d11 = live && d.backend == eng::rhi::Backend::D3D11;
         const bool d3d12 = live && d.backend == eng::rhi::Backend::D3D12;
+        const bool metal = live && d.backend == eng::rhi::Backend::Metal;
         CHECK((h.backend == d.backend));
         CHECK((h.vkInstance != nullptr) == vulkan);
         CHECK((h.vkPhysicalDevice != nullptr) == vulkan);
@@ -551,6 +552,8 @@ TEST_CASE("nativeHandles(): the device and queue of the backend until finish()")
         CHECK((h.d3d11Context != nullptr) == d3d11);
         CHECK((h.d3d12Device != nullptr) == d3d12);
         CHECK((h.d3d12Queue != nullptr) == d3d12);
+        CHECK((h.metalDevice != nullptr) == metal);
+        CHECK((h.metalQueue != nullptr) == metal);
     };
     check(true);
     const auto f = (*r)->finish();

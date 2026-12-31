@@ -20,6 +20,9 @@
     "dxil": {
       "backend": "D3D12"
     },
+    "msl": {
+      "backend": "Metal"
+    },
     "spirv": {
       "backend": "Vulkan"
     },

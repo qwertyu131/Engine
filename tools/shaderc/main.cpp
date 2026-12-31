@@ -1,6 +1,7 @@
 // shaderc CLI (plan F1 Task 2).
 //   shaderc compile --src <f> --entry <e> --stage vs|fs|cs --target <t>|all [--define K=V]... [-I dir]...
-//                   --out <dir> [--validate] [--dxbc-path direct|cross] [--tool <name>=<path>]...
+//                   --out <dir> [--validate] [--dxbc-path direct|cross] [--msl-platform macos|ios]
+//                   [--tool <name>=<path>]...
 // Targets: dxil dxbc spirv msl glsl-es300 glsl-es320 wgsl. Outputs: <stem>.<entry>.<target>.<ext> and
 // <stem>.<entry>.<target>.refl.json. Exit: 0 ok, 1 compile/validate failure, 2 usage error or tool missing.
 // Hosts other than Windows compile spirv and msl only; any other target (`all` included) is exit 2 before any output
@@ -36,7 +37,7 @@ int usage(const std::string& msg) {
     print(stderr, "shaderc: " + msg);
     print(stderr, "usage: shaderc compile --src <file> --entry <name> --stage vs|fs|cs --target <t>|all "
                   "[--define K=V]... [-I dir]... --out <dir> [--validate] [--dxbc-path direct|cross] "
-                  "[--tool <name>=<path>]...");
+                  "[--msl-platform macos|ios] [--tool <name>=<path>]...");
     print(stderr, "targets: dxil dxbc spirv msl glsl-es300 glsl-es320 wgsl");
     return kExitUsage;
 }
@@ -97,6 +98,11 @@ int run(const std::vector<std::string>& args) {
             auto p = parseDxbcPath(*v);
             if (!p) return usage("unknown --dxbc-path '" + *v + "'");
             base.dxbcPath = *p;
+        } else if (a == "--msl-platform") {
+            if (!value(v)) return usage("--msl-platform needs macos|ios");
+            auto p = parseMslPlatform(*v);
+            if (!p) return usage("unknown --msl-platform '" + *v + "'");
+            base.mslPlatform = *p;
         } else if (a == "--tool") {
             if (!value(v)) return usage("--tool needs <name>=<path>");
             const size_t eq = v->find('=');

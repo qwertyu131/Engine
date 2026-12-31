@@ -1,6 +1,5 @@
 # F12 (plan F12 Task 2): Vulkan on Linux with Mesa's CPU driver lavapipe. Separate from ci.yml and path-filtered, goal at most
 # 20 minutes per push. Lane branches are named lane/f12-*, which the branch filter of ci.yml ('f*') does not match.
-# Jobs to come: golden (Task 8).
 # A push to lane/f17-* runs the job audio alone (plan F17 Task 11); with [ci full] in its last commit message, all jobs.
 # A push whose last commit message has [ci window] runs the job window alone, next to a full run of an earlier push: short
 # rounds while a window class is written. The commit that ends a task needs the full run.
@@ -23,6 +22,7 @@ on:
       - 'CMakePresets.json'
       - 'scripts/**'
       - '.github/workflows/linux-gfx.yml'
+      - '.github/actions/linux-gfx-packages/**'
   workflow_dispatch: # works only once this file is on the default branch
 
 permissions:
@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
-        run: bash scripts/ci/setup_linux_gfx.sh
+        uses: ./.github/actions/linux-gfx-packages
       - name: Probe
         run: bash scripts/ci/probe_linux_gfx.sh probe
       - name: Upload probe
@@ -64,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
-        run: bash scripts/ci/setup_linux_gfx.sh
+        uses: ./.github/actions/linux-gfx-packages
       - name: Cached dependency sources (saved by the job build)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -238,8 +238,9 @@ jobs:
 
   # Everything that builds on Linux, all ctest entries, and the shader library (plan F12 Tasks 3 and 4). lavapipe renders on
   # the 4 cores of the runner, and the whole ctest list took longer than 35 minutes (run 52097185306), so shard k takes the
-  # tests k, k + 8, k + 16, ... and every test runs (a fixture may run in more than one shard). 191 entries: 187 of Task 4,
-  # unit.platform.keys, .uri_list and .wayland_protocol, unit.rhi.swapchain_linux.hidden (Task 7).
+  # tests k, k + 8, k + 16, ... and every test runs (a fixture may run in more than one shard). 192 entries: 187 of Task 4,
+  # unit.platform.keys, .uri_list and .wayland_protocol, unit.rhi.swapchain_linux.hidden (Task 7), headless.cli.instantiate_stats
+  # (plan F8 Task 12).
   build:
     if: ${{ (!startsWith(github.ref_name, 'lane/f17-') || contains(github.event.head_commit.message, '[ci full]')) && !contains(github.event.head_commit.message, '[ci window]') }}
     name: build (tests ${{ matrix.shard }}/8)
@@ -252,7 +253,7 @@ jobs:
     env:
       # The ctest entries of all shards together, each counted once (the shards ran 188 in Task 4, because a fixture runs in
       # two of them); a shard fails when the tree registers fewer. Raise it with new tests.
-      MIN_TESTS_TOTAL: 191
+      MIN_TESTS_TOTAL: 192
       # CMAKE_CXX_SCAN_FOR_MODULES=OFF: the project has no C++ modules, and for C++20 sources CMake would run a scan step per
       # file with Ninja and clang (policy CMP0155).
       # ENG_AUDIO=OFF: the job audio builds and tests the audio library.
@@ -263,7 +264,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Graphics packages (dated Ubuntu snapshot)
-        run: bash scripts/ci/setup_linux_gfx.sh
+        uses: ./.github/actions/linux-gfx-packages
       - name: Cached dependency sources and DXC archive
         id: deps
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -305,6 +306,8 @@ jobs:
         if: ${{ matrix.shard == 1 && !cancelled() }}
         run: >-
           python3 -m unittest tests/unit/scripts/test_check_junit.py tests/unit/scripts/test_compare_trees.py
+          tests/unit/scripts/test_run_golden.py tests/unit/scripts/test_golden_lavapipe.py
+          tests/unit/scripts/test_golden_anisotropy.py
           tests/unit/scripts/test_fetch_shader_tools.py tests/unit/scripts/test_compile_shaders.py
           tests/unit/scripts/test_msl_artifacts.py
       - name: Unit tests (ctest)
@@ -536,4 +539,65 @@ jobs:
             devices.log
             devices.err
             build/linux-clang/Testing/Temporary/LastTest.log
+          if-no-files-found: warn
+
+  # The committed golden images on lavapipe (plan F12 Task 8): the smoke set of tests/golden/f12/lavapipe.json in every push.
+  # The full set, all Vulkan cases of nine phases, runs on the branches lane/f12-gate-* and for a push whose last commit message
+  # has [golden full]. [golden smoke] or [golden full] next to [ci window] leaves the jobs probe and build out.
+  golden:
+    if: ${{ (!startsWith(github.ref_name, 'lane/f17-') || contains(github.event.head_commit.message, '[ci full]')) && (!contains(github.event.head_commit.message, '[ci window]') || contains(github.event.head_commit.message, '[golden ')) }}
+    name: golden (${{ matrix.cases }})
+    strategy:
+      fail-fast: false
+      matrix:
+        cases: >-
+          ${{ fromJSON((startsWith(github.ref_name, 'lane/f12-gate-') || contains(github.event.head_commit.message, '[golden full]'))
+          && '["--smoke", "--phase f02 --phase f05 --phase f16 --phase f06n", "--phase f03 --part 1/2", "--phase f03 --part 2/2",
+          "--phase f04", "--phase f06 --part 1/2", "--phase f06 --part 2/2", "--phase f06b", "--phase f08"]' || '["--smoke"]') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Graphics packages (dated Ubuntu snapshot)
+        uses: ./.github/actions/linux-gfx-packages
+      - name: Cached dependency sources and DXC archive (saved by the job build)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/linux-clang/_deps
+            third_party/tools/downloads
+          key: linux-gfx-deps-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ShaderTools.cmake', 'third_party/tools/tools.lock.json') }}
+          restore-keys: linux-gfx-deps-
+      - name: Test assets and the DXC (pinned)
+        run: |
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "::warning title=download retry::$* try $i"; sleep $((i * 20)); done; return 1; }
+          retry python3 scripts/fetch_assets.py
+          retry python3 scripts/fetch_shader_tools.py
+      - name: Configure
+        run: |
+          for i in 1 2 3; do
+            cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 \
+              -DENG_REQUIRE_RHI_BACKENDS=vulkan -DCMAKE_CXX_SCAN_FOR_MODULES=OFF && test -e build/linux-clang/tools/shaderc && exit 0
+            sleep $((i * 60))
+          done
+          exit 1
+      - name: Build (Debug)
+        shell: bash
+        run: cmake --build --preset linux-clang --config Debug --target headless golden shaders -- -k 0 2>&1 | tee build.log
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: The validation layer is installed
+        shell: bash
+        run: vulkaninfo --summary 2>/dev/null | grep '^VK_LAYER_KHRONOS_validation '
+      - name: Render and compare
+        run: python3 scripts/ci/golden_lavapipe.py --build-dir build/linux-clang --out-dir golden-out ${{ matrix.cases }}
+      - name: The cause of the wider thresholds (full set only)
+        if: ${{ !cancelled() && contains(matrix.cases, 'f08') && hashFiles('build/linux-clang/apps/headless/Debug/headless') != '' }}
+        run: python3 scripts/ci/golden_anisotropy.py --build-dir build/linux-clang --out-dir golden-out/anisotropy
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-gfx-golden-${{ strategy.job-index }}
+          path: golden-out
           if-no-files-found: warn

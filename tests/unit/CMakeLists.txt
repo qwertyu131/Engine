@@ -157,6 +157,7 @@ if(ENG_BUILD_SHADERC)
     add_test(NAME unit.shaderc COMMAND shaderc_unit_tests --test-suite=shaderc --no-version=true)
     set_tests_properties(unit.shaderc PROPERTIES
         SKIP_RETURN_CODE 77
+        TIMEOUT 5400 # 2827.8 s on the machine at 100 % CPU (plan F10 Task 3), 683 s when it was quieter
         FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
     # Child processes and temp files of shaderc (plan F12 Task 3): no shader tool needed, never skipped.
@@ -190,7 +191,7 @@ if(ENG_BUILD_SHADERC)
         endif()
     endforeach()
     function(shaderc_cli_test name expect)
-        cmake_parse_arguments(PARSE_ARGV 2 T "" "EXPECT_IN_OUTPUT;EXPECT_FILE;UTF8_SRC" "ARGS")
+        cmake_parse_arguments(PARSE_ARGV 2 T "" "EXPECT_IN_OUTPUT;EXPECT_FILE;EXPECT_FILE_REGEX;UTF8_SRC" "ARGS")
         if(NOT sc_have_tools)
             # Same skip path as the unit tests: prints the missing tool, exit 77 -> ctest "Skipped".
             add_test(NAME shaderc.cli.${name} COMMAND shaderc_unit_tests)
@@ -203,6 +204,9 @@ if(ENG_BUILD_SHADERC)
         endif()
         if(T_EXPECT_FILE)
             list(APPEND defs "-DEXPECT_FILE=${T_EXPECT_FILE}")
+        endif()
+        if(T_EXPECT_FILE_REGEX)
+            list(APPEND defs "-DEXPECT_FILE_REGEX=${T_EXPECT_FILE_REGEX}")
         endif()
         if(T_UTF8_SRC) # copied to @UTF8DIR@ (WORK/"ç ğ ü test") under its own file name
             get_filename_component(sc_name "${T_UTF8_SRC}" NAME)
@@ -256,6 +260,12 @@ if(ENG_BUILD_SHADERC)
         ARGS compile --src ${sc_src} --entry VSMain --stage vs --target spirv)
     shaderc_cli_test(bad_target 2 EXPECT_IN_OUTPUT "unknown target"
         ARGS compile --src ${sc_src} --entry VSMain --stage vs --target hlsl --out @WORK@/out)
+    # Plan F13 Task 4b: the CLI hands the platform to the translation.
+    shaderc_cli_test(bad_msl_platform 2 EXPECT_IN_OUTPUT "unknown --msl-platform 'tvos'"
+        ARGS compile --src ${sc_src} --entry VSMain --stage vs --target msl --msl-platform tvos --out @WORK@/out)
+    shaderc_cli_test(msl_platform_ios 0 EXPECT_FILE "@WORK@/out/msl_platform.CSMain.msl.metal" EXPECT_FILE_REGEX "quad_broadcast_first"
+        ARGS compile --src ${CMAKE_CURRENT_SOURCE_DIR}/shaderc/data/msl_platform.hlsl --entry CSMain --stage cs
+             --target msl --msl-platform ios --out @WORK@/out)
     # Review Focus 1 + 2: convention violation / unsupported feature -> exit 1 with the error text.
     shaderc_cli_test(binding_collision 1 EXPECT_IN_OUTPUT "binding collision in space2: b0 and t0"
         ARGS compile --src ${PROJECT_SOURCE_DIR}/shaders/test/bindings_collide.hlsl --entry PSMain --stage fs
@@ -297,23 +307,73 @@ endif()
 # rhi_unit_tests needs the shader library of the `shaders` build step (built first). One ctest entry
 # per backend configuration; a backend that is compiled in but absent on the machine reports ctest
 # "Skipped" with the reason (exit 77), a missing validation layer is a failure (tests/unit/rhi/test_main.cpp).
+# A Mac build has the library from a prebuilt MSL tree (plan F13 Task 4b) and no shaderc, so what needs shaderc is not
+# registered there.
 if(TARGET shaders)
+    # Plan F10 Task 2: no change may touch an existing shader output. Reads the library that the `shaders` step made. After a
+    # wanted change of a shader: shader_digest.py --write (plan F10, section 3, says from which tree). The ASan build
+    # compiles no shader library.
+    if(TARGET shaderc AND NOT ENG_ASAN)
+        add_test(NAME shaders.digest
+                 COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/shader_digest.py" --dir "${ENG_SHADER_LIB_DIR}"
+                         --check "${PROJECT_SOURCE_DIR}/tests/golden/f10/shader_digest.json")
+    endif()
+
     # RHI-only test shaders (plan F4 Task 3: test_dynamic_buffer), outside shaders/library.json so the engine library's
     # compile_shaders counts stay as F3. Same layout as the `shaders` step (ShaderLibrary).
     set(ENG_RHI_TEST_SHADER_DIR "${CMAKE_BINARY_DIR}/shaders_rhi_test")
-    file(GLOB ENG_RHI_TEST_SHADER_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/*")
-    add_custom_command(
-        OUTPUT "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
-        COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
-        COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
-                --library "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/library.json" --targets "${ENG_RHI_SHADER_TARGETS}"
-                --out "${ENG_RHI_TEST_SHADER_DIR}" --shaderc "$<TARGET_FILE:shaderc>"
-        COMMAND "${CMAKE_COMMAND}" -E touch "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
-        DEPENDS shaderc ${ENG_RHI_TEST_SHADER_INPUTS} "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        COMMENT "Compiling RHI test shaders (tests/unit/rhi/shaders/library.json -> ${ENG_RHI_TEST_SHADER_DIR})"
-        VERBATIM)
+    if(ENG_RHI_METAL)
+        # Plan F13 Task 6: metal.yml writes one directory per shader list, side by side.
+        cmake_path(GET ENG_PREBUILT_MSL_DIR PARENT_PATH ENG_RHI_TEST_MSL_DIR)
+        string(APPEND ENG_RHI_TEST_MSL_DIR "/tests_unit_rhi_shaders")
+        if(NOT EXISTS "${ENG_RHI_TEST_MSL_DIR}/summary.json")
+            message(FATAL_ERROR "metal: ${ENG_RHI_TEST_MSL_DIR} has no summary.json. ENG_PREBUILT_MSL_DIR needs a neighbour of "
+                                "that name: scripts/compile_shaders.py --library tests/unit/rhi/shaders/library.json --targets msl")
+        endif()
+        file(GLOB_RECURSE ENG_RHI_TEST_SHADER_INPUTS CONFIGURE_DEPENDS
+            "${ENG_RHI_TEST_MSL_DIR}/*.metal" "${ENG_RHI_TEST_MSL_DIR}/*.json")
+        add_custom_command(
+            OUTPUT "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+            COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${ENG_RHI_TEST_MSL_DIR}" "${ENG_RHI_TEST_SHADER_DIR}"
+            COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/build_metallib.py"
+                    --in "${ENG_RHI_TEST_SHADER_DIR}" --sdk macosx --min-os "${CMAKE_OSX_DEPLOYMENT_TARGET}"
+            COMMAND "${CMAKE_COMMAND}" -E touch "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+            DEPENDS ${ENG_RHI_TEST_SHADER_INPUTS} "${PROJECT_SOURCE_DIR}/scripts/build_metallib.py"
+            COMMENT "Building the Metal libraries of the RHI test shaders (${ENG_RHI_TEST_MSL_DIR} -> ${ENG_RHI_TEST_SHADER_DIR})"
+            VERBATIM)
+    else()
+        file(GLOB ENG_RHI_TEST_SHADER_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/*")
+        add_custom_command(
+            OUTPUT "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+            COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+            COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
+                    --library "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/library.json" --targets "${ENG_RHI_SHADER_TARGETS}"
+                    --out "${ENG_RHI_TEST_SHADER_DIR}" --shaderc "$<TARGET_FILE:shaderc>"
+            COMMAND "${CMAKE_COMMAND}" -E touch "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
+            DEPENDS shaderc ${ENG_RHI_TEST_SHADER_INPUTS} "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py"
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+            COMMENT "Compiling RHI test shaders (tests/unit/rhi/shaders/library.json -> ${ENG_RHI_TEST_SHADER_DIR})"
+            VERBATIM)
+    endif()
     add_custom_target(rhi_test_shaders DEPENDS "${ENG_RHI_TEST_SHADER_DIR}/.stamp")
+
+    # Plan F13 Task 4: every shader of both libraries becomes MSL whose argument indices fit the direct binding of the Metal
+    # backend. The build above makes no msl: no backend on this machine loads it. Apple's compiler runs in CI only.
+    if(TARGET shaderc AND NOT ENG_ASAN)
+        foreach(library IN ITEMS shaders tests/unit/rhi/shaders)
+            string(REPLACE "/" "_" name "${library}")
+            add_test(NAME shaders.msl_compile.${name}
+                     COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/compile_shaders.py" --targets msl --jobs 4
+                             --library "${PROJECT_SOURCE_DIR}/${library}/library.json"
+                             --out "${CMAKE_BINARY_DIR}/shaders_msl/${name}" --shaderc "$<TARGET_FILE:shaderc>")
+            set_tests_properties(shaders.msl_compile.${name} PROPERTIES FIXTURES_SETUP shaders_msl)
+        endforeach()
+        add_test(NAME shaders.msl_limits
+                 COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/check_metal.py"
+                         --limits "${CMAKE_BINARY_DIR}/shaders_msl")
+        set_tests_properties(shaders.msl_limits PROPERTIES FIXTURES_REQUIRED shaders_msl)
+    endif()
 
     add_executable(rhi_unit_tests
         rhi/test_main.cpp
@@ -347,8 +407,41 @@ if(TARGET shaders)
     target_compile_definitions(rhi_unit_tests PRIVATE ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
         ENG_TEST_RHI_SHADER_DIR="${ENG_RHI_TEST_SHADER_DIR}"
         ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_RHI_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/rhi/data"
         ENG_TEST_CAPS_DIR="${PROJECT_SOURCE_DIR}/docs/caps")
     add_dependencies(rhi_unit_tests shaders rhi_test_shaders)
+    if(ENG_RHI_METAL)
+        # Plan F13 Task 5: three libraries of the committed MSL (tests/shaders/msl), one of them with two functions.
+        set(metallib_dir "${CMAKE_CURRENT_BINARY_DIR}/metallib")
+        set(airs)
+        foreach(entry VSMain PSMain)
+            set(msl "${PROJECT_SOURCE_DIR}/tests/shaders/msl/pbr.T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0.${entry}.metal")
+            set(air "${metallib_dir}/pbr.${entry}.air")
+            add_custom_command(OUTPUT "${air}"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${metallib_dir}"
+                COMMAND xcrun -sdk macosx metal -std=metal3.0 "-mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}" -c "${msl}" -o "${air}"
+                DEPENDS "${msl}" VERBATIM)
+            add_custom_command(OUTPUT "${metallib_dir}/pbr.${entry}.metallib"
+                COMMAND xcrun -sdk macosx metallib "${air}" -o "${metallib_dir}/pbr.${entry}.metallib"
+                DEPENDS "${air}" VERBATIM)
+            list(APPEND airs "${air}")
+        endforeach()
+        add_custom_command(OUTPUT "${metallib_dir}/two_functions.metallib"
+            COMMAND xcrun -sdk macosx metallib ${airs} -o "${metallib_dir}/two_functions.metallib"
+            DEPENDS ${airs} VERBATIM)
+        target_sources(rhi_unit_tests PRIVATE
+            rhi/test_metal.mm
+            rhi/test_metal_draw.mm
+            rhi/test_metal_swapchain.mm
+            "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.h"
+            "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.mm"
+            "${metallib_dir}/pbr.VSMain.metallib"
+            "${metallib_dir}/pbr.PSMain.metallib"
+            "${metallib_dir}/two_functions.metallib")
+        target_include_directories(rhi_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
+        target_link_libraries(rhi_unit_tests PRIVATE "-framework Metal" "-framework Foundation" "-framework QuartzCore")
+        target_compile_definitions(rhi_unit_tests PRIVATE ENG_TEST_METALLIB_DIR="${metallib_dir}")
+    endif()
     if(MSVC)
         target_compile_options(rhi_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     else()
@@ -382,12 +475,28 @@ if(TARGET shaders)
     if(ENG_RHI_WEBGPU)
         list(APPEND rhi_backends webgpu)
     endif()
+    if(ENG_RHI_METAL)
+        # Plan F13 Task 5 to 7: one process for the device; one without the validation layer; one for point lists, which the
+        # layer may stop; one for swapchains on a CAMetalLayer without a window; one that needs no device.
+        list(APPEND rhi_backends metal)
+        add_test(NAME unit.rhi.metal_formats COMMAND rhi_unit_tests --test-suite=rhi.metal.formats --no-version=true)
+        add_test(NAME unit.rhi.metal_no_layer COMMAND rhi_unit_tests --rhi-backend=metal-no-layer --no-version=true)
+        add_test(NAME unit.rhi.metal_points COMMAND rhi_unit_tests --rhi-backend=metal-points --no-version=true)
+        add_test(NAME unit.rhi.metal_swapchain COMMAND rhi_unit_tests --rhi-backend=metal-swapchain --no-version=true)
+        set_tests_properties(unit.rhi.metal_formats unit.rhi.metal_no_layer unit.rhi.metal_points unit.rhi.metal_swapchain PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endif()
     foreach(b IN LISTS rhi_backends)
         add_test(NAME unit.rhi.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --no-version=true)
         set_tests_properties(unit.rhi.${b} PROPERTIES
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+    if(ENG_RHI_METAL)
+        set_tests_properties(unit.rhi.metal unit.rhi.metal_no_layer unit.rhi.metal_points unit.rhi.metal_swapchain
+            PROPERTIES TIMEOUT 300 LABELS gpu)
+    endif()
     if(ENG_RHI_D3D12)
         # Plan F7 Task 3 Step 0: 4 x the time measured in one `ctest -j 8 -R "unit.rhi|headless.cli|viewer.own"` (Debug,
         # 170.59 / 60.76 / 32.40 s, other lanes running: GPU-based validation is slow and varies).
@@ -399,6 +508,12 @@ if(TARGET shaders)
         set_tests_properties(unit.rhi.d3d12-warp PROPERTIES TIMEOUT 852)
     endif()
     set_tests_properties(unit.rhi.shaderlib PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    # Plan F13 Task 8: unit.rhi.metal has the cases of unit.rhi.vulkan, apart from the listed ones. Windows keeps the list right.
+    if(Python3_Interpreter_FOUND AND (ENG_RHI_METAL OR (WIN32 AND ENG_RHI_VULKAN AND NOT ENG_ASAN)))
+        add_test(NAME unit.rhi.case_list
+                 COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/check_rhi_cases.py" --exe $<TARGET_FILE:rhi_unit_tests>
+                         --backend $<IF:$<BOOL:${ENG_RHI_METAL}>,metal,vulkan>)
+    endif()
     # ENG_REQUIRE_RHI_BACKENDS (plan F3 Task 1): every required backend has its ctest entry.
     foreach(b IN LISTS ENG_REQUIRE_RHI_BACKENDS)
         if(NOT TEST unit.rhi.${b})
@@ -415,7 +530,6 @@ if(TARGET shaders)
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endif()
 endif()
-
 
 # --- shader pack (F5 Task 4) -----------------------------------------------------------------------
 # The .shaderpack reader on its own (no GPU, no shaders needed): the hostile fixtures of tests/assets/f05, the byte-flip
@@ -513,6 +627,12 @@ if(TARGET shaders)
     # report is engine-internal, so it sits behind this library: the facade tests get no engine include path from it.
     add_library(renderer_test_teardown STATIC common/TeardownCheck.h common/TeardownCheck.cpp)
     target_link_libraries(renderer_test_teardown PRIVATE engine::rhi)
+    if(ENG_RHI_METAL)
+        target_sources(renderer_test_teardown PRIVATE "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.h"
+            "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.mm")
+        target_include_directories(renderer_test_teardown PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
+        target_link_libraries(renderer_test_teardown PRIVATE "-framework Metal" "-framework Foundation")
+    endif()
     if(MSVC)
         target_compile_options(renderer_test_teardown PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
@@ -970,7 +1090,7 @@ if(TARGET shaders)
     if(MSVC)
         target_compile_options(renderer_splat_sort_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
-    foreach(b vulkan d3d11 d3d12)
+    foreach(b vulkan d3d11 d3d12 metal)
         if(b IN_LIST renderer_backends)
             add_test(NAME unit.renderer.splat_sort.${b} COMMAND renderer_splat_sort_tests --backend=${b} --no-version=true)
             set_tests_properties(unit.renderer.splat_sort.${b} PROPERTIES
@@ -1125,6 +1245,23 @@ if(TARGET shaders)
         # Plan F8, Batch D review: 4 x 396.84 s, measured with `ctest -j 4` beside the builds of another lane.
         set_tests_properties(unit.renderer.velocity.d3d12 PROPERTIES TIMEOUT 1587)
     endif()
+
+    # Plan F13 Task 8.
+    if(NOT MSVC)
+        get_property(eng_renderer_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+        list(FILTER eng_renderer_targets INCLUDE REGEX "^renderer_")
+        foreach(t IN LISTS eng_renderer_targets)
+            target_compile_options(${t} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        endforeach()
+    endif()
+    if(ENG_RHI_METAL) # label `gpu`: metal.yml runs these one at a time
+        get_property(eng_metal_tests DIRECTORY PROPERTY TESTS)
+        list(FILTER eng_metal_tests INCLUDE REGEX "^unit\\.(renderer|reference)\\.(.*\\.)?metal$|^unit\\.renderer\\.permutation$")
+        foreach(t IN LISTS eng_metal_tests)
+            set_property(TEST ${t} APPEND PROPERTY LABELS gpu)
+            set_property(TEST ${t} PROPERTY TIMEOUT 900)
+        endforeach()
+    endif()
 endif()
 
 # --- ASan runtime for the renderer tests (review of the F8 base) --------------------------------------
@@ -1210,4 +1347,26 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET engine_platform AND ENG_WAYLAND
         set_tests_properties(unit.rhi.swapchain_linux.x11 unit.rhi.swapchain_linux.wayland
             PROPERTIES LABELS window RESOURCE_LOCK eng_display)
     endif()
+endif()
+
+# --- windows on macOS (F13 Task 7) ------------------------------------------------------------------
+# unit.platform.keys needs no window. The entries with the label `window` open real ones: one session, one keyboard focus, so
+# not at the same time. Where the session cannot open a window they are skipped with the error text.
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND TARGET engine_platform AND ENG_RHI_METAL)
+    add_executable(platform_unit_tests
+        platform/test_cocoa_window.mm
+        "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.h"
+        "${PROJECT_SOURCE_DIR}/apps/common/MetalValidation.mm")
+    target_include_directories(platform_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/common")
+    target_link_libraries(platform_unit_tests PRIVATE engine::platform engine::rhi doctest::doctest "-framework Cocoa"
+        "-framework Metal" "-framework QuartzCore")
+    target_compile_options(platform_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    add_test(NAME unit.platform.keys COMMAND platform_unit_tests --no-version=true --test-suite=platform.keys)
+    foreach(suite cocoa cocoa_swapchain)
+        add_test(NAME unit.platform.${suite}
+                 COMMAND platform_unit_tests --no-version=true --test-suite=platform.${suite} --needs-window)
+        set_tests_properties(unit.platform.${suite} PROPERTIES SKIP_RETURN_CODE 77 LABELS window RESOURCE_LOCK eng_display)
+    endforeach()
+    set_tests_properties(unit.platform.keys unit.platform.cocoa unit.platform.cocoa_swapchain PROPERTIES TIMEOUT 120
+        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endif()

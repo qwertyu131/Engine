@@ -81,8 +81,12 @@ endfunction()
 set(tp --scene builtin:test-pattern --width 256 --height 256)
 headless_cli_test(cpu_ok 0 EXPECT_FILE @WORK@/tp.png
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png)
-headless_cli_test(backend_unavailable 3 EXPECT_IN_OUTPUT "backend 'metal' not available in this build"
-                  ARGS --backend metal ${tp} --out @WORK@/tp.png)
+set(eng_absent_backend metal)
+if(ENG_RHI_METAL)
+    set(eng_absent_backend d3d12)
+endif()
+headless_cli_test(backend_unavailable 3 EXPECT_IN_OUTPUT "backend '${eng_absent_backend}' not available in this build"
+                  ARGS --backend ${eng_absent_backend} ${tp} --out @WORK@/tp.png)
 headless_cli_test(bench 0 EXPECT_IN_OUTPUT "frame_ms_p95=" EXPECT_FILE @WORK@/tp.png
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png --bench 5 --cvar r.Bench.WarmupFrames=2)
 # --frames / --time-step (plan F8 Task 4).
@@ -381,8 +385,9 @@ headless_cli_test(sg_bad_group 2 EXPECT_IN_OUTPUT "--sg expects 0..4 or <Group>=
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png --sg Foo=1)
 headless_cli_test(ini_missing 2 EXPECT_IN_OUTPUT "no_such.ini"
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png --ini "${PROJECT_SOURCE_DIR}/tests/assets/f05/ini/no_such.ini")
-if(ENG_BUILT_RHI_BACKENDS)
-    list(GET ENG_BUILT_RHI_BACKENDS 0 eng_cvars_backend)
+set(eng_headless_backends ${ENG_BUILT_RHI_BACKENDS})
+if(eng_headless_backends)
+    list(GET eng_headless_backends 0 eng_cvars_backend)
     headless_cli_test(dump_cvars 0 EXPECT_FILE @WORK@/cvars.json
                       EXPECT_FILE_REGEX "r.Shadow.MapResolution.: ..value.: .1024., .source.: .UserIni."
                       EXPECT_FILE_REGEX2 "sg.ShadowQuality.: ..value.: .1., .source.: .CommandLine."
@@ -394,7 +399,7 @@ if(TEST headless.cli.dump_cvars)
 endif()
 # Plan F5 Task 2: Renderer::create's own behaviour. After create (markStarted) a RequiresRestart cvar set from the command
 # line keeps its value and is pending; an ini cvar still unregistered after create is logged once.
-if(ENG_BUILT_RHI_BACKENDS)
+if(eng_headless_backends)
     headless_cli_test(restart_pending 0 EXPECT_FILE @WORK@/cvars.json
                       EXPECT_FILE_REGEX "RHI.PreferredBackend.: ..value.: .., .source.: .Default.[^\n]*.pending.: .d3d11."
                       ARGS --backend ${eng_cvars_backend} --cvar r.RHI.PreferredBackend=d3d11 --dump-cvars @WORK@/cvars.json)
@@ -411,7 +416,7 @@ endif()
 # frame_ms_avg and the frame_stats line.
 headless_cli_test(no_validation_needs_bench 2 EXPECT_IN_OUTPUT "--no-validation needs --bench"
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png --no-validation)
-if(ENG_BUILT_RHI_BACKENDS)
+if(eng_headless_backends)
     headless_cli_test(bench_reference 0 EXPECT_REGEX "frame_ms_avg=[0-9]+\\.[0-9]+ "
                       EXPECT_IN_OUTPUT "frame_stats draws="
                       EXPECT_FILE @WORK@/ref.png
@@ -421,7 +426,7 @@ if(ENG_BUILT_RHI_BACKENDS)
 endif()
 
 # Plan F8 Task 12: the stages of Renderer::instantiate, one line for a glTF scene.
-if(ENG_BUILT_RHI_BACKENDS)
+if(eng_headless_backends)
     set(ms "[0-9]+\\.[0-9]+")
     headless_cli_test(instantiate_stats 0
                       EXPECT_REGEX "instantiate_ms=${ms} ibl=${ms} textures=${ms} geometry=${ms} pipelines=${ms}"
@@ -435,10 +440,38 @@ endif()
 # sg.ShadowQuality comes from UserIni); without a GPU backend it is a usage error.
 headless_cli_test(autodetect_needs_gpu 2 EXPECT_IN_OUTPUT "--autodetect needs a GPU backend"
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png --autodetect)
-if(ENG_BUILT_RHI_BACKENDS)
+if(eng_headless_backends)
     headless_cli_test(autodetect 0 EXPECT_REGEX "autodetect: level=[0-3] gpu_ms=[0-9]+\\.[0-9]+ reason=PI "
                       EXPECT_FILE @WORK@/cvars.json
                       EXPECT_FILE_REGEX "sg.ShadowQuality.: ..value.: .[0-3]., .source.: .UserIni."
                       ARGS --backend ${eng_cvars_backend} --autodetect --dump-cvars @WORK@/cvars.json)
     set_tests_properties(headless.cli.autodetect PROPERTIES SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
+endif()
+
+# Plan F13 Task 8: the Metal backend; label `gpu`: metal.yml runs these one at a time.
+if(ENG_RHI_METAL)
+    headless_cli_test(metal_ok 0 EXPECT_IN_OUTPUT "metal" EXPECT_FILE @WORK@/tri.png
+                      ARGS --backend metal --scene builtin:triangle --width 64 --height 64 --out @WORK@/tri.png)
+    headless_cli_test(dump_caps_metal 0 EXPECT_IN_OUTPUT "caps: metal tier 2" EXPECT_FILE @WORK@/caps.json
+                      ARGS --backend metal --dump-caps @WORK@/caps.json)
+    headless_cli_test(bench_gpu_metal 0
+                      EXPECT_IN_OUTPUT "bench: metal builtin:triangle 64x64, 3 timed frames after 1 warm-up, one offscreen target"
+                      EXPECT_REGEX "${eng_gpu_frame_ms_positive}"
+                      EXPECT_FILE @WORK@/tri.png
+                      ARGS --backend metal --scene builtin:triangle --width 64 --height 64 --bench 3
+                           --cvar r.Bench.WarmupFrames=1 --out @WORK@/tri.png)
+    foreach(t metal_ok dump_caps_metal bench_gpu_metal dump_cvars restart_pending ini_unknown_cvar bench_reference
+              instantiate_stats autodetect)
+        set_tests_properties(headless.cli.${t} PROPERTIES LABELS gpu TIMEOUT 600)
+    endforeach()
+endif()
+
+# Plan F13 Task 5: a wrong Metal call ends the program with exit code 4 and the text of the validation layer.
+if(ENG_RHI_METAL)
+    add_test(NAME headless.metal_validation_exit CONFIGURATIONS Debug # a Release build has no --metal-validation-selftest
+             COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:headless> -DEXPECT=4 -DWORK=${work}/headless_metal_validation_exit
+                     "-DEXPECT_IN_OUTPUT=renderPipelineState must be set"
+                     "-DEXPECT_REGEX=abort while Metal API validation is on"
+                     -DARGS=--metal-validation-selftest -P ${script})
+    set_tests_properties(headless.metal_validation_exit PROPERTIES LABELS gpu TIMEOUT 120)
 endif()

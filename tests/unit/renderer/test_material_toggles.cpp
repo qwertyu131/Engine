@@ -130,7 +130,7 @@ void churn(const std::string& what) {
 
 int main(int argc, char** argv) {
     return eng::test::rendererTestMain(argc, argv, "renderer_material_toggle_tests",
-                                       {"vulkan", "d3d11", "d3d12"}, g_desc, &g_backend);
+                                       {"vulkan", "d3d11", "d3d12", "metal"}, g_desc, &g_backend);
 }
 
 TEST_SUITE("renderer.material_toggles") {

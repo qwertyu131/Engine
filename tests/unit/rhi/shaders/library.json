@@ -3,6 +3,7 @@
   "shaders": [
     "tests/unit/rhi/shaders/dynamic_buffer.permutations.json",
     "tests/unit/rhi/shaders/root_args.permutations.json",
-    "tests/unit/rhi/shaders/sampler_tables.permutations.json"
+    "tests/unit/rhi/shaders/sampler_tables.permutations.json",
+    "tests/unit/rhi/shaders/stage_index.permutations.json"
   ]
 }

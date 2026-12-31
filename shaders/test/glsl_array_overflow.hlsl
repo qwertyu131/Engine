@@ -1,7 +1,7 @@
-// shaderc test fixture (plan F2 Task 1): GLSL ES flattens a binding to space * 16 + index, so a
-// resource range must stay inside [0, 16) of its space.
-//   PSMain:      t14..t17 (array of 4 at t14) -> "binding range t14..t17 exceeds 16 per space for glsl-es320"
-//   PSUnbounded: unbounded array at t0 -> rejected on GLSL targets (no fixed range to flatten)
+// shaderc test fixture (plan F2 Task 1, plan F10 Task 3): resource arrays on the GLSL ES targets.
+//   PSMain:      t14..t17 (array of 4 at t14). Not for GLSL: DXC marks the whole file as one with unbounded arrays
+//                (tests/unit/shaderc/data/glsl_bindings.hlsl has an array for GLSL)
+//   PSUnbounded: unbounded array at t0 -> rejected on GLSL targets
 // Both are valid HLSL for the other targets.
 
 Texture2D<float4> layers[4] : register(t14, space2);

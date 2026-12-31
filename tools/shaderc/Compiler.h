@@ -2,7 +2,7 @@
 // shaderc core: one HLSL entry -> one target (plan F1 Task 2).
 //   DXIL        DXC (SM 6.0)
 //   SPIR-V      DXC -spirv (Vulkan 1.1)
-//   MSL         SPIR-V -> SPIRV-Cross (MSL 3.0, macOS)
+//   MSL         SPIR-V -> SPIRV-Cross (MSL 3.0, macOS or iOS)
 //   GLSL ES     SPIR-V -> SPIRV-Cross (#version 300 es / 320 es)
 //   WGSL        SPIR-V -> Tint
 //   DXBC        Direct: HLSL -> DXC preprocessor -> registers flattened -> FXC (SM 5.0)
@@ -43,6 +43,7 @@ struct CompileRequest {
     std::vector<std::pair<std::string, std::string>> defines;
     std::vector<std::filesystem::path> includeDirs;
     DxbcPath dxbcPath = DxbcPath::Cross; // only for Target::DXBC; default decided in plan F1 Task 5 (docs/spikes)
+    MslPlatform mslPlatform = MslPlatform::MacOS; // only for Target::MSL
 };
 
 struct CompileResult {

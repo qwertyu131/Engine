@@ -24,12 +24,45 @@ Declarations are only added. One version for the first merge of the three phases
 | `platform::WindowDesc::system` | the window system to use; on Windows any other than Win32 is Error{2} |
 | comment of `rhi::Backend`: the numbers of `GLES`, `WebGPU` and `Metal` are reserved | the phases may finish in any order; a host must not use a `Backend` as a dense index |
 
+### F12 Tasks 5 to 10: windows on Linux
+
+No declaration differs from Task 1. What these calls do on Linux is new:
+
+| Change | Why |
+|---|---|
+| `platform::Window::create` makes an X11 or a Wayland window. `WindowDesc::system` chooses, then the variable `ENG_WINDOW_SYSTEM` (`x11`, `wayland`), then the desktop; docs/linux.md has the rules | there was no window on Linux |
+| `WindowDesc::markedMouseOnly` is Error{2} outside Windows | it filters Win32 messages |
+| comments of `Window.h` name what Wayland cannot do: `position()` is {0, 0}, `restore()` has no effect, `minimized()` follows the compositor | the protocol has no such requests |
+| `Renderer` presents to such a window (Vulkan), and `beginUi` works there | a frame that the compositor does not want has no back buffer, as one of a minimised window on Windows |
+
 ### F10 Task 2: the seam for WebGPU and OpenGL ES
 
 | Change | Why |
 |---|---|
 | `rhi::Backend::GLES`, `rhi::Backend::WebGPU` ("gles", "webgpu") | the backends of plan F10. No build has them yet: `Renderer::create` returns Error{3} |
 | `rhi::StorageLimits`, `DeviceCaps::maxStorageBuffers` | OpenGL ES limits storage buffers per kind of stage, and a device may have none in the vertex stage. `capsFromJson` accepts files without the field |
+
+### F13 Task 4: Metal
+
+| Change | Why |
+|---|---|
+| `rhi::Backend::Metal` ("metal") | the backend of plan F13. A build without it returns Error{3} from `Renderer::create` |
+
+### F13 Task 5: the Metal device
+
+| Change | Why |
+|---|---|
+| `rhi::NativeHandles::metalDevice`, `metalQueue` | `id<MTLDevice>` and `id<MTLCommandQueue>` for upscalers and other third-party code. Not retained for the caller |
+| `Renderer::compiledBackends()` holds `Metal` in a macOS build; `capsFromJson` accepts "metal" | the device exists. Pipelines follow in Task 6, so nothing is drawn yet |
+| macOS: a host that wants validation sets `MTL_DEBUG_LAYER=1` before its first `MTLDevice` | Metal reads it only then. Without it, `RendererDesc::validation` is Error{4} |
+
+### F13 Task 7: the macOS window
+
+| Change | Why |
+|---|---|
+| `platform::Window::create` on macOS: `nativeHandle()` is a `CAMetalLayer*`, `nativeDisplay()` is null, `windowSystem()` is `MetalLayer`. Off the main thread, with `markedMouseOnly` or with another `WindowDesc::system` it is Error{2} | the window of the viewer. No declaration changed |
+| macOS: `Key::Ctrl` stands for Control and Command; keys are places on a US keyboard | Command+C copies as users expect (plan F13, D7) |
+| macOS: Quit in the Dock makes `shouldClose()` true, unless the host has its own `NSApplication` delegate | the default ends the process while the GPU may work on a frame |
 
 ## 1.3.0 (plan F8): post effects
 

@@ -39,7 +39,7 @@ AUTO_DETECT = (62, 587)  # the Scalability tab's "Auto detect" button (18..106, 
 # run_viewer.py. These points are on the tab with and without it.
 TAB_CAPABILITIES = (185, 380)
 TAB_FRAME = (237, 380)
-TIMEOUT_S = 120
+TIMEOUT_S = 120 * rv.TIMEOUT_SCALE  # ENG_TEST_TIMEOUT_SCALE, as run_viewer.py
 
 
 def post_close() -> bool:

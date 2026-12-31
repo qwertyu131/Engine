@@ -1,5 +1,5 @@
 {
-  "comment": "Plan F7 Task 3 test shader (tests/unit/rhi/test_d3d12.cpp, suite rhi.d3d12): no permutation axes, key 'default'; D3D12 only.",
+  "comment": "Plan F7 Task 3 test shader (tests/unit/rhi/test_d3d12.cpp, suite rhi.d3d12): no permutation axes, key 'default'; the tests are D3D12 only.",
   "source": "tests/unit/rhi/shaders/sampler_tables.hlsl",
   "entries": [
     { "entry": "VSMain", "stage": "vs" },
@@ -7,6 +7,7 @@
   ],
   "axes": {},
   "targets": {
-    "dxil":  { "backend": "D3D12" }
+    "dxil":  { "backend": "D3D12" },
+    "msl":   { "backend": "Metal" }
   }
 }

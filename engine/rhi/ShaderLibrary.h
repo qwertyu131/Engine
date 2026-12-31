@@ -3,11 +3,12 @@
 // plan F2 Task 2), or (plan F5 Task 4) the packed <dir>/<target>.shaderpack (ShaderPack.h, scripts/pack_shaders.py).
 //
 //   <dir>/<shader>/<target>/<key>/<shader>.<entry>.<target>.<ext>      (spirv: .spv, dxbc: .dxbc, dxil: .dxil,
-//                                                                       wgsl: .wgsl, glsl-es300 / glsl-es320: .glsl)
+//                                                                       wgsl: .wgsl, glsl-es300 / glsl-es320: .glsl,
+//                                                                       msl: .metallib, made from shaderc's .metal text)
 //   <dir>/<shader>/<target>/<key>/<shader>.<entry>.<target>.refl.json
 //
 // target = spirv (Backend::Vulkan), dxbc (Backend::D3D11), dxil (Backend::D3D12), wgsl (Backend::WebGPU), glsl-es300 or
-// glsl-es320 (Backend::GLES, tier 0 / tier 1); key = permutation key, e.g.
+// glsl-es320 (Backend::GLES, tier 0 / tier 1), msl (Backend::Metal); key = permutation key, e.g.
 // T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0 (pbr since plan F6 Task 4), or "default" for a shader without permutations. Paths are UTF-8 safe.
 #include "DeviceCaps.h"
 #include "Types.h"
@@ -30,7 +31,7 @@ struct ShaderTarget {
     Backend backend;
 };
 std::span<const ShaderTarget> shaderTargets(); // every target, [i].packId == i
-// spirv/spv/0, dxbc/dxbc/1, dxil/dxil/2, wgsl/wgsl/3; GLES by tier: 0 glsl-es300/glsl/4, 1 and higher glsl-es320/glsl/5. The
+// spirv/spv/0, dxbc/dxbc/1, dxil/dxil/2, wgsl/wgsl/3; GLES by tier: 0 glsl-es300/glsl/4, 1 and higher glsl-es320/glsl/5; msl/metallib/6. The
 // tier changes nothing for the other backends.
 const ShaderTarget& shaderTarget(Backend backend, int tier);
 // For the backends with one target. GLES has none without a tier: the returned target has an empty name.
@@ -45,7 +46,8 @@ class ShaderLibrary {
 public:
     // Plan F5 Task 4: when <dir>/<target>.shaderpack exists it is used (opened once per file and cached; reopened when
     // its size or time changes): an entry it lacks is Error{2, "shader not found: <pack path>: <shader>.<entry> <key>"},
-    // and a pack that fails to open is its Error{2} (never a silent fallback to loose files). Otherwise the loose files:
+    // and a pack that fails to open, or that holds another target than its name says, is its Error{2} (never a silent
+    // fallback to loose files). Otherwise the loose files:
     // Error{2, "shader not found: <path>"} if the blob or its reflection is missing;
     // Error{2, "invalid shader reflection <path>: ..."} if the JSON does not match the schema.
     static Result<ShaderBlob> load(const std::filesystem::path& dir, std::string_view shader, std::string_view entry,

@@ -4,7 +4,7 @@
 //
 // Format v1, little-endian (the pack_shaders.py docstring is the reference):
 //   header (32)      "ENGSPACK", u32 version = 1, u32 entryCount (<= 4096), u32 target (0 spirv, 1 dxbc,
-//                    2 dxil, 3 wgsl, 4 glsl-es300, 5 glsl-es320: ShaderLibrary.h shaderTargets()),
+//                    2 dxil, 3 wgsl, 4 glsl-es300, 5 glsl-es320, 6 msl: ShaderLibrary.h shaderTargets()),
 //                    u32 stringTableOffset (= 32 + 48 * entryCount), u64 fileSize (= the file's size)
 //   entries (48 each) u32 shaderName, entryName, keyName (offsets from the string table start), u32 stage
 //                    (0 vs, 1 fs, 2 cs), u64 blobOffset, u64 blobSize, u64 reflOffset (= blobOffset + blobSize),

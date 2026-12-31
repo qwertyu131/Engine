@@ -24,25 +24,29 @@ APPS = REPO / "apps"
 AUDIO_APPS = {"audio_lab", "viewer"}
 AUDIO_HEADERS = REPO / "engine" / "audio" / "include"
 
-INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
+INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s*([<"])([^>"]+)[>"]', re.M)
 INTERNAL = ("core/", "rhi/", "asset/", "scene/", "renderer/", "platform/", "ui/")
 MOVED = {"Scenes.h", "SceneUtil.h", "Ibl.h"}  # the F2 built-in scenes, now engine/renderer/builtin
-# exact names; not an engine header (plan F16 Task 6: InteractScript.cpp; plan F12 Task 9: HostPosix.cpp)
-THIRD_PARTY = {"nlohmann/json.hpp", "xcb/xcb.h"}
+THIRD_PARTY = {"nlohmann/json.hpp"}            # exact names; not an engine header (plan F16 Task 6: InteractScript.cpp)
 PLATFORM = {"mach-o/dyld.h"}                   # macOS system header (plan F13 Task 3: InstallPaths.h)
+FRAMEWORKS = {"Cocoa/Cocoa.h", "Foundation/Foundation.h", "Metal/Metal.h", "QuartzCore/QuartzCore.h",
+              "UIKit/UIKit.h"}  # for .mm files
+THIRD_PARTY_OF = {"viewer/HostPosix.cpp": {"xcb/xcb.h"}}  # for one file of apps/ only (plan F12 Task 9)
 # tools/golden (test tooling, not the engine); engine/compat (standard library gaps without engine types, plan F13 Task 3)
 SHARED_TOOLS = {"Compare.h", "Image.h", "Utf8.h", "FromChars.h"}
 
 
-def include_error(kind: str, name: str, local: set[str], app: str = "") -> str | None:
-    """Why a host must not write this #include, None when it may. `local`: the header names of the app."""
-    if app in AUDIO_APPS and kind == "<" and name.startswith("engine/audio/") and (AUDIO_HEADERS / name).is_file():
+def include_error(kind: str, name: str, local: set[str], file: str = "") -> str | None:
+    """Why a host must not write this #include, None when it may. `local`: the header names of the app; `file`: the path of the
+    including file under apps/."""
+    if file.split("/")[0] in AUDIO_APPS and kind == "<" and name.startswith("engine/audio/") and (AUDIO_HEADERS / name).is_file():
         return None
     if name.startswith(INTERNAL) or name in MOVED or name.split("/")[-1] == "RhiTypes.h":
         return "engine-internal"
     if kind == '"' and name not in local and name not in SHARED_TOOLS:
         return "not an app-local, tools/golden or engine/compat header"
-    if kind == "<" and "/" in name and name not in THIRD_PARTY | PLATFORM and not (
+    if kind == "<" and "/" in name and name not in THIRD_PARTY | PLATFORM | THIRD_PARTY_OF.get(file, set()) and not (
+            file.endswith(".mm") and name in FRAMEWORKS) and not (
             name.startswith("engine/") and (REPO / "include" / name).is_file()):
         return "not a public header of include/engine"
     return None
@@ -51,14 +55,14 @@ def include_error(kind: str, name: str, local: set[str], app: str = "") -> str |
 def violations() -> list[str]:
     bad = []
     for f in sorted(APPS.rglob("*")):
-        if f.suffix not in (".cpp", ".h", ".hpp"):
+        if f.suffix not in (".cpp", ".mm", ".h", ".hpp"):
             continue
         local = {p.name for d in (f.parent, APPS / "common") for p in d.iterdir()}
         for m in INCLUDE.finditer(f.read_text(encoding="utf-8")):
             kind, name = m.group(1), m.group(2)
             close = '"' if kind == '"' else ">"
             rel = f"{f.relative_to(REPO).as_posix()}: #include {kind}{name}{close}"
-            if why := include_error(kind, name, local, f.relative_to(APPS).parts[0]):
+            if why := include_error(kind, name, local, f.relative_to(APPS).as_posix()):
                 bad.append(f"{rel} ({why})")
     return bad
 
@@ -101,19 +105,25 @@ class FacadeIncludes(unittest.TestCase):
                 self.assertIsNotNone(m)
                 self.assertIsNotNone(include_error(m.group(1), m.group(2), {"RhiTypes.h"}))
         self.assertIsNone(include_error("<", "engine/Renderer.h", set()))
+        self.assertIsNone(include_error("<", "xcb/xcb.h", set(), "viewer/HostPosix.cpp"))
+        self.assertIsNotNone(include_error("<", "xcb/xcb.h", set(), "viewer/main.cpp"))
+        self.assertIsNotNone(include_error("<", "xcb/xcb.h", set(), "headless/HostPosix.cpp"))
+        self.assertIsNone(include_error("<", "Metal/Metal.h", set(), "viewer/HostCocoa.mm"))
+        self.assertIsNotNone(include_error("<", "Metal/Metal.h", set(), "viewer/main.cpp"))
+        self.assertIsNotNone(include_error('"', "platform/cocoa/CocoaWindow.h", set(), "viewer/HostCocoa.mm"))
+        self.assertIsNone(include_error("<", "nlohmann/json.hpp", set(), "viewer/main.cpp"))
         self.assertIsNone(include_error('"', "Compare.h", set()))  # tools/golden, for viewer --compare
-        self.assertIsNone(include_error("<", "xcb/xcb.h", set()))
 
     def test_only_audio_lab_and_the_viewer_use_the_audio_library(self):
         header = ("<", "engine/audio/Audio.h", set())
         for app in ("audio_lab", "viewer"):
-            self.assertIsNone(include_error(*header, app))
-        self.assertIsNotNone(include_error(*header, "headless"))
+            self.assertIsNone(include_error(*header, f"{app}/main.cpp"))
+        self.assertIsNotNone(include_error(*header, "headless/main.cpp"))
         self.assertIsNotNone(include_error(*header))
-        self.assertIsNotNone(include_error("<", "engine/audio/NoSuchHeader.h", set(), "audio_lab"))
+        self.assertIsNotNone(include_error("<", "engine/audio/NoSuchHeader.h", set(), "audio_lab/main.cpp"))
         for internal in ("audio/Impl.h", "audio/Backend.h"):
             for app in ("audio_lab", "viewer"):
-                self.assertIsNotNone(include_error('"', internal, set(), app))
+                self.assertIsNotNone(include_error('"', internal, set(), f"{app}/main.cpp"))
         with tempfile.TemporaryDirectory() as d:
             for app in ("audio_lab", "viewer", "headless"):
                 f = Path(d) / "apps" / app / "CMakeLists.txt"

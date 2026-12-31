@@ -27,7 +27,7 @@ using namespace facade_test;
 using namespace eng::renderer;
 
 int main(int argc, char** argv) {
-    return eng::test::rendererTestMain(argc, argv, "renderer_post_chain_tests", {"vulkan", "d3d11", "d3d11-fl10_0", "d3d12"},
+    return eng::test::rendererTestMain(argc, argv, "renderer_post_chain_tests", {"vulkan", "d3d11", "d3d11-fl10_0", "d3d12", "metal"},
                                        g_desc);
 }
 
@@ -35,7 +35,7 @@ namespace {
 
 // Sets cvars at Console and puts back the value each had (the pins).
 struct Cvars {
-    std::vector<std::pair<eng::CVar*, eng::CVarValue>> before;
+    std::vector<std::pair<eng::CVar*, eng::CVarValue>> before{};
     void set(const std::string& name, const std::string& value) {
         eng::CVar* c = eng::CVarRegistry::get().find(name);
         REQUIRE_MESSAGE(c != nullptr, name);

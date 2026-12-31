@@ -1,0 +1,12 @@
+{
+  "comment": "Plan F13 Task 6 test shader (tests/unit/rhi/test_metal_draw.mm): no permutation axes, key 'default'; the test is Metal only.",
+  "source": "tests/unit/rhi/shaders/stage_index.hlsl",
+  "entries": [
+    { "entry": "VSMain", "stage": "vs" },
+    { "entry": "PSMain", "stage": "fs" }
+  ],
+  "axes": {},
+  "targets": {
+    "msl":   { "backend": "Metal" }
+  }
+}

@@ -60,7 +60,7 @@ using namespace facade_test;
 
 int main(int argc, char** argv) {
     return eng::test::rendererTestMain(argc, argv, "renderer_scene_ext_tests",
-                                       {"vulkan", "d3d11", "d3d12"}, g_desc);
+                                       {"vulkan", "d3d11", "d3d12", "metal"}, g_desc);
 }
 
 namespace {
@@ -70,7 +70,7 @@ namespace fs = std::filesystem;
 // Restores every cvar a case set to its registered default (Console).
 struct Restore {
     eng::Renderer& r;
-    std::vector<std::string> names;
+    std::vector<std::string> names{};
     void set(const std::string& name, const std::string& value) {
         REQUIRE_MESSAGE(r.settings().set(name, value, eng::CVarSource::Console), name << "=" << value);
         names.push_back(name);

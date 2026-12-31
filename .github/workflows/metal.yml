@@ -1,7 +1,9 @@
 # F13 (plan 2026-12-27-f13-metal.md): the macOS jobs of the Metal phase, apart from ci.yml.
 # Words (decision M1): COMPILED, PASS (paravirtual, CI), NOT VERIFIED (hardware). The hosted arm64 runners have an
 # "Apple Paravirtual device"; a green job here is no proof for a physical Mac, iPhone or iPad.
-# A push to lane/f17-* runs the job audio alone (plan F17 Task 12); with [ci full] in its last commit message, all jobs.
+# A push to lane/f17-* runs the job audio alone (plan F17 Task 12); with [ci ios] in its last commit message the jobs msl and ios
+# too, with [ci full] all jobs.
+# "The job was not acquired by Runner of type hosted" = no Mac was free within 15 minutes: the job is NOT RUN; push again.
 name: metal
 
 on:
@@ -74,11 +76,70 @@ jobs:
       - name: Judge the required checks
         run: python3 tests/tools/metal_probe/check.py probe.json --require device,triangle,compute
 
-  # The CPU part of the engine on macOS arm64 (Task 3). No RHI backend is built: no Vulkan headers on the image, no Metal yet.
+  # The MSL of every shader, for macOS and for iOS (Task 4b). DXC has no macOS build, so shaderc runs here; its own tests too.
+  msl:
+    if: ${{ !startsWith(github.ref_name, 'lane/f17-') || contains(github.event.head_commit.message, '[ci full]') || contains(github.event.head_commit.message, '[ci ios]') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build clang-20 spirv-tools
+          clang++-20 --version; ninja --version; spirv-val --version # of the image's package source, not pinned
+          for i in 1 2 3; do python3 scripts/fetch_shader_tools.py && exit 0; sleep $((i * 20)); done; exit 1
+      - name: Configure
+        run: |
+          for i in 1 2 3; do
+            timeout 480 cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 \
+              -DCMAKE_CXX_SCAN_FOR_MODULES=OFF && exit 0
+            sleep $((i * 60))
+          done
+          exit 1
+      - name: Build shaderc and its tests (Debug)
+        shell: bash
+        run: |
+          cmake --build --preset linux-clang --config Debug --target shaderc shaderc_unit_tests shaderc_process_tests -- -k 0 2>&1 |
+            tee build.log
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: Translate both shader lists for both platforms
+        shell: bash
+        run: |
+          for platform in macos ios; do
+            for list in shaders tests/unit/rhi/shaders; do
+              python3 scripts/compile_shaders.py --library "$list/library.json" --targets msl --msl-platform "$platform" \
+                --shaderc build/linux-clang/tools/shaderc/Debug/shaderc --out "msl/$platform/${list//\//_}" 2>&1 | tee -a msl.log
+            done
+            python3 scripts/check_metal.py --limits "msl/$platform" 2>&1 | tee -a msl.log
+          done
+          text=$(cut -c1-400 msl.log); echo "::notice title=msl::${text//$'\n'/%0A}"
+      - name: Upload the MSL trees
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msl
+          path: msl
+          if-no-files-found: error
+      - name: Tests of shaderc on Linux
+        run: ctest --preset linux-clang -C Debug -j 4 -R '^(unit\.shaderc|shaderc\.)' --output-junit "$PWD/junit.xml"
+      - name: Failed tests as annotations (readable without a login)
+        if: failure() && hashFiles('junit.xml') != ''
+        run: python3 scripts/ci_annotate_failures.py junit.xml
+      - name: No test was skipped
+        if: ${{ !cancelled() && hashFiles('junit.xml') != '' }}
+        run: python3 scripts/check_ctest.py junit.xml
+
+  # The engine on macOS arm64: the tests of the CPU part (Task 3) and those of the Metal backend on the paravirtual device
+  # (label `gpu`, Task 5). One job for both, because they share the build and a push may use two macOS jobs.
   cpu:
+    needs: msl
     if: ${{ !startsWith(github.ref_name, 'lane/f17-') || contains(github.event.head_commit.message, '[ci full]') }}
     runs-on: macos-15 # decision D2
-    timeout-minutes: 45
+    timeout-minutes: 90
+    outputs:
+      packed: ${{ steps.pack.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Tools
@@ -90,25 +151,64 @@ jobs:
           ninja --version || { echo '::error::ninja is missing on this image: install a pinned release (URL and sha256)'; exit 1; }
           cmake --version
           python3 --version
+          xcrun -sdk macosx metal --version
           # The macOS binary of the glTF-Validator is x86_64.
           arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
       - name: Test assets (glTF-Sample-Assets, glTF-Test-Assets-Interactivity, glTF-Validator, environments; pinned)
         run: for i in 1 2 3; do python3 scripts/fetch_assets.py && exit 0; sleep $((i * 20)); done; exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: msl
+          path: msl
+      - name: Apple's compiler on every shader, for macOS, iOS and the iOS simulator
+        shell: bash
+        run: |
+          code=0
+          for sdk in macosx iphoneos iphonesimulator; do
+            platform=ios; [ "$sdk" != macosx ] || platform=macos
+            log="metallib-$sdk.log"
+            cp -R "msl/$platform" "metallib-$sdk"
+            python3 scripts/build_metallib.py --in "metallib-$sdk" --sdk "$sdk" > "$log" 2>&1 || code=1
+            cat "$log"
+            python3 scripts/ci_annotate_failures.py --build-log "$log"
+            failed=$(grep '^FAIL' "$log" | head -40 || true)
+            [ -z "$failed" ] || echo "::error title=metallib $sdk::${failed//$'\n'/%0A}"
+            warnings=$(grep -o 'warning: .*' "$log" | sort | uniq -c | sort -rn | cut -c1-200 || true)
+            echo "::notice title=metallib::$(tail -1 "$log"); $(grep -c 'warning:' "$log" || true) warnings%0A${warnings//$'\n'/%0A}"
+          done
+          exit "$code"
       - name: Configure
         id: configure
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           # ENG_AUDIO=OFF: the job audio builds and tests the audio library.
-          for i in 1 2 3; do cmake --preset macos-clang -DENG_AUDIO=OFF 2>&1 | tee build.log && exit 0; sleep $((i * 60)); done; exit 1
+          for i in 1 2 3; do
+            cmake --preset macos-clang -DENG_AUDIO=OFF "-DENG_PREBUILT_MSL_DIR=$PWD/msl/macos/shaders" -DENG_REQUIRE_RHI_BACKENDS=metal 2>&1 |
+              tee build.log && exit 0
+            sleep $((i * 60))
+          done
+          exit 1
       - name: Build (Debug)
         shell: bash
         run: cmake --build --preset macos-clang --config Debug -- -k 0 2>&1 | tee build.log # -k 0: every error in one run
       - name: Build errors as annotations (readable without a login)
         if: failure() && hashFiles('build.log') != ''
         run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: The shader pack of the build (readable without a login)
+        if: ${{ !cancelled() && hashFiles('build.log') != '' }}
+        run: |
+          grep -E '^(macosx: PASS|pack msl|budget msl)' build.log | sed 's/^/::notice title=msl.shaderpack::/' || true
+      - name: Upload the shader pack
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msl-shaderpack
+          path: build/macos-clang/shaders/msl.shaderpack
+          if-no-files-found: error
       - name: Unit tests (ctest; also after a failed build, for what was built)
         if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
-        run: ctest --preset macos-clang -C Debug -j 3 --output-junit "$PWD/junit.xml"
+        run: ctest --preset macos-clang -C Debug -j 3 -LE "gpu|window" --output-junit "$PWD/junit.xml"
       - name: Failed tests as annotations (readable without a login)
         if: failure() && hashFiles('junit.xml') != ''
         run: python3 scripts/ci_annotate_failures.py junit.xml
@@ -121,6 +221,230 @@ jobs:
         with:
           name: cpu-junit
           path: junit.xml
+
+      # Plan F13 Task 8: the renderer on Metal. The full set of golden cases runs in the job `golden`.
+      - name: Golden images on Metal, 12 smoke cases
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        timeout-minutes: 15
+        run: >-
+          python3 scripts/ci/golden_lavapipe.py --backend metal --build-dir build/macos-clang --out-dir golden-out --jobs 3 --smoke
+      - name: The capabilities of the device, when they are not the committed ones
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        run: |
+          build/macos-clang/apps/headless/Debug/headless --backend metal --dump-caps caps.json
+          python3 - <<'EOF'
+          import json, pathlib
+          caps, old = pathlib.Path("caps.json"), pathlib.Path("docs/caps/metal-paravirtual.json")
+          caps = json.loads(caps.read_text())
+          if not old.is_file() or json.loads(old.read_text()) != caps:
+              text = json.dumps(caps, separators=(",", ":"))
+              for i in range(0, len(text), 3500):
+                  print(f"::warning title=caps {i // 3500}::{text[i:i + 3500].replace('%', '%25')}")
+          EOF
+
+      - name: Metal tests (one at a time, API validation on, its warnings are errors)
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 45 # below the job's limit, so that the next steps still report
+        env:
+          MTL_DEBUG_LAYER_WARNING_MODE: assert
+        run: ctest --preset macos-clang -C Debug -j 1 -L gpu -V --output-junit "$PWD/gpu.xml" 2>&1 | tee gpu.log
+      - name: Failed Metal tests as annotations
+        if: ${{ !cancelled() && hashFiles('gpu.xml') != '' }}
+        run: python3 scripts/ci_annotate_failures.py gpu.xml
+      - name: No Metal test was skipped, and the validation layer was active
+        if: ${{ !cancelled() && hashFiles('gpu.xml') != '' }}
+        shell: bash
+        run: |
+          # One notice: GitHub keeps 10 per step and dropped the count of unit.rhi.metal (run 52527850786).
+          text=$(grep -E '^[0-9]+: .*(RHI backend: metal|gpuFrameMs|currentAllocatedSize|colour formats|compressed formats)' gpu.log |
+            cut -c1-300 || true)
+          echo "::notice title=metal::${text//$'\n'/%0A}"
+          python3 - <<'EOF'
+          import xml.etree.ElementTree as ET
+          rows = [f"{c.get('status')} {float(c.get('time')):.0f} s {c.get('name')}" for c in ET.parse("gpu.xml").getroot().iter("testcase")]
+          print("::notice title=metal tests::" + "%0A".join(rows))
+          EOF
+          cases=$(grep -E '^[0-9]+: .*test cases:' gpu.log | sort | uniq -c | cut -c1-120 || true)
+          echo "::notice title=metal test cases::${cases//$'\n'/%0A}"
+          grep -c 'Metal API Validation Enabled' gpu.log
+          python3 scripts/check_ctest.py gpu.xml
+
+      # Plan F13 Tasks 7 and 9. A process without a window server session is NOT RUN with the error text, not a failure of the code.
+      - name: Window tests (Cocoa, viewer)
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        timeout-minutes: 15
+        shell: bash
+        env:
+          MTL_DEBUG_LAYER_WARNING_MODE: assert
+        run: ctest --preset macos-clang -C Debug -j 1 -L window -V --output-junit "$PWD/window.xml" 2>&1 | tee window.log
+      - name: Failed window tests as annotations
+        if: ${{ !cancelled() && hashFiles('window.xml') != '' }}
+        run: python3 scripts/ci_annotate_failures.py window.xml
+      - name: The window tests ran, or say why not
+        if: ${{ !cancelled() && hashFiles('window.xml') != '' }}
+        shell: bash
+        run: |
+          text=$(grep -E '^[0-9]+: .*(SKIP: |MESSAGE: |backingScaleFactor|setClientSize\(|test cases:)' window.log | cut -c1-300 || true)
+          echo "::notice title=window::${text//$'\n'/%0A}"
+          python3 - <<'EOF'
+          import re
+          want = re.compile(r"^\d+: (viewer: (?!loading|loaded)|\[(info|warn|error)\] viewer: |cube centre|after the click|ShowUI=|compare |FAIL|HANG)|Test +#\d+: viewer")
+          text = "\n".join(line.rstrip()[:200] for line in open("window.log", encoding="utf-8", errors="replace") if want.search(line))
+          for i in range(0, min(len(text), 21000), 3500):
+              print(f"::notice title=viewer {i // 3500}::" + text[i:i + 3500].replace("%", "%25").replace("\n", "%0A"))
+          EOF
+          if grep -q 'SKIP: NOT RUN: ' window.log; then
+            echo "::warning title=window::NOT RUN: $(grep -m1 -o 'window: .*' window.log)"
+          else
+            grep -c 'Metal API Validation Enabled' window.log
+            python3 scripts/check_ctest.py window.xml
+          fi
+
+      # Only for the job `golden`. A tar file keeps the executable bits; the paths in the programs are the same on every runner.
+      - name: Pack the renderer
+        id: pack
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && startsWith(github.ref, 'refs/heads/lane/f13-gate-') }}
+        run: tar -czf renderer.tar.gz build/macos-clang/apps/headless/Debug build/macos-clang/tools/golden/Debug build/macos-clang/shaders
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('renderer.tar.gz') != '' }}
+        with:
+          name: renderer
+          path: renderer.tar.gz
+          retention-days: 2
+
+  # Plan F13 Task 8: every Vulkan case on Metal (429), only on a branch lane/f13-gate-*.
+  golden:
+    needs: cpu
+    if: ${{ !cancelled() && needs.cpu.outputs.packed == 'success' }} # also when a test of `cpu` failed
+    runs-on: macos-15
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        cases:
+          - --phase f02 --phase f04 --phase f05 --phase f16
+          - --phase f03 --phase f06n
+          - --phase f06
+          - --phase f06b --phase f08
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: renderer
+      - run: tar -xzf renderer.tar.gz
+      - name: Test assets
+        run: for i in 1 2 3; do python3 scripts/fetch_assets.py && exit 0; sleep $((i * 20)); done; exit 1
+      - name: Render and compare
+        run: >-
+          python3 scripts/ci/golden_lavapipe.py --backend metal --build-dir build/macos-clang --out-dir golden-out --jobs 3
+          ${{ matrix.cases }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: golden-metal-${{ strategy.job-index }}
+          path: golden-out
+          if-no-files-found: warn
+
+  # The newer Xcode (decision D2): everything compiles and links, nothing runs. No runner for this job = NOT RUN.
+  build-macos-26:
+    needs: msl
+    if: ${{ !startsWith(github.ref, 'refs/heads/lane/f13-gate-') && (!startsWith(github.ref_name, 'lane/f17-') || contains(github.event.head_commit.message, '[ci full]')) }} # those runs need the macOS runners for `golden`
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools
+        run: |
+          xcodebuild -version
+          clang --version
+          ninja --version
+          # Xcode 26 ships the Metal toolchain as a separate component.
+          xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
+          xcrun -sdk macosx metal --version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: msl
+          path: msl
+      - name: Configure
+        shell: bash
+        run: |
+          for i in 1 2 3; do
+            cmake --preset macos-clang "-DENG_PREBUILT_MSL_DIR=$PWD/msl/macos/shaders" -DENG_REQUIRE_RHI_BACKENDS=metal 2>&1 |
+              tee build.log && exit 0
+            sleep $((i * 60))
+          done
+          exit 1
+      - name: Build (Debug)
+        shell: bash
+        run: cmake --build --preset macos-clang --config Debug -- -k 0 2>&1 | tee build.log
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
+      - name: The shader pack of the build (readable without a login)
+        if: ${{ !cancelled() && hashFiles('build.log') != '' }}
+        run: |
+          grep -E '^(macosx: PASS|pack msl|budget msl)' build.log | sed 's/^/::notice title=msl.shaderpack::/' || true
+          warnings=$(grep -oE '\.metal:.* warning: .*' build.log | sed 's/^.* warning: //' | sort | uniq -c | sort -rn | cut -c1-200 || true)
+          echo "::notice title=warnings of the Metal compiler::${warnings//$'\n'/%0A}"
+
+  # Plan F13 Task 10: the engine and apps/ios_smoke for iPhone and iPad. COMPILED for a device; the app runs in an iPhone and in
+  # an iPad simulator, whose Metal device is the runner's. No proof for a real iPhone or iPad. Nothing is signed.
+  ios:
+    needs: msl
+    if: ${{ !startsWith(github.ref, 'refs/heads/lane/f13-gate-') && (!startsWith(github.ref_name, 'lane/f17-') || contains(github.event.head_commit.message, '[ci full]') || contains(github.event.head_commit.message, '[ci ios]')) }}
+    runs-on: macos-15 # decision D2
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools
+        run: |
+          xcodebuild -version
+          cmake --version
+          ninja --version # libjpeg-turbo
+          for sdk in iphoneos iphonesimulator; do xcrun -sdk "$sdk" --show-sdk-version; done
+      - name: The oldest iOS that std::format of a floating-point number allows
+        shell: bash
+        run: |
+          printf '#include <format>\nstd::string f(double x) { return std::format("{}", x); }\n' > format.cpp
+          for min in 16.0 16.3; do
+            if xcrun -sdk iphoneos clang++ -target "arm64-apple-ios$min" -std=c++23 -fsyntax-only format.cpp 2> format.log; then
+              result=compiles
+            else
+              result=$(grep -m1 'error:' format.log | cut -c1-300)
+            fi
+            echo "::notice title=std::format, iOS $min::$result"
+          done
+      - name: The model of the smoke app
+        run: for i in 1 2 3; do python3 scripts/fetch_assets.py --only sample-assets && exit 0; sleep $((i * 20)); done; exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: msl
+          path: msl
+      - name: Device, configure and build
+        id: device
+        shell: bash
+        run: bash scripts/ci/build_ios.sh ios-device 2>&1 | tee device.log
+      - name: Simulator, configure and build
+        id: simulator
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash scripts/ci/build_ios.sh ios-simulator 2>&1 | tee simulator.log
+      - name: Build errors as annotations (readable without a login)
+        if: failure()
+        run: for log in device.log simulator.log; do [ ! -f "$log" ] || python3 scripts/ci_annotate_failures.py --build-log "$log"; done
+      - name: The built apps, binary and Info.plist
+        if: ${{ !cancelled() && (steps.device.outcome == 'success' || steps.simulator.outcome == 'success') }}
+        run: |
+          code=0
+          python3 scripts/ci/ios_app.py check build/ios-device/ios_smoke/Release/ios_smoke.app --platform IOS --min-os 16.3 || code=1
+          python3 scripts/ci/ios_app.py check build/ios-simulator/ios_smoke/Release/ios_smoke.app --platform IOSSIMULATOR --min-os 16.3 || code=1
+          exit "$code"
+      - name: The app in an iPhone and in an iPad simulator, API validation on
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        timeout-minutes: 30
+        run: python3 scripts/ci/ios_app.py simulate build/ios-simulator/ios_smoke/Release/ios_smoke.app --family iPhone --family iPad
 
   # Every test that the Linux CPU build registers ran on macOS too.
   cpu-names:

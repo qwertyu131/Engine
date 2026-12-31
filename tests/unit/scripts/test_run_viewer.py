@@ -6,6 +6,8 @@ import io
 import os
 import re
 import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -99,7 +101,7 @@ class MarkedMouseTest(unittest.TestCase):
 class ScriptDriverTest(unittest.TestCase):
     """Plan F12 Task 10: with --script-input the input of a check becomes --script actions before the viewer starts."""
 
-    def run_viewer(self, during, log):
+    def run_viewer(self, during, log, options=()):
         rv, commands = load(), []
         rv.pinned = lambda cmd: cmd
         rv.use_script = True
@@ -116,8 +118,10 @@ class ScriptDriverTest(unittest.TestCase):
 
         out = io.StringIO()
         with mock.patch.object(rv.subprocess, "Popen", Viewer), contextlib.redirect_stdout(out):
-            code, _ = rv.run(["viewer", "a.glb"], during=lambda: during(rv))
+            code, _ = rv.run(["viewer", "a.glb", *options], during=lambda: during(rv))
         self.assertIsNone(rv._script)
+        if not commands:
+            return code, None, out.getvalue()
         return code, commands[0][commands[0].index("--script") + 1], out.getvalue()
 
     def test_one_action_after_the_other(self):
@@ -135,6 +139,74 @@ class ScriptDriverTest(unittest.TestCase):
         code, _, out = self.run_viewer(lambda rv: rv.post_drop(drop) and rv.wait_log("viewer: play"), "viewer: dropped x\n")
         self.assertEqual(code, 1)
         self.assertIn("FAIL: not in the viewer log: ['viewer: play']", out)
+
+
+    def test_input_past_the_last_frame_is_an_error(self):
+        # click: frames 5 to 7, and 2 more until the viewer has handled it
+        for frames, code in (("10", 0), ("9", 1)):
+            with self.subTest(frames):
+                got, script, out = self.run_viewer(lambda rv: rv.post_click(1, 2), "", ["--frames", frames])
+                self.assertEqual((got, script is None), (code, code == 1))
+                self.assertEqual("FAIL: the script needs 10 frames, the viewer draws 9" in out, code == 1)
+
+
+class MacTest(unittest.TestCase):
+    """Plan F13 Task 9: no program reads or drives the window of another one on macOS without the user's permission."""
+
+    def setUp(self):
+        with mock.patch.object(sys, "platform", "darwin"):
+            self.rv = load()
+
+    def main(self, check, log="viewer: backend not available: no device\n", exit_code=3, expected=77):
+        commands, out = [], io.StringIO()
+
+        class Viewer:
+            pid, returncode = 1, exit_code
+
+            def __init__(self, cmd, **_kwargs):
+                commands.append(cmd)
+                self.stdout = io.StringIO(log)
+
+            def wait(self, timeout):
+                pass
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(self.rv.subprocess, "Popen", Viewer), \
+                contextlib.redirect_stdout(out):
+            code = self.rv.main(["--viewer", "viewer", "--backend", "metal", "--check", check, "--work", work])
+        self.assertEqual(code, expected, out.getvalue())
+        return commands, out.getvalue()
+
+    def test_the_input_is_a_script(self):
+        commands, _ = self.main("click")
+        self.assertEqual(len(commands), 1)
+        x, y = self.rv.CHECKBOX
+        self.assertEqual(commands[0][commands[0].index("--script") + 1], f"click:{x},{y}@5")
+        self.assertNotIn("--marked-input", commands[0])  # Error{2} of Window::create
+
+    def test_checks_that_need_the_window_say_why_they_are_skipped(self):
+        for check in ("own_window", "compare_window"):
+            commands, out = self.main(check)
+            self.assertEqual(commands, [])
+            self.assertRegex(out, r"^SKIP: .*macOS")
+
+    def test_resize_takes_the_height_that_the_screen_leaves(self):
+        # AppKit makes no window higher than the screen: 1280x656 on the 1024 x 768 screen of a runner (run 52704691935).
+        log = "".join(f"viewer: frame {n} script: {step}\n" for n, step in (
+            (0, "client 800x600"), (12, "client 1x1"), (24, "minimised client 0x0"), (36, "restored, client 1x1"), (48, "client {}")))
+        for size, code in (("1280x720", 0), ("1280x656", 0), ("1280x1", 1), ("1280x721", 1), ("800x656", 1)):
+            with self.subTest(size):
+                self.main("resize", log.format(size) + "viewer: validation messages: 0\n", 0, code)
+
+
+class KeyNamesTest(unittest.TestCase):
+    def test_script_input_knows_every_key_of_the_facade(self):
+        header = (REPO / "include" / "engine" / "Window.h").read_text(encoding="utf-8")
+        body = re.sub(r"//.*", "", re.search(r"enum class Key : uint8_t \{(.*?)\};", header, re.S).group(1))
+        keys = re.findall(r"\w+", body)
+        self.assertIn("F1", keys)
+        self.assertEqual(keys.pop(0), "None")
+        names = re.findall(r"\bENG_KEY\((\w+)\)[,\s]", (REPO / "apps" / "viewer" / "main.cpp").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(n for n in names if n != "name"), sorted(keys))
 
 
 class X11DriverTest(unittest.TestCase):

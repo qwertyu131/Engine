@@ -5,6 +5,7 @@
 //   vulkan-hw.json         = T2
 //   d3d11-fl10_0-warp.json = WARP (T0, software)
 //   d3d12-hw.json          = T2 (plan F7 Task 5: the same rows as vulkan-hw.json)
+//   metal-paravirtual.json = T2 (plan F13 Task 8: the Apple Paravirtual device of a GitHub runner)
 // plus a copy of T1 without any compressed format (bc = bc6h7 = etc2 = astc = false).
 //
 //   expectation table   one CHECK per (row, tier) at the default cvars with an asset that uses every row (spec 6.2 and
@@ -78,7 +79,7 @@ const AllCaps& caps() {
 
 // Sets a cvar at Console for one scope and restores the registered default afterwards (process-wide registry).
 struct CVarScope {
-    std::vector<std::string> names;
+    std::vector<std::string> names{};
     void set(const std::string& name, const std::string& value) {
         (void)eng::renderer::renderCVars();
         eng::CVar* c = eng::CVarRegistry::get().find(name);
@@ -348,6 +349,24 @@ TEST_CASE("D3D12 caps are T2: every row has the state of the Vulkan row") {
         CHECK(d3d12[i].feature == vulkan[i].feature);
         CHECK(stateName(d3d12[i].state) == stateName(vulkan[i].state));
         CHECK(d3d12[i].detail == vulkan[i].detail);
+    }
+}
+
+// Plan F13 Task 8. Off without a cvar is only the upscaler, which no backend has before F9.
+TEST_CASE("Metal caps are T2: every row has the state and the text of the Vulkan row") {
+    const eng::rhi::DeviceCaps caps2 = loadCaps("metal-paravirtual.json");
+    CHECK((caps2.backend == eng::rhi::Backend::Metal));
+    CHECK(caps2.tier == 2);
+    const std::vector<FeatureStatus> metal = resolveFull(caps2);
+    const std::vector<FeatureStatus> vulkan = resolveFull(caps().t2);
+    REQUIRE(metal.size() == vulkan.size());
+    for (size_t i = 0; i < metal.size(); ++i) {
+        CAPTURE(vulkan[i].feature);
+        CHECK(metal[i].feature == vulkan[i].feature);
+        CHECK(stateName(metal[i].state) == stateName(vulkan[i].state));
+        CHECK(metal[i].detail == vulkan[i].detail);
+        CHECK(metal[i].detail.find("not implemented") == std::string::npos);
+        CHECK((metal[i].state == FeatureState::Off) == (metal[i].feature == "upscaler"));
     }
 }
 

@@ -231,6 +231,20 @@ class RunTest(unittest.TestCase):
             self.assertTrue(dxbc)
             self.assertTrue(all(c[c.index("--dxbc-path") + 1] == "direct" for c in dxbc))
 
+    def test_msl_platform_is_passed_to_msl_jobs_only_and_only_when_given(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            fake = FakeShaderc()
+            rc, _ = self.run_main(fake, Path(d) / "out", ["--msl-platform", "ios"])
+            self.assertEqual(rc, 0)
+            for c in fake.calls:
+                if c[c.index("--target") + 1] == "msl":
+                    self.assertEqual(c[c.index("--msl-platform") + 1], "ios")
+                else:
+                    self.assertNotIn("--msl-platform", c)
+            fake = FakeShaderc()
+            self.assertEqual(self.run_main(fake, Path(d) / "out")[0], 0)
+            self.assertFalse([c for c in fake.calls if "--msl-platform" in c])
+
     def test_missing_shaderc_exits_2(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             buf = io.StringIO()
@@ -333,14 +347,15 @@ class LibraryTest(unittest.TestCase):
         # 26, 6 of them msl, Task 6 20, 4 of them msl,
         # Task 7 (INST1) 132, 24 of them msl, Task 8 (shadow_merged) 8, 2 of them msl, Task 10 (ssao) 16,
         # 4 of them msl. Plan F10 Task 2 adds the web targets of the test shaders: 54 (5 x 3 targets with 2 or 4 entries:
-        # 36; compute_fill, compute_probe and buffer_view 2 targets: 18).
+        # 36; compute_fill, compute_probe and buffer_view 2 targets: 18). Plan F13 Task 4 adds msl to the 14 files that had
+        # none: 35.
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "lib"
             rc, text = self.run_main(FakeShaderc(), out, ["--library", str(LIBRARY)])
             self.assertEqual(rc, 0, text)
             s = json.loads((out / "summary.json").read_text(encoding="utf-8"))
-            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (831, 715, 0, 116))
-            self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 116)
+            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (866, 715, 0, 151))
+            self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 151)
             by_shader: dict[str, dict[str, set[tuple[str, str]]]] = {}
             for i in s["items"]:
                 by_shader.setdefault(i["shader"], {}).setdefault(i["target"], set()).add((i["entry"], i["key"]))
@@ -348,13 +363,21 @@ class LibraryTest(unittest.TestCase):
             for shader, targets in by_shader.items():
                 with self.subTest(shader=shader):
                     self.assertEqual(targets.get("dxil"), targets["spirv"])  # D3D12 and Vulkan are both T2
+                    self.assertEqual(targets.get("msl"), targets["spirv"])  # and Metal
+
+    def test_every_library_shader_has_msl(self) -> None:
+        # Plan F13 Task 4: the Metal backend loads every shader of the library, and its RHI tests those of the second list.
+        for library in (LIBRARY, REPO / "tests" / "unit" / "rhi" / "shaders" / "library.json"):
+            with self.subTest(library=library.relative_to(REPO).as_posix()):
+                files = json.loads(library.read_text(encoding="utf-8"))["shaders"]
+                self.assertEqual([f for f in files if "msl" not in cs.load_permutations(REPO / f)["targets"]], [])
 
     def test_shader_without_tier_axis_has_key_default(self) -> None:
         perms = cs.load_permutations(REPO / "shaders" / "test" / "triangle.permutations.json")
         jobs = cs.expand_jobs(perms)
         # Plan F10 Task 2: glsl-es300 is tier 0 and has the tier 0 key only.
         self.assertEqual({(j.target, j.key) for j in jobs},
-                         {(t, "default") for t in ("dxil", "spirv", "dxbc", "glsl-es320", "wgsl")}
+                         {(t, "default") for t in ("dxil", "spirv", "dxbc", "msl", "glsl-es320", "wgsl")}
                          | {("glsl-es300", "default-t0")})
         self.assertEqual({j.shader for j in jobs}, {"triangle"})
 
@@ -407,16 +430,16 @@ class LibraryTest(unittest.TestCase):
         # Plan F10 Task 2: the shaders of the RHI suites. Compute and storage buffers need tier 1.
         web = {"glsl-es300", "glsl-es320", "wgsl"}
         tier1 = {"compute_fill", "compute_probe", "buffer_view", "dynamic_buffer"}
-        d3d12_only = {"root_args", "sampler_tables"}
+        one_backend = {"root_args", "sampler_tables", "stage_index"}  # D3D12, D3D12, Metal
         seen = set()
         for folder in ("shaders/test", "tests/unit/rhi/shaders"):
             for file in (REPO / folder).glob("*.permutations.json"):
                 shader = file.name.removesuffix(".permutations.json")
                 seen.add(shader)
                 with self.subTest(shader=shader):
-                    want = set() if shader in d3d12_only else web - {"glsl-es300"} if shader in tier1 else web
+                    want = set() if shader in one_backend else web - {"glsl-es300"} if shader in tier1 else web
                     self.assertEqual(set(cs.load_permutations(file)["targets"]) & web, want)
-        self.assertLessEqual(tier1 | d3d12_only | {"triangle", "color_triangle", "textured", "skybox", "depth_sample"}, seen)
+        self.assertLessEqual(tier1 | one_backend | {"triangle", "color_triangle", "textured", "skybox", "depth_sample"}, seen)
 
     def test_tier0_variant_is_checked(self) -> None:
         base = json.loads((REPO / "shaders" / "test" / "color_triangle.permutations.json").read_text(encoding="utf-8"))

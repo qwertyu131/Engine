@@ -175,7 +175,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         reinterpret_cast<const char8_t*>(ENG_TEST_CAPS_DIR)));
     int files = 0;
     for (const char* name : {"d3d11-fl10_0-hw.json", "d3d11-fl10_0-warp.json", "d3d11-fl11_1-hw.json", "vulkan-hw.json",
-                             "d3d12-hw.json", "d3d12-warp.json"}) {
+                             "d3d12-hw.json", "d3d12-warp.json", "vulkan-lavapipe.json", "metal-paravirtual.json"}) {
         CAPTURE(name);
         std::ifstream in(dir / name, std::ios::binary);
         REQUIRE(in.good());
@@ -192,11 +192,14 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         CHECK(c->format(Format::RGBA8_UNORM).mipGen);
         CHECK_FALSE(c->format(Format::D32_FLOAT).mipGen);
         // The file itself is capsToJson output (+ note): re-serialising gives the same fields. maxStorageBuffers is newer
-        // than these files (plan F10 Task 2): without it every supported stage has maxBindingsPerStage.storage.
+        // than these files but the last two (plan F10 Task 2): without it every supported stage has maxBindingsPerStage.storage.
         CHECK(nlohmann::json::parse(capsToJson(*c, "")) == [&] {
             auto j = nlohmann::json::parse(text);
             j.erase("note");
-            REQUIRE_FALSE(j.contains("maxStorageBuffers"));
+            REQUIRE(j.contains("maxStorageBuffers") == (std::string(name) == "vulkan-lavapipe.json" ||
+                                                        std::string(name) == "metal-paravirtual.json"));
+            if (j.contains("maxStorageBuffers"))
+                return j;
             const uint64_t storage = j.at("maxBindingsPerStage").at("storage");
             const uint64_t vs = j.at("vertexStorageBuffers") == true ? storage : 0;
             const uint64_t fs = j.at("storageBuffers") == true ? storage : 0;
@@ -213,7 +216,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         }
         ++files;
     }
-    CHECK(files == 6);
+    CHECK(files == 8);
     DeviceCaps t1;
     t1.backend = Backend::D3D11;
     t1.tier = 1;
@@ -227,8 +230,8 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
     auto rt = capsFromJson(capsToJson(t1, ""));
     REQUIRE(rt.has_value());
     CHECK(*rt == t1);
-    // Plan F10 Task 2: the two web backends by name, and storage limits that differ per stage.
-    for (const Backend b : {Backend::GLES, Backend::WebGPU}) {
+    // Plan F10 Task 2, F13 Task 5: the later backends by name, and storage limits that differ per stage.
+    for (const Backend b : {Backend::GLES, Backend::WebGPU, Backend::Metal}) {
         DeviceCaps web = t1;
         web.backend = b;
         web.maxStorageBuffers = {0, 4, 4, 4};
@@ -245,7 +248,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
     nlohmann::json wrongTier = nlohmann::json::parse(good);
     wrongTier["tier"] = "one";
     nlohmann::json wrongBackend = nlohmann::json::parse(good);
-    wrongBackend["backend"] = "metal";
+    wrongBackend["backend"] = "opengl";
     nlohmann::json missing = nlohmann::json::parse(good);
     missing.erase("bc");
     nlohmann::json badFormat = nlohmann::json::parse(good);
@@ -383,6 +386,15 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
         CHECK(c.bc6h7);
         CHECK_FALSE(c.etc2);
         CHECK_FALSE(c.astc);
+    } else if (c.backend == Backend::Metal) {
+        // The full table: test_metal.mm.
+        CHECK(c.tier == 2);
+        CHECK(c.apiVersion.rfind("MSL ", 0) == 0);
+        CHECK(c.maxTexture2D == 16384);
+        CHECK(c.maxColorAttachments == 8);
+        CHECK(c.computeShaders);
+        CHECK(c.storageBuffers);
+        CHECK(c.vertexStorageBuffers);
     } else {
         // D3D11 at FL11_x (the FL10_0 configurations run suite rhi.t0): D3D11_* SDK limits.
         CHECK(c.tier == 1);

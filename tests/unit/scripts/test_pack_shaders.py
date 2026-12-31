@@ -31,14 +31,17 @@ def _load():
 ps = _load()
 
 
-def fake_library(root: Path, shaders: dict[str, list[str]], target: str = "spirv") -> None:
+EXTENSIONS = {"spirv": "spv", "msl": "metal"}  # of shaderc; the others: the target name
+
+
+def fake_library(root: Path, shaders: dict[str, list[str]], target: str = "spirv", status: str = "ok") -> None:
     """A compile_shaders --library output: per shader its keys, entries VSMain + PSMain, summary.json in shuffled
     order (the pack must sort)."""
     items = []
     for shader, keys in shaders.items():
         for key in keys:
             for entry, stage in (("VSMain", "vs"), ("PSMain", "fs")):
-                rel = f"{shader}/{target}/{key}/{shader}.{entry}.{target}.{'spv' if target == 'spirv' else target}"
+                rel = f"{shader}/{target}/{key}/{shader}.{entry}.{target}.{EXTENSIONS.get(target, target)}"
                 p = root / rel
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(f"blob {shader} {entry} {key}".encode() * 3)
@@ -46,7 +49,7 @@ def fake_library(root: Path, shaders: dict[str, list[str]], target: str = "spirv
                     json.dumps({"stage": stage, "entry": entry, "target": target, "resources": [],
                                 "vertexInputs": []}), encoding="utf-8")
                 items.append({"id": f"{shader}/{target}/{key}/{entry}", "target": target, "entry": entry,
-                              "stage": stage, "key": key, "shader": shader, "status": "ok", "output": rel})
+                              "stage": stage, "key": key, "shader": shader, "status": status, "output": rel})
     items.reverse()
     (root / "summary.json").write_text(json.dumps({"items": items}), encoding="utf-8")
 
@@ -141,8 +144,8 @@ class PackShaders(unittest.TestCase):
             self.assertEqual(parse((Path(tmp) / "o" / "dxil.shaderpack").read_bytes())["target"], 2)
 
     def test_web_targets(self):
-        # plan F10 Task 2: the pack ids of engine/rhi/ShaderLibrary.cpp; msl = 6 is reserved for plan F13
-        self.assertEqual(ps.TARGETS, {"spirv": 0, "dxbc": 1, "dxil": 2, "wgsl": 3, "glsl-es300": 4, "glsl-es320": 5})
+        # plan F10 Task 2: the pack ids of engine/rhi/ShaderLibrary.cpp; plan F13 Task 4: msl
+        self.assertEqual(ps.TARGETS, {"spirv": 0, "dxbc": 1, "dxil": 2, "wgsl": 3, "glsl-es300": 4, "glsl-es320": 5, "msl": 6})
         self.assertEqual(ps.VERSION, 1)
         for target, pack_id in (("wgsl", 3), ("glsl-es300", 4), ("glsl-es320", 5)):
             with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
@@ -152,10 +155,31 @@ class PackShaders(unittest.TestCase):
                 self.assertEqual(code, 0, err)
                 self.assertEqual(parse((Path(tmp) / "o" / f"{target}.shaderpack").read_bytes())["target"], pack_id)
 
+    def test_msl_packs_the_metallib_next_to_the_text(self):
+        # plan F13 Task 4: shaderc writes MSL text ("pendingCi", only Apple's compiler checks it); the pack holds what
+        # scripts/build_metallib.py makes of it.
+        with tempfile.TemporaryDirectory() as tmp:
+            lib, args = Path(tmp) / "lib", ["--in", str(Path(tmp) / "lib"), "--out", str(Path(tmp) / "o"), "--targets", "msl"]
+            fake_library(lib, {"tri": ["default"]}, target="msl", status="pendingCi")
+            texts = sorted(lib.rglob("*.metal"))
+            self.assertEqual(len(texts), 2)
+            texts[0].with_suffix(".metallib").write_bytes(b"MTLB PSMain")
+            code, _, err = self.run_main(args)
+            self.assertEqual(code, 2)
+            self.assertIn("tri/msl/default/tri.VSMain.msl.metallib missing: run scripts/build_metallib.py on macOS", err)
+            self.assertFalse((Path(tmp) / "o" / "msl.shaderpack").exists())
+            texts[1].with_suffix(".metallib").write_bytes(b"MTLB VSMain")
+            code, out, err = self.run_main(args)
+            self.assertEqual(code, 0, err)
+            self.assertIn("pack msl: 2 entries, 1 keys, ", out)
+            p = parse((Path(tmp) / "o" / "msl.shaderpack").read_bytes())
+            self.assertEqual(p["target"], 6)
+            self.assertEqual([e["blob"] for e in p["entries"]], [b"MTLB PSMain", b"MTLB VSMain"])
+
     def test_usage_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(self.run_main(["--in", tmp, "--out", tmp])[0], 2)  # no summary.json
-            self.assertEqual(self.run_main(["--in", tmp, "--out", tmp, "--targets", "msl"])[0], 2)
+            self.assertEqual(self.run_main(["--in", tmp, "--out", tmp, "--targets", "hlsl"])[0], 2)
             self.assertEqual(self.run_main(["--out", tmp])[0], 2)
 
     def test_build_pack_rejects_duplicates_and_long_names(self):

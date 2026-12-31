@@ -90,6 +90,28 @@ if(ENG_RHI_D3D12)
     target_link_libraries(engine_rhi PRIVATE eng_d3d12ma d3d12 dxgi dxguid)
     target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_D3D12=1)
 endif()
+if(ENG_RHI_METAL)
+    target_sources(engine_rhi PRIVATE
+        metal/MtlBindGroups.mm
+        metal/MtlCommandList.mm
+        metal/MtlCommon.h
+        metal/MtlCompute.mm
+        metal/MtlDevice.mm
+        metal/MtlFormats.mm
+        metal/MtlPipeline.mm
+        metal/MtlResources.mm
+        metal/MtlSwapchain.mm
+        metal/MtlUpload.mm
+        metal/MtlValidation.mm)
+    target_link_libraries(engine_rhi PRIVATE "-framework Metal" "-framework Foundation" "-framework QuartzCore"
+        "-framework CoreGraphics")
+    target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_METAL=1)
+    # Plan F13, D11: a check of the CI. It has no effect on a build for a device.
+    option(ENG_METAL_SIMULATOR "Accept the Metal device of the iOS simulator, which has neither family Mac2 nor Apple4" OFF)
+    if(ENG_METAL_SIMULATOR)
+        target_compile_definitions(engine_rhi PRIVATE ENG_METAL_SIMULATOR=1)
+    endif()
+endif()
 # Plan F10: the backends of the web and of Android; each owns the CMake file of its directory.
 if(ENG_RHI_GLES)
     add_subdirectory(gles)

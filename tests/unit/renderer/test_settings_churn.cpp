@@ -30,7 +30,7 @@ using namespace facade_test;
 
 int main(int argc, char** argv) {
     return eng::test::rendererTestMain(argc, argv, "renderer_settings_tests",
-                                       {"vulkan", "d3d11", "d3d12"}, g_desc);
+                                       {"vulkan", "d3d11", "d3d12", "metal"}, g_desc);
 }
 
 namespace {
@@ -38,7 +38,7 @@ namespace {
 // Restores every cvar a case set (to its value before: a pin or the registered default; Console) and every sg.* group to 3.
 struct Restore {
     eng::Renderer& r;
-    std::vector<std::pair<std::string, eng::CVarValue>> before;
+    std::vector<std::pair<std::string, eng::CVarValue>> before{};
     void set(const std::string& name, const std::string& value) {
         const eng::CVar* c = r.settings().find(name);
         REQUIRE_MESSAGE(c != nullptr, name);

@@ -50,6 +50,30 @@
       "displayName": "Browser, WebGL2 (Emscripten, scripts/fetch_web_tools.py)",
       "inherits": "web",
       "cacheVariables": { "ENG_RHI_GLES": "ON" }
+    },
+    {
+      "name": "ios",
+      "hidden": true,
+      "inherits": "base",
+      "generator": "Xcode",
+      "cacheVariables": {
+        "CMAKE_SYSTEM_NAME": "iOS",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "16.3"
+      },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
+    },
+    {
+      "name": "ios-device",
+      "displayName": "iPhone and iPad (Xcode)",
+      "inherits": "ios",
+      "cacheVariables": { "CMAKE_OSX_SYSROOT": "iphoneos" }
+    },
+    {
+      "name": "ios-simulator",
+      "displayName": "iPhone and iPad simulator (Xcode)",
+      "inherits": "ios",
+      "cacheVariables": { "CMAKE_OSX_SYSROOT": "iphonesimulator" }
     }
   ],
   "buildPresets": [
@@ -57,7 +81,9 @@
     { "name": "linux-clang", "configurePreset": "linux-clang" },
     { "name": "macos-clang", "configurePreset": "macos-clang" },
     { "name": "web-webgpu", "configurePreset": "web-webgpu" },
-    { "name": "web-webgl2", "configurePreset": "web-webgl2" }
+    { "name": "web-webgl2", "configurePreset": "web-webgl2" },
+    { "name": "ios-device", "configurePreset": "ios-device" },
+    { "name": "ios-simulator", "configurePreset": "ios-simulator" }
   ],
   "testPresets": [
     { "name": "win-msvc", "configurePreset": "win-msvc", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },

@@ -584,6 +584,7 @@ eng::rhi::Backend: D3D11
 eng::rhi::Backend: D3D12
 eng::rhi::Backend: GLES
 eng::rhi::Backend: WebGPU
+eng::rhi::Backend: Metal
 eng::rhi: const char* toString(Backend b);
 eng::rhi: enum class WindowSystem : uint8_t
 eng::rhi::WindowSystem: Default
@@ -659,3 +660,5 @@ eng::rhi::NativeHandles: void* d3d11Device = nullptr;
 eng::rhi::NativeHandles: void* d3d11Context = nullptr;
 eng::rhi::NativeHandles: void* d3d12Device = nullptr;
 eng::rhi::NativeHandles: void* d3d12Queue = nullptr;
+eng::rhi::NativeHandles: void* metalDevice = nullptr;
+eng::rhi::NativeHandles: void* metalQueue = nullptr;
