@@ -1,6 +1,6 @@
 // FSR1 (plan F9 Task 4; engine/renderer/Fsr1.h).
 //
-//   renderer_fsr1_tests --backend=vulkan|d3d11|d3d11-fl10_0|d3d12 [doctest options]
+//   renderer_fsr1_tests --backend=vulkan|d3d11|d3d11-fl10_0|d3d12|metal [doctest options]
 //                                                                (ctest unit.renderer.fsr1.<backend>)
 //
 // The pass is run directly: nothing in the renderer uses it before Task 8. The pattern with its truth and rms() come from the
@@ -25,7 +25,7 @@ namespace up = eng::upscale;
 using up::test::ImageF;
 
 int main(int argc, char** argv) {
-    return eng::test::rendererTestMain(argc, argv, "renderer_fsr1_tests", {"vulkan", "d3d11", "d3d11-fl10_0", "d3d12"}, g_desc);
+    return eng::test::rendererTestMain(argc, argv, "renderer_fsr1_tests", {"vulkan", "d3d11", "d3d11-fl10_0", "d3d12", "metal"}, g_desc);
 }
 
 namespace {

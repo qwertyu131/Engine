@@ -915,7 +915,9 @@ if(TARGET shaders)
     if(MSVC)
         target_compile_options(renderer_upscale_pass_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
-    foreach(b IN LISTS renderer_backends)
+    set(upscale_backends ${renderer_backends})
+    list(REMOVE_ITEM upscale_backends metal) # IDevice::foreign() is null there until plan F13 Task 11
+    foreach(b IN LISTS upscale_backends)
         add_test(NAME unit.renderer.upscale_pass.${b} COMMAND renderer_upscale_pass_tests --backend=${b}
                  --test-suite=renderer.upscale_pass --no-version=true)
         set_tests_properties(unit.renderer.upscale_pass.${b} PROPERTIES
