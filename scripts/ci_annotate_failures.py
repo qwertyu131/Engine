@@ -56,6 +56,7 @@ def excerpt(output):
     """The decisive lines, or the end of the output when no line looks decisive; at most MAX_CHARS."""
     lines = [line.rstrip() for line in output.splitlines() if line.strip()]
     decisive = [line for line in lines if DECISIVE.search(line)]
+    decisive.sort(key=lambda line: line.startswith(("[error]", "[warn]", "[info]")))  # tests of errors log a lot
     decisive += [line for line in lines if CRASH_FRAME.match(line)][:40]
     text = "\n".join(decisive or lines[-20:])
     return text if len(text) <= MAX_CHARS else text[:MAX_CHARS] + "\n[cut]"

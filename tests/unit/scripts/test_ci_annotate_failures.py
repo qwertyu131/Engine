@@ -31,6 +31,11 @@ class CiAnnotateFailures(unittest.TestCase):
         out = "a.cpp:9: ERROR: CHECK( a == b ) is NOT correct!\n  values: CHECK( 1 == 2 )\n  logged: name := Fox\n          k := 3\nnoise"
         self.assertEqual(caf.excerpt(out), out[:-len("\nnoise")])
 
+    def test_the_log_of_the_engine_follows_the_failed_checks(self):
+        log = "[error] vulkan validation: wanted by the test\n" * 100
+        self.assertEqual(caf.excerpt(log + "a.cpp:9: ERROR: CHECK( a ) is NOT correct!").splitlines()[:2],
+                         ["a.cpp:9: ERROR: CHECK( a ) is NOT correct!", "[error] vulkan validation: wanted by the test"])
+
     def test_crash_frames_follow_the_decisive_lines(self):
         self.assertEqual(caf.excerpt("[crash]   #0 a.dll+0x1\nnoise\n[crash] first-chance EXCEPTION at 0x1"),
                          "[crash] first-chance EXCEPTION at 0x1\n[crash]   #0 a.dll+0x1")
