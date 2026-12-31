@@ -65,24 +65,27 @@ class RulesTest(unittest.TestCase):
     def test_only_proven_larger_differences_have_a_wider_threshold(self):
         wider = {k: o for k, o in RULES["overrides"].items() if "thresholdFlip" in o}
         ignored = {k: o for k, o in RULES["overrides"].items() if o.get("ignoreOneStep")}
-        self.assertEqual((len(wider), len(ignored), len(RULES["overrides"])), (5, 58, 64))
+        self.assertEqual((len(wider), len(ignored), len(RULES["overrides"])), (5, 59, 64))
         for key, o in wider.items():
             self.assertIn("anisotropic filtering", o["thresholdReason"], key)
             self.assertIn("golden_anisotropy.py", o["thresholdReason"], key)
         self.assertEqual({k for k in ignored if not k.startswith("f06b:")},
                          {"f02:triangle.vulkan", "f08:splat.glass.on.vulkan", "f08:splat.glass.cpu.vulkan",
                           "f08:bloom.q1.EmissiveStrengthTest.vulkan", "f08:bloom.q3.EmissiveStrengthTest.vulkan",
-                          "f08:sg.1.vulkan", "f08:sg.2.vulkan", "f08:sg.3.vulkan", "f08:sg.4.vulkan"})
+                          "f08:sg.0.vulkan", "f08:sg.1.vulkan", "f08:sg.2.vulkan", "f08:sg.3.vulkan", "f08:sg.4.vulkan"})
         gl.run_golden.load_adapter_overrides(gl.RULES["vulkan"])
 
-    def test_the_effects_scenes_use_their_common_references(self):
-        """Plan F12 Task 11a-2: their own Vulkan references show the filter of the NVIDIA driver."""
+    def test_the_effects_scenes_do_not_use_the_filter_of_the_nvidia_driver(self):
+        """Plan F12 Task 11a-2: sg.1 to sg.4 are compared with their common references. Task 12: sg.0 is rendered without the
+        filter, on both adapters."""
         other = {k: o["ref"] for k, o in RULES["overrides"].items() if "ref" in o}
-        self.assertEqual(other, {f"f08:sg.{n}.vulkan": f"../ref/f08/sg.{n}.png" for n in range(5)})
+        self.assertEqual(other, {"f08:sg.0.vulkan": "../f12/anisotropy/sg.0.vulkan.a1.png",
+                                 **{f"f08:sg.{n}.vulkan": f"../ref/f08/sg.{n}.png" for n in range(1, 5)}})
         cases = {c["name"]: c for c in gl.backend_cases("f08", "vulkan")}
         for n in range(5):
             self.assertEqual(cases[f"sg.{n}.vulkan"]["ref"], f"../ref/f08/sg.{n}.vulkan.png")
-        self.assertEqual(set(RULES["overrides"]["f08:sg.0.vulkan"]), {"ref", "refReason", "measuredFlip", "thresholdReason"})
+        self.assertEqual({k: o["cvars"] for k, o in RULES["overrides"].items() if "cvars" in o},
+                         {"f08:sg.0.vulkan": ["r.Texture.MaxAnisotropy=1"]})
 
 
 class MetalTest(unittest.TestCase):

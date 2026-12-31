@@ -301,7 +301,7 @@ jobs:
         run: >-
           python3 -m unittest tests/unit/scripts/test_check_junit.py tests/unit/scripts/test_compare_trees.py
           tests/unit/scripts/test_run_golden.py tests/unit/scripts/test_golden_lavapipe.py
-          tests/unit/scripts/test_golden_anisotropy.py
+          tests/unit/scripts/test_golden_anisotropy.py tests/unit/scripts/test_golden_mutants.py
           tests/unit/scripts/test_fetch_shader_tools.py tests/unit/scripts/test_compile_shaders.py
           tests/unit/scripts/test_msl_artifacts.py
       - name: Unit tests (ctest)
@@ -397,7 +397,7 @@ jobs:
   # The committed golden images on lavapipe (plan F12 Task 8): the smoke set of tests/golden/f12/lavapipe.json in every push.
   # The full set, all Vulkan cases of nine phases, runs on main, on the branches lane/f12-gate-* and for a push whose last commit
   # message has [golden full]. [golden smoke] or [golden full] next to [ci window] leaves the job build out.
-  # The full set ends red: f08 sg.0.vulkan is a listed FAIL with measured causes (docs/linux.md).
+  # f08 sg.0.vulkan has settings of its own on lavapipe: docs/linux.md says why, golden_mutants.py what it still finds.
   golden:
     if: ${{ !contains(github.event.head_commit.message, '[ci window]') || contains(github.event.head_commit.message, '[golden ') }}
     name: golden (${{ matrix.cases }})
@@ -449,6 +449,9 @@ jobs:
       - name: The cause of the wider thresholds (full set only)
         if: ${{ !cancelled() && contains(matrix.cases, 'f08') && hashFiles('build/linux-clang/apps/headless/Debug/headless') != '' }}
         run: python3 scripts/ci/golden_anisotropy.py --build-dir build/linux-clang --out-dir golden-out/anisotropy
+      - name: A rule with settings of its own still finds a wrong render (full set only)
+        if: ${{ !cancelled() && contains(matrix.cases, 'f08') && hashFiles('build/linux-clang/apps/headless/Debug/headless') != '' }}
+        run: python3 scripts/ci/golden_mutants.py --build-dir build/linux-clang --out-dir golden-out/mutants
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

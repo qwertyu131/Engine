@@ -5,7 +5,7 @@
     python scripts/ci/golden_anisotropy.py --build-dir build/win-msvc --out-dir build/f12/anisotropy --write-inputs
 
 The API leaves the footprint of an anisotropic filter to the driver, so two correct drivers give different pixels. The cases are
-those with a "thresholdFlip" in tests/golden/f12/lavapipe.json. Each is rendered here twice, as the case is (16 samples) and with
+those with a "thresholdFlip" or "cvars" in tests/golden/f12/lavapipe.json. Each is rendered here twice, as the case is (up to 16 samples, by its quality level) and with
 r.Texture.MaxAnisotropy=1, and compared with the same two renders of the RTX 3070 Ti, which are the inputs of this script:
 tests/golden/f12/anisotropy/<case>.a16.png and .a1.png, with inputs.json (adapter, commit, sha256). --write-inputs makes them
 again on this adapter. --case <phase>:<case> (may be repeated) adds a case that has no rule yet, to find its cause.
@@ -41,7 +41,7 @@ TITLE = "anisotropic filtering"
 
 
 def wider_cases(rules: dict) -> list[str]:
-    return [key for key, override in rules["overrides"].items() if "thresholdFlip" in override]
+    return [key for key, override in rules["overrides"].items() if "thresholdFlip" in override or "cvars" in override]
 
 
 def one_step_cases(rules: dict) -> list[str]:
