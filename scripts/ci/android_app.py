@@ -18,6 +18,7 @@ Needs `adb root`: two fingers are written to the touch screen's device. Exit cod
 import argparse
 import base64
 import html
+import os
 import re
 import struct
 import sys
@@ -354,6 +355,13 @@ def check_reopen(phone, o):
 CHECKS = {"start": check_start, "touch": check_touch, "open": check_open, "home": check_home, "rotate": check_rotate, "reopen": check_reopen}
 
 
+def annotate(kind, title, text):
+    """GitHub shows an annotation without a login, unlike the log and the artifacts. It cuts one at 4096 characters."""
+    if os.environ.get("GITHUB_ACTIONS"):
+        text = text if len(text) < 3600 else text[:1200] + "\n...\n" + text[-2400:]
+        print(f"::{kind} title={title}::" + text.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="android_app.py", allow_abbrev=False)
     ap.add_argument("apk", type=Path)
@@ -371,6 +379,7 @@ def main(argv):
         print(f"android_app: {e}", file=sys.stderr)
         return e.code
     failed = 0
+    results = []
     for name, check in CHECKS.items():
         if (o.quick and name != "start") or (name == "open" and not o.model):
             continue
@@ -379,15 +388,19 @@ def main(argv):
             result = check(phone, o)
             if bad := phone.problems():
                 raise Failed("\n".join(bad))
-            print(f"ok      {name} ({time.monotonic() - begin:.0f} s): {result}")
+            results.append(f"ok      {name} ({time.monotonic() - begin:.0f} s): {result}")
+            print(results[-1])
         except (Failed, android_run.RunError) as e:
             failed += 1
-            print(f"FAILED  {name} ({time.monotonic() - begin:.0f} s): {e}")
+            results.append(f"FAILED  {name} ({time.monotonic() - begin:.0f} s)")
+            print(f"{results[-1]}: {e}")
+            annotate("error", f"app {name}", str(e))
             if name == "start":
                 break  # the others need the app
         sys.stdout.flush()
     (o.out / "engine.log").write_text(phone.log(), encoding="utf-8")
     print(f"android_app: {'failed' if failed else 'passed'} ({o.apk.name}, options '{o.options}')")
+    annotate("notice", f"app {o.out.name}", "\n".join(results))
     return 1 if failed else 0
 
 
