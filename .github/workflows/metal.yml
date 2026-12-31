@@ -4,6 +4,7 @@
 # A push to lane/f17-* runs the job audio alone (plan F17 Task 12); with [ci ios] in its last commit message the jobs msl and ios
 # too, with [ci full] all jobs.
 # "The job was not acquired by Runner of type hosted" = no Mac was free within 15 minutes: the job is NOT RUN; push again.
+# The push has to change one of the paths below: a commit with documents only starts nothing.
 name: metal
 
 on:
