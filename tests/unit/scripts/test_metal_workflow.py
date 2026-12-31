@@ -74,6 +74,13 @@ class TriggerTest(unittest.TestCase):
         self.assertNotIn("check_metal.py", CI)
         self.assertNotRegex(CI, r"runs-on: macos")
 
+    def test_shader_validation_is_reported_and_fails_nothing(self):  # decisions D2 and D3 of the plan
+        steps = [step for step in job("cpu").split("\n      - ") if "MTL_SHADER_VALIDATION" in step]
+        self.assertEqual(len(steps), 1)
+        self.assertIn("continue-on-error: true", steps[0])
+        self.assertIn("::notice title=shader validation::", steps[0])
+        self.assertTrue(job("cpu").rstrip().endswith(steps[0].rstrip()))  # the last one: it may end a process at work on the GPU
+
     def test_the_named_scripts_exist(self):
         named = set(re.findall(r"(?:scripts|tests)/[\w/.-]+\.(?:py|sh)", CODE))
         self.assertIn("scripts/ci/golden_lavapipe.py", named)
