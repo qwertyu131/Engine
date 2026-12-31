@@ -58,7 +58,7 @@ Bu bir **renderer**dır, oyun motoru değil (fizik, ses, oyun mantığı, editö
 | # | Kısıt | Etki |
 |---|---|---|
 | K1 | Geliştirme makinesi: Windows 11 Pro, **NVIDIA RTX 3070 Ti** (driver 32.0.16.2140), VS 2026 Enterprise + BuildTools, Windows SDK 10.0.22621/26100/28000, CMake, Ninja, Git, Python 3.14, Vulkan SDK 1.4.341.1 (DXC dahil) | D3D11, D3D12, Vulkan bu makinede **derlenip çalıştırılabilir**. DLSS çalıştırılabilir (RTX). FSR analitik + XeSS-SR (SM6.4 DP4a) çalıştırılabilir. FSR 4 ML (AMD-only) **çalıştırılamaz**. |
-| K2 | **Mac / iOS cihaz yok** | Metal + iOS backend'i: **sadece derleme + shader doğrulama** (GitHub Actions macOS runner: `xcrun metal` ile MSL derleme, Xcode build). Hosted macOS runner'da GPU erişimi garanti DEĞİL → runtime render testi **doğrulanmamış** sayılır. Her faz raporunda bu tekrar yazılır. İleride gerçek Mac (kiralık: AWS EC2 Mac / MacinCloud) ile doğrulama ayrı bir faz. |
+| K2 | **Mac / iOS cihaz yok** | Metal backend'i GitHub Actions macOS runner'ının **Apple Paravirtual device**'ında, iOS uygulaması simülatörde çalıştırılır (F13, karar D1 = A, 2026-12-27; önceki kural: sadece derleme + shader doğrulama). Bu, gerçek donanım kanıtı DEĞİL: Apple donanımı **DOĞRULANMADI**. GitHub bu GPU'yu garanti etmez; runner yoksa sonuç yalnızca derlemedir. Kelimeler: `COMPILED`, `PASS (paravirtual, CI)`, `PASS (simulator, CI)`, `NOT VERIFIED (hardware)` (`docs/metal.md`). Her faz raporunda bu tekrar yazılır. İleride gerçek Mac (kiralık: AWS EC2 Mac / MacinCloud) ile doğrulama ayrı bir faz. |
 | K3 | Emscripten yok, Android SDK/NDK yok | İlgili fazın başında kurulur (emsdk; Android Studio cmdline-tools + NDK + emulator). Android runtime testi **emülatörde** (Vulkan: host-GPU gfxstream; GLES). Fiziksel cihaz yok → gerçek cihaz davranışı doğrulanmamış sayılır. |
 | K4 | Klasör git repo değil | Faz 0'da `git init` (kullanıcı onayı ile). |
 | K5 | DLSS/XeSS SDK'ları kapalı kaynak, lisanslı | SDK'lar repoya **commit edilmez**; `third_party/` altına kullanıcının indirdiği yerden CMake option ile bağlanır. Yoksa özellik derleme dışı kalır (capability = OFF, neden: "SDK yok"). |
@@ -278,7 +278,7 @@ Ortak arayüz: `IUpscaler` (girdi: renk, depth, motion vector, exposure, jitter,
 | **FSR 1 / FSR 2 açık kaynak shader portu** (MIT) | — | ✔ | — | ✔ | FSR1 ✔ | ✔ (FSR1; FSR2 compute port) | tüm vendor'lar | ✔ |
 | **XeSS-SR** (XeSS SDK 3.0.2) | ✔ | ✘ here: the SDK has it only for Intel Arc GPUs, not implemented (plan F9) | ✔ (SR only) | ✘ | ✘ | ✘ | Intel Arc (XMX) veya SM6.4 DP4a GPU | ✔ SR (DP4a) |
 | **XeSS-FG / XeLL** | ✔ | ✘ (doğrulanacak) | ✘ | ✘ | ✘ | ✘ | SM6.4+ | ✔ (D3D12) |
-| **MetalFX** (spatial + temporal) | — | — | — | ✔ | — | — | Apple Silicon / A-serisi | ✘ (Mac yok, K2) |
+| **MetalFX** (spatial + temporal) | — | — | — | ✔ | — | — | Apple Silicon / A-serisi | ✘ (Mac yok, K2). CI (F13): spatial PASS (paravirtual, CI); temporal COMPILED, runtime NOT VERIFIED |
 
 **Ratios (F9):** `r.Upscaler.Quality` sets output / render size per axis: UltraPerformance 3.0, Performance 2.0, Balanced 1.7, Quality 1.5, UltraQuality 1.3, Native 1.0. The names of XeSS are one step off; the ratio counts. FSR1 has neither 3.0 nor 1.0, DLSS no 1.3.
 
@@ -293,7 +293,7 @@ Kurallar:
 - Referanslar: (a) Khronos glTF-Sample-Viewer çıktısı (doğruluk referansı), (b) bizim D3D12 çıktımız (backend'ler arası tutarlılık referansı).
 - **Consistency rule (plan F7 Task 5, `run_golden.py --mirror d3d12`):** each f02..f06 case with a Vulkan and a D3D11 twin also renders on D3D12: mean FLIP against the case's reference at most the larger twin threshold, against our D3D11 render ≤ 0.01, against our Vulkan render ≤ 0.02 (Vulkan's texture filtering differs from D3D's on this GPU), and the sha256 of each D3D12 render equals `tests/golden/f07/render_hashes.<phase>.txt`. A pair may have a larger bound only in `tests/golden/f07/mirror.json` `overrides`, only when the case's own Vulkan-vs-D3D11 mean FLIP is over it too (at most that value + 0.002), with the measured cause as `thresholdReason`. T0 cases (feature level 10_0) have no D3D12 twin.
 - Backend validation layer'ları test modunda zorunlu açık: D3D12 debug layer + GPU-based validation, D3D11 debug, Vulkan validation layers (sync validation dahil), WebGPU error scope'ları. **Validation hatası = test başarısız.**
-- CI: GitHub Actions (repo push'u kullanıcı onayıyla): Windows (build + D3D11 WARP / D3D12 WARP headless — GPU'suz runner'da), Linux (Vulkan lavapipe/SwiftShader), macOS (Metal **sadece build + MSL derleme**, K2), Android (build), Web (build + opsiyonel headless Chrome WebGPU). Gerçek GPU testleri bu makinede yerel çalışır.
+- CI: GitHub Actions (repo push'u kullanıcı onayıyla): Windows (build + D3D11 WARP / D3D12 WARP headless — GPU'suz runner'da), Linux (Vulkan lavapipe/SwiftShader), macOS (Metal: build, unit testler ve golden'lar paravirtual cihazda; iOS: build + simülatör; K2), Android (build), Web (build + opsiyonel headless Chrome WebGPU). Gerçek GPU testleri bu makinede yerel çalışır.
 
 ## 11. Fazlar
 
@@ -314,7 +314,7 @@ Her faz: **hedef → çıktılar → kapı (gate)**. Kapı geçilmeden sonraki f
 | **F10 — Web: WebGPU + WebGL2** | emsdk kurulumu, WebGPU backend, GLES/WebGL2 backend, browser viewer | headless Chrome WebGPU golden; WebGL2 T0 golden |
 | **F11 — Android: Vulkan + GLES3** | NDK, NativeActivity, ASTC/ETC2, emulator; MSAA in the RHI (`sampleCount`, resolve), first user: the transmission target (Sample-Viewer renders it with 4x; plan F8 D4) | emülatörde golden (K3 notu) |
 | **F12 — Linux** | X11/Wayland surface | Vulkan golden (lavapipe CI + yerel WSL opsiyonel) |
-| **F13 — Metal (macOS + iOS)** | Metal backend, MetalFX | **sadece** derleme + MSL doğrulama (K2); runtime = DOĞRULANMADI |
+| **F13 — Metal (macOS + iOS)** | Metal backend, MetalFX | derleme + MSL doğrulama; unit testler ve golden'lar runner'ın paravirtual cihazında (K2, D1 = A). Apple donanımı = DOĞRULANMADI |
 | **F14 — Frame generation + RT extras (opsiyonel)** | DLSS-FG / FSR-FG / XeSS-FG, DXR/VK RT yansıma-gölge | bu makinede çalışan alt küme |
 | **F6b — Gaussian splatting** | `KHR_gaussian_splatting` (§7.2) | splat sample asset golden (Vulkan + D3D11) |
 | **F16 — Etkileşim** | `KHR_interactivity`, `KHR_node_hoverability`, `KHR_node_selectability` + facade olay API'si | Khronos interactivity test asset'leri; picking/hover unit testleri |

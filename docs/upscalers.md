@@ -56,8 +56,10 @@ spatial scaler and not the temporal one.
   farther away than the bilinear filter in most scenes: DamagedHelmet at half size 0.046 against 0.029, FSR1 0.044 (plan F13, "Task 11,
   as built").
 - **Reactive mask:** from macOS 14.4 and iOS 17.4. The scaler is made again when the mask comes or goes.
-- **Mip bias** on Metal needs `MTLSamplerDescriptor.lodBias`, which exists from macOS 26 and iOS 26 and in a build with that SDK. Elsewhere
-  `r.Upscaler.MipBias` has no effect on Metal, for FSR1 too: textures are blurrier than on the other backends.
+- **Mip bias** on Metal needs `MTLSamplerDescriptor.lodBias`, which exists from macOS 26 and iOS 26 and in a build with that SDK. For
+  macOS it is COMPILED (job `build-macos-26`), runtime NOT VERIFIED: every test runs on macOS 15. For iOS it was not even compiled, as
+  the CI builds with an older SDK. Elsewhere `r.Upscaler.MipBias` has no effect on Metal, for FSR1 too: textures are blurrier than on
+  the other backends.
 
 ## Which one runs
 
