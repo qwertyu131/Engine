@@ -861,7 +861,8 @@ TEST_CASE("refusal: while recording the file is closed and holds every frame") {
     };
     for (const Row& row : {Row{"the open call's event", CaptureFailure::PermissionDenied},
                            Row{"the permission's event", CaptureFailure::PermissionDenied},
-                           Row{"device", CaptureFailure::DeviceLost}, Row{"close", CaptureFailure::None},
+                           Row{"device", CaptureFailure::DeviceLost}, Row{"interruption", CaptureFailure::DeviceLost},
+                           Row{"close", CaptureFailure::None},
                            Row{"destroy", CaptureFailure::None}}) {
         CAPTURE(row.name);
         const TempDir dir;
@@ -881,7 +882,10 @@ TEST_CASE("refusal: while recording the file is closed and holds every frame") {
         } else if (name == "destroy") {
             audio.reset();
         } else {
-            if (row.failure == CaptureFailure::DeviceLost) {
+            if (name == "interruption") { // iOS: a call
+                fake->emit({BackendEvent::Type::Interrupted, {}, {}});
+                fake->emit({BackendEvent::Type::Resumed, {}, {}});
+            } else if (row.failure == CaptureFailure::DeviceLost) {
                 fake->loseCapture();
             } else if (name == "the permission's event") {
                 fake->changePermission(MicPermission::Denied);
@@ -893,6 +897,7 @@ TEST_CASE("refusal: while recording the file is closed and holds every frame") {
             CHECK(mic->state() == CaptureState::Failed);
             CHECK(mic->failure() == row.failure);
             CHECK_FALSE(fake->capture); // the microphone is off
+            CHECK(fake->captureOpens == 1); // and stays off
             CHECK(captureEvents(*audio, EventType::CaptureFailed).size() == 1);
         }
         // Nobody has the file open any more: it can be renamed.

@@ -72,6 +72,7 @@ set(ENG_AUDIO_SOURCES
     system/DevicePoll.h
     system/DevicePoll.cpp
     system/Permission.h
+    system/Session.h
     third_party/Miniaudio.h
     third_party/Miniaudio.cpp
     third_party/MiniaudioDecoders.h
@@ -85,7 +86,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin") # macOS; miniaudio loads Core Audio 
     list(APPEND ENG_AUDIO_SOURCES system/PermissionApple.mm)
     set_source_files_properties(system/PermissionApple.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 elseif(EMSCRIPTEN) # the devices are the browser's, through JavaScript of our own (Task 13)
-    list(REMOVE_ITEM ENG_AUDIO_SOURCES system/MaBackend.h system/MaBackend.cpp system/Permission.h)
+    list(REMOVE_ITEM ENG_AUDIO_SOURCES system/MaBackend.h system/MaBackend.cpp system/Permission.h system/Session.h)
     list(APPEND ENG_AUDIO_SOURCES web/WebBackend.cpp web/audio_web.js web/audio_worklet.js)
 else()
     message(FATAL_ERROR "ENG_AUDIO: this platform comes with plan F17 Tasks 12 (iOS) and 14; configure with -DENG_AUDIO=OFF")

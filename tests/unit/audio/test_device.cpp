@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -1481,6 +1482,300 @@ TEST_CASE("miniaudio Null: the microphone gives zeros, and only openCapture open
 }
 
 #endif // __EMSCRIPTEN__
+// ---------------------------------------------------------------------------------- MaBackend with the session of iOS
+
+namespace {
+
+struct ScriptedSession final : DeviceSession {
+    std::vector<Notice> notices;
+    ma_result answer = MA_SUCCESS; // of activate
+    bool active = false;
+    Use use = Use::Playback;
+    int activations = 0;
+    ma_result activate(Use u) override {
+        ++activations;
+        if (answer == MA_SUCCESS) {
+            use = u;
+            active = true;
+        }
+        return answer;
+    }
+    void setUse(Use u) override { use = u; }
+    void deactivate() override { active = false; }
+    std::vector<Notice> take() override { return std::exchange(notices, {}); }
+};
+using Notice = DeviceSession::Notice;
+using Use = DeviceSession::Use;
+
+// An Audio on miniaudio's Null backend, as on iOS: the lists have the device of the route, and none is the default.
+struct Phone {
+    Phone() {
+        const BlockHardware open("");
+        auto created = createSystemBackend({});
+        REQUIRE(created);
+        backend = created->get();
+        system.emplace(*backend);
+        system->add(ma_device_type_playback, "Speaker", false, "speaker");
+        system->add(ma_device_type_capture, "Microphone", false, "mic");
+        auto s = std::make_unique<ScriptedSession>();
+        session = s.get();
+        useSession(*backend, std::move(s));
+        usePermission(*backend, std::make_unique<ScriptedPermission>());
+        auto made = createWithBackend({.bufferMs = 5}, std::move(*created), false);
+        REQUIRE(made);
+        audio = std::move(*made);
+        CHECK(audio->state() == DeviceState::Running);
+        CHECK(session->active);
+    }
+    bool plays() { // the clock is that of the device
+        const uint64_t at = audio->clock();
+        return openDevice(*backend, DeviceKind::Output) && waitFor([&] { return audio->clock() > at; });
+    }
+    void interrupt() { // Core Audio stops the devices itself, perhaps before the notice comes
+        for (const DeviceKind kind : {DeviceKind::Output, DeviceKind::Input}) {
+            if (ma_device* device = openDevice(*backend, kind)) {
+                REQUIRE(ma_device_stop(device) == MA_SUCCESS);
+            }
+        }
+        session->notices.push_back(Notice::Interrupted);
+        session->answer = MA_BUSY;
+        session->active = false;
+    }
+    IBackend* backend = nullptr; // of `audio`
+    std::optional<ScriptedSystem> system;
+    ScriptedSession* session = nullptr; // of `backend`
+    std::unique_ptr<Audio> audio;
+};
+
+} // namespace
+
+TEST_CASE("iOS: the system chooses the devices, and the session allows the microphone only while it is open") {
+    Phone phone;
+    CHECK(openDevice(*phone.backend, DeviceKind::Output)->playback.pID == nullptr);
+    CHECK(phone.session->use == Use::Playback);
+    auto mic = phone.audio->openCapture();
+    REQUIRE(mic);
+    REQUIRE(openDevice(*phone.backend, DeviceKind::Input));
+    CHECK(openDevice(*phone.backend, DeviceKind::Input)->capture.pID == nullptr);
+    CHECK(phone.session->use == Use::PlayAndRecord);
+    phone.audio->update(0.01);
+    CHECK((*mic)->state() == CaptureState::Running);
+    REQUIRE(phone.audio->setOutputDevice(phone.audio->devices(DeviceKind::Output).at(0).id)); // no effect: iOS has the choice
+    CHECK(openDevice(*phone.backend, DeviceKind::Output)->playback.pID == nullptr);
+    CHECK(phone.session->use == Use::PlayAndRecord);
+
+    SUBCASE("closed") { phone.audio->closeCapture(*mic); }
+    SUBCASE("the device stops by itself") {
+        REQUIRE(ma_device_stop(openDevice(*phone.backend, DeviceKind::Input)) == MA_SUCCESS);
+        phone.audio->update(0.01);
+        CHECK((*mic)->failure() == CaptureFailure::DeviceLost);
+    }
+    CHECK(openDevice(*phone.backend, DeviceKind::Input) == nullptr);
+    CHECK(phone.session->use == Use::Playback);
+    CHECK(phone.session->active);
+    CHECK(phone.plays());
+}
+
+TEST_CASE("iOS: a microphone that does not open") {
+    Phone phone;
+    const auto refused = [&](const CaptureDesc& desc) {
+        const auto mic = phone.audio->openCapture(desc);
+        REQUIRE(mic);
+        phone.audio->update(0.01);
+        CHECK(openDevice(*phone.backend, DeviceKind::Input) == nullptr);
+        CHECK(phone.session->use == Use::Playback);
+        const CaptureFailure failure = (*mic)->failure();
+        phone.audio->closeCapture(*mic);
+        return failure;
+    };
+    CHECK(refused({.device = "null:01"}) == CaptureFailure::NoDevice); // named, and not in the route
+    phone.session->answer = MA_BUSY;
+    CHECK(refused({}) == CaptureFailure::DeviceBusy);
+    CHECK(phone.plays());
+}
+
+TEST_CASE("iOS: suspend gives the sound of the device back, but not under an open microphone") {
+    Phone phone;
+    phone.audio->suspend();
+    CHECK_FALSE(phone.session->active);
+    phone.audio->resume();
+    CHECK(phone.session->active);
+    CHECK(phone.plays());
+    const auto mic = phone.audio->openCapture();
+    REQUIRE(mic);
+    phone.audio->suspend();
+    CHECK(phone.session->active);
+    phone.audio->closeCapture(*mic);
+    CHECK_FALSE(phone.session->active);
+    phone.audio->resume();
+    CHECK(phone.plays());
+}
+
+TEST_CASE("iOS: an interruption stops the output until it is over, and ends the microphone") {
+    Phone phone;
+    Audio& audio = *phone.audio;
+    const auto mic = audio.openCapture();
+    REQUIRE(mic);
+    audio.update(0.01);
+    (void)audio.takeEvents();
+
+    phone.interrupt();
+    audio.update(0.01);
+    CHECK(audio.state() == DeviceState::Suspended);
+    CHECK((*mic)->state() == CaptureState::Failed);
+    CHECK((*mic)->failure() == CaptureFailure::DeviceLost);
+    for (const DeviceKind kind : {DeviceKind::Output, DeviceKind::Input}) {
+        CHECK(openDevice(*phone.backend, kind) == nullptr);
+    }
+    const uint64_t at = audio.clock();
+    updates(audio, 130); // with polls of the list
+    CHECK(audio.state() == DeviceState::Suspended);
+    CHECK(audio.clock() == at);
+    auto events = audio.takeEvents();
+    CHECK(countEvents(events, EventType::StateChanged) == 1);
+    CHECK(countEvents(events, EventType::CaptureFailed) == 1);
+    CHECK(countEvents(events, EventType::OutputLost) == 0);
+
+    SUBCASE("over") {
+        phone.session->answer = MA_SUCCESS;
+        phone.session->notices = {Notice::MayGoOn};
+        audio.update(0.01);
+    }
+    SUBCASE("over, but the system still refuses for a while") {
+        phone.session->notices = {Notice::MayGoOn};
+        audio.update(0.01);
+        CHECK(audio.state() == DeviceState::Suspended);
+        phone.session->answer = MA_SUCCESS;
+        const int asked = phone.session->activations;
+        updates(audio, 50); // not in every frame
+        CHECK(phone.session->activations == asked);
+        updates(audio, 15);
+    }
+    SUBCASE("nobody says that it is over: the host asks") {
+        phone.session->answer = MA_SUCCESS;
+        updates(audio, 130);
+        CHECK(audio.state() == DeviceState::Suspended);
+        audio.resume();
+        audio.update(0);
+    }
+    CHECK(audio.state() == DeviceState::Running);
+    CHECK(phone.plays());
+    updates(audio, 130);
+    CHECK(openDevice(*phone.backend, DeviceKind::Input) == nullptr);
+    CHECK(phone.session->use == Use::Playback);
+    events = audio.takeEvents();
+    CHECK(countEvents(events, EventType::StateChanged) == 1);
+    CHECK(countEvents(events, EventType::OutputLost) == 0);
+    CHECK(countEvents(events, EventType::CaptureFailed) == 0);
+}
+
+TEST_CASE("iOS: an interruption, special cases") {
+    Phone phone;
+    Audio& audio = *phone.audio;
+    SUBCASE("the host suspended before; its own suspend outlives it") {
+        audio.suspend();
+        phone.interrupt();
+        audio.update(0.01);
+        phone.session->answer = MA_SUCCESS;
+        phone.session->notices = {Notice::MayGoOn};
+        audio.update(0.01);
+        CHECK(audio.state() == DeviceState::Suspended);
+        CHECK(openDevice(*phone.backend, DeviceKind::Output) == nullptr);
+        CHECK_FALSE(phone.session->active);
+        audio.resume();
+        CHECK(audio.state() == DeviceState::Running);
+    }
+    SUBCASE("the app comes to the front without one: nothing happens") {
+        const ma_device* before = openDevice(*phone.backend, DeviceKind::Output);
+        phone.session->notices = {Notice::MayGoOn};
+        audio.update(0.01);
+        CHECK(openDevice(*phone.backend, DeviceKind::Output) == before);
+        CHECK(countEvents(audio.takeEvents(), EventType::StateChanged) == 0);
+    }
+    SUBCASE("begin and end in one update") { // the media server of the system started again
+        phone.interrupt();
+        phone.session->answer = MA_SUCCESS;
+        phone.session->notices.push_back(Notice::MayGoOn);
+        audio.update(0.01);
+        CHECK(audio.state() == DeviceState::Running);
+        CHECK(countEvents(audio.takeEvents(), EventType::OutputLost) == 0);
+    }
+    SUBCASE("a microphone that is asked for while it lasts") {
+        phone.interrupt();
+        audio.update(0.01);
+        const int asked = phone.session->activations;
+        const auto mic = audio.openCapture();
+        REQUIRE(mic);
+        audio.update(0.01);
+        CHECK((*mic)->failure() == CaptureFailure::DeviceBusy);
+        CHECK(phone.session->activations == asked); // it would end the other app's sound
+        phone.session->answer = MA_SUCCESS;
+        phone.session->notices = {Notice::MayGoOn};
+        audio.update(0.01);
+        CHECK(audio.state() == DeviceState::Running);
+    }
+    CHECK(phone.plays());
+}
+
+TEST_CASE("iOS: after an interruption the output does not open") {
+    static bool refuse;
+    static decltype(ma_backend_callbacks::onDeviceInit) nullInit;
+    Phone phone;
+    Audio& audio = *phone.audio;
+    ma_context& context = *openDevice(*phone.backend, DeviceKind::Output)->pContext;
+    nullInit = context.callbacks.onDeviceInit;
+    context.callbacks.onDeviceInit = [](ma_device* d, const ma_device_config* c, ma_device_descriptor* out, ma_device_descriptor* in) {
+        return refuse ? MA_NO_DEVICE : nullInit(d, c, out, in);
+    };
+    refuse = true;
+    phone.interrupt();
+    audio.update(0.01);
+    phone.session->answer = MA_SUCCESS;
+    phone.session->notices = {Notice::MayGoOn};
+    audio.update(0.01);
+    CHECK(audio.state() == DeviceState::NoDevice);
+    CHECK(countEvents(audio.takeEvents(), EventType::OutputLost) == 1);
+    refuse = false;
+    updates(audio, 200); // more than a poll of the list
+    CHECK(audio.state() == DeviceState::Running);
+    CHECK(phone.plays());
+}
+
+TEST_CASE("iOS: the route changes") {
+    Phone phone;
+    Audio& audio = *phone.audio;
+    const auto mic = audio.openCapture();
+    REQUIRE(mic);
+    audio.update(0.01);
+    (void)audio.takeEvents();
+    phone.session->notices = {Notice::RouteChanged}; // our own change of the category: the same devices
+    audio.update(0.01);
+    CHECK(audio.takeEvents().empty());
+    CHECK((*mic)->state() == CaptureState::Running);
+
+    phone.system->list.clear(); // headphones without a microphone
+    phone.system->add(ma_device_type_playback, "Headphones", false, "headphones");
+    phone.system->add(ma_device_type_capture, "Microphone", false, "mic");
+    phone.session->notices = {Notice::RouteChanged};
+    const ma_device* before = openDevice(*phone.backend, DeviceKind::Output);
+    updates(audio, 130);
+    CHECK(textsOf(audio.takeEvents(), EventType::OutputChanged) == Texts{"Headphones"});
+    CHECK(openDevice(*phone.backend, DeviceKind::Output) == before); // the system has moved it
+    CHECK((*mic)->state() == CaptureState::Running);
+
+    phone.system->list.clear();
+    phone.system->add(ma_device_type_playback, "Headset", false, "headset");
+    phone.system->add(ma_device_type_capture, "Microphone of the headset", false, "headset-mic");
+    phone.session->notices = {Notice::RouteChanged};
+    audio.update(0.01);
+    const auto events = audio.takeEvents();
+    CHECK(textsOf(events, EventType::OutputChanged) == Texts{"Headset"});
+    CHECK(textsOf(events, EventType::CaptureFailed) == Texts{"microphone: device lost"}); // never another one in silence
+    CHECK(openDevice(*phone.backend, DeviceKind::Input) == nullptr);
+    CHECK(phone.session->use == Use::Playback);
+    CHECK(phone.plays());
+}
+
 TEST_CASE("Output::Null: closeCapture drops the refusal that nobody has fetched") {
     const auto backend = createNullBackend(48000, 2);
     Pulled heard;

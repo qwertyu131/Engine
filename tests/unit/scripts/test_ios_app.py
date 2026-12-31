@@ -54,6 +54,7 @@ class Presets(unittest.TestCase):
                 self.assertEqual(values["CMAKE_OSX_SYSROOT"], sdk)
                 self.assertEqual(values["CMAKE_OSX_ARCHITECTURES"], "arm64")
                 self.assertEqual(values["CMAKE_OSX_DEPLOYMENT_TARGET"], MIN_OS)
+                self.assertEqual(values["ENG_AUDIO"], "ON")  # plan F17 Task 12
                 self.assertIn(name, [p["configurePreset"] for p in self.presets["buildPresets"]])
 
 
@@ -68,6 +69,9 @@ class InfoPlist(unittest.TestCase):
     def test_iphone_rotates_too(self):
         self.assertLessEqual({"UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft",
                               "UIInterfaceOrientationLandscapeRight"}, set(template()["UISupportedInterfaceOrientations"]))
+
+    def test_says_why_a_program_with_the_audio_library_wants_the_microphone(self):  # plan F17 Task 12
+        self.assertIn("microphone", template()["NSMicrophoneUsageDescription"])
 
     def test_both_device_families(self):
         self.assertRegex((APP / "CMakeLists.txt").read_text(encoding="utf-8"),
@@ -155,7 +159,8 @@ class IosApp(unittest.TestCase):
 
     def test_check_finds_a_wrong_plist(self):
         for key, value in (("UIDeviceFamily", [1]), ("MinimumOSVersion", "18.5"), ("UIRequiresFullScreen", True),
-                           ("UISupportedInterfaceOrientations~ipad", ["UIInterfaceOrientationPortrait"])):
+                           ("UISupportedInterfaceOrientations~ipad", ["UIInterfaceOrientationPortrait"]),
+                           ("NSMicrophoneUsageDescription", "")):
             with self.subTest(key):
                 good, self.plist = self.plist, self.plist | {key: value}
                 code, out = self.check()
@@ -169,7 +174,8 @@ class IosApp(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertRegex(out, "FAIL.*msl.shaderpack")
 
-    PASS = ("ios_smoke: size 402x874 pixel=(1,2,3)\n"
+    PASS = ("ios_smoke: audio 0.11.0 state=Running\n"
+            "ios_smoke: size 402x874 pixel=(1,2,3)\n"
             "ios_smoke: PASS adapter='Apple iOS simulator GPU' pixel=(1,2,3)\n")
 
     def simulate(self, tools):
@@ -190,7 +196,8 @@ class IosApp(unittest.TestCase):
 
     def test_simulate_needs_the_pass_line(self):
         for output in ("", "ios_smoke: FAIL metal: no Metal device\n", "x ios_smoke: PASS\n",
-                       self.PASS + "ios_smoke: FAIL later\n"):
+                       self.PASS + "ios_smoke: FAIL later\n",
+                       self.PASS.replace("ios_smoke: audio ", "ios_smoke: ")):  # built without the audio library
             with self.subTest(output):
                 tools = FakeTools(output=output)
                 code, out = self.simulate(tools)

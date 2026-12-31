@@ -21,7 +21,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 APPS = REPO / "apps"
-AUDIO_APPS = {"audio_lab", "viewer"}
+AUDIO_APPS = {"audio_lab", "viewer", "ios_smoke"}
 AUDIO_HEADERS = REPO / "engine" / "audio" / "include"
 
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s*([<"])([^>"]+)[>"]', re.M)
@@ -114,18 +114,18 @@ class FacadeIncludes(unittest.TestCase):
         self.assertIsNone(include_error("<", "nlohmann/json.hpp", set(), "viewer/main.cpp"))
         self.assertIsNone(include_error('"', "Compare.h", set()))  # tools/golden, for viewer --compare
 
-    def test_only_audio_lab_and_the_viewer_use_the_audio_library(self):
+    def test_headless_does_not_use_the_audio_library(self):
         header = ("<", "engine/audio/Audio.h", set())
-        for app in ("audio_lab", "viewer"):
+        for app in sorted(AUDIO_APPS):
             self.assertIsNone(include_error(*header, f"{app}/main.cpp"))
         self.assertIsNotNone(include_error(*header, "headless/main.cpp"))
         self.assertIsNotNone(include_error(*header))
         self.assertIsNotNone(include_error("<", "engine/audio/NoSuchHeader.h", set(), "audio_lab/main.cpp"))
         for internal in ("audio/Impl.h", "audio/Backend.h"):
-            for app in ("audio_lab", "viewer"):
+            for app in sorted(AUDIO_APPS):
                 self.assertIsNotNone(include_error('"', internal, set(), f"{app}/main.cpp"))
         with tempfile.TemporaryDirectory() as d:
-            for app in ("audio_lab", "viewer", "headless"):
+            for app in sorted(AUDIO_APPS | {"headless"}):
                 f = Path(d) / "apps" / app / "CMakeLists.txt"
                 f.parent.mkdir(parents=True)
                 f.write_text(f"target_link_libraries({app} PRIVATE engine::audio)\n", encoding="utf-8")

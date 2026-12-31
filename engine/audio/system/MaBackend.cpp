@@ -480,6 +480,10 @@ ma_device* openDevice(IBackend& backend, DeviceKind kind) {
 void usePermission(IBackend& backend, std::unique_ptr<MicrophonePermission> permission) {
     static_cast<MaBackend&>(backend).use(std::move(permission));
 }
+void useSession(IBackend&, std::unique_ptr<DeviceSession> session) { // not built yet
+    static std::vector<std::unique_ptr<DeviceSession>> kept;
+    kept.push_back(std::move(session));
+}
 namespace {
 std::unique_ptr<IBackend> (*scripted)(const AudioDesc&) = nullptr;
 }
