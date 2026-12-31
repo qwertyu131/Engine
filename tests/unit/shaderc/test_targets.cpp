@@ -157,7 +157,7 @@ TEST_CASE("a target that this host cannot compile is refused by name, never by a
 #ifdef _WIN32
     CHECK(test::hostTargets().size() == kAllTargets.size());
 #else
-    CHECK(test::hostTargets() == std::vector<Target>{Target::SPIRV, Target::MSL});
+    CHECK(test::hostTargets() == std::vector<Target>{Target::SPIRV, Target::MSL, Target::GLSL_ES300, Target::GLSL_ES320});
 #endif
     for (Target t : kAllTargets) {
         CAPTURE(toString(t));
@@ -165,9 +165,7 @@ TEST_CASE("a target that this host cannot compile is refused by name, never by a
         if (const auto e = hostTargetError(t)) {
             REQUIRE_FALSE(r.has_value());
             CHECK(r.error() == *e);
-            const bool windowsTool = t == Target::DXIL || t == Target::DXBC || t == Target::WGSL;
-            CHECK(*e == "target '" + toString(t) + "' " +
-                            (windowsTool ? "needs the Windows toolchain" : "is not supported on this host (only spirv and msl are)"));
+            CHECK(*e == "target '" + toString(t) + "' needs the Windows toolchain");
         } else {
             CHECK(r.has_value());
         }

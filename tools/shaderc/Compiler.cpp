@@ -37,14 +37,14 @@ std::optional<std::string> hostTargetError(Target target) {
 #else
     switch (target) {
     case Target::SPIRV:
-    case Target::MSL: return std::nullopt;
+    case Target::MSL:
+    case Target::GLSL_ES300:
+    case Target::GLSL_ES320: return std::nullopt;
     case Target::DXIL:
     case Target::DXBC:
-    case Target::WGSL: return "target '" + toString(target) + "' needs the Windows toolchain";
-    case Target::GLSL_ES300:
-    case Target::GLSL_ES320: break;
+    case Target::WGSL: break;
     }
-    return "target '" + toString(target) + "' is not supported on this host (only spirv and msl are)";
+    return "target '" + toString(target) + "' needs the Windows toolchain";
 #endif
 }
 

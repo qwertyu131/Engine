@@ -163,9 +163,9 @@ if(ENG_BUILD_SHADERC)
     set(sc_script "${PROJECT_SOURCE_DIR}/tests/golden/cli_exit_code.cmake")
     set(sc_src "${PROJECT_SOURCE_DIR}/shaders/test/triangle.hlsl")
     set(sc_have_tools TRUE)
-    set(sc_tools ENG_DXC ENG_SPIRV_VAL)
+    set(sc_tools ENG_DXC ENG_SPIRV_VAL ENG_GLSLANG)
     if(WIN32)
-        list(APPEND sc_tools ENG_FXC ENG_TINT ENG_GLSLANG)
+        list(APPEND sc_tools ENG_FXC ENG_TINT)
     endif()
     foreach(v IN LISTS sc_tools)
         if(NOT ${v})
@@ -217,7 +217,7 @@ if(ENG_BUILD_SHADERC)
         ARGS compile --src ${PROJECT_SOURCE_DIR}/shaders/test/needs_storage.hlsl --entry VSMain --stage vs
              --target glsl-es300 --define TIER=1 --out @WORK@/out)
     else()
-    # Plan F12 Task 3: spirv and msl; every other target is refused by name before any output.
+    # Plan F12 Task 3: spirv, msl and (plan F11 Task 9) GLSL ES; every other target is refused by name before any output.
     set(sc_any_target spirv)
     shaderc_cli_test(linux_dxbc_refused 2 EXPECT_IN_OUTPUT "target 'dxbc' needs the Windows toolchain"
         ARGS compile --src ${sc_src} --entry PSMain --stage fs --target dxbc --out @WORK@/out --validate)

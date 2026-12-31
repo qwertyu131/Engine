@@ -4,9 +4,10 @@
 #   ENG_FXC        Windows SDK 10.0.26100 bin/x64/fxc.exe
 #   ENG_SPIRV_VAL  $ENV{VULKAN_SDK}/Bin/spirv-val.exe
 #   ENG_GLSLANG    $ENV{VULKAN_SDK}/Bin/glslangValidator.exe
-# Linux (plan F12 Task 3) has the tools of the SPIR-V and MSL targets; the other variables are empty there:
+# Linux (plan F12 Task 3) has the tools of the SPIR-V, MSL and GLSL ES targets; the other variables are empty there:
 #   ENG_DXC        third_party/tools/dxc-linux/bin/dxc     (the Linux archive of the same release)
 #   ENG_SPIRV_VAL  $ENV{VULKAN_SDK}/bin, else PATH         (package spirv-tools)
+#   ENG_GLSLANG    the same                                (package glslang-tools)
 # Pins: third_party/tools/tools.lock.json; fetch/build: python scripts/fetch_shader_tools.py.
 # A missing tool is a configure WARNING (not an error); shaderc tests that need it are reported as
 # skipped with the reason at test time, never silently passed.
@@ -35,7 +36,8 @@ if(NOT WIN32)
         set(_eng_vk_bin "$ENV{VULKAN_SDK}/bin")
     endif()
     eng_find_shader_tool(ENG_SPIRV_VAL spirv-val PATHS ${_eng_vk_bin} ENV PATH)
-    foreach(v ENG_TINT ENG_FXC ENG_GLSLANG)
+    eng_find_shader_tool(ENG_GLSLANG glslangValidator PATHS ${_eng_vk_bin} ENV PATH)
+    foreach(v ENG_TINT ENG_FXC)
         set(${v} "" CACHE FILEPATH "not used on this host" FORCE)
     endforeach()
     return()
