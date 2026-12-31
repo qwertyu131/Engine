@@ -437,6 +437,8 @@ if(TARGET shaders)
         target_compile_options(rhi_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     else()
         target_compile_options(rhi_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+        # {VK_STRUCTURE_TYPE_...}, as in engine/rhi
+        set_source_files_properties(rhi/test_foreign.cpp PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
     endif()
     add_test(NAME unit.rhi.shaderlib COMMAND rhi_unit_tests --no-version=true)
     # Plan F5 Task 3: the backend-independent caps suite on its own (capsFromJson / capsToJson, docs/caps), so
