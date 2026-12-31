@@ -4,7 +4,7 @@ The engine libraries compile to WebAssembly with a pinned Emscripten (plan F10 T
 WebGL2 backend run in Firefox (their tests, Task 12b), and `headless` renders there with WebGPU (Tasks 13 and 15). The
 renderer runs natively on OpenGL ES 3.2 and on 3.0, the version of WebGL2 (Task 13-G: `headless --backend gles --gles-version 300`),
 and `headless --backend webgl2` renders in Firefox.
-Open: the materials on WebGL2 (Task 14) and the browser viewer (Task 16).
+Open: the time to the first frame on WebGL2 (`ToyCar` 130 s, WebGPU 5 s; plan F10, decision D9) and the browser viewer (Task 16).
 
 ## Tools
 
