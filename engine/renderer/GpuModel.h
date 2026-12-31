@@ -226,6 +226,10 @@ public:
     const GpuMaterial& material(int index) const;                                    // -1 = default material
     // Plan F6 Task 2 review: the anisotropy the samplers were built with (effectiveMaxAnisotropy at init).
     uint32_t samplerAnisotropy() const { return samplerAnisotropy_; }
+    // Plan F9 Task 8: makes a second set of samplers with SamplerDesc::mipLodBias = `bias` and destroys the one before; 0 =
+    // only the samplers of the materials. True: it changed, so bind groups with biased() samplers must be made again.
+    Result<bool> setMipBias(float bias);
+    rhi::SamplerHandle biased(rhi::SamplerHandle sampler) const; // the same without a bias
 
 private:
     explicit GpuModel(rhi::IDevice& d) : dev_(d) {}
@@ -243,6 +247,12 @@ private:
     std::vector<GpuMaterial> materials_;
     GpuMaterial defaultMaterial_;
     uint32_t samplerAnisotropy_ = 1;
+    struct Sampler {
+        rhi::SamplerDesc desc;
+        rhi::SamplerHandle plain, biased; // biased: null without a bias
+    };
+    std::vector<Sampler> samplers_;
+    float mipBias_ = 0.0f;
 };
 
 } // namespace eng::renderer

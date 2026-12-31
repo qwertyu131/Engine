@@ -37,10 +37,11 @@ void publishFrameCount(const platform::Window& window, uint64_t rendered);
 struct Pane {
     std::string title;
     const golden::Image* image = nullptr; // null or empty: black
+    std::string note;                     // a second line of the title
 };
-// The panes side by side in equal columns, each under its title; an image is scaled to its column and keeps its shape. The
-// window must be one of kPaneWindowSystem.
-void paintPanes(const platform::Window& window, const std::vector<Pane>& panes);
+// The panes side by side in equal columns, each under its title; an image is scaled to its column and keeps its shape. `wide`
+// is a line of the whole width under the titles; empty: none. The window must be one of kPaneWindowSystem.
+void paintPanes(const platform::Window& window, const std::vector<Pane>& panes, const std::string& wide);
 
 // The part of the desktop that a window can use, in pixels.
 platform::Window::Size workArea();

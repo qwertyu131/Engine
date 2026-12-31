@@ -310,7 +310,8 @@ class LibraryTest(unittest.TestCase):
             # post/bloom_down and post/bloom_up, 2 targets x 2 entries + the dxbc T0 variant (2) each.
             # Plan F8 Task 7: INST1 adds 10 define sets to pbr and 2 to shadow, for spirv T2 and dxbc T1 each.
             # Plan F8 Task 8: shadow_merged, 2 targets x 2 entries. Task 10: post/ssao and post/ssao_blur, the same each.
-            self.assertEqual(s["total"], 48 + 120 + 4 + 6 + 6 + 6 + 4 + 4 * 4 + 6 + 12 + 24 + 6 + 4 + 2 * (2 + 2 + 5) + 2 * 6 + 2 * 8 + 2 * 6 + 2 * 2 + 2 * 8 + 6 + 2 * 4 + 2 * 6 + 2 * 2 + 2 * 4)
+            # Plan F9 Task 4: post/fsr1_easu and post/fsr1_rcas, 2 targets x 2 entries + the dxbc T0 variant (2) each.
+            self.assertEqual(s["total"], 48 + 120 + 4 + 6 + 6 + 6 + 4 + 4 * 4 + 6 + 12 + 24 + 6 + 4 + 2 * (2 + 2 + 5) + 2 * 6 + 2 * 8 + 2 * 6 + 2 * 2 + 2 * 8 + 6 + 2 * 4 + 2 * 6 + 2 * 2 + 2 * 4 + 2 * 6)
             self.assertEqual(s["failed"], [])
             self.assertEqual({i["target"] for i in s["items"]}, {"spirv", "dxbc"})
             dirs = {Path(c[c.index("--out") + 1]).relative_to(out).as_posix() for c in fake.calls}
@@ -348,14 +349,14 @@ class LibraryTest(unittest.TestCase):
         # Task 7 (INST1) 132, 24 of them msl, Task 8 (shadow_merged) 8, 2 of them msl, Task 10 (ssao) 16,
         # 4 of them msl. Plan F10 Task 2 adds the web targets of the test shaders: 54 (5 x 3 targets with 2 or 4 entries:
         # 36; compute_fill, compute_probe and buffer_view 2 targets: 18). Plan F13 Task 4 adds msl to the 14 files that had
-        # none: 35.
+        # none: 35. Plan F9 Task 4 (fsr1_easu, fsr1_rcas) 20, 4 of them msl.
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "lib"
             rc, text = self.run_main(FakeShaderc(), out, ["--library", str(LIBRARY)])
             self.assertEqual(rc, 0, text)
             s = json.loads((out / "summary.json").read_text(encoding="utf-8"))
-            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (866, 715, 0, 151))
-            self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 151)
+            self.assertEqual((s["total"], s["ok"], len(s["failed"]), len(s["pendingCi"])), (886, 731, 0, 155))
+            self.assertEqual(sum(1 for i in s["items"] if i["target"] == "msl"), 155)
             by_shader: dict[str, dict[str, set[tuple[str, str]]]] = {}
             for i in s["items"]:
                 by_shader.setdefault(i["shader"], {}).setdefault(i["target"], set()).add((i["entry"], i["key"]))

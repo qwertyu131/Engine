@@ -63,7 +63,7 @@ std::tm localTime(std::time_t t) {
 // Nobody reads it: a process cannot look into the window of another one without a permission of the user.
 void publishFrameCount(const platform::Window&, uint64_t) {}
 
-void paintPanes(const platform::Window& window, const std::vector<Pane>& panes) {
+void paintPanes(const platform::Window& window, const std::vector<Pane>& panes, const std::string& wide) {
     const auto [width, height] = window.size();
     if (width == 0 || height == 0 || panes.empty()) {
         return;
@@ -73,7 +73,10 @@ void paintPanes(const platform::Window& window, const std::vector<Pane>& panes) 
         CGContextRef context = CGBitmapContextCreate(nullptr, width, height, 8, 0, colours,
                                                      static_cast<CGBitmapInfo>(kCGImageAlphaNoneSkipLast) | kCGBitmapByteOrder32Big);
         if (context) { // its origin is the bottom left corner
-            const double dpi = window.dpiScale(), caption = std::min(std::floor(24.0 * dpi), double(height));
+            const double dpi = window.dpiScale(), line = std::floor(24.0 * dpi);
+            const bool notes = std::any_of(panes.begin(), panes.end(), [](const Pane& p) { return !p.note.empty(); });
+            const double titles = notes ? 2 * line : line; // the line `wide` is below them
+            const double caption = std::min(titles + (wide.empty() ? 0.0 : line), double(height));
             const double columnWidth = double(width) / static_cast<double>(panes.size());
             CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
             fill(context, CGRectMake(0, 0, width, height), 0.0);
@@ -81,6 +84,10 @@ void paintPanes(const platform::Window& window, const std::vector<Pane>& panes) 
             NSDictionary* const style = @{
                 NSFontAttributeName : [NSFont systemFontOfSize:12.0 * dpi],
                 NSForegroundColorAttributeName : [NSColor colorWithSRGBRed:230 / 255.0 green:230 / 255.0 blue:230 / 255.0 alpha:1.0]
+            };
+            const auto textLine = [&](const std::string& text, double left, double top) {
+                NSString* const string = [NSString stringWithUTF8String:text.c_str()]; // nil when it is not UTF-8
+                [string drawAtPoint:NSMakePoint(left + 8 * dpi, height - top - line + 5 * dpi) withAttributes:style];
             };
             [NSGraphicsContext saveGraphicsState];
             NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:context flipped:NO];
@@ -93,9 +100,14 @@ void paintPanes(const platform::Window& window, const std::vector<Pane>& panes) 
                 if (pane.image && !pane.image->rgba8.empty() && height > caption) {
                     drawFitted(context, *pane.image, CGRectMake(left, 0, right - left, height - caption), colours);
                 }
-                NSString* const title = [NSString stringWithUTF8String:pane.title.c_str()]; // nil when it is not UTF-8
-                [title drawAtPoint:NSMakePoint(left + 8 * dpi, height - caption + 5 * dpi) withAttributes:style];
+                textLine(pane.title, left, 0);
+                if (notes) {
+                    textLine(pane.note, left, line);
+                }
                 CGContextRestoreGState(context);
+            }
+            if (!wide.empty()) {
+                textLine(wide, 0, titles);
             }
             [NSGraphicsContext restoreGraphicsState];
 

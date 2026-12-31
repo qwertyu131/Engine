@@ -9,9 +9,9 @@ To change a public header: edit it, raise `include/engine/Version.h` and `projec
 says, add the entry here, then run `python scripts/facade_api.py --update`, which refuses a version that is too low.
 `tests/unit/scripts/test_facade_api.py` fails until the four agree.
 
-## 1.4.0 (plans F10, F12, F13): new platforms
+## 1.4.0 (plans F9, F10, F12, F13): new platforms, upscalers
 
-Declarations are only added. One version for the first merge of the three phases; what a phase adds is listed under it.
+Declarations are only added. One version for the first merge of the four phases; what a phase adds is listed under it.
 
 ### F12 Task 1: window-handle contract (shared with F10 and F13)
 
@@ -63,6 +63,18 @@ No declaration differs from Task 1. What these calls do on Linux is new:
 | `platform::Window::create` on macOS: `nativeHandle()` is a `CAMetalLayer*`, `nativeDisplay()` is null, `windowSystem()` is `MetalLayer`. Off the main thread, with `markedMouseOnly` or with another `WindowDesc::system` it is Error{2} | the window of the viewer. No declaration changed |
 | macOS: `Key::Ctrl` stands for Control and Command; keys are places on a US keyboard | Command+C copies as users expect (plan F13, D7) |
 | macOS: Quit in the Dock makes `shouldClose()` true, unless the host has its own `NSApplication` delegate | the default ends the process while the GPU may work on a frame |
+
+### F9 Task 8: `r.Upscaler.Mode`
+
+| Change | Why |
+|---|---|
+| `UpscalerInfo`, `Renderer::upscalers(bool checkAll = false)` | which upscalers work on this device, and why the others do not. Whether DLSS works is asked only when the mode is DLSS or Auto, or with `checkAll`, because the question makes NVIDIA's driver contact NVIDIA (docs/upscaler-sdks.md); until then its entry has `checked = false` |
+| `RendererDesc::prepareUpscalers` (appended, false) | Vulkan: a device that can change to every upscaler later. Without it the device has what `r.Upscaler.Mode` needs when the renderer is created |
+| `r.Upscaler.Mode` (None, FSR1, FSR, DLSS, XeSS, MetalFX, Auto) and `r.Upscaler.Quality` have an effect, read every frame; while an upscaler is active it sets the render size and `r.ScreenPercentage` has none; the capability rows "upscaler", "screen percentage" and "TAA" say so | the scene is rendered smaller; FSR1 scales the output of TAA, the SDKs take the place of TAA |
+| cvars `r.Upscaler.Sharpness` (0.2), `r.Upscaler.MipBias` (1), `r.Upscaler.FrameTimeMs` (0 = measured), `r.Upscaler.DLSS.Preset` (`K`, `J`, `L`, `M`, `Default`), `r.Upscaler.FSR.Version` (`Analytic`, `Auto`, `2`) | docs/scalability.md |
+| reference mode forces `r.Upscaler.Mode` None | Sample-Viewer renders at the canvas size |
+
+The default is None: every image stays the same, and no SDK is started.
 
 ## 1.3.0 (plan F8): post effects
 

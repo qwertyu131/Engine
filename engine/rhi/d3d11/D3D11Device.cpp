@@ -257,6 +257,10 @@ Result<void> D3D11Device::init(const DeviceDesc& desc) {
 }
 
 D3D11Device::~D3D11Device() {
+    while (!releases_.empty()) { // a release may defer again
+        closeReleases();
+        runReleases(frameSerial_);
+    }
     if (context_) {
         context_->ClearState();
         context_->Flush();
@@ -357,6 +361,9 @@ ICommandList& D3D11Device::beginFrame() {
     recording_ = true;
     ++frameSerial_;
     resetTransient();
+    if (frameSerial_ > 2) {
+        runReleases(frameSerial_ - 2); // as with two frames in flight
+    }
     readTimers();
     beginTimer();
     cmdList_->begin();
@@ -412,6 +419,8 @@ Result<void> D3D11Device::submitAndWait() {
         deviceLost_ = true;
         return std::unexpected(Error{kExitDeviceLost, "d3d11: device removed (" + hrString(removed) + ")"});
     }
+    closeReleases(); // their queries end at once: the GPU is idle
+    runReleases(frameSerial_);
     readTimers();
     drainMessages();
     if (validationErrors_ > 0) {

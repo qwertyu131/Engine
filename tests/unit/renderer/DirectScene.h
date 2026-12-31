@@ -31,7 +31,8 @@ struct DirectScene {
     eng::rhi::ResourceState state = eng::rhi::ResourceState::Undefined;
     eng::renderer::FrameParams frame;
     eng::renderer::PostSettings settings;
-    bool motion = false; // motion vectors also without settings.taa
+    bool motion = false; // motion vectors also without settings.needsMotion()
+    eng::renderer::UpscalePass* upscaler = nullptr; // for settings.temporalUpscaler()
     eng::renderer::FrameGraph::Stats stats; // of the last executed frame
     eng::renderer::FgSize renderedAt;
 
@@ -89,7 +90,7 @@ struct DirectScene {
     eng::Result<void> run(double time, bool execute = true, eng::renderer::FgExecute last = {},
                           const std::function<void(eng::renderer::FrameGraph&)>& more = {}) {
         eng::rhi::ICommandList& cmd = d.beginFrame();
-        REQUIRE(mr->enableMotion(settings.taa || motion).has_value());
+        REQUIRE(mr->enableMotion(settings.needsMotion() || motion).has_value());
         REQUIRE(mr->update(time, false).has_value());
         eng::renderer::FrameGraph graph(d, pool);
         const eng::renderer::FgTexture target =
@@ -99,7 +100,7 @@ struct DirectScene {
             .color(target, eng::renderer::FgLoad::Clear, {1.0f, 0.0f, 1.0f, 0.0f})
             .sideEffect();
         auto at = eng::renderer::addScenePasses(graph, *mr, post, u8(ENG_TEST_SHADER_LIB_DIR), target, format, {size, size},
-                                                frame, settings);
+                                                frame, settings, upscaler);
         REQUIRE_MESSAGE(at.has_value(), (at ? std::string() : at.error().message));
         renderedAt = *at;
         if (more) {

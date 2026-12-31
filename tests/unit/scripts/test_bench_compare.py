@@ -226,6 +226,19 @@ class BenchCompareTest(unittest.TestCase):
         self.assertEqual(rc, 2, log)
         self.assertIn("exit 4", log)
 
+    def test_an_upscaler_that_is_off_exits_2(self):
+        """Plan F9 Task 10: the frame is then rendered without it, so its time says nothing about the upscaler."""
+        fake = FakeHeadless(self.steady(1.0, 1.0))
+
+        def off(cmd, **kw):
+            r = fake(cmd, **kw)
+            r.stderr = "[warn] r.Upscaler.Mode: built without the NVIDIA DLSS SDK\n"
+            return r
+
+        rc, log = self.run_bench(off)
+        self.assertEqual(rc, 2, log)
+        self.assertIn("r.Upscaler.Mode: built without the NVIDIA DLSS SDK", log)
+
     def test_command_line(self):
         cmd = bc.headless_command("A.exe", {"name": "s2", "scene": "builtin:two", "args": ["--cvar", "r.X=1"]},
                                   "vulkan", 300, (2560, 1440), Path("o.png"))
@@ -570,7 +583,9 @@ class BenchScenesFileTest(unittest.TestCase):
         # the F4 set plus the plan F5 Task 6 reference scene at High (sg 2 as --cvar: the F4 binary has no --sg)
         self.assertEqual(set(names), {"DamagedHelmet", "Sponza", "Sponza-noshadow", "pbr-spheres", "fox-x10",
                                       "reference-sg2", "DragonAttenuation", "splats-1m-sg2", "reference-high",
-                                      "reference-high-87", "sponza-nocache", "lights-512"})
+                                      "reference-high-87", "sponza-nocache", "lights-512", "reference-high-67",
+                                      "reference-high-fsr1", "reference-high-fsr", "reference-high-dlss",
+                                      "reference-high-xess"})
         # Plan F8 Task 8: the same frame with and without merged casters / clusters; only binary B gets the feature.
         self.assertEqual(names["sponza-nocache"]["args"], names["Sponza"]["args"] + ["--cvar", "r.Shadow.Cache=0"])
         self.assertEqual(names["sponza-nocache"]["argsB"], ["--cvar", "r.Shadow.MergeCasters=1"])
@@ -594,11 +609,21 @@ class BenchScenesFileTest(unittest.TestCase):
         self.assertNotIn("--sg", ref)
         # Plan F8 Task 1: the comparison scenes are pinned; the budget scenes run every F8 effect of level 2.
         budget = {n for n, s in names.items() if "budgetMs" in s}
-        self.assertEqual(budget, {"reference-high", "reference-high-87"})
+        upscaled = {"reference-high-fsr1": "FSR1", "reference-high-fsr": "FSR", "reference-high-dlss": "DLSS",
+                    "reference-high-xess": "XeSS"}
+        self.assertEqual(budget, {"reference-high", "reference-high-87", "reference-high-67", *upscaled})
         for s in scenes:
-            self.assertEqual(s["backends"], ["vulkan", "d3d11", "d3d12"], s["name"])
+            # Plan F9: the FSR SDK has no D3D11 backend, XeSS on D3D11 needs an Intel Arc GPU.
+            no_d3d11 = s["name"] in ("reference-high-fsr", "reference-high-xess")
+            self.assertEqual(s["backends"], ["vulkan", "d3d12"] if no_d3d11 else ["vulkan", "d3d11", "d3d12"], s["name"])
             self.assertEqual(s.get("pins", False), s["name"] not in budget, s["name"])
-        for name, percentage in (("reference-high", 100), ("reference-high-87", 87)):
+        # Plan F9 Task 10: 67 % has the pixels of the quality Quality (1.5 per axis), without an upscaler.
+        for name, mode in upscaled.items():
+            self.assertEqual(names[name]["budgetMs"], 8.33)
+            self.assertEqual(names[name]["scene"], names["reference-high"]["scene"])
+            self.assertEqual(names[name]["args"], ["--gltf-camera", "0", "--sg", "2", "--cvar", f"r.Upscaler.Mode={mode}",
+                                                   "--cvar", "r.Upscaler.Quality=Quality", "--cvar", "r.Bench.WarmupFrames=30"])
+        for name, percentage in (("reference-high", 100), ("reference-high-87", 87), ("reference-high-67", 67)):
             high = names[name]
             self.assertEqual(high["budgetMs"], 8.33)
             self.assertEqual(high["scene"], names["reference-sg2"]["scene"])

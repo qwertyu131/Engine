@@ -35,6 +35,8 @@
     "shaders/post/fxaa.permutations.json",
     "shaders/post/bloom_down.permutations.json",
     "shaders/post/bloom_up.permutations.json",
+    "shaders/post/fsr1_easu.permutations.json",
+    "shaders/post/fsr1_rcas.permutations.json",
     "shaders/velocity/camera.permutations.json",
     "shaders/velocity/velocity.permutations.json"
   ]

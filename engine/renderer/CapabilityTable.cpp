@@ -10,6 +10,7 @@
 #include "TextureUpload.h"
 #include "Splats.h"
 #include "Transmission.h"
+#include "UpscalePass.h"
 #include "asset/Extensions.h"
 
 #include <algorithm>
@@ -62,7 +63,9 @@ enum class Detail : uint8_t {
     Variants,          // plan F6 Task 8: "<n> variants, active <name|default>"
     Splats,            // plan F6b Task 3: the sort path, the budget and the SH degree
     Graph,             // plan F16 Task 6: Off with AssetUsage::graphOff
-    ScreenPercentage,  // plan F8 Task 3: the filter to the output size
+    ScreenPercentage,  // plan F8 Task 3: the filter to the output size; Off while an upscaler is active (plan F9 Task 8)
+    Upscaler,          // plan F9 Task 8: the provider and the quality, or the reason of upscale::choose()
+    Taa,               // plan F9 Task 8: a temporal upscaler does it
     AmbientOcclusion,  // plan F8 Task 10: SSAO on T1 / T2
     AssetLight,        // plan F8 Task 9: Off without a light the scene can use
 };
@@ -123,7 +126,6 @@ constexpr Cell kFxaa{S::Fallback, "FXAA: T0 budget, no motion vector pass"};
 constexpr Cell kBloom{S::On, "r.Bloom.Quality: 3, 5 or 6 levels"}; // plan F8 Task 6
 constexpr Cell kBloomT0{S::On, "quality 1: T0 budget"};
 constexpr Cell kAssetLight{S::On, "the scene's light: specular cube, 9 irradiance coefficients"}; // plan F8 Task 9
-constexpr Cell kF9{S::Off, "from F9"};
 constexpr Cell kNoDepth{S::Off, "no D32_FLOAT depth attachment"};
 constexpr When kNone{"", S::On, ""};
 
@@ -169,11 +171,12 @@ constexpr CapabilityRow kRows[] = {
         "KHR_meshopt_compression", Detail::None},
     {"KHR_mesh_quantization", {kDecode, kDecode, kDecode}, CapsReq::None, kDecode, "", kNone, Use::Extension,
         "KHR_mesh_quantization", Detail::None},
-    {"TAA", {kFxaa, kTaa, kTaa}, CapsReq::None, kFxaa, "r.TAA.Enable", {"0", S::Off, ""}, Use::Always, "", Detail::None},
+    {"TAA", {kFxaa, kTaa, kTaa}, CapsReq::None, kFxaa, "r.TAA.Enable", {"0", S::Off, ""}, Use::Always, "", Detail::Taa},
     {"bloom", {kBloomT0, kBloom, kBloom}, CapsReq::None, kBloomT0, "r.Bloom.Quality", {"0", S::Off, ""}, Use::Always, "", Detail::None},
     {"screen percentage", {kComputed, kComputed, kComputed}, CapsReq::None, kComputed, "r.ScreenPercentage", kNone, Use::Always,
         "", Detail::ScreenPercentage},
-    {"upscaler", {kF9, kF9, kF9}, CapsReq::None, kF9, "r.Upscaler.Mode", kNone, Use::Always, "", Detail::None},
+    {"upscaler", {kComputed, kComputed, kComputed}, CapsReq::None, kComputed, "r.Upscaler.Mode", {"None", S::Off, ""}, Use::Always,
+        "", Detail::Upscaler},
     {"texture anisotropy", {kComputed, kComputed, kComputed}, CapsReq::None, kComputed, "r.Texture.MaxAnisotropy", kNone,
         Use::Always, "", Detail::Anisotropy},
     {"KHR_texture_transform", {kUvTransform, kUvTransform, kUvTransform}, CapsReq::None, kUvTransform, "", kNone,
@@ -418,6 +421,7 @@ bool referenceRow(FeatureStatus& out, const CapabilityRow& row) {
         {"r.TAA.Enable", S::Off, "reference mode: Sample-Viewer has no TAA"},
         {"r.Bloom.Quality", S::Off, "reference mode: Sample-Viewer has no bloom"},
         {"r.ScreenPercentage", S::Off, "reference mode: rendered at 100 %"},
+        {"r.Upscaler.Mode", S::Off, "reference mode: rendered at 100 %"},
         {"r.AO.Mode", S::On, "reference mode: glTF occlusion texture only"},
         {"r.IBL.DiffuseMode", S::On, "reference mode: irradiance map"},
         {"r.IBL.AssetLight", S::Off, "reference mode: Sample-Viewer ignores the extension"},
@@ -441,13 +445,69 @@ bool referenceRow(FeatureStatus& out, const CapabilityRow& row) {
     return true;
 }
 
+// Plan F9 Task 8.
+upscale::StatusSet upscalerStatus(const ResolveInput& in) {
+    if (in.upscalers) {
+        return *in.upscalers;
+    }
+    upscale::StatusSet set;
+    for (const upscale::Kind k : {upscale::Kind::Fsr1, upscale::Kind::Fsr, upscale::Kind::Dlss, upscale::Kind::Xess, upscale::Kind::MetalFx}) {
+        upscale::Status& s = set[size_t(k)];
+        s.reason = upscale::reason::unsupportedDevice(k, in.caps);
+        if (k == upscale::Kind::Fsr1) {
+            s.available = true;
+            s.provider = upscale::kFsr1Provider;
+        } else if (s.reason.empty()) {
+            s.reason = upscale::reason::notChecked();
+        }
+    }
+    return set;
+}
+
+upscale::Choice upscalerInUse(const ResolveInput& in) {
+    const upscale::Mode mode = upscalerMode();
+    return mode == upscale::Mode::None ? upscale::Choice{} : upscale::choose(mode, upscalerQuality(), upscalerStatus(in));
+}
+
 void computeDetail(FeatureStatus& out, const CapabilityRow& row, const ResolveInput& in, bool whenApplied) {
     const RenderCVars& c = renderCVars();
     switch (row.detail) {
     case Detail::None: return;
     case Detail::Skin: deformRow(out, in, true); return;
     case Detail::Morph: deformRow(out, in, false); return;
+    case Detail::Upscaler: {
+        if (whenApplied) { // r.Upscaler.Mode = None
+            return;
+        }
+        if (upscalerMode() == upscale::Mode::None) { // before the first frame of reference mode, or a value that does not parse
+            out.state = S::Off;
+            out.detail = "r.Upscaler.Mode = None";
+            return;
+        }
+        const upscale::Choice choice = upscalerInUse(in);
+        const upscale::Quality quality = upscalerQuality();
+        out.state = choice.kind == upscale::Kind::None ? S::Off : S::On;
+        out.detail = choice.kind == upscale::Kind::None
+                         ? choice.reason
+                         : std::format("{}, {} ({:.1f}x)", upscalerStatus(in)[size_t(choice.kind)].provider, upscale::qualityName(quality),
+                                       upscale::ratio(quality));
+        return;
+    }
+    case Detail::Taa: {
+        const upscale::Kind kind = upscalerInUse(in).kind;
+        if (kind != upscale::Kind::None && kind != upscale::Kind::Fsr1) {
+            out.state = S::On;
+            out.detail = std::format("done by the upscaler: {}", upscale::kindName(kind));
+        }
+        return;
+    }
     case Detail::ScreenPercentage: {
+        const upscale::Kind kind = upscalerInUse(in).kind;
+        if (kind != upscale::Kind::None) {
+            out.state = S::Off;
+            out.detail = std::format("ignored: the render size is that of the upscaler {}", upscale::kindName(kind));
+            return;
+        }
         const PostSettings p = resolvePostSettings(in.caps);
         out.detail = p.screenPercentage > 100 ? "box filter" : p.catmullRom ? "Catmull-Rom" : "bilinear";
         return;

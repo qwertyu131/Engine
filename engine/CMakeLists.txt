@@ -40,6 +40,9 @@ endif()
 # RHI (plan F2 Task 2): separate target, C++23 (std::expected in the pinned interface).
 add_subdirectory(rhi)
 
+# Upscaler contract, resolver and SDK adapters (plan F9 Task 3): knows only the RHI.
+add_subdirectory(upscale)
+
 # glTF loader (plan F3 Task 2): separate target, C++23, no GPU types.
 add_subdirectory(asset)
 

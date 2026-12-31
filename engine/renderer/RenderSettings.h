@@ -140,6 +140,13 @@ struct RenderCVars {
     CVar* bloomQuality;
     CVar* bloomIntensity; // r.Bloom.Intensity, registered here (plan F8 Task 6)
     CVar* screenPercentage;
+    CVar* upscalerMode; // r.Upscaler.* (plan F9 Task 8, UpscalePass.h)
+    CVar* upscalerQuality;
+    CVar* upscalerSharpness;
+    CVar* upscalerMipBias;
+    CVar* upscalerFrameTimeMs;
+    CVar* upscalerDlssPreset;
+    CVar* upscalerFsrVersion;
     CVar* aoMode;      // r.AO.Mode (plan F8 Task 10, Ssao.h)
     CVar* aoRadius;    // r.AO.Radius, registered here
     CVar* aoIntensity; // r.AO.Intensity

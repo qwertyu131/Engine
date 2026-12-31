@@ -89,6 +89,7 @@ if(MSVC AND CMAKE_GENERATOR MATCHES "Visual Studio")
 endif()
 
 include(cmake/Dependencies.cmake)
+include(cmake/Upscalers.cmake)
 if(ENG_BUILD_SHADERC)
     include(cmake/ShaderTools.cmake)
 endif()
@@ -117,7 +118,8 @@ if(ENG_BUILD_SHADERC)
         string(APPEND ENG_RHI_SHADER_TARGETS ",wgsl,glsl-es300,glsl-es320")
     endif()
     file(GLOB_RECURSE ENG_SHADER_INPUTS CONFIGURE_DEPENDS
-        "${PROJECT_SOURCE_DIR}/shaders/*.hlsl" "${PROJECT_SOURCE_DIR}/shaders/*.hlsli" "${PROJECT_SOURCE_DIR}/shaders/*.json")
+        "${PROJECT_SOURCE_DIR}/shaders/*.hlsl" "${PROJECT_SOURCE_DIR}/shaders/*.hlsli" "${PROJECT_SOURCE_DIR}/shaders/*.json"
+        "${PROJECT_SOURCE_DIR}/third_party/fsr1/*.h") # shaders/post/fsr1.hlsli includes them
     add_custom_command(
         OUTPUT "${ENG_SHADER_LIB_DIR}/.stamp"
         COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_SHADER_LIB_DIR}/.stamp"

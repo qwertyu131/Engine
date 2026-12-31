@@ -332,7 +332,8 @@ if(TARGET shaders)
             COMMENT "Building the Metal libraries of the RHI test shaders (${ENG_RHI_TEST_MSL_DIR} -> ${ENG_RHI_TEST_SHADER_DIR})"
             VERBATIM)
     else()
-        file(GLOB ENG_RHI_TEST_SHADER_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/*")
+        file(GLOB ENG_RHI_TEST_SHADER_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/*"
+            "${PROJECT_SOURCE_DIR}/shaders/test/upscale_pattern.*") # plan F9 Task 3
         add_custom_command(
             OUTPUT "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
             COMMAND "${CMAKE_COMMAND}" -E rm -f "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
@@ -384,6 +385,7 @@ if(TARGET shaders)
         rhi/test_gpu_time.cpp
         rhi/test_compute.cpp
         rhi/test_surface.cpp
+        rhi/test_foreign.cpp
         rhi/SceneProbes.h
         common/CrashReport.h
         common/CrashReport.cpp)
@@ -496,6 +498,17 @@ if(TARGET shaders)
         set_tests_properties(unit.rhi.d3d12 PROPERTIES TIMEOUT 1197)
         set_tests_properties(unit.rhi.d3d12-warp PROPERTIES TIMEOUT 852)
     endif()
+    # Plan F9 Task 2: suite rhi.foreign in its own entries, so that a gate can run it alone (ASan). Not on FL10_0: no
+    # storage textures there.
+    foreach(b vulkan d3d11 d3d11-warp d3d12 d3d12-warp)
+        if(b IN_LIST rhi_backends)
+            add_test(NAME unit.rhi.foreign.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --foreign --no-version=true)
+            set_tests_properties(unit.rhi.foreign.${b} PROPERTIES
+                TIMEOUT 600
+                SKIP_RETURN_CODE 77
+                FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        endif()
+    endforeach()
     set_tests_properties(unit.rhi.shaderlib PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     # Plan F13 Task 8: unit.rhi.metal has the cases of unit.rhi.vulkan, apart from the listed ones. Windows keeps the list right.
     if(Python3_Interpreter_FOUND AND (ENG_RHI_METAL OR (WIN32 AND ENG_RHI_VULKAN AND NOT ENG_ASAN)))
@@ -862,6 +875,80 @@ if(TARGET shaders)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endforeach()
+
+    # Plan F9 Task 4: FSR1 (engine/renderer/Fsr1.h), against the pattern of the upscaler harness. ctest
+    # unit.renderer.fsr1.<backend>.
+    add_executable(renderer_fsr1_tests renderer/test_fsr1.cpp renderer/FacadeTestUtil.h
+        upscale/UpscaleHarness.h upscale/UpscaleHarness.cpp
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_fsr1_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::upscale
+        nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_fsr1_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_RHI_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders_rhi_test" # UpscaleHarness.cpp; not used by these tests
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_fsr1_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_fsr1_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b IN LISTS renderer_backends)
+        add_test(NAME unit.renderer.fsr1.${b} COMMAND renderer_fsr1_tests --backend=${b} --no-version=true)
+        set_tests_properties(unit.renderer.fsr1.${b} PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+
+    # Plan F9 Task 8: the upscalers in the renderer, with an exact upscaler in the place of the SDKs. ctest
+    # unit.renderer.upscale_pass.<backend>, unit.renderer.prepared_device.
+    add_executable(renderer_upscale_pass_tests renderer/test_upscale_pass.cpp renderer/FacadeTestUtil.h renderer/DirectScene.h
+        renderer/FakeDevice.h upscale/Averager.h upscale/UpscaleHarness.h upscale/UpscaleHarness.cpp
+        common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_upscale_pass_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene
+        engine::asset engine::upscale nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_upscale_pass_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_RHI_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders_rhi_test"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_upscale_pass_tests shaders rhi_test_shaders)
+    if(MSVC)
+        target_compile_options(renderer_upscale_pass_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    foreach(b IN LISTS renderer_backends)
+        add_test(NAME unit.renderer.upscale_pass.${b} COMMAND renderer_upscale_pass_tests --backend=${b}
+                 --test-suite=renderer.upscale_pass --no-version=true)
+        set_tests_properties(unit.renderer.upscale_pass.${b} PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endforeach()
+    eng_copy_upscaler_dlls(renderer_upscale_pass_tests) # nothing without an SDK
+    # The real SDKs of the build through the facade, all in one process: unit.renderer.upscaler_sdks.<backend>. A build without
+    # one has these tests too: there `Auto` gives FSR1.
+    set(_eng_sdks "")
+    foreach(sdk fsr dlss xess)
+        if(TARGET eng_sdk_${sdk})
+            string(TOUPPER ${sdk} _eng_sdk)
+            list(APPEND _eng_sdks ENG_TEST_UPSCALE_${_eng_sdk}=1)
+        endif()
+    endforeach()
+    target_compile_definitions(renderer_upscale_pass_tests PRIVATE ${_eng_sdks})
+    foreach(b IN LISTS renderer_backends)
+        if(b MATCHES "^(vulkan|d3d11|d3d12)$")
+            add_test(NAME unit.renderer.upscaler_sdks.${b} COMMAND renderer_upscale_pass_tests --backend=${b}
+                     --test-suite=renderer.upscaler_sdks --no-version=true)
+            set_tests_properties(unit.renderer.upscaler_sdks.${b} PROPERTIES
+                SKIP_RETURN_CODE 77
+                FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        endif()
+    endforeach()
+    if("vulkan" IN_LIST renderer_backends)
+        add_test(NAME unit.renderer.prepared_device COMMAND renderer_upscale_pass_tests --backend=vulkan
+                 --test-suite=renderer.prepared_device --no-version=true)
+        set_tests_properties(unit.renderer.prepared_device PROPERTIES
+            SKIP_RETURN_CODE 77
+            FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    endif()
 
     # Plan F8 Task 9: diffuse light from spherical harmonics. ctest unit.renderer.ibl_sh.<backend> (its own process: cvars).
     add_executable(renderer_ibl_sh_tests renderer/test_ibl_sh.cpp renderer/FacadeTestUtil.h renderer/DirectScene.h
@@ -1243,12 +1330,12 @@ if(TARGET shaders)
     endif()
 endif()
 
-# --- ASan runtime for the renderer tests (review of the F8 base) --------------------------------------
+# --- ASan runtime for the RHI and renderer tests (review of the F8 base) ------------------------------
 if(ENG_ASAN AND MSVC)
-    # As for unit.asset.* above. Last in this file: every unit.renderer.* test exists here.
+    # As for unit.asset.* above. Last in this file: every unit.rhi.* and unit.renderer.* test exists here.
     get_filename_component(_eng_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
     get_property(_eng_tests DIRECTORY PROPERTY TESTS)
-    list(FILTER _eng_tests INCLUDE REGEX "^unit\\.renderer")
+    list(FILTER _eng_tests INCLUDE REGEX "^unit\\.(rhi|renderer)")
     if(_eng_tests)
         set_tests_properties(${_eng_tests} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_eng_cl_dir}")
     endif()
@@ -1327,3 +1414,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND TARGET engine_platform AND ENG_RHI_ME
     set_tests_properties(unit.platform.keys unit.platform.cocoa unit.platform.cocoa_swapchain PROPERTIES TIMEOUT 120
         FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endif()
+
+# --- upscalers (F9 Task 3) ----------------------------------------------------------------------------
+add_subdirectory(upscale) # after the RHI tests: it uses rhi_test_shaders

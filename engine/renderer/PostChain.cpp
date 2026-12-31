@@ -3,6 +3,7 @@
 
 #include "Jitter.h"
 #include "RenderSettings.h"
+#include "UpscalePass.h"
 #include "core/Log.h"
 
 #include <algorithm>
@@ -149,10 +150,20 @@ Result<void> PostChain::addFxaa(FrameGraph& graph, FgTexture source, FgTexture t
 }
 
 Result<void> PostChain::addPasses(FrameGraph& graph, const UpscalerInputs& in, FgTexture target, Format targetFormat,
-                                  const PostSettings& settings, const FrameParams& frame) {
+                                  const PostSettings& settings, const FrameParams& frame, UpscalePass* upscaler) {
     lastInputs_ = in;
     FgTexture color = in.color;
-    if (settings.taa && in.motion) {
+    if (settings.temporalUpscaler()) {
+        if (!upscaler) {
+            return std::unexpected(Error{2, "post chain: a temporal upscaler is set, but there is none"});
+        }
+        releaseHistory();
+        auto t = upscaler->addPass(graph, in);
+        if (!t) {
+            return std::unexpected(t.error());
+        }
+        color = *t;
+    } else if (settings.taa && in.motion) {
         auto t = addTaa(graph, in, settings.taaHistoryWeight);
         if (!t) {
             return std::unexpected(t.error());
@@ -161,7 +172,25 @@ Result<void> PostChain::addPasses(FrameGraph& graph, const UpscalerInputs& in, F
     } else {
         releaseHistory();
     }
-    if (in.renderSize != in.outputSize) {
+    FgTexture bloomInput; // null: `color` after the scaling
+    if (settings.upscaler == upscale::Kind::Fsr1) {
+        // EASU works on compressed colours: a one-texel highlight of 1000 becomes 2.7 at 2x, and RCAS makes some spots up to 3.2
+        // times as bright. Both are right for the picture, neither for the light that bloom spreads. BloomPass still gets the output
+        // size: its taps lie as far apart as after the scaling, and the sampler interpolates between the texels.
+        bloomInput = color;
+        if (!fsr1_) {
+            auto p = Fsr1Pass::create(dev_, shaderDir_);
+            if (!p) {
+                return std::unexpected(p.error());
+            }
+            fsr1_ = std::move(*p);
+        }
+        auto s = fsr1_->addPasses(graph, color, in.renderSize, in.outputSize, in.exposure, settings.sharpness);
+        if (!s) {
+            return std::unexpected(s.error());
+        }
+        color = *s;
+    } else if (!settings.temporalUpscaler() && in.renderSize != in.outputSize) {
         const bool larger = in.renderSize.width > in.outputSize.width || in.renderSize.height > in.outputSize.height;
         const UpscaleCB cb{{in.renderSize.width, in.renderSize.height, in.outputSize.width, in.outputSize.height},
                            {larger ? kBox : settings.catmullRom ? kCatmullRom : kBilinear, 0, 0, 0}};
@@ -180,21 +209,21 @@ Result<void> PostChain::addPasses(FrameGraph& graph, const UpscalerInputs& in, F
             }
             bloom_ = std::move(*b);
         }
-        auto b = bloom_->addPasses(graph, color, in.outputSize, plan);
+        auto b = bloom_->addPasses(graph, bloomInput ? bloomInput : color, in.outputSize, plan);
         if (!b) {
             return std::unexpected(b.error());
         }
         bloom = *b;
     }
     const TonemapCB cb{{in.exposure, settings.bloomIntensity, 1.0f / float(in.outputSize.width), 1.0f / float(in.outputSize.height)},
-                       {frame.gammaEncode ? 1u : 0u, frame.tonemap, bloom ? 1u : 0u, 0}};
+                       {frame.gammaEncode ? 1u : 0u, frame.tonemap, bloom ? 1u : 0u, settings.temporalUpscaler() ? 1u : 0u}};
     return tonemap_.add(graph, "tonemap", target, targetFormat, "TonemapPass", bytes(cb),
                         {{"sceneColor", color}, {"bloomColor", bloom ? bloom : color}, {"linearClamp", linearClamp_}});
 }
 
 Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::unique_ptr<PostChain>& post,
                               const std::filesystem::path& shaderDir, FgTexture target, Format targetFormat, FgSize output,
-                              const FrameParams& frame, const PostSettings& settings) {
+                              const FrameParams& frame, const PostSettings& settings, UpscalePass* upscaler) {
     if (!post && (settings.hdrPath() || settings.fxaa)) {
         auto p = PostChain::create(model.device(), shaderDir);
         if (!p) {
@@ -216,6 +245,9 @@ Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::uniq
         if (post) {
             post->releaseHistory();
         }
+        if (auto r = model.setMipBias(0.0f); !r) {
+            return std::unexpected(r.error());
+        }
         model.resize(output.width, output.height);
         if (auto r = model.addPasses(graph, display, frame); !r) {
             return std::unexpected(r.error());
@@ -225,7 +257,21 @@ Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::uniq
     UpscalerInputs in;
     in.outputSize = output;
     const uint32_t limit = model.device().caps().maxTexture2D; // 8192 on T0; 0 = not known
-    in.renderSize = renderSize(output, settings.screenPercentage);
+    if (settings.temporalUpscaler()) {
+        if (!upscaler) {
+            return std::unexpected(Error{2, "post chain: a temporal upscaler is set, but there is none"});
+        }
+        const auto size = upscaler->configure(settings.quality, output);
+        if (!size) {
+            return std::unexpected(size.error());
+        }
+        in.renderSize = *size;
+    } else if (settings.upscaler == upscale::Kind::Fsr1) {
+        const upscale::Size size = upscale::renderSize(settings.quality, {output.width, output.height});
+        in.renderSize = {size.width, size.height};
+    } else {
+        in.renderSize = renderSize(output, settings.screenPercentage);
+    }
     if (limit != 0) {
         in.renderSize = {std::min(in.renderSize.width, limit), std::min(in.renderSize.height, limit)};
     }
@@ -233,11 +279,19 @@ Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::uniq
     model.resize(in.renderSize.width, in.renderSize.height);
     FrameParams scene = frame;
     scene.linearOutput = true;
-    if (settings.taa && settings.taaSamples != 0) {
+    if (auto r = model.setMipBias(settings.mipBiasScale * upscale::mipBias(settings.upscaler, {in.renderSize.width, in.renderSize.height},
+                                                                           {output.width, output.height}));
+        !r) {
+        return std::unexpected(r.error());
+    }
+    if (settings.temporalUpscaler()) {
+        const uint32_t length = upscale::jitterPhases(settings.quality);
+        scene.jitterPixels = jitterOffset(static_cast<uint32_t>(model.historyFrame() % length), length);
+    } else if (settings.taa && settings.taaSamples != 0) {
         const uint32_t length = jitterLength(settings.taaSamples, in.renderSize, output);
         scene.jitterPixels = jitterOffset(static_cast<uint32_t>(model.historyFrame() % length), length);
     }
-    if (settings.taa || settings.opaqueColor) {
+    if (settings.needsMotion() || settings.opaqueColor) {
         scene.copyColor = [&graph, &post, size = in.renderSize](FgTexture color) {
             return post->addCopy(graph, color, size, "opaque color");
         };
@@ -247,7 +301,7 @@ Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::uniq
     }
     in.depth = model.sceneDepth();
     in.motion = model.motion();
-    if (settings.taa && model.opaqueColor()) {
+    if (settings.needsMotion() && model.opaqueColor()) {
         auto r = post->addReactive(graph, model.opaqueColor(), in.color, in.renderSize);
         if (!r) {
             return std::unexpected(r.error());
@@ -260,8 +314,10 @@ Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::uniq
     in.znear = frame.znear;
     in.zfar = frame.zfar;
     in.yfov = frame.yfov;
+    in.infiniteFar = frame.infiniteFar;
+    in.frameMs = frame.frameMs;
     in.deltaSeconds = in.reset ? 0.0f : frame.deltaSeconds;
-    if (auto r = post->addPasses(graph, in, display, targetFormat, settings, frame); !r) {
+    if (auto r = post->addPasses(graph, in, display, targetFormat, settings, frame, upscaler); !r) {
         return std::unexpected(r.error());
     }
     return finish(in.renderSize);

@@ -97,6 +97,7 @@ Result<SamplerHandle> D3D11Device::createSampler(const SamplerDesc& desc) {
         sd.Filter = D3D11_FILTER_ANISOTROPIC;
     }
     sd.MaxAnisotropy = aniso;
+    sd.MipLODBias = std::clamp(desc.mipLodBias, D3D11_MIP_LOD_BIAS_MIN, D3D11_MIP_LOD_BIAS_MAX);
     sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
     sd.MinLOD = 0.0f;
     sd.MaxLOD = desc.maxLod >= kNoLodClamp ? D3D11_FLOAT32_MAX : desc.maxLod;

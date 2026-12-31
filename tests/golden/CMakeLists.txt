@@ -255,6 +255,13 @@ if(ENG_RHI_VULKAN)
                            --out @WORK@/c.png)
     headless_cli_test(gltf_camera_bad_index 2 EXPECT_IN_OUTPUT "camera 2 does not exist (2 cameras)"
                       ARGS --backend vulkan --scene ${cameras} --width 64 --height 64 --gltf-camera 2 --out @WORK@/c.png)
+    set(animated_camera ${PROJECT_SOURCE_DIR}/tests/assets/f04/pointer_camera.gltf) # its yfov changes with the time
+    add_test(NAME headless.cli.frames_gltf_camera # plan F9 Task 9: the camera of the third frame is the one at 0.5 + 2 x 0.25
+             COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:headless> -DWORK=${work}/headless_frames_camera
+                     "-DARGS_A=${pins}|--backend|vulkan|--scene|${animated_camera}|--gltf-camera|0|--width|128|--height|128|--time|0.5|--frames|3|--time-step|0.25|--out|@WORK@/a.png"
+                     "-DARGS_B=${pins}|--backend|vulkan|--scene|${animated_camera}|--gltf-camera|0|--width|128|--height|128|--time|1.0|--out|@WORK@/b.png"
+                     -DOUT_A=@WORK@/a.png -DOUT_B=@WORK@/b.png
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/headless_same_png.cmake)
 endif()
 
 # headless --variant (plan F6 Task 8): a KHR_materials_variants name or index; an unknown one exits 2 with the variant
@@ -416,6 +423,9 @@ endif()
 # frame_ms_avg and the frame_stats line.
 headless_cli_test(no_validation_needs_bench 2 EXPECT_IN_OUTPUT "--no-validation needs --bench"
                   ARGS --backend cpu ${tp} --out @WORK@/tp.png --no-validation)
+# Plan F9 Task 9: --no-gpu-validation leaves out only the GPU-based validation of D3D12, so it needs that backend.
+headless_cli_test(no_gpu_validation_needs_d3d12 2 EXPECT_IN_OUTPUT "--no-gpu-validation needs --backend d3d12"
+                  ARGS --backend cpu ${tp} --out @WORK@/tp.png --no-gpu-validation)
 if(eng_headless_backends)
     headless_cli_test(bench_reference 0 EXPECT_REGEX "frame_ms_avg=[0-9]+\\.[0-9]+ "
                       EXPECT_IN_OUTPUT "frame_stats draws="

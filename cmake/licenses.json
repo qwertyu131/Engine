@@ -17,6 +17,8 @@
      "files": [{"root": "deps", "path": "fastgltf-src/LICENSE.md"}]},
     {"name": "flip", "title": "NVIDIA FLIP (BSD-3-Clause)", "use": "linked", "declares": ["flip"], "libs": [],
      "files": [{"root": "deps", "path": "flip-src/FLIP.h", "from": "Copyright (c) 2020-2025, NVIDIA CORPORATION", "to": "SPDX-License-Identifier: BSD-3-Clause"}]},
+    {"name": "fsr1", "title": "AMD FidelityFX Super Resolution 1.0.2 (MIT): inside the shader packs", "use": "linked", "declares": [], "libs": [],
+     "files": [{"root": "repo", "path": "third_party/fsr1/license.txt"}]},
     {"name": "gltf-sample-renderer", "title": "glTF-Sample-Renderer (Apache-2.0): the sheen table lut_sheen_E.png inside engine.lib", "use": "linked", "declares": [], "libs": [],
      "files": [{"root": "repo", "path": "engine/renderer/data/README.md"}, {"root": "deps", "path": "ktx_software-src/LICENSES/Apache-2.0.txt"}]},
     {"name": "imgui", "title": "Dear ImGui (MIT)", "use": "linked", "declares": ["imgui"], "libs": ["eng_imgui"],

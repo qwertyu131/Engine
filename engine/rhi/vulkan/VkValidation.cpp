@@ -3,6 +3,7 @@
 // and counted; submitAndWait() then returns exit 4 with the first message (which carries the VUID).
 // An ERROR from the validation layer returns VK_TRUE: the layer skips the invalid call instead of
 // passing it to the driver (a draw without a pipeline must not reach the driver).
+// One exception (plan F9, T5-Q1): kFsrWarning on a device with the needs of the FSR SDK, see onValidationMessage().
 #include "VkCommon.h"
 
 #include "core/Log.h"
@@ -10,6 +11,11 @@
 namespace eng::rhi::vk {
 
 namespace {
+
+// The shaders of the AMD FSR SDK 2.4.0 declare 32-bit formats for storage images of 16-bit formats, most of which the SDK
+// makes itself; nothing on our side avoids it. By the Vulkan specification the values are then undefined: checked on NVIDIA
+// only.
+constexpr std::string_view kFsrWarning = "Undefined-Value-StorageImage-FormatMismatch-ImageView";
 
 VKAPI_ATTR VkBool32 VKAPI_CALL messengerCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                                                  VkDebugUtilsMessageTypeFlagsEXT types,
@@ -22,7 +28,7 @@ VKAPI_ATTR VkBool32 VKAPI_CALL messengerCallback(VkDebugUtilsMessageSeverityFlag
     }
     const char* msg = data && data->pMessage ? data->pMessage : "(no message)";
     if (dev) {
-        dev->onValidationMessage(error, msg);
+        dev->onValidationMessage(error, msg, data && data->pMessageIdName ? data->pMessageIdName : "");
     }
     return (error && (types & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)) ? VK_TRUE : VK_FALSE;
 }
@@ -39,7 +45,14 @@ VkDebugUtilsMessengerCreateInfoEXT messengerCreateInfo(void* user) {
     return ci;
 }
 
-void VulkanDevice::onValidationMessage(bool error, const char* message) {
+void VulkanDevice::onValidationMessage(bool error, const char* message, std::string_view id) {
+    if (fsrNeeds_ && !error && id == kFsrWarning) {
+        if (fsrWarnings_.fetch_add(1) == 0) {
+            ENG_LOG_WARN("vulkan validation: caused by the shaders of the AMD FSR SDK, not counted as an error, logged once: {}",
+                         message);
+        }
+        return;
+    }
     validationErrors_.fetch_add(1);
     {
         std::lock_guard lock(messageMutex_);
@@ -47,7 +60,7 @@ void VulkanDevice::onValidationMessage(bool error, const char* message) {
             firstMessage_ = message;
         }
     }
-    if (error) {
+    if (error && !attempt_) {
         ENG_LOG_ERROR("vulkan validation: {}", message);
     } else {
         ENG_LOG_WARN("vulkan validation: {}", message);

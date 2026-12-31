@@ -4,15 +4,19 @@
 // otherwise the fragment shaders tonemap (the direct path) and nothing of this file records a command.
 #include "FrameGraph.h"
 #include "Bloom.h"
+#include "Fsr1.h"
 #include "Passes.h"
 #include "PostPass.h"
 #include "Taa.h"
+#include "upscale/Resolve.h"
 
 #include <array>
 #include <filesystem>
 #include <memory>
 
 namespace eng::renderer {
+
+class UpscalePass;
 
 struct PostSettings {
     bool taa = false, fxaa = false, forceHdr = false;
@@ -23,8 +27,18 @@ struct PostSettings {
     uint32_t screenPercentage = 100;
     bool catmullRom = true;
     bool opaqueColor = false; // ask for ModelRenderer::opaqueColor(); TAA does so by itself (the reactive mask)
+    // Plan F9 Task 8: the upscaler in use, with the fallbacks applied (UpscalerChoice::apply). While there is one,
+    // screenPercentage has no effect.
+    upscale::Kind upscaler = upscale::Kind::None;
+    upscale::Quality quality = upscale::Quality::Quality;
+    float sharpness = 0.2f;    // of FSR1; the SDKs get it in upscale::Options
+    float mipBiasScale = 1.0f; // of upscale::mipBias(); 0 = off
+    bool temporalUpscaler() const { return upscaler != upscale::Kind::None && upscaler != upscale::Kind::Fsr1; }
+    bool needsMotion() const { return taa || temporalUpscaler(); }
     // FXAA (T0) works on the display-referred image after either path.
-    bool hdrPath() const { return taa || bloomQuality != 0 || screenPercentage != 100 || forceHdr; }
+    bool hdrPath() const {
+        return taa || bloomQuality != 0 || screenPercentage != 100 || forceHdr || upscaler != upscale::Kind::None;
+    }
 };
 PostSettings resolvePostSettings(const rhi::DeviceCaps& caps); // the cvars within the limits of the tier
 
@@ -42,6 +56,8 @@ struct UpscalerInputs {
     float znear = 0, zfar = 0, yfov = 0;
     float deltaSeconds = 0;              // from the frame before (FrameParams::deltaSeconds); 0 with `reset`
     bool reset = false;                  // the history is invalid
+    bool infiniteFar = false;            // the camera has no far plane; zfar is a finite stand-in
+    float frameMs = 0;                   // wall-clock time of the frame, for an upscaler (FrameParams::frameMs)
 };
 
 class PostChain {
@@ -51,10 +67,11 @@ public:
     PostChain(const PostChain&) = delete;
     PostChain& operator=(const PostChain&) = delete;
 
-    // Adds the passes from linear scene colour to `target` (display-referred, output size): TAA, upscale, bloom, tonemap
-    // and output encoding. The graph is executed before the end of this object.
+    // Adds the passes from linear scene colour to `target` (display-referred, output size): `upscaler`, or TAA and then FSR1
+    // or the scaling pass; bloom, tonemap and output encoding. The graph is executed before the end of this object.
+    // `upscaler`: for settings.temporalUpscaler(), configured for these sizes.
     Result<void> addPasses(FrameGraph& graph, const UpscalerInputs& in, FgTexture target, rhi::Format targetFormat,
-                           const PostSettings& settings, const FrameParams& frame);
+                           const PostSettings& settings, const FrameParams& frame, UpscalePass* upscaler = nullptr);
 
     // Plan F8 Task 4: a pass that copies `source`, a texture of `size`, into `target` (RGBA16_FLOAT; null: a new texture).
     // Returns the copy.
@@ -80,6 +97,7 @@ private:
     // Made by the first frame that needs them.
     std::unique_ptr<TaaPass> taa_;
     std::unique_ptr<ReactivePass> reactive_;
+    std::unique_ptr<Fsr1Pass> fsr1_;
     std::unique_ptr<BloomPass> bloom_;
     std::unique_ptr<PostPass> fxaa_;
     rhi::SamplerHandle linearClamp_;
@@ -87,10 +105,11 @@ private:
 };
 
 // The passes of a scene from its draws to `target`, by the direct path or, when `settings` ask for it, the HDR path (`post`
-// is made then), and FXAA after either. With TAA it sets the jitter of the frame (ModelRenderer::historyFrame()). `output` is
+// is made then), and FXAA after either. With TAA or a temporal upscaler (`upscaler`, see PostSettings::upscaler) it sets the
+// jitter of the frame (ModelRenderer::historyFrame()), and with an upscaler the mip bias of the materials. `output` is
 // the size of `target`; `frame` is the output's camera. Returns the size the scene renders at.
 Result<FgSize> addScenePasses(FrameGraph& graph, ModelRenderer& model, std::unique_ptr<PostChain>& post,
                               const std::filesystem::path& shaderDir, FgTexture target, rhi::Format targetFormat, FgSize output,
-                              const FrameParams& frame, const PostSettings& settings);
+                              const FrameParams& frame, const PostSettings& settings, UpscalePass* upscaler = nullptr);
 
 } // namespace eng::renderer

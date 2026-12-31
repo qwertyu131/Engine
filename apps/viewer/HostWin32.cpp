@@ -20,7 +20,13 @@ namespace eng::viewer {
 
 namespace {
 
-int captionHeight(const platform::Window& window) { return static_cast<int>(24.0f * window.dpiScale()); }
+int lineHeight(const platform::Window& window) { return static_cast<int>(24.0f * window.dpiScale()); }
+
+void textLine(HDC dc, const RECT& where, const std::string& utf8) {
+    const std::wstring text = golden::fromUtf8(utf8).wstring();
+    ExtTextOutW(dc, where.left + 8, where.top + (where.bottom - where.top) / 4, ETO_OPAQUE | ETO_CLIPPED, &where, text.c_str(),
+                static_cast<UINT>(text.size()), nullptr);
+}
 
 } // namespace
 
@@ -34,22 +40,28 @@ void publishFrameCount(const platform::Window& window, uint64_t rendered) {
     SetPropW(static_cast<HWND>(window.nativeHandle()), L"eng.Viewer.Frames", reinterpret_cast<HANDLE>(static_cast<intptr_t>(rendered)));
 }
 
-void paintPanes(const platform::Window& window, const std::vector<Pane>& panes) {
+void paintPanes(const platform::Window& window, const std::vector<Pane>& panes, const std::string& wide) {
     const HWND hwnd = static_cast<HWND>(window.nativeHandle());
     const int width = static_cast<int>(window.size().width), height = static_cast<int>(window.size().height);
-    const int caption = captionHeight(window), count = static_cast<int>(panes.size());
+    const bool notes = std::any_of(panes.begin(), panes.end(), [](const Pane& p) { return !p.note.empty(); });
+    const int line = lineHeight(window), titles = notes ? 2 * line : line, caption = titles + (wide.empty() ? 0 : line);
+    const int count = static_cast<int>(panes.size());
     const HDC dc = GetDC(hwnd);
     SetStretchBltMode(dc, HALFTONE);
     SetBrushOrgEx(dc, 0, 0, nullptr);
     SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
     SetTextColor(dc, RGB(230, 230, 230));
     SetBkColor(dc, RGB(30, 30, 30));
+    if (!wide.empty()) {
+        textLine(dc, {0, titles, width, caption}, wide);
+    }
     for (int i = 0; i < count; ++i) {
         const Pane& p = panes[static_cast<size_t>(i)];
         const RECT column{width * i / count, 0, width * (i + 1) / count, height};
-        const RECT title{column.left, 0, column.right, caption};
-        const std::wstring text = golden::fromUtf8(p.title).wstring();
-        ExtTextOutW(dc, title.left + 8, caption / 4, ETO_OPAQUE | ETO_CLIPPED, &title, text.c_str(), static_cast<UINT>(text.size()), nullptr);
+        textLine(dc, {column.left, 0, column.right, line}, p.title);
+        if (notes) {
+            textLine(dc, {column.left, line, column.right, titles}, p.note);
+        }
         RECT rest{column.left, caption, column.right, height};
         const int w = rest.right - rest.left, h = rest.bottom - rest.top;
         const int savedClip = SaveDC(dc);

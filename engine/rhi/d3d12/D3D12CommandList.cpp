@@ -22,6 +22,8 @@ D3D12_RESOURCE_STATES toD3D12State(ResourceState s, bool depth) {
     case ResourceState::CopySrc: return D3D12_RESOURCE_STATE_COPY_SOURCE;
     case ResourceState::CopyDst: return D3D12_RESOURCE_STATE_COPY_DEST;
     case ResourceState::Present: return D3D12_RESOURCE_STATE_PRESENT;
+    case ResourceState::ComputeRead: return D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    case ResourceState::ComputeWrite: return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     }
     return D3D12_RESOURCE_STATE_COMMON;
 }
@@ -109,7 +111,17 @@ void D3D12CommandList::barrier(std::span<const TextureBarrier> barriers) {
         if (std::any_of(native.begin(), native.end(), [&](const auto& n) { return n.Transition.pResource == t->resource; })) {
             flush();
         }
+        const size_t transitions = native.size();
         D3D12Device::transition(*t, toD3D12State(tb.after, isDepthFormat(t->desc.format)), native);
+        if (tb.after == ResourceState::ComputeWrite) {
+            t->written = true; // by foreign code (Foreign.h)
+            if (native.size() == transitions) { // two writers in a row
+                D3D12_RESOURCE_BARRIER uav{};
+                uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+                uav.UAV.pResource = t->resource;
+                native.push_back(uav);
+            }
+        }
     }
     flush();
     dev_.drainMessages();
