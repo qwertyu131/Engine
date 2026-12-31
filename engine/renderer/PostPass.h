@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -29,13 +30,15 @@ public:
     // On T0 the key "default-t0" (tier0Variant of the permutation file).
     Result<void> load(const std::filesystem::path& shaderDir, const char* shader);
     // Adds a raster pass that covers `target`, a texture of `format` whose earlier contents do not matter. This object must
-    // live until the graph has run. `done` runs once the pass is recorded.
+    // live until the graph has run. `done` runs once the pass is recorded. With `part` the pass covers only that size from the top
+    // left corner, and the rest of `target` is black.
     Result<void> add(FrameGraph& graph, std::string_view name, FgTexture target, rhi::Format format, std::string cbuffer,
-                     std::span<const std::byte> constants, std::vector<PostInput> inputs, std::function<void()> done = {});
+                     std::span<const std::byte> constants, std::vector<PostInput> inputs, std::function<void()> done = {},
+                     std::optional<FgSize> part = std::nullopt);
 
 private:
     Result<void> draw(FgContext& c, rhi::PipelineHandle pipeline, FgTexture target, const std::string& cbuffer,
-                      std::span<const std::byte> constants, const std::vector<PostInput>& inputs);
+                      std::span<const std::byte> constants, const std::vector<PostInput>& inputs, std::optional<FgSize> part);
 
     rhi::IDevice& dev_;
     std::string shader_;

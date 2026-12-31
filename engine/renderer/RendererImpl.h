@@ -142,6 +142,7 @@ struct Renderer::Impl {
     CVar* backgroundColor = nullptr;
     std::vector<std::string> referenceLog; // applyReferenceMode lines of this renderer (also logged)
     uint32_t width = 1, height = 1;
+    renderer::FgSize imagePart; // setImageSize; 0 x 0 = the whole target
     // Offscreen target.
     TextureHandle target;
     Format targetFormat = Format::RGBA8_UNORM;
@@ -243,7 +244,7 @@ struct Renderer::Impl {
         swapchain = *sc;
         return {};
     }
-    void resizeScenes(); // to width x height
+    void resizeScenes(); // to imageSize()
 
     // Plan F8 Task 9: the scene's EXT_lights_image_based light, -1 = none.
     static int sceneLight(const asset::ModelData& model, const scene::SceneInstance& scene) {
@@ -277,7 +278,12 @@ struct Renderer::Impl {
         auto it = scenes.find(id);
         return it == scenes.end() || !it->second.session ? nullptr : &it->second;
     }
-    double targetAspect() const { return double(width) / double(height); }
+    renderer::FgSize imageSize() const { // of the scene in the target
+        return imagePart.width == 0 || imagePart.height == 0
+                   ? renderer::FgSize{width, height}
+                   : renderer::FgSize{std::min(imagePart.width, width), std::min(imagePart.height, height)};
+    }
+    double targetAspect() const { return double(imageSize().width) / double(imageSize().height); }
     void makeActive(uint32_t id) {
         if (SceneEntry* old = id != active ? running(active) : nullptr) {
             old->session->runtime().setPointer(std::nullopt);
@@ -466,10 +472,30 @@ struct Renderer::Impl {
 
     // Adds the active scene's passes into `color`, whose format is `f`. The scene stays as it is until the graph has run.
     Result<void> addScene(renderer::FrameGraph& graph, renderer::FgTexture color, Format f) {
-        stats.renderWidth = width;
-        stats.renderHeight = height;
+        const renderer::FgSize size = imageSize();
+        if (size == renderer::FgSize{width, height}) {
+            return addImage(graph, color, f, size);
+        }
+        const renderer::FgTexture image = graph.create("image", renderer::postTexture(size, f));
+        if (auto r = addImage(graph, image, f, size); !r) {
+            return r;
+        }
+        if (!post) {
+            auto p = renderer::PostChain::create(*dev, desc.shaderDir);
+            if (!p) {
+                return std::unexpected(p.error());
+            }
+            post = std::move(*p);
+        }
+        return post->addPart(graph, image, color, size, f);
+    }
+
+    // The same into `color`, a texture of `size`.
+    Result<void> addImage(renderer::FrameGraph& graph, renderer::FgTexture color, Format f, renderer::FgSize size) {
+        stats.renderWidth = size.width;
+        stats.renderHeight = size.height;
         const renderer::PostSettings settingsNow = renderer::resolvePostSettings(caps);
-        const bool cut = history.changed({active, width, height, settingsNow.taa, settingsNow.screenPercentage,
+        const bool cut = history.changed({active, size.width, size.height, settingsNow.taa, settingsNow.screenPercentage,
                                           settingsNow.taaSamples, settingsNow.taaHistoryWeight}, time);
         auto it = scenes.find(active);
         if (it == scenes.end()) {
@@ -506,7 +532,7 @@ struct Renderer::Impl {
         // Plan F4 Task 5 (glTF cameras): a perspective camera's own aspectRatio when set (Sample-Renderer
         // gltfCamera.getProjectionMatrix: aspectRatio ?? the viewport's), zfar 0 = infinite; orthographic: 1 / xmag,
         // 1 / ymag (glTF 2.0 section 3.10.3; the viewport's aspect is not applied, as Sample-Renderer).
-        fp.aspect = camera.aspectRatio > 0.0f ? camera.aspectRatio : float(width) / float(height);
+        fp.aspect = camera.aspectRatio > 0.0f ? camera.aspectRatio : float(size.width) / float(size.height);
         fp.yfov = camera.yfov;
         if (camera.projection == Camera::Projection::Orthographic) {
             fp.proj = scene::orthoRhZo(-camera.xmag, camera.xmag, -camera.ymag, camera.ymag, camera.znear, camera.zfar);
@@ -538,7 +564,7 @@ struct Renderer::Impl {
         fp.lighting = renderer::effectiveLighting();
         fp.deltaSeconds = static_cast<float>(history.step());
         clearValue(f, fp.clear);
-        auto at = renderer::addScenePasses(graph, *s.model, post, desc.shaderDir, color, f, {width, height}, fp, settingsNow);
+        auto at = renderer::addScenePasses(graph, *s.model, post, desc.shaderDir, color, f, size, fp, settingsNow);
         if (!at) {
             return std::unexpected(at.error());
         }

@@ -573,7 +573,7 @@ if(TARGET shaders)
         target_compile_options(renderer_test_teardown PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
     add_executable(renderer_unit_tests renderer/test_facade.cpp renderer/test_lights.cpp renderer/test_teardown.cpp
-        renderer/test_set_window.cpp
+        renderer/test_set_window.cpp renderer/test_image_size.cpp
         renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_unit_tests PRIVATE renderer_test_teardown engine::facade nlohmann_json::nlohmann_json doctest::doctest)

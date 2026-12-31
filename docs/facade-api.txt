@@ -233,6 +233,7 @@ eng::Renderer: void requestCapture();
 eng::Renderer: void resize(uint32_t width, uint32_t height);
 eng::Renderer: Result<void> setVsync(bool vsync);
 eng::Renderer: Result<void> setWindow(const NativeWindow& window, uint32_t width, uint32_t height);
+eng::Renderer: void setImageSize(uint32_t width, uint32_t height);
 eng::Renderer: void beginUi(float deltaSeconds, float dpiScale, std::span<const platform::InputEvent> events);
 eng::Renderer: FrameStats frameStats() const;
 eng::Renderer: std::vector<LightInfo> lights(SceneHandle scene) const;

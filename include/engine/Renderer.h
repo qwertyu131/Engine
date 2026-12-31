@@ -221,6 +221,11 @@ public:
     // the call returns, the old window is no longer in use. width and height: as resize(). Error{2}: offscreen or after
     // finish(). Another error: the renderer has no window then, and the call can be made again.
     Result<void> setWindow(const NativeWindow& window, uint32_t width, uint32_t height);
+    // The scene is drawn into the first width x height pixels (from the top left corner) of the target or the window; the rest is
+    // black, for panels of the debug UI beside the image. 0 x 0, the default: all of it. It stays through resize(), and what is
+    // larger than the target counts as its size. Cameras without an aspect ratio of their own, and pixelRay(), take the image's
+    // size. The same size does nothing.
+    void setImageSize(uint32_t width, uint32_t height);
     // Window + RendererDesc::debugUi: starts a Dear ImGui frame (ImGui:: calls follow until renderFrame(), which draws it).
     // A second call before renderFrame() drops the frame that is open. Without debugUi it does nothing, there is no ImGui
     // context, and the host must not make ImGui:: calls.

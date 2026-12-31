@@ -31,6 +31,7 @@ Declarations are only added. One version for the first merge of the four phases;
 | `RendererDesc::vulkanVersionCap` (0 = highest, 11 = Vulkan 1.1) | tests on any device what a device with that version does; the Vulkan backend now accepts Vulkan 1.1 and uses render passes where dynamic rendering is missing |
 | `rhi::WindowSystem::AndroidNative` ("android") | a surface on an `ANativeWindow*`; `Default` means it on Android |
 | `Renderer::setWindow` | Android takes the window away while the app goes on; the device and the scenes stay |
+| `Renderer::setImageSize` | the viewer's panel lies beside or under the image on a tablet and a phone, not over it (Task 8); the default changes nothing |
 | `platform::WindowDesc::nativeApp`, `onWindowLost` | `platform::Window::create` on Android wraps the `android_app*` of the NDK's glue; the callback is the last moment to let go of a window |
 
 ### F12 Tasks 5 to 10: windows on Linux

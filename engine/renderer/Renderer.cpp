@@ -193,8 +193,8 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
         sd.shaderDir = m.desc.shaderDir;
         sd.assetDir = m.desc.assetDir;
         sd.colorFormat = s.format;
-        sd.width = m.width;
-        sd.height = m.height;
+        sd.width = m.imageSize().width;
+        sd.height = m.imageSize().height;
         auto b = scenes::createScene(*m.dev, a.builtin, sd);
         if (!b) {
             return std::unexpected(b.error());
@@ -226,7 +226,7 @@ Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
             return std::unexpected(mr.error());
         }
         s.model = std::move(*mr);
-        s.model->resize(m.width, m.height);
+        s.model->resize(m.imageSize().width, m.imageSize().height);
     }
     const uint32_t id = m.nextScene++;
     m.scenes[id] = std::move(s);
@@ -819,12 +819,22 @@ void Renderer::resize(uint32_t width, uint32_t height) {
     m.resizeScenes();
 }
 
+void Renderer::setImageSize(uint32_t width, uint32_t height) {
+    Impl& m = *impl_;
+    const renderer::FgSize before = m.imageSize();
+    m.imagePart = {width, height};
+    if (!m.finished && !(m.imageSize() == before)) {
+        m.resizeScenes();
+    }
+}
+
 void Renderer::Impl::resizeScenes() {
     pool->clear(); // textures of the old size
+    const renderer::FgSize size = imageSize();
     for (auto& [id, s] : scenes) {
         if (s.model) {
-            s.model->resize(width, height);
-        } else if (auto r = s.builtin->resize(width, height); !r) {
+            s.model->resize(size.width, size.height);
+        } else if (auto r = s.builtin->resize(size.width, size.height); !r) {
             ENG_LOG_ERROR("resize: {}", r.error().message);
         }
     }
@@ -1113,7 +1123,8 @@ PickRay Renderer::pixelRay(float x, float y) const {
     const Camera& camera = impl_->camera;
     // The view basis and projection of addScene, in double precision.
     const interactivity::ActiveCamera c = renderer::activeCamera(camera, impl_->targetAspect());
-    const double ndcX = 2.0 * x / impl_->width - 1.0, ndcY = 1.0 - 2.0 * y / impl_->height;
+    const renderer::FgSize image = impl_->imageSize();
+    const double ndcX = 2.0 * x / image.width - 1.0, ndcY = 1.0 - 2.0 * y / image.height;
     std::array<double, 3> from{0.0, 0.0, 0.0}, to{0.0, 0.0, -1.0}; // in the camera's space
     if (c.orthographic) {
         from = {ndcX * c.xmag, ndcY * c.ymag, 0.0};
