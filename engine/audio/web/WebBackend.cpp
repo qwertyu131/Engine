@@ -35,6 +35,7 @@ char* engAudioWebDevices(WebBackend*);
 int engAudioWebPermission(WebBackend*);
 void engAudioWebRequest(WebBackend*);
 void engAudioWebOpenCapture(WebBackend*, int channels, const char* device, int echo, int noise, int gain);
+void engAudioWebSetProcessing(WebBackend*, int echo, int noise, int gain);
 void engAudioWebCloseCapture(WebBackend*);
 }
 
@@ -163,6 +164,10 @@ public:
         capture_.reset();
         converter_.reset();
         dropCaptureEvents(events_);
+    }
+    bool setCaptureProcessing(const MicProcessing& wanted) override {
+        engAudioWebSetProcessing(this, wanted.echoCancellation, wanted.noiseSuppression, wanted.autoGain);
+        return true;
     }
 
     MicPermission microphonePermission() override { return static_cast<MicPermission>(engAudioWebPermission(this)); }

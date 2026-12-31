@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The tests of apps/audio_lab (plan F17 Task 8).
 
-usage: run_audio_lab.py --exe <program> --case <name>
+usage: run_audio_lab.py --exe <program> --case <name> [--has hrtf] [--has voice]
 
 Nothing here may play a sound or open a microphone. There are two programs from one source:
   audio_lab       the real one, with the hardware backends. It is run only in its offline, help and list modes, and always with
@@ -11,6 +11,7 @@ Nothing here may play a sound or open a microphone. There are two programs from 
 On macOS (plan F17 Task 12) audio_lab_test has no usage description for the microphone, so it cannot make the system ask for the
 permission. A third program does have one, audio_lab_plist_test: audio_lab_test with the Info.plist of audio_lab. This script
 asks it for the state of the permission only, which shows no prompt.
+--has: the program was built with ENG_AUDIO_HRTF, ENG_AUDIO_VOICE. Without it the options of that code must be refused.
 Exit code: 0 = passed, 1 = failed.
 """
 from __future__ import annotations
@@ -32,8 +33,9 @@ HANG_SECONDS = 300  # catches a hang only: the machine may be busy
 
 
 class Lab:
-    def __init__(self, exe: Path):
+    def __init__(self, exe: Path, has: list[str]):
         self.exe = exe
+        self.has = has
 
     def run(self, *args: object, blocked: bool = True) -> tuple[int, str]:
         env = dict(os.environ, ENG_AUDIO_NO_HARDWARE="1")
@@ -91,6 +93,8 @@ def usage(lab: Lab, _: Path) -> None:
     assert lab.exe.stem == "audio_lab_test"
     for args in (["--nonsense"], ["--play"], ["--tone", "440x"], ["--tone", "440", "--seconds", "0"], ["--loop"],
                  ["--tone", "440", "--level"], ["--render", TONE], ["--tone", "nan"], ["--record", "a.wav", "--loop"],
+                 ["--level", "--hrtf"], ["--play", TONE, "--noise"], ["--play", TONE, "--hrtf"], ["--level", "--switch", "1"],
+                 ["--play", TONE, "--3d-orbit", "--switch", "1"], ["--record", "a.wav", "--noise", "--switch", "0"],
                  ["--mic-status", "--device", "x"], ["--level", "--seconds", "1", "--seconds", "2"]):
         code, text = lab.run(*args)
         check(code == 2 and text.startswith("audio_lab: "), f"{args}: exit 2 and a line that says why")
@@ -121,6 +125,12 @@ def null_play(lab: Lab, _: Path) -> None:
                  ["--tone", "440", "--seconds", "0.3"], ["--tone", "440.5", "--seconds", "0.2", "--device", device]):
         code, text = lab.run(*args, blocked=False)
         check(code == 0 and OPEN not in text, f"{args}: exit 0 without a microphone")
+    code, text = lab.run("--play", TONE, "--3d-orbit", "--loop", "--seconds", "1", "--hrtf", "--switch", "0.3", blocked=False)
+    if "hrtf" in lab.has:
+        turns = [line for line in text.splitlines() if line.startswith("HRTF: ")]
+        check(code == 0 and turns == ["HRTF: on", "HRTF: off", "HRTF: on", "HRTF: off"], f"on and off in turns: {turns}")
+    else:
+        check(code == 2 and "built without ENG_AUDIO_HRTF" in text and "playing" not in text, "a clear refusal")
     code, text = lab.run("--tone", "440", "--device", "null:77", blocked=False)
     check(code == 2, "an unknown device is an error")
 
@@ -148,6 +158,15 @@ def null_microphone(lab: Lab, out: Path) -> None:
         check(wav_shape(target) == (24000, 1, 48000, 0), "exactly 0.5 s of silence")
         code, text = lab.run("--record", target, "--seconds", "0.1", blocked=False)
         check(code == 2 and OPEN not in text, "an existing file: refused before the microphone opens")
+    if not refused:
+        target = out / "switched.wav"
+        code, text = lab.run("--record", target, "--seconds", "1", "--noise", "--switch", "0.3", blocked=False)
+        if "voice" in lab.has:
+            turns = [line.removeprefix("microphone processing: ") for line in text.splitlines() if "microphone processing" in line]
+            check(code == 0 and turns[:3] == ["speexdsp: noise", "none", "speexdsp: noise"], f"on and off in turns: {turns}")
+            check(wav_shape(target) == (48000, 1, 48000, 0) and "0 frames lost" in text, "exactly 1 s, no gap")
+        else:
+            check(code == 2 and "built without ENG_AUDIO_VOICE" in text and OPEN not in text and not target.exists(), "a clear refusal")
     code, text = lab.run("--level", "--device", "null:77", blocked=False)
     check(code == 2 and OPEN not in text, "an unknown microphone is an error")
 
@@ -178,11 +197,12 @@ def main() -> int:
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--exe", type=Path, required=True)
     ap.add_argument("--case", choices=CASES, required=True)
+    ap.add_argument("--has", choices=["hrtf", "voice"], action="append", default=[])
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     with tempfile.TemporaryDirectory() as directory:
         try:
-            CASES[args.case](Lab(args.exe), Path(directory))
+            CASES[args.case](Lab(args.exe, args.has), Path(directory))
         except AssertionError as e:
             print(f"FAILED {args.case}: {e}")
             return 1

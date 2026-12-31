@@ -40,6 +40,7 @@ private:
     void outputRows();
     void soundRows(const std::vector<NodeInfo>& nodes);
     void microphoneRows(bool usable);
+    void switchRow();
     void play(const std::vector<NodeInfo>& nodes);
     void record();
 
@@ -62,6 +63,7 @@ private:
     audio::MicPermission permission_{};
     audio::Capture* capture_ = nullptr; // not null = the microphone is open
     bool recording_ = false;
+    std::string processing_; // Capture::appliedProcessing of the last frame
     std::string recorded_; // the path of the last recording
 };
 

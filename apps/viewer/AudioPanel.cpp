@@ -53,6 +53,21 @@ const char* text(audio::MicPermission permission) {
     return "";
 }
 
+// The switches that work while a sound plays or the microphone is open (plan F17 Task 16b): cvars, there only when the program has
+// the code for them.
+struct Switch {
+    const char* label;
+    const char* cvar;
+    const char* what;
+    const char* option; // of the build
+};
+constexpr std::array kSwitches{
+    Switch{"HRTF", "au.Hrtf.Enable", "HRTF: the sound on the node, for headphones", "ENG_AUDIO_HRTF"},
+    Switch{"echo", "au.Mic.EchoCancellation", "Echo cancellation: takes what the viewer plays out of the microphone", "ENG_AUDIO_VOICE"},
+    Switch{"noise", "au.Mic.NoiseSuppression", "Noise suppression of the microphone", "ENG_AUDIO_VOICE"},
+    Switch{"gain", "au.Mic.AutoGain", "Automatic gain of the microphone", "ENG_AUDIO_VOICE"},
+};
+
 void levelBar(const char* name, audio::Level level, float width) {
     ImGui::ProgressBar(std::min(level.peak, 1.0f), ImVec2(width, 0.0f), name);
 }
@@ -158,6 +173,10 @@ void AudioPanel::update(const Renderer& renderer, SceneHandle scene, const Camer
         case audio::EventType::StateChanged: break;
         }
     }
+    if (capture_ && capture_->state() == audio::CaptureState::Running && capture_->appliedProcessing() != processing_) {
+        processing_ = capture_->appliedProcessing();
+        log("microphone processing: " + processing_);
+    }
 }
 
 void AudioPanel::sceneReplaced() {
@@ -179,6 +198,7 @@ void AudioPanel::record() {
         fail(opened.error().message);
         return;
     }
+    processing_.clear();
     capture_ = *opened; // the recording starts with the event CaptureStarted
 }
 
@@ -358,7 +378,31 @@ void AudioPanel::microphoneRows(bool usable) {
     ImGui::SameLine();
     ImGui::TextColored(kRed, "%s", recording_ ? "recording" : "opening");
     ImGui::SameLine();
-    levelBar("level", capture_->level(), -FLT_MIN);
+    levelBar(processing_.empty() || processing_ == "none" ? "level" : processing_.c_str(), capture_->level(), -FLT_MIN);
+}
+
+void AudioPanel::switchRow() {
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 1.0f)); // the row fits below the others in a window of 800x600
+    for (const Switch& s : kSwitches) {
+        if (&s != kSwitches.data()) {
+            ImGui::SameLine();
+        }
+        CVar* c = CVarRegistry::get().find(s.cvar);
+        bool on = c && c->getBool();
+        ImGui::BeginDisabled(!c);
+        if (ImGui::Checkbox(s.label, &on)) {
+            c->set(on, CVarSource::Console);
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+            if (c) {
+                ImGui::SetTooltip("%s (%s)", s.what, s.cvar);
+            } else {
+                ImGui::SetTooltip("%s\nNot in this program: it was built without %s.", s.what, s.option);
+            }
+        }
+    }
+    ImGui::PopStyleVar();
 }
 
 void AudioPanel::drawTab(const Renderer& renderer, SceneHandle scene) {
@@ -375,6 +419,7 @@ void AudioPanel::drawTab(const Renderer& renderer, SceneHandle scene) {
         outputRows();
         soundRows(renderer.nodes(scene));
         microphoneRows(static_cast<bool>(scene)); // not while a scene loads after a backend switch: main.cpp draws no mark then
+        switchRow();
     }
     if (!error_.empty()) {
         ImGui::TextWrapped("%s", error_.c_str());

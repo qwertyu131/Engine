@@ -23,11 +23,13 @@ struct FakeBackend final : IBackend {
     bool answerRequests = true;                    // false: the prompt is never answered
     std::optional<CaptureFailure> nextOpenFails;   // the next openCapture is refused
     bool answerOpens = true;                       // false: openCapture is not answered yet, as on the web
+    bool processes = false;                        // as a browser: setCaptureProcessing is its business, the test sends the answer
 
     // --- what the library did
     int captureOpens = 0, captureCloses = 0, outputOpens = 0, outputCloses = 0, permissionRequests = 0;
     std::optional<OutputRequest> output; // open now
     std::optional<CaptureRequest> capture;
+    std::vector<MicProcessing> asked; // setCaptureProcessing
     bool suspended = false;
 
     // --- the device
@@ -107,6 +109,12 @@ struct FakeBackend final : IBackend {
     void closeCapture() override {
         captureCloses += std::exchange(capture, std::nullopt).has_value();
         dropCaptureEvents(events_);
+    }
+    bool setCaptureProcessing(const MicProcessing& wanted) override {
+        if (processes) {
+            asked.push_back(wanted);
+        }
+        return processes;
     }
     MicPermission microphonePermission() override { return permission; }
     void requestMicrophone() override {

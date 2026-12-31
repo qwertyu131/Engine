@@ -16,6 +16,12 @@ python scripts/facade_api.py --update --headers engine/audio/include --snapshot 
 
 which refuses a version that is too low. `tests/unit/scripts/test_facade_api.py` fails until all of them agree.
 
+## 0.11.0 (plan F17 Task 16b): switches while the microphone is open
+
+`struct MicProcessing` and `Capture::setProcessing(const MicProcessing&)` turn echo cancellation, noise suppression and automatic gain
+on and off without closing the microphone. `Capture::appliedProcessing()` can therefore change while a capture runs. The cvars
+`au.Mic.EchoCancellation`, `au.Mic.NoiseSuppression` and `au.Mic.AutoGain` do the same. Nothing was removed.
+
 ## 0.10.0 (plan F17 Task 12): macOS
 
 `MicPermission::UsageDescriptionMissing`: the program has no `NSMicrophoneUsageDescription` in its `Info.plist`, so it can neither ask

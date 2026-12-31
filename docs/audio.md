@@ -3,7 +3,7 @@
 A separate, optional library: playback, mixing, effects, 3D sound, offline rendering and the microphone. The renderer does not
 need it, and it does not need the renderer. Headers: `<engine/audio/*.h>`, namespace `eng::audio`, CMake target `engine::audio`,
 option `ENG_AUDIO` (ON on Windows and in the presets `linux-clang`, `macos-clang` and those of the web, OFF elsewhere until that
-part is built). Version 0.10.0
+part is built). Version 0.11.0
 (`<engine/audio/Version.h>`), counted apart from the renderer facade.
 
 **The microphone opens only in `Audio::openCapture`.** Creating an `Audio`, listing devices, reading the permission, asking for it
@@ -70,6 +70,9 @@ audio.closeCapture(*mic);           // closed; the pointer is no longer valid
 - `setMonitor(bus, volume)` lets the user hear the microphone. It is off until that call, and with loudspeakers it can howl.
 - Echo cancellation, noise suppression and automatic gain in `CaptureDesc` are wishes. `appliedProcessing()` says what runs; on
   Windows, Linux and macOS that is `"none"` unless the library was built with `ENG_AUDIO_VOICE` (next section).
+- `setProcessing({.noiseSuppression = true})` changes the three while the microphone is open: it is not closed, and a recording has
+  no gap. The cvars `au.Mic.*` do the same. A step is on at the start when `CaptureDesc` or its cvar asks for it; after that the last
+  change counts, and a cvar changes only its own step.
 
 ### Echo cancellation, noise suppression, gain control
 
@@ -77,15 +80,22 @@ A build with `-DENG_AUDIO_VOICE=ON` (off by default) holds SpeexDSP 1.2.1, and t
 `openCapture({.echoCancellation = true, .noiseSuppression = true})` gives `appliedProcessing()` = `"speexdsp: echo, noise"`. In a browser
 the browser does it, and the option changes nothing. Without a wish the samples are the same as without the option.
 
+The option decides only whether the code is in the program. Each step is turned on and off while the microphone is open, by
+`Capture::setProcessing` or its cvar, and leaves the others as they are: the gain keeps its level when noise suppression comes and
+goes. A step fades in over one block, two blocks after the call, and fades out over the next block; with all three off the samples pass
+unchanged again. In a program without the code `setProcessing` with a wish is an error (exit code 3) and the cvars `au.Mic.*` do not exist.
+
 - It works on blocks of 8 to 16 ms (512 frames at 48 kHz) on a thread of its own, never in a callback. `read`, the level, a recording
   and the monitor all get the processed signal, about 30 ms later than without. Less than one block at the end of a capture or a
   recording is lost.
 - **Echo** means what this `Audio` plays; sound of other programs is not known and stays. The delay between playing and hearing is
-  measured from the two signals, up to 0.6 s, and an echo tail of 0.1 s is covered. After a change of the delay (another device) it takes a few
+  measured from the two signals, up to 0.6 s, and an echo tail of 0.1 s is covered. After the canceller comes the stage of Speex that
+  lowers what is left of the echo (residual echo suppression), so the values below are those of both together; while you speak at the same
+  time it can make your voice a little quieter. After a change of the delay (another device) it takes a few
   seconds until the echo is gone again. The canceller hears the played sound as one channel, so less is reached with wide stereo sound. The measured values with computed signals: more than 35 dB lower with one clock, 32, 21 and 14 dB when
   the clocks of the two devices differ by 20, 50 and 100 ppm.
 - **Noise** falls by about 13 dB in the pauses (white noise 20 dB below the voice).
-- **Gain** brings a voice to about -20 dB (rms), from -40 dB within 5 s, with at most 30 dB of gain. It is the same for both channels, and
+- **Gain** brings a voice to about -20 dB (rms), from -40 dB within 5 s (a low and a high voice, noise and a chord came to between -20.2 and -19.0 dB), with at most 30 dB of gain. It is the same for both channels, and
   a loud start does not clip.
 
 All of this was measured with computed signals. With a real microphone, loudspeaker and voice it is **not verified**.
@@ -97,7 +107,8 @@ measured human head and its ears instead of the pan, so that with headphones it 
 It is for headphones: with loudspeakers leave it off. The web build has no HRTF.
 
 - The `au.Hrtf.MaxVoices` loudest real 3D voices have it, the others are panned as before. 2D sounds never change.
-- Both cvars are live. A voice that moves between pan and HRTF does so in 10 ms and goes on where it is.
+- Both cvars are live: `au.Hrtf.Enable` can be changed while sounds play. A voice moves between pan and HRTF in 10 ms, without a click,
+  and goes on where it is. A voice that is paused leaves nothing behind that would be heard at the resume.
 - It needs two output channels and a rate of 24000, 44100 or 48000 Hz; otherwise there is one warning in the log and all is panned.
 - The first 3D sound after it is turned on takes about 16 ms longer to start (the HRTF is loaded); each voice costs about 0.5 % of the time
   of a block (0.0125 ms of 2.67).
@@ -170,6 +181,7 @@ applies.
 | `au.Asset.MaxDecodedMB` | 512 | 1..4096 | the next sound in memory; stream longer ones |
 | `au.Hrtf.Enable` | 0 | 0, 1 | live; 3D sounds for headphones. Only in a build with `ENG_AUDIO_HRTF` |
 | `au.Hrtf.MaxVoices` | 16 | 1..256 | live; most voices with HRTF, the loudest ones. Only in a build with `ENG_AUDIO_HRTF` |
+| `au.Mic.EchoCancellation`, `au.Mic.NoiseSuppression`, `au.Mic.AutoGain` | 0 | 0, 1 | live, each one alone. Only in a build with `ENG_AUDIO_VOICE` and in a browser |
 
 ## Permission for the microphone
 
@@ -240,7 +252,9 @@ library starts when the tab is opened for the first time, or at once with `--aud
 reason and the viewer goes on. The microphone opens only by a click on Record. While it is open a red mark is in the window, whichever
 tab is shown; Stop, a failure, a switch of the backend, a minimised window and the end of the viewer close it, and the recording is
 then a whole file. The sound goes on while the window is minimised. Recordings go to
-`Saved/Recordings/<yyyymmdd-hhmmss>.wav` under the working directory. A viewer that was built with `ENG_AUDIO=OFF` has neither the tab
+`Saved/Recordings/<yyyymmdd-hhmmss>.wav` under the working directory. Four boxes, HRTF, echo, noise and gain, are the cvars
+`au.Hrtf.Enable` and `au.Mic.*`; they work at any time, also during a recording. A box is grey when the program was built without its code,
+and says so when the mouse is over it. A viewer that was built with `ENG_AUDIO=OFF` has neither the tab
 nor the option.
 
 **glTF.** No audio extension of glTF is read. `KHR_audio_graph` is still a proposal and `KHR_audio_emitter` only an open pull request;
@@ -264,14 +278,16 @@ and no special HTTP headers.
 - **Devices.** A browser gives no names before the microphone was allowed, and no default device in the list; it moves the sound to
   another device by itself. Firefox 162 cannot choose the output: `setOutputDevice` with an id is an error (exit code 3).
 - **Processing.** What the browser does to the microphone (`echo`, `noise`, `gain`) is in `Capture::appliedProcessing()`, as the browser
-  reports it.
+  reports it. `setProcessing` and the cvars use `applyConstraints` on the open microphone; when the browser refuses or does not do it, the
+  text stays as it was.
 - **Recording** goes to the memory file system of the program; read it with `FS.readFile` and offer it as a download. It is lost with
   the page.
 - **Hidden tabs.** Browsers do not call `requestAnimationFrame` in a hidden tab. Without `update` no stream is decoded, so a streamed
   sound falls silent; sounds in memory go on.
 - **Your own graph.** `Module.engAudioSink = (context) => node` sends the sound to that node instead of the speakers.
 
-Tested in Firefox 162 on Windows, with its fake microphone and without speakers. **Not verified:** other browsers, phones, real
+Tested in Firefox 162 on Windows, with its fake microphone and without speakers. That microphone never reports any processing, so the change
+of it was tested with a stand-in for the answer of the browser. **Not verified:** real processing in a browser, other browsers, phones, real
 devices (M9), hidden tabs.
 
 ## Limits
@@ -281,7 +297,7 @@ devices (M9), hidden tabs.
 - A streamed sound is decoded while it plays, but Ogg Vorbis keeps the whole encoded file in memory (up to 2 GB, one copy for all its
   voices).
 - 1, 2, 6 or 8 output channels in the order FL FR FC LFE BL BR SL SR (6: FL FR FC LFE SL SR). 3D sound pans between the speakers;
-  there is no HRTF yet, so headphones do not tell front from back.
+  without HRTF (above) headphones do not tell front from back.
 - At most 32 buses beside the master, 8 effects per bus. The kind of an effect cannot change.
 - When all `virtualVoices` are in use, a new voice needs a higher priority than one that plays; that one ends.
 - A filter and a delay work on each channel alone. A compressor and the limiter have one gain for all channels, taken from the loudest
@@ -306,7 +322,12 @@ audio_lab --tone <hz> [--seconds <s>]              -20 dB
 audio_lab --render <file> --out <wav>              offline, no device
 audio_lab --mic-status | --mic-request             opens no microphone
 audio_lab --record <wav> | --level | --monitor     [--seconds <s>] [--device <id>]
+  --hrtf                    with --play --3d-orbit
+  --echo --noise --gain     with --record, --level, --monitor
+  --switch <s>              turns the chosen steps off and on again every <s> seconds and prints each change
 ```
+
+A program without the code of a step refuses its option (exit code 2) before it opens anything.
 
 Exit codes: 0, 2 = wrong use or a file, 3 = device or permission. The three modes that use the microphone print `microphone: OPEN` and
 `microphone: CLOSED`; the first line comes only when the microphone runs. No mode overwrites a file.
@@ -328,3 +349,5 @@ Lower the volume first. Recordings stay on this computer, in `Saved/Recordings/`
 | M9 | web page: build `audio_page` (`docs/web.md`), `node tests/web/audio/serve.mjs`, open the address, click, allow, record; reload and refuse | sound only after the click; a clear text after the refusal |
 | M10 | optional: Bluetooth headset during M5 | the recording works; the sound quality of the headset may drop (normal for Bluetooth) |
 | M11 | `viewer --backend vulkan <a .gltf file>`, tab Audio: play a file on a node, orbit, choose another output; Record, look at another tab, Stop; Record again and minimise the window | the sound comes from the node's side; the red mark is there from the click on Record until Stop, also over the other tab; the file plays. Minimised: the Windows sign goes off, the sound goes on, the second file plays too |
+| M12 | HRTF, with headphones on (not loudspeakers): `--play <your file> --loop --3d-orbit --hrtf --switch 5 --seconds 60`. Music or speech is best. The sound walks around your head, once in 8 seconds, and every 5 seconds the window prints `HRTF: off` or `HRTF: on` | With `on` the sound seems to be outside your head, and you can tell front from back; with `off` it only moves between the left and the right ear. The sound goes on at each change: no click, no gap, no start from the beginning. Write down whether you hear front and back apart |
+| M13 | Noise suppression: switch on something that hums, a fan for example. `--record Saved/Recordings/noise.wav --seconds 20 --noise --switch 5`. Count aloud slowly, with pauses, for the whole time. Every 5 seconds the window prints `microphone processing: none` or `microphone processing: speexdsp: noise`. Then listen: `--play Saved/Recordings/noise.wav` | Seconds 0 to 5 and 10 to 15 are with noise suppression: in the pauses the fan is clearly quieter. In the other parts it is as loud as in the room. Your voice sounds the same everywhere, no number is missing, and there is no click at the changes. The window says `0 frames lost` |

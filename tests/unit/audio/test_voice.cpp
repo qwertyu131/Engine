@@ -7,12 +7,18 @@
 #include "audio/rt/PlayedTap.h"
 #include "audio/voice/PlayedSignal.h"
 #include "audio/voice/VoiceProcessor.h"
+#include "core/CVar.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iterator>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -169,6 +175,7 @@ struct EchoRoom {
     uint32_t outputRate = kRate, captureRate = kRate;
     double clock = 1; // of the loudspeaker against that of the microphone
     std::vector<float> echo, heard; // what the microphone got of the echo, and what the host read
+    std::function<void(Capture&, size_t tick)> during; // before each 10 ms
 
     void run(const std::vector<float>& played, CaptureDesc desc, const std::vector<float>& near = {}) {
         makeExact();
@@ -181,6 +188,9 @@ struct EchoRoom {
         std::vector<float> speaker; // mono
         const uint32_t out10 = outputRate / 100, in10 = captureRate / 100;
         for (size_t tick = 0; (tick + 1) * out10 <= played.size(); ++tick) {
+            if (during) {
+                during(**mic, tick);
+            }
             const std::vector<float> stereo = fake->pull(out10);
             for (size_t i = 0; i < out10; ++i) {
                 speaker.push_back((stereo[2 * i] + stereo[2 * i + 1]) / 2);
@@ -236,6 +246,42 @@ TEST_CASE("gain control: -40 dB reach -20 dB within 5 s, at every rate") {
         CHECK(std::abs(after5 + 20) <= 3);
         CHECK(std::abs(after6 + 20) <= 3);
         CHECK(std::ranges::all_of(out, [](float v) { return std::abs(v) <= 1.0f; }));
+    }
+}
+
+TEST_CASE("gain control: other sounds than that voice reach -20 dB within 5 s, too") {
+    const auto syllables = [](std::vector<float> x) { // as speechLike: 0.4 s of sound, 0.4 s of silence, -40 dB inside
+        for (size_t i = 0; i < x.size(); ++i) {
+            const double inside = std::fmod(static_cast<double>(i) / kRate, kPeriod);
+            x[i] *= static_cast<float>(inside < kSyllable ? std::min({1.0, inside / 0.03, (kSyllable - inside) / 0.03}) : 0.0);
+        }
+        return scaled(x, std::pow(10, (-40 - levelsOf(x, 0, 8).speech) / 20));
+    };
+    std::vector<float> breath = whiteNoise(8, -20, 21), music(8 * kRate);
+    float low = 0;
+    for (float& v : breath) { // noise without a pitch, falling above 500 Hz
+        low += 0.063f * (v - low);
+        v = low;
+    }
+    for (size_t i = 0; i < music.size(); ++i) { // a chord with a few harmonics
+        for (const double hz : {220.0, 277.2, 329.6, 440.0}) {
+            for (int h = 1; h <= 4; ++h) {
+                music[i] += static_cast<float>(std::sin(2 * std::numbers::pi * hz * h * static_cast<double>(i) / kRate + h) / (h * h));
+            }
+        }
+    }
+    struct Row {
+        const char* name;
+        std::vector<float> signal;
+    };
+    for (const Row& row : {Row{"a high voice", speechLike(8, -40, kRate, 230)}, Row{"noise, falling from 500 Hz", syllables(breath)},
+                           Row{"a chord", syllables(music)}}) {
+        CAPTURE(std::string(row.name));
+        const auto out = throughMicrophone(row.signal, {.autoGain = true});
+        const double before = levelsOf(row.signal, 5, 6.4).speech, after = levelsOf(out, 5, 6.4).speech;
+        MESSAGE(std::string(row.name), ": ", before, " -> ", after, " dB");
+        CHECK(before == doctest::Approx(-40).epsilon(0.03));
+        CHECK(std::abs(after + 20) <= 3);
     }
 }
 
@@ -427,6 +473,328 @@ TEST_CASE("closed and opened again: the played signal is followed anew; Audio en
         }
     }
     CHECK(testAllocationsInCallback() == 0);
+}
+
+// ------------------------------------------------------------------------------- switches while it runs (Task 16b)
+
+namespace {
+
+void setCVar(const char* name, bool on) {
+    REQUIRE(CVarRegistry::get().set(name, on ? "1" : "0", CVarSource::Code));
+}
+
+struct Step {
+    MicProcessing on;
+    const char* cvar;
+    const char* text;
+};
+const std::array<Step, 3> kSteps{Step{{.echoCancellation = true}, "au.Mic.EchoCancellation", "speexdsp: echo"},
+                                 Step{{.noiseSuppression = true}, "au.Mic.NoiseSuppression", "speexdsp: noise"},
+                                 Step{{.autoGain = true}, "au.Mic.AutoGain", "speexdsp: gain"}};
+
+// An open microphone: what it got and what the host read, sample beside sample.
+struct LiveMicrophone {
+    FakeAudio made = make();
+    Capture* mic = nullptr;
+    std::vector<float> in, out;
+
+    explicit LiveMicrophone(const CaptureDesc& desc = {}) {
+        REQUIRE(made.audio);
+        const auto opened = made.audio->openCapture(desc);
+        REQUIRE(opened);
+        mic = *opened;
+        made.audio->update(0.01);
+    }
+    void run(std::span<const float> signal) {
+        for (size_t at = 0; at + 480 <= signal.size(); at += 480) {
+            made.fake->feed(signal.subspan(at, 480));
+            made.audio->update(0.01);
+            append(out, readAll(*mic));
+        }
+        in.insert(in.end(), signal.begin(), signal.end() - static_cast<ptrdiff_t>(signal.size() % 480));
+    }
+    bool untouched(double from, double to) const {
+        return out.size() >= static_cast<size_t>(to * kRate) && std::ranges::equal(part(in, from, to), part(out, from, to));
+    }
+};
+
+std::vector<float> sine(double seconds, double hz, float amplitude) {
+    std::vector<float> x(static_cast<size_t>(seconds * kRate));
+    for (size_t i = 0; i < x.size(); ++i) {
+        x[i] = static_cast<float>(amplitude * std::sin(2 * std::numbers::pi * hz * static_cast<double>(i) / kRate));
+    }
+    return x;
+}
+float largestStep(std::span<const float> x) {
+    float step = 0;
+    for (size_t i = 1; i < x.size(); ++i) {
+        step = std::max(step, std::abs(x[i] - x[i - 1]));
+    }
+    return step;
+}
+std::vector<float> samplesOfWav(const std::filesystem::path& path) { // Float32
+    std::ifstream file(path, std::ios::binary);
+    const std::string bytes{std::istreambuf_iterator<char>(file), {}};
+    const size_t data = bytes.find("data");
+    REQUIRE(data != std::string::npos);
+    std::vector<float> out((bytes.size() - data - 8) / sizeof(float));
+    std::memcpy(out.data(), bytes.data() + data + 8, out.size() * sizeof(float));
+    return out;
+}
+std::filesystem::path newWav() {
+    return std::filesystem::temp_directory_path() /
+           ("eng_f17_switch_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".wav");
+}
+
+} // namespace
+
+TEST_CASE("switches: each step on and off during a tone: no click, no lost frame, and off is untouched") {
+    const auto tone = sine(4, 200, 0.5f); // its own steps are 0.013
+    for (const Step& step : kSteps) {
+        for (const bool byCvar : {false, true}) {
+            CAPTURE(std::string(step.text));
+            CAPTURE(byCvar);
+            LiveMicrophone live;
+            const auto path = newWav();
+            REQUIRE(live.mic->startRecording({.path = path, .format = SampleFormat::Float32}));
+            const auto turn = [&](bool on) {
+                if (byCvar) {
+                    setCVar(step.cvar, on);
+                    live.made.audio->update(0);
+                } else {
+                    REQUIRE(live.mic->setProcessing(on ? step.on : MicProcessing{}));
+                }
+                CHECK(live.mic->appliedProcessing() == (on ? step.text : "none"));
+            };
+            const auto play = [&](double from, double to) { // whole hundredths of a second
+                const auto first = static_cast<size_t>(std::lround(from * 100)) * 480, last = static_cast<size_t>(std::lround(to * 100)) * 480;
+                live.run(std::span(tone).subspan(first, last - first));
+            };
+            play(0, 0.5);
+            CHECK(live.untouched(0, 0.5));
+            turn(true);
+            play(0.5, 2);
+            CHECK(live.out.size() + voiceBlockFrames(kRate) > live.in.size());
+            CHECK_FALSE(live.untouched(1, 1.5)); // it did something
+            turn(false);
+            play(2, 2.5);
+            CHECK(live.out.size() == live.in.size());
+            CHECK(live.untouched(2.1, 2.5)); // the crossfade is over, and nothing is late
+            for (int i = 0; i < 6; ++i) { // faster than a crossfade
+                turn(i % 2 == 0);
+                play(2.5 + 0.01 * i, 2.51 + 0.01 * i);
+            }
+            play(2.56, 4);
+            CHECK(live.untouched(2.7, 4));
+            const auto info = live.mic->stopRecording();
+            REQUIRE(info);
+            CHECK(info->overruns == 0);
+            CHECK(info->frames == tone.size());
+            CHECK(live.mic->overruns() == 0);
+            CHECK((samplesOfWav(path) == live.out));
+            MESSAGE(std::string(step.text), ": largest step ", largestStep(live.out));
+            CHECK(largestStep(live.out) <= 0.1f);
+            CHECK(live.made.fake->captureOpens == 1);
+            CHECK(live.made.fake->captureCloses == 0);
+            CHECK(testAllocationsInCallback() == 0);
+            CHECK(testLogLinesInCallback() == 0);
+            std::error_code ignored;
+            std::filesystem::remove(path, ignored);
+        }
+    }
+}
+
+TEST_CASE("switches: all steps at once, stereo and other rates") {
+    for (const uint32_t rate : {16000u, 44100u, 192000u}) {
+        CAPTURE(rate);
+        auto [audio, fake] = make();
+        REQUIRE(audio);
+        const auto mic = audio->openCapture({.sampleRate = rate, .channels = 2});
+        REQUIRE(mic);
+        std::vector<float> in, out;
+        for (int tick = 0; tick < 150; ++tick) {
+            if (tick == 30 || tick == 100) {
+                const bool on = tick == 30;
+                REQUIRE((*mic)->setProcessing({on, on, on}));
+            }
+            std::vector<float> block(size_t{rate / 100} * 2);
+            for (size_t i = 0; i < block.size(); ++i) {
+                const double t = static_cast<double>(in.size() + i) / 2 / rate;
+                block[i] = static_cast<float>((i % 2 == 0 ? 0.4 : 0.2) * std::sin(2 * std::numbers::pi * 150 * t));
+            }
+            fake->feed(block);
+            audio->update(0.01);
+            append(in, block);
+            append(out, readAll(**mic, 2));
+        }
+        REQUIRE(out.size() == in.size());
+        const size_t whole = size_t{rate / 100} * 2;
+        CHECK(std::equal(out.begin(), out.begin() + 30 * whole, in.begin()));
+        CHECK(std::equal(out.begin() + 110 * whole, out.end(), in.begin() + 110 * whole));
+        std::vector<float> left;
+        for (size_t i = 0; i < out.size(); i += 2) {
+            left.push_back(out[i]);
+        }
+        CHECK(largestStep(left) <= 0.1f);
+    }
+}
+
+TEST_CASE("switches: each step acts alone") {
+    SUBCASE("noise suppression on and off, without a change of the voice") {
+        const auto in = sum(speechLike(14.4, -20), whiteNoise(14.4, -40));
+        LiveMicrophone live;
+        live.run(part(in, 0, 4));
+        REQUIRE(live.mic->setProcessing({.noiseSuppression = true}));
+        live.run(part(in, 4, 12));
+        REQUIRE(live.mic->setProcessing({}));
+        live.run(part(in, 12, 14.4));
+        const Levels before = levelsOf(live.out, 0, 4), on = levelsOf(live.out, 8, 12);
+        MESSAGE("gaps ", before.gap, " -> ", on.gap, " dB, bursts ", before.speech, " -> ", on.speech, " dB");
+        CHECK(before.gap - on.gap >= 10);
+        CHECK(std::abs(before.speech - on.speech) < 2);
+        CHECK(live.untouched(0, 4));
+        CHECK(live.untouched(12.1, 14.4));
+    }
+    SUBCASE("the gain that was reached stays while the others come and go") {
+        const auto in = speechLike(16, -40);
+        LiveMicrophone live({.autoGain = true});
+        live.run(part(in, 0, 6.4));
+        const double reached = levelsOf(live.out, 4.8, 6.4).speech;
+        CHECK(std::abs(reached + 20) <= 3);
+        double at = 6.4;
+        for (const MicProcessing& now : {MicProcessing{.noiseSuppression = true, .autoGain = true}, {.autoGain = true},
+                                         {.echoCancellation = true, .autoGain = true}, {.autoGain = true}}) {
+            REQUIRE(live.mic->setProcessing(now));
+            live.run(part(in, at, at + 1.6));
+            const double level = levelsOf(live.out, at, at + 1.6).speech;
+            MESSAGE(live.mic->appliedProcessing(), ": ", reached, " -> ", level, " dB");
+            CHECK(std::abs(level - reached) < 2);
+            at += 1.6;
+        }
+        REQUIRE(live.mic->setProcessing({}));
+        live.run(part(in, at, 16));
+        CHECK(live.untouched(at + 0.1, 15.9));
+    }
+}
+
+TEST_CASE("switches: echo cancellation in the middle, off, and on again") {
+    EchoRoom room;
+    room.during = [](Capture& mic, size_t tick) {
+        if (tick == 300 || tick == 1200) {
+            REQUIRE(mic.setProcessing({.echoCancellation = true}));
+        } else if (tick == 1000) {
+            REQUIRE(mic.setProcessing({}));
+        }
+    };
+    room.run(whiteNoise(19, -14), {});
+    MESSAGE("off ", room.lowerBy(1, 3), ", on ", room.lowerBy(8, 10), ", off ", room.lowerBy(10.1, 12), ", on ", room.lowerBy(17, 18.9),
+            " dB lower");
+    CHECK(room.lowerBy(1, 3) == 0);
+    CHECK(room.lowerBy(8, 10) >= 15);
+    CHECK(room.lowerBy(10.1, 12) == 0);
+    CHECK(room.lowerBy(17, 18.9) >= 15);
+}
+
+TEST_CASE("switches: CaptureDesc and the cvars at the start, then the last change counts") {
+    setCVar("au.Mic.NoiseSuppression", true);
+    auto [audio, fake] = make();
+    REQUIRE(audio);
+    fake->answerOpens = false;
+    const auto opened = audio->openCapture({.autoGain = true});
+    REQUIRE(opened);
+    Capture& mic = **opened;
+    CHECK(fake->capture->desc.noiseSuppression); // a browser gets them so
+    CHECK(fake->capture->desc.autoGain);
+    REQUIRE(mic.setProcessing({.noiseSuppression = true, .autoGain = true}));
+    CHECK(mic.appliedProcessing() == "none"); // it does not run yet
+    fake->emit({BackendEvent::Type::CaptureStarted, {}, {}});
+    audio->update(0.01);
+    CHECK(mic.appliedProcessing() == "speexdsp: noise, gain");
+    REQUIRE(mic.setProcessing({.echoCancellation = true}));
+    CHECK(mic.appliedProcessing() == "speexdsp: echo");
+    audio->update(0.01);
+    audio->update(0.01);
+    CHECK(mic.appliedProcessing() == "speexdsp: echo"); // a cvar that nobody changed changes nothing
+    setCVar("au.Mic.AutoGain", true);
+    audio->update(0.01);
+    CHECK(mic.appliedProcessing() == "speexdsp: echo, gain"); // and one that was changed changes its own step only
+    setCVar("au.Mic.NoiseSuppression", false);
+    audio->update(0.01);
+    CHECK(mic.appliedProcessing() == "speexdsp: echo, gain");
+    setCVar("au.Mic.AutoGain", false);
+    audio->update(0.01);
+    CHECK(mic.appliedProcessing() == "speexdsp: echo");
+    fake->loseCapture();
+    audio->update(0.01);
+    setCVar("au.Mic.AutoGain", true);
+    audio->update(0.01);
+    CHECK(mic.state() == CaptureState::Failed);
+    CHECK_FALSE(mic.setProcessing({}));
+}
+
+TEST_CASE("threads: switches while the devices run; the frames stay in order" * doctest::skip(!kThreads)) {
+    makeExact();
+    auto [audio, fake] = make({.threadedWorker = true});
+    REQUIRE(audio);
+    REQUIRE(audio->play(makePcm(*audio, whiteNoise(1, -20)), {.loop = true}));
+    const auto signal = whiteNoise(4, -30, 9);
+    for (int round = 0; round < 3; ++round) {
+        const auto opened = audio->openCapture({.ringSeconds = 30}); // without a wish: the first switch moves the work to a thread
+        REQUIRE(opened);
+        Capture& mic = **opened;
+        const auto path = newWav();
+        REQUIRE(mic.startRecording({.path = path, .format = SampleFormat::Float32}));
+        std::atomic<bool> stop{false};
+        std::atomic<size_t> fed{0};
+        std::thread input([&, fake = fake] {
+            for (size_t at = 0; !stop; at = (at + 480) % signal.size()) {
+                fake->feed(std::span(signal).subspan(at, 480));
+                fed += 480;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        });
+        std::thread output([&, fake = fake] {
+            while (!stop) {
+                (void)fake->pull(480);
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        });
+        std::mt19937 random(static_cast<uint32_t>(round));
+        bool ok = true;
+        for (int i = 0; i < 60; ++i) {
+            const auto bits = random();
+            ok = ok && mic.setProcessing({(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0}).has_value();
+            audio->update(0.005);
+            std::this_thread::sleep_for(std::chrono::milliseconds(random() % 12));
+        }
+        ok = ok && mic.setProcessing({}).has_value();
+        CHECK(ok);
+        CHECK(mic.appliedProcessing() == "none");
+        const size_t off = fed;
+        const auto start = std::chrono::steady_clock::now();
+        while (fed < off + kRate && std::chrono::steady_clock::now() - start < std::chrono::seconds(60)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        stop = true;
+        input.join();
+        output.join();
+        const auto info = mic.stopRecording();
+        REQUIRE(info);
+        CHECK(info->overruns == 0);
+        CHECK(info->frames == fed); // off: no block is left over
+        const auto out = samplesOfWav(path);
+        REQUIRE(out.size() == fed);
+        bool same = true;
+        for (size_t i = out.size() - kRate / 2; i < out.size(); ++i) {
+            same = same && out[i] == signal[i % signal.size()];
+        }
+        CHECK(same);
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+        audio->closeCapture(&mic);
+    }
+    CHECK(testAllocationsInCallback() == 0);
+    CHECK(testLogLinesInCallback() == 0);
 }
 
 // The two devices, the thread of the processing, the writer and the host at the same time: for ThreadSanitizer, and with the callbacks

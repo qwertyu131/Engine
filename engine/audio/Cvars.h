@@ -1,7 +1,14 @@
 #pragma once
 // The au.* cvars (plan F17 Task 8, table). Control side only: the registry is not safe for the audio callback.
+#include <engine/audio/Capture.h>
+
 #include <cstdint>
 #include <string>
+
+// The switches au.Mic.* are there when something can process the microphone: the library itself, or the browser.
+#if ENG_AUDIO_VOICE || defined(__EMSCRIPTEN__)
+#define ENG_AUDIO_MIC_CVARS 1
+#endif
 
 namespace eng {
 class CVarRegistry;
@@ -28,6 +35,9 @@ struct CvarValues { // the defaults of the cvars
 #if ENG_AUDIO_HRTF
     bool hrtf = false;
     int32_t hrtfMaxVoices = 16;
+#endif
+#if ENG_AUDIO_MIC_CVARS
+    MicProcessing mic;
 #endif
 
     bool operator==(const CvarValues&) const = default;

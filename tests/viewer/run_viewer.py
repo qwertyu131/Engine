@@ -1552,6 +1552,9 @@ AUDIO_FILE = (100, 489)
 AUDIO_LOOP = (175, 511)
 AUDIO_PLAY = (243, 511)
 AUDIO_RECORD = (42, 552)
+# Plan F17 Task 16b: the boxes below Record; what the program must have for them, and their cvars.
+AUDIO_SWITCHES = (((26, 573), "hrtf", "au.Hrtf.Enable"), ((87, 573), "voice", "au.Mic.EchoCancellation"),
+                  ((148, 573), "voice", "au.Mic.NoiseSuppression"), ((216, 573), "voice", "au.Mic.AutoGain"))
 AUDIO_BLOCKED = "viewer: audio error: audio: hardware is blocked by ENG_AUDIO_NO_HARDWARE"
 
 
@@ -1569,7 +1572,7 @@ def write_tone(path: Path, seconds: float) -> None:
                                         for i in range(int(seconds * rate)))).tobytes())
 
 
-def check_audio(base: list[str], work: Path) -> int:
+def check_audio(base: list[str], work: Path, has: list[str]) -> int:
     """Plan F17 Task 17: the Audio tab without any hardware (see the module docstring)."""
     common = base + [str(sample_model("BoxAnimated")), "--size", "800x600", "--user-dir", str(work / "user")]
     recordings = Path("Saved") / "Recordings"
@@ -1615,6 +1618,13 @@ def check_audio(base: list[str], work: Path) -> int:
         return post_click(*AUDIO_FILE) and settle() and post_chars(os.path.relpath(path)) and post_key("Enter") and settle() and \
             post_click(*AUDIO_PLAY)
 
+    def switch() -> bool:  # each box on and off; one without its code is greyed out and does nothing (looked at below)
+        for at, needs, cvar in AUDIO_SWITCHES:
+            for value in (1, 0):
+                if not (post_click(*at) and (wait_log(f"[info] cvar {cvar} = {value} (Console)") if needs in has else settle())):
+                    return False
+        return True
+
     def use() -> bool:
         return (post_click(*TAB_AUDIO) and wait_log("viewer: audio tab shown") and settle() and
                 post_click(*AUDIO_MUTE) and wait_log("[info] cvar au.Mute = 1 (Console)") and
@@ -1622,7 +1632,7 @@ def check_audio(base: list[str], work: Path) -> int:
                 play(short) and wait_log("viewer: audio play short.wav on node 0") and wait_log("viewer: audio sound ended") and
                 post_click(*AUDIO_RECORD) and wait_log("viewer: audio error: microphone: no input device") and
                 post_click(*AUDIO_LOOP) and settle() and  # the 60 s are wall time, and a slow run is longer
-                play(long) and wait_log("viewer: audio play long.wav on node 0") and settle(20) and
+                play(long) and wait_log("viewer: audio play long.wav on node 0") and settle(20) and switch() and
                 post_click(*AUDIO_VOLUME_LOW_END) and wait_log("[info] cvar au.MasterVolume = 0.000000 (Console)") and settle())
 
     def look() -> bool:
@@ -1642,6 +1652,10 @@ def check_audio(base: list[str], work: Path) -> int:
         if "microphone OPEN" in out:
             print("FAIL: a microphone was opened")
             return 1
+        without = [cvar for _, needs, cvar in AUDIO_SWITCHES if needs not in has and f"cvar {cvar} " in out]
+        if without:
+            print(f"FAIL: a switch without its code did something: {without}")
+            return 1
     print(f"audio: the bar of the sound at {AUDIO_LEVEL}: {levels}")
     if sum(abs(levels["used"][c] - levels["idle"][c]) for c in range(3)) < 60:
         print("FAIL: the tone does not show in the level of its bus")
@@ -1652,7 +1666,7 @@ def check_audio(base: list[str], work: Path) -> int:
     return 0
 
 
-def check_audio_minimise(base: list[str], work: Path) -> int:
+def check_audio_minimise(base: list[str], work: Path, has: list[str]) -> int:
     """Plan F17: no window, no microphone (see the module docstring)."""
     import time
     import wave
@@ -1665,6 +1679,10 @@ def check_audio_minimise(base: list[str], work: Path) -> int:
         ok = (post_click(*TAB_AUDIO) and wait_log("viewer: audio tab shown") and settle() and
               post_click(*AUDIO_FILE) and settle() and post_chars(os.path.relpath(tone)) and post_key("Enter") and settle() and
               post_click(*AUDIO_RECORD) and wait_log("viewer: microphone OPEN") and settle(10) and
+              ("voice" not in has or  # while it records; the file must have no gap
+               (post_click(*AUDIO_SWITCHES[2][0]) and wait_log("viewer: microphone processing: speexdsp: noise") and settle(10) and
+                post_click(*AUDIO_SWITCHES[3][0]) and wait_log("viewer: microphone processing: speexdsp: noise, gain") and settle(10) and
+                post_click(*AUDIO_SWITCHES[2][0]) and wait_log("viewer: microphone processing: speexdsp: gain") and settle(10))) and
               post_click(*AUDIO_PLAY) and wait_log("viewer: audio play tone.wav on node 0"))
         if ok:
             start = time.monotonic()
@@ -1898,6 +1916,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--viewer", required=True)
     ap.add_argument("--backend", required=True, help="compare, compare_window: a pair, <A>,<B>")
+    ap.add_argument("--has", choices=["hrtf", "voice"], action="append", default=[],
+                    help="audio, audio_minimise: the viewer was built with ENG_AUDIO_HRTF, ENG_AUDIO_VOICE")
     ap.add_argument("--check", required=True, choices=["frames", "resize", "ui", "click", "glb", "dragdrop", "orbit",
                                                        "anim", "dragdrop_anim", "layers", "timeline", "console",
                                                        "scalability", "captable", "restart_pending",
@@ -1927,9 +1947,9 @@ def main(argv: list[str] | None = None) -> int:
     if a.check == "post":
         return check_post(base, work)
     if a.check == "audio":
-        return check_audio(base, work)
+        return check_audio(base, work, a.has)
     if a.check == "audio_minimise":
-        return check_audio_minimise(base, work)
+        return check_audio_minimise(base, work, a.has)
     if a.check == "script_input":
         return check_script_input(base, work)
     if a.check == "backend_switch":

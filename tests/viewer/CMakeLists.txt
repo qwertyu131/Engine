@@ -208,10 +208,17 @@ foreach(b IN LISTS eng_viewer_backends)
 endforeach()
 # Plan F17 Task 17: the Audio tab, without any sound device or microphone.
 if(ENG_AUDIO AND eng_viewer_backends)
+    set(eng_viewer_audio_has) # the switches that work (Task 16b); the others must be greyed out
+    if(ENG_AUDIO_HRTF)
+        list(APPEND eng_viewer_audio_has --has hrtf)
+    endif()
+    if(ENG_AUDIO_VOICE)
+        list(APPEND eng_viewer_audio_has --has voice)
+    endif()
     add_test(NAME viewer.audio
              COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
                      --viewer "${eng_viewer_exe}" --backend ${eng_dragdrop_backend} --check audio
-                     --work "${CMAKE_CURRENT_BINARY_DIR}/audio")
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/audio" ${eng_viewer_audio_has})
     set_tests_properties(viewer.audio PROPERTIES TIMEOUT 500 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
     # A minimised window closes the microphone. The same viewer with the library of the tests, which holds no hardware backend, and
     # with scripted devices, so that a microphone can be open at all.
@@ -232,7 +239,7 @@ if(ENG_AUDIO AND eng_viewer_backends)
         add_test(NAME viewer.audio.minimise
                  COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
                          --viewer "$<TARGET_FILE:viewer_audio_test>" --backend ${eng_dragdrop_backend} --check audio_minimise
-                         --work "${CMAKE_CURRENT_BINARY_DIR}/audio_minimise")
+                         --work "${CMAKE_CURRENT_BINARY_DIR}/audio_minimise" ${eng_viewer_audio_has})
         set_tests_properties(viewer.audio.minimise PROPERTIES TIMEOUT 250 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
     endif()
 endif()

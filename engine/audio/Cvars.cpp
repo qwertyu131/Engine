@@ -27,6 +27,11 @@ struct Registered {
     CVar* hrtf;
     CVar* hrtfMaxVoices;
 #endif
+#if ENG_AUDIO_MIC_CVARS
+    CVar* micEcho;
+    CVar* micNoise;
+    CVar* micGain;
+#endif
 };
 
 Registered registerIn(CVarRegistry& r) {
@@ -56,6 +61,11 @@ Registered registerIn(CVarRegistry& r) {
         r.registerInt("au.Hrtf.MaxVoices", d.hrtfMaxVoices, "most voices with HRTF, the loudest ones; the others are panned", none,
                       1, 256),
 #endif
+#if ENG_AUDIO_MIC_CVARS
+        r.registerBool("au.Mic.EchoCancellation", d.mic.echoCancellation, "1: takes what the engine plays out of the microphone"),
+        r.registerBool("au.Mic.NoiseSuppression", d.mic.noiseSuppression, "1: less steady noise in the microphone"),
+        r.registerBool("au.Mic.AutoGain", d.mic.autoGain, "1: a quiet voice gets louder, a loud one quieter"),
+#endif
     };
 }
 
@@ -84,6 +94,9 @@ CvarValues valuesOf(const Registered& r) {
 #if ENG_AUDIO_HRTF
         .hrtf = r.hrtf->getBool(),
         .hrtfMaxVoices = r.hrtfMaxVoices->getInt(),
+#endif
+#if ENG_AUDIO_MIC_CVARS
+        .mic = {r.micEcho->getBool(), r.micNoise->getBool(), r.micGain->getBool()},
 #endif
     };
 }

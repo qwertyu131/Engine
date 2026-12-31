@@ -36,12 +36,20 @@ enum class CaptureFailure : uint8_t {
 
 enum class CaptureState : uint8_t { Opening, Running, Stopped, Failed };
 
+// The three steps that can improve the signal; each works without the others.
+struct MicProcessing {
+    bool echoCancellation = false;
+    bool noiseSuppression = false;
+    bool autoGain = false;
+    bool operator==(const MicProcessing&) const = default;
+};
+
 struct CaptureDesc {
     std::string device; // DeviceInfo::id; empty = au.InputDevice, then the system default
     uint32_t sampleRate = 48000;
     uint32_t channels = 1;
     float ringSeconds = 2.0f;
-    bool echoCancellation = false; // wishes; Capture::appliedProcessing says what runs
+    bool echoCancellation = false; // wishes at the start, beside the cvars au.Mic.*; Capture::appliedProcessing says what runs
     bool noiseSuppression = false;
     bool autoGain = false;
 };
@@ -77,7 +85,10 @@ public:
     size_t read(std::span<float> interleaved); // frames copied; never waits
     Level level() const;
     uint64_t overruns() const;             // frames lost because `read` came too late
-    std::string appliedProcessing() const; // "none", "browser: echo, noise", "speexdsp: noise"
+    std::string appliedProcessing() const; // "none", "browser: echo, noise", "speexdsp: noise": now
+    // Turns the steps on and off while the microphone is open; a recording goes on without a gap. An error when this program has none
+    // of them. In a browser the answer comes later, and it can be no: appliedProcessing tells.
+    Result<void> setProcessing(const MicProcessing&);
 
     Result<void> startRecording(const RecordDesc&); // a WAV file
     Result<RecordInfo> stopRecording();

@@ -13,6 +13,7 @@
 // closeCapture drops the capture events (CaptureStarted, CaptureFailed, CaptureStopped) that `poll` has not handed out yet: an event
 // does not say which capture it belongs to, and it must not reach the next one (plan F17, D30).
 #include <engine/audio/Audio.h>
+#include <engine/audio/Capture.h>
 
 #include <cstdint>
 #include <memory>
@@ -45,7 +46,7 @@ struct BackendEvent {
         ListChanged,     // `devices` gives another list
         OutputRerouted,  // the system moved the default output; text = the new device's name
         OutputStopped,   // the output device is gone; the output counts as closed
-        CaptureStarted,  // text = what processes the signal (Capture::appliedProcessing)
+        CaptureStarted,  // text = what processes the signal (Capture::appliedProcessing). Again after setCaptureProcessing
         CaptureFailed,   // failure, text; the capture counts as closed
         CaptureStopped,  // the device went away while recording (failure = DeviceLost); the capture counts as closed
         Blocked,         // the browser waits for a gesture
@@ -74,6 +75,9 @@ public:
     virtual void closeOutput() = 0;
     virtual Result<void> openCapture(const CaptureRequest&) = 0;
     virtual void closeCapture() = 0;
+    // For the capture that is open or opening. false: this backend does not process, the library does it if it can. true: the answer
+    // is another CaptureStarted, with the text of what runs then; that can be the old one.
+    virtual bool setCaptureProcessing(const MicProcessing&) { return false; }
     virtual MicPermission microphonePermission() = 0; // opens nothing, asks nobody
     virtual void requestMicrophone() = 0;             // the answer: a Permission event
     virtual void suspend() = 0;                       // the output only

@@ -1,5 +1,6 @@
 // The program of page.html (plan F17 Task 13): the audio library in a browser, one export for each thing that a button or a test
 // does. pageSlow is the only export that suspends (JSPI).
+#include <engine/CVar.h>
 #include <engine/audio/Audio.h>
 
 #include <emscripten/emscripten.h>
@@ -156,6 +157,12 @@ EMSCRIPTEN_KEEPALIVE int pageOpenCapture(int sampleRate, int processing) {
     error = opened ? std::string() : opened.error().message;
     capture = opened.value_or(nullptr);
     return capture != nullptr;
+}
+EMSCRIPTEN_KEEPALIVE int pageSetProcessing(int echo, int noise, int gain) {
+    return keep(capture->setProcessing({echo != 0, noise != 0, gain != 0}));
+}
+EMSCRIPTEN_KEEPALIVE void pageNoiseCvar(int noise) {
+    CVarRegistry::get().find("au.Mic.NoiseSuppression")->set(noise != 0, CVarSource::Console);
 }
 EMSCRIPTEN_KEEPALIVE void pageCloseCapture() {
     audio_->closeCapture(capture);

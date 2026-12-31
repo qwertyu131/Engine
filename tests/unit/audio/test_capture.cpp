@@ -385,6 +385,57 @@ TEST_CASE("one capture at a time; its life") {
     CHECK(mic->appliedProcessing() == "browser: echo, noise");
 }
 
+TEST_CASE("setProcessing in a browser: it is asked, and its answer counts, also when it is no") {
+    auto [audio, fake] = make();
+    REQUIRE(audio);
+    fake->processes = true;
+    fake->answerOpens = false;
+    Capture* mic = openMic(*audio);
+    REQUIRE(mic->setProcessing({.noiseSuppression = true, .autoGain = true})); // before the microphone runs
+    CHECK(mic->appliedProcessing() == "none");
+    fake->emit({BackendEvent::Type::CaptureStarted, {}, "browser: noise, gain"});
+    audio->update(0.01);
+    CHECK(mic->appliedProcessing() == "browser: noise, gain");
+
+    REQUIRE(mic->setProcessing({}));
+    audio->update(0.01);
+    CHECK(mic->appliedProcessing() == "browser: noise, gain"); // no answer yet
+    fake->emit({BackendEvent::Type::CaptureStarted, {}, "browser: noise"}); // it does only a part of it
+    audio->update(0.01);
+    CHECK(mic->appliedProcessing() == "browser: noise");
+    CHECK(fake->asked == std::vector<MicProcessing>{{.noiseSuppression = true, .autoGain = true}, {}});
+    CHECK(countEvents(audio->takeEvents(), EventType::CaptureStarted) == 1); // it started once
+    CHECK(fake->captureOpens == 1);
+    CHECK(fake->captureCloses == 0);
+
+    const std::vector<float> signal(480, 0.25f); // the library itself does nothing to it
+    fake->feed(signal);
+    std::vector<float> out(480);
+    CHECK(mic->read(out) == 480);
+    CHECK(out == signal);
+}
+
+TEST_CASE("setProcessing after the end of the microphone, and in a program that has no processing") {
+    auto [audio, fake] = make();
+    REQUIRE(audio);
+    Capture* mic = openMic(*audio);
+    audio->update(0.01);
+    CHECK(mic->setProcessing({}));
+#if !ENG_AUDIO_VOICE
+    const auto none = mic->setProcessing({.noiseSuppression = true});
+    REQUIRE_FALSE(none);
+    CHECK(none.error().exitCode == 3);
+    CHECK(none.error().message == "microphone: this program cannot process it (it was built without ENG_AUDIO_VOICE)");
+#endif
+    CHECK(mic->appliedProcessing() == "none");
+    fake->loseCapture();
+    audio->update(0.01);
+    const auto late = mic->setProcessing({});
+    REQUIRE_FALSE(late);
+    CHECK(late.error().exitCode == 3);
+    CHECK(late.error().message == "microphone: device lost");
+}
+
 TEST_CASE("events of a closed capture do not reach the next one") {
     for (const char* left : {"started", "refused", "failed", "lost"}) {
         CAPTURE(left);

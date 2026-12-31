@@ -100,7 +100,7 @@ TEST_CASE("test programs hold no hardware backend") {
 }
 
 TEST_CASE("version") {
-    CHECK(audio::versionString() == "0.10.0");
+    CHECK(audio::versionString() == "0.11.0");
 }
 
 // ------------------------------------------------------------------------------------------------- cvars
@@ -137,6 +137,11 @@ TEST_CASE("cvars: the table of plan F17 Task 8") {
 #if ENG_AUDIO_HRTF
         {"au.Hrtf.Enable", false, nullptr, nullptr, {}, {}},
         {"au.Hrtf.MaxVoices", 16, "0", "257", 1, 256},
+#endif
+#if ENG_AUDIO_MIC_CVARS
+        {"au.Mic.EchoCancellation", false, nullptr, nullptr, {}, {}},
+        {"au.Mic.NoiseSuppression", false, nullptr, nullptr, {}, {}},
+        {"au.Mic.AutoGain", false, nullptr, nullptr, {}, {}},
 #endif
     };
     CVarRegistry& registry = CVarRegistry::get();

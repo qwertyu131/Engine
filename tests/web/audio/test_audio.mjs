@@ -279,6 +279,88 @@ for (const rate of [48000, 16000]) {
   });
 }
 
+// The fake device of Firefox processes nothing, and getSettings() of its track says so at any wish. This stand-in, in the page, makes
+// the track tell what was asked for last, as a real one does. The real calls still run below it: Firefox checks the constraints.
+//   window.answer   'does it', 'ignores' (yes, but nothing changes) or 'refuses'
+//   window.answers  the number of applyConstraints that came back
+const tellsItsSteps = () => {
+  window.answer = 'does it';
+  window.answers = 0;
+  const steps = new WeakMap(), devices = navigator.mediaDevices, track = MediaStreamTrack.prototype;
+  const { getSettings, applyConstraints } = track, getUserMedia = devices.getUserMedia;
+  const of = ({ echoCancellation, noiseSuppression, autoGainControl }) => ({ echoCancellation, noiseSuppression, autoGainControl });
+  devices.getUserMedia = async (c) => {
+    const stream = await getUserMedia.call(devices, c);
+    steps.set(stream.getAudioTracks()[0], of(c.audio));
+    return stream;
+  };
+  track.getSettings = function () { return { ...getSettings.call(this), ...steps.get(this) }; };
+  track.applyConstraints = async function (c) {
+    try {
+      if (window.answer === 'refuses') throw new DOMException('no', 'OverconstrainedError');
+      await applyConstraints.call(this, c);
+      if (window.answer === 'does it') steps.set(this, of(c));
+    } finally {
+      ++window.answers;
+    }
+  };
+};
+
+it('echo, noise and gain are switched while the microphone is open and recorded; the text is what the browser says', async () => {
+  await fakeMicrophone('allow');
+  await inPage({ microphone: true }, async (p) => {
+    await running(p);
+    await p.until('Granted', (s) => s.permission === 'Granted');
+    await p.run(tellsItsSteps);
+    assert.equal(await p.run(() => page.module._pageOpenCapture(48000, 0)), 1);
+    const open = await p.until('CaptureStarted', (s) => s.capture === 'Running');
+    assert.equal(open.processing, 'none');
+    assert.equal(await p.run(() => page.module._pageRecord(60)), 1);
+    const start = await p.run(() => performance.now());
+    const change = async (steps, answer = 'does it') => {
+      const before = await p.run((a) => { window.answer = a; return window.answers; }, answer);
+      assert.equal(await p.run((s) => page.module._pageSetProcessing(...s), steps), 1);
+      await p.until('the answer', async () => await p.run(() => window.answers) === before + 1);
+      await sleep(200);
+      const now = await p.status();
+      assert.equal(now.capture, 'Running');
+      return now.processing;
+    };
+    assert.equal(await change([0, 1, 0]), 'browser: noise');
+    assert.equal(await change([1, 1, 1]), 'browser: echo, noise, gain');
+    assert.equal(await change([0, 0, 1], 'refuses'), 'browser: echo, noise, gain');
+    assert.equal(await change([0, 0, 1], 'ignores'), 'browser: echo, noise, gain');
+    assert.equal(await change([0, 0, 1]), 'browser: gain');
+    assert.equal(await change([0, 0, 0]), 'none');
+    // The cvars do the same as the call.
+    await p.run(() => page.module._pageNoiseCvar(1));
+    await p.until('noise suppression by its cvar', (s) => s.processing === 'browser: noise');
+    await p.run(() => page.module._pageNoiseCvar(0));
+    await p.until('and off', (s) => s.processing === 'none');
+    // Several at once: the last one counts.
+    await p.run(() => { for (const s of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) page.module._pageSetProcessing(...s); });
+    await p.until('the last one', (s) => s.processing === 'browser: gain');
+    // One stream from the start to the end, and a recording without a gap.
+    const seconds = (await p.run(() => performance.now()) - start) / 1000;
+    const recorded = await p.run(() => page.module._pageStopRecording()) / 48000;
+    console.log(`recorded ${recorded.toFixed(2)} s in ${seconds.toFixed(2)} s`);
+    assert.ok(Math.abs(recorded - seconds) < 0.5, `${recorded} s recorded in ${seconds} s`);
+    assert.equal(await p.run(() => micTracks.length), 1);
+    assert.equal((await p.status()).events.split('CaptureStarted').length, 2);
+  });
+});
+
+it('a switch before the microphone runs is done at its start', async () => {
+  await fakeMicrophone('allow');
+  await inPage({ microphone: true }, async (p) => {
+    await running(p);
+    await p.until('Granted', (s) => s.permission === 'Granted');
+    await p.run(tellsItsSteps);
+    await p.run(() => { page.module._pageOpenCapture(48000, 0); page.module._pageSetProcessing(0, 1, 1); });
+    await p.until('the steps', (s) => s.capture === 'Running' && s.processing === 'browser: noise, gain');
+  });
+});
+
 it('an answer that comes too late closes the microphone and says nothing', async () => {
   await fakeMicrophone('allow');
   await inPage({ microphone: true }, async (p) => {

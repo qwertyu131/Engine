@@ -7,8 +7,10 @@
 //             shared worker delays the file. Without threads Audio::update writes it
 //   output    MonitorStream::read, through the mixer
 //   control   the rest
-//   voice     with a wish of CaptureDesc and ENG_AUDIO_VOICE (Task 16): feed fills one ring, and a thread of its own takes blocks of
-//             it, processes them and does what feed does otherwise. Without threads Audio::update does that
+//   voice     with ENG_AUDIO_VOICE (Task 16), from the first step of MicProcessing on that is turned on: feed fills one ring, and a
+//             thread of its own takes blocks of it, processes them and does what feed does otherwise. Without threads
+//             Audio::update does that. It stays so until the capture is closed, also with every step off (Task 16b): the samples
+//             then pass as they are
 #include "audio/Impl.h"
 #include "audio/WavWriter.h"
 #include "audio/rt/Guard.h"
@@ -26,6 +28,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <mutex>
+#include <thread>
 
 namespace eng::audio {
 namespace {
@@ -72,6 +75,10 @@ size_t framesOf(double seconds, uint32_t sampleRate) {
     return static_cast<size_t>(std::max(1.0, std::round(seconds * sampleRate)));
 }
 
+MicProcessing processingOf(const CaptureDesc& d) {
+    return {d.echoCancellation, d.noiseSuppression, d.autoGain};
+}
+
 uint32_t nextId() { // Event::capture tells one capture from the next
     static std::atomic<uint32_t> last{0};
     const uint32_t id = ++last;
@@ -101,11 +108,10 @@ struct CaptureImpl {
         : audio(a), owner(i), desc(d), id(number), hostRing(framesOf(d.ringSeconds, d.sampleRate), d.channels),
           recordRing(framesOf(std::max<double>(d.ringSeconds, kRecordSeconds), d.sampleRate), d.channels),
           scratch(kChunkFrames * d.channels), writer(i.worker->threaded()) {
+        wanted = processingOf(d);
         meter.prepare(d.sampleRate, d.channels);
 #if ENG_AUDIO_VOICE
-        if (d.echoCancellation || d.noiseSuppression || d.autoGain) {
-            voice = std::make_unique<Voice>(i, d);
-        }
+        switchVoice(wanted);
 #endif
     }
     ~CaptureImpl() { // the backend has closed the microphone; `audio` may be half gone
@@ -114,7 +120,7 @@ struct CaptureImpl {
         if (voice) {
             {
                 const std::lock_guard lock(voice->mutex);
-                voice->on = false;
+                voice->running = false;
             }
             voice->wake.notify_all();
             if (voice->played) {
@@ -135,6 +141,11 @@ struct CaptureImpl {
     CaptureFailure failure = CaptureFailure::None;
     std::string message;
     std::string processing = "none";
+    MicProcessing wanted; // CaptureDesc, then the last change by the host or a cvar
+#if ENG_AUDIO_MIC_CVARS
+    MicProcessing seen; // the cvars, for captureUpdate
+#endif
+    Result<void> setProcessing(const MicProcessing&);
     void fail(CaptureFailure, const std::string& detail);
 
     // --- device -> readers
@@ -171,19 +182,23 @@ struct CaptureImpl {
 #if ENG_AUDIO_VOICE
     // --- processing (Task 16)
     struct Voice {
-        Voice(Audio::Impl&, const CaptureDesc&);
+        explicit Voice(const CaptureDesc&);
         rt::FrameRing raw; // feed -> process
         std::mutex mutex;  // the rest, and the writing side of everything that `give` fills
         std::condition_variable wake;
-        bool on = true;
+        bool started = false, running = true; // its thread
         std::unique_ptr<IVoiceProcessor> processor;
         std::unique_ptr<PlayedSignal> played; // with echo cancellation
         std::vector<float> block, heard, reference;
     };
     void give(const float* in, uint32_t frames) noexcept ENG_RT;
-    void processVoice(); // the whole blocks that wait; what is left over at the end of the capture, less than one block, is lost
+    // The whole blocks that wait. What is left over at the end of the capture, less than one block, is lost; nothing with every step off.
+    void processVoice();
+    void switchVoice(const MicProcessing&);
     void startVoice();
-    std::unique_ptr<Voice> voice; // null = no wish: feed does everything
+    std::unique_ptr<Voice> voice; // null = no wish until now: feed does everything
+    std::atomic<Voice*> route{nullptr}; // the same, for feed
+    std::atomic<bool> direct{false};    // feed may be in `give`
 #endif
 
     Worker writer; // the last members: their threads end before the others go
@@ -196,8 +211,10 @@ void CaptureImpl::feed(void* user, const float* in, uint32_t frames) noexcept EN
     const rt::CallbackScope scope;
     CaptureImpl& c = *static_cast<CaptureImpl*>(user);
 #if ENG_AUDIO_VOICE
-    if (c.voice) {
-        if (const size_t taken = c.voice->raw.write(in, frames); taken < frames) { // lost for every reader
+    c.direct.store(true); // before `route` is read, see switchVoice
+    if (Voice* v = c.route.load()) {
+        c.direct.store(false);
+        if (const size_t taken = v->raw.write(in, frames); taken < frames) { // lost for every reader
             c.hostOverruns.fetch_add(frames - taken, std::memory_order_relaxed);
             if (c.recordOn.load(std::memory_order_acquire)) {
                 c.recordOverruns.fetch_add(frames - taken, std::memory_order_relaxed);
@@ -206,6 +223,7 @@ void CaptureImpl::feed(void* user, const float* in, uint32_t frames) noexcept EN
         return;
     }
     c.give(in, frames);
+    c.direct.store(false);
 }
 
 void CaptureImpl::give(const float* in, uint32_t frames) noexcept ENG_RT {
@@ -243,18 +261,43 @@ void CaptureImpl::fail(CaptureFailure why, const std::string& detail) {
 #if ENG_AUDIO_VOICE
 // -------------------------------------------------------------------------------------------- processing
 
-CaptureImpl::Voice::Voice(Audio::Impl& impl, const CaptureDesc& d)
-    : raw(framesOf(kVoiceSeconds, d.sampleRate), d.channels),
-      processor(makeSpeexProcessor({.sampleRate = d.sampleRate, .channels = d.channels, .echo = d.echoCancellation,
-                                    .noise = d.noiseSuppression, .gain = d.autoGain})),
-      block(size_t{voiceBlockFrames(d.sampleRate)} * d.channels), heard(voiceBlockFrames(d.sampleRate)), reference(heard.size()) {
-    if (d.echoCancellation) {
-        if (!impl.playedTap) {
-            impl.playedTap = std::make_unique<rt::PlayedTap>(impl.desc.sampleRate);
-            impl.send(rt::cmd::SetOutputTap{impl.playedTap.get()});
+CaptureImpl::Voice::Voice(const CaptureDesc& d)
+    : raw(framesOf(kVoiceSeconds, d.sampleRate), d.channels), block(size_t{voiceBlockFrames(d.sampleRate)} * d.channels),
+      heard(voiceBlockFrames(d.sampleRate)), reference(heard.size()) {}
+
+// Control side. The first step that is on moves the work from feed to processVoice, for good.
+void CaptureImpl::switchVoice(const MicProcessing& now) {
+    if (!voice && now == MicProcessing{}) {
+        return;
+    }
+    if (!voice) {
+        auto made = std::make_unique<Voice>(desc);
+        const bool runs = state != CaptureState::Opening; // then the first block is not the first one that is heard
+        made->processor = makeSpeexProcessor({.sampleRate = desc.sampleRate, .channels = desc.channels, .steps = runs ? MicProcessing{} : now});
+        voice = std::move(made);
+    }
+    {
+        const std::lock_guard lock(voice->mutex);
+        voice->processor->set(now);
+        if (!now.echoCancellation && voice->played) {
+            owner.playedTap->listen(false);
+            voice->played.reset();
+        } else if (now.echoCancellation && !voice->played) {
+            if (!owner.playedTap) {
+                owner.playedTap = std::make_unique<rt::PlayedTap>(owner.desc.sampleRate);
+                owner.send(rt::cmd::SetOutputTap{owner.playedTap.get()});
+            }
+            voice->played = std::make_unique<PlayedSignal>(*owner.playedTap, owner.desc.sampleRate, desc.sampleRate);
+            owner.playedTap->listen(true);
         }
-        played = std::make_unique<PlayedSignal>(*impl.playedTap, impl.desc.sampleRate, d.sampleRate);
-        impl.playedTap->listen(true);
+    }
+    if (!route.load()) {
+        // `feed` says that it runs before it looks at `route`, and all of that is in one order: when it is seen idle once, no
+        // `give` of its own is left, and none comes. It takes microseconds; closeCapture waits for it, too.
+        route.store(voice.get());
+        while (direct.load()) {
+            std::this_thread::yield();
+        }
     }
 }
 
@@ -269,7 +312,17 @@ void CaptureImpl::processVoice() {
     if (v.played) {
         v.played->receive(waiting);
     }
-    for (; waiting >= frames; waiting -= frames) {
+    while (waiting > 0) {
+        if (v.processor->idle()) { // every step is off: no need for whole blocks
+            const auto part = static_cast<uint32_t>(v.raw.read(v.block.data(), std::min<size_t>(waiting, frames)));
+            give(v.block.data(), part);
+            waiting -= part;
+            continue;
+        }
+        if (waiting < frames) {
+            break;
+        }
+        waiting -= frames;
         v.raw.read(v.block.data(), frames);
         if (v.played) {
             for (uint32_t i = 0; i < frames; ++i) {
@@ -285,12 +338,12 @@ void CaptureImpl::processVoice() {
 }
 
 void CaptureImpl::startVoice() {
-    if (voice && voiceThread.threaded()) {
+    if (voice && voiceThread.threaded() && !std::exchange(voice->started, true)) {
         voiceThread.post([this] {
             for (;;) {
                 processVoice();
                 std::unique_lock lock(voice->mutex);
-                if (voice->wake.wait_for(lock, kVoiceWait, [this] { return !voice->on; })) { // the callback wakes nobody
+                if (voice->wake.wait_for(lock, kVoiceWait, [this] { return !voice->running; })) { // the callback wakes nobody
                     return;
                 }
             }
@@ -298,6 +351,27 @@ void CaptureImpl::startVoice() {
     }
 }
 #endif
+
+Result<void> CaptureImpl::setProcessing(const MicProcessing& now) {
+    if (state == CaptureState::Failed) {
+        return std::unexpected(Error{3, message});
+    }
+    if (!owner.backend->setCaptureProcessing(now)) {
+#if ENG_AUDIO_VOICE
+        switchVoice(now);
+        startVoice();
+        if (voice && state == CaptureState::Running) {
+            processing = voice->processor->applied();
+        }
+#else
+        if (now != MicProcessing{}) {
+            return std::unexpected(Error{3, "microphone: this program cannot process it (it was built without ENG_AUDIO_VOICE)"});
+        }
+#endif
+    }
+    wanted = now;
+    return {};
+}
 
 // --------------------------------------------------------------------------------------------- recording
 
@@ -416,6 +490,15 @@ Result<void> captureCreate(Audio::Impl&) {
 
 void captureUpdate(Audio::Impl& impl, double) {
     if (CaptureImpl* c = impl.captureState.get()) {
+#if ENG_AUDIO_MIC_CVARS
+        if (const MicProcessing before = std::exchange(c->seen, impl.cvars.mic); before != impl.cvars.mic) {
+            MicProcessing now = c->wanted;
+            for (bool MicProcessing::* step : {&MicProcessing::echoCancellation, &MicProcessing::noiseSuppression, &MicProcessing::autoGain}) {
+                now.*step = before.*step != c->seen.*step ? c->seen.*step : now.*step;
+            }
+            (void)c->setProcessing(now); // a capture that has failed stays as it is
+        }
+#endif
         c->releaseMonitors();
 #if ENG_AUDIO_VOICE
         if (!c->voiceThread.threaded()) {
@@ -509,7 +592,16 @@ Result<Capture*> Audio::openCapture(const CaptureDesc& desc) {
     }
     CaptureRequest request{desc, &CaptureImpl::feed, nullptr};
     request.desc.device = chosenDevice(*backend, desc.device);
+#if ENG_AUDIO_MIC_CVARS
+    const MicProcessing cvars = readCVars().mic; // as they are now, as au.InputDevice
+    request.desc.echoCancellation |= cvars.echoCancellation;
+    request.desc.noiseSuppression |= cvars.noiseSuppression;
+    request.desc.autoGain |= cvars.autoGain;
+#endif
     impl_->captureState = makeOpaque<CaptureImpl>(*this, *impl_, request.desc, nextId());
+#if ENG_AUDIO_MIC_CVARS
+    impl_->captureState->seen = cvars;
+#endif
     request.user = impl_->captureState.get();
     if (auto opened = backend->openCapture(request); !opened) {
         impl_->captureState.reset();
@@ -559,6 +651,10 @@ uint64_t Capture::overruns() const {
 }
 std::string Capture::appliedProcessing() const {
     return impl_->processing;
+}
+
+Result<void> Capture::setProcessing(const MicProcessing& now) {
+    return impl_->setProcessing(now);
 }
 
 Result<void> Capture::startRecording(const RecordDesc& desc) {

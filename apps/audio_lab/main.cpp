@@ -5,6 +5,7 @@
 #include "FromChars.h"
 #include "Microphone.h"
 
+#include <engine/CVar.h>
 #include <engine/audio/Audio.h>
 
 #include <algorithm>
@@ -21,6 +22,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -49,6 +51,11 @@ constexpr const char* kHelp = R"(audio_lab: tries out the audio library with the
 
   --seconds <s>                       length: --play (default: to the end), --tone (3), --record (5), --level, --monitor (10)
   --device <id>                       an id of --list-devices: the output, or the microphone of --record, --level, --monitor
+
+  Steps that can be tried out; a program that was built without one says so.
+  --hrtf                              --play with --3d-orbit: for headphones, also from behind
+  --echo --noise --gain               --record, --level, --monitor: echo cancellation, noise suppression, automatic gain
+  --switch <s>                        turns the chosen steps off and on again every <s> seconds, and prints it: hear the difference
   --help
 
 Ctrl+C ends a mode early. Only --record, --level and --monitor open a microphone; they print a line when it opens and when it closes.
@@ -81,7 +88,9 @@ struct Options {
     std::string value; // its file or number
     std::optional<std::string> out, device;
     std::optional<double> seconds;
-    bool loop = false, orbit = false;
+    bool loop = false, orbit = false, hrtf = false;
+    MicProcessing mic;
+    std::optional<double> switchSeconds;
 };
 
 std::optional<double> numberOf(const std::string& text) {
@@ -97,14 +106,14 @@ struct Mode {
 };
 constexpr std::array kModes{
     Mode{"--list-devices", false, ""},
-    Mode{"--play", true, "--loop --3d-orbit --seconds --device"},
+    Mode{"--play", true, "--loop --3d-orbit --hrtf --switch --seconds --device"},
     Mode{"--tone", true, "--seconds --device"},
     Mode{"--render", true, "--out"},
     Mode{"--mic-status", false, ""},
     Mode{"--mic-request", false, ""},
-    Mode{"--record", true, "--seconds --device"},
-    Mode{"--level", false, "--seconds --device"},
-    Mode{"--monitor", false, "--seconds --device"},
+    Mode{"--record", true, "--echo --noise --gain --switch --seconds --device"},
+    Mode{"--level", false, "--echo --noise --gain --switch --seconds --device"},
+    Mode{"--monitor", false, "--echo --noise --gain --switch --seconds --device"},
 };
 
 Result<Options> parse(const std::vector<std::string>& args) {
@@ -145,7 +154,15 @@ Result<Options> parse(const std::vector<std::string>& args) {
             o.loop = true;
         } else if (arg == "--3d-orbit") {
             o.orbit = true;
-        } else if (arg == "--out" || arg == "--device" || arg == "--seconds") {
+        } else if (arg == "--hrtf") {
+            o.hrtf = true;
+        } else if (arg == "--echo") {
+            o.mic.echoCancellation = true;
+        } else if (arg == "--noise") {
+            o.mic.noiseSuppression = true;
+        } else if (arg == "--gain") {
+            o.mic.autoGain = true;
+        } else if (arg == "--out" || arg == "--device" || arg == "--seconds" || arg == "--switch") {
             auto v = value();
             if (!v) {
                 return std::unexpected(v.error());
@@ -155,9 +172,10 @@ Result<Options> parse(const std::vector<std::string>& args) {
             } else if (arg == "--device") {
                 o.device = *v;
             } else {
-                o.seconds = numberOf(*v);
-                if (!o.seconds || *o.seconds <= 0 || *o.seconds > kMaxSeconds) {
-                    return usage("--seconds needs a number above 0");
+                std::optional<double>& number = arg == "--switch" ? o.switchSeconds : o.seconds;
+                number = numberOf(*v);
+                if (!number || *number <= 0 || *number > kMaxSeconds) {
+                    return usage(arg + " needs a number above 0");
                 }
             }
         } else {
@@ -169,8 +187,38 @@ Result<Options> parse(const std::vector<std::string>& args) {
             return usage(mode ? std::format("{} does not go with {}", extra, mode->name) : extra + " needs a mode; see --help");
         }
     }
+    if (o.hrtf && !o.orbit) {
+        return usage("--hrtf needs --3d-orbit: a sound without a place does not change");
+    }
+    if (o.switchSeconds && !o.hrtf && o.mic == MicProcessing{}) {
+        return usage("--switch needs a step to switch; see --help");
+    }
+    registerCVars(); // a cvar is there when the program has the code
+    if (o.hrtf && !CVarRegistry::get().find("au.Hrtf.Enable")) {
+        return usage("this program has no HRTF (it was built without ENG_AUDIO_HRTF)");
+    }
+    if (o.mic != MicProcessing{} && !CVarRegistry::get().find("au.Mic.NoiseSuppression")) {
+        return usage("this program cannot process the microphone (it was built without ENG_AUDIO_VOICE)");
+    }
     return o;
 }
+
+// The steps of the command line while a mode runs: on at the start, and with --switch off and on in turns.
+class Steps {
+public:
+    Steps(const Options& o, std::function<void(bool)> turn) : every_(o.switchSeconds), turn_(std::move(turn)) {}
+    void at(double seconds) {
+        const bool on = !every_ || std::fmod(std::floor(seconds / *every_), 2) == 0;
+        if (on != std::exchange(on_, on)) {
+            turn_(on);
+        }
+    }
+
+private:
+    std::optional<double> every_;
+    std::function<void(bool)> turn_;
+    bool on_ = true;
+};
 
 // --------------------------------------------------------------------------------------------- devices
 
@@ -251,6 +299,14 @@ Result<void> play(const Options& o) {
     if (!sound) {
         return std::unexpected(sound.error());
     }
+    const auto hrtf = [](bool on) {
+        CVarRegistry::get().find("au.Hrtf.Enable")->set(on, CVarSource::Console);
+        say("HRTF: {}", on ? "on" : "off");
+    };
+    if (o.hrtf) {
+        hrtf(true);
+    }
+    Steps steps(o, hrtf);
     PlayDesc desc{.loop = o.loop};
     if (o.orbit) {
         desc.spatial = orbitAt(0);
@@ -265,6 +321,9 @@ Result<void> play(const Options& o) {
     run(audio, [&](double seconds) {
         if (o.orbit) {
             audio.setSpatial(*voice, orbitAt(seconds));
+        }
+        if (o.hrtf) {
+            steps.at(seconds);
         }
         return audio.voiceState(*voice) != VoiceState::Ended && !(o.seconds && seconds >= *o.seconds);
     });
@@ -448,7 +507,15 @@ Microphone microphoneOf(Audio& audio) {
 }
 
 // Until `length` seconds of the microphone have arrived. By its own frames: a busy computer may deliver them late.
-Result<void> listen(Audio& audio, Microphone& microphone, double length, const std::function<void(double)>& step) {
+Result<void> listen(const Options& o, Audio& audio, Microphone& microphone, double length, const std::function<void(double)>& step) {
+    const auto processing = [&] { say("microphone processing: {}", microphone.capture().appliedProcessing()); };
+    Steps steps(o, [&](bool on) {
+        (void)microphone.capture().setProcessing(on ? o.mic : MicProcessing{}); // a microphone that has failed is seen below
+        processing();
+    });
+    if (o.mic != MicProcessing{}) {
+        processing();
+    }
     (void)microphone.drain(); // from before the start
     const double wanted = length * CaptureDesc{}.sampleRate;
     double got = 0, lastArrival = 0;
@@ -459,6 +526,7 @@ Result<void> listen(Audio& audio, Microphone& microphone, double length, const s
             lastArrival = seconds;
         }
         stalled = seconds - lastArrival > kStallSeconds;
+        steps.at(seconds);
         if (step) {
             step(seconds);
         }
@@ -481,7 +549,7 @@ Result<void> record(const Options& o) {
         return std::unexpected(created.error());
     }
     Microphone microphone = microphoneOf(**created);
-    if (auto opened = microphone.open(o.device); !opened) {
+    if (auto opened = microphone.open(o.device, o.mic); !opened) {
         return opened;
     }
     if (target.has_parent_path()) {
@@ -491,7 +559,7 @@ Result<void> record(const Options& o) {
     if (auto started = microphone.capture().startRecording({.path = target, .maxSeconds = length}); !started) {
         return started;
     }
-    auto result = listen(**created, microphone, length, {});
+    auto result = listen(o, **created, microphone, length, {});
     const auto info = microphone.capture().stopRecording(); // also after a failure: the file holds what came before
     if (!info) {
         return result ? Result<void>(std::unexpected(info.error())) : result;
@@ -510,11 +578,11 @@ Result<void> level(const Options& o) {
         return std::unexpected(created.error());
     }
     Microphone microphone = microphoneOf(**created);
-    if (auto opened = microphone.open(o.device); !opened) {
+    if (auto opened = microphone.open(o.device, o.mic); !opened) {
         return opened;
     }
     double next = 0;
-    return listen(**created, microphone, o.seconds.value_or(10), [&](double seconds) {
+    return listen(o, **created, microphone, o.seconds.value_or(10), [&](double seconds) {
         if (seconds >= next) {
             next = seconds + 0.1;
             const Level now = microphone.capture().level();
@@ -530,13 +598,13 @@ Result<void> monitor(const Options& o) {
         return std::unexpected(created.error());
     }
     Microphone microphone = microphoneOf(**created);
-    if (auto opened = microphone.open(o.device); !opened) {
+    if (auto opened = microphone.open(o.device, o.mic); !opened) {
         return opened;
     }
     if (auto on = microphone.capture().setMonitor({}, 1); !on) {
         return on;
     }
-    return listen(**created, microphone, o.seconds.value_or(10), {});
+    return listen(o, **created, microphone, o.seconds.value_or(10), {});
 }
 
 // ------------------------------------------------------------------------------------------------ main

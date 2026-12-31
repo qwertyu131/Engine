@@ -5,7 +5,7 @@
 #include <string_view>
 
 #define ENG_AUDIO_VERSION_MAJOR 0
-#define ENG_AUDIO_VERSION_MINOR 10
+#define ENG_AUDIO_VERSION_MINOR 11
 #define ENG_AUDIO_VERSION_PATCH 0
 
 namespace eng::audio {

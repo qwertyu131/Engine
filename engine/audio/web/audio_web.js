@@ -184,10 +184,30 @@ addToLibrary({
     },
 
     // ----------------------------------------------------------------------------------------------- capture
-    async openCapture(b, channels, device, echo, noise, gain) {
+    steps: { echoCancellation: 'echo', noiseSuppression: 'noise', autoGainControl: 'gain' },
+    // CaptureStarted with what the browser does to the signal now, as it says itself.
+    started(b, capture) {
+      const settings = capture.stream.getAudioTracks()[0].getSettings();
+      const applied = Object.entries(EngAudio.steps).filter(([key]) => settings[key]).map(([, name]) => name).join(', ');
+      EngAudio.event(b, EngAudio.Event.CaptureStarted, 0, applied && `browser: ${applied}`, () => b.capture === capture);
+    },
+    // Changes the open track, or, while it is being opened, what openCapture does at its end.
+    async setProcessing(b, wanted) {
+      const { capture } = b;
+      if (!capture) return;
+      capture.wanted = wanted;
+      if (!capture.runs) return;
+      try { // it takes the place of all constraints of getUserMedia
+        await capture.stream.getAudioTracks()[0].applyConstraints({ ...capture.constraints, ...wanted });
+      } catch { // refused: the settings are the old ones, and `started` tells them
+      }
+      if (b.capture === capture && capture.wanted === wanted) EngAudio.started(b, capture); // else the answer of the next one counts
+    },
+    async openCapture(b, channels, device, wanted) {
       EngAudio.closeCapture(b);
       const { Event, Failure, Permission } = EngAudio;
-      const capture = b.capture = { stream: null, context: null };
+      const constraints = { deviceId: device ? { exact: device } : undefined, channelCount: channels };
+      const capture = b.capture = { stream: null, context: null, runs: false, constraints, wanted };
       const mine = () => b.capture === capture;
       const end = (type, failure, text) => {
         if (!mine()) return;
@@ -196,8 +216,7 @@ addToLibrary({
       };
       if (!globalThis.isSecureContext) return end(Event.CaptureFailed, Failure.NotSecureContext);
       try {
-        capture.stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: device ? { exact: device } : undefined,
-          channelCount: channels, echoCancellation: echo, noiseSuppression: noise, autoGainControl: gain } });
+        capture.stream = await navigator.mediaDevices.getUserMedia({ audio: { ...constraints, ...wanted } });
         if (!mine()) return EngAudio.release(capture); // closed meanwhile
         const [track] = capture.stream.getAudioTracks();
         track.onended = async () => { // the device is gone, or the user took the permission away
@@ -218,14 +237,14 @@ addToLibrary({
           _engAudioFeed(b.self, context.sampleRate);
         });
         capture.worklet = worklet;
-        const settings = track.getSettings();
-        const applied = Object.entries({ echoCancellation: 'echo', noiseSuppression: 'noise', autoGainControl: 'gain' })
-          .filter(([key]) => settings[key]).map(([, name]) => name).join(', ');
         const started = context.resume();
         context.onstatechange = () => EngAudio.state(b);
         if (context.state !== 'running') EngAudio.listen(b, true); // it may wait for a gesture
         await started;
-        EngAudio.event(b, Event.CaptureStarted, 0, applied && `browser: ${applied}`, mine);
+        if (!mine()) return;
+        capture.runs = true;
+        if (capture.wanted === wanted) EngAudio.started(b, capture);
+        else EngAudio.setProcessing(b, capture.wanted);
         EngAudio.list(b);
       } catch (e) {
         const failure = { NotAllowedError: Failure.PermissionDenied, SecurityError: Failure.PermissionDenied, NotFoundError: Failure.NoDevice,
@@ -332,7 +351,13 @@ addToLibrary({
   engAudioWebOpenCapture__deps: ['$EngAudio'],
   engAudioWebOpenCapture__sig: 'vpipiii',
   engAudioWebOpenCapture: (self, channels, device, echo, noise, gain) => {
-    EngAudio.openCapture(EngAudio.backends.get(self), channels, UTF8ToString(device), !!echo, !!noise, !!gain);
+    EngAudio.openCapture(EngAudio.backends.get(self), channels, UTF8ToString(device),
+      { echoCancellation: !!echo, noiseSuppression: !!noise, autoGainControl: !!gain });
+  },
+  engAudioWebSetProcessing__deps: ['$EngAudio'],
+  engAudioWebSetProcessing__sig: 'vpiii',
+  engAudioWebSetProcessing: (self, echo, noise, gain) => {
+    EngAudio.setProcessing(EngAudio.backends.get(self), { echoCancellation: !!echo, noiseSuppression: !!noise, autoGainControl: !!gain });
   },
   engAudioWebCloseCapture__deps: ['$EngAudio'],
   engAudioWebCloseCapture__sig: 'vp',

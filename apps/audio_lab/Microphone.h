@@ -32,12 +32,15 @@ public:
     Microphone(const Microphone&) = delete;
     Microphone& operator=(const Microphone&) = delete;
 
-    eng::Result<void> open(const std::optional<std::string>& device) {
+    eng::Result<void> open(const std::optional<std::string>& device, const eng::audio::MicProcessing& steps = {}) {
         using namespace eng::audio;
         if (device && std::ranges::none_of(audio_.devices(DeviceKind::Input), [&](const DeviceInfo& d) { return d.id == *device; })) {
             return std::unexpected(eng::Error{2, "this microphone is not there; see --list-devices"});
         }
-        auto opened = audio_.openCapture({.device = device.value_or("")});
+        auto opened = audio_.openCapture({.device = device.value_or(""),
+                                          .echoCancellation = steps.echoCancellation,
+                                          .noiseSuppression = steps.noiseSuppression,
+                                          .autoGain = steps.autoGain});
         if (!opened) {
             return std::unexpected(opened.error());
         }

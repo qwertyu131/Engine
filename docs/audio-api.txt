@@ -1,4 +1,4 @@
-version 0.10.0
+version 0.11.0
 [engine/audio/Audio.h]
 #include <engine/Result.h>
 #include <engine/audio/Capture.h>
@@ -94,6 +94,11 @@ eng::audio::CaptureState: Opening
 eng::audio::CaptureState: Running
 eng::audio::CaptureState: Stopped
 eng::audio::CaptureState: Failed
+eng::audio: struct MicProcessing
+eng::audio::MicProcessing: bool echoCancellation = false;
+eng::audio::MicProcessing: bool noiseSuppression = false;
+eng::audio::MicProcessing: bool autoGain = false;
+eng::audio::MicProcessing: bool operator==(const MicProcessing&) const = default;
 eng::audio: struct CaptureDesc
 eng::audio::CaptureDesc: std::string device;
 eng::audio::CaptureDesc: uint32_t sampleRate = 48000;
@@ -128,6 +133,7 @@ eng::audio::Capture: size_t read(std::span<float> interleaved);
 eng::audio::Capture: Level level() const;
 eng::audio::Capture: uint64_t overruns() const;
 eng::audio::Capture: std::string appliedProcessing() const;
+eng::audio::Capture: Result<void> setProcessing(const MicProcessing&);
 eng::audio::Capture: Result<void> startRecording(const RecordDesc&);
 eng::audio::Capture: Result<RecordInfo> stopRecording();
 eng::audio::Capture: Result<void> setMonitor(BusHandle bus, float volume);
