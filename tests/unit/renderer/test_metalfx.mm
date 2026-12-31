@@ -10,7 +10,7 @@
 
 #include "../upscale/UpscaleHarness.h"
 #include "RendererTestMain.h"
-#include "golden/Compare.h"
+#include "Compare.h"
 #include "renderer/RenderSettings.h"
 #include "upscale/metalfx/MetalFxUpscaler.h"
 

@@ -28,7 +28,7 @@ struct Status {
     bool machineLearning = false; // FSR 4
     bool xmx = false;             // XeSS on Intel XMX units
     bool spatial = false;         // IUpscaler::spatial(); not set for FSR1
-    std::string fallback;         // available, but as a weaker kind: why. Else empty
+    std::string fallback{};       // available, but as a weaker kind: why. Else empty
 };
 using StatusSet = std::array<Status, 6>; // by Kind; the entry of None is not used
 

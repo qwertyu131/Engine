@@ -531,7 +531,7 @@ TEST_CASE("foreign: a draw without setPipeline after record() is reported") {
     cmd.endRenderPass();
     REQUIRE(d.validationErrorCount() == 0);
     must(f.record(cmd, [](const ForeignCommands&) { return Result<void>(); })); // native code that changes nothing
-    begin(cmd, t, LoadOp::Load, {0, 0, 8, 8});
+    begin(cmd, t, LoadOp::Clear, {0, 0, 8, 8}); // not Load: every draw is skipped, and Metal warns of a pass that does nothing
     cmd.draw(3, 1, 0, 0);
     CHECK(d.validationErrorCount() == 1); // the RHI's own message; the layer sees nothing of the draw
     cmd.drawIndexed(3, 1, 0, 0, 0);
