@@ -795,7 +795,8 @@ TEST_CASE("vulkan needs: the reason of a name that was not asked for") {
 TEST_CASE("vulkan needs: feature chains are merged") {
     VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     f2.features.samplerAnisotropy = VK_TRUE;
-    VkPhysicalDeviceVulkan13Features v13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, &f2};
+    VkPhysicalDeviceVulkan13Features v13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    v13.pNext = &f2;
     v13.dynamicRendering = VK_TRUE;
     f2.pNext = nullptr;
     vk::FeatureChain chain;
@@ -820,7 +821,8 @@ TEST_CASE("vulkan needs: feature chains are merged") {
     // The 1.2 structure arrives later and takes the old one in; the same type again only adds.
     VkPhysicalDeviceDescriptorIndexingFeatures indexing{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES};
     indexing.runtimeDescriptorArray = VK_TRUE;
-    VkPhysicalDeviceVulkan12Features v12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &indexing};
+    VkPhysicalDeviceVulkan12Features v12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    v12.pNext = &indexing;
     v12.timelineSemaphore = VK_TRUE;
     REQUIRE(chain.add(&v12).empty());
     want.pop_back();

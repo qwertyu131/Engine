@@ -1071,7 +1071,11 @@ TEST_SUITE("renderer.upscaler_sdks") {
 template <up::Kind K>
 constexpr up::Provider absentProvider() {
     return {.kind = K,
-            .probe = [](eng::rhi::IDevice&, const up::Options&) { return up::Status{.reason = up::reason::builtWithout(K)}; },
+            .probe = [](eng::rhi::IDevice&, const up::Options&) {
+                up::Status s;
+                s.reason = up::reason::builtWithout(K);
+                return s;
+            },
             .create = [](eng::rhi::IDevice&, const up::Options&) -> eng::Result<std::unique_ptr<up::IUpscaler>> {
                 return std::unexpected(eng::Error{2, up::reason::builtWithout(K)});
             },
