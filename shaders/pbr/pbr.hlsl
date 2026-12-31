@@ -16,6 +16,7 @@
 // diffuse_btdf).
 // Plan F8 Task 7: x FG_INSTANCED (key INST, bindings.hlsli OBJECT_WORLD): the vertex stage only.
 // Plan F10 Task 5: PACKED_MATERIAL_TEXTURES (material_slots.hlsli), a define of the web targets, not an axis.
+// Plan F10 Task 14b: SINGLE_LIGHTING_COPY, the same kind of define: PSMain calls litColor once.
 // alphaMode, double-sided, texture-coordinate sets and KHR_texture_transform are uniforms
 // (Material cbuffer), not defines, to stay within K-A's <= 64 variants per backend.
 #include "../common/bindings.hlsli"
@@ -455,6 +456,8 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
     // getIorInfo: f0_dielectric = vec3(pow((u_Ior - 1.0) / (u_Ior + 1.0), 2.0)). A uniform branch with the lighting in
     // both arms: the arm without the extension passes the constant, so its code (and every F2-F5 render) stays as the
     // compiler folded it before (a variable f0 changed the FXC result of TextureCoordinateTest).
+    // The web targets have no such older renders, and there the second copy of the light and shadow loops more than doubles the
+    // link time (WebGL2 in Firefox: 8 to 12 s against 3 s, plan F10 Task 14): one copy with a variable f0.
 #if FG_CLEARCOAT_SHEEN_SPEC || FG_TRANSMISSION_VOLUME
     float3 ccWeight = float3(0.0, 0.0, 0.0); // clearcoatFactor * clearcoatFresnel (plan F6 Task 5)
     color = extColor(input, n, t, b, ng, v, baseColor.rgb, metallic, perceptualRoughness, ao,
@@ -465,6 +468,14 @@ float4 PSMain(VSOutput input, bool frontFacing : SV_IsFrontFace) : SV_Target0
                      transSamples,
 #endif
                      ccWeight);
+#elif SINGLE_LIGHTING_COPY
+    float3 f0Dielectric = float3(0.04, 0.04, 0.04);
+    if (materialFlags2.x != 0u)
+    {
+        const float ior = extParams0.y;
+        f0Dielectric = pow((ior - 1.0) / (ior + 1.0), 2.0).xxx;
+    }
+    color = litColor(input, n, ng, v, baseColor.rgb, metallic, perceptualRoughness, ao, f0Dielectric);
 #else
     [branch] if (materialFlags2.x != 0u)
     {
