@@ -652,6 +652,19 @@ TEST_CASE("switches: each step acts alone") {
         MESSAGE("gaps ", before.gap, " -> ", on.gap, " dB, bursts ", before.speech, " -> ", on.speech, " dB");
         CHECK(before.gap - on.gap >= 10);
         CHECK(std::abs(before.speech - on.speech) < 2);
+        size_t best = 0; // how much later the processed signal is
+        double most = 0;
+        for (size_t late = 0; late <= 1024; ++late) {
+            double same = 0;
+            for (size_t i = 8 * kRate; i < 10 * kRate; ++i) {
+                same += static_cast<double>(live.out[i]) * live.in[i - late];
+            }
+            if (same > most) {
+                most = same;
+                best = late;
+            }
+        }
+        CHECK(best == voiceBlockFrames(kRate)); // docs/audio.md says so
         CHECK(live.untouched(0, 4));
         CHECK(live.untouched(12.1, 14.4));
     }
@@ -745,11 +758,16 @@ TEST_CASE("threads: switches while the devices run; the frames stay in order" * 
         const auto path = newWav();
         REQUIRE(mic.startRecording({.path = path, .format = SampleFormat::Float32}));
         std::atomic<bool> stop{false};
-        std::atomic<size_t> fed{0};
+        std::atomic<size_t> fed{0}, processed{0};
         std::thread input([&, fake = fake] {
-            for (size_t at = 0; !stop; at = (at + 480) % signal.size()) {
-                fake->feed(std::span(signal).subspan(at, 480));
-                fed += 480;
+            for (size_t at = 0; !stop;) {
+                // Many times faster than a real microphone, but at most half a second ahead: the test is about the order, and a
+                // sanitizer makes the processing slow.
+                if (fed - processed < kRate / 2) {
+                    fake->feed(std::span(signal).subspan(at, 480));
+                    fed += 480;
+                    at = (at + 480) % signal.size();
+                }
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
         });
@@ -761,10 +779,12 @@ TEST_CASE("threads: switches while the devices run; the frames stay in order" * 
         });
         std::mt19937 random(static_cast<uint32_t>(round));
         bool ok = true;
+        std::vector<float> buffer(kRate);
         for (int i = 0; i < 60; ++i) {
             const auto bits = random();
             ok = ok && mic.setProcessing({(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0}).has_value();
             audio->update(0.005);
+            processed += mic.read(buffer);
             std::this_thread::sleep_for(std::chrono::milliseconds(random() % 12));
         }
         ok = ok && mic.setProcessing({}).has_value();
@@ -773,6 +793,7 @@ TEST_CASE("threads: switches while the devices run; the frames stay in order" * 
         const size_t off = fed;
         const auto start = std::chrono::steady_clock::now();
         while (fed < off + kRate && std::chrono::steady_clock::now() - start < std::chrono::seconds(60)) {
+            processed += mic.read(buffer);
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         stop = true;

@@ -456,6 +456,32 @@ TEST_CASE("switches faster than the crossfade, on a moving sound: no click, noth
     CHECK(testLogLinesInCallback() == 0);
 }
 
+TEST_CASE("on again before the crossfade to the pan is over") {
+    hrtfOn();
+    auto audio = offline();
+    const auto voice = audio->play(makePcm(*audio, sine(200, kRate, 0.5f)), {.loop = true, .spatial = at(kRight)});
+    REQUIRE(voice);
+    std::vector<float> all;
+    const auto run = [&](uint32_t blocks) {
+        for (; blocks > 0; --blocks) {
+            audio->update(128.0 / kRate);
+            const auto out = renderFrames(*audio, 128);
+            all.insert(all.end(), out.begin(), out.end());
+        }
+    };
+    run(20);
+    for (uint32_t i = 0; i < 60; ++i) { // off and on after 1 to 5 blocks, then on for 1 to 12
+        setCVar("au.Hrtf.Enable", "0");
+        run(1 + i % 5);
+        setCVar("au.Hrtf.Enable", "1");
+        run(1 + i % 12);
+    }
+    const Ears e = ears(all);
+    MESSAGE("largest step ", largestStep(e.left), " and ", largestStep(e.right));
+    CHECK(largestStep(e.left) <= 0.1f);
+    CHECK(largestStep(e.right) <= 0.1f);
+}
+
 TEST_CASE("pause and resume inside a block: no click, and nothing old after the resume") {
     hrtfOn();
     for (const uint32_t rate : {44100u, 48000u, 24000u}) { // the 10 ms of a pause end after 57, 96 and 112 frames of a block

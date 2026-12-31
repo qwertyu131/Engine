@@ -83,7 +83,8 @@ the browser does it, and the option changes nothing. Without a wish the samples 
 The option decides only whether the code is in the program. Each step is turned on and off while the microphone is open, by
 `Capture::setProcessing` or its cvar, and leaves the others as they are: the gain keeps its level when noise suppression comes and
 goes. A step fades in over one block, two blocks after the call, and fades out over the next block; with all three off the samples pass
-unchanged again. In a program without the code `setProcessing` with a wish is an error (exit code 3) and the cvars `au.Mic.*` do not exist.
+unchanged again. With echo cancellation or noise suppression the signal is one block (about 11 ms at 48 kHz) later than without; the
+crossfade hides that, and the number of frames stays the same. So at such a switch about 11 ms of sound come twice, or are left out. In a program without the code `setProcessing` with a wish is an error (exit code 3) and the cvars `au.Mic.*` do not exist.
 
 - It works on blocks of 8 to 16 ms (512 frames at 48 kHz) on a thread of its own, never in a callback. `read`, the level, a recording
   and the monitor all get the processed signal, about 30 ms later than without. Less than one block at the end of a capture or a
@@ -107,7 +108,7 @@ measured human head and its ears instead of the pan, so that with headphones it 
 It is for headphones: with loudspeakers leave it off. The web build has no HRTF.
 
 - The `au.Hrtf.MaxVoices` loudest real 3D voices have it, the others are panned as before. 2D sounds never change.
-- Both cvars are live: `au.Hrtf.Enable` can be changed while sounds play. A voice moves between pan and HRTF in 10 ms, without a click,
+- Both cvars are live: `au.Hrtf.Enable` can be changed while sounds play. A voice moves to the pan in 10 ms and to HRTF in 18 ms, without a click,
   and goes on where it is. A voice that is paused leaves nothing behind that would be heard at the resume.
 - It needs two output channels and a rate of 24000, 44100 or 48000 Hz; otherwise there is one warning in the log and all is panned.
 - The first 3D sound after it is turned on takes about 16 ms longer to start (the HRTF is loaded); each voice costs about 0.5 % of the time
