@@ -60,6 +60,7 @@ void compileAndValidate(const fs::path& src, Target target, DxbcPath dxbcPath = 
     }
 }
 
+#ifdef _WIN32 // for the web targets
 // compile() + validate() of one entry with its reflection as a struct (plan F10). `file` is relative to the repository.
 struct GlslUnitRow {
     std::string uniform;
@@ -140,6 +141,7 @@ size_t count(const std::string& text, const std::string& what) {
 
 const std::string kGlslFixture = "tests/unit/shaderc/data/glsl_bindings.hlsl";
 const std::string kSamplingFixture = "tests/unit/shaderc/data/sampling_types.hlsl";
+#endif
 
 } // namespace
 

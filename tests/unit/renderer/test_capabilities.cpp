@@ -601,7 +601,8 @@ TEST_CASE("plan F11 Task 5: the smallest Vulkan 1.1 device: what falls back name
     expectRow(rows, "1.1", "KHR_materials_clearcoat", FeatureState::Fallback, "base PBR: LAYER group dropped (24 textures > 16)");
     REQUIRE(row(rows, "KHR_materials_transmission") != nullptr);
     CHECK(stateName(row(rows, "KHR_materials_transmission")->state) == "On"); // exactly 16 textures
-    expectRow(rows, "1.1", "KHR_gaussian_splatting", FeatureState::Fallback, "CPU sort");
+    expectRow(rows, "1.1", "KHR_gaussian_splatting", FeatureState::Fallback,
+              "CPU sort: no compute shaders");
     u.materialExtensions = {kExtClearcoat | kExtTransmission};
     expectRow(resolve(c, &u), "1.1", "KHR_materials_clearcoat", FeatureState::Fallback,
               "base PBR: LAYER group dropped (30 textures > 16)");
@@ -615,7 +616,7 @@ TEST_CASE("plan F11 Task 5: the smallest Vulkan 1.1 device: what falls back name
     // The GPU sort needs 7 storage buffers and compute; one of them missing is enough.
     CHECK(eng::renderer::splatGpuSort(caps().t2));
     eng::rhi::DeviceCaps six = caps().t2, noCompute = caps().t2;
-    six.maxBindingsPerStage.storage = 6;
+    six.maxStorageBuffers.compute = 6;
     noCompute.computeShaders = false;
     CHECK_FALSE(eng::renderer::splatGpuSort(six));
     CHECK_FALSE(eng::renderer::splatGpuSort(noCompute));
@@ -1131,7 +1132,7 @@ TEST_CASE("capability rows of a minimum GLES 3.2 device") {
     expectRow(t, "device", "EXT_mesh_gpu_instancing", FeatureState::Fallback,
               "per-instance draws: no vertex storage buffers");
     expectRow(t, "device", "KHR_gaussian_splatting", FeatureState::Fallback,
-              "CPU sort: 4 storage buffers per compute stage, 7 needed");
+              "CPU sort: no compute shaders");
     // 4 storage buffers in the fragment stage are enough for the 3 of the clustered lights.
     expectRow(t, "device", "clustered lighting", FeatureState::On, "16 x 9 x 24 clusters, <= 1024 lights");
     // A scene: the CPU sort has the budget of the CPU sort on T0.

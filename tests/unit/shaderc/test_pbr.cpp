@@ -341,6 +341,7 @@ TEST_CASE("pbr: LAYER1 and TRANS1 differ from base (GLSL ES: both rejected, too 
     }
 }
 
+#ifdef _WIN32 // the web targets and DXBC, to the end of the file
 // Plan F10 Task 5, shaders/pbr/material_slots.hlsli: 20 material textures through 8 (texture, sampler) pairs, three lookup
 // tables in one texture. Section 1.4 of the plan has the unit budget.
 TEST_CASE("pbr: packed material slots fit 16 texture units, each pair read with its own sampler and explicit gradients") {
@@ -420,7 +421,6 @@ TEST_CASE("pbr: packed material slots fit 16 texture units, each pair read with 
     CHECK_FALSE(compile(packed(Target::WGSL, 1, "0", "0"), test::tools()).has_value()); // only for LAYER1 or TRANS1 (#error)
 }
 
-#ifdef _WIN32 // DXBC
 TEST_CASE("pbr: D3D11 VS -> PS signatures link on both DXBC paths; the default path is cross") {
     // Task 5 (docs/spikes/f01-shader-pipeline.md): without -fspv-preserve-interface the cross path drops
     // the PS inputs an FG_UNLIT=1 pixel shader does not read, and FXC re-packs the rest from register 0;

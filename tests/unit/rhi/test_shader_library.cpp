@@ -364,6 +364,7 @@ TEST_CASE("reflection: a stored F8 file without the web fields loads with the de
     }
 }
 
+#ifdef ENG_TEST_WGSL_REFLECTION // only Windows compiles wgsl
 // The words that shaderc writes are the words that the parser knows: the reflection of shaders/pbr/pbr.hlsl PSMain that this
 // build compiled for wgsl (tests/unit/CMakeLists.txt).
 TEST_CASE("reflection: what shaderc writes for wgsl has the types of every texture and sampler (plan F10 Task 4)") {
@@ -393,6 +394,7 @@ TEST_CASE("reflection: what shaderc writes for wgsl has the types of every textu
         CHECK(x.binding == x.index);
     }
 }
+#endif
 
 TEST_CASE("a backend that is not in the build is exit 3 (plan F10 Task 2)") {
     for (const Backend b : {Backend::GLES, Backend::WebGPU}) {

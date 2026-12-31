@@ -291,11 +291,16 @@ endif()
 if(TARGET shaders)
     # Plan F10 Task 2: no change may touch an existing shader output. Reads the library that the `shaders` step made. After a
     # wanted change of a shader: shader_digest.py --write (plan F10, section 3, says from which tree). The ASan build
-    # compiles no shader library.
-    if(NOT ENG_ASAN)
+    # compiles no shader library, a build with ENG_PREBUILT_SHADER_DIR has one that another build made.
+    if(ENG_BUILD_SHADERC AND NOT ENG_ASAN)
+        if(WIN32)
+            set(digest_targets "spirv,dxbc,dxil")
+        else()
+            set(digest_targets "spirv")
+        endif()
         add_test(NAME shaders.digest
                  COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/shader_digest.py" --dir "${ENG_SHADER_LIB_DIR}"
-                         --check "${PROJECT_SOURCE_DIR}/tests/golden/f10/shader_digest.json")
+                         --targets "${digest_targets}" --check "${PROJECT_SOURCE_DIR}/tests/golden/f10/shader_digest.json")
     endif()
 
     # RHI-only test shaders (plan F4 Task 3: test_dynamic_buffer), outside shaders/library.json so the engine library's
@@ -317,17 +322,20 @@ if(TARGET shaders)
             WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
             COMMENT "Compiling RHI test shaders (tests/unit/rhi/shaders/library.json -> ${ENG_RHI_TEST_SHADER_DIR})"
             VERBATIM)
-        # Plan F10 Task 4: one real wgsl reflection for test_shader_library.cpp, also without ENG_WEB_SHADERS.
-        set(ENG_WGSL_TEST_DIR "${CMAKE_BINARY_DIR}/shaders_wgsl_test")
-        set(ENG_WGSL_TEST_REFLECTION "${ENG_WGSL_TEST_DIR}/pbr.PSMain.wgsl.refl.json")
-        add_custom_command(
-            OUTPUT "${ENG_WGSL_TEST_REFLECTION}"
-            COMMAND "$<TARGET_FILE:shaderc>" compile --src "${PROJECT_SOURCE_DIR}/shaders/pbr/pbr.hlsl" --entry PSMain --stage fs
-                    --target wgsl --define TIER=1 --out "${ENG_WGSL_TEST_DIR}"
-            DEPENDS shaderc ${ENG_SHADER_INPUTS}
-            COMMENT "Compiling pbr PSMain for wgsl (${ENG_WGSL_TEST_REFLECTION})"
-            VERBATIM)
-        add_custom_target(rhi_test_shaders DEPENDS "${ENG_RHI_TEST_SHADER_DIR}/.stamp" "${ENG_WGSL_TEST_REFLECTION}")
+        # Plan F10 Task 4: one real wgsl reflection for test_shader_library.cpp, also without ENG_WEB_SHADERS. Tint is there on
+        # Windows only (tools/shaderc hostTargetError).
+        if(WIN32)
+            set(ENG_WGSL_TEST_DIR "${CMAKE_BINARY_DIR}/shaders_wgsl_test")
+            set(ENG_WGSL_TEST_REFLECTION "${ENG_WGSL_TEST_DIR}/pbr.PSMain.wgsl.refl.json")
+            add_custom_command(
+                OUTPUT "${ENG_WGSL_TEST_REFLECTION}"
+                COMMAND "$<TARGET_FILE:shaderc>" compile --src "${PROJECT_SOURCE_DIR}/shaders/pbr/pbr.hlsl" --entry PSMain --stage fs
+                        --target wgsl --define TIER=1 --out "${ENG_WGSL_TEST_DIR}"
+                DEPENDS shaderc ${ENG_SHADER_INPUTS}
+                COMMENT "Compiling pbr PSMain for wgsl (${ENG_WGSL_TEST_REFLECTION})"
+                VERBATIM)
+        endif()
+        add_custom_target(rhi_test_shaders DEPENDS "${ENG_RHI_TEST_SHADER_DIR}/.stamp" ${ENG_WGSL_TEST_REFLECTION})
     endif()
 endif()
 
@@ -366,7 +374,7 @@ if(TARGET shaders OR EMSCRIPTEN)
     endif()
     target_compile_definitions(rhi_unit_tests PRIVATE ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
         ENG_TEST_RHI_SHADER_DIR="${ENG_RHI_TEST_SHADER_DIR}"
-        ENG_TEST_WGSL_REFLECTION="${ENG_WGSL_TEST_REFLECTION}"
+        "$<$<BOOL:${ENG_WGSL_TEST_REFLECTION}>:ENG_TEST_WGSL_REFLECTION=\"${ENG_WGSL_TEST_REFLECTION}\">"
         ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
         ENG_TEST_RHI_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/rhi/data"
         ENG_TEST_CAPS_DIR="${PROJECT_SOURCE_DIR}/docs/caps")

@@ -139,7 +139,7 @@ elseif(ENG_PREBUILT_SHADER_DIR) # plan F11 Task 4: a target system without a sha
     add_custom_target(shaders)
 endif()
 add_subdirectory(apps/headless)
-if(TARGET engine_platform) # a window: Windows, or Linux with the window libraries (plan F12 Task 9)
+if(TARGET engine_platform AND NOT ANDROID) # a window: Windows, or Linux with the window libraries (plan F12 Task 9)
     add_subdirectory(apps/viewer)
 endif()
 if(ANDROID)
