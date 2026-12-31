@@ -38,3 +38,4 @@ headless.cli.restart_pending
 headless.cli.ini_unknown_cvar
 headless.cli.bench_reference
 headless.cli.autodetect
+headless.cli.instantiate_stats

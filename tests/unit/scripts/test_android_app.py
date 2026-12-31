@@ -59,7 +59,7 @@ class ApkTest(unittest.TestCase):
         self.calls = []
 
     def run_tool(self, args, **_):
-        name = Path(args[0]).name
+        name = Path(args[0]).name.removesuffix(".bat")  # d8 on Windows
         self.calls.append(name)
         if name == "aapt2" and args[1] == "link":
             with zipfile.ZipFile(args[args.index("-o") + 1], "w") as z:
