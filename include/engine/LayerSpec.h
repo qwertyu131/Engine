@@ -14,6 +14,7 @@
 
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <expected>
 #include <format>
 #include <string>
@@ -21,6 +22,12 @@
 #include <system_error>
 #include <tuple>
 #include <vector>
+
+#if defined(__APPLE__)
+#include <xlocale.h>
+#else
+#include <locale.h>
+#endif
 
 namespace eng {
 
@@ -44,31 +51,56 @@ inline bool isIndex(std::string_view v) {
     }
     return true;
 }
+
+// The whole of `s` as a number, as std::from_chars reads it, but without "inf" and "nan", which parseLayerSpec refuses anyway.
+// The locale of the process has no effect. false leaves `v` as it is.
+inline bool parseNumberFallback(std::string_view s, auto& v) {
+    if (s.starts_with('+') || s.find_first_not_of("0123456789.eE+-") != std::string_view::npos) {
+        return false;
+    }
+#if defined(_WIN32)
+    static const _locale_t c = _create_locale(LC_ALL, "C");
+#elif defined(__APPLE__)
+    const locale_t c = LC_C_LOCALE;
+#else
+    static const locale_t c = newlocale(LC_ALL_MASK, "C", locale_t{});
+#endif
+    const std::string text(s); // the functions of C need a terminator
+    char* end = nullptr;
+    auto n = v;
+    if constexpr (sizeof(v) == sizeof(float)) {
+#if defined(_WIN32)
+        n = _strtof_l(text.c_str(), &end, c);
+#else
+        n = strtof_l(text.c_str(), &end, c);
+#endif
+    } else {
+#if defined(_WIN32)
+        n = _strtod_l(text.c_str(), &end, c);
+#else
+        n = strtod_l(text.c_str(), &end, c);
+#endif
+    }
+    // A number that is too large gives infinity, and one that is too small zero although it has a digit other than 0.
+    const std::string_view digits = s.substr(0, s.find_first_of("eE"));
+    if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(n) ||
+        (n == 0 && digits.find_first_of("123456789") != std::string_view::npos)) {
+        return false;
+    }
+    v = n;
+    return true;
+}
 } // namespace layer_spec_detail
 
 // Parses one spec. The error is the message without the host's "--layer <n>: " prefix.
 inline std::expected<LayerSpec, std::string> parseLayerSpec(std::string_view spec) {
-    // The whole of `s` as a number: std::from_chars, or std::stod where the standard library has it only for integers (libc++
-    // of Xcode 16.4). std::stod reads the C locale of the process: "0.5" needs its decimal point to be '.' there.
+    // The whole of `s` as a number. libc++ of Xcode 16.4 has std::from_chars only for integers.
     const auto parseNumber = [](std::string_view s, auto& v) {
         if constexpr (requires { std::from_chars(s.data(), s.data(), v); }) {
             const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
             return !s.empty() && ec == std::errc() && p == s.data() + s.size();
         } else {
-            if (s.starts_with('+') || s.find_first_not_of("0123456789.eE+-") != std::string_view::npos) {
-                return false;
-            }
-            try {
-                size_t used = 0;
-                if constexpr (sizeof(v) == sizeof(float)) {
-                    v = std::stof(std::string(s), &used);
-                } else {
-                    v = std::stod(std::string(s), &used);
-                }
-                return used == s.size();
-            } catch (...) { // no number, or out of range
-                return false;
-            }
+            return layer_spec_detail::parseNumberFallback(s, v);
         }
     };
     LayerSpec out;

@@ -73,6 +73,12 @@ No declaration changed.
 | `r.Upscaler.Mode=MetalFX` has an effect on Metal; elsewhere it stays off with the same reason. `UpscalerInfo::provider` is "MetalFX temporal" or "MetalFX spatial" | the framework is part of macOS and iOS (docs/upscalers.md, "MetalFX") |
 | the capability row "upscaler" can be FALLBACK | a device without the temporal scaler gets the spatial one, which scales the output of TAA |
 
+### F13 Task 12: numbers of `--layer`
+
+| Change | Why |
+|---|---|
+| `LayerSpec.h`: on a standard library without `std::from_chars` for floating point (Xcode 16.4) `parseLayerSpec` reads numbers with `strtod_l` in the C locale (`layer_spec_detail::parseNumberFallback`) | a host with a decimal comma got `time=0.5` refused there. Nothing changes on the other systems |
+
 ### F9 Task 8: `r.Upscaler.Mode`
 
 | Change | Why |

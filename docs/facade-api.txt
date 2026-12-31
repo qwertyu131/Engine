@@ -141,6 +141,7 @@ eng::PickHit: float distance = 0.0f;
 #include <engine/Renderer.h>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <expected>
 #include <format>
 #include <string>
@@ -148,6 +149,11 @@ eng::PickHit: float distance = 0.0f;
 #include <system_error>
 #include <tuple>
 #include <vector>
+#if defined(__APPLE__)
+#include <xlocale.h>
+#else
+#include <locale.h>
+#endif
 eng: struct LayerSpec
 eng::LayerSpec: std::string anim;
 eng::LayerSpec: double time = 0.0;
@@ -155,6 +161,7 @@ eng::LayerSpec: float weight = 1.0f;
 eng::LayerSpec: bool loop = true;
 eng::LayerSpec: std::vector<std::string> roots, excludes;
 eng::layer_spec_detail: inline bool isIndex(std::string_view v);
+eng::layer_spec_detail: inline bool parseNumberFallback(std::string_view s, auto& v);
 eng: inline std::expected<LayerSpec, std::string> parseLayerSpec(std::string_view spec);
 eng: inline std::expected<AnimationLayer, std::string> resolveLayerSpec(const Renderer& renderer, SceneHandle scene, const LayerSpec& spec);
 [engine/Renderer.h]
