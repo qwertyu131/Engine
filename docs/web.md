@@ -1,8 +1,10 @@
 # Web build
 
 The engine libraries compile to WebAssembly with a pinned Emscripten (plan F10 Task 11). The WebGPU and the
-WebGL2 backend run in Firefox (their tests, Task 12b), and `headless` renders there with WebGPU (Tasks 13 and 15). Open: the
-renderer on WebGL2 (13-G, 14) and the browser viewer (Task 16).
+WebGL2 backend run in Firefox (their tests, Task 12b), and `headless` renders there with WebGPU (Tasks 13 and 15). The
+renderer runs natively on OpenGL ES 3.2 and on 3.0, the version of WebGL2 (Task 13-G: `headless --backend gles --gles-version 300`),
+and `headless --backend webgl2` renders in Firefox.
+Open: the materials on WebGL2 (Task 14) and the browser viewer (Task 16).
 
 ## Tools
 
@@ -135,7 +137,7 @@ prints them at its start; the table is `kNotRun` in `tests/unit/rhi/test_main.cp
 |---|---|
 | `test_compute.cpp`, 7 cases: `compute: a dispatch with allocTransient uniforms`, `compute: a draw's vertex stage reads`, `compute probe`, `premultiplied blending`, three `compute errors` | compute shaders and storage buffers need OpenGL ES 3.2. Blending has the case `gles: straight and premultiplied blending` |
 | `test_dynamic_buffer.cpp`, 2 cases: `dynamic buffers`, `updateBuffer contract` | the shader reads a storage buffer. `gles: transient ranges and the copies of dynamic buffers` and `gles: updateBuffer outside a frame` cover the rest |
-| `gles es320 caps follow the queried limits` | for OpenGL ES 3.2 |
+| `gles es320 caps`, 3 cases | for OpenGL ES 3.2 |
 | `gles: a texture that has the GL name of a destroyed one` | Emscripten never gives a name out again, so the case would show nothing |
 | `gles: a window that has another size than the swapchain` | the swapchain sets the size of its canvas |
 | `gles: two windows` | a WebGL2 context belongs to one canvas |
@@ -165,7 +167,7 @@ python scripts/run_medium.py --timeout 7200 --temp build/f10/tmp -- python scrip
 `--mirror webgpu` and `--mirror webgl2` render the cases of a phase with `headless` of the web build (`--web-build-dir`, default
 `build/web-<backend>`) and compare each with the accepted D3D11 render of the host build. The rules are in the docstring of
 `scripts/run_golden.py`, "Web mirrors"; the bounds are in `tests/golden/f10/mirror_<backend>.json`. f02 passes with
-`webgpu`; the other phases wait for plan F10 Tasks 14 and 17, and `webgl2` for the renderer on GLES (13-G, 14).
+`webgpu`; the other phases wait for plan F10 Tasks 14 and 17, and `webgl2` too (its bounds: Task 17).
 
 `tools/webtest/webheadless.mjs` is the program behind it. It takes the arguments of `headless`, writes the same files and has the
 same exit codes:
