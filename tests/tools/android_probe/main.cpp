@@ -244,6 +244,35 @@ int vulkanSurface(Json j) {
     return j.done(0);
 }
 
+// The encoding of a window's framebuffer: what was asked for, and what GL says (0x2601 linear, 0x8C40 sRGB).
+void glesWindow(Json& j, EGLDisplay d, EGLConfig config, EGLContext c) {
+    for (const bool srgb : {false, true}) {
+        AImageReader* reader = nullptr;
+        ANativeWindow* window = nullptr;
+        const char* const key = srgb ? "windowSrgb" : "windowLinear";
+        if (AImageReader_newWithUsage(64, 32, AIMAGE_FORMAT_RGBA_8888, AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER, 3, &reader) != AMEDIA_OK ||
+            AImageReader_getWindow(reader, &window) != AMEDIA_OK) {
+            j.str(key, "no AImageReader window");
+            continue;
+        }
+        const EGLint sa[] = {0x309D /* EGL_GL_COLORSPACE_KHR */, 0x3089 /* EGL_GL_COLORSPACE_SRGB_KHR */, EGL_NONE};
+        EGLSurface s = eglCreateWindowSurface(d, config, window, srgb ? sa : nullptr);
+        if (s == EGL_NO_SURFACE || !eglMakeCurrent(d, s, s, c)) {
+            j.str(key, "no surface, EGL error " + std::to_string(eglGetError()));
+            continue;
+        }
+        EGLint width = 0, height = 0;
+        eglQuerySurface(d, s, EGL_WIDTH, &width);
+        eglQuerySurface(d, s, EGL_HEIGHT, &height);
+        GLint encoding = -1;
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_BACK, GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING, &encoding);
+        const GLenum error = glGetError();
+        const bool swapped = eglSwapBuffers(d, s) == EGL_TRUE;
+        j.str(key, std::to_string(width) + "x" + std::to_string(height) + ", encoding " + std::to_string(encoding) + ", GL error " +
+                       std::to_string(error) + ", swap " + (swapped ? "ok" : "EGL error " + std::to_string(eglGetError())));
+    }
+}
+
 int gles(Json j) {
     EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     EGLint major = 0, minor = 0;
@@ -286,6 +315,7 @@ int gles(Json j) {
         while (glGetError() != GL_NO_ERROR) {
         }
         j.str("extensions", text(GL_EXTENSIONS));
+        glesWindow(j, d, config, c);
         return j.done(0); // the highest version that works
     }
     return j.fail("no ES 3 context");

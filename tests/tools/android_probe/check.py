@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs android_probe on the device and collects its answers, or checks a collected file (plan F11 Task 2).
 
-    python3 tests/tools/android_probe/check.py --run <android_probe> --out probe.json
+    python3 tests/tools/android_probe/check.py --run <android_probe> --out probe.json [--only gles]
     python3 tests/tools/android_probe/check.py probe.json --require vulkan.device,vulkan.layer,gles
 
 Exit code of a check: 0 = every required answer is there without an error, 1 = not, 2 = usage.
@@ -25,12 +25,12 @@ def missing(answers, required):
     return out
 
 
-def collect(program):
+def collect(program, checks):
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
     import android_run
     device = android_run.Device(android_run.find_adb())
     answers = {}
-    for name in CHECKS:
+    for name in checks:
         code, text = device.run(program, [name], timeout=120)
         try:
             answers[name] = json.loads(text)
@@ -45,9 +45,10 @@ def main(argv):
     ap.add_argument("--require", default="")
     ap.add_argument("--run")
     ap.add_argument("--out")
+    ap.add_argument("--only", choices=CHECKS)
     o = ap.parse_args(argv)
     if o.run and o.out:
-        Path(o.out).write_text(json.dumps(collect(o.run), indent=1) + "\n", encoding="utf-8")
+        Path(o.out).write_text(json.dumps(collect(o.run, [o.only] if o.only else CHECKS), indent=1) + "\n", encoding="utf-8")
         return 0
     if not o.file:
         ap.error("a file, or --run and --out")

@@ -52,6 +52,18 @@
       "cacheVariables": { "ANDROID_ABI": "x86_64" }
     },
     {
+      "name": "android-gles",
+      "displayName": "Android arm64-v8a, OpenGL ES (NDK r29, ANDROID_NDK_ROOT)",
+      "inherits": "android-vulkan",
+      "cacheVariables": { "ENG_RHI_VULKAN": "OFF" }
+    },
+    {
+      "name": "android-gles-x64",
+      "displayName": "Android x86_64 (emulator), OpenGL ES (NDK r29, ANDROID_NDK_ROOT)",
+      "inherits": "android-vulkan-x64",
+      "cacheVariables": { "ENG_RHI_VULKAN": "OFF" }
+    },
+    {
       "name": "web",
       "hidden": true,
       "inherits": "base",
@@ -78,6 +90,8 @@
     { "name": "macos-clang", "configurePreset": "macos-clang" },
     { "name": "android-vulkan", "configurePreset": "android-vulkan" },
     { "name": "android-vulkan-x64", "configurePreset": "android-vulkan-x64" },
+    { "name": "android-gles", "configurePreset": "android-gles" },
+    { "name": "android-gles-x64", "configurePreset": "android-gles-x64" },
     { "name": "web-webgpu", "configurePreset": "web-webgpu" },
     { "name": "web-webgl2", "configurePreset": "web-webgl2" }
   ],

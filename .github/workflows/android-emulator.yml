@@ -273,6 +273,20 @@ jobs:
         run: |
           python3 tests/tools/android_probe/check.py --run build/android-probe/android_probe --out probe.json
           cat probe.json
+          adb shell 'ls /vendor/lib64/egl /system/lib64/egl /system/lib64 2>/dev/null | grep -iE "egl|gles|angle"; getprop | grep -iE "egl|angle|gltransport"' | tee egl.txt
+          adb shell setprop persist.graphics.egl angle # the guest's own ANGLE, on its Vulkan driver
+          python3 tests/tools/android_probe/check.py --run build/android-probe/android_probe --only gles --out probe-angle.json || true
+          adb shell "setprop persist.graphics.egl ''"
+          python3 - <<'EOF'
+          import json, sys
+          sys.path.insert(0, "scripts/ci")
+          import android_app
+          android_app.annotate("notice", "EGL of the emulator", open("egl.txt").read())
+          for name in ("probe.json", "probe-angle.json"):
+              text = json.dumps(json.load(open(name))["gles"])
+              for i in range(0, len(text), 3500):
+                  android_app.annotate("notice", f"OpenGL ES, {name}, part {i // 3500 + 1}", text[i:i + 3500])
+          EOF
       - name: The engine's own capabilities report
         if: ${{ !cancelled() && hashFiles('probe.json') != '' }}
         run: |
@@ -300,6 +314,7 @@ jobs:
           name: android-emulator
           path: |
             probe.json
+            probe-angle.json
             caps.json
             android-smoke
             android-app
