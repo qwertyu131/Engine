@@ -8,8 +8,10 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -156,13 +158,27 @@ TEST_CASE("12 frames, 2 in flight, every one with an image") {
     CAMetalLayer* layer = [CAMetalLayer layer];
     const SwapchainHandle sc = must(dev->createSwapchain(descOf(layer, 64, 48)));
     int images = 0;
+    std::vector<double> times; // gpuFrameMs() after each frame that has ended
     for (int i = 0; i < 12; ++i) {
-        images += clearBackBuffer(*dev, dev->beginFrame(), sc) ? 1 : 0;
+        ICommandList& cl = dev->beginFrame();
+        if (i >= 2) {
+            times.push_back(dev->gpuFrameMs());
+        }
+        images += clearBackBuffer(*dev, cl, sc) ? 1 : 0;
         must(dev->present(sc));
     }
     CHECK(images == 12);
     must(dev->submitAndWait());
-    CHECK(dev->gpuFrameMs() > 0.0);
+    times.push_back(dev->gpuFrameMs());
+    // The paravirtual device gave the time 0 for one such small frame in run 53038417508. So every time is at least 0, and some
+    // frame has a longer one.
+    std::string text;
+    for (const double ms : times) {
+        text += std::format("{:.4f} ", ms);
+        CHECK(ms >= 0.0);
+    }
+    MESSAGE("gpuFrameMs of the frames: ", text);
+    CHECK(*std::ranges::max_element(times) > 0.0);
     CHECK(dev->validationErrorCount() == 0);
 }
 
