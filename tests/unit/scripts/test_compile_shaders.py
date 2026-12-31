@@ -432,15 +432,16 @@ class LibraryTest(unittest.TestCase):
         web = {"glsl-es300", "glsl-es320", "wgsl"}
         tier1 = {"compute_fill", "compute_probe", "buffer_view", "dynamic_buffer"}
         one_backend = {"root_args", "sampler_tables", "stage_index"}  # D3D12, D3D12, Metal
+        native_code = {"foreign_test", "upscale_pattern"}  # plan F9: foreign libraries, which the web backends do not have
         seen = set()
         for folder in ("shaders/test", "tests/unit/rhi/shaders"):
             for file in (REPO / folder).glob("*.permutations.json"):
                 shader = file.name.removesuffix(".permutations.json")
                 seen.add(shader)
                 with self.subTest(shader=shader):
-                    want = set() if shader in one_backend else web - {"glsl-es300"} if shader in tier1 else web
+                    want = set() if shader in one_backend | native_code else web - {"glsl-es300"} if shader in tier1 else web
                     self.assertEqual(set(cs.load_permutations(file)["targets"]) & web, want)
-        self.assertLessEqual(tier1 | one_backend | {"triangle", "color_triangle", "textured", "skybox", "depth_sample"}, seen)
+        self.assertLessEqual(tier1 | one_backend | native_code | {"triangle", "color_triangle", "textured", "skybox", "depth_sample"}, seen)
 
     def test_tier0_variant_is_checked(self) -> None:
         base = json.loads((REPO / "shaders" / "test" / "color_triangle.permutations.json").read_text(encoding="utf-8"))
