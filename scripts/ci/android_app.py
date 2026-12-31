@@ -315,7 +315,7 @@ class Phone:
             if time.monotonic() > end:
                 self.picture("no-element")
                 raise Failed(f"nothing on the screen says {' or '.join(texts)}: " + ", ".join(
-                    t for t in re.findall(r'(?:text|content-desc)="([^"]+)"', xml)) + 
+                    t for t in re.findall(r'(?:text|content-desc)="([^"]+)"', xml)) +
                     f"; uiautomator: {xml[:300]}; focus: {focus.strip()}; buttons: {re.findall(r'viewer: button .*', self.log())[-2:]}")
             time.sleep(0.5)
 

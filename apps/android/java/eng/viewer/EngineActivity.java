@@ -46,9 +46,8 @@ public final class EngineActivity extends NativeActivity {
     private static native void insets(int left, int top, int right, int bottom, int buttons);
 
     private static final int PICK = 1;
-    private static final Uri DOWNLOADS =
-            DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download");
-    private static boolean picked; // the picker starts in Downloads once, then where the user left it
+    /** The picker starts where this file is: in Downloads, then at the last choice. Android 10 does not remember the place itself. */
+    private static Uri last = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download");
     private static int copies;
 
     private PopupWindow buttons;
@@ -148,9 +147,7 @@ public final class EngineActivity extends NativeActivity {
     private void pick() {
         // No type filter: most apps and drives do not know the type of a .glb file.
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-        if (!picked) {
-            intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, DOWNLOADS);
-        }
+        intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, last);
         try {
             startActivityForResult(intent, PICK);
         } catch (ActivityNotFoundException e) {
@@ -162,8 +159,8 @@ public final class EngineActivity extends NativeActivity {
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == PICK && result == RESULT_OK && data != null && data.getData() != null) {
-            picked = true;
-            open(data.getData());
+            last = data.getData();
+            open(last);
         }
     }
 
