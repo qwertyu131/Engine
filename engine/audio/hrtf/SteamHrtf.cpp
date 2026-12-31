@@ -67,7 +67,7 @@ public:
     Binaural(const Binaural&) = delete;
     Binaural& operator=(const Binaural&) = delete;
 
-    void reset() noexcept {
+    void reset() noexcept override {
         iplBinauralEffectReset(effect_);
         fresh_ = true;
     }

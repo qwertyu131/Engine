@@ -425,6 +425,83 @@ TEST_CASE("au.Hrtf.Enable is live: no click, no restart of the sound") {
     CHECK_FALSE(std::equal(all.begin() + 9600 + 2400, all.begin() + 9600 + 12000, panned.begin() + 9600 + 2400));
 }
 
+TEST_CASE("switches faster than the crossfade, on a moving sound: no click, nothing in the callback") {
+    hrtfOn();
+    auto [audio, fake] = make();
+    REQUIRE(audio);
+    const auto voice = audio->play(makePcm(*audio, sine(200, kRate, 0.5f)), {.loop = true, .spatial = at(kAhead)});
+    REQUIRE(voice);
+    std::vector<float> all;
+    {
+        const HeapWatch heap;
+        for (uint32_t block = 0; block < 750; ++block) {
+            const double angle = 2 * std::numbers::pi * block / 750;
+            CHECK(audio->setSpatial(*voice, at({static_cast<float>(2 * std::sin(angle)), 0, static_cast<float>(-2 * std::cos(angle))})));
+            if (block % 7 == 3) { // 18 ms; two of them share an update now and then
+                setCVar("au.Hrtf.Enable", block % 2 == 0 ? "1" : "0");
+            }
+            if (block % 5 != 0) {
+                audio->update(128.0 / kRate);
+            }
+            const std::vector<float> out = fake->pull(128);
+            all.insert(all.end(), out.begin(), out.end());
+        }
+        CHECK(heap.calls() == 0);
+    }
+    const Ears e = ears(all);
+    MESSAGE("largest step ", largestStep(e.left), " and ", largestStep(e.right));
+    CHECK(largestStep(e.left) <= 0.1f);
+    CHECK(largestStep(e.right) <= 0.1f);
+    CHECK(testAllocationsInCallback() == 0);
+    CHECK(testLogLinesInCallback() == 0);
+}
+
+TEST_CASE("pause and resume inside a block: no click, and nothing old after the resume") {
+    hrtfOn();
+    for (const uint32_t rate : {44100u, 48000u, 24000u}) { // the 10 ms of a pause end after 57, 96 and 112 frames of a block
+        CAPTURE(rate);
+        auto audio = offline(rate);
+        // A low tone, then from frame `rate` on silence: what is heard after a seek there is old.
+        std::vector<float> sound(3 * rate);
+        for (size_t i = 0; i < rate; ++i) {
+            sound[i] = static_cast<float>(0.5 * std::cos(2 * std::numbers::pi * 100 * static_cast<double>(i) / rate));
+        }
+        const auto voice = audio->play(makePcm(*audio, sound, 1, rate), {.fadeInSeconds = 0.01f, .spatial = at(kRight)});
+        REQUIRE(voice);
+        std::vector<float> all;
+        const HeapWatch heap;
+        const auto run = [&](size_t frames) {
+            audio->update(0.01);
+            const auto out = renderFrames(*audio, frames);
+            all.insert(all.end(), out.begin(), out.end());
+            return ears(out);
+        };
+        run(1280);
+        for (int i = 0; i < 12; ++i) { // at other places of the wave
+            REQUIRE(audio->setPaused(*voice, true));
+            run(1280);
+            CHECK(energy(run(256).right) == 0);
+            REQUIRE(audio->setPaused(*voice, false));
+            run(static_cast<size_t>(128) * (5 + i));
+        }
+        const Ears e = ears(all);
+        MESSAGE(rate, " Hz: largest step ", largestStep(e.right));
+        CHECK(largestStep(e.left) <= 0.1f);
+        CHECK(largestStep(e.right) <= 0.1f);
+
+        REQUIRE(audio->setPaused(*voice, true));
+        run(1280);
+        REQUIRE(audio->seek(*voice, rate));
+        REQUIRE(audio->setPaused(*voice, false));
+        const Ears after = run(1280);
+        MESSAGE("old sound after the resume: ", largestStep(after.right));
+        CHECK(std::ranges::all_of(after.right, [](float v) { return std::fabs(v) < 1e-4f; }));
+        CHECK(std::ranges::all_of(after.left, [](float v) { return std::fabs(v) < 1e-4f; }));
+        CHECK(heap.calls() == 0);
+        CHECK(testAllocationsInCallback() == 0);
+    }
+}
+
 TEST_CASE("the rates of the HRTF, and the pan without one") {
     hrtfOn();
     for (const uint32_t rate : {24000u, 44100u, 48000u}) {

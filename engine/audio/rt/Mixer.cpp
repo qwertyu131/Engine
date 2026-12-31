@@ -203,7 +203,9 @@ void Mixer::on(const cmd::SetBinaural& c) noexcept {
         }
         v->binaural = c.binaural;
     }
-    v->binauralMix.moveTo(c.binaural ? 1.0f : 0.0f, v->started && sounds(*v) ? ramp_ : 0);
+    const bool heard = v->started && sounds(*v);
+    v->binauralMix.moveTo(c.binaural ? 1.0f : 0.0f, heard ? ramp_ : 0);
+    v->binauralWait = c.binaural && heard ? c.binaural->tailFrames() : 0;
     if (!c.binaural && v->binauralMix.left() == 0) {
         giveBinauralBack(*v);
     }
@@ -473,7 +475,11 @@ bool Mixer::renderVoice(Voice& v) noexcept {
             v.binaural->process(voice_.data(), binaural_.data(), got, place.direction);
             std::array<float, kBlockFrames> share; // the ramps here are copies: the voice moves on below
             share.fill(1);
-            Ramp(v.binauralMix).multiply(share.data(), got);
+            if (v.binauralWait > 0) {
+                share.fill(0);
+            } else {
+                Ramp(v.binauralMix).multiply(share.data(), got);
+            }
             std::array<float, kBlockFrames> own = gain;
             Ramp(v.distance).multiply(own.data(), got);
             for (uint32_t k = 0; k < got; ++k) {
@@ -497,9 +503,16 @@ bool Mixer::renderVoice(Voice& v) noexcept {
     }
     v.panMove.advance(frames);
     v.distance.advance(frames);
-    v.binauralMix.advance(frames);
+    if (v.binauralWait > 0) {
+        v.binauralWait -= std::min(v.binauralWait, frames);
+    } else {
+        v.binauralMix.advance(frames);
+    }
     if (v.binaural && v.binauralMix.left() == 0 && v.binauralMix.target() == 0) {
         giveBinauralBack(v);
+    }
+    if (v.binaural && v.paused && v.running.left() == 0) {
+        v.binaural->reset(); // it stands now: what is left of the sound must not come after the resume
     }
 
     status.frames = frames;

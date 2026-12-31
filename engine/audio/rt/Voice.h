@@ -56,6 +56,7 @@ struct Voice {
     float lowPassHz = 0; // 0 = no filter
     IBinaural* binaural = nullptr;
     Ramp binauralMix{0.0f}; // 1 = only `binaural` is heard, 0 = only the pan; on its way to 0 `binaural` is given back at the end
+    uint32_t binauralWait = 0; // frames until `binauralMix` moves: a new `binaural` in the middle of a sound starts with a jump
     uint32_t tailed = 0;    // frames after the end of the source, for IBinaural::tailFrames
 
     void play(const cmd::PlayVoice&, uint32_t outputs) noexcept;

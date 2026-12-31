@@ -54,6 +54,7 @@ public:
     // At most kBlockFrames. Fewer when the voice starts inside a block, is paused or stops. `direction` as SpatialResult's.
     virtual void process(const float* mono, float* stereo, uint32_t frames, const Vec3& direction) noexcept = 0;
     virtual uint32_t tailFrames() const noexcept { return 0; } // how long it goes on after the last sample
+    virtual void reset() noexcept {}                           // forgets what it still holds; in the callback, as `process`
 };
 
 } // namespace eng::audio::rt
