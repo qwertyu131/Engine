@@ -2,8 +2,8 @@
 # Mesa's CPU driver (lavapipe), so this shows that the code runs and draws the right image on Android, not what a phone's GPU
 # does. Installed under the Android SDK licence, accepted by the owner on 2026-12-27 (decision D2); scripts/ci/
 # android_sdk_licences.py stops the job before a package with another licence.
-# Then the viewer as an app (plan F11 Tasks 7 and 8): installed, touched, left and opened again, on a phone's and a tablet's screen. The artifact engine-viewer-apk is the one
-# to install on a phone (arm64-v8a and x86_64, signed with a debug key).
+# Then the viewer as an app (plan F11 Tasks 7 and 8): installed, touched, left and opened again, on a phone's and a tablet's
+# screen. The artifact engine-viewer-apk is the one to install on a phone (arm64-v8a and x86_64, signed with a debug key).
 # Branch names do not match the filter of ci.yml ('f*').
 name: android-emulator
 
@@ -310,6 +310,7 @@ jobs:
     # The oldest Android that the app installs on (minSdkVersion 29).
     name: app on Android 10
     needs: emulator
+    if: ${{ !cancelled() && needs.emulator.result != 'skipped' }} # one run shows the faults of both systems
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

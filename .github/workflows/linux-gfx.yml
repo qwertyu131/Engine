@@ -90,7 +90,7 @@ jobs:
         id: viewer
         if: ${{ !cancelled() && hashFiles('build.log') != '' }}
         shell: bash
-        run: cmake --build --preset linux-clang --config Debug --target viewer -- -k 0 2>&1 | tee -a build.log
+        run: cmake --build --preset linux-clang --config Debug --target viewer touch_panel_tests -- -k 0 2>&1 | tee -a build.log
       - name: Build errors as annotations (readable without a login)
         if: failure() && hashFiles('build.log') != ''
         run: python3 scripts/ci_annotate_failures.py --build-log build.log
@@ -99,7 +99,7 @@ jobs:
         shell: bash
         timeout-minutes: 5
         run: |
-          xvfb-run -a -s "-screen 0 1280x720x24 -noreset" ctest --preset linux-clang -C Debug -R 'unit\.(platform|rhi\.swapchain_linux)\.' -E 'wayland|touch_input' \
+          xvfb-run -a -s "-screen 0 1280x720x24 -noreset" ctest --preset linux-clang -C Debug -R 'unit\.(platform|rhi\.swapchain_linux)\.' -E 'wayland|touch_input|touch_layout' \
             --test-output-size-passed 65536 --output-junit "$PWD/junit-x11.xml" 2>&1 | tee ctest-x11.log
       - name: X11 with the window manager openbox
         if: ${{ !cancelled() && steps.x11.outcome != 'skipped' }}
@@ -198,9 +198,9 @@ jobs:
             --allow-skip "unit.platform.x11_wm=there is no window manager in this step, the next one has openbox") || ok=1
           wm=$(python3 scripts/ci/check_junit.py junit-x11-wm.xml --min-tests 1) || ok=1
           wayland=$(python3 scripts/ci/check_junit.py junit-wayland.xml --min-tests 3) || ok=1
-          viewer=$(python3 scripts/ci/check_junit.py junit-viewer.xml --min-tests 10) || ok=1
+          viewer=$(python3 scripts/ci/check_junit.py junit-viewer.xml --min-tests 11) || ok=1
           viewer_wm=$(python3 scripts/ci/check_junit.py junit-viewer-wm.xml --min-tests 1) || ok=1
-          viewer_wayland=$(python3 scripts/ci/check_junit.py junit-viewer-wayland.xml --min-tests 9 \
+          viewer_wayland=$(python3 scripts/ci/check_junit.py junit-viewer-wayland.xml --min-tests 10 \
             --allow-skip "viewer.own_window=nobody but the compositor can find a Wayland window or send it input" \
             --allow-skip "viewer.compare.window=the window of --compare is an X11 window") || ok=1
           cases=$(grep -hoE '\[doctest\] (test cases|assertions):.*|automatic choice on this compositor: .*|RHI backend: .*|vulkan: swapchain .*' \

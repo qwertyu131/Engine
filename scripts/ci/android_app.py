@@ -9,7 +9,7 @@ panel         the button "Panel": the panel lies beside or under the image, ever
 open          the button "Open" and the system's file picker: another model, then a broken file, which changes nothing
 intent        the same two files from another app (ACTION_VIEW)
 home          20 times to the home screen and back: the same process, the window released and made again
-rotate        the screen turned and turned back: the picture has the new shape
+rotate        the screen turned and turned back, five times: the picture has the new shape
 tablet        a screen of 800 x 1280 dp, upright and turned, with the panel beside the image; then narrower, as in split screen
 reopen        a new activity takes the place of the old one in the same process
 --quick       only start
@@ -313,6 +313,13 @@ class Phone:
             self.sh(f"settings put system user_rotation {1 - rotation % 2}; sleep 2")
         raise Failed(f"the system does not turn the screen to {rotation}: " + self.sh("dumpsys window displays | grep -i rotation | head -20", False))
 
+    def window_state(self):
+        """What the system knows about the app's window and its surface, for a report."""
+        return self.sh("date; dumpsys window windows | grep -A60 'Window #.*eng.viewer/' | grep -E 'Window #|mFrame|Surface|mDrawState|"
+                       "mGlobalConfiguration|mOverrideConfiguration|mLastReportedConfig|mOrientationChanging|frame=' | cut -c1-260 | head -50; "
+                       "dumpsys window displays | grep -E 'cur=|mRotation|mCurrentFocus|mFocusedApp' | cut -c1-200 | head -20; "
+                       "dumpsys SurfaceFlinger | grep -A12 -E 'Layer.*eng.viewer' | cut -c1-200 | head -60", check=False)
+
     def panel(self, open_it):
         """Opens or closes the panel; returns its layout."""
         if (panel_layout(self.log())[0] != "closed") != open_it:
@@ -524,19 +531,23 @@ def check_home(phone, o):
 
 def check_rotate(phone, o):
     before = phone.still("upright")
-    resized = phone.log().count("viewer: window resized")
-    phone.turn(1)
-    phone.wait("viewer: window resized", resized + 1)
-    turned = phone.still("rotated")
-    phone.turn(0)
-    phone.wait("viewer: window resized", resized + 2)
+    for i in range(5):
+        for rotation, size in ((1, "wide"), (0, "high")):
+            resized = phone.log().count("viewer: window resized")
+            phone.turn(rotation)
+            try:
+                phone.wait("viewer: window resized", resized + 1)
+            except Failed as e:
+                raise Failed(f"turn {i + 1} to {size}: {e}\n{phone.window_state()}") from e
+            if rotation == 1 and i == 0:
+                turned = phone.still("rotated")
     back = phone.still("upright-again")
     if (turned[0] > turned[1]) == (before[0] > before[1]) or not shows_model(turned):
         raise Failed(f"turned: {turned[0]}x{turned[1]}, before {before[0]}x{before[1]}, model {shows_model(turned)}")
     d = difference(before, back)
     if d > 0.5:
         raise Failed(f"turned back, the picture is another one, mean difference {d:.2f}")
-    return f"{before[0]}x{before[1]} -> {turned[0]}x{turned[1]} -> back, picture difference {d:.2f}"
+    return f"{before[0]}x{before[1]} -> {turned[0]}x{turned[1]} -> back, 5 times, picture difference {d:.2f}"
 
 
 def check_tablet(phone, o):

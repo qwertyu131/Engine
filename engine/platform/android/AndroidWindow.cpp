@@ -9,6 +9,7 @@
 #include <android/looper.h>
 #include <android/native_window.h>
 #include <android_native_app_glue.h>
+#include <jni.h>
 
 #include <algorithm>
 #include <utility>
@@ -17,15 +18,51 @@ namespace eng::platform {
 
 namespace {
 
+// activity.getResources().getConfiguration().densityDpi, 0 when Java does not tell.
+int32_t javaDensity(const ANativeActivity* activity) {
+    JNIEnv* env = nullptr;
+    const bool attached = activity->vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK;
+    if (!attached && activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) {
+        return 0;
+    }
+    int32_t dpi = 0;
+    if (env->PushLocalFrame(8) == JNI_OK) {
+        const auto get = [env](jobject from, const char* method, const char* signature) -> jobject {
+            const jmethodID id = from ? env->GetMethodID(env->GetObjectClass(from), method, signature) : nullptr;
+            return id ? env->CallObjectMethod(from, id) : nullptr;
+        };
+        const jobject resources = get(activity->clazz, "getResources", "()Landroid/content/res/Resources;");
+        const jobject config = get(resources, "getConfiguration", "()Landroid/content/res/Configuration;");
+        if (const jfieldID field = config ? env->GetFieldID(env->GetObjectClass(config), "densityDpi", "I") : nullptr) {
+            dpi = env->GetIntField(config, field);
+        }
+        env->PopLocalFrame(nullptr);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    }
+    if (!attached) {
+        activity->vm->DetachCurrentThread();
+    }
+    return dpi;
+}
+
+// android_app::config comes from the asset manager that the activity had at its start. After a change of the density the system
+// can give the activity another one, and that configuration keeps the old density; so Java is asked first.
 float densityScale(const android_app* app) {
-    const int32_t dpi = app->config ? AConfiguration_getDensity(app->config) : 0;
+    int32_t dpi = javaDensity(app->activity);
+    if (dpi <= 0 && app->config) {
+        dpi = AConfiguration_getDensity(app->config);
+    }
     return dpi > 0 && dpi < ACONFIGURATION_DENSITY_ANY ? float(dpi) / float(ACONFIGURATION_DENSITY_MEDIUM) : 1.0f;
 }
+
+constexpr float kSlopDp = 8.0f; // of the system
 
 class AndroidWindow final : public Window {
 public:
     AndroidWindow(android_app* app, std::function<void()> onLost)
-        : app_(app), onLost_(std::move(onLost)), touch_(8.0f * densityScale(app)) { // the slop of the system: 8 dp
+        : app_(app), onLost_(std::move(onLost)), dpiScale_(densityScale(app)), touch_(kSlopDp * dpiScale_) {
         app_->userData = this;
         app_->onAppCmd = [](android_app* a, int32_t cmd) { static_cast<AndroidWindow*>(a->userData)->command(cmd); };
         app_->onInputEvent = [](android_app* a, AInputEvent* e) { return static_cast<AndroidWindow*>(a->userData)->input(e); };
@@ -50,7 +87,7 @@ public:
     Position position() const override { return {}; }
     bool minimized() const override { return nativeHandle() == nullptr; }
     bool shouldClose() const override { return app_->destroyRequested != 0; }
-    float dpiScale() const override { return densityScale(app_); }
+    float dpiScale() const override { return dpiScale_; }
     std::vector<InputEvent> takeEvents() override { return std::exchange(events_, {}); }
     std::vector<std::string> takeDroppedFiles() override { return {}; }
 
@@ -86,6 +123,13 @@ private:
             append(touch_.cancel());
             if (onLost_) {
                 onLost_();
+            }
+            break;
+        case APP_CMD_CONFIG_CHANGED: // another screen, or the user's choice of the size of all things
+            if (const float scale = densityScale(app_); scale != dpiScale_) {
+                append(touch_.cancel());
+                dpiScale_ = scale;
+                touch_ = TouchInput(kSlopDp * scale);
             }
             break;
         case APP_CMD_GAINED_FOCUS: focus(true); break;
@@ -132,6 +176,7 @@ private:
 
     android_app* app_;
     std::function<void()> onLost_;
+    float dpiScale_;
     TouchInput touch_;
     std::vector<InputEvent> events_;
     bool losing_ = false; // from TERM_WINDOW on; the glue clears android_app::window only after the command
