@@ -267,8 +267,8 @@ jobs:
           echo "::notice title=metal::${text//$'\n'/%0A}"
           # Plan F13 Task 11: which scaler ran, its values, and what was NOT RUN.
           text=$(grep -E '^[0-9]+: .*MESSAGE: .*(MetalFX|NOT RUN|lodBias|constant: )' gpu.log | sed 's/^\([0-9]*\): .*MESSAGE: /\1: /' |
-            cut -c1-200 | head -60 || true)
-          echo "::notice title=MetalFX::${text//$'\n'/%0A}"
+            cut -c1-320 | head -60 || true)
+          for i in 0 3500; do part=${text:i:3500}; [ -z "$part" ] || echo "::notice title=MetalFX $i::${part//$'\n'/%0A}"; done
           python3 - <<'EOF'
           import xml.etree.ElementTree as ET
           rows = [f"{c.get('status')} {float(c.get('time')):.0f} s {c.get('name')}" for c in ET.parse("gpu.xml").getroot().iter("testcase")]

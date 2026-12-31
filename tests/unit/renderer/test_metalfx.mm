@@ -19,7 +19,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <set>
+#include <cstring>
+#include <format>
+#include <span>
 
 using namespace facade_test;
 namespace rhi = eng::rhi;
@@ -170,6 +172,66 @@ TEST_CASE("MetalFX spatial: size and mean colour at every quality") {
     CHECK(device->validationErrorCount() == 0);
 }
 
+// What the scaler does to an edge and to a line, by the native API: no renderer, no adapter of ours. Shows a shift, an overshoot
+// (sharpening) and what the colour processing mode changes.
+TEST_CASE("MetalFX spatial: the profile of an edge") {
+    const auto device = must(rhi::createDevice(g_device));
+    if (!support(*device).spatial) {
+        MESSAGE("NOT RUN: no spatial scaler on this device");
+        return;
+    }
+    const id<MTLDevice> native = (__bridge id<MTLDevice>)device->nativeHandles().metalDevice;
+    constexpr uint32_t kIn = 32, kOut = 64;
+    std::vector<std::array<__fp16, 4>> picture(kIn * kIn); // an edge between the columns 7 and 8, a line in column 20
+    for (uint32_t i = 0; i < picture.size(); ++i) {
+        const uint32_t x = i % kIn;
+        const auto v = static_cast<__fp16>(x < 8 || x == 20 ? 0.75f : 0.125f);
+        picture[i] = {v, v, v, static_cast<__fp16>(1.0f)};
+    }
+    rhi::TextureDesc d;
+    d.width = d.height = kIn;
+    d.format = rhi::Format::RGBA16_FLOAT;
+    d.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::RenderTarget;
+    const rhi::SubresourceData data{std::as_bytes(std::span(picture)), 0};
+    const auto input = must(device->createTexture(d, {&data, 1}));
+    d.width = d.height = kOut;
+    d.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::RenderTarget | rhi::TextureUsage::Storage | rhi::TextureUsage::CopySrc;
+    const auto output = must(device->createTexture(d));
+    const std::pair<const char*, MTLFXSpatialScalerColorProcessingMode> modes[] = {
+        {"HDR", MTLFXSpatialScalerColorProcessingModeHDR},
+        {"linear", MTLFXSpatialScalerColorProcessingModeLinear},
+        {"perceptual", MTLFXSpatialScalerColorProcessingModePerceptual}};
+    for (const auto& [name, mode] : modes) {
+        MTLFXSpatialScalerDescriptor* const sd = [[MTLFXSpatialScalerDescriptor alloc] init];
+        sd.colorTextureFormat = sd.outputTextureFormat = MTLPixelFormatRGBA16Float;
+        sd.inputWidth = sd.inputHeight = kIn;
+        sd.outputWidth = sd.outputHeight = kOut;
+        sd.colorProcessingMode = mode;
+        const id<MTLFXSpatialScaler> scaler = [sd newSpatialScalerWithDevice:native];
+        REQUIRE(bool(scaler != nil));
+        scaler.colorTexture = (__bridge id<MTLTexture>)must(device->foreign()->texture(input)).metalTexture;
+        scaler.outputTexture = (__bridge id<MTLTexture>)must(device->foreign()->texture(output)).metalTexture;
+        REQUIRE(device->foreign()->record(device->beginFrame(), [&](const rhi::ForeignCommands& c) -> eng::Result<void> {
+            [scaler encodeToCommandBuffer:(__bridge id<MTLCommandBuffer>)c.metalCommandBuffer];
+            return {};
+        }).has_value());
+        REQUIRE(device->submitAndWait().has_value());
+        const std::vector<std::byte> bytes = must(device->readbackSubresource(output, 0, 0));
+        REQUIRE(bytes.size() == size_t(kOut) * kOut * 8);
+        std::vector<std::array<__fp16, 4>> got(size_t(kOut) * kOut);
+        std::memcpy(got.data(), bytes.data(), bytes.size());
+        std::string row;
+        for (uint32_t x = 11; x < 46; ++x) {
+            row += std::format("{:.3f} ", float(got[size_t(kOut) / 2 * kOut + x][0]));
+        }
+        MESSAGE("MetalFX ", std::string(name), ", usage ", uint32_t(scaler.colorTextureUsage), " and ", uint32_t(scaler.outputTextureUsage),
+                ", columns 11 to 45: ", row);
+        CHECK(std::abs(float(got[size_t(kOut) / 2 * kOut + 4][0]) - 0.75f) < 0.02f);
+        CHECK(std::abs(float(got[size_t(kOut) / 2 * kOut + 30][0]) - 0.125f) < 0.02f);
+    }
+    CHECK(device->validationErrorCount() == 0);
+}
+
 TEST_CASE("MetalFX spatial: nearer to the native image than the bilinear filter") {
     {
         const auto device = must(rhi::createDevice(g_device));
@@ -199,6 +261,38 @@ TEST_CASE("MetalFX spatial: nearer to the native image than the bilinear filter"
         CHECK(f.r->frameStats().renderWidth == kSize / 2);
         const double a = flip(metalFx, native), b = flip(bilinear, native);
         MESSAGE(std::string(model), ": mean FLIP against the native image: MetalFX spatial ", a, ", bilinear ", b);
+        const auto shifted = [&](int dx, int dy) { // the image moved by whole pixels
+            eng::Image out = metalFx;
+            for (int y = 0; y < int(kSize); ++y) {
+                for (int x = 0; x < int(kSize); ++x) {
+                    const int sx = std::clamp(x - dx, 0, int(kSize) - 1), sy = std::clamp(y - dy, 0, int(kSize) - 1);
+                    std::copy_n(&metalFx.rgba8[size_t(sy * int(kSize) + sx) * 4], 4, &out.rgba8[size_t(y * int(kSize) + x) * 4]);
+                }
+            }
+            return flip(out, native);
+        };
+        MESSAGE("MetalFX moved left, right, up, down: ", shifted(-1, 0), " ", shifted(1, 0), " ", shifted(0, -1), " ", shifted(0, 1));
+        cvars.set("r.Upscaler.Quality", "Native");
+        MESSAGE("MetalFX without scaling: ", flip(render(f), native));
+        cvars.set("r.Upscaler.Quality", "Performance");
+        cvars.set("r.Upscaler.Mode", "FSR1");
+        MESSAGE("FSR1, to compare with MetalFX: ", flip(render(f), native));
+        const auto settled = [&] {
+            for (int i = 0; i < 32; ++i) {
+                REQUIRE(f.r->renderFrame().has_value());
+            }
+            return render(f);
+        };
+        cvars.set("r.TAA.Enable", "1");
+        const eng::Image fsr1Taa = settled();
+        cvars.set("r.Upscaler.Mode", "MetalFX");
+        const eng::Image metalFxTaa = settled();
+        cvars.set("r.Upscaler.Mode", "None");
+        const eng::Image bilinearTaa = settled();
+        cvars.set("r.ScreenPercentage", "100");
+        const eng::Image nativeTaa = settled();
+        MESSAGE("with TAA: MetalFX spatial ", flip(metalFxTaa, nativeTaa), ", bilinear ", flip(bilinearTaa, nativeTaa), ", FSR1 ",
+                flip(fsr1Taa, nativeTaa));
         CHECK(a < b);
         done(f);
     }
@@ -270,7 +364,7 @@ TEST_CASE("MetalFX: wrong frames are errors, not a stop of the validation layer"
     constexpr rhi::TextureUsage kTarget = rhi::TextureUsage::RenderTarget | rhi::TextureUsage::Sampled;
     up::Frame f;
     f.color = texture(32, kTarget);
-    f.output = texture(64, rhi::TextureUsage::CopyDst); // without the usage that the scaler asks for
+    f.output = texture(64, rhi::TextureUsage::Sampled); // without the usage that the scaler asks for
     f.render = {32, 32};
     f.outputSize = {64, 64};
     rhi::ICommandList& cmd = device->beginFrame();
