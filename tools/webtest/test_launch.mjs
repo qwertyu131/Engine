@@ -7,7 +7,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { MODES, prefsOf, serve } from './launch.mjs';
+import { CrashError, guard, MODES, prefsOf, serve } from './launch.mjs';
 import { capsFile, judgeWebgl2, judgeWebgpu, parseArgs, probe } from './probe.mjs';
 
 test('prefs', () => {
@@ -130,4 +130,29 @@ test('a page that does not load is a FAIL with its own error, not an unhandled r
   await new Promise((resolve) => { setImmediate(resolve); });
   assert.equal(run.error, 'browser: NS_ERROR_CONNECTION_REFUSED');
   assert.equal(run.report, null);
+});
+
+test('the end of Firefox is the reason, also when the open call is rejected before the event', async () => {
+  const never = new Promise(() => {});
+  const closed = () => Promise.reject(new Error('Protocol error: Target closed'));
+  let browser = new EventEmitter();
+  let guarded = guard(browser, 'the check');
+  const call = guarded(closed(), never);
+  setTimeout(() => browser.emit('disconnected'), 50);
+  await assert.rejects(call, (e) => e instanceof CrashError && e.message === 'Firefox ended during the check (crash)');
+  await assert.rejects(guarded(never, never), CrashError); // every later call too
+  browser = new EventEmitter();
+  guarded = guard(browser, 'the check', 20);
+  await assert.rejects(guarded(closed(), never), /Target closed/); // Firefox runs: the error of the call
+  await assert.rejects(guarded(Promise.reject(new Error('page error')), never), /page error/);
+  await assert.rejects(guarded(never, Promise.reject(new Error('timeout'))), /timeout/);
+  assert.equal(await guarded(Promise.resolve(3), never), 3);
+});
+
+test('every runner takes its calls through guard()', async () => {
+  for (const file of ['run.mjs', 'shader_check.mjs', 'webheadless.mjs']) {
+    const text = await fs.readFile(new URL(file, import.meta.url), 'utf8');
+    assert.match(text, /guard\(browser, /, file);
+    assert.doesNotMatch(text, /'disconnected', /, file);
+  }
 });

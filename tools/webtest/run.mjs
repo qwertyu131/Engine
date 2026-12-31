@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs as parse } from 'node:util';
-import { answerFile, below, closeFirefox, firefoxPath, launchFirefox, MODES, prefsOf, serve } from './launch.mjs';
+import { answerFile, below, closeFirefox, CrashError, firefoxPath, guard, launchFirefox, MODES, prefsOf, serve } from './launch.mjs';
 import { SOFTWARE } from './probe.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -141,7 +141,6 @@ export const startProgram = (page, base, o, { dir = null, files = [] }) => page.
   { base, module: path.basename(o.module), args: o.args, assets: o.files.map(inMemory), out: dir && inMemory(dir), outFiles: files.map(inMemory) });
 
 export class TimeoutError extends Error {}
-export class CrashError extends Error {}
 
 // What a report says about the browser and its GPU. Throws a CrashError when Firefox ends at the request for an adapter.
 export async function identify(page, { browser, version, pid }, mode, backend) {
@@ -167,9 +166,8 @@ async function runProgram(o) {
   const inMode = async (mode) => {
     const firefox = await launchFirefox({ mode, exe: o.firefox }); // it gives up after 90 s, also when --timeout is shorter
     const { browser } = firefox;
-    const gone = new Promise((_, reject) => { browser.once('disconnected', () => reject(new CrashError('Firefox ended during the run (crash)'))); });
-    gone.catch(() => {});
-    const guarded = (promise) => Promise.race([promise, gone, limit]);
+    const call = guard(browser, 'the run');
+    const guarded = (promise) => call(promise, limit);
     try {
       const page = await guarded(browser.newPage());
       await guarded(page.goto(`${server.url}/harness.html`, { waitUntil: 'load' }));

@@ -112,6 +112,25 @@ export async function closeFirefox(browser) {
   clearTimeout(timer);
 }
 
+export class CrashError extends Error {}
+
+// (promise, limit) => the first of: the promise, the rejection of `limit`, a CrashError when Firefox ends ("Firefox ended during
+// <what> (crash)"). The end also rejects the open call ("Target closed"), and sometimes before 'disconnected': the call then waits
+// up to `graceMs` for that event, so that the reason is the end of Firefox.
+export function guard(browser, what, graceMs = 2000) {
+  const gone = new Promise((_, reject) => { browser.once('disconnected', () => reject(new CrashError(`Firefox ended during ${what} (crash)`))); });
+  gone.catch(() => {});
+  const settle = async (e) => {
+    if (/closed/i.test(e.message)) {
+      let timer;
+      const grace = new Promise((resolve) => { timer = setTimeout(resolve, graceMs); });
+      try { await Promise.race([gone, grace]); } finally { clearTimeout(timer); }
+    }
+    throw e;
+  };
+  return (promise, limit) => Promise.race([promise.catch(settle), gone, limit]);
+}
+
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json', '.wasm': 'application/wasm', '.css': 'text/css; charset=utf-8', '.png': 'image/png',
