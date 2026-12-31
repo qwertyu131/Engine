@@ -16,6 +16,10 @@ void MetalCommandList::begin(id<MTLCommandBuffer> commands) {
 void MetalCommandList::end() {
     endEncoder();
     commands_ = nil;
+    forget();
+}
+
+void MetalCommandList::forget() {
     pipeline_ = nullptr;
     pipelineChanged_ = false;
     groups_ = {};
@@ -146,7 +150,11 @@ void MetalCommandList::setScissor(const Rect& r) {
 
 bool MetalCommandList::checkDraw() {
     ENG_ASSERT_MSG(inRenderPass(), "a draw outside a render pass");
-    if (!pipeline_ || !pipeline_->render) {
+    if (!pipeline_) {
+        report("draw without a pipeline (setPipeline first); draw skipped");
+        return false;
+    }
+    if (!pipeline_->render) {
         report("draw without a graphics pipeline (setPipeline first); draw skipped");
         return false;
     }

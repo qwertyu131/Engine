@@ -6,6 +6,7 @@
 //   - validation: the API validation layer (MTL_DEBUG_LAYER=1). It has no message callback: a wrong call aborts the process,
 //     and apps/common/MetalValidation.mm turns that into exit code 4. validationErrorCount() counts what comes back as an
 //     error: failed command buffers and failed object creations.
+#include "rhi/Foreign.h"
 #include "rhi/HandlePool.h"
 #include "rhi/Rhi.h"
 
@@ -16,6 +17,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -152,6 +154,8 @@ public:
     void begin(id<MTLCommandBuffer> commands);
     void end(); // closes an open encoder and lets the command buffer go
     bool inRenderPass() const { return render_ != nil; }
+    // Foreign.h record(): Error{2} without an open frame or inside a render pass.
+    Result<void> recordForeign(const std::function<Result<void>(const ForeignCommands&)>& record);
 
     void barrier(std::span<const TextureBarrier> barriers) override;
     void barrier(std::span<const BufferBarrier> barriers) override;
@@ -207,6 +211,7 @@ private:
 
     void report(const std::string& message); // counted, exit 4; the call is skipped
     void endEncoder();
+    void forget(); // pipeline, groups, buffers, viewport and scissor count as unset
     void newEncoder(); // forgets what the last encoder had
     // Every check of a draw or dispatch comes before the first argument is set: the validation layer also reports arguments
     // that no draw uses.
@@ -237,6 +242,19 @@ private:
     std::vector<Format> passColors_;
     Format passDepth_ = Format::Unknown;
     uint32_t passWidth_ = 0, passHeight_ = 0;
+};
+
+// Foreign.h (plan F13 Task 11).
+class MetalForeign final : public IForeignAccess {
+public:
+    explicit MetalForeign(MetalDevice& device) : dev_(device) {}
+    Result<ForeignTexture> texture(TextureHandle texture) override;
+    Result<void> record(ICommandList& cmd, const std::function<Result<void>(const ForeignCommands&)>& record) override;
+    void defer(std::function<void()> release) override;
+    std::string vulkanNeedsMissing(std::string_view name) const override;
+
+private:
+    MetalDevice& dev_;
 };
 
 // Every entry point has its own @autoreleasepool: the caller may have none.
@@ -271,6 +289,7 @@ public:
     uint32_t validationErrorCount() const override { return validationErrors_; }
     NativeHandles nativeHandles() const override;
     double gpuFrameMs() const override { return gpuFrameMs_; }
+    IForeignAccess* foreign() override { return &foreign_; }
 
     HandlePool<Buffer>& buffers() { return buffers_; }
     HandlePool<Texture>& textures() { return textures_; }
@@ -280,6 +299,8 @@ public:
     // The Metal buffer that holds the contents of this frame.
     id<MTLBuffer> resolve(Buffer& buffer);
     void reportValidation(const std::string& message);
+    MetalCommandList& list() { return list_; }
+    void defer(std::function<void()> release) { releases_.push_back({frameNumber_, std::move(release)}); }
 
 private:
     static constexpr uint64_t kTransientRingBytes = 4ull << 20;
@@ -289,6 +310,11 @@ private:
         id<MTLCommandBuffer> commands = nil; // submitted, not yet waited for
         BufferHandle ring;                   // allocTransient
         uint64_t ringUsed = 0;
+        uint64_t number = 0; // frameNumber_ of `commands`
+    };
+    struct Release { // MetalForeign::defer
+        uint64_t frame = 0; // the last frame that may use what it releases
+        std::function<void()> fn;
     };
     struct Upload {
         id<MTLCommandBuffer> commands = nil;
@@ -308,6 +334,7 @@ private:
     // Ends the open frame and commits it; the drawable, if any, is shown when the GPU is done.
     void submitFrame(id<CAMetalDrawable> drawable);
     void releaseImage(Swapchain& swapchain);
+    void runReleases(); // those of the frames up to finishedFrame_
     Result<Staging> stagingRange(uint64_t size);
     Result<void> uploadTexture(const Texture& texture, std::span<const SubresourceData> init);
     Result<std::vector<std::byte>> readSubresource(const Texture& texture, uint32_t mip, uint32_t layer);
@@ -334,6 +361,8 @@ private:
     std::array<Frame, kFramesInFlight> frames_;
     uint32_t frameIndex_ = 0;
     uint64_t frameNumber_ = 0;
+    uint64_t finishedFrame_ = 0; // the newest frame that was waited for
+    std::vector<Release> releases_;
     bool recording_ = false;
     id<MTLCommandBuffer> commands_ = nil; // of the open frame
     double gpuFrameMs_ = 0.0;
@@ -341,6 +370,7 @@ private:
     id<MTLBuffer> stagingRing_ = nil;
     uint64_t stagingHead_ = 0;
     std::deque<Upload> uploads_; // oldest first; one queue, so they complete in this order
+    MetalForeign foreign_{*this}; // last: what a library remembers goes before the native device
 };
 
 } // namespace eng::rhi::metal

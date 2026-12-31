@@ -22,6 +22,7 @@ struct ForeignTexture {
     void* d3d12 = nullptr;            // ID3D12Resource*
     uint64_t vkImage = 0, vkView = 0; // the view covers every mip and layer; a depth texture: the depth aspect
     uint32_t vkFormat = 0, vkAspect = 0;
+    void* metalTexture = nullptr; // id<MTLTexture>
     uint32_t width = 0, height = 0;
     bool storage = false; // TextureUsage::Storage
 };
@@ -30,6 +31,8 @@ struct ForeignCommands {
     void* d3d11Context = nullptr;    // ID3D11DeviceContext*
     void* d3d12List = nullptr;       // ID3D12GraphicsCommandList*
     void* vkCommandBuffer = nullptr; // VkCommandBuffer
+    // id<MTLCommandBuffer>, without an open encoder; the callback ends its own encoders and does not commit.
+    void* metalCommandBuffer = nullptr;
 };
 
 class IForeignAccess {

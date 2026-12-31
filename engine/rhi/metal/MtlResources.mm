@@ -235,6 +235,13 @@ Result<SamplerHandle> MetalDevice::createSampler(const SamplerDesc& desc) {
         sd.maxAnisotropy = anisotropy;
         sd.lodMinClamp = 0.0f;
         sd.lodMaxClamp = desc.maxLod;
+        // MTLSamplerDescriptor.lodBias: "The precision format is S4.6, and the range is [-16.0, 15.999]"; from macOS 26 and iOS 26.
+        // An older system has no bias for a sampler: SamplerDesc::mipLodBias has no effect there (docs/upscalers.md).
+#if (TARGET_OS_OSX && __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000) || (!TARGET_OS_OSX && __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000)
+        if (@available(macOS 26.0, iOS 26.0, *)) {
+            sd.lodBias = std::clamp(desc.mipLodBias, -16.0f, 15.984375f);
+        }
+#endif
         id<MTLSamplerState> state = [device_ newSamplerStateWithDescriptor:sd];
         if (!state) {
             return std::unexpected(creationFailed("newSamplerStateWithDescriptor", nil));

@@ -421,6 +421,8 @@ if(TARGET shaders)
             COMMAND xcrun -sdk macosx metallib ${airs} -o "${metallib_dir}/two_functions.metallib"
             DEPENDS ${airs} VERBATIM)
         target_sources(rhi_unit_tests PRIVATE
+            rhi/MetalNative.h
+            rhi/MetalNative.mm
             rhi/test_metal.mm
             rhi/test_metal_draw.mm
             rhi/test_metal_swapchain.mm
@@ -502,7 +504,7 @@ if(TARGET shaders)
     endif()
     # Plan F9 Task 2: suite rhi.foreign in its own entries, so that a gate can run it alone (ASan). Not on FL10_0: no
     # storage textures there.
-    foreach(b vulkan d3d11 d3d11-warp d3d12 d3d12-warp)
+    foreach(b vulkan d3d11 d3d11-warp d3d12 d3d12-warp metal)
         if(b IN_LIST rhi_backends)
             add_test(NAME unit.rhi.foreign.${b} COMMAND rhi_unit_tests --rhi-backend=${b} --foreign --no-version=true)
             set_tests_properties(unit.rhi.foreign.${b} PROPERTIES
@@ -511,6 +513,9 @@ if(TARGET shaders)
                 FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
         endif()
     endforeach()
+    if(ENG_RHI_METAL)
+        set_property(TEST unit.rhi.foreign.metal PROPERTY LABELS gpu)
+    endif()
     set_tests_properties(unit.rhi.shaderlib PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     # Plan F13 Task 8: unit.rhi.metal has the cases of unit.rhi.vulkan, apart from the listed ones. Windows keeps the list right.
     if(Python3_Interpreter_FOUND AND (ENG_RHI_METAL OR (WIN32 AND ENG_RHI_VULKAN AND NOT ENG_ASAN)))

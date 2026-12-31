@@ -104,6 +104,7 @@ if(ENG_RHI_METAL)
         metal/MtlCommon.h
         metal/MtlCompute.mm
         metal/MtlDevice.mm
+        metal/MtlForeign.mm
         metal/MtlFormats.mm
         metal/MtlPipeline.mm
         metal/MtlResources.mm

@@ -94,6 +94,10 @@ MetalDevice::~MetalDevice() {
         for (const Frame& f : frames_) {
             [f.commands waitUntilCompleted];
         }
+        finishedFrame_ = frameNumber_;
+        while (!releases_.empty()) { // a release may defer again
+            runReleases();
+        }
     }
 }
 
@@ -103,6 +107,7 @@ ICommandList& MetalDevice::beginFrame() {
         Frame& f = frames_[frameIndex_];
         (void)waitFrame(f); // an error stays in deviceLost_ / validationErrors_ and ends the frame's submit
         f.ringUsed = 0;
+        runReleases();
         ++frameNumber_;
         commands_ = [queue_ commandBuffer];
         commands_.label = @"frame";
@@ -117,8 +122,10 @@ Result<void> MetalDevice::waitFrame(Frame& f) {
     if (!commands) {
         return {};
     }
-    if (auto r = finish(commands, "frame"); !r) {
-        return r;
+    const auto done = finish(commands, "frame");
+    finishedFrame_ = f.number; // also a failed one has ended
+    if (!done) {
+        return done;
     }
     gpuFrameMs_ = (commands.GPUEndTime - commands.GPUStartTime) * 1000.0;
     return {};
@@ -132,6 +139,7 @@ void MetalDevice::submitFrame(id<CAMetalDrawable> drawable) {
     }
     [commands_ commit];
     frames_[frameIndex_].commands = std::exchange(commands_, nil);
+    frames_[frameIndex_].number = frameNumber_;
     frameIndex_ = (frameIndex_ + 1) % kFramesInFlight;
 }
 
@@ -149,6 +157,7 @@ Result<void> MetalDevice::submitAndWait() {
                 return r;
             }
         }
+        runReleases();
         if (auto r = waitUploads(); !r) {
             return r;
         }

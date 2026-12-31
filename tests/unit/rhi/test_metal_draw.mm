@@ -194,7 +194,7 @@ TEST_CASE("metal: draws without a pipeline, a bind group or a buffer are skipped
     ICommandList& cmd = d.beginFrame();
     beginPass(cmd, t);
     SUBCASE("no pipeline") {
-        want = "ERROR rhi draw without a graphics pipeline (setPipeline first); draw skipped";
+        want = "ERROR rhi draw without a pipeline (setPipeline first); draw skipped";
         cmd.draw(6, 1, 0, 0);
     }
     SUBCASE("no bind group") {

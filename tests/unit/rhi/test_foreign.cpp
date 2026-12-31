@@ -1,7 +1,7 @@
 // Foreign access (plan F9 Task 2, engine/rhi/Foreign.h): native code that records into the RHI's command list, the compute
 // texture states, deferred releases, sampler bias, and what a library needs of a Vulkan device.
 //
-// Suite rhi.foreign: ctest unit.rhi.foreign.<vulkan | d3d11 | d3d11-warp | d3d12 | d3d12-warp>, validation on (Vulkan:
+// Suite rhi.foreign: ctest unit.rhi.foreign.<vulkan | d3d11 | d3d11-warp | d3d12 | d3d12-warp | metal>, validation on (Vulkan:
 // synchronization validation, D3D12: GPU-based validation). The native code below stands for an upscaler SDK.
 #include "rhi/Foreign.h"
 #include "rhi/Rhi.h"
@@ -29,6 +29,9 @@
 #include "rhi/vulkan/VkTesting.h"
 
 #include <volk.h>
+#endif
+#if defined(ENG_RHI_HAS_METAL)
+#include "MetalNative.h"
 #endif
 
 #include <algorithm>
@@ -196,9 +199,7 @@ ComPtr<ID3D12DescriptorHeap> d3d12Heap(ID3D12Device* device, bool visible) {
 
 // Clears a texture in ComputeWrite with an unordered access view (Vulkan: vkCmdClearColorImage, which is a transfer: the
 // two barriers around it are the business of the native code, as an SDK's own barriers would be).
-// maybe_unused here and below: a Metal build has none of the three branches.
-Result<void> nativeClear(IDevice& d, [[maybe_unused]] const ForeignCommands& c, [[maybe_unused]] const ForeignTexture& t,
-                         [[maybe_unused]] const Color& value) {
+Result<void> nativeClear(IDevice& d, const ForeignCommands& c, const ForeignTexture& t, const Color& value) {
     [[maybe_unused]] const NativeHandles h = d.nativeHandles();
 #if defined(ENG_RHI_HAS_VULKAN)
     if (c.vkCommandBuffer) {
@@ -238,11 +239,16 @@ Result<void> nativeClear(IDevice& d, [[maybe_unused]] const ForeignCommands& c, 
         d.foreign()->defer([visible, cpu] {});
     }
 #endif
+#if defined(ENG_RHI_HAS_METAL)
+    if (c.metalCommandBuffer) {
+        test::metalClear(h.metalDevice, c.metalCommandBuffer, t.metalTexture, value);
+    }
+#endif
     return {};
 }
 
 // Leaves the list with other heaps, another pipeline and other dynamic state than the RHI set.
-Result<void> nativeDisturb(IDevice& d, [[maybe_unused]] const ForeignCommands& c) {
+Result<void> nativeDisturb(IDevice& d, const ForeignCommands& c) {
     [[maybe_unused]] const NativeHandles h = d.nativeHandles();
 #if defined(ENG_RHI_HAS_VULKAN)
     if (c.vkCommandBuffer) {
@@ -292,6 +298,11 @@ Result<void> nativeDisturb(IDevice& d, [[maybe_unused]] const ForeignCommands& c
         d.foreign()->defer([heap] {});
     }
 #endif
+#if defined(ENG_RHI_HAS_METAL)
+    if (c.metalCommandBuffer) {
+        test::metalDisturb(h.metalDevice, c.metalCommandBuffer);
+    }
+#endif
     return {};
 }
 
@@ -321,36 +332,53 @@ Result<void> nativeStateRoundTrip([[maybe_unused]] const ForeignCommands& c, [[m
     return {};
 }
 
-#ifdef _WIN32 // for the cases with a window
+#if defined(_WIN32) || defined(ENG_RHI_HAS_METAL) // for the cases with a window or a layer
 bool nativeDeviceAlive(const NativeHandles& h) {
 #if defined(ENG_RHI_HAS_VULKAN)
     if (h.vkDevice) {
         return vkDeviceWaitIdle(static_cast<VkDevice>(h.vkDevice)) == VK_SUCCESS;
     }
 #endif
+#if defined(ENG_RHI_HAS_METAL)
+    if (h.metalDevice) {
+        return test::metalDeviceAlive(h.metalDevice);
+    }
+#endif
+#ifdef _WIN32
     if (h.d3d11Device) {
         return static_cast<ID3D11Device*>(h.d3d11Device)->GetDeviceRemovedReason() == S_OK;
     }
     if (h.d3d12Device) {
         return static_cast<ID3D12Device*>(h.d3d12Device)->GetDeviceRemovedReason() == S_OK;
     }
+#endif
     return false;
 }
 
 // A swapchain of size 0: present() ends a frame without waiting for the GPU.
 struct Frames {
     explicit Frames(IDevice& device) : d(device) {
-        REQUIRE(hwnd != nullptr);
         SwapchainDesc sd;
+#ifdef _WIN32
+        REQUIRE(hwnd != nullptr);
         sd.nativeWindow = hwnd;
+#else
+        sd.nativeWindow = layer.get();
+#endif
         sd.vsync = false;
         swapchain = must(d.createSwapchain(sd));
     }
+#ifdef _WIN32
     ~Frames() { DestroyWindow(hwnd); }
+#endif
     void present() { must(d.present(swapchain)); }
     IDevice& d;
+#ifdef _WIN32
     HWND hwnd = CreateWindowExW(0, L"STATIC", L"foreign test", WS_POPUP, 0, 0, 16, 16, nullptr, nullptr, GetModuleHandleW(nullptr),
                                 nullptr);
+#else
+    std::shared_ptr<void> layer = test::metalLayer();
+#endif
     SwapchainHandle swapchain;
 };
 #endif
@@ -384,6 +412,7 @@ TEST_CASE("foreign: native handles of a texture") {
         CHECK((n.d3d12 != nullptr) == (backend == Backend::D3D12));
         CHECK((n.vkImage != 0) == (backend == Backend::Vulkan));
         CHECK((n.vkView != 0) == (backend == Backend::Vulkan));
+        CHECK((n.metalTexture != nullptr) == (backend == Backend::Metal));
 #if defined(ENG_RHI_HAS_VULKAN)
         if (backend == Backend::Vulkan) {
             CHECK(n.vkFormat == uint32_t(isDepth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT));
@@ -414,7 +443,9 @@ TEST_CASE("foreign: a clear by native code is visible") {
     ICommandList& cmd = d.beginFrame();
     transition(cmd, {{t, ResourceState::Undefined, ResourceState::ComputeWrite}, {u, ResourceState::Undefined, ResourceState::ComputeWrite}});
     must(f.record(cmd, [&](const ForeignCommands& c) -> Result<void> {
-        CHECK((c.d3d11Context != nullptr) + (c.d3d12List != nullptr) + (c.vkCommandBuffer != nullptr) == 1);
+        CHECK((c.d3d11Context != nullptr) + (c.d3d12List != nullptr) + (c.vkCommandBuffer != nullptr) +
+                  (c.metalCommandBuffer != nullptr) ==
+              1);
         must(nativeClear(d, c, nt, {1, 1, 1, 1}));
         return nativeClear(d, c, nu, {0, 2, 0.25f, 1});
     }));
@@ -543,7 +574,7 @@ TEST_CASE("foreign: record() outside a frame, inside a render pass or with anoth
     CHECK(d.validationErrorCount() == 0);
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(ENG_RHI_HAS_METAL)
 TEST_CASE("foreign: defer waits for the frames in flight") {
     auto dev = makeDevice();
     IDevice& d = *dev;
@@ -626,7 +657,7 @@ TEST_CASE("foreign: defer runs before the device is destroyed") {
     }
 #endif
 }
-#endif // _WIN32
+#endif // _WIN32 or Metal
 
 TEST_CASE("compute states: depth and colour, both directions") {
     auto dev = makeDevice();
@@ -750,6 +781,11 @@ TEST_CASE("sampler: a bias of 1 reads the next mip") {
     const TextureHandle t = must(d.createTexture(td, init));
     const PipelineHandle p = drawPipeline(d, "PSSample");
     const TextureHandle target = texture(d, 8, Format::RGBA8_UNORM, kTarget);
+    bool biased = true;
+#if defined(ENG_RHI_HAS_METAL)
+    biased = test::metalSamplerBias(); // without it SamplerDesc::mipLodBias has no effect
+    MESSAGE("MTLSamplerDescriptor.lodBias: ", biased);
+#endif
     struct Case {
         uint32_t viewport; // 8: level 0 without a bias, 4: level 1
         float bias;
@@ -776,7 +812,7 @@ TEST_CASE("sampler: a bias of 1 reads the next mip") {
         CAPTURE(got[0]);
         CAPTURE(got[1]);
         CAPTURE(got[2]);
-        const auto& w = colors[c.mip];
+        const auto& w = colors[biased ? c.mip : c.viewport == 8 ? 0 : 1];
         CHECK(closeTo(got, {w[0], w[1], w[2], w[3]}, 3)); // the level of detail may be off by 1/256
         d.destroy(s);
     }
