@@ -1481,7 +1481,6 @@ TEST_CASE("miniaudio Null: the microphone gives zeros, and only openCapture open
     CHECK(poll() == 0);
 }
 
-#endif // __EMSCRIPTEN__
 // ---------------------------------------------------------------------------------- MaBackend with the session of iOS
 
 namespace {
@@ -1786,6 +1785,8 @@ TEST_CASE("iOS: the route changes") {
     CHECK(phone.session->use == Use::Playback);
     CHECK(phone.plays());
 }
+
+#endif // __EMSCRIPTEN__
 
 TEST_CASE("Output::Null: closeCapture drops the refusal that nobody has fetched") {
     const auto backend = createNullBackend(48000, 2);
