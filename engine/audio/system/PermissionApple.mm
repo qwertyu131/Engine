@@ -1,4 +1,4 @@
-// The microphone permission of macOS (plan F17 Task 12). AVAudioApplication needs macOS 14, so this asks AVCaptureDevice, which opens
+// The microphone permission of macOS and iOS (plan F17 Task 12). AVAudioApplication needs macOS 14 or iOS 17, so this asks AVCaptureDevice, which opens
 // nothing here. The system ends a program that asks for the microphone, or opens it, without NSMicrophoneUsageDescription in its
 // Info.plist. So this looks for the text first, and without it neither happens: `request` does nothing, and openCapture refuses.
 #include "audio/system/Permission.h"

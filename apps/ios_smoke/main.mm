@@ -6,11 +6,17 @@
 // of the width. Every size reaches the renderer the way a real one does, through layoutSubviews. Lines on stdout:
 //   ios_smoke: <step> size <w>x<h> pixel=(r,g,b)
 //   ios_smoke: PASS adapter='<name>' pixel=(r,g,b)      or   ios_smoke: FAIL <reason>
+// With the audio library (plan F17 Task 12) first: ios_smoke: audio <version> state=<state> ... It opens no device, asks for nothing and
+// plays nothing.
 // Exit codes as the other programs: 0 ok, 2 usage / IO / wrong pixels, 3 no backend, 4 validation, 5 device lost.
 #include "InstallPaths.h"
 #include "MetalValidation.h"
 
 #include <engine/Renderer.h>
+#if defined(ENG_SMOKE_AUDIO)
+#include <engine/audio/Audio.h>
+#include <engine/audio/Version.h>
+#endif
 
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
@@ -104,6 +110,30 @@ const char* name(Step s) {
     [NSThread sleepForTimeInterval:2]; // `simctl launch --console` has to pass the line on before the app is gone
     std::exit(code);
 }
+
+#if defined(ENG_SMOKE_AUDIO)
+// The library with its real devices is linked, and the app starts with it. The variable is set here, not by who starts the app: so no
+// run of it, also by hand on an iPhone, gets past the refusal to a device or to the audio session. What is asked is a silent engine.
+void checkAudio() {
+    using namespace eng::audio;
+    setenv("ENG_AUDIO_NO_HARDWARE", "1", 1);
+    const auto real = Audio::create({});
+    if (real) {
+        leave(3, "FAIL audio: ENG_AUDIO_NO_HARDWARE did not stop it");
+    }
+    const auto silent = Audio::create({.output = Output::Null});
+    if (!silent) {
+        leave(silent.error().exitCode, "FAIL audio: " + silent.error().message);
+    }
+    (*silent)->update(0.01);
+    if ((*silent)->state() != DeviceState::Running || (*silent)->clock() != 480) {
+        leave(3, "FAIL audio: state " + std::to_string(static_cast<int>((*silent)->state())) + ", clock " +
+                     std::to_string((*silent)->clock()));
+    }
+    std::printf("ios_smoke: audio %s state=Running clock=480; real devices: %s\n", std::string(versionString()).c_str(),
+                real.error().message.c_str());
+}
+#endif
 
 } // namespace
 
@@ -352,6 +382,9 @@ int main(int argc, char** argv) {
             }
         }
         eng::app::prepareMetalValidation(gValidation); // before the first MTLDevice
+#if defined(ENG_SMOKE_AUDIO)
+        checkAudio();
+#endif
         return UIApplicationMain(argc, argv, nil, NSStringFromClass([SmokeAppDelegate class]));
     }
 }

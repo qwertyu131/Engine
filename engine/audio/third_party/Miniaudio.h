@@ -15,6 +15,32 @@
 #define MA_NO_ENCODING
 #include <miniaudio.h>
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+#define ENG_AUDIO_IOS 1
+#else
+#define ENG_AUDIO_IOS 0
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+#ifndef MA_NO_DEVICE_IO
+/* ma_context_get_devices, from any thread: on iOS it leaves objects behind that need an autorelease pool. */
+ma_result eng_ma_get_devices(ma_context* context, ma_device_info** outputs, ma_uint32* outputCount, ma_device_info** inputs,
+                             ma_uint32* inputCount);
+#endif
+#if ENG_AUDIO_IOS
+/* Of a device that ma_device_init has made. Its object listens to the audio session: it stops the device in an interruption, and it can
+   run on another thread while the device is closed. SessionIos.mm listens instead. */
+void eng_ma_ios_remove_observer(ma_device* device);
+#endif
+#ifdef __cplusplus
+}
+#endif
+
 #ifdef __cplusplus
 namespace eng::audio {
 

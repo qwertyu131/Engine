@@ -12,6 +12,10 @@ target_include_directories(ios_smoke PRIVATE "${common}")
 target_link_libraries(ios_smoke PRIVATE engine::facade "-framework UIKit" "-framework QuartzCore" "-framework Metal"
     "-framework Foundation")
 target_compile_options(ios_smoke PRIVATE -Wall -Wextra -Wpedantic -Werror)
+if(ENG_AUDIO) # plan F17 Task 12: it is linked and answers; the app opens no device
+    target_link_libraries(ios_smoke PRIVATE engine::audio)
+    target_compile_definitions(ios_smoke PRIVATE ENG_SMOKE_AUDIO=1)
+endif()
 set_target_properties(ios_smoke PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/ios_smoke" # <config>/ios_smoke.app
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in"

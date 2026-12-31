@@ -1,8 +1,16 @@
-/* miniaudio 0.11.26, once per variant of the library (plan F17 Task 1), and the way to its file decoders (Task 3). */
+/* miniaudio 0.11.26, once per variant of the library (plan F17 Task 1), and the way to its file decoders (Task 3). On iOS it is
+   Objective-C: miniaudio_impl.m. */
 #define MINIAUDIO_IMPLEMENTATION
 #include "Miniaudio.h"
 
 #include "MiniaudioDecoders.h"
+
+#if !defined(MA_NO_DEVICE_IO) && !ENG_AUDIO_IOS
+ma_result eng_ma_get_devices(ma_context* context, ma_device_info** outputs, ma_uint32* outputCount, ma_device_info** inputs,
+                             ma_uint32* inputCount) {
+    return ma_context_get_devices(context, outputs, outputCount, inputs, inputCount);
+}
+#endif
 
 struct eng_ma_decoder {
     eng_ma_kind kind;

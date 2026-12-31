@@ -548,6 +548,11 @@ void captureEvent(Audio::Impl& impl, const BackendEvent& event) {
             c->fail(event.failure == CaptureFailure::None ? CaptureFailure::DeviceLost : event.failure, event.text);
         }
         break;
+    case BackendEvent::Type::Interrupted: // iOS. The output goes on by itself afterwards, a microphone only when the host opens it
+        if (c) {
+            c->fail(CaptureFailure::DeviceLost, {});
+        }
+        break;
     default: break;
     }
 }

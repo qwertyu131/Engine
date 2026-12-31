@@ -21,9 +21,6 @@
 #endif
 #include <objbase.h>
 #endif
-#ifdef __APPLE__
-#include <TargetConditionals.h> // TARGET_OS_IPHONE
-#endif
 
 namespace eng::audio {
 namespace {
@@ -61,13 +58,8 @@ bool likeCoreAudio(ma_backend backend) {
     return backend == ma_backend_coreaudio || backend == ma_backend_null;
 }
 
-#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
-constexpr bool kListHasDefault = false; // miniaudio marks none there and ignores the id
-#else
-constexpr bool kListHasDefault = true;
-#endif
-
 constexpr double kPermissionSeconds = 1; // how often the permission is looked at while the microphone is open
+constexpr double kReturnSeconds = 1;     // how often the output is tried again after an interruption that the system calls over
 
 #ifdef _WIN32
 // The worker reads device lists and the host's thread may be a single-threaded apartment: COM must work on both.
@@ -159,7 +151,13 @@ private:
         likeCoreAudio_ = likeCoreAudio(context.backend);
         config.notificationCallback = onNotification;
         config.pUserData = this;
-        return ma_device_init(&context, &config, &device_);
+        const ma_result result = ma_device_init(&context, &config, &device_);
+#if ENG_AUDIO_IOS
+        if (result == MA_SUCCESS) {
+            eng_ma_ios_remove_observer(&device_);
+        }
+#endif
+        return result;
     }
 
     void waitForCallback() const { // after gate_ = false
@@ -209,11 +207,17 @@ private:
     bool likeCoreAudio_ = false; // set before the device exists
 };
 
+// On iOS there is a DeviceSession, `session_`. The system alone chooses the devices there: the lists have only those of the route in
+// use, a microphone only while one is open, and none is marked as the default. An interruption closes both devices at once; when it is
+// over the output is opened again. With `session_` this works on miniaudio's Null backend too, so the tests run it.
 class MaBackend final : public IBackend {
 public:
     ~MaBackend() override {
         capture_.reset();
         output_.reset();
+        if (session_) {
+            session_->deactivate();
+        }
         if (ready_) {
             ma_context_uninit(&context_);
         }
@@ -230,6 +234,13 @@ public:
 #endif
         ma_context_config config = ma_context_config_init();
         config.allocationCallbacks = miniaudioAllocations();
+#if ENG_AUDIO_IOS
+        session_ = createDeviceSession();
+        // miniaudio's default allows the microphone at once.
+        config.coreaudio.sessionCategory = ma_ios_session_category_none;
+        config.coreaudio.noAudioSessionActivate = MA_TRUE;
+        config.coreaudio.noAudioSessionDeactivate = MA_TRUE;
+#endif
         const ma_result result = ma_context_init(backends, static_cast<ma_uint32>(count), &config, &context_);
         ready_ = result == MA_SUCCESS;
         return result;
@@ -240,7 +251,7 @@ public:
         ma_device_info *outputs = nullptr, *inputs = nullptr;
         ma_uint32 outputCount = 0, inputCount = 0;
         // Never ma_context_get_device_info: for an input it can open the microphone's audio client.
-        if (ma_context_get_devices(&context_, &outputs, &outputCount, &inputs, &inputCount) == MA_SUCCESS) {
+        if (eng_ma_get_devices(&context_, &outputs, &outputCount, &inputs, &inputCount) == MA_SUCCESS) {
             known_.clear();
             const auto add = [&](std::span<const ma_device_info> list, DeviceKind k) {
                 for (const ma_device_info& d : list) {
@@ -263,11 +274,21 @@ public:
         if (!request.device.empty() && !(id = deviceIdFromText(context_.backend, request.device))) {
             return outputError(MA_NO_DEVICE);
         }
-        if (request.device.empty() && likeCoreAudio(context_.backend)) {
+        if (session_) {
+            if (interrupted_ || suspended_) {
+                request_ = request; // opened when that is over
+                return {};
+            }
+            if (const ma_result active = session_->activate(use_); active != MA_SUCCESS) {
+                return outputError(active);
+            }
+            outputRoute_ = route(DeviceKind::Output).id;
+            id.reset(); // it has no effect, and miniaudio would call an interruption of such a device a stop
+        } else if (request.device.empty() && likeCoreAudio(context_.backend)) {
             // By its id, so that miniaudio does not move it (decision D36): it disposes the audio unit first, and when the next
             // default does not open, it goes on with the disposed one. AudioDevices.cpp moves the output, as on WASAPI.
             id = defaultId(DeviceKind::Output);
-            if (!id && kListHasDefault) {
+            if (!id) {
                 return outputError(MA_NO_DEVICE); // without an id miniaudio would move it; the engine tries again with the list
             }
         }
@@ -291,13 +312,20 @@ public:
     }
 
     Result<void> openCapture(const CaptureRequest& request) override {
-        capture_.reset();
+        dropCapture();
         std::optional<ma_device_id> id;
         ma_result result = MA_SUCCESS;
         if (!request.desc.device.empty() && !(id = deviceIdFromText(context_.backend, request.desc.device))) {
             result = MA_NO_DEVICE; // not the default: that would be another microphone than the host named
         }
-        if (request.desc.device.empty() && likeCoreAudio(context_.backend)) {
+        if (session_ && result == MA_SUCCESS) {
+            use_ = DeviceSession::Use::PlayAndRecord;
+            result = interrupted_ ? MA_BUSY : session_->activate(use_);
+            const auto inputs = devices(DeviceKind::Input); // it has them from here on
+            if (result == MA_SUCCESS && id && std::ranges::find(inputs, request.desc.device, &DeviceInfo::id) == inputs.end()) {
+                result = MA_NO_DEVICE;
+            }
+        } else if (request.desc.device.empty() && likeCoreAudio(context_.backend)) {
             // By its id. Without one miniaudio moves the capture to the next default microphone and tells nobody.
             id = defaultId(DeviceKind::Input);
             if (!id) {
@@ -314,6 +342,7 @@ public:
         if (result == MA_SUCCESS) {
             capture_ = std::move(device);
             sincePermission_ = 0;
+            captureRoute_ = session_ ? route(DeviceKind::Input).id : std::string();
             events_.push_back({BackendEvent::Type::CaptureStarted, {}, "none"});
             return {};
         }
@@ -322,13 +351,14 @@ public:
         if (failure == CaptureFailure::Unsupported && devices(DeviceKind::Input).empty()) {
             failure = CaptureFailure::NoDevice; // WASAPI has only a general error for it
         }
+        dropCapture();
         events_.push_back({BackendEvent::Type::CaptureFailed, failure,
                            failure == CaptureFailure::Unsupported ? std::string("microphone: ") + ma_result_description(result)
                                                                   : std::string()});
         return {};
     }
     void closeCapture() override {
-        capture_.reset();
+        dropCapture();
         dropCaptureEvents(events_);
     }
 
@@ -344,14 +374,22 @@ public:
             loseOutput(); // before; nobody has looked yet
         }
         output_.reset(); // resume opens a new one: see Device
+        rest();
     }
     void resume() override {
-        if (std::exchange(suspended_, false) && request_ && !openOutput(OutputRequest(*request_))) { // of a copy: it is cleared first
+        const bool wasSuspended = std::exchange(suspended_, false);
+        if (interrupted_) { // the system does not always say that it is over; the next poll tries
+            mayGoOn_ = true;
+            sinceTry_ = kReturnSeconds;
+        } else if (wasSuspended && request_ && !openOutput(OutputRequest(*request_))) { // of a copy: it is cleared first
             loseOutput(); // it went away meanwhile
         }
     }
 
     void poll(double seconds, std::vector<BackendEvent>& events) override {
+        if (session_) {
+            pollSession(seconds); // first: an interruption is no lost device
+        }
         if (output_ && output_->takeRerouted()) {
             events_.push_back({BackendEvent::Type::OutputRerouted, {}, output_->outputName()});
         }
@@ -365,10 +403,10 @@ public:
                 sincePermission_ = 0;
                 const MicPermission now = permission_->state();
                 if (now == MicPermission::Denied || now == MicPermission::Restricted) { // withdrawn; macOS would go on with silence
-                    capture_.reset();
+                    dropCapture();
                     events_.push_back({BackendEvent::Type::CaptureFailed, CaptureFailure::PermissionDenied, {}});
                 } else if (lost) {
-                    capture_.reset();
+                    dropCapture();
                     events_.push_back({BackendEvent::Type::CaptureStopped, CaptureFailure::DeviceLost, {}});
                 }
             }
@@ -386,6 +424,7 @@ public:
     }
 #if ENG_AUDIO_TEST_BACKENDS
     void use(std::unique_ptr<MicrophonePermission> permission) { permission_ = std::move(permission); }
+    void use(std::unique_ptr<DeviceSession> session) { session_ = std::move(session); }
 #endif
 
 private:
@@ -401,6 +440,72 @@ private:
         closeOutput(); // first: after the event the control side may render
         events_.push_back({BackendEvent::Type::OutputStopped, {}, {}});
     }
+    void dropCapture() {
+        capture_.reset();
+        if (std::exchange(use_, DeviceSession::Use::Playback) == DeviceSession::Use::PlayAndRecord) {
+            session_->setUse(use_);
+            rest();
+        }
+    }
+
+    // ----------------------------------------------------------------------------------------------- iOS
+
+    void rest() { // nothing plays for a while: other apps may
+        if (session_ && suspended_ && !capture_) {
+            session_->deactivate();
+        }
+    }
+    DeviceInfo route(DeviceKind kind) {
+        auto list = devices(kind);
+        return list.empty() ? DeviceInfo{} : std::move(list.front());
+    }
+    void pollSession(double seconds) {
+        sinceTry_ += seconds;
+        for (const DeviceSession::Notice notice : session_->take()) {
+            switch (notice) {
+            case DeviceSession::Notice::Interrupted:
+                mayGoOn_ = false;
+                if (!std::exchange(interrupted_, true)) {
+                    output_.reset(); // request_ stays
+                    dropCapture();   // Capture.cpp ends it on this event
+                    events_.push_back({BackendEvent::Type::Interrupted, {}, {}});
+                }
+                break;
+            case DeviceSession::Notice::MayGoOn:
+                mayGoOn_ = interrupted_;
+                sinceTry_ = kReturnSeconds;
+                goOn();
+                break;
+            case DeviceSession::Notice::RouteChanged: routeChanged(); break;
+            }
+        }
+        goOn();
+    }
+    void goOn() {
+        if (!mayGoOn_ || sinceTry_ < kReturnSeconds) {
+            return;
+        }
+        sinceTry_ = 0;
+        const bool opens = !suspended_ && request_;
+        if (opens && session_->activate(use_) != MA_SUCCESS) {
+            return; // not over yet
+        }
+        interrupted_ = mayGoOn_ = false;
+        events_.push_back({BackendEvent::Type::Resumed, {}, {}});
+        if (opens && !openOutput(OutputRequest(*request_))) {
+            loseOutput();
+        }
+    }
+    void routeChanged() { // the system has moved the devices already, or only looked for them
+        if (capture_ && route(DeviceKind::Input).id != captureRoute_) { // as elsewhere: never another microphone without a word
+            dropCapture();
+            events_.push_back({BackendEvent::Type::CaptureStopped, CaptureFailure::DeviceLost, {}});
+        }
+        const DeviceInfo now = route(DeviceKind::Output);
+        if (output_ && !now.id.empty() && std::exchange(outputRoute_, now.id) != now.id) {
+            events_.push_back({BackendEvent::Type::OutputRerouted, {}, now.name});
+        }
+    }
 
 #ifdef _WIN32
     ComForAllThreads com_; // before everything that uses COM
@@ -409,6 +514,13 @@ private:
     bool ready_ = false;
     std::unique_ptr<MicrophonePermission> permission_;
     bool asked_ = false;
+
+    std::unique_ptr<DeviceSession> session_; // iOS, else null
+    DeviceSession::Use use_ = DeviceSession::Use::Playback;
+    bool interrupted_ = false;
+    bool mayGoOn_ = false; // interrupted, and worth a try
+    double sinceTry_ = 0;
+    std::string outputRoute_, captureRoute_; // DeviceInfo::id
 
     std::mutex listMutex_;
     std::vector<DeviceInfo> known_;
@@ -480,9 +592,8 @@ ma_device* openDevice(IBackend& backend, DeviceKind kind) {
 void usePermission(IBackend& backend, std::unique_ptr<MicrophonePermission> permission) {
     static_cast<MaBackend&>(backend).use(std::move(permission));
 }
-void useSession(IBackend&, std::unique_ptr<DeviceSession> session) { // not built yet
-    static std::vector<std::unique_ptr<DeviceSession>> kept;
-    kept.push_back(std::move(session));
+void useSession(IBackend& backend, std::unique_ptr<DeviceSession> session) {
+    static_cast<MaBackend&>(backend).use(std::move(session));
 }
 namespace {
 std::unique_ptr<IBackend> (*scripted)(const AudioDesc&) = nullptr;

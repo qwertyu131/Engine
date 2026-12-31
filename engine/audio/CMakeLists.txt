@@ -85,11 +85,13 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin") # macOS; miniaudio loads Core Audio at run time
     list(APPEND ENG_AUDIO_SOURCES system/PermissionApple.mm)
     set_source_files_properties(system/PermissionApple.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+elseif(IOS) # ARC for the whole project: see the root CMakeLists.txt
+    list(APPEND ENG_AUDIO_SOURCES system/PermissionApple.mm system/SessionIos.mm)
 elseif(EMSCRIPTEN) # the devices are the browser's, through JavaScript of our own (Task 13)
     list(REMOVE_ITEM ENG_AUDIO_SOURCES system/MaBackend.h system/MaBackend.cpp system/Permission.h system/Session.h)
     list(APPEND ENG_AUDIO_SOURCES web/WebBackend.cpp web/audio_web.js web/audio_worklet.js)
 else()
-    message(FATAL_ERROR "ENG_AUDIO: this platform comes with plan F17 Tasks 12 (iOS) and 14; configure with -DENG_AUDIO=OFF")
+    message(FATAL_ERROR "ENG_AUDIO: this platform comes with plan F17 Task 14; configure with -DENG_AUDIO=OFF")
 endif()
 
 if(ENG_AUDIO_VOICE AND NOT EMSCRIPTEN) # Task 16
@@ -119,7 +121,11 @@ target_include_directories(eng_stb_vorbis SYSTEM PRIVATE "${stb_vorbis_c_SOURCE_
 eng_own_warnings(eng_stb_vorbis)
 
 function(eng_add_audio_library name miniaudio)
-    add_library(${miniaudio} STATIC EXCLUDE_FROM_ALL third_party/Miniaudio.h third_party/miniaudio_impl.c)
+    set(impl third_party/miniaudio_impl.c)
+    if(IOS)
+        set(impl third_party/miniaudio_impl.m) # Objective-C; it includes the other one
+    endif()
+    add_library(${miniaudio} STATIC EXCLUDE_FROM_ALL third_party/Miniaudio.h ${impl})
     target_include_directories(${miniaudio} SYSTEM PUBLIC "${miniaudio_h_SOURCE_DIR}")
     eng_own_warnings(${miniaudio})
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # miniaudio loads PulseAudio and ALSA at run time: no package to build with
@@ -133,6 +139,10 @@ function(eng_add_audio_library name miniaudio)
     if(APPLE)
         set_target_properties(${name} PROPERTIES OBJCXX_STANDARD 23) # as cxx_std_23, for the .mm
         target_link_libraries(${name} PRIVATE "-framework AVFoundation" "-framework Foundation")
+    endif()
+    if(IOS)
+        target_link_libraries(${miniaudio} PUBLIC "-framework AVFoundation" "-framework AudioToolbox" "-framework CoreFoundation")
+        target_link_libraries(${name} PRIVATE "-framework UIKit") # a notification of the app
     endif()
     if(EMSCRIPTEN) # every program that links the library
         set(js "${CMAKE_CURRENT_SOURCE_DIR}/web")

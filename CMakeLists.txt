@@ -21,6 +21,7 @@ if(APPLE) # Metal, Cocoa (plan F13)
     add_compile_options($<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 endif()
 if(IOS) # iPhone and iPad (plan F13 Task 10): the engine and apps/ios_smoke, with the Xcode generator
+    enable_language(OBJC) # miniaudio (plan F17 Task 12)
     set(CMAKE_XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES) # Xcode has one set of C++ options for the .cpp and .mm of a target
     # One build directory is for one SDK: Release/ instead of Release-iphoneos/, as with every other generator.
     set_property(GLOBAL PROPERTY XCODE_EMIT_EFFECTIVE_PLATFORM_NAME OFF)
@@ -185,7 +186,7 @@ endif()
 if(TARGET engine_platform) # a window: Windows, macOS, or Linux with the window libraries (F12 Task 9)
     add_subdirectory(apps/viewer)
 endif()
-if(ENG_AUDIO AND NOT EMSCRIPTEN) # a command line program; the browser has tests/web/audio/page.html
+if(ENG_AUDIO AND NOT EMSCRIPTEN AND NOT IOS) # a command line program; the browser has tests/web/audio/page.html
     add_subdirectory(apps/audio_lab)
 endif()
 

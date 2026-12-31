@@ -51,8 +51,8 @@ struct BackendEvent {
         CaptureStopped,  // the device went away while recording (failure = DeviceLost); the capture counts as closed
         Blocked,         // the browser waits for a gesture
         Unblocked,
-        Interrupted,     // iOS: a call or another app took the audio
-        Resumed,
+        Interrupted,     // iOS: a call or another app took the audio. No render call until Resumed; an open capture is over
+        Resumed,         // the output is open again, or OutputStopped follows
         Permission,      // microphonePermission has a new answer
     } type{};
     CaptureFailure failure{};

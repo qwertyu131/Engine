@@ -6,7 +6,7 @@
 
 check: architecture, platform and oldest system of the binary, the Info.plist for iPhone and iPad, the bundled files.
 simulate: per family, boots the first shut down device of the newest iOS, runs the app with the Metal API validation layer and
-needs its line `ios_smoke: PASS`, without a line `ios_smoke: FAIL`. It shuts down the devices that it booted and no other. An app
+needs its lines `ios_smoke: audio` (the audio library answers) and `ios_smoke: PASS`, without a line `ios_smoke: FAIL`. It shuts down the devices that it booted and no other. An app
 that ends with neither line is run once more to learn more: a PASS of the second run is reported as FLAKY and is not a pass. The
 crash report, or else what the system logged about the end of the app, is in the result.
 Exit code: 0 = all good, 1 = not. The results are annotations too: they can be read without a login.
@@ -59,7 +59,8 @@ def check(app: Path, platform: str, min_os: str) -> int:
              ("UISupportedInterfaceOrientations~ipad", sorted(plist.get("UISupportedInterfaceOrientations~ipad", [])),
               sorted(ORIENTATIONS)),
              ("UIRequiresFullScreen", plist.get("UIRequiresFullScreen", False), False),
-             ("UILaunchScreen", "UILaunchScreen" in plist, True)]
+             ("UILaunchScreen", "UILaunchScreen" in plist, True),
+             ("NSMicrophoneUsageDescription", bool(plist.get("NSMicrophoneUsageDescription")), True)]  # plan F17 Task 12
     found += [(name, (app / name).is_file(), True) for name in FILES]
     wrong = [f"FAIL {name}: {got}, expected {want}" for name, got, want in found if got != want]
     if wrong:
@@ -135,7 +136,7 @@ def simulate(app: Path, family: str, seen: set[Path]) -> bool:
                 break
             why = crash_report(seen) or "no crash report\n" + system_log(udid, bundle)
             annotate("error", f"ios_smoke {family} run {attempt}", f"{name}: ended without a result\n{text[-1200:]}\n{why[:2200]}")
-        passed = code is not None and re.search(r"^ios_smoke: PASS ", text, re.M) and not re.search(r"^ios_smoke: FAIL", text, re.M)
+        passed = code is not None and all(re.search(rf"^ios_smoke: {w} ", text, re.M) for w in ("audio", "PASS")) and not re.search(r"^ios_smoke: FAIL", text, re.M)
         if passed and attempt == 2:
             annotate("error", f"ios_smoke {family}", f"FLAKY {name}: the second run passed, the first one did not")
             return False
