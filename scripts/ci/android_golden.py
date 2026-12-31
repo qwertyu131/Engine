@@ -7,6 +7,8 @@ scripts/run_golden.py does the work: the cases, pins, thresholds, probes and rel
 only headless and golden run on the device. Left out: cases and pairs of other backends, and the render hashes, which belong to one
 adapter (decision D8). Shard K/N takes every N-th group of cases; cases that name each other stay in one group.
 
+Every render must name Mesa's llvmpipe as its adapter, the same one in the whole phase: the results belong to that driver.
+
 The repository must have the same path on both systems (ROOT/repo of scripts/android_run.py): golden reads a manifest with paths.
 
 A case that fails is in tests/golden/f11/emulator.json with its cause, or the run fails. The entry has the largest mean FLIP that the
@@ -17,6 +19,7 @@ come out if the driver is the cause, and not Android. Exit code: 0 as described,
 """
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -25,11 +28,14 @@ from urllib.parse import unquote
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO / "scripts"), str(REPO / "scripts" / "ci")]
+import android_app  # noqa: E402
 import android_run  # noqa: E402
 import android_smoke  # noqa: E402
 import run_golden  # noqa: E402
 
 PHASES = ("f02", "f03", "f04", "f05", "f06", "f06b", "f06n", "f08", "f16")
+DRIVER = "llvmpipe"  # Mesa's lavapipe, the software GPU of the emulator
+ADAPTER = re.compile(r"\[info\] backend vulkan: (.+)")
 KNOWN_FILE = REPO / "tests" / "golden" / "f11" / "emulator.json"
 
 
@@ -98,10 +104,18 @@ def failed_probes(case):
     return sum(not p.get("pass") for p in case.get("probes", []))
 
 
+def adapter_problems(adapters):
+    """What is wrong with the adapters that the renders of one phase named."""
+    if len(adapters) == 1:
+        return []
+    return ["no render named its adapter" if not adapters else f"more than one adapter: {sorted(adapters)}"]
+
+
 class OnDevice:
     """Puts the device under run_golden: rendering a case, and `golden batch`."""
     def __init__(self, device, build, shader_dir):
         self.device, self.shader_dir = device, shader_dir
+        self.adapters = set()  # what the renders since the last clear() named
         self.headless = build / "apps" / "headless" / "Debug" / "headless"
         self.golden = build / "tools" / "golden" / "Debug" / "golden"
 
@@ -112,12 +126,19 @@ class OnDevice:
         code, log = self.device.run(headless, run_golden.headless_command(headless, case, png)[1:] +
                                     ["--shader-dir", str(self.shader_dir)], pull=[png], timeout=1800)
         why = None
+        adapter = ADAPTER.search(log)
+        if adapter:
+            self.adapters.add(adapter.group(1).strip())
         if code != 0:
             why = f"headless exited {code}"
         elif not png.is_file():
             why = "headless wrote no PNG"
         elif android_smoke.VALIDATION not in log:
             why = "headless ran without the validation layer"
+        elif not adapter:
+            why = "headless named no adapter"
+        elif DRIVER not in adapter.group(1):
+            why = f"the adapter is not {DRIVER}: {adapter.group(1).strip()}"
         m = run_golden.FRAME_MS_AVG.search(log)
         return run_golden.Render(float(m.group(1)) if m and not why else None, why, "",
                                  f"case '{case['name']}': {why}\n{log.strip()[-1500:]}\n" if why else "")
@@ -194,6 +215,7 @@ def main(argv):
         ap.error(f"the repository must be at {android_run.device_path(REPO)}, and --shader-dir is needed")
     phases = {p: run_golden.load_manifest(run_golden.manifest_path(run_golden.GOLDEN_DIR, p))["cases"] for p in o.phases.split(",")}
     cases_of = shard(phases, k, n)
+    runner = None
     known = json.loads(KNOWN_FILE.read_text(encoding="utf-8"))["known"]
     if o.host:
         cases_of = listed(cases_of, known)
@@ -205,11 +227,14 @@ def main(argv):
         except android_run.RunError as e:
             print(f"android_golden: {e}", file=sys.stderr)
             return e.code
-        OnDevice(device, o.build, o.shader_dir).install()
+        runner = OnDevice(device, o.build, o.shader_dir)
+        runner.install()
     take_over(cases_of)
-    total, problems = {}, []
+    total, problems, adapters = {}, [], set()
     for phase, cases in cases_of.items():
         out = o.out / phase
+        if runner:
+            runner.adapters.clear()
         code = run_golden.run(SimpleNamespace(build_dir=str(o.build), config="Debug", phase=phase, out_dir=str(out), jobs=o.jobs))
         if code not in (0, 1):
             problems.append(f"{phase}: run_golden ended with {code}")
@@ -223,14 +248,21 @@ def main(argv):
             if "ref" in case and png.is_file():
                 ref = (run_golden.manifest_path(run_golden.GOLDEN_DIR, phase).parent / case["ref"]).resolve()
                 bad[i] += "; " + android_smoke.differences(png, ref, 4)[1]
+        if runner:
+            adapters |= runner.adapters
+            bad += adapter_problems(runner.adapters)
         problems += [f"{phase}: {b}" for b in bad]
-        print("RESULT " + json.dumps({"phase": phase, "counts": counts, "cases": {
+        print("RESULT " + json.dumps({"phase": phase, "adapters": sorted(runner.adapters) if runner else None, "counts": counts, "cases": {
             c["name"]: line(c, out / "render" / f"{c['name']}.png") for c in results["cases"]}}))
         for state, number in counts.items():
             total[state] = total.get(state, 0) + number
     for p in problems:
         print(f"PROBLEM {p}")
-    print(f"android_golden: shard {o.shard}: {total}, {len(problems)} problem(s)")
+    summary = f"android_golden: shard {o.shard}: {total}, {len(problems)} problem(s)"
+    print(summary)
+    where = "Linux" if o.host else "the emulator"
+    android_app.annotate("error" if problems else "notice", f"golden cases on {where}", "\n".join(
+        [summary, *(["adapter: " + ", ".join(sorted(adapters))] if runner else []), *problems]))
     return 1 if problems else 0
 
 

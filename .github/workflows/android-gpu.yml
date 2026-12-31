@@ -224,7 +224,15 @@ jobs:
         if: ${{ matrix.kind == 'tests' && !cancelled() && hashFiles('junit.xml') != '' }}
         run: |
           grep -o 'MESSAGE: .*PSNR.*dB' junit.xml || true
-          python3 scripts/ci/check_junit.py junit.xml --min-tests 15
+          code=0
+          python3 scripts/ci/check_junit.py junit.xml --min-tests 15 > check.txt || code=$?
+          cat check.txt
+          # An annotation is visible without a login; the log is not.
+          { cat check.txt; grep -oE '\] vulkan: llvmpipe.*' junit.xml | sort | uniq -c | head -3 || true
+            [ "$code" = 0 ] || grep -hE -A3 'ERROR:|FAIL:|\[error\]' junit.xml | head -40 || true; } | head -c 3500 > text.txt
+          kind=notice; [ "$code" = 0 ] || kind=error
+          text=$(sed 's/%/%25/g' text.txt); echo "::$kind title=GPU tests on the emulator::${text//$'\n'/%0A}"
+          exit "$code"
       - name: Golden cases
         if: matrix.kind == 'golden'
         working-directory: ${{ env.ROOT }}/repo

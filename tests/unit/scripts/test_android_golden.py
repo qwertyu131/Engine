@@ -1,6 +1,7 @@
 """scripts/ci/android_golden.py (plan F11 Task 6). No device."""
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -80,6 +81,53 @@ class VerdictTest(unittest.TestCase):
                 self.assertIn(name, names)
                 self.assertTrue(entry["cause"].strip())
                 self.assertGreater(entry["maxFlip"], 0)
+
+
+LOG = "[info] backend vulkan: {}\n[info] VK_LAYER_KHRONOS_validation\nframe_ms_avg=1\n"
+
+
+class FakeDevice:
+    """headless writes its picture and ends with `code`."""
+    def __init__(self, code=0, log=LOG.format("llvmpipe (LLVM 21.1.8, 256 bits)")):
+        self.code, self.log = code, log
+
+    def run(self, program, args, push=(), pull=(), env=(), timeout=0):
+        Path(pull[0]).write_bytes(b"png")
+        return self.code, self.log
+
+
+class RenderTest(unittest.TestCase):
+    def render(self, **more):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.runner = ag.OnDevice(FakeDevice(**more), Path(tmp), Path(tmp))
+            return self.runner.render_case(Path(tmp) / "headless", case("a", width=8, height=8, ref="a.png"), Path(tmp) / "a.png").failure
+
+    def test_a_case_on_the_emulators_driver(self):
+        self.assertIsNone(self.render())
+        self.assertEqual(self.runner.adapters, {"llvmpipe (LLVM 21.1.8, 256 bits)"})
+
+    def test_a_report_without_an_adapter_name_fails(self):
+        self.assertIn("no adapter", self.render(log="VK_LAYER_KHRONOS_validation\n"))
+
+    def test_another_adapter_fails(self):
+        self.assertIn("SwiftShader", self.render(log=LOG.format("SwiftShader Device (LLVM 16.0.0)")))
+
+    def test_without_the_validation_layer(self):
+        self.assertIn("validation layer", self.render(log="[info] backend vulkan: llvmpipe\n"))
+
+    def test_exit_77_is_not_a_pass(self):
+        why = self.render(code=77)
+        self.assertEqual(why, "headless exited 77")
+        # What run_golden makes of it is a failure of the run, for a listed case too.
+        result = {"cases": [{"name": "a", "status": "FAIL", "reason": "headless", "detail": why, "flipMean": None}]}
+        for known in ({}, {"a": {"cause": "c", "maxFlip": 1}}):
+            self.assertEqual(ag.verdict(result, known)[0], {"FAIL": 1})
+            self.assertEqual(len(ag.verdict(result, known)[1]), 1)
+
+    def test_a_phase_that_ran_without_one_adapter_fails(self):
+        self.assertEqual(ag.adapter_problems({"llvmpipe (LLVM 21.1.8, 256 bits)"}), [])
+        self.assertEqual(len(ag.adapter_problems(set())), 1)
+        self.assertEqual(len(ag.adapter_problems({"llvmpipe (a)", "llvmpipe (b)"})), 1)
 
 
 if __name__ == "__main__":
