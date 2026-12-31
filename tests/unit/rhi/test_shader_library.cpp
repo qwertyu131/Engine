@@ -289,6 +289,7 @@ TEST_CASE("singleBuildKey: the keys of imgui, textured and triangle exist on eve
         c.tier = 0;
         CHECK(singleBuildKey(c, "default") == "default");
     }
+#if defined(_WIN32) // only a build on Windows has dxbc
     c.backend = Backend::D3D11;
     for (const char* shader : {"imgui", "textured", "triangle"}) {
         CAPTURE(shader);
@@ -296,6 +297,7 @@ TEST_CASE("singleBuildKey: the keys of imgui, textured and triangle exist on eve
         CHECK(ShaderLibrary::load(dir, shader, "VSMain", c, singleBuildKey(c, "default")).has_value());
         CHECK_FALSE(ShaderLibrary::load(dir, shader, "VSMain", c, tierKey(c, "default")).has_value());
     }
+#endif
 }
 
 TEST_CASE("reflection: how a texture and a sampler are bound; defaults without the fields (plan F10 Task 2)") {
