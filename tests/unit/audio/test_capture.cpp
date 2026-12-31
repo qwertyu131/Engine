@@ -922,14 +922,19 @@ TEST_CASE("kill during recording: a copy of the open file is readable") {
         REQUIRE(mic->startRecording({.path = path, .format = SampleFormat::Float32}));
         CHECK(readWav(path).ok); // valid from the start
         const auto signal = ramp(120000); // 2.5 s
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
         for (size_t at = 0; at < signal.size(); at += 4800) {
+            // The recorder's ring holds 2 s. This feed is much faster than a microphone: on a loaded machine the writer
+            // thread may not run for that long, and frames would be lost. So at most 1.5 s wait for it.
+            while (threaded && readWav(path).samples.size() + 72000 < at + 4800 && std::chrono::steady_clock::now() < end) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
             fake->feed(std::span(signal).subspan(at, 4800));
             audio->update(0.1);
             if (threaded) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
             }
         }
-        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
         Wav wav;
         do {
             wav = readWav(path); // the copy: what another program finds in the open file now
@@ -937,6 +942,9 @@ TEST_CASE("kill during recording: a copy of the open file is readable") {
         REQUIRE(wav.ok);
         CHECK(wav.samples.size() >= 96000);
         CHECK(std::ranges::equal(wav.samples, std::span(signal).first(wav.samples.size())));
+        const auto info = mic->stopRecording();
+        REQUIRE(info);
+        CHECK(info->overruns == 0);
     }
 }
 
