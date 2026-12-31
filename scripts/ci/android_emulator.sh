@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The Android emulator on a hosted Linux runner (plan F11 Task 2): no window, no sound, no camera, software GPU.
 #
-# usage: bash scripts/ci/android_emulator.sh install <api>   the emulator and the AOSP x86_64 image, after the licence check
+# usage: bash scripts/ci/android_emulator.sh install <api>   the emulator and the AOSP x86_64 image, after the licence check,
+#                                                           both in the revisions of android_sdk_pins.json
 #        bash scripts/ci/android_emulator.sh start <api>     KVM, a new AVD, boot, adb root
 #        bash scripts/ci/android_emulator.sh stop            the emulator that `start` started, by its process id
 # The output of the emulator is emulator.log.
@@ -16,13 +17,19 @@ image="system-images;android-${2:-};default;x86_64"
 
 case ${1:-} in
 install)
-  python3 "$(dirname "$0")/android_sdk_licences.py" emulator "$image"
+  check=$(dirname "$0")/android_sdk_licences.py
+  python3 "$check" emulator "$image"
   # One "y": the only licence that sdkmanager can ask for here is the one that was just checked.
   for i in 1 2 3; do
     echo y | "$tools/sdkmanager" --install emulator "$image" > sdkmanager.log 2>&1 && break
     tail -5 sdkmanager.log; [ "$i" -lt 3 ] || exit 1; sleep $((i * 20))
   done
-  grep -E 'Pkg.Revision' "$sdk/emulator/source.properties" "$sdk/system-images/android-$2/default/x86_64/source.properties"
+  # sdkmanager has only the newest emulator (an image depends on it, so it comes in any case): the pinned one takes its place.
+  for i in 1 2 3; do
+    python3 "$check" --emulator "$sdk" && break
+    [ "$i" -lt 3 ] || exit 1; sleep $((i * 20))
+  done
+  python3 "$check" --installed "$sdk" emulator "$image"
   ;;
 start)
   echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
@@ -47,7 +54,7 @@ stop)
   if kill "$(cat "$pid_file")" 2> /dev/null; then echo "stopped"; else echo "it was not running"; fi
   ;;
 *)
-  sed -n '4,7p' "$0" >&2
+  sed -n '4,8p' "$0" >&2
   exit 2
   ;;
 esac

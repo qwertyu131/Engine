@@ -1,0 +1,12 @@
+{
+  "comment": "The Android emulator and the system images that CI uses (plan F11 Task 2). The golden results of the emulator (tests/golden/f11/emulator.json) belong to the driver inside this emulator, so another revision is a change of this file and a new run of android-gpu.yml. revision: Pkg.Revision of the installed package. emulator: the archive is taken from its own address, because sdkmanager has only the newest release; sha256 was computed on 2026-12-31 from the file whose SHA-1 5f7314368fc6c05c937f6991bb4106214dc389e7 is in Google's list. System images: sdkmanager installs them and checks the SHA-1 of Google's list, which must be the one here. Read by scripts/ci/android_sdk_licences.py.",
+  "packages": {
+    "emulator": {
+      "revision": "37.3.10",
+      "archive": "https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip",
+      "sha256": "a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26"
+    },
+    "system-images;android-35;default;x86_64": {"revision": "2", "sha1": "2d857d170c0d1b827149565da34b3383e5306f7f"},
+    "system-images;android-29;default;x86_64": {"revision": "8", "sha1": "e4b798d6fcddff90d528d74ef22ce3dd4a2ca798"}
+  }
+}

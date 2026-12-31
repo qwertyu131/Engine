@@ -5,7 +5,7 @@ Plan F11 Task 2. Workflow `.github/workflows/android-emulator.yml`, runs 5216633
 
 | What | Value |
 |---|---|
-| Emulator | 37.3.10 (build 16970787), KVM, `-gpu software`, boots in 22 s |
+| Emulator | revision 37.3.10 (build 16970787), pinned in `scripts/ci/android_sdk_pins.json` since 2026-12-31, KVM, `-gpu software`, boots in 22 s |
 | System | `system-images;android-35;default;x86_64` revision 2: Android 15, `AE3A.240806.019`, userdebug, 4 KB pages |
 | Vulkan | llvmpipe (LLVM 21.1.8), Mesa 26.2.0-devel, API 1.3.0, loader 1.3.0 |
 | Validation | layer 1.4.341 from `/data/local/debug/vulkan` (needs `adb root`), with `VK_EXT_layer_settings` and `VK_EXT_debug_utils` |
