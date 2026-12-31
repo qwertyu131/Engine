@@ -102,6 +102,8 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
     dd.adapterIndex = desc.adapterIndex;
     dd.d3d11FeatureLevelCap = desc.d3d11FeatureLevelCap;
     dd.vulkanVersionCap = desc.vulkanVersionCap;
+    dd.glesVersionCap = desc.glesVersionCap;
+    dd.nativeWindow = desc.window.handle; // WebGL2: the context belongs to this canvas
     auto dev = createDevice(dd);
     if (!dev) {
         return std::unexpected(dev.error());

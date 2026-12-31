@@ -13,6 +13,9 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -262,6 +265,12 @@ TEST_CASE("gles: the minimum OpenGL ES 3.2 device has no vertex storage") {
     CHECK_FALSE(vertexStorageUsable({5, 4, 4, 8}, 7));
 }
 
+TEST_CASE("gles: tier 1 needs 3 storage blocks in the fragment stage") {
+    CHECK(fragmentStorageUsable({0, 3, 4, 4}));
+    CHECK_FALSE(fragmentStorageUsable({16, 2, 16, 96}));
+    CHECK_FALSE(fragmentStorageUsable({}));
+}
+
 TEST_CASE("gles: a buffer barrier has the bits of the uses that follow, and no others") {
     constexpr uint32_t kVertexAttribArray = 0x1, kUniform = 0x4, kShaderStorage = 0x2000; // GL_*_BARRIER_BIT
     const auto read = BufferState::ShaderRead, write = BufferState::ShaderWrite;
@@ -363,6 +372,81 @@ TEST_CASE("gles es320 caps follow the queried limits") {
     CHECK(caps.vertexStorageBuffers == vertexStorageUsable(caps.maxStorageBuffers, bindings));
     CHECK(caps.maxBindingsPerStage.storage >= 4);
     CHECK(caps.maxBindingsPerStage.storage <= bindings);
+}
+
+TEST_CASE("gles es320 caps: a driver with fewer than 3 fragment storage blocks gives a tier 0 device that keeps the count") {
+    DeviceDesc dd = currentBackend().desc;
+    dd.glesVersionCap = 0;
+    const DeviceCaps all = ok(createDevice(dd))->caps();
+    GlesDriverClaims claims;
+    for (const uint32_t blocks : {0u, 2u, 3u}) {
+        CAPTURE(blocks);
+        claims.fragmentStorageBlocks = blocks;
+        const DeviceCaps c = ok(createGlesDeviceAs(dd, claims))->caps();
+        const bool usable = blocks >= 3;
+        CHECK(c.tier == (usable ? 1 : 0));
+        CHECK(c.apiVersion == "3.2");
+        CHECK(c.computeShaders == usable);
+        CHECK(c.storageBuffers == usable);
+        CHECK(c.vertexStorageBuffers == (usable && all.vertexStorageBuffers));
+        CHECK(c.maxBindingsPerStage.storage == blocks * usable);
+        CHECK(c.maxStorageBuffers.fragment == blocks);
+        CHECK(c.maxStorageBuffers.compute == all.maxStorageBuffers.compute);
+    }
+    // 320 is asked for by name: no lower tier in its place.
+    dd.glesVersionCap = 320;
+    claims.fragmentStorageBlocks = 2;
+    const auto named = createGlesDeviceAs(dd, claims);
+    REQUIRE_FALSE(named);
+    CHECK(named.error().exitCode == kExitNoBackend);
+    CHECK(named.error().message.find("2 storage buffers per fragment stage, tier 1 needs 3") != std::string::npos);
+    dd.glesVersionCap = 300; // the count of an OpenGL ES 3.0 device is 0, whatever the driver could do
+    CHECK((ok(createGlesDeviceAs(dd, claims))->caps().maxStorageBuffers == StorageLimits{}));
+}
+
+TEST_CASE("gles es320 caps: docs/caps/gles32-minimum.json is what a driver without extensions has, and no driver has less") {
+    std::ifstream in(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(ENG_TEST_CAPS_DIR))) /
+                         "gles32-minimum.json",
+                     std::ios::binary);
+    const DeviceCaps least = ok(capsFromJson(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>())));
+    GlesDriverClaims claims;
+    claims.noExtensions = true;
+    const auto dev = ok(createGlesDeviceAs(currentBackend().desc, claims));
+    const DeviceCaps& c = dev->caps();
+    // Without extensions the formats do not depend on the driver.
+    REQUIRE(least.formatSupport.size() == allFormats().size());
+    for (const Format f : allFormats()) {
+        CAPTURE(std::string(toString(f)));
+        CHECK((c.format(f) == least.format(f)));
+    }
+    CHECK((c.backend == least.backend));
+    CHECK(c.tier == least.tier);
+    CHECK(c.apiVersion == least.apiVersion);
+    CHECK(c.maxSamplerAnisotropy == least.maxSamplerAnisotropy);
+    CHECK(c.bc == least.bc);
+    CHECK(c.bc6h7 == least.bc6h7);
+    CHECK(c.etc2 == least.etc2);
+    CHECK(c.astc == least.astc);
+    CHECK(c.computeShaders == least.computeShaders);
+    CHECK(c.storageBuffers == least.storageBuffers);
+    CHECK(least.vertexStorageBuffers == vertexStorageUsable(least.maxStorageBuffers, least.maxBindingsPerStage.storage));
+    CHECK(fragmentStorageUsable(least.maxStorageBuffers));
+    // The numbers are the minimums of the specification: this driver has at least as much.
+    CHECK(c.maxTexture2D >= least.maxTexture2D);
+    CHECK(c.maxCubeSize >= least.maxCubeSize);
+    CHECK(c.maxColorAttachments >= least.maxColorAttachments);
+    CHECK(c.maxVertexAttributes >= least.maxVertexAttributes);
+    CHECK(c.maxUniformBufferBytes >= least.maxUniformBufferBytes);
+    CHECK(c.maxBindingsPerStage.cbuffer >= least.maxBindingsPerStage.cbuffer);
+    CHECK(c.maxBindingsPerStage.texture >= least.maxBindingsPerStage.texture);
+    CHECK(c.maxBindingsPerStage.sampler >= least.maxBindingsPerStage.sampler);
+    CHECK(c.maxBindingsPerStage.storage >= least.maxBindingsPerStage.storage);
+    CHECK(c.maxStorageBuffers.vertex >= least.maxStorageBuffers.vertex);
+    CHECK(c.maxStorageBuffers.fragment >= least.maxStorageBuffers.fragment);
+    CHECK(c.maxStorageBuffers.compute >= least.maxStorageBuffers.compute);
+    CHECK(c.maxStorageBuffers.combined >= least.maxStorageBuffers.combined);
+    CHECK((c.msaaSampleCounts & least.msaaSampleCounts) == least.msaaSampleCounts);
+    CHECK(dev->validationErrorCount() == 0);
 }
 
 TEST_CASE("gles: version cap 0 is the highest version of the driver, an unknown cap is Error 2") {

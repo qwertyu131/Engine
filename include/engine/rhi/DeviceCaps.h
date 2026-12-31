@@ -49,7 +49,8 @@ struct BindingLimits {
 
 // Storage buffers that the shaders of one stage can bind (read-only or read-write). combined = the graphics stages of one
 // pipeline together. Vulkan and Direct3D: maxBindingsPerStage.storage in every stage that has storage buffers, without a
-// limit of their own for the sum.
+// limit of their own for the sum. OpenGL ES 3.2: the numbers of the driver, also of one that is tier 0 because its fragment
+// stage has fewer than 3 (DeviceCaps::storageBuffers is then false).
 struct StorageLimits {
     uint32_t vertex = 0, fragment = 0, compute = 0, combined = 0;
     friend bool operator==(const StorageLimits&, const StorageLimits&) = default;

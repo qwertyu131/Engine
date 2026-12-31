@@ -68,14 +68,9 @@ uint32_t pbrSamplerBudget(const MaterialKeyBits& material);
 uint32_t pbrTextureBudget(const MaterialKeyBits& material);
 // "<n> samplers > <limit>" or "<n> textures > <limit>": what `material` needs more of than the device has; empty = it fits.
 std::string bindingExcess(const MaterialKeyBits& material, const rhi::DeviceCaps& caps);
-// Plan F10 Task 13: shaders/pbr/permutations.json builds the LAYER1 and TRANS1 keys of wgsl and GLSL ES with
-// PACKED_MATERIAL_TEXTURES (material_slots.hlsli). The renderer binds these slots from plan F10 Task 14 on; until then no draw
-// on such a backend has one of the two groups.
-bool packedMaterialSlots(rhi::Backend backend);
-std::string packedGroupDrop(std::string_view group); // the text of the rows; `group` = "LAYER" | "TRANS"
-// The groups of `material` a device can bind (none of the two with packedMaterialSlots): while bindingExcess is not empty, LAYER is
-// dropped first, then TRANS. `why` (optional) gets the first drop: "base PBR: <LAYER|TRANS> group dropped (<bindingExcess>)",
-// empty when nothing is dropped.
+// The groups of `material` a device can bind with one register per texture slot (packed slots: MaterialSlots.h fitMaterial,
+// which callers use for both): while bindingExcess is not empty, LAYER is dropped first, then TRANS. `why` (optional) gets the
+// first drop: "base PBR: <LAYER|TRANS> group dropped (<bindingExcess>)", empty when nothing is dropped.
 MaterialKeyBits fitMaterialBindings(MaterialKeyBits material, const rhi::DeviceCaps& caps, std::string* why);
 
 // The inverse of name() for `axes` (pbr "T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0_INST0", shadow "T2_SKIN1_MORPH0_INST0"); nullopt when

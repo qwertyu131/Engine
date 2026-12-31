@@ -3,8 +3,8 @@
 //   headless --backend <name> --scene <path|builtin:...> --out <png>
 //            [--width N=256] [--height N=256] [--cvar name=value]... [--bench <frames>]
 //            [--warp] [--adapter <index>] [--shader-dir <dir>] [--asset-dir <dir>]
-//            [--d3d11-feature-level 10_0|10_1|11_0|11_1] [--vulkan-version 1.1|1.2|1.3] [--dump-caps <json>]
-//            [--png-channels 3|4]
+//            [--d3d11-feature-level 10_0|10_1|11_0|11_1] [--vulkan-version 1.1|1.2|1.3] [--gles-version 300|320]
+//            [--dump-caps <json>] [--png-channels 3|4]
 //            [--light <spec>]... [--time <seconds>] [--frames <n>] [--time-step <seconds>] [--animations default|all|none|<i,j,...>]
 //            [--gltf-camera <index>] [--layer <spec>]... [--variant <name|index>] [--interact <script.json>]
 //            [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...
@@ -16,6 +16,8 @@
 //   d3d11   F2: through engine/rhi, with the debug layer; --warp = WARP software rasterizer.
 //   d3d12   F7: through engine/rhi, with the debug layer, GPU-based validation and the live-object report at device
 //           teardown (a live object is a validation message, exit 4); --warp = WARP software rasterizer.
+//   gles    F10: through engine/rhi, OpenGL ES 3.2 (tier 1) or 3.0 (tier 0) of the driver (ENG_RHI_GLES=ON), WebGL2 (tier 0)
+//           in the browser; GL errors are validation errors. The highest version of the driver, or --gles-version.
 //   webgpu  F10: through engine/rhi, native Dawn (ENG_RHI_WEBGPU=ON) or the browser; uncaptured errors are validation errors.
 // GPU scenes through the library facade (include/engine, spec K-D, plan F3 Task 4): builtin:triangle,
 // builtin:textured-cube, builtin:pbr-spheres, or a .gltf / .glb file (fit camera of its default scene, rest pose).
@@ -28,6 +30,8 @@
 //          Task 7). Default: the highest the adapter offers.
 // --vulkan-version  uses nothing newer than that Vulkan version (RendererDesc::vulkanVersionCap), as on a device that has no
 //          more; 1.1 also selects render passes in place of dynamic rendering (plan F11 Task 5). Default: no limit.
+// --gles-version  300 = OpenGL ES 3.0 (T0), 320 = OpenGL ES 3.2 (T1), not lower: exit 3 when the device has not got it
+//          (RendererDesc::glesVersionCap, plan F10 Task 13). Default: the highest of the driver.
 // --dump-caps  writes the device's DeviceCaps as JSON (rhi::capsToJson, with a "note" on where the values
 //          come from) and prints `caps: <backend> tier <n> (<apiVersion>, <adapter>) -> <json>`. With
 //          --dump-caps, --scene and --out are optional (both or neither): without them nothing is rendered.
@@ -168,8 +172,8 @@ void printUsage(std::ostream& os) {
           "  headless --backend <name> --scene <path|builtin:...> --out <png>\n"
           "           [--width N=256] [--height N=256] [--cvar name=value]... [--bench <frames>]\n"
           "           [--warp] [--adapter <index>] [--shader-dir <dir>] [--asset-dir <dir>]\n"
-          "           [--d3d11-feature-level 10_0|10_1|11_0|11_1] [--vulkan-version 1.1|1.2|1.3] [--dump-caps <json>]\n"
-          "           [--png-channels 3|4]\n"
+          "           [--d3d11-feature-level 10_0|10_1|11_0|11_1] [--vulkan-version 1.1|1.2|1.3] [--gles-version 300|320]\n"
+          "           [--dump-caps <json>] [--png-channels 3|4]\n"
           "           [--light type=directional|point|spot:pos=x,y,z:dir=x,y,z:color=r,g,b:intensity=I:range=R:"
           "inner=deg:outer=deg]...\n"
           "           [--time <seconds>] [--animations default|all|none|<i,j,...>] [--gltf-camera <index>]\n"
@@ -178,6 +182,7 @@ void printUsage(std::ostream& os) {
           "           [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...\n"
           "           [--dump-cvars <json>] [--no-validation (with --bench only)] [--autodetect]\n"
           "  headless --backend <gpu> --dump-caps <json> [--warp] [--adapter <index>] [--d3d11-feature-level ...]\n"
+          "           [--gles-version 300|320]\n"
           "  headless --backend <gpu> --dump-cvars <json> [settings options]\n"
           "backends in this build: cpu";
     for (const eng::rhi::Backend b : eng::Renderer::compiledBackends()) {
@@ -207,6 +212,7 @@ struct Options {
     int d3d11FeatureLevel = 0; // 0 = highest; 0xa000 = 10_0 ...
     std::string featureLevelName;
     int vulkanVersion = 0; // 0 = highest; 11 = 1.1 ...
+    int glesVersion = 0; // --gles-version (plan F10 Task 13): 0 = highest, 300 or 320
     std::string dumpCaps;
     std::vector<eng::LightInfo> lights; // --light
     double time = 0.0;                  // --time (plan F4 Task 3)
@@ -468,6 +474,12 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
                 return std::nullopt;
             }
             o.vulkanVersion = 10 + (val[2] - '0');
+        } else if (key == "--gles-version") {
+            if (val != "300" && val != "320") {
+                std::cerr << "headless: --gles-version must be 300 or 320 (got '" << val << "')\n";
+                return std::nullopt;
+            }
+            o.glesVersion = val == "300" ? 300 : 320;
         } else if (key == "--dump-caps") {
             o.dumpCaps = val;
         } else if (key == "--dump-cvars") {
@@ -662,6 +674,16 @@ std::string capsNote(const eng::rhi::DeviceCaps& c, const Options& o) {
         n = "D3D12 device (feature level " + c.apiVersion + ") on '" + c.adapterName + "'" + warp +
             ": limits are the Windows SDK constants, bindings per stage follow the resource binding tier (1000000 = the "
             "whole descriptor heap); format and feature support as the driver reports it.";
+    } else if (c.backend == eng::rhi::Backend::GLES) {
+        n = "OpenGL ES " + c.apiVersion + " context" +
+            (o.glesVersion != 0 ? ", capped by --gles-version " + std::to_string(o.glesVersion) + "," : ",") + " on '" +
+            c.adapterName +
+            "': limits as glGetIntegerv gives them (at most 16 textures and samplers per stage), formats and features by the "
+            "tables of the specification of that version and the extensions.";
+    } else if (c.backend == eng::rhi::Backend::WebGPU) {
+        n = c.apiVersion + " device on '" + c.adapterName +
+            "': the limits of the device, created with the default limits; formats and features by the specification and the "
+            "features of the device.";
     } else {
         n = "Vulkan physical device '" + c.adapterName + "' (API " + c.apiVersion +
             "): limits, formats and features the device SUPPORTS (vkGetPhysicalDevice*); the RHI enables "
@@ -857,6 +879,10 @@ int run(const std::vector<std::string>& args) {
         std::cerr << "headless: --vulkan-version needs --backend vulkan\n";
         return kExitError;
     }
+    if (opts->glesVersion != 0 && gpu != eng::rhi::Backend::GLES) {
+        std::cerr << "headless: --gles-version needs --backend gles\n";
+        return kExitError;
+    }
     const bool capsOnly = opts->scene.empty();
 
     eng::Settings settings;
@@ -921,6 +947,7 @@ int run(const std::vector<std::string>& args) {
         rd.adapterIndex = opts->adapter;
         rd.d3d11FeatureLevelCap = opts->d3d11FeatureLevel;
         rd.vulkanVersionCap = opts->vulkanVersion;
+        rd.glesVersionCap = opts->glesVersion;
         rd.width = static_cast<uint32_t>(opts->width);
         rd.height = static_cast<uint32_t>(opts->height);
         if (!capsOnly && shaderDir.empty()) {

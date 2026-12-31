@@ -1,5 +1,5 @@
 {
-  "comment": "IBL GPU prefilter pass (plan F3 Task 5, T1 / T2 devices; T0 uses the CPU path engine/renderer/IblCpu.cpp). No permutation axes: key 'default'. Plan F6 Task 5: PSCharlie = the same pass with u_distribution = cCharlie (sheen), a compile-time constant so PSMain (GGX) keeps its F3 code.",
+  "comment": "IBL GPU prefilter pass (plan F3 Task 5, T1 / T2 devices and, plan F10 Task 14b, OpenGL ES 3.0 / WebGL2; D3D11 T0 uses the CPU path engine/renderer/IblCpu.cpp). No permutation axes: key 'default'. Plan F6 Task 5: PSCharlie = the same pass with u_distribution = cCharlie (sheen), a compile-time constant so PSMain (GGX) keeps its F3 code.",
   "source": "shaders/ibl/prefilter_ggx.hlsl",
   "entries": [
     {

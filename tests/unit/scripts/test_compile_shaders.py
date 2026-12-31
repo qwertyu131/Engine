@@ -141,6 +141,14 @@ class MatrixTest(unittest.TestCase):
                 self.assertEqual(j.defines.get("PACKED_MATERIAL_TEXTURES"), "1" if lit_group else None, j.id)
                 self.assertNotIn("PACKED", j.key)
 
+    def test_only_the_web_targets_have_one_copy_of_the_lighting(self) -> None:
+        # Plan F10 Task 14b: the second copy keeps the old renders of the other targets (pbr.hlsl, PSMain).
+        perms = cs.load_permutations(PERMS)
+        for target in perms["targets"]:
+            web = target in ("wgsl", "glsl-es300", "glsl-es320")
+            with self.subTest(target=target):
+                self.assertEqual(cs.target_defines(perms, target, {}), {"SINGLE_LIGHTING_COPY": "1"} if web else {})
+
     def test_a_target_define_without_axes_is_for_every_key_of_the_target(self) -> None:
         # Plan F10 Task 12b: WGSL has no `precise` (shaders/common/exact.hlsli).
         for name in ("test/compute_probe", "splat/prepare"):

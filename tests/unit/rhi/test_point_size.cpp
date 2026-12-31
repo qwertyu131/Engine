@@ -27,7 +27,7 @@ TEST_CASE("point list: each point covers the one pixel that it is in") {
     REQUIRE_MESSAGE(created.has_value(), (created ? std::string() : created.error().message));
     IDevice& dev = **created;
     const auto shader = [&](const char* entry) {
-        const auto blob = ShaderLibrary::load(shaderLibDir(), "color_triangle", entry, currentBackend().desc.backend, "default");
+        const auto blob = ShaderLibrary::load(shaderLibDir(), "color_triangle", entry, dev.caps(), test::defaultKey(dev.caps()));
         REQUIRE(blob.has_value());
         const auto s = dev.createShader(*blob);
         REQUIRE(s.has_value());

@@ -25,8 +25,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs as parse } from 'node:util';
-import { closeFirefox, firefoxPath, launchFirefox, MODES, prefsOf, serve } from './launch.mjs';
-import { CrashError, exitCode, filesBelow, identify, judge, programRoutes, saveFile, startProgram, TextOrder, TimeoutError, warnStaleShaders } from './run.mjs';
+import { closeFirefox, CrashError, firefoxPath, guard, launchFirefox, MODES, prefsOf, serve } from './launch.mjs';
+import { exitCode, filesBelow, identify, judge, programRoutes, saveFile, startProgram, TextOrder, TimeoutError, warnStaleShaders } from './run.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(HERE, '..', '..', 'tests', 'assets');
@@ -133,13 +133,12 @@ class Browser {
     for (const mode of this.o.modes) {
       this.firefox = await launchFirefox({ mode, exe: this.o.firefox });
       const { browser } = this.firefox;
-      this.gone = new Promise((_, reject) => { browser.once('disconnected', () => reject(new CrashError('Firefox ended during the run (crash)'))); });
-      this.gone.catch(() => {});
+      this.guarded = guard(browser, 'the run');
       let reason;
       const limit = timeLimit(this.o.reportTimeout, `no report of the browser within ${this.o.reportTimeout} s (${mode})`);
       try {
         const page = await this.#page(limit.over);
-        const report = await this.#guarded(identify(page, this.firefox, mode, this.o.backend), limit.over);
+        const report = await this.guarded(identify(page, this.firefox, mode, this.o.backend), limit.over);
         reason = judge(this.o.backend, report);
         await page.close();
         if (!reason) return { report };
@@ -156,11 +155,9 @@ class Browser {
     return { skipped: `no hardware adapter for ${this.o.backend} (${reasons.join('; ')})` };
   }
 
-  #guarded(promise, limit) { return Promise.race([promise, this.gone, limit]); }
-
   async #page(limit) {
-    const page = await this.#guarded(this.firefox.browser.newPage(), limit);
-    await this.#guarded(page.goto(`${this.server.url}/harness.html`, { waitUntil: 'load' }), limit);
+    const page = await this.guarded(this.firefox.browser.newPage(), limit);
+    await this.guarded(page.goto(`${this.server.url}/harness.html`, { waitUntil: 'load' }), limit);
     return page;
   }
 
@@ -181,13 +178,13 @@ class Browser {
       routes = programRoutes(base, program);
       Object.assign(this.routes, routes);
       const page = await this.#page(limit);
-      await this.#guarded(startProgram(page, base, program, { files: outputs }), limit);
-      const r = await this.#guarded(result, limit);
+      await this.guarded(startProgram(page, base, program, { files: outputs }), limit);
+      const r = await this.guarded(result, limit);
       text.flush();
       for (const e of r.errors) say({ err: true, text: `web: ${e}` });
       if (r.code === null && !r.errors.length) say({ err: true, text: 'web: the program gave no exit code' });
       code = exitCode(r);
-      await this.#guarded(page.close(), limit); // its device and its memory
+      await this.guarded(page.close(), limit); // its device and its memory
     } catch (e) {
       // The state of the page is not known after any of these, so no further case runs in this Firefox.
       text.flush();

@@ -1,5 +1,6 @@
 #pragma once
-// What the renderer's storage-buffer paths need from a device (plan F10 Task 13, section 1.3). A tier 1 device does not have
+// What some paths of the renderer need from a device: those with storage buffers (plan F10 Task 13, section 1.3) and the filter
+// of an environment (Task 14b). A tier 1 device does not have
 // all of it: GLES 3.2 promises no storage buffer in the vertex stage and 4 in a compute shader. The passes (Passes.cpp,
 // Splats.cpp) and the capability rows (CapabilityTable.cpp) ask here, so a row and the draws it describes agree.
 //
@@ -32,14 +33,27 @@ inline std::string lacksSplatCompute(const rhi::DeviceCaps& c) {
 }
 
 inline std::string lacksClusterStorage(const rhi::DeviceCaps& c) {
-    if (c.tier == 0 || !c.storageBuffers) {
-        return "no storage buffers";
-    }
-    if (c.maxStorageBuffers.fragment < kClusterFragmentBuffers) {
+    // An OpenGL ES 3.2 driver with too few of them is a tier 0 device (engine/rhi/gles) that still has its counts.
+    const bool counted = c.tier > 0 ? c.storageBuffers : c.maxStorageBuffers != rhi::StorageLimits{};
+    if (counted && c.maxStorageBuffers.fragment < kClusterFragmentBuffers) {
         return std::format("{} storage buffers per fragment stage, {} needed", c.maxStorageBuffers.fragment,
                            kClusterFragmentBuffers);
     }
+    if (c.tier == 0 || !c.storageBuffers) {
+        return "no storage buffers";
+    }
     return {};
+}
+
+// The filter of an .hdr environment in fragment passes (Ibl.h buildGpu); without it IblCpu.cpp does the same on the CPU. D3D11 at
+// T0 keeps the CPU path: its renders are goldens.
+inline std::string lacksIblPasses(const rhi::DeviceCaps& c) {
+    if (c.backend != rhi::Backend::GLES) {
+        return c.tier == 0 ? "tier 0" : std::string();
+    }
+    const auto usable = [&](rhi::Format f) { return c.format(f).filter && c.format(f).render; };
+    return usable(rhi::Format::RGBA32_FLOAT) || usable(rhi::Format::RGBA16_FLOAT) ? std::string()
+                                                                                  : "no float format to render into";
 }
 
 } // namespace eng::renderer

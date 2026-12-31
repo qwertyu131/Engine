@@ -1,7 +1,7 @@
 {
   "backend": "gles",
   "tier": 1,
-  "apiVersion": "OpenGL ES 3.2",
+  "apiVersion": "3.2",
   "adapterName": "minimum GLES 3.2 device (hand-made)",
   "vendorId": 0,
   "software": false,
@@ -46,22 +46,22 @@
       "mipGen": true
     },
     "BGRA8_UNORM": {
-      "sample": false,
-      "filter": false,
-      "render": false,
-      "blend": false,
+      "sample": true,
+      "filter": true,
+      "render": true,
+      "blend": true,
       "depth": false,
       "vertex": false,
-      "mipGen": false
+      "mipGen": true
     },
     "BGRA8_SRGB": {
-      "sample": false,
-      "filter": false,
-      "render": false,
-      "blend": false,
+      "sample": true,
+      "filter": true,
+      "render": true,
+      "blend": true,
       "depth": false,
       "vertex": false,
-      "mipGen": false
+      "mipGen": true
     },
     "RGBA16_FLOAT": {
       "sample": true,
@@ -362,5 +362,5 @@
   "rayTracing": false,
   "bindless": false,
   "timestampQueries": false,
-  "note": "Hand-made, no device: the smallest values an OpenGL ES 3.2 implementation may have, without extensions. The binding, storage buffer and uniform block limits are those of plan F10 section 1.3 (OpenGL ES 3.2 specification, tables 21.44 to 21.55); the 32-bit float formats are renderable but neither filterable nor blendable. Used by tests/unit/renderer/test_capabilities.cpp (plan F10 Task 13)."
+  "note": "Hand-made, no device: the smallest values an OpenGL ES 3.2 implementation may have, without extensions. The binding, storage buffer and uniform block limits are those of plan F10 section 1.3 (OpenGL ES 3.2 specification of May 5, 2022, tables 21.40, 21.41, 21.44 and 21.48); the 32-bit float formats are renderable but neither filterable nor blendable. Used by tests/unit/renderer/test_capabilities.cpp (plan F10 Task 13)."
 }

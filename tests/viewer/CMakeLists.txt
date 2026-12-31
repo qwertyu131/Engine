@@ -1,6 +1,7 @@
 # apps/viewer ctest entries (plan F2 Task 6): viewer.{frames,resize,ui,click}.{vulkan,d3d11,d3d12} (plan F5 Task 1:
 # viewer.timeline.{vulkan,d3d11}; plan F6 Task 9: viewer.material.{vulkan,d3d11}; plan F6b Task 5:
-# viewer.splats.{vulkan,d3d11,d3d12}; plan F16 Task 7: viewer.interact.{vulkan,d3d11,d3d12}; plan F8 Task 13:
+# viewer.splats.{vulkan,d3d11,d3d12}; plan F10 Task 13: viewer.{frames,resize,ui}.gles;
+# plan F16 Task 7: viewer.interact.{vulkan,d3d11,d3d12}; plan F8 Task 13:
 # viewer.compare.*, viewer.post.{vulkan,d3d11,d3d12}; plan F4 Task 7:
 # viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers; plan F12 Task 9: viewer.script_input.vulkan), driven by
 # tests/viewer/run_viewer.py (pixel checks on the screenshots; a run that does not exit within 60 s is
@@ -83,6 +84,16 @@ foreach(b IN LISTS eng_viewer_backends)
         set_tests_properties(viewer.${check}.${b} PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
     endforeach()
 endforeach()
+# Plan F10 Task 13-G: a window on OpenGL ES (WGL). `gles` is not in eng_viewer_backends, so only these checks run on it.
+if(ENG_RHI_GLES AND NOT EMSCRIPTEN)
+    foreach(check frames resize ui)
+        add_test(NAME viewer.${check}.gles
+                 COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                         --viewer "${eng_viewer_exe}" --backend gles --check ${check}
+                         --work "${CMAKE_CURRENT_BINARY_DIR}/${check}_gles")
+        set_tests_properties(viewer.${check}.gles PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+    endforeach()
+endif()
 # Plan F3 Task 8: drag-and-drop of a .glb onto the window (WM_DROPFILES posted by run_viewer.py), one backend. TIMEOUT
 # 270: 4 x 66.03 s rounded up (two viewer runs since plan F7 Task 7).
 if(eng_viewer_backends)

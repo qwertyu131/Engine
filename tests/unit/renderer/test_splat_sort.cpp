@@ -1,7 +1,7 @@
 // The GPU splat sort (plan F6b Task 4): SplatSorter against sortByKey, and the keys of shaders/splat/prepare.hlsl against
 // splatKey, bit for bit. Buffers are read back through shaders/test/buffer_view.hlsl (the RHI reads back textures only).
 //
-//   renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|webgpu [doctest options]     (ctest unit.renderer.splat_sort.<backend>)
+//   renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|webgpu|gles-es320 [doctest options]  (ctest unit.renderer.splat_sort.<backend>)
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "../common/CrashReport.h"
 #include "../common/TeardownCheck.h"
@@ -45,6 +45,7 @@ using eng::renderer::SplatSorter;
 namespace {
 
 Backend g_backend = Backend::Vulkan;
+constexpr int kGlesVersion = 320; // of a GLES device
 
 std::filesystem::path u8(std::string_view s) {
     return std::filesystem::path(std::u8string(s.begin(), s.end()));
@@ -70,6 +71,7 @@ struct Bench { // a device plus the view pipeline
     Bench() {
         DeviceDesc dd;
         dd.backend = g_backend;
+        dd.glesVersionCap = kGlesVersion;
         dev = must(createDevice(dd));
         GraphicsPipelineDesc pd;
         pd.vs = shader("buffer_view", "VSMain");
@@ -171,17 +173,19 @@ int main(int argc, char** argv) {
             args.push_back(argv[i]);
         }
     }
-    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d12" && backend != "webgpu") {
-        std::printf("usage: renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|webgpu [doctest options]\n");
+    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d12" && backend != "webgpu" && backend != "gles-es320") {
+        std::printf("usage: renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|webgpu|gles-es320 [doctest options]\n");
         return 2;
     }
-    g_backend = backend == "vulkan"  ? Backend::Vulkan
-                : backend == "d3d11" ? Backend::D3D11
-                : backend == "d3d12" ? Backend::D3D12
-                                     : Backend::WebGPU;
+    g_backend = backend == "vulkan"   ? Backend::Vulkan
+                : backend == "d3d11"  ? Backend::D3D11
+                : backend == "d3d12"  ? Backend::D3D12
+                : backend == "webgpu" ? Backend::WebGPU
+                                      : Backend::GLES;
     {
         DeviceDesc dd;
         dd.backend = g_backend;
+        dd.glesVersionCap = kGlesVersion;
         auto d = createDevice(dd);
         if (!d) {
             std::printf("%s: backend %s: %s\n", d.error().exitCode == 3 ? "SKIP" : "FAIL", backend.c_str(),
@@ -326,7 +330,7 @@ TEST_CASE("prepare.hlsl: the keys of many_10k equal splatKey bit for bit, 5 came
 }
 
 TEST_CASE("the compiled prepare keeps `precise`: SPIR-V NoContraction, dxbc without mad in the key computation") {
-    const ShaderBlob blob = must(ShaderLibrary::load(shaderDir(), "prepare", "CSPrepare", g_backend, "default"));
+    const ShaderBlob blob = must(ShaderLibrary::load(shaderDir(), "prepare", "CSPrepare", Bench().dev->caps(), "default"));
     // The key: 9 + 3 multiplications, 6 + 3 + 3 + 2 additions (the camera subtractions included).
     constexpr size_t kMul = 12, kAdd = 14;
     if (g_backend == Backend::Vulkan) {
@@ -364,6 +368,18 @@ TEST_CASE("the compiled prepare keeps `precise`: SPIR-V NoContraction, dxbc with
             ++hidden;
         }
         CHECK(hidden >= kMul + kAdd - 1);
+        return;
+    }
+    if (g_backend == Backend::GLES) { // each operation of the key has a `precise` variable of its own
+        const std::string s(blob.code.begin(), blob.code.end());
+        size_t mul = 0, add = 0;
+        for (size_t at = s.find("precise float "); at != std::string::npos; at = s.find("precise float ", at + 1)) {
+            const std::string line = s.substr(at, s.find('\n', at) - at);
+            mul += line.find(" * ") != std::string::npos;
+            add += line.find(" + ") != std::string::npos || line.find(" - ") != std::string::npos;
+        }
+        CHECK(mul >= kMul);
+        CHECK(add >= kAdd);
         return;
     }
 #ifdef _WIN32

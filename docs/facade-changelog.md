@@ -52,6 +52,15 @@ No declaration differs from Task 1. What these calls do on Linux is new:
 | `rhi::Backend::GLES`, `rhi::Backend::WebGPU` ("gles", "webgpu") | the backends of plan F10. No build has them yet: `Renderer::create` returns Error{3} |
 | `rhi::StorageLimits`, `DeviceCaps::maxStorageBuffers` | OpenGL ES limits storage buffers per kind of stage, and a device may have none in the vertex stage. `capsFromJson` accepts files without the field |
 
+### F10 Task 13: OpenGL ES version cap
+
+| Change | Why |
+|---|---|
+| `RendererDesc::glesVersionCap` (0, 300, 320), the last member | selects the OpenGL ES 3.0 path (T0) on a driver that has ES 3.2, as `d3d11FeatureLevelCap` does for D3D11; `headless --gles-version` |
+| `Renderer::create` hands `RendererDesc::window` to the device too | a WebGL2 context belongs to one canvas for its whole life |
+| `DeviceCaps::maxStorageBuffers` of an OpenGL ES 3.2 driver with fewer than 3 storage buffers in the fragment stage keeps the numbers, though the device is T0 | the capability row "clustered lighting" gives the count as its reason |
+| `rhi::Backend::GLES` and `rhi::Backend::WebGPU` render glTF scenes in a build with `ENG_RHI_GLES` / `ENG_RHI_WEBGPU` | at Task 2 no build had them |
+
 ## 1.3.0 (plan F8): post effects
 
 Declarations are only added.

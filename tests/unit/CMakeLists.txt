@@ -705,6 +705,20 @@ if(TARGET shaders)
     add_test(NAME unit.renderer.gpu_model COMMAND renderer_gpu_model_tests --no-version=true)
     set_tests_properties(unit.renderer.gpu_model PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
+    # Plan F10 Task 14: the texture units of a material, and the lookup tables in one texture. No GPU. One case loads every
+    # file of the glTF-Sample-Assets on 6 threads.
+    add_executable(renderer_material_slots_tests renderer/test_material_slots.cpp)
+    target_link_libraries(renderer_material_slots_tests PRIVATE engine::renderer engine::asset engine::rhi doctest::doctest)
+    target_compile_definitions(renderer_material_slots_tests PRIVATE
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    if(MSVC)
+        target_compile_options(renderer_material_slots_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    add_test(NAME unit.renderer.material_slots COMMAND renderer_material_slots_tests --no-version=true)
+    set_tests_properties(unit.renderer.material_slots PROPERTIES
+        PROCESSORS 6 TIMEOUT 3600
+        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+
     # Plan F6 Task 3: KHR_node_visibility, EXT_mesh_gpu_instancing and emissive strength through the facade (its own
     # process: cvars at Console). ctest unit.renderer.scene_ext.<backend> (vulkan, d3d11, d3d12).
     add_executable(renderer_scene_ext_tests renderer/test_scene_extensions.cpp renderer/FacadeTestUtil.h
@@ -1031,7 +1045,7 @@ if(TARGET shaders)
         target_compile_options(renderer_splat_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
     # Plan F10 Task 13: the renderer on a device with the limits of a minimum GLES 3.2 one. ctest
-    # unit.renderer.limited_device.<backend>, also webgpu.
+    # unit.renderer.limited_device.<backend>, also webgpu and gles-es320.
     add_executable(renderer_limited_device_tests renderer/test_limited_device.cpp renderer/LimitedDevice.h renderer/FacadeTestUtil.h
         renderer/DirectScene.h common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_limited_device_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene
@@ -1039,23 +1053,75 @@ if(TARGET shaders)
     target_compile_definitions(renderer_limited_device_tests PRIVATE
         ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
         ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_CAPS_DIR="${PROJECT_SOURCE_DIR}/docs/caps"
         ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
     add_dependencies(renderer_limited_device_tests shaders)
     if(MSVC)
         target_compile_options(renderer_limited_device_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
-    set(eng_webgpu_test_backend)
+    # Not in ENG_BUILT_RHI_BACKENDS: only the suites that name them run on them.
+    set(eng_web_test_backends)
     if(ENG_RHI_WEBGPU)
-        set(eng_webgpu_test_backend webgpu) # not in ENG_BUILT_RHI_BACKENDS: only the suites that name it run on it
+        list(APPEND eng_web_test_backends webgpu)
     endif()
-    foreach(b vulkan d3d11 d3d12 ${eng_webgpu_test_backend})
-        if(b IN_LIST renderer_backends OR b STREQUAL "webgpu")
+    if(ENG_RHI_GLES)
+        list(APPEND eng_web_test_backends gles-es320)
+    endif()
+    foreach(b vulkan d3d11 d3d12 ${eng_web_test_backends})
+        if(b IN_LIST renderer_backends OR b IN_LIST eng_web_test_backends)
             add_test(NAME unit.renderer.limited_device.${b} COMMAND renderer_limited_device_tests --backend=${b} --no-version=true)
             set_tests_properties(unit.renderer.limited_device.${b} PROPERTIES
                 SKIP_RETURN_CODE 77
                 FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
         endif()
     endforeach()
+
+    # Plan F10 Task 14b: the filter of an environment in fragment passes against the CPU path. ctest unit.renderer.ibl.fragment.<backend>.
+    if(ENG_RHI_GLES)
+        add_executable(renderer_ibl_fragment_tests renderer/test_ibl_fragment.cpp common/CrashReport.h common/CrashReport.cpp)
+        target_link_libraries(renderer_ibl_fragment_tests PRIVATE engine::renderer engine::rhi doctest::doctest)
+        target_compile_definitions(renderer_ibl_fragment_tests PRIVATE
+            ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+            ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
+        add_dependencies(renderer_ibl_fragment_tests shaders)
+        if(MSVC)
+            target_compile_options(renderer_ibl_fragment_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+        endif()
+        foreach(b gles-es300 gles-es320)
+            add_test(NAME unit.renderer.ibl.fragment.${b} COMMAND renderer_ibl_fragment_tests --backend=${b} --no-version=true)
+            set_tests_properties(unit.renderer.ibl.fragment.${b} PROPERTIES
+                SKIP_RETURN_CODE 77
+                PROCESSORS 4 # the CPU path
+                FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        endforeach()
+    endif()
+
+    # Plan F10 Task 14: LAYER and TRANS materials with packed slots against D3D11. ctest unit.renderer.packed_materials.<backend>.
+    if(ENG_RHI_D3D11 AND (ENG_RHI_WEBGPU OR ENG_RHI_GLES))
+        add_executable(renderer_packed_materials_tests renderer/test_packed_materials.cpp renderer/FacadeTestUtil.h
+            common/CrashReport.h common/CrashReport.cpp)
+        target_link_libraries(renderer_packed_materials_tests PRIVATE renderer_test_teardown engine::facade golden_core
+            nlohmann_json::nlohmann_json doctest::doctest)
+        target_compile_definitions(renderer_packed_materials_tests PRIVATE
+            ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+            ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+            ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+        add_dependencies(renderer_packed_materials_tests shaders)
+        if(MSVC)
+            target_compile_options(renderer_packed_materials_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+        endif()
+        set(_packed ${eng_web_test_backends})
+        if(ENG_RHI_GLES)
+            list(APPEND _packed gles-es300)
+        endif()
+        foreach(b IN LISTS _packed)
+            add_test(NAME unit.renderer.packed_materials.${b}
+                     COMMAND renderer_packed_materials_tests --backend=${b} --no-version=true)
+            set_tests_properties(unit.renderer.packed_materials.${b} PROPERTIES
+                SKIP_RETURN_CODE 77 TIMEOUT 3600
+                FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        endforeach()
+    endif()
 
     # Plan F6b Task 4: the GPU radix sort and the GPU sort keys (engine internals). ctest unit.renderer.splat_sort.<backend>.
     add_executable(renderer_splat_sort_tests renderer/test_splat_sort.cpp common/CrashReport.h common/CrashReport.cpp)
@@ -1068,8 +1134,8 @@ if(TARGET shaders)
     if(MSVC)
         target_compile_options(renderer_splat_sort_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
-    foreach(b vulkan d3d11 d3d12 ${eng_webgpu_test_backend}) # webgpu: plan F10 Task 13
-        if(b IN_LIST renderer_backends OR b STREQUAL "webgpu")
+    foreach(b vulkan d3d11 d3d12 ${eng_web_test_backends}) # webgpu, gles-es320: plan F10 Task 13
+        if(b IN_LIST renderer_backends OR b IN_LIST eng_web_test_backends)
             add_test(NAME unit.renderer.splat_sort.${b} COMMAND renderer_splat_sort_tests --backend=${b} --no-version=true)
             set_tests_properties(unit.renderer.splat_sort.${b} PROPERTIES
                 SKIP_RETURN_CODE 77
@@ -1179,9 +1245,13 @@ if(TARGET shaders)
         set_tests_properties(unit.reference.d3d11-fl10_0 PROPERTIES PROCESSORS 4) # CPU IBL, see unit.renderer above
     endif()
     # Plan F4 Task 1 carry-over 9: CPU vs GPU prefilter at the default r.IBL.Resolution (doctest::skip in the source,
-    # so the unit.reference.* entries above leave it out). Label `slow`: part of the gate; T1 / T2 only (T0 has no
-    # GPU prefilter).
-    foreach(b IN LISTS ENG_BUILT_RHI_BACKENDS)
+    # so the unit.reference.* entries above leave it out). Label `slow`: part of the gate; T1 / T2 only (D3D11 T0 has no
+    # GPU prefilter), and OpenGL ES at both tiers (plan F10 Task 14b).
+    set(prefilter_default_backends ${ENG_BUILT_RHI_BACKENDS})
+    if(ENG_RHI_GLES)
+        list(APPEND prefilter_default_backends gles-es320 gles-es300)
+    endif()
+    foreach(b IN LISTS prefilter_default_backends)
         add_test(NAME unit.reference.prefilter_default.${b}
                  COMMAND renderer_reference_tests --backend=${b} --no-version=true --no-skip=true
                          "--test-case=*at the default r.IBL.Resolution*")
@@ -1331,5 +1401,17 @@ if(EMSCRIPTEN)
             ASSETS "${ENG_SHADER_LIB_DIR}/wgsl.shaderpack" "${PROJECT_SOURCE_DIR}/tests/assets/f06b/many_10k.glb"
             ARGS --backend=webgpu --no-version=true --no-colors=true)
         set_tests_properties(web.renderer.splat_sort.webgpu PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    else()
+        # Plan F10 Task 14b: the filter of an environment in fragment passes, as unit.renderer.ibl.fragment.gles-es300.
+        add_executable(renderer_ibl_fragment_tests renderer/test_ibl_fragment.cpp common/CrashReport.h common/CrashReport.cpp)
+        target_link_libraries(renderer_ibl_fragment_tests PRIVATE engine::renderer engine::rhi doctest::doctest)
+        target_compile_definitions(renderer_ibl_fragment_tests PRIVATE
+            ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+            ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
+        eng_web_program(renderer_ibl_fragment_tests)
+        eng_add_web_test(NAME web.renderer.ibl.fragment.webgl2 TARGET renderer_ibl_fragment_tests BACKEND webgl2 REQUIRED TIMEOUT 900
+            ASSETS "${ENG_SHADER_LIB_DIR}/glsl-es300.shaderpack" "${PROJECT_SOURCE_DIR}/tests/assets/environments/Cannon_Exterior.hdr"
+            ARGS --backend=gles-es300 --no-version=true --no-colors=true)
+        set_tests_properties(web.renderer.ibl.fragment.webgl2 PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endif()
 endif()

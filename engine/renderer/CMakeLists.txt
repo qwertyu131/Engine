@@ -8,6 +8,8 @@ add_library(engine_renderer STATIC
     TextureUpload.cpp
     GpuModel.h
     GpuModel.cpp
+    MaterialSlots.h
+    MaterialSlots.cpp
     DrawList.h
     DrawList.cpp
     Clusters.cpp

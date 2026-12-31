@@ -1181,32 +1181,71 @@ TEST_CASE("plan F10 Task 13: the splat sort and the clustered lights ask for the
     expectRow(two, "2", "KHR_lights_punctual", FeatureState::On, "forward, <= 64 lights per object (r.Lighting.MaxLights)");
 }
 
-// The wgsl and GLSL ES builds of a LAYER1 / TRANS1 key read their material textures through MaterialSlots. Until the
-// renderer binds it (plan F10 Task 14), a draw uses the base key there, and the rows say so.
-TEST_CASE("plan F10 Task 13: LAYER and TRANS fall back where the shaders have packed material slots") {
+TEST_CASE("plan F10 Task 13: an OpenGL ES 3.2 driver with 2 storage buffers in the fragment stage: tier 0, and the row has the count") {
+    eng::rhi::DeviceCaps c = loadCaps("gles32-minimum.json"); // as GlesDevice reports it
+    c.tier = 0;
+    c.computeShaders = c.storageBuffers = false;
+    c.maxBindingsPerStage.storage = 0;
+    c.maxStorageBuffers.fragment = 2;
+    const std::vector<FeatureStatus> two = resolve(c, nullptr);
+    expectRow(two, "2", "clustered lighting", FeatureState::Fallback,
+              "forward, 8 lights: 2 storage buffers per fragment stage, 3 needed");
+    expectRow(two, "2", "KHR_lights_punctual", FeatureState::On, "forward, <= 8 lights per object (r.Lighting.MaxLights)");
+    expectRow(two, "2", "KHR_gaussian_splatting", FeatureState::Fallback, "CPU sort");
+    c.maxStorageBuffers.fragment = 0;
+    expectRow(resolve(c, nullptr), "0", "clustered lighting", FeatureState::Fallback,
+              "forward, 8 lights: 0 storage buffers per fragment stage, 3 needed");
+    c.maxStorageBuffers = {}; // OpenGL ES 3.0
+    expectRow(resolve(c, nullptr), "3.0", "clustered lighting", FeatureState::Fallback, "forward, 8 lights: no storage buffers");
+    expectRow(resolve(caps().t0, nullptr), "d3d11", "clustered lighting", FeatureState::Fallback,
+              "forward, 8 lights: no storage buffers");
+}
+
+// The wgsl and GLSL ES builds of a LAYER1 / TRANS1 key have 8 units for the textures of a material (MaterialSlots.h).
+TEST_CASE("plan F10 Task 14: LAYER and TRANS are ON where the slots are packed; a material with 9 textures drops a group, with the count") {
     using enum eng::renderer::ExtBit;
     AssetUsage u;
     u.extensionsUsed = {"KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_volume"};
-    u.materialExtensions = {kExtClearcoat, kExtTransmission | kExtVolume};
-    const char* layer = "base PBR: LAYER group dropped (packed material slots, from plan F10 Task 14)";
-    const char* trans = "base PBR: TRANS group dropped (packed material slots, from plan F10 Task 14)";
+    u.materialExtensions = {kExtClearcoat, kExtTransmission | kExtVolume | kExtDiffuseTransmission | kExtClearcoat};
+    const auto textures = [](std::initializer_list<uint32_t> list) {
+        eng::renderer::MaterialSlots s = eng::renderer::emptySlots();
+        for (const uint32_t i : list) {
+            s[i].texture.id = i + 1;
+            s[i].sampler.id = 1;
+            s[i].present = true;
+        }
+        return s;
+    };
     for (const eng::rhi::Backend b : {eng::rhi::Backend::WebGPU, eng::rhi::Backend::GLES}) {
         eng::rhi::DeviceCaps c = caps().t1;
         c.backend = b;
+        u.materialTextures = {};
         for (const AssetUsage* usage : {static_cast<const AssetUsage*>(nullptr), static_cast<const AssetUsage*>(&u)}) {
             const std::vector<FeatureStatus> t = resolve(c, usage);
-            expectRow(t, "packed", "KHR_materials_clearcoat", FeatureState::Fallback, layer);
-            expectRow(t, "packed", "KHR_materials_transmission", FeatureState::Fallback, trans);
-            expectRow(t, "packed", "KHR_materials_volume", FeatureState::Fallback, trans);
+            expectRow(t, "packed", "KHR_materials_clearcoat", FeatureState::On, "shader-only (LAYER group)");
+            expectRow(t, "packed", "KHR_materials_transmission", FeatureState::On,
+                      "transmission pass: 1024\u00b2, mips, environment + opaque + blend");
+            expectRow(t, "packed", "KHR_materials_volume", FeatureState::On, "shader-only (TRANS group)");
         }
-        std::string why;
-        const eng::renderer::MaterialKeyBits kept =
-            eng::renderer::fitMaterialBindings(eng::renderer::MaterialKeyBits{false, true, true}, c, &why);
-        CHECK_FALSE(kept.layer);
-        CHECK_FALSE(kept.transmission);
-        CHECK(why == layer);
-        CHECK(eng::renderer::fitMaterialBindings(eng::renderer::MaterialKeyBits{true, false, false}, c, &why).unlit);
-        CHECK(why.empty());
+        // The first material has 8 textures, the second 9: five base slots and the four of TRANS.
+        u.materialTextures = {textures({0, 1, 2, 3, 4, 5, 6, 7}), textures({0, 1, 2, 3, 4, 15, 16, 17, 18})};
+        const char* nine = "base PBR: TRANS dropped (9 distinct textures > 8 units)";
+        const std::vector<FeatureStatus> t = resolve(c, &u);
+        expectRow(t, "nine", "KHR_materials_clearcoat", FeatureState::On, "shader-only (LAYER group)");
+        expectRow(t, "nine", "KHR_materials_transmission", FeatureState::Fallback, nine);
+        expectRow(t, "nine", "KHR_materials_volume", FeatureState::Fallback, nine);
+        // A switched off extension needs no texture.
+        {
+            CVarScope sc;
+            sc.set("r.Material.DiffuseTransmission", "0");
+            expectRow(resolve(c, &u), "seven", "KHR_materials_volume", FeatureState::On, "shader-only (TRANS group)");
+        }
+        // The text is that of the material with the most textures.
+        u.materialExtensions.push_back(kExtClearcoat | kExtSheen);
+        u.materialTextures.push_back(textures({0, 1, 2, 3, 4, 5, 6, 7, 8, 9}));
+        expectRow(resolve(c, &u), "ten", "KHR_materials_clearcoat", FeatureState::Fallback,
+                  "base PBR: LAYER dropped (10 distinct textures > 8 units)");
+        u.materialExtensions.pop_back();
     }
 }
 

@@ -1,7 +1,7 @@
 // What wgsl_check.mjs and glsl_check.mjs share (plan F10 Task 6): the reader of a .shaderpack and one page in Firefox.
 import fs from 'node:fs';
 import { parseArgs as parse } from 'node:util';
-import { closeFirefox, firefoxPath, launchFirefox, MODES, prefsOf, serve } from './launch.mjs';
+import { closeFirefox, CrashError, firefoxPath, guard, launchFirefox, MODES, prefsOf, serve } from './launch.mjs';
 import { judge } from './run.mjs';
 
 const SKIP = 77, TIMEOUT = 124;
@@ -50,7 +50,6 @@ export function parseArgs(argv) {
 }
 
 class TimeoutError extends Error {}
-class CrashError extends Error {}
 
 /** Runs `check(call)` on a page of the first mode with the hardware adapter; call(fn, ...args) runs fn in the page.
  *  check returns the number of errors. Resolves to the exit code: 0 no error, 1 errors or a dead Firefox, 2 a usage error,
@@ -83,9 +82,8 @@ export async function runCheck({ argv, backend, target, prepare, check }) {
     const reasons = [];
     for (const mode of options.modes) {
       const { browser, version, pid } = await launchFirefox({ mode, exe: options.firefox });
-      const gone = new Promise((_, reject) => { browser.once('disconnected', () => reject(new CrashError('Firefox ended during the check (crash)'))); });
-      gone.catch(() => {});
-      const guarded = (promise) => Promise.race([promise, gone, limit]);
+      const race = guard(browser, 'the check');
+      const guarded = (promise) => race(promise, limit);
       try {
         const page = await guarded(browser.newPage());
         await guarded(page.goto(`${server.url}/harness.html`, { waitUntil: 'load' }));

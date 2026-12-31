@@ -1,7 +1,8 @@
 #pragma once
 // A real device that claims less than it has (plan F10 Task 13): caps() is the test's, every other call goes to the device
 // below. What the claimed caps forbid is an error, as on a device that has not got it: a shader with more storage buffers
-// than its stage allows, a compute pipeline without compute shaders, a filterable or renderable use of a format that is not.
+// than its stage allows, a uniform buffer or a texture above the largest size, a format it has not got, a compute pipeline
+// without compute shaders, a filterable or renderable use of a format that is not.
 #include "rhi/Rhi.h"
 
 #include <algorithm>
@@ -24,6 +25,13 @@ public:
     }
     Result<void> updateBuffer(rhi::BufferHandle b, std::span<const std::byte> data) override { return d_.updateBuffer(b, data); }
     Result<rhi::TextureHandle> createTexture(const rhi::TextureDesc& desc, std::span<const rhi::SubresourceData> init) override {
+        const uint32_t largest = desc.cube ? caps_.maxCubeSize : caps_.maxTexture2D;
+        if (std::max(desc.width, desc.height) > largest) {
+            return refused(std::format("texture '{}': {} x {}, the largest is {}", desc.debugName, desc.width, desc.height, largest));
+        }
+        if (!caps_.format(desc.format).sample && !caps_.format(desc.format).render && !caps_.format(desc.format).depth) {
+            return refused(std::format("texture '{}': the device has no format {}", desc.debugName, rhi::toString(desc.format)));
+        }
         const bool target = (static_cast<uint32_t>(desc.usage) & static_cast<uint32_t>(rhi::TextureUsage::RenderTarget)) != 0;
         if (target && !caps_.format(desc.format).render) {
             return refused(std::format("texture '{}': the format is not renderable", desc.debugName));
@@ -46,6 +54,11 @@ public:
                                                                      : caps_.maxStorageBuffers.compute;
         if (used > limit) {
             return refused(std::format("shader entry {}: {} storage buffers, the stage has {}", blob.reflection.entry, used, limit));
+        }
+        for (const rhi::ReflectedResource& r : blob.reflection.resources) {
+            if (r.kind == "cbuffer" && r.sizeBytes > caps_.maxUniformBufferBytes) {
+                return refused(std::format("shader entry {}: cbuffer {} has {} bytes", blob.reflection.entry, r.name, r.sizeBytes));
+            }
         }
         return d_.createShader(blob);
     }

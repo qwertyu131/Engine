@@ -255,7 +255,7 @@ private:
     Result<void> makeIbl(const EnvironmentDesc& environment);
     void releaseIbl();
     // Plan F6 Task 5: some draw of the scene uses a LAYER key (the sheen IBL is built only then).
-    bool hasLayerKey() const;
+    bool hasKey(uint8_t groups) const; // a draw has one of these FeatureGroup bits
     Result<void> makeDrawResources(const interactivity::WriteSet* writes);
     // Per-draw buffer contents (makeDrawResources and update share them).
     ObjectCB objectData(uint32_t draw, const GpuPrimitive& g) const;

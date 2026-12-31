@@ -51,6 +51,7 @@ AssetUsage assetUsage(const asset::ModelData& model) {
         if (drawn[i]) {
             const asset::Material& m = model.materials[i];
             u.materialExtensions.push_back(materialExtBits(m, MaterialSettings{}) | (m.unlit ? kUsageUnlit : 0u));
+            u.materialTextures.push_back(materialSlots(model, m));
         }
     }
     for (const asset::Image& i : model.images) {

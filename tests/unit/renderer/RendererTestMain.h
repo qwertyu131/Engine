@@ -32,6 +32,7 @@ struct BackendConfig {
     rhi::Backend backend;
     bool warp = false;
     int d3d11FeatureLevelCap = 0;
+    int glesVersionCap = 0;
 };
 inline constexpr BackendConfig kBackendConfigs[] = {
     {"vulkan", rhi::Backend::Vulkan},
@@ -40,6 +41,8 @@ inline constexpr BackendConfig kBackendConfigs[] = {
     {"d3d11-fl10_0", rhi::Backend::D3D11, false, 0xa000}, // T0
     {"d3d12", rhi::Backend::D3D12},
     {"webgpu", rhi::Backend::WebGPU}, // plan F10 Task 13
+    {"gles-es320", rhi::Backend::GLES, false, 0, 320}, // T1
+    {"gles-es300", rhi::Backend::GLES, false, 0, 300}, // T0
 };
 
 // Environment switches for D3D12 on a machine without a GPU (the GitHub runners); unset, nothing changes.
@@ -148,6 +151,7 @@ inline int rendererTestMain(int argc, char** argv, const char* exe, std::initial
     desc.backend = config->backend;
     desc.warp = config->warp;
     desc.d3d11FeatureLevelCap = config->d3d11FeatureLevelCap;
+    desc.glesVersionCap = config->glesVersionCap;
     desc.shaderDir = path(ENG_TEST_SHADER_LIB_DIR);
     desc.assetDir = path(ENG_TEST_ASSET_DIR);
     applyEnvironment(desc);

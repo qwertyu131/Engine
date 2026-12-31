@@ -1,7 +1,7 @@
 """ctest driver of apps/viewer (plan F2 Task 6). Runs the viewer once or twice and checks the result.
 
 Usage:
-    python tests/viewer/run_viewer.py --viewer <exe> --backend vulkan|d3d11|d3d12 --check frames|resize|ui --work <dir>
+    python tests/viewer/run_viewer.py --viewer <exe> --backend vulkan|d3d11|d3d12|gles --check frames|resize|ui --work <dir>
                                       [--golden <exe>] [--shader-dir <dir>] [--script-input]
 
 Input (plan F12 Task 10): on Windows as messages to the viewer's window, on X11 as real input of the X server

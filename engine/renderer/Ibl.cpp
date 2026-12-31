@@ -1,4 +1,5 @@
-// GPU path of the IBL (plan F3 Task 5, T1 / T2 devices) and the texture upload shared with the CPU path. See Ibl.h.
+// GPU path of the IBL (plan F3 Task 5, T1 / T2 devices; plan F10 Task 14b, OpenGL ES 3.0) and the texture upload shared
+// with the CPU path. See Ibl.h.
 //
 // glTF-Sample-Renderer v1.1.0 (d59d1d6) iblSampler.filterAll (source/ibl_sampler.js), pass by pass:
 //   panoramaToCubeMap   shaders/ibl/equirect_to_cube.hlsl, every face and mip of the source cube (the box mip chain of
@@ -45,11 +46,12 @@ struct Pass {
 Result<Pass> makePass(IDevice& dev, const std::filesystem::path& shaderDir, const char* shader, Format format,
                       const char* psEntry = "PSMain") {
     const DeviceCaps& caps = dev.caps();
-    auto vsBlob = ShaderLibrary::load(shaderDir, shader, "VSMain", caps, "default");
+    const std::string key = singleBuildKey(caps, "default");
+    auto vsBlob = ShaderLibrary::load(shaderDir, shader, "VSMain", caps, key);
     if (!vsBlob) {
         return std::unexpected(vsBlob.error());
     }
-    auto psBlob = ShaderLibrary::load(shaderDir, shader, psEntry, caps, "default");
+    auto psBlob = ShaderLibrary::load(shaderDir, shader, psEntry, caps, key);
     if (!psBlob) {
         return std::unexpected(psBlob.error());
     }
@@ -115,6 +117,12 @@ struct Texels {
     Texels& operator=(const Texels&) = delete;
 };
 
+float halfToFloat(uint16_t h) {
+    const int e = (h >> 10) & 31, m = h & 1023;
+    const float v = e == 0 ? std::ldexp(float(m), -24) : e == 31 ? (m ? NAN : INFINITY) : std::ldexp(float(1024 + m), e - 25);
+    return (h & 0x8000) != 0 ? -v : v;
+}
+
 TextureUsage usage(bool renderTarget, bool copySrc) {
     TextureUsage u = TextureUsage::Sampled;
     if (renderTarget) {
@@ -144,6 +152,16 @@ Result<TextureHandle> cubeTexture(IDevice& dev, uint32_t size, uint32_t mips, bo
 Format iblFormat(const DeviceCaps& caps) {
     const FormatCaps f = caps.format(Format::RGBA32_FLOAT);
     return f.filter && f.render ? Format::RGBA32_FLOAT : Format::RGBA16_FLOAT;
+}
+
+std::vector<Band> filterBands(uint32_t edge, uint32_t samples) {
+    const uint64_t perRow = uint64_t(edge) * std::max(1u, samples);
+    const auto rows = static_cast<uint32_t>(std::clamp<uint64_t>(kBandSamples / perRow, 1, edge));
+    std::vector<Band> bands;
+    for (uint32_t y = 0; y < edge; y += rows) {
+        bands.push_back({y, std::min(rows, edge - y)});
+    }
+    return bands;
 }
 
 void destroy(IDevice& dev, GpuIbl& ibl) {
@@ -222,7 +240,7 @@ Result<GpuIbl> upload(IDevice& dev, const Cube& specular, const Cube& irradiance
 }
 
 Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, const Panorama& pano, const Params& p,
-                        bool copySrc, bool sheen) {
+                        bool copySrc, bool sheen, LutTexels* texels) {
     const Format format = iblFormat(dev.caps());
     const uint32_t size = p.textureSize;
     const uint32_t sourceMips = static_cast<uint32_t>(std::floor(std::log2(double(size)))) + 1u;
@@ -316,7 +334,7 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
     TextureDesc ld;
     ld.width = ld.height = p.lutResolution;
     ld.format = format;
-    ld.usage = usage(true, copySrc);
+    ld.usage = usage(true, copySrc || texels);
     ld.debugName = "IBL GGX LUT";
     auto lut = dev.createTexture(ld);
     if (!lut) {
@@ -339,9 +357,13 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
         out.charlieLut = *cl;
     }
 
-    ICommandList& cmd = dev.beginFrame();
-    const auto group = [&](const Pass& pass, const FilterCB& cb, TextureHandle tex, SamplerHandle smp,
-                           const char* texName, const char* smpName) -> Result<BindGroupHandle> {
+    ICommandList* cmd = &dev.beginFrame();
+    struct Input {
+        TextureHandle texture;
+        SamplerHandle sampler;
+        const char *textureName = "", *samplerName = "";
+    };
+    const auto group = [&](const Pass& pass, const FilterCB& cb, const Input& in) -> Result<BindGroupHandle> {
         const BufferBinding b = dev.allocTransient(sizeof(cb), 256);
         if (!b.buffer) {
             return std::unexpected(Error{2, "IBL: allocTransient failed"});
@@ -357,10 +379,10 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
             for (const BindGroupLayoutEntry& e : l.entries) {
                 if (e.name == "Filter") {
                     d.entries.push_back({e.name, b});
-                } else if (e.name == texName) {
-                    d.entries.push_back({e.name, tex});
-                } else if (e.name == smpName) {
-                    d.entries.push_back({e.name, smp});
+                } else if (e.name == in.textureName) {
+                    d.entries.push_back({e.name, in.texture});
+                } else if (e.name == in.samplerName) {
+                    d.entries.push_back({e.name, in.sampler});
                 } else {
                     return std::unexpected(Error{2, std::format("IBL: unexpected resource '{}'", e.name)});
                 }
@@ -372,117 +394,105 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
         }
         return g;
     };
-    const auto draw = [&](const Pass& pass, BindGroupHandle g, TextureHandle target, uint32_t mip, uint32_t layer,
-                          uint32_t edge) {
-        RenderPassDesc rp;
-        ColorAttachment ca;
-        ca.texture = target;
-        ca.mipLevel = mip;
-        ca.arrayLayer = layer;
-        ca.load = LoadOp::DontCare;
-        rp.colors.push_back(ca);
-        cmd.beginRenderPass(rp);
-        cmd.setViewport({0.0f, 0.0f, float(edge), float(edge), 0.0f, 1.0f});
-        cmd.setScissor({0, 0, edge, edge});
-        cmd.setPipeline(pass.pipeline);
-        cmd.setBindGroup(0, g);
-        cmd.draw(3, 1, 0, 0);
-        cmd.endRenderPass();
+    Result<void> rec; // the first error: nothing is drawn after it
+    const bool inBands = dev.caps().backend == Backend::GLES; // the other backends keep their one draw per target
+    uint64_t frameSamples = 0;
+    // One face of one mip (or a table): `samples` samples per texel. The edge of the target is cb.floats[3].
+    const auto draw = [&](const Pass& pass, const FilterCB& cb, const Input& in, TextureHandle target, uint32_t mip,
+                          uint32_t layer, uint32_t samples) {
+        const auto edge = static_cast<uint32_t>(cb.floats[3]);
+        for (const Band& band : inBands ? filterBands(edge, samples) : std::vector<Band>{{0, edge}}) {
+            if (rec && inBands && frameSamples >= kFrameSamples) {
+                rec = dev.submitAndWait();
+                cmd = &dev.beginFrame();
+                frameSamples = 0;
+            }
+            if (!rec) {
+                return;
+            }
+            auto g = group(pass, cb, in); // a new one per draw: its uniforms belong to the frame
+            if (!g) {
+                rec = std::unexpected(g.error());
+                return;
+            }
+            RenderPassDesc rp;
+            ColorAttachment ca;
+            ca.texture = target;
+            ca.mipLevel = mip;
+            ca.arrayLayer = layer;
+            ca.load = band.y == 0 ? LoadOp::DontCare : LoadOp::Load;
+            rp.colors.push_back(ca);
+            cmd->beginRenderPass(rp);
+            cmd->setViewport({0.0f, 0.0f, float(edge), float(edge), 0.0f, 1.0f});
+            cmd->setScissor({0, int32_t(band.y), edge, band.height});
+            cmd->setPipeline(pass.pipeline);
+            cmd->setBindGroup(0, *g);
+            cmd->draw(3, 1, 0, 0);
+            cmd->endRenderPass();
+            frameSamples += uint64_t(edge) * band.height * samples;
+        }
     };
+    const Input pano2d{*panoTex, *panoSmp, "u_panorama", "u_panoramaSampler"};
+    const Input cubeIn{*source, *cubeSmp, "uCubeMap", "uCubeMapSampler"};
     const TextureBarrier toRt[4] = {{*source, ResourceState::Undefined, ResourceState::RenderTarget},
                                     {out.irradiance, ResourceState::Undefined, ResourceState::RenderTarget},
                                     {out.specular, ResourceState::Undefined, ResourceState::RenderTarget},
                                     {out.lut, ResourceState::Undefined, ResourceState::RenderTarget}};
-    cmd.barrier(toRt);
+    cmd->barrier(toRt);
     if (sheen) {
         const TextureBarrier sheenRt[2] = {{out.charlie, ResourceState::Undefined, ResourceState::RenderTarget},
                                            {out.charlieLut, ResourceState::Undefined, ResourceState::RenderTarget}};
-        cmd.barrier(sheenRt);
+        cmd->barrier(sheenRt);
     }
-    Result<void> rec;
     // 1. panoramaToCubeMap + generateMipmap.
-    for (uint32_t mip = 0; mip < sourceMips && rec; ++mip) {
-        for (int32_t face = 0; face < 6 && rec; ++face) {
+    for (uint32_t mip = 0; mip < sourceMips; ++mip) {
+        for (int32_t face = 0; face < 6; ++face) {
             const FilterCB cb{{face, int32_t(1u << mip), int32_t(size), 0}, {0, 0, 1, float(std::max(1u, size >> mip))}};
-            auto g = group(passes[0], cb, *panoTex, *panoSmp, "u_panorama", "u_panoramaSampler");
-            if (!g) {
-                rec = std::unexpected(g.error());
-                break;
-            }
-            draw(passes[0], *g, *source, mip, uint32_t(face), std::max(1u, size >> mip));
+            draw(passes[0], cb, pano2d, *source, mip, uint32_t(face), 1u << (2 * mip));
         }
     }
     const TextureBarrier srcRead{*source, ResourceState::RenderTarget, ResourceState::ShaderRead};
-    cmd.barrier({&srcRead, 1});
+    cmd->barrier({&srcRead, 1});
     // 2. cubeMapToLambertian.
-    for (int32_t face = 0; face < 6 && rec; ++face) {
+    for (int32_t face = 0; face < 6; ++face) {
         const FilterCB cb{{face, int32_t(p.lambertianSampleCount), int32_t(size), 0},
                           {0.0f, p.lodBias, 1.0f, float(size)}};
-        auto g = group(passes[1], cb, *source, *cubeSmp, "uCubeMap", "uCubeMapSampler");
-        if (!g) {
-            rec = std::unexpected(g.error());
-            break;
-        }
-        draw(passes[1], *g, out.irradiance, 0, uint32_t(face), size);
+        draw(passes[1], cb, cubeIn, out.irradiance, 0, uint32_t(face), p.lambertianSampleCount);
     }
     // 3. cubeMapToGGX.
-    for (uint32_t level = 0; level <= mipmapLevels && rec; ++level) {
+    for (uint32_t level = 0; level <= mipmapLevels; ++level) {
         const float roughness = float(level) / float(mipmapLevels - 1);
         const uint32_t edge = std::max(1u, size >> level);
-        for (int32_t face = 0; face < 6 && rec; ++face) {
+        for (int32_t face = 0; face < 6; ++face) {
             const FilterCB cb{{face, int32_t(p.ggxSampleCount), int32_t(size), 1}, {roughness, p.lodBias, 1.0f, float(edge)}};
-            auto g = group(passes[2], cb, *source, *cubeSmp, "uCubeMap", "uCubeMapSampler");
-            if (!g) {
-                rec = std::unexpected(g.error());
-                break;
-            }
-            draw(passes[2], *g, out.specular, level, uint32_t(face), edge);
+            draw(passes[2], cb, cubeIn, out.specular, level, uint32_t(face), p.ggxSampleCount);
         }
     }
     // 4. sampleGGXLut.
-    if (rec) {
-        const FilterCB cb{{0, int32_t(p.lutSampleCount), 0, 1}, {0.0f, 0.0f, 1.0f, float(p.lutResolution)}};
-        auto g = group(passes[3], cb, {}, {}, "", "");
-        if (!g) {
-            rec = std::unexpected(g.error());
-        } else {
-            draw(passes[3], *g, out.lut, 0, 0, p.lutResolution);
-        }
-    }
+    const FilterCB ggxLut{{0, int32_t(p.lutSampleCount), 0, 1}, {0.0f, 0.0f, 1.0f, float(p.lutResolution)}};
+    draw(passes[3], ggxLut, {}, out.lut, 0, 0, p.lutSampleCount);
     if (sheen) {
         // 5. cubeMapToSheen (plan F6 Task 5): the GGX loop with u_distribution = 2 and sheenSamplCount samples.
-        for (uint32_t level = 0; level <= mipmapLevels && rec; ++level) {
+        for (uint32_t level = 0; level <= mipmapLevels; ++level) {
             const float roughness = float(level) / float(mipmapLevels - 1);
             const uint32_t edge = std::max(1u, size >> level);
-            for (int32_t face = 0; face < 6 && rec; ++face) {
+            for (int32_t face = 0; face < 6; ++face) {
                 const FilterCB cb{{face, int32_t(p.sheenSampleCount), int32_t(size), 2},
                                   {roughness, p.lodBias, 1.0f, float(edge)}};
-                auto g = group(passes[4], cb, *source, *cubeSmp, "uCubeMap", "uCubeMapSampler");
-                if (!g) {
-                    rec = std::unexpected(g.error());
-                    break;
-                }
-                draw(passes[4], *g, out.charlie, level, uint32_t(face), edge);
+                draw(passes[4], cb, cubeIn, out.charlie, level, uint32_t(face), p.sheenSampleCount);
             }
         }
         // 6. sampleCharlieLut: sampleLut(2, ...).
-        if (rec) {
-            const FilterCB cb{{0, int32_t(p.lutSampleCount), 0, 2}, {0.0f, 0.0f, 1.0f, float(p.lutResolution)}};
-            auto g = group(passes[5], cb, {}, {}, "", "");
-            if (!g) {
-                rec = std::unexpected(g.error());
-            } else {
-                draw(passes[5], *g, out.charlieLut, 0, 0, p.lutResolution);
-            }
-        }
+        const FilterCB charlieLut{{0, int32_t(p.lutSampleCount), 0, 2}, {0.0f, 0.0f, 1.0f, float(p.lutResolution)}};
+        draw(passes[5], charlieLut, {}, out.charlieLut, 0, 0, p.lutSampleCount);
         const TextureBarrier sheenRead[2] = {{out.charlie, ResourceState::RenderTarget, ResourceState::ShaderRead},
                                              {out.charlieLut, ResourceState::RenderTarget, ResourceState::ShaderRead}};
-        cmd.barrier(sheenRead);
+        cmd->barrier(sheenRead);
     }
     const TextureBarrier toRead[3] = {{out.irradiance, ResourceState::RenderTarget, ResourceState::ShaderRead},
                                       {out.specular, ResourceState::RenderTarget, ResourceState::ShaderRead},
                                       {out.lut, ResourceState::RenderTarget, ResourceState::ShaderRead}};
-    cmd.barrier(toRead);
+    cmd->barrier(toRead);
     Result<void> sub = dev.submitAndWait();
     cleanup();
     if (!rec) {
@@ -493,7 +503,41 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
         destroy(dev, out);
         return std::unexpected(sub.error());
     }
+    const std::pair<TextureHandle, std::vector<float>*> tables[2] = {{out.lut, texels ? &texels->ggx : nullptr},
+                                                                     {out.charlieLut, texels ? &texels->charlie : nullptr}};
+    for (const auto& [texture, to] : tables) {
+        if (!to || !texture) {
+            continue;
+        }
+        auto bytes = dev.readbackSubresource(texture, 0, 0);
+        if (!bytes) {
+            destroy(dev, out);
+            return std::unexpected(bytes.error());
+        }
+        to->resize(size_t(p.lutResolution) * p.lutResolution * 4);
+        if (format == Format::RGBA32_FLOAT) {
+            std::memcpy(to->data(), bytes->data(), bytes->size());
+        } else {
+            for (size_t i = 0; i < to->size(); ++i) {
+                uint16_t h = 0;
+                std::memcpy(&h, bytes->data() + i * sizeof(h), sizeof(h));
+                (*to)[i] = halfToFloat(h);
+            }
+        }
+    }
     return out;
+}
+
+Result<TextureHandle> uploadIblLut(IDevice& dev, const LutTexels& luts, uint32_t size, const SheenELut& sheenE, bool copySrc) {
+    const IblLut lut = packLuts(luts, size, sheenE);
+    TextureDesc td;
+    td.width = td.height = lut.size;
+    td.format = iblFormat(dev.caps());
+    td.usage = usage(false, copySrc);
+    td.debugName = "IBL lookup tables (GGX, Charlie, sheen E)";
+    const Texels texels(td.format, lut.rgba);
+    const SubresourceData init{texels.bytes, 0};
+    return dev.createTexture(td, {&init, 1});
 }
 
 } // namespace eng::renderer::ibl
