@@ -225,6 +225,7 @@ class MatrixTest(unittest.TestCase):
             cs.check_permutations(perms)
 
 
+@unittest.skipUnless(os.name == "nt", "the validators of the web targets (tint, glslangValidator) are pinned for Windows only")
 @unittest.skipUnless(cs.default_shaderc(), "shaderc not built; ctest unit.shaderc checks the fullest keys")
 class WebBudgetTest(unittest.TestCase):
     """Plan F10 Task 5: every pbr key fits the 16 textures and 16 samplers per stage that WebGPU, ES 3.0 and WebGL2 promise.
