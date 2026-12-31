@@ -68,16 +68,16 @@ TEST_CASE("a part of the target has the image that a target of that size has") {
 }
 
 TEST_CASE("a built-in scene and no scene at all") {
-    for (const char* scene : {"builtin:textured-cube", ""}) {
-        CAPTURE(scene);
+    for (const bool builtin : {true, false}) {
+        CAPTURE(builtin);
         eng::RendererDesc d = g_desc;
         d.width = 200;
         d.height = 150;
         auto r = eng::Renderer::create(d);
         REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
         Fixture f{std::move(*r), {}, {}, {}};
-        if (*scene) {
-            auto a = f.r->loadAsset(scene);
+        if (builtin) { // the cube has no pipeline for tier 0
+            auto a = f.r->loadAsset(f.r->caps().tier == 0 ? "builtin:pbr-spheres" : "builtin:textured-cube");
             REQUIRE(a.has_value());
             REQUIRE(f.r->instantiate(*a).has_value());
         }

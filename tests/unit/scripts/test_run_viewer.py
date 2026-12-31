@@ -261,6 +261,7 @@ class ExitWaitTest(unittest.TestCase):
             rv = load()
         rv.pinned = lambda cmd: cmd
         rv.drive_viewer = lambda _pid: None
+        rv.end_hung = lambda _proc, _lines, what: print(f"HANG: {what}")  # it needs a real process
         waits = []
 
         class Viewer:
