@@ -448,6 +448,23 @@ In the implementer's tree, Windows Debug, at `2c47910`: `python -m unittest disc
 - Hash stability: 11 of 12 smoke renders had the same hash on four CPU models, `textured-cube` had two. There is no hash gate on Linux (D4).
 - The triggers for `main` and for pull requests of `linux-gfx.yml` cannot run before the merge to `main`: NOT VERIFIED.
 
+## F11: Android
+
+Plan: `docs/superpowers/plans/2026-12-27-f11-android.md`; what differs from its text is under "As built" of each task. Branch `lane/f11-android` (until `c0f62d5`: `claude/f11-android`). User guide: `docs/android.md`. **No Android phone or tablet was used** (K3): results are Google's emulator on GitHub runners, whose GPU is Mesa's llvmpipe; a real GPU and arm64 on Android are NOT VERIFIED.
+
+| ID | Task | Status | Evidence | Note |
+|---|---|---|---|---|
+| f11.t01 | NDK build and CPU tests | DONE | `7cd2a58`, `82748cc`, `8416ba5`; run 52156191025: both ABIs build, x86_64 103 of 103, arm64 102 of 102. RED: run 52152579328 (`unable to find library -landroid`). Now: run 53003506478 of `28b9a55` green | The CPU tests run on Linux kernels, not on Android. The licence entry of the pinned Vulkan headers, missing at `c0f62d5`, came with the merges |
+| f11.t02 | Emulator probe | DONE | `0a67c9e` to `389b9a0`; runs 52166330309, 52167562064, 52168622651, equal answers; `docs/spikes/2026-12-f11-emulator.md` | Emulator 37.3.10 and the images of API 35 and 29 are pinned in `scripts/ci/android_sdk_pins.json` since `2e70780`; a new image from Google stops CI until the pin changes |
+| f11.t03 | Android window contract and surface | DONE | `01e94ad`, `21d0687`; window test on Windows `7d29dc6`: `unit.renderer.<vulkan, d3d11, d3d12, d3d11-fl10_0>` with two windows and 20 rounds, validation 0; it fails when `setWindow` keeps the swapchain | On Linux `setWindow` runs only offscreen |
+| f11.t04 | Our programs on the emulator | DONE | `e5f6208`, `c53ca46`, `98e1680`, `76384f4`; run 53003506493 of `28b9a55`: 107 of 107 entries, 0 skipped, layer 1.4.341 | |
+| f11.t05 | Devices with less than a desktop (Vulkan 1.1) | DONE | `ee3b8e5`; run 52227162881 (12 cases equal both ways). Windows, RTX 3070 Ti: 404 of 404 Vulkan renders of f02 to f08, f06b and f06n held at 1.1 have the committed hashes | Open: lazily allocated depth memory and the review of store operations (speed only); no real Vulkan 1.1 driver was tried |
+| f11.t06 | Vulkan goldens on the emulator | DONE | `91bcf7d`, `f46aaef`, `a5e8beb`, `fd364ea`, `28b9a55`; run 53003506493: 456 cases, 389 pass, 3 expected failures, 64 listed in `tests/golden/f11/emulator.json` with a cause, 0 open. RED: run 52996804974, seven cases of F8 that were newer than the list | No reference, threshold or hash changed. A render without the llvmpipe adapter fails |
+| f11.t07 | NativeActivity shell | DONE | `01e94ad`, `9b0c1c7`, `23ab9e8`, `756978a`; run 53003506677 of `28b9a55`: every app check on Android 15 (validation layer) and Android 10 | The APK is signed with a debug key made in CI |
+| f11.t08 | The viewer on a phone screen | DONE, review open | `0b3c72a`, `51e539a`, `8cedce4`, `306ae40`, `69a6fd4`, `7e43b05`; run 52957698717 | |
+
+**Windows gate for Tasks 1 to 7 (2026-12-31, implementer, Debug, `28b9a55`, machine shared with other lanes):** ctest 343 of 343, 0 skipped, no rerun and default time limits; it ran in two parts, because the first part met the time limit of its runner after 36 entries. unittest 606 OK. `facade_api.py --check` clean (1.4.0, 668 lines). Goldens f02 / f06 / f08 PASS with 7 / 265 / 83 hashes, 0 changed; the d3d12 mirrors were not repeated: engine, shaders and apps are those of the gate of Task 8 (`git diff 7e43b05 28b9a55 -- engine shaders apps include cmake` is empty).
+
 ## Later phases (spec §11)
 
 | ID | Task | Status | Evidence | Note |
@@ -463,7 +480,7 @@ In the implementer's tree, Windows Debug, at `2c47910`: `python -m unittest disc
 | f08 | Frame graph + TAA + post | DONE, ACCEPTED but for the bench (Fable final gate PASS 2026-12-30 at `713b602`, section "F8 gate result"); performance is NOT accepted before the deferred bench pass | branch `f08-frame-graph`: rows f08.m01, f08.t01, f08.t02, f08.t03, f08.t04, f08.t05, f08.t06, f08.b2, f08.m03, f08.t13b; `f08-ambient`: f08.t08c, f08.t09, f08.t10, f08.t11, f08.t12; `f08-viewer`: f08.t13a. row f08.t14 and section "F8 phase gate (Task 14)" | `sg.<0..4>.vulkan`: the user chose references of their own for vulkan on 2026-12-29, the bound stays 0.01; every bench scene BENCH-DEFERRED to the end of all phases (user). Handoffs, expected counts and open items are in that section. CI green at `66f788b`, 13 of 13 jobs; Metal runtime unverified (K2) |
 | f09 | Upscalers (Windows) | TODO | | |
 | f10 | Web: WebGPU + WebGL2 | TODO | | |
-| f11 | Android: Vulkan + GLES3 | IN PROGRESS: Tasks 1 to 8 built, 9 to 12 open | plan `docs/superpowers/plans/2026-12-27-f11-android.md`, "As built" of each task; Task 8: run 52957698717 (Android 15 and 10) | branch `lane/f11-android`. K3: emulator only, no Android phone or tablet was used |
+| f11 | Android: Vulkan + GLES3 | IN PROGRESS: Tasks 1 to 8 built, 9 to 12 open | plan `docs/superpowers/plans/2026-12-27-f11-android.md`, "As built" of each task; rows f11.t01 to f11.t08; runs 53003506493 and 53003506677 of `28b9a55` | branch `lane/f11-android`. K3: emulator only, no Android phone or tablet was used |
 | f12 | Linux | DONE, ACCEPTED (Fable final gate PASS 2026-12-30 at `8334785`, fresh origin clone; code of `2c47910`, later commits are documents only) | plan `docs/superpowers/plans/2026-12-27-f12-linux.md` (branch `f12-linux`); rows f12.t01 to f12.t11 and section "F12 gate evidence (Task 11b)" | Linux results come from lavapipe on GitHub runners; no Linux GPU driver, desktop compositor or WSL run: NOT VERIFIED. CI at `2c47910`: `ci` 13 of 13 jobs green (run 52652315787); `linux-gfx` run 52652315917 red only for the listed golden image `f08 sg.0.vulkan`. No install rules on Linux (P6). Open items are in that section |
 | f13 | Metal (macOS + iOS) | TODO | | K2: build + MSL validation only, runtime NOT verified |
 | f14 | Frame generation + RT extras (optional) | TODO | | |
