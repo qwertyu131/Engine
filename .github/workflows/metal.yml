@@ -318,7 +318,7 @@ jobs:
           path: renderer.tar.gz
           retention-days: 2
 
-  # Plan F13 Task 8: every Vulkan case on Metal (429), only on a branch lane/f13-gate-*.
+  # Plan F13 Task 8: every Vulkan case on Metal (433), only on a branch lane/f13-gate-*.
   golden:
     needs: cpu
     if: ${{ !cancelled() && needs.cpu.outputs.packed == 'success' }} # also when a test of `cpu` failed
@@ -329,7 +329,7 @@ jobs:
       max-parallel: 2
       matrix:
         cases:
-          - --phase f02 --phase f04 --phase f05 --phase f16
+          - --phase f02 --phase f04 --phase f05 --phase f09 --phase f16
           - --phase f03 --phase f06n
           - --phase f06
           - --phase f06b --phase f08

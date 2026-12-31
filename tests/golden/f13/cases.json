@@ -1,4 +1,4 @@
 {
   "comment": "Plan F13 Task 8: the phases whose Vulkan cases run on Metal (scripts/run_golden.py --backends metal) and how many cases each one has. The cases themselves are those of the phase, so nothing is copied here; tests/unit/scripts/test_run_golden.py compares the counts, and scripts/ci/golden_lavapipe.py --backend metal runs them.",
-  "phases": {"f02": 3, "f03": 96, "f04": 59, "f05": 5, "f06": 117, "f06b": 55, "f06n": 37, "f08": 32, "f16": 25}
+  "phases": {"f02": 3, "f03": 96, "f04": 59, "f05": 5, "f06": 117, "f06b": 55, "f06n": 37, "f08": 32, "f09": 4, "f16": 25}
 }
