@@ -165,6 +165,26 @@
       "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "maxFlip": 0.0377
     },
+    "sg.0.vulkan": {
+      "cause": "The driver, not Android: lavapipe on Linux has the same mean FLIP, 0.0256. The case's own Vulkan reference shows the anisotropic filter of the NVIDIA driver, which llvmpipe does not have, and llvmpipe rounds n + 0.5 up (measured in plan F12, Tasks 8, 11 and 12).",
+      "maxFlip": 0.0256
+    },
+    "sg.1.vulkan": {
+      "cause": "The driver, not Android: lavapipe on Linux has the same mean FLIP, 0.0183. The case's own Vulkan reference shows the anisotropic filter of the NVIDIA driver, which llvmpipe does not have, and llvmpipe rounds n + 0.5 up (measured in plan F12, Tasks 8, 11 and 12).",
+      "maxFlip": 0.0183
+    },
+    "sg.2.vulkan": {
+      "cause": "The driver, not Android: lavapipe on Linux has the same mean FLIP, 0.0203. The case's own Vulkan reference shows the anisotropic filter of the NVIDIA driver, which llvmpipe does not have, and llvmpipe rounds n + 0.5 up (measured in plan F12, Tasks 8, 11 and 12).",
+      "maxFlip": 0.0204
+    },
+    "sg.3.vulkan": {
+      "cause": "The driver, not Android: lavapipe on Linux has the same mean FLIP, 0.0193. The case's own Vulkan reference shows the anisotropic filter of the NVIDIA driver, which llvmpipe does not have, and llvmpipe rounds n + 0.5 up (measured in plan F12, Tasks 8, 11 and 12).",
+      "maxFlip": 0.0194
+    },
+    "sg.4.vulkan": {
+      "cause": "The driver, not Android: lavapipe on Linux has the same mean FLIP, 0.0193. The case's own Vulkan reference shows the anisotropic filter of the NVIDIA driver, which llvmpipe does not have, and llvmpipe rounds n + 0.5 up (measured in plan F12, Tasks 8, 11 and 12).",
+      "maxFlip": 0.0194
+    },
     "sg.all.2.vulkan": {
       "cause": "The driver, not Android: Linux with the llvmpipe of the emulator gives the same image byte for byte (job `driver` of android-gpu.yml).",
       "maxFlip": 0.0208
@@ -208,6 +228,14 @@
     "sp.50.DamagedHelmet.vulkan": {
       "cause": "The driver, not Android: Linux with the llvmpipe of the emulator gives the same image byte for byte (job `driver` of android-gpu.yml).",
       "maxFlip": 0.011
+    },
+    "splat.glass.cpu.vulkan": {
+      "cause": "The driver, not Android: lavapipe on Linux has the same mean FLIP, 0.0102. llvmpipe rounds a channel value of n + 0.5 up; without the differences of one step 0.0025 are left (measured in plan F12 Task 8).",
+      "maxFlip": 0.0102
+    },
+    "splat.glass.on.vulkan": {
+      "cause": "The driver, not Android: lavapipe on Linux has the same mean FLIP, 0.0102. llvmpipe rounds a channel value of n + 0.5 up; without the differences of one step 0.0025 are left (measured in plan F12 Task 8).",
+      "maxFlip": 0.0102
     },
     "srgb_and_lin.vulkan": {
       "cause": "The driver, not Android: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",

@@ -176,6 +176,11 @@ def line(case, png):
     return out if case["status"] == "PASS" or not png.is_file() else out + [run_golden.file_sha256(png)]
 
 
+def fingerprints(lines, known):
+    """Mean FLIP and the start of the SHA-256 of the images of the known cases: equal in the job `driver` if the driver is the cause."""
+    return [f"{name} {x[1]:.4f} {x[3][:12]}" for name, x in lines.items() if name in known and len(x) > 3]
+
+
 def inputs(cases):
     """What the scenes of `cases` need: a .glb alone, else its folder and the folders a .gltf refers to."""
     found = {REPO / "tests" / "assets" / d for d in ("environments", "f02")}
@@ -230,7 +235,7 @@ def main(argv):
         runner = OnDevice(device, o.build, o.shader_dir)
         runner.install()
     take_over(cases_of)
-    total, problems, adapters = {}, [], set()
+    total, problems, adapters, images = {}, [], set(), []
     for phase, cases in cases_of.items():
         out = o.out / phase
         if runner:
@@ -252,8 +257,10 @@ def main(argv):
             adapters |= runner.adapters
             bad += adapter_problems(runner.adapters)
         problems += [f"{phase}: {b}" for b in bad]
-        print("RESULT " + json.dumps({"phase": phase, "adapters": sorted(runner.adapters) if runner else None, "counts": counts, "cases": {
-            c["name"]: line(c, out / "render" / f"{c['name']}.png") for c in results["cases"]}}))
+        lines = {c["name"]: line(c, out / "render" / f"{c['name']}.png") for c in results["cases"]}
+        images += fingerprints(lines, known)
+        print("RESULT " + json.dumps({"phase": phase, "adapters": sorted(runner.adapters) if runner else None, "counts": counts,
+                                      "cases": lines}))
         for state, number in counts.items():
             total[state] = total.get(state, 0) + number
     for p in problems:
@@ -263,6 +270,8 @@ def main(argv):
     where = "Linux" if o.host else "the emulator"
     android_app.annotate("error" if problems else "notice", f"golden cases on {where}", "\n".join(
         [summary, *(["adapter: " + ", ".join(sorted(adapters))] if runner else []), *problems]))
+    for i in range(0, len(images), 40):
+        android_app.annotate("notice", f"images of the known cases on {where}", "\n".join(images[i:i + 40]))
     return 1 if problems else 0
 
 

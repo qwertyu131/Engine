@@ -73,6 +73,10 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(self.verdict(status="XPASS")[0], {"XPASS": 1})
         self.assertEqual(len(self.verdict(status="XPASS")[1]), 1)
 
+    def test_the_images_of_the_known_cases_can_be_compared_between_the_jobs(self):
+        cases = [("a", ["PASS", 0.0, 0.01]), ("b", ["FAIL", 0.0183, 0.01, "0123456789abcdef"]), ("c", ["FAIL", 0.02, 0.01, "ff"])]
+        self.assertEqual(ag.fingerprints(dict(cases), {"a": {}, "b": {}}), ["b 0.0183 0123456789ab"])
+
     def test_the_committed_list_has_a_cause_for_every_case(self):
         known = json.loads(ag.KNOWN_FILE.read_text(encoding="utf-8"))["known"]
         names = {c["name"] for p in ag.PHASES for c in run_golden.load_manifest(run_golden.manifest_path(run_golden.GOLDEN_DIR, p))["cases"]}
