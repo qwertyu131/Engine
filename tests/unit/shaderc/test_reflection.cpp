@@ -1,7 +1,7 @@
 // shaderc: unified reflection JSON + binding-convention enforcement (plan F1 Task 3).
 //   - bindings_ok.hlsl: the same (name, kind, space, index) set on every target, target bindings
-//     derived from it as the convention says (Vulkan/WGSL set=space binding=index, GLSL ES 3.20
-//     space*16+index, D3D12 native registers, ...).
+//     derived from it as the convention says (Vulkan/WGSL set=space binding=index, GLSL ES dense units
+//     and blocks, D3D12 native registers, ...).
 //   - bindings_collide.hlsl: b0 and t0 in one space -> error naming both registers (Review Focus 1).
 //   - needs_storage.hlsl: StructuredBuffer on GLSL ES 3.00 -> error naming target + feature (Review Focus 2).
 #include "Compiler.h"
@@ -64,14 +64,10 @@ void checkTargetBindings(Target target, const nlohmann::json& refl) {
             CHECK(tb.at("binding") == index);
             break;
         case Target::GLSL_ES320:
+        case Target::GLSL_ES300: // plan F10 Task 3 (the numbers: test_targets.cpp)
             CHECK(!tb.at("glslName").get<std::string>().empty());
-            if (kind != "sampler") {
-                CHECK(tb.at("glslBinding") == space * 16 + index);
-            }
-            break;
-        case Target::GLSL_ES300:
-            CHECK(!tb.at("glslName").get<std::string>().empty());
-            CHECK_FALSE(tb.contains("glslBinding"));
+            CHECK(r.contains("glslUnits") == (kind == "texture"));
+            CHECK(r.contains("glslBlock") == (kind != "texture" && kind != "sampler"));
             break;
         case Target::DXIL:
             CHECK(tb.at("register") == std::string(1, registerClass(kind)) + std::to_string(index));
@@ -151,7 +147,7 @@ TEST_CASE("bindings_ok: identical (name, kind, space, index) on every target, co
 }
 
 #ifdef _WIN32
-TEST_CASE("bindings_ok: emitted WGSL and GLSL ES 3.20 carry the convention's bindings") {
+TEST_CASE("bindings_ok: emitted WGSL has the convention's bindings, GLSL ES 3.20 the names to bind by") {
     const fs::path src = test::shaderSrc("test/bindings_ok.hlsl");
     auto wgsl = compile(request(src, "PSMain", Stage::Fragment, Target::WGSL, 0), test::tools());
     REQUIRE_MESSAGE(wgsl.has_value(), (wgsl.has_value() ? std::string() : wgsl.error()));
@@ -161,12 +157,11 @@ TEST_CASE("bindings_ok: emitted WGSL and GLSL ES 3.20 carry the convention's bin
 
     auto es = compile(request(src, "PSMain", Stage::Fragment, Target::GLSL_ES320, 0), test::tools());
     REQUIRE_MESSAGE(es.has_value(), (es.has_value() ? std::string() : es.error()));
-    // space2 t1 -> 2*16+1 = 33 (combined with its sampler), space2 b0 -> 32, space1 b0 -> 16.
-    CHECK(es->text.find("layout(binding = 33) uniform highp sampler2D baseColorTexture_baseColorSampler") !=
-          std::string::npos);
-    CHECK(es->text.find("layout(binding = 35) uniform highp samplerCube envTexture_envSampler") != std::string::npos);
-    CHECK(es->text.find("layout(binding = 32, std140) uniform type_Material") != std::string::npos);
-    CHECK(es->text.find("layout(binding = 16, std140) uniform type_Pass") != std::string::npos);
+    // Plan F10 Task 3: the backend sets the units and the uniform block bindings after linking, by name.
+    CHECK(es->text.find("\nuniform highp sampler2D baseColorTexture_baseColorSampler;") != std::string::npos);
+    CHECK(es->text.find("\nuniform highp samplerCube envTexture_envSampler;") != std::string::npos);
+    CHECK(es->text.find("layout(std140) uniform type_Material") != std::string::npos);
+    CHECK(es->text.find("layout(std140) uniform type_Pass") != std::string::npos);
 }
 #endif
 
@@ -223,18 +218,14 @@ TEST_CASE("needs_storage: a vertex-stage storage write is rejected on WGSL and G
     CHECK(bindingSet(spirv->reflection) == std::set<Binding>{{"vertexOut", "storage_rw", 3, 1}});
 }
 
-TEST_CASE("glsl_array_overflow: a range past index 15 and unbounded arrays are rejected on GLSL targets only") {
+TEST_CASE("glsl_array_overflow: unbounded arrays are rejected on GLSL targets only") {
     const fs::path src = test::shaderSrc("test/glsl_array_overflow.hlsl");
     for (Target t : test::onHost({Target::GLSL_ES320, Target::GLSL_ES300})) {
         CAPTURE(toString(t));
-        auto r = compile(request(src, "PSMain", Stage::Fragment, t, 0), test::tools());
-        REQUIRE_FALSE(r.has_value());
-        CHECK(r.error() == "binding range t14..t17 exceeds 16 per space for " + toString(t));
         auto u = compile(request(src, "PSUnbounded", Stage::Fragment, t, 0), test::tools());
         REQUIRE_FALSE(u.has_value());
-        CHECK(u.error() == "binding range t0..(unbounded) exceeds 16 per space for " + toString(t));
+        CHECK(u.error() == "target " + toString(t) + " does not support unbounded resource arrays (TIER=0)");
     }
-    // The same ranges are fine where (space, index) is not flattened.
     for (Target t : test::onHost({Target::SPIRV, Target::DXIL})) {
         CAPTURE(toString(t));
         auto r = compile(request(src, "PSMain", Stage::Fragment, t, 0), test::tools());

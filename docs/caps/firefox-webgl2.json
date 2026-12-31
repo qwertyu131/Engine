@@ -1,0 +1,185 @@
+{
+  "api": "webgl2",
+  "date": "2026-12-27",
+  "os": "win32",
+  "gateMode": "headless-gpu-process",
+  "modes": [
+    {
+      "mode": "headless-gpu-process",
+      "prefs": {
+        "layers.gpu-process.allow-headless": true,
+        "dom.webgpu.testing.assert-hardware-adapter": true,
+        "webgl.sanitize-unmasked-renderer": false
+      },
+      "firefox": "firefox/162.0.2",
+      "window": null,
+      "result": "PASS",
+      "error": null,
+      "pixels": {
+        "corner": [
+          255,
+          127,
+          64,
+          255
+        ],
+        "triangle": [
+          0,
+          255,
+          0,
+          255
+        ]
+      }
+    },
+    {
+      "mode": "headless-in-parent",
+      "prefs": {
+        "dom.webgpu.allow-in-parent": true,
+        "dom.webgpu.testing.assert-hardware-adapter": true,
+        "webgl.sanitize-unmasked-renderer": false
+      },
+      "firefox": "firefox/162.0.2",
+      "window": null,
+      "result": "PASS",
+      "error": null,
+      "pixels": {
+        "corner": [
+          255,
+          127,
+          64,
+          255
+        ],
+        "triangle": [
+          0,
+          255,
+          0,
+          255
+        ]
+      }
+    },
+    {
+      "mode": "headed-offscreen",
+      "prefs": {
+        "widget.windows.window_occlusion_tracking.enabled": false,
+        "dom.webgpu.testing.assert-hardware-adapter": true,
+        "webgl.sanitize-unmasked-renderer": false
+      },
+      "firefox": "firefox/162.0.2",
+      "window": {
+        "left": -20000,
+        "top": -20000,
+        "width": 800,
+        "height": 800,
+        "windowState": "normal",
+        "page": {
+          "screenX": -20000,
+          "screenY": -20000,
+          "visibility": "visible"
+        }
+      },
+      "result": "PASS",
+      "error": null,
+      "pixels": {
+        "corner": [
+          255,
+          127,
+          64,
+          255
+        ],
+        "triangle": [
+          0,
+          255,
+          0,
+          255
+        ]
+      }
+    }
+  ],
+  "report": {
+    "stage": "done",
+    "error": null,
+    "version": "WebGL 2.0",
+    "shadingLanguageVersion": "WebGL GLSL ES 3.00",
+    "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 980 Direct3D11 vs_5_0 ps_5_0), or similar",
+    "unmaskedVendor": "Google Inc. (NVIDIA)",
+    "unmaskedRenderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Ti (0x00002482) Direct3D11 vs_5_0 ps_5_0, D3D11-32.0.16.2140)",
+    "extensions": [
+      "EXT_clip_control",
+      "EXT_color_buffer_float",
+      "EXT_depth_clamp",
+      "EXT_float_blend",
+      "EXT_polygon_offset_clamp",
+      "EXT_texture_compression_bptc",
+      "EXT_texture_compression_rgtc",
+      "EXT_texture_filter_anisotropic",
+      "EXT_texture_mirror_clamp_to_edge",
+      "EXT_texture_norm16",
+      "OES_draw_buffers_indexed",
+      "OES_texture_float_linear",
+      "OVR_multiview2",
+      "WEBGL_compressed_texture_s3tc",
+      "WEBGL_compressed_texture_s3tc_srgb",
+      "WEBGL_debug_renderer_info",
+      "WEBGL_debug_shaders",
+      "WEBGL_lose_context",
+      "WEBGL_provoking_vertex"
+    ],
+    "limits": {
+      "MAX_3D_TEXTURE_SIZE": 2048,
+      "MAX_ELEMENTS_VERTICES": 2147483647,
+      "MAX_ELEMENTS_INDICES": 2147483647,
+      "MAX_TEXTURE_LOD_BIAS": 2,
+      "MAX_DRAW_BUFFERS": 8,
+      "MAX_FRAGMENT_UNIFORM_COMPONENTS": 4096,
+      "MAX_VERTEX_UNIFORM_COMPONENTS": 16380,
+      "MAX_ARRAY_TEXTURE_LAYERS": 2048,
+      "MAX_PROGRAM_TEXEL_OFFSET": 7,
+      "MAX_VARYING_COMPONENTS": 120,
+      "MAX_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS": 4,
+      "MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS": 120,
+      "MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS": 4,
+      "MAX_COLOR_ATTACHMENTS": 8,
+      "MAX_SAMPLES": 8,
+      "MAX_VERTEX_UNIFORM_BLOCKS": 12,
+      "MAX_FRAGMENT_UNIFORM_BLOCKS": 12,
+      "MAX_COMBINED_UNIFORM_BLOCKS": 24,
+      "MAX_UNIFORM_BUFFER_BINDINGS": 24,
+      "MAX_UNIFORM_BLOCK_SIZE": 65536,
+      "MAX_COMBINED_VERTEX_UNIFORM_COMPONENTS": 212988,
+      "MAX_COMBINED_FRAGMENT_UNIFORM_COMPONENTS": 200704,
+      "MAX_VERTEX_OUTPUT_COMPONENTS": 120,
+      "MAX_FRAGMENT_INPUT_COMPONENTS": 120,
+      "MAX_SERVER_WAIT_TIMEOUT": 0,
+      "MAX_ELEMENT_INDEX": 4294967294,
+      "MAX_CLIENT_WAIT_TIMEOUT_WEBGL": 1000000000,
+      "MAX_TEXTURE_SIZE": 16384,
+      "MAX_VIEWPORT_DIMS": [
+        32767,
+        32767
+      ],
+      "MAX_VERTEX_ATTRIBS": 16,
+      "MAX_VERTEX_UNIFORM_VECTORS": 4095,
+      "MAX_VARYING_VECTORS": 30,
+      "MAX_COMBINED_TEXTURE_IMAGE_UNITS": 32,
+      "MAX_VERTEX_TEXTURE_IMAGE_UNITS": 16,
+      "MAX_TEXTURE_IMAGE_UNITS": 16,
+      "MAX_FRAGMENT_UNIFORM_VECTORS": 1024,
+      "MAX_CUBE_MAP_TEXTURE_SIZE": 16384,
+      "MAX_RENDERBUFFER_SIZE": 16384,
+      "MAX_TEXTURE_MAX_ANISOTROPY_EXT": 16
+    },
+    "pixels": {
+      "corner": [
+        255,
+        127,
+        64,
+        255
+      ],
+      "triangle": [
+        0,
+        255,
+        0,
+        255
+      ]
+    }
+  }
+}

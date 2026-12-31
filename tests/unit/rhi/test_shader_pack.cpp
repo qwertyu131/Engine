@@ -59,7 +59,7 @@ fs::path tempDir(const char* tag) {
     return d;
 }
 
-bool sameBytes(std::span<const std::byte> a, const std::vector<std::byte>& b) {
+[[maybe_unused]] bool sameBytes(std::span<const std::byte> a, const std::vector<std::byte>& b) {
     return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size()) == 0);
 }
 

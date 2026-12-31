@@ -1,6 +1,8 @@
 // KHR_gaussian_splatting pass (plan F6b Task 3). See Splats.h.
 #include "Splats.h"
 
+#include "DeviceLimits.h"
+
 #include "core/Assert.h"
 #include "core/Log.h"
 #include "builtin/Ibl.h" // floatToHalf
@@ -97,7 +99,7 @@ const SplatCVars& splatCVars() {
                            "KHR_gaussian_splatting: 1 = splats, 0 = the extension's fallback, a point cloud",
                            CVarFlags::RequiresPipelineRebuild);
         c.t0MaxSplats = integer("r.Splat.T0MaxSplats", 65536,
-                                "T0: splats drawn per scene (CPU sort); with r.Splat.MaxSplats, the smaller wins", 1,
+                                "T0 and devices without the GPU sort: splats drawn per scene (CPU sort); with r.Splat.MaxSplats, the smaller wins", 1,
                                 1048576);
         c.forceCpu = boolean("r.Splat.ForceCpu", false,
                              "1 = splats are evaluated and sorted on the CPU on every tier (parity tests)",
@@ -108,12 +110,12 @@ const SplatCVars& splatCVars() {
 }
 
 bool splatGpuSort(const DeviceCaps& caps) {
-    return caps.tier > 0 && caps.computeShaders && caps.maxBindingsPerStage.storage >= 7 && !splatCVars().forceCpu->getBool();
+    return lacksSplatCompute(caps).empty() && !splatCVars().forceCpu->getBool();
 }
 
-uint32_t splatBudget(int tier) {
+uint32_t splatBudget(const DeviceCaps& caps) {
     const SplatCVars& c = splatCVars();
-    const int32_t n = tier == 0 ? std::min(c.maxSplats->getInt(), c.t0MaxSplats->getInt()) : c.maxSplats->getInt();
+    const int32_t n = lacksSplatCompute(caps).empty() ? c.maxSplats->getInt() : std::min(c.maxSplats->getInt(), c.t0MaxSplats->getInt());
     return static_cast<uint32_t>(std::max(1, n));
 }
 
@@ -154,7 +156,7 @@ SplatRenderer::~SplatRenderer() {
 
 Result<void> SplatRenderer::init(const std::filesystem::path& shaderDir, Format color) {
     const DeviceCaps& caps = dev_.caps();
-    tier_ = caps.tier;
+    gpuPath_ = lacksSplatCompute(caps).empty();
     colorFormat_ = color;
     for (uint32_t d = 0; d < scene_.draws.size(); ++d) {
         const auto& prims = model_.meshes[static_cast<size_t>(scene_.draws[d].mesh)].primitives;
@@ -171,12 +173,12 @@ Result<void> SplatRenderer::init(const std::filesystem::path& shaderDir, Format 
             instances_.push_back(in);
         }
     }
-    const char* key = tier_ == 0 ? "default-t0" : "default";
+    const std::string key = tierKey(caps, "default");
     const auto make = [&](Pass& pass, const char* shader, GraphicsPipelineDesc pd) -> Result<void> {
         ShaderHandle* out[2] = {&pass.vs, &pass.ps};
         const char* entries[2] = {"VSMain", "PSMain"};
         for (int i = 0; i < 2; ++i) {
-            auto blob = ShaderLibrary::load(shaderDir, shader, entries[i], caps.backend, key);
+            auto blob = ShaderLibrary::load(shaderDir, shader, entries[i], caps, key);
             if (!blob) {
                 return std::unexpected(blob.error());
             }
@@ -208,13 +210,13 @@ Result<void> SplatRenderer::init(const std::filesystem::path& shaderDir, Format 
     if (auto r = make(splat_, "splat", pd); !r) {
         return r;
     }
-    if (tier_ > 0) { // the GPU path; r.Splat.ForceCpu is read every frame, so both pipelines exist
+    if (gpuPath_) { // the GPU path; r.Splat.ForceCpu is read every frame, so both pipelines exist
         GraphicsPipelineDesc gd = pd;
         gd.vertexLayout = {};
         if (auto r = make(gpuSplat_, "splat_gpu", gd); !r) {
             return r;
         }
-        auto blob = ShaderLibrary::load(shaderDir, "prepare", "CSPrepare", caps.backend, key);
+        auto blob = ShaderLibrary::load(shaderDir, "prepare", "CSPrepare", caps, key);
         if (!blob) {
             return std::unexpected(blob.error());
         }
@@ -360,7 +362,7 @@ Result<void> SplatRenderer::prepare(const SplatCamera& camera, std::span<const D
             return r;
         }
     }
-    if (auto r = select(splatBudget(tier_)); !r) {
+    if (auto r = select(splatBudget(dev_.caps())); !r) {
         return r;
     }
     collect(camera, blend);

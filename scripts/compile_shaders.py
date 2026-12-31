@@ -14,9 +14,11 @@ T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0_INST0: the axes only), so parallel jobs nev
 a canonical order (axes, then fixed ones) so the same permutation always produces the same command. Plan F6 Task 4:
 "exclusive" pairs of axes are never both 1 (pbr: FG_UNLIT excludes the LAYER / TRANS feature groups).
 "targetAxisOff" entries ({"target", "axis", "reason"}) build no define set with that axis at 1 for that target (plan F6
-Task 5: the GLSL ES targets get no LAYER keys; their space * 16 + index binding flattening cannot hold the LAYER
-bindings). "tierAxisOff" entries ({"TIER", "axis", "reason"}) do the same for one tier of every target (plan F8 Task 7:
-no FG_INSTANCED at T0).
+Task 5; no shader needs it since plan F10 Task 5). "targetDefines" entries ({"targets", "whenAny", "define"}, plan F10
+Task 5) add the define "NAME=VALUE" to the define sets of those targets with one of the "whenAny" axes at 1, or to all of
+them without "whenAny"; it is not in the key (pbr: the packed material slots of the web targets, which have 16 texture units). "tierAxisOff" entries ({"TIER",
+"axis", "reason"}) build no define set with that axis at 1 for one tier of every target (plan F8 Task 7: no FG_INSTANCED
+at T0).
 
 Library mode (plan F2 Task 2; the CMake target `shaders`): --library lists permutation files (one per
 shader); every shader is compiled into <out>/<shader>/<target>/<key>/ (shader = source file stem), the
@@ -132,6 +134,27 @@ def check_permutations(perms: dict) -> None:
             raise ValueError("targetAxisOff: TIER cannot be switched off (use 'tiers' / 'excluded')")
         if not isinstance(e.get("reason"), str) or not e["reason"]:
             raise ValueError(f"targetAxisOff: {e['target']} {e['axis']} needs a reason")
+    for e in perms.get("targetDefines", []):
+        if not isinstance(e, dict):
+            raise ValueError(f"targetDefines: {e!r} is not an object")
+        name, eq, value = str(e.get("define")).partition("=")
+        if not name.isidentifier() or not eq or not value:
+            raise ValueError(f"targetDefines: {e.get('define')!r} is not NAME=VALUE")
+        if name in perms["axes"]:
+            raise ValueError(f"targetDefines: {name} is an axis")
+        for field_name in ("targets", "whenAny"):
+            if field_name == "whenAny" and field_name not in e:
+                continue  # every define set
+            if not isinstance(e.get(field_name), list) or not e[field_name]:
+                raise ValueError(f"targetDefines: {name} needs {field_name}")
+        for target in e["targets"]:
+            if target not in perms["targets"]:
+                raise ValueError(f"targetDefines: unknown target {target}")
+        for axis in e.get("whenAny", []):
+            if axis not in perms["axes"]:
+                raise ValueError(f"targetDefines: unknown axis {axis}")
+            if axis == "TIER":
+                raise ValueError("targetDefines: TIER is not an on / off axis")
     for e in perms.get("tierAxisOff", []):
         if not isinstance(e, dict):
             raise ValueError(f"tierAxisOff: {e!r} is not an object")
@@ -202,6 +225,12 @@ def excluded_for_tier(perms: dict, defines: dict[str, str]) -> bool:
                for e in perms.get("tierAxisOff", []))
 
 
+def target_defines(perms: dict, target: str, defines: dict[str, str]) -> dict[str, str]:
+    """Plan F10 Task 5: the "targetDefines" of `target` for this define set."""
+    return dict(e["define"].split("=", 1) for e in perms.get("targetDefines", [])
+                if target in e["targets"] and ("whenAny" not in e or any(defines.get(a) == "1" for a in e["whenAny"])))
+
+
 def permutation_key(defines: dict[str, str]) -> str:
     return "_".join(f"{KEY_NAMES[k]}{v}" for k, v in defines.items() if k in KEY_NAMES) or DEFAULT_KEY
 
@@ -224,6 +253,7 @@ def expand_jobs(perms: dict, targets: list[str] | None = None, library: bool = F
                 continue
             key = permutation_key(defines)  # the axes only: a "fixed" define never names a key (plan F6 Task 4)
             defines.update({k: str(v) for k, v in perms.get("fixed", {}).items()})
+            defines.update(target_defines(perms, target, defines))
             if target == "glsl-es300" and "TIER" not in perms["axes"]:
                 t0 = {"TIER": "0", **defines}
                 for e in perms["entries"]:

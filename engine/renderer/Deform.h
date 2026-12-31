@@ -7,6 +7,7 @@
 //             T0_MAX_JOINTS pairs; JOINTS_1 / WEIGHTS_1 are vertex attributes only when the primitive has no morph:
 //             T0 SKIN1 MORPH1 already uses the 16 attributes of FL10_0), else Cpu;
 //   T0 morph  targets <= r.Morph.T0MaxTargets and position-only deltas -> T0VertexAttrib (MORPH_POSITION0..7), else Cpu;
+//   T1 / T2 without vertex storage buffers (plan F10 Task 13, DeviceLimits.h) -> Cpu;
 //   either Cpu -> both Cpu for that primitive (CpuDeform.h: morph then skin, as the shader; drawn with SKIN0 MORPH0).
 //
 // Animated bounds: per primitive, the mesh-space box of the vertices each joint influences (weight > 0; the vertices
@@ -41,7 +42,7 @@ struct DeformPlan {
 
 // skinJointCount = the joint count of the node's skin (0: no skin, or the primitive has no JOINTS_0 / WEIGHTS_0).
 DeformPlan planDeform(const asset::Primitive& prim, uint32_t skinJointCount, int tier, uint32_t t0MaxJoints,
-                      uint32_t t0MaxTargets);
+                      uint32_t t0MaxTargets, bool vertexStorage = true);
 
 // True when a target has any delta other than POSITION (NORMAL / TANGENT / TEXCOORD_n / COLOR_0).
 bool hasNonPositionDeltas(const asset::Primitive& prim);

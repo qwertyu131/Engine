@@ -34,13 +34,14 @@ struct SplatCVars {
     CVar* enable = nullptr;      // r.Splat.Enable (RequiresPipelineRebuild): 0 = the README's point-cloud fallback
     CVar* maxSplats = nullptr;   // r.Splat.MaxSplats: splats drawn per scene, read every frame
     CVar* shDegree = nullptr;    // r.Splat.SHDegree: highest evaluated SH degree, read every frame
-    CVar* t0MaxSplats = nullptr; // r.Splat.T0MaxSplats: the T0 budget (the smaller of the two wins)
+    CVar* t0MaxSplats = nullptr; // r.Splat.T0MaxSplats: the budget of the CPU-only path, see splatBudget (the smaller of the two wins)
     CVar* forceCpu = nullptr;    // r.Splat.ForceCpu: the CPU path on T1 / T2
 };
 const SplatCVars& splatCVars();
 
-// The splats a scene on a tier-`tier` device may draw per frame (r.Splat.MaxSplats, on T0 also r.Splat.T0MaxSplats).
-uint32_t splatBudget(int tier);
+// The splats a scene may draw per frame on a device (r.Splat.MaxSplats; also r.Splat.T0MaxSplats where the CPU sort is the only
+// one: T0, and plan F10 Task 13 a T1 device without the storage buffers of the GPU sort, DeviceLimits.h).
+uint32_t splatBudget(const rhi::DeviceCaps& caps);
 
 // The GPU path: T1 / T2 without r.Splat.ForceCpu, on a device whose compute stage binds the 7 storage buffers of
 // shaders/splat/prepare.hlsl (plan F11 Task 5: Vulkan guarantees 4). Every other device sorts on the CPU.
@@ -153,7 +154,7 @@ private:
     rhi::IDevice& dev_;
     const asset::ModelData& model_;
     const scene::SceneInstance& scene_;
-    int tier_ = 0;
+    bool gpuPath_ = false; // DeviceLimits.h lacksSplatCompute
     rhi::Format colorFormat_ = rhi::Format::RGBA8_UNORM;
     Pass splat_, composite_;
     rhi::PipelineHandle compositeLinear_; // composite_ into RGBA16_FLOAT

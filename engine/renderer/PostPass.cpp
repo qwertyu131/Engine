@@ -34,7 +34,7 @@ Result<void> PostPass::load(const std::filesystem::path& shaderDir, const char* 
     const DeviceCaps& caps = dev_.caps();
     shader_ = shader;
     for (const auto& [entry, out] : {std::pair{"VSMain", &vs_}, std::pair{"PSMain", &ps_}}) {
-        auto blob = ShaderLibrary::load(shaderDir, shader, entry, caps.backend, caps.tier == 0 ? "default-t0" : "default");
+        auto blob = ShaderLibrary::load(shaderDir, shader, entry, caps, tierKey(caps, "default"));
         if (!blob) {
             return std::unexpected(blob.error());
         }

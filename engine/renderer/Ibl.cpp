@@ -10,8 +10,10 @@
 //                       0..mipmapLevels, sheenSampleCount;
 //   sampleCharlieLut    brdf_lut.hlsl PSCharlie (u_distribution = cCharlie), lutResolution^2, lutSampleCount.
 // applyFilter's uniforms: u_roughness, u_sampleCount, u_width = textureSize (not the mip's edge), u_lodBias,
-// u_distribution, u_currentFace, u_intensityScale = scaleValue = 1 (FLOAT path). Every target is RGBA32F.
+// u_distribution, u_currentFace, u_intensityScale = scaleValue = 1 (FLOAT path). Every target is iblFormat().
 #include "Ibl.h"
+
+#include "builtin/Ibl.h"
 
 #include "core/Log.h"
 #include "rhi/ShaderLibrary.h"
@@ -20,6 +22,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <memory>
 
 namespace eng::renderer::ibl {
 
@@ -41,12 +44,12 @@ struct Pass {
 
 Result<Pass> makePass(IDevice& dev, const std::filesystem::path& shaderDir, const char* shader, Format format,
                       const char* psEntry = "PSMain") {
-    const Backend b = dev.caps().backend;
-    auto vsBlob = ShaderLibrary::load(shaderDir, shader, "VSMain", b, "default");
+    const DeviceCaps& caps = dev.caps();
+    auto vsBlob = ShaderLibrary::load(shaderDir, shader, "VSMain", caps, "default");
     if (!vsBlob) {
         return std::unexpected(vsBlob.error());
     }
-    auto psBlob = ShaderLibrary::load(shaderDir, shader, psEntry, b, "default");
+    auto psBlob = ShaderLibrary::load(shaderDir, shader, psEntry, caps, "default");
     if (!psBlob) {
         return std::unexpected(psBlob.error());
     }
@@ -95,6 +98,23 @@ void destroyPass(IDevice& dev, Pass& p) {
     p = {};
 }
 
+// RGBA texels as an upload in iblFormat(): the floats themselves or their halves, kept alive by the object.
+struct Texels {
+    std::vector<uint16_t> half;
+    std::span<const std::byte> bytes;
+    Texels(Format format, std::span<const float> v) : bytes(std::as_bytes(v)) {
+        if (format != Format::RGBA32_FLOAT) {
+            half.reserve(v.size());
+            for (const float f : v) {
+                half.push_back(scenes::ibl::floatToHalf(std::clamp(f, -65504.0f, 65504.0f)));
+            }
+            bytes = std::as_bytes(std::span(half));
+        }
+    }
+    Texels(const Texels&) = delete;
+    Texels& operator=(const Texels&) = delete;
+};
+
 TextureUsage usage(bool renderTarget, bool copySrc) {
     TextureUsage u = TextureUsage::Sampled;
     if (renderTarget) {
@@ -113,13 +133,18 @@ Result<TextureHandle> cubeTexture(IDevice& dev, uint32_t size, uint32_t mips, bo
     td.mipLevels = mips;
     td.arrayLayers = 6;
     td.cube = true;
-    td.format = Format::RGBA32_FLOAT;
+    td.format = iblFormat(dev.caps());
     td.usage = usage(renderTarget, copySrc);
     td.debugName = name;
     return dev.createTexture(td, init);
 }
 
 } // namespace
+
+Format iblFormat(const DeviceCaps& caps) {
+    const FormatCaps f = caps.format(Format::RGBA32_FLOAT);
+    return f.filter && f.render ? Format::RGBA32_FLOAT : Format::RGBA16_FLOAT;
+}
 
 void destroy(IDevice& dev, GpuIbl& ibl) {
     for (TextureHandle t : {ibl.specular, ibl.irradiance, ibl.lut, ibl.charlie, ibl.charlieLut}) {
@@ -134,14 +159,19 @@ Result<GpuIbl> upload(IDevice& dev, const Cube& specular, const Cube& irradiance
                       uint32_t lutResolution, uint32_t mipCount, bool copySrc, const SheenData* sheen) {
     GpuIbl out;
     out.mipCount = mipCount;
+    const Format format = iblFormat(dev.caps());
     const auto cube = [&](const Cube& c, const char* name) -> Result<TextureHandle> {
         const auto mips = static_cast<uint32_t>(c.levels.size());
+        std::vector<std::unique_ptr<Texels>> texels;
+        for (const std::vector<float>& level : c.levels) {
+            texels.push_back(std::make_unique<Texels>(format, level));
+        }
         std::vector<SubresourceData> init;
         for (uint32_t face = 0; face < 6; ++face) {
             for (uint32_t m = 0; m < mips; ++m) {
                 const uint32_t s = std::max(1u, c.size >> m);
-                const size_t faceElems = size_t(s) * s * 4u;
-                init.push_back({std::as_bytes(std::span(c.levels[m]).subspan(face * faceElems, faceElems)), 0});
+                const size_t faceBytes = size_t(s) * s * formatBytes(format);
+                init.push_back({texels[m]->bytes.subspan(face * faceBytes, faceBytes), 0});
             }
         }
         return cubeTexture(dev, c.size, mips, false, copySrc, name, init);
@@ -159,10 +189,11 @@ Result<GpuIbl> upload(IDevice& dev, const Cube& specular, const Cube& irradiance
     out.irradiance = *irr;
     TextureDesc ld;
     ld.width = ld.height = lutResolution;
-    ld.format = Format::RGBA32_FLOAT;
+    ld.format = format;
     ld.usage = usage(false, copySrc);
     ld.debugName = "IBL GGX LUT";
-    const SubresourceData lutInit{std::as_bytes(std::span(lut)), 0};
+    const Texels lutTexels(format, lut);
+    const SubresourceData lutInit{lutTexels.bytes, 0};
     auto l = dev.createTexture(ld, {&lutInit, 1});
     if (!l) {
         destroy(dev, out);
@@ -178,7 +209,8 @@ Result<GpuIbl> upload(IDevice& dev, const Cube& specular, const Cube& irradiance
         }
         out.charlie = *ch;
         ld.debugName = "IBL Charlie LUT";
-        const SubresourceData cInit{std::as_bytes(std::span(sheen->charlieLut)), 0};
+        const Texels charlieTexels(format, sheen->charlieLut);
+        const SubresourceData cInit{charlieTexels.bytes, 0};
         auto cl = dev.createTexture(ld, {&cInit, 1});
         if (!cl) {
             destroy(dev, out);
@@ -191,9 +223,7 @@ Result<GpuIbl> upload(IDevice& dev, const Cube& specular, const Cube& irradiance
 
 Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, const Panorama& pano, const Params& p,
                         bool copySrc, bool sheen) {
-    if (!dev.caps().format(Format::RGBA32_FLOAT).filter) {
-        return std::unexpected(Error{2, "IBL: the device cannot filter RGBA32_FLOAT textures"});
-    }
+    const Format format = iblFormat(dev.caps());
     const uint32_t size = p.textureSize;
     const uint32_t sourceMips = static_cast<uint32_t>(std::floor(std::log2(double(size)))) + 1u;
     const uint32_t mipmapLevels = p.mipmapLevels();
@@ -217,14 +247,14 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
     };
     const char* names[4] = {"equirect_to_cube", "prefilter_lambert", "prefilter_ggx", "brdf_lut"};
     for (int i = 0; i < 4; ++i) {
-        auto ps = makePass(dev, shaderDir, names[i], Format::RGBA32_FLOAT);
+        auto ps = makePass(dev, shaderDir, names[i], format);
         if (!ps) {
             return fail(ps.error());
         }
         passes[i] = std::move(*ps);
     }
     for (int i = 0; i < 2 && sheen; ++i) {
-        auto ps = makePass(dev, shaderDir, names[2 + i], Format::RGBA32_FLOAT, "PSCharlie");
+        auto ps = makePass(dev, shaderDir, names[2 + i], format, "PSCharlie");
         if (!ps) {
             return fail(ps.error());
         }
@@ -242,10 +272,11 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
     TextureDesc pd;
     pd.width = pano.width;
     pd.height = pano.height;
-    pd.format = Format::RGBA32_FLOAT;
+    pd.format = format;
     pd.usage = TextureUsage::Sampled;
     pd.debugName = "IBL panorama";
-    const SubresourceData panoInit{std::as_bytes(std::span(rgba)), 0};
+    const Texels panoTexels(format, rgba);
+    const SubresourceData panoInit{panoTexels.bytes, 0};
     auto panoTex = dev.createTexture(pd, {&panoInit, 1});
     if (!panoTex) {
         return fail(panoTex.error());
@@ -284,7 +315,7 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
     out.specular = *spec;
     TextureDesc ld;
     ld.width = ld.height = p.lutResolution;
-    ld.format = Format::RGBA32_FLOAT;
+    ld.format = format;
     ld.usage = usage(true, copySrc);
     ld.debugName = "IBL GGX LUT";
     auto lut = dev.createTexture(ld);

@@ -15,5 +15,32 @@
   },
   "spirv-cross": {
     "commit": "a0fba56c34a6700f1724bf9b751da5b488a3775c"
+  },
+  "emsdk": {
+    "version": "7.0.5",
+    "url": "https://storage.googleapis.com/webassembly/emscripten-releases-builds/win/0c579737e35d4ae5609d3984dbda51ac113f7dff/wasm-binaries.zip",
+    "size": 708707816,
+    "sha256": "cbd45c9ab1c1aed470d654d9c339c3e57f5e6190773f1a151c301225b6affe73",
+    "licence": "MIT OR NCSA",
+    "archive_root": "install",
+    "dir": "emsdk/upstream"
+  },
+  "emdawnwebgpu": {
+    "version": "v20261105.214757",
+    "url": "https://github.com/google/dawn/releases/download/v20261105.214757/emdawnwebgpu_pkg-v20261105.214757.zip",
+    "size": 133909,
+    "sha256": "a6295de2d97473924952f8d09888c08165d753d2ec118622c5303e4fc6d7de7b",
+    "licence": "BSD-3-Clause; some files MIT OR NCSA",
+    "archive_root": "emdawnwebgpu_pkg",
+    "dir": "emdawnwebgpu_pkg"
+  },
+  "dawn-native": {
+    "version": "v20261105.214757",
+    "url": "https://github.com/google/dawn/releases/download/v20261105.214757/Dawn-dfc836b2dea35488fd0488302b27cd47f0ffcec1-windows-latest-Release.tar.gz",
+    "size": 118818633,
+    "sha256": "de26b4ec845662e1e2d2d6053e570f2442eb8b1cbcb0ac4ac35c6a44f366dec5",
+    "licence": "BSD-3-Clause",
+    "archive_root": "Dawn-dfc836b2dea35488fd0488302b27cd47f0ffcec1-windows-latest-Release",
+    "dir": "dawn-native"
   }
 }

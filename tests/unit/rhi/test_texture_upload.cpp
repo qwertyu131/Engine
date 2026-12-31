@@ -72,8 +72,8 @@ struct Probe {
     ShaderHandle vs, ps;
     std::vector<Handle> own;
     explicit Probe(IDevice& d) : dev(d) {
-        auto vb = ShaderLibrary::load(shaderLibDir(), "textured", "VSMain", d.caps().backend, "default");
-        auto pb = ShaderLibrary::load(shaderLibDir(), "textured", "PSMain", d.caps().backend, "default");
+        auto vb = ShaderLibrary::load(shaderLibDir(), "textured", "VSMain", d.caps(), test::defaultKey(d.caps()));
+        auto pb = ShaderLibrary::load(shaderLibDir(), "textured", "PSMain", d.caps(), test::defaultKey(d.caps()));
         REQUIRE(vb.has_value());
         REQUIRE(pb.has_value());
         auto v = d.createShader(*vb);

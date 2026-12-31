@@ -267,4 +267,20 @@ TEST_CASE("shadow-tile culling helper: a caster whose animated bounds leave the 
     CHECK(in == std::vector<uint32_t>{0, 2}); // its draw is culled; an invalid (unbounded) caster is always drawn
 }
 
+TEST_CASE("planDeform without vertex storage buffers (plan F10 Task 13): the CPU path at T1, T0 unchanged") {
+    asset::Primitive p = onePoint({0.0f, 0.0f, 0.0f});
+    p.joints[0] = {{0, 1, 2, 3}};
+    p.weights[0] = {{1.0f, 0.0f, 0.0f, 0.0f}};
+    const DeformPlan skin = planDeform(p, 4, 1, 64, 8, false);
+    CHECK((skin.skin == DeformPath::Cpu));
+    CHECK((skin.morph == DeformPath::Gpu));
+    CHECK(skin.reason == "no vertex storage buffers");
+    p.targets.resize(1);
+    p.targets[0].position = {{1.0f, 0.0f, 0.0f}};
+    CHECK((planDeform(p, 0, 1, 64, 8, false).morph == DeformPath::Cpu));
+    CHECK((planDeform(p, 4, 1, 64, 8, true).skin == DeformPath::Gpu));
+    CHECK((planDeform(p, 4, 0, 64, 8, false).skin == DeformPath::T0Uniform));
+    CHECK(planDeform(asset::Primitive{}, 0, 1, 64, 8, false).reason.empty());
+}
+
 } // TEST_SUITE

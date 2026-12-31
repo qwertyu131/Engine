@@ -48,6 +48,7 @@ struct Params {
     uint32_t lutResolution = 1024;
     uint32_t lutSampleCount = 512;
     uint32_t sheenSampleCount = 64;       // iblSampler.sheenSamplCount (sic), plan F6 Task 5
+    uint32_t threads = 0;                 // CPU path: 0 = one per hardware thread; the result is the same with any number
     // floor(log2(textureSize)) + 1 - lowestMipLevel (at least 2, so roughness = level / (mipmapLevels - 1) is finite).
     uint32_t mipmapLevels() const;
     // Levels written by cubeMapToGGX: 0..mipmapLevels.
@@ -68,7 +69,7 @@ struct Cube {
 };
 
 // CPU path (IblCpu.cpp).
-Cube panoramaToCube(const Panorama& pano, uint32_t size);              // mip 0 + the full box mip chain
+Cube panoramaToCube(const Panorama& pano, uint32_t size, uint32_t threads = 0); // mip 0 + the full box mip chain
 Cube cubeMapToLambertian(const Cube& source, const Params& p);         // 1 level, p.textureSize
 Cube cubeMapToGGX(const Cube& source, const Params& p);                // p.ggxLevels() levels
 std::vector<float> sampleGGXLut(const Params& p);                      // lutResolution^2 RGBA, row 0 = roughness ~0
@@ -100,6 +101,10 @@ struct SheenData {
     Cube charlie;
     std::vector<float> charlieLut;
 };
+
+// Plan F10 Task 13: the format of every texture below: RGBA32_FLOAT, as Sample-Renderer's FLOAT path, or RGBA16_FLOAT on a
+// device that cannot filter it or render into it (WebGPU and GLES promise neither). Values above the largest half are then 65504.
+rhi::Format iblFormat(const rhi::DeviceCaps& caps);
 
 // Uploads CPU results (T0, and the built-in environment).
 Result<GpuIbl> upload(rhi::IDevice& dev, const Cube& specular, const Cube& irradiance, const std::vector<float>& lut,

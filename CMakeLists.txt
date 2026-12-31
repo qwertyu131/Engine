@@ -110,6 +110,8 @@ if(ENG_BUILD_SHADERC)
     option(ENG_WEB_SHADERS "Also compile and pack the shader targets wgsl, glsl-es300 and glsl-es320" OFF)
     if(ENG_WEB_SHADERS)
         string(APPEND ENG_RHI_SHADER_TARGETS ",wgsl,glsl-es300,glsl-es320")
+    elseif(ENG_RHI_WEBGPU) # the shaders of the backend's own tests
+        string(APPEND ENG_RHI_SHADER_TARGETS ",wgsl")
     endif()
     file(GLOB_RECURSE ENG_SHADER_INPUTS CONFIGURE_DEPENDS
         "${PROJECT_SOURCE_DIR}/shaders/*.hlsl" "${PROJECT_SOURCE_DIR}/shaders/*.hlsli" "${PROJECT_SOURCE_DIR}/shaders/*.json")
@@ -152,11 +154,21 @@ if(WIN32)
     endif()
 endif()
 
+# OpenGL ES contexts of the Windows driver (plan F10 Task 1; probe, not run by ctest).
+if(WIN32)
+    option(ENG_BUILD_GLPROBE "Build tools/glprobe" OFF)
+    if(ENG_BUILD_GLPROBE)
+        add_subdirectory(tools/glprobe)
+    endif()
+endif()
+
 if(ENG_BUILD_TESTS)
     enable_testing()
     include(cmake/TestSkip.cmake) # ENG_BACKEND_ABSENT_SKIP_REGEX (GPU ctest entries)
     add_subdirectory(tests/unit)
-    add_subdirectory(tests/golden)
+    if(NOT EMSCRIPTEN) # they start programs; the browser runs come with plan F10 Tasks 12 and 15
+        add_subdirectory(tests/golden)
+    endif()
     if(TARGET viewer)
         add_subdirectory(tests/viewer)
     endif()

@@ -37,14 +37,14 @@ static_assert(sizeof(BackgroundCB) == 160);
 } // namespace
 
 Result<void> BackgroundPass::init(IDevice& dev, const std::filesystem::path& shaderDir, Format colorFormat,
-                                  Format depthFormat, bool tier0) {
-    const Backend b = dev.caps().backend;
-    const char* key = tier0 ? "default-t0" : "default";
-    auto vsBlob = ShaderLibrary::load(shaderDir, "background", "VSMain", b, key);
+                                  Format depthFormat) {
+    const DeviceCaps& caps = dev.caps();
+    const std::string key = tierKey(caps, "default");
+    auto vsBlob = ShaderLibrary::load(shaderDir, "background", "VSMain", caps, key);
     if (!vsBlob) {
         return std::unexpected(vsBlob.error());
     }
-    auto psBlob = ShaderLibrary::load(shaderDir, "background", "PSMain", b, key);
+    auto psBlob = ShaderLibrary::load(shaderDir, "background", "PSMain", caps, key);
     if (!psBlob) {
         return std::unexpected(psBlob.error());
     }

@@ -773,8 +773,8 @@ def mirror_config(**kw) -> dict:
     return cfg
 
 
-class MirrorTest(unittest.TestCase):
-    """Plan F7 Task 4: `--mirror d3d12` derives the d3d12 cases of a phase from its committed manifest."""
+class MirrorFixture(unittest.TestCase):
+    """A repository with the phase `fx`, tests/golden/f07/mirror.json and run_golden.main (also for test_run_golden_web.py)."""
 
     HEADER = HashBaselineTest.HEADER
 
@@ -820,6 +820,10 @@ class MirrorTest(unittest.TestCase):
         results = self.tmp / "out" / "results.json"
         res = json.loads(results.read_text(encoding="utf-8")) if results.is_file() else {"cases": []}
         return rc, {c["name"]: c for c in res["cases"]}, so.getvalue()
+
+
+class MirrorTest(MirrorFixture):
+    """Plan F7 Task 4: `--mirror d3d12` derives the d3d12 cases of a phase from its committed manifest."""
 
     def test_names_and_source_case(self):
         cases = self.twins("a", vulkan={"cvars": ["r.X=1"]}) + [

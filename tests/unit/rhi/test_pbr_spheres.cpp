@@ -115,6 +115,23 @@ TEST_CASE("builtin:pbr-spheres: D3D12 (dxil T2, hardware and WARP) vs Vulkan and
 }
 #endif
 
+#if defined(ENG_RHI_HAS_WEBGPU) && defined(ENG_RHI_HAS_D3D12)
+TEST_CASE("builtin:pbr-spheres: WebGPU (wgsl T1) vs D3D12 and vs Vulkan, mean FLIP <= 0.03 (plan F10 Task 10)") {
+    DeviceDesc web, d12, vk;
+    web.backend = Backend::WebGPU;
+    d12.backend = Backend::D3D12;
+    vk.backend = Backend::Vulkan;
+    const eng::golden::Image img = toGolden(renderPbr(web));
+    for (const DeviceDesc& other : {d12, vk}) {
+        auto cmp = eng::golden::compare(img, toGolden(renderPbr(other)));
+        REQUIRE_MESSAGE(cmp.has_value(), (cmp ? std::string() : cmp.error()));
+        MESSAGE("pbr-spheres webgpu vs " << std::string(toString(other.backend)) << ": flipMean=" << cmp->flipMean
+                                         << " psnr=" << cmp->psnr);
+        CHECK(cmp->flipMean <= 0.03);
+    }
+}
+#endif
+
 } // TEST_SUITE
 
 // --- CPU IBL (backend-independent) -----------------------------------------------------------------

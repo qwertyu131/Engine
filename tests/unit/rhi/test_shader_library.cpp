@@ -237,7 +237,7 @@ TEST_CASE("load with DeviceCaps takes the target of backend and tier (plan F10 T
     CHECK((byCaps->backend == host));
 
     // Loose files of the two GLES targets: the tier decides which one is read.
-    const fs::path tmp = fs::temp_directory_path() / "eng-rhi-shaderlib-gles";
+    const fs::path tmp = eng::rhi::test::perProcessTempDir("eng-rhi-shaderlib-gles");
     fs::remove_all(tmp);
     for (int tier : {0, 1}) {
         const ShaderTarget& t = shaderTarget(Backend::GLES, tier);
@@ -273,6 +273,29 @@ TEST_CASE("tierKey (plan F10 Task 2)") {
     CHECK(tierKey(c, "default") == "default");
     c.tier = 0;
     CHECK(tierKey(c, "default") == "default-t0");
+}
+
+// Every shader without a TIER axis that a tier 0 device loads has the key that tierKey / singleBuildKey names (plan F10
+// Task 13): the dxbc of these has no "default-t0".
+TEST_CASE("singleBuildKey: the keys of imgui, textured and triangle exist on every tier") {
+    DeviceCaps c;
+    c.backend = Backend::GLES;
+    c.tier = 0;
+    CHECK(singleBuildKey(c, "default") == "default-t0");
+    c.tier = 1;
+    CHECK(singleBuildKey(c, "default") == "default");
+    for (const Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12, Backend::WebGPU}) {
+        c.backend = b;
+        c.tier = 0;
+        CHECK(singleBuildKey(c, "default") == "default");
+    }
+    c.backend = Backend::D3D11;
+    for (const char* shader : {"imgui", "textured", "triangle"}) {
+        CAPTURE(shader);
+        const auto dir = eng::rhi::test::shaderLibDir();
+        CHECK(ShaderLibrary::load(dir, shader, "VSMain", c, singleBuildKey(c, "default")).has_value());
+        CHECK_FALSE(ShaderLibrary::load(dir, shader, "VSMain", c, tierKey(c, "default")).has_value());
+    }
 }
 
 TEST_CASE("reflection: how a texture and a sampler are bound; defaults without the fields (plan F10 Task 2)") {
@@ -320,6 +343,57 @@ TEST_CASE("reflection: how a texture and a sampler are bound; defaults without t
     }
 }
 
+// data/taa.PSMain.spirv.refl.json: what shaderc wrote for shaders/post/taa.hlsl in F8, before those fields existed.
+TEST_CASE("reflection: a stored F8 file without the web fields loads with the defaults (plan F10 Task 4)") {
+    std::ifstream in(pathFromUtf8(ENG_TEST_RHI_DATA_DIR) / "taa.PSMain.spirv.refl.json", std::ios::binary);
+    REQUIRE(in.good());
+    const std::vector<uint8_t> json{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    auto r = parseShaderReflection(json, "PSMain", "F8 file");
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    REQUIRE(r->resources.size() == 7);
+    CHECK(r->resources[2].name == "sceneDepth");
+    CHECK(r->resources[2].binding == 2);
+    CHECK(r->resources[6].kind == "sampler");
+    for (const ReflectedResource& x : r->resources) {
+        CAPTURE(x.name);
+        CHECK((x.dim == TextureDim::Unknown));
+        CHECK((x.sample == TextureSample::Unknown));
+        CHECK_FALSE(x.nonFiltering);
+        CHECK(x.glslUnits.empty());
+        CHECK(x.glslBlock == -1);
+    }
+}
+
+// The words that shaderc writes are the words that the parser knows: the reflection of shaders/pbr/pbr.hlsl PSMain that this
+// build compiled for wgsl (tests/unit/CMakeLists.txt).
+TEST_CASE("reflection: what shaderc writes for wgsl has the types of every texture and sampler (plan F10 Task 4)") {
+    std::ifstream in(pathFromUtf8(ENG_TEST_WGSL_REFLECTION), std::ios::binary);
+    REQUIRE_MESSAGE(in.good(), ENG_TEST_WGSL_REFLECTION);
+    const std::vector<uint8_t> json{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    auto r = parseShaderReflection(json, "PSMain", ENG_TEST_WGSL_REFLECTION);
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    CHECK(r->target == "wgsl");
+    const auto find = [&](const std::string& name) -> const ReflectedResource& {
+        const auto it = std::find_if(r->resources.begin(), r->resources.end(), [&](const auto& x) { return x.name == name; });
+        REQUIRE_MESSAGE(it != r->resources.end(), "no resource " << name);
+        return *it;
+    };
+    CHECK((find("specularEnvTexture").dim == TextureDim::Cube));
+    CHECK((find("specularEnvTexture").sample == TextureSample::Float));
+    CHECK((find("baseColorTexture").dim == TextureDim::Tex2D));
+    CHECK((find("baseColorTexture").sample == TextureSample::Float));
+    CHECK((find("shadowAtlas").sample == TextureSample::UnfilterableFloat));
+    CHECK(find("shadowSampler").nonFiltering);
+    CHECK_FALSE(find("envSampler").nonFiltering);
+    for (const ReflectedResource& x : r->resources) {
+        CAPTURE(x.name);
+        CHECK((x.dim != TextureDim::Unknown) == (x.kind == "texture"));
+        CHECK((x.sample != TextureSample::Unknown) == (x.kind == "texture"));
+        CHECK(x.set == x.space);
+        CHECK(x.binding == x.index);
+    }
+}
+
 TEST_CASE("a backend that is not in the build is exit 3 (plan F10 Task 2)") {
     for (const Backend b : {Backend::GLES, Backend::WebGPU}) {
         CAPTURE(toString(b));
@@ -359,7 +433,7 @@ TEST_CASE("a missing shader is Error{2, shader not found: <path>}") {
 
 TEST_CASE("shader directory under a non-ASCII path with spaces") {
     const fs::path src = eng::rhi::test::shaderLibDir() / "triangle";
-    const fs::path dir = fs::temp_directory_path() / u8"eng-rhi-shaderlib" / u8"ç ğ ü shaders";
+    const fs::path dir = eng::rhi::test::perProcessTempDir("eng-rhi-shaderlib") / u8"ç ğ ü shaders";
     fs::remove_all(dir.parent_path());
     fs::create_directories(dir);
     fs::copy(src, dir / "triangle", fs::copy_options::recursive);

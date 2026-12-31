@@ -1,0 +1,184 @@
+# Web build
+
+The engine libraries compile to WebAssembly with a pinned Emscripten (plan F10 Task 11). The WebGPU and the
+WebGL2 backend run in Firefox (their tests, Task 12b), and `headless` renders there with WebGPU (Tasks 13 and 15). Open: the
+renderer on WebGL2 (13-G, 14) and the browser viewer (Task 16).
+
+## Tools
+
+```
+python scripts/fetch_web_tools.py                         # into third_party/tools (git-ignored)
+```
+
+It unpacks Emscripten 7.0.5 (709 MB archive, 1.9 GB unpacked) and the emdawnwebgpu port (`webgpu.h` for the browser), both
+pinned by SHA-256 in `third_party/tools/tools.lock.json`. For several source trees set the environment variable
+`ENG_WEB_TOOLS_DIR` to one shared directory, for the fetch and for the first configure. `--archive-dir <dir>` takes the
+archives from there after a hash check. Also needed on `PATH`: Python 3, Node (tested: 26.13, it runs the tests), Ninja.
+
+The lock file has the Windows archive only. Linux (CI) comes with plan F10 Task 18.
+
+## Build and test
+
+```
+cmake --preset web-webgl2                                 # or web-webgpu; Ninja, Release, build/<preset>
+cmake --build build/web-webgl2
+ctest --test-dir build/web-webgl2 -j 8                    # the CPU suites, under Node
+```
+
+On Windows start the tests through `python scripts/run_medium.py -- ctest ...`, as every test run of this repository. The
+tests need the assets of `scripts/fetch_assets.py`.
+
+CMake 4.2.0 to 4.2.5 and 4.3.0 to 4.3.2 print a warning of Emscripten about shared libraries. The build has none.
+
+The presets set `ENG_RHI_WEBGPU` or `ENG_RHI_GLES`. Shaders are not compiled here: the web build takes them from a host build
+with `ENG_WEB_SHADERS` ON (for WebGPU `ENG_RHI_WEBGPU` is enough). `ENG_HOST_BUILD_DIR` names it (default
+`build/win-msvc`). The tests read its `shaders/wgsl.shaderpack` or `shaders/glsl-es300.shaderpack` and `shaders_rhi_test/` when
+they run, so build the targets `shaders` and `rhi_test_shaders` of the host first; a missing file is a failure. Shaders that are
+older than their sources are a line `web: warning: ... is older than ...` of the browser tests: the test still runs, with the
+old shaders.
+
+## How it is built
+
+`cmake/Web.cmake` is the toolchain file. It finds the tools and sets the flags for all code, third-party libraries included:
+
+| Flag | Why |
+|---|---|
+| `-fwasm-exceptions` (C and C++, compile and link) | C++ exceptions, and `setjmp` / `longjmp` in libjpeg-turbo |
+| `-sJSPI` | C++ can wait for a JavaScript promise: `wgpuInstanceWaitAny` (`tools/webtest/await_probe`) |
+| `-sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=1MB` | large models; the default stack is 64 KB |
+| `-O2 -DNDEBUG` | the only configuration (Release) |
+
+All third-party libraries of the native build compile without a change of their sources: draco, KTX-Software (Basis
+transcoder), libwebp, libjpeg-turbo, meshoptimizer, fastgltf, simdjson, simdutf, MikkTSpace, Dear ImGui. libjpeg-turbo has
+its SIMD part off on every platform. No glTF extension is lost.
+
+**There are no threads.** `eng::jobs::kThreads` is false. `JobSystem()` then has no workers: `submit()` queues a job and the
+owner runs it with `pump(budgetMs)`. A job is never cut, so one large glTF file blocks for its whole load.
+`AsyncLoader::wait()` runs the queued jobs itself. `Renderer::pollAssets()` does not call `pump()` yet (plan F10 Task 16),
+so `loadAssetAsync` finishes only through `waitForAsset`. The CPU image based lighting runs on the calling thread and gives
+the same bytes.
+
+## Tests under Node
+
+`tests/unit/web_pre.js.in` mounts the source tree into the file system of each test program at its own path. Temporary files
+stay in the memory file system.
+
+| Tests | Need | Without threads or processes |
+|---|---|---|
+| `unit.asset.*`, `unit.scene.*`, `unit.settings.*`, `unit.interactivity.*` | asset files | the mounted source tree; every case runs |
+| tests that write files (log, config, async loader) | a temporary directory | `/tmp` in memory |
+| `unit.jobs`: 6 cases of worker threads (submitters, order with one worker, destructor, cancel, exception, `pump` with workers) | threads | skipped: `doctest::skip(!eng::jobs::kThreads)`; the inline cases run |
+| `unit.asset.async`: 8 cases of parallel loads, a function on the worker, cancel in a running load and a job system that stops | threads | skipped in the same way; the inline case and the file cases run |
+| `unit.scene.picking`: brute force comparison | threads for speed only | the same work, on the calling thread |
+| `unit.renderer.ibl_cpu`: 1 thread against 8 | threads | both sides use the calling thread, so the bytes are equal by construction; the native run is the real check |
+| `unit.asset.conformance` | starts the glTF-Validator | not registered; the native run covers the loader |
+| golden, shader compiler and renderer tests | processes, host tools, a GPU | not registered; in the browser: `run_golden.py --mirror`, see below |
+| RHI suites | a GPU | `web.rhi.webgpu` and `web.rhi.webgl2` in Firefox, see below |
+
+A test selector that matches nothing passes in CTest. Use `--no-tests=error`. The core suites are `unit.log`, `unit.assert`,
+`unit.cvar`, `unit.jobs`, `unit.golden`, `unit.headless` and `unit.all`; there is no `unit.core`.
+
+## Programs in Firefox
+
+`tools/webtest/run.mjs` runs a program of the web build in the installed Firefox as if it were a native one: `main()` gets the
+arguments, stdout and stderr are passed on line by line, and the exit code is the program's.
+
+```
+python scripts/run_medium.py --timeout 900 --temp build/f10/tmp -- node tools/webtest/run.mjs \
+  --module build/web-webgpu/tests/unit/web_test_program.js --backend webgpu -- exit 0
+```
+
+- Link the program with `eng_web_program(<target>)` and register it with `eng_add_web_test(...)`, both in
+  `cmake/WebTest.cmake`. The tests have the CTest label `browser`.
+- `--assets <dir or file>` (more than once) copies files into the memory file system, `--out <dir>` copies the program's files back,
+  both at their absolute host path. Paths in the program arguments have to be absolute.
+- The first line on stderr, `web: {...}`, is the report: Firefox version, mode, `isFallbackAdapter`, WebGL2 renderer, limits.
+- `--mode auto` takes the first mode of `launch.mjs` that has the hardware adapter.
+- Exit codes of the harness: 77 = no Firefox or no hardware adapter, with the reason (CTest: Skipped); 124 = `--timeout`; 1 =
+  a trap, an uncaught exception, an error in a callback, or a Firefox that ended or did not start; 2 = usage error.
+- The program is entered once, through `main`. Each run has a new profile, which is deleted afterwards.
+- `eng_add_web_test(... REQUIRED ...)` makes exit 77 a failure instead of Skipped.
+
+## RHI suites in Firefox
+
+```
+python scripts/run_medium.py --timeout 1200 --temp build/f10/tmp -- ctest --test-dir build/web-webgpu -R web.rhi --no-tests=error -V
+```
+
+`-R web.rhi` runs `web.rhi.webgpu` in `build/web-webgpu` and `web.rhi.webgl2` in `build/web-webgl2`. Both are `REQUIRED`: without
+Firefox, without the hardware adapter or without a device they fail. A case that ends without one assertion fails the run too.
+
+### WebGPU
+
+`web.rhi.webgpu` runs `rhi_unit_tests --rhi-backend=webgpu`: the same cases as the native `unit.rhi.webgpu`, and one more for
+the browser. The window cases use the canvas of the page and read what it shows. What differs from the native Dawn, and what the
+backend does about it:
+
+| In the browser | In the code |
+|---|---|
+| WGSL has no `precise`; the compiler fuses and reorders float operations | `shaders/common/exact.hlsli`, only for `wgsl` |
+| The port gives `WGPU_QUERY_SET_INDEX_UNDEFINED` to the browser as a number, a validation error | each timer pass writes both timestamps (`WgpuQueries.cpp`) |
+| The validation error of a shader has no text of the compiler | `createShader` adds the messages of `getCompilationInfo`, in the browser only |
+| The port sets `onuncapturederror` on a lost device again, and Firefox then never frees it: a page gets 64 devices | `engFreeWhenLost` (`WebGpuDevice.cpp`) |
+| A surface texture is there or an error, never "Outdated" | the retry is tested with `failSurface` (`WgpuTesting.h`) |
+
+A GPU time of 0 fails two cases (`gpuFrameMs ...`); Firefox 162 does not round the timestamps.
+
+### WebGL2
+
+`web.rhi.webgl2` runs `rhi_unit_tests --rhi-backend=gles-es300`, 47 cases: those of the native `unit.rhi.gles-es300` without the last
+four rows of this table, and two for the browser (70 devices one after the other while the first one stays alive; a swapchain on a
+canvas that is not the one of the device). These cases of the suites `rhi.device` and `rhi.gles` do not run there. The program
+prints them at its start; the table is `kNotRun` in `tests/unit/rhi/test_main.cpp`.
+
+| Not run | Why |
+|---|---|
+| `test_compute.cpp`, 7 cases: `compute: a dispatch with allocTransient uniforms`, `compute: a draw's vertex stage reads`, `compute probe`, `premultiplied blending`, three `compute errors` | compute shaders and storage buffers need OpenGL ES 3.2. Blending has the case `gles: straight and premultiplied blending` |
+| `test_dynamic_buffer.cpp`, 2 cases: `dynamic buffers`, `updateBuffer contract` | the shader reads a storage buffer. `gles: transient ranges and the copies of dynamic buffers` and `gles: updateBuffer outside a frame` cover the rest |
+| `gles es320 caps follow the queried limits` | for OpenGL ES 3.2 |
+| `gles: a texture that has the GL name of a destroyed one` | Emscripten never gives a name out again, so the case would show nothing |
+| `gles: a window that has another size than the swapchain` | the swapchain sets the size of its canvas |
+| `gles: two windows` | a WebGL2 context belongs to one canvas |
+| `gles: the mips of an sRGB texture are those of D3D11` | no D3D11 in a browser |
+
+WebGL2 has no debug output: errors come from `glGetError` at the end of a pass and of a frame. Firefox has no timer query, so
+`gpuFrameMs` is 0; its case checks that. doctest also counts the cases of the other suites as skipped.
+
+### Needed
+
+Needed: Puppeteer in `tools/refgen` (`npm ci` there), or `ENG_REFGEN_DIR` with the `tools/refgen` of another tree. Tests of the
+harness: CTest `web.harness` and `web.program`, or `node --test "tools/webtest/test_*.mjs"` with a built `web_test_program`.
+`node --test tools/webtest/` finds no test and still passes. `tools/webtest/adapter_control.mjs` shows that
+`isFallbackAdapter` tells the hardware adapter from the software one.
+
+`web.renderer.splat_sort.webgpu` (plan F10 Task 13) runs `renderer_splat_sort_tests` in the same way: the GPU splat sort, and the
+sort keys of `shaders/splat/prepare.hlsl` against the C++ ones, bit for bit.
+
+## Golden images in Firefox
+
+```
+cmake --build build/web-webgpu --target headless
+python scripts/run_medium.py --timeout 7200 --temp build/f10/tmp -- python scripts/run_golden.py --phase f02 \
+  --build-dir build/win-msvc --mirror webgpu --partner-dir tests/golden/out/f02
+```
+
+`--mirror webgpu` and `--mirror webgl2` render the cases of a phase with `headless` of the web build (`--web-build-dir`, default
+`build/web-<backend>`) and compare each with the accepted D3D11 render of the host build. The rules are in the docstring of
+`scripts/run_golden.py`, "Web mirrors"; the bounds are in `tests/golden/f10/mirror_<backend>.json`. f02 passes with
+`webgpu`; the other phases wait for plan F10 Tasks 14 and 17, and `webgl2` for the renderer on GLES (13-G, 14).
+
+`tools/webtest/webheadless.mjs` is the program behind it. It takes the arguments of `headless`, writes the same files and has the
+same exit codes:
+
+```
+node tools/webtest/webheadless.mjs --module build/web-webgpu/apps/headless/headless.js -- \
+  --backend cpu --scene builtin:test-pattern --out a.png
+```
+
+A GPU backend also needs `--shader-dir <host build>/shaders`. With `--serve` one Firefox renders many cases, each in a new page.
+A browser that gives no report within `--report-timeout` (120 s) after its start ends the run with exit code 124.
+
+## Waiting for a promise
+
+Rules with their measurements: plan F10 Task 11, "As built, Step 0". In short: a wait is legal only below `main` or a
+promising export, never in a callback that JavaScript calls; wait in slices of 1 ms.

@@ -68,6 +68,10 @@ std::string tierKey(const DeviceCaps& caps, std::string_view key) {
     return std::string(key) + (caps.tier == 0 ? "-t0" : "");
 }
 
+std::string singleBuildKey(const DeviceCaps& caps, std::string_view key) {
+    return caps.backend == Backend::GLES ? tierKey(caps, key) : std::string(key);
+}
+
 std::string ShaderLibrary::targetName(Backend backend) {
     return std::string(shaderTarget(backend).name);
 }

@@ -4,6 +4,8 @@ Usage:
     python scripts/run_golden.py --phase f02 --build-dir build/win-msvc [--config Debug] [--out-dir DIR] [--jobs N]
                                  [--mirror d3d12 [--partner-dir DIR]] [--update-hashes]
                                  [--backends B[,B...]] [--only GLOB]... [--adapter-overrides FILE]
+    python scripts/run_golden.py --phase f02 --build-dir build/win-msvc --mirror webgpu|webgl2|gles
+                                 [--runner native|firefox] [--web-build-dir DIR] ...
 
 Reads tests/golden/<phase>/cases.json (or, if absent, tests/golden/<phase>/manifest.json):
     {"phase": str, "cases": [ <render case> | <compare case> ... ]}
@@ -161,6 +163,22 @@ Part of a phase (plan F12 Task 8; not with --update-hashes or --mirror):
     render, and "cvarsReason" says what. Only with a "ref" that was rendered with the same settings; measuredFlip is then the mean
     FLIP of these two. The threshold stays. results.json then has "adapterCvars" and "cvarsReason".
 
+Web mirrors (plan F10 Task 15): --mirror webgpu | webgl2 | gles, configured by tests/golden/f10/mirror_<backend>.json. The
+rules of the d3d12 mirror hold, except:
+  - "consistency" names the partners: d3d11, vulkan or both (webgl2: d3d11). A twin that it does not name gives no pair; the
+    run names the cases without a pair.
+  - webgl2 mirrors the cases with d3d11FeatureLevel 10_0 and no other, and its partner is that very render.
+  - --runner firefox (default for webgpu and webgl2) renders the cases of the mirror with tools/webtest/webheadless.mjs: one
+    Firefox for all cases, one after the other, headless of --web-build-dir (default build/web-<backend>) with the shader
+    packs of --build-dir. --runner native is headless of --build-dir. The partners are always native.
+  - A Firefox that ends fails the case that it was rendering, and is started once more. When it ends again, or does not come
+    back with the same adapter, the rest of the cases fail.
+  - The report of the browser stands in results.json ("browser"). A first report without a hardware adapter, and a runner
+    that exits 77, are exit 2: nothing is rendered.
+  - Hashes (from Firefox only): tests/golden/f10/render_hashes.<backend>.<phase>.txt, header "# adapter: <WebGL2 renderer>;
+    <backend> <Firefox version>, <mode>; config Release; commit <sha>". Default output directory:
+    tests/golden/out/f10-<backend>-<phase>.
+
 Exit code: 0 all PASS / XFAIL / RENDERED; 1 at least one FAIL or XPASS, or an expectedFail cap exceeded; 2 usage / IO error (also
 when golden, the report or the manifest cannot be produced). Stdlib only.
 """
@@ -168,6 +186,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import dataclasses
 import fnmatch
 import hashlib
@@ -197,8 +216,11 @@ XFAIL_REASONS = ("over-threshold", "probe-failed")
 FRAME_MS_AVG = re.compile(r"frame_ms_avg=([0-9.eE+-]+)")
 HASH_FILE = "render_hashes.txt"
 HASH_BACKENDS = ("vulkan", "d3d11")  # of a phase's own render_hashes.txt; a mirror file lists its one backend
-MIRROR_BACKENDS = ("d3d12",)
+MIRROR_BACKENDS = ("d3d12", "webgpu", "webgl2", "gles")
 MIRROR_CONFIG = Path("f07") / "mirror.json"
+MIRRORED_LEVEL = {"webgl2": "10_0"}  # the d3d11FeatureLevel of the cases that a mirror takes; default: the cases without one
+FIREFOX_MIRRORS = ("webgpu", "webgl2")
+SOFTWARE_RENDERER = re.compile(r"Basic Render|WARP|SwiftShader|llvmpipe|softpipe|software", re.I)  # tools/webtest/probe.mjs
 BACKEND_TOKEN = re.compile(r"(?<![A-Za-z0-9])(?:vulkan|d3d11)(?![A-Za-z0-9])")
 GOLDEN_DEFAULT_FLIP = 0.05  # golden's threshold of a case without thresholdFlip
 # Plan F8 Task 1: the renders of these phases were accepted without the F8 effects and stay without them.
@@ -478,7 +500,8 @@ def check_cases(cases: list) -> None:
 class Mirror:
     """The mirrored cases of one phase: `cases` (d3d12 render cases and their pairs, as load_manifest returns them), the
     `partners` (the phase's own vulkan / d3d11 render cases, by name), the names of the `skipped` T0 cases and the pairs
-    whose bound an override raised (`raised`: name -> the "consistency" bound)."""
+    whose bound an override raised (`raised`: name -> the "consistency" bound). A web mirror (plan F10 Task 15): `skipped` are
+    the render cases that it does not take, and `cases` can lack a pair."""
     phase: str
     cases: list[dict]
     partners: dict[str, dict]
@@ -497,10 +520,11 @@ def mirror_cases(cases: list[dict], backend: str, consistency: dict) -> Mirror:
     def flip(case: dict) -> float:
         return case.get("thresholdFlip", GOLDEN_DEFAULT_FLIP)
 
-    skipped = [c["name"] for c in cases if "d3d11FeatureLevel" in c]
+    level = MIRRORED_LEVEL.get(backend)
+    skipped = [c["name"] for c in cases if "compareWith" not in c and c.get("d3d11FeatureLevel") != level]
     twins: dict[str, list[dict]] = {}
     for c in cases:
-        if "compareWith" not in c and "d3d11FeatureLevel" not in c:
+        if "compareWith" not in c and c.get("d3d11FeatureLevel") == level:
             twins.setdefault(renamed_case(c["name"]), []).append(c)
     out: list[dict] = []
     partners: dict[str, dict] = {}
@@ -510,7 +534,7 @@ def mirror_cases(cases: list[dict], backend: str, consistency: dict) -> Mirror:
                 not all(c["backend"] in HASH_BACKENDS for c in group):
             raise DriverError(f"mirror: cannot derive one {backend} case from {', '.join(c['name'] for c in group)}")
         case = {**group[0], "name": name, "backend": backend}
-        for key in ("thresholdFlip", "thresholdReason"):
+        for key in ("thresholdFlip", "thresholdReason", "d3d11FeatureLevel"):
             case.pop(key, None)
         widest = max(group, key=flip)
         for key in ("thresholdFlip", "thresholdReason"):
@@ -523,7 +547,7 @@ def mirror_cases(cases: list[dict], backend: str, consistency: dict) -> Mirror:
         if "differsFrom" in case:
             case["differsFrom"] = {**case["differsFrom"], "case": renamed_case(case["differsFrom"]["case"])}
         out.append(case)
-        for c in group:
+        for c in (c for c in group if c["backend"] in consistency):
             partners[c["name"]] = c
             out.append({"name": f"{name}_vs_{c['backend']}", "test": name, "compareWith": c["name"],
                         **consistency[c["backend"]]})
@@ -549,9 +573,20 @@ def apply_override(case: dict, override: dict) -> None:
     case.update(override)
 
 
+def mirror_partners(backend: str, consistency, path: Path) -> tuple[str, ...]:
+    """The backends that "consistency" has to name: both for d3d12, the named ones for a web mirror (at least one)."""
+    if backend == "d3d12" or not isinstance(consistency, dict) or not consistency:
+        return HASH_BACKENDS
+    allowed = ("d3d11",) if backend in MIRRORED_LEVEL else HASH_BACKENDS
+    for name in consistency:
+        if name not in allowed:
+            raise DriverError(f"'{path}': 'consistency': unknown partner '{name}' ({', '.join(allowed)})")
+    return tuple(consistency)
+
+
 def load_mirror(backend: str, phase: str) -> Mirror:
-    """The mirror of `phase` as tests/golden/f07/mirror.json configures it."""
-    path = GOLDEN_DIR / MIRROR_CONFIG
+    """The mirror of `phase` as tests/golden/f07/mirror.json (d3d12) or f10/mirror_<backend>.json configures it."""
+    path = GOLDEN_DIR / (MIRROR_CONFIG if backend == "d3d12" else Path("f10") / f"mirror_{backend}.json")
     try:
         cfg = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
@@ -563,11 +598,12 @@ def load_mirror(backend: str, phase: str) -> Mirror:
         raise DriverError(f"'{path}': 'phases' must be a list of phase ids")
     if phase not in phases:
         raise DriverError(f"'{path}': phase '{phase}' is not in 'phases'")
-    if not isinstance(consistency, dict) or set(consistency) != set(HASH_BACKENDS) or \
+    known = mirror_partners(backend, consistency, path)
+    if not isinstance(consistency, dict) or set(consistency) != set(known) or \
             not all(isinstance(v, dict) and set(v) == {"thresholdFlip", "thresholdReason"}
                     for v in consistency.values()):
         raise DriverError(f"'{path}': 'consistency' needs thresholdFlip and thresholdReason for "
-                          f"{', '.join(HASH_BACKENDS)}")
+                          f"{', '.join(known)}")
     if not isinstance(overrides, dict):
         raise DriverError(f"'{path}': 'overrides' must be an object")
     # Every phase is derived, so an override that no longer matches anything is found by any run.
@@ -587,8 +623,29 @@ def load_mirror(backend: str, phase: str) -> Mirror:
                 m.raised[name] = bound
     mirror = mirrors[phase]
     mirror.phase = cfg["phase"]
+    if not mirror.cases:
+        raise DriverError(f"'{path}': phase '{phase}' has no case to mirror")
     check_cases(mirror.cases + list(mirror.partners.values()))
     return mirror
+
+
+def mirror_names(mirror: Mirror, backend: str, phase: str) -> tuple[str, str]:
+    """(phase name of the results and the output directory, file name of the hashes). f10 has three mirrors of a phase."""
+    if backend == "d3d12":
+        return f"{mirror.phase}-{phase}", f"render_hashes.{phase}.txt"
+    return f"{mirror.phase}-{backend}-{phase}", f"render_hashes.{backend}.{phase}.txt"
+
+
+def mirror_summary(mirror: Mirror, backend: str, phase: str) -> str:
+    renders = [c["name"] for c in mirror.cases if "compareWith" not in c]
+    pairs = {c["test"] for c in mirror.cases if "compareWith" in c}
+    text = f"mirror {backend} of {phase}: {len(renders)} case(s), {len(mirror.cases) - len(renders)} pair(s); "
+    if backend == "d3d12":
+        return text + f"{len(mirror.skipped)} d3d11FeatureLevel case(s) skipped (T0; {backend} is T2)"
+    only = f"d3d11FeatureLevel {MIRRORED_LEVEL[backend]}" if backend in MIRRORED_LEVEL else "no d3d11FeatureLevel"
+    alone = [n for n in renders if n not in pairs]
+    return text + f"{len(mirror.skipped)} case(s) skipped (taken: {only}); {len(alone)} case(s) without a partner" + \
+        (f": {', '.join(alone)}" if alone else "")
 
 
 def apply_raised_pairs(results: dict, pairs: list[dict], raised: dict[str, float]) -> None:
@@ -1238,9 +1295,12 @@ def render_case(headless: Path, case: dict, png: Path) -> Render:
     """Runs headless for one case. Prints nothing: the caller prints the output in case order."""
     proc = subprocess.run(headless_command(headless, case, png), capture_output=True, text=True, encoding="utf-8",
                           errors="replace")
-    out, err = proc.stdout or "", proc.stderr or ""
-    if proc.returncode != 0:
-        why = f"headless exited {proc.returncode}"
+    return render_result(case, png, proc.returncode, proc.stdout or "", proc.stderr or "")
+
+
+def render_result(case: dict, png: Path, code: int, out: str, err: str) -> Render:
+    if code != 0:
+        why = f"headless exited {code}"
         return Render(None, why, out, err + f"run_golden: case '{case['name']}': {why} (FAIL, also when expectedFail)\n")
     if not png.is_file():
         return Render(None, "headless wrote no PNG", out,
@@ -1268,6 +1328,154 @@ def render_all(headless: Path, cases: list[dict], pngs: dict[str, Path], jobs: i
     return renders
 
 
+# --- cases in the browser (plan F10 Task 15) --------------------------------------------------------
+
+def browser_command(backend: str, module: Path) -> list[str]:
+    return ["node", str(REPO / "tools" / "webtest" / "webheadless.mjs"), "--serve", "--backend", backend,
+            "--module", str(module)]
+
+
+def check_browser_report(report, backend: str) -> str | None:
+    """None: the report names the browser and a hardware adapter; else what is wrong. An unknown value is wrong."""
+    if not isinstance(report, dict):
+        return "there is none"
+    if report.get("backend") != backend:
+        return f"it is about {report.get('backend')!r}, not {backend}"
+    for key in ("firefox", "mode", "renderer"):  # renderer: the WebGL2 string names the GPU for webgpu too (D9)
+        if not isinstance(report.get(key), str) or not report[key]:
+            return f"no '{key}'"
+    if SOFTWARE_RENDERER.search(report["renderer"]):
+        return f"software renderer: {report['renderer']}"
+    if backend == "webgpu" and report.get("isFallbackAdapter") is not False:
+        return f"no hardware adapter (isFallbackAdapter {report.get('isFallbackAdapter')!r})"
+    return None
+
+
+class BrowserRunner:
+    """tools/webtest/webheadless.mjs --serve: one JSON object per line. Its first line is {"report": ...} or {"skipped":
+    reason}; then each request {"args": [headless arguments]} has the answer {"code", "stdout", "stderr", "ended"}. "ended"
+    = Firefox is gone (with the reason), and so is the runner."""
+    CONFIG = "Release"  # the only configuration of a web build
+
+    def __init__(self, backend: str, module: Path, shader_dir: Path):
+        self.backend, self.module, self.shader_dir = backend, module, shader_dir
+        self.proc: subprocess.Popen | None = None
+        self.report: dict = {}
+        self.ended: str | None = None  # why the last browser is gone
+        self.dead: str | None = None   # why no further case can run
+        self.starts = 0
+
+    def __enter__(self) -> "BrowserRunner":
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.close()
+
+    def close(self) -> None:
+        if self.proc:
+            for pipe in (self.proc.stdin, self.proc.stdout):
+                try:
+                    pipe.close()  # the end of its input: the runner closes Firefox and exits
+                except OSError:
+                    pass
+            self.proc.wait()
+            self.proc = None
+
+    def _read(self) -> dict | None:
+        try:
+            answer = json.loads(self.proc.stdout.readline())
+        except ValueError:  # also "": the runner ended
+            return None
+        return answer if isinstance(answer, dict) else None
+
+    def start(self) -> None:
+        """Starts a browser and checks its report; DriverError when no case can run in it."""
+        self.starts += 1
+        self.ended = None
+        self.proc = subprocess.Popen(browser_command(self.backend, self.module), stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        first = self._read() or {}
+        report = first.get("report")
+        if "skipped" in first:
+            why = f"browser: skipped: {first['skipped']}"
+        elif bad := check_browser_report(report, self.backend):
+            why = f"browser report: {bad}"
+        elif self.report and self.identity(report) != self.identity(self.report):
+            why = f"browser report: {self.identity(report)} after the restart, not {self.identity(self.report)}"
+        else:
+            self.report = report
+            return
+        self.close()
+        raise DriverError(why)
+
+    def identity(self, report: dict) -> dict:
+        """The fields of the hash header."""
+        return {"adapter": report["renderer"], self.backend: f"{report['firefox']}, {report['mode']}"}
+
+    def render(self, case: dict, png: Path) -> Render:
+        if self.ended and not self.dead:
+            if self.starts >= 2:
+                self.dead = f"the browser ended twice, the last time: {self.ended}"
+            else:
+                print(f"run_golden: starting the browser once more ({self.ended})", file=sys.stderr)
+                try:
+                    self.start()
+                except (DriverError, OSError) as e:
+                    self.dead = str(e)
+        if self.dead:
+            why = f"not run: {self.dead}"
+            return Render(None, why, "", f"run_golden: case '{case['name']}': {why}\n")
+        args = headless_command(Path("headless"), case, png)[1:] + ["--shader-dir", str(self.shader_dir)]
+        try:
+            self.proc.stdin.write(json.dumps({"args": args}) + "\n")
+            self.proc.stdin.flush()
+            answer = self._read()
+        except OSError:
+            answer = None
+        if answer is None or not _int(answer.get("code")):
+            answer = {"ended": "the runner ended without an answer"}
+        out, err = str(answer.get("stdout") or ""), str(answer.get("stderr") or "")
+        if answer.get("ended"):
+            self.ended = str(answer["ended"])
+            self.close()
+            return Render(None, self.ended, out, err + f"run_golden: case '{case['name']}': {self.ended}\n")
+        return render_result(case, png, answer["code"], out, err)
+
+    def render_all(self, cases: list[dict], pngs: dict[str, Path]) -> dict[str, Render]:
+        renders = {}
+        for c in cases:
+            png = pngs[c["name"]]
+            png.parent.mkdir(parents=True, exist_ok=True)
+            r = renders[c["name"]] = self.render(c, png)
+            sys.stdout.write(r.stdout)
+            sys.stderr.write(r.stderr)
+        return renders
+
+
+def runner_error(args: argparse.Namespace) -> str | None:
+    """Sets args.runner to its default. Returns what is wrong with the options of the web mirrors."""
+    args.runner = args.runner or ("firefox" if args.mirror in FIREFOX_MIRRORS else "native")
+    if args.runner == "firefox" and args.mirror not in FIREFOX_MIRRORS:
+        return f"--runner firefox needs --mirror {' or '.join(FIREFOX_MIRRORS)}"
+    if args.runner == "native" and args.mirror == "webgl2":
+        return "webgl2 runs in Firefox only"
+    if args.runner == "native" and args.web_build_dir:
+        return "--web-build-dir needs --runner firefox"
+    if args.runner == "native" and args.mirror == "webgpu" and args.update_hashes:
+        return "the hashes of --mirror webgpu come from Firefox (--update-hashes --runner native)"
+    return None
+
+
+def browser_runner(args: argparse.Namespace):
+    """The context of run(): a BrowserRunner that is not started yet, or None for the native runner."""
+    if args.runner != "firefox":
+        return contextlib.nullcontext()
+    module = Path(args.web_build_dir or REPO / "build" / f"web-{args.mirror}").resolve() / "apps" / "headless" / "headless.js"
+    if not module.is_file():
+        raise DriverError(f"cannot find '{module}'; build the target headless of the web build first (docs/web.md)")
+    return BrowserRunner(args.mirror, module, Path(args.build_dir).resolve() / "shaders")
+
+
 def read_rgba(png: Path) -> tuple[int, int, bytes]:
     try:
         return decode_png(png.read_bytes())
@@ -1275,7 +1483,7 @@ def read_rgba(png: Path) -> tuple[int, int, bytes]:
         return 0, 0, b""
 
 
-def run(args: argparse.Namespace) -> int:
+def run(args: argparse.Namespace, browser: BrowserRunner | None = None) -> int:
     build_dir = Path(args.build_dir)
     if not build_dir.is_absolute():
         build_dir = Path.cwd() / build_dir
@@ -1284,9 +1492,10 @@ def run(args: argparse.Namespace) -> int:
     mpath = manifest_path(GOLDEN_DIR, args.phase)
     if mirror_backend:
         mirror = load_mirror(mirror_backend, args.phase)
-        phase, backends = f"{mirror.phase}-{args.phase}", (mirror_backend,)
+        phase, hash_name = mirror_names(mirror, mirror_backend, args.phase)
+        backends = (mirror_backend,)
         cases, partners, raised = mirror.cases, mirror.partners, mirror.raised
-        hash_path = GOLDEN_DIR / mirror.phase / f"render_hashes.{args.phase}.txt"
+        hash_path = GOLDEN_DIR / mirror.phase / hash_name
     else:
         manifest = load_manifest(mpath)
         phase, backends = manifest["phase"], HASH_BACKENDS
@@ -1321,8 +1530,7 @@ def run(args: argparse.Namespace) -> int:
     renders = {c["name"]: c for c in cases if "compareWith" not in c}
     pairs = [c for c in cases if "compareWith" in c]
     if mirror_backend:
-        print(f"run_golden: mirror {mirror_backend} of {args.phase}: {len(renders)} case(s), {len(pairs)} pair(s); "
-              f"{len(mirror.skipped)} d3d11FeatureLevel case(s) skipped (T0; {mirror_backend} is T2)")
+        print(f"run_golden: {mirror_summary(mirror, mirror_backend, args.phase)}")
     headless = find_exe(build_dir, "apps/headless", "headless", args.config)
     golden = find_exe(build_dir, "tools/golden", "golden", args.config)
 
@@ -1334,16 +1542,20 @@ def run(args: argparse.Namespace) -> int:
         adapters = {b: str((dump_caps(headless, out_dir, b) or {}).get("adapterName", "unavailable"))
                     for b in sorted({c["backend"] for c in renders.values()})}
         ignore_one_step = apply_adapter_overrides(cases, adapter_glob, adapter_overrides.get(args.phase, {}), adapters)
+    if browser:
+        browser.start()
+        print(f"run_golden: browser: {'; '.join(browser.identity(browser.report).values())}")
+    config = browser.CONFIG if browser else args.config
 
     # Render hash baselines (plan F5 Task 1): read before rendering so a malformed file fails early.
     update_hashes = bool(getattr(args, "update_hashes", False))
     baseline: dict[str, str] | None = None
     ident: dict | None = None
     if hash_path.is_file() or update_hashes:
-        ident = device_identity(headless, out_dir, backends)
+        ident = browser.identity(browser.report) if browser else device_identity(headless, out_dir, backends)
     if hash_path.is_file() and not update_hashes:
         header, hashes = read_hashes(hash_path, backends)
-        if why := baseline_mismatch(header, ident, args.config, backends):
+        if why := baseline_mismatch(header, ident, config, backends):
             print(f"hash baseline not compared: {why}")
         else:
             baseline = hashes
@@ -1363,8 +1575,10 @@ def run(args: argparse.Namespace) -> int:
     pngs = {name: case_output(c, out_dir) for name, c in renders.items()}
     for name, c in partners.items():
         pngs[name] = case_output(c, partner_dir) if partner_dir else out_dir / "render" / f"{name}.png"
-    outcome = render_all(headless, list(renders.values()) + ([] if partner_dir else list(partners.values())), pngs,
-                         getattr(args, "jobs", 1))
+    native = [] if browser else list(renders.values())
+    outcome = render_all(headless, native + ([] if partner_dir else list(partners.values())), pngs, getattr(args, "jobs", 1))
+    if browser:
+        outcome |= browser.render_all(list(renders.values()), pngs)
     headless_failed = {name: r.failure for name, r in outcome.items()}
     extra: dict[str, dict] = {}
     for case in renders.values():
@@ -1448,8 +1662,13 @@ def run(args: argparse.Namespace) -> int:
               + (f"; not in the manifest: {', '.join(missing)}" if missing else "") + ")")
     elif partial:
         apply_rendered_only(res, cases)
+    if browser:
+        res["browser"] = browser.report
+        if update_hashes and browser.dead:
+            print(f"run_golden: {hash_path} not written: {browser.dead}", file=sys.stderr)
+            update_hashes = False
     if update_hashes:
-        lines = [format_hash_header(ident, args.config, current_commit(), backends)]
+        lines = [format_hash_header(ident, config, current_commit(), backends)]
         skipped = sorted(n for n, sha in current.items() if sha is None)
         lines += [f"{current[n]}  {n}" for n in sorted(current) if current[n] is not None]
         hash_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
@@ -1504,9 +1723,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", default="Debug", help="build configuration (default Debug)")
     ap.add_argument("--out-dir", help="output directory (default tests/golden/out/<phase>)")
     ap.add_argument("--update-hashes", action="store_true",
-                    help="rewrite the render hash file (tests/golden/<phase>/render_hashes.txt; with --mirror "
+                    help="rewrite the render hash file (tests/golden/<phase>/render_hashes.txt; with --mirror d3d12 "
                          "tests/golden/f07/render_hashes.<phase>.txt) from this run's renders (plan F5 Task 1)")
     ap.add_argument("--mirror", choices=MIRROR_BACKENDS, help="run this backend's mirror of the phase (plan F7 Task 4)")
+    ap.add_argument("--runner", choices=("native", "firefox"), help="with --mirror: where the mirrored cases run (default: "
+                                                                    "firefox for webgpu and webgl2; plan F10 Task 15)")
+    ap.add_argument("--web-build-dir", help="with --runner firefox: the web build whose headless runs (default "
+                                            "build/web-<backend>); --build-dir is the host build with the shader packs")
     ap.add_argument("--partner-dir", help="with --mirror: output directory of a finished normal run of the phase, whose "
                                           "vulkan / d3d11 renders are the partners (default: render them)")
     ap.add_argument("--jobs", type=int, default=1, help="headless processes in parallel (default 1)")
@@ -1539,8 +1762,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.partner_dir is not None and not args.mirror:
         print("run_golden: --partner-dir needs --mirror", file=sys.stderr)
         return EXIT_ERROR
+    if why := runner_error(args):
+        print(f"run_golden: {why}", file=sys.stderr)
+        return EXIT_ERROR
     try:
-        return run(args)
+        with browser_runner(args) as browser:
+            return run(args, browser)
     except DriverError as e:
         print(f"run_golden: {e}", file=sys.stderr)
         return EXIT_ERROR

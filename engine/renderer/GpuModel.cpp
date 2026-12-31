@@ -329,7 +329,7 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
     const auto warn = [&](std::string s) { diags.push_back({asset::Diagnostic::Warning, std::move(s)}); };
     const MaterialSettings settings = materialSettings(); // plan F6 Task 4 (a change rebuilds the scene)
     const DeviceCaps& caps = dev_.caps();
-    const bool t0 = caps.backend == Backend::D3D11 && caps.tier == 0;
+    const bool t0 = caps.tier == 0;
 
     // Samplers: one per glTF sampler, + the default (repeat, linear, mipmapped: LINEAR / LINEAR_MIPMAP_LINEAR, so it
     // gets the anisotropy too, as Sample-Viewer's default gltfSampler).

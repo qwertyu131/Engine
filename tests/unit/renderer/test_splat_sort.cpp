@@ -1,7 +1,7 @@
 // The GPU splat sort (plan F6b Task 4): SplatSorter against sortByKey, and the keys of shaders/splat/prepare.hlsl against
 // splatKey, bit for bit. Buffers are read back through shaders/test/buffer_view.hlsl (the RHI reads back textures only).
 //
-//   renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12 [doctest options]     (ctest unit.renderer.splat_sort.<backend>)
+//   renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|webgpu [doctest options]     (ctest unit.renderer.splat_sort.<backend>)
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "../common/CrashReport.h"
 #include "../common/TeardownCheck.h"
@@ -79,7 +79,7 @@ struct Bench { // a device plus the view pipeline
         view = must(dev->createGraphicsPipeline(pd));
     }
     ShaderHandle shader(const char* name, const char* entry) {
-        return must(dev->createShader(must(ShaderLibrary::load(shaderDir(), name, entry, dev->caps().backend, "default"))));
+        return must(dev->createShader(must(ShaderLibrary::load(shaderDir(), name, entry, dev->caps(), "default"))));
     }
     BufferHandle buffer(const std::vector<uint32_t>& v) {
         BufferDesc bd;
@@ -171,11 +171,14 @@ int main(int argc, char** argv) {
             args.push_back(argv[i]);
         }
     }
-    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d12") {
-        std::printf("usage: renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12 [doctest options]\n");
+    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d12" && backend != "webgpu") {
+        std::printf("usage: renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|webgpu [doctest options]\n");
         return 2;
     }
-    g_backend = backend == "vulkan" ? Backend::Vulkan : backend == "d3d11" ? Backend::D3D11 : Backend::D3D12;
+    g_backend = backend == "vulkan"  ? Backend::Vulkan
+                : backend == "d3d11" ? Backend::D3D11
+                : backend == "d3d12" ? Backend::D3D12
+                                     : Backend::WebGPU;
     {
         DeviceDesc dd;
         dd.backend = g_backend;
@@ -350,6 +353,17 @@ TEST_CASE("the compiled prepare keeps `precise`: SPIR-V NoContraction, dxbc with
         // d3dcompiler_47 cannot disassemble DXIL. The case before this one proves the same at run time: every key is equal
         // to the CPU's, bit for bit.
         MESSAGE("DXIL is not disassembled");
+        return;
+    }
+    if (g_backend == Backend::WebGPU) {
+        // WGSL has no `precise`: shaders/common/exact.hlsli hides each result behind an XOR with a zero that the compiler of
+        // the browser cannot know. Every operation of the key but the last addition, which nothing can be fused with.
+        const std::string s(blob.code.begin(), blob.code.end());
+        size_t hidden = 0;
+        for (size_t at = s.find(") ^ "); at != std::string::npos; at = s.find(") ^ ", at + 1)) {
+            ++hidden;
+        }
+        CHECK(hidden >= kMul + kAdd - 1);
         return;
     }
 #ifdef _WIN32

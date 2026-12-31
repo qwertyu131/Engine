@@ -23,9 +23,8 @@ struct BackgroundParams {
 
 class BackgroundPass {
 public:
-    // tier0: the SM 4.0 variant (D3D11 FL10_x).
     Result<void> init(rhi::IDevice& dev, const std::filesystem::path& shaderDir, rhi::Format colorFormat,
-                      rhi::Format depthFormat, bool tier0);
+                      rhi::Format depthFormat);
     void release(rhi::IDevice& dev);
     // Inside a render pass. The group is created per frame (destroyed deferred).
     Result<void> record(rhi::IDevice& dev, rhi::ICommandList& cmd, const BackgroundParams& p,

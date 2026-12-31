@@ -5,6 +5,7 @@
 
 #include "AssetIbl.h"
 #include "CpuDeform.h"
+#include "DeviceLimits.h"
 #include "StageTimer.h"
 #include "builtin/Ibl.h"
 #include "core/Log.h"
@@ -208,6 +209,8 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     const DeviceCaps& caps = dev_.caps();
     tier_ = "T" + std::to_string(caps.tier);
     tierIndex_ = tier_ == "T0" ? 0 : tier_ == "T1" ? 1 : 2;
+    vertexStorage_ = lacksVertexStorage(caps).empty();
+    clusterStorage_ = lacksClusterStorage(caps).empty();
     InstantiateStats& ms = createStats_; // plan F8 Task 12
     {
         const StageTimer timer(ms.geometryMs, &ms.textureMs);
@@ -235,7 +238,7 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     reportPointers(diags);
     {
         const StageTimer timer(ms.pipelineMs);
-        if (auto r = background_.init(dev_, shaderDir_, colorFormat_, Format::D32_FLOAT, tier_ == "T0"); !r) {
+        if (auto r = background_.init(dev_, shaderDir_, colorFormat_, Format::D32_FLOAT); !r) {
             return r;
         }
     }
@@ -932,7 +935,7 @@ void ModelRenderer::planDeformation() {
             const bool morph = !ap.targets.empty();
             const auto joints = skinned ? static_cast<uint32_t>(model_.skins[node.skin].joints.size()) : 0u;
             DrawResources& res = drawRes_[{d, p}];
-            res.plan = planDeform(ap, joints, tier, maxJoints, maxTargets);
+            res.plan = planDeform(ap, joints, tier, maxJoints, maxTargets, vertexStorage_);
             if (forceCpu_ && (skinned || morph)) {
                 res.plan.skin = skinned ? DeformPath::Cpu : DeformPath::Gpu;
                 res.plan.morph = morph ? DeformPath::Cpu : DeformPath::Gpu;
@@ -1200,12 +1203,12 @@ Result<const ModelRenderer::Permutation*> ModelRenderer::permutation(const Permu
         return &it->second;
     }
     const std::string name = pk.name(kPbrAxes); // plan F5 Task 4: PermutationKey, the compile_shaders.py key
-    const Backend b = dev_.caps().backend;
-    auto vsBlob = ShaderLibrary::load(shaderDir_, "pbr", "VSMain", b, name);
+    const DeviceCaps& caps = dev_.caps();
+    auto vsBlob = ShaderLibrary::load(shaderDir_, "pbr", "VSMain", caps, name);
     if (!vsBlob) {
         return std::unexpected(vsBlob.error());
     }
-    auto psBlob = ShaderLibrary::load(shaderDir_, "pbr", "PSMain", b, name);
+    auto psBlob = ShaderLibrary::load(shaderDir_, "pbr", "PSMain", caps, name);
     if (!psBlob) {
         return std::unexpected(psBlob.error());
     }
@@ -1420,12 +1423,12 @@ Result<const ModelRenderer::Permutation*> ModelRenderer::shadowPermutation(const
         return &it->second;
     }
     const std::string name = pk.name(kShadowAxes); // plan F5 Task 4
-    const Backend b = dev_.caps().backend;
-    auto vsBlob = ShaderLibrary::load(shaderDir_, "shadow", "VSMain", b, name);
+    const DeviceCaps& caps = dev_.caps();
+    auto vsBlob = ShaderLibrary::load(shaderDir_, "shadow", "VSMain", caps, name);
     if (!vsBlob) {
         return std::unexpected(vsBlob.error());
     }
-    auto psBlob = ShaderLibrary::load(shaderDir_, "shadow", "PSMain", b, name);
+    auto psBlob = ShaderLibrary::load(shaderDir_, "shadow", "PSMain", caps, name);
     if (!psBlob) {
         return std::unexpected(psBlob.error());
     }
@@ -1539,7 +1542,7 @@ Result<FgTexture> ModelRenderer::addShadowPass(FrameGraph& graph, const std::sha
     }
     // Plan F8 Task 7: casters that can share a draw side by side, in an order that does not follow the camera. The depth
     // of a tile does not depend on the order of its casters.
-    const bool instancing = tierIndex_ > 0 && renderCVars().instancing->getBool();
+    const bool instancing = vertexStorage_ && renderCVars().instancing->getBool();
     std::vector<uint64_t> batchOf(casters.size());
     if (instancing) {
         BatchIds ids;
@@ -1559,7 +1562,7 @@ Result<FgTexture> ModelRenderer::addShadowPass(FrameGraph& graph, const std::sha
     }
     std::vector<std::optional<uint32_t>> places(casters.size()); // plan F8 Task 8: in merged_
     std::vector<bool> drawable; // by place: a caster of this pass, so drawing it into a tile that does not see it is harmless
-    if (tierIndex_ > 0 && frame->params.lighting.mergeCasters) {
+    if (vertexStorage_ && frame->params.lighting.mergeCasters) {
         if (auto r = makeMergedCasters(frame->lists.opaque); !r) {
             return std::unexpected(r.error());
         }
@@ -1758,12 +1761,12 @@ Result<void> ModelRenderer::makeMergedCasters(const std::vector<DrawItem>& items
     }
     ENG_LOG_INFO("glTF passes: {} shadow casters merged, {:.2f} MB", merged_.worlds.size(), double(merged_.bytes) / 1e6);
     const std::string key = std::format("T{}", tierIndex_);
-    const Backend b = dev_.caps().backend;
-    auto vsBlob = ShaderLibrary::load(shaderDir_, "shadow_merged", "VSMain", b, key);
+    const DeviceCaps& caps = dev_.caps();
+    auto vsBlob = ShaderLibrary::load(shaderDir_, "shadow_merged", "VSMain", caps, key);
     if (!vsBlob) {
         return std::unexpected(vsBlob.error());
     }
-    auto psBlob = ShaderLibrary::load(shaderDir_, "shadow_merged", "PSMain", b, key);
+    auto psBlob = ShaderLibrary::load(shaderDir_, "shadow_merged", "PSMain", caps, key);
     if (!psBlob) {
         return std::unexpected(psBlob.error());
     }
@@ -1823,7 +1826,7 @@ Result<void> ModelRenderer::shadowTileDraws(Frame& frame, AtlasPass& pass, std::
         const size_t begin = runs.size();
         for (const uint32_t ci : pass.tileCasters[t]) {
             if (runs.size() > begin && ci == runs.back().first + runs.back().count && batchOf[ci] == batchOf[ci - 1] &&
-                tierIndex_ > 0 && renderCVars().instancing->getBool()) {
+                vertexStorage_ && renderCVars().instancing->getBool()) {
                 ++runs.back().count;
                 instances = true;
             } else {
@@ -1940,13 +1943,13 @@ Result<const ModelRenderer::Pipeline*> ModelRenderer::tileClearPipeline() {
     if (tileClear_.handle) {
         return &tileClear_;
     }
-    const Backend b = dev_.caps().backend;
-    const char* key = tier_ == "T0" ? "default-t0" : "default";
-    auto vsBlob = ShaderLibrary::load(shaderDir_, "tile_clear", "VSMain", b, key);
+    const DeviceCaps& caps = dev_.caps();
+    const std::string key = tierKey(caps, "default");
+    auto vsBlob = ShaderLibrary::load(shaderDir_, "tile_clear", "VSMain", caps, key);
     if (!vsBlob) {
         return std::unexpected(vsBlob.error());
     }
-    auto psBlob = ShaderLibrary::load(shaderDir_, "tile_clear", "PSMain", b, key);
+    auto psBlob = ShaderLibrary::load(shaderDir_, "tile_clear", "PSMain", caps, key);
     if (!psBlob) {
         return std::unexpected(psBlob.error());
     }
@@ -2309,7 +2312,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
     const Format mainFormat = frame.linearOutput ? Format::RGBA16_FLOAT : colorFormat_;
     if (frame.linearOutput) {
         if (frame.environmentBackground && !hdrBackgroundReady_) {
-            if (auto r = hdrBackground_.init(dev_, shaderDir_, mainFormat, Format::D32_FLOAT, tier_ == "T0"); !r) {
+            if (auto r = hdrBackground_.init(dev_, shaderDir_, mainFormat, Format::D32_FLOAT); !r) {
                 return r;
             }
             hdrBackgroundReady_ = true;
@@ -2336,7 +2339,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
                      tier_, tierMaxLights_);
         maxLightsWarned_ = true;
     }
-    const bool clustered = lighting.clustered && tierIndex_ > 0 && maxLights > 0; // plan F8 Task 8
+    const bool clustered = lighting.clustered && clusterStorage_ && maxLights > 0; // plan F8 Task 8
     // Camera basis from the view matrix (lookAt rows: s, u, -f).
     const scene::Vec3 forward{-frame.view.at(2, 0), -frame.view.at(2, 1), -frame.view.at(2, 2)};
     ShadowPlan& plan = f->plan;
@@ -2509,9 +2512,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
             return r;
         }
         if (frame.environmentBackground && !transmissionBackgroundReady_) {
-            if (auto r = transmissionBackground_.init(dev_, shaderDir_, Format::RGBA8_UNORM, Format::D32_FLOAT,
-                                                      tier_ == "T0");
-                !r) {
+            if (auto r = transmissionBackground_.init(dev_, shaderDir_, Format::RGBA8_UNORM, Format::D32_FLOAT); !r) {
                 return r;
             }
             transmissionBackgroundReady_ = true;
@@ -2566,7 +2567,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
     // and transmissive draws stay single (their order counts), and so does diffuse transmission, whose pixel shader reads
     // the scale of Object.world.
     {
-        const bool instancing = tierIndex_ > 0 && renderCVars().instancing->getBool();
+        const bool instancing = vertexStorage_ && renderCVars().instancing->getBool();
         BatchIds ids;
         std::vector<uint64_t> keys;
         keys.reserve(mainOpaque.size());

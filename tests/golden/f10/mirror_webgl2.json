@@ -1,0 +1,20 @@
+{
+  "comment": "Plan F10 Task 15: the webgl2 mirror of the cases with d3d11FeatureLevel 10_0, rendered in Firefox (scripts/run_golden.py --mirror webgl2). f02, f03 and f06n have no such case.",
+  "phase": "f10",
+  "backend": "webgl2",
+  "phases": [
+    "f04",
+    "f05",
+    "f06",
+    "f06b",
+    "f16",
+    "f08"
+  ],
+  "consistency": {
+    "d3d11": {
+      "thresholdFlip": 0.02,
+      "thresholdReason": "consistency of webgl2 (T0) with the d3d11 FL10_0 render (T0) of the same case: starting bound (plan F10 Task 17: measured over all cases, then frozen with the reason)"
+    }
+  },
+  "overrides": {}
+}

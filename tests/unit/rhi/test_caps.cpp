@@ -71,7 +71,7 @@ std::vector<std::string> fieldNames(const DeviceCaps& caps) {
     return names;
 }
 
-#if defined(ENG_RHI_HAS_D3D11) // for the suite rhi.t0
+#if defined(ENG_RHI_HAS_D3D11) // of suite rhi.t0
 eng::golden::Image toGolden(Image&& img) {
     eng::golden::Image g;
     g.width = static_cast<int>(img.width);
@@ -335,13 +335,19 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
     CHECK(c.maxColorAttachments >= 4);
     CHECK(c.maxBindingsPerStage.sampler >= 16);
     CHECK(c.maxUniformBufferBytes >= 16384);
+#if defined(__EMSCRIPTEN__)
+    CHECK((c.timestampQueries || c.backend == Backend::GLES)); // WebGL2: an extension that Firefox does not have
+#else
     CHECK(c.timestampQueries);
-    // Plan F10 Task 2: every stage with storage buffers has the same limit (FL10_x: compute shaders, but no binding).
+#endif
     const uint32_t storage = c.maxBindingsPerStage.storage;
-    CHECK(c.maxStorageBuffers.vertex == (c.vertexStorageBuffers ? storage : 0));
-    CHECK(c.maxStorageBuffers.fragment == (c.storageBuffers ? storage : 0));
-    CHECK(c.maxStorageBuffers.compute == (c.computeShaders ? storage : 0));
-    CHECK(c.maxStorageBuffers.combined == uint64_t(c.maxStorageBuffers.vertex) + c.maxStorageBuffers.fragment);
+    if (c.backend != Backend::GLES) { // OpenGL ES asks for each stage and for the sum: test_gles.cpp
+        // Plan F10 Task 2: every stage with storage buffers has the same limit (FL10_x: compute shaders, but no binding).
+        CHECK(c.maxStorageBuffers.vertex == (c.vertexStorageBuffers ? storage : 0));
+        CHECK(c.maxStorageBuffers.fragment == (c.storageBuffers ? storage : 0));
+        CHECK(c.maxStorageBuffers.compute == (c.computeShaders ? storage : 0));
+        CHECK(c.maxStorageBuffers.combined == uint64_t(c.maxStorageBuffers.vertex) + c.maxStorageBuffers.fragment);
+    }
     // Plan F6 Task 2: D3D11 16 at every feature level; Vulkan limits.maxSamplerAnisotropy with samplerAnisotropy.
     CHECK(c.maxSamplerAnisotropy >= 1);
     if (c.backend == Backend::D3D11) {
@@ -377,6 +383,11 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
         CHECK(c.maxSamplerAnisotropy ==
               (pf.samplerAnisotropy ? static_cast<uint32_t>(pp.limits.maxSamplerAnisotropy) : 1u));
 #endif
+    } else if (c.backend == Backend::GLES) { // plan F10 Tasks 7 and 8; test_gles.cpp has the rest
+        CHECK(c.tier == (currentBackend().desc.glesVersionCap == 300 ? 0 : 1));
+        CHECK(c.maxTexture2D >= 2048); // the minimums of OpenGL ES 3.0
+        CHECK(c.maxCubeSize >= 2048);
+        CHECK(c.maxVertexAttributes >= 16);
     } else if (c.backend == Backend::D3D12) {
         // Plan F7 Task 2, 3: tier 2 at FL 12_0 or higher, the D3D12_REQ_* limits of the SDK.
         CHECK(c.tier == 2);
@@ -394,6 +405,23 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
         CHECK(c.bc6h7);
         CHECK_FALSE(c.etc2);
         CHECK_FALSE(c.astc);
+    } else if (c.backend == Backend::WebGPU) {
+        // Plan F10 Task 9: tier 1 with the default limits of the specification (test_webgpu.cpp has the binding limits).
+        CHECK(c.tier == 1);
+        CHECK(c.apiVersion.starts_with("WebGPU"));
+        CHECK(c.maxTexture2D == 8192);
+        CHECK(c.maxCubeSize == 8192);
+        CHECK(c.maxColorAttachments == 8);
+        CHECK(c.maxVertexAttributes == 16);
+        CHECK(c.maxSamplerAnisotropy == 16);
+        CHECK(c.computeShaders);
+        CHECK(c.storageBuffers);
+        CHECK(c.vertexStorageBuffers);
+        CHECK(c.msaaSampleCounts == 0b101u); // 1 and 4
+        CHECK_FALSE(c.format(Format::RGB32_FLOAT).sample);
+        CHECK_FALSE(c.waveOps);
+        CHECK_FALSE(c.rayTracing);
+        CHECK_FALSE(c.bindless);
     } else {
         // D3D11 at FL11_x (the FL10_0 configurations run suite rhi.t0): D3D11_* SDK limits.
         CHECK(c.tier == 1);

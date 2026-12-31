@@ -27,13 +27,21 @@ bool hasNonPositionDeltas(const asset::Primitive& prim) {
 }
 
 DeformPlan planDeform(const asset::Primitive& prim, uint32_t skinJointCount, int tier, uint32_t t0MaxJoints,
-                      uint32_t t0MaxTargets) {
+                      uint32_t t0MaxTargets, bool vertexStorage) {
     DeformPlan plan;
-    if (tier >= 1) {
+    if (tier >= 1 && vertexStorage) {
         return plan; // T1 / T2: storage buffers
     }
     const bool skinned = skinJointCount > 0 && !prim.joints[0].empty() && !prim.weights[0].empty();
     const bool morph = !prim.targets.empty();
+    if (tier >= 1) { // plan F10 Task 13: these tiers have no uniform array and no morph attributes
+        plan.skin = skinned ? DeformPath::Cpu : DeformPath::Gpu;
+        plan.morph = morph ? DeformPath::Cpu : DeformPath::Gpu;
+        if (skinned || morph) {
+            plan.reason = "no vertex storage buffers";
+        }
+        return plan;
+    }
     const bool eight = skinned && !prim.joints[1].empty() && !prim.weights[1].empty();
     std::string why;
     if (skinned) {

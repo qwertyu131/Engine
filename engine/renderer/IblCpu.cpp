@@ -322,7 +322,7 @@ void filterLevel(const Cube& source, const Params& p, int distribution, float ro
     const LocalSample* smp = samples.data();
     const float* lod = lods.data();
     float* out = dst.data();
-    parallelFor(6u * size, [&](uint32_t row) {
+    parallelFor(6u * size, p.threads, [&](uint32_t row) {
         const int face = static_cast<int>(row / size);
         const uint32_t y = row % size;
         for (uint32_t x = 0; x < size; ++x) {
@@ -407,10 +407,10 @@ Result<Panorama> loadHdr(const std::filesystem::path& path) {
     return p;
 }
 
-Cube panoramaToCube(const Panorama& pano, uint32_t size) {
+Cube panoramaToCube(const Panorama& pano, uint32_t size, uint32_t threads) {
     std::vector<float> mip0(size_t(6) * size * size * 4);
     float* out = mip0.data();
-    parallelFor(6u * size, [&](uint32_t row) {
+    parallelFor(6u * size, threads, [&](uint32_t row) {
         const int face = static_cast<int>(row / size);
         const uint32_t y = row % size;
         for (uint32_t x = 0; x < size; ++x) {
@@ -513,7 +513,7 @@ std::vector<float> sampleCharlieLut(const Params& p) {
     const uint32_t res = p.lutResolution, n = p.lutSampleCount;
     std::vector<float> out(size_t(res) * res * 4);
     float* o = out.data();
-    parallelFor(res, [&](uint32_t row) {
+    parallelFor(res, p.threads, [&](uint32_t row) {
         const float roughness = (float(row) + 0.5f) / float(res);
         std::vector<V3> hs(n);
         for (uint32_t i = 0; i < n; ++i) {
@@ -551,7 +551,7 @@ std::vector<float> sampleGGXLut(const Params& p) {
     const uint32_t res = p.lutResolution, n = p.lutSampleCount;
     std::vector<float> out(size_t(res) * res * 4);
     float* o = out.data();
-    parallelFor(res, [&](uint32_t row) {
+    parallelFor(res, p.threads, [&](uint32_t row) {
         const float roughness = (float(row) + 0.5f) / float(res);
         // N = (0, 0, 1): generateTBN gives T = (1, 0, 0), B = (0, 1, 0), so H is the local direction.
         std::vector<V3> hs(n);

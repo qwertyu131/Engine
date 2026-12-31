@@ -41,6 +41,18 @@
         1
       ],
       "backend": "D3D11 FL11_x (SM 5.0)"
+    },
+    "glsl-es320": {
+      "tiers": [
+        1
+      ],
+      "backend": "OpenGL ES 3.2"
+    },
+    "wgsl": {
+      "tiers": [
+        1
+      ],
+      "backend": "WebGPU"
     }
   },
   "excluded": [
@@ -71,6 +83,20 @@
         2
       ],
       "reason": "D3D11 is not T2 (spec 6.1)"
+    },
+    {
+      "target": "glsl-es320",
+      "TIER": [
+        2
+      ],
+      "reason": "OpenGL ES 3.2 is T1 (spec 6.1)"
+    },
+    {
+      "target": "wgsl",
+      "TIER": [
+        2
+      ],
+      "reason": "WebGPU is T1 (spec 6.1)"
     }
   ]
 }

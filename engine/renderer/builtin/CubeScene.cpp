@@ -113,7 +113,8 @@ public:
     }
 
     Result<void> init() {
-        auto sp = loadShaderPair(dev_, own_, desc_.shaderDir, "textured", "default");
+        auto sp = loadShaderPair(dev_, own_, desc_.shaderDir, "textured",
+                                 rhi::singleBuildKey(dev_.caps(), "default"));
         if (!sp) {
             return std::unexpected(sp.error());
         }

@@ -1,5 +1,6 @@
 #include "Compiler.h"
 
+#include "GlslLoops.h"
 #include "Process.h"
 
 #include <spirv_glsl.hpp>
@@ -9,9 +10,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
-#include <map>
 #include <regex>
 #include <set>
+#include <tuple>
 
 namespace fs = std::filesystem;
 
@@ -49,7 +50,12 @@ std::optional<std::string> hostTargetError(Target target) {
 
 namespace {
 
-constexpr uint32_t kGlslBindingsPerSpace = 16; // GLSL ES 3.20 flattened binding = space * 16 + index
+// GLSL ES (plan F10 Task 3). Texture units per stage: the minimum of ES 3.0, ES 3.2 and WebGL2.
+constexpr uint32_t kGlslTextureUnits = 16;
+// Storage block bindings, ES 3.20. A vertex and a fragment shader are compiled apart and share the bindings of a program,
+// so each has its own range: fragment 0..2, vertex 3..7. Compute shaders count from 0.
+constexpr uint32_t kGlslFragmentStorageBlocks = 3;
+constexpr uint32_t kGlslVertexStorageBlocks = 5;
 
 std::string trim(std::string s) {
     while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) {
@@ -99,8 +105,12 @@ private:
     std::expected<void, std::string> toDxbcCross(CompileResult& out);
     std::expected<void, std::string> toDxbcDirect(CompileResult& out);
     std::expected<void, std::string> checkTargetFeatures() const;
+    std::expected<void, std::string> addSampling(const std::vector<uint32_t>& userTypes);
     // DXBC shader model (plan F2 Task 7): "4_0" with TIER=0 (D3D11 FL10_x = T0), else "5_0" (FL11_x).
     const char* dxbcShaderModel() const;
+    bool web() const {
+        return req_.target == Target::WGSL || req_.target == Target::GLSL_ES300 || req_.target == Target::GLSL_ES320;
+    }
 
     const CompileRequest& req_;
     const ToolPaths& tools_;
@@ -263,6 +273,8 @@ std::expected<void, std::string> Job::toGlsl(CompileResult& out, uint32_t versio
     opts.es = true;
     opts.version = version;
     opts.vertex.fixup_clipspace = true; // D3D/Vulkan clip z [0,1] -> GL [-1,1]
+    // Row 0 of every render target is the top row, as in D3D (plan F10, section 2). The backend swaps the front face.
+    opts.vertex.flip_vert_y = true;
     opts.fragment.default_float_precision = spirv_cross::CompilerGLSL::Options::Highp;
     opts.fragment.default_int_precision = spirv_cross::CompilerGLSL::Options::Highp;
     glsl.set_common_options(opts);
@@ -284,51 +296,119 @@ std::expected<void, std::string> Job::toGlsl(CompileResult& out, uint32_t versio
         }
     }
 
-    const bool explicitBindings = version >= 310;
-    // Ranges were checked against kGlslBindingsPerSpace in checkTargetFeatures().
-    auto flatBinding = [](const Resource& r) { return r.space * kGlslBindingsPerSpace + r.index; };
+    const auto tooMany = [&](uint32_t n, const std::string& what) {
+        return std::unexpected("target " + toString(req_.target) + ": " + req_.entry + " needs " + std::to_string(n) + " " +
+                               what);
+    };
+    const auto resourceOf = [&](uint32_t spirvId) -> Resource* {
+        const auto it = std::find_if(refl_.resources.begin(), refl_.resources.end(),
+                                     [&](const Resource& r) { return r.spirvId == spirvId; });
+        return it == refl_.resources.end() ? nullptr : &*it;
+    };
 
-    glsl.build_combined_image_samplers();
-    std::map<uint32_t, std::string> combinedName; // texture/sampler variable id -> first combined name
-    auto combos = glsl.get_combined_image_samplers();
-    std::sort(combos.begin(), combos.end(), [&](const auto& a, const auto& b) {
-        return std::pair(glsl.get_name(a.image_id), glsl.get_name(a.sampler_id)) <
-               std::pair(glsl.get_name(b.image_id), glsl.get_name(b.sampler_id));
-    });
-    for (const auto& c : combos) {
-        const std::string name = glsl.get_name(c.image_id) + "_" + glsl.get_name(c.sampler_id);
-        glsl.set_name(c.combined_id, name);
-        combinedName.emplace(c.image_id, name);
-        combinedName.emplace(c.sampler_id, name);
-        if (explicitBindings) {
-            const auto it = std::find_if(refl_.resources.begin(), refl_.resources.end(),
-                                         [&](const Resource& r) { return r.spirvId == c.image_id; });
-            if (it != refl_.resources.end()) {
-                glsl.set_decoration(c.combined_id, spv::DecorationBinding, flatBinding(*it));
-            }
+    // Texture units: GLSL ES has no separate samplers, so every (texture, sampler) pair is one uniform and takes a unit per
+    // array element. A texture that is read without a sampler (Load) is paired with SPIRV-Cross's dummy sampler.
+    struct Pair {
+        uint32_t id = 0; // SPIR-V variable of the combined uniform
+        Resource* texture = nullptr;
+        Resource* sampler = nullptr; // null: the dummy sampler
+        auto order() const {
+            return std::tuple(texture->space, texture->index, sampler ? 0 : 1, sampler ? sampler->space : 0,
+                              sampler ? sampler->index : 0);
         }
+    };
+    const uint32_t dummySampler = glsl.build_dummy_sampler_for_combined_images();
+    glsl.build_combined_image_samplers();
+    std::vector<Pair> pairs;
+    for (const auto& c : glsl.get_combined_image_samplers()) {
+        const Pair p{c.combined_id, resourceOf(c.image_id), resourceOf(c.sampler_id)};
+        if (!p.texture || (!p.sampler && c.sampler_id != dummySampler)) {
+            return std::unexpected("target " + toString(req_.target) + ": " + req_.entry +
+                                   " reads a texture that is not a declared resource");
+        }
+        pairs.push_back(p);
     }
+    std::sort(pairs.begin(), pairs.end(), [](const Pair& a, const Pair& b) { return a.order() < b.order(); });
+    uint32_t units = 0;
+    for (const Pair& p : pairs) {
+        glsl.set_name(p.id, p.texture->name + "_" + (p.sampler ? p.sampler->name : "load"));
+        units += p.texture->arraySize;
+    }
+    if (units > kGlslTextureUnits) {
+        return tooMany(units, "texture units > " + std::to_string(kGlslTextureUnits));
+    }
+
+    // Blocks: each kind on its own, in (space, index) order. Only storage blocks and images keep a binding in the text: ES
+    // has no call that sets those after linking.
+    const uint32_t firstStorage = req_.stage == Stage::Vertex ? kGlslFragmentStorageBlocks : 0;
+    uint32_t uniformBlock = 0, storageBlock = firstStorage, imageUnit = 0;
     for (Resource& r : refl_.resources) {
-        std::string name;
-        const bool block = r.kind == "cbuffer" || r.kind == "storage_ro" || r.kind == "storage_rw";
-        if (block) {
+        if (r.kind == "texture" || r.kind == "sampler") {
+            continue;
+        }
+        uint32_t& next = r.kind == "cbuffer" ? uniformBlock : r.image ? imageUnit : storageBlock;
+        r.glslBlock = next;
+        next += r.arraySize;
+        if (r.kind == "cbuffer") {
+            glsl.unset_decoration(r.spirvId, spv::DecorationBinding);
+        } else {
+            glsl.set_decoration(r.spirvId, spv::DecorationBinding, *r.glslBlock);
+        }
+        if (!r.image) {
             // Block name = what glGetUniformBlockIndex / glGetProgramResourceIndex take (DXC's
             // "type.<name>" would be emitted sanitized, so name it explicitly).
-            name = "type_" + r.name;
-            glsl.set_name(glsl.get_type_from_variable(r.spirvId).self, name);
-            if (explicitBindings) {
-                glsl.set_decoration(r.spirvId, spv::DecorationBinding, flatBinding(r));
-            }
-        } else if (const auto it = combinedName.find(r.spirvId); it != combinedName.end()) {
-            name = it->second; // combined sampler<->texture uniform
-        }
-        r.targetBinding = {{"glslName", name}};
-        // Samplers have no GLSL object of their own: the combined sampler takes the texture's binding.
-        if (explicitBindings && r.kind != "sampler") {
-            r.targetBinding["glslBinding"] = flatBinding(r);
+            glsl.set_name(glsl.get_type_from_variable(r.spirvId).self, "type_" + r.name);
         }
     }
+    const uint32_t storageBlocks = storageBlock - firstStorage;
+    if (req_.stage == Stage::Fragment && storageBlocks > kGlslFragmentStorageBlocks) {
+        return tooMany(storageBlocks, "storage blocks > " + std::to_string(kGlslFragmentStorageBlocks) + " of the fragment stage");
+    }
+    if (req_.stage == Stage::Vertex && storageBlocks > kGlslVertexStorageBlocks) {
+        return tooMany(storageBlocks, "storage blocks > " + std::to_string(kGlslVertexStorageBlocks) + " of the vertex stage");
+    }
+
     out.text = glsl.compile();
+    if (req_.stage == Stage::Fragment) {
+        std::vector<std::string> outputs = {"gl_FragDepth"};
+        for (const auto& v : res.stage_outputs) {
+            outputs.push_back(glsl.get_name(v.id));
+        }
+        out.text = withoutFinalContinues(returnInsteadOfMainLoop(out.text, outputs));
+        // Only ES 3.00 runs on ANGLE on D3D11.
+        if (const std::string texture = version == 300 ? implicitLevelInBrokenLoop(out.text) : ""; !texture.empty()) {
+            return std::unexpected("target " + toString(req_.target) + ": " + req_.entry + " samples " + texture +
+                                   " with an implicit level in a loop with a break, continue, return or discard: ANGLE on "
+                                   "D3D11 reads level 0 there");
+        }
+    }
+
+    // The names as emitted: SPIRV-Cross renames a duplicate, and storage buffers of one element type share a block type.
+    for (Resource& r : refl_.resources) {
+        std::string name;
+        if (r.kind == "texture" || r.kind == "sampler") {
+            const auto it = std::find_if(pairs.begin(), pairs.end(),
+                                         [&](const Pair& p) { return p.texture == &r || p.sampler == &r; });
+            name = it != pairs.end() ? glsl.get_name(it->id) : std::string(); // the first uniform that reads it
+        } else {
+            name = r.image ? glsl.get_name(r.spirvId) : glsl.get_remapped_declared_block_name(r.spirvId);
+        }
+        // The backend finds a uniform block by "type_<cbuffer name>" (plan F10, section 5).
+        if (r.kind == "cbuffer" && name != "type_" + r.name) {
+            return std::unexpected("target " + toString(req_.target) + ": the uniform block of " + r.name + " got the name " +
+                                   name);
+        }
+        r.targetBinding = {{"glslName", name}};
+    }
+    uint32_t unit = 0;
+    for (const Pair& p : pairs) {
+        const std::string uniform = glsl.get_name(p.id);
+        const std::string sampler = p.sampler ? p.sampler->name : std::string();
+        for (uint32_t i = 0; i < p.texture->arraySize; ++i) {
+            p.texture->glslUnits.push_back(
+                {p.texture->isArray ? uniform + "[" + std::to_string(i) + "]" : uniform, sampler, unit++});
+        }
+    }
     return {};
 }
 
@@ -412,9 +492,11 @@ const char* Job::dxbcShaderModel() const {
 // Features a target cannot express are rejected here, by name, instead of emitting a shader that a
 // validator or the driver rejects later (Review Focus 2):
 //   GLSL ES 3.00 (T0: GLES 3.0 / WebGL2): no storage buffers, no storage images, no compute.
-//   GLSL ES (both): every binding range inside [0, 16) of its space (flattened space * 16 + index).
+//   GLSL ES (both): no storage images in the graphics stages: the two stages are compiled apart, so both would start at
+//   image unit 0. No unbounded arrays. toGlsl() counts the texture units and the storage blocks.
 //   WGSL (WebGPU): no read-write storage in the vertex stage; no resource arrays (binding_array is
-//   not core WGSL).
+//   not core WGSL); no storage images in the graphics stages: a layout needs their access and format, and the reflection has
+//   no field for them. Compute shaders may have one, without a field; no shader of the library does.
 std::expected<void, std::string> Job::checkTargetFeatures() const {
     std::string tier = "TIER undefined";
     for (const auto& [k, v] : req_.defines) {
@@ -439,20 +521,17 @@ std::expected<void, std::string> Job::checkTargetFeatures() const {
         }
     }
     if (req_.target == Target::GLSL_ES300 || req_.target == Target::GLSL_ES320) {
-        // GLSL ES flattens (space, index) to space * 16 + index: the whole range [index, index + n) of a
-        // resource array must stay below 16, and an unbounded array has no range to flatten.
         for (const Resource& r : refl_.resources) {
-            const std::string cls(1, registerClass(r.kind));
             if (r.arraySize == 0) {
-                return std::unexpected("binding range " + cls + std::to_string(r.index) + "..(unbounded) exceeds " +
-                                       std::to_string(kGlslBindingsPerSpace) + " per space for " +
-                                       toString(req_.target));
+                return unsupported("unbounded resource arrays");
             }
-            if (r.index + r.arraySize > kGlslBindingsPerSpace) {
-                return std::unexpected("binding range " + cls + std::to_string(r.index) + ".." + cls +
-                                       std::to_string(r.index + r.arraySize - 1) + " exceeds " +
-                                       std::to_string(kGlslBindingsPerSpace) + " per space for " +
-                                       toString(req_.target));
+        }
+    }
+    if (web() && req_.stage != Stage::Compute) {
+        for (const Resource& r : refl_.resources) {
+            if (r.image) {
+                return unsupported(std::string("storage images in the ") +
+                                   (req_.stage == Stage::Vertex ? "vertex" : "fragment") + " stage");
             }
         }
     }
@@ -465,6 +544,32 @@ std::expected<void, std::string> Job::checkTargetFeatures() const {
                 return unsupported("resource arrays");
             }
         }
+    }
+    return {};
+}
+
+// The web targets need the kind of every texture and sampler (plan F10 Task 4). WebGPU has explicit bind group layouts, so
+// what no layout can describe is an error here.
+std::expected<void, std::string> Job::addSampling(const std::vector<uint32_t>& userTypes) {
+    auto conflict = reflectSampling(refl_, spirv_, userTypes);
+    if (!conflict) {
+        return std::unexpected(conflict.error());
+    }
+    if (req_.target != Target::WGSL) {
+        return {};
+    }
+    const std::string reads = "target wgsl: " + req_.entry + " reads ";
+    for (const Resource& r : refl_.resources) {
+        if (r.kind == "texture" && (r.dim.empty() || r.sample.empty())) {
+            return std::unexpected(reads + "a texture whose type has no bind group layout: " + r.name + " (" + r.userType + ")");
+        }
+        if (r.comparison) {
+            return std::unexpected(reads + "the comparison sampler " + r.name + ", which the reflection has no field for");
+        }
+    }
+    if (const auto& c = *conflict) {
+        return std::unexpected(reads + "the one-channel texture " + c->unfilterable + " (unfilterable) with the sampler " +
+                               c->sampler + ", which filters " + c->filterable);
     }
     return {};
 }
@@ -498,8 +603,8 @@ std::expected<CompileResult, std::string> Job::run() {
     }
     spirvBytes_ = std::move(*spv);
     spirv_ = toWords(spirvBytes_);
-    std::vector<uint32_t> semantics;
-    if (req_.stage == Stage::Vertex) {
+    std::vector<uint32_t> semantics; // a module of its own: -fspv-reflect would change the output
+    if (req_.stage == Stage::Vertex || web()) {
         auto sem = dxc({"-spirv", "-fspv-target-env=vulkan1.1", "-fspv-reflect", "-Fo"}, "reflect.spv");
         if (!sem) {
             return std::unexpected(sem.error());
@@ -519,6 +624,11 @@ std::expected<CompileResult, std::string> Job::run() {
     }
     if (auto f = checkTargetFeatures(); !f) {
         return std::unexpected(f.error());
+    }
+    if (web()) {
+        if (auto s = addSampling(semantics); !s) {
+            return std::unexpected(s.error());
+        }
     }
 
     CompileResult out;
