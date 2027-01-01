@@ -18,7 +18,7 @@ context for WebGPU (`https:` or `localhost`). Tested: Firefox 162 on Windows.
 
 | Address | Meaning |
 |---|---|
-| `?backend=auto` | the default: WebGPU when the browser gives a device, else WebGL2. `webgpu`, `webgl2`: this one, or a message with a button for the other |
+| `?backend=auto` | the default: WebGPU when the browser gives a device within 20 s, else WebGL2. `webgpu`, `webgl2`: this one, or a message with a button for the other |
 | `?model=<URL>` | a `.glb`, or a `.gltf` whose files lie beside it, of the same site. Another origin is refused |
 | `?cvar=<name>=<value>` | a setting, any number of them. `r.Viewer.Validation=1` turns the checks of the backend on |
 
@@ -56,6 +56,11 @@ still for 16.6 s on WebGL2. `Cannon_Exterior.hdr` is another 1.6 MB, the page it
 
 **Test:** `ctest -R web.viewer` in both web builds (the site must be built), with a mouse, with the keyboard, and with the touch emulation of
 Firefox as a phone, a phone on its side and a tablet. It has no skip. `ENG_WEB_SHOTS=<dir>` keeps pictures of the page.
+Each Firefox of the test, and of `measure_viewer.mjs`, prints one line with its version, its mode and its graphics device first; a software
+renderer is a failure. A Firefox that gives no such report within 60 s is replaced once, and a line says so. While other programs load
+the GPU, the GPU process of Firefox can end in a deadlock in the NVIDIA driver (`nvwgf2umx.dll` 32.0.16.2140). Then `requestAdapter()` has no
+answer in any page, and a new WebGL2 context stops its page; only a new start of Firefox helps. A test that fails in such a Firefox runs once
+more in a new one, and a line says that too.
 
 ## Time to the first frame
 
