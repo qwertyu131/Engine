@@ -242,7 +242,7 @@
       "maxFlip": 0.0219
     },
     "sg.LightingQuality0.gles": {
-      "cause": "The driver, not the engine: the anisotropic filter of llvmpipe, and its rounding of n + 0.5 up. Run 53076359989: Vulkan on the same emulator draws the same frame (mean FLIP 0.00015 between the two); with r.Texture.MaxAnisotropy=1 the probed pixels of sg.all.3 are within 1 of the NVIDIA GPU's, and 15 instead of 82 of 2160 sampled values differ from it by more than 3. OpenGL ES 3.2 on an NVIDIA GPU has 0.00001 against the reference.",
+      "cause": "The driver, not the engine: the anisotropic filter of llvmpipe, and its rounding of n + 0.5 up. Run 53084524319: Vulkan on the same emulator draws the same frame (mean FLIP 0.00013 between the two); with r.Texture.MaxAnisotropy=1 the probed pixel is (59, 50, 33), within 1 of the case's colour. OpenGL ES 3.2 on an NVIDIA GPU has 0.00004 against the reference.",
       "maxFlip": 0.0186,
       "probeTol": 3
     },
@@ -255,7 +255,7 @@
       "maxFlip": 0.0219
     },
     "sg.ShadowQuality0.gles": {
-      "cause": "The driver, not the engine: the anisotropic filter of llvmpipe, and its rounding of n + 0.5 up. Run 53076359989: Vulkan on the same emulator draws the same frame (mean FLIP 0.00015 between the two); with r.Texture.MaxAnisotropy=1 the probed pixels of sg.all.3 are within 1 of the NVIDIA GPU's, and 15 instead of 82 of 2160 sampled values differ from it by more than 3. OpenGL ES 3.2 on an NVIDIA GPU has 0.00001 against the reference.",
+      "cause": "The driver, not the engine: the anisotropic filter of llvmpipe, and its rounding of n + 0.5 up. Run 53084524319: Vulkan on the same emulator draws the same frame (mean FLIP 0.00015 between the two); with r.Texture.MaxAnisotropy=1 the probed pixel is (169, 154, 132), within 1 of the case's colour. OpenGL ES 3.2 on an NVIDIA GPU has 0.00001 against the reference.",
       "maxFlip": 0.0223,
       "probeTol": 5
     },

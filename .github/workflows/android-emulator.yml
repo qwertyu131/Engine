@@ -319,13 +319,6 @@ jobs:
             [ -z "$text" ] || echo "::notice title=OpenGL ES caps from byte $i, exit $code::${text//$'\n'/%0A}"
           done
           exit "$code"
-      - name: Twins (one measurement)
-        if: ${{ !cancelled() && hashFiles('probe.json') != '' }}
-        run: |
-          for i in 1 2 3; do python3 scripts/fetch_assets.py && break; sleep $((i * 20)); done
-          adb shell setprop persist.graphics.egl angle
-          python3 scripts/ci/f11_twins.py || true
-          adb shell "setprop persist.graphics.egl ''"
       - name: Render cases
         if: ${{ !cancelled() && hashFiles('probe.json') != '' }}
         run: >-

@@ -195,11 +195,11 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         CHECK(c->format(Format::RGBA8_UNORM).mipGen);
         CHECK_FALSE(c->format(Format::D32_FLOAT).mipGen);
         // The file itself is capsToJson output (+ note): re-serialising gives the same fields. maxStorageBuffers is newer
-        // than these files but the last (plan F10 Task 2): without it every supported stage has maxBindingsPerStage.storage.
+        // than these files but two (plan F10 Task 2): without it every supported stage has maxBindingsPerStage.storage.
         CHECK(nlohmann::json::parse(capsToJson(*c, "")) == [&] {
             auto j = nlohmann::json::parse(text);
             j.erase("note");
-            REQUIRE(j.contains("maxStorageBuffers") == (std::string(name) == "vulkan-lavapipe.json"));
+            REQUIRE(j.contains("maxStorageBuffers") == (std::set<std::string>{"vulkan-lavapipe.json", "gles-android-emulator.json"}.contains(name)));
             if (j.contains("maxStorageBuffers"))
                 return j;
             const uint64_t storage = j.at("maxBindingsPerStage").at("storage");
@@ -218,7 +218,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         }
         ++files;
     }
-    CHECK(files == 9);
+    CHECK(files == 10);
     DeviceCaps t1;
     t1.backend = Backend::D3D11;
     t1.tier = 1;
