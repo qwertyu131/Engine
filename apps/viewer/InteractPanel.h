@@ -37,8 +37,9 @@ public:
 
     bool running() const { return running_; }
 
-    // `scale`: pixels per dp. Without a keyboard there is no field to send an event.
-    void drawTab(Renderer& renderer, SceneHandle scene, float scale = 1.0f, bool keyboard = true);
+    // `button` draws a button with this text and says whether it was pressed. `scale`: pixels per dp. Without a keyboard there is no
+    // field to send an event, and the state has a line of its own, because the panel of a phone is narrow.
+    void drawTab(Renderer& renderer, SceneHandle scene, bool (*button)(const char*), float scale = 1.0f, bool keyboard = true);
     void tabHidden() { tabShown_ = false; }
 
 private:

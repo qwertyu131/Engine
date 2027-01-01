@@ -66,12 +66,14 @@ struct Screen {
         REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
         renderer = std::move(*r);
         REQUIRE(renderer->settings().set("r.IBL.Environment", "builtin"));
-        auto a = renderer->loadAsset(eng::golden::fromUtf8(std::string(ENG_TEST_ASSET_DIR) + "/glTF-Sample-Assets/Models/" + model));
+        const fs::path file = eng::golden::fromUtf8(std::string(ENG_TEST_ASSET_DIR) + "/" + model);
+        auto a = renderer->loadAsset(file);
         REQUIRE_MESSAGE(a.has_value(), (a ? std::string() : a.error().message));
         asset = *a;
         auto s = renderer->instantiate(asset);
         REQUIRE_MESSAGE(s.has_value(), (s ? std::string() : s.error().message));
         scene = *s;
+        interact.setScene(*renderer, scene, file, true); // as the app does
         panel.dpiScale = scale;
         panel.model = model;
         panel.insets = {0.0f, 24.0f * scale, 0.0f, 16.0f * scale, 56.0f * scale};
@@ -166,38 +168,57 @@ size_t colours(const eng::golden::Image& image, uint32_t x0, uint32_t y0, uint32
 } // namespace
 
 TEST_CASE("every section, beside and under the image: all that can be tapped has 48 dp") {
-    for (const auto& [name, w, h, scale] : {std::tuple{"beside", 1000u, 700u, 1.25f}, std::tuple{"below", 480u, 720u, 1.5f}}) {
-        CAPTURE(name);
-        Screen s(w, h, scale, "BoxAnimated/glTF/BoxAnimated.gltf");
-        s.open(false);
-        s.frames(3);
-        const auto closed = s.picture(std::string(name) + "-closed");
-        CHECK(s.panel.targets.empty());
-        s.open(true);
-        CHECK(s.layout.beside == (std::string(name) == "beside"));
-        s.frames(3);
-        for (const char* section : {"Asset", "Scalability", "Lights", "Animation", "Material", "Frame", "Capabilities", "Device"}) {
-            CAPTURE(section);
-            s.choose(section);
-            const auto picture = s.picture(std::string(name) + "-" + section);
-            const uint32_t iw = s.layout.imageWidth, ih = s.layout.imageHeight;
-            CHECK(colours(picture, 0, 0, iw, ih) >= 8); // the box before the sky
-            CHECK(colours(picture, uint32_t(s.layout.panel.x), uint32_t(s.layout.panel.y), s.width, uint32_t(s.layout.panel.y + 100)) >= 3);
-            CHECK(s.panel.targets.size() >= 1);
-            for (const TouchTarget& t : s.panel.targets) {
-                CAPTURE(t.name);
-                CHECK(t.height >= 47.9f * scale);
-                CHECK(t.width >= 47.9f * scale);
-                CHECK(t.x >= s.layout.panel.x);
-                CHECK(t.x + t.width <= s.layout.panel.x + s.layout.panel.width + 0.5f);
+    struct Model {
+        const char* name;
+        const char* file;
+        std::vector<std::string> sections; // to draw
+        std::vector<std::string> targets;  // what each of them has to tap, next to anything else
+    };
+    const Model models[] = {
+        {"", "glTF-Sample-Assets/Models/BoxAnimated/glTF/BoxAnimated.gltf",
+         {"Asset", "Scalability", "Lights", "Animation", "Material", "Frame", "Capabilities", "Device"}, {}},
+        {"splat-", "f06b/sh3.gltf", {"Splats"}, {"r.Splat.Enable", "r.Splat.SHDegree", "r.Splat.MaxSplats"}},
+        {"graph-", "f16/click.gltf", {"Interact"}, {"Start", "Stop", "Restart"}},
+    };
+    for (const Model& m : models) {
+        for (const auto& [place, w, h, scale] : {std::tuple{"beside", 1000u, 700u, 1.25f}, std::tuple{"below", 480u, 720u, 1.5f}}) {
+            const std::string name = std::string(m.name) + place;
+            CAPTURE(name);
+            Screen s(w, h, scale, m.file);
+            s.open(false);
+            s.frames(3);
+            const auto closed = s.picture(name + "-closed");
+            CHECK(s.panel.targets.empty());
+            s.open(true);
+            CHECK(s.layout.beside == (std::string(place) == "beside"));
+            s.frames(3);
+            for (const std::string& section : m.sections) {
+                CAPTURE(section);
+                s.choose(section);
+                const auto picture = s.picture(name + "-" + section);
+                const uint32_t iw = s.layout.imageWidth, ih = s.layout.imageHeight;
+                CHECK(colours(picture, 0, 0, iw, ih) >= 8); // the model before the sky
+                CHECK(colours(picture, uint32_t(s.layout.panel.x), uint32_t(s.layout.panel.y), s.width, uint32_t(s.layout.panel.y + 100)) >= 3);
+                CHECK(s.panel.targets.size() >= 1);
+                for (const TouchTarget& t : s.panel.targets) {
+                    CAPTURE(t.name);
+                    CHECK(t.height >= 47.9f * scale);
+                    CHECK(t.width >= 47.9f * scale);
+                    CHECK(t.x >= s.layout.panel.x);
+                    CHECK(t.x + t.width <= s.layout.panel.x + s.layout.panel.width + 0.5f);
+                }
+                for (const std::string& wanted : m.targets) {
+                    CAPTURE(wanted);
+                    CHECK(std::any_of(s.panel.targets.begin(), s.panel.targets.end(), [&](const TouchTarget& t) { return t.name == wanted; }));
+                }
             }
+            CHECK(s.imageEvents == 0);
         }
-        CHECK(s.imageEvents == 0);
     }
 }
 
 TEST_CASE("a finger moves a slider, sets a check box and scrolls") {
-    Screen s(1000, 700, 1.25f, "BoxAnimated/glTF/BoxAnimated.gltf");
+    Screen s(1000, 700, 1.25f, "glTF-Sample-Assets/Models/BoxAnimated/glTF/BoxAnimated.gltf");
     s.open(true);
     s.frames(3);
     s.choose("Scalability");
@@ -226,6 +247,31 @@ TEST_CASE("a finger moves a slider, sets a check box and scrolls") {
     const bool playing = s.anim.playing;
     s.tap(playing ? "Pause" : "Play");
     CHECK(s.anim.playing != playing);
+}
+
+TEST_CASE("a finger switches the splats off, and stops and starts the behaviour graph") {
+    {
+        Screen s(1000, 700, 1.25f, "f06b/sh3.gltf");
+        s.open(true);
+        s.frames(3);
+        s.choose("Splats");
+        const eng::CVar* enable = s.renderer->settings().find("r.Splat.Enable");
+        REQUIRE(enable);
+        REQUIRE(enable->getBool());
+        s.tap("r.Splat.Enable");
+        CHECK_FALSE(enable->getBool());
+        s.tap("r.Splat.Enable");
+        CHECK(enable->getBool());
+    }
+    Screen s(480, 720, 1.5f, "f16/click.gltf");
+    s.open(true);
+    s.frames(3);
+    s.choose("Interact");
+    REQUIRE(s.interact.running());
+    s.tap("Stop");
+    CHECK_FALSE(s.interact.running());
+    s.tap("Start");
+    CHECK(s.interact.running());
 }
 
 int main(int argc, char** argv) {

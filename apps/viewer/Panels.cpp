@@ -717,7 +717,7 @@ void cvarPanel(Renderer& renderer, SceneHandle scene, const FrameStats& stats, D
             ImGui::EndTabItem();
         }
         if (renderer.hasInteractivity(scene) && ImGui::BeginTabItem("Interact")) {
-            interact.drawTab(renderer, scene);
+            interact.drawTab(renderer, scene, button);
             ImGui::EndTabItem();
         } else {
             interact.tabHidden();
@@ -1132,7 +1132,7 @@ void drawTouchPanel(Renderer& renderer, AssetHandle asset, SceneHandle scene, co
         } else if (s == "Splats") {
             splatsTab(renderer, info);
         } else {
-            interact.drawTab(renderer, scene, g_scale, false);
+            interact.drawTab(renderer, scene, button, g_scale, false);
         }
     }
     ImGui::EndChild();
