@@ -124,6 +124,7 @@ jobs:
           path: ${{ env.BUILD }}/_deps
           key: android-deps-${{ env.PRESET }}-${{ hashFiles('cmake/Dependencies.cmake') }}
       - name: Build (Debug)
+        shell: bash
         working-directory: ${{ env.ROOT }}/repo
         run: |
           tar -xzf prebuilt.tar.gz
@@ -132,7 +133,10 @@ jobs:
               -DENG_PREBUILT_SHADER_DIR="$ROOT/repo/build/prebuilt" && break
             [ "$i" -lt 3 ] || exit 1; sleep $((i * 60))
           done
-          cmake --build --preset "$PRESET" --config Debug
+          cmake --build --preset "$PRESET" --config Debug -- -k 0 2>&1 | tee build.log # -k 0: every error in one run
+      - name: Build errors as annotations (readable without a login)
+        if: failure() && hashFiles('build.log') != ''
+        run: python3 scripts/ci_annotate_failures.py --build-log build.log
       - name: Programs and test list (without debug information)
         working-directory: ${{ env.ROOT }}/repo
         run: |

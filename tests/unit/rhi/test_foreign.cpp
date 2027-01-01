@@ -199,7 +199,9 @@ ComPtr<ID3D12DescriptorHeap> d3d12Heap(ID3D12Device* device, bool visible) {
 
 // Clears a texture in ComputeWrite with an unordered access view (Vulkan: vkCmdClearColorImage, which is a transfer: the
 // two barriers around it are the business of the native code, as an SDK's own barriers would be).
-Result<void> nativeClear(IDevice& d, const ForeignCommands& c, const ForeignTexture& t, const Color& value) {
+// [[maybe_unused]]: a build with OpenGL ES alone has none of the branches.
+Result<void> nativeClear(IDevice& d, [[maybe_unused]] const ForeignCommands& c, [[maybe_unused]] const ForeignTexture& t,
+                         [[maybe_unused]] const Color& value) {
     [[maybe_unused]] const NativeHandles h = d.nativeHandles();
 #if defined(ENG_RHI_HAS_VULKAN)
     if (c.vkCommandBuffer) {
@@ -248,7 +250,7 @@ Result<void> nativeClear(IDevice& d, const ForeignCommands& c, const ForeignText
 }
 
 // Leaves the list with other heaps, another pipeline and other dynamic state than the RHI set.
-Result<void> nativeDisturb(IDevice& d, const ForeignCommands& c) {
+Result<void> nativeDisturb(IDevice& d, [[maybe_unused]] const ForeignCommands& c) {
     [[maybe_unused]] const NativeHandles h = d.nativeHandles();
 #if defined(ENG_RHI_HAS_VULKAN)
     if (c.vkCommandBuffer) {

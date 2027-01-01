@@ -97,7 +97,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build clang-20 spirv-tools
+          sudo apt-get install -y --no-install-recommends ninja-build clang-20 spirv-tools glslang-tools
           clang++-20 --version; ninja --version; spirv-val --version # of the image's package source, not pinned
           for i in 1 2 3; do python3 scripts/fetch_shader_tools.py && exit 0; sleep $((i * 20)); done; exit 1
       - name: Configure

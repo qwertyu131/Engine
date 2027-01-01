@@ -142,7 +142,7 @@ if(ENG_RHI_VULKAN)
         add_library(eng_volk INTERFACE)
         target_include_directories(eng_volk SYSTEM INTERFACE "${volk_SOURCE_DIR}")
         target_compile_definitions(eng_volk INTERFACE VK_NO_PROTOTYPES)
-        target_link_libraries(eng_volk INTERFACE Vulkan::Headers)
+        target_link_libraries(eng_volk INTERFACE Vulkan::Headers ${CMAKE_DL_LIBS}) # a static Android program does not get libdl by itself
         add_library(eng_vma INTERFACE)
         target_include_directories(eng_vma SYSTEM INTERFACE "${vma_SOURCE_DIR}/include")
     endif()
