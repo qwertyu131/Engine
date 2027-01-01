@@ -22,6 +22,7 @@ const DATA = [ // [on the server, in the memory file system]
 ];
 const GROUPS = ['Shadow', 'Lighting', 'PostProcess', 'Texture', 'Effects', 'AntiAliasing', 'Resolution']; // scalability
 const STAGES = ['Decoding images', 'Reading geometry', 'Uploading textures', 'Filtering the environment', 'Linking shader programs'];
+const ADAPTER_SECONDS = 10; // for the answer to requestAdapter()
 const USER_INI = '/user/Engine.ini', STORE = 'engine-viewer.ini';
 
 const state = {
@@ -119,10 +120,17 @@ async function downloadModel(address) {
 
 async function hasWebGpu() {
   if (!navigator.gpu) return 'this browser has no WebGPU, or it is switched off';
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`the browser has not answered within ${ADAPTER_SECONDS} s`)), ADAPTER_SECONDS * 1000);
+  });
   try {
-    return await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }) ? null : 'the browser has no graphics device for it';
+    const adapter = await Promise.race([navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }), late]);
+    return adapter ? null : 'the browser has no graphics device for it';
   } catch (e) {
     return e.message;
+  } finally {
+    clearTimeout(timer);
   }
 }
 const hasWebGl2 = () => {
@@ -275,7 +283,7 @@ async function restart(reason) {
 
 // --- the loop ---------------------------------------------------------------------------------------------------------------
 
-let busy = false, before = 0;
+let busy = false, turns = 0, before = 0;
 
 // Firefox gives no more animation frames when the device is lost while a frame of it is on its way to the screen, so a timer
 // asks for the frame that finds the loss.
@@ -288,7 +296,7 @@ function tick(now) {
   before = now;
   if (busy || !state.running || document.hidden) return;
   busy = true;
-  turn(now).catch(fatal).finally(() => { busy = false; });
+  turn(now).catch(fatal).finally(() => { busy = false; ++turns; });
 }
 document.addEventListener('visibilitychange', () => { before = 0; });
 
@@ -477,7 +485,7 @@ async function start() {
 globalThis.viewer = {
   status: () => ({ ...state.status, error: state.error ?? state.status.error ?? null, backend: state.backend, running: state.running,
     loading: state.opening?.name ?? state.progress?.text ?? null, progress: state.progress, stages: state.stages, restarts: state.restarts,
-    longestFrameMs: state.longestFrameMs, longestGapMs: state.longestGapMs, queued: jobs.length }),
+    longestFrameMs: state.longestFrameMs, longestGapMs: state.longestGapMs, queued: jobs.length, busy, turns }),
 };
 
 start().catch(fatal);

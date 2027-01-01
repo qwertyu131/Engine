@@ -3,9 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { answerFile, closeFirefox, guard, launchFirefox, serve } from '../../tools/webtest/launch.mjs';
+import { SOFTWARE } from '../../tools/webtest/probe.mjs';
+import { identify, judge } from '../../tools/webtest/run.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.join(HERE, '..', '..');
+const WEBTEST = path.join(REPO, 'tools', 'webtest');
+const MODE = 'headless-gpu-process';
 export const MODELS = path.join(REPO, 'tests', 'assets', 'glTF-Sample-Assets', 'Models');
 const SCALE = Number(process.env.ENG_TEST_TIMEOUT_SCALE || 1);
 
@@ -25,23 +29,36 @@ export async function within(seconds, what, promise) {
 }
 
 export class Viewer {
-  // One Firefox and one server. Always close().
-  static async start({ prefs = {}, routes = {} } = {}) {
+  // One Firefox and one server. Always close(). It fails without a graphics device and with a software renderer; `without`: the
+  // browser has no device for BACKEND on purpose.
+  static async start({ prefs = {}, without = false } = {}) {
     const v = new Viewer();
-    v.server = await serve(SITE, { '/': () => answerFile(SITE, 'index.html'), '/models/': (_, name) => answerFile(MODELS, name), ...routes });
+    v.server = await serve(SITE, { '/': () => answerFile(SITE, 'index.html'), '/models/': (_, name) => answerFile(MODELS, name),
+      '/identity.html': () => ({ type: 'text/html', body: '' }), '/harness.js': () => answerFile(WEBTEST, 'harness.js') });
     try {
-      v.firefox = await launchFirefox({ mode: 'headless-gpu-process', prefs });
+      v.firefox = await launchFirefox({ mode: MODE, prefs });
+      const call = guard(v.firefox.browser, 'the test');
+      v.guarded = (promise) => within(300, 'an answer of the page', call(promise, new Promise(() => {})));
+      if (!without) await v.identify();
     } catch (e) {
-      await v.server.close();
+      await v.close();
       throw e;
     }
-    const call = guard(v.firefox.browser, 'the test');
-    v.guarded = (promise) => within(300, 'an answer of the page', call(promise, new Promise(() => {})));
     return v;
   }
   async close() {
-    await closeFirefox(this.firefox.browser);
+    if (this.firefox) await closeFirefox(this.firefox.browser);
     await this.server.close();
+  }
+  // this.hardware: what the numbers and the results of this browser stand for. One line of it is printed.
+  async identify() {
+    await this.open('/identity.html');
+    const { firefox, mode, backend, renderer, isFallbackAdapter } =
+      await this.guarded(identify(this.page, this.firefox, MODE, BACKEND));
+    this.hardware = { firefox, mode, backend, renderer, isFallbackAdapter };
+    console.log(`web: ${JSON.stringify(this.hardware)}`);
+    const reason = judge(BACKEND, this.hardware) ?? (SOFTWARE.test(renderer) ? `software renderer: ${renderer}` : null);
+    if (reason) throw new Error(`no hardware adapter for ${BACKEND}: ${reason}`);
   }
 
   // A new page; the old one is closed. `before`: a function that runs in the page before its scripts.
@@ -54,7 +71,7 @@ export class Viewer {
     page.on('pageerror', (e) => this.console.push(`pageerror: ${e.message}`));
     await page.setViewport({ width, height });
     if (before) await page.evaluateOnNewDocument(before);
-    await page.goto(this.server.url + address, { waitUntil: 'load' });
+    await page.goto(this.server.url + address, { waitUntil: 'load', timeout: 60000 * SCALE });
   }
   eval(f, ...args) { return this.guarded(this.page.evaluate(f, ...args)); }
   status() { return this.eval(() => globalThis.viewer?.status() ?? {}); }
@@ -68,6 +85,11 @@ export class Viewer {
       if (Date.now() > end) throw new Error(`${what}: not within ${seconds * SCALE} s; status ${JSON.stringify(s)}\n${this.console.slice(-20).join('\n')}`);
       await new Promise((resolve) => { setTimeout(resolve, 50); });
     }
+  }
+  // The status after `n` more turns of the page's loop: the program has read every event that was sent before, and has drawn it.
+  async turns(n = 3) {
+    const { turns } = await this.status();
+    return this.until(`${n} turns`, (s) => s.turns >= turns + n);
   }
   // The same, once the camera stands still: a gesture is several events.
   settled(what, f) {

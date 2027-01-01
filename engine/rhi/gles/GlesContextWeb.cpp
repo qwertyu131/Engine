@@ -22,16 +22,22 @@ EM_JS(void, eng_gles_make_canvas, (), {
     }
 });
 // The browser links in its GPU process, and a question about the program stops the thread of the page until that is done: 3 to
-// 15 s for the large ones. A fence behind the link says when the answer is there, and the page lives meanwhile (JSPI).
+// 15 s for the large ones. A fence behind the link says when the answer is there, and the page lives meanwhile (JSPI). Not in a
+// hidden page: nobody waits for an answer of it, and the browser slows its timers down to one per second and less.
 EM_ASYNC_JS(void, eng_gles_link_done, (), {
+    if (document.hidden) return;
     const gl = GLctx;
     const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (!fence) return; // the context is lost
     gl.flush();
     const start = performance.now();
+    let hide;
+    const hidden = new Promise((resolve) => { hide = resolve; });
+    document.addEventListener("visibilitychange", hide);
     do {
-        await new Promise((resolve) => { setTimeout(resolve, 1); }); // the state of a fence changes between two tasks only
-    } while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && !gl.isContextLost() && performance.now() - start < 120000);
+        await Promise.race([hidden, new Promise((resolve) => { setTimeout(resolve, 1); })]); // the state of a fence changes between two tasks only
+    } while (!document.hidden && gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && !gl.isContextLost() && performance.now() - start < 120000);
+    document.removeEventListener("visibilitychange", hide);
     gl.deleteSync(fence);
 });
 EM_JS(void, eng_gles_drop_canvas, (), { delete specialHTMLTargets["!engine-gles"]; });

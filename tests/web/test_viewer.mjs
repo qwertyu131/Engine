@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import { SOFTWARE } from '../../tools/webtest/probe.mjs';
 import { BACKEND, difference, MODELS, TOUCH, Viewer } from './viewer_page.mjs';
 
 const OTHER = BACKEND === 'webgpu' ? 'webgl2' : 'webgpu';
@@ -19,6 +20,12 @@ const BOX = ['BoxTextured.gltf', 'BoxTextured0.bin', 'CesiumLogoFlat.png'].map((
 const CUBE = 'AnimatedMorphCube/glTF-Binary/AnimatedMorphCube.glb'; // animated, and small
 const near = (a, b, tolerance = 1e-3) => Math.abs(a - b) <= tolerance;
 const clean = (s) => { assert.equal(s.error, null); assert.equal(s.validationMessages, 0); };
+
+describe(`the graphics device of these tests, ${BACKEND}`, () => {
+  const refused = (prefs, reason) => assert.rejects(Viewer.start({ prefs }), reason);
+  test('none', () => refused(BACKEND === 'webgpu' ? { 'dom.webgpu.enabled': false } : { 'webgl.disabled': true }, /no hardware adapter for/));
+  test('a software renderer', () => refused({ 'webgl.angle.force-warp': true }, /software renderer: .*Basic Render/));
+});
 
 describe(`desktop, ${BACKEND}`, () => {
   let v;
@@ -35,6 +42,7 @@ describe(`desktop, ${BACKEND}`, () => {
     assert.equal(s.backend, BACKEND);
     assert.equal(s.tier, BACKEND === 'webgpu' ? 1 : 0);
     assert.ok(s.adapter);
+    assert.doesNotMatch(s.adapter, SOFTWARE);
     assert.ok(s.fps > 0);
     assert.ok(s.features.some((f) => f.name === 'core PBR' && f.state === 'on'), JSON.stringify(s.features));
     for (const stage of ['Downloading DamagedHelmet.glb', 'Decoding images', 'Uploading textures', 'Filtering the environment', 'Linking shader programs']) {
@@ -50,8 +58,7 @@ describe(`desktop, ${BACKEND}`, () => {
 
   test('a still picture costs no frames, and a hidden page none at all', async () => {
     const still = await v.still();
-    await new Promise((resolve) => { setTimeout(resolve, 500); });
-    assert.equal((await v.status()).frames, still.frames);
+    assert.equal((await v.turns(30)).frames, still.frames);
     await v.drop([CUBE]);
     await v.shows('AnimatedMorphCube.glb');
     const moving = (await v.status()).frames;
@@ -61,8 +68,7 @@ describe(`desktop, ${BACKEND}`, () => {
       document.dispatchEvent(new Event('visibilitychange'));
     }, hidden);
     await hide(true);
-    await new Promise((resolve) => { setTimeout(resolve, 300); }); // the frame that was on its way
-    const hidden = (await v.status()).frames;
+    const hidden = (await v.until('ends the frame that was on its way', (s) => !s.busy)).frames;
     await new Promise((resolve) => { setTimeout(resolve, 500); });
     assert.equal((await v.status()).frames, hidden);
     await hide(false);
@@ -151,8 +157,7 @@ describe(`desktop, ${BACKEND}`, () => {
     await mouse.up();
     const c3 = (await v.settled('turns', (s) => s.camera.pitch !== 0)).camera;
     await mouse.move(cx + 40, cy, { steps: 2 });
-    await new Promise((resolve) => { setTimeout(resolve, 300); });
-    assert.ok(near((await camera()).yaw, c3.yaw), 'the button is up');
+    assert.ok(near((await v.turns()).camera.yaw, c3.yaw), 'the button is up');
   });
 
   test('keyboard: every action, and labels', async () => {
@@ -216,9 +221,9 @@ describe(`desktop, ${BACKEND}`, () => {
     const yaw = (await camera()).yaw;
     const press = async (key) => { // ImGui needs the press and the release in frames of their own
       await keyboard.down(key);
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
+      await v.turns();
       await keyboard.up(key);
-      await new Promise((resolve) => { setTimeout(resolve, 150); });
+      await v.turns();
     };
     for (const key of ['ArrowDown', 'ArrowUp', 'Enter', 'ArrowDown', 'Enter']) await press(key);
     const s = await v.until('chooses the second section', (x) => x.panel.section !== 'Asset');
@@ -229,21 +234,76 @@ describe(`desktop, ${BACKEND}`, () => {
   });
 
   test('addresses that are refused', async () => {
+    const ready = () => v.until('has nothing left to do', (s) => !s.loading && !s.queued && !s.busy); // the next address ends this page
     await v.open(`${START}&model=https://example.org/a.glb`);
     assert.match((await v.until('refuses', (s) => s.running && s.error)).error, /must come from this site/);
+    await ready();
     await v.open(`${START}&model=models/none.glb`);
     assert.match((await v.until('refuses', (s) => s.running && s.error)).error, /none\.glb: the server answered 404/);
     assert.match(await v.text('empty'), /No model yet/);
+    await ready();
     await v.open('/?backend=opengl');
     assert.match((await v.until('refuses', (s) => s.error)).error, /Unknown backend "opengl"/);
+    await ready();
     await v.open(`/?backend=${OTHER}`); // this site has one backend
     await v.until('refuses', (s) => /was built without it/.test(s.error ?? ''));
     assert.equal(await v.text('message-action'), `Use ${TITLE[BACKEND]}`);
     await v.page.click('#message-action');
     await v.until('starts', (s) => s.backend === BACKEND && s.running);
+    await ready();
     await v.open('/');
     await v.until('chooses', (s) => s.backend === BACKEND && s.running);
   });
+
+  test('a browser that never answers the request for a WebGPU adapter', async () => {
+    const before = () => { GPU.prototype.requestAdapter = () => new Promise(() => {}); };
+    await v.open('/', { before });
+    if (BACKEND === 'webgl2') { // auto goes on
+      assert.equal((await v.until('takes WebGL2', (s) => s.running)).error, null);
+      await v.idle();
+    } else {
+      assert.match((await v.until('refuses', (s) => s.error)).error,
+        /^WebGPU is not available: the browser has not answered within \d+ s\. WebGL2 is not available: this site was built without it\.$/);
+    }
+    await v.open('/?backend=webgpu', { before });
+    assert.match((await v.until('refuses', (s) => s.error)).error, /^WebGPU is not available: the browser has not answered within \d+ s\.$/);
+    assert.match(await v.text('message-text'), /has not answered/);
+    assert.equal(await v.text('message-action'), 'Use WebGL2');
+    assert.equal(await v.text('loading'), null);
+  });
+
+  if (BACKEND === 'webgl2') {
+    test('a page that gets hidden while a program is linked does not wait for a timer', async () => {
+      await v.open(START, { before: () => {
+        const link = globalThis.link = { open: false, hidden: 0, timers: 0 };
+        const hide = (h) => {
+          Object.defineProperty(document, 'hidden', { value: h, configurable: true });
+          document.dispatchEvent(new Event('visibilitychange'));
+        };
+        link.hide = hide;
+        const gl = WebGL2RenderingContext.prototype, { linkProgram, getProgramParameter } = gl;
+        gl.linkProgram = function (...a) { link.open = true; link.hidden += document.hidden; return linkProgram.apply(this, a); };
+        gl.getProgramParameter = function (...a) { link.open = false; return getProgramParameter.apply(this, a); };
+        const timer = globalThis.setTimeout;
+        globalThis.setTimeout = (f, ms, ...a) => {
+          if (!link.open || !link.armed || ms > 100) return timer(f, ms, ...a);
+          ++link.timers; // the first one: the page is hidden while it waits, and Firefox slows the timers of a hidden page
+          timer(() => { if (!document.hidden) hide(true); }, 10);
+          return timer(f, 30000, ...a);
+        };
+      } });
+      await v.idle();
+      await v.eval(() => { globalThis.link.armed = true; });
+      await v.drop([HELMET]);
+      const s = await v.until('loads in a hidden page', (x) => x.model === 'DamagedHelmet.glb' && !x.loading, 240);
+      assert.equal(s.error, null);
+      const link = await v.eval(() => globalThis.link);
+      assert.equal(link.timers, 1);
+      assert.ok(link.hidden > 0, 'no program was linked in the hidden page');
+      await v.eval(() => { globalThis.link.hide(false); });
+      clean(await v.until('goes on', (x) => x.frames > s.frames + 5));
+    });
+  }
 
   test('a lost device: a message, one new start with the model and the camera, then a button', async () => {
     const lose = () => v.eval(() => globalThis.loseDevice());
@@ -362,7 +422,7 @@ describe(`touch, ${BACKEND}`, () => {
     const b = await v.box('canvas');
     const scale = s.size[1] / b.height;
     const top = b.y + s.panel.image[1] / scale;
-    const tap = async (y) => { await v.page.touchscreen.tap(b.x + b.width / 2, y); await new Promise((resolve) => { setTimeout(resolve, 400); }); };
+    const tap = async (y) => { await v.page.touchscreen.tap(b.x + b.width / 2, y); await v.turns(20); };
     await tap(top + 32); // the list of sections
     await v.picture('phone-list');
     await tap(b.y + b.height - 32); // its last entry
@@ -371,8 +431,7 @@ describe(`touch, ${BACKEND}`, () => {
     const finger = await v.page.touchscreen.touchStart(b.x + 100, b.y + b.height - 60);
     for (let i = 1; i <= 4; ++i) await finger.move(b.x + 100, b.y + b.height - 60 - 30 * i);
     await finger.end();
-    await new Promise((resolve) => { setTimeout(resolve, 400); });
-    assert.deepEqual((await v.status()).camera, camera); // a finger on the panel does not turn the model
+    assert.deepEqual((await v.turns(20)).camera, camera); // a finger on the panel does not turn the model
     await v.picture('phone-scrolled');
     // The free part still turns it.
     const image = await v.page.touchscreen.touchStart(b.x + 100, b.y + 100);
@@ -400,7 +459,7 @@ describe(`touch, ${BACKEND}`, () => {
 
 describe(`without ${TITLE[BACKEND]}`, () => {
   let v;
-  before(async () => { v = await Viewer.start({ prefs: BACKEND === 'webgpu' ? { 'dom.webgpu.enabled': false } : { 'webgl.disabled': true } }); });
+  before(async () => { v = await Viewer.start({ prefs: BACKEND === 'webgpu' ? { 'dom.webgpu.enabled': false } : { 'webgl.disabled': true }, without: true }); });
   after(() => v?.close());
 
   test('the page says so and offers the other one', async () => {
