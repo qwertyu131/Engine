@@ -8,7 +8,7 @@ F8 Task 7) with shaderc, exactly as scripts/compile_shaders.py does, into a temp
     default : writes them to <dest>/pbr.<key>.<entry>.metal (stale *.metal files removed);
     --check : compares them byte for byte with the committed files; any missing, extra or different file
               -> exit 1 with the file names (the macOS job would otherwise validate stale MSL).
-The macOS job (.github/workflows/ci.yml, job macos-metal) runs scripts/check_metal.py on <dest>, so it
+The job cpu of .github/workflows/metal.yml runs scripts/check_metal.py on <dest>, so it
 needs no Windows tool.
 
 Exit codes: 0 ok, 1 check mismatch or compile failure, 2 usage error / shaderc not found.

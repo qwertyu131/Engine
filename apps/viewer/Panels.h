@@ -72,6 +72,10 @@ struct DebugUi {
     bool materialTabShown = false;
     // Frame (plan F8 Task 13): the render size, output size and graph passes last logged; empty while the tab is hidden.
     std::array<uint32_t, 5> frameTabLogged{};
+    // Its upscaler section (plan F9 Task 10): the lines last logged, empty while it is closed; the button "Check DLSS" was
+    // clicked: the next frame asks for every upscaler.
+    std::vector<std::string> upscalerLogged;
+    bool checkUpscalers = false;
     bool variantListOpen = false;
     // Audio (plan F17 Task 17): draws the tab. Empty = no tab, so that the other tabs keep their places.
     std::function<void(Renderer&, SceneHandle)> audioTab;
@@ -88,9 +92,22 @@ struct DebugUi {
 // source; "<drawn> / <total> splats, <ms> ms CPU").
 // Plan F8 Task 13: Frame also has the post effects (r.TAA.Enable, r.Bloom.Quality, r.ScreenPercentage, r.AO.Mode; Console
 // source), the render size and the frame graph's passes, barriers and transient textures.
+// Plan F9 Task 10: a closed section "upscaler" under the post effects, with r.Upscaler.Mode, r.Upscaler.Quality and the five
+// upscalers, each with its state and its provider or the reason why it is off. Only the open section asks for them
+// (Renderer::upscalers starts the SDKs of AMD and Intel). DLSS is asked only by its button, or when the mode is DLSS or Auto,
+// because NVIDIA's driver then contacts NVIDIA (plan F9, decision D14). Logged when it changes:
+// "viewer: upscaler=<kind> render=<w>x<h>", "viewer: upscaler <name> | used | available | off | not checked | <text>" (one of the
+// four states) and "viewer: attribution shown: <text>".
 // Plan F16 Task 7: Interact, only for a scene with a valid behaviour graph (Renderer::hasInteractivity), so that the other
 // tabs keep their places. Plan F17 Task 17: Audio, the last one, only with DebugUi::audioTab.
 void drawPanels(Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui, Interact& interact);
+
+// NVIDIA's licence asks an application that uses DLSS for this (docs/upscaler-sdks.md). Shown while DLSS is in use.
+inline constexpr const char* kDlssAttribution =
+    "NVIDIA DLSS, from the NVIDIA RTX SDKs. NVIDIA and NVIDIA RTX are trademarks of NVIDIA Corporation.";
+
+// Plan F9 Task 10: the row "upscaler" of the capability table of `scene`: the provider and the quality, or why there is none.
+FeatureStatus upscalerRow(const Renderer& renderer, SceneHandle scene);
 
 // Plan F3 Task 8: panels of the loaded scene, along the right edge of a `windowWidth` wide window (so the probes of the
 // viewer tests, the window centre and the bottom-right corner, stay clear):

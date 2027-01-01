@@ -3,8 +3,9 @@
 Mechanical check, two parts:
   - includes: every #include of apps/** names a standard header, an existing public header <engine/...>, Dear ImGui
     (<imgui.h>, the facade's debug UI), nlohmann/json (JSON files, plan F16 Tasks 6 and 7), an app-local header (or one of
-    apps/common, plan F7 Task 8; for apps/android also one of apps/viewer, whose panels it draws, plan F11 Task 8), a
-    tools/golden header (PNG / UTF-8 helpers of the test tooling), engine/compat/FromChars.h or a system header of PLATFORM; never an
+    apps/common, plan F7 Task 8; for apps/android and apps/web also one of apps/viewer, whose panels they draw, plan F11
+    Task 8 and plan F10 Task 16), a tools/golden header (PNG / UTF-8 helpers of the test tooling),
+    engine/compat/FromChars.h, a system header of PLATFORM or what THIRD_PARTY_OF names for this file; never an
     engine-internal path (core/, rhi/, asset/, scene/, renderer/, platform/, ui/) or a moved built-in scene header. The
     RHI's pipeline, bind-group and command types (engine/rhi/RhiTypes.h, plan F7 Task 9) are internal: no app and no public
     header includes them;
@@ -33,8 +34,9 @@ FRAMEWORKS = {"Cocoa/Cocoa.h", "Foundation/Foundation.h", "Metal/Metal.h", "Quar
               "UIKit/UIKit.h"}  # for .mm files
 ANDROID_SYSTEM = {"android/asset_manager.h", "android/log.h", "android/looper.h", "sys/system_properties.h"}  # the NDK (plan F11 Task 7)
 THIRD_PARTY_OF = {"viewer/HostPosix.cpp": {"xcb/xcb.h"},  # for one file of apps/ only (plan F12 Task 9)
-                  "android/main.cpp": ANDROID_SYSTEM}
-APP_LOCAL = {"android": ("viewer",)}  # the other apps whose headers an app may use; they are checked like its own
+                  "android/main.cpp": ANDROID_SYSTEM,
+                  "web/main.cpp": {"emscripten/em_js.h", "emscripten/emscripten.h"}}  # plan F10 Task 16
+APP_LOCAL = {"android": ("viewer",), "web": ("viewer",)}  # the other apps whose headers an app may use; they are checked like its own
 # tools/golden (test tooling, not the engine); engine/compat (standard library gaps without engine types, plan F13 Task 3)
 SHARED_TOOLS = {"Compare.h", "Image.h", "Utf8.h", "FromChars.h"}
 

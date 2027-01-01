@@ -11,7 +11,8 @@ add_library(engine STATIC
     core/JobSystem.cpp
     core/Log.h
     core/Log.cpp
-    core/ParallelFor.h)
+    core/ParallelFor.h
+    core/Progress.h)
 add_library(engine::engine ALIAS engine)
 
 # Public facade headers (include/engine, spec K-D, plan F3 Task 4) + the engine-internal tree.
@@ -44,6 +45,9 @@ endif()
 
 # RHI (plan F2 Task 2): separate target, C++23 (std::expected in the pinned interface).
 add_subdirectory(rhi)
+
+# Upscaler contract, resolver and SDK adapters (plan F9 Task 3): knows only the RHI.
+add_subdirectory(upscale)
 
 # glTF loader (plan F3 Task 2): separate target, C++23, no GPU types.
 add_subdirectory(asset)

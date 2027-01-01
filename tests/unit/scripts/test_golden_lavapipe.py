@@ -10,6 +10,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import re
 import struct
 import sys
 import tempfile
@@ -74,6 +75,18 @@ class RulesTest(unittest.TestCase):
                           "f08:sg.0.vulkan", "f08:sg.1.vulkan", "f08:sg.2.vulkan", "f08:sg.3.vulkan", "f08:sg.4.vulkan"})
         gl.run_golden.load_adapter_overrides(gl.RULES["vulkan"])
 
+    def test_the_effects_scenes_do_not_use_the_filter_of_the_nvidia_driver(self):
+        """Plan F12 Task 11a-2: sg.1 to sg.4 are compared with their common references. Task 12: sg.0 is rendered without the
+        filter, on both adapters."""
+        other = {k: o["ref"] for k, o in RULES["overrides"].items() if "ref" in o}
+        self.assertEqual(other, {"f08:sg.0.vulkan": "../f12/anisotropy/sg.0.vulkan.a1.png",
+                                 **{f"f08:sg.{n}.vulkan": f"../ref/f08/sg.{n}.png" for n in range(1, 5)}})
+        cases = {c["name"]: c for c in gl.backend_cases("f08", "vulkan")}
+        for n in range(5):
+            self.assertEqual(cases[f"sg.{n}.vulkan"]["ref"], f"../ref/f08/sg.{n}.vulkan.png")
+        self.assertEqual({k: o["cvars"] for k, o in RULES["overrides"].items() if "cvars" in o},
+                         {"f08:sg.0.vulkan": ["r.Texture.MaxAnisotropy=1"]})
+
 
 class MetalTest(unittest.TestCase):
     """Plan F13 Task 8: --backend metal."""
@@ -95,17 +108,16 @@ class MetalTest(unittest.TestCase):
         parts = [gl.phase_part("f08", f"{k}/2", "metal") for k in (1, 2)]
         self.assertEqual(sorted(sum(parts, [])), sorted(c["name"] for c in gl.backend_cases("f08", "metal")))
 
-    def test_the_effects_scenes_do_not_use_the_filter_of_the_nvidia_driver(self):
-        """Plan F12 Task 11a-2: sg.1 to sg.4 are compared with their common references. Task 12: sg.0 is rendered without the
-        filter, on both adapters."""
-        other = {k: o["ref"] for k, o in RULES["overrides"].items() if "ref" in o}
-        self.assertEqual(other, {"f08:sg.0.vulkan": "../f12/anisotropy/sg.0.vulkan.a1.png",
-                                 **{f"f08:sg.{n}.vulkan": f"../ref/f08/sg.{n}.png" for n in range(1, 5)}})
-        cases = {c["name"]: c for c in gl.backend_cases("f08", "vulkan")}
-        for n in range(5):
-            self.assertEqual(cases[f"sg.{n}.vulkan"]["ref"], f"../ref/f08/sg.{n}.vulkan.png")
-        self.assertEqual({k: o["cvars"] for k, o in RULES["overrides"].items() if "cvars" in o},
-                         {"f08:sg.0.vulkan": ["r.Texture.MaxAnisotropy=1"]})
+    def test_an_override_with_larger_differences_names_its_measured_cause(self):
+        """Plan F13 Task 10b: ignoreOneStep hides only one-step differences, so the other pixels need a cause."""
+        overrides = json.loads(gl.RULES["metal"].read_text(encoding="utf-8"))["overrides"]
+        larger = {}
+        for case, o in overrides.items():
+            if o.get("ignoreOneStep") and (m := re.search(r"(\d+) of \d+ pixels differ by more than 2", o["thresholdReason"])):
+                if int(m[1]):
+                    larger[case] = o["thresholdReason"]
+        self.assertTrue(larger)
+        self.assertEqual([c for c, reason in larger.items() if not re.search(r"Cause: .*run \d{11}", reason)], [])
 
 
 class VerdictTest(unittest.TestCase):

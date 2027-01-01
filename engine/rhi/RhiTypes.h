@@ -144,6 +144,10 @@ struct SamplerDesc {
     // mipFilter Nearest with maxLod 0.25: level 0 only, and minFilter still applies (at 0 every sample would be a
     // magnification; the Vulkan specification gives the same recipe).
     float maxLod = kNoLodClamp;
+    // Plan F9 Task 2: added to the level of detail before the clamp, for upscalers (render size below output size: a
+    // negative bias keeps the detail). Clamped to the limit of the device. No effect on GLES and WebGPU, whose samplers
+    // have none, and on Metal before macOS 26 and iOS 26.
+    float mipLodBias = 0.0f;
 };
 
 // --- shaders --------------------------------------------------------------------------------------
@@ -316,7 +320,20 @@ struct SwapchainDesc {
 
 // --- command recording ----------------------------------------------------------------------------
 
-enum class ResourceState : uint8_t { Undefined, RenderTarget, DepthWrite, ShaderRead, CopySrc, CopyDst, Present };
+enum class ResourceState : uint8_t {
+    Undefined,
+    RenderTarget,
+    DepthWrite,
+    ShaderRead,
+    CopySrc,
+    CopyDst,
+    Present,
+    // Plan F9 Task 2: the states foreign code (Foreign.h) expects of its textures. RHI bind groups need ShaderRead.
+    ComputeRead,  // D3D12 NON_PIXEL_SHADER_RESOURCE alone; Vulkan SHADER_READ_ONLY_OPTIMAL (depth too), compute stage,
+                  // sampled read
+    ComputeWrite, // D3D12 UNORDERED_ACCESS; Vulkan GENERAL, compute stage, storage read and write. The texture needs
+                  // TextureUsage::Storage; ComputeWrite -> ComputeWrite orders two writers
+};
 
 struct TextureBarrier {
     TextureHandle texture;

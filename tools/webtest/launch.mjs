@@ -69,7 +69,8 @@ async function loadPuppeteer() {
 // Left of and above every real monitor.
 const OFFSCREEN = { left: -20000, top: -20000, width: 800, height: 800 };
 
-// prefs, env: added to those of the mode (plan F17 Task 13: the fake microphone of the audio tests).
+// prefs, env: added to those of the mode (plan F17 Task 13: the fake microphone of the audio tests;
+// tests/web/viewer_page.mjs: a touch screen).
 // { browser, mode, version, pid, window }. pid: the process that was started (the Firefox launcher; its child is the
 // browser). window: null when headless, else the bounds that Firefox reports after the move.
 export async function launchFirefox({ mode, exe, prefs = {}, env = {} }) {

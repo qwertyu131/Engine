@@ -96,6 +96,9 @@ struct FrameParams {
     // is without it, and so are the shadows and the motion vectors.
     std::array<float, 2> jitterPixels{};
     float deltaSeconds = 0.0f; // from the frame before, by the animation time (UpscalerInputs)
+    // Plan F9 Task 8, for UpscalerInputs too: the camera has no far plane (`zfar` is a stand-in), the time of the frame.
+    bool infiniteFar = false;
+    float frameMs = 0.0f;
     // Set = keep the colour before the first BLEND, transmissive or splat draw (ModelRenderer::opaqueColor()). Adds a pass
     // that copies its argument, the colour target, and returns the copy; called when such a draw exists.
     std::function<Result<FgTexture>(FgTexture)> copyColor;
@@ -216,6 +219,9 @@ public:
     std::vector<DeformPlan> deformPlans() const;
     // Plan F6 Task 2 review: the anisotropy the scene's samplers were built with (the "texture anisotropy" row).
     uint32_t samplerAnisotropy() const;
+    // Plan F9 Task 8: the mip bias of the material textures in the main pass and in the motion vectors, not in the shadow
+    // maps. Before the passes of a frame are added; a new value makes new samplers and bind groups. 0 at first.
+    Result<void> setMipBias(float bias);
     // Plan F5 Task 3: the pipeline rebuild keeps the scene's state: the active set, the layers and the lights (asset
     // and added, with their enabled flags) of `old`; the next update() re-poses.
     // Plan F6 Task 8: the KHR_materials_variants selection is an input of create() (the draw keys, material groups,
@@ -278,6 +284,7 @@ private:
     PermutationKey keyOf(const DrawItem& item) const;
     PermutationKey shadowKeyOf(const DrawItem& item) const;
     Result<const Permutation*> permutation(const PermutationKey& key);
+    static PipelineKey pipelineKey(const DrawItem& item, rhi::Format color);
     Result<const Pipeline*> pipeline(const DrawItem& item, rhi::Format color);
     // Plan F6 Task 7: the draw is transmissive (TRANS group kept and the material's kExtTransmission bit).
     static bool transmissive(const DrawItem& item);
@@ -350,6 +357,9 @@ private:
     InstanceBuffers mainInstances_, shadowInstances_, opaqueShadowInstances_; // plan F8 Task 7
     std::map<uint8_t, Permutation> permutations_; // by FeatureGroup bits (plan F6 Task 3)
     std::map<PipelineKey, Pipeline> pipelines_;
+    // Plan F10 Task 16: for the progress of a frame that makes pipelines. The function is set while a frame prepares its draws.
+    std::function<size_t()> missingPipelines_;
+    size_t programsDone_ = 0, programsTotal_ = 0;
     BackgroundPass background_;
     BackgroundPass hdrBackground_; // plan F8 Task 3: into RGBA16_FLOAT, made on the first frame with linearOutput
     bool hdrBackgroundReady_ = false;

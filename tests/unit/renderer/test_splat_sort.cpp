@@ -173,8 +173,7 @@ int main(int argc, char** argv) {
             args.push_back(argv[i]);
         }
     }
-    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d12" && backend != "metal" && backend != "webgpu" &&
-        backend != "gles-es320") {
+    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d12" && backend != "metal" && backend != "webgpu" && backend != "gles-es320") {
         std::printf("usage: renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|metal|webgpu|gles-es320 [doctest options]\n");
         return 2;
     }

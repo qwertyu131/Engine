@@ -2,7 +2,7 @@
 
 Run: python -m unittest discover tests
 The real freshness check is ctest `shaderc.msl_artifacts_fresh` (needs the built shaderc); the real
-`xcrun metal` run is the macOS CI job `macos-metal`.
+`xcrun metal` run is a step of the job `cpu` of metal.yml.
 """
 from __future__ import annotations
 

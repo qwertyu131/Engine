@@ -17,7 +17,8 @@ reopen        a new activity takes the place of the old one in the same process
 --quick       only start
 --model       the file for `open` and `intent`; without it those checks are left out
 Every check prints one line. After each the engine's log must hold no failure and no validation message, and the system no crash.
-Pictures go to --out; small copies of them are printed as base64, to be looked at where only the log can be read.
+Pictures go to --out; small copies of them are printed as base64, to be looked at where only the log can be read. On GitHub the two
+of the tablet are also annotations ("picture <run> <name> <part>/<parts> of <size>"; the parts joined are the base64 of a PNG), which need no login.
 Needs `adb root`: two fingers are written to the touch screen's device. Exit code: 0 all passed, 1 not, 2 usage.
 """
 import argparse
@@ -392,6 +393,14 @@ class Phone:
                 return
             last = now
 
+    def resize(self, command, width, height):
+        """Runs a command that changes the screen, and waits until the app says that it has drawn in the new size: a line more than
+        before the command, because the log still has those of an earlier time in this size."""
+        before = self.log().count(f"of {width}x{height}")
+        self.sh(command)
+        self.wait(f"of {width}x{height}", before + 1)
+        self.settle()
+
     def tap_target(self, name):
         last = None
         for _ in range(5):
@@ -634,37 +643,35 @@ def check_tablet(phone, o):
     pid, starts = phone.pid(), phone.log().count("viewer: first frame presented")
     before = phone.still("before-tablet")
     results = []
-
-    def resize(command, width, height):
-        n = phone.log().count(f"of {width}x{height}")
-        phone.sh(command)
-        phone.wait(f"of {width}x{height}", n + 1)
-        phone.settle()
-
+    reset = "settings put system user_rotation 0; wm size reset; wm density reset"
     try:
         dpi, w, h, part = tablet_screen(int(re.search(r"Physical size: (\d+)x", phone.sh("wm size"))[1]))
-        resize(f"wm density {dpi}; wm size {w}x{h}", w, h)
+        phone.resize(f"wm density {dpi}; wm size {w}x{h}", w, h)
         phone.panel(True)
-        results.append(picture_with_panel(phone, "tablet-upright")[1])
+        upright, text = picture_with_panel(phone, "tablet-upright")
+        results.append(text)
         phone.section("Capabilities")
         picture_with_panel(phone, "tablet-upright-capabilities")
         phone.turn(1)
         phone.wait(f"of {h}x{w}")
         phone.settle()
-        results.append(picture_with_panel(phone, "tablet-turned")[1])
+        turned, text = picture_with_panel(phone, "tablet-turned")
+        results.append(text)
         phone.section("Scalability")
         picture_with_panel(phone, "tablet-turned-scalability")
         phone.turn(0)
         phone.settle()
-        resize(f"wm size {part}x{h}", part, h)  # what is left of it in split screen
+        phone.resize(f"wm size {part}x{h}", part, h)  # what is left of it in split screen
         results.append(picture_with_panel(phone, "tablet-split")[1])
-        resize(f"wm size {w}x{h}", w, h)
+        phone.resize(f"wm size {w}x{h}", w, h)
         phone.section("Asset")
         phone.panel(False)
-    finally:
-        phone.sh("settings put system user_rotation 0; wm size reset; wm density reset", check=False)
-    phone.wait(f"of {before[0]}x{before[1]}", phone.log().count(f"of {before[0]}x{before[1]}"))
-    phone.settle()
+    except BaseException:
+        phone.sh(reset, check=False)
+        raise
+    phone.resize(reset, before[0], before[1])
+    show(f"{o.out.name} tablet-upright", upright)
+    show(f"{o.out.name} tablet-turned", turned)
     if phone.pid() != pid or phone.log().count("viewer: first frame presented") != starts or "viewer: closed" in phone.log():
         raise Failed(f"the app started again: process {pid} -> {phone.pid()}")
     d = difference(before, phone.still("after-tablet"))
@@ -772,6 +779,18 @@ def annotate(kind, title, text):
     if os.environ.get("GITHUB_ACTIONS"):
         text = text if len(text) < 3600 else text[:1200] + "\n...\n" + text[-2400:]
         print(f"::{kind} title={title}::" + text.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+
+
+def show(name, image, parts=4, size=3500):
+    """The picture in at most `parts` notices of GitHub, which shows ten per step: as large as it fits, with 16 steps per channel."""
+    for step in range(1, image[0] + 1):
+        w, h, px = smaller(image, image[0] // step)
+        text = base64.b64encode(png((w, h, px.translate(bytes(i // 16 * 17 for i in range(256)))))).decode()
+        if len(text) <= parts * size:
+            break
+    pieces = [text[i:i + size] for i in range(0, len(text), size)]
+    for i, piece in enumerate(pieces, 1):
+        annotate("notice", f"picture {name} {i}/{len(pieces)} of {image[0]}x{image[1]}", piece)
 
 
 def main(argv):

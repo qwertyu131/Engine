@@ -1,6 +1,7 @@
 #pragma once
-// Native window (spec §5.2 platform/): Win32 on Windows, X11 or Wayland on Linux, Cocoa on macOS, the app's window on Android. A host
-// may bring its own window instead: the renderer needs only its native handle (RendererDesc::window), Renderer::beginUi only InputEvents.
+// Native window (spec §5.2 platform/): Win32 on Windows, X11 or Wayland on Linux, Cocoa on macOS, the app's window on Android. A
+// host may bring its own window instead: the renderer needs only its native handle (RendererDesc::window), Renderer::beginUi only
+// InputEvents.
 //
 // Thread: the thread that created a Window makes every call on it and destroys it (the operating system delivers its messages
 // there); with a Renderer on it, that is the render thread. Destroy the Renderer (or call its finish()) before the Window.
@@ -43,6 +44,10 @@ struct WindowDesc {
     // Android: called inside pollEvents / waitEvents just before the system takes the window. Let go of it there
     // (Renderer::setWindow with a null handle): the system waits for the end of the call, not longer.
     std::function<void()> onWindowLost;
+    // The canvas of a web page: a CSS selector, also what nativeHandle() points to. Ignored by the other platforms. The page
+    // decides the size and the title: width, height, title, x and y are not used, setClientSize, minimize and restore do
+    // nothing, and a hidden page counts as minimised.
+    std::string canvas = "#canvas";
 };
 
 inline constexpr uint64_t kMarkedMouse = uint64_t{1} << 32; // Win32 uses the low 32 bits of a mouse message's wParam only

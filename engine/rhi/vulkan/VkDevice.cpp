@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstring>
 #include <format>
+#include <iterator>
 #include <mutex>
 #include <string_view>
 
@@ -97,6 +98,14 @@ void keepIcdLoaded() {
 }
 
 } // namespace
+
+const CreateRecord& createRecord(const IDevice& device) {
+    return static_cast<const VulkanDevice&>(device).created();
+}
+
+uint32_t fsrWarningCount(const IDevice& device) {
+    return static_cast<const VulkanDevice&>(device).fsrWarnings();
+}
 
 std::string vkResultString(VkResult r) {
     switch (r) {
@@ -222,7 +231,8 @@ Result<void> VulkanDevice::createInstance(const DeviceDesc& desc) {
     if (validation_) {
         ci.pNext = &messenger;
     }
-    const VkResult r = vkCreateInstance(&ci, nullptr, &instance_);
+    created_.layers.assign(layers.begin(), layers.end());
+    const VkResult r = createInstanceWithNeeds(ci); // VkForeign.cpp
     if (r == VK_ERROR_INCOMPATIBLE_DRIVER || r == VK_ERROR_INITIALIZATION_FAILED) {
         return std::unexpected(Error{kExitNoBackend, "vulkan: vkCreateInstance failed: " + vkResultString(r)});
     }
@@ -339,6 +349,7 @@ Result<void> VulkanDevice::pickPhysicalDevice(const DeviceDesc& desc) {
     caps_.adapterName = chosen->props.deviceName;
     caps_.vendorId = chosen->props.vendorID;
     caps_.software = chosen->props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
+    maxSamplerLodBias_ = chosen->props.limits.maxSamplerLodBias;
     minUniformOffsetAlignment_ = std::max<VkDeviceSize>(chosen->props.limits.minUniformBufferOffsetAlignment, 1);
     queryCaps(chosen->props);
     return {};
@@ -441,10 +452,11 @@ Result<void> VulkanDevice::createLogicalDevice() {
     qci.pQueuePriorities = &priority;
 
     std::vector<const char*> exts;
+    std::vector<VkExtensionProperties> avail;
     {
         uint32_t en = 0;
         vkEnumerateDeviceExtensionProperties(physical_, nullptr, &en, nullptr);
-        std::vector<VkExtensionProperties> avail(en);
+        avail.resize(en);
         vkEnumerateDeviceExtensionProperties(physical_, nullptr, &en, avail.data());
         swapchainExtension_ = surfaceSupport_.any() && hasExtension(avail, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
         if (swapchainExtension_) {
@@ -493,7 +505,7 @@ Result<void> VulkanDevice::createLogicalDevice() {
     ci.pQueueCreateInfos = &qci;
     ci.enabledExtensionCount = static_cast<uint32_t>(exts.size());
     ci.ppEnabledExtensionNames = exts.data();
-    if (const VkResult r = vkCreateDevice(physical_, &ci, nullptr, &device_); r != VK_SUCCESS) {
+    if (const VkResult r = createDeviceWithNeeds(ci, avail); r != VK_SUCCESS) { // VkForeign.cpp
         if (r == VK_ERROR_FEATURE_NOT_PRESENT || r == VK_ERROR_EXTENSION_NOT_PRESENT) {
             return std::unexpected(Error{kExitNoBackend, "vulkan: vkCreateDevice failed: " + vkResultString(r)});
         }
@@ -579,6 +591,7 @@ Result<void> VulkanDevice::init(const DeviceDesc& desc) {
         return std::unexpected(Error{kExitNoBackend, "vulkan: Vulkan loader not found (" + vkResultString(r) + ")"});
     }
     keepIcdLoaded();
+    takeNeeds(desc);
     if (auto r = createInstance(desc); !r) {
         return r;
     }
@@ -826,12 +839,17 @@ void VulkanDevice::destroy(Handle h) {
 }
 
 void VulkanDevice::runDeferred(bool all) {
-    auto it = std::stable_partition(deferred_.begin(), deferred_.end(),
-                                    [&](const auto& d) { return !all && d.first > completedSerial_; });
-    for (auto i = it; i != deferred_.end(); ++i) {
-        i->second();
-    }
-    deferred_.erase(it, deferred_.end());
+    do {
+        const auto it = std::stable_partition(deferred_.begin(), deferred_.end(),
+                                              [&](const auto& d) { return !all && d.first > completedSerial_; });
+        // Out of the list first: a release of foreign code may destroy objects and defer again.
+        std::vector<std::pair<uint64_t, std::function<void()>>> due(std::make_move_iterator(it),
+                                                                    std::make_move_iterator(deferred_.end()));
+        deferred_.erase(it, deferred_.end());
+        for (auto& d : due) {
+            d.second();
+        }
+    } while (all && !deferred_.empty());
 }
 
 // --- not yet (later plan tasks) ---------------------------------------------------------------------

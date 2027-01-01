@@ -140,7 +140,9 @@ eng::PickHit: float distance = 0.0f;
 [engine/LayerSpec.h]
 #include <engine/Renderer.h>
 #include <charconv>
+#include <clocale>
 #include <cmath>
+#include <cstdlib>
 #include <expected>
 #include <format>
 #include <string>
@@ -148,6 +150,9 @@ eng::PickHit: float distance = 0.0f;
 #include <system_error>
 #include <tuple>
 #include <vector>
+#if defined(__APPLE__)
+#include <xlocale.h>
+#endif
 eng: struct LayerSpec
 eng::LayerSpec: std::string anim;
 eng::LayerSpec: double time = 0.0;
@@ -155,12 +160,28 @@ eng::LayerSpec: float weight = 1.0f;
 eng::LayerSpec: bool loop = true;
 eng::LayerSpec: std::vector<std::string> roots, excludes;
 eng::layer_spec_detail: inline bool isIndex(std::string_view v);
+eng::layer_spec_detail: inline bool parseNumberFallback(std::string_view s, auto& v);
 eng: inline std::expected<LayerSpec, std::string> parseLayerSpec(std::string_view spec);
 eng: inline std::expected<AnimationLayer, std::string> resolveLayerSpec(const Renderer& renderer, SceneHandle scene, const LayerSpec& spec);
+[engine/Progress.h]
+#include <cstdint>
+#include <functional>
+eng: struct LoadProgress
+eng::LoadProgress: enum class Stage : uint8_t
+eng::LoadProgress::Stage: Images
+eng::LoadProgress::Stage: Geometry
+eng::LoadProgress::Stage: Textures
+eng::LoadProgress::Stage: Environment
+eng::LoadProgress::Stage: Programs
+eng::LoadProgress: Stage stage = Stage::Images;
+eng::LoadProgress: uint32_t done = 0;
+eng::LoadProgress: uint32_t total = 0;
+eng: using ProgressCallback = std::function<void(const LoadProgress&)>;
 [engine/Renderer.h]
 #include <engine/AssetHandle.h>
 #include <engine/Camera.h>
 #include <engine/Interactivity.h>
+#include <engine/Progress.h>
 #include <engine/Result.h>
 #include <engine/Scene.h>
 #include <engine/Settings.h>
@@ -171,6 +192,7 @@ eng: inline std::expected<AnimationLayer, std::string> resolveLayerSpec(const Re
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 eng::platform: class Window;
@@ -198,6 +220,15 @@ eng::RendererDesc: std::filesystem::path shaderDir;
 eng::RendererDesc: std::filesystem::path assetDir;
 eng::RendererDesc: int vulkanVersionCap = 0;
 eng::RendererDesc: int glesVersionCap = 0;
+eng::RendererDesc: bool prepareUpscalers = false;
+eng::RendererDesc: ProgressCallback onProgress;
+eng: struct UpscalerInfo
+eng::UpscalerInfo: std::string name;
+eng::UpscalerInfo: bool available = false;
+eng::UpscalerInfo: bool active = false;
+eng::UpscalerInfo: bool checked = true;
+eng::UpscalerInfo: std::string reason;
+eng::UpscalerInfo: std::string provider;
 eng: class Renderer
 eng::Renderer: static Result<std::unique_ptr<Renderer>> create(const RendererDesc& desc);
 eng::Renderer: ~Renderer();
@@ -224,6 +255,7 @@ eng::Renderer: void destroyScene(SceneHandle scene);
 eng::Renderer: void setActiveScene(SceneHandle scene);
 eng::Renderer: SceneInfo sceneInfo(SceneHandle scene) const;
 eng::Renderer: std::vector<FeatureStatus> capabilityTable(SceneHandle scene) const;
+eng::Renderer: std::vector<UpscalerInfo> upscalers(bool checkAll = false) const;
 eng::Renderer: void setCamera(const Camera& camera);
 eng::Renderer: Camera fitCamera(SceneHandle scene, float aspect) const;
 eng::Renderer: void setTime(double seconds);
@@ -449,6 +481,7 @@ eng::platform::WindowDesc: bool markedMouseOnly = false;
 eng::platform::WindowDesc: std::optional<rhi::WindowSystem> system;
 eng::platform::WindowDesc: void* nativeApp = nullptr;
 eng::platform::WindowDesc: std::function<void()> onWindowLost;
+eng::platform::WindowDesc: std::string canvas = "#canvas";
 eng::platform: inline constexpr uint64_t kMarkedMouse = uint64_t{1} << 32;
 eng::platform: enum class Key : uint8_t
 eng::platform::Key: None

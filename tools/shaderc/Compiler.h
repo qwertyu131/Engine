@@ -63,6 +63,11 @@ std::optional<std::string> hostTargetError(Target target);
 
 std::expected<CompileResult, std::string> compile(const CompileRequest& req, const ToolPaths& tools);
 
+// MSL text with the function pow in place of powr. SPIRV-Cross writes powr, which is NaN for a negative base. The other
+// targets compute pow(x, 2.0) of the shaders as x * x (KHR_materials_ior with ior 0 has the base -1), and Metal's pow gives
+// that value too. For a positive base the two agree. Only the whole word: an identifier such as `mypowr` stays.
+std::string replacePowr(std::string msl);
+
 // Writes <stem>.<entry>.<target>.<ext> and <stem>.<entry>.<target>.refl.json into outDir (created).
 std::expected<std::vector<std::filesystem::path>, std::string> writeOutputs(const CompileResult& r,
                                                                             const std::filesystem::path& outDir,

@@ -16,6 +16,10 @@ void MetalCommandList::begin(id<MTLCommandBuffer> commands) {
 void MetalCommandList::end() {
     endEncoder();
     commands_ = nil;
+    forget();
+}
+
+void MetalCommandList::forget() {
     pipeline_ = nullptr;
     pipelineChanged_ = false;
     groups_ = {};
@@ -146,7 +150,11 @@ void MetalCommandList::setScissor(const Rect& r) {
 
 bool MetalCommandList::checkDraw() {
     ENG_ASSERT_MSG(inRenderPass(), "a draw outside a render pass");
-    if (!pipeline_ || !pipeline_->render) {
+    if (!pipeline_) {
+        report("draw without a pipeline (setPipeline first); draw skipped");
+        return false;
+    }
+    if (!pipeline_->render) {
         report("draw without a graphics pipeline (setPipeline first); draw skipped");
         return false;
     }
@@ -230,7 +238,10 @@ void MetalCommandList::draw(uint32_t vertexCount, uint32_t instanceCount, uint32
         if (!checkDraw() || vertexCount == 0 || instanceCount == 0 || !applyDraw()) { // Metal takes no count of 0
             return;
         }
-        if (firstInstance == 0) { // the call below needs the family Apple3 or Mac2, which the simulator does not have
+        // The call with a base instance needs the family Apple3 ("Base vertex/instance drawing" in
+        // https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf; that Mac2 has it is assumed). The simulator reports no
+        // family above Apple2.
+        if (firstInstance == 0) {
             [render_ drawPrimitives:pipeline_->primitive vertexStart:firstVertex vertexCount:vertexCount instanceCount:instanceCount];
             return;
         }

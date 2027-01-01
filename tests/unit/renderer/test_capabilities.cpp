@@ -25,6 +25,8 @@
 #include "renderer/RenderSettings.h"
 #include "renderer/Splats.h"
 #include "settings/Scalability.h"
+#include "upscale/Resolve.h"
+#include "upscale/metalfx/MetalFxUpscaler.h"
 
 #include <engine/CVar.h>
 #include <engine/rhi/DeviceCaps.h>
@@ -247,7 +249,8 @@ TEST_CASE("expectation table: one check per (row, tier) at the default cvars (sp
         {"bloom", {S::On, S::On, S::On},
          {"quality 1: T0 budget", "r.Bloom.Quality: 3, 5 or 6 levels", "r.Bloom.Quality: 3, 5 or 6 levels"}},
         {"screen percentage", {S::On, S::On, S::On}, {"bilinear", "Catmull-Rom", "Catmull-Rom"}},
-        {"upscaler", {S::Off, S::Off, S::Off}, {"from F9", "from F9", "from F9"}},
+        {"upscaler", {S::Off, S::Off, S::Off}, // plan F9 Task 8
+         {"r.Upscaler.Mode = None", "r.Upscaler.Mode = None", "r.Upscaler.Mode = None"}},
         // Plan F6 Task 2: r.Texture.MaxAnisotropy default 8, docs/caps maxSamplerAnisotropy 16 at every tier.
         {"texture anisotropy", {S::On, S::On, S::On},
          {"8x, LINEAR mag + MIPMAP_LINEAR min", "8x, LINEAR mag + MIPMAP_LINEAR min",
@@ -876,6 +879,141 @@ TEST_CASE("screen percentage: the filter in use") {
     s.set("r.ScreenPercentage", "200");
     expectRow(resolveFull(caps().t0), "T0", "screen percentage", FeatureState::On, "box filter");
     expectRow(resolveFull(caps().t2), "T2", "screen percentage", FeatureState::On, "box filter");
+}
+
+// Plan F9 Task 8: the rows of r.Upscaler.Mode with an injected status, one per cell of the status table of the plan.
+TEST_CASE("capability: every cell of the status table") {
+    namespace up = eng::upscale;
+    using up::Kind;
+    using eng::rhi::Backend;
+    const char* const kNoExtensions = "the Vulkan device was created without the extensions of DLSS: set r.Upscaler.Mode before "
+                                      "the renderer is created";
+    const auto device = [](Backend b, int tier = 2, bool software = false) {
+        eng::rhi::DeviceCaps c = tier == 0 ? caps().t0 : caps().t2;
+        c.backend = b;
+        c.software = software;
+        return c;
+    };
+    struct Cell {
+        const char* mode;
+        eng::rhi::DeviceCaps caps;
+        Kind kind;
+        std::string status; // the reason of the provider; empty = it is available
+        FeatureState state;
+        std::string detail;
+    };
+    const auto on = FeatureState::On;
+    const auto off = FeatureState::Off;
+    std::vector<Cell> cells;
+    for (const Backend b : {Backend::D3D11, Backend::D3D12, Backend::Vulkan}) {
+        const bool d3d11 = b == Backend::D3D11;
+        cells.push_back({"FSR1", device(b), Kind::Fsr1, "", on, "FSR 1.0.2, Quality (1.5x)"});
+        cells.push_back({"MetalFX", device(b), Kind::MetalFx, "-", off, "MetalFX exists only on Apple platforms"});
+        // SDK present
+        cells.push_back(d3d11 ? Cell{"FSR", device(b), Kind::Fsr, "-", off, "the AMD FSR SDK 2.4 has no D3D11 backend"}
+                              : Cell{"FSR", device(b), Kind::Fsr, "", on, "made up 1.0, Quality (1.5x)"});
+        cells.push_back({"DLSS", device(b), Kind::Dlss, "", on, "made up 1.0, Quality (1.5x)"});
+        cells.push_back(d3d11 ? Cell{"XeSS", device(b), Kind::Xess, "-", off, "XeSS on D3D11 needs an Intel Arc GPU"}
+                              : Cell{"XeSS", device(b), Kind::Xess, "", on, "made up 1.0, Quality (1.5x)"});
+        // SDK absent, DLL absent, the GPU, the driver, the start
+        for (const std::string& why : {std::string("built without the NVIDIA DLSS SDK"), std::string("nvngx_dlss.dll not found next to the executable"),
+                                       std::string("DLSS needs an NVIDIA RTX GPU"), std::string("DLSS needs driver 528.02 or newer"),
+                                       std::string("DLSS failed to start: result -5")}) {
+            cells.push_back({"DLSS", device(b), Kind::Dlss, why, off, why});
+        }
+        if (!d3d11) {
+            cells.push_back({"FSR", device(b), Kind::Fsr, "built without the AMD FSR SDK", off, "built without the AMD FSR SDK"});
+            cells.push_back({"XeSS", device(b), Kind::Xess, "built without the Intel XeSS SDK", off, "built without the Intel XeSS SDK"});
+            for (const auto& [mode, kind] : {std::pair{"FSR", Kind::Fsr}, {"DLSS", Kind::Dlss}, {"XeSS", Kind::Xess}}) {
+                cells.push_back({mode, device(b, 2, true), kind, "-", off, "software rasterizer"});
+            }
+        }
+    }
+    cells.push_back({"FSR1", device(Backend::D3D11, 0), Kind::Fsr1, "", on, "FSR 1.0.2, Quality (1.5x)"});
+    cells.push_back({"DLSS", device(Backend::D3D11, 0), Kind::Dlss, "-", off, "DLSS needs feature level 11_0"});
+    cells.push_back({"DLSS", device(Backend::Vulkan), Kind::Dlss, kNoExtensions, off, kNoExtensions});
+    for (const Cell& c : cells) {
+        CAPTURE(c.mode);
+        CAPTURE(eng::rhi::toString(c.caps.backend));
+        CAPTURE(c.status);
+        CVarScope s;
+        s.set("r.Upscaler.Mode", c.mode);
+        up::StatusSet set;
+        set[size_t(Kind::Fsr1)] = {.available = true, .reason = "", .provider = up::kFsr1Provider};
+        up::Status& status = set[size_t(c.kind)];
+        if (c.status == "-") { // what the device alone rules out
+            status.reason = up::reason::unsupportedDevice(c.kind, c.caps);
+        } else if (c.kind != Kind::Fsr1) {
+            status = {.available = c.status.empty(), .reason = c.status, .provider = c.status.empty() ? "made up 1.0" : ""};
+        }
+        ResolveInput in{c.caps};
+        in.upscalers = &set;
+        expectRow(resolveCapabilities(in), "", "upscaler", c.state, c.detail);
+        // Without a renderer the same reason, where the device alone decides.
+        if (c.status == "-" || c.kind == Kind::Fsr1) {
+            expectRow(resolve(c.caps, nullptr), "", "upscaler", c.state, c.detail);
+        } else {
+            expectRow(resolve(c.caps, nullptr), "", "upscaler", off, "not checked");
+        }
+    }
+}
+
+// Plan F13 Task 11. The probe of Task 2: the device of the runners has the spatial scaler and not the temporal one.
+TEST_CASE("MetalFX: the rows on the paravirtual device") {
+    eng::upscale::StatusSet set;
+    ResolveInput in{loadCaps("metal-paravirtual.json")};
+    CVarScope s;
+    const std::string taa = row(resolveCapabilities(in), "TAA")->detail;
+    s.set("r.Upscaler.Mode", "MetalFX");
+    s.set("r.Upscaler.Quality", "Quality");
+    expectRow(resolveCapabilities(in), "", "upscaler", FeatureState::Off, "not checked"); // the caps alone do not say it
+    in.upscalers = &set;
+    const auto support = [&](bool spatial, bool temporal) {
+        set[size_t(eng::upscale::Kind::MetalFx)] = eng::upscale::metalFxStatus({true, spatial, temporal, in.caps.adapterName}, true);
+    };
+    support(true, false);
+    expectRow(resolveCapabilities(in), "", "upscaler", FeatureState::Fallback,
+              "MetalFX spatial, Quality (1.5x); temporal scaler not supported by 'Apple Paravirtual device'");
+    expectRow(resolveCapabilities(in), "", "TAA", FeatureState::On, taa); // it scales the output of TAA
+    expectRow(resolveCapabilities(in), "", "screen percentage", FeatureState::Off,
+              "ignored: the render size is that of the upscaler MetalFX");
+    support(true, true);
+    expectRow(resolveCapabilities(in), "", "upscaler", FeatureState::On, "MetalFX temporal, Quality (1.5x)");
+    expectRow(resolveCapabilities(in), "", "TAA", FeatureState::On, "done by the upscaler: MetalFX");
+    support(false, false);
+    expectRow(resolveCapabilities(in), "", "upscaler", FeatureState::Off,
+              "MTLFXSpatialScalerDescriptor supportsDevice is false on 'Apple Paravirtual device'");
+}
+
+TEST_CASE("the rows that an upscaler changes") {
+    namespace up = eng::upscale;
+    up::StatusSet set;
+    set[size_t(up::Kind::Fsr1)] = {.available = true, .reason = "", .provider = up::kFsr1Provider};
+    set[size_t(up::Kind::Dlss)] = {.available = true, .reason = "", .provider = "DLSS 310"};
+    set[size_t(up::Kind::Xess)].reason = "built without the Intel XeSS SDK";
+    ResolveInput in{caps().t2};
+    in.upscalers = &set;
+    CVarScope s;
+    s.set("r.ScreenPercentage", "50");
+    s.set("r.Upscaler.Quality", "Performance");
+    s.set("r.Upscaler.Mode", "DLSS");
+    expectRow(resolveCapabilities(in), "", "upscaler", FeatureState::On, "DLSS 310, Performance (2.0x)");
+    expectRow(resolveCapabilities(in), "", "TAA", FeatureState::On, "done by the upscaler: DLSS");
+    expectRow(resolveCapabilities(in), "", "screen percentage", FeatureState::Off, "ignored: the render size is that of the upscaler DLSS");
+    s.set("r.TAA.Enable", "0"); // the upscaler does not need it
+    expectRow(resolveCapabilities(in), "", "TAA", FeatureState::On, "done by the upscaler: DLSS");
+    s.set("r.Upscaler.Mode", "FSR1");
+    expectRow(resolveCapabilities(in), "", "TAA", FeatureState::Off, "r.TAA.Enable = 0");
+    expectRow(resolveCapabilities(in), "", "screen percentage", FeatureState::Off, "ignored: the render size is that of the upscaler FSR1");
+    s.set("r.Upscaler.Quality", "Native");
+    expectRow(resolveCapabilities(in), "", "upscaler", FeatureState::Off, "FSR1 does not anti-alias: nothing to do at 1.0x");
+    s.set("r.Upscaler.Mode", "XeSS"); // off: as None
+    expectRow(resolveCapabilities(in), "", "screen percentage", FeatureState::On, "Catmull-Rom");
+    s.set("r.Upscaler.Mode", "Auto");
+    expectRow(resolveCapabilities(in), "", "upscaler", FeatureState::On, "DLSS 310, Native (1.0x)");
+    s.set("r.ReferenceMode", "1");
+    s.set("r.Upscaler.Mode", "None"); // what reference mode sets
+    expectRow(resolveCapabilities(in), "", "upscaler", FeatureState::Off, "reference mode: rendered at 100 %");
 }
 
 TEST_CASE("deformation rows keep the F4 texts: 100-joint plan CPU, 24-joint plan uniform array, T2 storage buffer") {

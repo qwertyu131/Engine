@@ -20,6 +20,7 @@ if(ENG_AUDIO) # the Audio tab and --audio (plan F17 Task 17)
     target_link_libraries(viewer PRIVATE engine::audio)
     target_compile_definitions(viewer PRIVATE ENG_VIEWER_AUDIO=1)
 endif()
+eng_copy_upscaler_dlls(viewer) # plan F9 Task 10; nothing without an SDK
 if(TARGET shaders)
     target_compile_definitions(viewer PRIVATE ENG_DEFAULT_SHADER_DIR="${ENG_SHADER_LIB_DIR}")
     add_dependencies(viewer shaders)

@@ -61,7 +61,15 @@ def excerpt(output):
     if any("Sanitizer: " in line for line in lines):
         report = [re.sub(r" \(.*BuildId.*\)$|/home/runner/work/\w+/\w+/", "", line) for line in lines if SANITIZER.search(line)]
         return "\n".join(dict.fromkeys(report))[:MAX_CHARS]  # the same report again adds nothing
-    decisive = [line for line in lines if DECISIVE.search(line)]
+    decisive, assertion = [], 0
+    for line in lines:
+        # An assertion of the Metal validation layer gives its reason on the next lines, up to one that is only a quote.
+        assertion = 6 if "failed assertion `" in line and not line.endswith("'") else max(assertion - 1, 0)
+        if assertion or DECISIVE.search(line):
+            decisive.append(line)
+        if line == "'":
+            assertion = 0
+    decisive.sort(key=lambda line: line.startswith(("[error]", "[warn]", "[info]")))  # tests of errors log a lot
     decisive += [line for line in lines if CRASH_FRAME.match(line)][:40]
     text = "\n".join(decisive or lines[-20:])
     return text if len(text) <= MAX_CHARS else text[:MAX_CHARS] + "\n[cut]"

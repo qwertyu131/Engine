@@ -1,0 +1,20 @@
+{
+  "comment": "Test pattern of the upscalers (plan F9 Task 3, tests/unit/upscale). In the test shader list tests/unit/rhi/shaders/library.json, not in shaders/library.json. No permutation axes: key 'default'.",
+  "source": "shaders/test/upscale_pattern.hlsl",
+  "entries": [
+    { "entry": "VSPattern", "stage": "vs" },
+    { "entry": "PSPattern", "stage": "fs" },
+    { "entry": "VSFull", "stage": "vs" },
+    { "entry": "PSSolid", "stage": "fs" },
+    { "entry": "PSAverage", "stage": "fs" },
+    { "entry": "PSResolve", "stage": "fs" },
+    { "entry": "PSInputs", "stage": "fs" }
+  ],
+  "axes": {},
+  "targets": {
+    "dxil":  { "backend": "D3D12" },
+    "spirv": { "backend": "Vulkan" },
+    "dxbc":  { "backend": "D3D11" },
+    "msl":   { "backend": "Metal" }
+  }
+}

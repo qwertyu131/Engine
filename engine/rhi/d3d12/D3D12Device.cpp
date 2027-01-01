@@ -513,12 +513,17 @@ void D3D12Device::resolveDeferred(uint64_t serial) {
 }
 
 void D3D12Device::runDeferred(bool all) {
-    const auto it = std::stable_partition(deferred_.begin(), deferred_.end(),
-                                          [&](const auto& d) { return !all && d.first > completedSerial_; });
-    for (auto i = it; i != deferred_.end(); ++i) {
-        i->second();
-    }
-    deferred_.erase(it, deferred_.end());
+    do {
+        const auto it = std::stable_partition(deferred_.begin(), deferred_.end(),
+                                              [&](const auto& d) { return !all && d.first > completedSerial_; });
+        // Out of the list first: a release of foreign code may destroy objects and defer again.
+        std::vector<std::pair<uint64_t, std::function<void()>>> due(std::make_move_iterator(it),
+                                                                    std::make_move_iterator(deferred_.end()));
+        deferred_.erase(it, deferred_.end());
+        for (auto& d : due) {
+            d.second();
+        }
+    } while (all && !deferred_.empty());
     viewHeap_.retire(completedSerial_);
     samplerHeap_.retire(completedSerial_);
     for (TransferBatch& b : transferBatches_) {

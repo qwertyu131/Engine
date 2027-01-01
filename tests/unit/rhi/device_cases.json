@@ -46,8 +46,8 @@
     "createSwapchain looks at SwapchainDesc::windowSystem": "VkSurface; unit.rhi.metal_swapchain has the case of a layer",
     "createSwapchain: a failed vkCreateWin32SurfaceKHR is a Vulkan error like any other": "VkSurface; unit.rhi.metal_swapchain has the wrong arguments of a layer",
     "negative: draw without setPipeline -> exit 4 with a VUID message": "the text of a VUID; the case \"metal: draws without a pipeline, ...\" is the counterpart",
-    "Vulkan: a version cap other than 11, 12, 13 is Error{2}": "the version of a Vulkan device",
-    "builtin:textured-cube: Vulkan 1.1 with render passes gives the bytes of dynamic rendering": "the render passes of Vulkan 1.1",
-    "without validation no object gets a debug name: VK_EXT_debug_utils is not enabled then": "an extension of Vulkan"
+    "Vulkan: a version cap other than 11, 12, 13 is Error{2}": "RendererDesc::vulkanVersionCap is for Vulkan",
+    "builtin:textured-cube: Vulkan 1.1 with render passes gives the bytes of dynamic rendering": "Vulkan 1.1; the picture of the cube is a golden case on Metal",
+    "without validation no object gets a debug name: VK_EXT_debug_utils is not enabled then": "a Vulkan extension"
   }
 }

@@ -1071,7 +1071,7 @@ class MirrorTest(MirrorFixture):
     def test_committed_manifests_give_the_planned_counts(self):
         rg.GOLDEN_DIR = REPO / "tests" / "golden"
         counts, pairs, skipped = [], 0, 0
-        for phase in ("f02", "f03", "f04", "f05", "f06", "f06b", "f06n", "f16", "f08"):
+        for phase in ("f02", "f03", "f04", "f05", "f06", "f06b", "f06n", "f16", "f08", "f09"):
             m = rg.load_mirror("d3d12", phase)
             renders = [c for c in m.cases if "compareWith" not in c]
             counts.append(len(renders))
@@ -1080,9 +1080,9 @@ class MirrorTest(MirrorFixture):
             for c in renders:
                 self.assertEqual(c["backend"], "d3d12")
                 self.assertNotIn("d3d11", c["name"] + c.get("out", ""))
-        self.assertEqual(counts, [4, 96, 59, 13, 117, 55, 37, 25, 32])
-        self.assertEqual(skipped, 65 + 4 + 2 + 20)
-        self.assertEqual(pairs, 7 + 192 + 118 + 18 + 233 + 102 + 74 + 43 + 63)  # every vulkan / d3d11 render case with a mirror
+        self.assertEqual(counts, [4, 96, 59, 13, 117, 55, 37, 25, 32, 4])
+        self.assertEqual(skipped, 65 + 4 + 2 + 20 + 1)
+        self.assertEqual(pairs, 7 + 192 + 118 + 18 + 233 + 102 + 74 + 43 + 63 + 8)  # every vulkan / d3d11 render case with a mirror
 
 
 class InteractCaseKeysTest(unittest.TestCase):

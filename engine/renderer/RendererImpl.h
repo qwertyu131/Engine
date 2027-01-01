@@ -9,6 +9,7 @@
 #include "Passes.h"
 #include "PostChain.h"
 #include "RenderSettings.h"
+#include "UpscalePass.h"
 #include "asset/AsyncLoader.h"
 #include "asset/GltfLoader.h"
 #include "builtin/Scenes.h"
@@ -137,6 +138,10 @@ struct Renderer::Impl {
     std::unique_ptr<IDevice> dev;
     std::unique_ptr<renderer::TransientPool> pool; // plan F8 Task 2: the textures of the frame graph; goes before `dev`
     std::unique_ptr<renderer::PostChain> post; // plan F8 Task 3: made by the first frame of the HDR path
+    std::unique_ptr<renderer::UpscalerChoice> upscaler; // plan F9 Task 8; goes before `dev`, null after finish()
+    std::vector<UpscalerInfo> finalUpscalers;           // what upscalers() returns after finish()
+    std::optional<std::chrono::steady_clock::time_point> lastFrame; // the start of the last renderFrame()
+    float frameMs = 1000.0f / 60.0f;                                // between two of them, see newFrameTime()
     Settings settings;
     CVar* background = nullptr;
     CVar* backgroundColor = nullptr;
@@ -307,6 +312,7 @@ struct Renderer::Impl {
 
     void releaseGpuObjects() {
         scenes.clear();
+        upscaler.reset(); // what the GPU may still use is released by the device (rhi::IForeignAccess::defer)
         post.reset();
         pool.reset();
 #if defined(ENG_HAS_PLATFORM_WINDOW)
@@ -401,12 +407,16 @@ struct Renderer::Impl {
     // Plan F5 Task 3: the resolver rows of a scene (the device table for a built-in / unknown one), resolved now.
     std::vector<FeatureStatus> resolve(uint32_t sceneId) const {
         auto it = scenes.find(sceneId);
+        const upscale::StatusSet* const status = upscaler ? &upscaler->status() : nullptr;
         if (it == scenes.end() || !it->second.model) {
-            return renderer::resolveCapabilities(renderer::ResolveInput{caps});
+            renderer::ResolveInput device{caps};
+            device.upscalers = status;
+            return renderer::resolveCapabilities(device);
         }
         const std::vector<renderer::DeformPlan> plans = it->second.model->deformPlans();
         renderer::ResolveInput in{caps, &assets.at(it->second.asset).usage, plans};
         in.sceneAnisotropy = it->second.model->samplerAnisotropy();
+        in.upscalers = status;
         in.activeVariant = it->second.variant; // plan F6 Task 8
         const renderer::SplatTotals splats = // plan F6b Task 3
             renderer::splatTotals(*assets.at(it->second.asset).model, *it->second.instance);
@@ -470,6 +480,47 @@ struct Renderer::Impl {
         return rebuilt;
     }
 
+    // Plan F9 Task 8: r.Upscaler.FrameTimeMs, else the time since the last renderFrame() within 1 .. 100 ms.
+    void newFrameTime() {
+        const auto now = std::chrono::steady_clock::now();
+        if (lastFrame) {
+            frameMs = std::clamp(std::chrono::duration<float, std::milli>(now - *lastFrame).count(), 1.0f, 100.0f);
+        }
+        lastFrame = now;
+        if (const float fixed = renderer::renderCVars().upscalerFrameTimeMs->getFloat(); fixed > 0.0f) {
+            frameMs = fixed;
+        }
+    }
+
+    // Plan F9 Task 8: r.Upscaler.* for the coming frame, outside of it. No SDK is started for a scene that is not glTF.
+    void updateUpscaler() {
+        newFrameTime();
+        const auto it = scenes.find(active);
+        if (it != scenes.end() && it->second.model) {
+            upscaler->update(imageSize()); // not the target: the panel of a touch screen has its part (setImageSize)
+        } else {
+            upscaler->idle();
+        }
+    }
+
+    std::vector<UpscalerInfo> upscalerInfos(bool checkAll) const {
+        if (!upscaler) {
+            return finalUpscalers;
+        }
+        std::array<bool, 6> checked{};
+        const upscale::StatusSet set = upscaler->report(checkAll, checked);
+        return upscalerInfos(set, checked);
+    }
+    std::vector<UpscalerInfo> upscalerInfos(const upscale::StatusSet& set, const std::array<bool, 6>& checked) const {
+        std::vector<UpscalerInfo> out;
+        for (const upscale::Kind k : {upscale::Kind::Fsr1, upscale::Kind::Fsr, upscale::Kind::Dlss, upscale::Kind::Xess,
+                                      upscale::Kind::MetalFx}) {
+            const upscale::Status& s = set[size_t(k)];
+            out.push_back({std::string(upscale::kindName(k)), s.available, upscaler->kind() == k, checked[size_t(k)], s.reason, s.provider});
+        }
+        return out;
+    }
+
     // Adds the active scene's passes into `color`, whose format is `f`. The scene stays as it is until the graph has run.
     Result<void> addScene(renderer::FrameGraph& graph, renderer::FgTexture color, Format f) {
         const renderer::FgSize size = imageSize();
@@ -494,9 +545,11 @@ struct Renderer::Impl {
     Result<void> addImage(renderer::FrameGraph& graph, renderer::FgTexture color, Format f, renderer::FgSize size) {
         stats.renderWidth = size.width;
         stats.renderHeight = size.height;
-        const renderer::PostSettings settingsNow = renderer::resolvePostSettings(caps);
+        renderer::PostSettings settingsNow = renderer::resolvePostSettings(caps);
+        upscaler->apply(settingsNow);
         const bool cut = history.changed({active, size.width, size.height, settingsNow.taa, settingsNow.screenPercentage,
-                                          settingsNow.taaSamples, settingsNow.taaHistoryWeight}, time);
+                                          settingsNow.taaSamples, settingsNow.taaHistoryWeight, settingsNow.upscaler,
+                                          settingsNow.quality}, time);
         auto it = scenes.find(active);
         if (it == scenes.end()) {
             // No scene: the background colour only.
@@ -513,7 +566,7 @@ struct Renderer::Impl {
                 .use(color, renderer::FgAccess::Color);
             return {};
         }
-        if (auto r = s.model->enableMotion(settingsNow.taa); !r) { // plan F8 Task 4
+        if (auto r = s.model->enableMotion(settingsNow.needsMotion()); !r) { // plan F8 Task 4
             return r;
         }
         if (cut) {
@@ -561,10 +614,13 @@ struct Renderer::Impl {
         fp.znear = camera.znear;
         // An infinite far plane: the shadow cascades get the fit camera's near / far ratio (MaxNearFarRatio 10000).
         fp.zfar = camera.zfar > 0.0f ? camera.zfar : camera.znear * 10000.0f;
+        fp.infiniteFar = camera.projection == Camera::Projection::Perspective && camera.zfar <= 0.0f;
+        fp.frameMs = frameMs;
         fp.lighting = renderer::effectiveLighting();
         fp.deltaSeconds = static_cast<float>(history.step());
         clearValue(f, fp.clear);
-        auto at = renderer::addScenePasses(graph, *s.model, post, desc.shaderDir, color, f, size, fp, settingsNow);
+        auto at = renderer::addScenePasses(graph, *s.model, post, desc.shaderDir, color, f, size, fp, settingsNow,
+                                           upscaler->pass());
         if (!at) {
             return std::unexpected(at.error());
         }
@@ -597,6 +653,7 @@ struct Renderer::Impl {
                           ResourceState& state, ResourceState last) {
         Result<void> r = added ? graph.execute(cmd) : std::move(added);
         pool->endFrame();
+        upscaler->frameDone();
         stats.graphPasses = graph.stats().passes;
         stats.graphCulled = graph.stats().culled;
         stats.graphBarriers = graph.stats().barriers;

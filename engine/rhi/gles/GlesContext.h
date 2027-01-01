@@ -33,6 +33,9 @@ public:
     // size that it has: a window of the desktop can have another one than the swapchain, or 0 x 0 when it is minimised.
     virtual std::pair<uint32_t, uint32_t> fitWindow(uint32_t width, uint32_t height) = 0;
     virtual Result<void> swap(bool vsync) = 0; // the window that is current
+    // After glLinkProgram and before the first question about the program: a platform where the answer would hold up more than
+    // the caller waits here in its own way.
+    virtual void waitForLink() {}
 };
 
 // The debug output of the context that is current: the functions of GL_KHR_debug, or those of the core of OpenGL ES 3.2, which a

@@ -3,8 +3,59 @@
 The engine libraries compile to WebAssembly with a pinned Emscripten (plan F10 Task 11). The WebGPU and the
 WebGL2 backend run in Firefox (their tests, Task 12b), and `headless` renders there with WebGPU (Tasks 13 and 15). The
 renderer runs natively on OpenGL ES 3.2 and on 3.0, the version of WebGL2 (Task 13-G: `headless --backend gles --gles-version 300`),
-and `headless --backend webgl2` renders in Firefox.
-Open: the browser viewer (Task 16).
+and `headless --backend webgl2` renders in Firefox. `apps/web` is the viewer as a web page (Task 16).
+
+## The viewer in a page
+
+```
+cmake --build build/web-webgpu --target web_site        # or build/web-webgl2
+```
+
+makes `build/<preset>/site`: `index.html`, `app.js`, `files.js`, `style.css`, `config/`, `environments/`, and `webgpu/` or `webgl2/` with the
+program and its shader pack. Any web server can serve the directory; it needs no special headers. For a site with both backends copy the
+two `site` directories into one: a user loads one program and one pack. The browser must have JSPI (`WebAssembly.Suspending`) and a secure
+context for WebGPU (`https:` or `localhost`). Tested: Firefox 162 on Windows.
+
+| Address | Meaning |
+|---|---|
+| `?backend=auto` | the default: WebGPU when the browser gives a device, else WebGL2. `webgpu`, `webgl2`: this one, or a message with a button for the other |
+| `?model=<URL>` | a `.glb`, or a `.gltf` whose files lie beside it, of the same site. Another origin is refused |
+| `?cvar=<name>=<value>` | a setting, any number of them. `r.Viewer.Validation=1` turns the checks of the backend on |
+
+A model comes in by `?model=`, by the buttons Open and Folder, or by a drop: a `.glb`, or a `.gltf` with its files or its folder. Files of
+several folders may be dropped together: a file that is not where the `.gltf` names it is looked for by its name. The files stay in the page.
+A model that cannot be shown gives a message with its name, and the old one stays.
+
+**Controls** (button Help): mouse as in the desktop viewer; one finger turns, two move and zoom, a double tap shows the whole model; keys of the
+canvas: arrows, Shift + arrows, `+`, `-`, F, Space, and O, P, H for the buttons, N for the next panel and Escape out of it. A window of
+1000 x 620 and more with a mouse has the panels of the desktop viewer; a smaller one, a touch screen and a high pixel density have the panel
+of the Android app, beside the image or under it. "Save" in the section Scalability keeps the settings in the storage of the browser. The
+first visit with a touch screen starts at Medium, on WebGL2 at Low.
+
+**Loading** shows a bar: download, images, geometry, textures, environment, shader programs (`RendererDesc::onProgress`). The page stays alive
+meanwhile: the program waits for the browser between two images, two textures, two filter passes, and while a program is linked. The 3D view
+stands still, because all of a load is one call. A model that stands still is not drawn again, and a hidden page draws nothing.
+
+**A lost device** (WebGPU) or context (WebGL2) gives a message with the reason. The viewer starts again once by itself with the same model,
+camera, time, variant and lights; after that a button does it.
+
+`ABeautifulGame` (glTF, 29 MB), Release, Firefox 162 headless with a new profile, RTX 3070 Ti, `tests/web/measure_viewer.mjs`, 3 runs:
+
+| | WebGPU | WebGL2 |
+|---|---|---|
+| page opened to program running | 1.0 to 1.1 s | 1.8 s |
+| page opened to model on the screen | 10.6 to 10.7 s | 32.8 to 34.0 s |
+| longest frame while it loads | 9.5 to 9.6 s | 30.9 to 31.9 s |
+| longest time without an answer of the page | 0.62 to 0.63 s | 0.62 to 0.70 s |
+| `.wasm` raw / gzip / brotli | 4.95 / 2.17 / 1.76 MB | 4.96 / 2.17 / 1.75 MB |
+| `.js` of the program | 131 / 33 / 29 KB | 144 / 35 / 31 KB |
+| shader pack | 2.69 MB / 393 KB / 57 KB | 1.63 MB / 228 KB / 43 KB |
+
+The longest frame is one call of `webFrame`; the page answers in it. Without the wait for the link (`GlesContextWeb.cpp`) the page would stand
+still for 16.6 s on WebGL2. `Cannon_Exterior.hdr` is another 1.6 MB, the page itself 32 KB (10 KB with brotli).
+
+**Test:** `ctest -R web.viewer` in both web builds (the site must be built), with a mouse, with the keyboard, and with the touch emulation of
+Firefox as a phone, a phone on its side and a tablet. It has no skip. `ENG_WEB_SHOTS=<dir>` keeps pictures of the page.
 
 ## Time to the first frame
 
@@ -67,8 +118,8 @@ its SIMD part off on every platform. No glTF extension is lost.
 
 **There are no threads.** `eng::jobs::kThreads` is false. `JobSystem()` then has no workers: `submit()` queues a job and the
 owner runs it with `pump(budgetMs)`. A job is never cut, so one large glTF file blocks for its whole load.
-`AsyncLoader::wait()` runs the queued jobs itself. `Renderer::pollAssets()` does not call `pump()` yet (plan F10 Task 16),
-so `loadAssetAsync` finishes only through `waitForAsset`. The CPU image based lighting runs on the calling thread and gives
+`AsyncLoader::wait()` runs the queued jobs itself, and `Renderer::pollAssets()` runs one of them per call. In the viewer the callback
+`RendererDesc::onProgress` suspends such a call (JSPI) so that the page can react. The CPU image based lighting runs on the calling thread and gives
 the same bytes.
 
 ## Tests under Node
@@ -211,4 +262,5 @@ not skip them. The library adds 0.58 MB to the `.wasm` (0.26 MB with gzip) and 1
 ## Waiting for a promise
 
 Rules with their measurements: plan F10 Task 11, "As built, Step 0". In short: a wait is legal only below `main` or a
-promising export, never in a callback that JavaScript calls; wait in slices of 1 ms.
+promising export, never in a callback that JavaScript calls; wait in slices of 1 ms. While a call is suspended no other one may enter the
+program: `apps/web/app.js` makes every call in one loop, and the listeners of the canvas only queue events (`WebWindow.cpp`).

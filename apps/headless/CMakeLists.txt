@@ -19,6 +19,7 @@ if(ENG_RHI_METAL)
     target_link_libraries(headless PRIVATE "-framework Metal" "-framework Foundation")
     target_compile_definitions(headless PRIVATE ENG_HEADLESS_METAL=1)
 endif()
+eng_copy_upscaler_dlls(headless) # plan F9 Task 8; nothing without an SDK
 # Default --shader-dir: the build tree's shader library (UTF-8 path; plan F2 Task 2).
 if(TARGET shaders)
     target_compile_definitions(headless PRIVATE ENG_DEFAULT_SHADER_DIR="${ENG_SHADER_LIB_DIR}")

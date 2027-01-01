@@ -1,5 +1,8 @@
 """scripts/build_apk.py and scripts/ci/android_app.py (plan F11 Task 7). No SDK, no device."""
 import argparse
+import base64
+import contextlib
+import io
 import re
 import struct
 import subprocess
@@ -10,6 +13,7 @@ import zipfile
 import zlib
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(REPO / "scripts"), str(REPO / "scripts" / "ci")]
@@ -282,6 +286,77 @@ viewer: microphone refused: microphone: access denied by the system
                 (self.LOG + "viewer: microphone OPEN\n", self.PERMISSION, "", "was open"),
                 ("", self.PERMISSION, "", "permission was not asked")):
             self.assertIn(words, "; ".join(android_app.audio_problems(log, asked, used)))
+
+
+class TabletTest(unittest.TestCase):
+    class Device(android_app.Phone):
+        """A phone of 320 x 640 whose app writes its line about a new size only some looks into the log later."""
+        def __init__(self, out):
+            self.out, self.pictures, self.sdk, self.size, self.at, self.late = out, 0, 35, (320, 640), {}, []
+            self.lines = ["viewer: first frame presented", "viewer: panel closed, image 320x640 of 320x640"]
+
+        def log(self):
+            self.late = [(n - 1, line) for n, line in self.late]
+            self.lines += [line for n, line in self.late if n <= 0]
+            self.late = [(n, line) for n, line in self.late if n > 0]
+            return "\n".join(self.lines)
+
+        def become(self, *size):
+            if size != self.size:
+                self.size = size
+                self.late.append((20, "viewer: panel closed, image {0}x{1} of {0}x{1}".format(*size)))
+
+        def sh(self, command, **_):
+            if "wm size reset" in command:
+                self.become(320, 640)
+            elif size := re.search(r"wm size (\d+)x(\d+)", command):
+                self.become(int(size[1]), int(size[2]))
+            return "Physical size: 320x640" if command == "wm size" else "7" if command.startswith("pidof") else ""
+
+        def turn(self, rotation):
+            if (self.size[0] > self.size[1]) != (rotation % 2 == 1):
+                self.become(*self.size[::-1])
+
+        def still(self, name):
+            self.at[name] = (self.size, [line for _, line in self.late])
+            return picture(*self.size, lambda x, y: (0, 0, 0)) if name.endswith("tablet") else None
+
+        def panel(self, open_it):
+            pass
+
+        def section(self, name):
+            pass
+
+    def run_check(self):
+        small = picture(60, 90, lambda x, y: (x, y, 0))
+        with (tempfile.TemporaryDirectory() as tmp, mock.patch.object(android_app.time, "sleep"), contextlib.redirect_stdout(io.StringIO()) as out,
+              mock.patch.object(android_app, "picture_with_panel", lambda phone, name: (small, name)),
+              mock.patch.dict(android_app.os.environ, {"GITHUB_ACTIONS": "true"})):
+            phone = self.Device(Path(tmp))
+            text = android_app.check_tablet(phone, SimpleNamespace(out=Path("android-app/gles")))
+        return phone, text, out.getvalue()
+
+    def test_the_last_picture_waits_for_the_first_size(self):
+        phone, text, _ = self.run_check()
+        self.assertIn("no restart", text)
+        self.assertEqual(phone.at["after-tablet"], ((320, 640), []))
+
+    def test_both_orientations_can_be_seen_without_a_login(self):
+        out = self.run_check()[2]
+        for name in ("tablet-upright", "tablet-turned"):
+            self.assertIn(f"::notice title=picture gles {name} 1/", out)
+        self.assertNotIn("picture tablet-split", out)
+
+    def test_a_picture_in_annotations(self):
+        noise = picture(600, 400, lambda x, y: (x * y * 7919 % 251, x * 31 % 256, y * 17 % 256))
+        with contextlib.redirect_stdout(io.StringIO()) as out, mock.patch.dict(android_app.os.environ, {"GITHUB_ACTIONS": "true"}):
+            android_app.show("a", noise)
+        parts = re.findall(r"::notice title=picture a (\d)/(\d) of 600x400::(\S+)", out.getvalue())
+        self.assertEqual([p[0] for p in parts], [str(i + 1) for i in range(len(parts))])
+        self.assertTrue(1 < len(parts) <= 4 and all(p[1] == str(len(parts)) and len(p[2]) <= 3500 for p in parts))
+        data = base64.b64decode("".join(p[2] for p in parts), validate=True)
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(data[-8:-4], b"IEND")
 
 
 class ElementTest(unittest.TestCase):

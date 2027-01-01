@@ -15,6 +15,7 @@ void VulkanCommandList::begin(VkCommandBuffer cmd) {
     computeSpaces_.clear();
     inRenderPass_ = false;
     vkPassOpen_ = false;
+    foreignRecorded_ = false;
 }
 
 void VulkanCommandList::barrier(std::span<const TextureBarrier> barriers) {
@@ -171,6 +172,7 @@ void VulkanCommandList::setPipeline(PipelineHandle pipeline) {
     }
     vkCmdBindPipeline(cmd_, p->bindPoint, p->pipeline);
     pipeline_ = pipeline;
+    foreignRecorded_ = foreignRecorded_ && p->bindPoint != VK_PIPELINE_BIND_POINT_GRAPHICS;
     computeSpaces_.clear(); // Rhi.h dispatch: compute bind groups are set again after any setPipeline
 }
 
@@ -225,7 +227,10 @@ void VulkanCommandList::setScissor(const Rect& r) {
 
 void VulkanCommandList::draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) {
     // No pipeline check here on purpose: an invalid draw reaches the validation layer, which reports it
-    // (exit 4) and skips the call (Review Focus 2).
+    // (exit 4) and skips the call (Review Focus 2). Only after foreign commands the layer may not see it.
+    if (drawWithoutPipeline()) {
+        return;
+    }
     vkCmdDraw(cmd_, vertexCount, instanceCount, firstVertex, firstInstance);
 }
 
@@ -236,6 +241,9 @@ void VulkanCommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount,
             ENG_ASSERT_MSG(!p->vsHasMorphStorage || baseVertex == 0,
                            "morph meshes draw with base vertex 0 (SV_VertexID includes it on Vulkan)");
         }
+    }
+    if (drawWithoutPipeline()) {
+        return;
     }
     vkCmdDrawIndexed(cmd_, indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
 }

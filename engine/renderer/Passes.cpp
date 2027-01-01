@@ -9,10 +9,12 @@
 #include "StageTimer.h"
 #include "builtin/Ibl.h"
 #include "core/Log.h"
+#include "core/Progress.h"
 #include "rhi/ShaderLibrary.h"
 #include "scene/Animation.h"
 
 #include <algorithm>
+#include <set>
 #include <tuple>
 #include <chrono>
 #include <cmath>
@@ -1013,6 +1015,20 @@ PermutationKey ModelRenderer::shadowKeyOf(const DrawItem& item) const {
 
 uint32_t ModelRenderer::samplerAnisotropy() const { return gpu_->samplerAnisotropy(); }
 
+Result<void> ModelRenderer::setMipBias(float bias) {
+    auto changed = gpu_->setMipBias(bias);
+    if (!changed) {
+        return std::unexpected(changed.error());
+    }
+    if (*changed) {
+        for (const auto& [k, g] : materialGroups_) {
+            dev_.destroy(g);
+        }
+        materialGroups_.clear();
+    }
+    return {};
+}
+
 std::vector<DeformPlan> ModelRenderer::deformPlans() const {
     std::vector<DeformPlan> out;
     for (const auto& [key, res] : drawRes_) { // (draw, primitive) order, as F4's feature report
@@ -1287,15 +1303,25 @@ bool ModelRenderer::transmitsLight(const DrawItem& item) const {
            ((x.extFlags[0] & kExtDiffuseTransmission) != 0 && diffuse > 0.0f);
 }
 
-Result<const ModelRenderer::Pipeline*> ModelRenderer::pipeline(const DrawItem& item, Format color) {
+ModelRenderer::PipelineKey ModelRenderer::pipelineKey(const DrawItem& item, Format color) {
     const GpuMaterial& m = *item.material;
-    const bool blend = m.alphaMode == asset::AlphaMode::Blend;
     const CullMode cull = m.doubleSided || !item.prim->triangles ? CullMode::None : CullMode::Back;
     // glTF front faces are counter-clockwise as seen on screen; a negative determinant flips them.
     const FrontFace front = item.flipWinding ? FrontFace::Clockwise : FrontFace::CounterClockwise;
-    const PipelineKey key{item.groups, cull, front, blend, item.prim->topology, color};
+    return {item.groups, cull, front, m.alphaMode == asset::AlphaMode::Blend, item.prim->topology, color};
+}
+
+Result<const ModelRenderer::Pipeline*> ModelRenderer::pipeline(const DrawItem& item, Format color) {
+    const PipelineKey key = pipelineKey(item, color);
     if (auto it = pipelines_.find(key); it != pipelines_.end()) {
         return &it->second;
+    }
+    const auto [groups, cull, front, blend, topology, format] = key;
+    if (progressReceiver && missingPipelines_) {
+        if (programsTotal_ == 0) {
+            programsTotal_ = missingPipelines_();
+        }
+        reportProgress(LoadProgress::Stage::Programs, programsDone_++, programsTotal_);
     }
     const PermutationKey pk = keyOf(item);
     auto perm = permutation(pk);
@@ -1372,7 +1398,7 @@ VelocityDraw ModelRenderer::velocityDraw(const DrawItem& item) const {
     const auto animated = materialBuffers_.find(item.prim->material);
     bind("Material", animated != materialBuffers_.end() ? animated->second : m.cbuffer, sizeof(MaterialCB));
     v.resources["baseColorTexture"] = m.textures[0];
-    v.resources["baseColorSampler"] = m.samplers[0];
+    v.resources["baseColorSampler"] = gpu_->biased(m.samplers[0]);
     bind("Object", r.object, sizeof(ObjectCB));
     bind("jointMatrices", r.joints, 0);
     bind("morphDeltas", item.prim->morphDeltas, 0);
@@ -2037,11 +2063,13 @@ Result<BindGroupHandle> ModelRenderer::materialGroup(const Pipeline& p, const Dr
         cb.buffer = it->second; // plan F4 Task 5: this scene's animated copy
     }
     cb.size = sizeof(MaterialCB);
+    // The mip bias of an upscaler is for the main pass: a shadow map has no lower resolution.
+    const auto sampler = [&](SamplerHandle s) { return &cache == &materialGroups_ ? gpu_->biased(s) : s; };
     std::map<std::string, Resource> res{{"Material", cb}};
     const char* names[5] = {"baseColor", "metallicRoughness", "normal", "occlusion", "emissive"};
     for (int s = 0; s < 5; ++s) {
         res[std::string(names[s]) + "Texture"] = m.textures[s];
-        res[std::string(names[s]) + "Sampler"] = m.samplers[s];
+        res[std::string(names[s]) + "Sampler"] = sampler(m.samplers[s]);
     }
     // Plan F6 Task 4: the LAYER / TRANS bindings (shaders/pbr/material_ext.hlsli), named for every key: group() binds
     // only the ones the pipeline's reflection lists.
@@ -2064,7 +2092,7 @@ Result<BindGroupHandle> ModelRenderer::materialGroup(const Pipeline& p, const Dr
         res[kExtTextureNames[s]] = m.extTextures[s];
     }
     for (uint32_t s = 0; s < kExtSamplers; ++s) {
-        res[kExtSamplerNames[s]] = m.extSamplers[s];
+        res[kExtSamplerNames[s]] = sampler(m.extSamplers[s]);
     }
     if (m.slotsCbuffer) { // plan F10 Task 14: material_slots.hlsli
         BufferBinding sb;
@@ -2073,7 +2101,7 @@ Result<BindGroupHandle> ModelRenderer::materialGroup(const Pipeline& p, const Dr
         res["MaterialSlots"] = sb;
         for (uint32_t u = 0; u < kMaterialUnits; ++u) {
             res[std::format("materialTex{}", u)] = m.packed.units[u].first;
-            res[std::format("materialSamp{}", u)] = m.packed.units[u].second;
+            res[std::format("materialSamp{}", u)] = sampler(m.packed.units[u].second);
         }
     }
     auto g = group(p, 2, res);
@@ -2722,6 +2750,32 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
         }
         return {};
     };
+    // Plan F10 Task 16: how many pipelines the calls below will make, asked at the first one.
+    missingPipelines_ = [&] {
+        std::set<PipelineKey> keys;
+        const auto add = [&](const std::vector<DrawItem>& items, Format color) {
+            for (const DrawItem& it : items) {
+                if (const PipelineKey key = pipelineKey(it, color); !pipelines_.contains(key)) {
+                    keys.insert(key);
+                }
+            }
+        };
+        add(f->opaqueDraws, mainFormat);
+        add(transmissiveItems, mainFormat);
+        add(mainBlend, mainFormat);
+        if (transmissionPass) {
+            add(f->opaqueDraws, Format::RGBA8_UNORM);
+            if (tset.blendInCopy) {
+                add(mainBlend, Format::RGBA8_UNORM);
+            }
+        }
+        return keys.size();
+    };
+    programsDone_ = programsTotal_ = 0;
+    struct EndOfPrograms { // the function above holds references to this frame
+        ModelRenderer& r;
+        ~EndOfPrograms() { r.missingPipelines_ = nullptr; }
+    } endOfPrograms{*this};
     if (transmissionPass) {
         if (auto r = prepare(f->opaqueDraws, f->copyOpaque, kCopyPass, Format::RGBA8_UNORM); !r) {
             return r;
@@ -2741,6 +2795,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
     if (auto r = prepare(mainBlend, f->blend, kMainPass, mainFormat); !r) {
         return r;
     }
+    reportProgress(LoadProgress::Stage::Programs, programsTotal_, programsTotal_);
 
     // The first draw of a prepared blend list, from `next`, that comes after `end` draws of mainBlend: the list may lack
     // skipped items, so a splat run's position counts in mainBlend.

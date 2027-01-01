@@ -4,12 +4,19 @@
 # A push to lane/f17-* runs the job audio alone (plan F17 Task 12); with [ci ios] in its last commit message the jobs msl and ios
 # too, with [ci full] all jobs.
 # "The job was not acquired by Runner of type hosted" = no Mac was free within 15 minutes: the job is NOT RUN; push again.
-# The push has to change one of the paths below: a commit with documents only starts nothing.
+# A commit that changes documents only, or an empty one, does not start it again: a file of `paths` has to change.
+# It runs for main, the phase branches (f*) and the lanes (lane/**) of every phase, when a file of `paths` changed. All golden
+# cases run on main and on lane/f13-gate-* only. A marker [skip ci] in the last commit's message starts nothing. docs/metal.md.
 name: metal
 
 on:
   push:
-    branches: ['lane/f13-*', 'f13-*', 'lane/f17-*']
+    branches: [main, 'f*', 'lane/**']
+    paths: ['engine/**', 'include/**', 'apps/**', 'shaders/**', 'tests/**', 'tools/shaderc/**',
+            'scripts/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', '.github/workflows/metal.yml']
+  pull_request:
+    branches: [main]
+    # the same list as above
     paths: ['engine/**', 'include/**', 'apps/**', 'shaders/**', 'tests/**', 'tools/shaderc/**',
             'scripts/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', '.github/workflows/metal.yml']
   workflow_dispatch: # usable only after the file is on the default branch
@@ -22,31 +29,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The probe shares its branch with the CPU build (Task 3), so it runs only when its own files change.
+  # The job `ios` runs when the push (or the pull request) changed one of IOS_FILES (Task 10b: else two macOS jobs per push). A
+  # push that cancels an older run is compared with that older commit, so its iOS job is lost until the next change or a gate branch.
   changes:
-    if: startsWith(github.ref, 'refs/heads/lane/f13-probe')
+    if: ${{ !startsWith(github.ref, 'refs/heads/lane/f13-gate-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      probe: ${{ steps.diff.outputs.probe }}
+      ios: ${{ steps.diff.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Did the push change the probe?
+      - name: Did the push change what the iOS builds use?
         id: diff
         shell: bash
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          IOS_FILES: >-
+            engine/rhi/metal engine/audio engine/upscale engine/platform shaders tools/shaderc cmake CMakeLists.txt CMakePresets.json
+            engine/CMakeLists.txt engine/*/CMakeLists.txt apps/ios_smoke apps/common
+            scripts/ci/build_ios.sh scripts/ci/ios_app.py scripts/build_metallib.py scripts/compile_shaders.py scripts/pack_shaders.py
+            .github/workflows/metal.yml
         run: |
-          probe=true # a new branch or a run by hand has no earlier commit
+          ios=true # a new branch or a run by hand has no earlier commit
           if [[ -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
             git fetch --no-tags --depth=1 origin "$BEFORE"
-            if git diff --quiet "$BEFORE" HEAD -- tests/tools/metal_probe; then probe=false; fi
+            set -f # git reads the patterns
+            if git diff --quiet "$BEFORE" HEAD -- $IOS_FILES; then ios=false; fi
           fi
-          echo "probe=$probe" | tee -a "$GITHUB_OUTPUT"
+          printf 'ios=%s\n' "$ios" | tee -a "$GITHUB_OUTPUT"
 
+  # What the Metal device of a runner can do, without engine code (Task 2). Its results are docs/spikes/f13-metal-runner.json.
   probe:
-    needs: changes
-    if: needs.changes.outputs.probe == 'true'
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -87,7 +101,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build clang-20 spirv-tools
+          sudo apt-get install -y --no-install-recommends ninja-build clang-20 spirv-tools glslang-tools # glslang: GLSL ES of plan F10
           clang++-20 --version; ninja --version; spirv-val --version # of the image's package source, not pinned
           for i in 1 2 3; do python3 scripts/fetch_shader_tools.py && exit 0; sleep $((i * 20)); done; exit 1
       - name: Configure
@@ -178,6 +192,15 @@ jobs:
             echo "::notice title=metallib::$(tail -1 "$log"); $(grep -c 'warning:' "$log" || true) warnings%0A${warnings//$'\n'/%0A}"
           done
           exit "$code"
+      - name: The committed MSL of the spike (plan F1; the job macos-metal of ci.yml until F13)
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check_metal.py --dir tests/shaders/msl --out metal-results.json
+      - name: Upload the results of the committed MSL
+        if: ${{ !cancelled() && hashFiles('metal-results.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: metal-results-f01
+          path: metal-results.json
       - name: Configure
         id: configure
         if: ${{ !cancelled() }}
@@ -261,6 +284,10 @@ jobs:
           text=$(grep -E '^[0-9]+: .*(RHI backend: metal|gpuFrameMs|currentAllocatedSize|colour formats|compressed formats)' gpu.log |
             cut -c1-300 || true)
           echo "::notice title=metal::${text//$'\n'/%0A}"
+          # Plan F13 Task 11: which scaler ran, its values, and what was NOT RUN.
+          text=$(grep -E '^[0-9]+: .*MESSAGE: .*(MetalFX|NOT RUN|lodBias|constant: )' gpu.log | sed 's/^\([0-9]*\): .*MESSAGE: /\1: /' |
+            cut -c1-320 | head -60 || true)
+          for i in 0 3500; do part=${text:i:3500}; [ -z "$part" ] || echo "::notice title=MetalFX $i::${part//$'\n'/%0A}"; done
           python3 - <<'EOF'
           import xml.etree.ElementTree as ET
           rows = [f"{c.get('status')} {float(c.get('time')):.0f} s {c.get('name')}" for c in ET.parse("gpu.xml").getroot().iter("testcase")]
@@ -305,7 +332,7 @@ jobs:
       # Only for the job `golden`. A tar file keeps the executable bits; the paths in the programs are the same on every runner.
       - name: Pack the renderer
         id: pack
-        if: ${{ !cancelled() && steps.configure.outcome == 'success' && startsWith(github.ref, 'refs/heads/lane/f13-gate-') }}
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/lane/f13-gate-')) }}
         run: tar -czf renderer.tar.gz build/macos-clang/apps/headless/Debug build/macos-clang/tools/golden/Debug build/macos-clang/shaders
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && hashFiles('renderer.tar.gz') != '' }}
@@ -314,7 +341,29 @@ jobs:
           path: renderer.tar.gz
           retention-days: 2
 
-  # Plan F13 Task 8: every Vulkan case on Metal (429), only on a branch lane/f13-gate-*.
+      # Plan F13, D2 and D3: shader validation is reported and fails nothing; it becomes a gate after three clean runs. It is the
+      # last step, because it may end a process that has work on the GPU.
+      - name: Shader validation of two test programs (reported only)
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 20
+        shell: bash
+        env:
+          MTL_SHADER_VALIDATION: 1
+        run: |
+          # macOS has no `timeout`. 18 minutes, so that the result is still reported.
+          perl -e 'alarm 1080; exec @ARGV' ctest --preset macos-clang -C Debug -j 1 -R '^unit\.(rhi|reference)\.metal$' -V > shader.log 2>&1 ||
+            echo "ERROR: ctest ended with $?" >> shader.log
+          tail -30 shader.log
+          text=$(grep -E 'GPU Validation Enabled|test cases:|Test +#[0-9]+:' shader.log |
+            sed 's/^[0-9]*: //; s/.*\(Metal GPU Validation Enabled\)/\1/' | sort | uniq -c | cut -c1-200 | head -12 || true)
+          found=$(grep -E 'ERROR: |Invalid |out of bounds|validation' -i shader.log | grep -v 'Validation Enabled' | sed 's/^[0-9]*: //' | cut -c1-240 | sort | uniq -c |
+            sort -rn | head -12 || true)
+          text="$text"$'\n'"$found"
+          text=${text//'%'/%25}
+          echo "::notice title=shader validation::${text//$'\n'/%0A}"
+
+  # Plan F13 Task 8: every Vulkan case on Metal (433), only on main and on a branch lane/f13-gate-* (Task 12).
   golden:
     needs: cpu
     if: ${{ !cancelled() && needs.cpu.outputs.packed == 'success' }} # also when a test of `cpu` failed
@@ -325,7 +374,7 @@ jobs:
       max-parallel: 2
       matrix:
         cases:
-          - --phase f02 --phase f04 --phase f05 --phase f16
+          - --phase f02 --phase f04 --phase f05 --phase f09 --phase f16
           - --phase f03 --phase f06n
           - --phase f06
           - --phase f06b --phase f08
@@ -393,8 +442,9 @@ jobs:
   # Plan F13 Task 10: the engine and apps/ios_smoke for iPhone and iPad. COMPILED for a device; the app runs in an iPhone and in
   # an iPad simulator, whose Metal device is the runner's. No proof for a real iPhone or iPad. Nothing is signed.
   ios:
-    needs: msl
-    if: ${{ !startsWith(github.ref, 'refs/heads/lane/f13-gate-') && (!startsWith(github.ref_name, 'lane/f17-') || contains(github.event.head_commit.message, '[ci full]') || contains(github.event.head_commit.message, '[ci ios]')) }}
+    needs: [changes, msl]
+    # On lane/f17-* the job msl runs only with [ci full] or [ci ios], and then this job does too.
+    if: ${{ !cancelled() && needs.msl.result == 'success' && (needs.changes.outputs.ios == 'true' || startsWith(github.ref, 'refs/heads/lane/f13-gate-') || startsWith(github.ref_name, 'lane/f17-')) }}
     runs-on: macos-15 # decision D2
     timeout-minutes: 75
     steps:

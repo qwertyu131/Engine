@@ -1,9 +1,18 @@
-# engine_platform: native windows, Win32 (plan F2 Task 6), X11 (plan F12 Task 5), Wayland (plan F12 Task 6), Cocoa (plan F13
-# Task 7) and Android (plan F11 Task 7).
+# engine_platform: native windows, Win32 (plan F2 Task 6), X11 (plan F12 Task 5), Wayland (plan F12 Task 6), Android (plan F11
+# Task 7) and Cocoa (plan F13 Task 7), and the canvas of a web page (plan F10 Task 16).
 if(WIN32)
     add_library(engine_platform STATIC Window.h win32/Win32Window.cpp)
     target_link_libraries(engine_platform PRIVATE user32 shell32)
     target_compile_definitions(engine_platform PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+elseif(EMSCRIPTEN)
+    # The gestures of a touch screen are those of the Android window (plan F11 Task 7; no Android header in them).
+    add_library(engine_platform STATIC Window.h web/WebWindow.cpp android/TouchInput.h android/TouchInput.cpp)
+elseif(ANDROID)
+    add_library(engine_platform STATIC Window.h android/AndroidWindow.cpp android/TouchInput.h android/TouchInput.cpp)
+    target_include_directories(engine_platform SYSTEM PRIVATE "${ENG_ANDROID_GLUE_DIR}")
+    if(NOT ENG_ANDROID_STATIC_PROGRAMS) # libandroid exists only on a device; those programs have no window
+        target_link_libraries(engine_platform PRIVATE android)
+    endif()
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin") # not iOS: a host brings its own layer there
     add_library(engine_platform STATIC
         Window.h
@@ -12,12 +21,6 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin") # not iOS: a host brings its own lay
         cocoa/CocoaWindow.h
         cocoa/CocoaWindow.mm)
     target_link_libraries(engine_platform PRIVATE "-framework Cocoa" "-framework QuartzCore")
-elseif(ANDROID)
-    add_library(engine_platform STATIC Window.h android/AndroidWindow.cpp android/TouchInput.h android/TouchInput.cpp)
-    target_include_directories(engine_platform SYSTEM PRIVATE "${ENG_ANDROID_GLUE_DIR}")
-    if(NOT ENG_ANDROID_STATIC_PROGRAMS) # libandroid exists only on a device; those programs have no window
-        target_link_libraries(engine_platform PRIVATE android)
-    endif()
 elseif(ENG_X11_FOUND AND ENG_WAYLAND_FOUND AND ENG_WAYLAND_PROTOCOLS_FOUND AND ENG_WAYLAND_SCANNER)
     # <name>-client.h and <name>-server.h (for the compositor of the unit tests), and the C code that both sides link. The
     # warnings of generated code are not ours.

@@ -116,7 +116,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: # saved by android.yml
           path: build/android-vulkan-x64/_deps
-          key: android-deps-android-vulkan-x64-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: android-sources-android-vulkan-x64-${{ hashFiles('cmake/Dependencies.cmake') }}
       - name: headless, golden and the programs of the audio library (Debug, loading the libraries of the system)
         run: |
           for i in 1 2 3; do
@@ -151,7 +151,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: # saved by android.yml
           path: build/${{ matrix.preset }}/_deps
-          key: android-deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: android-sources-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake') }}
       - name: libeng_viewer.so (Release)
         run: |
           for i in 1 2 3; do

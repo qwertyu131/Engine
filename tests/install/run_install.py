@@ -6,9 +6,10 @@
 The install goes to <build>/install_test/<cfg>/ç dist ü (made new by `tree`; `headless` and the consumers use it).
   tree      `cmake --install`; the file list equals expected_files(), nothing more (a dependency's own install rule would
             show here); every licence has text; no installed header includes a path that is not installed; every library
-            merged into engine.lib is one of ours or belongs to a "linked" entry of cmake/licenses.json. With ENG_AUDIO=ON in the
-            build (plan F17 Task 9) also lib/engine_audio.lib, its headers and licences, and none of its libraries in
-            engine.lib; with ENG_AUDIO=OFF nothing of it.
+            merged into engine.lib is one of ours or belongs to a "linked" entry of cmake/licenses.json. No file has the name of
+            a file of an upscaler SDK (plan F9 Task 10), and the licence of FSR1 is there.
+            With ENG_AUDIO=ON in the build (plan F17 Task 9) also lib/engine_audio.lib, its headers and licences, and none of its
+            libraries in engine.lib; with ENG_AUDIO=OFF nothing of it.
   headless  bin/headless.exe from another working directory, without any path option: builtin:triangle on the three backends
             and tests/assets/f04/fox-x10.gltf on d3d12, exit 0, with the data of the install (the logged install root).
   consumer  consumer/ is configured with find_package(Engine 1.0 REQUIRED CONFIG), built and run on the three backends. A
@@ -124,6 +125,9 @@ def expected_files(repo: Path, entries: list[dict], on: set[str] = frozenset()) 
     return files
 
 
+SYSTEM_HEADERS = {"xlocale.h"}  # of an operating system, behind its #if: macOS (LayerSpec.h)
+
+
 def header_errors(include: Path) -> list[str]:
     """Includes of installed headers that a user of the install could not resolve."""
     errors = []
@@ -131,7 +135,7 @@ def header_errors(include: Path) -> list[str]:
         for kind, name in INCLUDE.findall(h.read_text(encoding="utf-8")):
             if h.parent == include: # Dear ImGui: its optional user headers are inside #ifdef
                 continue
-            standard = kind == "<" and "/" not in name and "." not in name
+            standard = kind == "<" and ("/" not in name and "." not in name or name in SYSTEM_HEADERS)
             beside = kind == '"' and (h.parent / name).is_file()
             if not standard and not beside and not (include / name).is_file():
                 errors.append(f"{h.relative_to(include).as_posix()}: #include {name} is not installed")
@@ -160,6 +164,16 @@ def audio_names(text: str) -> list[str]:
     return names
 
 
+def sdk_file_errors(have: set[str], lock: dict) -> list[str]:
+    """Files of `have` that are named like a DLL, library or header of an upscaler SDK (scripts/upscaler_sdks.lock.json)."""
+    names = set()
+    for sdk in (v for v in lock.values() if isinstance(v, dict)):
+        for f in sdk.get("files", []):
+            names |= {Path(p).name.lower() for p in (f["dest"], *f.get("extract", {}).values())}
+    names = {n for n in names if n.endswith((".dll", ".lib", ".h", ".hpp"))}
+    return [f"{f} is a file of an upscaler SDK" for f in sorted(have) if Path(f).name.lower() in names]
+
+
 def check_tree(a, dist: Path) -> int:
     if dist.exists():
         shutil.rmtree(dist)
@@ -175,6 +189,9 @@ def check_tree(a, dist: Path) -> int:
         f = dist / "licenses" / f"{e['name']}.txt"
         if f.is_file() and not re.search(r"copyright|licen[sc]e", f.read_text(encoding="utf-8", errors="replace")[200:], re.I):
             errors.append(f"licenses/{f.name} has no licence text")
+    errors += sdk_file_errors(have, json.loads((REPO / "scripts" / "upscaler_sdks.lock.json").read_text(encoding="utf-8")))
+    if "licenses/fsr1.txt" not in have:
+        errors.append("no licence of FSR1, whose shaders are in the packs")
     errors += header_errors(dist / "include")
     rsp = a.build / "install" / a.config / "engine_libs.rsp"
     errors += merged_lib_errors(rsp.read_text(encoding="utf-8"), entries)

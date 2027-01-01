@@ -1,6 +1,7 @@
 # The OpenGL ES backend of engine_rhi (plan F10 Tasks 7 and 8), added by engine/rhi/CMakeLists.txt when ENG_RHI_GLES is ON.
 target_sources(engine_rhi PRIVATE
     GlesContext.h
+    GlesContextEgl.h
     GlesProcs.h
     GlesProcs.cpp
     GlesCommon.h

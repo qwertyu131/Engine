@@ -5,6 +5,7 @@
 
 #include "RendererImpl.h"
 
+#include "core/Progress.h"
 #include "settings/AutoDetect.h"
 #if defined(ENG_HAS_PLATFORM_WINDOW)
 #include "ui/ImGuiRenderer.h"
@@ -32,6 +33,7 @@ class CountingCommandList final : public ICommandList {
 public:
     explicit CountingCommandList(ICommandList& inner) : in_(inner) {}
     uint32_t draws() const { return draws_; }
+    ICommandList& target() override { return in_.target(); } // rhi::IForeignAccess::record
     void barrier(std::span<const TextureBarrier> b) override { in_.barrier(b); }
     void barrier(std::span<const rhi::BufferBarrier> b) override { in_.barrier(b); } // plan F6b Task 2
     void dispatch(uint32_t x, uint32_t y, uint32_t z) override { in_.dispatch(x, y, z); } // not a draw
@@ -104,6 +106,12 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
     dd.vulkanVersionCap = desc.vulkanVersionCap;
     dd.glesVersionCap = desc.glesVersionCap;
     dd.nativeWindow = desc.window.handle; // WebGL2: the context belongs to this canvas
+    // Plan F9 Task 8: a Vulkan device gets extensions only when it is made.
+    std::vector<rhi::IVulkanNeeds*> needs;
+    if (desc.backend == Backend::Vulkan) {
+        needs = renderer::upscalerNeeds(renderer::upscalerMode(), desc.prepareUpscalers);
+    }
+    dd.vulkanNeeds = needs;
     auto dev = createDevice(dd);
     if (!dev) {
         return std::unexpected(dev.error());
@@ -111,6 +119,7 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
     impl->dev = std::move(*dev);
     impl->pool = std::make_unique<renderer::TransientPool>(*impl->dev);
     impl->caps = impl->dev->caps();
+    impl->upscaler = std::make_unique<renderer::UpscalerChoice>(*impl->dev);
     // Plan F4 Task 1 (spec K-E): a T0 device defaults r.Lighting.MaxLights to its light-loop limit (8) at
     // CVarSource::PlatformIni, so it outranks the sg.LightingQuality row (Scalability) while a user ini / command-line
     // / Code / Console value still wins (set only when nothing above PlatformIni set it: no rejection warning). Values
@@ -173,6 +182,7 @@ std::span<const std::string_view> Renderer::builtinScenes() {
 Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
     const auto start = std::chrono::steady_clock::now();
     Impl& m = *impl_;
+    const ProgressScope progress(m.desc.onProgress);
     auto it = m.assets.find(handle.id);
     if (it == m.assets.end()) {
         return std::unexpected(Error{2, std::format("instantiate: unknown asset {}", handle.id)});
@@ -552,6 +562,10 @@ Result<void> Renderer::setMaterialVariant(SceneHandle handle, int variant) {
     return {};
 }
 
+std::vector<UpscalerInfo> Renderer::upscalers(bool checkAll) const {
+    return impl_->upscalerInfos(checkAll);
+}
+
 int Renderer::materialVariant(SceneHandle handle) const {
     auto it = impl_->scenes.find(handle.id);
     return it == impl_->scenes.end() ? -1 : it->second.variant;
@@ -647,6 +661,7 @@ Result<void> Renderer::renderFrame() {
     if (m.finished) {
         return std::unexpected(Error{2, "renderFrame after finish()"});
     }
+    const ProgressScope progress(m.desc.onProgress);
     m.pollAssets(); // plan F7 Task 7
     m.stats = {};
     const auto frameStart = std::chrono::steady_clock::now(); // plan F5 Task 5: FrameStats::cpuRecordMs
@@ -666,6 +681,7 @@ Result<void> Renderer::renderFrame() {
             }
         }
     }
+    m.updateUpscaler();
     if (!m.windowed()) {
         if (auto r = m.ensureTarget(f); !r) {
             return r;
@@ -1249,6 +1265,12 @@ Result<void> Renderer::finish() {
         m.uiOpen = false;
     }
 #endif
+    std::array<bool, 6> checked{};
+    const upscale::StatusSet known = m.upscaler->known(checked); // no probe: it would start an SDK that nobody asked for
+    m.finalUpscalers = m.upscalerInfos(known, checked);
+    for (UpscalerInfo& u : m.finalUpscalers) {
+        u.active = false;
+    }
     m.releaseGpuObjects();
     m.finished = true;
     Result<void> r2 = m.dev->submitAndWait(); // runs the deferred destruction

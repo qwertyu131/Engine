@@ -135,6 +135,7 @@ Result<std::shared_ptr<const Program>> GlesDevice::link(std::span<const Shader* 
         gl_.AttachShader(made->name, s->object->name);
     }
     gl_.LinkProgram(made->name);
+    context_->waitForLink();
     GLint linked = 0;
     gl_.GetProgramiv(made->name, GL_LINK_STATUS, &linked);
     if (!linked) {

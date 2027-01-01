@@ -229,29 +229,31 @@ void Interact::tick(Renderer& renderer, SceneHandle scene, double clock, platfor
     takeLines(renderer, scene);
 }
 
-void Interact::drawTab(Renderer& renderer, SceneHandle scene, float scale, bool keyboard) {
+void Interact::drawTab(Renderer& renderer, SceneHandle scene, bool (*button)(const char*), float scale, bool keyboard) {
     if (!tabShown_) {
         tabShown_ = true;
         log("tab shown");
     }
     ImGui::BeginDisabled(running_);
-    if (ImGui::Button("Start")) {
+    if (button("Start")) {
         start(renderer, scene, "start");
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!running_);
-    if (ImGui::Button("Stop")) {
+    if (button("Stop")) {
         stop(renderer, scene);
         log("stop");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Restart")) {
+    if (button("Restart")) {
         stop(renderer, scene);
         start(renderer, scene, "restart");
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    if (keyboard) {
+        ImGui::SameLine();
+    }
     if (hovered_) {
         const std::vector<NodeInfo> nodes = renderer.nodes(scene);
         ImGui::Text("over %u %s", *hovered_, *hovered_ < nodes.size() ? nodes[*hovered_].name.c_str() : "");
@@ -266,7 +268,7 @@ void Interact::drawTab(Renderer& renderer, SceneHandle scene, float scale, bool 
         ImGui::SetNextItemWidth(220.0f);
         send = ImGui::InputTextWithHint("##event", "event id", event_.data(), event_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::SameLine();
-        send = ImGui::Button("Send") || send;
+        send = button("Send") || send;
         ImGui::EndDisabled();
     }
     if (send && event_[0] != '\0') {
