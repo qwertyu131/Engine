@@ -1,0 +1,398 @@
+# F11 (plan F11 Task 2): the Vulkan backend on an Android system, in Google's emulator on a hosted runner. The emulator's GPU is
+# Mesa's CPU driver (lavapipe), so this shows that the code runs and draws the right image on Android, not what a phone's GPU
+# does. Installed under the Android SDK licence, accepted by the owner on 2026-12-27 (decision D2); scripts/ci/
+# android_sdk_licences.py stops the job before a package with another licence.
+# Then the viewer as an app (plan F11 Tasks 7 and 8): installed, touched, left and opened again, on a phone's and a tablet's
+# screen. The artifact engine-viewer-apk is the one to install on a phone (arm64-v8a and x86_64, signed with a debug key).
+# Branch names do not match the filter of ci.yml ('f*').
+name: android-emulator
+
+on:
+  push:
+    branches: ['claude/f11-*', 'lane/f11-*', 'f11-*']
+    paths:
+      - 'engine/**'
+      - 'apps/**'
+      - 'include/**'
+      - 'shaders/**'
+      - 'tools/**'
+      - 'tests/golden/**'
+      - 'tests/tools/android_probe/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'Config/**'
+      - 'scripts/android_run.py'
+      - 'scripts/build_apk.py'
+      - 'scripts/run_golden.py'
+      - 'scripts/ci/android_*'
+      - 'tests/unit/scripts/test_android_*'
+      - '.github/workflows/android-emulator.yml'
+  workflow_dispatch: # works only once this file is on the default branch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/29.0.14206865
+
+jobs:
+  # The shader library for Vulkan and OpenGL ES, the same for every system; it is built again only when its sources change.
+  shaders:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cached pack
+        id: pack
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/shaders-packs
+          key: android-packs-${{ hashFiles('shaders/**', 'tools/shaderc/**', 'third_party/tools/tools.lock.json', 'cmake/ShaderTools.cmake', 'scripts/compile_shaders.py', 'scripts/pack_shaders.py') }}
+      - name: Graphics packages (dated Ubuntu snapshot)
+        if: steps.pack.outputs.cache-hit != 'true'
+        run: bash scripts/ci/setup_linux_gfx.sh
+      - name: Shader toolchain (DXC)
+        if: steps.pack.outputs.cache-hit != 'true'
+        run: for i in 1 2 3; do python3 scripts/fetch_shader_tools.py && exit 0; sleep $((i * 20)); done; exit 1
+      - name: Cached dependency sources
+        id: deps
+        if: steps.pack.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/linux-clang/_deps
+          key: android-emulator-linux-deps-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Configure (raw.githubusercontent.com answers 503 at times; what was downloaded stays for the next try)
+        if: steps.pack.outputs.cache-hit != 'true'
+        run: |
+          for i in 1 2 3 4 5 6; do
+            cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
+              -DENG_GLES_SHADERS=ON && exit 0
+            sleep $((i * 30))
+          done
+          exit 1
+      - name: Save the dependency sources
+        if: steps.pack.outputs.cache-hit != 'true' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/linux-clang/_deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Shader library
+        if: steps.pack.outputs.cache-hit != 'true'
+        run: |
+          cmake --build --preset linux-clang --config Debug --target shaders
+          mkdir -p build/shaders-packs && cp build/linux-clang/shaders/{spirv,glsl-es300,glsl-es320}.shaderpack build/shaders-packs/
+      - name: Save the pack
+        if: steps.pack.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/shaders-packs
+          key: ${{ steps.pack.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-emulator-shaders
+          path: build/shaders-packs
+          retention-days: 3
+
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tests of the device scripts (no device)
+        run: python3 -m unittest tests/unit/scripts/test_android_run.py tests/unit/scripts/test_android_ci.py tests/unit/scripts/test_android_app.py tests/unit/scripts/test_android_golden.py
+      - name: The probe
+        run: |
+          cmake -S tests/tools/android_probe -B build/android-probe -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" -DANDROID_ABI=x86_64 \
+            -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static
+          cmake --build build/android-probe
+      - name: Cached dependency sources
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: # saved by android.yml
+          path: build/android-vulkan-x64/_deps
+          key: android-deps-android-vulkan-x64-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: headless and golden (Debug, loading the libraries of the system)
+        run: |
+          for i in 1 2 3; do
+            cmake --preset android-vulkan-x64 -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_RHI_GLES=ON && break
+            [ "$i" -lt 3 ] || exit 1; sleep $((i * 60))
+          done
+          cmake --build --preset android-vulkan-x64 --config Debug --target headless golden
+          bin="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          cd build && files="android-probe/android_probe android-vulkan-x64/apps/headless/Debug/headless android-vulkan-x64/tools/golden/Debug/golden"
+          "$bin/llvm-strip" --strip-debug $files
+          "$bin/llvm-readelf" -dW $files | grep -E 'File:|NEEDED'
+          tar -czf ../programs.tar.gz $files && ls -l $files
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-emulator-programs
+          path: programs.tar.gz
+          retention-days: 3
+
+  app-library:
+    name: app library (${{ matrix.abi }})
+    strategy:
+      matrix:
+        include:
+          - { abi: arm64-v8a, preset: android-vulkan }
+          - { abi: x86_64, preset: android-vulkan-x64 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cached dependency sources
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: # saved by android.yml
+          path: build/${{ matrix.preset }}/_deps
+          key: android-deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: libeng_viewer.so (Release)
+        run: |
+          for i in 1 2 3; do
+            cmake --preset ${{ matrix.preset }} -DENG_BUILD_TESTS=OFF -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_RHI_GLES=ON && break
+            [ "$i" -lt 3 ] || exit 1; sleep $((i * 60))
+          done
+          cmake --build --preset ${{ matrix.preset }} --config Release --target eng_viewer
+          mkdir -p app/${{ matrix.abi }} && cp build/${{ matrix.preset }}/apps/android/Release/libeng_viewer.so app/${{ matrix.abi }}/
+          "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -dW app/*/libeng_viewer.so | grep -E 'NEEDED|SONAME'
+      - name: The licence texts of the linked libraries
+        run: |
+          python3 - build/${{ matrix.preset }}/_deps app/deps <<'EOF'
+          import json, pathlib, shutil, sys
+          source, target = map(pathlib.Path, sys.argv[1:])
+          for d in json.load(open("cmake/licenses.json"))["dependencies"]:
+              for f in d.get("files", []):
+                  if f["root"] == "deps" and (source / f["path"]).is_file():
+                      (target / f["path"]).parent.mkdir(parents=True, exist_ok=True)
+                      shutil.copyfile(source / f["path"], target / f["path"])
+          EOF
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-app-${{ matrix.abi }}
+          path: app
+          retention-days: 3
+
+  emulator:
+    needs: [shaders, programs, app-library]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      LAYER: 1.4.341.0
+      LAYER_SHA256: b47aa5c4a65d9787ef051276587f50cfd70dcd822a8c1b7d4d4a92e28e993459
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-emulator-programs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-emulator-shaders
+          path: build/shaders-packs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: android-app-*
+          merge-multiple: true
+          path: app
+      - name: Cached models and environments of the render cases
+        id: assets
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: smoke-assets.tar
+          key: android-smoke-assets-${{ hashFiles('tests/assets/assets.lock.json', 'tests/golden/ref/sample-viewer/settings.json', 'scripts/ci/android_smoke.py') }}
+      - name: Models and environments (pinned)
+        run: |
+          tar -xzf programs.tar.gz -C build
+          if [ -e smoke-assets.tar ]; then tar -xf smoke-assets.tar; exit 0; fi
+          for i in 1 2 3; do python3 scripts/fetch_assets.py && break; [ "$i" -lt 3 ] || exit 1; sleep $((i * 20)); done
+          python3 scripts/ci/android_smoke.py --list-assets | tar -cf smoke-assets.tar -T -
+      - name: Save them
+        if: steps.assets.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: smoke-assets.tar
+          key: ${{ steps.assets.outputs.cache-primary-key }}
+      - name: Khronos validation layer for Android (pinned)
+        run: |
+          curl -fsSL --retry 3 -o layer.zip "https://github.com/KhronosGroup/Vulkan-ValidationLayers/releases/download/vulkan-sdk-$LAYER/android-binaries-$LAYER.zip"
+          echo "$LAYER_SHA256  layer.zip" | sha256sum -c -
+          unzip -q layer.zip -d layer
+      - name: The APK for a phone, and one for x86_64 with the validation layer (SDK tools of the image)
+        run: |
+          model=$(python3 scripts/ci/android_smoke.py --app-model)
+          pack() { python3 scripts/build_apk.py --shaders build/shaders-packs --model "$model" --deps app/deps --ndk "$ANDROID_NDK_ROOT" \
+            --sdk "$ANDROID_HOME" --work build/apk "$@"; }
+          pack --lib arm64-v8a=app/arm64-v8a/libeng_viewer.so --lib x86_64=app/x86_64/libeng_viewer.so --out engine-viewer.apk
+          pack --lib x86_64=app/x86_64/libeng_viewer.so --debuggable --out engine-viewer-test.apk \
+            --lib "x86_64=layer/android-binaries-$LAYER/x86_64/libVkLayer_khronos_validation.so"
+          sha256sum engine-viewer.apk
+          mkdir -p app-models && cp "$model" app-models/first.glb
+          cp tests/assets/glTF-Sample-Assets/Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb app-models/other.glb
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-viewer-apk
+          path: engine-viewer.apk
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-app-models
+          path: app-models
+          retention-days: 3
+      - name: Emulator and system image (Android SDK licence only)
+        run: |
+          bash scripts/ci/android_emulator.sh install 35
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH" # adb
+      - name: Start (at most 2 tries, a retry is reported)
+        run: |
+          bash scripts/ci/android_emulator.sh start 35 && exit 0
+          echo "::warning title=emulator::the first start failed, second try"
+          bash scripts/ci/android_emulator.sh stop || true
+          sleep 10
+          bash scripts/ci/android_emulator.sh start 35
+      - name: The app with the validation layer
+        run: >-
+          python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/validation --options validation
+          --model app-models/other.glb --first-model app-models/first.glb
+      - name: The app as on a Vulkan 1.1 phone
+        if: ${{ !cancelled() && hashFiles('android-app/validation/engine.log') != '' }}
+        run: python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/vulkan11 --options 'validation vulkan11' --quick
+      - name: The app with OpenGL ES, as where Vulkan does not start
+        if: ${{ !cancelled() && hashFiles('android-app/validation/engine.log') != '' }}
+        run: >-
+          python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/gles --options gles
+          --model app-models/other.glb --first-model app-models/first.glb
+      - name: The app with OpenGL ES 3.2 and its debug output (the guest's ANGLE; the emulator's own OpenGL ES has neither)
+        if: ${{ !cancelled() && hashFiles('android-app/validation/engine.log') != '' }}
+        run: |
+          adb shell settings put global angle_gl_driver_all_angle 1
+          code=0
+          python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/angle --options 'validation gles' --quick || code=$?
+          adb shell settings delete global angle_gl_driver_all_angle
+          exit "$code"
+      - name: The app as a phone gets it
+        if: ${{ !cancelled() && hashFiles('android-app/validation/engine.log') != '' }}
+        run: |
+          adb uninstall eng.viewer || true
+          python3 scripts/ci/android_app.py engine-viewer.apk --out android-app/phone --quick
+      - name: The validation layer on the device
+        if: ${{ !cancelled() && hashFiles('engine-viewer.apk') != '' }}
+        run: |
+          adb shell mkdir -p /data/local/debug/vulkan
+          adb push "layer/android-binaries-$LAYER/x86_64/libVkLayer_khronos_validation.so" /data/local/debug/vulkan/
+          adb shell 'getprop ro.debuggable; ls -lZ /data/local/debug/vulkan'
+      - name: What Vulkan and OpenGL ES can do
+        run: |
+          python3 tests/tools/android_probe/check.py --run build/android-probe/android_probe --out probe.json
+          cat probe.json
+          adb shell 'ls /vendor/lib64/egl /system/lib64/egl /system/lib64 2>/dev/null | grep -iE "egl|gles|angle"; getprop | grep -iE "egl|angle|gltransport"' | tee egl.txt
+          adb shell setprop persist.graphics.egl angle # the guest's own ANGLE, on its Vulkan driver
+          python3 tests/tools/android_probe/check.py --run build/android-probe/android_probe --only gles --out probe-angle.json || true
+          adb shell "setprop persist.graphics.egl ''"
+          python3 - <<'EOF'
+          import json, sys
+          sys.path.insert(0, "scripts/ci")
+          import android_app
+          android_app.annotate("notice", "EGL of the emulator", open("egl.txt").read())
+          for name in ("probe.json", "probe-angle.json"):
+              text = json.dumps(json.load(open(name))["gles"])
+              for i in range(0, len(text), 3500):
+                  android_app.annotate("notice", f"OpenGL ES, {name}, part {i // 3500 + 1}", text[i:i + 3500])
+          EOF
+      - name: The engine's own capabilities report
+        if: ${{ !cancelled() && hashFiles('probe.json') != '' }}
+        run: |
+          python3 scripts/android_run.py --timeout 300 --pull caps.json -- build/android-vulkan-x64/apps/headless/Debug/headless \
+            --backend vulkan --dump-caps "$PWD/caps.json"
+          cat caps.json
+          adb shell setprop persist.graphics.egl angle
+          code=0
+          python3 scripts/android_run.py --timeout 300 --pull caps-gles.json -- build/android-vulkan-x64/apps/headless/Debug/headless \
+            --backend gles --dump-caps "$PWD/caps-gles.json" > caps-gles.txt 2>&1 || code=$?
+          adb shell "setprop persist.graphics.egl ''"
+          cat caps-gles.txt
+          test ! -e caps-gles.json || python3 -c 'import json; print(json.dumps(json.load(open("caps-gles.json")), separators=(",", ":")))' > caps-gles.txt
+          for i in $(seq 1 3000 27001); do # an annotation holds 4096 characters
+            text=$(tail -c "+$i" caps-gles.txt | head -c 3000); text=${text//%/%25}
+            [ -z "$text" ] || echo "::notice title=OpenGL ES caps from byte $i, exit $code::${text//$'\n'/%0A}"
+          done
+          exit "$code"
+      - name: Render cases
+        if: ${{ !cancelled() && hashFiles('probe.json') != '' }}
+        run: >-
+          python3 scripts/ci/android_smoke.py --build build/android-vulkan-x64 --shader-dir build/shaders-packs --out android-smoke
+      - name: Every answer of the probe that the backends need
+        if: ${{ !cancelled() && hashFiles('probe.json') != '' }}
+        run: python3 tests/tools/android_probe/check.py probe.json --require vulkan.device,vulkan.formats,vulkan.layer,vulkan.surface,gles
+      - name: Log of the system when a step failed
+        if: failure()
+        run: |
+          timeout 60 adb logcat -d -v brief '*:W' 2>/dev/null | grep -iE 'vulkan|headless|probe|DEBUG|egl|eng.viewer|AndroidRuntime' | tail -80 || true
+          tail -40 emulator.log || true
+      - name: Stop
+        if: always()
+        run: bash scripts/ci/android_emulator.sh stop || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: android-emulator
+          path: |
+            probe.json
+            probe-angle.json
+            caps.json
+            caps-gles.json
+            android-smoke
+            android-app
+            emulator.log
+          if-no-files-found: warn
+
+  oldest:
+    # The oldest Android that the app installs on (minSdkVersion 29).
+    name: app on Android 10
+    needs: emulator
+    if: ${{ !cancelled() && needs.emulator.result != 'skipped' }} # one run shows the faults of both systems
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-viewer-apk
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-app-models
+          path: app-models
+      - name: Emulator and system image (Android SDK licence only)
+        run: |
+          bash scripts/ci/android_emulator.sh install 29
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH" # adb
+      - name: Start (at most 2 tries, a retry is reported)
+        run: |
+          bash scripts/ci/android_emulator.sh start 29 && exit 0
+          echo "::warning title=emulator::the first start failed, second try"
+          bash scripts/ci/android_emulator.sh stop || true
+          sleep 10
+          bash scripts/ci/android_emulator.sh start 29
+      - name: What the system says about Vulkan
+        run: adb shell 'pm list features | grep -i vulkan; ls /vendor/lib64/hw | grep -i vulkan; cmd gpu vkjson | head -60' || true
+      - name: The app as a phone gets it
+        # Not with the validation layer: this system's driver reports maxMemoryAllocationSize = 0, so the layer refuses all memory.
+        run: >-
+          python3 scripts/ci/android_app.py engine-viewer.apk --out android-app/android10
+          --model app-models/other.glb --first-model app-models/first.glb
+      - name: Log of the system when a step failed
+        if: failure()
+        run: |
+          timeout 60 adb logcat -d -v brief 2>/dev/null | grep -iE 'vulkan|DEBUG|egl|eng.viewer|engine|AndroidRuntime' | tail -120 || true
+          tail -40 emulator.log || true
+      - name: Stop
+        if: always()
+        run: bash scripts/ci/android_emulator.sh stop || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: android10-app
+          path: android-app
+          if-no-files-found: warn

@@ -1,10 +1,12 @@
 """Fetch the pinned web toolchain (plan F10 Task 11): Emscripten and the emdawnwebgpu port. Windows.
 
 Usage:
-    python scripts/fetch_web_tools.py [--only emsdk|emdawnwebgpu] [--root <dir>] [--archive-dir <dir>]
+    python scripts/fetch_web_tools.py [--only emsdk|emdawnwebgpu|dawn-native] [--root <dir>] [--archive-dir <dir>]
 
     emsdk         -> <root>/emsdk/upstream (compiler, emscripten, its cache) and <root>/emsdk/.emscripten
     emdawnwebgpu  -> <root>/emdawnwebgpu_pkg (webgpu.h for the browser: emcc --use-port=<that>/emdawnwebgpu.port.py)
+    dawn-native   -> <root>/dawn-native (webgpu.h natively: the test library of the WebGPU backend, ENG_WEBGPU_DAWN_DIR in
+                     cmake/Dependencies.cmake). Only with --only: a web build does not need it.
 
 <root> is --root, else the environment variable ENG_WEB_TOOLS_DIR (one copy for several trees: 1.9 GB unpacked, and more
 with the cache), else third_party/tools. cmake/Web.cmake and the web presets look in the same places.
@@ -24,6 +26,7 @@ import argparse
 import json
 import os
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 from typing import Callable, Mapping
@@ -34,7 +37,8 @@ from fetch_shader_tools import rmtree_force  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_LOCK = REPO / "third_party" / "tools" / "tools.lock.json"
-TOOLS = ("emsdk", "emdawnwebgpu")
+TOOLS = ("emsdk", "emdawnwebgpu") # the default set
+NATIVE_TOOLS = ("dawn-native",)   # only by name
 MARKER = ".archive-sha256"
 
 # Emscripten finds this file by its place, two directories above its own. NODE_JS is left out: `node` from PATH.
@@ -76,8 +80,12 @@ def fetch(entry: dict, root: Path, archive_dir: Path | None = None, download: Ca
     log(f"unpacking {archive}")
     tmp = target.with_name(target.name + ".tmp")
     rmtree_force(tmp)
-    with zipfile.ZipFile(archive) as z:
-        z.extractall(tmp)
+    if archive.name.endswith(".tar.gz"):
+        with tarfile.open(archive, "r:gz") as t:
+            t.extractall(tmp, filter="data") # refuses a member outside of tmp
+    else:
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(tmp)
     rmtree_force(target)
     os.replace(tmp / entry["archive_root"], target)
     rmtree_force(tmp)
@@ -86,7 +94,7 @@ def fetch(entry: dict, root: Path, archive_dir: Path | None = None, download: Ca
 
 def main(argv: list[str] | None = None, download: Callable[[str, Path], None] = http_download) -> int:
     ap = argparse.ArgumentParser(description="Fetch the pinned web toolchain", allow_abbrev=False)
-    ap.add_argument("--only", choices=TOOLS)
+    ap.add_argument("--only", choices=TOOLS + NATIVE_TOOLS)
     ap.add_argument("--root", type=Path, default=default_root())
     ap.add_argument("--archive-dir", type=Path)
     ap.add_argument("--lock", type=Path, default=DEFAULT_LOCK)
@@ -97,7 +105,7 @@ def main(argv: list[str] | None = None, download: Callable[[str, Path], None] = 
             fetch(lock[name], args.root, args.archive_dir, download)
             if name == "emsdk":
                 (args.root / "emsdk" / ".emscripten").write_text(EMSCRIPTEN_CONFIG, encoding="utf-8")
-    except (FetchError, OSError, zipfile.BadZipFile) as e:
+    except (FetchError, OSError, zipfile.BadZipFile, tarfile.TarError) as e:
         print(f"fetch_web_tools: {e}", file=sys.stderr)
         return 1
     return 0

@@ -5,7 +5,7 @@
 //   VSBlocks     5 storage blocks: a vertex shader has the bindings 3..7
 //   VSTooMany    6 storage blocks
 //   CSBlocks     8 storage blocks and a storage image: a compute shader counts from 0
-//   PSImage, VSImage   a storage image in a graphics stage: refused
+//   PSImage, VSImage   a storage image in a graphics stage: refused (wgsl too)
 cbuffer Second : register(b9, space1)
 {
     float4 second;

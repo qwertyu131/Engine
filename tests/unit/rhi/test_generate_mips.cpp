@@ -7,6 +7,7 @@
 //   - mip 0 is unchanged;
 //   - createTexture refuses GenerateMips without RenderTarget | Sampled, and on a format without DeviceCaps
 //     FormatCaps::mipGen (D32_FLOAT).
+// Suite rhi.cross (plan F10 Task 10): the chain of an sRGB texture and of an sRGB cube on WebGPU = the one of D3D12, +-1.
 #include "RhiTestEnv.h"
 
 #include <doctest/doctest.h>
@@ -142,3 +143,78 @@ TEST_CASE("generateMips: createTexture refuses GenerateMips without RenderTarget
 }
 
 } // TEST_SUITE
+
+#if defined(ENG_RHI_HAS_WEBGPU) && defined(ENG_RHI_HAS_D3D12)
+namespace {
+
+// The levels 1.. of every layer that generateMips makes from the checker (each layer with another red channel).
+std::vector<std::vector<std::byte>> srgbChain(Backend backend, bool cube) {
+    DeviceDesc dd;
+    dd.backend = backend;
+    auto dev = createDevice(dd);
+    REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
+    IDevice& d = **dev;
+    TextureDesc td;
+    td.width = td.height = kSize;
+    td.mipLevels = 9;
+    td.arrayLayers = cube ? 6 : 1;
+    td.cube = cube;
+    td.format = Format::RGBA8_SRGB;
+    td.usage = TextureUsage::RenderTarget | TextureUsage::Sampled | TextureUsage::GenerateMips | TextureUsage::CopySrc;
+    std::vector<std::vector<uint8_t>> data;
+    for (uint32_t layer = 0; layer < td.arrayLayers; ++layer) {
+        for (uint32_t m = 0; m < td.mipLevels; ++m) {
+            const size_t s = kSize >> m;
+            data.push_back(m == 0 ? checker() : std::vector<uint8_t>(s * s * 4));
+        }
+        std::vector<uint8_t>& top = data[size_t(layer) * td.mipLevels];
+        for (size_t i = 0; i < top.size(); i += 4) {
+            top[i] = static_cast<uint8_t>(top[i] / (layer + 1));
+        }
+    }
+    std::vector<SubresourceData> init;
+    for (const auto& level : data) {
+        init.push_back({std::as_bytes(std::span(level)), 0});
+    }
+    auto tex = d.createTexture(td, init);
+    REQUIRE_MESSAGE(tex.has_value(), (tex ? std::string() : tex.error().message));
+    d.beginFrame().generateMips(*tex);
+    auto r = d.submitAndWait();
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    std::vector<std::vector<std::byte>> out;
+    for (uint32_t layer = 0; layer < td.arrayLayers; ++layer) {
+        for (uint32_t m = 1; m < td.mipLevels; ++m) {
+            auto bytes = d.readbackSubresource(*tex, m, layer);
+            REQUIRE_MESSAGE(bytes.has_value(), (bytes ? std::string() : bytes.error().message));
+            out.push_back(std::move(*bytes));
+        }
+    }
+    CHECK(d.validationErrorCount() == 0);
+    return out;
+}
+
+} // namespace
+
+TEST_SUITE("rhi.cross") {
+
+TEST_CASE("generateMips of an sRGB texture and of an sRGB cube: WebGPU = D3D12, 8-bit rounding +-1 (plan F10 Task 10)") {
+    for (const bool cube : {false, true}) {
+        CAPTURE(cube);
+        const auto want = srgbChain(Backend::D3D12, cube), got = srgbChain(Backend::WebGPU, cube);
+        REQUIRE(got.size() == want.size());
+        int worst = 0;
+        for (size_t s = 0; s < want.size(); ++s) {
+            REQUIRE(got[s].size() == want[s].size());
+            for (size_t i = 0; i < want[s].size(); ++i) {
+                worst = std::max(worst, std::abs(std::to_integer<int>(got[s][i]) - std::to_integer<int>(want[s][i])));
+            }
+        }
+        MESSAGE("sRGB mips webgpu vs d3d12: largest difference " << worst);
+        CHECK(worst <= 1);
+        // The level 1 of two layers differs, so a chain made from another layer is found.
+        CHECK((!cube || want[0] != want[8]));
+    }
+}
+
+} // TEST_SUITE
+#endif

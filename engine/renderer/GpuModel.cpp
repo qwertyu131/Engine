@@ -21,6 +21,7 @@ namespace {
 using namespace rhi;
 
 constexpr int kTexBase = 0, kTexMr = 1, kTexNormal = 2, kTexOcclusion = 3, kTexEmissive = 4;
+constexpr bool kSrgbSlot[kBaseSlots] = {true, false, false, false, true};
 
 // Plan F6 Task 4: the extension texture slots (shaders/pbr/material_ext.hlsli TEX_EXT_* order), the extension sampler
 // each uses (GpuMaterial::extSamplers order) and the colour space (sRGB: sheen colour, specular colour, diffuse
@@ -107,6 +108,18 @@ bool sameSampler(const asset::Sampler& a, const asset::Sampler& b) {
            a.wrapT == b.wrapT;
 }
 
+// The glTF sampler that `s` stands for: the first one with the same values, -1 = the glTF default (asset::Sampler).
+int sameGltfSampler(const asset::ModelData& model, int s) {
+    if (s < 0 || size_t(s) >= model.samplers.size() || sameSampler(model.samplers[size_t(s)], asset::Sampler{})) {
+        return -1;
+    }
+    int first = 0;
+    while (!sameSampler(model.samplers[size_t(first)], model.samplers[size_t(s)])) {
+        ++first;
+    }
+    return first;
+}
+
 SamplerDesc samplerOf(const asset::Sampler& s, bool& usesMips, uint32_t maxAnisotropy) {
     SamplerDesc d;
     // Plan F6 Task 2 (Sample-Viewer gltfWebGl.setSampler): anisotropic filtering only for LINEAR mag with
@@ -175,6 +188,25 @@ MaterialKeyBits materialKeyBits(uint32_t extBits, bool unlit, const MaterialSett
 
 MaterialKeyBits materialKeyBits(const asset::Material& m, const MaterialSettings& s) {
     return materialKeyBits(materialExtBits(m, MaterialSettings{}), m.unlit, s);
+}
+
+MaterialSlots materialSlots(const asset::ModelData& model, const asset::Material& m) {
+    MaterialSlots out = emptySlots();
+    const auto set = [&](uint32_t slot, const asset::TextureRef& t, bool srgb) {
+        if (t.valid() && size_t(t.image) < model.images.size()) {
+            out[slot].texture.id = uint32_t(t.image) * 2u + (srgb ? 2u : 1u);
+            out[slot].sampler.id = uint32_t(sameGltfSampler(model, t.sampler) + 2);
+            out[slot].present = true;
+        }
+    };
+    const asset::TextureRef* base[kBaseSlots] = {&m.baseColor, &m.metallicRoughness, &m.normal, &m.occlusion, &m.emissive};
+    for (uint32_t s = 0; s < kBaseSlots; ++s) {
+        set(s, *base[s], kSrgbSlot[s]);
+    }
+    for (const ExtSlot& e : extSlots(m)) {
+        set(kBaseSlots + e.slot, *e.ref, e.srgb);
+    }
+    return out;
 }
 
 float clampEmissiveStrength(float emissiveStrength) {
@@ -329,7 +361,7 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
     const auto warn = [&](std::string s) { diags.push_back({asset::Diagnostic::Warning, std::move(s)}); };
     const MaterialSettings settings = materialSettings(); // plan F6 Task 4 (a change rebuilds the scene)
     const DeviceCaps& caps = dev_.caps();
-    const bool t0 = caps.backend == Backend::D3D11 && caps.tier == 0;
+    const bool t0 = caps.tier == 0;
 
     // Samplers: one per glTF sampler, + the default (repeat, linear, mipmapped: LINEAR / LINEAR_MIPMAP_LINEAR, so it
     // gets the anisotropy too, as Sample-Viewer's default gltfSampler).
@@ -442,7 +474,6 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
         out.alphaMode = in.alphaMode;
         out.doubleSided = in.doubleSided;
         const asset::TextureRef* refs[5] = {&in.baseColor, &in.metallicRoughness, &in.normal, &in.occlusion, &in.emissive};
-        const bool srgbSlot[5] = {true, false, false, false, true};
         const char* slotName[5] = {"baseColorTexture", "metallicRoughnessTexture", "normalTexture", "occlusionTexture",
                                  "emissiveTexture"};
         const UvStreams uv = uvStreams(&in);
@@ -454,7 +485,7 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
             if (!t.valid() || size_t(t.image) >= model.images.size()) {
                 continue;
             }
-            auto tex = texture(t.image, srgbSlot[s]);
+            auto tex = texture(t.image, kSrgbSlot[s]);
             if (!tex) {
                 return std::unexpected(tex.error());
             }
@@ -606,6 +637,29 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
             return std::unexpected(xb.error());
         }
         out.extCbuffer = *xb;
+
+        // Plan F10 Task 14: the groups that this device can bind, and the units of the packed slots.
+        MaterialSlots slots = materialSlots(model, in);
+        out.key = fitMaterial(materialKeyBits(in, settings), slots, x.extFlags[0], caps).key;
+        if (hasPackedSlots(caps) && (out.key.layer || out.key.transmission)) {
+            for (uint32_t s = 0; s < kMaterialSlots; ++s) {
+                if (slots[s].present) {
+                    const int gltf = s < kBaseSlots ? refs[s]->sampler : extSlotRef(in, s - kBaseSlots)->sampler;
+                    slots[s].texture = s < kBaseSlots ? out.textures[s] : out.extTextures[s - kBaseSlots];
+                    slots[s].sampler = samplerFor(sameGltfSampler(model, gltf));
+                }
+            }
+            out.packed = packMaterial(enabledSlots(slots, x.extFlags[0]), groupSlotMask(out.key.layer, out.key.transmission));
+            for (uint32_t u = out.packed.used; u < kMaterialUnits; ++u) {
+                out.packed.units[u] = {whiteTexture, defaultSampler};
+            }
+            const MaterialSlotsCB sb = materialSlotsData(out.packed);
+            auto s = buffer(std::as_bytes(std::span(&sb, 1)), BufferUsage::Uniform, std::format("material {} texture slots", index));
+            if (!s) {
+                return std::unexpected(s.error());
+            }
+            out.slotsCbuffer = *s;
+        }
         return {};
     };
     materials_.resize(model.materials.size());

@@ -1,7 +1,7 @@
 // The GPU splat sort (plan F6b Task 4): SplatSorter against sortByKey, and the keys of shaders/splat/prepare.hlsl against
 // splatKey, bit for bit. Buffers are read back through shaders/test/buffer_view.hlsl (the RHI reads back textures only).
 //
-//   renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|metal [doctest options]     (ctest unit.renderer.splat_sort.<backend>)
+//   renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|metal|webgpu|gles-es320 [doctest options]  (ctest unit.renderer.splat_sort.<backend>)
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "../common/CrashReport.h"
 #include "../common/TeardownCheck.h"
@@ -45,6 +45,7 @@ using eng::renderer::SplatSorter;
 namespace {
 
 Backend g_backend = Backend::Vulkan;
+constexpr int kGlesVersion = 320; // of a GLES device
 
 std::filesystem::path u8(std::string_view s) {
     return std::filesystem::path(std::u8string(s.begin(), s.end()));
@@ -70,6 +71,7 @@ struct Bench { // a device plus the view pipeline
     Bench() {
         DeviceDesc dd;
         dd.backend = g_backend;
+        dd.glesVersionCap = kGlesVersion;
         dev = must(createDevice(dd));
         GraphicsPipelineDesc pd;
         pd.vs = shader("buffer_view", "VSMain");
@@ -79,7 +81,7 @@ struct Bench { // a device plus the view pipeline
         view = must(dev->createGraphicsPipeline(pd));
     }
     ShaderHandle shader(const char* name, const char* entry) {
-        return must(dev->createShader(must(ShaderLibrary::load(shaderDir(), name, entry, dev->caps().backend, "default"))));
+        return must(dev->createShader(must(ShaderLibrary::load(shaderDir(), name, entry, dev->caps(), "default"))));
     }
     BufferHandle buffer(const std::vector<uint32_t>& v) {
         BufferDesc bd;
@@ -171,18 +173,22 @@ int main(int argc, char** argv) {
             args.push_back(argv[i]);
         }
     }
-    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d12" && backend != "metal") {
-        std::printf("usage: renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|metal [doctest options]\n");
+    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d12" && backend != "metal" && backend != "webgpu" &&
+        backend != "gles-es320") {
+        std::printf("usage: renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|metal|webgpu|gles-es320 [doctest options]\n");
         return 2;
     }
-    g_backend = backend == "vulkan"  ? Backend::Vulkan
-                : backend == "d3d11" ? Backend::D3D11
-                : backend == "d3d12" ? Backend::D3D12
-                                     : Backend::Metal;
+    g_backend = backend == "vulkan"   ? Backend::Vulkan
+                : backend == "d3d11"  ? Backend::D3D11
+                : backend == "d3d12"  ? Backend::D3D12
+                : backend == "metal"  ? Backend::Metal
+                : backend == "webgpu" ? Backend::WebGPU
+                                      : Backend::GLES;
     eng::test::prepareDevice();
     {
         DeviceDesc dd;
         dd.backend = g_backend;
+        dd.glesVersionCap = kGlesVersion;
         auto d = createDevice(dd);
         if (!d) {
             std::printf("%s: backend %s: %s\n", d.error().exitCode == 3 ? "SKIP" : "FAIL", backend.c_str(),
@@ -327,7 +333,7 @@ TEST_CASE("prepare.hlsl: the keys of many_10k equal splatKey bit for bit, 5 came
 }
 
 TEST_CASE("the compiled prepare keeps `precise`: SPIR-V NoContraction, dxbc without mad in the key computation") {
-    const ShaderBlob blob = must(ShaderLibrary::load(shaderDir(), "prepare", "CSPrepare", g_backend, "default"));
+    const ShaderBlob blob = must(ShaderLibrary::load(shaderDir(), "prepare", "CSPrepare", Bench().dev->caps(), "default"));
     // The key: 9 + 3 multiplications, 6 + 3 + 3 + 2 additions (the camera subtractions included).
     constexpr size_t kMul = 12, kAdd = 14;
     if (g_backend == Backend::Vulkan) {
@@ -358,6 +364,18 @@ TEST_CASE("the compiled prepare keeps `precise`: SPIR-V NoContraction, dxbc with
     }
     if (g_backend == Backend::Metal) { // the same
         MESSAGE("the metallib is not disassembled");
+        return;
+    }
+    if (g_backend == Backend::WebGPU || g_backend == Backend::GLES) {
+        // WGSL has no `precise`, and the ANGLE of Android 15 crashed on it (plan F11 Task 9): shaders/common/exact.hlsli hides
+        // each result behind an XOR with a zero that the compiler of the driver cannot know. Every operation of the key but the last addition, which nothing can be fused with.
+        const std::string s(blob.code.begin(), blob.code.end());
+        size_t hidden = 0;
+        for (size_t at = s.find(") ^ "); at != std::string::npos; at = s.find(") ^ ", at + 1)) {
+            ++hidden;
+        }
+        CHECK(hidden >= kMul + kAdd - 1);
+        CHECK(s.find("precise") == std::string::npos);
         return;
     }
 #ifdef _WIN32

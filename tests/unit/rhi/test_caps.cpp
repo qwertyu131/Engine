@@ -71,7 +71,7 @@ std::vector<std::string> fieldNames(const DeviceCaps& caps) {
     return names;
 }
 
-#if defined(ENG_RHI_HAS_D3D11) // for the suite rhi.t0
+#if defined(ENG_RHI_HAS_D3D11) // of suite rhi.t0
 eng::golden::Image toGolden(Image&& img) {
     eng::golden::Image g;
     g.width = static_cast<int>(img.width);
@@ -175,7 +175,9 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         reinterpret_cast<const char8_t*>(ENG_TEST_CAPS_DIR)));
     int files = 0;
     for (const char* name : {"d3d11-fl10_0-hw.json", "d3d11-fl10_0-warp.json", "d3d11-fl11_1-hw.json", "vulkan-hw.json",
-                             "d3d12-hw.json", "d3d12-warp.json", "vulkan-lavapipe.json", "metal-paravirtual.json"}) {
+                             "d3d12-hw.json", "d3d12-warp.json", "vulkan-android-emulator.json",
+                             "gles-android-emulator.json",
+                             "vulkan-mobile-minimum.json", "vulkan-lavapipe.json", "metal-paravirtual.json"}) {
         CAPTURE(name);
         std::ifstream in(dir / name, std::ios::binary);
         REQUIRE(in.good());
@@ -187,17 +189,18 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         auto again = capsFromJson(capsToJson(*c, "round trip"));
         REQUIRE_MESSAGE(again.has_value(), (again ? std::string() : again.error().message));
         CHECK(*again == *c);
-        CHECK(c->maxSamplerAnisotropy == 16); // plan F6 Task 2: D3D11 16 at every FL, RTX 3070 Ti Vulkan limit 16
+        const bool minimum = std::string(name) == "vulkan-mobile-minimum.json"; // plan F11 Task 5: made by hand
+        CHECK(c->maxSamplerAnisotropy == (minimum ? 1 : 16)); // plan F6 Task 2: D3D11 16 at every FL, RTX 3070 Ti Vulkan limit 16
         // Plan F6 Task 7: RGBA8_UNORM (the transmission target) has mip generation on every recorded device; depth none.
         CHECK(c->format(Format::RGBA8_UNORM).mipGen);
         CHECK_FALSE(c->format(Format::D32_FLOAT).mipGen);
         // The file itself is capsToJson output (+ note): re-serialising gives the same fields. maxStorageBuffers is newer
-        // than these files but the last two (plan F10 Task 2): without it every supported stage has maxBindingsPerStage.storage.
+        // than these files but three (plan F10 Task 2): without it every supported stage has maxBindingsPerStage.storage.
         CHECK(nlohmann::json::parse(capsToJson(*c, "")) == [&] {
             auto j = nlohmann::json::parse(text);
             j.erase("note");
-            REQUIRE(j.contains("maxStorageBuffers") == (std::string(name) == "vulkan-lavapipe.json" ||
-                                                        std::string(name) == "metal-paravirtual.json"));
+            REQUIRE(j.contains("maxStorageBuffers") ==
+                    (std::set<std::string>{"vulkan-lavapipe.json", "gles-android-emulator.json", "metal-paravirtual.json"}.contains(name)));
             if (j.contains("maxStorageBuffers"))
                 return j;
             const uint64_t storage = j.at("maxBindingsPerStage").at("storage");
@@ -216,7 +219,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
         }
         ++files;
     }
-    CHECK(files == 8);
+    CHECK(files == 11);
     DeviceCaps t1;
     t1.backend = Backend::D3D11;
     t1.tier = 1;
@@ -282,21 +285,28 @@ TEST_CASE("Vulkan: a device without a required feature is unusable, exit 3 with 
     PhysicalDeviceSupport ok12{true, 1, 2, 199, false, true};
     CHECK(eng::rhi::vk::missingRequiredFeature(ok12).empty());
 
-    PhysicalDeviceSupport noDr13 = ok13;
-    noDr13.dynamicRenderingFeature = false;
-    CHECK(eng::rhi::vk::missingRequiredFeature(noDr13) == "dynamicRendering");
-    PhysicalDeviceSupport noDr12 = ok12;
-    noDr12.khrDynamicRenderingExtension = false;
-    CHECK(eng::rhi::vk::missingRequiredFeature(noDr12) == "dynamicRendering (Vulkan 1.3 or VK_KHR_dynamic_rendering)");
-    PhysicalDeviceSupport v11{true, 1, 1, 128, true, true};
-    CHECK(eng::rhi::vk::missingRequiredFeature(v11) == "Vulkan 1.2 (device has 1.1.128)");
+    // Plan F11 Task 5: Vulkan 1.1 is enough, with VkRenderPass where dynamic rendering is missing.
+    PhysicalDeviceSupport v11{true, 1, 1, 128, false, false};
+    CHECK(eng::rhi::vk::missingRequiredFeature(v11).empty());
+    PhysicalDeviceSupport v10{true, 1, 0, 3, false, false};
+    CHECK(eng::rhi::vk::missingRequiredFeature(v10) == "Vulkan 1.1 (device has 1.0.3)");
     PhysicalDeviceSupport noQueue = ok13;
     noQueue.graphicsQueue = false;
     CHECK(eng::rhi::vk::missingRequiredFeature(noQueue) == "graphics queue");
 
-    const Error e = eng::rhi::vk::missingFeatureError("Test GPU", "dynamicRendering");
+    const Error e = eng::rhi::vk::missingFeatureError("Test GPU", "graphics queue");
     CHECK(e.exitCode == 3);
-    CHECK(e.message == "vulkan: device 'Test GPU' lacks required feature: dynamicRendering");
+    CHECK(e.message == "vulkan: device 'Test GPU' lacks required feature: graphics queue");
+}
+
+TEST_CASE("Vulkan: dynamic rendering where the device has it, else render passes") {
+    using namespace eng::rhi::vk;
+    CHECK(renderingPath({true, 1, 3, 0, true, false}) == RenderingPath::Dynamic);
+    CHECK(renderingPath({true, 1, 3, 0, false, false}) == RenderingPath::RenderPass);
+    CHECK(renderingPath({true, 1, 2, 199, false, true}) == RenderingPath::Dynamic);
+    CHECK(renderingPath({true, 1, 2, 199, false, false}) == RenderingPath::RenderPass);
+    // 1.1: the extension there needs four more extensions; such a device takes the render passes.
+    CHECK(renderingPath({true, 1, 1, 128, false, true}) == RenderingPath::RenderPass);
 }
 #endif
 
@@ -327,13 +337,19 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
     CHECK(c.maxColorAttachments >= 4);
     CHECK(c.maxBindingsPerStage.sampler >= 16);
     CHECK(c.maxUniformBufferBytes >= 16384);
+#if defined(__EMSCRIPTEN__)
+    CHECK((c.timestampQueries || c.backend == Backend::GLES)); // WebGL2: an extension that Firefox does not have
+#else
     CHECK(c.timestampQueries);
-    // Plan F10 Task 2: every stage with storage buffers has the same limit (FL10_x: compute shaders, but no binding).
+#endif
     const uint32_t storage = c.maxBindingsPerStage.storage;
-    CHECK(c.maxStorageBuffers.vertex == (c.vertexStorageBuffers ? storage : 0));
-    CHECK(c.maxStorageBuffers.fragment == (c.storageBuffers ? storage : 0));
-    CHECK(c.maxStorageBuffers.compute == (c.computeShaders ? storage : 0));
-    CHECK(c.maxStorageBuffers.combined == uint64_t(c.maxStorageBuffers.vertex) + c.maxStorageBuffers.fragment);
+    if (c.backend != Backend::GLES) { // OpenGL ES asks for each stage and for the sum: test_gles.cpp
+        // Plan F10 Task 2: every stage with storage buffers has the same limit (FL10_x: compute shaders, but no binding).
+        CHECK(c.maxStorageBuffers.vertex == (c.vertexStorageBuffers ? storage : 0));
+        CHECK(c.maxStorageBuffers.fragment == (c.storageBuffers ? storage : 0));
+        CHECK(c.maxStorageBuffers.compute == (c.computeShaders ? storage : 0));
+        CHECK(c.maxStorageBuffers.combined == uint64_t(c.maxStorageBuffers.vertex) + c.maxStorageBuffers.fragment);
+    }
     // Plan F6 Task 2: D3D11 16 at every feature level; Vulkan limits.maxSamplerAnisotropy with samplerAnisotropy.
     CHECK(c.maxSamplerAnisotropy >= 1);
     if (c.backend == Backend::D3D11) {
@@ -369,6 +385,11 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
         CHECK(c.maxSamplerAnisotropy ==
               (pf.samplerAnisotropy ? static_cast<uint32_t>(pp.limits.maxSamplerAnisotropy) : 1u));
 #endif
+    } else if (c.backend == Backend::GLES) { // plan F10 Tasks 7 and 8; test_gles.cpp has the rest
+        CHECK(c.tier == (currentBackend().desc.glesVersionCap == 300 ? 0 : 1));
+        CHECK(c.maxTexture2D >= 2048); // the minimums of OpenGL ES 3.0
+        CHECK(c.maxCubeSize >= 2048);
+        CHECK(c.maxVertexAttributes >= 16);
     } else if (c.backend == Backend::D3D12) {
         // Plan F7 Task 2, 3: tier 2 at FL 12_0 or higher, the D3D12_REQ_* limits of the SDK.
         CHECK(c.tier == 2);
@@ -395,6 +416,23 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
         CHECK(c.computeShaders);
         CHECK(c.storageBuffers);
         CHECK(c.vertexStorageBuffers);
+    } else if (c.backend == Backend::WebGPU) {
+        // Plan F10 Task 9: tier 1 with the default limits of the specification (test_webgpu.cpp has the binding limits).
+        CHECK(c.tier == 1);
+        CHECK(c.apiVersion.starts_with("WebGPU"));
+        CHECK(c.maxTexture2D == 8192);
+        CHECK(c.maxCubeSize == 8192);
+        CHECK(c.maxColorAttachments == 8);
+        CHECK(c.maxVertexAttributes == 16);
+        CHECK(c.maxSamplerAnisotropy == 16);
+        CHECK(c.computeShaders);
+        CHECK(c.storageBuffers);
+        CHECK(c.vertexStorageBuffers);
+        CHECK(c.msaaSampleCounts == 0b101u); // 1 and 4
+        CHECK_FALSE(c.format(Format::RGB32_FLOAT).sample);
+        CHECK_FALSE(c.waveOps);
+        CHECK_FALSE(c.rayTracing);
+        CHECK_FALSE(c.bindless);
     } else {
         // D3D11 at FL11_x (the FL10_0 configurations run suite rhi.t0): D3D11_* SDK limits.
         CHECK(c.tier == 1);
@@ -422,6 +460,24 @@ TEST_CASE("DeviceCaps: measured values are consistent with the backend and tier"
 }
 
 } // TEST_SUITE
+
+#if defined(ENG_RHI_HAS_VULKAN)
+TEST_SUITE("rhi.vulkan") {
+
+TEST_CASE("without validation no object gets a debug name: VK_EXT_debug_utils is not enabled then") {
+    DeviceDesc d = currentBackend().desc;
+    d.validation = false;
+    auto dev = createDevice(d);
+    REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
+    CHECK(vkSetDebugUtilsObjectNameEXT == nullptr); // Android 10's emulator gives it and ends the process at the first call
+    TextureDesc td;
+    td.width = td.height = 4;
+    td.debugName = "named";
+    CHECK((*dev)->createTexture(td).has_value());
+}
+
+} // TEST_SUITE
+#endif
 
 #if defined(ENG_RHI_HAS_D3D11)
 TEST_SUITE("rhi.t0") {

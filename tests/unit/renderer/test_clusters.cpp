@@ -117,9 +117,9 @@ struct AtlasReader {
     std::vector<rhi::Handle> owned;
     explicit AtlasReader(rhi::IDevice& device) : d(device) {
         rhi::GraphicsPipelineDesc pd;
-        const char* key = d.caps().tier == 0 ? "default-t0" : "default";
+        const std::string key = rhi::tierKey(d.caps(), "default");
         for (const auto& [entry, out] : {std::pair{"VSMain", &pd.vs}, std::pair{"PSMain", &pd.ps}}) {
-            auto blob = rhi::ShaderLibrary::load(u8(ENG_TEST_SHADER_LIB_DIR), "depth_sample", entry, d.caps().backend, key);
+            auto blob = rhi::ShaderLibrary::load(u8(ENG_TEST_SHADER_LIB_DIR), "depth_sample", entry, d.caps(), key);
             REQUIRE(blob.has_value());
             auto s = d.createShader(*blob);
             REQUIRE(s.has_value());

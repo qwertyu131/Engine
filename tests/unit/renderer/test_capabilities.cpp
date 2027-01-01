@@ -20,8 +20,10 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "renderer/Capabilities.h"
 #include "renderer/GpuModel.h"
+#include "renderer/Ibl.h"
 #include "renderer/Permutation.h"
 #include "renderer/RenderSettings.h"
+#include "renderer/Splats.h"
 #include "settings/Scalability.h"
 
 #include <engine/CVar.h>
@@ -66,6 +68,7 @@ struct AllCaps {
     eng::rhi::DeviceCaps t2 = loadCaps("vulkan-hw.json");
     eng::rhi::DeviceCaps warp = loadCaps("d3d11-fl10_0-warp.json");
     eng::rhi::DeviceCaps d3d12 = loadCaps("d3d12-hw.json");
+    eng::rhi::DeviceCaps vulkan11 = loadCaps("vulkan-mobile-minimum.json"); // the smallest Vulkan 1.1 device (plan F11 Task 5)
     eng::rhi::DeviceCaps t1NoCompression = [this] {
         eng::rhi::DeviceCaps c = t1;
         c.bc = c.bc6h7 = c.etc2 = c.astc = false;
@@ -608,6 +611,36 @@ TEST_CASE("plan F6 Task 4: a row not yet rendered keeps \"renders from F6, Task 
     }
 }
 
+TEST_CASE("plan F11 Task 5: the smallest Vulkan 1.1 device: what falls back names the number") {
+    using namespace eng::renderer;
+    const eng::rhi::DeviceCaps& c = caps().vulkan11;
+    AssetUsage u = fullUsage();
+    u.materialExtensions = {kExtClearcoat, kExtTransmission};
+    std::vector<FeatureStatus> rows = resolve(c, &u);
+    expectRow(rows, "1.1", "KHR_materials_clearcoat", FeatureState::Fallback, "base PBR: LAYER group dropped (24 textures > 16)");
+    REQUIRE(row(rows, "KHR_materials_transmission") != nullptr);
+    CHECK(stateName(row(rows, "KHR_materials_transmission")->state) == "On"); // exactly 16 textures
+    expectRow(rows, "1.1", "KHR_gaussian_splatting", FeatureState::Fallback,
+              "CPU sort: no compute shaders");
+    u.materialExtensions = {kExtClearcoat | kExtTransmission};
+    expectRow(resolve(c, &u), "1.1", "KHR_materials_clearcoat", FeatureState::Fallback,
+              "base PBR: LAYER group dropped (30 textures > 16)");
+    const MaterialKeyBits kept = eng::renderer::fitMaterialBindings({false, true, true}, c, nullptr);
+    CHECK_FALSE(kept.layer);
+    CHECK(kept.transmission);
+    for (const FeatureStatus& r : resolveFull(c)) { // a row that falls back or is off says why
+        CAPTURE(r.feature);
+        CHECK((r.state == FeatureState::On || !r.detail.empty()));
+    }
+    // The GPU sort needs 7 storage buffers and compute; one of them missing is enough.
+    CHECK(eng::renderer::splatGpuSort(caps().t2));
+    eng::rhi::DeviceCaps six = caps().t2, noCompute = caps().t2;
+    six.maxStorageBuffers.compute = 6;
+    noCompute.computeShaders = false;
+    CHECK_FALSE(eng::renderer::splatGpuSort(six));
+    CHECK_FALSE(eng::renderer::splatGpuSort(noCompute));
+}
+
 TEST_CASE("plan F6 Task 7: the transmission rows follow r.Transmission.Quality / reference mode / tier; volume and "
           "dispersion follow transmission") {
     using enum eng::renderer::ExtBit;
@@ -1001,8 +1034,9 @@ TEST_CASE("plan F8 Task 7: hardware instancing row: r.Instancing.Enable = 0; T0 
               "per-instance draws: no vertex storage buffers");
 }
 
-TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching cvar x 8 usages") {
-    const eng::rhi::DeviceCaps* all[] = {&caps().t0, &caps().t1, &caps().t2, &caps().warp, &caps().t1NoCompression};
+TEST_CASE("Review Focus 4 property test: 6 caps x every value of each switching cvar x 8 usages") {
+    const eng::rhi::DeviceCaps* all[] = {&caps().t0, &caps().t1, &caps().t2, &caps().warp, &caps().t1NoCompression,
+                                         &caps().vulkan11};
     std::vector<AssetUsage> usages(8);
     usages[1] = fullUsage();
     usages[2].skins = true;
@@ -1104,6 +1138,152 @@ TEST_CASE("Review Focus 4 property test: 5 caps x every value of each switching 
         }
     }
     CHECK(checked > 10000);
+}
+
+// Plan F10 Task 13 (section 1.3): a GLES 3.2 device with the smallest values of the specification. It is a tier 1 device
+// without storage buffers in the vertex stage and with 4 of them in a compute shader.
+TEST_CASE("capability rows of a minimum GLES 3.2 device") {
+    const eng::rhi::DeviceCaps c = loadCaps("gles32-minimum.json");
+    REQUIRE(c.tier == 1);
+    const std::vector<FeatureStatus> t = resolve(c, nullptr);
+    expectRow(t, "device", "skinning", FeatureState::Fallback, "CPU skinning: no vertex storage buffers");
+    expectRow(t, "device", "morph targets", FeatureState::Fallback, "CPU morph: no vertex storage buffers");
+    expectRow(t, "device", "EXT_mesh_gpu_instancing", FeatureState::Fallback,
+              "per-instance draws: no vertex storage buffers");
+    expectRow(t, "device", "KHR_gaussian_splatting", FeatureState::Fallback,
+              "CPU sort: 4 storage buffers per compute stage, 7 needed");
+    // 4 storage buffers in the fragment stage are enough for the 3 of the clustered lights.
+    expectRow(t, "device", "clustered lighting", FeatureState::On, "16 x 9 x 24 clusters, <= 1024 lights");
+    // A scene: the CPU sort has the budget of the CPU sort on T0.
+    const AssetUsage u = fullUsage();
+    ResolveInput in{c, &u, {}};
+    in.splatCount = 100000;
+    expectRow(resolveCapabilities(in), "scene", "KHR_gaussian_splatting", FeatureState::Fallback,
+              "CPU sort: 4 storage buffers per compute stage, 7 needed; 65536 of 100000 splats");
+    // The cvars still win over the missing limits.
+    CVarScope s;
+    s.set("r.Splat.Enable", "0");
+    s.set("r.Lighting.Clustered", "0");
+    const std::vector<FeatureStatus> off = resolve(c, nullptr);
+    expectRow(off, "cvars", "KHR_gaussian_splatting", FeatureState::Off, "r.Splat.Enable = 0: point cloud");
+    expectRow(off, "cvars", "clustered lighting", FeatureState::Off, "r.Lighting.Clustered = 0");
+}
+
+TEST_CASE("plan F10 Task 13: the splat sort and the clustered lights ask for their storage buffers") {
+    struct Case {
+        const char* name;
+        void (*edit)(eng::rhi::DeviceCaps&);
+        FeatureState state;
+        const char* detail;
+    };
+    const Case splats[] = {
+        {"all", [](eng::rhi::DeviceCaps&) {}, FeatureState::On, "GPU sort"},
+        {"7", [](eng::rhi::DeviceCaps& c) { c.maxStorageBuffers.compute = 7; }, FeatureState::On, "GPU sort"},
+        {"6", [](eng::rhi::DeviceCaps& c) { c.maxStorageBuffers.compute = 6; }, FeatureState::Fallback,
+         "CPU sort: 6 storage buffers per compute stage, 7 needed"},
+        {"no compute", [](eng::rhi::DeviceCaps& c) { c.computeShaders = false; }, FeatureState::Fallback,
+         "CPU sort: no compute shaders"},
+        {"no vertex storage", [](eng::rhi::DeviceCaps& c) { c.vertexStorageBuffers = false; }, FeatureState::Fallback,
+         "CPU sort: no vertex storage buffers"}};
+    for (const Case& e : splats) {
+        eng::rhi::DeviceCaps c = caps().t1;
+        e.edit(c);
+        expectRow(resolve(c, nullptr), e.name, "KHR_gaussian_splatting", e.state, e.detail);
+    }
+    eng::rhi::DeviceCaps c = caps().t1;
+    c.maxStorageBuffers.fragment = 3;
+    expectRow(resolve(c, nullptr), "3", "clustered lighting", FeatureState::On, "16 x 9 x 24 clusters, <= 1024 lights");
+    c.maxStorageBuffers.fragment = 2;
+    const std::vector<FeatureStatus> two = resolve(c, nullptr);
+    expectRow(two, "2", "clustered lighting", FeatureState::Fallback,
+              "forward, 64 lights: 2 storage buffers per fragment stage, 3 needed");
+    expectRow(two, "2", "KHR_lights_punctual", FeatureState::On, "forward, <= 64 lights per object (r.Lighting.MaxLights)");
+}
+
+TEST_CASE("plan F10 Task 13: an OpenGL ES 3.2 driver with 2 storage buffers in the fragment stage: tier 0, and the row has the count") {
+    eng::rhi::DeviceCaps c = loadCaps("gles32-minimum.json"); // as GlesDevice reports it
+    c.tier = 0;
+    c.computeShaders = c.storageBuffers = false;
+    c.maxBindingsPerStage.storage = 0;
+    c.maxStorageBuffers.fragment = 2;
+    const std::vector<FeatureStatus> two = resolve(c, nullptr);
+    expectRow(two, "2", "clustered lighting", FeatureState::Fallback,
+              "forward, 8 lights: 2 storage buffers per fragment stage, 3 needed");
+    expectRow(two, "2", "KHR_lights_punctual", FeatureState::On, "forward, <= 8 lights per object (r.Lighting.MaxLights)");
+    expectRow(two, "2", "KHR_gaussian_splatting", FeatureState::Fallback, "CPU sort");
+    c.maxStorageBuffers.fragment = 0;
+    expectRow(resolve(c, nullptr), "0", "clustered lighting", FeatureState::Fallback,
+              "forward, 8 lights: 0 storage buffers per fragment stage, 3 needed");
+    c.maxStorageBuffers = {}; // OpenGL ES 3.0
+    expectRow(resolve(c, nullptr), "3.0", "clustered lighting", FeatureState::Fallback, "forward, 8 lights: no storage buffers");
+    expectRow(resolve(caps().t0, nullptr), "d3d11", "clustered lighting", FeatureState::Fallback,
+              "forward, 8 lights: no storage buffers");
+}
+
+// The wgsl and GLSL ES builds of a LAYER1 / TRANS1 key have 8 units for the textures of a material (MaterialSlots.h).
+TEST_CASE("plan F10 Task 14: LAYER and TRANS are ON where the slots are packed; a material with 9 textures drops a group, with the count") {
+    using enum eng::renderer::ExtBit;
+    AssetUsage u;
+    u.extensionsUsed = {"KHR_materials_clearcoat", "KHR_materials_transmission", "KHR_materials_volume"};
+    u.materialExtensions = {kExtClearcoat, kExtTransmission | kExtVolume | kExtDiffuseTransmission | kExtClearcoat};
+    const auto textures = [](std::initializer_list<uint32_t> list) {
+        eng::renderer::MaterialSlots s = eng::renderer::emptySlots();
+        for (const uint32_t i : list) {
+            s[i].texture.id = i + 1;
+            s[i].sampler.id = 1;
+            s[i].present = true;
+        }
+        return s;
+    };
+    for (const eng::rhi::Backend b : {eng::rhi::Backend::WebGPU, eng::rhi::Backend::GLES}) {
+        eng::rhi::DeviceCaps c = caps().t1;
+        c.backend = b;
+        u.materialTextures = {};
+        for (const AssetUsage* usage : {static_cast<const AssetUsage*>(nullptr), static_cast<const AssetUsage*>(&u)}) {
+            const std::vector<FeatureStatus> t = resolve(c, usage);
+            expectRow(t, "packed", "KHR_materials_clearcoat", FeatureState::On, "shader-only (LAYER group)");
+            expectRow(t, "packed", "KHR_materials_transmission", FeatureState::On,
+                      "transmission pass: 1024\u00b2, mips, environment + opaque + blend");
+            expectRow(t, "packed", "KHR_materials_volume", FeatureState::On, "shader-only (TRANS group)");
+        }
+        // The first material has 8 textures, the second 9: five base slots and the four of TRANS.
+        u.materialTextures = {textures({0, 1, 2, 3, 4, 5, 6, 7}), textures({0, 1, 2, 3, 4, 15, 16, 17, 18})};
+        const char* nine = "base PBR: TRANS dropped (9 distinct textures > 8 units)";
+        const std::vector<FeatureStatus> t = resolve(c, &u);
+        expectRow(t, "nine", "KHR_materials_clearcoat", FeatureState::On, "shader-only (LAYER group)");
+        expectRow(t, "nine", "KHR_materials_transmission", FeatureState::Fallback, nine);
+        expectRow(t, "nine", "KHR_materials_volume", FeatureState::Fallback, nine);
+        // A switched off extension needs no texture.
+        {
+            CVarScope sc;
+            sc.set("r.Material.DiffuseTransmission", "0");
+            expectRow(resolve(c, &u), "seven", "KHR_materials_volume", FeatureState::On, "shader-only (TRANS group)");
+        }
+        // The text is that of the material with the most textures.
+        u.materialExtensions.push_back(kExtClearcoat | kExtSheen);
+        u.materialTextures.push_back(textures({0, 1, 2, 3, 4, 5, 6, 7, 8, 9}));
+        expectRow(resolve(c, &u), "ten", "KHR_materials_clearcoat", FeatureState::Fallback,
+                  "base PBR: LAYER dropped (10 distinct textures > 8 units)");
+        u.materialExtensions.pop_back();
+    }
+}
+
+TEST_CASE("IBL without filterable 32-bit float uses 16-bit") {
+    using eng::renderer::ibl::iblFormat;
+    using eng::rhi::Format;
+    CHECK((iblFormat(caps().d3d12) == Format::RGBA32_FLOAT));
+    CHECK((iblFormat(caps().t0) == Format::RGBA32_FLOAT));
+    CHECK((iblFormat(loadCaps("gles32-minimum.json")) == Format::RGBA16_FLOAT));
+    for (const bool filter : {false, true}) { // filterable alone is not enough: the GPU path renders into it
+        eng::rhi::DeviceCaps c = caps().d3d12;
+        for (auto& [format, f] : c.formatSupport) {
+            if (format == Format::RGBA32_FLOAT) {
+                f.filter = filter;
+                f.render = !filter;
+            }
+        }
+        CHECK((iblFormat(c) == Format::RGBA16_FLOAT));
+    }
 }
 
 } // TEST_SUITE

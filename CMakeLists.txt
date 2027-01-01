@@ -99,13 +99,36 @@ if(MSVC AND CMAKE_GENERATOR MATCHES "Visual Studio")
     add_compile_options(/MP)
 endif()
 
+# Android programs without an Android system (plan F11 Task 1): linked statically with bionic, a plain Linux kernel of the same
+# CPU runs them, so CI runs the unit tests without an emulator. They cannot load a driver (no dynamic loader). Shared
+# libraries, the form an app loads, are linked as usual.
+if(ANDROID)
+    option(ENG_ANDROID_STATIC_PROGRAMS "Link the programs statically, to run them on a Linux kernel without Android" OFF)
+    if(ENG_ANDROID_STATIC_PROGRAMS)
+        add_link_options("$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-static>")
+    endif()
+    # The glue between NativeActivity and android_main (engine/platform/android, apps/android): Apache-2.0, part of the NDK.
+    set(ENG_ANDROID_GLUE_DIR "${ANDROID_NDK}/sources/android/native_app_glue")
+    if(NOT EXISTS "${ENG_ANDROID_GLUE_DIR}/android_native_app_glue.h")
+        message(FATAL_ERROR "android_native_app_glue.h not found in ${ENG_ANDROID_GLUE_DIR}")
+    endif()
+endif()
+
 include(cmake/Dependencies.cmake)
 if(ENG_BUILD_SHADERC)
     include(cmake/ShaderTools.cmake)
 endif()
 
+if(ANDROID AND NOT ENG_ANDROID_STATIC_PROGRAMS AND NOT DEFINED CMAKE_CROSSCOMPILING_EMULATOR)
+    # ctest starts the programs on the device or emulator (plan F11 Task 4). After Dependencies.cmake: their checks at configure
+    # time need no device. The time limit of a test is ctest's.
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(CMAKE_CROSSCOMPILING_EMULATOR "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/scripts/android_run.py" --timeout 7200 --)
+endif()
+
 add_subdirectory(engine)
 add_subdirectory(tools/golden)
+set(ENG_PREBUILT_SHADER_DIR "" CACHE PATH "Without shaderc: a directory with the folders shaders and shaders_rhi_test of a build that has it")
 if(ENG_BUILD_SHADERC)
     add_subdirectory(tools/shaderc)
 
@@ -120,12 +143,17 @@ if(ENG_BUILD_SHADERC)
     if(WIN32)
         set(ENG_RHI_SHADER_TARGETS "spirv,dxbc,dxil")
     else()
-        set(ENG_RHI_SHADER_TARGETS "spirv") # the Vulkan backend is the only one
+        set(ENG_RHI_SHADER_TARGETS "spirv") # of the Vulkan backend, the only one that runs there
     endif()
     # Plan F10: the targets of the WebGPU and GLES backends too. The web build takes their packs from such a host build.
     option(ENG_WEB_SHADERS "Also compile and pack the shader targets wgsl, glsl-es300 and glsl-es320" OFF)
-    if(ENG_WEB_SHADERS)
-        string(APPEND ENG_RHI_SHADER_TARGETS ",wgsl,glsl-es300,glsl-es320")
+    # Plan F11: an Android build with ENG_RHI_GLES takes its packs from a Linux host build, which cannot make wgsl (no Tint).
+    option(ENG_GLES_SHADERS "Also compile and pack the shader targets glsl-es300 and glsl-es320" ${ENG_RHI_GLES})
+    if(ENG_WEB_SHADERS OR ENG_RHI_WEBGPU) # the shaders of the backend's own tests
+        string(APPEND ENG_RHI_SHADER_TARGETS ",wgsl")
+    endif()
+    if(ENG_WEB_SHADERS OR ENG_GLES_SHADERS)
+        string(APPEND ENG_RHI_SHADER_TARGETS ",glsl-es300,glsl-es320")
     endif()
     file(GLOB_RECURSE ENG_SHADER_INPUTS CONFIGURE_DEPENDS
         "${PROJECT_SOURCE_DIR}/shaders/*.hlsl" "${PROJECT_SOURCE_DIR}/shaders/*.hlsli" "${PROJECT_SOURCE_DIR}/shaders/*.json")
@@ -177,17 +205,35 @@ elseif(ENG_RHI_METAL)
             VERBATIM)
         add_custom_target(shaders ALL DEPENDS "${ENG_SHADER_LIB_DIR}/.stamp")
     endif()
+elseif(ENG_PREBUILT_SHADER_DIR) # plan F11 Task 4: a target system without a shader compiler
+    set(ENG_SHADER_LIB_DIR "${ENG_PREBUILT_SHADER_DIR}/shaders")
+    set(_eng_packs)
+    if(ENG_RHI_VULKAN)
+        list(APPEND _eng_packs spirv)
+    endif()
+    if(ENG_RHI_GLES)
+        list(APPEND _eng_packs glsl-es300 glsl-es320)
+    endif()
+    foreach(pack IN LISTS _eng_packs)
+        if(NOT EXISTS "${ENG_SHADER_LIB_DIR}/${pack}.shaderpack")
+            message(FATAL_ERROR "ENG_PREBUILT_SHADER_DIR: no ${ENG_SHADER_LIB_DIR}/${pack}.shaderpack")
+        endif()
+    endforeach()
+    add_custom_target(shaders)
 endif()
 if(NOT IOS)
     add_subdirectory(apps/headless)
 elseif(TARGET shaders)
     add_subdirectory(apps/ios_smoke)
 endif()
-if(TARGET engine_platform) # a window: Windows, macOS, or Linux with the window libraries (F12 Task 9)
+if(TARGET engine_platform AND NOT ANDROID) # a window: Windows, macOS, or Linux with the window libraries (F12 Task 9)
     add_subdirectory(apps/viewer)
 endif()
 if(ENG_AUDIO AND NOT EMSCRIPTEN AND NOT IOS) # a command line program; the browser has tests/web/audio/page.html
     add_subdirectory(apps/audio_lab)
+endif()
+if(ANDROID)
+    add_subdirectory(apps/android)
 endif()
 
 # D3D11 VS -> PS linkage checker (plan F2 Task 1; spike tool, not run by ctest). Windows-only, optional.
@@ -217,6 +263,9 @@ if(ENG_BUILD_TESTS)
     endif()
     if(TARGET viewer)
         add_subdirectory(tests/viewer)
+    endif()
+    if(ANDROID)
+        add_subdirectory(tests/android)
     endif()
 endif()
 

@@ -1,7 +1,7 @@
 """ctest driver of apps/viewer (plan F2 Task 6). Runs the viewer once or twice and checks the result.
 
 Usage:
-    python tests/viewer/run_viewer.py --viewer <exe> --backend vulkan|d3d11|d3d12 --check frames|resize|ui --work <dir>
+    python tests/viewer/run_viewer.py --viewer <exe> --backend vulkan|d3d11|d3d12|gles --check frames|resize|ui --work <dir>
                                       [--golden <exe>] [--shader-dir <dir>] [--script-input]
 
 Input (plan F12 Task 10): on Windows as messages to the viewer's window, on X11 as real input of the X server
@@ -139,13 +139,15 @@ A viewer that exits 3 AND logs "backend not available:" (device creation failed:
 machine) gives exit 77 = ctest Skipped. Any other exit 3 (e.g. a tier rejection on a present backend) is a
 failure (plan F3 Task 1).
 
-The viewer is never killed: a run that does not exit within the timeout is reported as a HANG with its
-command line, and the test fails (plan F2 Global Constraints: agents never kill a process).
+A run that does not exit within the timeout is reported as a HANG with its command line, the last lines of its log, the CPU
+time and the frames of its last second, and the test fails. Then this script ends that viewer, which it started itself, by its
+handle: it would load the machine until the whole test run ends (plan F10 M1b). It ends no other process.
 Exit code 0 = pass, 1 = fail. Stdlib only.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
 import os
 import shutil
@@ -566,6 +568,52 @@ def settle(n: int = 5) -> bool:
     return hwnd is not None and wait_frames(hwnd, n)
 
 
+HANG_LINES = 40  # of the log of a viewer that does not exit
+
+
+def cpu_seconds(proc: subprocess.Popen) -> float | None:
+    """The CPU time that the child has used so far, kernel and user; None = not known. Windows only."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE, *[ctypes.POINTER(ctypes.c_uint64)] * 4]
+    created, exited, kernel, user = (ctypes.c_uint64() for _ in range(4))
+    if not kernel32.GetProcessTimes(int(proc._handle), *map(ctypes.byref, (created, exited, kernel, user))):
+        return None
+    return (kernel.value + user.value) / 1e7
+
+
+def end_hung(proc: subprocess.Popen, lines: list[str], what: str) -> None:
+    """Reports a viewer that did not exit: the last lines of its log, and whether it still works or only waits. Then ends it.
+    `proc` is a child of this script; its handle, not its process id, names it."""
+    import time
+
+    def state() -> tuple[float, float | None, int]:
+        frames = max(map(presented_frames, viewer_windows(proc.pid)), default=0) if sys.platform == "win32" else 0
+        return time.monotonic(), cpu_seconds(proc), frames
+
+    print(f"HANG: {what}")
+    print(f"HANG: the last lines of its log ({len(lines)} in all):\n" + "".join(lines[-HANG_LINES:]))
+    before = state()
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        proc.wait(timeout=1)
+    after = state()
+    seconds = after[0] - before[0]
+    if before[1] is None or after[1] is None:
+        print(f"HANG: process {proc.pid}: CPU time not known")
+    else:
+        print(f"HANG: process {proc.pid} used {after[1] - before[1]:.2f} s of CPU time in the last {seconds:.1f} s "
+              f"({after[1]:.2f} s in all)")
+    print(f"HANG: it has presented {after[2]} frames, {after[2] - before[2]} of them in the last {seconds:.1f} s")
+    proc.kill()
+    try:
+        print(f"HANG: process {proc.pid} ended by this script (exit {proc.wait(timeout=30)})", flush=True)
+    except subprocess.TimeoutExpired as e:
+        print(f"HANG: process {proc.pid} could not be ended: {e}", flush=True)
+
+
 def run(cmd: list[str], during=None, env: dict[str, str] | None = None) -> tuple[int | None, str]:
     """Runs the viewer; `during` is called once the viewer logged its first presented frame (it can
     wait for the frame counter, wait_frames, or for a log line, wait_log). With `use_script` it is called before the start
@@ -611,7 +659,7 @@ def run(cmd: list[str], during=None, env: dict[str, str] | None = None) -> tuple
     try:
         proc.wait(timeout=TIMEOUT_S)
     except subprocess.TimeoutExpired:
-        print(f"HANG: viewer did not exit within {TIMEOUT_S} s (not killed): {subprocess.list2cmdline(cmd)}")
+        end_hung(proc, lines, f"viewer did not exit within {TIMEOUT_S} s: {subprocess.list2cmdline(cmd)}")
         return None, ""
     t.join(5)
     out = "".join(lines)
@@ -1830,7 +1878,7 @@ def check_own_window(base: list[str], work: Path) -> int:
     try:
         other.wait(timeout=TIMEOUT_S)
     except subprocess.TimeoutExpired:
-        print(f"HANG: the other viewer did not exit within {TIMEOUT_S} s (not killed)")
+        end_hung(other, lines, f"the other viewer did not exit within {TIMEOUT_S} s")
         return 1
     t.join(5)
     print("--- the other viewer:\n" + "".join(lines), end="")

@@ -9,9 +9,9 @@ To change a public header: edit it, raise `include/engine/Version.h` and `projec
 says, add the entry here, then run `python scripts/facade_api.py --update`, which refuses a version that is too low.
 `tests/unit/scripts/test_facade_api.py` fails until the four agree.
 
-## 1.4.0 (plans F10, F12, F13): new platforms
+## 1.4.0 (plans F10, F11, F12, F13): new platforms
 
-Declarations are only added. One version for the first merge of the three phases; what a phase adds is listed under it.
+Declarations are only added. One version for the first merge of the four phases; what a phase adds is listed under it.
 
 ### F12 Task 1: window-handle contract (shared with F10 and F13)
 
@@ -23,6 +23,16 @@ Declarations are only added. One version for the first merge of the three phases
 | `platform::Window::windowSystem()`, `nativeDisplay()` | the source of the two new members |
 | `platform::WindowDesc::system` | the window system to use; on Windows any other than Win32 is Error{2} |
 | comment of `rhi::Backend`: the numbers of `GLES`, `WebGPU` and `Metal` are reserved | the phases may finish in any order; a host must not use a `Backend` as a dense index |
+
+### F11: Android and Vulkan 1.1
+
+| Change | Why |
+|---|---|
+| `RendererDesc::vulkanVersionCap` (0 = highest, 11 = Vulkan 1.1) | tests on any device what a device with that version does; the Vulkan backend now accepts Vulkan 1.1 and uses render passes where dynamic rendering is missing |
+| `rhi::WindowSystem::AndroidNative` ("android") | a surface on an `ANativeWindow*`; `Default` means it on Android |
+| `Renderer::setWindow` | Android takes the window away while the app goes on; the device and the scenes stay |
+| `Renderer::setImageSize` | the viewer's panel lies beside or under the image on a tablet and a phone, not over it (Task 8); the default changes nothing |
+| `platform::WindowDesc::nativeApp`, `onWindowLost` | `platform::Window::create` on Android wraps the `android_app*` of the NDK's glue; the callback is the last moment to let go of a window |
 
 ### F12 Tasks 5 to 10: windows on Linux
 
@@ -41,6 +51,15 @@ No declaration differs from Task 1. What these calls do on Linux is new:
 |---|---|
 | `rhi::Backend::GLES`, `rhi::Backend::WebGPU` ("gles", "webgpu") | the backends of plan F10. No build has them yet: `Renderer::create` returns Error{3} |
 | `rhi::StorageLimits`, `DeviceCaps::maxStorageBuffers` | OpenGL ES limits storage buffers per kind of stage, and a device may have none in the vertex stage. `capsFromJson` accepts files without the field |
+
+### F10 Task 13: OpenGL ES version cap
+
+| Change | Why |
+|---|---|
+| `RendererDesc::glesVersionCap` (0, 300, 320), the last member | selects the OpenGL ES 3.0 path (T0) on a driver that has ES 3.2, as `d3d11FeatureLevelCap` does for D3D11; `headless --gles-version` |
+| `Renderer::create` hands `RendererDesc::window` to the device too | a WebGL2 context belongs to one canvas for its whole life |
+| `DeviceCaps::maxStorageBuffers` of an OpenGL ES 3.2 driver with fewer than 3 storage buffers in the fragment stage keeps the numbers, though the device is T0 | the capability row "clustered lighting" gives the count as its reason |
+| `rhi::Backend::GLES` and `rhi::Backend::WebGPU` render glTF scenes in a build with `ENG_RHI_GLES` / `ENG_RHI_WEBGPU` | at Task 2 no build had them |
 
 ### F13 Task 4: Metal
 

@@ -35,9 +35,8 @@ std::unique_ptr<IDevice> makeDevice() {
 }
 
 PipelineHandle makeTexturedPipeline(IDevice& dev) {
-    const Backend b = dev.caps().backend;
-    auto vsBlob = ShaderLibrary::load(shaderLibDir(), "textured", "VSMain", b, "default");
-    auto psBlob = ShaderLibrary::load(shaderLibDir(), "textured", "PSMain", b, "default");
+    auto vsBlob = ShaderLibrary::load(shaderLibDir(), "textured", "VSMain", dev.caps(), test::defaultKey(dev.caps()));
+    auto psBlob = ShaderLibrary::load(shaderLibDir(), "textured", "PSMain", dev.caps(), test::defaultKey(dev.caps()));
     REQUIRE(vsBlob.has_value());
     REQUIRE(psBlob.has_value());
     auto vs = dev.createShader(*vsBlob);

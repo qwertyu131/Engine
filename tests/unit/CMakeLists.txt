@@ -181,9 +181,9 @@ if(ENG_BUILD_SHADERC)
     set(sc_script "${PROJECT_SOURCE_DIR}/tests/golden/cli_exit_code.cmake")
     set(sc_src "${PROJECT_SOURCE_DIR}/shaders/test/triangle.hlsl")
     set(sc_have_tools TRUE)
-    set(sc_tools ENG_DXC ENG_SPIRV_VAL)
+    set(sc_tools ENG_DXC ENG_SPIRV_VAL ENG_GLSLANG)
     if(WIN32)
-        list(APPEND sc_tools ENG_FXC ENG_TINT ENG_GLSLANG)
+        list(APPEND sc_tools ENG_FXC ENG_TINT)
     endif()
     foreach(v IN LISTS sc_tools)
         if(NOT ${v})
@@ -238,7 +238,7 @@ if(ENG_BUILD_SHADERC)
         ARGS compile --src ${PROJECT_SOURCE_DIR}/shaders/test/needs_storage.hlsl --entry VSMain --stage vs
              --target glsl-es300 --define TIER=1 --out @WORK@/out)
     else()
-    # Plan F12 Task 3: spirv and msl; every other target is refused by name before any output.
+    # Plan F12 Task 3: spirv, msl and (plan F11 Task 9) GLSL ES; every other target is refused by name before any output.
     set(sc_any_target spirv)
     shaderc_cli_test(linux_dxbc_refused 2 EXPECT_IN_OUTPUT "target 'dxbc' needs the Windows toolchain"
         ARGS compile --src ${sc_src} --entry PSMain --stage fs --target dxbc --out @WORK@/out --validate)
@@ -309,20 +309,36 @@ endif()
 # "Skipped" with the reason (exit 77), a missing validation layer is a failure (tests/unit/rhi/test_main.cpp).
 # A Mac build has the library from a prebuilt MSL tree (plan F13 Task 4b) and no shaderc, so what needs shaderc is not
 # registered there.
+# The web build has no shader compiler: its program reads the shaders of a host build when it runs (plan F10 Task 12b).
+if(EMSCRIPTEN)
+    set(ENG_HOST_BUILD_DIR "${PROJECT_SOURCE_DIR}/build/win-msvc" CACHE PATH
+        "Host build with ENG_RHI_WEBGPU or ENG_WEB_SHADERS ON: the browser tests read its shaders/ and shaders_rhi_test/")
+    set(ENG_SHADER_LIB_DIR "${ENG_HOST_BUILD_DIR}/shaders")
+    set(ENG_RHI_TEST_SHADER_DIR "${ENG_HOST_BUILD_DIR}/shaders_rhi_test")
+    set(ENG_WGSL_TEST_REFLECTION "${ENG_HOST_BUILD_DIR}/shaders_wgsl_test/pbr.PSMain.wgsl.refl.json")
+endif()
 if(TARGET shaders)
     # Plan F10 Task 2: no change may touch an existing shader output. Reads the library that the `shaders` step made. After a
     # wanted change of a shader: shader_digest.py --write (plan F10, section 3, says from which tree). The ASan build
-    # compiles no shader library.
+    # compiles no shader library, a build with ENG_PREBUILT_SHADER_DIR has one that another build made.
     if(TARGET shaderc AND NOT ENG_ASAN)
+        if(WIN32)
+            set(digest_targets "spirv,dxbc,dxil")
+        else()
+            set(digest_targets "spirv")
+        endif()
         add_test(NAME shaders.digest
                  COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/scripts/shader_digest.py" --dir "${ENG_SHADER_LIB_DIR}"
-                         --check "${PROJECT_SOURCE_DIR}/tests/golden/f10/shader_digest.json")
+                         --targets "${digest_targets}" --check "${PROJECT_SOURCE_DIR}/tests/golden/f10/shader_digest.json")
     endif()
 
     # RHI-only test shaders (plan F4 Task 3: test_dynamic_buffer), outside shaders/library.json so the engine library's
     # compile_shaders counts stay as F3. Same layout as the `shaders` step (ShaderLibrary).
-    set(ENG_RHI_TEST_SHADER_DIR "${CMAKE_BINARY_DIR}/shaders_rhi_test")
-    if(ENG_RHI_METAL)
+    if(ENG_PREBUILT_SHADER_DIR AND NOT ENG_BUILD_SHADERC)
+        set(ENG_RHI_TEST_SHADER_DIR "${ENG_PREBUILT_SHADER_DIR}/shaders_rhi_test")
+        add_custom_target(rhi_test_shaders)
+    elseif(ENG_RHI_METAL)
+        set(ENG_RHI_TEST_SHADER_DIR "${CMAKE_BINARY_DIR}/shaders_rhi_test")
         # Plan F13 Task 6: metal.yml writes one directory per shader list, side by side.
         cmake_path(GET ENG_PREBUILT_MSL_DIR PARENT_PATH ENG_RHI_TEST_MSL_DIR)
         string(APPEND ENG_RHI_TEST_MSL_DIR "/tests_unit_rhi_shaders")
@@ -342,7 +358,9 @@ if(TARGET shaders)
             DEPENDS ${ENG_RHI_TEST_SHADER_INPUTS} "${PROJECT_SOURCE_DIR}/scripts/build_metallib.py"
             COMMENT "Building the Metal libraries of the RHI test shaders (${ENG_RHI_TEST_MSL_DIR} -> ${ENG_RHI_TEST_SHADER_DIR})"
             VERBATIM)
+        add_custom_target(rhi_test_shaders DEPENDS "${ENG_RHI_TEST_SHADER_DIR}/.stamp")
     else()
+        set(ENG_RHI_TEST_SHADER_DIR "${CMAKE_BINARY_DIR}/shaders_rhi_test")
         file(GLOB ENG_RHI_TEST_SHADER_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/*")
         add_custom_command(
             OUTPUT "${ENG_RHI_TEST_SHADER_DIR}/.stamp"
@@ -355,8 +373,21 @@ if(TARGET shaders)
             WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
             COMMENT "Compiling RHI test shaders (tests/unit/rhi/shaders/library.json -> ${ENG_RHI_TEST_SHADER_DIR})"
             VERBATIM)
+        # Plan F10 Task 4: one real wgsl reflection for test_shader_library.cpp, also without ENG_WEB_SHADERS. Tint is there on
+        # Windows only (tools/shaderc hostTargetError).
+        if(WIN32)
+            set(ENG_WGSL_TEST_DIR "${CMAKE_BINARY_DIR}/shaders_wgsl_test")
+            set(ENG_WGSL_TEST_REFLECTION "${ENG_WGSL_TEST_DIR}/pbr.PSMain.wgsl.refl.json")
+            add_custom_command(
+                OUTPUT "${ENG_WGSL_TEST_REFLECTION}"
+                COMMAND "$<TARGET_FILE:shaderc>" compile --src "${PROJECT_SOURCE_DIR}/shaders/pbr/pbr.hlsl" --entry PSMain --stage fs
+                        --target wgsl --define TIER=1 --out "${ENG_WGSL_TEST_DIR}"
+                DEPENDS shaderc ${ENG_SHADER_INPUTS}
+                COMMENT "Compiling pbr PSMain for wgsl (${ENG_WGSL_TEST_REFLECTION})"
+                VERBATIM)
+        endif()
+        add_custom_target(rhi_test_shaders DEPENDS "${ENG_RHI_TEST_SHADER_DIR}/.stamp" ${ENG_WGSL_TEST_REFLECTION})
     endif()
-    add_custom_target(rhi_test_shaders DEPENDS "${ENG_RHI_TEST_SHADER_DIR}/.stamp")
 
     # Plan F13 Task 4: every shader of both libraries becomes MSL whose argument indices fit the direct binding of the Metal
     # backend. The build above makes no msl: no backend on this machine loads it. Apple's compiler runs in CI only.
@@ -374,7 +405,9 @@ if(TARGET shaders)
                          --limits "${CMAKE_BINARY_DIR}/shaders_msl")
         set_tests_properties(shaders.msl_limits PROPERTIES FIXTURES_REQUIRED shaders_msl)
     endif()
+endif()
 
+if(TARGET shaders OR EMSCRIPTEN)
     add_executable(rhi_unit_tests
         rhi/test_main.cpp
         rhi/RhiTestEnv.h
@@ -390,11 +423,14 @@ if(TARGET shaders)
         rhi/test_texture_upload.cpp
         rhi/test_subresource.cpp
         rhi/test_generate_mips.cpp
+        rhi/test_gles.cpp
         rhi/test_depth_sample.cpp
         rhi/test_dynamic_buffer.cpp
         rhi/test_gpu_time.cpp
         rhi/test_compute.cpp
+        rhi/test_point_size.cpp
         rhi/test_surface.cpp
+        rhi/test_webgpu.cpp
         rhi/SceneProbes.h
         common/CrashReport.h
         common/CrashReport.cpp)
@@ -404,12 +440,15 @@ if(TARGET shaders)
         # test_caps.cpp calls Vulkan through volk (the loaded entry points live in engine_rhi, VkLibs.cpp).
         target_link_libraries(rhi_unit_tests PRIVATE eng_volk)
     endif()
+    if(ANDROID AND ENG_RHI_GLES)
+        target_link_libraries(rhi_unit_tests PRIVATE mediandk nativewindow) # the windows of test_gles.cpp
+    endif()
     target_compile_definitions(rhi_unit_tests PRIVATE ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
         ENG_TEST_RHI_SHADER_DIR="${ENG_RHI_TEST_SHADER_DIR}"
+        "$<$<BOOL:${ENG_WGSL_TEST_REFLECTION}>:ENG_TEST_WGSL_REFLECTION=\"${ENG_WGSL_TEST_REFLECTION}\">"
         ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
         ENG_TEST_RHI_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/rhi/data"
         ENG_TEST_CAPS_DIR="${PROJECT_SOURCE_DIR}/docs/caps")
-    add_dependencies(rhi_unit_tests shaders rhi_test_shaders)
     if(ENG_RHI_METAL)
         # Plan F13 Task 5: three libraries of the committed MSL (tests/shaders/msl), one of them with two functions.
         set(metallib_dir "${CMAKE_CURRENT_BINARY_DIR}/metallib")
@@ -447,17 +486,26 @@ if(TARGET shaders)
     else()
         target_compile_options(rhi_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
+endif()
+if(TARGET shaders)
+    add_dependencies(rhi_unit_tests shaders rhi_test_shaders)
     add_test(NAME unit.rhi.shaderlib COMMAND rhi_unit_tests --no-version=true)
     # Plan F5 Task 3: the backend-independent caps suite on its own (capsFromJson / capsToJson, docs/caps), so
     # `ctest -R unit.rhi.caps` selects it; unit.rhi.shaderlib runs it too.
     add_test(NAME unit.rhi.caps COMMAND rhi_unit_tests --no-version=true --test-suite=rhi.caps)
     set_tests_properties(unit.rhi.caps PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    # Plan F10 M1b: the rule of test_main.cpp itself. The case of rhi.selftest asserts nothing, so the program has to fail.
+    add_test(NAME unit.rhi.no_assertion
+             COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:rhi_unit_tests> -DEXPECT=1
+                     "-DEXPECT_IN_OUTPUT=FAIL: no assertion ran in the case"
+                     "-DARGS=--no-version=true|--test-suite=rhi.selftest"
+                     -P ${PROJECT_SOURCE_DIR}/tests/golden/cli_exit_code.cmake)
     set(rhi_backends)
     if(ENG_RHI_VULKAN)
         # Plan F12 Task 4: window surfaces, the part without a window. No device; unit.rhi.shaderlib runs it too.
         add_test(NAME unit.rhi.surface COMMAND rhi_unit_tests --no-version=true --test-suite=rhi.surface)
         set_tests_properties(unit.rhi.surface PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
-        list(APPEND rhi_backends vulkan)
+        list(APPEND rhi_backends vulkan vulkan-1.1) # vulkan-1.1: capped at Vulkan 1.1, render passes (plan F11 Task 5)
     endif()
     if(ENG_RHI_D3D11)
         # d3d11-fl10_0 / d3d11-warp-fl10_0: D3D11 capped at FL10_0 = T0 (plan F2 Task 7, suite rhi.t0).
@@ -528,6 +576,17 @@ if(TARGET shaders)
             TIMEOUT 1189 # 4 x 297.14 s (full `ctest -j 8`, plan F7 Task 4)
             SKIP_RETURN_CODE 77
             FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        if(ENG_RHI_GLES)
+            # Without an OpenGL ES 3.2 device the older comparisons still run: the cases that are left on such a machine. Suite
+            # rhi.cross.gles is left out as a whole.
+            add_test(NAME unit.rhi.cross.without_gles COMMAND rhi_unit_tests --rhi-backend=cross --rhi-missing=gles-es320
+                     --list-test-cases --no-version=true --no-colors=true)
+            set_tests_properties(unit.rhi.cross.without_gles PROPERTIES
+                TIMEOUT 600
+                PASS_REGULAR_EXPRESSION "D3D11 \\(hardware and WARP\\) vs Vulkan"
+                FAIL_REGULAR_EXPRESSION "builtin:[^\n]*OpenGL ES;integer target"
+                SKIP_REGULAR_EXPRESSION "SKIP: backend (vulkan|d3d1|webgpu)")
+        endif()
     endif()
 endif()
 
@@ -597,6 +656,33 @@ endif()
 add_test(NAME unit.facade.window_contract COMMAND window_contract_tests --no-version=true)
 set_tests_properties(unit.facade.window_contract PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
+# --- touch input (F11 Task 7) ---------------------------------------------------------------------------
+# The gestures of the Android window; the source has no Android header, so every platform tests it.
+add_executable(touch_input_tests platform/test_touch_input.cpp "${PROJECT_SOURCE_DIR}/engine/platform/android/TouchInput.cpp")
+target_link_libraries(touch_input_tests PRIVATE engine::rhi doctest::doctest)
+target_include_directories(touch_input_tests PRIVATE "${PROJECT_SOURCE_DIR}/engine")
+if(MSVC)
+    target_compile_options(touch_input_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(touch_input_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME unit.platform.touch_input COMMAND touch_input_tests --no-version=true)
+set_tests_properties(unit.platform.touch_input PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+
+# --- the viewer's panel on a touch screen (F11 Task 8) --------------------------------------------------------
+add_executable(touch_layout_tests platform/test_touch_layout.cpp platform/test_backend_choice.cpp "${PROJECT_SOURCE_DIR}/apps/viewer/TouchLayout.h"
+    "${PROJECT_SOURCE_DIR}/apps/viewer/TouchLayout.cpp" "${PROJECT_SOURCE_DIR}/engine/platform/android/TouchInput.cpp")
+target_link_libraries(touch_layout_tests PRIVATE engine::rhi doctest::doctest)
+target_include_directories(touch_layout_tests PRIVATE "${PROJECT_SOURCE_DIR}/engine" "${PROJECT_SOURCE_DIR}/apps/viewer"
+    "${PROJECT_SOURCE_DIR}/apps/android")
+if(MSVC)
+    target_compile_options(touch_layout_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(touch_layout_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME unit.platform.touch_layout COMMAND touch_layout_tests --no-version=true)
+set_tests_properties(unit.platform.touch_layout PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+
 # --- frame graph (F8 Task 2) ----------------------------------------------------------------------
 # On a device that records its calls (renderer/FakeDevice.h): no GPU, no shaders. Registered in every tree (build/asan too).
 add_executable(renderer_frame_graph_tests renderer/test_frame_graph.cpp renderer/FakeDevice.h)
@@ -637,6 +723,7 @@ if(TARGET shaders)
         target_compile_options(renderer_test_teardown PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
     add_executable(renderer_unit_tests renderer/test_facade.cpp renderer/test_lights.cpp renderer/test_teardown.cpp
+        renderer/test_set_window.cpp renderer/test_image_size.cpp
         renderer/FacadeTestUtil.h
         common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_unit_tests PRIVATE renderer_test_teardown engine::facade nlohmann_json::nlohmann_json doctest::doctest)
@@ -753,6 +840,20 @@ if(TARGET shaders)
     endif()
     add_test(NAME unit.renderer.gpu_model COMMAND renderer_gpu_model_tests --no-version=true)
     set_tests_properties(unit.renderer.gpu_model PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+
+    # Plan F10 Task 14: the texture units of a material, and the lookup tables in one texture. No GPU. One case loads every
+    # file of the glTF-Sample-Assets on 6 threads.
+    add_executable(renderer_material_slots_tests renderer/test_material_slots.cpp)
+    target_link_libraries(renderer_material_slots_tests PRIVATE engine::renderer engine::asset engine::rhi doctest::doctest)
+    target_compile_definitions(renderer_material_slots_tests PRIVATE
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    if(MSVC)
+        target_compile_options(renderer_material_slots_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    add_test(NAME unit.renderer.material_slots COMMAND renderer_material_slots_tests --no-version=true)
+    set_tests_properties(unit.renderer.material_slots PROPERTIES
+        PROCESSORS 6 TIMEOUT 3600
+        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 
     # Plan F6 Task 3: KHR_node_visibility, EXT_mesh_gpu_instancing and emissive strength through the facade (its own
     # process: cvars at Console). ctest unit.renderer.scene_ext.<backend> (vulkan, d3d11, d3d12).
@@ -1079,6 +1180,85 @@ if(TARGET shaders)
         target_compile_options(renderer_splat_math_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
         target_compile_options(renderer_splat_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
+    # Plan F10 Task 13: the renderer on a device with the limits of a minimum GLES 3.2 one. ctest
+    # unit.renderer.limited_device.<backend>, also webgpu and gles-es320.
+    add_executable(renderer_limited_device_tests renderer/test_limited_device.cpp renderer/LimitedDevice.h renderer/FacadeTestUtil.h
+        renderer/DirectScene.h common/CrashReport.h common/CrashReport.cpp)
+    target_link_libraries(renderer_limited_device_tests PRIVATE renderer_test_teardown engine::facade engine::renderer engine::scene
+        engine::asset nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(renderer_limited_device_tests PRIVATE
+        ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+        ENG_TEST_CAPS_DIR="${PROJECT_SOURCE_DIR}/docs/caps"
+        ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    add_dependencies(renderer_limited_device_tests shaders)
+    if(MSVC)
+        target_compile_options(renderer_limited_device_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    endif()
+    # Not in ENG_BUILT_RHI_BACKENDS: only the suites that name them run on them.
+    set(eng_web_test_backends)
+    if(ENG_RHI_WEBGPU)
+        list(APPEND eng_web_test_backends webgpu)
+    endif()
+    if(ENG_RHI_GLES)
+        list(APPEND eng_web_test_backends gles-es320)
+    endif()
+    foreach(b vulkan d3d11 d3d12 ${eng_web_test_backends})
+        if(b IN_LIST renderer_backends OR b IN_LIST eng_web_test_backends)
+            add_test(NAME unit.renderer.limited_device.${b} COMMAND renderer_limited_device_tests --backend=${b} --no-version=true)
+            set_tests_properties(unit.renderer.limited_device.${b} PROPERTIES
+                SKIP_RETURN_CODE 77
+                FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        endif()
+    endforeach()
+
+    # Plan F10 Task 14b: the filter of an environment in fragment passes against the CPU path. ctest unit.renderer.ibl.fragment.<backend>.
+    if(ENG_RHI_GLES)
+        add_executable(renderer_ibl_fragment_tests renderer/test_ibl_fragment.cpp common/CrashReport.h common/CrashReport.cpp)
+        target_link_libraries(renderer_ibl_fragment_tests PRIVATE engine::renderer engine::rhi doctest::doctest)
+        target_compile_definitions(renderer_ibl_fragment_tests PRIVATE
+            ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+            ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
+        add_dependencies(renderer_ibl_fragment_tests shaders)
+        if(MSVC)
+            target_compile_options(renderer_ibl_fragment_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+        endif()
+        foreach(b gles-es300 gles-es320)
+            add_test(NAME unit.renderer.ibl.fragment.${b} COMMAND renderer_ibl_fragment_tests --backend=${b} --no-version=true)
+            set_tests_properties(unit.renderer.ibl.fragment.${b} PROPERTIES
+                SKIP_RETURN_CODE 77
+                PROCESSORS 4 # the CPU path
+                FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        endforeach()
+    endif()
+
+    # Plan F10 Task 14: LAYER and TRANS materials with packed slots against D3D11. ctest unit.renderer.packed_materials.<backend>.
+    if(ENG_RHI_D3D11 AND (ENG_RHI_WEBGPU OR ENG_RHI_GLES))
+        add_executable(renderer_packed_materials_tests renderer/test_packed_materials.cpp renderer/FacadeTestUtil.h
+            common/CrashReport.h common/CrashReport.cpp)
+        target_link_libraries(renderer_packed_materials_tests PRIVATE renderer_test_teardown engine::facade golden_core
+            nlohmann_json::nlohmann_json doctest::doctest)
+        target_compile_definitions(renderer_packed_materials_tests PRIVATE
+            ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+            ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets"
+            ENG_TEST_SAMPLE_MODELS="${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+        add_dependencies(renderer_packed_materials_tests shaders)
+        if(MSVC)
+            target_compile_options(renderer_packed_materials_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+        endif()
+        set(_packed ${eng_web_test_backends})
+        if(ENG_RHI_GLES)
+            list(APPEND _packed gles-es300)
+        endif()
+        foreach(b IN LISTS _packed)
+            add_test(NAME unit.renderer.packed_materials.${b}
+                     COMMAND renderer_packed_materials_tests --backend=${b} --no-version=true)
+            set_tests_properties(unit.renderer.packed_materials.${b} PROPERTIES
+                SKIP_RETURN_CODE 77 TIMEOUT 3600
+                FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+        endforeach()
+    endif()
+
     # Plan F6b Task 4: the GPU radix sort and the GPU sort keys (engine internals). ctest unit.renderer.splat_sort.<backend>.
     add_executable(renderer_splat_sort_tests renderer/test_splat_sort.cpp common/CrashReport.h common/CrashReport.cpp)
     target_link_libraries(renderer_splat_sort_tests PRIVATE renderer_test_teardown engine::renderer engine::rhi engine::scene engine::asset
@@ -1090,8 +1270,8 @@ if(TARGET shaders)
     if(MSVC)
         target_compile_options(renderer_splat_sort_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
     endif()
-    foreach(b vulkan d3d11 d3d12 metal)
-        if(b IN_LIST renderer_backends)
+    foreach(b vulkan d3d11 d3d12 metal ${eng_web_test_backends}) # webgpu, gles-es320: plan F10 Task 13
+        if(b IN_LIST renderer_backends OR b IN_LIST eng_web_test_backends)
             add_test(NAME unit.renderer.splat_sort.${b} COMMAND renderer_splat_sort_tests --backend=${b} --no-version=true)
             set_tests_properties(unit.renderer.splat_sort.${b} PROPERTIES
                 SKIP_RETURN_CODE 77
@@ -1201,9 +1381,13 @@ if(TARGET shaders)
         set_tests_properties(unit.reference.d3d11-fl10_0 PROPERTIES PROCESSORS 4) # CPU IBL, see unit.renderer above
     endif()
     # Plan F4 Task 1 carry-over 9: CPU vs GPU prefilter at the default r.IBL.Resolution (doctest::skip in the source,
-    # so the unit.reference.* entries above leave it out). Label `slow`: part of the gate; T1 / T2 only (T0 has no
-    # GPU prefilter).
-    foreach(b IN LISTS ENG_BUILT_RHI_BACKENDS)
+    # so the unit.reference.* entries above leave it out). Label `slow`: part of the gate; T1 / T2 only (D3D11 T0 has no
+    # GPU prefilter), and OpenGL ES at both tiers (plan F10 Task 14b).
+    set(prefilter_default_backends ${ENG_BUILT_RHI_BACKENDS})
+    if(ENG_RHI_GLES)
+        list(APPEND prefilter_default_backends gles-es320 gles-es300)
+    endif()
+    foreach(b IN LISTS prefilter_default_backends)
         add_test(NAME unit.reference.prefilter_default.${b}
                  COMMAND renderer_reference_tests --backend=${b} --no-version=true --no-skip=true
                          "--test-case=*at the default r.IBL.Resolution*")
@@ -1280,23 +1464,6 @@ if(ENG_AUDIO)
     add_subdirectory(audio)
 endif()
 
-# --- programs in the browser (plan F10 Task 12) ------------------------------------------------------
-if(EMSCRIPTEN)
-    include("${PROJECT_SOURCE_DIR}/cmake/WebTest.cmake")
-    # The harness itself: its own tests with a trivial program, and that program as a CTest entry like the later suites.
-    add_executable(web_test_program "${PROJECT_SOURCE_DIR}/tools/webtest/test_program.cpp")
-    eng_web_program(web_test_program)
-    add_test(NAME web.harness COMMAND "${NODE_JS_EXECUTABLE}" --test "${PROJECT_SOURCE_DIR}/tools/webtest/test_*.mjs")
-    set_tests_properties(web.harness PROPERTIES LABELS browser TIMEOUT 1800
-        ENVIRONMENT "ENG_WEB_TEST_PROGRAM=$<TARGET_FILE:web_test_program>"
-        FAIL_REGULAR_EXPRESSION "tests 0[\r\n]") # a pattern without a match passes in Node
-    if(ENG_RHI_WEBGPU)
-        eng_add_web_test(NAME web.program TARGET web_test_program BACKEND webgpu ARGS exit 0)
-    else()
-        eng_add_web_test(NAME web.program TARGET web_test_program BACKEND webgl2 ARGS exit 0)
-    endif()
-endif()
-
 # --- windows on Linux (F12 Tasks 5 to 7) ------------------------------------------------------------
 # unit.platform.keys, .uri_list and .wayland_protocol (its compositor is in the test) need no display. The entries with the
 # label `window` open real windows: they need an X server (CI: xvfb-run), x11_wm a window manager too (skipped without one), and
@@ -1346,6 +1513,64 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET engine_platform AND ENG_WAYLAND
         endforeach()
         set_tests_properties(unit.rhi.swapchain_linux.x11 unit.rhi.swapchain_linux.wayland
             PROPERTIES LABELS window RESOURCE_LOCK eng_display)
+    endif()
+endif()
+
+# --- programs in the browser (plan F10 Task 12) ------------------------------------------------------
+if(EMSCRIPTEN)
+    include("${PROJECT_SOURCE_DIR}/cmake/WebTest.cmake")
+    # The harness itself: its own tests with a trivial program, and that program as a CTest entry like the later suites.
+    add_executable(web_test_program "${PROJECT_SOURCE_DIR}/tools/webtest/test_program.cpp")
+    eng_web_program(web_test_program)
+    add_test(NAME web.harness COMMAND "${NODE_JS_EXECUTABLE}" --test "${PROJECT_SOURCE_DIR}/tools/webtest/test_*.mjs")
+    set_tests_properties(web.harness PROPERTIES LABELS browser TIMEOUT 1800
+        ENVIRONMENT "ENG_WEB_TEST_PROGRAM=$<TARGET_FILE:web_test_program>;ENG_WEB_HEADLESS=$<TARGET_FILE:headless>"
+        FAIL_REGULAR_EXPRESSION "tests 0[\r\n]") # a pattern without a match passes in Node
+    # The complete RHI suites: the ones of unit.rhi.webgpu, and of unit.rhi.gles-es300 without the cases that
+    # rhi/test_main.cpp names with their reasons.
+    if(ENG_RHI_WEBGPU)
+        set(_web webgpu)
+        set(_rhi webgpu)
+        set(_pack wgsl)
+    else()
+        set(_web webgl2)
+        set(_rhi gles-es300)
+        set(_pack glsl-es300)
+    endif()
+    eng_add_web_test(NAME web.program TARGET web_test_program BACKEND ${_web} ARGS exit 0)
+    set(_models "${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
+    eng_web_program(rhi_unit_tests)
+    eng_add_web_test(NAME web.rhi.${_web} TARGET rhi_unit_tests BACKEND ${_web} REQUIRED TIMEOUT 900
+        ASSETS "${ENG_SHADER_LIB_DIR}/${_pack}.shaderpack" "${ENG_RHI_TEST_SHADER_DIR}"
+            "${PROJECT_SOURCE_DIR}/tests/assets/f02/cube_faces.png" "${PROJECT_SOURCE_DIR}/tests/assets/f03/colorspace"
+            "${_models}/TextureLinearInterpolationTest/glTF" "${_models}/FlightHelmet/glTF-KTX-BasisU"
+        ARGS --rhi-backend=${_rhi} --no-version=true --no-colors=true)
+    set_tests_properties(web.rhi.${_web} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    if(ENG_RHI_WEBGPU)
+        # Plan F10 Task 13: the GPU splat sort and the bit-exact keys of prepare.hlsl. A browser compiler may fuse a * b + c.
+        add_executable(renderer_splat_sort_tests renderer/test_splat_sort.cpp common/CrashReport.h common/CrashReport.cpp
+            common/TeardownCheck.h common/TeardownCheck.cpp)
+        target_link_libraries(renderer_splat_sort_tests PRIVATE engine::renderer engine::rhi engine::scene engine::asset doctest::doctest)
+        target_compile_definitions(renderer_splat_sort_tests PRIVATE
+            ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+            ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
+        eng_web_program(renderer_splat_sort_tests)
+        eng_add_web_test(NAME web.renderer.splat_sort.webgpu TARGET renderer_splat_sort_tests BACKEND webgpu REQUIRED TIMEOUT 900
+            ASSETS "${ENG_SHADER_LIB_DIR}/wgsl.shaderpack" "${PROJECT_SOURCE_DIR}/tests/assets/f06b/many_10k.glb"
+            ARGS --backend=webgpu --no-version=true --no-colors=true)
+        set_tests_properties(web.renderer.splat_sort.webgpu PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+    else()
+        # Plan F10 Task 14b: the filter of an environment in fragment passes, as unit.renderer.ibl.fragment.gles-es300.
+        add_executable(renderer_ibl_fragment_tests renderer/test_ibl_fragment.cpp common/CrashReport.h common/CrashReport.cpp)
+        target_link_libraries(renderer_ibl_fragment_tests PRIVATE engine::renderer engine::rhi doctest::doctest)
+        target_compile_definitions(renderer_ibl_fragment_tests PRIVATE
+            ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
+            ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
+        eng_web_program(renderer_ibl_fragment_tests)
+        eng_add_web_test(NAME web.renderer.ibl.fragment.webgl2 TARGET renderer_ibl_fragment_tests BACKEND webgl2 REQUIRED TIMEOUT 900
+            ASSETS "${ENG_SHADER_LIB_DIR}/glsl-es300.shaderpack" "${PROJECT_SOURCE_DIR}/tests/assets/environments/Cannon_Exterior.hdr"
+            ARGS --backend=gles-es300 --no-version=true --no-colors=true)
+        set_tests_properties(web.renderer.ibl.fragment.webgl2 PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
     endif()
 endif()
 

@@ -1,5 +1,6 @@
 #include "Compiler.h"
 
+#include "GlslLoops.h"
 #include "Process.h"
 
 #include <spirv_glsl.hpp>
@@ -36,14 +37,14 @@ std::optional<std::string> hostTargetError(Target target) {
 #else
     switch (target) {
     case Target::SPIRV:
-    case Target::MSL: return std::nullopt;
+    case Target::MSL:
+    case Target::GLSL_ES300:
+    case Target::GLSL_ES320: return std::nullopt;
     case Target::DXIL:
     case Target::DXBC:
-    case Target::WGSL: return "target '" + toString(target) + "' needs the Windows toolchain";
-    case Target::GLSL_ES300:
-    case Target::GLSL_ES320: break;
+    case Target::WGSL: break;
     }
-    return "target '" + toString(target) + "' is not supported on this host (only spirv and msl are)";
+    return "target '" + toString(target) + "' needs the Windows toolchain";
 #endif
 }
 
@@ -107,6 +108,9 @@ private:
     std::expected<void, std::string> addSampling(const std::vector<uint32_t>& userTypes);
     // DXBC shader model (plan F2 Task 7): "4_0" with TIER=0 (D3D11 FL10_x = T0), else "5_0" (FL11_x).
     const char* dxbcShaderModel() const;
+    bool web() const {
+        return req_.target == Target::WGSL || req_.target == Target::GLSL_ES300 || req_.target == Target::GLSL_ES320;
+    }
 
     const CompileRequest& req_;
     const ToolPaths& tools_;
@@ -380,6 +384,19 @@ std::expected<void, std::string> Job::toGlsl(CompileResult& out, uint32_t versio
     }
 
     out.text = glsl.compile();
+    if (req_.stage == Stage::Fragment) {
+        std::vector<std::string> outputs = {"gl_FragDepth"};
+        for (const auto& v : res.stage_outputs) {
+            outputs.push_back(glsl.get_name(v.id));
+        }
+        out.text = withoutFinalContinues(returnInsteadOfMainLoop(out.text, outputs));
+        // Only ES 3.00 runs on ANGLE on D3D11.
+        if (const std::string texture = version == 300 ? implicitLevelInBrokenLoop(out.text) : ""; !texture.empty()) {
+            return std::unexpected("target " + toString(req_.target) + ": " + req_.entry + " samples " + texture +
+                                   " with an implicit level in a loop with a break, continue, return or discard: ANGLE on "
+                                   "D3D11 reads level 0 there");
+        }
+    }
 
     // The names as emitted: SPIRV-Cross renames a duplicate, and storage buffers of one element type share a block type.
     for (Resource& r : refl_.resources) {
@@ -493,7 +510,8 @@ const char* Job::dxbcShaderModel() const {
 //   GLSL ES (both): no storage images in the graphics stages: the two stages are compiled apart, so both would start at
 //   image unit 0. No unbounded arrays. toGlsl() counts the texture units and the storage blocks.
 //   WGSL (WebGPU): no read-write storage in the vertex stage; no resource arrays (binding_array is
-//   not core WGSL).
+//   not core WGSL); no storage images in the graphics stages: a layout needs their access and format, and the reflection has
+//   no field for them. Compute shaders may have one, without a field; no shader of the library does.
 std::expected<void, std::string> Job::checkTargetFeatures() const {
     std::string tier = "TIER undefined";
     for (const auto& [k, v] : req_.defines) {
@@ -522,7 +540,11 @@ std::expected<void, std::string> Job::checkTargetFeatures() const {
             if (r.arraySize == 0) {
                 return unsupported("unbounded resource arrays");
             }
-            if (r.image && req_.stage != Stage::Compute) {
+        }
+    }
+    if (web() && req_.stage != Stage::Compute) {
+        for (const Resource& r : refl_.resources) {
+            if (r.image) {
                 return unsupported(std::string("storage images in the ") +
                                    (req_.stage == Stage::Vertex ? "vertex" : "fragment") + " stage");
             }
@@ -555,6 +577,9 @@ std::expected<void, std::string> Job::addSampling(const std::vector<uint32_t>& u
     for (const Resource& r : refl_.resources) {
         if (r.kind == "texture" && (r.dim.empty() || r.sample.empty())) {
             return std::unexpected(reads + "a texture whose type has no bind group layout: " + r.name + " (" + r.userType + ")");
+        }
+        if (r.comparison) {
+            return std::unexpected(reads + "the comparison sampler " + r.name + ", which the reflection has no field for");
         }
     }
     if (const auto& c = *conflict) {
@@ -593,9 +618,8 @@ std::expected<CompileResult, std::string> Job::run() {
     }
     spirvBytes_ = std::move(*spv);
     spirv_ = toWords(spirvBytes_);
-    const bool web = req_.target == Target::WGSL || req_.target == Target::GLSL_ES300 || req_.target == Target::GLSL_ES320;
     std::vector<uint32_t> semantics; // a module of its own: -fspv-reflect would change the output
-    if (req_.stage == Stage::Vertex || web) {
+    if (req_.stage == Stage::Vertex || web()) {
         auto sem = dxc({"-spirv", "-fspv-target-env=vulkan1.1", "-fspv-reflect", "-Fo"}, "reflect.spv");
         if (!sem) {
             return std::unexpected(sem.error());
@@ -616,7 +640,7 @@ std::expected<CompileResult, std::string> Job::run() {
     if (auto f = checkTargetFeatures(); !f) {
         return std::unexpected(f.error());
     }
-    if (web) {
+    if (web()) {
         if (auto s = addSampling(semantics); !s) {
             return std::unexpected(s.error());
         }

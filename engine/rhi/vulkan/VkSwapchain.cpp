@@ -31,6 +31,14 @@ VkFormat swapchainFormat(Format f) {
     }
 }
 
+bool hostKnowsSize(const SwapchainDesc& d) { // surfaceExtent (VkSurface.h)
+#if defined(__ANDROID__)
+    return d.windowSystem == WindowSystem::Default || d.windowSystem == WindowSystem::AndroidNative;
+#else
+    return d.windowSystem == WindowSystem::AndroidNative;
+#endif
+}
+
 const char* presentModeName(VkPresentModeKHR m) {
     switch (m) {
     case VK_PRESENT_MODE_FIFO_KHR: return "FIFO";
@@ -96,7 +104,7 @@ Result<SwapchainHandle> VulkanDevice::createSwapchain(const SwapchainDesc& desc)
 void VulkanDevice::releaseSwapchainImages(Swapchain& sc) {
     for (TextureHandle h : sc.images) {
         if (auto t = textures_.remove(h.id)) {
-            vkDestroyImageView(device_, t->view, nullptr);
+            destroyViews(*t);
         }
     }
     sc.images.clear();
@@ -151,7 +159,7 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
     if (const VkResult r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, sc.surface, &caps); r != VK_SUCCESS) {
         return std::unexpected(vkError("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", r));
     }
-    const VkExtent2D extent = surfaceExtent(caps, width, height);
+    const VkExtent2D extent = surfaceExtent(caps, width, height, hostKnowsSize(sc.desc));
     sc.outOfDate = false;
     if (extent.width == 0 || extent.height == 0) {
         // Minimised: no images until a resize to a non-zero size.
@@ -193,8 +201,8 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
     ci.imageArrayLayers = 1;
     ci.imageUsage = usage;
     ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    ci.preTransform = caps.currentTransform;
-    ci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    ci.preTransform = pickPreTransform(caps);
+    ci.compositeAlpha = pickCompositeAlpha(caps.supportedCompositeAlpha);
     ci.presentMode = mode;
     ci.clipped = VK_TRUE;
     ci.oldSwapchain = sc.swapchain;
@@ -208,6 +216,7 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
         return std::unexpected(vkError("vkCreateSwapchainKHR", r));
     }
     sc.swapchain = created;
+    sc.preTransform = ci.preTransform;
     sc.fifo = mode == VK_PRESENT_MODE_FIFO_KHR;
     sc.desc.width = extent.width;
     sc.desc.height = extent.height;
@@ -246,6 +255,13 @@ Result<void> VulkanDevice::buildSwapchain(Swapchain& sc, uint32_t width, uint32_
         return std::unexpected(validationError());
     }
     return {};
+}
+
+// VK_SUBOPTIMAL_KHR that a new swapchain would not end (swapchainFits, VkSurface.h).
+bool VulkanDevice::stillFits(const Swapchain& sc) const {
+    VkSurfaceCapabilitiesKHR caps{};
+    return vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, sc.surface, &caps) == VK_SUCCESS &&
+           swapchainFits(caps, {sc.desc.width, sc.desc.height}, sc.preTransform, hostKnowsSize(sc.desc));
 }
 
 Result<TextureHandle> VulkanDevice::acquireNextImage(SwapchainHandle handle) {
@@ -291,7 +307,7 @@ Result<TextureHandle> VulkanDevice::acquireNextImage(SwapchainHandle handle) {
             return std::unexpected(vkError("vkAcquireNextImageKHR", r));
         }
         if (r == VK_SUBOPTIMAL_KHR) {
-            sc->outOfDate = true; // rebuilt after this frame's present
+            sc->outOfDate = !stillFits(*sc); // rebuilt after this frame's present
         }
         sc->acquiredIndex = static_cast<int32_t>(index);
         sc->pendingWait = sem;
@@ -349,8 +365,10 @@ Result<void> VulkanDevice::presentImage(Swapchain& sc) {
     if (sc.frameSignal && r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
         sc.frameSignal->forget(); // no frame went out: no answer
     }
-    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) {
+    if (r == VK_ERROR_OUT_OF_DATE_KHR) {
         sc.outOfDate = true;
+    } else if (r == VK_SUBOPTIMAL_KHR) {
+        sc.outOfDate = sc.outOfDate || !stillFits(sc);
     } else if (r != VK_SUCCESS) {
         return std::unexpected(vkError("vkQueuePresentKHR", r));
     }

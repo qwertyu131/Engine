@@ -1,0 +1,301 @@
+# F11 (plan F11 Tasks 4, 6, 9 and 10): every ctest entry that needs a GPU, and the golden cases of Vulkan and of OpenGL ES 3.0, on
+# Google's Android emulator, Vulkan with the validation layer. The GPU is a CPU driver, so this is slow: it runs only for a commit
+# with [ci android-gpu] in its message ([ci android-gles]: only the OpenGL ES part), or started by hand. android-emulator.yml is the
+# short check of every push.
+# The tests have paths of the build machine compiled in, so the repository is at the same path there and on the device.
+# Installed under the Android SDK licence only (decision D2, scripts/ci/android_sdk_licences.py).
+name: android-gpu
+
+on:
+  push:
+    branches: ['claude/f11-*', 'lane/f11-*', 'f11-*']
+  workflow_dispatch: # works only once this file is on the default branch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-gpu-${{ github.sha }} # a later push without the marker must not stop it
+
+env:
+  ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/29.0.14206865
+  ROOT: /data/local/tmp/eng # of scripts/android_run.py
+
+jobs:
+  shaders:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ci android-g') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    outputs:
+      backends: ${{ steps.plan.outputs.backends }}
+      runs: ${{ steps.plan.outputs.runs }}
+    steps:
+      - name: What to run
+        id: plan
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'EOF'
+          import json, os
+          only_gles = "[ci android-gles]" in os.environ["MESSAGE"] and "[ci android-gpu]" not in os.environ["MESSAGE"]
+          backends = ["gles"] if only_gles else ["vulkan", "gles"]
+          shards = {("vulkan", "tests", "vulkan"): 6, ("vulkan", "golden", "vulkan"): 6, ("gles", "tests", "gles"): 3,
+                    ("gles", "golden", "gles-es300"): 3, ("gles", "golden", "gles-es320"): 8}
+          print("backends=" + json.dumps(backends))
+          print("runs=" + json.dumps([{"backend": b, "kind": k, "cases": c, "shard": s, "of": n}
+                                      for (b, k, c), n in shards.items() if b in backends for s in range(1, n + 1)]))
+          EOF
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cached shaders
+        id: pack
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/prebuilt
+          key: android-gpu-shaders-gles-${{ hashFiles('shaders/**', 'tests/unit/rhi/shaders/**', 'tools/shaderc/**', 'third_party/tools/tools.lock.json', 'cmake/ShaderTools.cmake', 'scripts/compile_shaders.py', 'scripts/pack_shaders.py') }}
+      - name: Graphics packages (dated Ubuntu snapshot)
+        if: steps.pack.outputs.cache-hit != 'true'
+        run: bash scripts/ci/setup_linux_gfx.sh
+      - name: Shader toolchain (DXC)
+        if: steps.pack.outputs.cache-hit != 'true'
+        run: for i in 1 2 3; do python3 scripts/fetch_shader_tools.py && exit 0; sleep $((i * 20)); done; exit 1
+      - name: Cached dependency sources
+        id: deps
+        if: steps.pack.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/linux-clang/_deps
+          key: android-emulator-linux-deps-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Configure (raw.githubusercontent.com answers 503 at times; what was downloaded stays for the next try)
+        if: steps.pack.outputs.cache-hit != 'true'
+        run: |
+          for i in 1 2 3 4 5 6; do
+            cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
+              -DENG_GLES_SHADERS=ON && exit 0
+            sleep $((i * 30))
+          done
+          exit 1
+      - name: Save the dependency sources
+        if: steps.pack.outputs.cache-hit != 'true' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/linux-clang/_deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: The engine's shaders and those of the RHI tests, single files and packs
+        if: steps.pack.outputs.cache-hit != 'true'
+        run: |
+          cmake --build --preset linux-clang --config Debug --target shaders rhi_test_shaders
+          mkdir -p build/prebuilt && cp -r build/linux-clang/shaders build/linux-clang/shaders_rhi_test build/prebuilt/
+      - name: Save them
+        if: steps.pack.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/prebuilt
+          key: ${{ steps.pack.outputs.cache-primary-key }}
+      - run: tar -czf prebuilt.tar.gz build/prebuilt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-gpu-shaders
+          path: prebuilt.tar.gz
+          retention-days: 3
+
+  build:
+    name: build ${{ matrix.backend }}
+    needs: shaders
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: ${{ fromJSON(needs.shaders.outputs.backends) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PRESET: android-${{ matrix.backend }}-x64
+      BUILD: build/android-${{ matrix.backend }}-x64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The repository at the path that it has on the device
+        run: |
+          sudo mkdir -p "$ROOT/repo" && sudo chmod 755 /data /data/local /data/local/tmp && sudo mount --bind "$GITHUB_WORKSPACE" "$ROOT/repo"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-gpu-shaders
+      - name: Cached dependency sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: # the one of Vulkan is also saved by android.yml
+          path: ${{ env.BUILD }}/_deps
+          key: android-deps-${{ env.PRESET }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Build (Debug)
+        working-directory: ${{ env.ROOT }}/repo
+        run: |
+          tar -xzf prebuilt.tar.gz
+          for i in 1 2 3; do
+            cmake --preset "$PRESET" -DENG_TEST_TIMEOUT_SCALE=3 -DENG_REQUIRE_RHI_BACKENDS=${{ matrix.backend == 'vulkan' && 'vulkan' || '' }} \
+              -DENG_PREBUILT_SHADER_DIR="$ROOT/repo/build/prebuilt" && break
+            [ "$i" -lt 3 ] || exit 1; sleep $((i * 60))
+          done
+          cmake --build --preset "$PRESET" --config Debug
+      - name: Programs and test list (without debug information)
+        working-directory: ${{ env.ROOT }}/repo
+        run: |
+          find "$BUILD" -path '*/_deps' -prune -o -type f \( -name CTestTestfile.cmake -o -perm -u+x \) -print > files.txt
+          strip="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          while read -r f; do if head -c 4 "$f" | grep -q ELF; then "$strip" --strip-debug "$f"; fi; done < files.txt
+          tar -czf programs.tar.gz -T files.txt && ls -lh programs.tar.gz
+          ctest --test-dir "$BUILD" -C Debug -N | tail -1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-gpu-programs-${{ matrix.backend }}
+          path: programs.tar.gz
+          retention-days: 3
+
+  driver:
+    # The cases of tests/golden/f11/emulator.json on Linux with the driver that the emulator brings along: the SHA-256 values in the
+    # RESULT lines are those of the golden jobs if the driver is the cause of a difference, and not Android.
+    needs: shaders
+    if: ${{ contains(needs.shaders.outputs.backends, 'vulkan') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-gpu-shaders
+      - run: tar -xzf prebuilt.tar.gz
+      - name: Graphics packages (dated Ubuntu snapshot)
+        run: bash scripts/ci/setup_linux_gfx.sh
+      - name: Cached dependency sources
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/linux-clang/_deps
+          key: android-emulator-linux-deps-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Build headless and golden
+        run: |
+          for i in 1 2 3; do
+            cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
+              -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_PREBUILT_SHADER_DIR="$PWD/build/prebuilt" && break
+            [ "$i" -lt 3 ] || exit 1; sleep $((i * 60))
+          done
+          cmake --build --preset linux-clang --config Debug --target headless golden
+      - name: Test assets (pinned)
+        run: for i in 1 2 3; do python3 scripts/fetch_assets.py && exit 0; sleep $((i * 20)); done; exit 1
+      - name: Emulator (Android SDK licence only)
+        run: bash scripts/ci/android_emulator.sh install 35
+      - name: Cases of emulator.json with the emulator's driver
+        run: |
+          find "$ANDROID_HOME/emulator/lib64/vulkan" -name '*.json' | tee icd.txt
+          export VK_DRIVER_FILES="$(grep -m1 lvp icd.txt)"
+          python3 scripts/ci/android_golden.py --host --build build/linux-clang --out golden-out --jobs 4
+
+  run:
+    name: ${{ matrix.cases }} ${{ matrix.kind }} ${{ matrix.shard }}/${{ matrix.of }}
+    needs: [shaders, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.shaders.outputs.runs) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      BUILD: build/android-${{ matrix.backend }}-x64
+      LAYER: 1.4.341.0
+      LAYER_SHA256: b47aa5c4a65d9787ef051276587f50cfd70dcd822a8c1b7d4d4a92e28e993459
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The repository at the path that it has on the device
+        run: |
+          sudo mkdir -p "$ROOT/repo" && sudo chmod 755 /data /data/local /data/local/tmp && sudo mount --bind "$GITHUB_WORKSPACE" "$ROOT/repo"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-gpu-shaders
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-gpu-programs-${{ matrix.backend }}
+      - run: tar -xzf prebuilt.tar.gz && tar -xzf programs.tar.gz
+      - name: Test assets (pinned)
+        run: |
+          fetch() { for i in 1 2 3; do python3 scripts/fetch_assets.py "$@" && return 0; sleep $((i * 20)); done; return 1; }
+          fetch
+          fetch --only interactivity-assets
+      - name: Khronos validation layer for Android (pinned)
+        if: matrix.backend == 'vulkan'
+        run: |
+          curl -fsSL --retry 3 -o layer.zip "https://github.com/KhronosGroup/Vulkan-ValidationLayers/releases/download/vulkan-sdk-$LAYER/android-binaries-$LAYER.zip"
+          echo "$LAYER_SHA256  layer.zip" | sha256sum -c -
+          unzip -q layer.zip -d layer
+      - name: Emulator and system image (Android SDK licence only)
+        run: |
+          bash scripts/ci/android_emulator.sh install 35
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH" # adb
+      - name: Start (at most 2 tries, a retry is reported)
+        run: |
+          bash scripts/ci/android_emulator.sh start 35 && exit 0
+          echo "::warning title=emulator::the first start failed, second try"
+          bash scripts/ci/android_emulator.sh stop || true
+          sleep 10
+          bash scripts/ci/android_emulator.sh start 35
+      - name: The validation layer on the device
+        if: matrix.backend == 'vulkan'
+        run: |
+          adb shell mkdir -p /data/local/debug/vulkan
+          adb push "layer/android-binaries-$LAYER/x86_64/libVkLayer_khronos_validation.so" /data/local/debug/vulkan/
+      - name: OpenGL ES through the guest's own ANGLE, on its Vulkan driver
+        # The emulator's OpenGL ES ends at 3.1 and has no debug output, which the tests need.
+        if: matrix.backend == 'gles'
+        run: adb shell setprop persist.graphics.egl angle
+      - name: GPU tests (ctest)
+        if: matrix.kind == 'tests'
+        shell: bash
+        working-directory: ${{ env.ROOT }}/repo
+        env:
+          NAMES: ${{ matrix.backend == 'vulkan' && '\.vulkan(-1\.1)?$|^headless\.' || 'gles-es3[02]0$|gles_es3[02]0$|gles3[02]0_' }}
+        run: |
+          adb shell mkdir -p "$ROOT/repo/build" "$ROOT/repo/docs" "$ROOT/repo/tests"
+          for d in build/prebuilt "$BUILD" docs/caps tests/golden tests/unit; do adb push "$d" "$ROOT/repo/$(dirname "$d")/" | tail -1; done
+          (cd tests/assets && find . -mindepth 1 -maxdepth 2 -not -name .git -not -path '*/.git*' -not -path './tools*' -print > /tmp/list.txt)
+          grep -E '^\./[^/]+/[^/]+$' /tmp/list.txt | while read -r p; do
+            adb shell mkdir -p "$ROOT/repo/tests/assets/$(dirname "$p")" < /dev/null
+            adb push "tests/assets/$p" "$ROOT/repo/tests/assets/$(dirname "$p")/" < /dev/null > /dev/null
+          done
+          adb shell df -h /data | tail -1
+          ctest --test-dir "$BUILD" -C Debug -j 2 -R "$NAMES" -I "${{ matrix.shard }},,${{ matrix.of }}" \
+            --test-output-size-passed 500000 --output-on-failure --output-junit "$PWD/junit.xml" 2>&1 | tee ctest.log
+      - name: Enough tests, none skipped
+        if: ${{ matrix.kind == 'tests' && !cancelled() && hashFiles('junit.xml') != '' }}
+        run: |
+          grep -o 'MESSAGE: .*PSNR.*dB' junit.xml || true
+          code=0
+          python3 scripts/ci/check_junit.py junit.xml --min-tests ${{ matrix.backend == 'vulkan' && 15 || 6 }} > check.txt || code=$?
+          cat check.txt
+          # An annotation is visible without a login; the log is not.
+          { cat check.txt; grep -oE '\] (vulkan: llvmpipe|gles: OpenGL ES).*' junit.xml | sort | uniq -c | head -3 || true
+            [ "$code" = 0 ] || grep -hE -A3 'ERROR:|FAIL:|\[error\]' junit.xml | head -40 || true; } | head -c 3500 > text.txt
+          kind=notice; [ "$code" = 0 ] || kind=error
+          text=$(sed 's/%/%25/g' text.txt); echo "::$kind title=GPU tests on the emulator::${text//$'\n'/%0A}"
+          exit "$code"
+      - name: Golden cases
+        if: matrix.kind == 'golden'
+        working-directory: ${{ env.ROOT }}/repo
+        run: |
+          python3 scripts/ci/android_golden.py --backend ${{ matrix.cases }} --build "$BUILD" --shader-dir build/prebuilt/shaders --out golden-out \
+            --shard "${{ matrix.shard }}/${{ matrix.of }}"
+      - name: Log of the system when a step failed
+        if: failure()
+        run: |
+          timeout 60 adb logcat -b crash -d -v brief > crash.txt 2>/dev/null || true
+          tail -60 crash.txt
+          text=$(grep -E 'signal|#0[0-9]|#1[0-9]' crash.txt | sed -E 's/^[^)]*\): *//; s/BuildId.*//; s/%/%25/g' | head -40)
+          [ -z "$text" ] || echo "::error title=First crash on the device::${text//$'\n'/%0A}"
+          tail -20 emulator.log || true
+      - name: Stop
+        if: always()
+        run: bash scripts/ci/android_emulator.sh stop || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: gpu-results-${{ matrix.cases }}-${{ matrix.kind }}-${{ matrix.shard }}
+          path: |
+            junit.xml
+            ctest.log
+            golden-out
+            emulator.log
+          if-no-files-found: warn
+          retention-days: 14

@@ -88,12 +88,13 @@ Result<void> ImGuiRenderer::init(const std::filesystem::path& shaderDir) {
     io.LogFilename = nullptr;
     ImGui::StyleColorsDark();
 
-    const Backend backend = dev_.caps().backend;
-    auto vsBlob = ShaderLibrary::load(shaderDir, "imgui", "VSMain", backend, "default");
+    const DeviceCaps& caps = dev_.caps();
+    const std::string key = singleBuildKey(caps, "default");
+    auto vsBlob = ShaderLibrary::load(shaderDir, "imgui", "VSMain", caps, key);
     if (!vsBlob) {
         return std::unexpected(vsBlob.error());
     }
-    auto psBlob = ShaderLibrary::load(shaderDir, "imgui", "PSMain", backend, "default");
+    auto psBlob = ShaderLibrary::load(shaderDir, "imgui", "PSMain", caps, key);
     if (!psBlob) {
         return std::unexpected(psBlob.error());
     }

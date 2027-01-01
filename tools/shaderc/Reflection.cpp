@@ -159,6 +159,31 @@ uint32_t componentsOf(const std::string& userType) {
     return !m[1].matched ? 4 : m[2].length() == 0 ? 1 : static_cast<uint32_t>(m[2].str()[0] - '0');
 }
 
+// The variables of the samplers that a depth comparison reads. Neither the type nor a decoration of SPIR-V tells a
+// comparison sampler from another one, only the instruction does.
+std::set<uint32_t> comparisonSamplers(const std::vector<uint32_t>& spirv) {
+    std::map<uint32_t, uint32_t> from; // result of a load -> its variable, of a sampled image -> its sampler
+    std::vector<uint32_t> compared;
+    for (size_t i = 5; i < spirv.size() && (spirv[i] >> 16) != 0; i += spirv[i] >> 16) { // 5: the header
+        const auto word = [&](size_t n) { return i + n < spirv.size() ? spirv[i + n] : 0u; };
+        switch (static_cast<spv::Op>(spirv[i] & 0xFFFFu)) {
+        case spv::OpLoad: from[word(2)] = word(3); break;
+        case spv::OpSampledImage: from[word(2)] = word(4); break;
+        case spv::OpImageSampleDrefImplicitLod:
+        case spv::OpImageSampleDrefExplicitLod:
+        case spv::OpImageSampleProjDrefImplicitLod:
+        case spv::OpImageSampleProjDrefExplicitLod:
+        case spv::OpImageDrefGather: compared.push_back(word(3)); break;
+        default: break;
+        }
+    }
+    std::set<uint32_t> variables;
+    for (const uint32_t sampledImage : compared) {
+        variables.insert(from[from[sampledImage]]);
+    }
+    return variables;
+}
+
 } // namespace
 
 std::expected<std::optional<SamplerConflict>, std::string>
@@ -202,12 +227,14 @@ reflectSampling(Reflection& r, const std::vector<uint32_t>& spirv, const std::ve
                 (texture->second->sample == "unfilterable-float" ? unfilterable : others).insert(texture->second->name);
             }
         }
+        const std::set<uint32_t> comparison = comparisonSamplers(spirv);
         std::optional<SamplerConflict> conflict;
         for (Resource& x : r.resources) {
             if (x.kind != "sampler") {
                 continue;
             }
             const auto& [unfilterable, others] = readBy[&x];
+            x.comparison = comparison.contains(x.spirvId);
             x.nonFiltering = !unfilterable.empty() && others.empty();
             if (!conflict && !unfilterable.empty() && !others.empty()) {
                 conflict = SamplerConflict{x.name, *unfilterable.begin(), *others.begin()};

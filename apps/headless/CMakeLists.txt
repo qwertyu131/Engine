@@ -27,6 +27,11 @@ endif()
 # Default --asset-dir: the source tree's tests/assets (UTF-8 path; plan F2 Task 3).
 target_compile_definitions(headless PRIVATE ENG_DEFAULT_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
 
+if(EMSCRIPTEN) # runs in Firefox: tools/webtest/webheadless.mjs (plan F10 Task 15)
+    include("${PROJECT_SOURCE_DIR}/cmake/WebTest.cmake")
+    eng_web_program(headless)
+endif()
+
 foreach(t headless_core headless)
     if(MSVC)
         target_compile_options(${t} PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)

@@ -23,11 +23,15 @@ target_link_libraries(engine_rhi PUBLIC engine::engine PRIVATE nlohmann_json::nl
 if(ENG_RHI_VULKAN)
     target_sources(engine_rhi PRIVATE
         vulkan/VkCommon.h
+        vulkan/SpirvPointSize.h
+        vulkan/SpirvPointSize.cpp
         vulkan/VkFeatureCheck.h
         vulkan/VkFeatureCheck.cpp
         vulkan/VkLibs.cpp
         vulkan/VkDevice.cpp
         vulkan/VkCommandList.cpp
+        vulkan/VkRenderPass.h
+        vulkan/VkRenderPass.cpp
         vulkan/VkResources.cpp
         vulkan/VkUpload.cpp
         vulkan/VkBindGroups.cpp
@@ -40,6 +44,8 @@ if(ENG_RHI_VULKAN)
     target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_VULKAN=1)
     if(WIN32)
         target_compile_definitions(engine_rhi PRIVATE VK_USE_PLATFORM_WIN32_KHR)
+    elseif(ANDROID)
+        target_compile_definitions(engine_rhi PRIVATE VK_USE_PLATFORM_ANDROID_KHR)
     endif()
     # Plan F12 Task 7: headers only. The host brings the window and its connection, and headless does not need the libraries.
     if(ENG_X11_FOUND)

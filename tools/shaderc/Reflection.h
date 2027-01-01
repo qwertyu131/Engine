@@ -43,6 +43,7 @@ struct Resource {
     std::string sample;               // texture: float | unfilterable-float | uint; empty: another or an unknown type
     std::string userType;             // texture: the HLSL type as DXC records it, e.g. texture2d:<float4>
     std::optional<bool> nonFiltering; // sampler: every texture that it reads is unfilterable
+    bool comparison = false;          // sampler: a comparison sampler (SampleCmp, GatherCmp); not in the JSON
 };
 
 struct VertexInput {
@@ -72,7 +73,7 @@ struct SamplerConflict {
     std::string sampler, unfilterable, filterable;
 };
 
-// How the textures and samplers are bound (plan F10 Task 4): fills dim, sample, userType and nonFiltering. `spirv` is the
+// How the textures and samplers are bound (plan F10 Task 4): fills dim, sample, userType, nonFiltering and comparison. `spirv` is the
 // module that `r` was reflected from. SPIR-V has no component count of a texture, so `userTypes` is the same entry compiled
 // with -fspv-reflect. A float texture with one channel (depth, SSAO) is unfilterable, one with more is filterable.
 // Returns the first conflict in resource order; its sampler has nonFiltering = false.

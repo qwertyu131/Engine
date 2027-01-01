@@ -1,5 +1,5 @@
-# engine_platform: native windows, Win32 (plan F2 Task 6), X11 (plan F12 Task 5), Wayland (plan F12 Task 6) and Cocoa (plan F13
-# Task 7).
+# engine_platform: native windows, Win32 (plan F2 Task 6), X11 (plan F12 Task 5), Wayland (plan F12 Task 6), Cocoa (plan F13
+# Task 7) and Android (plan F11 Task 7).
 if(WIN32)
     add_library(engine_platform STATIC Window.h win32/Win32Window.cpp)
     target_link_libraries(engine_platform PRIVATE user32 shell32)
@@ -12,6 +12,12 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin") # not iOS: a host brings its own lay
         cocoa/CocoaWindow.h
         cocoa/CocoaWindow.mm)
     target_link_libraries(engine_platform PRIVATE "-framework Cocoa" "-framework QuartzCore")
+elseif(ANDROID)
+    add_library(engine_platform STATIC Window.h android/AndroidWindow.cpp android/TouchInput.h android/TouchInput.cpp)
+    target_include_directories(engine_platform SYSTEM PRIVATE "${ENG_ANDROID_GLUE_DIR}")
+    if(NOT ENG_ANDROID_STATIC_PROGRAMS) # libandroid exists only on a device; those programs have no window
+        target_link_libraries(engine_platform PRIVATE android)
+    endif()
 elseif(ENG_X11_FOUND AND ENG_WAYLAND_FOUND AND ENG_WAYLAND_PROTOCOLS_FOUND AND ENG_WAYLAND_SCANNER)
     # <name>-client.h and <name>-server.h (for the compositor of the unit tests), and the C code that both sides link. The
     # warnings of generated code are not ours.
@@ -55,7 +61,7 @@ elseif(ENG_X11_FOUND AND ENG_WAYLAND_FOUND AND ENG_WAYLAND_PROTOCOLS_FOUND AND E
     # A program that links the facade but opens no window (headless) does not list the window libraries.
     target_link_options(engine_platform INTERFACE LINKER:--as-needed)
 else()
-    message(STATUS "engine_platform (windows) is not built: it needs Windows, macOS, or on Linux xcb, xcb-xkb, xkbcommon, xkbcommon-x11, wayland-client, wayland-cursor, wayland-protocols and wayland-scanner")
+    message(STATUS "engine_platform (windows) is not built: it needs Windows, macOS, Android, or on Linux xcb, xcb-xkb, xkbcommon, xkbcommon-x11, wayland-client, wayland-cursor, wayland-protocols and wayland-scanner")
     return()
 endif()
 add_library(engine::platform ALIAS engine_platform)

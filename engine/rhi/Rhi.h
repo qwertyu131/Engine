@@ -77,7 +77,13 @@ struct DeviceDesc {
     bool warp = false;            // D3D11 / D3D12: WARP software rasterizer
     int adapterIndex = -1;        // -1 = default adapter (Vulkan: first discrete GPU, else the first device)
     int d3d11FeatureLevelCap = 0; // 0 = highest; 0xa000 = FL10_0 (plan F2 Task 7)
-    int glesVersionCap = 0;       // GLES: 0 = highest; 300 = ES 3.0 (tier 0); 320 = ES 3.2 (tier 1) (plan F10)
+    int vulkanVersionCap = 0;     // 0 = highest; 11 = as on a Vulkan 1.1 device: nothing newer is used (plan F11 Task 5)
+    // GLES (plan F10): 0 = highest; 300 = ES 3.0 (tier 0); 320 = ES 3.2 (tier 1), Error{3} when the device has not got it. An
+    // ES 3.2 driver with fewer than 3 storage buffers in the fragment stage is tier 0 with 0 and Error{3} with 320.
+    int glesVersionCap = 0;
+    // GLES: SwapchainDesc::nativeWindow of the swapchain that will be made. A browser needs it, because a WebGL2 context belongs
+    // to one canvas for its whole life; elsewhere it can stay null (plan F10 Task 8).
+    void* nativeWindow = nullptr;
 };
 
 class ICommandList {

@@ -255,7 +255,7 @@ private:
     Result<void> makeIbl(const EnvironmentDesc& environment);
     void releaseIbl();
     // Plan F6 Task 5: some draw of the scene uses a LAYER key (the sheen IBL is built only then).
-    bool hasLayerKey() const;
+    bool hasKey(uint8_t groups) const; // a draw has one of these FeatureGroup bits
     Result<void> makeDrawResources(const interactivity::WriteSet* writes);
     // Per-draw buffer contents (makeDrawResources and update share them).
     ObjectCB objectData(uint32_t draw, const GpuPrimitive& g) const;
@@ -343,6 +343,8 @@ private:
     int variant_ = -1; // plan F6 Task 8: the KHR_materials_variants selection of this instance
     std::string tier_;
     int tierIndex_ = 0; // plan F5 Task 4: 0 / 1 / 2 (Vulkan 2; D3D11 by DeviceCaps::tier), the PermutationKey tier
+    bool vertexStorage_ = false;  // plan F10 Task 13 (DeviceLimits.h): GPU deformation, instancing, merged casters
+    bool clusterStorage_ = false; // clustered lighting
     std::unique_ptr<GpuModel> gpu_;
     std::vector<rhi::Handle> owned_;
     InstanceBuffers mainInstances_, shadowInstances_, opaqueShadowInstances_; // plan F8 Task 7

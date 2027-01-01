@@ -15,6 +15,7 @@
 // Renderer::capabilityTable resolve on demand, so a per-frame cvar (r.Shadow.Enable) shows at once, and the deformation
 // rows follow a RequiresPipelineRebuild cvar after the rebuild (the plans are the scene's ModelRenderer's).
 #include "Deform.h"
+#include "MaterialSlots.h"
 #include "asset/ModelData.h"
 
 #include <engine/Scene.h>
@@ -40,8 +41,10 @@ struct AssetUsage { // from asset::ModelData, computed once per asset
     // Plan F6 Task 4 review: one entry per material a primitive can draw (its material or a KHR_materials_variants
     // mapping), in material order: its kExt* bits with every switch on (GpuModel.h materialExtBits(m,
     // MaterialSettings{})), | kUsageUnlit for KHR_materials_unlit. The group drop fits each material's key as the
-    // draws do (Passes.cpp: materialKeyBits + fitMaterialBindings per draw), never the union of the asset's extensions.
+    // draws do (GpuModel.cpp: materialKeyBits + fitMaterial per material), never the union of the asset's extensions.
     std::vector<uint32_t> materialExtensions;
+    // Plan F10 Task 14: their texture slots (GpuModel.h materialSlots), in the same order; a missing entry has no texture.
+    std::vector<MaterialSlots> materialTextures;
     // Plan F6 Task 8: KHR_materials_variants names (the "KHR_materials_variants" row).
     std::vector<std::string> variants;
     // Plan F16 Task 6: why the asset's behaviour graph cannot run (the KHR_interactivity, KHR_node_hoverability and

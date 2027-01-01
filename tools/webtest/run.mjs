@@ -2,12 +2,13 @@
 //
 //   python scripts/run_medium.py --timeout 900 --temp build/f10/tmp -- node tools/webtest/run.mjs \
 //     --module build/web-webgpu/tests/unit/<program>.js --backend webgpu|webgl2 [--mode auto|<mode of launch.mjs>]
-//     [--assets <dir>]... [--out <dir>] [--timeout <s>] [--firefox <exe>] -- <program arguments>
+//     [--assets <dir or file>]... [--out <dir>] [--timeout <s>] [--firefox <exe>] -- <program arguments>
 //
 // The program is linked with eng_web_program() of cmake/WebTest.cmake. Its stdout and stderr are passed on line by line; the
 // lines of this script start with "web: " and go to stderr, the first one is the report of the browser and its GPU.
 //
-// --assets  every file below the directory is copied into the memory file system of the program, at its absolute path
+// --assets  the file, or every file below the directory, is copied into the memory file system of the program, at its
+//           absolute path
 // --out     what the program wrote below this directory (absolute path) is copied back, also after a failure
 // --timeout seconds for everything (default 300)
 // --mode    auto (default): the first mode in which the hardware adapter is there
@@ -21,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs as parse } from 'node:util';
-import { answerFile, below, closeFirefox, firefoxPath, launchFirefox, MODES, prefsOf, serve } from './launch.mjs';
+import { answerFile, below, closeFirefox, CrashError, firefoxPath, guard, launchFirefox, MODES, prefsOf, serve } from './launch.mjs';
 import { SOFTWARE } from './probe.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -76,7 +77,7 @@ export class TextOrder {
   }
 }
 
-const inMemory = (p) => { // "C:\a\b" -> "/C:/a/b"
+export const inMemory = (p) => { // "C:\a\b" -> "/C:/a/b"
   const s = path.resolve(p).replaceAll('\\', '/');
   return s.startsWith('/') ? s : `/${s}`;
 };
@@ -87,58 +88,100 @@ async function body(req) {
   return Buffer.concat(parts);
 }
 
-class TimeoutError extends Error {}
-class CrashError extends Error {}
+// The files themselves and every file below the directories.
+export const filesBelow = (paths) => paths.flatMap((p) => (fs.statSync(p).isFile() ? [path.resolve(p)]
+  : fs.readdirSync(p, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.resolve(e.parentPath, e.name))));
+
+const REPO = path.join(HERE, '..', '..');
+const SHADER_SOURCES = [path.join(REPO, 'shaders'), path.join(REPO, 'scripts', 'compile_shaders.py')];
+const TEST_SHADER_SOURCES = [path.join(REPO, 'tests', 'unit', 'rhi', 'shaders'), path.join(REPO, 'scripts', 'compile_shaders.py')];
+
+// The web build does not compile shaders, so nothing else notices that the host build is older than the sources. A text for a
+// warning (null = in order): a checkout can touch a file without a change of its content.
+export function staleShaders(built, sources) {
+  const time = (f) => fs.statSync(f).mtimeMs;
+  const newest = filesBelow(sources).reduce((a, b) => (time(b) > time(a) ? b : a));
+  return time(newest) <= time(built) ? null
+    : `${built} is older than ${newest}: build the targets shaders and rhi_test_shaders of the host build`;
+}
+
+export function warnStaleShaders(files) {
+  for (const f of files) {
+    const name = path.basename(f);
+    const sources = name.endsWith('.shaderpack') ? SHADER_SOURCES
+      : name === '.stamp' && path.basename(path.dirname(f)) === 'shaders_rhi_test' ? TEST_SHADER_SOURCES : null;
+    const stale = sources && staleShaders(f, sources);
+    if (stale) log(`warning: ${stale}`);
+  }
+}
+
+// The routes that harness.js uses for one program. o: { module, files, text: TextOrder, save(name, data) -> false when `name`
+// is not allowed, finished(result) }.
+export function programRoutes(base, o) {
+  const ok = { type: 'text/plain', body: '' };
+  return {
+    [`${base}/module/`]: (req, name) => answerFile(path.dirname(o.module), name),
+    [`${base}/asset/`]: (req, i) => answerFile(path.dirname(o.files[i]), path.basename(o.files[i])),
+    [`${base}/text`]: async (req) => { o.text.add(JSON.parse(await body(req))); return ok; },
+    [`${base}/out/`]: async (req, name) => (o.save(name, await body(req)) ? ok : { status: 403, type: 'text/plain', body: 'forbidden' }),
+    [`${base}/result`]: async (req) => { o.finished(JSON.parse(await body(req))); return ok; },
+  };
+}
+
+export function saveFile(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, data);
+  return true;
+}
+
+// Starts the program on `page`, which is harness.html. It returns at once: the result comes to the server, so no time limit of
+// the browser protocol applies. out: { dir } or { files }, paths of the host.
+export const startProgram = (page, base, o, { dir = null, files = [] }) => page.evaluate(
+  (config) => { import('/harness.js').then((m) => m.run(config)); },
+  { base, module: path.basename(o.module), args: o.args, assets: o.files.map(inMemory), out: dir && inMemory(dir), outFiles: files.map(inMemory) });
+
+export class TimeoutError extends Error {}
+
+// What a report says about the browser and its GPU. Throws a CrashError when Firefox ends at the request for an adapter.
+export async function identify(page, { browser, version, pid }, mode, backend) {
+  const id = await page.evaluate(async (b) => (await import('/harness.js')).identity(b), backend);
+  const { spawnargs } = browser.process();
+  return { firefox: version, mode, backend, ...id, pid, profile: spawnargs[spawnargs.indexOf('--profile') + 1] };
+}
 
 async function runProgram(o) {
-  const files = o.assets.flatMap((dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter((e) => e.isFile()).map((e) => path.resolve(e.parentPath, e.name)));
+  const files = filesBelow(o.assets);
+  warnStaleShaders(files);
   const text = new TextOrder((l) => (l.err ? process.stderr : process.stdout).write(`${l.text}\n`));
   let finished;
   const result = new Promise((resolve) => { finished = resolve; });
-  const ok = { type: 'text/plain', body: '' };
   const base = `/${crypto.randomUUID()}`; // other pages of this machine cannot guess it
-  const server = await serve(HERE, {
-    [`${base}/module/`]: (req, name) => answerFile(path.dirname(o.module), name),
-    [`${base}/asset/`]: (req, i) => answerFile(path.dirname(files[i]), path.basename(files[i])),
-    [`${base}/text`]: async (req) => { text.add(JSON.parse(await body(req))); return ok; },
-    [`${base}/out/`]: async (req, name) => {
-      const file = below(o.out, name);
-      if (!file) return { status: 403, type: 'text/plain', body: 'forbidden' };
-      const data = await body(req);
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, data);
-      return ok;
-    },
-    [`${base}/result`]: async (req) => { finished(JSON.parse(await body(req))); return ok; },
-  });
+  const save = (name, data) => { const file = below(o.out, name); return file !== null && saveFile(file, data); };
+  const server = await serve(HERE, programRoutes(base, { module: o.module, files, text, save, finished }));
   let timer;
   const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new TimeoutError(`timeout: ${o.timeout} s`)), o.timeout * 1000); });
   limit.catch(() => {});
 
   // { reason } = no hardware adapter in this mode, else { code }.
   const inMode = async (mode) => {
-    const { browser, version } = await launchFirefox({ mode, exe: o.firefox }); // it gives up after 90 s
-    const gone = new Promise((_, reject) => { browser.once('disconnected', () => reject(new CrashError('Firefox ended during the run (crash)'))); });
-    gone.catch(() => {});
-    const guarded = (promise) => Promise.race([promise, gone, limit]);
+    const firefox = await launchFirefox({ mode, exe: o.firefox }); // it gives up after 90 s, also when --timeout is shorter
+    const { browser } = firefox;
+    const call = guard(browser, 'the run');
+    const guarded = (promise) => call(promise, limit);
     try {
       const page = await guarded(browser.newPage());
       await guarded(page.goto(`${server.url}/harness.html`, { waitUntil: 'load' }));
       let id;
       try {
-        id = await Promise.race([gone, limit, page.evaluate(async (b) => (await import('/harness.js')).identity(b), o.backend)]);
+        id = await guarded(identify(page, firefox, mode, o.backend));
       } catch (e) {
         if (o.backend !== 'webgpu' || !(e instanceof CrashError)) throw e;
         return { reason: 'Firefox ended at the request for an adapter' }; // that is how it refuses a software adapter
       }
-      const { spawnargs } = browser.process();
-      log(JSON.stringify({ firefox: version, mode, backend: o.backend, ...id, profile: spawnargs[spawnargs.indexOf('--profile') + 1] }));
+      log(JSON.stringify(id));
       const reason = judge(o.backend, id);
       if (reason) return { reason };
-      // Returns at once: the result comes to the server, so no time limit of the browser protocol applies.
-      await guarded(page.evaluate((config) => { import('/harness.js').then((m) => m.run(config)); }, {
-        base, module: path.basename(o.module), args: o.args, assets: files.map(inMemory), out: o.out ? inMemory(o.out) : null }));
+      await guarded(startProgram(page, base, { module: o.module, files, args: o.args }, { dir: o.out }));
       const r = await guarded(result);
       for (const e of r.errors) log(e);
       if (r.code === null && !r.errors.length) log('the program gave no exit code');

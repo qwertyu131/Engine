@@ -24,7 +24,7 @@ inline ToolPaths tools() {
     return t;
 }
 
-// The targets of `wanted` that this host compiles (hostTargetError): all of them on Windows, spirv and msl elsewhere.
+// The targets of `wanted` that this host compiles (hostTargetError): all of them on Windows, spirv, msl and GLSL ES elsewhere.
 inline std::vector<Target> onHost(const std::vector<Target>& wanted) {
     std::vector<Target> out;
     for (Target t : wanted) {

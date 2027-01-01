@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <regex>
 #include <set>
 #include <string>
 #include <tuple>
@@ -304,7 +305,7 @@ TEST_CASE("pbr: compiling the same source + defines twice is byte-identical on e
 // specular), plan F6 Task 7 the TRANS body (transmission / volume / dispersion): LAYER1 and TRANS1 compile and differ
 // from the base key on SPIR-V, DXIL and WGSL. On GLSL ES both need more than the 16 texture units of a stage (plan F10
 // Task 3): an extension texture is read through one of several samplers, and each pair takes a unit. So
-// shaders/pbr/permutations.json "targetAxisOff" builds neither key there until the packed slots of plan F10 Task 5.
+// the web targets compile these keys with the packed material slots (the next test case).
 TEST_CASE("pbr: LAYER1 and TRANS1 differ from base (GLSL ES: both rejected, too many texture units)") {
     for (Target t : test::onHost({Target::SPIRV, Target::DXIL, Target::GLSL_ES300, Target::WGSL})) {
         CAPTURE(toString(t));
@@ -340,7 +341,86 @@ TEST_CASE("pbr: LAYER1 and TRANS1 differ from base (GLSL ES: both rejected, too 
     }
 }
 
-#ifdef _WIN32 // DXBC
+#ifdef _WIN32 // the web targets and DXBC, to the end of the file
+// Plan F10 Task 5, shaders/pbr/material_slots.hlsli: 20 material textures through 8 (texture, sampler) pairs, three lookup
+// tables in one texture. Section 1.4 of the plan has the unit budget.
+TEST_CASE("pbr: packed material slots fit 16 texture units, each pair read with its own sampler and explicit gradients") {
+    const auto packed = [](Target t, int tier, const char* layer, const char* trans) {
+        CompileRequest r = request("PSMain", Stage::Fragment, t, Perm{tier, 0, 0, 0});
+        for (auto& [k, v] : r.defines) {
+            v = k == "FG_CLEARCOAT_SHEEN_SPEC" ? layer : k == "FG_TRANSMISSION_VOLUME" ? trans : v;
+        }
+        r.defines.emplace_back("PACKED_MATERIAL_TEXTURES", "1");
+        return r;
+    };
+    std::set<Binding> material = {{"Material", "cbuffer", 2, 0}, {"MaterialExt", "cbuffer", 2, 11}, {"MaterialSlots", "cbuffer", 2, 34}};
+    for (uint32_t i = 0; i < 8; ++i) {
+        material.insert({"materialTex" + std::to_string(i), "texture", 2, 35 + i});
+        material.insert({"materialSamp" + std::to_string(i), "sampler", 2, 43 + i});
+    }
+    // SPIRV: the module that tint reads for wgsl; spirv-val checks it here.
+    for (const auto& [t, tier] : {std::pair{Target::GLSL_ES300, 0}, {Target::GLSL_ES320, 1}, {Target::WGSL, 1}, {Target::SPIRV, 1}}) {
+        CAPTURE(toString(t));
+        auto r = compile(packed(t, tier, "1", "1"), test::tools());
+        REQUIRE_MESSAGE(r.has_value(), what(r));
+        auto v = validate(t, *r, test::tools());
+        CHECK_MESSAGE(v.has_value(), (v.has_value() ? std::string() : v.error()));
+        std::set<Binding> space2, lookups;
+        size_t textures = 0, samplers = 0;
+        std::vector<std::string> pairs;
+        for (const auto& x : r->reflection.at("resources")) {
+            const std::string name = x.at("name"), kind = x.at("kind");
+            const Binding b{name, kind, x.at("space").get<uint32_t>(), x.at("index").get<uint32_t>()};
+            if (std::get<2>(b) == 2) {
+                space2.insert(b);
+            }
+            if (name.find("Lut") != std::string::npos && kind == "texture") {
+                lookups.insert(b);
+            }
+            if (name == "MaterialSlots") {
+                CHECK(x.at("sizeBytes") == 80); // 20 slots
+            }
+            textures += kind == "texture";
+            samplers += kind == "sampler";
+            for (const auto& u : x.value("glslUnits", nlohmann::json::array())) {
+                pairs.push_back(u.at("uniform"));
+                if (name.starts_with("materialTex")) {
+                    CHECK(u.at("sampler") == "materialSamp" + name.substr(std::string("materialTex").size()));
+                }
+            }
+        }
+        CHECK(space2 == material); // no texture of a slot is left
+        CHECK(lookups == std::set<Binding>{{"iblLutTexture", "texture", 0, 11}});
+        CHECK(textures == (tier == 0 ? 15u : 16u));
+        CHECK(samplers == 12);
+        if (t == Target::GLSL_ES300 || t == Target::GLSL_ES320) {
+            CHECK(pairs.size() == textures);
+        }
+        if (t == Target::WGSL) {
+            // Each of the 20 slots looks its own unit up, once; the tables are read as (GGX, GGX, Charlie, sheen E).
+            for (int slot = 0; slot < 20; ++slot) {
+                CAPTURE(slot);
+                const std::string unit = "slotUnits[" + std::to_string(slot / 4) + "u]." + "xyzw"[slot % 4];
+                const size_t at = r->text.find(unit);
+                CHECK(at != std::string::npos);
+                CHECK(r->text.find(unit, at + 1) == std::string::npos);
+            }
+            std::map<char, int> channels;
+            static const std::regex lut(R"(textureSampleLevel\(iblLutTexture, brdfLutSampler, [^;]*?, 0\.0f\)\.([xyzw]))");
+            for (std::sregex_iterator m(r->text.begin(), r->text.end(), lut), end; m != end; ++m) {
+                ++channels[(*m)[1].str()[0]];
+            }
+            CHECK(channels['z'] == 1);
+            CHECK(channels['w'] >= 1);
+        }
+        if (t != Target::SPIRV) {
+            CHECK(r->text.find(t == Target::WGSL ? "textureSampleGrad(materialTex7" : "textureGrad(materialTex7") != std::string::npos);
+            CHECK(r->text.find(t == Target::WGSL ? "textureSample(materialTex" : "texture(materialTex") == std::string::npos);
+        }
+    }
+    CHECK_FALSE(compile(packed(Target::WGSL, 1, "0", "0"), test::tools()).has_value()); // only for LAYER1 or TRANS1 (#error)
+}
+
 TEST_CASE("pbr: D3D11 VS -> PS signatures link on both DXBC paths; the default path is cross") {
     // Task 5 (docs/spikes/f01-shader-pipeline.md): without -fspv-preserve-interface the cross path drops
     // the PS inputs an FG_UNLIT=1 pixel shader does not read, and FXC re-packs the rest from register 0;

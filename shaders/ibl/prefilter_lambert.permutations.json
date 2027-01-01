@@ -1,5 +1,5 @@
 {
-  "comment": "IBL GPU prefilter pass (plan F3 Task 5, T1 / T2 devices; T0 uses the CPU path engine/renderer/IblCpu.cpp). No permutation axes: key 'default'.",
+  "comment": "IBL GPU prefilter pass (plan F3 Task 5, T1 / T2 devices and, plan F10 Task 14b, OpenGL ES 3.0 / WebGL2; D3D11 T0 uses the CPU path engine/renderer/IblCpu.cpp). No permutation axes: key 'default'.",
   "source": "shaders/ibl/prefilter_lambert.hlsl",
   "entries": [
     { "entry": "VSMain", "stage": "vs" },
@@ -10,6 +10,9 @@
     "dxil":  { "backend": "D3D12" },
     "msl":   { "backend": "Metal" },
     "spirv": { "backend": "Vulkan" },
-    "dxbc":  { "backend": "D3D11" }
+    "dxbc":  { "backend": "D3D11" },
+    "glsl-es320": { "backend": "OpenGL ES 3.2" },
+    "wgsl": { "backend": "WebGPU" },
+    "glsl-es300": { "backend": "OpenGL ES 3.0 / WebGL2" }
   }
 }

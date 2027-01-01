@@ -22,16 +22,17 @@ enum class Backend : uint8_t { Vulkan, D3D11, D3D12, GLES, WebGPU, Metal };
 const char* toString(Backend b); // "vulkan" | "d3d11" | "d3d12" | "gles" | "webgpu" | "metal", else "unknown"
 
 // The API that the handles of a native window (NativeWindow, engine/Renderer.h) belong to. Default = the only one that the
-// platform had before 1.4: Win32 on Windows. Platforms with more than one need the exact value.
+// platform had before 1.4 (Win32 on Windows), and the Android one on Android. Platforms with more than one need the exact value.
 enum class WindowSystem : uint8_t {
     Default,    // Windows: Win32; the Metal backend: MetalLayer
     Win32,      // handle = HWND
     Xcb,        // display = xcb_connection_t*, handle = xcb_window_t as uintptr_t
     Wayland,    // display = wl_display*, handle = wl_surface*
     MetalLayer, // handle = CAMetalLayer* (phase F13)
+    AndroidNative, // handle = ANativeWindow* (phase F11)
 };
 
-const char* toString(WindowSystem s); // "default" | "win32" | "xcb" | "wayland" | "metal-layer"; "unknown" for any other value
+const char* toString(WindowSystem s); // "default" | "win32" | ... | "metal-layer" | "android"; "unknown" for any other value
 
 enum class Format : uint16_t {
     Unknown,

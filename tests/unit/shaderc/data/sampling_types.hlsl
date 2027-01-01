@@ -3,6 +3,7 @@
 //   VSTypes      a texture in the vertex stage
 //   CSTypes      a texture in the compute stage
 //   PSInt, PSMultisample, PSAlias   types that the reflection has no word for, or whose channels it cannot see
+//   PSCompare, CSGather   a comparison sampler, which the reflection has no field for
 typedef Texture2D<float> DepthTexture;
 
 Texture2D<float> one : register(t0, space0);
@@ -17,6 +18,7 @@ Texture2D<uint> ids : register(t8, space0);
 Texture2D<uint4> ids4 : register(t9, space0);
 SamplerState nearestOne : register(s20, space0);  // reads one-channel textures only
 SamplerState filtering : register(s21, space0);   // reads the others only
+SamplerComparisonState compare : register(s22, space0);
 Texture2D<int> signedIds : register(t30, space0);
 Texture2DMS<float4> samples : register(t31, space0);
 DepthTexture alias : register(t32, space0);
@@ -55,4 +57,15 @@ float4 PSMultisample(float4 pos : SV_Position) : SV_Target0
 float4 PSAlias(float4 pos : SV_Position) : SV_Target0
 {
     return alias.Load(int3(pos.xy, 0));
+}
+
+float4 PSCompare(float4 pos : SV_Position) : SV_Target0
+{
+    return one.SampleCmpLevelZero(compare, pos.xy, 0.5) + two.Load(int3(pos.xy, 0)).xyxy;
+}
+
+[numthreads(1, 1, 1)]
+void CSGather(uint3 id : SV_DispatchThreadID)
+{
+    result[id.x] = one.GatherCmp(compare, float2(id.xy), 0.5);
 }

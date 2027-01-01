@@ -155,11 +155,11 @@ VelocityPass::~VelocityPass() {
 }
 
 Result<void> VelocityPass::load(Shaders& out, const char* shader, const std::string& key) {
-    auto vs = ShaderLibrary::load(shaderDir_, shader, "VSMain", dev_.caps().backend, key);
+    auto vs = ShaderLibrary::load(shaderDir_, shader, "VSMain", dev_.caps(), key);
     if (!vs) {
         return std::unexpected(vs.error());
     }
-    auto ps = ShaderLibrary::load(shaderDir_, shader, "PSMain", dev_.caps().backend, key);
+    auto ps = ShaderLibrary::load(shaderDir_, shader, "PSMain", dev_.caps(), key);
     if (!ps) {
         return std::unexpected(ps.error());
     }
@@ -315,6 +315,11 @@ Result<FgTexture> VelocityPass::addPasses(FrameGraph& graph, FgTexture depth, Fg
             continue;
         }
         const PreviousPose& pose = kept->second;
+        // A draw that is skinned and morphed reads 5 storage buffers in the vertex stage; Vulkan guarantees 4 (plan F11
+        // Task 5). Such a device gives it the camera's motion only, as a draw without history.
+        if (!pose.joints.empty() && !pose.weights.empty() && dev_.caps().maxBindingsPerStage.storage < 5) {
+            continue;
+        }
         VelocityDraw draw = describe(item);
         auto pipe = pipeline(draw, item);
         if (!pipe) {

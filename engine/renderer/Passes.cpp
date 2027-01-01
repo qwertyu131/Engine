@@ -5,6 +5,7 @@
 
 #include "AssetIbl.h"
 #include "CpuDeform.h"
+#include "DeviceLimits.h"
 #include "StageTimer.h"
 #include "builtin/Ibl.h"
 #include "core/Log.h"
@@ -208,6 +209,8 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     const DeviceCaps& caps = dev_.caps();
     tier_ = "T" + std::to_string(caps.tier);
     tierIndex_ = tier_ == "T0" ? 0 : tier_ == "T1" ? 1 : 2;
+    vertexStorage_ = lacksVertexStorage(caps).empty();
+    clusterStorage_ = lacksClusterStorage(caps).empty();
     InstantiateStats& ms = createStats_; // plan F8 Task 12
     {
         const StageTimer timer(ms.geometryMs, &ms.textureMs);
@@ -235,7 +238,7 @@ Result<void> ModelRenderer::init(const std::filesystem::path& shaderDir, std::ve
     reportPointers(diags);
     {
         const StageTimer timer(ms.pipelineMs);
-        if (auto r = background_.init(dev_, shaderDir_, colorFormat_, Format::D32_FLOAT, tier_ == "T0"); !r) {
+        if (auto r = background_.init(dev_, shaderDir_, colorFormat_, Format::D32_FLOAT); !r) {
             return r;
         }
     }
@@ -302,9 +305,9 @@ Result<void> ModelRenderer::setEnvironment(const EnvironmentDesc& environment) {
     return makeIbl(environment_);
 }
 
-bool ModelRenderer::hasLayerKey() const {
+bool ModelRenderer::hasKey(uint8_t groups) const {
     for (const auto& [key, res] : drawRes_) {
-        if ((res.key.groups & FG_CLEARCOAT_SHEEN_SPEC) != 0) {
+        if ((res.key.groups & groups) != 0) {
             return true;
         }
     }
@@ -313,7 +316,11 @@ bool ModelRenderer::hasLayerKey() const {
 
 Result<void> ModelRenderer::makeIbl(const EnvironmentDesc& environment) {
     TextureHandle specTex, irrTex, lutTex, charlieTex, charlieLutTex;
-    const bool sheen = hasLayerKey(); // plan F6 Task 5
+    const bool sheen = hasKey(FG_CLEARCOAT_SHEEN_SPEC); // plan F6 Task 5
+    // Plan F10 Task 14: the packed keys read the lookup tables from one texture.
+    const bool packed = hasPackedSlots(dev_.caps());
+    ibl::LutTexels lutTexels; // with a LAYER key on a packed target: the texels of the GGX and the Charlie table
+    uint32_t lutSize = kLutSize;
     const asset::ImageBasedLight* light =
         environment.assetLight >= 0 ? &model_.imageBasedLights.at(static_cast<size_t>(environment.assetLight)) : nullptr;
     if (light || environment.source == "builtin") {
@@ -393,27 +400,34 @@ Result<void> ModelRenderer::makeIbl(const EnvironmentDesc& environment) {
             }
             charlieTex = *ch;
             iblOwned_.push_back(charlieTex);
-            const std::vector<uint16_t> clHalf = toHalf(builtinCharlieLut());
-            const SubresourceData clInit{std::as_bytes(std::span(clHalf)), 0};
-            ld.debugName = "IBL Charlie LUT (builtin)";
-            auto cl = dev_.createTexture(ld, {&clInit, 1});
-            if (!cl) {
-                return std::unexpected(cl.error());
+            if (packed) {
+                lutTexels = {builtinLut(), builtinCharlieLut()};
+            } else {
+                const std::vector<uint16_t> clHalf = toHalf(builtinCharlieLut());
+                const SubresourceData clInit{std::as_bytes(std::span(clHalf)), 0};
+                ld.debugName = "IBL Charlie LUT (builtin)";
+                auto cl = dev_.createTexture(ld, {&clInit, 1});
+                if (!cl) {
+                    return std::unexpected(cl.error());
+                }
+                charlieLutTex = *cl;
+                iblOwned_.push_back(charlieLutTex);
             }
-            charlieLutTex = *cl;
-            iblOwned_.push_back(charlieLutTex);
         }
     } else {
-        // An .hdr environment (Ibl.h): the GPU passes on T1 / T2, the CPU twin at T0.
+        // An .hdr environment (Ibl.h): the GPU passes, or the CPU twin on a device that cannot run them.
         Result<ibl::GpuIbl> built = std::unexpected(Error{2, "IBL: not built"});
-        if (tier_ == "T0") {
-            built = ibl::buildCpu(dev_, environment.source, environment.params, false, sheen);
+        ibl::LutTexels* texels = packed && sheen ? &lutTexels : nullptr;
+        lutSize = environment.params.lutResolution;
+        if (const std::string lacks = lacksIblPasses(dev_.caps()); !lacks.empty()) {
+            ENG_LOG_INFO("IBL: the environment is filtered on the CPU: {}", lacks);
+            built = ibl::buildCpu(dev_, environment.source, environment.params, false, sheen, texels);
         } else {
             auto pano = ibl::loadHdr(environment.source);
             if (!pano) {
                 return std::unexpected(pano.error());
             }
-            built = ibl::buildGpu(dev_, shaderDir_, *pano, environment.params, false, sheen);
+            built = ibl::buildGpu(dev_, shaderDir_, *pano, environment.params, false, sheen, texels);
         }
         if (!built) {
             return std::unexpected(built.error());
@@ -427,6 +441,10 @@ Result<void> ModelRenderer::makeIbl(const EnvironmentDesc& environment) {
         specularMips_ = built->mipCount;
         charlieTex = built->charlie;
         charlieLutTex = built->charlieLut;
+        if (packed && charlieLutTex) { // its texels are in lutTexels
+            dev_.destroy(charlieLutTex);
+            charlieLutTex = {};
+        }
         if (charlieTex) {
             iblOwned_.push_back(charlieTex);
         }
@@ -452,6 +470,9 @@ Result<void> ModelRenderer::makeIbl(const EnvironmentDesc& environment) {
     iblOwned_.push_back(*lutSmp);
     frameResources_ = {{"specularEnvTexture", specTex}, {"irradianceEnvTexture", irrTex}, {"brdfLutTexture", lutTex},
                        {"envSampler", *envSmp},          {"brdfLutSampler", *lutSmp}};
+    if (packed) {
+        frameResources_["iblLutTexture"] = lutTex; // a TRANS key without LAYER reads .rg only
+    }
     // Plan F6 Task 5: the LAYER group's sheen frame bindings (material_ext.hlsli): the Charlie cube and LUT of this
     // environment and Sample-Renderer's lut_sheen_E.png, made only for a scene with a LAYER key (no LAYER pipeline binds
     // them otherwise).
@@ -464,6 +485,16 @@ Result<void> ModelRenderer::makeIbl(const EnvironmentDesc& environment) {
         // incomplete one = (0, 0, 0, 1) everywhere: a 1 x 1 black texel.
         static const ibl::SheenELut zero{1, 1, {0, 0, 0, 255}};
         const ibl::SheenELut& lutData = renderCVars().iblSheenAlbedoLut->getBool() ? *sheenE : zero;
+        frameResources_["charlieEnvTexture"] = charlieTex;
+        if (packed) {
+            auto one = ibl::uploadIblLut(dev_, lutTexels, lutSize, lutData);
+            if (!one) {
+                return std::unexpected(one.error());
+            }
+            iblOwned_.push_back(*one);
+            frameResources_["iblLutTexture"] = *one;
+            return {};
+        }
         TextureDesc sd;
         sd.width = lutData.width;
         sd.height = lutData.height;
@@ -477,7 +508,6 @@ Result<void> ModelRenderer::makeIbl(const EnvironmentDesc& environment) {
             return std::unexpected(st.error());
         }
         iblOwned_.push_back(*st);
-        frameResources_["charlieEnvTexture"] = charlieTex;
         frameResources_["charlieLutTexture"] = charlieLutTex;
         frameResources_["sheenELutTexture"] = *st;
     }
@@ -913,7 +943,6 @@ Result<void> ModelRenderer::makeDrawResources(const interactivity::WriteSet* wri
 
 void ModelRenderer::planDeformation() {
     const RenderCVars& rc = renderCVars();
-    const MaterialSettings settings = materialSettings(); // plan F6 Task 4
     forceCpu_ = rc.deformForceCpu->getBool();
     const int tier = tier_ == "T0" ? 0 : tier_ == "T1" ? 1 : 2;
     const auto maxJoints = static_cast<uint32_t>(std::max(0, rc.skinT0MaxJoints->getInt()));
@@ -932,7 +961,7 @@ void ModelRenderer::planDeformation() {
             const bool morph = !ap.targets.empty();
             const auto joints = skinned ? static_cast<uint32_t>(model_.skins[node.skin].joints.size()) : 0u;
             DrawResources& res = drawRes_[{d, p}];
-            res.plan = planDeform(ap, joints, tier, maxJoints, maxTargets);
+            res.plan = planDeform(ap, joints, tier, maxJoints, maxTargets, vertexStorage_);
             if (forceCpu_ && (skinned || morph)) {
                 res.plan.skin = skinned ? DeformPath::Cpu : DeformPath::Gpu;
                 res.plan.morph = morph ? DeformPath::Cpu : DeformPath::Gpu;
@@ -946,12 +975,8 @@ void ModelRenderer::planDeformation() {
             res.plan.joints = joints;
             res.plan.targets = static_cast<uint32_t>(ap.targets.size());
             // Plan F6 Task 3 / 4: the material's key bits (UNLIT, LAYER, TRANS from the material and the r.Material.*
-            // / r.Transmission.Enable cvars), then the groups this device can bind (the binding budget, Review Focus 4).
-            MaterialKeyBits mb;
-            if (g.material >= 0 && static_cast<size_t>(g.material) < model_.materials.size()) {
-                mb = materialKeyBits(model_.materials[static_cast<size_t>(g.material)], settings);
-            }
-            mb = fitMaterialBindings(mb, dev_.caps(), nullptr);
+            // / r.Transmission.Enable cvars) that this device can bind (the binding budget, Review Focus 4).
+            const MaterialKeyBits mb = gpu_->material(g.material).key;
             res.key = permutationFor(tierIndex_, res.plan, skinned, morph, mb); // plan F5 Task 4: the one key source
             res.animatedBounds = skinned || morph;
             if (res.animatedBounds) {
@@ -1200,12 +1225,12 @@ Result<const ModelRenderer::Permutation*> ModelRenderer::permutation(const Permu
         return &it->second;
     }
     const std::string name = pk.name(kPbrAxes); // plan F5 Task 4: PermutationKey, the compile_shaders.py key
-    const Backend b = dev_.caps().backend;
-    auto vsBlob = ShaderLibrary::load(shaderDir_, "pbr", "VSMain", b, name);
+    const DeviceCaps& caps = dev_.caps();
+    auto vsBlob = ShaderLibrary::load(shaderDir_, "pbr", "VSMain", caps, name);
     if (!vsBlob) {
         return std::unexpected(vsBlob.error());
     }
-    auto psBlob = ShaderLibrary::load(shaderDir_, "pbr", "PSMain", b, name);
+    auto psBlob = ShaderLibrary::load(shaderDir_, "pbr", "PSMain", caps, name);
     if (!psBlob) {
         return std::unexpected(psBlob.error());
     }
@@ -1215,6 +1240,7 @@ Result<const ModelRenderer::Permutation*> ModelRenderer::permutation(const Permu
             const size_t want = res.name == "Frame"      ? sizeof(FrameCB)
                                 : res.name == "Material" ? sizeof(MaterialCB)
                                 : res.name == "MaterialExt" ? sizeof(MaterialExtCB) // plan F6 Task 4
+                                : res.name == "MaterialSlots" ? sizeof(MaterialSlotsCB) // plan F10 Task 14
                                 : res.name == "Object"   ? sizeof(ObjectCB)
                                 : res.name == "Lights"   ? lightsCBSize(tierMaxLights_)
                                 : res.name == "Shadows"  ? sizeof(ShadowsCB)
@@ -1420,12 +1446,12 @@ Result<const ModelRenderer::Permutation*> ModelRenderer::shadowPermutation(const
         return &it->second;
     }
     const std::string name = pk.name(kShadowAxes); // plan F5 Task 4
-    const Backend b = dev_.caps().backend;
-    auto vsBlob = ShaderLibrary::load(shaderDir_, "shadow", "VSMain", b, name);
+    const DeviceCaps& caps = dev_.caps();
+    auto vsBlob = ShaderLibrary::load(shaderDir_, "shadow", "VSMain", caps, name);
     if (!vsBlob) {
         return std::unexpected(vsBlob.error());
     }
-    auto psBlob = ShaderLibrary::load(shaderDir_, "shadow", "PSMain", b, name);
+    auto psBlob = ShaderLibrary::load(shaderDir_, "shadow", "PSMain", caps, name);
     if (!psBlob) {
         return std::unexpected(psBlob.error());
     }
@@ -1539,7 +1565,7 @@ Result<FgTexture> ModelRenderer::addShadowPass(FrameGraph& graph, const std::sha
     }
     // Plan F8 Task 7: casters that can share a draw side by side, in an order that does not follow the camera. The depth
     // of a tile does not depend on the order of its casters.
-    const bool instancing = tierIndex_ > 0 && renderCVars().instancing->getBool();
+    const bool instancing = vertexStorage_ && renderCVars().instancing->getBool();
     std::vector<uint64_t> batchOf(casters.size());
     if (instancing) {
         BatchIds ids;
@@ -1559,7 +1585,7 @@ Result<FgTexture> ModelRenderer::addShadowPass(FrameGraph& graph, const std::sha
     }
     std::vector<std::optional<uint32_t>> places(casters.size()); // plan F8 Task 8: in merged_
     std::vector<bool> drawable; // by place: a caster of this pass, so drawing it into a tile that does not see it is harmless
-    if (tierIndex_ > 0 && frame->params.lighting.mergeCasters) {
+    if (vertexStorage_ && frame->params.lighting.mergeCasters) {
         if (auto r = makeMergedCasters(frame->lists.opaque); !r) {
             return std::unexpected(r.error());
         }
@@ -1758,12 +1784,12 @@ Result<void> ModelRenderer::makeMergedCasters(const std::vector<DrawItem>& items
     }
     ENG_LOG_INFO("glTF passes: {} shadow casters merged, {:.2f} MB", merged_.worlds.size(), double(merged_.bytes) / 1e6);
     const std::string key = std::format("T{}", tierIndex_);
-    const Backend b = dev_.caps().backend;
-    auto vsBlob = ShaderLibrary::load(shaderDir_, "shadow_merged", "VSMain", b, key);
+    const DeviceCaps& caps = dev_.caps();
+    auto vsBlob = ShaderLibrary::load(shaderDir_, "shadow_merged", "VSMain", caps, key);
     if (!vsBlob) {
         return std::unexpected(vsBlob.error());
     }
-    auto psBlob = ShaderLibrary::load(shaderDir_, "shadow_merged", "PSMain", b, key);
+    auto psBlob = ShaderLibrary::load(shaderDir_, "shadow_merged", "PSMain", caps, key);
     if (!psBlob) {
         return std::unexpected(psBlob.error());
     }
@@ -1823,7 +1849,7 @@ Result<void> ModelRenderer::shadowTileDraws(Frame& frame, AtlasPass& pass, std::
         const size_t begin = runs.size();
         for (const uint32_t ci : pass.tileCasters[t]) {
             if (runs.size() > begin && ci == runs.back().first + runs.back().count && batchOf[ci] == batchOf[ci - 1] &&
-                tierIndex_ > 0 && renderCVars().instancing->getBool()) {
+                vertexStorage_ && renderCVars().instancing->getBool()) {
                 ++runs.back().count;
                 instances = true;
             } else {
@@ -1940,13 +1966,13 @@ Result<const ModelRenderer::Pipeline*> ModelRenderer::tileClearPipeline() {
     if (tileClear_.handle) {
         return &tileClear_;
     }
-    const Backend b = dev_.caps().backend;
-    const char* key = tier_ == "T0" ? "default-t0" : "default";
-    auto vsBlob = ShaderLibrary::load(shaderDir_, "tile_clear", "VSMain", b, key);
+    const DeviceCaps& caps = dev_.caps();
+    const std::string key = tierKey(caps, "default");
+    auto vsBlob = ShaderLibrary::load(shaderDir_, "tile_clear", "VSMain", caps, key);
     if (!vsBlob) {
         return std::unexpected(vsBlob.error());
     }
-    auto psBlob = ShaderLibrary::load(shaderDir_, "tile_clear", "PSMain", b, key);
+    auto psBlob = ShaderLibrary::load(shaderDir_, "tile_clear", "PSMain", caps, key);
     if (!psBlob) {
         return std::unexpected(psBlob.error());
     }
@@ -2039,6 +2065,16 @@ Result<BindGroupHandle> ModelRenderer::materialGroup(const Pipeline& p, const Dr
     }
     for (uint32_t s = 0; s < kExtSamplers; ++s) {
         res[kExtSamplerNames[s]] = m.extSamplers[s];
+    }
+    if (m.slotsCbuffer) { // plan F10 Task 14: material_slots.hlsli
+        BufferBinding sb;
+        sb.buffer = m.slotsCbuffer;
+        sb.size = sizeof(MaterialSlotsCB);
+        res["MaterialSlots"] = sb;
+        for (uint32_t u = 0; u < kMaterialUnits; ++u) {
+            res[std::format("materialTex{}", u)] = m.packed.units[u].first;
+            res[std::format("materialSamp{}", u)] = m.packed.units[u].second;
+        }
     }
     auto g = group(p, 2, res);
     if (!g) {
@@ -2309,7 +2345,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
     const Format mainFormat = frame.linearOutput ? Format::RGBA16_FLOAT : colorFormat_;
     if (frame.linearOutput) {
         if (frame.environmentBackground && !hdrBackgroundReady_) {
-            if (auto r = hdrBackground_.init(dev_, shaderDir_, mainFormat, Format::D32_FLOAT, tier_ == "T0"); !r) {
+            if (auto r = hdrBackground_.init(dev_, shaderDir_, mainFormat, Format::D32_FLOAT); !r) {
                 return r;
             }
             hdrBackgroundReady_ = true;
@@ -2336,7 +2372,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
                      tier_, tierMaxLights_);
         maxLightsWarned_ = true;
     }
-    const bool clustered = lighting.clustered && tierIndex_ > 0 && maxLights > 0; // plan F8 Task 8
+    const bool clustered = lighting.clustered && clusterStorage_ && maxLights > 0; // plan F8 Task 8
     // Camera basis from the view matrix (lookAt rows: s, u, -f).
     const scene::Vec3 forward{-frame.view.at(2, 0), -frame.view.at(2, 1), -frame.view.at(2, 2)};
     ShadowPlan& plan = f->plan;
@@ -2509,9 +2545,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
             return r;
         }
         if (frame.environmentBackground && !transmissionBackgroundReady_) {
-            if (auto r = transmissionBackground_.init(dev_, shaderDir_, Format::RGBA8_UNORM, Format::D32_FLOAT,
-                                                      tier_ == "T0");
-                !r) {
+            if (auto r = transmissionBackground_.init(dev_, shaderDir_, Format::RGBA8_UNORM, Format::D32_FLOAT); !r) {
                 return r;
             }
             transmissionBackgroundReady_ = true;
@@ -2566,7 +2600,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
     // and transmissive draws stay single (their order counts), and so does diffuse transmission, whose pixel shader reads
     // the scale of Object.world.
     {
-        const bool instancing = tierIndex_ > 0 && renderCVars().instancing->getBool();
+        const bool instancing = vertexStorage_ && renderCVars().instancing->getBool();
         BatchIds ids;
         std::vector<uint64_t> keys;
         keys.reserve(mainOpaque.size());
@@ -2623,7 +2657,7 @@ Result<void> ModelRenderer::addPasses(FrameGraph& graph, FgTexture color, const 
         for (const DrawItem& it : in) {
             auto p = pipeline(it, color);
             if (!p && it.prim->topology == PrimitiveTopology::PointList) {
-                // A device that cannot draw points with these shaders (Vulkan without VK_KHR_maintenance5): the point
+                // A device that cannot draw points with these shaders (none of today's backends, plan F11 Task 6): the point
                 // primitives are skipped, logged once (never a silent wrong render).
                 if (!pointsWarned_) {
                     ENG_LOG_WARN("glTF passes: POINTS primitives are not drawn: {}", p.error().message);

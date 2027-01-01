@@ -3,7 +3,7 @@
 // The shaders are shaders/test/{compute_fill,compute_probe,buffer_view}.hlsl. The RHI reads back textures only, so a
 // storage buffer is checked through buffer_view.hlsl PSMain: element y * width + x as one RGBA8 texel. Every expected
 // value is computed here from the shader's formula. The device suites run on vulkan (with synchronization validation),
-// d3d11, d3d11-warp, d3d12 and d3d12-warp (GPU-based validation); validation must stay at 0.
+// d3d11, d3d11-warp, d3d12 and d3d12-warp (GPU-based validation) and gles-es320; validation must stay at 0.
 #include "rhi/Rhi.h"
 #include "rhi/ShaderLibrary.h"
 
@@ -58,7 +58,7 @@ std::unique_ptr<IDevice> makeDevice() {
 }
 
 ShaderHandle loadShader(IDevice& d, const char* shader, const char* entry) {
-    return must(d.createShader(must(ShaderLibrary::load(shaderLibDir(), shader, entry, d.caps().backend, "default"))));
+    return must(d.createShader(must(ShaderLibrary::load(shaderLibDir(), shader, entry, d.caps(), "default"))));
 }
 
 PipelineHandle computePipeline(IDevice& d, const char* shader, const char* entry) {
@@ -227,9 +227,13 @@ struct ProbeParams {
     uint32_t count[4];
 };
 
-#ifdef _WIN32
-// A hidden window for a swapchain of size 0: present() then ends a frame without waiting for the GPU.
+#if defined(_WIN32) || defined(__EMSCRIPTEN__)
+#define ENG_TEST_HAS_WINDOW 1
+// A hidden window, or the canvas of the test page (plan F10 Task 12), for a swapchain of size 0: present() then ends a frame
+// without waiting for the GPU.
 struct HiddenWindow {
+#ifdef _WIN32
+    static constexpr WindowSystem kSystem = WindowSystem::Win32; // plan F12 Task 1; the viewer tests cover Default
     HWND hwnd = CreateWindowExW(0, L"STATIC", L"compute test", WS_POPUP, 0, 0, 16, 16, nullptr, nullptr,
                                 GetModuleHandleW(nullptr), nullptr);
     ~HiddenWindow() {
@@ -237,6 +241,10 @@ struct HiddenWindow {
             DestroyWindow(hwnd);
         }
     }
+#else
+    static constexpr WindowSystem kSystem = WindowSystem::Default;
+    char hwnd[8] = "#canvas";
+#endif
 };
 #endif
 
@@ -340,7 +348,7 @@ TEST_CASE("compute: a draw reads what a dispatch wrote after an earlier draw wit
     CHECK(d.validationErrorCount() == 0);
 }
 
-#ifdef _WIN32
+#if defined(ENG_TEST_HAS_WINDOW)
 TEST_CASE("compute: a draw's vertex stage reads what a dispatch wrote in the same frame, 10 frames, 2 in flight") {
     auto dev = makeDevice();
     IDevice& d = *dev;
@@ -348,7 +356,7 @@ TEST_CASE("compute: a draw's vertex stage reads what a dispatch wrote in the sam
     REQUIRE(window.hwnd != nullptr);
     SwapchainDesc sd;
     sd.nativeWindow = window.hwnd;
-    sd.windowSystem = WindowSystem::Win32; // plan F12 Task 1; the viewer tests cover Default
+    sd.windowSystem = HiddenWindow::kSystem;
     sd.vsync = false;
     const SwapchainHandle swapchain = must(d.createSwapchain(sd)); // size 0: present() only submits
     const PipelineHandle fill = computePipeline(d, "compute_fill", "CSFill");

@@ -35,6 +35,11 @@ if(MSVC)
     target_compile_options(engine PUBLIC /utf-8)
 else()
     target_compile_options(engine PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    # The same floats as on x86-64, which has no fused multiply-add in its baseline: by default clang contracts a * b + c on
+    # arm64 and rounds once instead of twice (unit.scene.guard: 11 of 22 poses differed in their last bits, plan F11 Task 1).
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+        target_compile_options(engine PUBLIC -ffp-contract=off)
+    endif()
 endif()
 
 # RHI (plan F2 Task 2): separate target, C++23 (std::expected in the pinned interface).

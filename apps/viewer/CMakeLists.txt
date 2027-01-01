@@ -1,7 +1,7 @@
 # viewer: windowed renderer with an RHI-drawn ImGui (plan F2 Task 6). Windows, and Linux with the window
 # libraries (plan F12 Task 9), and macOS (plan F13 Task 9): a command-line program there, no .app bundle.
 # K-D (plan F3 Task 4): the facade only (engine::facade, include/engine; Dear ImGui comes with it for the panels).
-add_executable(viewer main.cpp Panels.h Panels.cpp InteractPanel.h InteractPanel.cpp Session.h Session.cpp Compare.h Compare.cpp
+add_executable(viewer main.cpp Panels.h Panels.cpp TouchLayout.h TouchLayout.cpp InteractPanel.h InteractPanel.cpp Session.h Session.cpp Compare.h Compare.cpp
     Host.h)
 if(WIN32)
     target_sources(viewer PRIVATE HostWin32.cpp)

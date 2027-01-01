@@ -34,7 +34,7 @@ Result<void> PostPass::load(const std::filesystem::path& shaderDir, const char* 
     const DeviceCaps& caps = dev_.caps();
     shader_ = shader;
     for (const auto& [entry, out] : {std::pair{"VSMain", &vs_}, std::pair{"PSMain", &ps_}}) {
-        auto blob = ShaderLibrary::load(shaderDir, shader, entry, caps.backend, caps.tier == 0 ? "default-t0" : "default");
+        auto blob = ShaderLibrary::load(shaderDir, shader, entry, caps, tierKey(caps, "default"));
         if (!blob) {
             return std::unexpected(blob.error());
         }
@@ -48,8 +48,8 @@ Result<void> PostPass::load(const std::filesystem::path& shaderDir, const char* 
 }
 
 Result<void> PostPass::draw(FgContext& c, PipelineHandle pipeline, FgTexture target, const std::string& cbuffer,
-                            std::span<const std::byte> constants, const std::vector<PostInput>& inputs) {
-    const FgSize size = c.size(target);
+                            std::span<const std::byte> constants, const std::vector<PostInput>& inputs, std::optional<FgSize> part) {
+    const FgSize size = part.value_or(c.size(target));
     if (size.width == 0 || size.height == 0) {
         return std::unexpected(Error{2, "post pass: the target was imported without its size"});
     }
@@ -84,7 +84,8 @@ Result<void> PostPass::draw(FgContext& c, PipelineHandle pipeline, FgTexture tar
 }
 
 Result<void> PostPass::add(FrameGraph& graph, std::string_view name, FgTexture target, Format format, std::string cbuffer,
-                           std::span<const std::byte> constants, std::vector<PostInput> inputs, std::function<void()> done) {
+                           std::span<const std::byte> constants, std::vector<PostInput> inputs, std::function<void()> done,
+                           std::optional<FgSize> part) {
     auto it = pipelines_.find(format);
     if (it == pipelines_.end()) {
         GraphicsPipelineDesc pd;
@@ -109,14 +110,14 @@ Result<void> PostPass::add(FrameGraph& graph, std::string_view name, FgTexture t
     FgPassBuilder pass =
         graph.raster(name, [this, pipeline = it->second, target, cbuffer = std::move(cbuffer),
                             data = std::vector<std::byte>(constants.begin(), constants.end()), inputs = std::move(inputs),
-                            done = std::move(done)](FgContext& c) -> Result<void> {
-            Result<void> r = draw(c, pipeline, target, cbuffer, data, inputs);
+                            done = std::move(done), part](FgContext& c) -> Result<void> {
+            Result<void> r = draw(c, pipeline, target, cbuffer, data, inputs, part);
             if (r && done) {
                 done();
             }
             return r;
         });
-    pass.color(target, FgLoad::DontCare);
+    pass.color(target, part ? FgLoad::Clear : FgLoad::DontCare, {0.0f, 0.0f, 0.0f, 1.0f});
     for (const FgTexture t : reads) {
         pass.read(t);
     }

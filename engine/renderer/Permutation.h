@@ -63,9 +63,14 @@ PermutationKey permutationFor(int tier, const DeformPlan& plan, bool skinned, bo
 // sheen, specular, iridescence, anisotropy), + 3 TRANS (transmission, diffuse transmission, the transmission target; + 2 of
 // the LAYER registers in a key without LAYER, material_ext.hlsli).
 uint32_t pbrSamplerBudget(const MaterialKeyBits& material);
-// The groups of `material` a device can bind: while pbrSamplerBudget > caps.maxBindingsPerStage.sampler, LAYER is
-// dropped first, then TRANS. `why` (optional) gets the first drop: "base PBR: <LAYER|TRANS> group dropped (<n>
-// samplers > <limit>)", empty when nothing is dropped.
+// The textures the pixel stage of a pbr key binds at T1 / T2 (plan F11 Task 5): 10 base, + 14 LAYER, + 6 TRANS. Vulkan
+// guarantees 16 per stage, so the smallest device keeps TRANS and drops LAYER.
+uint32_t pbrTextureBudget(const MaterialKeyBits& material);
+// "<n> samplers > <limit>" or "<n> textures > <limit>": what `material` needs more of than the device has; empty = it fits.
+std::string bindingExcess(const MaterialKeyBits& material, const rhi::DeviceCaps& caps);
+// The groups of `material` a device can bind with one register per texture slot (packed slots: MaterialSlots.h fitMaterial,
+// which callers use for both): while bindingExcess is not empty, LAYER is dropped first, then TRANS. `why` (optional) gets the
+// first drop: "base PBR: <LAYER|TRANS> group dropped (<bindingExcess>)", empty when nothing is dropped.
 MaterialKeyBits fitMaterialBindings(MaterialKeyBits material, const rhi::DeviceCaps& caps, std::string* why);
 
 // The inverse of name() for `axes` (pbr "T2_SKIN1_MORPH0_UNLIT0_LAYER0_TRANS0_INST0", shadow "T2_SKIN1_MORPH0_INST0"); nullopt when

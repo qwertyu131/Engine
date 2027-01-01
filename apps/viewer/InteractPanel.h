@@ -37,7 +37,8 @@ public:
 
     bool running() const { return running_; }
 
-    void drawTab(Renderer& renderer, SceneHandle scene);
+    // `scale`: pixels per dp. Without a keyboard there is no field to send an event.
+    void drawTab(Renderer& renderer, SceneHandle scene, float scale = 1.0f, bool keyboard = true);
     void tabHidden() { tabShown_ = false; }
 
 private:

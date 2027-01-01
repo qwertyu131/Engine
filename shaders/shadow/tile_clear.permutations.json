@@ -10,6 +10,9 @@
     "dxil":  { "backend": "D3D12" },
     "msl":   { "backend": "Metal" },
     "spirv": { "backend": "Vulkan" },
-    "dxbc":  { "backend": "D3D11", "tier0Variant": true }
+    "dxbc":  { "backend": "D3D11", "tier0Variant": true },
+    "glsl-es320": { "backend": "OpenGL ES 3.2" },
+    "wgsl": { "backend": "WebGPU" },
+    "glsl-es300": { "backend": "OpenGL ES 3.0 / WebGL2" }
   }
 }

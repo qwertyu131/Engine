@@ -5,6 +5,9 @@
 //               survive DXC -> SPIRV-Cross -> FXC on the D3D11 path.
 //   CSMask      one group sets one bit per element of a groupshared mask with InterlockedOr (256 threads, 4 elements
 //               each) and writes the 32 words out.
+#define EXACT_COUNT probeCount.x
+#include "../common/exact.hlsli"
+
 cbuffer ProbeParams : register(b0, space3)
 {
     float4 probeRows[12];  // four matrices of three rows each; element i uses matrix i & 3
@@ -16,12 +19,12 @@ RWStructuredBuffer<uint> probeOutput : register(u2, space3);
 
 float worldAxis(float4 row, float3 p)
 {
-    precise float a = row.x * p.x;
-    precise float b = row.y * p.y;
-    precise float c = row.z * p.z;
-    precise float ab = a + b;
-    precise float abc = ab + c;
-    precise float w = abc + row.w;
+    PRECISE float a = EXACT(row.x * p.x);
+    PRECISE float b = EXACT(row.y * p.y);
+    PRECISE float c = EXACT(row.z * p.z);
+    PRECISE float ab = EXACT(a + b);
+    PRECISE float abc = EXACT(ab + c);
+    PRECISE float w = EXACT(abc + row.w);
     return w;
 }
 
@@ -33,14 +36,14 @@ void CSDistance(uint3 id : SV_DispatchThreadID)
     {
         const float3 p = probeInput[i].xyz;
         const uint m = (i & 3u) * 3u;
-        precise float dx = worldAxis(probeRows[m + 0u], p) - probeCamera.x;
-        precise float dy = worldAxis(probeRows[m + 1u], p) - probeCamera.y;
-        precise float dz = worldAxis(probeRows[m + 2u], p) - probeCamera.z;
-        precise float xx = dx * dx;
-        precise float yy = dy * dy;
-        precise float zz = dz * dz;
-        precise float xy = xx + yy;
-        precise float d2 = xy + zz;
+        PRECISE float dx = EXACT(worldAxis(probeRows[m + 0u], p) - probeCamera.x);
+        PRECISE float dy = EXACT(worldAxis(probeRows[m + 1u], p) - probeCamera.y);
+        PRECISE float dz = EXACT(worldAxis(probeRows[m + 2u], p) - probeCamera.z);
+        PRECISE float xx = EXACT(dx * dx);
+        PRECISE float yy = EXACT(dy * dy);
+        PRECISE float zz = EXACT(dz * dz);
+        PRECISE float xy = EXACT(xx + yy);
+        PRECISE float d2 = xy + zz;
         probeOutput[i] = asuint(d2);
     }
 }

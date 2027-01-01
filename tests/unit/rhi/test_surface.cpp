@@ -75,6 +75,50 @@ TEST_CASE("surfaceExtent: a surface without a size (Wayland) takes the wanted si
     CHECK(surfaceExtent(caps(none, {64, 32}, {1024, 1024}), 0, 0).height == 32);
 }
 
+// Plan F11 Task 3. A window on Windows and Linux can always be opaque; Android's surface has only INHERIT.
+TEST_CASE("pickCompositeAlpha: opaque, else as the window system does it, else the first there is") {
+    constexpr VkCompositeAlphaFlagsKHR opaque = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, inherit = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+                                       pre = VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, post = VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;
+    CHECK(pickCompositeAlpha(opaque) == VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR);
+    CHECK(pickCompositeAlpha(opaque | inherit | pre) == VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR);
+    CHECK(pickCompositeAlpha(inherit) == VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR);
+    CHECK(pickCompositeAlpha(inherit | pre) == VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR);
+    CHECK(pickCompositeAlpha(pre | post) == VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
+}
+
+// Decision D6 = A: a turned phone's image is turned by the system.
+TEST_CASE("pickPreTransform: the image as it is, when the surface takes it") {
+    VkSurfaceCapabilitiesKHR c = caps({1080, 2400});
+    c.currentTransform = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+    c.supportedTransforms = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+    CHECK(pickPreTransform(c) == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR);
+    c.supportedTransforms = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+    CHECK(pickPreTransform(c) == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR);
+}
+
+// Such a surface answers every present with VK_SUBOPTIMAL_KHR: building the swapchain again would change nothing.
+TEST_CASE("swapchainFits: suboptimal only because the system turns the image") {
+    VkSurfaceCapabilitiesKHR c = caps({1080, 2400});
+    c.supportedTransforms = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+    c.currentTransform = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+    CHECK(swapchainFits(c, {1080, 2400}, VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR));
+    CHECK_FALSE(swapchainFits(c, {2400, 1080}, VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)); // the window turned: another size
+    c.currentTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;                         // suboptimal for another reason
+    CHECK_FALSE(swapchainFits(c, {1080, 2400}, VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR));
+}
+
+// Android answers with the size of the last presented image until the next present: after a turn that is the old size, while the
+// window already knows the new one.
+TEST_CASE("surfaceExtent: on Android the host's size wins") {
+    CHECK(surfaceExtent(caps({640, 320}, {1, 1}, {4096, 4096}), 320, 640, true).height == 640);
+    CHECK(surfaceExtent(caps({640, 320}, {1, 1}, {4096, 4096}), 9000, 640, true).width == 4096);
+    CHECK(surfaceExtent(caps({640, 320}, {1, 1}, {4096, 4096}), 0, 0, true).width == 640); // the host does not know it
+    VkSurfaceCapabilitiesKHR c = caps({640, 320});
+    c.supportedTransforms = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    c.currentTransform = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+    CHECK(swapchainFits(c, {320, 640}, VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR, true));
+}
+
 TEST_CASE("querySurfaceSupport: what the loader offers") {
     const SurfaceSupport none = querySurfaceSupport({});
     CHECK_FALSE(none.surface);
@@ -98,6 +142,8 @@ TEST_CASE("appendSurfaceExtensions: VK_KHR_surface first, then what is there") {
           std::vector<std::string>{"VK_KHR_surface", "VK_KHR_win32_surface"});
     CHECK(enabled(querySurfaceSupport(loaderWith({"VK_KHR_wayland_surface", "VK_KHR_xcb_surface", "VK_KHR_surface"}))) ==
           std::vector<std::string>{"VK_KHR_surface", "VK_KHR_xcb_surface", "VK_KHR_wayland_surface"});
+    CHECK(enabled(querySurfaceSupport(loaderWith({"VK_KHR_android_surface", "VK_KHR_surface"}))) ==
+          std::vector<std::string>{"VK_KHR_surface", "VK_KHR_android_surface"});
     CHECK(enabled(querySurfaceSupport(loaderWith({"VK_KHR_surface"}))).empty());
     CHECK(enabled(querySurfaceSupport(loaderWith({"VK_KHR_win32_surface"}))).empty());
 }
@@ -111,7 +157,8 @@ TEST_CASE("createSurface: a window system that the loader lacks is Error{3} with
         const char* extension;
     };
     for (const Case& c : {Case{WindowSystem::Win32, "VK_KHR_win32_surface"}, Case{WindowSystem::Xcb, "VK_KHR_xcb_surface"},
-                          Case{WindowSystem::Wayland, "VK_KHR_wayland_surface"}}) {
+                          Case{WindowSystem::Wayland, "VK_KHR_wayland_surface"},
+                          Case{WindowSystem::AndroidNative, "VK_KHR_android_surface"}}) {
         CAPTURE(c.extension);
         d.windowSystem = c.system;
         const auto r = createSurface(VK_NULL_HANDLE, querySurfaceSupport(loaderWith({"VK_KHR_surface"})), d, noVulkanCall);
@@ -160,6 +207,9 @@ TEST_CASE("createSurface: a window system that Vulkan has no surface for, and De
 #ifdef _WIN32
     CHECK(r.error().exitCode == 3); // Default is Win32
     CHECK(r.error().message.find("VK_KHR_win32_surface") != std::string::npos);
+#elif defined(__ANDROID__)
+    CHECK(r.error().exitCode == 3); // Default is AndroidNative
+    CHECK(r.error().message.find("VK_KHR_android_surface") != std::string::npos);
 #else
     CHECK(r.error().exitCode == 2);
     CHECK(r.error().message == "vulkan: SwapchainDesc::windowSystem must be xcb or wayland");
@@ -175,7 +225,7 @@ TEST_CASE("createSwapchain looks at SwapchainDesc::windowSystem") {
     REQUIRE_MESSAGE(dev.has_value(), (dev ? std::string() : dev.error().message));
     SwapchainDesc d;
     d.nativeWindow = d.nativeDisplay = reinterpret_cast<void*>(0x1234); // never used
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__) // Default has a window system there, which would use the handle
     d.windowSystem = WindowSystem::Wayland;
     const int exitCode = 3;
     const std::string text = "VK_KHR_wayland_surface";

@@ -41,6 +41,9 @@ std::optional<Backend> backendOfShaderTarget(std::string_view name);
 // The key of a shader without a TIER axis on this device: every tier 0 device loads "<key>-t0" (scripts/compile_shaders.py:
 // "tier0Variant" of dxbc, always for glsl-es300), the others "<key>".
 std::string tierKey(const DeviceCaps& caps, std::string_view key);
+// Plan F10 Task 13: the same for a shader whose dxbc has one build for every feature level (no "tier0Variant": imgui,
+// textured, triangle): "<key>-t0" on a GLES tier 0 device only.
+std::string singleBuildKey(const DeviceCaps& caps, std::string_view key);
 
 class ShaderLibrary {
 public:

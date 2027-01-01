@@ -1,5 +1,6 @@
 // Vulkan resources: buffers, textures, samplers, shaders, graphics pipelines (plan F2 Task 2), bind groups,
 // staging uploads, transient uniforms (plan F2 Task 3).
+#include "SpirvPointSize.h"
 #include "VkCommon.h"
 
 #include "core/Log.h"
@@ -256,8 +257,10 @@ Result<BufferHandle> VulkanDevice::createBuffer(const BufferDesc& desc, std::spa
 
 void VulkanDevice::destroyViews(const Texture& t) {
     for (VkImageView v : t.subViews) {
+        renderPasses_.forget(device_, v);
         vkDestroyImageView(device_, v, nullptr);
     }
+    renderPasses_.forget(device_, t.view);
     vkDestroyImageView(device_, t.view, nullptr);
 }
 
@@ -407,6 +410,9 @@ Result<ShaderHandle> VulkanDevice::createShader(const ShaderBlob& blob) {
     if (const VkResult r = vkCreateShaderModule(device_, &ci, nullptr, &s.module); r != VK_SUCCESS) {
         return std::unexpected(vkError("vkCreateShaderModule", r));
     }
+    if (s.stage == ShaderStage::Vertex && !maintenance5_) {
+        s.pointWords = std::move(words);
+    }
     return ShaderHandle{shaders_.add(std::move(s))};
 }
 
@@ -492,11 +498,25 @@ Result<PipelineHandle> VulkanDevice::createGraphicsPipeline(const GraphicsPipeli
 
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology = toVk(desc.topology);
+    // Without VK_KHR_maintenance5 the vertex shader must write PointSize, which the HLSL shaders do not: a module with the write
+    // for this pipeline alone.
+    struct PointModule {
+        VkDevice device;
+        VkShaderModule module = VK_NULL_HANDLE;
+        ~PointModule() { vkDestroyShaderModule(device, module, nullptr); }
+    } pointModule{device_};
     if (desc.topology == PrimitiveTopology::PointList && !maintenance5_) {
-        // Without VK_KHR_maintenance5 the vertex shader must write PointSize (the HLSL shaders do not): refused here,
-        // before the driver sees it, instead of a validation error (plan F3 Task 4).
-        return std::unexpected(Error{kExitUsage, "vulkan: point-list pipeline needs VK_KHR_maintenance5 (the vertex "
-                                                 "shader does not write PointSize)"});
+        const std::vector<uint32_t> words = withPointSize(vs->pointWords, vs->entry);
+        if (words.empty()) {
+            return std::unexpected(Error{kExitUsage, "vulkan: point-list pipeline: no vertex shader '" + vs->entry + "' in the module"});
+        }
+        VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        ci.codeSize = words.size() * sizeof(uint32_t);
+        ci.pCode = words.data();
+        if (const VkResult r = vkCreateShaderModule(device_, &ci, nullptr, &pointModule.module); r != VK_SUCCESS) {
+            return std::unexpected(vkError("vkCreateShaderModule", r));
+        }
+        stages[0].module = pointModule.module;
     }
     VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
     vp.viewportCount = 1;
@@ -553,8 +573,26 @@ Result<PipelineHandle> VulkanDevice::createGraphicsPipeline(const GraphicsPipeli
     if (auto l = createPipelineLayout(p); !l) { // VkBindGroups.cpp
         return std::unexpected(l.error());
     }
+    const auto destroyLayouts = [&] {
+        vkDestroyPipelineLayout(device_, p.layout, nullptr);
+        for (VkDescriptorSetLayout l : p.setLayouts) {
+            vkDestroyDescriptorSetLayout(device_, l, nullptr);
+        }
+    };
     VkGraphicsPipelineCreateInfo gci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
-    gci.pNext = &ri;
+    if (renderingPath_ == RenderingPath::Dynamic) {
+        gci.pNext = &ri;
+    } else {
+        PassLayout layout; // any operations: only the formats have to match the pass of the draw
+        for (const VkFormat f : colorFormats) {
+            layout.colors.push_back({f});
+        }
+        layout.depth = {ri.depthAttachmentFormat};
+        if (const VkResult r = renderPasses_.renderPass(device_, layout, gci.renderPass); r != VK_SUCCESS) {
+            destroyLayouts();
+            return std::unexpected(vkError("vkCreateRenderPass", r));
+        }
+    }
     gci.stageCount = 2;
     gci.pStages = stages;
     gci.pVertexInputState = &vi;
@@ -568,10 +606,7 @@ Result<PipelineHandle> VulkanDevice::createGraphicsPipeline(const GraphicsPipeli
     gci.layout = p.layout;
     if (const VkResult r = vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &gci, nullptr, &p.pipeline);
         r != VK_SUCCESS) {
-        vkDestroyPipelineLayout(device_, p.layout, nullptr);
-        for (VkDescriptorSetLayout l : p.setLayouts) {
-            vkDestroyDescriptorSetLayout(device_, l, nullptr);
-        }
+        destroyLayouts();
         return std::unexpected(vkError("vkCreateGraphicsPipelines", r));
     }
     p.vsHasMorphStorage = std::any_of(vs->reflection.resources.begin(), vs->reflection.resources.end(), isMorphStorage);

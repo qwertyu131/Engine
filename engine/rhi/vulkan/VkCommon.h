@@ -1,13 +1,16 @@
 #pragma once
 // Vulkan backend internals (plan F2 Task 2). Not part of the public RHI.
 //   - volk (instance / device function loading) + VMA (memory);
-//   - Vulkan 1.2+ with dynamic rendering (1.3 core or VK_KHR_dynamic_rendering), no VkRenderPass;
+//   - Vulkan 1.1+: dynamic rendering where the device has it (1.3 core, or VK_KHR_dynamic_rendering on 1.2), else
+//     VkRenderPass (plan F11 Task 5; VkFeatureCheck.h renderingPath, VkRenderPass.h);
 //   - negative-height viewport: NDC +Y up, framebuffer origin top-left (RHI convention);
 //   - validation: VK_LAYER_KHRONOS_validation + synchronization validation (VK_EXT_layer_settings),
 //     messages of severity warning or above are logged and counted (VkValidation.cpp).
 #include "rhi/HandlePool.h"
 #include "rhi/Rhi.h"
 
+#include "VkFeatureCheck.h"
+#include "VkRenderPass.h"
 #include "VkSurface.h"
 
 #include <volk.h>
@@ -81,6 +84,7 @@ struct Swapchain {
     SwapchainDesc desc;                         // width / height = the current extent (0 = no images)
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkColorSpaceKHR colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    VkSurfaceTransformFlagBitsKHR preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
     std::vector<TextureHandle> images;
     std::vector<VkSemaphore> renderFinished;    // per image (signalled by the frame's submit, waited by present)
     VkSemaphore acquired[kFramesInFlight] = {}; // per frame slot (signalled by vkAcquireNextImageKHR)
@@ -97,6 +101,7 @@ struct Shader {
     ShaderStage stage = ShaderStage::Vertex;
     std::string entry;
     ShaderReflection reflection;
+    std::vector<uint32_t> pointWords; // vertex shader, only without VK_KHR_maintenance5: the module for point lists
 };
 
 struct Pipeline {
@@ -164,11 +169,15 @@ public:
     void generateMips(TextureHandle texture) override; // plan F6 Task 7
 
 private:
+    // The RenderPass path of beginRenderPass. False (reported as a validation error) when an object cannot be created.
+    bool beginVkRenderPass(std::span<const VkRenderingAttachmentInfo> colors, const VkRenderingAttachmentInfo* depth,
+                           PassLayout& layout, VkExtent2D extent);
     VulkanDevice& dev_;
     VkCommandBuffer cmd_ = VK_NULL_HANDLE;
     PipelineHandle pipeline_;
     std::vector<uint32_t> computeSpaces_; // spaces set for the bound compute pipeline since the last setPipeline
     bool inRenderPass_ = false;
+    bool vkPassOpen_ = false; // RenderPass path: vkCmdBeginRenderPass was recorded
 };
 
 class VulkanDevice final : public IDevice {
@@ -219,7 +228,9 @@ public:
     // refreshed from the latest contents first when it is older.
     VkBuffer resolveBuffer(Buffer& b);
     void destroyBufferObjects(const Buffer& b); // every VkBuffer / allocation of b
-    PFN_vkCmdBeginRendering cmdBeginRendering = nullptr;
+    RenderingPath renderingPath() const { return renderingPath_; }
+    RenderPassCache& renderPasses() { return renderPasses_; } // used by the RenderPass path only
+    PFN_vkCmdBeginRendering cmdBeginRendering = nullptr;      // null on the RenderPass path
     PFN_vkCmdEndRendering cmdEndRendering = nullptr;
 
 private:
@@ -235,9 +246,10 @@ private:
     Result<void> immediateSubmit(const std::function<void(VkCommandBuffer)>& record);
     Result<void> uploadBuffer(const Buffer& dst, std::span<const std::byte> data);
     Result<void> uploadTexture(Texture& dst, std::span<const SubresourceData> init);
-    void destroyViews(const Texture& t); // view + subViews
+    void destroyViews(const Texture& t); // view + subViews, and the framebuffers that use them
     Result<void> createPipelineLayout(Pipeline& p); // set layouts per space + VkPipelineLayout into p
     // VkSwapchain.cpp
+    bool stillFits(const Swapchain& sc) const;
     Result<void> buildSwapchain(Swapchain& sc, uint32_t width, uint32_t height); // (re)creates images
     void releaseSwapchainImages(Swapchain& sc);
     void destroySwapchain(Swapchain& sc);
@@ -269,7 +281,10 @@ private:
     VkQueue queue_ = VK_NULL_HANDLE;
     uint32_t queueFamily_ = 0;
     uint32_t apiVersion_ = 0;
-    bool khrDynamicRendering_ = false;
+    bool khrDynamicRendering_ = false; // the Dynamic path through the extension
+    RenderingPath renderingPath_ = RenderingPath::Dynamic;
+    uint32_t versionCap_ = VK_API_VERSION_1_3; // the newest version this device uses (DeviceDesc::vulkanVersionCap)
+    RenderPassCache renderPasses_;
     SurfaceSupport surfaceSupport_;    // the surface extensions enabled on the instance
     bool swapchainExtension_ = false;  // VK_KHR_swapchain enabled on the device
     bool maintenance5_ = false;        // VK_KHR_maintenance5 enabled: point lists without a PointSize write

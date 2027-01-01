@@ -76,15 +76,21 @@ struct RendererDesc {
     bool warp = false;            // D3D11 / D3D12 WARP
     int adapterIndex = -1;        // -1 = the backend's default adapter
     int d3d11FeatureLevelCap = 0; // 0 = highest; 0xa000 = FL10_0 (T0)
-    NativeWindow window;          // null = offscreen; it must outlive the renderer (or its finish())
+    NativeWindow window;          // null = offscreen; it must outlive the renderer (or its finish(), setWindow())
     uint32_t width = 256, height = 256; // pixels. 0: offscreen 1; window: nothing is drawn until resize()
     bool vsync = true;            // window only
     bool debugUi = false;         // window only: Dear ImGui overlay (beginUi)
-    // The compiled shaders: <shaderDir>/<target>.shaderpack (spirv for Vulkan, dxbc for D3D11, dxil for D3D12) when present,
-    // else the loose <shader>/<target>/<key>/ files of a build tree. A pack that exists but is invalid is an error
-    // (Error{2}), never a fallback.
+    // The compiled shaders: <shaderDir>/<target>.shaderpack (spirv for Vulkan, dxbc for D3D11, dxil for D3D12, wgsl for
+    // WebGPU, glsl-es300 (T0) or glsl-es320 (T1) for OpenGL ES) when present, else the loose <shader>/<target>/<key>/ files of
+    // a build tree. A pack that exists but is invalid is an error (Error{2}), never a fallback.
     std::filesystem::path shaderDir;
     std::filesystem::path assetDir;  // textures of the built-in scenes, environments/<name>.hdr of r.IBL.Environment
+    // Vulkan only: use nothing newer than this version, as on a device that has no more. 0 = no limit, 11 = Vulkan 1.1
+    // (render passes in place of dynamic rendering), 12, 13; another value is Error{2}.
+    int vulkanVersionCap = 0;
+    // OpenGL ES: 0 = the highest version of the driver; 300 = ES 3.0 (T0); 320 = ES 3.2 (T1), Error{3} when the device has not
+    // got it; another value is Error{2}. Ignored by the other backends.
+    int glesVersionCap = 0;
 };
 
 class Renderer {
@@ -213,6 +219,16 @@ public:
     void resize(uint32_t width, uint32_t height);
     // Window: vertical synchronization. Does nothing offscreen and after finish(). Error: the swapchain cannot be changed.
     Result<void> setVsync(bool vsync);
+    // Window: another native window, for systems that take the window away while the app goes on (Android). handle null: lets go
+    // of the window; every asset, scene and setting stays, and renderFrame() draws nothing until there is a window again. When
+    // the call returns, the old window is no longer in use. width and height: as resize(). Error{2}: offscreen or after
+    // finish(). Another error: the renderer has no window then, and the call can be made again.
+    Result<void> setWindow(const NativeWindow& window, uint32_t width, uint32_t height);
+    // The scene is drawn into the first width x height pixels (from the top left corner) of the target or the window; the rest is
+    // black, for panels of the debug UI beside the image. 0 x 0, the default: all of it. It stays through resize(), and what is
+    // larger than the target counts as its size. Cameras without an aspect ratio of their own, and pixelRay(), take the image's
+    // size. The same size does nothing.
+    void setImageSize(uint32_t width, uint32_t height);
     // Window + RendererDesc::debugUi: starts a Dear ImGui frame (ImGui:: calls follow until renderFrame(), which draws it).
     // A second call before renderFrame() drops the frame that is open. Without debugUi it does nothing, there is no ImGui
     // context, and the host must not make ImGui:: calls.

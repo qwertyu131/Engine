@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { enter } from './harness.js';
 import { MODES } from './launch.mjs';
-import { exitCode, judge, parseArgs, TextOrder } from './run.mjs';
+import { exitCode, judge, parseArgs, staleShaders, TextOrder } from './run.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BUILDS = ['web-webgpu', 'web-webgl2'].map((d) => path.join(HERE, '..', '..', 'build', d, 'tests', 'unit', 'web_test_program.js'));
@@ -54,10 +54,13 @@ async function processes() {
     .map(([, pid, parent, begin]) => ({ pid: Number(pid), parent: Number(parent), begin }));
 }
 
+// Windows keeps the id of an ended parent and uses ids again, so a process that is older than its "parent" is a foreign one.
+const olderThan = (a, b) => process.platform === 'win32' && BigInt(a.begin) < BigInt(b.begin);
+
 async function processTree(root) {
   const all = await processes();
   const found = all.filter((p) => p.pid === root);
-  for (const p of found) found.push(...all.filter((c) => c.parent === p.pid && !found.includes(c)));
+  for (const p of found) found.push(...all.filter((c) => c.parent === p.pid && !olderThan(c, p) && !found.includes(c)));
   return found;
 }
 
@@ -108,6 +111,19 @@ test('text that arrives out of order is written in order, and nothing is lost', 
   assert.deepEqual(lines, ['0', '1']);
   order.flush(); // the page is gone: 2 and 4 do not come
   assert.deepEqual(lines, ['0', '1', '3', '5']);
+});
+
+test('shaders that are older than their sources are named', (t) => {
+  const dir = temp(t);
+  const sources = path.join(dir, 'src');
+  fs.mkdirSync(path.join(sources, 'sub'), { recursive: true });
+  const pack = path.join(dir, 'wgsl.shaderpack'), hlsl = path.join(sources, 'sub', 'a.hlsli');
+  for (const f of [pack, hlsl]) fs.writeFileSync(f, '');
+  fs.utimesSync(hlsl, 1000, 1000);
+  fs.utimesSync(pack, 2000, 2000);
+  assert.equal(staleShaders(pack, [sources]), null);
+  fs.utimesSync(hlsl, 3000, 3000);
+  assert.match(staleShaders(pack, [sources]), /wgsl\.shaderpack is older than .*a\.hlsli.*build the targets shaders and rhi_test_shaders/);
 });
 
 test('the module is entered once', async () => {
@@ -180,6 +196,19 @@ test('files go in and come out at the paths of the host', async (t) => {
   assert.equal(r.code, 0, r.stderr);
   assert.ok(fs.readFileSync(path.join(out, 'new', 'b #%.bin')).equals(data));
   assert.deepEqual(fs.readdirSync(out), ['new']); // not the assets
+});
+
+test('--assets takes one file too, without the files beside it', async (t) => {
+  const dir = temp(t);
+  const file = path.join(dir, 'one.bin'), other = path.join(dir, 'other.bin');
+  for (const f of [file, other]) fs.writeFileSync(f, 'x');
+  const out = path.join(dir, 'out');
+  const unix = (p) => p.replaceAll('\\', '/');
+  const copy = (from) => run(['--assets', file, '--out', out], 'copy', unix(from), unix(path.join(out, 'a')));
+  const r = await copy(file);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(fs.readFileSync(path.join(out, 'a'), 'utf8'), 'x');
+  assert.match((await copy(other)).stderr, /cannot read/);
 });
 
 test('after a timeout: exit 124, the output so far, no process and no profile left', async () => {

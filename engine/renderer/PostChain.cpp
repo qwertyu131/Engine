@@ -113,6 +113,11 @@ Result<FgTexture> PostChain::addCopy(FrameGraph& graph, FgTexture source, FgSize
     return out;
 }
 
+Result<void> PostChain::addPart(FrameGraph& graph, FgTexture source, FgTexture target, FgSize size, Format format) {
+    const UpscaleCB cb{{size.width, size.height, size.width, size.height}, {kCopy, 0, 0, 0}};
+    return upscale_.add(graph, "image part", target, format, "Upscale", bytes(cb), {{"sceneColor", source}}, {}, size);
+}
+
 Result<FgTexture> PostChain::addTaa(FrameGraph& graph, const UpscalerInputs& in, float historyWeight) {
     if (!taa_) {
         auto t = TaaPass::create(dev_, shaderDir_);

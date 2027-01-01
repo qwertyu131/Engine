@@ -60,6 +60,10 @@ public:
     // Returns the copy.
     Result<FgTexture> addCopy(FrameGraph& graph, FgTexture source, FgSize size, const char* name, FgTexture target = {});
 
+    // Plan F11 Task 8: `source`, a texture of `size`, in the top left part of the larger `target`; the rest is black. Both have
+    // `format`.
+    Result<void> addPart(FrameGraph& graph, FgTexture source, FgTexture target, FgSize size, rhi::Format format);
+
     // Plan F8 Task 5: FXAA of the display-referred `source` into `target`, both of `size` and `format`.
     Result<void> addFxaa(FrameGraph& graph, FgTexture source, FgTexture target, FgSize size, rhi::Format format);
     // Plan F8 Task 5: the reactive mask from the colour before and after the transparent draws, both of `size`.

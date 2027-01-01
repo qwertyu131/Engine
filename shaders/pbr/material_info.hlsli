@@ -86,6 +86,14 @@ uint extSamplerIndex(uint slot)
 // function per slot from a macro, because a texture or sampler parameter does not survive every cross-compile path; one
 // `if` per sampler and every variable initialised for the same reason. The conditions come from the cbuffer only, so the
 // implicit derivatives stay in uniform control flow.
+#if PACKED_MATERIAL_TEXTURES
+// Plan F10 Task 5: the pair of the slot has its own sampler, so extFlags.z and the sampler index are not read.
+#define EXT_SAMPLE_FUNCTION(name, tex, extensionSampler, slot)                                                         \
+    float4 name(float2 uv0, float2 uv1)                                                                                \
+    {                                                                                                                  \
+        return sampleMaterial(MATERIAL_SLOT_EXT(slot), textureUVExt(uv0, uv1, slot));                                  \
+    }
+#else
 #if FG_CLEARCOAT_SHEEN_SPEC
 #define EXT_SAMPLE_LAYER_REGISTERS(tex)                                                                                \
     [branch] if (k == EXT_SAMPLER_SPECULAR) { s = tex.Sample(specularSampler, uv); }                                   \
@@ -120,6 +128,7 @@ uint extSamplerIndex(uint slot)
         }                                                                                                              \
         return s;                                                                                                      \
     }
+#endif // PACKED_MATERIAL_TEXTURES
 
 bool hasExtTexture(uint slot)
 {
@@ -327,7 +336,11 @@ float3 getIBLRadianceAnisotropy(float3 n, float3 v, float roughness, float aniso
 // sample equals texture() and is legal in the light loop.
 float albedoSheenScalingLUT(float NdotV, float sheenRoughnessFactor)
 {
+#if PACKED_MATERIAL_TEXTURES
+    return iblLutTexture.SampleLevel(brdfLutSampler, float2(NdotV, sheenRoughnessFactor), 0.0).a;
+#else
     return sheenELutTexture.SampleLevel(brdfLutSampler, float2(NdotV, sheenRoughnessFactor), 0.0).r;
+#endif
 }
 
 // ibl.glsl getSheenSample

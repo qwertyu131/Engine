@@ -398,6 +398,77 @@ Plan owner, 2026-12-30: answer (c) for `sg.<n>.vulkan` is the user's own ("Vulka
 
 Open after F8: the whole bench of Step 3 (all scenes, `reference-high` included), after all other phases by decision of the user; the flicker of still images under TAA (user decides); Metal is not verified at run time (K2).
 
+## F12: Linux
+
+Plan: `docs/superpowers/plans/2026-12-27-f12-linux.md`. Phase branch `f12-linux`; lanes `lane/f10-seam` (t01), `lane/f12-ci` (t02), `lane/f12-shaders` (t03), `lane/f12-vulkan` (t04 to t07, t09 to t11), `lane/f12-golden` (t08). User guide: `docs/linux.md`. Run numbers are those of GitHub Actions; workflow `linux-gfx` unless another one is named.
+
+| ID | Task | Status | Evidence | Note |
+|---|---|---|---|---|
+| f12.t01 | Window-handle contract, reserved enum numbers | DONE | `1d1c127` (`feat(facade): window system and display handle`). RED: `window_contract_tests` does not compile (C2039, `display`). Windows: ctest 269 / 269 and viewer 45 / 45, goldens f02, f06, f08 with 0 changed hashes. First Linux run that holds it: 52118686941 (`1b1d978`), green | Facade 1.4.0, shared with F10 and F13. The plan has no separate acceptance record for t01 to t03 |
+| f12.t02 | Workflow `linux-gfx.yml`, driver probe | DONE | `95ef619`, run 52082749125 green, artifact `linux-gfx-probe`: llvmpipe, API 1.4.354, layer 1.4.341 with `VK_EXT_layer_settings`, `vkcube` presents on Xvfb and on weston (exit 0 each). RED: `No module named 'check_junit'` | The probe job was removed in t11 |
+| f12.t03 | `shaderc` on Linux | DONE | `681d3ed` (red, run 52083912737: `windows.h` not found), `f595bdf`, `6eae5e5`; run 52084903470 of the former workflow `linux-shaderc`: 12 of 12 shaderc tests, 0 skipped | 534 of 534 SPIR-V and MSL files equal to those of Windows; Windows output before and after: 1554 of 1554 equal |
+| f12.t04 | Vulkan backend on Linux, headless | DONE; what it does beyond the plan accepted (D10) | `6354b89` (red, run 52093936581), `093793f` (run 52106917381, 187 entries), `1b1d978` (run 52118686941 green), `1f5d522` (run 52132619924 green). Artifacts `linux-gfx-build-<k>` | D9 = A: about 30 to 36 minutes per push are accepted |
+| f12.t05 | X11 window | DONE, accepted (plan owner, 2026-12-28) | `0c732a8`, run 52305944471 green, 189 entries, artifact `linux-gfx-window`. RED: run 52301756232. Cases / assertions: keys 7 / 103, uri_list 4 / 13, x11 16 / 190, x11_wm 2 / 12 (the commit message has wrong case counts) | openbox in CI (D11). An unmapped window goes on drawing on Xvfb (t10); a GPU driver on X11 is NOT VERIFIED |
+| f12.t06 | Wayland window | DONE, accepted (plan owner, 2026-12-29; review PASS at `76f6854`) | `76f6854`, runs 52337582313 (job `window`) and 52341516629 (full), both green. RED: run 52335550718, 15 cases | Input on Wayland is tested through a compositor of the tests, `TestCompositor.h`; no real device. weston 14 draws no title bars, so the automatic choice there is X11 |
+| f12.t07 | Swapchains on X11 and Wayland | DONE, accepted (plan owner, 2026-12-29; review PASS at `1359423`) | `1359423`, runs 52362749521 (job `window`) and 52364982947 (full), both green. RED: runs 52358125256 and 52359988712 (a hidden Wayland window blocked the present) | One wait on Wayland is 0.1 s at most; then the frame has no back buffer |
+| f12.t08 | Golden images on lavapipe | DONE, accepted (plan owner, 2026-12-29; reviews PASS at `6fcc77a` and `07b6aa2`) | `a1dd479`, run 52450930199, full set, 19 of 19 jobs green: 424 cases, 411 PASS, 3 XFAIL, 10 RENDERED, 0 FAIL, 27 pairs PASS. First measurement without rules: run 52397333258, 59 cases over their threshold | Rules in `tests/golden/f12/lavapipe.json`: `ignoreOneStep` (rounding, `bloom.q1` and `bloom.q3` included) and 5 wider thresholds with anisotropic filtering as the proven cause (`scripts/ci/golden_anisotropy.py`) |
+| f12.t09 | Viewer and UI on Linux | DONE, accepted (plan owner, 2026-12-29; review PASS at `c1119e7`) | `4693e58`, `c1119e7`, run 52419056319 green. Windows: 53 of 53 viewer entries | `Config/Linux` does not exist: no value differs from the defaults |
+| f12.t10 | Window tests in CI | DONE, accepted (plan owner, 2026-12-29; review PASS at `0ecd48f`) | `0ecd48f`, run 52432652104 green, artifact `linux-gfx-window`. RED: runs 52426558129 and 52429073421. The shards ran 193 entries there: 192 registered, one fixture runs in two shards | `viewer.compare.window` on Linux compares vulkan with vulkan: it shows that input arrives, not that two backends are compared. `own_window` and `compare.window` do not run on Wayland (listed skips) |
+| f12.t11 | Merge, documents, phase gate | DONE, accepted (final gate PASS 2026-12-30 at `8334785`) | 11a accepted (review PASS at `b7bc400`, run 52490626858 green); 11a-2 accepted (review PASS at `a0f9d7a`, run 52617245014 of `878e93a`); 11b: `abc36ed`, `5705948`, `2c47910`, runs in the section below | 11a-2 also fixed D3D12 error 1358 (`1630960`): a fault of the validation layer, shown by a program without the engine. That the viewer failure came from a resize and a new glyph in one frame is inferred |
+| f12.t12 | `f08 sg.0.vulkan` passes on lavapipe | DONE, accepted (review PASS at `b4a4d58`) | branch `lane/f12-sg0`, merged into `f12-linux`: `025f6ab`, `3d497d7`, `489bd46`; full set run 52855693855 of `489bd46`, all 18 jobs green, 0 FAIL, artifacts `linux-gfx-golden-<0..8>`; `b4a4d58` has no run of its own (documents and the text of a reason only) | After the phase, on request of the user: no expected failure. Rendered without the anisotropic filter and compared with the RTX 3070 Ti at the same setting, one-step differences ignored, bound 0.01. Six mutants FAIL with this rule. No engine code, hash or threshold changed |
+
+### F12 gate evidence (Task 11b)
+
+Linux results come from lavapipe on GitHub runners. No Linux GPU driver, no desktop compositor (GNOME, KDE) and no WSL run was tested: NOT VERIFIED.
+
+Gate commit `2c47910`, pushed with `[golden full]`; later commits change documents only and carry a skip mark. Commands and expected counts are in the plan, Task 11 Step 2.
+
+| Group | Result |
+|---|---|
+| G1 | PASS (gate reviewer, fresh clone, Windows Debug, default time limits, no rerun): 272 + 7 + 53 = 332 of 332 tests, 0 skipped |
+| G2 | PASS (same clone): nine phases, 941 hashes, and their D3D12 mirrors, 438 hashes; every listed hash compared, 0 changed. Expected failures: the marked f03 cases only (6, mirror 3) |
+| G3 | PASS: the diff against `fb7b17a` is empty, also in the clone |
+| G4 | PASS. Run 52652315917, job `build`, 8 of 8 shards green: 192 entries registered, 193 run (one fixture in two shards), 0 failed, 0 skipped; adapter `llvmpipe (LLVM 22.1.2, 256 bits)`, layer 1.4.341 |
+| G5 | PASS with one listed failure. The same run, 9 `golden` jobs, 8 green. 429 cases of nine phases: 415 PASS, 3 XFAIL (f03, their own mark), 10 RENDERED (f16, `hashOnly`), 1 FAIL; 27 of 27 pairs PASS. The FAIL is `f08 sg.0.vulkan`, 0.0216 against 0.01, listed with its causes; it is the only reason why this job and the run end red. The step for the wider thresholds passed in the same job |
+| G6 | PASS. The same run, job `window` green: window and swapchain tests 5 + 1 + 3 run, viewer 10 on Xvfb, 1 with openbox, 9 on weston; 0 failed. Skipped, each listed with its reason: `unit.platform.x11_wm` without a window manager (it ran in the next step), `viewer.own_window` and `viewer.compare.window` on Wayland |
+| G7 | PASS. Run 52652315787 of `ci.yml`: success, 13 of 13 jobs (linux, macos-metal, 11 Windows shards). The Windows shards run the D3D12 renderer tests without GPU-based validation (`ENG_TEST_D3D12_GBV: 0`, from F8) |
+| G8 | PASS (same clone): unittest 505 OK; facade 1.4.0, 661 lines, up to date |
+
+Artifacts of run 52652315917: `linux-gfx-build-<1..8>`, `linux-gfx-golden-<0..8>`, `linux-gfx-window`.
+
+In the implementer's tree, Windows Debug, at `2c47910`: `python -m unittest discover tests` 505 OK; `facade_api.py --check` clean (1.4.0, 661 lines); f02 PASS with 7 hashes compared; `golden_anisotropy.py` exit 0 on the RTX 3070 Ti (its inputs are still what the renderer draws). This is no gate result.
+
+**Open items after F12**
+
+- Linux GPU drivers, desktop compositors, WSL, other distributions and compilers: NOT VERIFIED.
+- `cmake --install` has no rules on Linux (P6).
+- D3D12-only features do not exist on Linux. F9 decides which upscalers have a Vulkan path there.
+- Golden images: closed for `f08 sg.0.vulkan` by Task 12, it passes on lavapipe with 0.0051 against 0.01. `sg.1` to `sg.4` keep their rules: without the filter they would get a lower value at the same bound and lose the check of the filter. In `sg.3` 2983 pixels still differ by more than 2 without the filter; the cause was measured in `sg.0` only (sampling of textures). Which part of the sampling of lavapipe makes the pixels that WARP does not share is not proven; the interpolation of texture coordinates far from the origin (FIXME in Mesa's `lp_state_setup.c`) is a guess.
+- No CI step checks that the validation layer offers `VK_EXT_layer_settings` since the probe job is gone; only its version (1.4.341) is checked.
+- Hash stability: 11 of 12 smoke renders had the same hash on four CPU models, `textured-cube` had two. There is no hash gate on Linux (D4).
+- The triggers for `main` and for pull requests of `linux-gfx.yml` cannot run before the merge to `main`: NOT VERIFIED.
+
+## F11: Android
+
+Plan: `docs/superpowers/plans/2026-12-27-f11-android.md`; what differs from its text is under "As built" of each task. Branch `lane/f11-android` (until `c0f62d5`: `claude/f11-android`). User guide: `docs/android.md`. **No Android phone or tablet was used** (K3): results are Google's emulator on GitHub runners, whose GPU is Mesa's llvmpipe; a real GPU and arm64 on Android are NOT VERIFIED.
+
+| ID | Task | Status | Evidence | Note |
+|---|---|---|---|---|
+| f11.t01 | NDK build and CPU tests | DONE | `7cd2a58`, `82748cc`, `8416ba5`; run 52156191025: both ABIs build, x86_64 103 of 103, arm64 102 of 102. RED: run 52152579328 (`unable to find library -landroid`). Now: run 53003506478 of `28b9a55` green | The CPU tests run on Linux kernels, not on Android. The licence entry of the pinned Vulkan headers, missing at `c0f62d5`, came with the merges |
+| f11.t02 | Emulator probe | DONE | `0a67c9e` to `389b9a0`; runs 52166330309, 52167562064, 52168622651, equal answers; `docs/spikes/2026-12-f11-emulator.md` | Emulator 37.3.10 and the images of API 35 and 29 are pinned in `scripts/ci/android_sdk_pins.json` since `2e70780`; a new image from Google stops CI until the pin changes |
+| f11.t03 | Android window contract and surface | DONE | `01e94ad`, `21d0687`; window test on Windows `7d29dc6`: `unit.renderer.<vulkan, d3d11, d3d12, d3d11-fl10_0>` with two windows and 20 rounds, validation 0; it fails when `setWindow` keeps the swapchain | On Linux `setWindow` runs only offscreen |
+| f11.t04 | Our programs on the emulator | DONE | `e5f6208`, `c53ca46`, `98e1680`, `76384f4`; run 53003506493 of `28b9a55`: 107 of 107 entries, 0 skipped, layer 1.4.341 | |
+| f11.t05 | Devices with less than a desktop (Vulkan 1.1) | DONE | `ee3b8e5`; run 52227162881 (12 cases equal both ways). Windows, RTX 3070 Ti: 404 of 404 Vulkan renders of f02 to f08, f06b and f06n held at 1.1 have the committed hashes | Open: lazily allocated depth memory and the review of store operations (speed only); no real Vulkan 1.1 driver was tried |
+| f11.t06 | Vulkan goldens on the emulator | DONE | `91bcf7d`, `f46aaef`, `a5e8beb`, `fd364ea`, `28b9a55`; run 53003506493: 456 cases, 389 pass, 3 expected failures, 64 listed in `tests/golden/f11/emulator.json` with a cause, 0 open. RED: run 52996804974, seven cases of F8 that were newer than the list | No reference, threshold or hash changed. A render without the llvmpipe adapter fails |
+| f11.t07 | NativeActivity shell | DONE | `01e94ad`, `9b0c1c7`, `23ab9e8`, `756978a`; run 53003506677 of `28b9a55`: every app check on Android 15 (validation layer) and Android 10 | The APK is signed with a debug key made in CI |
+| f11.t08 | The viewer on a phone screen | DONE, review open | `0b3c72a`, `51e539a`, `8cedce4`, `306ae40`, `69a6fd4`, `7e43b05`; run 52957698717 | |
+| f11.t09 | EGL context (OpenGL ES) | DONE, review open | `10b58be` (merge of `lane/f10-webgpu`), `b3ac9ac`, `bdd6349` (RED, run 53057922644), `745652c`, `2986cf5`; run 53084524327 of `15d6a8e`: 28 of 28 OpenGL ES entries, 0 skipped, `unit.rhi.gles-es300` and `gles-es320` 0 failed, with debug output | The tests run on the ANGLE of the emulator's Android (ES 3.2 on llvmpipe). The app passes every check on the emulator's own driver (ES 3.1, tier 0) too |
+| f11.t10 | OpenGL ES goldens on the emulator | DONE, review open | `a8e2aad` and the commits up to `15d6a8e`; run 53084524327: ES 3.0 182 cases: 174 pass, 8 listed, 0 open; ES 3.2 462 cases: 380 pass, 3 fail as everywhere (`expectedFail`), 79 listed, 0 open | Causes in `tests/golden/f11/emulator-gles.json`. No reference, threshold or hash changed. Question D9 (41 MB of images) is open and stops nothing |
+
+**Windows gate for Tasks 1 to 7 (2026-12-31, implementer, Debug, `28b9a55`, machine shared with other lanes):** ctest 343 of 343, 0 skipped, no rerun and default time limits; it ran in two parts, because the first part met the time limit of its runner after 36 entries. unittest 606 OK. `facade_api.py --check` clean (1.4.0, 668 lines). Goldens f02 / f06 / f08 PASS with 7 / 265 / 83 hashes, 0 changed; the d3d12 mirrors were not repeated: engine, shaders and apps are those of the gate of Task 8 (`git diff 7e43b05 28b9a55 -- engine shaders apps include cmake` is empty).
+
+**Windows checks for Tasks 9 and 10 (2027-01-01, implementer, Debug, `b7c0c36`, machine shared with other lanes):** ctest 377 of 380 in the full run, 0 skipped. `unit.renderer.async.d3d11`, `.d3d12` (frame times) and `viewer.backend_switch_variant` (window position read as missing once) failed under load and passed alone, with default time limits. `unit.rhi.caps` ran again after its list got the new file. unittest 618 OK. `facade_api.py --check` clean (1.4.0, 669 lines). Goldens f02 / f06 / f06b / f08 PASS with 7 / 265 / 106 / 83 hashes, 0 changed. CI of `b7c0c36`: `android` 53089911343, `android-emulator` 53089911340 and `linux-gfx` 53089911347 green.
+
 ## F17: Audio
 
 Plan: `docs/superpowers/plans/2026-12-27-f17-audio.md`. Branch `lane/f17-compose` (Task 1: `lane/f17-core`). No test, tool or command opens a real microphone or plays a sound; hardware checks are the user's manual list (plan, section 8).
@@ -465,8 +536,8 @@ Plan: `docs/superpowers/plans/2026-12-27-f17-audio.md`. Branch `lane/f17-compose
 | f08 | Frame graph + TAA + post | DONE, ACCEPTED but for the bench (Fable final gate PASS 2026-12-30 at `713b602`, section "F8 gate result"); performance is NOT accepted before the deferred bench pass | branch `f08-frame-graph`: rows f08.m01, f08.t01, f08.t02, f08.t03, f08.t04, f08.t05, f08.t06, f08.b2, f08.m03, f08.t13b; `f08-ambient`: f08.t08c, f08.t09, f08.t10, f08.t11, f08.t12; `f08-viewer`: f08.t13a. row f08.t14 and section "F8 phase gate (Task 14)" | `sg.<0..4>.vulkan`: the user chose references of their own for vulkan on 2026-12-29, the bound stays 0.01; every bench scene BENCH-DEFERRED to the end of all phases (user). Handoffs, expected counts and open items are in that section. CI green at `66f788b`, 13 of 13 jobs; Metal runtime unverified (K2) |
 | f09 | Upscalers (Windows) | TODO | | |
 | f10 | Web: WebGPU + WebGL2 | TODO | | |
-| f11 | Android: Vulkan + GLES3 | TODO | | K3: emulator only |
-| f12 | Linux | TODO | | |
+| f11 | Android: Vulkan + GLES3 | IN PROGRESS: Tasks 1 to 10 built, 11 and 12 open | plan `docs/superpowers/plans/2026-12-27-f11-android.md`, "As built" of each task; rows f11.t01 to f11.t10; runs 53003506493 and 53003506677 of `28b9a55`, 53084524327 of `15d6a8e` | branch `lane/f11-android`. K3: emulator only, no Android phone or tablet was used |
+| f12 | Linux | DONE, ACCEPTED (Fable final gate PASS 2026-12-30 at `8334785`, fresh origin clone; code of `2c47910`, later commits are documents only) | plan `docs/superpowers/plans/2026-12-27-f12-linux.md` (branch `f12-linux`); rows f12.t01 to f12.t11 and section "F12 gate evidence (Task 11b)" | Linux results come from lavapipe on GitHub runners; no Linux GPU driver, desktop compositor or WSL run: NOT VERIFIED. CI at `2c47910`: `ci` 13 of 13 jobs green (run 52652315787); `linux-gfx` run 52652315917 red only for the listed golden image `f08 sg.0.vulkan`. No install rules on Linux (P6). Open items are in that section |
 | f13 | Metal (macOS + iOS) | TODO | | K2: build + MSL validation only, runtime NOT verified |
 | f14 | Frame generation + RT extras (optional) | TODO | | |
 | f15 | Real Mac verification (deferred) | TODO | | K2 |

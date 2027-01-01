@@ -1,11 +1,12 @@
 # apps/viewer ctest entries (plan F2 Task 6): viewer.{frames,resize,ui,click}.{vulkan,d3d11,d3d12} (plan F5 Task 1:
 # viewer.timeline.{vulkan,d3d11}; plan F6 Task 9: viewer.material.{vulkan,d3d11}; plan F6b Task 5:
-# viewer.splats.{vulkan,d3d11,d3d12}; plan F16 Task 7: viewer.interact.{vulkan,d3d11,d3d12}; plan F8 Task 13:
+# viewer.splats.{vulkan,d3d11,d3d12}; plan F10 Task 13: viewer.{frames,resize,ui}.gles;
+# plan F16 Task 7: viewer.interact.{vulkan,d3d11,d3d12}; plan F8 Task 13:
 # viewer.compare.*, viewer.post.{vulkan,d3d11,d3d12}; plan F4 Task 7:
 # viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers; plan F12 Task 9: viewer.script_input.vulkan; plan F13
 # Task 9: viewer.{frames,resize,ui,click}.metal, viewer.compare.metal_metal), driven by
 # tests/viewer/run_viewer.py (pixel checks on the screenshots; a run that does not exit within 60 s is
-# reported as a hang, never killed). The viewer opens a real window on the desktop.
+# reported as a hang with its state, and then ended). The viewer opens a real window on the desktop.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 if(TARGET viewer)
     set(eng_viewer_exe "$<TARGET_FILE:viewer>")
@@ -31,6 +32,25 @@ if(ENG_RHI_VULKAN)
                      --viewer "${eng_viewer_exe}" --backend vulkan --check script_input
                      --work "${CMAKE_CURRENT_BINARY_DIR}/script_input_vulkan")
     set_tests_properties(viewer.script_input.vulkan PROPERTIES TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77 LABELS window)
+endif()
+# Plan F11 Task 8: the panel for touch screens, which the Android app draws, in a window of this system.
+if(TARGET viewer AND ENG_RHI_VULKAN)
+    set(viewer_dir "${PROJECT_SOURCE_DIR}/apps/viewer")
+    add_executable(touch_panel_tests test_touch_panel.cpp "${viewer_dir}/Panels.cpp" "${viewer_dir}/InteractPanel.cpp"
+        "${viewer_dir}/TouchLayout.cpp" "${PROJECT_SOURCE_DIR}/engine/platform/android/TouchInput.cpp")
+    target_include_directories(touch_panel_tests PRIVATE "${viewer_dir}" "${PROJECT_SOURCE_DIR}/engine")
+    target_link_libraries(touch_panel_tests PRIVATE engine::facade golden_core nlohmann_json::nlohmann_json doctest::doctest)
+    target_compile_definitions(touch_panel_tests PRIVATE ENG_TEST_SHADER_DIR="${ENG_SHADER_LIB_DIR}"
+        ENG_TEST_ASSET_DIR="${PROJECT_SOURCE_DIR}/tests/assets")
+    if(MSVC)
+        target_compile_options(touch_panel_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+    else()
+        target_compile_options(touch_panel_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME viewer.touch_panel.vulkan
+             COMMAND touch_panel_tests --no-version=true "--pictures=${CMAKE_CURRENT_BINARY_DIR}/touch_panel")
+    set_tests_properties(viewer.touch_panel.vulkan PROPERTIES TIMEOUT 400 RUN_SERIAL TRUE LABELS window
+        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
 endif()
 # Plan F12 Task 10, Linux: the window system is that of the environment (engine/Window.h), and CI runs the list once on X11 and
 # once on Wayland, where own_window and compare.window are skipped (run_viewer.py says why). resize needs a window manager on X11,
@@ -75,6 +95,16 @@ foreach(b IN LISTS eng_viewer_backends)
         set_tests_properties(viewer.${check}.${b} PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
     endforeach()
 endforeach()
+# Plan F10 Task 13-G: a window on OpenGL ES (WGL). `gles` is not in eng_viewer_backends, so only these checks run on it.
+if(ENG_RHI_GLES AND NOT EMSCRIPTEN)
+    foreach(check frames resize ui)
+        add_test(NAME viewer.${check}.gles
+                 COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                         --viewer "${eng_viewer_exe}" --backend gles --check ${check}
+                         --work "${CMAKE_CURRENT_BINARY_DIR}/${check}_gles")
+        set_tests_properties(viewer.${check}.gles PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+    endforeach()
+endif()
 # Plan F3 Task 8: drag-and-drop of a .glb onto the window (WM_DROPFILES posted by run_viewer.py), one backend. TIMEOUT
 # 270: 4 x 66.03 s rounded up (two viewer runs since plan F7 Task 7).
 if(eng_viewer_backends)

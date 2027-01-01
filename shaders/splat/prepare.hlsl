@@ -4,6 +4,9 @@
 //
 // The elements of a frame are the visible instances' splats, instance after instance. An instance row (SplatInstanceRow,
 // engine/renderer/Splats.cpp) covers the elements [first, first + count); a binary search finds the element's row.
+#define EXACT_COUNT frameCounts.x
+#include "../common/exact.hlsli"
+
 cbuffer PrepareParams : register(b0, space3)
 {
     float4 viewRows[3];
@@ -33,26 +36,26 @@ float4 instanceRow(uint instance, uint row)
 
 float keyAxis(float4 row, float3 p, float camera)
 {
-    precise float a = row.x * p.x;
-    precise float b = row.y * p.y;
-    precise float c = row.z * p.z;
-    precise float ab = a + b;
-    precise float abc = ab + c;
-    precise float w = abc + row.w;
-    precise float d = w - camera;
+    PRECISE float a = EXACT(row.x * p.x);
+    PRECISE float b = EXACT(row.y * p.y);
+    PRECISE float c = EXACT(row.z * p.z);
+    PRECISE float ab = EXACT(a + b);
+    PRECISE float abc = EXACT(ab + c);
+    PRECISE float w = EXACT(abc + row.w);
+    PRECISE float d = EXACT(w - camera);
     return d;
 }
 
 uint splatKey(uint instance, float3 p)
 {
-    precise float dx = keyAxis(instanceRow(instance, 0u), p, keyCamera.x);
-    precise float dy = keyAxis(instanceRow(instance, 1u), p, keyCamera.y);
-    precise float dz = keyAxis(instanceRow(instance, 2u), p, keyCamera.z);
-    precise float xx = dx * dx;
-    precise float yy = dy * dy;
-    precise float zz = dz * dz;
-    precise float xy = xx + yy;
-    precise float d2 = xy + zz;
+    PRECISE float dx = keyAxis(instanceRow(instance, 0u), p, keyCamera.x);
+    PRECISE float dy = keyAxis(instanceRow(instance, 1u), p, keyCamera.y);
+    PRECISE float dz = keyAxis(instanceRow(instance, 2u), p, keyCamera.z);
+    PRECISE float xx = EXACT(dx * dx);
+    PRECISE float yy = EXACT(dy * dy);
+    PRECISE float zz = EXACT(dz * dz);
+    PRECISE float xy = EXACT(xx + yy);
+    PRECISE float d2 = xy + zz;
     const uint bits = asuint(d2);
     if ((bits & 0x7F800000u) == 0x7F800000u) // not finite
     {

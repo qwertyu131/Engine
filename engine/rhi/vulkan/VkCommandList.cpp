@@ -1,4 +1,4 @@
-// Vulkan command recording (plan F2 Task 2): explicit image barriers, dynamic rendering,
+// Vulkan command recording (plan F2 Task 2): explicit image barriers, dynamic rendering or VkRenderPass,
 // negative-height viewport (NDC +Y up, framebuffer origin top-left).
 #include "VkCommon.h"
 
@@ -14,6 +14,7 @@ void VulkanCommandList::begin(VkCommandBuffer cmd) {
     pipeline_ = {};
     computeSpaces_.clear();
     inRenderPass_ = false;
+    vkPassOpen_ = false;
 }
 
 void VulkanCommandList::barrier(std::span<const TextureBarrier> barriers) {
@@ -71,6 +72,7 @@ VkAttachmentStoreOp toVk(StoreOp op) {
 void VulkanCommandList::beginRenderPass(const RenderPassDesc& desc) {
     ENG_ASSERT_MSG(!inRenderPass_, "beginRenderPass inside a render pass");
     std::vector<VkRenderingAttachmentInfo> colors;
+    PassLayout layout; // what the RenderPass path needs besides
     VkExtent2D extent{0, 0};
     for (const ColorAttachment& c : desc.colors) {
         Texture* t = dev_.textures().get(c.texture.id);
@@ -93,6 +95,7 @@ void VulkanCommandList::beginRenderPass(const RenderPassDesc& desc) {
             a.clearValue.color.float32[i] = c.clear[i];
         }
         colors.push_back(a);
+        layout.colors.push_back({t->format, a.loadOp, a.storeOp});
         extent = {std::max(1u, t->desc.width >> c.mipLevel), std::max(1u, t->desc.height >> c.mipLevel)};
     }
     VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -104,8 +107,14 @@ void VulkanCommandList::beginRenderPass(const RenderPassDesc& desc) {
             depth.loadOp = toVk(desc.depth.load);
             depth.storeOp = toVk(desc.depth.store);
             depth.clearValue.depthStencil = {desc.depth.clearDepth, 0};
+            layout.depth = {t->format, depth.loadOp, depth.storeOp};
             extent = {t->desc.width, t->desc.height};
         }
+    }
+    inRenderPass_ = true;
+    if (dev_.renderingPath() == RenderingPath::RenderPass) {
+        vkPassOpen_ = beginVkRenderPass(colors, depth.imageView ? &depth : nullptr, layout, extent);
+        return;
     }
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = {{0, 0}, extent};
@@ -114,12 +123,44 @@ void VulkanCommandList::beginRenderPass(const RenderPassDesc& desc) {
     ri.pColorAttachments = colors.data();
     ri.pDepthAttachment = hasDepth ? &depth : nullptr;
     dev_.cmdBeginRendering(cmd_, &ri);
-    inRenderPass_ = true;
+}
+
+bool VulkanCommandList::beginVkRenderPass(std::span<const VkRenderingAttachmentInfo> colors,
+                                          const VkRenderingAttachmentInfo* depth, PassLayout& layout, VkExtent2D extent) {
+    std::vector<VkImageView> views;
+    std::vector<VkClearValue> clears;
+    for (const VkRenderingAttachmentInfo& c : colors) {
+        views.push_back(c.imageView);
+        clears.push_back(c.clearValue);
+    }
+    if (depth) {
+        views.push_back(depth->imageView);
+        clears.push_back(depth->clearValue);
+    }
+    VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    VkResult r = dev_.renderPasses().renderPass(dev_.device(), layout, bi.renderPass);
+    if (r == VK_SUCCESS) {
+        r = dev_.renderPasses().framebuffer(dev_.device(), bi.renderPass, views, extent, bi.framebuffer);
+    }
+    if (r != VK_SUCCESS) {
+        dev_.reportValidation("beginRenderPass: no VkRenderPass / VkFramebuffer: " + vkResultString(r));
+        return false;
+    }
+    bi.renderArea = {{0, 0}, extent};
+    bi.clearValueCount = static_cast<uint32_t>(clears.size());
+    bi.pClearValues = clears.data();
+    vkCmdBeginRenderPass(cmd_, &bi, VK_SUBPASS_CONTENTS_INLINE);
+    return true;
 }
 
 void VulkanCommandList::endRenderPass() {
     ENG_ASSERT_MSG(inRenderPass_, "endRenderPass without beginRenderPass");
-    dev_.cmdEndRendering(cmd_);
+    if (dev_.renderingPath() == RenderingPath::Dynamic) {
+        dev_.cmdEndRendering(cmd_);
+    } else if (vkPassOpen_) {
+        vkCmdEndRenderPass(cmd_);
+        vkPassOpen_ = false;
+    }
     inRenderPass_ = false;
 }
 

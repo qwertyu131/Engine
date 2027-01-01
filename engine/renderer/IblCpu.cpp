@@ -596,7 +596,8 @@ void sampleCubeLod(const Cube& c, const float dir[3], float lod, float out[3]) {
     sampleCube(c, {dir[0], dir[1], dir[2]}, lod, out);
 }
 
-Result<GpuIbl> buildCpu(rhi::IDevice& dev, const std::filesystem::path& hdr, const Params& p, bool copySrc, bool sheen) {
+Result<GpuIbl> buildCpu(rhi::IDevice& dev, const std::filesystem::path& hdr, const Params& p, bool copySrc, bool sheen,
+                        LutTexels* texels) {
     struct Data {
         Cube source; // kept for the sheen cube (computed on its first request)
         Cube specular, irradiance;
@@ -643,8 +644,52 @@ Result<GpuIbl> buildCpu(rhi::IDevice& dev, const std::filesystem::path& hdr, con
         }
         sheenData = data->sheen;
     }
+    if (texels) {
+        texels->ggx = data->lut;
+        texels->charlie = sheen ? sheenData->charlieLut : std::vector<float>{};
+    }
     return upload(dev, data->specular, data->irradiance, data->lut, p.lutResolution, p.mipmapLevels(), copySrc,
                   sheen ? sheenData.get() : nullptr);
+}
+
+IblLut packLuts(const LutTexels& luts, uint32_t size, const SheenELut& sheenE) {
+    IblLut out;
+    out.size = std::max({size, sheenE.width, sheenE.height});
+    const uint32_t n = out.size;
+    out.rgba.resize(size_t(n) * n * 4);
+    // The two texels and the weight of the second one that a linear, clamped sampler takes for texel `i` of n in a table of `s`.
+    struct Tap {
+        uint32_t a = 0, b = 0;
+        float t = 0.0f;
+    };
+    const auto taps = [n](uint32_t s) {
+        std::vector<Tap> v(n);
+        for (uint32_t i = 0; i < n; ++i) {
+            const float x = std::clamp((float(i) + 0.5f) * float(s) / float(n) - 0.5f, 0.0f, float(s - 1));
+            const auto a = static_cast<uint32_t>(x);
+            v[i] = {a, std::min(a + 1, s - 1), x - float(a)};
+        }
+        return v;
+    };
+    const auto lerp = [](const auto& at, uint32_t w, const Tap& x, const Tap& y) {
+        const auto row = [&](uint32_t r) {
+            const float l = at(size_t(r) * w + x.a);
+            return x.t == 0.0f ? l : l + (at(size_t(r) * w + x.b) - l) * x.t;
+        };
+        const float l = row(y.a);
+        return y.t == 0.0f ? l : l + (row(y.b) - l) * y.t;
+    };
+    const std::vector<Tap> table = taps(size), ex = taps(sheenE.width), ey = taps(sheenE.height);
+    for (uint32_t y = 0; y < n; ++y) {
+        for (uint32_t x = 0; x < n; ++x) {
+            float* o = &out.rgba[(size_t(y) * n + x) * 4];
+            o[0] = lerp([&](size_t i) { return luts.ggx[i * 4]; }, size, table[x], table[y]);
+            o[1] = lerp([&](size_t i) { return luts.ggx[i * 4 + 1]; }, size, table[x], table[y]);
+            o[2] = lerp([&](size_t i) { return luts.charlie[i * 4 + 2]; }, size, table[x], table[y]);
+            o[3] = lerp([&](size_t i) { return float(sheenE.rgba8[i * 4]) / 255.0f; }, sheenE.width, ex[x], ey[y]);
+        }
+    }
+    return out;
 }
 
 // Plan F6 Task 5: lut_sheen_E.png (engine/renderer/data, embedded at build), the u_SheenELUT of Sample-Renderer.

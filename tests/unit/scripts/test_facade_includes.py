@@ -1,10 +1,10 @@
-"""K-D (spec §14, plan F3 Task 4): apps/headless and apps/viewer use only the public facade include/engine/*.h.
+"""K-D (spec §14, plan F3 Task 4): apps/headless, apps/viewer and apps/android use only the public facade include/engine/*.h.
 
 Mechanical check, two parts:
   - includes: every #include of apps/** names a standard header, an existing public header <engine/...>, Dear ImGui
     (<imgui.h>, the facade's debug UI), nlohmann/json (JSON files, plan F16 Tasks 6 and 7), an app-local header (or one of
-    apps/common, plan F7 Task 8), a tools/golden header (PNG / UTF-8 helpers of the test tooling), engine/compat/FromChars.h
-    or a system header of PLATFORM; never an
+    apps/common, plan F7 Task 8; for apps/android also one of apps/viewer, whose panels it draws, plan F11 Task 8), a
+    tools/golden header (PNG / UTF-8 helpers of the test tooling), engine/compat/FromChars.h or a system header of PLATFORM; never an
     engine-internal path (core/, rhi/, asset/, scene/, renderer/, platform/, ui/) or a moved built-in scene header. The
     RHI's pipeline, bind-group and command types (engine/rhi/RhiTypes.h, plan F7 Task 9) are internal: no app and no public
     header includes them;
@@ -31,7 +31,10 @@ THIRD_PARTY = {"nlohmann/json.hpp"}            # exact names; not an engine head
 PLATFORM = {"mach-o/dyld.h"}                   # macOS system header (plan F13 Task 3: InstallPaths.h)
 FRAMEWORKS = {"Cocoa/Cocoa.h", "Foundation/Foundation.h", "Metal/Metal.h", "QuartzCore/QuartzCore.h",
               "UIKit/UIKit.h"}  # for .mm files
-THIRD_PARTY_OF = {"viewer/HostPosix.cpp": {"xcb/xcb.h"}}  # for one file of apps/ only (plan F12 Task 9)
+ANDROID_SYSTEM = {"android/asset_manager.h", "android/log.h", "android/looper.h", "sys/system_properties.h"}  # the NDK (plan F11 Task 7)
+THIRD_PARTY_OF = {"viewer/HostPosix.cpp": {"xcb/xcb.h"},  # for one file of apps/ only (plan F12 Task 9)
+                  "android/main.cpp": ANDROID_SYSTEM}
+APP_LOCAL = {"android": ("viewer",)}  # the other apps whose headers an app may use; they are checked like its own
 # tools/golden (test tooling, not the engine); engine/compat (standard library gaps without engine types, plan F13 Task 3)
 SHARED_TOOLS = {"Compare.h", "Image.h", "Utf8.h", "FromChars.h"}
 
@@ -57,7 +60,8 @@ def violations() -> list[str]:
     for f in sorted(APPS.rglob("*")):
         if f.suffix not in (".cpp", ".mm", ".h", ".hpp"):
             continue
-        local = {p.name for d in (f.parent, APPS / "common") for p in d.iterdir()}
+        local = {p.name for d in (f.parent, APPS / "common", *(APPS / a for a in APP_LOCAL.get(f.relative_to(APPS).parts[0], ())))
+                 for p in d.iterdir()}
         for m in INCLUDE.finditer(f.read_text(encoding="utf-8")):
             kind, name = m.group(1), m.group(2)
             close = '"' if kind == '"' else ">"

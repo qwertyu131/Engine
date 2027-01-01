@@ -8,14 +8,16 @@ std::string missingRequiredFeature(const PhysicalDeviceSupport& s) {
     if (!s.graphicsQueue) {
         return "graphics queue";
     }
-    if (s.apiMajor < 1 || (s.apiMajor == 1 && s.apiMinor < 2)) {
-        return std::format("Vulkan 1.2 (device has {}.{}.{})", s.apiMajor, s.apiMinor, s.apiPatch);
+    if (s.apiMajor < 1 || (s.apiMajor == 1 && s.apiMinor < 1)) {
+        return std::format("Vulkan 1.1 (device has {}.{}.{})", s.apiMajor, s.apiMinor, s.apiPatch);
     }
-    if (s.apiMajor > 1 || s.apiMinor >= 3) {
-        return s.dynamicRenderingFeature ? std::string() : std::string("dynamicRendering");
-    }
-    return s.khrDynamicRenderingExtension ? std::string()
-                                          : std::string("dynamicRendering (Vulkan 1.3 or VK_KHR_dynamic_rendering)");
+    return {};
+}
+
+RenderingPath renderingPath(const PhysicalDeviceSupport& s) {
+    const bool v13 = s.apiMajor > 1 || s.apiMinor >= 3;
+    const bool dynamic = v13 ? s.dynamicRenderingFeature : s.apiMinor == 2 && s.khrDynamicRenderingExtension;
+    return dynamic ? RenderingPath::Dynamic : RenderingPath::RenderPass;
 }
 
 Error missingFeatureError(std::string_view deviceName, std::string_view missing) {

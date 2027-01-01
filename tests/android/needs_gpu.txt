@@ -1,0 +1,41 @@
+# ctest entries that render or ask for a Vulkan device. The static Android programs have neither a driver nor shaders
+# (.github/workflows/android.yml), so CI leaves these out by name; a new GPU test fails there until it is added here.
+# They run on the emulator with plan F11 Task 4.
+headless.cli.dump_caps_vulkan
+headless.cli.bench_gpu_vulkan
+headless.cli.time_huge
+headless.cli.animations_bad_index
+headless.cli.frames_time_step
+headless.cli.time_negative_equals_zero
+headless.cli.gltf_camera_ortho
+headless.cli.gltf_camera_bad_index
+headless.cli.variant_bad
+headless.cli.variant_bad_index
+headless.cli.variant_ok
+headless.cli.layer_bad
+headless.cli.layer_bad_node
+headless.cli.bench_anim
+headless.cli.interact_ok
+headless.cli.interact_failed_expect
+headless.cli.interact_unknown_event
+headless.cli.interact_unknown_variable
+headless.cli.interact_no_graph
+headless.cli.interact_builtin
+headless.cli.interactivity_bad_flow_to_itself
+headless.cli.interact_bad_flow_to_itself
+headless.cli.interactivity_bad_flow_to_unknown_node
+headless.cli.interact_bad_flow_to_unknown_node
+headless.cli.interactivity_bad_value_of_wrong_type
+headless.cli.interact_bad_value_of_wrong_type
+headless.cli.interactivity_bad_default_graph_missing
+headless.cli.interact_bad_default_graph_missing
+headless.cli.interactivity_bad_nested_too_deep
+headless.cli.interact_bad_nested_too_deep
+headless.cli.interactivity_bad_no_graphs_required
+headless.cli.interact_bad_no_graphs_required
+headless.cli.dump_cvars
+headless.cli.restart_pending
+headless.cli.ini_unknown_cvar
+headless.cli.bench_reference
+headless.cli.autodetect
+headless.cli.instantiate_stats

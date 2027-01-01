@@ -2,8 +2,10 @@
   "comment": "Inputs of scripts/ci/golden_anisotropy.py --write-inputs: the cases with a wider threshold in ../lavapipe.json, as they are (a16) and with r.Texture.MaxAnisotropy=1 (a1).",
   "adapter": "NVIDIA GeForce RTX 3070 Ti",
   "apiVersion": "1.4.357",
-  "commit": "ac994ec",
+  "commit": "a31b11d",
   "sha256": {
+    "sg.0.vulkan.a1.png": "6da0df4e017ca6114d94abbd6d96bb2cd7d949c0fd9ec18a3908f44abcc67e0f",
+    "sg.0.vulkan.a16.png": "dee725793ff937fb0514362862583649912a537098ee5233d82f12f819d7e2c5",
     "sg.all.2.vulkan.a1.png": "c1b4e0aadffa42adcc9e3faec6a7a49e562ec9cd6474f0a83c12bce4c06abe14",
     "sg.all.2.vulkan.a16.png": "2ce112ec55ccc99c2605fc459ead3bbc826192bcf217ea468d9120a9c311344b",
     "sg.all.3.vulkan.a1.png": "70a25acfe15f5c86f9747d0d2523e6f61dc113c76ce4d6f677e948056c1066f3",

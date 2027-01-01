@@ -10,11 +10,17 @@
 # -DEXPECT_REGEX=<regex> must match stdout or stderr (plan F4 Task 7: a finite number after a key);
 # -DEXPECT_FILE=<path> (may contain @WORK@ / @UTF8DIR@) must exist after the run;
 # -DEXPECT_FILE_REGEX=<regex> / -DEXPECT_FILE_REGEX2=<regex> must match its content (plan F5 Task 2: --dump-cvars).
+# -DRUNNER="a|b|c" is put before the program (another system's programs; may contain @WORK@).
 cmake_minimum_required(VERSION 3.28)
 
 string(REPLACE "|" ";" ARGS "${ARGS}")
 if(DEFINED TOOL)
     set(GOLDEN "${TOOL}")
+endif()
+
+if(DEFINED RUNNER)
+    string(REPLACE "|" ";" RUNNER "${RUNNER}")
+    string(REPLACE "@WORK@" "${WORK}" RUNNER "${RUNNER}")
 endif()
 
 if(DEFINED WORK)
@@ -36,7 +42,7 @@ if(DEFINED WORK)
     endif()
 endif()
 
-execute_process(COMMAND "${GOLDEN}" ${ARGS}
+execute_process(COMMAND ${RUNNER} "${GOLDEN}" ${ARGS}
                 RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
 message(STATUS "golden ${ARGS}\n  exit=${rc}\n  stdout: ${out}\n  stderr: ${err}")
 if(NOT rc STREQUAL EXPECT)

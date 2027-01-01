@@ -62,6 +62,82 @@ void DebugUi::print(const std::string& line) {
 
 namespace {
 
+// The touch panel (drawTouchPanel) shows the same contents as the panels of the desktop, with other parts: sizes in dp, rows of
+// 48 dp, a label above its slider, one area that scrolls, and nothing that needs a keyboard or a pointer that hovers.
+bool g_touch = false;
+float g_scale = 1.0f;
+std::vector<TouchTarget>* g_targets = nullptr;
+
+float px(float size) { return size * g_scale; }
+
+// What was drawn last is something to tap.
+void target(const std::string& name) {
+    if (g_touch && g_targets) {
+        const ImVec2 lo = ImGui::GetItemRectMin(), size = ImGui::GetItemRectSize();
+        g_targets->push_back({name, lo.x, lo.y, size.x, size.y});
+    }
+}
+
+// The label of a slider or a combo, and its width on the desktop (0: ImGui's).
+std::string field(const char* name, float width) {
+    if (g_touch) {
+        ImGui::TextUnformatted(name);
+        ImGui::SetNextItemWidth(-1.0f);
+        return std::string("##") + name;
+    }
+    if (width != 0.0f) {
+        ImGui::SetNextItemWidth(width);
+    }
+    return name;
+}
+
+bool sliderInt(const char* name, int* v, int lo, int hi, const char* format, ImGuiSliderFlags flags, float width) {
+    const std::string id = field(name, width);
+    const bool changed = ImGui::SliderInt(id.c_str(), v, lo, hi, format, flags);
+    target(name);
+    return changed;
+}
+
+bool sliderFloat(const char* name, float* v, float lo, float hi, const char* format) {
+    const std::string id = field(name, 0.0f);
+    const bool changed = ImGui::SliderFloat(id.c_str(), v, lo, hi, format);
+    target(name);
+    return changed;
+}
+
+bool beginCombo(const char* name, const char* shown, float width) {
+    const std::string id = field(name, width);
+    const bool open = ImGui::BeginCombo(id.c_str(), shown, g_touch ? ImGuiComboFlags_HeightLargest : ImGuiComboFlags_None);
+    if (!open) {
+        target(name);
+    }
+    return open;
+}
+
+bool choice(const char* text, bool selected) { // in a combo
+    const bool taken = ImGui::Selectable(text, selected, ImGuiSelectableFlags_None, ImVec2(0.0f, g_touch ? ImGui::GetFrameHeight() : 0.0f));
+    target(text);
+    return taken;
+}
+
+bool checkbox(const char* name, bool* on) {
+    const bool changed = ImGui::Checkbox(name, on);
+    target(name);
+    return changed;
+}
+
+bool button(const char* name) {
+    const bool pressed = ImGui::Button(name);
+    target(name);
+    return pressed;
+}
+
+bool smallButton(const char* name) { return g_touch ? button(name) : ImGui::SmallButton(name); }
+
+// The whole panel scrolls on a touch screen, not each table in it.
+ImGuiTableFlags scrollY() { return g_touch ? ImGuiTableFlags_None : ImGuiTableFlags_ScrollY; }
+float height(float desktop) { return g_touch ? 0.0f : desktop; }
+
 void row(const char* name, const std::string& value) {
     ImGui::TableNextRow();
     ImGui::TableSetColumnIndex(0);
@@ -75,14 +151,13 @@ void row(const char* name, const std::string& value) {
     }
 }
 
-void capsPanel(const rhi::DeviceCaps& caps, DebugUi& ui) {
-    ImGui::SetNextWindowPos(ImVec2(10.0f, 10.0f), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(330.0f, 0.0f), ImGuiCond_Always);
-    ImGui::Begin("Device", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+void capsContents(const rhi::DeviceCaps& caps, DebugUi& ui) {
     // Plan F7 Task 6: the backend in use; another one is switched to at once (r.RHI.PreferredBackend, the backend of the next
     // start, is not written). The table gives up the height, so the panels below keep their place.
     const float top = ImGui::GetCursorPosY();
-    if (ImGui::BeginCombo("Backend", rhi::toString(caps.backend))) {
+    if (g_touch) { // the app has chosen it (backendError: why not the first one)
+        ImGui::Text("Backend: %s", rhi::toString(caps.backend));
+    } else if (ImGui::BeginCombo("Backend", rhi::toString(caps.backend))) {
         for (const rhi::Backend b : Renderer::compiledBackends()) {
             if (ImGui::Selectable(rhi::toString(b), b == caps.backend) && b != caps.backend) {
                 ui.requestedBackend = b;
@@ -92,7 +167,11 @@ void capsPanel(const rhi::DeviceCaps& caps, DebugUi& ui) {
     }
     if (!ui.backendError.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.35f, 1.0f));
-        ImGui::TextUnformatted(ui.backendError.c_str());
+        if (g_touch) {
+            ImGui::TextWrapped("%s", ui.backendError.c_str());
+        } else {
+            ImGui::TextUnformatted(ui.backendError.c_str());
+        }
         ImGui::PopStyleColor();
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("%s", ui.backendError.c_str()); // clipped by the panel
@@ -100,8 +179,8 @@ void capsPanel(const rhi::DeviceCaps& caps, DebugUi& ui) {
     }
     const float used = ImGui::GetCursorPosY() - top;
     // Every DeviceCaps field (rhi::forEachCapsField, the same list as headless --dump-caps), scrollable.
-    if (ImGui::BeginTable("caps", 2, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
-                          ImVec2(0.0f, 150.0f - used))) {
+    if (ImGui::BeginTable("caps", 2, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | scrollY(),
+                          ImVec2(0.0f, height(150.0f - used)))) {
         ImGui::TableSetupScrollFreeze(0, 1);
         // Field names fixed to their width, the value column takes the rest of the panel (plan F3 Task 1).
         ImGui::TableSetupColumn("field", ImGuiTableColumnFlags_WidthFixed);
@@ -127,6 +206,13 @@ void capsPanel(const rhi::DeviceCaps& caps, DebugUi& ui) {
         });
         ImGui::EndTable();
     }
+}
+
+void capsPanel(const rhi::DeviceCaps& caps, DebugUi& ui) {
+    ImGui::SetNextWindowPos(ImVec2(10.0f, 10.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(330.0f, 0.0f), ImGuiCond_Always);
+    ImGui::Begin("Device", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+    capsContents(caps, ui);
     ImGui::End();
 }
 
@@ -262,14 +348,13 @@ void scalabilityTab(DebugUi& ui) {
     Settings settings;
     static const char* const kLevels[] = {"Low", "Medium", "High", "Epic", "Cinematic"};
     int common = -1;
-    ImGui::PushItemWidth(150.0f); // the group names stay readable in the 330-wide panel
     for (int g = 0; g < kScalabilityGroupCount; ++g) {
         const auto group = static_cast<ScalabilityGroup>(g);
         const std::string name(scalabilityGroupName(group));
         int level = settings.scalability(group);
         common = g == 0 ? level : (common == level ? common : -2);
-        if (ImGui::SliderInt(name.c_str(), &level, 0, 4, kLevels[std::clamp(level, 0, 4)],
-                             ImGuiSliderFlags_AlwaysClamp)) {
+        // 150: the group names stay readable in the 330-wide panel
+        if (sliderInt(name.c_str(), &level, 0, 4, kLevels[std::clamp(level, 0, 4)], ImGuiSliderFlags_AlwaysClamp, 150.0f)) {
             if (settings.setScalability(group, level, CVarSource::Console)) {
                 std::printf("viewer: sg %s=%d\n", name.c_str(), level);
                 std::fflush(stdout);
@@ -277,18 +362,16 @@ void scalabilityTab(DebugUi& ui) {
         }
     }
     int all = std::max(common, 0);
-    if (ImGui::SliderInt("All", &all, 0, 4, common < 0 ? "(mixed)" : kLevels[std::clamp(all, 0, 4)],
-                         ImGuiSliderFlags_AlwaysClamp)) {
+    if (sliderInt("All", &all, 0, 4, common < 0 ? "(mixed)" : kLevels[std::clamp(all, 0, 4)], ImGuiSliderFlags_AlwaysClamp, 150.0f)) {
         settings.setAllScalability(all, CVarSource::Console);
         std::printf("viewer: sg All=%d\n", all);
         std::fflush(stdout);
     }
-    ImGui::PopItemWidth();
-    if (ImGui::Button("Auto detect")) {
+    if (button("Auto detect")) {
         ui.autoDetectRequested = true;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Save")) {
+    if (button("Save")) {
         const std::filesystem::path file = (ui.userDir / "Engine.ini").lexically_normal();
         if (auto r = settings.saveUserConfig(ui.userDir); r) {
             ui.lastSave = "saved " + std::string(reinterpret_cast<const char*>(file.u8string().c_str()));
@@ -329,7 +412,26 @@ void capabilitiesTab(Renderer& renderer, SceneHandle scene, DebugUi& ui) {
         }
         std::fflush(stdout);
     }
-    ImGui::Checkbox("used by scene only", &ui.usedOnly);
+    const auto colourOf = [](FeatureState s) {
+        return s == FeatureState::On         ? ImVec4(0.30f, 0.85f, 0.35f, 1.0f)
+               : s == FeatureState::Fallback ? ImVec4(1.00f, 0.70f, 0.15f, 1.0f)
+                                             : ImVec4(1.00f, 0.30f, 0.30f, 1.0f);
+    };
+    checkbox("used by scene only", &ui.usedOnly);
+    if (g_touch) { // no room for four columns
+        for (const FeatureStatus& f : rows) {
+            if (!ui.usedOnly || f.used) {
+                ImGui::Separator();
+                ImGui::TextColored(colourOf(f.state), "%s", stateName(f.state));
+                ImGui::SameLine();
+                ImGui::TextWrapped("%s", f.feature.c_str());
+                if (!f.detail.empty()) {
+                    ImGui::TextWrapped("%s", f.detail.c_str());
+                }
+            }
+        }
+        return;
+    }
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##filter", "filter", ui.filter.data(), ui.filter.size());
     const auto lower = [](std::string v) {
@@ -365,10 +467,7 @@ void capabilitiesTab(Renderer& renderer, SceneHandle scene, DebugUi& ui) {
                 ImGui::SetTooltip("%s", f.feature.c_str());
             }
             ImGui::TableSetColumnIndex(1);
-            const ImVec4 colour = f.state == FeatureState::On         ? ImVec4(0.30f, 0.85f, 0.35f, 1.0f)
-                                  : f.state == FeatureState::Fallback ? ImVec4(1.00f, 0.70f, 0.15f, 1.0f)
-                                                                      : ImVec4(1.00f, 0.30f, 0.30f, 1.0f);
-            ImGui::TextColored(colour, "%s", stateName(f.state));
+            ImGui::TextColored(colourOf(f.state), "%s", stateName(f.state));
             ImGui::TableSetColumnIndex(2);
             ImGui::TextUnformatted(f.detail.c_str());
             if (!f.detail.empty() && ImGui::IsItemHovered()) {
@@ -394,7 +493,7 @@ void postEffects() {
     };
     if (CVar* c = reg.find("r.TAA.Enable")) {
         bool on = c->getBool();
-        if (ImGui::Checkbox("r.TAA.Enable", &on)) {
+        if (checkbox("r.TAA.Enable", &on)) {
             c->set(on, CVarSource::Console);
         }
         tooltip(*c);
@@ -402,8 +501,7 @@ void postEffects() {
     const auto slider = [&](const char* name, int lo, int hi) {
         if (CVar* c = reg.find(name)) {
             int v = c->getInt();
-            ImGui::SetNextItemWidth(150.0f);
-            if (ImGui::SliderInt(name, &v, lo, hi, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+            if (sliderInt(name, &v, lo, hi, "%d", ImGuiSliderFlags_AlwaysClamp, 150.0f)) {
                 c->set(static_cast<int32_t>(v), CVarSource::Console);
             }
             tooltip(*c);
@@ -413,10 +511,9 @@ void postEffects() {
     slider("r.ScreenPercentage", 25, 200);
     if (CVar* c = reg.find("r.AO.Mode")) {
         const std::string mode = c->getString();
-        ImGui::SetNextItemWidth(150.0f);
-        if (ImGui::BeginCombo("r.AO.Mode", mode.c_str())) {
+        if (beginCombo("r.AO.Mode", mode.c_str(), 150.0f)) {
             for (const char* m : {"Material", "SSAO"}) {
-                if (ImGui::Selectable(m, mode == m) && mode != m) {
+                if (choice(m, mode == m) && mode != m) {
                     c->set(std::string(m), CVarSource::Console);
                 }
             }
@@ -440,9 +537,11 @@ void frameTab(const Renderer& renderer, const FrameStats& stats, DebugUi& ui) {
                     shown[0], shown[1], shown[2], shown[3], f.graphPasses, f.graphBarriers, f.graphTransients, f.graphCulled);
         std::fflush(stdout);
     }
-    const float room = output.y - ImGui::GetCursorScreenPos().y - 18.0f;
-    ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, std::max(120.0f, room)));
-    ImGui::BeginChild("frame", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY);
+    if (!g_touch) {
+        const float room = output.y - ImGui::GetCursorScreenPos().y - 18.0f;
+        ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, std::max(120.0f, room)));
+        ImGui::BeginChild("frame", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY);
+    }
     postEffects();
     ImGui::Text("render size %u x %u of %u x %u", shown[0], shown[1], shown[2], shown[3]);
     ImGui::Text("graph: %u passes (%u culled), %u barriers", f.graphPasses, f.graphCulled, f.graphBarriers);
@@ -454,7 +553,7 @@ void frameTab(const Renderer& renderer, const FrameStats& stats, DebugUi& ui) {
     ImGui::Text("over %zu frames (%.1f fps)", stats.count, avg > 0.0f ? 1000.0f / avg : 0.0f);
     const int offset = stats.count == kFrameHistory ? static_cast<int>(stats.next) : 0;
     ImGui::PlotLines("##frame", stats.ms.data(), static_cast<int>(stats.count), offset, "frame ms", 0.0f,
-                     stats.maxMs() * 1.1f + 0.1f, ImVec2(-1.0f, 80.0f));
+                     stats.maxMs() * 1.1f + 0.1f, ImVec2(-1.0f, px(80.0f)));
     ImGui::SeparatorText("last frame");
     ImGui::Text("draws %u (shadow draws %u)", f.drawCalls, f.shadowDraws);
     ImGui::Text("shadow tiles %u: drawn %u, cached %u", f.shadowTiles, f.shadowTilesDrawn,
@@ -462,7 +561,9 @@ void frameTab(const Renderer& renderer, const FrameStats& stats, DebugUi& ui) {
     ImGui::Text("CPU record %.3f ms, GPU wait %.3f ms", f.cpuRecordMs, f.gpuWaitMs);
     ImGui::Text("animation CPU %.3f ms", f.animationCpuMs);
     ImGui::Text("pipelines %u, scene rebuilds %u", f.pipelineCount, f.sceneRebuilds);
-    ImGui::EndChild();
+    if (!g_touch) {
+        ImGui::EndChild();
+    }
 }
 
 // Plan F6 Task 9, Material tab: the KHR_materials_variants combo of `scene` (Renderer::setMaterialVariant; the change
@@ -482,7 +583,12 @@ void materialTab(Renderer& renderer, SceneHandle scene, DebugUi& ui) {
     const auto label = [&](int v) { return v < 0 ? std::string("default") : variants[static_cast<size_t>(v)]; };
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::BeginDisabled(variants.empty());
-    if (ImGui::BeginCombo("##variant", variants.empty() ? "no variants" : label(active).c_str())) {
+    const bool variantOpen = ImGui::BeginCombo("##variant", variants.empty() ? "no variants" : label(active).c_str(),
+                                               g_touch ? ImGuiComboFlags_HeightLargest : ImGuiComboFlags_None);
+    if (!variantOpen) {
+        target("variant");
+    }
+    if (variantOpen) {
         // ImGui hides an auto-sized popup in its first frame, so the list takes clicks from the second one on.
         listOpen = !ImGui::IsWindowAppearing();
         if (listOpen && !ui.variantListOpen) {
@@ -491,7 +597,7 @@ void materialTab(Renderer& renderer, SceneHandle scene, DebugUi& ui) {
         }
         for (int v = -1; v < static_cast<int>(variants.size()); ++v) {
             const std::string name = label(v);
-            if (ImGui::Selectable(name.c_str(), v == active) && v != active) {
+            if (choice(name.c_str(), v == active) && v != active) {
                 if (auto r = renderer.setMaterialVariant(scene, v); r) {
                     std::printf("viewer: variant %s\n", name.c_str());
                 } else {
@@ -519,18 +625,17 @@ void materialTab(Renderer& renderer, SceneHandle scene, DebugUi& ui) {
         bool on = c->getBool();
         // Two columns: the label without its "r.Material." / "r.Transmission." prefix.
         const std::string_view shortName = name.substr(name.find('.', 2) + 1);
-        if (i % 2 == 1) {
+        if (i % 2 == 1 && !g_touch) {
             ImGui::SameLine(160.0f);
         }
         const std::string id = std::string(shortName == "Enable" ? "Transmission" : shortName) + "##" + std::string(name);
-        if (ImGui::Checkbox(id.c_str(), &on)) {
+        if (checkbox(id.c_str(), &on)) {
             (void)reg.set(name, on ? "1" : "0", CVarSource::Console);
         }
     }
     if (CVar* q = reg.find("r.Transmission.Quality")) {
         int level = q->getInt();
-        ImGui::SetNextItemWidth(150.0f);
-        if (ImGui::SliderInt("r.Transmission.Quality", &level, 0, 3, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+        if (sliderInt("r.Transmission.Quality", &level, 0, 3, "%d", ImGuiSliderFlags_AlwaysClamp, 150.0f)) {
             (void)reg.set("r.Transmission.Quality", std::to_string(level), CVarSource::Console);
         }
     }
@@ -542,7 +647,7 @@ void splatsTab(const Renderer& renderer, const SceneInfo& info) {
     CVarRegistry& reg = CVarRegistry::get();
     if (CVar* c = reg.find("r.Splat.Enable")) {
         bool on = c->getBool();
-        if (ImGui::Checkbox("r.Splat.Enable", &on)) {
+        if (checkbox("r.Splat.Enable", &on)) {
             (void)reg.set("r.Splat.Enable", on ? "1" : "0", CVarSource::Console);
         }
     }
@@ -552,8 +657,7 @@ void splatsTab(const Renderer& renderer, const SceneInfo& info) {
             return;
         }
         int v = c->getInt();
-        ImGui::SetNextItemWidth(150.0f);
-        if (ImGui::SliderInt(name, &v, lo, hi, "%d", flags | ImGuiSliderFlags_AlwaysClamp)) {
+        if (sliderInt(name, &v, lo, hi, "%d", flags | ImGuiSliderFlags_AlwaysClamp, 150.0f)) {
             (void)reg.set(name, std::to_string(v), CVarSource::Console);
         }
     };
@@ -627,31 +731,36 @@ void cvarPanel(Renderer& renderer, SceneHandle scene, const FrameStats& stats, D
     ImGui::End();
 }
 
-void assetPanel(const Renderer& renderer, AssetHandle asset, SceneHandle scene, float x) {
-    ImGui::SetNextWindowPos(ImVec2(x, 10.0f), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(330.0f, 240.0f), ImGuiCond_Always);
-    ImGui::Begin("Asset", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+void assetContents(const Renderer& renderer, AssetHandle asset, SceneHandle scene) {
     const AssetInfo* info = renderer.assetInfo(asset);
     if (!info) {
         ImGui::TextUnformatted("(no asset)");
-        ImGui::End();
         return;
     }
-    ImGui::TextWrapped("%s", info->source.c_str());
+    if (!g_touch) { // there it is a copy whose name says nothing; TouchPanel::model has the name
+        ImGui::TextWrapped("%s", info->source.c_str());
+    }
     if (!info->builtin) {
         const SceneInfo si = renderer.sceneInfo(scene);
         ImGui::Text("scenes %u (default %d), draws %u", info->sceneCount, info->defaultScene, si.drawCount);
         // Plan F4 Task 7: SceneInfo::features (state + detail). Plan F5 Task 3: the resolver lists every row the scene
         // uses (about 20 for a glTF scene), so they scroll in a fixed-height child; the extension table stays in view.
-        ImGui::BeginChild("features", ImVec2(0.0f, 60.0f), ImGuiChildFlags_Borders);
-        for (const FeatureStatus& f : si.features) {
-            const char* state = f.state == FeatureState::On ? "ON" : f.state == FeatureState::Fallback ? "FALLBACK" : "OFF";
-            ImGui::TextWrapped("%s: %s (%s)", f.feature.c_str(), state, f.detail.c_str());
+        if (!g_touch) { // the section Capabilities has them
+            ImGui::BeginChild("features", ImVec2(0.0f, 60.0f), ImGuiChildFlags_Borders);
+            for (const FeatureStatus& f : si.features) {
+                const char* state = f.state == FeatureState::On ? "ON" : f.state == FeatureState::Fallback ? "FALLBACK" : "OFF";
+                ImGui::TextWrapped("%s: %s (%s)", f.feature.c_str(), state, f.detail.c_str());
+            }
+            ImGui::EndChild();
         }
-        ImGui::EndChild();
     }
     if (info->extensions.empty()) {
         ImGui::TextUnformatted("extensions used: none");
+    } else if (g_touch) {
+        for (const ExtensionStatus& e : info->extensions) {
+            ImGui::Separator();
+            ImGui::TextWrapped("%s: %s%s%s", e.name.c_str(), e.loaded ? "loaded" : "ignored", e.note.empty() ? "" : ", ", e.note.c_str());
+        }
     } else if (ImGui::BeginTable("ext", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                                  ImVec2(0.0f, 150.0f))) {
         ImGui::TableSetupScrollFreeze(0, 1);
@@ -676,6 +785,13 @@ void assetPanel(const Renderer& renderer, AssetHandle asset, SceneHandle scene, 
         }
         ImGui::EndTable();
     }
+}
+
+void assetPanel(const Renderer& renderer, AssetHandle asset, SceneHandle scene, float x) {
+    ImGui::SetNextWindowPos(ImVec2(x, 10.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(330.0f, 240.0f), ImGuiCond_Always);
+    ImGui::Begin("Asset", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+    assetContents(renderer, asset, scene);
     ImGui::End();
 }
 
@@ -685,7 +801,7 @@ void cvarSlider(const char* name, int lo, int hi) {
         return;
     }
     int v = c->getInt();
-    if (ImGui::SliderInt(name, &v, lo, hi)) {
+    if (sliderInt(name, &v, lo, hi, "%d", ImGuiSliderFlags_None, 0.0f)) {
         c->set(static_cast<int32_t>(v), CVarSource::Console);
     }
 }
@@ -696,15 +812,12 @@ void cvarCheckbox(const char* name) {
         return;
     }
     bool b = c->getBool();
-    if (ImGui::Checkbox(name, &b)) {
+    if (checkbox(name, &b)) {
         c->set(b, CVarSource::Console);
     }
 }
 
-void lightsPanel(Renderer& renderer, SceneHandle scene, float x) {
-    ImGui::SetNextWindowPos(ImVec2(x, 260.0f), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(330.0f, 220.0f), ImGuiCond_Always);
-    ImGui::Begin("Lights", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+void lightsContents(Renderer& renderer, SceneHandle scene) {
     cvarSlider("sg.ShadowQuality", 0, 4);
     cvarSlider("sg.LightingQuality", 0, 4);
     cvarCheckbox("r.ReferenceMode");
@@ -721,10 +834,17 @@ void lightsPanel(Renderer& renderer, SceneHandle scene, float x) {
         std::snprintf(label, sizeof(label), "%u %s (%s, %.3g)%s##light%u", i, l.name.empty() ? "light" : l.name.c_str(),
                       type, l.intensity, l.fromAsset ? "" : " [added]", i);
         bool on = l.enabled;
-        if (ImGui::Checkbox(label, &on)) {
+        if (checkbox(label, &on)) {
             renderer.setLightEnabled(scene, i, on);
         }
     }
+}
+
+void lightsPanel(Renderer& renderer, SceneHandle scene, float x) {
+    ImGui::SetNextWindowPos(ImVec2(x, 260.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(330.0f, 220.0f), ImGuiCond_Always);
+    ImGui::Begin("Lights", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+    lightsContents(renderer, scene);
     ImGui::End();
 }
 
@@ -740,18 +860,11 @@ std::vector<AnimationLayer> AnimationState::layersAtClock() const {
     return out;
 }
 
-void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& state, float windowWidth,
-                        float windowHeight) {
-    const std::vector<AnimationInfo> anims = renderer.animations(scene);
-    if (anims.empty()) {
-        return;
-    }
-    const float x = std::max(350.0f, windowWidth - 340.0f);
-    ImGui::SetNextWindowPos(ImVec2(x, 490.0f), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(330.0f, std::max(160.0f, windowHeight - 500.0f)), ImGuiCond_Always);
-    ImGui::Begin("Animation", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+namespace {
+
+void animationContents(Renderer& renderer, SceneHandle scene, AnimationState& state, const std::vector<AnimationInfo>& anims) {
     // Transport: Play / Pause, time slider (scrubbing pauses), Loop, current time.
-    if (ImGui::Button(state.playing ? "Pause" : "Play")) {
+    if (button(state.playing ? "Pause" : "Play")) {
         state.play(!state.playing);
         std::printf("viewer: %s\n", state.playing ? "play" : "pause"); // plan F5 Task 1
         std::fflush(stdout);
@@ -772,7 +885,7 @@ void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& s
         }
     }
     float t = static_cast<float>(state.clock);
-    if (ImGui::SliderFloat("time", &t, 0.0f, static_cast<float>(std::max(longest, 0.001)), "%.3f s")) {
+    if (sliderFloat("time", &t, 0.0f, static_cast<float>(std::max(longest, 0.001)), "%.3f s")) {
         state.clock = t;
         state.play(false);
         // Plan F5 Task 1: the exact clock (the slider shows 3 decimals; %.9g round-trips the float) so a test can
@@ -792,7 +905,7 @@ void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& s
         char label[160];
         std::snprintf(label, sizeof(label), "%u %s (%.2f s)##anim%u", i,
                       anims[i].name.empty() ? "animation" : anims[i].name.c_str(), anims[i].duration, i);
-        if (ImGui::Checkbox(label, &on)) {
+        if (checkbox(label, &on)) {
             std::vector<uint32_t> next;
             for (uint32_t k = 0; k < anims.size(); ++k) { // index order, as the default set
                 const bool want = k == i ? on : std::find(active.begin(), active.end(), k) != active.end();
@@ -820,21 +933,21 @@ void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& s
         std::snprintf(head, sizeof(head), "layer %zu: %u %s", li, l.animation, current);
         ImGui::TextUnformatted(head);
         ImGui::SameLine();
-        if (ImGui::SmallButton("remove")) {
+        if (smallButton("remove")) {
             remove = static_cast<int>(li);
         }
-        if (ImGui::BeginCombo("animation", current)) {
+        if (beginCombo("animation", current, 0.0f)) {
             for (uint32_t a = 0; a < anims.size(); ++a) {
                 char item[128];
                 std::snprintf(item, sizeof(item), "%u %s", a, anims[a].name.c_str());
-                if (ImGui::Selectable(item, a == l.animation)) {
+                if (choice(item, a == l.animation)) {
                     l.animation = a;
                 }
             }
             ImGui::EndCombo();
         }
-        ImGui::SliderFloat("weight", &l.weight, 0.0f, 1.0f, "%.2f");
-        ImGui::Checkbox("loop", &l.loop);
+        sliderFloat("weight", &l.weight, 0.0f, 1.0f, "%.2f");
+        checkbox("loop", &l.loop);
         // Mask roots: none = the whole body.
         int dropRoot = -1;
         for (size_t r = 0; r < l.maskRoots.size(); ++r) {
@@ -842,7 +955,7 @@ void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& s
             ImGui::PushID(static_cast<int>(r));
             ImGui::Text("root %u %s", n, n < nodes.size() ? nodes[n].name.c_str() : "?");
             ImGui::SameLine();
-            if (ImGui::SmallButton("x")) {
+            if (smallButton("x")) {
                 dropRoot = static_cast<int>(r);
             }
             ImGui::PopID();
@@ -850,7 +963,7 @@ void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& s
         if (dropRoot >= 0) {
             l.maskRoots.erase(l.maskRoots.begin() + dropRoot);
         }
-        if (ImGui::BeginCombo("add mask root", l.maskRoots.empty() ? "(whole body)" : "(add)")) {
+        if (beginCombo("add mask root", l.maskRoots.empty() ? "(whole body)" : "(add)", 0.0f)) {
             for (uint32_t n = 0; n < nodes.size(); ++n) {
                 int depth = 0; // indent by the node's depth in the tree
                 for (int p = nodes[n].parent; p >= 0 && depth < 64; p = nodes[static_cast<size_t>(p)].parent) {
@@ -858,7 +971,7 @@ void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& s
                 }
                 char item[160];
                 std::snprintf(item, sizeof(item), "%*s%u %s", depth * 2, "", n, nodes[n].name.c_str());
-                if (ImGui::Selectable(item, false)) {
+                if (choice(item, false)) {
                     l.maskRoots.push_back(n);
                 }
             }
@@ -870,12 +983,27 @@ void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& s
     if (remove >= 0) {
         state.layers.erase(state.layers.begin() + remove);
     }
-    if (ImGui::Button("add layer")) {
+    if (button("add layer")) {
         AnimationState::Layer l;
         l.layer.animation = active.empty() ? 0 : active.front();
         state.layers.push_back(l);
     }
     ImGui::EndDisabled();
+}
+
+} // namespace
+
+void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& state, float windowWidth,
+                        float windowHeight) {
+    const std::vector<AnimationInfo> anims = renderer.animations(scene);
+    if (anims.empty()) {
+        return;
+    }
+    const float x = std::max(350.0f, windowWidth - 340.0f);
+    ImGui::SetNextWindowPos(ImVec2(x, 490.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(330.0f, std::max(160.0f, windowHeight - 500.0f)), ImGuiCond_Always);
+    ImGui::Begin("Animation", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+    animationContents(renderer, scene, state, anims);
     ImGui::End();
 }
 
@@ -906,6 +1034,116 @@ void drawPanels(Renderer& renderer, SceneHandle scene, const FrameStats& stats, 
     capsPanel(renderer.caps(), ui);
     statsPanel(stats);
     cvarPanel(renderer, scene, stats, ui, interact);
+}
+
+// --- the touch panel (plan F11 Task 8) ---------------------------------------------------------------------------------
+
+void setTouchStyle(float dpiScale) {
+    ImGuiStyle style;
+    ImGui::StyleColorsDark(&style);
+    style.FontSizeBase = 16.0f;
+    style.FramePadding = ImVec2(12.0f, 16.0f); // 16 dp of text in a row of 48 dp
+    style.ItemSpacing = ImVec2(8.0f, 6.0f);
+    style.ItemInnerSpacing = ImVec2(8.0f, 6.0f);
+    style.WindowPadding = ImVec2(12.0f, 8.0f);
+    style.WindowRounding = 0.0f;
+    style.WindowBorderSize = 0.0f;
+    style.FrameRounding = 6.0f;
+    style.GrabMinSize = 28.0f;
+    style.ScrollbarSize = 10.0f; // a finger scrolls the panel itself
+    style.SelectableTextAlign = ImVec2(0.0f, 0.5f);
+    style.ScaleAllSizes(dpiScale);
+    ImGui::GetStyle() = style;
+    // A finger presses in the frame after it has arrived and lets go in the frame after its last move. As a mouse, a slow frame
+    // that got the last move and the release together would lose the drag.
+    ImGui::GetIO().AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+}
+
+void drawTouchPanel(Renderer& renderer, AssetHandle asset, SceneHandle scene, const FrameStats& stats, DebugUi& ui, Interact& interact,
+                    AnimationState& anim, const TouchLayout& layout, TouchPanel& panel) {
+    if (!ui.loading.empty()) {
+        ImGui::SetNextWindowPos(ImVec2(panel.insets.left, panel.insets.top), ImGuiCond_Always);
+        ImGui::Begin("##loading", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
+        ImGui::Text("Loading %s", ui.loading.c_str());
+        ImGui::End();
+    }
+    panel.targets.clear();
+    if (!layout.open) {
+        return;
+    }
+    g_touch = true;
+    g_scale = panel.dpiScale;
+    g_targets = &panel.targets;
+    ImGui::SetNextWindowPos(ImVec2(layout.panel.x, layout.panel.y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(layout.panel.width, layout.panel.height), ImGuiCond_Always);
+    ImGui::Begin("Panel", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+
+    const SceneInfo info = renderer.sceneInfo(scene);
+    const std::vector<AnimationInfo> anims = renderer.animations(scene);
+    std::vector<const char*> sections{"Asset", "Scalability", "Lights"};
+    if (!anims.empty()) {
+        sections.push_back("Animation");
+    }
+    sections.insert(sections.end(), {"Material", "Frame", "Capabilities", "Device"});
+    if (info.splatPrimitives > 0) {
+        sections.push_back("Splats");
+    }
+    if (renderer.hasInteractivity(scene)) {
+        sections.push_back("Interact");
+    }
+    if (std::none_of(sections.begin(), sections.end(), [&](const char* s) { return panel.section == s; })) {
+        panel.section = sections.front(); // the new scene has no such section
+    }
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::BeginCombo("##section", panel.section.c_str(), ImGuiComboFlags_HeightLargest)) {
+        for (const char* s : sections) {
+            if (choice(s, panel.section == s) && panel.section != s) {
+                panel.section = s;
+                std::printf("viewer: panel section %s\n", s);
+                std::fflush(stdout);
+            }
+        }
+        ImGui::EndCombo();
+    } else {
+        target("section");
+    }
+    if (ImGui::BeginChild("contents", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoSavedSettings)) {
+        const std::string& s = panel.section;
+        if (s == "Asset") {
+            ImGui::TextWrapped("%s", panel.model.c_str());
+            if (!panel.notice.empty()) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.35f, 1.0f));
+                ImGui::TextWrapped("%s", panel.notice.c_str());
+                ImGui::PopStyleColor();
+            }
+            assetContents(renderer, asset, scene);
+        } else if (s == "Scalability") {
+            scalabilityTab(ui);
+        } else if (s == "Lights") {
+            lightsContents(renderer, scene);
+        } else if (s == "Animation") {
+            animationContents(renderer, scene, anim, anims);
+        } else if (s == "Material") {
+            materialTab(renderer, scene, ui);
+        } else if (s == "Frame") {
+            frameTab(renderer, stats, ui);
+        } else if (s == "Capabilities") {
+            capabilitiesTab(renderer, scene, ui);
+        } else if (s == "Device") {
+            capsContents(renderer.caps(), ui);
+        } else if (s == "Splats") {
+            splatsTab(renderer, info);
+        } else {
+            interact.drawTab(renderer, scene, g_scale, false);
+        }
+    }
+    ImGui::EndChild();
+    ImGui::End();
+    g_touch = false;
+    g_scale = 1.0f;
+    g_targets = nullptr;
 }
 
 } // namespace eng::viewer

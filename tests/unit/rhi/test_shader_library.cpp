@@ -291,6 +291,31 @@ TEST_CASE("tierKey (plan F10 Task 2)") {
     CHECK(tierKey(c, "default") == "default-t0");
 }
 
+// Every shader without a TIER axis that a tier 0 device loads has the key that tierKey / singleBuildKey names (plan F10
+// Task 13): the dxbc of these has no "default-t0".
+TEST_CASE("singleBuildKey: the keys of imgui, textured and triangle exist on every tier") {
+    DeviceCaps c;
+    c.backend = Backend::GLES;
+    c.tier = 0;
+    CHECK(singleBuildKey(c, "default") == "default-t0");
+    c.tier = 1;
+    CHECK(singleBuildKey(c, "default") == "default");
+    for (const Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12, Backend::WebGPU}) {
+        c.backend = b;
+        c.tier = 0;
+        CHECK(singleBuildKey(c, "default") == "default");
+    }
+#if defined(_WIN32) // only a build on Windows has dxbc
+    c.backend = Backend::D3D11;
+    for (const char* shader : {"imgui", "textured", "triangle"}) {
+        CAPTURE(shader);
+        const auto dir = eng::rhi::test::shaderLibDir();
+        CHECK(ShaderLibrary::load(dir, shader, "VSMain", c, singleBuildKey(c, "default")).has_value());
+        CHECK_FALSE(ShaderLibrary::load(dir, shader, "VSMain", c, tierKey(c, "default")).has_value());
+    }
+#endif
+}
+
 TEST_CASE("reflection: how a texture and a sampler are bound; defaults without the fields (plan F10 Task 2)") {
     const auto parse = [](const std::string& resources) {
         const std::string json = R"({"stage": "fs", "entry": "PSMain", "target": "wgsl", "vertexInputs": [], "resources": [)" +
@@ -398,6 +423,38 @@ TEST_CASE("reflection: numthreads of a compute shader; zeros without the field (
     CHECK((without->numthreads == std::array<uint32_t, 3>{0, 0, 0}));
     CHECK_FALSE(parse(R"(, "numthreads": [64, 2])").has_value());
 }
+
+#ifdef ENG_TEST_WGSL_REFLECTION // only Windows compiles wgsl
+// The words that shaderc writes are the words that the parser knows: the reflection of shaders/pbr/pbr.hlsl PSMain that this
+// build compiled for wgsl (tests/unit/CMakeLists.txt).
+TEST_CASE("reflection: what shaderc writes for wgsl has the types of every texture and sampler (plan F10 Task 4)") {
+    std::ifstream in(pathFromUtf8(ENG_TEST_WGSL_REFLECTION), std::ios::binary);
+    REQUIRE_MESSAGE(in.good(), ENG_TEST_WGSL_REFLECTION);
+    const std::vector<uint8_t> json{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    auto r = parseShaderReflection(json, "PSMain", ENG_TEST_WGSL_REFLECTION);
+    REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+    CHECK(r->target == "wgsl");
+    const auto find = [&](const std::string& name) -> const ReflectedResource& {
+        const auto it = std::find_if(r->resources.begin(), r->resources.end(), [&](const auto& x) { return x.name == name; });
+        REQUIRE_MESSAGE(it != r->resources.end(), "no resource " << name);
+        return *it;
+    };
+    CHECK((find("specularEnvTexture").dim == TextureDim::Cube));
+    CHECK((find("specularEnvTexture").sample == TextureSample::Float));
+    CHECK((find("baseColorTexture").dim == TextureDim::Tex2D));
+    CHECK((find("baseColorTexture").sample == TextureSample::Float));
+    CHECK((find("shadowAtlas").sample == TextureSample::UnfilterableFloat));
+    CHECK(find("shadowSampler").nonFiltering);
+    CHECK_FALSE(find("envSampler").nonFiltering);
+    for (const ReflectedResource& x : r->resources) {
+        CAPTURE(x.name);
+        CHECK((x.dim != TextureDim::Unknown) == (x.kind == "texture"));
+        CHECK((x.sample != TextureSample::Unknown) == (x.kind == "texture"));
+        CHECK(x.set == x.space);
+        CHECK(x.binding == x.index);
+    }
+}
+#endif
 
 TEST_CASE("a backend that is not in the build is exit 3 (plan F10 Task 2)") {
     for (const Backend b : {Backend::GLES, Backend::WebGPU, Backend::Metal}) {
