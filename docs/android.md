@@ -1,7 +1,7 @@
 # Android
 
 The engine builds for Android 10 (API 29) and newer with the NDK, for `arm64-v8a` (phones) and `x86_64` (emulator). It draws with
-Vulkan. OpenGL ES comes with phase F10 (plan F11 Tasks 9 and 10).
+Vulkan, or with OpenGL ES 3.0 to 3.2 where Vulkan does not start.
 
 **No Android phone was used.** Everything below was checked on Google's emulator (Android 15, the app
 also on Android 10), whose GPU is Mesa's CPU driver.
@@ -10,13 +10,16 @@ Frame rates, the drivers of real phones, heat and the cost of a rotated screen a
 ## Build
 
 You need NDK r29 (`ANDROID_NDK_ROOT`), CMake, Ninja, Python 3 and the shaders of a Linux or Windows build: the Android build never
-compiles shaders, and the SPIR-V is the same on every platform.
+compiles shaders, and the shader packs are the same on every platform.
 
 ```sh
 cmake --build --preset linux-clang --config Debug --target shaders   # or win-msvc: <build dir>/shaders
-cmake --preset android-vulkan -DENG_BUILD_TESTS=OFF                  # x86_64: android-vulkan-x64
+cmake --preset android-vulkan -DENG_BUILD_TESTS=OFF -DENG_RHI_GLES=ON  # x86_64: android-vulkan-x64
 cmake --build --preset android-vulkan --config Release --target eng_viewer
 ```
+
+The presets `android-gles` and `android-gles-x64` build only OpenGL ES. A Linux build makes the GLSL packs for it with
+`-DENG_GLES_SHADERS=ON`.
 
 | CMake variable | Meaning |
 |---|---|
@@ -40,7 +43,7 @@ reason is in the log and in the panel. A file that cannot be shown leaves the mo
 `scripts/build_apk.py` packs it with the tools of the SDK and a JDK, without Gradle; its help text has every option.
 
 ```sh
-python3 scripts/build_apk.py --lib arm64-v8a=<build dir>/.../libeng_viewer.so --shaders <dir with spirv.shaderpack> \
+python3 scripts/build_apk.py --lib arm64-v8a=<build dir>/.../libeng_viewer.so --shaders <dir with spirv, glsl-es300 and glsl-es320.shaderpack> \
     --model <file.glb> --deps <build dir>/_deps --ndk "$ANDROID_NDK_ROOT" --sdk "$ANDROID_HOME" --work build/apk --out engine-viewer.apk
 adb install engine-viewer.apk
 ```
@@ -61,6 +64,10 @@ A host of its own passes its `android_app*` as `WindowDesc::nativeApp`, and give
 | no BC textures (phones) | KTX2 textures become ASTC 4x4, else ETC2, else RGBA8 |
 | Google's emulator | objects get no debug names: its driver can crash on them |
 
+| no usable Vulkan, OpenGL ES 3.2 | tier 1, started with the scalability groups at Medium |
+| no usable Vulkan, OpenGL ES 3.0 or 3.1 | tier 0: reduced shaders, started at Low |
+| OpenGL ES without `GL_KHR_debug` or 3.2 | works, but validation stops with exit code 4 |
+
 `RendererDesc::vulkanVersionCap = 11` (`headless --vulkan-version 1.1`) tries the 1.1 path on any device.
 
 ## Tests
@@ -69,8 +76,12 @@ A host of its own passes its `android_app*` as `WindowDesc::nativeApp`, and give
 |---|---|---|
 | `android.yml` | changes of code or tests on `lane/f11-*` | both builds, the CPU tests on Linux servers |
 | `android-emulator.yml` | changes of engine, app or shaders | the app on Android 15 and 10 (start, touch, panel, open, from another app, home, rotate, a tablet's screen, reopen) and 12 render cases |
-| `android-gpu.yml` | a commit with `[ci android-gpu]` in its message | every GPU test and every Vulkan golden case |
+| `android-gpu.yml` | a commit with `[ci android-gpu]` in its message | every GPU test and golden case, Vulkan and OpenGL ES 3.0 and 3.2 |
+| `android-gpu.yml` | a commit with `[ci android-gles]` in its message | the same, only OpenGL ES |
+
+The OpenGL ES tests use the ANGLE of the emulator's Android on its Vulkan driver (`adb shell setprop persist.graphics.egl angle`),
+because the emulator's own OpenGL ES ends at 3.1 and has no debug output. The app runs on both.
 
 `scripts/android_run.py` runs one program of an Android build on the connected device, with the arguments and the exit code that it
 has everywhere else. `tests/golden/f11/emulator.json` lists the golden cases that are over their limit on the emulator, each with
-its cause.
+its cause; `emulator-gles.json` those of OpenGL ES.

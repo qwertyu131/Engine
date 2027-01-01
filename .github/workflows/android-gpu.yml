@@ -248,8 +248,8 @@ jobs:
         env:
           NAMES: ${{ matrix.backend == 'vulkan' && '\.vulkan(-1\.1)?$|^headless\.' || 'gles-es3[02]0$|gles_es3[02]0$|gles3[02]0_' }}
         run: |
-          adb shell mkdir -p "$ROOT/repo/build" "$ROOT/repo/tests"
-          for d in build/prebuilt "$BUILD" tests/golden tests/unit; do adb push "$d" "$ROOT/repo/$(dirname "$d")/" | tail -1; done
+          adb shell mkdir -p "$ROOT/repo/build" "$ROOT/repo/docs" "$ROOT/repo/tests"
+          for d in build/prebuilt "$BUILD" docs/caps tests/golden tests/unit; do adb push "$d" "$ROOT/repo/$(dirname "$d")/" | tail -1; done
           (cd tests/assets && find . -mindepth 1 -maxdepth 2 -not -name .git -not -path '*/.git*' -not -path './tools*' -print > /tmp/list.txt)
           grep -E '^\./[^/]+/[^/]+$' /tmp/list.txt | while read -r p; do
             adb shell mkdir -p "$ROOT/repo/tests/assets/$(dirname "$p")" < /dev/null
@@ -280,7 +280,10 @@ jobs:
       - name: Log of the system when a step failed
         if: failure()
         run: |
-          timeout 60 adb logcat -b crash -d -v brief 2>/dev/null | tail -60 || true
+          timeout 60 adb logcat -b crash -d -v brief > crash.txt 2>/dev/null || true
+          tail -60 crash.txt
+          text=$(grep -E 'signal|#0[0-9]|#1[0-9]' crash.txt | sed -E 's/^[^)]*\): *//; s/BuildId.*//; s/%/%25/g' | head -40)
+          [ -z "$text" ] || echo "::error title=First crash on the device::${text//$'\n'/%0A}"
           tail -20 emulator.log || true
       - name: Stop
         if: always()

@@ -121,6 +121,15 @@ class VerdictTest(unittest.TestCase):
                 self.assertEqual(counts, {"FAIL": 1})
                 self.assertEqual(len(problems), 1)
 
+    def test_known_when_rounding_is_the_whole_difference(self):
+        entry = {"cause": "c", "ignoreOneStep": True}
+        self.assertEqual(self.verdict(entry, flipWithoutOneStep=0.05), ({"KNOWN": 1}, []))
+        for change in ({"flipWithoutOneStep": 0.051}, {}, {"flipWithoutOneStep": 0.0, "reason": "headless-failed"},
+                       {"flipWithoutOneStep": 0.0, "probes": [{"pass": False}]}):
+            with self.subTest(change):
+                self.assertEqual(self.verdict(entry, **change)[0], {"FAIL": 1})
+        self.assertIn("0.0012 without one-step differences", self.verdict(flipWithoutOneStep=0.0012)[1][0])
+
     def test_an_unlisted_failure_and_an_entry_that_is_not_needed(self):
         self.assertEqual(len(self.verdict()[1]), 1)
         self.assertEqual(self.verdict(status="PASS"), ({"PASS": 1}, []))
@@ -142,7 +151,9 @@ class VerdictTest(unittest.TestCase):
                 with self.subTest(name):
                     self.assertIn(name, names[backend.partition("-")[0]])
                     self.assertTrue(entry["cause"].strip())
-                    self.assertGreater(entry["maxFlip"], 0)
+                    if entry.get("ignoreOneStep") is not True:  # one of the two: a rounding gets no wider bound
+                        self.assertGreater(entry["maxFlip"], 0)
+                    self.assertLessEqual(set(entry), {"cause", "maxFlip"} if "maxFlip" in entry else {"cause", "ignoreOneStep"})
 
 
 LOG = "[info] backend vulkan: {}\n[info] VK_LAYER_KHRONOS_validation\nframe_ms_avg=1\n"
@@ -176,6 +187,30 @@ class RenderTest(unittest.TestCase):
         self.assertIn("OpenGL ES 3.2", self.render("gles-es320", log=log.format(adapter, "on", "3.0")))
         self.assertIn("debug output", self.render("gles-es300", log=log.format(adapter, "not available, glGetError only", "3.0")))
         self.assertIn("Adreno", self.render("gles-es300", log=log.format("Adreno (TM) 740", "on", "3.0")))
+
+    def test_the_mean_flip_without_one_step_differences(self):
+        class Golden(FakeDevice):
+            def run(self, program, args, push=(), pull=(), env=(), timeout=0):
+                self.pushed = push
+                cases = json.loads(Path(args[args.index("--manifest") + 1]).read_text(encoding="utf-8"))["cases"]
+                self.images = {c["name"]: (Path(c["test"]).read_bytes(), c["ref"]) for c in cases}
+                Path(pull[0]).write_text(json.dumps({"cases": [{"name": c["name"], "flipMean": 0.5} for c in cases]}), encoding="utf-8")
+                return 1, ""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            grey = lambda *v: run_golden.encode_png(len(v), 1, b"".join(bytes([x, x, x]) for x in v), 3)  # noqa: E731
+            (tmp / "a.png").write_bytes(grey(10, 20))
+            (tmp / "r.png").write_bytes(grey(11, 30))
+            over = {"status": "FAIL", "reason": "over-threshold", "flipMean": 0.1}
+            cases = [{"name": "a", "test": "a.png", "ref": str(tmp / "r.png"), **over}, {"name": "listed", **over},
+                     {"name": "b", "status": "PASS"}, {"name": "c", "status": "FAIL", "reason": "headless-failed"}]
+            device = Golden()
+            ag.OnDevice(device, tmp, tmp, ag.BACKENDS["gles-es300"]).without_one_step(
+                {"cases": cases}, {"listed": {"cause": "c", "maxFlip": 1}}, tmp)
+            self.assertEqual(list(device.images), ["a"])
+            self.assertEqual(run_golden.decode_png(device.images["a"][0]), run_golden.decode_png(grey(11, 20)))
+            self.assertEqual(len(device.pushed), 2)  # the manifest and the image
+        self.assertEqual([c.get("flipWithoutOneStep") for c in cases], [0.5, None, None, None])
 
     def test_a_case_on_the_emulators_driver(self):
         self.assertIsNone(self.render())

@@ -1,4 +1,45 @@
 {
-  "comment": "The OpenGL ES golden cases that are over their bound on the Android emulator (ANGLE on Mesa lavapipe) for a measured cause (plan F11 Task 10). scripts/ci/android_golden.py --backend gles-es300 / gles-es320 lets such a case pass only up to maxFlip, and fails when a listed case passes.",
-  "known": {}
+  "comment": "The OpenGL ES golden cases that are over their bound on the Android emulator (ANGLE on Mesa lavapipe) for a measured cause (plan F11 Task 10). scripts/ci/android_golden.py --backend gles-es300 / gles-es320 lets such a case pass only up to maxFlip (the measured mean FLIP, rounded up). ignoreOneStep instead: the whole difference is rounding, so the case keeps its threshold, and the mean FLIP without one-step differences is held against it, as in tests/golden/f12/lavapipe.json. A listed case that passes fails the run.",
+  "known": {
+    "ShGrid.gles_fl10_0": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
+    "ShGrid.gles_fl10_0_vs_d3d11": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
+    "cloud_glass_cloud.gles_fl10_0": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
+    "cloud_glass_cloud.gles_fl10_0_vs_d3d11": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
+    "many_10k.gles_fl10_0": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
+    "many_10k.gles_fl10_0_vs_d3d11": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
+    "sh3.gles_fl10_0": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
+    "sh3.gles_fl10_0_vs_d3d11": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
+    "triangle.gles": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.1 clear colour is 26 and not 25 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
+    "triangle.gles_vs_d3d11": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.1 clear colour is 26 and not 25 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    }
+  }
 }

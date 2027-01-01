@@ -18,8 +18,9 @@ that driver.
 
 The repository must have the same path on both systems (ROOT/repo of scripts/android_run.py): golden reads a manifest with paths.
 
-A case that fails is in tests/golden/f11/emulator.json (gles: emulator-gles.json) with its cause, or the run fails. The entry has the largest mean FLIP that the
-cause was found for ("maxFlip"); a case that passes although it is listed fails the run too, so an entry goes when its cause goes.
+A case that fails is in tests/golden/f11/emulator.json (gles: emulator-gles.json) with its cause, or the run fails. The entry has
+the largest mean FLIP that the cause was found for ("maxFlip"). For a rounding it has "ignoreOneStep" instead: the mean FLIP without
+the pixels that differ by one step of 255 is held against the case's own threshold, as in tests/golden/f12/lavapipe.json. A case that passes although it is listed fails the run too, so an entry goes when its cause goes.
 Prints one line `RESULT <json>` per phase, for logs: per case the status, mean FLIP, limit and, unless it passed, the SHA-256 of the
 image. With --host the listed cases run on this machine instead: with the emulator's own driver (VK_DRIVER_FILES) the same images
 come out if the driver is the cause, and not Android. Exit code: 0 as described, 1 not, 2 usage.
@@ -167,19 +168,24 @@ def shard(phases, k, n):
 
 
 def verdict(results, known, file_name):
-    """What the run says about one phase: (counts, problems). `known`: {case: {"cause", "maxFlip"}}."""
+    """What the run says about one phase: (counts, problems). `known`: {case: {"cause", "maxFlip" or "ignoreOneStep"}}."""
     counts, problems = {}, []
     for c in results["cases"]:
-        state, entry, flip = c["status"], known.get(c["name"]), c.get("flipMean")
+        state, entry, flip, rest = c["status"], known.get(c["name"]), c.get("flipMean"), c.get("flipWithoutOneStep")
+        if entry and entry.get("ignoreOneStep"):
+            value, limit = rest, c.get("thresholdFlip")
+        else:
+            value, limit = flip, entry and entry["maxFlip"]
         if state in ("PASS", "XFAIL"):
             if entry:
                 problems.append(f"{c['name']}: passes although it is in {file_name}: remove the entry")
         elif entry and c.get("reason") == "over-threshold" and not failed_probes(c) \
-                and isinstance(flip, (int, float)) and flip <= entry["maxFlip"]:
+                and isinstance(value, (int, float)) and value <= limit:
             state = "KNOWN"
         else:
-            problems.append(f"{c['name']}: {state} {c.get('reason') or ''} FLIP {flip} (limit {c.get('thresholdFlip')}), "
-                            f"{failed_probes(c)} probes failed, {c.get('detail') or ''}")
+            less = f" ({rest:.4f} without one-step differences)" if isinstance(rest, (int, float)) else ""
+            problems.append(f"{c['name']}: {state} {c.get('reason') or ''} FLIP {flip}{less} (limit {c.get('thresholdFlip')}), "
+                            f"{failed_probes(c)} probes failed, {(c.get('detail') or '')[-200:]}")
         counts[state] = counts.get(state, 0) + 1
     return counts, problems
 
@@ -234,6 +240,27 @@ class OnDevice:
         code, text = self.device.run(self.golden, cmd[1:], push=[cmd[cmd.index("--manifest") + 1]], pull=[out / "results.json"],
                                      timeout=1800)
         return subprocess.CompletedProcess(cmd, code, text, "")
+
+    def without_one_step(self, results, known, out):
+        """Gives every case over its threshold "flipWithoutOneStep": near 0, rounding is the whole difference. Not for an entry with
+        its own maxFlip."""
+        cases, folder = [], out / "one-step"
+        for c in results["cases"]:
+            if c["status"] == "FAIL" and c.get("reason") == "over-threshold" and "maxFlip" not in known.get(c["name"], {}):
+                test, ref = folder / f"{c['name']}.png", out / c["ref"]
+                folder.mkdir(exist_ok=True)
+                if run_golden.write_without_one_step(out / c["test"], ref, test) is not None:
+                    cases.append({"name": c["name"], "test": str(test), "ref": str(ref), "frameTimeMs": None})
+        if not cases:
+            return
+        manifest = folder / "manifest.json"
+        manifest.write_text(json.dumps({"phase": "f11", "cases": cases}), encoding="utf-8")
+        self.device.run(self.golden, ["batch", "--manifest", str(manifest), "--out", str(folder)],
+                        push=[manifest, *(Path(c["test"]) for c in cases)], pull=[folder / "results.json"], timeout=1800)
+        flips = {c["name"]: c["flipMean"] for c in json.loads((folder / "results.json").read_text(encoding="utf-8"))["cases"]}
+        for c in results["cases"]:
+            if c["name"] in flips:
+                c["flipWithoutOneStep"] = flips[c["name"]]
 
     def install(self):
         run_golden.find_exe = self.find_exe
@@ -341,6 +368,8 @@ def main(argv):
             problems.append(f"{phase}: run_golden ended with {code}")
             continue
         results = json.loads((out / "results.json").read_text(encoding="utf-8"))
+        if runner:
+            runner.without_one_step(results, known, out)
         counts, bad = verdict(results, known, backend.known_file.name)
         by_name = {c["name"]: c for c in cases}
         for i, text in enumerate(bad):
@@ -364,8 +393,11 @@ def main(argv):
     summary = f"android_golden: shard {o.shard}: {total}, {len(problems)} problem(s)"
     print(summary)
     where = "Linux" if o.host else "the emulator"
-    android_app.annotate("error" if problems else "notice", f"golden cases of {o.backend} on {where}", "\n".join(
-        [summary, *(["adapter: " + ", ".join(sorted(adapters))] if runner else []), *problems]))
+    title = f"golden cases of {o.backend} on {where}"
+    android_app.annotate("error" if problems else "notice", title, "\n".join(
+        [summary, *(["adapter: " + ", ".join(sorted(adapters))] if runner else []), *problems[:8]]))
+    for i in range(8, len(problems), 8):  # one annotation holds 4096 characters, one step shows 10 of them
+        android_app.annotate("error", title, "\n".join(problems[i:i + 8]))
     for i in range(0, len(images), 40):
         android_app.annotate("notice", f"images of the known cases on {where}", "\n".join(images[i:i + 40]))
     return 1 if problems else 0
