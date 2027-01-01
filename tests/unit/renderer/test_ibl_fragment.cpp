@@ -134,6 +134,40 @@ void comparePaths(const std::string& name, const ibl::Panorama& pano, const ibl:
     b.end(gpu);
 }
 
+// Another colour in every direction and a sun of 60, so that a wrong face, a turned face or a wrong mip shows. The sun has a soft
+// edge: a GPU filters with weights of 8 bits, so a step of 60 between two texels alone gives 60 / 512 (measured with a hard edge:
+// 0.088 at level 0 of the GGX cube, WebGL2 on an RTX 3070 Ti).
+ibl::Panorama syntheticHdr() {
+    ibl::Panorama pano;
+    pano.width = 128;
+    pano.height = 64;
+    for (uint32_t y = 0; y < pano.height; ++y) {
+        for (uint32_t x = 0; x < pano.width; ++x) {
+            const float phi = (float(x) + 0.5f) / float(pano.width) * 6.2831853f, v = (float(y) + 0.5f) / float(pano.height);
+            const float dx = float(x) - 90.0f, dy = float(y) - 20.0f, sun = std::exp(-(dx * dx + dy * dy) / 72.0f);
+            pano.rgb.push_back(60.0f * sun + 1.0f + std::cos(phi));
+            pano.rgb.push_back(50.0f * sun + 1.0f + std::sin(phi) * v);
+            pano.rgb.push_back(40.0f * sun + 4.0f * v * v);
+        }
+    }
+    return pano;
+}
+
+void compareTables(const ibl::Panorama& pano, const ibl::Params& p) {
+    Bench b;
+    ibl::LutTexels luts;
+    ibl::GpuIbl gpu = must(ibl::buildGpu(*b.dev, u8(ENG_TEST_SHADER_LIB_DIR), pano, p, true, true, &luts));
+    Diff ggx, charlie;
+    compare(ggx, b.texels(gpu.lut, 0, 0), ibl::sampleGGXLut(p));
+    compare(charlie, b.texels(gpu.charlieLut, 0, 0), ibl::sampleCharlieLut(p));
+    MESSAGE("GGX worst " << ggx.worst * 255.0 << " / 255, Charlie worst " << charlie.worst * 255.0 << " / 255");
+    CHECK(ggx.worst <= kTexel);
+    CHECK(charlie.worst <= kTexel);
+    CHECK(luts.ggx == b.texels(gpu.lut, 0, 0)); // what uploadIblLut merges
+    CHECK(luts.charlie == b.texels(gpu.charlieLut, 0, 0));
+    b.end(gpu);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -220,22 +254,21 @@ TEST_CASE("a constant environment is constant on every face and mip") {
 }
 
 TEST_CASE("a synthetic HDR environment: the passes give what the CPU path gives") {
-    // Another colour in every direction and a sun of 60, so that a wrong face, a turned face or a wrong mip shows. The sun has a soft
-    // edge: a GPU filters with weights of 8 bits, so a step of 60 between two texels alone gives 60 / 512 (measured with a hard edge:
-    // 0.088 at level 0 of the GGX cube, WebGL2 on an RTX 3070 Ti).
-    ibl::Panorama pano;
-    pano.width = 128;
-    pano.height = 64;
-    for (uint32_t y = 0; y < pano.height; ++y) {
-        for (uint32_t x = 0; x < pano.width; ++x) {
-            const float phi = (float(x) + 0.5f) / float(pano.width) * 6.2831853f, v = (float(y) + 0.5f) / float(pano.height);
-            const float dx = float(x) - 90.0f, dy = float(y) - 20.0f, sun = std::exp(-(dx * dx + dy * dy) / 72.0f);
-            pano.rgb.push_back(60.0f * sun + 1.0f + std::cos(phi));
-            pano.rgb.push_back(50.0f * sun + 1.0f + std::sin(phi) * v);
-            pano.rgb.push_back(40.0f * sun + 4.0f * v * v);
-        }
-    }
-    comparePaths("synthetic", pano, smallParams());
+    comparePaths("synthetic", syntheticHdr(), smallParams());
+}
+
+// The sizes of smallParams() need one draw per target. Here a face of the Lambertian cube takes two, of 43 and 21 rows, and a table
+// two of 64: a row that is missing, drawn twice or in the wrong place shows at the edge of a band.
+TEST_CASE("targets that are drawn in several bands: the passes give what the CPU path gives") {
+    ibl::Params p = smallParams();
+    p.lambertianSampleCount = 6000;
+    p.lutResolution = 128;
+    p.lutSampleCount = 2048;
+    REQUIRE(ibl::filterBands(p.textureSize, p.lambertianSampleCount).size() == 2);
+    REQUIRE(ibl::filterBands(p.lutResolution, p.lutSampleCount).size() == 2);
+    const ibl::Panorama pano = syntheticHdr();
+    comparePaths("synthetic, several bands", pano, p);
+    compareTables(pano, p);
 }
 
 TEST_CASE("the default environment: the passes give what the CPU path gives") {
@@ -244,21 +277,9 @@ TEST_CASE("the default environment: the passes give what the CPU path gives") {
 }
 
 TEST_CASE("the tables of the passes and of the CPU path are equal") {
-    const ibl::Params p = smallParams();
     ibl::Panorama pano;
     pano.width = 2;
     pano.height = 1;
     pano.rgb.assign(6, 1.0f);
-    Bench b;
-    ibl::LutTexels luts;
-    ibl::GpuIbl gpu = must(ibl::buildGpu(*b.dev, u8(ENG_TEST_SHADER_LIB_DIR), pano, p, true, true, &luts));
-    Diff ggx, charlie;
-    compare(ggx, b.texels(gpu.lut, 0, 0), ibl::sampleGGXLut(p));
-    compare(charlie, b.texels(gpu.charlieLut, 0, 0), ibl::sampleCharlieLut(p));
-    MESSAGE("GGX worst " << ggx.worst * 255.0 << " / 255, Charlie worst " << charlie.worst * 255.0 << " / 255");
-    CHECK(ggx.worst <= kTexel);
-    CHECK(charlie.worst <= kTexel);
-    CHECK(luts.ggx == b.texels(gpu.lut, 0, 0)); // what uploadIblLut merges
-    CHECK(luts.charlie == b.texels(gpu.charlieLut, 0, 0));
-    b.end(gpu);
+    compareTables(pano, smallParams());
 }
