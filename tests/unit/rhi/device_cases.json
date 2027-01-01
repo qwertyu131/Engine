@@ -4,16 +4,19 @@
     "ColorAttachment arrayLayer / mipLevel render into one cube subresource; readbackSubresource returns it",
     "D32 depth texture: depth-only pass, then sampled by the next pass, three times in one frame",
     "DeviceCaps: measured values are consistent with the backend and tier",
+    "KTX2 on a device without BC: ASTC 4x4, then ETC2, then RGBA8, each close to the uncompressed transcode",
     "KTX2: sRGB DFD -> BC7_SRGB, linear -> BC7_UNORM; a mip level reads back as the CPU decode",
     "Plan F6 Task 2 review: a Nearest sampler with maxAnisotropy > 1 filters linearly (D3D11_FILTER_ANISOTROPIC)",
     "R8_UNORM and RG16_FLOAT render, upload and read back",
     "Review Focus 3: TextureLinearInterpolationTest emissive midpoint = 0.5 linear (sRGB decode before filtering)",
     "Review Focus 3: crafted colour-space probe passes with the use's view, the swapped view fails it",
+    "Vulkan: a version cap other than 11, 12, 13 is Error{2}",
     "builtin:pbr-spheres 256x256: background, unlit row, sun probe, validation clean",
     "builtin:textured-cube 128x128 UNORM target: sampling decodes sRGB (linear values written)",
     "builtin:textured-cube 128x128 sRGB target, CullMode::Back: the same face-centre probes",
     "builtin:textured-cube 128x128 sRGB target: face centres, depth probe, background, validation clean",
     "builtin:textured-cube twice on one device: resources are released and re-created cleanly",
+    "builtin:textured-cube: Vulkan 1.1 with render passes gives the bytes of dynamic rendering",
     "builtin:triangle 64x64: corner colours, clear colour, validation clean",
     "compute errors: a dispatch without a compute pipeline is skipped and reported, exit 4",
     "compute errors: a dispatch without its bind group after any setPipeline (compute, graphics, the same compute pipeline) is skipped and reported, exit 4",
@@ -31,15 +34,20 @@
     "generateMips: createTexture refuses GenerateMips without RenderTarget | Sampled or without mipGen",
     "gpuFrameMs: 0 before the first frame, then > 0 and at most the wall time of the frame",
     "negative: draw without setPipeline -> exit 4 with a VUID message",
+    "point list: each point covers the one pixel that it is in",
     "premultiplied blending: (0.25, 0, 0, 0.5) over (0, 1, 0, 1) = (64, 128, 0, 255)",
     "readbackSubresource of an uploaded RGBA16_FLOAT texture returns its bytes; bad arguments are refused",
     "stale handle bookkeeping: destroy then create reuses the slot with a new generation",
-    "updateBuffer contract: outside a frame, a non-dynamic buffer and an oversized update give Error{2}"
+    "updateBuffer contract: outside a frame, a non-dynamic buffer and an oversized update give Error{2}",
+    "without validation no object gets a debug name: VK_EXT_debug_utils is not enabled then"
   ],
   "notOnMetal": {
     "compute: a draw's vertex stage reads what a dispatch wrote in the same frame, 10 frames, 2 in flight": "uses a Win32 window; the case \"metal: a draw's vertex stage reads...\" does the same with a CAMetalLayer",
     "createSwapchain looks at SwapchainDesc::windowSystem": "VkSurface; unit.rhi.metal_swapchain has the case of a layer",
     "createSwapchain: a failed vkCreateWin32SurfaceKHR is a Vulkan error like any other": "VkSurface; unit.rhi.metal_swapchain has the wrong arguments of a layer",
-    "negative: draw without setPipeline -> exit 4 with a VUID message": "the text of a VUID; the case \"metal: draws without a pipeline, ...\" is the counterpart"
+    "negative: draw without setPipeline -> exit 4 with a VUID message": "the text of a VUID; the case \"metal: draws without a pipeline, ...\" is the counterpart",
+    "Vulkan: a version cap other than 11, 12, 13 is Error{2}": "the version of a Vulkan device",
+    "builtin:textured-cube: Vulkan 1.1 with render passes gives the bytes of dynamic rendering": "the render passes of Vulkan 1.1",
+    "without validation no object gets a debug name: VK_EXT_debug_utils is not enabled then": "an extension of Vulkan"
   }
 }
