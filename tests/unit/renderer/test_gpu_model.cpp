@@ -45,6 +45,7 @@ public:
     explicit RecordingDevice(rhi::Backend backend = rhi::Backend::Vulkan) {
         caps_.backend = backend;
         caps_.tier = backend == rhi::Backend::Vulkan ? 2 : 1;
+        caps_.maxBindingsPerStage.texture = 128;
         caps_.maxBindingsPerStage.sampler = 16;
         caps_.maxSamplerAnisotropy = 16;
     }
