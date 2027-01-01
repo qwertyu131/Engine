@@ -134,11 +134,16 @@ def gles_shard(backend, phases, k, n):
 
 
 def write_partners(phase, mirror, folder):
-    """The accepted images of the partners, as a finished run of the phase would leave them in `folder`."""
+    """The accepted images of the partners, as a finished run of the phase would leave them in `folder`; the files outside it."""
     images = accepted_images(phase, run_golden.load_manifest(run_golden.manifest_path(run_golden.GOLDEN_DIR, phase))["cases"])
     (folder / "render").mkdir(parents=True, exist_ok=True)
-    for name in mirror.partners:
-        shutil.copyfile(images[name], folder / "render" / f"{name}.png")
+    outside = []
+    for name, case in mirror.partners.items():
+        file = run_golden.case_output(case, folder)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(images[name], file)
+        outside += [file] if "out" in case else []
+    return outside
 
 
 def groups(cases):
@@ -349,14 +354,13 @@ def main(argv):
     if o.host:
         cases_of = listed(cases_of, known)
     else:
-        for p, m in mirrors.items():
-            write_partners(p, m, o.out / "fl10_0" / p)
+        outside = [f for p, m in mirrors.items() for f in write_partners(p, m, o.out / "partners" / p)]
         try:
             device = android_run.Device(android_run.find_adb())
             push_inputs(device, cases_of)
             device.push(o.shader_dir)
-            if mirrors:
-                device.push(o.out / "fl10_0")
+            for f in [o.out / "partners", *outside] if mirrors else []:
+                device.push(f)
         except android_run.RunError as e:
             print(f"android_golden: {e}", file=sys.stderr)
             android_app.annotate("error", "android_golden.py failed", str(e))
@@ -371,7 +375,7 @@ def main(argv):
             runner.adapters.clear()
         code = run_golden.run(SimpleNamespace(build_dir=str(o.build), config="Debug", phase=phase, out_dir=str(out), jobs=o.jobs,
                                               mirror="gles" if mirrors else None,
-                                              partner_dir=str(o.out / "fl10_0" / phase) if mirrors else None))
+                                              partner_dir=str(o.out / "partners" / phase) if mirrors else None))
         if code not in (0, 1):
             problems.append(f"{phase}: run_golden ended with {code}")
             continue

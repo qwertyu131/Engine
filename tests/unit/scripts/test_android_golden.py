@@ -4,6 +4,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(REPO / "scripts"), str(REPO / "scripts" / "ci")]
@@ -90,6 +92,14 @@ class GlesTest(unittest.TestCase):
                     for m in part.values():
                         self.assertEqual({c["compareWith"] for c in m.cases if "compareWith" in c}, set(m.partners))
 
+    def test_a_partner_with_its_own_path_goes_there(self):
+        case = {"name": "a.d3d11.utf8-out", "backend": "d3d11", "out": "build/f2/a b/c.png"}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(run_golden, "REPO", Path(tmp) / "repo"), \
+                mock.patch.object(ag, "accepted_images", lambda *_: {case["name"]: run_golden.GOLDEN_DIR / "ref/f02/textured-cube.png"}):
+            files = ag.write_partners("f02", SimpleNamespace(partners={case["name"]: case}), Path(tmp) / "out")
+            self.assertEqual(files, [(Path(tmp) / "repo" / case["out"]).resolve()])
+            self.assertTrue(files[0].is_file())
+
     def test_the_partners_are_the_accepted_images(self):
         for backend, least in (("gles-es300", 91), ("gles-es320", 40)):
             number = 0
@@ -100,7 +110,7 @@ class GlesTest(unittest.TestCase):
                     for name in m.partners:
                         number += 1
                         with self.subTest(name):
-                            self.assertEqual(run_golden.file_sha256(Path(tmp) / phase / "render" / f"{name}.png"), accepted[name])
+                            self.assertEqual(run_golden.file_sha256(run_golden.case_output(m.partners[name], Path(tmp) / phase)), accepted[name])
                     if backend == "gles-es300":  # every case of feature level 10_0 has its accepted image in the repository
                         self.assertEqual(len(m.partners), sum("backend" in c for c in m.cases))
             self.assertGreaterEqual(number, least)
