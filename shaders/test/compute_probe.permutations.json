@@ -1,5 +1,5 @@
 {
-  "comment": "Portability probe of the splat sort (plan F6b Task 2, tests/unit/rhi/test_compute.cpp): precise scalar float code and groupshared atomics. spirv and dxbc are measured at run time; dxil is compiled and validated; msl is PENDING-CI. NO_PRECISE (plan F10 Task 12b): WGSL has no `precise`, shaders/common/exact.hlsli.",
+  "comment": "Portability probe of the splat sort (plan F6b Task 2, tests/unit/rhi/test_compute.cpp): precise scalar float code and groupshared atomics. spirv and dxbc are measured at run time; dxil is compiled and validated; msl is PENDING-CI. NO_PRECISE (plan F10 Task 12b): WGSL has no `precise`, and ANGLE can crash on it, shaders/common/exact.hlsli.",
   "source": "shaders/test/compute_probe.hlsl",
   "entries": [
     { "entry": "CSDistance", "stage": "cs" },
@@ -7,7 +7,7 @@
   ],
   "axes": {},
   "targetDefines": [
-    { "targets": ["wgsl"], "define": "NO_PRECISE=1" }
+    { "targets": ["wgsl", "glsl-es320"], "define": "NO_PRECISE=1" }
   ],
   "targets": {
     "spirv": { "backend": "Vulkan" },

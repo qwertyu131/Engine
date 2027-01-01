@@ -359,27 +359,16 @@ TEST_CASE("the compiled prepare keeps `precise`: SPIR-V NoContraction, dxbc with
         MESSAGE("DXIL is not disassembled");
         return;
     }
-    if (g_backend == Backend::WebGPU) {
-        // WGSL has no `precise`: shaders/common/exact.hlsli hides each result behind an XOR with a zero that the compiler of
-        // the browser cannot know. Every operation of the key but the last addition, which nothing can be fused with.
+    if (g_backend == Backend::WebGPU || g_backend == Backend::GLES) {
+        // WGSL has no `precise`, and the ANGLE of Android 15 crashed on it (plan F11 Task 9): shaders/common/exact.hlsli hides
+        // each result behind an XOR with a zero that the compiler of the driver cannot know. Every operation of the key but the last addition, which nothing can be fused with.
         const std::string s(blob.code.begin(), blob.code.end());
         size_t hidden = 0;
         for (size_t at = s.find(") ^ "); at != std::string::npos; at = s.find(") ^ ", at + 1)) {
             ++hidden;
         }
         CHECK(hidden >= kMul + kAdd - 1);
-        return;
-    }
-    if (g_backend == Backend::GLES) { // each operation of the key has a `precise` variable of its own
-        const std::string s(blob.code.begin(), blob.code.end());
-        size_t mul = 0, add = 0;
-        for (size_t at = s.find("precise float "); at != std::string::npos; at = s.find("precise float ", at + 1)) {
-            const std::string line = s.substr(at, s.find('\n', at) - at);
-            mul += line.find(" * ") != std::string::npos;
-            add += line.find(" + ") != std::string::npos || line.find(" - ") != std::string::npos;
-        }
-        CHECK(mul >= kMul);
-        CHECK(add >= kAdd);
+        CHECK(s.find("precise") == std::string::npos);
         return;
     }
 #ifdef _WIN32

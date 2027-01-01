@@ -36,26 +36,26 @@ float4 instanceRow(uint instance, uint row)
 
 float keyAxis(float4 row, float3 p, float camera)
 {
-    precise float a = EXACT(row.x * p.x);
-    precise float b = EXACT(row.y * p.y);
-    precise float c = EXACT(row.z * p.z);
-    precise float ab = EXACT(a + b);
-    precise float abc = EXACT(ab + c);
-    precise float w = EXACT(abc + row.w);
-    precise float d = EXACT(w - camera);
+    PRECISE float a = EXACT(row.x * p.x);
+    PRECISE float b = EXACT(row.y * p.y);
+    PRECISE float c = EXACT(row.z * p.z);
+    PRECISE float ab = EXACT(a + b);
+    PRECISE float abc = EXACT(ab + c);
+    PRECISE float w = EXACT(abc + row.w);
+    PRECISE float d = EXACT(w - camera);
     return d;
 }
 
 uint splatKey(uint instance, float3 p)
 {
-    precise float dx = keyAxis(instanceRow(instance, 0u), p, keyCamera.x);
-    precise float dy = keyAxis(instanceRow(instance, 1u), p, keyCamera.y);
-    precise float dz = keyAxis(instanceRow(instance, 2u), p, keyCamera.z);
-    precise float xx = EXACT(dx * dx);
-    precise float yy = EXACT(dy * dy);
-    precise float zz = EXACT(dz * dz);
-    precise float xy = EXACT(xx + yy);
-    precise float d2 = xy + zz;
+    PRECISE float dx = keyAxis(instanceRow(instance, 0u), p, keyCamera.x);
+    PRECISE float dy = keyAxis(instanceRow(instance, 1u), p, keyCamera.y);
+    PRECISE float dz = keyAxis(instanceRow(instance, 2u), p, keyCamera.z);
+    PRECISE float xx = EXACT(dx * dx);
+    PRECISE float yy = EXACT(dy * dy);
+    PRECISE float zz = EXACT(dz * dz);
+    PRECISE float xy = EXACT(xx + yy);
+    PRECISE float d2 = xy + zz;
     const uint bits = asuint(d2);
     if ((bits & 0x7F800000u) == 0x7F800000u) // not finite
     {

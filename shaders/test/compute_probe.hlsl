@@ -19,12 +19,12 @@ RWStructuredBuffer<uint> probeOutput : register(u2, space3);
 
 float worldAxis(float4 row, float3 p)
 {
-    precise float a = EXACT(row.x * p.x);
-    precise float b = EXACT(row.y * p.y);
-    precise float c = EXACT(row.z * p.z);
-    precise float ab = EXACT(a + b);
-    precise float abc = EXACT(ab + c);
-    precise float w = EXACT(abc + row.w);
+    PRECISE float a = EXACT(row.x * p.x);
+    PRECISE float b = EXACT(row.y * p.y);
+    PRECISE float c = EXACT(row.z * p.z);
+    PRECISE float ab = EXACT(a + b);
+    PRECISE float abc = EXACT(ab + c);
+    PRECISE float w = EXACT(abc + row.w);
     return w;
 }
 
@@ -36,14 +36,14 @@ void CSDistance(uint3 id : SV_DispatchThreadID)
     {
         const float3 p = probeInput[i].xyz;
         const uint m = (i & 3u) * 3u;
-        precise float dx = EXACT(worldAxis(probeRows[m + 0u], p) - probeCamera.x);
-        precise float dy = EXACT(worldAxis(probeRows[m + 1u], p) - probeCamera.y);
-        precise float dz = EXACT(worldAxis(probeRows[m + 2u], p) - probeCamera.z);
-        precise float xx = EXACT(dx * dx);
-        precise float yy = EXACT(dy * dy);
-        precise float zz = EXACT(dz * dz);
-        precise float xy = EXACT(xx + yy);
-        precise float d2 = xy + zz;
+        PRECISE float dx = EXACT(worldAxis(probeRows[m + 0u], p) - probeCamera.x);
+        PRECISE float dy = EXACT(worldAxis(probeRows[m + 1u], p) - probeCamera.y);
+        PRECISE float dz = EXACT(worldAxis(probeRows[m + 2u], p) - probeCamera.z);
+        PRECISE float xx = EXACT(dx * dx);
+        PRECISE float yy = EXACT(dy * dy);
+        PRECISE float zz = EXACT(dz * dz);
+        PRECISE float xy = EXACT(xx + yy);
+        PRECISE float d2 = xy + zz;
         probeOutput[i] = asuint(d2);
     }
 }

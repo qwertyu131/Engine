@@ -150,12 +150,12 @@ class MatrixTest(unittest.TestCase):
                 self.assertEqual(cs.target_defines(perms, target, {}), {"SINGLE_LIGHTING_COPY": "1"} if web else {})
 
     def test_a_target_define_without_axes_is_for_every_key_of_the_target(self) -> None:
-        # Plan F10 Task 12b: WGSL has no `precise` (shaders/common/exact.hlsli).
+        # Plan F10 Task 12b, F11 Task 9: WGSL has no `precise`, and ANGLE can crash on it (shaders/common/exact.hlsli).
         for name in ("test/compute_probe", "splat/prepare"):
             perms = cs.load_permutations(REPO / "shaders" / f"{name}.permutations.json")
             for target in perms["targets"]:
                 with self.subTest(shader=name, target=target):
-                    self.assertEqual(cs.target_defines(perms, target, {}), {"NO_PRECISE": "1"} if target == "wgsl" else {})
+                    self.assertEqual(cs.target_defines(perms, target, {}), {"NO_PRECISE": "1"} if target in ("wgsl", "glsl-es320") else {})
 
     def test_target_defines_are_checked(self) -> None:
         perms = json.loads(PERMS.read_text(encoding="utf-8"))
