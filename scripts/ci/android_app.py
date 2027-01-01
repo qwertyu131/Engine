@@ -402,6 +402,7 @@ class Phone:
             way = hidden_by(panel_layout(self.log()), targets, name, self.dpi())
             if not way:
                 break
+            way = max(way, 120 * self.dpi() // 160) if way > 0 else min(way, -120 * self.dpi() // 160)  # a shorter one is a tap
             px, py = targets["section"][0] + targets["section"][2] // 2, targets["section"][1] + targets["section"][3] + 24
             bottom = panel_layout(self.log())[4] - 48 * self.dpi() // 160 - 24
             ends = (bottom, max(py, bottom - way)) if way > 0 else (py, min(bottom, py - way))

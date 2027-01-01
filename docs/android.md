@@ -5,7 +5,8 @@ Vulkan, or with OpenGL ES 3.0 to 3.2 where Vulkan does not start.
 
 **No Android phone was used.** Everything below was checked on Google's emulator (Android 15, the app
 also on Android 10), whose GPU is Mesa's CPU driver.
-Frame rates, the drivers of real phones, heat and the cost of a rotated screen are not verified.
+Frame rates, the drivers of real phones, heat and the cost of a rotated screen are not verified, nor is any sound: the emulator runs
+without sound and without a microphone.
 
 ## Build
 
@@ -32,13 +33,20 @@ The presets `android-gles` and `android-gles-x64` build only OpenGL ES. A Linux 
 back to the start view. The button "Open" shows a `.glb` file of the device; other apps can hand one over ("Open with").
 
 The button "Panel" opens the panels of the desktop viewer for fingers, one section at a time: Asset, Scalability, Lights,
-Animation (if there is one), Material, Frame, Capabilities, Device, and Splats or Interact for a model that has them. Everything to tap has at
+Animation (if there is one), Material, Frame, Capabilities, Device, Splats or Interact for a model that has them, and Audio. Everything to tap has at
 least 48 dp. In a window of 600 dp or more the panel lies beside the image, else under it, never over it. It follows a turned
 screen, split screen, a fold and another density without a restart.
 
 The first start sets the scalability groups to Medium, or to Low on a tier 0 device; "Save" in the section Scalability keeps other
 choices. The app takes the first backend of the build that starts, Vulkan before OpenGL ES; if that is not the first one, the
 reason is in the log and in the panel. A file that cannot be shown leaves the model on the screen, and the reason stays in the panel.
+
+The section Audio starts the sound system when it is opened for the first time, not before. It plays a computed
+test sound at the model and up to a minute of what the microphone recorded, and it switches HRTF, echo cancellation, noise suppression
+and gain control. `RECORD_AUDIO` is the app's only
+permission. It is asked for when the user taps "Start the microphone", and everything else works without it. While the
+microphone is open a mark stays on the image, with the panel closed too. In the background the app is silent, and the microphone is
+closed for good: it opens again only by another tap. How a program of your own does this is in [audio.md](audio.md).
 
 `scripts/build_apk.py` packs it with the tools of the SDK and a JDK, without Gradle; its help text has every option.
 
@@ -74,8 +82,8 @@ A host of its own passes its `android_app*` as `WindowDesc::nativeApp`, and give
 
 | Workflow | When | What |
 |---|---|---|
-| `android.yml` | changes of code or tests on `lane/f11-*` | both builds, the CPU tests on Linux servers |
-| `android-emulator.yml` | changes of engine, app or shaders | the app on Android 15 and 10 (start, touch, panel, open, from another app, home, rotate, a tablet's screen, reopen) and 12 render cases |
+| `android.yml` | changes of code or tests on `lane/f11-*` and `lane/f17-*` | both builds, the CPU tests on Linux servers |
+| `android-emulator.yml` | changes of engine, app or shaders | the app on Android 15 and 10 (start, touch, panel, audio with a refused microphone, open, from another app, home, rotate, a tablet's screen, reopen), 12 render cases and the tests of the audio library |
 | `android-gpu.yml` | a commit with `[ci android-gpu]` in its message | every GPU test and golden case, Vulkan and OpenGL ES 3.0 and 3.2 |
 | `android-gpu.yml` | a commit with `[ci android-gles]` in its message | the same, only OpenGL ES |
 
