@@ -101,7 +101,7 @@ class MetalTest(unittest.TestCase):
         other = {k: o["ref"] for k, o in RULES["overrides"].items() if "ref" in o}
         self.assertEqual(other, {"f08:sg.0.vulkan": "../f12/anisotropy/sg.0.vulkan.a1.png",
                                  **{f"f08:sg.{n}.vulkan": f"../ref/f08/sg.{n}.png" for n in range(1, 5)}})
-        cases = {c["name"]: c for c in gl.vulkan_cases("f08")}
+        cases = {c["name"]: c for c in gl.backend_cases("f08", "vulkan")}
         for n in range(5):
             self.assertEqual(cases[f"sg.{n}.vulkan"]["ref"], f"../ref/f08/sg.{n}.vulkan.png")
         self.assertEqual({k: o["cvars"] for k, o in RULES["overrides"].items() if "cvars" in o},

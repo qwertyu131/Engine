@@ -51,7 +51,7 @@ class TriggerTest(unittest.TestCase):
 
 class JobTest(unittest.TestCase):
     def test_the_jobs(self):
-        self.assertEqual(re.findall(r"^  ([\w-]+):$", block(CODE, "jobs", 0), re.M), ["window", "build", "golden"])
+        self.assertEqual(re.findall(r"^  ([\w-]+):$", block(CODE, "jobs", 0), re.M), ["window", "build", "audio", "golden"])
 
     def test_the_full_golden_set_runs_on_main_on_gate_branches_and_on_demand(self):
         condition = re.search(r"fromJSON\(\((.*)\)\n", block(CODE, "golden", 2)).group(1)

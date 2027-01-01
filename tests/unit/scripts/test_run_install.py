@@ -76,7 +76,7 @@ class InstallChecks(unittest.TestCase):
         self.assertEqual(self.ri.expected_files(REPO, entries, {"ENG_AUDIO_OPUS"}), off)
         some = self.ri.expected_files(REPO, entries, {"ENG_AUDIO"})
         self.assertEqual(some - off, {"lib/engine_audio.lib", "licenses/b.txt"} | {
-            f"include/engine/audio/{h}.h" for h in ("Audio", "Capture", "SceneAudio", "Types", "Version")})
+            f"include/engine/audio/{h}.h" for h in ("Android", "Audio", "Capture", "SceneAudio", "Types", "Version")})
         self.assertEqual(self.ri.expected_files(REPO, entries, {"ENG_AUDIO", "ENG_AUDIO_OPUS"}) - some, {"licenses/c.txt"})
         voice = dict(audio, name="d", declares=["d"], libs=["libd"], option="ENG_AUDIO_VOICE") # Task 16
         self.assertEqual(self.ri.license_errors([*entries, voice], ["a", "b", "c", "d"]), [])
