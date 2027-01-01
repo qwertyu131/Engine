@@ -6,6 +6,7 @@ headless.cli.bench_gpu_vulkan
 headless.cli.time_huge
 headless.cli.animations_bad_index
 headless.cli.frames_time_step
+headless.cli.frames_gltf_camera
 headless.cli.time_negative_equals_zero
 headless.cli.gltf_camera_ortho
 headless.cli.gltf_camera_bad_index
