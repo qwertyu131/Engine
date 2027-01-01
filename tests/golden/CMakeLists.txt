@@ -516,3 +516,18 @@ if(ENG_RHI_GLES AND NOT EMSCRIPTEN)
         endif()
     endforeach()
 endif()
+
+# Plan F10 Task 17: the native mirrors of phase f02, with the d3d11 renders as partners (scripts/run_golden.py, "Web mirrors").
+# The other phases and the mirrors in Firefox take hours: docs/web.md has the commands.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+foreach(t "gles|${ENG_RHI_GLES}" "webgpu|${ENG_RHI_WEBGPU}")
+    string(REGEX MATCH "^([a-z]+)[|](.*)$" _ "${t}")
+    if(CMAKE_MATCH_2 AND ENG_RHI_D3D11 AND NOT EMSCRIPTEN)
+        set(name golden.mirror.${CMAKE_MATCH_1}_f02)
+        add_test(NAME ${name}
+            COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/run_golden.py --phase f02 --mirror ${CMAKE_MATCH_1}
+                    --runner native --build-dir ${CMAKE_BINARY_DIR} --config $<CONFIG>
+                    --out-dir ${CMAKE_CURRENT_BINARY_DIR}/mirror_${CMAKE_MATCH_1}_f02)
+        set_tests_properties(${name} PROPERTIES TIMEOUT 600 SKIP_REGULAR_EXPRESSION "${ENG_BACKEND_ABSENT_SKIP_REGEX}")
+    endif()
+endforeach()

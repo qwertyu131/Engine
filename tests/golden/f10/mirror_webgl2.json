@@ -1,5 +1,5 @@
 {
-  "comment": "Plan F10 Task 15: the webgl2 mirror of the cases with d3d11FeatureLevel 10_0, rendered in Firefox (scripts/run_golden.py --mirror webgl2). f02, f03 and f06n have no such case.",
+  "comment": "Plan F10 Tasks 15 and 17: the webgl2 mirror of the cases with d3d11FeatureLevel 10_0, rendered in Firefox (scripts/run_golden.py --mirror webgl2). f02, f03 and f06n have no such case.",
   "phase": "f10",
   "backend": "webgl2",
   "phases": [
@@ -12,8 +12,8 @@
   ],
   "consistency": {
     "d3d11": {
-      "thresholdFlip": 0.02,
-      "thresholdReason": "consistency of webgl2 (T0) with the d3d11 FL10_0 render (T0) of the same case: starting bound (plan F10 Task 17: measured over all cases, then frozen with the reason)"
+      "thresholdFlip": 0.005,
+      "thresholdReason": "webgl2 (Firefox, T0) against the d3d11 FL10_0 render of the same case, frozen in plan F10 Task 17: over 91 pairs (RTX 3070 Ti) the largest mean FLIP 0.0018 (deform.RecursiveSkeletons); at most 3 % of the pixels of an image differ, nearly all by one step of 255, and 3 pixels of one image by more than 8. The bound is a third of the smallest mean FLIP of a wrong texture channel or unit (0.015, plan F10 Task 14)"
     }
   },
   "overrides": {}

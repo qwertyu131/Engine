@@ -233,8 +233,18 @@ python scripts/run_medium.py --timeout 7200 --temp build/f10/tmp -- python scrip
 
 `--mirror webgpu` and `--mirror webgl2` render the cases of a phase with `headless` of the web build (`--web-build-dir`, default
 `build/web-<backend>`) and compare each with the accepted D3D11 render of the host build. The rules are in the docstring of
-`scripts/run_golden.py`, "Web mirrors"; the bounds are in `tests/golden/f10/mirror_<backend>.json`. f02 passes with
-`webgpu`; the other phases wait for plan F10 Tasks 14 and 17, and `webgl2` too (its bounds: Task 17).
+`scripts/run_golden.py`, "Web mirrors"; the bounds are in `tests/golden/f10/mirror_<backend>.json`. `--mirror gles` does the same natively
+with OpenGL ES 3.2. The normal run of the phase comes first: `--partner-dir` is its output directory.
+
+| Mirror | Phases | Cases / pairs | Largest mean FLIP against D3D11 | Time (RTX 3070 Ti, loaded machine) |
+|---|---|---|---|---|
+| `webgpu` | f02 f03 f04 f05 f06 f06b f06n f08 f16 | 438 / 421 | 0.0013 (FL11) | 85 min |
+| `webgl2` | f04 f05 f06 f06b f08 f16 | 91 / 91 | 0.0018 (FL10_0) | 29 min |
+| `gles` | f02 f03 f04 f05 f06 f06b f06n f08 | 413 / 403 | 0.0005 (FL11) | 57 min, `--jobs 2` |
+
+The bound is 0.005 for all three; each reference image keeps the bound of its case. `render_hashes.<backend>.<phase>.txt` holds the hash of each
+image. **Another Firefox version, mode, adapter or graphics driver** is another identity (for `gles`: another adapter or
+`--config`): then the run prints "hash baseline not compared" and the bounds decide. Write the files again with `--update-hashes` (in Firefox only for `webgpu`), in a commit that says why.
 
 `tools/webtest/webheadless.mjs` is the program behind it. It takes the arguments of `headless`, writes the same files and has the
 same exit codes:

@@ -170,6 +170,10 @@ class DerivationTest(WebMirrorFixture):
         want = {"webgpu": [4, 96, 59, 13, 117, 55, 37, 25, 32], "gles": [4, 96, 59, 13, 117, 55, 37, None, 32],
                 "webgl2": [None, None, 32, 1, 32, 4, None, 2, 20]}
         for backend, counts in want.items():
+            cfg = json.loads((rg.GOLDEN_DIR / "f10" / f"mirror_{backend}.json").read_text(encoding="utf-8"))
+            # Plan F10 Task 17: the frozen bound. No case needed an override.
+            self.assertEqual((cfg["consistency"]["d3d11"]["thresholdFlip"], cfg["overrides"]), (0.005, {}))
+            self.assertRegex(cfg["consistency"]["d3d11"]["thresholdReason"], r"largest mean FLIP 0\.00\d+")
             for phase, count in zip(PHASES, counts):
                 with self.subTest(backend=backend, phase=phase):
                     if count is None:
@@ -291,6 +295,24 @@ class FirefoxRunTest(WebMirrorFixture):
         self.assertEqual(rc, 0, log)
         self.assertEqual(sorted(b for _, b in fake.backends()), ["d3d11"] * 4 + ["webgpu"] * 4)
         self.assertFalse((self.work / "starts.txt").exists())
+
+    def test_the_gles_mirror_asks_for_es_3_2(self):
+        # Plan F10 Task 17: a driver without it is a failure, never a mirror of the ES 3.0 (T0) path.
+        self.write_web(self.twins("a"), config("gles"))
+        calls: list[list[str]] = []
+
+        class Fake(base.MirrorFakeRun):
+            def __call__(self, cmd, **kw):
+                calls.append(cmd)
+                return super().__call__(cmd, **kw)
+        fake = Fake(identity={"vulkan": ("GPU X", "1.4.1"), "d3d11": ("GPU X", "11_1"), "gles": ("GPU X", "3.2")})
+        rc, _, log = self.web_run([], "--runner", "native", "--update-hashes", fake=fake, backend="gles")
+        self.assertEqual(rc, 0, log)
+        gles = [c for c in calls if "gles" in c]
+        self.assertEqual(len(gles), 2, gles)  # the identity and the case
+        for cmd in gles:
+            self.assertEqual(cmd[cmd.index("--gles-version") + 1], "320", cmd)
+        self.assertFalse(any("--gles-version" in c for c in calls if "gles" not in c))
 
     def test_option_errors(self):
         for args, msg in ((["--mirror", "d3d12", "--runner", "firefox"], "--runner firefox needs --mirror webgpu or webgl2"),

@@ -191,6 +191,7 @@ MIRROR_BACKENDS = ("d3d12", "webgpu", "webgl2", "gles")
 MIRROR_CONFIG = Path("f07") / "mirror.json"
 MIRRORED_LEVEL = {"webgl2": "10_0"}  # the d3d11FeatureLevel of the cases that a mirror takes; default: the cases without one
 FIREFOX_MIRRORS = ("webgpu", "webgl2")
+GLES_VERSION = ["--gles-version", "320"]  # plan F10 Task 17: the gles mirror is T1, never the ES 3.0 (T0) path
 SOFTWARE_RENDERER = re.compile(r"Basic Render|WARP|SwiftShader|llvmpipe|softpipe|software", re.I)  # tools/webtest/probe.mjs
 BACKEND_TOKEN = re.compile(r"(?<![A-Za-z0-9])(?:vulkan|d3d11)(?![A-Za-z0-9])")
 GOLDEN_DEFAULT_FLIP = 0.05  # golden's threshold of a case without thresholdFlip
@@ -903,8 +904,8 @@ def device_identity(headless: Path, work: Path, backends: tuple[str, ...] = HASH
     for b in backends:
         out = work / f"caps_{b}.json"
         out.unlink(missing_ok=True)
-        proc = subprocess.run([str(headless), "--backend", b, "--dump-caps", str(out)], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace")
+        proc = subprocess.run([str(headless), "--backend", b, "--dump-caps", str(out)] + (GLES_VERSION if b == "gles" else []),
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
         try:
             caps = json.loads(out.read_text(encoding="utf-8")) if proc.returncode == 0 else None
         except (OSError, ValueError):
@@ -969,6 +970,8 @@ def scene_arg(case: dict) -> str:
 def headless_command(headless: Path, case: dict, png: Path) -> list[str]:
     cmd = [str(headless), "--backend", case["backend"], "--scene", scene_arg(case),
            "--width", str(case["width"]), "--height", str(case["height"]), "--out", str(png)]
+    if case["backend"] == "gles":
+        cmd += GLES_VERSION
     for cv in case.get("cvars", []):
         cmd += ["--cvar", cv]
     if case.get("bench") is not None:

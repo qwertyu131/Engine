@@ -1,5 +1,5 @@
 {
-  "comment": "Plan F10 Task 15: the gles (ES 3.2) mirror of the goldens, rendered natively (scripts/run_golden.py --mirror gles). Needs the GLES backend of plan F10 Tasks 7, 8 and 13.",
+  "comment": "Plan F10 Tasks 15 and 17: the gles (ES 3.2) mirror of the goldens, rendered natively (scripts/run_golden.py --mirror gles).",
   "phase": "f10",
   "backend": "gles",
   "phases": [
@@ -14,8 +14,8 @@
   ],
   "consistency": {
     "d3d11": {
-      "thresholdFlip": 0.02,
-      "thresholdReason": "consistency of gles (ES 3.2, T1) with the d3d11 FL11 render (T1) of the same case: starting bound (plan F10 Task 17: measured over all cases, then frozen with the reason)"
+      "thresholdFlip": 0.005,
+      "thresholdReason": "gles (ES 3.2, T1) against the d3d11 FL11 render of the same case, frozen in plan F10 Task 17: over 403 pairs (RTX 3070 Ti) the largest mean FLIP 0.0005 (taa.DamagedHelmet.sp71.n16); at most 1 % of the pixels of an image differ, nearly all by one step of 255, and no more than 45 pixels of an image by more than 8 (139 in PrimitiveModeNormalsTest, the points and lines), nearly all on edges. The bound is a third of the smallest mean FLIP of a wrong texture channel or unit (0.015, plan F10 Task 14)"
     }
   },
   "overrides": {}
