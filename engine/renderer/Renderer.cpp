@@ -7,8 +7,11 @@
 
 #include "core/Progress.h"
 #include "settings/AutoDetect.h"
-#if defined(ENG_HAS_PLATFORM_WINDOW)
 #include "ui/ImGuiRenderer.h"
+#if defined(ENG_RHI_HAS_D3D12)
+#include "rhi/d3d12/D3D12Teardown.h"
+#endif
+#if defined(ENG_HAS_PLATFORM_WINDOW)
 #include <imgui.h>
 #endif
 
@@ -76,6 +79,54 @@ std::string_view versionString() {
     return ENG_TEXT(ENG_VERSION_MAJOR) "." ENG_TEXT(ENG_VERSION_MINOR) "." ENG_TEXT(ENG_VERSION_PATCH);
 #undef ENG_TEXT
 #undef ENG_TEXT_
+}
+
+Renderer::Impl::Impl() = default;
+
+Renderer::Impl::~Impl() {
+    if (cvarListener) {
+        CVarRegistry::get().removeListener(cvarListener);
+    }
+    if (dev) {
+        (void)dev->submitAndWait();
+    }
+    releaseGpuObjects();
+}
+
+void Renderer::Impl::releaseGpuObjects() {
+    scenes.clear();
+    post.reset();
+    pool.reset();
+    ui.reset();
+    if (dev) {
+        if (target) {
+            dev->destroy(target);
+        }
+        if (swapchain) {
+            dev->destroy(swapchain);
+        }
+    }
+    target = {};
+    swapchain = {};
+}
+
+uint32_t Renderer::Impl::destroyDevice(std::string& first) {
+    finalValidationErrors = dev->validationErrorCount();
+#if defined(ENG_RHI_HAS_D3D12)
+    const uint32_t before = rhi::d3d12::lastTeardown().teardowns;
+#endif
+    dev.reset();
+#if defined(ENG_RHI_HAS_D3D12)
+    const rhi::d3d12::TeardownReport t = rhi::d3d12::lastTeardown();
+    if (caps.backend == Backend::D3D12 && t.teardowns != before) {
+        finalValidationErrors = t.validationErrors + t.liveObjects;
+        first = t.first;
+        return t.liveObjects;
+    }
+#else
+    (void)first;
+#endif
+    return 0;
 }
 
 Renderer::Renderer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}

@@ -101,5 +101,13 @@ class FacadeIncludes(unittest.TestCase):
                                           r"RenderPassDesc|TextureDesc|SwapchainDesc|ShaderBlob)\b")
 
 
+    def test_the_renderer_state_is_the_same_for_every_user(self):
+        # Renderer::Impl: a macro that only some of the files have would give them another layout of one class (plan F10
+        # Task 16b: renderer_velocity_tests was without ENG_HAS_PLATFORM_WINDOW).
+        text = (REPO / "engine" / "renderer" / "RendererImpl.h").read_text(encoding="utf-8")
+        self.assertIn("struct Renderer::Impl {", text)
+        self.assertEqual(re.findall(r"^\s*#\s*(?:if|ifdef|ifndef|elif)\b.*$", text, re.M), [])
+
+
 if __name__ == "__main__":
     unittest.main()

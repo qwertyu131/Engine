@@ -273,6 +273,34 @@ TEST_CASE("the 16-bit IBL has the values of the 32-bit one") {
     CHECK(dev->validationErrorCount() == 0);
 }
 
+TEST_CASE("a readback of another size than the table is an error of buildGpu") {
+    auto dev = device();
+    LimitedDevice wrong(*dev, dev->caps());
+    ibl::Panorama pano;
+    pano.width = 2;
+    pano.height = 1;
+    pano.rgb.assign(6, 1.0f);
+    ibl::Params p;
+    p.textureSize = 32;
+    p.lowestMipLevel = 2;
+    p.ggxSampleCount = p.lambertianSampleCount = p.lutSampleCount = 16;
+    p.lutResolution = 64;
+    for (const int extra : {-16, 16, 0}) {
+        CAPTURE(extra);
+        wrong.readbackExtra = extra;
+        ibl::LutTexels luts;
+        auto built = ibl::buildGpu(wrong, u8(ENG_TEST_SHADER_LIB_DIR), pano, p, true, true, &luts);
+        CHECK(built.has_value() == (extra == 0));
+        if (built) {
+            ibl::destroy(*dev, *built);
+        } else {
+            CHECK(built.error().message == std::format("IBL: the readback of a table has {} bytes, not 65536", 65536 + extra));
+        }
+    }
+    REQUIRE(dev->submitAndWait().has_value());
+    CHECK(dev->validationErrorCount() == 0);
+}
+
 #if defined(ENG_RHI_HAS_GLES)
 TEST_SUITE("gles") {
 

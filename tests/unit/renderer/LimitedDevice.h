@@ -18,6 +18,7 @@ public:
     LimitedDevice(rhi::IDevice& device, rhi::DeviceCaps caps) : d_(device), caps_(std::move(caps)) {}
 
     uint32_t computePipelines = 0; // created since the start
+    int readbackExtra = 0;         // bytes that readbackSubresource gives too many, or too few
 
     const rhi::DeviceCaps& caps() const override { return caps_; }
     Result<rhi::BufferHandle> createBuffer(const rhi::BufferDesc& desc, std::span<const std::byte> init) override {
@@ -81,7 +82,11 @@ public:
     Result<void> present(rhi::SwapchainHandle s) override { return d_.present(s); }
     Result<rhi::Image> readback(rhi::TextureHandle t) override { return d_.readback(t); }
     Result<std::vector<std::byte>> readbackSubresource(rhi::TextureHandle t, uint32_t mip, uint32_t layer) override {
-        return d_.readbackSubresource(t, mip, layer);
+        auto r = d_.readbackSubresource(t, mip, layer);
+        if (r) {
+            r->resize(size_t(int64_t(r->size()) + readbackExtra));
+        }
+        return r;
     }
     uint32_t validationErrorCount() const override { return d_.validationErrorCount(); }
     rhi::NativeHandles nativeHandles() const override { return d_.nativeHandles(); }

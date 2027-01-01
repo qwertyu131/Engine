@@ -1,6 +1,7 @@
 #pragma once
 // Renderer::Impl, the state behind the facade (include/engine/Renderer.h), shared by Renderer.cpp and RendererAssets.cpp
-// (plan F7 Task 7).
+// (plan F7 Task 7). No #if in this file: one that only some of its users take gives them another layout of the class (plan F10
+// Task 16b, tests/unit/scripts/test_facade_includes.py).
 #include <engine/Renderer.h>
 
 #include "Capabilities.h"
@@ -16,15 +17,9 @@
 #include "core/Log.h"
 #include "interactivity/Cvars.h"
 #include "interactivity/Session.h"
-#if defined(ENG_RHI_HAS_D3D12)
-#include "rhi/d3d12/D3D12Teardown.h"
-#endif
 #include "scene/Animation.h"
 #include "scene/Picking.h"
 #include "scene/Scene.h"
-#if defined(ENG_HAS_PLATFORM_WINDOW)
-#include "ui/ImGuiRenderer.h"
-#endif
 
 #include <algorithm>
 #include <charconv>
@@ -33,6 +28,10 @@
 #include <format>
 #include <map>
 #include <optional>
+
+namespace eng::ui {
+class ImGuiRenderer;
+}
 
 namespace eng {
 
@@ -152,9 +151,7 @@ struct Renderer::Impl {
     Format swapchainFormat = Format::BGRA8_SRGB;
     bool captureNext = false;
     std::optional<Image> captured;
-#if defined(ENG_HAS_PLATFORM_WINDOW)
-    std::unique_ptr<ui::ImGuiRenderer> ui;
-#endif
+    std::unique_ptr<ui::ImGuiRenderer> ui; // null without a window and in a build without engine_platform
     bool uiOpen = false;
     bool finished = false; // finish() released the GPU objects and the device (dev is null)
     std::optional<Error> finishError; // what finish() returned
@@ -258,55 +255,13 @@ struct Renderer::Impl {
         s.model->setExternalPose(&m.pose(), m.poseVersion());
     }
 
-    ~Impl() {
-        if (cvarListener) {
-            CVarRegistry::get().removeListener(cvarListener);
-        }
-        if (dev) {
-            (void)dev->submitAndWait();
-        }
-        releaseGpuObjects();
-    }
-
-    void releaseGpuObjects() {
-        scenes.clear();
-        post.reset();
-        pool.reset();
-#if defined(ENG_HAS_PLATFORM_WINDOW)
-        ui.reset();
-#endif
-        if (dev) {
-            if (target) {
-                dev->destroy(target);
-            }
-            if (swapchain) {
-                dev->destroy(swapchain);
-            }
-        }
-        target = {};
-        swapchain = {};
-    }
+    Impl(); // Renderer.cpp, with the other functions that need the whole ui::ImGuiRenderer
+    ~Impl();
+    void releaseGpuObjects();
 
     // Plan F7 Task 5: destroys the device (every object of it is released) and returns the number of live objects the
     // D3D12 debug layer reported, `first` = the text of the first. 0 on the other backends and without validation.
-    uint32_t destroyDevice(std::string& first) {
-        finalValidationErrors = dev->validationErrorCount();
-#if defined(ENG_RHI_HAS_D3D12)
-        const uint32_t before = rhi::d3d12::lastTeardown().teardowns;
-#endif
-        dev.reset();
-#if defined(ENG_RHI_HAS_D3D12)
-        const rhi::d3d12::TeardownReport t = rhi::d3d12::lastTeardown();
-        if (caps.backend == Backend::D3D12 && t.teardowns != before) {
-            finalValidationErrors = t.validationErrors + t.liveObjects;
-            first = t.first;
-            return t.liveObjects;
-        }
-#else
-        (void)first;
-#endif
-        return 0;
-    }
+    uint32_t destroyDevice(std::string& first);
 
     // Colour format a scene renders into: the swapchain's, or per scene kind offscreen (builtin:textured-cube RGBA8_SRGB,
     // as its F2 golden; every other scene RGBA8_UNORM + the shader's gamma 2.2 encode, as Sample-Viewer).

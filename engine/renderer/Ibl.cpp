@@ -529,6 +529,11 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
             return std::unexpected(bytes.error());
         }
         to->resize(size_t(p.lutResolution) * p.lutResolution * 4);
+        const size_t expected = to->size() * (format == Format::RGBA32_FLOAT ? sizeof(float) : sizeof(uint16_t));
+        if (bytes->size() != expected) {
+            destroy(dev, out);
+            return std::unexpected(Error{2, std::format("IBL: the readback of a table has {} bytes, not {}", bytes->size(), expected)});
+        }
         if (format == Format::RGBA32_FLOAT) {
             std::memcpy(to->data(), bytes->data(), bytes->size());
         } else {
