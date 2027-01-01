@@ -10,7 +10,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { SOFTWARE } from '../../tools/webtest/probe.mjs';
-import { BACKEND, difference, MODELS, TOUCH, Viewer } from './viewer_page.mjs';
+import { answerFile } from '../../tools/webtest/launch.mjs';
+import { BACKEND, difference, MODELS, TOUCH, Viewer, WEBTEST } from './viewer_page.mjs';
 
 const OTHER = BACKEND === 'webgpu' ? 'webgl2' : 'webgpu';
 const TITLE = { webgpu: 'WebGPU', webgl2: 'WebGL2' };
@@ -21,20 +22,64 @@ const CUBE = 'AnimatedMorphCube/glTF-Binary/AnimatedMorphCube.glb'; // animated,
 const near = (a, b, tolerance = 1e-3) => Math.abs(a - b) <= tolerance;
 const clean = (s) => { assert.equal(s.error, null); assert.equal(s.validationMessages, 0); };
 
+// The test of a suite with one Viewer. A test that fails in a Firefox that has stopped answering (Viewer.answers) runs once more in a
+// new one, and a line says so; every other failure stays. `get`, `set`: the Viewer of the suite; `ready(v)`: the page that the tests
+// of the suite find.
+const suite = (options, get, set, ready) => {
+  before(async () => { set(await Viewer.start(options)); });
+  after(() => get()?.close());
+  return (name, f) => test(name, async () => {
+    try {
+      await f();
+    } catch (e) {
+      if (await get().answers()) { // from another page
+        await ready(get());
+        throw e;
+      }
+      console.log(`web: "${name}" failed in a Firefox that does not answer any more; once more in a new one. ${e.message.split('\n')[0]}`);
+      await get().close();
+      set(await Viewer.start(options));
+      await ready(get());
+      await f();
+    }
+  });
+};
+
 describe(`the graphics device of these tests, ${BACKEND}`, () => {
   const refused = (prefs, reason) => assert.rejects(Viewer.start({ prefs }), reason);
   test('none', () => refused(BACKEND === 'webgpu' ? { 'dom.webgpu.enabled': false } : { 'webgl.disabled': true }, /no hardware adapter for/));
   test('a software renderer', () => refused({ 'webgl.angle.force-warp': true }, /software renderer: .*Basic Render/));
+  test('a browser that does not answer: a second one takes its place, once', async () => {
+    let asked = 0, silent = 1;
+    const routes = { '/harness.js': () => (++asked > silent ? answerFile(WEBTEST, 'harness.js') : new Promise(() => {})) };
+    const v = await Viewer.start({ routes, patience: 20 });
+    try {
+      assert.equal(asked, 2);
+      assert.equal(await v.answers(), true);
+      if (BACKEND === 'webgpu') { // what suite() asks after a failure
+        silent = 9;
+        assert.equal(await v.answers(), false);
+      }
+    } finally {
+      await v.close();
+    }
+    asked = 0;
+    silent = 2;
+    await assert.rejects(Viewer.start({ routes, patience: 20 }), /the report of the browser: not within/);
+    assert.equal(asked, 2);
+  });
 });
 
 describe(`desktop, ${BACKEND}`, () => {
   let v;
-  before(async () => { v = await Viewer.start(); });
-  after(() => v?.close());
+  const check = suite({}, () => v, (next) => { v = next; }, async () => {
+    await v.open(`${START}&model=models/${HELMET}`);
+    await v.shows('DamagedHelmet.glb');
+  });
   const canvas = async () => { const b = await v.box('canvas'); return { ...b, cx: b.x + b.width / 2, cy: b.y + b.height / 2 }; };
   const camera = async () => (await v.status()).camera;
 
-  test('?model= shows it, with the panels, and says how the load goes', async () => {
+  check('?model= shows it, with the panels, and says how the load goes', async () => {
     await v.open(`${START}&model=models/${HELMET}`);
     await v.shows('DamagedHelmet.glb');
     const s = await v.until('draws', (x) => x.frames > 10);
@@ -56,7 +101,7 @@ describe(`desktop, ${BACKEND}`, () => {
     assert.ok(picture.spread > 20, `spread ${picture.spread}`);
   });
 
-  test('a still picture costs no frames, and a hidden page none at all', async () => {
+  check('a still picture costs no frames, and a hidden page none at all', async () => {
     const still = await v.still();
     assert.equal((await v.turns(30)).frames, still.frames);
     await v.drop([CUBE]);
@@ -75,7 +120,7 @@ describe(`desktop, ${BACKEND}`, () => {
     clean(await v.until('goes on', (s) => s.frames > hidden + 5));
   });
 
-  test('dropped files: a .gltf with its files, a wrong file, a missing one', async () => {
+  check('dropped files: a .gltf with its files, a wrong file, a missing one', async () => {
     await v.drop(BOX);
     clean(await v.shows('BoxTextured.gltf'));
     await v.still();
@@ -99,7 +144,7 @@ describe(`desktop, ${BACKEND}`, () => {
     assert.ok(difference(box, again) < 3, `${difference(box, again)}`);
   });
 
-  test('the file picker and a folder', async () => {
+  check('the file picker and a folder', async () => {
     const input = await v.page.$('#files');
     await input.uploadFile(path.join(MODELS, CUBE));
     clean(await v.shows('AnimatedMorphCube.glb'));
@@ -116,7 +161,7 @@ describe(`desktop, ${BACKEND}`, () => {
     clean(await v.shows('BoxTextured.gltf'));
   });
 
-  test('resize', async () => {
+  check('resize', async () => {
     const dpr = await v.eval(() => Math.min(devicePixelRatio, 2));
     await v.resize(640, 360);
     const s = await v.until('resizes', (x) => x.size[0] === 640 * dpr);
@@ -128,7 +173,7 @@ describe(`desktop, ${BACKEND}`, () => {
     assert.equal(await v.eval(() => { const c = document.getElementById('canvas'); return c.width; }), 1200 * dpr);
   });
 
-  test('mouse: turn, move, zoom, fit', async () => {
+  check('mouse: turn, move, zoom, fit', async () => {
     await v.page.setViewport({ width: 1280, height: 800 });
     await v.idle();
     const { cx, cy } = await canvas();
@@ -160,7 +205,7 @@ describe(`desktop, ${BACKEND}`, () => {
     assert.ok(near((await v.turns()).camera.yaw, c3.yaw), 'the button is up');
   });
 
-  test('keyboard: every action, and labels', async () => {
+  check('keyboard: every action, and labels', async () => {
     await v.open(`${START}&model=models/${CUBE}`);
     await v.shows('AnimatedMorphCube.glb');
     const { keyboard } = v.page;
@@ -206,7 +251,7 @@ describe(`desktop, ${BACKEND}`, () => {
     clean(await v.status());
   });
 
-  test('keyboard: a setting in the panel', async () => {
+  check('keyboard: a setting in the panel', async () => {
     const { keyboard } = v.page;
     await v.page.setViewport({ width: 700, height: 800 }); // the docked panel
     await v.until('docks', (s) => s.panel.docked);
@@ -233,7 +278,7 @@ describe(`desktop, ${BACKEND}`, () => {
     await v.picture('docked');
   });
 
-  test('addresses that are refused', async () => {
+  check('addresses that are refused', async () => {
     const ready = () => v.until('has nothing left to do', (s) => !s.loading && !s.queued && !s.busy); // the next address ends this page
     await v.open(`${START}&model=https://example.org/a.glb`);
     assert.match((await v.until('refuses', (s) => s.running && s.error)).error, /must come from this site/);
@@ -255,7 +300,7 @@ describe(`desktop, ${BACKEND}`, () => {
     await v.until('chooses', (s) => s.backend === BACKEND && s.running);
   });
 
-  test('a browser that never answers the request for a WebGPU adapter', async () => {
+  check('a browser that never answers the request for a WebGPU adapter', async () => {
     const before = () => { GPU.prototype.requestAdapter = () => new Promise(() => {}); };
     await v.open('/', { before });
     if (BACKEND === 'webgl2') { // auto goes on
@@ -273,7 +318,7 @@ describe(`desktop, ${BACKEND}`, () => {
   });
 
   if (BACKEND === 'webgl2') {
-    test('a page that gets hidden while a program is linked does not wait for a timer', async () => {
+    check('a page that gets hidden while a program is linked does not wait for a timer', async () => {
       await v.open(START, { before: () => {
         const link = globalThis.link = { open: false, hidden: 0, timers: 0 };
         const hide = (h) => {
@@ -305,7 +350,7 @@ describe(`desktop, ${BACKEND}`, () => {
     });
   }
 
-  test('a lost device: a message, one new start with the model and the camera, then a button', async () => {
+  check('a lost device: a message, one new start with the model and the camera, then a button', async () => {
     const lose = () => v.eval(() => globalThis.loseDevice());
     await v.open(`/?backend=${BACKEND}&model=models/${HELMET}`, { before: () => {
       if (globalThis.GPUAdapter) {
@@ -351,8 +396,10 @@ describe(`desktop, ${BACKEND}`, () => {
 
 describe(`touch, ${BACKEND}`, () => {
   let v;
-  before(async () => { v = await Viewer.start({ prefs: TOUCH }); });
-  after(() => v?.close());
+  const check = suite({ prefs: TOUCH }, () => v, (next) => { v = next; }, async () => {
+    await v.open(`${START}&model=models/${CUBE}`, { width: 360, height: 740 });
+    await v.shows('AnimatedMorphCube.glb');
+  });
 
   // Taps go to every size of the page: nothing is cut off, and a finger hits each button.
   const fits = async (name) => {
@@ -368,7 +415,7 @@ describe(`touch, ${BACKEND}`, () => {
     return r.buttons.map((b) => b.id);
   };
 
-  test('a phone: buttons, one finger, two fingers, a double tap', async () => {
+  check('a phone: buttons, one finger, two fingers, a double tap', async () => {
     await v.open(`${START}&model=models/${CUBE}`, { width: 360, height: 740 });
     await v.shows('AnimatedMorphCube.glb');
     assert.deepEqual(await fits('phone'), ['open', 'fit', 'play', 'panel', 'help']);
@@ -407,7 +454,7 @@ describe(`touch, ${BACKEND}`, () => {
     clean(await v.status());
   });
 
-  test('a phone: the panel under the image, scrolled and tapped', async () => {
+  check('a phone: the panel under the image, scrolled and tapped', async () => {
     const before = await v.picture();
     await v.page.touchscreen.tap(...Object.values(await v.eval(() => {
       const { x, y, width, height } = document.getElementById('panel').getBoundingClientRect();
@@ -440,7 +487,7 @@ describe(`touch, ${BACKEND}`, () => {
     clean(await v.settled('turns', (x) => x.camera.yaw < camera.yaw - 0.2));
   });
 
-  test('a phone on its side, a tablet', async () => {
+  check('a phone on its side, a tablet', async () => {
     await v.page.setViewport({ width: 740, height: 360 });
     const side = await v.until('turns the page', (s) => s.panel.beside);
     await fits('phone on its side');

@@ -3,9 +3,10 @@
 //
 //   ENG_WEB_SITE=build/web-webgpu/site node tests/web/measure_viewer.mjs [<model below Models>] [<runs>]
 //
-// One line of JSON per run: the browser, its mode and the graphics device (a software renderer is an error); the milliseconds from the start of a page to the running program, from that of a second page to the model on the
-// screen, the longest webFrame call, and the longest time without an answer of the page (the largest gap between two animation
-// frames). Every run has a new Firefox: no program is in a cache of the process.
+// One line of JSON per run: the browser, its mode and the graphics device (a software renderer is an error); the milliseconds
+// from the start of a page to the running program, from that of a second page to the model on the screen, the longest webFrame
+// call, and the longest time without an answer of the page (the largest gap between two animation frames). Every run has a new
+// Firefox: no program is in a cache of the process.
 import { BACKEND, Viewer } from './viewer_page.mjs';
 
 const model = process.argv[2] ?? 'ABeautifulGame/glTF/ABeautifulGame.gltf';

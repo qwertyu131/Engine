@@ -22,7 +22,7 @@ const DATA = [ // [on the server, in the memory file system]
 ];
 const GROUPS = ['Shadow', 'Lighting', 'PostProcess', 'Texture', 'Effects', 'AntiAliasing', 'Resolution']; // scalability
 const STAGES = ['Decoding images', 'Reading geometry', 'Uploading textures', 'Filtering the environment', 'Linking shader programs'];
-const ADAPTER_SECONDS = 10; // for the answer to requestAdapter()
+const ADAPTER_SECONDS = 20; // for the answer to requestAdapter(): up to 12.5 s were measured on a machine under full load
 const USER_INI = '/user/Engine.ini', STORE = 'engine-viewer.ini';
 
 const state = {

@@ -8,7 +8,7 @@ import { identify, judge } from '../../tools/webtest/run.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.join(HERE, '..', '..');
-const WEBTEST = path.join(REPO, 'tools', 'webtest');
+export const WEBTEST = path.join(REPO, 'tools', 'webtest');
 const MODE = 'headless-gpu-process';
 export const MODELS = path.join(REPO, 'tests', 'assets', 'glTF-Sample-Assets', 'Models');
 const SCALE = Number(process.env.ENG_TEST_TIMEOUT_SCALE || 1);
@@ -22,39 +22,66 @@ export const TOUCH = { // what Firefox reports on a phone or a tablet: a coarse 
   'ui.primaryPointerCapabilities': 1, 'ui.allPointerCapabilities': 1, 'dom.w3c_touch_events.enabled': 1,
 };
 
+class LateError extends Error {}
+
 export async function within(seconds, what, promise) {
   let timer;
-  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${what}: not within ${seconds * SCALE} s`)), seconds * 1000 * SCALE); });
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new LateError(`${what}: not within ${seconds * SCALE} s`)), seconds * 1000 * SCALE); });
   try { return await Promise.race([promise, late]); } finally { clearTimeout(timer); }
 }
 
 export class Viewer {
   // One Firefox and one server. Always close(). It fails without a graphics device and with a software renderer; `without`: the
-  // browser has no device for BACKEND on purpose.
-  static async start({ prefs = {}, without = false } = {}) {
+  // browser has no device for BACKEND on purpose. A Firefox that is silent for `patience` seconds (see answers()) is replaced once, and
+  // a line says so.
+  static async start(options = {}) {
+    const { prefs = {}, without = false, routes = {}, patience = 60 } = options;
     const v = new Viewer();
+    v.options = options;
     v.server = await serve(SITE, { '/': () => answerFile(SITE, 'index.html'), '/models/': (_, name) => answerFile(MODELS, name),
-      '/identity.html': () => ({ type: 'text/html', body: '' }), '/harness.js': () => answerFile(WEBTEST, 'harness.js') });
+      '/identity.html': () => ({ type: 'text/html', body: '' }), '/harness.js': () => answerFile(WEBTEST, 'harness.js'), ...routes });
     try {
-      v.firefox = await launchFirefox({ mode: MODE, prefs });
-      const call = guard(v.firefox.browser, 'the test');
-      v.guarded = (promise) => within(300, 'an answer of the page', call(promise, new Promise(() => {})));
-      if (!without) await v.identify();
+      for (let again = false; ; again = true) {
+        v.firefox = await launchFirefox({ mode: MODE, prefs });
+        const call = guard(v.firefox.browser, 'the test');
+        v.guarded = (promise) => within(300, 'an answer of the page', call(promise, new Promise(() => {})));
+        try {
+          if (!without) await v.identify(patience);
+          return v;
+        } catch (e) {
+          if (again || !(e instanceof LateError)) throw e;
+          console.log(`web: ${e.message}; a second Firefox is started`);
+          await closeFirefox(v.firefox.browser);
+          v.firefox = v.page = null;
+        }
+      }
     } catch (e) {
       await v.close();
       throw e;
     }
-    return v;
   }
   async close() {
     if (this.firefox) await closeFirefox(this.firefox.browser);
     await this.server.close();
   }
+  // While other processes load the GPU, the GPU process of Firefox 162 can end in a deadlock in the D3D12 driver (nvwgf2umx.dll
+  // 32.0.16.2140: the thread "CanvasRenderer" against two "D3D Background Thread"). Then no page of it gets an adapter any more, and a
+  // new WebGL2 context stops its page. false: this browser is in that state, asked from a page without the viewer.
+  async answers() {
+    if (BACKEND !== 'webgpu' || this.options.without) return true;
+    try {
+      await this.identify(this.options.patience ?? 60);
+      return true;
+    } catch (e) {
+      if (e instanceof LateError) return false;
+      throw e;
+    }
+  }
   // this.hardware: what the numbers and the results of this browser stand for. One line of it is printed.
-  async identify() {
+  async identify(patience) {
     await this.open('/identity.html');
     const { firefox, mode, backend, renderer, isFallbackAdapter } =
-      await this.guarded(identify(this.page, this.firefox, MODE, BACKEND));
+      await within(patience, 'the report of the browser', this.guarded(identify(this.page, this.firefox, MODE, BACKEND)));
     this.hardware = { firefox, mode, backend, renderer, isFallbackAdapter };
     console.log(`web: ${JSON.stringify(this.hardware)}`);
     const reason = judge(BACKEND, this.hardware) ?? (SOFTWARE.test(renderer) ? `software renderer: ${renderer}` : null);
@@ -104,13 +131,16 @@ export class Viewer {
   still(what = 'stands still') {
     let last = -1, same = 0;
     return this.until(what, (s) => {
-      same = s.frames === last ? same + 1 : 0;
+      same = s.frames > 0 && s.frames === last ? same + 1 : 0;
       last = s.frames;
       return same >= 10;
     });
   }
   shows(model, seconds = 240) {
-    return this.until(`shows ${model}`, (s) => s.model === model && !s.loading && !s.queued && s.frames > 0, seconds);
+    return this.until(`shows ${model}`, (s) => {
+      if (/^The viewer has stopped/.test(s.error ?? '')) throw new Error(s.error);
+      return s.model === model && !s.loading && !s.queued && s.frames > 0;
+    }, seconds);
   }
   idle(seconds = 240) { return this.until('is idle', (s) => s.running && !s.loading && !s.queued, seconds); }
 

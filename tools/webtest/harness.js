@@ -13,6 +13,13 @@ export async function enter(module, args) {
 // What the browser runs on. WebGPU is asked for only when it is used: without a hardware adapter Firefox ends itself.
 export async function identity(backend) {
   const id = { isFallbackAdapter: null, renderer: null, limits: {} };
+  if (backend === 'webgpu') { // before the WebGL2 context: after it Firefox 162 needs about 5 s for the answer, else 0.4 s
+    const adapter = await navigator.gpu?.requestAdapter();
+    if (adapter) {
+      id.isFallbackAdapter = adapter.info.isFallbackAdapter ?? null;
+      for (const name in adapter.limits) if (typeof adapter.limits[name] === 'number') id.limits[name] = adapter.limits[name];
+    }
+  }
   const gl = document.createElement('canvas').getContext('webgl2');
   if (gl) {
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
@@ -21,13 +28,6 @@ export async function identity(backend) {
       for (const name in gl) if (/^MAX_[A-Z0-9_]+$/.test(name)) id.limits[name] = gl.getParameter(gl[name]);
     }
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-  }
-  if (backend === 'webgpu') {
-    const adapter = await navigator.gpu?.requestAdapter();
-    if (adapter) {
-      id.isFallbackAdapter = adapter.info.isFallbackAdapter ?? null;
-      for (const name in adapter.limits) if (typeof adapter.limits[name] === 'number') id.limits[name] = adapter.limits[name];
-    }
   }
   return id;
 }
