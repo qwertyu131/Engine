@@ -6,7 +6,7 @@
 
 --lib         a library for one ABI; any number of them. Its debug information is left out. An ABI can have more than one
               library (CI adds the Vulkan validation layer to its own APK this way)
---shaders     the directory with spirv.shaderpack
+--shaders     the directory with the shader packs of Vulkan and OpenGL ES (spirv, glsl-es300, glsl-es320)
 --model       what the app shows; the LICENSE.md next to it or one directory above goes into the APK too
 --deps        the sources of the linked libraries, for their licence texts (cmake/licenses.json)
 --work        a directory for this script's files; the signing key in it is used again by the next run
@@ -89,10 +89,12 @@ def notices(deps, ndk, licences=REPO / "cmake" / "licenses.json"):
 def stage_assets(assets, shaders, model, texts):
     """Fills the assets directory and writes files.txt, the list of what the app copies to its storage: a line that names the
     content, then one path per line."""
-    pack = shaders / "spirv.shaderpack"
-    if not pack.is_file():
-        raise ApkError(f"no {pack}")
-    files = {"shaders/spirv.shaderpack": pack, f"models/{model.name}": model}
+    files = {f"models/{model.name}": model}
+    for target in ("spirv", "glsl-es300", "glsl-es320"):
+        pack = shaders / f"{target}.shaderpack"
+        if not pack.is_file():
+            raise ApkError(f"no {pack}")
+        files[f"shaders/{pack.name}"] = pack
     for f in sorted((REPO / "Config").rglob("*.ini")):
         rel = f.relative_to(REPO).as_posix()
         if not rel.startswith("Config/Windows/"):

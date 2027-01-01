@@ -41,7 +41,7 @@ env:
   ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/29.0.14206865
 
 jobs:
-  # The SPIR-V of the shader library, the same for every system; it is built again only when its sources change.
+  # The shader library for Vulkan and OpenGL ES, the same for every system; it is built again only when its sources change.
   shaders:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
@@ -51,8 +51,8 @@ jobs:
         id: pack
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: build/shaders-spirv
-          key: android-spirv-${{ hashFiles('shaders/**', 'tools/shaderc/**', 'third_party/tools/tools.lock.json', 'cmake/ShaderTools.cmake', 'scripts/compile_shaders.py', 'scripts/pack_shaders.py') }}
+          path: build/shaders-packs
+          key: android-packs-${{ hashFiles('shaders/**', 'tools/shaderc/**', 'third_party/tools/tools.lock.json', 'cmake/ShaderTools.cmake', 'scripts/compile_shaders.py', 'scripts/pack_shaders.py') }}
       - name: Graphics packages (dated Ubuntu snapshot)
         if: steps.pack.outputs.cache-hit != 'true'
         run: bash scripts/ci/setup_linux_gfx.sh
@@ -70,7 +70,8 @@ jobs:
         if: steps.pack.outputs.cache-hit != 'true'
         run: |
           for i in 1 2 3 4 5 6; do
-            cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF && exit 0
+            cmake --preset linux-clang -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
+              -DENG_GLES_SHADERS=ON && exit 0
             sleep $((i * 30))
           done
           exit 1
@@ -84,17 +85,17 @@ jobs:
         if: steps.pack.outputs.cache-hit != 'true'
         run: |
           cmake --build --preset linux-clang --config Debug --target shaders
-          mkdir -p build/shaders-spirv && cp build/linux-clang/shaders/spirv.shaderpack build/shaders-spirv/
+          mkdir -p build/shaders-packs && cp build/linux-clang/shaders/{spirv,glsl-es300,glsl-es320}.shaderpack build/shaders-packs/
       - name: Save the pack
         if: steps.pack.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: build/shaders-spirv
+          path: build/shaders-packs
           key: ${{ steps.pack.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-emulator-spirv
-          path: build/shaders-spirv
+          name: android-emulator-shaders
+          path: build/shaders-packs
           retention-days: 3
 
   programs:
@@ -118,7 +119,7 @@ jobs:
       - name: headless and golden (Debug, loading the libraries of the system)
         run: |
           for i in 1 2 3; do
-            cmake --preset android-vulkan-x64 -DENG_REQUIRE_RHI_BACKENDS=vulkan && break
+            cmake --preset android-vulkan-x64 -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_RHI_GLES=ON && break
             [ "$i" -lt 3 ] || exit 1; sleep $((i * 60))
           done
           cmake --build --preset android-vulkan-x64 --config Debug --target headless golden
@@ -152,7 +153,7 @@ jobs:
       - name: libeng_viewer.so (Release)
         run: |
           for i in 1 2 3; do
-            cmake --preset ${{ matrix.preset }} -DENG_BUILD_TESTS=OFF -DENG_REQUIRE_RHI_BACKENDS=vulkan && break
+            cmake --preset ${{ matrix.preset }} -DENG_BUILD_TESTS=OFF -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_RHI_GLES=ON && break
             [ "$i" -lt 3 ] || exit 1; sleep $((i * 60))
           done
           cmake --build --preset ${{ matrix.preset }} --config Release --target eng_viewer
@@ -178,7 +179,7 @@ jobs:
   emulator:
     needs: [shaders, programs, app-library]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     env:
       LAYER: 1.4.341.0
       LAYER_SHA256: b47aa5c4a65d9787ef051276587f50cfd70dcd822a8c1b7d4d4a92e28e993459
@@ -189,8 +190,8 @@ jobs:
           name: android-emulator-programs
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: android-emulator-spirv
-          path: build/shaders-spirv
+          name: android-emulator-shaders
+          path: build/shaders-packs
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: android-app-*
@@ -222,7 +223,7 @@ jobs:
       - name: The APK for a phone, and one for x86_64 with the validation layer (SDK tools of the image)
         run: |
           model=$(python3 scripts/ci/android_smoke.py --app-model)
-          pack() { python3 scripts/build_apk.py --shaders build/shaders-spirv --model "$model" --deps app/deps --ndk "$ANDROID_NDK_ROOT" \
+          pack() { python3 scripts/build_apk.py --shaders build/shaders-packs --model "$model" --deps app/deps --ndk "$ANDROID_NDK_ROOT" \
             --sdk "$ANDROID_HOME" --work build/apk "$@"; }
           pack --lib arm64-v8a=app/arm64-v8a/libeng_viewer.so --lib x86_64=app/x86_64/libeng_viewer.so --out engine-viewer.apk
           pack --lib x86_64=app/x86_64/libeng_viewer.so --debuggable --out engine-viewer-test.apk \
@@ -258,6 +259,19 @@ jobs:
       - name: The app as on a Vulkan 1.1 phone
         if: ${{ !cancelled() && hashFiles('android-app/validation/engine.log') != '' }}
         run: python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/vulkan11 --options 'validation vulkan11' --quick
+      - name: The app with OpenGL ES, as where Vulkan does not start
+        if: ${{ !cancelled() && hashFiles('android-app/validation/engine.log') != '' }}
+        run: >-
+          python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/gles --options gles
+          --model app-models/other.glb --first-model app-models/first.glb
+      - name: The app with OpenGL ES 3.2 and its debug output (the guest's ANGLE; the emulator's own OpenGL ES has neither)
+        if: ${{ !cancelled() && hashFiles('android-app/validation/engine.log') != '' }}
+        run: |
+          adb shell settings put global angle_gl_driver_all_angle 1
+          code=0
+          python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/angle --options 'validation gles' --quick || code=$?
+          adb shell settings delete global angle_gl_driver_all_angle
+          exit "$code"
       - name: The app as a phone gets it
         if: ${{ !cancelled() && hashFiles('android-app/validation/engine.log') != '' }}
         run: |
@@ -293,10 +307,18 @@ jobs:
           python3 scripts/android_run.py --timeout 300 --pull caps.json -- build/android-vulkan-x64/apps/headless/Debug/headless \
             --backend vulkan --dump-caps "$PWD/caps.json"
           cat caps.json
+          adb shell setprop persist.graphics.egl angle
+          code=0
+          python3 scripts/android_run.py --timeout 300 --pull caps-gles.json -- build/android-vulkan-x64/apps/headless/Debug/headless \
+            --backend gles --dump-caps "$PWD/caps-gles.json" > caps-gles.txt 2>&1 || code=$?
+          adb shell "setprop persist.graphics.egl ''"
+          cat caps-gles.txt; test -e caps-gles.json && cat caps-gles.json >> caps-gles.txt
+          text=$(head -c 3500 caps-gles.txt); text=${text//%/%25}; echo "::notice title=OpenGL ES caps, exit $code::${text//$'\n'/%0A}"
+          exit "$code"
       - name: Render cases
         if: ${{ !cancelled() && hashFiles('probe.json') != '' }}
         run: >-
-          python3 scripts/ci/android_smoke.py --build build/android-vulkan-x64 --shader-dir build/shaders-spirv --out android-smoke
+          python3 scripts/ci/android_smoke.py --build build/android-vulkan-x64 --shader-dir build/shaders-packs --out android-smoke
       - name: Every answer of the probe that the backends need
         if: ${{ !cancelled() && hashFiles('probe.json') != '' }}
         run: python3 tests/tools/android_probe/check.py probe.json --require vulkan.device,vulkan.formats,vulkan.layer,vulkan.surface,gles
@@ -316,6 +338,7 @@ jobs:
             probe.json
             probe-angle.json
             caps.json
+            caps-gles.json
             android-smoke
             android-app
             emulator.log

@@ -55,13 +55,13 @@
       "name": "android-gles",
       "displayName": "Android arm64-v8a, OpenGL ES (NDK r29, ANDROID_NDK_ROOT)",
       "inherits": "android-vulkan",
-      "cacheVariables": { "ENG_RHI_VULKAN": "OFF" }
+      "cacheVariables": { "ENG_RHI_GLES": "ON", "ENG_RHI_VULKAN": "OFF" }
     },
     {
       "name": "android-gles-x64",
       "displayName": "Android x86_64 (emulator), OpenGL ES (NDK r29, ANDROID_NDK_ROOT)",
       "inherits": "android-vulkan-x64",
-      "cacheVariables": { "ENG_RHI_VULKAN": "OFF" }
+      "cacheVariables": { "ENG_RHI_GLES": "ON", "ENG_RHI_VULKAN": "OFF" }
     },
     {
       "name": "web",

@@ -407,6 +407,26 @@ class Phone:
         self.tap(name)
 
 
+def start_problems(log, options):
+    """What is missing in the log of a first start with these options."""
+    gles, bad = "gles" in options, []
+    backend = "gles" if gles else "vulkan"
+    level = "Low" if gles and "gles: OpenGL ES 3.2" not in log else "Medium"  # Low on tier 0
+    if not re.search(rf"viewer: window \d+x\d+, {backend}, ", log):
+        bad.append(f"the app does not draw with {backend}")
+    if gles and "viewer: backend: gles is used. vulkan: " not in log:
+        bad.append("the log does not say the reason why the app does not use Vulkan")
+    if "validation" in options and not gles and "VK_LAYER_KHRONOS_validation" not in log:
+        bad.append("the validation layer is not on")
+    if "validation" in options and gles and not re.search(r"gles: OpenGL ES .*, debug output on", log):
+        bad.append("the debug output of OpenGL ES is not on")
+    if "vulkan11" in options and "render passes" not in log:
+        bad.append("the device does not run as Vulkan 1.1")
+    if f"viewer: first start: scalability {level}" not in log:
+        bad.append(f"the first start does not say that it sets {level}")
+    return bad
+
+
 def check_start(phone, o):
     phone.sh(f"am force-stop {PACKAGE}")
     phone.device.call("install", "-r", str(o.apk), timeout=300)
@@ -417,18 +437,14 @@ def check_start(phone, o):
     phone.sh("settings put system accelerometer_rotation 0; settings put system user_rotation 0; sleep 2")
     phone.start()
     log = phone.wait("viewer: first frame presented", seconds=240)
-    if "validation" in o.options.split() and "VK_LAYER_KHRONOS_validation" not in log:
-        raise Failed("the validation layer is not on:\n" + log)
-    if "vulkan11" in o.options.split() and "render passes" not in log:
-        raise Failed("the device does not run as Vulkan 1.1:\n" + log)
+    if bad := start_problems(log, o.options.split()):
+        raise Failed("; ".join(bad) + ":\n" + log)
     if not shows_model(phone.still("start")):
         raise Failed("the middle of the screen shows no model")
     text = next(line for line in log.splitlines() if "viewer: window" in line).split("viewer: ")[1].strip()
     if panel_layout(phone.log())[0] != "closed":
         raise Failed("the panel is open at the start")
-    if "viewer: first start: scalability Medium" not in log:
-        raise Failed("the first start does not say that it sets Medium")
-    return f"{text}, scalability Medium"
+    return f"{text}, {re.search('scalability [A-Z][a-z]+', log)[0]}"
 
 
 def check_touch(phone, o):
@@ -647,7 +663,7 @@ def main(argv):
     ap = argparse.ArgumentParser(prog="android_app.py", allow_abbrev=False)
     ap.add_argument("apk", type=Path)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--options", default="", choices=["", "validation", "vulkan11", "validation vulkan11"])
+    ap.add_argument("--options", default="", choices=["", "validation", "vulkan11", "validation vulkan11", "gles", "validation gles"])
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--model", type=Path)
     ap.add_argument("--first-model", type=Path, help="the model of the APK, which `intent` opens again")

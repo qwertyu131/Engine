@@ -39,10 +39,11 @@ jobs:
           import json, os
           only_gles = "[ci android-gles]" in os.environ["MESSAGE"] and "[ci android-gpu]" not in os.environ["MESSAGE"]
           backends = ["gles"] if only_gles else ["vulkan", "gles"]
-          shards = {("vulkan", "tests"): 6, ("vulkan", "golden"): 6, ("gles", "tests"): 2}
+          shards = {("vulkan", "tests", "vulkan"): 6, ("vulkan", "golden", "vulkan"): 6, ("gles", "tests", "gles"): 3,
+                    ("gles", "golden", "gles-es300"): 3, ("gles", "golden", "gles-es320"): 8}
           print("backends=" + json.dumps(backends))
-          print("runs=" + json.dumps([{"backend": b, "kind": k, "shard": s, "of": n}
-                                      for (b, k), n in shards.items() if b in backends for s in range(1, n + 1)]))
+          print("runs=" + json.dumps([{"backend": b, "kind": k, "cases": c, "shard": s, "of": n}
+                                      for (b, k, c), n in shards.items() if b in backends for s in range(1, n + 1)]))
           EOF
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Cached shaders
@@ -185,7 +186,7 @@ jobs:
           python3 scripts/ci/android_golden.py --host --build build/linux-clang --out golden-out --jobs 4
 
   run:
-    name: ${{ matrix.backend }} ${{ matrix.kind }} ${{ matrix.shard }}/${{ matrix.of }}
+    name: ${{ matrix.cases }} ${{ matrix.kind }} ${{ matrix.shard }}/${{ matrix.of }}
     needs: [shaders, build]
     strategy:
       fail-fast: false
@@ -236,19 +237,16 @@ jobs:
         run: |
           adb shell mkdir -p /data/local/debug/vulkan
           adb push "layer/android-binaries-$LAYER/x86_64/libVkLayer_khronos_validation.so" /data/local/debug/vulkan/
-      - name: Step 1 of plan F11 Task 9, to be removed
+      - name: OpenGL ES through the guest's own ANGLE, on its Vulkan driver
+        # The emulator's OpenGL ES ends at 3.1 and has no debug output, which the tests need.
         if: matrix.backend == 'gles'
-        shell: bash
-        run: |
-          code=0
-          python3 scripts/android_run.py --timeout 300 -- "$BUILD/tests/unit/Debug/rhi_unit_tests" --rhi-backend=gles-es300 > red.txt 2>&1 || code=$?
-          cat red.txt; text=$(tail -c 1500 red.txt); echo "::notice title=unit.rhi.gles-es300, exit $code::${text//$'\n'/%0A}"
+        run: adb shell setprop persist.graphics.egl angle
       - name: GPU tests (ctest)
         if: matrix.kind == 'tests'
         shell: bash
         working-directory: ${{ env.ROOT }}/repo
         env:
-          NAMES: ${{ matrix.backend == 'vulkan' && '\.vulkan(-1\.1)?$|^headless\.' || 'gles-es300$|gles_es300$|gles300_' }}
+          NAMES: ${{ matrix.backend == 'vulkan' && '\.vulkan(-1\.1)?$|^headless\.' || 'gles-es3[02]0$|gles_es3[02]0$|gles3[02]0_' }}
         run: |
           adb shell mkdir -p "$ROOT/repo/build" "$ROOT/repo/tests"
           for d in build/prebuilt "$BUILD" tests/golden tests/unit; do adb push "$d" "$ROOT/repo/$(dirname "$d")/" | tail -1; done
@@ -277,7 +275,7 @@ jobs:
         if: matrix.kind == 'golden'
         working-directory: ${{ env.ROOT }}/repo
         run: |
-          python3 scripts/ci/android_golden.py --build "$BUILD" --shader-dir build/prebuilt/shaders --out golden-out \
+          python3 scripts/ci/android_golden.py --backend ${{ matrix.cases }} --build "$BUILD" --shader-dir build/prebuilt/shaders --out golden-out \
             --shard "${{ matrix.shard }}/${{ matrix.of }}"
       - name: Log of the system when a step failed
         if: failure()
@@ -290,7 +288,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: gpu-results-${{ matrix.backend }}-${{ matrix.kind }}-${{ matrix.shard }}
+          name: gpu-results-${{ matrix.cases }}-${{ matrix.kind }}-${{ matrix.shard }}
           path: |
             junit.xml
             ctest.log

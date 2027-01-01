@@ -19,6 +19,9 @@ target_sources(engine_rhi PRIVATE
 if(EMSCRIPTEN)
     target_sources(engine_rhi PRIVATE GlesContextWeb.cpp)
     target_link_options(engine_rhi INTERFACE -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sGL_ENABLE_GET_PROC_ADDRESS=1)
+elseif(ANDROID)
+    target_sources(engine_rhi PRIVATE GlesContextEgl.cpp)
+    target_link_libraries(engine_rhi PRIVATE EGL GLESv3 nativewindow) # of the system
 else()
     target_sources(engine_rhi PRIVATE GlesContextWgl.cpp)
     target_link_libraries(engine_rhi PRIVATE opengl32 gdi32 user32)

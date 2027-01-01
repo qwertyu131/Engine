@@ -1,6 +1,6 @@
 #pragma once
 // The OpenGL ES context of one device: the only platform-specific part of the backend (plan F10 Task 7). GlesContextWgl.cpp:
-// Windows, the driver's ES profile. GlesContextWeb.cpp: WebGL2. Android adds GlesContextEgl.cpp (F11).
+// Windows, the driver's ES profile. GlesContextWeb.cpp: WebGL2. GlesContextEgl.cpp: Android.
 //
 // A context belongs to the thread that made it.
 #include "rhi/Types.h"

@@ -13,6 +13,7 @@
 // scripts/ci/android_app.py. Options for tests, as `adb shell setprop debug.eng.viewer "<options>"` before the start:
 //   validation     the Vulkan validation layer (the APK or the system must have it)
 //   vulkan11       use nothing newer than Vulkan 1.1
+//   gles           no Vulkan: as on a device whose driver cannot run the engine
 //   targets        log what can be tapped in the panel: "viewer: targets <n>", then "viewer: target <x> <y> <w> <h> <name>" each
 #include "BackendChoice.h"
 #include "InstallPaths.h"
@@ -82,6 +83,7 @@ void sendOutputToLog() {
 struct Options {
     bool validation = false;
     bool vulkan11 = false;
+    bool gles = false;
     bool targets = false;
 };
 
@@ -90,7 +92,7 @@ Options readOptions() {
     __system_property_get("debug.eng.viewer", value);
     const std::string text = value;
     const auto has = [&](const char* word) { return text.find(word) != std::string::npos; };
-    return {has("validation"), has("vulkan11"), has("targets")};
+    return {has("validation"), has("vulkan11"), has("gles"), has("targets")};
 }
 
 eng::Error error(std::string text) { return eng::Error{2, std::move(text)}; }
@@ -272,7 +274,10 @@ public:
         rd.shaderDir = data->root / "shaders";
         rd.assetDir = data->root / "assets";
         auto chosen = eng::viewer::chooseBackend<std::unique_ptr<eng::Renderer>>(
-            eng::Renderer::compiledBackends(), [&](eng::rhi::Backend b) {
+            eng::Renderer::compiledBackends(), [&](eng::rhi::Backend b) -> eng::Result<std::unique_ptr<eng::Renderer>> {
+                if (b == eng::rhi::Backend::Vulkan && options_.gles) {
+                    return std::unexpected(eng::Error{eng::rhi::kExitNoBackend, "left out by the option gles"});
+                }
                 rd.backend = b;
                 return eng::Renderer::create(rd);
             });

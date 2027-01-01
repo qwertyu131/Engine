@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -27,10 +28,20 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#elif defined(__ANDROID__)
+#include <EGL/egl.h>
+#include <android/native_window.h>
+#include <media/NdkImageReader.h>
 #endif
 
 using namespace eng::rhi;
 using eng::rhi::test::currentBackend;
+
+#if defined(__ANDROID__)
+namespace eng::rhi::gles {
+Error eglFailure(int exitCode, const char* call, int code); // GlesContextEgl.cpp
+}
+#endif
 
 namespace {
 
@@ -220,7 +231,8 @@ private:
     std::vector<std::string> functions_;
 };
 
-// What a swapchain shows its images in: a window that is never shown, or the canvas of the test page.
+// What a swapchain shows its images in: a window that is never shown, the canvas of the test page, or on Android the window of an
+// AImageReader, whose images are thrown away.
 struct TestWindow {
 #ifdef _WIN32
     HWND hwnd;
@@ -233,6 +245,27 @@ struct TestWindow {
     void* native() const { return hwnd; }
     void resize(uint32_t width, uint32_t height) const {
         SetWindowPos(hwnd, nullptr, 0, 0, int(width), int(height), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+#elif defined(__ANDROID__)
+    AImageReader* reader = nullptr;
+    ANativeWindow* window = nullptr;
+    explicit TestWindow(int width = 64, int height = 32) {
+        REQUIRE(AImageReader_newWithUsage(width, height, AIMAGE_FORMAT_RGBA_8888, AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER, 3,
+                                          &reader) == AMEDIA_OK);
+        // Images that nobody takes would stop eglSwapBuffers. The listener runs on a thread of the reader.
+        AImageReader_ImageListener listener{nullptr, [](void*, AImageReader* r) {
+                                                AImage* image = nullptr;
+                                                while (AImageReader_acquireNextImage(r, &image) == AMEDIA_OK) {
+                                                    AImage_delete(image);
+                                                }
+                                            }};
+        REQUIRE(AImageReader_setImageListener(reader, &listener) == AMEDIA_OK);
+        REQUIRE(AImageReader_getWindow(reader, &window) == AMEDIA_OK);
+    }
+    ~TestWindow() { AImageReader_delete(reader); }
+    void* native() const { return window; }
+    void resize(uint32_t width, uint32_t height) const {
+        ANativeWindow_setBuffersGeometry(window, int32_t(width), int32_t(height), WINDOW_FORMAT_RGBA_8888);
     }
 #else
     explicit TestWindow(int = 0, int = 0) {}
@@ -480,6 +513,8 @@ TEST_CASE("gles: createSwapchain without a window, with an unknown format or win
     CHECK(system.error().exitCode == kExitUsage);
 #ifdef _WIN32
     CHECK(system.error().message == "gles: createSwapchain needs a Win32 window, got xcb");
+#elif defined(__ANDROID__)
+    CHECK(system.error().message == "gles: createSwapchain needs an ANativeWindow, got xcb");
 #endif
     CHECK(dev.resizeSwapchain({}, 1, 1).error().exitCode == kExitUsage);
     CHECK(dev.setSwapchainVsync({}, false).error().exitCode == kExitUsage);
@@ -637,7 +672,7 @@ TEST_CASE("gles: a frame after present() and a frame between those of another de
     }
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__) // more than one window, and windows with a size of their own
 TEST_CASE("gles: a window that has another size than the swapchain gets the picture stretched, an empty one nothing") {
     Rig r;
     IDevice& dev = *r.dev;
@@ -667,8 +702,10 @@ TEST_CASE("gles: a window that has another size than the swapchain gets the pict
         }
     }
     CHECK(worst <= 2);
-    window.resize(0, 0); // as a minimised window
+#ifdef _WIN32
+    window.resize(0, 0); // as a minimised window; Android has none: 0 x 0 is the size that the window was made with
     CHECK(frame().width == 0);
+#endif
     CHECK(dev.validationErrorCount() == 0);
     dev.destroy(sc); // before its window
 }
@@ -695,6 +732,34 @@ TEST_CASE("gles: two windows, and a window that is made after another one was de
             REQUIRE(dev.present(sc));
         }
         dev.destroy(b);
+    }
+    CHECK(dev.validationErrorCount() == 0);
+}
+
+TEST_CASE("gles: the context and what was drawn outlive the window, also while there is no window") {
+    // An app on Android that leaves the screen loses its window and gets another one later.
+    std::unique_ptr<TestWindow> window = std::make_unique<TestWindow>(kSize, kSize);
+    Rig r(window->native());
+    IDevice& dev = *r.dev;
+    const PipelineHandle green = r.solid("0, 1, 0, 1"), copy = ok(dev.createGraphicsPipeline(r.desc(kImagePs, imageResources())));
+    const TextureHandle kept = r.texture(), target = r.texture();
+    const BindGroupHandle group = r.imageGroup(copy, kept);
+    r.draw(kept, green);
+    REQUIRE(r.submit());
+    for (int i = 0; i < 3; ++i) {
+        CAPTURE(i);
+        const SwapchainHandle sc = ok(dev.createSwapchain(window->desc(kSize, kSize, Format::RGBA8_UNORM)));
+        r.cmd = &dev.beginFrame();
+        r.begin(ok(dev.acquireNextImage(sc)));
+        r.cmd->endRenderPass();
+        r.cmd = nullptr;
+        REQUIRE(dev.present(sc));
+        dev.destroy(sc);
+        window.reset();
+        r.draw(target, copy, group); // without a window
+        REQUIRE(r.submit());
+        CHECK(r.pixel(target, 9, 9) == kGreen);
+        window = std::make_unique<TestWindow>(kSize, kSize);
     }
     CHECK(dev.validationErrorCount() == 0);
 }
@@ -1188,6 +1253,19 @@ TEST_CASE("gles: the mips of an sRGB texture are those of D3D11") {
     }
     MESSAGE("largest difference: " << worst << " / 255");
     CHECK(worst <= 1);
+}
+#endif
+
+#if defined(__ANDROID__)
+TEST_CASE("gles: a lost EGL context is exit 5 with its name, any other EGL error has the exit code of the call") {
+    // No program can make a driver lose its context.
+    const eng::Error lost = gles::eglFailure(kExitUsage, "eglSwapBuffers", EGL_CONTEXT_LOST);
+    CHECK(lost.exitCode == kExitDeviceLost);
+    CHECK(lost.message == "gles: eglSwapBuffers failed (EGL_CONTEXT_LOST)");
+    const eng::Error bad = gles::eglFailure(kExitUsage, "eglCreateWindowSurface", EGL_BAD_NATIVE_WINDOW);
+    CHECK(bad.exitCode == kExitUsage);
+    CHECK(bad.message == "gles: eglCreateWindowSurface failed (EGL_BAD_NATIVE_WINDOW)");
+    CHECK(gles::eglFailure(kExitUsage, "x", 7).message == "gles: x failed (0x0007)");
 }
 #endif
 

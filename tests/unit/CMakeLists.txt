@@ -372,6 +372,9 @@ if(TARGET shaders OR EMSCRIPTEN)
         # test_caps.cpp calls Vulkan through volk (the loaded entry points live in engine_rhi, VkLibs.cpp).
         target_link_libraries(rhi_unit_tests PRIVATE eng_volk)
     endif()
+    if(ANDROID AND ENG_RHI_GLES)
+        target_link_libraries(rhi_unit_tests PRIVATE mediandk nativewindow) # the windows of test_gles.cpp
+    endif()
     target_compile_definitions(rhi_unit_tests PRIVATE ENG_TEST_SHADER_LIB_DIR="${ENG_SHADER_LIB_DIR}"
         ENG_TEST_RHI_SHADER_DIR="${ENG_RHI_TEST_SHADER_DIR}"
         "$<$<BOOL:${ENG_WGSL_TEST_REFLECTION}>:ENG_TEST_WGSL_REFLECTION=\"${ENG_WGSL_TEST_REFLECTION}\">"

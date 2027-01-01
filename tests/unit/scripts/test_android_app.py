@@ -52,7 +52,8 @@ class ApkTest(unittest.TestCase):
             (self.tmp / d).mkdir(parents=True)
         (self.tmp / "ndk/toolchains/llvm/prebuilt/x/bin/llvm-strip").touch()
         (self.tmp / "ndk/sources/android/native_app_glue/android_native_app_glue.h").write_text("/* glue licence */\nint x;")
-        (self.tmp / "shaders/spirv.shaderpack").write_bytes(b"pack")
+        for name in ("spirv", "glsl-es300", "glsl-es320"):
+            (self.tmp / f"shaders/{name}.shaderpack").write_bytes(b"pack")
         (self.tmp / "Box/glTF-Binary/Box.glb").write_bytes(b"model")
         (self.tmp / "Box/LICENSE.md").write_text("free")
         (self.tmp / "lib.so").write_bytes(elf(62, 16384))
@@ -100,7 +101,8 @@ class ApkTest(unittest.TestCase):
             files = z.read("assets/files.txt").decode().splitlines()
             library = z.getinfo("lib/x86_64/lib.so")
         self.assertEqual(library.compress_type, zipfile.ZIP_STORED)
-        self.assertEqual(files[1:], ["Config/DefaultEngine.ini", "Config/DefaultScalability.ini", "models/Box.glb", "shaders/spirv.shaderpack"])
+        self.assertEqual(files[1:], ["Config/DefaultEngine.ini", "Config/DefaultScalability.ini", "models/Box.glb",
+                                     "shaders/glsl-es300.shaderpack", "shaders/glsl-es320.shaderpack", "shaders/spirv.shaderpack"])
         self.assertLessEqual({"assets/" + f for f in files[1:]} | {"assets/licenses/lib.txt", "assets/licenses/model-Box.md", "classes.dex"}, names)
         self.assertEqual(self.calls, ["aapt2", "javac", "d8", "llvm-strip", "zipalign", "keytool", "apksigner", "apksigner", "zipalign", "aapt2"])
 
@@ -120,11 +122,13 @@ class ApkTest(unittest.TestCase):
     def test_errors(self):
         with self.assertRaisesRegex(build_apk.ApkError, "--lib mips"):
             self.build(lib=["mips=x"])
+        good = (self.tmp / "lib.so").read_bytes()
         (self.tmp / "lib.so").write_bytes(elf(62, 4096))
         with self.assertRaisesRegex(build_apk.ApkError, "16 KB"):
             self.build()
-        (self.tmp / "shaders/spirv.shaderpack").unlink()
-        with self.assertRaisesRegex(build_apk.ApkError, "spirv.shaderpack"):
+        (self.tmp / "lib.so").write_bytes(good)
+        (self.tmp / "shaders/glsl-es300.shaderpack").unlink()
+        with self.assertRaisesRegex(build_apk.ApkError, "glsl-es300.shaderpack"):
             self.build()
 
     def test_newest_takes_released_versions_only(self):
@@ -175,6 +179,31 @@ class PictureTest(unittest.TestCase):
         half = picture(64, 64, lambda x, y: (99 if x < 32 else 9, 9, 9))
         self.assertAlmostEqual(android_app.changed(half, picture(64, 64, lambda x, y: (9, 14, 9))), 0.5)
         self.assertEqual(android_app.changed(half, half), 0)
+
+
+class StartTest(unittest.TestCase):
+    VULKAN = """viewer: window 320x640, vulkan, llvmpipe
+viewer: first start: scalability Medium
+"""
+    GLES = """[info] gles: OpenGL ES 3.0, SwiftShader, debug output on (context: x)
+viewer: window 320x640, gles, SwiftShader
+viewer: backend: gles is used. vulkan: left out by the option gles
+viewer: first start: scalability Low
+"""
+
+    def test_what_the_log_of_a_start_has_to_say(self):
+        problems = android_app.start_problems
+        self.assertEqual(problems(self.VULKAN, []), [])
+        self.assertEqual(problems(self.GLES, ["gles"]), [])
+        self.assertEqual(problems(self.GLES, ["validation", "gles"]), [])
+        self.assertIn("Medium", problems(self.GLES.replace("OpenGL ES 3.0", "OpenGL ES 3.2"), ["gles"])[0])
+        self.assertIn("Medium", problems(self.VULKAN.replace("Medium", "Low"), [])[0])
+        self.assertIn("validation layer", problems(self.VULKAN, ["validation"])[0])
+        self.assertIn("Vulkan 1.1", problems(self.VULKAN, ["vulkan11"])[0])
+        self.assertIn("vulkan", problems(self.GLES, [])[0])
+        self.assertIn("gles", problems(self.VULKAN, ["gles"])[0])
+        self.assertIn("the reason", problems(self.GLES.replace("viewer: backend", "x"), ["gles"])[0])
+        self.assertIn("debug output", problems(self.GLES.replace("output on", "output off"), ["validation", "gles"])[0])
 
 
 class PanelTest(unittest.TestCase):
