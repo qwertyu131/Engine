@@ -1,0 +1,14 @@
+# adapter: ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Ti (0x00002482) Direct3D11 vs_5_0 ps_5_0, D3D11-32.0.16.2140); webgpu firefox/162.0.2, headless-gpu-process; config Release; commit 075e6953
+6582bbd83f8ea596b92cb40549b7a1772a327f743eb8c3d18676b427c7ee6c4c  ini.shadow_low.webgpu
+f4c1d8d765a2c79288b8db561d16c81864c5c22347211a73ba777c9eed48f55a  sg.AntiAliasingQuality0.webgpu
+f4c1d8d765a2c79288b8db561d16c81864c5c22347211a73ba777c9eed48f55a  sg.EffectsQuality0.webgpu
+94a6cca894f74a24416e5f249b4835239e4f9ef767e3fc31344a18d915802e73  sg.LightingQuality0.webgpu
+f4c1d8d765a2c79288b8db561d16c81864c5c22347211a73ba777c9eed48f55a  sg.PostProcessQuality0.webgpu
+f4c1d8d765a2c79288b8db561d16c81864c5c22347211a73ba777c9eed48f55a  sg.ResolutionQuality0.webgpu
+6582bbd83f8ea596b92cb40549b7a1772a327f743eb8c3d18676b427c7ee6c4c  sg.ShadowQuality0.webgpu
+30cfd52613942178e696498a542813849e2f56d93ce1788d89dc0121f1f053fe  sg.TextureQuality0.webgpu
+807394719c2f6cc91377374f14cc1778ebee26e876583394d3a9c0204f11e185  sg.all.0.webgpu
+bdcbaa7402959b68c7c3c7c20c9adb872b34317e0535012fa550d118bf8843dd  sg.all.1.webgpu
+2a3cd6c4ee5a64129913c27ee464dc38d25e1a6613698256c3ddd05d868ad961  sg.all.2.webgpu
+f4c1d8d765a2c79288b8db561d16c81864c5c22347211a73ba777c9eed48f55a  sg.all.3.webgpu
+bd3ac3bbb871f5494c1f20efa15abed28b9c584e2c30911e22489fea36547956  sg.all.4.webgpu

@@ -1,0 +1,2 @@
+# adapter: ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Ti (0x00002482) Direct3D11 vs_5_0 ps_5_0, D3D11-32.0.16.2140); webgl2 firefox/162.0.2, headless-gpu-process; config Release; commit 075e6953
+e0eae67b4a099d23a957be3594d7dd1a390521dafb16b9a5bbda77ca57a04ec4  t0.sg.all.1.webgl2_fl10_0

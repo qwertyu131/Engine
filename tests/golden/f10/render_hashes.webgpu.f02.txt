@@ -1,0 +1,5 @@
+# adapter: ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Ti (0x00002482) Direct3D11 vs_5_0 ps_5_0, D3D11-32.0.16.2140); webgpu firefox/162.0.2, headless-gpu-process; config Release; commit 075e6953
+5404749c4245995d1f0671f64bb92a519fb212edf6dded3026468bc2a59c5dbe  pbr-spheres.webgpu
+36dab4a57f175203ed24cf7030ad0c0a209a71d0c68e065949d5c58e44f059a4  textured-cube.webgpu
+36dab4a57f175203ed24cf7030ad0c0a209a71d0c68e065949d5c58e44f059a4  textured-cube.webgpu.utf8-out
+cb195756422a827b4b024e9ed47f3f2c060d7e847719dc03cb93b3d4008472f8  triangle.webgpu
