@@ -1,0 +1,88 @@
+/* The page of the browser viewer (plan F10 Task 16): a tool bar and the canvas, which has all the rest of the window. */
+:root {
+  color-scheme: dark;
+  --ground: #16181d;
+  --raised: #23272f;
+  --line: #4a5160;
+  --text: #eef1f6;
+  --quiet: #b6bdca;
+  --accent: #6ab0ff;
+  --warn: #ffb4a8;
+  font: 16px/1.4 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--ground);
+  color: var(--text);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+p { margin: 0; overflow-wrap: anywhere; }
+
+header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; }
+h1 { font-size: 1rem; font-weight: 600; margin: 0; white-space: nowrap; }
+#toolbar { display: flex; gap: 4px; }
+button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raised);
+  color: inherit;
+  font: inherit;
+  font-size: 0.9375rem;
+  touch-action: manipulation;
+}
+button:hover:enabled { border-color: var(--accent); }
+button:active:enabled, button[aria-pressed="true"] { background: #2f4a6b; border-color: var(--accent); }
+button:disabled { color: #8a919e; border-color: #343a46; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+#play { min-width: 68px; }
+
+#stage { position: relative; flex: 1; min-width: 0; min-height: 0; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #000; touch-action: none; user-select: none;
+  -webkit-user-select: none; }
+canvas:focus-visible { outline-offset: -3px; }
+
+#empty { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center;
+  pointer-events: none; }
+#empty p { max-width: 26rem; }
+#empty button { pointer-events: auto; }
+#messages { position: absolute; left: 8px; right: 8px; bottom: 8px; display: grid; justify-items: center; gap: 8px; pointer-events: none; }
+#messages section { width: min(100%, 32rem); padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised);
+  pointer-events: auto; }
+#message { border-color: var(--warn); max-height: 40vh; overflow: auto; }
+.actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+progress { width: 100%; height: 8px; margin-top: 8px; accent-color: var(--accent); }
+#drop { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(22 24 29 / 0.8); border: 3px dashed var(--accent);
+  pointer-events: none; }
+
+dialog { max-width: min(44rem, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--raised); color: inherit; }
+dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+h2 { margin: 0 0 8px; font-size: 1.125rem; }
+table { border-collapse: collapse; font-size: 0.9375rem; }
+th, td { padding: 6px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+thead th { color: var(--quiet); font-weight: 400; }
+dialog form { margin-top: 12px; text-align: right; }
+
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 599px) {
+  h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  header { padding: 4px; }
+  #toolbar { flex: 1; gap: 4px; }
+  #toolbar button { flex: 1 1 0; min-width: 0; padding: 0 2px; font-size: 0.875rem; }
+  th, td { padding: 6px 4px; font-size: 0.875rem; }
+}
+/* A phone on its side: the height is for the picture. */
+@media (max-height: 479px) and (orientation: landscape) {
+  body { flex-direction: row; }
+  h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  header { padding: 4px; overflow-y: auto; align-items: start; }
+  #toolbar { flex-direction: column; }
+}

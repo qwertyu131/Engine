@@ -103,6 +103,8 @@ endif()
 add_subdirectory(apps/headless)
 if(WIN32)
     add_subdirectory(apps/viewer)
+elseif(EMSCRIPTEN)
+    add_subdirectory(apps/web)
 endif()
 
 # D3D11 VS -> PS linkage checker (plan F2 Task 1; spike tool, not run by ctest). Windows-only, optional.

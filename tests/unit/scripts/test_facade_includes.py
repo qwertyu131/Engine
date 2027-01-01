@@ -3,7 +3,8 @@
 Mechanical check, two parts:
   - includes: every #include of apps/** names a standard header, an existing public header <engine/...>, Dear ImGui
     (<imgui.h>, the facade's debug UI), nlohmann/json (JSON files, plan F16 Tasks 6 and 7), an app-local header (or one of
-    apps/common, plan F7 Task 8; for apps/web also one of apps/viewer, whose panels it draws, plan F10 Task 16), or a tools/golden header (PNG / UTF-8 helpers of the test tooling); never an
+    apps/common, plan F7 Task 8; for apps/web also one of apps/viewer, whose panels it draws, and for apps/web/main.cpp
+    Emscripten's, plan F10 Task 16), or a tools/golden header (PNG / UTF-8 helpers of the test tooling); never an
     engine-internal path (core/, rhi/, asset/, scene/, renderer/, platform/, ui/) or a moved built-in scene header. The
     RHI's pipeline, bind-group and command types (engine/rhi/RhiTypes.h, plan F7 Task 9) are internal: no app and no public
     header includes them;
@@ -22,17 +23,19 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
 INTERNAL = ("core/", "rhi/", "asset/", "scene/", "renderer/", "platform/", "ui/")
 MOVED = {"Scenes.h", "SceneUtil.h", "Ibl.h"}  # the F2 built-in scenes, now engine/renderer/builtin
 THIRD_PARTY = {"nlohmann/json.hpp"}            # exact names; not an engine header (plan F16 Task 6: InteractScript.cpp)
+THIRD_PARTY_OF = {"web/main.cpp": {"emscripten/em_js.h", "emscripten/emscripten.h"}}  # for one file of apps/ only (plan F10 Task 16)
 APP_LOCAL = {"web": ("viewer",)}  # the other apps whose headers an app may use; they are checked like its own
 GOLDEN_TOOLS = {"Compare.h", "Image.h", "Utf8.h"}  # tools/golden (test tooling, not the engine)
 
 
-def include_error(kind: str, name: str, local: set[str]) -> str | None:
-    """Why a host must not write this #include, None when it may. `local`: the header names of the app."""
+def include_error(kind: str, name: str, local: set[str], file: str = "") -> str | None:
+    """Why a host must not write this #include, None when it may. `local`: the header names of the app; `file`: the path of the
+    including file under apps/."""
     if name.startswith(INTERNAL) or name in MOVED or name.split("/")[-1] == "RhiTypes.h":
         return "engine-internal"
     if kind == '"' and name not in local and name not in GOLDEN_TOOLS:
         return "not an app-local or tools/golden header"
-    if kind == "<" and "/" in name and name not in THIRD_PARTY and not (
+    if kind == "<" and "/" in name and name not in THIRD_PARTY | THIRD_PARTY_OF.get(file, set()) and not (
             name.startswith("engine/") and (REPO / "include" / name).is_file()):
         return "not a public header of include/engine"
     return None
@@ -49,7 +52,7 @@ def violations() -> list[str]:
             kind, name = m.group(1), m.group(2)
             close = '"' if kind == '"' else ">"
             rel = f"{f.relative_to(REPO).as_posix()}: #include {kind}{name}{close}"
-            if why := include_error(kind, name, local):
+            if why := include_error(kind, name, local, f.relative_to(APPS).as_posix()):
                 bad.append(f"{rel} ({why})")
     return bad
 
