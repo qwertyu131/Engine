@@ -888,6 +888,10 @@ TEST_CASE("vulkan needs: feature chains are merged") {
     CHECK(chain.add(&loop) == "its feature chain is a loop");
 }
 
+} // TEST_SUITE
+
+TEST_SUITE("rhi.foreign.vulkan") { // --rhi-backend=vulkan only
+
 namespace {
 
 // Needs made of functions; what is not set succeeds and asks for nothing.
@@ -918,6 +922,24 @@ void append(VkPhysicalDeviceFeatures2& f2, T& s) {
     f2.pNext = &s;
 }
 
+bool contains(const std::vector<std::string>& list, std::string_view s) {
+    return std::find(list.begin(), list.end(), s) != list.end();
+}
+
+// The device extensions of the driver: some lack what every desktop driver has (the emulator of Android).
+std::vector<std::string> offeredExtensions(IDevice& d) {
+    const auto physical = static_cast<VkPhysicalDevice>(d.nativeHandles().vkPhysicalDevice);
+    uint32_t n = 0;
+    vkEnumerateDeviceExtensionProperties(physical, nullptr, &n, nullptr);
+    std::vector<VkExtensionProperties> exts(n);
+    vkEnumerateDeviceExtensionProperties(physical, nullptr, &n, exts.data());
+    std::vector<std::string> names;
+    for (const VkExtensionProperties& e : exts) {
+        names.emplace_back(e.extensionName);
+    }
+    return names;
+}
+
 std::unique_ptr<IDevice> deviceWith(std::vector<IVulkanNeeds*> needs) {
     DeviceDesc desc = currentBackend().desc;
     desc.vulkanNeeds = needs;
@@ -926,10 +948,6 @@ std::unique_ptr<IDevice> deviceWith(std::vector<IVulkanNeeds*> needs) {
     must(d->submitAndWait());
     CHECK(d->validationErrorCount() == 0);
     return d;
-}
-
-bool contains(const std::vector<std::string>& list, std::string_view s) {
-    return std::find(list.begin(), list.end(), s) != list.end();
 }
 
 bool on(const vk::CreateRecord& r, VkStructureType type, size_t index) {
@@ -941,19 +959,9 @@ bool on(const vk::CreateRecord& r, VkStructureType type, size_t index) {
 } // namespace
 
 TEST_CASE("vulkan needs: none = the old create infos") {
-    if (currentBackend().desc.backend != Backend::Vulkan) {
-        return;
-    }
     auto dev = makeDevice();
     const vk::CreateRecord& r = vk::createRecord(*dev);
-    const auto physical = static_cast<VkPhysicalDevice>(dev->nativeHandles().vkPhysicalDevice);
-    uint32_t n = 0;
-    vkEnumerateDeviceExtensionProperties(physical, nullptr, &n, nullptr);
-    std::vector<VkExtensionProperties> exts(n);
-    vkEnumerateDeviceExtensionProperties(physical, nullptr, &n, exts.data());
-    const bool maintenance5 = std::any_of(exts.begin(), exts.end(), [](const VkExtensionProperties& e) {
-        return std::string_view(e.extensionName) == "VK_KHR_maintenance5";
-    });
+    const bool maintenance5 = contains(offeredExtensions(*dev), "VK_KHR_maintenance5");
     // Written down from the code before foreign needs existed (fb52d09).
     CHECK(r.layers == std::vector<std::string>{"VK_LAYER_KHRONOS_validation"});
     std::vector<std::string> instance{"VK_EXT_debug_utils", "VK_EXT_layer_settings"}, device;
@@ -961,12 +969,12 @@ TEST_CASE("vulkan needs: none = the old create infos") {
     instance.insert(instance.end(), {"VK_KHR_surface", "VK_KHR_win32_surface"});
     device.push_back("VK_KHR_swapchain");
 #else // plan F12 Task 7: what the loader offers, and the swapchain extension with any of them
-    n = 0;
+    uint32_t n = 0;
     vkEnumerateInstanceExtensionProperties(nullptr, &n, nullptr);
     std::vector<VkExtensionProperties> offered(n);
     vkEnumerateInstanceExtensionProperties(nullptr, &n, offered.data());
     const size_t withoutSurface = instance.size() + 1; // VK_KHR_surface alone
-    for (const char* name : {"VK_KHR_surface", "VK_KHR_xcb_surface", "VK_KHR_wayland_surface"}) {
+    for (const char* name : {"VK_KHR_surface", "VK_KHR_xcb_surface", "VK_KHR_wayland_surface", "VK_KHR_android_surface"}) {
         if (std::any_of(offered.begin(), offered.end(),
                         [&](const VkExtensionProperties& e) { return std::string_view(e.extensionName) == name; })) {
             instance.push_back(name);
@@ -999,13 +1007,15 @@ TEST_CASE("vulkan needs: none = the old create infos") {
 }
 
 TEST_CASE("vulkan needs: enabled, without duplicates") {
-    if (currentBackend().desc.backend != Backend::Vulkan) {
-        return;
-    }
     TestNeeds a("a"), b("b");
     a.instance = std::vector<std::string>{"VK_KHR_get_surface_capabilities2", "VK_KHR_surface"};
     b.instance = std::vector<std::string>{"VK_KHR_get_surface_capabilities2"};
-    a.device = std::vector<std::string>{"VK_EXT_descriptor_indexing", "VK_KHR_synchronization2", "VK_KHR_swapchain"};
+    a.device = std::vector<std::string>{"VK_KHR_synchronization2", "VK_KHR_swapchain"};
+    // Vulkan 1.2 has the features of this one in its core, so a driver need not have the name.
+    const bool indexingName = contains(offeredExtensions(*makeDevice()), "VK_EXT_descriptor_indexing");
+    if (indexingName) {
+        a.device->push_back("VK_EXT_descriptor_indexing");
+    }
     b.device = std::vector<std::string>{"VK_KHR_synchronization2"};
     VkPhysicalDeviceSynchronization2Features sync{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES, nullptr, VK_TRUE};
     VkPhysicalDeviceDescriptorIndexingFeatures indexing{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES};
@@ -1032,7 +1042,7 @@ TEST_CASE("vulkan needs: enabled, without duplicates") {
         CHECK(std::adjacent_find(sorted.begin(), sorted.end()) == sorted.end());
     }
     CHECK(contains(r.instanceExtensions, "VK_KHR_get_surface_capabilities2"));
-    CHECK(contains(r.deviceExtensions, "VK_EXT_descriptor_indexing"));
+    CHECK(contains(r.deviceExtensions, "VK_EXT_descriptor_indexing") == indexingName);
     CHECK(contains(r.deviceExtensions, "VK_KHR_synchronization2"));
     for (const auto& f : r.features) {
         CHECK(f.first != uint32_t(sync.sType));
@@ -1047,20 +1057,26 @@ TEST_CASE("vulkan needs: enabled, without duplicates") {
 }
 
 TEST_CASE("vulkan needs: a failing one is dropped") {
-    if (currentBackend().desc.backend != Backend::Vulkan) {
-        return;
-    }
     TestNeeds instance("instance"), device("device"), instanceError("instance error"), deviceError("device error"),
         patchError("patch error"), unsupported("unsupported"), good("good");
     instance.instance = std::vector<std::string>{"VK_KHR_get_surface_capabilities2", "VK_ENG_no_such_instance_extension"};
-    device.device = std::vector<std::string>{"VK_KHR_shader_draw_parameters", "VK_ENG_no_such_device_extension"};
+    const std::vector<std::string> offered = offeredExtensions(*makeDevice());
+    std::string extra; // one that the driver has and the engine does not ask for
+    for (const char* name : {"VK_KHR_shader_draw_parameters", "VK_EXT_descriptor_indexing", "VK_KHR_create_renderpass2",
+                             "VK_KHR_timeline_semaphore", "VK_KHR_maintenance1", "VK_KHR_maintenance4"}) {
+        if (extra.empty() && contains(offered, name)) {
+            extra = name;
+        }
+    }
+    REQUIRE(!extra.empty());
+    device.device = std::vector<std::string>{extra, "VK_ENG_no_such_device_extension"};
     instanceError.instance = std::unexpected(eng::Error{2, "no instance list"});
     deviceError.device = std::unexpected(eng::Error{2, "no device list"});
     patchError.patch = [](VkPhysicalDevice, VkPhysicalDeviceFeatures2& f2) -> Result<void> {
         f2.features.robustBufferAccess = VK_TRUE;
         return std::unexpected(eng::Error{2, "no features"});
     };
-    patchError.device = std::vector<std::string>{"VK_KHR_shader_draw_parameters"};
+    patchError.device = std::vector<std::string>{extra};
     bool hasUnsupported = false; // a feature the GPU does not have: only vkCreateDevice finds it
     unsupported.patch = [&](VkPhysicalDevice p, VkPhysicalDeviceFeatures2& f2) -> Result<void> {
         VkPhysicalDeviceFeatures have{};
@@ -1098,7 +1114,7 @@ TEST_CASE("vulkan needs: a failing one is dropped") {
     // Nothing of a dropped need is left.
     const vk::CreateRecord& r = vk::createRecord(*dev);
     CHECK_FALSE(contains(r.instanceExtensions, "VK_KHR_get_surface_capabilities2"));
-    CHECK_FALSE(contains(r.deviceExtensions, "VK_KHR_shader_draw_parameters"));
+    CHECK_FALSE(contains(r.deviceExtensions, extra));
     CHECK(contains(r.deviceExtensions, "VK_KHR_synchronization2"));
     CHECK_FALSE(on(r, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, 0)); // robustBufferAccess
     CHECK(on(r, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, offsetof(VkPhysicalDeviceFeatures, shaderInt16) / 4));
@@ -1130,9 +1146,6 @@ constexpr const char* kFsrWarning = "Undefined-Value-StorageImage-FormatMismatch
 } // namespace
 
 TEST_CASE("vulkan needs: the known warning of the FSR SDK is counted apart") { // plan F9, T5-Q1
-    if (currentBackend().desc.backend != Backend::Vulkan) {
-        return;
-    }
     TestNeeds fsr("FSR");
     const auto dev = deviceWith({&fsr});
     REQUIRE(foreignOf(*dev).vulkanNeedsMissing("FSR") == "");
@@ -1147,9 +1160,6 @@ TEST_CASE("vulkan needs: the known warning of the FSR SDK is counted apart") { /
 }
 
 TEST_CASE("vulkan needs: any other message still fails on a device for the FSR SDK") {
-    if (currentBackend().desc.backend != Backend::Vulkan) {
-        return;
-    }
     TestNeeds fsr("FSR");
     for (const char* id : {"Undefined-Value-StorageImage-FormatMismatch-ImageView-2", "Undefined-Value-StorageImage-FormatMismatch",
                            "", static_cast<const char*>(nullptr)}) {
@@ -1177,9 +1187,6 @@ TEST_CASE("vulkan needs: any other message still fails on a device for the FSR S
 }
 
 TEST_CASE("vulkan needs: the known warning of the FSR SDK fails on any other device") {
-    if (currentBackend().desc.backend != Backend::Vulkan) {
-        return;
-    }
     TestNeeds other("other"), dropped("FSR");
     dropped.device = std::vector<std::string>{"VK_ENG_no_such_device_extension"};
     for (const std::vector<IVulkanNeeds*>& needs : {std::vector<IVulkanNeeds*>{}, {&other}, {&dropped, &other}}) {

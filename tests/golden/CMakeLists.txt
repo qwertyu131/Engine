@@ -284,7 +284,7 @@ if(ENG_RHI_VULKAN)
                       ARGS --backend vulkan --scene ${cameras} --width 64 --height 64 --gltf-camera 2 --out @WORK@/c.png)
     set(animated_camera ${PROJECT_SOURCE_DIR}/tests/assets/f04/pointer_camera.gltf) # its yfov changes with the time
     add_test(NAME headless.cli.frames_gltf_camera # plan F9 Task 9: the camera of the third frame is the one at 0.5 + 2 x 0.25
-             COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:headless> -DWORK=${work}/headless_frames_camera
+             COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:headless> -DWORK=${work}/headless_frames_camera ${runner}
                      "-DARGS_A=${pins}|--backend|vulkan|--scene|${animated_camera}|--gltf-camera|0|--width|128|--height|128|--time|0.5|--frames|3|--time-step|0.25|--out|@WORK@/a.png"
                      "-DARGS_B=${pins}|--backend|vulkan|--scene|${animated_camera}|--gltf-camera|0|--width|128|--height|128|--time|1.0|--out|@WORK@/b.png"
                      -DOUT_A=@WORK@/a.png -DOUT_B=@WORK@/b.png

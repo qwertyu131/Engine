@@ -184,8 +184,8 @@ eng::rhi::IVulkanNeeds* fakeNeeds() {
             if (!g_sdk.extensions) {
                 return {};
             }
-            return std::vector<std::string>{K == up::Kind::Dlss  ? "VK_EXT_descriptor_indexing"
-                                            : K == up::Kind::Fsr ? "VK_KHR_synchronization2"
+            return std::vector<std::string>{K == up::Kind::Dlss  ? "VK_KHR_synchronization2" // the emulator of Android has it
+                                            : K == up::Kind::Fsr ? "VK_EXT_descriptor_indexing"
                                                                  : "VK_KHR_timeline_semaphore"};
         }
         eng::Result<void> patchFeatures(void*, void*, void**) override { return {}; }
@@ -1076,7 +1076,7 @@ TEST_CASE("vulkan: None and FSR1 pass no needs") {
     for (const std::string& e : plain.deviceExtensions) {
         REQUIRE(std::erase(more, e) == 1);
     }
-    CHECK(more == std::vector<std::string>{"VK_EXT_descriptor_indexing"});
+    CHECK(more == std::vector<std::string>{"VK_KHR_synchronization2"});
 #endif
 }
 

@@ -26,7 +26,7 @@
 // A case that a configuration cannot run is in kNotRun, with the reason, and the run prints it. A case that ends without one
 // assertion fails the run: it showed nothing, so it may not count as passed (plan F10 Task 12b-G). Suite rhi.selftest has such a
 // case for unit.rhi.no_assertion; nothing else selects it.
-// With --foreign (plan F9 Task 2) a backend runs only suite rhi.foreign.
+// With --foreign (plan F9 Task 2) a backend runs only suite rhi.foreign, Vulkan also rhi.foreign.vulkan.
 // Without --rhi-backend only the backend-independent suites run (rhi.shaderlib, rhi.layout, rhi.ibl, rhi.caps,
 // rhi.surface).
 // --caps-json=<file> (plan F3 Task 1) runs only suite rhi.dumpcaps on that `headless --dump-caps` output.
@@ -225,7 +225,7 @@ int main(int argc, char** argv) {
         std::fflush(stdout);
         // Only the suite(s) of this backend configuration.
         if (foreign) {
-            ctx.setOption("test-suite", "rhi.foreign");
+            ctx.setOption("test-suite", cfg.desc.backend == Backend::Vulkan ? "rhi.foreign,rhi.foreign.vulkan" : "rhi.foreign");
         } else if (cfg.desc.d3d11FeatureLevelCap != 0) {
             ctx.setOption("test-suite", "rhi.t0");
         } else if (cfg.desc.backend == Backend::D3D12) {
