@@ -27,27 +27,31 @@ inline bool eglHasExtension(const std::string& extensions, const std::string& na
 }
 
 // The attribute lists for eglCreateContext, to be tried in this order: OpenGL ES 3.2, 3.1, 3.0, not above the cap. EGL 1.4 without
-// EGL_KHR_create_context knows only the client version: the driver then chooses among the 3.x that it has, GL_VERSION says which,
-// and GlesContext::version() stays at the cap.
+// EGL_KHR_create_context has neither a minor version nor a debug flag: the driver then chooses among the 3.x that it has,
+// GL_VERSION says which, and GlesContext::version() stays at the cap. EGL_EXT_create_context_robustness needs only EGL 1.4.
 inline std::vector<std::vector<int>> eglContextAttempts(const GlesContextDesc& desc, bool egl15, const std::string& extensions) {
-    if (!egl15 && !eglHasExtension(extensions, "EGL_KHR_create_context")) {
-        return {{egl::kContextClientVersion, 3, egl::kNone}};
-    }
     const bool robust = eglHasExtension(extensions, "EGL_EXT_create_context_robustness"); // a lost device is reported, not a crash
     std::vector<std::vector<int>> out;
+    const auto finish = [&](std::vector<int> a) {
+        if (robust) {
+            a.insert(a.end(), {egl::kResetStrategy, egl::kLoseContextOnReset});
+        }
+        a.push_back(egl::kNone);
+        out.push_back(std::move(a));
+    };
+    if (!egl15 && !eglHasExtension(extensions, "EGL_KHR_create_context")) {
+        finish({egl::kContextClientVersion, 3});
+        return out;
+    }
     for (const int version : {320, 310, 300}) {
         if (desc.versionCap != 0 && version > desc.versionCap) {
             continue;
         }
         std::vector<int> a{egl::kContextClientVersion, version / 100, egl::kContextMinorVersion, version / 10 % 10};
-        if (robust) {
-            a.insert(a.end(), {egl::kResetStrategy, egl::kLoseContextOnReset});
-        }
         if (desc.debug) {
             a.insert(a.end(), {egl15 ? egl::kContextDebug : egl::kContextFlags, egl15 ? 1 : egl::kContextFlagDebug});
         }
-        a.push_back(egl::kNone);
-        out.push_back(std::move(a));
+        finish(std::move(a));
     }
     return out;
 }

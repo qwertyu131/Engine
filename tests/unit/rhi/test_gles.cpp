@@ -344,10 +344,17 @@ TEST_CASE("gles: the attributes of an EGL context") {
     CHECK(gles::eglContextAttempts(debug, false, khr).front() == std::vector<int>{kMajor, 3, kMinor, 2, 0x30FC, 1, kEnd}); // _FLAGS_KHR
     CHECK(gles::eglContextAttempts(plain, true, "EGL_EXT_create_context_robustness").back() ==
           std::vector<int>{kMajor, 3, kMinor, 0, 0x3138, 0x31BF, kEnd});
-    // EGL 1.4 alone knows no other attribute than the client version, and the driver gives the highest 3.x that it has.
+    // Without EGL_KHR_create_context, EGL 1.4 has no minor version and no debug flag: the driver gives the highest 3.x that it has.
     const Lists client{{kMajor, 3, kEnd}};
     CHECK(gles::eglContextAttempts(plain, false, "") == client);
-    CHECK(gles::eglContextAttempts(debug, false, "EGL_KHR_create_context_no_error EGL_EXT_create_context_robustness") == client);
+    CHECK(gles::eglContextAttempts(debug, false, "EGL_KHR_create_context_no_error") == client);
+    // EGL_EXT_create_context_robustness is written against EGL 1.4 and needs no other extension: the reset strategy stays.
+    const Lists robustClient{{kMajor, 3, 0x3138, 0x31BF, kEnd}};
+    CHECK(gles::eglContextAttempts(plain, false, "EGL_KHR_image EGL_EXT_create_context_robustness") == robustClient);
+    CHECK(gles::eglContextAttempts(debug, false, "EGL_KHR_create_context_no_error EGL_EXT_create_context_robustness") == robustClient);
+    CHECK(gles::eglContextAttempts(capped, false, "EGL_EXT_create_context_robustness") == robustClient);
+    CHECK(gles::eglContextAttempts(plain, false, khr + " EGL_EXT_create_context_robustness").front() ==
+          std::vector<int>{kMajor, 3, kMinor, 2, 0x3138, 0x31BF, kEnd});
     CHECK(gles::eglContextAttempts(capped, false, "EGL_KHR_image") == client);
 }
 
