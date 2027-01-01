@@ -73,6 +73,7 @@ if(NOT TARGET eng_steam_audio)
         message(FATAL_ERROR "Steam Audio: hrtf_database.cpp does not call float4::round() any more; is the fix for ARM still needed?")
     endif()
     file(CONFIGURE OUTPUT "${sa_config}/hrtf_database.cpp" @ONLY CONTENT [[
+// Changed for the engine from Steam Audio's hrtf_database.cpp: engRound() in place of float4::round(), see cmake/SteamAudio.cmake.
 #include "float4.h"
 #if defined(IPL_CPU_ARM64)
 static inline ipl::float4_t engRound(ipl::float4_t x) { return vrndnq_f32(x); }
