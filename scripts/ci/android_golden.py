@@ -32,6 +32,7 @@ import re
 import shutil
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import unquote
@@ -355,6 +356,7 @@ def main(argv):
                 device.push(o.out / "fl10_0")
         except android_run.RunError as e:
             print(f"android_golden: {e}", file=sys.stderr)
+            android_app.annotate("error", "android_golden.py failed", str(e))
             return e.code
         runner = OnDevice(device, o.build, o.shader_dir, backend)
         runner.install()
@@ -409,4 +411,8 @@ def main(argv):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception:
+        android_app.annotate("error", "android_golden.py failed", traceback.format_exc()[-3000:])
+        raise

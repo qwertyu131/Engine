@@ -10,6 +10,7 @@ Plan F11 Task 2. Workflow `.github/workflows/android-emulator.yml`, runs 5216633
 | Vulkan | llvmpipe (LLVM 21.1.8), Mesa 26.2.0-devel, API 1.3.0, loader 1.3.0 |
 | Validation | layer 1.4.341 from `/data/local/debug/vulkan` (needs `adb root`), with `VK_EXT_layer_settings` and `VK_EXT_debug_utils` |
 | OpenGL ES | ES 3.1 through ANGLE on SwiftShader; ES 3.2: `EGL_BAD_CONFIG`, "no ES 3.2 support" |
+| OpenGL ES, the guest's own ANGLE (`adb shell setprop persist.graphics.egl angle`; added 2027-01-01, run 53057922655) | EGL 1.5, ES 3.2 on llvmpipe, with debug output; the driver of the engine's tests and goldens; `docs/caps/gles-android-emulator.json` |
 | Engine | `headless` (Debug, API 29, dynamic) in the shell: tier 2, sync validation on; `docs/caps/vulkan-android-emulator.json` |
 
 ## Render cases
@@ -48,7 +49,7 @@ the case as known and allows only a difference of 1 per pixel. No reference, has
 - **Swapchain:** at least 6 images, present modes mailbox and FIFO.
 - **Finding 10:** BC, ETC2 and ASTC are all reported (the emulator decodes ASTC itself), and the engine takes BC first. Task 6 has
   to switch BC off to test ASTC and ETC2.
-- **Finding 19, now verified:** ES 3.1 at most by default. The guest's own ANGLE was not tried.
+- **Finding 19, now verified:** ES 3.1 at most by default. The guest's own ANGLE, tried for Task 9, has ES 3.2.
 - **`VK_KHR_maintenance5` is missing,** and the engine ran without it.
 - **CI time:** 12 cases take about 2 minutes with validation in Debug; the whole job about 5 minutes with cached downloads.
 

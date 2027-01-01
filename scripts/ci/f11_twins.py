@@ -48,7 +48,7 @@ for name, case, ref in frames:
     for backend in ("vulkan", "gles"):
         png[backend] = out / f"{name}.{backend}.png"
         code, log = device.run(headless, rg.headless_command(headless, {**case, "backend": backend}, png[backend])[1:] +
-                               ["--shader-dir", str(shaders)], pull=[png[backend]], timeout=900)
+                               ["--shader-dir", str(shaders), "--asset-dir", str(REPO / "tests/assets")], pull=[png[backend]], timeout=900)
         if code or not png[backend].is_file():
             lines.append(f"{name} {backend}: exit {code} {log[-300:]}")
             continue

@@ -17,6 +17,10 @@
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "ignoreOneStep": true
     },
+    "Depths.gles": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
     "MeshInSplats.gles": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "ignoreOneStep": true
@@ -125,6 +129,10 @@
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "ignoreOneStep": true
     },
+    "lin_colorspace.gles.cpu": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
     "many_10k.gles": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "ignoreOneStep": true
@@ -134,6 +142,10 @@
       "ignoreOneStep": true
     },
     "many_10k.gles_fl10_0_vs_d3d11": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
+    "node_anim.t0.5.gles": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "ignoreOneStep": true
     },
@@ -154,6 +166,10 @@
       "ignoreOneStep": true
     },
     "one_splat.gles": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
+    "one_splat.gles.cpu": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "ignoreOneStep": true
     },

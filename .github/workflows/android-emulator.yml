@@ -312,8 +312,12 @@ jobs:
           python3 scripts/android_run.py --timeout 300 --pull caps-gles.json -- build/android-vulkan-x64/apps/headless/Debug/headless \
             --backend gles --dump-caps "$PWD/caps-gles.json" > caps-gles.txt 2>&1 || code=$?
           adb shell "setprop persist.graphics.egl ''"
-          cat caps-gles.txt; test -e caps-gles.json && cat caps-gles.json >> caps-gles.txt
-          text=$(head -c 3500 caps-gles.txt); text=${text//%/%25}; echo "::notice title=OpenGL ES caps, exit $code::${text//$'\n'/%0A}"
+          cat caps-gles.txt
+          test ! -e caps-gles.json || python3 -c 'import json; print(json.dumps(json.load(open("caps-gles.json")), separators=(",", ":")))' > caps-gles.txt
+          for i in $(seq 1 3000 27001); do # an annotation holds 4096 characters
+            text=$(tail -c "+$i" caps-gles.txt | head -c 3000); text=${text//%/%25}
+            [ -z "$text" ] || echo "::notice title=OpenGL ES caps from byte $i, exit $code::${text//$'\n'/%0A}"
+          done
           exit "$code"
       - name: Twins (one measurement)
         if: ${{ !cancelled() && hashFiles('probe.json') != '' }}
