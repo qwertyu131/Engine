@@ -291,7 +291,7 @@ class TabletTest(unittest.TestCase):
               mock.patch.object(android_app, "picture_with_panel", lambda phone, name: (small, name)),
               mock.patch.dict(android_app.os.environ, {"GITHUB_ACTIONS": "true"})):
             phone = self.Device(Path(tmp))
-            text = android_app.check_tablet(phone, None)
+            text = android_app.check_tablet(phone, SimpleNamespace(out=Path("android-app/gles")))
         return phone, text, out.getvalue()
 
     def test_the_last_picture_waits_for_the_first_size(self):
@@ -302,7 +302,7 @@ class TabletTest(unittest.TestCase):
     def test_both_orientations_can_be_seen_without_a_login(self):
         out = self.run_check()[2]
         for name in ("tablet-upright", "tablet-turned"):
-            self.assertIn(f"::notice title=picture {name} ", out)
+            self.assertIn(f"::notice title=picture gles {name} 1/", out)
         self.assertNotIn("picture tablet-split", out)
 
     def test_a_picture_in_annotations(self):

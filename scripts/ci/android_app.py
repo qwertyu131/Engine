@@ -16,7 +16,7 @@ reopen        a new activity takes the place of the old one in the same process
 --model       the file for `open` and `intent`; without it those checks are left out
 Every check prints one line. After each the engine's log must hold no failure and no validation message, and the system no crash.
 Pictures go to --out; small copies of them are printed as base64, to be looked at where only the log can be read. On GitHub the two
-of the tablet are also annotations ("picture <name> <part>/<parts> of <size>", joined they are the base64 of a PNG), which need no login.
+of the tablet are also annotations ("picture <run> <name> <part>/<parts> of <size>"; the parts joined are the base64 of a PNG), which need no login.
 Needs `adb root`: two fingers are written to the touch screen's device. Exit code: 0 all passed, 1 not, 2 usage.
 """
 import argparse
@@ -640,8 +640,8 @@ def check_tablet(phone, o):
         phone.sh(reset, check=False)
         raise
     phone.resize(reset, before[0], before[1])
-    show("tablet-upright", upright)
-    show("tablet-turned", turned)
+    show(f"{o.out.name} tablet-upright", upright)
+    show(f"{o.out.name} tablet-turned", turned)
     if phone.pid() != pid or phone.log().count("viewer: first frame presented") != starts or "viewer: closed" in phone.log():
         raise Failed(f"the app started again: process {pid} -> {phone.pid()}")
     d = difference(before, phone.still("after-tablet"))
