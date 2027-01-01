@@ -547,6 +547,61 @@ In the implementer's tree, Windows Debug, at `2c47910`: `python -m unittest disc
 - Hash stability: 11 of 12 smoke renders had the same hash on four CPU models, `textured-cube` had two. There is no hash gate on Linux (D4).
 - The triggers for `main` and for pull requests of `linux-gfx.yml` cannot run before the merge to `main`: NOT VERIFIED.
 
+## F13: Metal
+
+Plan: `docs/superpowers/plans/2026-12-27-f13-metal.md`. Phase branch `f13-metal`; every task was done on `lane/f13-probe`. User guide: `docs/metal.md`. Run numbers are those of GitHub Actions, workflow `metal`, unless another one is named.
+
+**No Mac, iPhone or iPad was used.** Results come from the Apple Paravirtual device of a GitHub runner and from the iOS simulator. The words are those of decision M1: COMPILED, PASS (paravirtual, CI), PASS (simulator, CI), NOT VERIFIED (hardware).
+
+| ID | Task | Status | Evidence | Note |
+|---|---|---|---|---|
+| f13.t01 | Contract commit | DONE | `1d1c127`: Task 1 of F12, row f12.t01 | shared with F10 and F12 |
+| f13.t02 | Probe of the runners | DONE, accepted (D1 = A, D2 = B; 2026-12-27) | `75905b6` to `1b65845`; `docs/spikes/f13-metal-runner.json` holds the six results with their runs | gate variant R. The probe runs only by hand since Task 12 |
+| f13.t03 | CPU part on macOS arm64 | DONE, accepted (review PASS at `f339d22`) | `ec4309b` to `90988a5` | several commits, one per cause. Linux with `-ffp-contract=off`: green, `linux-gfx` run 53036656480 (full golden set) |
+| f13.t04 | MSL of the whole library, metallib pack | DONE, accepted (reviews PASS at `f5add47` and `c356071`) | 4a `f5add47`; 4b `68770dd`, run 52438297078 (`882ac30`): 158 files per SDK, 0 failed. COMPILED for macOS, iOS and the simulator | no Metal compiler ran on this PC |
+| f13.t05 | Device, resources, validation | DONE, accepted (review PASS at `d3d2b54`) | `598a279`; red run 52388126835, green run 52408925485 (`3a1adbb`): PASS (paravirtual, CI) | deployment target macOS 13.3 |
+| f13.t06 | Pipelines, bind groups, draw, dispatch, mips | DONE, accepted (review PASS at `6fab9fc`) | `1fde623`; red run 52509712882, green run 52544486914 (`e36f58b`): PASS (paravirtual, CI), 52 cases | direct binding, no argument buffers (M3) |
+| f13.t07 | Swapchain, Cocoa window | DONE, accepted (review PASS at `5690b6f`) | `742678a`; red run 52563165739, green run 52584679607 (`031c08e`): PASS (paravirtual, CI) | a scale of 2, a second screen, wide gamut: NOT VERIFIED (hardware) |
+| f13.t08 | Renderer, capabilities, golden images | DONE, accepted (review PASS at `30269d4`) | `db7007f`; red run 52617483699; runs 52672646894, 52685423970, 52690710109: 429 cases, 0 FAIL, PASS (paravirtual, CI) | four causes found on the device, three of them fixed in the engine or its shaders |
+| f13.t09 | Viewer | DONE, accepted (review PASS at `69bd264`) | `2550fc0`; red run 52699336217, green run 52715187876 (`4f30369`): PASS (paravirtual, CI), 5 viewer tests | no `.app` |
+| f13.t10 | iOS | DONE, accepted (review PASS at `e983114`; D11 = A) | `6a0cec5`, `6caf7e7`; red run 52756481155, green run 52780193534 (`35887a8`): device COMPILED, iPhone and iPad PASS (simulator, CI) | `ENG_METAL_SIMULATOR` in simulator builds only |
+| f13.t10b | Merge of F12, causes of the differences | DONE, accepted (review PASS at `a76e041`) | `f066be2` to `d1f92c1`; runs 52815466773 and 52827449096: 429 cases, 0 FAIL | 605 to 879 pixels of `sg.0`, `sg.2`, `sg.3`, `sg.4` have no known cause |
+| f13.m1 | Merges of F12 and F9 | DONE, accepted (review PASS at `6ddbee4`) | `68617ce`, `006cd1b`; run 52923202806 (`16802fc`), `ios` in run 52904887989 (`896738e`) | Windows `ctest`: 370 of 370 on the build before `1aa2264` and `4126d1a`; at `16802fc` the 21 tests `unit.rhi.*` again, as only `test_foreign.cpp` had changed |
+| f13.t11 | MetalFX | DONE, accepted (review PASS at `8a78868`; T11-Q1 = A by the user, 2026-12-31) | `38bc073`, `f411536`, `98af8bb`; run 52980441995 (`98af8bb`): spatial PASS (paravirtual, CI). iOS: COMPILED, job `ios` of run 52966831220 (`5d457bc`) | temporal: COMPILED, runtime NOT VERIFIED |
+| f13.t12 | Merge, documents, phase gate | DONE, review pending | `0b0f8c1` (merge of `317311d`), `25c72b4` to `ca30a7f`; section "F13 gate evidence" | gate commit `ca30a7f`. A first gate run at `5a9b75f` was red and found two things: the time 0 of a small frame, and the missing mip bias in three FSR1 cases |
+
+### F13 gate evidence
+
+Gate commit `ca30a7f438f408198f81d090eb7114a7270ee20d`, pushed as `lane/f13-gate-3` and as `f13-metal`. Later commits change documents only and carry a skip mark. Windows ran in a fresh clone at `C:\tmp\f13g` (Debug, RTX 3070 Ti, no closed-source upscaler SDK), deleted afterwards. It was built from scratch at `5a9b75f` and then incrementally at `ca30a7f`; every group below ran at `ca30a7f`. Gate variant R.
+
+| Group | Result |
+|---|---|
+| G1 | PASS: 305 + 7 + 58 = 370 of 370 tests, 0 skipped. Four viewer tests (`viewer.interact.d3d12`, `viewer.compare.vulkan_d3d11`, `viewer.compare.vulkan_d3d12`, `viewer.compare.window`) missed the time limit for one start of the viewer, probably because other lanes loaded the machine; run again alone, with the same limit, all four passed. `-j 6`, not `-j 8` |
+| G2 | PASS: ten phases (f09 too), 950 hashes, and their D3D12 mirrors, 442 hashes; every listed hash compared, 0 changed. Expected failures: the marked f03 cases only (6, mirror 3) |
+| G3 | PASS: `git diff 317311d ca30a7f` of `tests/golden/f02` to `f08`, `f09` and `f16` is empty |
+| G4 | PASS (paravirtual, CI). `metal` run 53051494249, job `cpu`: 119 CPU tests, 0 failed, 0 skipped; job `cpu-names`: 108 names expected, 108 ran |
+| G5 | PASS, same run, job `msl`: 155 + 20 files, 0 failed; metallib for `macosx`, `iphoneos` and `iphonesimulator`: 175 files each, 0 failed. This is COMPILED, not run |
+| G6 | PASS (paravirtual, CI), same job `cpu`: 42 GPU tests, 0 failed, 0 skipped tests, no FLAKY, API validation on. Cases that say NOT RUN with their reason: temporal MetalFX (the device does not support it), `lodBias` of a sampler (not before macOS 26). Extra step, no gate: shader validation of `unit.rhi.metal` (53 cases) and `unit.reference.metal` (10 cases) passed |
+| G7 | PASS (paravirtual, CI), same run, 4 `golden` jobs: 433 cases, 420 PASS, 3 XFAIL (f03, their own mark), 10 RENDERED (f16, `hashOnly`), 0 FAIL. f09 ran on Metal for the first time in this gate: 4 of 4 PASS, three of them with a listed reason (the mip bias needs macOS 26) |
+| G8 | PASS (paravirtual, CI), same job `cpu`: 7 tests of window, swapchain and viewer, 0 failed; scale 1, screen 1024 x 768 |
+| G9 | Same run, job `ios`: the device build is COMPILED (arm64, iOS 16.3). iPhone 17 Pro and iPad Pro 13-inch (M5) with iOS 26.2: PASS (simulator, CI). The turn of the iPad is NOT RUN: the system refused it |
+| G10 | PASS. `ci` run 53041114239 was cancelled by the next push; run 53051513479 of `f13-metal`: success, 12 of 12 jobs (linux, 11 Windows shards). `linux-gfx` runs 53051494191 and 53051513426: 10 of 10 jobs each, with the smoke set of golden images. The full set on lavapipe ran at `6686430`, run 53036656480: success, f09 included; the commits after it change no shader and no renderer code |
+| G11 | PASS in the clone: unittest 672 OK; `facade_api.py --check` clean (1.4.0, 680 lines) |
+
+Runs: `metal` 53051494249 (`lane/f13-gate-3`) and 53051513442 (`f13-metal`, without the golden jobs, with `build-macos-26`) are both green. Older runs: 53036656434 of `6686430` (green), 53038417508 of `5a9b75f` (red: `unit.rhi.metal_swapchain` and three f09 cases), 53049363886 of `9a114b3` (a diagnosis on the disposable branch `lane/f13-gate-2`, red by design).
+
+**Open items after F13 (for F15 unless another phase is named)**
+
+- A physical Mac of family Apple7 or newer, an iPhone and an iPad: nothing has run there, NOT VERIFIED (hardware).
+- Shader validation covers two test programs and fails nothing. Three runs in a row were clean (53038417508, 53051494249, 53051513442); D2 makes it a gate after three clean runs of the real test suites. The renderer tests have not run with it, so this is not done.
+- MetalFX: image quality on Apple hardware; the temporal scaler has never run.
+- Performance: no frame time was measured. The paravirtual device says nothing about Apple hardware.
+- Presentation on a real display; a scale of 2, wide gamut, a second screen, Split View and Stage Manager.
+- `r.Upscaler.MipBias` on macOS 26 and iOS 26: COMPILED, runtime NOT VERIFIED.
+- `cmake --install` has no rules for macOS; no framework for iOS, no `.app` of the viewer (M7).
+- The triggers for `main` and for pull requests, and the start of `metal.yml` by hand, cannot run before the merge to `main`: NOT VERIFIED.
+- 605 to 879 pixels of `sg.0`, `sg.2`, `sg.3` and `sg.4` have no known cause.
+
 ## Later phases (spec §11)
 
 | ID | Task | Status | Evidence | Note |
@@ -564,7 +619,7 @@ In the implementer's tree, Windows Debug, at `2c47910`: `python -m unittest disc
 | f10 | Web: WebGPU + WebGL2 | TODO | | |
 | f11 | Android: Vulkan + GLES3 | TODO | | K3: emulator only |
 | f12 | Linux | DONE, ACCEPTED (Fable final gate PASS 2026-12-30 at `8334785`, fresh origin clone; code of `2c47910`, later commits are documents only) | plan `docs/superpowers/plans/2026-12-27-f12-linux.md` (branch `f12-linux`); rows f12.t01 to f12.t11 and section "F12 gate evidence (Task 11b)" | Linux results come from lavapipe on GitHub runners; no Linux GPU driver, desktop compositor or WSL run: NOT VERIFIED. CI at `2c47910`: `ci` 13 of 13 jobs green (run 52652315787); `linux-gfx` run 52652315917 red only for the listed golden image `f08 sg.0.vulkan`. No install rules on Linux (P6). Open items are in that section |
-| f13 | Metal (macOS + iOS) | WIP | `lane/f13-probe`: Tasks 1 to 10b accepted; the two merges before Task 11 and Task 11 (MetalFX) are READY FOR REVIEW (plan `docs/superpowers/plans/2026-12-27-f13-metal.md`, "The two merges, as built" and "Task 11, as built"). MetalFX spatial: PASS (paravirtual, CI), run 52980441995; temporal: COMPILED, runtime NOT VERIFIED. Question T11-Q1 is open. Open: Task 12 | K2: build + MSL validation only, runtime NOT verified |
+| f13 | Metal (macOS + iOS) | DONE, gate run by the implementer; review of the gate is pending | plan `docs/superpowers/plans/2026-12-27-f13-metal.md` (branch `f13-metal`); rows f13.t01 to f13.t12 and section "F13 gate evidence" | No Mac, iPhone or iPad was used: NOT VERIFIED (hardware). macOS: PASS (paravirtual, CI), `metal` run 53051494249 of `ca30a7f` with every golden image. iOS: the device build is COMPILED, the iPhone and the iPad simulator are PASS (simulator, CI), job `ios` of the same run and commit. MetalFX spatial: PASS (paravirtual, CI) on macOS, COMPILED on iOS; MetalFX temporal: COMPILED, runtime NOT VERIFIED. Open items are in that section, for F15 |
 | f14 | Frame generation + RT extras (optional) | TODO | | |
 | f15 | Real Mac verification (deferred) | TODO | | K2 |
 | f16 | Interactivity (KHR_interactivity, KHR_node_selectability, KHR_node_hoverability) | DONE, ACCEPTED at `b4312a0` (plan owner, 2026-12-24, on the Fable final gate: all but the bench step passed in a fresh clone; bench evidence from `c0ca137` and `9b69b3b`, same headless code; plan section "Final gate"). CI: run 51593107838 started its jobs, macos-metal passed, linux and windows fail (open, branch `fix-ci-build`) | rows f16.t01..f16.t08; gate commit `4ab5b0e` (from scratch), again at `9b69b3b` (incremental), evidence in f16.t08 | Plan: `docs/superpowers/plans/2026-12-22-f16-interactivity.md` (8 tasks, 4 batches; branch `f16-interactivity`, built in parallel with F7 and F6b). Open: the Flocking margin of about 7 to 15 % (f16.t08); CI is PENDING-CI (run 51415231804 of `4ab5b0e`: linux and windows failed and macos-metal was cancelled without a runner and with 0 steps; annotation "The job was not started because your account is locked due to a billing issue."); Metal PENDING-CI (K2); D3D12 and Web run the f16 cases after the merge of those lanes; points and lines are not pickable (D7); XR controllers are only an index in the API; the merge points with F7 and F6b in the plan |
@@ -578,7 +633,8 @@ In the implementer's tree, Windows Debug, at `2c47910`: `python -m unittest disc
 - **`r.Shadow.Filter=PCSS` has no phase.** The value is registered and renders as PCF with a warning (`Scalability.cpp`, `CapabilityTable.cpp`); spec K-F names it, no plan implements it. It stays registered with its warning and belongs to the list "after all other work" (plan owner, 2026-12-29).
 - **F8 frame times: NOT MEASURED, end of all work.** The tables of `docs/scalability.md` for the levels with the F8 effects, all backends; the numbers before F8 stay there under their own title. The deferred scenes of the phase gate are in the section "F8 phase gate (Task 14)".
 
-- **K2: Metal runtime unverified.** No Mac or iOS device. Metal and iOS are checked only by build and
-  MSL compile (`xcrun metal`) on hosted macOS runners. Every phase report repeats this.
+- **K2: Metal on Apple hardware unverified.** No Mac or iOS device. Since F13 (decision D1 = A) the Metal backend also runs in CI on
+  the Apple Paravirtual device of a macOS runner and in the iOS simulator; the words of M1 say which (`docs/metal.md`). Apple hardware is
+  NOT VERIFIED until F15. Every phase report repeats this.
 - **K3: Android emulator only.** No physical Android device. Android runtime tests run on the
   emulator; real-device behaviour is unverified.
