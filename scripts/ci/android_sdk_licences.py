@@ -9,7 +9,9 @@ than the one the results in this repository come from.
 
 The owner accepted the Android SDK licence (id android-sdk-license) on 2026-12-27, plan F11 decision D2, and no other one. The
 licence of a package is read from Google's package lists, the ones that sdkmanager uses. The revisions are pinned in
-android_sdk_pins.json next to this file.
+android_sdk_pins.json next to this file. The emulator is pinned by its archive, which can be another one than the release in the
+lists: its licence is the one that the pin file recorded, and the lists must not have that archive under another one. When they no
+longer have it, a notice says so.
 Exit code: 0 = every package has that licence and its pinned revision, 1 = not, or an unknown package, 2 = the lists cannot be read
 or usage.
 """
@@ -63,6 +65,33 @@ def problems(wanted, known):
         elif known[name].licence != ACCEPTED:
             out.append(f"{name}: licence '{known[name].licence}', accepted is only '{ACCEPTED}': ask the owner")
     return out
+
+
+def archive_licences(xml_text):
+    """{file name of an archive: the licences of its packages}, of every release channel."""
+    out = {}
+    for p in ET.fromstring(xml_text).iter("remotePackage"):
+        licence = p.find("uses-license")
+        for url in p.iter("url"):
+            out.setdefault((url.text or "").strip().rpartition("/")[2], set()).add(licence.get("ref") if licence is not None else "none")
+    return out
+
+
+def pinned_licences(wanted, pins, archives):
+    """(problems, notes) about the licences of the packages that are pinned by their archive."""
+    out, notes = [], []
+    for name in wanted:
+        pin = pins.get(name, {})
+        if "archive" not in pin:
+            continue
+        file = pin["archive"].rpartition("/")[2]
+        if pin["licence"] != ACCEPTED:
+            out.append(f"{name}: {PINS_FILE.name} has the licence '{pin['licence']}', accepted is only '{ACCEPTED}': ask the owner")
+        for other in sorted(archives.get(file, set()) - {pin["licence"]}):
+            out.append(f"{name}: {file} has the licence '{other}' now, {PINS_FILE.name} has '{pin['licence']}': ask the owner")
+        if file not in archives:
+            notes.append(f"{name}: {file} is not in Google's list any more; its licence was '{pin['licence']}' when it was pinned")
+    return out, notes
 
 
 def pin_problems(wanted, pins, known):
@@ -149,18 +178,27 @@ def main(argv):
         except (OSError, zipfile.BadZipFile) as e:
             return report([str(e)])
         return 0
-    known = {}
+    known, archives = {}, {}
     try:
         for name in LISTS:
             with urllib.request.urlopen(BASE + name, timeout=60) as r:
-                known.update(packages(r.read()))
+                text = r.read()
+            known.update(packages(text))
+            for file, found in archive_licences(text).items():
+                archives.setdefault(file, set()).update(found)
     except (OSError, ET.ParseError) as e:
         print(f"android_sdk_licences: cannot read {name}: {e}", file=sys.stderr)
         return 2
     for name in argv:
         if name in known:
             print(f"{name}: revision {known[name].revision}, licence {known[name].licence}")
-    return report(problems(argv, known) + pin_problems(argv, pins, known))
+    licence_problems, notes = pinned_licences(argv, pins, archives)
+    for name in argv:
+        if "archive" in pins.get(name, {}):
+            print(f"{name}: pinned {pins[name]['archive'].rpartition('/')[2]}, licence {pins[name]['licence']}")
+    if notes:
+        print("::notice title=Android SDK packages::" + "%0A".join(notes))
+    return report(problems(argv, known) + pin_problems(argv, pins, known) + licence_problems)
 
 
 if __name__ == "__main__":

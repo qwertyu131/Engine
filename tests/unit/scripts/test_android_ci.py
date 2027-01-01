@@ -74,6 +74,22 @@ class PinTest(unittest.TestCase):
         self.assertIn("revision 3", licences.pin_problems(["img"], self.PIN, known("3", "aa"))[0])
         self.assertIn("SHA-1", licences.pin_problems(["img"], self.PIN, known("2", "cc"))[0])
 
+    def test_the_licence_of_the_pinned_emulator(self):
+        pin = {"emulator": {"licence": licences.ACCEPTED, "archive": "https://host/repository/emulator-linux.zip"}}
+        found = licences.archive_licences(LIST)
+        self.assertEqual(found, {"emulator-linux.zip": {licences.ACCEPTED}})
+        self.assertEqual(licences.pinned_licences(["emulator"], pin, found), ([], []))
+        self.assertEqual(licences.pinned_licences(["tv"], pin, {}), ([], []))  # no archive of its own
+        # Any release channel and any path count: the newest stable emulator is another package than the pinned archive.
+        other = licences.archive_licences(LIST.replace('"android-sdk-license"/><channelRef ref="channel-0"', '"x-license"/><channelRef ref="channel-3"'))
+        self.assertIn("licence 'x-license'", licences.pinned_licences(["emulator"], pin, other)[0][0])
+        problems, notes = licences.pinned_licences(["emulator"], pin, {"emulator-linux-2.zip": {licences.ACCEPTED}})
+        self.assertEqual(problems, [])
+        self.assertIn("emulator-linux.zip is not in Google's list any more", notes[0])
+        self.assertIn(licences.ACCEPTED, notes[0])
+        pin["emulator"]["licence"] = "y-license"  # a pin under a licence that nobody accepted
+        self.assertIn("y-license", licences.pinned_licences(["emulator"], pin, {})[0][0])
+
     def test_the_pinned_emulator_takes_the_place_of_the_newest_one(self):
         with tempfile.TemporaryDirectory() as tmp:
             sdk = self.sdk(tmp, emulator="38.1.0")
@@ -105,6 +121,7 @@ class PinTest(unittest.TestCase):
         self.assertEqual(set(pins), {"emulator"} | {f"system-images;android-{n};default;x86_64" for n in (29, 35)})
         self.assertRegex(pins["emulator"]["archive"], r"^https://dl\.google\.com/android/repository/emulator-linux_x64-\d+\.zip$")
         self.assertRegex(pins["emulator"]["sha256"], "^[0-9a-f]{64}$")
+        self.assertEqual(pins["emulator"]["licence"], licences.ACCEPTED)
         for name, pin in pins.items():
             if name != "emulator":
                 self.assertRegex(pin["sha1"], "^[0-9a-f]{40}$")
