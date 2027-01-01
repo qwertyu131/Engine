@@ -2,8 +2,7 @@
 
 A separate, optional library: playback, mixing, effects, 3D sound, offline rendering and the microphone. The renderer does not
 need it, and it does not need the renderer. Headers: `<engine/audio/*.h>`, namespace `eng::audio`, CMake target `engine::audio`,
-option `ENG_AUDIO` (ON on Windows and in the presets `linux-clang`, `macos-clang`, `ios` and those of the web, OFF elsewhere until that
-part is built). Version 0.11.0
+option `ENG_AUDIO` (ON on Windows and in the presets `linux-clang`, `macos-clang`, `ios` and those of Android and the web). Version 0.12.0
 (`<engine/audio/Version.h>`), counted apart from the renderer facade.
 
 **The microphone opens only in `Audio::openCapture`.** Creating an `Audio`, listing devices, reading the permission, asking for it
@@ -69,14 +68,14 @@ audio.closeCapture(*mic);           // closed; the pointer is no longer valid
   second is missing. `Pcm16` and `Pcm24` clamp to -1..1; `Float32` keeps every value as it came.
 - `setMonitor(bus, volume)` lets the user hear the microphone. It is off until that call, and with loudspeakers it can howl.
 - Echo cancellation, noise suppression and automatic gain in `CaptureDesc` are wishes. `appliedProcessing()` says what runs; on
-  Windows, Linux and macOS that is `"none"` unless the library was built with `ENG_AUDIO_VOICE` (next section).
+  Windows, Linux, macOS and Android that is `"none"` unless the library was built with `ENG_AUDIO_VOICE` (next section).
 - `setProcessing({.noiseSuppression = true})` changes the three while the microphone is open: it is not closed, and a recording has
   no gap. The cvars `au.Mic.*` do the same. A step is on at the start when `CaptureDesc` or its cvar asks for it; after that the last
   change counts, and a cvar changes only its own step.
 
 ### Echo cancellation, noise suppression, gain control
 
-A build with `-DENG_AUDIO_VOICE=ON` (off by default) holds SpeexDSP 1.2.1, and the three wishes work on Windows, Linux and macOS:
+A build with `-DENG_AUDIO_VOICE=ON` (off by default, on in the Android presets) holds SpeexDSP 1.2.1, and the three wishes work on Windows, Linux, macOS and Android:
 `openCapture({.echoCancellation = true, .noiseSuppression = true})` gives `appliedProcessing()` = `"speexdsp: echo, noise"`. In a browser
 the browser does it, and the option changes nothing. Without a wish the samples are the same as without the option.
 
@@ -103,7 +102,7 @@ All of this was measured with computed signals. With a real microphone, loudspea
 
 ## HRTF for headphones
 
-A build with `-DENG_AUDIO_HRTF=ON` (off by default) holds the core of Steam Audio 4.8.1. With `au.Hrtf.Enable 1` a 3D sound goes through a
+A build with `-DENG_AUDIO_HRTF=ON` (off by default, on in the Android presets) holds the core of Steam Audio 4.8.1. With `au.Hrtf.Enable 1` a 3D sound goes through a
 measured human head and its ears instead of the pan, so that with headphones it can also be behind, above or below the listener.
 It is for headphones: with loudspeakers leave it off. The web build has no HRTF.
 
@@ -191,7 +190,7 @@ applies.
 | Windows | `Granted`, `Denied`, `Restricted` or `Unknown`. There is no prompt for desktop programs, only the switch "Let desktop apps access your microphone" | nothing; when it is denied, offer the page `ms-settings:privacy-microphone` |
 | macOS | `NotAsked`, or `UsageDescriptionMissing`: see below | `NSMicrophoneUsageDescription` in `Info.plist`; with the hardened runtime also the entitlement `com.apple.security.device.audio-input` |
 | iOS | `NotAsked`, or `UsageDescriptionMissing` as on macOS | `NSMicrophoneUsageDescription` in `Info.plist` |
-| Android (not built yet) | `NotAsked` | `<uses-permission android:name="android.permission.RECORD_AUDIO"/>` in the manifest, and pass on the answer of the Activity |
+| Android | `NotAsked`, or `Denied` when the user refused in an earlier run; without an Activity `Unknown` | an `AndroidContext` in `AudioDesc::nativeContext`, `RECORD_AUDIO` in the manifest, and pass on the answer of the Activity: see below |
 | Web | `NotAsked`, `Granted`, `Denied`; a browser that does not tell gives `NotAsked` until `requestMicrophone` has run, then `Granted`, `Denied` or `Unknown`; without https `Unknown` | serve the page by https or from localhost; start sound and ask for the microphone from a click: see "In a browser" |
 | Linux | `NotRequired` | nothing |
 
@@ -229,6 +228,39 @@ The library is compiled and linked for iPhone, iPad and the simulator (iOS 16.3 
 simulator and reads the state of a silent engine. The rules above are tested with a scripted session on the silent devices of miniaudio.
 **Not verified,** because no iPhone or iPad was used: the session itself, the prompt, real devices, a real interruption. There is no
 echo cancellation or HRTF build for iOS that was tried.
+
+**Android.** An app gives the library its Activity and hands the user's answer back. `apps/android` does all of it.
+
+```cpp
+#include <engine/audio/Android.h>
+eng::audio::AndroidContext activity{.javaVm = app->activity->vm, .activity = app->activity->clazz};   // of a NativeActivity
+desc.nativeContext = &activity;                     // AudioDesc; read in Audio::create only
+// called by the Activity's onRequestPermissionsResult through JNI, on any thread:
+engAudioPermissionResult(granted);                  // 1 allowed, 0 not allowed, -1 the arrays of the answer are empty
+```
+
+```xml
+<uses-permission android:name="android.permission.RECORD_AUDIO" />   <!-- only an app that opens the microphone -->
+<uses-feature android:name="android.hardware.microphone" android:required="false" />
+```
+
+- `requestMicrophone` shows the question of the system. Until the user answers, the state is `NotAsked`, also after an earlier refusal.
+  From Android 11 on the system shows the question at most twice; then it answers `Denied` at once, and only its settings change that. Without
+  the line in the manifest the answer is `Denied` too. Android ends an app whose permission is taken away while it runs.
+- **Devices.** AAudio has no list of devices, so `devices()` has two entries that always stay the same, "Default output (Android)" and "Default
+  microphone (Android)". Android chooses the real ones. When headphones come or go the sound moves with them, with `OutputChanged`; a
+  capture whose microphone changes that way ends with `DeviceLost`, as on the other systems. Reading the list opens nothing.
+- **Leaving the app.** Call `suspend` when the Activity is paused and `resume` when it is back, and close the microphone: Android gives an
+  app that is not in front only silence. The library does not know the Activity's life and does nothing by itself. It does not ask for
+  the audio focus either, so the sound of other apps goes on beside it.
+- **Built in.** The Android presets turn HRTF and voice processing on (`ENG_AUDIO_HRTF`, `ENG_AUDIO_VOICE`); `-D<option>=OFF` leaves one out. Steam
+  Audio supports Android on both processors, SpeexDSP is plain C, and the processing of Android itself cannot be relied on: which steps a phone has
+  depends on its maker, and the program cannot measure it. The library asks for a microphone signal without such steps (AAudio's default
+  preset, "voice recognition"), so nothing is done twice. All four can be switched while the program runs, as on a desktop.
+
+It is compiled for `arm64-v8a` and `x86_64`, API 29 and newer, and needs nothing but the system's `libaaudio.so`.
+**Not verified,** because no Android phone was used: a real microphone, loudspeaker and headphones, the time from a call to the sound,
+a change of the device, Bluetooth, and a yes to the question of the system.
 
 **Linux.** The library looks for PulseAudio, ALSA and JACK, in this order, when the program runs, so a build needs none of their
 packages. It passes in CI without a sound device, on the silent devices of miniaudio. There `audio_lab --list-devices` also ran with

@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The viewer as an Android app (plan F11 Tasks 7 and 8). scripts/build_apk.py adds the SDK levels and the version. No permission. -->
+<!-- The viewer as an Android app (plan F11 Tasks 7 and 8). scripts/build_apk.py adds the SDK levels and the version. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="eng.viewer">
     <!-- Vulkan 1.1, or OpenGL ES where a device lacks it (BackendChoice.h). -->
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- The only permission (plan F17 Task 14). The user is asked when he starts the microphone in the panel; all else works without it,
+         and so does a device that has no microphone. It belongs to this app: an app that only plays sound does not need it. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Phones and tablets (plan F11 Task 8). Nothing here needs a telephone, a camera or a sensor. -->
     <supports-screens android:smallScreens="true" android:normalScreens="true" android:largeScreens="true"
                       android:xlargeScreens="true" android:anyDensity="true" android:resizeable="true" />

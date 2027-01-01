@@ -6,6 +6,8 @@
 start         the first frame is on the screen: the model in the middle, not one colour
 touch         a finger turns the model, two fingers zoom it, a double tap brings the start view back
 panel         the button "Panel": the panel lies beside or under the image, every part to tap has 48 dp, a finger sets a slider
+audio         the section Audio: the sound system starts, its switches work, the user refuses the microphone and the app goes on; no sound
+              outside the app, and no step opens the microphone
 open          the button "Open" and the system's file picker: another model, then a broken file, which changes nothing
 intent        the same two files from another app (ACTION_VIEW)
 home          20 times to the home screen and back: the same process, the window released and made again
@@ -197,6 +199,15 @@ def panel_targets(log):
     return {}
 
 
+def hidden_by(layout, targets, name, dpi):
+    """The pixels by which the panel must scroll until `name` is in it: more than 0 when it is below, less when it is above, 0 when it can
+    be tapped. The section's combo does not scroll; at the bottom 48 dp are left for the bar of the system."""
+    _, y, _, h = targets[name]
+    top = targets["section"][1] + targets["section"][3] if name != "section" and "section" in targets else y
+    bottom = layout[4] - 48 * dpi // 160
+    return max(0, y + h - bottom) + min(0, y - top)
+
+
 def panel_problems(layout, targets, dpi):
     """What is wrong with the panel at `dpi`: its place, and parts that are too small for a finger or outside of it."""
     where, iw, ih, w, h = layout
@@ -378,11 +389,23 @@ class Phone:
             last = now
 
     def tap_target(self, name):
-        targets = panel_targets(self.log())
-        if name not in targets:
-            self.picture("no-target")
-            raise Failed(f"no {name} in the panel: {', '.join(targets)}")
-        x, y, w, h = targets[name]
+        for _ in range(5):
+            targets = panel_targets(self.log())
+            if name not in targets:
+                self.picture("no-target")
+                raise Failed(f"no {name} in the panel: {', '.join(targets)}")
+            x, y, w, h = targets[name]
+            way = hidden_by(panel_layout(self.log()), targets, name, self.dpi())
+            if not way:
+                break
+            px, py = targets["section"][0] + targets["section"][2] // 2, targets["section"][1] + targets["section"][3] + 24
+            bottom = panel_layout(self.log())[4] - 48 * self.dpi() // 160 - 24
+            ends = (bottom, max(py, bottom - way)) if way > 0 else (py, min(bottom, py - way))
+            self.sh(f"input swipe {px} {ends[0]} {px} {ends[1]} 600")
+            self.settle()
+        else:
+            self.picture("not-reached")
+            raise Failed(f"{name} at {x},{y} stays outside of the panel")
         self.sh(f"input tap {x + w // 2} {y + h // 2}")
         self.settle()
 
@@ -655,7 +678,79 @@ def check_reopen(phone, o):
     return f"the same process {pid}"
 
 
-CHECKS = {"start": check_start, "touch": check_touch, "panel": check_panel, "open": check_open, "intent": check_intent,
+NO = ("Don\u2019t allow", "Don't allow", "Deny")  # the button of the system's question, by the version of Android
+
+
+def audio_problems(log, requested, used):
+    """What is wrong after the user refused the microphone twice. `requested`: what `dumpsys package` lists as asked for in the manifest;
+    `used`: `appops get <package> RECORD_AUDIO`, which has a time as soon as the app has tried to open the microphone."""
+    bad = []
+    if requested != ["android.permission.RECORD_AUDIO"]:
+        bad.append(f"the app asks for {requested}")
+    if re.search(r"\b(?:time|rejectTime)=", used):
+        bad.append(f"the app tried to open the microphone: {used.strip()}")
+    if "viewer: microphone OPEN" in log:
+        bad.append("the microphone was open")
+    for text in ("viewer: microphone refused: microphone: permission was not asked; call requestMicrophone() first",
+                 "viewer: microphone refused: microphone: access denied by the system",
+                 "viewer: audio error: microphone: access denied by the system"):
+        if text not in log:
+            bad.append(f"no '{text}'")
+    return bad
+
+
+def check_audio(phone, o):
+    """The emulator runs without sound and without a microphone of the host (android_emulator.sh), and nobody allows the app to use one: no
+    step here plays a sound or opens the microphone."""
+    pid, before = phone.pid(), phone.still("before-audio")
+    if "viewer: audio open" in phone.log():
+        raise Failed("the sound system runs although nobody opened the section Audio")
+    phone.sh(f"pm revoke {PACKAGE} android.permission.RECORD_AUDIO")
+    phone.panel(True)
+    phone.section("Audio")
+    log = phone.wait("viewer: audio open: ")
+    if "viewer: audio open: running" not in log:
+        raise Failed(next(line for line in log.splitlines() if "viewer: audio open" in line))
+    layout = picture_with_panel(phone, "audio")[1]
+    for name in ("HRTF (headphones)", "Echo cancellation", "Noise suppression", "Gain control"):
+        for state in ("on", "off"):  # as it was, for the next checks
+            n = len(re.findall(r"viewer: audio switch ", phone.log()))
+            phone.tap_target(name)
+            log = phone.wait("viewer: audio switch ", n + 1, seconds=20)
+            if not re.findall(r"viewer: audio switch .*", log)[-1].strip().endswith(state):
+                raise Failed(f"{name} is not {state}")
+    for n in (1, 2):  # from Android 11 on the second refusal is the last one: after it the system asks no more
+        phone.tap_target("Start the microphone")
+        phone.wait("viewer: microphone: the user is asked", n)
+        if n == 1:
+            phone.picture("microphone-question")
+        phone.tap(*NO)
+        phone.wait("viewer: audio error: microphone: access denied by the system", n)
+        phone.settle()
+    if phone.sdk >= 30:  # before, "Deny" alone never was the last answer
+        phone.tap_target("Start the microphone")
+        phone.wait("viewer: audio error: microphone: access denied by the system", 3)
+    phone.picture("audio-refused")
+    asked = re.findall(r"^\s+(android\.permission\.\w+)", phone.sh(f"dumpsys package {PACKAGE}").partition("requested permissions:")[2]
+                       .partition("install permissions:")[0], re.M)
+    if bad := audio_problems(phone.log(), asked, phone.sh(f"appops get {PACKAGE} RECORD_AUDIO", check=False)):
+        raise Failed("; ".join(bad))
+    for _ in range(2):  # not in front: no sound, and the device is free for others
+        suspended, running = (phone.log().count(t) for t in ("viewer: audio suspended", "viewer: audio running"))
+        phone.sh("input keyevent KEYCODE_HOME")
+        phone.wait("viewer: audio suspended", suspended + 1)
+        phone.start()
+        phone.wait("viewer: audio running", running + 1)
+    phone.section("Asset")
+    phone.panel(False)
+    d = difference(before, phone.still("after-audio"))
+    if d > 0.5 or phone.pid() != pid:
+        raise Failed(f"afterwards the picture is another one ({d:.2f}), or the process: {pid} -> {phone.pid()}")
+    devices = ", ".join(re.findall(r"viewer: audio ((?:out|in)put: .*)", phone.log())[:4])
+    return f"{layout}; {devices}; asked and refused, the microphone was never opened"
+
+
+CHECKS = {"start": check_start, "touch": check_touch, "panel": check_panel, "audio": check_audio, "open": check_open, "intent": check_intent,
           "home": check_home, "rotate": check_rotate, "tablet": check_tablet, "reopen": check_reopen}
 
 

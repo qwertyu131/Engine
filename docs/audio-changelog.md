@@ -16,6 +16,11 @@ python scripts/facade_api.py --update --headers engine/audio/include --snapshot 
 
 which refuses a version that is too low. `tests/unit/scripts/test_facade_api.py` fails until all of them agree.
 
+## 0.12.0 (plan F17 Task 14): Android
+
+A new header, `<engine/audio/Android.h>`, for apps on Android: `struct AndroidContext`, which `AudioDesc::nativeContext` points to there, and the function
+`engAudioPermissionResult(int)`, which takes the answer of the Activity. Nothing else changed.
+
 ## 0.11.0 (plan F17 Task 16b): switches while the microphone is open
 
 `struct MicProcessing` and `Capture::setProcessing(const MicProcessing&)` turn echo cancellation, noise suppression and automatic gain

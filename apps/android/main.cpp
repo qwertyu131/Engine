@@ -21,6 +21,9 @@
 #include "Orbit.h"
 #include "Panels.h"
 #include "TouchLayout.h"
+#if ENG_VIEWER_AUDIO
+#include "AudioSection.h"
+#endif
 
 #include <engine/Renderer.h>
 #include <engine/Settings.h>
@@ -240,6 +243,9 @@ public:
         if (!data) {
             return std::unexpected(data.error());
         }
+#if ENG_VIEWER_AUDIO
+        eng::audio::registerCVars(); // before the ini files
+#endif
         eng::Settings settings;
         eng::app::useBuiltinEnvironment(settings, data->root / "assets");
         eng::ConfigPaths config;
@@ -304,6 +310,10 @@ public:
                 break;
             }
         }
+#if ENG_VIEWER_AUDIO
+        audio_.init({app_->activity->vm, app_->activity->clazz}, fs::path(app_->activity->internalDataPath).parent_path() / "cache");
+        ui_.audioTab = [this](eng::Renderer&, eng::SceneHandle) { audio_.draw(panel_); };
+#endif
         if (auto r = loadOwnModel(); !r) {
             return r;
         }
@@ -511,6 +521,28 @@ private:
         }
     }
 
+    // The sound, in every round of the loop: also without a window, when the activity is not in front.
+    void hear() {
+#if ENG_VIEWER_AUDIO
+        const auto now = Clock::now();
+        const double seconds = std::chrono::duration<double>(now - heard_).count();
+        heard_ = now;
+        if (audio_.update(orbit_.camera(), seconds, app_->activityState == APP_CMD_RESUME)) {
+            changed_ = kSettleFrames;
+        }
+#endif
+    }
+
+    // A picture that stays as it is.
+    bool still() {
+#if ENG_VIEWER_AUDIO
+        if (audio_.busy()) { // a level on the screen, and a listener that the finger moves
+            return false;
+        }
+#endif
+        return scene_ && !next_ && !animated() && changed_ <= 0;
+    }
+
     // The model moves by itself.
     bool animated() { return scene_ && (interact_.running() || (anim_.playing && !renderer_->animations(scene_).empty())); }
 
@@ -540,8 +572,7 @@ private:
         bool first = true;
         for (;;) {
             // Nothing to draw: no window, or a still picture that is on the screen.
-            const bool idle = !attached_ || (scene_ && !next_ && !animated() && changed_ <= 0);
-            if (idle) {
+            if (!attached_ || still()) {
                 window_->waitEvents(1000);
                 last = Clock::now();
             } else {
@@ -550,6 +581,7 @@ private:
             if (window_->shouldClose()) {
                 return {};
             }
+            hear();
             if (window_->minimized()) {
                 continue;
             }
@@ -562,7 +594,7 @@ private:
             }
             const auto events = window_->takeEvents();
             changed_ = events.empty() ? changed_ : kSettleFrames;
-            if (scene_ && !next_ && !animated() && changed_ <= 0) {
+            if (still()) {
                 continue;
             }
             const bool listOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
@@ -585,6 +617,9 @@ private:
             }
             anim_.graphRuns = interact_.running();
             eng::viewer::drawTouchPanel(*renderer_, asset_, scene_, stats_, ui_, interact_, anim_, layout_, panel_);
+#if ENG_VIEWER_AUDIO
+            audio_.drawMark(panel_.insets, panel_.dpiScale);
+#endif
             logTargets();
             if (scene_) {
                 anim_.clock += animated() ? dt : 0.0f;
@@ -633,6 +668,10 @@ private:
     eng::viewer::Interact interact_;
     eng::viewer::AnimationState anim_;
     eng::viewer::FrameStats stats_;
+#if ENG_VIEWER_AUDIO
+    eng::viewer::AudioSection audio_;
+    Clock::time_point heard_ = Clock::now();
+#endif
     std::vector<eng::viewer::TouchTarget> loggedTargets_;
     bool attached_ = false, panelOpen_ = false, styled_ = false;
     bool right_ = false, moved_ = false;
@@ -670,6 +709,16 @@ extern "C" JNIEXPORT void JNICALL Java_eng_viewer_EngineActivity_insets(JNIEnv*,
     const std::lock_guard lock(javaMutex);
     javaInsets = {float(left), float(top), float(right), float(bottom), float(buttons)};
     wakeApp();
+}
+
+extern "C" JNIEXPORT void JNICALL Java_eng_viewer_EngineActivity_microphoneAnswer(JNIEnv*, jclass, jint granted) {
+#if ENG_VIEWER_AUDIO
+    engAudioPermissionResult(granted);
+    const std::lock_guard lock(javaMutex);
+    wakeApp();
+#else
+    (void)granted; // nobody asks
+#endif
 }
 
 void android_main(android_app* app) {

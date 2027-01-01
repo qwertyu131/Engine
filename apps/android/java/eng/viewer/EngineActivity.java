@@ -1,8 +1,10 @@
 package eng.viewer;
 
+import android.Manifest;
 import android.app.NativeActivity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.net.Uri;
@@ -24,11 +26,12 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Arrays;
 
 /**
  * What NativeActivity cannot do without Java (plan F11 Tasks 7 and 8): the button "Open" for the system's file picker, the button
- * "Panel" for the engine's settings, and files that another app opens with this one. The engine reads files by path, so the file
- * is copied into the cache directory first.
+ * "Panel" for the engine's settings, files that another app opens with this one, and the answer for the microphone. The engine reads
+ * files by path, so the file is copied into the cache directory first.
  * Everything else is apps/android/main.cpp.
  */
 public final class EngineActivity extends NativeActivity {
@@ -44,6 +47,9 @@ public final class EngineActivity extends NativeActivity {
 
     /** main.cpp: the pixels at the edges of the window that the system's bars cover, and the height of the buttons below `top`. */
     private static native void insets(int left, int top, int right, int bottom, int buttons);
+
+    /** main.cpp: the answer to the question for the microphone: 1 allowed, 0 not allowed, -1 the system dropped the question. */
+    private static native void microphoneAnswer(int granted);
 
     private static final int PICK = 1;
     /** The picker starts where this file is: in Downloads, then at the last choice. Android 10 does not remember the place itself. */
@@ -162,6 +168,14 @@ public final class EngineActivity extends NativeActivity {
             last = data.getData();
             open(last);
         }
+    }
+
+    /** The audio library asks (engine/audio/system/PermissionAndroid.cpp), and nobody else does. */
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        int at = Arrays.asList(permissions).indexOf(Manifest.permission.RECORD_AUDIO);
+        microphoneAnswer(at < 0 ? -1 : results[at] == PackageManager.PERMISSION_GRANTED ? 1 : 0);
     }
 
     private void openFrom(Intent intent) {

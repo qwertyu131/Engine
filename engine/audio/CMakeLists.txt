@@ -4,6 +4,7 @@
 #   engine_audio_test  for test programs: no hardware backend is compiled in, so a test cannot open a device
 set(ENG_AUDIO_SOURCES
     include/engine/audio/Types.h
+    include/engine/audio/Android.h
     include/engine/audio/Audio.h
     include/engine/audio/Capture.h
     include/engine/audio/SceneAudio.h
@@ -72,6 +73,7 @@ set(ENG_AUDIO_SOURCES
     system/DevicePoll.h
     system/DevicePoll.cpp
     system/Permission.h
+    system/PermissionAndroid.h
     system/Session.h
     third_party/Miniaudio.h
     third_party/Miniaudio.cpp
@@ -82,6 +84,9 @@ if(WIN32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND ENG_AUDIO_SOURCES system/PermissionPosix.cpp)
     find_package(Threads REQUIRED)
+elseif(ANDROID) # miniaudio loads AAudio at run time
+    list(APPEND ENG_AUDIO_SOURCES system/PermissionAndroid.cpp)
+    find_package(Threads REQUIRED)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin") # macOS; miniaudio loads Core Audio at run time
     list(APPEND ENG_AUDIO_SOURCES system/PermissionApple.mm)
     set_source_files_properties(system/PermissionApple.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
@@ -91,7 +96,7 @@ elseif(EMSCRIPTEN) # the devices are the browser's, through JavaScript of our ow
     list(REMOVE_ITEM ENG_AUDIO_SOURCES system/MaBackend.h system/MaBackend.cpp system/Permission.h system/Session.h)
     list(APPEND ENG_AUDIO_SOURCES web/WebBackend.cpp web/audio_web.js web/audio_worklet.js)
 else()
-    message(FATAL_ERROR "ENG_AUDIO: this platform comes with plan F17 Task 14; configure with -DENG_AUDIO=OFF")
+    message(FATAL_ERROR "ENG_AUDIO: the audio library does not know this system; configure with -DENG_AUDIO=OFF")
 endif()
 
 if(ENG_AUDIO_VOICE AND NOT EMSCRIPTEN) # Task 16
@@ -128,7 +133,7 @@ function(eng_add_audio_library name miniaudio)
     add_library(${miniaudio} STATIC EXCLUDE_FROM_ALL third_party/Miniaudio.h ${impl})
     target_include_directories(${miniaudio} SYSTEM PUBLIC "${miniaudio_h_SOURCE_DIR}")
     eng_own_warnings(${miniaudio})
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # miniaudio loads PulseAudio and ALSA at run time: no package to build with
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID) # miniaudio loads PulseAudio, ALSA or AAudio at run time: no package to build with
         target_link_libraries(${miniaudio} PUBLIC ${CMAKE_DL_LIBS} Threads::Threads m)
     endif()
 

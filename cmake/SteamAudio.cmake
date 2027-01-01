@@ -16,11 +16,35 @@ if(NOT TARGET eng_steam_audio)
     set(PROJECT_VERSION_PATCH 1)
     configure_file("${sa}/phonon_version.h.in" "${sa_config}/phonon_version.h" @ONLY)
     file(CONFIGURE OUTPUT "${sa_config}/mysofa.h" CONTENT "// empty: pch.h asks for it, IPL_DISABLE_SOFA leaves it unused\n")
+    set(sa_no_android_log "")
+    if(ANDROID) # its messages go to the callback of hrtf/SteamHrtf.cpp; a program that is linked statically has no liblog
+        set(sa_no_android_log "#define __android_log_print(...) ((void)0)\n")
+    endif()
     file(CONFIGURE OUTPUT "${sa_config}/eng_prefix.h"
-         CONTENT "#include \"phonon.h\"\n#define STEAMAUDIO_BUILDING_CORE\n#include \"pch.h\"\n")
+         CONTENT "#include \"phonon.h\"\n#define STEAMAUDIO_BUILDING_CORE\n#include \"pch.h\"\n${sa_no_android_log}")
 
     # The compiler runs while building. With the AddressSanitizer of MSVC it needs the DLL beside cl.exe.
     set(flatc "$<TARGET_FILE:flatc>")
+    set(flatc_target flatc)
+    if(ANDROID) # it runs on this machine and not on the phone: built once more, with the compiler of this machine
+        include(ExternalProject)
+        set(flatc "${CMAKE_BINARY_DIR}/flatc_host/build/flatc")
+        if(CMAKE_HOST_WIN32)
+            string(APPEND flatc ".exe")
+        endif()
+        ExternalProject_Add(eng_flatc_host
+            PREFIX "${CMAKE_BINARY_DIR}/flatc_host"
+            SOURCE_DIR "${flatbuffers_SOURCE_DIR}"
+            BINARY_DIR "${CMAKE_BINARY_DIR}/flatc_host/build"
+            CMAKE_GENERATOR Ninja
+            CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_CXX_FLAGS=-w
+                -DFLATBUFFERS_BUILD_TESTS=OFF -DFLATBUFFERS_BUILD_FLATLIB=OFF -DFLATBUFFERS_BUILD_FLATHASH=OFF -DFLATBUFFERS_INSTALL=OFF
+            BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --target flatc
+            BUILD_BYPRODUCTS "${flatc}"
+            INSTALL_COMMAND ""
+            EXCLUDE_FROM_ALL TRUE)
+        set(flatc_target eng_flatc_host)
+    endif()
     if(ENG_ASAN AND MSVC)
         get_filename_component(cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
         set(flatc "${CMAKE_COMMAND}" -E env --modify "PATH=path_list_prepend:${cl_dir}" "${flatc}")
@@ -30,7 +54,7 @@ if(NOT TARGET eng_steam_audio)
                    path_data probe_batch)
         add_custom_command(OUTPUT "${sa_config}/${schema}.fbs.h"
             COMMAND ${flatc} --cpp --scoped-enums --filename-suffix .fbs -o "${sa_config}/" "${sa}/${schema}.fbs"
-            DEPENDS flatc "${sa}/${schema}.fbs"
+            DEPENDS ${flatc_target} "${sa}/${schema}.fbs"
             VERBATIM)
         list(APPEND schemas "${sa_config}/${schema}.fbs.h")
     endforeach()

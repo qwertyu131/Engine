@@ -1093,6 +1093,9 @@ void drawTouchPanel(Renderer& renderer, AssetHandle asset, SceneHandle scene, co
     if (renderer.hasInteractivity(scene)) {
         sections.push_back("Interact");
     }
+    if (ui.audioTab) {
+        sections.push_back("Audio");
+    }
     if (std::none_of(sections.begin(), sections.end(), [&](const char* s) { return panel.section == s; })) {
         panel.section = sections.front(); // the new scene has no such section
     }
@@ -1135,6 +1138,8 @@ void drawTouchPanel(Renderer& renderer, AssetHandle asset, SceneHandle scene, co
             capsContents(renderer.caps(), ui);
         } else if (s == "Splats") {
             splatsTab(renderer, info);
+        } else if (s == "Audio") {
+            ui.audioTab(renderer, scene);
         } else {
             interact.drawTab(renderer, scene, g_scale, false);
         }

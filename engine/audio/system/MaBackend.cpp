@@ -58,6 +58,11 @@ bool likeCoreAudio(ma_backend backend) {
     return backend == ma_backend_coreaudio || backend == ma_backend_null;
 }
 
+// miniaudio moves a microphone that is open to the next default one, and tells it afterwards. The Null backend as above.
+bool movesMicrophone(ma_backend backend) {
+    return backend == ma_backend_aaudio || backend == ma_backend_null;
+}
+
 constexpr double kPermissionSeconds = 1; // how often the permission is looked at while the microphone is open
 constexpr double kReturnSeconds = 1;     // how often the output is tried again after an interruption that the system calls over
 
@@ -135,6 +140,9 @@ public:
     bool takeRerouted() { return rerouted_.exchange(false); }
     ma_device* handle() { return &device_; }
     std::string outputName() {
+        if (device_.pContext->backend == ma_backend_aaudio) { // miniaudio would ask a stream that its own thread may be closing
+            return ENG_MA_ANDROID_OUTPUT;
+        }
         char name[MA_MAX_DEVICE_NAME_LENGTH + 1] = {};
         ma_device_get_name(&device_, ma_device_type_playback, name, sizeof(name), nullptr);
         return name;
@@ -397,7 +405,8 @@ public:
             loseOutput();
         }
         if (capture_) {
-            const bool lost = capture_->lost();
+            // Never another microphone without a word.
+            const bool lost = capture_->lost() || (movesMicrophone(context_.backend) && capture_->takeRerouted());
             sincePermission_ += likeCoreAudio(context_.backend) ? seconds : 0; // others end the signal or report an error
             if (lost || sincePermission_ >= kPermissionSeconds) {
                 sincePermission_ = 0;

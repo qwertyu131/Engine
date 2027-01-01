@@ -5,7 +5,20 @@
 
 #include "MiniaudioDecoders.h"
 
-#if !defined(MA_NO_DEVICE_IO) && !ENG_AUDIO_IOS
+#if defined(MA_HAS_AAUDIO)
+/* Id 0 is AAUDIO_UNSPECIFIED: Android chooses the device, and moves it. */
+static ma_device_info eng_ma_android_output = {.id = {.aaudio = 0}, .name = ENG_MA_ANDROID_OUTPUT, .isDefault = MA_TRUE};
+static ma_device_info eng_ma_android_input = {.id = {.aaudio = 0}, .name = "Default microphone (Android)", .isDefault = MA_TRUE};
+
+ma_result eng_ma_get_devices(ma_context* context, ma_device_info** outputs, ma_uint32* outputCount, ma_device_info** inputs,
+                             ma_uint32* inputCount) {
+    (void)context;
+    *outputs = &eng_ma_android_output;
+    *inputs = &eng_ma_android_input;
+    *outputCount = *inputCount = 1;
+    return MA_SUCCESS;
+}
+#elif !defined(MA_NO_DEVICE_IO) && !ENG_AUDIO_IOS
 ma_result eng_ma_get_devices(ma_context* context, ma_device_info** outputs, ma_uint32* outputCount, ma_device_info** inputs,
                              ma_uint32* inputCount) {
     return ma_context_get_devices(context, outputs, outputCount, inputs, inputCount);

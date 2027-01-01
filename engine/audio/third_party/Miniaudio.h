@@ -8,6 +8,9 @@
 #if defined(__EMSCRIPTEN__) // the devices of a browser are web/WebBackend.cpp; miniaudio decodes and converts
 #define MA_NO_DEVICE_IO
 #endif
+#if defined(__ANDROID__) // every version that the engine runs on has AAudio (API 26)
+#define MA_NO_OPENSL
+#endif
 #define MA_NO_ENGINE
 #define MA_NO_NODE_GRAPH
 #define MA_NO_RESOURCE_MANAGER
@@ -24,11 +27,15 @@
 #define ENG_AUDIO_IOS 0
 #endif
 
+#define ENG_MA_ANDROID_OUTPUT "Default output (Android)"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 #ifndef MA_NO_DEVICE_IO
-/* ma_context_get_devices, from any thread: on iOS it leaves objects behind that need an autorelease pool. */
+/* ma_context_get_devices, from any thread: on iOS it leaves objects behind that need an autorelease pool. On Android it is a list of
+   our own, the default output and the default microphone: AAudio has no list, and miniaudio looks for a default device by opening one,
+   the microphone too. */
 ma_result eng_ma_get_devices(ma_context* context, ma_device_info** outputs, ma_uint32* outputCount, ma_device_info** inputs,
                              ma_uint32* inputCount);
 #endif

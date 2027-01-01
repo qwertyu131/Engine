@@ -1,5 +1,6 @@
 """scripts/build_apk.py and scripts/ci/android_app.py (plan F11 Task 7). No SDK, no device."""
 import argparse
+import re
 import struct
 import subprocess
 import sys
@@ -239,6 +240,37 @@ I/engine  ( 1): viewer: target 12 296 296 48 section
                 (("below", 320, 288, 320, 640), {"a": (0, 300, 100, 40)}, 160, "a: 100x40 pixels, 48 dp are 48"),
                 (("below", 320, 288, 320, 640), {"a": (0, 200, 100, 48)}, 160, "not in the panel")):
             self.assertIn(words, "; ".join(android_app.panel_problems(layout, targets, dpi)))
+
+    def test_how_far_the_panel_must_scroll(self):
+        layout = ("below", 320, 288, 320, 640)  # the bar of the system begins at 592
+        targets = {"section": (12, 296, 296, 48), "seen": (12, 544, 296, 48), "below": (12, 700, 296, 48), "above": (12, 300, 296, 48)}
+        for name, way in (("section", 0), ("seen", 0), ("below", 156), ("above", -44)):
+            self.assertEqual(android_app.hidden_by(layout, targets, name, 160), way, name)
+
+
+class AudioTest(unittest.TestCase):
+    """Plan F17 Task 14."""
+    LOG = """viewer: microphone refused: microphone: permission was not asked; call requestMicrophone() first
+viewer: audio error: microphone: access denied by the system
+viewer: microphone refused: microphone: access denied by the system
+"""
+    PERMISSION = ["android.permission.RECORD_AUDIO"]
+
+    def test_the_manifest_has_one_permission(self):
+        text = (REPO / "apps/android/AndroidManifest.xml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'<uses-permission android:name="([^"]+)"', text), self.PERMISSION)
+        self.assertRegex(text, r'android.hardware.microphone" android:required="false"')
+
+    def test_the_microphone_stayed_closed(self):
+        self.assertEqual(android_app.audio_problems(self.LOG, self.PERMISSION, "No operations.\nDefault mode: allow"), [])
+        self.assertEqual(android_app.audio_problems(self.LOG, self.PERMISSION, "RECORD_AUDIO: ignore"), [])
+        for log, asked, used, words in (
+                (self.LOG, [], "", "asks for []"),
+                (self.LOG, self.PERMISSION, "RECORD_AUDIO: ignore; rejectTime=+5s ago", "tried to open"),
+                (self.LOG, self.PERMISSION, "RECORD_AUDIO: allow; time=+5s ago; duration=+2s", "tried to open"),
+                (self.LOG + "viewer: microphone OPEN\n", self.PERMISSION, "", "was open"),
+                ("", self.PERMISSION, "", "permission was not asked")):
+            self.assertIn(words, "; ".join(android_app.audio_problems(log, asked, used)))
 
 
 class ElementTest(unittest.TestCase):

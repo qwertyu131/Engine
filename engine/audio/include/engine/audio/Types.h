@@ -55,7 +55,7 @@ struct AudioDesc {
     float bufferMs = 20.0f;         // the wanted device period, a hint
     uint32_t voicePool = 256;       // most real voices; au.MaxVoices can lower the used count
     uint32_t virtualVoices = 1024;  // most voices in total
-    void* nativeContext = nullptr;  // Android: a JavaVM* / Activity pair (docs/audio.md); else null
+    void* nativeContext = nullptr;  // Android: an AndroidContext (engine/audio/Android.h); else null
 };
 
 // The au.* cvars as a description.

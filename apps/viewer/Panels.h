@@ -133,8 +133,8 @@ void drawAnimationPanel(Renderer& renderer, SceneHandle scene, AnimationState& s
                         float windowHeight);
 
 // Plan F11 Task 8: the same contents for a touch screen, in one panel (TouchLayout) with a combo that chooses the section: Asset,
-// Scalability, Lights, Animation, Material, Frame, Capabilities, Device, Splats, Interact. The console and the list of cvars need
-// a keyboard and are left out.
+// Scalability, Lights, Animation, Material, Frame, Capabilities, Device, Splats, Interact, and Audio with DebugUi::audioTab (plan F17
+// Task 14: apps/android/AudioSection.h). The console and the list of cvars need a keyboard and are left out.
 struct TouchTarget { // something to tap that the last frame drew, in pixels
     std::string name;
     float x = 0, y = 0, width = 0, height = 0;

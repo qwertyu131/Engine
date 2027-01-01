@@ -1,4 +1,9 @@
-version 0.11.0
+version 0.12.0
+[engine/audio/Android.h]
+eng::audio: struct AndroidContext
+eng::audio::AndroidContext: void* javaVm = nullptr;
+eng::audio::AndroidContext: void* activity = nullptr;
+extern "C" void engAudioPermissionResult(int granted);
 [engine/audio/Audio.h]
 #include <engine/Result.h>
 #include <engine/audio/Capture.h>
