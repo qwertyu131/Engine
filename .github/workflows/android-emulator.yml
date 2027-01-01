@@ -315,6 +315,13 @@ jobs:
           cat caps-gles.txt; test -e caps-gles.json && cat caps-gles.json >> caps-gles.txt
           text=$(head -c 3500 caps-gles.txt); text=${text//%/%25}; echo "::notice title=OpenGL ES caps, exit $code::${text//$'\n'/%0A}"
           exit "$code"
+      - name: Twins (one measurement)
+        if: ${{ !cancelled() && hashFiles('probe.json') != '' }}
+        run: |
+          for i in 1 2 3; do python3 scripts/fetch_assets.py && break; sleep $((i * 20)); done
+          adb shell setprop persist.graphics.egl angle
+          python3 scripts/ci/f11_twins.py || true
+          adb shell "setprop persist.graphics.egl ''"
       - name: Render cases
         if: ${{ !cancelled() && hashFiles('probe.json') != '' }}
         run: >-

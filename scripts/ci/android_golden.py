@@ -183,9 +183,12 @@ def verdict(results, known, file_name):
                 and isinstance(value, (int, float)) and value <= limit:
             state = "KNOWN"
         else:
+            detail = c.get("detail") or ""
+            if c.get("reason") == "headless-failed":  # without the probes of the missing image
+                detail = detail.rpartition("; ")[2]
             less = f" ({rest:.4f} without one-step differences)" if isinstance(rest, (int, float)) else ""
             problems.append(f"{c['name']}: {state} {c.get('reason') or ''} FLIP {flip}{less} (limit {c.get('thresholdFlip')}), "
-                            f"{failed_probes(c)} probes failed, {(c.get('detail') or '')[-200:]}")
+                            f"{failed_probes(c)} probes failed, {detail}")
         counts[state] = counts.get(state, 0) + 1
     return counts, problems
 
@@ -371,11 +374,12 @@ def main(argv):
         if runner:
             runner.without_one_step(results, known, out)
         counts, bad = verdict(results, known, backend.known_file.name)
-        by_name = {c["name"]: c for c in cases}
+        by_name, flips = {c["name"]: c for c in cases}, {c["name"]: c.get("flipWithoutOneStep") for c in results["cases"]}
         for i, text in enumerate(bad):
             case = by_name.get(text.split(":")[0], {})
             png = out / "render" / f"{case.get('name')}.png"
-            if "ref" in case and png.is_file():
+            rest = flips.get(case.get("name"))
+            if "ref" in case and png.is_file() and (rest is None or rest > case.get("thresholdFlip", run_golden.GOLDEN_DEFAULT_FLIP)):
                 ref = (run_golden.manifest_path(run_golden.GOLDEN_DIR, phase).parent / case["ref"]).resolve()
                 bad[i] += "; " + android_smoke.differences(png, ref, 4)[1]
         if runner:
