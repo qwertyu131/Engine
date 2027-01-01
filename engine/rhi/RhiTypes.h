@@ -11,6 +11,7 @@
 //   - readback images are RGBA8, rows top-down.
 #include <engine/rhi/Types.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -143,6 +144,10 @@ struct SamplerDesc {
     // mipFilter Nearest with maxLod 0.25: level 0 only, and minFilter still applies (at 0 every sample would be a
     // magnification; the Vulkan specification gives the same recipe).
     float maxLod = kNoLodClamp;
+    // Plan F9 Task 2: added to the level of detail before the clamp, for upscalers (render size below output size: a
+    // negative bias keeps the detail). Clamped to the limit of the device. No effect on GLES and WebGPU, whose samplers
+    // have none, and on Metal before macOS 26 and iOS 26.
+    float mipLodBias = 0.0f;
 };
 
 // --- shaders --------------------------------------------------------------------------------------
@@ -181,6 +186,7 @@ struct ReflectedResource {
     bool nonFiltering = false; // sampler used only with unfilterable textures
     // GLSL ES: one entry per texture unit that reads this texture (texture, sampler) pair.
     std::vector<GlslUnit> glslUnits;
+    uint32_t mslIndex = 0; // msl: buffer, texture or sampler argument index of this stage (an array: its first element)
     int32_t glslBlock = -1; // uniform block: number within its stage; storage block: binding in the text; -1 = none
 };
 
@@ -193,12 +199,13 @@ struct ReflectedVertexInput {
 struct ShaderReflection {
     ShaderStage stage = ShaderStage::Vertex;
     std::string entry;
-    std::string target; // ShaderTarget::name: spirv | dxbc | dxil | wgsl | glsl-es300 | glsl-es320
+    std::string target; // ShaderTarget::name: spirv | dxbc | dxil | wgsl | glsl-es300 | glsl-es320 | msl
     std::string dxbcPath; // dxbc: "cross" | "direct" (shaderc records it since plan F2 Task 4), else empty
     std::string shaderModel; // dxbc: "4_0" (T0, D3D11 FL10_x) | "5_0" (T1) (plan F2 Task 7), else empty
     uint32_t renderTargets = 0; // pixel shader: highest SV_Target + 1 (D3D11 UAVStartSlot), else 0
     std::vector<ReflectedResource> resources;
     std::vector<ReflectedVertexInput> vertexInputs;
+    std::array<uint32_t, 3> numthreads{}; // msl compute: threads per group, which Metal wants at every dispatch; else zeros
 };
 
 // A compiled shader as ShaderLibrary loads it: blob + parsed reflection.
@@ -313,7 +320,20 @@ struct SwapchainDesc {
 
 // --- command recording ----------------------------------------------------------------------------
 
-enum class ResourceState : uint8_t { Undefined, RenderTarget, DepthWrite, ShaderRead, CopySrc, CopyDst, Present };
+enum class ResourceState : uint8_t {
+    Undefined,
+    RenderTarget,
+    DepthWrite,
+    ShaderRead,
+    CopySrc,
+    CopyDst,
+    Present,
+    // Plan F9 Task 2: the states foreign code (Foreign.h) expects of its textures. RHI bind groups need ShaderRead.
+    ComputeRead,  // D3D12 NON_PIXEL_SHADER_RESOURCE alone; Vulkan SHADER_READ_ONLY_OPTIMAL (depth too), compute stage,
+                  // sampled read
+    ComputeWrite, // D3D12 UNORDERED_ACCESS; Vulkan GENERAL, compute stage, storage read and write. The texture needs
+                  // TextureUsage::Storage; ComputeWrite -> ComputeWrite orders two writers
+};
 
 struct TextureBarrier {
     TextureHandle texture;

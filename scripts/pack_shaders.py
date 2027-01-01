@@ -10,12 +10,15 @@ reproducible, and prints "pack <target>: <entries> entries, <keys> keys, <bytes>
 (shader, key) pairs of the target, for information), then "budget <target>: max <N> keys (<shader>) <= 64": the largest
 key count of one shader of the target and that shader (the first by name on a tie; plan F6 Task 1, F5 carry-over).
 
+msl: shaderc writes text that only Apple's compiler checks (status "pendingCi"). The blob is <name>.metallib next to
+<name>.metal, made on macOS by scripts/build_metallib.py; without it the run exits 2.
+
 Budget (spec K-A): at most 64 permutation keys per shader per target; over it the run exits 1 with
 "<target> <shader>: <n> permutation keys > 64 (K-A)" and writes nothing for that target.
 
 Format v1, little-endian (engine/rhi/ShaderPack.h reads it with bounds checks):
     header (32 bytes)  magic "ENGSPACK", u32 version = 1, u32 entryCount, u32 target (0 spirv, 1 dxbc,
-                       2 dxil, 3 wgsl, 4 glsl-es300, 5 glsl-es320: new values of the v1 field),
+                       2 dxil, 3 wgsl, 4 glsl-es300, 5 glsl-es320, 6 msl: new values of the v1 field),
                        u32 stringTableOffset, u64 fileSize
     entries (48 bytes each, sorted by (shader, entry, key))
                        u32 shaderName, u32 entryName, u32 keyName   offsets into the string table (from its start)
@@ -44,8 +47,8 @@ MAGIC = b"ENGSPACK"
 VERSION = 1
 HEADER = struct.Struct("<8sIIIIQ")  # 32 bytes
 ENTRY = struct.Struct("<IIIIQQQII")  # 48 bytes
-# = engine/rhi/ShaderLibrary.cpp shaderTargets(); msl = 6 is reserved (plan F13)
-TARGETS = {"spirv": 0, "dxbc": 1, "dxil": 2, "wgsl": 3, "glsl-es300": 4, "glsl-es320": 5}
+# = engine/rhi/ShaderLibrary.cpp shaderTargets()
+TARGETS = {"spirv": 0, "dxbc": 1, "dxil": 2, "wgsl": 3, "glsl-es300": 4, "glsl-es320": 5, "msl": 6}
 STAGES = {"vs": 0, "fs": 1, "cs": 2}
 MAX_ENTRIES = 4096
 MAX_NAME = 255
@@ -139,14 +142,19 @@ def library_entries(lib: Path, target: str) -> list[Entry]:
     items = summary.get("items")
     if not isinstance(items, list):
         raise PackError(f"{summary_path}: no 'items' list")
+    compiled = "pendingCi" if target == "msl" else "ok"
     out = []
     for it in items:
-        if not isinstance(it, dict) or it.get("target") != target or it.get("status") != "ok":
+        if not isinstance(it, dict) or it.get("target") != target or it.get("status") != compiled:
             continue
         try:
             blob_path = lib / it["output"]
             refl_path = blob_path.with_name(blob_path.name[: -len(blob_path.suffix)] + ".refl.json")
             stage = STAGES[it["stage"]]
+            if target == "msl":
+                blob_path = blob_path.with_suffix(".metallib")
+                if not blob_path.is_file():
+                    raise PackError(f"{blob_path.relative_to(lib).as_posix()} missing: run scripts/build_metallib.py on macOS")
             out.append(Entry(it["shader"], it["entry"], it["key"], stage, blob_path.read_bytes(), refl_path.read_bytes()))
         except (KeyError, TypeError) as e:
             raise PackError(f"{summary_path}: malformed item {it.get('id', '?')}: {e}") from e

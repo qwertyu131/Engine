@@ -13,6 +13,7 @@
 
 #include <Compare.h> // tools/golden: the include path, not the file beside this one
 
+#include <engine/CVar.h>
 #include <engine/Window.h>
 
 #include <algorithm>
@@ -38,6 +39,7 @@ struct Side {
     AssetHandle asset;
     SceneHandle scene;
     golden::Image image;
+    std::string upscaler; // plan F9 Task 10: the line logged last and the title; empty while r.Upscaler.Mode is None
 };
 using Sides = std::array<Side, 2>;
 
@@ -89,6 +91,28 @@ Result<void> loadScene(Sides& sides, const std::string& path) {
     return loaded;
 }
 
+bool upscalerAsked() {
+    const CVar* const mode = CVarRegistry::get().find("r.Upscaler.Mode");
+    return mode != nullptr && mode->getString() != "None";
+}
+
+// Plan F9 Task 10: which upscaler drew the frame, or why none did. It asks nothing that the frame has not asked.
+void noteUpscaler(Side& s) {
+    if (!upscalerAsked()) {
+        s.upscaler.clear();
+        return;
+    }
+    const FeatureStatus row = upscalerRow(*s.renderer, s.scene);
+    const eng::FrameStats f = s.renderer->frameStats();
+    const std::string size = std::to_string(f.renderWidth) + "x" + std::to_string(f.renderHeight);
+    std::string text = (row.state == FeatureState::On ? "ON, render " : "OFF, render ") + size + ", " + row.detail;
+    if (text != s.upscaler) {
+        std::printf("viewer: compare upscaler %s: %s\n", nameOf(s), text.c_str());
+        std::fflush(stdout);
+        s.upscaler = std::move(text);
+    }
+}
+
 // One frame of both sides: the pose of `anim` through `camera`.
 Result<void> render(Sides& sides, const Camera& camera, const AnimationState& anim) {
     for (Side& s : sides) {
@@ -107,6 +131,7 @@ Result<void> render(Sides& sides, const Camera& camera, const AnimationState& an
             return std::unexpected(image.error());
         }
         s.image = {static_cast<int>(image->width), static_cast<int>(image->height), 4, std::move(image->rgba8)};
+        noteUpscaler(s);
     }
     return {};
 }
@@ -141,11 +166,15 @@ Result<void> saveSideBySide(const fs::path& out, const golden::Image& a, const g
 
 // --- window ---------------------------------------------------------------------------------------
 
+std::string upscalerNote(const Side& s) { return s.upscaler.empty() ? "" : "upscaler " + s.upscaler; }
+bool usesDlss(const Side& s) { return s.upscaler.starts_with("ON") && s.upscaler.find(", DLSS ") != std::string::npos; }
+
 // Both images at full size, or smaller so that the window fits on the desktop.
 platform::Window::Size windowSize(uint32_t width, uint32_t height) {
     const platform::Window::Size work = workArea();
     const double scale = std::min({1.0, (double(work.width) - 40) / (2.0 * width), (double(work.height) - 100) / double(height)});
-    return {std::max(1u, static_cast<uint32_t>(2.0 * width * scale)), std::max(1u, static_cast<uint32_t>(height * scale)) + 24};
+    return {std::max(1u, static_cast<uint32_t>(2.0 * width * scale)), std::max(1u, static_cast<uint32_t>(height * scale)) +
+                (upscalerAsked() ? 3 * 24 : 24)}; // paintPanes: 1 to 3 lines
 }
 
 // The frames until the window closes, or `total` of them (< 0: no end).
@@ -249,11 +278,12 @@ Result<void> loop(const CompareOptions& o, Sides& sides, platform::Window& windo
             if (result) {
                 std::snprintf(flip, sizeof(flip), "mean FLIP %.6f, PSNR %.2f dB", result->flipMean, result->psnr);
             }
-            std::vector<Pane> panes{{std::string(nameOf(sides[0])) + "   " + flip, &sides[0].image}, {nameOf(sides[1]), &sides[1].image}};
+            std::vector<Pane> panes{{std::string(nameOf(sides[0])) + "   " + flip, &sides[0].image, upscalerNote(sides[0])},
+                                    {nameOf(sides[1]), &sides[1].image, upscalerNote(sides[1])}};
             if (difference) {
-                panes.push_back({"difference (FLIP)", result ? &result->diffHeatmap : nullptr});
+                panes.push_back({"difference (FLIP)", result ? &result->diffHeatmap : nullptr, ""});
             }
-            paintPanes(window, panes);
+            paintPanes(window, panes, usesDlss(sides[0]) || usesDlss(sides[1]) ? kDlssAttribution : "");
         }
         // tests/viewer/run_viewer.py waits on this counter and for the line below.
         publishFrameCount(window, static_cast<uint64_t>(frame) + 1);

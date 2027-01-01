@@ -52,6 +52,8 @@ constexpr std::string_view kAoModes[] = {"Material", "SSAO"};
 constexpr std::string_view kUpscalerModes[] = {"None", "FSR1", "FSR", "DLSS", "XeSS", "MetalFX", "Auto"};
 constexpr std::string_view kUpscalerQualities[] = {"UltraPerformance", "Performance", "Balanced", "Quality",
                                                    "UltraQuality", "Native"};
+constexpr std::string_view kDlssPresets[] = {"K", "J", "L", "M", "Default"};
+constexpr std::string_view kFsrVersions[] = {"Analytic", "Auto", "2"};
 
 // Registers `name` unless it exists. The help text of an unimplemented cvar names the phase of its effect.
 void boolean(CVarRegistry& r, const char* name, bool def, const char* help, CVarFlags flags = CVarFlags::None) {
@@ -64,9 +66,10 @@ void integer(CVarRegistry& r, const char* name, int32_t def, const char* help, i
         r.registerInt(name, def, help, CVarFlags::None, mn, mx);
     }
 }
-void real(CVarRegistry& r, const char* name, float def, const char* help, std::optional<float> mn) {
+void real(CVarRegistry& r, const char* name, float def, const char* help, std::optional<float> mn,
+          std::optional<float> mx = std::nullopt) {
     if (!r.find(name)) {
-        r.registerFloat(name, def, help, CVarFlags::None, mn, std::nullopt);
+        r.registerFloat(name, def, help, CVarFlags::None, mn, mx);
     }
 }
 void text(CVarRegistry& r, const char* name, const char* def, const char* help, CVarFlags flags = CVarFlags::None) {
@@ -149,6 +152,12 @@ std::span<const std::string_view> cvarValueSet(std::string_view name) {
     if (equalsIgnoreCase(name, "r.Upscaler.Quality")) {
         return kUpscalerQualities;
     }
+    if (equalsIgnoreCase(name, "r.Upscaler.DLSS.Preset")) {
+        return kDlssPresets;
+    }
+    if (equalsIgnoreCase(name, "r.Upscaler.FSR.Version")) {
+        return kFsrVersions;
+    }
     return {};
 }
 
@@ -204,7 +213,7 @@ void registerSettingsCVars(CVarRegistry& r) {
     integer(r, "r.Splat.SHDegree", 3, "Highest spherical-harmonics degree evaluated for splats 0..3", 0, 3);
     integer(r, "r.Bloom.Quality", 3, "Bloom quality 0..3 (0 = off, T0: at most 1); r.Bloom.Intensity", 0, 3);
     boolean(r, "r.TAA.Enable", true, "Temporal anti-aliasing with motion vectors; FXAA on T0");
-    integer(r, "r.ScreenPercentage", 100, "Render resolution in % of the output, 25..200; read every frame (upscalers from F9)",
+    integer(r, "r.ScreenPercentage", 100, "Render resolution in % of the output, 25..200; read every frame; no effect with r.Upscaler.Mode",
             25, 200);
     // Plan F6 Task 2: implemented. Read when a scene's GPU model is built (instantiate, or a rebuild for another reason):
     // not RequiresPipelineRebuild, so no scalability row triggers a rebuild (the F5 invariant of test_settings_churn).
@@ -216,9 +225,16 @@ void registerSettingsCVars(CVarRegistry& r) {
             "Sample-Viewer value)",
             1, 16);
     // No group.
-    text(r, "r.Upscaler.Mode", "None", "Upscaler: None | FSR1 | FSR | DLSS | XeSS | MetalFX | Auto; effect from F9");
+    text(r, "r.Upscaler.Mode", "None", "Upscaler: None | FSR1 | FSR | DLSS | XeSS | MetalFX | Auto; read every frame. Vulkan: the SDK modes need it before "
+         "the renderer is created");
     text(r, "r.Upscaler.Quality", "Quality",
-         "Upscaler quality: UltraPerformance | Performance | Balanced | Quality | UltraQuality | Native; effect from F9");
+         "Upscaler quality: UltraPerformance | Performance | Balanced | Quality | UltraQuality | Native: the output is "
+         "3.0, 2.0, 1.7, 1.5, 1.3 or 1.0 times as large as the render size, per axis");
+    real(r, "r.Upscaler.Sharpness", 0.2f, "Sharpening of FSR1 and FSR, 0..1 (0 = off)", 0.0f, 1.0f);
+    real(r, "r.Upscaler.MipBias", 1.0f, "Factor of the mip bias that the upscaler asks for, for material textures (0 = no bias)", 0.0f, 2.0f);
+    real(r, "r.Upscaler.FrameTimeMs", 0.0f, "Frame time that the upscaler gets, in ms; 0 = measured, 1..100", 0.0f, 1000.0f);
+    text(r, "r.Upscaler.DLSS.Preset", "K", "Model of DLSS: K | J | L | M | Default (the choice of the SDK)");
+    text(r, "r.Upscaler.FSR.Version", "Analytic", "Version of the FSR SDK: Analytic (3.1) | Auto (FSR 4 where it runs) | 2");
     text(r, "r.RHI.PreferredBackend", "",
          "Backend the viewer starts with when --backend is absent (vulkan | d3d11; empty = the host's default); "
          "applies at the next start (restart)",

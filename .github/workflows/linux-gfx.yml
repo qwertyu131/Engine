@@ -398,7 +398,7 @@ jobs:
           if-no-files-found: warn
 
   # The committed golden images on lavapipe (plan F12 Task 8): the smoke set of tests/golden/f12/lavapipe.json in every push.
-  # The full set, all Vulkan cases of nine phases, runs on main, on the branches lane/f12-gate-* and for a push whose last commit
+  # The full set, all Vulkan cases of ten phases, runs on main, on the branches lane/f12-gate-* and for a push whose last commit
   # message has [golden full]. [golden smoke] or [golden full] next to [ci window] leaves the job build out.
   # f08 sg.0.vulkan has settings of its own on lavapipe: docs/linux.md says why, golden_mutants.py what it still finds.
   golden:
@@ -409,7 +409,7 @@ jobs:
       matrix:
         cases: >-
           ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref_name, 'lane/f12-gate-') || contains(github.event.head_commit.message, '[golden full]'))
-          && '["--smoke", "--phase f02 --phase f05 --phase f16 --phase f06n", "--phase f03 --part 1/2", "--phase f03 --part 2/2",
+          && '["--smoke", "--phase f02 --phase f05 --phase f09 --phase f16 --phase f06n", "--phase f03 --part 1/2", "--phase f03 --part 2/2",
           "--phase f04", "--phase f06 --part 1/2", "--phase f06 --part 2/2", "--phase f06b", "--phase f08"]' || '["--smoke"]') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 90

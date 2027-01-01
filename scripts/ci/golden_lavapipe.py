@@ -3,6 +3,9 @@
 
     python3 scripts/ci/golden_lavapipe.py --build-dir build/linux-clang --out-dir golden-out --smoke
     python3 scripts/ci/golden_lavapipe.py --build-dir build/linux-clang --out-dir golden-out --phase f03 --part 1/2
+    python3 scripts/ci/golden_lavapipe.py --backend metal --build-dir build/macos-clang --out-dir golden-out --smoke
+
+--backend metal (plan F13 Task 8): the same for the Vulkan cases on Metal, with the rule file tests/golden/f13/metal.json.
 
 --smoke: the "smoke" list of tests/golden/f12/lavapipe.json, every case must be PASS. --phase <p> (may be repeated): all Vulkan
 cases of the phase, --part k/n takes every n-th of them, starting with the k-th; XFAIL (the case's own mark) and RENDERED (a
@@ -37,15 +40,15 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 import run_golden  # noqa: E402
 
-RULES = REPO / "tests" / "golden" / "f12" / "lavapipe.json"
+RULES = {"vulkan": REPO / "tests" / "golden" / "f12" / "lavapipe.json", "metal": REPO / "tests" / "golden" / "f13" / "metal.json"}
 CHUNK = 3500          # characters of one annotation before the escapes
 PICTURE_CHARS = 3200  # base64 of a difference picture
 MAX_PICTURES = 10
 
 
-def vulkan_cases(phase: str) -> list[dict]:
-    manifest = run_golden.load_manifest(run_golden.manifest_path(run_golden.GOLDEN_DIR, phase))
-    return [c for c in manifest["cases"] if c.get("backend") == "vulkan"]
+def backend_cases(phase: str, backend: str) -> list[dict]:
+    cases = run_golden.load_manifest(run_golden.manifest_path(run_golden.GOLDEN_DIR, phase))["cases"]
+    return run_golden.metal_cases(cases)[0] if backend == "metal" else [c for c in cases if c.get("backend") == backend]
 
 
 def smoke_plan(rules: dict) -> dict[str, list[str]]:
@@ -61,12 +64,12 @@ def needs(case: dict) -> set[str]:
     return {n for n in (case.get("sameAs"), (case.get("differsFrom") or {}).get("case")) if n}
 
 
-def phase_part(phase: str, part: str) -> list[str]:
+def phase_part(phase: str, part: str, backend: str = "vulkan") -> list[str]:
     m = re.fullmatch(r"(\d+)/(\d+)", part)
     k, n = (int(m[1]), int(m[2])) if m else (0, 0)
     if not 1 <= k <= n:
         raise ValueError(f"--part {part}: expected k/n with 1 <= k <= n")
-    cases = {c["name"]: c for c in vulkan_cases(phase)}
+    cases = {c["name"]: c for c in backend_cases(phase, backend)}
     groups: list[set[str]] = []  # a case and what its rules need stay together
     for name, case in cases.items():
         group = {name} | needs(case)
@@ -194,6 +197,7 @@ def cpu_model() -> str:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="golden_lavapipe.py", allow_abbrev=False)
+    ap.add_argument("--backend", choices=sorted(RULES), default="vulkan")
     ap.add_argument("--build-dir", required=True)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--config", default="Debug")
@@ -203,9 +207,9 @@ def main(argv: list[str]) -> int:
     what.add_argument("--phase", action="append")
     ap.add_argument("--part", default="1/1")
     args = ap.parse_args(argv)
-    rules = json.loads(RULES.read_text(encoding="utf-8"))
+    rules = json.loads(RULES[args.backend].read_text(encoding="utf-8"))
     try:
-        plan = smoke_plan(rules) if args.smoke else {p: phase_part(p, args.part) for p in args.phase}
+        plan = smoke_plan(rules) if args.smoke else {p: phase_part(p, args.part, args.backend) for p in args.phase}
     except (ValueError, run_golden.DriverError) as e:
         print(f"golden_lavapipe: {e}", file=sys.stderr)
         return 2
@@ -214,8 +218,8 @@ def main(argv: list[str]) -> int:
     for phase, names in plan.items():
         out_dir = Path(args.out_dir) / phase
         cmd = [sys.executable, str(REPO / "scripts" / "run_golden.py"), "--phase", phase, "--build-dir", args.build_dir,
-               "--config", args.config, "--out-dir", str(out_dir), "--jobs", str(args.jobs), "--backends", "vulkan",
-               "--adapter-overrides", str(RULES)]
+               "--config", args.config, "--out-dir", str(out_dir), "--jobs", str(args.jobs), "--backends", args.backend,
+               "--adapter-overrides", str(RULES[args.backend])]
         for n in names:
             cmd += ["--only", n]
         start = time.monotonic()
@@ -228,7 +232,7 @@ def main(argv: list[str]) -> int:
         seconds += took
         try:
             results = json.loads((out_dir / "results.json").read_text(encoding="utf-8"))
-            caps = json.loads((out_dir / "caps_vulkan.json").read_text(encoding="utf-8"))
+            caps = json.loads((out_dir / f"caps_{args.backend}.json").read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
             results, caps = {}, {}
             print(f"golden_lavapipe: {phase}: {e}", file=sys.stderr)

@@ -36,6 +36,7 @@ struct VSMain_out
     float4 out_var_COLOR0 [[user(locn6)]];
     uint out_var_DRAWFLAGS [[user(locn7)]];
     float4 gl_Position [[position]];
+    float gl_PointSize [[point_size]];
 };
 
 struct VSMain_in
@@ -63,6 +64,7 @@ vertex VSMain_out VSMain(VSMain_in in [[stage_in]], constant type_Frame& Frame [
     out.out_var_TEXCOORD1 = in.in_var_TEXCOORD1;
     out.out_var_COLOR0 = in.in_var_COLOR0;
     out.out_var_DRAWFLAGS = Object.morphInfo.w;
+    out.gl_PointSize = 1.0;
     return out;
 }
 

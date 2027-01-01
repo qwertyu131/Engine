@@ -21,6 +21,9 @@ Result<std::unique_ptr<IDevice>> createD3D11Device(const DeviceDesc& desc); // d
 #if defined(ENG_RHI_HAS_D3D12)
 Result<std::unique_ptr<IDevice>> createD3D12Device(const DeviceDesc& desc); // d3d12/D3D12Device.cpp
 #endif
+#if defined(ENG_RHI_HAS_METAL)
+Result<std::unique_ptr<IDevice>> createMetalDevice(const DeviceDesc& desc); // metal/MtlDevice.mm
+#endif
 
 std::span<const Backend> compiledBackends() {
     static const std::vector<Backend> backends = {
@@ -38,6 +41,9 @@ std::span<const Backend> compiledBackends() {
 #endif
 #if defined(ENG_RHI_HAS_WEBGPU)
         Backend::WebGPU,
+#endif
+#if defined(ENG_RHI_HAS_METAL)
+        Backend::Metal,
 #endif
     };
     return backends;
@@ -72,6 +78,12 @@ Result<std::unique_ptr<IDevice>> createDevice(const DeviceDesc& desc) {
     case Backend::WebGPU:
 #if defined(ENG_RHI_HAS_WEBGPU)
         return createWebGpuDevice(desc);
+#else
+        break;
+#endif
+    case Backend::Metal:
+#if defined(ENG_RHI_HAS_METAL)
+        return createMetalDevice(desc);
 #else
         break;
 #endif

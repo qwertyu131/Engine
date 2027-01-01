@@ -56,6 +56,16 @@ std::optional<DxbcPath> parseDxbcPath(std::string_view s) {
     return std::nullopt;
 }
 
+std::optional<MslPlatform> parseMslPlatform(std::string_view s) {
+    if (s == "macos") {
+        return MslPlatform::MacOS;
+    }
+    if (s == "ios") {
+        return MslPlatform::Ios;
+    }
+    return std::nullopt;
+}
+
 std::string extension(Target t) {
     switch (t) {
     case Target::DXIL: return "dxil";

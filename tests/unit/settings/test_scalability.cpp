@@ -3,12 +3,12 @@
 // set it.
 #include "SettingsTestEnv.h"
 
+#include "compat/FromChars.h"
 #include "settings/Config.h"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <ostream>
 #include <string>
@@ -32,7 +32,7 @@ bool sameValue(const eng::CVarValue& v, const std::string& text) {
         return *s == text;
     }
     double want = 0.0;
-    const auto [p, ec] = std::from_chars(text.data(), text.data() + text.size(), want);
+    const auto [p, ec] = eng::compat::fromChars(text.data(), text.data() + text.size(), want);
     if (ec != std::errc() || p != text.data() + text.size()) {
         return false;
     }
@@ -159,7 +159,10 @@ TEST_SUITE("settings.scalability") {
             {"r.AO.Mode", "from the depth"}, {"r.Transmission.Quality", "effect from F6"},
             {"r.Bloom.Quality", "T0: at most 1"}, {"r.TAA.Enable", "FXAA on T0"},
             {"r.ScreenPercentage", "read every frame"}, {"r.Texture.MaxAnisotropy", "F6 Task 2"},
-            {"r.Upscaler.Mode", "effect from F9"}, {"r.Upscaler.Quality", "effect from F9"},
+            {"r.Upscaler.Mode", "read every frame"}, {"r.Upscaler.Quality", "per axis"},
+            {"r.Upscaler.Sharpness", "FSR1"}, {"r.Upscaler.MipBias", "material textures"},
+            {"r.Upscaler.FrameTimeMs", "0 = measured"}, {"r.Upscaler.DLSS.Preset", "K | J | L | M | Default"},
+            {"r.Upscaler.FSR.Version", "Analytic"},
             {"r.RHI.PreferredBackend", "restart"}, {"r.Scalability.AutoDetected", "auto-detect"},
         };
         for (const Want& w : want) {
@@ -174,6 +177,14 @@ TEST_SUITE("settings.scalability") {
         CHECK(cvarValueSet("r.AO.Mode").size() == 2);
         CHECK(cvarValueSet("r.Shadow.Filter").size() == 3);
         CHECK(cvarValueSet("r.Upscaler.Mode").size() == 7);
+        CHECK(cvarValueSet("r.Upscaler.DLSS.Preset").size() == 5);
+        CHECK(cvarValueSet("r.Upscaler.FSR.Version").size() == 3);
+        CHECK(t.reg.find("r.Upscaler.Mode")->getString() == "None");
+        CHECK(t.reg.find("r.Upscaler.Sharpness")->getFloat() == 0.2f);
+        CHECK(t.reg.find("r.Upscaler.MipBias")->getFloat() == 1.0f);
+        CHECK(t.reg.find("r.Upscaler.FrameTimeMs")->getFloat() == 0.0f);
+        CHECK(t.reg.find("r.Upscaler.DLSS.Preset")->getString() == "K");
+        CHECK(t.reg.find("r.Upscaler.FSR.Version")->getString() == "Analytic");
         CHECK(cvarValueSet("r.Test.Int").empty());
         CHECK(eng::hasFlag(t.reg.find("r.RHI.PreferredBackend")->flags(), eng::CVarFlags::RequiresRestart));
         CHECK(t.reg.find("r.RHI.PreferredBackend")->getString().empty());

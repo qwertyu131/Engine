@@ -4,6 +4,7 @@
 # MSVC does not provide it under /std:c++20), as tools/golden does. The `engine` core library stays C++20.
 add_library(engine_rhi STATIC
     Rhi.h
+    Foreign.h
     RhiTypes.h
     Types.h
     Types.cpp
@@ -27,6 +28,10 @@ if(ENG_RHI_VULKAN)
         vulkan/SpirvPointSize.cpp
         vulkan/VkFeatureCheck.h
         vulkan/VkFeatureCheck.cpp
+        vulkan/VkNeeds.h
+        vulkan/VkNeeds.cpp
+        vulkan/VkTesting.h
+        vulkan/VkForeign.cpp
         vulkan/VkLibs.cpp
         vulkan/VkDevice.cpp
         vulkan/VkCommandList.cpp
@@ -68,6 +73,7 @@ if(ENG_RHI_D3D11)
         d3d11/D3D11Resources.cpp
         d3d11/D3D11BindGroups.cpp
         d3d11/D3D11Compute.cpp
+        d3d11/D3D11Foreign.cpp
         d3d11/D3D11Validation.cpp
         d3d11/D3D11Swapchain.cpp)
     target_link_libraries(engine_rhi PRIVATE d3d11 dxgi dxguid)
@@ -84,6 +90,7 @@ if(ENG_RHI_D3D12)
         d3d12/D3D12Pipeline.cpp
         d3d12/D3D12BindGroups.cpp
         d3d12/D3D12Compute.cpp
+        d3d12/D3D12Foreign.cpp
         d3d12/D3D12Mips.cpp
         d3d12/MipDownsampleDxil.h
         d3d12/D3D12Libs.cpp
@@ -95,6 +102,29 @@ if(ENG_RHI_D3D12)
         d3d12/D3D12Validation.cpp)
     target_link_libraries(engine_rhi PRIVATE eng_d3d12ma d3d12 dxgi dxguid)
     target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_D3D12=1)
+endif()
+if(ENG_RHI_METAL)
+    target_sources(engine_rhi PRIVATE
+        metal/MtlBindGroups.mm
+        metal/MtlCommandList.mm
+        metal/MtlCommon.h
+        metal/MtlCompute.mm
+        metal/MtlDevice.mm
+        metal/MtlForeign.mm
+        metal/MtlFormats.mm
+        metal/MtlPipeline.mm
+        metal/MtlResources.mm
+        metal/MtlSwapchain.mm
+        metal/MtlUpload.mm
+        metal/MtlValidation.mm)
+    target_link_libraries(engine_rhi PRIVATE "-framework Metal" "-framework Foundation" "-framework QuartzCore"
+        "-framework CoreGraphics")
+    target_compile_definitions(engine_rhi PUBLIC ENG_RHI_HAS_METAL=1)
+    # Plan F13, D11: a check of the CI. It has no effect on a build for a device.
+    option(ENG_METAL_SIMULATOR "Accept the Metal device of the iOS simulator, which has neither family Mac2 nor Apple4" OFF)
+    if(ENG_METAL_SIMULATOR)
+        target_compile_definitions(engine_rhi PRIVATE ENG_METAL_SIMULATOR=1)
+    endif()
 endif()
 # Plan F10: the backends of the web and of Android; each owns the CMake file of its directory.
 if(ENG_RHI_GLES)

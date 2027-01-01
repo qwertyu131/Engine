@@ -88,6 +88,7 @@ Result<std::vector<BindGroupLayout>> deriveLayouts(std::span<const StageReflecti
             sb.binding = r.binding;
             sb.registerClass = r.registerClass;
             sb.registerSlot = r.registerSlot;
+            sb.mslIndex = r.mslIndex;
         }
     }
     for (BindGroupLayout& l : layouts) {

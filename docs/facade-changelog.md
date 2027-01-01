@@ -9,7 +9,7 @@ To change a public header: edit it, raise `include/engine/Version.h` and `projec
 says, add the entry here, then run `python scripts/facade_api.py --update`, which refuses a version that is too low.
 `tests/unit/scripts/test_facade_api.py` fails until the four agree.
 
-## 1.4.0 (plans F10, F11, F12, F13): new platforms
+## 1.4.0 (plans F9, F10, F11, F12, F13): new platforms, upscalers
 
 Declarations are only added. One version for the first merge of the four phases; what a phase adds is listed under it.
 
@@ -56,10 +56,59 @@ No declaration differs from Task 1. What these calls do on Linux is new:
 
 | Change | Why |
 |---|---|
-| `RendererDesc::glesVersionCap` (0, 300, 320), the last member | selects the OpenGL ES 3.0 path (T0) on a driver that has ES 3.2, as `d3d11FeatureLevelCap` does for D3D11; `headless --gles-version` |
+| `RendererDesc::glesVersionCap` (0, 300, 320) | selects the OpenGL ES 3.0 path (T0) on a driver that has ES 3.2, as `d3d11FeatureLevelCap` does for D3D11; `headless --gles-version` |
 | `Renderer::create` hands `RendererDesc::window` to the device too | a WebGL2 context belongs to one canvas for its whole life |
 | `DeviceCaps::maxStorageBuffers` of an OpenGL ES 3.2 driver with fewer than 3 storage buffers in the fragment stage keeps the numbers, though the device is T0 | the capability row "clustered lighting" gives the count as its reason |
 | `rhi::Backend::GLES` and `rhi::Backend::WebGPU` render glTF scenes in a build with `ENG_RHI_GLES` / `ENG_RHI_WEBGPU` | at Task 2 no build had them |
+
+### F13 Task 4: Metal
+
+| Change | Why |
+|---|---|
+| `rhi::Backend::Metal` ("metal") | the backend of plan F13. A build without it returns Error{3} from `Renderer::create` |
+
+### F13 Task 5: the Metal device
+
+| Change | Why |
+|---|---|
+| `rhi::NativeHandles::metalDevice`, `metalQueue` | `id<MTLDevice>` and `id<MTLCommandQueue>` for upscalers and other third-party code. Not retained for the caller |
+| `Renderer::compiledBackends()` holds `Metal` in a macOS build; `capsFromJson` accepts "metal" | the device exists. Pipelines follow in Task 6, so nothing is drawn yet |
+| macOS: a host that wants validation sets `MTL_DEBUG_LAYER=1` before its first `MTLDevice` | Metal reads it only then. Without it, `RendererDesc::validation` is Error{4} |
+
+### F13 Task 7: the macOS window
+
+| Change | Why |
+|---|---|
+| `platform::Window::create` on macOS: `nativeHandle()` is a `CAMetalLayer*`, `nativeDisplay()` is null, `windowSystem()` is `MetalLayer`. Off the main thread, with `markedMouseOnly` or with another `WindowDesc::system` it is Error{2} | the window of the viewer. No declaration changed |
+| macOS: `Key::Ctrl` stands for Control and Command; keys are places on a US keyboard | Command+C copies as users expect (plan F13, D7) |
+| macOS: Quit in the Dock makes `shouldClose()` true, unless the host has its own `NSApplication` delegate | the default ends the process while the GPU may work on a frame |
+
+### F13 Task 11: MetalFX
+
+No declaration changed.
+
+| Change | Why |
+|---|---|
+| `r.Upscaler.Mode=MetalFX` has an effect on Metal; elsewhere it stays off with the same reason. `UpscalerInfo::provider` is "MetalFX temporal" or "MetalFX spatial" | the framework is part of macOS and iOS (docs/upscalers.md, "MetalFX") |
+| the capability row "upscaler" can be FALLBACK | a device without the temporal scaler gets the spatial one, which scales the output of TAA |
+
+### F13 Task 12: numbers of `--layer`
+
+| Change | Why |
+|---|---|
+| `LayerSpec.h`: on a standard library without `std::from_chars` for floating point (Xcode 16.4) `parseLayerSpec` reads numbers with `strtod_l` in the C locale (`layer_spec_detail::parseNumberFallback`) | a host with a decimal comma got `time=0.5` refused there. Nothing changes on the other systems |
+
+### F9 Task 8: `r.Upscaler.Mode`
+
+| Change | Why |
+|---|---|
+| `UpscalerInfo`, `Renderer::upscalers(bool checkAll = false)` | which upscalers work on this device, and why the others do not. Whether DLSS works is asked only when the mode is DLSS or Auto, or with `checkAll`, because the question makes NVIDIA's driver contact NVIDIA (docs/upscaler-sdks.md); until then its entry has `checked = false` |
+| `RendererDesc::prepareUpscalers` (appended, false) | Vulkan: a device that can change to every upscaler later. Without it the device has what `r.Upscaler.Mode` needs when the renderer is created |
+| `r.Upscaler.Mode` (None, FSR1, FSR, DLSS, XeSS, MetalFX, Auto) and `r.Upscaler.Quality` have an effect, read every frame; while an upscaler is active it sets the render size and `r.ScreenPercentage` has none; the capability rows "upscaler", "screen percentage" and "TAA" say so | the scene is rendered smaller; FSR1 scales the output of TAA, the SDKs take the place of TAA |
+| cvars `r.Upscaler.Sharpness` (0.2), `r.Upscaler.MipBias` (1), `r.Upscaler.FrameTimeMs` (0 = measured), `r.Upscaler.DLSS.Preset` (`K`, `J`, `L`, `M`, `Default`), `r.Upscaler.FSR.Version` (`Analytic`, `Auto`, `2`) | docs/scalability.md |
+| reference mode forces `r.Upscaler.Mode` None | Sample-Viewer renders at the canvas size |
+
+The default is None: every image stays the same, and no SDK is started.
 
 ## 1.3.0 (plan F8): post effects
 

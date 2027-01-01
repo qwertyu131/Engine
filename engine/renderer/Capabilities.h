@@ -17,6 +17,7 @@
 #include "Deform.h"
 #include "MaterialSlots.h"
 #include "asset/ModelData.h"
+#include "upscale/Upscaler.h"
 
 #include <engine/Scene.h>
 #include <engine/rhi/DeviceCaps.h>
@@ -68,6 +69,8 @@ struct ResolveInput {
     int splatDegree = 0;
     // Plan F8 Task 9: the scene has an EXT_lights_image_based light that can be used. Not set = no scene.
     std::optional<bool> sceneLight = {};
+    // Plan F9 Task 8: UpscalerChoice::status(). Null: only what the caps rule out is known, the rest is "not checked".
+    const upscale::StatusSet* upscalers = nullptr;
 };
 
 // Rows in CapabilityTable.cpp order, then the dynamic Off rows. Never an empty detail for Fallback / Off; ids unique.

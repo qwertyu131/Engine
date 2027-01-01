@@ -31,7 +31,8 @@ namespace {
 constexpr ShaderTarget kShaderTargets[] = {
     {"spirv", "spv", 0, Backend::Vulkan},      {"dxbc", "dxbc", 1, Backend::D3D11},
     {"dxil", "dxil", 2, Backend::D3D12},       {"wgsl", "wgsl", 3, Backend::WebGPU},
-    {"glsl-es300", "glsl", 4, Backend::GLES}, {"glsl-es320", "glsl", 5, Backend::GLES}};
+    {"glsl-es300", "glsl", 4, Backend::GLES}, {"glsl-es320", "glsl", 5, Backend::GLES},
+    {"msl", "metallib", 6, Backend::Metal}};
 constexpr ShaderTarget kGlesWithoutTier = {"", "", UINT32_MAX, Backend::GLES};
 
 } // namespace
@@ -51,6 +52,7 @@ const ShaderTarget& shaderTarget(Backend backend) {
     case Backend::D3D12: return kShaderTargets[2];
     case Backend::GLES: return kGlesWithoutTier;
     case Backend::WebGPU: return kShaderTargets[3];
+    case Backend::Metal: return kShaderTargets[6];
     }
     return kShaderTargets[0];
 }
@@ -165,6 +167,12 @@ Result<ShaderReflection> parseShaderReflection(std::span<const uint8_t> json, st
         r.dxbcPath = j.value("dxbcPath", std::string());
         r.shaderModel = j.value("shaderModel", std::string());
         r.renderTargets = j.value("renderTargets", 0u);
+        if (const auto n = j.find("numthreads"); n != j.end()) {
+            if (!n->is_array() || n->size() != 3) {
+                throw std::runtime_error("numthreads is not an array of 3");
+            }
+            r.numthreads = n->get<std::array<uint32_t, 3>>();
+        }
         for (const auto& jr : j.at("resources")) {
             ReflectedResource x;
             x.name = jr.at("name").get<std::string>();
@@ -186,6 +194,7 @@ Result<ShaderReflection> parseShaderReflection(std::span<const uint8_t> json, st
                 x.registerClass = reg[0];
                 x.registerSlot = static_cast<uint32_t>(std::stoul(reg.substr(1)));
             }
+            x.mslIndex = tb.value("mslIndex", 0u);
             x.dim = enumOf(jr, "dim", {std::pair{"2d", TextureDim::Tex2D}, std::pair{"cube", TextureDim::Cube}},
                            TextureDim::Unknown);
             x.sample = enumOf(jr, "sample",
@@ -230,6 +239,12 @@ Result<ShaderBlob> loadTarget(const fs::path& dir, std::string_view shader, std:
         auto pack = cachedPack(packPath);
         if (!pack) {
             return std::unexpected(pack.error());
+        }
+        if ((*pack)->target() != target.name) {
+            return std::unexpected(Error{kExitUsage, pathToUtf8(packPath) + ": holds the target " +
+                                                         std::string((*pack)->target()) + ", the " +
+                                                         toString(target.backend) + " backend needs " +
+                                                         std::string(target.name)});
         }
         if (!(*pack)->entryBytes(shader, entry, key)) {
             return std::unexpected(Error{kExitUsage, "shader not found: " + pathToUtf8(packPath) + ": " +

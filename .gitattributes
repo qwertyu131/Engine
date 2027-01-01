@@ -2,6 +2,8 @@
 *.png binary
 *.sh text eol=lf
 tests/shaders/msl/*.metal -text
+# FSR1 1.0.2: unchanged upstream files (tests/unit/scripts/test_fsr1_files.py compares the sha256).
+third_party/fsr1/** -text
 # F3 loader fixtures: byte-exact (bad files, data URIs); never normalise line endings.
 tests/assets/f03/** -text
 # F4 animation fixtures (scripts/make_f04_assets.py --check compares bytes).
@@ -21,3 +23,6 @@ tests/assets/f16/** -text
 
 # F8 geometry fixtures (scripts/make_f08_assets.py --check compares bytes).
 tests/assets/f08/** -text
+
+# F9 fixture (scripts/make_f09_assets.py --check compares bytes).
+tests/assets/f09/** -text

@@ -11,6 +11,7 @@ const char* toString(Backend b) {
     case Backend::D3D12: return "d3d12";
     case Backend::GLES: return "gles";
     case Backend::WebGPU: return "webgpu";
+    case Backend::Metal: return "metal";
     }
     return "unknown";
 }

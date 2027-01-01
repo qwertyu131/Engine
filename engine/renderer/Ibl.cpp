@@ -135,7 +135,7 @@ TextureUsage usage(bool renderTarget, bool copySrc) {
 }
 
 Result<TextureHandle> cubeTexture(IDevice& dev, uint32_t size, uint32_t mips, bool renderTarget, bool copySrc,
-                                  const char* name, std::span<const SubresourceData> init = {}) {
+                                  const char* name, std::span<const SubresourceData> init = {}, bool generateMips = false) {
     TextureDesc td;
     td.width = td.height = size;
     td.mipLevels = mips;
@@ -143,6 +143,9 @@ Result<TextureHandle> cubeTexture(IDevice& dev, uint32_t size, uint32_t mips, bo
     td.cube = true;
     td.format = iblFormat(dev.caps());
     td.usage = usage(renderTarget, copySrc);
+    if (generateMips) {
+        td.usage = td.usage | TextureUsage::GenerateMips;
+    }
     td.debugName = name;
     return dev.createTexture(td, init);
 }
@@ -316,7 +319,12 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
     }
     temp.push_back(*cubeSmp);
 
-    auto source = cubeTexture(dev, size, sourceMips, true, copySrc, "IBL source cube");
+    // The mip chain of the source cube. The pass below computes a texel of mip m from the 2^m x 2^m panorama samples it
+    // covers. From size 512 on the last mip is one pixel with 262144 samples, and Metal ended that pass with "Caused GPU
+    // Hang Error" (Actions run 52642717770: mip 9 failed alone in its command buffer, mips 0 to 8 passed). So Metal makes
+    // the chain level by level, as iblSampler does. The other backends keep the pass, which their golden hashes contain.
+    const bool generatedMips = dev.caps().backend == Backend::Metal;
+    auto source = cubeTexture(dev, size, sourceMips, true, copySrc, "IBL source cube", {}, generatedMips);
     if (!source) {
         return fail(source.error());
     }
@@ -445,14 +453,18 @@ Result<GpuIbl> buildGpu(IDevice& dev, const std::filesystem::path& shaderDir, co
         cmd->barrier(sheenRt);
     }
     // 1. panoramaToCubeMap + generateMipmap.
-    for (uint32_t mip = 0; mip < sourceMips; ++mip) {
+    for (uint32_t mip = 0; mip < (generatedMips ? 1 : sourceMips); ++mip) {
         for (int32_t face = 0; face < 6; ++face) {
             const FilterCB cb{{face, int32_t(1u << mip), int32_t(size), 0}, {0, 0, 1, float(std::max(1u, size >> mip))}};
             draw(passes[0], cb, pano2d, *source, mip, uint32_t(face), 1u << (2 * mip));
         }
     }
-    const TextureBarrier srcRead{*source, ResourceState::RenderTarget, ResourceState::ShaderRead};
-    cmd->barrier({&srcRead, 1});
+    if (generatedMips) {
+        cmd->generateMips(*source); // leaves every mip in ShaderRead
+    } else {
+        const TextureBarrier srcRead{*source, ResourceState::RenderTarget, ResourceState::ShaderRead};
+        cmd->barrier({&srcRead, 1});
+    }
     // 2. cubeMapToLambertian.
     for (int32_t face = 0; face < 6; ++face) {
         const FilterCB cb{{face, int32_t(p.lambertianSampleCount), int32_t(size), 0},

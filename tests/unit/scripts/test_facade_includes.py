@@ -3,8 +3,9 @@
 Mechanical check, two parts:
   - includes: every #include of apps/** names a standard header, an existing public header <engine/...>, Dear ImGui
     (<imgui.h>, the facade's debug UI), nlohmann/json (JSON files, plan F16 Tasks 6 and 7), an app-local header (or one of
-    apps/common, plan F7 Task 8; for apps/android also one of apps/viewer, whose panels it draws, plan F11 Task 8), or a
-    tools/golden header (PNG / UTF-8 helpers of the test tooling); never an engine-internal path (core/, rhi/, asset/, scene/, renderer/, platform/, ui/) or a moved built-in scene header. The
+    apps/common, plan F7 Task 8; for apps/android also one of apps/viewer, whose panels it draws, plan F11 Task 8), a
+    tools/golden header (PNG / UTF-8 helpers of the test tooling), engine/compat/FromChars.h or a system header of PLATFORM;
+    never an engine-internal path (core/, rhi/, asset/, scene/, renderer/, platform/, ui/) or a moved built-in scene header. The
     RHI's pipeline, bind-group and command types (engine/rhi/RhiTypes.h, plan F7 Task 9) are internal: no app and no public
     header includes them;
   - CMake: the apps link engine::facade and no other engine:: target.
@@ -18,15 +19,19 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 APPS = REPO / "apps"
 
-INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
+INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s*([<"])([^>"]+)[>"]', re.M)
 INTERNAL = ("core/", "rhi/", "asset/", "scene/", "renderer/", "platform/", "ui/")
 MOVED = {"Scenes.h", "SceneUtil.h", "Ibl.h"}  # the F2 built-in scenes, now engine/renderer/builtin
 THIRD_PARTY = {"nlohmann/json.hpp"}            # exact names; not an engine header (plan F16 Task 6: InteractScript.cpp)
+PLATFORM = {"mach-o/dyld.h"}                   # macOS system header (plan F13 Task 3: InstallPaths.h)
+FRAMEWORKS = {"Cocoa/Cocoa.h", "Foundation/Foundation.h", "Metal/Metal.h", "QuartzCore/QuartzCore.h",
+              "UIKit/UIKit.h"}  # for .mm files
 ANDROID_SYSTEM = {"android/asset_manager.h", "android/log.h", "android/looper.h", "sys/system_properties.h"}  # the NDK (plan F11 Task 7)
 THIRD_PARTY_OF = {"viewer/HostPosix.cpp": {"xcb/xcb.h"},  # for one file of apps/ only (plan F12 Task 9)
                   "android/main.cpp": ANDROID_SYSTEM}
 APP_LOCAL = {"android": ("viewer",)}  # the other apps whose headers an app may use; they are checked like its own
-GOLDEN_TOOLS = {"Compare.h", "Image.h", "Utf8.h"}  # tools/golden (test tooling, not the engine)
+# tools/golden (test tooling, not the engine); engine/compat (standard library gaps without engine types, plan F13 Task 3)
+SHARED_TOOLS = {"Compare.h", "Image.h", "Utf8.h", "FromChars.h"}
 
 
 def include_error(kind: str, name: str, local: set[str], file: str = "") -> str | None:
@@ -34,9 +39,10 @@ def include_error(kind: str, name: str, local: set[str], file: str = "") -> str 
     including file under apps/."""
     if name.startswith(INTERNAL) or name in MOVED or name.split("/")[-1] == "RhiTypes.h":
         return "engine-internal"
-    if kind == '"' and name not in local and name not in GOLDEN_TOOLS:
-        return "not an app-local or tools/golden header"
-    if kind == "<" and "/" in name and name not in THIRD_PARTY | THIRD_PARTY_OF.get(file, set()) and not (
+    if kind == '"' and name not in local and name not in SHARED_TOOLS:
+        return "not an app-local, tools/golden or engine/compat header"
+    if kind == "<" and "/" in name and name not in THIRD_PARTY | PLATFORM | THIRD_PARTY_OF.get(file, set()) and not (
+            file.endswith(".mm") and name in FRAMEWORKS) and not (
             name.startswith("engine/") and (REPO / "include" / name).is_file()):
         return "not a public header of include/engine"
     return None
@@ -45,7 +51,7 @@ def include_error(kind: str, name: str, local: set[str], file: str = "") -> str 
 def violations() -> list[str]:
     bad = []
     for f in sorted(APPS.rglob("*")):
-        if f.suffix not in (".cpp", ".h", ".hpp"):
+        if f.suffix not in (".cpp", ".mm", ".h", ".hpp"):
             continue
         local = {p.name for d in (f.parent, APPS / "common", *(APPS / a for a in APP_LOCAL.get(f.relative_to(APPS).parts[0], ())))
                  for p in d.iterdir()}
@@ -77,6 +83,11 @@ class FacadeIncludes(unittest.TestCase):
         self.assertIn("engine/Settings.h", [n for _, n in INCLUDE.findall(
             (APPS / "common" / "InstallPaths.h").read_text(encoding="utf-8"))])
 
+    def test_engine_compat_holds_no_engine_type(self):
+        for h in sorted((REPO / "engine" / "compat").iterdir()):
+            with self.subTest(h.name):
+                self.assertEqual([n for _, n in INCLUDE.findall(h.read_text(encoding="utf-8")) if "/" in n], [])
+
     def test_apps_link_only_the_facade(self):
         self.assertEqual(engine_targets(), [])
 
@@ -93,6 +104,9 @@ class FacadeIncludes(unittest.TestCase):
         self.assertIsNone(include_error("<", "xcb/xcb.h", set(), "viewer/HostPosix.cpp"))
         self.assertIsNotNone(include_error("<", "xcb/xcb.h", set(), "viewer/main.cpp"))
         self.assertIsNotNone(include_error("<", "xcb/xcb.h", set(), "headless/HostPosix.cpp"))
+        self.assertIsNone(include_error("<", "Metal/Metal.h", set(), "viewer/HostCocoa.mm"))
+        self.assertIsNotNone(include_error("<", "Metal/Metal.h", set(), "viewer/main.cpp"))
+        self.assertIsNotNone(include_error('"', "platform/cocoa/CocoaWindow.h", set(), "viewer/HostCocoa.mm"))
         self.assertIsNone(include_error("<", "nlohmann/json.hpp", set(), "viewer/main.cpp"))
         self.assertIsNone(include_error('"', "Compare.h", set()))  # tools/golden, for viewer --compare
 

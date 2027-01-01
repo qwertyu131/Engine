@@ -100,6 +100,11 @@ else()
     set(ENG_RHI_D3D11 OFF CACHE BOOL "Build the D3D11 RHI backend (Windows only)" FORCE)
     set(ENG_RHI_D3D12 OFF CACHE BOOL "Build the D3D12 RHI backend (Windows only)" FORCE)
 endif()
+if(APPLE)
+    option(ENG_RHI_METAL "Build the Metal RHI backend" ON)
+else()
+    set(ENG_RHI_METAL OFF CACHE BOOL "Build the Metal RHI backend (Apple platforms only)" FORCE)
+endif()
 if(ANDROID)
     # The sysroot of the NDK has older headers (r29: 1.3.275). The pinned release of the licence files below is used, so that
     # every platform compiles the same Vulkan-Headers (plan F11 Task 1). Apache-2.0 / MIT. Only include/ is used.
@@ -114,7 +119,7 @@ if(ANDROID)
         add_library(Vulkan::Headers ALIAS eng_vulkan_headers)
         target_include_directories(eng_vulkan_headers SYSTEM INTERFACE "${vulkan_headers_SOURCE_DIR}/include")
     endif()
-elseif(NOT EMSCRIPTEN) # not the SDK of the host
+elseif(NOT EMSCRIPTEN AND NOT IOS) # not the SDK of the host; on iOS Vulkan is MoltenVK, which is not used (plan F13, M6)
     find_package(Vulkan QUIET)
 endif()
 if(TARGET Vulkan::Headers)
@@ -207,6 +212,9 @@ if(ENG_RHI_D3D11)
 endif()
 if(ENG_RHI_D3D12) # last: the first entry of the list is the backend of single-backend tests (tests/golden)
     list(APPEND ENG_BUILT_RHI_BACKENDS d3d12)
+endif()
+if(ENG_RHI_METAL)
+    list(APPEND ENG_BUILT_RHI_BACKENDS metal)
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/RequireBackends.cmake")
 eng_require_rhi_backends("${ENG_REQUIRE_RHI_BACKENDS}" "${ENG_BUILT_RHI_BACKENDS}")
@@ -392,6 +400,17 @@ if(ANDROID) # without the toolchain file clang compiles for the build machine
     list(APPEND _ljt_args "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}" "-DANDROID_ABI=${ANDROID_ABI}"
         "-DANDROID_PLATFORM=${ANDROID_PLATFORM}")
 endif()
+if(APPLE)
+    list(APPEND _ljt_args "-DCMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+endif()
+set(_ljt_generator)
+if(IOS)
+    # With Ninja and not Xcode: a second xcodebuild inside a build step would get the settings of the first one.
+    find_program(ENG_NINJA ninja REQUIRED)
+    set(_ljt_generator CMAKE_GENERATOR "Ninja Multi-Config")
+    list(APPEND _ljt_args "-DCMAKE_MAKE_PROGRAM=${ENG_NINJA}" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_SYSTEM_PROCESSOR=arm64
+        "-DCMAKE_OSX_SYSROOT=${CMAKE_OSX_SYSROOT}" "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}")
+endif()
 if(MSVC)
     set(_ljt_lib "${ENG_LJT_PREFIX}/build/$<CONFIG>/turbojpeg-static.lib")
     set(_ljt_byproducts "${ENG_LJT_PREFIX}/build/Debug/turbojpeg-static.lib"
@@ -417,6 +436,7 @@ ExternalProject_Add(eng_libjpeg_turbo_ep
     BINARY_DIR     "${ENG_LJT_PREFIX}/build"
     STAMP_DIR      "${ENG_LJT_PREFIX}/stamp"
     TMP_DIR        "${ENG_LJT_PREFIX}/tmp"
+    ${_ljt_generator}
     CMAKE_ARGS     ${_ljt_args}
     BUILD_COMMAND  ${_ljt_build}
     INSTALL_COMMAND ""
@@ -493,6 +513,9 @@ FetchContent_Declare(ktx_software
     EXCLUDE_FROM_ALL
     SYSTEM)
 FetchContent_MakeAvailable(meshoptimizer draco libwebp ktx_software)
+if(IOS)
+    set_target_properties(ktx_read PROPERTIES FRAMEWORK FALSE) # a plain static library, as on the other platforms
+endif()
 if(NOT TARGET eng_draco)
     add_library(eng_draco INTERFACE)
     target_link_libraries(eng_draco INTERFACE draco::draco)

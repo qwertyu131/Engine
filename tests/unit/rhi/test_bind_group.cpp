@@ -60,7 +60,7 @@ PipelineHandle makeTexturedPipeline(IDevice& dev) {
 TEST_SUITE("rhi.layout") {
 
 TEST_CASE("bind group layouts: one per used space, merged across stages, per-stage target bindings") {
-    for (const Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12}) {
+    for (const Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12, Backend::Metal}) {
         if (!eng::test::hasShaders(b)) {
             continue;
         }
@@ -111,9 +111,26 @@ TEST_CASE("bind group layouts: one per used space, merged across stages, per-sta
     }
 }
 
+TEST_CASE("bind group layouts: a resource has the mslIndex of each stage's own reflection (plan F13 Task 6)") {
+    ReflectedResource shared;
+    shared.name = "Shared";
+    shared.kind = "cbuffer";
+    shared.space = 3;
+    shared.sizeBytes = 16;
+    ShaderReflection vs, ps;
+    vs.resources = {shared};
+    shared.mslIndex = 4;
+    ps.resources = {shared};
+    const auto layouts = deriveBindGroupLayouts(vs, ps);
+    REQUIRE(layouts.has_value());
+    REQUIRE((*layouts)[0].entries.size() == 1);
+    CHECK((*layouts)[0].entries[0].stages[kStageVertex].mslIndex == 0);
+    CHECK((*layouts)[0].entries[0].stages[kStageFragment].mslIndex == 4);
+}
+
 TEST_CASE("bind group entries: missing / unknown name / wrong kind messages (no device)") {
-    const ShaderReflection vs = reflectionOf(Backend::Vulkan, "VSMain");
-    const ShaderReflection ps = reflectionOf(Backend::Vulkan, "PSMain");
+    const ShaderReflection vs = reflectionOf(eng::test::kHostBackend, "VSMain");
+    const ShaderReflection ps = reflectionOf(eng::test::kHostBackend, "PSMain");
     auto layouts = deriveBindGroupLayouts(vs, ps);
     REQUIRE(layouts.has_value());
     const BindGroupLayout& material = (*layouts)[0];

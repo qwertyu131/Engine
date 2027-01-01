@@ -183,6 +183,7 @@ Result<void> D3D11Device::present(SwapchainHandle handle) {
     recording_ = false;
     flushTransient();
     endTimer();
+    closeReleases();
     if (sc->backBuffer) {
         const UINT interval = sc->desc.vsync ? 1u : 0u;
         const UINT flags = (!sc->desc.vsync && sc->tearing) ? DXGI_PRESENT_ALLOW_TEARING : 0u;

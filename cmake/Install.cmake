@@ -11,6 +11,24 @@ if(ENG_RHI_WEBGPU) # its Dawn is a DLL in the build directory, for tests only (p
     message(STATUS "no install rules: ENG_RHI_WEBGPU is ON, and native Dawn is never shipped")
     return()
 endif()
+# The package is built without the upscaler SDKs (plan F9, decision D2): engine.lib would hold NVIDIA's import library.
+if(TARGET eng_sdk_fsr OR TARGET eng_sdk_dlss OR TARGET eng_sdk_xess)
+    install(CODE "message(FATAL_ERROR \"the install package is built without upscaler SDKs: use the preset win-msvc\")")
+    if(ENG_BUILD_TESTS)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        # It reads files of the repository only, so it runs here too (the other install tests: tests/install/CMakeLists.txt).
+        add_test(NAME install.licenses
+                 COMMAND Python3::Interpreter "${PROJECT_SOURCE_DIR}/tests/install/run_install.py" --check licenses
+                         --build "${CMAKE_BINARY_DIR}" --config $<CONFIG>)
+        set_tests_properties(install.licenses PROPERTIES LABELS install TIMEOUT 300)
+        add_test(NAME install.refused_with_sdk
+                 COMMAND "${CMAKE_COMMAND}" --install "${CMAKE_BINARY_DIR}" --config $<CONFIG>
+                         --prefix "${CMAKE_BINARY_DIR}/install_test/$<CONFIG>/refused")
+        set_tests_properties(install.refused_with_sdk PROPERTIES LABELS install
+                             PASS_REGULAR_EXPRESSION "the install package is built without upscaler SDKs")
+    endif()
+    return()
+endif()
 include(CMakePackageConfigHelpers)
 include("${CMAKE_CURRENT_LIST_DIR}/MergeStaticLibs.cmake")
 

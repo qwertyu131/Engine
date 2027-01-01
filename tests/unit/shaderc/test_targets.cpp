@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -178,6 +179,76 @@ TEST_CASE("DXBC: both the direct FXC path and the SPIRV-Cross path work") {
     compileAndValidate(test::triangleSrc(), Target::DXBC, DxbcPath::Cross);
 }
 #endif
+
+TEST_CASE("msl: the platform of the text (plan F13 Task 4b)") {
+    CHECK((parseMslPlatform("macos") == MslPlatform::MacOS));
+    CHECK((parseMslPlatform("ios") == MslPlatform::Ios));
+    CHECK_FALSE(parseMslPlatform("iOS").has_value());
+
+    const auto text = [](const std::string& entry, Stage stage, std::optional<MslPlatform> platform) {
+        CompileRequest req = request(test::shaderSrc("../tests/unit/shaderc/data/msl_platform.hlsl"), entry, stage, Target::MSL);
+        if (platform) {
+            req.mslPlatform = *platform;
+        }
+        auto r = compile(req, test::tools());
+        REQUIRE_MESSAGE(r.has_value(), (r.has_value() ? std::string() : r.error()));
+        return r->text;
+    };
+    // Not every GPU of iOS has the SIMD-group functions.
+    const std::string macos = text("CSMain", Stage::Compute, MslPlatform::MacOS);
+    CHECK(macos.find("simd_broadcast_first(") != std::string::npos);
+    CHECK(text("CSMain", Stage::Compute, std::nullopt) == macos);
+    CHECK(text("CSMain", Stage::Compute, MslPlatform::Ios).find("quad_broadcast_first(") != std::string::npos);
+    // The family Apple3 and later has a base instance (Metal-Feature-Set-Tables.pdf); assumed for every GPU of iOS 16.
+    for (MslPlatform p : {MslPlatform::MacOS, MslPlatform::Ios}) {
+        CHECK(text("VSMain", Stage::Vertex, p).find("[[base_instance]]") != std::string::npos);
+    }
+}
+
+TEST_CASE("msl: pow is defined for a negative base (plan F13 Task 8)") {
+    auto r = compile(request(test::shaderSrc("../tests/unit/shaderc/data/msl_pow.hlsl"), "PSMain", Stage::Fragment, Target::MSL),
+                     test::tools());
+    REQUIRE_MESSAGE(r.has_value(), (r.has_value() ? std::string() : r.error()));
+    CHECK(r->text.find("powr(") == std::string::npos);
+    CHECK(r->text.find("pow(") != std::string::npos);
+}
+
+TEST_CASE("msl: only the whole word powr becomes pow (plan F13 Task 10b)") {
+    CHECK(replacePowr("float a = powr(b, 2.0) + powr(powr(c, d), e);") == "float a = pow(b, 2.0) + pow(pow(c, d), e);");
+    CHECK(replacePowr("powr(a, b)") == "pow(a, b)");
+    CHECK(replacePowr("metal::powr(a, b)-powr(c, d)") == "metal::pow(a, b)-pow(c, d)");
+    const std::string others = "mypowr(a) + _powr(b) + x2powr(c) + powr2(d) + powr + pow(e, f)";
+    CHECK(replacePowr(others) == others);
+}
+
+TEST_CASE("msl: a compute shader records its thread group size; no other target or stage does (plan F13 Task 6)") {
+    const fs::path src = test::shaderSrc("test/compute_fill.hlsl");
+    for (Target t : test::hostTargets()) {
+        if (t == Target::GLSL_ES300) {
+            continue; // no compute shaders
+        }
+        CAPTURE(toString(t));
+        auto r = compile(request(src, "CSFill", Stage::Compute, t), test::tools());
+        REQUIRE_MESSAGE(r.has_value(), (r.has_value() ? std::string() : r.error()));
+        CHECK(r->reflection.contains("numthreads") == (t == Target::MSL));
+        if (t == Target::MSL) {
+            CHECK(r->reflection.at("numthreads") == nlohmann::json({64, 1, 1}));
+        }
+    }
+    auto vs = compile(request(test::triangleSrc(), "VSMain", Stage::Vertex, Target::MSL), test::tools());
+    REQUIRE(vs.has_value());
+    CHECK_FALSE(vs->reflection.contains("numthreads"));
+}
+
+TEST_CASE("msl: a vertex shader writes point size 1, without which Metal draws no point list (plan F13 Task 6)") {
+    auto vs = compile(request(test::triangleSrc(), "VSMain", Stage::Vertex, Target::MSL), test::tools());
+    REQUIRE(vs.has_value());
+    CHECK_MESSAGE(vs->text.find("[[point_size]]") != std::string::npos, vs->text);
+    CHECK_MESSAGE(vs->text.find("gl_PointSize = 1.0") != std::string::npos, vs->text);
+    auto fs = compile(request(test::triangleSrc(), "PSMain", Stage::Fragment, Target::MSL), test::tools());
+    REQUIRE(fs.has_value());
+    CHECK(fs->text.find("point_size") == std::string::npos);
+}
 
 TEST_CASE("source and output under a non-ASCII path with spaces") {
     const TempDir tmp; // of this process: another build tree may run the suite at the same time

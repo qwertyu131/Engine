@@ -1,0 +1,17 @@
+{
+  "comment": "Plan F9 Task 2 test shader (tests/unit/rhi/test_foreign.cpp): no permutation axes, key 'default'; the targets of the RHI backends at T1 / T2 (compute with raw UAVs needs FL11).",
+  "source": "tests/unit/rhi/shaders/foreign_test.hlsl",
+  "entries": [
+    { "entry": "VSMain", "stage": "vs" },
+    { "entry": "PSColor", "stage": "fs" },
+    { "entry": "PSSample", "stage": "fs" },
+    { "entry": "CSRead", "stage": "cs" }
+  ],
+  "axes": {},
+  "targets": {
+    "dxil":  { "backend": "D3D12" },
+    "spirv": { "backend": "Vulkan" },
+    "dxbc":  { "backend": "D3D11" },
+    "msl":   { "backend": "Metal" }
+  }
+}

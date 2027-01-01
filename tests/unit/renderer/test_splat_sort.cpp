@@ -1,7 +1,7 @@
 // The GPU splat sort (plan F6b Task 4): SplatSorter against sortByKey, and the keys of shaders/splat/prepare.hlsl against
 // splatKey, bit for bit. Buffers are read back through shaders/test/buffer_view.hlsl (the RHI reads back textures only).
 //
-//   renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|webgpu|gles-es320 [doctest options]  (ctest unit.renderer.splat_sort.<backend>)
+//   renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|metal|webgpu|gles-es320 [doctest options]  (ctest unit.renderer.splat_sort.<backend>)
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "../common/CrashReport.h"
 #include "../common/TeardownCheck.h"
@@ -173,15 +173,17 @@ int main(int argc, char** argv) {
             args.push_back(argv[i]);
         }
     }
-    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d12" && backend != "webgpu" && backend != "gles-es320") {
-        std::printf("usage: renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|webgpu|gles-es320 [doctest options]\n");
+    if (backend != "vulkan" && backend != "d3d11" && backend != "d3d12" && backend != "metal" && backend != "webgpu" && backend != "gles-es320") {
+        std::printf("usage: renderer_splat_sort_tests --backend=vulkan|d3d11|d3d12|metal|webgpu|gles-es320 [doctest options]\n");
         return 2;
     }
     g_backend = backend == "vulkan"   ? Backend::Vulkan
                 : backend == "d3d11"  ? Backend::D3D11
                 : backend == "d3d12"  ? Backend::D3D12
+                : backend == "metal"  ? Backend::Metal
                 : backend == "webgpu" ? Backend::WebGPU
                                       : Backend::GLES;
+    eng::test::prepareDevice();
     {
         DeviceDesc dd;
         dd.backend = g_backend;
@@ -357,6 +359,10 @@ TEST_CASE("the compiled prepare keeps `precise`: SPIR-V NoContraction, dxbc with
         // d3dcompiler_47 cannot disassemble DXIL. The case before this one proves the same at run time: every key is equal
         // to the CPU's, bit for bit.
         MESSAGE("DXIL is not disassembled");
+        return;
+    }
+    if (g_backend == Backend::Metal) { // the same
+        MESSAGE("the metallib is not disassembled");
         return;
     }
     if (g_backend == Backend::WebGPU || g_backend == Backend::GLES) {

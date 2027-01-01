@@ -59,9 +59,11 @@ fs::path tempDir(const char* tag) {
     return d;
 }
 
-[[maybe_unused]] bool sameBytes(std::span<const std::byte> a, const std::vector<std::byte>& b) {
+#if defined(ENG_TEST_SHADER_LIB_DIR)
+bool sameBytes(std::span<const std::byte> a, const std::vector<std::byte>& b) {
     return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size()) == 0);
 }
+#endif
 
 // Opens a pack and exercises it (find of every name the test knows); the sweeps only need "no crash, Error{2} or ok".
 void exercise(const std::vector<std::byte>& bytes) {
@@ -95,17 +97,21 @@ TEST_CASE("library: every loose (shader, entry, key) is in the build's packs, by
         REQUIRE_MESSAGE(pack.has_value(), (pack ? std::string() : pack.error().message));
         CHECK(pack->target() == target);
         size_t found = 0;
+        const bool msl = target == std::string_view("msl"); // the list says pendingCi, and the blob is what Apple's compiler made
         for (const auto& it : summary.at("items")) {
-            if (it.at("target") != target || it.at("status") != "ok") {
+            if (it.at("target") != target || it.at("status") != (msl ? "pendingCi" : "ok")) {
                 continue;
             }
             const std::string shader = it.at("shader"), entry = it.at("entry"), key = it.at("key");
             CAPTURE(shader);
             CAPTURE(entry);
             CAPTURE(key);
-            const fs::path blobPath = lib / u8(it.at("output").get<std::string>());
+            fs::path blobPath = lib / u8(it.at("output").get<std::string>());
             fs::path reflPath = blobPath;
             reflPath.replace_extension(".refl.json");
+            if (msl) {
+                blobPath.replace_extension(".metallib");
+            }
             auto e = pack->entryBytes(shader, entry, key);
             REQUIRE_MESSAGE(e.has_value(), (e ? std::string() : e.error().message));
             CHECK(sameBytes(e->blob, readFile(blobPath)));
@@ -117,9 +123,10 @@ TEST_CASE("library: every loose (shader, entry, key) is in the build's packs, by
                 std::span(reinterpret_cast<const uint8_t*>(refl.data()), refl.size()), entry, "loose");
             REQUIRE(loose.has_value());
             CHECK(b->entry == entry);
-            const bool backendOk = b->backend == (std::string(target) == "spirv"  ? Backend::Vulkan
-                                                  : std::string(target) == "dxbc" ? Backend::D3D11
-                                                                                  : Backend::D3D12);
+            const bool backendOk = b->backend == (msl                             ? Backend::Metal
+                                                  : std::string(target) == "spirv" ? Backend::Vulkan
+                                                  : std::string(target) == "dxbc"  ? Backend::D3D11
+                                                                                   : Backend::D3D12);
             CHECK(backendOk);
             const bool stageOk = b->stage == loose->stage;
             CHECK(stageOk);
@@ -138,7 +145,7 @@ TEST_CASE("library: every loose (shader, entry, key) is in the build's packs, by
         CHECK(found == pack->size());
         perTarget[target] = found;
     }
-    CHECK(perTarget["spirv"] > 0);
+    CHECK(perTarget[eng::test::kShaderTargets[0]] > 0);
     if constexpr (eng::test::kD3DShaders) {
         CHECK(perTarget["dxbc"] > 0);
         CHECK(perTarget["dxil"] > 0);          // plan F7 Task 1
@@ -207,7 +214,7 @@ TEST_CASE("Review Focus 1: every hostile pack fixture is Error{2} with its reaso
     CHECK(seen == want.size());
 }
 
-TEST_CASE("the pack ids of the web targets open; msl (6) does not (plan F10 Task 2)") {
+TEST_CASE("the pack ids of the web targets and of msl open (plans F10 Task 2, F13 Task 4)") {
     const std::vector<std::byte> base = readFile(f05() / "pack" / "tiny.shaderpack");
     struct Want {
         uint8_t id;
@@ -215,7 +222,7 @@ TEST_CASE("the pack ids of the web targets open; msl (6) does not (plan F10 Task
         Backend backend;
     };
     for (const Want& w : {Want{3, "wgsl", Backend::WebGPU}, Want{4, "glsl-es300", Backend::GLES},
-                          Want{5, "glsl-es320", Backend::GLES}}) {
+                          Want{5, "glsl-es320", Backend::GLES}, Want{6, "msl", Backend::Metal}}) {
         CAPTURE(w.target);
         std::vector<std::byte> b = base;
         b[16] = std::byte(w.id); // the header's target field
@@ -227,12 +234,12 @@ TEST_CASE("the pack ids of the web targets open; msl (6) does not (plan F10 Task
         const bool backendOk = blob->backend == w.backend;
         CHECK(backendOk);
     }
-    std::vector<std::byte> msl = base;
-    msl[16] = std::byte(6);
-    auto p = ShaderPack::fromBytes(msl, "msl");
+    std::vector<std::byte> next = base;
+    next[16] = std::byte(7);
+    auto p = ShaderPack::fromBytes(next, "next");
     REQUIRE_FALSE(p.has_value());
     CHECK(p.error().message ==
-          "msl: unknown target 6 (0 spirv, 1 dxbc, 2 dxil, 3 wgsl, 4 glsl-es300, 5 glsl-es320)");
+          "next: unknown target 7 (0 spirv, 1 dxbc, 2 dxil, 3 wgsl, 4 glsl-es300, 5 glsl-es320, 6 msl)");
 }
 
 TEST_CASE("sweep: byte flips over the header + entry table, and every truncation, never crash") {
@@ -294,6 +301,25 @@ TEST_CASE("ShaderLibrary::load: prefers <dir>/<target>.shaderpack; missing entry
         REQUIRE_MESSAGE(l.has_value(), (l ? std::string() : l.error().message));
         CHECK(std::string(l->code.begin(), l->code.end()) == "LOOSEBLOB");
     }
+}
+
+TEST_CASE("ShaderLibrary::load: an msl pack is for Metal; under the name of another target it is Error{2} (plan F13 Task 4)") {
+    std::vector<std::byte> bytes = readFile(f05() / "pack" / "tiny.shaderpack");
+    bytes[16] = std::byte(6);
+    const fs::path d = tempDir("msl");
+    for (const char* file : {"msl.shaderpack", "spirv.shaderpack"}) {
+        std::ofstream(d / file, std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+    }
+    auto metal = ShaderLibrary::load(d, "tiny", "VSMain", Backend::Metal, "default");
+    REQUIRE_MESSAGE(metal.has_value(), (metal ? std::string() : metal.error().message));
+    const bool isMetal = metal->backend == Backend::Metal;
+    CHECK(isMetal);
+    CHECK(std::string(metal->code.begin(), metal->code.end()) == "VSBLOB01VSBLOB01");
+    auto vulkan = ShaderLibrary::load(d, "tiny", "VSMain", Backend::Vulkan, "default");
+    REQUIRE_FALSE(vulkan.has_value());
+    CHECK(vulkan.error().exitCode == 2);
+    CHECK(vulkan.error().message == pathToUtf8(d / "spirv.shaderpack") + ": holds the target msl, the vulkan backend needs spirv");
 }
 
 } // TEST_SUITE

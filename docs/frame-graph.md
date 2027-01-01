@@ -20,11 +20,13 @@ The passes of a glTF scene, in this order; most frames have only some of them:
 | `transmission`, `transmission.mips` | raster, raw | `TransmissionPass` | a transmissive draw |
 | `splats.sort` | raw, `sideEffect()` | `ModelRenderer::addPasses` | splats sorted on the GPU |
 | `main.<n>`, `opaque color`, `splats.<n>` | raster, raster, raw | `ModelRenderer::addPasses` | always `main.0`; the others split it at TAA's copy of the opaque colour and at each splat run |
-| `motion.camera`, `motion.draws` | raster | `VelocityPass` | TAA |
-| `reactive`, `taa` | raster | `ReactivePass`, `TaaPass` | TAA; the mask when transparent draws exist |
-| `upscale` | raster | `PostChain` | `r.ScreenPercentage` other than 100 |
-| `bloom.down.<n>`, `bloom.up.<n>` | raster | `BloomPass` | `r.Bloom.Quality` above 0 |
-| `tonemap` | raster | `PostChain` | the HDR path: TAA, bloom, a screen percentage other than 100, or `r.HDR.Force` |
+| `motion.camera`, `motion.draws` | raster | `VelocityPass` | TAA or an SDK upscaler |
+| `reactive`, `taa` | raster | `ReactivePass`, `TaaPass` | TAA; the mask, also for an SDK upscaler, when transparent draws exist |
+| `upscale <name>` | raw, `ComputeRead` / `ComputeWrite` | `UpscalePass` | `r.Upscaler.Mode` is an SDK that works: in place of `taa`, `fsr1 *` and `upscale` |
+| `fsr1 easu`, `fsr1 rcas` | raster | `Fsr1Pass` | `r.Upscaler.Mode` FSR1; `rcas` when `r.Upscaler.Sharpness` is above 0 |
+| `upscale` | raster | `PostChain` | no upscaler, and `r.ScreenPercentage` other than 100 |
+| `bloom.down.<n>`, `bloom.up.<n>` | raster | `BloomPass` | `r.Bloom.Quality` above 0; reads the image at output size, with FSR1 the one before `fsr1 easu` |
+| `tonemap` | raster | `PostChain` | the HDR path: TAA, bloom, an upscaler, a screen percentage other than 100, or `r.HDR.Force` |
 | `fxaa` | raster | `PostChain` | `r.TAA.Enable` on a T0 device |
 | `debug ui` | raw | `Renderer::renderFrame` | the viewer's panels |
 

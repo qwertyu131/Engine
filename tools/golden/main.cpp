@@ -10,9 +10,9 @@
 // All path arguments are UTF-8 (on Windows they are taken from the wide command line).
 
 #include "Batch.h"
+#include "FromChars.h"
 #include "Utf8.h"
 
-#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <exception>
@@ -68,7 +68,7 @@ std::optional<std::map<std::string, std::string>> parseOptions(const std::vector
 std::optional<double> parseDouble(const std::string& s) {
     double v = 0.0;
     const char* end = s.data() + s.size();
-    const auto [ptr, ec] = std::from_chars(s.data(), end, v); // locale-independent ('.' decimal)
+    const auto [ptr, ec] = eng::compat::fromChars(s.data(), end, v); // locale-independent ('.' decimal)
     if (ec != std::errc() || ptr != end || !std::isfinite(v)) {
         return std::nullopt;
     }

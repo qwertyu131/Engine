@@ -140,7 +140,9 @@ eng::PickHit: float distance = 0.0f;
 [engine/LayerSpec.h]
 #include <engine/Renderer.h>
 #include <charconv>
+#include <clocale>
 #include <cmath>
+#include <cstdlib>
 #include <expected>
 #include <format>
 #include <string>
@@ -148,6 +150,9 @@ eng::PickHit: float distance = 0.0f;
 #include <system_error>
 #include <tuple>
 #include <vector>
+#if defined(__APPLE__)
+#include <xlocale.h>
+#endif
 eng: struct LayerSpec
 eng::LayerSpec: std::string anim;
 eng::LayerSpec: double time = 0.0;
@@ -155,6 +160,7 @@ eng::LayerSpec: float weight = 1.0f;
 eng::LayerSpec: bool loop = true;
 eng::LayerSpec: std::vector<std::string> roots, excludes;
 eng::layer_spec_detail: inline bool isIndex(std::string_view v);
+eng::layer_spec_detail: inline bool parseNumberFallback(std::string_view s, auto& v);
 eng: inline std::expected<LayerSpec, std::string> parseLayerSpec(std::string_view spec);
 eng: inline std::expected<AnimationLayer, std::string> resolveLayerSpec(const Renderer& renderer, SceneHandle scene, const LayerSpec& spec);
 [engine/Renderer.h]
@@ -171,6 +177,7 @@ eng: inline std::expected<AnimationLayer, std::string> resolveLayerSpec(const Re
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 eng::platform: class Window;
@@ -198,6 +205,14 @@ eng::RendererDesc: std::filesystem::path shaderDir;
 eng::RendererDesc: std::filesystem::path assetDir;
 eng::RendererDesc: int vulkanVersionCap = 0;
 eng::RendererDesc: int glesVersionCap = 0;
+eng::RendererDesc: bool prepareUpscalers = false;
+eng: struct UpscalerInfo
+eng::UpscalerInfo: std::string name;
+eng::UpscalerInfo: bool available = false;
+eng::UpscalerInfo: bool active = false;
+eng::UpscalerInfo: bool checked = true;
+eng::UpscalerInfo: std::string reason;
+eng::UpscalerInfo: std::string provider;
 eng: class Renderer
 eng::Renderer: static Result<std::unique_ptr<Renderer>> create(const RendererDesc& desc);
 eng::Renderer: ~Renderer();
@@ -224,6 +239,7 @@ eng::Renderer: void destroyScene(SceneHandle scene);
 eng::Renderer: void setActiveScene(SceneHandle scene);
 eng::Renderer: SceneInfo sceneInfo(SceneHandle scene) const;
 eng::Renderer: std::vector<FeatureStatus> capabilityTable(SceneHandle scene) const;
+eng::Renderer: std::vector<UpscalerInfo> upscalers(bool checkAll = false) const;
 eng::Renderer: void setCamera(const Camera& camera);
 eng::Renderer: Camera fitCamera(SceneHandle scene, float aspect) const;
 eng::Renderer: void setTime(double seconds);
@@ -591,6 +607,7 @@ eng::rhi::Backend: D3D11
 eng::rhi::Backend: D3D12
 eng::rhi::Backend: GLES
 eng::rhi::Backend: WebGPU
+eng::rhi::Backend: Metal
 eng::rhi: const char* toString(Backend b);
 eng::rhi: enum class WindowSystem : uint8_t
 eng::rhi::WindowSystem: Default
@@ -667,3 +684,5 @@ eng::rhi::NativeHandles: void* d3d11Device = nullptr;
 eng::rhi::NativeHandles: void* d3d11Context = nullptr;
 eng::rhi::NativeHandles: void* d3d12Device = nullptr;
 eng::rhi::NativeHandles: void* d3d12Queue = nullptr;
+eng::rhi::NativeHandles: void* metalDevice = nullptr;
+eng::rhi::NativeHandles: void* metalQueue = nullptr;

@@ -96,6 +96,9 @@ struct FrameParams {
     // is without it, and so are the shadows and the motion vectors.
     std::array<float, 2> jitterPixels{};
     float deltaSeconds = 0.0f; // from the frame before, by the animation time (UpscalerInputs)
+    // Plan F9 Task 8, for UpscalerInputs too: the camera has no far plane (`zfar` is a stand-in), the time of the frame.
+    bool infiniteFar = false;
+    float frameMs = 0.0f;
     // Set = keep the colour before the first BLEND, transmissive or splat draw (ModelRenderer::opaqueColor()). Adds a pass
     // that copies its argument, the colour target, and returns the copy; called when such a draw exists.
     std::function<Result<FgTexture>(FgTexture)> copyColor;
@@ -216,6 +219,9 @@ public:
     std::vector<DeformPlan> deformPlans() const;
     // Plan F6 Task 2 review: the anisotropy the scene's samplers were built with (the "texture anisotropy" row).
     uint32_t samplerAnisotropy() const;
+    // Plan F9 Task 8: the mip bias of the material textures in the main pass and in the motion vectors, not in the shadow
+    // maps. Before the passes of a frame are added; a new value makes new samplers and bind groups. 0 at first.
+    Result<void> setMipBias(float bias);
     // Plan F5 Task 3: the pipeline rebuild keeps the scene's state: the active set, the layers and the lights (asset
     // and added, with their enabled flags) of `old`; the next update() re-poses.
     // Plan F6 Task 8: the KHR_materials_variants selection is an input of create() (the draw keys, material groups,

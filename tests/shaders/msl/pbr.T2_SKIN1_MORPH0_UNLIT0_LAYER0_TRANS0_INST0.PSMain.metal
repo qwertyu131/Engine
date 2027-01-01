@@ -200,7 +200,7 @@ fragment PSMain_out PSMain(PSMain_in in [[stage_in]], constant type_Frame& Frame
         float3 _1725;
         if (Material.materialFlags2.x != 0u)
         {
-            float3 _418 = float3(powr((Material.extParams0.y - 1.0) / (Material.extParams0.y + 1.0), 2.0));
+            float3 _418 = float3(pow((Material.extParams0.y - 1.0) / (Material.extParams0.y + 1.0), 2.0));
             float3 _506;
             if ((Frame.featureFlags.x & 1u) != 0u)
             {
@@ -219,7 +219,7 @@ fragment PSMain_out PSMain(PSMain_in in [[stage_in]], constant type_Frame& Frame
             float2 _538 = fast::clamp(float2(_536, _360), float2(0.0), float2(1.0));
             float4 _542 = brdfLutTexture.sample(brdfLutSampler, _538);
             float3 _544 = float3(1.0 - _360);
-            float _548 = powr(1.0 - _536, 5.0);
+            float _548 = pow(1.0 - _536, 5.0);
             float _551 = _542.x;
             float _553 = _542.y;
             float3 _556 = (((_240.xyz + ((precise::max(_544, _240.xyz) - _240.xyz) * _548)) * _551) + float3(_553)) * 1.0;
@@ -291,7 +291,7 @@ fragment PSMain_out PSMain(PSMain_in in [[stage_in]], constant type_Frame& Frame
                     float _720 = fast::clamp(dot(_328, _716), 0.0, 1.0);
                     float _722 = fast::clamp(dot(_328, _718), 0.0, 1.0);
                     float3 _725 = _418 * 1.0;
-                    float _730 = powr(fast::clamp(1.0 - abs(fast::clamp(dot(_245, _718), 0.0, 1.0)), 0.0, 1.0), 5.0);
+                    float _730 = pow(fast::clamp(1.0 - abs(fast::clamp(dot(_245, _718), 0.0, 1.0)), 0.0, 1.0), 5.0);
                     float _754;
                     if (_707)
                     {
@@ -301,10 +301,10 @@ fragment PSMain_out PSMain(PSMain_in in [[stage_in]], constant type_Frame& Frame
                         {
                             if (_701.w <= 0.0)
                             {
-                                _753 = 1.0 / powr(_738, 2.0);
+                                _753 = 1.0 / pow(_738, 2.0);
                                 break;
                             }
-                            _753 = precise::max(precise::min(1.0 - powr(_738 / _701.w, 4.0), 1.0), 0.0) / powr(_738, 2.0);
+                            _753 = precise::max(precise::min(1.0 - pow(_738 / _701.w, 4.0), 1.0), 0.0) / pow(_738, 2.0);
                             break;
                         } while(false);
                         _754 = _753;
@@ -590,7 +590,7 @@ fragment PSMain_out PSMain(PSMain_in in [[stage_in]], constant type_Frame& Frame
             float2 _1194 = fast::clamp(float2(_1192, _360), float2(0.0), float2(1.0));
             float4 _1198 = brdfLutTexture.sample(brdfLutSampler, _1194);
             float3 _1200 = float3(1.0 - _360);
-            float _1204 = powr(1.0 - _1192, 5.0);
+            float _1204 = pow(1.0 - _1192, 5.0);
             float _1207 = _1198.x;
             float _1209 = _1198.y;
             float3 _1212 = (((_240.xyz + ((precise::max(_1200, _240.xyz) - _240.xyz) * _1204)) * _1207) + float3(_1209)) * 1.0;
@@ -660,7 +660,7 @@ fragment PSMain_out PSMain(PSMain_in in [[stage_in]], constant type_Frame& Frame
                     float3 _1370 = fast::normalize(_1368 + _245);
                     float _1372 = fast::clamp(dot(_328, _1368), 0.0, 1.0);
                     float _1374 = fast::clamp(dot(_328, _1370), 0.0, 1.0);
-                    float _1380 = powr(fast::clamp(1.0 - abs(fast::clamp(dot(_245, _1370), 0.0, 1.0)), 0.0, 1.0), 5.0);
+                    float _1380 = pow(fast::clamp(1.0 - abs(fast::clamp(dot(_245, _1370), 0.0, 1.0)), 0.0, 1.0), 5.0);
                     float _1404;
                     if (_1359)
                     {
@@ -670,10 +670,10 @@ fragment PSMain_out PSMain(PSMain_in in [[stage_in]], constant type_Frame& Frame
                         {
                             if (_1353.w <= 0.0)
                             {
-                                _1403 = 1.0 / powr(_1388, 2.0);
+                                _1403 = 1.0 / pow(_1388, 2.0);
                                 break;
                             }
-                            _1403 = precise::max(precise::min(1.0 - powr(_1388 / _1353.w, 4.0), 1.0), 0.0) / powr(_1388, 2.0);
+                            _1403 = precise::max(precise::min(1.0 - pow(_1388 / _1353.w, 4.0), 1.0), 0.0) / pow(_1388, 2.0);
                             break;
                         } while(false);
                         _1404 = _1403;
@@ -1018,7 +1018,7 @@ fragment PSMain_out PSMain(PSMain_in in [[stage_in]], constant type_Frame& Frame
         float3 _1855;
         if (Frame.frameFlags.x != 0u)
         {
-            _1855 = powr(_1850, float3(0.454545438289642333984375));
+            _1855 = pow(_1850, float3(0.454545438289642333984375));
         }
         else
         {

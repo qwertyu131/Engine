@@ -16,6 +16,10 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+
+#include <cstdint>
 #endif
 
 namespace eng::app {
@@ -34,6 +38,17 @@ inline std::filesystem::path executablePath() {
         }
     }
     return {};
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size); // the size with the terminator
+    std::string name(size, '\0');
+    if (_NSGetExecutablePath(name.data(), &size) != 0) {
+        return {};
+    }
+    // That is the path the program was started with; it can hold links and "..".
+    std::error_code ec;
+    std::filesystem::path p = std::filesystem::canonical(name.c_str(), ec);
+    return ec ? std::filesystem::path() : p;
 #else
     std::error_code ec;
     std::filesystem::path p = std::filesystem::read_symlink("/proc/self/exe", ec);

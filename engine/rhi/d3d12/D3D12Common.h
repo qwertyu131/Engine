@@ -10,6 +10,7 @@
 //   - validation: the debug layer + GPU-based validation + ID3D12InfoQueue (D3D12Validation.cpp).
 #include "D3D12Descriptors.h"
 #include "rhi/DxgiCommon.h"
+#include "rhi/Foreign.h"
 #include "rhi/HandlePool.h"
 #include "rhi/Rhi.h"
 
@@ -190,6 +191,20 @@ private:
     uint64_t drawRootArgumentSets_ = 0;
     D3D12_VIEWPORT viewport_{};
     D3D12_RECT scissor_{};
+    friend class D3D12Foreign;
+};
+
+// Foreign.h (plan F9 Task 2).
+class D3D12Foreign final : public IForeignAccess {
+public:
+    explicit D3D12Foreign(D3D12Device& device) : dev_(device) {}
+    Result<ForeignTexture> texture(TextureHandle texture) override;
+    Result<void> record(ICommandList& cmd, const std::function<Result<void>(const ForeignCommands&)>& record) override;
+    void defer(std::function<void()> release) override;
+    std::string vulkanNeedsMissing(std::string_view name) const override;
+
+private:
+    D3D12Device& dev_;
 };
 
 class D3D12Device final : public IDevice {
@@ -220,6 +235,7 @@ public:
     uint32_t validationErrorCount() const override { return validationErrors_; }
     double gpuFrameMs() const override { return gpuFrameMs_; }
     NativeHandles nativeHandles() const override;
+    IForeignAccess* foreign() override { return &foreign_; }
 
     // --- internal (backend files) ---
     // D3D12Validation.cpp: info queue -> log + counter. After a device removal the messages are logged, not counted.
@@ -255,6 +271,7 @@ private:
     static constexpr uint64_t kTransientRingBytes = 4ull << 20; // per frame in flight
     static constexpr uint64_t kPendingUploadBytes = 256ull << 20; // staging memory held before an early submission
 
+    friend class D3D12Foreign;
     D3D12Device() = default;
     Result<void> init(const DeviceDesc& desc);
     Result<void> pickAdapter(const DeviceDesc& desc, ComPtr<IDXGIAdapter1>& adapter);
@@ -360,6 +377,7 @@ private:
     HandlePool<Pipeline> pipelines_;
     HandlePool<std::shared_ptr<const BindGroup>> bindGroups_;
     std::vector<std::pair<uint64_t, std::function<void()>>> deferred_; // (serial, destroy)
+    D3D12Foreign foreign_{*this};
 
     uint32_t validationErrors_ = 0;
     std::string firstMessage_;

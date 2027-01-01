@@ -24,7 +24,7 @@ using namespace eng::renderer;
 namespace asset = eng::asset;
 
 int main(int argc, char** argv) {
-    return eng::test::rendererTestMain(argc, argv, "renderer_instancing_tests", {"vulkan", "d3d11", "d3d11-fl10_0", "d3d12"},
+    return eng::test::rendererTestMain(argc, argv, "renderer_instancing_tests", {"vulkan", "d3d11", "d3d11-fl10_0", "d3d12", "metal"},
                                        g_desc);
 }
 

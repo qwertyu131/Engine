@@ -49,6 +49,8 @@ void checkAgainstJson(const ShaderBlob& blob, const fs::path& jsonPath, Backend 
         if (backend == Backend::Vulkan) {
             CHECK(x.set == tb.at("set").get<uint32_t>());
             CHECK(x.binding == tb.at("binding").get<uint32_t>());
+        } else if (backend == Backend::Metal) {
+            CHECK(x.mslIndex == tb.at("mslIndex").get<uint32_t>());
         } else {
             const std::string reg = tb.at("register").get<std::string>();
             CHECK(std::string(1, x.registerClass) + std::to_string(x.registerSlot) == reg);
@@ -69,7 +71,7 @@ TEST_SUITE("rhi.shaderlib") {
 
 TEST_CASE("triangle.VSMain loads for every backend; reflection fields equal the F1 JSON") {
     const fs::path dir = eng::rhi::test::shaderLibDir();
-    for (Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12}) {
+    for (Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12, Backend::Metal}) {
         if (!eng::test::hasShaders(b)) {
             continue;
         }
@@ -84,7 +86,8 @@ TEST_CASE("triangle.VSMain loads for every backend; reflection fields equal the 
             CHECK(blob->code[0] == 0x03); // SPIR-V magic 0x07230203, little endian
             CHECK(blob->code[3] == 0x07);
         } else {
-            CHECK(std::string(blob->code.begin(), blob->code.begin() + 4) == "DXBC"); // DXIL uses the same container
+            CHECK(std::string(blob->code.begin(), blob->code.begin() + 4) ==
+                  (b == Backend::Metal ? "MTLB" : "DXBC")); // DXIL uses the same container
         }
         CHECK(blob->reflection.target == shaderTarget(b).name);
         if (b == Backend::D3D12) {
@@ -113,10 +116,10 @@ TEST_CASE("reflection carries dxbcPath (D3D11) and renderTargets (pixel shader);
     for (const char* entry : {"VSMain", "PSMain"}) {
         CAPTURE(entry);
         const bool ps = std::string(entry) == "PSMain";
-        auto spirv = ShaderLibrary::load(dir, "textured", entry, Backend::Vulkan, "default");
-        REQUIRE_MESSAGE(spirv.has_value(), (spirv ? std::string() : spirv.error().message));
-        CHECK(spirv->reflection.dxbcPath.empty());
-        CHECK(spirv->reflection.renderTargets == (ps ? 1u : 0u));
+        auto host = ShaderLibrary::load(dir, "textured", entry, eng::test::kHostBackend, "default");
+        REQUIRE_MESSAGE(host.has_value(), (host ? std::string() : host.error().message));
+        CHECK(host->reflection.dxbcPath.empty());
+        CHECK(host->reflection.renderTargets == (ps ? 1u : 0u));
         if constexpr (!eng::test::kD3DShaders) {
             continue;
         }
@@ -157,9 +160,9 @@ TEST_CASE("reflection carries the DXBC shaderModel: 5_0 by default, 4_0 for the 
             CHECK(blob->reflection.dxbcPath == "cross");
         }
     }
-    auto spirv = ShaderLibrary::load(dir, "pbr", "VSMain", Backend::Vulkan, "T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0");
-    REQUIRE_MESSAGE(spirv.has_value(), (spirv ? std::string() : spirv.error().message));
-    CHECK(spirv->reflection.shaderModel.empty());
+    auto host = ShaderLibrary::load(dir, "pbr", "VSMain", eng::test::kHostBackend, "T2_SKIN0_MORPH0_UNLIT0_LAYER0_TRANS0_INST0");
+    REQUIRE_MESSAGE(host.has_value(), (host ? std::string() : host.error().message));
+    CHECK(host->reflection.shaderModel.empty());
 }
 
 TEST_CASE("shaderTarget is the one backend -> shader target map; backendOfShaderTarget is its inverse (plan F7 Task 1)") {
@@ -181,7 +184,6 @@ TEST_CASE("shaderTarget is the one backend -> shader target map; backendOfShader
         CHECK((*back == w.backend));
         CHECK(ShaderLibrary::targetName(w.backend) == w.name);
     }
-    CHECK_FALSE(backendOfShaderTarget("msl").has_value()); // plan F13
     CHECK_FALSE(backendOfShaderTarget("").has_value());
     CHECK(std::string(toString(Backend::D3D12)) == "d3d12");
     // Appended: the values of the existing backends do not change.
@@ -213,6 +215,20 @@ TEST_CASE("web backends: names, targets, pack ids (plan F10 Task 2)") {
     CHECK((backendOfShaderTarget("glsl-es320") == Backend::GLES));
 }
 
+TEST_CASE("Metal: name, target, pack id (plan F13 Task 4)") {
+    CHECK(std::string_view(toString(Backend::Metal)) == "metal");
+    CHECK(static_cast<int>(Backend::Metal) == 5);
+    const ShaderTarget& t = shaderTarget(Backend::Metal);
+    CHECK(t.name == "msl");
+    CHECK(t.extension == "metallib");
+    CHECK(t.packId == 6);
+    CHECK(shaderTarget(Backend::Metal, 2).name == "msl");
+    CHECK((backendOfShaderTarget("msl") == Backend::Metal));
+    CHECK(ShaderLibrary::targetName(Backend::Metal) == "msl");
+    CHECK(pathToUtf8(ShaderLibrary::blobPath("lib", "tri", "VSMain", Backend::Metal, "k").filename()) ==
+          "tri.VSMain.msl.metallib");
+}
+
 TEST_CASE("GLES without a tier has no shader target; the load is Error{2} (plan F10 Task 2)") {
     CHECK(shaderTarget(Backend::GLES).name.empty());
     CHECK(ShaderLibrary::targetName(Backend::GLES).empty());
@@ -225,7 +241,7 @@ TEST_CASE("GLES without a tier has no shader target; the load is Error{2} (plan 
 
 TEST_CASE("load with DeviceCaps takes the target of backend and tier (plan F10 Task 2)") {
     const fs::path dir = eng::rhi::test::shaderLibDir();
-    const Backend host = eng::test::kD3DShaders ? Backend::D3D11 : Backend::Vulkan; // one whose shaders this build has
+    const Backend host = eng::test::kD3DShaders ? Backend::D3D11 : eng::test::kHostBackend;
     DeviceCaps c;
     c.backend = host;
     c.tier = 1;
@@ -398,8 +414,50 @@ TEST_CASE("reflection: what shaderc writes for wgsl has the types of every textu
 }
 #endif
 
+// data/pbr.PSMain.msl.refl.json: what shaderc writes for the pixel shader of shaders/pbr/pbr.hlsl, key
+// T2_SKIN0_MORPH0_UNLIT0_LAYER1_TRANS1_INST0. Buffers, textures and samplers count on their own.
+TEST_CASE("reflection: mslIndex of a stored pbr file; 0 for the other targets (plan F13 Task 4)") {
+    const auto load = [](const char* file) {
+        std::ifstream in(pathFromUtf8(ENG_TEST_RHI_DATA_DIR) / file, std::ios::binary);
+        REQUIRE(in.good());
+        const std::vector<uint8_t> json{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+        auto r = parseShaderReflection(json, "PSMain", file);
+        REQUIRE_MESSAGE(r.has_value(), (r ? std::string() : r.error().message));
+        return *r;
+    };
+    const ShaderReflection msl = load("pbr.PSMain.msl.refl.json");
+    CHECK(msl.target == "msl");
+    const nlohmann::json j = readJson(pathFromUtf8(ENG_TEST_RHI_DATA_DIR) / "pbr.PSMain.msl.refl.json");
+    REQUIRE(msl.resources.size() == j.at("resources").size());
+    uint32_t highest = 0;
+    for (size_t i = 0; i < msl.resources.size(); ++i) {
+        CAPTURE(msl.resources[i].name);
+        CHECK(msl.resources[i].mslIndex == j.at("resources")[i].at("targetBinding").at("mslIndex").get<uint32_t>());
+        highest = std::max(highest, msl.resources[i].mslIndex);
+    }
+    CHECK(highest > 16); // the textures of the LAYER and TRANS groups
+    for (const ReflectedResource& x : load("taa.PSMain.spirv.refl.json").resources) {
+        CHECK(x.mslIndex == 0);
+    }
+}
+
+TEST_CASE("reflection: numthreads of a compute shader; zeros without the field (plan F13 Task 6)") {
+    const auto parse = [](const std::string& fields) {
+        const std::string json = R"({"stage": "cs", "entry": "CSMain", "target": "msl", "vertexInputs": [], "resources": [])" +
+                                 fields + "}";
+        return parseShaderReflection(std::span(reinterpret_cast<const uint8_t*>(json.data()), json.size()), "CSMain", "here");
+    };
+    auto with = parse(R"(, "numthreads": [64, 2, 1])");
+    REQUIRE_MESSAGE(with.has_value(), (with ? std::string() : with.error().message));
+    CHECK((with->numthreads == std::array<uint32_t, 3>{64, 2, 1}));
+    auto without = parse("");
+    REQUIRE(without.has_value());
+    CHECK((without->numthreads == std::array<uint32_t, 3>{0, 0, 0}));
+    CHECK_FALSE(parse(R"(, "numthreads": [64, 2])").has_value());
+}
+
 TEST_CASE("a backend that is not in the build is exit 3 (plan F10 Task 2)") {
-    for (const Backend b : {Backend::GLES, Backend::WebGPU}) {
+    for (const Backend b : {Backend::GLES, Backend::WebGPU, Backend::Metal}) {
         CAPTURE(toString(b));
         const auto built = compiledBackends();
         if (std::find(built.begin(), built.end(), b) != built.end()) {
@@ -419,20 +477,21 @@ TEST_CASE("a missing shader is Error{2, shader not found: <path>}") {
     // Plan F5 Task 4: the engine library dir now holds <target>.shaderpack (the pack's message names the pack path,
     // test_shader_pack.cpp); the loose-file message is checked on the pack-less RHI test shader dir.
     const fs::path dir = pathFromUtf8(ENG_TEST_RHI_SHADER_DIR);
-    REQUIRE_FALSE(fs::exists(dir / "spirv.shaderpack"));
-    auto r = ShaderLibrary::load(dir, "no_such_shader", "VSMain", Backend::Vulkan, "default");
+    const Backend host = eng::test::kHostBackend;
+    const std::string pack = std::string(shaderTarget(host).name) + ".shaderpack";
+    REQUIRE_FALSE(fs::exists(dir / pack));
+    auto r = ShaderLibrary::load(dir, "no_such_shader", "VSMain", host, "default");
     REQUIRE_FALSE(r.has_value());
     CHECK(r.error().exitCode == 2);
     CHECK(r.error().message ==
-          "shader not found: " + pathToUtf8(ShaderLibrary::blobPath(dir, "no_such_shader", "VSMain", Backend::Vulkan,
-                                                                    "default")));
+          "shader not found: " + pathToUtf8(ShaderLibrary::blobPath(dir, "no_such_shader", "VSMain", host, "default")));
     // With the engine library's pack: the F2 prefix, then the pack path and the entry.
     const fs::path lib = eng::rhi::test::shaderLibDir();
-    auto p = ShaderLibrary::load(lib, "no_such_shader", "VSMain", Backend::Vulkan, "default");
+    auto p = ShaderLibrary::load(lib, "no_such_shader", "VSMain", host, "default");
     REQUIRE_FALSE(p.has_value());
     CHECK(p.error().exitCode == 2);
     CHECK(p.error().message ==
-          "shader not found: " + pathToUtf8(lib / "spirv.shaderpack") + ": no_such_shader.VSMain default");
+          "shader not found: " + pathToUtf8(lib / pack) + ": no_such_shader.VSMain default");
 }
 
 TEST_CASE("shader directory under a non-ASCII path with spaces") {
@@ -441,7 +500,7 @@ TEST_CASE("shader directory under a non-ASCII path with spaces") {
     fs::remove_all(dir.parent_path());
     fs::create_directories(dir);
     fs::copy(src, dir / "triangle", fs::copy_options::recursive);
-    for (Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12}) {
+    for (Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12, Backend::Metal}) {
         if (!eng::test::hasShaders(b)) {
             continue;
         }

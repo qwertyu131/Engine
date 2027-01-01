@@ -1,5 +1,6 @@
 #include "core/CVar.h"
 
+#include "compat/FromChars.h"
 #include "core/Assert.h"
 #include "core/Log.h"
 
@@ -10,12 +11,6 @@
 #include <system_error>
 #include <type_traits>
 #include <utility>
-
-#if !defined(__cpp_lib_to_chars) || __cpp_lib_to_chars < 201611L
-#include <locale>
-#include <sstream>
-#define ENG_CVAR_FLOAT_FROM_STREAM 1
-#endif
 
 namespace eng {
 namespace {
@@ -95,21 +90,10 @@ std::optional<float> parseFloat(std::string_view s) {
         return std::nullopt;
     }
     float v = 0.0f;
-#if ENG_CVAR_FLOAT_FROM_STREAM
-    // Fallback for standard libraries without floating-point from_chars. The classic locale keeps
-    // the parse independent of the global locale.
-    std::istringstream in{std::string(s)};
-    in.imbue(std::locale::classic());
-    in >> std::noskipws >> v;
-    if (in.fail() || in.peek() != std::char_traits<char>::eof()) {
-        return std::nullopt;
-    }
-#else
-    const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), v, std::chars_format::general);
+    const auto [ptr, ec] = compat::fromChars(s.data(), s.data() + s.size(), v);
     if (ec != std::errc{} || ptr != s.data() + s.size()) {
         return std::nullopt;
     }
-#endif
     if (!std::isfinite(v)) {
         return std::nullopt;
     }

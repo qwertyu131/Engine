@@ -249,6 +249,25 @@ TEST_CASE("a finger moves a slider, sets a check box and scrolls") {
     CHECK(s.anim.playing != playing);
 }
 
+TEST_CASE("a finger opens the upscaler section and chooses FSR1") { // merge of F9 and F11
+    Screen s(1000, 700, 1.25f, "glTF-Sample-Assets/Models/BoxAnimated/glTF/BoxAnimated.gltf");
+    s.open(true);
+    s.frames(3);
+    s.choose("Frame");
+    s.tap("upscaler");
+    const auto picture = s.picture("upscaler");
+    const TouchTarget mode = s.target("r.Upscaler.Mode");
+    CHECK(mode.height >= 47.9f * 1.25f);
+    CHECK(s.target("r.Upscaler.Quality").height >= 47.9f * 1.25f);
+    s.tap("r.Upscaler.Mode");
+    s.tap("FSR1");
+    const eng::CVar* cvar = s.renderer->settings().find("r.Upscaler.Mode");
+    REQUIRE(cvar);
+    CHECK(cvar->getString() == "FSR1");
+    s.frames(2);
+    CHECK(s.renderer->frameStats().renderWidth == (s.layout.imageWidth * 10 + 14) / 15); // the quality Quality: 1.5 per axis
+}
+
 TEST_CASE("a finger switches the splats off, and stops and starts the behaviour graph") {
     {
         Screen s(1000, 700, 1.25f, "f06b/sh3.gltf");

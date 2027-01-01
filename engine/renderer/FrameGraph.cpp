@@ -22,6 +22,8 @@ ResourceState stateOf(FgAccess a) {
     case FgAccess::Sampled: return ResourceState::ShaderRead;
     case FgAccess::CopySrc: return ResourceState::CopySrc;
     case FgAccess::CopyDst: return ResourceState::CopyDst;
+    case FgAccess::ComputeRead: return ResourceState::ComputeRead;
+    case FgAccess::ComputeWrite: return ResourceState::ComputeWrite;
     }
     return ResourceState::Undefined;
 }
@@ -337,6 +339,14 @@ Result<void> FrameGraph::record(ICommandList& cmd) {
         stats_.barriers += static_cast<uint32_t>(barriers.size());
     }
     return {};
+}
+
+std::vector<std::string> FrameGraph::passNames() const {
+    std::vector<std::string> names;
+    for (const Pass& p : passes_) {
+        names.push_back(p.name);
+    }
+    return names;
 }
 
 Result<void> FrameGraph::execute(ICommandList& cmd) {

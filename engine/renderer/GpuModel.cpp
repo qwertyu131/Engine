@@ -319,9 +319,51 @@ void identityUv(MaterialCB& cb) {
 } // namespace
 
 GpuModel::~GpuModel() {
+    for (const Sampler& s : samplers_) {
+        if (s.biased) {
+            dev_.destroy(s.biased);
+        }
+    }
     for (auto it = owned_.rbegin(); it != owned_.rend(); ++it) {
         dev_.destroy(*it);
     }
+}
+
+Result<bool> GpuModel::setMipBias(float bias) {
+    if (bias == mipBias_) {
+        return false;
+    }
+    std::vector<SamplerHandle> made(samplers_.size());
+    for (size_t i = 0; bias != 0.0f && i < samplers_.size(); ++i) {
+        SamplerDesc d = samplers_[i].desc;
+        d.mipLodBias = bias;
+        auto s = dev_.createSampler(d);
+        if (!s) {
+            for (size_t k = 0; k < i; ++k) {
+                dev_.destroy(made[k]);
+            }
+            return std::unexpected(s.error());
+        }
+        made[i] = *s;
+    }
+    for (size_t i = 0; i < samplers_.size(); ++i) {
+        if (const SamplerHandle old = std::exchange(samplers_[i].biased, made[i])) {
+            dev_.destroy(old);
+        }
+    }
+    mipBias_ = bias;
+    return true;
+}
+
+SamplerHandle GpuModel::biased(SamplerHandle sampler) const {
+    if (mipBias_ != 0.0f) {
+        for (const Sampler& s : samplers_) {
+            if (s.plain.id == sampler.id) {
+                return s.biased;
+            }
+        }
+    }
+    return sampler;
 }
 
 const GpuMaterial& GpuModel::material(int index) const {
@@ -371,11 +413,13 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
     std::vector<bool> samplerMips;
     for (const asset::Sampler& s : model.samplers) {
         bool mips = true;
-        auto h = dev_.createSampler(samplerOf(s, mips, anisotropy));
+        const SamplerDesc desc = samplerOf(s, mips, anisotropy);
+        auto h = dev_.createSampler(desc);
         if (!h) {
             return std::unexpected(h.error());
         }
         samplers.push_back(keep(*h));
+        samplers_.push_back({desc, *h, {}});
         samplerMips.push_back(mips);
     }
     SamplerDesc defDesc;
@@ -385,6 +429,7 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
         return std::unexpected(defSampler.error());
     }
     const SamplerHandle defaultSampler = keep(*defSampler);
+    samplers_.push_back({defDesc, defaultSampler, {}});
     const auto samplerFor = [&](int s) { return s >= 0 && size_t(s) < samplers.size() ? samplers[s] : defaultSampler; };
 
     // Default 1 x 1 textures (bindings.hlsli: missing textures are white; the normal map is only read with

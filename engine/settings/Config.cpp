@@ -3,6 +3,7 @@
 
 #include "Ini.h"
 
+#include "compat/FromChars.h"
 #include "core/Log.h"
 
 #include <algorithm>
@@ -68,7 +69,7 @@ bool clamped(const CVar& c, std::string_view requested) {
     while (!t.empty() && (t.front() == ' ' || t.front() == '\t' || t.front() == '+')) {
         t.remove_prefix(1);
     }
-    const auto [p, ec] = std::from_chars(t.data(), t.data() + t.size(), want);
+    const auto [p, ec] = compat::fromChars(t.data(), t.data() + t.size(), want);
     if (ec != std::errc()) {
         return false;
     }

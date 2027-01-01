@@ -36,7 +36,7 @@ struct Fixture {
     std::unique_ptr<eng::Renderer> r;
     eng::SceneHandle scene;
     eng::Camera camera;
-    eng::AssetHandle asset;
+    eng::AssetHandle asset{};
 };
 
 inline Fixture open(const std::filesystem::path& file) {

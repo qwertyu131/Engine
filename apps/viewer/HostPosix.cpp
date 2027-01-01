@@ -117,7 +117,7 @@ void publishFrameCount(const platform::Window& window, uint64_t rendered) {
     }
 }
 
-void paintPanes(const platform::Window& window, const std::vector<Pane>& panes) {
+void paintPanes(const platform::Window& window, const std::vector<Pane>& panes, const std::string& wide) {
     xcb_connection_t* const c = connectionOf(window);
     const uint8_t depth = depthOf(c, idOf(window));
     const auto [width, height] = window.size();
@@ -129,7 +129,9 @@ void paintPanes(const platform::Window& window, const std::vector<Pane>& panes) 
         return;
     }
     Picture out{static_cast<int>(width), static_cast<int>(height), std::vector<uint32_t>(size_t{width} * height)};
-    const int caption = std::min(kTitleHeight, out.height), count = static_cast<int>(panes.size());
+    const bool notes = std::any_of(panes.begin(), panes.end(), [](const Pane& p) { return !p.note.empty(); });
+    const int titles = notes ? 2 * kTitleHeight : kTitleHeight; // the line `wide` is below them
+    const int caption = std::min(titles + (wide.empty() ? 0 : kTitleHeight), out.height), count = static_cast<int>(panes.size());
     std::fill_n(out.pixels.begin(), size_t{width} * static_cast<size_t>(caption), kTitleColour);
     for (int i = 0; i < count; ++i) {
         const golden::Image* const image = panes[static_cast<size_t>(i)].image;
@@ -161,14 +163,25 @@ void paintPanes(const platform::Window& window, const std::vector<Pane>& panes) 
     const xcb_void_cookie_t opened = xcb_open_font_checked(c, font, static_cast<uint16_t>(kFont.size()), kFont.data());
     if (const Reply<xcb_generic_error_t> noFont{xcb_request_check(c, opened)}; !noFont) {
         xcb_change_gc(c, gc, XCB_GC_FONT, &font);
+        const auto textLine = [&](const std::string& text, int left, int top) { // ASCII: names, numbers and reasons
+            xcb_image_text_8(c, static_cast<uint8_t>(std::min<size_t>(text.size(), 255)), pixmap, gc,
+                             static_cast<int16_t>(left + 8), static_cast<int16_t>(top + 16), text.data());
+        };
         for (int i = 0; i < count; ++i) {
-            const std::string& title = panes[static_cast<size_t>(i)].title; // ASCII: names of backends and numbers
+            const Pane& pane = panes[static_cast<size_t>(i)];
             const int left = out.width * i / count;
             const xcb_rectangle_t column{static_cast<int16_t>(left), 0, static_cast<uint16_t>(out.width * (i + 1) / count - left),
                                          static_cast<uint16_t>(caption)};
             xcb_set_clip_rectangles(c, XCB_CLIP_ORDERING_UNSORTED, gc, 0, 0, 1, &column);
-            xcb_image_text_8(c, static_cast<uint8_t>(std::min<size_t>(title.size(), 255)), pixmap, gc,
-                             static_cast<int16_t>(left + 8), 16, title.data());
+            textLine(pane.title, left, 0);
+            if (notes) {
+                textLine(pane.note, left, kTitleHeight);
+            }
+        }
+        if (!wide.empty()) {
+            const xcb_rectangle_t row{0, 0, static_cast<uint16_t>(width), static_cast<uint16_t>(caption)};
+            xcb_set_clip_rectangles(c, XCB_CLIP_ORDERING_UNSORTED, gc, 0, 0, 1, &row);
+            textLine(wide, 0, titles);
         }
         xcb_close_font(c, font);
         xcb_change_gc(c, gc, XCB_GC_CLIP_MASK, std::array<uint32_t, 1>{XCB_PIXMAP_NONE}.data());

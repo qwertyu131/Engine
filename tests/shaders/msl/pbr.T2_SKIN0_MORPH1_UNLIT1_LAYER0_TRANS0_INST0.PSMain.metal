@@ -137,7 +137,7 @@ fragment PSMain_out PSMain(PSMain_in in [[stage_in]], constant type_Frame& Frame
         float3 _239;
         if (Frame.frameFlags.x != 0u)
         {
-            _239 = powr(_234, float3(0.454545438289642333984375));
+            _239 = pow(_234, float3(0.454545438289642333984375));
         }
         else
         {

@@ -186,7 +186,8 @@ Result<DeviceCaps> capsFromJson(std::string_view json) {
         DeviceCaps c;
         const std::string backend = text(j, "backend");
         bool known = false;
-        for (const Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12, Backend::GLES, Backend::WebGPU}) {
+        for (const Backend b : {Backend::Vulkan, Backend::D3D11, Backend::D3D12, Backend::GLES, Backend::WebGPU,
+                                Backend::Metal}) {
             if (backend == toString(b)) {
                 c.backend = b;
                 known = true;

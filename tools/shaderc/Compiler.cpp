@@ -232,7 +232,18 @@ std::expected<void, std::string> Job::toMsl(CompileResult& out) {
     spirv_cross::CompilerMSL msl(spirv_);
     auto opts = msl.get_msl_options();
     opts.set_msl_version(3, 0); // Metal 3 (spec §2.1)
-    opts.platform = spirv_cross::CompilerMSL::Options::macOS;
+    if (req_.mslPlatform == MslPlatform::Ios) {
+        opts.platform = spirv_cross::CompilerMSL::Options::iOS;
+        // The attributes need the family Apple3, an A9 or newer (https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf).
+        // Assumed: iOS and iPadOS 16, the first ones with MSL 3.0, run on no older GPU.
+        opts.ios_support_base_vertex_instance = true;
+    } else {
+        opts.platform = spirv_cross::CompilerMSL::Options::macOS;
+    }
+    // Every vertex shader writes [[point_size]] = 1, the point size of D3D: without it a point list draws nothing on Metal.
+    // For other topologies the MSL specification only leaves the attribute unused; draws of triangles were seen to be unchanged on
+    // the paravirtual device of a CI runner, not on Apple hardware.
+    opts.enable_point_size_default = true;
     msl.set_msl_options(opts);
     // Explicit, recorded indices: per MSL argument kind, resources in (space, index) order.
     uint32_t buffer = 0, texture = 0, sampler = 0;
@@ -263,7 +274,7 @@ std::expected<void, std::string> Job::toMsl(CompileResult& out) {
         msl.add_msl_resource_binding(b);
         r.targetBinding = {{"mslIndex", index}};
     }
-    out.text = msl.compile();
+    out.text = replacePowr(msl.compile());
     return {};
 }
 
@@ -661,6 +672,16 @@ std::expected<CompileResult, std::string> Job::run() {
 }
 
 } // namespace
+
+std::string replacePowr(std::string msl) {
+    for (size_t at = msl.find("powr("); at != std::string::npos; at = msl.find("powr(", at + 1)) {
+        const char before = at == 0 ? ' ' : msl[at - 1];
+        if (!std::isalnum(static_cast<unsigned char>(before)) && before != '_') {
+            msl.erase(at + 3, 1);
+        }
+    }
+    return msl;
+}
 
 std::expected<CompileResult, std::string> compile(const CompileRequest& req, const ToolPaths& tools) {
     if (auto e = hostTargetError(req.target)) {

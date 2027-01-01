@@ -6,6 +6,7 @@ Usage:
                                       [--dxbc-path direct|cross]
     python scripts/compile_shaders.py --library shaders/library.json --targets spirv,dxbc,dxil
                                       --out build/<preset>/shaders [--jobs N] [--shaderc <shaderc.exe>]
+                                      [--msl-platform macos|ios]
 
 For every (target, define set, entry) of shaders/pbr/permutations.json, runs
     shaderc compile --src <source> --entry <e> --stage <s> --target <t> --define K=V... --out <dir> --validate
@@ -292,7 +293,8 @@ def run_process(cmd: list[str]) -> tuple[int, str, str]:
     return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
 
 
-def command(shaderc: Path, src: Path, job: Job, out: Path, dxbc_path: str | None) -> list[str]:
+def command(shaderc: Path, src: Path, job: Job, out: Path, dxbc_path: str | None,
+            msl_platform: str | None = None) -> list[str]:
     cmd = [str(shaderc), "compile", "--src", str(src), "--entry", job.entry, "--stage", job.stage,
            "--target", job.target]
     for k, v in job.defines.items():
@@ -301,13 +303,16 @@ def command(shaderc: Path, src: Path, job: Job, out: Path, dxbc_path: str | None
     path = job.dxbc_path or dxbc_path
     if path and job.target == "dxbc":
         cmd += ["--dxbc-path", path]
+    if msl_platform and job.target == "msl":
+        cmd += ["--msl-platform", msl_platform]
     return cmd
 
 
-def run_job(runner: Runner, shaderc: Path, src: Path, job: Job, out_root: Path, dxbc_path: str | None) -> dict:
+def run_job(runner: Runner, shaderc: Path, src: Path, job: Job, out_root: Path, dxbc_path: str | None,
+            msl_platform: str | None = None) -> dict:
     out = job.out_dir(out_root)
     start = time.perf_counter()
-    rc, stdout, stderr = runner(command(shaderc, src, job, out, dxbc_path))
+    rc, stdout, stderr = runner(command(shaderc, src, job, out, dxbc_path, msl_platform))
     ms = (time.perf_counter() - start) * 1000.0
     item = {"id": job.id, "target": job.target, "entry": job.entry, "stage": job.stage, "key": job.key,
             "defines": job.defines, "ms": round(ms, 1)}
@@ -341,6 +346,7 @@ def main(argv: list[str] | None = None, runner: Runner = run_process) -> int:
                                                  "build/linux-clang on Linux)")
     ap.add_argument("--permutations", type=Path, default=DEFAULT_PERMUTATIONS)
     ap.add_argument("--dxbc-path", choices=["direct", "cross"], help="passed to shaderc for the dxbc target")
+    ap.add_argument("--msl-platform", choices=["macos", "ios"], help="passed to shaderc for the msl target (default macos)")
     ap.add_argument("--library", type=Path, help="library file: compile every listed shader into "
                                                  "<out>/<shader>/<target>/<key>/ (overrides --permutations)")
     ap.add_argument("--targets", help="comma-separated targets to keep (default: all of each file)")
@@ -375,7 +381,8 @@ def main(argv: list[str] | None = None, runner: Runner = run_process) -> int:
 
     start = time.perf_counter()
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        items = list(pool.map(lambda j: run_job(runner, Path(shaderc), j.source, j, out_root, args.dxbc_path), jobs))
+        items = list(pool.map(lambda j: run_job(runner, Path(shaderc), j.source, j, out_root, args.dxbc_path,
+                                                args.msl_platform), jobs))
     ms_total = (time.perf_counter() - start) * 1000.0
 
     failed = [{"id": i["id"], "target": i["target"], "stage": i["stage"], "key": i["key"], "error": i["error"]}

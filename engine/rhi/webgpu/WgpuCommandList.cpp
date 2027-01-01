@@ -43,6 +43,8 @@ void WgpuCommandList::barrier(std::span<const TextureBarrier> barriers) {
             break;
         case ResourceState::CopySrc: need(TextureUsage::CopySrc, "CopySrc without CopySrc usage"); break;
         case ResourceState::CopyDst: need(TextureUsage::CopyDst, "CopyDst without CopyDst usage"); break;
+        case ResourceState::ComputeRead: need(TextureUsage::Sampled, "ComputeRead without Sampled usage"); break;
+        case ResourceState::ComputeWrite: need(TextureUsage::Storage, "ComputeWrite without Storage usage"); break;
         case ResourceState::Undefined:
         case ResourceState::Present: break;
         }

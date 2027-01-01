@@ -2,8 +2,10 @@
 # viewer.timeline.{vulkan,d3d11}; plan F6 Task 9: viewer.material.{vulkan,d3d11}; plan F6b Task 5:
 # viewer.splats.{vulkan,d3d11,d3d12}; plan F10 Task 13: viewer.{frames,resize,ui}.gles;
 # plan F16 Task 7: viewer.interact.{vulkan,d3d11,d3d12}; plan F8 Task 13:
-# viewer.compare.*, viewer.post.{vulkan,d3d11,d3d12}; plan F4 Task 7:
-# viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers; plan F12 Task 9: viewer.script_input.vulkan), driven by
+# viewer.compare.*, viewer.post.{vulkan,d3d11,d3d12}; plan F9 Task 10: viewer.upscaler.{vulkan,d3d11,d3d12},
+# viewer.upscaler.dlss, viewer.compare.{fsr,dlss}; plan F4 Task 7:
+# viewer.anim.{vulkan,d3d11}, viewer.dragdrop.anim, viewer.anim.layers; plan F12 Task 9: viewer.script_input.vulkan; plan F13
+# Task 9: viewer.{frames,resize,ui,click}.metal, viewer.compare.metal_metal), driven by
 # tests/viewer/run_viewer.py (pixel checks on the screenshots; a run that does not exit within 60 s is
 # reported as a hang with its state, and then ended). The viewer opens a real window on the desktop.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -53,16 +55,23 @@ if(TARGET viewer AND ENG_RHI_VULKAN)
 endif()
 # Plan F12 Task 10, Linux: the window system is that of the environment (engine/Window.h), and CI runs the list once on X11 and
 # once on Wayland, where own_window and compare.window are skipped (run_viewer.py says why). resize needs a window manager on X11,
-# which minimises the window. The other checks below run on Windows only.
+# which minimises the window. macOS (plan F13 Task 9): the input goes into --script. The other checks below run on Windows only.
 if(NOT WIN32)
+    function(eng_viewer_window_test name check backend timeout)
+        add_test(NAME ${name}
+                 COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                         --viewer "${eng_viewer_exe}" --backend ${backend} --check ${check}
+                         --work "${CMAKE_CURRENT_BINARY_DIR}/${check}" ${ARGN})
+        set_tests_properties(${name} PROPERTIES TIMEOUT ${timeout} RUN_SERIAL TRUE SKIP_RETURN_CODE 77 LABELS window)
+    endfunction()
+    if(ENG_RHI_METAL)
+        foreach(check frames resize ui click)
+            eng_viewer_window_test(viewer.${check}.metal ${check} metal 150)
+        endforeach()
+        # One backend against itself: this build has no other one. The images must be equal.
+        eng_viewer_window_test(viewer.compare.metal_metal compare metal,metal 200 --golden "$<TARGET_FILE:golden>")
+    endif()
     if(ENG_RHI_VULKAN)
-        function(eng_viewer_window_test name check backend timeout)
-            add_test(NAME ${name}
-                     COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
-                             --viewer "${eng_viewer_exe}" --backend ${backend} --check ${check}
-                             --work "${CMAKE_CURRENT_BINARY_DIR}/${check}" ${ARGN})
-            set_tests_properties(${name} PROPERTIES TIMEOUT ${timeout} RUN_SERIAL TRUE SKIP_RETURN_CODE 77 LABELS window)
-        endfunction()
         foreach(check frames resize ui click glb)
             eng_viewer_window_test(viewer.${check}.vulkan ${check} vulkan 150)
         endforeach()
@@ -233,3 +242,31 @@ foreach(b IN LISTS eng_viewer_backends)
                      --work "${CMAKE_CURRENT_BINARY_DIR}/post_${b}")
     set_tests_properties(viewer.post.${b} PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
 endforeach()
+# Plan F9 Task 10: the upscaler section of the Frame tab, and --compare with an upscaler. The expected states follow from the
+# SDKs of this build; a build without one has the same tests. Only the two dlss tests let NVIDIA's driver contact NVIDIA.
+set(eng_viewer_sdks "")
+foreach(sdk fsr dlss xess)
+    if(TARGET eng_sdk_${sdk})
+        list(APPEND eng_viewer_sdks ${sdk})
+    endif()
+endforeach()
+list(JOIN eng_viewer_sdks "," eng_viewer_sdks)
+function(eng_viewer_upscaler_test name backend check)
+    add_test(NAME viewer.${name}
+             COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/run_viewer.py"
+                     --viewer "${eng_viewer_exe}" --backend ${backend} --check ${check} "--sdks=${eng_viewer_sdks}"
+                     --work "${CMAKE_CURRENT_BINARY_DIR}/${name}")
+    set_tests_properties(viewer.${name} PROPERTIES TIMEOUT 200 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+endfunction()
+foreach(b IN LISTS eng_viewer_backends)
+    eng_viewer_upscaler_test(upscaler.${b} ${b} upscaler)
+endforeach()
+if(TARGET eng_sdk_dlss AND ENG_RHI_VULKAN)
+    eng_viewer_upscaler_test(upscaler.dlss vulkan upscaler_dlss)
+endif()
+if(ENG_RHI_VULKAN AND ENG_RHI_D3D11)
+    eng_viewer_upscaler_test(compare.fsr d3d11,vulkan compare_fsr) # off with the reason on d3d11
+endif()
+if(ENG_RHI_VULKAN AND ENG_RHI_D3D12)
+    eng_viewer_upscaler_test(compare.dlss vulkan,d3d12 compare_dlss)
+endif()

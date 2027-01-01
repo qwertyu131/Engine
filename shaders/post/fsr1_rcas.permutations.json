@@ -1,0 +1,18 @@
+{
+  "comment": "FSR1 sharpening, RCAS (plan F9 Task 4). No permutation axes: key 'default'. dxbc tier0Variant: also SM 4.0 under 'default-t0' for D3D11 FL10_x (T0).",
+  "source": "shaders/post/fsr1_rcas.hlsl",
+  "entries": [
+    { "entry": "VSMain", "stage": "vs" },
+    { "entry": "PSMain", "stage": "fs" }
+  ],
+  "axes": {},
+  "targets": {
+    "spirv": { "backend": "Vulkan" },
+    "dxbc":  { "backend": "D3D11", "tier0Variant": true },
+    "dxil":  { "backend": "D3D12" },
+    "msl":   { "backend": "Metal 3" },
+    "glsl-es320": { "backend": "OpenGL ES 3.2" },
+    "wgsl": { "backend": "WebGPU" },
+    "glsl-es300": { "backend": "OpenGL ES 3.0 / WebGL2" }
+  }
+}

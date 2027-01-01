@@ -1,6 +1,6 @@
 // viewer: windowed renderer with an RHI-drawn ImGui (plan F2 Task 6; spec K-G).
 //
-//   viewer [--backend vulkan|d3d11|d3d12] [--warp] [--adapter <index>] [--scene builtin:...|<file.gltf|.glb>] [--cvar n=v]...
+//   viewer [--backend vulkan|d3d11|d3d12|metal] [--warp] [--adapter <index>] [--scene builtin:...|<file.gltf|.glb>] [--cvar n=v]...
 //          [--frames N] [--screenshot <png>] [--size WxH] [--shader-dir <dir>] [--gpu-validation]
 //          [--script <action>[;<action>]...]...
 //          [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>] [--user-dir <dir>]
@@ -35,6 +35,10 @@
 //                    r.ScreenPercentage, r.AO.Mode), then the render size and the frame graph's passes, barriers and transient
 //                    textures, logged "viewer: frame tab render <w>x<h> of <w>x<h>, graph <p> passes, <b> barriers, <t>
 //                    transient textures, <c> culled" when the tab opens and when the size or the passes change.
+//                    Plan F9 Task 10: its section "upscaler" (closed at first) changes r.Upscaler.Mode and r.Upscaler.Quality and
+//                    lists the five upscalers: used, available, off with the reason, or not checked. DLSS is not asked by
+//                    opening it: NVIDIA's driver contacts NVIDIA only after a click on "Check DLSS" or with the mode DLSS or
+//                    Auto. Logged as Panels.h says; "viewer: upscaler=<kind> render=<w>x<h>" is the line for tests.
 //   Behaviour graph (plan F16 Task 7, docs/interactivity.md): the KHR_interactivity graph of a scene starts with the scene.
 //                    The pointer over the image hovers; a left click (at most 4 pixels of movement) selects; more movement
 //                    is the orbit drag. The Interact tab of the CVar panel (only for a scene with a valid graph) starts,
@@ -100,7 +104,10 @@
 //                    camera, Space and dropped files work as above. The clock stands
 //                    still at --time (default 0) without --play or Space. No panels and no behaviour graph; the r.VSync cvar has no
 //                    effect; --adapter and --warp hold for both. An unknown backend is exit 2, one that is not in this build
-//                    or not on this machine exit 3; a validation message on either side is exit 4.
+//                    or not on this machine exit 3; a validation message on either side is exit 4. With an r.Upscaler.Mode
+//                    (plan F9 Task 10) a second line of the title says which upscaler the side uses, or why none, logged
+//                    "viewer: compare upscaler <backend>: ON | OFF, render <w>x<h>, <provider and quality, or reason>". While
+//                    DLSS is in use a third line has the attribution to NVIDIA.
 //   --compare-out <png>  image A left of image B at full size, after --frames frames (default 1; with TAA give 32 or more),
 //                    then the viewer ends. Logged with or without it: "viewer: compare <A> <B> flip <mean> psnr <dB>".
 //   F12              saves Saved/Screenshots/<backend>-<yyyymmdd-hhmmss>.png (relative to the working dir).
@@ -115,12 +122,15 @@
 //
 // Linux (plan F12 Task 9): the Vulkan backend in an X11 or Wayland window; the environment variable ENG_WINDOW_SYSTEM (x11 |
 // wayland) chooses (engine/Window.h). The window of --compare is an X11 window. What depends on the system is in Host.h.
+// macOS (plan F13 Task 9): the Metal backend in a Cocoa window, started from a terminal; an assertion of the Metal API
+// validation is exit code 4 (apps/common/MetalValidation.h).
 #include "Compare.h"
 #include "Host.h"
 #include "InteractPanel.h"
 #include "Panels.h"
 #include "Session.h"
 
+#include "FromChars.h"
 #include "Image.h"
 #include "InstallPaths.h"
 #include "Utf8.h"
@@ -200,7 +210,7 @@ struct Options {
 
 void printUsage(std::ostream& os) {
     os << "usage:\n"
-          "  viewer [--backend vulkan|d3d11|d3d12] [--warp] [--adapter <index>] [--scene builtin:...] [--cvar n=v]...\n"
+          "  viewer [--backend vulkan|d3d11|d3d12|metal] [--warp] [--adapter <index>] [--scene builtin:...] [--cvar n=v]...\n"
           "         [--frames N] [--screenshot <png>] [--size WxH] [--shader-dir <dir>] [--gpu-validation]\n"
           "         [--script <action>[;<action>]...]...\n"
           "         [--asset-dir <dir>] [--time <s>] [--play] [--layer <spec>]... [--config-dir <dir>]\n"
@@ -474,7 +484,7 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
             o.height = static_cast<uint32_t>(*h);
         } else if (k == "--time") {
             double t = 0.0;
-            const auto [p, ec] = std::from_chars(v.data(), v.data() + v.size(), t);
+            const auto [p, ec] = eng::compat::fromChars(v.data(), v.data() + v.size(), t);
             if (v.empty() || ec != std::errc() || p != v.data() + v.size() || !std::isfinite(t)) {
                 std::cerr << "viewer: --time must be a finite number (got '" << v << "')\n";
                 return std::nullopt;
@@ -816,6 +826,7 @@ int run(const std::vector<std::string>& args) {
     rd.adapterIndex = opts->adapter;
     rd.gpuValidation = opts->gpuValidation;
     rd.debugUi = true;
+    rd.prepareUpscalers = true; // plan F9 Task 10: r.Upscaler.Mode can change at any time; starts no SDK
     rd.shaderDir = shaderDir;
     rd.assetDir = assetDir;
     // --cvar before the renderer exists only for the viewer's own cvars; the renderer's are registered by create,
@@ -1132,6 +1143,8 @@ int run(const std::vector<std::string>& args) {
             if (opts->scriptResize && !repeated) {
                 const char* step = nullptr;
                 if (frame == 0) {
+                    const eng::platform::Window::Size work = eng::viewer::workArea(); // the OS may keep a window within it
+                    std::printf("viewer: work area %ux%u, scale %g\n", work.width, work.height, double(host->window->dpiScale()));
                     host->window->setClientSize(800, 600);
                     step = "client";
                 } else if (frame == 12) {

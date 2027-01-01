@@ -1,4 +1,9 @@
+# Standard library gaps, header only, no engine types: also for the apps and tools/golden (#include "FromChars.h").
+add_library(eng_compat INTERFACE)
+target_include_directories(eng_compat INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/compat")
+
 add_library(engine STATIC
+    compat/FromChars.h
     core/Assert.h
     core/CVar.h
     core/CVar.cpp
@@ -39,6 +44,9 @@ endif()
 
 # RHI (plan F2 Task 2): separate target, C++23 (std::expected in the pinned interface).
 add_subdirectory(rhi)
+
+# Upscaler contract, resolver and SDK adapters (plan F9 Task 3): knows only the RHI.
+add_subdirectory(upscale)
 
 # glTF loader (plan F3 Task 2): separate target, C++23, no GPU types.
 add_subdirectory(asset)

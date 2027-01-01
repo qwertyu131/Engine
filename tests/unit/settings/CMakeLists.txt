@@ -20,6 +20,8 @@ target_compile_definitions(settings_unit_tests PRIVATE
     ENG_TEST_CONFIG_DIR="${PROJECT_SOURCE_DIR}/Config")
 if(MSVC)
     target_compile_options(settings_unit_tests PRIVATE /W4 /WX /permissive- /utf-8 /external:W0)
+else()
+    target_compile_options(settings_unit_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 foreach(suite ini config scalability console autodetect)
     add_test(NAME unit.settings.${suite} COMMAND settings_unit_tests --test-suite=settings.${suite} --no-version=true)

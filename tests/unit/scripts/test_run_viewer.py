@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -193,6 +194,61 @@ class ScriptDriverTest(unittest.TestCase):
                 got, script, out = self.run_viewer(lambda rv: rv.post_click(1, 2), "", ["--frames", frames])
                 self.assertEqual((got, script is None), (code, code == 1))
                 self.assertEqual("FAIL: the script needs 10 frames, the viewer draws 9" in out, code == 1)
+
+
+class MacTest(unittest.TestCase):
+    """Plan F13 Task 9: no program reads or drives the window of another one on macOS without the user's permission."""
+
+    def setUp(self):
+        with mock.patch.object(sys, "platform", "darwin"):
+            self.rv = load()
+
+    def main(self, check, log="viewer: backend not available: no device\n", exit_code=3, expected=77):
+        commands, out = [], io.StringIO()
+
+        class Viewer:
+            pid, returncode = 1, exit_code
+
+            def __init__(self, cmd, **_kwargs):
+                commands.append(cmd)
+                self.stdout = io.StringIO(log)
+
+            def wait(self, timeout):
+                pass
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(self.rv.subprocess, "Popen", Viewer), \
+                contextlib.redirect_stdout(out):
+            code = self.rv.main(["--viewer", "viewer", "--backend", "metal", "--check", check, "--work", work])
+        self.assertEqual(code, expected, out.getvalue())
+        return commands, out.getvalue()
+
+    def test_the_input_is_a_script(self):
+        commands, _ = self.main("click")
+        self.assertEqual(len(commands), 1)
+        x, y = self.rv.CHECKBOX
+        self.assertEqual(commands[0][commands[0].index("--script") + 1], f"click:{x},{y}@5")
+        self.assertNotIn("--marked-input", commands[0])  # Error{2} of Window::create
+
+    def test_checks_that_need_the_window_say_why_they_are_skipped(self):
+        for check in ("own_window", "compare_window"):
+            commands, out = self.main(check)
+            self.assertEqual(commands, [])
+            self.assertRegex(out, r"^SKIP: .*macOS")
+
+    def test_resize_takes_the_height_that_the_screen_leaves(self):
+        # AppKit makes no window higher than the screen: 1280x656 on the 1024 x 768 screen of a runner (run 52704691935).
+        # The viewer logs the work area; a client area that is higher, or lower by more than a title bar, is wrong.
+        log = "".join(f"viewer: frame {n} script: {step}\n" for n, step in (
+            (0, "client 800x600"), (12, "client 1x1"), (24, "minimised client 0x0"), (36, "restored, client 1x1"), (48, "client {}")))
+        area = "viewer: work area 1024x{}, scale {}\n"
+        for size, work, scale, code in (
+                ("1280x720", 684, 1, 0), ("1280x656", 684, 1, 0), ("1280x656", 656, 1, 0), ("1280x1", 684, 1, 1), ("1280x721", 684, 1, 1),
+                ("800x656", 684, 1, 1), ("1280x685", 684, 1, 1), ("1280x643", 684, 1, 1), ("1280x656", 1040, 1, 1),
+                ("1280x640", 696, 2, 0)):
+            with self.subTest(size=size, work=work):
+                self.main("resize", area.format(work, scale) + log.format(size) + "viewer: validation messages: 0\n", 0, code)
+        _, out = self.main("resize", log.format("1280x656") + "viewer: validation messages: 0\n", 0, 1)
+        self.assertIn("no work area in the viewer log", out)
 
 
 class KeyNamesTest(unittest.TestCase):

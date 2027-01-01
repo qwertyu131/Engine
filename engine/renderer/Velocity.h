@@ -6,6 +6,7 @@
 #include "FrameGraph.h"
 #include "GpuModel.h"
 #include "Permutation.h"
+#include "upscale/Upscaler.h"
 
 #include <array>
 #include <filesystem>
@@ -106,7 +107,7 @@ Reprojection reprojection(const std::array<float, 16>& viewProj, const std::arra
 inline bool continuousStep(double seconds) { return seconds >= 0.0 && seconds <= 0.25; }
 
 // Tells the renderer when the history of the active scene is not of the frame before (plan F8 Task 4): another scene, output
-// size, r.ScreenPercentage or r.TAA.* value, or a time step below 0 or above 0.25 s.
+// size, r.ScreenPercentage or r.TAA.* value, another upscaler or quality of it, or a time step below 0 or above 0.25 s.
 class HistoryGuard {
 public:
     struct State {
@@ -115,6 +116,8 @@ public:
         uint32_t screenPercentage = 100;
         uint32_t taaSamples = 8;
         float taaHistoryWeight = 0.9f;
+        upscale::Kind upscaler = upscale::Kind::None; // plan F9 Task 8
+        upscale::Quality quality = upscale::Quality::Quality;
         bool operator==(const State&) const = default;
     };
     // Once per frame: true = reset. The first frame does.

@@ -1,7 +1,7 @@
 // Viewer panels (plan F2 Task 6): DeviceCaps table (every field + backend + adapter + tier), FPS and the
 // frame-time graph of the last 240 frames, and the CVar list with editing at CVarSource::Console. Plan F5 Task 7: the
 // CVar panel's tab bar (Console, Scalability, Capabilities, Frame), see Panels.h; plan F6 Task 9: the Material tab;
-// plan F6b Task 5: the Splats tab; plan F16 Task 7: the Interact tab.
+// plan F6b Task 5: the Splats tab; plan F16 Task 7: the Interact tab; plan F9 Task 10: the upscaler section of the Frame tab.
 #include "Panels.h"
 
 #include "InteractPanel.h"
@@ -14,9 +14,11 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 namespace eng::viewer {
@@ -130,6 +132,12 @@ bool button(const char* name) {
     const bool pressed = ImGui::Button(name);
     target(name);
     return pressed;
+}
+
+bool header(const char* name) {
+    const bool open = ImGui::CollapsingHeader(name);
+    target(name);
+    return open;
 }
 
 bool smallButton(const char* name) { return g_touch ? button(name) : ImGui::SmallButton(name); }
@@ -483,20 +491,40 @@ void capabilitiesTab(Renderer& renderer, SceneHandle scene, DebugUi& ui) {
     }
 }
 
+void cvarTooltip(const CVar& c) {
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s\nsource: %s", std::string(c.help()).c_str(), std::string(cvarSourceName(c.source())).c_str());
+    }
+}
+
+// A text cvar with a fixed set of values, changed at CVarSource::Console.
+void cvarCombo(const char* name, std::initializer_list<const char*> values) {
+    CVar* const c = CVarRegistry::get().find(name);
+    if (c == nullptr) {
+        return;
+    }
+    const std::string now = c->getString();
+    if (beginCombo(name, now.c_str(), 150.0f)) {
+        for (const char* v : values) {
+            if (choice(v, now == v) && now != v) {
+                c->set(std::string(v), CVarSource::Console);
+            }
+        }
+        ImGui::EndCombo();
+    } else {
+        cvarTooltip(*c);
+    }
+}
+
 // Plan F8 Task 13: the post effects with their current cvar values, changed at CVarSource::Console.
 void postEffects() {
     CVarRegistry& reg = CVarRegistry::get();
-    const auto tooltip = [](const CVar& c) {
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s\nsource: %s", std::string(c.help()).c_str(), std::string(cvarSourceName(c.source())).c_str());
-        }
-    };
     if (CVar* c = reg.find("r.TAA.Enable")) {
         bool on = c->getBool();
         if (checkbox("r.TAA.Enable", &on)) {
             c->set(on, CVarSource::Console);
         }
-        tooltip(*c);
+        cvarTooltip(*c);
     }
     const auto slider = [&](const char* name, int lo, int hi) {
         if (CVar* c = reg.find(name)) {
@@ -504,29 +532,86 @@ void postEffects() {
             if (sliderInt(name, &v, lo, hi, "%d", ImGuiSliderFlags_AlwaysClamp, 150.0f)) {
                 c->set(static_cast<int32_t>(v), CVarSource::Console);
             }
-            tooltip(*c);
+            cvarTooltip(*c);
         }
     };
     slider("r.Bloom.Quality", 0, 3);
     slider("r.ScreenPercentage", 25, 200);
-    if (CVar* c = reg.find("r.AO.Mode")) {
-        const std::string mode = c->getString();
-        if (beginCombo("r.AO.Mode", mode.c_str(), 150.0f)) {
-            for (const char* m : {"Material", "SSAO"}) {
-                if (choice(m, mode == m) && mode != m) {
-                    c->set(std::string(m), CVarSource::Console);
-                }
+    cvarCombo("r.AO.Mode", {"Material", "SSAO"});
+}
+
+// Plan F9 Task 10: the upscalers of this device, see Panels.h drawPanels.
+void upscalerSection(const Renderer& renderer, SceneHandle scene, DebugUi& ui) {
+    if (!header("upscaler")) {
+        ui.upscalerLogged.clear();
+        return;
+    }
+    cvarCombo("r.Upscaler.Mode", {"None", "FSR1", "FSR", "DLSS", "XeSS", "MetalFX", "Auto"});
+    cvarCombo("r.Upscaler.Quality", {"UltraPerformance", "Performance", "Balanced", "Quality", "UltraQuality", "Native"});
+
+    const std::vector<UpscalerInfo> all = renderer.upscalers(std::exchange(ui.checkUpscalers, false));
+    const eng::FrameStats f = renderer.frameStats();
+    const auto used = std::find_if(all.begin(), all.end(), [](const UpscalerInfo& u) { return u.active; });
+    const std::string size = std::to_string(f.renderWidth) + "x" + std::to_string(f.renderHeight);
+    std::vector<std::string> lines{"viewer: upscaler=" + (used == all.end() ? "None" : used->name) + " render=" + size};
+
+    if (used != all.end()) {
+        ImGui::TextWrapped("in use: %s, render size %s", used->provider.c_str(), size.c_str());
+    } else if (const FeatureStatus row = upscalerRow(renderer, scene); row.state == FeatureState::On) {
+        ImGui::TextUnformatted("not in use: a built-in scene has no upscaler");
+    } else {
+        ImGui::TextWrapped("not in use: %s", row.detail.c_str());
+    }
+    bool dlssUnknown = false;
+    if (ImGui::BeginTable("upscalers", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableSetupColumn("state", ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableSetupColumn("why", ImGuiTableColumnFlags_WidthStretch);
+        for (const UpscalerInfo& u : all) {
+            const char* const state = u.active ? "used" : u.available ? "available" : u.checked ? "off" : "not checked";
+            const std::string& text = u.available ? u.provider : u.checked ? u.reason : std::string();
+            dlssUnknown = dlssUnknown || !u.checked;
+            lines.push_back("viewer: upscaler " + u.name + " | " + state + " | " + text);
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted(u.name.c_str());
+            ImGui::TableSetColumnIndex(1);
+            ImGui::TextUnformatted(state);
+            ImGui::TableSetColumnIndex(2);
+            if (g_touch) {
+                ImGui::TextWrapped("%s", text.c_str());
+                continue;
             }
-            ImGui::EndCombo();
-        } else {
-            tooltip(*c);
+            ImGui::TextUnformatted(text.c_str()); // clipped by the column
+            if (!text.empty() && ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", text.c_str());
+            }
         }
+        ImGui::EndTable();
+    }
+    if (dlssUnknown) {
+        ui.checkUpscalers = button("Check DLSS");
+        ImGui::SameLine();
+        ImGui::TextWrapped("NVIDIA's driver then contacts NVIDIA, as it does with the mode DLSS or Auto.");
+    }
+    if (used != all.end() && used->name == "DLSS") {
+        ImGui::TextWrapped("%s", kDlssAttribution);
+        lines.push_back(std::string("viewer: attribution shown: ") + kDlssAttribution);
+    }
+    for (const std::string& line : lines) {
+        if (std::find(ui.upscalerLogged.begin(), ui.upscalerLogged.end(), line) == ui.upscalerLogged.end()) {
+            std::printf("%s\n", line.c_str());
+        }
+    }
+    if (lines != ui.upscalerLogged) {
+        std::fflush(stdout);
+        ui.upscalerLogged = std::move(lines);
     }
 }
 
 // Plan F5 Task 7, Frame tab: the frame-time graph with min / avg / p95 / max, and the last renderFrame's FrameStats. Plan F8
 // Task 13: the post effects above them, the render size and the frame graph's numbers. It scrolls where the window is too low.
-void frameTab(const Renderer& renderer, const FrameStats& stats, DebugUi& ui) {
+void frameTab(const Renderer& renderer, SceneHandle scene, const FrameStats& stats, DebugUi& ui) {
     const eng::FrameStats f = renderer.frameStats();
     const ImVec2 output = ImGui::GetIO().DisplaySize;
     const std::array<uint32_t, 5> shown{f.renderWidth, f.renderHeight, static_cast<uint32_t>(output.x),
@@ -543,6 +628,7 @@ void frameTab(const Renderer& renderer, const FrameStats& stats, DebugUi& ui) {
         ImGui::BeginChild("frame", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY);
     }
     postEffects();
+    upscalerSection(renderer, scene, ui);
     ImGui::Text("render size %u x %u of %u x %u", shown[0], shown[1], shown[2], shown[3]);
     ImGui::Text("graph: %u passes (%u culled), %u barriers", f.graphPasses, f.graphCulled, f.graphBarriers);
     ImGui::Text("%u transient textures", f.graphTransients);
@@ -699,10 +785,11 @@ void cvarPanel(Renderer& renderer, SceneHandle scene, const FrameStats& stats, D
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Frame")) {
-            frameTab(renderer, stats, ui);
+            frameTab(renderer, scene, stats, ui);
             ImGui::EndTabItem();
         } else {
             ui.frameTabLogged = {};
+            ui.upscalerLogged.clear();
         }
         if (ImGui::BeginTabItem("Material")) {
             materialTab(renderer, scene, ui);
@@ -845,6 +932,15 @@ void lightsPanel(Renderer& renderer, SceneHandle scene, float x) {
 }
 
 } // namespace
+
+FeatureStatus upscalerRow(const Renderer& renderer, SceneHandle scene) {
+    for (FeatureStatus& f : renderer.capabilityTable(scene)) {
+        if (f.feature == "upscaler") {
+            return std::move(f);
+        }
+    }
+    return {};
+}
 
 std::vector<AnimationLayer> AnimationState::layersAtClock() const {
     std::vector<AnimationLayer> out;
@@ -1124,7 +1220,7 @@ void drawTouchPanel(Renderer& renderer, AssetHandle asset, SceneHandle scene, co
         } else if (s == "Material") {
             materialTab(renderer, scene, ui);
         } else if (s == "Frame") {
-            frameTab(renderer, stats, ui);
+            frameTab(renderer, scene, stats, ui);
         } else if (s == "Capabilities") {
             capabilitiesTab(renderer, scene, ui);
         } else if (s == "Device") {

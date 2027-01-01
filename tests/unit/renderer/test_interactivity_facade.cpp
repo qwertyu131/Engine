@@ -69,7 +69,7 @@ template <class T> void checkError(const eng::Result<T>& r, const char* text) {
 } // namespace
 
 int main(int argc, char** argv) {
-    return eng::test::rendererTestMain(argc, argv, "renderer_interactivity_tests", {"vulkan", "d3d11", "d3d12"}, g_desc);
+    return eng::test::rendererTestMain(argc, argv, "renderer_interactivity_tests", {"vulkan", "d3d11", "d3d12", "metal"}, g_desc);
 }
 
 TEST_SUITE("interactivity.facade") {

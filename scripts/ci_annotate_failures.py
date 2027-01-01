@@ -14,15 +14,23 @@ import xml.etree.ElementTree as ET
 
 MAX_DETAILS = 9
 MAX_CHARS = 3000
-DECISIVE = re.compile(r"error|fail|expected|actual|exception|assert|timeout|removed|not supported", re.IGNORECASE)
+DECISIVE = re.compile(r"^\s+(values|logged): | := |error|fail|expected|actual|exception|assert|timeout|removed|not supported", re.IGNORECASE)
 
 CRASH_FRAME = re.compile(r"\[crash\]\s+#\d+")  # tests/unit/common/CrashReport.cpp
-BUILD_ERROR = re.compile(r"error:|undefined reference|FAILED:", re.IGNORECASE)
+BUILD_ERROR = re.compile(r"error:|undefined reference|FAILED:|^Undefined symbols|referenced from:$|^ld: (?!warning)", re.IGNORECASE)
 
 
 def build_annotations(log):
-    """The distinct error lines of a compiler and linker log in at most 10 annotations."""
-    lines = list(dict.fromkeys(line.strip()[:400] for line in log.splitlines() if BUILD_ERROR.search(line)))
+    """The distinct error lines of a CMake, compiler and linker log in at most 10 annotations."""
+    found, in_cmake_error = [], False
+    for raw in log.splitlines():
+        line = raw.strip()
+        # The text of a CMake error is the indented lines below its first line.
+        in_cmake_error = line.startswith("CMake Error") or (
+            in_cmake_error and (not line or raw.startswith("  ") or line.startswith("Call Stack")))
+        if line and (in_cmake_error or BUILD_ERROR.search(line)):
+            found.append(line[:400])
+    lines = list(dict.fromkeys(found))
     lines.sort(key=lambda line: line.startswith("FAILED:"))  # the messages first
     chunks = [""]
     for line in lines:
@@ -47,7 +55,15 @@ def failures(root):
 def excerpt(output):
     """The decisive lines, or the end of the output when no line looks decisive; at most MAX_CHARS."""
     lines = [line.rstrip() for line in output.splitlines() if line.strip()]
-    decisive = [line for line in lines if DECISIVE.search(line)]
+    decisive, assertion = [], 0
+    for line in lines:
+        # An assertion of the Metal validation layer gives its reason on the next lines, up to one that is only a quote.
+        assertion = 6 if "failed assertion `" in line and not line.endswith("'") else max(assertion - 1, 0)
+        if assertion or DECISIVE.search(line):
+            decisive.append(line)
+        if line == "'":
+            assertion = 0
+    decisive.sort(key=lambda line: line.startswith(("[error]", "[warn]", "[info]")))  # tests of errors log a lot
     decisive += [line for line in lines if CRASH_FRAME.match(line)][:40]
     text = "\n".join(decisive or lines[-20:])
     return text if len(text) <= MAX_CHARS else text[:MAX_CHARS] + "\n[cut]"

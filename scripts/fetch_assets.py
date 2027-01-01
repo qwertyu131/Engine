@@ -10,7 +10,7 @@ Everything is pinned in tests/assets/assets.lock.json:
     glTF-Test-Assets-Interactivity  (plan F16) the same: the KHR_interactivity conformance tests and six showcase
                         models (CC-BY-4.0, never committed to this repository)
                         -> tests/assets/glTF-Test-Assets-Interactivity/
-    gltf-validator      release version + archive url + sha256 (win64; "linux64" sub-entry for Linux)
+    gltf-validator      release version + archive url + sha256 (win64; "linux64" and "macos64" sub-entries)
                         -> tests/assets/tools/<archive>  and  tests/assets/tools/gltf_validator-<ver>-<platform>/
     gltf-splat-tests    base url at a commit + file name -> sha256: the KHR_gaussian_splatting regression files of
                         glTF-Sample-Renderer (Apache-2.0; plan F6b Task 1) -> tests/assets/gltf-splat-tests/<name>
@@ -110,6 +110,8 @@ def host_platform_key() -> str | None:
         return "win64"
     if system == "Linux":
         return "linux64"
+    if system == "Darwin":
+        return "macos64"  # the only macOS binary of the release: x86_64, so Rosetta runs it on Apple Silicon
     return None
 
 

@@ -1013,6 +1013,20 @@ PermutationKey ModelRenderer::shadowKeyOf(const DrawItem& item) const {
 
 uint32_t ModelRenderer::samplerAnisotropy() const { return gpu_->samplerAnisotropy(); }
 
+Result<void> ModelRenderer::setMipBias(float bias) {
+    auto changed = gpu_->setMipBias(bias);
+    if (!changed) {
+        return std::unexpected(changed.error());
+    }
+    if (*changed) {
+        for (const auto& [k, g] : materialGroups_) {
+            dev_.destroy(g);
+        }
+        materialGroups_.clear();
+    }
+    return {};
+}
+
 std::vector<DeformPlan> ModelRenderer::deformPlans() const {
     std::vector<DeformPlan> out;
     for (const auto& [key, res] : drawRes_) { // (draw, primitive) order, as F4's feature report
@@ -1372,7 +1386,7 @@ VelocityDraw ModelRenderer::velocityDraw(const DrawItem& item) const {
     const auto animated = materialBuffers_.find(item.prim->material);
     bind("Material", animated != materialBuffers_.end() ? animated->second : m.cbuffer, sizeof(MaterialCB));
     v.resources["baseColorTexture"] = m.textures[0];
-    v.resources["baseColorSampler"] = m.samplers[0];
+    v.resources["baseColorSampler"] = gpu_->biased(m.samplers[0]);
     bind("Object", r.object, sizeof(ObjectCB));
     bind("jointMatrices", r.joints, 0);
     bind("morphDeltas", item.prim->morphDeltas, 0);
@@ -2037,11 +2051,13 @@ Result<BindGroupHandle> ModelRenderer::materialGroup(const Pipeline& p, const Dr
         cb.buffer = it->second; // plan F4 Task 5: this scene's animated copy
     }
     cb.size = sizeof(MaterialCB);
+    // The mip bias of an upscaler is for the main pass: a shadow map has no lower resolution.
+    const auto sampler = [&](SamplerHandle s) { return &cache == &materialGroups_ ? gpu_->biased(s) : s; };
     std::map<std::string, Resource> res{{"Material", cb}};
     const char* names[5] = {"baseColor", "metallicRoughness", "normal", "occlusion", "emissive"};
     for (int s = 0; s < 5; ++s) {
         res[std::string(names[s]) + "Texture"] = m.textures[s];
-        res[std::string(names[s]) + "Sampler"] = m.samplers[s];
+        res[std::string(names[s]) + "Sampler"] = sampler(m.samplers[s]);
     }
     // Plan F6 Task 4: the LAYER / TRANS bindings (shaders/pbr/material_ext.hlsli), named for every key: group() binds
     // only the ones the pipeline's reflection lists.
@@ -2064,7 +2080,7 @@ Result<BindGroupHandle> ModelRenderer::materialGroup(const Pipeline& p, const Dr
         res[kExtTextureNames[s]] = m.extTextures[s];
     }
     for (uint32_t s = 0; s < kExtSamplers; ++s) {
-        res[kExtSamplerNames[s]] = m.extSamplers[s];
+        res[kExtSamplerNames[s]] = sampler(m.extSamplers[s]);
     }
     if (m.slotsCbuffer) { // plan F10 Task 14: material_slots.hlsli
         BufferBinding sb;
@@ -2073,7 +2089,7 @@ Result<BindGroupHandle> ModelRenderer::materialGroup(const Pipeline& p, const Dr
         res["MaterialSlots"] = sb;
         for (uint32_t u = 0; u < kMaterialUnits; ++u) {
             res[std::format("materialTex{}", u)] = m.packed.units[u].first;
-            res[std::format("materialSamp{}", u)] = m.packed.units[u].second;
+            res[std::format("materialSamp{}", u)] = sampler(m.packed.units[u].second);
         }
     }
     auto g = group(p, 2, res);

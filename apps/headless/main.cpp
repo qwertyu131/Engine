@@ -8,7 +8,7 @@
 //            [--light <spec>]... [--time <seconds>] [--frames <n>] [--time-step <seconds>] [--animations default|all|none|<i,j,...>]
 //            [--gltf-camera <index>] [--layer <spec>]... [--variant <name|index>] [--interact <script.json>]
 //            [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...
-//            [--dump-cvars <json>] [--no-validation] [--autodetect]
+//            [--dump-cvars <json>] [--no-validation] [--no-gpu-validation] [--autodetect]
 //
 // Backends:
 //   cpu     F0: `--scene builtin:test-pattern` (deterministic CPU pattern, see TestPattern.h).
@@ -19,6 +19,7 @@
 //   gles    F10: through engine/rhi, OpenGL ES 3.2 (tier 1) or 3.0 (tier 0) of the driver (ENG_RHI_GLES=ON), WebGL2 (tier 0)
 //           in the browser; GL errors are validation errors. The highest version of the driver, or --gles-version.
 //   webgpu  F10: through engine/rhi, native Dawn (ENG_RHI_WEBGPU=ON) or the browser; uncaptured errors are validation errors.
+//   metal   F13 (macOS): through engine/rhi, with the Metal API validation layer; an assertion of it is exit 4.
 // GPU scenes through the library facade (include/engine, spec K-D, plan F3 Task 4): builtin:triangle,
 // builtin:textured-cube, builtin:pbr-spheres, or a .gltf / .glb file (fit camera of its default scene, rest pose).
 // --adapter selects the adapter by index
@@ -48,7 +49,8 @@
 //          with the played animations: node transform and KHR_animation_pointer camera values; perspective with its
 //          aspectRatio when set and an infinite far plane for zfar 0, or orthographic) instead of the fit camera.
 //          Not an integer is a usage error; an index the asset does not have exits 2. Prints
-//          `[info] camera <index>: perspective|orthographic`.
+//          `[info] camera <index>: perspective|orthographic`. With --frames and --time-step each frame gets the camera of its
+//          own time (plan F9 Task 9); --bench keeps the one of --time.
 // --variant  (plan F6 Task 8) selects a KHR_materials_variants variant by name or index (Renderer::setMaterialVariant)
 //          before the first frame. A name or index the asset does not have exits 2
 //          `--variant: no variant <x> (have: <names>)`. Prints `[info] variant <index>: <name>`.
@@ -116,6 +118,9 @@
 //          exit 2 "--no-validation needs --bench"); prints `bench: validation off (diagnostic)`. Used only for the
 //          K-E absolute-target check and the shadow diagnosis; gate numbers and every golden run keep validation on
 //          (scripts/run_golden.py never passes it).
+// --no-gpu-validation  (plan F9 Task 9) d3d12 only, else exit 2: the debug layer stays on, without GPU-based validation
+//          (RendererDesc::gpuValidation = false). For scripts/upscaler_check.py: it would instrument the shaders of the SDK,
+//          which are not ours and take minutes to compile that way.
 // --autodetect  (plan F5 Task 6) runs Renderer::autoDetectScalability after the renderer is created (builtin:pbr-spheres
 //          in its own 1920 x 1080 target, 10 + 30 frames), prints `autodetect: level=<n> gpu_ms=<f> reason=<text>` and
 //          applies the level to every sg.* group at CVarSource::UserIni before anything is rendered (a --sg /
@@ -128,8 +133,12 @@
 #include "InteractScript.h"
 #include "TestPattern.h"
 
+#include "FromChars.h"
 #include "Image.h"
 #include "InstallPaths.h"
+#if defined(ENG_HEADLESS_METAL)
+#include "MetalValidation.h"
+#endif
 #include "Utf8.h"
 
 #include <engine/LayerSpec.h>
@@ -141,6 +150,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <format>
@@ -181,6 +191,7 @@ void printUsage(std::ostream& os) {
           "           [--variant <name|index>] [--interact <script.json>]\n"
           "           [--config-dir <dir>] [--user-dir <dir>] [--ini <file>]... [--sg <0..4>|<Group>=<0..4>]...\n"
           "           [--dump-cvars <json>] [--no-validation (with --bench only)] [--autodetect]\n"
+          "           [--no-gpu-validation (d3d12)]\n"
           "  headless --backend <gpu> --dump-caps <json> [--warp] [--adapter <index>] [--d3d11-feature-level ...]\n"
           "           [--gles-version 300|320]\n"
           "  headless --backend <gpu> --dump-cvars <json> [settings options]\n"
@@ -205,6 +216,7 @@ struct Options {
     std::optional<int> benchFrames;
     bool warp = false;
     bool noValidation = false; // --no-validation (plan F5 Task 5): bench-only diagnostic
+    bool noGpuValidation = false; // --no-gpu-validation (plan F9 Task 9)
     bool autodetect = false;   // --autodetect (plan F5 Task 6)
     int adapter = -1;
     std::string shaderDir;
@@ -286,7 +298,7 @@ std::optional<std::array<float, 3>> parseVec3(const std::string& s) {
         }
         const char* b = s.data() + pos;
         const char* e = s.data() + end;
-        const auto [p, ec] = std::from_chars(b, e, v[k]);
+        const auto [p, ec] = eng::compat::fromChars(b, e, v[k]);
         if (ec != std::errc() || p != e || !std::isfinite(v[k])) {
             return std::nullopt;
         }
@@ -297,7 +309,7 @@ std::optional<std::array<float, 3>> parseVec3(const std::string& s) {
 
 std::optional<float> parseFloat(const std::string& s) {
     float f = 0.0f;
-    const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), f);
+    const auto [p, ec] = eng::compat::fromChars(s.data(), s.data() + s.size(), f);
     if (ec != std::errc() || p != s.data() + s.size() || !std::isfinite(f)) {
         return std::nullopt;
     }
@@ -423,6 +435,10 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
             o.noValidation = true;
             continue;
         }
+        if (key == "--no-gpu-validation") { // flag, no value (plan F9 Task 9)
+            o.noGpuValidation = true;
+            continue;
+        }
         if (key == "--autodetect") { // flag, no value (plan F5 Task 6)
             o.autodetect = true;
             continue;
@@ -507,7 +523,7 @@ std::optional<Options> parseArgs(const std::vector<std::string>& args) {
             o.lights.push_back(*l);
         } else if (key == "--time" || key == "--time-step") {
             double t = 0.0;
-            const auto [p, ec] = std::from_chars(val.data(), val.data() + val.size(), t);
+            const auto [p, ec] = eng::compat::fromChars(val.data(), val.data() + val.size(), t);
             if (val.empty() || ec != std::errc() || p != val.data() + val.size() || !std::isfinite(t)) {
                 std::cerr << "headless: " << key << " must be a finite number (got '" << val << "')\n";
                 return std::nullopt;
@@ -684,6 +700,18 @@ std::string capsNote(const eng::rhi::DeviceCaps& c, const Options& o) {
         n = c.apiVersion + " device on '" + c.adapterName +
             "': the limits of the device, created with the default limits; formats and features by the specification and the "
             "features of the device.";
+    } else if (c.backend == eng::rhi::Backend::Metal) {
+        std::string machine;
+#if defined(ENG_HEADLESS_METAL)
+        if (c.adapterName == "Apple Paravirtual device") {
+            machine = std::string(" Apple Paravirtual device of a ") +
+                      (std::getenv("GITHUB_ACTIONS") ? "GitHub runner" : "virtual machine") + "; not Apple hardware.";
+        }
+#endif
+        n = "Metal device '" + c.adapterName + "' (" + c.apiVersion +
+            "): limits and format features are the entries of Apple's Metal Feature Set Tables for the families the device "
+            "reports; BC, 32-bit float filtering, sample counts and ray tracing are queried." +
+            machine;
     } else {
         n = "Vulkan physical device '" + c.adapterName + "' (API " + c.apiVersion +
             "): limits, formats and features the device SUPPORTS (vkGetPhysicalDevice*); the RHI enables "
@@ -831,6 +859,13 @@ int run(const std::vector<std::string>& args) {
         printUsage(std::cout);
         return kExitOk;
     }
+#if defined(ENG_HEADLESS_METAL) && !defined(NDEBUG)
+    // Debug builds only, not in the usage text (plan F13 Task 5): the negative test of the validation exit code.
+    if (args.size() == 2 && args[1] == "--metal-validation-selftest") {
+        eng::app::prepareMetalValidation(true);
+        return eng::app::metalValidationSelfTest();
+    }
+#endif
     auto opts = parseArgs(args);
     if (!opts) {
         printUsage(std::cerr);
@@ -861,6 +896,10 @@ int run(const std::vector<std::string>& args) {
     }
     if (opts->noValidation && !opts->benchFrames) {
         std::cerr << "headless: --no-validation needs --bench\n";
+        return kExitError;
+    }
+    if (opts->noGpuValidation && gpu != eng::rhi::Backend::D3D12) {
+        std::cerr << "headless: --no-gpu-validation needs --backend d3d12\n";
         return kExitError;
     }
     if (!gpu && opts->autodetect) {
@@ -922,6 +961,11 @@ int run(const std::vector<std::string>& args) {
         return kExitError;
     }
 
+#if defined(ENG_HEADLESS_METAL)
+    if (gpu == eng::rhi::Backend::Metal) { // before the first MTLDevice
+        eng::app::prepareMetalValidation(!opts->noValidation);
+    }
+#endif
     // GPU: everything through the facade (spec K-D, plan F3 Task 4).
     std::unique_ptr<eng::Renderer> renderer;
     eng::SceneHandle benchScene{}; // the scene rendered (plan F4 Task 7: --bench)
@@ -944,6 +988,7 @@ int run(const std::vector<std::string>& args) {
         rd.backend = *gpu;
         rd.warp = opts->warp;
         rd.validation = !opts->noValidation;
+        rd.gpuValidation = !opts->noGpuValidation;
         rd.adapterIndex = opts->adapter;
         rd.d3d11FeatureLevelCap = opts->d3d11FeatureLevel;
         rd.vulkanVersionCap = opts->vulkanVersion;
@@ -956,6 +1001,13 @@ int run(const std::vector<std::string>& args) {
         }
         rd.shaderDir = shaderDir;
         rd.assetDir = assetDir;
+        // Plan F9 Task 8: a Vulkan device is made with what the upscaler needs. The cvar registers in create(); applyCVars below
+        // reports a value that it rejects.
+        for (const std::string& kv : opts->cvars) {
+            if (kv.starts_with("r.Upscaler.Mode=")) {
+                (void)settings.registry().setOrDefer("r.Upscaler.Mode", kv.substr(kv.find('=') + 1), eng::CVarSource::CommandLine);
+            }
+        }
         auto r = eng::Renderer::create(rd);
         if (!r) {
             // Only device creation's exit 3 is "backend not available" (cmake/TestSkip.cmake skips on that text).
@@ -996,6 +1048,10 @@ int run(const std::vector<std::string>& args) {
                 return f.error().exitCode;
             }
             return kExitOk;
+        }
+        // Plan F9 Task 8: the same frame time for an upscaler in every run.
+        if (settings.find("r.Upscaler.FrameTimeMs")->source() == eng::CVarSource::Default) {
+            (void)settings.set("r.Upscaler.FrameTimeMs", "16.667", eng::CVarSource::Code);
         }
         auto asset = renderer->loadAsset(eng::golden::fromUtf8(opts->scene));
         if (!asset) {
@@ -1151,6 +1207,11 @@ int run(const std::vector<std::string>& args) {
                 l.time += dt;
             }
             (void)renderer->setAnimationLayers(benchScene, at); // validated at the first call (same values + dt)
+        }
+        if (opts->frames && opts->gltfCamera >= 0) { // plan F9 Task 9: a camera on a path; the index was checked above
+            if (auto cam = renderer->sceneCamera(benchScene, static_cast<uint32_t>(opts->gltfCamera)); cam) {
+                renderer->setCamera(*cam);
+            }
         }
     };
     double animMs = 0.0;
