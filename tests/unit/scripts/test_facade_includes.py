@@ -9,8 +9,8 @@ Mechanical check, two parts:
     RHI's pipeline, bind-group and command types (engine/rhi/RhiTypes.h, plan F7 Task 9) are internal: no app and no public
     header includes them;
   - CMake: the apps link engine::facade and no other engine:: target.
-  - apps/audio_lab is the program of the audio library and the viewer has an Audio tab (plan F17 Tasks 8 and 17): they may use
-    engine::audio and <engine/audio/...>, no other app may.
+  - apps/audio_lab is the program of the audio library, and the viewer and the Android app have an Audio part (plan F17 Tasks 8, 17
+    and 14): they may use engine::audio and <engine/audio/...>; so may apps/ios_smoke, and no other app.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 APPS = REPO / "apps"
-AUDIO_APPS = {"audio_lab", "viewer", "ios_smoke"}
+AUDIO_APPS = {"android", "audio_lab", "viewer", "ios_smoke"}
 AUDIO_HEADERS = REPO / "engine" / "audio" / "include"
 
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s*([<"])([^>"]+)[>"]', re.M)

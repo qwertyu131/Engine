@@ -9,7 +9,7 @@ name: android-emulator
 
 on:
   push:
-    branches: ['claude/f11-*', 'lane/f11-*', 'f11-*']
+    branches: ['claude/f11-*', 'lane/f11-*', 'f11-*', 'lane/f17-*']
     paths:
       - 'engine/**'
       - 'apps/**'
@@ -27,6 +27,7 @@ on:
       - 'scripts/run_golden.py'
       - 'scripts/ci/android_*'
       - 'tests/unit/scripts/test_android_*'
+      - 'tests/unit/audio/**'
       - '.github/workflows/android-emulator.yml'
   workflow_dispatch: # works only once this file is on the default branch
 
@@ -116,15 +117,16 @@ jobs:
         with: # saved by android.yml
           path: build/android-vulkan-x64/_deps
           key: android-deps-android-vulkan-x64-${{ hashFiles('cmake/Dependencies.cmake') }}
-      - name: headless and golden (Debug, loading the libraries of the system)
+      - name: headless, golden and the programs of the audio library (Debug, loading the libraries of the system)
         run: |
           for i in 1 2 3; do
             cmake --preset android-vulkan-x64 -DENG_REQUIRE_RHI_BACKENDS=vulkan -DENG_RHI_GLES=ON && break
             [ "$i" -lt 3 ] || exit 1; sleep $((i * 60))
           done
-          cmake --build --preset android-vulkan-x64 --config Debug --target headless golden
+          cmake --build --preset android-vulkan-x64 --config Debug --target headless golden audio_unit_tests audio_lab
           bin="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          cd build && files="android-probe/android_probe android-vulkan-x64/apps/headless/Debug/headless android-vulkan-x64/tools/golden/Debug/golden"
+          cd build && files="android-probe/android_probe android-vulkan-x64/apps/headless/Debug/headless android-vulkan-x64/tools/golden/Debug/golden
+            android-vulkan-x64/tests/unit/audio/Debug/audio_unit_tests android-vulkan-x64/apps/audio_lab/Debug/audio_lab"
           "$bin/llvm-strip" --strip-debug $files
           "$bin/llvm-readelf" -dW $files | grep -E 'File:|NEEDED'
           tar -czf ../programs.tar.gz $files && ls -l $files
@@ -252,6 +254,28 @@ jobs:
           bash scripts/ci/android_emulator.sh stop || true
           sleep 10
           bash scripts/ci/android_emulator.sh start 35
+      - name: The audio library (plan F17 Task 14)
+        # The tests hold no hardware backend. audio_lab opens AAudio's default output and plays nothing; the emulator has no sound
+        # and no microphone of the host (scripts/ci/android_emulator.sh), and no step opens a microphone.
+        run: |
+          code=0
+          python3 scripts/android_run.py --timeout 1200 --push tests/assets/f17 --env ENG_AUDIO_NO_HARDWARE=1 -- \
+            build/android-vulkan-x64/tests/unit/audio/Debug/audio_unit_tests '--test-suite=audio.*' --test-suite-exclude=audio.sanitizer \
+            --no-version=true > audio.txt 2>&1 || code=$?
+          cat audio.txt
+          lab() { echo "audio_lab $*"; python3 scripts/android_run.py --timeout 60 -- build/android-vulkan-x64/apps/audio_lab/Debug/audio_lab "$@"; }
+          { lab --list-devices && lab --mic-status; } > audio-lab.txt 2>&1 || code=$?
+          cat audio-lab.txt
+          grep -q 'aaudio:00' audio-lab.txt || code=1
+          python3 - "$code" <<'EOF'
+          import sys
+          sys.path.insert(0, "scripts/ci")
+          import android_app
+          tests = open("audio.txt", encoding="utf-8", errors="replace").read()
+          android_app.annotate("error" if sys.argv[1] != "0" else "notice", "audio library on Android",
+                               (tests if "FAILURE" in tests or len(tests) < 900 else tests[-900:]) + open("audio-lab.txt").read())
+          EOF
+          exit "$code"
       - name: The app with the validation layer
         run: >-
           python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/validation --options validation
@@ -345,6 +369,8 @@ jobs:
             caps-gles.json
             android-smoke
             android-app
+            audio.txt
+            audio-lab.txt
             emulator.log
           if-no-files-found: warn
 

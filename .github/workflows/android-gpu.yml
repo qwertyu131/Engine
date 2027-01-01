@@ -8,7 +8,7 @@ name: android-gpu
 
 on:
   push:
-    branches: ['claude/f11-*', 'lane/f11-*', 'f11-*']
+    branches: ['claude/f11-*', 'lane/f11-*', 'f11-*', 'lane/f17-*']
   workflow_dispatch: # works only once this file is on the default branch
 
 permissions:

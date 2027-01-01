@@ -8,6 +8,7 @@
 #ifndef __EMSCRIPTEN__ // the browser has a backend of its own: tests/web/audio
 #include "audio/system/MaBackend.h"
 #include "audio/system/Permission.h"
+#include "audio/system/PermissionAndroid.h"
 #endif
 #include "core/CVar.h"
 
@@ -832,7 +833,9 @@ TEST_CASE("the state of the microphone permission: asks nobody, opens nothing") 
     REQUIRE(permission);
     const MicPermission state = permission->state();
     CHECK(state != MicPermission::NotAsked); // Windows has no prompt for desktop programs: openCapture must stay possible
-#ifdef __linux__
+#if defined(__ANDROID__)
+    CHECK(state == MicPermission::Unknown); // only an Activity can be asked
+#elif defined(__linux__)
     CHECK(state == MicPermission::NotRequired); // this one is the same everywhere
 #endif
 #ifdef __APPLE__
@@ -1162,6 +1165,76 @@ TEST_CASE("miniaudio Null: the permission is withdrawn while the microphone is o
         CHECK(events.size() == 1); // once
         CHECK(permission.requests == 0);
     }
+}
+
+// AAudio tells a microphone that was moved to another one only by a notification, when it runs already (plan F17 Task 14).
+TEST_CASE("miniaudio Null: a microphone that became another one is lost, an output that moved goes on") {
+    const BlockHardware open("");
+    auto created = createSystemBackend({});
+    REQUIRE(created);
+    IBackend& backend = **created;
+    std::vector<BackendEvent> events;
+    Pulled pulled, heard;
+    usePermission(backend, std::make_unique<ScriptedPermission>());
+    REQUIRE(backend.openOutput(outputInto(pulled)));
+    REQUIRE(backend.openCapture(captureInto(heard)));
+    backend.poll(0, events);
+    REQUIRE(events.size() == 1); // CaptureStarted
+    events.clear();
+    for (const DeviceKind kind : {DeviceKind::Output, DeviceKind::Input}) {
+        ma_device_notification moved{};
+        moved.pDevice = openDevice(backend, kind);
+        moved.type = ma_device_notification_type_rerouted;
+        moved.pDevice->onNotification(&moved);
+    }
+    backend.poll(0, events);
+    REQUIRE(events.size() == 2);
+    CHECK(events[0].type == BackendEvent::Type::OutputRerouted);
+    CHECK_FALSE(events[0].text.empty());
+    CHECK(events[1].type == BackendEvent::Type::CaptureStopped);
+    CHECK(events[1].failure == CaptureFailure::DeviceLost);
+    CHECK(openDevice(backend, DeviceKind::Output) != nullptr);
+    CHECK(openDevice(backend, DeviceKind::Input) == nullptr);
+}
+
+// The question of Android stays on the screen for as long as the user likes, also after an earlier refusal.
+TEST_CASE("miniaudio Null: the answer of Android is one event, and only when it is there") {
+    struct System final : AndroidSystem {
+        bool granted() override { return allowed; }
+        bool refusedBefore() override { return true; }
+        bool ask() override { return true; }
+        bool allowed = false;
+    };
+    const BlockHardware open("");
+    auto created = createSystemBackend({});
+    REQUIRE(created);
+    auto owned = std::make_unique<System>();
+    System& system = *owned;
+    AndroidPermission::result(1); // forgets the answer of another test
+    usePermission(**created, std::make_unique<AndroidPermission>(std::move(owned)));
+    auto audio = createWithBackend({.bufferMs = 5}, std::move(*created));
+    REQUIRE(audio);
+    CHECK((*audio)->microphonePermission() == MicPermission::Denied);
+    const auto refused = (*audio)->openCapture();
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().message.starts_with("microphone: access denied by the system"));
+    (*audio)->requestMicrophone();
+    for (int i = 0; i < 5; ++i) {
+        (*audio)->update(1);
+    }
+    CHECK(countEvents((*audio)->takeEvents(), EventType::MicPermissionChanged) == 0);
+    const auto early = (*audio)->openCapture();
+    REQUIRE_FALSE(early);
+    CHECK(early.error().message == "microphone: permission was not asked; call requestMicrophone() first");
+    SUBCASE("yes") {
+        system.allowed = true;
+        AndroidPermission::result(1);
+    }
+    SUBCASE("no") { AndroidPermission::result(0); }
+    (*audio)->update(1);
+    (*audio)->update(1);
+    CHECK(countEvents((*audio)->takeEvents(), EventType::MicPermissionChanged) == 1);
+    CHECK((*audio)->microphonePermission() == (system.allowed ? MicPermission::Granted : MicPermission::Denied));
 }
 
 TEST_CASE("miniaudio Null: a request without a usage description has an answer") {

@@ -9,7 +9,7 @@ name: android
 
 on:
   push:
-    branches: ['claude/f11-*', 'lane/f11-*', 'f11-*']
+    branches: ['claude/f11-*', 'lane/f11-*', 'f11-*', 'lane/f17-*']
     paths:
       - 'engine/**'
       - 'apps/**'

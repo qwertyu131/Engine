@@ -37,7 +37,13 @@
       "inherits": "base",
       "generator": "Ninja Multi-Config",
       "toolchainFile": "$env{ANDROID_NDK_ROOT}/build/cmake/android.toolchain.cmake",
-      "cacheVariables": { "ANDROID_PLATFORM": "android-29", "ANDROID_STL": "c++_static" }
+      "cacheVariables": {
+        "ANDROID_PLATFORM": "android-29",
+        "ANDROID_STL": "c++_static",
+        "ENG_AUDIO": "ON",
+        "ENG_AUDIO_HRTF": "ON",
+        "ENG_AUDIO_VOICE": "ON"
+      }
     },
     {
       "name": "android-vulkan",

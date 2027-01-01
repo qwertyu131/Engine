@@ -13,6 +13,7 @@ add_executable(audio_unit_tests
     test_scene_audio.cpp   # audio.scene           Task 5
     test_capture.cpp       # audio.capture         Task 6
     test_device.cpp        # audio.device          Task 7
+    test_android.cpp       # the same              Task 14
     test_cvars.cpp         # audio.cvars           Task 8
     test_system.cpp        # audio.e2e.system      Task 8
     test_sanitizer.cpp)    # audio.sanitizer       Task 11
@@ -24,7 +25,11 @@ if(ENG_AUDIO_HRTF AND NOT EMSCRIPTEN)
 endif()
 target_include_directories(audio_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/apps/audio_lab") # Microphone.h
 target_link_libraries(audio_unit_tests PRIVATE engine_audio_test doctest::doctest)
-target_compile_definitions(audio_unit_tests PRIVATE ENG_TEST_F17_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f17")
+if(ANDROID) # they run on a phone too, from the same directory there (scripts/android_run.py)
+    target_compile_definitions(audio_unit_tests PRIVATE ENG_TEST_F17_ASSETS="tests/assets/f17")
+else()
+    target_compile_definitions(audio_unit_tests PRIVATE ENG_TEST_F17_ASSETS="${PROJECT_SOURCE_DIR}/tests/assets/f17")
+endif()
 if(ENG_AUDIO_OPUS)
     target_compile_definitions(audio_unit_tests PRIVATE ENG_AUDIO_OPUS=1)
 endif()
@@ -48,6 +53,9 @@ endif()
 # name. tests/unit/scripts/test_audio_isolation.py tries the pattern on lines of all kinds.
 foreach(suite IN LISTS ENG_AUDIO_SUITES)
     add_test(NAME unit.audio.${suite} COMMAND audio_unit_tests --test-suite=audio.${suite} --no-version=true)
+    if(ANDROID) # for the relative path above
+        set_tests_properties(unit.audio.${suite} PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    endif()
     set_tests_properties(unit.audio.${suite} PROPERTIES
         ENVIRONMENT "ENG_AUDIO_NO_HARDWARE=1"
         FAIL_REGULAR_EXPRESSION "test cases: +0 \\|;(ERROR|WARNING|FATAL): [A-Za-z]+Sanitizer: ;runtime error: ;SUMMARY: UndefinedBehaviorSanitizer")

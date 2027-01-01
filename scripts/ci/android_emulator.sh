@@ -35,6 +35,7 @@ start)
   echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
   sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
   "$sdk/emulator/emulator" -accel-check
+  "$sdk/emulator/emulator" -help-allow-host-audio # the microphone of this machine: off without this option, which is not used
   mkdir -p "$ANDROID_AVD_HOME"
   echo no | "$tools/avdmanager" create avd --force --name eng --package "$image" > /dev/null
   nohup "$sdk/emulator/emulator" -avd eng -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -camera-back none \
