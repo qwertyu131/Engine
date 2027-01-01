@@ -59,7 +59,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/${{ matrix.preset }}/_deps
-          key: android-deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: android-sources-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake') }}
       - name: Configure
         # 3 tries: FetchContent downloads pinned headers from raw.githubusercontent.com, which answers 503 at times.
         run: |
@@ -73,7 +73,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/${{ matrix.preset }}/_deps
-          key: android-deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: android-sources-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake') }}
       - name: Build (Debug)
         shell: bash
         run: cmake --build --preset ${{ matrix.preset }} --config Debug -- -k 0 2>&1 | tee build.log # -k 0: every error in one run

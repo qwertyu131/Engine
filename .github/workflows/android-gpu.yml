@@ -120,9 +120,9 @@ jobs:
           name: android-gpu-shaders
       - name: Cached dependency sources
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: # the one of Vulkan is also saved by android.yml
+        with: # not the key of android.yml: CMake writes the path of this tree into it, and another path cannot use it
           path: ${{ env.BUILD }}/_deps
-          key: android-deps-${{ env.PRESET }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: android-gpu-sources-${{ env.PRESET }}-${{ hashFiles('cmake/Dependencies.cmake') }}
       - name: Build (Debug)
         shell: bash
         working-directory: ${{ env.ROOT }}/repo
