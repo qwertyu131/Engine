@@ -2,6 +2,7 @@
 # Words (decision M1): COMPILED, PASS (paravirtual, CI), NOT VERIFIED (hardware). The hosted arm64 runners have an
 # "Apple Paravirtual device"; a green job here is no proof for a physical Mac, iPhone or iPad.
 # "The job was not acquired by Runner of type hosted" = no Mac was free within 15 minutes: the job is NOT RUN; push again.
+# A commit that changes documents only, or an empty one, does not start it again: a file of `paths` has to change.
 # It runs for main, the phase branches (f*) and the lanes (lane/**) of every phase, when a file of `paths` changed. All golden
 # cases run on main and on lane/f13-gate-* only. A marker [skip ci] in the last commit's message starts nothing. docs/metal.md.
 name: metal
