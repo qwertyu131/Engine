@@ -5,6 +5,7 @@
 #if defined(ENG_RHI_HAS_GLES)
 #include "RhiTestEnv.h"
 #include "rhi/gles/GlesContext.h"
+#include "rhi/gles/GlesContextEgl.h"
 #include "rhi/gles/GlesTesting.h"
 
 #include <doctest/doctest.h>
@@ -36,12 +37,6 @@
 
 using namespace eng::rhi;
 using eng::rhi::test::currentBackend;
-
-#if defined(__ANDROID__)
-namespace eng::rhi::gles {
-Error eglFailure(int exitCode, const char* call, int code); // GlesContextEgl.cpp
-}
-#endif
 
 namespace {
 
@@ -333,6 +328,27 @@ TEST_CASE("gles: debug output is GL_KHR_debug or the core of OpenGL ES 3.2; a fu
     const Error none = noDebugOutput();
     CHECK(none.exitCode == kExitValidation);
     CHECK(none.message == "validation layer not available: neither GL_KHR_debug nor the debug output of OpenGL ES 3.2");
+}
+
+TEST_CASE("gles: the attributes of an EGL context") {
+    using Lists = std::vector<std::vector<int>>;
+    constexpr int kMajor = 0x3098, kMinor = 0x30FB, kEnd = 0x3038; // EGL_CONTEXT_MAJOR_VERSION = EGL_CONTEXT_CLIENT_VERSION
+    const GlesContextDesc plain{.versionCap = 0, .debug = false}, debug{.versionCap = 0, .debug = true};
+    const GlesContextDesc capped{.versionCap = 310, .debug = false};
+    const std::string khr = "EGL_KHR_image EGL_KHR_create_context EGL_KHR_gl_colorspace";
+    const Lists versions{{kMajor, 3, kMinor, 2, kEnd}, {kMajor, 3, kMinor, 1, kEnd}, {kMajor, 3, kMinor, 0, kEnd}};
+    CHECK(gles::eglContextAttempts(plain, true, "") == versions);
+    CHECK(gles::eglContextAttempts(plain, false, khr) == versions);
+    CHECK(gles::eglContextAttempts(capped, true, "") == Lists(versions.begin() + 1, versions.end()));
+    CHECK(gles::eglContextAttempts(debug, true, khr).front() == std::vector<int>{kMajor, 3, kMinor, 2, 0x31B0, 1, kEnd}); // _OPENGL_DEBUG
+    CHECK(gles::eglContextAttempts(debug, false, khr).front() == std::vector<int>{kMajor, 3, kMinor, 2, 0x30FC, 1, kEnd}); // _FLAGS_KHR
+    CHECK(gles::eglContextAttempts(plain, true, "EGL_EXT_create_context_robustness").back() ==
+          std::vector<int>{kMajor, 3, kMinor, 0, 0x3138, 0x31BF, kEnd});
+    // EGL 1.4 alone knows no other attribute than the client version, and the driver gives the highest 3.x that it has.
+    const Lists client{{kMajor, 3, kEnd}};
+    CHECK(gles::eglContextAttempts(plain, false, "") == client);
+    CHECK(gles::eglContextAttempts(debug, false, "EGL_KHR_create_context_no_error EGL_EXT_create_context_robustness") == client);
+    CHECK(gles::eglContextAttempts(capped, false, "EGL_KHR_image") == client);
 }
 
 } // TEST_SUITE

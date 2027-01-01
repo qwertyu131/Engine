@@ -1,7 +1,7 @@
 // OpenGL ES on Android: EGL (plan F11 Task 9). The context outlives its windows: the system takes the window of an app away whenever
 // the app is not on the screen, and gives a new one later. Without a window it is current without a surface, or on a 1 x 1 pbuffer
 // where the driver has no EGL_KHR_surfaceless_context.
-#include "GlesContext.h"
+#include "GlesContextEgl.h"
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -18,8 +18,14 @@ namespace eng::rhi {
 
 namespace gles {
 
-// The error of an EGL call by its name. EGL_CONTEXT_LOST: the device is lost (exit 5), whatever the call was.
-Error eglFailure(int exitCode, const char* call, EGLint code) {
+static_assert(egl::kNone == EGL_NONE && egl::kContextClientVersion == EGL_CONTEXT_CLIENT_VERSION);
+static_assert(egl::kContextClientVersion == EGL_CONTEXT_MAJOR_VERSION && egl::kContextMinorVersion == EGL_CONTEXT_MINOR_VERSION);
+static_assert(egl::kContextFlags == EGL_CONTEXT_FLAGS_KHR && egl::kContextFlagDebug == EGL_CONTEXT_OPENGL_DEBUG_BIT_KHR);
+static_assert(egl::kContextDebug == EGL_CONTEXT_OPENGL_DEBUG);
+static_assert(egl::kResetStrategy == EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT);
+static_assert(egl::kLoseContextOnReset == EGL_LOSE_CONTEXT_ON_RESET_EXT);
+
+Error eglFailure(int exitCode, const char* call, int code) {
     static constexpr const char* kNames[] = {
         "EGL_SUCCESS",       "EGL_NOT_INITIALIZED", "EGL_BAD_ACCESS",        "EGL_BAD_ALLOC",         "EGL_BAD_ATTRIBUTE",
         "EGL_BAD_CONFIG",    "EGL_BAD_CONTEXT",     "EGL_BAD_CURRENT_SURFACE", "EGL_BAD_DISPLAY",     "EGL_BAD_MATCH",
@@ -58,9 +64,8 @@ public:
             return std::unexpected(lastError(kExitNoBackend, "eglInitialize"));
         }
         const char* const list = eglQueryString(display_, EGL_EXTENSIONS);
-        const std::string extensions = " " + std::string(list ? list : "") + " ";
-        const auto has = [&](const char* name) { return extensions.find(" " + std::string(name) + " ") != std::string::npos; };
-        srgbWindows_ = has("EGL_KHR_gl_colorspace");
+        const std::string extensions = list ? list : "";
+        srgbWindows_ = gles::eglHasExtension(extensions, "EGL_KHR_gl_colorspace");
         // One config for every surface, so that the context fits each of them. The engine draws into its own targets: no depth here.
         const EGLint wanted[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
                                  EGL_RED_SIZE,        8,                  EGL_GREEN_SIZE,   8,
@@ -75,29 +80,16 @@ public:
         }
         eglBindAPI(EGL_OPENGL_ES_API);
 
-        const bool egl15 = major > 1 || minor >= 5;
-        const bool robust = has("EGL_EXT_create_context_robustness"); // a lost device is reported, not a crash
-        for (const int version : {320, 310, 300}) {
-            if (context_ != EGL_NO_CONTEXT || (desc.versionCap != 0 && version > desc.versionCap)) {
-                continue;
-            }
-            std::vector<EGLint> attributes{EGL_CONTEXT_MAJOR_VERSION, version / 100, EGL_CONTEXT_MINOR_VERSION, version / 10 % 10};
-            if (robust) {
-                attributes.insert(attributes.end(),
-                                  {EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT, EGL_LOSE_CONTEXT_ON_RESET_EXT});
-            }
-            if (desc.debug && egl15) {
-                attributes.insert(attributes.end(), {EGL_CONTEXT_OPENGL_DEBUG, EGL_TRUE});
-            } else if (desc.debug && has("EGL_KHR_create_context")) {
-                attributes.insert(attributes.end(), {EGL_CONTEXT_FLAGS_KHR, EGL_CONTEXT_OPENGL_DEBUG_BIT_KHR});
-            }
-            attributes.push_back(EGL_NONE);
+        for (const std::vector<EGLint>& attributes : gles::eglContextAttempts(desc, major > 1 || minor >= 5, extensions)) {
             context_ = eglCreateContext(display_, config_, EGL_NO_CONTEXT, attributes.data());
+            if (context_ != EGL_NO_CONTEXT) {
+                break;
+            }
         }
         if (context_ == EGL_NO_CONTEXT) {
             return std::unexpected(lastError(kExitNoBackend, "eglCreateContext"));
         }
-        if (!has("EGL_KHR_surfaceless_context")) {
+        if (!gles::eglHasExtension(extensions, "EGL_KHR_surfaceless_context")) {
             const EGLint size[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
             pbuffer_ = eglCreatePbufferSurface(display_, config_, size);
             if (pbuffer_ == EGL_NO_SURFACE) {
