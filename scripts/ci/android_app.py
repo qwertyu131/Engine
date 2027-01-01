@@ -282,12 +282,19 @@ class Phone:
             last = now
         return self.picture(name)
 
-    def fingers(self, paths):
+    def double_tap(self, x, y):
+        """Two taps within 0.2 s, x and y in 0..1 of the screen. Two `input tap` start a program each, which can take longer than the
+        time between the taps of a double tap."""
+        tap = [[(x, y)] * 2]
+        self.fingers(tap, tap)
+
+    def fingers(self, *strokes):
+        """Each stroke is the paths of its fingers, as for finger_frames()."""
         listing = self.sh("getevent -p")
         device, axes = touch_device(listing)
-        print(f"two fingers on {device}, axes {axes}; names: {re.findall(r'name: +(.*)', listing)}")
+        print(f"fingers on {device}, axes {axes}; names: {re.findall(r'name: +(.*)', listing)}")
         with tempfile.TemporaryDirectory() as tmp:
-            frames = finger_frames(paths, axes)
+            frames = [f for paths in strokes for f in finger_frames(paths, axes)]
             names = []
             for i, f in enumerate(frames):
                 (Path(tmp) / f"touch{i:03}").write_bytes(f)
@@ -455,7 +462,7 @@ def check_touch(phone, o):
     turned = phone.still("turned")
     phone.fingers([[(0.5, 0.45 - 0.01 * i) for i in range(12)], [(0.5, 0.55 + 0.01 * i) for i in range(12)]])
     zoomed = phone.still("zoomed")
-    phone.sh(f"input tap {w // 2} {y} ; input tap {w // 2} {y}")
+    phone.double_tap(0.5, 0.5)
     back = phone.still("double-tap")
     if changed(start, turned) < 0.05:
         raise Failed(f"the finger changed only {changed(start, turned):.1%} of the picture")
@@ -501,7 +508,7 @@ def check_panel(phone, o):
     phone.sh(f"input swipe {iw // 4} {ih // 2} {iw * 3 // 4} {ih // 2} 400")
     if (share := changed(crop(after, 0, 0, iw, ih), crop(phone.still("panel-turned"), 0, 0, iw, ih))) < 0.05:
         raise Failed(f"with the panel open the finger changed only {share:.1%} of the image")
-    phone.sh(f"input tap {iw // 2} {ih // 2} ; input tap {iw // 2} {ih // 2}")
+    phone.double_tap(iw / 2 / before[0], ih / 2 / before[1])
     phone.section("Asset")
     phone.panel(False)
     d = difference(before, phone.still("panel-closed-again"))

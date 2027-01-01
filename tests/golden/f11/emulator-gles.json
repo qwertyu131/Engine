@@ -1,5 +1,5 @@
 {
-  "comment": "The OpenGL ES golden cases that are over their bound on the Android emulator (ANGLE on Mesa lavapipe) for a measured cause (plan F11 Task 10). scripts/ci/android_golden.py --backend gles-es300 / gles-es320 lets such a case pass only up to maxFlip (the measured mean FLIP, rounded up). ignoreOneStep instead: the whole difference is rounding, so the case keeps its threshold, and the mean FLIP without one-step differences is held against it, as in tests/golden/f12/lavapipe.json. A listed case that passes fails the run.",
+  "comment": "The OpenGL ES golden cases that are over their bound on the Android emulator (ANGLE on Mesa lavapipe) for a measured cause (plan F11 Task 10). scripts/ci/android_golden.py --backend gles-es300 / gles-es320 lets such a case pass only up to maxFlip (the measured mean FLIP, rounded up), with probed colours up to probeTol. ignoreOneStep instead: the whole difference is rounding, so the case keeps its threshold, and the mean FLIP without one-step differences is held against it, as in tests/golden/f12/lavapipe.json. A listed case that passes fails the run.",
   "known": {
     "Animated.t1.gles": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
@@ -18,6 +18,10 @@
       "ignoreOneStep": true
     },
     "Depths.gles": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
+    "Depths.gles.cpu": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "ignoreOneStep": true
     },
@@ -69,6 +73,10 @@
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "ignoreOneStep": true
     },
+    "Scales.gles.cpu": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
     "ShGrid.gles": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "ignoreOneStep": true
@@ -89,12 +97,20 @@
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "ignoreOneStep": true
     },
+    "SplatsInMesh.gles": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
     "TransmissionTest.q0.gles": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up. Without the differences of one step 0.0047 of 0.0108 are left; OpenGL ES 3.2 on an NVIDIA GPU has 0.00480 against the same image.",
       "ignoreOneStep": true
     },
     "bloom.q1.EmissiveStrengthTest.gles": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up. Without the differences of one step 0.0033 of 0.0132 are left; OpenGL ES 3.2 on an NVIDIA GPU has 0.00000 against the same image.",
+      "ignoreOneStep": true
+    },
+    "bloom.q3.EmissiveStrengthTest.gles": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up; without the differences of one step the case is within its threshold.",
       "ignoreOneStep": true
     },
     "close_splat.gles": {
@@ -120,6 +136,10 @@
     "cloud_glass_cloud.gles_vs_d3d11": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "ignoreOneStep": true
+    },
+    "ini.shadow_low.gles": {
+      "cause": "The driver, not the engine: the anisotropic filter of llvmpipe, and its rounding of n + 0.5 up. Run 53076359989: Vulkan on the same emulator draws the same frame (mean FLIP 0.00015 between the two); with r.Texture.MaxAnisotropy=1 the probed pixels of sg.all.3 are within 1 of the NVIDIA GPU's, and 15 instead of 82 of 2160 sampled values differ from it by more than 3. OpenGL ES 3.2 on an NVIDIA GPU has 0.00001 against the reference.",
+      "maxFlip": 0.0223
     },
     "instanced.gles": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
@@ -193,6 +213,10 @@
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "ignoreOneStep": true
     },
+    "sg.0.gles": {
+      "cause": "The driver, not the engine: the anisotropic filter of llvmpipe, and its rounding of n + 0.5 up. Run 53076359989: Vulkan on the same emulator draws the same frame (mean FLIP 0.00010 between the two); with r.Texture.MaxAnisotropy=1 the probed pixels of sg.all.3 are within 1 of the NVIDIA GPU's, and 15 instead of 82 of 2160 sampled values differ from it by more than 3. OpenGL ES 3.2 on an NVIDIA GPU has 0.00008 against the reference.",
+      "maxFlip": 0.0217
+    },
     "sg.1.gles": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up. Without the differences of one step 0.0053 of 0.0147 are left; OpenGL ES 3.2 on an NVIDIA GPU has 0.00030 against the same image.",
       "ignoreOneStep": true
@@ -209,9 +233,39 @@
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up. Without the differences of one step 0.0079 of 0.0167 are left; OpenGL ES 3.2 on an NVIDIA GPU has 0.00051 against the same image.",
       "ignoreOneStep": true
     },
+    "sg.AntiAliasingQuality0.gles": {
+      "cause": "The driver, not the engine: the anisotropic filter of llvmpipe, and its rounding of n + 0.5 up. Run 53076359989: Vulkan on the same emulator draws the same frame (mean FLIP 0.00018 between the two); with r.Texture.MaxAnisotropy=1 the probed pixels of sg.all.3 are within 1 of the NVIDIA GPU's, and 15 instead of 82 of 2160 sampled values differ from it by more than 3. OpenGL ES 3.2 on an NVIDIA GPU has 0.00004 against the reference.",
+      "maxFlip": 0.0219
+    },
+    "sg.EffectsQuality0.gles": {
+      "cause": "The driver, not the engine: the anisotropic filter of llvmpipe, and its rounding of n + 0.5 up. Run 53076359989: Vulkan on the same emulator draws the same frame (mean FLIP 0.00018 between the two); with r.Texture.MaxAnisotropy=1 the probed pixels of sg.all.3 are within 1 of the NVIDIA GPU's, and 15 instead of 82 of 2160 sampled values differ from it by more than 3. OpenGL ES 3.2 on an NVIDIA GPU has 0.00004 against the reference.",
+      "maxFlip": 0.0219
+    },
+    "sg.PostProcessQuality0.gles": {
+      "cause": "The driver, not the engine: the anisotropic filter of llvmpipe, and its rounding of n + 0.5 up. Run 53076359989: Vulkan on the same emulator draws the same frame (mean FLIP 0.00018 between the two); with r.Texture.MaxAnisotropy=1 the probed pixels of sg.all.3 are within 1 of the NVIDIA GPU's, and 15 instead of 82 of 2160 sampled values differ from it by more than 3. OpenGL ES 3.2 on an NVIDIA GPU has 0.00004 against the reference.",
+      "maxFlip": 0.0219
+    },
+    "sg.ResolutionQuality0.gles": {
+      "cause": "The driver, not the engine: the anisotropic filter of llvmpipe, and its rounding of n + 0.5 up. Run 53076359989: Vulkan on the same emulator draws the same frame (mean FLIP 0.00018 between the two); with r.Texture.MaxAnisotropy=1 the probed pixels of sg.all.3 are within 1 of the NVIDIA GPU's, and 15 instead of 82 of 2160 sampled values differ from it by more than 3. OpenGL ES 3.2 on an NVIDIA GPU has 0.00004 against the reference.",
+      "maxFlip": 0.0219
+    },
+    "sg.ShadowQuality0.gles": {
+      "cause": "The driver, not the engine: the anisotropic filter of llvmpipe, and its rounding of n + 0.5 up. Run 53076359989: Vulkan on the same emulator draws the same frame (mean FLIP 0.00015 between the two); with r.Texture.MaxAnisotropy=1 the probed pixels of sg.all.3 are within 1 of the NVIDIA GPU's, and 15 instead of 82 of 2160 sampled values differ from it by more than 3. OpenGL ES 3.2 on an NVIDIA GPU has 0.00001 against the reference.",
+      "maxFlip": 0.0223,
+      "probeTol": 5
+    },
+    "sg.TextureQuality0.gles": {
+      "cause": "The driver, not the engine: the anisotropic filter of llvmpipe, and its rounding of n + 0.5 up. Run 53076359989: Vulkan on the same emulator draws the same frame (mean FLIP 0.00017 between the two); with r.Texture.MaxAnisotropy=1 the probed pixels of sg.all.3 are within 1 of the NVIDIA GPU's, and 15 instead of 82 of 2160 sampled values differ from it by more than 3. OpenGL ES 3.2 on an NVIDIA GPU has 0.00004 against the reference.",
+      "maxFlip": 0.0196
+    },
     "sg.all.2.gles": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up. Without the differences of one step 0.0149 of 0.0206 are left; OpenGL ES 3.2 on an NVIDIA GPU has 0.00001 against the same image.",
       "ignoreOneStep": true
+    },
+    "sg.all.3.gles": {
+      "cause": "The driver, not the engine: the anisotropic filter of llvmpipe, and its rounding of n + 0.5 up. Run 53076359989: Vulkan on the same emulator draws the same frame (mean FLIP 0.00018 between the two); with r.Texture.MaxAnisotropy=1 the probed pixels of sg.all.3 are within 1 of the NVIDIA GPU's, and 15 instead of 82 of 2160 sampled values differ from it by more than 3. OpenGL ES 3.2 on an NVIDIA GPU has 0.00004 against the reference.",
+      "maxFlip": 0.0219,
+      "probeTol": 4
     },
     "sg.all.4.gles": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up. Without the differences of one step 0.0158 of 0.0218 are left; OpenGL ES 3.2 on an NVIDIA GPU has 0.00004 against the same image.",
@@ -222,6 +276,10 @@
       "ignoreOneStep": true
     },
     "sh1.gles.cpu": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
+    "sh2.gles": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "ignoreOneStep": true
     },
@@ -261,7 +319,15 @@
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up. Without the differences of one step 0.0025 of 0.0102 are left; OpenGL ES 3.2 on an NVIDIA GPU has 0.00001 against the same image.",
       "ignoreOneStep": true
     },
+    "splat.glass.on.gles": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up; without the differences of one step the case is within its threshold.",
+      "ignoreOneStep": true
+    },
     "srgb_and_lin.gles": {
+      "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
+      "ignoreOneStep": true
+    },
+    "srgb_and_lin.gles.cpu": {
       "cause": "The driver, not the engine: llvmpipe rounds a channel value of n + 0.5 up, so a 0.5 clear colour is 128 and not 127 (most pixels are 1/255 off).",
       "ignoreOneStep": true
     },

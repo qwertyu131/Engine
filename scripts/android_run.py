@@ -96,8 +96,8 @@ class Device:
         exe = device_path(program)
         for p in pull:
             Path(p).unlink(missing_ok=True)
-            d = shlex.quote(device_path(p))
-            self.call("shell", f"mkdir -p $(dirname {d}) && rm -f {d}")
+            d = device_path(p)
+            self.call("shell", f"mkdir -p {shlex.quote(d.rpartition('/')[0])} && rm -f {shlex.quote(d)}")
         if sync:
             d = shlex.quote(device_path(sync))
             self.call("shell", f"rm -rf {d} && mkdir -p {d}")

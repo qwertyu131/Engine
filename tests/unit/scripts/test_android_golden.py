@@ -121,6 +121,14 @@ class VerdictTest(unittest.TestCase):
                 self.assertEqual(counts, {"FAIL": 1})
                 self.assertEqual(len(problems), 1)
 
+    def test_known_with_a_wider_tolerance_of_its_probes(self):
+        entry = {"cause": "c", "maxFlip": 0.07, "probeTol": 4}
+        probe = {"pass": False, "rgba": [125, 113, 96, 255], "got": [121, 110, 92, 255], "tol": 2}
+        self.assertEqual(self.verdict(entry, probes=[probe]), ({"KNOWN": 1}, []))
+        for other in ({**probe, "got": [120, 110, 92, 255]}, {**probe, "got": None}, {"pass": False, "got": [1, 1, 1, 255], "margin": 2}):
+            with self.subTest(other):
+                self.assertEqual(self.verdict(entry, probes=[probe, other])[0], {"FAIL": 1})
+
     def test_known_when_rounding_is_the_whole_difference(self):
         entry = {"cause": "c", "ignoreOneStep": True}
         self.assertEqual(self.verdict(entry, flipWithoutOneStep=0.05), ({"KNOWN": 1}, []))
@@ -153,7 +161,7 @@ class VerdictTest(unittest.TestCase):
                     self.assertTrue(entry["cause"].strip())
                     if entry.get("ignoreOneStep") is not True:  # one of the two: a rounding gets no wider bound
                         self.assertGreater(entry["maxFlip"], 0)
-                    self.assertLessEqual(set(entry), {"cause", "maxFlip"} if "maxFlip" in entry else {"cause", "ignoreOneStep"})
+                    self.assertLessEqual(set(entry), {"cause", "maxFlip", "probeTol"} if "maxFlip" in entry else {"cause", "ignoreOneStep"})
 
 
 LOG = "[info] backend vulkan: {}\n[info] VK_LAYER_KHRONOS_validation\nframe_ms_avg=1\n"

@@ -8,6 +8,7 @@ import unittest
 import zipfile
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(REPO / "scripts"), str(REPO / "scripts" / "ci")]
@@ -295,6 +296,15 @@ add device 2: /dev/input/event3
              (3, 0x2f, 1), (3, 0x39, 101), (3, 0x35, 100), (3, 0x36, 200), (1, 0x14a, 1), (0, 0, 0)],
             [(3, 0x2f, 0), (3, 0x35, 50), (3, 0x36, 0), (3, 0x2f, 1), (3, 0x35, 100), (3, 0x36, 100), (0, 0, 0)],
             [(3, 0x2f, 0), (3, 0x39, -1), (3, 0x2f, 1), (3, 0x39, -1), (1, 0x14a, 0), (0, 0, 0)]])
+
+    def test_a_double_tap_is_one_command(self):
+        phone, lines, pushed = android_app.Phone.__new__(android_app.Phone), [], []
+        phone.sh = lambda line, **_: lines.append(line) or self.LISTING
+        phone.device = SimpleNamespace(call=lambda *args: pushed.append(Path(args[1]).read_bytes()))
+        phone.double_tap(0.5, 0.25)
+        self.assertEqual(lines[1].count("cat "), 6)
+        tap = android_app.finger_frames([[(0.5, 0.25)] * 2], android_app.touch_device(self.LISTING)[1])
+        self.assertEqual(pushed, tap * 2)
 
 
 if __name__ == "__main__":

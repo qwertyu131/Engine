@@ -176,6 +176,7 @@ TEST_CASE("capsFromJson(capsToJson(c)) == c for every docs/caps file; malformed 
     int files = 0;
     for (const char* name : {"d3d11-fl10_0-hw.json", "d3d11-fl10_0-warp.json", "d3d11-fl11_1-hw.json", "vulkan-hw.json",
                              "d3d12-hw.json", "d3d12-warp.json", "vulkan-android-emulator.json",
+                             "gles-android-emulator.json",
                              "vulkan-mobile-minimum.json", "vulkan-lavapipe.json"}) {
         CAPTURE(name);
         std::ifstream in(dir / name, std::ios::binary);

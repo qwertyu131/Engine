@@ -19,7 +19,7 @@ that driver.
 The repository must have the same path on both systems (ROOT/repo of scripts/android_run.py): golden reads a manifest with paths.
 
 A case that fails is in tests/golden/f11/emulator.json (gles: emulator-gles.json) with its cause, or the run fails. The entry has
-the largest mean FLIP that the cause was found for ("maxFlip"). For a rounding it has "ignoreOneStep" instead: the mean FLIP without
+the largest mean FLIP that the cause was found for ("maxFlip"), and the largest difference of a probed colour ("probeTol"). For a rounding it has "ignoreOneStep" instead: the mean FLIP without
 the pixels that differ by one step of 255 is held against the case's own threshold, as in tests/golden/f12/lavapipe.json. A case that passes although it is listed fails the run too, so an entry goes when its cause goes.
 Prints one line `RESULT <json>` per phase, for logs: per case the status, mean FLIP, limit and, unless it passed, the SHA-256 of the
 image. With --host the listed cases run on this machine instead: with the emulator's own driver (VK_DRIVER_FILES) the same images
@@ -180,7 +180,7 @@ def verdict(results, known, file_name):
         if state in ("PASS", "XFAIL"):
             if entry:
                 problems.append(f"{c['name']}: passes although it is in {file_name}: remove the entry")
-        elif entry and c.get("reason") == "over-threshold" and not failed_probes(c) \
+        elif entry and c.get("reason") == "over-threshold" and not failed_probes(c, entry.get("probeTol", 0)) \
                 and isinstance(value, (int, float)) and value <= limit:
             state = "KNOWN"
         else:
@@ -194,8 +194,11 @@ def verdict(results, known, file_name):
     return counts, problems
 
 
-def failed_probes(case):
-    return sum(not p.get("pass") for p in case.get("probes", []))
+def failed_probes(case, tolerance=0):
+    """The probes that failed, without those for a colour that is within `tolerance`."""
+    def near(p):
+        return bool(p.get("got") and "rgba" in p) and all(abs(a - b) <= tolerance for a, b in zip(p["got"], p["rgba"]))
+    return sum(not p.get("pass") and not near(p) for p in case.get("probes", []))
 
 
 def adapter_problems(adapters):

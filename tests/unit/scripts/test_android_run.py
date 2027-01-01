@@ -49,6 +49,12 @@ class AndroidRunTest(unittest.TestCase):
         self.assertIn(f"'/data/local/tmp/eng/repo/tests/{name}/prog' --scene '/data/local/tmp/eng/repo/tests/{name}/prog'", line)
         self.assertIn("--cvar 'a=1 2' builtin:triangle", line)
 
+    def test_the_folder_of_an_output_may_have_a_space(self):
+        adb = FakeAdb()
+        ar.Device("adb", run=adb).run(self.exe, [], pull=[Path(self.dir.name) / "a.png"])
+        there = ar.device_path(Path(self.dir.name))
+        self.assertIn(["-s", "emulator-5554", "shell", f"mkdir -p '{there}' && rm -f '{there}/a.png'"], adb.calls)
+
     def test_a_directory_is_pushed_into_its_parent(self):
         adb = FakeAdb()
         ar.Device("adb", run=adb).push(REPO / "tests" / "golden" / "fixtures")
