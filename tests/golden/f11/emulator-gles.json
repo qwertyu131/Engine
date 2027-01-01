@@ -1,0 +1,4 @@
+{
+  "comment": "The OpenGL ES golden cases that are over their bound on the Android emulator (ANGLE on Mesa lavapipe) for a measured cause (plan F11 Task 10). scripts/ci/android_golden.py --backend gles-es300 / gles-es320 lets such a case pass only up to maxFlip, and fails when a listed case passes.",
+  "known": {}
+}

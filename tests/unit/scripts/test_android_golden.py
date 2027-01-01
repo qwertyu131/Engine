@@ -51,10 +51,65 @@ class ShardTest(unittest.TestCase):
         self.assertEqual({p: self.names(c) for p, c in got.items()}, {"f1": ["a", "c"]})
 
 
+class GlesTest(unittest.TestCase):
+    """OpenGL ES against the accepted D3D11 images, 3.0 against feature level 10_0 (plan F11 Task 10)."""
+    CASES = [case("a.d3d11", "d3d11", ref="../ref/f0/a.png"), case("p.vulkan", ref="../ref/f0/a.png"),
+             case("a.d3d11_fl10_0", "d3d11", d3d11FeatureLevel="10_0", ref="../ref/f0/a_t0.png", thresholdFlip=0.01, thresholdReason="own"),
+             case("a.d3d11_fl10_0.sanity", "d3d11", d3d11FeatureLevel="10_0", ref="../ref/sample-viewer/a.png", thresholdFlip=0.1,
+                  thresholdReason="K-C"),
+             case("b.d3d11_fl10_0", "d3d11", d3d11FeatureLevel="10_0", sameAs="a.d3d11_fl10_0")]
+
+    def test_the_cases_and_their_bounds(self):
+        m = ag.gles_mirror("gles-es300", self.CASES)
+        got = {c["name"]: (c.get("compareWith"), c.get("thresholdFlip")) for c in m.cases}
+        self.assertEqual(got, {
+            "a.gles_fl10_0": (None, 0.02), "a.gles_fl10_0_vs_d3d11": ("a.d3d11_fl10_0", 0.02),  # the reference is the FL10_0 image
+            "a.gles_fl10_0.sanity": (None, 0.1), "a.gles_fl10_0.sanity_vs_d3d11": ("a.d3d11_fl10_0.sanity", 0.02),
+            "b.gles_fl10_0": (None, None), "b.gles_fl10_0_vs_d3d11": ("b.d3d11_fl10_0", 0.02)})
+        self.assertEqual({c["backend"] for c in m.cases if "backend" in c}, {"gles"})
+        self.assertEqual(sorted(m.partners), ["a.d3d11_fl10_0", "a.d3d11_fl10_0.sanity", "b.d3d11_fl10_0"])
+        m = ag.gles_mirror("gles-es320", self.CASES)
+        self.assertEqual([c["name"] for c in m.cases], ["a.gles", "a.gles_vs_d3d11", "p.gles"])
+
+    def committed(self):
+        return {p: run_golden.load_manifest(run_golden.manifest_path(run_golden.GOLDEN_DIR, p))["cases"] for p in ag.PHASES}
+
+    def test_the_shards_hold_every_committed_case_once(self):
+        phases = self.committed()
+        level_10_0 = sorted((p, c["name"].replace("d3d11", "gles")) for p, cases in phases.items() for c in cases
+                            if c.get("d3d11FeatureLevel") == "10_0")
+        others = sorted((p, c["name"].replace("vulkan", "gles") if "vulkan" in c["name"] else c["name"] + ".gles")
+                        for p, cases in phases.items() for c in cases if c.get("backend") == "vulkan" and p != "f16")
+        for backend, wanted in (("gles-es300", level_10_0), ("gles-es320", others)):
+            parts = [ag.gles_shard(backend, phases, k, 3) for k in range(1, 4)]
+            got = sorted((p, c["name"]) for part in parts for p, m in part.items() for c in m.cases if "backend" in c)
+            with self.subTest(backend):
+                self.assertLessEqual(set(wanted), set(got))
+                self.assertEqual(len(got), len(set(got)))
+                for part in parts:
+                    for m in part.values():
+                        self.assertEqual({c["compareWith"] for c in m.cases if "compareWith" in c}, set(m.partners))
+
+    def test_the_partners_are_the_accepted_images(self):
+        for backend, least in (("gles-es300", 91), ("gles-es320", 40)):
+            number = 0
+            with tempfile.TemporaryDirectory() as tmp:
+                for phase, m in ag.gles_shard(backend, self.committed(), 1, 1).items():
+                    ag.write_partners(phase, m, Path(tmp) / phase)
+                    _, accepted = run_golden.read_hashes(run_golden.GOLDEN_DIR / phase / run_golden.HASH_FILE)
+                    for name in m.partners:
+                        number += 1
+                        with self.subTest(name):
+                            self.assertEqual(run_golden.file_sha256(Path(tmp) / phase / "render" / f"{name}.png"), accepted[name])
+                    if backend == "gles-es300":  # every case of feature level 10_0 has its accepted image in the repository
+                        self.assertEqual(len(m.partners), sum("backend" in c for c in m.cases))
+            self.assertGreaterEqual(number, least)
+
+
 class VerdictTest(unittest.TestCase):
     def verdict(self, known=None, **c):
         result = {"name": "x", "status": "FAIL", "reason": "over-threshold", "flipMean": 0.06, "thresholdFlip": 0.05, **c}
-        return ag.verdict({"cases": [result]}, {"x": known} if known else {})
+        return ag.verdict({"cases": [result]}, {"x": known} if known else {}, "emulator.json")
 
     def test_known_only_up_to_its_measured_value(self):
         entry = {"cause": "c", "maxFlip": 0.07}
@@ -79,13 +134,15 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(ag.fingerprints(dict(cases), {"a": {}, "b": {}, "d": {}}), ["b 0.0183 0123456789ab", "d None ee"])
 
     def test_the_committed_list_has_a_cause_for_every_case(self):
-        known = json.loads(ag.KNOWN_FILE.read_text(encoding="utf-8"))["known"]
-        names = {c["name"] for p in ag.PHASES for c in run_golden.load_manifest(run_golden.manifest_path(run_golden.GOLDEN_DIR, p))["cases"]}
-        for name, entry in known.items():
-            with self.subTest(name):
-                self.assertIn(name, names)
-                self.assertTrue(entry["cause"].strip())
-                self.assertGreater(entry["maxFlip"], 0)
+        phases = {p: run_golden.load_manifest(run_golden.manifest_path(run_golden.GOLDEN_DIR, p))["cases"] for p in ag.PHASES}
+        names = {"vulkan": {c["name"] for cases in phases.values() for c in cases},
+                 "gles": {c["name"] for b in ("gles-es300", "gles-es320") for m in ag.gles_shard(b, phases, 1, 1).values() for c in m.cases}}
+        for backend, of in ag.BACKENDS.items():
+            for name, entry in json.loads(of.known_file.read_text(encoding="utf-8"))["known"].items():
+                with self.subTest(name):
+                    self.assertIn(name, names[backend.partition("-")[0]])
+                    self.assertTrue(entry["cause"].strip())
+                    self.assertGreater(entry["maxFlip"], 0)
 
 
 LOG = "[info] backend vulkan: {}\n[info] VK_LAYER_KHRONOS_validation\nframe_ms_avg=1\n"
@@ -97,15 +154,28 @@ class FakeDevice:
         self.code, self.log = code, log
 
     def run(self, program, args, push=(), pull=(), env=(), timeout=0):
+        self.args = args
         Path(pull[0]).write_bytes(b"png")
         return self.code, self.log
 
 
 class RenderTest(unittest.TestCase):
-    def render(self, **more):
+    def render(self, backend="vulkan", **more):
         with tempfile.TemporaryDirectory() as tmp:
-            self.runner = ag.OnDevice(FakeDevice(**more), Path(tmp), Path(tmp))
-            return self.runner.render_case(Path(tmp) / "headless", case("a", width=8, height=8, ref="a.png"), Path(tmp) / "a.png").failure
+            self.runner = ag.OnDevice(FakeDevice(**more), Path(tmp), Path(tmp), ag.BACKENDS[backend])
+            return self.runner.render_case(Path(tmp) / "headless", case("a", backend.partition("-")[0], width=8, height=8, ref="a.png"),
+                                           Path(tmp) / "a.png").failure
+
+    def test_opengl_es_runs_in_its_version_with_debug_output(self):
+        log = "[info] gles: OpenGL ES {2}, {0}, debug output {1} (context: x)\n[info] backend gles: {0}\n"
+        adapter = "ANGLE (Mesa, Vulkan 1.3.0 (llvmpipe (LLVM 21.1.8 256 bits)))"
+        self.assertIsNone(self.render("gles-es300", log=log.format(adapter, "on", "3.0")))
+        args = self.runner.device.args
+        self.assertEqual(args[args.index("--gles-version") + 1], "300")
+        self.assertIsNone(self.render("gles-es320", log=log.format(adapter, "on", "3.2")))
+        self.assertIn("OpenGL ES 3.2", self.render("gles-es320", log=log.format(adapter, "on", "3.0")))
+        self.assertIn("debug output", self.render("gles-es300", log=log.format(adapter, "not available, glGetError only", "3.0")))
+        self.assertIn("Adreno", self.render("gles-es300", log=log.format("Adreno (TM) 740", "on", "3.0")))
 
     def test_a_case_on_the_emulators_driver(self):
         self.assertIsNone(self.render())
@@ -126,8 +196,8 @@ class RenderTest(unittest.TestCase):
         # What run_golden makes of it is a failure of the run, for a listed case too.
         result = {"cases": [{"name": "a", "status": "FAIL", "reason": "headless", "detail": why, "flipMean": None}]}
         for known in ({}, {"a": {"cause": "c", "maxFlip": 1}}):
-            self.assertEqual(ag.verdict(result, known)[0], {"FAIL": 1})
-            self.assertEqual(len(ag.verdict(result, known)[1]), 1)
+            self.assertEqual(ag.verdict(result, known, "emulator.json")[0], {"FAIL": 1})
+            self.assertEqual(len(ag.verdict(result, known, "emulator.json")[1]), 1)
 
     def test_a_phase_that_ran_without_one_adapter_fails(self):
         self.assertEqual(ag.adapter_problems({"llvmpipe (LLVM 21.1.8, 256 bits)"}), [])
