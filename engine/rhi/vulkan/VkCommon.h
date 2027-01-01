@@ -8,6 +8,7 @@
 //     messages of severity warning or above are logged and counted (VkValidation.cpp).
 #include "rhi/Foreign.h"
 #include "rhi/HandlePool.h"
+#include "rhi/Multisample.h"
 #include "rhi/Rhi.h"
 #include "VkTesting.h"
 
@@ -114,6 +115,8 @@ struct Pipeline {
     std::vector<VkDescriptorSetLayout> setLayouts;
     std::vector<BindGroupLayout> bindGroupLayouts; // reflection-derived, sorted by space
     bool vsHasMorphStorage = false; // drawIndexed asserts baseVertex == 0 (F1 Limitations)
+    uint32_t samples = 1;           // GraphicsPipelineDesc::sampleCount
+    std::string name;
 };
 
 struct Sampler {
@@ -183,8 +186,11 @@ private:
     // True from IForeignAccess::record to the next graphics setPipeline: the pipeline the native code bound may still be
     // there, so the layer would accept a draw. Reports it then (VkForeign.cpp).
     bool drawWithoutPipeline();
+    bool samplesFit(); // the bound pipeline and the render pass; else the draw is skipped
+    PassSamples samples_;
     bool foreignRecorded_ = false;
     friend class VulkanForeign;
+    friend class VulkanDevice; // samples_, at the end of a frame
 };
 
 // Foreign.h (plan F9 Task 2).
@@ -300,6 +306,7 @@ private:
     // Ends the open frame's command buffer and submits it, waiting on every pending acquire semaphore and
     // signalling `signal` (VK_NULL_HANDLE = none). Advances the frame slot.
     Result<void> submitFrame(VkSemaphore signal);
+    Result<void> frameStatus(); // the errors recorded since the last frame: validation, then sample counts
 
     static constexpr uint64_t kTransientRingBytes = 4ull << 20; // per frame in flight
 

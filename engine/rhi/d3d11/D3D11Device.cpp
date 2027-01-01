@@ -423,8 +423,16 @@ Result<void> D3D11Device::submitAndWait() {
     runReleases(frameSerial_);
     readTimers();
     drainMessages();
+    return frameStatus();
+}
+
+Result<void> D3D11Device::frameStatus() {
+    const std::optional<Error> samples = cmdList_->samples_.take();
     if (validationErrors_ > 0) {
         return std::unexpected(validationError());
+    }
+    if (samples) {
+        return std::unexpected(*samples);
     }
     return {};
 }
@@ -460,6 +468,9 @@ Result<Image> D3D11Device::readback(TextureHandle handle) {
     Texture* t = textures_.get(handle.id);
     if (!t) {
         return std::unexpected(Error{kExitUsage, "d3d11: readback of an invalid texture handle"});
+    }
+    if (t->desc.sampleCount != 1) {
+        return std::unexpected(multisampleReadback("d3d11"));
     }
     const Format fmt = t->desc.format;
     if (fmt != Format::RGBA8_UNORM && fmt != Format::RGBA8_SRGB && fmt != Format::BGRA8_UNORM &&
@@ -510,6 +521,9 @@ Result<std::vector<std::byte>> D3D11Device::readbackSubresource(TextureHandle ha
         return std::unexpected(Error{kExitUsage, "d3d11: readbackSubresource of an invalid texture handle"});
     }
     const TextureDesc& d = t->desc;
+    if (d.sampleCount != 1) {
+        return std::unexpected(multisampleReadback("d3d11"));
+    }
     if (mip >= d.mipLevels || layer >= d.arrayLayers) {
         return std::unexpected(Error{kExitUsage, std::format("d3d11: readbackSubresource mip {} layer {} out of range "
                                                              "({} mips, {} layers)",

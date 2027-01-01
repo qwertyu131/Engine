@@ -10,13 +10,13 @@ VkResult RenderPassCache::renderPass(VkDevice device, const PassLayout& layout, 
         return VK_SUCCESS;
     }
     std::vector<VkAttachmentDescription> attachments;
-    const auto add = [&](const PassAttachment& a, VkImageLayout imageLayout) {
+    const auto add = [&](const PassAttachment& a, VkImageLayout imageLayout, VkSampleCountFlagBits samples) {
         if (a.format == VK_FORMAT_UNDEFINED) {
             return VkAttachmentReference{VK_ATTACHMENT_UNUSED, VK_IMAGE_LAYOUT_UNDEFINED};
         }
         VkAttachmentDescription d{};
         d.format = a.format;
-        d.samples = VK_SAMPLE_COUNT_1_BIT;
+        d.samples = samples;
         d.loadOp = a.load;
         d.storeOp = a.store;
         d.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; // the RHI has no stencil
@@ -27,13 +27,20 @@ VkResult RenderPassCache::renderPass(VkDevice device, const PassLayout& layout, 
     };
     std::vector<VkAttachmentReference> colors;
     for (const PassAttachment& c : layout.colors) {
-        colors.push_back(add(c, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL));
+        colors.push_back(add(c, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, layout.samples));
     }
-    const VkAttachmentReference depth = add(layout.depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+    const VkAttachmentReference depth = add(layout.depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, layout.samples);
+    std::vector<VkAttachmentReference> resolves;
+    for (size_t i = 0; i < layout.resolves.size(); ++i) {
+        const PassAttachment a{layout.resolves[i] ? layout.colors[i].format : VK_FORMAT_UNDEFINED, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+                               VK_ATTACHMENT_STORE_OP_STORE};
+        resolves.push_back(add(a, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_SAMPLE_COUNT_1_BIT));
+    }
     VkSubpassDescription subpass{};
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.colorAttachmentCount = static_cast<uint32_t>(colors.size());
     subpass.pColorAttachments = colors.data();
+    subpass.pResolveAttachments = resolves.empty() ? nullptr : resolves.data();
     subpass.pDepthStencilAttachment = &depth;
     VkRenderPassCreateInfo ci{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
     ci.attachmentCount = static_cast<uint32_t>(attachments.size());

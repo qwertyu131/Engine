@@ -206,6 +206,12 @@ void GlesDevice::readFeatures(const GlesDriverClaims& claims) {
     f.floatBlend = f.colorFloat && hasExtension("EXT_float_blend");
     f.floatLinear = hasExtension("OES_texture_float_linear");
     f.anisotropy = hasExtension("EXT_texture_filter_anisotropic");
+    if (hasExtension("EXT_multisampled_render_to_texture") && gl_.FramebufferTexture2DMultisampleEXT &&
+        gl_.RenderbufferStorageMultisampleEXT) {
+        GLint most = 0;
+        gl_.GetIntegerv(GL_MAX_SAMPLES_EXT, &most);
+        f.implicitResolve = static_cast<uint32_t>(std::max(0, most));
+    }
     f.debugOutput = gl_.DebugMessageCallback != nullptr;
     f.clipControl = hasExtension("EXT_clip_control");
     // Families that a driver may offer under more than one extension name: WebGL has its own, an ES driver of a desktop GPU the
@@ -308,16 +314,20 @@ void GlesDevice::fillCaps() {
     c.bc6h7 = features_.bc6h7;
     c.etc2 = features_.etc2;
     c.astc = features_.astc;
-    const auto samples = [&](GLenum format) {
-        uint32_t mask = 1;
-        std::array<GLint, 16> counts{}; // WebGL2 has no GL_NUM_SAMPLE_COUNTS; the unused ones stay 0
-        gl_.GetInternalformativ(GL_RENDERBUFFER, format, GL_SAMPLES, GLsizei(counts.size()), counts.data());
-        for (const GLint n : counts) {
-            mask |= n > 0 && std::has_single_bit(static_cast<uint32_t>(n)) ? static_cast<uint32_t>(n) : 0u;
-        }
+    c.msaaSampleCounts = sampleCounts(Format::RGBA8_UNORM) & sampleCounts(Format::D32_FLOAT);
+}
+
+uint32_t GlesDevice::sampleCounts(Format f) const {
+    uint32_t mask = 1;
+    if (!multisampleFormat(f) || !(caps_.format(f).render || caps_.format(f).depth)) {
         return mask;
-    };
-    c.msaaSampleCounts = samples(GL_RGBA8) & samples(GL_DEPTH_COMPONENT32F);
+    }
+    std::array<GLint, 16> counts{}; // WebGL2 has no GL_NUM_SAMPLE_COUNTS; the unused ones stay 0
+    gl_.GetInternalformativ(GL_RENDERBUFFER, texFormat(f).internal, GL_SAMPLES, GLsizei(counts.size()), counts.data());
+    for (const GLint n : counts) {
+        mask |= n > 0 && std::has_single_bit(static_cast<uint32_t>(n)) ? static_cast<uint32_t>(n) : 0u;
+    }
+    return mask;
 }
 
 // --- frames -----------------------------------------------------------------------------------------
@@ -350,7 +360,24 @@ Result<void> GlesDevice::submitAndWait() {
     readTimers();
     drainErrors("in the frame", true);
     checkReset();
-    return status();
+    return frameStatus();
+}
+
+bool GlesDevice::isSwapchainImage(TextureHandle h) {
+    bool found = false;
+    swapchains_.forEach([&](const Swapchain& sc) { found = found || sc.image == h; });
+    return found;
+}
+
+Result<void> GlesDevice::frameStatus() {
+    const std::optional<Error> samples = cmdList_->samples_.take();
+    if (auto r = status(); !r) {
+        return r;
+    }
+    if (samples) {
+        return std::unexpected(*samples);
+    }
+    return {};
 }
 
 void GlesDevice::destroy(Handle h) {
@@ -417,6 +444,9 @@ Result<Image> GlesDevice::readback(TextureHandle handle) {
         return std::unexpected(Error{kExitUsage, "gles: readback of an invalid texture handle"});
     }
     const Texture& t = **held;
+    if (t.desc.sampleCount != 1) {
+        return std::unexpected(multisampleReadback("gles"));
+    }
     if (t.format.internal != GL_RGBA8 && t.format.internal != GL_SRGB8_ALPHA8) {
         return std::unexpected(Error{kExitUsage, std::format("gles: readback of {} not supported", toString(t.desc.format))});
     }
@@ -442,6 +472,9 @@ Result<std::vector<std::byte>> GlesDevice::readbackSubresource(TextureHandle han
     }
     const Texture& t = **held;
     const TextureDesc& d = t.desc;
+    if (d.sampleCount != 1) {
+        return std::unexpected(multisampleReadback("gles"));
+    }
     if (mip >= d.mipLevels || layer >= d.arrayLayers) {
         return std::unexpected(Error{kExitUsage, std::format("gles: readbackSubresource mip {} layer {} out of range "
                                                              "({} mips, {} layers)",

@@ -12,6 +12,7 @@
 #include "GlesContext.h"
 #include "GlesProcs.h"
 #include "rhi/HandlePool.h"
+#include "rhi/Multisample.h"
 #include "rhi/Rhi.h"
 
 #include <array>
@@ -56,6 +57,7 @@ struct GlesFeatures {
     bool colorFloat = false, floatLinear = false, anisotropy = false, timerQuery = false, debugOutput = false, clipControl = false;
     bool bc = false, bc6h7 = false, etc2 = false, astc = false;
     bool floatBlend = false; // blending into 32-bit float targets
+    uint32_t implicitResolve = 0; // GL_EXT_multisampled_render_to_texture: the most samples; 0 without it
 };
 
 // Formats (GlesResources.cpp).
@@ -89,8 +91,16 @@ struct Buffer {
     GLuint name() const { return names[current]; }
 };
 
+// A texture with several samples is a renderbuffer, because a render pass is all that reads it. The two kinds of storage do not
+// go together in a framebuffer, and most textures need only one: made by the first pass (GlesDevice::framebuffer).
+struct Renderbuffers {
+    GLuint blit = 0;     // glRenderbufferStorageMultisample; the resolve is a glBlitFramebuffer
+    GLuint implicit = 0; // the depth of a pass that resolves by itself (GL_EXT_multisampled_render_to_texture)
+};
+
 struct Texture {
-    GLuint name = 0;
+    GLuint name = 0; // 0 with several samples
+    mutable Renderbuffers buffers;
     GLenum target = GL_TEXTURE_2D; // or GL_TEXTURE_CUBE_MAP
     TextureDesc desc;
     TexFormat format;
@@ -159,6 +169,8 @@ struct Pipeline {
     BlendState blend; // of every target
     bool writesColor = false;
     bool vsHasMorphStorage = false;
+    uint32_t samples = 1; // GraphicsPipelineDesc::sampleCount
+    std::string name;
 };
 
 struct Swapchain {
@@ -296,6 +308,12 @@ private:
     bool inRenderPass_ = false;
     std::vector<std::shared_ptr<const Texture>> attachments_;
     std::vector<GLenum> discard_; // attachments with StoreOp::DontCare
+    void resolve();
+    // The open pass resolves with a blit: number of the colour attachment, texture.
+    std::vector<std::pair<uint32_t, TextureHandle>> resolves_;
+    GLuint framebuffer_ = 0;
+    PassSamples samples_;
+    friend class GlesDevice; // samples_, at the end of a frame
 };
 
 class GlesDevice final : public IDevice {
@@ -329,17 +347,25 @@ public:
 
     // --- internal (backend files) ---
     Result<Image> windowImage(SwapchainHandle swapchain); // GlesTesting.h
+    bool implicitResolve() const { return features_.implicitResolve > 0; } // the same
+    bool hasExtension(std::string_view name) const; // without "GL_"
     bool enter(); // the context is current on return; false after a loss
     const GlesProcs& gl() const { return gl_; }
     StateCache& state() { return state_; }
     HandlePool<std::shared_ptr<Buffer>>& buffers() { return buffers_; }
+    bool isSwapchainImage(TextureHandle h);
     HandlePool<std::shared_ptr<const Texture>>& textures() { return textures_; }
     HandlePool<std::shared_ptr<const Sampler>>& samplers() { return samplers_; }
     HandlePool<std::shared_ptr<const Pipeline>>& pipelines() { return pipelines_; }
     HandlePool<BindGroup>& bindGroups() { return bindGroups_; }
     void flushTransient();
-    // From the caches, made when missing. The framebuffer is bound on return; 0 = incomplete (reported).
-    GLuint framebuffer(const RenderPassDesc& desc);
+    // From the caches, made when missing. The framebuffer is bound on return; 0 = incomplete (reported). `implicit`: with
+    // GL_EXT_multisampled_render_to_texture the samples stay in the tile memory and the GPU writes only the resolved texture,
+    // which is the colour attachment of this framebuffer; false on return when the driver did not take it (then it is a
+    // framebuffer for a blit).
+    GLuint framebuffer(const RenderPassDesc& desc, bool& implicit);
+    // Nothing of the pass needs the samples before or after it, and its only colour attachment is resolved.
+    bool canResolveImplicitly(const RenderPassDesc& desc);
     GLuint vertexArray(const Pipeline& p, std::span<const std::pair<GLuint, uint64_t>> buffers, GLuint indexBuffer);
     // --- errors (GlesDebug.cpp)
     void reportValidation(const std::string& message); // an RHI-level validation error (counted: exit 4)
@@ -357,7 +383,11 @@ private:
     void readFeatures(const GlesDriverClaims& claims);
     void fillCaps();
     FormatCaps formatCaps(Format f) const;
-    bool hasExtension(std::string_view name) const; // without "GL_"
+    uint32_t sampleCounts(Format f) const; // bit n = 2^n samples
+    GLuint renderbuffer(const Texture& t, bool implicit);
+    Result<TextureHandle> createMultisampled(const TextureDesc& desc);
+    void eraseFramebuffers(GLuint name, bool renderbuffer);
+    Result<void> frameStatus(); // status(), then wrong sample counts
     void label(GLenum type, GLuint name, const std::string& text);
     std::shared_ptr<Buffer> makeBuffer(Buffer desc, std::span<const std::byte> init, const std::string& name);
     // Vertex and fragment shader, or a compute shader alone.
@@ -414,7 +444,10 @@ private:
     std::map<std::pair<uint64_t, uint64_t>, std::weak_ptr<const Program>> programs_;  // key: ShaderObject::id
     std::map<std::vector<uint32_t>, uint32_t> vertexLayouts_;
     std::map<std::vector<uint64_t>, GLuint> vertexArrays_;
-    std::map<std::vector<uint32_t>, GLuint> framebuffers_; // key: name, level, layer of every attachment
+    // Key: name, level, layer of every attachment. A renderbuffer has the level kRenderbufferLevel: its names are another
+    // number range than those of textures. An implicit resolve has kImplicitLevel + the samples.
+    std::map<std::vector<uint32_t>, GLuint> framebuffers_;
+    static constexpr uint32_t kRenderbufferLevel = UINT32_MAX, kImplicitLevel = 0x10000;
     GLuint readFramebuffer_ = 0;
 
     BufferHandle ring_; // transient uniforms

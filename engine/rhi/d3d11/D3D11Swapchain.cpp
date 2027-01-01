@@ -200,10 +200,7 @@ Result<void> D3D11Device::present(SwapchainHandle handle) {
         context_->Flush();
     }
     drainMessages();
-    if (validationErrors_ > 0) {
-        return std::unexpected(validationError());
-    }
-    return {};
+    return frameStatus();
 }
 
 } // namespace eng::rhi::d3d11

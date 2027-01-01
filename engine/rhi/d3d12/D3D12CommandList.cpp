@@ -130,7 +130,12 @@ void D3D12CommandList::barrier(std::span<const TextureBarrier> barriers) {
 void D3D12CommandList::beginRenderPass(const RenderPassDesc& desc) {
     ENG_ASSERT_MSG(!inRenderPass_, "beginRenderPass inside a render pass");
     inRenderPass_ = true;
-    if (!cmd_) {
+    resolves_.clear();
+    const auto lookup = [this](TextureHandle h) {
+        const Texture* t = dev_.textures().tryGet(h.id);
+        return t ? AttachmentSamples{&t->desc, t->backBuffer != nullptr} : AttachmentSamples{};
+    };
+    if (!cmd_ || !samples_.begin(desc, lookup, "d3d12")) {
         return;
     }
     std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> rtvs;
@@ -153,6 +158,9 @@ void D3D12CommandList::beginRenderPass(const RenderPassDesc& desc) {
             cmd_->DiscardResource(t->resource, &region);
         }
         t->written = true;
+        if (c.resolve) {
+            resolves_.emplace_back(c.texture, c.resolve);
+        }
     }
     const D3D12_CPU_DESCRIPTOR_HANDLE* dsv = nullptr;
     if (desc.depth.texture) {
@@ -175,6 +183,41 @@ void D3D12CommandList::beginRenderPass(const RenderPassDesc& desc) {
 void D3D12CommandList::endRenderPass() {
     ENG_ASSERT_MSG(inRenderPass_, "endRenderPass without beginRenderPass");
     inRenderPass_ = false;
+    samples_.end();
+    for (const auto& [from, to] : resolves_) {
+        Texture *src = dev_.textures().get(from.id), *dst = dev_.textures().get(to.id);
+        if (!src || !dst) {
+            continue;
+        }
+        // Subresource 0 of both, from the state that the caller's barriers gave it and back to it.
+        const auto transition = [&](bool begin) {
+            D3D12_RESOURCE_BARRIER b[2]{};
+            UINT n = 0;
+            const auto add = [&](const Texture& t, D3D12_RESOURCE_STATES during) {
+                if (t.states[0] != during) {
+                    b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                    b[n].Transition = {t.resource, 0, begin ? t.states[0] : during, begin ? during : t.states[0]};
+                    ++n;
+                }
+            };
+            add(*src, D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
+            add(*dst, D3D12_RESOURCE_STATE_RESOLVE_DEST);
+            cmd_->ResourceBarrier(n, b);
+        };
+        transition(true);
+        cmd_->ResolveSubresource(dst->resource, 0, src->resource, 0, dst->format);
+        transition(false);
+        dst->written = true;
+    }
+    if (!resolves_.empty()) {
+        resolves_.clear();
+        dev_.drainMessages();
+    }
+}
+
+bool D3D12CommandList::samplesFit() {
+    const Pipeline* p = pipeline_ ? dev_.pipelines().tryGet(pipeline_.id) : nullptr;
+    return p ? samples_.draw(p->samples, p->name, "d3d12") : !samples_.refused();
 }
 
 void D3D12CommandList::setPipeline(PipelineHandle pipeline) {
@@ -235,7 +278,7 @@ void D3D12CommandList::setScissor(const Rect& r) {
 }
 
 void D3D12CommandList::draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) {
-    if (applyState()) {
+    if (samplesFit() && applyState()) {
         cmd_->DrawInstanced(vertexCount, instanceCount, firstVertex, firstInstance);
     }
     dev_.drainMessages();
@@ -247,7 +290,7 @@ void D3D12CommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount, 
         ENG_ASSERT_MSG(!p->vsHasMorphStorage || baseVertex == 0,
                        "morph meshes draw with base vertex 0 (SV_VertexID includes it on Vulkan)");
     }
-    if (applyState()) {
+    if (samplesFit() && applyState()) {
         cmd_->DrawIndexedInstanced(indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
     }
     dev_.drainMessages();

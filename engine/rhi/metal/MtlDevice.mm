@@ -161,11 +161,19 @@ Result<void> MetalDevice::submitAndWait() {
         if (auto r = waitUploads(); !r) {
             return r;
         }
-        if (validationErrors_ > 0) {
-            return std::unexpected(validationError());
-        }
-        return {};
+        return frameStatus();
     }
+}
+
+Result<void> MetalDevice::frameStatus() {
+    const std::optional<Error> samples = list_.takeSampleError();
+    if (validationErrors_ > 0) {
+        return std::unexpected(validationError());
+    }
+    if (samples) {
+        return std::unexpected(*samples);
+    }
+    return {};
 }
 
 NativeHandles MetalDevice::nativeHandles() const {

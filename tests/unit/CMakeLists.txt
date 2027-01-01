@@ -420,6 +420,7 @@ if(TARGET shaders OR EMSCRIPTEN)
         rhi/test_texture_upload.cpp
         rhi/test_subresource.cpp
         rhi/test_generate_mips.cpp
+        rhi/test_msaa.cpp
         rhi/test_gles.cpp
         rhi/test_depth_sample.cpp
         rhi/test_dynamic_buffer.cpp

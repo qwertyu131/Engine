@@ -138,6 +138,11 @@ Result<PipelineHandle> MetalDevice::createGraphicsPipeline(const GraphicsPipelin
         if (!vs || !ps || vs->stage != ShaderStage::Vertex || ps->stage != ShaderStage::Fragment) {
             return usage("createGraphicsPipeline needs a vertex and a fragment shader");
         }
+        if (auto r = checkPipelineSamples(
+                desc, [this](Format f) { return formatSampleCounts(caps_.msaaSampleCounts, f); }, "metal");
+            !r) {
+            return std::unexpected(r.error());
+        }
         const auto vertexBuffers = static_cast<uint32_t>(desc.vertexLayout.buffers.size());
         if (vertexBuffers > kBufferSlots) {
             return usage(std::format("{} vertex buffers, at most {}", vertexBuffers, kBufferSlots));
@@ -166,6 +171,7 @@ Result<PipelineHandle> MetalDevice::createGraphicsPipeline(const GraphicsPipelin
         rd.vertexFunction = vs->function;
         rd.fragmentFunction = ps->function;
         rd.vertexDescriptor = *vd;
+        rd.rasterSampleCount = desc.sampleCount;
         if (desc.colorFormats.size() > caps_.maxColorAttachments ||
             (desc.colorFormats.empty() && desc.depthFormat == Format::Unknown)) {
             return usage(std::format("createGraphicsPipeline: {} colour attachments (at most {}) and {} depth attachment",
@@ -224,6 +230,8 @@ Result<PipelineHandle> MetalDevice::createGraphicsPipeline(const GraphicsPipelin
             std::any_of(vs->reflection.resources.begin(), vs->reflection.resources.end(), [](const ReflectedResource& r) {
                 return (r.kind == "storage_ro" || r.kind == "storage_rw") && r.name.starts_with("morph");
             });
+        p.samples = desc.sampleCount;
+        p.name = desc.debugName;
         return PipelineHandle{pipelines_.add(std::move(p))};
     }
 }

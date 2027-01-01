@@ -216,6 +216,9 @@ Result<TextureHandle> WebGpuDevice::createTexture(const TextureDesc& desc, std::
     if (desc.width == 0 || desc.height == 0 || desc.mipLevels == 0 || desc.arrayLayers == 0) {
         return fail(" with a zero dimension");
     }
+    if (auto r = checkTextureSamples(desc, !init.empty(), formatSampleCounts(caps_.msaaSampleCounts, desc.format), "webgpu"); !r) {
+        return std::unexpected(r.error());
+    }
     Texture t;
     t.id = nextId_++;
     t.desc = desc;
@@ -274,6 +277,7 @@ Result<TextureHandle> WebGpuDevice::createTexture(const TextureDesc& desc, std::
     td.size = {desc.width, desc.height, desc.arrayLayers};
     td.format = t.format;
     td.mipLevelCount = desc.mipLevels;
+    td.sampleCount = desc.sampleCount;
     constexpr std::pair<TextureUsage, WGPUTextureUsage> kUsages[] = {
         {TextureUsage::Sampled, WGPUTextureUsage_TextureBinding},
         {TextureUsage::RenderTarget | TextureUsage::DepthStencil, WGPUTextureUsage_RenderAttachment},

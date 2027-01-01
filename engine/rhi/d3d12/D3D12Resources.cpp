@@ -240,12 +240,28 @@ BufferBinding D3D12Device::allocTransient(uint64_t size, uint64_t align) {
 
 // --- textures ---------------------------------------------------------------------------------------
 
+uint32_t D3D12Device::sampleCounts(Format f) const {
+    uint32_t counts = 1;
+    for (uint32_t n = 2; n <= 32; n *= 2) {
+        D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS q{toDxgiFormat(f), n, D3D12_MULTISAMPLE_QUALITY_LEVELS_FLAG_NONE, 0};
+        if ((formatSampleCounts(caps_.msaaSampleCounts, f) & n) != 0 &&
+            SUCCEEDED(device_->CheckFeatureSupport(D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS, &q, sizeof(q))) &&
+            q.NumQualityLevels > 0) {
+            counts |= n;
+        }
+    }
+    return counts;
+}
+
 Result<TextureHandle> D3D12Device::createTexture(const TextureDesc& desc, std::span<const SubresourceData> init) {
     if (removed()) {
         return std::unexpected(removedError());
     }
     if (desc.width == 0 || desc.height == 0 || desc.mipLevels == 0 || desc.arrayLayers == 0) {
         return std::unexpected(Error{kExitUsage, "d3d12: createTexture with a zero dimension"});
+    }
+    if (auto r = checkTextureSamples(desc, !init.empty(), sampleCounts(desc.format), "d3d12"); !r) {
+        return std::unexpected(r.error());
     }
     Texture t;
     t.desc = desc;
@@ -319,7 +335,7 @@ Result<TextureHandle> D3D12Device::createTexture(const TextureDesc& desc, std::s
     rd.Format = !(depth && sampled)              ? t.format
                 : desc.format == Format::D32_FLOAT ? DXGI_FORMAT_R32_TYPELESS
                                                    : DXGI_FORMAT_R24G8_TYPELESS;
-    rd.SampleDesc.Count = 1;
+    rd.SampleDesc.Count = desc.sampleCount;
     rd.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
     D3D12_CLEAR_VALUE clear{};
     const D3D12_CLEAR_VALUE* optimized = nullptr;
@@ -385,7 +401,9 @@ Result<void> D3D12Device::createViews(Texture& t) {
             for (uint32_t mip = 0; mip < d.mipLevels; ++mip) {
                 D3D12_RENDER_TARGET_VIEW_DESC v{};
                 v.Format = t.format;
-                if (d.arrayLayers > 1) {
+                if (d.sampleCount > 1) {
+                    v.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DMS;
+                } else if (d.arrayLayers > 1) {
                     v.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DARRAY;
                     v.Texture2DArray.MipSlice = mip;
                     v.Texture2DArray.FirstArraySlice = layer;
@@ -406,7 +424,7 @@ Result<void> D3D12Device::createViews(Texture& t) {
     if (any(d.usage, TextureUsage::DepthStencil)) {
         D3D12_DEPTH_STENCIL_VIEW_DESC v{};
         v.Format = t.format;
-        v.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+        v.ViewDimension = d.sampleCount > 1 ? D3D12_DSV_DIMENSION_TEXTURE2DMS : D3D12_DSV_DIMENSION_TEXTURE2D;
         t.dsv = dsvHeap_.allocate(hr);
         if (FAILED(hr)) {
             return std::unexpected(hrError("CreateDescriptorHeap (DSV)", hr));

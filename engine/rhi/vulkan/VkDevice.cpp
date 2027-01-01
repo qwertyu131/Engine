@@ -730,8 +730,16 @@ Result<void> VulkanDevice::submitAndWait() {
         }
     }
     runDeferred(false);
+    return frameStatus();
+}
+
+Result<void> VulkanDevice::frameStatus() {
+    const std::optional<Error> samples = cmdList_->samples_.take();
     if (validationErrors_.load() > 0) {
         return std::unexpected(validationError());
+    }
+    if (samples) {
+        return std::unexpected(*samples);
     }
     return {};
 }
@@ -896,6 +904,9 @@ Result<Image> VulkanDevice::readback(TextureHandle handle) {
     if (!t) {
         return std::unexpected(Error{kExitUsage, "vulkan: readback of an invalid texture handle"});
     }
+    if (t->desc.sampleCount != 1) {
+        return std::unexpected(multisampleReadback("vulkan"));
+    }
     const Format fmt = t->desc.format;
     if (fmt != Format::RGBA8_UNORM && fmt != Format::RGBA8_SRGB && fmt != Format::BGRA8_UNORM &&
         fmt != Format::BGRA8_SRGB) {
@@ -1008,6 +1019,9 @@ Result<std::vector<std::byte>> VulkanDevice::readbackSubresource(TextureHandle h
         return std::unexpected(Error{kExitUsage, "vulkan: readbackSubresource of an invalid texture handle"});
     }
     const TextureDesc& d = t->desc;
+    if (d.sampleCount != 1) {
+        return std::unexpected(multisampleReadback("vulkan"));
+    }
     if (mip >= d.mipLevels || layer >= d.arrayLayers) {
         return std::unexpected(Error{kExitUsage, std::format("vulkan: readbackSubresource mip {} layer {} out of range "
                                                              "({} mips, {} layers)",

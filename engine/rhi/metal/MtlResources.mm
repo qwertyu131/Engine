@@ -129,6 +129,9 @@ Result<TextureHandle> MetalDevice::createTexture(const TextureDesc& d, std::span
         if (d.width == 0 || d.height == 0 || d.mipLevels == 0 || d.arrayLayers == 0) {
             return usage("createTexture with a zero dimension");
         }
+        if (auto r = checkTextureSamples(d, !init.empty(), formatSampleCounts(caps_.msaaSampleCounts, d.format), "metal"); !r) {
+            return std::unexpected(r.error());
+        }
         const FormatCaps& c = caps_.format(d.format);
         if (!c.sample) {
             return usage(std::format("createTexture: {} is not a texture format of this device", toString(d.format)));
@@ -173,13 +176,15 @@ Result<TextureHandle> MetalDevice::createTexture(const TextureDesc& d, std::span
             }
         }
         MTLTextureDescriptor* td = [[MTLTextureDescriptor alloc] init];
-        td.textureType = d.cube              ? MTLTextureTypeCube
+        td.textureType = d.sampleCount > 1   ? MTLTextureType2DMultisample
+                         : d.cube            ? MTLTextureTypeCube
                          : d.arrayLayers > 1 ? MTLTextureType2DArray
                                              : MTLTextureType2D;
         td.pixelFormat = pixelFormat(d.format);
         td.width = d.width;
         td.height = d.height;
         td.mipmapLevelCount = d.mipLevels;
+        td.sampleCount = d.sampleCount;
         td.arrayLength = d.cube ? 1 : d.arrayLayers;
         td.storageMode = MTLStorageModePrivate;
         MTLTextureUsage u = MTLTextureUsageUnknown;

@@ -23,6 +23,15 @@ void D3D11CommandList::barrier(std::span<const TextureBarrier>) {}
 
 void D3D11CommandList::beginRenderPass(const RenderPassDesc& desc) {
     ENG_ASSERT_MSG(!inRenderPass_, "beginRenderPass inside a render pass");
+    const auto lookup = [this](TextureHandle h) {
+        const Texture* t = dev_.textures().tryGet(h.id);
+        return t ? AttachmentSamples{&t->desc, t->swapchainImage} : AttachmentSamples{};
+    };
+    resolves_.clear();
+    if (!samples_.begin(desc, lookup, "d3d11")) {
+        inRenderPass_ = true;
+        return;
+    }
     ID3D11DeviceContext1* ctx = dev_.context();
     // A texture that is both an attachment and sampled (plan F3 Task 7: the shadow atlas, rendered as depth every frame
     // and read by the lit pass) may still be bound as a shader resource from an earlier pass; D3D11 would unbind it with
@@ -31,6 +40,10 @@ void D3D11CommandList::beginRenderPass(const RenderPassDesc& desc) {
     for (const ColorAttachment& c : desc.colors) {
         const Texture* t = dev_.textures().get(c.texture.id);
         attachmentSampled = attachmentSampled || (t && t->srv);
+        if (c.resolve) {
+            attachmentSampled = attachmentSampled || dev_.textures().get(c.resolve.id)->srv;
+            resolves_.emplace_back(c.texture, c.resolve);
+        }
     }
     if (desc.depth.texture) {
         const Texture* t = dev_.textures().get(desc.depth.texture.id);
@@ -81,7 +94,23 @@ void D3D11CommandList::beginRenderPass(const RenderPassDesc& desc) {
 void D3D11CommandList::endRenderPass() {
     ENG_ASSERT_MSG(inRenderPass_, "endRenderPass without beginRenderPass");
     dev_.context()->OMSetRenderTargets(0, nullptr, nullptr);
+    for (const auto& [from, to] : resolves_) {
+        const Texture *src = dev_.textures().get(from.id), *dst = dev_.textures().get(to.id);
+        if (src && dst) {
+            dev_.context()->ResolveSubresource(dst->texture.Get(), 0, src->texture.Get(), 0, dst->format);
+        }
+    }
+    if (!resolves_.empty()) {
+        resolves_.clear();
+        dev_.drainMessages();
+    }
+    samples_.end();
     inRenderPass_ = false;
+}
+
+bool D3D11CommandList::samplesFit() {
+    const Pipeline* p = pipeline_ ? dev_.pipelines().tryGet(pipeline_.id) : nullptr;
+    return p ? samples_.draw(p->samples, p->name, "d3d11") : !samples_.refused();
 }
 
 void D3D11CommandList::setPipeline(PipelineHandle pipeline) {
@@ -161,7 +190,7 @@ void D3D11CommandList::setScissor(const Rect& r) {
 }
 
 void D3D11CommandList::draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) {
-    if (drawWithoutPipeline()) {
+    if (!samplesFit() || drawWithoutPipeline()) {
         return;
     }
     dev_.flushTransient(); // transient uniforms written since the last draw -> the (unmapped) ring
@@ -182,7 +211,7 @@ void D3D11CommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount, 
                            "morph meshes draw with base vertex 0 (SV_VertexID includes it on Vulkan)");
         }
     }
-    if (drawWithoutPipeline()) {
+    if (!samplesFit() || drawWithoutPipeline()) {
         return;
     }
     dev_.flushTransient();

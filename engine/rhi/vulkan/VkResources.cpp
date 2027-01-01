@@ -273,6 +273,9 @@ Result<TextureHandle> VulkanDevice::createTexture(const TextureDesc& desc, std::
     if (desc.width == 0 || desc.height == 0 || desc.mipLevels == 0 || desc.arrayLayers == 0) {
         return std::unexpected(Error{kExitUsage, "vulkan: createTexture with a zero dimension"});
     }
+    if (auto r = checkTextureSamples(desc, !init.empty(), formatSampleCounts(caps_.msaaSampleCounts, desc.format), "vulkan"); !r) {
+        return std::unexpected(r.error());
+    }
     Texture t;
     t.desc = desc;
     t.format = toVkFormat(desc.format);
@@ -311,7 +314,7 @@ Result<TextureHandle> VulkanDevice::createTexture(const TextureDesc& desc, std::
     ici.extent = {desc.width, desc.height, 1};
     ici.mipLevels = desc.mipLevels;
     ici.arrayLayers = desc.arrayLayers;
-    ici.samples = VK_SAMPLE_COUNT_1_BIT;
+    ici.samples = static_cast<VkSampleCountFlagBits>(desc.sampleCount); // the bit of n samples has the value n
     ici.tiling = VK_IMAGE_TILING_OPTIMAL;
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     ici.flags = desc.cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
@@ -458,6 +461,11 @@ Result<PipelineHandle> VulkanDevice::createGraphicsPipeline(const GraphicsPipeli
     if (!vs || !ps || vs->stage != ShaderStage::Vertex || ps->stage != ShaderStage::Fragment) {
         return std::unexpected(Error{kExitUsage, "vulkan: createGraphicsPipeline needs a vertex and a fragment shader"});
     }
+    if (auto r = checkPipelineSamples(
+            desc, [this](Format f) { return formatSampleCounts(caps_.msaaSampleCounts, f); }, "vulkan");
+        !r) {
+        return std::unexpected(r.error());
+    }
     // Bind group layouts from the reflection of both stages (plan F2 Task 3).
     auto bgl = deriveBindGroupLayouts(vs->reflection, ps->reflection);
     if (!bgl) {
@@ -536,7 +544,7 @@ Result<PipelineHandle> VulkanDevice::createGraphicsPipeline(const GraphicsPipeli
     rs.frontFace = desc.raster.frontFace == FrontFace::Clockwise ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
     rs.lineWidth = 1.0f;
     VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    ms.rasterizationSamples = static_cast<VkSampleCountFlagBits>(desc.sampleCount);
     VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     ds.depthTestEnable = desc.depth.test;
     ds.depthWriteEnable = desc.depth.write;
@@ -588,11 +596,12 @@ Result<PipelineHandle> VulkanDevice::createGraphicsPipeline(const GraphicsPipeli
     if (renderingPath_ == RenderingPath::Dynamic) {
         gci.pNext = &ri;
     } else {
-        PassLayout layout; // any operations: only the formats have to match the pass of the draw
+        PassLayout layout; // any operations: only the formats and the sample count have to match the pass of the draw
         for (const VkFormat f : colorFormats) {
             layout.colors.push_back({f});
         }
         layout.depth = {ri.depthAttachmentFormat};
+        layout.samples = ms.rasterizationSamples;
         if (const VkResult r = renderPasses_.renderPass(device_, layout, gci.renderPass); r != VK_SUCCESS) {
             destroyLayouts();
             return std::unexpected(vkError("vkCreateRenderPass", r));
@@ -615,6 +624,8 @@ Result<PipelineHandle> VulkanDevice::createGraphicsPipeline(const GraphicsPipeli
         return std::unexpected(vkError("vkCreateGraphicsPipelines", r));
     }
     p.vsHasMorphStorage = std::any_of(vs->reflection.resources.begin(), vs->reflection.resources.end(), isMorphStorage);
+    p.samples = desc.sampleCount;
+    p.name = desc.debugName;
     return PipelineHandle{pipelines_.add(p)};
 }
 

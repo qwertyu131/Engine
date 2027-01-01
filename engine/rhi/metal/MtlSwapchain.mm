@@ -153,10 +153,7 @@ Result<void> MetalDevice::present(SwapchainHandle handle) {
         if (auto r = finishCompletedUploads(); !r) {
             return r;
         }
-        if (validationErrors_ > 0) {
-            return std::unexpected(validationError());
-        }
-        return {};
+        return frameStatus();
     }
 }
 

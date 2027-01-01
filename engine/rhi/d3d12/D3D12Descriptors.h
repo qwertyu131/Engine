@@ -109,6 +109,8 @@ struct Pipeline {
     std::vector<uint32_t> strides; // per vertex buffer slot
     bool vsHasMorphStorage = false;
     bool compute = false; // createComputePipeline: every graphics member is then unused
+    uint32_t samples = 1; // GraphicsPipelineDesc::sampleCount
+    std::string name;
 };
 
 struct BindGroup {

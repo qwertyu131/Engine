@@ -198,6 +198,9 @@ Result<std::vector<std::byte>> MetalDevice::readbackSubresource(TextureHandle ha
             return std::unexpected(Error{kExitUsage, "metal: readbackSubresource of an invalid texture handle"});
         }
         const TextureDesc& d = t->desc;
+        if (d.sampleCount != 1) {
+            return std::unexpected(multisampleReadback("metal"));
+        }
         if (mip >= d.mipLevels || layer >= d.arrayLayers) {
             return std::unexpected(
                 Error{kExitUsage, std::format("metal: readbackSubresource: mip {} / layer {} out of range ({} mips, {} layers)",

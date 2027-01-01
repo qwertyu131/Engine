@@ -297,6 +297,12 @@ Result<TextureHandle> GlesDevice::createTexture(const TextureDesc& desc, std::sp
         }
     }
 
+    if (auto r = checkTextureSamples(desc, !init.empty(), sampleCounts(desc.format), "gles"); !r) {
+        return std::unexpected(r.error());
+    }
+    if (desc.sampleCount > 1) {
+        return createMultisampled(desc);
+    }
     Texture t;
     t.desc = desc;
     t.format = texFormat(desc.format);
@@ -341,16 +347,7 @@ Result<TextureHandle> GlesDevice::createTexture(const TextureDesc& desc, std::sp
     label(GL_TEXTURE, t.name, desc.debugName);
     const std::shared_ptr<const Texture> held(new Texture(std::move(t)), [this](const Texture* p) {
         state_.forgetTexture(p->name);
-        std::erase_if(framebuffers_, [&](const auto& f) {
-            for (size_t i = 0; i < f.first.size(); i += 3) { // name, level, layer
-                if (f.first[i] == p->name) {
-                    state_.forgetFramebuffer(f.second);
-                    gl_.DeleteFramebuffers(1, &f.second);
-                    return true;
-                }
-            }
-            return false;
-        });
+        eraseFramebuffers(p->name, false);
         gl_.DeleteTextures(1, &p->name);
         delete p;
     });
@@ -361,18 +358,89 @@ Result<TextureHandle> GlesDevice::createTexture(const TextureDesc& desc, std::sp
     return TextureHandle{textures_.add(held)};
 }
 
-GLuint GlesDevice::framebuffer(const RenderPassDesc& desc) {
+void GlesDevice::eraseFramebuffers(GLuint name, bool renderbuffer) {
+    std::erase_if(framebuffers_, [&](const auto& f) {
+        for (size_t i = 0; i < f.first.size(); i += 3) { // name, level, layer
+            if (f.first[i] == name && (f.first[i + 1] == kRenderbufferLevel) == renderbuffer) {
+                state_.forgetFramebuffer(f.second);
+                gl_.DeleteFramebuffers(1, &f.second);
+                return true;
+            }
+        }
+        return false;
+    });
+}
+
+// Plan F11 Task 11. The storage comes with the first render pass.
+Result<TextureHandle> GlesDevice::createMultisampled(const TextureDesc& desc) {
+    Texture t;
+    t.desc = desc;
+    t.format = texFormat(desc.format);
+    const std::shared_ptr<const Texture> held(new Texture(std::move(t)), [this](const Texture* p) {
+        for (const GLuint name : {p->buffers.blit, p->buffers.implicit}) {
+            if (name != 0) {
+                eraseFramebuffers(name, true);
+                gl_.DeleteRenderbuffers(1, &name);
+            }
+        }
+        delete p;
+    });
+    return TextureHandle{textures_.add(held)};
+}
+
+GLuint GlesDevice::renderbuffer(const Texture& t, bool implicit) {
+    GLuint& name = implicit ? t.buffers.implicit : t.buffers.blit;
+    if (name == 0) {
+        gl_.GenRenderbuffers(1, &name);
+        gl_.BindRenderbuffer(GL_RENDERBUFFER, name);
+        const auto storage = implicit ? gl_.RenderbufferStorageMultisampleEXT : gl_.RenderbufferStorageMultisample;
+        storage(GL_RENDERBUFFER, static_cast<GLsizei>(t.desc.sampleCount), t.format.internal, static_cast<GLsizei>(t.desc.width),
+                static_cast<GLsizei>(t.desc.height));
+        label(GL_RENDERBUFFER, name, t.desc.debugName);
+    }
+    return name;
+}
+
+bool GlesDevice::canResolveImplicitly(const RenderPassDesc& desc) {
+    if (desc.colors.size() != 1 || !desc.colors[0].resolve || desc.colors[0].load == LoadOp::Load ||
+        desc.colors[0].store == StoreOp::Store) {
+        return false;
+    }
+    if (desc.depth.texture && (desc.depth.load == LoadOp::Load || desc.depth.store == StoreOp::Store)) {
+        return false;
+    }
+    const auto* t = textures_.tryGet(desc.colors[0].texture.id);
+    return t && (*t)->desc.sampleCount <= features_.implicitResolve;
+}
+
+GLuint GlesDevice::framebuffer(const RenderPassDesc& desc, bool& implicit) {
+    implicit = implicit && canResolveImplicitly(desc);
+    struct Attachment {
+        const Texture* texture;
+        GLuint name;
+        uint32_t level, layer;
+    };
+    std::vector<Attachment> colors;
     std::vector<uint32_t> key;
-    std::vector<const Texture*> textures;
+    const auto add = [&](const Texture* t, uint32_t level, uint32_t layer) {
+        Attachment a{t, t->name, level, layer};
+        if (t->desc.sampleCount > 1) {
+            a.name = renderbuffer(*t, implicit);
+            a.level = kRenderbufferLevel;
+        }
+        key.insert(key.end(), {a.name, a.level, a.layer});
+        return a;
+    };
     for (const ColorAttachment& c : desc.colors) {
         const Texture* t = textures_.get(c.texture.id)->get();
-        textures.push_back(t);
-        key.insert(key.end(), {t->name, c.mipLevel, c.arrayLayer});
+        if (implicit) {
+            colors.push_back(add(textures_.get(c.resolve.id)->get(), kImplicitLevel + t->desc.sampleCount, 0));
+        } else {
+            colors.push_back(add(t, c.mipLevel, c.arrayLayer));
+        }
     }
     const Texture* depth = desc.depth.texture ? textures_.get(desc.depth.texture.id)->get() : nullptr;
-    if (depth) {
-        key.insert(key.end(), {depth->name, 0, UINT32_MAX}); // no colour attachment has this layer
-    }
+    const Attachment depthAt = depth ? add(depth, 0, UINT32_MAX) : Attachment{}; // no colour attachment has this layer
     if (const auto it = framebuffers_.find(key); it != framebuffers_.end()) {
         state_.framebuffer(it->second);
         return it->second;
@@ -380,28 +448,38 @@ GLuint GlesDevice::framebuffer(const RenderPassDesc& desc) {
     GLuint name = 0;
     gl_.GenFramebuffers(1, &name);
     state_.framebuffer(name);
+    const auto attach = [&](GLenum attachment, const Attachment& a) {
+        const GLenum target = a.texture->desc.cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + (a.layer == UINT32_MAX ? 0 : a.layer)
+                                                   : GL_TEXTURE_2D;
+        if (a.level == kRenderbufferLevel) {
+            gl_.FramebufferRenderbuffer(GL_FRAMEBUFFER, attachment, GL_RENDERBUFFER, a.name);
+        } else if (a.level >= kImplicitLevel) {
+            gl_.FramebufferTexture2DMultisampleEXT(GL_FRAMEBUFFER, attachment, target, a.name, 0,
+                                                   static_cast<GLsizei>(a.level - kImplicitLevel));
+        } else {
+            gl_.FramebufferTexture2D(GL_FRAMEBUFFER, attachment, target, a.name, GLint(a.level));
+        }
+    };
     std::vector<GLenum> buffers;
-    for (size_t i = 0; i < textures.size(); ++i) {
-        const ColorAttachment& c = desc.colors[i];
-        const GLenum attachment = GL_COLOR_ATTACHMENT0 + static_cast<GLenum>(i);
-        gl_.FramebufferTexture2D(GL_FRAMEBUFFER, attachment,
-                                 textures[i]->desc.cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + c.arrayLayer : GL_TEXTURE_2D,
-                                 textures[i]->name, GLint(c.mipLevel));
-        buffers.push_back(attachment);
+    for (size_t i = 0; i < colors.size(); ++i) {
+        buffers.push_back(GL_COLOR_ATTACHMENT0 + static_cast<GLenum>(i));
+        attach(buffers.back(), colors[i]);
     }
     if (depth) {
-        gl_.FramebufferTexture2D(
-            GL_FRAMEBUFFER, depth->desc.format == Format::D32_FLOAT ? GL_DEPTH_ATTACHMENT : GL_DEPTH_STENCIL_ATTACHMENT,
-            depth->desc.cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X : GL_TEXTURE_2D, depth->name, 0);
+        attach(depth->desc.format == Format::D32_FLOAT ? GL_DEPTH_ATTACHMENT : GL_DEPTH_STENCIL_ATTACHMENT, depthAt);
     }
     if (buffers.empty()) {
         buffers.push_back(GL_NONE);
     }
     gl_.DrawBuffers(static_cast<GLsizei>(buffers.size()), buffers.data());
     if (const GLenum status = gl_.CheckFramebufferStatus(GL_FRAMEBUFFER); status != GL_FRAMEBUFFER_COMPLETE) {
-        reportValidation(std::format("beginRenderPass: the framebuffer is not complete (status 0x{:04x})", status));
         state_.forgetFramebuffer(name);
         gl_.DeleteFramebuffers(1, &name);
+        if (implicit) { // the driver has the extension but not for these formats: resolve with a blit from now on
+            features_.implicitResolve = 0;
+            return framebuffer(desc, implicit);
+        }
+        reportValidation(std::format("beginRenderPass: the framebuffer is not complete (status 0x{:04x})", status));
         return 0;
     }
     framebuffers_.emplace(std::move(key), name);

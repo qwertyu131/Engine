@@ -261,6 +261,8 @@ void GlesCommandList::begin() {
     inRenderPass_ = false;
     attachments_.clear();
     discard_.clear();
+    resolves_.clear();
+    samples_.end();
 }
 
 void GlesCommandList::beginRenderPass(const RenderPassDesc& desc) {
@@ -270,6 +272,14 @@ void GlesCommandList::beginRenderPass(const RenderPassDesc& desc) {
     }
     attachments_.clear();
     discard_.clear();
+    resolves_.clear();
+    const auto lookup = [this](TextureHandle h) {
+        const auto* t = dev_.textures().tryGet(h.id);
+        return t ? AttachmentSamples{&(*t)->desc, dev_.isSwapchainImage(h)} : AttachmentSamples{};
+    };
+    if (!samples_.begin(desc, lookup, "gles")) {
+        return;
+    }
     const auto attach = [&](TextureHandle handle, TextureUsage usage, uint32_t mip, uint32_t layer) {
         const auto* t = dev_.textures().tryGet(handle.id);
         if (!t || !any((*t)->desc.usage, usage) || mip >= (*t)->desc.mipLevels || layer >= (*t)->desc.arrayLayers) {
@@ -290,7 +300,9 @@ void GlesCommandList::beginRenderPass(const RenderPassDesc& desc) {
         attachments_.clear();
         return;
     }
-    if (dev_.framebuffer(desc) == 0) {
+    bool implicit = true;
+    framebuffer_ = dev_.framebuffer(desc, implicit);
+    if (framebuffer_ == 0) {
         attachments_.clear();
         return;
     }
@@ -310,8 +322,11 @@ void GlesCommandList::beginRenderPass(const RenderPassDesc& desc) {
         } else if (c.load == LoadOp::DontCare) {
             unknown.push_back(attachment);
         }
-        if (c.store == StoreOp::DontCare) {
+        if (c.store == StoreOp::DontCare && !implicit) { // else the attachment is the resolved texture
             discard_.push_back(attachment);
+        }
+        if (c.resolve && !implicit) {
+            resolves_.emplace_back(static_cast<uint32_t>(i), c.resolve);
         }
     }
     if (desc.depth.texture) {
@@ -330,11 +345,41 @@ void GlesCommandList::beginRenderPass(const RenderPassDesc& desc) {
     if (!unknown.empty()) {
         gl.InvalidateFramebuffer(GL_FRAMEBUFFER, static_cast<GLsizei>(unknown.size()), unknown.data());
     }
+    for (const ColorAttachment& c : desc.colors) {
+        if (c.resolve) {
+            attachments_.push_back(*dev_.textures().get(c.resolve.id)); // bindResources: not sampled in this pass
+        }
+    }
+}
+
+// A blit from several samples to one averages them. Only the scissor test applies to it.
+void GlesCommandList::resolve() {
+    const GlesProcs& gl = dev_.gl();
+    dev_.state().enable(GL_SCISSOR_TEST, false);
+    for (const auto& [index, to] : resolves_) {
+        RenderPassDesc target;
+        target.colors.push_back({to});
+        const auto* t = dev_.textures().get(to.id);
+        bool implicit = false;
+        if (!t || dev_.framebuffer(target, implicit) == 0) {
+            continue; // reported
+        }
+        gl.BindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_);
+        gl.ReadBuffer(GL_COLOR_ATTACHMENT0 + index);
+        const auto w = static_cast<GLint>((*t)->desc.width), h = static_cast<GLint>((*t)->desc.height);
+        gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        dev_.state().framebuffer(framebuffer_); // for reads too again
+    }
+    resolves_.clear();
 }
 
 void GlesCommandList::endRenderPass() {
+    samples_.end();
     if (!inRenderPass_) {
         return; // the pass was skipped and reported
+    }
+    if (!resolves_.empty()) {
+        resolve();
     }
     if (!discard_.empty()) {
         dev_.gl().InvalidateFramebuffer(GL_FRAMEBUFFER, static_cast<GLsizei>(discard_.size()), discard_.data());
@@ -414,6 +459,9 @@ bool GlesCommandList::applyVertexArray(const Pipeline& p, bool indexed, int32_t 
 
 bool GlesCommandList::applyDraw(bool indexed, int32_t baseVertex, uint32_t firstInstance) {
     if (!dev_.enter()) {
+        return false;
+    }
+    if (pipeline_ ? !samples_.draw(pipeline_->samples, pipeline_->name, "gles") : samples_.refused()) {
         return false;
     }
     const bool graphics = pipeline_ && !pipeline_->compute;

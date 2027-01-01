@@ -22,14 +22,17 @@ struct PassAttachment {
 struct PassLayout {
     std::vector<PassAttachment> colors;
     PassAttachment depth;
+    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT; // of every attachment above
+    // Which colours are resolved into an attachment of their own (empty: none). Passes that differ only here are compatible.
+    std::vector<bool> resolves;
     auto operator<=>(const PassLayout&) const = default;
 };
 
 class RenderPassCache {
 public:
-    // A pass with other load / store operations but the same formats is compatible, so a pipeline is created with any of them.
+    // A pass with other load / store operations but the same formats and samples is compatible, so a pipeline is created with any of them.
     VkResult renderPass(VkDevice device, const PassLayout& layout, VkRenderPass& out);
-    // `views`: the used colour attachments in their order, then the depth attachment.
+    // `views`: the used colour attachments in their order, then the depth attachment, then the resolve attachments.
     VkResult framebuffer(VkDevice device, VkRenderPass pass, std::span<const VkImageView> views, VkExtent2D extent,
                          VkFramebuffer& out);
     // Destroys the framebuffers of `view`. Call it right before the view is destroyed: the GPU is then done with both, and a

@@ -235,10 +235,7 @@ Result<void> D3D12Device::present(SwapchainHandle handle) {
         }
     }
     drainMessages();
-    if (validationErrors_ > 0) {
-        return std::unexpected(validationError());
-    }
-    return {};
+    return frameStatus();
 }
 
 void D3D12Device::destroySwapchain(Swapchain& sc) {

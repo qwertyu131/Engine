@@ -119,6 +119,9 @@ Result<PipelineHandle> D3D12Device::createGraphicsPipeline(const GraphicsPipelin
     if (desc.colorFormats.size() > D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT) {
         return std::unexpected(Error{kExitUsage, "d3d12: createGraphicsPipeline: more than 8 colour targets"});
     }
+    if (auto r = checkPipelineSamples(desc, [this](Format f) { return sampleCounts(f); }, "d3d12"); !r) {
+        return std::unexpected(r.error());
+    }
     auto layouts = deriveBindGroupLayouts(vs->reflection, ps->reflection);
     if (!layouts) {
         return std::unexpected(Error{layouts.error().exitCode, "d3d12: " + layouts.error().message});
@@ -233,7 +236,8 @@ Result<PipelineHandle> D3D12Device::createGraphicsPipeline(const GraphicsPipelin
         d.RTVFormats[i] = toDxgiFormat(desc.colorFormats[i]);
     }
     d.DSVFormat = toDxgiFormat(desc.depthFormat);
-    d.SampleDesc.Count = 1;
+    d.SampleDesc.Count = desc.sampleCount;
+    d.RasterizerState.MultisampleEnable = desc.sampleCount > 1;
     if (const HRESULT hr = device_->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&p.state)); FAILED(hr)) {
         return std::unexpected(hrError("CreateGraphicsPipelineState", hr));
     }
@@ -241,6 +245,8 @@ Result<PipelineHandle> D3D12Device::createGraphicsPipeline(const GraphicsPipelin
         p.state->SetPrivateData(WKPDID_D3DDebugObjectName, static_cast<UINT>(desc.debugName.size()), desc.debugName.data());
     }
     p.vsHasMorphStorage = std::any_of(vs->reflection.resources.begin(), vs->reflection.resources.end(), isMorphStorage);
+    p.samples = desc.sampleCount;
+    p.name = desc.debugName;
     drainMessages();
     return PipelineHandle{pipelines_.add(std::move(p))};
 }

@@ -118,6 +118,14 @@ void injectGlError(IDevice& device) {
     static_cast<gles::GlesDevice&>(device).gl().Enable(0xFFFF);
 }
 
+bool glesHasExtension(IDevice& device, const char* name) {
+    return static_cast<gles::GlesDevice&>(device).hasExtension(name);
+}
+
+bool glesResolvesImplicitly(IDevice& device) {
+    return static_cast<gles::GlesDevice&>(device).implicitResolve();
+}
+
 int glesInteger(IDevice& device, uint32_t name) {
     GLint v = 0;
     static_cast<gles::GlesDevice&>(device).gl().GetIntegerv(name, &v);

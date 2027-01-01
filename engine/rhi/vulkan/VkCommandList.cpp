@@ -72,6 +72,14 @@ VkAttachmentStoreOp toVk(StoreOp op) {
 
 void VulkanCommandList::beginRenderPass(const RenderPassDesc& desc) {
     ENG_ASSERT_MSG(!inRenderPass_, "beginRenderPass inside a render pass");
+    const auto lookup = [this](TextureHandle h) {
+        const Texture* t = dev_.textures().tryGet(h.id);
+        return t ? AttachmentSamples{&t->desc, t->swapchainImage} : AttachmentSamples{};
+    };
+    if (!samples_.begin(desc, lookup, "vulkan")) {
+        inRenderPass_ = true;
+        return;
+    }
     std::vector<VkRenderingAttachmentInfo> colors;
     PassLayout layout; // what the RenderPass path needs besides
     VkExtent2D extent{0, 0};
@@ -95,8 +103,17 @@ void VulkanCommandList::beginRenderPass(const RenderPassDesc& desc) {
         for (int i = 0; i < 4; ++i) {
             a.clearValue.color.float32[i] = c.clear[i];
         }
+        if (c.resolve) {
+            const Texture* to = dev_.textures().get(c.resolve.id);
+            a.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+            a.resolveImageView = to->subViews.empty() ? to->view : to->subViews[0];
+            a.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            layout.resolves.resize(layout.colors.size() + 1);
+            layout.resolves.back() = true;
+        }
         colors.push_back(a);
         layout.colors.push_back({t->format, a.loadOp, a.storeOp});
+        layout.samples = static_cast<VkSampleCountFlagBits>(t->desc.sampleCount);
         extent = {std::max(1u, t->desc.width >> c.mipLevel), std::max(1u, t->desc.height >> c.mipLevel)};
     }
     VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -109,6 +126,7 @@ void VulkanCommandList::beginRenderPass(const RenderPassDesc& desc) {
             depth.storeOp = toVk(desc.depth.store);
             depth.clearValue.depthStencil = {desc.depth.clearDepth, 0};
             layout.depth = {t->format, depth.loadOp, depth.storeOp};
+            layout.samples = static_cast<VkSampleCountFlagBits>(t->desc.sampleCount);
             extent = {t->desc.width, t->desc.height};
         }
     }
@@ -138,6 +156,14 @@ bool VulkanCommandList::beginVkRenderPass(std::span<const VkRenderingAttachmentI
         views.push_back(depth->imageView);
         clears.push_back(depth->clearValue);
     }
+    if (!layout.resolves.empty()) {
+        layout.resolves.resize(colors.size());
+        for (const VkRenderingAttachmentInfo& c : colors) {
+            if (c.resolveImageView) {
+                views.push_back(c.resolveImageView); // no clear value: nothing is cleared after the last one given
+            }
+        }
+    }
     VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     VkResult r = dev_.renderPasses().renderPass(dev_.device(), layout, bi.renderPass);
     if (r == VK_SUCCESS) {
@@ -156,13 +182,21 @@ bool VulkanCommandList::beginVkRenderPass(std::span<const VkRenderingAttachmentI
 
 void VulkanCommandList::endRenderPass() {
     ENG_ASSERT_MSG(inRenderPass_, "endRenderPass without beginRenderPass");
-    if (dev_.renderingPath() == RenderingPath::Dynamic) {
+    if (samples_.refused()) {
+        // nothing was begun
+    } else if (dev_.renderingPath() == RenderingPath::Dynamic) {
         dev_.cmdEndRendering(cmd_);
     } else if (vkPassOpen_) {
         vkCmdEndRenderPass(cmd_);
         vkPassOpen_ = false;
     }
+    samples_.end();
     inRenderPass_ = false;
+}
+
+bool VulkanCommandList::samplesFit() {
+    const Pipeline* p = pipeline_ ? dev_.pipelines().tryGet(pipeline_.id) : nullptr;
+    return p ? samples_.draw(p->samples, p->name, "vulkan") : !samples_.refused();
 }
 
 void VulkanCommandList::setPipeline(PipelineHandle pipeline) {
@@ -228,7 +262,7 @@ void VulkanCommandList::setScissor(const Rect& r) {
 void VulkanCommandList::draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) {
     // No pipeline check here on purpose: an invalid draw reaches the validation layer, which reports it
     // (exit 4) and skips the call (Review Focus 2). Only after foreign commands the layer may not see it.
-    if (drawWithoutPipeline()) {
+    if (!samplesFit() || drawWithoutPipeline()) {
         return;
     }
     vkCmdDraw(cmd_, vertexCount, instanceCount, firstVertex, firstInstance);
@@ -242,7 +276,7 @@ void VulkanCommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount,
                            "morph meshes draw with base vertex 0 (SV_VertexID includes it on Vulkan)");
         }
     }
-    if (drawWithoutPipeline()) {
+    if (!samplesFit() || drawWithoutPipeline()) {
         return;
     }
     vkCmdDrawIndexed(cmd_, indexCount, instanceCount, firstIndex, baseVertex, firstInstance);

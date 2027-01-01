@@ -230,7 +230,7 @@ Result<void> GlesDevice::present(SwapchainHandle handle) {
         gl_.Flush();
     }
     checkReset();
-    return status();
+    return frameStatus();
 }
 
 Result<Image> GlesDevice::windowImage(SwapchainHandle handle) {

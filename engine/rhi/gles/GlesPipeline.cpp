@@ -199,6 +199,9 @@ Result<PipelineHandle> GlesDevice::createGraphicsPipeline(const GraphicsPipeline
     }
     Pipeline p;
     // One blend state for all targets: OpenGL ES 3.0 has no other, and no pipeline of the engine needs more.
+    if (auto r = checkPipelineSamples(desc, [this](Format f) { return sampleCounts(f); }, "gles"); !r) {
+        return std::unexpected(r.error());
+    }
     const auto blendOf = [&](size_t i) { return i < desc.blend.size() ? desc.blend[i] : BlendState{}; };
     p.blend = blendOf(0);
     for (size_t i = 1; i < desc.colorFormats.size(); ++i) {
@@ -213,6 +216,8 @@ Result<PipelineHandle> GlesDevice::createGraphicsPipeline(const GraphicsPipeline
     p.depth = desc.depth;
     p.depthFunc = toGl(desc.depth.compare);
     p.buffers = desc.vertexLayout.buffers;
+    p.samples = desc.sampleCount;
+    p.name = desc.debugName;
     p.vsHasMorphStorage = std::ranges::any_of(vs->reflection.resources, isMorphStorage);
     if (p.buffers.size() > kMaxVertexBuffers) {
         return fail(std::format("{} vertex buffers, the limit is {}", p.buffers.size(), kMaxVertexBuffers));

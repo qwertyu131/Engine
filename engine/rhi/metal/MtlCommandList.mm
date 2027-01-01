@@ -15,6 +15,7 @@ void MetalCommandList::begin(id<MTLCommandBuffer> commands) {
 
 void MetalCommandList::end() {
     endEncoder();
+    samples_.end();
     commands_ = nil;
     forget();
 }
@@ -63,6 +64,13 @@ void MetalCommandList::beginRenderPass(const RenderPassDesc& desc) {
         endEncoder();
         passColors_.clear();
         passDepth_ = Format::Unknown;
+        const auto lookup = [this](TextureHandle h) {
+            const Texture* t = dev_.textures().tryGet(h.id);
+            return t ? AttachmentSamples{&t->desc, t->swapchainImage} : AttachmentSamples{};
+        };
+        if (!samples_.begin(desc, lookup, "metal")) {
+            return;
+        }
         MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
         const auto load = [](LoadOp op) {
             return op == LoadOp::Load ? MTLLoadActionLoad : op == LoadOp::Clear ? MTLLoadActionClear : MTLLoadActionDontCare;
@@ -84,6 +92,12 @@ void MetalCommandList::beginRenderPass(const RenderPassDesc& desc) {
             a.slice = c.arrayLayer;
             a.loadAction = load(c.load);
             a.storeAction = store(c.store);
+            if (c.resolve) {
+                Texture* to = dev_.textures().get(c.resolve.id);
+                a.resolveTexture = to->texture; // level 0 of slice 0
+                a.storeAction = c.store == StoreOp::Store ? MTLStoreActionStoreAndMultisampleResolve : MTLStoreActionMultisampleResolve;
+                to->written = true;
+            }
             a.clearColor = MTLClearColorMake(double(c.clear[0]), double(c.clear[1]), double(c.clear[2]), double(c.clear[3]));
             t->written = true;
             passColors_.push_back(t->desc.format);
@@ -112,6 +126,7 @@ void MetalCommandList::beginRenderPass(const RenderPassDesc& desc) {
 void MetalCommandList::endRenderPass() {
     ENG_ASSERT_MSG(inRenderPass(), "endRenderPass without beginRenderPass");
     endEncoder();
+    samples_.end();
 }
 
 void MetalCommandList::setPipeline(PipelineHandle handle) {
@@ -150,6 +165,9 @@ void MetalCommandList::setScissor(const Rect& r) {
 
 bool MetalCommandList::checkDraw() {
     ENG_ASSERT_MSG(inRenderPass(), "a draw outside a render pass");
+    if (pipeline_ ? !samples_.draw(pipeline_->samples, pipeline_->name, "metal") : samples_.refused()) {
+        return false;
+    }
     if (!pipeline_) {
         report("draw without a pipeline (setPipeline first); draw skipped");
         return false;

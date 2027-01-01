@@ -8,6 +8,7 @@
 //     error: failed command buffers and failed object creations.
 #include "rhi/Foreign.h"
 #include "rhi/HandlePool.h"
+#include "rhi/Multisample.h"
 #include "rhi/Rhi.h"
 
 #import <Foundation/Foundation.h>
@@ -130,6 +131,8 @@ struct Pipeline {
     Format depthFormat = Format::Unknown;
     uint32_t vertexBuffers = 0; // bit i: the shader reads vertex buffer i
     bool vsHasMorphStorage = false;
+    uint32_t samples = 1; // GraphicsPipelineDesc::sampleCount
+    std::string name;
     // compute
     MTLSize threadsPerGroup{};
 
@@ -153,7 +156,8 @@ public:
     explicit MetalCommandList(MetalDevice& device) : dev_(device) {}
     void begin(id<MTLCommandBuffer> commands);
     void end(); // closes an open encoder and lets the command buffer go
-    bool inRenderPass() const { return render_ != nil; }
+    bool inRenderPass() const { return render_ != nil || samples_.refused(); }
+    std::optional<Error> takeSampleError() { return samples_.take(); } // at the end of a frame
     // Foreign.h record(): Error{2} without an open frame or inside a render pass.
     Result<void> recordForeign(const std::function<Result<void>(const ForeignCommands&)>& record);
 
@@ -174,6 +178,7 @@ public:
     void generateMips(TextureHandle texture) override;
 
 private:
+    PassSamples samples_;
     struct BoundResource {
         id object = nil;
         uint64_t offset = 0;
@@ -340,6 +345,7 @@ private:
     Result<std::vector<std::byte>> readSubresource(const Texture& texture, uint32_t mip, uint32_t layer);
     Error creationFailed(const char* what, NSError* error); // counted (exit 4)
     Error validationError() const;
+    Result<void> frameStatus(); // the errors recorded since the last frame: validation, then sample counts
     Error deviceLost() const;
 
     id<MTLDevice> device_;

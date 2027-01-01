@@ -129,9 +129,24 @@ Result<BufferHandle> D3D11Device::createBuffer(const BufferDesc& desc, std::span
     return BufferHandle{buffers_.add(std::move(b))};
 }
 
+uint32_t D3D11Device::sampleCounts(Format f) const {
+    uint32_t counts = 1;
+    for (uint32_t n = 2; n <= 32; n *= 2) {
+        UINT levels = 0;
+        if ((formatSampleCounts(caps_.msaaSampleCounts, f) & n) != 0 &&
+            SUCCEEDED(device_->CheckMultisampleQualityLevels(toDxgiFormat(f), n, &levels)) && levels > 0) {
+            counts |= n;
+        }
+    }
+    return counts;
+}
+
 Result<TextureHandle> D3D11Device::createTexture(const TextureDesc& desc, std::span<const SubresourceData> init) {
     if (desc.width == 0 || desc.height == 0 || desc.mipLevels == 0 || desc.arrayLayers == 0) {
         return std::unexpected(Error{kExitUsage, "d3d11: createTexture with a zero dimension"});
+    }
+    if (auto r = checkTextureSamples(desc, !init.empty(), sampleCounts(desc.format), "d3d11"); !r) {
+        return std::unexpected(r.error());
     }
     Texture t;
     t.desc = desc;
@@ -185,7 +200,7 @@ Result<TextureHandle> D3D11Device::createTexture(const TextureDesc& desc, std::s
     td.ArraySize = desc.arrayLayers;
     td.Format = !sampledDepth ? t.format
                 : desc.format == Format::D32_FLOAT ? DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT_R24G8_TYPELESS;
-    td.SampleDesc.Count = 1;
+    td.SampleDesc.Count = desc.sampleCount;
     td.Usage = D3D11_USAGE_DEFAULT;
     td.MiscFlags = desc.cube ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0;
     if (any(desc.usage, TextureUsage::GenerateMips)) {
@@ -254,7 +269,7 @@ Result<TextureHandle> D3D11Device::createTexture(const TextureDesc& desc, std::s
     if (td.BindFlags & D3D11_BIND_DEPTH_STENCIL) {
         D3D11_DEPTH_STENCIL_VIEW_DESC dv{};
         dv.Format = t.format;
-        dv.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+        dv.ViewDimension = desc.sampleCount > 1 ? D3D11_DSV_DIMENSION_TEXTURE2DMS : D3D11_DSV_DIMENSION_TEXTURE2D;
         if (HRESULT hr = device_->CreateDepthStencilView(t.texture.Get(), sampledDepth ? &dv : nullptr, &t.dsv);
             FAILED(hr)) {
             return std::unexpected(hrError("CreateDepthStencilView", hr));
@@ -370,6 +385,9 @@ Result<PipelineHandle> D3D11Device::createGraphicsPipeline(const GraphicsPipelin
     if (!vs || !ps || vs->stage != ShaderStage::Vertex || ps->stage != ShaderStage::Fragment) {
         return std::unexpected(Error{kExitUsage, "d3d11: createGraphicsPipeline needs a vertex and a pixel shader"});
     }
+    if (auto r = checkPipelineSamples(desc, [this](Format f) { return sampleCounts(f); }, "d3d11"); !r) {
+        return std::unexpected(r.error());
+    }
     // F1 Risk 1: VS and PS of one pipeline must come from the same DXBC path (their signatures are packed
     // differently). shaderc records the path in the reflection (plan F2 Task 4); a blob without it is
     // rejected, so the check can never be skipped silently.
@@ -441,6 +459,7 @@ Result<PipelineHandle> D3D11Device::createGraphicsPipeline(const GraphicsPipelin
     rd.FrontCounterClockwise = desc.raster.frontFace == FrontFace::CounterClockwise;
     rd.DepthClipEnable = TRUE;
     rd.ScissorEnable = TRUE;
+    rd.MultisampleEnable = desc.sampleCount > 1;
     if (HRESULT hr = device_->CreateRasterizerState(&rd, &p.raster); FAILED(hr)) {
         return std::unexpected(hrError("CreateRasterizerState", hr));
     }
@@ -471,6 +490,8 @@ Result<PipelineHandle> D3D11Device::createGraphicsPipeline(const GraphicsPipelin
         return std::unexpected(hrError("CreateBlendState", hr));
     }
     p.vsHasMorphStorage = std::any_of(vs->reflection.resources.begin(), vs->reflection.resources.end(), isMorphStorage);
+    p.samples = desc.sampleCount;
+    p.name = desc.debugName;
     drainMessages();
     return PipelineHandle{pipelines_.add(std::move(p))};
 }

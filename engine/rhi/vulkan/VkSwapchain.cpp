@@ -398,10 +398,7 @@ Result<void> VulkanDevice::present(SwapchainHandle handle) {
             return r;
         }
     }
-    if (validationErrors_.load() > 0) {
-        return std::unexpected(validationError());
-    }
-    return {};
+    return frameStatus();
 }
 
 } // namespace eng::rhi::vk

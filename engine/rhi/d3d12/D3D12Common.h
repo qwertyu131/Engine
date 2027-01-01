@@ -12,6 +12,7 @@
 #include "rhi/DxgiCommon.h"
 #include "rhi/Foreign.h"
 #include "rhi/HandlePool.h"
+#include "rhi/Multisample.h"
 #include "rhi/Rhi.h"
 
 #include <d3d12.h>
@@ -191,7 +192,11 @@ private:
     uint64_t drawRootArgumentSets_ = 0;
     D3D12_VIEWPORT viewport_{};
     D3D12_RECT scissor_{};
+    bool samplesFit(); // the bound pipeline and the render pass; else the draw is skipped
+    PassSamples samples_;
+    std::vector<std::pair<TextureHandle, TextureHandle>> resolves_; // of the open render pass: from, to
     friend class D3D12Foreign;
+    friend class D3D12Device; // samples_, at the end of a frame
 };
 
 // Foreign.h (plan F9 Task 2).
@@ -242,6 +247,8 @@ public:
     void drainMessages();
     void reportValidation(const std::string& message); // an RHI-level validation error (counted: exit 4)
     Error validationError() const;                     // exit 4 with the first message
+    Result<void> frameStatus(); // the errors recorded since the last frame: validation, then sample counts
+    uint32_t sampleCounts(Format f) const;             // bit n = 2^n samples
     Error hrError(const char* what, HRESULT hr);       // exit 5 on device removal, 4 with validation messages, else 2
     bool removed();                                    // GetDeviceRemovedReason, remembered
     Error removedError() const;                        // exit 5 "d3d12: device removed (<hr>)"

@@ -15,6 +15,9 @@ struct GlesDriverClaims {
 Result<std::unique_ptr<IDevice>> createGlesDeviceAs(const DeviceDesc& desc, const GlesDriverClaims& claims);
 
 void injectGlError(IDevice& device); // a call with an invalid value; `device` is a GLES device
+bool glesHasExtension(IDevice& device, const char* name); // without "GL_"
+// A render pass that needs no samples afterwards resolves without a blit. Turns false when the driver refuses such a framebuffer.
+bool glesResolvesImplicitly(IDevice& device);
 int glesInteger(IDevice& device, uint32_t name); // glGetIntegerv
 // What present() shows: draws the back buffer into the window and reads the window back (rows top-down) without the swap. In a
 // frame, after the last draw into the back buffer.

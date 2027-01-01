@@ -84,6 +84,11 @@ Result<PipelineHandle> WebGpuDevice::createGraphicsPipeline(const GraphicsPipeli
     if (desc.colorFormats.size() > caps_.maxColorAttachments) {
         return fail(std::format("createGraphicsPipeline: more than {} colour targets", caps_.maxColorAttachments));
     }
+    if (auto r = checkPipelineSamples(
+            desc, [this](Format f) { return formatSampleCounts(caps_.msaaSampleCounts, f); }, "webgpu");
+        !r) {
+        return std::unexpected(r.error());
+    }
     auto derived = deriveBindGroupLayouts(vs->reflection, ps->reflection);
     if (!derived) {
         return fail(derived.error().message);
@@ -167,6 +172,7 @@ Result<PipelineHandle> WebGpuDevice::createGraphicsPipeline(const GraphicsPipeli
                             : desc.raster.cull == CullMode::Front ? WGPUCullMode_Front
                                                                   : WGPUCullMode_Back;
     pd.depthStencil = desc.depthFormat != Format::Unknown ? &depth : nullptr;
+    pd.multisample.count = desc.sampleCount;
     pd.fragment = &fragment;
     const auto ok = scoped("createGraphicsPipeline " + desc.debugName, [&] {
         const PipelineLayoutRef layout = pipelineLayout(p);
@@ -177,6 +183,8 @@ Result<PipelineHandle> WebGpuDevice::createGraphicsPipeline(const GraphicsPipeli
         return std::unexpected(ok.error());
     }
     p.vsHasMorphStorage = std::any_of(vs->reflection.resources.begin(), vs->reflection.resources.end(), isMorphStorage);
+    p.samples = desc.sampleCount;
+    p.name = desc.debugName;
     return PipelineHandle{pipelines_.add(std::move(p))};
 }
 

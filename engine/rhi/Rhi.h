@@ -102,7 +102,10 @@ public:
     // caller tracks the state of its compute-written buffers across frames; every buffer starts in ShaderRead.
     // D3D11: no-op; D3D12: `before` is advisory.
     virtual void barrier(std::span<const BufferBarrier> barriers) = 0;
-    virtual void beginRenderPass(const RenderPassDesc& desc) = 0;       // color/depth attachments, load/store, clear
+    // color/depth attachments, load/store, clear. Every attachment has the same sample count, and so has every pipeline that
+    // draws into them (plan F11 Task 11). A draw with another count is skipped, a pass with a mix of counts or with a resolve
+    // texture that does not fit draws nothing, and submitAndWait / present give Error{2} that names them.
+    virtual void beginRenderPass(const RenderPassDesc& desc) = 0;
     virtual void endRenderPass() = 0;
     virtual void setPipeline(PipelineHandle pipeline) = 0;
     // After setPipeline: the group is bound for the bound pipeline's layout of `space` (must equal the group's).
@@ -179,11 +182,12 @@ public:
     virtual Result<void> setSwapchainVsync(SwapchainHandle swapchain, bool vsync) = 0;
     virtual void destroy(Handle handle) = 0; // deferred until the GPU is done with it
     virtual ICommandList& beginFrame() = 0;  // frames in flight = 2
-    virtual Result<void> submitAndWait() = 0; // headless; exit 4 on validation errors, 5 on device loss
+    // headless; exit 4 on validation errors, 5 on device loss, 2 on wrong sample counts (beginRenderPass)
+    virtual Result<void> submitAndWait() = 0;
     // Ends the frame: submits it (without waiting for the GPU; frames in flight = 2) and presents the
-    // acquired image, if any. Exit 4 on validation errors, 5 on device loss.
+    // acquired image, if any. Errors as submitAndWait.
     virtual Result<void> present(SwapchainHandle swapchain) = 0; // plan F2 Task 6
-    virtual Result<Image> readback(TextureHandle texture) = 0; // RGBA8, rows top-down
+    virtual Result<Image> readback(TextureHandle texture) = 0; // RGBA8, rows top-down; one sample only, else Error{2}
     // Raw texels of one subresource (plan F3 Task 5), rows top-down, tightly packed (width * formatBytes per row);
     // uncompressed colour formats only, the texture needs TextureUsage::CopySrc (Vulkan) and data (written or
     // uploaded). Error{2} for a bad mip / layer or format. Outside a frame (after submitAndWait), as readback.

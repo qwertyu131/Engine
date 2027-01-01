@@ -291,7 +291,7 @@ Result<void> WebGpuDevice::present(SwapchainHandle handle) {
     if (sc->direct) {
         dropImage(*sc); // the texture of the surface is gone
     }
-    return status(); // the errors of this frame come with a later call: nothing waits here
+    return frameStatus(); // the other errors of this frame come with a later call: nothing waits here
 }
 
 void WebGpuDevice::destroySwapchain(Swapchain& sc) {

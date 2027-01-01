@@ -113,6 +113,10 @@ struct TextureDesc {
     Format format = Format::RGBA8_UNORM;
     TextureUsage usage = TextureUsage::Sampled;
     std::string debugName;
+    // Samples per texel (plan F11 Task 11). More than 1: a render target or depth texture only, with one mip, one layer and no
+    // initial data, which a render pass writes and resolves (ColorAttachment::resolve); nothing else can read it. A count that is
+    // not in DeviceCaps::msaaSampleCounts, or that the format has not got, is Error{2} and names the possible ones.
+    uint32_t sampleCount = 1;
 };
 
 // Initial data of one subresource. createTexture takes them in D3D order: index = layer * mipLevels + mip
@@ -271,6 +275,7 @@ struct GraphicsPipelineDesc {
     std::vector<BlendState> blend; // per colour target; missing entries = blending off
     Format depthFormat = Format::Unknown;
     std::string debugName;
+    uint32_t sampleCount = 1; // = TextureDesc::sampleCount of the attachments it draws into (plan F11 Task 11)
 };
 
 // Plan F6b Task 2 (IDevice::createComputePipeline).
@@ -366,6 +371,10 @@ struct ColorAttachment {
     // that mip's size.
     uint32_t mipLevel = 0;
     uint32_t arrayLayer = 0; // cube face (+X, -X, +Y, -Y, +Z, -Z) or array layer
+    // Plan F11 Task 11: the average of the samples of `texture` is written here at the end of the pass, into mip 0 of layer 0.
+    // A texture with one sample and usage RenderTarget, of the same format and the same size, in state RenderTarget; not a
+    // swapchain image. With StoreOp::DontCare the samples themselves are gone after the pass: cheapest on a tiled GPU.
+    TextureHandle resolve = {};
 };
 
 struct DepthAttachment {

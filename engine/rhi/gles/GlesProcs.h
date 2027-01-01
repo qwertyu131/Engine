@@ -17,11 +17,13 @@ namespace eng::rhi::gles {
     X(BindBuffer, BINDBUFFER)                                                                                                \
     X(BindBufferRange, BINDBUFFERRANGE)                                                                                      \
     X(BindFramebuffer, BINDFRAMEBUFFER)                                                                                      \
+    X(BindRenderbuffer, BINDRENDERBUFFER)                                                                                    \
     X(BindSampler, BINDSAMPLER)                                                                                              \
     X(BindTexture, BINDTEXTURE)                                                                                              \
     X(BindVertexArray, BINDVERTEXARRAY)                                                                                      \
     X(BlendEquation, BLENDEQUATION)                                                                                          \
     X(BlendFuncSeparate, BLENDFUNCSEPARATE)                                                                                  \
+    X(BlitFramebuffer, BLITFRAMEBUFFER)                                                                                      \
     X(BufferData, BUFFERDATA)                                                                                                \
     X(BufferSubData, BUFFERSUBDATA)                                                                                          \
     X(CheckFramebufferStatus, CHECKFRAMEBUFFERSTATUS)                                                                        \
@@ -39,6 +41,7 @@ namespace eng::rhi::gles {
     X(DeleteFramebuffers, DELETEFRAMEBUFFERS)                                                                                \
     X(DeleteProgram, DELETEPROGRAM)                                                                                          \
     X(DeleteQueries, DELETEQUERIES)                                                                                          \
+    X(DeleteRenderbuffers, DELETERENDERBUFFERS)                                                                              \
     X(DeleteSamplers, DELETESAMPLERS)                                                                                        \
     X(DeleteShader, DELETESHADER)                                                                                            \
     X(DeleteTextures, DELETETEXTURES)                                                                                        \
@@ -55,11 +58,13 @@ namespace eng::rhi::gles {
     X(EndQuery, ENDQUERY)                                                                                                    \
     X(Finish, FINISH)                                                                                                        \
     X(Flush, FLUSH)                                                                                                          \
+    X(FramebufferRenderbuffer, FRAMEBUFFERRENDERBUFFER)                                                                      \
     X(FramebufferTexture2D, FRAMEBUFFERTEXTURE2D)                                                                            \
     X(FrontFace, FRONTFACE)                                                                                                  \
     X(GenBuffers, GENBUFFERS)                                                                                                \
     X(GenFramebuffers, GENFRAMEBUFFERS)                                                                                      \
     X(GenQueries, GENQUERIES)                                                                                                \
+    X(GenRenderbuffers, GENRENDERBUFFERS)                                                                                    \
     X(GenSamplers, GENSAMPLERS)                                                                                              \
     X(GenTextures, GENTEXTURES)                                                                                              \
     X(GenVertexArrays, GENVERTEXARRAYS)                                                                                      \
@@ -83,7 +88,9 @@ namespace eng::rhi::gles {
     X(InvalidateFramebuffer, INVALIDATEFRAMEBUFFER)                                                                          \
     X(LinkProgram, LINKPROGRAM)                                                                                              \
     X(PixelStorei, PIXELSTOREI)                                                                                              \
+    X(ReadBuffer, READBUFFER)                                                                                                \
     X(ReadPixels, READPIXELS)                                                                                                \
+    X(RenderbufferStorageMultisample, RENDERBUFFERSTORAGEMULTISAMPLE)                                                        \
     X(SamplerParameterf, SAMPLERPARAMETERF)                                                                                  \
     X(SamplerParameteri, SAMPLERPARAMETERI)                                                                                  \
     X(Scissor, SCISSOR)                                                                                                      \
@@ -111,6 +118,9 @@ struct GlesProcs {
     PFNGLOBJECTLABELKHRPROC ObjectLabel = nullptr;
     PFNGLGETGRAPHICSRESETSTATUSKHRPROC GetGraphicsResetStatus = nullptr; // GL_KHR_robustness
     PFNGLGETQUERYOBJECTUI64VEXTPROC GetQueryObjectui64v = nullptr;       // GL_EXT_disjoint_timer_query
+    // GL_EXT_multisampled_render_to_texture (plan F11 Task 11): both or none.
+    PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC RenderbufferStorageMultisampleEXT = nullptr;
+    PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC FramebufferTexture2DMultisampleEXT = nullptr;
 };
 
 // Error{3} that names the first function which is missing.

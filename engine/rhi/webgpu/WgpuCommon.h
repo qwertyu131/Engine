@@ -10,6 +10,7 @@
 //   - WgpuAwait.h is the only place that waits.
 #include "WgpuAwait.h"
 #include "rhi/HandlePool.h"
+#include "rhi/Multisample.h"
 #include "rhi/Rhi.h"
 
 #include <webgpu/webgpu.h>
@@ -162,6 +163,8 @@ struct Pipeline {
     ComputePipelineRef compute;
     std::vector<std::shared_ptr<const Layout>> layouts; // [space]; null: no resources in this space
     bool vsHasMorphStorage = false;
+    uint32_t samples = 1; // GraphicsPipelineDesc::sampleCount
+    std::string name;
 };
 
 struct BindGroup {
@@ -257,6 +260,8 @@ private:
     uint32_t staleSpaces_ = 0; // bit per space
     std::array<SetGroup, kMaxSpaces> set_;
     std::vector<uint32_t> offsets_; // scratch of resolveGroup
+    PassSamples samples_;
+    friend class WebGpuDevice; // samples_, at the end of a frame
 };
 
 class WebGpuDevice final : public IDevice {
@@ -291,6 +296,7 @@ public:
     // --- internal (backend files) ---
     void reportValidation(const std::string& message); // an RHI-level validation error (counted: exit 4)
     HandlePool<Buffer>& buffers() { return buffers_; }
+    bool isSwapchainImage(TextureHandle h);
     HandlePool<Texture>& textures() { return textures_; }
     HandlePool<Pipeline>& pipelines() { return pipelines_; }
     HandlePool<std::shared_ptr<const BindGroup>>& bindGroups() { return bindGroups_; }
@@ -322,6 +328,7 @@ private:
     // --- errors
     bool lost() const;
     Error lostError() const;      // exit 5 "webgpu: device lost: ..."
+    Result<void> frameStatus();   // status(), then the wrong sample counts of the frame
     Result<void> status() const;  // Error{5} after a loss, Error{4} with the first message when errors were counted
     void pushScopes();
     // Runs `create` with error scopes of its own and waits for them: Error{4, "webgpu: <what>: <message>"}, counted.

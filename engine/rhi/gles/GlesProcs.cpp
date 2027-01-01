@@ -47,6 +47,12 @@ Result<GlesProcs> loadProcs(const GlesContext& context) {
         p.GetQueryObjectui64v =
             reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(context.proc("glGetQueryObjectui64vEXT"));
     }
+    if (extensions.find(" GL_EXT_multisampled_render_to_texture ") != std::string::npos) {
+        p.RenderbufferStorageMultisampleEXT = reinterpret_cast<PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC>(
+            context.proc("glRenderbufferStorageMultisampleEXT"));
+        p.FramebufferTexture2DMultisampleEXT = reinterpret_cast<PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC>(
+            context.proc("glFramebufferTexture2DMultisampleEXT"));
+    }
     return p;
 }
 

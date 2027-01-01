@@ -59,6 +59,13 @@ void WgpuCommandList::beginRenderPass(const RenderPassDesc& desc) {
     if (!encoder_) {
         return;
     }
+    const auto lookup = [this](TextureHandle h) {
+        const Texture* t = dev_.textures().tryGet(h.id);
+        return t ? AttachmentSamples{&t->desc, dev_.isSwapchainImage(h)} : AttachmentSamples{};
+    };
+    if (!samples_.begin(desc, lookup, "webgpu")) {
+        return;
+    }
     passWidth_ = passHeight_ = UINT32_MAX;
     const auto attachment = [&](TextureHandle handle, uint32_t mip, uint32_t layer) -> WGPUTextureView {
         Texture* t = dev_.textures().get(handle.id);
@@ -85,6 +92,7 @@ void WgpuCommandList::beginRenderPass(const RenderPassDesc& desc) {
         a.loadOp = loadOp(c.load);
         a.storeOp = storeOp(c.store);
         a.clearValue = {c.clear[0], c.clear[1], c.clear[2], c.clear[3]};
+        a.resolveTarget = c.resolve ? attachment(c.resolve, 0, 0) : nullptr;
         colors.push_back(a);
     }
     WGPURenderPassDepthStencilAttachment depth = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
@@ -111,6 +119,7 @@ void WgpuCommandList::beginRenderPass(const RenderPassDesc& desc) {
 void WgpuCommandList::endRenderPass() {
     ENG_ASSERT_MSG(inRenderPass_, "endRenderPass without beginRenderPass");
     inRenderPass_ = false;
+    samples_.end();
     if (pass_) {
         wgpuRenderPassEncoderEnd(pass_.get());
         pass_.reset();
@@ -165,6 +174,10 @@ void WgpuCommandList::setScissor(const Rect& r) {
 
 bool WgpuCommandList::applyState() {
     if (!encoder_) {
+        return false;
+    }
+    const Pipeline* bound = pipeline_ ? dev_.pipelines().tryGet(pipeline_.id) : nullptr;
+    if (bound ? !samples_.draw(bound->samples, bound->name, "webgpu") : samples_.refused()) {
         return false;
     }
     if (!pass_) {

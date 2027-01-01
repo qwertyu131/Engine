@@ -524,7 +524,24 @@ Result<void> WebGpuDevice::submitAndWait() {
             return lost() ? std::unexpected(lostError()) : r;
         }
     }
-    return status();
+    return frameStatus();
+}
+
+Result<void> WebGpuDevice::frameStatus() {
+    const std::optional<Error> samples = cmdList_.samples_.take();
+    if (auto r = status(); !r) {
+        return r;
+    }
+    if (samples) {
+        return std::unexpected(*samples);
+    }
+    return {};
+}
+
+bool WebGpuDevice::isSwapchainImage(TextureHandle h) {
+    bool found = false;
+    swapchains_.forEach([&](const Swapchain& sc) { found = found || sc.image == h; });
+    return found;
 }
 
 // --- readback ---------------------------------------------------------------------------------------
@@ -595,6 +612,9 @@ Result<Image> WebGpuDevice::readback(TextureHandle handle) {
     if (!t) {
         return std::unexpected(Error{kExitUsage, "webgpu: readback of an invalid texture handle"});
     }
+    if (t->desc.sampleCount != 1) {
+        return std::unexpected(multisampleReadback("webgpu"));
+    }
     const Format fmt = t->desc.format;
     if (fmt != Format::RGBA8_UNORM && fmt != Format::RGBA8_SRGB && fmt != Format::BGRA8_UNORM && fmt != Format::BGRA8_SRGB) {
         return std::unexpected(Error{kExitUsage, std::string("webgpu: readback of ") + toString(fmt) + " not supported"});
@@ -635,6 +655,9 @@ Result<std::vector<std::byte>> WebGpuDevice::readbackSubresource(TextureHandle h
         return std::unexpected(Error{kExitUsage, "webgpu: readbackSubresource of an invalid texture handle"});
     }
     const TextureDesc& d = t->desc;
+    if (d.sampleCount != 1) {
+        return std::unexpected(multisampleReadback("webgpu"));
+    }
     if (mip >= d.mipLevels || layer >= d.arrayLayers) {
         return std::unexpected(Error{kExitUsage, std::format("webgpu: readbackSubresource mip {} layer {} out of range ({} "
                                                              "mips, {} layers)",

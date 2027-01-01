@@ -11,6 +11,8 @@ add_library(engine_rhi STATIC
     DeviceCaps.h
     DeviceCaps.cpp
     HandlePool.h
+    Multisample.h
+    Multisample.cpp
     BindGroupLayout.cpp
     Registry.cpp
     ShaderLibrary.h

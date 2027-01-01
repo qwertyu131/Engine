@@ -8,6 +8,7 @@
 #include "rhi/DxgiCommon.h"
 #include "rhi/Foreign.h"
 #include "rhi/HandlePool.h"
+#include "rhi/Multisample.h"
 #include "rhi/Rhi.h"
 
 #include <d3d11_4.h> // ID3D11Fence / ID3D11DeviceContext4 (the GPU wait); includes d3d11_1.h
@@ -106,6 +107,8 @@ struct Pipeline {
     std::vector<BindGroupLayout> bindGroupLayouts; // reflection-derived, per-stage registers
     uint32_t uavStartSlot = 0; // the PS reflection's renderTargets (F1: u slots start after the render targets)
     bool vsHasMorphStorage = false;
+    uint32_t samples = 1; // GraphicsPipelineDesc::sampleCount
+    std::string name;
 };
 
 // The range of a uniform-buffer binding for *SetConstantBuffers1: first / count in 16-byte constants, both multiples of
@@ -175,7 +178,11 @@ private:
     // nothing; reports it (D3D11Foreign.cpp).
     bool drawWithoutPipeline();
     bool foreignRecorded_ = false;
+    bool samplesFit(); // the bound pipeline and the render pass; else the draw is skipped
+    PassSamples samples_;
+    std::vector<std::pair<TextureHandle, TextureHandle>> resolves_; // of the open render pass: from, to
     friend class D3D11Foreign;
+    friend class D3D11Device; // samples_, at the end of a frame
 };
 
 // Foreign.h (plan F9 Task 2).
@@ -227,6 +234,8 @@ public:
     // submitAndWait / present return exit 4 with it (plan F3 Task 1: setBindGroup layout check).
     void reportValidation(const std::string& message);
     Error validationError() const; // exit 4 with the first message
+    Result<void> frameStatus();    // the errors recorded since the last frame: validation, then sample counts
+    uint32_t sampleCounts(Format f) const; // bit n = 2^n samples
     Error hrError(const char* what, long hr); // exit 5 on device removal, 4 with validation messages, else 2
 
     ID3D11DeviceContext1* context() const { return context_.Get(); }
