@@ -1099,6 +1099,9 @@ void drawTouchPanel(Renderer& renderer, AssetHandle asset, SceneHandle scene, co
     if (std::none_of(sections.begin(), sections.end(), [&](const char* s) { return panel.section == s; })) {
         panel.section = sections.front(); // the new scene has no such section
     }
+    // The open list keeps clear of the bars of the system, as the panel does; ImGui has one distance for two opposite sides.
+    ImGui::GetStyle().DisplaySafeAreaPadding =
+        ImVec2(std::max({3.0f, panel.insets.left, panel.insets.right}), std::max({3.0f, panel.insets.top, panel.insets.bottom}));
     ImGui::SetNextItemWidth(-1.0f);
     if (ImGui::BeginCombo("##section", panel.section.c_str(), ImGuiComboFlags_HeightLargest)) {
         for (const char* s : sections) {

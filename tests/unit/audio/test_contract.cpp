@@ -100,7 +100,7 @@ TEST_CASE("test programs hold no hardware backend") {
 }
 
 TEST_CASE("version") {
-    CHECK(audio::versionString() == "0.11.0");
+    CHECK(audio::versionString() == "0.12.0");
 }
 
 // ------------------------------------------------------------------------------------------------- cvars

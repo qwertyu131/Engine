@@ -254,28 +254,6 @@ jobs:
           bash scripts/ci/android_emulator.sh stop || true
           sleep 10
           bash scripts/ci/android_emulator.sh start 35
-      - name: The audio library (plan F17 Task 14)
-        # The tests hold no hardware backend. audio_lab opens AAudio's default output and plays nothing; the emulator has no sound
-        # and no microphone of the host (scripts/ci/android_emulator.sh), and no step opens a microphone.
-        run: |
-          code=0
-          python3 scripts/android_run.py --timeout 1200 --push tests/assets/f17 --env ENG_AUDIO_NO_HARDWARE=1 -- \
-            build/android-vulkan-x64/tests/unit/audio/Debug/audio_unit_tests '--test-suite=audio.*' --test-suite-exclude=audio.sanitizer \
-            --no-version=true > audio.txt 2>&1 || code=$?
-          cat audio.txt
-          lab() { echo "audio_lab $*"; python3 scripts/android_run.py --timeout 60 -- build/android-vulkan-x64/apps/audio_lab/Debug/audio_lab "$@"; }
-          { lab --list-devices && lab --mic-status; } > audio-lab.txt 2>&1 || code=$?
-          cat audio-lab.txt
-          grep -q 'aaudio:00' audio-lab.txt || code=1
-          python3 - "$code" <<'EOF'
-          import sys
-          sys.path.insert(0, "scripts/ci")
-          import android_app
-          tests = open("audio.txt", encoding="utf-8", errors="replace").read()
-          android_app.annotate("error" if sys.argv[1] != "0" else "notice", "audio library on Android",
-                               (tests if "FAILURE" in tests or len(tests) < 900 else tests[-900:]) + open("audio-lab.txt").read())
-          EOF
-          exit "$code"
       - name: The app with the validation layer
         run: >-
           python3 scripts/ci/android_app.py engine-viewer-test.apk --out android-app/validation --options validation
@@ -301,6 +279,30 @@ jobs:
         run: |
           adb uninstall eng.viewer || true
           python3 scripts/ci/android_app.py engine-viewer.apk --out android-app/phone --quick
+      - name: The audio library (plan F17 Task 14)
+        # The tests hold no hardware backend. audio_lab opens AAudio's default output and plays nothing; the emulator has no sound
+        # and no microphone of the host (scripts/ci/android_emulator.sh), and no step opens a microphone.
+        if: ${{ !cancelled() && hashFiles('android-app/validation/engine.log') != '' }}
+        run: |
+          code=0
+          python3 scripts/android_run.py --timeout 1200 --push tests/assets/f17 --env ENG_AUDIO_NO_HARDWARE=1 -- \
+            build/android-vulkan-x64/tests/unit/audio/Debug/audio_unit_tests '--test-suite=audio.*' --test-suite-exclude=audio.sanitizer \
+            --no-version=true > audio.txt 2>&1 || code=$?
+          cat audio.txt
+          lab() { echo "audio_lab $*"; python3 scripts/android_run.py --timeout 60 -- build/android-vulkan-x64/apps/audio_lab/Debug/audio_lab "$@"; }
+          { lab --list-devices && lab --mic-status; } > audio-lab.txt 2>&1 || code=$?
+          cat audio-lab.txt
+          grep -q 'aaudio:00' audio-lab.txt || code=1
+          python3 - "$code" <<'EOF'
+          import sys
+          sys.path.insert(0, "scripts/ci")
+          import android_app
+          tests = open("audio.txt", encoding="utf-8", errors="replace").read()
+          android_app.annotate("error" if sys.argv[1] != "0" else "notice", "audio library on Android",
+                               "\n".join([line for line in tests.splitlines() if "ERROR" in line or "  values:" in line][:20])
+                               + tests[-900:] + open("audio-lab.txt").read())
+          EOF
+          exit "$code"
       - name: The validation layer on the device
         if: ${{ !cancelled() && hashFiles('engine-viewer.apk') != '' }}
         run: |

@@ -7,6 +7,9 @@
 #   IPL_DISABLE_SOFA   its own switch: no reader for SOFA files, so no libmysofa and no zlib (260 MB of sample files). The HRTF is
 #                      the one that is compiled in, subject 124 of the CIPIC database at 24000, 44100 and 48000 Hz.
 #   eng_prefix.h       phonon.h before STEAMAUDIO_BUILDING_CORE: else every program that links it would export its functions.
+#   hrtf_database.cpp  a copy with one call replaced. float4::round() of neon_float4.h does not round: it adds 0.5 with the sign of the
+#                      number and only changes the type to and fro. On ARM the phase of each HRIR became +-pi, and the sound reached both
+#                      ears at the same time. vrndnq_f32 rounds as the SSE2 instruction of sse_float4.h does.
 # FlatBuffers is needed by the scene files of Steam Audio: its headers, and its compiler while building.
 if(NOT TARGET eng_steam_audio)
     set(sa "${steam_audio_SOURCE_DIR}/core/src/core")
@@ -64,7 +67,21 @@ if(NOT TARGET eng_steam_audio)
     file(GLOB sa_sources "${sa}/*.cpp" "${sa}/sh/*.cc")
     list(FILTER sa_sources EXCLUDE REGEX
          "/(embree_|ffts_|float8_|hrtf2sh|ipp_|octree_probes|opencl_|pch\\.|radeonrays_|sofa_hrtf_map|tan_|vdsp_)[^/]*$")
-    add_library(eng_steam_audio STATIC EXCLUDE_FROM_ALL ${sa_sources} ${schemas})
+    file(READ "${sa}/hrtf_database.cpp" sa_hrtf)
+    string(REPLACE "float4::round(" "engRound(" sa_hrtf_fixed "${sa_hrtf}")
+    if(sa_hrtf_fixed STREQUAL sa_hrtf)
+        message(FATAL_ERROR "Steam Audio: hrtf_database.cpp does not call float4::round() any more; is the fix for ARM still needed?")
+    endif()
+    file(CONFIGURE OUTPUT "${sa_config}/hrtf_database.cpp" @ONLY CONTENT [[
+#include "float4.h"
+#if defined(IPL_CPU_ARM64)
+static inline ipl::float4_t engRound(ipl::float4_t x) { return vrndnq_f32(x); }
+#else
+static inline ipl::float4_t engRound(ipl::float4_t x) { return ipl::float4::round(x); }
+#endif
+@sa_hrtf_fixed@]])
+    list(REMOVE_ITEM sa_sources "${sa}/hrtf_database.cpp")
+    add_library(eng_steam_audio STATIC EXCLUDE_FROM_ALL ${sa_sources} "${sa_config}/hrtf_database.cpp" ${schemas})
     target_include_directories(eng_steam_audio SYSTEM PUBLIC "${sa}" "${sa_config}"
                                PRIVATE "${flatbuffers_SOURCE_DIR}/include" "${pffft_SOURCE_DIR}")
     target_compile_definitions(eng_steam_audio PRIVATE IPL_DISABLE_SOFA)

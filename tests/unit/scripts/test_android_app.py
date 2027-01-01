@@ -246,6 +246,9 @@ I/engine  ( 1): viewer: target 12 296 296 48 section
         targets = {"section": (12, 296, 296, 48), "seen": (12, 544, 296, 48), "below": (12, 700, 296, 48), "above": (12, 300, 296, 48)}
         for name, way in (("section", 0), ("seen", 0), ("below", 156), ("above", -44)):
             self.assertEqual(android_app.hidden_by(layout, targets, name, 160), way, name)
+        opened = {"Asset": (12, 60, 296, 48), "Audio": (12, 588, 296, 48)}  # the open list of the sections has no "section"
+        for name in opened:
+            self.assertEqual(android_app.hidden_by(layout, opened, name, 160), 0, name)
 
 
 class AudioTest(unittest.TestCase):

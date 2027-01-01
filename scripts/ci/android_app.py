@@ -29,6 +29,7 @@ import struct
 import sys
 import tempfile
 import time
+import traceback
 import zlib
 from pathlib import Path
 
@@ -201,9 +202,12 @@ def panel_targets(log):
 
 def hidden_by(layout, targets, name, dpi):
     """The pixels by which the panel must scroll until `name` is in it: more than 0 when it is below, less when it is above, 0 when it can
-    be tapped. The section's combo does not scroll; at the bottom 48 dp are left for the bar of the system."""
+    be tapped. The section's combo does not scroll, nor does its open list, without "section" in the targets; at the bottom 48 dp are left
+    for the bar of the system."""
+    if name == "section" or "section" not in targets:
+        return 0
     _, y, _, h = targets[name]
-    top = targets["section"][1] + targets["section"][3] if name != "section" and "section" in targets else y
+    top = targets["section"][1] + targets["section"][3]
     bottom = layout[4] - 48 * dpi // 160
     return max(0, y + h - bottom) + min(0, y - top)
 
@@ -799,6 +803,11 @@ def main(argv):
             annotate("error", f"app {name}", str(e))
             if name == "start":
                 break  # the others need the app
+        except Exception:  # a mistake in this script, readable without a login as well
+            failed += 1
+            results.append(f"FAILED  {name}: the script itself")
+            print(f"{results[-1]}\n{traceback.format_exc()}")
+            annotate("error", f"app {name}", traceback.format_exc())
         sys.stdout.flush()
     (o.out / "engine.log").write_text(phone.log(), encoding="utf-8")
     print(f"android_app: {'failed' if failed else 'passed'} ({o.apk.name}, options '{o.options}')")
