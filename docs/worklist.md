@@ -467,6 +467,8 @@ Plan: `docs/superpowers/plans/2026-12-27-f11-android.md`; what differs from its 
 
 **Windows gate for Tasks 1 to 7 (2026-12-31, implementer, Debug, `28b9a55`, machine shared with other lanes):** ctest 343 of 343, 0 skipped, no rerun and default time limits; it ran in two parts, because the first part met the time limit of its runner after 36 entries. unittest 606 OK. `facade_api.py --check` clean (1.4.0, 668 lines). Goldens f02 / f06 / f08 PASS with 7 / 265 / 83 hashes, 0 changed; the d3d12 mirrors were not repeated: engine, shaders and apps are those of the gate of Task 8 (`git diff 7e43b05 28b9a55 -- engine shaders apps include cmake` is empty).
 
+**Windows checks for Tasks 9 and 10 (2027-01-01, implementer, Debug, `b7c0c36`, machine shared with other lanes):** ctest 377 of 380 in the full run, 0 skipped. `unit.renderer.async.d3d11`, `.d3d12` (frame times) and `viewer.backend_switch_variant` (window position read as missing once) failed under load and passed alone, with default time limits. `unit.rhi.caps` ran again after its list got the new file. unittest 618 OK. `facade_api.py --check` clean (1.4.0, 669 lines). Goldens f02 / f06 / f06b / f08 PASS with 7 / 265 / 106 / 83 hashes, 0 changed. CI of `b7c0c36`: `android` 53089911343, `android-emulator` 53089911340 and `linux-gfx` 53089911347 green.
+
 ## Later phases (spec §11)
 
 | ID | Task | Status | Evidence | Note |
